@@ -107,7 +107,7 @@ render: render-build
 
 det-build:
 	$(VERILATOR) $(VFLAGS) --Mdir $(DET_MDIR) --top-module KL_mmcm_drp_servo --prefix Vdet_servo \
-	  -GTICK_CYC_P=32 $(RTL_DIR)/common/cdc_pulse.sv $(RTL_DIR)/common/cdc_handshake.sv \
+	  -GTICK_CYC_P=32 -GGAIN_NUM_P=59 $(RTL_DIR)/common/cdc_pulse.sv $(RTL_DIR)/common/cdc_handshake.sv \
 	  $(SERVO_RTL) sim_det.cpp -o Vdet
 
 # several AAF outputs of one domain with their own offsets as set, and the

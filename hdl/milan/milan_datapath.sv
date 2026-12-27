@@ -167,6 +167,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! at which only TDM8 x 32 @ 48 kHz is realisable (24.576 MHz = 2 x 1 x
   //! 12.288 MHz).
   parameter int AUDIO_IF_CLK_HZ_P = 24576000,
+  //! the audio MMCM's division, VCO to clk_audio_i: the servo's expected divider registers and gain (#1192)
+  parameter int AUDIO_MMCM_DIV_P = 43,
   parameter int AUDIO_IF_FS_HZ_P  = 48000,
   //! BIT CLOCKS PER TDM SLOT (issue #399) - the SLOT WIDTH, not the sample's
   //! valid-bit count. The two are different facts and the config declares the
@@ -1151,6 +1153,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     $error("milan_datapath: the TDM MASTER cannot generate the bus this build declares. AUDIO_IF_SLOTS_P=%0d x %0d-bit slots at AUDIO_IF_FS_HZ_P=%0d Hz needs a %0d Hz bit clock, so clk_tdm_i must be an exact even multiple of it, and AUDIO_IF_CLK_HZ_P=%0d is not (nearest half-period divider %0d). Give the master its own MMCM output at 2 x the bit clock (sw/litex/milan_soc.py _CRG audio_tdm_hz) - do NOT re-rate clk_audio_i, which is 24.576 MHz by contract for KL_i2s_playback and KL_mmcm_drp_servo.",
            AUDIO_IF_SLOTS_P, AIF_WORD_BITS_C, AUDIO_IF_FS_HZ_P, AIF_BCLK_HZ_C,
            AUDIO_IF_CLK_HZ_P, AIF_BCLK_HALF_C);
+  //! One VCO makes both clocks: this refuses 43 on a master that needs 49.152 or 98.304 MHz (#1192)
+  localparam longint AUDIO_CLK_HZ_C = 64'd24_576_000;
+  if (MCSERVO_P != 0 && AUDIO_IF_MASTER_P != 0 &&
+      (AUDIO_CLK_HZ_C * 64'(AUDIO_MMCM_DIV_P)) % 64'(AUDIO_IF_CLK_HZ_P) != 0) begin : g_audio_div_guard
+    $error("milan_datapath: AUDIO_MMCM_DIV_P=%0d cannot be the audio MMCM's division: its VCO, %0d Hz, is no whole multiple of AUDIO_IF_CLK_HZ_P=%0d. Pass the division of the SoC's clock plan (sw/litex/milan_soc.py audio_clock_plan).",
+           AUDIO_MMCM_DIV_P, AUDIO_CLK_HZ_C * 64'(AUDIO_MMCM_DIV_P), AUDIO_IF_CLK_HZ_P);
+  end : g_audio_div_guard
 
   // ==========================================================================
   //  THE RENDER CROSSBAR'S LANE GEOMETRY, NAMED ONCE (issue #447).
@@ -6915,28 +6924,19 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  Media-clock recovery ACTUATOR (Milan 7.3.4): the audio-MMCM servo. It
   //  follows the reference above while a CRF or AAF source is selected
   //  (follow_sel_r, #74 and #629) and idles at INTERNAL. It steers the SoC
-  //  audio MMCM through the UG472 fine-phase-shift port
-  //  (ppm-fine, glitch-free) + the XAPP888 DRP engine (verified divider
-  //  reprogramming, reset-sequenced). auto_repair defaults OFF for silicon
-  //  bring-up (MCSRV_CTRL 0x8FC[1] resets 0): the DRP limb read-verifies but
-  //  never writes until the bench confirms the expected ClkReg encoding (see
-  //  the module header) and sets 0x8FC[1] = 1. TB: tb/verilator/
-  //  mmcm_servo_autorepair (47/47) proves the enabled repair path.
+  //  audio MMCM by fine phase shifts, and repairs its divider registers over
+  //  DRP only when MCSRV_CTRL 0x8FC[1] is set, which resets to 0.
   // ==========================================================================
-  //! MCSERVO_P = 0 prunes the servo (see the parameter note). The tie-off is
-  //! the servo's own IDLE state, term by term: it drives drp_en/we = 0 and
-  //! ps_en = 0 while CRF is unselected, and mmcm_rst_o is asserted only
-  //! inside a REPAIR sequence that a pruned build never enters. status_o = 0
-  //! makes A_MCSRV_STAT 0x8F8 a STRUCTURAL zero - REGISTER_MAP records that
-  //! this window already has a dead-read carve-out, so a reader cannot tell
-  //! "no servo built" from "servo idle" there and must not try.
+  //! MCSERVO_P = 0 prunes the servo (see the parameter note) and ties its
+  //! outputs to their IDLE values: MCSRV_STAT then reads 0, as an idle servo.
   //! The servo's window is 2^MCSRV_WIN_LOG2_C of its 1 ms ticks, its own
   //! default, named here because the #645 settle recentre counts LOCKED in
   //! these windows (g_settle_recentre).
   localparam int unsigned MCSRV_WIN_LOG2_C = 9;
   generate if (MCSERVO_P != 0) begin : g_mmcm_servo
   KL_mmcm_drp_servo #(.CLK_FREQ_HZ_P(MILAN_CLK_FREQ_HZ),
-                      .WIN_LOG2_P(MCSRV_WIN_LOG2_C)) mmcm_servo (
+                      .WIN_LOG2_P(MCSRV_WIN_LOG2_C),
+                      .CLKOUT0_DIV_P(AUDIO_MMCM_DIV_P)) mmcm_servo (
     .clk_i         (axis_clk),
     .rst_n         (axis_resetn),
     .clk_audio_i   (clk_audio_i),

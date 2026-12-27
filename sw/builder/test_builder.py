@@ -24163,17 +24163,17 @@ def test_optional_block_instance_gate_bites() -> None:
 CLOCK_PLAN_CASES = (
     ("clock plan declared default", [],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
     ("clock plan 96 kHz", ["--audio-fs-hz", "96000"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 49_152_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 49_152_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 16-bclk slots", ["--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 12_288_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 12_288_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 96 kHz in 16-bclk slots",
      ["--audio-fs-hz", "96000", "--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
 )
 
 
@@ -24287,6 +24287,12 @@ CLOCK_PLAN_MUTATIONS = (
      [("        if int(audio_fs_hz) != AUDIO_IF_FS_HZ_DEFAULT:",
        "        if True:", 1)],
      "clock plan declared default"),
+    ("the audio MMCM's division does not reach the Instance (#1192)",
+     [('            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', "            pass", 1)],
+     "clock plan 96 kHz"),
+    ("the Instance keeps the other plan's division (#1192)",
+     [('dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', 'dp_params["p_AUDIO_MMCM_DIV_P"] = 43', 1)],
+     "clock plan 16-bclk slots"),
 )
 
 

@@ -1019,7 +1019,7 @@ LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_C
 LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
   -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--params)
 LINKRESET_8X8_G = $(LINKRESET_COMMON_G) -GN_STREAMS=8 -GAUDIO_IF_SLOTS_P=32 -GDPROBES_P=0 -GLTAP_P=0 \
-  -GAUDIO_IF_CLK_HZ_P=98304000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--params)
+  -GAUDIO_IF_CLK_HZ_P=98304000 -GAUDIO_MMCM_DIV_P=44 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--params)
 LINKRESET_CLK_HZ = 10000000
 LINKRESET_WORD = $(shell python3 -B $(LINKRESET_PY) gmii 1 | cut -d' ' -f2)
 LINKRESET_MDIR ?= obj_linkreset
@@ -1515,6 +1515,9 @@ exec-maprec4:
 # listeners beside 4 talkers, and 4 listeners beside 3 talkers
 # (gen_uneven_shapes.py). The same flags as the legs, so what refuses here
 # refuses in every build of this suite.
+# Then two divisions of the audio MMCM (#1192): 43 on a TDM32 master, whose bit clock needs a VCO that 44 gives,
+# and 127, which the servo itself refuses: so the datapath hands its value on.
+REFUSED_TDM32_G = -GAUDIO_IF_MASTER_P=1 -GAUDIO_IF_SLOTS_P=32 -GAUDIO_IF_CLK_HZ_P=98304000
 define REFUSED_BUILD
 ! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
@@ -1524,13 +1527,19 @@ build-refusals: stack-pin $(GEN_ALL)
 	python3 gen_uneven_shapes.py
 	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals/short_inputs)
 	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
+	$(call REFUSED_BUILD,audio-division-tdm32,$(REFUSED_TDM32_G) -GAUDIO_MMCM_DIV_P=43)
+	$(call REFUSED_BUILD,audio-division-servo,-GAUDIO_MMCM_DIV_P=127)
 
 exec-refusals:
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
 	@echo "[PASS] aaf-sink-rows: refused at elaboration by its own guard"
 	grep -qF "declares 3 AAF talkers (ADP_STROUT_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-source-rows.log
 	@echo "[PASS] aaf-source-rows: refused at elaboration by its own guard"
-	@echo "== milan_dp elaboration refusals: checks: 2   failures: 0 =="
+	grep -qF "AUDIO_MMCM_DIV_P=43 cannot be the audio MMCM's division" obj_refusals/audio-division-tdm32.log
+	@echo "[PASS] audio-division-tdm32: refused at elaboration by the datapath's guard"
+	grep -qF "CLKOUT0_DIV_P=127 is outside 2..126" obj_refusals/audio-division-servo.log
+	@echo "[PASS] audio-division-servo: refused at elaboration by the servo's guard"
+	@echo "== milan_dp elaboration refusals: checks: 4   failures: 0 =="
 
 build-render-mutants: build-aclk
 

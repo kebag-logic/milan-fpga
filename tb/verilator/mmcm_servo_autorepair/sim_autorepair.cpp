@@ -21,14 +21,19 @@
 //   AR1  auto_repair_i = 1 (the REPAIR path): the servo detects the
 //        mismatch and emits the documented safe sequence -
 //          w0: PowerReg 0x28 <- 0xFFFF   (XAPP888 Table 14, under RST)
-//          w1: ClkReg1  0x08 <- RMW      (O=43 HIGH_TIME=22/LOW_TIME=21,
+//          w1: ClkReg1  0x08 <- RMW      (HIGH_TIME/LOW_TIME of the division,
 //                                         RESERVED[12] preserved)
-//          w2: ClkReg2  0x09 <- RMW      (EDGE=1 odd divide, FRAC_EN=0,
+//          w2: ClkReg2  0x09 <- RMW      (EDGE=1 only when it is odd, FRAC_EN=0,
 //                                         RESERVED[15] preserved)
 //        every write lands while mmcm_rst is high; no PS fires during
 //        reconfiguration; RST is released and relock is waited.
 //   AR2  auto_repair_i = 1 against a CORRECT live config: the repair NEVER
 //        fires (0 writes) - a matching live clock is never disturbed.
+//   AR3  auto_repair_i = 0 with the registers of the SoC's OTHER clock plan:
+//        flagged, so the servo expects its own division and no other (#1192).
+//
+//  The Makefile builds and runs the harness once per clock plan of
+//  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
 //
 // Sim-compressed servo -G params (same scale as the shared TB) keep the
 // ns/512ms CSR units real; only timing is compressed.
@@ -42,10 +47,24 @@
 
 namespace {
 
-// ---- expected O=43 CLKOUT0 encoding (servo defaults; banner lines 195-206) -
-constexpr uint16_t CFG_C0R1  = 0x0595;
+// ---- the CLKOUT0 encoding of the two divisions, written down by hand from
+//      XAPP888 Tables 1 and 2 and not computed as the servo computes it -----
+struct Division {
+    uint16_t clkreg1;
+    uint16_t clkreg2;
+    int high;
+    int low;
+    int edge;
+};
+constexpr Division DIV_43 = {0x0595, 0x0080, 22, 21, 1};
+constexpr Division DIV_44 = {0x0596, 0x0000, 22, 22, 0};
+static_assert(DIVISION_TB == 43 || DIVISION_TB == 44, "no registers are written down for this division");
+constexpr Division OWN   = DIVISION_TB == 43 ? DIV_43 : DIV_44;
+constexpr Division OTHER = DIVISION_TB == 43 ? DIV_44 : DIV_43;
+
+constexpr uint16_t CFG_C0R1  = OWN.clkreg1;
 constexpr uint16_t MASK_C0R1 = 0xEFFF;        // RESERVED[12] out
-constexpr uint16_t CFG_C0R2  = 0x0080;
+constexpr uint16_t CFG_C0R2  = OWN.clkreg2;
 constexpr uint16_t MASK_C0R2 = 0x7FFF;        // RESERVED[15] out
 uint16_t rmw(uint16_t cur, uint16_t exp, uint16_t mask) {
     return static_cast<uint16_t>((cur & ~mask) | (exp & mask));
@@ -85,6 +104,7 @@ class AutoRepairHarness {
     void repair_off_flags_the_mismatch_and_writes_nothing();
     void repair_on_emits_the_xapp888_rmw_sequence();
     void repair_on_never_disturbs_a_correct_config();
+    void the_other_plans_registers_are_flagged();
 
     VKL_mmcm_drp_servo* dut;
     DrpMmcmModel mm;
@@ -101,8 +121,8 @@ class AutoRepairHarness {
     // RMW must retain (ClkReg1[12]=1, ClkReg2[15]=1; both differ from exp)
     const uint16_t WRONG08 = 0x1234;   // bit12 set (RESERVED junk)
     const uint16_t WRONG09 = 0x8700;   // bit15 set (RESERVED junk)
-    const uint16_t EXP08   = rmw(WRONG08, CFG_C0R1, MASK_C0R1);  // 0x1595
-    const uint16_t EXP09   = rmw(WRONG09, CFG_C0R2, MASK_C0R2);  // 0x8080
+    const uint16_t EXP08   = rmw(WRONG08, CFG_C0R1, MASK_C0R1);
+    const uint16_t EXP09   = rmw(WRONG09, CFG_C0R2, MASK_C0R2);
 };
 
 void AutoRepairHarness::ck(const char* w, long got, long exp) {
@@ -236,24 +256,24 @@ void AutoRepairHarness::repair_on_emits_the_xapp888_rmw_sequence() {
             ck ("[AR1] w0 under MMCM reset",          mm.wlog_rst[wl0+0], 1);
             // w1: ClkReg1 RMW
             ck ("[AR1] w1 addr = ClkReg1 0x08",       mm.wlog_addr[wl0+1], 0x08);
-            ckx("[AR1] w1 data = RMW (O=43 HT/LT, RES[12] kept)",
+            ckx("[AR1] w1 data = RMW (HT/LT, RES[12] kept)",
                 mm.wlog_data[wl0+1], EXP08);
             ck ("[AR1] w1 under MMCM reset",          mm.wlog_rst[wl0+1], 1);
             // w2: ClkReg2 RMW
             ck ("[AR1] w2 addr = ClkReg2 0x09",       mm.wlog_addr[wl0+2], 0x09);
-            ckx("[AR1] w2 data = RMW (EDGE=1, RES[15] kept)",
+            ckx("[AR1] w2 data = RMW (EDGE, RES[15] kept)",
                 mm.wlog_data[wl0+2], EXP09);
             ck ("[AR1] w2 under MMCM reset",          mm.wlog_rst[wl0+2], 1);
 
             // decode the repaired ClkReg fields against the banner
             uint16_t d1 = mm.wlog_data[wl0+1];
             uint16_t d2 = mm.wlog_data[wl0+2];
-            ck ("[AR1]   HIGH_TIME[11:6] = 22",       (d1 >> 6) & 0x3F, 22);
-            ck ("[AR1]   LOW_TIME [5:0]  = 21",       d1 & 0x3F, 21);
+            ck ("[AR1]   HIGH_TIME[11:6]",            (d1 >> 6) & 0x3F, OWN.high);
+            ck ("[AR1]   LOW_TIME [5:0]",             d1 & 0x3F, OWN.low);
             ck ("[AR1]   ClkReg1 RESERVED[12] preserved",
                 (d1 >> 12) & 1, (WRONG08 >> 12) & 1);
             ck ("[AR1]   divider bits set to expected", d1 & MASK_C0R1, CFG_C0R1);
-            ck ("[AR1]   EDGE[7] = 1 (odd divide)",   (d2 >> 7) & 1, 1);
+            ck ("[AR1]   EDGE[7], set when odd",      (d2 >> 7) & 1, OWN.edge);
             ck ("[AR1]   NO_COUNT[6] = 0",            (d2 >> 6) & 1, 0);
             ck ("[AR1]   ClkReg2 RESERVED[15] preserved",
                 (d2 >> 15) & 1, (WRONG09 >> 15) & 1);
@@ -298,15 +318,31 @@ void AutoRepairHarness::repair_on_never_disturbs_a_correct_config() {
     }
 }
 
+// ================================================================== //
+// AR3  the other clock plan's registers are not this division's (#1192) //
+// ================================================================== //
+void AutoRepairHarness::the_other_plans_registers_are_flagged() {
+    printf("[AR3] the other clock plan's registers: flagged, ZERO DRP writes\n");
+    deselect();
+    mm.regs[0x08] = OTHER.clkreg1; mm.regs[0x09] = OTHER.clkreg2;
+    dut->auto_repair_i = 0;
+    const long w0 = mm.drp_writes;
+    engage_until_active();
+    ck ("[AR3] mismatch flagged",                 mismatch(), 1);
+    ck ("[AR3] verified NOT set",                 verified(), 0);
+    ck ("[AR3] ZERO DRP writes",                  mm.drp_writes - w0, 0);
+}
+
 int AutoRepairHarness::run() {
     reset_and_defaults();
 
     repair_off_flags_the_mismatch_and_writes_nothing();
     repair_on_emits_the_xapp888_rmw_sequence();
     repair_on_never_disturbs_a_correct_config();
+    the_other_plans_registers_are_flagged();
 
     printf("======================================================================\n");
-    printf("KL_mmcm_drp_servo auto_repair: %ld checks, %ld failures\n", checks, fails);
+    printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);
     return fails ? 1 : 0;
 }
 

@@ -527,10 +527,14 @@ place the 24-in-32 rule is written) emits `--audio-word-bits`. Both reach
 `_CRG` asks its audio MMCM for. Each flag is emitted, and each parameter
 passed, ONLY when the declaration is off the SoC's own default (48000 Hz,
 32 bclks), so every tracked config keeps a byte-identical argv, sweep
-fragment and generated top `.v`. Gate 23l grades all four combinations at
-`Instance("milan_datapath")`. The audio clock itself stays out of this: it is
-24.576 MHz by contract and `clocking.audio_pll_hz` is refused rather than
-accepted when it says otherwise (row 13).
+fragment and generated top `.v`. When that clock is not 24.576 MHz, the audio
+MMCM divides by 44 instead of 43, and the datapath gets the number as
+`AUDIO_MMCM_DIV_P`: its servo checks the MMCM's divider registers against it.
+Both plans stand in one place, `audio_clock_plan` in `milan_soc.py`. Gate 23l
+grades all four combinations at `Instance("milan_datapath")`. The audio clock
+itself stays out of this: it is 24.576 MHz by contract and
+`clocking.audio_pll_hz` is refused rather than accepted when it says otherwise
+(row 13).
 
 `aes3`/`spdif` are the biphase-mark family. Since 2026-07-26 the ser/des
 RTL exists — `KL_aes3_rx` (recovered symbol clock, X/Y/Z subframe and

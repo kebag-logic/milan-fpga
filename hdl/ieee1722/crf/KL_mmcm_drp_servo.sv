@@ -177,9 +177,7 @@
                           (UG472: "Fractional divide is not allowed in
                           either fixed or dynamic interpolated fine
                           phase-shift mode") - the audio MMCM is integer
-                          M=34/D=1/O=43 off the 31.081081 MHz pre-PLL
-                          (see milan_soc.py _CRG: 24.576 MHz - 10.6 ppm
-                          base, F_VCO = 1056.7568 MHz, step = 16.9 ps).
+                          (milan_soc.py audio_clock_plan: O=43 or 44).
 
                   actuator (coarse, DRP): an XAPP888-conformant DRP
                           engine against the documented MMCME2 register
@@ -207,26 +205,19 @@
                                "reads the previous value, masks the bits
                                that need to be changed");
                             5. release reset and wait for LOCKED.
-                          The relock is a bounded audio-clock outage
-                          (same sequencing class as the link-guard GMII
-                          CDC reinit); it can never fire on a matching
-                          live clock, and never at all while
-                          auto_repair_i = 0 (the silicon bring-up
-                          default until the bench confirms the readback
-                          expectation against the Vivado-programmed
-                          attribute encoding).
+                          The relock is a bounded audio-clock outage. It
+                          never fires on a matching live clock, nor while
+                          auto_repair_i = 0, the default.
 
                 WHY NOT DRP-only (the honest granularity math): the
                 fractional divide fields (ClkReg2 FRAC[14:12], XAPP888
                 Table 2/7) have 1/8 resolution (UG472: "resolution of
                 the fractional divide is 1/8"), i.e. >= (1/8)/64 =
                 1953 ppm per LSB on CLKFBOUT and (1/8)/43 = 2907 ppm on
-                CLKOUT0 here - three orders of magnitude too coarse for
-                a +-100 ppm/sub-ppm media servo, and every change costs
-                a reset+relock outage. The documented ppm-capable MMCM
-                actuator is the fine phase shift; the DRP engine is kept
-                for what DRP is actually for (divider reprogramming,
-                verified/sequenced), fully implemented and TB-proven.
+                CLKOUT0 - three orders of magnitude too coarse for a
+                +-100 ppm/sub-ppm media servo, and every change costs a
+                reset+relock outage. So DRP only checks and repairs the
+                divider.
 
                 phase_o: [19:0] the last window's signed phase in 1/3 ns
                 (Ps = 62500), [20] engaged (the term will act on it), [21]
@@ -246,14 +237,9 @@
                 the reference unlocked for one cycle (the datapath's W2),
                 so it passes HOLDOVER into ACQUIRE with the trim kept.
 
-                PI micro-sequence (mf51 timing fix): the window update is
-                a once-per-512-ms event, so the PI arithmetic runs as a
-                7-cycle micro-sequence instead of one combinational cone
-                (mf51 evidence: ptp_q_r_reg -> u_cmd_r_reg, 21.9 ns data
-                path, 49 logic levels / 39 CARRY4 - the whole span sub +
-                NORM + ECLAMP + PI + slew evaluated in ONE clk cycle and
-                missed timing on ALL seeds). One arithmetic step per
-                stage, ~140 ns added latency = 3e-7 of the window:
+                PI micro-sequence: one combinational step per window
+                missed timing, so the PI runs as 7 cycles, one arithmetic
+                step each:
                   T0  boundary tick: 64-bit span sub, crf_rate snapshot
                   S1  64-bit - NOM_WIN_NS_P, <<< NORM_SHIFT_P
                   S2  ECLAMP clamp (compares + mux)
@@ -264,10 +250,9 @@
                   S7  slew select + writeback (u_cmd, integ, lock_cnt)
                 The u*GAIN_NUM_P product feeding the PS accumulator is
                 registered in its own stage (u_gain_r; u_cmd_r changes
-                >= 1 tick before the next accumulate). Bit-for-bit the
-                same loop results, k cycles later; the sequence aborts if
-                the servo leaves the active states (IDLE then clears
-                u/integ anyway).
+                >= 1 tick before the next accumulate). The sequence
+                aborts if the servo leaves the active states (IDLE then
+                clears u/integ anyway).
 
                 Clock domains: clk_i (datapath; also the DRP DCLK -
                 DS181 FDCK max 200 MHz), clk_audio_i (tick divider
@@ -309,23 +294,15 @@ module KL_mmcm_drp_servo #(
   parameter int signed   SLEW_MAX_P       = 51_200,   //! +-100 ppm / window
   parameter int signed   LOCK_THR_P       = 1_024,    //! 2 ppm
   parameter int unsigned LOCK_WIN_P       = 4,
-  //! u -> PS steps per tick: batch = (u * GAIN_NUM_P) >> 9.
-  //! GAIN_NUM_P = round( (56 * F_VCO / 1e9) * tick_ns * 512 / 512 )
-  //!            = round( 56 * 1.0567568 * 1.0 )  = 59  (1 ms tick)
-  parameter int unsigned GAIN_NUM_P       = 59,
+  //! the division of CLKOUT0, the audio clock, from the MMCM's VCO: 43 or 44 in the SoC's two clock plans
+  parameter int unsigned CLKOUT0_DIV_P    = 43,
+  //! Phase steps per tick that make 1 ppm, rounded: u moves the clock by u * GAIN_NUM_P / 512 steps per tick.
+  //! A tick is TICK_CYC_P audio cycles, each CLKOUT0_DIV_P VCO periods long, and a period has 56 steps (UG472)
+  parameter int unsigned GAIN_NUM_P       = (56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000) / 1_000_000,
   parameter int unsigned PS_TOUT_CYC_P    = 255,        //! PSDONE watchdog
   parameter int unsigned RELOCK_TOUT_P    = 1 << 17,    //! post-repair LOCKED wait
-  //! expected CLKOUT0 divider config for O = 43 (XAPP888 Table 1/2 field
-  //! packing; bench-verify against the Vivado attribute encoding before
-  //! enabling auto_repair_i - see the bring-up checklist):
-  //!   ClkReg1 0x08: PHASE_MUX=0, HIGH_TIME=22 [11:6], LOW_TIME=21 [5:0]
-  //!   ClkReg2 0x09: FRAC=0, FRAC_EN=0 (fine-PS mode), FRAC_WF_R=0,
-  //!                 MX=00, EDGE=1 (odd divide), NO_COUNT=0, DELAY=0
-  //! masks exclude the XAPP888 "RESERVED - retain previous value" bits
-  //! (ClkReg1 [12], ClkReg2 [15])
-  parameter logic [15:0] CFG_C0R1_P       = 16'h0595,
+  //! the bits of ClkReg1 and ClkReg2 that the servo compares and writes; the rest is reserved (XAPP888)
   parameter logic [15:0] CFG_C0R1_MASK_P  = 16'hEFFF,
-  parameter logic [15:0] CFG_C0R2_P       = 16'h0080,
   parameter logic [15:0] CFG_C0R2_MASK_P  = 16'h7FFF,
   //! the followed CRF stream's base frequency (KL_crf_rx accepts 48 kHz only):
   //! the sample period Ps the phase is folded into
@@ -426,6 +403,28 @@ module KL_mmcm_drp_servo #(
   //!  this servo never changes M or D, and XAPP888's lock/filter lookup
   //!  tables only need rewriting when M changes.)
   localparam logic [15:0] POWER_ALL_C  = 16'hFFFF; //! XAPP888 Table 14
+
+  //! Both registers follow XAPP888, Tables 1 and 2. Compare them with a board's readback before auto_repair_i
+  //! is set. ClkReg1: VCO periods high in [11:6], low in [5:0]; an odd division has one more high
+  function automatic logic [15:0] clkreg1_of(input int unsigned division);
+    return {4'd0, 6'(division - division / 2), 6'(division / 2)};
+  endfunction
+  //! ClkReg2: EDGE, bit 7, moves the falling edge by half a period, for an even duty cycle when the
+  //! division is odd. Fractional divide is off, as the fine phase shift needs it
+  function automatic logic [15:0] clkreg2_of(input int unsigned division);
+    return {8'd0, 1'(division % 2), 7'd0};
+  endfunction
+  localparam logic [15:0] C0R1_C = clkreg1_of(CLKOUT0_DIV_P);
+  localparam logic [15:0] C0R2_C = clkreg2_of(CLKOUT0_DIV_P);
+  //! 1 has its own bit in ClkReg2, and above 126 a half does not fit its six bits
+  if (CLKOUT0_DIV_P < 2 || CLKOUT0_DIV_P > 126) begin : g_div_guard
+    $error("KL_mmcm_drp_servo: CLKOUT0_DIV_P=%0d is outside 2..126, the divisions that the expected ClkReg1 and ClkReg2 are built for.",
+           CLKOUT0_DIV_P);
+  end : g_div_guard
+  if (GAIN_NUM_P == 0) begin : g_gain_guard
+    $error("KL_mmcm_drp_servo: TICK_CYC_P=%0d with CLKOUT0_DIV_P=%0d gives less than half a phase step per ppm and tick, so the servo could not steer. Use a longer tick or set GAIN_NUM_P.",
+           TICK_CYC_P, CLKOUT0_DIV_P);
+  end : g_gain_guard
 
   localparam int unsigned WIN_TICKS_C = 1 << WIN_LOG2_P;
   localparam int signed   ECLAMP_C    = 32'sd1 << 20;  //! window-error bound
@@ -660,7 +659,7 @@ module KL_mmcm_drp_servo #(
   logic [$clog2(RELOCK_TOUT_P+1)-1:0] relock_r;
   logic [3:0]               rst_settle_r;
 
-  wire [15:0] exp_val_w  = rd_second_r ? CFG_C0R2_P      : CFG_C0R1_P;
+  wire [15:0] exp_val_w  = rd_second_r ? C0R2_C          : C0R1_C;
   wire [15:0] exp_mask_w = rd_second_r ? CFG_C0R2_MASK_P : CFG_C0R1_MASK_P;
 
   //! ptp_now_i staged once: the live 64-bit gPTP accumulator must not
