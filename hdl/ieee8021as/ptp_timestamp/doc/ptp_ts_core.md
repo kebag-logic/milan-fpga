@@ -27,7 +27,7 @@ The frame itself is never held or changed.
 
 ## How to modify
 
-- **The clock.** `ts_in` must belong to `ts_dst_clk`. A PHC in another clock needs a crossing for the whole number, because a time that comes late can go to the next frame. [How that happened](../../../../docs/findings/PTP_TS_METADATA_FIX.md) is on record.
+- **The clock.** `ts_in` must belong to `ts_dst_clk`. A PHC in another clock needs a crossing for the whole number, because a time that comes late can go to the next frame.
 - **The width.** The offsets fit beats of eight octets only.
 - **The queue** must stay registers. As an array it became distributed RAM, with wrong connections.
 - **A new field** needs its beat and its octets among the constants, once without a tag and once with one.

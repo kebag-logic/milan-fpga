@@ -71,6 +71,7 @@ module rx_mac_filter #(
     output wire                     frame_dropped_o //! it is dropped
 );
 
+  // Each message is one string: $error takes what follows as values, so a wrapped message would print numbers.
   if (TDATA_WIDTH < 48) begin : gen_guard_dmac_in_beat0
     $error("rx_mac_filter: TDATA_WIDTH=%0d cannot carry the 48-bit destination address in one beat, and the first-beat compare this module is built on would read past the end of s_tdata and filter on undefined bits. The 802.3 destination address is 6 bytes (IEEE 802.3 3.2.3), so the RX datapath must be at least 48 bits wide.",
            TDATA_WIDTH);

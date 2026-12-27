@@ -22,7 +22,7 @@
  * Queue    Two records wait here. A third would be lost, but a record is sent in fewer clocks than a frame lasts.
  *
  * ts_in must belong to ts_dst_clk. The time is then taken with the frame's own first beat and cannot go to another
- * frame (docs/findings/PTP_TS_METADATA_FIX.md).
+ * frame.
  * The product does not build this module today: the gPTP plane (KL_gptp_shadow) takes the times of its own frames.
  */
 
@@ -200,7 +200,7 @@ end
 
 // ---- queue of two records, q0 is the first --------------------------------------------------------------------------
 // Registers, not an array: as an array it became distributed RAM, and Vivado connected the data of sequenceId and
-// messageType wrongly (docs/findings/PTP_TS_METADATA_FIX.md).
+// messageType wrongly.
 logic [TS_WIDTH-1:0] q0_ts, q1_ts;
 logic [15:0]         q0_seq, q1_seq;
 logic [3:0]          q0_mt, q1_mt;
