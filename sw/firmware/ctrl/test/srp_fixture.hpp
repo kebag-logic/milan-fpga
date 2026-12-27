@@ -86,6 +86,7 @@ protected:
         for (unsigned i=0;i<MBX_N_IF && link_up;++i) mbx_model_set_link(&model,i,true);
     }
     void TearDown() override {
+        EXPECT_EQ(mbx_tx_refused(),0u) << "no frame of SRP's is one the mailbox driver refuses";
         srp_mbx_destroy(&adapter);
         EXPECT_EQ(ctrl_pool_in_use(&pool),0u);
         EXPECT_EQ(pool.bad_frees,0u);

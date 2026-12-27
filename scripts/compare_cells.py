@@ -18,7 +18,12 @@ fresh, and Yosys writes the design out just before it maps gates. Then:
                      times. Only the running numbers and the source places in
                      Yosys's own names are renamed, each one in the order it
                      appears, so two names never become one. Declared names,
-                     ports, parameters, attributes and strings stay as they are;
+                     ports, parameters, attributes and strings stay as they are.
+                     Yosys can take the cells of an equal module in another
+                     order. Then the statements must be the same in any order,
+                     each number named by the statements that hold it, and no
+                     statement may hold two numbers that share their names with
+                     others;
   touched modules    their cells after mapping, all instances together, may
                      differ by at most 0.1 % of the parent's whole count;
   tools              both sides must have used the sv2v and the Yosys that
@@ -44,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -51,7 +57,8 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
@@ -72,11 +79,19 @@ NAME = re.compile(r"[\\$]\S+")
 RUNNING = re.compile(r"(?<=\$)(?P<place>/[^\s$:]+:[\d.\-]+)|\$(?P<number>\d+)(?![0-9A-Za-z])")
 #: The same two where Yosys gives a function's locals a name for each call: `\\f$func$<place>$<number>.x`.
 CALL = re.compile(r"(?<=\$func\$)(?P<place>/[^\s$:]+:[\d.\-]+)\$(?P<number>\d+)(?=\.)")
-#: A declared port. One whose name looks like such a call is refused, for its number is a part of the name.
-DECLARED = re.compile(r"  wire .*\b(?:input|output|inout) \d+ (\\\S+)$")
-#: A line whose names stay as they are, and the port a cell's `connect` names. `\\MEMID` holds a memory's name.
-LITERAL = re.compile(r"\s*(?:attribute |parameter (?!\\MEMID ))")
-PORT = re.compile(r"    connect \S+ ")
+#: A module's port; its name comes last, behind `signed` for one. One whose name holds such a part is refused.
+PORT = re.compile(r"  wire (?:\S+ )*(?:input|output|inout) \d+ (?:\S+ )*(\S+)$")
+#: A line whose names stay as they are; and the start of one that stays: a cell's type, the port a `connect` names.
+LITERAL = re.compile(r"\s*(?:attribute|parameter) ")
+LITERAL_START = re.compile(r"  cell \S+ |    connect \S+ ")
+#: The one parameter that can hold a name of Yosys's own: a memory cell's, for a memory that Yosys made.
+MEMORY_CELL = "  cell $mem"
+MEMORY_ID = '    parameter \\MEMID "$'
+#: Stands around every replaced place and number. No file that Yosys writes holds it, so nothing written as it is can
+#: ever equal something replaced; a file that does hold it is refused.
+MARK = "\x01"
+#: A line that starts a statement, or its attributes, in a module whose statements mean the same in any order.
+UNORDERED = re.compile(r"attribute |  (?:attribute|parameter|wire|cell|connect) ")
 #: The name in a specialised module's name: `$paramod$<hash>\NAME` or `$paramod\NAME\P=...`.
 SPECIALISED = re.compile(r"\$paramod(?:\$[0-9a-f]+)?\\([^\\]+)")
 #: A gate-level flip-flop or latch, such as $_DFFE_PN0P_ or $_DLATCH_P_.
@@ -105,50 +120,121 @@ def plain(name: str) -> str:
     return match.group(1) if match else name.lstrip("\\")
 
 
-def renamed(lines: list[str]) -> str:
-    """A module's lines, each source place and running number in Yosys's own names renamed by the order it first
-    appears in. A specialised module's name holds neither: its hash stands for the parameters."""
-    places: dict[str, int] = {}
-    numbers: dict[str, int] = {}
+def varying(name: str) -> re.Pattern[str]:
+    """What finds the places and numbers of one name; in a declared one, only those of a function's call."""
+    return RUNNING if name.startswith("$") else CALL
+
+
+def renamed(text: str, stand_in: Callable[[str, str], str]) -> str:
+    """RTLIL lines, each source place and running number in Yosys's own names replaced by `stand_in("place" or
+    "number", it)` between two MARKs. A specialised module's name holds neither: its hash stands for the parameters."""
+
+    def replaced(kind: str, value: str | None) -> str:
+        """What stands for one place or number; nothing where there is none."""
+        return f"{MARK}{kind} {stand_in(kind, value)}{MARK}" if value else ""
 
     def rename(match: re.Match[str]) -> str:
         """What stands for one place, one number, or a place and its number."""
-        place, number = match["place"], match["number"]
-        return (f"@{places.setdefault(place, len(places))}" if place else "") + (
-            f"$#{numbers.setdefault(number, len(numbers))}" if number else "")
+        return replaced("place", match["place"]) + replaced("number", match["number"])
 
     def name(match: re.Match[str]) -> str:
-        """One name; of a declared one, only the place and number of a function's call are renamed."""
-        if match[0].startswith("$paramod"):
-            return match[0]
-        return (RUNNING if match[0][0] == "$" else CALL).sub(rename, match[0])
+        """One name with its places and numbers replaced."""
+        return match[0] if match[0].startswith("$paramod") else varying(match[0]).sub(rename, match[0])
 
-    def line(text: str) -> str:
-        """One line, its literal part kept."""
-        if LITERAL.match(text):
-            return text
-        port = PORT.match(text)
-        kept = port[0] if port else ""
-        return kept + NAME.sub(name, text[len(kept):])
-    return "\n".join(map(line, lines))
+    lines, in_memory = [], False
+    for line in text.split("\n"):
+        if line.startswith("  cell "):
+            in_memory = line.startswith(MEMORY_CELL)
+        if LITERAL.match(line) and not (in_memory and line.startswith(MEMORY_ID)):
+            lines.append(line)
+            continue
+        start = LITERAL_START.match(line)
+        kept = start[0] if start else ""
+        lines.append(kept + NAME.sub(name, line[len(kept):]))
+    return "\n".join(lines)
+
+
+def in_order(text: str) -> str:
+    """A module's text, its places and numbers renamed by the order they first appear in."""
+    seen: dict[str, dict[str, int]] = {"place": {}, "number": {}}
+    return renamed(text, lambda kind, value: str(seen[kind].setdefault(value, len(seen[kind]))))
+
+
+def statements(text: str) -> list[str]:
+    """A module's statements: a cell with all its lines, or one line, each behind its attributes."""
+    found, lines, in_cell = [], [], False
+    for line in text.split("\n"):
+        lines.append(line)
+        in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
+        if not in_cell and not line.startswith("  attribute "):
+            found.append("\n".join(lines))
+            lines = []
+    return found + lines
+
+
+def in_any_order(text: str) -> Counter[str] | None:
+    """A module's statements, each place and number named by the statements that hold it; None when a statement holds
+    two that are tied.
+
+    Equal results are one netlist. A name that one number has pairs it with the other side's. Numbers with the same
+    name are tied: when the rounds end, they stand in the same statements, beside the same names. If no statement
+    holds two tied numbers, everything beside a tied one is paired already, so any pairing inside its tie gives the same
+    statements, and their equal counts make the ties of both sides equally large. Two in one statement, of one tie or
+    of two, are connected to each other, and a pairing can be wrong: two rings of cells look like one longer ring."""
+    parts = []
+    for part in statements(text):
+        held: set[tuple[str, str]] = set()
+        renamed(part, lambda kind, value: held.add((kind, value)) or "")
+        parts.append((part, held))
+    names: dict[tuple[str, str], str] = {}
+    known = -1
+    while known < len(set(names.values())):
+        known = len(set(names.values()))
+        uses: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for part, held in parts:
+            for this in held:
+                uses[this].append(renamed(
+                    part, lambda kind, value: "this" if (kind, value) == this else names.get((kind, value), "")))
+        # its last name goes in too, so that two that were told apart stay apart
+        names = {this: hashlib.sha256(repr((names.get(this), sorted(where))).encode()).hexdigest()
+                 for this, where in uses.items()}
+    many = Counter(names.values())
+    if any(sum(many[names[this]] > 1 for this in held) > 1 for _, held in parts):
+        return None
+    return Counter(renamed(part, lambda kind, value: names[kind, value]) for part, _ in parts)
+
+
+def same_module(before: str, after: str) -> bool:
+    """True when two modules are the same netlist but for Yosys's own numbers, places and order of the statements."""
+    if in_order(before) == in_order(after):
+        return True
+    parts = in_any_order(before)
+    return parts is not None and parts == in_any_order(after)
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
-    """Every module of a file `write_rtlil` wrote, renamed, with its attributes but without the source places."""
+    """Every module of a file `write_rtlil` wrote, with its attributes but without those of the source places. A module
+    with another statement than a wire, a cell or a connection is no evidence, for the order can have a meaning in it:
+    the last assignment of a `process` wins."""
+    if MARK in text:
+        raise NoEvidence(f"{source}: holds the control character {MARK!r}, which stands for a replaced number here")
     modules: dict[str, str] = {}
-    name, body = None, []
-    for line in text.splitlines():
+    name, body, in_cell = None, [], False
+    for line in text.split("\n"):
         if line.lstrip().startswith("attribute \\src "):
             continue
-        if name is not None and line == "end":
-            modules[name], name, body = renamed(body), None, []
+        if name is not None and line == "end" and not in_cell:
+            modules[name], name, body = "\n".join(body), None, []
         elif name is None and line.startswith("module "):
             name = line.split(None, 1)[1].strip()
             if name in modules:
                 raise NoEvidence(f"{source}: module {name} twice")
-        elif (port := DECLARED.match(line)) and CALL.search(port[1]):
-            raise NoEvidence(f"{source}: module {name}: the port {port[1]} is named like a function's numbered call")
+        elif (port := PORT.match(line)) and varying(port[1]).search(port[1]):
+            raise NoEvidence(f"{source}: module {name}: the port {port[1]} is named like one of Yosys's own numbers")
         elif name is not None or line.startswith("attribute "):
+            if not in_cell and not UNORDERED.match(line):
+                raise NoEvidence(f"{source}: module {name}: not a wire, a cell or a connection: {line[:80]}")
+            in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
             body.append(line)
         elif line and not line.startswith(("#", "autoidx ")):
             raise NoEvidence(f"{source}: not a line of an RTLIL file: {line[:80]}")
@@ -206,7 +292,7 @@ def judge(base: Side, head: Side, moved: list[str]) -> tuple[list[str], list[str
         if before is None or after is None:
             side = "head" if before is None else "base"
             problems.append(f"{name}: only the {side} has it, and --moved does not name it")
-        elif before != after:
+        elif not same_module(before, after):
             problems.append(f"{name}: not the same before gates are mapped, and --moved does not name it")
         many, now = base.copies.get(name, 0), head.copies.get(name, 0)
         if before is not None and after is not None and many != now:
@@ -311,6 +397,7 @@ module $paramod$67a0ea\\box
   wire \\f$func$/tmp/a/x.v:5$12.x
   attribute \\style "style$1"
   cell \\leaf \\u_leaf
+    parameter \\MEMID "$7"
     connect \\y$1 \\f$func$/tmp/a/x.v:5$12.x
     connect \\y$2 \\n$1
   end
@@ -322,6 +409,22 @@ end
 #: The same module from another run: other numbers, another directory, other lines.
 RTLIL_AGAIN = RTLIL.replace("$12", "$408").replace("$31", "$77").replace("$40", "$90").replace("$41", "$91").replace(
     "/tmp/a/x.v:5", "/tmp/b/x.v:8")
+ADDER, INVERTER = (RTLIL[RTLIL.index(first):RTLIL.index(after)] for first, after in (
+    ("  cell $add", "  cell $not"), ("  cell $not", "  wire \\f$func")))
+#: The same module when Yosys took its cells in the other order.
+RTLIL_TURNED = RTLIL.replace(ADDER + INVERTER, INVERTER + ADDER)
+#: Two wires of Yosys's own that nothing uses: a tie, but either pairing is right.
+LEFTOVERS = "  wire $procmux$50_Y\n", "  wire $procmux$51_Y\n"
+#: A process, whose two assignments cannot change places.
+PROCESS = "  process $proc$/tmp/a/x.v:7$60\n    assign \\n $0\\n\n    assign \\n \\a\n  end\n"
+#: A module that a change did not touch, from both sides of that change, its cells in another order.
+REAL_PAIR = tuple(REPO / "scripts/proof_fixtures/cells_order" / f"{side}.il" for side in ("base", "head"))
+#: Changes of the second one, as (what, text, its replacement).
+REAL_CHANGES = (("a wire taken from another cell", "connect \\A $or$/tmp/head/milan_datapath.v:34045$234136_Y",
+                 "connect \\A $or$/tmp/head/milan_datapath.v:34022$234125_Y"),
+                ("a comparison inverted", "cell $eq $eq$/tmp/head/milan_datapath.v:34060$234141",
+                 "cell $ne $eq$/tmp/head/milan_datapath.v:34060$234141"),
+                ("a constant changed", "connect \\B 2'11", "connect \\B 2'10"))
 #: Changes of one module that must each be seen, as (what, text, its replacement).
 CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("another width", "\\Y_WIDTH 4", "\\Y_WIDTH 5"),
@@ -334,7 +437,8 @@ CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("another parameter hash that starts with digits", "$paramod$67a0ea", "$paramod$68a0ea"),
            ("another port with a number in its declared name", "connect \\y$2 ", "connect \\y$3 "),
            ("another declared wire with a number in its name", "\\n$1", "\\n$2"),
-           ("a string with a number", '"style$1"', '"style$2"'))
+           ("a string with a number", '"style$1"', '"style$2"'),
+           ("a memory's name in a cell that is no memory", '\\MEMID "$7"', '\\MEMID "$8"'))
 #: A parent and the same design with its registered sum moved into a child. `box` is not part of the move.
 PARENT = """module box #(parameter W = 4) (input clk, input [W-1:0] a, b, output reg [W-1:0] y);
   always @(posedge clk) y <= a & ~b;
@@ -373,6 +477,54 @@ def with_input(text: str, port: str) -> str:
         "y <= a & ~b", f"y <= {port} & ~b").replace("u_box (.clk(clk), .a(a)", f"u_box (.clk(clk), .{port}(a)")
 
 
+#: Two names a designer may give, though Yosys names a function's locals like this.
+FIRST, SECOND = "\\f$func$/a.v:5$12.x ", "\\f$func$/a.v:5$13.x "
+#: A name a designer may give too. It is what FIRST would become if a replaced number had no mark of its own.
+LOOKALIKE = "\\f$func$@0$#0.x "
+#: A buffer and an inverter with these names, and a top whose `box` is not part of any move.
+TWO_LEAVES = f"""module {FIRST}(input a, output y);
+  assign y = a;
+endmodule
+module {SECOND}(input a, output y);
+  assign y = ~a;
+endmodule
+module milan_datapath(input a, output y, z);
+  box u_box (.a(a), .y(y), .z(z));
+endmodule
+module box(input a, output y, z);
+"""
+
+
+def leaves(*lines: str) -> str:
+    """TWO_LEAVES with these instances in its `box`."""
+    return TWO_LEAVES + "".join(f"  {line}\n" for line in lines) + "endmodule\n"
+
+
+def signed_box(first: str, second: str, outputs: str) -> str:
+    """A `box` with these two signed inputs. The inverse of FIRST drives the first of `outputs`, then that of SECOND the
+    other."""
+    return (f"module box(input signed {first}, input signed {second}, output y, z);\n"
+            f"  assign {outputs[0]} = ~{FIRST};\n  assign {outputs[1]} = ~{SECOND};\nendmodule\n"
+            f"module milan_datapath(input a, output y, z);\n"
+            f"  box u_box (.{FIRST}(a), .{SECOND}(~a), .y(y), .z(z));\nendmodule\n")
+
+
+def gated_box(for_y: str, for_z: str) -> str:
+    """A `box` with the input LOOKALIKE and its inverse FIRST; these two, each gated by b, drive y and z. The parameter
+    keeps the first replaced number free."""
+    return (f"module box #(parameter MEMID=\"$88\") (input {LOOKALIKE}, input b, output y, z);\n"
+            f"  wire {FIRST};\n  assign {FIRST} = ~{LOOKALIKE};\n"
+            f"  assign y = {for_y} & b;\n  assign z = {for_z} & b;\nendmodule\n"
+            f"module milan_datapath(input a, output y, z);\n"
+            f"  box u_box (.{LOOKALIKE}(a), .b(1'b1), .y(y), .z(z));\nendmodule\n")
+
+
+def text_box(parameters: str) -> str:
+    """A `box` with these parameters, which it does not use."""
+    return (f"module box #({parameters}) (input a, output y);\n  assign y = ~a;\nendmodule\n"
+            "module milan_datapath(input a, output y);\n  box u_box (.a(a), .y(y));\nendmodule\n")
+
+
 #: run.sh as this tool uses it, for one Verilog file. STUB_SV2V is the version it says it used.
 STUB = """#!/usr/bin/env bash
 set -euo pipefail
@@ -408,13 +560,93 @@ def _text_arms(arms: Arms) -> None:
     for what, old, new in CHANGES:
         problems = judge(base, _side(RTLIL.replace(old, new, 1), {}), [])[1]
         arms.check(f"untouched module: {what} is refused", RTLIL.count(old) > 0 and bool(problems), str(problems))
+    next_line, line_separator = (RTLIL.replace('"style$1"', f'"style{character}"') for character in "\x85\u2028")
+    arms.check("two strings that differ in a character that ends a line are not the same",
+               bool(judge(_side(next_line, {}), _side(line_separator, {}), [])[1]))
     changed = RTLIL.replace("cell $not", "cell $neg")
     arms.check("the same change in a module --moved names is not", judge(base, _side(changed, {}), ["box"])[1] == [])
     arms.check("a name --moved gives and no side has is refused", bool(judge(base, base, ["box", "bix"])[1]))
     for what, text in (("a cut file", RTLIL[:-4]), ("a file without a module", "# Generated by Yosys 0.66\n"),
+                       ("a cell without its end", RTLIL.removesuffix("  end\nend\n") + "end\n"),
                        ("another kind of file", "module box(input a);\nendmodule\n"),
-                       ("a module twice", RTLIL + RTLIL)):
+                       ("a module twice", RTLIL + RTLIL), ("a process", _with(PROCESS)),
+                       ("a file that holds the mark of a replaced number", RTLIL.replace("style", MARK))):
         arms.check(f"{what} is no evidence", _refused(rtlil_modules, text, "fixture"))
+
+
+def _wire(number: int) -> str:
+    """The name of a planted wire of Yosys's own."""
+    return f"$planted${number}_Y"
+
+
+def _cell(kind: str, output: int, **inputs: str) -> str:
+    """A planted cell of Yosys's own that drives the wire `output`."""
+    pins = "".join(f"    connect \\{pin} {wire}\n" for pin, wire in inputs.items())
+    return f"  cell ${kind} $auto$planted$9{output}\n{pins}    connect \\Y {_wire(output)}\n  end\n"
+
+
+def _ring(*cells: tuple[str, int, int]) -> str:
+    """RTLIL with one-input cells that drive each other, each as (kind, output, input)."""
+    return _with(*(_cell(kind, output, A=_wire(source)) for kind, output, source in cells))
+
+
+def _with(*added: str) -> str:
+    """RTLIL with these statements before its first cell."""
+    return RTLIL.replace("  cell $add", "".join(added) + "  cell $add")
+
+
+def _loads(third: int, fourth: int) -> list[str]:
+    """Two equal chains of inverters behind \\a and \\b, their ends 3 and 4 read by an AND each and an OR each."""
+    return [_cell("not", 1, A="\\a"), _cell("not", 2, A="\\b"),
+            _cell("not", 3, A=_wire(1)), _cell("not", 4, A=_wire(2)),
+            _cell("and", 5, A=_wire(3), B="\\c"), _cell("and", 6, A=_wire(4), B="\\c"),
+            _cell("or", 7, A=_wire(third), B="\\c"), _cell("or", 8, A=_wire(fourth), B="\\c"),
+            *(f"  connect \\y{number} {_wire(number)}\n" for number in range(5, 9))]
+
+
+def _registers(first: str, second: str) -> list[str]:
+    """Two registers, of \\a and of \\b, with these start values."""
+    return [f"  attribute \\init {first}\n  wire {_wire(1)}\n", f"  attribute \\init {second}\n  wire {_wire(2)}\n",
+            _cell("dff", 1, D="\\a"), _cell("dff", 2, D="\\b")]
+
+
+def _order_arms(arms: Arms) -> None:
+    """An equal module whose cells stand in another order passes; a change of it, or a tie that matters, does not."""
+    def refused(before: str, after: str) -> bool:
+        """The verdict on an untouched module whose text in order differs."""
+        if in_order(before) == in_order(after):
+            raise ValueError("a case of this list must differ in order")
+        return bool(judge(_side(before, {}), _side(after, {}), [])[1])
+    arms.check("cells in another order are no difference", not refused(RTLIL, RTLIL_TURNED))
+    for what, old, new in CHANGES:
+        arms.check(f"cells in another order: {what} is refused", refused(RTLIL, RTLIL_TURNED.replace(old, new, 1)))
+    before, after = (path.read_text() for path in REAL_PAIR)
+    arms.check("the real pair is no difference", not refused(before, after))
+    for what, old, new in REAL_CHANGES:
+        arms.check(f"the real pair: {what} is refused", after.count(old) == 1 and refused(
+            before, after.replace(old, new)))
+    for what, before, after in (
+            ("the loads of two equal cells whose inputs differ two cells back", _loads(3, 4), _loads(4, 3)),
+            ("the start values of two registers", _registers("1'0", "1'1"), _registers("1'1", "1'0"))):
+        arms.check(f"{what} in another order are no difference", not refused(_with(*before), _with(*reversed(before))))
+        arms.check(f"{what} exchanged are refused", refused(_with(*before), _with(*after)))
+    _tie_arms(arms, refused)
+
+
+def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
+    """Numbers that nothing tells apart pass only where each stands alone in its statements."""
+    turned = RTLIL_TURNED.replace("  cell $not", "".join(LEFTOVERS) + "  cell $not")
+    arms.check("two leftover wires, each alone in its statement, are no difference", not refused(
+        _with(*LEFTOVERS), turned))
+    arms.check("one leftover wire less is refused", refused(_with(*LEFTOVERS), turned.replace(LEFTOVERS[0], "")))
+    two_rings = ("not", 1, 2), ("not", 2, 1), ("not", 3, 4), ("not", 4, 3)
+    arms.check("two rings of inverters that became one are refused", refused(
+        _ring(*two_rings), _ring(("not", 1, 4), ("not", 2, 1), ("not", 3, 2), ("not", 4, 3))))
+    arms.check("two rings of two kinds of cells that became one are refused", refused(
+        _ring(("not", 1, 2), ("neg", 2, 1), ("not", 3, 4), ("neg", 4, 3)),
+        _ring(("not", 1, 4), ("neg", 2, 1), ("not", 3, 2), ("neg", 4, 3))))
+    arms.check("a tie that shares a statement is refused, though the module is equal", refused(
+        _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
 
 
 def _count_arms(arms: Arms) -> None:
@@ -466,6 +698,9 @@ def _run_arms(arms: Arms) -> None:
         return
     pinned, both = pins(), ["milan_datapath", "sum"]
     leaf = with_leaf(PARENT, "y$1")
+    top = ["milan_datapath"]
+    straight = leaves(f"{FIRST}u (.a(a), .y(y));", f"{SECOND}v (.a(a), .y(z));")
+    crossed = f"{SECOND}u (.a(a), .y(y));", f"{FIRST}v (.a(a), .y(z));"
     # Numbers no cell here has: one that is also a cell's differs by that alone.
     called = [with_input(text, f"\\f$func$/src/a.v:5${number}.a ") for number, text in ((901, PARENT), (902, MOVE))]
     cases = (("a move", PARENT, MOVE, both, pinned[0], 0),
@@ -479,6 +714,15 @@ def _run_arms(arms: Arms) -> None:
              ("a move that also takes that module's other numbered port", leaf, with_leaf(MOVE, "y$2"), both, pinned[0],
               1),
              ("a move with a port named like a numbered call", *called, both, pinned[0], 2),
+             ("two children with numbered names that change places", straight, leaves(*crossed), top, pinned[0], 1),
+             ("two such children that change places and order", straight, leaves(*reversed(crossed)), top,
+              pinned[0], 1),
+             ("two signed ports with numbered names", signed_box(FIRST, SECOND, "yz"),
+              signed_box(SECOND, FIRST, "zy"), top, pinned[0], 2),
+             ("two wires that change places, one named like a replaced number", gated_box(LOOKALIKE, FIRST),
+              gated_box(FIRST, LOOKALIKE), top, pinned[0], 1),
+             ("a string parameter named like a memory's name", text_box('parameter MEMID="$12", parameter W=1'),
+              text_box('parameter W=1, parameter MEMID="$13"'), top, pinned[0], 1),
              ("a move whose design before mapping is cut", PARENT, MOVE, both, pinned[0], 2),
              ("the move with another sv2v", PARENT, MOVE, both, pinned[0] + "0", 2),
              ("a head Yosys refuses", PARENT, MOVE + "module", both, pinned[0], 2))
@@ -502,6 +746,7 @@ def selftest(require_tools: bool = False) -> int:
     """Equal modules pass; every planted change beside a move, count beyond the limit and foreign tool is refused."""
     arms = Arms("compare_cells", require_tools)
     _text_arms(arms)
+    _order_arms(arms)
     _count_arms(arms)
     arms.check("a run that names no sv2v is no evidence", _refused(require_pin, "sv2v", None, "v1", "log"))
     arms.check("another version is no evidence", _refused(require_pin, "sv2v", "v2", "v1", "log"))

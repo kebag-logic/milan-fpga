@@ -14,6 +14,8 @@ _Static_assert(MBX_N_TIMERS >= MBX_N_IF, "every interface needs a timer slot");
 _Static_assert(ACMP_MAX_SINKS <= MBX_N_BOUND, "every sink needs a bound-talker entry");
 _Static_assert(ACMP_MAX_SINKS <= MBX_N_PUB_SINKS, "every sink needs a publication entry");
 
+_Static_assert(ACMP_FRAME_BYTES >= MBX_TX_LEAST_BYTES, "the mailbox sends an ACMPDU");
+
 static bool port_send(void *ctx, unsigned interface, const uint8_t *frame, size_t len)
 {
 	(void)ctx;

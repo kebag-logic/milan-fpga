@@ -105,7 +105,8 @@ static void tod(struct ctrl_plat_console *c)
 	}
 }
 
-// milan_status_handler()'s two lines, field for field, then the time
+// milan_status_handler()'s two lines, field for field, then the time, then the
+// frames the mailbox driver refused, where there are any
 static void status(struct ctrl_plat_console *c)
 {
 	struct ctrl_plat_status s;
@@ -131,6 +132,11 @@ static void status(struct ctrl_plat_console *c)
 	field(c, " GPTP_LAT=", s.gptp_lat);
 	ctrl_plat_console_puts(c, "\r\n");
 	tod(c);
+	const uint32_t refused = c->tx_refused != NULL ? c->tx_refused() : 0u;
+	if (refused != 0u) {
+		field(c, "MBX_TX_REFUSED=", refused);
+		ctrl_plat_console_puts(c, "\r\n");
+	}
 }
 
 // the line is exactly command (the runtime has no strcmp); the compare stops
