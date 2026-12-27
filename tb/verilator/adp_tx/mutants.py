@@ -22,7 +22,8 @@ breaks what its run M rests on (#1121), and rows with the same argument share on
 run. M takes most of the trunk harness's time, so it runs in the clean control and
 in the rows that name an M check; every other row's trunk runs with +no_egress.
 --after-run (make all) leaves M out of the clean control too: make run has just
-passed it on the same trunk.
+passed it on the checkout's own build of the trunk. That build goes by file times:
+after a copy that keeps them, run make clean first.
 """
 
 import argparse
@@ -480,6 +481,8 @@ def main() -> int:
     with mutant_stage.directory("adp-tx-mutants-") as directory:
         work = Path(directory)
         clean = {"main": None, "super": None, "trunk": None, "fifo": None, "gate": None, "torn": None}
+        if after_run:
+            print("clean control without run M (--after-run): make run graded it")
         if not run_case(work, "clean", source, clean, run_args=(NO_EGRESS,) if after_run else ()):
             return 1
         for name, anchor, replacement, checks in MUTANTS:
