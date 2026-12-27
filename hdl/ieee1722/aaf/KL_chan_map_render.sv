@@ -27,10 +27,10 @@ module KL_chan_map_render #(
   //! physical outputs; the default is I2S left and right (0, 1) and the eight slots of a TDM8 lane (2 to 9)
   parameter int unsigned N_PHYS_P    = 10
 )(
-  input  wire                        clk_i,
-  input  wire                        rst_n,
+  input  wire                        clk_i,  //! datapath clock
+  input  wire                        rst_n,  //! synchronous reset, active low
 
-  //! samples; the first one of a beat stands in the lower half, its first octet on the wire in the lowest byte
+  //! two samples; the first one stands in the lower half and begins at [7:0], in the order of the wire
   input  wire [63:0]                 s_tdata_i,
   input  wire                        s_tvalid_i,
   input  wire                        s_tlast_i,
@@ -51,7 +51,7 @@ module KL_chan_map_render #(
   input  wire [$clog2(N_PHYS_P)-1:0] map_rd_addr_i,
   output logic [7:0]                 map_rd_data_o,
 
-  //! the whole map, byte p for output p
+  //! the whole map in bytes, the entry of output p at [8*p +: 8]
   output logic [N_PHYS_P*8-1:0]      map_flat_o,
 
   //! samples, 24 bits for each output

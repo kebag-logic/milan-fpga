@@ -31,8 +31,8 @@ module KL_ptp_clock_validity #(
   //! 1: this build has the gPTP engine
   parameter bit FABRIC_GPTP_P = 1'b0
 ) (
-  input  wire        clk_i,
-  input  wire        rst_n,
+  input  wire        clk_i,  //! datapath clock
+  input  wire        rst_n,  //! synchronous reset, active low
 
   //! from the gPTP engine
   input  wire        fabric_sync_ok_i,//! synchronised to a grandmaster
@@ -45,7 +45,7 @@ module KL_ptp_clock_validity #(
   input  wire        phc_adj_p_i,     //! pulse: the PHC is stepped by an offset
   input  wire [63:0] gm_id_i,         //! clockIdentity of the grandmaster; a change is a discontinuity
 
-  output wire        ts_uncertain_o,
+  output wire        ts_uncertain_o,  //! the talkers' tu bit: 1 without sync, and in the holdover after a discontinuity
   output wire        as_capable_o,    //! asCapable for GET_AVB_INFO and its notification
   output wire [31:0] stat_o,          //! register CLKV_STAT
   output wire [31:0] tu_ivals_o       //! register CLKV_TUCNT: TIMESTAMP_UNCERTAIN (Milan v1.2 Table 5.4)

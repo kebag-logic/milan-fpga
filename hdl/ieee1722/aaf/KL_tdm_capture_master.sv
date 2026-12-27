@@ -28,19 +28,19 @@
 module KL_tdm_capture_master #(
   parameter int unsigned SLOTS_P      = 8,    //! slots in a frame: 8, 16 or 32
   parameter int unsigned WORD_BITS_P  = 32,   //! bits in a slot: 16, 24 or 32
-  //! clk_audio_i clocks in half a bclk period
+  //! half a bclk period, in clk_audio_i cycles
   parameter int unsigned BCLK_HALF_P  = 1,
   parameter bit          DATA_DELAY_P = 1'b1  //! bclk periods from fsync to the first bit: 0 (DSP B) or 1 (DSP A)
 )(
   input  wire         clk_i,             //! datapath clock
-  input  wire         rst_n,
+  input  wire         rst_n,  //! reset for both domains, active low; synchronized to clk_audio_i inside
   input  wire         clk_audio_i,       //! audio clock, 24.576 MHz
 
   // ---- bus pins ----
   output wire         tdm_mclk_o,        //! clk_audio_i / 2, a master clock for the codec
-  output wire         tdm_bclk_o,
-  output wire         tdm_fsync_o,
-  input  wire         tdm_data_i,
+  output wire         tdm_bclk_o,  //! bit clock; low during reset
+  output wire         tdm_fsync_o,  //! frame sync, high across the one bclk rise that starts a frame
+  input  wire         tdm_data_i,  //! serial data, first bit is the highest
 
   // ---- timing for the render side, in the domain of clk_audio_i ----
   output wire         bclk_rise_o,       //! bclk rises at the end of this clock
@@ -50,9 +50,9 @@ module KL_tdm_capture_master #(
 
   // ---- pairs, in the domain of clk_i ----
   output logic        pair_valid_o,      //! pulse: a pair
-  output logic [3:0]  pair_slot_o,
-  output logic [23:0] pair_l_o,
-  output logic [23:0] pair_r_o,
+  output logic [3:0]  pair_slot_o,  //! number of the pair in its frame
+  output logic [23:0] pair_l_o,  //! sample of the pair's first slot
+  output logic [23:0] pair_r_o,  //! sample of its second slot
 
   output logic [31:0] pairs_captured_o   //! pairs since reset
 );

@@ -35,12 +35,12 @@ module KL_media_grid_align #(
   //! least distance of the reference from a tick, clocks. The default is 1/128 of a sample; 0 switches it off
   parameter int unsigned LOCK_KEEPOFF_CYC_P  = (CLK_FREQ_HZ_P / FS_HZ_P) / 128
 )(
-  input  wire                 clk_i,
-  input  wire                 rst_n,
+  input  wire                 clk_i,  //! datapath clock
+  input  wire                 rst_n,  //! synchronous reset, active low
   input  wire                 sel_i,     //! 1: a clock source is decoded, follow the audio frames
   input  wire                 frame_ev_i,//! pulse: audio frame
   input  wire                 tick_i,    //! pulse: sample tick of KL_media_nco
-  //! trim for KL_media_nco, 1/16 ppm; positive makes the tick faster
+  //! trim for KL_media_nco in the step of U_LIM_PPM16_P; positive makes the tick faster
   output logic signed [15:0]  u_o,
   output logic                engaged_o, //! the loop is closed
   //! error in clocks; positive: the ticks are ahead of the frames
