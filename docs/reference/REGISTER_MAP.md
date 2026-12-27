@@ -4118,8 +4118,9 @@ stateDiagram-v2
     IDLE --> VERIFY: source selected and reference locked
     VERIFY --> REPAIR: mismatch and auto-repair set
     VERIFY --> ACQUIRE: verified
+    VERIFY --> FAULT: no DRP answer
     REPAIR --> ACQUIRE: reprogrammed
-    REPAIR --> FAULT: relock timeout
+    REPAIR --> FAULT: no DRP answer or no relock
     ACQUIRE --> LOCKED: inside the lock threshold
     LOCKED --> ACQUIRE: lock count falls to 0
     ACQUIRE --> HOLDOVER: reference unlocked
@@ -4142,7 +4143,7 @@ RTL name: `A_MCSRV_STAT`.
 | 31:16 | `TRIM` | R | X | Signed applied frequency trim, in 1/16 ppm. |
 | 15:10 | `DISCARDED` | R | X | Discarded rate windows, saturating at 63. |
 | 9 | `PHASE_SETTLED` | R | X | Phase settled (#632): inside 5 % of a sample period for four full windows (IEEE 1722-2016 10.8). |
-| 8 | `DRP_TIMEOUT` | R | X | DRP relock-timeout fault. |
+| 8 | `DRP_TIMEOUT` | R | X | The MMCM did not answer a DRP access or did not relock. |
 | 7 | `PS_FAULT` | R | X | PSDONE-watchdog fault, sticky. |
 | 6 | `PS_BUSY` | R | X | Fine-PS actuator busy. |
 | 5 | `MMCM_LOCKED` | R | X | MMCM LOCKED, synchronised. |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Plant defects in the servo's use of the audio clock's division (#1192) and in the end of a repair (#1198).
+"""Plant defects in the servo's use of the audio clock's division (#1192) and in the end of a repair (#1198, #1227).
 
 The harnesses must name each one.
 
@@ -44,7 +44,8 @@ PLANTS = (
      "? C0R2_C          : C0R1_C;\n  wire [15:0] exp_mask_w = rd_second_r ? CFG_C0R2_MASK_P",
      "? C0R2_C | 16'h0100 : C0R1_C;\n  wire [15:0] exp_mask_w = rd_second_r ? 16'h03C0",
      "[AR5] bits of 0x09 flagged"),
-    ("relock_not_awaited", "repair-44", "if (mmcm_locked_s_w) begin", "if (1'b1) begin",
+    ("relock_not_awaited", "repair-44", "(dstate_r == D_RELOCK_S) ? mmcm_locked_s_w :",
+     "(dstate_r == D_RELOCK_S) ? 1'b1 :",
      "[AR1] never ACQUIRE before the relock"),
     ("repair_stopped_by_a_deselection", "repair-43", "        VERIFY_S, REPAIR_S: ;\n",
      "        VERIFY_S, REPAIR_S: if (!servo_sel_w) begin\n          mmcm_rst_o <= 1'b0;\n"
@@ -59,6 +60,18 @@ PLANTS = (
     ("fault_kept_without_a_source", "repair-44",
      "          mmcm_rst_o <= 1'b0;\n          if (!servo_sel_w) state_r <= IDLE_S;\n",
      "          mmcm_rst_o <= 1'b0;\n", "[AR7] IDLE at the end"),
+    ("read_waits_for_ever", "repair-43", "inside {D_RD_WAIT_S, D_PWR_WAIT_S,", "inside {D_PWR_WAIT_S,",
+     "[AR8] access 1: FAULT within the limit"),
+    ("power_write_waits_for_ever", "repair-44", "inside {D_RD_WAIT_S, D_PWR_WAIT_S,", "inside {D_RD_WAIT_S,",
+     "[AR8] access 3: FAULT within the limit"),
+    ("write_waits_for_ever", "repair-43", "D_WR_WAIT_S, D_RELOCK_S};", "D_RELOCK_S};",
+     "[AR8] access 5: FAULT within the limit"),
+    ("drp_wait_as_long_as_the_relock", "repair-44", "DRP_TOUT_P       = 1024", "DRP_TOUT_P       = 20000",
+     "[AR8] access 1: FAULT within the limit"),
+    ("limit_without_an_alarm", "repair-43", "          drp_fault_r <= 1'b1;\n", "", "[AR8] access 1: status[8] set"),
+    ("reset_kept_in_fault", "repair-44",
+     "          mmcm_rst_o <= 1'b0;\n          if (!servo_sel_w) state_r <= IDLE_S;\n",
+     "          if (!servo_sel_w) state_r <= IDLE_S;\n", "[AR8] access 3: MMCM out of reset and locked"),
     ("gain_of_43_on_44", "gain-44", "(56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000)", "(56 * TICK_CYC_P * 43 + 500_000)",
      "[G1] steps per ns, rounded"),
     ("gain_of_43_at_the_multiplier", "gain-44", "32'(u_cmd_r) * 32'(GAIN_NUM_P)", "32'(u_cmd_r) * 32'(59)",

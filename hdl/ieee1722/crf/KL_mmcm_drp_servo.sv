@@ -232,7 +232,7 @@
                 no DRP access, no PS steps, u = 0), VERIFY, REPAIR,
                 ACQUIRE, LOCKED (|e| < LOCK_THR_P for LOCK_WIN_P windows),
                 HOLDOVER (reference unlocked: u frozen, stepping continues
-                at the held rate), FAULT (repair relock timeout). A switch
+                at the held rate), FAULT (no DRP answer or no relock). A switch
                 between two followed sources keeps sel_i high and presents
                 the reference unlocked for one cycle (the datapath's W2),
                 so it passes HOLDOVER into ACQUIRE with the trim kept.
@@ -301,6 +301,8 @@ module KL_mmcm_drp_servo #(
   parameter int unsigned GAIN_NUM_P       = (56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000) / 1_000_000,
   parameter int unsigned PS_TOUT_CYC_P    = 255,        //! PSDONE watchdog
   parameter int unsigned RELOCK_TOUT_P    = 1 << 17,    //! post-repair LOCKED wait
+  //! the wait for one DRDY (#1227): the vendor's MMCME2_ADV model answers 4 DCLK after DEN
+  parameter int unsigned DRP_TOUT_P       = 1024,
   //! all that the servo compares and writes: HIGH and LOW, then EDGE and NO_COUNT. MX = 01 is the fine phase shift
   parameter logic [15:0] CFG_C0R1_MASK_P  = 16'h0FFF,
   parameter logic [15:0] CFG_C0R2_MASK_P  = 16'h00C0,
@@ -656,7 +658,10 @@ module KL_mmcm_drp_servo #(
   logic                     repairing_r;  //! this pass may write
   logic [15:0]              rd_val_r;
   logic                     verified_r, mismatch_r, drp_fault_r;
-  logic [$clog2(RELOCK_TOUT_P+1)-1:0] relock_r;
+  localparam int unsigned WAIT_MAX_C = (RELOCK_TOUT_P > DRP_TOUT_P) ? RELOCK_TOUT_P : DRP_TOUT_P;
+  logic [$clog2(WAIT_MAX_C+1)-1:0] wait_r;     //! clocks left for the DRDY or the relock
+  wire waiting_w  = dstate_r inside {D_RD_WAIT_S, D_PWR_WAIT_S, D_WR_WAIT_S, D_RELOCK_S};
+  wire answered_w = (dstate_r == D_RELOCK_S) ? mmcm_locked_s_w : drp_rdy_i;
   logic [3:0]               rst_settle_r;
 
   wire [15:0] exp_val_w  = rd_second_r ? C0R2_C          : C0R1_C;
@@ -925,7 +930,7 @@ module KL_mmcm_drp_servo #(
       drp_di_o <= '0;       mmcm_rst_o <= 1'b0;
       drp_pass_r <= 1'b0;   rd_second_r <= 1'b0; repairing_r <= 1'b0;
       rd_val_r <= '0;       verified_r <= 1'b0; mismatch_r <= 1'b0;
-      drp_fault_r <= 1'b0;  relock_r <= '0;     rst_settle_r <= '0;
+      drp_fault_r <= 1'b0;  wait_r <= '0;       rst_settle_r <= '0;
       pp_seq_r <= '0;       pp_run_r <= 1'b0;
       pp_d_r <= '0;         pp_spann_r <= '0;   pp_locerr_r <= '0;
       pp_rate_r <= '0;      pp_isum_r <= '0;    pp_thr_r <= 1'b0;
@@ -1177,6 +1182,7 @@ module KL_mmcm_drp_servo #(
         D_RD_EN_S: begin
           drp_addr_o <= rd_second_r ? DADDR_C0R2_C : DADDR_C0R1_C;
           drp_en_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_P);
           dstate_r   <= D_RD_WAIT_S;
         end
         D_RD_WAIT_S: if (drp_rdy_i) begin
@@ -1231,6 +1237,7 @@ module KL_mmcm_drp_servo #(
           drp_di_o   <= POWER_ALL_C;     //! XAPP888 Table 14
           drp_en_o   <= 1'b1;
           drp_we_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_P);
           dstate_r   <= D_PWR_WAIT_S;
         end
         D_PWR_WAIT_S: if (drp_rdy_i) begin
@@ -1243,6 +1250,7 @@ module KL_mmcm_drp_servo #(
           drp_di_o   <= (rd_val_r & ~exp_mask_w) | (exp_val_w & exp_mask_w);
           drp_en_o   <= 1'b1;
           drp_we_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_P);
           dstate_r   <= D_WR_WAIT_S;
         end
         D_WR_WAIT_S: if (drp_rdy_i) begin
@@ -1251,30 +1259,35 @@ module KL_mmcm_drp_servo #(
             dstate_r    <= D_RD_EN_S;
           end else begin
             mmcm_rst_o <= 1'b0;          //! release, await relock
-            relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P);
+            wait_r     <= ($bits(wait_r))'(RELOCK_TOUT_P);
             dstate_r   <= D_RELOCK_S;
           end
         end
         D_RELOCK_S: begin
-          if (mmcm_locked_s_w) begin
+          if (answered_w) begin
             verified_r  <= 1'b1;
             ps_hold_r   <= 1'b0;
             dstate_r    <= D_IDLE_S;
             state_r     <= ACQUIRE_S;
             win_valid_r <= 1'b0;
             win_skip_r  <= 2'd1;
-          end else if (relock_r == '0) begin
-            drp_fault_r <= 1'b1;
-            ps_hold_r   <= 1'b0;
-            dstate_r    <= D_IDLE_S;
-            state_r     <= FAULT_S;
-          end else begin
-            relock_r <= relock_r - 1'b1;
           end
         end
 
         default: dstate_r <= D_IDLE_S;
       endcase
+
+      //! every wait ends (#1227): FAULT then releases the MMCM's reset, and a deselection leaves FAULT
+      if (waiting_w && !answered_w) begin
+        if (wait_r == '0) begin
+          drp_fault_r <= 1'b1;
+          ps_hold_r   <= 1'b0;
+          dstate_r    <= D_IDLE_S;
+          state_r     <= FAULT_S;
+        end else begin
+          wait_r <= wait_r - 1'b1;
+        end
+      end
 
       //! entering repair pass: writes follow each read
       if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)

@@ -44,6 +44,10 @@
 //        MMCM locks again, and none starts after the deselection (#1198).
 //   AR7  the source deselected in a repair whose relock never comes: the words
 //        are right, the reset is released, and the state passes FAULT to IDLE.
+//   AR8  an MMCM that stops answering at each access of the read-verify and of
+//        the repair: FAULT with status[8], the reset released. A deselection,
+//        after it or during it, ends at IDLE, and a selection repairs once the
+//        MMCM answers again (#1227).
 //
 //  The Makefile builds and runs the harness once per clock plan of
 //  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
@@ -102,6 +106,9 @@ constexpr int    WORD_BITS = 16;
 constexpr long   REPAIR_MAX_CLOCKS = 5000;    // far above a repair and its relock
 constexpr long   GAPS[] = {1, 2, 14};         // clocks without a source: in one DRP access, and past its end
 constexpr long   RELOCK_TIMEOUT_CLOCKS = 20000;   // RELOCK_TOUT_P in the Makefile
+constexpr long   DRP_LIMIT_CLOCKS = 1024;     // DRP_TOUT_P's default, written down here
+constexpr int    VERIFY_ACCESSES = 2;         // reads of 0x08 and 0x09
+constexpr int    REPAIR_ACCESSES = 5;         // the power write, then a read and a write of each word
 
 // The DRP-slave model, the clock wheel that drives it and the cases.
 class AutoRepairHarness {
@@ -137,6 +144,8 @@ class AutoRepairHarness {
     void each_bit_alone_is_the_dividers_or_is_kept();
     void a_deselection_waits_for_the_end_of_the_repair();
     void a_relock_that_never_comes_ends_at_idle();
+    void reach_the_unanswered_access(int access);
+    void an_mmcm_that_never_answers_ends_at_fault();
     void select_a_wrong_divider();
 
     VKL_mmcm_drp_servo* dut;
@@ -556,6 +565,51 @@ void AutoRepairHarness::a_relock_that_never_comes_ends_at_idle() {
     mm.locked = true;
 }
 
+// ================================================================== //
+// AR8  an MMCM that never answers, at each access (#1227)             //
+// ================================================================== //
+// the accesses before this one are answered, this one and all after it are not
+void AutoRepairHarness::reach_the_unanswered_access(int access) {
+    mm.answers_left = access - 1;
+    for (long clocks = 0; mm.answers_left > 0 && clocks < REPAIR_MAX_CLOCKS; clocks++) run_clocks(1);
+}
+void AutoRepairHarness::an_mmcm_that_never_answers_ends_at_fault() {
+    printf("[AR8] an MMCM that stops answering at each access of the read-verify and the repair\n");
+    char name[80];
+    for (int access = 1; access <= VERIFY_ACCESSES + REPAIR_ACCESSES; access++) {
+        select_a_wrong_divider();
+        reach_the_unanswered_access(access);
+        const long waited = clocks_until(6);
+        run_clocks(mm.relock_lat + DrpMmcmModel::DRP_LAT_CYC);
+        snprintf(name, sizeof name, "[AR8] access %d: FAULT within the limit", access);
+        ck (name, waited > DRP_LIMIT_CLOCKS && waited < DRP_LIMIT_CLOCKS + 100, 1);
+        snprintf(name, sizeof name, "[AR8] access %d: status[8] set", access);
+        ck (name, (dut->status_o >> 8) & 1, 1);
+        snprintf(name, sizeof name, "[AR8] access %d: MMCM out of reset and locked", access);
+        ck (name, !dut->mmcm_rst_o && mm.locked, 1);
+        dut->sel_i = 0;
+        run_clocks(3);
+        snprintf(name, sizeof name, "[AR8] access %d: a deselection leaves FAULT", access);
+        ck (name, state(), 0);
+
+        select_a_wrong_divider();
+        reach_the_unanswered_access(access);
+        dut->sel_i = 0;
+        run_clocks(1);
+        clocks_until(0);
+        run_clocks(mm.relock_lat + DrpMmcmModel::DRP_LAT_CYC);
+        snprintf(name, sizeof name, "[AR8] access %d, deselected: IDLE, MMCM locked", access);
+        ck (name, state() == 0 && !dut->mmcm_rst_o && mm.locked, 1);
+
+        mm.answers_left = -1;
+        dut->sel_i = 1;
+        run_clocks(1);
+        clocks_until(3);
+        snprintf(name, sizeof name, "[AR8] access %d, answering again: repaired", access);
+        ck (name, state() == 3 && mm.regs[0x08] == EXP08 && mm.regs[0x09] == EXP09, 1);
+    }
+}
+
 int AutoRepairHarness::run() {
     reset_and_defaults();
 
@@ -567,6 +621,7 @@ int AutoRepairHarness::run() {
     each_bit_alone_is_the_dividers_or_is_kept();
     a_deselection_waits_for_the_end_of_the_repair();
     a_relock_that_never_comes_ends_at_idle();
+    an_mmcm_that_never_answers_ends_at_fault();
 
     printf("======================================================================\n");
     printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);
