@@ -72,7 +72,7 @@ hdl/ieee1722/maap/KL_maap.sv  module=KL_maap  banner=74
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
 hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv  module=KL_gptp_gmii_launch  banner=126
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=876 unnamed_blocks=6  # from 1114: the fence decides on the boundary after the clock's transfer, and states what a torn frame costs (#1115, #1118)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=872 unnamed_blocks=6  # from 1114: the fence decides on the boundary after the clock's transfer, and states what a torn frame costs (#1115, #1118)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=987
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  module=KL_gptp_txret  banner=92

@@ -230,11 +230,7 @@ module KL_gptp_shadow #(
   logic accept_w;
   assign accept_w = (etype_w == ET_GPTP_C);
 
-  //! the shed guard's verdict and the frame FIFO's bad-frame strobe are
-  //! DECLARED HERE, above their first use in the always_comb below. Verilator
-  //! accepts a later declaration; Vivado's front-end does not (VRFC 10-3380
-  //! rejects the whole module), so a file that only ever sees Verilator can
-  //! regress the xsim benches silently. Their drivers live with the ring.
+  //! driven further down and declared here, before their first reader, because Vivado asks for that
   logic full_w;
   logic ff_bad_w;
 
