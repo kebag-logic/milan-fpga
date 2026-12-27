@@ -321,9 +321,10 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one of four restart-engine defects against the #387 "
         "pending-restart merge and its wire boundary into a copy and requires a named failure",
     "tb/verilator/mmcm_servo_autorepair/division_plants.py":
-        "mutation campaign; it plants one of nineteen defects in the divider words, their masks, the gain, the "
-        "relock or the elaboration checks (#1192) into a copy of KL_mmcm_drp_servo.sv and requires the named check "
-        "to fail; the expected registers, gains and limits are written down in the harnesses, not read from RTL",
+        "mutation campaign; it plants one of twenty-two defects in the divider words, their masks, the gain, the "
+        "relock or the elaboration checks (#1192) or in the way out of a repair (#1198) into a copy of "
+        "KL_mmcm_drp_servo.sv and requires the named check to fail; the expected registers, gains and "
+        "limits are written down in the harnesses, not read from RTL",
     "tb/verilator/mmcm_servo/ps_seam_plants.py":
         "mutation campaign; it plants one of twenty-eight phase-runner or servo-arm defects from its own "
         "table into a copy of KL_mmcm_drp_servo.sv, runs the seam bench on it and requires exactly the "

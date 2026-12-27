@@ -39,6 +39,9 @@
 //   AR5  each bit of each correct word, wrong alone: the servo flags the
 //        divider's bits and no other, and a repair rewrites the divider's
 //        bits and keeps every other one as it was read (#1192).
+//   AR6  the source deselected on every clock of a repair, for good or for one
+//        clock: a repair that has started ends under reset and the MMCM locks
+//        again, and none starts after the deselection (#1198).
 //
 //  The Makefile builds and runs the harness once per clock plan of
 //  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
@@ -92,8 +95,9 @@ constexpr long ENGAGE_GUARD_STEPS = 2000;     // 2000 * 0.05 ms = 100 ms cap
 constexpr double STEERING_MS = 40;            // ten rate windows, time for a first correction
 constexpr double REF_LOSS_MS = 2;             // time for HOLDOVER, and for the way out of it
 constexpr double IDLE_MS = 2;                 // time for the way back to IDLE
-constexpr double IDLE_SHORT_MS = 0.1;         // the same, where many selections follow each other
+constexpr double IDLE_SHORT_MS = 0.01;        // the same, where many selections follow each other
 constexpr int    WORD_BITS = 16;
+constexpr long   REPAIR_MAX_CLOCKS = 5000;    // far above a repair and its relock
 
 // The DRP-slave model, the clock wheel that drives it and the cases.
 class AutoRepairHarness {
@@ -108,6 +112,8 @@ class AutoRepairHarness {
 
     void tick_one();
     void run_ms(double ms);
+    void run_clocks(long clocks);
+    long clocks_until(int wanted_state);
 
     int state() const;
     int mismatch() const;
@@ -125,6 +131,8 @@ class AutoRepairHarness {
     void the_other_plans_registers_are_flagged();
     void a_repaired_clock_follows_the_phase_steps();
     void each_bit_alone_is_the_dividers_or_is_kept();
+    void a_deselection_waits_for_the_end_of_the_repair();
+    void select_a_wrong_divider();
 
     VKL_mmcm_drp_servo* dut;
     DrpMmcmModel mm;
@@ -190,6 +198,21 @@ void AutoRepairHarness::tick_one() {
     }
 }
 void AutoRepairHarness::run_ms(double ms) { double te = t_fs + ms * 1e12; while (t_fs < te) tick_one(); }
+
+// up to and with that many rising edges of clk_i
+void AutoRepairHarness::run_clocks(long clocks) {
+    while (clocks > 0) {
+        const int before = dut->clk_i;
+        tick_one();
+        if (!before && dut->clk_i) clocks--;
+    }
+}
+// the clocks until the servo is in this state, REPAIR_MAX_CLOCKS when it does not get there
+long AutoRepairHarness::clocks_until(int wanted_state) {
+    long clocks = 0;
+    while (state() != wanted_state && clocks < REPAIR_MAX_CLOCKS) { run_clocks(1); clocks++; }
+    return clocks;
+}
 
 int AutoRepairHarness::state()    const { return static_cast<int>(dut->status_o & 7); }
 int AutoRepairHarness::mismatch() const { return static_cast<int>((dut->status_o >> 4) & 1); }
@@ -440,6 +463,66 @@ void AutoRepairHarness::each_bit_alone_is_the_dividers_or_is_kept() {
     ck ("[AR5] repairs that moved any other bit",      moved, 0);
 }
 
+// ================================================================== //
+// AR6  a deselection on every clock of a repair (#1198)               //
+// ================================================================== //
+void AutoRepairHarness::select_a_wrong_divider() {
+    deselect(IDLE_SHORT_MS);
+    mm.regs[0x08] = WRONG08; mm.regs[0x09] = WRONG09;
+    dut->auto_repair_i = 1;
+    dut->sel_i = 1; dut->ref_locked_i = 1;
+}
+void AutoRepairHarness::a_deselection_waits_for_the_end_of_the_repair() {
+    printf("[AR6] the source deselected on every clock of a repair\n");
+    select_a_wrong_divider();
+    const long length = clocks_until(3);
+    ck ("[AR6] an undisturbed repair reaches ACQUIRE", length < REPAIR_MAX_CLOCKS, 1);
+
+    const long unsafe0 = mm.writes_wo_rst;
+    const long open0 = mm.den_while_open;
+    long untouched = 0;      // deselected before the repair: both words as they were
+    long repaired = 0;       // both words right
+    long halfway = 0;        // anything else
+    long late_start = 0;     // repairs that began after the deselection
+    long unlocked = 0;
+    long not_idle = 0;
+    long not_steering = 0;   // selected again after one clock, and not back in ACQUIRE with the right words
+    for (long at = 0; at < length; at++) {
+        select_a_wrong_divider();
+        run_clocks(at);
+        const bool started = state() == 2;
+        dut->sel_i = 0;
+        run_clocks(1);
+        clocks_until(0);
+        run_clocks(length);
+        const bool as_found = mm.regs[0x08] == WRONG08 && mm.regs[0x09] == WRONG09;
+        const bool right = mm.regs[0x08] == EXP08 && mm.regs[0x09] == EXP09;
+        if (as_found) untouched++;
+        else if (right) repaired++;
+        else halfway++;
+        if (!started && !as_found) late_start++;
+        if (!mm.locked || dut->mmcm_rst_o) unlocked++;
+        if (state() != 0) not_idle++;
+
+        select_a_wrong_divider();
+        run_clocks(at);
+        dut->sel_i = 0;
+        run_clocks(1);
+        dut->sel_i = 1;
+        clocks_until(3);
+        if (state() != 3 || !mm.locked || mm.regs[0x08] != EXP08 || mm.regs[0x09] != EXP09) not_steering++;
+    }
+    printf("  %ld clocks: %ld deselected before the repair, %ld in it\n", length, untouched, repaired);
+    ck ("[AR6] both cases are met",               untouched > 0 && repaired > 0, 1);
+    ck ("[AR6] words left half repaired",         halfway, 0);
+    ck ("[AR6] repairs begun after a deselection", late_start, 0);
+    ck ("[AR6] MMCM left unlocked or in reset",   unlocked, 0);
+    ck ("[AR6] not IDLE afterwards",              not_idle, 0);
+    ck ("[AR6] DRP writes outside reset",         mm.writes_wo_rst - unsafe0, 0);
+    ck ("[AR6] DRP accesses begun in an open one", mm.den_while_open - open0, 0);
+    ck ("[AR6] selected again: not repaired and steering", not_steering, 0);
+}
+
 int AutoRepairHarness::run() {
     reset_and_defaults();
 
@@ -449,6 +532,7 @@ int AutoRepairHarness::run() {
     the_other_plans_registers_are_flagged();
     a_repaired_clock_follows_the_phase_steps();
     each_bit_alone_is_the_dividers_or_is_kept();
+    a_deselection_waits_for_the_end_of_the_repair();
 
     printf("======================================================================\n");
     printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);

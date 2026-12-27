@@ -357,8 +357,8 @@ module KL_mmcm_drp_servo #(
   //! the followed stream restarted its media clock (an mr toggle): hold
   input  wire         ref_restart_p_i,
 
-  //! 1 = DRP REPAIR allowed on mismatch, MCSRV_CTRL 0x8FC[1]. docs/design/CSR_REGISTER_NOTES.md: keep it at 0 in
-  //! service until #1198 is cured. A deselection during a repair can leave the MMCM unlocked, with no audio clock
+  //! 1 = DRP REPAIR allowed on mismatch, MCSRV_CTRL 0x8FC[1]. docs/design/CSR_REGISTER_NOTES.md: three checks come
+  //! before it is set. A repair that has begun is finished, also when the source is deselected (#1198)
   input  wire         auto_repair_i,
   //! flip the PS direction mapping, MCSRV_CTRL 0x8FC[0]: the benches' MMCM models have the UG472 sign,
   //! only a board can settle it
@@ -958,14 +958,10 @@ module KL_mmcm_drp_servo #(
           end
         end
 
-        VERIFY_S, REPAIR_S: begin
-          if (!servo_sel_w) begin
-            //! abort: never leave the MMCM in reset
-            mmcm_rst_o <= 1'b0;
-            dstate_r   <= D_IDLE_S;
-            state_r    <= IDLE_S;
-          end
-        end
+        //! the DRP sequencer below ends both, and a deselection waits for it
+        //! (#1198): stopped halfway, a repair leaves an open DRP access and
+        //! a half-written divider. ACQUIRE and FAULT then go to IDLE
+        VERIFY_S, REPAIR_S: ;
 
         ACQUIRE_S, LOCKED_S: begin
           if (!servo_sel_w)          state_r <= IDLE_S;
@@ -1202,7 +1198,10 @@ module KL_mmcm_drp_servo #(
             win_skip_r  <= 2'd1;
           end else begin
             mismatch_r <= 1'b1;
-            if (auto_repair_i) begin
+            if (!servo_sel_w) begin        //! no repair begins without a source
+              dstate_r    <= D_IDLE_S;
+              state_r     <= IDLE_S;
+            end else if (auto_repair_i) begin
               state_r     <= REPAIR_S;
               ps_hold_r   <= 1'b1;
               dstate_r    <= D_QUIESCE_S;
