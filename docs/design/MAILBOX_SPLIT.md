@@ -1119,8 +1119,8 @@ The hierarchy is kept. Every module but the datapath is read as a blackbox, so
 the processor wrapper, the CSR block and every other instance stay cells whose
 ports have directions. The modules that a verbatim move took out of the
 datapath's text are the exception (`census_elab.MOVED`: today
-`KL_ctr_change_arb`, `KL_counter_query`, `KL_stream_query` and
-`KL_map_query`). Each is read with the datapath and flattened into it after
+`KL_ctr_change_arb`, `KL_counter_query`, `KL_stream_query`, `KL_map_query` and
+`KL_map_records`). Each is read with the datapath and flattened into it after
 the proc passes, so a cone crosses a moved block as it crossed the same text
 before the move. A net inside a moved block is named `<instance>.<net>`, and a
 read that enters the block is keyed by the first instance input it reaches
@@ -1287,7 +1287,8 @@ driven to a datapath output and into another module's input. Five more feed a
 status read into the fourth, `KL_map_query`, which reads no class-D net of its
 own: followed through it to the wrapper, printed inside it, into another
 module's input inside it, and in its answer to a datapath output and into
-another module's input. Two more, run as the full census, hold the held-module rule: a listed module whose only
+another module's input. Five of the same kind do so in the fifth,
+`KL_map_records`, through its roll-back input. Two more, run as the full census, hold the held-module rule: a listed module whose only
 instance sits in a generate branch no shape builds, and one whose only
 instance sits inside the processor wrapper (a blackbox). Four controls put the
 arbiter's only instance under `N_STREAMS > 1` (the multi-stream shapes build
@@ -1427,14 +1428,14 @@ terminal, and never on the wire.
 
 The ruling's item 1 settles the #637 map record face. `mrec_*`,
 `amap_unflushed_i` and `amap_alarm_i` are G: in the split the firmware's AECP
-owner applies the restore (#637, comment 6009661573), so the datapath's map
-writer and restore, block `amr_fsm`, goes with the wrapper. A G cone
-therefore stops at the 25 `amr_*` nets `REMOVED_WITH_WRAPPER` names and at
-the locals sv2v makes inside that block. Each named net must be reached by a
+owner applies the restore (#637, comment 6009661573), so the map writer and
+restore, block `amr_fsm` of `KL_map_records`, goes with the wrapper. A G cone
+therefore stops at the 25 `u_map_records.amr_*` nets `REMOVED_WITH_WRAPPER`
+names and at the locals sv2v makes inside that block. Each named net must be reached by a
 G cone of the shape, and each must be a net of the map writer. The split
 elaboration needs no such exclusion: its census
-([The split's control face](#the-splits-control-face)) proves each of these
-nets a constant there.
+([The split's control face](#the-splits-control-face)) refuses any of these
+nets that is not a constant there, and the split builds no `KL_map_records`.
 
 The ruling
 [6554243203](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6554243203)
@@ -1717,7 +1718,8 @@ it stands for. The same shape's all-fabric netlist is the reference: its
 netlist must reach those nets from the rows that stand for them.
 
 - **The placement.** No `KL_pp_shadow`, `KL_maap` or `KL_pp_maap_shim`, one
-  `KL_ctrl_split`, and each of the map writer's excluded nets a constant.
+  `KL_ctrl_split`, and each of the map writer's excluded nets absent or a
+  constant.
 - **The table.** Every ctl port in one class, as wide as its carrier. Every
   publication field, face field and face event is a row's carrier, or ruled
   in `NOT_PORTS`: `F_CTRL.READY`, the commit handshake, and each window's

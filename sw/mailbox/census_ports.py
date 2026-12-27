@@ -45,14 +45,14 @@ cell or port, a datapath output and a cell with no output, is the wire, and
 a G output that reaches it fails.
 
 THE EXCLUSION OWED TO THE PLACEMENT SWITCH (the ruling, item 1). The #637 map
-record face (mrec_*) feeds the datapath's map writer and restore, block
-amr_fsm (hdl/milan/milan_datapath.sv, its restore and hold path), which
-drives the render channel map. That block goes with the wrapper: in the
+record face (mrec_*) feeds the map writer and restore, block amr_fsm of
+KL_map_records (hdl/milan/map/KL_map_records.sv, its restore and hold path),
+which drives the render channel map. That module goes with the wrapper: in the
 split, the firmware's AECP owner applies the #637 restore (#637), so map
 persistence keeps one owner. A G cone therefore stops at the nets
 ``REMOVED_WITH_WRAPPER`` names, and at the locals sv2v makes inside the block
-(``amr_fsm.``). Each named net must be reached by a G cone of the
-shape, and each must be a net of the map writer (``amr_``). ACCEPTANCE ITEM
+(``u_map_records.amr_fsm.``). Each named net must be reached by a G cone of the
+shape, and each must be a net of the map writer (``u_map_records.amr_``). ACCEPTANCE ITEM
 OF THE PLACEMENT SWITCH: its split elaboration drops this exclusion, and
 the census passes without it.
 
@@ -114,18 +114,21 @@ G_MEMORY = frozenset({
     "o_nvm_mem_req_valid", "o_nvm_mem_req_addr", "o_nvm_mem_req_beats", "o_nvm_mem_rsp_ready",
     "o_nvm_mem_wr_valid", "o_nvm_mem_wr_addr", "o_nvm_mem_wr_data", "o_nvm_mem_wr_strb",
 })
-#: The map writer and restore's nets a G cone stops at (block amr_fsm, removed
-#: with the wrapper; owed to the placement switch), and the scope of the
-#: locals sv2v makes inside that block.
-REMOVED_WITH_WRAPPER = (
+#: The map writer and restore's instance in the datapath: a net of it reads
+#: ``u_map_records.<net>`` once the all-fabric scope is dropped.
+MAP_WRITER = "u_map_records."
+#: The map writer's nets a G cone stops at (block amr_fsm, removed with the
+#: wrapper; owed to the placement switch), and the scope of the locals sv2v
+#: makes inside that block.
+REMOVED_WITH_WRAPPER = tuple(MAP_WRITER + net for net in (
     "amr_abort_r", "amr_bi_r", "amr_crc_nx_w", "amr_crc_r", "amr_dirty_r", "amr_e_b1_r", "amr_e_b3_r",
     "amr_e_b5_r", "amr_e_ff_r", "amr_e_z_r", "amr_ek_r", "amr_eu_r", "amr_gk_r", "amr_hcrc_r", "amr_hframe_r",
     "amr_hid_r", "amr_li_r", "amr_lo_r", "amr_malformed_r", "amr_prog_w", "amr_r_r", "amr_refuse_r",
     "amr_req_r", "amr_st_r", "amr_unused_r",
-)
-REMOVED_SCOPE = "amr_fsm."
+))
+REMOVED_SCOPE = MAP_WRITER + "amr_fsm."
 #: What a map-writer net's name begins with.
-REMOVED_PREFIX = "amr_"
+REMOVED_PREFIX = MAP_WRITER + "amr_"
 #: The one cell input a G cone stops at for the REBOOT request (cell, module,
 #: port): the split has no REBOOT carrier yet (#787, #665); owed to the
 #: placement switch.
