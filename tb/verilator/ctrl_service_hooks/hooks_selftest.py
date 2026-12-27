@@ -550,7 +550,7 @@ def check_counter_rows() -> None:
 
 
 def check_amended() -> None:
-    """The amended column gives SRP T_svc, which with #810's bounds in the tree is SRP's graded bound too, and a queued
+    """The amended column gives SRP T_svc, which is SRP's graded bound too, and a queued
     notice its point's ceiling, 20 ms at one interface and 60 ms at two; any other path its bound. It grades nothing:
     the same paths are over the same bounds, and a table says which bounds it graded by."""
     expect((hooks.AMENDED_SRP_MS, hooks.AMENDED_QUEUED_CEILING_MS) == (20.0, {1: 20.0, 2: 60.0}), 'the amended bounds')
@@ -742,7 +742,7 @@ def change_before_rows(g: Group) -> None:
 
 def graded_by_amended(r: dict, group: str) -> dict:
     """A path's verdict read from its amended bound at two interfaces, its bound as written: only the queued notice's
-    verdict moves, as SRP's amended bound is its graded bound with #810's bounds in the tree, so the rule that fails is
+    verdict moves, as SRP's amended bound is its graded bound, so the rule that fails is
     the verdict's, not the column's arithmetic or the table's."""
     out = HOOK_ROW(r, group)
     return dict(out, within=not out['unbounded'] and out['ms'] <= hooks.amended_ms(out, 2))

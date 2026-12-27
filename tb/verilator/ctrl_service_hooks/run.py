@@ -44,7 +44,7 @@ import scenario  # noqa: E402  its stimulus, read only
 LOADED = (*grade.BACKLOG_ROWS, *hooks.composed_rows())
 #: What a table's bounds are, under its heading.
 BOUNDS_NOTE = ('Graded against the bounds in the tree at this base. The amended column gives the owner\'s decisions of '
-               '2026-11-06 on #665, for information: it grades nothing, and this harness re-grades when #810 merges.')
+               '2026-11-06 on #665, for information: it grades nothing.')
 
 
 def run_groups(build_dir: Path, out: Path, groups: list[scenario.Group], jobs: int) -> list[Path]:

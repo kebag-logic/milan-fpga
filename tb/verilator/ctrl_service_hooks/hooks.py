@@ -9,7 +9,7 @@ ceiling) plus any normative wait W (FR_NFR.md 3.4.1, the per-family rule of
 the owner's decision of 2026-10-29 on #665), and its margin to the family's
 normative timeout is recorded beside it. Those are the bounds in the tree at
 this base; the amended bounds of the decisions of 2026-11-06 on #665 are a
-column for information and grade nothing, until #810 brings them.
+column for information and grade nothing.
 
 Each hook's ordering obligation is checked apart from the budget (#664,
 ruling of 2026-10-06, item 4), on the same logs: a check reads the order of
@@ -69,9 +69,9 @@ UNKEPT_TYPE = 0x0002
 #: The bus cycles of a millisecond at the 100 MHz bus (the CPU budget harness's MS).
 BUS_MS = MS
 #: The amended bounds of the owner's decisions of 2026-11-06 on #665, for information: a table's column, never a
-#: grade, as they reach the tree with #810 and this harness re-grades then. SRP/MRP's service is T_svc, no longer
-#: min(T_svc, its ceiling). A notice queued behind others is within a bound #810 derives at its point's recipients
-#: (Milan v1.2 5.3.4.2: 16 controllers per AVB interface), at most this ceiling, by the point's interfaces.
+#: grade. SRP/MRP's service is T_svc, which is its graded bound too. A notice queued behind others had this ceiling,
+#: by the point's interfaces (Milan v1.2 5.3.4.2: 16 controllers each). Later rulings gave it more time:
+#: FR_NFR.md 3.4.1 has the bounds in force.
 AMENDED_SRP_MS = 20.0
 AMENDED_QUEUED_CEILING_MS = {1: 20.0, 2: 60.0}
 #: The paths whose notices queue behind other descriptors' (the ALL push, as one path and per descriptor).
