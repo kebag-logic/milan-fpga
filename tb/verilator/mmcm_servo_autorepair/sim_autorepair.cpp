@@ -9,8 +9,10 @@
 // sequence. Software allows the repair with MCSRV_CTRL[1], 0 after reset.
 //
 //  A DRP-slave model (drp_model.h) is planted with a WRONG CLKOUT0 divider
-//  (0x08/0x09) plus junk in the XAPP888 "RESERVED - retain previous value"
-//  bits (ClkReg1[12], ClkReg2[15]). Cases:
+//  (0x08/0x09) plus bits that are not the divider's and must be kept: the
+//  XAPP888 "RESERVED - retain previous value" ones (ClkReg1[12],
+//  ClkReg2[15]), a static phase (ClkReg1[15:13]) and MX = 01, the fine
+//  phase shift (ClkReg2[9:8]). Cases:
 //
 //   AR0  auto_repair_i = 0 (the default, NEGATIVE CONTROL):
 //        the mismatch is FLAGGED but the servo issues ZERO DRP writes and
@@ -19,9 +21,9 @@
 //        mismatch and emits the documented safe sequence -
 //          w0: PowerReg 0x28 <- 0xFFFF   (XAPP888 Table 14, under RST)
 //          w1: ClkReg1  0x08 <- RMW      (HIGH_TIME/LOW_TIME of the division,
-//                                         RESERVED[12] preserved)
-//          w2: ClkReg2  0x09 <- RMW      (EDGE=1 only when it is odd, FRAC_EN=0,
-//                                         RESERVED[15] preserved)
+//                                         [15:12] preserved)
+//          w2: ClkReg2  0x09 <- RMW      (EDGE=1 only when it is odd, NO_COUNT=0,
+//                                         RESERVED[15] and MX preserved)
 //        every write lands while mmcm_rst is high; no PS fires during
 //        reconfiguration; RST is released, and on no clk_i edge is the servo
 //        in ACQUIRE or LOCKED before the MMCM has relocked.
@@ -29,6 +31,9 @@
 //        fires (0 writes) - a matching live clock is never disturbed.
 //   AR3  auto_repair_i = 0 with the registers of the SoC's OTHER clock plan:
 //        flagged, so the servo expects its own division and no other (#1192).
+//   AR4  after a repair the clock still follows the phase steps, and the
+//        status keeps the mismatch beside the verified bit until the source
+//        is selected again; then it reads verified alone.
 //
 //  The Makefile builds and runs the harness once per clock plan of
 //  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
@@ -48,9 +53,9 @@ namespace {
 // ---- the CLKOUT0 registers of the two divisions, written down and not
 //      computed as the servo computes them. The split of an odd division is
 //      the one of the vendor's divider function: XAPP888 gives /3 as 1 high,
-//      2 low and EDGE, and the vendor's simulation model of the MMCM returns
-//      the words below. A board with /43 reported a mismatch while the servo
-//      expected 22 high and 21 low -------------------------------------------
+//      2 low and EDGE. The words are the ones read on a Zynq-7020 with the
+//      fine phase shift on: MX = 01 stands in 0x09, and the servo's own
+//      expectation has no say in it (#1192) ----------------------------------
 struct Division {
     uint16_t clkreg1;
     uint16_t clkreg2;
@@ -58,16 +63,16 @@ struct Division {
     int low;
     int edge;
 };
-constexpr Division DIV_43 = {0x0556, 0x0080, 21, 22, 1};
-constexpr Division DIV_44 = {0x0596, 0x0000, 22, 22, 0};
+constexpr Division DIV_43 = {0x1556, 0x0180, 21, 22, 1};
+constexpr Division DIV_44 = {0x1596, 0x0100, 22, 22, 0};
 static_assert(DIVISION_TB == 43 || DIVISION_TB == 44, "no registers are written down for this division");
 constexpr Division OWN   = DIVISION_TB == 43 ? DIV_43 : DIV_44;
 constexpr Division OTHER = DIVISION_TB == 43 ? DIV_44 : DIV_43;
 
 constexpr uint16_t CFG_C0R1  = OWN.clkreg1;
-constexpr uint16_t MASK_C0R1 = 0xEFFF;        // RESERVED[12] out
+constexpr uint16_t MASK_C0R1 = 0x0FFF;        // HIGH and LOW
 constexpr uint16_t CFG_C0R2  = OWN.clkreg2;
-constexpr uint16_t MASK_C0R2 = 0x7FFF;        // RESERVED[15] out
+constexpr uint16_t MASK_C0R2 = 0x00C0;        // EDGE and NO_COUNT
 uint16_t rmw(uint16_t cur, uint16_t exp, uint16_t mask) {
     return static_cast<uint16_t>((cur & ~mask) | (exp & mask));
 }
@@ -79,8 +84,9 @@ constexpr double BASE_PPM = -10.64;
 constexpr double HALF_A0 = 0.5 * (1e15 / 24.576e6) * (1.0 - BASE_PPM * 1e-6);
 
 constexpr long ENGAGE_GUARD_STEPS = 2000;     // 2000 * 0.05 ms = 100 ms cap
+constexpr double STEERING_MS = 40;            // ten rate windows, time for a first correction
 
-// The DRP-slave model, the clock wheel that drives it and the three cases.
+// The DRP-slave model, the clock wheel that drives it and the cases.
 class AutoRepairHarness {
  public:
     explicit AutoRepairHarness(VKL_mmcm_drp_servo* model) : dut(model) {}
@@ -107,6 +113,7 @@ class AutoRepairHarness {
     void repair_on_emits_the_xapp888_rmw_sequence();
     void repair_on_never_disturbs_a_correct_config();
     void the_other_plans_registers_are_flagged();
+    void a_repaired_clock_follows_the_phase_steps();
 
     VKL_mmcm_drp_servo* dut;
     DrpMmcmModel mm;
@@ -120,10 +127,11 @@ class AutoRepairHarness {
     double next_a = 12345e3;
     double base_a = 12345e3;
 
-    // corrupt values: WRONG divider fields + junk in the RESERVED bits the
-    // RMW must retain (ClkReg1[12]=1, ClkReg2[15]=1; both differ from exp)
-    const uint16_t WRONG08 = 0x1234;   // bit12 set (RESERVED junk)
-    const uint16_t WRONG09 = 0x8700;   // bit15 set (RESERVED junk)
+    // corrupt values: every divider field WRONG, and set bits around them
+    // that the RMW must retain
+    const uint16_t WRONG08 = 0x3234;   // [12] RESERVED, [13] of the static phase
+    const uint16_t WRONG09 =           // [15] RESERVED, MX = 01, NO_COUNT, the other EDGE
+        static_cast<uint16_t>(0x8140 | ((CFG_C0R2 ^ 0x0080) & 0x0080));
     const uint16_t EXP08   = rmw(WRONG08, CFG_C0R1, MASK_C0R1);
     const uint16_t EXP09   = rmw(WRONG09, CFG_C0R2, MASK_C0R2);
 };
@@ -261,12 +269,12 @@ void AutoRepairHarness::repair_on_emits_the_xapp888_rmw_sequence() {
             ck ("[AR1] w0 under MMCM reset",          mm.wlog_rst[wl0+0], 1);
             // w1: ClkReg1 RMW
             ck ("[AR1] w1 addr = ClkReg1 0x08",       mm.wlog_addr[wl0+1], 0x08);
-            ckx("[AR1] w1 data = RMW (HT/LT, RES[12] kept)",
+            ckx("[AR1] w1 data = RMW (HT/LT, [15:12] kept)",
                 mm.wlog_data[wl0+1], EXP08);
             ck ("[AR1] w1 under MMCM reset",          mm.wlog_rst[wl0+1], 1);
             // w2: ClkReg2 RMW
             ck ("[AR1] w2 addr = ClkReg2 0x09",       mm.wlog_addr[wl0+2], 0x09);
-            ckx("[AR1] w2 data = RMW (EDGE, RES[15] kept)",
+            ckx("[AR1] w2 data = RMW (EDGE, RES[15] and MX kept)",
                 mm.wlog_data[wl0+2], EXP09);
             ck ("[AR1] w2 under MMCM reset",          mm.wlog_rst[wl0+2], 1);
 
@@ -277,12 +285,12 @@ void AutoRepairHarness::repair_on_emits_the_xapp888_rmw_sequence() {
             ck ("[AR1]   LOW_TIME [5:0]",             d1 & 0x3F, OWN.low);
             ck ("[AR1]   ClkReg1 RESERVED[12] preserved",
                 (d1 >> 12) & 1, (WRONG08 >> 12) & 1);
-            ck ("[AR1]   divider bits set to expected", d1 & MASK_C0R1, CFG_C0R1);
+            ck ("[AR1]   divider bits set to expected", d1 & MASK_C0R1, CFG_C0R1 & MASK_C0R1);
             ck ("[AR1]   EDGE[7], set when odd",      (d2 >> 7) & 1, OWN.edge);
             ck ("[AR1]   NO_COUNT[6] = 0",            (d2 >> 6) & 1, 0);
             ck ("[AR1]   ClkReg2 RESERVED[15] preserved",
                 (d2 >> 15) & 1, (WRONG09 >> 15) & 1);
-            ck ("[AR1]   ClkReg2 non-RESERVED = expected", d2 & MASK_C0R2, CFG_C0R2);
+            ck ("[AR1]   MX[9:8] = 01, the fine phase shift, preserved", (d2 >> 8) & 3, 1);
         }
 
         // safe-sequencing invariants
@@ -339,6 +347,33 @@ void AutoRepairHarness::the_other_plans_registers_are_flagged() {
     ck ("[AR3] ZERO DRP writes",                  mm.drp_writes - w0, 0);
 }
 
+// ================================================================== //
+// AR4  the clock after a repair, and what the status keeps of it (#1192) //
+// ================================================================== //
+void AutoRepairHarness::a_repaired_clock_follows_the_phase_steps() {
+    printf("[AR4] after a repair: the phase steps move the clock, the status keeps the mismatch\n");
+    deselect();
+    mm.regs[0x08] = WRONG08; mm.regs[0x09] = WRONG09;
+    dut->auto_repair_i = 1;
+    engage_until_active();
+    const long    ops0 = mm.ps_ops;
+    const long    lost0 = mm.ps_lost;
+    const int64_t steps0 = mm.net_steps;
+    run_ms(STEERING_MS);
+    ck ("[AR4] the servo steps the phase",        mm.ps_ops > ops0, 1);
+    ck ("[AR4] no step is lost to a cleared MX",  mm.ps_lost - lost0, 0);
+    ck ("[AR4] the clock has moved",              mm.net_steps != steps0, 1);
+    ck ("[AR4] verified after the repair",        verified(), 1);
+    ck ("[AR4] the mismatch stays beside it",     mismatch(), 1);
+
+    deselect();
+    const long w0 = mm.drp_writes;
+    engage_until_active();
+    ck ("[AR4] selected again: verified",         verified(), 1);
+    ck ("[AR4] selected again: no mismatch",      mismatch(), 0);
+    ck ("[AR4] selected again: ZERO DRP writes",  mm.drp_writes - w0, 0);
+}
+
 int AutoRepairHarness::run() {
     reset_and_defaults();
 
@@ -346,6 +381,7 @@ int AutoRepairHarness::run() {
     repair_on_emits_the_xapp888_rmw_sequence();
     repair_on_never_disturbs_a_correct_config();
     the_other_plans_registers_are_flagged();
+    a_repaired_clock_follows_the_phase_steps();
 
     printf("======================================================================\n");
     printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);

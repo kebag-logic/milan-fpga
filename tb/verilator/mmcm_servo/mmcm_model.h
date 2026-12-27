@@ -16,6 +16,11 @@
 //  period"), a DECREMENT advances it - so a sustained step rate is a
 //  frequency offset, exactly the physics the servo exploits. PSEN while a
 //  shift is in flight is counted as a protocol violation.
+//
+//  The steps move the audio clock only while CLKOUT0 has its fine phase
+//  shift on: MX, ClkReg2[9:8], reads 01 then. With any other MX, PSDONE
+//  still answers and the clock stays where it is, as read on a Zynq-7020
+//  (#1192). A harness therefore loads the words silicon holds.
 
 #pragma once
 #include <cstdint>
@@ -28,6 +33,10 @@ constexpr int kDrpDrdyLatCycles = 4;
 constexpr int kPsdonePsclkCycles = 12;
 //! regs[] holds 128 entries, so a DADDR wraps into the modeled address space.
 constexpr uint8_t kDrpAddrMask = 0x7F;
+//! ClkReg2 of CLKOUT0, its MX field and the value that is the fine phase shift
+constexpr uint8_t  kClkReg2Addr = 0x09;
+constexpr uint16_t kMxMask = 0x0300;
+constexpr uint16_t kMxFinePhase = 0x0100;
 
 struct MmcmModel {
     // programmable state
@@ -61,6 +70,7 @@ struct MmcmModel {
     long     ps_ops = 0;
     long     ps_viol = 0;      // PSEN while busy
     long     ps_during_drp_rst = 0;  // PSEN while RST high (XAPP888 rule)
+    long     ps_lost = 0;      // steps answered while the fine phase shift was off
     int64_t  net_steps = 0;    // +1 per increment (delay), -1 per decrement
     bool     invert = false;   // U9: silicon-observed opposite step polarity
 
@@ -104,9 +114,13 @@ struct MmcmModel {
             if (psen) ps_viol++;
             if (--ps_busy == 0) {
                 psdone = true;             // UG472: 12 PSCLK cycles, 1-cycle pulse
-                net_steps += (ps_dir ^ invert) ? +1 : -1;
-                audio_adj_fs += (ps_dir ^ invert) ? +step_fs : -step_fs;
                 ps_ops++;
+                if ((regs[kClkReg2Addr] & kMxMask) != kMxFinePhase) {
+                    ps_lost++;
+                } else {
+                    net_steps += (ps_dir ^ invert) ? +1 : -1;
+                    audio_adj_fs += (ps_dir ^ invert) ? +step_fs : -step_fs;
+                }
             }
         } else if (psen) {
             ps_dir = psincdec;

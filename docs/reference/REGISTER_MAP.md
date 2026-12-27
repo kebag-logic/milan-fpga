@@ -4146,8 +4146,8 @@ RTL name: `A_MCSRV_STAT`.
 | 7 | `PS_FAULT` | R | X | PSDONE-watchdog fault, sticky. |
 | 6 | `PS_BUSY` | R | X | Fine-PS actuator busy. |
 | 5 | `MMCM_LOCKED` | R | X | MMCM LOCKED, synchronised. |
-| 4 | `DRP_MISMATCH` | R | X | DRP config mismatch; repaired only when `MCSRV_CTRL[1]` is set. |
-| 3 | `DRP_VERIFIED` | R | X | DRP config verified. |
+| 4 | `DRP_MISMATCH` | R | X | The divider read back was wrong. It is repaired only when `MCSRV_CTRL[1]` is set. Stays 1 beside bit 3 after a good repair, until a source is selected again. |
+| 3 | `DRP_VERIFIED` | R | X | The divider reads back as expected, or was repaired. It does not show that the clock follows the phase steps. |
 | 2:0 | `STATE` | R | X | 0 IDLE, 1 VERIFY, 2 REPAIR, 3 ACQUIRE, 4 LOCKED, 5 HOLDOVER, 6 FAULT. |
 
 At INTERNAL it reads IDLE with trim 0. The servo then moves nothing.
@@ -4165,7 +4165,7 @@ RTL name: `A_MCSRV_CTRL`.
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
 | 31:2 | `RESERVED` | R/W | 0 | Reserved; stored and read back, drives nothing. |
-| 1 | `MCSRV_AUTO_REPAIR` | R/W | 0 | 1 allows the DRP divider repair path. 0, the reset, is verify-only. Do not set it on any build yet: see the design notes. |
+| 1 | `MCSRV_AUTO_REPAIR` | R/W | 0 | 1 allows the DRP divider repair path. 0, the reset, is verify-only. Set it only where the condition in the design notes holds. |
 | 0 | `MCSRV_PS_INVERT` | R/W | 0 | Flips the servo's fine-PS direction: a bench sign knob. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#mcsrv_ctrl-offset-0x8fc).
