@@ -582,8 +582,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 102 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 73 suites. CI expands eight long suites
+Verilator schedules 103 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 74 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -703,8 +703,9 @@ inventory change re-targets them (#804).
 suite does. Dev registered it at the provisional 1800-second `suite_timeout`
 figure (#640) and gave its added sixth worker the prior maximum overhead, 115
 seconds; dev replaces both after the change's successful hosted run. Here
-its figure is a hosted window: 568 seconds on worker 0/6 of dev run
-38601263345 at `f6260253`, where that worker passed all eight of its suites;
+its figure was a hosted window, 568 seconds on worker 0/6 of dev run
+38601263345 at `f6260253`, where that worker passed all eight of its suites,
+until run 52045858738 raised it to 617;
 the pull-request run 38538854504 measured 474 seconds. At the provisional
 figure its worker would project 1922 seconds, over the 1620-second bound. The
 selector then placed it on worker 3, projected at 1538 seconds. The template keeps
