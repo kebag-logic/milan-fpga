@@ -49,12 +49,12 @@ A side keeps the store until its command has ended and it asks for nothing more.
 
 **The map writer can give up** a command that was granted. The module then takes what is left of a READ. A WRITE gets no more bytes, and the store ends it after its time limit. No other command starts before that end.
 
-**Pending** (`nvm_pend_o`) says that a change was accepted and is not in a closed record yet. It is 1 while a writer reports one, and in the cycle in which a map changes.
+**Pending** (`nvm_pend_o`) says that a change was accepted and is not in a closed record yet. It is 1 while a writer reports a change, and while a record is open in `KL_nvm_backend`. All records are open after a reset, until the image is loaded.
 A changed name keeps it at 1 until the next reset, because this device does not claim yet that a name survives a power cycle ([section 18.3](../../../docs/design/SAVED_STATE_MATERIALIZATION.md)).
 
 ## The restore at boot
 
-The firmware loads the image from flash and starts the restore with `PP_CTRL[1]`. It has to do so after every reset, also with an empty flash: until the restore has ended the processor sends no ADP and answers neither AECP nor an ACMP listener command.
+The firmware loads the image from flash and starts the restore with `PP_CTRL[1]`. It has to do so after every reset, also with an empty flash: without a restore the processor sends no ADP and answers neither AECP nor an ACMP listener command.
 
 | Output | 1 means |
 |---|---|
@@ -71,7 +71,7 @@ So the module remembers whether the image was valid in every clock of the restor
 
 ## How to modify
 
-**A new kind of control frame.** Add it to `accept_w`. The processor has the same list in its module `KL_pp_rx_validator`: a frame that only one of them knows is lost, and nothing counts it.
+**A new kind of control frame.** Add it to `accept_w`. The processor has the same list in its module `KL_pp_rx_validator`: both need the new kind. A control frame that `accept_w` does not know is dropped, and nothing counts it.
 
 **A new port of the processor.** Pass it through with the same name and describe it here only if this device does something special with it. The firmware needs the same values in the other control plane, so run the mailbox check below.
 

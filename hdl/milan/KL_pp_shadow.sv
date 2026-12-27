@@ -102,8 +102,8 @@ module KL_pp_shadow #(
 
     //! ---- start and link ----
     input  wire        enable_i,           //! Milan 5.6.1 boot gate (CSR bit)
-    //! starts the restore of the saved state, needed after every reset. Until the restore has ended the processor
-    //! sends no ADP and answers neither AECP nor an ACMP listener command. The firmware sets it: PP_CTRL[1]
+    //! starts the restore of the saved state, needed after every reset. Without a restore the processor sends no ADP
+    //! and answers neither AECP nor an ACMP listener command. The firmware sets it: PP_CTRL[1]
     input  wire        restore_go_i,
     input  wire        link_up_i,          //! link status (already synced)
     input  wire        gm_change_i,        //! GM_CHANGE strobe from gptp
@@ -845,7 +845,7 @@ module KL_pp_shadow #(
       .cfg_tspec_max_frame_i(cfg_tspec_max_frame_i),
 
       .cfg_src_en_i        (cfg_src_en_i),
-      //! one AVB interface, number 0. With another number a talker ignores every PROBE_TX, and nothing counts it
+      //! one AVB interface, number 0. With another number a source does not answer its PROBE_TX, and nothing counts it
       .cfg_src_iface_i     ('0),
       .cfg_stream_id_i     (cfg_stream_id_i),
 
