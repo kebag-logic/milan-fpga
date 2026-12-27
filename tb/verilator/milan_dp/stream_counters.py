@@ -5,8 +5,10 @@
 
 Build inputs come from this suite's source and flag exports. All generated
 files, planted RTL copies and logs stay below --work. A mutant must fail its
-named check group and then pass with exactly that group omitted. Neither a
-build failure nor a crash counts as detection. No submodule file is edited.
+named check group and then pass with exactly that group omitted. `fixed-grid`
+alone may fail a second group, CADENCE, where its fixed seconds explain it
+(grid_misses). Neither a build failure nor a crash counts as detection. No
+submodule file is edited.
 """
 
 import argparse
@@ -31,6 +33,10 @@ GROUPS = {"tx-interval": "TX", "rx-interval": "RX", "tx-reset": "TX_RESET",
           "rx-saturation": "RX", "late": "CADENCE", "rate": "RATE",
           "tx-nodirty": "OUTPUT_CADENCE", "fixed-grid": "PHASE",
           "egress-stall": "CADENCE"}
+#: the longest gap or final wait a notification row may show, in ms
+GAP_LIMIT_MS = 1025
+#: the seconds the superseded grader of `fixed-grid` wants a notification in
+GRID_SECONDS = (2, 3, 4)
 
 
 def replace_once(text: str, old: str, new: str) -> str:
@@ -162,6 +168,79 @@ def fixture_source(variant: str, work: Path) -> Path:
     return staged
 
 
+def grid_misses(text: str) -> int:
+    """How many CADENCE failures of a `fixed-grid` run are the old grader's own: a second without a notification in a
+    row whose every gap and final wait are within the limit. After a longer silence the failure is not explained."""
+    failed, in_limit, misses = False, False, 0
+    for line in text.splitlines():
+        cells = line.split(",")
+        if "[FAIL] [726 CADENCE]" in line:
+            failed = True
+        elif cells[0] == "GAPS":
+            in_limit = max(float(cells[8]), float(cells[9])) <= GAP_LIMIT_MS
+        elif failed and len(cells) == 8 and cells[4].isdigit():
+            second, notifications = int(cells[4]), int(cells[5])
+            if in_limit and second in GRID_SECONDS and notifications == 0:
+                misses, failed = misses + 1, False
+            elif second == GRID_SECONDS[-1]:
+                failed = False
+    return misses
+
+
+def detection_problem(variant: str, omitted: bool, returncode: int, text: str) -> str:
+    """Why a plant's run is no evidence, or nothing: it must fail its own group alone, and no check without it."""
+    failures = [line for line in text.splitlines() if "[FAIL]" in line]
+    named = [line for line in failures if "[726 " + GROUPS[variant] + "]" in line]
+    explained = grid_misses(text) if variant == "fixed-grid" else 0
+    if len(failures) != len(named) + explained:
+        return f"no attributable named detection: {failures}"
+    if omitted:
+        return f"not omitted: {named}" if named else exit_problem(returncode, bool(failures), text)
+    return exit_problem(returncode, True, text) if named else "not detected"
+
+
+def exit_problem(returncode: int, failing: bool, text: str) -> str:
+    """Why the exit status and the harness's own result do not fit a run that fails, or does not."""
+    wanted = (1, "RESULT: FAIL") if failing else (0, "RESULT: PASS")
+    return "" if returncode == wanted[0] and wanted[1] in text else f"rc={returncode}, not {wanted}"
+
+
+def made_up_log(cadence: bool, phase: bool, bins: tuple[int, ...], longest: float, result: str) -> str:
+    """One notification row as the fixture prints it."""
+    fail = "  [FAIL] [726 {}] made up got=0x0 exp=0x1"
+    return "\n".join([fail.format("CADENCE")] * cadence + [fail.format("PHASE")] * phase +
+                     [f"GAPS,1,5,0,0,0,4,1000.0,{longest},990.0,1.7"] +
+                     [f"1,5,0,0,{second},{n},1000.0,{longest}" for second, n in enumerate(bins)] +
+                     [f"RESULT: {result}"])
+
+
+def self_test() -> int:
+    """The verdict on made-up runs of `fixed-grid`: which are evidence, and which must stop the campaign."""
+    drifted, full = (1, 1, 0, 1, 1), (1, 1, 1, 1, 1)
+    ok = made_up_log(False, True, full, 1001.0, "FAIL")
+    owed = made_up_log(True, True, drifted, 1001.0, "FAIL")
+    cases = (("PHASE alone", False, 1, ok, True),
+             ("CADENCE in the row with the empty second", False, 1, owed, True),
+             ("the same with PHASE omitted", True, 1, made_up_log(True, False, drifted, 1001.0, "FAIL"), True),
+             ("nothing left with PHASE omitted", True, 0, made_up_log(False, False, full, 1001.0, "PASS"), True),
+             ("CADENCE with every second full", False, 1, made_up_log(True, True, full, 1001.0, "FAIL"), False),
+             ("the empty second is in another row", False, 1,
+              "\n".join((made_up_log(True, True, full, 1001.0, ""), made_up_log(False, True, drifted, 1001.0, "FAIL"))),
+              False),
+             ("the empty second is one the old grader skips", False, 1,
+              made_up_log(True, True, (1, 0, 1, 1, 1), 1001.0, "FAIL"), False),
+             ("a real silence empties the second", False, 1, made_up_log(True, True, drifted, 2002.0, "FAIL"), False),
+             ("CADENCE without PHASE", False, 1, made_up_log(True, False, drifted, 1001.0, "FAIL"), False),
+             ("another group fails too", False, 1, ok.replace("\nGAPS", "\n[FAIL] [726 RATE] made up\nGAPS"), False),
+             ("PHASE fails though omitted", True, 1, ok, False),
+             ("a crash after the failure", False, -11, ok, False),
+             ("no failure", False, 0, made_up_log(False, False, full, 1001.0, "PASS"), False))
+    wrong = [what for what, omitted, returncode, text, evidence in cases
+             if (detection_problem("fixed-grid", omitted, returncode, text) == "") != evidence]
+    print(f"stream counter plants, self-test: {len(cases)} made-up runs, {len(wrong)} judged wrong {wrong or ''}")
+    return bool(wrong)
+
+
 def run(shape: int, variant: str, work: Path, verilator: str, output_condition: str) -> None:
     """Build the requested shape and require clean or attributable detection/escape results."""
     work.mkdir(parents=True, exist_ok=True)
@@ -217,10 +296,10 @@ def run(shape: int, variant: str, work: Path, verilator: str, output_condition: 
                                     stdout=log, stderr=subprocess.STDOUT, check=False)
         text = (work / name).read_text()
         failures = [line for line in text.splitlines() if "[FAIL]" in line]
-        if variant in GROUPS and omitted is None:
-            marker = "[726 " + GROUPS[variant] + "]"
-            if result.returncode != 1 or not failures or any(marker not in f for f in failures):
-                raise RuntimeError(f"{variant}: no attributable named detection: {failures}")
+        if variant in GROUPS:
+            problem = detection_problem(variant, omitted is not None, result.returncode, text)
+            if problem:
+                raise RuntimeError(f"{variant}/{name}: {problem}")
         elif variant == "before":
             expected = {"TX", "RX", "CADENCE"}
             found = {group for group in expected
@@ -240,11 +319,14 @@ def main() -> None:
     """Select the shape, plant and output condition for a scratch-only run."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path)
+    parser.add_argument("--selftest", action="store_true", help="judge made-up runs, build nothing")
     parser.add_argument("--shape", type=int, choices=(1, 8), default=1)
     parser.add_argument("--variant", choices=("clean", "before", *GROUPS), default="clean")
     parser.add_argument("--output-condition", choices=("uncertain", "frames-only"),
                         help="default: frames-only for tx-nodirty, uncertain otherwise")
     args = parser.parse_args()
+    if args.selftest:
+        sys.exit(self_test())
     condition = args.output_condition or ("frames-only" if args.variant == "tx-nodirty" else "uncertain")
     if args.variant == "tx-nodirty" and condition != "frames-only":
         parser.error("tx-nodirty requires the frames-only output condition")
