@@ -929,26 +929,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .tdm_walk_ns_o (cmap_walk_ns_w)
   );
 
-  // ==========================================================================
-  //  Milan 5.3.7.3 silence fill (KL_pair_zero_fill): every pair slot the
-  //  packetizer consumes strobes at the media rate, so a BOUND talker frames
-  //  whether or not a physical source feeds it - real audio where fed, legal
-  //  PCM silence where not. Before this, a talker whose slots were never
-  //  strobed emitted NO FRAME AT ALL after answering ACMP SUCCESS (the W3
-  //  finding: AX7101 talkers 4-7, Arty 4x4 talkers 2-3), which is the state
-  //  the clause's first sentence forbids. Admission is untouched: an UNBOUND
-  //  talker still emits nothing, because stream_en_i gates the packetizer -
-  //  the fill only matters for a talker that is armed and unfed.
-  //
-  //  The fill grid is clk_audio_i/512 = 48.000 kHz EXACTLY - the same VCO
-  //  every front-end divides - never the milan-clk media_tick_p divider
-  //  (48.03 kHz at 50 MHz): a +640 ppm silence stream would drift against
-  //  its own declared rate and collect LATE_TIMESTAMP at the listener.
-  // ==========================================================================
+  // ---- silence for the pairs without a source ----
+  //! A bound talker has to send (Milan 5.3.7.3), and it sends a PDU only when all its pairs have their samples. So
+  //! KL_pair_zero_fill gives each pair slot something in every sample: the captured pair if there is one, else silence.
+  //! It steps with clk_audio_i / 512, the sample rate of the front ends, and not with a divider of axis_clk, which
+  //! drifts against it.
   localparam int ZF_TOTAL_C = N_STREAMS * (TALKER_WIRE_CHANS_P / 2);
   logic [8:0] zf_adiv_r;
   logic       zf_apulse_r;
-  //! clk_audio domain with the axis reset - the KL_tone_gen precedent above
+  //! in the domain of clk_audio_i, with the reset of axis_clk
   always_ff @(posedge clk_audio_i) begin : zf_audio_div
     if (!axis_resetn) begin
       zf_adiv_r   <= '0;
@@ -974,21 +963,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .pair_l_i (aafcap_l_w), .pair_r_i (aafcap_r_w),
     .pair_valid_o (zf_pv_w), .pair_slot_o (zf_slot_w),
     .pair_l_o (zf_l_w), .pair_r_o (zf_r_w),
-    //! fills are deliberately NOT in A_AAF_PAIRS (that instrument counts
-    //! captured physical pairs - R5); the observable is the bound talker's
-    //! FRAMES_TX and the wire itself
+    //! not in A_AAF_PAIRS, which counts captured pairs
     .fill_cnt_o ()
   );
 
-  //! task #26 (USER: the ATDECC map IS the model): on a shape with dynamic
-  //! output maps the crossbar is in circuit from reset, and its map RAM
-  //! holds the #658 identity image from the boot writer (amap_boot_walk)
-  //! on, so talker channel c carries cluster c until a controller remaps
-  //! it. On a static-output shape the declared front-end routing stays
-  //! selected: software writes the map through the CSR window and then
-  //! uses CHMAP_CTRL[0] to select that crossbar in place of the front end.
-  //! cfg_chmap_enable (CHMAP_CTRL[0], documented with the chmap 0x900 fabric
-  //! below) is declared here ahead of its first reader (#193).
+  //! 1: the talkers send what the capture map says. In a build with dynamic output maps that is so from the reset, and
+  //! the boot writer has put channel c on cluster c (#658). In any other build software sets CHMAP_CTRL[0], once it has
+  //! written the map. cfg_chmap_enable is declared here, ahead of its first reader (#193).
   wire        cfg_chmap_enable;
   wire        cap_xbar_live_w = aecp_odmap_dyn_w | cfg_chmap_enable;
   wire        pkt_pv_w   = cap_xbar_live_w ? cmap_pv_w   : zf_pv_w;
@@ -996,16 +977,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [23:0] pkt_l_w    = cap_xbar_live_w ? cmap_l_w    : zf_l_w;
   wire [23:0] pkt_r_w    = cap_xbar_live_w ? cmap_r_w    : zf_r_w;
 
-  //! lwsrp_adopt_valid/lwsrp_op_prio/lwsrp_op_vid: the Domain adoption
-  //! pair the AAF C-TAG muxes read, declared ahead of aaf_packetizer,
-  //! their first reader (#193); documented with the LWSRP_DOM 0x788
-  //! block below.
+  //! the priority and VLAN of the bridge's SRP Domain, once adopted. Declared ahead of the first reader (#193)
   wire        lwsrp_adopt_valid;
   wire [7:0]  lwsrp_op_prio;
   wire [11:0] lwsrp_op_vid;
-  //! aaf_tx_sid_w: the AAF talkers' stamps, each source's current stream_id
-  //! from the processor (processor #202), declared ahead of aaf_packetizer,
-  //! its first reader (#193); assigned with crft_tx_sid_w below.
+  //! each AAF talker's stream_id from the processor; it changes after an address conflict (processor #202)
   wire [N_STREAMS*64-1:0] aaf_tx_sid_w;
   // --------------------------------------------------------------------------
   //  THE TALKERS' CAPTURE-TO-WIRE TERMS (#773; Milan v1.2 5.3.7.6, IEEE
@@ -1111,60 +1087,42 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       + ((INPUT_LOOPBACK_P != 0) ? 64'(2 * 4 * N_STREAMS) : 64'd0);
   localparam int          TLK_AAF_IN_NS_C  = int'(TLK_SPAN_NS_C + KL_media_if_latency_pkg::cyc_ns(
       TLK_AGE_CYC_C + TLK_WALK_CYC_C, 64'(MILAN_CLK_FREQ_HZ)));
-  //! the CRF timing point's ev_p_i: the marker, then the event's register
+  //! the CRF output's path to its timing point: the same marker and one register
   localparam int unsigned TLK_CRF_EV_NS_C  = 32'(64'(DOM_MARK_LAT_NS_C) + KL_media_if_latency_pkg::cyc_ns(
       64'd1, 64'(MILAN_CLK_FREQ_HZ)));
 
-  //! The AAF talkers' time base (#632, #764): the instant the frame the
-  //! capture walk reads started at the media interface - the domain media
-  //! event's instant, banked with that frame by the crossbar
-  //! (cmap_walk_ns_w) - so the capture age and the pair offset leave the
-  //! avtp_timestamp by construction: it is that instant, on the CRF
-  //! output's grid (IEEE 1722-2016 4.3.5), plus the talker's lead (#773,
-  //! above) and its offset as set (Milan v1.2 5.4.2.9). The live PHC, as
-  //! before, while no frame grid runs. The packetizer reads the low 32 bits
-  //! only (the avtp_timestamp); the high half is the live PHC's.
+  //! The time base of the AAF talkers: the start of the frame that the map's walk reads, or the PHC while no frames
+  //! come (#632, #764). KL_aaf_packetizer adds its lead and the talker's offset. It reads the low 32 bits only.
   wire [63:0] aaf_tbase_w;
   KL_aaf_packetizer #(.N_TALKERS_P(N_STREAMS),
                       .WIRE_CHANS_P(TALKER_WIRE_CHANS_P),
-                      //! #773: the crossing estimate and the fixed delay
+                      //! add the periods that cover the path (#773)
                       .LEAD_P        (1'b1),
                       .FS_HZ_P       (AUDIO_IF_FS_HZ_P),
                       .CLK_HZ_P      (MILAN_CLK_FREQ_HZ),
                       .IN_LATE_NS_P  (TLK_AAF_IN_NS_C),
-                      //! processor #202: stamp the processor's current ID,
-                      //! which no TCTX uid overrides
+                      //! the stream_id comes from the processor, not from the talker window (processor #202)
                       .SID_PP_P      (1'b1)) aaf_packetizer (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .pair_valid_i (pkt_pv_w), .pair_slot_i (pkt_slot_w),
     .pair_l_i (pkt_l_w), .pair_r_i (pkt_r_w),
-    //! t0 = the legacy admission gate bit-identically; t>0 = TCTX CTRL[0]
-    //! (window) & per-stream lwSRP gate & the engine-wide MAAP term (the
-    //! composed aaf_stream_en_w - see its comment for the honest gaps)
     .stream_en_i (aaf_stream_en_w),
     .dest_mac_i (eff_aaf_dmac),
     .station_mac_i ({cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                      cfg_mac_addr[23:16], cfg_mac_addr[31:24],
                      cfg_mac_addr[39:32], cfg_mac_addr[47:40]}),
-    //! the AAF C-TAG {PCP, VID}: the Milan 4.2.7.2.1 OPERATIONAL pair while
-    //! a Domain is adopted (dom_ovr_i also bypasses the per-talker TCTX vid
-    //! - the reservation declares the adopted VID, so the frames must carry
-    //! it), the software defaults otherwise. AAF_CTRL[27:16] stays the
-    //! software-owned default VID.
+    //! The VLAN and priority of the adopted SRP Domain, since the reservation names them (Milan 4.2.7.2.1); then the
+    //! talker window's VLAN does not count either. Before that AAF_CTRL[27:16] and priority 3.
     .vlan_vid_i (lwsrp_adopt_valid ? lwsrp_op_vid : cfg_aaf_vid),
     .vlan_pcp_i (lwsrp_adopt_valid ? lwsrp_op_prio[2:0]
                                    : SR_CLASS_A_PRIO_C[2:0]),
     .dom_ovr_i  (lwsrp_adopt_valid),
-    //! the processor's current stream_id per AAF source (sources 0 to
-    //! N_STREAMS - 1 are the AAF talkers, processor #202)
     .stream_id_i (aaf_tx_sid_w),
-    //! per-talker slice of the AECP per-STREAM_OUTPUT offset file: talker
-    //! t stamps its avtp_timestamp with ITS OWN entry t, as set (Milan v1.2
-    //! 5.4.2.9; #632, pres_offset_fold below)
+    //! each talker's own presentation offset (Milan v1.2 5.4.2.9)
     .transit_ns_i (aecp_pres_offset[N_STREAMS*32-1:0]),
     .ptp_ns_i (aaf_tbase_w),
     .ts_uncertain_i (clkv_tu_w),
-    //! P12: TCTX window port <- the CSR 0x800 window (talker dir)
+    //! the talkers' half of the register window at 0x800
     .tctx_wr_en_i (csr_tctx_wr_p_w), .tctx_wr_addr_i (csr_tctx_wr_addr_w),
     .tctx_wr_data_i (csr_tctx_wr_data_w), .tctx_wr_rdy_o (tctx_wr_rdy_w),
     .tctx_rd_en_i (csr_tctx_rd_en_w), .tctx_rd_addr_i (csr_tctx_rd_addr_w),
@@ -1173,49 +1131,38 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .m_axis_tvalid(aaf_txs_tvalid_w), .m_axis_tlast (aaf_tx_tlast),
     .m_axis_tready(aaf_txs_tready_w),
     .frames_sent_o (aaf_frames_w),
-    //! IEEE 1722-2016 4.4.4.3 media clock restart level, per talker
+    //! the media clock restarted (IEEE 1722-2016 4.4.4.3), a level for each talker
     .mr_i (aaf_mr_w),
-    //! Milan Table 5.4 event feed (KL_talker_diag_ctx): the strobe, the
-    //! talker, and the tu/mr bits that PDU actually carried
+    //! a pulse for each PDU, with its talker and its tu and mr bits, for the counters of Milan Table 5.4
     .frame_p_o (aaf_frame_p_w), .frame_idx_o (aaf_frame_idx_w),
     .frame_tu_o (aaf_frame_tu_w),
     .frame_mr_o (aaf_frame_mr_w)
   );
-  // arbiter out -> MAC-facing TX
+  // ---- to and from the MAC ----
   assign m_axis_mac_tx_tdata  = tx_axis_to_mac.tdata;
   assign m_axis_mac_tx_tkeep  = tx_axis_to_mac.tkeep;
   assign m_axis_mac_tx_tvalid = tx_axis_to_mac.tvalid;
   assign m_axis_mac_tx_tlast  = tx_axis_to_mac.tlast;
   assign tx_axis_to_mac.tready = m_axis_mac_tx_tready;
-  //! MAC-facing RX -> the shared pre-filter tap. The ptp_ts_top RX stamper
-  //! that sat on this hop was a combinational pass-through whose records
-  //! nothing consumed; the fabric gPTP plane stamps its own ingress off
-  //! rx_axis_fabric. Its EGRESS time is NOT taken at this boundary (#360):
-  //! this hop's mirror image is upstream of the MAC's queueing, so a time
-  //! taken there carries however much traffic was ahead of the frame. The
-  //! plane reconstructs each frame's launch from an observation of the MAC's
-  //! own transmit stream instead.
+  //! The gPTP engine takes arrival times behind the receive filter, from rx_axis_fabric. It does not take departure
+  //! times at this port: the MAC's queues are still ahead of a frame here. KL_gptp_gmii_launch watches the MAC's
+  //! output.
   assign rx_axis_from_mac.tdata  = s_axis_mac_rx_tdata;
   assign rx_axis_from_mac.tkeep  = s_axis_mac_rx_tkeep;
   assign rx_axis_from_mac.tvalid = s_axis_mac_rx_tvalid;
   assign rx_axis_from_mac.tlast  = s_axis_mac_rx_tlast;
   assign s_axis_mac_rx_tready = rx_axis_from_mac.tready;
-  //! The filtered RX stream is consumed only by fabric observers. They are
-  //! handshake-qualified but never apply backpressure, so the shared tap is
-  //! permanently ready.
+  //! only observers read the filtered stream, and none of them can stop it
   assign rx_axis_fabric.tready = 1'b1;
-  //! Passive post-filter observation, shared by integration assertions.
+  //! public: benches read these
   wire [TDATA_WIDTH-1:0] rx_fabric_data_w /* verilator public_flat_rd */ = rx_axis_fabric.tdata;
   wire [TDATA_WIDTH/8-1:0] rx_fabric_keep_w /* verilator public_flat_rd */ = rx_axis_fabric.tkeep;
   wire rx_fabric_valid_w /* verilator public_flat_rd */ = rx_axis_fabric.tvalid;
   wire rx_fabric_last_w /* verilator public_flat_rd */ = rx_axis_fabric.tlast;
 
-  // ==========================================================================
-  //  CSR <-> datapath signals
-  // ==========================================================================
+  // ---- between the registers and the datapath ----
   wire        cfg_mac_tx_en, cfg_mac_rx_en, cfg_mac_promisc, cfg_mac_allmulti, cfg_mac_is_1g;
   wire [7:0]  cfg_mac_ifg;
-  //! cfg_mac_addr is declared above station_mac_be_w (its first reader)
   wire [63:0] cfg_mc_hash;
   wire        cfg_phy_reset_n;
 
@@ -1229,23 +1176,18 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        cfg_ptp_cmd_load, cfg_ptp_cmd_adjust, cfg_ptp_cmd_snapshot;
   wire [63:0] ptp_tod_rd;
   wire        ptp_tod_rd_valid;
-  //! PPS alarm CSR face (#260). cfg_* are axis_clk register outputs;
-  //! pps_target_rd_ns is the live target published back for PTP_PPS_RD_{LO,HI}.
+  //! PPS output and its alarm (#260); pps_target_rd_ns is the target in force, for PTP_PPS_RD_LO and PTP_PPS_RD_HI
   wire        cfg_pps_enable, cfg_pps_arm;
   wire [63:0] cfg_pps_target_ns;
   wire [63:0] pps_target_rd_ns;
 
   wire        cfg_adp_enable;
   wire [63:0] cfg_adp_entity_id, cfg_adp_entity_model_id;
-  //! The gPTP engine's publication bank. These declarations live beside the
-  //! consumers rather than the late generate block so clock validity, CSR,
-  //! and protocol answers all select the same compile-time owner.
+  //! what the gPTP engine publishes
   wire [63:0] gptp_pub_gm_w, gptp_pub_parent_w, gptp_pub_annq_w;
   wire [31:0] gptp_pub_flags_w, gptp_pub_pdelay_w;
   wire [31:0] gptp_pub_offset_w /* verilator public_flat_rd */;
-  //! pathTrace entries 0..7 (FPGA-gPTP #87, #88). Entry 0, the received head
-  //! or thisClock, feeds GET_AS_PATH directly; the CSR's AS_PATH face keeps
-  //! its seven-entry width and takes entries 1..7.
+  //! path trace entries 0 to 7. Entry 0 is the received head or this clock; the registers show entries 1 to 7
   wire [8*64-1:0] gptp_pub_path_w;
   wire [63:0] gptp_pub_path_head_w = gptp_pub_path_w[63:0];
   wire [7*64-1:0] gptp_pub_path_tail_w = gptp_pub_path_w[8*64-1:64];
@@ -1255,28 +1197,17 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire               gptp_step_we_w;
   wire               gptp_slew_active_w /* verilator public_flat_rd */;
   wire        [63:0] gptp_step_w;
-  //! One owner for every consumer and the CSR live-read face. With the gPTP
-  //! engine absent every publication output is zero; no alternate publisher
-  //! exists.
+  //! 0 in a build without the gPTP engine
   wire [63:0] cfg_adp_gptp_gm = (GPTP_PLANE_EN_P != 1'b0)
                               ? gptp_pub_gm_w : 64'd0;
   wire [31:0] cfg_gptp_pdelay = (GPTP_PLANE_EN_P != 1'b0)
                               ? gptp_pub_pdelay_w : 32'd0;
-  //! THE APPLIED LATENCY CORRECTIONS, republished (issue #358). The plane's
-  //! two elaboration constants, served at A_GPTP_LAT (0x7F0) so a
-  //! controller host reads what the fabric IS applying rather than what a
-  //! configuration file elsewhere says it should be. The plane is the only
-  //! consumer of the values themselves; this is a mirror of the same
-  //! parameters, taken from the parameters and not from the plane, because
-  //! there is nothing inside the plane to read them back from and a
-  //! readback port would be a second copy of a constant.
-  //! Under GPTP_MII_SWITCH_P the pair in force follows the resolved speed.
+  //! the latency corrections that the engine applies at the present link speed, ns: receive in the upper half, send in
+  //! the lower, for GPTP_LAT (0x7F0) (#358)
   wire        gptp_mii_w;
   wire [31:0] gptp_lat_ns_pub_w = (GPTP_PLANE_EN_P == 1'b0) ? 32'd0 :
                                   gptp_mii_w ? {16'(GPTP_INGRESS_LAT_MII_NS_P), 16'(GPTP_EGRESS_LAT_MII_NS_P)}
                                              : {16'(GPTP_INGRESS_LAT_NS_P), 16'(GPTP_EGRESS_LAT_NS_P)};
-  //! Keep the notification and gather faces on the exact selected-owner
-  //! value. This alias retains the post-#227 name used by both consumers.
   wire [31:0] eff_gptp_pdelay_w = cfg_gptp_pdelay;
   wire [15:0] cfg_adp_talker_sources, cfg_adp_talker_caps;
   wire [15:0] cfg_adp_listener_sinks, cfg_adp_listener_caps;
@@ -1285,59 +1216,32 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [31:0] adp_available_index;
   wire [7:0]  adp_depart_cnt, adp_rearm_cnt;
   wire [1:0]  adp_depart_src;
-  //! A_ADP_DIAG2 (0x674) sources: egress count, accepted-discover count, last
-  //! message_type and the {send_pending, busy, disc_pend, available} nibble
+  //! for ADP_DIAG2 (0x674): always 0, the processor does not export them
   wire [7:0]  adp_sent_cnt, adp_disc_rx_cnt;
   wire [3:0]  adp_last_msg, adp_state;
   wire        adp_disc_seen_p;   //! any ENTITY_DISCOVER on the wire (counted in milan_csr)
 
-  //! Live processor LOCK_ENTITY level, in the same axis_clk domain as every
-  //! local mapping writer and the CSR status mux.
+  //! a controller holds LOCK_ENTITY
   wire                     aecp_locked;
   wire [15:0]              aecp_current_config, aecp_cmd_count, aecp_resp_count;
-  //! CTLR_DIAG (0x6F4): STRUCTURAL ZERO, retained for the CSR ABI (#548).
-  //! Departing-controller detection lives in the processor's KL_aecp_notify
-  //! and KL_aecp_ca_originator; no probe, reply or eviction count is exported.
+  //! CTLR_DIAG (0x6F4): always 0, the processor does not export it (#548)
   wire [31:0]              aecp_ctlr_diag;
-  //! ACMP stateless responder (KL_acmp_responder) — response AXIS + counters.
+  //! always 0 too
   wire [15:0]              acmp_cmd_count, acmp_resp_count;
-  //! AAF talker (aaf_talker_i2s): CSR control + frame stream + PHC time
+  //! settings of the AAF talkers
   wire                     cfg_aaf_enable;
   wire                     cfg_aaf_bypass;
   wire [47:0]              cfg_aaf_dmac;
   wire [11:0]              cfg_aaf_vid;
-  //! Milan talker SM (docs/overview/ARCHITECTURE.md): ACMP probe state,
-  //! the lwSRP listener socket (CSR override retained as the manual lever),
-  //! the AECP presentation offset, and the resolved AAF gate.
+  //! ACMP_LOBS: software says that a listener is there
   wire                     cfg_acmp_lobs;
-  //! N-context ACMP talker activation (2026-07-26: the responder runs
-  //! KL_acmp_tlkr_ctx at N_SRC_P = N_STREAMS - probes answer for every
-  //! talker_unique_id 0..N-1). Bit 0 keeps the legacy scalar consumers.
-  //! ACMP talker source contexts = the N audio talkers plus, at N > 1, the
-  //! CRF Media Clock Output at talker_unique_id = N_STREAMS (see
-  //! g_acmp_crf_src). N = 1 keeps the byte-identical single-source shape.
-  //! THE ENTITY SHAPE IS DEFINED BY THE CONFIG, NOT BY THIS FILE.
-  //! gen/adp_shape_defaults.svh is GENERATED from configs/endstation_*.yaml
-  //! by sw/builder/endstation_builder.py, in the same pass that emits this
-  //! shape's AEM descriptor ROM. It gives ADP_TALKER_SRC_C /
-  //! ADP_LISTENER_SINK_C - the 1722.1 STREAM_OUTPUT / STREAM_INPUT counts -
-  //! and the two capability words. milan_csr `include-s the SAME file and
-  //! serves them read-only at 0x618/0x61C, so the number a controller is
-  //! told and the number of contexts that can answer it are ONE constant.
-  //! Point +incdir at configs/generated/<config>/ to elaborate a different
-  //! shape; the tracked hdl/common/gen/ copy is whichever config was
-  //! last written with `endstation_builder.py --write-rtl`.
+  //! The shape of the entity: the numbers of streams, their formats, the clock sources.
+  //! sw/builder/endstation_builder.py generates the file together with the entity model, and milan_csr includes it too,
+  //! so a controller is told what this build has. The first +incdir with gen/adp_shape_defaults.svh selects the shape:
+  //! one of configs/generated/<config>/, or the tracked copy in hdl/common/.
   `include "gen/adp_shape_defaults.svh"
-  //! the ONE clock-source compare (see the media-clock banner above; the
-  //! block lives here because AEM_CRF_CLKSRC_C exists only after the shape
-  //! include). Registered: a SET_CLOCK_SOURCE lands as a clean gate
-  //! transition at every consumer, and KL_media_clock_restart's own
-  //! clk_src_q_r edge detector sees exactly one change per command.
-  //! #629: the AAF half of the decode reads the per-index table - the
-  //! stored index names an AAF source when its kind is AEM_CLKSRC_AAF_C, and
-  //! that source's STREAM_INPUT is the followed listener. A loop over the
-  //! table's own length, never an index into it: an index past the table
-  //! (which the processor never stores) matches no entry.
+  //! The look-up of the media clock source; the signals are explained where they are declared. The loop compares the
+  //! index with every entry of the table, so an index past the end finds none.
   localparam int unsigned NSIDX_W_FOLLOW_C = (N_STREAMS <= 1) ? 1 : $clog2(N_STREAMS);
   logic [NSIDX_W_FOLLOW_C-1:0] aaf_follow_idx_r /* verilator public_flat_rd */;
   logic                        aaf_sel_w;
@@ -1376,8 +1280,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       int_clk_selected_r <= int_sel_w;
     end
   end : media_clk_resolve
-  //! ACMP talker source contexts: the AAF talkers, then the CRF Media Clock
-  //! Output at talker_unique_id = the AAF talker count (see g_acmp_crf_src).
+  //! sources of ACMP: the AAF talkers, then the CRF output if the shape has one
   localparam int ACMP_SRC_C = ADP_TALKER_SRC_C;
   localparam int CRF_TUID_C = N_STREAMS;   //! only when ACMP_SRC_C > N_STREAMS
   //! ELABORATION GUARD. g_acmp_src drives sources 0..N_STREAMS-1 and
