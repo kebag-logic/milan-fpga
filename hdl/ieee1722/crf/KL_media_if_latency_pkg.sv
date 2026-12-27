@@ -98,7 +98,7 @@ package KL_media_if_latency_pkg;
   //! render queue serves. In datapath clocks:
   //!   (rank + 1) x streams x pairs + 3   the queue's reads up to and with this lane, and its tick
   //!   1                                  the render crossbar
-  //!   slots + 2                          the slots into the serializer's FIFO, and the commit
+  //!   slots + 2                          the slots into the serializer's bank, and the frame into its FIFO
   //! then 3 serializer clocks for the crossing, or at the longest 6 and one datapath clock.
   function automatic longint out_pipe_ns(input int rank, input int streams, input int pairs,
                                          input int slots, input longint axis_hz,

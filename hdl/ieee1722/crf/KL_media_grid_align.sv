@@ -13,7 +13,7 @@
  * Reference The counter at the frame that closes the loop. A frame right on a tick would be a bad one: a little jitter
  *           would put it before the tick or after it. So the reference stays LOCK_KEEPOFF_CYC_P away from both ticks,
  *           and the loop pulls a frame that came nearer.
- * Control   Proportional and integral part once a frame, both limited to U_LIM_PPM16_P.
+ * Control   Proportional and integral part once a frame. The integral part and the sum are limited to U_LIM_PPM16_P.
  * Open loop With sel_i = 0 or without audio frames the trim is 0, and the NCO runs at its nominal rate. The next frame
  *           closes the loop with a new reference. The loop is closed at INTERNAL too (#629).
  *
@@ -26,9 +26,9 @@
 module KL_media_grid_align #(
   parameter int unsigned CLK_FREQ_HZ_P = 100_000_000, //! datapath clock, Hz
   parameter int unsigned FS_HZ_P       = 48_000,      //! sample rate, Hz
-  //! proportional part: trim = error x 2^KP_LOG2_P
+  //! proportional part: trim = -error x 2^KP_LOG2_P
   parameter int unsigned KP_LOG2_P     = 2,
-  //! integral part: trim = sum of the errors / 2^KI_LOG2_P
+  //! integral part: trim = -(sum of the errors) / 2^KI_LOG2_P
   parameter int unsigned KI_LOG2_P     = 12,
   //! limit of the trim, 1/16 ppm: 3200 is 200 ppm
   parameter int unsigned U_LIM_PPM16_P       = 3200,
@@ -140,7 +140,7 @@ module KL_media_grid_align #(
       u_o       <= '0;
     end
     else if (!sel_i) begin
-      // open: no clock source
+      // open: the clock source is outside the table
       tst_r     <= tst_next_w;
       slip_r    <= '0;
       quiet_r   <= '0;
