@@ -57,7 +57,7 @@
                   the reset configuration).
 
                 This block is intentionally free of any FIFO/primitive so it can
-                be unit-tested in Verilator (tb/verilator/cls, REQ-VER-03); the
+                be unit-tested in simulation (the bench cls, REQ-VER-03); the
                 surrounding traffic_classifier handles buffering and parsing.
 
   Company     : Kebag Logic
@@ -118,7 +118,7 @@ module traffic_class_map #(
   //! drop_eligible WITH the frame for a downstream policer, it is not a
   //! priority input. The sideband itself is produced by traffic_classifier on
   //! `m_axis.tuser[0]` (REQ-CLS-05); the port stays here so the decode lives
-  //! next to the PCP decode. Tie-off to keep lint quiet.
+  //! next to the PCP decode. Tie-off to keep it quiet.
   wire _unused_dei = dei_i;
 
   // ---------------------------------------------------------------------------

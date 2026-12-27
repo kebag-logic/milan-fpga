@@ -27,15 +27,15 @@
                 CSR control plane can reprogram the shaper live. The
                 per-cycle/per-byte Q16 slope terms are derived in hardware by a
                 SEQUENTIAL slope engine (one shared serial restoring divider on
-                a fixed 100-cycle cadence, see slope_engine below): steady-state
+                a fixed 100-cycle rhythm, see slope_engine below): steady-state
                 results are bit-identical to the SystemVerilog '/' operator, but
                 a config change now takes effect at the next engine commit, at
                 most 200 cycles later, instead of 1 cycle. Config latency is not
                 part of the 802.1Qav shaping contract. The previous per-cycle
                 combinational constant divides cost ~2.3K LUTs per queue on
                 xc7a100t (measured 2026-07-11, ~18 percent of the whole SoC over
-                4 queues) and needed a multicycle XDC exception. The Verilator
-                reference model in tb/verilator/cbs mirrors the engine cadence
+                4 queues) and needed a multicycle XDC exception. The simulated
+                reference model in the bench cbs mirrors the engine rhythm
                 cycle-exactly.
 
                 Strict-priority classes (REQ-CBS-02): when `shaped_i` is 0 the
@@ -128,7 +128,7 @@ module credit_based_shaper #(
   //  attributed to milan_csr by cross-boundary optimization) and required a
   //  multicycle XDC. This engine computes the same two quotients with one
   //  31-bit serial restoring divider, 1 bit per cycle, on a FIXED 100-cycle
-  //  cadence (data-independent, free-running):
+  //  rhythm (data-independent, free-running):
   //
   //    cnt 0        sample idle_slope_bps_i / is_1g_i
   //    cnt 1        load dividend |idle_slope <<< 16|, divisor CLK_FREQ_HZ*8
@@ -150,15 +150,15 @@ module credit_based_shaper #(
   //  the first commit (99 cycles), during which shaped queues simply accrue
   //  no credit; link auto-negotiation is orders of magnitude slower.
   //
-  //  The cadence is mirrored cycle-exactly by SlopeEngineRef in
-  //  tb/verilator/cbs/cbs_ref_model.h. Do NOT change the state timing or the
+  //  The rhythm is mirrored cycle-exactly by SlopeEngineRef in
+  //  the bench cbs/cbs_ref_model.h. Do NOT change the state timing or the
   //  commit atomicity without updating that model: the cbs harness compares
   //  the engine registers against the model every cycle, bit for bit.
   // --------------------------------------------------------------------------
   //! Divisor for idle_slope_per_cycle (fits 31 bits for CLK_FREQ_HZ <= 268 MHz)
   localparam logic [30:0] SLOPE_DEN1 = 31'(CLK_FREQ_HZ * BYTE_TO_BIT);
 
-  logic [6:0]         eng_cnt;    //! engine cadence counter, 0..99
+  logic [6:0]         eng_cnt;    //! engine rhythm counter, 0..99
   logic signed [47:0] eng_idle_s; //! sampled idle_slope_bps_i (sign extended)
   logic               eng_is1g_s; //! sampled link-rate select
   logic               eng_sign;   //! dividend sign of the divide in flight
@@ -254,7 +254,7 @@ module credit_based_shaper #(
   wire        [47:0] eng_quo_r  = eng_quo + {47'd0, eng_round};
   wire signed [47:0] eng_quo_s  = eng_sign ? -$signed(eng_quo_r) : $signed(eng_quo_r);
 
-  //! Slope engine sequencer (see the cadence table above). The iterate arm is
+  //! Slope engine sequencer (see the rhythm table above). The iterate arm is
   //! the catch-all: every cnt value that is not sample/load/commit is one of
   //! the 96 divide iterations by construction.
   always_ff @(posedge clk) begin : slope_engine
@@ -312,7 +312,7 @@ module credit_based_shaper #(
   //! design places at 99.93 percent slice packing with WNS margins in the tens
   //! of picoseconds - not a change to make without a Vivado run. The residual
   //! is a fixed 2-cycle phase shift of an INTEGRAL, not an accumulating error
-  //! (every beat is still debited exactly once), and tb/verilator/cbs pins the
+  //! (every beat is still debited exactly once), and the bench cbs pins the
   //! lag at exactly 2 so a future collapse has a number to beat.
   assign allow_transmit_o = shaped ? (credit >= 0) : 1'b1;
 

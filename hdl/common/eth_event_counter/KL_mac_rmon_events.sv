@@ -8,7 +8,7 @@
 /*
 ------------------------------------------------------------------------------
   File        : KL_mac_rmon_events.sv
-  Description : RMON event-pulse synthesiser for the MAC boundary. Turns what
+  Description : RMON event-pulse maker for the MAC boundary. Turns what
                 a soft MAC actually exposes - its frame AXIS handshakes, its
                 per-frame "bad frame" flag, and its monotonic FCS / preamble
                 error counters - into the `ethernet_events` pulse vector, in

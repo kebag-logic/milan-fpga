@@ -50,7 +50,7 @@
   ts_dst_clk (ptp_ts_top drives the counter from gtx_clk == axis_clk; a
   future truly-async MAC clock needs a gray-coded counter image instead).
   ts_src_clk/ts_src_resetn remain as ports for interface stability but are
-  UNUSED. Gated by tb/verilator/ptp_ts (interference suite) and the
+  UNUSED. Gated by the bench ptp_ts (interference suite) and the
   milan_dp end-to-end record check.
 ------------------------------------------------------------------------------
 */
@@ -157,7 +157,7 @@ logic [TS_WIDTH-1:0] ts_sop;
 //! the valid latches) instead of registering the 16-bit value and comparing at
 //! TLAST - functionally identical, a shorter qualify cone, and it sidesteps
 //! the registered-value-vs-constant compare structure that the 2026-07-13
-//! netlist forensics could not prove sound through synthesis.
+//! netlist forensics could not prove sound through the build.
 logic        eth_match;              // {b12,b13} == ETH_TYPE, captured at beat 1
 logic        eth_type_valid = 1'b0;
 logic [3:0]  msg_type;
@@ -197,7 +197,7 @@ assign s_axis_tready = m_axis_tready;
 //! to 0. The explicit option-OFF bench may apply measured constants in the test
 //! instead; move one or the other, never both, or the correction double-counts.
 //! NOTE: this is the register half of REQ-PTP-06. True SFD capture needs a tap
-//! at the GMII/PHY boundary; nothing at this AXIS boundary can synthesise it,
+//! at the GMII/PHY boundary; nothing at this AXIS boundary can make it,
 //! so the constants remain characterisation-derived.
 // -----------------------------------------------------------------------------
 wire [TS_WIDTH-1:0] lat_corr_w = {{(TS_WIDTH-32){1'b0}}, lat_corr_i};

@@ -137,9 +137,9 @@ module rx_mac_filter #(
   //  uses: an unnamed generate block is a GENUNNAMED warning in every -Wall
   //  build of this module.
   //
-  //  WHERE THIS IS ENFORCED. Verilator refuses the build whenever USERERROR
+  //  WHERE THIS IS ENFORCED. The simulator refuses the build whenever USERERROR
   //  is fatal: its default (no -Wno-fatal), or -Werror-USERERROR, which every
-  //  suite that builds this module carries (tb/verilator/rx_filter, milan_dp,
+  //  suite that builds this module carries (the bench rx_filter, milan_dp,
   //  root datapath and tcam_csr) because -Wno-fatal on its own demotes a $error to a
   //  warning and the illegal shape BUILDS. Vivado refuses it at elaboration.
   //  Both Yosys flows (syn/yosys/run.sh, ooc.sh) refuse active guards (#651).

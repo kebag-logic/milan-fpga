@@ -31,7 +31,7 @@
                 timestamp_out exposes the integer-ns field for TX/RX capture.
                 All control inputs are expected to be already synchronised into
                 this clock domain (see ptp_csr_sync); this block is single-clock
-                and therefore directly unit-testable in Verilator.
+                and therefore directly unit-testable in simulation.
 
                 PPS OUTPUT (PPS_P, default OFF - issue #260). A metrology pin
                 that lets a scope compare this device's notion of a second
