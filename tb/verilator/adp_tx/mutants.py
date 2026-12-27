@@ -18,11 +18,15 @@ timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
 recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
 the trunk or the torn harness reads (the gate's derivation, gptp_ctl_mux's drain).
 The run rows build nothing new: they pass the clean trunk harness an argument that
-breaks what its run M rests on (#1121). M takes most of the trunk harness's time,
-so it runs in the clean control and in the rows that name an M check; every other
-row's trunk runs with +no_egress.
+breaks what its run M rests on (#1121), and rows with the same argument share one
+run. M takes most of the trunk harness's time, so it runs in the clean control and
+in the rows that name an M check; every other row's trunk runs with +no_egress.
+--after-run (make all) leaves M out of the clean control too: make run has just
+passed it on the checkout's own build of the trunk. That build goes by file times:
+after a copy that keeps them, run make clean first.
 """
 
+import argparse
 import os
 import signal
 import subprocess
@@ -373,9 +377,10 @@ def edited(text: str, anchor: str | tuple[str, ...], replacement: str | tuple[st
     return text
 
 
-def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
-             mutated: dict[str, str] | None = None, run_args: tuple[str, ...] = ()) -> bool:
-    """Build the named harnesses and check the required clean or failing outcomes.
+def run_harnesses(work: Path, name: str, source: str, checks: dict[str, str | None],
+                  mutated: dict[str, str] | None = None,
+                  run_args: tuple[str, ...] = ()) -> dict[str, tuple[int, str]] | None:
+    """Build and run the harnesses checks names: each one's exit code and output, or None if one does not compile.
 
     mutated maps an OVERRIDES make variable to the text that replaces its file;
     run_args are passed to every harness run. The trunk is one build per
@@ -414,7 +419,7 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
         if result.returncode:
             print((result.stdout + result.stderr)[-2000:])
             print(f"FAIL {name}: compilation failed")
-            return False
+            return None
         executables[binary] = ([Path(f"{mdir}{suffix}") for suffix in executable]
                                if isinstance(executable, tuple) else [mdir / executable])
     outcomes = {}
@@ -431,6 +436,13 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
         #: a failed check in any build is the harness's failure; a crash in any is never a kill
         rc = 1 if set(rcs) == {0, 1} else max(rcs)
         outcomes[binary] = (rc, output)
+    return outcomes
+
+
+def graded(name: str, checks: dict[str, str | None], outcomes: dict[str, tuple[int, str]] | None) -> bool:
+    """Require the clean or failing outcome checks names of each harness, and print the verdict."""
+    if outcomes is None:
+        return False
     passed = all(
         (rc == 0 and "RESULT: PASS" in output) if checks[binary] is None
         else (rc == 1 and f"[FAIL] {checks[binary]}" in output)
@@ -446,8 +458,19 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
     return passed
 
 
+def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
+             mutated: dict[str, str] | None = None, run_args: tuple[str, ...] = ()) -> bool:
+    """Run the harnesses checks names (run_harnesses) and grade them."""
+    return graded(name, checks, run_harnesses(work, name, source, checks, mutated, run_args))
+
+
 def main() -> int:
     """Run the clean control first, then require every named defect to fail."""
+    parser = argparse.ArgumentParser(description="Plant adp_tx's defects; require named failures.")
+    parser.add_argument("--after-run", action="store_true",
+                        help="make run has just passed: leave run M out of the clean control")
+    after_run = parser.parse_args().after_run
+
     def interrupted(_signum: int, _frame: object) -> None:
         """Unwind temporary storage when the caller stops the campaign."""
         raise SystemExit(143)
@@ -458,7 +481,9 @@ def main() -> int:
     with mutant_stage.directory("adp-tx-mutants-") as directory:
         work = Path(directory)
         clean = {"main": None, "super": None, "trunk": None, "fifo": None, "gate": None, "torn": None}
-        if not run_case(work, "clean", source, clean):
+        if after_run:
+            print("clean control without run M (--after-run): make run graded it")
+        if not run_case(work, "clean", source, clean, run_args=(NO_EGRESS,) if after_run else ()):
             return 1
         for name, anchor, replacement, checks in MUTANTS:
             if source.count(anchor) != 1:
@@ -506,8 +531,11 @@ def main() -> int:
             checks = check if isinstance(check, dict) else {"trunk": check}
             if run_case(work, name, source, checks, run_args=(f"+datapath={copy}",)):
                 killed += 1
+        shared: dict[str, dict[str, tuple[int, str]] | None] = {}
         for name, argument, check in RUN_MUTANTS:
-            if run_case(work, name, source, {"trunk": check}, run_args=(argument,)):
+            if argument not in shared:
+                shared[argument] = run_harnesses(work, name, source, {"trunk": check}, run_args=(argument,))
+            if graded(name, {"trunk": check}, shared[argument]):
                 killed += 1
     total = (len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(TORN_MUTANTS)
              + len(DATAPATH_MUTANTS) + len(RUN_MUTANTS))

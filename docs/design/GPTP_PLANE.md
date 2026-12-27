@@ -88,6 +88,21 @@ Reset is synchronous and active-low.
 - Identity is position, not a tag lookup.
 - Generation and frame tags cross-check that position.
 
+### A torn frame
+
+- A barrier can come while a frame leaves `KL_gptp_shadow`.
+- The fence then discards the rest of that frame.
+- `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
+- `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
+- The watchdog of `gptp_ctl_mux` expires after 2^18 silent `axis_clk` cycles.
+- That is 5.24 ms at 50 MHz.
+- It also runs during a MAC reset.
+- It counts one abort. It offers a last beat of its own.
+- Both arbiters are free when that beat is taken.
+- `gptp_ctl_mux` does not drain. The next whole gPTP frame is kept.
+- [FPGA design](../fpga/FPGA_DESIGN.md) 1.2 gives the cost of each reset.
+- Retiring the torn frame in the plane is #1152.
+
 ### PHC and publication
 
 - Engine rate writes become the PHC adjustment level.

@@ -45,9 +45,8 @@
   localparam logic [15:0] ADP_LISTENER_CAPS_C  = 16'h4801;
   //! CLOCK_SOURCE set of this shape's CLOCK_DOMAIN: the count, and
   //! the index the live SET_CLOCK_SOURCE selection compares against
-  //! to mean CRF. 16'hFFFF when the shape declares no CRF source, so
-  //! the compare is structurally false rather than accidentally true
-  //! (the 0 == 0 trap the milan_datapath banner records). Derived
+  //! to mean CRF. 16'hFFFF when the shape declares no CRF source: a 0
+  //! here would make source 0, INTERNAL, count as CRF. Derived
   //! from the config's media_clock_sources in #629's class order -
   //! INTERNAL, the CRF sink's source, then one source per AAF
   //! listener - never a hand literal.

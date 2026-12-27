@@ -120,14 +120,14 @@ RUNNER_IMAGE = "catthehacker/ubuntu:full-latest"
 #: image and skip any other as an unsupported platform, still exiting 0.
 RUNS_ON_LABELS = ("ubuntu-24.04",)
 SUPPORTED_ACT_VERSION = (0, 2, 89)
-REQUIRED_ACT_BUILD = "0.2.89+milan-ci11"
+REQUIRED_ACT_BUILD = "0.2.89+milan-ci12"
 #: The SHA-256 of the static executable scripts/build_ci_act.py builds as
 #: REQUIRED_ACT_BUILD. The version text alone proves nothing about the bytes:
 #: any build can print it through `-X main.version`. So the executable is read
 #: once and those bytes are hashed; any other bytes are refused before act is
 #: invoked, and the run starts only a private copy of the verified bytes.
 #: The trusted base's copy of this constant is the anchor.
-REQUIRED_ACT_SHA256 = "91e9c249a1e09c81e9c63516cac2fc291403216cb35435351ce70dfcecdca4cf"
+REQUIRED_ACT_SHA256 = "8cb219c0a70d225e9f8fae152dc57c458e1c1b04a1737b289ea1c7b342164ea5"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPOSITORY_RE = re.compile(
     r"^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,98}[A-Za-z0-9])?/"
@@ -1409,7 +1409,7 @@ def require_supported_act_build(text: str) -> None:
     require_supported_act_version(parse_act_version(text))
     if text.strip() != "act version " + REQUIRED_ACT_BUILD:
         raise Refusal(f"act is not the pinned dispatcher {REQUIRED_ACT_BUILD}, which carries atomic "
-                      "fail-fast admission and the shared .gitignore fix; build scripts/build_ci_act.py's "
+                      "fail-fast admission and the shared action directory fix; build scripts/build_ci_act.py's "
                       "pinned dispatcher")
 
 
@@ -1440,6 +1440,7 @@ def stage_pinned_act_binary(path: str, directory: pathlib.Path, expected: str | 
     The copy is the only act executable the run starts. Hashing `path` and
     starting `path` later would run whatever sits there at spawn time, so an
     install by rename between the check and a spawn would run unverified bytes.
+    The line it prints puts the build into the run's log, whose digest is signed.
     `directory` lies in the run directory, which is removed when the run ends.
     """
     try:
@@ -1459,6 +1460,7 @@ def stage_pinned_act_binary(path: str, directory: pathlib.Path, expected: str | 
             os.fsync(target.fileno())
     except OSError as exc:
         raise Refusal(f"cannot write the private act copy {copy}: {exc}") from exc
+    print(f"act-ci: act build {REQUIRED_ACT_BUILD}, SHA-256 {hashlib.sha256(content).hexdigest()}", flush=True)
     return str(copy)
 
 
@@ -2744,10 +2746,11 @@ def materialize_workflow_actions(
     `dist/restore/index.js`). So the runner performs every clone itself,
     one at a time, and launches act with `--action-offline-mode` so no job
     fetches again. Each job still force-checks-out and hard-resets the
-    populated clone to the same ref, which restores tracked files such as
-    `.gitignore`. The audited set is re-checked here rather
-    than inherited from the sandbox scan's position in the sequence: this
-    is the step that puts candidate-named repositories on the network.
+    populated clone to the same ref, which leaves its files as they are; the
+    pinned dispatcher copies it only between checkouts. The audited set is
+    re-checked here rather than inherited from the sandbox scan's position
+    in the sequence: this is the step that puts candidate-named repositories
+    on the network.
     """
     actions = collect_workflow_actions(
         layout.checkout, [WORKFLOWS[workflow] for workflow in workflows]
@@ -12831,7 +12834,11 @@ def selftest_private_act_copy(tally: SelftestTally, root: pathlib.Path, forged: 
     tally.refused("staging other bytes is refused",
                   lambda: stage_pinned_act_binary(str(forged), root / "refused-bin"))
     check("a refused staging creates no private directory", not (root / "refused-bin").exists())
-    copy = pathlib.Path(stage_pinned_act_binary(str(installed), root / "verified-bin", digest))
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        copy = pathlib.Path(stage_pinned_act_binary(str(installed), root / "verified-bin", digest))
+    check("the run's log names the act build and the SHA-256 of the bytes it runs",
+          said.getvalue() == f"act-ci: act build {REQUIRED_ACT_BUILD}, SHA-256 {digest}\n")
     directory_info, copy_info = copy.parent.lstat(), copy.lstat()
     check("the private act directory is 0700 and owned by the runner",
           stat.S_IMODE(directory_info.st_mode) == 0o700 and directory_info.st_uid == os.getuid())
@@ -12859,13 +12866,13 @@ def selftest_act_version(tally: SelftestTally) -> None:
         parse_act_version("act version 0.2.89") == SUPPORTED_ACT_VERSION,
     )
     require_supported_act_version(SUPPORTED_ACT_VERSION)
-    require_supported_act_build("act version 0.2.89+milan-ci11")
+    require_supported_act_build("act version 0.2.89+milan-ci12")
     tally.refused("the upstream dispatcher cannot claim atomic fail-fast admission",
                   lambda: require_supported_act_build("act version 0.2.89"))
     tally.refused("a different scheduling patch cannot satisfy the runtime pin",
                   lambda: require_supported_act_build("act version 0.2.89+milan-ci1"))
-    tally.refused("the build without the shared .gitignore fix cannot satisfy the runtime pin",
-                  lambda: require_supported_act_build("act version 0.2.89+milan-ci5"))
+    tally.refused("the build without the shared action directory fix cannot satisfy the runtime pin",
+                  lambda: require_supported_act_build("act version 0.2.89+milan-ci11"))
     selftest_act_binary_pin(tally)
     check("the audited act version is accepted", True)
     refused(
