@@ -497,13 +497,13 @@ The twenty-eight workers hold it: the largest regular worker stays at 1275 s, an
 A twenty-ninth worker makes room for the `map_records` bench, whose 85 planted mutants stay in the sweep.
 With its first 75 mutants the suite took 198 s cold on four pinned CPUs of a loaded host without ccache, about 279 s at the hosted factor of 1.41. Scaled to 85 mutants that is about 316 s, so it registers a provisional 360 s.
 At 360 s, twenty-eight workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s. At 240 s, below the projected window, one is still over.
-At twenty-nine every regular worker fits: the largest stays at 1275 s, and `map_records` lands on worker 22.
+At twenty-nine every regular worker fits: the largest stays at 1275 s, and `map_records` lands on worker 21.
 The worker comes first, so the bench's own change registers the suite without touching the CI files.
 
 The `csr_page` bench is provisional under the same steps at 720 s, its `suite_timeout` arm.
 Its `make -C tb/verilator/csr_page` ran cold and without ccache on four pinned CPUs, its copies built two at a time.
 It took 223 s and 376 s of CPU time. With no two builds at once that is about 530 s at the hosted factor of 1.41.
-Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1222 s.
+Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1237 s.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
