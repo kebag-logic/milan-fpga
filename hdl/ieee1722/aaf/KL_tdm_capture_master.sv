@@ -19,7 +19,7 @@
                 KL_tdm_capture is a genuine SLAVE: its deserializer runs
                 `always_ff @(posedge tdm_bclk_i)` and its CDC writes on that
                 same external clock. A master cannot reuse that shape - it
-                would have to synthesise a clock in fabric and then drive a
+                would have to make a clock in the fabric and then drive a
                 clock net with it, which needs a BUFG and its own timing
                 closure. The house rule (KL_aaf_capture_i2s, 07-18 lineage)
                 is the CLEAN-CLOCK discipline: run in the MMCM's clk_audio_i
@@ -95,7 +95,7 @@
                 !bclk_r from reset on. At BCLK_HALF_P = 1 (the shipping
                 shape) every cycle is a tick, so bclk_r has no enable and its
                 one load is the pin. Above 1 it HOLDS between ticks, and that
-                stays true only while synthesis maps the hold to the flop's CE
+                stays true only while the hold becomes the flop's CE
                 pin: a hold built as a feedback LUT reading bclk_r is a fabric
                 load, and the flop cannot pack (Place 30-722, which the build
                 now fails on, issue #475). The pin waveform, the enable

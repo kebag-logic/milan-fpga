@@ -90,7 +90,7 @@
                 engagement is steered: under the lock the marker dithers
                 around that target, so its clearance from every tick is the
                 keep-off less the lock's own dither and the marker delivery
-                jitter. tb/verilator/media_grid_align [G7]/[G8] grade it at
+                jitter. The bench media_grid_align, [G7]/[G8], grades it at
                 12 or more of the default 16 cycles at 100 MHz, with one
                 cycle of delivery jitter.
 
