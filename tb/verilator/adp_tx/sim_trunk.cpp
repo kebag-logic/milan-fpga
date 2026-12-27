@@ -94,7 +94,8 @@
  *      CTRL_LOOP_T_EGRESS_OTHER_<rate>_US, of the commit. The rings, the
  *      senders' shortest records and both figures are read from the
  *      firmware's headers. +fifo_record= fills the FIFO with shorter records,
- *      as if one of its writers sent them.
+ *      as if one of its writers sent them. +no_egress leaves this run out, and
+ *      the output says so.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
  * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
  * MAC takes that beat, and must start within
@@ -321,6 +322,11 @@ long fifo_record(long least) {
     return arg.rfind(key, 0) == 0 ? std::stol(arg.substr(key.size())) : least;
 }
 
+//! whether M runs: always, unless +no_egress leaves it out
+bool egress_runs() {
+    return std::string(Verilated::commandArgsPlusMatch("no_egress")).empty();
+}
+
 struct Frame { int id; int bytes; long release; };
 struct MacFrame { int bytes; bool complete; bool lower; long whole_at; };
 struct Shape { const char* name; int aaf; };
@@ -333,6 +339,8 @@ class TrunkBoundHarness {
         printf("the image's MAC: slowest rate %u Mb/s; gate timeout %u cycles (%u us), count top %u\n",
                unsigned(dut_->min_mbps_o), unsigned(dut_->gate_to_cyc_o),
                unsigned(dut_->gate_to_cyc_o / kCycPerUs), unsigned(dut_->gate_cnt_max_o));
+        const bool egress = egress_runs();
+        if (!egress) printf("run M is off (+no_egress): T_egress is not graded\n");
         grade_windows();
         for (const Rate& r : kRates) {
             if (!mac_runs(dut_->min_mbps_o, r)) continue;
@@ -344,7 +352,7 @@ class TrunkBoundHarness {
             grade_ready_mac(r, "P", 1);
             grade_fill(r);
             grade_recovery(r);
-            grade_egress(r);
+            if (egress) grade_egress(r);
             for (const Shape& sh : kShapes) {
                 grade_burst(r, sh, kMacSlots);
                 grade_burst(r, sh, kStressSlots);
