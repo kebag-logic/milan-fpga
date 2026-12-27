@@ -153,7 +153,7 @@ def verilate(out: Path, spec: dict, table: dict[str, int]) -> None:
     """Verilate the exported top with the observers, bind them (the CPU budget harness's configuration header),
     then compile the native model."""
     native = out / 'native'
-    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{s2build.SIBLING}'
+    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{s2build.SIBLING} -I{BUDGET}'
     argv = ['verilator', '--cc', '--exe', '-Wno-fatal', '-Werror-USERERROR', '-Wno-BLKANDNBLK', '-Wno-WIDTH',
             '-Wno-COMBDLY', '-Wno-CASEINCOMPLETE', '--top-module', 'sim', '--Mdir', str(native), '-O3',
             '--output-split', '5000', '--output-split-cfuncs', '500', '-CFLAGS', flags,
@@ -174,7 +174,7 @@ def inputs(out: Path, spec: dict) -> list[Path]:
     return [Path(spec['elf']), *sorted((out / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
             *[Path(spec['flash_map']) / name for name in s2build.FLASH_MAP_FILES],
             out / 'budget_config.hpp', out / 'sim_main.cpp', BUDGET / 'sim_main.cpp',
-            *s2build.observers.observe_files(BUDGET, spec), s2build.SIBLING / 'flash.hpp',
+            BUDGET / 'shared_steps.hpp', *s2build.observers.observe_files(BUDGET, spec), s2build.SIBLING / 'flash.hpp',
             HERE / 'hooks_soc.py', HERE / 'hooks_build.py', *[Path(s) for s in spec['sources']]]
 
 

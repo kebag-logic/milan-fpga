@@ -34,7 +34,7 @@ Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/is
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
 The tsn-c-stack and lwSRP submodules must be initialised.
 Keep build directories outside the checkout.
-The portable self-test needs Python and PyYAML only:
+The portable self-test needs Python, PyYAML and a C++ compiler:
 
 ```sh
 python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test
@@ -61,7 +61,8 @@ So the four runs of [Results](#results) are these two commands, each as written 
 Without `--record-findings` a path over its bound fails the run.
 A path within its bound by less than the layout swing fails it too ([Grading](#grading)).
 With it, those paths are recorded and the run still fails on any refusal and on any ordering finding.
-`--groups` selects groups and `--jobs` sets how many run at once (8 by default).
+`--groups` selects groups and `--jobs` sets how many simulate at one time (8 by default).
+The groups run as one simulation, which forks where their scripts part ([One run for all groups](#one-run-for-all-groups)).
 `--reuse-build` reuses a build only if every input recorded in its `build.json` still has its digest: the image, its runtime, the ROM files, the testbench as built, the CPU budget harness's testbench and observers, the SoC Verilog, this harness's SoC and build modules, and the firmware and configuration trees.
 `--regrade` grades the logs already in the results directory, on a reused build, and refuses a group whose log is absent or whose script the groups no longer make.
 
@@ -192,6 +193,24 @@ A PROBE_TX_COMMAND inside the window passes the instance.
 A window without one is a finding only when it is longer than 1040 ms: the ENTITY_AVAILABLE's service, the longest delay, then the timer's service, each service at its 20 ms bound.
 A shorter window without one is undecided: the draw may simply have run past the next record.
 At 8x8 on the answering arm the CPU budget harness's `acmp-disc` gives such a case. Interface 1's sink drew about 672 ms, and the script's next ADP record came 557 ms after the ENTITY_AVAILABLE.
+### One run for all groups
+
+Most scripts start alike: the boot, the settling, MAAP's wait.
+The 72 windows of `backlog-adp@` part only at the flash event that starts their phase, more than 2 s in.
+So `run.py` gives the testbench every script at once (`--shared`), and [`shared_steps.hpp`](../ctrl_service_budget/shared_steps.hpp) simulates the steps the scripts share only once:
+
+- before each step it compares that step in every script the process still stands for;
+- where they differ, it forks one process for each other step, and gives it the log so far;
+- a process ends when its script does, so each group still has a whole log of its own.
+
+This changes no result: the model is deterministic and single-threaded, and a forked process holds the same state as a run of its own.
+[`shared_steps_test.py`](../ctrl_service_budget/shared_steps_test.py) holds that on a toy simulation, log by log and byte for byte, with seven planted defects.
+
+**To modify.** A new group needs nothing: it shares what its script has in common with another's.
+Put the steps that differ as late as the group allows.
+A step may not depend on the group's name or on the rest of the script, and the model must stay single-threaded.
+To run one group alone, name it with `--groups`.
+
 The `disc-order` plant's window is 1243 ms at 100 MHz, because without a probe that group's wait for two runs to its full 1.2 s, so the plant is decided.
 
 **A superseded probe.** On the platform image at 8x8 and the 50 MHz history clock, the CPU budget harness's `acmp.tmr_no_adp.if1` (group `acmp-disc`) finds no TMR_NO_ADP expiry after its mark.
@@ -200,7 +219,8 @@ Interface 1's sink re-arms its aging timer, from an ENTITY_AVAILABLE with valid_
 A refusal of the earlier probe is reported as superseded only where `hooks-disc-aging` measured the same path on the same interface (`hooks.SUPERSEDED`); any other unmeasured path is a refusal and fails the run.
 At the product clock `acmp-disc` measures that probe itself at both points, so no run of [Results](#results) supersedes anything; the rule stays for a run at the history clock.
 
-[`hooks_selftest.py`](hooks_selftest.py) (`run.py --self-test`) pins the bounds, the normative timeouts, the layout swing, the clock labels and the product clock as the default.
+`run.py --self-test` runs [`hooks_selftest.py`](hooks_selftest.py) and the shared run's test.
+The first pins the bounds, the normative timeouts, the layout swing, the clock labels and the product clock as the default.
 It runs each ordering check on a clean synthetic log, which it must apply to and pass, and on a defective one, which it must report by its hook's words; H-DISC's also on a log it must leave undecided.
 It checks every plant's and testbench addition's anchors against the checkout, the held push's eligibility, the findings by hook, a fit under the layout swing, the superseded rule, the aging window and the composed rows' full buckets.
 It runs `run.main` on every plant with no plant applied, its group's other paths over their bounds, and each must print `ESCAPED` and exit 1; with the plant's own finding, each must be caught and exit 0.

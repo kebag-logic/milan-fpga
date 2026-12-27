@@ -215,6 +215,9 @@ CAMPAIGNS = (
              lambda module: firmware((name, [(row.path, row.old, row.new)]) for name, row in module.PLANTS.items())),
     Campaign("ctrl_service_budget/build.py", "tb/verilator/ctrl_service_budget/run.py",
              lambda module: firmware((name, [row[:3]]) for name, row in module.MUTATIONS.items())),
+    Campaign("ctrl_service_budget/shared_steps_test.py", "tb/verilator/ctrl_service_budget/shared_steps_test.py",
+             lambda module: (Plant(name, ((module.HERE / "shared_steps.hpp", *edit),))
+                             for name, edit in module.PLANTS.items())),
     Campaign("ctrl_service_hooks/hooks.py", "tb/verilator/ctrl_service_hooks/run.py",
              lambda module: firmware((name, row.edits) for name, (_hook, row) in module.plants().items())),
     Campaign("ctrl_split_boot/run.py", "tb/verilator/ctrl_split_boot/run.py",

@@ -5,7 +5,7 @@
 
 The split platform's image (ctrl_plat_image.py), linked unmodified, runs on
 the CPU budget harness's split SoC with the platform's CSR window
-(hooks_soc.py). Every group is one boot and one stimulus script: the CPU
+(hooks_soc.py). Every group is one stimulus script from the boot on: the CPU
 budget harness's groups, graded by its grader, and this harness's
 (hooks.py). Each measured path is graded against its hook's bound,
 min(T_svc, its family's ceiling) plus any normative wait, and its margin to
@@ -25,7 +25,6 @@ build.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
 import json
 import os
 import subprocess
@@ -48,15 +47,18 @@ BOUNDS_NOTE = ('Graded against the bounds in the tree at this base. The amended 
                '2026-11-06 on #665, for information: it grades nothing, and this harness re-grades when #810 merges.')
 
 
-def run_group(build_dir: Path, out: Path, group: scenario.Group) -> Path:
-    """One boot of the native model on the group's script; its whole output is the log."""
-    script = out / f'{group.name}.txt'
-    script.write_text(group.script())
-    log = out / f'{group.name}.log'
-    with log.open('w') as sink:
-        subprocess.run([str(build_dir / 'native/Vsim'), str(script), '-'], cwd=build_dir / 'soc/gateware',
-                       stdout=sink, stderr=subprocess.STDOUT, check=False)
-    return log
+def run_groups(build_dir: Path, out: Path, groups: list[scenario.Group], jobs: int) -> list[Path]:
+    """The native model on every group's script, one run that simulates the steps the scripts share once
+    (shared_steps.hpp); a group's log is what its own boot would print."""
+    logs = [out / f'{g.name}.log' for g in groups]
+    for group, log in zip(groups, logs):
+        log.with_suffix('.txt').write_text(group.script())
+        log.write_text('')   # what an earlier run left is no log of this one
+    listed = out / 'scripts.list'
+    listed.write_text(''.join(f'{log.with_suffix(".txt")}\t{log}\n' for log in logs))
+    subprocess.run([str(build_dir / 'native/Vsim'), '--shared', str(listed), '-', str(jobs)],
+                   cwd=build_dir / 'soc/gateware', check=False)
+    return logs
 
 
 def clock_label(spec: dict) -> str:
@@ -264,7 +266,8 @@ def main() -> int:
     args = arguments()
     if args.self_test:
         import hooks_selftest
-        return hooks_selftest.main()
+        import shared_steps_test   # the CPU budget harness's
+        return hooks_selftest.main() | shared_steps_test.main()
     if not args.build_dir or not (args.point or args.plant):
         print('REFUSED: --build-dir and --point (or --plant) are required')
         return 2
@@ -308,8 +311,7 @@ def main() -> int:
             return 2
         logs = [out / f'{g.name}.log' for g in groups]
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            logs = list(pool.map(lambda g: run_group(build_dir, out, g), groups))
+        logs = run_groups(build_dir, out, groups, args.jobs)
     graded = grade_all(groups, logs, spec, out)
     label = clock_label(spec)
     (out / 'table.md').write_text(table(point, spec, graded))

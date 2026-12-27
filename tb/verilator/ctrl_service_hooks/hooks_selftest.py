@@ -410,7 +410,8 @@ def plant_verdict(name: str, findings: list[str]) -> tuple[int, str]:
                                          (hooks_build, 'build', lambda *a: spec),
                                          (scenario, 'point', lambda point, build: None),
                                          (hooks, 'groups', lambda p, build: [Group(plant.group)]),
-                                         (run, 'run_group', lambda b, out, g: out / f'{g.name}.log'),
+                                         (run, 'run_groups', lambda b, out, groups, jobs: [out / f'{g.name}.log'
+                                                                                             for g in groups]),
                                          (run, 'grade_all', lambda *a: graded)):
             stack.enter_context(patch.object(target, attribute, value))
         stack.enter_context(redirect_stdout(printed))
