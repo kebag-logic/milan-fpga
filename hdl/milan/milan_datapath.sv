@@ -3914,10 +3914,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   KL_stream_table #(.N_LISTENERS_P(N_STREAMS)) stream_table (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! entry 0 is the ACMP alias and it gets the PURE bind level, exactly
-    //! like the vector below and for the same reason: this port feeds the
-    //! bind edges that Table 5.6 resets counters on. The started gate is on
-    //! the accept pulse further down.
+    //! The bindings alone, without the stop: a rise here resets the input's counters (Milan v1.2 Table 5.6), and a fall
+    //! clears the loopback queues. The stop acts later, on the accepted PDU.
     .bound0_i (acmpl_bound), .sid0_i (acmpl_sid),
     //! task #32: every entry rides its own sink's bind level, so an UNBIND
     //! evicts the classification entry and the departed stream's frames
@@ -3946,8 +3944,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .clk (axis_clk), .resetn (axis_resetn),
     .cfg_stream_id_i (strtbl_sid_w),
     .cfg_stream_en_i (strtbl_en_w),
-    //! PRE-FILTER tap: an accepted AVTP stream is a fabric-media input and must
-    //! not depend on the station-address policy applied to protocol observers.
+    //! ahead of the receive filter: a stream's frames do not depend on it
     .s_tdata_i  (rx_axis_from_mac.tdata),
     .s_tkeep_i  (rx_axis_from_mac.tkeep),
     .s_tvalid_i (rx_axis_from_mac.tvalid),
@@ -3971,21 +3968,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .matched_frames_o (aprb_matched_w)
   );
 
-  // ==========================================================================
-  //  RX parser probe (APRB CSR group 0x8B4, 2026-07-26). Every other RX
-  //  counter in this datapath lives DOWNSTREAM of the stream-table match
-  //  (AVTPRX_*, PCMRX_*): when a bound listener accepts nothing they all
-  //  read 0 and say nothing about why. These words are the pre-match view -
-  //  how many AVTP frames the parser saw, how many matched an armed table
-  //  entry, and the stream_id it actually lifted off the wire for the last
-  //  STREAM-subtype frame (subtype[7]=0; control subtypes ADP/ACMP/MAAP are
-  //  excluded so they cannot overwrite the media evidence).
-  // ==========================================================================
-  //! DPROBES_P (docs/design/AREA_BUDGET.md, 2026-07-29): the
-  //! APRB/PBK groups are closed-finding diagnostics (fabric-listener
-  //! blocker + item-7 chain, both TB-pinned since); a build that prunes
-  //! them reads the whole 0x8B4-0x8D0 range as 0 - the LTAP precedent, an
-  //! absent block declares itself. Counting/latching logic dies with it.
+  // ---- what the parser saw (0x8B4) ----
+  //! The other receive counters stand behind the stream table and read 0 when a bound input accepts nothing. These show
+  //! what came before: frames parsed, frames matched, and the stream_id of the last media frame (subtype [7] = 0).
+  //! DPROBES_P = 0 leaves them out, and 0x8B4 to 0x8D0 read 0.
   generate if (DPROBES_P != 0) begin : g_aprb
     logic [63:0] aprb_sid_r;      //! stream_id of the last stream-subtype frame
     logic [7:0]  aprb_subtype_r;  //! its subtype
@@ -4024,22 +4010,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign aprb_regs_w = '0;
   end endgenerate
 
-  // ==========================================================================
-  //  CRF Media Clock Input engine (Milan 7.3.2) - measurement half: parses
-  //  and validates the Avnu Pro Audio CRF stream selected by the CRF CSRs,
-  //  produces the phase/frequency error the media-clock servo consumes, and
-  //  keeps the Table 5.16 counters this Stream Input serves over
-  //  GET_COUNTERS and pushes through Table 5.22 (#529).
-  // ==========================================================================
+  // ---- CRF input ----
+  //! It measures the phase and the rate of the CRF stream for the servo (Milan v1.2 7.3.2) and counts Table 5.16
+  //! (#529).
   KL_crf_rx #(
     .CLK_FREQ_HZ_P (MILAN_CLK_FREQ_HZ),
     .IVAL_CYC_P    (LDIAG_IVAL_CYC_P)
   ) crf_rx (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! the RAW parse strobe, deliberately UNGATED by the stopped state:
-    //! Milan 5.3.8.7's verb is discard, not ignore, and 5.3.8.10 defines
-    //! Table 5.6 counters on AVTPDUs "received on this Stream Input" - so a
-    //! stopped, bound CRF sink keeps matching, validating and counting.
+    //! every frame, also while the input is stopped, because a stopped input still counts (Milan v1.2 5.3.8.10)
     .frame_p_i   (avtprx_parse_p),
     .subtype_i   (avtprx_subtype),
     .seq_i       (avtprx_seq),
@@ -4049,29 +4028,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .fsh2_i      (avtprx_fsh2),
     .type_i      (avtprx_b3),
     .mr_i        (avtprx_mr_bit),
-    //! IEEE 1722-2016 10.4.3's second duty for that bit: the restart the
-    //! outgoing streams have to echo. Consumed by mcr_restart_p_w above,
-    //! under the clock-source gate the clause itself scopes it with.
+    //! the restart that our own streams must repeat (IEEE 1722-2016 10.4.3)
     .mr_toggle_p_o (crf_mr_toggle_p_w),
-    //! IEEE 1722-2016 10.4.5: the CRF ALTERNATIVE header puts tu at frame
-    //! byte o+1 bit 0 - the bit the parser publishes as tv for the common
-    //! stream header. avtprx_tu_bit (byte o+3 bit 0) is the CRF `type`
-    //! field's LSB and would read 1 on every conformant CRF_AUDIO_SAMPLE
+    //! In a CRF header tu stands where the common header has tv (IEEE 1722-2016 10.4.5); avtprx_tu_bit is the low bit
+    //! of the CRF type.
     .tu_i        (avtprx_tv_bit),
     .ptp_now_i   (ptp_now_w),
-    //! ACMP sink-1 bind wins; the CSR pair stays the manual bench lever
+    //! the binding goes first; without one, a bench can set the stream over the CSR
     .en_i        (cfg_crf_en | acmpl1_bound),
     .sid_i       (acmpl1_bound ? acmpl1_sid : cfg_crf_sid),
-    //! Milan 5.3.8.7 STOP for this descriptor gates CONSUMPTION inside the
-    //! module (lock machinery + the 10.4.3 restart echo), never observation.
-    //! This sink has no classification-table entry (it keys on subtype, off
-    //! the parser), so the listener accept gate above cannot reach it and
-    //! the predicate arrives on its own port. It costs nothing in normal
-    //! operation: the state is `bound & ~started`, a bind lands started
-    //! unless the BIND_RX asked for STREAMING_WAIT, and an unbound CRF sink
-    //! is outside the clause and ungated - a controller command aimed at
-    //! this descriptor on purpose, not a command in the path of clock
-    //! recovery.
+    //! stops the use of the PDUs and not the counting
     .stop_i      (crf_snk_stopped_w),
     .delta_o     (crf_delta_w),
     .rate_o      (crf_rate_w),
@@ -4079,10 +4045,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .pdu_count_o (crf_pducnt_w),
     .fmt_err_o   (crf_fmterr_w),
     .seq_err_o   (crf_seqerr_w),
-    //! Milan Table 5.16's CRF Media Clock Input bank, whole: these seven and
-    //! the three above are the GET_COUNTERS row for STREAM_INPUT N_STREAMS
-    //! (ctr_crf_block). Only pdu, fmt_err and seq_err also have a CSR slice
-    //! (CRF_STATUS 0x74C), truncated there and full-width on the wire.
+    //! With the three above, the whole row of Table 5.16 for GET_COUNTERS. CRF_STATUS (0x74C) has only low bits of the
+    //! PDU, format and sequence counts.
     .mr_cnt_o    (crf_mrcnt_w),
     .tu_cnt_o    (crf_tucnt_w),
     .late_cnt_o  (crf_latecnt_w),
@@ -4091,26 +4055,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .cnt_locked_o   (crf_lockcnt_w),
     .cnt_unlocked_o (crf_unlockcnt_w),
     .cnt_intr_o     (crf_intrcnt_w),
-    //! ...and that row's Table 5.22 source: the descriptor arbiter in front
-    //! of KL_pp_shadow delivers it as {STREAM_INPUT, N_STREAMS} to the
-    //! processor's rate-limited counter-change scheduler
+    //! a counter changed, so the processor sends the counters again (Table 5.22)
     .dirty_p_o      (crf_dirty_p_w),
     .ts_p_o         (crf_ts_p_w),
     .ts_o           (crf_ts_w)
   );
 
-  // ==========================================================================
-  //  The AAF clock meter (#629, docs/design/MEDIA_CLOCK_FOLLOWING.md): the
-  //  selected AAF Stream Input's media clock, measured from its presentation
-  //  timestamps in KL_crf_rx's rate units, so the servo below follows an AAF
-  //  talker through the same path it follows a CRF talker (D2 = M1: ONE
-  //  meter, on the selected input). It reads the parser bundle KL_crf_rx
-  //  reads, but takes tu from the COMMON-header bit (avtprx_tu_bit), not the
-  //  tv net the CRF header needs. Its enable is aaf_clk_selected_r, the one
-  //  selection gate on everything it outputs. A shape that offers no AAF
-  //  source (AEM_N_AAF_CLKSRC_C == 0) elaborates none, and its outputs read
-  //  zero.
-  // ==========================================================================
+  // ---- the clock of an AAF input ----
+  //! Measured from the timestamps of the input that is followed, in KL_crf_rx's unit, so the servo takes either (#629,
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md). Not built in a shape that offers no such source.
   generate if (AEM_N_AAF_CLKSRC_C != 0) begin : g_aaf_meter
     wire [15:0] max_dev_ns_w;
     wire [15:0] status_w;
@@ -4124,10 +4077,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .follow_idx_i  (aaf_follow_idx_r),
       .bind_rise_i   (strtbl_bind_rise_w),
       .stopped_i     (acmpl_stopped_v_w[N_STREAMS-1:0]),
-      //! the followed input's PDUs, whichever other inputs the stream is
-      //! bound to as well (#948): the selection is the followed entry's bit
-      //! of the match vector, so the meter's index compare holds by
-      //! construction here (one index cannot name several matches)
+      //! the PDUs of the followed input, whichever others take them too (#948)
       .match_p_i     (avtprx_match && avtprx_vec_w[aaf_follow_idx_r]),
       .match_idx_i   (aaf_follow_idx_r),
       .subtype_i     (avtprx_subtype),
@@ -4156,19 +4106,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign aafm_stat_w        = 32'd0;
   end endgenerate
 
-  // --------------------------------------------------------------------------
-  //  The servo's reference: the followed measurement (#629 decision D3 = W2).
-  //  KL_crf_rx under the CRF source, the AAF clock meter under an AAF source,
-  //  through a mux whose select is the REGISTERED decode. The rate and its
-  //  validity stay combinational behind it, so KL_crf_rx's accept-edge
-  //  invalidation still reaches a coincident servo boundary (#546).
-  //  On EVERY change of the followed source the reference reads unlocked for
-  //  one cycle (ref_src_chg_w: the registered decode moved), so a switch
-  //  between two followed sources always passes HOLDOVER - trim frozen,
-  //  integrator kept - into ACQUIRE with its two-window skip and its lock
-  //  count cleared, even onto a CRF input that is already locked. A switch
-  //  through servo IDLE (W1) would reset the trim to the bare MMCM plan.
-  // --------------------------------------------------------------------------
+  // ---- what the servo follows ----
+  //! The CRF receiver or the AAF meter. When the source changes, the reference reads unlocked for one cycle, so the
+  //! servo keeps its setting and locks anew, even on a source that is locked already. The rate and its valid bit pass
+  //! without a register, so a PDU that makes the rate invalid counts in its own cycle (#546).
   logic                        ref_crf_q_r, ref_aaf_q_r;
   logic [NSIDX_W_FOLLOW_C-1:0] ref_idx_q_r;
   always_ff @(posedge axis_clk) begin : ref_src_track
@@ -4185,35 +4126,20 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire ref_src_chg_w = (crf_clk_selected_r != ref_crf_q_r)
                     || (aaf_clk_selected_r != ref_aaf_q_r)
                     || (aaf_follow_idx_r   != ref_idx_q_r);
-  //! public: the root W2 test reads the presentation it grades
+  //! public: a bench reads it
   wire ref_locked_w /* verilator public_flat_rd */ =
        (aaf_clk_selected_r ? aafm_locked_w : crf_locked_w) && !ref_src_chg_w;
   wire signed [31:0] ref_rate_w   = aaf_clk_selected_r ? aafm_rate_w : crf_rate_w;
   wire               ref_rate_valid_w = aaf_clk_selected_r ? aafm_rate_valid_w
                                                            : crf_rate_valid_w;
 
-  // ==========================================================================
-  //  The clock domain's media event (#632, #764; docs/design/
-  //  MEDIA_CLOCK_FOLLOWING.md, Phase alignment). ONE defined point of the
-  //  media-clock chain per CLOCK_DOMAIN: the instant each frame of the
-  //  domain's grid starts at the media interface. The frame-timing owner (the
-  //  capture front-end, which generates the bus every interface frames on)
-  //  closes each frame with the marker the grid aligner already follows; the
-  //  event is that marker back-dated by the owner's derived latency. The servo
-  //  phases this event to the followed CRF stream (it never compares against a
-  //  particular interface's pins), KL_crf_tx stamps every 96th one, and the AAF
-  //  talkers stamp the frame they capture with it, so both outputs stamp one
-  //  grid's instants (IEEE 1722-2016 4.3.5), each plus its own offset, and
-  //  those sit on the followed stream's timing points (10.8). Adding an
-  //  interface adds its own constants against this event, never a second
-  //  loop.
-  //
-  //  The marker latency is the owner's, DOM_MARK_LAT_NS_C, derived from its
-  //  parameters where the capture crossbar is bound (its first reader is the
-  //  AAF talkers' stamp lead there, #773).
-  // ==========================================================================
-  //! the owner's frame marker: the strobe of the pair that closes the frame
-  //! at the crossbar, the frame's last to arrive (#617; CMAP_TDM_CLOSE_SLOT_C)
+  // ---- the media event ----
+  //! The instant at which each frame starts at the audio pins. KL_media_domain_event takes the strobe that closes a
+  //! captured frame and goes back by its known delay, DOM_MARK_LAT_NS_C. The servo brings this event in phase with the
+  //! followed CRF stream, KL_crf_tx stamps every 96th, and the AAF talkers stamp their frames with it. So all outputs
+  //! stamp the same instants, each with its own offset (IEEE 1722-2016 4.3.5, #632, #764;
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, Phase alignment).
+  //! the last strobe of a frame at the crossbar (#617)
   wire        frame_mark_w = aafcap_pv_w &&
                              (32'(aafcap_slot_w) == CMAP_TDM_CLOSE_SLOT_C);
   wire        dom_ev_p_w;
@@ -4221,7 +4147,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        dom_live_w /* verilator public_flat_rd */;
   KL_media_domain_event #(
     .MARK_LAT_NS_P (DOM_MARK_LAT_NS_C),
-    //! four frames without a marker read the grid dead
+    //! four frames without a strobe: the audio clock has stopped
     .TIMEOUT_CYC_P (4 * (MILAN_CLK_FREQ_HZ / AUDIO_IF_FS_HZ_P))
   ) media_domain_event (
     .clk_i     (axis_clk),
@@ -4234,12 +4160,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .mark_ns_o (dom_mark_ns_w),
     .live_o    (dom_live_w)
   );
-  //! The walk's frame is not always the newest closed by its tick: a close
-  //! on the tick's own cycle is taken only with no frame pending, and a tick
-  //! queued behind a running walk snapshots when that walk starts (TIME_SYNC
-  //! .md, Talker capture handoff). A time base latched at the tick named the
-  //! frame before on the first of these, a whole sample off. So the crossbar
-  //! banks each frame's instant with the frame and hands the walk's out.
+  //! The crossbar keeps the instant of each frame with the frame, because the frame that a packet takes is not always
+  //! the last one before the tick (docs/design/TIME_SYNC.md, Talker capture handoff).
   assign aaf_tbase_w = dom_live_w ? {ptp_now_w[63:32], cmap_walk_ns_w[31:0]} : ptp_now_w;
 
   // ==========================================================================
@@ -4261,9 +4183,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! makes A_MCSRV_STAT 0x8F8 a STRUCTURAL zero - REGISTER_MAP records that
   //! this window already has a dead-read carve-out, so a reader cannot tell
   //! "no servo built" from "servo idle" there and must not try.
-  //! The servo's window is 2^MCSRV_WIN_LOG2_C of its 1 ms ticks, its own
-  //! default, named here because the #645 settle recentre counts LOCKED in
-  //! these windows (g_settle_recentre).
+  //! the servo measures over 2^9 of its ticks of 1 ms; the settle recentre below counts in these windows too (#645)
   localparam int unsigned MCSRV_WIN_LOG2_C = 9;
   generate if (MCSERVO_P != 0) begin : g_mmcm_servo
   KL_mmcm_drp_servo #(.CLK_FREQ_HZ_P(MILAN_CLK_FREQ_HZ),
@@ -4274,15 +4194,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .ps_clk_i      (i_ps_clk),
     .ptp_now_i     (ptp_now_w),
     .phc_slew_active_i (gptp_slew_eff_w),
-    //! one bit since #629: the registered decode above says a stream source
-    //! is followed; the index compare left the servo for media_clk_resolve
     .sel_i         (follow_sel_r),
     .ref_locked_i  (ref_locked_w),
     .ref_rate_ns_i    (ref_rate_w),
     .ref_rate_valid_i (ref_rate_valid_w),
-    //! the phase term (#632): a followed CRF stream's timing points against
-    //! the domain's media event, while the frame grid runs. AAF following
-    //! keeps the rate loop alone (the per-source contract's follow-on).
+    //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
     .ph_en_i         (crf_clk_selected_r && dom_live_w),
     .dom_ev_p_i      (dom_ev_p_w),
     .dom_ns_i        (dom_ns_w[31:0]),
@@ -4413,11 +4329,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // --------------------------------------------------------------------------
   wire        mga_engaged_w /* verilator public_flat_rd */;
   wire signed [15:0] mga_err_w /* verilator public_flat_rd */;
-  //! A2-a: engaged at INTERNAL and under every followed source
   wire        mga_sel_w = int_clk_selected_r | follow_sel_r;
-  //! 256 cycles, capped at a quarter sample: a compressed-clock test
-  //! elaboration (2 MHz, 41 cycles a sample) has no room for 256, and there
-  //! no keep-off could clear a 149-cycle transient anyway
+  //! 256 cycles, or a quarter of a sample in a bench whose clock is too slow for that
   localparam int unsigned MGA_SAMPLE_CYC_C  = MILAN_CLK_FREQ_HZ / 48_000;
   localparam int unsigned MGA_KEEPOFF_CYC_C = (MGA_SAMPLE_CYC_C / 4 < 256)
                                             ? MGA_SAMPLE_CYC_C / 4 : 256;
@@ -4442,53 +4355,33 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   );
   assign mnco_servo_en_w = mga_sel_w;
 
-  // ==========================================================================
-  //  CRF Media Clock Output engine (Milan 7.3.1) - talker half: emits the
-  //  Avnu Pro Audio CRF stream (500 PDU/s) with gPTP timestamps captured on
-  //  the REAL audio-MMCM 96-sample event grid. Joins the low-rate control
-  //  merge untagged (no MSRP TA yet - see the module header).
-  // ==========================================================================
-  //! its offset comes rounded, by the rule it would apply (pres_round); its
-  //! Equation (14) TC from the terms beside the AAF packetizer (#773)
+  // ---- CRF output ----
+  //! 500 PDUs a second (Milan v1.2 7.3.1). Its offset comes rounded from pres_round, so it does not round again.
+  //! TLK_CRF_EV_NS_C stands beside the AAF packetizer (#773).
   KL_crf_tx #(.ROUND_MTT_P   (1'b0),
               .TC_P          (1'b1),
               .CLK_HZ_P      (MILAN_CLK_FREQ_HZ),
               .EV_LATE_NS_P  (TLK_CRF_EV_NS_C)) crf_tx (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! its timing points: every 96th domain media event, stamped with that
-    //! event's instant (#632; 4.3.5 with the AAF talkers, 10.8 once phased)
+    //! every 96th media event, with its instant
     .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w),
-    //! licence-gated, never the bare CSR bit: see crft_emit_en_w
+    //! only while the talker rule allows it, never the CSR bit alone
     .enable_i      (crft_emit_en_w),
     .sid_i         (crft_tx_sid_w),
     .dest_mac_i    (eff_crft_dmac_w),
     .station_mac_i ({cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                      cfg_mac_addr[23:16], cfg_mac_addr[31:24],
                      cfg_mac_addr[39:32], cfg_mac_addr[47:40]}),
-    //! Milan: the presentation time offset applies to CRF like any stream -
-    //! same source of truth as the AAF framers (SET_STREAM_INFO ACC_LAT/
-    //! MTT), reading ITS OWN per-STREAM_OUTPUT entry: the CRF output is
-    //! talker_unique_id CRF_TUID_C = N_STREAMS, as applied: whole media clock
-    //! periods by 10.7 Eq. (14), the one output that rounds (#632). Shapes
-    //! without a CRF output leave the entry at its 2 ms default and
-    //! cfg_crft_en low.
+    //! the CRF output's own presentation offset, rounded (IEEE 1722-2016 10.7 Equation (14), #632)
     .transit_ns_i  (pres_crf_ns_w),
-    //! ...all 33 bits: the CRF timestamp is 64 (KL_mtt_round's banner)
+    //! its bit 32, because the CRF timestamp has 64 bits
     .transit_c_i   (pres_crf_c_w),
     .ts_uncertain_i (clkv_tu_w),
-    //! IEEE 1722-2016 10.4.3 mr: the level KL_media_clock_restart grants this
-    //! Stream Output, and the level the last completed PDU carried going back
-    //! to it (the eight-PDU hold counts transmitted PDUs, not grants)
+    //! the mr bit to send, and tu and mr of the last PDU that was sent
     .mr_i          (crft_mr_w),
     .tu_last_o     (crft_tu_last_w),
     .mr_last_o     (crft_mr_last_w),
-    //! SR class A C-TAG. vlan_en is the RESERVATION's shadow, never a bare
-    //! CSR bit: see crf_srp_prov / crft_class_a_w. {PCP, VID} come from
-    //! crft_{pcp,vid}_w - the OPERATIONAL Domain pair while adopted (Milan
-    //! 4.2.7.2.1), LWSRP_VID/priority-3 defaults otherwise - literally the
-    //! same pair KL_lwsrp_ctx_tx puts in this stream's Talker Advertise
-    //! DataFrameParameters (802.1Q 35.2.2.4), so the frame and the
-    //! declaration name one VLAN by construction.
+    //! the tag that the reservation declares
     .vlan_en_i  (crft_class_a_w),
     .vlan_pcp_i (crft_pcp_w),
     .vlan_vid_i (crft_vid_w),
@@ -4499,22 +4392,17 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .tspec_max_frame_o (crft_maxf_w)
   );
 
-  //! wire-truth channel count (USER 1-to-1 rule): the RENDER path follows
-  //! the last accepted PDU's channels_per_frame, never the AEM store
+  //! The channels that the last accepted PDU had on the wire. The render path follows these and not the descriptors.
   wire [7:0] mon_wire_chans_w;
   wire [N_STREAMS*4-1:0] mon_wire_chans_all_w;   //! per-stream (follow-up 3)
 
-  //! NXN P2: the shared monitor engine (LCTX context RAM, N_STREAMS
-  //! contexts) replaces the flat single-stream KL_avtp_rx_monitor. All
-  //! legacy 0x6B8-group wires alias stream 0 (no-regression axiom); the
-  //! LCTX window port serves the 0x800 CSR window (P12).
+  //! One monitor for all AAF inputs. The registers at 0x6B8 show input 0, and the window at 0x800 shows each of them.
   wire        avtprx_accept_p_w;
   wire [3:0]  avtprx_accept_idx_w;
   wire        pcmrx_pdu_p_w, pcmrx_drop_p_w;
   wire [3:0]  pcmrx_pdu_idx_w;
   wire [N_STREAMS-1:0] pcmrx_drop_mask_w;
-  //! the monitor's verdicts for the depacketizer (#948): a PDU queued in its
-  //! frame's flight, then the inputs that accepted it
+  //! For the depacketizer (#948): a PDU was queued while its frame came in, and then the inputs that accepted it.
   wire        avtprx_enq_p_w, avtprx_done_p_w;
   wire [N_STREAMS-1:0] avtprx_done_mask_w;
   //! Milan v1.2 §5.3.8.7: "A PAAD-AE having a stopped Stream Input shall
@@ -4541,8 +4429,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   end : accept_stop_sel
 
   assign avtprx_accept_p = avtprx_accept_p_w && !avtprx_stopped_w;
-  //! ...and the same gate on the depacketizer's verdict, input by input: a
-  //! stopped input's share of a PDU is discarded, the others receive it
+  //! the same for each input of a PDU that several take
   wire [N_STREAMS-1:0] avtprx_deliver_w =
       avtprx_done_mask_w & ~acmpl_stopped_v_w[N_STREAMS-1:0];
 
@@ -4569,15 +4456,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .sid0_i         (acmpl_sid),
     .fmt0_i         (aecp_in0_fmt),
     .ptp_now_i      (ptp_now_w[31:0]),
-    //! Existing listener EARLY/LATE diagnostics use output row zero.
-    //! This threshold does not gate listener payload acceptance.
+    //! output 0's offset, as the limit for EARLY and LATE; it only counts and discards nothing
     .pres_ofs_i     (aecp_pres_offset[31:0]),
-    //! LIVE wiring, INERT consumer (#74, [R1] finding 2): the monitor
-    //! declares these ports for a media-lock rule it does not implement
-    //! yet - clk_src_i/servo_conv_i are folded unused inside. Wired live
-    //! anyway, like i2s_playback's servo_en_i below, so the day the rule
-    //! lands the truth is already at the port and no root edit can be
-    //! forgotten. No behavior rides on this today.
+    //! the monitor does not use these two yet (#74)
     .clk_src_i      (media_clk_src_r),
     .servo_conv_i   (i2spb_converged),
     .render_sel_i   (route_render_sel_w),  //! route policy's RENDER stream
@@ -4585,7 +4466,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .depkt_pdu_idx_i  (pcmrx_pdu_idx_w),
     .depkt_drop_p_i   (pcmrx_drop_p_w),
     .depkt_drop_mask_i (pcmrx_drop_mask_w),
-    //! P12: LCTX window port <- the CSR 0x800 window (listener dir)
+    //! the window at 0x800
     .lctx_wr_en_i (csr_lctx_wr_p_w), .lctx_wr_addr_i (csr_lctx_wr_addr_w),
     .lctx_wr_data_i (lctx_wr_data_sane_w), .lctx_wr_rdy_o (lctx_wr_rdy_w),
     .lctx_rd_en_i (csr_lctx_rd_en_w), .lctx_rd_addr_i (csr_lctx_rd_addr_w),
@@ -4599,16 +4480,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .cnt_frames_rx_o          (avtprx_frx_c),
     .wire_chans_o             (mon_wire_chans_w),
     .wire_chans_all_o         (mon_wire_chans_all_w),
-    //! Milan 5.4.2.25: every sink's Table 5.6 set, muxed by the AECP's
-    //! GET_COUNTERS descriptor index
     .diag_idx_i               (aecp_diag_idx_w),
     .diag_col_i               (mon_diag_col_w),
-    //! Milan Table 5.16 STREAM_INPUT counters, one per read, named by
-    //! diag_idx_i and diag_col_i above. Its reader is the protocol
-    //! processor's GET_COUNTERS face; the 0x6B8 A_STRMW_CNT CSR window is
-    //! served from the per-context counters beside it, NOT from this port,
-    //! so the two views are independent readers of the same counters and a
-    //! divergence between them is a real defect.
+    //! the counter that diag_idx_i and diag_col_i name, for GET_COUNTERS
     .diag_q_o                 (mon_diag_q_w),
     .cnt_media_reset_o (avtprx_mreset_c),
     .cnt_late_ts_o     (avtprx_late_c),
@@ -4616,8 +4490,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .cnt_ts_valid_o     (avtprx_tv_c),
     .cnt_ts_not_valid_o (avtprx_tnv_c),
     .media_locked_o (avtprx_locked),
-    //! per-sink Table 5.22 counter-change pulses, one STREAM_INPUT source
-    //! of the pp_ctr_event arbiter below (the processor's GET_COUNTERS push)
+    //! a counter of an input changed, so the processor sends the counters again (Table 5.22)
     .dirty_p_o      (avtprx_dirty_p_w),
     .pdu_accept_p_o   (avtprx_accept_p_w),
     .pdu_accept_idx_o (avtprx_accept_idx_w),
@@ -4628,21 +4501,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .last_tsd_o     (avtprx_last_tsd)
   );
 
-  // ==========================================================================
-  //  AAF RX depacketizer (listener media path), on the same RX tap: the
-  //  monitor's enqueue commits the frame and its done mask names the inputs
-  //  that accepted it (#948), so each input's render path receives exactly
-  //  the PDUs its FRAMES_RX counts. Payload leaves as full 8-byte beats in
-  //  wire order (S32BE interleaved) toward the render path, once per input.
-  // ==========================================================================
-  //! #632: the payload follows the header's timestamp by the cycles the
-  //! render stage takes to place the PDU (its divider: a quotient bit per
-  //! cycle; KL_render_queue refuses a shorter lead at elaboration)
+  // ---- AAF depacketizer ----
+  //! It keeps a frame until the monitor has named the inputs that accept it, and then sends the samples once for each
+  //! of them, 8 octets a beat, in the order of the wire (#948).
+  //! Cycles from a PDU's timestamp to its samples. The render stage divides in that time (#632).
   localparam int RENDER_PAY_LEAD_C = 16;
-  //! #632: the longest PDU the render stage walks. The frame FIFO drops a
-  //! frame over its depth, so a payload is at most the depth less the
-  //! 38-byte untagged header: 252 beats of two samples, 504 one-channel
-  //! events (the stage's late reach covers it)
+  //! The longest PDU that the render stage must place: a frame has to fit the FIFO, and 38 octets of it are headers. A
+  //! beat has two samples.
   localparam int DPKT_FIFO_BYTES_C = 2048;
   localparam int RENDER_MAX_EV_C   = 2 * ((DPKT_FIFO_BYTES_C - 38 + 7) / 8);
   wire        dpkt_hdr_p_w;
@@ -4654,15 +4519,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .PAY_LEAD_CYC_P   (RENDER_PAY_LEAD_C)
   ) aaf_rx_depkt (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! pre-filter tap - see avtp_rx_parser note
+    //! ahead of the receive filter, as the parser
     .s_tdata_i  (rx_axis_from_mac.tdata),
     .s_tkeep_i  (rx_axis_from_mac.tkeep),
     .s_tvalid_i (rx_axis_from_mac.tvalid),
     .s_tready_i (rx_axis_from_mac.tready),
     .s_tlast_i  (rx_axis_from_mac.tlast),
-    //! #948: the frame is committed on the monitor's enqueue and read out
-    //! once for each input that accepted its PDU, tuser that input (the
-    //! NXN §1.1 tuser tag)
+    //! the monitor's verdicts; tuser says for which input a copy is
     .pdu_enq_p_i     (avtprx_enq_p_w),
     .pdu_done_p_i    (avtprx_done_p_w),
     .pdu_done_mask_i (avtprx_deliver_w),
@@ -4681,37 +4544,24 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .drop_p_o (pcmrx_drop_p_w), .drop_mask_o (pcmrx_drop_mask_w)
   );
 
-  // ==========================================================================
-  //  PCM routing policy — per-stream route field between the shared
-  //  depacketizer and fabric render. Bit 1 enables RENDER (lowest-indexed
-  //  wins); bit 0 is a reserved-zero ABI position. Writes arrive from the
-  //  listener-window CTRL[2:1] commit (wing glue above).
-  // ==========================================================================
+  // ---- which input is rendered ----
+  //! Bit 1 of an input's route field says RENDER, and the lowest such input wins. Bit 0 is not used.
   wire [TDATA_WIDTH-1:0] dpkt_pcm_tdata_w;
   wire                   dpkt_pcm_tvalid_w, dpkt_pcm_tlast_w;
   wire [3:0]             dpkt_pcm_tuser_w;
   wire                   dpkt_pcm_tready_w;
 
-  //! task #65: drive the capture crossbar's LOOP bucket (declared far above,
-  //! at its point of use). A CLONE, never a consumer - the strobe is the
-  //! ACCEPTED beat (tvalid && tready) and no tready comes back, so the rx
-  //! chain's flow control is untouched and this tap cannot stall a listener.
-  //! Identical discipline to KL_chan_map_render's tap below; that module is
-  //! why the clone is safe to take twice.
-  //! LOOPBACK_P = 0 folds the strobe to a constant 0, which prunes the hold
-  //! bank and its read mux to nothing - the behaviour the shipping bitstream
-  //! already had, since the bucket was never fed there either.
+  //! The LOOP source of the capture crossbar is a copy of the beats that the render path takes, so it can hold nothing
+  //! up. LOOPBACK_P = 0: no strobe, and nothing is built for it.
   assign lb_tap_tdata_w  = dpkt_pcm_tdata_w;
   assign lb_tap_tvalid_w = (LOOPBACK_P != 0)
                            && dpkt_pcm_tvalid_w && dpkt_pcm_tready_w;
   assign lb_tap_tlast_w  = dpkt_pcm_tlast_w;
   assign lb_tap_tuser_w  = dpkt_pcm_tuser_w;
-  //! per-stream wire channels_per_frame (1722-2016 7.3.3), the LIVE value
-  //! each RX monitor decoded - so the bucket de-interleaves a 2ch stream as
-  //! 2ch and an 8ch stream as 8ch, exactly like the render crossbar.
+  //! the channels that the PDUs of each stream have on the wire
   assign lb_tap_chans_w  = mon_wire_chans_all_w[LB_STREAMS_C*4-1:0];
   wire [TDATA_WIDTH-1:0] rend_pcm_tdata_w;
-  //! render-tap valid is TB-observable (route-flag truth in sim_nxn)
+  //! public: a bench reads it
   wire                   rend_pcm_tvalid_w /* verilator public_flat_rd */;
   wire                   rend_pcm_tlast_w;
   wire [3:0]             route_render_sel_w;
@@ -4723,7 +4573,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .s_tdata_i (dpkt_pcm_tdata_w), .s_tvalid_i (dpkt_pcm_tvalid_w),
     .s_tlast_i (dpkt_pcm_tlast_w), .s_tuser_i (dpkt_pcm_tuser_w),
     .s_tready_o (dpkt_pcm_tready_w),
-    //! P12: route field <- the window CTRL[2:1] commit (glue above)
+    //! from CTRL [2:1] of the window at 0x800
     .route_wr_en_i (wing_route_we_r), .route_wr_idx_i (wing_idx_r),
     .route_wr_val_i (wing_route_r),
     .render_tvalid_o (rend_pcm_tvalid_w), .render_tdata_o (rend_pcm_tdata_w),
@@ -4731,22 +4581,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .render_sel_o (route_render_sel_w), .render_active_o ()
   );
 
-  // ==========================================================================
-  //  I2S playback (Pmod I2S2 DAC) — zero-CPU audible listener: taps the
-  //  depacketizer PCM transfers and serializes ch0/ch1 on the line-out.
-  //  Free-running local 48 kHz (MVP): drift vs the talker is absorbed by
-  //  the FIFO rails and MEASURED via I2SPB_STAT until CRF media-clock
-  //  discipline lands.
-  // ==========================================================================
-  //! 2nd-order Butterworth LPF on the DAC render tap only (AVB data stays
-  //! bit-true): band-limits the analog output feeding the
-  //! loop ADC. LPF_CTRL 0x72C[0], default on; auto-bypass for !=2ch.
-  //! render tap = the route policy's selected RENDER stream.
-  //! LPF_P = 0 prunes the filter (see the parameter's note). The tie-off is
-  //! the runtime-bypass state, term by term: active_o = 0 makes
-  //! KL_i2s_playback take the RAW AXIS path, and m_tvalid = 0 means the
-  //! lpf_tdata port it then ignores never strobes - exactly what
-  //! LPF_CTRL[0] = 0 produces today.
+  // ---- I2S playback ----
+  //! Channels 0 and 1 of the rendered input on a DAC. It takes a copy of the beats, so nothing waits for it. I2SPB_P =
+  //! 0 builds none of it: the pins stay low and the counters read 0.
+  //!
+  //! The low-pass filter is for this output alone. LPF_CTRL (0x72C) [0] switches it, and it needs a stream of two
+  //! channels. LPF_P = 0 is the same as switched off.
   generate if (LPF_P != 0) begin : g_pcm_lpf
     KL_pcm_lpf pcm_lpf (
       .clk_i (axis_clk), .rst_n (axis_resetn),
@@ -4765,35 +4605,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign pcm_lpf_active = 1'b0;
   end endgenerate
 
-  //! item-7 DAC feed selector (KL_i2s_feed_mux, instanced with the render
-  //! fabric below - nets resolve module-wide): CHMAP_CTRL[0]=0 passes the
-  //! compliance render tap through BIT- and CYCLE-identically; =1 selects the
-  //! render crossbar's phys{0,1} pair paced by the 48 kHz media tick (and
-  //! masks the LPF, which belongs to the listener tap it filters).
+  //! What the DAC plays: the rendered input or, with CHMAP_CTRL [0], channels 0 and 1 of the render crossbar, one
+  //! sample at each media tick and without the filter (KL_i2s_feed_mux, below).
   wire [TDATA_WIDTH-1:0] i2s_feed_tdata_w;
   wire                   i2s_feed_tvalid_w, i2s_feed_tready_w, i2s_feed_tlast_w;
   wire [7:0]             i2s_feed_chans_w;
   wire                   i2s_feed_lpf_act_w;
 
-  //! I2SPB_P = 0 prunes the DAC serializer (see the parameter note). The
-  //! tie-off is what a board with no DAC already shows: the four i2s_dac_*
-  //! pins park low (the shipping serializer holds sclk/lrck/sdin at 0 until
-  //! the first prefilled frame, which never arrives without a DAC to clock),
-  //! every I2SPB counter reads 0 and converged
-  //! stays 0 - the identical set of values the block presents before its
-  //! first stream. It does NOT backpressure: the render tap is a clone tap,
-  //! so pruning the sink cannot stall the listener path.
-  //!
-  //! task #22 (USER 08-06, measured 2 min): a grandmaster change means
-  //! the PHC - the presentation timebase - may just have STEPPED by
-  //! seconds. Nothing in the media path reacted, so the playback FIFO
-  //! walked back into its convergence band at the residual rate error.
-  //! One pulse per GM-identity change re-centers it instead; the first
-  //! fabric GM publication out of reset (0 -> id) is exempt
-  //! (prefill owns boot). Only the I2S playback FIFO below reads it: the
-  //! render stage places every sample by its timestamp and re-centres on
-  //! nothing (#632), and a shape that prunes the DAC leaves this detector
-  //! without a reader.
+  //! A new grandmaster may have moved the PHC by seconds, so the playback FIFO goes back to its middle at once. The
+  //! first grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps
+  //! (#632).
   logic [63:0] gm_recentre_q_r;
   logic        gm_recentre_p_r;
   always_ff @(posedge axis_clk) begin : g_gm_recentre
@@ -4806,12 +4627,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                          (gm_recentre_q_r != 64'd0);
     end
   end : g_gm_recentre
-  //! The settle recentre's arming edges below: the selected source index
-  //! and the aligner's engagement, one cycle late. The #386 at-switch
-  //! recentre these once fed is retired with the setpoint stage (#632):
-  //! the render stage places each sample by its timestamp, so a source
-  //! change moves no fill. Its settling band and dwell stay, read by the
-  //! settle recentre at INTERNAL.
+  //! the source and the aligner's state one cycle ago, for the settle recentre below
   localparam int unsigned SRC_SETTLE_ERR_C   = (MILAN_CLK_FREQ_HZ / 48_000) / 64;
   localparam int unsigned SRC_SETTLE_TICKS_C = 2048;
   logic [15:0] src_recentre_q_r;   //! the selected index last seen
@@ -4826,38 +4642,28 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       mga_engaged_q_r  <= mga_engaged_w;
     end
   end : g_src_edges
-  //! #645 / #647: THE SETTLE RECENTRE. A recentre at the switch fires while
-  //! the media plane is still moving: under following the servo locks
-  //! frequency only, so the phase walk of its pull-in (1.4 ticks from
-  //! INTERNAL at a 5.9 ppm offset) lands in the ring after it, and an
-  //! aligner pull-in at INTERNAL arms nothing at all. This one recentre per
-  //! transient fires once the plane has settled and goes to the capture
-  //! crossbar's LOOP queues (settle_recentre_p_r, declared at that
-  //! instance). The render stage took it too until #632; it now places each
-  //! sample by its timestamp, so the pull-in's phase walk lands in its
-  //! snapping (a slip at most, counted) rather than in a fill. Armed by a change of the selected index, by the aligner's
-  //! re-engagement, at INTERNAL by a listener bind's first PDU (below), and,
-  //! outside recovery, by an aligner excursion past the quiet band (a
-  //! pull-in under a running stream). SETTLED means:
-  //! under a followed source, the servo LOCKED for SETTLE_LOCK_WIN_C windows
-  //! running, since the rate loop's phase tail falls about 0.64 a window.
-  //! Under a followed CRF stream the servo's phase term (#632) then pulls
-  //! the grid onto the stream's timing points, at most Ps/2 at 0.5 ppm, so
-  //! up to half a tick of that pull lands in both rings after this recentre
-  //! (docs/design/MEDIA_CLOCK_FOLLOWING.md, Phase alignment). At INTERNAL,
-  //! the aligner inside the settle band for
-  //! SRC_SETTLE_TICKS_C ticks running, or not engaged at all (no pull to
-  //! wait out). An excursion while pending restarts that run. The ceiling,
-  //! 2^SETTLE_CEIL_LOG2_C ticks (21.8 s) from the arming, fires it whatever
-  //! the loops do. After an action, excursion arming stays disabled until
-  //! the engaged aligner has spent 2048 consecutive ticks in the quiet band.
-  //! Reuse the pending dwell counter for that recovery qualification; a
-  //! source change or re-engagement still arms immediately.
-  //! Twice the quiet +/-1 axis-cycle quantisation, independent of the
-  //! clock-frequency-scaled settling band (SRC_SETTLE_ERR_C).
+  // ---- settle recentre (#645, #647) ----
+  //! After each disturbance of the media clock the LOOP queues of the capture crossbar go back to their middle once,
+  //! when the clock has settled. Earlier, the rest of the movement would shift them again.
+  //!
+  //! These arm it:
+  //!   a new source
+  //!   the aligner engages
+  //!   at INTERNAL, the first PDU of a new binding, because the queue starts wherever that PDU lands
+  //!   the aligner is more than SETTLE_EXC_ERR_C cycles off; after a recentre, first SRC_SETTLE_TICKS_C quiet ticks
+  //!
+  //! It fires when the clock was steady for long enough in one run:
+  //!   a stream is followed   the servo is locked, for SETTLE_LOCK_WIN_C of its windows
+  //!   INTERNAL               the aligner is within SRC_SETTLE_ERR_C or off, for SRC_SETTLE_TICKS_C ticks
+  //!   in any case            2^SETTLE_CEIL_LOG2_C ticks (21.8 s) after the last cause
+  //!
+  //! With a CRF stream the servo may go on to move the phase by up to half a sample
+  //! (docs/design/MEDIA_CLOCK_FOLLOWING.md, Phase alignment).
+  //!
+  //! an aligner at rest moves by one cycle
   localparam int unsigned SETTLE_EXC_ERR_C   = 2;
   localparam int unsigned SETTLE_LOCK_WIN_C  = 8;
-  //! one servo window in media ticks: 2^MCSRV_WIN_LOG2_C ticks of 1 ms
+  //! those windows in media ticks
   localparam int unsigned SETTLE_LOCK_TICKS_C =
       SETTLE_LOCK_WIN_C * (1 << MCSRV_WIN_LOG2_C) * (48_000 / 1000);
   localparam int unsigned SETTLE_RUN_W_C     = $clog2(SETTLE_LOCK_TICKS_C + 1);
@@ -4868,16 +4674,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [SETTLE_CEIL_LOG2_C:0] settle_ceil_ticks_r;
   wire settle_exc_w = mga_engaged_w &&
                       (mga_err_abs_w > 16'(signed'(SETTLE_EXC_ERR_C)));
-  //! #645, bench lane B17: A LISTENER BIND'S FIRST PDU AT INTERNAL. The
-  //! capture crossbar's LOOP queue primes where a bound stream's first PDU
-  //! lands (KL_chan_map_capture PRIME: its accepted tlast beat), and at
-  //! INTERNAL no other term arms this recentre, so the ring kept that phase,
-  //! within a tick of its empty edge, until the first late burst slipped it
-  //! one frame: once in each of B17's 10 binds. Each LOOP stream waits from
-  //! its bind's rise for that beat, and at INTERNAL the beat arms the
-  //! recentre, which then fires as every INTERNAL arming does. Under
-  //! following the beat only ends the wait, so the switch rules alone arm
-  //! there; an unbind ends it too. No LOOP feed (LOOPBACK_P = 0), no arm.
+  //! A LOOP stream waits from its binding for the end of its first PDU, where its queue starts. An unbind ends the
+  //! wait. While a stream's clock is followed this PDU arms nothing.
   logic [LB_STREAMS_C-1:0] settle_bind_wait_r;
   logic [LB_STREAMS_C-1:0] settle_bind_pdu_w;
   always_comb begin : settle_bind_pdu
@@ -4892,7 +4690,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     else settle_bind_wait_r <= (settle_bind_wait_r | strtbl_bind_rise_w[LB_STREAMS_C-1:0]) &
                                ~settle_bind_pdu_w & ~strtbl_bind_fall_w[LB_STREAMS_C-1:0];
   end : g_settle_bind_wait
-  //! g_src_edges' registered copies give the change and re-engagement
   wire settle_arm_w = (media_clk_src_r != src_recentre_q_r) ||
                       (mga_engaged_w && !mga_engaged_q_r) ||
                       settle_bind_arm_w ||
@@ -4949,13 +4746,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   generate if (I2SPB_P != 0) begin : g_i2s_player
   KL_i2s_playback #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C),
                     .CLK_FREQ_HZ(MILAN_CLK_FREQ_HZ),
-                    //! task #28 (USER: constant source-invariant latency,
-                    //! samples picked as soon as possible): the setpoint =
-                    //! the packetization floor - one class-A frame of this
-                    //! stereo lane (6 events x 2 samples = 12) plus a
-                    //! 4-sample CDC/jitter allowance = 16 samples (8 pairs,
-                    //! ~167 us at 48 kHz), inside the USER 125-200 us band.
-                    //! DERIVED from the frame shape, not a mirrored literal.
+                    //! the FIFO's middle: 12 samples of one packet of two channels, and 4 for the clock crossing; about
+                    //! 167 us
                     .SETPOINT_P((6 * 2) + 4)) i2s_player (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .clk_audio_i  (clk_audio_i),
@@ -4974,10 +4766,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .clr_under_i (cfg_i2spb_clru), .clr_over_i (cfg_i2spb_clro),
     .underruns_o (i2spb_underruns), .overruns_o (i2spb_overruns),
     .trim_o (i2spb_trim), .fill_o (i2spb_fill),
-    //! the playback buffer's overrun/underrun rail is LOCAL health, not the
-    //! Milan Table 5.6 MEDIA_RESET trigger (that is the received mr bit, see
-    //! KL_avtp_rx_monitor_ctx); it stays counted by I2SPB_STAT's own
-    //! underrun/overrun tallies, which is where a local rail belongs
+    //! not Table 5.6's MEDIA_RESET, which counts the mr bit; the FIFO's own faults count in I2SPB_STAT
     .media_reset_p_o (),
     .converged_o     (i2spb_converged),
     .dbg_frame_o     (i2spb_dbg_frame)
