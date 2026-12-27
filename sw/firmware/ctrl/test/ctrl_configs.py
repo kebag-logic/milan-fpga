@@ -377,6 +377,8 @@ OUTSIDE = {
     # the split build's SRP transmit path (#867, make -C tb/verilator/milan_dp srptx): its grader
     "tb/verilator/milan_dp/srptx_grade.py": "grades the split half's SRP transmit captures (#867), MSRP through "
                                             "srp_wire_compare.py; it compiles nothing",
+    "tb/verilator/milan_dp/srptx_capture.py": "the reader of the SRP transmit captures (#990) that srptx_grade.py "
+                                              "and the campaign of planted recordings use; it compiles nothing",
 }
 #: The builders found by text that compile only in a suite, which a suite builder's build-only run does not run,
 #: each with what it compiles there. The builds compile every source of the checkout these compile, against the
