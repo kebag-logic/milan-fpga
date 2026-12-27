@@ -21,12 +21,21 @@ from pathlib import Path
 from render_mutants import CLEAN_EXE, DP_RTL, build, run_leg, verdict
 
 CSR_RTL = Path(__file__).resolve().parents[3] / "hdl/common/csr/milan_csr.sv"
+#: (the text a control replaces, the planted text), in the datapath and in the CSR bank
+WRONG_LEAD = ("rq_lead_w[s*8 +: 8]};", "8'd0};")
+BIT9_SELECTION = ("if (!strm_dir_r && (32'(strm_idx_r) == s))",
+                  "if (strm_lsn0_r ? (s == 0) : (!strm_dir_r && (32'(strm_idx_r) == s)))")
+
+
+STAGE_START, STAGE_END = "  KL_render_queue #(\n", "  //! the whole render map"
 
 
 def without_stage(source: str) -> str:
     """Remove the real stage; explicit ties are the integration contract."""
-    start = source.index("  KL_render_queue #(\n")
-    end = source.index("  //! the whole render map", start)
+    for anchor in (STAGE_START, STAGE_END):
+        if source.count(anchor) != 1:
+            raise ValueError(f"{anchor.strip()!r} stands {source.count(anchor)} times")
+    start, end = source.index(STAGE_START), source.index(STAGE_END)
     outputs = (
         "rq_tdata_w", "rq_tvalid_w", "rq_tlast_w", "rq_tuser_w",
         "rq_wire_chans_w", "rq_render_tick_p_w", "rq_pop_p_w",
@@ -48,21 +57,17 @@ def main() -> int:
         print("[FAIL] clean render CSR control")
         return 1
     source = DP_RTL.read_text()
-    pattern = "rq_lead_w[s*8 +: 8]};"
-    if source.count(pattern) != 1:
+    if source.count(WRONG_LEAD[0]) != 1:
         print("[FAIL] wrong-lead mutation anchor must occur exactly once")
         return 1
     csr_source = CSR_RTL.read_text()
-    selector = "if (!strm_dir_r && (32'(strm_idx_r) == s))"
-    if csr_source.count(selector) != 1:
+    if csr_source.count(BIT9_SELECTION[0]) != 1:
         print("[FAIL] selector mutation anchor must occur exactly once")
         return 1
     cases = (
-        ("wrong_lead", "DP_SRC", source.replace(pattern, "8'd0};"),
+        ("wrong_lead", "DP_SRC", source.replace(*WRONG_LEAD),
          "--render-csr-only", "RENDER-CSR: queued mirrors taps"),
-        ("bit9_window_selection", "CSR_SRC", csr_source.replace(
-            selector, "if (strm_lsn0_r ? (s == 0) : "
-            "(!strm_dir_r && (32'(strm_idx_r) == s)))"),
+        ("bit9_window_selection", "CSR_SRC", csr_source.replace(*BIT9_SELECTION),
          "--render-csr-only", "RENDER-CSR: bit 9 preserves talker rejection"),
         ("absent_stage", "DP_SRC", without_stage(source), "--render-csr-absent", None),
     )
