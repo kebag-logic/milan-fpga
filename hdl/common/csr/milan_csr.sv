@@ -48,8 +48,8 @@ module milan_csr #(
   parameter bit PPS_P = 1'b0,
   //! width of that pulse in clock cycles, not seconds; PTP_PPS_WIDTH reports it
   parameter int unsigned PPS_WIDTH_CYC_P = 125_000,
-  //! the VERSION register: [31:16] counts redesigns, [15:0] every change of the registers' meaning. CHANGELOG.md
-  //! says what each brought. The firmware version that ATDECC controllers read is made from this number.
+  //! the VERSION register: the upper two bytes count redesigns, the lower two every change of the registers'
+  //! meaning. CHANGELOG.md says what each brought. The firmware version that ATDECC controllers read is made from this number.
   parameter logic [31:0] VERSION = 32'h0002_0060,
   //! VERSION[31:16] of an image whose firmware runs the control protocols (#665). VERSION[15:0] is common to both
   parameter logic [15:0] VERSION_SPLIT_MAJOR = 16'h0003,
@@ -230,8 +230,8 @@ module milan_csr #(
   output wire                    o_maap_seed_valid,     //! first probe uses seed
   output wire [7:0]              o_maap_count,          //! number of addresses to claim (MAAP_CTRL[15:8])
   output wire [15:0]             o_maap_seed_offset,    //! where the first probe starts (MAAP_CTRL[31:16])
-  output wire                    o_tone_enable,         //! TONE_CTRL[0]: the test tone, 1 kHz
-  output wire [2:0]              o_tone_att,            //! TONE_CTRL[3:1]: its attenuation, in steps of 6 dB
+  output wire                    o_tone_enable,         //! TONE_CTRL[0]: the test tone
+  output wire [2:0]              o_tone_att,            //! TONE_CTRL[3:1]: attenuation of the 1 kHz tone, in steps of 6 dB
 
   // ---- link, playback, CRF input, media clock, latency taps ----
   output wire                    o_sw_link,           //! LINK_CTRL[0]: firmware link qualification
