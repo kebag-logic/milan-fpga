@@ -76,7 +76,7 @@ hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  module=KL_maap  banner=74
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
-hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv  module=KL_gptp_gmii_launch  banner=126
+hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv  module=KL_gptp_gmii_launch  banner=125
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=1132 unnamed_blocks=6  # from 1114: the fence decides on the boundary after the clock's transfer, and states what a torn frame costs (#1115, #1118)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69 banner=74
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=987
@@ -107,7 +107,7 @@ hdl/milan/mailbox/KL_mbx_cdc.sv  module=KL_mbx_cdc  ports=158 banner=46
 hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62 banner=43
 hdl/milan/mailbox/KL_mbx_dma.sv  block=transfer  lines=113 depth=6
 hdl/milan/mailbox/KL_mbx_evt.sv  module=KL_mbx_evt  banner=50
-hdl/milan/mailbox/KL_mbx_rx.sv  lines=687  # from 676: the longer names of 88 signals wrap eleven lines
+hdl/milan/mailbox/KL_mbx_rx.sv  lines=687
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm

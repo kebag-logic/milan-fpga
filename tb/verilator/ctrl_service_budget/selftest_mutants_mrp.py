@@ -17,11 +17,25 @@ import scenario
 MUTANTS: dict[str, Callable[[], list]] = {
     'joins: no join interval held to its range': lambda: [patch.object(
         join_grade, 'held', lambda log, f=join_grade.held: dict(f(log), over=[]))],
-    'joins: the range from the armed 190 ms': lambda: [patch.object(join_grade, 'LEAST_MS', 190.0)],
+    'joins: a floor of the armed 180 ms on each interval (the old lower edge)': lambda: [patch.object(
+        join_grade, 'held', lambda log, f=join_grade.held: (lambda h: dict(h, over=h['over'] + [
+            dict(ms=round(ms, 3), who=who, end_sys=end, mbps=0, most=180.0)
+            for ms, who, end in join_grade.intervals(log) if ms < 180.0]))(f(log)))],
+    'joins: one rate graded, the fastest': lambda: [patch.object(join_grade, 'MOST_MS', {1000: 234.0})],
+    "joins: no count of a participant's commits in 1.5 x JoinTime": lambda: [patch.object(
+        join_grade, 'crowded', lambda log: [])],
+    'joins: the count over 1.5 x 190 ms': lambda: [patch.object(join_grade, 'COUNT_MS', 285.0)],
+    'joins: the join timer\'s arming not checked': lambda: [patch.object(join_grade, 'armed', lambda text: [])],
     "joins: an MRPDU a join timer did not release taken for a join's": lambda: [patch.object(
-        join_grade, 'released', lambda log: {c: max((e for e, n in log.entries if n == join_grade.JOIN and e < c),
-                                                    default=c) for c, _, _, _ in log.tx})],
+        join_grade, 'released', lambda log: {
+            (c, who): max((e for e, n in log.entries if n == join_grade.JOIN and e < c), default=c)
+            for who, cycles in join_grade.commits(log).items() for c in cycles})],
     "joins: a periodic or LeaveAll timer's MRPDU taken for a join's": lambda: [patch.object(join_grade, 'OTHERS', ())],
+    "joins: any participant's periodic or LeaveAll timer ending a participant's interval": lambda: [patch.object(
+        join_grade, 'other_timers', lambda log, who: sorted(c for c, n in log.entries if n in join_grade.OTHERS))],
+    "joins: a commit's release taken for every participant's in it": lambda: [patch.object(
+        join_grade, 'released', lambda log, f=join_grade.released: {
+            (c, who): e for (c, _), e in f(log).items() for who in join_grade.commits(log)})],
     "joins: the participants' applications not told apart": lambda: [patch.dict(
         join_grade.APPLICATIONS, {0x22EA: 'MRP', 0x88F5: 'MRP'})],
     'joins: any two MRPDUs, with no join timer between': lambda: [patch.object(
@@ -32,8 +46,8 @@ MUTANTS: dict[str, Callable[[], list]] = {
         mrpdu_grade, 'resolve', lambda log, entry, f=mrpdu_grade.resolve: f(log, entry) if any(
             entry < c < entry + log.sys_hz // 10 for c, n in log.entries if n == mrpdu_grade.BUILD) else
         ('empty', []))],
-    "joins: the wire's 180.0 to 240.0 ms held at the commit, T_egress uncounted": lambda: [
-        patch.object(join_grade, 'LEAST_MS', 180.0), patch.object(join_grade, 'MOST_MS', 240.0)],
+    "joins: the wire's 240 ms held at the commit, T_egress uncounted": lambda: [
+        patch.object(join_grade, 'MOST_MS', {1000: 240.0, 100: 240.0})],
     'joins: a late build taken for an on-time one': lambda: [patch.object(mrpdu_grade, 'LATE_MS', 10 ** 6)],
     "joins: a late build's run-out not failing the run": lambda: [patch.object(mrpdu_grade, 'FAILING', ('absent',))],
     'joins: an absent build taken for an unresolved one': lambda: [patch.object(

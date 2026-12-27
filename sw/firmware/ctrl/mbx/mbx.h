@@ -195,9 +195,16 @@ uint16_t mbx_rx_next_len(unsigned ch);
 // while a record waits and for `at` under its length.
 uint8_t mbx_rx_next_byte(unsigned ch, unsigned at);
 
+// The shortest frame sent, in bytes: an MVRP LeaveAll with no value, the
+// Ethernet header, then ProtocolVersion, AttributeType, AttributeLength, the
+// VectorHeader, the VID and two EndMarks (IEEE 802.1Q-2018 10.8.1). The TX
+// record allows 14, but T_egress counts the records that fit ahead of an MRPDU
+// (egress_bound.py, which reads this, #1121), so a shorter one is refused.
+#define MBX_TX_LEAST_BYTES 25u
+
 // Write one frame as a TX record of channel ch and commit it (TX_HEAD).
-// FULL when the ring lacks the room now; BAD for a length outside 14 to the
-// channel's max_frame_bytes or an unknown interface, and for a frame the
+// FULL when the ring lacks the room now; BAD for a length outside
+// MBX_TX_LEAST_BYTES to the channel's max_frame_bytes or an unknown interface, and for a frame the
 // record mover failed to move. An SRP frame leaves first at each record
 // boundary; the other channels' frames leave in the order they were
 // committed, across those channels.
@@ -217,6 +224,10 @@ enum mbx_status mbx_tx_send(unsigned ch, unsigned interface, const uint8_t *fram
 // before this one.
 enum mbx_status mbx_tx_begin(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len);
 bool mbx_tx_commit(unsigned ch);
+// The frames refused since mbx_open for their length, channel or interface.
+// Each is an engine's defect, 0 in service; milan_status reports any other
+// count (ctrl_plat_console.h).
+uint32_t mbx_tx_refused(void);
 
 // Take the next fabric event and release it (EVT_TAIL); false when none.
 bool mbx_event_take(struct mbx_event *ev);

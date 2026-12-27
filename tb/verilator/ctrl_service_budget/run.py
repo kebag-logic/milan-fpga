@@ -190,8 +190,9 @@ def stated_misses(results: list[dict]) -> list[str]:
     """Each pass given whole to a build or an aged step, and each round of THE RETRY, dearer than the cost the rows by
     every source charge it (whole_grade.held, round_grade.held); each pass's polls base and each of the polls' heavy
     items dearer than its stated cost, and each SRP record's own apply dearer than its retry's (poll_grade.held); each
-    tier-2 slice longer than CTRL_LOOP_SLICE_US (slice_grade.held, THE TIERS); each join interval outside 181.0 to
-    239.0 ms, Table 4.3's JoinTime less T_egress at each end; each MRP timer's run-out whose build is late past its
+    tier-2 slice longer than CTRL_LOOP_SLICE_US (slice_grade.held, THE TIERS); each join interval over Table 4.3's
+    240 ms less T_egress at a rate the port runs, each run of more than three commits of a participant within 270 ms,
+    and a join timer armed under 18 cs (ctrl_loop.h); each MRP timer's run-out whose build is late past its
     participant's transmit opportunity, or absent, or whose owner the testbench did not record at the expiry
     (join_grade.held, mrpdu_grade.resolve); and each LeaveAll timer's run-out whose LeaveAll went past its first
     transmit opportunity, late after it, or not at all (mrpdu_grade.leave_alls)."""
@@ -217,8 +218,7 @@ def stated_misses(results: list[dict]) -> list[str]:
             [f"{g['group']}: a tier-2 slice of {SLICE_KINDS[o['kind']]} of {o['cycles']:,} CPU cycles, over the "
              f"stated {o.get('held_as', 'slice')} {o.get('held', g['passes']['slices']['limit']):,}"
              for g in results for o in g['passes'].get('slices', {}).get('over', [])] +
-            [f"{g['group']}: a join interval of {o['ms']:.3f} ms ({o['who']}), outside {join_grade.LEAST_MS} to "
-             f"{join_grade.MOST_MS} ms" for g in results for o in g['passes'].get('joins', {}).get('over', [])] +
+            join_grade.misses(results) +
             [run_out_miss(g['group'], o) for g in results for o in g['passes'].get('joins', {}).get('failing', [])] +
             [leave_all_miss(g['group'], o)
              for g in results for o in g['passes'].get('joins', {}).get('leave_all', {}).get('failing', [])])
@@ -292,8 +292,8 @@ def print_joins(results: list[dict]) -> None:
         runs += f"; LeaveAll timers' run-outs by their LeaveAll: {alls}" if alls else ''
         if j.get('count'):
             print(f"JOINS {g['group']}: {j['count']} join interval(s), the shortest {j['shortest']:.3f} ms and the "
-                  f"longest {j['longest']:.3f} ms, against {join_grade.LEAST_MS} to {join_grade.MOST_MS}; MRP "
-                  f"timers' run-outs: {runs}")
+                  f"longest {j['longest']:.3f} ms, against at most {join_grade.bounds_line()}; MRP timers' run-outs: "
+                  f"{runs}")
         elif runs:
             print(f"JOINS {g['group']}: no join interval; MRP timers' run-outs: {runs}")
 
