@@ -21,6 +21,7 @@ The formal proof that a move left the parent the same circuit is in [MOVE_PROOF.
   - [Yosys cells of a move](#yosys-cells-of-a-move) -- Touched modules by count within 0.1 % of the whole, untouched ones equal before mapping.
   - [Size limits](#size-limits) -- How long a file, a block and a banner may be, and how today's breaks shrink.
   - [Readable modules](#readable-modules) -- What a new developer must hold in mind: names, blocks and comments, and the check that a change of comments touched nothing else.
+  - [A new name for a signal](#a-new-name-for-a-signal) -- The map of a rename, what the check compares, and what it refuses.
   - [Tools for levels E2 and E3](#tools-for-levels-e2-and-e3) -- The formal tools for memories and rewritten blocks, and their pins.
 - **[How to use it on a move](#how-to-use-it-on-a-move)** -- The commands of one move, from the record to the comparison of counts.
 - **[How to modify](#how-to-modify)** -- Where each limit, table and pin lives, and when a change takes effect.
@@ -111,7 +112,10 @@ A verbatim move can change the parent's exact cell count, for two reasons. Yosys
 
 `scripts/compare_cells.py` synthesises both checkouts with `syn/yosys/run.sh` and judges the two kinds of module apart:
 
-- **Untouched modules** must be the same text on both sides just before gates are mapped, and must be used as many times. Only the running numbers and the source places in Yosys's own names are renamed, each in the order it appears. Declared names, ports, parameters, attributes and strings are compared as written. Yosys names a function's locals after the call, with its place and number, and those two are renamed; a port with such a name is no evidence, exit 2.
+- **Untouched modules** must be the same text on both sides just before gates are mapped, and must be used as many times. Only the running numbers and the source places in Yosys's own names are renamed, each in the order it appears. Declared names, ports, cell types, parameters, attributes and strings are compared as written. One parameter is an exception: in a memory cell, the name of a memory that Yosys made. What is renamed is written between two control characters, which no file of Yosys holds, so it can never equal a name that is compared as written. A file that holds one is no evidence, exit 2. Yosys names a function's locals after the call, with its place and number, and those two are renamed; a port with such a name, signed or not, is no evidence, exit 2.
+  Yosys can take the cells of an equal module in another order. Then the statements must be the same in any order: each number gets a name from the statements that hold it, step by step, so the name does not depend on the order. Numbers with the same name are tied.
+  A statement with two tied numbers, of one name or of two, is refused, because the tool cannot tell which belongs to which: two rings of cells would look like one longer ring. A tied number alone in its statements is no harm, such as a leftover wire. Everything beside it is paired already, so any pairing inside the tie gives the same statements, and equal counts of statements make the ties of both sides equally large.
+  Only wires, cells and connections mean the same in any order. A module with another kind of statement, such as a `process`, is no evidence, exit 2.
 - **Touched modules**, those that `--moved` names, may differ by at most 0.1 % of the parent's whole count after mapping, all instances together.
 - **The tools** must be the sv2v and the Yosys that `rtl-fast.yml` pins, on both sides. `run.sh` puts `~/.local/bin` first in `PATH`, so another version is easily used.
 - **The files** must be whole. The design before mapping must hold every module of the statistics; one that does not is no evidence, exit 2.
@@ -145,7 +149,7 @@ The measure is what a new developer must hold in mind to change a module safely.
 - **Blocks** hold one idea each, and the name of the block says which.
 - **Comments** say what the code cannot.
 
-Each of the three is its own change, so that each has one proof: a change of comments has the check below, and a renamed signal or a divided block has its own pull request with the equivalence proof.
+Each of the three is its own change, so that each has one proof: a change of comments has the check below, and a renamed signal or a divided block has its own pull request: a rename with [its check](#a-new-name-for-a-signal), a division with the move proof.
 
 **What stays.** A comment stays only if the reader needs it and the code cannot say it: the contract of the module, a reason that is not obvious, a clause of a standard, a unit or a limit, a hazard at a clock crossing or a reset, a tool pragma and why it is there.
 An issue number or a requirement ID stays where it backs such a comment, in short form: `(#645)`. No comment exists only to carry a number.
@@ -177,6 +181,28 @@ The check does not know who looks for a comment. Run the commands of `docs.yml`,
 
 A lane beside an issue number (`#640, lane M7`), a review round, the ID of a reviewer's finding or of a comment say who did the work, not what the code does (#746).
 `scripts/hdl_size_ratchet.py --base REV` refuses a comment line under `hdl/` that holds one and that REV does not have, so CI does too. A line that is reworded loses its label then. `scripts/comment_labels.py` holds the forms: only those that no hardware has, so `byte lane B0 of` and `round 8 bits` pass. A lane counts only with its issue number, also when the line ends between the two. Other forms are for the reviewer to see.
+
+### A new name for a signal
+
+`scripts/signal_rename.py --base REV --map FILE` shows that a change only gave inner signals of one module new names, everywhere they are used.
+The map is a small file, committed with the pull request:
+
+```text
+module KL_nvm_backend
+wc_hit_w    word_cached_w
+elsewhere   tb/verilator/other/sim.cpp  wc_hit_w    # that one is another module's
+```
+
+Here `if (wc_hit_w)` becomes `if (word_cached_w)`, and a bench that reads `u_nvm__DOT__wc_hit_w` changes in the same pull request.
+
+- **The text decides.** The old text with the new names must equal the new text, word by word, with comments and white space apart. So a line may be aligned again, and nothing else may change.
+- **The right side is renamed.** In `.cnt_r (cnt_r)` the left name is the port of the instance and stays.
+- **Contracts and paths stay.** A port, a parameter, a block and an instance are refused.
+- **The new name must be free.** It is refused when it is a keyword or a macro, stands in the module's file, or is visible from an include file, a package or a module around it.
+- **What text cannot judge is refused:** an old name in the arguments of a macro, in `.cnt_r` without parentheses, or beside `.*`. An old name in a string is printed for a person to judge.
+- **No user is left behind.** A tracked file that names the module or its instance may not hold an old name: a bench, a probe file, a planted defect, a page, a constraint, also as the register's cell (`cnt_r_reg`). This matters most for constraints, because Vivado only warns about a line that matches nothing. Where the name is another module's, an `elsewhere` row says so.
+
+The check reads text only. Run lint, the elaboration of both control placements and `compare_cells.py` once for the same change.
 
 ### Tools for levels E2 and E3
 
@@ -237,7 +263,8 @@ Run heavy jobs on the CPUs you were given, for example under `taskset -c 48-95 n
 - **A comment a tool reads.** `TOOL_WORDS` in `comment_change.py` holds the words. Add a planted case to `CASES` with a new one.
 - **A workflow label.** `LABEL` in `comment_labels.py` holds the forms. Add the new form to `label_arms`, and its nearest look-alike in hardware.
 - **A new kind of count.** Add a reader to `KINDS` in `compare_counts.py` with its self-test arm.
-- **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places of Yosys's own names, `CALL` those of a function's call. A new form needs a planted case in `CHANGES`, so that it hides no real change.
+- **What counts as noise in a name.** `RUNNING` in `compare_cells.py` finds the running numbers and the source places of Yosys's own names, `CALL` those of a function's call. A new form needs a planted case in `CHANGES`, so that it hides no real change. `LITERAL` and `LITERAL_START` say what is never renamed.
+- **A tie that is refused though the module is equal.** `in_any_order` in `compare_cells.py` decides it. Look at the module first: only a rule that holds for every pairing may let a tie pass. Give it a case in `_order_arms`.
 - **Tool pins.** `SBY_COMMIT` and `EQY_COMMIT` in `Containerfile.dev` follow `YOSYS_VERSION`. To move the package snapshot, change `ARCH_SNAPSHOT` and the four versions together, rebuild, and run the self-tests inside the image.
 
 ## Impact and check
@@ -250,8 +277,8 @@ The kit's risk is a tool that passes when it should not. Each self-test plants t
 python3 scripts/proof_selftest.py --require-tools
 ```
 
-That command runs all seven self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
-CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pull request that uses the kit runs the command locally, and its review checks the output.
+That command runs all eight self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
+CI runs one of the eight, that of `hdl_size_ratchet.py`. For the other seven, a pull request that uses the kit runs the command locally, and its review checks the output.
 
 | Tool | Planted defects it must refuse |
 |---|---|
@@ -259,8 +286,9 @@ CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pu
 | `output_digest.py` | an event one clock edge early; a pulse seen only after a falling edge; the last element of a packed array; the high word of a wide port; an unpacked-array port; input-only and output-only array tops; a port line in an unknown form; a top with no output; a bench that fails after printing; logs that differ, lack a label or have no sample |
 | `region_coverage.py` | an `else` arm never taken, from a real coverage bench beside a reached line; a kind it does not know; a bench that exits 3 after writing; an empty region; a malformed file |
 | `compare_counts.py` | 65.5 to 66.0 RAMB36; a widened ledger entry; a missing, repeated, unknown or failed point; a FAIL summary or FINDING line anywhere; a malformed POINT line; empty or malformed plans, a key named twice; one LUT, CARRY4, RAMB18 or DSP; half a block RAM tile; a repeated row, a missing section or required row, a table cut inside its last section, a malformed Used cell; one Yosys cell, an AND swapped for an OR at the same total, an empty report |
-| `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a port named like a numbered call; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
+| `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a port named like a numbered call, also a signed one; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; the same changes with the cells in another order, and on a real module a wire from another cell, an inverted comparison and another constant; exchanged loads, start values and types of two children; a leftover wire less; two rings of cells that became one, of one kind of cell and of two; a tie the tool cannot resolve; a process; a declared name that looks like a renamed one; a file with the tool's own mark; a string parameter named like a memory's name; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line; a workflow label that is new, that replaces another or that stands in a new file |
 | `comment_change.py` | a digit of the code; a line of code put into a comment; two words joined where a comment stood; a string or an escaped name that holds `//`; a comment line put into a `` `define ``, or its backslash lost; a pragma, a waiver or a licence line removed, changed, moved, written with a capital letter or added; a changed file with a name beyond ASCII or the suffix `.vh`; a new or renamed file |
+| `signal_rename.py` | a digit changed beside the name; two operators joined; the instance's side of a connection renamed; a port, a parameter, a block, an instance; a name in a macro's arguments, in `.name` or beside `.*`; a new name that is a keyword, a macro, or taken in the module, a package or the parent; an old name left in a comment, a bench, a constraint or another module's path; a map that is not one to one |
 
 Reverting the pull request that added the kit removes it completely.
