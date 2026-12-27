@@ -84,15 +84,25 @@ An AXI4-Lite master BFM (`sim_main.cpp`) exercises the register map
   beside `milan_csr_ref.sv`, the block as dev `e8454e27` shipped it.
   `gen_lockstep.py` checks that copy's SHA-256 and emits the top at build time.
   Both instances take the same inputs, and every output is compared on every cycle.
-  The leg grades five named checks:
-  `reset-values`, `decode`, `snapshot-coherence`, `snapshot-freshness` and `lockstep`.
+  The leg grades six named checks: `reset-values`, `decode`, `snapshot-coherence`,
+  `snapshot-freshness`, `lockstep` and `intended-differences`.
   The coherence and freshness expectations come from the harness, not from the copy.
   `lockstep` also requires the random traffic to complete reads; their count is printed.
   `lock_mutants.py` plants seven defects into a copy of the block.
   Each defect must fail its named check: a wrong decode, a torn snapshot,
   two stale snapshots, a reset-value drift and two stage-1 claim defects.
-  The generator reads the block's port list and map addresses; no expected value
-  is taken from that text.
+  No expected value is taken from the block's text.
+* **What differs from the copy on purpose** stands in `lockstep_differences.txt`,
+  one line each with its reason: an address such as `0x120`, or a port. A listed
+  word may read another value, from its answer to the next one; before the first
+  answer after a reset the read data is always compared. A listed output may have
+  another value. A new port needs a line too, and so it cannot be missed: Verilator's
+  own reading of both modules gives the port lists. The bus itself, `s_axi_*`, is
+  never excused. A line that does not differ in the run fails `intended-differences`.
+  Two limits: a new port has nothing in the copy to be compared with, and both
+  legs read this one list, so a word that differs in one configuration only does
+  not fit yet. `lock_mutants.py` plants its cases for the list on the frozen copy
+  itself, which no new register changes.
 
 The AXI slave uses the combinational-ready, single-outstanding pattern, so a
 compliant master that drops `*VALID` on handshake still commits every transfer.
