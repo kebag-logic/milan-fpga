@@ -17,6 +17,10 @@ trunk_wrap.sv (a watchdog window shorter than the product's, the gate's
 timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
 recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
 the trunk or the torn harness reads (the gate's derivation, gptp_ctl_mux's drain).
+The run rows build nothing new: they pass the clean trunk harness an argument that
+breaks what its run M rests on (#1121). M takes most of the trunk harness's time,
+so it runs in the clean control and in the rows that name an M check; every other
+row's trunk runs with +no_egress.
 """
 
 import os
@@ -59,6 +63,8 @@ PAUSE_LOGIC = """  wire  fifo_valid_w;
   end
   assign m_tvalid = fifo_valid_w & ~pause_q;
 """
+#: the trunk harness's argument that leaves its run M out
+NO_EGRESS = "+no_egress"
 O_GPTP = "O 1 Gb/s every gPTP frame starts within its bound"
 #: the watchdog's zeroing, the anchor of the recovery rows
 RECOVERY_ZERO = ("      if ((!locked_r && !m_tvalid) || beat_accepted ||\n"
@@ -341,6 +347,16 @@ DATAPATH_MUTANTS = (
      {"torn": "S gptp_ctl_mux drains after an abort as milan_datapath's does"}),
 )
 
+#: the runs' rows: name, the argument the clean trunk harness is given, and the check it must then fail
+RUN_MUTANTS = (
+    # One writer of the frame FIFO sends the contract's least record, 14
+    # octets, under the driver's floor: twice the frames fit the FIFO (#1121).
+    ("egress_writer_under_the_floor_1000", "+fifo_record=14",
+     "M 1 Gb/s an SRP record leaves the line within T_egress of its commit"),
+    ("egress_writer_under_the_floor_100", "+fifo_record=14",
+     "M 100 Mb/s an SRP record leaves the line within T_egress of its commit"),
+)
+
 
 #: the make variable that names each mutable file, and its copy's suffix
 OVERRIDES = {"TRUNK_WRAP": "trunk_wrap.sv", "FIFO_RTL": "KL_ctl_tx_fifo.sv", "GATE_RTL": "KL_mac_tx_gate.sv",
@@ -364,6 +380,7 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
     mutated maps an OVERRIDES make variable to the text that replaces its file;
     run_args are passed to every harness run. The trunk is one build per
     shipping image (the Makefile's trunk-build); its outcome is all of theirs.
+    Its run M is left out where a check is named and is not one of M's.
     """
     rtl = work / f"{name}.sv"
     rtl.write_text(source)
@@ -403,8 +420,11 @@ def run_case(work: Path, name: str, source: str, checks: dict[str, str | None],
     outcomes = {}
     for binary in checks:
         rcs, output = [], ""
+        check = checks[binary]
+        without_m = binary == "trunk" and check is not None and not check.startswith("M ")
+        args = (*run_args, NO_EGRESS) if without_m else run_args
         for executable in executables[binary]:
-            result = subprocess.run([str(executable), *run_args], capture_output=True,
+            result = subprocess.run([str(executable), *args], capture_output=True,
                                     text=True, check=False, cwd=HERE)
             rcs.append(result.returncode)
             output += result.stdout + result.stderr
@@ -486,8 +506,11 @@ def main() -> int:
             checks = check if isinstance(check, dict) else {"trunk": check}
             if run_case(work, name, source, checks, run_args=(f"+datapath={copy}",)):
                 killed += 1
+        for name, argument, check in RUN_MUTANTS:
+            if run_case(work, name, source, {"trunk": check}, run_args=(argument,)):
+                killed += 1
     total = (len(MUTANTS) + len(FIFO_MUTANTS) + len(GATE_MUTANTS) + len(WRAP_MUTANTS) + len(TORN_MUTANTS)
-             + len(DATAPATH_MUTANTS))
+             + len(DATAPATH_MUTANTS) + len(RUN_MUTANTS))
     print(f"adp_tx mutants: {killed}/{total} killed")
     return 0 if killed == total else 1
 

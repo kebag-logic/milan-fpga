@@ -22,6 +22,10 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; plants name capture, replay and pending defects in isolated copies "
         "and requires named value assertions to fail in completed runs; name values and record "
         "ordinals come from an independent fixed inventory, never from RTL text",
+    "tb/verilator/csr_page/plants.py":
+        "mutation campaign (#645); it plants one defect in a copy of milan_csr.sv or of a module cut from it and "
+        "requires the sweep of the compiled copy to contradict the generated page on the named register, after "
+        "clean copies; the page, which comes from the text, is what is tested, and the compiled block is the judge",
     "tb/verilator/adp_tx/mutants.py":
         "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
         "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
@@ -38,7 +42,13 @@ DUT_READER_DISPOSITIONS = {
         "agreement check (#1135); S reads the three TO_LOG2_P windows and CTL_IFG_GAP_CYCLES_P from "
         "milan_datapath.sv and requires the trunk wrapper to be built with them; the bounds and the longest "
         "stretches it grades them against are computed from the line rates and the MAC's buffers, never "
-        "from the text",
+        "from the text; M (#1121) reads the mailbox floor, the SRP ring's size and both T_egress "
+        "figures from the firmware's headers and holds the waits it measures to them",
+    "tb/verilator/ctrl_service_budget/egress_bound.py":
+        "structural/derived-bound check (#1121); it reads the trunk's stated gPTP and control bounds, the frame "
+        "FIFO's depth, the packers' frame limit, the mailbox rings, each engine's least record and the join "
+        "grader's count from the tree, derives both T_egress figures from them and requires ctrl_loop.h to "
+        "state them; the waits themselves are measured on the RTL by sim_trunk.cpp's run M",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",

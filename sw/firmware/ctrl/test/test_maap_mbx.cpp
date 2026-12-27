@@ -124,7 +124,10 @@ class MaapHost : public ::testing::Test {
         ASSERT_TRUE(maap_mbx_start(&adapter, kBase));
         ctrl_loop_service(&loop);
     }
-    void TearDown() override { mbx_host_trace(nullptr, nullptr); }
+    void TearDown() override {
+        EXPECT_EQ(mbx_tx_refused(), 0u) << "no frame of MAAP's is one the mailbox driver refuses";
+        mbx_host_trace(nullptr, nullptr);
+    }
     std::uint64_t accesses() const { return model.reads + model.writes; }
     void advance(unsigned ms) { now_ns += static_cast<std::uint64_t>(ms) * 1000000; mbx_model_advance_ms(&model, ms); }
     void expiry(unsigned interface = 0) {
