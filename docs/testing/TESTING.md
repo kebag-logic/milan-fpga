@@ -494,20 +494,16 @@ The `map_query` bench is provisional under the same steps at 360 s, its `suite_t
 Its `make -C tb/verilator/map_query`, run cold on four pinned CPUs of a loaded host without ccache, took 171 s, about 241 s at the hosted factor of 1.41.
 The twenty-eight workers hold it: the largest regular worker stays at 1275 s, and `map_query` lands on worker 21 at 1238 s. At 420 s one worker would go over the 1276 s budget.
 
-A twenty-ninth worker makes room for the `map_records` bench, whose 85 planted mutants stay in the sweep.
-With its first 75 mutants the suite took 198 s cold on four pinned CPUs of a loaded host without ccache, about 279 s at the hosted factor of 1.41. Scaled to 85 mutants that is about 316 s, so it registers a provisional 360 s.
-At 360 s, twenty-eight workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s. At 240 s, below the projected window, one is still over.
-At twenty-nine every regular worker fits: the largest stays at 1275 s, and `map_records` lands on worker 21.
-The worker comes first, so the bench's own change registers the suite without touching the CI files.
+A twenty-ninth worker made room for the `map_records` bench, whose 85 planted mutants stay in the sweep, while its figure was a provisional 360 s.
+The `csr_page` bench fitted beside it at a provisional 720 s.
+Hosted [run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738) measured both: `csr_page` 125 s on shard 16/29 and `map_records` 145 s on shard 21/29.
 
-The `csr_page` bench is provisional under the same steps at 720 s, its `suite_timeout` arm.
-Its `make -C tb/verilator/csr_page` ran cold and without ccache on four pinned CPUs, its copies built two at a time.
-It took 223 s and 376 s of CPU time. With no two builds at once that is about 530 s at the hosted factor of 1.41.
-Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1237 s.
+The same run measured `adp_tx` at 1105 s on shard 22/29. Its figure was 150 s, from #1106, before the gate's benches (#1118) and run M (#1174).
+With the three measured figures, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s.
+Thirty hold them: the largest regular worker is 1275 s, and `adp_tx` runs on worker 4 at 1227 s.
 
-A thirtieth worker makes room for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
-With it, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 and 1299 s.
-At thirty every regular worker fits: the largest is 1275 s, and `mmcm_servo_autorepair` lands on worker 13 at 1218 s.
+The thirtieth worker came for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
+`mmcm_servo_autorepair` runs on worker 14 at 1218 s.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
