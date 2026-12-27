@@ -31,6 +31,8 @@ ADAPTER = ROOT / "sw/firmware/ctrl/srp/srp_mbx.c"
 DP = ROOT / "hdl/milan/milan_datapath.sv"
 MAAP = ROOT / "sw/firmware/ctrl/maap/maap_mbx.c"
 JOIN_ARM = "    shlan_timer_arm(&ps->join_timer, ps->join_cs);"
+#: the adapter configures lwSRP with it and counts it itself, so a shorter timer in lwSRP alone never reaches the wire
+JOIN_CS = "#define SRP_JOIN_CS CTRL_LOOP_JOIN_CS"
 #: the grade's words for a Join timer's transmit opportunity outside JoinTime's range widened by T_svc
 JOIN_SPACING = f"ms after the one before, outside JoinTime's range widened by T_svc ({g.JOIN_BOUNDS_MS[0]} to " \
                f"{g.JOIN_BOUNDS_MS[1]} ms"
@@ -51,18 +53,18 @@ ARMS = (
     ("a refused MRPDU reported sent", ADAPTER,
      "        return -SHLAN_ERROR_NO_BUFFER;", "        m->owed_len = 0; return 0;",
      "hold", 0, "never left the MAC"),
-    ("the first MRPDU's source address unset", ADAPTER,
-     "        wire_put_be(m->owed_frame + 6,s->interface->mac,6);",
-     "        wire_put_be(m->owed_frame + 6,m->transmitted ? s->interface->mac : 0u,6);",
+    ("a source address stamped 0", DP,
+     "          ctlg2_tdata[8*ln +: 8] = cfg_mac_addr[8*(b * int'(TX_SA_BPB_C) + ln - 6) +: 8];",
+     "          ctlg2_tdata[8*ln +: 8] = 8'd0;",
      "wire", 3000, "[SA] MSRP frame at ms 1 from 000000000000, not the port's MAC"),
     ("a Join timer of 23 centiseconds", MRP,
-     JOIN_ARM, "    shlan_timer_arm(&ps->join_timer, ps->join_cs + 3u);",
+     JOIN_ARM, "    shlan_timer_arm(&ps->join_timer, 23u);",
      "wire", 3000, f"past JoinTime + T_svc ({g.JOIN_FOLLOW_MS} ms"),
-    ("a Join timer of 10 centiseconds", MRP,
-     JOIN_ARM, "    shlan_timer_arm(&ps->join_timer, ps->join_cs - 10u);",
+    ("a JoinTime of 10 centiseconds", ADAPTER,
+     JOIN_CS, "#define SRP_JOIN_CS 10u",
      "wire", 3000, JOIN_SPACING),
-    ("a Join timer of 15 centiseconds", MRP,
-     JOIN_ARM, "    shlan_timer_arm(&ps->join_timer, ps->join_cs - 5u);",
+    ("a JoinTime of 15 centiseconds", ADAPTER,
+     JOIN_CS, "#define SRP_JOIN_CS 15u",
      "wire", 3000, JOIN_SPACING),
     ("a LeaveAll drawn past 1.5 x LeaveAllTime", MRP,
      "    return ps->leaveall_cs + 1u + ps->random % (ps->leaveall_cs / 2u - 1u);",
@@ -72,6 +74,13 @@ ARMS = (
      "        _RX,                                /* LV: -x-                  */",
      "        _RE(REG_IND_NONE, REG_TIMER_START, MRP_REG_STATE_LV),",
      "licence", 0, "[608] the talker stopped at ms"),
+    ("a LeaveAll that waits for the next periodic transmission (#990)", ADAPTER,
+     "--m->join_left[slot] == 0u : la == MRP_LA_STATE_ACTIVE) {",
+     "--m->join_left[slot] == 0u : false) {",
+     "wire", 29000, "MSRP: the LeaveAll timer's expiry at ms 27510.001 was followed at ms 28000"),
+    ("a JoinTime off the firmware's constant (#990)", ADAPTER,
+     JOIN_CS, "#define SRP_JOIN_CS 20u",
+     "wire", 3000, "[BENCH] the adapter configures a JoinTime of 20 cs, and the firmware's constant is"),
     ("a field before lwSRP's Join timer", MRP,
      "    struct shlan_timer          join_timer;",
      "    uint32_t                    join_pad;\n    struct shlan_timer          join_timer;",

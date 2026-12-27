@@ -50,26 +50,27 @@ PLANTS = {
     "zero-source": ("wire", "the first MRPDU after reset from 00-00-00-00-00-00 (#839)",
                     "[SA] MSRP frame at ms 1 from 000000000000, not the port's MAC"),
     # [TIME], item 3
-    "join-late": ("wire", "the second MSRP frame 30 ms later, the Domain's second New",
+    "join-late": ("wire", "the second MSRP frame 50 ms later, the Domain's second New",
                   f"followed at ms 230, past JoinTime + T_svc ({FOLLOW_MS} ms"),
-    "join-late-past-t-svc": ("wire", f"the second MSRP frame and the adapter's record of it {FOLLOW_MS + 1} ms after "
-                             "the first: 1 ms past JoinTime + T_svc",
+    "join-late-past-t-svc": ("wire", "the second and third MSRP frames and the adapter's records of them later, "
+                             f"the second {FOLLOW_MS + 1} ms after the first: 1 ms past JoinTime + T_svc",
                              f"followed at ms 222, past JoinTime + T_svc ({FOLLOW_MS} ms"),
     "join-early-past-t-svc": ("wire", "a short Join timer: the second and third MSRP frames, their records and the "
                               f"Join timer that sent each, earlier, the second {JOIN_BOUNDS_MS[0] - 1} ms after the "
                               "first: 1 ms short of JoinTime's range less T_svc",
                               f"a Join timer's transmit opportunity at ms 160, {JOIN_BOUNDS_MS[0] - 1:.3f} "
                               + JOIN_WORDS),
-    "join-interval-late": ("wire", "a long Join timer: the second and third Join timer frames after the first MSRP "
-                           f"LeaveAll, their records and timers, later, the second {JOIN_BOUNDS_MS[1] + 1} ms after "
-                           "the one before: 1 ms past JoinTime's range plus T_svc, where no New is followed",
-                           f"a Join timer's transmit opportunity at ms 15021, {JOIN_BOUNDS_MS[1] + 1:.3f} "
+    "join-interval-late": ("wire", "a long Join timer: the Join timer frame after an MSRP LeaveAll, its record and its "
+                           f"timer, {JOIN_BOUNDS_MS[1] + 1} ms after that LeaveAll: 1 ms past JoinTime's range plus "
+                           "T_svc, where no New is followed",
+                           f"a Join timer's transmit opportunity at ms 41121, {JOIN_BOUNDS_MS[1] + 1:.3f} "
                            + JOIN_WORDS),
-    "requested-late": ("wire", f"the adapter's last poll of lwSRP before the MSRP frame at ms 1000, which lwSRP sent "
-                       f"with its Join timer stopped, {FOLLOW_MS + 1} ms before it: lwSRP left unpolled 1 ms past "
-                       "JoinTime + T_svc",
-                       f"a requested transmit opportunity at ms 1000, {FOLLOW_MS + 1:.3f} ms after lwSRP last had "
-                       f"nothing to send, past JoinTime + T_svc ({FOLLOW_MS} ms"),
+    "requested-late": ("wire", f"the MSRP frame that answers the periodic timer at ms 1000, its record and the Join "
+                       f"timer it armed, {FOLLOW_MS + 1} ms after that expiry: 1 ms past JoinTime + T_svc",
+                       f"MSRP: the periodic timer's expiry at ms 1000.001 was followed at ms 1221, {FOLLOW_MS + 1:.3f} "
+                       f"ms later, past JoinTime + T_svc ({FOLLOW_MS} ms"),
+    "request-unanswered": ("hold", "the peer's first MSRP LeaveAll never taken by lwSRP, nor a later MSRP MRPDU",
+                           "MSRP: the peer's LeaveAll at ms 20000.000 was never followed, past JoinTime + T_svc"),
     "rate": ("wire", "the first MSRP frame sent again 1 and 2 ms after itself",
              "four transmit opportunities in"),
     "leave-all-missing": ("wire", "the first MSRP LeaveAll frame sent without its LeaveAll",
@@ -89,7 +90,7 @@ PLANTS = {
                        "was not the next MSRP MRPDU the adapter sent"),
     # [608], item 5
     "late-stop": ("licence", "the stop at the withdrawal's LeaveTime, as if it restarted the timer",
-                  "[608] the talker stopped at ms 23000.012, not at the LeaveTime deadline"),
+                  "[608] the talker stopped at ms 23000.001, not at the LeaveTime deadline"),
     "never-stopped": ("licence", "the licence never cleared", "[608] the talker never stopped"),
     "stream-after-stop": ("licence", "a stream frame 10 ms after the gate closed",
                           "stream frame(s) after the stream gate closed"),
@@ -105,29 +106,31 @@ PLANTS = {
 WORDS = {name: words for name, (_, _, words) in PLANTS.items()}
 #: name -> (the scenario it plants, what it changes): 1 ms inside the bound its plant passes, graded clean
 WITHIN = {
-    "join-late-within-t-svc": ("wire", f"the second MSRP frame and its record {FOLLOW_MS - 1} ms after the first"),
+    "join-late-within-t-svc": ("wire", f"join-late-past-t-svc's move, the second frame {FOLLOW_MS - 1} ms after the "
+                               "first"),
     "join-early-within-t-svc": ("wire", f"join-early-past-t-svc's move, the second frame {JOIN_BOUNDS_MS[0] + 1} ms "
                                 "after the first"),
-    "join-interval-late-within": ("wire", f"join-interval-late's move, the second frame {JOIN_BOUNDS_MS[1] - 1} ms "
-                                  "after the one before"),
-    "requested-within": ("wire", f"requested-late's move, the last poll {FOLLOW_MS - 1} ms before the frame"),
+    "join-interval-late-within": ("wire", f"join-interval-late's move, the frame {JOIN_BOUNDS_MS[1] - 1} ms after that "
+                                  "LeaveAll"),
+    "requested-within": ("wire", f"requested-late's move, the frame {FOLLOW_MS - 1} ms after the expiry"),
 }
-#: name -> the ms its requested-opportunity plant or control puts the adapter's last poll before the frame
+#: name -> the ms its requested-opportunity plant or control puts the frame after the periodic timer's expiry
 REQUESTED = {"requested-late": FOLLOW_MS + 1, "requested-within": FOLLOW_MS - 1}
 #: make srptx's off-grid controls (#867): the licence scenario with the peer's MSRP LeaveAll at these ms, off
 #: lwSRP's 100 ms periodic grid. lwSRP answers it after a Join expiry that found nothing to send, at once: a
 #: requested transmit opportunity, graded clean, which a time window would take for the Join timer's
 OFF_GRID = (16280, 16240)
-#: each timing plant and control: (the MSRP frame its move is measured from: the first, or the first after the
-#: first LeaveAll frame; how many frames after it move; the ms the first of them then leaves after it; whether
-#: the Join timer that sent each moves with it, as a timer of another length, or its egress alone, as a late one)
+#: each timing plant and control: (the MSRP frame its move is measured from: the first, or the first LeaveAll frame
+#: that a Join timer's frame follows; how many frames after it move; the ms the first of them then leaves after it;
+#: whether the Join timer that sent each moves with it, as a timer of another length, or its egress alone, as a late
+#: one)
 TIMING = {
-    "join-late-past-t-svc": ("first", 1, FOLLOW_MS + 1, False),
-    "join-late-within-t-svc": ("first", 1, FOLLOW_MS - 1, False),
+    "join-late-past-t-svc": ("first", 2, FOLLOW_MS + 1, False),
+    "join-late-within-t-svc": ("first", 2, FOLLOW_MS - 1, False),
     "join-early-past-t-svc": ("first", 2, JOIN_BOUNDS_MS[0] - 1, True),
     "join-early-within-t-svc": ("first", 2, JOIN_BOUNDS_MS[0] + 1, True),
-    "join-interval-late": ("leave-all", 2, JOIN_BOUNDS_MS[1] + 1, True),
-    "join-interval-late-within": ("leave-all", 2, JOIN_BOUNDS_MS[1] - 1, True),
+    "join-interval-late": ("leave-all", 1, JOIN_BOUNDS_MS[1] + 1, True),
+    "join-interval-late-within": ("leave-all", 1, JOIN_BOUNDS_MS[1] - 1, True),
 }
 
 
@@ -190,28 +193,31 @@ def move(doc: dict, entries: list[dict], shift: float, timer: bool) -> None:
 def plant_timing(name: str, msrp: list[dict], doc: dict) -> None:
     """A TIMING plant or control: frames after an MSRP frame moved so the first leaves the ms named after it."""
     start, count, ms, timer = TIMING[name]
-    k = 0 if start == "first" else next(j for j, m in enumerate(msrp) if leave_all(m)) + 1
+    k = 0 if start == "first" else next(j for j, m in enumerate(msrp) if leave_all(m)
+                                        and msrp[j + 1]["us"] - m["us"] < JOIN_BOUNDS_MS[1] * 1000.0)
     move(doc, msrp[k + 1:k + 1 + count], msrp[k]["us"] + ms * 1000.0 - msrp[k + 1]["us"], timer)
 
 
 def plant_requested(name: str, doc: dict) -> None:
-    """A REQUESTED plant or control: the record of the first MSRP frame lwSRP sent with its Join timer stopped and
-    no Join expiry in the ms named before it, its last poll that sent nothing moved to that many ms before the
-    frame, as if the adapter left lwSRP unpolled since. lwSRP's state allows it: no transmit, no Join timer."""
-    ms = REQUESTED[name]
-    mrpdus = [m for m in doc["mac"] if m["hex"][24:28] in ("22ea", "88f5")]
-    records = [r for r in doc["lib"] if r["rc"] == 0]
-    joins = [t["us"] for t in doc["timers"] if t["proto"] == "MSRP" and t["kind"] == "join" and t["event"] == "expire"]
-    record, frame = next((r, m) for m, r in zip(mrpdus, records) if m["hex"][24:28] == "22ea" and r["idle_us"] >= 0
-                         and max((u for u in joins if u <= m["us"]), default=0.0) < m["us"] - (ms + 1) * 1000.0)
-    record["idle_us"] = frame["us"] - ms * 1000.0
+    """A REQUESTED plant or control: the first MSRP frame that the periodic timer's expiry sent alone, its record and
+    the Join timer it armed, moved to the ms named after that expiry, as an adapter that serves it late would."""
+    msrp = [t for t in doc["timers"] if t["proto"] == "MSRP"]
+    expiry = next(t["us"] for t in msrp if t["kind"] == "periodic" and t["event"] == "expire")
+    entry = next(m for m in frames(doc, "MSRP") if m["us"] >= expiry)
+    shift = expiry + REQUESTED[name] * 1000.0 - entry["us"]
+    armed = next(k for k, t in enumerate(msrp) if t["kind"] == "join" and t["event"] == "arm" and t["us"] >= expiry)
+    timer = [t for t in msrp[armed:] if t["kind"] == "join"][:2]
+    move(doc, [entry], shift, False)
+    for item in timer:
+        item["us"] += shift
+        item["ms"] = int(item["us"] // 1000)
 
 
 def off_grid(cap: g.Capture, ms: int) -> tuple[g.Mrpdu, float, float] | None:
-    """The off-grid control's case: the first MSRP frame after the peer's LeaveAll at ms, sent at a poll after its
-    Join timer expired with nothing to send between the frame before and that LeaveAll: a requested transmit
-    opportunity, not the Join timer's. With its interval in ms from the frame before, and that idle Join expiry's
-    ms; None if the capture does not hold it."""
+    """The off-grid control's case: the first MSRP frame after the peer's LeaveAll at ms, whose Join timer expired
+    with nothing to send between the frame before and that LeaveAll: a requested transmit opportunity, not the Join
+    timer's. With its interval in ms from the frame before, and that idle Join expiry's ms; None if the capture does
+    not hold it."""
     frames = [f for f in cap.mrpdus if f.proto == "MSRP" and not f.error and not cap.queued(f)]
     joins = [t["us"] for t in cap.doc["timers"] if t["proto"] == "MSRP" and t["kind"] == "join"
              and t["event"] == "expire"]
@@ -220,7 +226,7 @@ def off_grid(cap: g.Capture, ms: int) -> tuple[g.Mrpdu, float, float] | None:
         return None
     before, answer = frames[k - 1], frames[k]
     idle = [u for u in joins if before.us < u < ms * 1000.0]
-    if answer.after_join or answer.leave_all_types() or answer.idle_us is None or not idle:
+    if answer.after_join or answer.leave_all_types() or not idle:
         return None
     return answer, (answer.us - before.us) / 1000, idle[-1] / 1000
 
@@ -243,6 +249,8 @@ def plant(name: str, doc: dict) -> None:
         plant_timing(name, msrp, doc)
     elif name in REQUESTED:
         plant_requested(name, doc)
+    elif name == "request-unanswered":
+        doc["received"] = [r for r in doc["received"] if r[1] != "MSRP"]
     elif name == "malformed-endmark":
         data = bytearray(bytes.fromhex(first["hex"]))
         end = 14 + 5 + int.from_bytes(data[17:19], "big")
@@ -270,8 +278,8 @@ def plant(name: str, doc: dict) -> None:
     elif name == "zero-source":
         first["hex"] = first["hex"][:12] + "0" * 12 + first["hex"][24:]
     elif name == "join-late":
-        msrp[1]["ms"] += 30
-        msrp[1]["us"] += 30 * 1000.0
+        msrp[1]["ms"] += 50
+        msrp[1]["us"] += 50 * 1000.0
     elif name == "bench-overrun":
         doc["intra_ms_max_us"] = 1200.0
     elif name == "timer-layout":

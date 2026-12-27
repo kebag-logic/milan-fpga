@@ -12,10 +12,9 @@
 //     opportunity, and the adapter's answer (0 sent, otherwise refused). The
 //     binary links with --wrap for mrp_transmit, mrp_rx and
 //     mrp_port_configure, so this is the library's own call at its own
-//     boundary, and the adapter is not edited. Each MRPDU also carries what
-//     lwSRP did at the poll that sent it: whether that was the first poll since
-//     its Join timer expired, and the last poll that sent nothing while its
-//     Join timer was stopped (poll());
+//     boundary, and the adapter is not edited. When lwSRP takes a received
+//     MRPDU is recorded too. When the adapter polls lwSRP is its own choice, so
+//     no poll that sends nothing is recorded, and no grade reads one (#990);
 //   - lwSRP's timers: every arm of a participant's LeaveAll, periodic, Join
 //     and Leave timer, and each expiry, read from the public cs field around
 //     the real shlan_timer_tick (--wrap shlan_timer_arm, shlan_timer_tick);
@@ -31,8 +30,9 @@
 //
 // Three scenarios, each a list of stimulus frames:
 //   wire     the twin's stimulus, run to kWireMs, the production composition;
-//   hold     the same, with a peer's LeaveAlls every 200 ms from 20 s, and the
-//            MAC refusing every beat from kHoldFrom to kHoldTo, which fills
+//   hold     the same, with both sources probed at 19.5 s so that each
+//            declares its Talker, a peer's LeaveAlls every 200 ms from 20 s, and
+//            the MAC refusing every beat from kHoldFrom to kHoldTo, which fills
 //            the SRP transmit ring (IEEE 802.1Q-2018 10.7.6.6: each rLA! makes the
 //            Applicant send again);
 //   licence  a peer Listener Ready for source 0, then the #608 case: the
@@ -70,6 +70,7 @@
 #include <string>
 #include <vector>
 
+#include "ctrl_loop.h"
 #include "ports/timer.h"
 #include "shish_lan/mrp.h"
 #include "srp_mbx.h"
@@ -79,18 +80,21 @@ namespace srptx {
 
 constexpr std::uint64_t kMsrpGroup = 0x0180C200000Eull;   // IEEE 802.1Q-2018 35.2.2.1
 constexpr std::uint64_t kMvrpGroup = 0x0180C2000021ull;   // IEEE 802.1Q-2018 11.2.3.1.3
-//! the adapter's timers (srp_mbx.c): JoinTime 20 cs, LeaveTime 500 cs, LeaveAllTime 1000 cs
-constexpr std::uint32_t kJoinCs = 20;
+//! the adapter's timers (srp_mbx.c): the loop's JoinTime, LeaveTime 500 cs, LeaveAllTime 1000 cs
+constexpr std::uint32_t kJoinCs = CTRL_LOOP_JOIN_CS;
 constexpr std::uint32_t kLeaveCs = 500;
 constexpr std::uint32_t kLeaveAllCs = 1000;
 constexpr std::uint32_t kPeriodicCs = 100;   // lwSRP's PeriodicTransmission timer (10.7.4.4)
 //! the wire run: past forty LeaveAll draws of each participant
 constexpr std::uint32_t kWireMs = 600000;
-//! the hold run: the peer's LeaveAlls, and the window the MAC refuses
+//! the hold run: the probes, the peer's LeaveAlls, and the window the MAC refuses. A probed source declares its
+//! Talker for 15 s, past the window. The window outlasts what stands before the MAC at one MRPDU of each
+//! application a JoinTime: KL_ctl_tx_fifo's 256 beats, then the ring's MBX_CH_SRP_TX_WORDS
+constexpr std::uint32_t kHoldProbe = 19500;
 constexpr std::uint32_t kHoldLaFrom = 20000;
 constexpr std::uint32_t kHoldLaTo = 30000;
 constexpr std::uint32_t kHoldFrom = 22000;
-constexpr std::uint32_t kHoldTo = 25000;
+constexpr std::uint32_t kHoldTo = 29000;
 constexpr std::uint32_t kHoldMs = 40000;
 //! the licence run: the peer's Listener Ready, its LeaveAll and its withdrawal,
 //! between the split's own MSRP LeaveAlls at 14560 and 27910 ms
@@ -160,6 +164,13 @@ inline twin::Frame mvrp_leave_all() {
     return mrpdu(kMvrpGroup, twin::kEtherMvrp, {0x00, 0x01, 0x02, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
 }
 
+//! The controller's PROBE_TX of one source, its talker_unique_id (IEEE 1722.1-2021 Figure 8-1).
+inline twin::Frame probe_tx(std::uint16_t source, std::uint16_t seq) {
+    twin::Frame f = twin::acmp(0, twin::kEntityId, twin::kPeerListener, seq);
+    twin::put_be(f, 50, source, 2);
+    return f;
+}
+
 // ---- what the bench records -----------------------------------------------------
 
 struct Lib {
@@ -173,9 +184,6 @@ struct Lib {
     std::uint32_t record;       // the words the refused record needed
     std::uint32_t retries = 0;  // the same refusal again, at each poll until last_ms
     std::uint32_t last_ms = 0;
-    // what lwSRP did at the transmit poll that handed it over (poll())
-    bool after_join = false;   // the participant's first poll since its Join timer expired
-    double idle_us = -1;       // its Join timer stopped: its last poll since its last transmit that sent nothing
 };
 
 struct Opportunity {
@@ -193,6 +201,12 @@ struct Timer {
     std::string event;   // arm, expire
     std::uint32_t cs;
     std::uintptr_t id;
+};
+
+//! One MRPDU lwSRP took from the adapter.
+struct Received {
+    double us;
+    std::uint16_t ethertype;
 };
 
 struct Mac {
@@ -214,9 +228,6 @@ struct Policer {
 struct Participant {
     std::uint16_t ethertype = 0;
     shlan_timer* la = nullptr;
-    // since lwSRP's last transmit poll of the participant
-    bool join_expired = false;
-    double idle_us = -1;
 };
 
 struct Recorder {
@@ -241,6 +252,7 @@ struct Recorder {
     std::vector<Lib> lib;
     std::vector<Opportunity> opps;
     std::vector<Timer> timer_events;
+    std::vector<Received> received;
     std::vector<std::pair<double, std::uint32_t>> licence_writes;
     std::vector<Mac> mac;
     std::map<std::pair<std::uint32_t, std::uint64_t>, unsigned> stream;   // (ms, stream_id) -> frames
@@ -345,6 +357,8 @@ inline std::vector<twin::Stimulus> scenario(const std::string& name) {
     if (name == "hold") {
         r.run_ms = kHoldMs;
         r.holds.push_back({kHoldFrom, kHoldTo});
+        s.push_back({kHoldProbe, "ACMP PROBE_TX source 0, before the hold", probe_tx(0, 0x0106)});
+        s.push_back({kHoldProbe + 100, "ACMP PROBE_TX source 1, before the hold", probe_tx(1, 0x0107)});
         for (std::uint32_t ms = kHoldLaFrom; ms < kHoldLaTo; ms += 200) {
             s.push_back({ms, "MSRP LeaveAll, the peer", msrp_leave_all()});
             s.push_back({ms + 100, "MVRP LeaveAll, the peer", mvrp_leave_all()});
@@ -404,10 +418,10 @@ inline bool write(const char* path, const std::vector<twin::Capture::Applied>& a
     for (std::size_t k = 0; k < r.lib.size(); ++k) {
         const Lib& l = r.lib[k];
         std::fprintf(fh, "%s\n  {\"ms\": %u, \"us\": %.4f, \"proto\": \"%s\", \"opportunity\": %u, \"rc\": %d, "
-                     "\"ring_used\": %u, \"record\": %u, \"retries\": %u, \"last_ms\": %u, \"after_join\": %s, "
-                     "\"idle_us\": %.4f, \"hex\": \"%s\"}", k ? "," : "",
+                     "\"ring_used\": %u, \"record\": %u, \"retries\": %u, \"last_ms\": %u, \"hex\": \"%s\"}",
+                     k ? "," : "",
                      l.ms, l.us, proto(l.ethertype), l.opportunity, l.rc, l.ring_used, l.record, l.retries, l.last_ms,
-                     l.after_join ? "true" : "false", l.idle_us, twin::hex(l.pdu).c_str());
+                     twin::hex(l.pdu).c_str());
     }
     std::fprintf(fh, "],\n \"opportunities\": [");
     for (std::size_t k = 0; k < r.opps.size(); ++k)
@@ -420,6 +434,9 @@ inline bool write(const char* path, const std::vector<twin::Capture::Applied>& a
                      "\"cs\": %u, \"id\": %llu}", k ? "," : "", t.ms, t.us, proto(t.ethertype), t.kind.c_str(),
                      t.event.c_str(), t.cs, static_cast<unsigned long long>(t.id));
     }
+    std::fprintf(fh, "],\n \"received\": [");
+    for (std::size_t k = 0; k < r.received.size(); ++k)
+        std::fprintf(fh, "%s[%.4f, \"%s\"]", k ? ", " : "", r.received[k].us, proto(r.received[k].ethertype));
     std::fprintf(fh, "],\n \"licence_writes\": [");
     for (std::size_t k = 0; k < r.licence_writes.size(); ++k)
         std::fprintf(fh, "%s[%.4f, %u]", k ? ", " : "", r.licence_writes[k].first, r.licence_writes[k].second);
@@ -497,33 +514,6 @@ inline void timer_event(shlan_timer* t, const char* event, std::uint32_t cs) {
                               reinterpret_cast<std::uintptr_t>(t)});
 }
 
-//! The participant whose Join timer t is (the arm wrapper's layout), or none.
-inline Participant* join_owner(shlan_timer* t) {
-    for (auto& e : rec().apps)
-        if (e.second.la != nullptr && t == e.second.la + 2) return &e.second;
-    return nullptr;
-}
-
-//! What lwSRP did at one transmit poll, read at its boundary (#867). Each
-//! transmit arms the Join timer and sets join_wait, which holds every later
-//! transmit; the timer's expiry only clears join_wait (lwSRP mrp_mad.c,
-//! on_join_timer, mrp_transmit). So the first poll after a Join expiry sends
-//! the transmit that timer held, or finds nothing to send. A poll that sends
-//! nothing while the Join timer is stopped holds no request, so a later
-//! transmit answers one made since. join_stopped is read before the poll, whose
-//! transmit re-arms the timer. Each MRPDU the poll handed the adapter, from
-//! lib[first], is marked with what lwSRP did.
-inline void poll(Participant& p, int result, std::size_t first, bool join_stopped) {
-    Recorder& r = rec();
-    for (std::size_t k = first; k < r.lib.size(); ++k) {
-        r.lib[k].after_join = p.join_expired;
-        r.lib[k].idle_us = p.join_expired || !join_stopped ? -1.0 : p.idle_us;
-    }
-    p.join_expired = false;
-    if (result == 0 && join_stopped) p.idle_us = r.us();
-    if (result > 0) p.idle_us = -1.0;
-}
-
 }  // namespace srptx
 
 extern "C" int __wrap_mrp_transmit(struct mrp_app* app, uint8_t port_id, uint8_t* pdu, size_t capacity,
@@ -533,13 +523,8 @@ extern "C" int __wrap_mrp_transmit(struct mrp_app* app, uint8_t port_id, uint8_t
     const mrp_app* saved = r.ctx;
     r.ctx = app;
     srptx::Trampoline t{send, ctx, app};
-    const auto found = r.apps.find(app);
-    srptx::Participant* p = found != r.apps.end() && found->second.la != nullptr ? &found->second : nullptr;
-    const bool join_stopped = p != nullptr && (p->la + 2)->cs == 0;
-    const std::size_t first = r.lib.size();
     const int result = __real_mrp_transmit(app, port_id, pdu, capacity, &srptx::trampoline, &t);
     r.ctx = saved;
-    if (p != nullptr) srptx::poll(*p, result, first, join_stopped);
     if (t.accepted) r.opps.push_back({r.ms(), srptx::ethertype_of(app), t.sends, t.accepted});
     ++r.opportunity;
     return result;
@@ -549,6 +534,7 @@ extern "C" int __wrap_mrp_rx(struct mrp_app* app, uint8_t port_id, const uint8_t
     srptx::Recorder& r = srptx::rec();
     const mrp_app* saved = r.ctx;
     r.ctx = app;
+    if (r.on) r.received.push_back({r.us(), srptx::ethertype_of(app)});
     const int result = __real_mrp_rx(app, port_id, pdu, pdu_len);
     r.ctx = saved;
     return result;
@@ -559,6 +545,9 @@ extern "C" int __wrap_mrp_port_configure(struct mrp_app* app, uint8_t port_id, u
     srptx::Recorder& r = srptx::rec();
     const mrp_app* saved = r.ctx;
     r.ctx = app;
+    if (r.on && join_cs != srptx::kJoinCs)
+        r.layout_error = "the adapter configures a JoinTime of " + std::to_string(join_cs) +
+                         " cs, and the firmware's constant is " + std::to_string(srptx::kJoinCs);
     r.configuring = true;
     const int result = __real_mrp_port_configure(app, port_id, join_cs, leave_cs, leaveall_cs, seed, point_to_point);
     r.configuring = false;
@@ -606,11 +595,7 @@ extern "C" void __wrap_shlan_timer_tick(void) {
     for (const auto& e : r.timers)
         if (e.first->cs == 1) due.push_back(e.first);
     __real_shlan_timer_tick();
-    for (shlan_timer* t : due) {
-        srptx::timer_event(t, "expire", 0);
-        srptx::Participant* p = srptx::join_owner(t);
-        if (p != nullptr) p->join_expired = true;
-    }
+    for (shlan_timer* t : due) srptx::timer_event(t, "expire", 0);
 }
 
 //! The licence scenario's fixture (the header's note): source 0 allocated at

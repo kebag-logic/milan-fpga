@@ -19,11 +19,11 @@ Reads what twin_split.cpp --srptx records (srptx.hpp) and grades it:
           Milan v1.2 Table 4.3's values), each bound widened by the approved service allowance T_svc = 20 ms
           (#867 item 3; #665, the owner's ruling of 2026-11-06): no four in 1.5 x JoinTime less T_svc; each
           transmit opportunity a Join timer sends within JoinTime's range (180 to 240 ms) of the one before,
-          widened by T_svc on each side (160 to 260 ms; 10.7.4.1, 10.7.11), a Join timer's being what lwSRP
-          sent at its first transmit poll after that timer expired (srptx.hpp, poll()); each requested one,
-          sent while its Join timer was stopped, within JoinTime of the last poll at which lwSRP had nothing
-          to send (docs/reference/FR_NFR.md 3.4.1; Milan v1.2 4.2.7.1.1); after a New, or a declaration's
-          first message, the attribute's next message within JoinTime; each
+          widened by T_svc on each side (160 to 260 ms; 10.7.4.1, 10.7.11), a Join timer's being the one with
+          no request between that timer's expiry and it (mark_join); each request followed by a transmit
+          opportunity within JoinTime (docs/reference/FR_NFR.md 3.4.1; Milan v1.2 4.2.7.1.1), a request being
+          an expiry of lwSRP's periodic or LeaveAll timer, or the arrival of a peer's LeaveAll (requests);
+          after a New, or a declaration's first message, the attribute's next message within JoinTime; each
           LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime (10.7.4.3) of the last, or of a received one
           (rLA!, Table 10-5), the transmit opportunity's wait (JoinTime) added, and none missing at the
           run's end.
@@ -98,7 +98,7 @@ MSRP_NAMES = {1: "Talker Advertise", 2: "Talker Failed", 3: "Listener", 4: "Doma
 EVENTS = ("New", "JoinIn", "In", "JoinMt", "Mt", "Lv")
 DECLARING = {"New", "JoinIn", "JoinMt"}
 #: how long after a periodic or LeaveAll timer's expiry its frame may leave and still be that timer's, which
-#: serves the measurement only; a Join timer's frame is the one lwSRP sent at its first poll after the expiry
+#: serves the measurement only
 ATTRIBUTE_MS = 100
 FIXTURE = " (the licence scenario's fixture: source 0 allocated at SRP creation)"
 
@@ -136,10 +136,7 @@ class Mrpdu:
     messages: list[Message] = field(default_factory=list)
     error: str = ""
     accepted_ms: int | None = None   # when the adapter accepted it from lwSRP, matched in order
-    # what the bench saw lwSRP do at the poll that sent it, from the matched record (srptx.hpp, poll()): the
-    # first poll after its Join timer expired, and, its Join timer stopped, the last poll that sent nothing
-    after_join: bool = False
-    idle_us: float | None = None
+    after_join: bool = False         # the Join timer's (mark_join)
 
     def values(self) -> list[tuple[int, str, str]]:
         """Every (AttributeType, value, event) the MRPDU carries, FirstValue + k expanded (10.8.2.8)."""
@@ -264,9 +261,61 @@ def load(path: Path) -> Capture:
     for f, a in zip(mrpdus, accepted):
         if f.frame[14:14 + len(a["hex"]) // 2].hex() == a["hex"]:
             f.accepted_ms = a["ms"]
-            f.after_join = a["after_join"]
-            f.idle_us = a["idle_us"] if a["idle_us"] >= 0 else None
-    return Capture(path, doc, mrpdus)
+    cap = Capture(path, doc, mrpdus)
+    mark_join(cap)
+    return cap
+
+
+@dataclass
+class Request:
+    """What makes lwSRP owe a transmit opportunity."""
+
+    what: str
+    us: float                        # when it came: the timer's expiry, or the peer's MRPDU at the port
+    taken_us: float | None           # when lwSRP had it, None if it never did: an earlier frame is no answer
+
+
+def requests(cap: Capture, proto: str) -> list[Request]:
+    """The requests of one application the capture dates: each expiry of its periodic and its LeaveAll timer, and
+    each peer's LeaveAll (rLA! makes the Applicants send again, IEEE 802.1Q-2018 10.7.6.6). A declaration or a
+    withdrawal by the firmware is one too, and nothing in the capture dates it (asks_anew)."""
+    names = {"periodic": "the periodic timer's expiry", "leaveall": "the LeaveAll timer's expiry"}
+    found = [Request(names[t["kind"]], t["us"], t["us"]) for t in cap.doc["timers"]
+             if t["proto"] == proto and t["event"] == "expire" and t["kind"] in names]
+    taken = [us for us, of in cap.doc["received"] if of == proto]
+    for ms, leave_all in cap.received(proto):
+        if leave_all:
+            found.append(Request("the peer's LeaveAll", ms * 1000.0,
+                                 next((us for us in taken if us >= ms * 1000.0), None)))
+    return sorted(found, key=lambda r: r.us)
+
+
+def mark_join(cap: Capture) -> None:
+    """Mark each frame its Join timer sent. The Join timer holds every transmit until it expires, so what was asked
+    before leaves at the expiry; a frame with a request after the last expiry before it answers that request."""
+    for proto in APPLICATIONS:
+        joins = [t["us"] for t in cap.doc["timers"]
+                 if t["proto"] == proto and t["kind"] == "join" and t["event"] == "expire"]
+        asked = [r.taken_us for r in requests(cap, proto) if r.taken_us is not None]
+        before = -1.0
+        for f in (f for f in cap.mrpdus if f.proto == proto):
+            expiry = max((us for us in joins if before < us <= f.us), default=None)
+            f.after_join = expiry is not None and not any(expiry < us <= f.us for us in asked)
+            before = f.us
+
+
+def asks_anew(frames: list[Mrpdu]) -> set[int]:
+    """The indices of the frames that declare a value the application did not declare before, or withdraw one: the
+    firmware asked for them, at a time the capture does not hold."""
+    declared: dict[tuple[int, str], bool] = {}
+    found = set()
+    for k, f in enumerate(frames):
+        for kind, value, event in f.values():
+            now = event in DECLARING or event == "In"
+            if declared.get((kind, value), False) != now and event != "Mt":
+                found.add(k)
+            declared[(kind, value)] = now if event != "Mt" else declared.get((kind, value), False)
+    return found
 
 
 def label(proto: str, kind: int, value: str) -> str:
@@ -344,22 +393,14 @@ def grade_time(cap: Capture) -> list[str]:
                              "10.7.4.1)")
         # each transmit opportunity a Join timer sent, against the one before it (10.7.4.1: jointimer spaces
         # transmit opportunities)
-        for f, gap in join_intervals(cap, frames):
-            if not join_low <= gap / 1000 <= join_high:
+        anew = asks_anew(frames)
+        for k, gap in join_intervals(cap, frames):
+            f = frames[k]
+            if gap / 1000 < join_low or (gap / 1000 > join_high and k not in anew):
                 found.append(f"[TIME] {proto}: a Join timer's transmit opportunity at ms {f.ms}, {gap / 1000:.3f} ms "
                              f"after the one before, outside JoinTime's range widened by T_svc ({join_low} to "
                              f"{join_high} ms; IEEE 802.1Q-2018 10.7.4.1, 10.7.11, Table 10-7; Milan v1.2 Table 4.3)")
-        # each requested transmit opportunity, sent while its Join timer was stopped: lwSRP had nothing to send
-        # at its last poll before, so the request came after it, and the frame leaves within JoinTime of it
-        # (docs/reference/FR_NFR.md 3.4.1, Milan v1.2 4.2.7.1.1: a point-to-point requested transmit
-        # opportunity occurs within JoinTime)
-        for f in frames:
-            if f.idle_us is not None and not cap.held(f.idle_us / 1000, f.ms) \
-                    and (f.us - f.idle_us) / 1000 > JOIN_FOLLOW_MS:
-                found.append(f"[TIME] {proto}: a requested transmit opportunity at ms {f.ms}, "
-                             f"{(f.us - f.idle_us) / 1000:.3f} ms after lwSRP last had nothing to send, past "
-                             f"JoinTime + T_svc ({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.4.1; Milan v1.2 "
-                             "4.2.7.1.1: a point-to-point requested transmit opportunity occurs within JoinTime)")
+        found += grade_requests(cap, proto)
         received = cap.received(proto)
         # after a New, or a declaration's first message, the next message of the attribute (Table 10-3:
         # VN, AN, AA and VP each send again at the next transmit opportunity)
@@ -400,6 +441,24 @@ def grade_time(cap: Capture) -> list[str]:
     return found
 
 
+def grade_requests(cap: Capture, proto: str) -> list[str]:
+    """Each request followed by a transmit opportunity within JoinTime, at the MAC. An answer that a hold touches, or
+    that the run's end cuts off, is not graded; a peer's LeaveAll that lwSRP never took always is."""
+    found = []
+    sent = [f for f in cap.mrpdus if f.proto == proto]
+    for r in requests(cap, proto):
+        answer = next((f for f in sent if r.taken_us is not None and f.us >= r.taken_us), None)
+        until = answer.us if answer else cap.doc["run_ms"] * 1000.0
+        held = r.taken_us is not None and cap.held(r.us / 1000, until / 1000)
+        if held or (until - r.us) / 1000 <= JOIN_FOLLOW_MS:
+            continue
+        then = f"followed at ms {answer.ms}, {(until - r.us) / 1000:.3f} ms later" if answer else "never followed"
+        found.append(f"[TIME] {proto}: {r.what} at ms {r.us / 1000:.3f} was {then}, past JoinTime + T_svc "
+                     f"({JOIN_FOLLOW_MS} ms; IEEE 802.1Q-2018 10.7.4.1; Milan v1.2 4.2.7.1.1: a point-to-point "
+                     "requested transmit opportunity occurs within JoinTime)")
+    return found
+
+
 def stats(values: list[float]) -> dict:
     """min, mean and max of a list of us, and its size."""
     if not values:
@@ -410,9 +469,8 @@ def stats(values: list[float]) -> dict:
 
 def causes(cap: Capture, proto: str, frames: list[Mrpdu]) -> list[tuple[str, dict] | None]:
     """Each frame's timer and its expiry, or None. A LeaveAll frame's is its LeaveAll expiry within ATTRIBUTE_MS
-    before it. Any other frame lwSRP sent at its first transmit poll after its Join timer expired (after_join)
-    is that timer's, the transmit join_wait held, at the latest Join expiry before it: what lwSRP did decides
-    it, not a time window. Any other frame's is its latest periodic expiry within ATTRIBUTE_MS before it."""
+    before it. Any other frame the Join timer sent (mark_join) has the latest Join expiry before it. Any other
+    frame's is its latest periodic expiry within ATTRIBUTE_MS before it."""
     expiries = [t for t in cap.doc["timers"] if t["proto"] == proto and t["event"] == "expire"
                 and t["kind"] in ("join", "periodic", "leaveall")]
     cause: list[tuple[str, dict] | None] = []
@@ -424,10 +482,10 @@ def causes(cap: Capture, proto: str, frames: list[Mrpdu]) -> list[tuple[str, dic
     return cause
 
 
-def join_intervals(cap: Capture, frames: list[Mrpdu]) -> list[tuple[Mrpdu, float]]:
-    """Each frame lwSRP sent at its first transmit poll after its Join timer expired, a LeaveAll frame too, with
-    its egress interval in us from the frame before it, where no hold lies between."""
-    return [(frames[k], frames[k].us - frames[k - 1].us) for k in range(1, len(frames))
+def join_intervals(cap: Capture, frames: list[Mrpdu]) -> list[tuple[int, float]]:
+    """The index of each frame the Join timer sent, a LeaveAll frame too, with its egress interval in us from the
+    frame before it, where no hold lies between."""
+    return [(k, frames[k].us - frames[k - 1].us) for k in range(1, len(frames))
             if frames[k].after_join and not cap.held(frames[k - 1].ms, frames[k].ms)]
 
 
@@ -444,7 +502,7 @@ def measure_time(cap: Capture) -> dict:
         for f, c in zip(frames, cause):
             if c and not cap.held(c[1]["ms"], f.ms):
                 after[c[0]].append(f.us - c[1]["ms"] * 1000.0)
-        interval["join"] = [gap - JOIN_MS * 1000 for _, gap in join_intervals(cap, frames)]
+        interval["join"] = [gap - cap.doc["timers_cs"]["join"] * 10000 for _, gap in join_intervals(cap, frames)]
         for k in range(1, len(frames)):
             c, p = cause[k], cause[k - 1]
             if c is None or cap.held(frames[k - 1].ms, frames[k].ms):

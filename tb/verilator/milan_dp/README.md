@@ -2241,9 +2241,8 @@ The bench sees the path in four places:
   opportunity, and the adapter's answer: 0 for sent, or a refusal. The binary
   links with `--wrap` for `mrp_transmit`, `mrp_rx` and `mrp_port_configure`,
   so this is the library's own call at its own boundary. The adapter is not
-  edited. Each MRPDU also carries what lwSRP did at the poll that sent it:
-  whether that was its first transmit poll after its Join timer expired, and,
-  with the Join timer stopped, the last poll before it that sent nothing.
+  edited. When lwSRP takes a received MRPDU is recorded too. A poll that sends
+  nothing is not: when the adapter polls lwSRP is its own choice (#990).
 - **lwSRP's timers.** Every arm of a participant's LeaveAll, periodic, Join
   and Leave timer, and each expiry, read from the public `cs` field around
   the real `shlan_timer_tick` (`--wrap` for `shlan_timer_arm` and
@@ -2275,9 +2274,9 @@ where it reaches 1 ms (`[BENCH]`).
 | Scenario | Stimulus | Graded for |
 |---|---|---|
 | `wire` | the twin's stimulus, run to 600 s, the production composition | `[WIRE]`, `[SA]`, `[TIME]`, `[TX]` |
-| `hold` | the same to 40 s, a peer's MSRP and MVRP LeaveAll every 200 ms from 20 s to 30 s, and the MAC refusing every beat from 22 s to 25 s, which fills the SRP transmit ring (each rLA! makes the Applicant send again, IEEE 802.1Q-2018 10.7.6.6) | `[WIRE]`, `[SA]`, `[TX]`, and `[TIME]` outside the frames the hold queued |
+| `hold` | the same to 40 s, a PROBE_TX of each source at 19.5 s and 19.6 s, a peer's MSRP and MVRP LeaveAll every 200 ms from 20 s to 30 s, and the MAC refusing every beat from 22 s to 29 s, which fills the SRP transmit ring (each rLA! makes the Applicant send again, IEEE 802.1Q-2018 10.7.6.6) | `[WIRE]`, `[SA]`, `[TX]`, and `[TIME]` outside the frames the hold queued |
 | `licence` | a peer's Listener Ready for source 0 at 3 s, its LeaveAll with no re-declaration at 16 s, and its withdrawal (Lv) at 18 s, while the Registrar is in LV; the peer answers each of the split's MSRP LeaveAlls with its JoinIn until its own LeaveAll | every section, with `[608]` and `[LIC]` |
-| `licence`, off grid (`licence-16280`, `licence-16240`) | the licence scenario with the peer's LeaveAll at 16,280 ms and at 16,240 ms (`--peer-leave-all-ms`), off lwSRP's 100 ms periodic grid: 80 ms and 40 ms after a Join expiry that found nothing to send | every section, as `licence` |
+| `licence`, off grid (`licence-16280`, `licence-16240`) | the licence scenario with the peer's LeaveAll at 16,280 ms and at 16,240 ms (`--peer-leave-all-ms`), off lwSRP's 100 ms periodic grid: 100 ms and 60 ms after a Join expiry that found nothing to send | every section, as `licence` |
 
 **The licence scenario's fixture.** At this base every split source declares
 Talker Failed. The platform configures its sources unallocated, and the
@@ -2295,36 +2294,39 @@ case is held in the split build only under the fixture.
 |---|---|---|
 | `[WIRE]` | every MSRP and MVRP frame is a well-formed MRPDU: ProtocolVersion, AttributeType and AttributeLength, the MSRP AttributeListLength with its AttributeList EndMark where it ends, each vector, each AttributeList EndMark and the PDU EndMark, nothing after it but zeros; at most 1,500 octets, and the frame at most 1,500 bytes; one Message per AttributeType; no attribute value twice in one MRPDU; a LeaveAll on every AttributeType of its application (MSRP 1 to 4, MVRP 1); the group address of its application. `srp_wire_compare.py`'s decoder also reads every MSRP frame | IEEE 802.1Q-2018 10.8.1, 10.8.2, 10.7.9, 10.8.2.6, 35.2.2.1/.2, 11.2.3.1.3; lwSRP PR #18; [issuecomment-6087462816](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6087462816) |
 | `[SA]` | every MRPDU's source address is the port's MAC, from the first frame after reset | #839; IEEE 802.1AC-2016 11.1 |
-| `[TIME]` | per participant, at egress, each bound widened by the approved service allowance, T_svc = 20 ms. No four transmit opportunities in 1.5 x JoinTime less T_svc (280 ms); each transmit opportunity a Join timer sent, the frame lwSRP sent at its first transmit poll after that timer expired, within JoinTime's range, 180 to 240 ms, of the one before, widened by T_svc on each side (160 to 260 ms); each requested transmit opportunity, sent while the Join timer was stopped, within JoinTime + T_svc (220 ms) of the last poll at which lwSRP had nothing to send; after a New, or a declaration's first message, the attribute's next message within JoinTime (220 ms), unless a frame of the application was received between; each LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime of the last one sent or received, or of reset, with the transmit opportunity's wait (JoinTime) added (9,780 to 15,220 ms), and none missing at the run's end | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.11, Tables 10-3, 10-5 and 10-7; Milan v1.2 4.2.7.1.1 and Table 4.3 ([FR_NFR](../../../docs/reference/FR_NFR.md) 3.4.1); #867 item 3; [issuecomment-6681686082](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6681686082), item 3 |
+| `[TIME]` | per participant, at egress, each bound widened by the approved service allowance, T_svc = 20 ms. No four transmit opportunities in 1.5 x JoinTime less T_svc (280 ms); each transmit opportunity a Join timer sent within JoinTime's range, 180 to 240 ms, of the one before, widened by T_svc on each side (160 to 260 ms); each request followed by a transmit opportunity within JoinTime + T_svc (220 ms), a request being an expiry of lwSRP's periodic or LeaveAll timer or the arrival of a peer's LeaveAll; after a New, or a declaration's first message, the attribute's next message within JoinTime (220 ms), unless a frame of the application was received between; each LeaveAll within LeaveAllTime to 1.5 x LeaveAllTime of the last one sent or received, or of reset, with the transmit opportunity's wait (JoinTime) added (9,780 to 15,220 ms), and none missing at the run's end | IEEE 802.1Q-2018 10.7.4.1, 10.7.4.3, 10.7.11, Tables 10-3, 10-5 and 10-7; Milan v1.2 4.2.7.1.1 and Table 4.3 ([FR_NFR](../../../docs/reference/FR_NFR.md) 3.4.1); #867 item 3; [issuecomment-6681686082](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6681686082), item 3 |
 | `[TX]` | every MRPDU the adapter accepted left the MAC, byte for byte, in the order accepted, and nothing else did; while the MAC was held, the adapter refused an MRPDU with the ring too full for its record, and the MRPDU it refused was the next one it sent | #867 item 4; the adapter's retention ([SRP README](../../../sw/firmware/ctrl/srp/README.md#protocol-commitments)) |
 | `[608]` | the talker held its licence before the peer's LeaveAll, and stopped at the LeaveTime deadline that LeaveAll started, within T_svc, not at one the withdrawal restarted; no stream frame left after the gate closed | #608; IEEE 802.1Q-2018 Table 10-4 (LV/rLv! is no transition); Milan v1.2 4.2.7.2.2 (only IN/rLv! changes) |
 | `[LIC]` | at every millisecond, the policer's ACTIVE, admitted and stream gate equal the `LICENCE` the firmware last wrote; the AAF talker's gate opens only under source 0's licence; the CRF source's term reads the top gate bit; no stream frame leaves while no source holds a licence | #867 item 6; Milan v1.2 5.3.7.3 |
 | `[SID]` | the licence scenario: a stream leaves, and every stream frame's AVTPDU stream_id is one a Talker Advertise the split declared on the wire carries: the datapath stamps `SRC_SID_HI:SRC_SID_LO`, which the MAAP adapter writes before the source's `DA_GATE` bit opens | #905; [`KL_mbx_pkg.sv`](../../../hdl/milan/mailbox/KL_mbx_pkg.sv) `SRC_SID_LO`; IEEE 1722-2016 4.4.4.8; Milan v1.2 5.3.7.5 |
-| `[BENCH]` | the bench's own assumptions: each modeled millisecond under 1 ms of RTL time, and lwSRP's port timers where the bench finds them | `srptx.hpp` |
+| `[BENCH]` | the bench's own assumptions: each modeled millisecond under 1 ms of RTL time, lwSRP's port timers where the bench finds them, and the adapter configuring lwSRP with the firmware's JoinTime constant | `srptx.hpp` |
 
-**A Join timer's frame is what lwSRP did, not a time window.** lwSRP's Join
-timer holds every transmit after one until it expires (`join_wait`), and its
-expiry only releases what it held (lwSRP `mrp_mad.c`, `on_join_timer` and
-`mrp_transmit`). So the frame lwSRP sends at its first transmit poll after
-the expiry is the Join timer's, and the grade measures its interval from the
-frame before. A LeaveAll frame the Join timer held counts too. So does a frame
-whose periodic timer expired in the same tick: it still waited for the Join
-expiry. When that first poll finds nothing to send, a later frame answers a
-request made since. That is a requested transmit opportunity, not the Join
-timer's, and it is graded within JoinTime + T_svc of the last poll that found
-nothing. The off-grid controls hold that case. The peer's LeaveAll at 16,280 ms
-lands 80 ms after such a Join expiry, and lwSRP answers at 16,281.044 ms,
-281.030 ms after the frame before. A time window would refuse it as a Join
-interval past 260 ms: one that gives a frame to the Join timer when the latest
-Join or periodic expiry within 100 ms before it is a Join expiry. Over the
-LeaveAll frames the grade now counts, that window would also refuse six
-LeaveAll frames of the `wire` scenario. Each followed a Join expiry that found
-nothing to send.
+**A request is an event, not a poll.** Until #990 the grade dated a request
+from lwSRP's last transmit poll that sent nothing. The adapter polls lwSRP only
+when an MRPDU is due, so that poll can be most of a second old while the frame
+leaves in time. Now a request is what makes lwSRP owe a transmit opportunity:
+an expiry of its periodic or its LeaveAll timer, or a peer's LeaveAll at the
+port. The first frame of that application at the MAC after it is its answer.
+For a peer's LeaveAll, the first after lwSRP took the MRPDU: a frame between
+its arrival and that point answers something else. So the rule holds the whole
+path, from the timer or the port through the adapter, the ring, `KL_mbx_tx`
+and `ctl_tx_mux` to the MAC. An answer that a hold touches is not graded.
 
-The requested rule's bound is the last poll that sent nothing, because the
-request came after it. The boundary cannot show a request that lwSRP held
-while it answered nothing. The rule therefore holds the path from that poll to
-the wire: the adapter's polling, the ring, `KL_mbx_tx` and `ctl_tx_mux`.
+**Whose frame it is.** lwSRP's Join timer holds every transmit after one until
+it expires (`join_wait`). What was asked before the expiry leaves at the
+expiry, so such a frame is the Join timer's, and the grade measures its
+interval from the frame before. A LeaveAll frame the Join timer held counts
+too. A frame with a request between the last Join expiry and itself answers
+that request, and has no upper Join bound. The off-grid controls hold that
+case: the peer's LeaveAll at 16,280 ms lands 100 ms after a Join expiry that
+found nothing to send, and lwSRP answers at 16,281.047 ms, 281.043 ms after
+the frame before.
+
+**What it does not date.** The firmware's own requests, a declaration or a
+withdrawal, stand in no timer and no received MRPDU. A frame that declares a
+value anew or withdraws one can therefore come at any time after a Join
+expiry, and the upper Join bound is not held for it. The next message of a new
+declaration is held, by its own rule.
 
 `[TX]` aligns the two sequences by position: equal, a swapped pair, one
 accepted and lost, or one sent and never accepted. Periodic MRPDUs repeat byte
@@ -2336,59 +2338,63 @@ them is named at the first position no frame can fill.
 The split leg's `[POL]` section (`make split`) holds the same licence path
 per bit, for every talker of the shape.
 
-### What it finds at this head
+### What it finds
 
-At #867's head every scenario and off-grid control graded with no finding, as the tables below record.
-At this branch's head (#895 and #905 on #810's `084cf7a8`) `[SID]` grades clean: the licence scenario's 119
-stream frames each carry `0200000000010000`, the stream_id its Talker Advertise declares, where #810's head
-sends 0 on every one. Two findings predate #905, each its own issue. Every scenario reports `[TIME]`
-findings, a requested transmit opportunity at each whole second 400 to 800 ms after lwSRP's last idle poll:
-47 on the licence scenario at #810's head, 45 here (#906). And since SRP's Talker declarations (#895) dropped
-the boot-time Talker Failed, the hold scenario's MAC hold no longer fills the SRP transmit ring, so `[TX]`
-reports that the adapter never saw it full (#810's head refuses a 30-word record at 507 of 512 words; #907).
+Every scenario and both off-grid controls grade with no finding (#990). From
+#810 to #990 each of them reported `[TIME]` findings, all from the bench's old
+date of a request. From #901 to #990 the hold scenario did not fill the ring.
+
+**What fills the ring.** lwSRP sends at most one MRPDU of each application a
+JoinTime, so a hold must last long enough. A probed source declares its Talker
+for 15 s, so the probes at 19.5 s keep two Talkers declared through the hold.
+Before the MAC stand `KL_ctl_tx_fifo`'s 256 beats and then the ring's 512
+words. In the hold the adapter offers two Talkers and the Domain, an MSRP MRPDU
+of 78 octets, and an MVRP MRPDU of 12. The ring refuses the first one 5.5 s into
+the hold, which lasts 7 s.
 
 | Scenario | MRPDUs | Measured |
 |---|---|---|
-| `wire` | 1,449, each accepted and sent | the first MRPDU at 1 ms after reset; one frame per transmit opportunity (727 MSRP, 722 MVRP) |
-| `hold` | 169, each accepted and sent | the ring held 507 of its 512 words when the adapter refused a 30-word MSRP record at 24,600 ms; it kept that MRPDU, retried it 160,001 times, and sent it first when the MAC resumed at 25,000 ms; the queue left about 11 us apart |
-| `licence` | 69, each accepted and sent | the licence from 3,001 ms; the peer's LeaveAll armed the Listener's Leave timer at 16,001 ms, and the withdrawal re-armed nothing; it expired at 21,000 ms, and `LICENCE` was cleared 12 us later; the stream gate closed that millisecond; 102 stream frames, the last at 20,946 ms |
-| `licence-16280`, `licence-16240` | 69 each, each accepted and sent | the Join timer expired at 16,200.001 ms with nothing to send; lwSRP answered the peer's LeaveAll at 16,281.044 ms and at 16,241.044 ms, 281.030 and 241.030 ms after the frame before: each a requested transmit opportunity |
+| `wire` | 1,303, each accepted and sent | the first MRPDU at 1 ms after reset; one frame per transmit opportunity (654 MSRP, 649 MVRP) |
+| `hold` | 171, each accepted and sent | the ring held 510 of its 512 words when the adapter refused a 25-word MSRP record at 27,520 ms; it kept that MRPDU, retried it 591,998 times, and sent it first when the MAC resumed at 29,000 ms; the queue left about 10 us apart |
+| `licence` | 68, each accepted and sent | the licence from 3,002 ms; the peer's LeaveAll armed the Listener's Leave timer at 16,001 ms, and the withdrawal re-armed nothing; it expired at 21,000 ms, and `LICENCE` was cleared 1.2 us after that tick; the stream gate closed that millisecond; 119 stream frames, the last at 20,960 ms |
+| `licence-16280`, `licence-16240` | 68 each, each accepted and sent | the Join timer expired at 16,180.001 ms with nothing to send; lwSRP answered the peer's LeaveAll at 16,281.047 ms and at 16,241.047 ms, 281.043 and 241.043 ms after the frame before: each a requested transmit opportunity |
 
 The egress interval error per MRP timer in the `wire` scenario, in us. The
 interval error is each egress interval less the interval its timer was armed
-with: for JoinTime, 200 ms after the frame that armed it; for periodic, 1 s
+with: for JoinTime, 180 ms after the frame that armed it; for periodic, 1 s
 after a periodic frame; for LeaveAll, the draw armed at the earlier LeaveAll's
 expiry. "After the tick" is each frame's egress after the tick its timer
 expired at.
 
 | Participant | Timer | N | Interval error min / mean / max | After the tick min / mean / max |
 |---|---|---:|---|---|
-| MSRP | JoinTime | 116 | -1,011.34 / -8.87 / 0.46 | 1.94 / 1.95 / 1.97 |
-| MSRP | periodic | 524 | -11.80 / 0.00 / 11.80 | 1.94 / 1.97 / 13.75 |
-| MSRP | LeaveAll | 39 | -50,000.00 / 0.00 / 50,000.00 | 2.40 / 5,229.68 / 50,002.41 |
-| MVRP | JoinTime | 111 | -1,011.34 / -9.35 / 15.48 | 1.52 / 2.29 / 17.03 |
-| MVRP | periodic | 520 | -12.99 / 0.00 / 12.99 | 1.52 / 13.99 / 26.31 |
-| MVRP | LeaveAll | 40 | -70,000.00 / 0.00 / 70,000.01 | 1.54 / 1,592.46 / 70,001.55 |
+| MSRP | JoinTime | 18 | -1,008.26 / -55.12 / 2.66 | 2.82 / 3.09 / 3.44 |
+| MSRP | periodic | 547 | -0.03 / 0.00 / 0.03 | 2.82 / 2.85 / 3.80 |
+| MSRP | LeaveAll | 40 | -90,000.00 / 250.00 / 89,999.97 | 5.48 / 6,284.56 / 90,005.49 |
+| MVRP | JoinTime | 22 | -1,008.26 / -48.76 / 9.50 | 3.54 / 5.95 / 13.15 |
+| MVRP | periodic | 541 | -9.61 / 0.00 / 9.61 | 3.54 / 13.12 / 14.20 |
+| MVRP | LeaveAll | 37 | -40,012.40 / -0.00 / 40,012.41 | 3.64 / 2,861.09 / 40,016.05 |
 
 N counts the intervals. A LeaveAll frame the Join timer held counts in the
 JoinTime interval, and its egress after the tick counts under LeaveAll. So
-105 MSRP and 106 MVRP Join timer frames are measured after the tick.
+9 MSRP and 12 MVRP Join timer frames are measured after the tick.
 The JoinTime error's -1.01 ms is the centisecond grid. A Join timer armed by a
-frame 1 ms after a tick expires on its twentieth tick, 199 ms later. The
-LeaveAll's 50 and 70 ms are the transmit opportunity's wait. A LeaveAll timer
+frame 1 ms after a tick expires on its eighteenth tick, 179 ms later. The
+LeaveAll's 90 and 40 ms are the transmit opportunity's wait. A LeaveAll timer
 that expires while the Join timer runs waits for it (IEEE 802.1Q-2018
 10.7.4.1), within JoinTime. The MVRP frame of an opportunity leaves about
 11 us after the MSRP frame of the same millisecond, behind `ctl_tx_mux`'s gap.
-The largest egress after a Join or periodic tick, 26.31 us, is far inside the
+The largest egress after a Join or periodic tick, 14.20 us, is far inside the
 20 ms T_svc. In every scenario and off-grid control, each transmit
-opportunity a Join timer sent left 198.958 to 200.024 ms after the one before,
-inside 160 to 260 ms. Each requested one left at most 1.03 ms after the last
-poll that found nothing to send, inside 220 ms.
+opportunity a Join timer sent left 178.948 to 180.010 ms after the one before,
+inside 160 to 260 ms. Frames that declare anew or withdraw stand apart: four of
+them left later, 240.002 to 601.051 ms, when the firmware asked for them.
+The 1,560 requests the grade dates and no hold touches were answered
+within 180.015 ms, inside 220 ms.
 
-The Join bound is JoinTime's range, not the 200 ms the adapter configures,
-widened on each side. A frame delayed within T_svc shortens the interval after
-it: one 219 ms after the frame before leaves the next 179.99 ms later. A bound
-of 200 ms less T_svc, 180 ms, would refuse that frame, which item 3 allows.
+The Join bound is JoinTime's range, not the 180 ms the adapter configures
+(`CTRL_LOOP_JOIN_CS`), widened on each side. A frame delayed within T_svc
+shortens the interval after it, and the lower bound leaves room for that.
 
 The split's AAF frames carried stream_id 0 until #905: no firmware wrote the
 publication block's `SRC_SID`, so the datapath's framer read 0 once a talker
@@ -2415,10 +2421,11 @@ fails them.
 | `oversized` | wire | `past 1500 octets and the 1500-byte frame` |
 | `zero-source` | wire | `[SA] MSRP frame at ms 1 from 000000000000, not the port's MAC` |
 | `join-late` | wire | `followed at ms 230, past JoinTime + T_svc (220 ms` |
-| `join-late-past-t-svc` (the second MSRP frame and its record 221 ms after the first) | wire | `followed at ms 222, past JoinTime + T_svc (220 ms` |
+| `join-late-past-t-svc` (the second and third MSRP frames and their records later, the second 221 ms after the first) | wire | `followed at ms 222, past JoinTime + T_svc (220 ms` |
 | `join-early-past-t-svc` (a short Join timer: the second and third MSRP frames, their records and timers earlier, the second 159 ms after the first) | wire | `a Join timer's transmit opportunity at ms 160, 159.000 ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
-| `join-interval-late` (a long Join timer after the first MSRP LeaveAll, the second Join frame 261 ms after the one before, where no New is followed) | wire | `a Join timer's transmit opportunity at ms 15021, 261.000 ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
-| `requested-late` (lwSRP left unpolled for the 221 ms before the MSRP frame at ms 1000, which it sent with its Join timer stopped: that frame's last poll that sent nothing moved there, where no Join timer ran and nothing was sent) | wire | `a requested transmit opportunity at ms 1000, 221.000 ms after lwSRP last had nothing to send, past JoinTime + T_svc (220 ms` |
+| `join-interval-late` (a long Join timer: its frame after an MSRP LeaveAll 261 ms after that LeaveAll, where no New is followed) | wire | `a Join timer's transmit opportunity at ms 41121, 261.000 ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
+| `requested-late` (the MSRP frame that answers the periodic timer at ms 1000, its record and the Join timer it armed, 221 ms after that expiry) | wire | `MSRP: the periodic timer's expiry at ms 1000.001 was followed at ms 1221, 221.000 ms later, past JoinTime + T_svc (220 ms` |
+| `request-unanswered` (no MSRP MRPDU taken by lwSRP) | hold | `MSRP: the peer's LeaveAll at ms 20000.000 was never followed, past JoinTime + T_svc` |
 | `rate` | wire | `four transmit opportunities in` |
 | `leave-all-missing` | wire | `after the last LeaveAll (reset), outside 9780 to 15220 ms` |
 | `bench-overrun` | wire | `[BENCH] a modeled millisecond took 1200.000 us of RTL time` |
@@ -2428,7 +2435,7 @@ fails them.
 | `backpressure-unseen` | hold | `never saw the SRP transmit ring full` |
 | `refused-with-room` | hold | `the ring had room` |
 | `retention-lost` | hold | `was not the next MSRP MRPDU the adapter sent` |
-| `late-stop` | licence | `[608] the talker stopped at ms 23000.012, not at the LeaveTime deadline` |
+| `late-stop` | licence | `[608] the talker stopped at ms 23000.001, not at the LeaveTime deadline` |
 | `never-stopped` | licence | `[608] the talker never stopped` |
 | `stream-after-stop` | licence | `stream frame(s) after the stream gate closed` |
 | `gate-not-licence` | licence | `the policer reads active 0x1, admitted 0x1, gate 0x0, and the firmware's LICENCE is 0x1` |
@@ -2442,10 +2449,10 @@ millisecond item 3 sets.
 
 | Control | Scenario | Moves |
 |---|---|---|
-| `join-late-within-t-svc` | wire | the second MSRP frame and its record 219 ms after the first |
+| `join-late-within-t-svc` | wire | `join-late-past-t-svc`'s frames, the second 219 ms after the first |
 | `join-early-within-t-svc` | wire | `join-early-past-t-svc`'s frames, the second 161 ms after the first |
-| `join-interval-late-within` | wire | `join-interval-late`'s frames, the second 259 ms after the one before |
-| `requested-within` | wire | `requested-late`'s poll, 219 ms before the frame |
+| `join-interval-late-within` | wire | `join-interval-late`'s frame, 259 ms after that LeaveAll |
+| `requested-within` | wire | `requested-late`'s frame, 219 ms after the expiry |
 
 Each off-grid control must grade with no finding and hold its case. That
 case is the first MSRP frame after the peer's LeaveAll, sent after a Join
@@ -2460,7 +2467,10 @@ split half through its own recipe: `twin_fw.py --replace` for a firmware
 unit, `DP_SRC` for the datapath. It then runs the arm's scenario, and the grade must report the arm's
 words. A clean control first builds the tracked sources the same way, and
 each scenario an arm runs must grade with no finding. A build failure is never
-a catch.
+a catch. Each defect stands where it reaches the wire. The adapter counts the
+JoinTime itself, so a shorter timer in lwSRP alone changes no frame, and the
+datapath stamps the station MAC (#839), so a wrong address from the firmware
+does not leave.
 
 | Arm | Planted in | Scenario | Refused by |
 |---|---|---|---|
@@ -2468,12 +2478,14 @@ a catch.
 | each declaration encoded twice | lwSRP `tx_message` | wire, 3 s | `declared 2 times in one MRPDU` |
 | a LeaveAll on the last AttributeType alone | lwSRP `mrp_transmit` | wire, 16 s | `a LeaveAll on AttributeTypes [4], not on every MSRP AttributeType [1, 2, 3, 4]` |
 | a refused MRPDU reported sent | the adapter's `send_pdu` | hold | `never left the MAC` |
-| the first MRPDU's source address unset | the adapter's `send_pdu` | wire, 3 s | `[SA] MSRP frame at ms 1 from 000000000000, not the port's MAC` |
+| a source address stamped 0 | `milan_datapath.sv`, `ctl_sa_stamp` | wire, 3 s | `[SA] MSRP frame at ms 1 from 000000000000, not the port's MAC` |
 | a Join timer of 23 centiseconds | lwSRP `mrp_transmit` | wire, 3 s | `past JoinTime + T_svc (220 ms` |
-| a Join timer of 10 centiseconds | lwSRP `mrp_transmit` | wire, 3 s | `ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
-| a Join timer of 15 centiseconds | lwSRP `mrp_transmit` | wire, 3 s | `ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
+| a JoinTime of 10 centiseconds | the adapter's `SRP_JOIN_CS` | wire, 3 s | `ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
+| a JoinTime of 15 centiseconds | the adapter's `SRP_JOIN_CS` | wire, 3 s | `ms after the one before, outside JoinTime's range widened by T_svc (160 to 260 ms` |
 | a LeaveAll drawn past 1.5 x LeaveAllTime | lwSRP `leaveall_draw` | wire, 40 s | `outside 9780 to 15220 ms` |
 | a withdrawal in LV that restarts LeaveTime (#608) | lwSRP's Registrar table | licence | `[608] the talker stopped at ms` |
+| a LeaveAll that waits for the next periodic transmission (#990) | the adapter's `tick` | wire, 29 s | `MSRP: the LeaveAll timer's expiry at ms 27510.001 was followed at ms 28000` |
+| a JoinTime off the firmware's constant (#990) | the adapter's `SRP_JOIN_CS` | wire, 3 s | `[BENCH] the adapter configures a JoinTime of 20 cs, and the firmware's constant is` |
 | a field before lwSRP's Join timer | lwSRP's port state | wire, 3 s | `[BENCH] a Join timer arm outside its participant's state` |
 | the split's ACTIVE term held open | `milan_datapath.sv` | licence | `[LIC] at ms 1 the policer reads active 0x3, admitted 0x0` |
 | no source's `SRC_SID` written (#905): the MAAP adapter's start writes none | `maap_mbx.c` | licence | `which no Talker Advertise the split declared carries` |
