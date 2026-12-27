@@ -1883,7 +1883,7 @@ It is the highest-volume candidate and it fights two deliberate house rules.
 
 `$error` takes later arguments as **values**, so an elaboration message must be
 one string literal — `hdl/milan/milan_datapath.sv:808` and
-`hdl/ieee8021q/filtering/rx_mac_filter.sv:120` carry the note saying so, and
+`hdl/ieee8021q/filtering/rx_mac_filter.sv` carry the note saying so, and
 every one of those messages is over 100 columns by construction. The curated
 source lists in `syn/yosys/run.sh` and `syn/yosys/ooc.sh` are single lines by
 design, because a line continuation is what let a shell comment silently shrink
