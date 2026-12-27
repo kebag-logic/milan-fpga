@@ -339,7 +339,7 @@ def reached(text: str, module: str, instances: set[str]) -> str:
     """What a source says about the insides of the module: the steps of the paths into it, and what is bound to it."""
     text, count = "\n".join(code_lines(text)), 1
     owners = "|".join(sorted({module, *instances}))
-    bound = [re.sub(r"\.\s*\w+", "", part) for part in re.findall(r"\bbind\b[^;]*;", text)
+    bound = [re.sub(r"(?<=[(,])\s*\.\s*\w+", "", part) for part in re.findall(r"\bbind\b[^;]*;", text)
              if re.search(rf"\b(?:{owners})\b", part)]
     while count:
         text, count = re.subn(r"\s*\[[^\[\]]*\]", "", text)
@@ -508,6 +508,9 @@ CASES = (
      {"tb/m/tb.sv": "module tb;\n  m u_all [1:0] (.clk_i(c));\n  assign x = u_all[0].hit_w;\nendmodule\n"},
      "tb/m/tb.sv still says hit_w"),
     ("a bind left behind", GOOD, (), {"tb/m/bind.sv": "bind m chk u_chk (.a_i(hit_w));\n"},
+     "tb/m/bind.sv still says hit_w"),
+    ("a bind that reads through a path", GOOD, (),
+     {"tb/m/bind.sv": "bind m chk u_chk (.z_i(rst_n), .a_i(g_own[3].g_alloc.hit_w));\n"},
      "tb/m/bind.sv still says hit_w"),
     ("a bind to a port of the same name", GOOD, (), {"tb/m/bind.sv": "bind m chk u_chk (.hit_w(zero_w));\n"}, None),
     ("a name that is another module's, with its row", GOOD + "elsewhere tb/m/sim.cpp hit_w\n", (),
