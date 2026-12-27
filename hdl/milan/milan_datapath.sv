@@ -18,6 +18,8 @@
 // The builder sets the parameters from the end station's configuration (sw/builder/endstation_builder.py).
 // A set that contradicts itself is refused when the design is built.
 //
+// The 0 == 0 trap: without a CRF source AEM_CRF_CLKSRC_C is 16'hFFFF and not 0, so index 0 cannot select CRF.
+//
 // Reasons, the memory ports' contract and what is missing without each optional block:
 // docs/design/DATAPATH_FACE.md. One frame, hop by hop: docs/fpga/DATAPLANE_WALKTHROUGH.md.
 
