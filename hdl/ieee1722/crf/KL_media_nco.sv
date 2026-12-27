@@ -17,7 +17,8 @@
  * Servo input: the command of KL_media_grid_align, in 1/16 ppm. There positive means faster, so this module
  * changes the sign and the scale.
  *
- * Without servo and with trim_i = 0 the grid runs freely at its nominal rate.
+ * With servo_en_i low and trim_i = 0 the grid runs freely at its nominal rate. milan_datapath does this only when
+ * no clock source is decoded; INTERNAL is a source as well (#629).
  *
  * Reasons: docs/design/MEDIA_CLOCK_PATH.md, "The sample grid".
  */

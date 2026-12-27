@@ -72,7 +72,7 @@ module KL_mmcm_drp_servo #(
   input  wire         clk_i,          //! the datapath's clock, also the clock of the divider port
   input  wire         rst_n,          //! synchronous reset, active low
   input  wire         clk_audio_i,    //! the steered clock, CLKOUT0 of the MMCM
-  input  wire         ps_clk_i,       //! clock of the phase steps, PSCLK of the MMCM; 200 MHz in the SoC
+  input  wire         ps_clk_i,       //! clock of the phase steps, PSCLK of the MMCM; 200 MHz in the SoC, at most 450
 
   input  wire [63:0]  ptp_now_i,      //! gPTP time in ns
   //! gPTP time is being slewed. High from the first to the last sample of ptp_now_i with the changed rate

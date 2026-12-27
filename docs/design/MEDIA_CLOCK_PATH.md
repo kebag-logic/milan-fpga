@@ -53,8 +53,10 @@ After a break the ring starts with the new PDU. `rate_o` keeps its last value an
 
 ### The counters
 
-The ten counters follow the same rules as those of an AAF input: [the listener's counters](LISTENER_PATH.md#the-counters). For CRF these points are special:
+The ten counters follow the same rules as those of an AAF input: [the listener's counters](LISTENER_PATH.md#the-counters). For CRF these points are different or special:
 
+- **The lock needs eight accepted PDUs in sequence.** An AAF input locks at the first one.
+- **STREAM_INTERRUPTED counts a gap before the lock too.** An AAF input counts gaps only while it is locked, and not in the first eight PDUs after the lock.
 - **FRAMES_RX counts at once.** It adds one in the cycle of each accepted PDU (#726).
 - **`tu` stands in another place.** The CRF header has it where the common header has `tv` (IEEE 1722-2016 10.4.5). In the place of the common `tu`, a CRF PDU has the lowest bit of its type, which is always 1 here.
 - **LATE_TIMESTAMP** counts a timestamp that is already past. A talker adds the transit time (10.7), and only a stream without a reservation may arrive late (10.6). Milan v1.2 7.3.3 asks for a reservation.
@@ -73,6 +75,8 @@ The ten counters follow the same rules as those of an AAF input: [the listener's
 ### What it measures
 
 The audio clock gives a tick every 24,576 cycles, 1 ms at its nominal rate. The servo takes the gPTP time of 512 ticks and subtracts the nominal 512 ms. The error is this minus the receiver's rate: positive when our clock is slow.
+
+`CRF_DELTA` (`0x744`), a timestamp minus our time, is not used here. It contains the transit time and the phase of the talker, and neither says how fast a clock runs.
 
 | Quantity | Value | In ppm |
 |---|---|---|
@@ -94,7 +98,7 @@ A window is thrown away when its length says nothing about our clock:
 
 - **A step of the gPTP time** (#539). A normal cycle moves the time by less than 384 ns, and the smallest step of the gPTP plane is 20 us. More than 4,096 ns in one cycle is therefore a step. The next tick starts a new window.
 - **A slew** (#545). The gPTP time runs at a changed rate for a while. Each window that overlaps it is discarded, also when only one sample does.
-- **An error above 1,024 ppm.** The trim is limited to 200 ppm, so a larger error is no clock. After four in a row the window starts anew, and a lasting disturbance cannot block the servo.
+- **An error above 1,024 ppm.** The trim is limited to 200 ppm, so a larger error is no clock. After four in a row the window starts anew, and a lasting disturbance cannot block the servo. A good window, a step or a slew starts this count again.
 
 A threshold alone could not find the steps: 100 us in one window looks like 195 ppm, which a real pull-in also reaches.
 
@@ -131,11 +135,11 @@ The datapath's clock is no multiple of 48 kHz. At 100 MHz a period is 2,083 cycl
 The trim changes the rest, in steps of one clock hertz: `rate change = -trim / CLK_FREQ_HZ_P`. At 100 MHz one step is 0.01 ppm. A positive trim makes the grid slower. The servo's sign is the opposite, so the module turns it round.
 
 - **The largest trim is 320 ppm** at 50 and 100 MHz: 16,000 and 32,000 steps. Beyond it one correction per period would not be enough, and a sample would be lost. The module refuses such a parameter when it is built, and limits both inputs.
-- **The count is compared with "at or past the end"** (#617). A new trim can move the end below the count. With "equal" the counter ran on until it wrapped, and samples were lost. Now such a period ends at once, one or two cycles late, and no sample is lost.
+- **The count is compared with "at or past the end"** (#617). A new trim can move the end below the count. With "equal" the counter ran on until it wrapped, and samples were lost. Now such a period ends at once, one or two cycles late, and no sample is lost. The grid is shifted by these cycles once; its rate does not change.
 - **No DSP block.** The factor is a constant, so a few adders are faster: a DSP takes about 5 ns of the 10 ns at 100 MHz.
 - **A register behind the trim.** Without it the path from the command to the counter took 12.3 ns.
 
-Without a source the trim is 0, and the grid is the plain divider.
+Without a clock source the trim is 0, and the grid is the plain divider. INTERNAL is a source as well: there the grid follows the frames of our own audio clock (#629).
 
 ## The CRF talker
 
@@ -144,7 +148,7 @@ Without a source the trim is 0, and the grid is the plain divider.
 A timing point is every 96th frame at the audio pins. AAF talkers stamp the same frames, so all streams of this device lie on one grid (IEEE 1722-2016 4.3.5). A timestamp is the sum of three numbers (10.7, Equation 14):
 
 1. **The time of the frame**, as `KL_media_domain_event` measured it. A listener thus measures our real audio clock.
-2. **The transit time**, rounded up to whole periods. A period is 62,500/3 ns, so the result in ns is rounded up once more and is less than 1 ns above the whole periods.
+2. **The transit time**, rounded up to whole periods, so that it is never cut short. It is the presentation time offset of this output, 2 ms by default, which is exactly 96 periods. A period is 62,500/3 ns, so the result in ns is rounded up once more and is less than 1 ns above the whole periods.
 3. **T_C**, the time from the frame to the last beat of the PDU, again in whole periods (#773). It is 41,667 ns on the 1x1 build with TDM8.
 
 `milan_datapath` rounds the transit time in `KL_mtt_round`, because GET_STREAM_INFO must show the same value. The talker's own divider is then not built. T_C is not in the value that a controller reads.

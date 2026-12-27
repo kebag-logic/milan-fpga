@@ -60,7 +60,7 @@ module KL_crf_tx #(
   input  wire         mr_i,
   output logic        tu_last_o,         //! tu of the last PDU sent, for the diagnostic counters
   //! mr of the last PDU sent. The 8 PDUs are counted with it, because a PDU on its way when mr_i toggles
-  //! still has the old level
+  //! still has the old level. The MEDIA_RESET counter of this output takes it too (Milan v1.2 Table 5.4)
   output logic        mr_last_o,
 
   //! --- VLAN tag -----------------------------------------------------------------
@@ -117,7 +117,8 @@ module KL_crf_tx #(
     end : g_mclk_rational
 
   //! T_C: the fewest whole periods that cover the way from the event to the last beat. Here that is NUM_BEATS + 1
-  //! cycles, and EV_LATE_NS_P comes on top. At 48 kHz two periods are 41667 ns.
+  //! cycles, if the MAC takes each beat at once and sends no other frame before. EV_LATE_NS_P comes on top. At
+  //! 48 kHz two periods are 41667 ns.
   localparam int unsigned PIPE_CYC_C = NUM_BEATS + 1;
   localparam longint unsigned LATE_NS_C = 64'(EV_LATE_NS_P)
       + (64'(PIPE_CYC_C) * 64'(NS_PER_S_C) + 64'(CLK_HZ_P) - 64'd1) / 64'(CLK_HZ_P);
