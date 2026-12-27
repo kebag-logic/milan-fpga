@@ -82,8 +82,9 @@ SI_DECL = "  logic [N_LISTENERS_P-1:0] sil_si_r;\n"
 # fail, whether the reference copy gets the same edits)
 MUTATIONS = [
     ("lost increment: a pulse that lands on a queued dispatch drops out of the queue count",
-     [("        default : ;                     //! 2'b11 (one in, one out) holds it",
-       "        2'b11   : pq_cnt_r <= pq_cnt_r - 2'd1;\n        default : ;")],
+     [("        2'b10   : pq_cnt_r <= pq_cnt_r + 2'd1;\n",
+       "        2'b10   : pq_cnt_r <= pq_cnt_r + 2'd1;\n"
+       "        2'b11   : pq_cnt_r <= pq_cnt_r - 2'd1;\n")],
      "[H1] STREAM_INTERRUPTED moved by exactly one per accepted gap PDU", False),
     ("torn read: the mirror takes a write's high half one cycle after its low half",
      [(MIRROR_WRITE,
