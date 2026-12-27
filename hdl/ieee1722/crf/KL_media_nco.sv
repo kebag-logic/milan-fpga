@@ -102,28 +102,8 @@ module KL_media_nco #(
                     + (ov_w ? 32'd1 : 32'd0)
                     - (un_w ? 32'd1 : 32'd0);
 
-  //! TERMINAL COMPARE (#617): the period ends on the first cycle the count
-  //! REACHES OR PASSES end_w, never on equality alone. end_w follows trim_r
-  //! live, so a trim update landing on the cycle the count sits at the old
-  //! end, and lowering the end (a lent cycle withdrawn, a borrowed one
-  //! taken), put the count one past it; an == compare then ran the count to
-  //! its CNTW_C-bit wrap and back, and the grid lost two ticks (a 3,089-cycle
-  //! period at 50 MHz). What this guarantees, whatever cycle a trim lands on:
-  //!   * one tick per period, never lost and never doubled, and the count
-  //!     never passes DIV_C, so it never wraps;
-  //!   * an update that lowers the end below the count ends the period on
-  //!     that cycle: no longer than the old trim set it, one cycle past the
-  //!     new end (two for a step of more than DEN_C LSB, beyond the servo's
-  //!     +/-200 ppm authority). The accumulator books the trim in force on
-  //!     the period's last cycle, the new one, so from then on the grid runs
-  //!     that one (two) cycle(s) behind its account: a one-time phase step
-  //!     the steering loop absorbs, never a lost sample and never a rate
-  //!     change;
-  //!   * at a steady trim the count meets the end exactly, so the grid is
-  //!     bit-for-bit what the == compare made (the rate, phase and legacy
-  //!     checks of tb/verilator/media_nco), and the disengaged free-run with it.
-  //! tb/verilator/media_nco check 10 moves the trim on every cycle around
-  //! the terminal count, both shapes, every end move.
+  //! At or past the end, not only at it: a new trim can move the end below the count. With "equal", the counter
+  //! would then run on until it wraps, and samples would be lost (#617).
   always_ff @(posedge clk_i) begin : media_grid
     if (!rst_n) begin
       cnt_r  <= '0;

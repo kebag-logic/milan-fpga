@@ -4,164 +4,30 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 
-//---------------------------------------------------------------------------//
 /*
-------------------------------------------------------------------------------
-  File        : KL_crf_rx.sv
-  Description : Milan CRF Media Clock Input engine (measurement half).
-
-                Consumes the avtp_stream_parser's per-frame pulse and
-                validates Avnu Pro Audio CRF Media Clock Stream PDUs
-                (Milan v1.2 7.3.2 / IEEE 1722-2016 Clause 10): subtype 4,
-                type CRF_AUDIO_SAMPLE (1), pull 0, base_frequency 48000,
-                timestamps_per_pdu 1 (crf_data_length 8),
-                timestamp_interval 96 => 500 PDUs/s, one 64-bit gPTP-ns
-                reference timestamp per PDU.
-
-                Outputs (CSR-read, all captured per accepted PDU):
-                  delta_o : crf_ts - ptp_now (signed 32) - the phase error
-                            the fabric media-clock servo consumes (same
-                            contract as the AAF ts_delta CSR 0x6EC).
-                  rate_o  : accumulated (crf_ts[n] - crf_ts[n-256]) minus
-                            nominal 256*2ms, signed ns per 512 ms window -
-                            the frequency error input. Updates one clk after
-                            the accepted PDU (the 256-entry ts history lives
-                            in a single-port READ_FIRST BRAM ring; the read
-                            lands the cycle after the accept - a fixed +1
-                            clk skew, invisible to the ms-scale CSR poll).
-                            Holds the last clean value while rate_valid_o
-                            is low after tu edges, timestamp jumps or gaps.
-                  locked_o: 8 clean consecutive PDUs consumed while started
-                            establish lock; drops after 100 ms
-                            without a consumed accepted PDU, or at once on
-                            an unbind, each scoring one unlock (mirrors the
-                            AAF media-lock contract). A profile validation
-                            error breaks settling but retains an existing
-                            lock and does not refresh the timeout. It counts
-                            in UNSUPPORTED_FORMAT at the observation-interval
-                            commit: fmt_err_o, full-width via GET_COUNTERS,
-                            low 8 bits at CRF_STATUS[15:8] (0x74C).
-                  lock/unlock event counters: this Stream Input's Table
-                            5.6 MEDIA_LOCKED / MEDIA_UNLOCKED.
-
-                COUNTER SEMANTICS split per Milan v1.2 Table 5.6, exactly
-                (5.3.8.10 keeps the Stream Input counters "for each Stream
-                Input" with no CRF exemption, and 5.4.2.25 Table 5.16
-                makes ALL TEN mandatory "for each Stream Input" - so the
-                0x0F3F mask milan_datapath serves on GET_COUNTERS for the
-                CRF Media Clock Input (#529) stays whole and every bit in
-                it has to be a MEASUREMENT, never a constant):
-
-                * cnt_locked / cnt_unlocked / cnt_intr (STREAM_INTERRUPTED)
-                  are EVENT counters ("incremented each time ...") - per
-                  event.
-                * pdu_count (FRAMES_RX) counts each accepted AVTPDU,
-                  with 32-bit wrap, per IEEE 1722.1-2021 Table 7.157.
-                  Issue #726 ruling 6125741685 (2026-10-12) applies.
-                * fmt_err (UNSUPPORTED_FORMAT),
-                  seq_err (SEQ_NUM_MISMATCH), mr_cnt (MEDIA_RESET), tu_cnt
-                  (TIMESTAMP_UNCERTAIN), late_cnt (LATE_TIMESTAMP) and
-                  early_cnt (EARLY_TIMESTAMP) are OBSERVATION-INTERVAL
-                  counters: "incremented at the end of every observation
-                  interval during which ..." where "the duration of the
-                  observation interval is implementation-specific and shall
-                  be less than or equal to 1 second". A PDU verdict only
-                  SETS a seen flag; the tick derived from CLK_FREQ_HZ_P
-                  (IVAL_CYC_P, default = the 1 s clause ceiling) commits +1
-                  per flagged counter, so N events inside one interval move
-                  a counter by AT MOST ONE. The per-frame reading is IEEE
-                  1722.1-2021 Table 7-153's, not Milan's, and serving it
-                  read ~500x high at the 500 PDU/s CRF cadence.
-
-                THE CRF READING of the five counters that used to be
-                advertised-but-constant (traceability AVTP-5t):
-
-                * STREAM_INTERRUPTED "each time the stream playback is
-                  interrupted for any reason other than a Controller Unbind
-                  operation ... this can include the loss of several
-                  AVTPDUs". The CRF sink's "playback" is media-clock
-                  recovery and the clause's own example is the trigger: an
-                  accepted PDU whose sequence_num shows >= 2 lost PDUs
-                  (INTR_MIN_LOST_C, the KL_avtp_rx_monitor law verbatim).
-                  The 100 ms silence timeout of a started, bound, locked
-                  sink is the other trigger (#762): the first PDU after it
-                  re-seeds the sequence, so the silence is counted at its
-                  own unlock, once. A Controller Unbind drops en_i, so no
-                  PDU is accepted and its unlock counts nothing - the
-                  clause's exclusion holds structurally. A STOPPED sink's
-                  timeout unlocks without counting it, and its sequence
-                  gaps count SEQ_NUM_MISMATCH but not it: a stopped input
-                  has no playback to interrupt (5.3.8.7, #762).
-                * MEDIA_RESET "the 'mr' bit was toggled in any of the
-                  received Stream Data AVTPDUs" - the RECEIVED bit of the
-                  CRF PDU (mr_i, frame byte O+1 bit 3; IEEE 1722-2016
-                  10.4.3 gives CRF the same mr as 4.4.4.3 and holds it >= 8
-                  PDUs), so only the EDGE counts. The era's first accepted
-                  PDU SEEDS the reference without counting; a bind edge or
-                  a 100 ms silence re-seeds, so a new talker's mr level is
-                  never scored as this stream's toggle (the 4d31ecfb rule).
-                  THE SAME EDGE LEAVES THIS MODULE as mr_toggle_p_o: 10.4.3
-                  gives the received bit a SECOND duty beyond the counter -
-                  "toggle the mr bit in any outgoing media streams that are
-                  deriving timestamps from the CRF stream" - and a counter
-                  cannot serve it (the interval fold collapses N toggles to
-                  one increment and delays it up to a second). See that
-                  port's own note (gh #62 H2a).
-                * TIMESTAMP_UNCERTAIN "the 'tu' bit was set in any of the
-                  received Stream Data AVTPDUs" - tu_i. NOTE the CRF
-                  ALTERNATIVE header (1722-2016 10.4.5) carries tu at byte
-                  O+1 bit 0, where the common stream header carries tv;
-                  byte O+3 is the CRF `type` field, so the common-header tu
-                  extraction reads a CRF PDU's type LSB and would report
-                  tu=1 on every conformant CRF_AUDIO_SAMPLE PDU.
-                * LATE_TIMESTAMP / EARLY_TIMESTAMP "an AVTP timestamp field
-                  that was in the past" / "too far in the future to
-                  process", applied to the CRF reference timestamp - the
-                  only timestamp a CRF PDU carries, and the one 1722-2016
-                  10.6 says the Listener "can simply compare to the local
-                  gPTP clock". 10.7 sets T_CRF = source + Max Transit Time,
-                  so the delta is nominally POSITIVE and bounded by TTmax;
-                  10.6 says an UNRESERVED CRF stream can deliver a
-                  timestamp already in the past, and Milan 7.3.3 mandates a
-                  Class A reservation - so a past timestamp is exactly the
-                  fault LATE_TIMESTAMP names, and further ahead than
-                  MAXTT_NS_P + EARLY_MARGIN_NS_P is "too far in the future"
-                  (the KL_avtp_rx_monitor pres_ofs + margin shape,
-                  EARLY_MARGIN_NS_P).
-
-                No Table 5.16 bit is dropped: the clause exempts nothing,
-                and every one of the ten now moves off a measured event.
-
-                THE ERA RULE (5.3.8.10, the sentence that closes Table 5.6):
-                "The PAAD-AE shall reset all of these counters to zero each
-                time the Stream Input changes its state from not bound to
-                bound", and expressly NOT the other way - "the PAAD-AE does
-                not reset these counters when the Stream Input changes its
-                state from bound to not bound". en_i IS that bound state
-                (milan_datapath: ACMP sink-1 bind | bench CSR lever), so its
-                RISING edge wipes all ten tallies, the interval seen flags
-                and locked_o. locked_o falls WITHOUT scoring an unlock:
-                MEDIA_LOCKED = MEDIA_UNLOCKED = 0 is Table 5.6's own reading
-                of "not synchronized", and a +1 into a zeroed MEDIA_UNLOCKED
-                would strand the sink at UNLOCKED = LOCKED + 1, which is
-                neither of the two states the clause allows. The FALLING
-                edge resets nothing; while locked it drops locked_o and
-                scores the one unlock a Controller Unbind is, as the AAF
-                inputs do (task #32), so the pair reads MEDIA_LOCKED =
-                MEDIA_UNLOCKED from the unbind on (#653).
-
-                The stream to follow is selected by sid_i/en_i: the
-                processor's ACMP bind of the CRF sink, ORed in
-                milan_datapath with the CSR pair as the bench lever.
-
-  Spec refs   : Milan v1.2 7.3.2-7.3.4, 5.3.8.10 Table 5.6, 5.4.2.25
-                Table 5.16; IEEE 1722-2016 Clause 10 (10.4.3 mr, 10.4.5 tu,
-                10.6/10.7 CRF timestamp placement)
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+ * KL_crf_rx: the CRF Media Clock Input. It measures a talker's media clock from its CRF stream (Milan v1.2
+ * 7.3.2, IEEE 1722-2016 clause 10) and keeps the ten counters of this Stream Input (Milan v1.2 Table 5.16).
+ *
+ * Accepted PDU: one of the followed stream with the Milan profile: CRF_AUDIO_SAMPLE, pull 0, 48 kHz, one
+ * timestamp per PDU, 96 samples from one timestamp to the next. That is one PDU every 2 ms. Any other PDU
+ * with that stream_id is refused and counts as UNSUPPORTED_FORMAT.
+ *
+ * Rate: how much longer or shorter the last 256 PDUs took on the talker's clock than their nominal 512 ms.
+ * A ring holds their timestamps. A break in them (a step, a lost PDU, a change of tu) starts the ring again;
+ * rate_o keeps its last value and rate_valid_o is low until 256 new intervals are in. The lock stays.
+ *
+ * Lock: set by 8 accepted PDUs in sequence, not counting one that shows a gap. 100 ms without an accepted
+ * PDU, or an unbind, clears it and counts one unlock. A refused PDU leaves the lock and restarts the
+ * count of 8.
+ *
+ * Stopped input (stop_i, Milan v1.2 5.3.8.7): PDUs are still judged and counted, but the lock, the timing
+ * point and the restart pulse do not see them.
+ *
+ * Bind: the rising edge of en_i clears the ten counters and the lock (Milan v1.2 5.3.8.10). The falling edge
+ * clears no counter.
+ *
+ * Reasons: docs/design/MEDIA_CLOCK_PATH.md, "The CRF receiver".
+ */
 
 `default_nettype none
 
@@ -275,16 +141,8 @@ module KL_crf_rx #(
 
   wire [63:0] w_crf_ts = {fsh_i[31:0], fsh2_i[63:32]};
 
-  //! ring of accepted ts (the 512 ms frequency-error window) in ONE
-  //! single-port READ_FIRST block RAM - never a multi-read-port LUTRAM
-  //! replica structure (the 0x4B read-port-divergence rule). The only
-  //! access the algorithm needs is read-old + write-new at hidx_r on an
-  //! accepted PDU; same-port READ_FIRST returns the pre-write content, so
-  //! both happen in one well-defined access. Entries keep ts[31:0] only:
-  //! rate_o is a 32-bit truncation and subtraction is congruent mod 2^32,
-  //! so the high half can never influence the result (bit-exact vs 64-bit
-  //! storage for all inputs; the flop-file original was pruned the same
-  //! way by synthesis).
+  //! The ring: one block RAM with one port, which gives out the old entry and takes the new one in the same cycle.
+  //! 32 bits are enough, because rate_o is a difference modulo 2^32.
   (* ram_style = "block" *)
   logic [31:0] ts_hist_r [0:(1<<RATE_LOG2_C)-1];
   logic [31:0] hist_old_r;   //! the timestamp of 256 PDUs ago

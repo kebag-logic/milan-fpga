@@ -4,276 +4,38 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 
-//---------------------------------------------------------------------------//
 /*
-------------------------------------------------------------------------------
-  File        : KL_mmcm_drp_servo.sv
-  Description : Media-clock recovery ACTUATOR - the audio-MMCM servo
-                (Milan v1.2 7.3.4 media clock recovery; the clean-clock
-                rework retired the playback NCO with trim_o = 0 awaiting
-                exactly this block).
-
-                Closes the loop  talker media clock -> our audio MMCM
-                while a stream CLOCK_SOURCE is followed (sel_i: the
-                datapath's decode of the live clock_source_index, #629).
-                The reference is the followed measurement, muxed in the
-                datapath: KL_crf_rx under a CRF source, KL_aaf_clock_meter
-                under an AAF source. Both publish the same units.
-
-                  error   e = local_rate - ref_rate  (both are "gPTP-ns
-                          per 512 ms of media events": the reference
-                          measures the TALKER media clock against gPTP
-                          (KL_crf_rx over its 256-PDU field-timestamp
-                          ring, KL_aaf_clock_meter over its 4.096 s
-                          snapshot ring); this
-                          block measures OUR audio clock against the
-                          same gPTP time over a 2^WIN_LOG2_P-tick local
-                          window, so e > 0  <=>  we run slow).
-                          1 ppm == 512 units. CRF_DELTA (0x744) is NOT a
-                          loop input: it contains the arbitrary
-                          talker+transit phase constant; the wire-truth
-                          loop quantity is the differential rate.
-
-                  PI      u <- clamp(integ + e>>KP_SHIFT_P), with
-                          integ <- integ + e/2^KI_SHIFT_P + phase term,
-                          per window; bounded step (|du| <= SLEW_MAX_P per
-                          window) and bounded authority (|u| <= U_MAX_P).
-                          The integrator keeps IF_C fractional bits, so an
-                          odd error is carried, not floored (#764: the
-                          floor held mean(e) at P(e odd), a steady drift of
-                          up to one unit, 1.95 ns/s, that no term saw).
-
-                  PHASE (#632, #764; Milan v1.2 7.6.1 "frequency and
-                          phase"; IEEE 1722-2016 10.8 Eq. 15 and 4.3.5).
-                          The rate loop alone leaves each engagement at
-                          whatever phase its pull-in ended on. The phase
-                          detector compares the followed stream's CRF
-                          timing points with the domain's own media event
-                          (dom_ev_p_i/dom_ns_i: the instant a frame of the
-                          domain's grid starts at the media interface, one
-                          per clock domain, docs/design/MEDIA_CLOCK_FOLLOWING
-                          .md Phase alignment). Per accepted PDU it takes
-                          d = dom_ns - crf_ts and folds it EXACTLY into
-                          [-Ps/2, Ps/2): Ps = 62500/3 ns is not a whole
-                          number of ns, so the fold works in 1/3 ns units
-                          (3d mod 62500, a restoring divider), the CRF
-                          timestamps lying on whole periods by Eq. 14.
-                          The phase is circular, so each folded sample is
-                          then unwrapped against a tracking reference (the
-                          last counted window's phase, or the era's first
-                          sample until one counts) before it is summed:
-                          samples either side of +/-Ps/2 add as the one
-                          phase they are and never cancel. The window
-                          phase Theta, the sum over the window's nominal
-                          256 PDUs (a shift: a short window only pulls
-                          less, and never counts towards settled; a window
-                          keeps at most 264 samples, so a talker sending
-                          faster than it declares cannot overflow it),
-                          re-folded once into [-Ps/2, Ps/2) so every pull
-                          is the short way, enters the integrator, clamped,
-                          one window late:
-                            integ += (3 * 2^PH_GAIN_LSH_P / 128) / 2 * Theta
-                          which makes the loop type 2 against phase with
-                          the rate error as its damping. At the default the
-                          phase pole is 0.944 per window (tau 17 windows,
-                          8.9 s) and the rate pole 0.70 (tau 2.8 windows,
-                          1.4 s): the phase loop is six times slower than
-                          the rate loop it rides on. The clamp bounds the
-                          phase-driven pull to PH_SLEW_NS_P per window
-                          (0.5 ppm): the integrator settles at e = -pull,
-                          so the phase moves at most that fast, glitch-free
-                          through the fine phase shift below.
-                          The phase term runs only in LOCKED, with the
-                          domain event live, a valid reference history and
-                          ph_en_i. Every other state, an mr toggle of the
-                          followed stream (ref_restart_p_i), a broken
-                          reference history, and a local PHC step (#539)
-                          or policy slew (#545), which move the timescale
-                          the domain event is stamped in, HOLD it: the
-                          term lets go, a correction not yet started is
-                          dropped (a hold on the window's own closing edge
-                          included), the open window is spoiled and the
-                          tracking reference restarts, so only a clean
-                          window re-engages it. A re-acquisition pulls at
-                          most Ps/2, at the bounded slew; a phase at
-                          +/-Ps/2 reads as itself and pulls at that slew,
-                          so it is left within a window or two.
-
-                  step guard (2026-07-23 silicon): a local ptp_now
-                          step/slew (GM reboot -> the active gPTP plane adjusting the
-                          PHC) makes ONE window's local span enormous
-                          while ref_rate_ns_i stays healthy; that single
-                          window used to wind the integrator straight
-                          to the +-200 ppm clamp (trim 0xF380 seen),
-                          where it STAYED until an IDLE bounce. Any
-                          window with |e| > GUARD_THR_C (2^19 = 1024
-                          ppm in the x512 units - legit acquire errors
-                          stay < ~211 ppm = base + authority) is now
-                          DISCARDED like a win_skip window: no PI, no
-                          trim, no lock_cnt change; counted in
-                          status_o[15:10]. DISC_MAX_C consecutive
-                          discards resync win_start like a CRF relock
-                          (PI state kept), so a sustained slew can
-                          never wedge the servo.
-
-                  PHC step guard (#539): that threshold alone let a
-                          locked step of 100 us to 524 us through - the
-                          gPTP plane steps above 100 us once locked
-                          (#387 owner step policy), 100 us is already
-                          195 ppm of one window, and a legitimate error
-                          reaches ~211 ppm, so NO threshold separates
-                          the two. The step is recognised by what it
-                          is instead: ptp_now_i advancing by more than
-                          STEP_DET_NS_C in ONE clk_i cycle (the PHC
-                          adjtime/settime lands in one cycle; a rate
-                          change, a slew included, moves one cycle's
-                          advance by 200 ppm of it at most). The open
-                          window is ABANDONED on the cycle the stepped
-                          sample is staged (no PI, no trim, no lock_cnt
-                          change; counted in status_o[15:10]) and the
-                          next tick re-bases it on post-step time. A
-                          boundary closing on the stepped sample itself
-                          is squashed with it; a micro-sequence already
-                          in flight closed on a pre-step sample and
-                          commits. Every step from 4.1 us up is caught,
-                          either sign; the plane's smallest is 20 us. A
-                          step within 4 us of a whole multiple of 2^32
-                          ns (4.29 s) aliases in the detector's 32 bits
-                          and meets the 1024 ppm guard instead.
-
-                  policy slew (#545): phc_slew_active_i covers the
-                          effective PHC rate, without an expiry timer.
-                          Every overlapping window is counted once at
-                          its boundary and withheld from PI, trim and
-                          lock qualification. A sticky window flag keeps
-                          the partial tail untrusted after deassertion.
-                          Clean windows resume without ACQUIRE. A step
-                          abandons and counts its open window once, even
-                          when that window also overlaps a slew.
-                          Slew discards reset the guard-discard streak,
-                          as #539 step discards do: re-basing needs four
-                          fresh guard trips after the slew. A slew window
-                          is not a valid offset sample.
-
-                  remote history (#546): ref_rate_valid_i qualifies each
-                          window's PI run. Invalid receiver history skips
-                          PI, trim and lock-count updates without changing
-                          lock state; sampling resumes with clean history.
-
-                  actuator (fine, glitch-free): MMCME2 dynamic fine
-                          phase shift, UG472 "Interpolated Fine Phase
-                          Shift in Fixed or Dynamic Mode in the MMCM":
-                          linear steps of 1/(56*F_VCO) per PSEN
-                          operation, PSDONE "always 12 PSCLK cycles"
-                          later, "no maximum phase shift ... wraps
-                          around round-robin" - a sustained step RATE is
-                          therefore a permanent, glitch-free frequency
-                          trim of the live audio clock:
-                              df/f = -step_rate * (1/(56*F_VCO)).
-                          u > 0 (speed up) issues PS DECREMENTS (UG472:
-                          "Each increment ADDS to the phase shift", i.e.
-                          delays the output = slows it while stepping).
-                          Fine PS requires the fractional counters OFF
-                          (UG472: "Fractional divide is not allowed in
-                          either fixed or dynamic interpolated fine
-                          phase-shift mode") - the audio MMCM is integer
-                          (milan_soc.py audio_clock_plan: O=43 or 44).
-
-                  actuator (coarse, DRP): an XAPP888-conformant DRP
-                          engine against the documented MMCME2 register
-                          map (addresses/fields cited at the localparams
-                          below). On every servo activation it READ-
-                          verifies the CLKOUT0 divider registers against
-                          the expected configuration (reads are
-                          non-intrusive; XAPP888 requires reset only
-                          "during dynamic reconfiguration"), and - only
-                          when auto_repair_i is set and the readback
-                          mismatches - REPROGRAMS them with the full
-                          documented safe sequence:
-                            1. quiesce the fine-PS runner (XAPP888:
-                               "Fine-phase shifting is not allowed for
-                               the initial configuration or during
-                               reconfiguration");
-                            2. assert MMCM reset (XAPP888: "must be held
-                               in reset during dynamic reconfiguration");
-                            3. write PowerReg 0x28 = 0xFFFF (XAPP888
-                               Table 14: "must all be set High when
-                               performing DRP");
-                            4. read-modify-write each ClkReg through the
-                               DEN/DWE/DRDY handshake, preserving the
-                               RESERVED bits (XAPP888 reference design:
-                               "reads the previous value, masks the bits
-                               that need to be changed");
-                            5. release reset and wait for LOCKED.
-                          The relock is a bounded audio-clock outage. It
-                          never fires on a matching live clock, nor while
-                          auto_repair_i = 0, the default.
-
-                WHY NOT DRP-only (the honest granularity math): the
-                fractional divide fields (ClkReg2 FRAC[14:12], XAPP888
-                Table 2/7) have 1/8 resolution (UG472: "resolution of
-                the fractional divide is 1/8"), i.e. >= (1/8)/64 =
-                1953 ppm per LSB on CLKFBOUT and (1/8)/43 = 2907 ppm on
-                CLKOUT0 - three orders of magnitude too coarse for a
-                +-100 ppm/sub-ppm media servo, and every change costs a
-                reset+relock outage. So DRP only checks and repairs the
-                divider.
-
-                phase_o: [19:0] the last window's signed phase in 1/3 ns
-                (Ps = 62500), [20] engaged (the term will act on it), [21]
-                settled (the window phase and every sample of the window
-                inside +/-5 % of Ps, the 10.8 bound, for PH_SETTLE_WIN_P
-                full windows running), [22] that window was
-                valid, [31:23] its samples (at most 264). The settled flag
-                is also status_o[9] (A_MCSRV_STAT); the word itself reaches
-                no CSR.
-
-                States (status_o[2:0]): IDLE (no stream source followed:
-                no DRP access, no PS steps, u = 0), VERIFY, REPAIR,
-                ACQUIRE, LOCKED (|e| < LOCK_THR_P for LOCK_WIN_P windows),
-                HOLDOVER (reference unlocked: u frozen, stepping continues
-                at the held rate), FAULT (repair relock timeout). A switch
-                between two followed sources keeps sel_i high and presents
-                the reference unlocked for one cycle (the datapath's W2),
-                so it passes HOLDOVER into ACQUIRE with the trim kept.
-
-                PI micro-sequence: one combinational step per window
-                missed timing, so the PI runs as 7 cycles, one arithmetic
-                step each:
-                  T0  boundary tick: 64-bit span sub, crf_rate snapshot
-                  S1  64-bit - NOM_WIN_NS_P, <<< NORM_SHIFT_P
-                  S2  ECLAMP clamp (compares + mux)
-                  S3  e = locerr - rate (32-bit sub) -> ew_r
-                  S4  integ + e>>KI (32-bit add) | lock-threshold cmp
-                  S5  integrator clamp | + e>>KP (32-bit add)
-                  S6  output clamp | - u_cmd (32-bit sub)
-                  S7  slew select + writeback (u_cmd, integ, lock_cnt)
-                The u*GAIN_NUM_P product feeding the PS accumulator is
-                registered in its own stage (u_gain_r; u_cmd_r changes
-                >= 1 tick before the next accumulate). The sequence
-                aborts if the servo leaves the active states (IDLE then
-                clears u/integ anyway).
-
-                Clock domains: clk_i (datapath; also the DRP DCLK -
-                DS181 FDCK max 200 MHz), clk_audio_i (tick divider
-                only), ps_clk_i (PS runner; DS181 MMCM_FMAX_PSCLK 450
-                MHz at -1 - the SoC feeds the 200 MHz idelay clock so
-                the sustained-slew ceiling PSCLK/13 * step covers
-                (10.6 + 100) ppm with >2x margin). Batches cross
-                clk_i -> ps_clk_i through the library cdc_handshake.
-
-  Spec refs   : Milan v1.2 7.3.2-7.3.4, 7.6.1; IEEE 1722-2016 Clause 10
-                (10.7 Eq. 14, 10.8 Eq. 15), 4.3.5;
-                Xilinx UG472 (v1.13) ch.3 "Interpolated Fine Phase Shift
-                / Dynamic Phase Shift Interface in the MMCM",
-                "Frequency Synthesis Using Fractional Divide";
-                Xilinx XAPP888 (v1.8) Tables 1-15 (DRP register map);
-                Xilinx DS181 (v1.27) MMCM switching characteristics.
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+ * KL_mmcm_drp_servo: steers the audio clock so that it follows a talker's media clock (Milan v1.2 7.3.4, 7.6.1).
+ *
+ * Rate loop: every 512 ms it measures how much gPTP time 512 ticks of the audio clock took. The error is this
+ * minus the same measure of the followed stream (ref_rate_ns_i); 512 units are 1 ppm, positive means that the
+ * audio clock is slow. A PI controller makes the trim u from it; positive u makes the clock faster.
+ *
+ * Phase term: under a CRF source it also moves the clock domain's media events onto the talker's timing points
+ * (IEEE 1722-2016 10.8). It works in LOCKED only. ph_hold_w has the cases that stop it.
+ *
+ * Actuator: the fine phase shift of the MMCM. One step moves the output by 1/(56*F_VCO), about 17 ps. A steady
+ * row of steps is a steady change of frequency, without a glitch.
+ *
+ * Discarded window: no correction, trim and lock stay, and status_o[15:10] counts it. The causes are a step of
+ * gPTP time (#539), a slew of it (#545), and an error above 1024 ppm. A window without a valid reference rate
+ * changes nothing either and is not counted (#546).
+ *
+ * Divider check: on each start the servo reads the CLKOUT0 divider registers of the MMCM and compares them with
+ * those of a division by CLKOUT0_DIV_P. It writes them only with auto_repair_i, while it holds the MMCM in reset.
+ * The audio clock then stops.
+ *
+ * States, status_o[2:0]:
+ *   IDLE      no stream is followed; the trim is 0
+ *   VERIFY    reads the divider             REPAIR    writes it
+ *   ACQUIRE   steers                        LOCKED    LOCK_WIN_P windows with an error below LOCK_THR_P
+ *   HOLDOVER  the reference lost its lock; the trim stays as it is
+ *   FAULT     the MMCM did not lock again after a repair
+ *
+ * Clocks: clk_i for everything, with the divider port; clk_audio_i only for its ticks; ps_clk_i for the steps.
+ *
+ * Reasons: docs/design/MEDIA_CLOCK_PATH.md, "The servo", and MEDIA_CLOCK_FOLLOWING.md, "Phase alignment".
+ */
 
 `default_nettype none
 

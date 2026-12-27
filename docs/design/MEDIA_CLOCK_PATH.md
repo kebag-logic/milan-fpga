@@ -104,7 +104,7 @@ When the receiver's lock falls, the servo goes to HOLDOVER and keeps the trim. W
 
 The MMCM can shift its output while it runs, one step at a time. A step is 1/56 of a VCO period. A constant row of steps is a constant change of frequency, without a glitch and without a limit to the sum (UG472).
 
-| | Default clock plan | Plan of the TDM16 and TDM32 builds |
+| | Default clock plan | Plan of a build whose TDM clock is not 24.576 MHz |
 |---|---|---|
 | VCO | 1,056.76 MHz | 1,081.34 MHz |
 | CLKOUT0 divider | 43 | 44 |
@@ -116,11 +116,13 @@ The divider port (DRP) cannot do this work. Its finest step is 1/8 of a divider:
 
 ### The divider check
 
-On each start the servo reads both registers of CLKOUT0 and compares them with `CFG_C0R*_P`. The result is only reported, in `MCSRV_STAT`, unless `MCSRV_CTRL` allows a repair. That bit is 0 after reset.
+On each start the servo reads both registers of CLKOUT0 and compares them with the values for a division by `CLKOUT0_DIV_P`. The result is only reported, in `MCSRV_STAT`, unless `MCSRV_CTRL` allows a repair. That bit is 0 after reset.
 
 A repair keeps the order of XAPP888: stop the phase steps, hold the reset, open PowerReg, read and write each register with its reserved bits, release the reset, wait for the lock.
 
-**The expected value fits the default clock plan only.** `milan_datapath` does not set `CFG_C0R*_P`, so on a TDM16 or TDM32 build the check always reports a mismatch. A repair there would write 43 instead of 44 and make the audio clock 2.3 % fast. Do not set the bit on a TDM16 or TDM32 build (#1192).
+**The builder passes the division.** The parameter goes from the builder through `AUDIO_MMCM_DIV_P` of `milan_datapath` to the servo: 43 by default, 44 for the other plan. The servo derives both register values and its gain from it (#1192).
+
+**Do not set the repair bit on any build yet.** First a board has to read `MCSRV_STAT` with bit 3, verified, set and bit 4, mismatch, clear. A repair also runs on when the source is deselected in the middle of it (#1198).
 
 ## The sample grid
 
@@ -158,7 +160,7 @@ When the previous PDU still waits for the MAC, the timing point is left out. The
 ## How to modify
 
 - **Another cause for a break** goes into `rate_break_w` of the receiver. Give it a planted defect in `tb/verilator/crf_rx/mutants.py`.
-- **Another clock plan** changes `GAIN_NUM_P` and `CFG_C0R*_P` of the servo. The gain is 56 times the VCO in GHz, times the tick in ms: 59 for the default plan. The TDM16 and TDM32 builds would need 60.6; with 59 their loop is 2.6 % weaker.
+- **Another clock plan** changes `CLKOUT0_DIV_P` of the servo, through the builder. The gain follows: 56 steps per VCO period, times the VCO periods in a tick, divided by a million and rounded. This is 59 for a division by 43 and 61 for 44.
 - **Another sample rate** touches all four: the profile in the receiver and the talker, `FS_HZ_P` in the servo and the grid, and the reduction factor 16,000, which must divide the rate.
 - **Another clock for the datapath** changes the largest trim of the grid. The module derives it.
 

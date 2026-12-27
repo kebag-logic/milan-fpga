@@ -4,135 +4,32 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_tdm_render_master.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-09-14
-  Description : TDM MASTER audio-render front-end - the OUTPUT half of the
-                master bus KL_tdm_capture_master already owns (issue #447).
-                The mapping fabric writes SLOTS_P per-slot 24-bit samples into
-                a bank on clk_i; a whole-frame gray-pointer CDC carries each
-                committed frame into clk_tdm_i, where the serializer shifts it
-                onto tdm_dout_o MSB first, 24-in-SLOT_BITS_P left justified.
-
-                THE ONE DESIGN DECISION. This module does NOT generate bus
-                timing. There is exactly one TDM bus - bclk and fsync are
-                shared pins - so a second free-running frame divider on the
-                render side would be a protocol defect on real hardware even
-                when both divide the same clock, because nothing constrains
-                their relative frame phase. KL_tdm_capture_master stays the
-                sole timing owner and exports bclk_rise_o / bclk_fall_o /
-                frame_pos_o; this module runs in the SAME clk_tdm_i and
-                consumes those enables. That is also why it is a SIBLING of
-                KL_tdm_render rather than a role parameter on it: the slave
-                genuinely clocks on `posedge tdm_bclk_i` and a master cannot,
-                without synthesising a clock net in fabric. The clean-clock
-                discipline (KL_aaf_capture_i2s 07-18 lineage) holds: bclk is a
-                SIGNAL with a rising-edge ENABLE, never a clock.
-
-                THE PIN-LEVEL EDGE CONTRACT. Write E(p) for the bclk pin rise
-                produced at the end of the bclk_rise_i cycle whose pre-edge
-                frame_pos_i is p, and "bit period p" for the interval in which
-                frame_pos_i == p. Data starts in bit period 1, so slot k bit b
-                occupies bit period 1 + SLOT_BITS_P*k + b. The timing owner's
-                fsync is a one-bclk pulse CENTRED on E(0) (issue #452): it goes
-                high at the fall inside bit period 0 and low at the fall inside
-                bit period 1, so an external receiver sampling on the rise
-                reads it high at E(0) and at no other rise, and samples slot
-                0's MSB at E(1) - ONE bclk rise later, which is a one-bit data
-                delay (dsp_a, a McASP at RDATDLY = 1). That is the phase the
-                in-tree external codec model of this same master bus presents
-                to the capture direction, so both directions read one bus the
-                same way. THIS module's schedule did not move with that pulse:
-                it is framed by frame_pos_i, never by the fsync pin.
-                Concretely, on the bclk_rise_i cycle with pre-edge
-                position p this module latches the bit for bit period p + 1 -
-                slot p / SLOT_BITS_P, bit p % SLOT_BITS_P - and registers it
-                onto tdm_dout_o on the following bclk_fall_i cycle, which lies
-                inside bit period p + 1 and gives the receiver half a bit
-                period of setup.
-
-                THE RENDER EPOCH (reset, clock stoppage and bind loss). Both
-                FIFO sides reset SYNCHRONOUSLY to their own clock, so a reset
-                asserted and released entirely while clk_tdm_i is stopped
-                would reset one pointer and leave the other, the active frame
-                and the prefetched frame from the old run. A pulse cannot be
-                seen by a clock that is not running, so the epoch protocol is
-                four-phase over RETAINED LEVELS and each side waits for the
-                other:
-
-                  epoch_req_r (clk_i,     reset 1) the producer demands a
-                                                   common epoch
-                  ser_flush_r (clk_tdm_i, reset 1) the serial side is flushed
-                                                   and its FIFO read side is
-                                                   held in reset
-                  ser_ack_r   (clk_tdm_i, reset 0) the serial side has
-                                                   acknowledged a request
-                  ser_rst_r   (clk_tdm_i, reset 1) the serial side has reset
-                                                   and has not seen a request
-                                                   since
-                  commit_en_r (clk_i,     reset 0) commits and FIFO writes are
-                                                   permitted
-
-                A serial-domain reset shows as ser_rst_r, which the producer
-                answers with a request, so there is no state in which one side
-                waits for a round trip the other never started. The FIFO reset
-                ports are driven from the epoch (wrst_n = rst_n &&
-                !epoch_req_r, rrst_n = srst && !ser_flush_r) so both pointers
-                are proven zero before any commit is admitted.
-
-                TWO LEVELS CROSS, AND NO DECISION RECONVERGES THEM. ser_rst_r
-                is a level of its OWN rather than flush AND NOT ack rebuilt in
-                the destination: ser_flush_r and ser_ack_r clear on the SAME
-                clk_tdm_i edge at a reopen, so a destination that rebuilt the
-                reset condition from two independently synchronised copies of
-                them would see "flushed, never acknowledged" for one clk_i
-                cycle whenever the ack copy arrived first, and would re-request
-                at every reopen. The two levels that DO cross - ser_rst_r and
-                ser_ack_r - change together at exactly one instant, the
-                acknowledgement (rst falls as ack rises), and every producer
-                decision below is insensitive to the order they arrive in:
-                each term needs either ack alone, or rst high WITH ack low,
-                which is the state BEFORE that instant and is left by both
-                skewed orders ((1,1) and (0,0)) rather than entered by one.
-                The reopen moves ONE crossed level, the acknowledgement.
-
-                HARD RESET AND GRACEFUL FLUSH ARE DIFFERENT. A hard serial
-                reset clears the serializer state where it stands: it INTERRUPTS
-                the frame in flight and that serial interval is invalid, which
-                is the existing timing owner's behavior preserved. A GRACEFUL
-                flush (a bind-loss or reset-release epoch while clk_tdm_i keeps
-                running) zeroes active_r at FRAME STARTS only, so the frame in
-                flight completes WHOLE and every frame after it is digital
-                silence until the epoch reopens.
-
-                SURPLUS IS DROP-OLDEST, COUNTED. The producer commits one frame
-                per media tick; the serializer consumes one per frame start,
-                and on the shipping divider plan the producer leads by
-                -10.64 ppm. KL_tdm_render drops the NEWEST commit when its CDC
-                is full, which lets the FIFO fill and ratchets the
-                commit-to-pin delay upward. This module keeps prefetching while
-                the CDC is non-empty, so next_r always holds the freshest
-                committed frame, the CDC stays near empty and the delay stays
-                bounded; every overwritten frame is ONE counted skip. A skip is
-                counted when the frame is overwritten, which is BEFORE the
-                decoded frame that exposes the ordinal jump, so a consumer
-                reconciling counts against decoded frames must allow a counted
-                skip to remain pending until the adoption it affects is
-                observed.
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! TDM MASTER serializer (item-4 front-end family, OUTPUT side): a clk_i slot
-//! bank -> packed-frame gray-pointer CDC -> active/next double buffer ->
-//! MSB-first 24-in-SLOT_BITS_P TDM frame on tdm_dout_o, scheduled entirely
-//! from the capture master's exported bit-clock enables and frame position.
-//! Four-phase retained-level render epoch over reset, clock stoppage and bind
-//! loss; drop-oldest surplus; gray-coded counter export.
+ * KL_tdm_render_master: sends the rendered samples on the TDM bus, MSB first, when this device drives bclk and
+ * fsync (#447).
+ *
+ * Timing: KL_tdm_capture_master owns the one bclk and the one fsync of the bus. This module runs in the same
+ * clock and uses its enables and its frame position. bclk is a signal here, never a clock.
+ *
+ * Bit schedule: bit b of slot k is on the pin in bit period 1 + SLOT_BITS_P * k + b. On the rise with frame
+ * position p the bit for period p + 1 is chosen, and it goes out on the fall after it. A receiver samples it on
+ * the next rise, half a bit period later. It sees fsync high one rise before the MSB of slot 0.
+ *
+ * Path: slot bank -> FIFO of whole frames -> next frame -> active frame -> pin.
+ *   a newer frame is there     the older waiting one is dropped     skips_o
+ *   no new frame               the last one is sent again           underruns_o
+ *   the FIFO is full           the commit is dropped                overruns_o
+ *
+ * Epoch: after a reset or a bind loss both sides of the FIFO start again together. clk_tdm_i can stand still, so
+ * levels cross between the clocks, not pulses, and each side waits for the other:
+ *   epoch_req_r   clk_i       a new epoch is asked for
+ *   ser_flush_r   clk_tdm_i   this side is flushed, the FIFO's read side is in reset
+ *   ser_ack_r     clk_tdm_i   the request is seen
+ *   ser_rst_r     clk_tdm_i   this side was reset and has seen no request since
+ *   commit_en_r   clk_i       frames may be written
+ * A bind loss lets the frame on the wire end, then sends silence. A reset cuts the frame.
+ *
+ * Reasons: docs/CHANNEL_MAP_64.md, "The TDM render lane on a master bus".
+ */
 
 `default_nettype none
 

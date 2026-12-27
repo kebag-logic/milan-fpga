@@ -4,129 +4,28 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 
-//---------------------------------------------------------------------------//
 /*
-------------------------------------------------------------------------------
-  File        : KL_crf_tx.sv
-  Description : Milan CRF Media Clock Output engine (talker half).
-
-                Emits the Avnu Pro Audio CRF Media Clock Stream (Milan v1.2
-                7.3.1 / IEEE 1722-2016 Clause 10): subtype 4, type
-                CRF_AUDIO_SAMPLE (1), pull 0, base_frequency 48000,
-                crf_data_length 8 (one 64-bit timestamp per PDU),
-                timestamp_interval 96 => one PDU per 96 media-clock events
-                = 500 PDUs/s.
-
-                The timestamp grid is the REAL media clock, PHASED: the
-                clock domain's own media event (KL_media_domain_event, #632)
-                marks each frame of the domain's grid with the instant it
-                started at the media interface, and every 96th one is a CRF
-                timing point stamped with that instant. The stream therefore
-                carries the actual audio-MMCM rate as seen by the PHC - a
-                listener's KL_crf_rx measures the true media-clock/gPTP
-                ratio, not a synthetic 2 ms accumulator - AND the grid's
-                phase. This replaced a free /512 /96 divider of clk_audio_i
-                whose phase against the frame grid was whatever reset left
-                (#764 measured the DUT's AAF stream 0.46 Ps away from this
-                output): the AAF talkers stamp the same events, so both
-                outputs of the one clock domain stamp one grid's instants
-                (IEEE 1722-2016 4.3.5), each plus its own offset (this one
-                in whole periods, an AAF talker's as set, #632), and the
-                servo's phase term holds them on the followed stream's
-                timing points (10.8).
-
-                Milan applies the stream PRESENTATION TIME OFFSET to CRF
-                timestamps exactly as it does to media streams (USER
-                2026-07-20; Milan 7.3.2 profiles [AVTP Clause 10]): each
-                emitted timestamp = event gPTP time + the Max Transit Time
-                offset, so the listener steers its 48 kHz recovery clock
-                against future-dated targets in the same ts_delta regime as
-                AAF (with TC_P, Equation 14's TC as well, #773). transit_ns_i
-                is the SAME offset source as the AAF framer
-                (SET_STREAM_INFO MSRP_ACC_LAT / MTT 0x4C-0x4D; reset 2 ms) -
-                but unlike AAF it is not stamped raw: 10.7 Equation 14 rounds
-                it UP to a whole number of media clock periods first (see the
-                Equation 14 block below).
-
-                An event that lands while the previous frame still waits on
-                the AXIS master is skipped whole: the NEXT emitted PDU still
-                carries a real event time, so the receiver's rate window
-                (ts-field derived) stays truthful; only the PDU cadence
-                stretches. sequence_num increments per EMITTED PDU (no rx
-                seq_err on a skip).
-
-                THE mr BIT (IEEE 1722-2016 10.4.3). mr is a LEVEL a CRF
-                Talker toggles when the source of the media clock providing
-                the samples changes, and it "shall remain in its new state
-                for a minimum of eight (8) CRF AVTPDUs for a given continuous
-                stream". Neither the toggle policy nor the hold lives here:
-                one engine (KL_media_clock_restart) owns the whole 4.4.4.3 /
-                10.4.3 family for every Stream Output this device has, CRF
-                included, because every restart of the media clock must
-                reach every stream while the hold, and whether a restart is
-                still pending, is per stream (#387). This module's contract
-                is only the two halves that are wire facts: mr_i is stamped
-                into the alternative header, latched at launch so a level change
-                cannot splice a frame, and mr_last_o reports the level the
-                last COMPLETED PDU carried, which is the only thing the
-                eight-PDU hold may count (2026-08-08, gh #62 H2b).
-
-                SR CLASS A TAGGING (vlan_en_i, 2026-07-28). The frame has
-                TWO shapes, both exactly 60 octets before the FCS (the
-                802.3 minimum, 64 on the wire) and both 8 AXIS beats - the
-                tag replaces pad, it does not resize the frame:
-
-                  vlan_en_i = 0  DA SA | 22F0 | CRF AVTPDU(28) | pad(18)
-                  vlan_en_i = 1  DA SA | 8100 TCI | 22F0 | AVTPDU(28) | pad(14)
-
-                The tagged shape is the 802.1Q C-TAG: TPID 0x8100 then the
-                TCI {PCP[15:13], DEI[12], VID[11:0]}, with PCP = the SR
-                class A priority (3) and VID = the SR VID that the MSRP
-                Talker Advertise for this same stream declares in its
-                DataFrameParameters - one wire feeds both, so the
-                declaration and the frame can never disagree.
-
-                *** vlan_en_i IS NOT A FREE SWITCH - AND THE OLD REASON
-                GIVEN HERE WAS WRONG. *** This header used to say "an
-                SR-tagged unregistered stream is pruned to zero ports by an
-                AVB bridge". The bench measured the opposite and the repo
-                already records it (docs/limitations/TROUBLESHOOTING.md,
-                "Related bench fact worth knowing before blaming the
-                board"): "An unregistered VLAN-2 stream DMAC is FLOODED by
-                the bridge - a stream nobody registered still reaches every
-                port at full rate, while a REGISTERED but listener-less
-                stream is pruned." That is 802.1Q behaving as specified:
-                pruning is what an MSRP registration BUYS (35.1.2 - a
-                declared stream is forwarded only toward registered
-                Listeners); with no registration the DMAC is just ordinary
-                multicast and floods.
-
-                So the real hazard of tagging alone is not disappearance,
-                it is that the stream is moved INTO the reserved SR VLAN
-                while still holding no reservation - unshaped, unaccounted,
-                and now competing with real class A traffic - and it still
-                floods, just to the SR VLAN's member ports. The reservation
-                is what stops the flood; the tag is what makes the
-                reservation apply to these frames. NEITHER HALF WORKS
-                ALONE, so vlan_en_i must be derived FROM the declaration.
-                milan_datapath ties it to the CRF stream's provisioned
-                lwSRP talker row (crft_class_a_w), which makes the
-                tagged-but-undeclared state unreachable rather than merely
-                discouraged; the untagged shape stays the reset behaviour.
-
-                vlan_en_i is LATCHED at frame launch beside ts_r/tu_r/mr_r: a
-                mid-frame layout change would emit a spliced frame.
-
-  Spec refs   : Milan v1.2 7.3.1; IEEE 1722-2016 Clause 10 (10.4.3 mr,
-                10.4.5 tu, 10.7 Equation 14 + PICS Table F.16 CRF-3/5/19,
-                10.8 Equation 15), 4.3.5;
-                IEEE 802.1Q C-TAG format + PCP encoding; SR class A
-                priority (default PCP 3)
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+ * KL_crf_tx: the CRF Media Clock Output. It sends this device's media clock as a CRF stream (Milan v1.2 7.3.1,
+ * IEEE 1722-2016 clause 10): one timestamp per PDU, 500 PDUs per second.
+ *
+ * Timing point: every 96th media event of the clock domain (KL_media_domain_event). The timestamp starts from
+ * the event's own time, so a listener measures the real audio clock. The AAF talkers use the same events, so
+ * all outputs are on one grid (IEEE 1722-2016 4.3.5).
+ *
+ * Timestamp (IEEE 1722-2016 10.7, Equation 14): the event's time, plus the transit time in whole media clock
+ * periods, plus T_C, the time the PDU needs from the event to the MAC (TC_P).
+ *
+ * Skipped timing point: when the last PDU has not left yet, the whole PDU is left out. The next one has its
+ * own true time and the next sequence number.
+ *
+ * Frame: 60 octets without FCS, 8 beats, in two shapes. The VLAN tag takes its 4 octets from the padding:
+ *   vlan_en_i = 0   DA SA | 22F0 | PDU (28) | padding (18)
+ *   vlan_en_i = 1   DA SA | 8100 TCI | 22F0 | PDU (28) | padding (14)
+ *
+ * Timestamp, tu, mr and tag are taken at the timing point, so no frame mixes two states.
+ *
+ * Reasons: docs/design/MEDIA_CLOCK_PATH.md, "The CRF talker".
+ */
 
 `default_nettype none
 
