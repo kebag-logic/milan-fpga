@@ -1196,6 +1196,37 @@ Firmware loss alone can heal; producer abandonment keeps revocation until reset.
 The JEDEC cause still has no reporter:
 the writer performs no identity check.
 
+**In the split build** the firmware's store is both the writer and the
+producer, so it composes the bits from its own status (#1197):
+
+- `nvm_backed` is 1 while its writer runs and no change was abandoned. A writer
+  held by a slot that could not be read at boot, or absent because the record
+  set was refused, reads 0.
+- `nvm_dirty` is 1 from the end of the loop pass that accepted the change until
+  the verified save that holds it.
+- `nvm_pend` is 1 and `nvm_img_valid` 0 only when the record set was refused.
+  In every other state the store holds the image it offered, a slot's or the
+  blank one, so `nvm_img_valid` 1 does not say that a slot was accepted.
+- Both slots refused, one of them because it could not be read, is a blank
+  restore with `restore_fail` 1, as a blind walk's: the saved state may be in
+  that slot.
+- A failed save with attempts left reads `(1,1,1)`, the recovering row of
+  section 9.3: the next attempt follows by itself. The all-fabric build reads
+  0 on `nvm_backed` until its next heartbeat; the split has no heartbeat.
+- The third failure abandons the change and raises `nvm_alarm`, a loss level
+  until reset: `nvm_backed` 0 and `nvm_stale` 1, also after a later good save.
+  Saving goes on after it, but a REBOOT no longer waits for an open save, as
+  in the all-fabric build, so a change accepted shortly before it can be lost.
+  The word says so: `nvm_dirty` 1 beside `nvm_backed` 0. From that REBOOT on the
+  store takes no step, so no erase it starts can meet the reload
+  ([REBOOT_RESET.md, section 4](REBOOT_RESET.md#4-a-journal-write-in-progress)).
+- When the record set is refused and the entity model is unproven as well, the
+  status names the model: `nvm_pend` reads 0 and `nvm_img_valid` 1 beside
+  CLOSED.
+- A boot that stops before AECP, at a mailbox of another contract or a refused
+  SRP, publishes no status: every bit reads 0, so nothing is called restored or
+  saved. The console names the step.
+
 **`nvm_stale` sets** whenever `nvm_backed` falls after having been 1 at any
 point since reset. It is not set by a build that never had a writer: that is
 the `(0,\*,0)` "never backed" state, which is a different and honest thing.

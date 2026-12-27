@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -63,6 +64,8 @@ from twin_decode import Capture, Sent, aecp, describe, recipient, role
 import twin_grades
 import twin_mrp
 from twin_plants import CAPTURE_PLANTS
+
+CTRL_LOOP_H = Path(__file__).resolve().parents[3] / "sw/firmware/ctrl/loop/ctrl_loop.h"
 
 #: a periodic frame's latest next departure, for the tail rule: ADP's advertise period and largest
 #: delay (Milan v1.2 Table 5.50), MAAP's announce interval and its variation (IEEE 1722-2016 Table B.8),
@@ -77,6 +80,10 @@ CONTROLLER_AVAILABLE_TIMEOUT_MS = 250
 #: a tail rule: (its name in a note, whether it excuses an unpaired run at the end, given the run, its own
 #: half's whole sequence, the other half's and the name of the half that sent the run)
 TailRule = tuple[str, Callable[[list[Sent], list[Sent], list[Sent], str], bool]]
+
+#: the firmware's JoinTime in ms: the split's second MSRP message leaves at it, its second MVRP message one
+#: timer tick (1 cs) later
+JOIN_MS = 10 * int(re.search(r"^#define CTRL_LOOP_JOIN_CS (\d+)u", CTRL_LOOP_H.read_text(), re.M).group(1))
 
 #: each plant's words, which its refusal against the all-fabric capture must carry
 PLANT_WORDS = {
@@ -101,7 +108,7 @@ PLANT_WORDS = {
     "controller-available-destination": "AECP command CONTROLLER_AVAILABLE to the second controller",
     "controller-available-type": "[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to "
                                  "the second controller",
-    "table-10-3": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 190 is not an Applicant's message: "
+    "table-10-3": f"[MRP] split MSRP Domain value 06030002: JoinMt at ms {JOIN_MS} is not an Applicant's message: "
                   "from AN, Table 10-3's tx! sends New",
     "received-join": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: "
                      "from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or "
@@ -115,8 +122,8 @@ PLANT_WORDS = {
     "talker-failed-back": "MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise "
                           "stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the "
                           "split's [{Talker Failed stream_id 024b4c4b4c010000; Domain value 06030002} x1",
-    "mvrp-join-in": "[MRP] split MVRP VID 0002: JoinIn at ms 200 is not an Applicant's message: from AA, Table "
-                    "10-3's tx! sends JoinMt",
+    "mvrp-join-in": f"[MRP] split MVRP VID 0002: JoinIn at ms {JOIN_MS + 10} is not an Applicant's message: from AA, "
+                    "Table 10-3's tx! sends JoinMt",
     "mvrp-received-join": "[MRP] split MVRP VID 0002: JoinMt at ms 31010 is not an Applicant's message: from AA with "
                           "the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing",
 }

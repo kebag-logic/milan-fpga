@@ -1,25 +1,70 @@
+--- a/pkg/common/git/git.go
++++ b/pkg/common/git/git.go
+@@ -28,7 +28,7 @@
+ 	githubHTTPRegex     = regexp.MustCompile(`^https?://.*github.com.*/(.+)/(.+?)(?:.git)?$`)
+ 	githubSSHRegex      = regexp.MustCompile(`github.com[:/](.+)/(.+?)(?:.git)?$`)
+ 
+-	cloneLock sync.Mutex
++	cloneLock sync.RWMutex
+ 
+ 	ErrShortRef = errors.New("short SHA references are not supported")
+ 	ErrNoRepo   = errors.New("unable to find git repo")
+@@ -294,6 +294,18 @@
+ 	return fetchOptions, pullOptions
+ }
+ 
++// NewCloneReadExecutor runs an executor that reads a directory which
++// NewGitCloneExecutor checks out. No checkout runs meanwhile, in any directory,
++// since each one writes its repository's index again even when nothing changed.
++// Several readers run at once.
++func NewCloneReadExecutor(read common.Executor) common.Executor {
++	return func(ctx context.Context) error {
++		cloneLock.RLock()
++		defer cloneLock.RUnlock()
++		return read(ctx)
++	}
++}
++
+ // NewGitCloneExecutor creates an executor to clone git repos
+ //
+ //nolint:gocyclo
 --- a/pkg/runner/action.go
 +++ b/pkg/runner/action.go
-@@ -13,6 +13,7 @@
- 	"regexp"
- 	"runtime"
- 	"strings"
-+	"syscall"
- 
+@@ -17,6 +17,7 @@
  	"github.com/kballard/go-shellquote"
  
-@@ -229,15 +230,17 @@
- // files in .gitignore are not copied in a Docker container
- // this causes issues with actions that ignore other important resources
- // such as `node_modules` for example
-+//
-+// Parallel jobs that use one remote action share its directory and remove the
-+// same file at once, so the file is unlinked without a prior existence check
-+// and a file another job already removed counts as removed. It is unlinked,
-+// not removed with os.Remove, which would rmdir an empty directory of that
-+// name: a directory, or any other error, still fails the step.
- func removeGitIgnore(ctx context.Context, directory string) error {
- 	gitIgnorePath := path.Join(directory, ".gitignore")
+ 	"github.com/nektos/act/pkg/common"
++	"github.com/nektos/act/pkg/common/git"
+ 	"github.com/nektos/act/pkg/container"
+ 	"github.com/nektos/act/pkg/model"
+ )
+@@ -143,11 +144,11 @@
+ 		return rc.JobContainer.CopyTarStream(ctx, containerActionDirCopy, ta)
+ 	}
+ 
+-	if err := removeGitIgnore(ctx, actionDir); err != nil {
+-		return err
+-	}
+-
+-	return rc.JobContainer.CopyDir(containerActionDirCopy, actionDir+"/", rc.Config.UseGitIgnore)(ctx)
++	// Files an action's .gitignore names, such as `node_modules`, belong to the
++	// action and are copied too (https://github.com/nektos/act/issues/228).
++	// Parallel jobs share actionDir, so the copy leaves out the ignore rules
++	// instead of removing the file, and it never reads during a checkout.
++	return git.NewCloneReadExecutor(rc.JobContainer.CopyDir(containerActionDirCopy, actionDir+"/", false))(ctx)
+ }
+ 
+ func runActionImpl(step actionStep, actionDir string, remoteAction *remoteAction) common.Executor {
+@@ -225,23 +226,6 @@
+ 	return nil
+ }
+ 
+-// https://github.com/nektos/act/issues/228#issuecomment-629709055
+-// files in .gitignore are not copied in a Docker container
+-// this causes issues with actions that ignore other important resources
+-// such as `node_modules` for example
+-func removeGitIgnore(ctx context.Context, directory string) error {
+-	gitIgnorePath := path.Join(directory, ".gitignore")
 -	if _, err := os.Stat(gitIgnorePath); err == nil {
 -		// .gitignore exists
 -		common.Logger(ctx).Debugf("Removing %s before docker cp", gitIgnorePath)
@@ -27,9 +72,10 @@
 -		if err != nil {
 -			return err
 -		}
-+	common.Logger(ctx).Debugf("Removing %s before docker cp", gitIgnorePath)
-+	if err := syscall.Unlink(gitIgnorePath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-+		return &fs.PathError{Op: "unlink", Path: gitIgnorePath, Err: err}
- 	}
- 	return nil
- }
+-	}
+-	return nil
+-}
+-
+ // TODO: break out parts of function to reduce complexicity
+ //
+ //nolint:gocyclo

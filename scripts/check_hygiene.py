@@ -37,7 +37,7 @@ it is that repository's to fix.
 WHY THE LINE-LENGTH CHECK IS REJECTED, on the record. It is the highest-volume
 candidate and it fights two deliberate house rules. `$error` takes later
 arguments as VALUES, so an elaboration message MUST be one string literal -
-hdl/milan/milan_datapath.sv:808 and hdl/ieee8021q/filtering/rx_mac_filter.sv:120
+hdl/milan/milan_datapath.sv:808 and hdl/ieee8021q/filtering/rx_mac_filter.sv
 carry the note saying so, and every one of those messages is over 100 columns
 by construction. The curated source lists in `syn/yosys/run.sh` and
 `syn/yosys/ooc.sh` are single lines by design, because a line continuation is

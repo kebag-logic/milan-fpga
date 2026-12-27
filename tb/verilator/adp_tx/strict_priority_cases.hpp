@@ -29,8 +29,8 @@
  *   P4  the higher source at the maximum admitted class A load (75% of each
  *       interval, released as one burst at the interval start) and the lower
  *       source always backlogged: the lower source keeps leaving, every lower
- *       frame starts within the one-merge form of the bound milan_datapath
- *       states beside the talker terms (the downstream always ready), and
+ *       frame starts within the one-merge form of the bound of
+ *       docs/fpga/FPGA_DESIGN.md 1.2 (the downstream always ready), and
  *       every higher burst leaves within its own length plus one lower frame
  *       in flight (sim_trunk.cpp grades the cascade at line rate);
  *   P5  ctl_tx_mux's case: the downstream refuses for a gap after every

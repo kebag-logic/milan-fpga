@@ -1629,6 +1629,7 @@ counters-f5: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --shape 8
 
 counters-mutants: | stack-pin
+	python3 stream_counters.py --selftest
 	@set -e; for variant in tx-interval rx-interval tx-reset aaf-reset crf-reset rx-saturation late rate tx-nodirty fixed-grid egress-stall; do \
 	  VERILATOR=$(VERILATOR) python3 stream_counters.py --variant $$variant; \
 	done

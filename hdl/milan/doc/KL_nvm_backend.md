@@ -96,7 +96,7 @@ The rules and their reasons are in [the ownership contract](../../../docs/design
 | pending | a producer still holds a change, or a record is open. A changed name keeps it at 1 until the reset, because no part of the design writes names into records yet |
 
 The state is safe in flash when backed is 1 and the other three are 0. They are bits 6, 8, 9 and 11 of `PP_STAT`.
-This holds for the module. In split mode it is not built and the firmware drives these bits, with other meanings (#1197).
+This holds for the module. In split mode it is not built, and the firmware sets these bits from the state of its own store, as [the contract](../../../docs/design/SAVED_STATE_FASTCONNECT.md) says in section 9.2.
 
 **A loss** clears backed. Four events count as one: no heartbeat for `T_ALIVE_MS_P`; neither an accepted ACK nor a RELEASE within `T_COMMIT_MS_P` after a START; an erase, program or verify error that the firmware reports; `alarm_i`.
 `alarm_i` stays 1 until the reset, so backed stays 0 until then.

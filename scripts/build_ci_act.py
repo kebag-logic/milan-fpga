@@ -6,8 +6,8 @@
 All downloads, compiler caches and binaries stay beneath the supplied scratch
 directory. Existing upstream tests are unchanged. Two patches apply in order:
 fail-fast.patch adds a separate dispatcher and selects it only for workflow job
-scheduling, and gitignore-race.patch makes parallel jobs that share one remote
-action's directory tolerate each other's removal of its .gitignore. The binary
+scheduling, and gitignore-race.patch lets parallel jobs share one remote action's
+directory: no job changes it, and none copies it during a checkout. The binary
 is built without cgo, and its SHA-256 is pinned as act_ci.py's
 REQUIRED_ACT_SHA256.
 """
@@ -30,7 +30,7 @@ ACT_COMMIT = "4f411281417e88660bea1c1a1749aa71ae0bd60f"
 ACT_SHA256 = "0d151c0a14455ea2ee1d2bff5258aadef9ac96e35f9756e6bcd8af323780ae98"
 GO_SHA256 = "2852af0cb20a13139b3448992e69b868e50ed0f8a1e5940ee1de9e19a123b613"
 GO_ARCHIVE = "go1.25.0.{}-amd64.tar.gz"
-VERSION = "0.2.89+milan-ci11"
+VERSION = "0.2.89+milan-ci12"
 
 
 def digest(path: Path) -> str:
@@ -74,7 +74,7 @@ def build(directory: Path) -> dict:
     cpu_controls = ROOT / "ci/act/cpu_ranges_test.go"
     dependencies = ROOT / "ci/act/dependency_executor.go"
     dependency_controls = ROOT / "ci/act/dependency_executor_test.go"
-    # Parallel jobs sharing one remote action's directory race on its .gitignore.
+    # Parallel jobs share one remote action's directory: its checkout and its copies.
     gitignore_patch = ROOT / "ci/act/gitignore-race.patch"
     gitignore_controls = ROOT / "ci/act/gitignore_race_test.go"
     inputs = {"patch_sha256": patch, "controls_sha256": controls,
@@ -101,7 +101,7 @@ def build(directory: Path) -> dict:
         (environment, ["test", "-p", "4", "-race", "./pkg/common", "-run",
                        "Test(Bounded|CancelledParent|CPU|Dependency)", "-count=20"]),
         (environment, ["test", "-p", "4", "./pkg/common"]),
-        (environment, ["test", "-p", "4", "-race", "./pkg/runner", "-run", "TestMilanGitIgnore", "-count=20"]),
+        (environment, ["test", "-p", "4", "-race", "./pkg/runner", "-run", "TestMilanSharedAction", "-count=10"]),
         (static, ["build", "-p", "4", "-trimpath", "-buildvcs=false", "-ldflags", "-X main.version=" + VERSION,
                   "-o", str(directory / "act"), "main.go"]),
     )

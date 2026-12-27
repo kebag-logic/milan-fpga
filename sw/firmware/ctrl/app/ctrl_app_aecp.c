@@ -186,23 +186,31 @@ static unsigned edit(void *ctx, bool remove, uint16_t type, uint16_t index, cons
 	return c->environment->edit(c->environment->ctx, remove, type, index, records, pick, count);
 }
 
+// F_RESTORE by the restore's terminal. CLOSED is a failure, never done.
+static const uint8_t restore_bits[] = {
+	[NVM_T_COMPLETE] = 1u << MBX_F_RESTORE_DONE_LSB,
+	[NVM_T_BLANK] = 1u << MBX_F_RESTORE_DONE_LSB | 1u << MBX_F_RESTORE_BLANK_LSB,
+	[NVM_T_DEFAULTS] = 1u << MBX_F_RESTORE_DONE_LSB | 1u << MBX_F_RESTORE_FAIL_LSB | 1u << MBX_F_RESTORE_RB_LSB,
+	[NVM_T_CLOSED] = 1u << MBX_F_RESTORE_FAIL_LSB | 1u << MBX_F_RESTORE_CLOSED_LSB,
+};
+
 void ctrl_app_aecp_store_words(const struct nvm_status *s, uint32_t *restore, uint32_t *nvm, bool *dirty)
 {
-	bool done = s->terminal != NVM_T_NONE;
-	*restore = mbx_place(done ? 1u : 0u, MBX_F_RESTORE_DONE_LSB, MBX_F_RESTORE_DONE_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_DEFAULTS || s->terminal == NVM_T_CLOSED ? 1u : 0u,
-			     MBX_F_RESTORE_FAIL_LSB, MBX_F_RESTORE_FAIL_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_BLANK ? 1u : 0u, MBX_F_RESTORE_BLANK_LSB, MBX_F_RESTORE_BLANK_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_CLOSED ? 1u : 0u, MBX_F_RESTORE_CLOSED_LSB, MBX_F_RESTORE_CLOSED_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_DEFAULTS ? 1u : 0u, MBX_F_RESTORE_RB_LSB, MBX_F_RESTORE_RB_WIDTH);
-	*nvm = mbx_place(done ? 1u : 0u, MBX_F_NVM_BACKED_LSB, MBX_F_NVM_BACKED_WIDTH) |
-	       mbx_place(s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_ALARM_LSB, MBX_F_NVM_ALARM_WIDTH) |
-	       mbx_place(s->dirty != 0 ? 1u : 0u, MBX_F_NVM_DIRTY_LSB, MBX_F_NVM_DIRTY_WIDTH) |
-	       mbx_place(s->stale != 0 ? 1u : 0u, MBX_F_NVM_STALE_LSB, MBX_F_NVM_STALE_WIDTH) |
-	       mbx_place(s->pending != 0 ? 1u : 0u, MBX_F_NVM_PEND_LSB, MBX_F_NVM_PEND_WIDTH) |
-	       mbx_place(s->auth >= 0 ? 1u : 0u, MBX_F_NVM_IMG_VALID_LSB, MBX_F_NVM_IMG_VALID_WIDTH) |
-	       mbx_place((uint32_t)s->last_verdict, MBX_F_NVM_VERDICT_LSB, MBX_F_NVM_VERDICT_WIDTH);
+	*restore = restore_bits[s->terminal];
+	// blank beside a slot that could not be read: the saved state may be in it
+	if (s->bind_terminal == NVM_T_DEFAULTS || (s->terminal == NVM_T_BLANK && s->unread != 0u)) {
+		*restore |= 1u << MBX_F_RESTORE_FAIL_LSB;
+	}
+	// F_NVM as docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3 define it: BACKED needs a writer that runs, not one
+	// HELD or OFF; an abandoned change is a loss until reset; a refused record set leaves no image and all pending
+	bool writer = (unsigned)s->phase - NVM_P_IDLE <= NVM_P_VERIFY - NVM_P_IDLE;
 	*dirty = s->dirty != 0 || s->pending != 0;
+	*nvm = mbx_place(writer && s->abandoned == 0u ? 1u : 0u, MBX_F_NVM_BACKED_LSB, MBX_F_NVM_BACKED_WIDTH) |
+	       mbx_place(s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_ALARM_LSB, MBX_F_NVM_ALARM_WIDTH) |
+	       mbx_place(*dirty ? 1u : 0u, MBX_F_NVM_DIRTY_LSB, MBX_F_NVM_DIRTY_WIDTH) |
+	       mbx_place(s->stale != 0 || s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_STALE_LSB, MBX_F_NVM_STALE_WIDTH) |
+	       (s->cause == NVM_C_SHAPE ? 1u << MBX_F_NVM_PEND_LSB : 1u << MBX_F_NVM_IMG_VALID_LSB) |
+	       mbx_place((uint32_t)s->last_verdict, MBX_F_NVM_VERDICT_LSB, MBX_F_NVM_VERDICT_WIDTH);
 }
 
 static void publish_store(struct ctrl_app_aecp *c)
@@ -259,10 +267,6 @@ static bool deliver(void *ctx)
 		}
 	}
 	bool pending = aecp_nvm_poll(c->state);
-	if (c->face != NULL) {
-		publish_store(c);
-		pending = aecp_face_poll(c->face) || pending;
-	}
 	// A Talker declared, withdrawn, swapped between Advertise and Failed or declared on another VID, or the Listener
 	// registered for its stream on its own interface changed: its STREAM_OUTPUT's GET_STREAM_INFO notice (#936, #957;
 	// Milan v1.2 5.4.5.2, Table 5.22; IEEE 1722.1-2021 7.5.2), as the release processor sends one at each declaration,
@@ -288,6 +292,11 @@ static bool deliver(void *ctx)
 				c->input_events[n] = 0;
 			}
 		}
+	}
+	// last, so the store's status holds every change of this pass, a binding's too
+	if (c->face != NULL) {
+		publish_store(c);
+		pending = aecp_face_poll(c->face) || pending;
 	}
 	return pending;
 }
@@ -321,10 +330,11 @@ bool ctrl_app_aecp_attach_face(struct ctrl_app_aecp *c, struct aecp_face *face)
 
 bool ctrl_app_open_aecp(struct ctrl_app_aecp *c)
 {
+	// a CLOSED restore's status too, though AECP stays held
+	if (c->face != NULL) publish_store(c);
 	if (!c->state->released) return false;
 	if (c->face != NULL) {
-		// the restored settings and the store's status reach the datapath, acknowledged, before AECP does
-		publish_store(c);
+		// the restored settings, with the store's status, reach the datapath, acknowledged, before AECP does
 		if (!aecp_face_open(c->face)) return false;
 	}
 	// the restored maps into the datapath's store, which the acknowledged terminal released (#923)
