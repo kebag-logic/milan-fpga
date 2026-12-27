@@ -505,10 +505,9 @@ Its `make -C tb/verilator/csr_page` ran cold and without ccache on four pinned C
 It took 223 s and 376 s of CPU time. With no two builds at once that is about 530 s at the hosted factor of 1.41.
 Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1237 s.
 
-A thirtieth worker makes room for the `mmcm_servo_autorepair` bench at the 430 s planned for its next change; its figure here stays 6 s.
-At 430 s, twenty-nine workers leave 6 regular workers over the 1276 s budget, up to 1299 s.
-At thirty every regular worker fits: the largest is 1275 s, and `mmcm_servo_autorepair` lands on worker 28 at 1245 s.
-The worker comes first, so the bench's own change records its figure without touching the CI files.
+A thirtieth worker makes room for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
+With it, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 and 1299 s.
+At thirty every regular worker fits: the largest is 1275 s, and `mmcm_servo_autorepair` lands on worker 13 at 1218 s.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
