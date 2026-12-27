@@ -166,172 +166,104 @@
 `default_nettype none
 
 module KL_crf_rx #(
-  parameter int CLK_FREQ_HZ_P = 50_000_000,
-  //! Milan v1.2 Table 5.6 observation interval in clk_i cycles,
-  //! "implementation-specific and shall be less than or equal to 1 second" -
-  //! the default DERIVES the 1 s ceiling from the clock parameter (never a
-  //! mirrored cycle constant); TBs shrink it so a case sees interval
-  //! boundaries
+  parameter int CLK_FREQ_HZ_P = 50_000_000,       //! clk_i in Hz
+  //! clk_i cycles of the interval in which each of the six interval counters adds at most one. Milan v1.2
+  //! Table 5.6 allows at most 1 second, which is the default
   parameter int unsigned IVAL_CYC_P = CLK_FREQ_HZ_P,
-  //! Max Transit Time the CRF talker added to its source timestamp (IEEE
-  //! 1722-2016 10.7, Equation 14). Milan 7.3.3 mandates a Class A
-  //! reservation for the media clock stream, whose worst case is 2 ms over
-  //! 7 hops - the bound above which a CRF reference timestamp is "too far
-  //! in the future to process" (Table 5.6 EARLY_TIMESTAMP)
+  //! the longest transit time in ns that a talker adds to its timestamps (IEEE 1722-2016 10.7): 2 ms for the
+  //! Class A reservation that Milan v1.2 7.3.3 wants
   parameter int unsigned MAXTT_NS_P = 2_000_000,
-  //! slack above that Max Transit Time before a CRF reference timestamp is
-  //! called EARLY - the same margin, in the same role, that the AAF
-  //! instrument (KL_avtp_rx_monitor) allows above its presentation offset
+  //! ns above MAXTT_NS_P from which a timestamp counts as EARLY_TIMESTAMP
   parameter int unsigned EARLY_MARGIN_NS_P = 10_000_000
 )(
-  input  wire         clk_i,
-  input  wire         rst_n,
+  input  wire         clk_i,          //! the only clock
+  input  wire         rst_n,          //! synchronous reset, active low
 
-  //! per-frame capture from avtp_stream_parser (any AVTP stream frame)
-  input  wire         frame_p_i,      //! parse pulse (all stream subtypes)
-  input  wire [7:0]   subtype_i,
-  input  wire [7:0]   seq_i,
-  input  wire [63:0]  sid_frame_i,    //! frame's stream_id
-  input  wire [31:0]  pullbase_i,     //! CRF: pull[31:29] | base_frequency
-  input  wire [63:0]  fsh_i,          //! CRF: {dlen16, interval16, ts_hi32}
-  input  wire [63:0]  fsh2_i,         //! CRF: {ts_lo32, -}
-  input  wire [7:0]   type_i,         //! CRF type field (frame byte o+3)
-  //! mr (media clock restart), IEEE 1722-2016 10.4.3: a LEVEL the CRF
-  //! talker TOGGLES on a media-clock source change and holds >= 8 PDUs.
-  //! Table 5.6 MEDIA_RESET counts the TOGGLE, so this engine keeps the
-  //! previous value; this port is the raw bit (frame byte o+1 bit 3)
+  //! --- the parsed PDU, valid with frame_p_i ---------------------------------
+  input  wire         frame_p_i,      //! one-cycle pulse: a frame of any stream was parsed
+  input  wire [7:0]   subtype_i,      //! AVTP subtype; CRF is 4
+  input  wire [7:0]   seq_i,          //! sequence_num
+  input  wire [63:0]  sid_frame_i,    //! stream_id of the frame
+  input  wire [31:0]  pullbase_i,     //! {pull[31:29], base_frequency[28:0]}
+  input  wire [63:0]  fsh_i,          //! {crf_data_length, timestamp_interval, timestamp[63:32]}
+  input  wire [63:0]  fsh2_i,         //! {timestamp[31:0], not used}
+  input  wire [7:0]   type_i,         //! CRF type
+  //! media clock restart: a level that the talker toggles and then holds for at least 8 PDUs (IEEE
+  //! 1722-2016 10.4.3)
   input  wire         mr_i,
-  //! tu (timing uncertain), IEEE 1722-2016 10.4.5 - the CRF ALTERNATIVE
-  //! header carries it at frame byte o+1 bit 0 (where the common stream
-  //! header carries tv); byte o+3 is `type` here, so the common-header tu
-  //! net is NOT this bit
+  //! timestamp uncertain. A CRF header has it where the common header has tv (IEEE 1722-2016 10.4.5), so
+  //! the caller connects the parser's tv here
   input  wire         tu_i,
 
-  input  wire [63:0]  ptp_now_i,      //! gPTP-synced time (ns)
+  input  wire [63:0]  ptp_now_i,      //! gPTP time in ns
 
-  //! CRF sink selection (the ACMP bind, or the CSR lever)
-  input  wire         en_i,
-  input  wire [63:0]  sid_i,
+  //! --- the input's state ----------------------------------------------------
+  input  wire         en_i,           //! the input is bound
+  input  wire [63:0]  sid_i,          //! stream_id to follow
+  input  wire         stop_i,         //! bound but stopped (Milan v1.2 5.3.8.7)
 
-  //! Milan v1.2 5.3.8.7 stopped state for this Stream Input (bound and not
-  //! started). OBSERVATION IS NOT GATED by it: a stopped sink still matches,
-  //! validates and counts every Table 5.6 event, because 5.3.8.10 defines
-  //! the counters on AVTPDUs "received on this Stream Input" and the
-  //! clause's verb is discard, not ignore. What stops is CONSUMPTION: the
-  //! settle/lock machinery treats the stream as silent (locked_o falls
-  //! through the ordinary 100 ms timeout and stays down) and the 10.4.3
-  //! restart echo (mr_toggle_p_o) never pulses, so stopped timing data can
-  //! neither reach clock recovery nor restart an outgoing stream.
-  input  wire         stop_i,
-
-  //! measurement outputs (CSR)
-  output logic signed [31:0] delta_o,     //! crf_ts - ptp_now @ last PDU
-  output logic signed [31:0] rate_o,      //! ns error per 256-PDU window
-  //! Valid level for rate_o. A discontinuity invalidates the whole ring;
-  //! only a fresh 256-interval sample restores validity. Lock is independent.
+  //! --- the measurement ------------------------------------------------------
+  output logic signed [31:0] delta_o, //! the last timestamp minus ptp_now_i
+  //! ns: 256 PDU intervals of the talker's clock minus their nominal 512 ms; 1 ppm is 512
+  output logic signed [31:0] rate_o,
+  //! rate_o comes from 256 intervals without a break. It falls in the cycle of the PDU that shows the break
   output wire         rate_valid_o,
-  //! the seven Table 5.6 tallies below are 32-bit WRAPPING counters
-  //! (gh #61 G1). The old backing had TWO deviations from Milan 5.3.8.10's
-  //! "wraps back to zero": fmt_err/seq_err SATURATED at 255 (a saturating
-  //! counter is a frozen instrument after ~4 min 15 s of persistent fault -
-  //! the same defect class as the advertised-valid-never-moves purge) and
-  //! the 16-bit five wrapped at the 65536 s = 18 h 12 min soak mark. The
-  //! CSR ABI is untouched: CRF_STATUS 0x74C serves documented TRUNCATED
-  //! slices ({pdu[15:0], fmt[7:0], seq[7:0]}), the AECP wire serves the
-  //! full width.
-  output logic [31:0] pdu_count_o,        //! FRAMES_RX: each accepted AVTPDU
-  output logic [31:0] fmt_err_o,          //! UNSUPPORTED_FORMAT: intervals with >= 1 profile reject
-  output logic [31:0] seq_err_o,          //! SEQ_NUM_MISMATCH: intervals with >= 1 discontinuity
-  //! MEDIA_RESET / TIMESTAMP_UNCERTAIN / LATE_TIMESTAMP / EARLY_TIMESTAMP:
-  //! intervals with >= 1 such PDU
-  output logic [31:0] mr_cnt_o,
-  output logic [31:0] tu_cnt_o,
-  output logic [31:0] late_cnt_o,
-  output logic [31:0] early_cnt_o,
-  output logic        locked_o,
-  output logic [31:0] cnt_locked_o,       //! lock events (MEDIA_LOCKED)
-  output logic [31:0] cnt_unlocked_o,     //! unlock events (MEDIA_UNLOCKED)
-  output logic [31:0] cnt_intr_o,         //! STREAM_INTERRUPTED events
-  //! one-cycle "a counter a controller should hear about moved" pulse -
-  //! the Table 5.22 push source for the CRF Media Clock Input's
-  //! GET_COUNTERS row (gh #60 F2). Fires on: a lock/unlock event, a
-  //! STREAM_INTERRUPTED event, any of the SIX anomaly interval commits
-  //! (UF/SM/MR/TU/LT/ET), and the bind-rise wipe (the zeroed tallies are
-  //! themselves a wire-visible change), and every healthy FRAMES_RX update.
-  //! #726 ruling 6126028604 (2026-10-12) restores routine refresh events.
-  //! Milan 5.4.5.2 Table 5.22 spacing belongs to the scheduler.
+
+  //! --- the counters of Milan v1.2 Table 5.6, 32 bits each, wrapping -----------
+  output logic [31:0] pdu_count_o,    //! FRAMES_RX: accepted PDUs
+  output logic [31:0] fmt_err_o,      //! UNSUPPORTED_FORMAT: intervals with a refused PDU
+  output logic [31:0] seq_err_o,      //! SEQ_NUM_MISMATCH: intervals with a gap in sequence_num
+  output logic [31:0] mr_cnt_o,       //! MEDIA_RESET: intervals with a toggle of mr
+  output logic [31:0] tu_cnt_o,       //! TIMESTAMP_UNCERTAIN: intervals with tu set
+  output logic [31:0] late_cnt_o,     //! LATE_TIMESTAMP: intervals with a timestamp in the past
+  output logic [31:0] early_cnt_o,    //! EARLY_TIMESTAMP: intervals with a timestamp too far ahead
+  output logic        locked_o,       //! the lock, see the banner
+  output logic [31:0] cnt_locked_o,   //! MEDIA_LOCKED: times the lock was set
+  output logic [31:0] cnt_unlocked_o, //! MEDIA_UNLOCKED: times it was lost
+  output logic [31:0] cnt_intr_o,     //! STREAM_INTERRUPTED: gaps of 2 or more PDUs, and a lock lost by silence
+  //! one-cycle pulse: a counter changed, so the controllers may be told (Milan v1.2 5.4.5.2, Table 5.22)
   output logic        dirty_p_o,
-  //! one-cycle pulse: the RECEIVED mr level TOGGLED on an accepted PDU of
-  //! the followed stream (the same w_ev_mr_w event MEDIA_RESET counts,
-  //! registered). This is the 4.4.4.3 trigger the counter alone cannot
-  //! serve - "any streams deriving timestamps from the CRF stream shall
-  //! toggle the mr bit ... if the mr bit in the CRF stream has been
-  //! toggled" - exported for KL_media_clock_restart's restart_p_i.
-  //! milan_datapath gates it with clock_source == CRF, which is 10.4.3's
-  //! own scoping: "only the mr bit from the stream being used by the
-  //! Listener for recovering the media clock is valid". The seeding rules
-  //! keep it honest structurally: the era's first accepted PDU SEEDS the
-  //! reference silently (bind rise and the 100 ms silence re-seed), and a
-  //! REJECTED PDU is never accepted - so a new talker's level, a resuming
-  //! stream, or a malformed flip can never fire a phantom restart (gh #62
-  //! H2a)
+
+  //! --- to the media clock ----------------------------------------------------
+  //! one-cycle pulse: mr toggled on an accepted PDU. Streams that take their time from this clock must
+  //! toggle theirs (IEEE 1722-2016 10.4.3)
   output logic        mr_toggle_p_o,
-  //! the timing point itself (#632): one cycle per CONSUMED accepted PDU of
-  //! this stream, with its CRF timestamp - the operand the servo's phase
-  //! detector compares the domain's media event against (IEEE 1722-2016
-  //! 10.8). A stopped sink's PDUs are observed, never consumed, so they
-  //! never reach clock recovery here either.
-  output logic        ts_p_o,
-  output logic [63:0] ts_o
+  output logic        ts_p_o,         //! one-cycle pulse: a timing point for the servo (IEEE 1722-2016 10.8)
+  output logic [63:0] ts_o            //! its timestamp, valid with ts_p_o
 );
 
-  //! Milan 7.3.2 constants
+  //! the profile of Milan v1.2 7.3.2
   localparam [7:0]  CRF_SUBTYPE_C  = 8'h04;
-  localparam [7:0]  CRF_TYPE_AS_C  = 8'h01;   // CRF_AUDIO_SAMPLE
+  localparam [7:0]  CRF_TYPE_AS_C  = 8'h01;   //! CRF_AUDIO_SAMPLE
   localparam [28:0] CRF_BASEHZ_C   = 29'd48000;
-  localparam [15:0] CRF_DLEN_C     = 16'd8;   // 1 timestamp per PDU
-  localparam [15:0] CRF_IVAL_C     = 16'd96;
+  localparam [15:0] CRF_DLEN_C     = 16'd8;   //! octets: one timestamp per PDU
+  localparam [15:0] CRF_IVAL_C     = 16'd96;  //! samples from one timestamp to the next
 
-  //! nominal spacing: interval/base = 96/48000 s = 2 ms
-  localparam logic [31:0] NOM_PDU_NS_C  = 32'd2_000_000;
-  localparam int unsigned RATE_LOG2_C   = 8;   // 256-PDU rate window
+  localparam logic [31:0] NOM_PDU_NS_C  = 32'd2_000_000;  //! 96 samples at 48 kHz
+  localparam int unsigned RATE_LOG2_C   = 8;   //! 256 PDUs in the ring
   localparam logic [63:0] NOM_WIN_NS_C  = 64'(NOM_PDU_NS_C) << RATE_LOG2_C;
 
-  //! Adjacent timestamps, unlike the 512 ms rate, expose a phase step.
-  //! Assume the media oscillator meets IEEE 802.1AS Annex B.1.1's
-  //! +/-100 ppm LocalClock bound. Milan v1.2 section 7.4 requires media
-  //! sources better than +/-50 ppm; 100 ppm is a conservative margin.
-  //! Assume the remote talker shares our PHC envelope: +/-200 ppm trim
-  //! (TIME_SYNC) and <384 ns timestamp quantisation (incr + adj).
-  //! 2 ms * (200 + 100) / (1e6 - 100), rounded up, is 601 ns.
-  //! Add two such quantisation errors (the local #539 rationale assumed
-  //! for the remote talker), then round 1369 ns up to 2048 ns. This is
-  //! below the plane's smallest step (>20 us), without copying #539's
-  //! per-cycle 4096 ns threshold. Arrival/network jitter is absent here.
+  //! A step between two timestamps that no healthy talker makes. In 2 ms the two clocks drift apart by up to
+  //! 601 ns (200 ppm of gPTP trim and 100 ppm of oscillator), and each timestamp is up to 384 ns coarse. The sum,
+  //! 1369 ns, is rounded up to 2048 ns. Derivation: docs/design/TIME_SYNC.md, "Media boundary".
   localparam int unsigned RATE_DRIFT_NS_C =
     (NOM_PDU_NS_C * (200 + 100) + (1_000_000 - 100) - 1)
       / (1_000_000 - 100);
   localparam logic [63:0] TS_JUMP_NS_C =
     64'd1 << $clog2(RATE_DRIFT_NS_C + 2 * 384);
 
-  //! lock: 8 clean consecutive PDUs in, 100 ms silence out (AAF contract)
+  //! the lock: PDUs that set it, cycles of silence that clear it
   localparam int unsigned SETTLE_C   = 8;
   localparam int unsigned TOUT_CYC_C = CLK_FREQ_HZ_P / 10;
 
-  //! Table 5.6 STREAM_INTERRUPTED "the loss of several AVTPDUs" - the same
-  //! threshold KL_avtp_rx_monitor applies to the AAF sinks
+  //! "the loss of several AVTPDUs" (Milan v1.2 Table 5.6, STREAM_INTERRUPTED), as KL_avtp_rx_monitor_ctx counts it
   localparam int unsigned INTR_MIN_LOST_C = 2;
-  //! "too far in the future to process": past the transit time the talker
-  //! added (10.7) plus the instrument's slack. DERIVED from the two named
-  //! quantities - never a folded constant
+  //! ns ahead of gPTP time from which a timestamp is too early
   localparam logic [31:0] EARLY_LIMIT_C = 32'(MAXTT_NS_P)
                                         + 32'(EARLY_MARGIN_NS_P);
 
-  //! a Stream Data AVTPDU on this input's stream_id is received on it,
-  //! whatever its subtype (the parser pulses stream subtypes only). The
-  //! subtype is part of the format: Milan v1.2 Table 5.6 counts a PDU whose
-  //! format does not match the input's current format, and 4.4.2.2
-  //! discards it, so an AAF PDU here is a format reject (#765)
+  //! The subtype is not checked here but in w_fmt_ok: an AAF PDU with this stream_id was received on this input,
+  //! so it is a wrong format, not a foreign PDU (#765)
   wire w_hit = frame_p_i && en_i && (sid_frame_i == sid_i);
 
   wire w_fmt_ok = (subtype_i == CRF_SUBTYPE_C)
@@ -355,91 +287,69 @@ module KL_crf_rx #(
   //! way by synthesis).
   (* ram_style = "block" *)
   logic [31:0] ts_hist_r [0:(1<<RATE_LOG2_C)-1];
-  logic [31:0] hist_old_r;   //! sync read data: ts[31:0] from 256 PDUs ago
-  logic [31:0] ts_new_r;     //! accepted ts[31:0], aligned with hist_old_r
-  logic [63:0] prev_ts_ns_r; //! full width prevents 2^32 ns step aliasing
+  logic [31:0] hist_old_r;   //! the timestamp of 256 PDUs ago
+  logic [31:0] ts_new_r;     //! the new timestamp, in the same cycle as hist_old_r
+  logic [63:0] prev_ts_ns_r;  //! all 64 bits, so that a step of 2^32 ns shows too
   logic        prev_tu_r;
-  logic        rate_seeded_r;
+  logic        rate_seeded_r;  //! the two before hold a PDU since the last bind or silence
   logic        rate_valid_r;
-  logic        rate_pend_r;  //! rate math scheduled (ring full on accept)
+  logic        rate_pend_r;  //! the ring was full: the rate follows in the next cycle
   logic [RATE_LOG2_C-1:0] hidx_r;
-  logic [8:0]  hfill_r;                           //! saturates at 256
+  logic [8:0]  hfill_r;                           //! timestamps in the ring, at most 256
   logic [7:0]  exp_seq_r;
   logic        have_seq_r;
   logic [2:0]  settle_r;
   logic [$clog2(TOUT_CYC_C+1)-1:0] tout_r;
-  //! mr reference for the CURRENT binding era (Table 5.6 MEDIA_RESET counts
-  //! toggles): SEEDED, not counted, by the era's first accepted PDU
+  //! the level of mr to compare with, once a PDU has given it
   logic        prev_mr_r;
   logic        mr_seeded_r;
-  logic        en_q;                              //! bind-edge detect
+  logic        en_q;                              //! en_i one cycle ago
 
   wire w_acc = w_hit && w_fmt_ok;
-  //! the CONSUMED accept: only a started sink's accepts feed the lock
-  //! machinery; every counter and measurement above stays on w_acc
+  //! accepted, and the input is not stopped: only these reach the media clock
   wire w_acc_run_w = w_acc && !stop_i;
 
-  //! the CRF phase error, computed ONCE: delta_o publishes it and the
-  //! Table 5.6 late/early verdicts read the same expression
   wire signed [31:0] w_tsd = 32'(signed'(w_crf_ts - ptp_now_i));
-  //! LATE  = the reference instant already passed at arrival (1722-2016
-  //!         10.6: only an UNRESERVED CRF stream should ever do this, and
-  //!         Milan 7.3.3 reserves it Class A);
-  //! EARLY = further ahead than the Max Transit Time the talker added
-  //!         (10.7) plus the margin
+  //! Only a stream without a reservation may arrive late (IEEE 1722-2016 10.6), and Milan v1.2 7.3.3 reserves
+  //! this one. So each of the two is a fault to count.
   wire w_late_w  = w_tsd < 0;
   wire w_early_w = !w_late_w && (unsigned'(w_tsd) > EARLY_LIMIT_C);
-  //! PDUs lost before this one (mod-256, the KL_avtp_rx_monitor form)
+  //! PDUs lost before this one, modulo 256
   wire [7:0] w_lost_w = seq_i - exp_seq_r;
 
-  //! this cycle's Table 5.6 interval-flag events. The engine keeps settle /
-  //! lock / delta / rate per-PDU (measurement is not a counter); only the
-  //! anomaly counters' increments move to the tick commit. FRX = the
-  //! accepted PDU itself (w_acc), UF = a matched-but-rejected PDU, SM = an
-  //! accepted PDU with a non-sequential sequence_num.
+  //! What this PDU adds to the interval counters. A refused PDU counts as a wrong format and as nothing else.
   wire w_ev_uf_w = w_hit && !w_fmt_ok;
   wire w_ev_sm_w = w_acc && have_seq_r && (seq_i != exp_seq_r);
-  //! MR = the received mr bit TOGGLING vs this era's seeded reference;
-  //! TU/LT/ET = the accepted PDU's own tu bit / late / early verdict. All
-  //! four are gated by w_acc: a REJECTED PDU counts UNSUPPORTED_FORMAT and
-  //! nothing else (the reference early-returns)
   wire w_ev_mr_w = w_acc && mr_seeded_r && (mr_i != prev_mr_r);
   wire w_ev_tu_w = w_acc && tu_i;
   wire w_ev_lt_w = w_acc && w_late_w;
   wire w_ev_et_w = w_acc && w_early_w;
-  //! STREAM_INTERRUPTED is PER-EVENT (no interval flag): an accepted PDU
-  //! whose sequence_num shows >= INTR_MIN_LOST_C lost AVTPDUs, while the
-  //! sink is started (#762: a stopped input has no playback to interrupt)
+  //! STREAM_INTERRUPTED is PER-EVENT (no interval flag). A stopped input plays nothing that could be interrupted
+  //! (#762)
   wire w_ev_si_w = w_ev_sm_w && (w_lost_w >= 8'(INTR_MIN_LOST_C)) && !stop_i;
-  //! not-bound -> bound: the mr level belongs to the PREVIOUS era
+  //! the input was bound
   wire w_bind_rise_w = en_i && !en_q;
-  //! bound -> not bound: a Controller Unbind of this Stream Input (#653)
+  //! the input was unbound
   wire w_bind_fall_w = !en_i && en_q;
 
-  //! IEEE 1722-2016 4.4.4.3/4.4.4.7, CRF mapping 10.4.5: tu is
-  //! uncertainty, not a rate. Either edge separates timestamp eras. A
-  //! constant high level does not block recovery. Sequence gaps cannot
-  //! represent 256 consecutive intervals either, so they restart the ring.
+  //! What breaks the ring. Both edges of tu count, because the talker's time may have moved at either; a tu that
+  //! stays set does not, so the clock can still be followed.
   wire [63:0] ts_spacing_ns_w = w_crf_ts - prev_ts_ns_r;
   wire ts_jump_w = (ts_spacing_ns_w < (64'(NOM_PDU_NS_C) - TS_JUMP_NS_C))
                 || (ts_spacing_ns_w > (64'(NOM_PDU_NS_C) + TS_JUMP_NS_C));
   wire tu_change_w = tu_i != prev_tu_r;
   wire rate_break_w = w_acc && rate_seeded_r &&
     (tu_change_w || ts_jump_w || (have_seq_r && (seq_i != exp_seq_r)));
-  //! Include the accept-edge verdict: a simultaneous servo boundary must
-  //! not snapshot stale validity before the registered invalidation lands.
+  //! Low already in the cycle that finds the break: the servo may read the rate in that very cycle.
   assign rate_valid_o = rate_valid_r && en_i && !stop_i &&
                         !w_bind_rise_w && !rate_break_w;
 
-  // ==========================================================================
-  //  Table 5.6 observation-interval tick (free-running; the clause fixes
-  //  only an upper bound on the interval, not its phase)
-  // ==========================================================================
+  // The interval of the interval counters
   localparam int unsigned IVALW_C = (IVAL_CYC_P <= 2) ? 1
                                                       : $clog2(IVAL_CYC_P);
   logic [IVALW_C-1:0] iv_div_r;
   logic               iv_tick_r;
-  //! interval seen flags, one per Table 5.6 observation-interval counter
+  //! seen in this interval: refused, gap, mr, tu, late, early
   logic               iv_uf_r, iv_sm_r;
   logic               iv_mr_r, iv_tu_r, iv_lt_r, iv_et_r;
 
@@ -456,7 +366,7 @@ module KL_crf_rx #(
     end
   end : iv_tick_gen
 
-  //! the BRAM port: no reset (BRAM), enabled once per accepted PDU
+  //! no reset: a block RAM has none, and hfill_r keeps an old entry from use
   always_ff @(posedge clk_i) begin : ts_hist_port
     if (w_acc) begin
       ts_hist_r[hidx_r] <= w_crf_ts[31:0];
@@ -486,31 +396,15 @@ module KL_crf_rx #(
     end else begin
       en_q <= en_i;
       dirty_p_o <= 1'b0;
-      //! the 10.4.3 restart EDGE, registered, one cycle wide. Exactly the
-      //! event MEDIA_RESET folds into its interval - same term, no second
-      //! detector to drift from the first. The bind rise is excluded for the
-      //! reason the wipe below states: the previous era's mr level may not be
-      //! scored against the new binding, and that includes not restarting an
-      //! outgoing stream over it.
-      //! ...and a STOPPED sink's toggle is counted but never echoed: the
-      //! restart of an outgoing stream is a media effect, and 5.3.8.7's
-      //! discard rule ends this frame's influence at the counters.
       mr_toggle_p_o <= w_ev_mr_w & ~w_bind_rise_w & ~stop_i;
-      //! the consumed timing point (#632)
       ts_p_o <= w_acc_run_w;
       if (w_acc_run_w) ts_o <= w_crf_ts;
-      //! Table 5.6 interval commit: +1 per flagged counter at the tick,
-      //! then the flags restart clean. An event landing in the tick cycle
-      //! itself is harvested INTO the closing interval (the
-      //! KL_avtp_rx_monitor_ctx boundary rule) - counted once, never lost,
-      //! never doubled. All seven wrap at 32 bits (gh #61 G1: saturation
-      //! itself violates 5.3.8.10's "wraps back to zero" - the old
-      //! fmt_err/seq_err peg at 255 froze the instrument after 4 min 15 s
-      //! of persistent fault).
+      //! FRAMES_RX counts each PDU at once (IEEE 1722.1-2021 Table 7-157, #726)
       if (w_acc) begin
         pdu_count_o <= pdu_count_o + 32'd1;
         dirty_p_o <= 1'b1;
       end
+      //! The end of an interval: one more for each kind seen. A PDU in this very cycle belongs to the old interval.
       if (iv_tick_r) begin
         if (iv_uf_r || w_ev_uf_w)
           fmt_err_o <= fmt_err_o + 32'd1;
@@ -520,8 +414,6 @@ module KL_crf_rx #(
         if (iv_tu_r || w_ev_tu_w) tu_cnt_o    <= tu_cnt_o    + 32'd1;
         if (iv_lt_r || w_ev_lt_w) late_cnt_o  <= late_cnt_o  + 32'd1;
         if (iv_et_r || w_ev_et_w) early_cnt_o <= early_cnt_o + 32'd1;
-        //! Anomaly commits also mark this descriptor dirty. The scheduler
-        //! owns the Table 5.22 per-descriptor rate limit (#726).
         if ((iv_uf_r || w_ev_uf_w) || (iv_sm_r || w_ev_sm_w) ||
             (iv_mr_r || w_ev_mr_w) || (iv_tu_r || w_ev_tu_w) ||
             (iv_lt_r || w_ev_lt_w) || (iv_et_r || w_ev_et_w))
@@ -541,17 +433,13 @@ module KL_crf_rx #(
         iv_et_r  <= iv_et_r  | w_ev_et_w;
       end
 
-      //! STREAM_INTERRUPTED: PER-EVENT, so it lands the cycle of the PDU
-      //! (never folded into an interval) - "incremented each time"
       if (w_ev_si_w) begin
         cnt_intr_o <= cnt_intr_o + 32'd1;
         dirty_p_o  <= 1'b1;
       end
 
-      //! retimed rate math: one clk after the accepted PDU, when the BRAM
-      //! read (hist_old_r) is valid. ts_new_r - hist_old_r is congruent
-      //! mod 2^32 with the 64-bit timestamp difference. Placed before the
-      //! hit block so a same-cycle new accept re-arms rate_pend_r.
+      //! One cycle after the PDU, when the RAM has given out the old timestamp. This stands before the code for a new
+      //! PDU, which may ask for the next rate in the same cycle.
       if (rate_pend_r && !rate_break_w) begin
         rate_o      <= 32'(signed'(ts_new_r - hist_old_r
                                    - NOM_WIN_NS_C[31:0]));
@@ -559,8 +447,7 @@ module KL_crf_rx #(
         rate_valid_r <= 1'b1;
       end
 
-      //! lock timeout: 100 ms without a CONSUMED accepted PDU - a stopped
-      //! sink is silent to the lock machinery however much it observes
+      //! 100 ms without an accepted PDU; a stopped input counts as silent
       if (w_acc_run_w) begin
         tout_r <= '0;
       end else if (tout_r == TOUT_CYC_C[$clog2(TOUT_CYC_C+1)-1:0]) begin
@@ -568,21 +455,13 @@ module KL_crf_rx #(
           locked_o       <= 1'b0;
           cnt_unlocked_o <= cnt_unlocked_o + 32'd1;
           dirty_p_o      <= 1'b1;
-          //! #762: a silence of a started, bound sink interrupts its
-          //! playback (Milan v1.2 Table 5.6). An unbind in this same cycle
-          //! has already dropped en_i. Started, no PDU was accepted this
-          //! cycle, so w_ev_si_w cannot write the counter beside this
+          //! the silence interrupts what a started input plays (Milan v1.2 Table 5.6, #762)
           if (en_i && !stop_i) cnt_intr_o <= cnt_intr_o + 32'd1;
         end
         settle_r <= '0;
-        //! the silence reset SPLITS on the stopped state. Stopped, the
-        //! frames may still be arriving and being counted, so the sequence
-        //! cursor, the ring fill and the mr reference stay live - resetting
-        //! them would fake a SEQ_NUM_MISMATCH and a MEDIA_RESET on restart.
-        //! Started, this is true silence and the full reset applies: the mr
-        //! LEVEL belongs to the stream that went silent, so a resuming (or
-        //! brand new) talker's first PDU is never scored as THIS stream's
-        //! toggle.
+        //! After real silence the next PDU may come from another talker, so nothing is compared with the old one. On
+        //! a stopped input PDUs may still arrive, and a reset here would count a gap and a restart that never
+        //! happened.
         if (!stop_i) begin
           have_seq_r <= 1'b0;
           hfill_r  <= '0;
@@ -597,24 +476,16 @@ module KL_crf_rx #(
 
       if (w_hit) begin
         if (!w_fmt_ok) begin
-          //! a malformed PDU breaks the settle run; the UNSUPPORTED_FORMAT
-          //! count itself commits at the interval tick (w_ev_uf_w above)
+          //! a refused PDU leaves the lock and restarts the count of 8
           settle_r  <= '0;
-          //! it was still received (Milan v1.2 Table 5.6), so its
-          //! sequence_num advances the cursor as an accepted PDU's does and
-          //! the next in-order PDU is no SEQ_NUM_MISMATCH (#775). have_seq_r
-          //! is left alone: only an accepted PDU seeds the sequence
+          //! It was received all the same, so the next PDU in order shows no gap (#775). It does not start the
+          //! sequence: only an accepted PDU sets have_seq_r.
           exp_seq_r <= seq_i + 8'd1;
         end else begin
-          //! SEQ_NUM_MISMATCH commits at the interval tick; FRAMES_RX
-          //! counts this accepted PDU above. A discontinuity breaks the
-          //! settle run per-PDU
           if (have_seq_r && (seq_i != exp_seq_r)) begin
             settle_r  <= '0;
           end else if (stop_i) begin
-            //! a stopped sink's accepts advance nothing toward lock; the
-            //! settle run resumes from wherever the timeout left it once
-            //! the sink is started again
+            //! a stopped input does not come nearer to the lock
           end else if (settle_r != 3'(SETTLE_C - 1)) begin
             settle_r <= settle_r + 3'd1;
           end else if (!locked_o) begin
@@ -624,24 +495,19 @@ module KL_crf_rx #(
           end
           exp_seq_r  <= seq_i + 8'd1;
           have_seq_r <= 1'b1;
-          //! Table 5.6 MEDIA_RESET: the toggle counted above (w_ev_mr_w);
-          //! here the level becomes this era's reference, seeded once
           prev_mr_r   <= mr_i;
           mr_seeded_r <= 1'b1;
 
           delta_o <= w_tsd;
 
-          //! frequency error across the 256-PDU ring (512 ms): the BRAM
-          //! port (ts_hist_port) reads old + writes new this cycle; the
-          //! subtraction is retimed to next cycle via rate_pend_r
           ts_new_r    <= w_crf_ts[31:0];
           prev_ts_ns_r <= w_crf_ts;
           prev_tu_r <= tu_i;
           rate_seeded_r <= 1'b1;
           rate_pend_r <= (hfill_r == 9'(1 << RATE_LOG2_C)) && !rate_break_w;
           if (rate_break_w) begin
-            //! This PDU is the first timestamp of the new era. Do not
-            //! reset BRAM: all old entries age out before another read.
+            //! This PDU is the first of a new ring. The RAM is not cleared: every old entry is overwritten before it
+            //! could be read.
             hfill_r <= 9'd1;
             rate_valid_r <= 1'b0;
           end else if (hfill_r != 9'(1 << RATE_LOG2_C)) begin
@@ -651,30 +517,17 @@ module KL_crf_rx #(
         end
       end
 
-      //! bound -> not bound while locked: ONE unlock event, as an AAF input
-      //! scores it (KL_avtp_rx_monitor_ctx, task #32). Table 5.6 then reads
-      //! MEDIA_LOCKED = MEDIA_UNLOCKED, "not synchronized", from the unbind
-      //! on; leaving it to the timeout let an unbound input claim lock for
-      //! up to 100 ms (#653). Nothing is reset here (5.3.8.10's asymmetry).
-      //! The timeout then finds locked_o low and scores nothing, and one in
-      //! this same cycle writes the same +1, so the event counts once.
-      //! STREAM_INTERRUPTED cannot move: en_i low accepts no PDU, and the
-      //! timeout counts it only while en_i is high (#762). The pulse
-      //! arms the Table 5.22 push of the changed pair.
+      //! An unbind while locked counts one unlock at once, as an AAF input does (#653). Then MEDIA_LOCKED equals
+      //! MEDIA_UNLOCKED, which Milan v1.2 Table 5.6 reads as "not synchronized". A timeout in this same cycle writes
+      //! the same values, so it counts once.
       if (w_bind_fall_w && locked_o) begin
         locked_o       <= 1'b0;
         cnt_unlocked_o <= cnt_unlocked_o + 32'd1;
         dirty_p_o      <= 1'b1;
       end
 
-      //! not-bound -> bound (Milan 5.3.8.10's era edge): nothing the
-      //! PREVIOUS binding left behind may be scored against the new one -
-      //! not its mr level (a phantom MEDIA_RESET) and not its sequence
-      //! cursor (a phantom SEQ_NUM_MISMATCH, and with it the very
-      //! STREAM_INTERRUPTED that Table 5.6 excludes for "a Controller
-      //! Unbind operation"). WINS over the accept branch above: a bind and
-      //! a PDU cannot land in the same cycle in practice, but the ordering
-      //! is stated, not left to luck
+      //! not-bound -> bound: nothing of the old binding may count for the new one, neither its mr level nor its
+      //! sequence. This stands last, so it wins over everything above.
       if (w_bind_rise_w) begin
         hfill_r <= '0;
         rate_pend_r <= 1'b0;
@@ -683,19 +536,7 @@ module KL_crf_rx #(
         mr_seeded_r <= 1'b0;
         have_seq_r  <= 1'b0;
         settle_r    <= '0;
-        //! ... and the TALLIES themselves. Milan v1.2 5.3.8.10, the sentence
-        //! that closes Table 5.6: "The PAAD-AE shall reset all of these
-        //! counters to zero each time the Stream Input changes its state
-        //! from not bound to bound." The CRF Media Clock Input is a Stream
-        //! Input (5.4.2.25 Table 5.16 claims all ten for it), and en_i IS
-        //! that bound state - milan_datapath drives it from the ACMP sink-1
-        //! bind ORed with the bench CSR lever. Carrying a previous era's
-        //! totals into a new binding is the same defect class the five
-        //! constant zeros were: a number a controller cannot interpret.
-        //! Note the clause's asymmetry - the wipe is on the RISING edge
-        //! only ("the PAAD-AE does not reset these counters when the Stream
-        //! Input changes its state from bound to not bound"), which is why
-        //! this keys on w_bind_rise_w and not on !en_i.
+        //! all ten counters start at zero with each binding (Milan v1.2 5.3.8.10)
         pdu_count_o    <= '0;
         fmt_err_o      <= '0;
         seq_err_o      <= '0;
@@ -706,28 +547,17 @@ module KL_crf_rx #(
         cnt_locked_o   <= '0;
         cnt_unlocked_o <= '0;
         cnt_intr_o     <= '0;
-        //! the interval SEEN flags belong to the dead era too: a flag raised
-        //! before the bind would commit +1 into a just-zeroed counter at the
-        //! next tick and hand the new binding a phantom event
+        //! a kind seen before the bind would add one to a new counter
         iv_uf_r  <= 1'b0;
         iv_sm_r  <= 1'b0;
         iv_mr_r  <= 1'b0;
         iv_tu_r  <= 1'b0;
         iv_lt_r  <= 1'b0;
         iv_et_r  <= 1'b0;
-        //! MEDIA_LOCKED and MEDIA_UNLOCKED are zeroed above, and Table 5.6
-        //! reads that pair as state: "either MEDIA_LOCKED=MEDIA_UNLOCKED (in
-        //! this case, the input stream is not synchronized on the media
-        //! clock), or MEDIA_LOCKED=MEDIA_UNLOCKED+1". 0 == 0 says NOT
-        //! synchronized, so the lock flag has to fall with them - and fall
-        //! WITHOUT scoring the unlock, which would strand the sink at
-        //! UNLOCKED = LOCKED + 1, a state the clause does not allow. This
-        //! assignment is the last writer in the block, so it also overrides
-        //! a timeout unlock landing in the same cycle (the 4d31ecfb
-        //! sil_pend/servo_pend rule, in a flat engine's spelling)
+        //! The lock falls without counting an unlock: both counters are 0 now, and Table 5.6 allows MEDIA_UNLOCKED to
+        //! be equal to MEDIA_LOCKED or one less, never more
         locked_o <= 1'b0;
-        //! the wipe is itself a wire-visible counter change (ten tallies
-        //! fell to zero): the era's first push carries the fresh slate
+        //! the counters changed, so the controllers are told
         dirty_p_o <= 1'b1;
       end
     end

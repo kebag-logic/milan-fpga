@@ -4,273 +4,103 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_render_queue.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-10-21
-  Description : The listener render path's presentation stage (#632): a
-                timestamp-snapped queue of media EVENTS per Stream Input,
-                between the AAF RX depacketizer and the render crossbars,
-                that releases every sample so it reaches its interface's
-                pins at its AVTP presentation time (IEEE 1722-2016 4.3.2,
-                7.5: the avtp_timestamp is the presentation time of the
-                PDU's first sample, event k of the PDU k periods later). It
-                replaces the #386 fill law, whose fill set the latency
-                instead.
-
-                FRAMES. The clock domain's media event (KL_media_domain_event,
-                ev_p_i / ev_ns_i) counts the domain's frames: frame n starts
-                at the pins at E_n = ev_ns_i, and every interface of the
-                domain frames on that grid. A row of the queue is one frame
-                of one stream: the event whose presentation time is nearest
-                that frame's instant. Rows are indexed by frame number
-                modulo ROWS_C, so a sample is WRITTEN where its timestamp
-                says and nothing walks a fill.
-
-                PUSH. At each PDU's header (hdr_p_i: the depacketizer read
-                side has parsed tv and avtp_timestamp, the payload follows
-                at least PAY_LEAD cycles later) the stage takes
-                d = avtp_timestamp - E_n (32-bit wrap, 1722-2016 4.4.4.9)
-                and divides it by Ps exactly (in thirds of a nanosecond, Ps
-                = 3e9 / fs units: long division of 3d, one quotient bit per
-                cycle, the remainder rounding to the nearest): the
-                PDU's first event belongs to frame F0 = n + round(d / Ps),
-                event k to F0 + k. d may be negative, a timestamp behind
-                the latest event: the divider takes d + LATE_C x Ps (LATE_C
-                frames, the late reach, a whole number of ns) and F0 is
-                taken LATE_C lower, so every d from LATE_C frames behind to
-                beyond the queue divides the same way (the wrapped
-                difference is read from 2^31 ns + LATE_C x Ps behind to
-                2^31 ns - LATE_C x Ps ahead). The payload's beats are
-                walked by the crossbar's position counter (wire channel =
-                position mod the
-                stream's channel count, restart at tlast) and each sample is
-                written into its frame's row, lane = wire channel, with a
-                valid bit. Wire channels beyond N_CH_P are walked, never
-                stored.
-
-                READ. On every domain event n each interface i reads frame
-                n + K_i, K_i = IF_LEAD_P byte i: the interface's derived
-                out-lead, the whole frames from the event's frame instant to
-                the frame start at the interface's pins that adopts what a
-                read at that event commits (KL_media_if_latency_pkg
-                out_lead_frames). So every sample of frame F reaches every
-                interface's pins in the frame that starts at E_F, slot k's MSB
-                its slot offset later: the sample's presentation time to
-                within the snapping. One event per stream is presented to
-                interface i's crossbar as PAIRS_C beats in the depacketizer's
-                clone format (lanes without a valid sample carry zero, tlast
-                on the last beat, streams in index order), then
-                render_tick_p_o[i] fires. Interfaces are read one after the
-                other on the one read port. With INPUT_LOOPBACK_P enabled,
-                mapped mono reads then fill a separate eight-page RAM before
-                the consumed rows are scrubbed.
-
-                CONSUMED ROWS. After the reads of event n, frame
-                R = n + K_min has been read by every interface: R advances to
-                it and, after the optional mapped copy, its rows are
-                invalidated (written invalid through the
-                write ports, the push first), and only then may the next
-                event's reads begin. A row therefore holds either invalid or
-                the one frame of the window that maps to it.
-
-                THE RULES, per event of a PDU, against R at its write:
-                  late   F <= R: every interface has presented frame F; the
-                         event is dropped. A PDU with any late event counts
-                         once in late_o. A PDU whose
-                         timestamp is behind the latest event is judged so
-                         too: its events still ahead of R are written. One
-                         timestamped more than LATE_C frames behind is late
-                         in every event, as no PDU walks more than MAX_EV_P
-                         events (LATE_C >= MAX_EV_P - 1, R >= n).
-                  early  F >= R + ROWS_C: beyond the queue, its row still
-                         holds frame F - ROWS_C; the event is dropped. A PDU
-                         with any early event counts once in early_o.
-                  else   written. An interface whose read of frame F has
-                         already happened presents that frame as silence.
-                A PDU with a late or an early event counts once in
-                refused_o (one longer than the queue can have both).
-                A PDU with tv = 0, or whose payload starts before its frame
-                is known (a header without the lead), carries no
-                presentation time here: not written, counted once in
-                untimed_o. A PDU may carry up to MAX_EV_P events (the
-                depacketizer's frame FIFO bounds it): the walk keeps each
-                sample's frame (F0, one more per event), and once an event
-                lies past the queue the PDU's later events are refused with
-                it, before a frame number could wrap.
-
-                SUPPORTED RANGE. Written for every interface when, at its
-                arrival, max_i(K_i) x Ps - EV_LAT_NS_P + Ps/2 < PT - now
-                (one post-grid lead: the frame must be read after the sample
-                arrives), and written for at least the last reader up to
-                PT - now < (K_min + ROWS_C - 1.5) x Ps - EV_LAT_NS_P, which
-                the depth derivation holds at or above MAX_HOLD_NS_P (Milan
-                v1.2 4.4.2.1: 2.126 ms).
-
-                SLIPS. A listener grid that does not run at the talker's
-                media rate (INTERNAL, or a hold of the media clock) moves the
-                timestamps across the frame instants; at a half period the
-                snapping either leaves a frame without its sample (a gap: the
-                read finds the row empty while the stream was presenting) or
-                gives two PDUs one frame (the later sample written over the
-                earlier). Both count in slips_o.
-
-                STEP. A gPTP step moves ev_ns_i and the talker's timestamps
-                together; frames already queued keep their rows (they were
-                placed by the old time base, and the frame count does not
-                step). A PDU stamped in one time base and placed in the other
-                lands where its stamp says against the new one: late or too
-                early when the step reaches past the queue, counted there;
-                otherwise on frames off by the step, a gap or an overlap
-                counted in slips_o. Nothing re-centres.
-
-                HOLD. A hold of the frame grid (a stopped serial clock, a
-                media-clock holdover) delays the frames already queued by the
-                hold when INPUT_LOOPBACK_P is disabled: their rows keep
-                their frame numbers. With it enabled, two missing domain
-                periods invalidate loop pages and flush every source stream.
-                The stream's later
-                PDUs, placed against the moved grid, take over within the
-                queue's lead, and the snapping leaves one gap or overlap,
-                counted in slips_o.
-
-                FLUSH (bind loss), enabled loopback clock loss, and reset
-                invalidate every row of the
-                stream (a walker on the write ports' idle cycles); its writes
-                are dropped and its reads present silence until the walk has
-                covered it.
-
-                STORAGE. Two banks per stage, inferred, synchronous read,
-                block-RAM style, no device primitive. Word (s, row, lane)
-                lives in bank lane[0] ^ row[0] at {s, row, lane >> 1}, a
-                24-bit sample and its valid bit; an invalidated word is all
-                zero, and a read of a flushing stream resets the banks'
-                output register, so an empty lane reads zero with no mask.
-                Two consecutive wire-order
-                samples always land in different banks (the next lane of the
-                same row, or lane 0 of the next row after the last lane of an
-                odd count), so a beat's two samples are two writes on two
-                ports; a pop reads the two lanes of one pair from the two
-                banks at one address.
-
-                Single clock domain. ev_p_i arrives synchronized, and
-                ev_ns_i holds its event's instant until the next event.
-
-  Spec refs   : IEEE 1722-2016 4.3.2, 4.4.4.9, 7.5; Milan v1.2 4.4.2.1, 5.3.7.6
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! Render presentation stage: a per-stream queue of media events indexed by
-//! presentation frame (avtp_timestamp against the domain's media event), in
-//! two inferred block-RAM banks; each interface reads the frame its derived
-//! out-lead puts at its pins on time; late, too-early and untimed PDUs are
-//! dropped and counted.
+ * KL_render_queue: holds the received audio until its time comes, so that each sample reaches the pins at its
+ * presentation time (IEEE 1722-2016 4.3.2, 7.5). One queue per Stream Input, between the AAF depacketizer and
+ * the render crossbars.
+ *
+ * Frames: the media events of the clock domain (KL_media_domain_event) count them. Frame n starts at the pins at
+ * ev_ns_i of event n. A row of a queue is one frame of one stream, at address frame number modulo ROWS_C.
+ *
+ * Write: a PDU's timestamp less ev_ns_i, divided by the sample period Ps and rounded, gives the frame of its
+ * first audio event. Event k of the PDU goes k frames further.
+ *
+ * Read: at media event n, interface i reads frame n + K_i (IF_LEAD_P): PAIRS_C beats per stream, zero in empty
+ * lanes, then render_tick_p_o[i]. Then frame R = n + the smallest K is consumed, and its rows are cleared.
+ *
+ * Each audio event is judged alone, by its frame F:
+ *   F <= R             late, dropped           late_o
+ *   F >= R + ROWS_C    too early, dropped      early_o
+ *   between them       written
+ * A PDU counts once in each, and once in refused_o. One without a valid timestamp, or whose payload comes before
+ * its frame is known, is not written and counts in untimed_o.
+ *
+ * Slip (slips_o): a playing stream has no sample for a frame, or two PDUs give the same frame. A lost PDU gives
+ * one, and so does a talker whose media clock runs at another rate than ours.
+ *
+ * Flush: a bind loss or a reset clears all rows of a stream, which reads silence meanwhile.
+ *
+ * INPUT_LOOPBACK_P adds a RAM with mapped samples for the talkers: docs/design/INPUT_MAPPED_LOOPBACK.md.
+ * Reasons: docs/design/MEDIA_CLOCK_FOLLOWING.md, "The listener: each sample at its presentation time".
+ */
 
 `default_nettype none
 
 module KL_render_queue #(
-  parameter int unsigned N_STREAMS_P   = 8,   //! listener streams (<= 8, the
-                                              //! crossbar's map field)
-  parameter int unsigned N_CH_P        = 8,   //! wire channels kept per
-                                              //! event row (<= 8)
-  parameter int unsigned FS_HZ_P       = 48_000, //! media rate; 3e9 / fs
-                                              //! must be whole
-  parameter int unsigned MAX_HOLD_NS_P = 2_126_000, //! the longest
-                                              //! arrival-to-presentation
-                                              //! hold the depth must keep
-                                              //! (Milan v1.2 4.4.2.1)
-  parameter int unsigned EV_LAT_NS_P   = 20_964, //! the domain event's pulse
-                                              //! after its frame instant
-                                              //! (its marker latency)
-  parameter int unsigned N_IF_P        = 1,   //! interfaces read (1..4)
-  parameter logic [31:0] IF_LEAD_P     = 32'h0000_0002, //! byte i: K_i,
-                                              //! interface i's out-lead in
-                                              //! frames (>= 1)
-  parameter int unsigned PAY_LEAD_CYC_P = 16, //! cycles the depacketizer
-                                              //! guarantees from hdr_p_i
-                                              //! to the PDU's first beat
-  parameter int unsigned MAX_EV_P      = 504, //! the most events one PDU
-                                              //! walks (two per payload
-                                              //! beat, one channel)
-  parameter int unsigned INPUT_LOOPBACK_P = 0, //! optional mapped copy
-  parameter int unsigned INPUT_KEYS_P = 64, //! committed input-map entries
-  parameter int unsigned INPUT_FIRST_P = 1, //! first loopback destination
-  parameter int unsigned INPUT_CH_P = 63, //! mono buffer destinations
-  parameter int unsigned CLK_FREQ_HZ_P = 100_000_000 //! clk_i, Hz (the
-                                              //! observer's millisecond)
+  parameter int unsigned N_STREAMS_P   = 8,       //! Stream Inputs, 1 to 8
+  parameter int unsigned N_CH_P        = 8,       //! channels kept per stream, 1 to 8; higher ones are dropped
+  parameter int unsigned FS_HZ_P       = 48_000,  //! media rate in Hz; it must divide 3e9
+  //! the longest time from arrival to presentation that the queue must hold, in ns (Milan v1.2 4.4.2.1)
+  parameter int unsigned MAX_HOLD_NS_P = 2_126_000,
+  parameter int unsigned EV_LAT_NS_P   = 20_964,  //! ns from the start of a frame at the pins to its ev_p_i
+  parameter int unsigned N_IF_P        = 1,       //! audio interfaces, 1 to 4
+  //! byte i is K_i, at least 1: frames from a read to the pins of interface i (KL_media_if_latency_pkg)
+  parameter logic [31:0] IF_LEAD_P     = 32'h0000_0002,
+  parameter int unsigned PAY_LEAD_CYC_P = 16,     //! fewest cycles from hdr_p_i to the PDU's first beat
+  parameter int unsigned MAX_EV_P      = 504,     //! most audio events in one PDU
+  parameter int unsigned INPUT_LOOPBACK_P = 0,    //! 1: build the loopback copy
+  parameter int unsigned INPUT_KEYS_P = 64,       //! loopback: entries of the input map
+  parameter int unsigned INPUT_FIRST_P = 1,       //! loopback: map entry of its first channel
+  parameter int unsigned INPUT_CH_P = 63,         //! loopback: number of channels
+  parameter int unsigned CLK_FREQ_HZ_P = 100_000_000 //! clk_i in Hz
 )(
-  input  wire                      clk_i,        //! datapath clock
-  input  wire                      rst_n,        //! active-low synchronous
-                                                 //! reset
+  input  wire                      clk_i,        //! the only clock
+  input  wire                      rst_n,        //! synchronous reset, active low
 
-  //! --- PDU header (the depacketizer read side) ---------------------------
-  input  wire                      hdr_p_i,      //! a PDU's tv and timestamp
-                                                 //! are on the next two
-                                                 //! inputs; its payload
-                                                 //! follows
-  input  wire [31:0]               hdr_ts_ns_i,  //! avtp_timestamp, ns
-  input  wire                      hdr_tv_i,     //! tv
+  //! --- header of a PDU, from the depacketizer -----------------------------
+  input  wire                      hdr_p_i,      //! one-cycle pulse: a PDU starts, with the next two values
+  input  wire [31:0]               hdr_ts_ns_i,  //! avtp_timestamp in ns
+  input  wire                      hdr_tv_i,     //! tv: the timestamp is valid
 
-  //! --- depacketizer payload clone (accepted beats, never backpressured) --
-  input  wire [63+(INPUT_KEYS_P*8+41)*(INPUT_LOOPBACK_P != 0):0] s_tdata_i,    //! 2 consecutive S32BE
-                                                 //! samples, wire order
-  input  wire                      s_tvalid_i,   //! accepted-beat strobe
-  input  wire                      s_tlast_i,    //! one AXIS frame per PDU
-  input  wire [3:0]                s_tuser_i,    //! stream index s
+  //! --- payload, from the depacketizer; there is no backpressure -----------
+  //! [63:0]: a pair of S32BE lanes, the first on the wire in the low half. Above: the loopback's map and controls
+  input  wire [63+(INPUT_KEYS_P*8+41)*(INPUT_LOOPBACK_P != 0):0] s_tdata_i,
+  input  wire                      s_tvalid_i,   //! high for one cycle per beat
+  input  wire                      s_tlast_i,    //! last beat of the PDU
+  input  wire [3:0]                s_tuser_i,    //! Stream Input of the PDU
 
-  //! --- per-stream wire channel count (RX monitors' wire_chans_o) ---------
-  input  wire [N_STREAMS_P*4-1:0]  wire_chans_i, //! 4-bit fields; 0 -> 2
+  input  wire [N_STREAMS_P*4-1:0]  wire_chans_i, //! channels in each stream's PDUs, 4 bits each; 0 means 2
 
-  //! --- the domain's media event and the bind wipes ----------------------
-  input  wire                      ev_p_i,       //! one pulse per domain frame
-  input  wire [31:0]               ev_ns_i,      //! its frame's instant at the
-                                                 //! pins, gPTP ns (held)
-  input  wire [N_STREAMS_P-1:0]    flush_i,      //! one-cycle per stream:
-                                                 //! bind loss, empty it
+  //! --- media clock and binding --------------------------------------------
+  input  wire                      ev_p_i,       //! one-cycle pulse: a media event, one per frame
+  input  wire [31:0]               ev_ns_i,      //! its time in gPTP ns, held until the next
+  input  wire [N_STREAMS_P-1:0]    flush_i,      //! one-cycle pulse per stream: the binding is lost
 
-  //! --- to the render crossbars (KL_chan_map_render s_* and tick_i) ------
-  output logic [63+24*(INPUT_LOOPBACK_P != 0):0] m_tdata_o,    //! S32BE sample pair, wire
-                                                 //! order; empty lanes zero
-  output logic [N_IF_P-1:0]        m_tvalid_o,   //! beat strobe, per
-                                                 //! interface
-  output logic                     m_tlast_o,    //! last beat of the event
-  output logic [3:0]               m_tuser_o,    //! stream index s
-  output logic [N_STREAMS_P*4-1:0] m_wire_chans_o, //! every stream presents
-                                                 //! 2 x PAIRS_C lanes
-  output logic [N_IF_P-1:0]        render_tick_p_o, //! per interface: its
-                                                 //! events are in, render
+  //! --- to the render crossbars (KL_chan_map_render) -----------------------
+  //! [63:0]: a pair of S32BE lanes, as at the input. With the loopback, [87:64] is its sample
+  output logic [63+24*(INPUT_LOOPBACK_P != 0):0] m_tdata_o,
+  output logic [N_IF_P-1:0]        m_tvalid_o,   //! one bit per interface: the beat is for it
+  output logic                     m_tlast_o,    //! last beat of the audio event
+  output logic [3:0]               m_tuser_o,    //! Stream Input of the beat
+  output logic [N_STREAMS_P*4-1:0] m_wire_chans_o, //! lanes per event, 4 bits per stream: always 2 * PAIRS_C
+  output logic [N_IF_P-1:0]        render_tick_p_o, //! one-cycle pulse per interface: its frame is complete
 
-  //! --- observability (#443 RENDER_STAT) ---------------------------------
-  output logic [N_STREAMS_P-1:0]   pop_p_o,      //! one-cycle per stream:
-                                                 //! interface 0 was handed
-                                                 //! an event with a sample
-  output logic [N_STREAMS_P*8-1:0] lead_o,       //! per stream: frames
-                                                 //! queued past the last
-                                                 //! consumed one (8-bit)
-  output logic [N_STREAMS_P-1:0]   idle_o,       //! per stream: interface
-                                                 //! 0's last read found no
-                                                 //! sample
-  output logic [N_STREAMS_P-1:0]   converged_o,  //! per stream: presenting
-                                                 //! for 100 ms running
-  output logic [15:0]              late_o,       //! late PDUs (saturating)
-  output logic [15:0]              early_o,      //! too-early PDUs
-  output logic [15:0]              refused_o,    //! PDUs with a late or a
-                                                 //! too-early event
+  //! --- status -------------------------------------------------------------
+  output logic [N_STREAMS_P-1:0]   pop_p_o,      //! one-cycle pulse: interface 0 got a sample of this stream
+  //! newest frame less R, 8 bits per stream: 0 when none is queued, at most 255
+  output logic [N_STREAMS_P*8-1:0] lead_o,
+  output logic [N_STREAMS_P-1:0]   idle_o,       //! no sample in interface 0's last read, or none since a flush
+  output logic [N_STREAMS_P-1:0]   converged_o,  //! the stream has played without a gap for the time of CONV_DWELL_C
+  output logic [15:0]              late_o,       //! PDUs with a late event; all five counters stop at 65535
+  output logic [15:0]              early_o,      //! PDUs with a too-early event
+  output logic [15:0]              refused_o,    //! PDUs with a late or a too-early event
   output logic [15:0]              untimed_o,    //! PDUs without a frame
-  output logic [15:0]              slips_o       //! gaps and overlaps
+  output logic [15:0]              slips_o       //! gaps (a run of missing frames counts once) and double frames
 );
 
-  // ------------------------------------------------------------------ //
-  // Derived shape                                                       //
-  // ------------------------------------------------------------------ //
-  //! Ps in thirds of a nanosecond (62,500 at 48 kHz, exact)
+  //! the sample period Ps in 1/3 ns, a whole number: 62500 at 48 kHz
   localparam longint unsigned PS3_L   = 64'd3_000_000_000 / 64'(FS_HZ_P);
   localparam int unsigned     PS3_C   = 32'(PS3_L);
-  //! frames the depth must span: the longest hold plus the event's own
-  //! lateness, two frames for the snapping and the consumed row
+  //! rows needed: the longest hold and the event's latency, plus two for the rounding and the consumed row
   localparam longint unsigned HOLD3_L = (64'(MAX_HOLD_NS_P) + 64'(EV_LAT_NS_P)) * 64'd3;
   localparam int unsigned     SPAN_C  = 32'((HOLD3_L + PS3_L - 64'd1) / PS3_L) + 2;
   localparam int unsigned     RW_C    = $clog2(SPAN_C);       //! row bits
@@ -281,7 +111,7 @@ module KL_render_queue #(
   localparam int unsigned     DEPTH_C = N_STREAMS_P * SPAN_C2;
   localparam int unsigned     AW_C    = $clog2(DEPTH_C);      //! bank address
 
-  //! the interfaces' out-leads
+  //! K_i, the lead of interface i
   function automatic int unsigned if_lead(input int unsigned i);
     return 32'(IF_LEAD_P[8*i +: 8]);
   endfunction
@@ -298,40 +128,32 @@ module KL_render_queue #(
   localparam int unsigned KMIN_C = lead_min();
   localparam int unsigned KMAX_C = lead_max();
 
-  //! the late reach: a timestamp up to LATE_C frames behind the latest
-  //! event is divided exactly, each of its events then judged on its own
-  //! frame. One further behind is late in every event: no PDU walks more
-  //! than MAX_EV_P events, so its last lies at or before the latest event's
-  //! frame, at or before R. A multiple of three, so LATE_C x Ps is whole ns.
+  //! A timestamp up to LATE_C frames before the latest event is still divided, and its audio events are judged one
+  //! by one. Further back all are late, because no PDU has more than MAX_EV_P. LATE_C is a multiple of 3, so
+  //! LATE_C * Ps is a whole number of ns.
   localparam int unsigned     LATE_C  = 3 * ((MAX_EV_P + 1) / 3);
   localparam longint unsigned BIAS_L  = 64'(LATE_C) * PS3_L / 64'd3;
-  //! the divider takes d + LATE_C x Ps: quotients above LATE_C + QMAX_C are
-  //! early whatever their value
+  //! LATE_C * Ps is added before the division, so that its input is not negative. A quotient above LATE_C + QMAX_C
+  //! is too early in any case.
   localparam int unsigned     QMAX_C  = ROWS_C + KMAX_C + 1;
   localparam int unsigned     QW_C    = $clog2(LATE_C + QMAX_C + 1);
   localparam longint unsigned NMAX_L  = (64'(LATE_C) + 64'(QMAX_C) + 64'd1) * PS3_L;
   localparam int unsigned     NW_C    = $clog2(NMAX_L);
-  //! the remainder's bits, and the rounding threshold: round(N / Ps) is the
-  //! quotient plus one when the remainder is at least Ps - floor(Ps / 2)
+  //! the remainder, and the value from which the quotient is rounded up
   localparam int unsigned     PW_C    = $clog2(PS3_C);
   localparam int unsigned     RND_C   = PS3_C - PS3_C / 2;
-  //! d + LATE_C x Ps at or above this rounds past LATE_C + QMAX_C
+  //! from this sum on, in ns, the PDU is too early
   localparam longint unsigned DEARLY_L = (NMAX_L - PS3_L / 2 + 64'd2) / 64'd3;
-  //! frame numbers: wide enough that every difference the stage takes is
-  //! inside half the wrap. The widest are a walked event's frame against R:
-  //! as far behind as the late reach, K_max and two events the schedule has
-  //! not served yet; ahead, QMAX_C + 7 + 2 before the past-the-queue hold
-  //! (g_chk_wrap)
+  //! Frame numbers wrap. FW_C is wide enough that each difference taken here stays inside half the range; the
+  //! widest is a sample's frame less R.
   localparam int unsigned     DMAX_C  = (LATE_C + KMAX_C + 2 > QMAX_C + 9) ? LATE_C + KMAX_C + 2
                                                                          : QMAX_C + 9;
   localparam int unsigned     FW_C    = $clog2(DMAX_C + 1) + 1;
-  //! the observer's period and dwell
+  //! for converged_o: cycles per ms, and the time in ms
   localparam int unsigned     MS_DIV_C     = CLK_FREQ_HZ_P / 1000;
   localparam int unsigned     CONV_DWELL_C = 100;
 
-  // ------------------------------------------------------------------ //
-  // Elaboration contract                                                //
-  // ------------------------------------------------------------------ //
+  // Parameter checks
   if (N_STREAMS_P < 1 || N_STREAMS_P > 8) begin : g_chk_streams
     $error("KL_render_queue: N_STREAMS_P=%0d must be 1..8 (the crossbar's 3-bit stream field)", N_STREAMS_P);
   end : g_chk_streams
@@ -347,8 +169,7 @@ module KL_render_queue #(
   if ((64'd3_000_000_000 % 64'(FS_HZ_P)) != 0) begin : g_chk_fs
     $error("KL_render_queue: FS_HZ_P=%0d does not divide 3e9, so Ps is not a whole number of thirds of a nanosecond", FS_HZ_P);
   end : g_chk_fs
-  //! the guaranteed longest hold, (K_min + ROWS - 1.5) Ps - EV_LAT, covers
-  //! MAX_HOLD_NS_P
+  //! the queue surely holds (K_min + ROWS_C - 1.5) * Ps - EV_LAT_NS_P
   if (((64'd2 * (64'(KMIN_C) + 64'(ROWS_C)) - 64'd3) * PS3_L) < (64'd6 * (64'(MAX_HOLD_NS_P) + 64'(EV_LAT_NS_P))))
   begin : g_chk_hold
     $error("KL_render_queue: %0d rows hold less than MAX_HOLD_NS_P=%0d ns at fs=%0d with out-lead %0d", ROWS_C, MAX_HOLD_NS_P, FS_HZ_P, KMIN_C);
@@ -362,8 +183,7 @@ module KL_render_queue #(
   if (NW_C > 31 || DEARLY_L > 64'h7FFF_FFFF || PW_C + QW_C < NW_C) begin : g_chk_div
     $error("KL_render_queue: the divider's %0d-bit numerator does not fit the 32-bit timestamp difference", NW_C);
   end : g_chk_div
-  //! the header's frame is known QW_C + 3 cycles after hdr_p_i: one to take
-  //! d, one to triple it, one per quotient bit, one to round
+  //! The frame is known QW_C + 3 cycles after hdr_p_i: the difference, times 3, one per quotient bit, the rounding.
   if (PAY_LEAD_CYC_P < QW_C + 3) begin : g_chk_lead_cyc
     $error("KL_render_queue: PAY_LEAD_CYC_P=%0d is under the %0d cycles the header's frame takes", PAY_LEAD_CYC_P, QW_C + 3);
   end : g_chk_lead_cyc
@@ -374,22 +194,21 @@ module KL_render_queue #(
     $error("KL_render_queue: CLK_FREQ_HZ_P=%0d cannot divide to a millisecond observer period", CLK_FREQ_HZ_P);
   end : g_chk_clk
 
-  //! increment-with-wrap at the stream's channel count (the crossbar's own)
+  //! the next channel; 0 after the stream's last
   function automatic logic [3:0] chwrap(input logic [3:0] ch, input logic [3:0] chans);
     chwrap = ((4'(ch + 4'd1)) == chans) ? 4'd0 : 4'(ch + 4'd1);
   endfunction
 
-  //! word address of (stream, row, pair): the stream and row strides are
-  //! powers of two, so this is a concatenation
+  //! a word's address; the strides are powers of two, so the fields only stand side by side
   function automatic logic [AW_C-1:0] waddr(input logic [3:0] s,
                                             input logic [RW_C-1:0] row,
                                             input logic [3:0] pair);
     waddr = AW_C'((32'(s) * ROWS_C + 32'(row)) * PST_C + 32'(pair));
   endfunction
 
-  // ------------------------------------------------------------------ //
-  // Storage: two banks, a 24-bit sample and its valid bit per word       //
-  // ------------------------------------------------------------------ //
+  // Two block RAMs hold the samples. A word is {valid, sample}, and a cleared word is zero, so an empty lane reads
+  // zero. A sample is in bank lane[0] ^ row[0], at {stream, row, lane / 2}. The two samples of a beat are then
+  // always in different banks and are written in one cycle, and two neighbouring lanes are read in one cycle.
   (* ram_style = "block" *) logic [24:0] bank0_r [DEPTH_C];
   (* ram_style = "block" *) logic [24:0] bank1_r [DEPTH_C];
 
@@ -397,12 +216,12 @@ module KL_render_queue #(
   logic [AW_C-1:0]   wa0_w, wa1_w, ra_w;
   logic [24:0]       wd0_w, wd1_w;
   logic [24:0]       rd0_r, rd1_r;
-  logic              fl_rd_w;      //! the stream read is flushing
+  logic              fl_rd_w;      //! the stream being read is flushing
 
   always_ff @(posedge clk_i) begin : bank0_write
     if (we0_w) bank0_r[wa0_w] <= wd0_w;
   end : bank0_write
-  //! a flushing stream's read resets the output register: silence
+  //! a stream that is flushing reads zero
   always_ff @(posedge clk_i) begin : bank0_read
     if (fl_rd_w) rd0_r <= '0;
     else         rd0_r <= bank0_r[ra_w];
@@ -415,13 +234,10 @@ module KL_render_queue #(
     else         rd1_r <= bank1_r[ra_w];
   end : bank1_read
 
-  // ------------------------------------------------------------------ //
-  // Frames                                                              //
-  // ------------------------------------------------------------------ //
-  logic [FW_C-1:0] n_r;        //! the latest domain event's frame number
-  logic [FW_C-1:0] r_r;        //! the frame every interface has consumed
-  //! the frame number ev_ns_i describes this cycle (the event's pulse and
-  //! its instant arrive on the same edge)
+  // Frame numbers
+  logic [FW_C-1:0] n_r;        //! frame of the latest media event
+  logic [FW_C-1:0] r_r;        //! R, the last frame that every interface has read
+  //! ev_ns_i is already new in the cycle of ev_p_i, n_r is not
   wire  [FW_C-1:0] n_now_w = n_r + FW_C'(ev_p_i);
 
   always_ff @(posedge clk_i) begin : frame_count
@@ -429,43 +245,35 @@ module KL_render_queue #(
     else if (ev_p_i) n_r <= n_r + 1'b1;
   end : frame_count
 
-  // ------------------------------------------------------------------ //
-  // The PDU's frame: d / Ps, one quotient bit per cycle                  //
-  // ------------------------------------------------------------------ //
+  // The frame of a PDU: the time difference divided by Ps, one quotient bit per cycle
   typedef enum logic [2:0] {
     P_NONE_S,     //! no header since the last PDU
     P_DIV_S,      //! dividing
     P_OK_S,       //! the frame is known
-    P_LATE_S,     //! every event late: past the late reach
-    P_EARLY_S,    //! the whole PDU is beyond the queue
-    P_UNTIMED_S   //! tv = 0
+    P_LATE_S,     //! every event is late
+    P_EARLY_S,    //! every event is too early
+    P_UNTIMED_S   //! no valid timestamp
   } pstate_t;
   pstate_t pst_r;
 
-  //! d + LATE_C x Ps, then N = 3 (d + LATE_C x Ps), then {the remainder,
-  //! N's bits still to bring down, the quotient's bits so far}
+  //! the divider: {remainder, bits still to divide, quotient bits so far}
   logic [PW_C+QW_C-1:0] ld_r;
-  logic [$clog2(QW_C+1)-1:0] step_r; //! quotient bits still to decide
-  logic            tri_r;      //! ld_r still holds d, to be tripled
-  logic [FW_C-1:0] f0_r;       //! the header's frame number less the late
-                               //! reach, then F0, then the walk's frame
+  logic [$clog2(QW_C+1)-1:0] step_r;  //! quotient bits still to come
+  logic            tri_r;      //! ld_r is still to be multiplied by 3
+  logic [FW_C-1:0] f0_r;       //! frame of the next beat's first sample, once pst_r was P_OK_S
 
-  //! d + LATE_C x Ps: the timestamp against the latest event's instant
-  //! (32-bit wrap, 1722-2016 4.4.4.9), read in [-2^31, 2^31) less the late
-  //! reach. Negative: more than the reach behind, every event late
+  //! the timestamp less ev_ns_i, modulo 2^32 (IEEE 1722-2016 4.4.4.9), plus LATE_C * Ps. Negative: all is late
   wire        [31:0] db_w     = hdr_ts_ns_i - ev_ns_i + 32'(BIAS_L);
   wire               d_late_w = db_w[31];
   wire               d_far_w  = !db_w[31] && (64'(db_w) >= DEARLY_L);
-  //! one step: the remainder with N's next bit brought down, against Ps
+  //! one step of the division
   wire [PW_C:0]      lt_w     = ld_r[PW_C+QW_C-1:QW_C-1];
   wire               dge_w    = (lt_w >= (PW_C+1)'(PS3_C));
   wire [PW_C-1:0]    lr_w     = dge_w ? PW_C'(lt_w - (PW_C+1)'(PS3_C)) : lt_w[PW_C-1:0];
-  //! after the last step: the remainder rounds the quotient to the nearest
+  //! the quotient is rounded up
   wire               rnd_w    = (ld_r[PW_C+QW_C-1:QW_C] >= PW_C'(RND_C));
 
-  // ------------------------------------------------------------------ //
-  // Push: walk the clone, classify each sample's frame, write its lane   //
-  // ------------------------------------------------------------------ //
+  // The write side: each sample goes to the row of its own frame
   wire s_ok_w = s_tvalid_i && (32'(s_tuser_i) < N_STREAMS_P);
 
   logic [3:0] chans_in_raw_w;
@@ -476,13 +284,12 @@ module KL_render_queue #(
   end : in_lookup
   wire [3:0] c_in_w = (chans_in_raw_w == 4'd0) ? 4'd2 : chans_in_raw_w;
 
-  logic [3:0] chpos_r;         //! wire channel of the beat's first sample
+  logic [3:0] chpos_r;         //! channel of the beat's first sample
   logic       sof_r;           //! the next beat starts a PDU
-  logic       pdu_ok_r;        //! this PDU's payload is placed by its frame
+  logic       pdu_ok_r;        //! the frame of this PDU is known
   logic       pdu_late_r, pdu_early_r, pdu_untimed_r, pdu_slip_r;
 
-  //! the two samples of the beat (the crossbar's decode: wire byte first =
-  //! MSB, the pad byte dropped)
+  //! the first byte on the wire is the top byte, the fourth is padding
   wire [23:0] smp0_w = {s_tdata_i[7:0],   s_tdata_i[15:8],  s_tdata_i[23:16]};
   wire [23:0] smp1_w = {s_tdata_i[39:32], s_tdata_i[47:40], s_tdata_i[55:48]};
   wire [3:0]  ch0_w  = sof_r ? 4'd0 : chpos_r;
@@ -490,42 +297,37 @@ module KL_render_queue #(
   wire        cmpl0_w = (ch0_w == 4'(c_in_w - 4'd1));
   wire        cmpl1_w = (ch1_w == 4'(c_in_w - 4'd1));
 
-  //! the PDU is placed at its first beat if its frame is known by then
+  //! the frame must be known at the first beat
   wire        place_w = sof_r ? (pst_r == P_OK_S) : pdu_ok_r;
-  //! each sample's frame: the beat's first on f0_r (F0, then one more per
-  //! event walked, however many), the second on the next past the stream's
-  //! last lane
+  //! the frame of each sample; the second starts a new frame after the last channel
   wire [FW_C-1:0] fr0_w = f0_r;
   wire [FW_C-1:0] fr1_w = fr0_w + FW_C'(cmpl0_w);
-  //! the frame against R: late at or below it, early ROWS_C or more past it
+  //! late at R or before, too early ROWS_C or more after it
   wire [FW_C-1:0] dr0_w = fr0_w - r_r;
   wire [FW_C-1:0] dr1_w = fr1_w - r_r;
   wire        late0_w  = dr0_w[FW_C-1] || (dr0_w == '0);
   wire        late1_w  = dr1_w[FW_C-1] || (dr1_w == '0);
   wire        early0_w = !late0_w && (32'(dr0_w) >= ROWS_C);
   wire        early1_w = !late1_w && (32'(dr1_w) >= ROWS_C);
-  //! once an event of the PDU is past the queue its later events are too
-  //! (each a frame more): refused with it, before a long PDU's frame
-  //! numbers could wrap
+  //! After a too-early event the rest of the PDU is refused with it, before the frame number of a long PDU could
+  //! wrap.
   wire        far_in_w = !sof_r && pdu_early_r;
 
-  //! the stream's flush state (declared with the walker below)
-  //! A stopped domain cannot retain rows whose frame indices stop with it.
-  //! Enabled only with the mapped input source; map edits do not flush RX.
+  //! With the loopback, a media clock that misses two events flushes every stream: the frame numbers stand still
+  //! with it, and the rows would grow old.
   wire input_clock_flush_w;
   wire [N_STREAMS_P-1:0] flush_w = flush_i | {N_STREAMS_P{input_clock_flush_w}};
   logic [N_STREAMS_P-1:0] flpend_r;
   logic                   fl_busy_r;
   logic [3:0]             fl_s_r;
-  logic                   fl_in_w;
+  logic                   fl_in_w;  //! the stream of this beat is flushing
   always_comb begin : fl_lookup
     fl_in_w = 1'b0;
     for (int unsigned s = 0; s < N_STREAMS_P; s++)
       if (32'(s_tuser_i) == s) fl_in_w = flpend_r[s] || (fl_busy_r && (32'(fl_s_r) == s));
   end : fl_lookup
 
-  //! the PDU's verdicts so far, this beat included: a whole PDU judged at
-  //! its header, or its placed samples one by one (a stored lane only)
+  //! the verdicts on the PDU so far, with this beat; a channel that is not kept does not count
   wire        sto0_w = place_w && (32'(ch0_w) < N_CH_P);
   wire        sto1_w = place_w && (32'(ch1_w) < N_CH_P);
   wire        b_late_w    = (sof_r ? (pst_r == P_LATE_S) : pdu_late_r) ||
@@ -546,24 +348,20 @@ module KL_render_queue #(
                       && !late0_w && !early0_w && !far_in_w;
   wire        st1_w = s_ok_w && place_w && !fl_in_w && (32'(ch1_w) < N_CH_P)
                       && !late1_w && !early1_w && !far_in_w;
-  //! the bank of each sample: lane parity xor row parity
+  //! the bank of each sample
   wire        b0_w  = ch0_w[0] ^ fr0_w[0];
   wire        b1_w  = ch1_w[0] ^ fr1_w[0];
   wire [AW_C-1:0] pa0_w = waddr(s_tuser_i, fr0_w[RW_C-1:0], {1'b0, ch0_w[3:1]});
   wire [AW_C-1:0] pa1_w = waddr(s_tuser_i, fr1_w[RW_C-1:0], {1'b0, ch1_w[3:1]});
-  //! the push's bank enables: the two samples never share a bank, so bank
-  //! 0 takes the sample whose bank bit is clear and bank 1 the other
+  //! at most one of the two samples goes to each bank
   wire        pw0_w = (st0_w && !b0_w) || (st1_w && !b1_w);
   wire        pw1_w = (st0_w &&  b0_w) || (st1_w &&  b1_w);
 
-  // ------------------------------------------------------------------ //
-  // Per-stream state                                                    //
-  // ------------------------------------------------------------------ //
+  // State per stream
   logic [FW_C-1:0] lw_r   [N_STREAMS_P];  //! the newest frame written
-  logic            lwv_r  [N_STREAMS_P];  //! lw_r is inside the window
-  logic            live_r [N_STREAMS_P];  //! interface 0's last read had a
-                                          //! sample
-  logic [6:0]      conv_ms_r   [N_STREAMS_P];
+  logic            lwv_r  [N_STREAMS_P];  //! lw_r is valid: a frame after R was written
+  logic            live_r [N_STREAMS_P];  //! interface 0's last read found a sample
+  logic [6:0]      conv_ms_r   [N_STREAMS_P];  //! ms without a gap, at most 100
   logic            converged_r [N_STREAMS_P];
   logic [FW_C-1:0] lead_s_w    [N_STREAMS_P];  //! lw_r - R
 
@@ -578,21 +376,17 @@ module KL_render_queue #(
         lwv_in_w = lwv_r[s];
       end
   end : lw_lookup
-  //! a PDU's first written event on a frame the stream already wrote: two
-  //! PDUs share a frame (the later sample wins), one slip
+  //! the PDU starts on a frame that the stream has already written: one slip, and the later sample stays
   wire        first_ev_w = st0_w && sof_r;
   wire [FW_C-1:0] olap_w = lw_in_w - fr0_w;
   wire        overlap_w  = first_ev_w && lwv_in_w && !olap_w[FW_C-1];
   assign b_slip_w = (!sof_r && pdu_slip_r) || overlap_w;
-  //! the newest frame this beat writes
+  //! the newest frame of this beat
   wire [FW_C-1:0] fnew_w = st1_w ? fr1_w : fr0_w;
   wire [FW_C-1:0] lwd_w  = fnew_w - lw_in_w;
   wire        lw_adv_w   = (st0_w || st1_w) && (!lwv_in_w || (!lwd_w[FW_C-1] && (lwd_w != '0)));
 
-  // ------------------------------------------------------------------ //
-  // Read schedule: per event, each interface, each stream, each pair;    //
-  // then the consumed frame's rows are invalidated                       //
-  // ------------------------------------------------------------------ //
+  // The read side: at each media event every interface reads every stream, then the consumed rows are cleared
   typedef enum logic [1:0] {
     S_IDLE_S,
     S_READ_S,
@@ -600,41 +394,37 @@ module KL_render_queue #(
   } sstate_t;
   sstate_t sst_r;
 
-  logic [FW_C-1:0] served_r;   //! the last frame number whose reads and
-                               //! invalidation are done
-  logic [FW_C-1:0] sn_r;       //! the event being served
-  logic [1:0]      if_r;
-  logic [3:0]      slot_r;
-  logic [3:0]      beat_r;
+  logic [FW_C-1:0] served_r;   //! the last media event that is done
+  logic [FW_C-1:0] sn_r;       //! the media event being served
+  logic [1:0]      if_r;  //! interface
+  logic [3:0]      slot_r;  //! stream
+  logic [3:0]      beat_r;  //! pair of lanes
 
   wire last_beat_w = (32'(beat_r) == PAIRS_C - 1);
   wire last_slot_w = (32'(slot_r) == N_STREAMS_P - 1);
   wire last_if_w   = (32'(if_r) == N_IF_P - 1);
-  //! the frame interface if_r reads
+  //! the frame that interface if_r reads
   logic [7:0] lead_rd_w;
   always_comb begin : lead_lookup
     lead_rd_w = 8'(if_lead(0));
     for (int unsigned i = 0; i < N_IF_P; i++) if (32'(if_r) == i) lead_rd_w = 8'(if_lead(i));
   end : lead_lookup
   wire [FW_C-1:0] rd_fr_w = sn_r + FW_C'(lead_rd_w);
-  //! the frame consumed by this event: the smallest lead's
+  //! the frame that this media event consumes
   wire [FW_C-1:0] cons_w  = sn_r + FW_C'(KMIN_C);
 
-  //! the invalidation writes both banks at one address, on a cycle the push
-  //! leaves both free
+  //! clearing writes both banks, so it waits for a cycle without received samples
   wire copy_active_w;
   wire        both_free_w = !pw0_w && !pw1_w;
   wire        scrub_go_w  = (sst_r == S_SCRUB_S && !copy_active_w) && both_free_w;
 
-  // the flush walker: a stream's every word, when the scrub does not need
-  // the ports
-  logic [$clog2(SPAN_C2)-1:0] fl_a_r; //! the stream's word being invalidated
+  // The flush clears a stream word by word, when the consumed rows do not need the write ports
+  logic [$clog2(SPAN_C2)-1:0] fl_a_r;  //! the word
   wire  fl_go_w   = fl_busy_r && both_free_w && !(sst_r == S_SCRUB_S && !copy_active_w);
   wire  fl_last_w = (32'(fl_a_r) == SPAN_C2 - 1);
   wire  [AW_C-1:0] fl_addr_w = AW_C'(32'(fl_s_r) * SPAN_C2 + 32'(fl_a_r));
 
-  //! the write ports: an invalidation writes an all-zero word to both banks
-  //! (both_free_w: no push that cycle), a push its sample and valid bit
+  //! clearing writes zero to both banks, a received sample goes to one
   wire        inval_w = scrub_go_w || fl_go_w;
   always_comb begin : write_ports
     we0_w = pw0_w || inval_w;
@@ -652,7 +442,7 @@ module KL_render_queue #(
     end
   end : write_ports
 
-  //! the read port: the schedule's (slot, frame, pair)
+  //! the read address
   wire rd_go_w = (sst_r == S_READ_S);
   wire [3:0] copy_stream_w;
   wire [2:0] copy_channel_w;
@@ -661,19 +451,17 @@ module KL_render_queue #(
       ? waddr(copy_stream_w, cons_w[RW_C-1:0], {2'b00, copy_channel_w[2:1]})
       : waddr(slot_r, rd_fr_w[RW_C-1:0], beat_r);
 
-  //! the beat being read, one cycle behind its address (the banks' read
-  //! register)
-  logic       rv_r;            //! a beat is on the banks' outputs
+  //! the beat being read, one cycle after its address
+  logic       rv_r;            //! the RAMs' outputs hold a beat
   logic [1:0] rif_r;
   logic [3:0] rs_r;
   logic       rlast_r, rlastif_r;
-  logic       rodd_r;          //! its row is odd: the even lane is bank 1
-  logic       rany_r;          //! a sample on an earlier beat of this event
+  logic       rodd_r;          //! odd row: the even lane comes from bank 1
+  logic       rany_r;          //! an earlier beat of this audio event had a sample
 
-  //! an empty, invalidated or flushing lane reads all zero (the banks)
   wire  [24:0] even_w = rodd_r ? rd1_r : rd0_r;
   wire  [24:0] odd_w  = rodd_r ? rd0_r : rd1_r;
-  //! this event had a sample on some beat
+  //! the audio event has a sample
   wire         any_w  = rany_r || rd0_r[24] || rd1_r[24];
 
   assign m_tdata_o[63:0] = {8'h00, odd_w[7:0],  odd_w[15:8],  odd_w[23:16],
@@ -684,7 +472,6 @@ module KL_render_queue #(
     for (int unsigned i = 0; i < N_IF_P; i++) m_tvalid_o[i] = rv_r && (32'(rif_r) == i);
   end : tvalid_fan
 
-  //! the stream being read is flushing: it presents silence
   always_comb begin : fl_rd_lookup
     fl_rd_w = 1'b0;
     for (int unsigned s = 0; s < N_STREAMS_P; s++)
@@ -716,16 +503,14 @@ module KL_render_queue #(
       rlastif_r <= rd_go_w && last_beat_w && last_slot_w;
       rodd_r    <= rd_fr_w[0];
       if (rv_r) rany_r <= rlast_r ? 1'b0 : any_w;
-      //! an interface's render tick follows its last beat by one cycle, so
-      //! its crossbar has registered that beat when it renders
+      //! one cycle after the last beat, so that the crossbar has taken it
       render_tick_p_o <= '0;
       for (int unsigned i = 0; i < N_IF_P; i++)
         if (rv_r && rlastif_r && (32'(rif_r) == i)) render_tick_p_o[i] <= 1'b1;
 
       case (sst_r)
         S_IDLE_S: begin
-          //! one schedule per frame, in order: a frame is never skipped,
-          //! so every consumed frame is invalidated
+          //! no media event is left out, so every consumed row is cleared
           if (served_r != n_r) begin
             sst_r  <= S_READ_S;
             sn_r   <= served_r + 1'b1;
@@ -740,7 +525,7 @@ module KL_render_queue #(
             if (last_slot_w) begin
               slot_r <= '0;
               if (last_if_w) begin
-                //! every interface has read frame sn + K_min: consumed
+                //! every interface has read: the frame is consumed
                 sst_r <= S_SCRUB_S;
                 r_r   <= cons_w;
               end else begin
@@ -774,17 +559,14 @@ module KL_render_queue #(
     end
   end : schedule
 
-  //! Eight pages retain complete mapped frames, never a prior sample hold.
-  //! A claimed page stays readable through the entire capture walk.
-  //! Capture can overlap the next domain event at the two-frame lead.
-  //! Eight pages prevent that event from overwriting the claimed page.
-  //! Expiry and invalidation clear metadata; the sample RAM has no reset.
+  //! A page holds the mapped samples of one frame. A page that the capture side has claimed stays readable for the
+  //! whole of its walk, also across the next media event: with eight pages and K_min up to 2, no copy reaches it.
+  //! Only the page's entry is cleared, the RAM has no reset.
   if (INPUT_LOOPBACK_P != 0 && KMIN_C > 2) begin : g_input_loop_lead_refused
     $error("input loopback eight-page retention requires KMIN_C <= 2");
   end
-  //! The optional extension leaves the disabled port list and widths intact.
-  //! Above s_tdata_i[63:0]: {map, invalidate, claim, read, address, stamp}.
-  //! m_tdata_o[87:64] returns the synchronous mono sample.
+  //! The loopback uses bits of the two data buses above bit 63, so without it the ports do not change. In
+  //! s_tdata_i: {map, invalidate, claim, read, address, capture time}.
   if (INPUT_LOOPBACK_P != 0) begin : g_input_loopback
     wire [INPUT_KEYS_P*8-1:0] input_map_i = s_tdata_i[105 +: INPUT_KEYS_P*8];
     wire input_invalidate_i = s_tdata_i[104];
@@ -800,8 +582,7 @@ module KL_render_queue #(
     localparam int IDLE_CYC_C = 2 * (CLK_FREQ_HZ_P / FS_HZ_P);
     localparam int IDLE_W_C = $clog2(IDLE_CYC_C + 1);
     (* ram_style = "block" *) logic [23:0] samples_r [0:SAMPLE_PAGES_C*64-1];
-    //! Four metadata slots cover unclaimed frames at KMIN_C <= 2.
-    //! A claim saves the full RAM page before metadata reuse.
+    //! Four entries are enough for the frames not yet claimed; a claim keeps the page number in active_page_r.
     logic [META_PAGES_C-1:0] page_valid_r;
     logic [FW_C-1:0] page_frame_r [META_PAGES_C];
     logic [31:0] page_capture_ns_r [META_PAGES_C];
@@ -844,10 +625,9 @@ module KL_render_queue #(
       end
     endfunction
 
-    //! Match the actual capture instant, not the independently phased tick.
-    //! Four clock cycles cover marker synchronization and stamp quantization.
-    //! Add 1000 ppm across KMIN_C+1 periods, and one ns for rounding.
-    //! This window is below half a period: only one frame can match.
+    //! The page is found by the time of the capture, not by a tick, whose phase is another. The tolerance is four
+    //! clock cycles for the synchronizer and the rounding of the times, 1000 ppm over K_min + 1 periods, and 1 ns.
+    //! It is below half a period, so at most one page fits.
     always_comb begin : select_page
       read_page_w = '0;
       read_valid_w = 1'b0;
@@ -900,7 +680,7 @@ module KL_render_queue #(
                             && (32'(copy_stream_w) < N_STREAMS_P)
                             && (32'(copy_channel_w) < N_CH_P);
         end
-        //! Expire before the modulo page can alias a later frame.
+        //! too old; the entry is needed for a later frame
         for (int p = 0; p < META_PAGES_C; p++) begin
           if (ev_p_i && ((n_now_w - page_frame_r[p]) == FW_C'(2)))
             page_valid_r[p] <= 1'b0;
@@ -938,12 +718,7 @@ module KL_render_queue #(
     assign copy_active_w = 1'b0;
   end
 
-
-
-
-  // ------------------------------------------------------------------ //
-  // Header, divider and the PDU walk                                    //
-  // ------------------------------------------------------------------ //
+  // From the header to the frame, and on from beat to beat
   always_ff @(posedge clk_i) begin : pdu_frame
     if (!rst_n) begin
       pst_r  <= P_NONE_S;
@@ -954,20 +729,19 @@ module KL_render_queue #(
     end else begin
       if (pst_r == P_DIV_S) begin
         if (tri_r) begin
-          //! N = 3 (d + LATE_C x Ps), in thirds of a nanosecond
+          //! now in 1/3 ns
           ld_r  <= (PW_C+QW_C)'({ld_r, 1'b0} + ld_r);
           tri_r <= 1'b0;
         end else if (step_r != '0) begin
           ld_r   <= {lr_w, ld_r[QW_C-2:0], dge_w};
           step_r <= step_r - 1'b1;
         end else begin
-          //! F0 = n - LATE_C + round(N / Ps)
+          //! event n, less LATE_C, plus the rounded quotient
           pst_r <= P_OK_S;
           f0_r  <= f0_r + FW_C'(ld_r[QW_C-1:0]) + FW_C'(rnd_w);
         end
       end
-      //! the PDU's first beat ends the header's claim; each beat moves f0_r
-      //! to the frame of the next beat's first sample
+      //! a header counts for one PDU
       if (s_ok_w && sof_r) pst_r <= P_NONE_S;
       if (s_ok_w) f0_r <= fr1_w + FW_C'(cmpl1_w);
       if (hdr_p_i) begin
@@ -1003,10 +777,7 @@ module KL_render_queue #(
     end
   end : walker
 
-  // ------------------------------------------------------------------ //
-  // Per-stream window, presentation state, flush                        //
-  // ------------------------------------------------------------------ //
-  //! the lowest stream waiting for its flush walk
+  //! the lowest stream that waits for its flush
   logic [3:0] fl_low_w;
   always_comb begin : fl_low
     fl_low_w = 4'd0;
@@ -1015,7 +786,7 @@ module KL_render_queue #(
 
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
   wire  ms_p_w = (32'(ms_div_r) == MS_DIV_C - 1);
-  //! interface 0's read of a stream completes on its last beat
+  //! interface 0 has read an audio event
   wire  rd0_end_w = rv_r && rlast_r && (rif_r == 2'd0);
   logic gap_w;
 
@@ -1028,7 +799,7 @@ module KL_render_queue #(
         conv_ms_r[s]   <= 7'd0;
         converged_r[s] <= 1'b0;
       end
-      //! reset is a flush of every stream: the banks carry no reset
+      //! the RAMs have no reset, so a reset flushes every stream
       flpend_r  <= '1;
       fl_busy_r <= 1'b0;
       fl_s_r    <= '0;
@@ -1037,7 +808,7 @@ module KL_render_queue #(
     end else begin
       pop_p_o <= '0;
       for (int unsigned s = 0; s < N_STREAMS_P; s++) begin : per_stream
-        //! a stream with nothing queued past R has no lead
+        //! nothing is left after R
         if (lwv_r[s] && (sst_r == S_SCRUB_S && !copy_active_w) && (lead_s_w[s][FW_C-1] || (lead_s_w[s] == '0)))
           lwv_r[s] <= 1'b0;
         if (lw_adv_w && (32'(s_tuser_i) == s)) begin
@@ -1065,9 +836,7 @@ module KL_render_queue #(
         end
       end : per_stream
 
-      //! the walker takes the lowest pending stream, which leaves pending as
-      //! its walk starts; a flush of the stream it walks re-arms it, so the
-      //! walk restarts after
+      //! One stream at a time. A flush that comes during the stream's own walk makes it walk again afterwards.
       if (!fl_busy_r) begin
         if (|flpend_r) begin
           fl_busy_r <= 1'b1;
@@ -1083,7 +852,7 @@ module KL_render_queue #(
     end
   end : stream_state
 
-  //! a presenting stream's read found its frame empty: one slip
+  //! a playing stream has no sample for this frame: one slip
   always_comb begin : gap_detect
     gap_w = 1'b0;
     for (int unsigned s = 0; s < N_STREAMS_P; s++)
@@ -1102,11 +871,10 @@ module KL_render_queue #(
       ms_div_r <= ms_p_w ? '0 : ms_div_r + 1'b1;
       if (c_late_w    && !(&late_o))    late_o    <= late_o + 16'd1;
       if (c_early_w   && !(&early_o))   early_o   <= early_o + 16'd1;
-      //! once per PDU with a late or a too-early event (one longer than the
-      //! queue can have both)
+      //! once, also when a long PDU has both
       if ((c_late_w || c_early_w) && !(&refused_o)) refused_o <= refused_o + 16'd1;
       if (c_untimed_w && !(&untimed_o)) untimed_o <= untimed_o + 16'd1;
-      //! a gap and an overlap can land on one cycle
+      //! both kinds of slip can come in one cycle
       if ((gap_w || c_olap_w) && (slips_o < 16'hFFFE))
         slips_o <= slips_o + 16'(gap_w) + 16'(c_olap_w);
       else if (gap_w || c_olap_w)
@@ -1114,12 +882,7 @@ module KL_render_queue #(
     end
   end : counters
 
-  // ------------------------------------------------------------------ //
-  // Observability and the crossbar's channel view                       //
-  // ------------------------------------------------------------------ //
-  //! the pad byte of each S32BE lane is dropped by construction; a read
-  //! frame's bits above the row index name its lap, which the row's
-  //! invalidation already settles
+  //! not used: the padding bytes, and the frame number's bits above the row
   wire _unused_ok = &{1'b0, s_tdata_i[63:56], s_tdata_i[31:24], rd_fr_w[FW_C-1:RW_C],
                       even_w[24], odd_w[24], 1'b0};
 
@@ -1133,7 +896,6 @@ module KL_render_queue #(
       m_wire_chans_o[s*4 +: 4] = 4'(2 * PAIRS_C);
     end
   end : taps
-
 
 endmodule
 
