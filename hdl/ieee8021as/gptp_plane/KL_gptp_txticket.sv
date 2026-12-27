@@ -28,7 +28,7 @@ module KL_gptp_txticket #(
     parameter int unsigned MAND_RSV_C    = 4,
     //! width of the number of the note, only for benches
     parameter int unsigned TXTS_AIDX_W_P = 12,
-    //! octets of the frame with messageType and sequenceId (802.1AS-2020 10.6.2)
+    //! octet offsets of messageType and sequenceId in the frame (802.1AS-2020 10.6.2)
     parameter int unsigned TYPE_IDX_P    = 14,
     parameter int unsigned SEQ_IDX_HI_P  = 44,
     parameter int unsigned SEQ_IDX_LO_P  = 45
@@ -36,7 +36,7 @@ module KL_gptp_txticket #(
     input  wire clk_i,               //! plane clock (axis_clk)
     input  wire rst_n,               //! synchronous active-low reset
 
-    //! ---- the engine's bytes, only read: one counts when valid and ready are 1 ----
+    //! ---- the engine's TX byte face, only read: a beat counts when valid and ready are 1 ----
     input  wire       tx_valid_i,
     input  wire       tx_ready_i,
     input  wire       tx_sof_i,

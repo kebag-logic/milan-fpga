@@ -64,9 +64,9 @@ module KL_gptp_txret #(
     //! latency of the board from the observed register to the wire, ns (#358). The frame reaches the wire that much
     //! later, so it is added
     parameter int unsigned EGRESS_LAT_NS_P = 0,
-    //! 1: the MAC runs GMII or MII by the speed of the link (#1032) and mii_i says which. The parameters above are for
-    //! GMII; with MII an octet takes two clocks of 40 ns (IEEE 802.3 22.2.2.1), the expected delta doubles and
-    //! EGRESS_LAT_MII_NS_P applies. 0: mii_i is not read
+    //! 1: the MAC runs GMII or MII by the speed of the link (#1032) and mii_i says which. 0: mii_i is not read
+    // The parameters above are for GMII. With MII an octet takes two clocks of 40 ns (IEEE 802.3 22.2.2.1), the
+    // expected delta doubles and EGRESS_LAT_MII_NS_P applies.
     parameter bit          MII_SWITCH_P     = 1'b0,
     parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
     //! clocks between two requests for a recovery. The guard takes a rising edge and may be busy or masked by the

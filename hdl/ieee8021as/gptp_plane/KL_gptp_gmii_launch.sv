@@ -45,7 +45,7 @@ module KL_gptp_gmii_launch #(
     parameter int unsigned TXTS_DELTA_W_P   = 8,
     parameter int unsigned TXTS_OIDX_W_P    = 12,
     parameter int unsigned TXTS_GEN_W_P     = 4,
-    //! clocks without a valid octet that end a frame. The gap between frames is at least twelve octets, so a shorter
+    //! transmit-clock cycles without `valid` that end a frame. The legal gap between frames is longer, so a shorter
     //! hole is one inside a frame: the frame stays open and delta shows the hole
     parameter int unsigned GAP_CLOSE_CYC_P  = 4
 ) (
