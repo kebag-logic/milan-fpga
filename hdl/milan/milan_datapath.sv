@@ -1298,12 +1298,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] avtprx_sid_frame, avtprx_fsh2;
   wire signed [31:0] crf_delta_w, crf_rate_w;
   wire crf_rate_valid_w;
-  //! public_flat_rd: [31:16] is the servo's signed 1/16 ppm trim, and it is
-  //! the INPUT to the NCO conversion below. A harness that cannot see it
-  //! cannot tell "the gate held the trim at zero" from "the servo was idle
-  //! and zero anyway" - which is the difference between a check and a
-  //! tautology (tb/verilator/milan_dp reports that vacuity rather than
-  //! passing through it).
+  //! status of the servo KL_mmcm_drp_servo, for MCSRV_STAT (0x8F8). [31:16] is its trim in 1/16 ppm, signed. A bench
+  //! reads it to tell a trim that is held at 0 from a servo that is idle
   wire [31:0] mcsrv_stat_w /* verilator public_flat_rd */;   //! KL_mmcm_drp_servo status (A_MCSRV_STAT 0x8F8)
   //! the servo is locked, which counts for the LOCKED level of the clock domain (#629); 0 in a build without the servo
   wire        mcsrv_locked_w;
@@ -1466,8 +1462,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! A Stream Output is never stopped for a bad clock, since Milan v1.2 5.3.7.3 excludes it. Its PDUs carry tu = 1
   //! instead (Milan 4.3.5.2; IEEE 1722-2016 4.4.4.7). So it is from the reset until the gPTP engine reports that it is
   //! synchronized.
-  //! public: the milan_dp bench reads the verdict directly (Verilator
-  //! folds the wire into its readers once the counter-edge terms use it)
+  //! public: a bench reads the verdict
   wire        clkv_tu_w /* verilator public_flat_rd */;
   //! asCapable of the port (IEEE 802.1AS-2020 10.2.5.1); 0 in a build without the gPTP engine
   wire        clkv_as_cap_w;
