@@ -376,10 +376,20 @@ Neither the campaign nor any suite check is trimmed to fit a shard.
 
 Nobody runs these on every change, so a plant can lose its text unseen when a source moves (#1202).
 [`scripts/check_plant_placement.py`](../../scripts/check_plant_placement.py) looks for that on every change, in the `docs-check` job.
-It places every plant of the campaigns it can read, builds nothing, and takes about a second.
-It finds the scripts under `tb/verilator` that plant, and refuses one that its three tables do not name.
+It places every plant of the campaigns it can read, builds nothing, and takes a few seconds.
 It also refuses a campaign that has no row below. `--list` shows what it placed and what it cannot read.
 A placed plant can still escape its check: only a run of the campaign shows that.
+A text that is left only in a comment counts as placed too.
+
+The gate finds a planting script by its words, and refuses one that its three tables do not name.
+It looks at each Python file under `tb/verilator`, and matches any of these:
+
+- `mutant` or `plant` in the file's name;
+- a module-level name with `PLANT` or `MUTA` in it;
+- `.replace(` in a file that speaks of a plant or a mutant.
+
+It does not find a script that plants without these words, by `re.sub` or by slices for example.
+Nor does it find `sed` in a Makefile or a shell script, or a second table in a script it already reads.
 To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 
 | Explicit campaign | Command | Who runs it |
@@ -417,6 +427,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #854 the tap's drop count, eight defects; #787 the REBOOT's reset, seven defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
 | #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
 | The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
+| #665 the saved-state store's cases on the split CPU, four defects planted in the store and its flash port | `tb/verilator/nvm_split_target/run.py --point 1x1 --build-dir <scratch-directory>`, and `--point 8x8` | Authors and reviewers changing `nvm_store.c`, `nvm_flash_litespi.c` or this bench. It needs the RV32 compiler and LiteX; [cases](../../tb/verilator/nvm_split_target/README.md#controls-and-self-test) |
 
 The default sweep still runs both render legs and the leg-side defect arms,
 which need no elaboration.

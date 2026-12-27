@@ -27,10 +27,15 @@ BIT9_SELECTION = ("if (!strm_dir_r && (32'(strm_idx_r) == s))",
                   "if (strm_lsn0_r ? (s == 0) : (!strm_dir_r && (32'(strm_idx_r) == s)))")
 
 
+STAGE_START, STAGE_END = "  KL_render_queue #(\n", "  //! the whole render map"
+
+
 def without_stage(source: str) -> str:
     """Remove the real stage; explicit ties are the integration contract."""
-    start = source.index("  KL_render_queue #(\n")
-    end = source.index("  //! the whole render map", start)
+    for anchor in (STAGE_START, STAGE_END):
+        if source.count(anchor) != 1:
+            raise ValueError(f"{anchor.strip()!r} stands {source.count(anchor)} times")
+    start, end = source.index(STAGE_START), source.index(STAGE_END)
     outputs = (
         "rq_tdata_w", "rq_tvalid_w", "rq_tlast_w", "rq_tuser_w",
         "rq_wire_chans_w", "rq_render_tick_p_w", "rq_pop_p_w",

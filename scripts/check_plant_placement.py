@@ -8,13 +8,13 @@ Most suites run theirs by default. The long ones are explicit targets, listed in
 so nobody sees it when a source moves and a plant no longer finds its text.
 
 This gate places every plant of those campaigns in memory, as the campaign does: each text must stand in its
-source exactly once, after the edits before it. It builds nothing and runs in about a second. A plant that is
-placed can still escape its check: only the campaign itself shows that.
+source exactly once, after the edits before it. Where the campaign's own function plants, it must change the
+source. The gate builds nothing and runs in a few seconds. A plant that is placed can still escape its check:
+only the campaign itself shows that.
 
-The gate looks for the scripts itself: every one in a bench's directory that plants (see plants_text) stands
-in one of three tables.
-CAMPAIGNS are read here, RUN_BY_SUITE are started by their suite or a CI job, and UNREAD says why it cannot
-read the rest. A script in no table is a finding.
+The gate looks for the scripts itself, by their words: see plants_text for what it matches and what it misses.
+Each one it finds stands in one of three tables. CAMPAIGNS are read here, RUN_BY_SUITE are started by their
+suite or a CI job, and UNREAD says why the gate cannot read the rest. A script in no table is a finding.
 
 Usage: check_plant_placement.py [--list | --selftest]
 Exit 0 when every plant is placed, 1 on a finding.
@@ -64,13 +64,14 @@ def in_one(source: Path, edits: Iterable[tuple[str, str]]) -> tuple[Edit, ...]:
     return tuple((source, old, new) for old, new in edits)
 
 
-def made(name: str, make: Callable[[], object]) -> Plant:
-    """A plant that the campaign's own function makes, which raises when it cannot."""
+def made(name: str, unplanted: object, make: Callable[[], object]) -> Plant:
+    """A plant that the campaign's own function makes: it raises when it cannot, and what it returns must differ
+    from the unplanted source."""
     try:
-        make()
+        planted = make()
     except (AssertionError, ValueError) as reason:
         return Plant(name, said=str(reason) or type(reason).__name__)
-    return Plant(name, said="")
+    return Plant(name, said="" if planted != unplanted else "the campaign's function changes nothing")
 
 
 def rows(table: str, source: str | int, old: int) -> Plants:
@@ -105,7 +106,8 @@ def render_csr(module: ModuleType) -> Iterator[Plant]:
     """Two edits of a source each, and the removed presentation stage."""
     yield Plant("wrong_lead", ((module.DP_RTL, *module.WRONG_LEAD),))
     yield Plant("bit9_window_selection", ((module.CSR_RTL, *module.BIT9_SELECTION),))
-    yield made("absent_stage", lambda: module.without_stage(module.DP_RTL.read_text(encoding="utf-8")))
+    source = read_source(module.DP_RTL)
+    yield made("absent_stage", source, partial(module.without_stage, source))
 
 
 def bootsa(module: ModuleType) -> Iterator[Plant]:
@@ -160,18 +162,29 @@ def split(module: ModuleType) -> Iterator[Plant]:
 
 def trunk_rank(module: ModuleType) -> Iterator[Plant]:
     """The rank or the swapped bundles of one arbiter instance, by the campaign's own function."""
-    source = module.SRC.read_text(encoding="utf-8")
+    source = read_source(module.SRC)
     for name, mux, kind, _expected in module.ROWS:
-        yield made(name, partial(module.mutate, source, mux, kind))
+        yield made(name, source, partial(module.mutate, source, mux, kind))
 
 
 def stream_counters(module: ModuleType) -> Iterator[Plant]:
     """The variants of `make counters-mutants` in the RTL and in the fixture's grader, by the campaign's functions."""
     with tempfile.TemporaryDirectory() as scratch:
+        work = Path(scratch)
+
+        def staged(variant: str, condition: str) -> list[str]:
+            """The RTL that the campaign builds for one variant."""
+            return [read_source(Path(path)) for path in module.plant(variant, work, condition).values()]
+
+        def grader() -> str:
+            """The fixture's grader with the superseded grid."""
+            module.fixture_source("fixed-grid", work)
+            return read_source(work / "stream_counters.hpp")
+
         for variant in sorted(set(module.GROUPS) - {"fixed-grid"}):
             condition = "frames-only" if variant == "tx-nodirty" else "uncertain"
-            yield made(variant, partial(module.plant, variant, Path(scratch), condition))
-        yield made("fixed-grid", partial(module.fixture_source, "fixed-grid", Path(scratch)))
+            yield made(variant, staged("clean", condition), partial(staged, variant, condition))
+        yield made("fixed-grid", read_source(module.HERE / "stream_counters.hpp"), grader)
 
 
 def parser_line(module: ModuleType) -> Iterator[Plant]:
@@ -247,6 +260,9 @@ CAMPAIGNS = (
              lambda module: (Plant(row[0], in_one(module.RTL, row[1])) for row in module.PLANTS)),
     Campaign("mmcm_servo/slew_mutants.py", bench("mmcm_servo") + "slew-mutants",
              lambda module: (*rows("MUTANTS", "RTL", 1)(module), *rows("STREAK_MUTANTS", "RTL", 1)(module))),
+    Campaign("nvm_split_target/target_cases.py", "tb/verilator/nvm_split_target/run.py",
+             lambda module: (Plant(plant.name, ((ROOT / "sw/firmware" / plant.path, plant.anchor, plant.replacement),))
+                             for plant in module.PLANTS.values())),
     Campaign("pp_shadow/drops_mutant.py", bench("pp_shadow") + "drops-mutant", rows("ARMS", 1, 2)),
     Campaign("pp_shadow/pending_mutant.py", bench("pp_shadow") + "pending-mutant",
              lambda module: (Plant("late-mark", ((module.SHADOW, module.LIVE, module.LATE),)),)),
@@ -269,24 +285,29 @@ RUN_BY_SUITE = frozenset((
     "milan_dp_mclk/mclk_mutants.py", "nvm_backend/mutate.py", "nvm_cosim/mutate.py", "nvm_cosim/run_cases.py",
     "ptp_ts/sva_campaign.py", "reboot_ctrl/mutants.py", "render_queue/mutants.py", "rx_filter/binding_mutant.py",
     "stream_query/mutants.py", "tcam/mutants.py", "tkdiag/mcr_mutants.py",
+    "tsn_fuzz/test_grade_tx.py",
 ))
 
-#: scripts this gate cannot read, by the reason; nothing here checks their plants
+#: scripts this gate does not read themselves, by the reason
 UNREAD = {
     "a part of a CPU harness, whose plants stand in no table of texts": (
-        "ctrl_region_decode/run.py", "ctrl_service_budget/declaring_outputs.py",
-        "ctrl_service_budget/egress_ledger.py", "ctrl_service_budget/flip_grade.py",
+        "ctrl_region_decode/run.py", "ctrl_service_budget/egress_ledger.py", "ctrl_service_budget/flip_grade.py",
         "ctrl_service_budget/load_grade.py", "ctrl_service_budget/paced_rows.py",
         "ctrl_service_budget/rows_tiers.py", "ctrl_service_budget/selftest_held.py",
         "ctrl_service_budget/selftest_mutants.py", "ctrl_service_budget/selftest_mutants_bind.py",
         "ctrl_service_budget/selftest_mutants_burst.py", "ctrl_service_budget/selftest_mutants_mrp.py",
-        "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/talker_notice.py",
-        "ctrl_service_budget/wire_rows.py", "ctrl_service_hooks/hooks_build.py",
+        "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/wire_rows.py", "ctrl_service_hooks/hooks_build.py",
         "ctrl_service_hooks/hooks_selftest.py", "ctrl_split_boot/plat_ledger.py", "nvm_capture_cpu/firmware.py",
         "nvm_capture_cpu/soc.py", "nvm_split_target/target_selftest.py",
     ),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
+    "it plants an object of the SoC generator, not a text": (
+        "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),
+    "its plants are read through ctrl_service_budget/build.py": (
+        "ctrl_service_budget/declaring_outputs.py", "ctrl_service_budget/poll_items.py",
+        "ctrl_service_budget/save_window.py", "ctrl_service_budget/talker_notice.py"),
     "its rows are read through dynmap_mutants.py": ("milan_dp/dynmap_seam_rows.py",),
+    "it holds the words that twin_plants.py's plants must be refused by": ("milan_dp/twin_compare.py",),
     "it plants a rule in the Makefile of a clean tree": ("milan_dp/split_parallel.py",),
     "a test of a driver, which edits no source of a bench": (
         "milan_dp/test_render_phase_observation.py", "milan_dp/test_sim_pool.py",
@@ -338,11 +359,20 @@ def read_source(source: Path) -> str:
 
 
 def plants_text(script: Path) -> bool:
-    """Whether a script is named after its plants, or replaces text and speaks of a plant or a mutant."""
+    """Whether a script is named after its plants, has a module-level name with PLANT or MUTA in it, or replaces
+    text and speaks of a plant or a mutant.
+
+    It misses a script that plants without any of these words, and `sed` in a Makefile or a shell script."""
     if re.search("mutant|plant", script.name):
         return True
     text = read_source(script)
-    return ".replace(" in text and re.search("plant|mutant|mutat", text, re.IGNORECASE) is not None
+    return (re.search(r"^\w*(PLANT|MUTA)\w*\s*[:=]", text, re.MULTILINE) is not None
+            or ".replace(" in text and re.search("plant|mutant|mutat", text, re.IGNORECASE) is not None)
+
+
+def planting_scripts(benches: Path) -> set[str]:
+    """The Python files under the benches, at any depth, that plant."""
+    return {str(path.relative_to(benches)) for path in benches.glob("**/*.py") if plants_text(path)}
 
 
 def known_scripts() -> set[str]:
@@ -368,10 +398,12 @@ def undocumented(page: str) -> list[str]:
 
 def findings(show: bool) -> list[str]:
     """Every finding of the tree, and with `show` one line a campaign."""
-    problems = unlisted({str(path.relative_to(BENCHES)) for path in BENCHES.glob("*/*.py") if plants_text(path)})
+    problems = unlisted(planting_scripts(BENCHES))
     problems += undocumented(read_source(PAGE))
     for campaign in CAMPAIGNS:
         if campaign.plants is None:
+            if show:
+                print(f"{campaign.script}: no text to place, it changes recordings")
             continue
         plants = list(campaign.plants(load(BENCHES / campaign.script)))
         lost = [f"{campaign.script}: {plant.name}: {why}" for plant in plants if (why := misplaced(plant, read_source))]
@@ -379,21 +411,50 @@ def findings(show: bool) -> list[str]:
         if show:
             print(f"{campaign.script}: {len(plants) - len(lost)} of {len(plants)} placed")
     if show:
-        print("\n".join(f"{script}: not read, {reason}" for reason, scripts in UNREAD.items() for script in scripts))
+        print("\n".join(f"{script}: not read itself, {reason}"
+                        for reason, scripts in UNREAD.items() for script in scripts))
     return problems
 
 
 def _broken_sources() -> list[str]:
-    """Every plant with a text of its own must be refused when that text is gone and when it stands twice."""
+    """Every text that a plant replaces must be refused when it is gone and when it stands twice."""
     escaped = []
     for campaign in CAMPAIGNS:
-        plants = campaign.plants(load(BENCHES / campaign.script)) if campaign.plants else ()
-        for source, old, new in (plant.edits[0] for plant in plants if plant.edits):
-            text = read_source(source)
-            for what, broken in (("gone", text.replace(old, "")), ("twice", text + old + old)):
-                if not misplaced(Plant("moved", ((source, old, new),)), lambda _source, broken=broken: broken):
-                    escaped.append(f"{campaign.script}: {old.strip()!r} {what} and still placed")
+        for plant in campaign.plants(load(BENCHES / campaign.script)) if campaign.plants else ():
+            if why := misplaced(plant, read_source):
+                escaped.append(f"{campaign.script}: {plant.name}: {why}")
+                continue
+            texts: dict[Path, str] = {}
+            for source, old, new in plant.edits:
+                text = texts[source] if source in texts else read_source(source)
+                for what, broken in (("gone", text.replace(old, "")), ("twice", text + old + old)):
+                    if not misplaced(Plant("moved", ((source, old, new),)), lambda _source, broken=broken: broken):
+                        escaped.append(f"{campaign.script}: {old.strip()!r} {what} and still placed")
+                texts[source] = text.replace(old, new)
     return escaped
+
+
+#: a made-up tree of benches: each file, its text and whether the search must find it
+STYLES = (
+    ("bench/lane_mutants.py", "", True),
+    ("bench/deeper/lane_mutants.py", "", True),
+    ("bench/table.py", 'MUTANTS = (("name", "old", "new"),)\nhelper.run(MUTANTS)\n', True),
+    ("bench/annotated.py", 'LANE_PLANTS: dict[str, str] = {}\n', True),
+    ("bench/pattern.py", 'MUTATIONS = {"name": ("old", "new")}\nre.sub(*MUTATIONS["name"], text)\n', True),
+    ("bench/inline.py", 'broken = text.replace("old", "new")  # the planted defect\n', True),
+    ("bench/run.py", 'path = name.replace("-", "_")\n', False),
+    ("bench/grade.py", '"""It grades what a mutant prints."""\n', False),
+)
+
+
+def _styles_found() -> bool:
+    """Whether the search finds the made-up scripts that plant, and those alone."""
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, text, _plants in STYLES:
+            script = Path(scratch, name)
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(text, encoding="utf-8")
+        return planting_scripts(Path(scratch)) == {name for name, _text, plants in STYLES if plants}
 
 
 def _refusing() -> None:
@@ -421,8 +482,10 @@ def selftest() -> int:
         ("an edit that changes nothing", bool(place((here, "a", "a")))),
         ("a plant without an edit", bool(place())),
         ("a source that has gone", "not in the tree" in misplaced(Plant("x", ((here, "a", "c"),)), read_source)),
-        ("a campaign's own refusal", bool(misplaced(made("x", _refusing), read_source))),
-        ("a campaign's own success", not misplaced(made("x", str), read_source)),
+        ("a campaign's own refusal", bool(misplaced(made("x", "a", _refusing), read_source))),
+        ("a campaign's own success", not misplaced(made("x", "a", str), read_source)),
+        ("a campaign's own function that changes nothing", bool(misplaced(made("x", "", str), read_source))),
+        ("the ways to plant that the search knows", _styles_found()),
         ("the scripts of the tree", not unlisted(scripts)),
         ("a script in no table", len(unlisted(scripts | {"new/late_mutants.py"})) == 1),
         ("a script that has gone", len(unlisted(scripts - {row.script})) == 1),
@@ -451,9 +514,9 @@ def main() -> int:
     problems = findings(args.list)
     for problem in problems:
         print(f"FAIL {problem}")
-    unread = sum(map(len, UNREAD.values()))
-    print(f"plant placement: {len(CAMPAIGNS)} campaigns, {unread} scripts not read (--list), "
-          f"{len(problems)} finding(s)")
+    placed, unread = sum(campaign.plants is not None for campaign in CAMPAIGNS), sum(map(len, UNREAD.values()))
+    print(f"plant placement: {placed} campaigns placed, {len(CAMPAIGNS) - placed} without a text, "
+          f"{unread} scripts not read (--list), {len(problems)} finding(s)")
     return 1 if problems else 0
 
 
