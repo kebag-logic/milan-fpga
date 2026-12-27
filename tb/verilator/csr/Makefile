@@ -73,13 +73,14 @@ SRCS = $(RTL_DIR)/common/csr/milan_csr.sv
 # gPTP plane on, both chmap read ports wired, PPS not elaborated).
 LOCK_SRC   ?= $(SRCS)
 LOCK_REF    = milan_csr_ref.sv
+LOCK_LIST  ?= lockstep_differences.txt
 LOCK1_MDIR ?= obj_lock1
 LOCK8_MDIR ?= obj_lock8
 LOCK_COMMON = NUM_QUEUES=5 ADDR_WIDTH=16 GPTP_PLANE_EN_P=1 \
               MILAN_CLK_FREQ_HZ_P=50000000 CHMAP_RDBK_P=3 PPS_P=0 PPS_WIDTH_CYC_P=50000
 LOCK_P1     = $(LOCK_COMMON) N_LISTENERS_P=1 N_TALKERS_P=1 SRP_LSN0_ROW_P=2
 LOCK_P8     = $(LOCK_COMMON) N_LISTENERS_P=8 N_TALKERS_P=8 SRP_LSN0_ROW_P=16
-LOCK_DEPS   = $(LOCK_SRC) $(LOCK_REF) $(GEN_CSR) gen_lockstep.py sim_lock.cpp \
+LOCK_DEPS   = $(LOCK_SRC) $(LOCK_REF) $(LOCK_LIST) $(GEN_CSR) gen_lockstep.py sim_lock.cpp \
               ../../common/verilator_harness.hpp
 #! THE LIVE-INTEGRATION LEG IS DELETED. obj_live wired milan_csr's 0x800
 #! window to the REAL context engines behind it - KL_lwsrp_top's attribute-row
@@ -135,13 +136,13 @@ obj_pps/Vcsr_pps: $(SRCS) $(GEN_CSR) $(SHAPE_DEF) sim_main.cpp
 
 
 $(LOCK1_MDIR)/Vcsr_lock: $(LOCK_DEPS) $(CFG_DIR)/endstation_ax7101_1x1_tdm8/gen/adp_shape_defaults.svh
-	python3 gen_lockstep.py $(LOCK_SRC) $(LOCK_REF) $(LOCK1_MDIR)/gen $(LOCK_P1)
+	python3 gen_lockstep.py $(LOCK_SRC) $(LOCK_REF) $(LOCK_LIST) $(LOCK1_MDIR)/gen $(LOCK_P1)
 	$(VERILATOR) $(SHAPE_SHIP1) $(VFLAGS) --Mdir $(LOCK1_MDIR) --top-module csr_lockstep_top \
 	  -CFLAGS "-DLOCK_N=1 -DLOCK_GPTP=1 -I$(abspath $(LOCK1_MDIR)/gen) -Wall -Wextra" \
 	  $(LOCK_SRC) $(LOCK_REF) $(LOCK1_MDIR)/gen/csr_lockstep_top.sv sim_lock.cpp -o Vcsr_lock
 
 $(LOCK8_MDIR)/Vcsr_lock: $(LOCK_DEPS) $(SHAPE_8x8_F)
-	python3 gen_lockstep.py $(LOCK_SRC) $(LOCK_REF) $(LOCK8_MDIR)/gen $(LOCK_P8)
+	python3 gen_lockstep.py $(LOCK_SRC) $(LOCK_REF) $(LOCK_LIST) $(LOCK8_MDIR)/gen $(LOCK_P8)
 	$(VERILATOR) $(SHAPE_8x8) $(VFLAGS) --Mdir $(LOCK8_MDIR) --top-module csr_lockstep_top \
 	  -CFLAGS "-DLOCK_N=8 -DLOCK_GPTP=1 -I$(abspath $(LOCK8_MDIR)/gen) -Wall -Wextra" \
 	  $(LOCK_SRC) $(LOCK_REF) $(LOCK8_MDIR)/gen/csr_lockstep_top.sv sim_lock.cpp -o Vcsr_lock

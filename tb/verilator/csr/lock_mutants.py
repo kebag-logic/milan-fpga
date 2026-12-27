@@ -4,7 +4,7 @@
 """Planted defects for the CSR read-path lockstep: prove each named check can fail.
 
 sim_lock.cpp runs the current milan_csr beside the frozen e8454e27 block and
-grades five named checks (its banner). This driver plants ONE defect at a time
+grades six named checks (its banner). This driver plants ONE defect at a time
 into a copy of hdl/common/csr/milan_csr.sv, rebuilds the 1x1 lockstep leg
 through the Makefile's own recipe (`make lock1`, or `make lock8` for a defect
 only an extra context can reach, with LOCK_SRC and the leg's build directory
@@ -17,6 +17,10 @@ or rebuilt when it is older than any input of its recipe.
 The classes are the lane's (issue #640, lane M5): a wrong address decode, a
 torn multi-word snapshot, a stale snapshot after an update and a reset-value
 drift. Two more defects land in the lane's own stage-1/stage-2 change.
+
+The list of intended differences (#1195) has its own cases. NEW_REGISTER adds a
+register to the copy: with its two lines in the list the leg passes, without
+one of them it is refused, and a defect beside the register is still found.
 
 What bounds a run. The harness is cycle-bounded by construction (every AXI
 wait has a cycle guard) and this driver sets no host-time deadline; the
@@ -39,7 +43,7 @@ CLEAN_MDIR = HERE / "obj_lock1"
 EXE_NAME = "Vcsr_lock"
 #: every input of the clean recipe: a clean binary older than any is stale
 CLEAN_INPUTS = [CSR_RTL, HERE / "milan_csr_ref.sv", HERE / "gen_lockstep.py",
-                HERE / "sim_lock.cpp", HERE / "Makefile",
+                HERE / "lockstep_differences.txt", HERE / "sim_lock.cpp", HERE / "Makefile",
                 HERE / "../../common/verilator_harness.hpp"]
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure  # noqa: E402
@@ -79,13 +83,53 @@ MUTATIONS = [
      "decode", "lock1"),
 ]
 
+#: a register that the frozen copy does not have, as hdl/common/csr/doc/milan_csr.md adds one
+NEW_REGISTER = (
+    ("A_PHY_RST  = 'h11C,", "A_PHY_RST  = 'h11C, A_PROBE = 'h120,"),
+    ("  logic [31:0] scratch; ", "  logic [31:0] probe;\n  logic [31:0] scratch; "),
+    ("      scratch <= 32'h0;", "      probe <= 32'd5;\n      scratch <= 32'h0;"),
+    ("          A_SCRATCH:   scratch  <= s_axi_wdata;",
+     "          A_SCRATCH:   scratch  <= s_axi_wdata;\n          A_PROBE:     probe    <= s_axi_wdata;"),
+    ("      A_LINK_CTRL[10:0]:  csr_default", "      A_PROBE[10:0]:      csr_default = 32'd5;\n"
+     "      A_LINK_CTRL[10:0]:  csr_default"),
+    ("      A_SCRATCH, A_IRQ_MASK,\n", "      A_SCRATCH, A_PROBE, A_IRQ_MASK,\n"),
+    ("  assign o_phy_reset_n ", "  assign o_probe = probe;\n  assign o_phy_reset_n "),
+    ("  output wire                    o_phy_reset_n,",
+     "  output wire [31:0]             o_probe,\n  output wire                    o_phy_reset_n,"),
+)
+PORT_LINE = "port o_probe a planted register\n"
+ADDRESS_LINE = "address A_PROBE a planted register\n"
+#: (name, edits of the block, the list, the check it must fail or None: it passes)
+LISTED = [
+    ("a new register with both its lines", NEW_REGISTER, PORT_LINE + ADDRESS_LINE, None),
+    ("a new register whose address is not listed", NEW_REGISTER, PORT_LINE, "decode"),
+    ("a listed register whose write also changes PHY_RESET",
+     NEW_REGISTER + (("probe    <= s_axi_wdata;", "begin probe <= s_axi_wdata; phy_rst <= s_axi_wdata; end"),),
+     PORT_LINE + ADDRESS_LINE, "decode"),
+    ("a listed register whose reset value also stands at the next word",
+     NEW_REGISTER + (("A_PROBE[10:0]:      csr_default", "11'h124, A_PROBE[10:0]: csr_default"),),
+     PORT_LINE + ADDRESS_LINE, "reset-values"),
+    ("an address and an output that do not differ", (),
+     "address A_SCRATCH no difference\nport o_phy_reset_n no difference\n", "intended-differences"),
+]
+#: (name, edits of the block, the list, the words of the generator's refusal)
+REFUSED = [
+    ("a new port that is not listed", NEW_REGISTER, ADDRESS_LINE, "not in the list of differences: o_probe"),
+    ("a listed port that the block does not have", (), PORT_LINE, "no new port and no output: o_probe"),
+    ("a listed input that both blocks have", (), "port i_link_up a reason\n", "no new port and no output: i_link_up"),
+    ("a listed address that the block does not have", (), ADDRESS_LINE, "A_PROBE is listed and is no address"),
+    ("an entry without a reason", (), "address A_SCRATCH\n", "not 'port <name> <reason>'"),
+    ("an entry that stands there twice", (), "address A_SCRATCH one\naddress A_SCRATCH two\n", "listed twice"),
+    ("a port that is gone", (("  input  wire                    i_link_up, ", "  //"),), "", "is gone, moved or has"),
+]
 
-def build(rtl_path: Path, mdir: Path, leg: str = "lock1") -> Path | None:
+
+def build(rtl_path: Path, mdir: Path, leg: str = "lock1", listing: Path | None = None) -> Path | None:
     """Build a lockstep leg against `rtl_path` through the suite's own recipe;
     the executable, or None when the recipe failed or left none."""
     out = subprocess.run(
         ["make", "-s", "-C", str(HERE), leg, f"LOCK_SRC={rtl_path}",
-         f"{leg.upper()}_MDIR={mdir}"],
+         f"{leg.upper()}_MDIR={mdir}"] + ([f"LOCK_LIST={listing}"] if listing else []),
         capture_output=True, text=True, check=False)
     exe = mdir / EXE_NAME
     if out.returncode != 0 or not exe.is_file():
@@ -161,6 +205,44 @@ def run_mutant(src: str, mutation: tuple[str, str, str, str, str], work: Path,
     return False
 
 
+def edited(src: str, edits: tuple[tuple[str, str], ...], place: Path) -> Path:
+    """A copy of the block with the edits, in the new directory `place`."""
+    for old, new in edits:
+        if src.count(old) != 1:
+            raise SystemExit(f"[FAIL] {old!r} appears {src.count(old)} time(s) in {CSR_RTL.name}, expected 1")
+        src = src.replace(old, new)
+    place.mkdir()
+    (place / "milan_csr.sv").write_text(src)
+    return place / "milan_csr.sv"
+
+
+def listed_case(src: str, case: tuple, place: Path) -> bool:
+    """Build and run the leg with a list of its own; True when it answers as the case says."""
+    name, edits, listing, breaks = case
+    rtl = edited(src, edits, place)
+    (place / "list.txt").write_text(listing)
+    exe = build(rtl, place / "obj", listing=place / "list.txt")
+    answer = verdict(*run_harness(exe), breaks) if exe else "did not compile"
+    right = answer == ("caught" if breaks else "pass")
+    print(f"[{'PASS' if right else 'FAIL'}] list: {name}: "
+          f"{answer}{f' by {breaks}' if right and breaks else ''}")
+    return right
+
+
+def refused_case(src: str, case: tuple, place: Path) -> bool:
+    """Run the generator alone; True when it refuses with the words of the case."""
+    name, edits, listing, words = case
+    rtl = edited(src, edits, place)
+    (place / "list.txt").write_text(listing)
+    out = subprocess.run([sys.executable, str(HERE / "gen_lockstep.py"), str(rtl), str(HERE / "milan_csr_ref.sv"),
+                          str(place / "list.txt"), str(place / "gen"), "ADDR_WIDTH=16", "N_LISTENERS_P=1",
+                          "N_TALKERS_P=1"], capture_output=True, text=True, check=False)
+    right = out.returncode != 0 and words in out.stderr
+    print(f"[{'PASS' if right else 'FAIL'}] list: {name}: "
+          f"{'refused' if right else out.stderr.strip()[-200:] or 'accepted'}")
+    return right
+
+
 def main() -> int:
     """Run the positive control and every mutant; 1 if any mutant survived."""
     def on_sigterm(*_: object) -> None:
@@ -191,6 +273,11 @@ def main() -> int:
                 passes += 1
             else:
                 fails += 1
+        for judge, cases in ((refused_case, REFUSED), (listed_case, LISTED)):
+            for n, case in enumerate(cases):
+                right = judge(src, case, work / f"{judge.__name__}{n}")
+                passes += right
+                fails += not right
     print(f"\n{passes + fails} checks: {passes} PASS, {fails} FAIL")
     return 1 if fails else 0
 

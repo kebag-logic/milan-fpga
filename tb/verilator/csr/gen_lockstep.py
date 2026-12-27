@@ -20,10 +20,14 @@ the map's register addresses so random traffic can aim at mapped words.
 
 The reference is refused unless it is the e8454e27 block byte for byte
 (module name aside): its SHA-256 with `milan_csr_ref` read back as
-`milan_csr` must be REF_SHA256_C. The two port lists must be identical too;
-identical function behind a different interface is not this lane's claim.
+`milan_csr` must be REF_SHA256_C.
 
-usage: gen_lockstep.py <dut.sv> <ref.sv> <outdir> NAME=VALUE...
+lockstep_differences.txt lists what differs on purpose: ports and addresses,
+each with its reason. The other ports must be the same in both blocks.
+`intended[e]` is 1 while entry e differs; the harness refuses an entry that
+never does.
+
+usage: gen_lockstep.py <dut.sv> <ref.sv> <differences.txt> <outdir> NAME=VALUE...
        (the NAME=VALUE pairs are the milan_csr parameters of the shape)
 """
 
@@ -32,6 +36,7 @@ import hashlib
 import operator
 import re
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 #: SHA-256 of hdl/common/csr/milan_csr.sv at dev e8454e27 (git blob 3392e01a)
@@ -45,6 +50,55 @@ PORT_RE = re.compile(r"^\s*(input|output)\s+(?:wire|logic)?\s*(\[[^\]]+\])?\s*(\
 ADDR_RE = re.compile(r"\b(A_[A-Z0-9_]+)\s*=\s*'h([0-9A-Fa-f]+)")
 ARITH = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
          ast.FloorDiv: operator.floordiv}
+#: width of `intended`: Verilator gives the harness one 64-bit word for it
+MAX_ENTRIES_C = 64
+
+Port = tuple[str, str, int]     # direction, name, width
+
+
+@dataclass
+class Differences:
+    """What differs from the frozen block on purpose."""
+
+    ports: list[str] = field(default_factory=list)
+    addresses: dict[str, int] = field(default_factory=dict)
+
+
+def read_differences(text: str, address_map: dict[str, int]) -> Differences:
+    """The entries of the list; each has a kind, a name and a reason."""
+    listed = Differences()
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        kind, name, reason = (line.split(None, 2) + ["", ""])[:3]
+        if kind not in ("port", "address") or not reason:
+            raise SystemExit(f"gen_lockstep: not 'port <name> <reason>' or 'address <A_NAME> <reason>': {line!r}")
+        if name in listed.ports or name in listed.addresses:
+            raise SystemExit(f"gen_lockstep: {name} is listed twice")
+        if kind == "port":
+            listed.ports.append(name)
+        elif name in address_map:
+            listed.addresses[name] = address_map[name]
+        else:
+            raise SystemExit(f"gen_lockstep: {name} is listed and is no address of the block")
+    if len(listed.ports) + len(listed.addresses) > MAX_ENTRIES_C:
+        raise SystemExit(f"gen_lockstep: more than {MAX_ENTRIES_C} entries; time for a new reference")
+    return listed
+
+
+def check_ports(block: list[Port], reference: list[Port], listed: list[str]) -> None:
+    """Refuse a port that differs and is not listed, and a listed one that cannot differ."""
+    old = {name for _, name, _ in reference}
+    new = [name for _, name, _ in block if name not in old]
+    unlisted = [name for name in new if name not in listed]
+    if unlisted:
+        raise SystemExit(f"gen_lockstep: new and not in the list of differences: {', '.join(unlisted)}")
+    if [port for port in block if port[1] in old] != reference:
+        raise SystemExit("gen_lockstep: a port of the reference is gone, moved or has another width")
+    outputs = {name for direction, name, _ in block if direction == "output"}
+    idle = [name for name in listed if name not in new and name not in outputs]
+    if idle:
+        raise SystemExit(f"gen_lockstep: listed, but no new port and no output: {', '.join(idle)}")
 
 
 def arith(expr: str, params: dict[str, int]) -> int:
@@ -97,8 +151,51 @@ def checked_reference(ref_text: str) -> None:
                          f"must be the implementation the lane replaced, unedited")
 
 
-def emit_top(plist: list[tuple[str, str, int]], params: dict[str, int]) -> str:
-    """The SystemVerilog lockstep top for one shape."""
+def word_shown(address: int) -> str:
+    """The condition that RDATA shows the word at `address`; a read of any of its four bytes answers the word."""
+    return f"(shown_w[15:2] == 14'h{address >> 2:03X})"
+
+
+def comparison(outs: list[tuple[str, int]], old: set[str], listed: Differences) -> list[str]:
+    """The lines that drive mism and intended.
+
+    RDATA belongs to the address of the last answered read, `shown_w`: it is
+    excused for the word at a listed address, and only for that one. RVALID
+    falls between two reads, so the address in flight is the shown one from its
+    first cycle.
+    """
+    excused = " || ".join(map(word_shown, listed.addresses.values())) or "1'b0"
+    lines = ["  reg  [15:0] asked_r, shown_r;",
+             "  wire [15:0] shown_w = d_s_axi_rvalid ? asked_r : shown_r;",
+             "  always @(posedge aclk) begin",
+             "    if (d_s_axi_arready) asked_r <= d_araddr_w;",
+             "    shown_r <= shown_w;",
+             "  end",
+             "  wire rdata_differs_w = d_s_axi_rdata != r_s_axi_rdata;"]
+    entries = [f"rdata_differs_w && {word_shown(a)}" for a in listed.addresses.values()]
+    for k, (name, _) in enumerate(outs):
+        differs = f"(d_{name} != r_{name})"
+        if name not in old:
+            differs = "1'b0"            # the copy has no such output
+        elif name in listed.ports:
+            entries.append(differs)
+            differs = "1'b0"
+        elif name == "s_axi_rdata":
+            differs = f"rdata_differs_w && !({excused})"
+        lines.append(f"  assign mism[{k}] = {differs};")
+    lines += [f"  assign intended[{e}] = {entry};" for e, entry in enumerate(entries)]
+    if len(entries) < MAX_ENTRIES_C:
+        lines.append(f"  assign intended[{MAX_ENTRIES_C - 1}:{len(entries)}] = '0;")
+    return lines
+
+
+def watched(listed: Differences, old: set[str]) -> list[str]:
+    """The names behind the bits of `intended`, in its order: what must be seen to differ."""
+    return list(listed.addresses) + [name for name in listed.ports if name in old]
+
+
+def emit_top(plist: list[Port], old: set[str], listed: Differences, params: dict[str, int]) -> str:
+    """The SystemVerilog lockstep top for one shape; `old` are the ports of the reference."""
     ins = [(n, w) for d, n, w in plist if d == "input" and n not in OWN_PORTS_C]
     outs = [(n, w) for d, n, w in plist if d == "output"]
     in_w = sum(w for _, w in ins)
@@ -109,34 +206,41 @@ def emit_top(plist: list[tuple[str, str, int]], params: dict[str, int]) -> str:
              "  input  wire aclk,", "  input  wire aresetn,",
              f"  input  wire [{in_w - 1}:0] stim,",
              f"  output wire [{out_w - 1}:0] dout,",
-             f"  output wire [{len(outs) - 1}:0] mism", ");"]
+             f"  output wire [{len(outs) - 1}:0] mism,",
+             f"  output wire [{MAX_ENTRIES_C - 1}:0] intended", ");"]
     for n, w in outs:
-        lines.append(f"  wire [{w - 1}:0] d_{n}, r_{n};")
+        lines.append(f"  wire [{w - 1}:0] d_{n};")
+        if n in old:
+            lines.append(f"  wire [{w - 1}:0] r_{n};")
     for inst, mod, pre in (("dut", "milan_csr", "d_"), ("ref_i", "milan_csr_ref", "r_")):
         conns = ["    .aclk(aclk)", "    .aresetn(aresetn)"]
         off = 0
         for n, w in ins:
-            conns.append(f"    .{n}(stim[{off} +: {w}])")
+            if n == "s_axi_araddr" and mod == "milan_csr":
+                lines.append(f"  wire [15:0] d_araddr_w = 16'(stim[{off} +: {w}]);")
+            if n in old or mod == "milan_csr":
+                conns.append(f"    .{n}(stim[{off} +: {w}])")
             off += w
-        conns += [f"    .{n}({pre}{n})" for n, _ in outs]
+        conns += [f"    .{n}({pre}{n})" for n, _ in outs if n in old or mod == "milan_csr"]
         lines.append(f"  {mod} #({pmap}) {inst} (")
         lines.append(",\n".join(conns))
         lines.append("  );")
     off = 0
-    for k, (n, w) in enumerate(outs):
+    for n, w in outs:
         lines.append(f"  assign dout[{off} +: {w}] = d_{n};")
-        lines.append(f"  assign mism[{k}] = (d_{n} != r_{n});")
         off += w
+    lines += comparison(outs, old, listed)
     lines += ["endmodule", "`default_nettype wire", ""]
     return "\n".join(lines)
 
 
-def emit_header(plist: list[tuple[str, str, int]], addrs: list[int]) -> str:
+def emit_header(plist: list[Port], addrs: list[int], entries: list[str]) -> str:
     """The C++ field tables the harness addresses the vectors by."""
     ins = [(n, w) for d, n, w in plist if d == "input" and n not in OWN_PORTS_C]
     outs = [(n, w) for d, n, w in plist if d == "output"]
     lines = ["// GENERATED by tb/verilator/csr/gen_lockstep.py - do not edit",
              "#pragma once",
+             "#include <vector>",
              "struct LockField { const char* name; int off; int width; };"]
     for tag, fields in (("IN", ins), ("OUT", outs)):
         lines.append(f"static const LockField LOCK_{tag}[] = {{")
@@ -151,29 +255,33 @@ def emit_header(plist: list[tuple[str, str, int]], addrs: list[int]) -> str:
     lines += [f"  0x{a:03X}u," for a in addrs]
     lines.append("};")
     lines.append(f"static const int LOCK_ADDRS_N = {len(addrs)};")
+    names = ", ".join('"' + entry + '"' for entry in entries)
+    lines.append(f"static const std::vector<const char*> LOCK_INTENDED = {{{names}}};")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str]) -> int:
     """Check the reference, then write the top and the header for one shape."""
-    if len(argv) < 4:
+    if len(argv) < 5:
         print(__doc__)
         return 2
     dut_text = Path(argv[1]).read_text()
     ref_text = Path(argv[2]).read_text()
-    outdir = Path(argv[3])
+    outdir = Path(argv[4])
     params = {}
-    for pair in argv[4:]:
+    for pair in argv[5:]:
         name, value = pair.split("=", 1)
         params[name] = int(value, 0)
     checked_reference(ref_text)
-    plist = ports(dut_text, params)
-    if plist != ports(ref_text, params):
-        raise SystemExit("gen_lockstep: the block's port list differs from the reference's")
-    addrs = sorted({int(v, 16) for _, v in ADDR_RE.findall(dut_text)})
+    address_map = {name: int(value, 16) for name, value in ADDR_RE.findall(dut_text)}
+    listed = read_differences(Path(argv[3]).read_text(), address_map)
+    plist, reference = ports(dut_text, params), ports(ref_text, params)
+    check_ports(plist, reference, listed.ports)
+    old = {name for _, name, _ in reference}
     outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "csr_lockstep_top.sv").write_text(emit_top(plist, params))
-    (outdir / "lockstep_ports.h").write_text(emit_header(plist, addrs))
+    (outdir / "csr_lockstep_top.sv").write_text(emit_top(plist, old, listed, params))
+    (outdir / "lockstep_ports.h").write_text(
+        emit_header(plist, sorted(set(address_map.values())), watched(listed, old)))
     return 0
 
 

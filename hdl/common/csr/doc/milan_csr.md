@@ -139,7 +139,7 @@ The state also leaves on `o_eth_guard`, for the SoC's own reset of the PHY. The 
 
 1. Describe it in `scripts/register_descriptions.json` and write the reference again: `python3 scripts/gen_register_reference.py --write`.
 2. Raise the rows of `milan_csr.sv` and `milan_datapath.sv` in `scripts/hdl_size.budget`, and give the reason there. Both files and `register_write` are at their limits, so one more line is refused without it.
-3. Extend [the bench](../../../../tb/verilator/csr/README.md). Its two lockstep legs compare the block with a frozen copy, and today they refuse every new address and port (#1195).
+3. Extend [the bench](../../../../tb/verilator/csr/README.md). Its two lockstep legs compare the block with a frozen copy: add the new address and the new port, each with its reason, to `tb/verilator/csr/lockstep_differences.txt`. Everything else is compared as before.
 4. Add a line to [CHANGELOG.md](../../../../CHANGELOG.md). `VERSION` moves with a release, not with the register.
 
 ## Impact and check
