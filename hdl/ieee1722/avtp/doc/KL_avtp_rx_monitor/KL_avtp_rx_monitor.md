@@ -1,11 +1,16 @@
 # Entity: KL_avtp_rx_monitor
+
 - **File:** `hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv`
-- **Spec:** IEEE 1722.1-2021 Table 7-156, Milan v1.2 Section 5.4.5.3 / Table 5.16
+- **Spec:** Milan v1.2 5.3.8.10 (counters of a Stream Input), Table 5.6; IEEE 1722-2016 4.4.4 (AVTP header)
 
-Milan STREAM_INPUT diagnostic-counter engine for the bound listener sink. Consumes the per-frame pulse bundle from `avtp_stream_parser` (which already matched the bound stream_id) and maintains the counters AECP `GET_COUNTERS` serves. The root accumulates its dirty pulse in the lossless descriptor arbiter that feeds the processor's rate-limited unsolicited counter scheduler. The counting contract is byte-extracted from the module-avb reference code (`stream.c handle_aaf_packet` + `cmd-get-counters.c`): first-valid-PDU lock, 8-PDU seq-settle window, mismatch/interrupt at `lost >= 2`, 100 ms silence unlock, per-PDU format compare (a mismatched PDU counts only UNSUPPORTED_FORMAT), reset on the not-bound → bound edge. MEDIA_RESET counts the received `mr` bit's TOGGLES (IEEE 1722-2016 4.4.4.3; Milan Table 5.6 "the 'mr' bit was toggled in any of the received Stream Data AVTPDUs"), and LATE / EARLY the presentation-time compare. `pdu_accept_p_o` pulses for every FRAMES_RX-counted PDU, the commit verdict consumed by `KL_aaf_rx_depacketizer`.
+**Level:** HDL developer. You should know what an AVTP packet and a Stream Input are.
 
-The notification boundary is checked against the
-[Milan feature status ledger](../../../../../docs/reference/MILAN_FEATURE_STATUS.md):
+The module checks each packet of one received audio stream, and counts what it finds. It is for the benches.
+The product builds `KL_avtp_rx_monitor_ctx`, which serves all streams. [LISTENER_PATH.md](../../../../../docs/design/LISTENER_PATH.md) describes that one.
+
+The ports have their texts in the module. This page does not repeat them.
+
+The product's report of changed counters is in the [Milan feature status ledger](../../../../../docs/reference/MILAN_FEATURE_STATUS.md):
 
 <!-- milan-feature-status:start -->
 | Feature ID | Status | Canonical value |
@@ -13,46 +18,33 @@ The notification boundary is checked against the
 | `notifications.change-events` | `implemented` | - |
 <!-- milan-feature-status:end -->
 
----
-
 ## Contents
 
-- **[Generics](#generics)** -- One parameter, and it is load-bearing: the clock frequency sizes the 100 ms silence-unlock timeout, so getting it wrong changes when a stream is declared unlocked rather than failing loudly.
-- **[Ports](#ports)** -- The matched-frame pulse bundle in, seven 32-bit Milan counters out. `pdu_accept_p_o` is the commit verdict the depacketizer acts on, `dirty_p_o` feeds the root's notification arbiter, and `last_ts_o` is the media-clock hook surfaced at CSR `0x6C8`.
-- **[Integration](#integration)** -- Where it sits and where its counters come out -- the RX tap paired with the stream parser, feeding AECP `GET_COUNTERS` and the read-only CSR group `0x6B8`-`0x6C0`.
+- **[How it works](#how-it-works)** -- One packet from the parser to the counters, in four steps.
+- **[How to modify](#how-to-modify)** -- What must stay equal to the product's module, and what may differ.
+- **[Impact and check](#impact-and-check)** -- The benches that build it.
 
-## Generics
+## How it works
 
-| Generic | Type | Default | Description |
-|---------|------|---------|-------------|
-| `CLK_FREQ_HZ_P` | `int unsigned` | `50_000_000` | Clock frequency; sizes the 100 ms unlock timeout |
+1. **Find.** `avtp_stream_parser` finds the packets of the stream and gives their fields.
+2. **Format.** A packet with another format counts in UNSUPPORTED_FORMAT and nowhere else.
+3. **Accept.** Any other packet counts in FRAMES_RX. `pdu_accept_p_o` tells `KL_aaf_rx_depacketizer` to take the audio.
+4. **Lock and sequence.** The first accepted packet locks. The next eight are not checked for gaps. After them, each gap counts.
 
-## Ports
+100 ms without an accepted packet end the lock. A new bind sets all counters to 0, an unbind sets none.
 
-| Port | Dir | Type | Description |
-|------|-----|------|-------------|
-| `clk_i` | in | `wire` | Global clock |
-| `rst_n` | in | `wire` | Active-low synchronous reset |
-| `match_valid_i` | in | `wire` | One-cycle pulse per bound-sid-matched frame (from the parser) |
-| `subtype_i` | in | `wire [7:0]` | AVTP subtype of the matched PDU |
-| `seq_num_i` | in | `wire [7:0]` | sequence_num of the matched PDU |
-| `ts_uncertain_i` | in | `wire` | tu bit |
-| `avtp_ts_i` | in | `wire [31:0]` | Presentation time of the PDU |
-| `fsh_i` | in | `wire [63:0]` | Format-specific header bytes O+16..O+23 |
-| `bound_i` | in | `wire` | Listener sink 0 is bound (ACMP listener SM) |
-| `fmt_i` | in | `wire [63:0]` | Current STREAM_INPUT[0] format u64 (AECP live copy) |
-| `cnt_media_locked_o` | out | `logic [31:0]` | MEDIA_LOCKED (valid-mask bit 0) |
-| `cnt_media_unlocked_o` | out | `logic [31:0]` | MEDIA_UNLOCKED (bit 1) |
-| `cnt_stream_interrupted_o` | out | `logic [31:0]` | STREAM_INTERRUPTED (bit 2) |
-| `cnt_seq_mismatch_o` | out | `logic [31:0]` | SEQ_NUM_MISMATCH (bit 3) |
-| `cnt_ts_uncertain_o` | out | `logic [31:0]` | TIMESTAMP_UNCERTAIN (bit 5) |
-| `cnt_unsupported_fmt_o` | out | `logic [31:0]` | UNSUPPORTED_FORMAT (bit 8) |
-| `cnt_frames_rx_o` | out | `logic [31:0]` | FRAMES_RX (bit 11) |
-| `media_locked_o` | out | `logic` | Current lock state (level) |
-| `dirty_p_o` | out | `logic` | One-cycle pulse on any counter change; accumulated by the root's lossless per-descriptor notification arbiter |
-| `pdu_accept_p_o` | out | `logic` | One-cycle pulse per FRAMES_RX-counted PDU (depacketizer commit verdict) |
-| `last_ts_o` | out | `logic [31:0]` | avtp_timestamp of the last accepted PDU (media-clock hook, CSR 0x6C8) |
+**The difference to the product.** This module counts every packet with a fault. The product counts the observation intervals in which one came, as Milan asks. So a bench can see a single frame here.
 
-## Integration
+## How to modify
 
-Paired with `avtp_stream_parser` (1-entry match table = the ACMP-listener bound stream_id) on the datapath RX tap. The counters reach the processor's solicited `GET_COUNTERS` gather path and the CSR RO group `0x6B8-0x6C0`. The dirty pulse is not connected to an unsolicited counter-change producer.
+- **A rule for accepting a packet** belongs in `KL_avtp_rx_monitor_ctx` first. Then change it here, or say in `fmt_ok` why it differs.
+- **The number of channels** differs on purpose. The benches send other numbers than the format has.
+- **The clock frequency** gives the 100 ms. A bench can set a small one to save time.
+
+## Impact and check
+
+```sh
+make -C tb/verilator/avtp_rxmon        # each counter
+make -C tb/verilator/aaf_audio_loop    # talker, parser, this module and the depacketizer
+make -C tb/verilator/input_loopback
+```
