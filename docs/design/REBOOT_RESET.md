@@ -308,7 +308,7 @@ A later write of 0 cancels nothing. No mailbox register changes; the split adds 
 So a write in progress completes, and the drain sees it complete.
 No frame or event is taken, so nothing new becomes dirty and no write starts during the PHY hold.
 A write that cannot complete is abandoned at a command boundary, as section 4 states.
-A store whose writer is held, or that abandoned a change since reset, reads not backed, so the drain ends at once ([section 9.2](SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven)).
+A store whose writer is held, or that abandoned a change since reset, reads not backed, so the drain ends at once, and such a store takes no further step: an erase started in the hold could still run at the reload ([section 9.2](SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven)).
 
 **The bound.** The firmware stage has no bound while a mailbox ring is held.
 It waits for the SUCCESS, its notifications and every ring to drain, so a datapath that never takes a frame holds the reset port back.

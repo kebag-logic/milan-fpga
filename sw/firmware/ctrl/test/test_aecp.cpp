@@ -6348,6 +6348,12 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
     nvm_status bindings{};bindings.terminal=NVM_T_COMPLETE;bindings.bind_terminal=NVM_T_DEFAULTS;
     ctrl_app_aecp_store_words(&bindings,&restore,&nvm,&dirty);
     EXPECT_EQ(restore,(1u<<MBX_F_RESTORE_DONE_LSB)|(1u<<MBX_F_RESTORE_FAIL_LSB))<<"the binding walk's failure is reported";
+    nvm_status unread{};unread.terminal=NVM_T_BLANK;unread.unread=2;
+    ctrl_app_aecp_store_words(&unread,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,(1u<<MBX_F_RESTORE_DONE_LSB)|(1u<<MBX_F_RESTORE_BLANK_LSB)|(1u<<MBX_F_RESTORE_FAIL_LSB))
+        <<"an unread slot may hold the saved state";
+    unread.terminal=NVM_T_COMPLETE;ctrl_app_aecp_store_words(&unread,&restore,&nvm,&dirty);
+    EXPECT_EQ(restore,1u<<MBX_F_RESTORE_DONE_LSB)<<"the other slot was accepted";
 
     // F_NVM (docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3)
     const uint32_t backed=1u<<MBX_F_NVM_BACKED_LSB,alarm=1u<<MBX_F_NVM_ALARM_LSB,open=1u<<MBX_F_NVM_DIRTY_LSB,
@@ -6372,6 +6378,11 @@ TEST_F(AppFace, StoreWordsCarryEveryTerminalAndFlag)
     nvm_status none{};none.terminal=NVM_T_DEFAULTS;none.cause=NVM_C_SHAPE;none.last_verdict=NVM_VD_CRC;
     ctrl_app_aecp_store_words(&none,&restore,&nvm,&dirty);
     EXPECT_EQ(nvm,pend|(uint32_t(NVM_VD_CRC)<<MBX_F_NVM_VERDICT_LSB))<<"no writer: no image, everything pending";
+    for(nvm_cause cause:{NVM_C_APPLY,NVM_C_SETTLE,NVM_C_MODEL,NVM_C_STAGE}){
+        nvm_status s{};s.terminal=NVM_T_DEFAULTS;s.phase=NVM_P_IDLE;s.cause=cause;
+        ctrl_app_aecp_store_words(&s,&restore,&nvm,&dirty);
+        EXPECT_EQ(nvm,image|backed)<<"cause "<<cause<<" leaves the writer its image";
+    }
 }
 
 // A CLOSED restore holds AECP until reset, and the datapath reads why, with
@@ -6386,12 +6397,17 @@ TEST_F(AppFaceClosed, AClosedRestoreIsPublishedAndAecpStaysHeld)
     EXPECT_FALSE(adapter.core.open);
     EXPECT_TRUE(heads.empty());
     ASSERT_FALSE(far.commits.empty())<<"the store's status is published";
-    const auto &b=far.commits.back().second;
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_CTRL,MBX_F_CTRL_READY_LSB,1),0u)<<"no READY";
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_CLOSED_LSB,1),1u);
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),1u);
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_DONE_LSB,1),0u);
-    EXPECT_EQ(at(b,MBX_FACE_REG_F_NVM,MBX_F_NVM_BACKED_LSB,1),0u);
+    unsigned published=0;
+    for(const auto &[interface,b]:far.commits){
+        published|=1u<<interface;
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_CTRL,MBX_F_CTRL_READY_LSB,1),0u)<<"no READY";
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_CLOSED_LSB,1),1u);
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_FAIL_LSB,1),1u);
+        EXPECT_EQ(at(b,MBX_FACE_REG_F_RESTORE,MBX_F_RESTORE_DONE_LSB,1),0u);
+        EXPECT_EQ(b[MBX_FACE_REG_F_NVM/4u]&((1u<<MBX_F_NVM_BACKED_LSB)|(1u<<MBX_F_NVM_PEND_LSB)|(1u<<MBX_F_NVM_IMG_VALID_LSB)),
+                  1u<<MBX_F_NVM_IMG_VALID_LSB)<<"no writer, nothing pending, and its image beside CLOSED";
+    }
+    EXPECT_EQ(published,(1u<<MBX_N_IF)-1u)<<"on every interface";
 }
 
 // The initial publication not acknowledged: AECP stays closed, its interrupts

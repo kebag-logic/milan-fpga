@@ -197,7 +197,10 @@ static const uint8_t restore_bits[] = {
 void ctrl_app_aecp_store_words(const struct nvm_status *s, uint32_t *restore, uint32_t *nvm, bool *dirty)
 {
 	*restore = restore_bits[s->terminal];
-	if (s->bind_terminal == NVM_T_DEFAULTS) *restore |= 1u << MBX_F_RESTORE_FAIL_LSB;
+	// blank beside a slot that could not be read: the saved state may be in it
+	if (s->bind_terminal == NVM_T_DEFAULTS || (s->terminal == NVM_T_BLANK && s->unread != 0u)) {
+		*restore |= 1u << MBX_F_RESTORE_FAIL_LSB;
+	}
 	// F_NVM as docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3 define it: BACKED needs a writer that runs, not one
 	// HELD or OFF; an abandoned change is a loss until reset; a refused record set leaves no image and all pending
 	bool writer = (unsigned)s->phase - NVM_P_IDLE <= NVM_P_VERIFY - NVM_P_IDLE;
@@ -264,10 +267,6 @@ static bool deliver(void *ctx)
 		}
 	}
 	bool pending = aecp_nvm_poll(c->state);
-	if (c->face != NULL) {
-		publish_store(c);
-		pending = aecp_face_poll(c->face) || pending;
-	}
 	// A Talker declared, withdrawn, swapped between Advertise and Failed or declared on another VID, or the Listener
 	// registered for its stream on its own interface changed: its STREAM_OUTPUT's GET_STREAM_INFO notice (#936, #957;
 	// Milan v1.2 5.4.5.2, Table 5.22; IEEE 1722.1-2021 7.5.2), as the release processor sends one at each declaration,
@@ -293,6 +292,11 @@ static bool deliver(void *ctx)
 				c->input_events[n] = 0;
 			}
 		}
+	}
+	// last, so the store's status holds every change of this pass, a binding's too
+	if (c->face != NULL) {
+		publish_store(c);
+		pending = aecp_face_poll(c->face) || pending;
 	}
 	return pending;
 }

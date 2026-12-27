@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """saved_state_mutants.py - planted defects in F_NVM as the datapath holds it (#1197).
 
-test_plat_boot.cpp B29 to B32 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
-abandoned change that reads backed, an alarm a later save forgives, and an open save that hides its change.
+test_plat_boot.cpp B29 to B33 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
+abandoned change that reads backed, an alarm a later save forgives, an open save that hides its change, a binding
+published a pass late, and a word one interface alone receives; and the store to docs/design/REBOOT_RESET.md section 4:
+no flash write in the PHY hold of a REBOOT that did not wait.
 plat_mutants.py adds this table to the platform's.
 """
 
@@ -13,6 +15,7 @@ from ctrl_mutant import Mutant
 
 APP = "app/ctrl_app_aecp.c"
 BACKED = "mbx_place(writer && s->abandoned == 0u ?"
+MARK = "\t\t\tc->bindings &= ~(1u << n);\n\t\t\tnvm_store_changed(NVM_G_BIND, n);\n"
 
 MUTANTS = (
     Mutant("store-held-writer-backed", APP, BACKED, "mbx_place((writer || true) && s->abandoned == 0u ?",
@@ -26,4 +29,14 @@ MUTANTS = (
     Mutant("store-open-save-hides-its-change", APP, "*dirty = s->dirty != 0 || s->pending != 0;",
            "*dirty = s->dirty != 0;",
            "platboot1", "Boot.B29TheSavedStateFollowsASave", "B29 the open save still holds the change"),
+    Mutant("store-binding-marked-a-pass-late", APP, MARK,
+           "\t\t\tstatic uint32_t seen;\n\t\t\tseen ^= 1u << n;\n"
+           "\t\t\tif ((seen & (1u << n)) == 0u) {\n" + MARK + "\t\t\t}\n",
+           "platboot1", "Boot.B29TheSavedStateFollowsASave", "B29 a binding is open from the pass that accepted it"),
+    Mutant("store-status-on-one-interface", "aecp/aecp_face.c", "shown && moved && i < f->core->cfg.interfaces;",
+           "shown && moved && i < 1u;",
+           "platboot2", "Boot.B29TheSavedStateFollowsASave", "every interface holds the same status"),
+    Mutant("store-writes-in-the-hold", "plat/ctrl_plat.c", "if (nvm_store_status()->abandoned == 0u && ", "if (",
+           "platboot1", "Boot.B33AfterAnAbandonedChangeTheReloadFindsAnIdleFlash",
+           "B33 no flash write starts in the PHY hold"),
 )
