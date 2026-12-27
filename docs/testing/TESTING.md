@@ -374,6 +374,24 @@ The `milan_dp` budget is no exception to it: it covers the unchanged suite on th
 Some rebuild the elaborated leg once per mutant; others repeat long phases.
 Neither the campaign nor any suite check is trimmed to fit a shard.
 
+Nobody runs these on every change, so a plant can lose its text unseen when a source moves (#1202).
+[`scripts/check_plant_placement.py`](../../scripts/check_plant_placement.py) looks for that on every change, in the `docs-check` job.
+It places every plant of the campaigns it can read, builds nothing, and takes a few seconds.
+It also refuses a campaign that has no row below. `--list` shows what it placed and what it cannot read.
+A placed plant can still escape its check: only a run of the campaign shows that.
+A text that is left only in a comment counts as placed too.
+
+The gate finds a planting script by its words, and refuses one that its three tables do not name.
+It looks at each Python file under `tb/verilator`, and matches any of these:
+
+- `mutant` or `plant` in the file's name;
+- a module-level name with `PLANT` or `MUTA` in it;
+- `.replace(` in a file that speaks of a plant or a mutant.
+
+It does not find a script that plants without these words, by `re.sub` or by slices for example.
+Nor does it find `sed` in a Makefile or a shell script, or a second table in a script it already reads.
+To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
+
 | Explicit campaign | Command | Who runs it |
 |---|---|---|
 | #502 live-write pending, late-mark control | `make -C tb/verilator/pp_shadow pending-mutant` | Authors and reviewers changing `KL_pp_shadow.sv`, the map-edit owner in `milan_datapath.sv`, the processor name-write export, or `tb/verilator/pp_shadow/{sim_main.cpp,pending_probes.vlt,pending_mutant.py,Makefile}` |
@@ -394,6 +412,22 @@ Neither the campaign nor any suite check is trimmed to fit a shard.
 | #632/#764 media phase: one planted defect per loop term, per hold condition, per detector behaviour, per interface constant, for the window cap, the CRF offset's rounding, its carry past 32 bits and its wiring, the AAF offsets stamped and read back rounded instead of as set, the blend's frame assembly, and the listener's presentation (an interface's out-lead dropped, the queue read untimed, a frame off, the late and the early rule removed), forty, each required to fail its named check, after the clean cases pass | `make -C tb/verilator/media_phase mutants MUTANT_JOBS=4` | the change's own validation, and every reviewer of a change that touches the phase path of `KL_mmcm_drp_servo.sv`, `KL_media_domain_event.sv`, `KL_media_if_latency_pkg.sv`, `KL_crf_tx.sv`'s event grid, `KL_mtt_round.sv`, `KL_aaf_capture_i2s.sv`'s pair output, `KL_render_queue.sv`, or this harness |
 | #545 servo slew: eight defects and two positive controls | `make -C tb/verilator/mmcm_servo slew-mutants` | the change's validation and reviewers whenever `KL_mmcm_drp_servo.sv`, `sim_main.cpp`, `sim_phc_step.cpp`, `slew_mutants.py` or the suite Makefile changes |
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
+| #665 packet mailbox, the full set of 246 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
+| #665 split placement's control path, forty-seven defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
+| #867 SRP transmit path of the split build, thirteen defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios or `srptx_grade.py`, and an lwSRP pin |
+| #867 the grader of that path, twenty-seven changed recordings, with four controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_grade.py`, `srptx_plants.py` or the scenarios |
+| #665 the two placements compared, twenty-one changed captures; #948 one stream to several inputs; #923 the split image's audio maps | `make -C tb/verilator/milan_dp twin-plants`; `make -C tb/verilator/milan_dp twin-fanout-plants`; `make -C tb/verilator/milan_dp twin-maps-plants` | Authors and reviewers changing `twin_compare.py`, `twin_mrp.py`, `twin_split.cpp`, `avtp_stream_parser.sv`'s match or the split image's map path |
+| #948 the stop gate of each stream input, two defects | `make -C tb/verilator/milan_dp fan-stop-plants` | Authors and reviewers changing the stop gate in `milan_datapath.sv` or the `[FAN]` legs of `sim_nxn.cpp` |
+| #726 stream counters, eleven defects at 1x1, one of them at 8x8 too, and three in the firmware's mailbox path | `make -C tb/verilator/milan_dp counters-mutants` | Authors and reviewers changing the counters of `KL_talker_diag_ctx.sv`, `KL_crf_rx.sv` or `KL_avtp_rx_monitor_ctx.sv`, their notices, or `stream_counters.hpp` |
+| #972 the link before the firmware publishes it, one defect at two shapes | `make -C tb/verilator/milan_dp linkreset-plants` | Authors and reviewers changing `mac_link_status.py` or `sim_link_reset.cpp` |
+| #1032 the speed switch, seven defects, planted in the checkout itself | `make -C tb/verilator/milan_dp speedswitch-plants` | Authors and reviewers changing `GPTP_LAT`, the applied speed in `milan_datapath.sv`, `KL_gptp_shadow.sv`'s ingress correction or `sim_link_reset.cpp` |
+| #1137 the frame gate through a reset, nine defects, planted in the checkout itself | `make -C tb/verilator/milan_dp gatereinit-plants` | Authors and reviewers changing the gate's wiring in `milan_datapath.sv`, the link guard or `sim_link_reset.cpp` |
+| #1106 rank and connections of the four transmit merges, eight defects | `python3 tb/verilator/milan_dp/trunk_rank_mutants.py` | Authors and reviewers changing a transmit merge in `milan_datapath.sv` or its checks in the `gptp` leg |
+| The servo's phase runner at its seam, twenty-eight defects | `make -C tb/verilator/mmcm_servo ps-seam-plants` | Authors and reviewers changing `KL_mmcm_drp_servo.sv` or `sim_ps_seam.cpp` |
+| #854 the tap's drop count, eight defects; #787 the REBOOT's reset, seven defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
+| #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
+| The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
+| #665 the saved-state store's cases on the split CPU, four defects planted in the store and its flash port | `tb/verilator/nvm_split_target/run.py --point 1x1 --build-dir <scratch-directory>`, and `--point 8x8` | Authors and reviewers changing `nvm_store.c`, `nvm_flash_litespi.c` or this bench. It needs the RV32 compiler and LiteX; [cases](../../tb/verilator/nvm_split_target/README.md#controls-and-self-test) |
 
 The default sweep still runs both render legs and the leg-side defect arms,
 which need no elaboration.
@@ -494,20 +528,16 @@ The `map_query` bench is provisional under the same steps at 360 s, its `suite_t
 Its `make -C tb/verilator/map_query`, run cold on four pinned CPUs of a loaded host without ccache, took 171 s, about 241 s at the hosted factor of 1.41.
 The twenty-eight workers hold it: the largest regular worker stays at 1275 s, and `map_query` lands on worker 21 at 1238 s. At 420 s one worker would go over the 1276 s budget.
 
-A twenty-ninth worker makes room for the `map_records` bench, whose 85 planted mutants stay in the sweep.
-With its first 75 mutants the suite took 198 s cold on four pinned CPUs of a loaded host without ccache, about 279 s at the hosted factor of 1.41. Scaled to 85 mutants that is about 316 s, so it registers a provisional 360 s.
-At 360 s, twenty-eight workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s. At 240 s, below the projected window, one is still over.
-At twenty-nine every regular worker fits: the largest stays at 1275 s, and `map_records` lands on worker 21.
-The worker comes first, so the bench's own change registers the suite without touching the CI files.
+A twenty-ninth worker made room for the `map_records` bench, whose 85 planted mutants stay in the sweep, while its figure was a provisional 360 s.
+The `csr_page` bench fitted beside it at a provisional 720 s.
+Hosted [run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738) measured both: `csr_page` 125 s on shard 16/29 and `map_records` 145 s on shard 21/29.
 
-The `csr_page` bench is provisional under the same steps at 720 s, its `suite_timeout` arm.
-Its `make -C tb/verilator/csr_page` ran cold and without ccache on four pinned CPUs, its copies built two at a time.
-It took 223 s and 376 s of CPU time. With no two builds at once that is about 530 s at the hosted factor of 1.41.
-Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1237 s.
+The same run measured `adp_tx` at 1105 s on shard 22/29. Its figure was 150 s, from #1106, before the gate's benches (#1118) and run M (#1174).
+With the three measured figures, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 s and 1299 s.
+Thirty hold them: the largest regular worker is 1275 s, and `adp_tx` runs on worker 4 at 1227 s.
 
-A thirtieth worker makes room for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
-With it, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 and 1299 s.
-At thirty every regular worker fits: the largest is 1275 s, and `mmcm_servo_autorepair` lands on worker 13 at 1218 s.
+The thirtieth worker came for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
+`mmcm_servo_autorepair` runs on worker 14 at 1218 s.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.

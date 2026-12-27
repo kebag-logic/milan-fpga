@@ -741,8 +741,9 @@ BUILDER_SUBMODULES = (
     "gptp-processor",
 )
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
-#: Each builder job's own fetch. The elaborate job's LiteX workers also link the control firmware (#1171).
-BUILDER_COMMANDS = {DOCS: BUILDER_COMMAND,
+#: Each builder job's own fetch. docs-check's plant placement gate reads lwSRP (#1202); the elaborate job's LiteX
+#: workers also link the control firmware (#1171).
+BUILDER_COMMANDS = {DOCS: BUILDER_COMMAND + " third_party/lwSRP",
                     ELABORATE: BUILDER_COMMAND + " third_party/lwSRP third_party/tsn-c-stack"}
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
@@ -1061,7 +1062,7 @@ CARRIER_STEP_LISTS = {
              'python3 docs/traceability/gen_module_matrix.py --check',
          )},
         {"name": "Fetch the builder source dependencies",
-         "run": (BUILDER_COMMAND,)},
+         "run": (BUILDER_COMMANDS[DOCS],)},
         {"name": IMPORTED_GPTP_GATE_NAME,
          "run": CANONICAL_IMPORTED_GPTP_GATE_SCRIPT},
         {"name": "Code-quality measurement self-tests",
@@ -1143,6 +1144,8 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/measure_test_evidence.py --check',
              'python3 scripts/measure_test_evidence.py --selftest',
+             'python3 scripts/check_plant_placement.py',
+             'python3 scripts/check_plant_placement.py --selftest',
          )},
         {"name": "Mechanical hygiene ratchet",
          "run": (

@@ -198,12 +198,26 @@ starves every downstream mux on the same cycle, so equal windows would each
 inject their own close beat and put a runt on the wire per level. `ctl_tx`
 shares no open frame with `gptp_ctl`: the frame FIFO between them passes a
 frame only once its last beat is in, so their windows may be equal.
-Each window is over the longest stretch legal traffic makes with no beat
-accepted at its mux, at 1 Gb/s and at 100 Mb/s, so legal traffic sets no
-stall or abort bit at either rate; `milan_datapath.sv` states each margin at
-`A_TXARB_DIAG`, and `tb/verilator/adp_tx/sim_trunk.cpp` grades them. With the
-lower-frame gate (#1118) the margins at 100 Mb/s are 239 us (`crf_dp`),
-3,146 us (`gptp_ctl`), 2,888 us (`ctl_tx`) and 9,553 us (`adp_tx`); the gate
+A window does not limit how long a frame may wait. Its counter starts again at
+every beat that the mux hands on, so it sees only a stretch without one. Each
+window is over the longest such stretch that legal traffic makes, with the MAC
+holding its whole buffer E when the stretch starts (93 us at 1 Gb/s, 932 us at
+100 Mb/s), so legal traffic sets no stall or abort bit. `tb/verilator/adp_tx/sim_trunk.cpp`
+grades this from the built windows for `adp_tx`, `gptp_ctl` and `ctl_tx`, but
+not for `crf_dp`:
+
+| mux | window | stretch at 1 Gb/s | at 100 Mb/s | margin, 1 Gb/s / 100 Mb/s | what makes the stretch |
+|---|---:|---:|---:|---:|---|
+| `adp_tx` | 10,486 us | 93 us | 932 us | 10,392 / 9,553 us | the MAC refuses only while it is full; nothing enters, and E drains |
+| `crf_dp` | 1,311 us | 114 us | 1,071 us | 1,196 / 239 us | E, the line time of a maximum frame, one CRF frame, and their hand-over |
+| `gptp_ctl` | 5,243 us | 111 us | 2,097 us | 5,132 / 3,146 us | a refused first beat waits at most the gPTP bound, since every frame that it lets past is a beat handed on |
+| `ctl_tx` | 5,243 us | 132 us | 2,355 us | 5,110 / 2,888 us | the frame FIFO is full: the control bound of the frame at its head, and the gasket's 512 cycles |
+
+The last two count the class A work that is pending when the stretch starts. A
+frame that is already open waits less: behind the FIFO every source sends one
+beat a cycle, so only the MAC refuses, for at most E. A refused beat keeps
+`tvalid` high, so a window closes a frame only for a source that goes silent in
+the middle of it. The lower-frame gate (#1118)
 shortens the stretches and changes no window. The longer windows change only
 when a stall is reported and when an abandoned frame is closed: 5.2 ms after
 its last beat at `gptp_ctl` and `ctl_tx`, 10.5 ms at `adp_tx`.
@@ -216,8 +230,8 @@ class A lane first, `gptp_ctl` puts gPTP before the control lane, and `ctl_tx`
 puts the processor's stream (MRP and ATDECC) before MAAP. AAF and CRF are both
 class A; `crf_dp` puts CRF first, which costs an AAF PDU at most one 60-octet
 CRF frame (CRF sends one per 2 ms). The bound the lower lanes keep under the
-maximum admitted class A load (75% of the port) is stated beside the talker
-terms in `milan_datapath.sv`, with its terms. A gPTP frame is eligible once its
+maximum admitted class A load (75% of the port) is derived below, in "How long
+a gPTP or control frame waits". A gPTP frame is eligible once its
 first beat is valid at `gptp_ctl`, a control frame once it is through the
 control lane's frame FIFO and the IFG gasket, and either is served when the MAC
 takes that beat. The frame FIFO (#1115, 256 beats, one RAMB36) stores each
@@ -257,6 +271,42 @@ back-to-back processor run, which a continuous processor stream can stretch
 enforces the admission, so class A past a slower link's rate starves both. MRP
 ranks above ATDECC only between these merges; inside the processor and the
 split mailbox their own order applies (#1109, #1111).
+
+#### How long a gPTP or control frame waits
+
+A frame waits at most W, the smallest solution of
+
+    gPTP     W = S + D + (floor(W / T) + 1) x 0.75 T
+    control  W = S + D + G + (floor(W / T) + 1) x 0.75 T
+
+| Term | What it is | Its size |
+|---|---|---|
+| T | the class A interval | 125 us |
+| 0.75 T | the class A line time that the builder admits in any span of T (IEEE 802.1Q-2022 34.3.1, `bandwidth_limit_pct`); the floor term counts the spans that a wait meets | 93.75 us |
+| D | the one lower frame that the gate lets ahead | the line time of a maximum frame (1,542 octets with preamble and gap), its fill of 190 cycles, and the gate's opening after its last octet: 4 cycles to see the frame end, 30 to fill the largest class A frame into an empty MAC, and the grant |
+| G | the gPTP frames that a control frame lets past | six frames of at most 90 octets, each with its line time, fill and opening |
+| S | the class A still queued from earlier intervals when the wait starts | C - 0.75 T, where C is the smallest solution of C = (floor((C + D) / T) + 1) x 0.75 T |
+
+The sizes of D and G are constants of `tb/verilator/adp_tx/sim_trunk.cpp`. It
+makes its bounds from them and measures the waits on the RTL against those, with
+a model of the class A traffic. `tb/verilator/ctrl_service_budget/egress_bound.py` reads them there.
+Change this table with them.
+
+The six frames of G are what the plane sends in a span shorter than the 125 ms
+Sync interval: one Sync, one Follow_Up, one Announce, one Pdelay_Req, and the
+Pdelay_Resp with its Follow_Up for the one Pdelay_Req of the peer. Each further
+Pdelay_Req of the peer in that span adds two frames.
+
+S is 0 at 1 Gb/s. At 100 Mb/s a maximum frame takes longer than the quarter of
+T that class A leaves free, and S is the admission of four intervals. Rounded
+up, the bounds are:
+
+| Frame | 1 Gb/s | 100 Mb/s |
+|---|---|---|
+| gPTP | 111 us | 2,097 us |
+| control | 122 us | 2,345 us |
+
+#### After a reset, and against the requirements
 
 The bound after a reset depends on its length. After a recovery whose
 crossing reset is still asserted 2^18 clocks after the tear, which every
