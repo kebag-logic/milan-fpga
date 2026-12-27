@@ -2589,8 +2589,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire ctr_ckd_dirty_w = ctr_ckd_lock_edge_w;
   logic [31:0] ctr_linkup_r, ctr_linkdn_r;
   logic [31:0] ctr_gmchg_r /* verilator public_flat_rd */;
-  //! public: the #629 root leg (tb/verilator/milan_dp_mclk) grades the C1
-  //! counters directly, as the GM-change count above
+  //! public: the bench milan_dp_mclk reads both
   logic [31:0] ctr_mlock_r   /* verilator public_flat_rd */;
   logic [31:0] ctr_munlock_r /* verilator public_flat_rd */;
   always_ff @(posedge axis_clk or negedge axis_resetn) begin : itf_ctrs
@@ -3558,8 +3557,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign amr_wvalid_w = 1'b0;
     assign amr_fbyte_w = 8'd0;
     assign amr_rready_w = 1'b0;
-    //! the record face's two ends stand in the all-fabric branches alone: both
-    //! directions are read here, so that lint keeps its word on every other net
+    //! read only so that lint does not report them
     wire unused_record_face_w;
     assign unused_record_face_w = ^{amr_rid_w, amr_plen_w, amr_wvalid_w, amr_fbyte_w, amr_rready_w,
                                     mrec_gnt_w, mrec_wready_w, mrec_rvalid_w, mrec_rdata_w,
@@ -3765,20 +3763,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! every input that takes this PDU: one stream may be bound to several (IEEE 1722.1-2021 8.2, #948)
   wire [N_STREAMS-1:0]    avtprx_vec_w;
 
-  //! P12 window commit glue (NXN §1.1/§1.3): the CSR window's listener
-  //! writes land in the LCTX (monitor CFG words); the classification table
-  //! and the route policy shadow the SAME accepted writes here — SID_LO/HI
-  //! (w0/w1) stage, a CTRL (w4) write COMMITS {sid, en} into the stream
-  //! table entry and [2:1] into the route table (mirrors the CSR's own
-  //! SEL-then-words staging ABI).
-  //!
-  //! The staging pair is ONE register set shared by every index, so it MUST
-  //! carry the index it was staged for: a CTRL commit only overrides the
-  //! table when a sid was staged FOR THAT INDEX. Testing "some sid is staged"
-  //! instead (the pre-2026-07-26 form) let a route-flags-only CTRL write at
-  //! idx 0 arm entry 0 with another listener's sid, permanently detaching the
-  //! ACMP alias -> bound-but-never-matching. See `tb/verilator/milan_dp`
-  //! TRAP-1 and the current stream-table integration notes.
+  //! What software writes to a listener row of the window at 0x800 also goes to the stream table and the route table.
+  //! The two halves of a stream_id (words 0 and 1) are only held here; the write of CTRL (word 4) hands them over with
+  //! the enable and the route. All rows share the one pair of registers, so it carries its row's number. Without that,
+  //! a CTRL write to one row could give it the stream_id that was meant for another.
   logic [31:0] wing_sid_lo_r, wing_sid_hi_r;
   logic        wing_tbl_we_r, wing_route_we_r;
   logic [3:0]  wing_idx_r;
@@ -3887,19 +3875,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end : tctx_chans_shadow
 
-  //! THE INTERLOCK, repointed. Frames are tagged only while THIS STREAM's
-  //! MSRP Talker Advertise is on the wire - otherwise 802.1Q 35.1.2 prunes a
-  //! tagged-but-undeclared stream to zero ports, which is strictly worse than
-  //! the untagged flood. The level used to be "the fabric provisioned the row
-  //! AND the applicant is running"; it is now the processor's own declaration
-  //! state for the CRF source, which is the same fact one step closer to the
-  //! wire. Shapes with no CRF Stream Output have no source to declare and
-  //! keep the untagged fallback.
-  //! ...and the select must stay LEGAL at a shape that has no CRF source:
-  //! at ACMP_SRC_C == N_STREAMS the vector is 2*N_STREAMS wide and slot
-  //! CRF_TUID_C = N_STREAMS is one past its end. Verilator called that out as
-  //! SELRANGE; synthesis would have taken the out-of-range bits as X/0 and
-  //! the guard above would have hidden it. Clamp the INDEX, not the answer.
+  // ---- the CRF output's reservation and tag ----
+  //! Its frames are tagged only while the processor declares the stream: a bridge forwards a tagged frame of an
+  //! undeclared stream to no port (802.1Q 35.1.2), and an untagged one still floods. Without a CRF output the index
+  //! must stay legal.
   localparam int CRF_DECL_SLOT_C = (ACMP_SRC_C > N_STREAMS) ? CRF_TUID_C : 0;
   wire crft_class_a_w = (ACMP_SRC_C > N_STREAMS) &
                         (|pp_cd_srp_tk_decl_state_w[2*CRF_DECL_SLOT_C +: 2]);
