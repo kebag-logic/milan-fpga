@@ -20,7 +20,7 @@
  *              has still to send, with preamble, FCS, gap and padding. Without it the queue would earn credit while
  *              its own frame is still being sent, and get more than idleSlope.
  * Slopes       One serial divider computes both from the configuration, over and over, in a pass of 100 clocks. A new
- *              idle_slope_bps_i or link rate counts after 200 clocks at most, a new limit at once.
+ *              idle_slope_bps_i or link rate changes them about 200 clocks later at most. A new limit counts at once.
  *
  * Credit, slopes and debt have 16 bits after the binary point (FP_DECIMAL_POINT).
  * The product does not build this module today (docs/design/CSR_REGISTER_NOTES.md, 0x400).
@@ -48,7 +48,7 @@ module credit_based_shaper #(
   input  wire        queue_has_data_i,      //! it has a frame to send
   input  wire        is_transmitting_i,     //! it passes a beat on
   input  wire        is_1g_i,               //! link rate: 1 for 1 Gb/s, 0 for 100 Mb/s
-  input  wire        is_granted_i,          //! it has the grant
+  input  wire        is_granted_i,          //! it has the grant; not used
   input  wire [15:0] bytes_sent_i,          //! bytes in the beat
   input  wire        tlast_i,               //! the beat is the frame's last
 

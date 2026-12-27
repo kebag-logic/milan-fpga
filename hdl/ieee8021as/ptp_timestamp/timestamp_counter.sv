@@ -33,7 +33,7 @@ module timestamp_counter #(
   input  wire clk,
   input  wire resetn,
 
-  input  wire enable_i,                         //! 0: the clock stands still
+  input  wire enable_i,                         //! 0: the time runs no more; set and step still work
   input  wire [INCR_WIDTH-1:0]        incr_i,   //! ns for a clock
   input  wire signed [INCR_WIDTH-1:0] adj_i,    //! correction of the rate, ns for a clock
   input  wire [COUNTER_WIDTH-1:0]     tod_wr_i, //! time to set, ns
@@ -43,7 +43,7 @@ module timestamp_counter #(
   input  wire                         cmd_snapshot_i,
 
   //! PPS
-  input  wire                         pps_enable_i, //! 0: pps_o stays 0
+  input  wire                         pps_enable_i, //! 0: no new edge; a pulse under way ends as usual
   input  wire [COUNTER_WIDTH-1:0]     pps_target_ns_i, //! time of the first edge, ns, a multiple of 1e9
   input  wire                         pps_arm_i,    //! pulse: take the target
 
