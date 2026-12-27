@@ -42,7 +42,7 @@ module KL_avtp_rx_monitor #(
   //! mr bit: the talker changes it at a media clock restart and keeps it for eight packets or more (IEEE 1722-2016
   //! 4.4.4.3). So only the change counts
   input  wire         media_restart_i,
-  input  wire [31:0]  avtp_ts_i,         //! presentation time, ns
+  input  wire [31:0]  avtp_ts_i,         //! presentation time, on the scale of ptp_now_i
   input  wire [63:0]  fsh_i,             //! octets 16 to 23 of the AVTP header, first one at the top
 
   // ---- the stream input ----

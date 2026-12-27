@@ -22,7 +22,7 @@
  * docs/findings/CBS_DATAPATH_BUG.md tells what went wrong with a fixed delay in the place of tq_mem.
  *
  * Limits: TDATA_WIDTH must be that of ethernet_packet_pkg, as the header buffer has its size from there. tq_mem has no
- * "full": the data FIFO with its output registers must not hold more than TQ_DEPTH beats.
+ * "full": the data FIFO, FIFO_DEPTH octets, must with its output registers not hold more than TQ_DEPTH beats.
  *
  * The product does not build this module today; its senders are arbitrated in milan_datapath.
  */
@@ -36,7 +36,7 @@ module traffic_classifier #(
   parameter int TDATA_WIDTH = 64,      //! bits of a beat; see the limits above
   parameter bit BIG_ENDIAN = 1,        //! 1: the first octet of a beat is at the top; 0: at the bottom
   parameter int NUMBER_OF_QUEUES = 5,  //! egress queues
-  parameter int FIFO_DEPTH = 64        //! data FIFO, octets
+  parameter int FIFO_DEPTH = 64        //! size of the data FIFO; see the limits above
 )(
   input wire clk,
   input wire resetn,               //! synchronous, active low

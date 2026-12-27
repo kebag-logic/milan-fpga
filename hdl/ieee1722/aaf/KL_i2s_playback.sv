@@ -36,7 +36,7 @@ module KL_i2s_playback #(
   input  wire         servo_en_i,       //! not used: KL_mmcm_drp_servo steers the audio clock
 
   // ---- the audio stream, watched: a beat counts when valid and ready are 1 ----
-  //! two samples of 32 bits, first octet in the lowest byte; the upper 24 bits of a sample are played
+  //! two words of 32 bits, first octet in the lowest byte; the upper 24 bits of a word are played
   input  wire [63:0]  pcm_tdata_i,
   input  wire         pcm_tvalid_i,
   input  wire         pcm_tready_i,
