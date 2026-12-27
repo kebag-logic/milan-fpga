@@ -12,7 +12,7 @@
  * REPLACED: the repository's C model of KL_nvm_backend. Every PP_NVM_* access
  * the firmware makes is forwarded to the Verilated backend in
  * cosim_bridge.cpp, and PP_STAT is composed from the RTL the
- * way milan_csr.sv:2133-2140 composes it. PP_CTRL[1] drives the real donor
+ * way milan_csr.sv composes A_PP_STAT. PP_CTRL[1] drives the real donor
  * manager's restore_go. Nothing the firmware decides is decided on model
  * state: status, dirty, ownership and verdicts are all RTL outputs.
  *
@@ -145,7 +145,7 @@ uintptr_t nvm_host_csr_base(void)
 
 static uint32_t pp_stat(void)
 {
-	/* milan_csr.sv:2133-2140: {tag, 8'd0, verdict, 0, img_valid, stale,
+	/* A_PP_STAT in milan_csr.sv: {tag, 8'd0, verdict, 0, img_valid, stale,
 	 * dirty, blank, backed, sp_err, alarm, restore_fail, restore_done,
 	 * restore_busy, sp_busy} */
 	struct cosim_levels l;
