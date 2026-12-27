@@ -1175,10 +1175,9 @@ escaped name as a comment and can drop a read without an error, so no file
 the front end can read may hold an escaped name containing either.
 
 The population is the set of nets the processor wrapper cell's class-D
-output ports drive. The census lists the class-D outputs of `KL_pp_shadow`,
-and that list must equal the outputs the wrapper declares under its class-D
-section headings (`hdl/milan/KL_pp_shadow.sv`): the elaborated wrapper names
-every output, and its port list places each under a heading. The started
+output ports drive. The census lists the class-D outputs of `KL_pp_shadow`
+(`hdl/milan/KL_pp_shadow.sv`), and the elaborated wrapper must have each of
+them. It reads no comment of the port list. The started
 level, `aecp_strm_started_o`, joins them by the round-3 ruling. The datapath
 must hold one `KL_pp_shadow` cell, named `pp_shadow`, and each of these
 fails:
@@ -1188,8 +1187,8 @@ fails:
 - two class-D ports that drive one net;
 - a second driver of a population net: an `assign`, a declaration's
   initialiser or another cell's output;
-- a class-D output the list does not name, or a listed one the wrapper's
-  class-D sections no longer declare.
+- a listed output that the wrapper no longer has, and any port of the
+  wrapper that no class of `census_ports.py` names.
 
 No bit of the datapath may have two drivers at all.
 
