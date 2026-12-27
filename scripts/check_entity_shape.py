@@ -651,7 +651,7 @@ def check_firmware_version(builder: ModuleType) -> None:
     Roadmap item 00 again, at the field a validation tool looks at first.
     The gateware's version exists in exactly one place - `parameter logic
     [31:0] VERSION` behind the read-only 0x004 register in milan_csr.sv,
-    whose `//!` comment is the gateware changelog - and the ENTITY
+    whose history is in CHANGELOG.md - and the ENTITY
     descriptor's firmware_version is how every controller on the segment
     reads it.  Nothing connected the two: all three endstation configs
     hardcoded `firmware_version: "0.1.0"` and the AEM generator stamped that
