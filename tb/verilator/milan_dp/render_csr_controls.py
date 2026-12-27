@@ -27,7 +27,7 @@ BIT9_SELECTION = ("if (!strm_dir_r && (32'(strm_idx_r) == s))",
                   "if (strm_lsn0_r ? (s == 0) : (!strm_dir_r && (32'(strm_idx_r) == s)))")
 
 
-STAGE_START, STAGE_END = "  KL_render_queue #(\n", "  //! the whole render map"
+STAGE_START, STAGE_END = "  KL_render_queue #(\n", "  wire [CHMAP_PHYS_C*8-1:0]  rmap_flat_w;"
 
 
 def without_stage(source: str) -> str:

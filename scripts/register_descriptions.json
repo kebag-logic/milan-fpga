@@ -3783,12 +3783,12 @@
           [
             "4",
             "DRP_MISMATCH",
-            "DRP config mismatch; repaired only when `MCSRV_CTRL[1]` is set."
+            "The divider read back was wrong. It is repaired only when `MCSRV_CTRL[1]` is set. Stays 1 beside bit 3 after a good repair, until the source goes back to INTERNAL: read it before that."
           ],
           [
             "3",
             "DRP_VERIFIED",
-            "DRP config verified."
+            "The divider reads back as expected, or was repaired. It does not show that the clock follows the phase steps."
           ],
           [
             "2:0",
@@ -3803,7 +3803,7 @@
       "purpose": "Servo direction knob and repair enable.",
       "fields": {
         "MCSRV_PS_INVERT": "Flips the servo's fine-PS direction: a bench sign knob.",
-        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only. Do not set it on any build yet: see the design notes."
+        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only. Keep it at 0 in service until #1198 is cured. The design notes say what a controlled trial needs."
       },
       "notes": [],
       "record": "mcsrv_ctrl-offset-0x8fc"

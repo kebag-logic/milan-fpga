@@ -52,7 +52,8 @@ TORN_MDIR  ?= obj_torn
 
 .PHONY: all run main main-build super super-build trunk trunk-build fifo fifo-build fifo-depth gate gate-build \
 	torn torn-build mutants clean
-all: run mutants
+all: run
+	python3 mutants.py --after-run
 
 run: main super trunk fifo fifo-depth gate torn
 

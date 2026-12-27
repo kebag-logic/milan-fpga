@@ -106,6 +106,7 @@ long GainHarness::steps_in_one_tick(int32_t reference_ns) {
 int GainHarness::run() {
     check("[G1] steps per ns, rounded", dut->rootp->KL_mmcm_drp_servo__DOT__GAIN_NUM_P, GAIN);
     dut->mmcm_locked_i = 1;
+    mmcm.regs[DrpMmcmModel::CLKREG2_ADDR] = DrpMmcmModel::MX_FINE_PHASE;   // else no step moves the clock
     for (int edge = 0; edge < 100; edge++) advance_one_edge();
     dut->rst_n = 1;
     dut->ref_rate_valid_i = 1;

@@ -1530,8 +1530,8 @@ before CRF selection existed.
 
 **The recorded rule.** The domain's LOCKED and UNLOCKED count edges of
 `~clkv_tu_w`, the gPTP clock-validity verdict that the `tu` bit also stamps into
-every AVTPDU (`hdl/milan/milan_datapath.sv:3469-3475`, `:3492`). The banner's
-reason is "One clock-validity authority, two views; a LOCKED count that
+every AVTPDU (`hdl/milan/milan_datapath.sv:3469-3475`, `:3492`). The reason
+given there was "One clock-validity authority, two views; a LOCKED count that
 disagreed with the tu bit on the wire would be two answers to one question".
 Milan v1.2 5.3.11.2 leaves "locked" to the manufacturer, so the rule is
 conformant. The rule was written on 2026-08-14 (commit `c947acd8d`, VERSION
@@ -2417,9 +2417,8 @@ walk, is retired with it.
   decays over some 10,000 ticks. The swing through zero spends just over
   2,048 ticks inside the settle band, so the declared report can be met at
   that crossing. The full leg reaches `[LAW]` long after it; the short
-  `--law-only` leg dwells past it, as `--crf-only` does. The settled-grid
-  trigger's comment in `milan_datapath.sv` calls the loop overdamped; this
-  overshoot is measured at the INTERNAL boot pull-in only.
+  `--law-only` leg dwells past it, as `--crf-only` does. This overshoot is
+  measured at the INTERNAL boot pull-in only.
 - **The shortened epoch history (#657).** `--epoch-only` skips `[SERIAL]`.
   It therefore takes `--crf-only`'s existing boot pull-in dwell.
   Its old 120 ms post-selection wait started during boot, and its four #386

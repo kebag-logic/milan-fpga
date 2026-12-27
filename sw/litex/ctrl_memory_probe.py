@@ -16,6 +16,19 @@ int main(void) { return counter + nvm_stage[counter]; }
 """
 
 
+def loaded(words: list[int], at: int, register: int) -> int | None:
+    """The address the reset entry's pair at word `at`, auipc and addi, puts into `register`; None for no such pair."""
+    if words[at] & 0xFFF != 0x17 | register << 7 or words[at + 1] & 0xFFFFF != 0x13 | register << 7 | register << 15:
+        return None
+    low = words[at + 1] >> 20
+    return 4 * at + (words[at] & 0xFFFFF000) + low - ((low & 0x800) << 1)
+
+
+def reset_pointers(words: list[int]) -> tuple[int | None, int | None]:
+    """sp and gp as the reset entry's first four words set them."""
+    return loaded(words, 0, 2), loaded(words, 2, 3)
+
+
 def link(cc: str, tmp: Path, script: str) -> Path:
     """The probe linked by `script` behind the reset entry."""
     (tmp / "regions.ld").write_text(ctrl_memory.regions_ld())
