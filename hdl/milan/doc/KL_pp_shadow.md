@@ -34,7 +34,7 @@ The module itself does four things: it moves the frames, it shares the store of 
 2. These frames go into a FIFO: EtherType `0x22F0` with any address, MSRP (`0x22EA`) and MVRP (`0x88F5`) only with their own address. Any other frame is ended after its second word and forgotten.
 3. The words leave the FIFO byte by byte, with one clock without a byte between two words.
 
-Audio and clock streams have EtherType `0x22F0` too. They take space in the FIFO and count in `rx_frames_o`; the processor drops them by their subtype.
+Audio and clock streams with a VLAN tag do not match: bytes 12 and 13 hold the tag. Streams with `0x22F0` at bytes 12 and 13 use the FIFO and count in `rx_frames_o` when delivered. The processor's validator can discard them on destination or subtype.
 
 An accepted frame that finds the FIFO full, or that is longer than the FIFO, is lost and counted in `rx_drops_o`.
 
@@ -52,7 +52,7 @@ A side keeps the store until its command has ended and it asks for nothing more.
 **The map writer can give up** a command that was granted. The module then takes what is left of a READ. A WRITE gets no more bytes. Only a wait for another byte times out: an outstanding memory write can block both sides until reset. No other command starts before the store has ended the old one.
 
 **Pending** (`nvm_pend_o`) is 1 while a writer reports a change, and while a record is open in `KL_nvm_backend`. All records are open after a reset, until the image is loaded.
-A 0 alone does not say that everything is saved. Check `nvm_backed_o` and `nvm_dirty_o` too, and `nvm_alarm_o`: a writer that gives a record up after its last attempt reports no change any more, only the alarm.
+A 0 alone does not say that everything is saved. Check `nvm_backed_o` and `nvm_dirty_o` too, and `nvm_alarm_o`: a writer may clear the record on success or on give-up, and a give-up raises the alarm. A new change on that edge wins.
 A changed name keeps it at 1 until the next reset, because this device does not claim yet that a name survives a power cycle ([section 18.3](../../../docs/design/SAVED_STATE_MATERIALIZATION.md)).
 
 ## The restore at boot

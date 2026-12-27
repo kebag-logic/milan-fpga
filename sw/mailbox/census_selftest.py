@@ -32,7 +32,8 @@ census_rules.RULES whose removal must let it through (the positive control
 names ``keep-names``; a plant refused by sv2v or Yosys themselves, and the
 negative control, name none). After judging an arm with every rule, the arm
 is judged again with its rule removed, from the same netlists unless the rule
-shapes the elaboration itself, and it must then be accepted. A rule fails
+shapes the elaboration itself, and it must then be accepted: its words are
+gone, and for a plant marked ``alone`` every finding is. A rule fails
 when no arm names it or when one that does is still refused without it, and
 so does a name census_rules.py holds that no ``live()`` in census_elab.py or
 publication_census.py tests, or the reverse. A rule added without a plant
@@ -86,6 +87,7 @@ class Arm:
     plant: Any = None
     rides: bool = False                     # judged on the netlist of a tracked-source arm, never elaborated
     split: Any = None                       # publication_census.SplitPlan: also censused in the split placement
+    alone: bool = False                     # census_plants.Plant.alone
 
 
 def arms(src: pc.Sources) -> list[Arm]:
@@ -96,7 +98,8 @@ def arms(src: pc.Sources) -> list[Arm]:
     out = [Arm("positive control, the tracked sources", src, pc.CENSUS, None, "keep-names"),
            Arm("negative control, only comments changed", note, pc.CENSUS, None, None)]
     out += [Arm(p.what, apply(src, p), pc.CENSUS, p.word, p.rule, p.at,
-                p.edits[0] if p.where == "toolchain" else (), split=pc.SplitPlan() if p.split else None)
+                p.edits[0] if p.where == "toolchain" else (), split=pc.SplitPlan() if p.split else None,
+                alone=p.alone)
             for p in (*PLANTS, *HELD_CONTROLS)]
     out.append(Arm("positive control, the tracked sources in both placements", src, pc.CENSUS, None, None,
                    split=pc.SplitPlan()))
@@ -208,8 +211,9 @@ def judge_arm(arm: Arm, known: set[str], nets: dict) -> tuple[Arm, bool, str, bo
     census_rules.OFF.add(arm.rule)
     try:
         # an elaboration made without the rule is read once, so nothing keeps it either
-        held, _ = refused(arm, outcome(arm, known, None if every or arm.rule in ELABORATION else nets,
-                                       svs if arm.rule in SURVEYS_ALONE else None))
+        got = outcome(arm, known, None if every or arm.rule in ELABORATION else nets,
+                      svs if arm.rule in SURVEYS_ALONE else None)
+        held = bool(got) if arm.alone else refused(arm, got)[0]
     finally:
         census_rules.OFF.discard(arm.rule)
     return given, ok, line, not held

@@ -442,8 +442,8 @@ module KL_stream_query #(
     endcase
   end : gsi_answer
   assign pp_gsi_data_w = gsi_data_r;
-  //! The live request is compared too, for the reason in KL_counter_query. amr_rs_run_w holds the verdict while the map
-  //! writer works (#637). Release does not wait for a fresh scan, so the first verdict after it can use the channels of
+  //! The live request is compared too, for the reason in KL_counter_query. amr_rs_run_w holds the verdict while the maps
+  //! are restored (#637). Release does not wait for a fresh scan, so the first verdict after it can use the channels of
   //! the map before (#1208). Run and not hold: the processor's own restore needs this verdict before run rises, and
   //! waiting on hold would stall it.
   assign pp_gsi_wait_w = pp_gsi_req_w

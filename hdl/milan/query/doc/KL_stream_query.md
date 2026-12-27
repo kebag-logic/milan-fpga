@@ -55,7 +55,7 @@ stream references still exists in it. Anything below 3 is refused by the process
 - The channels an input needs come from a rolling scan of the render map, one key per clock, published at each
   wrap. The channels an output needs come from the capture map, which is already keyed by stream and channel.
 
-The verdict also waits while the map restore runs (`amr_rs_run_w`), so none is given while the map writer works.
+The verdict also waits while the map restore runs (`amr_rs_run_w`), so none is given while the maps are restored.
 The release does not wait for a fresh scan. Up to two passes after it, an input's needed channels can still be those
 of the map before (#1208). The wait uses run and not the hold of the maps, because the processor's own restore needs
 the verdict before run rises.
