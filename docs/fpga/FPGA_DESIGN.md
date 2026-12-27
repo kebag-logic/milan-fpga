@@ -447,7 +447,7 @@ this table whenever `hdl/` changes shape.
 | `KL_aaf_rx_depacketizer` | AAF RX payload extractor for the bound listener sinks: one stored frame, read out once for each input that accepted it, as ceil(`stream_data_length`/8) beats with `tlast` on the last, a non-multiple tail zero-padded; every frame from the Ethernet minimum up, the store taking the tap three cycles late so the monitor's enqueue pulse is in by the frame's end; a frame short of its payload is dropped whole and counted (#948) |
 | `KL_aes3_rx` / `KL_aes3_tx` | AES3 / S-PDIF biphase-mark receiver and transmitter (item-4 front-end family) |
 | `KL_chan_map_capture` | per-pair-slot TX source multiplexer (NxN capture mux); since #74 its `tdm_dup_cnt_o`/`tdm_skip_cnt_o` junction detector counts the grid slips at the capture holds, and since #617 its TDM bucket hands each walk one whole TDM frame, snapshotted in the media tick's cycle, and the detector counts that walk's own repeated and skipped frames |
-| `KL_chan_map_render` | 64 stream-channel → physical render crossbar |
+| `KL_chan_map_render` | connects any received stream channel to any physical output channel |
 | `KL_i2s_feed_mux` | DAC feed selector: the legacy listener render tap, or the render crossbar paced by the 48 kHz media tick |
 | `KL_i2s_playback` | I2S DAC serializer, clean-clocked (wire-order S32BE interleave) |
 | `KL_lat_history_ring` | per-stage AAF latency HISTORY ring (item-11, DDR3 arm) |
@@ -469,7 +469,7 @@ this table whenever `hdl/` changes shape.
 | `KL_avtp_common_parser` | AVTP common header extractor (big-endian wire order) |
 | `KL_avtp_rx_monitor` | single-sink STREAM_INPUT diagnostic-counter engine |
 | `KL_avtp_rx_monitor_ctx` | shared NxN STREAM_INPUT diagnostic-counter engine, **live**, feeding the `0x6B8` `A_STRMW_CNT` window; each input judges a PDU against its own current format, its frame size included (`stream_data_length` = channels x samples_per_frame x sample octets, #948) |
-| `KL_media_clock_restart` | the AVTP `mr` (media clock restart) level this end station transmits |
+| `KL_media_clock_restart` | the AVTP bit `mr` (media clock restart) for every stream this end station sends |
 | `KL_stream_table` | NxN stream-table authority (classification, Section 1.1 of the NxN doc) |
 | `KL_talker_diag_ctx` | Milan v1.2 Table 5.4 per-Stream-Output counters, instantiated once per declared AAF output plus CRF when present. Solicited GET_COUNTERS serves its compact five-counter layout; its dirty pulse feeds the root's Table 5.22 descriptor arbiter. Its own suite is `tb/verilator/tkdiag` |
 | `avtp_stream_parser` | AVTP stream-id + presentation-time extractor; carries the N-entry match table and reports every matching entry (#948) |
@@ -480,7 +480,7 @@ this table whenever `hdl/` changes shape.
 |---|---|
 | `KL_crf_rx` | Milan CRF Media Clock Input engine (measurement half) -- parses, counts and reports; since #74 its measurements steer the servo chain whenever the CRF source is selected (Section 1.2) |
 | `KL_crf_tx` | Milan CRF Media Clock Output engine (talker half), on the data lane |
-| `KL_media_grid_align` | the #74 packet-grid alignment loop: a cycle-resolution phase detector on the front-end frame marker plus an overdamped PI that holds `KL_media_nco`'s tick to the physical fsync grid under a CRF selection; `milan_datapath` keys it on the TDM frame close with the tick one cycle late and a 256-cycle keep-off (#617), guarding the capture walk's crossing |
+| `KL_media_grid_align` | makes the sample tick of `KL_media_nco` follow the audio interface's frames while a clock source is decoded; `milan_datapath` sets the keep-off to 256 clocks (#617) |
 | `KL_media_nco` | the steerable media-clock sample grid -- it follows the physical fsync grid through `KL_media_grid_align` at every source (#74; INTERNAL too since #629, A2-a), and free-runs bit-exact only while the aligner is disengaged |
 | `KL_mmcm_drp_servo` | the audio-MMCM recovery ACTUATOR — engaged by the live clock-source resolve since #74; at the INTERNAL power-on state `A_MCSRV_STAT` (`0x8F8`) reads its idle honestly |
 
@@ -508,7 +508,7 @@ this table whenever `hdl/` changes shape.
 
 | module | description |
 |---|---|
-| `KL_ptp_clock_validity` | the one place that decides whether this end station is a valid clock source |
+| `KL_ptp_clock_validity` | decides whether the presentation times this end station sends can be trusted, and sets the AVTP bit `tu` |
 | `ptp_csr_sync` | CDC between the `milan_csr` register plane and the PHC |
 | `ptp_ts_core` | gPTP frame timestamping core (TX or RX tap) |
 | `ptp_ts_top` | the timestamping top level |
