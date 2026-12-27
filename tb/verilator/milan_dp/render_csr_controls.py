@@ -26,7 +26,7 @@ CSR_RTL = Path(__file__).resolve().parents[3] / "hdl/common/csr/milan_csr.sv"
 def without_stage(source: str) -> str:
     """Remove the real stage; explicit ties are the integration contract."""
     start = source.index("  KL_render_queue #(\n")
-    end = source.index("  //! the whole render map", start)
+    end = source.index("  wire [CHMAP_PHYS_C*8-1:0]  rmap_flat_w;", start)
     outputs = (
         "rq_tdata_w", "rq_tvalid_w", "rq_tlast_w", "rq_tuser_w",
         "rq_wire_chans_w", "rq_render_tick_p_w", "rq_pop_p_w",
