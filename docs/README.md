@@ -73,6 +73,9 @@ Publish conflicts before continuing.
 | Handle grandmaster loss | [Grandmaster recovery](design/GM_LOSS_RECOVERY.md) |
 | Reset on an AECP REBOOT | [End-station reset](design/REBOOT_RESET.md) |
 | Follow a stream's media clock | [Media-clock following, implemented](design/MEDIA_CLOCK_FOLLOWING.md) |
+| Choose the datapath's options, or connect its ports | [The datapath's face](design/DATAPATH_FACE.md) |
+| Follow a received frame to its samples | [The listener's stream path](design/LISTENER_PATH.md) |
+| Follow a sample to the wire | [The talker's stream path](design/TALKER_PATH.md) |
 | Review the firmware saved-state store | [Saved-state store, F1](../sw/firmware/ctrl_nvm/README.md) |
 | Review the firmware AECP owner and its evidence | [AECP core and adapters, F5](../sw/firmware/ctrl/aecp/README.md) |
 | Review saved-state snapshot ownership | [Snapshot ownership, implemented](design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md) |

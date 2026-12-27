@@ -80,7 +80,7 @@ MUTATIONS = [
      "  wire [9:0] f_cpf_w     = 10'd8;",
      "[UF4a] with a 2-channel current format, a 2-channel PDU is accepted"),
     ("stream 0: the channel word of fmt0_i is not loaded",
-     "              fmt_r <= fmt0_i;              //! stream-0 format alias",
+     "              fmt_r <= fmt0_i;",
      "              fmt_r <= {fmt0_i[63:32], fmt_r[31:0]};",
      "[UF5a] stream 0: a 2-channel PDU against fmt0_i's 8 has no verdict"),
     ("no advance: a discarded PDU leaves prev_seq (the defect #775 fixes)",

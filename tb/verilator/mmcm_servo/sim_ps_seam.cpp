@@ -380,7 +380,7 @@ void PsSeamHarness::reset_servo(double phase_fs, double half_ps) {
 
 //! CLKOUT0 as the servo expects it, or a wrong divider a repair rewrites
 void PsSeamHarness::set_config(bool good) {
-    mm.regs[0x08] = good ? 0x0595 : 0x1234;
+    mm.regs[0x08] = good ? 0x0556 : 0x1234;
     mm.regs[0x09] = good ? 0x0080 : 0x8700;
 }
 

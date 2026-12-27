@@ -14,6 +14,8 @@ A changed file passes when:
 3. A `define over more than one line is the same, byte for byte: a comment line in it can end it.
 4. It holds no byte that the steps above and a tool could read apart (ODD_BYTES, or no UTF-8), before or after.
 
+One limit: a `" that comes from a header is not seen in the file that uses its macro. No header has one today.
+
 Every `//!` line that changed, or that now stands before another line of code, is printed with that code: it can be the
 contract of a port, so a person must read it.
 

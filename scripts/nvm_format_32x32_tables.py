@@ -119,7 +119,7 @@ LAYERS = (
     Anchor("`dev_region_i`", "hdl/milan/KL_pp_shadow.sv", "logic [7:0]  pp_dev_region_w",
            "8-bit wire to the backend", KEEP),
     Anchor("`dev_region_i`", "hdl/milan/KL_pp_shadow.sv", "[7:0]  mrec_region_i", "8-bit map-writer id", KEEP),
-    Anchor("Backend decode", "hdl/milan/KL_nvm_backend.sv", "ID_NAME_C  = 'h80", "fixed id blocks", KEEP),
+    Anchor("Backend decode", "hdl/milan/KL_nvm_backend.sv", "ID_NAME_C      = 'h80", "fixed id blocks", KEEP),
     Anchor("Backend decode", "hdl/milan/KL_nvm_backend.sv", "REC_HDR_C = 8", "8-byte header", KEEP),
     Anchor("Backend decode", "hdl/milan/KL_nvm_backend.sv", "logic [255:0]          open_r",
            "256 ownership bits", KEEP),

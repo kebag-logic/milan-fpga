@@ -317,7 +317,7 @@ void RxMacFilterHarness::keep_arp_reachable_under_the_shipping_shield() {
 
     // ---- NEGATIVE CONTROL: filter armed BEFORE the station MAC ----
     // If kl_open ever armed TCAM_CTRL[1] while MAC_ADDR_LO/HI still held
-    // their reset value (milan_csr.sv:1088 mac_alo/mac_ahi <= 0), every
+    // their reset value (milan_csr.sv: mac_alo and mac_ahi reset to 0), every
     // unicast to us would be blackholed. That is the failure mode this
     // ordering exists to prevent - and it is NOT the reported symptom,
     // because the broadcast leg below still passes.
