@@ -3271,6 +3271,12 @@ struct OldWaits : Core {
     unsigned change(uint32_t at,uint32_t late=0) {
         ms=at;register_controller();aecp_changed(&a,5,0,8);return passes(late);
     }
+    // How many milliseconds a change at `from` waits for its counters notice.
+    unsigned held(uint32_t from) {
+        unsigned n=0;
+        for(unsigned went=change(from);went==0u&&n<5000u;went=passes()){++n;++ms;}
+        return n;
+    }
 };
 }
 
@@ -3333,16 +3339,25 @@ TEST_F(OldWaits, TwoOldWaitsHoldANoticeForFourSecondsAtMost)
 {
     const uint32_t last=120000u;
     const uint32_t round=last+3000u;
-    auto held=[&](uint32_t from){
+    auto rounds=[&]{
         serve(last,true);EXPECT_EQ(change(last),1u);
         ms=round-ROUND_PACE;aecp_changed(&a,5,0,1);(void)passes();
         EXPECT_EQ(a.retry_pace,round)<<"a round of another notice, its pace over as the second old wait begins";
-        unsigned n=0;
-        for(unsigned went=change(from);went==0u&&n<5000u;went=passes()){++n;++ms;}
-        return n;
     };
-    EXPECT_EQ(held(round-4000u),4000u)<<"2000 ms for each old wait";
-    EXPECT_EQ(held(round-4001u),0u)<<"and no change is held for longer";
+    rounds();EXPECT_EQ(held(round-4000u),4000u)<<"2000 ms for each old wait";
+    rounds();EXPECT_EQ(held(round-4001u),0u)<<"and no change is held for longer";
+}
+
+// Before a descriptor's first counters notice counter_at is 0, so the clock's wrap is the end of its old second.
+TEST_F(OldWaits, TheFirstNoticeWaitsAsLongAtTheClocksWrap)
+{
+    auto rounds=[&]{
+        ms=1000u;ASSERT_TRUE(aecp_init(&a,&cfg,&ports));a.retry_hold=true;aecp_open(&a);
+        ms=2000u-ROUND_PACE;register_controller();aecp_changed(&a,5,0,1);(void)passes();
+        ASSERT_EQ(a.retry_pace,2000u)<<"a round of another notice, its pace over 2000 ms after the wrap";
+    };
+    rounds();EXPECT_EQ(held(0u-2000u),4000u)<<"the first notice waits for 0, then for the old pace";
+    rounds();EXPECT_EQ(held(0u-2001u),0u)<<"and the first one for no longer";
 }
 
 // #665: the event and registry scans walk aecp.live and aecp.used only, so
@@ -3677,7 +3692,7 @@ TEST_F(Core, ProbeIdentityAndSequenceMustBothMatch)
 TEST_F(Core, CounterTimerArmsOnlyEligibleCompletedSnapshots)
 {
     auto &e=events[&desc(5)-descriptors.data()];
-    e.pending=8;e.counter_sent=true;e.counter_at=1000;
+    e.pending=8;e.counter_at=1000;
     EXPECT_CALL(mock,Timer(true,1000)).Times(1);aecp_open(&a);
     testing::Mock::VerifyAndClearExpectations(&mock);
     a.locked=true;a.lock_deadline=500;
