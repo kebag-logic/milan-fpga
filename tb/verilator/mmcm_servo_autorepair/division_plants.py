@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Plant defects in the servo's use of the audio clock's division (#1192); the harnesses must name each one.
+"""Plant defects in the servo's use of the audio clock's division (#1192) and in the end of a repair (#1198).
+
+The harnesses must name each one.
 
 Every plant is one edit of a copy of KL_mmcm_drp_servo.sv, built with this directory's own recipe for one harness
 and one division. A build that fails is no kill: the harness must run and print the named check as failed.
@@ -26,8 +28,37 @@ PLANTS = (
     ("edge_never_set", "repair-43", "1'(division % 2)", "1'b0", "[AR2] no mismatch"),
     ("odd_period_on_the_high_half", "repair-43", "6'(division / 2), 6'(division - division / 2)",
      "6'(division - division / 2), 6'(division / 2)", "[AR1]   HIGH_TIME[11:6]"),
+    ("static_phase_overwritten", "repair-43", "CFG_C0R1_MASK_P  = 16'h0FFF", "CFG_C0R1_MASK_P  = 16'hEFFF",
+     "[AR1] w1 data = RMW"),
+    ("fine_phase_shift_compared", "repair-43", "CFG_C0R2_MASK_P  = 16'h00C0", "CFG_C0R2_MASK_P  = 16'h7FFF",
+     "[AR2] no mismatch"),
+    ("fine_phase_shift_overwritten", "repair-44", "CFG_C0R2_MASK_P  = 16'h00C0", "CFG_C0R2_MASK_P  = 16'h7FFF",
+     "[AR4] no step is lost to a cleared MX"),
+    ("low_time_half_compared", "repair-43", "CFG_C0R1_MASK_P  = 16'h0FFF", "CFG_C0R1_MASK_P  = 16'h0FFE",
+     "[AR5] bits of 0x08 flagged"),
+    ("static_phase_half_overwritten", "repair-44", "CFG_C0R1_MASK_P  = 16'h0FFF", "CFG_C0R1_MASK_P  = 16'hCFFF",
+     "[AR1] w1 data = RMW"),
+    ("fraction_and_delay_overwritten", "repair-44", "CFG_C0R2_MASK_P  = 16'h00C0", "CFG_C0R2_MASK_P  = 16'h7CFF",
+     "[AR1] w2 data = RMW"),
+    ("fine_phase_shift_forced_on", "repair-43",
+     "? C0R2_C          : C0R1_C;\n  wire [15:0] exp_mask_w = rd_second_r ? CFG_C0R2_MASK_P",
+     "? C0R2_C | 16'h0100 : C0R1_C;\n  wire [15:0] exp_mask_w = rd_second_r ? 16'h03C0",
+     "[AR5] bits of 0x09 flagged"),
     ("relock_not_awaited", "repair-44", "if (mmcm_locked_s_w) begin", "if (1'b1) begin",
      "[AR1] never ACQUIRE before the relock"),
+    ("repair_stopped_by_a_deselection", "repair-43", "        VERIFY_S, REPAIR_S: ;\n",
+     "        VERIFY_S, REPAIR_S: if (!servo_sel_w) begin\n          mmcm_rst_o <= 1'b0;\n"
+     "          dstate_r <= D_IDLE_S;\n          state_r <= IDLE_S;\n        end\n",
+     "[AR6] words left half repaired"),
+    ("repair_begun_after_the_deselection", "repair-44",
+     "if (!servo_sel_w) begin        //! no repair", "if (1'b0) begin  //!",
+     "[AR6] repairs begun after a deselection"),
+    ("wrong_divider_steered_after_one_clock", "repair-43",
+     "state_r     <= IDLE_S;\n            end else if (auto_repair_i)",
+     "state_r     <= ACQUIRE_S;\n            end else if (auto_repair_i)", "[AR6] selected again"),
+    ("fault_kept_without_a_source", "repair-44",
+     "          mmcm_rst_o <= 1'b0;\n          if (!servo_sel_w) state_r <= IDLE_S;\n",
+     "          mmcm_rst_o <= 1'b0;\n", "[AR7] IDLE at the end"),
     ("gain_of_43_on_44", "gain-44", "(56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000)", "(56 * TICK_CYC_P * 43 + 500_000)",
      "[G1] steps per ns, rounded"),
     ("gain_of_43_at_the_multiplier", "gain-44", "32'(u_cmd_r) * 32'(GAIN_NUM_P)", "32'(u_cmd_r) * 32'(59)",
