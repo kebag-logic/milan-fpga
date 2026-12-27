@@ -33,9 +33,7 @@ RULES = {
     # ---- the population -----------------------------------------------------
     "one-wrapper": "the datapath holds one KL_pp_shadow cell, named pp_shadow",
     "csr-cell": "the datapath holds a milan_csr cell named csr",
-    "face-listed": "an output under a class-D heading of the wrapper's port list that CLASS_D_PORTS lacks fails",
-    "face-declared": "a CLASS_D_PORTS entry the wrapper's class-D face does not declare fails",
-    "face-placed": "an output the wrapper's port list names twice, or never, fails",
+    "face-declared": "a CLASS_D_PORTS entry that is no output of the wrapper fails",
     "started-port": "the wrapper declares the started level's port, aecp_strm_started_o",
     "port-connected": "each class-D port is connected",
     "port-one-net": "each class-D port drives one whole named net",

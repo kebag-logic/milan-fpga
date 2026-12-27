@@ -7978,8 +7978,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! applicant are DELETED from this repository (USER, explicit: "remove the
   //! old code AECP/ACMP/ADP the lwSRP shall be removed as well. Only use the
   //! uCPU code"), so there is nothing to fall back to and no option to leave.
-  //! KL_pp_shadow's banner carries the full rationale; the facts that matter
-  //! HERE are:
+  //! hdl/milan/doc/KL_pp_shadow.md says how the module works; the facts that
+  //! matter HERE are:
   //!
   //!   1. It taps rx_axis_fabric the same way every other plane does -
   //!      INPUT ONLY, qualified on tvalid && tready. The shared fabric tap is
@@ -8693,8 +8693,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     //! refusing value the processor is designed for - ready ASSERTS and the
     //! response says ok = 0 - and NOT ready-stuck-low, which would park the
     //! talker's single walker for 1024 cycles per attempt and make the whole
-    //! talker half of ACMP deaf while it waited. See KL_pp_maap_shim.sv's
-    //! banner, decision 1. The split placement has no processor to answer.
+    //! talker half of ACMP deaf while it waited (docs/design/MAAP_FABRIC.md).
+    //! The split placement has no processor to answer.
     generate if (CTRL_SPLIT_P == 0) begin : g_af_shim
     KL_pp_maap_shim #(
       .N_SRC_P (ACMP_SRC_C)
