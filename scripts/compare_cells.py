@@ -87,6 +87,9 @@ LITERAL_START = re.compile(r"  cell \S+ |    connect \S+ ")
 #: The one parameter that can hold a name of Yosys's own: a memory cell's, for a memory that Yosys made.
 MEMORY_CELL = "  cell $mem"
 MEMORY_ID = '    parameter \\MEMID "$'
+#: Stands around every replaced place and number. No file that Yosys writes holds it, so nothing written as it is can
+#: ever equal something replaced; a file that does hold it is refused.
+MARK = "\x01"
 #: A line that starts a statement, or its attributes, in a module whose statements mean the same in any order.
 UNORDERED = re.compile(r"attribute |  (?:attribute|parameter|wire|cell|connect) ")
 #: The name in a specialised module's name: `$paramod$<hash>\NAME` or `$paramod\NAME\P=...`.
@@ -124,12 +127,15 @@ def varying(name: str) -> re.Pattern[str]:
 
 def renamed(text: str, stand_in: Callable[[str, str], str]) -> str:
     """RTLIL lines, each source place and running number in Yosys's own names replaced by `stand_in("place" or
-    "number", it)`. A specialised module's name holds neither: its hash stands for the parameters."""
+    "number", it)` between two MARKs. A specialised module's name holds neither: its hash stands for the parameters."""
+
+    def replaced(kind: str, value: str | None) -> str:
+        """What stands for one place or number; nothing where there is none."""
+        return f"{MARK}{kind} {stand_in(kind, value)}{MARK}" if value else ""
 
     def rename(match: re.Match[str]) -> str:
         """What stands for one place, one number, or a place and its number."""
-        place, number = match["place"], match["number"]
-        return (f"@{stand_in('place', place)}" if place else "") + (f"$#{stand_in('number', number)}" if number else "")
+        return replaced("place", match["place"]) + replaced("number", match["number"])
 
     def name(match: re.Match[str]) -> str:
         """One name with its places and numbers replaced."""
@@ -155,20 +161,15 @@ def in_order(text: str) -> str:
 
 
 def statements(text: str) -> list[str]:
-    """A module's statements: a cell with all its lines, or one line, each behind its attributes. Any other kind is no
-    evidence, for the order can have a meaning in it: the last assignment of a `process` wins."""
+    """A module's statements: a cell with all its lines, or one line, each behind its attributes."""
     found, lines, in_cell = [], [], False
-    for line in text.splitlines():
-        if not in_cell and not UNORDERED.match(line):
-            raise NoEvidence(f"not a wire, a cell or a connection, so its order can have a meaning: {line[:80]}")
+    for line in text.split("\n"):
         lines.append(line)
         in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
         if not in_cell and not line.startswith("  attribute "):
             found.append("\n".join(lines))
             lines = []
-    if lines:
-        raise NoEvidence(f"a module ends inside a statement: {lines[0][:80]}")
-    return found
+    return found + lines
 
 
 def in_any_order(text: str) -> Counter[str] | None:
@@ -212,13 +213,17 @@ def same_module(before: str, after: str) -> bool:
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
-    """Every module of a file `write_rtlil` wrote, with its attributes but without those of the source places."""
+    """Every module of a file `write_rtlil` wrote, with its attributes but without those of the source places. A module
+    with another statement than a wire, a cell or a connection is no evidence, for the order can have a meaning in it:
+    the last assignment of a `process` wins."""
+    if MARK in text:
+        raise NoEvidence(f"{source}: holds the control character {MARK!r}, which stands for a replaced number here")
     modules: dict[str, str] = {}
-    name, body = None, []
-    for line in text.splitlines():
+    name, body, in_cell = None, [], False
+    for line in text.split("\n"):
         if line.lstrip().startswith("attribute \\src "):
             continue
-        if name is not None and line == "end":
+        if name is not None and line == "end" and not in_cell:
             modules[name], name, body = "\n".join(body), None, []
         elif name is None and line.startswith("module "):
             name = line.split(None, 1)[1].strip()
@@ -227,6 +232,9 @@ def rtlil_modules(text: str, source: str) -> dict[str, str]:
         elif (port := PORT.match(line)) and varying(port[1]).search(port[1]):
             raise NoEvidence(f"{source}: module {name}: the port {port[1]} is named like one of Yosys's own numbers")
         elif name is not None or line.startswith("attribute "):
+            if not in_cell and not UNORDERED.match(line):
+                raise NoEvidence(f"{source}: module {name}: not a wire, a cell or a connection: {line[:80]}")
+            in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
             body.append(line)
         elif line and not line.startswith(("#", "autoidx ")):
             raise NoEvidence(f"{source}: not a line of an RTLIL file: {line[:80]}")
@@ -407,8 +415,8 @@ ADDER, INVERTER = (RTLIL[RTLIL.index(first):RTLIL.index(after)] for first, after
 RTLIL_TURNED = RTLIL.replace(ADDER + INVERTER, INVERTER + ADDER)
 #: Two wires of Yosys's own that nothing uses: a tie, but either pairing is right.
 LEFTOVERS = "  wire $procmux$50_Y\n", "  wire $procmux$51_Y\n"
-#: A process whose two assignments cannot change places.
-PROCESS = ("  process $proc$/tmp/a/x.v:7$60\n", "    assign \\n $0\\n\n", "    assign \\n \\a\n", "  end\n")
+#: A process, whose two assignments cannot change places.
+PROCESS = "  process $proc$/tmp/a/x.v:7$60\n    assign \\n $0\\n\n    assign \\n \\a\n  end\n"
 #: A module that a change did not touch, from both sides of that change, its cells in another order.
 REAL_PAIR = tuple(REPO / "scripts/proof_fixtures/cells_order" / f"{side}.il" for side in ("base", "head"))
 #: Changes of the second one, as (what, text, its replacement).
@@ -471,6 +479,8 @@ def with_input(text: str, port: str) -> str:
 
 #: Two names a designer may give, though Yosys names a function's locals like this.
 FIRST, SECOND = "\\f$func$/a.v:5$12.x ", "\\f$func$/a.v:5$13.x "
+#: A name a designer may give too. It is what FIRST would become if a replaced number had no mark of its own.
+LOOKALIKE = "\\f$func$@0$#0.x "
 #: A buffer and an inverter with these names, and a top whose `box` is not part of any move.
 TWO_LEAVES = f"""module {FIRST}(input a, output y);
   assign y = a;
@@ -490,13 +500,23 @@ def leaves(*lines: str) -> str:
     return TWO_LEAVES + "".join(f"  {line}\n" for line in lines) + "endmodule\n"
 
 
-def signed_box(first: str, second: str) -> str:
-    """A `box` that inverts its two signed inputs, FIRST to y and SECOND to z, declared and used in the order given."""
-    use = {FIRST: f"  assign y = ~{FIRST};\n", SECOND: f"  assign z = ~{SECOND};\n"}
+def signed_box(first: str, second: str, outputs: str) -> str:
+    """A `box` with these two signed inputs. The inverse of FIRST drives the first of `outputs`, then that of SECOND the
+    other."""
     return (f"module box(input signed {first}, input signed {second}, output y, z);\n"
-            f"{use[first]}{use[second]}endmodule\n"
+            f"  assign {outputs[0]} = ~{FIRST};\n  assign {outputs[1]} = ~{SECOND};\nendmodule\n"
             f"module milan_datapath(input a, output y, z);\n"
             f"  box u_box (.{FIRST}(a), .{SECOND}(~a), .y(y), .z(z));\nendmodule\n")
+
+
+def gated_box(for_y: str, for_z: str) -> str:
+    """A `box` with the input LOOKALIKE and its inverse FIRST; these two, each gated by b, drive y and z. The parameter
+    keeps the first replaced number free."""
+    return (f"module box #(parameter MEMID=\"$88\") (input {LOOKALIKE}, input b, output y, z);\n"
+            f"  wire {FIRST};\n  assign {FIRST} = ~{LOOKALIKE};\n"
+            f"  assign y = {for_y} & b;\n  assign z = {for_z} & b;\nendmodule\n"
+            f"module milan_datapath(input a, output y, z);\n"
+            f"  box u_box (.{LOOKALIKE}(a), .b(1'b1), .y(y), .z(z));\nendmodule\n")
 
 
 def text_box(parameters: str) -> str:
@@ -540,12 +560,17 @@ def _text_arms(arms: Arms) -> None:
     for what, old, new in CHANGES:
         problems = judge(base, _side(RTLIL.replace(old, new, 1), {}), [])[1]
         arms.check(f"untouched module: {what} is refused", RTLIL.count(old) > 0 and bool(problems), str(problems))
+    next_line, line_separator = (RTLIL.replace('"style$1"', f'"style{character}"') for character in "\x85\u2028")
+    arms.check("two strings that differ in a character that ends a line are not the same",
+               bool(judge(_side(next_line, {}), _side(line_separator, {}), [])[1]))
     changed = RTLIL.replace("cell $not", "cell $neg")
     arms.check("the same change in a module --moved names is not", judge(base, _side(changed, {}), ["box"])[1] == [])
     arms.check("a name --moved gives and no side has is refused", bool(judge(base, base, ["box", "bix"])[1]))
     for what, text in (("a cut file", RTLIL[:-4]), ("a file without a module", "# Generated by Yosys 0.66\n"),
+                       ("a cell without its end", RTLIL.removesuffix("  end\nend\n") + "end\n"),
                        ("another kind of file", "module box(input a);\nendmodule\n"),
-                       ("a module twice", RTLIL + RTLIL)):
+                       ("a module twice", RTLIL + RTLIL), ("a process", _with(PROCESS)),
+                       ("a file that holds the mark of a replaced number", RTLIL.replace("style", MARK))):
         arms.check(f"{what} is no evidence", _refused(rtlil_modules, text, "fixture"))
 
 
@@ -606,8 +631,6 @@ def _order_arms(arms: Arms) -> None:
         arms.check(f"{what} in another order are no difference", not refused(_with(*before), _with(*reversed(before))))
         arms.check(f"{what} exchanged are refused", refused(_with(*before), _with(*after)))
     _tie_arms(arms, refused)
-    arms.check("a process is no evidence, for its order has a meaning", _refused(
-        refused, _with(*PROCESS), _with(PROCESS[0], PROCESS[2], PROCESS[1], PROCESS[3])))
 
 
 def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
@@ -694,8 +717,10 @@ def _run_arms(arms: Arms) -> None:
              ("two children with numbered names that change places", straight, leaves(*crossed), top, pinned[0], 1),
              ("two such children that change places and order", straight, leaves(*reversed(crossed)), top,
               pinned[0], 1),
-             ("two signed ports with numbered names", signed_box(FIRST, SECOND), signed_box(SECOND, FIRST), top,
-              pinned[0], 2),
+             ("two signed ports with numbered names", signed_box(FIRST, SECOND, "yz"),
+              signed_box(SECOND, FIRST, "zy"), top, pinned[0], 2),
+             ("two wires that change places, one named like a replaced number", gated_box(LOOKALIKE, FIRST),
+              gated_box(FIRST, LOOKALIKE), top, pinned[0], 1),
              ("a string parameter named like a memory's name", text_box('parameter MEMID="$12", parameter W=1'),
               text_box('parameter W=1, parameter MEMID="$13"'), top, pinned[0], 1),
              ("a move whose design before mapping is cut", PARENT, MOVE, both, pinned[0], 2),
