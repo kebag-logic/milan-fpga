@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The RTL side of the register reference generator (#797).
 
-Reads `hdl/common/csr/milan_csr.sv`, its generated includes and the
-`milan_csr` instance in `hdl/milan/milan_datapath.sv`, and reads the SoC facts
-from a builder export. `scripts/gen_register_reference.py` is the entry point;
-this module only reads sources and evaluates their constant expressions.
+Reads `hdl/common/csr/milan_csr.sv`, the modules it instantiates, their
+generated includes and the `milan_csr` instance in
+`hdl/milan/milan_datapath.sv`, and reads the SoC facts from a builder export.
+`scripts/gen_register_reference.py` is the entry point; this module only reads
+sources and evaluates their constant expressions.
 """
 
 from __future__ import annotations
@@ -14,8 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 from register_sv import (WORD_BITS, Assign, Case, For, If, Node, Refusal, Scope, Statement, Vec, const_vec, evaluate,
                          parse_expression, parse_number, parse_statements, unparse)
@@ -418,7 +421,7 @@ KNOWN_BUS_SITES = frozenset({
     "wire:shadow_axi_we", "wire:sh_waddr", "wire:sh_wdata", "wire:cmrd_go_w", "wire:snap_go_w", "wire:sel_wr_w",
     "wire:srp_prov_w", "wire:rd_in_window", "wire:pp_nvm_rd_w", "wire:o_pp_nvm_csr_addr",
 })
-BUS_SIGNAL_RE = re.compile(r"\b(wr_fire|wr_addr|rd_fire|rd_addr|rd_addr_q|s_axi_wdata)\b")
+BUS_SIGNAL_RE = re.compile(r"\b(wr_fire|wr_addr|rd_fire|rd_addr|rd_addr_q|s_axi_wdata|s_axi_a[wr]addr)\b")
 DECLARATION_RE = re.compile(r"\b(?:wire|assign)\s*(?:\[[^\]]*\])?\s*(\w+)\s*=[^;]*;", re.S)
 ALWAYS_RE = re.compile(r"\balways_(?:ff|comb)\b[^;]*?\bbegin\b(?:\s*:\s*(\w+))?", re.S)
 
@@ -575,17 +578,155 @@ def constant_tables(text: str, sym: Symbols) -> None:
         sym.arrays[m.group(1)] = [const_vec(int(v.strip().replace("_", ""))) for v in m.group(2).split(",")]
 
 
-def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
-    """Read milan_csr.sv, its two generated includes and the parameters the
-    shipping build passes, into one set of facts."""
+# ---------------------------------------------------- the block and its children --
+# A child module has one written form (docs/DOC_GENERATION.md). Its ports and parameters
+# are named as the parent's nets and constants, so its body reads as a part of the parent.
+# Whether the reset values read from it are true is judged by tb/verilator/csr_page.
+NAME = r"[A-Za-z_]\w*"
+RANGE = r"\[[^\]:]+:0\]"
+TABLE = r"\[0:[^\]:]+\]"
+PARAMETER_LINE = rf"parameter\s+(?:int|logic\s*{RANGE})\s*\b({NAME})\s*(?:{TABLE})?(?:\s*=\s*[^,]+)?(?:,|$)"
+PORT_LINE = rf"(?:input\s+wire|output\s+(?:wire|logic))\b\s*(?:{RANGE})?\s*({NAME})\s*(?:{TABLE})?(?:,|$)"
+CONNECTION_LINE = rf"\.({NAME})\s*\(\1\)(?:,|$)"
+DECLARATION = (rf"(?:logic|wire)\b\s*(?:{RANGE})?\s*(?:{NAME}(?:\s*,\s*{NAME})*|{NAME}\s*{TABLE}|{NAME}\s*=[^;]*);"
+               rf"|localparam\s+(?:int|logic\s*{RANGE})\s*\b{NAME}\s*(?:{TABLE})?\s*=[^;]*;")
+CHILD_ITEMS = frozenset({"always_comb", "always_ff", "assign", "function", "initial", "localparam", "logic", "wire"})
+PARENT_ITEMS = CHILD_ITEMS | {"end", "if", "integer", "`include"}
+#: What opens or closes a generate `if` block of the parent.
+GENERATE_RE = re.compile(r"(?:if \([^;]*?\) begin|end\b(?: else begin)?)(?:\s*:\s*\w+)?")
+#: The other words of the language a child may use; any further word is a name of its own.
+KEYWORDS = CHILD_ITEMS | {"automatic", "begin", "case", "default", "else", "end", "endcase", "endfunction", "for", "if",
+                          "input", "int", "or", "posedge", "return", "unique", "unsigned"}
+#: A name in an expression: no field, literal digit, macro or system function.
+REFERENCE_RE = re.compile(r"(?<![\w.$`'])[A-Za-z_]\w*")
+
+
+def refuse(path: str, text: str, pos: int, why: str = "not in the form of a child module") -> NoReturn:
+    """Refuse the source line at offset `pos`."""
+    line = text[text.rfind("\n", 0, pos) + 1:].split("\n", 1)[0].strip()
+    raise Refusal(f"{path}:{text.count(chr(10), 0, pos) + 1}: {why}: {line!r}")
+
+
+def listed(path: str, text: str, pos: int, form: str, close: str) -> tuple[set[str], int]:
+    """The names in the lines after the one at `pos`, each in `form`, up to one in `close`, and that one's end."""
+    names: set[str] = set()
+    for m in re.compile(r"[^\n]*\S[^\n]*").finditer(text, text.index("\n", pos)):
+        if re.fullmatch(close, m.group(0).strip()):
+            return names, m.end()
+        names.add((re.fullmatch(form, m.group(0).strip()) or refuse(path, text, m.start())).group(1))
+    refuse(path, text, pos, "a list without an end")
+
+
+def module_items(text: str, pos: int, words: frozenset[str]) -> Iterator[tuple[str, int, int]]:
+    """(first word, start, end) of each item from `pos` to `endmodule`. An item
+    that starts with no word of `words` is taken up to its semicolon."""
+    while True:
+        m = re.compile(r"\s*(`?\w*)\s*(?:@\s*\([^)]*\))?").match(text, pos)
+        word, start = m.group(1), m.start(1)
+        if word == "endmodule" or start == len(text):
+            return
+        if word in words and (block := GENERATE_RE.match(text, start)):
+            pos = block.end()
+            continue
+        if word in words and word in ("if", "end"):
+            refuse(RTL, text, start, "a generate block in another form than `if (...) begin`")
+        if word == "function":
+            pos = text.index("endfunction", start) + len("endfunction")
+        elif word == "`include":
+            pos = text.index("\n", start)
+        elif word in words:
+            pos = statement_end(text, m.end() if word in ("always_comb", "always_ff", "initial") else start)
+        else:
+            pos = text.find(";", start) + 1 or len(text)
+        pos = re.compile(r"(?:\s*:\s*\w+)?").match(text, pos).end()
+        yield word, start, pos
+
+
+def read_child(root: Path, module: str) -> tuple[str, str, set[str], int, int]:
+    """The path and text of `module`, in its file beside the CSR block, the names
+    in its header, and where its body starts and ends."""
+    path = f"{CSR_INCLUDE_DIR}/{module}.sv"
+    text = strip_comments(read_text(root, path))
+    head = re.match(rf"\s*(?:`default_nettype none\s+)?module {module} (#?)\([ \t]*(?=\n)", text)
+    tail = re.search(r"\nendmodule\s*(?:`default_nettype wire\s*)?$", text)
+    if not head or not tail:
+        raise Refusal(f"{path} is not one module {module} in the form of a child module")
+    parameters, end = set(), head.end()
+    if head.group(1):
+        parameters, end = listed(path, text, end - 1, PARAMETER_LINE, r"\) \(")
+    ports, end = listed(path, text, end - 1, PORT_LINE, r"\);")
+    for word, start, stop in module_items(text, end, CHILD_ITEMS):
+        item = text[start:stop]
+        if (word not in CHILD_ITEMS or word in ("logic", "wire", "localparam") and not re.fullmatch(DECLARATION, item)
+                or word in ("logic", "wire") and "=" in item and len(split_top(item, ",")) > 1):
+            refuse(path, text, start)
+    foreign = re.compile(r"\w\$|\\|`").search(text, end, tail.start())
+    if foreign:
+        refuse(path, text, foreign.start())
+    return path, text, parameters | ports, end, tail.start()
+
+
+def read_instance(text: str, start: int, top: int) -> tuple[str, set[str]]:
+    """The module of the instance at `start`, and the names it connects."""
+    head = re.compile(rf"({NAME}) (?:(#)|{NAME} )\([ \t]*(?=\n)").match(text, start) or refuse(RTL, text, start)
+    words = re.findall(r"\b(?:begin|case|end|endcase)\b", text[top:start])
+    if sum(1 if word in ("begin", "case") else -1 for word in words):
+        refuse(RTL, text, start, "a child inside a generate block")
+    parameters, at = set(), head.end()
+    if head.group(2):
+        parameters, at = listed(RTL, text, at - 1, CONNECTION_LINE, rf"\) {NAME} \(")
+    ports, _ = listed(RTL, text, at - 1, CONNECTION_LINE, r"\);")
+    return head.group(1), parameters | ports
+
+
+def csr_files(root: Path) -> list[str]:
+    """Every module file of the CSR block's folder."""
+    return sorted(path.relative_to(root).as_posix() for path in (root / CSR_INCLUDE_DIR).glob("*.sv"))
+
+
+def csr_includes(root: Path, shape: str, text: str) -> list[str]:
+    """The files that the block's text includes, each beside the block or in the shape's folder."""
+    paths = []
+    for name in re.findall(r'`include\s+"([^"]+)"', text):
+        candidates = [f"{CSR_INCLUDE_DIR}/{name}", f"{SHAPE_INCLUDE_DIR.format(shape=shape)}/{name}"]
+        found = [path for path in candidates if (root / path).is_file()]
+        if not found:
+            raise Refusal(f"{RTL} includes {name}, found in neither {candidates}")
+        paths.append(found[0])
+    return sorted(paths)
+
+
+def csr_source(root: Path) -> str:
+    """The CSR block as one comment-stripped text, each child's body in place of
+    its instance. A file of the folder that no instance uses is refused."""
     text = strip_comments(read_text(root, RTL))
+    top = text.index(");", text.index("module milan_csr")) + 2
+    instances = [(at, end) for word, at, end in module_items(text, top, PARENT_ITEMS) if word not in PARENT_ITEMS]
+    used = {RTL}
+    for start, end in reversed(instances):
+        module, connected = read_instance(text, start, top)
+        path, child, declared, body, tail = read_child(root, module)
+        if connected != declared:
+            refuse(RTL, text, start, f"{path} declares other names than are connected, {sorted(connected ^ declared)}")
+        loops = re.findall(r"\bfor \(int (?:unsigned )?([a-z]) =", child)
+        taken = set(REFERENCE_RE.findall(text[:start] + text[end:])) - declared - KEYWORDS - set(loops)
+        for own in REFERENCE_RE.finditer(child, body, tail):
+            if own.group(0) in taken:
+                refuse(path, child, own.start(), f"{own.group(0)} is a name of {RTL} too")
+        text = text[:start] + child[body:tail] + text[end:]
+        used.add(path)
+    unused = sorted(set(csr_files(root)) - used)
+    if unused:
+        raise Refusal(f"{RTL} has no instance of {unused}")
+    return text
+
+
+def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
+    """The facts of milan_csr.sv, its children and their includes, for the parameters of the shipping build."""
+    text = csr_source(root)
     sym = Symbols()
     define_constants(strip_comments(read_text(root, ETH_PKG)), sym)
-    for inc in re.findall(r'`include\s+"([^"]+)"', text):
-        candidates = [f"{CSR_INCLUDE_DIR}/{inc}", f"{SHAPE_INCLUDE_DIR.format(shape=shape)}/{inc}"]
-        path = next((c for c in candidates if (root / c).is_file()), None)
-        if path is None:
-            raise Refusal(f"{RTL} includes {inc}, found in neither {candidates}")
+    for path in csr_includes(root, shape, text):
         define_constants(strip_comments(read_text(root, path)), sym)
     params = define_header_parameters(text, "milan_csr", sym)
     body_start = text.index(");", text.index("module milan_csr"))
@@ -731,12 +872,12 @@ def csr_parameters(root: Path, soc: dict) -> tuple[dict[str, int], list[tuple[st
         raise Refusal(f"{DATAPATH} instantiates no milan_csr")
     block = body[m.end():matching(body, m.end() - 1, "(", ")")]
     overrides, table = {}, []
-    for p in re.finditer(r"\.(\w+)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)", block):
-        expr = " ".join(p.group(2).split())
+    for item in split_top(block, ","):
+        connection = " ".join(item.split())
         try:
-            value = Expr(expr, sym).value()[0]
-        except Refusal:
-            continue
-        overrides[p.group(1)] = value
-        table.append((p.group(1), expr, value))
+            name, expr = re.fullmatch(r"\.(\w+) ?\( ?(.*?) ?\)", connection).groups()
+            overrides[name] = Expr(expr, sym).value()[0]
+        except (AttributeError, Refusal) as exc:
+            raise Refusal(f"{DATAPATH}: this reader cannot evaluate milan_csr's parameter {connection}") from exc
+        table.append((name, expr, overrides[name]))
     return overrides, table

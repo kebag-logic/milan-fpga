@@ -461,10 +461,19 @@ TEST_F(Driver, D2TxRecordAndRefusals) {
     EXPECT_TRUE(sent != nullptr && sent->len == sizeof f && std::memcmp(sent->bytes, f, sizeof f) == 0 &&
                 sent->channel == MBX_CH_ADP)
         << "D2 and leaves the merge byte for byte";
-    EXPECT_EQ(mbx_tx_send(MBX_CH_ADP, 0, f, 13u), MBX_STATUS_BAD) << "D2 a 13-byte frame is refused";
+    EXPECT_EQ(mbx_tx_send(MBX_CH_ADP, 0, f, MBX_TX_LEAST_BYTES), MBX_STATUS_OK)
+        << "D2 a frame of MBX_TX_LEAST_BYTES is sent";
+    EXPECT_EQ(mbx_tx_refused(), 0u) << "D2 a frame sent is no refusal";
+    const std::uint32_t before = model.tx_sent;
+    EXPECT_EQ(mbx_tx_send(MBX_CH_ADP, 0, f, MBX_TX_LEAST_BYTES - 1u), MBX_STATUS_BAD)
+        << "D2 a frame one byte shorter is refused";
+    EXPECT_EQ(mbx_tx_refused(), 1u) << "D2 and counted";
     EXPECT_EQ(mbx_tx_send(MBX_CH_ADP, 0, f, MBX_CH_ADP_MAX_FRAME_BYTES + 2u), MBX_STATUS_BAD)
         << "D2 a frame over max_frame_bytes is refused";
     EXPECT_EQ(mbx_tx_send(MBX_CH_ADP, MBX_N_IF, f, sizeof f), MBX_STATUS_BAD) << "D2 an unknown interface is refused";
+    EXPECT_EQ(mbx_tx_send(MBX_N_CH, 0, f, sizeof f), MBX_STATUS_BAD) << "D2 an unknown channel is refused";
+    EXPECT_EQ(mbx_tx_refused(), 4u) << "D2 every refusal is counted";
+    EXPECT_EQ(model.tx_sent, before) << "D2 and none leaves a record";
 }
 
 TEST_F(Driver, D3HeldMergeFillsAndOrderAcrossChannels) {

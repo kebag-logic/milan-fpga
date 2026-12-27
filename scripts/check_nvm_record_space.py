@@ -90,7 +90,7 @@ id, media clock reference):
      highest id derived here for the two shapes it names -- a figure there
      is derived, never restated, and a row without one cell per column is
      itself a finding, so a dropped figure is never an unchecked one (#652)
- 15. the parent's channel-map record writer (`hdl/milan/milan_datapath.sv`,
+ 15. the parent's channel-map record writer (`hdl/milan/map/KL_map_records.sv`,
      `AMR_LAYOUT_C`, #637) frames its records with the donor's
      `LAYOUT_VER_P`: the parent cannot read the donor parameter at
      elaboration, so its one literal is held to it here, and a parent that
@@ -302,7 +302,7 @@ def _mut_changed_1x1_image():
 
 
 #: #637: the parent map writer's F07.8 layout_version literal
-PARENT_LAYOUT_RTL = ROOT / "hdl/milan/milan_datapath.sv"
+PARENT_LAYOUT_RTL = ROOT / "hdl/milan/map/KL_map_records.sv"
 PARENT_LAYOUT_RE = re.compile(
     r"localparam\s+logic\s*\[7:0\]\s+AMR_LAYOUT_C\s*=\s*8'h([0-9A-Fa-f]{2})\s*;")
 
