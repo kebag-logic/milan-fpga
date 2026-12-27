@@ -3973,7 +3973,7 @@ class PpShadowHarness {
     }
 
     //! toggles of media_lrclk_o over kGridWindowCycles: the media grid at the
-    //! one pin that shows it (fs/2 square, milan_datapath's banner)
+    //! one pin that shows it, a square wave of half the sample rate
     uint32_t media_grid_toggles() {
         dut->m_axis_mac_tx_tready = 1;
         uint32_t n = 0;

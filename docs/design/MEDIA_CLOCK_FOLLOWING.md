@@ -1530,8 +1530,8 @@ before CRF selection existed.
 
 **The recorded rule.** The domain's LOCKED and UNLOCKED count edges of
 `~clkv_tu_w`, the gPTP clock-validity verdict that the `tu` bit also stamps into
-every AVTPDU (`hdl/milan/milan_datapath.sv:3469-3475`, `:3492`). The banner's
-reason is "One clock-validity authority, two views; a LOCKED count that
+every AVTPDU (`hdl/milan/milan_datapath.sv:3469-3475`, `:3492`). The reason
+given there was "One clock-validity authority, two views; a LOCKED count that
 disagreed with the tu bit on the wire would be two answers to one question".
 Milan v1.2 5.3.11.2 leaves "locked" to the manufacturer, so the rule is
 conformant. The rule was written on 2026-08-14 (commit `c947acd8d`, VERSION
