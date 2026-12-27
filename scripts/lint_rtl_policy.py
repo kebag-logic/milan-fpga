@@ -120,8 +120,8 @@ RULE_WAIVERS = {
         "others for not matching. A timescale has no synthesis meaning and "
         "every Verilator harness sets its own on the command line, so the 106 "
         "hits say nothing about the design",
-        "hdl/common/axis_mux_rr_2in_1out.sv:7 and hdl/milan/KL_pp_shadow.sv:156 "
-        "are the only two `timescale lines in hdl/; tb/verilator/*/Makefile "
+        "hdl/common/axis_mux_rr_2in_1out.sv and hdl/milan/KL_pp_shadow.sv "
+        "have the only two `timescale lines in hdl/; tb/verilator/*/Makefile "
         "carry the harness timescales",
     ),
     "PINMISSING": (

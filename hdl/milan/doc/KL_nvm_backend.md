@@ -13,6 +13,7 @@
 - **[A capture](#a-capture)** -- How the firmware gets a copy that did not change under it.
 - **[The load at boot](#the-load-at-boot)** -- Which image the module accepts.
 - **[What the status says](#what-the-status-says)** -- Backed, dirty, stale and pending.
+- **[The contract's words](#the-contracts-words)** -- What the ownership contract calls the same things.
 - **[How to modify](#how-to-modify)** -- A record kind, a time bound, a status bit.
 - **[Impact and check](#impact-and-check)** -- Who depends on the module, and the commands to run.
 
@@ -59,7 +60,7 @@ A flash write takes seconds, and records can change meanwhile. So the firmware f
 
 1. **ARM.** The capture gets a number. The module gives no grant to a WRITE or an ERASE from now on; the request waits. A READ goes on.
 2. **Copy.** The firmware reads the open bits once, right after the ARM, and copies the closed records. For an open one it keeps the bytes of its last good flash copy.
-3. **ATTEST.** It succeeds if no WRITE or ERASE was granted since the ARM. One that was granted before may still be writing; its record was open at the ARM, so it is not in the copy. Waiting requests are granted again.
+3. **ATTEST.** It succeeds if no WRITE or ERASE was granted since the ARM. One that was granted before may still be writing; its record is open as long as it writes, so no half-written record is copied. Waiting requests are granted again.
 4. **ACK**, after the copy is in flash and read back. It quotes the number of the capture. Only what was complete at the ARM counts as saved.
 
 **The hold is bounded.** After `T_HOLD_MS_P` the waiting requests are granted even without an ATTEST. Once a WRITE or an ERASE that changes the image is granted then, the capture cannot be attested any more and the firmware starts again. If none came, a late ATTEST still succeeds.
@@ -81,7 +82,7 @@ The image is in use from the first operation that is granted while no clean load
 
 **After an accepted load** the firmware marks the image valid, and reads give its bytes. A new base or length takes the mark away.
 
-**After a refused load** the firmware can set everything again and repeat, as long as the image is not in use. Without an accepted load the module refuses every ARM until the reset. Changes then stay in memory only, and a power cut loses them. The older copy in flash stays, because the firmware writes only attested captures to it. `PP_NVM_STAT` shows this state in the bits `LOAD_ACCEPTED`, `LOAD_PENDING` and `RELOAD_REFUSED`.
+**After a refused load** the firmware can set everything again and repeat, as long as the image is not in use. Once the image is in use, no load is accepted until the reset, and without an accepted load every ARM is refused. Changes then stay in memory only, and a power cut loses them. The older copy in flash stays, because the firmware writes only attested captures to it. `PP_NVM_STAT` shows this state in the bits `LOAD_ACCEPTED`, `LOAD_PENDING` and `RELOAD_REFUSED`.
 
 The rules and their reasons are in [the ownership contract](../../../docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md), section 5.3.
 
@@ -102,6 +103,18 @@ This holds for the module. In split mode it is not built and the firmware drives
 The module goes on serving after a loss. A completed change makes the image dirty and stays so until a later ACK; a power cut before that loses it.
 
 A commit that took too long does not end its capture: the late ACK still counts for dirty. Only a new heartbeat brings backed back.
+
+## The contract's words
+
+| In the ownership contract | On this page | In the code |
+|---|---|---|
+| mutating request | a WRITE or an ERASE | `op_is_mutation_w` |
+| deferred | held back, waits | `mutation_deferred_r` |
+| the window goes live | the image is in use from now on | `window_live_w` |
+| re-base | a new base, length or map table; "the settings" | `rebase_w` |
+| load flag | clean load | `load_clean_r` |
+| load pending | a load can still be accepted | `boot_load_open_r` |
+| rule 9 | no ARM without an accepted load | `load_accepted_r` |
 
 ## How to modify
 
