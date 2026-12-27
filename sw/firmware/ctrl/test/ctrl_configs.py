@@ -157,6 +157,16 @@ PART_OF = {
     # which compiles nothing; it compiles as the module of every builder of the firmware
     "sw/firmware/ctrl/test/ctrl_build.py": "tb/verilator/mbx/Makefile",
 }
+#: The modules found by text that compile in the capture, under a builder that imports them, and that PART_OF does
+#: not name. It excuses none of them: held still wants their compiles. It tells the fast pre-gate which modules
+#: need no warning (unlisted_modules).
+MODULES = frozenset((
+    "sw/firmware/ctrl/test/ctrl_arms.py",
+    "sw/firmware/ctrl/test/ctrl_service_bounds.py",
+    "sw/firmware/ctrl/test/srp_arms.py",
+    "sw/firmware/ctrl_nvm/test/nvm_bench.py",
+    "sw/firmware/gtest/fw_gtest.py",
+))
 #: The builders found by text whose compiles, if any, are none of the firmware's, each with the reason.
 OUTSIDE = {
     "tb/verilator/milan_dp/Makefile": "delegates firmware builds to the separately captured F5 program; "
@@ -531,6 +541,16 @@ def unlisted_programs(scope: Scope, planted: dict[Path, str] | None = None,
     text alone, so the fast pre-gate (scripts/ci_pregate.py) reports these refusals minutes into a run, before any
     capture exists; held still judges them, with the same scope and lists, after the captures."""
     return [unlisted_program_reason(name) for name, refused in found_builders(scope, planted, known) if refused]
+
+
+def unlisted_modules(scope: Scope, planted: dict[Path, str] | None = None) -> list[str]:
+    """What the fast pre-gate warns of: each module found by text that none of the lists name. held refuses it unless
+    it compiled in the capture, which the checkout's text cannot say, so this is no refusal."""
+    return [f"{name} names the firmware's tree and no list of ctrl_configs.py names it: firmware-boundary refuses it "
+            "unless it compiles in the capture. Name it in OUTSIDE if it compiles nothing of the firmware's, in SUITES "
+            "if it compiles only in a suite, or in MODULES if a builder's run compiles through it"
+            for name, refused in found_builders(scope, planted)
+            if not refused and name not in PART_OF and name not in MODULES]
 
 
 def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
