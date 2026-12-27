@@ -4,93 +4,29 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : milan_csr.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-01
-  Description : AXI4-Lite control/status-register (CSR) block for the Milan TSN
-                network interface. This is the memory-mapped control plane
-                (REQUIREMENTS.md REQ-CSR-*) that bare-metal firmware uses; it
-                turns the previously compile-time-only TSN knobs (MAC config,
-                PTP clock control, the fabric media and protocol faces) into
-                runtime-writable registers, and exposes MAC statistics, link
-                status and interrupts back to software.
-
-                THE 802.1Q CLASSIFIER / 802.1Qav CBS FACES ARE WRITE-ONLY
-                SCRATCH SINCE VERSION 0x0002_0056. traffic_controller_802_1q
-                and the ptp_ts_top record stampers are no longer instantiated
-                by milan_datapath (their only input was the retired host
-                plane's TX), so CLS_* (0x300) and the CBS window (0x400)
-                still store and read back what software writes but reach
-                no logic. PTP_INGRESS/EGRESS_LAT (0x540/0x544) are readable,
-                inert scratch: plain RW with no timestamp-correction consumer
-                at VERSION 0x0002_0057. CAP.CBS and
-                IRQ_STATUS[0] tx_ts_ready are structural zero. The output
-                ports that carried them are deleted, not tied.
-
-                THE LEGACY 1722.1 / SRP GROUPS ARE INERT SINCE 2026-08-13.
-                The RTL that consumed them - this repository's own ADP
-                advertiser, AECP/AEM engine, ACMP talker and listener, and
-                lwSRP applicant - is DELETED; the protocol-processor submodule
-                is the control plane, reached through the 0x920 window. THE
-                REGISTERS STAY, because the register map is an ABI and every
-                board script writes it, but what they do changed and the
-                change is not uniform. Three kinds, all recorded per word in
-                docs/reference/REGISTER_MAP.md:
-
-                  * STRUCTURAL ZERO - the status word's source is gone, so it
-                    reads 0 and a reader must not mistake that for "idle":
-                    the A_ADP_DIAG counters and advertiser state, every AECP
-                    status word (lock, config, cmd/resp counts, BDBG 0x768,
-                    AEMP 0x7C8 status), the ACMP listener's state-machine
-                    fields and ACMPL_DBG, the ACMP cmd/resp counts, the lwSRP
-                    MRPDU counters, the journal status/sequence (0x7B8), and
-                    both 0x800-window context-table ports.
-                  * ACCEPTED AND DISCARDED - the write lands nowhere and
-                    nothing observable changes: the AEM patch port, AS_PATH
-                    staging, the 0x7A0 bind-restore master, the journal
-                    ingest, the lwSRP row-provisioning words, and the five
-                    ADPDU fields the processor holds as internal constants
-                    (entity_capabilities, valid_time, association_id,
-                    controller_capabilities, interface_index).
-                  * STILL LIVE, REPOINTED - available_index, ACMP talker
-                    active and the listener BOUND record, the SRP Domain
-                    pair, granted slope and over-limit bit: all republished
-                    from the processor's class-D face.
-
-                The full register map / ABI is documented in
-                docs/reference/REGISTER_MAP.md and mirrored by the self-checking harness
-                in tb/verilator/csr. Register groups:
-
-                  0x000  ID / VERSION / CAPABILITIES / IRQ
-                  0x100  MAC control + status
-                  0x200  Statistics (RMON) snapshot window
-                  0x300  802.1Q classifier (PCP->TC map; write-only scratch)
-                  0x400  802.1Qav CBS, per queue (stride 0x20; write-only scratch)
-                  0x500  PTP hardware clock (adjfine/adjtime/settime/gettime)
-
-                Design notes:
-                  * AXI4-Lite slave uses the combinational-ready, single-
-                    outstanding pattern: a transfer commits on the same rising
-                    edge that *READY is asserted, so a master that drops *VALID
-                    right after the handshake still commits (no lost writes).
-                  * Configuration values leave on flat o_* output ports for the
-                    rest of milan_datapath to consume. Status (link, RMON counters,
-                    PTP TOD) and event pulses arrive on i_* input ports.
-                  * Command strobes (PTP settime/adjtime/snapshot, stats
-                    snapshot/reset) are emitted as single-cycle o_*_cmd_* /
-                    o_stats_* pulses. Fields consumed in the gtx_clk (PTP/TX)
-                    domain must be CDC-synchronised at the consumer using these
-                    apply strobes (REQ-CSR-03); this block is purely in the
-                    aclk (AXI) domain.
-                  * s_axi_wstrb is intentionally ignored: the ABI mandates full
-                    32-bit register writes.
-
-  Company     : Kebag Logic
-  Project     : Milan FPGA Platform
-------------------------------------------------------------------------------
-*/
+ * milan_csr: the registers through which software reaches the hardware of the end station.
+ *
+ * It is one AXI4-Lite slave of 32-bit words. Settings leave on the o_* ports; status and counters come in on the
+ * i_* ports. docs/reference/REGISTER_MAP.md describes each register and is generated from this file.
+ * The addresses are a contract with the firmware: no register is moved or removed.
+ *
+ * A read takes one of three ways, chosen by its address:
+ *   stored setting   a block RAM that holds a copy of every word is_plain_rw names
+ *   live word        the registers and inputs themselves: read_mux, and strm_read_mux for the 0x800 window
+ *   stream context   the RAM of a stream engine, for a few words of the 0x800 window: strm_slow_rd_S
+ *
+ * A write is taken in the cycle in which address and data are both valid. The byte strobes are ignored, so
+ * a write is always a whole word. Every access answers OKAY, also one that does nothing.
+ *
+ * Reset: a block RAM has none. For 514 cycles after it shadow_sweep copies the reset values (csr_default)
+ * into the RAM, and no access is taken meanwhile.
+ *
+ * Some words have outlived the hardware behind them. They keep their address: a setting still stores and
+ * reaches nothing, a status reads 0, and that 0 is no measurement. Their ports say "no reader" or "no source".
+ * What milan_datapath connects decides which these are.
+ *
+ * Reasons, and how to add a register: hdl/common/csr/doc/milan_csr.md.
+ */
 
 `default_nettype none
 
@@ -683,36 +619,18 @@ module milan_csr #(
   // ==========================================================================
   logic         b_valid;                 //! Write-response valid, held until BREADY
   logic         r_valid;                 //! Read-data valid, held until RREADY
-  logic         rd_pend;                 //! BRAM read latency stage
-  //! Second read stage (the mux-split pipeline, 2026-08-15): the v47 route
-  //! put the 13-level live/stream read mux on the failing-endpoint list at
-  //! 100 MHz (rd_addr_q -> r_data, WNS -0.089). The wide case trees now
-  //! LAND in their own registers on rd_pend, and stage 2 (an OR of the two
-  //! stage-1 words since lane M5 of #640) loads r_data a cycle later on
-  //! rd_pend2 - the deep OR-trees and the AXI output flops no longer have
-  //! to close in one cycle or one placement neighbourhood. One added cycle
-  //! of CSR read latency; every AXI-Lite consumer in this tree waits on
-  //! rvalid, and no read has a side effect keyed to the old timing.
-  logic         rd_pend2;                //! staged-mux -> r_data stage
-  //! Stage-1 words (lane M5 of #640). The live tree, which takes the 0x800
-  //! window's word as one more range, lands in live_mux_q and reads 0 where
-  //! it claims nothing. The shadow word lands in the block RAM's own output
-  //! register, zeroed there unless the shadow serves the read. Stage 2 is
-  //! then an OR, not a select, and needs no hit flags.
-  logic [31:0]  live_mux_q, shadow_qq;
+  // A read goes through two registers behind the block RAM, because the wide selection would not end in one cycle:
+  // rd_pend marks the first, rd_pend2 the second. Of live_mux_q and shadow_qq at most one is not 0, so the second
+  // stage is an OR.
+  logic         rd_pend;
+  logic         rd_pend2;
+  logic [31:0]  live_mux_q, shadow_qq;   //! first stage: the live word, and the block RAM's
   logic [31:0]  r_data;                  //! Registered read data
   logic [ADDR_WIDTH-1:0] rd_addr_q;      //! Latched read address (decode stage)
-  logic         sweep_busy;              //! defaults -> shadow copy after reset
+  logic         sweep_busy;              //! the reset values are being copied into the block RAM
   logic [9:0]   sweep_cnt;
 
-  //! ------------------------------------------------------------------------
-  //! Declared EARLY (#193): the decode-stage wires below (wr_fire, rd_fire,
-  //! rd_is_slow_w, rds_valid_w, rds_done_w) read these registers, and
-  //! Vivado's front-end rejects an identifier used before its declaration
-  //! (VRFC 10-3380), which Verilator and sv2v accept. Each register is
-  //! driven by its own machine further down, where its documentation lives;
-  //! only the declarations moved.
-  //! ------------------------------------------------------------------------
+  // The state of the window that the handshake below needs. Its logic is at the end of the module
   logic        strm_dir_r;               //! A_STRM_SEL[8]: 0=listener, 1=talker
   logic [3:0]  strm_idx_r;               //! A_STRM_SEL[3:0]: stream index
   logic        lctx_wr_p_r;              //! a write to the listener engine waits
@@ -906,10 +824,8 @@ module milan_csr #(
   logic [4:0]  tcam_wr_index;            //! latched entry index for the commit
   logic        tcam_wr_valid_r;          //! latched add(1)/remove(0) for the commit
 
-  // ---- 0x800 indexed per-stream window state (P11) ----------------------
-  //! acmp_lstn_ctx_t flattened-field LSB offsets (single source: acmp_pkg;
-  //! kept as literals so milan_csr stays package-free for the yosys file
-  //! lists — the layout is locked by the tbl-port TB in tb/verilator/csr)
+  // ---- the 0x800 window ----
+  //! where each field starts in i_acmp_tbl_ctx, the acmp_lstn_ctx_t of acmp_pkg. Numbers, since this module imports no package
   localparam int ACMP_CTX_CTLR_LO_C    = 0;    //! ctlr[63:0]
   localparam int ACMP_CTX_SID_LO_C     = 128;  //! sid[63:0]
   localparam int ACMP_CTX_DMAC_LO_C    = 192;  //! dmac[47:0]
@@ -988,26 +904,8 @@ module milan_csr #(
   logic [4:0]  rds_word_r;
   logic [2:0]  rds_idx_r;               //! stream index latched at the fetch
 
-  // CBS power-on defaults: slope/credit values mirror ethernet_packet_pkg SR
-  // classes (idleSlopes sum to 725 Mb/s = 72.5 %, under the 75 % REQ-CBS-03 ceiling;
-  // hi/lo credit are calc_hi/lo_credit(idleSlope, 1e9) for MAX_FRAME_SIZE = 1522) —
-  // but NO queue is shaped at reset. CBS shapes RESERVED SR classes only, never
-  // best-effort (REQ-CBS-02); software (SRP/AVDECC reservation, `tc ... cbs`) opts a
-  // queue in by setting CBS_CTRL[0]. The old default 4'b0011 contradicted the default
-  // class map: cls_tcq routes untagged/BE traffic to q0, so shaping q0 at
-  // idleSlope 300 Mb/s silently paced ALL best-effort TX to ~250 Mbit/s — measured on
-  // silicon 2026-07-07 (datapath-input stall 42 % -> 0.4 % and TX wall moved to the
-  // CPU the moment q0's enable bit was cleared through the live CSR window).
-  //
-  // INDEXED BY QUEUE in the 802.1Q-order map, so entry 0 is q0 = BEST EFFORT
-  // and entry 4 is q4 = SR class A (the array used to run the other way round,
-  // because q0 used to be the highest-priority queue). The bandwidth follows
-  // the priority: the two CBS-shaped classes take 45 % + 15 %, the strict-
-  // priority remainder 5 % + 5 % + 2.5 %. The 5-queue map dropped the spare
-  // queue and its 2.5 % with it - REQ-CBS-03 is a ceiling, so the freed share
-  // is left unallocated rather than reassigned. MUST stay bit-identical to
-  // ethernet_packet_pkg::IDLE_SLOPE_1G / HI_CREDIT / LO_CREDIT; the two are
-  // pinned against each other by tb/verilator/csr and tb/verilator/shaper_core.
+  // What the queue words at 0x400 read after reset; nothing uses them. Queue 4 is SR class A, queue 0 best effort.
+  // The numbers are those of ethernet_packet_pkg (IDLE_SLOPE_1G, HI_CREDIT, LO_CREDIT).
   localparam int CBS_IDLE_RST [0:4] = '{25_000_000, 50_000_000, 50_000_000,
                                         150_000_000, 450_000_000}; //! idleSlope bps, q0..q4
   localparam int CBS_HI_RST   [0:4] = '{38, 76, 76, 228, 684};              //! hiCredit bytes, q0..q4
