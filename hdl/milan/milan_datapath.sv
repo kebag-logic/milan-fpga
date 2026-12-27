@@ -306,7 +306,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the crossing into the MAC is in reset, so it loses every frame it takes. It is released two clocks after
   //! o_mac_reinit falls
   input  wire        i_mac_tx_xing_rst,
-  output wire        o_mac_reinit,     //! reset of the MAC's side in this clock: the link guard's, or LINK_CTRL[1]
+  output wire        o_mac_reinit,     //! reset of the MAC's side in this clock, for the link guard, LINK_CTRL[1] or gPTP
   output wire        o_eth_rst,        //! reset of the MAC's Ethernet side; the SoC takes it into those clocks. Ends before o_mac_reinit
   output wire        o_eth_guard,      //! ETH_GUARD (0x7D8). The SoC takes it in and does nothing with it yet (#797)
   input  wire        i_full_duplex,    //! the link is full duplex
@@ -503,7 +503,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic        follow_sel_r       /* verilator public_flat_rd */;
   logic        int_clk_selected_r /* verilator public_flat_rd */;
   //! The station MAC with its first wire byte at [47:40], as the engines here want it; the register has that byte at
-  //! [7:0]. cfg_mac_addr is declared here because Vivado asks for the declaration before the first reader (#193).
+  //! [7:0]. cfg_mac_addr is declared here because Vivado asks for the declaration before the first reader (#193). Other
+  //! nets stand ahead of their block for the same reason.
   wire [47:0] cfg_mac_addr;
   wire [47:0] station_mac_be_w = {cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                                   cfg_mac_addr[23:16], cfg_mac_addr[31:24],
@@ -526,15 +527,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .enable_i (cfg_tone_enable), .att_i (cfg_tone_att), .smp_o (tone_smp)
   );
 
-  //! The 48 kHz strobe. Both channel maps and the tone for the capture map step with it: a second divider would drift,
-  //! and samples would repeat or drop. It runs free or follows the servo (KL_media_nco). Public: a bench counts it,
-  //! since no register shows its rate.
+  //! The 48 kHz strobe of the talkers. The capture map and its tone step with it: a second divider would drift, and
+  //! samples would repeat or drop. KL_media_grid_align corrects its rate to the audio clock's frames; without them it
+  //! runs at the nominal rate. The render map does not use it: its strobe is rq_render_tick_p_w, which
+  //! KL_render_queue gives after the samples. Public: a bench counts it, since no register shows its rate.
   wire        media_tick_p /* verilator public_flat_rd */;
-  //! the phase of the strobe, only for benches: a change of the trim shows here in the next clock, and in the strobe
-  //! much later
+  //! the fraction of a clock that KL_media_nco carries from one strobe to the next, only for benches. It changes with
+  //! the strobe, so a new trim does not show before
   wire [15:0] media_tick_phase_w /* verilator public_flat_rd */;
 
-  //! the servo's correction of the strobe, driven far below. Public, because no register shows it
+  //! the correction of the strobe by KL_media_grid_align, far below. Public, because no register shows it
   wire signed [15:0] mnco_servo_trim_w /* verilator public_flat_rd */;
   wire               mnco_servo_en_w   /* verilator public_flat_rd */;
 
@@ -553,7 +555,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   ) media_nco (
     .clk_i        (axis_clk),
     .rst_n        (axis_resetn),
-    //! not used: the strobe follows the servo or runs free
+    //! not used: KL_media_grid_align corrects the strobe through servo_trim_i
     .trim_i       (18'sd0),
     .servo_trim_i (mnco_servo_trim_w),
     .servo_en_i   (mnco_servo_en_w),
@@ -837,11 +839,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [N_STREAMS*8*16-1:0] amap_out_owner_r;
   logic [N_STREAMS*8*16-1:0] amap_out_cluster_r;
 
-  //! The capture map takes a TDM frame whole, when its last pair arrives (#617). The front end gives AIF_PAIRS_C pairs
-  //! in a frame, pair 0 first, and the map keeps CMAP_TDM_SLOTS_C / 2 of them. With both front ends the I2S pair in
-  //! slot 0 has a timing of its own, and each frame takes the newest one.
+  //! The capture map takes a TDM frame whole, when the pair of CMAP_TDM_CLOSE_SLOT_C arrives (#617). The front end
+  //! gives AIF_PAIRS_C pairs in a frame, and the map keeps up to CMAP_TDM_SLOTS_C / 2 of them. A TDM front end gives
+  //! them in order, pair 0 first. With both front ends slot 0 holds the I2S pair, and that one comes last.
   localparam int CMAP_TDM_SLOTS_C       = 8;
-  //! clocks between two slots of the map's walk; the talkers' walk time uses it too (TLK_WALK_CYC_C, #773)
+  //! clocks that the map's walk waits after a slot. From slot to slot it takes two clocks more, or four with
+  //! INPUT_LOOPBACK_P. The talkers' walk time uses it too (TLK_WALK_CYC_C, #773)
   localparam int CMAP_GAP_CYC_C         = 24;
   localparam int CMAP_TDM_FRAME_PAIRS_C = (AIF_PAIRS_C < CMAP_TDM_SLOTS_C / 2)
                                         ? AIF_PAIRS_C : CMAP_TDM_SLOTS_C / 2;
@@ -986,7 +989,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [23:0] pkt_l_w    = cap_xbar_live_w ? cmap_l_w    : zf_l_w;
   wire [23:0] pkt_r_w    = cap_xbar_live_w ? cmap_r_w    : zf_r_w;
 
-  //! the priority and VLAN of the bridge's SRP Domain, once adopted. Declared ahead of the first reader (#193)
+  //! the priority and VLAN of the bridge's SRP Domain, once adopted
   wire        lwsrp_adopt_valid;
   wire [7:0]  lwsrp_op_prio;
   wire [11:0] lwsrp_op_vid;
@@ -1036,8 +1039,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .station_mac_i ({cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                      cfg_mac_addr[23:16], cfg_mac_addr[31:24],
                      cfg_mac_addr[39:32], cfg_mac_addr[47:40]}),
-    //! The VLAN and priority of the adopted SRP Domain, since the reservation names them (Milan 4.2.7.2.1); then the
-    //! talker window's VLAN does not count either. Before that AAF_CTRL[27:16] and priority 3.
+    //! The VLAN and priority of the adopted SRP Domain, since the reservation names them (Milan 4.2.7.2.1); then no
+    //! other VLAN counts. Before that the priority is 3, and the VLAN is AAF_CTRL[27:16] or, for a talker after the
+    //! first, the one in its talker window if that is not 0.
     .vlan_vid_i (lwsrp_adopt_valid ? lwsrp_op_vid : cfg_aaf_vid),
     .vlan_pcp_i (lwsrp_adopt_valid ? lwsrp_op_prio[2:0]
                                    : SR_CLASS_A_PRIO_C[2:0]),
@@ -1277,7 +1281,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        acmpl1_bound;
   wire [63:0] acmpl1_sid;
   wire [31:0] aecp_bdbg0_w, aecp_bdbg1_w, aecp_bdbg2_w;
-  //! declared ahead of its first reader (#193)
   wire [ACMP_SINKS_C*12-1:0] pp_cd_acmp_bound_vlan_w;
   //! sink 0's VLAN, for ACMPL_STATE
   wire [11:0] acmpl_vlan_w = pp_cd_acmp_bound_vlan_w[11:0];
@@ -1309,7 +1312,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire crf_rate_valid_w;
   //! status of the servo KL_mmcm_drp_servo, for MCSRV_STAT (0x8F8). [31:16] is its trim in 1/16 ppm, signed. A bench
   //! reads it to tell a trim that is held at 0 from a servo that is idle
-  wire [31:0] mcsrv_stat_w /* verilator public_flat_rd */;   //! KL_mmcm_drp_servo status (A_MCSRV_STAT 0x8F8)
+  wire [31:0] mcsrv_stat_w /* verilator public_flat_rd */;
   //! the servo is locked, which counts for the LOCKED level of the clock domain (#629); 0 in a build without the servo
   wire        mcsrv_locked_w;
   //! the servo's phase word, which no register shows (#632)
@@ -1564,11 +1567,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign o_mac_addr     = cfg_mac_addr;
   assign o_mc_hash      = cfg_mc_hash;
   assign o_phy_reset_n  = cfg_phy_reset_n;
-  //! declared ahead of its first reader (#193)
   wire   csr_irq;
   assign o_irq_csr      = csr_irq;
 
-  //! the speed that the MAC reports, brought to axis_clk
+  //! the link's speed, brought to axis_clk. Software sets it in a register of the SoC, from what the PHY negotiated
   (* ASYNC_REG = "TRUE" *) logic [1:0] speed_meta, speed_sync;
   always_ff @(posedge axis_clk) begin : mac_speed_cdc
     if (!axis_resetn) begin
@@ -1635,7 +1637,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the window's listener record: there is no such table here, so it is never granted and it reads 0
   localparam int ACMP_LSTN_CTX_W_C = 338;
   wire [ACMP_LSTN_CTX_W_C-1:0] acmp_tbl_ctx_w;
-  //! restore of a binding by software (0x7A0): always 0, so such a write never completes
+  //! restore of a binding by software (0x7A0 to 0x7B4): never acknowledged, so after a commit 0x7B4 [31] stays busy
   wire        acmp_rest_ack_w;
   wire [1:0]  acmp_rest_status_w;
   //! the journal (0x7B8): always 0. Software may write it, and nothing takes the writes
@@ -2292,8 +2294,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign o_eth_rst    = linkg_eth_rst_w;
 
   // ---- receive filter by destination address ----
-  //! TCAM_CTRL[1] turns it on; before that the default of the table decides. RXFILT_P = 0 builds neither the filter nor
-  //! its table: every frame passes, and nothing reads the TCAM registers.
+  //! TCAM_CTRL[1] decides only about a frame that matches no entry of the table: 1, by the station's addresses; 0, by
+  //! the default in TCAM_CTRL[0]. A match follows its entry in both cases, unless the promiscuous bit of MAC_CTRL
+  //! passes every frame. RXFILT_P = 0 builds neither the filter nor its table: every frame passes, and nothing reads the
+  //! TCAM registers.
   generate if (RXFILT_P != 0) begin : g_rx_filter
   rx_mac_filter #(.TDATA_WIDTH(TDATA_WIDTH)) rx_filter (
     .clk_i(axis_clk), .rst_n(axis_resetn),
@@ -2448,7 +2452,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! A talker toggles mr when the media clock that its timestamps come from is disrupted or changes (IEEE 1722-2016
   //! 4.4.4.3, 10.4.3). mcr_restart_p_w asks for that on every output:
   //!   the followed CRF stream   its receiver loses lock or gets it back (#761), or its own mr toggles
-  //!   the followed AAF stream   its meter times out after 100 ms of silence, or its mr toggles (#629)
+  //!   the followed AAF stream   its meter, once locked, gets no PDU for 100 ms, or its mr toggles (#629)
   //! KL_media_clock_restart sees a change of the source by itself. Only the stream that is followed counts, so the CRF
   //! terms stand behind crf_clk_selected_r; the AAF meter runs only while its stream is selected. A step of the PHC
   //! asks for no restart: it moves the presentation times and not the media clock, and tu reports it (#602).
@@ -2521,7 +2525,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign aecp_ctlr_diag = 32'd0;
   assign aemp_stat_w = 32'd0;  //! no AEM patch ingest
   //! What a controller has set for each stream, with a valid bit: presentation offsets, input formats, output formats.
-  //! Declared ahead of the first reader (#193).
   logic [ACMP_SRC_C*32-1:0]   pp_aecp_pt_offset_w;
   logic [ACMP_SRC_C-1:0]      pp_aecp_pt_offset_v_w;
   logic [ACMP_SINKS_C*64-1:0] pp_aecp_fmt_in_w;
@@ -2760,8 +2763,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! refused, and a REMOVE may name a mapping twice.
   //!
   //! While a transaction is open, software's map writes over the CSR do nothing, so no map changes between the check
-  //! and the write. The face waits only for the power-on maps and for the restore of the saved ones. Both end for good,
-  //! so a command waits in phase 0 at the latest, and never between two writes.
+  //! and the write. The face waits only for the power-on maps and for the restore of the saved ones. When both have
+  //! ended they do not start again, so a command never waits between two writes. If the processor's restore never
+  //! ends, the face waits until the next reset.
   logic        amap_edit_seen_r;
   logic  [2:0] amap_edit_seen_phase_r;
   logic  [7:0] amap_edit_seen_rec_r;
@@ -3060,7 +3064,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //!
   //! amap_boot_r is 1 from the reset until the processor's restore has ended. Until then the stores follow the formats:
   //! if a restored format has fewer channels, the mappings of the missing ones go away (Milan v1.2 5.4.2.7). No
-  //! controller can be registered yet, so nobody is told, and nothing is saved.
+  //! controller can be registered yet, so nobody is told, and nothing is saved. A restore that never ends, or never
+  //! starts, keeps the maps in this state until the next reset. In the split build the firmware reports that end
+  //! (i_ctl_restore), so it must not wait for the maps first.
   //!
   //! amap_boot_walk copies the stores to the crossbars' RAMs, one place a cycle, over and over, and once more after
   //! that end. Meanwhile edits wait and software's map writes do nothing, so stores and RAMs agree before the first
@@ -3470,7 +3476,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the restore failed and every map went back; it read at least one valid record
   logic        amr_rs_fail_r, amr_rs_valid_r;
   //! In the split build the firmware keeps the maps and their saved state, and writes them through the edit face
-  //! (#665). So nothing is built here, and nothing holds the maps.
+  //! (#665), so this engine is not built. The maps still wait for the power-on walk above.
   generate if (CTRL_SPLIT_P == 0) begin : g_af_amr
   KL_map_records #(
       .AMR_NI_C               (AMR_NI_C),
@@ -3585,7 +3591,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign pp_stat_blank_w = pp_restore_blank_w && !amr_rs_hold_r
                            && !amr_rs_fail_r && !amr_rs_valid_r;
 
-  //! declared ahead of its first reader (#193)
   logic [ACMP_SINKS_C-1:0]  pp_aecp_strm_started_w;
   //! the answers to GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH, and the check of SET_STREAM_FORMAT
   KL_stream_query #(
@@ -3718,8 +3723,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   //! Inputs that are bound and stopped: their AVTPDUs are discarded (Milan v1.2 5.3.8.7, #78). The binding and the
   //! reservation stay, and so do the counters, which only a new binding resets (Table 5.6). So this is a level of its
-  //! own and does not clear acmpl_bound_v_w. An entry of the stream table that software wrote (0x800) has no binding,
-  //! so it is never stopped.
+  //! own and does not clear acmpl_bound_v_w. It counts for the input: one that is bound and stopped delivers nothing,
+  //! also when software has put another stream into its entry of the stream table (0x800).
   wire [ACMP_SINKS_C-1:0] acmpl_stopped_v_w = acmpl_bound_v_w
                                               & ~pp_aecp_strm_started_w;
 
@@ -3825,7 +3830,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
             wing_tbl_we_r   <= wing_stg_hit_w | ~lctx_wr_data_sane_w[0];
             wing_route_we_r <= 1'b1;
             wing_idx_r      <= {1'b0, wing_wr_idx_w};
-            //! stream_id 0 gives the entry back to the binding
+            //! only stream_id 0 with enable 0 gives the entry back to the binding
             wing_sid_r      <= wing_stg_hit_w ? {wing_sid_hi_r, wing_sid_lo_r}
                                               : 64'd0;
             wing_en_r       <= lctx_wr_data_sane_w[0];
@@ -3926,8 +3931,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   KL_stream_table #(.N_LISTENERS_P(N_STREAMS)) stream_table (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! The bindings alone, without the stop: a rise here resets the input's counters (Milan v1.2 Table 5.6), and a fall
-    //! clears the loopback queues. The stop acts later, on the accepted PDU.
+    //! The bindings alone, without the stop, which acts later, on the accepted PDU. An entry's enable is the binding's,
+    //! or software's if it wrote the entry. Its rise resets the input's counters (Milan v1.2 Table 5.6), and its fall
+    //! empties the input's queues.
     .bound0_i (acmpl_bound), .sid0_i (acmpl_sid),
     //! every AAF input; KL_crf_rx matches the CRF input by itself
     .bound_v_i (acmpl_bound_v_w[N_STREAMS-1:0]),
@@ -3970,7 +3976,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   );
 
   // ---- what the parser saw (0x8B4) ----
-  //! The other receive counters stand behind the stream table and read 0 when a bound input accepts nothing. These show
+  //! The receive counters of the AAF inputs count only frames that matched an entry of the stream table. These show
   //! what came before: frames parsed, frames matched, and the stream_id of the last media frame (subtype [7] = 0).
   //! DPROBES_P = 0 leaves them out, and 0x8B4 to 0x8C4 read 0.
   generate if (DPROBES_P != 0) begin : g_aprb
@@ -4161,15 +4167,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .mark_ns_o (dom_mark_ns_w),
     .live_o    (dom_live_w)
   );
-  //! The crossbar keeps the instant of each frame with the frame, because the frame that a packet takes is not always
-  //! the last one before the tick (docs/design/TIME_SYNC.md, Talker capture handoff).
+  //! The crossbar keeps the instant of each frame with the frame. A time taken at the tick would belong to the wrong
+  //! frame in some cases, since the tick does not always take the newest one (the rule stands at the aligner below, and
+  //! in docs/design/TIME_SYNC.md, Talker capture handoff).
   assign aaf_tbase_w = dom_live_w ? {ptp_now_w[63:32], cmap_walk_ns_w[31:0]} : ptp_now_w;
 
   // ---- the servo of the audio clock ----
   //! It follows the reference above while a stream's clock is selected, and rests otherwise. It moves the audio MMCM by
   //! fine steps of its phase, and checks the MMCM's dividers; it rewrites them only if MCSRV_CTRL (0x8FC) [1] is set,
-  //! which is 0 after a reset. MCSERVO_P = 0 builds nothing and gives the outputs of a servo at rest, so A_MCSRV_STAT
-  //! (0x8F8) does not tell the two apart.
+  //! which is 0 after a reset. MCSERVO_P = 0 builds no servo, and MCSRV_STAT (0x8F8) reads 0; no bit of it is there to
+  //! tell that the servo is absent.
   //! the servo measures over 2^9 of its ticks of 1 ms; the settle recentre below counts in these windows too (#645)
   localparam int unsigned MCSRV_WIN_LOG2_C = 9;
   generate if (MCSERVO_P != 0) begin : g_mmcm_servo
@@ -4232,10 +4239,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! At INTERNAL that is the audio clock as its dividers make it, with the oscillator's error. When the frames stop,
   //! the aligner lets go and the packets run at the nominal rate.
   //!
-  //! The aligner keeps the close of a frame (frame_mark_w) apart from the tick, which reads the frame that was closed
-  //! last. If the two meet, a frame is sent twice or is lost (#617). media_tick_q_r is one cycle late because a close
-  //! in the tick's own cycle still belongs to that tick. MGA_KEEPOFF_CYC_C is the distance; docs/design/TIME_SYNC.md,
-  //! "The guarded crossing", has the reason for its size and its limits.
+  //! Which frame a tick takes (KL_chan_map_capture):
+  //!   a closed frame waits            that one. Another that closes in the tick's own cycle waits for the next tick
+  //!   none waits                      the one that closes in the tick's own cycle, if there is one
+  //!   the tick comes during a walk    it takes its frame by the same rule when its own walk starts
+  //! The aligner keeps the close (frame_mark_w) apart from the tick: where the two cross, a frame is sent twice or is
+  //! lost (#617). Its tick, media_tick_q_r, is one cycle late, since a close in the tick's own cycle can still belong
+  //! to that tick. MGA_KEEPOFF_CYC_C is the distance; docs/design/TIME_SYNC.md, "The guarded crossing", has the reason
+  //! for its size and its limits.
   wire        mga_engaged_w /* verilator public_flat_rd */;
   wire signed [15:0] mga_err_w /* verilator public_flat_rd */;
   wire        mga_sel_w = int_clk_selected_r | follow_sel_r;
@@ -4509,7 +4520,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [7:0]             i2s_feed_chans_w;
   wire                   i2s_feed_lpf_act_w;
 
-  //! A new grandmaster may have moved the PHC by seconds, so the playback FIFO goes back to its middle at once. The
+  //! A new grandmaster may have moved the PHC by seconds, so the playback FIFO goes back to its target, SETPOINT_P. The
   //! first grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps
   //! (#632).
   logic [63:0] gm_recentre_q_r;
@@ -4547,12 +4558,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //!   a new source
   //!   the aligner engages
   //!   at INTERNAL, the first PDU of a new binding, because the queue starts wherever that PDU lands
-  //!   the aligner is more than SETTLE_EXC_ERR_C cycles off; after a recentre, first SRC_SETTLE_TICKS_C quiet ticks
+  //!   the aligner is more than SETTLE_EXC_ERR_C cycles off, unless a recentre already waits; after a recentre, only
+  //!   when SRC_SETTLE_TICKS_C quiet ticks have passed
   //!
   //! It fires when the clock was steady for long enough in one run:
   //!   a stream is followed   the servo is locked, for SETTLE_LOCK_WIN_C of its windows
   //!   INTERNAL               the aligner is within SRC_SETTLE_ERR_C or off, for SRC_SETTLE_TICKS_C ticks
-  //!   in any case            2^SETTLE_CEIL_LOG2_C ticks (21.8 s) after the last cause
+  //! With either source the run starts again when the aligner is more than SETTLE_EXC_ERR_C cycles off. Steady or not,
+  //! it fires 2^SETTLE_CEIL_LOG2_C ticks (21.8 s) after it was last armed.
   //!
   //! With a CRF stream the servo may go on to move the phase by up to half a sample
   //! (docs/design/MEDIA_CLOCK_FOLLOWING.md, Phase alignment).
@@ -4643,8 +4656,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   generate if (I2SPB_P != 0) begin : g_i2s_player
   KL_i2s_playback #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C),
                     .CLK_FREQ_HZ(MILAN_CLK_FREQ_HZ),
-                    //! the FIFO's middle: 12 samples of one packet of two channels, and 4 for the clock crossing; about
-                    //! 167 us
+                    //! the fill that the FIFO is held at, in stereo pairs, not samples: 16 pairs are 333 us at 48 kHz.
+                    //! docs/design/TIME_SYNC.md counts them in the delay to the pins
                     .SETPOINT_P((6 * 2) + 4)) i2s_player (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .clk_audio_i  (clk_audio_i),
@@ -4725,7 +4738,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [3:0]             rq_tuser_w;
   wire [N_STREAMS*4-1:0] rq_wire_chans_w;
   wire                   rq_render_tick_p_w;
-  //! RENDER_STAT (0x8DC) shows these (#443). public: a bench compares them with the register
+  //! RENDER_STAT (0x8DC) shows refused, converged, idle and lead (#443). Public: benches read all of these
   wire [N_STREAMS-1:0]   rq_pop_p_w      /* verilator public_flat_rd */;
   wire [N_STREAMS*8-1:0] rq_lead_w       /* verilator public_flat_rd */;
   wire [N_STREAMS-1:0]   rq_idle_w       /* verilator public_flat_rd */;
@@ -5029,9 +5042,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   end endgenerate
 
   // ---- MAAP ----
-  //! It claims the destination addresses of the streams (IEEE 1722-2016 Annex B). With MAAP_P = 0 they come from
-  //! AAF_DMLO and AAF_DMHI in the CSR, and MAAP_STAT0/1 (0x6D0, 0x6D4) read 0. The split build has no engine either:
-  //! the firmware claims the addresses and writes them there (sw/firmware/ctrl/maap/README.md).
+  //! It claims the destination addresses of the streams (IEEE 1722-2016 Annex B). With MAAP_P = 0 the first address
+  //! comes from AAF_DMLO and AAF_DMHI in the CSR, and MAAP_STAT0/1 (0x6D0, 0x6D4) read 0. The split build has no
+  //! engine either: the firmware claims the addresses and writes each stream's into its own registers
+  //! (sw/firmware/ctrl/maap/README.md).
   generate if ((MAAP_P != 0) && (CTRL_SPLIT_P == 0)) begin : g_maap
   KL_maap #(.CLK_FREQ_HZ_P(MAAP_CLK_HZ_P)) maap_engine (
     .clk_i (axis_clk), .rst_n (axis_resetn),
@@ -5290,7 +5304,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH/8-1:0] ctlg3_tkeep;
   wire                     ctlg3_tvalid, ctlg3_tlast, ctlg3_tready;
   wire [15:0] gptp_tap_drop_w, gptp_rx_drop_w, gptp_ev_drop_w;
-  //! sent frames whose time never came back (#360), in GPTP_DROPE [31:16]
+  //! sent frames that got no time (#360), in GPTP_DROPE [31:16]
   wire [15:0] gptp_txts_lost_w;
 
   generate if (GPTP_PLANE_EN_P) begin : g_gptp_plane
@@ -5489,8 +5503,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire tx_mac_beat_w = m_axis_mac_tx_tvalid & m_axis_mac_tx_tready;
   wire tx_mac_last_w = tx_mac_beat_w & m_axis_mac_tx_tlast;
   wire tx_mac_good_w = mac_tx_good_frame(tx_mac_last_w, GPTP_MII_SWITCH_P & i_mac_tx_discard);
-  //! What the reboot no longer counts as waiting in the MAC: everything, when the link guard resets both sides of it,
-  //! or the rest of a frame that is thrown away.
+  //! It clears the reboot's whole count of frames in the MAC: when the link guard resets both sides of the MAC, and
+  //! while the rest of a frame is thrown away.
   wire mac_tx_flush_w = (linkg_reinit_w & linkg_eth_rst_w) | (GPTP_MII_SWITCH_P & i_mac_tx_discard);
 
   // ---- the gate at the MAC (#1118) ----
@@ -5610,7 +5624,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     end
   end : pp_gm_edge
 
-  //! each source's stream_id as its frames carry it: the station MAC and the source's number, or the CRF output's own
+  //! each source's stream_id after a reset: the station MAC and the source's number, or the CRF output's own
   generate
     for (genvar gsid = 0; gsid < ACMP_SRC_C; gsid++) begin : g_pp_sid
       if (gsid == CRF_TUID_C) begin : g_sid_crf
@@ -5798,7 +5812,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .identify_index_i  (cfg_adp_identify_index),
       //! every source that the shape has; one that is off never gets an address and never sends
       .cfg_src_en_i      ({ACMP_SRC_C{1'b1}}),
-      //! as the frames carry it
+      //! after a reset; pp_cd_src_stream_id_w has the present ones, which the frames carry
       .cfg_stream_id_i   (pp_src_sid_w),
       //! as the frames need it
       .cfg_tspec_max_frame_i (pp_src_maxf_w),
