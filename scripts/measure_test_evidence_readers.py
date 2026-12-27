@@ -22,6 +22,10 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; plants name capture, replay and pending defects in isolated copies "
         "and requires named value assertions to fail in completed runs; name values and record "
         "ordinals come from an independent fixed inventory, never from RTL text",
+    "tb/verilator/csr_page/plants.py":
+        "mutation campaign (#645); it plants one defect in a copy of milan_csr.sv or of a module cut from it and "
+        "requires the sweep of the compiled copy to contradict the generated page on the named register, after "
+        "clean copies; the page, which comes from the text, is what is tested, and the compiled block is the judge",
     "tb/verilator/adp_tx/mutants.py":
         "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
         "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "

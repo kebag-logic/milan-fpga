@@ -788,6 +788,7 @@ margin sets each named entry:
 | `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
 | `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
 | `map_records` | 360 s | provisional at its own arm under the same new-suite steps, on the twenty-ninth worker; a cold local run on four CPUs of a loaded host, its first 75 mutants built four at a time, took 198 s, about 279 s at the hosted factor of 1.41; scaled to the 85 it has now, about 316 s |
+| `csr_page` | 720 s | provisional at its own arm under the same new-suite steps; a cold local run took 376 s of CPU time, about 530 s at the hosted factor of 1.41 with no two builds at once; two at a time on four CPUs it took 223 s |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -3811,6 +3812,7 @@ The twenty-eighth makes room for the `stream_query` bench's provisional 720-seco
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
 The `map_query` bench's provisional 360-second figure needs no further worker.
+The `csr_page` bench's provisional 720-second figure needs none either.
 The twenty-ninth makes room for the `map_records` bench's provisional 360-second figure: at twenty-eight workers it
 leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the

@@ -100,6 +100,10 @@ The AEM descriptor tree has no CSR here. The processor fetches it from main memo
 
 Queue 4 is the highest priority, queue 0 the lowest.
 
+`tb/verilator/csr_page` checks reset values and read tables against the compiled block. 79 of 203 registers have an X digit.
+
+It checks no write, side effect, name or access type. Descriptions are written by hand and not checked.
+
 ### How a read is served
 
 A read takes one of three paths. The address decides which.
