@@ -231,9 +231,11 @@ def main() -> int:
             return 0 if self_test(work) else 1
         verdicts = simulate(generate(RX_TAP), CELLS, work)
     verdicts["C1"] &= refused(-1) and refused(IDELAY_TAPS)
-    for check, passed in verdicts.items():
-        print(f"[{'PASS' if passed else 'FAIL'}] {check}")
-    return 0 if all(verdicts.values()) else 1
+    for check, held in verdicts.items():
+        print(f"[{'PASS' if held else 'FAIL'}] {check}")
+    passed = all(verdicts.values())
+    print(f"RESULT: {'PASS' if passed else 'FAIL'}")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

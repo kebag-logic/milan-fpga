@@ -120,6 +120,9 @@ INVENTORY=(
   test_gmii_rx_capture
   test_gptp_tx_timestamp
   test_milan_gmii_mii
+  test_milan_jtag_bridge
+  test_milan_ksz9031_starter
+  test_milan_rgmii_ksz9031
   test_pp_boot_bus_freeze
   test_pp_mem_bridge
   test_retained_cdc_storage

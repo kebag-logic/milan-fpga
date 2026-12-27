@@ -1025,6 +1025,15 @@ reset window and holds the mode across a published link-down (S1, S2).
 `milan_gmii_mii.py`, each caught by its named check. `run_litex_sims.sh` runs
 it. The mode itself is deferred (#1058): no shipping or lab image builds it.
 
+Three benches cover the parts of a Zynq-7020 board with KSZ9031 PHYs, in
+Verilator, each with a `--self-test` that plants a defect for every check:
+
+- `test_milan_ksz9031_starter.py`: the PHY's 125 MHz is switched on over the
+  management bus, and the design waits until that clock runs.
+- `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
+- `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
+  image without a processor.
+
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a
 planted defect for every rule in `ctrl_memory.RULES` refused by that rule
