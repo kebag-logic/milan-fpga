@@ -400,11 +400,15 @@ module milan_csr #(
   input  wire                    i_pp_ack,          //! completion strobe
   input  wire                    i_pp_err,          //! access refused (with ack)
   // Restoring the saved state (docs/design/SAVED_STATE_MATERIALIZATION.md). Busy, done, fail and blank cover the
-  // processor's restore and that of the channel maps (#637).
+  // processor's restore and that of the channel maps (#637). Backed, stale, fail and done differ by placement (#1197):
+  // - Hardware backend (KL_nvm_backend.sv): backed is the writer's health. A timeout, a reported failure or an alarm
+  //   after backing sets stale, until the writer is healthy and the image clean.
+  // - Split mode (sw/firmware/ctrl/app/ctrl_app_aecp.c): backed means that the restore reached a terminal state. A blank
+  //   store alone does not set fail. Stale means that a save failed and the changes have yet to be saved.
   input  wire                    i_pp_restore_busy,   //! it runs
-  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore
-  input  wire                    i_pp_restore_fail,   //! it failed, or there was no valid image to read
-  input  wire                    i_pp_nvm_backed,     //! the firmware that writes the saved state to flash is there and answers in time
+  input  wire                    i_pp_restore_done,   //! it ended, also when there was nothing to restore; after a closed restore, in split mode only
+  input  wire                    i_pp_restore_fail,   //! it failed; with the hardware backend also when there was no valid image to read
+  input  wire                    i_pp_nvm_backed,     //! PP_STAT[6]: a writer is there, as the placement reports it (above)
   input  wire                    i_pp_nvm_blank,      //! no record was found
   input  wire                    i_pp_restore_closed, //! PP_STAT[16]: given up; the entity stays off until a reset
   input  wire                    i_pp_restore_rb,     //! PP_STAT[17]: rolled back to the defaults
@@ -414,7 +418,7 @@ module milan_csr #(
   // Is the state saved? Yes, when backed is 1 and dirty, stale and pend are 0
   // (docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md section 6.1).
   input  wire                    i_pp_nvm_dirty,      //! PP_STAT[8]: the image in memory holds changes that the flash does not
-  input  wire                    i_pp_nvm_stale,      //! PP_STAT[9]: that firmware was lost; 0 again when it is back and nothing is dirty
+  input  wire                    i_pp_nvm_stale,      //! PP_STAT[9]: a loss or a failed save is not made good yet (above)
   input  wire                    i_pp_nvm_img_valid,  //! PP_STAT[10]: the firmware has checked the image
   input  wire                    i_pp_nvm_pend,       //! PP_STAT[11]: an accepted change has not reached the image; 1 after reset until the image is loaded
   input  wire [3:0]              i_pp_nvm_verdict,    //! PP_STAT[15:12]
@@ -593,7 +597,7 @@ module milan_csr #(
   // registers of older firmware under a second address. A stream that does not exist reads 0 and ignores writes.
   localparam [ADDR_WIDTH-1:0] A_STRM_SEL     = 'h800; //! RW live: [3:0] idx, [8] dir (0=listener, 1=talker); [9] SRP row of listener stream 0, reads 0 (see strm_lsn0_r)
   localparam [ADDR_WIDTH-1:0] A_STRM_SNAP    = 'h804; //! W1S [0]: latch STATE, CNT0..9 and PDUS together; R [0] busy
-  localparam [ADDR_WIDTH-1:0] A_STRMW_CTRL   = 'h810; //! listener: [0] en, [2] route, [1] stays 0. Talker 0: [0] = AAF_CTRL[0]. Other talkers: [0] has no effect
+  localparam [ADDR_WIDTH-1:0] A_STRMW_CTRL   = 'h810; //! listener: [0] en, [2] route, [1] stays 0. Talker 0: [0] = AAF_CTRL[0]. Other talkers: [0] reads back but does not enable transmission
   localparam [ADDR_WIDTH-1:0] A_STRMW_SID_LO = 'h814; //! stream_id, to write. A read gives {MAC, 0} for talker 0, whatever was written, and 0 for the others
   localparam [ADDR_WIDTH-1:0] A_STRMW_SID_HI = 'h818;
   localparam [ADDR_WIDTH-1:0] A_STRMW_DMAC_LO= 'h81C; //! stream DMAC (talker idx0 = AAF_DMLO/HI alias)

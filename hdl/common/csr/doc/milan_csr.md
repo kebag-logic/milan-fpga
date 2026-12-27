@@ -101,13 +101,13 @@ A 0 can mean "nothing happened" or "nobody counted". Software must be able to te
 
 ## The Ethernet guard
 
-While `ETH_GUARD` is closed, which it is after a reset, a write to `PHY_RESET` does nothing, and a write to `LINK_CTRL` clears bit 1, the MAC reset.
+While `ETH_GUARD` is closed, which it is after a reset, a write to `PHY_RESET` does nothing, and a write to `LINK_CTRL` clears bit 1, the manual request for a MAC reset.
 The hardware's own link guard is not affected.
 
 It does not protect against everything:
 
-- A MAC reset that was set while the guard was open lasts until the next write of `LINK_CTRL`.
-- `LINK_CTRL[3]`, a test bit, still makes the link guard reset the MAC.
+- After the request is cleared, the link guard can keep the reset asserted while the clocks settle.
+- `LINK_CTRL[3]`, a test bit, can trigger a reset by simulating the loss of a clock.
 - A talker still stops when `AAF_CTRL[0]` is written to 0.
 
 The state also leaves on `o_eth_guard`, for the SoC's own reset of the PHY. The SoC does not use it yet (#797).
@@ -139,7 +139,7 @@ The state also leaves on `o_eth_guard`, for the SoC's own reset of the PHY. The 
 
 1. Describe it in `scripts/register_descriptions.json` and write the reference again: `python3 scripts/gen_register_reference.py --write`.
 2. Raise the rows of `milan_csr.sv` and `milan_datapath.sv` in `scripts/hdl_size.budget`, and give the reason there. Both files and `register_write` are at their limits, so one more line is refused without it.
-3. Extend [the bench](../../../../tb/verilator/csr/README.md). Its two lockstep legs compare the block with a frozen copy, and today they refuse every new address and port (#1195).
+3. Extend [the bench](../../../../tb/verilator/csr/README.md). Its two lockstep legs compare the block with a frozen copy. They refuse a changed port list, and every difference they observe (#1195).
 4. Add a line to [CHANGELOG.md](../../../../CHANGELOG.md). `VERSION` moves with a release, not with the register.
 
 ## Impact and check
