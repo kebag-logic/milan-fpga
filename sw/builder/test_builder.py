@@ -12943,8 +12943,7 @@ def test_baremetal_profile_contract() -> None:
         "commented A_ID address decoy")
     identity_default_comment_decoy = replace_once(
         csr_source,
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "      // A_ID[10:0]: csr_default = 32'h4D49_4C4E; "
         "inactive decoy\n"
         "      A_ID[0 +: 11]:      csr_default = 32'hDEAD_BEEF;",
@@ -12975,8 +12974,7 @@ def test_baremetal_profile_contract() -> None:
         csr_source,
         "    csr_default = 32'h0;\n"
         "    unique case (a)\n"
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "    csr_default = 32'h0;\n"
         "    if (1'b0)\n"
         "      case (a)\n"
@@ -21602,6 +21600,59 @@ def test_lwsrp_class_constants_match_rtl() -> None:
           "from, and no hdl/ieee8021q/srp tree was recreated")
 
 
+#: The code of KL_aaf_packetizer that fixes the length of a frame, each with one number in it
+_FRAME_CODE = {
+    "samples": r"localparam int unsigned SAMPLES_PER_FRAME_C = (\d+);",
+    "channels": r"localparam int unsigned MAX_CHANS_C = (\d+);",
+    "extra_beats": r"wire \[4:0\] ebeats_w = np_w \+ 5'd(\d+);",
+    "last_beat": r"localparam int unsigned\s+LAST_KEEP_C\s*= (\d+);",
+    "first_sample": r"fb\[(\d+)\+j\*8\+0\]=buf_l_r\[j\]\[23:16\];",
+    "last_sample": r"fb\[(\d+)\+j\*8\+7\]=8'h00;",
+}
+
+
+def _aaf_frame_octets(text: str) -> dict[int, int]:
+    """{channels: octets of a frame} as the packetizer's code sends it; its comments are not read.
+
+    A frame has np_w pairs of 8 octets each, so it is np_w + extra_beats beats long, with last_beat octets in the last
+    one. The samples must end where the frame ends."""
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
+    n = {name: _sv_int(code, pat, f"packetizer, {name}") for name, pat in _FRAME_CODE.items()}
+    assert n["first_sample"] == n["last_sample"], "KL_aaf_packetizer: a pair's octets start at two places"
+    octets = {}
+    for channels in range(2, n["channels"] + 1, 2):
+        pairs = n["samples"] * channels // 2
+        octets[channels] = 8 * (pairs + n["extra_beats"] - 1) + n["last_beat"]
+        assert octets[channels] == n["first_sample"] + 8 * pairs, \
+            f"KL_aaf_packetizer, {channels} channels: the samples do not end with the frame"
+    return octets
+
+
+def _check_aaf_frame(text: str) -> None:
+    """The packetizer sends the frame that the builder reserves for, at every number of channels it can send."""
+    for channels, octets in _aaf_frame_octets(text).items():
+        reserved = eb.srp_frame_geometry(channels, 48000, 8000)["l2_frame_bytes"]
+        assert octets == reserved, \
+            f"KL_aaf_packetizer sends {octets} octets with {channels} channels, the builder reserves {reserved}"
+
+
+def _aaf_frame_controls(text: str) -> int:
+    """Planted lengths that _check_aaf_frame must refuse; the last keeps the right number in a comment only."""
+    beats, header = "ebeats_w = np_w + 5'd6;", "fb[42+j*8+"
+    apart = "samples do not end with the frame"
+    longer = text.replace(header, "fb[50+j*8+").replace(beats, "ebeats_w = np_w + 5'd7;")
+    cases = (("a beat too many", beats, "ebeats_w = np_w + 5'd7;", apart),
+             ("four octets in the last beat", "LAST_KEEP_C   = 2;", "LAST_KEEP_C   = 4;", apart),
+             ("samples that start late", header, "fb[46+j*8+", apart),
+             ("seven samples", "SAMPLES_PER_FRAME_C = 6;", "SAMPLES_PER_FRAME_C = 7;", "the builder reserves"),
+             ("the right number in a comment", beats, "ebeats_w = np_w + 5'd7; // " + beats, apart))
+    for label, old, new, reason in cases:
+        assert old in text, f"gate 18c control {label}: nothing to plant in"
+        _expect_red(label, lambda new=text.replace(old, new): _check_aaf_frame(new), reason, gate="gate 18c")
+    _expect_red("a header of 50 octets", lambda: _check_aaf_frame(longer), "the builder reserves", gate="gate 18c")
+    return len(cases) + 1
+
+
 def _lwsrp_rtl_anchors():
     """Gate 18c's RTL half: the frame geometry against KL_aaf_packetizer
     and the datapath's surviving SRP row-map localparams.  Returns the
@@ -21610,10 +21661,10 @@ def _lwsrp_rtl_anchors():
     spf = _sv_int(pk, r"SAMPLES_PER_FRAME_C\s*=\s*(\d+);", "packetizer")
     geo = eb.srp_frame_geometry(2, 48000, 8000)
     assert geo["samples_per_frame"] == spf
-    # the packetizer's own documented identity: frame = 42 + 24*C bytes, and
-    # C = 2 is the golden 90-byte shape its byte-compare gate pins
-    assert "42 + 24*C bytes" in pk and "90-byte shape" in pk, \
-        "KL_aaf_packetizer no longer states the 42 + 24*C frame identity"
+    _check_aaf_frame(pk)
+    planted = _aaf_frame_controls(pk)
+    print("  [gate 18c] KL_aaf_packetizer's code sends the frame that the builder reserves for, at every number of "
+          f"channels; {planted}/{planted} planted lengths refused")
     for c in range(1, 33):
         g = eb.srp_frame_geometry(c, 48000, 8000)
         assert g["l2_frame_bytes"] == 42 + 24 * c, f"C={c}: {g}"
