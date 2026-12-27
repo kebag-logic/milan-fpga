@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 217 |
+| current | 220 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **254** |
+| **total** | **257** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 30 | 29 | 1 | 0 | 0 | 0 |
+| design | 33 | 32 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 113 | 113 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
@@ -99,7 +99,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (20)
+- [docs/design](#docsdesign) (23)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -166,10 +166,12 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [docs/design/AREA_BUDGET.md](design/AREA_BUDGET.md) | maintainer | Area budget | `syn/ooc`, `syn/yosys`, `configs/generated` | current | no recorded contradiction | area lane | design |
 | [docs/design/CSR_REGISTER_NOTES.md](design/CSR_REGISTER_NOTES.md) | maintainer | CSR register design notes | `hdl/milan`, `configs`, `tb/verilator/milan_dp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/DATAPATH_FACE.md](design/DATAPATH_FACE.md) | maintainer | The datapath's face: its options and its ports | `scripts`, `sw/litex`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | design |
 | [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
+| [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/MAAP_FABRIC.md](design/MAAP_FABRIC.md) | maintainer | MAAP in fabric - design + reference contract (task #18) | `hdl/ieee1722/maap`, `hdl/milan`, `tb/verilator/maap`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `sw/mailbox`, `hdl/milan/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_AREA_PLAN.md](design/MARK_II_AREA_PLAN.md) | maintainer | Mark II area plan | `syn/ooc`, `sw/litex`, `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
@@ -182,6 +184,7 @@ Areas follow the directory tree.
 | [docs/design/SAVED_STATE_MATERIALIZATION.md](design/SAVED_STATE_MATERIALIZATION.md) | maintainer | Saved-state materialization: who writes the non-binding records, and how they come back | `hdl`, `tb`, `protocol-processor`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | design |
 | [docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md](design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md) | maintainer | Saved-state snapshot ownership and acknowledgement identity | `hdl/milan`, `sw/firmware/milan_baremetal`, `tb/verilator/nvm_cosim` | current | no recorded contradiction | area lane | design |
 | [docs/design/SPLIT_CONTROL_MEMORY.md](design/SPLIT_CONTROL_MEMORY.md) | firmware developer | Split placement control memory | `tb/verilator/ctrl_service_budget`, `sw/firmware/ctrl`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/TALKER_PATH.md](design/TALKER_PATH.md) | maintainer | The talker's stream path: channel map, sample banks and frames | `hdl/ieee1722/aaf`, `tb/verilator/capture_coherence`, `tb/verilator/chmap_capture`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/TIME_SYNC.md](design/TIME_SYNC.md) | maintainer | Time synchronization | `tb/verilator/capture_coherence`, `tb/verilator/ptp`, `scripts`, Milan v1.2, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/TRACE_LOGGING.md](design/TRACE_LOGGING.md) | firmware developer | Fault tracing: bare-metal DRAM ring and workstation bundles | `sw/trace` | current | no recorded contradiction | area lane | design |
 
@@ -345,7 +348,7 @@ Areas follow the directory tree.
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
-| [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `tb/verilator/ctrl_split_boot` | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/RUNNING_TESTS.md](testing/RUNNING_TESTS.md) | verification | Running the tests | `scripts`, `sw/litex`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/SIMULATION.md](testing/SIMULATION.md) | verification | Simulation - how the Milan design is simulated and verified | `tb/verilator`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/TESTING.md](testing/TESTING.md) | verification | Testing & verification - the complete map | `scripts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | area lane | testing and CI |
@@ -366,13 +369,13 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [hdl/common/README-tests.md](../hdl/common/README-tests.md) | verification | `common/common` -- modules & test coverage | `hdl/common` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/common/csr/README-tests.md](../hdl/common/csr/README-tests.md) | verification | `common/csr` -- modules & test coverage | `hdl/common/csr` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
-| [hdl/common/csr/doc/milan_csr.md](../hdl/common/csr/doc/milan_csr.md) | maintainer | Entity: milan_csr | `hdl/common/csr`, `tb/verilator/csr`, `hdl/milan`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/common/csr/doc/milan_csr.md](../hdl/common/csr/doc/milan_csr.md) | maintainer | `milan_csr`: the registers | `hdl/common/csr`, `scripts`, `tb/verilator/csr`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/common/eth_event_counter/README-tests.md](../hdl/common/eth_event_counter/README-tests.md) | verification | `common/eth_event_counter` -- modules & test coverage | `hdl/common/eth_event_counter` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/ethernet_events.md](../hdl/common/eth_event_counter/doc/ethernet_events.md) | maintainer | Entity: ethernet_events | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/event_counter.md](../hdl/common/eth_event_counter/doc/event_counter.md) | maintainer | Entity: event_counter | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `hdl`, `configs` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-tests.md](../hdl/ieee1722/aaf/README-tests.md) | verification | `ieee1722/aaf` -- modules & test coverage | `hdl/ieee1722/aaf`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
-| [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, `tb/verilator/aaf_audio_loop`, `tb/verilator/avtp_rxmon`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md](../hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md) | maintainer | Entity: KL_i2s_playback | `hdl/ieee1722/aaf` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/TEST_RESULTS.md](../hdl/ieee1722/aaf/doc/TEST_RESULTS.md) | verification | AAF receive path - test results | `hdl/ieee1722/aaf`, `hdl/ieee1722/avtp`, `tb/verilator/aaf` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/audio_frontend_family.md](../hdl/ieee1722/aaf/doc/audio_frontend_family.md) | maintainer | Audio capture front-end family - interface contract | `hdl/ieee1722/aaf`, `sw/builder`, `tb/verilator/aes3` | current | no recorded contradiction | area lane | module READMEs |
@@ -556,8 +559,8 @@ That command still names its line.
 | D0-035 | [docs/integration/QSPI_FLASHBOOT.md](integration/QSPI_FLASHBOOT.md) | on page | The AEM copy goes through the BIOS's `copy_image_from_flash_to_ram`, so the | `sw/firmware/milan_baremetal/milan_baremetal.c` lines 1860-1892: `load_aem_image()` checks the `AEMI` magic, copies `MILAN_AEM_IMAGE_BYTES` with its own loop and then compares the CRC32 with the compiled-in `MILAN_AEM_IMAGE_CRC32`; nothing under `sw/` calls `copy_image_from_flash_to_ram` | Name `load_aem_image()` (`sw/firmware/milan_baremetal/milan_baremetal.c` lines 1860-1892) and its two rejection checks: a bad `AEMI` magic before the copy (lines 1869-1873) and a CRC32 mismatch after it (lines 1877-1883). State that `MILAN_AEM_IMAGE_BYTES` only bounds the copy and the CRC (lines 1874-1878), and that no length is compared or rejected. Keep the consequence: a failed check leaves the entity disabled (lines 1913 and 1915, `entity_advertise()` takes the verdict). |
 | D0-036 | [docs/integration/QSPI_FLASHBOOT.md](integration/QSPI_FLASHBOOT.md) | on page | reachable with the standard quad read (`READ_1_1_4`, 0x6B). `mode="4x"` drives all four DQ, | `sw/litex/milan_soc.py` lines 3287-3302: the AX7101 uses `N25Q128A13(SpiCodes.READ_1_1_1_FAST)` with `add_spi_flash(mode="1x", clk_freq=int(12.5e6))`, because the quad read CRC-failed non-deterministically on silicon (2026-07-08); line 3309 skips the BIOS frequency calibration | State the single-lane fast read (0x0B, 1-1-1) at the 12.5 MHz request with `SPIFLASH_SKIP_FREQ_INIT`, and why the quad read was dropped. |
 | D0-037 | [docs/integration/QSPI_FLASHBOOT.md](integration/QSPI_FLASHBOOT.md) | on page | `ax8x8` and `arty` differ from `ax7101` only in dataplane shape: | `sw/litex/build.sh` lines 382-399: `ax8x8` has never produced a bitstream, and `arty` is a retired DUT on another board (datapath 50 MHz, sys 83.333 MHz); `sw/litex/milan_soc.py` lines 3282-3288 give the Arty an S25FL128S on `READ_1_1_1` | Say that the named configs share the {bitstream, AEM} manifest, that `ax8x8` differs in dataplane shape and has not been built, and that `arty` is a retired DUT on another board. |
-| D0-028 | [docs/reference/EGRESS_QUEUE_MAP.md](reference/EGRESS_QUEUE_MAP.md) | on page | \| q3 \| gPTP classification target \| disabled \| | `hdl/common/ethernet_packet_pkg.sv` lines 220-221: `GPTP_CLASS = 3'd2` (q2) and `SRB_CLASS = 3'd3` (q3); the reset `CLS_TCQ` word `0x004898C0` (`hdl/common/csr/milan_csr.sv` line 2008) maps TC2 to q3, and the page's own slope table (lines 56-57) agrees | Swap the two rows: q3 is class B (disabled until configured) and q2 is the gPTP classification target (disabled). |
-| D0-019 | [docs/reference/FR_NFR.md](reference/FR_NFR.md) | on page | \| **FR-QOS-01..03** \| **MET** \| Classifier + CBS untouched; | `docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8 and `hdl/common/csr/milan_csr.sv` lines 1996-2000 (CAP.CBS = 0): since VERSION 0x0056 `milan_datapath` instantiates no classifier or shaper; the same page says so at lines 50 and 228-230 | Mark FR-QOS-01 and FR-QOS-02 not met in the product (the blocks exist and are verified, but are not instantiated), and keep FR-QOS-03 as the processor's admission ceiling. |
+| D0-028 | [docs/reference/EGRESS_QUEUE_MAP.md](reference/EGRESS_QUEUE_MAP.md) | on page | \| q3 \| gPTP classification target \| disabled \| | `hdl/common/ethernet_packet_pkg.sv` lines 220-221: `GPTP_CLASS = 3'd2` (q2) and `SRB_CLASS = 3'd3` (q3); the reset `CLS_TCQ` word `0x004898C0` (`csr_default` in `hdl/common/csr/milan_csr.sv`) maps TC2 to q3, and the page's own slope table (lines 56-57) agrees | Swap the two rows: q3 is class B (disabled until configured) and q2 is the gPTP classification target (disabled). |
+| D0-019 | [docs/reference/FR_NFR.md](reference/FR_NFR.md) | on page | \| **FR-QOS-01..03** \| **MET** \| Classifier + CBS untouched; | `docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8 and `csr_default` in `hdl/common/csr/milan_csr.sv` (CAP.CBS = 0): since VERSION 0x0056 `milan_datapath` instantiates no classifier or shaper; the same page says so at lines 50 and 228-230 | Mark FR-QOS-01 and FR-QOS-02 not met in the product (the blocks exist and are verified, but are not instantiated), and keep FR-QOS-03 as the processor's admission ceiling. |
 | D0-020 | [docs/reference/FR_NFR.md](reference/FR_NFR.md) | on page | 802.1Q / 802.1Qav *(already in HW)* | Same as D0-019: the classifier and CBS are not instantiated in the shipping datapath | Drop the already-in-HW marker, or say the blocks are verified but not instantiated. |
 | D0-021 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 8.6.8.1 \| strict priority (non-CBS queues) \| fabric \| implemented | `docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8: `milan_datapath` does not instantiate the shaper since 0x0056; the page describes the shipping image (line 3) | Mark the row as verified RTL that is not instantiated in the shipping image. |
 | D0-022 | [docs/reference/MILAN_COMPLIANCE_MATRIX.md](reference/MILAN_COMPLIANCE_MATRIX.md) | on page | \| 8.6.8.2 \| credit-based shaper: idleSlope/sendSlope, transmitAllowed | Same as D0-021 | Mark the row as verified RTL that is not instantiated in the shipping image. |

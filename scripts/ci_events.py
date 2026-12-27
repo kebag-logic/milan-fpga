@@ -740,10 +740,11 @@ BUILDER_SUBMODULES = (
     "protocol-processor",
     "gptp-processor",
 )
-#: per workflow: docs-check also reads lwSRP, in the plant placement gate (#1202)
-BUILDER_COMMANDS = {
-    path: "git submodule update --init " + " ".join((*BUILDER_SUBMODULES, *more))
-    for path, more in ((DOCS, ("third_party/lwSRP",)), (ELABORATE, ()))}
+BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
+#: Each builder job's own fetch. docs-check's plant placement gate reads lwSRP (#1202); the elaborate job's LiteX
+#: workers also link the control firmware (#1171).
+BUILDER_COMMANDS = {DOCS: BUILDER_COMMAND + " third_party/lwSRP",
+                    ELABORATE: BUILDER_COMMAND + " third_party/lwSRP third_party/tsn-c-stack"}
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
 SCALA_CACHE_PATHS = "~/.cache/milan-sbt\n"
@@ -1370,6 +1371,8 @@ CARRIER_STEP_LISTS = {
          "if": BUILDER_IF,
          "run": ENV_FILE_WRITERS[(ELABORATE, "elaborate",
                                   "Put Verilator on PATH and prove the version")]},
+        {"name": "Install the control firmware's runtime packages", "if": BUILDER_IF,
+         "run": ('python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt',)},
         {"name": "Standalone LiteX simulation aggregate", "if": BUILDER_IF,
          "run": (
              'scripts/run_litex_sims.sh --selftest',
@@ -7248,6 +7251,9 @@ def _elaborate_arms() -> list[Arm]:
         ("elaborate builder omits gptp-processor",
          _m_builder_drop_submodule(ELABORATE, "elaborate", "gptp-processor"),
          "must initialize `gptp-processor`"),
+        ("elaborate builder omits lwSRP",
+         _m_builder_drop_submodule(ELABORATE, "elaborate", "third_party/lwSRP"),
+         "builder checkout must be exactly"),
         ("elaborate builder initializes submodules before repository checkout",
          _m_builder_checkout_before_repo(ELABORATE, "elaborate"),
          "must check out the repository before"),
@@ -7840,7 +7846,7 @@ def _private_interpreter_arms() -> list[Arm]:
     return [
         ("#748 elaborate job-private environment removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "litex-venv")),
-         "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#748 elaborate job-private environment after the LiteX install",
          _m_swap_steps(ELABORATE, "elaborate", 5, 7),
          "job `elaborate` step 6 must be the step named `Put a job-private Python environment on PATH`"),
@@ -7873,7 +7879,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `wire-accountability` must carry exactly 3 steps"),
         ("#295 elaborate inserted third-party action breaks the sequence",
          _m_insert_step(ELABORATE, "elaborate", {"uses": "attacker/action@v1"}),
-         "job `elaborate` must carry exactly 22 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
          "job `docs-check` must carry exactly 57 steps"),
@@ -7885,7 +7891,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check-no-git` must carry exactly 2 steps"),
         ("#295 elaborate inserted step of benign content",
          _m_insert_step(ELABORATE, "elaborate", {"name": "tidy", "run": "true"}),
-         "job `elaborate` must carry exactly 22 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
@@ -7895,7 +7901,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check` must carry exactly 57 steps, in the recorded order (found 56)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
-         "job `elaborate` must carry exactly 22 steps, in the recorded order (found 21)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#295 docs-check recognised steps swapped",
          _m_swap_steps(DOCS, "docs-check", 44, 45),
          "job `docs-check` step 46 must be the step named `Archive integrity gate`"),
@@ -8495,7 +8501,7 @@ def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
     for path, jid, count in ((DOCS, "docs-check", 57),
-                             (ELABORATE, "elaborate", 22),
+                             (ELABORATE, "elaborate", 23),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))

@@ -187,6 +187,7 @@ def run(shape: int, variant: str, work: Path, verilator: str, output_condition: 
               "-GTALKER_WIRE_CHANS_P=8", "-GAUDIO_IF_MASTER_P=1",
               f"-GAUDIO_IF_SLOTS_P={slots}",
               f"-GAUDIO_IF_CLK_HZ_P={24576000 if shape == 1 else 98304000}",
+              f"-GAUDIO_MMCM_DIV_P={43 if shape == 1 else 44}",
               "-GI2SPB_P=0", "-GLPF_P=0", "-CFLAGS",
               f"-DNSTREAMS_TB={shape} -DTDM_SLOTS_TB={slots} -DMS_CYC_TB=1000 -DSTREAM_COUNTERS_TB=1 "
               f"-DCOUNTERS_FRAMES_ONLY_TB={int(output_condition == 'frames-only')}",

@@ -519,8 +519,8 @@ MUTATIONS = [
 MUTATIONS += SEAM_ROWS
 
 #: the backend's starved-write expiry in S_WTAKE, the text the drain rows plant
-WTAKE_EXPIRY = ("          end else if (wstarve_exp_w) begin\n"
-                "            st_r <= S_ERR;\n"
+WTAKE_EXPIRY = ("          end else if (starve_expired_w) begin\n"
+                "            state_r <= S_ERR;\n"
                 "          end\n"
                 "        end\n"
                 "        S_WREQ: begin\n")
@@ -532,28 +532,29 @@ WDONE_END = ("          end\n"
              "        S_WDISCARD: begin\n")
 DRAIN_ROWS = [
     ("drain", "a starved write is never ended: the backend holds the device face until reset",
-     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("          end else if (wstarve_exp_w) begin\n"
-                                          "            st_r <= S_ERR;\n", ""))],
+     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("          end else if (starve_expired_w) begin\n"
+                                          "            state_r <= S_ERR;\n", ""))],
      "[DRAIN] the starved write ends: the backend ended the write with one err", "backend"),
     ("drain", "the starve bound runs while the memory owes a beat, and ends that wait",
-     [("  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)) && !dev_wvalid_i;\n",
-       "  assign wstarving_w   = ((st_r == S_WTAKE) || (st_r == S_WDISCARD)\n"
-       "                       || (st_r == S_WREQ) || (st_r == S_WDONE)) && !dev_wvalid_i;\n"),
-      (WDONE_END, "          end else if (wstarve_exp_w) begin\n"
-                  "            st_r <= S_ERR;\n" + WDONE_END)],
+     [("  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;\n",
+       "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)\n"
+       "                           || (state_r == S_WREQ) || (state_r == S_WDONE)) && !dev_wvalid_i;\n"),
+      (WDONE_END, "          end else if (starve_expired_w) begin\n"
+                  "            state_r <= S_ERR;\n" + WDONE_END)],
      "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
     ("drain", "a starved write ends with done, closing its half record",
      [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],
      "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
      "the second attempt's done", "backend"),
     ("drain", "a starved write's err closes its record, so a capture could copy the half record",
-     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
-       "  assign rec_close_w = (done_r || err_r) & was_write_r & op_mut_r & op_full_r;\n")],
+     [("  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r;\n",
+       "  assign rec_completed_w = (done_r || err_r) & op_is_write_r & op_mutates_r & op_whole_write_r;\n")],
      "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
      "the second attempt's done", "backend"),
     ("drain", "the input map record's whole-record WRITE leaves it open",
-     [("  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r;\n",
-       "  assign rec_close_w = done_r & was_write_r & op_mut_r & op_full_r & (op_region_r != 8'h60);\n")],
+     [("  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r;\n",
+       "  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r "
+       "& (op_region_r != 8'h60);\n")],
      "[DRAIN] the starved write ends: the second attempt's done closed the record", "backend"),
     ("drain", "the processor gets a second done for each command on a name record",
      [(PP_DONE, "  logic pp_last_done;\n"
@@ -603,21 +604,21 @@ DRAIN_ROWS = [
      "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the second attempt's "
      "done, and after it with the record written but not committed"),
     ("drain", "the alarm does not revoke nvm_backed",
-     [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
-       "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w;\n")],
+     [("  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
+       "  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w;\n")],
      "[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock", "backend"),
     ("drain", "the reboot controller sees no dirty record while a capture holds it",
      [("  assign nvm_dirty_o   = dirty_img_w;\n", "  assign nvm_dirty_o   = dirty_live_r;\n")],
      "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement "
      "that quotes the capture, which the backend accepted", "backend"),
     ("drain", "the alarm revokes nvm_backed only on a heartbeat",
-     [("  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | alarm_i;\n",
-       "  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | (alarm_i & hb_kick_w);\n")],
+     [("  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
+       "  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | (alarm_i & heartbeat_w);\n")],
      "[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next "
      "heartbeat, and the record stays pending", "backend"),
     ("drain", "a running commit attests its capture, the firmware's attestation does not",
-     [("                   : close_w ? 1'b0 : att_ok_w ? 1'b1 : cap_att_r;\n",
-       "                   : close_w ? 1'b0 : commit_busy_r ? 1'b1 : cap_att_r;\n")],
+     [("                      : cap_close_w ? 1'b0 : attest_ok_w ? 1'b1 : cap_attested_r;\n",
+       "                      : cap_close_w ? 1'b0 : commit_busy_r ? 1'b1 : cap_attested_r;\n")],
      "[DRAIN] a REBOOT during the starved write: the capture attested and the record dirty before the "
      "firmware starts the flash write", "backend"),
 ]

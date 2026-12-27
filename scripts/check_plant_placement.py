@@ -277,15 +277,14 @@ RUN_BY_SUITE = frozenset((
     "avtp_rxmon/depkt_mutants.py", "avtp_rxmon/fanout_mutants.py", "avtp_rxmon/format_mutants.py",
     "avtp_rxmon/lockstep_mutants.py", "capture_coherence/mutants.py", "chi/mutants.py",
     "chmap_capture/lockstep_mutants.py", "counter_query/mutants.py", "crf_rx/mutants.py", "csr/lock_mutants.py",
-    "csr_page/plants.py", "ctr_change_arb/mutants.py", "ctrl_service_budget/egress_bound.py",
-    "fw_service_budget/build.py", "fw_service_budget/run.py", "gptp_plane/link_delay.py", "gptp_plane/phc_step.py",
-    "gptp_shadow/mutants.py", "gptp_shadow/test_mutant_lifecycle.py", "gptp_tables/mutants.py",
-    "gptp_txts/mutants.py", "maap/mutants.py", "map_query/mutants.py", "map_records/mutants.py",
-    "mbx/dma_mutants.py", "milan_dp/render_mutants.py", "milan_dp/split_cdc_check.py",
-    "milan_dp_mclk/mclk_mutants.py", "nvm_backend/mutate.py", "nvm_cosim/mutate.py", "nvm_cosim/run_cases.py",
-    "ptp_ts/sva_campaign.py", "reboot_ctrl/mutants.py", "render_queue/mutants.py", "rx_filter/binding_mutant.py",
-    "stream_query/mutants.py", "tcam/mutants.py", "tkdiag/mcr_mutants.py",
-    "tsn_fuzz/test_grade_tx.py",
+    "csr_page/plants.py", "ctr_change_arb/mutants.py", "fw_service_budget/build.py", "fw_service_budget/run.py",
+    "gptp_plane/link_delay.py", "gptp_plane/phc_step.py", "gptp_shadow/mutants.py",
+    "gptp_shadow/test_mutant_lifecycle.py", "gptp_tables/mutants.py", "gptp_txts/mutants.py", "maap/mutants.py",
+    "map_query/mutants.py", "map_records/mutants.py", "mbx/dma_mutants.py", "milan_dp/render_mutants.py",
+    "milan_dp/split_cdc_check.py", "milan_dp_mclk/mclk_mutants.py", "mmcm_servo_autorepair/division_plants.py",
+    "nvm_backend/mutate.py", "nvm_cosim/mutate.py", "nvm_cosim/run_cases.py", "ptp_ts/sva_campaign.py",
+    "reboot_ctrl/mutants.py", "render_queue/mutants.py", "rx_filter/binding_mutant.py", "stream_query/mutants.py",
+    "tcam/mutants.py", "tkdiag/mcr_mutants.py", "tsn_fuzz/test_grade_tx.py",
 ))
 
 #: scripts this gate does not read themselves, by the reason
@@ -362,7 +361,8 @@ def plants_text(script: Path) -> bool:
     """Whether a script is named after its plants, has a module-level name with PLANT or MUTA in it, or replaces
     text and speaks of a plant or a mutant.
 
-    It misses a script that plants without any of these words, and `sed` in a Makefile or a shell script."""
+    It misses a script that plants without any of these words, one that speaks of a plant and makes it by
+    `re.sub` or a patched function alone, and `sed` in a Makefile or a shell script."""
     if re.search("mutant|plant", script.name):
         return True
     text = read_source(script)
@@ -417,7 +417,7 @@ def findings(show: bool) -> list[str]:
 
 
 def _broken_sources() -> list[str]:
-    """Every text that a plant replaces must be refused when it is gone and when it stands twice."""
+    """Every text of the plants this gate places itself must be refused when it is gone and when it stands twice."""
     escaped = []
     for campaign in CAMPAIGNS:
         for plant in campaign.plants(load(BENCHES / campaign.script)) if campaign.plants else ():
@@ -497,7 +497,7 @@ def selftest() -> int:
     failures = [what for what, held in cases if not held] + _broken_sources()
     for failure in failures:
         print(f"SELFTEST FAIL {failure}")
-    print(f"check_plant_placement self-test: {len(cases)} cases and every plant's text removed and doubled, "
+    print(f"check_plant_placement self-test: {len(cases)} cases and every text placed here removed and doubled, "
           f"{len(failures)} failure(s)")
     return 1 if failures else 0
 

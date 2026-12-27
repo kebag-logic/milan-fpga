@@ -51,9 +51,9 @@ MUTATIONS = [
      "[CF2] the first in-format PDU is accepted"),
     ("an unbind's walk writes over the format: the unlock's MON_STATE write lands in FMT_HI",
      "            eng_waddr_w = laddr(ev_s_r, W_MONST_C);\n"
-     "            eng_wdata_w = ram_q_r & ~32'h0000_1000;   // clear media_locked",
+     "            eng_wdata_w = ram_q_r & ~32'h0000_1000;",
      "            eng_waddr_w = laddr(ev_s_r, W_FMT_HI_C);\n"
-     "            eng_wdata_w = ram_q_r & ~32'h0000_1000;   // clear media_locked",
+     "            eng_wdata_w = ram_q_r & ~32'h0000_1000;",
      "[CF5] the rebound input's first PDU is accepted"),
 ]
 
