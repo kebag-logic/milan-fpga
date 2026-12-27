@@ -54,7 +54,8 @@ module KL_pp_shadow #(
     parameter int unsigned DESC_NAME_ENTRIES_P = 32,
     parameter int unsigned DESC_MEM_TMO_CYC_P  = 4096,
     //! ---- buffer for AECP responses in main memory ----
-    //! The processor writes here, so nothing else may use the region, nor may it overlap the entity model
+    //! The processor writes here, 16 + DESC_LINE_BYTES_P bytes at most. Nothing else may use the region, nor may it
+    //! overlap the entity model
     parameter logic [31:0] RESP_BASE_P         = 32'h2010_0000,
     //! ---- saved records of each kind, as the generated shape header counts them ----
     //! channel maps per STREAM_PORT, rates per AUDIO_UNIT, clock records per CLOCK_DOMAIN. The defaults are the 8x8
@@ -235,10 +236,9 @@ module KL_pp_shadow #(
 
     //! ---- buffer for AECP responses in main memory: one read and one write at a time ----
     //! - resp_mem_rsp_ready_o can be 0: hold the word until it is taken.
-    //! - A write is one word of 8 bytes; byte n of it is [63-8n -: 8] and has strobe n. A byte with strobe 0 stays as
-    //!   it is.
-    //! - resp_mem_wr_done_i is a pulse, in the cycle of resp_mem_wr_ready_i or later. The next write waits for it.
-    //! - A read accepted after the pulse has to see the written bytes.
+    //! - A write is one word. Its first byte is [63:56] and has strobe 0; a byte without its strobe stays as it is.
+    //! - resp_mem_wr_done_i is a pulse, together with resp_mem_wr_ready_i or later. The next write waits for it.
+    //! - A read accepted after the pulse has to see what was written.
     output logic                       resp_mem_req_valid_o,
     input  wire                        resp_mem_req_ready_i,
     output logic [31:0]                resp_mem_req_addr_o,
