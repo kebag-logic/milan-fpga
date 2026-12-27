@@ -100,10 +100,11 @@ An AXI4-Lite master BFM (`sim_main.cpp`) exercises the register map
   is compared as before. A new port without a line is refused when the top is
   generated. So is a line for a name the block does not have. A line that does not
   differ in the run fails `intended-differences`; a new port cannot be judged so,
-  because the copy has none to compare it with.
+  because the copy has none to compare it with. Both legs read this one list, so a line
+  must differ in both; a word that differs in one configuration only does not fit yet.
   `lock_mutants.py` adds a register to a copy of the block to show it: with its
   two lines the leg passes, and without the address line it fails. Two defects beside
-  that register are still found: its write also changes `SCRATCH`, and its reset value
+  that register are still found: its write also changes `PHY_RESET`, and its reset value
   also stands at the next word.
 
 The AXI slave uses the combinational-ready, single-outstanding pattern, so a
