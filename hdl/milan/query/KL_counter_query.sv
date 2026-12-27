@@ -2,36 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_counter_query: the GET_COUNTERS answer face of milan_datapath.
+// KL_counter_query: answers the processor's GET_COUNTERS reads, one 32-bit word at a time.
 //
-// The processor asks for one quadlet at a time: a descriptor {type, index}
-// and a word, 0..31 for the counters_block quadlet at block byte 4*n and 32
-// for the counters_valid mask. This block registers that selector, picks
-// the quadlet from the counters the datapath keeps, and registers the
-// answer. It answers STREAM_INPUT (the AAF inputs through the stream
-// monitor's read port, then the CRF input), STREAM_OUTPUT, AVB_INTERFACE 0
-// and CLOCK_DOMAIN 0. Anything else is zero data under an empty mask.
+// The processor gives a descriptor {type, index} and a word: 0 to 31 is the counter at byte 4*n of the counters_block,
+// 32 is counters_valid, the mask of the counters that exist. The counters are kept elsewhere; this module picks one.
+// A descriptor it does not know gets zero and an empty mask.
 //
-// Clock and reset: axis_clk; axis_resetn, asynchronous, active low, clears
-// the selector copy, the two serve flags and the answer register.
-// Latency: a new selector held with the request is taken on the fourth
-// clock. It registers on the first edge; the answer, computed from that
-// copy, and the first serve flag register on the second; the second flag
-// on the third. Wait is then low while the live selector equals the copy,
-// and a selector change raises it on the clock the change appears. A repeat
-// of the copied selector, after a clock without a request, finds its answer
-// ready and is taken on the third clock.
-// Stores: the selector copy, the two serve flags and the answer register,
-// owned here only. The counters it reads stay in the datapath.
-//
-// The parameters are the top's numbers and the ports the top's nets, each
-// under the top's name, so the moved text reads unchanged. Two outputs
-// differ: the moved text declares ctrq_index_r and mon_diag_col_w itself,
-// so they leave through ctrq_index_o and mon_diag_col_o. N_STREAMS is the
-// AAF inputs, ACMP_SINKS_C the inputs with the CRF input, CRF_SNK_IDX_C
-// the CRF input's index and ACMP_SRC_C the outputs. None has a default, so
-// an instance must name every one. The descriptor types are KL_query_pkg's.
-// The page is doc/KL_counter_query.md.
+// Timing: a new request is answered by its fourth clock. pp_ctr_wait_w is high until the answer is there.
+// The ports have the names of milan_datapath's nets. How it works: doc/KL_counter_query.md.
 module KL_counter_query #(
   parameter int N_STREAMS,
   parameter int ACMP_SRC_C,
@@ -75,10 +53,8 @@ module KL_counter_query #(
 );
   import KL_query_pkg::*;
 
-  //! ELABORATION GUARDS. The CRF input is the row after the AAF inputs, so
-  //! a shape has N_STREAMS input rows, or one more. N_STREAMS is the larger
-  //! of the listener and talker counts: a shape with fewer listeners than
-  //! talkers breaks this, and its CRF input would answer no counters.
+  //! The CRF input is the row after the AAF inputs, so there are N_STREAMS rows or one more. N_STREAMS is the larger of
+  //! the listener and talker counts: with fewer listeners than talkers the CRF input would answer no counters.
   //! One format string each: $error takes every later argument as a value.
   if (ACMP_SINKS_C != N_STREAMS && ACMP_SINKS_C != N_STREAMS + 1) begin : gen_guard_sink_rows
     $error("KL_counter_query: ACMP_SINKS_C=%0d is neither N_STREAMS (%0d) nor N_STREAMS+1, so the CRF input is not the row after the AAF inputs.",
@@ -89,69 +65,17 @@ module KL_counter_query #(
            CRF_SNK_IDX_C, N_STREAMS, ACMP_SINKS_C);
   end
 
-  // ------------------------------------------------------------------------
-  //  GET_COUNTERS (1722.1-2021 7.4.42, Milan v1.2 5.4.2.25 / Table 5.16)
-  // ------------------------------------------------------------------------
-  //! The processor parses the command and lays out the response; THIS file
-  //! says what the numbers mean, because the events Table 5.6 counts happen
-  //! here. One quadlet is asked for at a time on ctr_word_o: 0..31 is the
-  //! Table 7-157 counters_block quadlet at block byte 4*n, and 32 is the
-  //! counters_valid mask itself.
-  //!
-  //! TWO ORDERS, AND THEY DIFFER. KL_avtp_rx_monitor_ctx publishes its twelve
-  //! tallies in its OWN order (its C_*_C localparams: ..., UF, LT, ET, FRX,
-  //! then TV, TNV last, because the tv pair was added after the rest). The
-  //! standard interleaves them: TIMESTAMP_VALID and TIMESTAMP_NOT_VALID sit
-  //! at offsets 24 and 28, BEFORE UNSUPPORTED_FORMAT at 32. The case below is
-  //! written in the standard's offset order with the monitor's own symbol
-  //! names on the right, so the two orderings are visible side by side rather
-  //! than fused into a transcribed table of numbers.
-  //!
-  //! MASK BIT == QUADLET INDEX. Table 7-156 numbers MEDIA_LOCKED bit #31 and
-  //! Table 7-157 puts it at offset 0; TIMESTAMP_VALID is bit #25 at offset
-  //! 24. So the table's bit # is 31 - n and its weight is 2^n, which makes
-  //! the counters_valid bit for quadlet n exactly bit n of a conventional
-  //! LSB-0 word. 0xFFF is quadlets 0..11 = every counter Table 7-157 defines
-  //! for a STREAM_INPUT before the reserved span at offset 48.
-  //!
-  //! ALL TWELVE, not the ten Milan makes mandatory. Milan v1.2 Table 5.6
-  //! does not require TIMESTAMP_VALID / TIMESTAMP_NOT_VALID (they are an IEEE
-  //! set Milan declines to compel, NOT a Milan addition), but this monitor
-  //! genuinely counts them per sink, and 7.4.42.2's bit means "this counter
-  //! exists and is valid". Claiming a counter we keep is honest; the failure
-  //! mode this face exists to avoid is the reverse - a mask of ones over a
-  //! block that never moves.
+  //! ---- STREAM_INPUT (1722.1-2021 7.4.42, Table 7-157; Milan 5.4.2.25, Table 5.16) ----
+  //! The columns of the stream monitor, in the monitor's own order. The case below has the standard's order.
   localparam int MON_ML_C  = 0, MON_MU_C  = 1, MON_SI_C = 2, MON_SM_C  = 3,
                  MON_MR_C  = 4, MON_TU_C  = 5, MON_UF_C = 6, MON_LT_C  = 7,
                  MON_ET_C  = 8, MON_FRX_C = 9, MON_TV_C = 10, MON_TNV_C = 11;
+  //! Bit n stands for word n; the standard counts its bits from the other end. The monitor also counts
+  //! TIMESTAMP_VALID and TIMESTAMP_NOT_VALID, which Milan does not ask for, so all twelve are claimed.
   localparam logic [31:0] CTR_VALID_SIN_C = 32'h0000_0FFF;
 
-  //! WHICH OBJECT WE ARE ALLOWED TO ANSWER FOR. There is no NO_SUCH_DESCRIPTOR
-  //! arm on this face - it carries data and a mask, nothing else - so an
-  //! index the monitor has no context for MUST come back as an empty mask
-  //! rather than as some other sink's numbers. aecp_diag_idx_w is only four
-  //! bits and KL_avtp_rx_monitor_ctx CLAMPS an out-of-range value to 0, so
-  //! feeding it ctr_desc_index_o unguarded would answer a GET_COUNTERS for
-  //! STREAM_INPUT 9 with sink 0's counters under a full mask: a wrong-object
-  //! answer, which is the same class of lie as an advertised zero. The guard
-  //! is the reason the index is qualified before it is narrowed.
-  //!
-  //! N_STREAMS is the monitor's N_LISTENERS_P. The CRF sink appended after the
-  //! AAF inputs has no monitor context, so this guard stops below it; its row
-  //! is KL_crf_rx's and is served by ctr_crf_w further down.
-  //! -------------------------------------------------------------------
-  //! REGISTERED ANSWER SERVER (USER 2026-08-15: pipeline the failing
-  //! endpoints). The v48 route failed at WNS -1.7 on ONE cone: the engine's
-  //! captured selectors left the processor, ran the answer muxes below
-  //! combinationally (the audio-map page scans and the Tables 5.9-5.12 flag
-  //! terms are over a nanosecond deep), and landed back in the engine's
-  //! gather register in the same cycle. The faces' OWN wait contract is the
-  //! cut: selectors register HERE, the deep mux computes from the REGISTERED
-  //! copy into a data register, and wait holds each beat until it is there:
-  //! the header's Latency paragraph counts the clocks. The engine's gather
-  //! beats are HOLD-tolerant by design (the integrator-hold checks in the
-  //! harnesses), and the per-beat cost is a few clocks against millisecond
-  //! commands.
+  //! The request is copied, the answer is picked from the copy and stored. Picking it from the live request within one
+  //! clock is too slow.
   wire  [31:0] ctr_ans_raw_w;
   logic [15:0] ctrq_type_r, ctrq_index_r;
   logic  [5:0] ctrq_word_r;
@@ -177,10 +101,10 @@ module KL_counter_query #(
   wire ctr_sin_w = (ctrq_type_r == DESC_STREAM_INPUT_C)
                 && (ctrq_index_r < 16'(N_STREAMS));
 
+  //! any other request reads sink 0 too; ctr_sin_w keeps that value out of the answer
   assign aecp_diag_idx_w = ctr_sin_w ? ctrq_index_r[3:0] : 4'd0;
 
-  //! The quadlet names a monitor COLUMN, and the monitor reads that one
-  //! counter of the sink (#640 M6: one table read, no word multiplexer).
+  //! the monitor reads one counter of one sink: word to column
   logic [3:0]  mon_diag_col_w;
   logic        ctr_col_v_w;   //! the quadlet is one of the twelve counters
   always_comb begin
@@ -208,16 +132,10 @@ module KL_counter_query #(
   assign ctr_blk_w = ctr_col_v_w              ? mon_diag_q_w
                    : (ctrq_word_r == 6'd32)   ? CTR_VALID_SIN_C   // counters_valid
                    : 32'd0;
-  //! Table 7-158 numbers LINK_UP bit #31 (quadlet 0), LINK_DOWN #30 (1),
-  //! GPTP_GM_CHANGED #26 (5, block byte 20); Table 7-160 LOCKED #31 (0),
-  //! UNLOCKED #30 (1). Mask bit n = quadlet n, LSB-0 (the Table 7-156
-  //! arithmetic in the Stream Input section above).
+  //! ---- AVB_INTERFACE (Table 7-158) and CLOCK_DOMAIN (Table 7-160) ----
   localparam logic [31:0] CTR_VALID_AVB_C  = 32'h0000_0023;
   localparam logic [31:0] CTR_VALID_CKD_C  = 32'h0000_0003;
-  //! ONE interface and ONE clock domain in every shipped shape, so index 0
-  //! is the only object either family can answer for - the same
-  //! wrong-object rule as the Stream Input clamp above: any other index is
-  //! an EMPTY mask over a zero block, never quadlets that belong to 0.
+  //! there is one of each, so another index gets an empty mask
   wire ctr_avb_w = (ctrq_type_r == DESC_AVB_INTERFACE_C)
                 && (ctrq_index_r == 16'd0);
   wire ctr_ckd_w = (ctrq_type_r == DESC_CLOCK_DOMAIN_C)
@@ -230,9 +148,7 @@ module KL_counter_query #(
       6'd1    : ctr_avb_blk_w = ctr_linkdn_r;    // @4   LINK_DOWN
       6'd5    : ctr_avb_blk_w = ctr_gmchg_r;     // @20  GPTP_GM_CHANGED
       6'd32   : ctr_avb_blk_w = CTR_VALID_AVB_C; //      counters_valid
-      default : ctr_avb_blk_w = 32'd0;  // FRAMES_TX/RX + RX_CRC_ERROR live
-                                        // in mac_rmon's domain: unclaimed
-                                        // here rather than claimed-zero
+      default : ctr_avb_blk_w = 32'd0;  // the frame and CRC counters are not kept here
     endcase
   end
 
@@ -246,8 +162,7 @@ module KL_counter_query #(
     endcase
   end
 
-  //! Stream Output uses Milan Table 5.17, not IEEE Table 7-159. Milan removes
-  //! three IEEE counters and compacts the surviving five into quadlets 0..4.
+  //! ---- STREAM_OUTPUT: Milan's Table 5.17, five counters in words 0 to 4, not the standard's Table 7-159 ----
   localparam logic [31:0] CTR_VALID_SOUT_C = 32'h0000_001F;
   wire ctr_sout_w = (ctrq_type_r == DESC_STREAM_OUTPUT_C)
                  && (32'(ctrq_index_r) < ACMP_SRC_C);
@@ -264,18 +179,9 @@ module KL_counter_query #(
     endcase
   end
 
-  //! THE CRF MEDIA CLOCK INPUT (#529). The shape appends it as the Stream
-  //! Input at CRF_SNK_IDX_C = N_STREAMS, and Milan 5.3.8.10 owes it the
-  //! Table 5.6 counters "for each Stream Input" with no CRF exemption, so
-  //! Table 5.16 applies to it as to any AAF input. Its ten tallies are
-  //! KL_crf_rx's, 32-bit and wrapping (gh #61). Milan keeps the IEEE Table
-  //! 7-157 offsets for a Stream Input (only Table 5.17 compacts, and only for
-  //! Stream Outputs), so the quadlets below are the AAF rows' and only the
-  //! mask differs. 0xF3F claims the ten and leaves TIMESTAMP_VALID and
-  //! TIMESTAMP_NOT_VALID (quadlets 6 and 7) unclaimed: the CRF engine keeps
-  //! no tally for them, and claiming a counter nothing moves is the lie this
-  //! face exists to prevent. A shape that declares no CRF sink has no such
-  //! row, and the guard keeps the neighbouring index from answering for it.
+  //! ---- the CRF input ----
+  //! It owes the same counters at the same words as an AAF input (Milan 5.3.8.10, #529). KL_crf_rx has no
+  //! TIMESTAMP_VALID and no TIMESTAMP_NOT_VALID, so words 6 and 7 are not claimed.
   localparam logic [31:0] CTR_VALID_CRF_C = 32'h0000_0F3F;
   wire ctr_crf_w = (ACMP_SINKS_C > N_STREAMS)
                 && (ctrq_type_r == DESC_STREAM_INPUT_C)
@@ -298,24 +204,19 @@ module KL_counter_query #(
     endcase
   end : ctr_crf_block
 
-  //! Everything else, including ENTITY and out-of-range indices, answers zero data
-  //! AND an empty mask on the same term, so the two can never disagree.
+  //! anything else: zero, and an empty mask
   assign ctr_ans_raw_w = ctr_sin_w ? ctr_blk_w
                        : ctr_crf_w ? ctr_crf_blk_w
                        : ctr_sout_w ? ctr_sout_blk_w
                        : ctr_avb_w ? ctr_avb_blk_w
                        : ctr_ckd_w ? ctr_ckd_blk_w
                        : 32'd0;
-  //! HOLD per the face contract while the registered server settles (the
-  //! header's Latency paragraph), then the answer is stable in ctr_data_r.
   assign pp_ctr_data_w = ctr_data_r;
-  //! the LIVE match term closes the stale-beat window: the engine may
-  //! advance its selector in the same cycle it consumes a beat, and srv2
-  //! stays high one cycle past the change - without this term that one
-  //! cycle accepted the NEW word with the OLD answer
+  //! The live request is compared too: the processor may ask for the next word in the clock it takes this one, and
+  //! ctr_srv2_r is still high then. Without the comparison the new word would get the old answer.
   assign pp_ctr_wait_w = pp_ctr_req_w && !(ctr_srv2_r && ctr_sel_match_w);
 
-  //! the two nets the datapath reads back, under their port names
+  //! which sink index and which column the talker diagnostics and the stream monitor read
   assign ctrq_index_o   = ctrq_index_r;
   assign mon_diag_col_o = mon_diag_col_w;
 endmodule

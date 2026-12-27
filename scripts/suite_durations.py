@@ -23,7 +23,7 @@ SUITE_SECONDS = {
     "aaf_clock_meter": 1055,
     "aaf_latency_tap_bank": 16,
     "aaf_latency_taps": 15,
-    "adp_tx": 150,  # #1106 mutation arm + trunk bound: 106 s local x the #998 factor 1.41, until hosted
+    "adp_tx": 1105,  # with #1118 and #1174, shard 22/29 of run 52045858738
     "aes3": 6,
     "avtp_parser": 27,
     "avtp_rxmon": 455,
@@ -42,7 +42,7 @@ SUITE_SECONDS = {
     "crf_rx": 832,
     "crf_tx": 6,
     "csr": 329,
-    "csr_page": 720,
+    "csr_page": 125,  # shard 16/29 of run 52045858738
     "ctr_change_arb": 240,
     "datapath": 6,
     "eth_tx_reset": 6,
@@ -61,7 +61,7 @@ SUITE_SECONDS = {
     "maap": 1375,
     "mac_rmon": 12,
     "map_query": 360,
-    "map_records": 360,
+    "map_records": 145,  # shard 21/29 of run 52045858738
     "mbx": 299,
     "media_grid_align": 255,
     "media_nco": 17,
@@ -96,6 +96,6 @@ SUITE_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "csr_page", "ctr_change_arb",
-                                                "input_loopback", "input_loopback_dp", "map_query", "map_records",
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"chi", "counter_query", "ctr_change_arb",
+                                                "input_loopback", "input_loopback_dp", "map_query",
                                                 "reboot_ctrl", "stream_query"})
