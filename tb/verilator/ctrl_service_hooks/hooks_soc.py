@@ -31,12 +31,10 @@ AVB_INFO, AS_PATH and live-map events stay idle in both arms.
 
 The CPU clock is a named choice (cpu_clock). `sys`, the default, runs the
 CPU at the shape's system clock, 100 MHz: the product's split CPU clock by
-the owner's decision of 2026-10-30 on #665. `milan` runs it at the shape's
-Milan clock, 50 MHz, which this base's MilanSoC still drives it from, the
-product's clock before that decision. Either way the CPU keeps this base's
-own clock input and its crossing to the bus, at equal frequencies under
-`sys`; the product wiring of that decision clocks the CPU from sys itself,
-with neither. The bus stays at the shape's system clock.
+the owner's decision of 2026-10-30 on #665. It is wired as the product's: no
+clock input of its own and no crossing to the bus. `milan` runs it at the
+shape's Milan clock, 50 MHz, the product's clock before that decision, with
+both. The bus stays at the shape's system clock.
 """
 from __future__ import annotations
 
@@ -186,6 +184,7 @@ class Build:
     shape: str
     n_if: int
     elf: Path
+    flash_map: Path
     arm: str = 'idle'
     cpu_clock: str = 'sys'
     ledgered: str | None = None
@@ -199,7 +198,7 @@ class Build:
 
 def build(build_dir: Path, sel: Build) -> dict:
     """Export the SoC's Verilog and csr.csv; return the native build's inputs."""
-    addresses = split_soc.fixture_addresses()
+    addresses = split_soc.platform_addresses(sel.flash_map)
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (sel.shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()
@@ -221,13 +220,15 @@ def build(build_dir: Path, sel: Build) -> dict:
         soc = milan_soc.MilanSoC(
             platform, sys_hz, xlen=params['xlen'], cpu_count=params['cpu_count'], cpu=params['cpu'],
             board='ax7101', with_milan=False, with_mac=False, with_dram=False, with_spiflash=False,
-            flashboot=clocks['flashboot'], milan_clk_freq=cpu_hz, l2_bytes=clocks['l2_bytes'],
+            flashboot=clocks['flashboot'], milan_clk_freq=cpu_hz,
+            ctrl_cpu_cd=milan_soc.CTRL_CPU_CD if sel.cpu_clock == 'sys' else None, l2_bytes=clocks['l2_bytes'],
             extra_scala_args=scala_args, uart_name='sim', uart_baudrate=clocks['uart_baudrate'],
             integrated_rom_size=0, integrated_sram_size=0, integrated_main_ram_size=0, with_timer=False)
         milan_soc.add_ctrl_memory(soc, sel.elf)
         for path in split_soc.mailbox_sources(sel.n_if, build_dir / 'mbx-variant'):
             platform.add_source(str(path))
         split_soc.add_devices(soc, platform, addresses, contract, sel.n_if)
+        milan_soc.ctrl_uncached_flash(soc)
         soc.face_drive = drive
         soc.milan_csr = CsrFile(milan_soc.MILAN_CSR_SIZE, sys_hz)
         soc.bus.add_slave('milan_csr', soc.milan_csr.bus, region=SoCRegion(
@@ -238,6 +239,9 @@ def build(build_dir: Path, sel: Build) -> dict:
         sim_config.add_clocker('sys_clk', freq_hz=sys_hz)
         sim_config.add_clocker('milan_clk', freq_hz=cpu_hz)
         builder.build(run=False, sim_config=sim_config)
+    deviations = split_soc.map_deviations((build_dir / 'csr.csv').read_text(), sel.flash_map)
+    if deviations:
+        raise RuntimeError(f"this SoC does not place the flash port's devices as the split SoC does: {deviations}")
     spec = {
         'sources': [str(Path(s[0]).resolve()) for s in soc.platform.sources],
         'includes': soc.platform.verilog_include_paths,

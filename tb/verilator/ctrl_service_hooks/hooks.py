@@ -125,6 +125,15 @@ SPIN = '\tfor (volatile uint32_t n = 0; n < 120000u; ++n) {\n\t}\n'
 #: The notification loop of aecp.c's fan_out, which transmit calls while a notice is owed, its cursor `at` (the
 #: owed-notice queue's or the response buffer's, #894); the late plant spins once before a fan-out's first recipient.
 NOTIFY_LOOP = '\tunsigned k = *at;\n\twhile (!owed && k < total) {'
+#: transmit's body with the notices before the response. A notice is made in the response's own buffer, which
+#: changes only the head, up to the message's payload: the plant keeps the head and puts it back, so that the
+#: response still leaves as the answer, only late. Without that no answer is sent, which is another fault.
+NOTICES_FIRST = ('static uint8_t head[38];\n\tstatic bool kept;\n'
+                 '\tif (a->response_owed && !kept) {\n'
+                 '\t\tmemcpy(head, a->response, sizeof(head));\n\t\tkept = true;\n\t}\n'
+                 '\tif (notices(a, drains)) {\n\t\treturn true;\n\t}\n'
+                 '\tif (kept) {\n\t\tmemcpy(a->response, head, sizeof(head));\n\t\tkept = false;\n\t}\n'
+                 '\treturn respond(a);')
 
 
 def late(path: str, anchor: str, group: str, hook: str, probe: str) -> Plant:
@@ -213,8 +222,7 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
          Plant((('aecp/aecp.c', NOTIFY_LOOP, '\tif (*at == 0u) {\n' + SPIN.replace('\t', '\t\t')
                  + '\t}\n' + NOTIFY_LOOP),), 'hooks-late-notify', 'LATE H-NOTIFY',
                probe='hooks-late-notify.set_name.if0'),
-         Plant((('aecp/aecp.c', 'return respond(a) || notices(a, drains);',
-                 'return notices(a, drains) || respond(a);'),),
+         Plant((('aecp/aecp.c', 'return respond(a) || notices(a, drains);', NOTICES_FIRST),),
                'aecp-fanout', 'ORDER H-NOTIFY')),
     Hook('H-COUNTERS', ('notify',), 'Milan v1.2 5.4.5.2, Table 5.22; 5.3.7.7, 5.3.8.10',
          'a descriptor\'s counter pushes to one recipient leave at least 1 s apart at the wire, and a change '

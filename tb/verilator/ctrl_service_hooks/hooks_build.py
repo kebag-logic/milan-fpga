@@ -39,8 +39,8 @@ POINTS = {'1x1': ('endstation_ax7101_1x1_tdm8', 1), '8x8': ('endstation_ax7101_8
 #: ruling of 2026-10-29 on #665): its name for the image and the SoC's memory plan, at that point only.
 LEDGERED_POINTS = {('endstation_ax7101_8x8', 2): 'platform-8x8-two-interfaces'}
 #: The CPU clocks (hooks_soc.py), the product's first: `sys`, the SoC's system clock, 100 MHz, the product's split
-#: CPU clock by the owner's decision of 2026-10-30 on #665; `milan`, the shape's Milan clock, 50 MHz, which this
-#: base's MilanSoC still drives the CPU from.
+#: CPU clock by the owner's decision of 2026-10-30 on #665; `milan`, the shape's Milan clock, 50 MHz, the
+#: product's before that decision.
 CPU_CLOCKS = ('sys', 'milan')
 #: make's parallelism for the native model.
 JOBS = 16
@@ -91,9 +91,6 @@ sys.path.insert(0, str(BUDGET))
 s2build = module('budget_build', BUDGET / 'build.py')
 boot = module('split_boot_run', BOOT / 'run.py')
 FIRMWARE = boot.FIRMWARE_TEST.parent
-IMAGE = boot.FIRMWARE_TEST / 'ctrl_plat_image.py'
-#: The platform's fixture map, the first link's (the split boot simulation's PROVISIONAL).
-PROVISIONAL = boot.PROVISIONAL
 
 
 def ledgered_point(shape: str, n_if: int) -> str | None:
@@ -123,23 +120,11 @@ def planted(out: Path, edits: tuple[tuple[str, str, str], ...]) -> Path:
     return copy
 
 
-def image(out: Path, name: str, point: tuple[str, int], csr_csv: Path, source: Path | None) -> Path:
-    """The platform image of one point against one map, from the checkout's tree or a planted copy."""
-    shape, n_if = point
-    ledgered = ledgered_point(shape, n_if)
-    boot.run([sys.executable, '-B', str(IMAGE), '--config', str(ROOT / 'configs' / f'{shape}.yaml'),
-              '--interfaces', str(n_if), '--csr-csv', str(csr_csv), '--output', str(out / name),
-              '--libc', str(out / 'runtime/libc.a'), '--compiler-runtime', str(out / 'runtime/libcompiler_rt.a'),
-              *([] if ledgered is None else ['--ledgered-point', ledgered]),
-              *([] if source is None else ['--ctrl-source', str(source)])], out / f'{name}.log', cwd=ROOT)
-    return out / name / 'ctrl_app.elf'
-
-
 def export(out: Path, name: str, selection: dict) -> dict:
     """The SoC's export for one image, in a child process (the CPU generator patches its class)."""
     code = ('import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import hooks_soc; '
             's = json.loads(sys.argv[3]); s["elf"] = Path(s["elf"]); '
-            'hooks_soc.build(Path(sys.argv[2]), hooks_soc.Build(**s))')
+            's["flash_map"] = Path(s["flash_map"]); hooks_soc.build(Path(sys.argv[2]), hooks_soc.Build(**s))')
     boot.run([sys.executable, '-B', '-c', code, str(HERE), str(out / name), json.dumps(selection)],
              out / f'{name}.log', cwd=ROOT)
     return json.loads((out / name / 'soc.json').read_text())
@@ -172,35 +157,25 @@ def verilate(out: Path, spec: dict, table: dict[str, int]) -> None:
     argv = ['verilator', '--cc', '--exe', '-Wno-fatal', '-Werror-USERERROR', '-Wno-BLKANDNBLK', '-Wno-WIDTH',
             '-Wno-COMBDLY', '-Wno-CASEINCOMPLETE', '--top-module', 'sim', '--Mdir', str(native), '-O3',
             '--output-split', '5000', '--output-split-cfuncs', '500', '-CFLAGS', flags,
-            *['-I' + str(i) for i in spec['includes']], str(BUDGET / 'observe.vlt'), *spec['sources'],
-            str(testbench(out, spec))]
+            *['-I' + str(i) for i in spec['includes']], *map(str, s2build.observers.observe_files(BUDGET, spec)),
+            *spec['sources'], str(testbench(out, spec))]
     s2build.run(argv, out / 'verilate.log', cwd=out / 'soc/gateware')
     missing = s2build.mailbox_pins_missing((out / 'verilate.log').read_text(), out / 'soc/gateware')
     if missing:
         raise RuntimeError(f'the mailbox instances leave ports unconnected (verilate.log, PINMISSING): {missing}')
-    s2build.config_header(out, spec, table, s2build.member_paths(native),
+    s2build.config_header(out, spec, table, s2build.observers.member_paths(native),
                           s2build.code_modules(Path(spec['elf']).with_name('ctrl_app.map')))
     s2build.run(['make', f'-j{JOBS}', '-C', str(native), '-f', 'Vsim.mk', 'Vsim'], out / 'make.log')
-
-
-def contract_fields() -> dict:
-    """The mailbox contract's offsets the configuration header binds (the CPU budget harness's build)."""
-    sys.path.insert(0, str(ROOT / 'sw/mailbox'))
-    from mailbox_model import load
-    contract = load()
-    regs = {r.name: r.offset for r in contract.registers}
-    return dict(channels=len(contract.channels), filter_en=regs['FILTER_EN'], tmr_cmd=regs['TMR_CMD'],
-                ch_base=contract.ch_base, ch_stride=contract.ch_stride,
-                tx_head={r.name: r.offset for r in contract.ch_registers}['TX_HEAD'])
 
 
 def inputs(out: Path, spec: dict) -> list[Path]:
     """Every file the native model is built from or reads when it runs."""
     gateware = out / 'soc/gateware'
     return [Path(spec['elf']), *sorted((out / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
-            out / 'budget_config.hpp', out / 'sim_main.cpp', BUDGET / 'sim_main.cpp', BUDGET / 'observe.vlt',
-            s2build.SIBLING / 'flash.hpp', HERE / 'hooks_soc.py', HERE / 'hooks_build.py',
-            *[Path(s) for s in spec['sources']]]
+            *[Path(spec['flash_map']) / name for name in s2build.FLASH_MAP_FILES],
+            out / 'budget_config.hpp', out / 'sim_main.cpp', BUDGET / 'sim_main.cpp',
+            *s2build.observers.observe_files(BUDGET, spec), s2build.SIBLING / 'flash.hpp',
+            HERE / 'hooks_soc.py', HERE / 'hooks_build.py', *[Path(s) for s in spec['sources']]]
 
 
 def digests(out: Path, spec: dict) -> dict[str, str]:
@@ -218,16 +193,20 @@ def build(out: Path, point: str, arm: str, cpu_clock: str,
         raise RuntimeError(f'unknown CPU clock {cpu_clock!r}')
     shape, n_if = POINTS[point]
     out.mkdir(parents=True, exist_ok=True)
-    boot.runtime(out)
-    selection = dict(shape=shape, n_if=n_if, arm=arm, cpu_clock=cpu_clock, ledgered=ledgered_point(shape, n_if))
-    first = image(out, 'image-provisional', (shape, n_if), PROVISIONAL, None)
+    flash_map = s2build.flash_map(out / 'split-soc/flash-map', shape)
+    archives = boot.runtime(out)
+    selection = dict(shape=shape, n_if=n_if, arm=arm, cpu_clock=cpu_clock, ledgered=ledgered_point(shape, n_if),
+                     flash_map=str(flash_map))
+    first = boot.image(out, 'image-provisional', (shape, n_if), boot.ImageMaps(boot.PROVISIONAL, flash_map), archives)
     export(out, 'soc-provisional', {**selection, 'elf': str(first)})
     csr_csv = out / 'soc-provisional/csr.csv'
-    elf = image(out, 'image', (shape, n_if), csr_csv, None if plant is None else planted(out, plant))
+    elf = boot.image(out, 'image', (shape, n_if), boot.ImageMaps(csr_csv, flash_map), archives,
+                     None if plant is None else planted(out, plant))
     spec = export(out, 'soc', {**selection, 'elf': str(elf)})
     if boot.rows(out / 'soc/csr.csv') != boot.rows(csr_csv):
         raise RuntimeError('the SoC\'s csr.csv depends on the image; the map cannot be generated from it')
-    spec.update(elf=str(elf), point=point, plant=[list(e) for e in plant] if plant else None, **contract_fields())
+    spec.update(elf=str(elf), flash_map=str(flash_map), point=point,
+                plant=[list(e) for e in plant] if plant else None, **s2build.observers.contract_fields())
     table = s2build.symbols(elf)
     verilate(out, spec, table)
     spec['symbols'] = {name: table[name] for name in ('ctrl_loop_service', 'main', *s2build.ENTRY_SYMBOLS)}

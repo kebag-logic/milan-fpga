@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import hooks  # noqa: E402
 import hooks_build  # noqa: E402
+import recorded_build  # noqa: E402
 # Those two put the CPU budget harness first, and it has a run.py of its own.
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
@@ -137,7 +138,7 @@ def check_hooks_map() -> None:
 
 
 def check_clock_label() -> None:
-    """The product clock is sys and the default; it is labelled the product's; the Milan clock, this base's
+    """The product clock is sys and the default; it is labelled the product's; the Milan clock, the
     wiring before the owner's decision of 2026-10-30, is labelled history, never the product's."""
     expect(hooks_build.CPU_CLOCKS[0] == 'sys', f'the default CPU clock is {hooks_build.CPU_CLOCKS[0]}')
     product = run.clock_label(dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ, product_cpu_hz=SYS_HZ, cpu_clock='sys'))
@@ -641,6 +642,12 @@ def check_buckets_full() -> None:
                                                    f'registration and the window')
 
 
+def check_flash_map() -> None:
+    """Every link and every export of a build takes the split SoC's flash map (#899)."""
+    findings = recorded_build.flash_map_findings()
+    expect(not findings, '; '.join(findings))
+
+
 CHECKS: dict[str, Callable[[], None]] = {
     'bounds pinned': check_bounds, 'an SRP path is held to T_svc': check_srp_instance,
     'the exact bound fits and W adds': check_exact_bound, 'the hooks map': check_hooks_map,
@@ -656,6 +663,7 @@ CHECKS: dict[str, Callable[[], None]] = {
     'a plant is caught only by its own finding': check_plant_verdict, 'the held push\'s grade': check_held_grade,
     'a held push never sent': check_missing_held, 'the worst path and the counts': check_summary,
     'the ALL push both ways': check_counter_rows, 'the amended column grades nothing': check_amended,
+    'every link and export takes the flash map': check_flash_map,
 }
 
 
@@ -773,6 +781,9 @@ def window_before_arm(p: scenario.Point) -> Group:
 HELD_GRADE, MISSING_HELD = 'the held push\'s grade', 'a held push never sent'
 SUMMARY_CHECK, COUNTER_ROWS = 'the worst path and the counts', 'the ALL push both ways'
 AMENDED, PLANT_VERDICT = 'the amended column grades nothing', 'a plant is caught only by its own finding'
+FLASH_MAP = 'every link and export takes the flash map'
+
+
 MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
     ('bound: a stale T_svc of 10 ms', mutant(hooks, 'T_SVC_MS', 10.0), 'bounds pinned'),
     ('bound: SRP graded against its earlier 18 ms ceiling', mutant(hooks, 'bound_ms', lambda family: 18.0 if
@@ -933,6 +944,10 @@ MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
     ('amended: a finding reads the column', mutant(run, 'grade_all', findings_by_amended), AMENDED),
     ('amended: the table does not say which bounds graded', mutant(run, 'BOUNDS_NOTE', ''), AMENDED),
     ('amended: the column repeats the bound', mutant(hooks, 'amended_ms', lambda r, n: r['bound_ms']), AMENDED),
+    ('build: the image linked without the flash map', mutant(hooks_build.boot, 'image',
+                                                             recorded_build.link_without_map), FLASH_MAP),
+    ('build: the SoC exported without the flash map', mutant(hooks_build, 'export',
+                                                               recorded_build.export_without_map), FLASH_MAP),
 ]
 
 

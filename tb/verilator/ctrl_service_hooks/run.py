@@ -61,12 +61,12 @@ def run_group(build_dir: Path, out: Path, group: scenario.Group) -> Path:
 
 def clock_label(spec: dict) -> str:
     """The CPU clock a run was measured at, labelled: `sys` is the product's split CPU clock (the owner's decision
-    of 2026-10-30 on #665); `milan`, this base's wiring before it, is history and never the product's."""
+    of 2026-10-30 on #665); `milan`, the wiring before it, is history and never the product's."""
     mhz = spec['cpu_hz'] / 1e6
     bus = f'bus {spec["sys_hz"] / 1e6:g} MHz'
     if spec['cpu_clock'] == hooks_build.CPU_CLOCKS[0]:
         return f'CPU {mhz:g} MHz on sys (the product split CPU clock), {bus}'
-    return (f'CPU {mhz:g} MHz on the Milan clock (history: this base\'s wiring, not the product split CPU clock '
+    return (f'CPU {mhz:g} MHz on the Milan clock (history: the earlier wiring, not the product split CPU clock '
             f'of {spec["product_cpu_hz"] / 1e6:g} MHz), {bus}')
 
 
@@ -229,7 +229,7 @@ def arguments() -> argparse.Namespace:
     parser.add_argument('--point', choices=sorted(hooks_build.POINTS))
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--cpu-clock', choices=hooks_build.CPU_CLOCKS, default=hooks_build.CPU_CLOCKS[0],
-                        help='sys, the product split CPU clock, 100 MHz (default); or milan, this base\'s wiring '
+                        help='sys, the product split CPU clock, 100 MHz (default); or milan, the wiring '
                         'before the owner\'s decision of 2026-10-30, 50 MHz, history')
     parser.add_argument('--arm', choices=('idle', 'answering'), default='idle',
                         help='the face block: idle, as CtrlMailbox holds it (default), or the labelled answering '
