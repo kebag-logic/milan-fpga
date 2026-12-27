@@ -43,10 +43,10 @@ refused, and so is an escaped name holding ``//`` or ``/*``, which sv2v reads
 as a comment (census_elab.py says why).
 
 THE POPULATION is the nets the processor wrapper cell's class-D output ports
-drive. ``CLASS_D_PORTS`` lists that face and must equal the outputs the
-wrapper declares under its class-D sections: the elaborated wrapper names its
-outputs, and its port list places each under a section heading, so a port
-added to, renamed in or moved out of the face fails until it is reviewed here.
+drive. ``CLASS_D_PORTS`` lists that face. The elaborated wrapper names its
+outputs, so a listed port that is renamed or gone fails here, and a port added
+to the wrapper fails in census_ports.py until a class names it. No comment of
+the wrapper's port list is read.
 ``aecp_strm_started_o``, each sink's started level, joins them by the ruling
 of comment 6092086337. The datapath must hold one ``KL_pp_shadow`` cell, named
 ``pp_shadow``. Each of these ports must drive one whole named net that no
@@ -281,9 +281,6 @@ CSR_READBACK = frozenset({
 #: data, the wait it holds, and the change strobes behind its notifications.
 PROCESSOR_FACE = frozenset({"gsi_data_i", "gsi_wait_i", "gsi_avb_chg_i", "gsi_asp_chg_i"})
 
-#: A section heading of the wrapper's port list, `//! ---- title ----`.
-SECTION = re.compile(r"^[ \t]*//!?[ \t]*-{4}[ \t]*(.*?)[ \t]*-{4,}[ \t]*$")
-NAME = re.compile(r"(?<![\w$\\])[A-Za-z_][\w$]*")
 #: The Yosys memory cells that write: each leads to the cells reading its memory.
 MEM_WRITES = ("$memwr", "$meminit")
 #: The inputs of a Yosys cell that select, enable, clock or reset rather than
@@ -468,31 +465,7 @@ def cone(fl: Flow, start: set) -> frozenset[tuple[str, str]]:
     return frozenset(ends - {None})
 
 
-def class_d_face(wrapper: str, outputs: set[str]) -> tuple[set[str], list[str]]:
-    """(the outputs the wrapper's port list declares under a class-D section heading,
-    every output it cannot place). The elaborated wrapper names its outputs; the
-    source only says which section each is declared under."""
-    lines = wrapper.splitlines()
-    start = next((i for i, s in enumerate(lines) if re.match(rf"\s*module\s+{WRAPPER}\b", s)), None)
-    if start is None:
-        raise CensusError(f"the wrapper source declares no module {WRAPPER}")
-    end = next((i for i in range(start, len(lines)) if re.match(r"\s*\)\s*;", lines[i])), len(lines))
-    section, where = "", defaultdict(list)
-    for s in lines[start:end + 1]:
-        head = SECTION.match(s)
-        section = head.group(1) if head else section
-        for n in NAME.findall("" if head else s.split("//")[0]):
-            if n in outputs:
-                where[n].append(section)
-    problems = [f"the wrapper's port list declares output {n} {len(where[n])} times, or never: the census "
-                f"cannot tell its section" for n in sorted(outputs) if len(where[n]) != 1 and live("face-placed")]
-    face = {n for n in outputs if len(where[n]) == 1 and where[n][0].startswith("class-D")}
-    if not face:
-        raise CensusError(f"{WRAPPER} declares no output under a class-D section of its port list")
-    return face, problems
-
-
-def population(fl: Flow, wrapper: str) -> tuple[dict[str, str], list[str]]:
+def population(fl: Flow) -> tuple[dict[str, str], list[str]]:
     """net -> the class-D port that drives it, and every way the wrapper's face, its
     cell or the population's drivers break the rules."""
     net = fl.net
@@ -503,16 +476,13 @@ def population(fl: Flow, wrapper: str) -> tuple[dict[str, str], list[str]]:
     if (CSR_CELL not in net.cells or net.cells[CSR_CELL].kind != CSR) and live("csr-cell"):
         raise CensusError(f"the datapath holds no {CSR} cell named {CSR_CELL}")
     outputs = {p for p, d in net.modules.get(WRAPPER, {}).items() if d == "output"}
-    face, out = class_d_face(wrapper, outputs)
-    out += [f"the wrapper declares class-D output {p}, which CLASS_D_PORTS does not list: review it"
-            for p in sorted(face - CLASS_D_PORTS) if live("face-listed")]
-    out += [f"CLASS_D_PORTS lists {p}, which the wrapper's class-D face does not declare"
-            for p in sorted(CLASS_D_PORTS - face) if live("face-declared")]
+    out = [f"CLASS_D_PORTS lists {p}, which is no output of the wrapper"
+           for p in sorted(CLASS_D_PORTS - outputs) if live("face-declared")]
     if STARTED_PORT not in outputs and live("started-port"):
         out.append(f"the wrapper declares no output {STARTED_PORT}")
     pop: dict[str, str] = {}
     cell = net.cells[WRAPPER_CELL]
-    for port in sorted((face | CLASS_D_PORTS | {STARTED_PORT}) & outputs):
+    for port in sorted((CLASS_D_PORTS | {STARTED_PORT}) & outputs):
         bits = cell.conns.get(port, ())
         names = sorted({net.bit_name[b][0] for b in bits if isinstance(b, int)})
         if not names and live("port-connected"):
@@ -541,8 +511,8 @@ def multiple(fl: Flow, skip: set[str]) -> list[str]:
 
 #: The last class-D survey of one netlist under one set of removed rules, kept so
 #: the self-test's port arms judge a netlist already surveyed without following
-#: its reads again: (netlist, removed rules, wrapper text) -> its flow and survey.
-_SURVEYED: list[tuple[Netlist, frozenset[str], str, Flow, Survey]] = []
+#: its reads again: (netlist, removed rules) -> its flow and survey.
+_SURVEYED: list[tuple[Netlist, frozenset[str], Flow, Survey]] = []
 
 
 @dataclass(frozen=True)
@@ -564,10 +534,10 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
     net = net or elaborate(overlay(src), shape)
     # census_ports.py's rules shape only the port census, which is judged again below
     off = frozenset(census_rules.OFF - census_ports.RULES)
-    hit = next((h for h in _SURVEYED if h[0] is net and h[1] == off and h[2] == src.wrapper), None)
+    hit = next((h for h in _SURVEYED if h[0] is net and h[1] == off), None)
     if hit is None:
         fl = flow(net)
-        pop, problems = population(fl, src.wrapper)
+        pop, problems = population(fl)
         problems += multiple(fl, set(pop))
         reads, unread = [], []
         for wire in sorted(pop):
@@ -575,9 +545,9 @@ def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, port
             unread += [wire] if not hits else []
             reads += [Read(wire, c, cone(fl, at)) for c, at in sorted(hits.items())]
         size = f"{len(net.cells)} cells, {len(net.names) - len(net.hidden)} named nets"
-        hit = (net, off, src.wrapper, fl, Survey(pop, reads, unread, problems, size, shape.name, held=net.held))
+        hit = (net, off, fl, Survey(pop, reads, unread, problems, size, shape.name, held=net.held))
         _SURVEYED[:] = [hit]
-    fl, base = hit[3], hit[4]
+    fl, base = hit[2], hit[3]
     port_survey = census_ports.survey_ports(fl, sys.modules[__name__], ports, excluded, shape.name)
     out = Survey(base.population, base.reads, base.unread, list(base.problems), base.size, shape.name, port_survey,
                  held=base.held)
