@@ -35,8 +35,8 @@ import ethernet_packet_pkg::*;
 module credit_based_shaper #(
   parameter int CLK_FREQ_HZ = 100_000_000  //! frequency of clk, Hz
 )(
-  input  wire        clk,
-  input  wire        resetn,
+  input  wire        clk,  //! clock of all ports
+  input  wire        resetn,  //! synchronous reset, active low
 
   //! configuration, may change at any time
   input  wire        shaped_i,              //! 1: shaped; 0: strict priority only

@@ -36,8 +36,8 @@ module KL_mac_rmon_events #(
   parameter bit HAS_RX_ERR_FLAG_P = 1'b1
 )(
   // ---- at the MAC, in the domain of mac_clk_i ----
-  input  wire        mac_clk_i,
-  input  wire        mac_rst_n,
+  input  wire        mac_clk_i,  //! clock of the MAC's frame ports
+  input  wire        mac_rst_n,  //! synchronous reset, active low
   input  wire        attached_i,       //! 1: there is a MAC; 0: no events, and cap_o is 0
   //! frames to the MAC
   input  wire        mac_tx_tvalid_i,
@@ -53,8 +53,8 @@ module KL_mac_rmon_events #(
   input  wire [31:0] align_err_cnt_i,
 
   // ---- at the counters, in the domain of dp_clk_i ----
-  input  wire        dp_clk_i,
-  input  wire        dp_rst_n,
+  input  wire        dp_clk_i,  //! clock of the counters
+  input  wire        dp_rst_n,  //! reset of the counters' side, active low
   output wire [_ETH_EVENT_COUNTER-1:0] events_o,  //! pulses, in the order of ethernet_events_t
   output wire [_ETH_EVENT_COUNTER-1:0] cap_o      //! bit n: event n has a source; constant
 );

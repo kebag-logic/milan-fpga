@@ -49,7 +49,7 @@ module traffic_class_map #(
   input  wire [MAC_ADDR_BIT_WIDTH-1:0] dmac_i, //! destination address, first octet at the top
   input  wire [15:0] eth_type_i,       //! EtherType behind the tag
 
-  output logic [TDEST_WIDTH-1:0] tdest_o
+  output logic [TDEST_WIDTH-1:0] tdest_o  //! number of the queue
 );
 
   logic [2:0] eff_pcp;

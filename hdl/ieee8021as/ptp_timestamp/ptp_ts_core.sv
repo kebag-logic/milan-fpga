@@ -35,7 +35,7 @@ import ethernet_packet_pkg::*;
 module ptp_ts_core #(
   parameter int IS_TX = 1,                 //! 1: transmit, 0: receive
   parameter int TDATA_WIDTH = 64,
-  parameter int TS_WIDTH = 64,             //! bits of a time, ns
+  parameter int TS_WIDTH = 64,             //! width of a time
   parameter int METADATA_TDATA_WIDTH = 64, //! bits in a beat of a record
   parameter bit BIG_ENDIAN = 0,            //! 0: the first octet is in the lowest byte of a beat; 1: in the highest
   parameter bit [15:0] ETH_TYPE = 'h88F7
@@ -46,7 +46,7 @@ module ptp_ts_core #(
   //! clock and reset of everything here, ts_in included
   input wire ts_dst_clk,
   input wire ts_dst_resetn,
-  //! the PHC, ns
+  //! the PHC's time, timestamp_out of timestamp_counter
   input wire [TS_WIDTH-1:0] ts_in,
   //! PTP_INGRESS_LAT or PTP_EGRESS_LAT, ns; 0 corrects nothing
   input wire [31:0] lat_corr_i,

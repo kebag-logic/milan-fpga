@@ -29,8 +29,8 @@ module rx_mac_filter #(
     parameter int ACTION_WIDTH = 8,     //! bits of an entry's action
     parameter int IDX_WIDTH    = (NUM_ENTRIES <= 1) ? 1 : $clog2(NUM_ENTRIES)
 )(
-    input  wire                     clk_i,
-    input  wire                     rst_n,
+    input  wire                     clk_i,  //! clock of all ports
+    input  wire                     rst_n,  //! synchronous reset, active low
 
     // ---- address filter (registers MAC_CTRL, MAC_ADDR_*, MC_HASH_*) ----
     input  wire                     addr_filter_en_i, //! 1: rule 4 applies
@@ -51,14 +51,14 @@ module rx_mac_filter #(
     input  wire [47:0]              tcam_wr_mask_i,
     input  wire [ACTION_WIDTH-1:0]  tcam_wr_action_i,
 
-    // ---- frames from the MAC (AXI4-Stream), first octet in the lowest byte ----
+    //! frames from the MAC (AXI4-Stream), first octet in the lowest byte
     input  wire [TDATA_WIDTH-1:0]   s_tdata,
     input  wire [TDATA_WIDTH/8-1:0] s_tkeep,
     input  wire                     s_tvalid,
     input  wire                     s_tlast,
     output wire                     s_tready,
 
-    // ---- frames that passed, beat for beat as they came ----
+    //! frames that passed, beat for beat as they came
     output wire [TDATA_WIDTH-1:0]   m_tdata,
     output wire [TDATA_WIDTH/8-1:0] m_tkeep,
     output wire                     m_tvalid,

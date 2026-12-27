@@ -24,31 +24,31 @@
 `default_nettype none
 
 module timestamp_counter #(
-  parameter int COUNTER_WIDTH = 64, //! bits of the nanoseconds
+  parameter int COUNTER_WIDTH = 64, //! width of the time
   parameter int INCR_WIDTH    = 32, //! bits of incr_i and adj_i
-  parameter int FRAC_WIDTH    = 24, //! bits behind the point
+  parameter int FRAC_WIDTH    = 24, //! bits of a nanosecond behind the point
   parameter bit PPS_P         = 1'b0,   //! 1: with PPS; 0: pps_o is always 0
-  parameter int PPS_WIDTH_CYC_P = 125000 //! length of the PPS pulse, clocks; 1 ms at 125 MHz
+  parameter int PPS_WIDTH_CYC_P = 125000 //! length of the PPS pulse in clock cycles; 1 ms at 125 MHz
 )(
-  input  wire clk,
-  input  wire resetn,
+  input  wire clk,  //! clock of the counter
+  input  wire resetn,  //! synchronous reset, active low
 
   input  wire enable_i,                         //! 0: the time runs no more; set and step still work
   input  wire [INCR_WIDTH-1:0]        incr_i,   //! ns for a clock
   input  wire signed [INCR_WIDTH-1:0] adj_i,    //! correction of the rate, ns for a clock
   input  wire [COUNTER_WIDTH-1:0]     tod_wr_i, //! time to set, ns
-  input  wire                         cmd_load_i,
+  input  wire                         cmd_load_i,  //! pulse: take tod_wr_i
   input  wire signed [COUNTER_WIDTH-1:0] offset_i,  //! step, ns
-  input  wire                         cmd_adjust_i,
-  input  wire                         cmd_snapshot_i,
+  input  wire                         cmd_adjust_i,  //! pulse: add offset_i once
+  input  wire                         cmd_snapshot_i,  //! pulse: keep the time in tod_snapshot_o
 
   //! PPS
   input  wire                         pps_enable_i, //! 0: no new edge; a pulse under way ends as usual
   input  wire [COUNTER_WIDTH-1:0]     pps_target_ns_i, //! time of the first edge, ns, a multiple of 1e9
   input  wire                         pps_arm_i,    //! pulse: take the target
 
-  output wire [COUNTER_WIDTH-1:0] timestamp_out,      //! the time, ns
-  output wire [COUNTER_WIDTH-1:0] tod_snapshot_o,     //! the time that cmd_snapshot_i kept, ns
+  output wire [COUNTER_WIDTH-1:0] timestamp_out,      //! the time
+  output wire [COUNTER_WIDTH-1:0] tod_snapshot_o,     //! the time that cmd_snapshot_i kept
   output wire                     tod_snapshot_valid_o,//! pulse: tod_snapshot_o is new
   output wire                     pps_o,              //! rises on a whole second
   output wire [COUNTER_WIDTH-1:0] pps_target_ns_o        //! time of the next edge, ns
