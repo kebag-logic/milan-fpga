@@ -4463,8 +4463,8 @@ class PpShadowHarness {
         ck("P3: nothing was committed, so nothing is dirty",
            (xstat >> 8) & 1, 0u);
 
-        // The shared reset is the one both children take (KL_pp_shadow.sv:921
-        // and :998), so it must retire the failed operation on both ends and
+        // The shared reset is the one both children take (u_pp and u_nvm
+        // in KL_pp_shadow.sv), so it must retire the failed operation on both ends and
         // leave the device face serviceable.
         do_reset();
         ck("P3: the shared reset retires the terminal result",

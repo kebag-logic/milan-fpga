@@ -40,11 +40,7 @@ module KL_pp_shadow #(
     parameter logic [15:0] SRP_DOM_DEF_VID_P = 16'd2,
     //! size of the FIFO for control frames, bytes; a longer frame is dropped and counted
     parameter int unsigned RX_FIFO_BYTES_P = 4096,
-    //! Timer-prescaler pass-through (09 §3 TIM time compression). The defaults
-    //! are REAL time and are what silicon builds use; a testbench overrides
-    //! them so a 5 s ADP cadence is reachable in a simulation, exactly as the
-    //! datapath already does for CLKV_QTICK_CYC_P / LDIAG_IVAL_CYC_P. They are
-    //! DERIVED from CLK_HZ_P here, never mirrored as a second literal.
+    //! the processor's timer divider: clocks for 1 us, and us for 1 ms. A bench sets less, so that time runs faster
     parameter int unsigned TIM_DIV_US_P = CLK_HZ_P / 32'd1_000_000,
     parameter int unsigned TIM_DIV_MS_P = 1000,
     //! ACMP listener transition-ROM image (hdl/acmp/rom/gen_ltn_rom.py)
@@ -874,10 +870,6 @@ module KL_pp_shadow #(
       .aecp_rxs_slot_len_o (),
       .aecp_rxs_free_i     (1'b0),
       .aecp_rxs_free_slot_i('0),
-
-      //! Dynamic state is served by AECP but is not consumed by this wrapper
-      //! yet. Name every output explicitly so integration lint cannot mistake
-      //! the deliberate boundary for an accidentally omitted connection.
 
       .ctr_req_o           (ctr_req_o),
       .ctr_desc_type_o     (ctr_desc_type_o),
