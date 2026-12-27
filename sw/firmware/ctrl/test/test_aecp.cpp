@@ -3242,8 +3242,9 @@ TEST_F(Core, HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt)
 }
 
 // #1186: the core keeps the end of a counters notice's second (Milan v1.2 5.4.5.2, Table 5.22) and of a round's pace
-// for good, in 32 bits of milliseconds. Neither may hold anything back once it is over, however long ago that was, and
-// each must hold until then, the clock's wrap between the two included.
+// for good, in 32 bits of milliseconds. Neither may hold anything back once it is over, however long ago that was, but
+// for the two seconds before it comes round again, once in 49.7 days: 4 s for the two together. Each must hold until it
+// is over, the clock's wrap between the two included.
 namespace {
 constexpr uint32_t DAY=86400000u;
 constexpr uint32_t ROUND_PACE=4u;
@@ -3306,6 +3307,42 @@ TEST_F(OldWaits, RoundIsAgedHoweverOldTheLastOneIs)
         ms=last+ROUND_PACE+days*DAY;
         EXPECT_TRUE(aecp_retry_aged(&a,ROUND_PACE))<<"a round is aged "<<days<<" days after the last, at "<<last;
     }
+}
+
+// Once in 49.7 days a kept deadline lies ahead again, at most two seconds of it taken for a wait.
+TEST_F(OldWaits, AnOldWaitHoldsForTwoSecondsBeforeItComesRoundAgain)
+{
+    for(uint32_t last:LAST){
+        const uint32_t second=last+1000u;
+        const uint32_t pace=last+ROUND_PACE;
+        serve(last,false);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(second-2001u),1u)<<"a counters notice whose old second is 2001 ms ahead is old, at "<<last;
+        serve(last,false);ASSERT_EQ(change(last),1u);
+        EXPECT_EQ(change(second-2000u),0u)<<"2000 ms ahead it waits";
+        ms=second-1u;EXPECT_EQ(passes(),0u);ms=second;EXPECT_EQ(passes(),1u)<<"until it comes round";
+        for(uint32_t ahead:{2001u,2000u}){
+            serve(last,true);ms=last;register_controller();aecp_changed(&a,5,0,8);(void)aecp_poll(&a);
+            ASSERT_TRUE(aecp_retry_aged(&a,ROUND_PACE));
+            ms=pace-ahead;EXPECT_EQ(aecp_retry_aged(&a,ROUND_PACE),ahead==2001u)<<"a pace "<<ahead<<" ms ahead";
+        }
+    }
+}
+
+// The two one after the other: the notice's old second, then the old pace of the round it needs.
+TEST_F(OldWaits, TwoOldWaitsHoldANoticeForFourSecondsAtMost)
+{
+    const uint32_t last=120000u;
+    const uint32_t round=last+3000u;
+    auto held=[&](uint32_t from){
+        serve(last,true);EXPECT_EQ(change(last),1u);
+        ms=round-ROUND_PACE;aecp_changed(&a,5,0,1);(void)passes();
+        EXPECT_EQ(a.retry_pace,round)<<"a round of another notice, its pace over as the second old wait begins";
+        unsigned n=0;
+        for(unsigned went=change(from);went==0u&&n<5000u;went=passes()){++n;++ms;}
+        return n;
+    };
+    EXPECT_EQ(held(round-4000u),4000u)<<"2000 ms for each old wait";
+    EXPECT_EQ(held(round-4001u),0u)<<"and no change is held for longer";
 }
 
 // #665: the event and registry scans walk aecp.live and aecp.used only, so

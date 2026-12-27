@@ -50,7 +50,9 @@ static bool due(uint32_t time, uint32_t deadline)
 
 // Whether a wait of at most a second, until deadline, still holds. For a deadline that is kept after its wait is over:
 // due() takes one for a time to come again once it is 2^31 ms (24.8 days) old. Here one further ahead than two seconds
-// is an old one; the second above the longest wait is for one that starts after the time the core last read.
+// is an old one; the second above the longest wait is for one that starts after the time the core last read. In the two
+// seconds before an old deadline comes round again, once in 49.7 days, it holds once more: up to 2 s for each of the
+// two that are kept, counter_at and retry_pace, so 4 s together.
 static bool waits(uint32_t time, uint32_t deadline)
 {
 	return (uint32_t)(deadline - time - 1u) < 2000u;
