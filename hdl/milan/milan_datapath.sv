@@ -983,100 +983,16 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [11:0] lwsrp_op_vid;
   //! each AAF talker's stream_id from the processor; it changes after an address conflict (processor #202)
   wire [N_STREAMS*64-1:0] aaf_tx_sid_w;
-  // --------------------------------------------------------------------------
-  //  THE TALKERS' CAPTURE-TO-WIRE TERMS (#773; Milan v1.2 5.3.7.6, IEEE
-  //  1722-2016 4.3.3 Equation (1), 10.7 Equation (14)). Both outputs stamp
-  //  the instant a frame started at the media interface (4.3.5, #632), long
-  //  before the PDU can reach the MAC. Each talker derives, from its own
-  //  pipeline and these terms, the whole media clock periods it adds so the
-  //  hand-over stays at or before avtp_timestamp minus the offset:
-  //    AAF  the crossing estimate, the end of the PDU's six-sample span, and
-  //         Milan's fixed delay (0 to 125 us, refused past it) covering the
-  //         worst hand-over after that estimate (KL_aaf_packetizer LEAD_P):
-  //         2 periods at the 1x1 TDM8 and the 8x8 TDM32 shapes, so the
-  //         stamp is the instant + 8 Ps + the offset as set;
-  //    CRF  Equation (14)'s TC covering the frame's marker latency, the
-  //         event register and the PDU (KL_crf_tx TC_P): 2 periods at 1x1,
-  //         1 at 8x8.
-  //  The terms, each its worst case:
-  //    TLK_SPAN_NS_C  the PDU's last frame closes at the crossbar the marker
-  //                   latency after its instant, which is one period before
-  //                   the span ends (negative on TDM32, whose closing pair
-  //                   is a quarter of a frame in);
-  //    TLK_AGE_CYC_C  the capture age, the close to the walk's tick;
-  //    TLK_WALK_CYC_C the walk, the tick to the last talker's last pair
-  //                   (pair slot 4 x N_STREAMS - 1).
-  //  The hand-over is this datapath's MAC transmit port, the MAC ready and no
-  //  other frame ahead, as #773's ruling counts it (23.8 us after the
-  //  estimate at 1x1, 22.7 us at 8x8); the whole periods leave 17.8 us (AAF,
-  //  1x1), 18.9 us (AAF, 8x8), 20.5 and 15.3 us (CRF) above that path.
-  //  A FRAME AHEAD is outside that count. crf_dp_mux and adp_tx_mux are
-  //  strict-priority packet arbiters that never cut a frame (#1106), so a
-  //  PDU waits for the frame in flight at each, held for as long as its
-  //  source takes to feed it. At crf_dp_mux that is the other class A PDU,
-  //  one beat a cycle: CRF waits for at most an 8-channel AAF PDU, AAF for
-  //  at most one CRF PDU (one per 2 ms). At adp_tx_mux it is a gPTP frame,
-  //  one beat a cycle from the plane's frame FIFO, or a control frame, one
-  //  beat a cycle from the control lane's frame FIFO, which stores it whole
-  //  first (#1115): a 1,514-octet frame holds the trunk for 190 cycles,
-  //  3.8 us at 50 MHz. A PDU behind one waits about 198 (AAF) or 220 (CRF)
-  //  cycles, 4.0 and 4.4 us, inside every spare above. Unbuffered, the
-  //  packer's one octet a cycle held the trunk 1,702 cycles, past every
-  //  spare. In the MAC a PDU finds at most one lower frame ahead of it: the
-  //  lower-frame gate (KL_mac_tx_gate, #1118) lets a gPTP or control frame
-  //  start only once the one before it has left the MAC. The MAC refuses
-  //  every beat while its ten frame slots hold whole frames (PacketFIFO's
-  //  param_depth of eight, its one more and the buffered output register),
-  //  so a burst waits at most the lower frame's beats while it and the
-  //  burst fit them: at 1x1 (two PDUs) and 8x8 (nine PDUs) at every rate
-  //  (sim_trunk.cpp, 188 cycles). One slot fewer, the bench's stress case,
-  //  the 8x8 burst's last AAF PDU waits for the lower frame's slot, inside
-  //  the AAF spare at 1 Gb/s (586 cycles against 945), past it at 100 Mb/s.
-  //  THE LOWER CLASSES' BOUND under that priority (#1106). A gPTP or control
-  //  frame is eligible from the cycle its first beat is valid at its input of
-  //  gptp_ctl_mux (a control frame after the frame FIFO and the IFG gasket,
-  //  which holds it 512 cycles after the control frame ahead of it), and
-  //  served on the cycle the MAC takes that beat from adp_tx_mux, the
-  //  hand-over above. It waits at most W, the smallest solution of
-  //    gPTP     W = S + D + (floor(W / T) + 1) x 0.75 T
-  //    control  W = S + D + G + (floor(W / T) + 1) x 0.75 T.
-  //  T is the 125 us class A interval and 0.75 T the class A line time the
-  //  builder admits in any span of T (IEEE 802.1Q-2022 34.3.1,
-  //  endstation_builder bandwidth_limit_pct); the floor term counts the spans
-  //  a wait meets, and class A takes every boundary at adp_tx_mux. D is the
-  //  one lower frame the gate lets ahead: a maximum frame's line time (1,542
-  //  octets with preamble and gap), its fill, one beat a cycle from its frame
-  //  FIFO (190 cycles), and the gate's opening after its last octet: the
-  //  frame-end toggle's synchroniser and the gate's register (4 cycles), the
-  //  fill of the largest class A frame (an 8-channel AAF PDU, 30 beats) into
-  //  an empty MAC, and the grant. G is the gPTP a control frame lets past,
-  //  six frames, each with its line time, fill and opening: in any span
-  //  shorter than the 125 ms sync interval the plane sends at most one Sync,
-  //  one Follow_Up, one Announce and one Pdelay_Req of its own, plus a
-  //  Pdelay_Resp and its Follow_Up for each Pdelay_Req its peer sends. G
-  //  HOLDS WHILE THE PEER SENDS AT MOST ONE Pdelay_Req IN 125 ms (802.1AS
-  //  sends one a second by default); each more adds two frames. S is the
-  //  class A still queued from earlier intervals when the wait starts: class A
-  //  enters the MAC behind at most one lower frame, so the class A ahead of a
-  //  lower frame when the gate admits it is at most C, the smallest solution
-  //  of C = (floor((C + D) / T) + 1) x 0.75 T, and S = C - 0.75 T. At 1 Gb/s
-  //  S is 0; at 100 Mb/s a maximum frame is longer than the quarter of T
-  //  class A leaves, and S is four intervals' admission. Rounded up:
-  //                1 Gb/s   100 Mb/s
-  //    gPTP        111 us    2097 us
-  //    control     122 us    2345 us
-  //  The MAC's buffers no longer count: #1112's bound took them all as
-  //  backlog (11,656 octets, sw/litex/milan_soc.py _mac_tx_egress_octets),
-  //  489 and 494 us at 1 Gb/s. docs/fpga/FPGA_DESIGN.md 1.2 grades both
-  //  against the requirements they serve (Pdelay turnaround, Sync spacing,
-  //  ATDECC and MRP deadlines). It holds at the port rate the shape is built
-  //  for: no shaper enforces the admission (crf_dp_mux, HONEST BOUND), so
-  //  class A past the line rate (a link slower than that rate) starves both.
-  //  tb/verilator/adp_tx sim_trunk.cpp grades both bounds at both rates
-  //  behind the control lane's frame FIFO, gasket and gate, under full load,
-  //  with control filling the MAC first, and with class A released as the
-  //  gate opens.
-  // --------------------------------------------------------------------------
+  // ---- how long a frame takes from the capture to the MAC (#773) ----
+  //! Both outputs stamp the instant at which a frame started at the media interface, and the PDU reaches the MAC much
+  //! later. So each talker adds as many whole media periods as cover its path. These are the parts of the path, each at
+  //! its longest (docs/design/MEDIA_CLOCK_FOLLOWING.md, "The talkers' capture-to-wire latency"):
+  //!   TLK_SPAN_NS_C   from the end of the PDU's samples to the arrival of its last frame at the capture map; below 0
+  //!                   if the pair that ends a frame comes early in it
+  //!   TLK_AGE_CYC_C   from there to the next 48 kHz strobe
+  //!   TLK_WALK_CYC_C  from the strobe to the last pair of the last talker
+  //! They do not count a frame that is ahead at an arbiter; the page does. The longest wait of a gPTP or control frame
+  //! is in docs/fpga/FPGA_DESIGN.md, "How long a gPTP or control frame waits".
   localparam int     TLK_LB_PAIRS_C   = LB_STREAMS_C * ((LB_CH_C < 2) ? 1 : LB_CH_C / 2);
   localparam longint TLK_PS_FLOOR_NS_C = 64'd1_000_000_000 / 64'(AUDIO_IF_FS_HZ_P);
   localparam longint TLK_SPAN_NS_C    = 64'(DOM_MARK_LAT_NS_C) - TLK_PS_FLOOR_NS_C;
@@ -1283,21 +1199,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! sources of ACMP: the AAF talkers, then the CRF output if the shape has one
   localparam int ACMP_SRC_C = ADP_TALKER_SRC_C;
   localparam int CRF_TUID_C = N_STREAMS;   //! only when ACMP_SRC_C > N_STREAMS
-  //! ELABORATION GUARD. g_acmp_src drives sources 0..N_STREAMS-1 and
-  //! g_acmp_crf_src drives exactly ONE more, so the only shapes this module
-  //! can actually implement are ACMP_SRC_C == N_STREAMS (no CRF output) and
-  //! ACMP_SRC_C == N_STREAMS + 1 (with it). Any other value leaves sources
-  //! N_STREAMS+1 .. ACMP_SRC_C-1 with an undriven dmac/vid, which Verilator
-  //! reports as UNDRIVEN but SYNTHESIS SILENTLY TIES TO ZERO - i.e. talker
-  //! sources advertising a null destination MAC. That is not hypothetical:
-  //! regenerating the tracked entity definition for the 8x8 ship shape put
-  //! ACMP_SRC_C = 9 in front of every N_STREAMS=1 elaboration in the tree.
-  //! The 0x0015 claim that a gateware "cannot be handed another shape's
-  //! entity definition and still elaborate" was only true by accident; this
-  //! makes it true by construction.
-  //! ONE format string: $error takes the first argument as the format and
-  //! every later one as a VALUE, so a "wrapped" message silently prints the
-  //! continuation strings as integers (measured: ADP_TALKER_SRC_C=6253896...).
+  //! There are drivers for N_STREAMS sources and one more. A further source would have no destination address, and
+  //! synthesis makes that 0 without a word. One format string: $error takes every later argument as a value.
   if (ACMP_SRC_C != N_STREAMS && ACMP_SRC_C != N_STREAMS + 1)
     $error("milan_datapath: entity definition declares ADP_TALKER_SRC_C=%0d, which is neither N_STREAMS (%0d) nor N_STREAMS+1. Point +incdir at the configs/generated/<config>/ whose shape matches this elaboration (it must come BEFORE hdl/common/csr on the include path), or rebuild the tracked include with endstation_builder.py --write-rtl.",
            ACMP_SRC_C, N_STREAMS);
