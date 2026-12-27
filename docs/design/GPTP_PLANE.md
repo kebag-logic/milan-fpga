@@ -88,6 +88,28 @@ Reset is synchronous and active-low.
 - Identity is position, not a tag lookup.
 - Generation and frame tags cross-check that position.
 
+### A torn frame
+
+- A barrier can come while a frame leaves `KL_gptp_shadow`.
+- The fence then discards the rest of that frame.
+- `adp_tx_mux`, behind it, waits for the last beat.
+- Only its no-progress watchdog frees it.
+- That takes 2^18 `axis_clk` cycles.
+- It is 5.24 ms at 50 MHz.
+- It counts one abort.
+- The watchdog also runs during a MAC reset.
+- The mux does not drain after it.
+- So the next whole gPTP frame is kept.
+
+| After the tear | Cost |
+|---|---|
+| A completed episode of the link guard, 41.94 ms at 50 MHz | Nothing on the wire: the closing beat falls into the reset, and the MAC sends nothing of the torn frame |
+| A shorter reset: `LINK_CTRL[1]` with the guard off, or an episode cut by `LINK_CTRL[2]` | All transmit, class A included, waits up to 2^18 cycles from the tear. Then one all-zero frame of 60 octets leaves on the fixed-rate images, and `gmii_mii` discards it. The gate counts it |
+
+- `KL_gptp_txret` asks a disabled guard for no episode.
+- So gPTP stays held until the guard is on.
+- Retiring the torn frame in the plane is #1152.
+
 ### PHC and publication
 
 - Engine rate writes become the PHC adjustment level.
