@@ -787,8 +787,8 @@ margin sets each named entry:
 | `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
 | `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
 | `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
-| `map_records` | 360 s | provisional at its own arm under the same new-suite steps, on the twenty-ninth worker; a cold local run on four CPUs of a loaded host, its first 75 mutants built four at a time, took 198 s, about 279 s at the hosted factor of 1.41; scaled to the 85 it has now, about 316 s |
-| `csr_page` | 720 s | provisional at its own arm under the same new-suite steps; a cold local run took 376 s of CPU time, about 530 s at the hosted factor of 1.41 with no two builds at once; two at a time on four CPUs it took 223 s |
+| `map_records` | 360 s | hosted window 144.8 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 215.2 s remains (59.8% of budget) |
+| `csr_page` | 720 s | hosted window 124.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 595.7 s remains (82.7% of budget) |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -3784,30 +3784,30 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `verilator-shards 0/30` | 1275 | 1276 | 1 |
 | `verilator-shards 1/30` | 1222 | 1276 | 54 |
 | `verilator-shards 2/30` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/30) | 1202 | 1276 | 74 |
-| `verilator-shards 4/30` | 1217 | 1276 | 59 |
-| `verilator-shards 5/30` | 1203 | 1276 | 73 |
-| `verilator-shards 6/30` | 1206 | 1276 | 70 |
-| `verilator-shards 7/30` | 1202 | 1276 | 74 |
-| `verilator-shards 8/30` | 1206 | 1276 | 70 |
-| `verilator-shards 9/30` | 1206 | 1276 | 70 |
-| `verilator-shards 10/30` | 1232 | 1276 | 44 |
-| `verilator-shards 11/30` | 1222 | 1276 | 54 |
-| `verilator-shards 12/30` | 1226 | 1276 | 50 |
-| `verilator-shards 13/30` | 1218 | 1276 | 58 |
-| `verilator-shards 14/30` | 1205 | 1276 | 71 |
-| `verilator-shards 15/30` | 1206 | 1276 | 70 |
-| `verilator-shards 16/30` | 1205 | 1276 | 71 |
-| `verilator-shards 17/30` | 1202 | 1276 | 74 |
-| `verilator-shards 18/30` | 1201 | 1276 | 75 |
-| `verilator-shards 19/30` | 1206 | 1276 | 70 |
-| `verilator-shards 20/30` | 1202 | 1276 | 74 |
-| `verilator-shards 21/30` | 1203 | 1276 | 73 |
-| `verilator-shards 22/30` | 1200 | 1276 | 76 |
-| `verilator-shards 23/30` | 1246 | 1276 | 30 |
+| `verilator-netlist-shard` (3/30) | 1213 | 1276 | 63 |
+| `verilator-shards 4/30` | 1227 | 1276 | 49 |
+| `verilator-shards 5/30` | 1217 | 1276 | 59 |
+| `verilator-shards 6/30` | 1214 | 1276 | 62 |
+| `verilator-shards 7/30` | 1212 | 1276 | 64 |
+| `verilator-shards 8/30` | 1213 | 1276 | 63 |
+| `verilator-shards 9/30` | 1218 | 1276 | 58 |
+| `verilator-shards 10/30` | 1214 | 1276 | 62 |
+| `verilator-shards 11/30` | 1232 | 1276 | 44 |
+| `verilator-shards 12/30` | 1222 | 1276 | 54 |
+| `verilator-shards 13/30` | 1226 | 1276 | 50 |
+| `verilator-shards 14/30` | 1218 | 1276 | 58 |
+| `verilator-shards 15/30` | 1211 | 1276 | 65 |
+| `verilator-shards 16/30` | 1210 | 1276 | 66 |
+| `verilator-shards 17/30` | 1209 | 1276 | 67 |
+| `verilator-shards 18/30` | 1213 | 1276 | 63 |
+| `verilator-shards 19/30` | 1213 | 1276 | 63 |
+| `verilator-shards 20/30` | 1212 | 1276 | 64 |
+| `verilator-shards 21/30` | 1213 | 1276 | 63 |
+| `verilator-shards 22/30` | 1212 | 1276 | 64 |
+| `verilator-shards 23/30` | 1234 | 1276 | 42 |
 | `verilator-shards 24/30` | 1228 | 1276 | 48 |
 | `verilator-shards 25/30` | 1227 | 1276 | 49 |
-| `verilator-shards 26/30` | 1205 | 1276 | 71 |
+| `verilator-shards 26/30` | 1213 | 1276 | 63 |
 | `verilator-shards 27/30` | 1238 | 1276 | 38 |
 | `verilator-shards 28/30` | 1240 | 1276 | 36 |
 | `verilator-shards 29/30` | 1530 | 2160 | 630 |
@@ -3826,11 +3826,10 @@ The twenty-eighth makes room for the `stream_query` bench's provisional 720-seco
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
 The `map_query` bench's provisional 360-second figure needs no further worker.
-The `csr_page` bench's provisional 720-second figure needs none either.
-The twenty-ninth makes room for the `map_records` bench's provisional 360-second figure: at twenty-eight workers it
-leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
-The thirtieth makes room for the `mmcm_servo_autorepair` bench at 295 seconds: at twenty-nine workers it
-leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
+The twenty-ninth came for the `map_records` bench's provisional 360 seconds, and the thirtieth for the
+`mmcm_servo_autorepair` bench at 295 seconds. Hosted run 52045858738 then measured `csr_page` at 125 seconds,
+`map_records` at 145 and `adp_tx`, 150 before, at 1105. With these, twenty-nine workers leave two regular workers over
+the budget, at 1288 and 1299 seconds, and thirty hold them all ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
