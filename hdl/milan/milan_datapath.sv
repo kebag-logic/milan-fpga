@@ -65,6 +65,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! even multiple of slots times AUDIO_IF_WORD_BITS_P times the rate; another set is refused. So TDM32 at
   //! 48 kHz needs 98.304 MHz
   parameter int AUDIO_IF_CLK_HZ_P = 24576000,
+  //! the audio MMCM's division, VCO to clk_audio_i: the servo's expected divider registers and gain (#1192)
+  parameter int AUDIO_MMCM_DIV_P = 43,
   parameter int AUDIO_IF_FS_HZ_P  = 48000,
   //! bit clocks of a TDM slot, not the valid bits of a sample: the sample is always the top 24 (#399)
   parameter int AUDIO_IF_WORD_BITS_P = 32,
@@ -613,6 +615,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     $error("milan_datapath: the TDM MASTER cannot generate the bus this build declares. AUDIO_IF_SLOTS_P=%0d x %0d-bit slots at AUDIO_IF_FS_HZ_P=%0d Hz needs a %0d Hz bit clock, so clk_tdm_i must be an exact even multiple of it, and AUDIO_IF_CLK_HZ_P=%0d is not (nearest half-period divider %0d). Give the master its own MMCM output at 2 x the bit clock (sw/litex/milan_soc.py _CRG audio_tdm_hz) - do NOT re-rate clk_audio_i, which is 24.576 MHz by contract for KL_i2s_playback and KL_mmcm_drp_servo.",
            AUDIO_IF_SLOTS_P, AIF_WORD_BITS_C, AUDIO_IF_FS_HZ_P, AIF_BCLK_HZ_C,
            AUDIO_IF_CLK_HZ_P, AIF_BCLK_HALF_C);
+  //! Refuses 43 with a 49.152 or 98.304 MHz TDM clock. Builder gates 23l and 23m compare it with the MMCM (#1192)
+  localparam longint AUDIO_CLK_HZ_C = 64'd24_576_000;
+  if (MCSERVO_P != 0 && AUDIO_IF_MASTER_P != 0 &&
+      (AUDIO_CLK_HZ_C * 64'(AUDIO_MMCM_DIV_P)) % 64'(AUDIO_IF_CLK_HZ_P) != 0) begin : g_audio_div_guard
+    $error("milan_datapath: AUDIO_MMCM_DIV_P=%0d cannot be the audio MMCM's division: its VCO, %0d Hz, is no whole multiple of AUDIO_IF_CLK_HZ_P=%0d. Pass the division of the SoC's clock plan (sw/litex/milan_soc.py audio_clock_plan).",
+           AUDIO_MMCM_DIV_P, AUDIO_CLK_HZ_C * 64'(AUDIO_MMCM_DIV_P), AUDIO_IF_CLK_HZ_P);
+  end : g_audio_div_guard
 
   // ---- the keys of the render map (#447) ----
   //! 0 and 1 are the I2S pair, 2 to 9 the slots 0 to 7 of the TDM lane (docs/CHANNEL_MAP_64.md).
@@ -4165,7 +4174,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int unsigned MCSRV_WIN_LOG2_C = 9;
   generate if (MCSERVO_P != 0) begin : g_mmcm_servo
   KL_mmcm_drp_servo #(.CLK_FREQ_HZ_P(MILAN_CLK_FREQ_HZ),
-                      .WIN_LOG2_P(MCSRV_WIN_LOG2_C)) mmcm_servo (
+                      .WIN_LOG2_P(MCSRV_WIN_LOG2_C),
+                      .CLKOUT0_DIV_P(AUDIO_MMCM_DIV_P)) mmcm_servo (
     .clk_i         (axis_clk),
     .rst_n         (axis_resetn),
     .clk_audio_i   (clk_audio_i),

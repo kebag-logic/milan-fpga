@@ -358,7 +358,7 @@ class Bench {
     std::vector<PduRec> pdus;
 
     void reset() {
-        mm.regs[0x08] = 0x0595;
+        mm.regs[0x08] = 0x0556;
         mm.regs[0x09] = 0x0080;
         mm.step_fs = 1e6;
         mm.ps_lat = 2;

@@ -1141,7 +1141,7 @@ The CRF clock-recovery ACTUATOR (status word + control knobs; loop semantics in 
 
 ### MCSRV_CTRL (offset 0x8FC)
 
-`[0]` ps_invert: flips the servo fine-PS direction mapping (bench sign knob - 2026-07-23 silicon stepped opposite the UG472 reading and rails went 25x worse under the servo; settle the polarity on silicon via this bit, then bake the winner as the RTL default); `[1]` auto_repair: 1 = allow the DRP divider repair path (a `[4]` mismatch triggers the full reset-sequenced read-modify-write reprogram), default 0 = verify-only (bench-gated). NOTE both 0x8F8/0x8FC needed the rd_in_window >=0x800 carve-out - 0x8F8 read 0 on every build before 2026-07-23
+`[0]` ps_invert: flips the servo fine-PS direction mapping (bench sign knob - 2026-07-23 silicon stepped opposite the UG472 reading and rails went 25x worse under the servo; settle the polarity on silicon via this bit, then bake the winner as the RTL default); `[1]` auto_repair: 1 = allow the DRP divider repair path (a `[4]` mismatch triggers the full reset-sequenced read-modify-write reprogram), default 0 = verify-only (bench-gated). Do not set it on any build until a board reads `MCSRV_STAT` with `[3]` set and `[4]` clear: only then are the divider registers the servo expects known to be the ones the MMCM is built with (#1192). A deselection of the source during a repair also leaves the repair running (#1198). NOTE both 0x8F8/0x8FC needed the rd_in_window >=0x800 carve-out - 0x8F8 read 0 on every build before 2026-07-23
 
 ## 0x900  -  channel-map fabric  (Section 6 of docs/CHANNEL_MAP_64.md, KL_chan_map_render / KL_chan_map_capture)
 

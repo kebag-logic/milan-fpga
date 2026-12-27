@@ -505,6 +505,10 @@ Its `make -C tb/verilator/csr_page` ran cold and without ccache on four pinned C
 It took 223 s and 376 s of CPU time. With no two builds at once that is about 530 s at the hosted factor of 1.41.
 Twenty-nine workers hold it: the largest regular worker stays at 1275 s, and `csr_page` lands on worker 16 at 1237 s.
 
+A thirtieth worker makes room for the `mmcm_servo_autorepair` bench at 295 s (#1192): 209 s local, cold on four CPUs, at the hosted factor of 1.41.
+With it, twenty-nine workers leave two regular workers over the 1276 s budget, at 1288 and 1299 s.
+At thirty every regular worker fits: the largest is 1275 s, and `mmcm_servo_autorepair` lands on worker 13 at 1218 s.
+
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
 It was measured cold, back to back, on one four-CPU set with independent jobs on the host's other CPUs:
@@ -703,20 +707,20 @@ preflight runs `scripts/suite_shards.py --selftest`, and so does every hosted
 worker's ownership step before its suites. That self-test refuses to start until the selector's
 `SUITE_SECONDS` (in `scripts/suite_durations.py`) names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
-docstring. GitHub runs twenty-nine isolated `--ci-pieces --shard INDEX/29`
+docstring. GitHub runs thirty isolated `--ci-pieces --shard INDEX/30`
 workers to reduce wall time. `--ci-pieces` expands eight long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;
-`scripts/ci_gate_workflows.py` writes the twenty-nine-worker workflow from it
+`scripts/ci_gate_workflows.py` writes the thirty-worker workflow from it
 ([CI workflow policy](CI_WORKFLOWS.md#exhaustive-validation)). GitHub then
 keeps `verilator-suites` as a small aggregate required check. That aggregate
 requires every divided suite's case union, compares the uploaded log names with
 the live default suite inventory, and fails on a missing, unexpected, or
 multiply-owned suite before trusting the combined tally.
-`scripts/run_all_suites.sh --ci-pieces --shard 0/29 --list` shows a worker's
+`scripts/run_all_suites.sh --ci-pieces --shard 0/30 --list` shows a worker's
 deterministic selection without building it; sharding is a scheduling detail,
-not permission to validate only one twenty-ninth locally.
+not permission to validate only one thirtieth locally.
 
 **Case start order in a piece.** `scripts/ci_make_cases.py` runs a piece's
 cases on two workers. It starts them longest first by its `CASE_SECONDS`
@@ -912,6 +916,14 @@ gets is in the `sys` domain behind an AXI clock-domain crossing that carries
 every channel exactly between a 50 MHz-shaped source and a 100 MHz-shaped
 sink, while the pre-#359 direct connection across the same clocks loses or
 duplicates beats.
+
+`test_ctrl_ledger.py` (#1171) links the images the split placement's memory
+ledger names, the target platform's four and the size fixture's two at 8x8, and
+plans each against its entry (`tb/verilator/ctrl_split_boot/plat_ledger.py`). It
+prints the bytes each image can still grow before a region takes another
+granule, and the tiles left of its entry. Beside the LiteX stack and the RV32
+SDK it needs the packages of `sw/litex/platform_image_pins.txt` and the lwSRP
+and tsn-c-stack checkouts.
 
 `test_soc_timing_cuts.py` (#814) grades the three register boundaries on the
 SoC's `sys` paths that set the route WNS. It builds each path on the real

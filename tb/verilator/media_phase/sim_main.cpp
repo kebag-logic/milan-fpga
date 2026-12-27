@@ -389,7 +389,7 @@ class MediaPhaseHarness {
         lo_ppm_ = s.lo_ppm;
         ref_t0_ns_ = 1e18;
         ref_next_send_ns_ = 1e18;
-        mm_.regs[0x08] = 0x0595;
+        mm_.regs[0x08] = 0x0556;
         mm_.regs[0x09] = 0x0080;
         mm_.ps_lat = 2;
         dut_->rst_n = 0;
