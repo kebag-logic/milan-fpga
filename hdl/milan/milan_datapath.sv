@@ -110,7 +110,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int I2SPB_P = 1,
   //! rx_mac_filter, the receive filter by address. 0: every frame passes
   parameter int RXFILT_P = 1,
-  //! debug registers 0x8B4 to 0x8D0
+  //! what the receive parser saw, registers 0x8B4 to 0x8C4
   parameter int DPROBES_P = 1,
 
   // --- the control protocols -----------------------------------------------------
@@ -784,8 +784,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   end endgenerate
 
   // ---- the capture map: which source each talker channel sends (docs/CHANNEL_MAP_64.md, section 4) ----
-  //! cfg_chmap_enable = 0, the value after a reset, sends the front end's pairs as they come; 1 sends what the map
-  //! says.
+  //! Its pairs go to the talkers when cap_xbar_live_w, below, is 1.
   wire        cmap_pv_w;
   wire [4:0]  cmap_slot_w;
   wire [23:0] cmap_l_w, cmap_r_w;
@@ -942,9 +941,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- silence for the pairs without a source ----
   //! A bound talker has to send (Milan 5.3.7.3), and it sends a PDU only when all its pairs have their samples. So
-  //! KL_pair_zero_fill gives each pair slot something in every sample: the captured pair if there is one, else silence.
-  //! It steps with clk_audio_i / 512, the sample rate of the front ends, and not with a divider of axis_clk, which
-  //! drifts against it.
+  //! KL_pair_zero_fill passes the captured pairs on and sends silence for a slot that gets none. It steps with
+  //! clk_audio_i / 512, the sample rate of the front ends, and not with a divider of axis_clk, which drifts against it.
   localparam int ZF_TOTAL_C = N_STREAMS * (TALKER_WIRE_CHANS_P / 2);
   logic [8:0] zf_adiv_r;
   logic       zf_apulse_r;
@@ -1570,7 +1568,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire   csr_irq;
   assign o_irq_csr      = csr_irq;
 
-  //! the speed that the MAC reports in gtx_clk, brought to axis_clk
+  //! the speed that the MAC reports, brought to axis_clk
   (* ASYNC_REG = "TRUE" *) logic [1:0] speed_meta, speed_sync;
   always_ff @(posedge axis_clk) begin : mac_speed_cdc
     if (!axis_resetn) begin
@@ -2165,8 +2163,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        eff_ptp_adjust_w = (GPTP_PLANE_EN_P != 1'b0)
                                ? gptp_step_we_w          : cfg_ptp_cmd_adjust;
 
-  //! The engine's slew level, held on for four more cycles: a changed rate takes that long through ptp_sync into the
-  //! counter. This counts on gtx_clk being axis_clk. A clock of its own for the PHC needs a real crossing here (#545).
+  //! The engine's slew level, held on for four more cycles: a changed rate takes that long to reach the counter, two of
+  //! them in ptp_sync. This counts on gtx_clk being axis_clk. A clock of its own for the PHC needs a real crossing here
+  //! (#545).
   logic [3:0] gptp_slew_tail_r;
   wire gptp_slew_eff_w = gptp_slew_active_w || (|gptp_slew_tail_r);
   always_ff @(posedge axis_clk) begin : slew_rate_alignment
@@ -2255,8 +2254,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   );
 
   // ---- link guard and MAC reset ----
-  //! KL_link_guard sees from the PHY's clocks that the link went away and resets the MAC when it is back. Software can
-  //! ask for the same reset (LINK_CTRL[1]).
+  //! When one of the PHY's clocks stops, KL_link_guard holds the MAC in reset until both have run again for a while.
+  //! Software can ask for a reset too (LINK_CTRL[1]).
   wire [31:0] linkg_stat_w;
   wire        cfg_linkg_dis, cfg_linkg_freeze;
   wire        linkg_reinit_w, linkg_eth_rst_w, linkg_est_w;
@@ -3738,8 +3737,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                         acmpl_bound_v_w[CRF_SNK_IDX_C];
   assign acmpl1_sid   = (ACMP_SINKS_C > N_STREAMS)
                         ? acmpl_sid_v_w[64*CRF_SNK_IDX_C +: 64] : 64'd0;
-  //! What only the former listener engine knew reads 0, ACMPL_STATE (0x6E0) too. acmpl_bound says whether input 0 is
-  //! bound.
+  //! What only the former listener engine knew reads 0. acmpl_bound says whether input 0 is bound.
   assign acmpl_state = 3'd0;
   wire [63:0] acmpl_talker = 64'd0;
   assign acmpl_tuid = 16'd0;
@@ -3974,7 +3972,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // ---- what the parser saw (0x8B4) ----
   //! The other receive counters stand behind the stream table and read 0 when a bound input accepts nothing. These show
   //! what came before: frames parsed, frames matched, and the stream_id of the last media frame (subtype [7] = 0).
-  //! DPROBES_P = 0 leaves them out, and 0x8B4 to 0x8D0 read 0.
+  //! DPROBES_P = 0 leaves them out, and 0x8B4 to 0x8C4 read 0.
   generate if (DPROBES_P != 0) begin : g_aprb
     logic [63:0] aprb_sid_r;      //! stream_id of the last stream-subtype frame
     logic [7:0]  aprb_subtype_r;  //! its subtype
@@ -4355,7 +4353,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .sid0_i         (acmpl_sid),
     .fmt0_i         (aecp_in0_fmt),
     .ptp_now_i      (ptp_now_w[31:0]),
-    //! output 0's offset, as the limit for EARLY and LATE; it only counts and discards nothing
+    //! output 0's offset: a timestamp more than 10 ms beyond it counts as EARLY, and nothing is discarded for that
     .pres_ofs_i     (aecp_pres_offset[31:0]),
     //! the monitor does not use these two yet (#74)
     .clk_src_i      (media_clk_src_r),
@@ -4694,10 +4692,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- when a sample is played (#632) ----
   //! KL_render_queue puts each sample in the frame that its presentation time names (IEEE 1722-2016 4.3.2, 7.5;
-  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, Listener presentation). At each media event it hands the crossbar the frame
-  //! that the TDM output plays RENDER_LEAD_C frames later.
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, "The listener: each sample at its presentation time"). At each media event
+  //! it hands the crossbar the frame that the TDM output plays RENDER_LEAD_C frames later.
   //!
-  //!   RENDER_PIPE_NS_C      the longest way from the queue to the frame start that takes the samples
+  //!   RENDER_PIPE_NS_C      the longest way of a sample from the queue into the TDM serializer
   //!   RENDER_PIPE_MIN_NS_C  the shortest
   //!   MAX_HOLD_NS_P         what a listener must be able to hold, 2.126 ms (Milan v1.2 4.4.2.1)
   //!
@@ -4712,7 +4710,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       64'(AUDIO_IF_CLK_HZ_P), 1'b1);
   localparam int RENDER_LEAD_C = KL_media_if_latency_pkg::out_lead_frames(
       64'(DOM_MARK_LAT_NS_C), RENDER_PIPE_NS_C, 64'(AUDIO_IF_FS_HZ_P));
-  //! both ways must end at the same frame start, with 50 ns to spare on either side
+  //! either way a sample must catch the same frame start, with 50 ns to spare on either side
   if (!KL_media_if_latency_pkg::out_lead_ok(64'(DOM_MARK_LAT_NS_C), RENDER_PIPE_MIN_NS_C,
                                             RENDER_PIPE_NS_C, 64'(AUDIO_IF_FS_HZ_P), 64'd50))
   begin : g_render_lead_guard
@@ -5074,8 +5072,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   // ---- SRP ----
   //! The processor declares and registers. A source may send while two of its signals are up (#530, #551):
   //!
-  //!   active    Talker Advertise is declared, a listener is ready and the bandwidth is admitted (Milan v1.2
-  //!             5.3.7.3). After a new declaration it takes the admission for granted for a few rounds of the check.
+  //!   active    Talker Advertise is declared, a listener is ready, the VLAN is joined and the bandwidth is admitted
+  //!             (Milan v1.2 5.3.7.3). After a new declaration it takes the admission for granted for a few rounds of
+  //!             the check.
   //!   admitted  the bandwidth is granted for the frame size that is declared now. It does not follow the listener.
   //!
   //! tb/verilator/milan_dp/README.md, "The #530 CRF talker licence leg", measures when they open and close. No shaper
@@ -6163,7 +6162,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- reboot on an AECP command (#787) ----
   //! KL_reboot_ctrl loads the configuration from flash again, once the saved state is written and the MAC has sent
-  //! every frame that it was given. Frames in the control lane's FIFO count too (#1115).
+  //! every frame that it was given, or their time is up. Frames in the control lane's FIFO count too (#1115).
   KL_reboot_ctrl #(
       .T_DRAIN_MS_P     (REBOOT_DRAIN_MS_P),
       .T_HOLD_MS_P      (REBOOT_HOLD_MS_P),
