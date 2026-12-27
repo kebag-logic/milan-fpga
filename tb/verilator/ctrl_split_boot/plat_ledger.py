@@ -15,7 +15,7 @@ Builds, all outside the checkout under --build-dir:
 Then grades each image, each check apart, so that one finding does not hide another (#665: a stale ctrl_plat size in
 the platform's override refused its 8x8 image with two interfaces by its key, so that image's plan, past the tiles
 the override then held, was never read):
-  LINK   ctrl_plat_image.py exited 0, and the image's plan as it plans it, with the point's override, is accepted;
+  LINK   the image's script exited 0, and the image's plan as it plans it, with the point's override, is accepted;
   KEY    the platform image's ctrl_plat is the size ctrl_memory_ledger.py records for its point (the memory test's
          cases), and at an override's point the image carries every symbol of that override at its listed size;
   TILES  the image's plan, read with no budget, is within its override's tiles, or without one within

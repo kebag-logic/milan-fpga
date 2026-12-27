@@ -794,7 +794,7 @@ python3 sw/litex/ctrl_memory.py plan "$OUT/ctrl_app.elf" --stage-bytes 14250 \
 This is the ledgered point, so both commands name its override.
 Without `--ledgered-point`, both refuse it, past the 56-RAMB36 budget.
 The image plans 62.5 RAMB36, its entry's 62.5 ([section 3](#3-named-refusals)); half a tile past the entry is refused under its override too.
-Every other point takes no override, and refuses one.
+The fixture's one-interface 8x8 image takes its own, `8x8-one-interface`; its 1x1 images take none, and refuse one.
 
 Link the target platform's image at the same point, against the `csr.csv` of a split export of that shape (`$SOC`) and the [flash map](../../sw/firmware/ctrl/plat/README.md#generated-inputs) `gen_flash_port.py` writes from that export (`$FLASH_MAP`):
 
@@ -804,7 +804,8 @@ python3 sw/firmware/ctrl/test/ctrl_plat_image.py --config configs/endstation_ax7
   --output "$OUT" --libc "$RUNTIME/libc.a" --compiler-runtime "$RUNTIME/libcompiler_rt.a"
 ```
 
-It names the platform's own override, under which it plans 65.5 RAMB36 of the 66.0 ledgered; half a tile past the entry is refused under its override too, and without it, or with the fixture's, it is refused.
+It names the platform's own override, under which it plans 65.5 RAMB36 of the 66.0 ledgered; half a tile past the entry is refused under its override too.
+Without `--ledgered-point`, the script takes the entry whose symbols the image carries, which is the same one; with the fixture's override it is refused.
 Its report (`$OUT/size.json`) holds the plan and the five largest `.bss` objects, with `ctrl_plat` counted by member.
 
 Link all six images against the ledger, the platform's at its four points and the size fixture's at both 8x8 ones, each against its shape's own split SoC export and flash map, then grade the ten planted ledgers on them:

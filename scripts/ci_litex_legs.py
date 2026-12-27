@@ -36,8 +36,8 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 70,
-    #: #1171: measured locally (116 s, the CPU metadata cached) and doubled for a cold one, a stand-in until its
-    #: first hosted leg's verdict row
+    #: #1171: a stand-in until its first hosted leg's verdict row; measured locally at 116 s with the CPU metadata
+    #: cached, and at 281 s cold on busy CPUs
     "test_ctrl_ledger": 240,
     "test_ctrl_memory": 280,
     "test_gmii_rx_capture": 0,

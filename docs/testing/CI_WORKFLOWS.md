@@ -1853,8 +1853,10 @@ and `litex_boards` as NOT RUN and still exits 0, and the control refuses that
 by the check's name. `--shared` drops the job-private step from every leg, as
 a revision before it does; that run must fail. `--gate-legs` then runs each
 leg's elaboration gate step, all started together, before the final
-comparison, so the Scala generation is inside it too; it needs the three
-source dependencies initialised in the checkout, an installed RV32 SDK
+comparison, so the Scala generation is inside it too; it needs the five
+source dependencies of the legs' fetch step initialised in the checkout
+(`third_party/verilog-axis`, `protocol-processor`, `gptp-processor`,
+`third_party/lwSRP` and `third_party/tsn-c-stack`), an installed RV32 SDK
 (`--rv32-sdk`) and `sv2v` and `sbt` on `--tool-dir` or the system `PATH`. The
 report records a hash of the planted and of the final tool-cache manifest.
 `--work` may be relative or absolute; every path argument is made absolute
@@ -1940,7 +1942,8 @@ red runner exit are each refused, naming the simulation or the leg, and
 (`test_retained_cdc_storage` and `test_soc_timing_cuts`) and 545 seconds
 (`test_ctrl_memory`, `test_ctrl_ledger` and two short ones) by `SECONDS`, and
 569, 846 and 549 at `LARGEST`. `test_ctrl_ledger` (#1171) enters both at 240
-seconds, twice its 116 measured locally, until its first hosted verdict row.
+seconds until its first hosted verdict row; locally it took 116 with the CPU
+metadata cached and 281 cold on busy CPUs.
 
 The LiteX workers carry none of the three caches the builder workers share: the
 sv2v archive, the pinned pip downloads and the generated CPU metadata. They
