@@ -1596,15 +1596,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] srp_ctx_rd_sid_w;
   wire [15:0] srp_ctx_rd_stat_w;
 
-  // ---- P12: CSR 0x800 window <-> engine wiring (NXN §1.5) ----
-  //! LCTX = KL_avtp_rx_monitor_ctx window port, TCTX = KL_aaf_packetizer
-  //! window port, ACMP tbl = KL_acmp_lstn_ctx tbl_* through the wrapper.
-  //! SNAP grant is immediate: the engines serve each burst word only when
-  //! fully event-drained (their window arbitration), so every WORD of the
-  //! snap block is event-atomic; burst-level freeze is not implemented by
-  //! the engines — the latched block is bounded by the engine state at
-  //! burst start/end (documented coherence level, [M-5.4.2.25] served by
-  //! per-word atomicity + the monotonic counter rule).
+  // ---- the stream window at 0x800 ----
+  //! lctx is the receive monitor's table and tctx the packetizer's. A snapshot is granted at once, since each engine
+  //! answers a word only when it has no event pending. So each word is whole, but the engine does not stop between two
+  //! words.
   wire        csr_lctx_rd_en_w;
   wire [7:0]  csr_lctx_rd_addr_w;
   wire [31:0] lctx_rd_data_w;
@@ -1613,10 +1608,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire        csr_lctx_wr_p_w;
   wire [7:0]  csr_lctx_wr_addr_w;
   wire [31:0] csr_lctx_wr_data_w;
-  //! LCTX CTRL keeps its historical route[2:1] shape, but route bit 0
-  //! (CSR bit 1) named a retired secondary media sink. Store and fan out zero
-  //! for that reserved position so write/readback cannot advertise a path
-  //! the fabric no longer implements.
+  //! word 4, bit 1 selected a second media sink that does not exist any more, so it is stored as 0
   wire [31:0] lctx_wr_data_sane_w = (csr_lctx_wr_addr_w[4:0] == 5'd4)
                                       ? (csr_lctx_wr_data_w & ~32'h0000_0002)
                                       : csr_lctx_wr_data_w;
@@ -1631,50 +1623,29 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [31:0] csr_tctx_wr_data_w;
   wire        tctx_wr_rdy_w;
   wire        acmp_tbl_gnt_w;
-  //! The 0x800 window's ACMP context record. There is no context table in
-  //! this fabric any more (the processor keeps its bind state internally and
-  //! publishes only the bound record), so the window's grant never asserts
-  //! and this reads a STRUCTURAL ZERO. The width is the CSR window's own
-  //! literal-offset map, which is what it always consumed.
+  //! the window's listener record: there is no such table here, so it is never granted and it reads 0
   localparam int ACMP_LSTN_CTX_W_C = 338;
   wire [ACMP_LSTN_CTX_W_C-1:0] acmp_tbl_ctx_w;
-  //! E1 bind-restore master (0x7A0 group) -> ACMP listener ctx injection
+  //! restore of a binding by software (0x7A0): always 0, so such a write never completes
   wire        acmp_rest_ack_w;
   wire [1:0]  acmp_rest_status_w;
-  //! Persistence-journal ingest (E3) is DELETED with KL_persist_journal. The
-  //! 0x7B8-0x7C4 CSR strobes still exist as a write port - milan_csr owns
-  //! them - but nothing consumes them and JNL_STAT/JNL_SEQ read STRUCTURAL
-  //! ZEROS: this build restores no saved binding, ever.
+  //! the journal (0x7B8): always 0. Software may write it, and nothing takes the writes
   wire [31:0] jnl_stat_w, jnl_seq_w;
-  //! E4 AEM dynamic-state patch port (0x7C8-0x7D4). No current engine
-  //! consumes its CSR strobes, and its status is tied to structural zero.
+  //! the patch port of the entity model (0x7C8): always 0, and nothing takes its writes either
   wire [31:0] aemp_stat_w;
 
-  //! item-11 AAF per-stage latency taps (LTAP CSR group, base 0x870):
-  //! 16 packed RO words + status feed milan_csr; en/clr come back from it.
+  //! the latency taps of the AAF path (0x870)
   wire [16*32-1:0] ltap_regs_w;
   wire [31:0]      ltap_status_w;
   wire             ltap_en_w, ltap_clr_w;
 
-  //! RX stream-parser probe (APRB CSR group, base 0x8B4): the pre-match view
-  //! of the listener path - 5 packed RO words, see the probe block below.
+  //! the probe of the receive parser (0x8B4): what it sees before a stream is matched
   wire [5*32-1:0]  aprb_regs_w;
   wire [31:0]      aprb_parsed_w, aprb_matched_w;
 
-  //! ------------------------------------------------------------------------
-  //! SATURATING narrow views of the 32-bit STREAM_INPUT counters.
-  //!
-  //! AVTPRX_STAT (0x6B8) and AVTPRX_ERR (0x6C0) pack several 32-bit counters
-  //! into one word, so they can only ever show the low byte / half-word. Until
-  //! now that was a plain TRUNCATION, i.e. a silent modulo: silicon 2026-07-26
-  //! read SEQ_NUM_MISMATCH = 51,523 on a board up 81 h - 79 % of the way to
-  //! the 16-bit roll, after which the field would have counted DOWN from zero
-  //! and looked healthier the worse the link got. Saturating instead makes the
-  //! narrow view an honest FLOOR: all-ones means ">= that many, read the full
-  //! 32-bit counter", which lives at the per-stream window A_STRMW_CNT
-  //! (0x830 + 4*k, SEQ_NUM_MISMATCH at 0x83C). Values below the ceiling are
-  //! bit-identical to the old behaviour, so no reader regresses.
-  //! ------------------------------------------------------------------------
+  //! Two registers show several 32-bit counters in 8 or 16 bits each: AVTPRX_STAT and AVTPRX_ERR. Such a field stops at
+  //! its highest value, because one that wraps would look better the worse the link gets. The whole counters are in the
+  //! stream window from 0x830.
   function automatic logic [15:0] sat16_f(input logic [31:0] c);
     sat16_f = (c > 32'h0000_FFFF) ? 16'hFFFF : c[15:0];
   endfunction
@@ -1682,56 +1653,43 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     sat8_f = (c > 32'h0000_00FF) ? 8'hFF : c[7:0];
   endfunction
 
-  //! ---- protocol-processor shadow plane nets (PP_PLANE_P; see below) ----
+  // ---- the protocol processor ----
   logic        pp_enable_w, pp_restore_go_w;
   logic        pp_req_w, pp_we_w;
   logic [19:0] pp_addr_w;
   logic [31:0] pp_wdata_w, pp_rdata_w;
   logic        pp_ack_w, pp_err_w;
   logic        pp_restore_busy_w, pp_restore_done_w, pp_restore_fail_w;
-  //! the two levels that keep the saved-state verdict honest: a walk that
-  //! validated nothing, and whether any persistent media exists at all
+  //! the restore walk found nothing valid; and there is a memory that keeps the saved state at all
   logic        pp_restore_blank_w, pp_nvm_backed_w;
-  //! PP_STAT[1], [2], [3] and [7]: the processor's verdicts composed with
-  //! the #637 map restore's (assigned beside amr_fsm)
+  //! PP_STAT[1], [2], [3] and [7]: the processor's restore together with that of the channel map (#637)
   logic        pp_stat_busy_w, pp_stat_done_w, pp_stat_fail_w, pp_stat_blank_w;
   logic        pp_nvm_alarm_w;
-  //! the D3 walk's CLOSED and roll-back terminals and both walks' causes
-  //! (SAVED_STATE_MATERIALIZATION.md 5.2), published at PP_STAT[22:16]
+  //! how both restore walks ended, and why (SAVED_STATE_MATERIALIZATION.md 5.2), for PP_STAT[22:16]
   logic        pp_restore_closed_w, pp_restore_rb_w;
   logic [2:0]  pp_rs_cause_w;
   logic [1:0]  pp_restore_cause_w;
-  //! the saved-state backend's control tuple (design page section 8.2) and
-  //! its section 9 status: an indexed CSR face, never record data
+  //! the control words of the saved-state backend, and its status; no record data passes here
   logic        pp_nvm_csr_sel_w, pp_nvm_csr_we_w;
   logic [5:0]  pp_nvm_csr_addr_w;
   logic [31:0] pp_nvm_csr_wdata_w, pp_nvm_csr_rdata_w;
   logic        pp_nvm_dirty_w, pp_nvm_stale_w, pp_nvm_img_valid_w;
-  //! the pending bit of SAVED_STATE_SNAPSHOT_OWNERSHIP.md section 6.1,
-  //! published to a controller at PP_STAT[11]
+  //! SAVED_STATE_SNAPSHOT_OWNERSHIP.md 6.1, for PP_STAT[11]
   logic        pp_nvm_pend_w;
   logic        pp_reboot_req_w;  //! the processor's REBOOT request (#203)
   logic [3:0]  pp_nvm_verdict_w;
   logic [15:0] pp_rx_frames_w, pp_tx_frames_w;
   logic [7:0]  pp_rx_drops_w;
-  //! the processor's packed control-lane egress; unconsumed while draining
-  //! the control lane's backpressure into the processor's packed TX
+  //! the control lane takes the processor's beat
   wire                      pp_tx_tready_w;
-  //! per-source stream_id handed to the processor: the fabric's {station MAC,
-  //! talker_unique_id} law, the SAME 64 bits KL_aaf_packetizer stamps on the
-  //! wire, with the CRF Media Clock Output's CSR override applied where the
-  //! CRF engine applies it (eff_crft_sid_w) so the answer and the stream can
-  //! never disagree. Derive, never mirror. This is each source's ID after
-  //! reset only: the processor moves a source after a MAAP conflict and
-  //! publishes the current IDs, which the stamps and GET_STREAM_INFO read
-  //! (pp_cd_src_stream_id_w, processor #202).
+  //! Each source's stream_id after a reset: the station's MAC and the source's number, or for the CRF output what
+  //! software wrote (eff_crft_sid_w). The processor changes it after an address conflict, so everything else reads
+  //! pp_cd_src_stream_id_w (processor #202).
   wire [ACMP_SRC_C*64-1:0]  pp_src_sid_w;
-  //! ...and the per-source TSpec MaxFrameSize it declares (g_pp_maxf)
+  //! the MaxFrameSize that each source declares
   wire [ACMP_SRC_C*16-1:0]  pp_src_maxf_w;
-  //! 1722.1-2021 6.2.6 GM_CHANGE: an edge on the committed grandmaster pair
-  //! (id OR domain - both are ADPDU fields a re-advertise has to carry) and,
-  //! separately, an edge on the grandmaster IDENTITY alone. The two are not
-  //! the same fact and the consumers below do not want the same one.
+  //! The grandmaster changed: its identity or its domain, for the ADP advertiser (IEEE 1722.1-2021 6.2.6), and its
+  //! identity alone, for the counter of changes.
   logic [63:0]              pp_gm_id_q_r;
   logic [7:0]               pp_gm_dom_q_r;
   logic                     pp_gm_change_p_w /* verilator public_flat_rd */;
@@ -1740,19 +1698,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [TDATA_WIDTH/8-1:0] pp_tx_tkeep_w;
   logic                     pp_tx_tvalid_w, pp_tx_tlast_w;
 
-  //! ---- the control plane's CLASS-D FABRIC FACE (02 §6, F02.10) ----
-  //! Landed as datapath nets rather than as new module ports: the consumers -
-  //! the talker gates, the SRP status words, the RX stream filter, the ACMP
-  //! bind record every listener path reads - all live INSIDE this file, so
-  //! publishing them at the LiteX boundary would be a detour through the SoC
-  //! for signals that never leave. Marked public_flat_rd (the media_tick_p /
-  //! aaf_stream_en_w precedent in this file) so the pp_shadow harness and
-  //! milan_dp's obj_crflic leg can grade them without a CSR window.
-  //!
-  //! Flat packing, index s at [W*s +: W] — the processor's own convention,
-  //! carried through unchanged. WIDTHS ARE THE ENTITY'S DESCRIPTOR COUNTS
-  //! (ACMP_SRC_C / ACMP_SINKS_C), not the AAF stream count: a STREAM_OUTPUT
-  //! the entity advertises must have a source context that can answer for it.
+  // ---- what the processor publishes ----
+  //! Entry s stands at [W*s +: W], with one entry for each Stream Output or Input of the entity, the CRF ones included.
+  //! Those marked public are read by benches.
   wire [2:0]                 pp_cd_srp_class_a_prio_w;
   wire [11:0]                pp_cd_srp_class_a_vid_w;
   wire                       pp_cd_srp_domain_adopted_w;
@@ -1771,21 +1719,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [ACMP_SINKS_C*32-1:0] pp_cd_srp_acc_latency_w;
   wire [ACMP_SINKS_C*8-1:0]  pp_cd_srp_snk_fail_code_w;
   wire [ACMP_SRC_C-1:0]      pp_cd_acmp_declaring_w /* verilator public_flat_rd */;
-  //! each source's CURRENT stream_id (processor #202): pp_src_sid_w after
-  //! reset, moved by the processor after a MAAP conflict. Every framer stamp
-  //! and the GET_STREAM_INFO stream_id of an output read THIS, never
-  //! pp_src_sid_w, so the wire, the GSI answer and the PROBE_TX answer agree.
+  //! each source's stream_id now (processor #202). Frames and answers all read this one, so they agree
   wire [ACMP_SRC_C*64-1:0]   pp_cd_src_stream_id_w;
-  //! every source's stamp, index s at [64*s +: 64]: the one read of
-  //! pp_cd_src_stream_id_w the framers make, in every shape, so the split
-  //! placement carries it in one field, the mailbox's SRC_SID_LO / SRC_SID_HI
-  //! of source s (#665 decision 2 (a); #799)
+  //! the framers' only reading of it, so that a build with the processor outside needs one set of registers (#665,
+  //! #799)
   wire [ACMP_SRC_C*64-1:0]   tx_sid_w;
-  //! ...and the CRF Media Clock Output's stamp: that source's current
-  //! stream_id where this shape has one, the CSR value otherwise
+  //! the CRF output's; what software wrote, in a shape without that output
   wire [63:0]                crft_tx_sid_w;
   assign tx_sid_w = pp_cd_src_stream_id_w;
-  //! the AAF talkers are sources 0 to N_STREAMS - 1
+  //! the AAF talkers are the first sources
   assign aaf_tx_sid_w = tx_sid_w[N_STREAMS*64-1:0];
   generate
     if (ACMP_SRC_C > N_STREAMS) begin : g_crft_sid_pp
@@ -1798,14 +1740,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [ACMP_SINKS_C*64-1:0] pp_cd_acmp_bound_eid_w;
   wire [ACMP_SINKS_C*64-1:0] pp_cd_acmp_bound_sid_w;
   wire [ACMP_SINKS_C*48-1:0] pp_cd_acmp_bound_dmac_w;
-  //! (pp_cd_acmp_bound_vlan_w is declared above acmpl_vlan_w, its first
-  //! reader, #193)
   wire [31:0]                pp_cd_adp_avail_index_w /* verilator public_flat_rd */;
 
-  //! ---- the shadow plane's maap request face, and the shim's answers ----
-  //! PP_SRC_IDX_W_C clamps exactly as protocol_processor_top and
-  //! KL_acmp_talker clamp their own: the shipping board elaborates at
-  //! N_STREAMS = 1 and an unclamped $clog2(1) declares [-1:0].
+  // ---- the processor asks for addresses, and KL_pp_maap_shim answers ----
+  //! at least one bit, also for one stream
   localparam int PP_SRC_IDX_W_C = (N_STREAMS > 1) ? $clog2(N_STREAMS) : 1;
   wire                       pp_maap_req_valid_w   /* verilator public_flat_rd */;
   wire                       pp_maap_req_ready_w   /* verilator public_flat_rd */;
@@ -1820,71 +1758,35 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire                       pp_maap_confl_valid_w;
   wire [PP_SRC_IDX_W_C-1:0]  pp_maap_confl_src_w;
   wire                       pp_maap_confl_ack_w;
-  //! the processor's INTERNAL Annex B claim - all-zero while
-  //! cfg_maap_internal_i is tied 0 below (_nc: no consumer until the
-  //! KL_maap-retirement round)
+  //! the processor's own allocator, which is off (cfg_maap_internal_i = 0), so all of these are 0
   wire [47:0]                pp_maap_int_addr_nc_w;
   wire                       pp_maap_int_valid_nc_w;
   wire [1:0]                 pp_maap_int_state_nc_w;
   wire [7:0]                 pp_maap_int_confl_nc_w;
   wire [7:0]                 pp_maap_int_dfnd_nc_w;
 
-  //! ------------------------------------------------------------------------
-  //! CSR OUTPUTS LEFT DELIBERATELY OPEN. A group of config words below has no
-  //! consumer any more because the plane that consumed it is deleted: the ADP
-  //! advertiser's timing/identity extras (valid_time, entity_capabilities,
-  //! controller_capabilities, association_id, interface_index, the
-  //! advertise/depart strobes), the AEM patch port (0x7C8), the AS_PATH
-  //! staging group (0x7DC), the lwSRP provisioning words the applicant read
-  //! (DMAC, MaxFrameSize, MaxIntervalFrames, the declare-bypass bit), the
-  //! 0x7A0 ACMP bind-restore master, and the 0x800 window's ACMP table and
-  //! SRP attribute-row ports.
-  //!
-  //! They are OPEN rather than bound to a net, so a reader sees AT THE
-  //! CONNECTION that nothing consumes them - a named net going nowhere is
-  //! exactly the "dead RTL that looks alive" shape. Ordinary retained staging
-  //! words still read back what firmware wrote, but owner-selected gPTP
-  //! publications are the deliberate exception: AS_PATH and its peers read
-  //! fabric state in the product shape and structural zero in option-off.
-  //! Writing an open staging word never changes anything on the wire.
-  //!
-  //! FIVE ADPDU FIELDS ARE NOW BEYOND SOFTWARE'S REACH, and that is a real
-  //! loss rather than a tidy-up: entity_capabilities, valid_time,
-  //! association_id, controller_capabilities and interface_index are
-  //! CONSTANTS inside the protocol processor's KL_adp_engine, which exposes
-  //! no port for them. The 0x600 words are accepted and ignored; the ADPDU
-  //! carries the processor's values. Closing that needs a port on the
-  //! submodule, which is pinned.
+  // ---- the registers themselves ----
+  //! An output that is open here has no reader, so a write to its register changes nothing. Among them are five fields
+  //! of the ADP message, for which the processor has constants and no port: entity_capabilities, valid_time,
+  //! association_id, controller_capabilities and interface_index.
   milan_csr #(
-    //! the retained 0x400 window geometry and CAP.num_queues: the package
-    //! constant, not a wrapper parameter, since no queue is elaborated here
+    //! only the size of the 0x400 window and CAP.num_queues; there is no queue
     .NUM_QUEUES(NUMBER_OF_QUEUES),
     .ADDR_WIDTH(16),
     .N_LISTENERS_P(N_STREAMS),
     .N_TALKERS_P(N_STREAMS),
     .SRP_LSN0_ROW_P(SRP_LSN0_ROW_C),
     .GPTP_PLANE_EN_P(GPTP_PLANE_EN_P),
-    //! PHC scale truth (t532 wire-scale audit): the PTP_INCR reset value is
-    //! derived from THIS clock declaration, so a free-run PHC ticks true ns
-    //! on every shape without waiting for software
+    //! gives PTP_INCR its reset value, so the clock runs in true ns before software has written it
     .MILAN_CLK_FREQ_HZ_P(MILAN_CLK_FREQ_HZ),
-    //! both chmap map-RAM read ports are wired below, and the CAPTURE side
-    //! carries the {loop_fed, loop_mapped} mask. Published at CHMAP_SNAP[9:8]
-    //! so software reads UNSUPPORTED rather than a structural zero on a build
-    //! that does not wire them (the parameter's default is 0 for that reason).
+    //! both channel maps can be read back, which CHMAP_SNAP[9:8] tells software
     .CHMAP_RDBK_P(3),
-    //! The PPS capability is DECLARED here, by the integration that knows
-    //! whether the comparator was actually elaborated - the CHMAP_RDBK_P
-    //! rule. PTP_PPS_CTRL[16] publishes it so a pruned build reads
-    //! UNSUPPORTED rather than a silent structural zero.
+    //! PTP_PPS_CTRL[16] tells software whether the PPS output is built
     .PPS_P(PPS_P),
     .PPS_WIDTH_CYC_P(PPS_WIDTH_CYC_P),
-    //! The placement selects VERSION's major and nothing else: a split image
-    //! reads major 0x0003, an all-fabric one its own (#665)
+    //! only the major number in VERSION depends on it (#665)
     .CTRL_SPLIT_P(CTRL_SPLIT_P)
-    //! No ADP shape parameters: milan_csr `include-s the SAME generated
-    //! gen/adp_shape_defaults.svh this module does, so the config is the
-    //! one definition and nothing threads a second copy through a port map.
+    //! milan_csr reads the shape of the entity from the same generated file as this module
   ) csr (
     .aclk    (axis_clk),
     .aresetn (axis_resetn),
@@ -1990,10 +1892,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_acmp_lobs          (cfg_acmp_lobs),
     .i_acmp_probe_armed   (acmp_probe_armed),
     .i_acmp_talker_active (acmp_talker_active),
-    //! per-stream talker truth vectors (window honesty, 2026-07-26)
+    //! one bit for each AAF talker
     .i_tlk_gate_v         (8'(aaf_stream_en_w)),
-    //! the 8-bit CSR view is the AUDIO sources only; the CRF context at
-    //! tuid = N_STREAMS would not fit the field at N = 8 (g_acmp_crf_src)
+    //! without the CRF output, for which 8 bits would not do in an 8x8 build
     .i_tlk_active_v       (8'(acmp_talker_active_aaf_w)),
     .i_tlk_probe_v        (8'(acmp_probe_armed_v[N_STREAMS-1:0])),
     .i_tlk_lobs_v         (8'(acmp_lobs_v_w[N_STREAMS-1:0])),
@@ -2002,7 +1903,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_aaf_vid            (cfg_aaf_vid),
     .i_aaf_frames         (aaf_frames_w),
     .i_aaf_pairs          (aaf_pairs_w),
-    // lwSRP engine (0x680 group)
+    // SRP
     .o_lwsrp_enable       (cfg_lwsrp_enable),
     .o_lwsrp_talker_en    (cfg_lwsrp_talker_en),
     .o_lwsrp_decl_bypass  (),
@@ -2011,10 +1912,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_lwsrp_max_frame    (),
     .o_lwsrp_interval     (),
     .o_lwsrp_latency      (cfg_lwsrp_latency),
-    //! [11] = ctx-table shortfall (sticky): a provisioning request named an
-    //! attribute row this build does not have. It is 0 on a correctly-sized
-    //! engine and the ONLY software-visible symptom when it is not - a
-    //! refused row silently drops the reservation everywhere else.
     .i_lwsrp_status       ({lwsrp_rx_drops, lwsrp_tfail_code, 4'd0,
                             lwsrp_ctx_oor_w,
                             lwsrp_tfail_valid, lwsrp_slope_en,
@@ -2024,18 +1921,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                             lwsrp_listener_reg, lwsrp_listener_decl}),
     .i_lwsrp_slope        (lwsrp_idle_slope),
     .i_lwsrp_cnt          ({lwsrp_rx_pdus, lwsrp_tx_count}),
-    //! LWSRP_DOM 0x788: the Milan 4.2.7.2.1 operational Domain pair -
-    //! software FOLLOWS this (never mirrors it into its own config)
+    //! the SRP Domain in use: software follows it and does not set it (Milan 4.2.7.2.1)
     .i_lwsrp_dom          ({7'd0, lwsrp_adopt_valid, lwsrp_op_prio,
                             4'd0, lwsrp_op_vid}),
-    //! ACMP listener status (0x6A4 group, RO); bit 31 = CRF sink bound.
-    //! MOST OF THIS WORD IS A STRUCTURAL ZERO NOW. The processor publishes a
-    //! BOUND RECORD, not a state machine, so the fields that described the
-    //! ladder (state, probing, acmp_status, tk_avail, lstn_declare) have no
-    //! source. What is still real: bit 31 (CRF sink bound), acmpl_bound,
-    //! acmpl_active, and the two per-sink SRP registrar bits [7:6] - [6]
-    //! "TalkerAdvertise registered" is sink 0's tk_reg_state compared to the
-    //! ADVERTISE code and [7] is its registered-Failed code (#472).
+    //! [31]: the CRF input is bound. [7:6]: the talker of sink 0's stream declared a failure, or an Advertise (#472).
+    //! The fields of the old listener state machine are 0
     .i_acmpl_state        ({acmpl1_bound, 3'd0, acmpl_vlan_w, acmpl_tk_avail,
                             acmpl_probing, acmpl_status,
                             lwsrp_ta_failed, lwsrp_ta_registered,
@@ -2052,8 +1942,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i_avtprx_stat        ({sat8_f(avtprx_intr_c), sat8_f(avtprx_unlocked_c),
                             sat8_f(avtprx_locked_c), 7'd0, avtprx_locked}),
     .i_avtprx_frx         (avtprx_frx_c),
-    //! full-width Table 7-157 counters for the 0x800 window's index-0 words
-    //! (the packed 0x6B8/0x6C0 views above are saturating summaries of these)
+    //! the same counters in full, for stream 0 in the window
     .i_avtprx_cnt10       ({avtprx_frx_c, avtprx_early_c, avtprx_late_c,
                             avtprx_unsupp_c, avtprx_tu_c, avtprx_mreset_c,
                             avtprx_seqmm_c, avtprx_intr_c, avtprx_unlocked_c,
@@ -2074,7 +1963,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_maap_seed_offset   (cfg_maap_seed_offset),
     .o_tone_enable        (cfg_tone_enable),
     .o_tone_att           (cfg_tone_att),
-    // RX dest-MAC TCAM filter programming (0x700 group)
+    // link, CRF input and media clock
     .o_sw_link          (cfg_sw_link),
     .o_mac_reinit       (cfg_mac_reinit),
     .o_entity_name8     (),
@@ -2083,9 +1972,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_crf_sid          (cfg_crf_sid),
     .i_crf_delta        (crf_delta_w),
     .i_crf_rate         (crf_rate_w),
-    //! documented TRUNCATED slices of the 32-bit backing (gh #61 G1):
-    //! the packed {pdu16, fmt8, seq8} ABI is byte-identical to the old
-    //! narrow counters; the AECP wire serves the full width
+    //! the low bits of the counters; GET_COUNTERS answers with all 32
     .i_crf_status       ({crf_pducnt_w[15:0], crf_fmterr_w[7:0],
                           crf_seqerr_w[7:0]}),
     .i_crf_locked       (crf_locked_w),
@@ -2094,11 +1981,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i_aafm_rate        (aafm_rate_w),
     .o_mcsrv_ps_invert  (mcsrv_ps_invert_w),
     .o_mcsrv_auto_repair (mcsrv_auto_repair_w),
-    // item-11 AAF per-stage latency taps (LTAP group 0x870)
+    // latency taps, probe, and slips at the media interface: {skipped, repeated} frames (#390)
     .i_ltap_regs        (ltap_regs_w),
     .i_ltap_status      (ltap_status_w),
     .i_aprb_regs        (aprb_regs_w),
-    //! #390: the media-boundary slip evidence, {skip16, dup16} per junction
     .i_slip_lb          ({lb_skip_cnt_w, lb_dup_cnt_w}),
     .i_slip_tdm         ({tdm_skip_cnt_w, tdm_dup_cnt_w}),
     .i_render_status   (render_status_w),
@@ -2115,18 +2001,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i_chmap_rd_data    (cfg_chmap_rd_data),
     .i_chmap_rd_valid   (cfg_chmap_rd_valid),
     .o_crft_en          (cfg_crft_en),
-    //! CRFT_CTRL's manual class-A bit: the tag is now the PROCESSOR's Talker
-    //! Advertise state (crft_class_a_w), never a bare CSR bit, so a tagged
-    //! stream that no bridge would forward is unreachable. Left open.
+    //! open: the CRF output is tagged when the processor has declared it, and not by software
     .o_crft_class_a     (),
     .o_crft_sid         (cfg_crft_sid),
     .o_crft_dest_mac    (cfg_crft_dmac),
     .i_crft_stat        (crft_stat_w),
     .i_crft_count       (crft_count_w),
-    // P12 indexed window (0x800): LCTX/TCTX/ACMP-tbl wired to the live
-    // engines (monitor_ctx / packetizer / acmp wrapper); snap grant is
-    // immediate (see the wire-block comment); the lwSRP ctx master wires
-    // to the live KL_lwsrp_top provisioning port below
+    // stream window (0x800)
     .o_lctx_rd_en       (csr_lctx_rd_en_w),
     .o_lctx_rd_addr     (csr_lctx_rd_addr_w),
     .i_lctx_rd_data     (lctx_rd_data_w),
@@ -2157,16 +2038,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_acmp_rest_tuid   (),
     .o_acmp_rest_ctlr   (),
     .o_acmp_rest_flags  (),
-    //! the E1 bind-restore port has no engine behind it any more: the ACMP
-    //! context table it injected into is deleted, so the ack is a STRUCTURAL
-    //! ZERO and a 0x7A0 commit never completes
     .i_acmp_rest_ack    (acmp_rest_ack_w),
     .i_acmp_rest_status (acmp_rest_status_w),
-    //! Persistence-journal ingest group 0x7B8-0x7C4 (E3). KL_persist_journal
-    //! is deleted, so these strobes land nowhere: software may still write
-    //! the group and the writes are accepted and DISCARDED, and JNL_STAT /
-    //! JNL_SEQ below read structural zeros. No image is ever verified and no
-    //! binding is ever restored.
     .o_jnl_start        (),
     .o_jnl_wr           (),
     .o_jnl_data         (),
@@ -2174,7 +2047,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_jnl_abort        (),
     .i_jnl_stat         (jnl_stat_w),
     .i_jnl_seq          (jnl_seq_w),
-    //! AEM dynamic-state patch port 0x7C8-0x7D4 (E4)
     .o_aemp_wdata       (),
     .o_aemp_sel_p       (),
     .o_aemp_field_p     (),
@@ -2193,10 +2065,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_srp_ctx_max_frame(),
     .o_srp_ctx_interval (),
     .o_srp_ctx_latency  (),
-    //! The 0x800 window's SRP attribute-row port has no engine and no
-    //! fabric requester behind it any more: no grant is ever issued and no
-    //! write is ever stolen. Both read STRUCTURAL ZEROS - a write to the
-    //! window is accepted by the CSR and lands nowhere.
     .i_srp_ctx_gnt      (srp_ctx_gnt_w),
     .i_srp_ctx_stolen   (1'b0),
     .i_srp_ctx_rd_sid   (srp_ctx_rd_sid_w),
@@ -2220,7 +2088,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_tcam_wr_key      (cfg_tcam_wr_key),
     .o_tcam_wr_mask     (cfg_tcam_wr_mask),
     .o_tcam_wr_action   (cfg_tcam_wr_action),
-    // protocol-processor shadow plane (0x920 window; tied off when absent)
+    // protocol processor (0x920 window)
     .o_pp_enable        (pp_enable_w),
     .o_pp_restore_go    (pp_restore_go_w),
     .o_pp_req           (pp_req_w),
@@ -2260,17 +2128,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .o_irq              (csr_irq)
   );
 
-  //! #839 THE STATION-MAC PAIR'S OWN SEQUENCING, observed on the CSR slave's
-  //! write handshake. milan_csr commits a write on the edge its AWREADY is
-  //! high (combinational ready, single outstanding; its banner and
-  //! hdl/common/csr/doc/milan_csr.md), so AWVALID and AWREADY together with
-  //! the pair's address are exactly that register's write enable. Each half
-  //! records its first write since reset, and tx_sa_ok_w is 1 once both have
-  //! been written, in either order, so no frame is stamped with the reset
-  //! value or a half-written address. A read does not count. It stays 1
-  //! until reset: firmware writes the address once per boot, in
-  //! configure_fabric(). milan_csr itself, its ports and its registers are
-  //! unchanged.
+  //! No control frame leaves before the station has its address (#839). Software writes MAC_ADDR_LO and MAC_ADDR_HI
+  //! once after a reset, in any order, and tx_sa_ok_w is 1 when both are written. Until then a frame would carry the
+  //! reset value or half an address. AWVALID with AWREADY is the cycle in which milan_csr takes a write.
   localparam logic [15:0] MAC_ALO_ADDR_C = 16'h0108;  //! REGISTER_MAP MAC_ADDR_LO
   localparam logic [15:0] MAC_AHI_ADDR_C = 16'h010C;  //! REGISTER_MAP MAC_ADDR_HI
   logic mac_alo_wr_r, mac_ahi_wr_r;
