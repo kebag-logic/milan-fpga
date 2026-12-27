@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 218 |
+| current | 221 |
 | stale | 16 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **255** |
+| **total** | **258** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 30 | 29 | 1 | 0 | 0 | 0 |
+| design | 33 | 32 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 114 | 114 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
@@ -99,7 +99,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (20)
+- [docs/design](#docsdesign) (23)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -166,10 +166,12 @@ Areas follow the directory tree.
 |---|---|---|---|---|---|---|---|
 | [docs/design/AREA_BUDGET.md](design/AREA_BUDGET.md) | maintainer | Area budget | `syn/ooc`, `syn/yosys`, `configs/generated` | current | no recorded contradiction | area lane | design |
 | [docs/design/CSR_REGISTER_NOTES.md](design/CSR_REGISTER_NOTES.md) | maintainer | CSR register design notes | `hdl/milan`, `configs`, `tb/verilator/milan_dp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/DATAPATH_FACE.md](design/DATAPATH_FACE.md) | maintainer | The datapath's face: its options and its ports | `scripts`, `sw/litex`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | design |
 | [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
+| [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/MAAP_FABRIC.md](design/MAAP_FABRIC.md) | maintainer | MAAP in fabric - design + reference contract (task #18) | `hdl/ieee1722/maap`, `hdl/milan`, `tb/verilator/maap`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `sw/mailbox`, `hdl/milan/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_AREA_PLAN.md](design/MARK_II_AREA_PLAN.md) | maintainer | Mark II area plan | `syn/ooc`, `sw/litex`, `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
@@ -182,6 +184,7 @@ Areas follow the directory tree.
 | [docs/design/SAVED_STATE_MATERIALIZATION.md](design/SAVED_STATE_MATERIALIZATION.md) | maintainer | Saved-state materialization: who writes the non-binding records, and how they come back | `hdl`, `tb`, `protocol-processor`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | design |
 | [docs/design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md](design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md) | maintainer | Saved-state snapshot ownership and acknowledgement identity | `hdl/milan`, `sw/firmware/milan_baremetal`, `tb/verilator/nvm_cosim` | current | no recorded contradiction | area lane | design |
 | [docs/design/SPLIT_CONTROL_MEMORY.md](design/SPLIT_CONTROL_MEMORY.md) | firmware developer | Split placement control memory | `tb/verilator/ctrl_service_budget`, `sw/firmware/ctrl`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/TALKER_PATH.md](design/TALKER_PATH.md) | maintainer | The talker's stream path: channel map, sample banks and frames | `hdl/ieee1722/aaf`, `tb/verilator/capture_coherence`, `tb/verilator/chmap_capture`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/TIME_SYNC.md](design/TIME_SYNC.md) | maintainer | Time synchronization | `tb/verilator/capture_coherence`, `tb/verilator/ptp`, `scripts`, Milan v1.2, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/TRACE_LOGGING.md](design/TRACE_LOGGING.md) | firmware developer | Fault tracing: bare-metal DRAM ring and workstation bundles | `sw/trace` | current | no recorded contradiction | area lane | design |
 
@@ -345,7 +348,7 @@ Areas follow the directory tree.
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
-| [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `tb/verilator/ctrl_split_boot` | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/RUNNING_TESTS.md](testing/RUNNING_TESTS.md) | verification | Running the tests | `scripts`, `sw/litex`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/SIMULATION.md](testing/SIMULATION.md) | verification | Simulation - how the Milan design is simulated and verified | `tb/verilator`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/TESTING.md](testing/TESTING.md) | verification | Testing & verification - the complete map | `scripts`, `sw/litex`, `tb/verilator/milan_dp_render`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | area lane | testing and CI |
@@ -372,7 +375,7 @@ Areas follow the directory tree.
 | [hdl/common/eth_event_counter/doc/event_counter.md](../hdl/common/eth_event_counter/doc/event_counter.md) | maintainer | Entity: event_counter | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `hdl`, `configs` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-tests.md](../hdl/ieee1722/aaf/README-tests.md) | verification | `ieee1722/aaf` -- modules & test coverage | `hdl/ieee1722/aaf`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
-| [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, `tb/verilator/aaf_audio_loop`, `tb/verilator/avtp_rxmon`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md](../hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md) | maintainer | Entity: KL_i2s_playback | `hdl/ieee1722/aaf` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/TEST_RESULTS.md](../hdl/ieee1722/aaf/doc/TEST_RESULTS.md) | verification | AAF receive path - test results | `hdl/ieee1722/aaf`, `hdl/ieee1722/avtp`, `tb/verilator/aaf` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/audio_frontend_family.md](../hdl/ieee1722/aaf/doc/audio_frontend_family.md) | maintainer | Audio capture front-end family - interface contract | `hdl/ieee1722/aaf`, `sw/builder`, `tb/verilator/aes3` | current | no recorded contradiction | area lane | module READMEs |
