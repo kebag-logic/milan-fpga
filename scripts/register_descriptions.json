@@ -3803,7 +3803,7 @@
       "purpose": "Servo direction knob and repair enable.",
       "fields": {
         "MCSRV_PS_INVERT": "Flips the servo's fine-PS direction: a bench sign knob.",
-        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only."
+        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only. Do not set it on any build yet: see the design notes."
       },
       "notes": [],
       "record": "mcsrv_ctrl-offset-0x8fc"

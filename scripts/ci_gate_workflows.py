@@ -44,13 +44,13 @@ INVENTORY_READER = "Transmit bound gate"
 #: The template step whose standalone LiteX simulations are divided by their
 #: measured legs (scripts/ci_litex_legs.py), and the worker each leg runs on.
 #: Run whole after builder leg 1 on worker 1 they held that job within a
-#: minute of its 45-minute limit (#737). Only these workers set up Verilator,
-#: which one member needs.
+#: minute of its 45-minute limit (#737). Only these workers carry LITEX_SETUP:
+#: the Verilator one member needs and the runtime packages another links with.
 LITEX_SPLIT = {"elaborate": "Standalone LiteX simulation aggregate"}
 LITEX_WORKERS = {"elaborate": (2, 3, 4)}
 LITEX_COMMAND = "scripts/run_litex_sims.sh"
-VERILATOR_SETUP = {"Cache the pinned Verilator build", "Build Verilator from source on cache miss",
-                   "Put Verilator on PATH and prove the version"}
+LITEX_SETUP = {"Cache the pinned Verilator build", "Build Verilator from source on cache miss",
+               "Put Verilator on PATH and prove the version", "Install the control firmware's runtime packages"}
 #: The shared caches only the builder workers restore and save. actions/cache@v4 saves on every miss, so a
 #: LiteX worker that never runs the elaboration saved an empty CPU metadata entry under the builders' key,
 #: and a later worker restored it (#737). The LiteX workers therefore carry none of these steps, and every
@@ -589,7 +589,7 @@ def gate_graph(name: str, template: dict) -> dict:
             owned = [case for case in cases.get(index, []) if case["leg"] == leg]
             if index in cases and not owned:
                 continue
-            if name in LITEX_WORKERS and step.get("name") in VERILATOR_SETUP and leg not in LITEX_WORKERS[name]:
+            if name in LITEX_WORKERS and step.get("name") in LITEX_SETUP and leg not in LITEX_WORKERS[name]:
                 continue
             case = owned[0] if owned else None
             if case and "builder" in case:

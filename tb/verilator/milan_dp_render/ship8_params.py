@@ -20,6 +20,9 @@ from pathlib import Path
 TDM_SLOTS = {"tdm8": 8, "tdm16": 16, "tdm32": 32}
 #: the SV defaults AUDIO_IF_CLK_HZ_P is derived from when no fs or word-width flag is given
 FS_HZ, WORD_BITS = 48000, 32
+#: the audio MMCM's division by TDM clock: 43 where the audio clock drives the bus, else 44 (milan_soc.py
+#: audio_clock_plan). milan_datapath refuses 43 for the two faster buses
+AUDIO_MMCM_DIV = {24_576_000: 43, 49_152_000: 44, 98_304_000: 44}
 #: the argv flags this leg reads; any other flag naming the audio interface or the render path is refused
 READ = ("--num-streams", "--audio-interface", "--audio-interface-master", "--audio-interface-render",
         "--talker-wire-chans", "--loopback-lane", "--no-i2s-playback", "--no-render-lpf")
@@ -52,12 +55,14 @@ def derive(argv: list[str]) -> dict[str, int]:
     if render <= 0:
         raise SystemExit("ship8_params: --audio-interface-render is 0: the build has no render lane to decode")
     slots = TDM_SLOTS[interface]
+    clock_hz = 2 * slots * WORD_BITS * FS_HZ
     return {
         "N_STREAMS": int(option(argv, "--num-streams") or 1),
         "TALKER_WIRE_CHANS_P": int(option(argv, "--talker-wire-chans") or 2),
         "AUDIO_IF_SLOTS_P": slots,
         "AUDIO_IF_MASTER_P": 1,
-        "AUDIO_IF_CLK_HZ_P": 2 * slots * WORD_BITS * FS_HZ,
+        "AUDIO_IF_CLK_HZ_P": clock_hz,
+        "AUDIO_MMCM_DIV_P": AUDIO_MMCM_DIV[clock_hz],
         "AUDIO_IF_RENDER_SLOTS_P": render,
         "LOOPBACK_P": int("--loopback-lane" in argv),
         "I2SPB_P": int("--no-i2s-playback" not in argv),
