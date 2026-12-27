@@ -9,12 +9,14 @@
 // record in the SRP channel's transmit ring, KL_mbx_tx, the byte crossing, the
 // datapath's ctl_tx_mux, then the MAC. The bench sees four places on it:
 //   - lwSRP's output: every MRPDU lwSRP handed the adapter in one transmit
-//     opportunity, and the adapter's answer (0 sent, otherwise refused). The
-//     binary links with --wrap for mrp_transmit, mrp_rx and
-//     mrp_port_configure, so this is the library's own call at its own
-//     boundary, and the adapter is not edited. When lwSRP takes a received
-//     MRPDU is recorded too. When the adapter polls lwSRP is its own choice, so
-//     no poll that sends nothing is recorded, and no grade reads one (#990);
+//     opportunity, and the adapter's answer (0 sent, otherwise refused). lwSRP
+//     keeps a refused MRPDU and offers the same one again. The binary links
+//     with --wrap for mrp_transmit, mrp_rx and mrp_port_configure, so this is
+//     the library's own call at its own boundary, and the adapter is not
+//     edited. Every received MRPDU the adapter hands lwSRP is recorded too,
+//     with its bytes and lwSRP's answer. When the adapter polls lwSRP is its
+//     own choice, so no poll that sends nothing is recorded, and no grade reads
+//     one (#990);
 //   - lwSRP's timers: every arm of a participant's LeaveAll, periodic, Join
 //     and Leave timer, and each expiry, read from the public cs field around
 //     the real shlan_timer_tick (--wrap shlan_timer_arm, shlan_timer_tick);
@@ -55,7 +57,7 @@
 //                     [--peer-leave-all-ms N]
 //
 // --peer-leave-all-ms moves the licence scenario's peer LeaveAll from
-// kPeerLeaveAllMs, off lwSRP's 100 ms periodic grid: make srptx's off-grid
+// kPeerLeaveAllMs, off lwSRP's periodic grid of 1000 ms: make srptx's off-grid
 // controls, a requested transmit opportunity after an idle Join expiry.
 
 #ifndef SRPTX_HPP
@@ -96,8 +98,9 @@ constexpr std::uint32_t kHoldLaTo = 30000;
 constexpr std::uint32_t kHoldFrom = 22000;
 constexpr std::uint32_t kHoldTo = 29000;
 constexpr std::uint32_t kHoldMs = 40000;
-//! the licence run: the peer's Listener Ready, its LeaveAll and its withdrawal,
-//! between the split's own MSRP LeaveAlls at 14560 and 27910 ms
+//! the licence run: the peer's Listener Ready, its LeaveAll and its withdrawal.
+//! The split sends one MSRP LeaveAll, at 14180 ms: the peer's restarts its
+//! LeaveAll timer, whose next expiry is past the run's end
 constexpr std::uint32_t kReadyMs = 3000;
 constexpr std::uint32_t kPeerLeaveAllMs = 16000;
 constexpr std::uint32_t kWithdrawMs = 18000;
@@ -203,10 +206,13 @@ struct Timer {
     std::uintptr_t id;
 };
 
-//! One MRPDU lwSRP took from the adapter.
+//! One received MRPDU the adapter handed lwSRP, and lwSRP's answer: other than
+//! 0 it did not take it, and the adapter hands it the same MRPDU again.
 struct Received {
     double us;
     std::uint16_t ethertype;
+    int rc;
+    twin::Frame pdu;
 };
 
 struct Mac {
@@ -436,7 +442,9 @@ inline bool write(const char* path, const std::vector<twin::Capture::Applied>& a
     }
     std::fprintf(fh, "],\n \"received\": [");
     for (std::size_t k = 0; k < r.received.size(); ++k)
-        std::fprintf(fh, "%s[%.4f, \"%s\"]", k ? ", " : "", r.received[k].us, proto(r.received[k].ethertype));
+        std::fprintf(fh, "%s\n  {\"us\": %.4f, \"proto\": \"%s\", \"rc\": %d, \"hex\": \"%s\"}", k ? "," : "",
+                     r.received[k].us, proto(r.received[k].ethertype), r.received[k].rc,
+                     twin::hex(r.received[k].pdu).c_str());
     std::fprintf(fh, "],\n \"licence_writes\": [");
     for (std::size_t k = 0; k < r.licence_writes.size(); ++k)
         std::fprintf(fh, "%s[%.4f, %u]", k ? ", " : "", r.licence_writes[k].first, r.licence_writes[k].second);
@@ -534,8 +542,9 @@ extern "C" int __wrap_mrp_rx(struct mrp_app* app, uint8_t port_id, const uint8_t
     srptx::Recorder& r = srptx::rec();
     const mrp_app* saved = r.ctx;
     r.ctx = app;
-    if (r.on) r.received.push_back({r.us(), srptx::ethertype_of(app)});
+    const double us = r.on ? r.us() : 0.0;
     const int result = __real_mrp_rx(app, port_id, pdu, pdu_len);
+    if (r.on) r.received.push_back({us, srptx::ethertype_of(app), result, twin::Frame(pdu, pdu + pdu_len)});
     r.ctx = saved;
     return result;
 }
