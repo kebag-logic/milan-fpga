@@ -594,9 +594,9 @@ longer does. Current module pages come from the validated HTML reference
 ([DOC_GENERATION.md](../DOC_GENERATION.md#headless-hdl-reference)) built from
 the same `//!` comments; treat the RTL as the source of truth when a legacy
 page lags.
-Modules with no doc page: `milan_datapath` / `KL_pp_shadow` /
-`KL_pp_maap_shim` (rich header comments serve instead — for the last two the
-banner *is* the contract, since the wrapper is deliberately a port list),
+`KL_pp_maap_shim` is described in
+[MAAP_FABRIC.md](../design/MAAP_FABRIC.md#the-block--per-source-bridge-kl_pp_maap_shim).
+Modules with no doc page: `milan_datapath` (its header comments serve instead),
 `rx_mac_filter`, `cdc_pulse` / `cdc_handshake`, `ptp_csr_sync`,
 `avtp_stream_parser`, `adp_tx_arbiter`, `axis_mux_rr_2in_1out`,
 `traffic_class_map`.
