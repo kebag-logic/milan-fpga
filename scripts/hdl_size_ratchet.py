@@ -37,7 +37,8 @@ move of an oversized block carries its entry with `--move`, which is the
 reviewed way to move debt and the only way to add an entry without editing the
 file by hand. `--base REV` compares the budget with the one at REV, and CI
 passes it the merge base: a raised number needs a `# reason` that is not the
-one at REV, and an added entry needs a reason.
+one at REV, and an added entry needs a reason. It also refuses a workflow label
+that a comment did not hold at REV (scripts/comment_labels.py).
 
 Usage:
 
@@ -49,7 +50,7 @@ Usage:
     python3 scripts/hdl_size_ratchet.py --selftest
 
 Exit 0 = the tree matches its budget; 1 = a break over budget, a stale number,
-a file that cannot be measured, or a budget change --base refuses; 2 = the
+a file that cannot be measured, or a budget change or a comment that --base refuses; 2 = the
 budget file is malformed.
 """
 
@@ -72,6 +73,7 @@ sys.path.insert(0, str(HERE))
 
 import measure_control_flow  # noqa: E402
 import sv_ports  # noqa: E402
+from comment_labels import label_arms, new_labels  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
 FILE_LINES = 600
@@ -324,6 +326,19 @@ def base_budget(request: Request) -> Budget | None:
     return parse_budget(shown.stdout)
 
 
+def base_labels(request: Request) -> list[str]:
+    """The workflow labels in comments that the --base revision does not have."""
+    def git(*args: str) -> str:
+        """The output of one git command, names between NUL characters."""
+        return subprocess.run(["git", "-C", str(request.repo), *args], capture_output=True, check=True,
+                              encoding="utf-8", errors="replace").stdout
+
+    changed = set(git("diff", "-z", "--no-renames", "--name-only", str(request.base), "--", "hdl").split("\0"))
+    old = changed & set(git("ls-tree", "-r", "-z", "--name-only", str(request.base), "--", "hdl").split("\0"))
+    before = [git("show", f"{request.base}:{path}") for path in sorted(old - {""}) if path.endswith(SUFFIXES)]
+    return new_labels(before, {path: text for path, text in population(request.repo).items() if path in changed})
+
+
 def run(request: Request) -> int:
     """Check the tree against the budget, or record its lower numbers; 0, 1 or 2."""
     try:
@@ -340,6 +355,7 @@ def run(request: Request) -> int:
         # --write-budget lowers a stale number; growth it must refuse.
         found += growth_findings(measured, budget) + ([] if request.write else stale_findings(measured, budget))
     found += base_findings(budget, base) if base is not None else []
+    found += base_labels(request) if request.base is not None else []
     for line in found:
         print(f"FAIL: {line}")
     if request.write and not found:
@@ -594,6 +610,22 @@ def _population_arms(arms: Arms) -> None:
                        sorted(population(repo)) == sorted(names), str(sorted(population(repo))))
 
 
+def _label_arms(arms: Arms) -> None:
+    """--base refuses a new workflow label in a changed file, and in one git does not list yet by an ASCII name."""
+    with tempfile.TemporaryDirectory() as scratch:
+        repo = _scratch_repo(scratch, {"hdl/a.sv": "// one (#640, lane M5)\n" + _module("")})
+        request = Request(base="HEAD", repo=repo, budget_path=repo / "none")
+        arms.check("a label the base has passes --base", _quiet_run(request)[0] == 0)
+        (repo / "hdl/a.sv").write_text("// one (#640, lane M7)\n" + _module(""))
+        arms.check("another label in its place is refused by --base", "lane M7" in _quiet_run(request)[1])
+        (repo / "hdl/a.sv").write_text("// one\n" + _module(""))
+        (repo / "hdl/\u00b5.sv").write_text("// two (#640, lane M6)\n" + _module("").replace("module m", "module n"))
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        status, output = _quiet_run(request)
+        arms.check("a label in a new file with a name beyond ASCII is refused by --base",
+                   status == 1 and "lane M6" in output, ascii(output))
+
+
 def selftest(require_tools: bool = False) -> int:
     """Each limit fires on a planted break; the budget holds each break in place and must match the tree."""
     arms = Arms("hdl_size_ratchet", require_tools)
@@ -603,6 +635,9 @@ def selftest(require_tools: bool = False) -> int:
         _move_arm(arms)
     if arms.needs("writer arms", "git"):
         _writer_arms(arms)
+    if arms.needs("label arms", "git"):
+        _label_arms(arms)
+    label_arms(arms)
     _population_arms(arms)
     return arms.report()
 

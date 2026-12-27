@@ -44,7 +44,7 @@ TEST(MmioDriver, M3EveryAccessInPlaceAtBasePlusOffset) {
     at(unit::ch_reg(ch, MBX_CH_REG_TX_TAIL)) = 9u;
     ASSERT_TRUE(mbx_open()) << "M3 the driver opens on the window's ID and CAPS";
 
-    alignas(4) static std::uint8_t frame[18];
+    alignas(4) static std::uint8_t frame[26];
     for (std::size_t j = 0; j < sizeof frame; ++j) {
         frame[j] = static_cast<std::uint8_t>(0xC1u + 29u * j);
     }
@@ -52,26 +52,26 @@ TEST(MmioDriver, M3EveryAccessInPlaceAtBasePlusOffset) {
     at(rx) = mbx_place(sizeof frame, MBX_RXREC_W0_LEN_LSB, MBX_RXREC_W0_LEN_WIDTH) |
              mbx_place(MBX_RX_KIND, MBX_RXREC_W0_KIND_LSB, MBX_RXREC_W0_KIND_WIDTH);
     at(rx + 4u) = 0x0BADF00Du;
-    for (unsigned k = 0; k < 5u; ++k) {
-        at(rx + 8u + 4u * k) = ring_lanes_pack(frame + 4u * k, k < 4u ? 4u : 2u);
+    for (unsigned k = 0; k < 7u; ++k) {
+        at(rx + 8u + 4u * k) = ring_lanes_pack(frame + 4u * k, k < 6u ? 4u : 2u);
     }
-    at(unit::ch_reg(ch, MBX_CH_REG_RX_HEAD)) = 7u + 2u + 5u;
+    at(unit::ch_reg(ch, MBX_CH_REG_RX_HEAD)) = 7u + 2u + 7u;
     static mbx_frame got;
     ASSERT_EQ(mbx_rx_take(ch, &got), MBX_STATUS_OK) << "M3 a record is taken from its ring";
     EXPECT_TRUE(got.len == sizeof frame && got.arrival_ms == 0x0BADF00Du &&
                 std::memcmp(got.bytes, frame, sizeof frame) == 0)
         << "M3 the record's words are read at the window's base plus their offset";
-    EXPECT_EQ(at(unit::ch_reg(ch, MBX_CH_REG_RX_TAIL)), 7u + 2u + 5u) << "M3 and released at RX_TAIL";
+    EXPECT_EQ(at(unit::ch_reg(ch, MBX_CH_REG_RX_TAIL)), 7u + 2u + 7u) << "M3 and released at RX_TAIL";
 
     ASSERT_EQ(mbx_tx_send(ch, 0, frame, sizeof frame), MBX_STATUS_OK) << "M3 a frame is committed";
     const std::uint32_t tx = MBX_CH_ADP_TX_BASE + 4u * 9u;
     EXPECT_EQ(mbx_field(at(tx), MBX_TXREC_W0_LEN_LSB, MBX_TXREC_W0_LEN_WIDTH), sizeof frame)
         << "M3 its record's length in the ring's word at TX_HEAD";
-    for (unsigned k = 0; k < 5u; ++k) {
-        EXPECT_EQ(at(tx + 8u + 4u * k), ring_lanes_pack(frame + 4u * k, k < 4u ? 4u : 2u))
+    for (unsigned k = 0; k < 7u; ++k) {
+        EXPECT_EQ(at(tx + 8u + 4u * k), ring_lanes_pack(frame + 4u * k, k < 6u ? 4u : 2u))
             << "M3 payload word " << k << " written at the window's base plus its offset";
     }
-    EXPECT_EQ(at(unit::ch_reg(ch, MBX_CH_REG_TX_HEAD)), 9u + 2u + 5u) << "M3 and committed at TX_HEAD";
+    EXPECT_EQ(at(unit::ch_reg(ch, MBX_CH_REG_TX_HEAD)), 9u + 2u + 7u) << "M3 and committed at TX_HEAD";
 
     at(MBX_EVT_BASE) = mbx_place(MBX_EV_TYPE_LINK, MBX_EVREC_W0_TYPE_LSB, MBX_EVREC_W0_TYPE_WIDTH);
     at(MBX_EVT_BASE + 4u) = mbx_place(1u, MBX_EV_LINK_W1_UP_LSB, MBX_EV_LINK_W1_UP_WIDTH);

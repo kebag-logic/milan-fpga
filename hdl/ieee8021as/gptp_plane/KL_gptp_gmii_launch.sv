@@ -103,8 +103,7 @@
                 start-of-frame delimiter); IEEE Std 802.3 22.2.3 (MII: low
                 nibble first); 11.3.4 and Table 11-3 (the
                 destination address of a gPTP message on a full-duplex
-                point-to-point link); docs/design/GPTP_PLANE.md;
-                docs/litex/CLOCK_DOMAINS.md
+                point-to-point link); docs/design/GPTP_PLANE.md
   Company     : Kebag Logic
   Project     : Milan AVB endstation
 ------------------------------------------------------------------------------
