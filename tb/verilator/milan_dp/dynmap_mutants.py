@@ -547,13 +547,14 @@ DRAIN_ROWS = [
      "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
      "the second attempt's done", "backend"),
     ("drain", "a starved write's err closes its record, so a capture could copy the half record",
-     [("  assign rec_written_w = done_r & was_write_r & op_mutates_r & op_whole_rec_r;\n",
-       "  assign rec_written_w = (done_r || err_r) & was_write_r & op_mutates_r & op_whole_rec_r;\n")],
+     [("  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r;\n",
+       "  assign rec_completed_w = (done_r || err_r) & op_is_write_r & op_mutates_r & op_whole_write_r;\n")],
      "[DRAIN] the starved write ends: the record stayed open on every clock from the drain's rise to "
      "the second attempt's done", "backend"),
     ("drain", "the input map record's whole-record WRITE leaves it open",
-     [("  assign rec_written_w = done_r & was_write_r & op_mutates_r & op_whole_rec_r;\n",
-       "  assign rec_written_w = done_r & was_write_r & op_mutates_r & op_whole_rec_r & (op_region_r != 8'h60);\n")],
+     [("  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r;\n",
+       "  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r "
+       "& (op_region_r != 8'h60);\n")],
      "[DRAIN] the starved write ends: the second attempt's done closed the record", "backend"),
     ("drain", "the processor gets a second done for each command on a name record",
      [(PP_DONE, "  logic pp_last_done;\n"
@@ -603,16 +604,16 @@ DRAIN_ROWS = [
      "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the second attempt's "
      "done, and after it with the record written but not committed"),
     ("drain", "the alarm does not revoke nvm_backed",
-     [("  assign loss_event_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
-       "  assign loss_event_w = alive_expired_w | commit_expired_w | flash_failed_w;\n")],
+     [("  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
+       "  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w;\n")],
      "[DRAIN] a REBOOT after the give-up: the reload waited for nothing: its wait lasted one clock", "backend"),
     ("drain", "the reboot controller sees no dirty record while a capture holds it",
      [("  assign nvm_dirty_o   = dirty_img_w;\n", "  assign nvm_dirty_o   = dirty_live_r;\n")],
      "[DRAIN] a REBOOT during the starved write: the reload waited on every clock to the acknowledgement "
      "that quotes the capture, which the backend accepted", "backend"),
     ("drain", "the alarm revokes nvm_backed only on a heartbeat",
-     [("  assign loss_event_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
-       "  assign loss_event_w = alive_expired_w | commit_expired_w | flash_failed_w | (alarm_i & heartbeat_w);\n")],
+     [("  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;\n",
+       "  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | (alarm_i & heartbeat_w);\n")],
      "[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next "
      "heartbeat, and the record stays pending", "backend"),
     ("drain", "a running commit attests its capture, the firmware's attestation does not",
