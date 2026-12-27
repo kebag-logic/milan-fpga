@@ -34,7 +34,7 @@ module KL_tdm_capture_master #(
 )(
   input  wire         clk_i,             //! datapath clock
   input  wire         rst_n,  //! reset for both domains, active low; synchronized to clk_audio_i inside
-  input  wire         clk_audio_i,       //! audio clock, 24.576 MHz
+  input  wire         clk_audio_i,       //! clock of the bus side, 2 x BCLK_HALF_P x bclk
 
   // ---- bus pins ----
   output wire         tdm_mclk_o,        //! clk_audio_i / 2, a master clock for the codec
