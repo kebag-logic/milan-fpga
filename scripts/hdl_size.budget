@@ -5,12 +5,12 @@ hdl/common/KL_link_guard.sv  module=KL_link_guard  banner=73
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
 hdl/common/cdc_pulse.sv  unnamed_blocks=2
-hdl/common/csr/milan_csr.sv  lines=3244
-hdl/common/csr/milan_csr.sv  module=milan_csr  ports=302 banner=96
+hdl/common/csr/milan_csr.sv  lines=2329
+hdl/common/csr/milan_csr.sv  module=milan_csr  ports=302
 hdl/common/csr/milan_csr.sv  block=pp_regs  depth=5
-hdl/common/csr/milan_csr.sv  block=read_mux  lines=206
-hdl/common/csr/milan_csr.sv  block=register_write  lines=411 depth=6
-hdl/common/csr/milan_csr.sv  block=strm_snap_S  lines=131 depth=6
+hdl/common/csr/milan_csr.sv  block=read_mux  lines=162
+hdl/common/csr/milan_csr.sv  block=register_write  lines=350 depth=6
+hdl/common/csr/milan_csr.sv  block=strm_snap_S  lines=110 depth=6
 hdl/common/eth_event_counter/KL_mac_rmon_events.sv  module=KL_mac_rmon_events  banner=90
 hdl/common/eth_event_counter/ethernet_events.sv  module=ethernet_events  banner=41
 hdl/ieee1722/aaf/KL_aaf_latency_tap_bank.sv  module=KL_aaf_latency_tap_bank  banner=62

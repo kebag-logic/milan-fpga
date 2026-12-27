@@ -43,7 +43,7 @@ module milan_csr #(
   parameter int unsigned MILAN_CLK_FREQ_HZ_P = 125_000_000,
   //! 1: the gPTP engine is built and owns the grandmaster, parent, path and delay words. 0: they read 0
   parameter bit GPTP_PLANE_EN_P = 1'b0,
-  //! 1: the comparator for a pulse per second is built. PTP_PPS_CTRL[16] reports it, so that software can tell
+  //! 1: the comparator for the PPS output is built. PTP_PPS_CTRL[16] reports it, so that software can tell
   //! "not built" from "switched off"
   parameter bit PPS_P = 1'b0,
   //! width of that pulse in clock cycles, not seconds; PTP_PPS_WIDTH reports it
@@ -322,7 +322,7 @@ module milan_csr #(
   output wire [31:0]             o_lctx_wr_data,
   input  wire                    i_lctx_wr_rdy,     //! engine accepted this cycle
   // o_tctx_*: talker streams, KL_aaf_packetizer
-  output wire                    o_tctx_rd_en,
+  output wire                    o_tctx_rd_en,       //! read request (level)
   output wire [6:0]              o_tctx_rd_addr,    //! {t[2:0], word[3:0]}
   input  wire [31:0]             i_tctx_rd_data,
   input  wire                    i_tctx_rd_valid,
@@ -333,36 +333,36 @@ module milan_csr #(
   output wire [31:0]             o_tctx_wr_data,
   input  wire                    i_tctx_wr_rdy,
   // ACMP state of the selected listener stream. Nothing answers, so the window's binding words read 0.
-  output wire                    o_acmp_tbl_req,
-  output wire [3:0]              o_acmp_tbl_idx,
-  input  wire                    i_acmp_tbl_gnt,
-  input  wire [316:0]            i_acmp_tbl_ctx,
+  output wire                    o_acmp_tbl_req,     //! state request (level), while the window shows a listener stream
+  output wire [3:0]              o_acmp_tbl_idx,     //! the listener stream
+  input  wire                    i_acmp_tbl_gnt,     //! one cycle: the context is the answer
+  input  wire [316:0]            i_acmp_tbl_ctx,     //! the packed acmp_lstn_ctx_t of acmp_pkg
   // ACMP restore (0x7A0). Nothing answers, so a commit stays busy for ever. The request stays up until the ack, and
   // the status counts with it: 0 restored, 1 the listener was bound already, 2 no such listener.
-  output wire                    o_acmp_rest_req,
-  output wire [3:0]              o_acmp_rest_idx,
-  output wire [63:0]             o_acmp_rest_talker,
-  output wire [15:0]             o_acmp_rest_tuid,
-  output wire [63:0]             o_acmp_rest_ctlr,
-  output wire [15:0]             o_acmp_rest_flags,
-  input  wire                    i_acmp_rest_ack,
+  output wire                    o_acmp_rest_req,    //! restore request (level), from the commit to the ack
+  output wire [3:0]              o_acmp_rest_idx,    //! the listener stream
+  output wire [63:0]             o_acmp_rest_talker, //! the bound talker's entity ID
+  output wire [15:0]             o_acmp_rest_tuid,   //! the talker's unique ID
+  output wire [63:0]             o_acmp_rest_ctlr,   //! the binding controller's entity ID
+  output wire [15:0]             o_acmp_rest_flags,  //! the ACMP flags of the binding
+  input  wire                    i_acmp_rest_ack,    //! one cycle: the restore is done
   // Restore of a saved image (0x7B8); no reader and no source.
-  output wire                    o_jnl_start,
-  output wire                    o_jnl_wr,
-  output wire [31:0]             o_jnl_data,
-  output wire                    o_jnl_end,
-  output wire                    o_jnl_abort,
-  input  wire [31:0]             i_jnl_stat,
-  input  wire [31:0]             i_jnl_seq,
+  output wire                    o_jnl_start,        //! one cycle: an image begins (JNL_CTRL[0])
+  output wire                    o_jnl_wr,           //! one cycle: o_jnl_data is the next word
+  output wire [31:0]             o_jnl_data,         //! the word (JNL_DATA)
+  output wire                    o_jnl_end,          //! one cycle: the image is complete (JNL_CTRL[1])
+  output wire                    o_jnl_abort,        //! one cycle: drop the image (JNL_CTRL[2])
+  input  wire [31:0]             i_jnl_stat,         //! JNL_STAT; bits 31:30 also read as JNL_CTRL
+  input  wire [31:0]             i_jnl_seq,          //! JNL_SEQ
   // Restore of names, formats and other settings (0x7C8); no reader and no source.
-  output wire [31:0]             o_aemp_wdata,
-  output wire                    o_aemp_sel_p,
-  output wire                    o_aemp_field_p,
-  output wire                    o_aemp_data_p,
-  output wire                    o_aemp_commit_p,
-  output wire                    o_aemp_abort_p,
-  input  wire [31:0]             i_aemp_stat,
-  input  wire [1:0]              i_acmp_rest_status,
+  output wire [31:0]             o_aemp_wdata,       //! the word last written to 0x7C8 to 0x7D0
+  output wire                    o_aemp_sel_p,       //! one cycle: the word is AEMP_SEL
+  output wire                    o_aemp_field_p,     //! one cycle: the word is AEMP_FIELD
+  output wire                    o_aemp_data_p,      //! one cycle: the word is AEMP_DATA
+  output wire                    o_aemp_commit_p,    //! one cycle: apply (AEMP_CTRL[0])
+  output wire                    o_aemp_abort_p,     //! one cycle: drop (AEMP_CTRL[1])
+  input  wire [31:0]             i_aemp_stat,        //! read as AEMP_CTRL
+  input  wire [1:0]              i_acmp_rest_status, //! the ACMP restore's result, valid with its ack
   // The path trace of the gPTP engine; 0 without the engine.
   output wire [7*64-1:0]         o_asp_path,          //! published pathTrace entries 1..7
   output wire [3:0]              o_asp_count,         //! published path length (entries incl entry 0)
@@ -370,10 +370,10 @@ module milan_csr #(
   // SRP rows of the window's streams. No grant ever comes, so a written row lands nowhere and a status reads 0.
   // Rows: listener stream i has row i, talker stream i has row N_LISTENERS_P - 1 + i. Stream 0 of both has no row
   // here, except a listener stream 0 with SRP_LSN0_ROW_P.
-  output wire                    o_srp_ctx_req,
-  output wire                    o_srp_ctx_we,
-  output wire [4:0]              o_srp_ctx_idx,
-  output wire                    o_srp_ctx_valid,
+  output wire                    o_srp_ctx_req,      //! row request (level), a write or a status poll
+  output wire                    o_srp_ctx_we,       //! 1: write the row, 0: read its status
+  output wire [4:0]              o_srp_ctx_idx,      //! the row
+  output wire                    o_srp_ctx_valid,    //! the written row is in use (the window's CTRL[0] at the commit)
   output wire                    o_srp_ctx_dir,     //! ctx encoding: 0=talker,1=listener
   output wire [63:0]             o_srp_ctx_sid,
   output wire [47:0]             o_srp_ctx_dmac,
