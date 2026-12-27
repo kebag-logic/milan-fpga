@@ -199,11 +199,11 @@
                             3. write PowerReg 0x28 = 0xFFFF (XAPP888
                                Table 14: "must all be set High when
                                performing DRP");
-                            4. read-modify-write each ClkReg through the
-                               DEN/DWE/DRDY handshake, preserving all
-                               but HIGH, LOW, EDGE and NO_COUNT: MX = 01
-                               is the fine phase shift, read on silicon
-                               (#1192), and 00 would switch it off;
+                            4. read-modify-write each ClkReg, keeping all
+                               but HIGH, LOW, EDGE and NO_COUNT. MX stays
+                               01, the fine phase shift, though XAPP888
+                               v1.8 (Phase Group) asks for 00: an
+                               exception, tested on a Zynq-7020 (#1192);
                             5. release reset and wait for LOCKED.
                           The relock is a bounded audio-clock outage. It
                           never fires on a matching live clock, nor while
@@ -357,8 +357,8 @@ module KL_mmcm_drp_servo #(
   //! the followed stream restarted its media clock (an mr toggle): hold
   input  wire         ref_restart_p_i,
 
-  //! 1 = DRP REPAIR allowed on mismatch, MCSRV_CTRL 0x8FC[1]. docs/design/CSR_REGISTER_NOTES.md says when a build
-  //! may set it. A deselection during a repair leaves the repair running (#1198)
+  //! 1 = DRP REPAIR allowed on mismatch, MCSRV_CTRL 0x8FC[1]. docs/design/CSR_REGISTER_NOTES.md: keep it at 0 in
+  //! service until #1198 is cured. A deselection during a repair can leave the MMCM unlocked, with no audio clock
   input  wire         auto_repair_i,
   //! flip the PS direction mapping, MCSRV_CTRL 0x8FC[0]: the benches' MMCM models have the UG472 sign,
   //! only a board can settle it

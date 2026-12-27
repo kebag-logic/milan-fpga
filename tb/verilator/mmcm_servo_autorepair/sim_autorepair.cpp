@@ -11,8 +11,9 @@
 //  A DRP-slave model (drp_model.h) is planted with a WRONG CLKOUT0 divider
 //  (0x08/0x09) plus bits that are not the divider's and must be kept: the
 //  XAPP888 "RESERVED - retain previous value" ones (ClkReg1[12],
-//  ClkReg2[15]), a static phase (ClkReg1[15:13]) and MX = 01, the fine
-//  phase shift (ClkReg2[9:8]). Cases:
+//  ClkReg2[15]), a static phase (ClkReg1[15:13]), MX = 01, the fine phase
+//  shift (ClkReg2[9:8]), and a pattern in the fractional and delay fields
+//  (ClkReg2[14:10] and [5:0]). Cases:
 //
 //   AR0  auto_repair_i = 0 (the default, NEGATIVE CONTROL):
 //        the mismatch is FLAGGED but the servo issues ZERO DRP writes and
@@ -32,8 +33,12 @@
 //   AR3  auto_repair_i = 0 with the registers of the SoC's OTHER clock plan:
 //        flagged, so the servo expects its own division and no other (#1192).
 //   AR4  after a repair the clock still follows the phase steps, and the
-//        status keeps the mismatch beside the verified bit until the source
-//        is selected again; then it reads verified alone.
+//        status keeps the mismatch beside the verified bit, also through a
+//        loss of the reference, until the source goes back to INTERNAL: both
+//        read 0 there. Selected again, it reads verified alone.
+//   AR5  each bit of each correct word, wrong alone: the servo flags the
+//        divider's bits and no other, and a repair rewrites the divider's
+//        bits and keeps every other one as it was read (#1192).
 //
 //  The Makefile builds and runs the harness once per clock plan of
 //  sw/litex/milan_soc.py: DIVISION_TB is 43 or 44.
@@ -85,6 +90,10 @@ constexpr double HALF_A0 = 0.5 * (1e15 / 24.576e6) * (1.0 - BASE_PPM * 1e-6);
 
 constexpr long ENGAGE_GUARD_STEPS = 2000;     // 2000 * 0.05 ms = 100 ms cap
 constexpr double STEERING_MS = 40;            // ten rate windows, time for a first correction
+constexpr double REF_LOSS_MS = 2;             // time for HOLDOVER, and for the way out of it
+constexpr double IDLE_MS = 2;                 // time for the way back to IDLE
+constexpr double IDLE_SHORT_MS = 0.1;         // the same, where many selections follow each other
+constexpr int    WORD_BITS = 16;
 
 // The DRP-slave model, the clock wheel that drives it and the cases.
 class AutoRepairHarness {
@@ -105,8 +114,9 @@ class AutoRepairHarness {
     int verified() const;
 
     // drive the servo back to IDLE, then engage a followed source (sel_i)
-    void deselect();
+    void deselect(double idle_ms = IDLE_MS);
     void engage_until_active();
+    void engage_on(uint16_t clkreg1, uint16_t clkreg2, bool repair);
 
     void reset_and_defaults();
     void repair_off_flags_the_mismatch_and_writes_nothing();
@@ -114,6 +124,7 @@ class AutoRepairHarness {
     void repair_on_never_disturbs_a_correct_config();
     void the_other_plans_registers_are_flagged();
     void a_repaired_clock_follows_the_phase_steps();
+    void each_bit_alone_is_the_dividers_or_is_kept();
 
     VKL_mmcm_drp_servo* dut;
     DrpMmcmModel mm;
@@ -129,9 +140,9 @@ class AutoRepairHarness {
 
     // corrupt values: every divider field WRONG, and set bits around them
     // that the RMW must retain
-    const uint16_t WRONG08 = 0x3234;   // [12] RESERVED, [13] of the static phase
-    const uint16_t WRONG09 =           // [15] RESERVED, MX = 01, NO_COUNT, the other EDGE
-        static_cast<uint16_t>(0x8140 | ((CFG_C0R2 ^ 0x0080) & 0x0080));
+    const uint16_t WRONG08 = 0xF234;   // [12] RESERVED, [15:13] the static phase
+    const uint16_t WRONG09 =           // [15] RESERVED, a fraction, MX = 01, NO_COUNT, a delay, the other EDGE
+        static_cast<uint16_t>(0xF555 | ((CFG_C0R2 ^ 0x0080) & 0x0080));
     const uint16_t EXP08   = rmw(WRONG08, CFG_C0R1, MASK_C0R1);
     const uint16_t EXP09   = rmw(WRONG09, CFG_C0R2, MASK_C0R2);
 };
@@ -185,11 +196,19 @@ int AutoRepairHarness::mismatch() const { return static_cast<int>((dut->status_o
 int AutoRepairHarness::verified() const { return static_cast<int>((dut->status_o >> 3) & 1); }
 
 // drive the servo back to IDLE, then engage a followed source (sel_i)
-void AutoRepairHarness::deselect() { dut->sel_i = 0; run_ms(2); }
+void AutoRepairHarness::deselect(double idle_ms) { dut->sel_i = 0; run_ms(idle_ms); }
 void AutoRepairHarness::engage_until_active() {
     dut->sel_i = 1; dut->ref_locked_i = 1;
     long guard = 0;
     while (!(state() == 3 || state() == 4) && guard < ENGAGE_GUARD_STEPS) { run_ms(0.05); guard++; }
+}
+
+// engage on an MMCM that came up with these two words
+void AutoRepairHarness::engage_on(uint16_t clkreg1, uint16_t clkreg2, bool repair) {
+    deselect(IDLE_SHORT_MS);
+    mm.regs[0x08] = clkreg1; mm.regs[0x09] = clkreg2;
+    dut->auto_repair_i = repair;
+    engage_until_active();
 }
 
 void AutoRepairHarness::reset_and_defaults() {
@@ -366,12 +385,59 @@ void AutoRepairHarness::a_repaired_clock_follows_the_phase_steps() {
     ck ("[AR4] verified after the repair",        verified(), 1);
     ck ("[AR4] the mismatch stays beside it",     mismatch(), 1);
 
+    dut->ref_locked_i = 0;
+    run_ms(REF_LOSS_MS);
+    ck ("[AR4] reference lost: HOLDOVER",         state(), 5);
+    ck ("[AR4] reference lost: the mismatch stays", mismatch(), 1);
+    dut->ref_locked_i = 1;
+    run_ms(REF_LOSS_MS);
+    ck ("[AR4] reference back: steering again",   state() == 3 || state() == 4, 1);
+    ck ("[AR4] reference back: the mismatch stays", mismatch(), 1);
+
     deselect();
+    ck ("[AR4] back at INTERNAL: IDLE",           state(), 0);
+    ck ("[AR4] back at INTERNAL: verified cleared", verified(), 0);
+    ck ("[AR4] back at INTERNAL: mismatch cleared", mismatch(), 0);
     const long w0 = mm.drp_writes;
     engage_until_active();
     ck ("[AR4] selected again: verified",         verified(), 1);
     ck ("[AR4] selected again: no mismatch",      mismatch(), 0);
     ck ("[AR4] selected again: ZERO DRP writes",  mm.drp_writes - w0, 0);
+}
+
+// ================================================================== //
+// AR5  each bit alone: the divider's, or kept (#1192)                 //
+// ================================================================== //
+void AutoRepairHarness::each_bit_alone_is_the_dividers_or_is_kept() {
+    printf("[AR5] each bit wrong alone: the divider's are flagged and rewritten, every other is kept\n");
+    uint16_t flagged08 = 0;
+    uint16_t flagged09 = 0;
+    uint16_t kept08 = 0;
+    uint16_t kept09 = 0;
+    long     moved = 0;   // repairs that changed a bit that is not the divider's and was not the toggled one
+    for (int bit = 0; bit < WORD_BITS; bit++) {
+        const auto one = static_cast<uint16_t>(1u << bit);
+        const auto c0r1 = static_cast<uint16_t>(CFG_C0R1 ^ one);
+        const auto c0r2 = static_cast<uint16_t>(CFG_C0R2 ^ one);
+
+        engage_on(c0r1, CFG_C0R2, false);
+        if (mismatch()) flagged08 |= one;
+        engage_on(CFG_C0R1, c0r2, false);
+        if (mismatch()) flagged09 |= one;
+
+        // the other word is wrong, so the servo repairs both
+        engage_on(c0r1, WRONG09, true);
+        if ((mm.regs[0x08] ^ CFG_C0R1) & one) kept08 |= one;
+        if ((mm.regs[0x08] ^ CFG_C0R1) & ~one) moved++;
+        engage_on(WRONG08, c0r2, true);
+        if ((mm.regs[0x09] ^ CFG_C0R2) & one) kept09 |= one;
+        if ((mm.regs[0x09] ^ CFG_C0R2) & ~one) moved++;
+    }
+    ckx("[AR5] bits of 0x08 flagged: HIGH, LOW",       flagged08, MASK_C0R1);
+    ckx("[AR5] bits of 0x09 flagged: EDGE, NO_COUNT",  flagged09, MASK_C0R2);
+    ckx("[AR5] bits of 0x08 kept by a repair",         kept08, 0xF000);
+    ckx("[AR5] bits of 0x09 kept by a repair",         kept09, 0xFF3F);
+    ck ("[AR5] repairs that moved any other bit",      moved, 0);
 }
 
 int AutoRepairHarness::run() {
@@ -382,6 +448,7 @@ int AutoRepairHarness::run() {
     repair_on_never_disturbs_a_correct_config();
     the_other_plans_registers_are_flagged();
     a_repaired_clock_follows_the_phase_steps();
+    each_bit_alone_is_the_dividers_or_is_kept();
 
     printf("======================================================================\n");
     printf("KL_mmcm_drp_servo auto_repair, division %d: %ld checks, %ld failures\n", DIVISION_TB, checks, fails);
