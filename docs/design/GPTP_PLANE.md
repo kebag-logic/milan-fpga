@@ -94,11 +94,15 @@ Reset is synchronous and active-low.
 - The fence then discards the rest of that frame.
 - `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
 - `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
-- The watchdog of `gptp_ctl_mux` expires after 2^18 silent `axis_clk` cycles.
+- The watchdog of `gptp_ctl_mux` counts cycles without an accepted beat.
+- It expires at 2^18 `axis_clk` cycles.
 - That is 5.24 ms at 50 MHz.
-- It also runs during a MAC reset.
-- It counts one abort. It offers a last beat of its own.
+- During a MAC reset it counts only for torn frames.
+- Then the watchdog sets a sticky bit in `TXARB_DIAG`.
+- It is the abort bit of lane 4, no count.
+- The watchdog also offers a last beat of its own.
 - Both arbiters are free when that beat is taken.
+- A MAC that is not ready can delay this further.
 - `gptp_ctl_mux` does not drain. The next whole gPTP frame is kept.
 - [FPGA design](../fpga/FPGA_DESIGN.md) 1.2 gives the cost of each reset.
 - Retiring the torn frame in the plane is #1152.

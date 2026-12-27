@@ -18,8 +18,6 @@
 // The builder sets the parameters from the end station's configuration (sw/builder/endstation_builder.py).
 // A set that contradicts itself is refused when the design is built.
 //
-// The 0 == 0 trap: without a CRF source AEM_CRF_CLKSRC_C is 16'hFFFF and not 0, so index 0 cannot select CRF.
-//
 // Reasons, the memory ports' contract and what is missing without each optional block:
 // docs/design/DATAPATH_FACE.md. One frame, hop by hop: docs/fpga/DATAPLANE_WALKTHROUGH.md.
 
@@ -2295,9 +2293,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
   // ---- receive filter by destination address ----
   //! TCAM_CTRL[1] decides only about a frame that matches no entry of the table: 1, by the station's addresses; 0, by
-  //! the default in TCAM_CTRL[0]. A match follows its entry in both cases, unless the promiscuous bit of MAC_CTRL
-  //! passes every frame. RXFILT_P = 0 builds neither the filter nor its table: every frame passes, and nothing reads the
-  //! TCAM registers.
+  //! the default in TCAM_CTRL[0]. A match follows its entry in both cases. The promiscuous bit of MAC_CTRL overrides
+  //! the table and both defaults. RXFILT_P = 0 builds neither the filter nor its table: every frame passes, and nothing
+  //! reads the TCAM registers.
   generate if (RXFILT_P != 0) begin : g_rx_filter
   rx_mac_filter #(.TDATA_WIDTH(TDATA_WIDTH)) rx_filter (
     .clk_i(axis_clk), .rst_n(axis_resetn),
@@ -4520,9 +4518,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [7:0]             i2s_feed_chans_w;
   wire                   i2s_feed_lpf_act_w;
 
-  //! A new grandmaster may have moved the PHC by seconds, so the playback FIFO goes back to its target, SETPOINT_P. The
-  //! first grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps
-  //! (#632).
+  //! A new grandmaster may have moved the PHC by seconds, so a recentre of the playback FIFO to its target fill,
+  //! SETPOINT_P, is requested. A FIFO that is still filling ignores it: it starts at that fill anyway. The first
+  //! grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps (#632).
   logic [63:0] gm_recentre_q_r;
   logic        gm_recentre_p_r;
   always_ff @(posedge axis_clk) begin : g_gm_recentre
@@ -4656,8 +4654,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   generate if (I2SPB_P != 0) begin : g_i2s_player
   KL_i2s_playback #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C),
                     .CLK_FREQ_HZ(MILAN_CLK_FREQ_HZ),
-                    //! the fill that the FIFO is held at, in stereo pairs, not samples: 16 pairs are 333 us at 48 kHz.
-                    //! docs/design/TIME_SYNC.md counts them in the delay to the pins
+                    //! the fill at which the FIFO starts and to which it is recentred, in stereo pairs, not samples:
+                    //! 16 pairs are 333 us at 48 kHz, which docs/design/TIME_SYNC.md counts in the delay to the pins
                     .SETPOINT_P((6 * 2) + 4)) i2s_player (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .clk_audio_i  (clk_audio_i),
