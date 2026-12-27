@@ -51,6 +51,7 @@ struct DrpMmcmModel {
     long     drp_reads = 0;
     long     drp_writes = 0;
     long     writes_wo_rst = 0;     // safe-sequencing violation counter
+    long     den_while_open = 0;    // DEN before the DRDY of the access before it
 
     // per-write transaction log (the repair sequence is <= a handful)
     static constexpr int WLOG_MAX = 32;
@@ -88,6 +89,7 @@ struct DrpMmcmModel {
             if (--relock_cnt == 0) locked = true;
         }
         if (drp_pend) {
+            if (den) den_while_open++;
             if (--drp_lat == 0) {
                 if (drp_we_l) {
                     regs[drp_addr_l & ADDR_MASK] = drp_di_l;

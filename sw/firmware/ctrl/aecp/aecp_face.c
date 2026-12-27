@@ -368,7 +368,9 @@ void aecp_face_status(struct aecp_face *f, uint32_t restore, uint32_t nvm, bool 
 	f->restore = restore;
 	f->nvm = nvm;
 	f->dirty = dirty;
-	for (unsigned i = 0; f->ready && moved && i < f->core->cfg.interfaces; ++i) {
+	// a CLOSED restore never makes the face ready, and its status is published without it
+	bool shown = f->ready || (restore & (1u << MBX_F_RESTORE_CLOSED_LSB)) != 0u;
+	for (unsigned i = 0; shown && moved && i < f->core->cfg.interfaces; ++i) {
 		publish(f, i, true, NULL, false);
 	}
 }

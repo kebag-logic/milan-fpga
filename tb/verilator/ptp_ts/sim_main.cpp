@@ -119,8 +119,8 @@ class PtpTsMetadataHarness {
     }
 
     // C-VLAN-tagged gPTP (REQ-PTP-09): the C-TAG pushes every PTP field 4 bytes on
-    // - inner ethertype @16-17, messageType @18, sequenceId @48-49. 802.1AS-2020
-    // §11.3.3 permits a tagged gPTP port; these frames used to record NOTHING.
+    // - inner ethertype @16-17, messageType @18, sequenceId @48-49. The core
+    // also accepts a tagged gPTP frame; these frames used to record NOTHING.
     void vlan_gptp(uint8_t *b, uint8_t msgtype, uint16_t seq,
                    uint16_t inner = 0x88F7)                  // 72 B
     {
