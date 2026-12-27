@@ -357,13 +357,12 @@ module KL_mmcm_drp_servo #(
   //! the followed stream restarted its media clock (an mr toggle): hold
   input  wire         ref_restart_p_i,
 
-  input  wire         auto_repair_i,  //! 1 = DRP REPAIR allowed on mismatch
-  input  wire         ps_invert_i,    //! flip the PS direction mapping (bench
-                                      //! knob, MCSRV_CTRL 0x8FC[0]: 2026-07-23
-                                      //! mf51 silicon stepped the WRONG way -
-                                      //! rails 25x worse under the servo; the
-                                      //! TB model bakes the UG472 sign, so
-                                      //! only silicon can settle it)
+  //! 1 = DRP REPAIR allowed on mismatch, MCSRV_CTRL 0x8FC[1]. Not to be set on any build until a board reads
+  //! MCSRV_STAT with bit 3 set and bit 4 clear. A deselection during a repair leaves the repair running (#1198)
+  input  wire         auto_repair_i,
+  //! flip the PS direction mapping, MCSRV_CTRL 0x8FC[0]: the benches' MMCM models have the UG472 sign,
+  //! only a board can settle it
+  input  wire         ps_invert_i,
 
   //! MMCME2_ADV DRP port (DCLK = clk_i; DS181 FDCK <= 200 MHz)
   output logic [6:0]  drp_addr_o,
@@ -404,13 +403,13 @@ module KL_mmcm_drp_servo #(
   //!  tables only need rewriting when M changes.)
   localparam logic [15:0] POWER_ALL_C  = 16'hFFFF; //! XAPP888 Table 14
 
-  //! Both registers follow XAPP888, Tables 1 and 2. Compare them with a board's readback before auto_repair_i
-  //! is set. ClkReg1: VCO periods high in [11:6], low in [5:0]; an odd division has one more high
+  //! ClkReg1 holds the high time of CLKOUT0 in [11:6] and its low time in [5:0], in VCO periods. EDGE, bit 7 of
+  //! ClkReg2, moves the falling edge half a period later. So an odd division has one more period low than high
+  //! here, and an even duty cycle: 3 is 1 high, 2 low and EDGE (XAPP888)
   function automatic logic [15:0] clkreg1_of(input int unsigned division);
-    return {4'd0, 6'(division - division / 2), 6'(division / 2)};
+    return {4'd0, 6'(division / 2), 6'(division - division / 2)};
   endfunction
-  //! ClkReg2: EDGE, bit 7, moves the falling edge by half a period, for an even duty cycle when the
-  //! division is odd. Fractional divide is off, as the fine phase shift needs it
+  //! ClkReg2: EDGE for an odd division. Fractional divide is off, as the fine phase shift needs it
   function automatic logic [15:0] clkreg2_of(input int unsigned division);
     return {8'd0, 1'(division % 2), 7'd0};
   endfunction
@@ -418,13 +417,14 @@ module KL_mmcm_drp_servo #(
   localparam logic [15:0] C0R2_C = clkreg2_of(CLKOUT0_DIV_P);
   //! 1 has its own bit in ClkReg2, and above 126 a half does not fit its six bits
   if (CLKOUT0_DIV_P < 2 || CLKOUT0_DIV_P > 126) begin : g_div_guard
-    $error("KL_mmcm_drp_servo: CLKOUT0_DIV_P=%0d is outside 2..126, the divisions that the expected ClkReg1 and ClkReg2 are built for.",
-           CLKOUT0_DIV_P);
+    $error("KL_mmcm_drp_servo: CLKOUT0_DIV_P=%0d is outside 2..126, the divisions that the expected ClkReg1 and ClkReg2 are built for.", CLKOUT0_DIV_P);
   end : g_div_guard
   if (GAIN_NUM_P == 0) begin : g_gain_guard
-    $error("KL_mmcm_drp_servo: TICK_CYC_P=%0d with CLKOUT0_DIV_P=%0d gives less than half a phase step per ppm and tick, so the servo could not steer. Use a longer tick or set GAIN_NUM_P.",
-           TICK_CYC_P, CLKOUT0_DIV_P);
+    $error("KL_mmcm_drp_servo: TICK_CYC_P=%0d with CLKOUT0_DIV_P=%0d gives less than half a phase step per ppm and tick, so the servo could not steer. Use a longer tick or set GAIN_NUM_P.", TICK_CYC_P, CLKOUT0_DIV_P);
   end : g_gain_guard
+  if (64'd56 * 64'(TICK_CYC_P) * 64'(CLKOUT0_DIV_P) + 64'd500_000 > 64'hFFFF_FFFF) begin : g_tick_guard
+    $error("KL_mmcm_drp_servo: TICK_CYC_P=%0d with CLKOUT0_DIV_P=%0d overflows the 32 bits that GAIN_NUM_P is computed in. Use a shorter tick.", TICK_CYC_P, CLKOUT0_DIV_P);
+  end : g_tick_guard
 
   localparam int unsigned WIN_TICKS_C = 1 << WIN_LOG2_P;
   localparam int signed   ECLAMP_C    = 32'sd1 << 20;  //! window-error bound

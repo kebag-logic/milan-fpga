@@ -1,23 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_mmcm_drp_servo auto_repair REPAIR-path unit harness (roadmap 6 tail).
+// KL_mmcm_drp_servo auto_repair REPAIR-path unit harness.
 //
 // The shared mmcm_servo TB (sim_main.cpp U7/U8) proves the servo's PS lock
-// loop end-to-end; THIS harness zeroes in on the one limb that milan_datapath
-// still ties OFF (auto_repair_i = 1'b0) - the XAPP888 DRP read-modify-write
-// that repairs a mis-programmed CLKOUT0 divider - and pins the EXACT DRP
-// transaction sequence so the tie can be blessed against a bench ClkReg
-// readback before it is flipped.
+// loop end-to-end; THIS harness covers the XAPP888 DRP read-modify-write that
+// repairs a mis-programmed CLKOUT0 divider, and pins the EXACT DRP transaction
+// sequence. Software allows the repair with MCSRV_CTRL[1], 0 after reset.
 //
 //  A DRP-slave model (drp_model.h) is planted with a WRONG CLKOUT0 divider
 //  (0x08/0x09) plus junk in the XAPP888 "RESERVED - retain previous value"
 //  bits (ClkReg1[12], ClkReg2[15]). Cases:
 //
-//   AR0  auto_repair_i = 0 (the silicon-safe default, NEGATIVE CONTROL):
+//   AR0  auto_repair_i = 0 (the default, NEGATIVE CONTROL):
 //        the mismatch is FLAGGED but the servo issues ZERO DRP writes and
-//        runs the PS loop on the live config. This is exactly what the
-//        tied-off gateware does today - the safety the tie buys.
+//        runs the PS loop on the live config.
 //   AR1  auto_repair_i = 1 (the REPAIR path): the servo detects the
 //        mismatch and emits the documented safe sequence -
 //          w0: PowerReg 0x28 <- 0xFFFF   (XAPP888 Table 14, under RST)
@@ -26,7 +23,8 @@
 //          w2: ClkReg2  0x09 <- RMW      (EDGE=1 only when it is odd, FRAC_EN=0,
 //                                         RESERVED[15] preserved)
 //        every write lands while mmcm_rst is high; no PS fires during
-//        reconfiguration; RST is released and relock is waited.
+//        reconfiguration; RST is released, and on no clk_i edge is the servo
+//        in ACQUIRE or LOCKED before the MMCM has relocked.
 //   AR2  auto_repair_i = 1 against a CORRECT live config: the repair NEVER
 //        fires (0 writes) - a matching live clock is never disturbed.
 //   AR3  auto_repair_i = 0 with the registers of the SoC's OTHER clock plan:
@@ -47,8 +45,12 @@
 
 namespace {
 
-// ---- the CLKOUT0 encoding of the two divisions, written down by hand from
-//      XAPP888 Tables 1 and 2 and not computed as the servo computes it -----
+// ---- the CLKOUT0 registers of the two divisions, written down and not
+//      computed as the servo computes them. The split of an odd division is
+//      the one of the vendor's divider function: XAPP888 gives /3 as 1 high,
+//      2 low and EDGE, and the vendor's simulation model of the MMCM returns
+//      the words below. A board with /43 reported a mismatch while the servo
+//      expected 22 high and 21 low -------------------------------------------
 struct Division {
     uint16_t clkreg1;
     uint16_t clkreg2;
@@ -56,7 +58,7 @@ struct Division {
     int low;
     int edge;
 };
-constexpr Division DIV_43 = {0x0595, 0x0080, 22, 21, 1};
+constexpr Division DIV_43 = {0x0556, 0x0080, 21, 22, 1};
 constexpr Division DIV_44 = {0x0596, 0x0000, 22, 22, 0};
 static_assert(DIVISION_TB == 43 || DIVISION_TB == 44, "no registers are written down for this division");
 constexpr Division OWN   = DIVISION_TB == 43 ? DIV_43 : DIV_44;
@@ -110,6 +112,7 @@ class AutoRepairHarness {
     DrpMmcmModel mm;
     long checks = 0;
     long fails = 0;
+    long unlocked_steering = 0;   // clk_i edges in ACQUIRE or LOCKED while the MMCM is not locked
 
     double t_fs = 0;
     double next_i = 10000e3;
@@ -148,6 +151,7 @@ void AutoRepairHarness::tick_one() {
             dut->drp_do_i      = mm.dout;
             dut->drp_rdy_i     = mm.drdy;
             dut->mmcm_locked_i = mm.locked;
+            if (!mm.locked && (state() == 3 || state() == 4)) unlocked_steering++;
         }
     } else if (next_p <= next_a) {
         t_fs = next_p; next_p += HALF_P;
@@ -195,7 +199,7 @@ void AutoRepairHarness::reset_and_defaults() {
 }
 
 // ================================================================== //
-// AR0  auto_repair OFF - NEGATIVE CONTROL (today's tied-off gateware) //
+// AR0  auto_repair OFF - NEGATIVE CONTROL (the default)               //
 // ================================================================== //
 void AutoRepairHarness::repair_off_flags_the_mismatch_and_writes_nothing() {
     printf("[AR0] auto_repair_i=0: mismatch flagged, ZERO DRP writes (safe default)\n");
@@ -235,6 +239,7 @@ void AutoRepairHarness::repair_on_emits_the_xapp888_rmw_sequence() {
         long rst0 = mm.writes_wo_rst;
         long psr0 = mm.ps_during_drp_rst;
         long psv0 = mm.ps_viol;
+        long us0 = unlocked_steering;
         engage_until_active();
 
         // exact write sequence: power, then RMW 0x08, then RMW 0x09
@@ -289,6 +294,7 @@ void AutoRepairHarness::repair_on_emits_the_xapp888_rmw_sequence() {
         ckx("[AR1] reg 0x09 committed",               mm.regs[0x09], EXP09);
         ckx("[AR1] reg 0x28 committed",               mm.regs[0x28], 0xFFFF);
         ck ("[AR1] MMCM reset released",              static_cast<long>(dut->mmcm_rst_o), 0);
+        ck ("[AR1] never ACQUIRE before the relock",  unlocked_steering - us0, 0);
         ck ("[AR1] MMCM relocked (status[5])",        (dut->status_o >> 5) & 1, 1);
         ck ("[AR1] verified after repair",            verified(), 1);
         ck ("[AR1] no relock-timeout fault",          (dut->status_o >> 8) & 1, 0);

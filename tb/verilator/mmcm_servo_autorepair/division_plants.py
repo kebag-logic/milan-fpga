@@ -24,11 +24,20 @@ PLANTS = (
     ("words_of_43_on_44", "repair-44", "clkreg1_of(CLKOUT0_DIV_P)", "clkreg1_of(43)", "[AR2] no mismatch"),
     ("edge_always_set", "repair-44", "1'(division % 2)", "1'b1", "[AR2] no mismatch"),
     ("edge_never_set", "repair-43", "1'(division % 2)", "1'b0", "[AR2] no mismatch"),
-    ("odd_period_on_the_low_half", "repair-43", "6'(division - division / 2), 6'(division / 2)",
-     "6'(division / 2), 6'(division - division / 2)", "[AR1]   HIGH_TIME[11:6]"),
+    ("odd_period_on_the_high_half", "repair-43", "6'(division / 2), 6'(division - division / 2)",
+     "6'(division - division / 2), 6'(division / 2)", "[AR1]   HIGH_TIME[11:6]"),
+    ("relock_not_awaited", "repair-44", "if (mmcm_locked_s_w) begin", "if (1'b1) begin",
+     "[AR1] never ACQUIRE before the relock"),
     ("gain_of_43_on_44", "gain-44", "(56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000)", "(56 * TICK_CYC_P * 43 + 500_000)",
      "[G1] steps per ns, rounded"),
+    ("gain_of_43_at_the_multiplier", "gain-44", "32'(u_cmd_r) * 32'(GAIN_NUM_P)", "32'(u_cmd_r) * 32'(59)",
+     "[G2] steps later in a tick"),
     ("gain_rounded_down", "gain-44", "* CLKOUT0_DIV_P + 500_000)", "* CLKOUT0_DIV_P)", "[G1] steps per ns, rounded"),
+    ("no_lower_limit", "refusals", "CLKOUT0_DIV_P < 2 || ", "", "[R] division 1:"),
+    ("no_upper_limit", "refusals", " || CLKOUT0_DIV_P > 126", "", "[R] division 127:"),
+    ("no_gain_check", "refusals", "if (GAIN_NUM_P == 0)", "if (1'b0)", "[R] tick of 202:"),
+    ("no_tick_limit", "refusals", "+ 64'd500_000 > 64'hFFFF_FFFF)", "+ 64'd500_000 == 64'd0)",
+     "[R] tick of 1742885:"),
 )
 
 

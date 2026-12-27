@@ -192,7 +192,7 @@ class MmcmServoUnitHarness {
 
     void configure_model_and_release_reset() {
         // expected CLKOUT0 config in the model (matches the servo defaults)
-        mm.regs[0x08] = 0x0595;
+        mm.regs[0x08] = 0x0556;
         mm.regs[0x09] = 0x0080;
 
         dut->rst_n = 0; dut->sel_i = 0; dut->ref_locked_i = 0;
@@ -367,7 +367,7 @@ class MmcmServoUnitHarness {
         while (state() != 3 && state() != 4 && guard < 400) { run_ms(1); guard++; }
         ck("[U8] repair completed (ACQUIRE/LOCKED)", state() == 3 || state() == 4, 1);
         ck("[U8] power reg written 0xFFFF (XAPP888 T14)", mm.regs[0x28], 0xFFFF);
-        ck("[U8] ClkReg1 repaired, RESERVED[12] preserved", mm.regs[0x08], 0x0595 | 0x1000);
+        ck("[U8] ClkReg1 repaired, RESERVED[12] preserved", mm.regs[0x08], 0x0556 | 0x1000);
         ck("[U8] ClkReg2 repaired, RESERVED[15] preserved", mm.regs[0x09], 0x0080 | 0x8000);
         ck("[U8] writes under reset only (safe seq)", mm.writes_wo_rst, 0);
         ck("[U8] no PS during reconfiguration", mm.ps_during_drp_rst, 0);

@@ -1153,7 +1153,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     $error("milan_datapath: the TDM MASTER cannot generate the bus this build declares. AUDIO_IF_SLOTS_P=%0d x %0d-bit slots at AUDIO_IF_FS_HZ_P=%0d Hz needs a %0d Hz bit clock, so clk_tdm_i must be an exact even multiple of it, and AUDIO_IF_CLK_HZ_P=%0d is not (nearest half-period divider %0d). Give the master its own MMCM output at 2 x the bit clock (sw/litex/milan_soc.py _CRG audio_tdm_hz) - do NOT re-rate clk_audio_i, which is 24.576 MHz by contract for KL_i2s_playback and KL_mmcm_drp_servo.",
            AUDIO_IF_SLOTS_P, AIF_WORD_BITS_C, AUDIO_IF_FS_HZ_P, AIF_BCLK_HZ_C,
            AUDIO_IF_CLK_HZ_P, AIF_BCLK_HALF_C);
-  //! One VCO makes both clocks: this refuses 43 on a master that needs 49.152 or 98.304 MHz (#1192)
+  //! Refuses 43 with a 49.152 or 98.304 MHz TDM clock. Builder gates 23l and 23m compare it with the MMCM (#1192)
   localparam longint AUDIO_CLK_HZ_C = 64'd24_576_000;
   if (MCSERVO_P != 0 && AUDIO_IF_MASTER_P != 0 &&
       (AUDIO_CLK_HZ_C * 64'(AUDIO_MMCM_DIV_P)) % 64'(AUDIO_IF_CLK_HZ_P) != 0) begin : g_audio_div_guard

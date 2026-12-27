@@ -5,10 +5,12 @@
 #   sim_autorepair.cpp -> VKL_mmcm_drp_servo : plants a WRONG CLKOUT0 divider
 #     in the DRP-slave model (drp_model.h) and proves the exact XAPP888
 #     read-modify-write repair sequence when auto_repair_i=1, and ZERO DRP
-#     writes when auto_repair_i=0 (the silicon-safe tied-off default).
+#     writes when auto_repair_i=0 (the default).
 #     Built once per clock plan of sw/litex/milan_soc.py: the audio clock's
 #     division from the VCO is 43 or 44 (#1192).
-#   sim_gain.cpp       -> the gain each division gives at the silicon tick
+#   sim_gain.cpp       -> the gain each division gives at the silicon tick,
+#     as the parameter and as the phase steps that leave the servo in a tick
+#   refusals.py        -> the divisions and ticks that elaboration refuses
 #   division_plants.py -> defects in the servo that these checks must name
 #   make        - build and run, then the planted defects
 #   make clean  - remove build artifacts
@@ -38,10 +40,13 @@ UNIT_G = -GTICK_CYC_P=3072 -GWIN_LOG2_P=5 "-GNOM_WIN_NS_P=64'd4000000" \
          -GNORM_SHIFT_P=7 -GRELOCK_TOUT_P=20000 \
          -GLOCK_THR_P=8192
 
-.PHONY: all run plants clean
+.PHONY: all run refusals plants clean
 all: run plants
 
-run: $(DIVISIONS:%=repair-%) $(DIVISIONS:%=gain-%)
+# the silicon tick in windows of 4 ticks, on the same ns/512ms scale
+GAIN_G = -GWIN_LOG2_P=2 "-GNOM_WIN_NS_P=64'd4000000" -GNORM_SHIFT_P=7
+
+run: $(DIVISIONS:%=repair-%) $(DIVISIONS:%=gain-%) refusals
 
 # DIVISION_TB selects the registers and the gain written down in the harnesses
 repair-%:
@@ -53,10 +58,13 @@ repair-%:
 
 gain-%:
 	@mkdir -p $(OBJ)
-	$(VERILATOR) $(VFLAGS) --top-module KL_mmcm_drp_servo -GCLKOUT0_DIV_P=$* \
+	$(VERILATOR) $(VFLAGS) --top-module KL_mmcm_drp_servo $(GAIN_G) -GCLKOUT0_DIV_P=$* \
 	  -CFLAGS "-DDIVISION_TB=$* -Wall -Wextra" -Mdir $(OBJ)/gain_$* gain_probe.vlt $(COMMON) sim_gain.cpp -o Vgain_sim
 	@echo "======================================================================"
 	$(OBJ)/gain_$*/Vgain_sim
+
+refusals:
+	VERILATOR=$(VERILATOR) python3 refusals.py $(COMMON)
 
 plants: run
 	python3 division_plants.py
