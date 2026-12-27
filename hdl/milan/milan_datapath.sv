@@ -7978,8 +7978,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! applicant are DELETED from this repository (USER, explicit: "remove the
   //! old code AECP/ACMP/ADP the lwSRP shall be removed as well. Only use the
   //! uCPU code"), so there is nothing to fall back to and no option to leave.
-  //! KL_pp_shadow's banner carries the full rationale; the facts that matter
-  //! HERE are:
+  //! hdl/milan/doc/KL_pp_shadow.md says how the module works; the facts that
+  //! matter HERE are:
   //!
   //!   1. It taps rx_axis_fabric the same way every other plane does -
   //!      INPUT ONLY, qualified on tvalid && tready. The shared fabric tap is

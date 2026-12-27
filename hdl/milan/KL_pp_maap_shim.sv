@@ -8,7 +8,8 @@
  * KL_pp_maap_shim: gives each talker source of the processor its address out of the one block that KL_maap claims.
  *
  * KL_maap (IEEE 1722 Annex B) claims a base address and a count, and shows them valid while it announces the claim. The
- * processor asks for one source at a time. Source s gets base + s, the address that milan_datapath gives stream s.
+ * processor asks for one source at a time. The shim grants base + s. The CRF framer uses that default unless CRFT_DMAC
+ * overrides it.
  *
  *   allocate   granted if the block is valid and s is below the count. Otherwise ok = 0: no address yet, not an error.
  *              The answer comes in the next clock and never waits for the block, because the processor's talker would
@@ -99,7 +100,8 @@ module KL_pp_maap_shim #(
   logic [7:0]  blk_count_r;
 
   //! The block that addresses were granted from is lost, has moved or has another size. A block that only becomes valid
-  //! takes nobody's address away.
+  //! takes nobody's address away. KL_maap's conflicts_o would not do: it stops at 255, and it does not count a block
+  //! that is switched off or made smaller.
   logic moved_w;
   assign moved_w = blk_valid_r
                    && (!blk_valid_i

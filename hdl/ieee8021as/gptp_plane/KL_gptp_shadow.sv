@@ -322,8 +322,8 @@ module KL_gptp_shadow #(
   assign beat_w = rx_tvalid_i & rx_tready_i;
 
   //! EtherType is wire bytes 12,13 = beat-1 LANES 4 and 5 (lane j =
-  //! tdata[8j +: 8]) -- the one-lane-off failure mode is a silently deaf
-  //! tap (KL_pp_shadow's banner carries the war story)
+  //! tdata[8j +: 8]). One lane off, no frame matches and nothing reports it:
+  //! the tap is silently deaf
   logic [15:0] etype_w;
   assign etype_w = {rx_tdata_i[39:32], rx_tdata_i[47:40]};
 

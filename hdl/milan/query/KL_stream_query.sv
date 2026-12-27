@@ -7,7 +7,8 @@
 //
 // The processor gives a kind (0 stream info, 1 AVB info, 2 AS path), a descriptor {type, index}, a selector and an
 // ordinal. Kind 0, selector 15 is the verdict on the format in pp_gsi_prop_fmt_w. The values come from milan_datapath;
-// only the snapshots for GET_AVB_INFO and GET_AS_PATH are kept here.
+// kept here are the snapshots for GET_AVB_INFO and GET_AS_PATH and the result of the map scan, which can be up to two
+// passes old.
 //
 // Timing: a new request is answered by its fourth clock; the verdict also waits for a running restore of the maps.
 // pp_gsi_wait_w is high until the answer is there.
@@ -242,8 +243,8 @@ module KL_stream_query #(
     end
   end : gsi_flag_law
 
-  //! an output's address, base plus index as KL_pp_maap_shim gives it, and its id, which changes after an address
-  //! conflict (1722.1-2021 7.4.16.2)
+  //! an output's address, base plus index as KL_pp_maap_shim gives it, and its current id (1722.1-2021 7.4.16.2):
+  //! a conflict on an ID that has been declared schedules a move at the next grant
   wire [47:0] gsi_odmac_w = maap_addr + 48'(gsi_ix_w);
   wire [63:0] gsi_osid_w  = pp_cd_src_stream_id_w[64*gsi_oix_w +: 64];
 
@@ -379,8 +380,8 @@ module KL_stream_query #(
                       : 64'd0;
           4'd2: gsi_ans_raw_w = gsi_in_w  ? gsi_sid_w
                               : gsi_decl_w ? gsi_osid_w : 64'd0;
-          //! an output's latency is the offset its framer adds now (Milan 5.4.2.10.2); the CRF output's is a whole
-          //! number of media clock periods (#632)
+          //! an output's latency is the offset its framer adds now (Milan 5.4.2.10.2). CRF reports the rounded offset,
+          //! capped at 0xFFFFFFFF (#632)
           4'd3: gsi_ans_raw_w = gsi_in_w
                               ? {32'd0, gsi_reging_w
                                  ? pp_cd_srp_acc_latency_w[32*gsi_six_w +: 32]
@@ -441,8 +442,10 @@ module KL_stream_query #(
     endcase
   end : gsi_answer
   assign pp_gsi_data_w = gsi_data_r;
-  //! The live request is compared too, for the reason in KL_counter_query. The verdict also waits for a running
-  //! restore of the maps (#637), so it is judged against what the restore leaves.
+  //! The live request is compared too, for the reason in KL_counter_query. amr_rs_run_w holds the verdict while the map
+  //! writer works (#637). Release does not wait for a fresh scan, so the first verdict after it can use the channels of
+  //! the map before (#1208). Run and not hold: the processor's own restore needs this verdict before run rises, and
+  //! waiting on hold would stall it.
   assign pp_gsi_wait_w = pp_gsi_req_w
                          && (!(gsi_srv2_r && gsi_sel_match_w)
                              || (amr_rs_run_w && (pp_gsi_kind_w == 2'd0)
