@@ -582,8 +582,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 102 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 73 suites. CI expands eight long suites
+Verilator schedules 103 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 74 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -703,8 +703,9 @@ inventory change re-targets them (#804).
 suite does. Dev registered it at the provisional 1800-second `suite_timeout`
 figure (#640) and gave its added sixth worker the prior maximum overhead, 115
 seconds; dev replaces both after the change's successful hosted run. Here
-its figure is a hosted window: 568 seconds on worker 0/6 of dev run
-38601263345 at `f6260253`, where that worker passed all eight of its suites;
+its figure was a hosted window, 568 seconds on worker 0/6 of dev run
+38601263345 at `f6260253`, where that worker passed all eight of its suites,
+until run 52045858738 raised it to 617;
 the pull-request run 38538854504 measured 474 seconds. At the provisional
 figure its worker would project 1922 seconds, over the 1620-second bound. The
 selector then placed it on worker 3, projected at 1538 seconds. The template keeps
@@ -746,6 +747,19 @@ and 90. `capture_coherence` legs 0 and 1 (1618 and 1204) enter its new legs'
 figures as their old legs'. Each new piece's figure, with the two local walls
 it scales by, is in PR #1003's description (its derivation table); its first hosted windows replace it.
 
+Hosted
+[run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)
+at `764e560c` passed on all twenty-nine workers of its layout and exceeded
+fifteen figures. Those now carry its window: `aaf_latency_tap_bank` 20 (was
+16), `avtp_rxmon` 623 (was 455), `capture_coherence` leg 6 353 (was 344),
+`gptp_shadow` 1101 (was 679), `gptp_tables` 617 (was 568), `gptp_txts` 214 (was
+107), `maap` leg 0 378 (was 377), `milan_dp` leg 3 228 (was 220), `milan_dp`
+leg 6 740 (was 150), `milan_dp` leg 7 341 (was 243), `nvm_backend` 60 (was 38),
+`pp_shadow` leg 0 399 (was 268), `ptp_ts` 141 (was 127), `render_queue` 128
+(was 126) and `tdm_render` 28 (was 21). The same run gives the last eight
+provisional suites their hosted windows (the budget table below). No other
+figure is lowered.
+
 Every selected leg writes source-bound case receipts. Each of eight union jobs
 waits for the native worker matrix, independently enumerates its suite's
 current driver inventory, and requires every case exactly once. Dropping a
@@ -780,13 +794,13 @@ margin sets each named entry:
 | Suite | Budget | Basis |
 |---|---|---|
 | every other default suite | 1800 s | retained; #673's near-limit survey appears below |
-| `input_loopback`, `input_loopback_dp` | 300 s each | provisional at their own arm under the new-suite steps in the selector's docstring (`scripts/suite_shards.py`), from cold local runs; their hosted windows are owed and replace these figures |
-| `reboot_ctrl` | 300 s | provisional at its own arm under the same new-suite steps |
-| `chi` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 113 s, about 160 s at the hosted factor of 1.41 |
-| `ctr_change_arb` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 139 s, about 196 s at the hosted factor of 1.41 |
-| `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
-| `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
-| `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
+| `input_loopback`, `input_loopback_dp` | 300 s each | hosted windows 11.0 s and 39.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 289.0 s and 260.7 s remain (96.3% and 86.9% of budget) |
+| `reboot_ctrl` | 300 s | hosted window 173.7 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 126.3 s remains (42.1% of budget) |
+| `chi` | 240 s | hosted window 136.9 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 103.1 s remains (43.0% of budget) |
+| `ctr_change_arb` | 240 s | hosted window 93.5 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 146.5 s remains (61.0% of budget) |
+| `counter_query` | 240 s | hosted window 116.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 123.6 s remains (51.5% of budget) |
+| `stream_query` | 720 s | hosted window 122.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 597.6 s remains (83.0% of budget) |
+| `map_query` | 360 s | hosted window 142.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 217.7 s remains (60.5% of budget) |
 | `map_records` | 360 s | hosted window 144.8 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 215.2 s remains (59.8% of budget) |
 | `csr_page` | 720 s | hosted window 124.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 595.7 s remains (82.7% of budget) |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
@@ -3761,7 +3775,7 @@ Synthesis workers retain their measured 494/25/32/31-second baseline windows,
 plus 60 seconds for download, extraction and execution evidence.
 Each row's own bound is 60% of its job's limit, except the elaborate workers',
 which is their 45-minute limit itself (#737), and the regular Verilator
-workers', which is #998's budget (below). The Verilator rows are the projection at 97 units; a later suite moves
+workers', which is #998's budget (below). The Verilator rows are the projection at 103 units; a later suite moves
 them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
@@ -3782,54 +3796,50 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/30` | 1275 | 1276 | 1 |
-| `verilator-shards 1/30` | 1222 | 1276 | 54 |
+| `verilator-shards 1/30` | 1225 | 1276 | 51 |
 | `verilator-shards 2/30` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/30) | 1213 | 1276 | 63 |
+| `verilator-netlist-shard` (3/30) | 1205 | 1276 | 71 |
 | `verilator-shards 4/30` | 1227 | 1276 | 49 |
-| `verilator-shards 5/30` | 1217 | 1276 | 59 |
-| `verilator-shards 6/30` | 1214 | 1276 | 62 |
-| `verilator-shards 7/30` | 1212 | 1276 | 64 |
-| `verilator-shards 8/30` | 1213 | 1276 | 63 |
-| `verilator-shards 9/30` | 1218 | 1276 | 58 |
-| `verilator-shards 10/30` | 1214 | 1276 | 62 |
-| `verilator-shards 11/30` | 1232 | 1276 | 44 |
-| `verilator-shards 12/30` | 1222 | 1276 | 54 |
-| `verilator-shards 13/30` | 1226 | 1276 | 50 |
-| `verilator-shards 14/30` | 1218 | 1276 | 58 |
-| `verilator-shards 15/30` | 1211 | 1276 | 65 |
-| `verilator-shards 16/30` | 1210 | 1276 | 66 |
-| `verilator-shards 17/30` | 1209 | 1276 | 67 |
-| `verilator-shards 18/30` | 1213 | 1276 | 63 |
-| `verilator-shards 19/30` | 1213 | 1276 | 63 |
-| `verilator-shards 20/30` | 1212 | 1276 | 64 |
-| `verilator-shards 21/30` | 1213 | 1276 | 63 |
-| `verilator-shards 22/30` | 1212 | 1276 | 64 |
-| `verilator-shards 23/30` | 1234 | 1276 | 42 |
-| `verilator-shards 24/30` | 1228 | 1276 | 48 |
-| `verilator-shards 25/30` | 1227 | 1276 | 49 |
-| `verilator-shards 26/30` | 1213 | 1276 | 63 |
-| `verilator-shards 27/30` | 1238 | 1276 | 38 |
-| `verilator-shards 28/30` | 1240 | 1276 | 36 |
+| `verilator-shards 5/30` | 1223 | 1276 | 53 |
+| `verilator-shards 6/30` | 1217 | 1276 | 59 |
+| `verilator-shards 7/30` | 1206 | 1276 | 70 |
+| `verilator-shards 8/30` | 1210 | 1276 | 66 |
+| `verilator-shards 9/30` | 1206 | 1276 | 70 |
+| `verilator-shards 10/30` | 1218 | 1276 | 58 |
+| `verilator-shards 11/30` | 1208 | 1276 | 68 |
+| `verilator-shards 12/30` | 1210 | 1276 | 66 |
+| `verilator-shards 13/30` | 1205 | 1276 | 71 |
+| `verilator-shards 14/30` | 1210 | 1276 | 66 |
+| `verilator-shards 15/30` | 1215 | 1276 | 61 |
+| `verilator-shards 16/30` | 1207 | 1276 | 69 |
+| `verilator-shards 17/30` | 1207 | 1276 | 69 |
+| `verilator-shards 18/30` | 1210 | 1276 | 66 |
+| `verilator-shards 19/30` | 1210 | 1276 | 66 |
+| `verilator-shards 20/30` | 1205 | 1276 | 71 |
+| `verilator-shards 21/30` | 1207 | 1276 | 69 |
+| `verilator-shards 22/30` | 1206 | 1276 | 70 |
+| `verilator-shards 23/30` | 1206 | 1276 | 70 |
+| `verilator-shards 24/30` | 1206 | 1276 | 70 |
+| `verilator-shards 25/30` | 1215 | 1276 | 61 |
+| `verilator-shards 26/30` | 1209 | 1276 | 67 |
+| `verilator-shards 27/30` | 1205 | 1276 | 71 |
+| `verilator-shards 28/30` | 1214 | 1276 | 62 |
 | `verilator-shards 29/30` | 1530 | 2160 | 630 |
 
 Verilator figures already include their 122-second overhead allowance.
 A regular worker's bound is #998's 1276-second budget, below 60% of its
 45-minute limit; leg A's row is its own 60% bound.
-The heaviest regular worker, 0, carries `milan_dp__1` at 1275 seconds:
-1 inside the budget and 525 inside 30 minutes, before downstream collection.
+The heaviest regular worker, 0, runs `milan_dp__1` alone at 1275 seconds: 1
+inside the budget and 525 inside 30 minutes, before downstream collection. The
+next is at 1267 seconds, 9 inside, and each of the other 27 keeps at least 49
+seconds.
 The continuous media-clock exception remains explicit at 1530 seconds (#998).
-The twenty-seventh worker is #979's: its two new suites carry provisional
-300-second figures, and at twenty-six workers they leave four regular workers
-over the budget, up to 1306 seconds. They run on workers 14 and 15
-([provenance](TESTING.md)).
-The twenty-eighth makes room for the `stream_query` bench's provisional 720-second
-figure: at twenty-seven workers it leaves seven regular workers over the budget,
-up to 1304 seconds ([provenance](TESTING.md)).
-The `map_query` bench's provisional 360-second figure needs no further worker.
-The twenty-ninth came for the `map_records` bench's provisional 360 seconds, and the thirtieth for the
-`mmcm_servo_autorepair` bench at 295 seconds. Hosted run 52045858738 then measured `csr_page` at 125 seconds,
-`map_records` at 145 and `adp_tx`, 150 before, at 1105. With these, twenty-nine workers leave two regular workers over
-the budget, at 1288 and 1299 seconds, and thirty hold them all ([provenance](TESTING.md)).
+The twenty-seventh worker came for #979's two suites, the twenty-eighth for the
+`stream_query` bench, the twenty-ninth for the `map_records` bench and the
+thirtieth for the `mmcm_servo_autorepair` bench, each at the figure its suite
+entered with. With run 52045858738's windows twenty-nine workers would fit too,
+but 9 of their regular workers would keep less than 20 seconds of the budget;
+at thirty only 2 do ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
