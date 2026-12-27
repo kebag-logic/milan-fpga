@@ -262,6 +262,9 @@ It also compares the response-margin table of
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing)
 with the ingress allowances and margins the contract gives (#917).
 The docs job's mailbox contract gate runs it and its `--selftest` (#922).
+`tb/verilator/ctrl_service_budget/egress_bound.py --selftest` holds the
+`T_egress` figures `ctrl_loop.h` states to the bound it derives from the
+hardware's constants. The docs job's transmit bound gate runs it (#1121).
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -579,8 +582,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 101 units on twenty-nine workers: twenty-eight matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 72 suites. CI expands eight long suites
+Verilator schedules 102 units on twenty-nine workers: twenty-eight matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 73 suites. CI expands eight long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
@@ -784,6 +787,8 @@ margin sets each named entry:
 | `counter_query` | 240 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs took 152 s, about 214 s at the hosted factor of 1.41 |
 | `stream_query` | 720 s | provisional at its own arm under the same new-suite steps, on the twenty-eighth worker (#1147); a cold local run on four CPUs, its 29 mutants built four at a time, took 236 s on a loaded host, about 332 s at the hosted factor of 1.41 |
 | `map_query` | 360 s | provisional at its own arm under the same new-suite steps; a cold local run on four CPUs of a loaded host, its 29 mutants built four at a time, took 171 s, about 241 s at the hosted factor of 1.41 |
+| `map_records` | 360 s | provisional at its own arm under the same new-suite steps, on the twenty-ninth worker; a cold local run on four CPUs of a loaded host, its first 75 mutants built four at a time, took 198 s, about 279 s at the hosted factor of 1.41; scaled to the 85 it has now, about 316 s |
+| `csr_page` | 720 s | provisional at its own arm under the same new-suite steps; a cold local run took 376 s of CPU time, about 530 s at the hosted factor of 1.41 with no two builds at once; two at a time on four CPUs it took 223 s |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
@@ -3807,6 +3812,7 @@ The twenty-eighth makes room for the `stream_query` bench's provisional 720-seco
 figure: at twenty-seven workers it leaves seven regular workers over the budget,
 up to 1304 seconds ([provenance](TESTING.md)).
 The `map_query` bench's provisional 360-second figure needs no further worker.
+The `csr_page` bench's provisional 720-second figure needs none either.
 The twenty-ninth makes room for the `map_records` bench's provisional 360-second figure: at twenty-eight workers it
 leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the

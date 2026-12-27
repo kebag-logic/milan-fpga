@@ -13,6 +13,8 @@ static struct adp_mbx_if *instance(void *ctx, unsigned interface)
 	return interface < MBX_N_IF ? &m->ifs[interface] : NULL;
 }
 
+_Static_assert(ADP_FRAME_BYTES >= MBX_TX_LEAST_BYTES, "the mailbox sends an ADPDU");
+
 static bool port_send(void *ctx, unsigned interface, const uint8_t *frame, size_t len)
 {
 	(void)ctx;

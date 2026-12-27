@@ -91,7 +91,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_sidmove8` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_8x8`, AAF talkers 0 and 1, talker 1's TCTX unique ID named, the same grid | processor #202 as above on the 8x8 shape: the processor's published ID outranks a named TCTX unique ID on the wire. `make sidmove8` runs it alone |
 | `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, and the window digest a move compares |
 | `obj_qseamgm` | `sim_query_seam.cpp`, `qseam_gptp_peer.hpp` | `endstation_ax7101_1x1_tdm8`, `CTRL_SPLIT_P = 1`, the gPTP plane on at the `gptp` leg's 2 MHz model, a link peer | the same windows across one grandmaster change: GET_AS_PATH, the GET_AVB_INFO and GET_AS_PATH change pulses, the AVB_INTERFACE event's grandmaster term and GPTP_GM_CHANGED |
-| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`): each shape is refused, and by its guard's own message. `make run-refusals` |
+| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`) and its guard of the saved maps' numbers (`g_amr_shape_check`): each build is refused, and by its guard's own message. `make run-refusals` |
 | `obj_bootsa` | `sim_boot_sa.cpp`, `bootsa_probes.vlt`, `gen_boot_fw.py` | the `obj_gmstep` elaboration, product-default `endstation_ax7101_1x1_tdm8` with fabric gPTP at 2 MHz, its gPTP program generated for the config's station MAC | #839: from reset, through `milan_init()`'s own stage order and the firmware's own `configure_fabric()` and `entity_advertise()`, every frame at the MAC boundary carries the station MAC as its source address, up to and past the first ENTITY_AVAILABLE; see [the section below](#the-839-station-mac-from-reset-obj_bootsa). Its planted controls are `make bootsa-mutants` |
 | `obj_gptp` | `sim_gptp.cpp` | product-default `endstation_ax7101_1x1_tdm8`, fabric gPTP at 2 MHz | selected-peer Pdelay/Announce/Sync publication through CSR and AECP; GM-switch AVB_INTERFACE/CLOCK_DOMAIN counters and dirty notifications; per-descriptor one-second suppression and pending release; AAF+CRF `tu` wire propagation; bounded PathTrace, coherent cutover, and inert legacy writes; FPGA-gPTP #94: asCapable falls at a link loss, when LINK_CTRL[0] withdraws the link and when the link guard loses the receive clock, a link loss inside the Pdelay_Req cease ends it, and the countdown exit is unchanged; #843: every Announce the DUT sends as grandmaster carries clockAccuracy `0x22`, from an image made through the builder's options for this config |
 | `obj_gptplat` | `sim_gptp.cpp` | the `obj_gptp` elaboration with unequal ingress/egress latency corrections, running the `endstation_arty_current` config's image (`gptp_lat_ucode.hex`) | #358: each reconstructed timestamp moves by its own correction; #843: every Announce the DUT sends as grandmaster carries the Arty's clockAccuracy `0xFE` |
@@ -971,9 +971,10 @@ channel c at TDM8 serial slot c. The talker: `tb/verilator/capture_coherence`,
 the `milan_datapath` leg, decodes TDM capture slot c in stream channel c.
 
 **Failing arms.** `make dynmap-mutants` runs `dynmap_mutants.py`. It plants
-each defect in a copy of `milan_datapath.sv`, of `KL_pp_shadow.sv` for the
-device-face arbiter, or of the processor's `hdl/` tree for the volatile set,
-and builds the named leg through its own suite's recipe.
+each defect in a copy of `milan_datapath.sv`, of `KL_map_records.sv` for the
+map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
+arbiter, or of the processor's `hdl/` tree for the volatile set, and builds
+the named leg through its own suite's recipe.
 That recipe keeps the leg's generated inputs (its ROMs, microcode and entity
 image) with `-o`, so before the clean builds the campaign makes each selected
 leg's inputs through that suite's own rules, and refuses a leg whose inputs
@@ -1577,9 +1578,9 @@ port's own terminals; that copy was a one-off control, not a row.
 
 Rows 109 to 125 of `make dynmap-mutants` run on this leg. Rows 109 to 113 and
 122 to 125 plant in a copy of `KL_nvm_backend.sv` (`BACKEND_SRC`), rows 114,
-115 and 120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), and rows 116 to
-119 and 121 in the datapath. Each must fail its `[DRAIN]` check with the
-harness's failing exit:
+115 and 120 in a copy of `KL_pp_shadow.sv` (`SHADOW_SRC`), rows 116 to 119 in
+a copy of `KL_map_records.sv` (`MAPR_SRC`), and row 121 in the datapath. Each
+must fail its `[DRAIN]` check with the harness's failing exit:
 
 - 109: the bound removed, so the drain holds the face until reset;
 - 110: the bound running while the memory owes a beat, which ends that
@@ -2934,20 +2935,17 @@ keeps that one offset across the event.
 
 **Start phase.** The binary's optional second argument, `GMSTEP_FEED_DELAY`
 through `make`, idles that many fabric cycles before the peer's media feed
-starts. One media tick is 41.67 cycles at 2 MHz, so delays 0 to 41 cover every
-accept phase. At head `471892a9`, both round-2 reviews measured 103 checks
-and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
+starts. One media tick is 41.67 cycles at 2 MHz, and its divider's pattern
+repeats after 125 cycles (three ticks). Delays 0 to 41 start the feed at 42
+different phases of that pattern, not at every one. At head `471892a9`, both
+round-2 reviews measured 103 checks and zero failures at all 42 delays ([R366-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861287085),
 [R367-2](https://github.com/kebag-logic/milan-fpga/pull/603#issuecomment-5861301512)).
 
-**A command the full receive FIFO drops is offered again.** The processor's
-receive tap stores every 0x22F0 frame, the peer's AAF PDUs too. It reads its
-FIFO one octet a cycle, so a 230-octet PDU costs it 259 cycles. At 2 MHz one
-arrives every 250 cycles: the FIFO stays full and drops a whole frame about
-every 5250 cycles. At 50 MHz a PDU arrives every 6250 cycles.
-An AECP command is dropped or not by its phase against that pattern.
-The harness reads the FIFO's own drop report and offers that command again.
-A command the processor took and did not answer is not offered again, so its checks fail.
-The run prints how many commands it offered again.
+**The peer's streams are tagged.** Its AAF and CRF PDUs carry a VLAN tag, PCP 3
+and VID 2, as class A streams do on the wire. Of the frames this peer sends, the
+processor's receive tap keeps only the untagged AECP commands, so its FIFO holds
+no stream PDU. Each command is sent once, and one that is not answered fails a
+check that names its opcode and sequence (#1163).
 
 **It runs in the default sweep, with its negative controls, in its own suite.**
 `run` here no longer runs it: the #621 phase made it this suite's costliest leg.
@@ -2981,15 +2979,17 @@ Each control must fail its named check:
 | a PHC step suppresses a coincident CRF restart | datapath | coincident: a PHC step does not suppress the CRF restart | `gmstep-mutants` |
 | the detector exempts this station's own boot identity | datapath | boot grandmaster: the detector pulsed once, at this station's own identity -> GM A | `gmstep-mutants` |
 | the processor's answers never reach the wire | datapath | media: SET_CLOCK_SOURCE to the CRF answers SUCCESS | `gmstep-mutants` |
+| the answers to one pair of GET_COUNTERS are lost, sequences 0x7402 and 0x7406 | datapath | AECP command 0x0029, sequence 0x7402, is answered | `gmstep-mutants` |
 
 Each control costs one datapath elaboration.
 The sweep carries five controls named by the two acceptances.
 
-The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-two controls.
-Each runs on the whole leg, the #621 phase included.
+The explicit `make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` target runs all twenty-three controls, each at feed delay 0.
+Eighteen run the whole gmstep leg, the #621 phase included.
+Five run the option-off leg, which has no such phase.
 The `CONTROLS` list in [`gmstep_mutants.py`](../milan_dp_gm_steps/gmstep_mutants.py) defines that inventory.
 
-It includes the nineteen tabulated above, plus three #545 controls.
+It includes the twenty tabulated above, plus three #545 controls.
 The additions cover the policy level and applied-rate tail.
 
 See the [explicit-campaign rule](../../../docs/testing/TESTING.md#1-verilator-rtl-harnesses---tbverilator-the-live-regression).

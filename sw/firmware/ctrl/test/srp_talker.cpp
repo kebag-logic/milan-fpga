@@ -54,16 +54,19 @@ constexpr uint64_t kBaseA=0x91e0f000aa00ull;
 constexpr uint64_t kBaseB=0x91e0f000bb00ull;
 // The withdrawal's hold-off in ms (#951, #956): two nominal longest LeaveAll periods, each 1.5 x LeaveAllTime (IEEE
 // 802.1Q-2018 10.7.4.3 draws every leavealltimer below it) of 10 s (Table 10-7; Milan v1.2 Table 4.3), 30,000 ms, the
-// latest a changed destination reaches the wire after its Leave's request. srp_mbx.c counts the hold-off from that
-// request with a JoinTime and THE TRANSMIT's MRPDU by every source counted inside the two periods in whole
-// centiseconds (ctrl_loop.h, CTRL_LOOP_JOIN_CS and CTRL_LOOP_TX_MS), the owner's decision of 2026-11-21: 29,770 ms at
-// 1x1/1if, 29,730 at 8x8/1if and 29,700 at two interfaces. #951's added both terms past the two periods, 30,230 ms at
-// 1x1/1if; two LeaveAllTime periods and both terms, 20,230 ms there, is the hold-off before #951.
+// latest a changed destination's last octet is on the wire after its Leave's request. srp_mbx.c counts the hold-off
+// from that request with a JoinTime, THE TRANSMIT's MRPDU by every source and T_egress counted inside the two periods
+// in whole centiseconds (ctrl_loop.h, CTRL_LOOP_JOIN_CS, CTRL_LOOP_TX_MS and CTRL_LOOP_T_EGRESS_MS), the owner's
+// decision of 2026-11-21: 29,770 ms at 1x1/1if, 29,730 at 8x8/1if and 29,700 at two interfaces. #951's added both
+// terms past the two periods, 30,230 ms at 1x1/1if; two LeaveAllTime periods and both terms, 20,230 ms there, is the
+// hold-off before #951.
 constexpr uint32_t kLeaveAllTimeMs=10000u;
 constexpr uint32_t kTwoLongestLeaveAllMs=2u*(kLeaveAllTimeMs+kLeaveAllTimeMs/2u);
-constexpr uint32_t kHoldOffMs=kTwoLongestLeaveAllMs-10u*(CTRL_LOOP_JOIN_CS+(CTRL_LOOP_TX_MS+9u)/10u);
-// The latest a declaration reaches the model's wire after the centisecond that owes it: lwSRP's join timer may hold it
-// a JoinTime, and THE TRANSMIT commits its MRPDU within CTRL_LOOP_TX_MS of the centisecond that owes it (ctrl_loop.h).
+constexpr uint32_t kHoldOffMs=
+    kTwoLongestLeaveAllMs-10u*(CTRL_LOOP_JOIN_CS+(CTRL_LOOP_TX_MS+CTRL_LOOP_T_EGRESS_MS+9u)/10u);
+// The latest a declaration is committed after the centisecond that owes it: lwSRP's join timer may hold it a JoinTime,
+// and THE TRANSMIT commits its MRPDU within CTRL_LOOP_TX_MS of the centisecond that owes it (ctrl_loop.h). The model
+// records the commit; the frame's last octet is on the wire at most CTRL_LOOP_T_EGRESS_MS later.
 constexpr uint32_t kLatestMs=10u*CTRL_LOOP_JOIN_CS+CTRL_LOOP_TX_MS;
 
 bool declares(unsigned event) { return event==0u || event==1u || event==3u; }
@@ -198,9 +201,11 @@ protected:
                     << "the changed destination leaves as late as a JoinTime and THE TRANSMIT's stated figure allow";
             }
             EXPECT_GE(adv->time_ms,l.at+kHoldOffMs)
-                << "the changed destination comes no sooner than two of the longest LeaveAll periods less a JoinTime "
-                   "and THE TRANSMIT's term after the withdrawal";
-            EXPECT_LE(adv->time_ms,l.at+kTwoLongestLeaveAllMs)
+                << "the changed destination comes no sooner than two of the longest LeaveAll periods less a JoinTime, "
+                   "THE TRANSMIT's term and T_egress after the withdrawal";
+            EXPECT_GE(adv->time_ms,lv->time_ms+CTRL_LOOP_T_EGRESS_MS+2u*kLeaveAllTimeMs)
+                << "two LeaveAllTime periods pass on the wire between the Leave and the changed destination";
+            EXPECT_LE(adv->time_ms+CTRL_LOOP_T_EGRESS_MS,l.at+kTwoLongestLeaveAllMs)
                 << "the changed destination reaches the wire no later than two of the longest LeaveAll periods after "
                    "the withdrawal, at the latest";
         }
@@ -219,7 +224,7 @@ protected:
     unsigned fill_ring() {
         mbx_model_tx_pause(&model,true);
         unsigned taken=0;
-        for (unsigned len : {200u, 60u, 18u}) {
+        for (unsigned len : {200u, 60u, MBX_TX_LEAST_BYTES}) {
             std::vector<uint8_t> f(len);
             wire_put_be(f.data(),0x0180c200000eull,6);
             wire_put_be(f.data()+6,config.mac[0],6);

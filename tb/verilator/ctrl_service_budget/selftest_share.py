@@ -172,7 +172,7 @@ def clock_checks(built: Callable[..., tuple[str, dict]], main_verdict: Callable[
             line = build.clock_line(spec) if spec else ''
             out.append(('the clock line names the CPU on sys at the product clock',
                         line == "CPU 100 MHz on sys, the product's split CPU clock, bus 100 MHz", line))
-            with patch.object(build, 'Core', lambda *a, core=build.Core: core(*a, cpu_cd='milan')):
+            with patch.object(build, 'Core', lambda *a, core=build.Core, **kw: core(*a, **kw, cpu_cd='milan')):
                 verdict, spec = built(root / 'milan')
             out.append(('a build whose SoC puts the CPU on the Milan clock is refused and records nothing',
                         verdict.startswith('returned 1') and 'not on the bus clock' in verdict
