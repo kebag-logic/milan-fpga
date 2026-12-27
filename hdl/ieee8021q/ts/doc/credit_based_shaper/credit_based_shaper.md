@@ -1,55 +1,50 @@
+# Entity: credit_based_shaper
 
-# Entity: credit_based_shaper 
-- **File**: credit_based_shaper.sv
+- **File:** `hdl/ieee8021q/ts/credit_based_shaper.sv`
+- **Spec:** IEEE 802.1Q-2018 8.6.8.2 (credit-based shaper algorithm)
+
+**Level:** HDL developer. You should know what a traffic class, idleSlope and sendSlope are.
+
+The shaper decides when one queue may start a frame, so that the queue gets its share of the link and no more.
+The product does not build it today. It is kept, with its benches, for a lane that shapes the class A streams.
+
+The ports and parameters have their texts in the module. This page does not repeat them.
 
 ## Contents
 
-- **[Diagram](#diagram)** — Generated block symbol only — the port picture, no timing and no credit waveform.
-- **[Generics](#generics)** — The five numbers that *are* the shaper: idleSlope defaults of 750 Mb/s at 1G and 75 Mb/s at 100M, hiCredit/loCredit clamped at ±1536 bytes, and the 125 MHz clock the slopes are scaled against.
-- **[Ports](#ports)** — Seven wires and no CSR: the queue tells it `queue_has_data_i` / `is_transmitting_i` / `bytes_sent_i`, it answers `allow_transmit_o`. Link rate arrives as `is_1g_i`, so one instance shapes one queue.
-- **[Signals](#signals)** — `credit` is a 48-bit signed Q31.16 accumulator; the two per-cycle/per-byte slope values are derived, not parameters.
-- **[Processes](#processes)** — Two blocks: a comb slope select off the link rate, and the clocked credit update. Transmission is permitted on the simple test `credit >= 0`.
+- **[How it works](#how-it-works)** -- What the credit does in each state of the queue, and where the two slopes come from.
+- **[How to modify](#how-to-modify)** -- What the model of the bench ties down, and what a new link rate needs.
+- **[Impact and check](#impact-and-check)** -- Who would use the module, and the benches to run.
 
-## Diagram
-![Diagram](credit_based_shaper.svg "Diagram")
-## Generics
+## How it works
 
-| Generic name    | Type | Value       | Description                                 |
-| --------------- | ---- | ----------- | ------------------------------------------- |
-| IDLE_SLOPE_1G   | int  | 750_000_000 | Idle slope in bits per second for 1G(bps)   |
-| IDLE_SLOPE_100M | int  | 75_000_000  | Idle slope in bits per second for 100M(bps) |
-| HI_CREDIT       | int  | 1536        | Maximum credit (bytes), scaled internally   |
-| LO_CREDIT       | int  | -1536       | Minimum credit (bytes), scaled internally   |
-| CLK_FREQ_HZ     | int  | 125_000_000 | Clock frequency in Hz                       |
+The queue has a credit in bytes. It may start a frame while the credit is 0 or more.
 
-## Ports
+| The queue | The credit |
+|---|---|
+| passes a beat on | falls by sendSlope for each byte, not below loCredit |
+| waits while its last frame is still on the wire | stays |
+| has a frame and waits | grows by idleSlope, not above hiCredit |
+| is empty | goes to 0: at once from above, with idleSlope from below |
+| is not shaped (`shaped_i = 0`) | is 0, and the queue may always start |
 
-| Port name         | Direction | Type        | Description                                  |
-| ----------------- | --------- | ----------- | -------------------------------------------- |
-| clk               | input     | wire        | clock signal                                 |
-| resetn            | input     | wire        | Synhronous active low reset                  |
-| queue_has_data_i  | input     | wire        | Queue has data ready to send                 |
-| is_transmitting_i | input     | wire        | High when the queue is actively transmitting |
-| is_1g_i           | input     | wire        | High when the link rate is 1GBps             |
-| bytes_sent_i      | input     | wire [15:0] | Number of bytes sent in current cycle        |
-| allow_transmit_o  | output    | wire        | High when credit allows transmission         |
+**The wire is slower than the module.** A beat of eight octets leaves in one clock, but the wire needs longer. `wire_debt_r` counts the octets that are still to go out, with preamble, FCS, gap and padding.
 
-## Signals
+**The slopes** come from one serial divider. A pass takes 100 clocks and puts both results into use on the same clock. A new idleSlope or link rate counts after 200 clocks at most.
 
-| Name                 | Type                | Description                                                 |
-| -------------------- | ------------------- | ----------------------------------------------------------- |
-| credit               | logic signed [47:0] | Credit counter in Q31.16 fixed-point format (48-bit signed) |
-| idle_slope           | logic signed [47:0] | Dynamic idle slope selection                                |
-| send_slope           | logic signed [47:0] |                                                             |
-| idle_slope_per_cycle | logic signed [47:0] | Fixed-point scaled slope values                             |
-| send_slope_per_byte  | logic signed [47:0] |                                                             |
+**The delay.** A beat reaches the credit two clocks after it passed. Each beat is counted once, so nothing adds up.
 
-## Processes
-- unnamed: (  )
-  - **Type:** always_comb
-  - **Description**
-  Dynamic slope calculation 
-- credit_update_logic: ( @( posedge clk ) )
-  - **Type:** always_ff
-  - **Description**
-  Allow transmit if credit is non-negative  Credit update logic 
+## How to modify
+
+- **The timing of the divider or of the registers** is also in the model of the bench, `tb/verilator/cbs/cbs_ref_model.h`. The bench compares them on every clock. Change both together.
+- **A new link rate** needs its divisor in `slope_engine`, its rate in `eng_link` and its octets a clock beside `WIRE_DRAIN_1G_Q16_C`.
+- **A clock above 268 MHz** does not fit `SLOPE_DEN1`.
+
+## Impact and check
+
+`traffic_shaping_core` builds one shaper for each queue in `CBS_QUEUES_MASK_P`.
+
+```sh
+make -C tb/verilator/cbs             # the shaper against its model
+make -C tb/verilator/shaper_core     # with the arbiter of the queues
+```

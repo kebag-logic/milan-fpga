@@ -11,7 +11,6 @@ hdl/common/csr/milan_csr.sv  block=pp_regs  depth=5
 hdl/common/csr/milan_csr.sv  block=read_mux  lines=162
 hdl/common/csr/milan_csr.sv  block=register_write  lines=350 depth=6
 hdl/common/csr/milan_csr.sv  block=strm_snap_S  lines=110 depth=6
-hdl/common/eth_event_counter/KL_mac_rmon_events.sv  module=KL_mac_rmon_events  banner=90
 hdl/common/eth_event_counter/ethernet_events.sv  module=ethernet_events  banner=41
 hdl/ieee1722/aaf/KL_aaf_latency_tap_bank.sv  module=KL_aaf_latency_tap_bank  banner=62
 hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  module=KL_aaf_latency_chain  banner=64
@@ -75,12 +74,7 @@ hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  module=KL_gptp_txret  banner=92
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=147
 hdl/ieee8021as/gptp_plane/KL_gptp_txticket.sv  module=KL_gptp_txticket  banner=72
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
-hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  module=ptp_ts_core  banner=62
 hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  block=timestamp_record_stream_logic  depth=5
-hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv  module=timestamp_counter  banner=97
-hdl/ieee8021q/filtering/rx_mac_filter.sv  module=rx_mac_filter  banner=46
-hdl/ieee8021q/ts/credit_based_shaper.sv  module=credit_based_shaper  banner=81
-hdl/ieee8021q/ts/traffic_class_map.sv  module=traffic_class_map  banner=72
 hdl/ieee8021q/ts/traffic_classifier.sv  module=traffic_classifier  banner=51
 hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2

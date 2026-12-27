@@ -510,23 +510,23 @@ this table whenever `hdl/` changes shape.
 |---|---|
 | `KL_ptp_clock_validity` | decides whether the presentation times this end station sends can be trusted, and sets the AVTP bit `tu` |
 | `ptp_csr_sync` | CDC between the `milan_csr` register plane and the PHC |
-| `ptp_ts_core` | gPTP frame timestamping core (TX or RX tap) |
+| `ptp_ts_core` | takes the time of each gPTP event frame that passes; the product does not build it today |
 | `ptp_ts_top` | the timestamping top level |
-| `timestamp_counter` | register-controlled nanosecond timestamp counter (the PHC) |
+| `timestamp_counter` | the PTP hardware clock (PHC): a counter of nanoseconds that can be set, stepped and steered |
 
 ### `hdl/ieee8021q/filtering/`
 
 | module | description |
 |---|---|
-| `rx_mac_filter` | cut-through RX AXIS filter driven by the ternary CAM |
+| `rx_mac_filter` | passes or drops each received frame by its destination address |
 | `tcam` | small register-based ternary CAM |
 
 ### `hdl/ieee8021q/ts/`
 
 | module | description |
 |---|---|
-| `credit_based_shaper` | IEEE 802.1Qav credit-based shaper; its idleSlope comes from the processor's granted SRP slope |
-| `traffic_class_map` | 802.1Q priority-to-queue mapping (pure combinational) + the control-DMAC table |
+| `credit_based_shaper` | IEEE 802.1Q credit-based shaper for one queue; the product does not build it today |
+| `traffic_class_map` | chooses the egress queue of a frame by priority, or by the reserved address of a control protocol; the product does not build it today |
 | `traffic_classifier` | AXIS frame classifier extracting PCP / control-DMAC information |
 | `traffic_controller_802_1q` | classify → queues → shaper top level |
 | `traffic_queues` | per-queue packet buffering + one-hot grant |
