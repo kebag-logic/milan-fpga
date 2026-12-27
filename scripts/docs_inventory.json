@@ -167,13 +167,6 @@
    "correction": "Name the shared host harness `sw/firmware/gtest/` for the control-plane firmware's C (`sw/firmware/gtest/README.md` lines 3-13). Call `sw/trace/test_trace_roundtrip.py` the round-trip of the supplied `sw/trace/` producer, and state separately that the shipping image does not link that producer (`sw/firmware/milan_baremetal/Makefile` line 6; D0-048)."
   },
   {
-   "id": "D0-028",
-   "page": "docs/reference/EGRESS_QUEUE_MAP.md",
-   "quote": "| q3 | gPTP classification target | disabled |",
-   "source": "`hdl/common/ethernet_packet_pkg.sv` lines 220-221: `GPTP_CLASS = 3'd2` (q2) and `SRB_CLASS = 3'd3` (q3); the reset `CLS_TCQ` word `0x004898C0` (`csr_default` in `hdl/common/csr/milan_csr.sv`) maps TC2 to q3, and the page's own slope table (lines 56-57) agrees",
-   "correction": "Swap the two rows: q3 is class B (disabled until configured) and q2 is the gPTP classification target (disabled)."
-  },
-  {
    "id": "D0-029",
    "page": "docs/reference/MILAN_COMPLIANCE_MATRIX.md",
    "quote": "| 9.4 / 9.6 | C-TAG TPID 0x8100; TCI = PCP·DEI·VID | fabric | implemented",
