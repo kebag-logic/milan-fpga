@@ -101,7 +101,27 @@ ARMS = (
      "            deliver_event(rc->app, rc->ps, a, MRP_EVENT_RLA, rc->port_id);",
      "        if (a->attr_type == attr_type && !(attr_type == 1u && rc->app->ops->ethertype == 0x22EAu)) {\n"
      "            deliver_event(rc->app, rc->ps, a, MRP_EVENT_RLA, rc->port_id);",
-     "hold", 0, "was answered by an MRPDU without MSRP Talker Advertise stream_id"),
+     "hold", 0, "was answered by an MRPDU that does not declare MSRP Talker Advertise stream_id"),
+    ("an acknowledgement in a declaration's place after a peer's LeaveAll (#990)", MRP,
+     "static void rx_on_leaveall(void *raw_ctx, uint8_t attr_type)\n{\n"
+     "    struct rx_ctx *rc = (struct rx_ctx *)raw_ctx;\n",
+     "static bool acknowledge;\n"
+     "#define mrp_three_pack(event, second, third) mrp_three_pack(acknowledge && type == 1 && len == 25 ? \\\n"
+     "    (acknowledge = false, MRP_ATTR_EVENT_IN) : (event), second, third)\n"
+     "static void rx_on_leaveall(void *raw_ctx, uint8_t attr_type)\n{\n"
+     "    struct rx_ctx *rc = (struct rx_ctx *)raw_ctx;\n"
+     "    acknowledge |= rc->app->ops->ethertype == 0x22EAu;\n",
+     "licence", 0, "MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU that does not declare MSRP "
+     "Talker Advertise stream_id 024b4c4b4c010000"),
+    ("a LeaveAll timer that a peer's MSRP LeaveAll does not restart (#990)", MRP,
+     "    la_event(rc->ps, MRP_EVENT_RLA);",
+     "    if (rc->app->ops->ethertype != 0x22EAu) la_event(rc->ps, MRP_EVENT_RLA);",
+     "licence", 0, "[TMR] MSRP: 1 of the peer's 1 LeaveAlls did not restart the LeaveAll timer"),
+    ("a LeaveAll timer that every second MVRP LeaveAll of the peer restarts (#990)", MRP,
+     "    la_event(rc->ps, MRP_EVENT_RLA);",
+     "    static unsigned seen;\n"
+     "    if (rc->app->ops->ethertype != 0x88F5u || (++seen & 1u) == 0u) la_event(rc->ps, MRP_EVENT_RLA);",
+     "hold", 0, "[TMR] MVRP: 25 of the peer's 50 LeaveAlls did not restart the LeaveAll timer"),
     ("a received MRPDU dropped before lwSRP (#990)", ADAPTER,
      "    int result = app ? mrp_rx(", "    int result = mbx_now_ms() == 29001u ? 0 : app ? mrp_rx(",
      "hold", 0, "[RX] MSRP: the peer sent 50 MRPDUs and lwSRP took 49"),
@@ -125,6 +145,11 @@ ARMS = (
      "            shlan_timer_arm(&ps->pt_timer, 100u); /* restart */",
      "            shlan_timer_arm(&ps->pt_timer, 150u); ++ps->pt_timer.cs;",
      "wire", 3000, "[TMR] MSRP: the periodic timer was due at ms 2500 and never expired"),
+    ("a periodic timer of 300 centiseconds at the run's end alone (#990)", MRP,
+     "            shlan_timer_arm(&ps->pt_timer, 100u); /* restart */",
+     "            static unsigned restarts;\n"
+     "            shlan_timer_arm(&ps->pt_timer, ++restarts > 50u ? 300u : 100u);",
+     "licence", 0, "[TMR] MSRP: the periodic timer was armed at ms 26000 for 300 cs"),
     ("a first LeaveAll drawn at 1,700 centiseconds (#990)", MRP,
      "    ps->point_to_point = point_to_point;\n    shlan_timer_arm(&ps->la_timer, leaveall_draw(ps));",
      "    ps->point_to_point = point_to_point;\n    shlan_timer_arm(&ps->la_timer, 1700u);",

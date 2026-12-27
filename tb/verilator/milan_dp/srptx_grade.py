@@ -226,8 +226,9 @@ def grade_requests(cap: Capture, proto: str) -> tuple[list[str], dict]:
     """Each request answered by a transmit opportunity within JoinTime: at the MAC, from the end of a hold that began
     within it, and in lwSRP, which a hold does not stop (builds_from). The answer to a LeaveAll timer's expiry carries
     the LeaveAll, unless a peer's came first and took it back (rLA!, Table 10-5); the answer to a peer's LeaveAll
-    carries every value the application then declares. With how many were graded, how many
-    of those from a hold's end, how many the run's end cut off, and the longest answer no hold delayed."""
+    declares every value the application then declares, or withdraws it: an In or an Mt does neither, as it reports the
+    Registrar's state alone (10.7.6.5). With how many were graded, how many of those from a hold's end, how many the
+    run's end cut off, and the longest answer no hold delayed."""
     found = []
     graded = held = cut_off = 0
     longest = 0.0
@@ -258,11 +259,12 @@ def grade_requests(cap: Capture, proto: str) -> tuple[list[str], dict]:
             found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was followed at ms {f.ms} by an MRPDU without "
                          "its LeaveAll (IEEE 802.1Q-2018 Table 10-5: tx! in Active sends one)")
         if r.owes_all and f and not f.error:
-            left_out = declared_before(cap, proto, f.built_us) - {(kind, value) for kind, value, _ in f.values()}
+            said = {(kind, value) for kind, value, event in f.values() if event in DECLARING or event == "Lv"}
+            left_out = declared_before(cap, proto, f.built_us) - said
             if left_out:
-                found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU without "
-                             f"{', '.join(label(proto, *v) for v in sorted(left_out))}, which the application declares "
-                             "(IEEE 802.1Q-2018 Table 10-3: rLA! has each such Applicant send again)")
+                found.append(f"[TIME] {proto}: {r.what} at ms {came:.3f} was answered by an MRPDU that does not "
+                             f"declare {', '.join(label(proto, *v) for v in sorted(left_out))}, which the application "
+                             "declares (IEEE 802.1Q-2018 Table 10-3: rLA! has each such Applicant send again)")
     if not graded:
         found.append(f"[TIME] {proto}: no request to grade in {cap.doc['run_ms']} ms")
     return found, {"graded": graded, "from_a_hold_s_end": held, "cut_off_at_the_end": cut_off,

@@ -98,8 +98,12 @@ PLANTS = {
                                 f"({FOLLOW_MS} ms"),
     "peer-answered-in-part": ("licence", "the MSRP frame that answers the peer's LeaveAll at ms 16000, and its record, "
                               "without the Talker Advertise",
-                              "MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU without MSRP Talker "
-                              "Advertise stream_id 024b4c4b4c010000"),
+                              "MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU that does not "
+                              "declare MSRP Talker Advertise stream_id 024b4c4b4c010000"),
+    "peer-answered-undeclared": ("licence", "the MSRP frame that answers the peer's LeaveAll at ms 16000, and its "
+                                 "record, with the Talker Advertise as Mt",
+                                 "MSRP: the peer's LeaveAll at ms 16000.000 was answered by an MRPDU that does not "
+                                 "declare MSRP Talker Advertise stream_id 024b4c4b4c010000"),
     "queue-late": ("hold", f"every frame from the hold's end on leaves {FOLLOW_MS} ms later, those the hold kept too",
                    "MSRP: the peer's LeaveAll at ms 27600.000 was followed at ms"),
     "held-answered-late": ("hold", "the first MSRP frame lwSRP built after the hold, its record and the Join timer it "
@@ -178,6 +182,9 @@ PLANTS = {
     "withdrawal-elsewhere": ("licence", "the peer's withdrawal, sent and taken, for another stream",
                              "[BENCH] the licence scenario's MSRP Listener Ready Lv at ms 18000 is MSRP Listener "
                              "024b4c4b4c010001 Lv Ready, not MSRP Listener 024b4c4b4c010000 Lv Ready"),
+    "opportunities-unseen": ("wire", "no transmit opportunity recorded",
+                             "[BENCH] MSRP: the recorded transmit opportunities hold 0 MRPDUs, and the adapter "
+                             "accepted 654"),
     "stimulus-unseen": ("licence", "the peer's withdrawal never applied",
                         "[BENCH] the licence scenario's MSRP Listener Ready Lv due at ms 18000 was never applied"),
     "rate": ("wire", "the first MSRP frame sent again 1 and 2 ms after itself",
@@ -244,7 +251,7 @@ REQUESTED = {
 #: name -> the ms from which and to which the adapter gets no MSRP MRPDU
 SILENT = {"silent-before-hold": (20600, 22000), "silent-in-hold": (22200, 23400)}
 #: the plants on the answers to several requests, or on what one carries (plant_answer)
-ANSWERS = (*SILENT, "peer-answered-in-part", "queue-late")
+ANSWERS = (*SILENT, "peer-answered-in-part", "peer-answered-undeclared", "queue-late")
 #: make srptx's off-grid controls (#867): the licence scenario with the peer's MSRP LeaveAll at these ms, off the grid
 #: of lwSRP's periodic timer, which expires each 1,000 ms. lwSRP answers it after a Join expiry that found nothing to
 #: send, at once: a requested transmit opportunity, graded clean, which a time window would take for the Join timer's
@@ -367,11 +374,16 @@ def plant_answer(name: str, doc: dict) -> None:
         gone = {id(entry) for m, r in zip(msrp, records) if start <= r["ms"] < end for entry in (m, r)}
         for kind in ("mac", "lib"):
             doc[kind] = [entry for entry in doc[kind] if id(entry) not in gone]
-    elif name == "peer-answered-in-part":
+    elif name.startswith("peer-answered-"):
         taken = next(r["us"] for r in doc["received"] if r["proto"] == "MSRP" and r["us"] >= 16000 * 1000.0)
         k = next(k for k, r in enumerate(records) if r["us"] >= taken)
         header, messages = parse(msrp[k])
-        msrp[k]["hex"] = encode(header, raw([m for m in messages if m.kind != 1]))
+        if name == "peer-answered-in-part":
+            msrp[k]["hex"] = encode(header, raw([m for m in messages if m.kind != 1]))
+        else:
+            mt = bytes((36 * capture.EVENTS.index("Mt"),))
+            msrp[k]["hex"] = encode(header, [(kind, [v[:-1] + mt for v in vectors] if kind == 1 else vectors)
+                                             for kind, vectors in raw(messages)])
         records[k]["hex"] = msrp[k]["hex"][28:]
     else:
         for m in doc["mac"]:
@@ -423,6 +435,7 @@ GONE = {
     "periodic-once": (("timers",), lambda t: is_timer(t, "MSRP", "periodic")
                       and (t["event"], t["ms"]) != ("expire", 1000)),
     "last-millisecond-lost": (("mac", "lib", "timers"), lambda entry: entry["ms"] == 600000),
+    "opportunities-unseen": (("opportunities",), lambda o: True),
     "peer-unseen": (("applied",), lambda a: True),
     "one-peer-unseen": (("applied",), lambda a: a["ms"] == 25000 and a["what"].startswith("MSRP LeaveAll")),
     "peer-leave-all-unseen": (("applied",), lambda a: a["what"].startswith("MSRP LeaveAll")),

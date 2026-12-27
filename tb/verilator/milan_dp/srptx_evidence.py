@@ -6,12 +6,13 @@ The rules grade the events a capture holds, so a capture without them would have
 something missing or wrong:
 
   [BENCH]  the scenario's stimulus: its holds, its fixture, its length, and each peer frame due before the run's end,
-           with what it says: its message, stream, event and state;
+           with what it says: its message, stream, event and state; and the transmit opportunities, which hold as many
+           MRPDUs as the adapter accepted;
   [RX]     the peer's MRPDUs: lwSRP took each one the bench sent, and no other;
   [TMR]    each participant's timers to the run's end (KINDS): every arm followed by its expiry in its centisecond; the
            periodic and the LeaveAll timer armed again at each expiry, and running as long as Milan v1.2 Table 4.3
-           allows; a pending LeaveAll timer armed again by nothing but a received LeaveAll; a Join timer armed by each
-           MRPDU the adapter accepted.
+           allows; the LeaveAll timer armed again at each received LeaveAll, and while it is pending by nothing else; a
+           Join timer armed by each MRPDU the adapter accepted.
 
 They are there to refuse a wrong product and a capture that lost events, not one rewritten by hand.
 """
@@ -131,6 +132,18 @@ def missing_receipts(cap: Capture) -> list[str]:
     return found
 
 
+def missing_opportunities(cap: Capture) -> list[str]:
+    """Where the recorded transmit opportunities do not hold the MRPDUs the adapter accepted."""
+    found = []
+    for proto in APPLICATIONS:
+        held = sum(o[3] for o in cap.doc["opportunities"] if o[1] == proto)
+        accepted = sum(1 for entry in cap.doc["lib"] if entry["proto"] == proto and entry["rc"] == 0)
+        if held != accepted:
+            found.append(f"[BENCH] {proto}: the recorded transmit opportunities hold {held} MRPDUs, and the adapter "
+                         f"accepted {accepted}")
+    return found
+
+
 @dataclass
 class Kind:
     """How lwSRP runs one of a participant's timers (mrp_mad.c), and how long Milan v1.2 Table 4.3 lets it run
@@ -172,14 +185,33 @@ def broken_chain(kind: Kind, events: list[dict], run_ms: int, replaced_at: list[
     return None
 
 
+def wrong_arms(proto: str, periodic: list[dict], leave_all: list[dict], taken: list[float]) -> list[str]:
+    """Where an arm of one participant is wrong, or missing, though no expiry shows it before the run's end: a periodic
+    arm for a time outside its range, and a peer's LeaveAll, taken at one of the times in taken, that did not restart
+    the LeaveAll timer."""
+    found = []
+    low, high = (ms // TICK_MS for ms in KINDS["periodic"].range_ms)
+    outside = next((t for t in periodic if t["event"] == "arm" and not low <= t["cs"] <= high), None)
+    if outside:
+        found.append(f"[TMR] {proto}: the periodic timer was armed at ms {outside['ms']} for {outside['cs']} cs (Milan "
+                     f"v1.2 Table 4.3: {low} to {high} cs)")
+    armed = {t["us"] for t in leave_all if t["event"] == "arm"}
+    unarmed = [us for us in taken if us not in armed]
+    if unarmed:
+        found.append(f"[TMR] {proto}: {len(unarmed)} of the peer's {len(taken)} LeaveAlls did not restart the LeaveAll "
+                     f"timer, the first at ms {unarmed[0] / 1000:.3f} (IEEE 802.1Q-2018 Table 10-5: rLA! does)")
+    return found
+
+
 def missing_timers(cap: Capture) -> list[str]:
     """Where a participant's timers are not all there to the run's end, or run too long or too short."""
     found = []
     for proto in APPLICATIONS:
         of = {kind: [t for t in cap.doc["timers"] if t["proto"] == proto and t["kind"] == kind] for kind in KINDS}
+        taken = leave_alls_taken(cap, proto)
+        found += wrong_arms(proto, of["periodic"], of["leaveall"], taken)
         for name, kind in KINDS.items():
-            broken = broken_chain(kind, of[name], cap.doc["run_ms"],
-                                  leave_alls_taken(cap, proto) if name == "leaveall" else [])
+            broken = broken_chain(kind, of[name], cap.doc["run_ms"], taken if name == "leaveall" else [])
             if broken:
                 found.append(f"[TMR] {proto}: the {kind.name} timer {broken}")
         reset = of["leaveall"][:1]
@@ -195,4 +227,4 @@ def missing_timers(cap: Capture) -> list[str]:
 
 def missing(cap: Capture, given_ms: int | None = None) -> list[str]:
     """Everything the capture must hold and does not."""
-    return wrong_stimulus(cap, given_ms) + missing_receipts(cap) + missing_timers(cap)
+    return wrong_stimulus(cap, given_ms) + missing_opportunities(cap) + missing_receipts(cap) + missing_timers(cap)
