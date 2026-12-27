@@ -105,7 +105,7 @@ class ServoMeterBench {
     std::function<bool(uint64_t)> lost;
 
     void reset() {
-        mm.regs[0x08] = 0x0595;
+        mm.regs[0x08] = 0x0556;
         mm.regs[0x09] = 0x0080;
         mm.step_fs = 1e6;                         //! 1 ns per fine phase step
         dut->rst_n = 0;
