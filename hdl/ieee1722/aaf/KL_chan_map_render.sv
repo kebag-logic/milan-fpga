@@ -30,7 +30,7 @@ module KL_chan_map_render #(
   input  wire                        clk_i,  //! datapath clock
   input  wire                        rst_n,  //! synchronous reset, active low
 
-  //! two samples; the first one stands in the lower half and begins at [7:0], in the order of the wire
+  //! one beat: the earlier sample is the lower half and begins at [7:0], in the order of the wire
   input  wire [63:0]                 s_tdata_i,
   input  wire                        s_tvalid_i,
   input  wire                        s_tlast_i,
