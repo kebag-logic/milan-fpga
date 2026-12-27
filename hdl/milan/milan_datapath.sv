@@ -469,9 +469,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_ctl_amap_wr_p
 );
 
-  // ==========================================================================
-  //  Internal AXIS hops for the fabric endpoint
-  // ==========================================================================
+  // ---- the streams to and from the MAC, and behind the receive filter ----
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) tx_axis_to_mac();
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) rx_axis_from_mac();
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) rx_axis_fabric();
@@ -495,99 +493,45 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! CAP.CBS / IRQ_STATUS[0] are
   //! structural zero - docs/reference/REGISTER_MAP.md records each.
 
-  //! I2S divider scale: mclk = clk/2^N ~= 12.5 MHz -> 48.8 kHz sample rate
-  //! on EITHER datapath clock. Un-parameterized, the 100 MHz AX sampled at
-  //! 97.7 kHz while advertising 48 k (silicon: 16.9k fr/s, servo pegged).
+  //! KL_tone_gen and KL_i2s_playback still have this parameter and do not use it
   localparam int MCLK_DIV_LOG2_C = $clog2(MILAN_CLK_FREQ_HZ / 12_500_000);
 
-  //! chmap media grid: THE 48 kHz strobe on the datapath clock. It paces the
-  //! render/capture map walks (docs/CHANNEL_MAP_64.md §3/§4) and their tone
-  //! source below - one grid for every fabric audio channel in both
-  //! directions, which is the precondition for a single selected clock master
-  //! meaning anything. The generator is KL_media_nco
-  //! below; the grid it used to be (a fixed localparam divider that no clock
-  //! source could reach) is why a listener draining a stream on this fabric
-  //! slipped one sample per beat period.
-
-  //! ONE-GRID rule (task #59, bench 2026-08-02): a tone producer must step
-  //! on the grid its consumer drains. THIS instance steps on clk_audio_i/512
-  //! and feeds ONLY the I2S front-end pilot override, which samples on its
-  //! own /512 LRCK - the same grid. Feeding the capture crossbar from here
-  //! put two FREE-RUNNING 48 kHz grids against each other (this one vs the
-  //! media_tick_p divider below): ~4-12 sample repeats/drops per second,
-  //! THD+N capped at -32 dB on a -147.7 dB-clean loop. The crossbar now has
-  //! its own media-grid instance below.
-  //! ------------------------------------------------------------------------
-  //! CONSTANTS THAT USED TO LIVE IN A DELETED PACKAGE.
-  //! lwsrp_pkg.sv is gone with the lwSRP engine, so the one constant this file
-  //! still needs from it is named here. IEEE 802.1Q-2018 34.5 / Milan v1.2
-  //! 4.2.7.2: SR class A rides priority 3 by default, and the OPERATIONAL
-  //! priority the processor adopts (pp_cd_srp_class_a_prio_w) overrides it
-  //! wherever a declaration exists - this is the pre-adoption fallback only.
+  //! priority of SR class A until the processor takes over the one of the bridge, pp_cd_srp_class_a_prio_w (IEEE
+  //! 802.1Q-2018 34.5, Milan v1.2 4.2.7.2)
   localparam logic [2:0] SR_CLASS_A_PRIO_C = 3'd3;
-  //! ------------------------------------------------------------------------
-  //! THE MEDIA CLOCK SOURCE - LIVE, AND RESOLVED EXACTLY ONCE (#74, #629).
-  //! The protocol processor accepts and stores IEEE 1722.1 SET_CLOCK_SOURCE
-  //! and KL_pp_shadow exports the stored selection into this root as
-  //! pp_aecp_clk_src_index_w. The decode against THIS SHAPE'S CLOCK_SOURCE
-  //! table - AEM_CRF_CLKSRC_C (16'hFFFF on a shape with no CRF source) and
-  //! the per-index kind and STREAM_INPUT tables AEM_CLKSRC_KIND_C /
-  //! AEM_CLKSRC_SI_C, generated into gen/adp_shape_defaults.svh by the same
-  //! pass that builds the AEM model in the class order INTERNAL, CRF, one
-  //! source per AAF listener (#629 D1) - happens in ONE registered block
-  //! (media_clk_resolve, after the shape include below), and every consumer
-  //! reads the resolved nets:
-  //!   media_clk_src_r     the selected CLOCK_SOURCE index, registered
-  //!   crf_clk_selected_r  the one-bit verdict "the CRF source is in use"
-  //!   aaf_clk_selected_r  "an AAF listener's source is in use"
-  //!   aaf_follow_idx_r    which AAF listener (valid with aaf_clk_selected_r)
-  //!   follow_sel_r        either: a stream source is followed
-  //!   int_clk_selected_r  "INTERNAL is in use"
-  //! An index without a table entry decodes as none of them, as the
-  //! 16'hFFFF fold does; the processor cannot store one (its range check is
-  //! the CLOCK_DOMAIN's count, identity list).
-  //!
-  //! THE TRAP THE OLD CONSTANTS EXISTED TO AVOID stays honoured in the new
-  //! form. The first cut of the plane deletion kept two 16-bit nets with the
-  //! live one tied to 0, and every consumer compared 0 == 0 = TRUE - a build
-  //! claiming CRF selected while INTERNAL (measured: A_MCSRV_STAT = 0x21;
-  //! the undriven net slipped past -Werror-UNDRIVEN through its
-  //! public_flat_rd attribute). Hence: ONE compare, in one block, with the
-  //! 0xFFFF no-descriptor fold making a CRF-less shape structurally false -
-  //! and the verdict REGISTERED, so every gate downstream sees a clean
-  //! transition, never a decode glitch.
+  //! ---- the media clock source (#74, #629) ----
+  //! The processor stores the CLOCK_SOURCE index of a SET_CLOCK_SOURCE. Only media_clk_resolve, below, looks it up in
+  //! this shape's tables, and all readers use its registered result:
+  //!   media_clk_src_r     the index
+  //!   crf_clk_selected_r  the clock follows the CRF stream
+  //!   aaf_clk_selected_r  the clock follows the stream of an AAF listener; aaf_follow_idx_r says which
+  //!   follow_sel_r        one of these two
+  //!   int_clk_selected_r  the clock runs free: INTERNAL
   wire [15:0] pp_aecp_clk_src_index_w /* verilator public_flat_rd */;
   logic        crf_clk_selected_r /* verilator public_flat_rd */;
   logic [15:0] media_clk_src_r    /* verilator public_flat_rd */;
   logic        aaf_clk_selected_r /* verilator public_flat_rd */;
   logic        follow_sel_r       /* verilator public_flat_rd */;
   logic        int_clk_selected_r /* verilator public_flat_rd */;
-  //! the station MAC as a NUMERIC EUI-48 ([47:40] = first wire byte).
-  //! cfg_mac_addr is the platform LSB-first CSR convention (firmware writes
-  //! MAC_ADDR_LO/HI that way and the RX filter consumes it that way), and
-  //! every protocol engine here wants the other one. Byte-reversed ONCE.
-  //! cfg_mac_addr belongs to the CSR <-> datapath block below; it is
-  //! declared here because this is its first reader and Vivado's front-end
-  //! rejects a use before the declaration (#193).
+  //! The station MAC with its first wire byte at [47:40], as the engines here want it; the register has that byte at
+  //! [7:0]. cfg_mac_addr is declared here because Vivado asks for the declaration before the first reader (#193).
   wire [47:0] cfg_mac_addr;
   wire [47:0] station_mac_be_w = {cfg_mac_addr[7:0],   cfg_mac_addr[15:8],
                                   cfg_mac_addr[23:16], cfg_mac_addr[31:24],
                                   cfg_mac_addr[39:32], cfg_mac_addr[47:40]};
-  //! #839 TRANSMIT GATE: 1 once both halves of the station MAC have been
-  //! written since reset (mac_addr_seq, beside the CSR). Until then no source
-  //! that takes its address from that CSR may START a frame. The gate sits
-  //! on each of the four (the processor's control lane, MAAP, the AAF
-  //! talkers and the CRF talker) rather than at the MAC boundary, so no
-  //! arbiter sees a refused beat and its stall watchdog stays quiet
-  //! (A_TXARB_DIAG). It never falls once set, so it never cuts a frame.
+  //! 1 once the firmware has written both halves of the station MAC since the reset (#839). Until then the four sources
+  //! that send from this address start no frame: the processor, MAAP, the AAF talkers and the CRF talker. The gate is
+  //! at the sources and not at the MAC, so that no arbiter sees a frame that waits. It stays 1 until the reset, so it
+  //! cuts no frame.
   wire tx_sa_ok_w;
-  //! each held source's own handshake, ahead of the gate (the gate itself
-  //! is beside the TX arbiters, after every net it reads is declared)
+  //! the handshakes of the four sources, ahead of the gate
   wire pp_txs_tvalid_w,   pp_txs_tready_w;
   wire maap_txs_tvalid_w, maap_txs_tready_w;
   wire aaf_txs_tvalid_w,  aaf_txs_tready_w;
   wire crft_txs_tvalid_w, crft_txs_tready_w;
 
+  //! The test tone for the I2S front end. A tone has to step with the clock that samples it, or samples repeat or drop,
+  //! so there are two: this one steps with clk_audio_i / 512, the I2S sample rate.
   KL_tone_gen #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C)) tone_gen (
     .clk_i (clk_audio_i), .rst_n (axis_resetn), .adv_i (1'b1),
     .enable_i (cfg_tone_enable), .att_i (cfg_tone_att), .smp_o (tone_smp)
@@ -606,25 +550,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! public_flat_rd: the media-grid checks in tb/verilator/milan_dp sim_nxn
   //! count this directly. The grid's rate is the one thing no CSR can show.
   wire        media_tick_p /* verilator public_flat_rd */;
-  //! sub-sample phase of the grid. Not consumed by the fabric: it is a TB tap,
-  //! and it is the only way to watch a trim take effect faster than the beat
-  //! period (a 0.01 ppm step needs ~48000 ticks to move the tick pattern, but
-  //! moves the accumulator on the very next one).
+  //! the phase of the strobe, only for benches: a change of the trim shows here in the next clock, and in the strobe
+  //! much later
   wire [15:0] media_tick_phase_w /* verilator public_flat_rd */;
 
-  //! driven far below, beside KL_mmcm_drp_servo: ONE error signal, two
-  //! actuators. Declared here because the grid is built long before the
-  //! clock-source selection exists.
-  //! the two signals that steer the grid, driven far below beside
-  //! KL_mmcm_drp_servo. public_flat_rd because neither reaches a CSR, so a
-  //! harness is the only place the steering can be observed at all.
+  //! the servo's correction of the strobe, driven far below. Public, because no register shows it
   wire signed [15:0] mnco_servo_trim_w /* verilator public_flat_rd */;
   wire               mnco_servo_en_w   /* verilator public_flat_rd */;
 
-  //! the J11.9 test point: a 50%-duty square at fs/2, so a counter or a scope
-  //! reads the grid directly. Deliberately a toggle rather than the raw
-  //! one-clock strobe - a 10 ns spike at 48 kHz is hard to trigger on and
-  //! easy to mis-count, and the ppm resolution is identical either way.
+  //! test point: a square wave of half the sample rate, easier to count than a pulse of one clock
   logic media_lrclk_r;
   always_ff @(posedge axis_clk) begin : media_lrclk_tp
     if (!axis_resetn)        media_lrclk_r <= 1'b0;
@@ -639,8 +573,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   ) media_nco (
     .clk_i        (axis_clk),
     .rst_n        (axis_resetn),
-    //! the direct trim is unused here: the grid follows the servo or it
-    //! free-runs, and nothing else in this design commands it in LSB
+    //! not used: the strobe follows the servo or runs free
     .trim_i       (18'sd0),
     .servo_trim_i (mnco_servo_trim_w),
     .servo_en_i   (mnco_servo_en_w),
@@ -648,12 +581,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .phase_o      (media_tick_phase_w)
   );
 
-  //! media-grid pilot for the capture crossbar: the SAME table, stepped by
-  //! the SAME media_tick_p the crossbar's walk drains on - producer and
-  //! consumer share one grid by construction. Also an axis-domain
-  //! register, so the raw clk_audio -> axis crossing into the walk's mux is
-  //! gone. TONE_CTRL 0x6DC en/att semantics unchanged (shared with the
-  //! front-end instance above).
+  //! The tone for the capture map, stepped by the strobe with which the map reads it. TONE_CTRL (0x6DC) sets both
+  //! tones.
   KL_tone_gen #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C), .USE_EXT_ADV_P(1'b1))
   tone_gen_media (
     .clk_i (axis_clk), .rst_n (axis_resetn), .adv_i (media_tick_p),
@@ -661,10 +590,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .smp_o (tone_smp_media)
   );
 
-  //! NXN P4: the flat aaf_talker_i2s splits into the physical capture
-  //! front-end (x1) + the shared N-context packetizer (TCTX). Talker 0
-  //! aliases the legacy CSR config (golden byte-compare proven); talkers
-  //! 1..N-1 arm via the TCTX window in P11.
+  //! one captured pair of samples and its slot, from the front end
   wire        aafcap_pv_w;
   wire [3:0]  aafcap_slot_w;
   wire [23:0] aafcap_l_w, aafcap_r_w;
@@ -709,8 +635,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //  ONE format string ($error takes later arguments as VALUES - a "wrapped"
   //  message prints its continuation strings as integers).
   // ==========================================================================
-  //! blend (HANDOVER 8.3b): the I2S pair rides at slot 0 and the TDM pairs
-  //! shift up one, so the supply grows by exactly one pair
+  //! pairs that the front end feeds
   localparam int AIF_PAIRS_C = (AUDIO_IF_SLOTS_P == 0)
                              ? 1
                              : AUDIO_IF_SLOTS_P / 2 +
@@ -729,34 +654,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
            TALKER_WIRE_CHANS_P, WIRE_PAIRS_NEEDED_C, AUDIO_IF_SLOTS_P,
            AIF_PAIRS_C);
 
-  // ==========================================================================
-  //  TDM MASTER CLOCK ACCOUNTABILITY (the same rule as above, one layer down).
-  //
-  //  A master GENERATES the bus, so its sample rate is not something a codec
-  //  hands us - it is an arithmetic consequence of the clock we divide:
-  //
-  //      bclk      = SLOTS x WORD_BITS x fs          (the TDM frame is fs)
-  //      clk_tdm_i = 2 x BCLK_HALF x bclk            (a toggle divider)
-  //
-  //  so clk_tdm_i must be an EXACT even multiple of SLOTS*32*fs. If it is not,
-  //  the front-end still runs - it just frames at the wrong rate, and a talker
-  //  whose media clock is off by percent is a talker whose listener throws
-  //  every frame away with a timestamp error instead of a format error. That
-  //  is the same shape of defect as the 8ch-vs-2ch gap: a build that looks
-  //  green and does not work on the wire. So it is refused HERE.
-  //
-  //  Worked, because the numbers are the reason this guard exists (2026-07-28):
-  //    TDM8  x 32 @ 48 kHz -> bclk 12.288 MHz -> clk_tdm_i 24.576 MHz  (HALF 1)
-  //    TDM16 x 32 @ 48 kHz -> bclk 24.576 MHz -> clk_tdm_i 49.152 MHz  (HALF 1)
-  //    TDM32 x 32 @ 48 kHz -> bclk 49.152 MHz -> clk_tdm_i 98.304 MHz  (HALF 1)
-  //  The shipping audio MMCM is 24.576 MHz, so ONLY the first is reachable
-  //  from it and the other two need their own MMCM output - see the
-  //  `audio_tdm_hz` plan in sw/litex/milan_soc.py _CRG, which re-derives the
-  //  two-stage integer chain so one VCO serves 24.576 MHz (the CRF/DAC/servo
-  //  contract, untouched in Hz) and 98.304/49.152 MHz (this clock).
-  //
-  //  ONE format string.
-  // ==========================================================================
+  // ---- can the TDM master make its bit clock? ----
+  //! bit clock = slots x bits x sample rate, and clk_tdm_i has to be 2 * AIF_BCLK_HALF_C times that. With any other
+  //! clock the bus would run at a wrong sample rate, and listeners would drop the frames for their timestamps. At 48
+  //! kHz and 32 bits, TDM8 needs 24.576 MHz, TDM16 49.152 MHz and TDM32 98.304 MHz.
   localparam int AIF_WORD_BITS_C = AUDIO_IF_WORD_BITS_P; //! bclks per TDM slot
   localparam int AIF_BCLK_HZ_C   = AUDIO_IF_SLOTS_P * AIF_WORD_BITS_C *
                                    AUDIO_IF_FS_HZ_P;
@@ -773,25 +674,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
            AUDIO_IF_SLOTS_P, AIF_WORD_BITS_C, AUDIO_IF_FS_HZ_P, AIF_BCLK_HZ_C,
            AUDIO_IF_CLK_HZ_P, AIF_BCLK_HALF_C);
 
-  // ==========================================================================
-  //  THE RENDER CROSSBAR'S LANE GEOMETRY, NAMED ONCE (issue #447).
-  //
-  //  The render key space is a property of the CROSSBAR, not of a board:
-  //  docs/CHANNEL_MAP_64.md already states it normatively as "I2S left/right
-  //  at indices 0/1 and TDM lane 0 slots 0..7 at indices 2..9". What changed
-  //  is that it stops being three separate literals in three consumers - the
-  //  bank walk's `2`, the DAC feed selector's `0`/`1` and the armed mask's
-  //  `[1:0]` - plus a fourth, the depth 10, and a fifth in the AEM assembler.
-  //  The FIRST physical key of a lane and its COUNT are separate quantities
-  //  and neither is inferred from a channel count: a config that merely raised
-  //  its render width would otherwise project cluster keys 0..7 onto render
-  //  keys 0..7, hitting the two DAC keys a TDM-only shape prunes and leaving
-  //  TDM slots 6 and 7 unreachable.
-  //
-  //  sw/builder/test_builder.py pins these four values against
-  //  avdecc/aem_assemble.py's RENDER_PHYS_LANES, in the same shape as the
-  //  existing AEM_DMAP_PHYS_C vs CHMAP_PHYS_C gate.
-  // ==========================================================================
+  // ---- the keys of the render map (#447) ----
+  //! 0 and 1 are the I2S pair, 2 to 9 the slots 0 to 7 of the TDM lane (docs/CHANNEL_MAP_64.md).
+  //! sw/builder/test_builder.py compares these numbers with the ones that make the entity model.
   localparam int CHMAP_RPHYS_I2S_BASE_C = 0;
   localparam int CHMAP_RPHYS_I2S_N_C    = 2;
   localparam int CHMAP_RPHYS_TDM_BASE_C = CHMAP_RPHYS_I2S_BASE_C +
@@ -799,22 +684,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int CHMAP_RPHYS_TDM_N_C    = 8;
   localparam int CHMAP_PHYS_C = CHMAP_RPHYS_TDM_BASE_C + CHMAP_RPHYS_TDM_N_C;
 
-  // ==========================================================================
-  //  RENDER LANE ACCOUNTABILITY (issue #447), the same rule as the capture
-  //  guards above: a build may not ADVERTISE a physical render width the
-  //  fabric cannot serialize. The four refusals, in the order they bite:
-  //   - a render lane needs a TDM bus to ride on;
-  //   - it cannot be wider than the bus the capture front-end frames, because
-  //     both directions share one frame;
-  //   - it cannot be wider than the crossbar's TDM key lane, because keys
-  //     beyond it do not exist and would silently truncate onto the DAC lane;
-  //   - and a SLAVE lane cannot be NARROWER than the bus either: the slave
-  //     serializer frames its bank as the whole bus frame. A MASTER lane may
-  //     be (#584): KL_tdm_render_master frames the bus's AUDIO_IF_SLOTS_P
-  //     slots (BUS_SLOTS_P) off the position the capture master exports and
-  //     stores only the first AUDIO_IF_RENDER_SLOTS_P, serializing zero in
-  //     the rest - the 8x8's TDM32 bus backs its first slot that way.
-  // ==========================================================================
+  // ---- can this build have the render lane that it declares (#447)? ----
+  //! The lane shares the TDM bus of the front end, so there has to be one, and at least as wide. It cannot be wider
+  //! than the TDM keys of the render map. On a slave bus it is exactly as wide as the bus, because the slave serializer
+  //! takes its bank for the whole frame. On a master bus it may be narrower; the other slots carry 0 (#584).
   if (AUDIO_IF_RENDER_SLOTS_P < 0)
     $error("milan_datapath: AUDIO_IF_RENDER_SLOTS_P=%0d is negative. It is a slot COUNT (0 prunes the render lane).",
            AUDIO_IF_RENDER_SLOTS_P);
@@ -834,9 +707,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     $error("milan_datapath: AUDIO_IF_RENDER_SLOTS_P=%0d is NARROWER than AUDIO_IF_SLOTS_P=%0d on a codec-driven (slave) bus. The slave render serializer frames its bank as the whole bus frame, so a SLAVE render lane is the FULL bus width: declare AUDIO_IF_RENDER_SLOTS_P=%0d, or 0 to prune the lane. Only a MASTER lane (BUS_SLOTS_P) may be narrower.",
            AUDIO_IF_RENDER_SLOTS_P, AUDIO_IF_SLOTS_P, AUDIO_IF_SLOTS_P);
 
-  //! The MASTER bus timing, exported by its one owner for the render half to
-  //! consume (issue #447). Zero on every shape that elaborates no TDM master,
-  //! which is also every shape whose render lane is pruned.
+  //! the timing of the bus, from the TDM master's capture half for its render half (#447); 0 without a TDM master
   localparam int AIF_FPOS_W_C = (AUDIO_IF_SLOTS_P <= 0) ? 1
                               : $clog2(AUDIO_IF_SLOTS_P * AIF_WORD_BITS_C);
   wire                    aifm_bclk_rise_w;
@@ -867,14 +738,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign tdm_bclk_o  = 1'b0;
     assign tdm_fsync_o = 1'b0;
     assign tdm_mclk_o  = 1'b0;
-    //! ...and there is no bus timing to export
     assign aifm_bclk_rise_w = 1'b0;
     assign aifm_bclk_fall_w = 1'b0;
     assign aifm_frame_pos_w = '0;
   end else if (AUDIO_IF_MASTER_P != 0) begin : g_aif_tdm_master
-    //! TDM MASTER: we make bclk and fsync, so the front-end needs nobody to
-    //! drive it - which is the difference between an interface the config
-    //! DECLARES and one the fabric BACKS. Same {pair_slot, L, R} contract.
+    //! TDM master: this device drives the bit clock and the frame sync
     if (AUDIO_IF_I2S_PAIR_P == 0) begin : g_solo
     KL_tdm_capture_master #(
       .SLOTS_P      (AUDIO_IF_SLOTS_P),
@@ -886,7 +754,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .clk_audio_i (clk_tdm_i),
       .tdm_mclk_o (i2s_mclk_o), .tdm_bclk_o (tdm_bclk_o),
       .tdm_fsync_o (tdm_fsync_o), .tdm_data_i (tdm_data_i),
-      //! the one timing owner's exported schedule, for the render half
+      //! for the render half
       .bclk_rise_o (aifm_bclk_rise_w), .bclk_fall_o (aifm_bclk_fall_w),
       .frame_pos_o (aifm_frame_pos_w),
       .pair_valid_o (aafcap_pv_w), .pair_slot_o (aafcap_slot_w),
@@ -895,17 +763,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     );
     assign i2s_sclk_o = 1'b0;
     assign i2s_lrck_o = 1'b0;
-    //! solo master: mclk rides i2s_mclk_o exactly as before (the AX7101 J11
-    //! binding); the dedicated pad is for the blend shape only
+    //! the master clock leaves on i2s_mclk_o; tdm_mclk_o is for both front ends together
     assign tdm_mclk_o = 1'b0;
     end else begin : g_blend
-    //! HANDOVER 8.3b - the Arty audio shape: BOTH front-ends live. The I2S
-    //! capture keeps every Pmod I2S2 pin (mclk on D13 - the CS5343, the
-    //! bench analog loop) and feeds pair slot 0 ("channels 1/2 stay the I2S
-    //! Pmod", USER 2026-07-28); the TDM master gets its OWN mclk pad and its
-    //! pairs ride slots 1..S/2 (KL_pair_blend). At TDM8 off the shipping
-    //! 24.576 MHz audio clock this adds NO new clock domain: clk_tdm_i IS
-    //! clk_audio_i's rate, BCLK_HALF_P = 1, bclk = 12.288 MHz exactly.
+    //! Both front ends (AUDIO_IF_I2S_PAIR_P): the I2S pair is slot 0 and the TDM pairs follow (KL_pair_blend). The I2S
+    //! one keeps its pins, so the TDM master has its own pin for the master clock, tdm_mclk_o.
     wire        bl_i2s_pv_w;
     wire [23:0] bl_i2s_l_w, bl_i2s_r_w;
     wire        bl_tdm_pv_w;
@@ -931,7 +793,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .clk_audio_i (clk_tdm_i),
       .tdm_mclk_o (tdm_mclk_o), .tdm_bclk_o (tdm_bclk_o),
       .tdm_fsync_o (tdm_fsync_o), .tdm_data_i (tdm_data_i),
-      //! the one timing owner's exported schedule, for the render half
+      //! for the render half
       .bclk_rise_o (aifm_bclk_rise_w), .bclk_fall_o (aifm_bclk_fall_w),
       .frame_pos_o (aifm_frame_pos_w),
       .pair_valid_o (bl_tdm_pv_w), .pair_slot_o (bl_tdm_slot_w),
@@ -946,17 +808,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .tdm_pair_l_i (bl_tdm_l_w), .tdm_pair_r_i (bl_tdm_r_w),
       .pair_valid_o (aafcap_pv_w), .pair_slot_o (aafcap_slot_w),
       .pair_l_o (aafcap_l_w), .pair_r_o (aafcap_r_w),
-      //! A_AAF_PAIRS: the merged PHYSICAL supply (5 pairs x 48 kHz ~=
-      //! 240,000/s on the Arty TDM8+I2S build - the 8.3b acceptance number)
+      //! the pairs of both, for A_AAF_PAIRS
       .pairs_merged_o (aaf_pairs_w)
     );
     end
   end else begin : g_aif_tdm
-    //! TDM slave (pulse or 50%-duty fsync, Philips-heritage 1-bit data
-    //! delay, AIF_WORD_BITS_C-bclk slots - the same ONE slot-width fact the
-    //! master arm frames with, so the two cannot disagree). The TONE_CTRL
-    //! pilot override is an I2S-bench feature and does not reach this
-    //! front-end (tone_smp unused here).
+    //! TDM slave: the codec drives the bit clock and the frame sync. The test tone does not reach this front end.
     KL_tdm_capture #(
       .SLOTS_P      (AUDIO_IF_SLOTS_P),
       .WORD_BITS_P  (AIF_WORD_BITS_C),
@@ -972,33 +829,25 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     );
     assign i2s_sclk_o  = 1'b0;
     assign i2s_lrck_o  = 1'b0;
-    //! SLAVE role: the codec owns bclk/fsync, so our master pins park
+    //! the codec drives the bus
     assign tdm_bclk_o  = 1'b0;
     assign tdm_fsync_o = 1'b0;
     assign tdm_mclk_o  = 1'b0;
-    //! ...and a slave render lane takes its schedule from the bus, not here
+    //! a slave render lane takes its timing from the bus
     assign aifm_bclk_rise_w = 1'b0;
     assign aifm_bclk_fall_w = 1'b0;
     assign aifm_frame_pos_w = '0;
   end endgenerate
 
-  //  Channel-map CAPTURE mux (docs/CHANNEL_MAP_64.md §4), added alongside.
-  //  Sits between the physical capture front-end and the shared packetizer.
-  //  cfg_chmap_enable = 0 (reset default) selects the front-end pair stream
-  //  BIT-IDENTICALLY (today's compliance wiring); = 1 selects the CMAP-routed source
-  //  per media tick. The map RAM resets all-zero, so the enable bit is the
-  //  single bypass truth (program CMAP through the 0x900 port, then arm).
-  //  Sources are physical capture (I2S/TDM), tone and listener loopback;
-  //  source encoding 3 remains reserved and resolves to silence.
-  // ==========================================================================
+  // ---- the capture map: which source each talker channel sends (docs/CHANNEL_MAP_64.md, section 4) ----
+  //! cfg_chmap_enable = 0, the value after a reset, sends the front end's pairs as they come; 1 sends what the map
+  //! says.
   wire        cmap_pv_w;
   wire [4:0]  cmap_slot_w;
   wire [23:0] cmap_l_w, cmap_r_w;
 
-  //! Capture-side AECP map-write leg. The processor's atomic
-  //! ADD/REMOVE_AUDIO_MAPPINGS transaction server drives it after every row
-  //! has passed validation. The CSR 0x900 window remains a diagnostic writer.
-  //! A slot past N_STREAMS*4 is refused, never wrapped.
+  //! A write to the capture map for a changed audio map. It goes before a write of the register window at 0x900. A key
+  //! from N_STREAMS * 8 on is refused.
   wire        aecp_odmap_wr_p_w;
   wire [5:0]  aecp_odmap_wr_slot_w;
   wire [12:0] aecp_odmap_wr_word_w;
@@ -1006,21 +855,14 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [5:0] amap_edit_owr_slot_r;
   logic [12:0] amap_edit_owr_word_r;
   logic       amap_edit_txn_active_r;
-  //! #658: the boot map writer owns both crossbar write legs while this is
-  //! set (block amap_boot_walk below), so the CSR 0x900 writer is held out;
-  //! declared ahead of its first reader, the capture write mux (#193).
+  //! 1 from the reset until the maps have their boot values: the register window cannot write then (amap_boot_walk,
+  //! #658)
   logic       amap_boot_busy_w;
-  //! task #26 shape truth from the AECP builder (the one module that
-  //! compiles the generated ROM): 1 = this build carries the dynamic-map
-  //! writers + boot seeder for that side. Elaboration constants.
+  //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants
   wire        aecp_dmap_dyn_w;
   wire        aecp_odmap_dyn_w;
 
-  //! The RX wire-channel space BOTH channel crossbars de-interleave, defined
-  //! ONCE and read twice (KL_chan_map_render.N_CH_P below, and the LOOP
-  //! bucket's N_LB_CH_P here). It was a bare literal 8 at the render site; a
-  //! second bare 8 here would be a constant mirrored into two places, which
-  //! agrees on day one and diverges in silence.
+  //! channels of a received stream, for both channel maps
   localparam int RX_WIRE_CHANS_C = 8;
 
   //! task #65 - the rx -> talker LOOPBACK feed. KL_chan_map_capture's LOOP
@@ -1052,31 +894,22 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int LB_STREAMS_C = (LOOPBACK_P != 0) ? N_STREAMS : 1;
   localparam int LB_CH_C      = (LOOPBACK_P != 0) ? RX_WIRE_CHANS_C : 2;
 
-  //! Declared at the point of USE: the depacketizer that drives them is
-  //! elaborated ~3000 lines below, so the nets are declared here and driven
-  //! by single-driver continuous assigns down there (search lb_tap_).
+  //! A copy of the received samples for that lane, driven at the depacketizer below. Public: the copy has no counter.
   wire [TDATA_WIDTH-1:0]  lb_tap_tdata_w;
-  //! tap strobes TB-observable (the rend_pcm_tvalid_w discipline): the tap
-  //! is a clone with no counter of its own, so desk legs need the nets
   wire                    lb_tap_tvalid_w /* verilator public_flat_rd */;
   wire                    lb_tap_tlast_w  /* verilator public_flat_rd */;
   wire [3:0]              lb_tap_tuser_w  /* verilator public_flat_rd */;
   wire [LB_STREAMS_C*4-1:0] lb_tap_chans_w;
-  //! 0x0036 queue slip evidence, TB-observable (same discipline as
-  //! rend_pcm_tvalid_w below) and, since #390, CSR-readable at SLIP_LB
-  //! 0x8D4 (the csr instance below packs {skip, dup})
+  //! samples repeated and samples dropped by that lane, for SLIP_LB (0x8D4). Public for benches
   wire [15:0] lb_dup_cnt_w  /* verilator public_flat_rd */;
   wire [15:0] lb_skip_cnt_w /* verilator public_flat_rd */;
-  //! #74: the fsync-grid-vs-media-grid slip at the TDM hold junction. The
-  //! LOOP counters above watch only the queue bucket; this pair is the
-  //! observable that makes "no sample slip" falsifiable at the root.
+  //! the same where TDM frames meet the 48 kHz strobe, for SLIP_TDM (0x8D8) (#74)
   wire [15:0] tdm_dup_cnt_w  /* verilator public_flat_rd */;
   wire [15:0] tdm_skip_cnt_w /* verilator public_flat_rd */;
-  //! #645: the settle recentre (g_settle_recentre, far below) re-centres the
-  //! LOOP queues, so it is declared here, at its first use. public:
-  //! follow_ring and the render legs count it.
+  //! one pulse after the clock has settled: the queues of that lane go back to their middle fill (g_settle_recentre
+  //! below, #645). Public: benches count it
   logic settle_recentre_p_r /* verilator public_flat_rd */;
-  //! #443: packed listener words, declared before the CSR consumer.
+  //! one status word for each listener (#443)
   wire [N_STREAMS*32-1:0] render_status_w;
 
   wire [N_STREAMS*8*13-1:0] cmap_flat_w;   //! the capture map, for the map edits and the stream face
@@ -1084,39 +917,28 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [N_STREAMS*8*16-1:0] amap_out_owner_r;
   logic [N_STREAMS*8*16-1:0] amap_out_cluster_r;
 
-  //! #617: the crossbar's TDM bucket publishes a frame whole when the
-  //! frame's last pair lands, so it must know which pair that is. The front
-  //! end strobes AIF_PAIRS_C pairs per frame, pair 0 first (1 for the I2S
-  //! capture, S/2 for a TDM bus, one more for the blend's I2S pair at slot
-  //! 0); the bucket keeps CMAP_TDM_SLOTS_C/2 of them, so a wider bus closes
-  //! on the last pair the bucket keeps. On the blend the I2S pair at slot 0
-  //! rides its own grid: each TDM close publishes the latest I2S pair beside
-  //! that frame's TDM pairs.
+  //! The capture map takes a TDM frame whole, when its last pair arrives (#617). The front end gives AIF_PAIRS_C pairs
+  //! in a frame, pair 0 first, and the map keeps CMAP_TDM_SLOTS_C / 2 of them. With both front ends the I2S pair in
+  //! slot 0 has a timing of its own, and each frame takes the newest one.
   localparam int CMAP_TDM_SLOTS_C       = 8;
-  //! the crossbar's settle gap between slot injects, one value with the
-  //! talkers' walk term (#773, TLK_WALK_CYC_C)
+  //! clocks between two slots of the map's walk; the talkers' walk time uses it too (TLK_WALK_CYC_C, #773)
   localparam int CMAP_GAP_CYC_C         = 24;
   localparam int CMAP_TDM_FRAME_PAIRS_C = (AIF_PAIRS_C < CMAP_TDM_SLOTS_C / 2)
                                         ? AIF_PAIRS_C : CMAP_TDM_SLOTS_C / 2;
-  //! the pair slot whose strobe closes a frame at the crossbar: the frame's
-  //! last to arrive, the I2S pair on the blend (#632)
+  //! the slot whose pair ends a frame: 0 with both front ends, since the I2S pair comes last, else the last one kept
+  //! (#632)
   localparam int CMAP_TDM_CLOSE_SLOT_C = KL_media_if_latency_pkg::close_slot(
       CMAP_TDM_FRAME_PAIRS_C, AUDIO_IF_I2S_PAIR_P);
-  //! #632, #764: the domain media event's MARKER LATENCY (KL_media_domain_event
-  //! below), the owner's, derived from its parameters by
-  //! KL_media_if_latency_pkg: to the last bit of the pair that closes the
-  //! frame at the crossbar (the frame's last pair up to TDM8; pair 3 of 16 on
-  //! TDM32; the I2S pair on the I2S blend and the I2S-only shape), then the
-  //! front-end's FIFO write and the FIFO's read side here. Every capture
-  //! front-end of this root is instantiated with a one-bit data delay, and
-  //! writes its FIFO one clk_tdm_i cycle (TDM master), one bit period (TDM
-  //! slave) or five clk_audio_i cycles (I2S master, 512 x fs by its divider;
-  //! KL_pair_blend passes its strobe through) after that pair's last bit.
+  //! ns from the start of a frame to the moment at which this clock domain sees its last pair, for
+  //! KL_media_domain_event (#632, #764). It is the time up to the last bit of that pair, then the write into the front
+  //! end's FIFO and the read from it. Every front end here has a data delay of one bit. It writes one clock of
+  //! clk_tdm_i after the last bit as a TDM master, one bit as a TDM slave, and five clocks of clk_audio_i (512 for a
+  //! sample) on I2S.
   localparam bit     DOM_I2S_CLOSE_C  = KL_media_if_latency_pkg::close_is_i2s(
       AUDIO_IF_SLOTS_P, AUDIO_IF_I2S_PAIR_P);
   localparam int     DOM_CLOSE_PAIR_C = DOM_I2S_CLOSE_C ? 0
                                       : KL_media_if_latency_pkg::close_pair(CMAP_TDM_FRAME_PAIRS_C);
-  //! the I2S front end strobes one pair of two 32-bit words
+  //! an I2S frame is one pair of two words of 32 bits
   localparam int     DOM_WORD_BITS_C  = DOM_I2S_CLOSE_C ? 32 : AIF_WORD_BITS_C;
   localparam longint DOM_MARK_BITS_C  = KL_media_if_latency_pkg::pair_end_bits(
       DOM_CLOSE_PAIR_C, DOM_WORD_BITS_C, 1);
@@ -1128,25 +950,20 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam longint DOM_WR_CYC_C = DOM_I2S_CLOSE_C ? 64'd5 : 64'd1;
   localparam int unsigned DOM_MARK_LAT_NS_C = 32'(KL_media_if_latency_pkg::mark_lat_ns(
       DOM_MARK_BITS_C, DOM_BIT_HZ_C, DOM_WR_HZ_C, DOM_WR_CYC_C, 64'(MILAN_CLK_FREQ_HZ)));
-  //! #632: the instant the frame closing on this cycle started at the media
-  //! interface (the domain media event's back-dating, on the close's own
-  //! cycle), and the instant of the frame the capture walk reads, which the
-  //! crossbar banks with the frame itself: the AAF talkers' time base
+  //! the start of the frame that ends in this clock, and of the frame that the map's walk reads, which the map keeps
+  //! with the frame: the talkers' time base (#632)
   wire [63:0] dom_mark_ns_w;
   wire [31+8*(INPUT_LOOPBACK_P != 0):0] cmap_walk_ns_w;
   wire input_loop_invalidate_w;
   localparam int INPUT_LOOP_FIRST_C = (N_STREAMS == 1) ? 8 : 1;
   localparam int INPUT_LOOP_CH_C = (N_STREAMS == 1) ? 8 : 63;
 
-
   KL_chan_map_capture #(
     .INPUT_LOOPBACK_P (INPUT_LOOPBACK_P),
     .N_SLOTS_P (N_STREAMS*4),
     .N_TDM_P   (CMAP_TDM_SLOTS_C),
-    //! the walk's gap, one value with the talkers' walk term (#773)
     .GAP_CYC_P (CMAP_GAP_CYC_C),
     .TDM_FRAME_PAIRS_P (CMAP_TDM_FRAME_PAIRS_C),
-    //! the frame's last pair to arrive: the I2S pair on the blend (#632)
     .TDM_CLOSE_SLOT_P  (CMAP_TDM_CLOSE_SLOT_C),
     //! ON: sized to exactly what the AEM declares - talker t's loopback pool
     //! is rx stream t's wire channels, so the bucket keeps every listener
@@ -1157,11 +974,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .N_LB_CH_P      (LB_CH_C)
   ) chan_map_capture (
     .clk_i (axis_clk), .rst_n (axis_resetn),
-    //! PER-CHANNEL store (0x0027, USER "one cluster == one audio channel"):
-    //! the key space is N_STREAMS*8 channels. The live AECP transaction leg
-    //! passes a 13-bit word straight through. The CSR window composes
-    //! {en=WORD[15], half=WORD[8], src=WORD[14:12],
-    //! idxh=WORD[7:4], idx=WORD[3:0]} - WORD[8] was reserved.
+    //! One key for each channel, N_STREAMS * 8 in all. The register's word is {en[15], src[14:12], half[8], idxh[7:4],
+    //! idx[3:0]}.
     .map_wr_en_i   ((aecp_odmap_wr_p_w &&
                      32'(aecp_odmap_wr_slot_w) < N_STREAMS*8) ||
                     (!aecp_odmap_wr_p_w && !amap_edit_txn_active_r
@@ -1177,52 +991,33 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                     : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[8],
                        cfg_chmap_wr_data[14:12], cfg_chmap_wr_data[7:4],
                        cfg_chmap_wr_data[3:0]}),
-    //! map-RAM readback -> CSR 0x910/0x914. The CSR holds map_rd_en_i with a
-    //! stable address until map_rd_valid_o; this port is the ONLY way software
-    //! can tell a mapped-and-never-fed channel from a mapped-and-quiet one.
+    //! read back at 0x910 and 0x914; the request stands until map_rd_valid_o
     .map_rd_en_i   (cfg_chmap_rd_en && cfg_chmap_rd_side),
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(N_STREAMS*8)-1:0]),
     .map_rd_data_o (cmap_rd_data_w), .map_rd_valid_o (cmap_rd_valid_w),
     .map_flat_o    (cmap_flat_w),
     .i2s_pair_valid_i (aafcap_pv_w),
     .i2s_l_i (aafcap_l_w), .i2s_r_i (aafcap_r_w),
-    //! THE SLOT-INDEXED PHYSICAL BUCKET. i2s_pair_valid_i above lands in a
-    //! SINGLE 48-bit hold (KL_chan_map_capture's i2s_hold_r,
-    //! read with the cluster's idx IGNORED), so it can only ever carry
-    //! two channels - feed a 4-pair TDM8 master into it and all four slots
-    //! collapse onto whichever pair was written last. The TDM bucket is the
-    //! one sized for the job (N_TDM_P=8 -> 4 pairs, already elaborated),
-    //! and it was tied off, so a physical cluster beyond channels 0..1 could
-    //! never be backed on ANY shape. Every front end - I2S capture, TDM
-    //! slave, TDM master, blend - emits the same {pair_valid, pair_slot, L, R}
-    //! contract, so one wiring serves all of them; an I2S-only front end just
-    //! parks at slot 0.
+    //! The front end's pairs go to both inputs. The I2S input keeps one pair, whatever its slot; the TDM input keeps
+    //! one for each slot.
     .tdm_pair_valid_i (aafcap_pv_w), .tdm_pair_slot_i (aafcap_slot_w),
     .tdm_l_i (aafcap_l_w), .tdm_r_i (aafcap_r_w),
     .tdm_close_ns_i (dom_mark_ns_w[31:0]),
-    //! the media-grid pilot (task #59): stepped by the same media_tick_p as
-    //! the walk below, never the clk_audio-grid tone_smp
+    //! steps with the strobe, as the map reads it
     .tone_smp_i (tone_smp_media),
-    //! task #65: the LOOP bucket's feed - the depacketizer payload clone,
-    //! same accepted-beat discipline as the render crossbar's tap
-    //! (tvalid && tready; this port never backpressures).
+    //! the copy of the received samples; this input never makes the depacketizer wait
     .lb_tdata_i ({{(INPUT_LOOPBACK_P != 0){24'(rq_tdata_w >> 64)}}, lb_tap_tdata_w}),
     .lb_tvalid_i (lb_tap_tvalid_w),
     .lb_tlast_i (lb_tap_tlast_w), .lb_tuser_i (lb_tap_tuser_w),
     .lb_wire_chans_i (lb_tap_chans_w),
-    //! 0x0036 paced-replay rework: a sink's bind wipe (task #32 eviction
-    //! pulse, declared at the stream table below) flushes that stream's
-    //! LOOP pair queues, so no stale samples replay on a rebind
+    //! a stream whose binding ends loses its queued samples, so none is played later
     .lb_flush_i (strtbl_bind_fall_w[LB_STREAMS_C-1:0]),
-    //! #645: every stream's queues take the settle recentre the render
-    //! stage takes, at the same PDU end
     .lb_recentre_i ({LB_STREAMS_C{settle_recentre_p_r}}),
     .tick_i (media_tick_p),
     .pair_valid_o (cmap_pv_w), .pair_slot_o (cmap_slot_w),
     .pair_l_o (cmap_l_w), .pair_r_o (cmap_r_w),
-    //! honest-slip evidence (dup-on-empty / drop-oldest, ZERO at lock)
+    //! a sample is repeated when a queue is empty, and the oldest is dropped when it is full
     .lb_dup_cnt_o (lb_dup_cnt_w), .lb_skip_cnt_o (lb_skip_cnt_w),
-    //! #74 junction evidence: fsync-frame writes vs media-tick reads
     .tdm_dup_cnt_o (tdm_dup_cnt_w), .tdm_skip_cnt_o (tdm_skip_cnt_w),
     .tdm_walk_ns_o (cmap_walk_ns_w)
   );
@@ -1507,7 +1302,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [TDATA_WIDTH/8-1:0] rx_fabric_keep_w /* verilator public_flat_rd */ = rx_axis_fabric.tkeep;
   wire rx_fabric_valid_w /* verilator public_flat_rd */ = rx_axis_fabric.tvalid;
   wire rx_fabric_last_w /* verilator public_flat_rd */ = rx_axis_fabric.tlast;
-
 
   // ==========================================================================
   //  CSR <-> datapath signals
@@ -8723,7 +8517,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       assign pp_maap_confl_valid_w = 1'b0;
       assign pp_maap_confl_src_w   = '0;
     end endgenerate
-
 
 endmodule
 
