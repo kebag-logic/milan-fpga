@@ -165,6 +165,9 @@ It reads the checkout and the changed-file list alone, and takes about a second.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
+It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
+`firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.
+A module that does compile there belongs in `ctrl_configs.MODULES`, so that it gives no warning.
 It warns about a changed firmware C source, or header that defines a function, that `sw/firmware/gtest/coverage.ratchet` does not record.
 It also warns about a recorded one the change deleted (`fw_coverage.unrecorded`).
 These are warnings because only gcov establishes what the host suites measure.
