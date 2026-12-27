@@ -4104,7 +4104,7 @@ MMCM DRP media-clock servo.
 
 The servo engages when the stored source is CRF. An AAF source also engages it.
 
-At INTERNAL it stays idle and moves nothing.
+At INTERNAL it moves nothing. It reads IDLE, or FAULT without a DRP answer.
 
 ### How the servo moves between states
 
@@ -4151,7 +4151,7 @@ RTL name: `A_MCSRV_STAT`.
 | 3 | `DRP_VERIFIED` | R | X | The divider reads back as expected, or was repaired. It does not show that the clock follows the phase steps. |
 | 2:0 | `STATE` | R | X | 0 IDLE, 1 VERIFY, 2 REPAIR, 3 ACQUIRE, 4 LOCKED, 5 HOLDOVER, 6 FAULT. |
 
-At INTERNAL it reads IDLE with trim 0. The servo then moves nothing.
+At INTERNAL the trim is 0 and nothing moves. It reads IDLE, or FAULT without a DRP answer.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#mcsrv_stat-offset-0x8f8).
 
