@@ -3769,32 +3769,32 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/30` | 1275 | 1276 | 1 |
-| `verilator-shards 1/30` | 1219 | 1276 | 57 |
+| `verilator-shards 1/30` | 1222 | 1276 | 54 |
 | `verilator-shards 2/30` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/30) | 1190 | 1276 | 86 |
+| `verilator-netlist-shard` (3/30) | 1202 | 1276 | 74 |
 | `verilator-shards 4/30` | 1217 | 1276 | 59 |
-| `verilator-shards 5/30` | 1197 | 1276 | 79 |
-| `verilator-shards 6/30` | 1192 | 1276 | 84 |
-| `verilator-shards 7/30` | 1190 | 1276 | 86 |
-| `verilator-shards 8/30` | 1192 | 1276 | 84 |
-| `verilator-shards 9/30` | 1192 | 1276 | 84 |
-| `verilator-shards 10/30` | 1195 | 1276 | 81 |
-| `verilator-shards 11/30` | 1209 | 1276 | 67 |
-| `verilator-shards 12/30` | 1202 | 1276 | 74 |
-| `verilator-shards 13/30` | 1215 | 1276 | 61 |
+| `verilator-shards 5/30` | 1203 | 1276 | 73 |
+| `verilator-shards 6/30` | 1206 | 1276 | 70 |
+| `verilator-shards 7/30` | 1202 | 1276 | 74 |
+| `verilator-shards 8/30` | 1206 | 1276 | 70 |
+| `verilator-shards 9/30` | 1206 | 1276 | 70 |
+| `verilator-shards 10/30` | 1232 | 1276 | 44 |
+| `verilator-shards 11/30` | 1222 | 1276 | 54 |
+| `verilator-shards 12/30` | 1226 | 1276 | 50 |
+| `verilator-shards 13/30` | 1218 | 1276 | 58 |
 | `verilator-shards 14/30` | 1205 | 1276 | 71 |
-| `verilator-shards 15/30` | 1191 | 1276 | 85 |
-| `verilator-shards 16/30` | 1191 | 1276 | 85 |
-| `verilator-shards 17/30` | 1192 | 1276 | 84 |
-| `verilator-shards 18/30` | 1194 | 1276 | 82 |
-| `verilator-shards 19/30` | 1194 | 1276 | 82 |
-| `verilator-shards 20/30` | 1189 | 1276 | 87 |
-| `verilator-shards 21/30` | 1194 | 1276 | 82 |
-| `verilator-shards 22/30` | 1189 | 1276 | 87 |
-| `verilator-shards 23/30` | 1226 | 1276 | 50 |
-| `verilator-shards 24/30` | 1216 | 1276 | 60 |
+| `verilator-shards 15/30` | 1206 | 1276 | 70 |
+| `verilator-shards 16/30` | 1205 | 1276 | 71 |
+| `verilator-shards 17/30` | 1202 | 1276 | 74 |
+| `verilator-shards 18/30` | 1201 | 1276 | 75 |
+| `verilator-shards 19/30` | 1206 | 1276 | 70 |
+| `verilator-shards 20/30` | 1202 | 1276 | 74 |
+| `verilator-shards 21/30` | 1203 | 1276 | 73 |
+| `verilator-shards 22/30` | 1200 | 1276 | 76 |
+| `verilator-shards 23/30` | 1246 | 1276 | 30 |
+| `verilator-shards 24/30` | 1228 | 1276 | 48 |
 | `verilator-shards 25/30` | 1227 | 1276 | 49 |
-| `verilator-shards 26/30` | 1191 | 1276 | 85 |
+| `verilator-shards 26/30` | 1205 | 1276 | 71 |
 | `verilator-shards 27/30` | 1238 | 1276 | 38 |
 | `verilator-shards 28/30` | 1240 | 1276 | 36 |
 | `verilator-shards 29/30` | 1530 | 2160 | 630 |
@@ -3816,8 +3816,8 @@ The `map_query` bench's provisional 360-second figure needs no further worker.
 The `csr_page` bench's provisional 720-second figure needs none either.
 The twenty-ninth makes room for the `map_records` bench's provisional 360-second figure: at twenty-eight workers it
 leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
-The thirtieth makes room for the `mmcm_servo_autorepair` bench at a planned 430 seconds: at twenty-nine workers it
-leaves 6 regular workers over the budget, up to 1299 seconds ([provenance](TESTING.md)).
+The thirtieth makes room for the `mmcm_servo_autorepair` bench at 295 seconds: at twenty-nine workers it
+leaves two regular workers over the budget, at 1288 and 1299 seconds ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
 builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
