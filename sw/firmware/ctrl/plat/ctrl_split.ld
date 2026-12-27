@@ -20,7 +20,7 @@ SECTIONS
 		 * composed backlog's and the largest legal AECP command's, in the
 		 * order a pass first runs it, ahead of the rest, less an entry some
 		 * image the list serves does not link (ctrl_split_hot.txt). The passes
-		 * run some 56 KB of code through the 4 KiB direct-mapped fetch L1; in
+		 * run some 56 KB of code through the fetch L1; in
 		 * their own order, the functions a pass runs one after another take
 		 * consecutive cache sets, so it refills fewer lines
 		 * (docs/design/SPLIT_CONTROL_MEMORY.md section 11). Objects are <index>-<stem>.o (ctrl_srp_image.py). A
@@ -324,7 +324,7 @@ SECTIONS
 	.data : ALIGN(4)
 	{
 		_fdata = .;
-		/* The linker shortens an access within 2 KiB of gp to one instruction. */
+		/* The linker can shorten an access within 2 KiB of gp by one instruction. */
 		__global_pointer$ = _fdata + 0x800;
 		*(.data .data.* .sdata .sdata.*) *(.got .got.plt)
 		. = ALIGN(4);

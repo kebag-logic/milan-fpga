@@ -8,9 +8,9 @@
 	.section .text.start, "ax"
 	.global _start
 _start:
-	lla	sp, _stack_top
 	.option push
-	.option norelax		/* or the linker computes gp from gp */
+	.option norelax		/* or the linker computes them from gp */
+	lla	sp, _stack_top
 	lla	gp, __global_pointer$
 	.option pop
 	lla	t0, _fdata_rom

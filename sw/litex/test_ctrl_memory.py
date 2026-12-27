@@ -85,7 +85,7 @@ from ctrl_memory_elf import poke, splice, truncate, write_elf  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
 import ctrl_memory_decode as decode  # noqa: E402
 from ctrl_memory_mutant import mutated, patched  # noqa: E402
-from ctrl_memory_probe import global_pointer, link  # noqa: E402
+from ctrl_memory_probe import link, reset_pointers  # noqa: E402
 import fw_rv32  # noqa: E402
 import milan_soc  # noqa: E402
 
@@ -563,8 +563,8 @@ def link_arms(problems: list[str], tmp: Path) -> bool:
     sections = {s.name: s for s in probe.sections}
     words = ctrl_memory.rom_words(probe)
     data = sections[".data"]
-    check(problems, probe.entry == 0 and words[0] & 0xFFF == 0x117 and global_pointer(words) == data.vma + 0x800,
-          "the probe enters at the reset address, whose first words set sp, then gp 2 KiB into .data")
+    check(problems, (probe.entry, *reset_pointers(words)) == (0, RAM + plan.ram_bytes, data.vma + 0x800),
+          "the probe enters at the reset address, whose first words set sp to sram's end, then gp 2 KiB into .data")
     check(problems, data.vma == RAM and data.lma < plan.rom_bytes and data.writable
           and words[data.lma // 4] == 7, ".data runs in sram and its initial value 7 loads from rom")
     check(problems, sections[".stack"].vma + sections[".stack"].size == RAM + plan.ram_bytes,
