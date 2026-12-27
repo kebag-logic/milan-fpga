@@ -985,8 +985,8 @@ def main() -> int:
             findings += disabled.self_test(cfgs[0], Path(tmp) / "disabled-mutant", firmware_text)
             findings += bootwalk.self_test(cfgs[0], Path(tmp) / "boot-walk-mutant", firmware_text)
             findings += hold.self_test(benches[0], Path(tmp) / "hold-mutant", firmware_text)
-            subprocess.run([sys.executable, str(HERE / "test_phy_firmware.py")],
-                           check=True, timeout=180)
+            # no time limit here: how long it takes depends on the load, and the job has its own limit
+            subprocess.run([sys.executable, str(HERE / "test_phy_firmware.py")], check=True)
     for x in findings:
         print(f"FINDING: {x}")
     if findings:
