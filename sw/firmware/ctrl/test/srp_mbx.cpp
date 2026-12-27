@@ -2687,6 +2687,9 @@ TEST_F(SrpEarlyTalker, ARebindWhileBoundToAStreamDeclaredAllAlongIsDeclaredWithi
         offer(talker(k,kAdvertise,kJoinIn)); advance(kJoinMs);
         ASSERT_EQ(sink(k).declared,kAdvertise)<<"input "<<k<<" declares its first stream";
         quiet(400);
+        // the join timer running at the bind, so its expiry's MRPDU carries both; idle, the Leave leaves at once
+        for (unsigned n=0;n<2000u && adapter.join_left[0]<CTRL_LOOP_JOIN_CS/2u;++n) quiet(1);
+        ASSERT_GE(adapter.join_left[0],CTRL_LOOP_JOIN_CS/2u);
         const uint32_t from=model.tx_sent;
         expect_bound_declares(k,other,kAdvertise,"a rebind to a stream declared all along");
         bool withdrawn=false;

@@ -182,10 +182,10 @@ quarantine below); its locked bit (bit 6) reads 1 while the gate stays closed
 after either. The timer never opens the gate, and class A is never gated: only
 gPTP and control wait. A frame is lost without a reset when the MAC's loopback
 (`milan_mac_loopback`) diverts it. The gate cannot tell whose end it sees.
-After a lower frame is lost, the next frame end of any class opens it, and
-each lost frame leaves the count one high: every later lower frame holds the
-gate that many ends beyond its own, until a guard-on reset (LINK_CTRL[1] with
-LINK_CTRL[2] = 0). On the
+After a lower frame is lost, the next frame end, of any class, that finds
+zero counted ahead opens it, and each lost frame leaves the count one high:
+every later lower frame holds the gate that many ends beyond its own, until a
+guard-on reset (LINK_CTRL[1] with LINK_CTRL[2] = 0). On the
 Arty's MII MAC the timeout, 10.94 ms, is past the 2^18 windows of `gptp_ctl`
 and `ctl_tx` (5.24 ms): when a lower frame waits refused at one of those merges
 for a whole window, its stall bit sets before lane 6's abort and together they
@@ -295,25 +295,64 @@ interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 | Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 0.5 ms: pass | within 6.6 ms: pass |
 | Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
 | Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 168 ms with a token, 163 ms held: **conditional**, #1121 | 166.6 ms, 161.6 ms held: **conditional**, #1121 |
-| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 218 ms, 213 ms held: **conditional**, #1121 | 216.6 ms, 211.6 ms held: **conditional**, #1121 |
-| AECP paced edit (R4L) | the same 240 ms, with R4L's 238 ms at its commit | 1 + 238 + 1 = 240 ms with the 1 ms allowance: **conditional**, #1121 | 1 + 238 + 2.35 = 241.4 ms: **not proven**, #1121 |
-| MRPDU of a join timer, split placement | JoinTime within 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11): 190 + 49 + `T_egress` 1 ms | the trunk wait, 0.12 ms, fits the 1 ms: **conditional**, #1121 | the trunk wait alone is 2.35 ms: **does not yet meet JoinTime**, #1121 |
 
-The ATDECC rows take [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
-of `T_ingress` with a token, 6 ms held, the tier-1 bound (30 ms for ACMP, 20 ms
-for AECP's ordinary rows, `tier1_rows.py`) and `T_egress` as the larger of
-its 1 ms and the control figure. **Conditional** means that `T_egress` is not
-yet proven from commit to wire: a response also waits for the records
-committed ahead of it in `KL_mbx_tx`, each paced by the gasket's 512 cycles,
-and at 100 Mb/s for the transmit rings' drain (21,504 octets, 6.9 ms at a
-quarter of the link). The control figure counts one frame from the gasket to
-the MAC's first beat. #1121 derives the bound per rate; its design note
-estimates 4.3 ms at 1 Gb/s and 14.5 ms at 100 Mb/s for a whole ring, which
-would leave the ACMP and ordinary AECP rows at least 159 ms and 149 ms held.
-R4L's 238 ms is 240 ms less `T_ingress` and `T_egress`, so it moves with
-#1121's figure. Until #1121 lands, the split placement at 100 Mb/s (Arty)
-does not meet JoinTime.
+A control record's deadline follows from the bound its commit is held to.
+[`wire_rows.py`](../../tb/verilator/ctrl_service_budget/wire_rows.py) writes
+this table from the tree's own figures, and the flip check refuses any other
+(#1121):
+
+<!-- wire-rows:start -->
+| Requirement | Limit | Bound at the commit | 1 Gb/s | 100 Mb/s | Guaranteed, by every source: 1x1/1if | Reported only | Not proved |
+|---|---|---|---|---|---|---|---|
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 30 ms | 159 ms left with a token, 154 ms held | 151 ms left with a token, 146 ms held | 29.51 ms: pass | 8x8/1if 56.20 ms; 8x8/2if 69.22 ms | 1x1/2if |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 20 ms | 209 ms left with a token, 204 ms held | 201 ms left with a token, 196 ms held | 13.51 and 14.83 ms: pass | 8x8/1if 22.77 and 20.01 ms; 8x8/2if 45.24 and 21.13 ms | 1x1/2if |
+| AECP paced edit to response (R4L) | the same 240 ms | 221 ms | 1 + 221 + 10 = 232 ms | 1 + 221 + 18 = 240 ms | 203.59 ms: pass | 8x8/1if 209.68 ms; 8x8/2if 211.12 ms | 1x1/2if |
+| MRPDU of a join timer, split placement | a requested transmit opportunity within JoinTime, at most 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11); its last octet on the line by then is this project's rule | 52 ms | 180 + 52 + 6 = 238 ms | 180 + 52 + 8 = 240 ms | 33.89 and 48.08 ms: pass | 8x8/1if 79.49 and 194.22 ms; 8x8/2if 104.69 and 474.19 ms | 1x1/2if |
+<!-- wire-rows:end -->
+
+The rates' columns add [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms
+of `T_ingress` with a token, 6 ms held, the bound at the commit and `T_egress`,
+from a record's commit in the mailbox to its frame's last octet on the line.
+Where a cell gives two rows, AECP's are its ordinary record and a queue's first
+notice, and the MRPDU's second counts every AECP notice as the largest legal
+one. The sums hold where the commit's bound does:
+
+- **At 1x1/1if** every row is within its bound by every source, which
+  `flip_grade.py --check` holds. The paced edit leaves the network nothing at
+  its bound and the join timer's MRPDU nothing at 100 Mb/s.
+- **At both 8x8 shapes** the rows by every source are reported and not held
+  (#872). All but the paced edit's are over their bounds there, so this table
+  promises none of them.
+- **1x1 with two interfaces** has no row. `ctrl_loop.h` gives it the figures of
+  8x8 with two, and nothing proves them for it.
+
+`T_egress` has two figures at each rate, which `egress_bound.py` derives. An
+MRPDU's ring is sent first (#1109): 6 ms at 1 Gb/s and 8 ms at 100 Mb/s. Any
+other channel's record takes 10 and 18 ms, since it also waits for the records
+in every other ring and for the SRP records committed while it waits. Both count
+more than the control figure above, which is one frame's wait from the gasket:
+they add the frames in the control path's frame FIFO, the one in the packer or
+the crossing, the record being read and the SRP ring's own records, each paced
+by the gasket and the MAC's gate.
+
+The figures assume, all of them:
+
+- Class A is within 75 % of the rate the link runs. The builder admits it
+  against the board's rate, so a live switch image (#1058) admitted at 1 Gb/s
+  and linked down to 100 Mb/s is outside.
+- The peer sends at most one Pdelay_Req in 125 ms.
+- The mailbox's clock is at least 10/9 of the datapath's (`egress_bound.py`
+  checks the configurations).
+- No frame is lost, no link guard reset runs and the station MAC address is
+  written.
+- No MRP participant commits more than three MRPDUs in 270 ms (IEEE 802.1Q-2018
+  10.7.11), which `join_grade.py` and `srp_own_leaveall.cpp` test.
+- The MAC's own delay from a frame's last beat to its first octet is not in the
+  sums and is not measured. A row with no margin leaves nothing for it.
+
+A shipping image built for 1 Gb/s never runs these paths at 100 Mb/s: its MAC
+runs at 1000 Mb/s alone, and a 100 Mb/s partner gives link down
+([LINK_RATE_FLOOR.md](../limitations/LINK_RATE_FLOOR.md)).
 
 Two losses remain functional; #74 closed CRF media-clock selection.
 `media_clk_resolve` decodes `SET_CLOCK_SOURCE` through the shape's clock-source tables.

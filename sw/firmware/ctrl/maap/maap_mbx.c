@@ -10,6 +10,8 @@
 // a gate opens no other source, since its count never exceeds them (#905).
 _Static_assert(MBX_N_PUB_SOURCES <= 16u, "a source's SRC_SID mark needs its bit");
 
+_Static_assert(MAAP_FRAME_BYTES >= MBX_TX_LEAST_BYTES, "the mailbox sends a MAAP PDU");
+
 static bool send_frame(void *ctx, unsigned interface, const uint8_t *frame, size_t len)
 {
 	(void)ctx;
