@@ -3677,7 +3677,7 @@ TEST_F(Core, ProbeIdentityAndSequenceMustBothMatch)
 TEST_F(Core, CounterTimerArmsOnlyEligibleCompletedSnapshots)
 {
     auto &e=events[&desc(5)-descriptors.data()];
-    e.pending=8;e.counter_sent=true;e.counter_at=1000;
+    e.pending=8;e.counter_at=1000;
     EXPECT_CALL(mock,Timer(true,1000)).Times(1);aecp_open(&a);
     testing::Mock::VerifyAndClearExpectations(&mock);
     a.locked=true;a.lock_deadline=500;
