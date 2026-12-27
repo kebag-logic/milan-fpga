@@ -165,7 +165,7 @@ module KL_mmcm_drp_servo #(
   //! cycle; the smallest step that the gPTP plane makes is 20 us.
   localparam logic [31:0] STEP_DET_NS_C = 32'd4096;
 
-  //! Bits of the integrator below 1. Without them half of an odd error would be lost each time, and the phase
+  //! Bits of the integrator below 1. Without them each odd error would lose half a unit, and the phase
   //! would drift (#764).
   localparam int unsigned IF_C = 8;
   if (KI_SHIFT_P > IF_C) begin : g_ki_guard

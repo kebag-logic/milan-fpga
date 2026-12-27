@@ -88,7 +88,7 @@ module KL_crf_tx #(
   localparam [15:0] CRF_DLEN_C   = 16'd8;
   localparam [15:0] CRF_IVAL_C   = 16'd96;  //! samples from one timestamp to the next
 
-  //! Octets of the header before crf_data. The size cast in the next line stays: a test of the frame size reads
+  //! Octets of the header before crf_data. The size cast in CRF_PDU_C stays: a test of the frame size reads
   //! the expression (#774).
   localparam int CRF_HDR_C   = 20;
   localparam int CRF_PDU_C   = CRF_HDR_C + 32'(CRF_DLEN_C);    //! the PDU, 28 octets

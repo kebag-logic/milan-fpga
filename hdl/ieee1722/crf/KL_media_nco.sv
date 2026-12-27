@@ -5,7 +5,8 @@
 
 /*
  * KL_media_nco: the datapath's sample grid. It gives one tick per audio sample, and its rate can be steered.
- * Capture and render move on this one tick.
+ * The capture walk and the mapped tone move on it. The render side follows the events of KL_media_domain_event,
+ * which takes this tick only while the audio interface gives no frames.
  *
  * Period: DIV_C + (REM_C + trim) / DEN_C cycles of clk_i on average, with DIV_C = clock / sample rate, REM_C
  * the rest of that division and DEN_C the sample rate. Each period is a whole number of cycles. The fraction

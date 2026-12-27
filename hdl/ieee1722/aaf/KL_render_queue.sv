@@ -20,7 +20,7 @@
  * Each audio event is judged alone, by its frame F:
  *   F <= R             late, dropped           late_o
  *   F >= R + ROWS_C    too early, dropped      early_o
- *   between them       written
+ *   between them       written; an interface that has already read F gives silence there
  * A PDU counts once in each, and once in refused_o. One without a valid timestamp, or whose payload comes before
  * its frame is known, is not written and counts in untimed_o.
  *

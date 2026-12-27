@@ -56,7 +56,8 @@ After a break the ring starts with the new PDU. `rate_o` keeps its last value an
 The ten counters follow the same rules as those of an AAF input: [the listener's counters](LISTENER_PATH.md#the-counters). For CRF these points are different or special:
 
 - **The lock needs eight accepted PDUs in sequence.** An AAF input locks at the first one.
-- **STREAM_INTERRUPTED counts a gap before the lock too.** An AAF input counts gaps only while it is locked, and not in the first eight PDUs after the lock.
+- **SEQ_NUM_MISMATCH and STREAM_INTERRUPTED see a gap before the lock too.** Here the first accepted PDU already gives the number to compare with. An AAF input counts gaps only while it is locked, and not in the first eight PDUs after the lock.
+- **A stopped input loses its lock** after 100 ms, and MEDIA_UNLOCKED counts it. A stopped AAF input stays locked while PDUs arrive.
 - **FRAMES_RX counts at once.** It adds one in the cycle of each accepted PDU (#726).
 - **`tu` stands in another place.** The CRF header has it where the common header has `tv` (IEEE 1722-2016 10.4.5). In the place of the common `tu`, a CRF PDU has the lowest bit of its type, which is always 1 here.
 - **LATE_TIMESTAMP** counts a timestamp that is already past. A talker adds the transit time (10.7), and only a stream without a reservation may arrive late (10.6). Milan v1.2 7.3.3 asks for a reservation.
@@ -68,7 +69,7 @@ The ten counters follow the same rules as those of an AAF input: [the listener's
 - **A bind** clears the ten counters and the lock, and forgets the old sequence number and the old `mr` level. The lock falls without a count: with both lock counters at 0, a counted unlock would leave MEDIA_UNLOCKED ahead, which Table 5.6 does not allow.
 - **An unbind** while locked counts one unlock at once (#653). It clears no counter (Milan v1.2 5.3.8.10).
 - **100 ms of silence** unlocks. The next PDU may come from another talker, so its sequence number and its `mr` level are only stored, not compared.
-- **A stopped input** has no playback (5.3.8.7), so it neither locks nor counts STREAM_INTERRUPTED (#762). Its other counters go on.
+- **A stopped input** has no playback (5.3.8.7), so it does not count STREAM_INTERRUPTED (#762). Its PDUs do not reach the media clock either, so for the lock they are silence. Its other counters go on.
 
 ## The servo
 
@@ -86,7 +87,7 @@ The audio clock gives a tick every 24,576 cycles, 1 ms at its nominal rate. The 
 | `LOCK_THR_P`, the largest error that counts for the lock | 1,024 | 2 |
 | `GUARD_THR_C`, the error that discards a window | 2^19 | 1,024 |
 
-The controller adds half the error to its integrator in each window, and a quarter of the error on top. The integrator keeps 8 bits below 1. Without them, half of every odd error was lost, and the phase drifted by up to 1.95 ns per second (#764).
+The controller adds half the error to its integrator in each window, and a quarter of the error on top. The integrator keeps 8 bits below 1. Without them, each odd error lost half a unit, and the phase drifted by up to 1.95 ns per second (#764).
 
 The controller works in seven steps, one per cycle. In one cycle the path from the gPTP time to the trim took about 22 ns. A window is 512 ms long, so seven cycles do not matter.
 
@@ -106,7 +107,7 @@ When the receiver's lock falls, the servo goes to HOLDOVER and keeps the trim. W
 
 ### Why phase steps
 
-The MMCM can shift its output while it runs, one step at a time. A step is 1/56 of a VCO period. A constant row of steps is a constant change of frequency, without a glitch and without a limit to the sum (UG472).
+The MMCM can shift its output while it runs, one step at a time. A step is 1/56 of a VCO period. A constant row of steps is a constant change of frequency, without a glitch and without a limit to the sum (UG472). A step takes 14 cycles of `ps_clk_i`: 12 in the MMCM and two in the servo.
 
 | | Default clock plan | Plan of a build whose TDM clock is not 24.576 MHz |
 |---|---|---|
@@ -114,7 +115,7 @@ The MMCM can shift its output while it runs, one step at a time. A step is 1/56 
 | CLKOUT0 divider | 43 | 44 |
 | audio clock without trim | -10.64 ppm | -0.66 ppm |
 | one step | 16.9 ps | 16.5 ps |
-| most ppm at 200 MHz and 13 cycles per step | 260 | 254 |
+| most ppm at 200 MHz and 14 cycles per step | 241 | 236 |
 
 The divider port (DRP) cannot do this work. Its finest step is 1/8 of a divider: 2,907 ppm at a division by 43. Each write also needs a reset of the MMCM, and the audio clock stops until it locks again.
 
