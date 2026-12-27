@@ -198,12 +198,25 @@ starves every downstream mux on the same cycle, so equal windows would each
 inject their own close beat and put a runt on the wire per level. `ctl_tx`
 shares no open frame with `gptp_ctl`: the frame FIFO between them passes a
 frame only once its last beat is in, so their windows may be equal.
-Each window is over the longest stretch legal traffic makes with no beat
-accepted at its mux, at 1 Gb/s and at 100 Mb/s, so legal traffic sets no
-stall or abort bit at either rate; `milan_datapath.sv` states each margin at
-`A_TXARB_DIAG`, and `tb/verilator/adp_tx/sim_trunk.cpp` grades them. With the
-lower-frame gate (#1118) the margins at 100 Mb/s are 239 us (`crf_dp`),
-3,146 us (`gptp_ctl`), 2,888 us (`ctl_tx`) and 9,553 us (`adp_tx`); the gate
+A window does not limit how long a frame may wait. Its counter starts again at
+every beat that the mux hands on, so it sees only a stretch without one. Each
+window is over the longest such stretch that legal traffic makes, with the MAC
+holding its whole buffer E when the stretch starts (93 us at 1 Gb/s, 932 us at
+100 Mb/s), so legal traffic sets no stall or abort bit (`tb/verilator/adp_tx/sim_trunk.cpp`
+grades this from the built windows):
+
+| mux | window | stretch at 1 Gb/s | at 100 Mb/s | margin, 1 Gb/s / 100 Mb/s | what makes the stretch |
+|---|---:|---:|---:|---:|---|
+| `adp_tx` | 10,486 us | 93 us | 932 us | 10,392 / 9,553 us | the MAC refuses only while it is full; nothing enters, and E drains |
+| `crf_dp` | 1,311 us | 114 us | 1,071 us | 1,196 / 239 us | E, the line time of a maximum frame, one CRF frame, and their hand-over |
+| `gptp_ctl` | 5,243 us | 111 us | 2,097 us | 5,132 / 3,146 us | a refused first beat waits at most the gPTP bound, since every frame that it lets past is a beat handed on |
+| `ctl_tx` | 5,243 us | 132 us | 2,355 us | 5,110 / 2,888 us | the frame FIFO is full: the control bound of the frame at its head, and the gasket's 512 cycles |
+
+The last two count the class A work that is pending when the stretch starts. A
+frame that is already open waits less: behind the FIFO every source sends one
+beat a cycle, so only the MAC refuses, for at most E. A refused beat keeps
+`tvalid` high, so a window closes a frame only for a source that goes silent in
+the middle of it. The lower-frame gate (#1118)
 shortens the stretches and changes no window. The longer windows change only
 when a stall is reported and when an abandoned frame is closed: 5.2 ms after
 its last beat at `gptp_ctl` and `ctl_tx`, 10.5 ms at `adp_tx`.
