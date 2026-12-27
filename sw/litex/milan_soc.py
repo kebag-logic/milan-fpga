@@ -89,7 +89,7 @@ import alinx_ax7101
 import board_audio_routing
 from platforms.ax7101_timing import BOARD_PARTS
 import flash_map as flash_map_reader
-from typing import Any
+from typing import Any, NamedTuple
 
 # The saved-state record contract (design page section 4.2): the firmware's
 # record-set constants come from the SAME derivation the record-space gate and
@@ -135,6 +135,33 @@ AUDIO_IF_FS_HZ_DEFAULT     = 48000
 # end-station builder can REFUSE a clocking.audio_pll_hz this fabric does not
 # produce (#399) by reading the rate rather than restating it.
 AUDIO_CLK_HZ = 24_576_000
+
+# The audio MMCM's division from its VCO to that clock, in the two clock plans that _CRG explains. milan_datapath
+# gets the one in use as AUDIO_MMCM_DIV_P: its servo checks the MMCM's divider registers against it (#1192).
+AUDIO_MMCM_DIV_DEFAULT = 43
+AUDIO_MMCM_DIV_TDM     = 44
+
+
+class AudioClockPlan(NamedTuple):
+    """The integers of the two stages that make the audio clock from 100 MHz."""
+    pre_div: int
+    mmcm_mult: int
+    audio_div: int
+
+
+def audio_tdm_clock_hz(master: bool, slots: int, word_bits: int, fs_hz: int) -> int | None:
+    """The clock that a TDM master needs beside the audio clock, in Hz. None when the audio clock serves it."""
+    if not (master and int(slots)):
+        return None
+    serial_hz = 2 * int(slots) * int(word_bits) * int(fs_hz)
+    return None if serial_hz == AUDIO_CLK_HZ else serial_hz
+
+
+def audio_clock_plan(audio_tdm_hz: int | None) -> AudioClockPlan:
+    """Plan B, whose VCO also divides down to the TDM clock, when one is needed; otherwise plan A."""
+    if audio_tdm_hz is None:
+        return AudioClockPlan(37, 34, AUDIO_MMCM_DIV_DEFAULT)
+    return AudioClockPlan(67, 63, AUDIO_MMCM_DIV_TDM)
 
 # ---- QSPI flash boot -------------------------------------------------------
 # The 16 MiB product map contains the self-configuring bitstream, the raw AEM
@@ -395,10 +422,8 @@ class _CRG(LiteXModule):
             # authority) pulls them onto the recovered media clock. Do not
             # "fix" these toward exactness: the values below ARE the
             # achievable optima and they are silicon-proven.
-            if audio_tdm_hz is None:
-                pre_div, mmcm_mult, audio_div = 37, 34.0, 43.0   # PLAN A
-            else:
-                pre_div, mmcm_mult, audio_div = 67, 63.0, 44.0   # PLAN B
+            pre_div, mmcm_mult, audio_div = audio_clock_plan(audio_tdm_hz)
+            if audio_tdm_hz is not None:
                 _vco2 = audio_src_hz * 23 / 2 / pre_div * mmcm_mult
                 tdm_div = round(_vco2 / audio_tdm_hz)
                 if abs(_vco2 / tdm_div - audio_tdm_hz) / audio_tdm_hz > 20e-6:
@@ -450,8 +475,8 @@ class _CRG(LiteXModule):
                 p_STARTUP_WAIT="FALSE", p_BANDWIDTH="LOW",
                 p_REF_JITTER1=0.01,
                 p_CLKIN1_PERIOD=1e9/(audio_src_hz*23/(2*pre_div)),
-                p_DIVCLK_DIVIDE=1, p_CLKFBOUT_MULT_F=mmcm_mult,
-                p_CLKOUT0_DIVIDE_F=audio_div, p_CLKOUT0_PHASE=0.0,
+                p_DIVCLK_DIVIDE=1, p_CLKFBOUT_MULT_F=float(mmcm_mult),
+                p_CLKOUT0_DIVIDE_F=float(audio_div), p_CLKOUT0_PHASE=0.0,
                 p_CLKOUT0_USE_FINE_PS="TRUE",               # UG472 dynamic fine PS
                 i_CLKIN1=audio_ref, i_RST=self.audio_mmcm_rst, i_PWRDWN=0,
                 i_CLKFBIN=mmcm_audio_fb, o_CLKFBOUT=mmcm_audio_fb,
@@ -1162,6 +1187,11 @@ def add_milan_datapath(host: Module, platform: object,
         dp_params["p_AUDIO_IF_CLK_HZ_P"] = (2 * int(audio_if_slots)
                                             * int(audio_word_bits)
                                             * int(audio_fs_hz))
+        # Passed only off its default, like the two below: plan A's top .v does not change.
+        audio_div = audio_clock_plan(audio_tdm_clock_hz(
+            audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)).audio_div
+        if audio_div != AUDIO_MMCM_DIV_DEFAULT:
+            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div
         # #399 AUDIO_IF_FS_HZ_P / AUDIO_IF_WORD_BITS_P: the DECLARED media
         # clock and TDM slot width, so `clocking.sampling_rate_hz` and the slot
         # `audio_interface.word_length_bits` rides stop being two numbers this
@@ -4166,9 +4196,7 @@ class MilanSoC(SoCCore):
                 "front-end is elaborated (the I2S capture front-end is "
                 "already an I2S clock master). milan_datapath refuses the "
                 "same combination at elaboration.")
-        audio_tdm_hz = (2 * int(audio_if_slots) * int(audio_word_bits)
-                        * int(audio_fs_hz)) if (audio_if_master and
-                                                int(audio_if_slots)) else None
+        audio_tdm_hz = audio_tdm_clock_hz(audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)
         # HANDOVER 8.3b: a TDM8 master's serial clock is 24.576 MHz - the
         # audio MMCM's own contract rate. Reuse cd_audio directly: no CLKOUT1,
         # no cd_audio_tdm, no new closure surface, and plan A (with its
@@ -4176,8 +4204,6 @@ class MilanSoC(SoCCore):
         # the second output and plan B. The datapath still sees
         # AUDIO_IF_CLK_HZ_P = 24576000 and derives BCLK_HALF_P = 1 -> a
         # 12.288 MHz bclk, exactly.
-        if audio_tdm_hz == AUDIO_CLK_HZ:
-            audio_tdm_hz = None
         self.crg = _CRG(platform, sys_clk_freq, with_dram=with_dram, with_eth=with_mac,
                         milan_clk_freq=milan_clk_freq, board=board,
                         audio_tdm_hz=audio_tdm_hz)

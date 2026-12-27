@@ -25,8 +25,8 @@ Anything else exits 1.
 --gate-legs then runs each leg's elaboration gate step, all started together,
 before the tool cache is compared, so the Scala generation and every gate that
 writes through the LiteX interpreter are inside the comparison too. That needs
-the three source dependencies initialised in this checkout, an installed RV32
-SDK (--rv32-sdk), and sv2v and sbt on --tool-dir or the system PATH. The fetch
+the five source dependencies the fetch step names initialised in this checkout,
+an installed RV32 SDK (--rv32-sdk), and sv2v and sbt on --tool-dir or the system PATH. The fetch
 step is replaced by initialising those dependencies from this checkout.
 
 --shared drops the job-private environment step from every leg, so all
@@ -96,6 +96,7 @@ TAIL_SKIP = {
     "Cache exact package downloads": "only the LiteX aggregate reads Verilator",
     "Build Verilator from source": "only the LiteX aggregate reads Verilator",
     "Put Verilator on PATH": "only the LiteX aggregate reads Verilator",
+    "Install the control firmware's runtime packages": "only the LiteX aggregate reads them",
     "Standalone LiteX simulation aggregate": "needs the pinned Verilator build; it runs "
                                              "the interpreter the probe places",
     "Record executed gate outcomes": "writes the hosted receipt under RUNNER_TEMP",
@@ -203,7 +204,8 @@ def checkout(workspace: Path, rev: str, paths: list[str]) -> None:
     """A clone at `rev` with `paths` initialised from this checkout's own dependencies.
 
     The gate legs bind their receipts to the head and tree, which needs a git
-    checkout; the setup steps need only the files.
+    checkout; the setup steps need only the files. Each dependency keeps the
+    origin .gitmodules declares, which the builder legs check.
     """
     subprocess.run(["git", "clone", "-q", "--no-checkout", str(ROOT), str(workspace)],
                    check=True)
@@ -216,10 +218,14 @@ def checkout(workspace: Path, rev: str, paths: list[str]) -> None:
             raise ValueError(f"{source}: not an initialised source dependency")
         subprocess.run(["git", "-C", str(workspace), "submodule", "init", path],
                        capture_output=True, check=True)
-        subprocess.run(["git", "-C", str(workspace), "config", f"submodule.{path}.url",
-                        str(source)], check=True)
+        key = f"submodule.{path}.url"
+        origin = subprocess.run(["git", "-C", str(workspace), "config", "--get", key],
+                                capture_output=True, text=True, check=True).stdout.strip()
+        subprocess.run(["git", "-C", str(workspace), "config", key, str(source)], check=True)
         subprocess.run(["git", "-C", str(workspace), "-c", "protocol.file.allow=always",
                         "submodule", "update", "-q", path], check=True)
+        subprocess.run(["git", "-C", str(workspace / path), "remote", "set-url", "origin", origin],
+                       check=True)
 
 
 class Leg:

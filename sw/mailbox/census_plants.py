@@ -73,12 +73,11 @@ STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs])
 #: The shapes a branch needs: more than one stream, the loopback lane.
 STREAMS = ("N_STREAMS", 2)
 LOOPBACK = ("LOOPBACK_P", 1)
-#: The wrapper's port list: a class-D output, one moved out of the face, and the next section.
-SHADOW_OVER_LIMIT = ("    output logic                         srp_over_limit_o,        "
-                     "//! a source was refused against the port ceiling\n")
-SHADOW_EID = ("    output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,        "
-              "//! per-sink bound talker entity_id\n")
-SHADOW_OBSERVABILITY = "    //! ---- observability ----\n"
+#: A class-D output in the wrapper: its declaration and the processor port that drives it.
+SHADOW_OVER_LIMIT = "    output logic                         srp_over_limit_o,"
+SHADOW_OVER_LIMIT_INNER = "      .srp_over_limit_o        (srp_over_limit_o),"
+SHADOW_BOUND_EID = "    output logic [N_STREAM_IN_P*64-1:0]  acmp_bound_eid_o,"
+SHADOW_BOUND_EID_INNER = "      .acmp_bound_eid_o        (acmp_bound_eid_o),"
 #: The instances of the moved modules (census_elab.MOVED): an input of each that a
 #: plant feeds a status read into, and the first and last lines of each instance.
 CTRQ_LINKUP = "      .ctr_linkup_r        (ctr_linkup_r),"
@@ -145,10 +144,11 @@ class Plant:
                                             # or a moved module's name
     edits: tuple[tuple[str, str], ...]
     word: str | tuple[str, ...] | None      # None: a control, which must give no finding
-    rule: str | None = None                 # None: refused by sv2v or Yosys, or a control
+    rule: str | None = None                 # None: refused by sv2v, Yosys or several rules, or a control
     at: tuple[Any, ...] = ("recipe",)       # "recipe", "every" shape, or (parameter, least) for the first binding it
     also: tuple[tuple[str, str], ...] = ()  # a wrapper plant's edits to the datapath
     split: bool = False                     # also censused in the split elaboration (census_split.py)
+    alone: bool = False                     # without its rule the plant must give no finding at all
 
     def __post_init__(self) -> None:
         if self.rule is not None and self.rule not in RULES:
@@ -473,18 +473,21 @@ PLANTS = (
     Plant("a class-D port connected by an implicit .name, no net of its name", "datapath",
           ((OVER_LIMIT, "      .srp_over_limit_o,\n"),),
           (SV2V, 'implicit declaration of "srp_over_limit_o"')),
-    Plant("a class-D output the census does not list", "wrapper",
-          ((SHADOW_OVER_LIMIT, SHADOW_OVER_LIMIT + "    output logic                         srp_probe_level_o,\n"),),
-          "the wrapper declares class-D output srp_probe_level_o, which CLASS_D_PORTS does not list",
-          rule="face-listed"),
-    Plant("a class-D output declared beside another, on one line", "wrapper",
-          ((SHADOW_OVER_LIMIT, "    output logic                         srp_over_limit_o, srp_probe_level_o,\n"),),
-          "the wrapper declares class-D output srp_probe_level_o, which CLASS_D_PORTS does not list",
-          rule="face-listed"),
-    Plant("a class-D output moved out of the face", "wrapper",
-          ((SHADOW_EID, ""), (SHADOW_OBSERVABILITY, SHADOW_OBSERVABILITY + SHADOW_EID)),
-          "CLASS_D_PORTS lists acmp_bound_eid_o, which the wrapper's class-D face does not declare",
-          rule="face-declared"),
+    Plant("an output added to the wrapper", "wrapper",
+          ((SHADOW_OVER_LIMIT, "    output logic                         srp_probe_level_o,\n" + SHADOW_OVER_LIMIT),),
+          "unmapped port: srp_probe_level_o (output) of pp_shadow is in no class", rule="port-unmapped"),
+    Plant("an output added to the wrapper beside another, on one line", "wrapper",
+          ((SHADOW_OVER_LIMIT, SHADOW_OVER_LIMIT + " srp_probe_level_o,"),),
+          "unmapped port: srp_probe_level_o (output) of pp_shadow is in no class", rule="port-unmapped"),
+    Plant("a class-D output renamed", "wrapper",
+          ((SHADOW_OVER_LIMIT, SHADOW_OVER_LIMIT.replace("srp_over_limit_o", "srp_over_ceiling_o")),
+           (SHADOW_OVER_LIMIT_INNER, "      .srp_over_limit_o        (srp_over_ceiling_o),")),
+          "CLASS_D_PORTS lists srp_over_limit_o, which is no output of the wrapper",
+          also=((OVER_LIMIT, "      .srp_over_ceiling_o      (pp_cd_srp_over_limit_w),\n"),)),
+    Plant("a class-D output nobody reads made an input", "wrapper",
+          ((SHADOW_BOUND_EID, SHADOW_BOUND_EID.replace("output logic", "input  wire ")),
+           (SHADOW_BOUND_EID_INNER, "      .acmp_bound_eid_o        (),")),
+          "CLASS_D_PORTS lists acmp_bound_eid_o, which is no output of the wrapper", rule="face-declared", alone=True),
     # ---- forms the text census refused outright, now elaborated ------------
     Plant("a wildcard port connection", "datapath",
           routed("  wire probe_w;\n  KL_probe_all u_probe_all (.*);\n",
@@ -637,9 +640,6 @@ PLANTS = (
     Plant("the CSR block's cell renamed", "datapath",
           ((CSR_INST, "  ) probe_csr ("),),
           "the datapath holds no milan_csr cell named csr", rule="csr-cell"),
-    Plant("a class-D output named again in a block comment of the port list", "wrapper",
-          ((SHADOW_OBSERVABILITY, SHADOW_OBSERVABILITY + "    /* srp_active_o */\n"),),
-          "the wrapper's port list declares output srp_active_o 2 times", rule="face-placed"),
     Plant("the started level's port renamed", "wrapper",
           ((STARTED_DECL, STARTED_DECL.replace("aecp_strm_started_o", "aecp_strm_live_o")),
            (STARTED_INNER, "      .aecp_strm_started_o (aecp_strm_live_o),")),

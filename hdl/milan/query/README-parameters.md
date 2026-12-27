@@ -49,8 +49,7 @@ The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
 | `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | `logic [6:0]` arrays, `[0:AMAP_IN_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per input port | the port's first key of the input map, its clusters and its pages |
 | `ADP_DMAP_OUT_PCLS_C` | `logic [6:0]` array, `[0:AMAP_OUT_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per output port | the port's clusters |
 
-The names are `milan_datapath`'s own, so the moved text reads unchanged; none has a default, so an instance that
-leaves one out does not elaborate. The counter and stream faces' descriptor types are not parameters: both
+The names are `milan_datapath`'s own. None has a default, so an instance that leaves one out does not elaborate. The counter and stream faces' descriptor types are not parameters: both
 import them from `KL_query_pkg`, and `milan_datapath` passes the same constants to the arbiter.
 
 ## Derived localparams that matter
