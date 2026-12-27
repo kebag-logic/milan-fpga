@@ -91,21 +91,18 @@ An AXI4-Lite master BFM (`sim_main.cpp`) exercises the register map
   `lock_mutants.py` plants seven defects into a copy of the block.
   Each defect must fail its named check: a wrong decode, a torn snapshot,
   two stale snapshots, a reset-value drift and two stage-1 claim defects.
-  The generator reads the block's port list and map addresses; no expected value
-  is taken from that text.
+  No expected value is taken from the block's text.
 * **What differs from the copy on purpose** stands in `lockstep_differences.txt`,
-  one line for each port or address, with its reason. The word at an address in the
-  list may read another value, also when one of its other bytes is addressed, and an
-  output in the list may have another value. Everything else
-  is compared as before. A new port without a line is refused when the top is
-  generated. So is a line for a name the block does not have. A line that does not
-  differ in the run fails `intended-differences`; a new port cannot be judged so,
-  because the copy has none to compare it with. Both legs read this one list, so a line
-  must differ in both; a word that differs in one configuration only does not fit yet.
-  `lock_mutants.py` adds a register to a copy of the block to show it: with its
-  two lines the leg passes, and without the address line it fails. Two defects beside
-  that register are still found: its write also changes `PHY_RESET`, and its reset value
-  also stands at the next word.
+  one line each with its reason: an address such as `0x120`, or a port. A listed
+  word may read another value, from its answer to the next one; before the first
+  answer after a reset the read data is always compared. A listed output may have
+  another value. A new port needs a line too, and so it cannot be missed: Verilator's
+  own reading of both modules gives the port lists. The bus itself, `s_axi_*`, is
+  never excused. A line that does not differ in the run fails `intended-differences`.
+  Two limits: a new port has nothing in the copy to be compared with, and both
+  legs read this one list, so a word that differs in one configuration only does
+  not fit yet. `lock_mutants.py` plants its cases for the list on the frozen copy
+  itself, which no new register changes.
 
 The AXI slave uses the combinational-ready, single-outstanding pattern, so a
 compliant master that drops `*VALID` on handshake still commits every transfer.

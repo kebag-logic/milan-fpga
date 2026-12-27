@@ -33,8 +33,9 @@
  *                       may differ on any cycle of any phase, and the random
  *                       traffic must complete reads (its R handshakes are
  *                       counted as that phase's reads).
- *   intended-differences  each entry of lockstep_differences.txt that both
- *                       blocks have was seen to differ. mism leaves these out.
+ *   intended-differences  each word and output of lockstep_differences.txt
+ *                       that both blocks have was seen to differ. The other
+ *                       checks leave a listed difference out, and no other.
  *
  * lock_mutants.py plants one defect per class into a copy of the block and
  * requires the matching named check to fail.
@@ -44,10 +45,12 @@
 #include "Vcsr_lockstep_top.h"
 #include "lockstep_ports.h"
 #include "verilated.h"
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -115,6 +118,13 @@ struct Slot {
   int width = 0;
 };
 
+//! A word by its address, as the list of intended differences writes it.
+std::string word_name(uint32_t address) {
+  char text[16];
+  std::snprintf(text, sizeof text, "0x%03X", address);
+  return text;
+}
+
 class LockHarness {
  public:
   int run();
@@ -130,6 +140,7 @@ class LockHarness {
   void engine_pre_edge();
   void tick();
   void note(const char* what);
+  void judge();
   // ------------------------------------------------------------ bus
   bool axi_write(uint32_t a, uint32_t d);
   uint32_t axi_read(uint32_t a);
@@ -178,7 +189,12 @@ class LockHarness {
   bool l_valid = false;
   bool t_valid = false;
   long reads[kPhases] = {};
-  uint64_t differed = 0;              //! bit e: entry e of the list was seen to differ
+  // the list of intended differences; RDATA belongs to the last answered read
+  uint32_t asked = 0;                 //! the address of the last accepted read
+  uint32_t shown = 0;                 //! the word that RDATA shows, by its address
+  bool answered = false;              //! a read was answered since the reset
+  bool excess = false;                //! this cycle has a difference that is not listed
+  std::set<std::string> differed;     //! the entries of the list that were seen to differ
 };
 
 void LockHarness::set_bits(std::vector<uint32_t>& vec, Slot s, uint64_t v) {
@@ -270,6 +286,30 @@ void LockHarness::note(const char* what) {
   if (first[phase].empty()) first[phase] = what;
 }
 
+//! Sort the differences on the outputs as they stand: an entry of the list is seen, any other one is an error.
+//! A listed word excuses RDATA from its answer to the next one, never before the first answer after a reset.
+//! Only an answer (RVALID) shows that the word differs.
+void LockHarness::judge() {
+  const bool answer = out("s_axi_rvalid") != 0;
+  if (answer) shown = asked & ~3u;
+  answered = answered || answer;
+  for (int k = 0; k < LOCK_OUT_N; ++k) {
+    if (((top->mism[k / 32] >> (k % 32)) & 1u) == 0) continue;
+    std::string name = LOCK_OUT[k].name;
+    bool listed = LOCK_OUT[k].listed;
+    if (name == "s_axi_rdata") {
+      listed = answered && std::count(LOCK_LISTED_WORDS.begin(), LOCK_LISTED_WORDS.end(), shown) != 0;
+      if (listed && answer) differed.insert(word_name(shown));
+      name += answered ? " of " + word_name(shown) : " before the first answer";
+    } else if (listed) {
+      differed.insert(name);
+    }
+    if (listed) continue;
+    excess = true;
+    note(("cycle " + std::to_string(cyc) + " output " + name + " differs from the reference").c_str());
+  }
+}
+
 void LockHarness::tick() {
   if (churn) randomize_free();
   if (stats_churn)
@@ -296,26 +336,17 @@ void LockHarness::tick() {
   const uint32_t la = static_cast<uint32_t>(out("o_lctx_rd_addr"));
   const uint32_t ta = static_cast<uint32_t>(out("o_tctx_rd_addr"));
   const bool frozen = out("o_lctx_snap_req") || out("o_tctx_snap_req");
-  bool any = false;
-  differed |= top->intended;
-  for (int w = 0; w < (LOCK_OUT_N + 31) / 32; ++w) any = any || (top->mism[w] != 0);
+  excess = false;
+  judge();
+  if (out("s_axi_arready")) asked = static_cast<uint32_t>(get_bits(stim.data(), in_at["s_axi_araddr"]));
   // the random phase drives the bus pins itself: count the reads it completes
   if (phase == kRandom && out("s_axi_rvalid") && get_bits(stim.data(), in_at["s_axi_rready"]))
     reads[phase]++;
   top->aclk = 1;
   top->eval();
-  for (int w = 0; w < (LOCK_OUT_N + 31) / 32; ++w) any = any || (top->mism[w] != 0);
-  if (any) {
-    mism_cycles[phase]++;
-    if (first[phase].empty()) {
-      for (int k = 0; k < LOCK_OUT_N; ++k)
-        if ((top->mism[k / 32] >> (k % 32)) & 1u) {
-          first[phase] = std::string("cycle ") + std::to_string(cyc) + " output " +
-                         LOCK_OUT[k].name + " differs from the reference";
-          break;
-        }
-    }
-  }
+  if (!top->aresetn) answered = false;
+  judge();
+  if (excess) mism_cycles[phase]++;
   // a request is answered next cycle; the word holds until the next answer
   if (lreq) l_data = engine_word(kLctxBase, la, epoch);
   if (treq) t_data = engine_word(kTctxBase, ta, epoch);
@@ -721,10 +752,11 @@ int LockHarness::run() {
       (reads[kRandom] > 0 ? "" : ": the random traffic completed no read");
   check.that(lw.c_str(), all == 0 && reads[kRandom] > 0);
   std::string same;
-  for (size_t e = 0; e < LOCK_INTENDED.size(); ++e)
-    if (!((differed >> e) & 1u)) same += std::string(" ") + LOCK_INTENDED[e];
-  const std::string iw = std::string("intended-differences") +
-      (same.empty() ? "" : ": listed, and never different:" + same);
+  for (const unsigned word : LOCK_LISTED_WORDS)
+    if (differed.count(word_name(word)) == 0) same += " " + word_name(word);
+  for (const auto& f : LOCK_OUT)
+    if (f.listed && differed.count(f.name) == 0) same += std::string(" ") + f.name;
+  const std::string iw = same.empty() ? "intended-differences" : "intended-differences: never different:" + same;
   check.that(iw.c_str(), same.empty());
   std::printf("  cycles: %llu\n", static_cast<unsigned long long>(cyc));
   return check.report();

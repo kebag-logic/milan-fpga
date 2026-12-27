@@ -1,7 +1,7 @@
-# Where milan_csr.sv differs from the frozen copy, milan_csr_ref.sv, on purpose. One line each: the kind, the name, why.
+# Where milan_csr.sv differs from the frozen copy, milan_csr_ref.sv, on purpose. One line each: what differs, and why.
 #
-#   port     o_example   a port that the copy does not have, or an output that has another value on purpose
-#   address  A_EXAMPLE   a word that reads another value; the name is the one in milan_csr.sv
+#   0x120      why     the word at this address reads another value
+#   o_example  why     a port that the copy does not have, or an output that has another value
 #
 # A new register with a port needs both lines. Everything that is not listed is compared as before, and a line that no
 # longer differs is refused, so the list says what is true today. gen_lockstep.py reads it.
