@@ -21,9 +21,8 @@
  * gPTP time (#539), a slew of it (#545), and an error above 1024 ppm. A window without a valid reference rate
  * changes nothing either and is not counted (#546).
  *
- * Divider check: on each start the servo reads the CLKOUT0 divider registers of the MMCM and compares them with
- * those of a division by CLKOUT0_DIV_P. It writes them only with auto_repair_i, while it holds the MMCM in reset.
- * The audio clock then stops.
+ * Divider check: on each start the servo compares the CLKOUT0 registers of the MMCM with those of CLKOUT0_DIV_P.
+ * It writes them only with auto_repair_i, while it holds the MMCM in reset. The audio clock then stops.
  *
  * States, status_o[2:0]:
  *   IDLE      no stream is followed; the trim is 0
