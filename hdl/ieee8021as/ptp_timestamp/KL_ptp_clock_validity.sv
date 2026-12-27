@@ -17,7 +17,8 @@
  *                  HOLD_QTICK_P quarter seconds (Milan v1.2 Annex B.1.1: at least 0.25 s).
  *
  * The verdict needs the engine's word. A timestamp is the low 32 bits of a time in ns and repeats after 4.29 s, so
- * nobody can see from the stream alone how far the clock is off (docs/design/PRESENTATION_TIME_WRAP.md).
+ * nobody can see from the stream alone how far the clock is off (docs/design/PRESENTATION_TIME_WRAP.md). There is no
+ * input for software to claim sync or asCapable.
  */
 
 `default_nettype none
@@ -99,7 +100,8 @@ module KL_ptp_clock_validity #(
   // when hold_r does not show it yet.
   assign ts_uncertain_o = (~sync_ok_w) | hold_w | disc_p_w;
 
-  // TIMESTAMP_UNCERTAIN: counts the intervals of one second (four quarters) in which tu was 1 at least once.
+  // TIMESTAMP_UNCERTAIN: counts the intervals of one second (four quarters) in which tu was 1 at least once. Milan
+  // allows no longer interval.
   logic [1:0]  ival_r;
   logic        tu_seen_r;
   logic [31:0] tu_ivals_r;

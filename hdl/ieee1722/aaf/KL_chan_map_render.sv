@@ -57,7 +57,8 @@ module KL_chan_map_render #(
   //! samples, 24 bits for each output
   output logic [N_PHYS_P*24-1:0]     phys_smp_o,
   output logic                       phys_valid_o,
-  output logic [N_PHYS_P-1:0]        mapped_mask_o  //! output p has a channel
+  //! output p has en = 1 and src = 0; whether this build has the stream and the channel is not checked
+  output logic [N_PHYS_P-1:0]        mapped_mask_o
 );
 
   //! bit positions in a map byte
@@ -159,6 +160,8 @@ module KL_chan_map_render #(
         logic [6:0] a;
         // Compare with the new map byte, not the stored one: a sample for it may come in the clock that writes it, and
         // map_seed_w still reads the sample before.
+        // The second sample goes first here, because it wins in sample_latch too: a stream of one channel writes both
+        // samples of a beat to the same place.
         a = (map_wr_ok_w && (32'(map_wr_addr_i) == p)) ? map_wr_data_i[6:0]
                                                        : map_r[p][6:0];
         if      (w1_en_w && (a == w1_addr_w)) sel_r[p] <= smp1_w;
