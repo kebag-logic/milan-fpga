@@ -29,7 +29,7 @@ This page holds the reasons behind both. What each port and register does stands
 ## The map
 
 **A silent channel is sent.** Milan v1.2 5.3.9.1 allows a channel without a source, but 5.3.7.3 still wants the stream.
-The talker's last pair completes a sample, and its first pair starts the stream. Without one of these two no frame goes out. Without a pair between them the frame goes out with old samples in its place. So every slot gives out a pair, with zeros where nothing is mapped.
+A talker's first pair starts its stream. From then on each last pair completes a sample, also when a pair before it is missing: the frame then goes out with old samples in its place. So every slot gives out a pair, with zeros where nothing is mapped.
 
 **A TDM frame moves as a whole (#617).** The pairs of a frame arrive one after the other, while the map reads them slot by slot.
 Read directly, one sample would mix two frames, and IEEE 1722-2016 7.3.5 wants all channels of a sample from one instant.
@@ -71,7 +71,7 @@ Software may write other values into the record of a talker above 0; zero there 
 - **The processor's `stream_id`** (`SID_PP_P`). The processor declares it and changes it after a MAAP conflict.
 
 **The timestamp** is taken at the first pair of a bank, because IEEE 1722-2016 7.5 wants the presentation time of the first sample.
-With `LEAD_P` the time base is the moment at which the TDM frame passed the media interface, or the present time while no TDM frames arrive. The frame can leave only later, so the timestamp adds two terms of Milan v1.2 5.3.7.6 (#773):
+With `LEAD_P` the time base is the moment at which the walk's audio frame passed the media interface. While the capture grid is not live (`live_o` of `KL_media_domain_event`) it is the present gPTP time. The frame can leave only later, so the timestamp adds two terms of Milan v1.2 5.3.7.6 (#773):
 
 - the time that the six samples take, and
 - a fixed delay: the fewest whole samples that cover the longest way to the last beat, for a MAC that is ready at every beat. More than 125 us is refused when the design is built.

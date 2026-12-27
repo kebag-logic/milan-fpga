@@ -13,10 +13,10 @@
  *         received stream idxh, 6 the same from the input buffer (INPUT_LOOPBACK_P); any other: silence
  *   half  0 the left sample of the pair, 1 the right one
  *
- * Walk: at every media tick, once per sample, the module goes through all slots and gives out one pair
- * each, also for a silent channel: without its first or last pair a talker sends no frame, without another
- * one old samples. The walk must end before the next tick, 1041 cycles at 50 MHz. With the default sizes it
- * takes 866, 1 + (LB_PAIRS_C + 1) + N_SLOTS_P * (GAP_CYC_P + 2); INPUT_LOOPBACK_P adds 2 a slot.
+ * Walk: at every media tick, once per sample, the module goes through all slots and gives out one pair each, also for
+ * a silent channel: a talker starts at its first pair and completes a sample at its last; a pair missing before that
+ * leaves old samples. The walk must end before the next tick, 1041 cycles at 50 MHz. With the default sizes it takes
+ * 866, 1 + (LB_PAIRS_C + 1) + N_SLOTS_P * (GAP_CYC_P + 2); INPUT_LOOPBACK_P adds 2 a slot.
  *
  * TDM: the pairs of a frame arrive one after the other, but all channels of a sample must be of one
  * instant (IEEE 1722-2016 7.3.5). So a frame is gathered in tdm_stage_r, moved as a whole to tdm_frame_r
@@ -889,8 +889,8 @@ module KL_chan_map_capture #(
           else                              pop_idx_r <= pop_idx_r + 1'b1;
         end
 
-        //! every slot, also a silent one: without its first or its last pair a talker sends no frame, without
-        //! another one old samples, and Milan v1.2 5.3.7.3 wants a bound output to stream
+        //! every slot, also a silent one: a talker starts at its first pair and completes a sample at its last;
+        //! a pair missing before that leaves old samples. Milan v1.2 5.3.7.3 wants a bound output to stream
         CM_STEP_S : begin
           pair_valid_o <= 1'b1;
           pair_slot_o  <= 5'(slot_r);
