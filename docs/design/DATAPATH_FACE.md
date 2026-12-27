@@ -37,7 +37,7 @@ The builder refuses a configuration that needs a block and leaves it out. [AREA_
 | Option | Without the block |
 |---|---|
 | `MCSERVO_P` | The audio clock runs free. Only right when the media clock is internal. `0x8F8` reads 0. |
-| `LTAP_P` | `0x870` to `0x8B0` read 0. No stream changes. |
+| `LTAP_P` | `0x874` to `0x8B0` read 0. `0x870` still shows its enable bit, so 2 after a reset. No stream changes. |
 | `MAAP_P` | No multicast address is ever claimed, and talkers use the one in `AAF_DMAC`. Setting `MAAP_CTRL.en` would hold every talker back for ever, because it waits for a claim. Every supported configuration has the block. |
 | `I2SPB_P` | The four DAC pins stay low, and `0x6D8`, `0x6E0` and `0x6F0` read 0. The listener's lock does not depend on it. |
 | `RXFILT_P` | Every received frame passes, as with the filter in promiscuous mode. The `TCAM_*` registers have no effect. |
@@ -53,12 +53,12 @@ A 0 in the register of a missing block is not a measurement.
 |---|---|---|---|
 | 0 | 0 | 0 | one I2S pair, the FPGA drives the clocks |
 | 8, 16, 32 | 1 | 0 | a TDM bus, the FPGA drives the clocks from `clk_tdm_i` |
-| 8, 16, 32 | 1 | 1 | both: the I2S pair is pair 0, the TDM pairs follow |
+| 8, 16 | 1 | 1 | both: the I2S pair is pair 0, the TDM pairs follow. With 32 slots there is no number left for it |
 | 8, 16, 32 | 0 | 0 | a TDM bus, the codec drives the clocks |
 
 - **The FPGA's TDM clock must divide exactly.** The bit clock is slots times bits of a slot times sample rate, and `clk_tdm_i` an even multiple of it. A bus at a nearly right rate would look correct and slip samples.
 - **`clk_tdm_i` is a clock of its own.** TDM32 at 48 kHz needs 98.304 MHz. Raising `clk_audio_i` instead would change the DAC, the I2S input and the clock measurement with it.
-- **Both sets of TDM clock pins exist in every build**, because a port cannot change its direction. The SoC connects the set that the build uses.
+- **Both sets of TDM clock pins exist in every build**, because a port cannot change its direction. The SoC connects the FPGA's set. It ties the codec's clocks to 0 today, so no sound comes in from a bus that the codec drives.
 - **Playing has its own number of slots.** A board may have its connector wired in one direction only. When the codec drives the bus, the serialiser treats the bus frame as its own, so it plays all slots or none.
 
 ## The three memory ports
@@ -74,7 +74,7 @@ They share one contract:
 - **Reads.** One burst at a time. The beats come in order, the last one with `rsp_last`. A beat holds eight octets, the lowest address in bits [63:56].
 - **A beat waits until it is taken.** Only the descriptor port takes every beat at once.
 - **Writes.** One beat at a time, at an address that is a multiple of 8. The strobe chooses the octets, and the others must keep their values.
-- **`wr_done`** pulses once when the write is made, in the cycle of `wr_ready` or later. The next write waits for it, and a later read must see the data.
+- **`wr_done`** pulses once when the write is made, after the cycle of `wr_ready`. In that cycle itself the response port does not see it. The next write waits for the pulse, and a later read must see the data.
 
 The ports are separate because each has one transfer under way at most. The SoC's memory system decides between them.
 
@@ -82,7 +82,9 @@ The ports are separate because each has one transfer under way at most. The SoC'
 **The two base addresses are parameters**, not registers, so software cannot set them wrong. The SoC reserves both regions.
 An overlap of the response region would corrupt whatever lies there, without a sign.
 
-Without a memory, tie the ready inputs to 0. Nothing hangs, but the entity is of little use:
+With `CTRL_SPLIT_P` = 1 the datapath uses none of the three.
+
+Without a memory, tie the ready inputs to 0. Nothing hangs, but with `CTRL_SPLIT_P` = 0 the entity is of little use:
 
 - no descriptor can be read;
 - every AECP response is lost, and the engine answers ENTITY_MISBEHAVING;
@@ -100,8 +102,8 @@ The registers `PTP_INGRESS_LAT` and `PTP_EGRESS_LAT` still exist but do nothing,
 
 Two waits rest on what the MAC tells this module:
 
-- **Order of frames.** `MAC_GATE_P` lets a gPTP or control frame start only when the frame before has left the MAC (#1118). It needs `i_ethtxend_tgl`. A MAC without that signal needs `MAC_GATE_P` = 0.
-- **Before a restart.** An AECP REBOOT holds the PHY in reset only after the last frame has left. `REBOOT_MAC_TX_OCTETS_P` and `REBOOT_MAC_MIN_MBPS_P` limit this wait, for a MAC that never reports. [REBOOT_RESET.md](REBOOT_RESET.md) has the whole order.
+- **Order of frames.** `MAC_GATE_P` lets a gPTP or control frame start only when the last gPTP or control frame has left the MAC (#1118). Stream frames do not count. It needs `i_ethtxend_tgl`. A MAC without that signal needs `MAC_GATE_P` = 0.
+- **Before a restart.** An AECP REBOOT first waits for the saved state and for the last frame, each only for a limited time. Then it holds the PHY in reset. `REBOOT_MAC_TX_OCTETS_P` and `REBOOT_MAC_MIN_MBPS_P` set the limit for the frame. [REBOOT_RESET.md](REBOOT_RESET.md) has the whole order.
 
 ## Hardware or firmware
 

@@ -14,9 +14,9 @@
  *   half  0 the left sample of the pair, 1 the right one
  *
  * Walk: at every media tick, once per sample, the module goes through all slots and gives out one pair
- * each. A silent channel is given out too: the packetizer sends no frame before all its pairs are there.
- * The walk must end before the next tick. It takes 1 + (LB_PAIRS_C + 1) + N_SLOTS_P * (GAP_CYC_P + 2)
- * cycles, and 2 more per slot with INPUT_LOOPBACK_P. That is 866 with 8 streams, of 1041 at 50 MHz.
+ * each, also for a silent channel: without its first or last pair a talker sends no frame, without another
+ * one old samples. The walk must end before the next tick, 1041 cycles at 50 MHz. With the default sizes it
+ * takes 866, 1 + (LB_PAIRS_C + 1) + N_SLOTS_P * (GAP_CYC_P + 2); INPUT_LOOPBACK_P adds 2 a slot.
  *
  * TDM: the pairs of a frame arrive one after the other, but all channels of a sample must be of one
  * instant (IEEE 1722-2016 7.3.5). So a frame is gathered in tdm_stage_r, moved as a whole to tdm_frame_r
@@ -24,7 +24,7 @@
  *
  * LOOP, the way of a received stream back to a talker: a PDU brings six samples at once and the walk
  * takes one at a tick, so each pair of channels has a queue of 16. An empty queue repeats its last sample
- * (lb_dup_cnt_o), a full one loses its oldest (lb_skip_cnt_o). With locked clocks neither happens.
+ * (lb_dup_cnt_o), a full one loses its oldest (lb_skip_cnt_o).
  *
  * Recentre: after a change of the clock a queue may stay nearly empty or nearly full. A pulse on
  * lb_recentre_i brings it back to the middle at the next PDU (#645).
@@ -97,7 +97,7 @@ module KL_chan_map_capture #(
   input  wire [3:0]   lb_tuser_i  = 4'd0, //! the received stream
   //! per stream: channels in its frames, 4 bits each; 0 means 2
   input  wire [N_LB_STREAMS_P*4-1:0] lb_wire_chans_i = '0,
-  //! per stream, pulse: it was bound or unbound. Its queues are emptied, so that no old samples are sent
+  //! per stream, pulse: it was unbound. Its queues are emptied, so that no old samples are sent
   input  wire [N_LB_STREAMS_P-1:0] lb_flush_i = '0,
   //! per stream, pulse: bring its queues back to the middle at the next PDU (#645)
   input  wire [N_LB_STREAMS_P-1:0] lb_recentre_i = '0,
@@ -113,7 +113,7 @@ module KL_chan_map_capture #(
 
   //! --- samples repeated and lost; both counts stop at 65535 ----------------------
   output logic [15:0] lb_dup_cnt_o,      //! LOOP: a queue was empty at a tick
-  output logic [15:0] lb_skip_cnt_o,     //! LOOP: a queue was full
+  output logic [15:0] lb_skip_cnt_o,     //! LOOP: a sample was lost, in a full queue or before it
   output logic [15:0] tdm_dup_cnt_o,     //! TDM: a tick found no new frame
   output logic [15:0] tdm_skip_cnt_o,    //! TDM: a frame was replaced before a tick took it
   //! [31:0] tdm_close_ns_i of the frame in this walk. [39:32], with INPUT_LOOPBACK_P: the input buffer's
@@ -889,8 +889,8 @@ module KL_chan_map_capture #(
           else                              pop_idx_r <= pop_idx_r + 1'b1;
         end
 
-        //! every slot, also a silent one: a talker with a missing pair would send no frame at all, and
-        //! Milan v1.2 5.3.7.3 wants a bound output to stream
+        //! every slot, also a silent one: without its first or its last pair a talker sends no frame, without
+        //! another one old samples, and Milan v1.2 5.3.7.3 wants a bound output to stream
         CM_STEP_S : begin
           pair_valid_o <= 1'b1;
           pair_slot_o  <= 5'(slot_r);

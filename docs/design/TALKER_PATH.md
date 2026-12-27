@@ -21,7 +21,7 @@ This page holds the reasons behind both. What each port and register does stands
 
 ## How it works
 
-1. A media tick comes once per sample. The map takes one sample from every source and goes through its 32 pair slots.
+1. A media tick comes once per sample. The map takes one sample from every source and goes through its pair slots, four for each stream.
 2. For each slot it looks up the left and the right channel and gives out one pair with the slot's number.
 3. The packetizer knows from the number which talker and which channels the pair belongs to, and stores it.
 4. After six ticks a talker's bank is full. The packetizer changes to the other bank and sends the full one.
@@ -29,12 +29,12 @@ This page holds the reasons behind both. What each port and register does stands
 ## The map
 
 **A silent channel is sent.** Milan v1.2 5.3.9.1 allows a channel without a source, but 5.3.7.3 still wants the stream.
-The packetizer completes a sample only when all pairs of the talker have come. One missing pair would therefore stop the whole stream, not one channel. So every slot gives out a pair, with zeros where nothing is mapped.
+The talker's last pair completes a sample, and its first pair starts the stream. Without one of these two no frame goes out. Without a pair between them the frame goes out with old samples in its place. So every slot gives out a pair, with zeros where nothing is mapped.
 
 **A TDM frame moves as a whole (#617).** The pairs of a frame arrive one after the other, while the map reads them slot by slot.
 Read directly, one sample would mix two frames, and IEEE 1722-2016 7.3.5 wants all channels of a sample from one instant.
 Three copies prevent it: one gathers the frame, one holds the newest complete frame, one belongs to the walk.
-The third is needed because a walk with eight streams takes 866 cycles, and the first pair of the next TDM frame comes 260 cycles after the last pair, at 50 MHz.
+The third is needed because the next TDM frame begins to arrive while the walk still runs. At 50 MHz its first pair comes 260 cycles after the last one with TDM8, and about 65 with TDM32. With 32 slots and eight looped streams of eight channels the walk takes 866 cycles.
 [Talker capture handoff](TIME_SYNC.md#talker-capture-handoff) has the numbers, and how the media clock keeps clear of the moment when the two meet.
 
 **The walk has a time limit.** It must end before the next tick, 1041 cycles later at 50 MHz. The module's banner has the formula. `tb/verilator/chmap_capture` measures the walk against the limit.
@@ -47,13 +47,10 @@ A received frame brings six samples of each channel at once. A talker needs one 
 Holding only the newest sample would send it several times and lose the others, so each pair of channels has a queue of 16 samples: one frame's six, and ten against frames that come early or late.
 
 - **A queue starts after the first whole frame.** Taken earlier, the samples would run out while the frame still arrives.
-- **An empty queue repeats a sample, a full one loses its oldest.** Both are counted. With locked clocks neither happens.
+- **An empty queue repeats a sample, a full one loses its oldest.** Both are counted. Clocks that differ cause it, and so does a lost frame.
 - **Every queue is emptied at the same pace, mapped or not.** So a channel that is mapped later does not begin with old samples.
-- **A bind or an unbind empties the queues** of that stream, so nothing old is sent afterwards.
+- **An unbind empties the queues** of that stream, so nothing old is sent afterwards.
 - **A change of the clock can leave a queue nearly empty or nearly full.** The [settle recentre](MEDIA_CLOCK_FOLLOWING.md#settle-recentre) brings it back to the middle (#645). All pairs of a stream act together, so no sample mixes two moments. It is announced and not counted.
-
-**Indices are wires.** The index into a queue is computed outside the clocked block.
-Computed inside, as a variable, it was right in simulation, but Vivado tied it to a register of another cycle and the samples went to the neighbouring channel.
 
 ## The packetizer
 
@@ -74,10 +71,10 @@ Software may write other values into the record of a talker above 0; zero there 
 - **The processor's `stream_id`** (`SID_PP_P`). The processor declares it and changes it after a MAAP conflict.
 
 **The timestamp** is taken at the first pair of a bank, because IEEE 1722-2016 7.5 wants the presentation time of the first sample.
-With `LEAD_P` the time base is the moment at which the TDM frame passed the media interface. The frame can leave only later, so the timestamp adds two terms of Milan v1.2 5.3.7.6 (#773):
+With `LEAD_P` the time base is the moment at which the TDM frame passed the media interface, or the present time while no TDM frames arrive. The frame can leave only later, so the timestamp adds two terms of Milan v1.2 5.3.7.6 (#773):
 
 - the time that the six samples take, and
-- a fixed delay: the fewest whole samples that cover the longest way to the last beat. More than 125 us is refused when the design is built.
+- a fixed delay: the fewest whole samples that cover the longest way to the last beat, for a MAC that is ready at every beat. More than 125 us is refused when the design is built.
 
 The talker's max transit time comes on top (5.4.2.9).
 

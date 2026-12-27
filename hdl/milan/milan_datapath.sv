@@ -59,7 +59,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! the audio input. 0: I2S, one pair, the FPGA is the clock master. 8, 16, 32: a TDM bus with so many slots
   parameter int AUDIO_IF_SLOTS_P = 0,
   //! who drives the clocks of the TDM bus. 1: the FPGA, from clk_tdm_i. 0: the codec; the SoC ties its clock
-  //! pins to 0 today, so such a talker sends no frame
+  //! pins to 0 today, so no sound comes in
   parameter int AUDIO_IF_MASTER_P = 0,
   //! frequency of clk_tdm_i, and the sample rate. When the FPGA drives the bus, clk_tdm_i must be an exact
   //! even multiple of slots times AUDIO_IF_WORD_BITS_P times the rate; another set is refused. So TDM32 at
@@ -80,8 +80,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   parameter int LPF_P = 1,
 
   // --- intervals that a bench shortens; hardware keeps the default -------------
-  //! a quarter of a second for KL_ptp_clock_validity, in clocks. It measures the 0.25 s after a new
-  //! grandmaster (Milan v1.2 Annex B.1.1), which are real time
+  //! a quarter of a second in clocks. After a new grandmaster KL_ptp_clock_validity calls the time uncertain
+  //! until two of them have ended, 0.25 to 0.5 s; Milan v1.2 Annex B.1.1 wants at least 0.25 s
   parameter int CLKV_QTICK_CYC_P = MILAN_CLK_FREQ_HZ / 4,
   //! the interval in which a Stream Output's counters are observed (Milan v1.2 Table 5.4), at most 1 s
   parameter int DIAG_TICK_CYC_P = MILAN_CLK_FREQ_HZ,
@@ -146,8 +146,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! clocks without a frame after each control frame; 0: none (#1115). The limits that A_TXARB_DIAG reports
   //! hold for 512
   parameter int unsigned CTL_IFG_GAP_CYCLES_P = 512,
-  //! 1: a gPTP or control frame starts only when the one before it has left the MAC, as i_ethtxend_tgl says
-  //! (#1118). 0 for a MAC that does not flip that signal
+  //! 1: a gPTP or control frame starts only when the last such frame has left the MAC, as i_ethtxend_tgl
+  //! says (#1118). 0 for a MAC that does not flip that signal
   parameter bit MAC_GATE_P = 1'b1,
   //! who runs the control protocols (#665). 0: the hardware; the i_ctl_* inputs are not read, the o_ctl_*
   //! outputs are 0. 1: the firmware, over these ports; KL_pp_shadow, KL_maap and the writer of the channel
@@ -172,8 +172,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! --- the work area for AECP responses, read and written ------------------------
   //! It reads as above, but a beat must be held until it is taken. It writes eight bytes at a time, at an
   //! address that is a multiple of 8. Bit n of the strobe is for the byte at address + n; a byte without its
-  //! bit must keep its value. i_resp_mem_wr_done pulses when the write is made, and a later read must see
-  //! it. Without a memory, tie both ready inputs to 0: every AECP response is then lost, and nothing hangs
+  //! bit must keep its value. i_resp_mem_wr_done pulses after the cycle of i_resp_mem_wr_ready; a later read
+  //! must see the bytes. Without a memory, tie both ready inputs to 0: every AECP response is then lost
   output wire        o_resp_mem_req_valid,
   input  wire        i_resp_mem_req_ready,
   output wire [31:0] o_resp_mem_req_addr,
@@ -307,12 +307,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_eth_guard,      //! ETH_GUARD (0x7D8). The SoC takes it in and does nothing with it yet (#797)
   input  wire        i_full_duplex,    //! the link is full duplex
   //! an AECP REBOOT (#787, docs/design/REBOOT_RESET.md): 1 holds the PHY in reset, from when the saved state is
-  //! written and the last frame has left, until the FPGA has loaded itself again through the ICAP port below
+  //! written and the last frame has left, or their time is up, until the FPGA has loaded itself again
   output wire        o_reboot_phy_hold,
   output wire        o_icap_csib,      //! ICAPE2 CSIB, active low
   output wire [31:0] o_icap_i,         //! ICAPE2 I, bits of each byte reversed
   //! in no clock of this module: flips at the last octet of each frame that the MAC gives the PHY. Without a
-  //! MAC tie it to 0; a REBOOT then waits its full time
+  //! MAC tie it to 0; after the first frame a REBOOT then waits its full time
   input  wire        i_ethtxend_tgl,
   //! with CTRL_SPLIT_P = 1: the firmware asks for the REBOOT, a level until the FPGA loads itself again.
   //! Otherwise the protocol processor asks and this input is not read; tie it to 0
@@ -367,9 +367,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   output wire        o_mmcm_ps_incdec,
   input  wire        i_mmcm_ps_done,
   // --- the control protocols in firmware, CTRL_SPLIT_P = 1 (#665) ------------------------------
-  // KL_mbx_cdc brings every signal from the mailbox's clock into this one. "Contract" is
+  // KL_mbx_cdc takes every signal between the mailbox's clock and this one, in both directions. "Contract" is
   // sw/mailbox/mailbox.yaml, explained in docs/design/MAILBOX_SPLIT.md. A bus for sources or sinks has
-  // CTRL_ENTRIES_P places, and this build reads the first of them.
+  // CTRL_ENTRIES_P places; the first ACMP_SRC_C or ACMP_SINKS_C are used.
   //! received control frames, one octet a beat, without the FCS; held until i_ctl_rx_ready
   output wire        o_ctl_rx_valid,
   output wire [7:0]  o_ctl_rx_data,

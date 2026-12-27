@@ -4,14 +4,14 @@
  */
 
 /*
- * KL_aaf_rx_depacketizer: gives the samples of every accepted AAF PDU to the render path.
+ * KL_aaf_rx_depacketizer: gives out the samples of the AAF PDUs that a Stream Input accepted.
  *
  * It watches the receive stream and never holds it. A frame is stored whole; when the monitor has its
- * verdicts, the payload is read out once for each Stream Input that accepted the PDU, so an input
- * gets just the PDUs that its FRAMES_RX counts.
+ * verdicts, the payload is read out once for each Stream Input in pdu_done_mask_i. The datapath leaves
+ * a stopped input out of it: its FRAMES_RX counts the PDU, but it gets no samples.
  *
  * Verdict: this module judges no PDU. KL_avtp_rx_monitor_ctx pulses pdu_enq_p_i when it has queued the
- * PDU of a frame, and later pdu_done_p_i with the inputs that accepted it (#948).
+ * PDU of a frame, and later pdu_done_p_i when it has judged it (#948).
  *
  * Drop: a frame whose PDU was not queued is forgotten at its last beat. A frame that finds the store
  * full, or that ends before its payload does, is lost whole and counted in drops_o.
@@ -49,7 +49,7 @@ module KL_aaf_rx_depacketizer #(
   input  wire         pdu_enq_p_i,        //! pulse, three cycles after a frame's eighth beat:
                                           //! its PDU is in the monitor's queue
   input  wire         pdu_done_p_i,       //! pulse: the oldest queued PDU has all its verdicts
-  input  wire [N_STREAMS_P-1:0] pdu_done_mask_i, //! the inputs that accepted it
+  input  wire [N_STREAMS_P-1:0] pdu_done_mask_i, //! the inputs that get its payload
 
   //! --- the samples ----------------------------------------------------------
   output logic [63:0] m_axis_tdata,
@@ -290,14 +290,14 @@ module KL_aaf_rx_depacketizer #(
   // The queue of verdicts                                                //
   // ------------------------------------------------------------------ //
   //! One entry for each pdu_enq_p_i, in that order. It is done when both are known: whether the store kept
-  //! the frame, and who accepted the PDU. The monitor has at most three PDUs without a verdict, and
+  //! the frame, and who gets its samples. The monitor has at most three PDUs without a verdict, and
   //! one more entry can wait a cycle to leave, so four are enough.
   localparam int RQ_LOG2_C = 2;
   logic [RQ_LOG2_C:0]       rq_ap_r, rq_vp_r, rq_rp_r;   //! next to take, to get its mask, to leave
   logic [(1 << RQ_LOG2_C)-1:0] rq_res_r;                 //! the store has decided
   logic [(1 << RQ_LOG2_C)-1:0] rq_com_r;                 //! ...the frame was kept
   logic [(1 << RQ_LOG2_C)-1:0] rq_drp_r;                 //! ...the frame was lost
-  logic [N_STREAMS_P-1:0]   rq_msk_r [1 << RQ_LOG2_C];   //! the inputs that accepted the PDU
+  logic [N_STREAMS_P-1:0]   rq_msk_r [1 << RQ_LOG2_C];   //! the inputs that get the samples
   logic [RQ_LOG2_C:0]       te_r;                        //! the entry of the last pulse
   wire [RQ_LOG2_C-1:0]      rq_a_w = rq_ap_r[RQ_LOG2_C-1:0];
   wire [RQ_LOG2_C-1:0]      rq_h_w = rq_rp_r[RQ_LOG2_C-1:0];
@@ -412,7 +412,7 @@ module KL_aaf_rx_depacketizer #(
   assign m_axis_tlast  = emit_w && last_beat_w;
 
   // ------------------------------------------------------------------ //
-  // One pass for each input that accepted the frame, the lowest first    //
+  // One pass for each input that gets the samples, the lowest first      //
   // ------------------------------------------------------------------ //
   logic                   pass_r;     //! the frame's inputs are taken from the queue
   logic [N_STREAMS_P-1:0] rmask_r;    //! the inputs still to serve, this one included
@@ -519,7 +519,7 @@ module KL_aaf_rx_depacketizer #(
         R_HDR_S : begin
           if (pop_w) begin
             rbeat_r <= (rbeat_r == 3'd7) ? 3'd7 : rbeat_r + 3'd1;
-            //! no input accepted it
+            //! no input gets it
             if (first_w && (sq_head_w == '0)) rstate_r <= R_FLUSH_S;
             if (rbeat_r == 3'd1)
               vlan_r <= (fbyte(ff_data, 3'd4) == 8'h81) &&
