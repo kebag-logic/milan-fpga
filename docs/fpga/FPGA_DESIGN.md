@@ -216,8 +216,8 @@ class A lane first, `gptp_ctl` puts gPTP before the control lane, and `ctl_tx`
 puts the processor's stream (MRP and ATDECC) before MAAP. AAF and CRF are both
 class A; `crf_dp` puts CRF first, which costs an AAF PDU at most one 60-octet
 CRF frame (CRF sends one per 2 ms). The bound the lower lanes keep under the
-maximum admitted class A load (75% of the port) is stated beside the talker
-terms in `milan_datapath.sv`, with its terms. A gPTP frame is eligible once its
+maximum admitted class A load (75% of the port) is derived below, in "How long
+a gPTP or control frame waits". A gPTP frame is eligible once its
 first beat is valid at `gptp_ctl`, a control frame once it is through the
 control lane's frame FIFO and the IFG gasket, and either is served when the MAC
 takes that beat. The frame FIFO (#1115, 256 beats, one RAMB36) stores each
@@ -257,6 +257,37 @@ back-to-back processor run, which a continuous processor stream can stretch
 enforces the admission, so class A past a slower link's rate starves both. MRP
 ranks above ATDECC only between these merges; inside the processor and the
 split mailbox their own order applies (#1109, #1111).
+
+#### How long a gPTP or control frame waits
+
+A frame waits at most W, the smallest solution of
+
+    gPTP     W = S + D + (floor(W / T) + 1) x 0.75 T
+    control  W = S + D + G + (floor(W / T) + 1) x 0.75 T
+
+| Term | What it is | Its size |
+|---|---|---|
+| T | the class A interval | 125 us |
+| 0.75 T | the class A line time that the builder admits in any span of T (IEEE 802.1Q-2022 34.3.1, `bandwidth_limit_pct`); the floor term counts the spans that a wait meets | 93.75 us |
+| D | the one lower frame that the gate lets ahead | the line time of a maximum frame (1,542 octets with preamble and gap), its fill of 190 cycles, and the gate's opening after its last octet: 4 cycles to see the frame end, 30 to fill the largest class A frame into an empty MAC, and the grant |
+| G | the gPTP frames that a control frame lets past | six frames of at most 90 octets, each with its line time, fill and opening |
+| S | the class A still queued from earlier intervals when the wait starts | C - 0.75 T, where C is the smallest solution of C = (floor((C + D) / T) + 1) x 0.75 T |
+
+The six frames of G are what the plane sends in a span shorter than the 125 ms
+Sync interval: one Sync, one Follow_Up, one Announce, one Pdelay_Req, and the
+Pdelay_Resp with its Follow_Up for the one Pdelay_Req of the peer. Each further
+Pdelay_Req of the peer in that span adds two frames.
+
+S is 0 at 1 Gb/s. At 100 Mb/s a maximum frame takes longer than the quarter of
+T that class A leaves free, and S is the admission of four intervals. Rounded
+up, the bounds are:
+
+| Frame | 1 Gb/s | 100 Mb/s |
+|---|---|---|
+| gPTP | 111 us | 2,097 us |
+| control | 122 us | 2,345 us |
+
+#### After a reset, and against the requirements
 
 The bound after a reset depends on its length. After a recovery whose
 crossing reset is still asserted 2^18 clocks after the tear, which every

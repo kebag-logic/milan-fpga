@@ -8,9 +8,9 @@
  * control lane passes the product's frame FIFO (KL_ctl_tx_fifo, #1115) and
  * IFG gasket, gptp_ctl_mux puts gPTP above the control lane and adp_tx_mux
  * puts class A above both, its lower lane behind the product's lower-frame
- * gate (KL_mac_tx_gate, #1118). The terms and the bounds are the ones
- * milan_datapath states beside the talker terms; the watchdog windows and
- * margins are the ones it states at A_TXARB_DIAG.
+ * gate (KL_mac_tx_gate, #1118). docs/fpga/FPGA_DESIGN.md, "How long a gPTP
+ * or control frame waits", states the terms and the bounds; milan_datapath
+ * states the watchdog windows and margins at A_TXARB_DIAG.
  *
  * Time is 50 MHz datapath cycles; T, the class A interval, is 125 us. One
  * model is built for each shipping image's MAC figures (the AX7101's and the
