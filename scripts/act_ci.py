@@ -1440,6 +1440,7 @@ def stage_pinned_act_binary(path: str, directory: pathlib.Path, expected: str | 
     The copy is the only act executable the run starts. Hashing `path` and
     starting `path` later would run whatever sits there at spawn time, so an
     install by rename between the check and a spawn would run unverified bytes.
+    The line it prints puts the build into the run's log, whose digest is signed.
     `directory` lies in the run directory, which is removed when the run ends.
     """
     try:
@@ -1459,6 +1460,7 @@ def stage_pinned_act_binary(path: str, directory: pathlib.Path, expected: str | 
             os.fsync(target.fileno())
     except OSError as exc:
         raise Refusal(f"cannot write the private act copy {copy}: {exc}") from exc
+    print(f"act-ci: act build {REQUIRED_ACT_BUILD}, SHA-256 {hashlib.sha256(content).hexdigest()}", flush=True)
     return str(copy)
 
 
@@ -12832,7 +12834,11 @@ def selftest_private_act_copy(tally: SelftestTally, root: pathlib.Path, forged: 
     tally.refused("staging other bytes is refused",
                   lambda: stage_pinned_act_binary(str(forged), root / "refused-bin"))
     check("a refused staging creates no private directory", not (root / "refused-bin").exists())
-    copy = pathlib.Path(stage_pinned_act_binary(str(installed), root / "verified-bin", digest))
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        copy = pathlib.Path(stage_pinned_act_binary(str(installed), root / "verified-bin", digest))
+    check("the run's log names the act build and the SHA-256 of the bytes it runs",
+          said.getvalue() == f"act-ci: act build {REQUIRED_ACT_BUILD}, SHA-256 {digest}\n")
     directory_info, copy_info = copy.parent.lstat(), copy.lstat()
     check("the private act directory is 0700 and owned by the runner",
           stat.S_IMODE(directory_info.st_mode) == 0o700 and directory_info.st_uid == os.getuid())

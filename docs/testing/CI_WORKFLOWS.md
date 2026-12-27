@@ -2521,17 +2521,17 @@ a container exists; `--dry-run` prints the plan and clones nothing. Every `act`
 invocation then carries `--action-offline-mode`, so sibling jobs read the
 populated directory and never fetch. Each job still checks out the pinned ref
 in place, a forced checkout and hard reset of the populated clone, which leaves
-the action's files as they are. Without this, `act` clones and checks out an action from whichever sibling job reaches it first while the
-others copy the same directory into their containers; a copy taken
-mid-checkout sees the default branch's file set or a torn bundle, which is how
-`rtl-fast` lost `yosys-elaboration` to an `lstat` of `jest.config.ts` under
-`actions-cache@v4` and to an `__dirname` error from a truncated
-`dist/restore/index.js`. The offline self-test pins the collector, the
-directory naming, the clone environment, the resolve order, the refusal on a
-failed clone, the offline flag, and that the population precedes the Docker
-boundary and the first `act` launch; the all-workflow ready run is the live
-negative control, reproducing either symptom without the population and the
-flag and neither with them.
+the action's files as they are. Without this, `act` clones and checks out an
+action from whichever sibling job reaches it first while the others copy the
+same directory into their containers; a copy taken mid-checkout sees the
+default branch's file set or a torn bundle, which is how `rtl-fast` lost
+`yosys-elaboration` to an `lstat` of `jest.config.ts` under `actions-cache@v4`
+and to an `__dirname` error from a truncated `dist/restore/index.js`. The
+offline self-test pins the collector, the directory naming, the clone
+environment, the resolve order, the refusal on a failed clone, the offline
+flag, and that the population precedes the Docker boundary and the first `act`
+launch; the all-workflow ready run is the live negative control, reproducing
+either symptom without the population and the flag and neither with them.
 
 Every host-side command routed through the runner's capture boundary, including
 Git metadata, fetch, checkout, and submodule commands, runs in a distinct
@@ -2707,11 +2707,15 @@ Copies share act's checkout lock as readers: several run at once, and none runs 
 In the control, eight jobs check out and copy one action at once, 25 times over, through act's own checkout, directory walk and tar writer.
 A second control requires that a step leaves the action's files untouched.
 
+No CI job builds act or runs these controls.
+So a change under `ci/act/` needs a new build by hand, the new pin, and the recipe's receipt in its pull request.
+
 The recipe builds act with `CGO_ENABLED=0`, so the static executable does not depend on the host's C toolchain.
 Its receipt records the Go toolchain version, and two clean builds are byte-identical.
 `REQUIRED_ACT_SHA256` in `scripts/act_ci.py` pins that executable's SHA-256, and is the only place the digest is written.
 The runner reads the act executable once, before it first invokes it, and refuses bytes with any other digest.
 The version text alone proves nothing, because any build can print it.
+The runner prints the build's name and that digest, so the run's log says which act it ran.
 The runner writes the verified bytes to `act-bin/act` in the run directory: a fresh 0700 directory it owns, and a 0500 file.
 The version probe and every act invocation of the run start only that copy, by absolute path.
 So replacing the operator's executable during a run cannot change which bytes run.
