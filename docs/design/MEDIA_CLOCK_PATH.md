@@ -128,7 +128,7 @@ A repair keeps the order of XAPP888: let the phase steps under way end, hold the
 - **Only the divider's fields change** (#1192). The other bits go back as they were read. One of them is MX, at 01 for the fine phase shift. With 00 the registers verify, but the audio clock no longer follows the phase steps. XAPP888 v1.8 asks for 00 during a reconfiguration. Keeping 01 is an exception, tested on a Zynq-7020.
 - **A repair that has begun is finished**, also when the source is deselected (#1198). A deselection during a check or a repair waits for its end, then the state goes to IDLE. No repair begins after it. A reset of the datapath still cuts a repair.
 - **The lock after a repair has a limit** of 2^17 cycles of `clk_i`, then the state is FAULT. After a deselection it goes on to IDLE, so read bit 5 of `MCSRV_STAT`, locked, as well.
-- **Each register access has a limit** of 1,024 cycles of `clk_i` (#1227), then the state is FAULT as well. FAULT releases the MMCM's reset, so the audio clock runs again.
+- **Each register access has a limit** of 1,024 cycles of `clk_i` (#1227), then the state is FAULT as well. FAULT releases the MMCM's reset, so the audio clock runs again. This FAULT stays until a reset of the datapath, also without a source: the access is still open in the MMCM, and its late answer would pass for the answer of the next one. A write that was given up may still take effect later, outside the MMCM's reset.
 
 **The builder passes the division.** The parameter goes from the builder through `AUDIO_MMCM_DIV_P` of `milan_datapath` to the servo: 43 by default, 44 for the other plan. The servo derives both register values and its gain from it (#1192).
 

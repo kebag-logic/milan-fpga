@@ -52,9 +52,9 @@ hdl/ieee1722/crf/KL_aaf_clock_meter.sv  block=meter_engine  lines=187
 hdl/ieee1722/crf/KL_crf_rx.sv  block=engine  lines=188
 hdl/ieee1722/crf/KL_crf_tx.sv  unnamed_blocks=1
 hdl/ieee1722/crf/KL_media_domain_event.sv  module=KL_media_domain_event  banner=62
-hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1025  # a limit on each wait for the MMCM's DRP answer (#1227)
+hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1030  # a limit on each wait for the MMCM's DRP answer (#1227)
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=ps_runner  depth=5
-hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=344 depth=6  # the one limit of the three DRP waits and the relock (#1227)
+hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # the one limit of the three DRP waits and the relock (#1227)
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  module=KL_maap  banner=74
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
