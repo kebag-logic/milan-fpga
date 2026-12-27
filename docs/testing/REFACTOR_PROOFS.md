@@ -21,6 +21,7 @@ The formal proof that a move left the parent the same circuit is in [MOVE_PROOF.
   - [Yosys cells of a move](#yosys-cells-of-a-move) -- Touched modules by count within 0.1 % of the whole, untouched ones equal before mapping.
   - [Size limits](#size-limits) -- How long a file, a block and a banner may be, and how today's breaks shrink.
   - [Readable modules](#readable-modules) -- What a new developer must hold in mind: names, blocks and comments, and the check that a change of comments touched nothing else.
+  - [A new name for a signal](#a-new-name-for-a-signal) -- The map of a rename, what the check compares, and what it refuses.
   - [Tools for levels E2 and E3](#tools-for-levels-e2-and-e3) -- The formal tools for memories and rewritten blocks, and their pins.
 - **[How to use it on a move](#how-to-use-it-on-a-move)** -- The commands of one move, from the record to the comparison of counts.
 - **[How to modify](#how-to-modify)** -- Where each limit, table and pin lives, and when a change takes effect.
@@ -148,7 +149,7 @@ The measure is what a new developer must hold in mind to change a module safely.
 - **Blocks** hold one idea each, and the name of the block says which.
 - **Comments** say what the code cannot.
 
-Each of the three is its own change, so that each has one proof: a change of comments has the check below, and a renamed signal or a divided block has its own pull request with the equivalence proof.
+Each of the three is its own change, so that each has one proof: a change of comments has the check below, and a renamed signal or a divided block has its own pull request: a rename with [its check](#a-new-name-for-a-signal), a division with the move proof.
 
 **What stays.** A comment stays only if the reader needs it and the code cannot say it: the contract of the module, a reason that is not obvious, a clause of a standard, a unit or a limit, a hazard at a clock crossing or a reset, a tool pragma and why it is there.
 An issue number or a requirement ID stays where it backs such a comment, in short form: `(#645)`. No comment exists only to carry a number.
@@ -180,6 +181,29 @@ The check does not know who looks for a comment. Run the commands of `docs.yml`,
 
 A lane beside an issue number (`#640, lane M7`), a review round, the ID of a reviewer's finding or of a comment say who did the work, not what the code does (#746).
 `scripts/hdl_size_ratchet.py --base REV` refuses a comment line under `hdl/` that holds one and that REV does not have, so CI does too. A line that is reworded loses its label then. `scripts/comment_labels.py` holds the forms: only those that no hardware has, so `byte lane B0 of` and `round 8 bits` pass. A lane counts only with its issue number, also when the line ends between the two. Other forms are for the reviewer to see.
+
+### A new name for a signal
+
+`scripts/signal_rename.py --base REV --map FILE` shows that a change only gave inner signals of one module new names, everywhere they are used.
+The map is a small file, committed with the pull request:
+
+```text
+module KL_nvm_backend
+wc_hit_w    word_cached_w
+elsewhere   tb/verilator/other/sim.cpp  wc_hit_w    # that one is another module's
+```
+
+Here `if (wc_hit_w)` becomes `if (word_cached_w)`, and a bench that reads `u_nvm__DOT__wc_hit_w` changes in the same pull request.
+
+- **The text decides.** The old text with the new names must equal the new text, word by word, with comments and white space apart. So a line may be aligned again, and nothing else may change.
+- **The right side is renamed.** In `.cnt_r (cnt_r)` the left name is the port of the instance and stays.
+- **The module declares the old name itself,** as a net, a variable, a local constant, a type or a function. A port, a parameter of the parameter list, a block, an instance, another module, a package, a compiler switch and an attribute are refused. A `parameter` in the body of a module without a parameter list is not refused, so check that by hand.
+- **The new name must be free.** It is refused when it is a keyword or a macro, stands in the module's file, or is visible from an include file, a package or a module around it.
+- **What text cannot judge is refused:** a module with an `` `include `` inside, and an old name in the arguments or the body of a macro, in `.cnt_r` without parentheses, or beside `.*`. An old name in a string is printed for a person to judge.
+- **The users follow.** A tracked file that names the module or its instance may not hold an old name: a bench, a probe file, a constraint, a planted defect, a page. In another HDL file a path into the module counts, also through an index such as `g_own[3]`, and what a `bind` on the module reads. Where the name is another module's, an `elsewhere` row says so.
+- **Not every user is seen.** Seen are a whole word, the end of a `__DOT__` path and a register's cell `cnt_r_reg`. Not seen are `__PVT__cnt_r`, a pattern such as `cnt_*`, the other cells Vivado names (`cnt_r_reg_rep`, `cnt_r_reg_0_7_0_5`, `cnt_r_i_1`), a name built from parts, and a file that names neither the module nor its instance. Pages under `docs/history/` are not read, and a macro defined outside `hdl/` is not seen. The author and the reviewer search the tree for those, the constraints first, because Vivado only warns about a line that matches nothing.
+
+The check reads text only. Run lint, the elaboration of both control placements and `compare_cells.py` once for the same change.
 
 ### Tools for levels E2 and E3
 
@@ -254,8 +278,8 @@ The kit's risk is a tool that passes when it should not. Each self-test plants t
 python3 scripts/proof_selftest.py --require-tools
 ```
 
-That command runs all seven self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
-CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pull request that uses the kit runs the command locally, and its review checks the output.
+That command runs all eight self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
+CI runs one of the eight, that of `hdl_size_ratchet.py`. For the other seven, a pull request that uses the kit runs the command locally, and its review checks the output.
 
 | Tool | Planted defects it must refuse |
 |---|---|
@@ -266,5 +290,6 @@ CI runs one of the seven, that of `hdl_size_ratchet.py`. For the other six, a pu
 | `compare_cells.py` | beside a move: another cell, width, connection, numbered port, string, attribute or parameter hash in a module `--moved` does not name; a port named like a numbered call, also a signed one; a second instance of one; two names tied by a number or a source place that no longer are; a new module left unnamed; one cell over 0.1 %, up and down; the same changes with the cells in another order, and on a real module a wire from another cell, an inverted comparison and another constant; exchanged loads, start values and types of two children; a leftover wire less; two rings of cells that became one, of one kind of cell and of two; a tie the tool cannot resolve; a process; a declared name that looks like a renamed one; a file with the tool's own mark; a string parameter named like a memory's name; another sv2v; a cut or repeated file, also one cut between two modules; a workflow that pins no sv2v; a run that failed |
 | `hdl_size_ratchet.py` | each limit plus one; a block grown at a constant count of breaks; an allowance passed to another block; a stale budget after a shrink; a block named `stale_flag` that grew, through the writer; an invalid `--base`; a block named `line_count`; an unclosed block; a malformed or repeated budget line; a workflow label that is new, that replaces another or that stands in a new file |
 | `comment_change.py` | a digit of the code; a line of code put into a comment; two words joined where a comment stood; a string or an escaped name that holds `//`; a comment line put into a `` `define ``, or its backslash lost; a pragma, a waiver or a licence line removed, changed, moved, written with a capital letter or added; a changed file with a name beyond ASCII or the suffix `.vh`; a new or renamed file |
+| `signal_rename.py` | a digit changed beside the name; two operators joined; the instance's side of a connection renamed; a port, a parameter, a block, an instance, another module, a package, a compiler switch, an attribute; an `` `include `` inside the module; a name in a macro's arguments or body, in `.name` or beside `.*`; a new name that is a keyword, a macro, or taken in the module, a package or the parent; an old name left in a comment, a bench, a `bind`, a constraint or another module's path; a map that is not one to one |
 
 Reverting the pull request that added the kit removes it completely.
