@@ -23,7 +23,8 @@
  *   capture       the firmware copies the image for flash: ARM, copy, ATTEST, write the flash, ACK. The ACK quotes
  *                 the number of the capture. From ARM until ATTEST the module holds back every WRITE and ERASE, but
  *                 for T_HOLD_MS_P at most.
- *   attested      no WRITE or ERASE reached the image between ARM and ATTEST, so the copy is whole
+ *   attested      no WRITE or ERASE was granted between ARM and ATTEST. One granted before the ARM may still be
+ *                 writing. Its record is open, so the firmware does not copy it
  *   load          at boot the firmware sets base, length and map tables, fills the image and strobes RELOAD. The
  *                 module accepts it only if no WRITE or ERASE reached the image since the last of these settings.
  *                 Without an accepted load no capture is taken.
@@ -129,9 +130,9 @@ module KL_nvm_backend #(
   localparam int unsigned REC_HDR_C = 8;     // header of a record, bytes
   localparam int unsigned NAME_BYTES_C = 64;    // one name, bytes
 
-  // First id of each kind of record (FASTCONNECT 4.2): CFG configuration index, SUID system unique id, RATE sampling
-  // rate, CLKS clock source, MCR media clock reference, BIND binding of an input, FMTI and FMTO stream format in and
-  // out, PTOF presentation time offset, MAPI and MAPO channel map in and out, NAME name
+  // First id of each kind of record (FASTCONNECT 4.2): CFG configuration index, SYS_UID system unique id, RATE
+  // sampling rate, CLK_SRC clock source, CLK_REF media clock reference, BIND binding of an input, FMT_IN and FMT_OUT
+  // stream format, PTIME_OFS presentation time offset, MAP_IN and MAP_OUT channel map, NAME name
   localparam int unsigned ID_CFG_C       = 'h00;
   localparam int unsigned ID_SYS_UID_C   = 'h01;
   localparam int unsigned ID_RATE_C      = 'h02;
@@ -633,6 +634,7 @@ module KL_nvm_backend #(
   assign op_len_w = (dev_op_i == OP_ERASE_C && dev_len_i == 16'd0)
                   ? 16'(rec_len_w) : dev_len_i;
   assign span_end_w = 32'(rec_base_w) + 32'(dev_offset_i) + 32'(op_len_w);
+  //! the only check of the record id: the processor's port makes none
   assign span_ok_w  = rec_allocated_w
                     && ({16'd0, dev_offset_i} + {16'd0, op_len_w} <= 32'(rec_len_w))
                     && (span_end_w <= img_len_r);
@@ -657,7 +659,9 @@ module KL_nvm_backend #(
   end
 
   //! The bound on a WRITE whose bytes stop (T_WSTARVE_MS_P). It counts only while the pump waits for a byte, so a slow
-  //! memory never ends a WRITE. The WRITE ends with an error and its record stays open
+  //! memory never ends a WRITE. The WRITE ends with an error and its record stays open.
+  //! There is no bound while the memory has the byte, on purpose: its late answer could reach the next operation. So
+  //! the module stays busy until the reset if the memory never answers
   localparam int unsigned STARVE_W_C = $clog2(T_WSTARVE_MS_P + 1);
   logic [STARVE_W_C-1:0] starve_left_ms_r;
   logic                  starving_w, starve_expired_w;
@@ -879,7 +883,8 @@ module KL_nvm_backend #(
   assign reload_ok_w = reload_w & load_clean_r & boot_load_open_r;
 
   //! The image is in use: an operation was granted while no clean load is under way. From then on the records may hold
-  //! new changes. A RELOAD would mark them all as saved, so none is accepted until the next reset
+  //! new changes. A RELOAD would mark them all as saved, so none is accepted until the next reset. A READ counts too:
+  //! the processor restores its state from this image, and a later load would put another one under it
   assign window_live_w = grant_w & img_configured_w & ~load_clean_r;
 
   always_ff @(posedge clk_i) begin
