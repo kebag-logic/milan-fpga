@@ -466,7 +466,7 @@ module cosim_top
   end
 `endif
 
-  //! TRANSCRIBED from hdl/milan/KL_pp_shadow.sv:890-907 and :1391-1392: a
+  //! TRANSCRIBED from hdl/milan/KL_pp_shadow.sv, walk_blind_r and restore_fail_o: a
   //! walk that ran with no validated image behind the face is a failed one
   logic restore_busy_q, walk_blind_r, img_valid_w;
   always_ff @(posedge clk_i or negedge rst_n) begin

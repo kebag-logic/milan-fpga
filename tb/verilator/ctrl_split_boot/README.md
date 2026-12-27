@@ -185,18 +185,21 @@ At this branch's head each boot reaches ready, at 26.370 ms (1x1, one interface)
 
 ## The platform image against the ledger
 
-[`plat_ledger.py`](plat_ledger.py) links the platform image at the ledger's four points, 1x1 and 8x8 each with one and two interfaces, and grades each against `ctrl_memory.LEDGERED` ([SPLIT_CONTROL_MEMORY.md section 5](../../../docs/design/SPLIT_CONTROL_MEMORY.md#5-fit)).
+[`plat_ledger.py`](plat_ledger.py) links six images, the platform's at the ledger's four points, 1x1 and 8x8 each with one and two interfaces, and the size fixture's at both 8x8 points (#1171), and grades each against `ctrl_memory.LEDGERED` ([SPLIT_CONTROL_MEMORY.md section 5](../../../docs/design/SPLIT_CONTROL_MEMORY.md#5-fit)).
 Each shape's `csr.csv` and flash map are its split SoC export's, from the CPU budget harness's `build.flash_map`, and the runtime archives are this simulation's.
-Each 8x8 image is linked with its own override, `--ledgered-point platform-8x8-two-interfaces` and `--ledgered-point platform-8x8-one-interface` (#923), and every 1x1 image with no override.
+Each 8x8 image is linked with its own override, the platform's `platform-8x8-two-interfaces` and `platform-8x8-one-interface` (#923) and the fixture's `8x8-two-interfaces` and `8x8-one-interface`, and every 1x1 image with no override.
+The fixture is linked against its shape's flash map, as the CPU budget harness links it, but without the harness's variant arms, which leave less room: 776 B of `rom` with one interface, and 936 B of `rom` and 224 B of `sram` with two.
 Each image is graded on four checks, each apart, so that one finding does not hide another:
 
-- `LINK`: `ctrl_plat_image.py` exits 0, and the image's plan with its point's override is accepted;
-- `KEY`: the image's `ctrl_plat` is the size `ctrl_memory_ledger.py` records for its point, and at the override's point the image carries every symbol of that override at its listed size;
+- `LINK`: the image's script, `ctrl_plat_image.py` or `ctrl_srp_image.py`, exits 0, and the image's plan with its point's override is accepted;
+- `KEY`: the platform image's `ctrl_plat` is the size `ctrl_memory_ledger.py` records for its point, and at an override's point the image carries every symbol of that override at its listed size;
 - `TILES`: the plan, read with no budget, is within its override's tiles, or the 56-RAMB36 budget;
-- `LEDGER`: every override of the platform's image is linked at a point.
+- `LEDGER`: every override is linked at a point.
+
+Each point also prints a `ROOM` line: the bytes `rom` and `sram` can grow before another granule, and the tiles left of its entry.
 
 A stale `ctrl_plat` key refused that image by its key for three rounds of #665, and hid that its plan had passed the tiles its override then held.
-So `--self-test` grades nine planted ledgers on the linked images, in its own process, and requires each to give exactly the findings it names: a stale key (`KEY`, `LINK`), a plan past its tiles (`TILES`, `LINK`), both at once (all three), a stale record in `ctrl_memory_ledger.py` (`KEY` at that point), the budget half a tile under the 1x1 two-interface plan (`TILES` there), the override not taken at the 8x8 image with two interfaces and at the one with one (`LINK`, `TILES`, `LEDGER`), and an override no point links, at a point's own `ctrl_plat` and at a size no image has (`LEDGER`).
+So `--self-test` grades ten planted ledgers on the linked images, in its own process, and requires each to give exactly the findings it names: a stale key (`KEY`, `LINK`), a plan past its tiles (`TILES`, `LINK`), both at once (all three), a stale record in `ctrl_memory_ledger.py` (`KEY` at that point), the budget half a tile under the 1x1 two-interface plan (`TILES` there), the override not taken at the 8x8 image with two interfaces and at the one with one (`LINK`, `TILES`, `LEDGER`), and an override no point links, at a point's own `ctrl_plat` and at a size no image has (`LEDGER`), and the fixture's two-interface plan past its tiles (`TILES`, `LINK` there).
 
 ```sh
 python3 tb/verilator/ctrl_split_boot/plat_ledger.py --build-dir /tmp/plat-ledger --self-test

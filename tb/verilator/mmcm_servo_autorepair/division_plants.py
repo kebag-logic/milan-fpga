@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Kebag Logic
+# SPDX-License-Identifier: CERN-OHL-W-2.0
+"""Plant defects in the servo's use of the audio clock's division (#1192); the harnesses must name each one.
+
+Every plant is one edit of a copy of KL_mmcm_drp_servo.sv, built with this directory's own recipe for one harness
+and one division. A build that fails is no kill: the harness must run and print the named check as failed.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
+import mutant_stage  # noqa: E402
+
+RTL = HERE / "../../../hdl/ieee1722/crf/KL_mmcm_drp_servo.sv"
+#: name, the harness and division that must refuse it, the servo's text, the planted text, the check that must fail
+PLANTS = (
+    ("words_of_43_on_44", "repair-44", "clkreg1_of(CLKOUT0_DIV_P)", "clkreg1_of(43)", "[AR2] no mismatch"),
+    ("edge_always_set", "repair-44", "1'(division % 2)", "1'b1", "[AR2] no mismatch"),
+    ("edge_never_set", "repair-43", "1'(division % 2)", "1'b0", "[AR2] no mismatch"),
+    ("odd_period_on_the_high_half", "repair-43", "6'(division / 2), 6'(division - division / 2)",
+     "6'(division - division / 2), 6'(division / 2)", "[AR1]   HIGH_TIME[11:6]"),
+    ("relock_not_awaited", "repair-44", "if (mmcm_locked_s_w) begin", "if (1'b1) begin",
+     "[AR1] never ACQUIRE before the relock"),
+    ("gain_of_43_on_44", "gain-44", "(56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000)", "(56 * TICK_CYC_P * 43 + 500_000)",
+     "[G1] steps per ns, rounded"),
+    ("gain_of_43_at_the_multiplier", "gain-44", "32'(u_cmd_r) * 32'(GAIN_NUM_P)", "32'(u_cmd_r) * 32'(59)",
+     "[G2] steps later in a tick"),
+    ("gain_rounded_down", "gain-44", "* CLKOUT0_DIV_P + 500_000)", "* CLKOUT0_DIV_P)", "[G1] steps per ns, rounded"),
+    ("no_lower_limit", "refusals", "CLKOUT0_DIV_P < 2 || ", "", "[R] division 1:"),
+    ("no_upper_limit", "refusals", " || CLKOUT0_DIV_P > 126", "", "[R] division 127:"),
+    ("no_gain_check", "refusals", "if (GAIN_NUM_P == 0)", "if (1'b0)", "[R] tick of 202:"),
+    ("no_tick_limit", "refusals", "+ 64'd500_000 > 64'hFFFF_FFFF)", "+ 64'd500_000 == 64'd0)",
+     "[R] tick of 1742885:"),
+)
+
+
+def survives(work: Path, plant: tuple[str, str, str, str, str]) -> str | None:
+    """Build and run one plant; the reason when the named check did not fail, None when it did."""
+    name, target, text, planted, check = plant
+    source = RTL.read_text()
+    if source.count(text) != 1:
+        return f"{name}: the servo has {source.count(text)} places to plant it, not 1"
+    rtl = work / name / "KL_mmcm_drp_servo.sv"
+    rtl.parent.mkdir()
+    rtl.write_text(source.replace(text, planted))
+    run = subprocess.run(
+        ["make", "--no-print-directory", target, f"SERVO_RTL={rtl}", f"OBJ={work / name / 'obj'}",
+         f"VERILATOR={os.environ.get('VERILATOR', 'verilator')}"],
+        cwd=HERE, capture_output=True, text=True, check=False)
+    if run.returncode and any("[FAIL]" in line and check in line for line in run.stdout.splitlines()):
+        return None
+    return f"{name}: no '[FAIL] {check}'\n{run.stdout[-1500:]}{run.stderr[-1500:]}"
+
+
+def main() -> int:
+    """Run every plant, a few at a time."""
+    with mutant_stage.directory("servo-division-plants-") as directory, ThreadPoolExecutor(3) as pool:
+        verdicts = list(pool.map(lambda plant: survives(Path(directory), plant), PLANTS))
+    for plant, reason in zip(PLANTS, verdicts):
+        print(f"[FAIL] {reason}" if reason else f"[PASS] {plant[0]}: named by '{plant[4]}'")
+    failures = sum(reason is not None for reason in verdicts)
+    print(f"== mmcm_servo_autorepair division plants: checks: {len(PLANTS)}   failures: {failures} ==")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

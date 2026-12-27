@@ -18,7 +18,7 @@ class TalkerStepHarness {
  public:
     int run() {
         check.echo_passes();
-        mm.regs[0x08] = 0x0595; mm.regs[0x09] = 0x0080;
+        mm.regs[0x08] = 0x0556; mm.regs[0x09] = 0x0080;
         dut->rst_n = 0; dut->sel_i = 1;
         dut->auto_repair_i = 0; dut->ps_invert_i = 0;
         dut->mmcm_locked_i = 1; run_ms(0.01); dut->rst_n = 1;

@@ -348,7 +348,8 @@ def tdm_model(plan: dict, summary: dict) -> dict:
         params = point.get("params", {})
         if point["top"] != "milan_datapath" or params.get("AUDIO_IF_RENDER_SLOTS_P") != 0:
             continue
-        if set(params) - {"AUDIO_IF_SLOTS_P", "AUDIO_IF_CLK_HZ_P", "AUDIO_IF_RENDER_SLOTS_P"} or point.get("shape"):
+        if set(params) - {"AUDIO_IF_SLOTS_P", "AUDIO_IF_CLK_HZ_P", "AUDIO_MMCM_DIV_P",
+                          "AUDIO_IF_RENDER_SLOTS_P"} or point.get("shape"):
             continue
         if point["name"] in summary and not refusals(summary, point["name"]):
             slots = params.get("AUDIO_IF_SLOTS_P", plan["tops"]["milan_datapath"]["params"]["AUDIO_IF_SLOTS_P"])

@@ -12,6 +12,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 import mutant_stage  # noqa: E402
 ROOT = HERE.parents[2]
+SHADOW = ROOT / "hdl/milan/KL_pp_shadow.sv"
+LIVE = """  assign aecp_live_wr_w = aecp_name_wr_w
+                        | amap_live_wr_i;"""
+LATE = """  assign aecp_live_wr_w = aecp_nvm_stb_w
+                        && ((aecp_nvm_mark_w == 8'd6)
+                            || (aecp_nvm_mark_w == 8'd7));"""
 
 
 def run_build(directory: Path, label: str,
@@ -36,14 +42,8 @@ def run_build(directory: Path, label: str,
 
 def main() -> None:
     """Require a passing clean build and both named mutant failures."""
-    source = ROOT / "hdl/milan/KL_pp_shadow.sv"
-    original = source.read_text()
-    live = """  assign aecp_live_wr_w = aecp_name_wr_w
-                        | amap_live_wr_i;"""
-    late = """  assign aecp_live_wr_w = aecp_nvm_stb_w
-                        && ((aecp_nvm_mark_w == 8'd6)
-                            || (aecp_nvm_mark_w == 8'd7));"""
-    if original.count(live) != 1:
+    original = SHADOW.read_text()
+    if original.count(LIVE) != 1:
         raise SystemExit("REFUSED: live-trigger mutation anchor changed")
     with mutant_stage.directory("pp-pending-") as temporary:
         directory = Path(temporary)
@@ -52,19 +52,19 @@ def main() -> None:
             raise SystemExit("FAIL: clean control did not pass")
         mutant = directory / "hdl/milan/KL_pp_shadow.sv"
         mutant.parent.mkdir(parents=True)
-        mutant.write_text(original.replace(live, late))
+        mutant.write_text(original.replace(LIVE, LATE))
         listing = subprocess.run(["make", "-s", "-C", "../milan_dp", "print-srcs"],
                                  cwd=HERE, check=True, capture_output=True, text=True)
         sources = [(HERE / path).resolve() for path in listing.stdout.split()]
-        if sources.count(source) != 1:
+        if sources.count(SHADOW) != 1:
             raise SystemExit("REFUSED: expected exactly one shipping shadow")
-        sources = [mutant if path == source else path for path in sources]
+        sources = [mutant if path == SHADOW else path for path in sources]
         rc, text = run_build(directory, "late-mark", sources)
         required = ("[FAIL] K10 no_durable_claim_over_unsaved",
                     "[FAIL] K12 no_durable_claim_over_unsaved")
         if rc == 0 or "RESULT: FAIL" not in text or not all(s in text for s in required):
             raise SystemExit("FAIL: late-mark mutant missed a named K10/K12 failure")
-        if source.read_text() != original:
+        if SHADOW.read_text() != original:
             raise SystemExit("FAIL: shipping source changed during mutation")
         print("PASS: late-mark mutant killed by K10 and K12; clean control passes")
 

@@ -287,7 +287,7 @@ class PhcStepHarness {
     //! Reset, select CRF against the talker and run until LOCKED, then two more
     //! committed windows so the integrator is settled.
     void bring_up_and_lock() {
-        mm.regs[0x08] = 0x0595;
+        mm.regs[0x08] = 0x0556;
         mm.regs[0x09] = 0x0080;
         dut->rst_n = 0;
         dut->sel_i = 0;

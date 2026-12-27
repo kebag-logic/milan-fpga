@@ -122,6 +122,7 @@ module media_phase_wrap #(
   KL_mmcm_drp_servo #(
     .CLK_FREQ_HZ_P (CLK_FREQ_HZ_P),
     .TICK_CYC_P    (TICK_CYC_C),
+    .GAIN_NUM_P    (59),
     .RELOCK_TOUT_P (20_000)
   ) servo (
     .clk_i (clk_i), .rst_n (rst_n), .clk_audio_i (clk_audio_i),

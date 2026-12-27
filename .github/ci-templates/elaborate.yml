@@ -119,9 +119,11 @@ jobs:
       # test_builder.py also runs the Vivado datapath-manifest recogniser, whose
       # shipping inventory resolves five leaves from verilog-axis. Without all
       # three submodules this job fails before the live SoC elaboration.
+      # lwSRP and tsn-c-stack are the control firmware's own, which
+      # test_ctrl_ledger links (#1171).
       - name: Fetch the source dependencies the elaboration reads
         if: ${{ steps.scope.outputs.rtl == 'true' }}
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP third_party/tsn-c-stack
 
       # dp_srcs.py refuses to answer without a front end (no model may stand
       # in for sv2v), and the builder runs its self-test unconditionally, so
@@ -352,6 +354,12 @@ jobs:
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
+
+      # The C library and compiler helpers test_ctrl_ledger links the control
+      # firmware with (#1171). Only the LiteX workers carry this step.
+      - name: Install the control firmware's runtime packages
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
 
       # The standalone LiteX simulations, under their one owned aggregate
       # (#297): a pinned inventory reconciled against sw/litex/ in both
