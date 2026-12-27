@@ -12943,8 +12943,7 @@ def test_baremetal_profile_contract() -> None:
         "commented A_ID address decoy")
     identity_default_comment_decoy = replace_once(
         csr_source,
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "      // A_ID[10:0]: csr_default = 32'h4D49_4C4E; "
         "inactive decoy\n"
         "      A_ID[0 +: 11]:      csr_default = 32'hDEAD_BEEF;",
@@ -12975,8 +12974,7 @@ def test_baremetal_profile_contract() -> None:
         csr_source,
         "    csr_default = 32'h0;\n"
         "    unique case (a)\n"
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "    csr_default = 32'h0;\n"
         "    if (1'b0)\n"
         "      case (a)\n"
@@ -21602,6 +21600,59 @@ def test_lwsrp_class_constants_match_rtl() -> None:
           "from, and no hdl/ieee8021q/srp tree was recreated")
 
 
+#: The code of KL_aaf_packetizer that fixes the length of a frame, each with one number in it
+_FRAME_CODE = {
+    "samples": r"localparam int unsigned SAMPLES_PER_FRAME_C = (\d+);",
+    "channels": r"localparam int unsigned MAX_CHANS_C = (\d+);",
+    "extra_beats": r"wire \[4:0\] ebeats_w = np_w \+ 5'd(\d+);",
+    "last_beat": r"localparam int unsigned\s+LAST_KEEP_C\s*= (\d+);",
+    "first_sample": r"fb\[(\d+)\+j\*8\+0\]=buf_l_r\[j\]\[23:16\];",
+    "last_sample": r"fb\[(\d+)\+j\*8\+7\]=8'h00;",
+}
+
+
+def _aaf_frame_octets(text: str) -> dict[int, int]:
+    """{channels: octets of a frame} as the packetizer's code sends it; its comments are not read.
+
+    A frame has np_w pairs of 8 octets each, so it is np_w + extra_beats beats long, with last_beat octets in the last
+    one. The samples must end where the frame ends."""
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
+    n = {name: _sv_int(code, pat, f"packetizer, {name}") for name, pat in _FRAME_CODE.items()}
+    assert n["first_sample"] == n["last_sample"], "KL_aaf_packetizer: a pair's octets start at two places"
+    octets = {}
+    for channels in range(2, n["channels"] + 1, 2):
+        pairs = n["samples"] * channels // 2
+        octets[channels] = 8 * (pairs + n["extra_beats"] - 1) + n["last_beat"]
+        assert octets[channels] == n["first_sample"] + 8 * pairs, \
+            f"KL_aaf_packetizer, {channels} channels: the samples do not end with the frame"
+    return octets
+
+
+def _check_aaf_frame(text: str) -> None:
+    """The packetizer sends the frame that the builder reserves for, at every number of channels it can send."""
+    for channels, octets in _aaf_frame_octets(text).items():
+        reserved = eb.srp_frame_geometry(channels, 48000, 8000)["l2_frame_bytes"]
+        assert octets == reserved, \
+            f"KL_aaf_packetizer sends {octets} octets with {channels} channels, the builder reserves {reserved}"
+
+
+def _aaf_frame_controls(text: str) -> int:
+    """Planted lengths that _check_aaf_frame must refuse; the last keeps the right number in a comment only."""
+    beats, header = "ebeats_w = np_w + 5'd6;", "fb[42+j*8+"
+    apart = "samples do not end with the frame"
+    longer = text.replace(header, "fb[50+j*8+").replace(beats, "ebeats_w = np_w + 5'd7;")
+    cases = (("a beat too many", beats, "ebeats_w = np_w + 5'd7;", apart),
+             ("four octets in the last beat", "LAST_KEEP_C   = 2;", "LAST_KEEP_C   = 4;", apart),
+             ("samples that start late", header, "fb[46+j*8+", apart),
+             ("seven samples", "SAMPLES_PER_FRAME_C = 6;", "SAMPLES_PER_FRAME_C = 7;", "the builder reserves"),
+             ("the right number in a comment", beats, "ebeats_w = np_w + 5'd7; // " + beats, apart))
+    for label, old, new, reason in cases:
+        assert old in text, f"gate 18c control {label}: nothing to plant in"
+        _expect_red(label, lambda new=text.replace(old, new): _check_aaf_frame(new), reason, gate="gate 18c")
+    _expect_red("a header of 50 octets", lambda: _check_aaf_frame(longer), "the builder reserves", gate="gate 18c")
+    return len(cases) + 1
+
+
 def _lwsrp_rtl_anchors():
     """Gate 18c's RTL half: the frame geometry against KL_aaf_packetizer
     and the datapath's surviving SRP row-map localparams.  Returns the
@@ -21610,10 +21661,10 @@ def _lwsrp_rtl_anchors():
     spf = _sv_int(pk, r"SAMPLES_PER_FRAME_C\s*=\s*(\d+);", "packetizer")
     geo = eb.srp_frame_geometry(2, 48000, 8000)
     assert geo["samples_per_frame"] == spf
-    # the packetizer's own documented identity: frame = 42 + 24*C bytes, and
-    # C = 2 is the golden 90-byte shape its byte-compare gate pins
-    assert "42 + 24*C bytes" in pk and "90-byte shape" in pk, \
-        "KL_aaf_packetizer no longer states the 42 + 24*C frame identity"
+    _check_aaf_frame(pk)
+    planted = _aaf_frame_controls(pk)
+    print("  [gate 18c] KL_aaf_packetizer's code sends the frame that the builder reserves for, at every number of "
+          f"channels; {planted}/{planted} planted lengths refused")
     for c in range(1, 33):
         g = eb.srp_frame_geometry(c, 48000, 8000)
         assert g["l2_frame_bytes"] == 42 + 24 * c, f"C={c}: {g}"
@@ -23521,6 +23572,9 @@ logging.disable(logging.CRITICAL)
 sys.path.insert(0, os.path.dirname(soc_path))
 
 
+audio_mmcm = {}     # the p_* of _CRG's Instance named mmcm_audio, which is made before the datapath
+
+
 class _Reached(Exception):
     """Carries the parameters Instance("milan_datapath", ...) was given."""
 
@@ -23539,6 +23593,8 @@ _real_instance = mod.Instance
 def _spy(*args, **kwargs):
     if args and args[0] == "milan_datapath":
         raise _Reached({k: v for k, v in kwargs.items() if k.startswith("p_")})
+    if kwargs.get("name") == "mmcm_audio":
+        audio_mmcm.update((k, v) for k, v in kwargs.items() if k.startswith("p_"))
     return _real_instance(*args, **kwargs)
 
 
@@ -23550,7 +23606,7 @@ try:
         mod.main()
     out = {"error": 'no Instance("milan_datapath") was constructed'}
 except _Reached as reached:
-    out = {"params": reached.params}
+    out = {"params": reached.params, "audio_mmcm": audio_mmcm}
 except BaseException as exc:            # reported to the gate, not raised
     # The captured output goes WITH the error, because LiteX reports through
     # a logger rather than through the exception: SoCError carries an empty
@@ -24163,17 +24219,17 @@ def test_optional_block_instance_gate_bites() -> None:
 CLOCK_PLAN_CASES = (
     ("clock plan declared default", [],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
     ("clock plan 96 kHz", ["--audio-fs-hz", "96000"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 49_152_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 49_152_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 16-bclk slots", ["--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 12_288_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 12_288_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 96 kHz in 16-bclk slots",
      ["--audio-fs-hz", "96000", "--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
 )
 
 
@@ -24197,6 +24253,18 @@ def _clock_plan_runs():
     return cfg, runs, {label: want for label, _e, want in CLOCK_PLAN_CASES}
 
 
+def _audio_division_faults(label, row):
+    """The audio MMCM's own CLKOUT0 division when it is not the one its servo expects, as text in a list.
+
+    The servo expects the datapath's AUDIO_MMCM_DIV_P: the keyword the SoC passes, or the RTL's default (#1192)."""
+    built = row["audio_mmcm"].get("p_CLKOUT0_DIVIDE_F")
+    default = _sv_param_default(DATAPATH_SV.read_text(), "AUDIO_MMCM_DIV_P")
+    expected = row["params"].get("p_AUDIO_MMCM_DIV_P", default)
+    if built == expected:
+        return []
+    return [f"{label}: the audio MMCM is built with p_CLKOUT0_DIVIDE_F={built!r}, its servo expects {expected}"]
+
+
 def _clock_plan_contract(got, expected):
     """Every clock-plan violation in one probe result set, as text."""
     bad, params = [], {}
@@ -24206,6 +24274,7 @@ def _clock_plan_contract(got, expected):
             bad.append(f"{label}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(label, row)
         p = params[label] = row["params"]
         for param, value in want.items():
             if value is None:
@@ -24249,9 +24318,10 @@ def test_clock_plan_reaches_the_instance() -> None:
           f"p_AUDIO_IF_WORD_BITS_P and move p_AUDIO_IF_CLK_HZ_P "
           f"(2 x SLOTS x slot bits x fs) with them, singly and together, "
           f"moving NOTHING else; at the declared shipping values both are "
-          f"ABSENT, so the tracked configs' top .v is byte-identical to the "
-          f"build before #399. This grades what elaboration HANDS the "
-          f"module, not that the bitstream places or boots")
+          f"ABSENT, so neither stands in a tracked config's top .v. The audio "
+          f"MMCM is built with the division its servo expects (#1192). This "
+          f"grades what elaboration HANDS the module, not that the bitstream "
+          f"places or boots")
 
 
 #: Each cut of the #399 chain, and the case whose row must go red for it.
@@ -24287,6 +24357,18 @@ CLOCK_PLAN_MUTATIONS = (
      [("        if int(audio_fs_hz) != AUDIO_IF_FS_HZ_DEFAULT:",
        "        if True:", 1)],
      "clock plan declared default"),
+    ("the audio MMCM's division does not reach the Instance (#1192)",
+     [('            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', "            pass", 1)],
+     "clock plan 96 kHz"),
+    ("the Instance keeps the other plan's division (#1192)",
+     [('dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', 'dp_params["p_AUDIO_MMCM_DIV_P"] = 43', 1)],
+     "clock plan 16-bclk slots"),
+    ("the audio MMCM divides by 43 in both plans (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=43.0", 1)],
+     "clock plan 96 kHz"),
+    ("the audio MMCM divides by 44 where the datapath keeps its default (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=44.0", 1)],
+     "clock plan declared default"),
 )
 
 
@@ -24316,7 +24398,8 @@ def test_clock_plan_instance_gate_bites() -> None:
           f"CLI handoff, a dropped constructor keyword, a dropped keyword "
           f"inside add_milan_datapath, a suppressed parameter, a renamed "
           f"parameter, a bit clock that stopped following the declaration, "
-          f"and a parameter passed at the default")
+          f"a parameter passed at the default, and an audio MMCM whose "
+          f"division is not the one its servo expects")
 
 
 # ============================================================== gate 23m ====
@@ -24403,6 +24486,7 @@ def _datapath_param_contract(got, cfgs):
             bad.append(f"{name}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(name, row)
         live = {k[2:]: v for k, v in row["params"].items()
                 if not isinstance(v, str)}
         want = eb.datapath_params(cfg)
@@ -24430,7 +24514,8 @@ def test_datapath_params_match_the_instance() -> None:
           f"{time.time() - t0:.0f} s: for every config the integer "
           f'parameters Instance("milan_datapath") receives are exactly '
           f"eb.datapath_params(), the shapes the publication census "
-          f"elaborates; every other keyword is a ROM image path")
+          f"elaborates; every other keyword is a ROM image path; and the "
+          f"audio MMCM is built with the division its servo expects (#1192)")
 
 
 #: Each cut moves one keyword of one config's Instance; gate 23m must name it.
