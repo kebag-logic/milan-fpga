@@ -9,8 +9,9 @@ the read path that lane M5 restructured. Both instances see the SAME inputs
 every cycle and every output of the two is compared every cycle, so the
 reference is an oracle for the whole module, not only for the read path.
 
-The top is generated at build time, into the build directory, from the
-module's own port list, so it can never omit a port the block grows:
+The top is generated at build time, into the build directory. The port lists,
+the widths and the register addresses come from Verilator's own reading of the
+two modules (`--json-only`), so no form of a declaration can hide a port:
   * every input except aclk/aresetn is a slice of one stimulus vector `stim`
     the harness writes as a whole (randomised) or by field name;
   * every DUT output is a slice of `dout`, which the harness reads by name;
@@ -20,16 +21,19 @@ the map's register addresses so random traffic can aim at mapped words.
 
 The reference is refused unless it is the e8454e27 block byte for byte
 (module name aside): its SHA-256 with `milan_csr_ref` read back as
-`milan_csr` must be REF_SHA256_C. The two port lists must be identical too;
-identical function behind a different interface is not this lane's claim.
+`milan_csr` must be REF_SHA256_C.
 
-usage: gen_lockstep.py <dut.sv> <ref.sv> <outdir> NAME=VALUE...
-       (the NAME=VALUE pairs are the milan_csr parameters of the shape)
+lockstep_differences.txt lists what differs on purpose. Every other port must
+be the same in both modules. The harness excuses a listed word or output, and
+fails when it never differs.
+
+usage: gen_lockstep.py <ref.sv> <differences.txt> <outdir> NAME=VALUE...
+       (<outdir> holds the two trees, Vmilan_csr.tree.json and
+       Vmilan_csr_ref.tree.json; the NAME=VALUE pairs are the parameters)
 """
 
-import ast
 import hashlib
-import operator
+import json
 import re
 import sys
 from pathlib import Path
@@ -40,67 +44,90 @@ REF_MODULE_C = "module milan_csr_ref #("
 DUT_MODULE_C = "module milan_csr #("
 #: inputs the harness drives as ports of their own, never through `stim`
 OWN_PORTS_C = ("aclk", "aresetn")
-PORT_RE = re.compile(r"^\s*(input|output)\s+(?:wire|logic)?\s*(\[[^\]]+\])?\s*(\w+)\s*,?",
-                     re.M)
-ADDR_RE = re.compile(r"\b(A_[A-Z0-9_]+)\s*=\s*'h([0-9A-Fa-f]+)")
-ARITH = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
-         ast.FloorDiv: operator.floordiv}
+
+Port = tuple[str, int]     # direction, width
 
 
-def arith(expr: str, params: dict[str, int]) -> int:
-    """Evaluate a port-width bound: integers, parameters, + - * and /."""
-    def walk(node: ast.AST) -> int:
-        """One node of the bound's expression tree."""
-        if isinstance(node, ast.Constant) and isinstance(node.value, int):
-            return node.value
-        if isinstance(node, ast.Name) and node.id in params:
-            return params[node.id]
-        if isinstance(node, ast.BinOp) and type(node.op) in ARITH:
-            return ARITH[type(node.op)](walk(node.left), walk(node.right))
-        raise ValueError(f"port width bound not understood: {expr!r}")
-    return walk(ast.parse(expr.replace("/", "//"), mode="eval").body)
+def refuse(why: str) -> None:
+    """End the run: this pair of modules or this list cannot be judged."""
+    raise SystemExit(f"gen_lockstep: {why}")
 
 
-def ports(text: str, params: dict[str, int]) -> list[tuple[str, str, int]]:
-    """[(direction, name, width)] of the module header in `text`.
+def elaborated(tree_path: Path) -> tuple[dict[str, Port], list[int]]:
+    """({name: (direction, width)} of the ports, the register addresses) of the module in Verilator's tree."""
+    tree = json.loads(tree_path.read_text())
+    types = {node["addr"]: node for node in tree["miscsp"][0]["typesp"]}
+    ports, addresses = {}, set()
+    for node in tree["modulesp"][0]["stmtsp"]:
+        if node["type"] != "VAR":
+            continue
+        name, direction = node["name"], node["direction"]
+        if direction != "NONE":
+            shape = types[node["dtypep"]]
+            if direction not in ("INPUT", "OUTPUT") or shape["type"] != "BASICDTYPE":
+                refuse(f"{name} is no plain input or output")
+            high, low = map(int, shape.get("range", "0:0").split(":"))
+            ports[name] = (direction, high - low + 1)
+        elif name.startswith("A_") and node["varType"] == "LPARAM":
+            addresses.add(int(node["valuep"][0]["name"].split("'h")[1], 16))
+    return ports, sorted(addresses)
 
-    The header runs from its `)(` line to its own `);` line; a `);` inside a
-    port comment does not end it.
-    """
-    start = re.search(r"^\)\(\s*$", text, re.M)
-    end = re.search(r"^\);\s*$", text[start.end():], re.M) if start else None
-    if not start or not end:
-        raise SystemExit("gen_lockstep: no `)(` ... `);` port header found")
-    head = text[start.end():start.end() + end.start()]
-    found = []
-    for m in PORT_RE.finditer(head):
-        width = 1
-        if m.group(2):
-            hi, lo = m.group(2)[1:-1].split(":")
-            width = arith(hi.strip(), params) - arith(lo.strip(), params) + 1
-        found.append((m.group(1), m.group(3), width))
-    declared = len(re.findall(r"^\s*(?:input|output)\b", head, re.M))
-    if len(found) != declared:
-        raise SystemExit(f"gen_lockstep: parsed {len(found)} ports of {declared} declared; "
-                         f"a port the top omits is an output nobody compares")
-    return found
+
+def read_differences(text: str) -> list[str]:
+    """What the list names: ports, and addresses as 0x120. Each line has a reason."""
+    listed = []
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, *reason = line.split(None, 1)
+        if name.startswith("0x"):
+            if not re.fullmatch(r"0x[0-9A-Fa-f]{1,4}", name):
+                refuse(f"{name} is not an address like 0x120")
+            if int(name, 16) % 4:
+                refuse(f"{name} is not the address of a word")
+            name = f"0x{int(name, 16):03X}"
+        if not reason:
+            refuse(f"{name} is listed without a reason")
+        if name in listed:
+            refuse(f"{name} is listed twice")
+        listed.append(name)
+    return listed
+
+
+def check_ports(block: dict[str, Port], reference: dict[str, Port], listed: list[str]) -> None:
+    """Refuse a port that differs and is not listed, and a listed name that cannot differ on purpose."""
+    for name, port in reference.items():
+        if block.get(name) != port:
+            refuse(f"{name} of the reference is gone or has another direction or width")
+    for name in block:
+        if name not in reference and name not in listed:
+            refuse(f"{name} is new and not in the list of differences")
+    for name in listed:
+        if name.startswith("s_axi_"):
+            refuse(f"{name} belongs to the bus and is always compared; list the address of the word")
+        new = name in block and name not in reference
+        if not (name.startswith("0x") or new or block.get(name, ("", 0))[0] == "OUTPUT"):
+            refuse(f"{name} is listed, but is no new port and no output")
 
 
 def checked_reference(ref_text: str) -> None:
     """Refuse a reference that is not the frozen e8454e27 block."""
     if ref_text.count(REF_MODULE_C) != 1:
-        raise SystemExit(f"gen_lockstep: the reference must declare {REF_MODULE_C!r} once")
+        refuse(f"the reference must declare {REF_MODULE_C!r} once")
     digest = hashlib.sha256(ref_text.replace(REF_MODULE_C, DUT_MODULE_C).encode()).hexdigest()
     if digest != REF_SHA256_C:
-        raise SystemExit(f"gen_lockstep: milan_csr_ref.sv is not the e8454e27 block "
-                         f"(sha256 {digest}, expected {REF_SHA256_C}); the oracle "
-                         f"must be the implementation the lane replaced, unedited")
+        refuse(f"milan_csr_ref.sv is not the e8454e27 block (sha256 {digest}, expected {REF_SHA256_C}); "
+               f"the oracle must be the implementation the lane replaced, unedited")
 
 
-def emit_top(plist: list[tuple[str, str, int]], params: dict[str, int]) -> str:
+def fields(ports: dict[str, Port], direction: str) -> list[tuple[str, int]]:
+    """[(name, width)] of the ports that travel in a vector."""
+    return [(name, width) for name, (way, width) in ports.items() if way == direction and name not in OWN_PORTS_C]
+
+
+def emit_top(block: dict[str, Port], reference: dict[str, Port], params: dict[str, int]) -> str:
     """The SystemVerilog lockstep top for one shape."""
-    ins = [(n, w) for d, n, w in plist if d == "input" and n not in OWN_PORTS_C]
-    outs = [(n, w) for d, n, w in plist if d == "output"]
+    ins, outs = fields(block, "INPUT"), fields(block, "OUTPUT")
     in_w = sum(w for _, w in ins)
     out_w = sum(w for _, w in outs)
     pmap = ", ".join(f".{k}({v})" for k, v in params.items())
@@ -112,68 +139,67 @@ def emit_top(plist: list[tuple[str, str, int]], params: dict[str, int]) -> str:
              f"  output wire [{len(outs) - 1}:0] mism", ");"]
     for n, w in outs:
         lines.append(f"  wire [{w - 1}:0] d_{n}, r_{n};")
-    for inst, mod, pre in (("dut", "milan_csr", "d_"), ("ref_i", "milan_csr_ref", "r_")):
+    for inst, mod, pre, ports in (("dut", "milan_csr", "d_", block), ("ref_i", "milan_csr_ref", "r_", reference)):
         conns = ["    .aclk(aclk)", "    .aresetn(aresetn)"]
         off = 0
         for n, w in ins:
-            conns.append(f"    .{n}(stim[{off} +: {w}])")
+            if n in ports:
+                conns.append(f"    .{n}(stim[{off} +: {w}])")
             off += w
-        conns += [f"    .{n}({pre}{n})" for n, _ in outs]
+        conns += [f"    .{n}({pre}{n})" for n, _ in outs if n in ports]
         lines.append(f"  {mod} #({pmap}) {inst} (")
         lines.append(",\n".join(conns))
         lines.append("  );")
     off = 0
     for k, (n, w) in enumerate(outs):
         lines.append(f"  assign dout[{off} +: {w}] = d_{n};")
-        lines.append(f"  assign mism[{k}] = (d_{n} != r_{n});")
+        differs = f"(d_{n} != r_{n})" if n in reference else "1'b0"   # a new output has nothing to differ from
+        lines.append(f"  assign mism[{k}] = {differs};")
         off += w
     lines += ["endmodule", "`default_nettype wire", ""]
     return "\n".join(lines)
 
 
-def emit_header(plist: list[tuple[str, str, int]], addrs: list[int]) -> str:
-    """The C++ field tables the harness addresses the vectors by."""
-    ins = [(n, w) for d, n, w in plist if d == "input" and n not in OWN_PORTS_C]
-    outs = [(n, w) for d, n, w in plist if d == "output"]
+def emit_header(block: dict[str, Port], reference: dict[str, Port], addrs: list[int], listed: list[str]) -> str:
+    """The C++ tables: the fields of the vectors, the map's addresses, and what the list excuses."""
     lines = ["// GENERATED by tb/verilator/csr/gen_lockstep.py - do not edit",
-             "#pragma once",
-             "struct LockField { const char* name; int off; int width; };"]
-    for tag, fields in (("IN", ins), ("OUT", outs)):
+             "#pragma once", "#include <vector>",
+             "struct LockField { const char* name; int off; int width; bool listed; };"]
+    for tag, table in (("IN", fields(block, "INPUT")), ("OUT", fields(block, "OUTPUT"))):
         lines.append(f"static const LockField LOCK_{tag}[] = {{")
         off = 0
-        for n, w in fields:
-            lines.append(f"  {{\"{n}\", {off}, {w}}},")
+        for n, w in table:
+            lines.append(f"  {{\"{n}\", {off}, {w}, {str(n in listed and n in reference).lower()}}},")
             off += w
         lines.append("};")
-        lines.append(f"static const int LOCK_{tag}_N = {len(fields)};")
+        lines.append(f"static const int LOCK_{tag}_N = {len(table)};")
         lines.append(f"static const int LOCK_{tag}_W = {off};")
     lines.append("static const unsigned LOCK_ADDRS[] = {")
     lines += [f"  0x{a:03X}u," for a in addrs]
     lines.append("};")
     lines.append(f"static const int LOCK_ADDRS_N = {len(addrs)};")
+    words = ", ".join(name + "u" for name in listed if name.startswith("0x"))
+    lines.append(f"static const std::vector<unsigned> LOCK_LISTED_WORDS = {{{words}}};")
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str]) -> int:
-    """Check the reference, then write the top and the header for one shape."""
+    """Check the reference and the list, then write the top and the header for one shape."""
     if len(argv) < 4:
         print(__doc__)
         return 2
-    dut_text = Path(argv[1]).read_text()
-    ref_text = Path(argv[2]).read_text()
     outdir = Path(argv[3])
     params = {}
     for pair in argv[4:]:
         name, value = pair.split("=", 1)
         params[name] = int(value, 0)
-    checked_reference(ref_text)
-    plist = ports(dut_text, params)
-    if plist != ports(ref_text, params):
-        raise SystemExit("gen_lockstep: the block's port list differs from the reference's")
-    addrs = sorted({int(v, 16) for _, v in ADDR_RE.findall(dut_text)})
-    outdir.mkdir(parents=True, exist_ok=True)
-    (outdir / "csr_lockstep_top.sv").write_text(emit_top(plist, params))
-    (outdir / "lockstep_ports.h").write_text(emit_header(plist, addrs))
+    checked_reference(Path(argv[1]).read_text())
+    listed = read_differences(Path(argv[2]).read_text())
+    block, addrs = elaborated(outdir / "Vmilan_csr.tree.json")
+    reference, _ = elaborated(outdir / "Vmilan_csr_ref.tree.json")
+    check_ports(block, reference, listed)
+    (outdir / "csr_lockstep_top.sv").write_text(emit_top(block, reference, params))
+    (outdir / "lockstep_ports.h").write_text(emit_header(block, reference, addrs, listed))
     return 0
 
 

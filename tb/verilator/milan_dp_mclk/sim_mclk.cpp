@@ -520,7 +520,7 @@ void MclkHarness::bind_listener(unsigned ix, uint8_t uid) {
 }
 
 void MclkHarness::reset_and_provision() {
-    mm_.regs[0x08] = 0x0595;
+    mm_.regs[0x08] = 0x0556;
     mm_.regs[0x09] = 0x0080;
     mm_.step_fs = kPsStepFs;
     mm_.ps_lat = kPsLatCycles;

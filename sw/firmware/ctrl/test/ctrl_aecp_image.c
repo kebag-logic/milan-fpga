@@ -26,7 +26,6 @@ static void stream(void *ctx, unsigned n, const struct acmp_stream *value)
 { (void)ctx; (void)n; (void)value; }
 static void notice(void *ctx, unsigned n) { (void)ctx; (void)n; }
 static const struct acmp_env image_env = {NULL,locked,source,stream,notice,notice};
-static struct srp_source image_sources[MBX_N_IF][CTRL_SRP_SOURCES];
 static volatile bool image_licences[MBX_N_IF][CTRL_SRP_SOURCES];
 static volatile uint64_t image_allocation[MBX_N_IF];
 static void allocation(void *ctx, unsigned interface, uint64_t base, uint16_t count, bool valid)
@@ -39,6 +38,29 @@ static void licence(void *ctx, unsigned interface, unsigned source, bool active)
 {
     (void)ctx;
     image_licences[interface][source] = active;
+}
+// srp_mbx_init copies the sources, so they are on this frame, which ends with it: noinline keeps them off main's,
+// which never ends.
+static bool __attribute__((noinline)) open_srp(void)
+{
+    struct srp_source sources[MBX_N_IF][CTRL_SRP_SOURCES] = {0};
+    struct srp_mbx_config srp = {.link_rate_bps=1000000000u, .licence=licence};
+    for (unsigned i=0; i<MBX_N_IF; ++i) {
+        srp.mac[i]=image_entity.mac;
+        srp.sources[i]=sources[i];
+        for (unsigned n=0; n<CTRL_SRP_SOURCES; ++n) {
+            struct srp_source *s=&sources[i][n];
+            wire_put_be(s->value.stream_id.bytes,image_entity.mac,6);
+            wire_put_be(s->value.stream_id.bytes+6,n,2);
+            s->value.vlan_id=2;
+            s->value.max_frame_size=224;
+            s->value.max_interval_frames=1;
+            s->value.priority_and_rank=0x60;
+            // Live allocation-to-stream updates remain target integration.
+            s->allocated=false;
+        }
+    }
+    return srp_mbx_init(&image_srp,&srp);
 }
 
 #endif
@@ -114,23 +136,7 @@ int main(void)
         return 1;
     }
 #ifdef CTRL_IMAGE_SRP
-    struct srp_mbx_config srp = {.link_rate_bps=1000000000u, .licence=licence};
-    for (unsigned i=0; i<MBX_N_IF; ++i) {
-        srp.mac[i]=image_entity.mac;
-        srp.sources[i]=image_sources[i];
-        for (unsigned n=0; n<CTRL_SRP_SOURCES; ++n) {
-            struct srp_source *s=&image_sources[i][n];
-            wire_put_be(s->value.stream_id.bytes,image_entity.mac,6);
-            wire_put_be(s->value.stream_id.bytes+6,n,2);
-            s->value.vlan_id=2;
-            s->value.max_frame_size=224;
-            s->value.max_interval_frames=1;
-            s->value.priority_and_rank=0x60;
-            // Live allocation-to-stream updates remain target integration.
-            s->allocated=false;
-        }
-    }
-    if (!srp_mbx_init(&image_srp,&srp) || !ctrl_app_attach_srp(&image_app,&image_srp)) {
+    if (!open_srp() || !ctrl_app_attach_srp(&image_app,&image_srp)) {
         return 2;
     }
 #endif

@@ -3848,8 +3848,8 @@ class PpShadowHarness {
     //   * 96000, a listed rate: SUCCESS carrying 96000, GET 96000, and exactly
     //     one unsolicited SET_SAMPLING_RATE carrying 96000 at the second
     //     controller.
-    // And what the FABRIC does with either: nothing. No port of KL_pp_shadow
-    // carries a sampling rate (its banner says why) and KL_media_nco is
+    // And what the FABRIC does with either: nothing. The fabric has no dedicated
+    // sampling-rate output from the processor, and KL_media_nco is
     // elaborated at FS_HZ_P = 48000, so the media grid on media_lrclk_o, the
     // one external view of it, is counted over the same window before and
     // after each SET and must not move. An accepted rate is therefore a claim
@@ -4463,8 +4463,8 @@ class PpShadowHarness {
         ck("P3: nothing was committed, so nothing is dirty",
            (xstat >> 8) & 1, 0u);
 
-        // The shared reset is the one both children take (KL_pp_shadow.sv:921
-        // and :998), so it must retire the failed operation on both ends and
+        // The shared reset is the one both children take (u_pp and u_nvm
+        // in KL_pp_shadow.sv), so it must retire the failed operation on both ends and
         // leave the device face serviceable.
         do_reset();
         ck("P3: the shared reset retires the terminal result",
