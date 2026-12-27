@@ -24,7 +24,7 @@
  *
  * ts_in must belong to ts_dst_clk. The time is then taken with the frame's own first beat and cannot go to another
  * frame.
- * The product does not build this module today: the gPTP plane (KL_gptp_shadow) takes the times of its own frames.
+ * The product does not build this module today: the gPTP plane takes the times of its own frames.
  */
 
 `include "ethernet_packet_pkg.sv"
@@ -48,7 +48,7 @@ module ptp_ts_core #(
   input wire ts_dst_resetn,
   //! the PHC's time, timestamp_out of timestamp_counter
   input wire [TS_WIDTH-1:0] ts_in,
-  //! PTP_INGRESS_LAT or PTP_EGRESS_LAT, ns; 0 corrects nothing
+  //! latency of this direction, ns; 0 corrects nothing
   input wire [31:0] lat_corr_i,
 
   //! frames in. Single signals, not an interface: sv2v 0.0.12 and 0.0.13 lose the connection of an interface port

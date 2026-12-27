@@ -19,6 +19,8 @@
  * cap_o says which events have a source in this build. Software must read a count without one as "not known", not as
  * "none" (register STATS_CAP). Do not make an overflow out of a waiting receive beat: that is only its first sign.
  *
+ * milan_datapath counts good frames at its own ports and ignores the two good-frame events from here.
+ *
  * Each event crosses to dp_clk_i in a cdc_pulse of its own. That needs some clocks between two pulses, and frames are
  * far enough apart.
  */

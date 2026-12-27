@@ -6,7 +6,7 @@
 **Level:** HDL developer. You should know what a traffic class, idleSlope and sendSlope are.
 
 The shaper decides when one queue may start a frame, so that the queue gets its share of the link and no more.
-The product does not build it today. It is kept, with its benches, for a lane that shapes the class A streams.
+The product does not build it today. It is kept, with its benches, for a later shaping of the class A streams.
 
 The ports and parameters have their texts in the module. This page does not repeat them.
 
@@ -22,9 +22,9 @@ The queue has a credit in bytes. It may start a frame while the credit is 0 or m
 
 | The queue | The credit |
 |---|---|
-| passes a beat on | falls by sendSlope for each byte, not below loCredit |
+| passes a beat on | falls with sendSlope, counted by the byte, not below loCredit |
 | waits while its last frame is still on the wire | stays |
-| has a frame and waits | grows by idleSlope, not above hiCredit |
+| has a frame and waits | grows with idleSlope, not above hiCredit |
 | is empty | goes to 0: at once from above, with idleSlope from below |
 | is not shaped (`shaped_i = 0`) | is 0, and the queue may always start |
 

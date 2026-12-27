@@ -9,7 +9,7 @@
  * credit_based_shaper: decides when one queue may start a frame (IEEE 802.1Q-2018 8.6.8.2).
  *
  * The queue has a credit in bytes and may start while the credit is 0 or more.
- *   sending           each byte costs sendSlope = idleSlope - link rate; not below loCredit
+ *   sending           the credit falls with sendSlope = idleSlope - link rate, counted by the byte; not below loCredit
  *   still on the wire the credit stays
  *   waiting           the credit grows with idleSlope, also when the queue has the grant but the MAC is not ready;
  *                     not above hiCredit

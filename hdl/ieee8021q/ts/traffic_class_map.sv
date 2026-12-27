@@ -14,7 +14,7 @@
  *               regeneration table to a traffic class and from there to a queue.
  *   4. EtherType  Without use_pcp_i: tagged AVTP is class A, untagged AVTP is control, the rest is best effort.
  *
- * Why rule 2: control frames have no tag and so no priority, and the tables would send them all to default_pcp_i.
+ * Why rule 2: control frames have no tag and so no priority, and the tables would treat them all as default_pcp_i.
  * A tagged AVTP frame is a stream. It must not meet rule 2, or it would leave its shaped queue.
  * Rule 1 comes first because gPTP and MSRP share one address.
  *

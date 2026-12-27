@@ -10,8 +10,8 @@
  *   1. The first beat is also the last: drop. No Ethernet frame is that short.
  *   2. promisc_i: pass, even against an entry that drops.
  *   3. The address matches an entry of the table (tcam): pass, or drop if bit 0 of the entry's action is 1.
- *   4. addr_filter_en_i: pass the station's own address, broadcast, and the group addresses that software chose
- *      (IEEE 802.3 4.2.4.2.2); drop every other.
+ *   4. addr_filter_en_i: pass the station's own address, broadcast, and the group addresses that software chose;
+ *      drop every other.
  *   5. Without addr_filter_en_i: pass if default_pass_i is 1.
  *
  * A dropped frame is taken from the MAC at full speed and never shows at the output.
@@ -32,7 +32,7 @@ module rx_mac_filter #(
     input  wire                     clk_i,  //! clock of all ports
     input  wire                     rst_n,  //! synchronous reset, active low
 
-    // ---- address filter (registers MAC_CTRL, MAC_ADDR_*, MC_HASH_*) ----
+    // ---- address filter (registers TCAM_CTRL, MAC_CTRL, MAC_ADDR_*, MC_HASH_*) ----
     input  wire                     addr_filter_en_i, //! 1: rule 4 applies
     input  wire                     promisc_i,        //! pass every frame
     input  wire                     allmulti_i,       //! pass every group address

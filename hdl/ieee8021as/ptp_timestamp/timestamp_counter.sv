@@ -107,7 +107,7 @@ module timestamp_counter #(
       logic [COUNTER_WIDTH-1:0] pps_target_r;
       logic [PPS_CNT_W-1:0]     pps_cnt_r;     //! clocks left of the pulse
       logic                     pps_r;
-      //! A target was given. pps_enable_i and pps_arm_i cross into this clock by different ways, and the enable comes
+      //! A target was given. One write can set pps_enable_i and pps_arm_i, and the enable comes into this clock
       //! first. Without this bit it would meet the target 0 of the reset and give a false edge.
       logic                     pps_armed_r;
 

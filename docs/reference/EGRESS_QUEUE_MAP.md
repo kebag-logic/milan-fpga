@@ -35,8 +35,8 @@ The five-queue CSR geometry remains stable:
 | queue | reset role | shaping at reset |
 |---:|---|---|
 | q4 | class A | disabled until a valid admitted slope is supplied |
-| q3 | gPTP classification target | disabled |
-| q2 | class B | disabled until configured |
+| q3 | class B | disabled until configured |
+| q2 | gPTP classification target | disabled |
 | q1 | control | disabled |
 | q0 | best effort/default | disabled |
 
