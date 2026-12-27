@@ -286,7 +286,8 @@ class _CRG(LiteXModule):
     the Artix-7 DDR3 PHY (A7DDRPHY) and the RGMII PHY (LiteEth s7rgmii) need for their
     IODELAY calibration."""
     def __init__(self, platform, sys_clk_freq, with_dram=False, with_eth=False,
-                 milan_clk_freq=None, board="ax7101", audio_tdm_hz=None):
+                 milan_clk_freq=None, board="ax7101", audio_tdm_hz=None, eth_phy_index=0,
+                 clock_source="phy"):
         self.cd_sys = ClockDomain()
 
         # Board clocking: AX7101 = 200 MHz differential + active-low reset button,
@@ -297,10 +298,15 @@ class _CRG(LiteXModule):
         if board == "arty":
             clkin, clkin_freq = platform.request("clk100"), 100e6
             self.pll = pll = S7PLL(speedgrade=-1)
+        elif board == "zynq7020_test_board":
+            from milan_zynq_clock import add_board_clock
+            clkin, clkin_freq, rst_n = add_board_clock(self, platform, eth_phy_index, clock_source)
+            self.pll = pll = S7PLL(speedgrade=-1)
         else:
             clkin, clkin_freq = platform.request("clk200"), 200e6
             self.pll = pll = S7PLL(speedgrade=-int(platform.device.rsplit("-", 1)[1]))
-        rst_n = platform.request("cpu_reset_n")
+        if board != "zynq7020_test_board":
+            rst_n = platform.request("cpu_reset_n")
         self.comb += pll.reset.eq(~rst_n)
         pll.register_clkin(clkin, clkin_freq)
         # margin=0 on every create_clkout below. LiteX defaults margin=1e-2:
@@ -539,6 +545,15 @@ class _CRG(LiteXModule):
             pll.create_clkout(self.cd_idelay, 200e6, margin=0)
             self.eth_async_clocks.append(pll.clkouts[pll.nclkouts - 1].clk)
             self.idelayctrl = S7IDELAYCTRL(self.cd_idelay)
+
+        if board == "zynq7020_test_board" and with_eth:
+            # the RGMII transmit clocks: the PHY's receive clock makes none here
+            from milan_rgmii_ksz9031 import TX_CLOCK_PHASE
+            self.cd_rgmii_tx   = ClockDomain(reset_less=True)
+            self.cd_rgmii_tx90 = ClockDomain(reset_less=True)
+            pll.create_clkout(self.cd_rgmii_tx,   125e6, margin=0, with_reset=False)
+            self.rgmii_tx_pll_clk = pll.clkouts[pll.nclkouts - 1].clk
+            pll.create_clkout(self.cd_rgmii_tx90, 125e6, phase=TX_CLOCK_PHASE, margin=0, with_reset=False)
 
 
 # Milan NIC ----------------------------------------------------------------------------------------
@@ -1562,7 +1577,7 @@ _BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}
 #: bus, switching the MAC clock live through a link-guard episode. Off in every shipping and lab image: built only
 #: with --experimental-mii-live-switch (_board_phy_model), which the builder passes only on its own flag of that name.
 _BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}
-_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100}
+_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100, "rgmii": 1000}
 #: #1032: the sys cycles of each phase of a GMII/MII mode change (MilanMAC, THE MODE): 41 us at
 #: 100 MHz, a thousand 25 MHz clocks, past every MultiReg and reset synchroniser of both domains.
 _MAC_MODE_RST_CYC = 4096
@@ -1573,7 +1588,8 @@ _PHY_MODEL_LAUNCH = {"gmii": {},
                      "mii": {"GPTP_ETH_TICK_NS_P": 40,
                              "GPTP_ETH_CYC_PER_OCTET_P": 2},
                      # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
-                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1},
+                     "rgmii": {}}   # GMII's shape inside the fabric: the cells at the pins make it DDR
 
 
 def _board_phy_model(board, mii_live_switch=False):
@@ -1604,7 +1620,8 @@ def _mii_latency_params(phy_model, mii_latency_ns):
 _PHY_MODEL_OBSERVER = {"gmii": {},
                        "mii": {"p_ETH_CYC_PER_OCTET_P": 2,
                                "p_TXTS_DELTA_EXP_P": 45 * 2},
-                       "gmii_mii": {"p_MII_SWITCH_P": 1}}
+                       "gmii_mii": {"p_MII_SWITCH_P": 1},
+                       "rgmii": {}}
 
 
 def _mac_tx_egress_octets(nb, crossed):
@@ -1798,7 +1815,7 @@ class MilanMAC(LiteXModule):
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
                  gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
-                 **_rgmii):
+                 rgmii=None, **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -1841,6 +1858,11 @@ class MilanMAC(LiteXModule):
             from milan_gmii_mii import MilanPHYGMIIMII
             self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
                                        ext_reset=self.eth_rst | self.mode_rst)
+        elif phy_model == "rgmii":
+            # `rgmii` is (transmit clock, the same TX_CLOCK_PHASE later, receive delay step)
+            from milan_rgmii_ksz9031 import MilanPHYRGMII
+            *tx_clocks, rx_tap = rgmii
+            self.phy = MilanPHYRGMII(clk_pads, pads, tuple(tx_clocks), self.eth_rst, rx_tap)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
             # example top (`input [7:0] e_rxd`, separate rxdv/rxer, gtx=rxc). An RGMII
@@ -1873,17 +1895,19 @@ class MilanMAC(LiteXModule):
         # skipped and the FFs stayed in fabric). RX side per AX36: adding IOBs
         # near the RX bank shifted IO-adjacent placement and killed RX on both
         # seeds until the capture FFs were pad-locked too.
-        platform.add_platform_command(
-            "set_property IOB TRUE [get_ports {{eth%d_tx_data[*]}}]" % phy_index)
-        platform.add_platform_command(
-            "set_property IOB TRUE [get_ports eth%d_tx_en]" % phy_index)
+        # RGMII's launch and capture registers are the pins' own DDR cells: nothing to pack.
+        if phy_model != "rgmii":
+            platform.add_platform_command(
+                "set_property IOB TRUE [get_ports {{eth%d_tx_data[*]}}]" % phy_index)
+            platform.add_platform_command(
+                "set_property IOB TRUE [get_ports eth%d_tx_en]" % phy_index)
         # RX capture pad-lock is GMII-ONLY: LiteEthPHYMII's RX inputs feed
         # more than one consumer, so forcing the capture FF into the ILOGIC
         # trips DRC PDRC-158 (routing-mux contention, m001b: ILOGICE2.DINV
         # two arcs -> bitgen refused). MII RX sampling has been clean on
         # every seed including all four TX-wedged ones - it does not need
         # the force; GMII does (AX36) and packs legally.
-        if phy_model != "mii":
+        if phy_model not in ("mii", "rgmii"):
             platform.add_platform_command(
                 "set_property IOB TRUE [get_ports {{eth%d_rx_data[*]}}]" % phy_index)
             platform.add_platform_command(
