@@ -69,13 +69,8 @@ module KL_gptp_txret #(
     //! EGRESS_LAT_MII_NS_P applies. 0: mii_i is not read
     parameter bit          MII_SWITCH_P     = 1'b0,
     parameter int unsigned EGRESS_LAT_MII_NS_P = 0,
-    //! fabric cycles between two recovery requests while a demand is
-    //! unmet. It is a REQUEST CADENCE and never a completion authority:
-    //! nothing is resolved or unsealed because this expired. It exists so
-    //! a request the guard could not accept - because it was busy, or
-    //! because the firmware's own manual level masked the edge - is tried
-    //! again instead of being lost, and so the request line spends most of
-    //! its time low, which is what lets the guard's edge detector re-arm.
+    //! clocks between two requests for a recovery. The guard takes a rising edge and may be busy or masked by the
+    //! firmware, so the request is repeated. That this time has passed proves nothing
     parameter int unsigned RECOV_RETRY_CYC_P = 1024
 ) (
     input  wire clk_i,                 //! plane clock (axis_clk)
@@ -244,9 +239,7 @@ module KL_gptp_txret #(
            PHC_CLK_HZ_P, RECON_REL_PPM_P);
   end
 
-  // ======================================================================= //
-  //  Declarations (Vivado's front end refuses a use above a declaration)    //
-  // ======================================================================= //
+  // ---- declared before their first reader, because Vivado asks for that ----
   //! The ledger and the queue of answers are distributed RAM (#640), written at the tail and read at the head. A reset
   //! does not clear them, because an entry is only read after it was written. led_live_r is in flip-flops: a barrier
   //! clears all of it at once.
@@ -366,8 +359,6 @@ module KL_gptp_txret #(
       else if (|phc_dirty_r)         phc_dirty_r <= phc_dirty_r - GDW_C'(1);
 
 `ifndef SYNTHESIS
-      //! the two behaviours the guard exists for, asserted directly rather
-      //! than argued from the code above
       if (!elig_d_r && (phc_dirty_r != GDW_C'(RECON_GUARD_CYC_C)))
         $error("KL_gptp_txret: the PHC history guard did not reload while ineligible");
       if (!elig_d_r && (phc_dirty_r < dirty_d_r))
@@ -555,11 +546,9 @@ module KL_gptp_txret #(
         n_res_r <= n_res_r - OCC_W_C'(1);
       end
 `ifndef SYNTHESIS
-      //! the conservation equation is what guarantees this can never happen,
-      //! so it is asserted rather than handled
+      //! never full: KL_gptp_txticket admits no more frames than there are places
       if (push_res_w && (n_res_r == OCC_W_C'(TXTS_CAP_N_P)))
         $error("KL_gptp_txret: a resolution found the result queue full");
-      //! and the qualification is structural, not advisory
       if (push_res_w && res_ok_w && !cap_elig_r)
         $error("KL_gptp_txret: a measurement was published across an ineligible PHC window");
 `endif
