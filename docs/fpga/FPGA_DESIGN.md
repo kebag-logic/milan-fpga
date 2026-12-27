@@ -263,10 +263,11 @@ crossing reset is still asserted 2^18 clocks after the tear, which every
 completed guard episode is, class A and control are prompt and gPTP follows
 its unseal. If the reset ends sooner (a manual reset with the guard off, or
 an episode cut by LINK_CTRL[2]) and a gPTP frame was in flight at its start,
-`adp_tx_mux` stays locked: all transmit, class A included, waits up to 2^18
-clocks (5.2 ms) from the tear. Then one all-zero 60-octet frame leaves on the
-fixed-rate images (the boundary discards it on gmii_mii), and the gate counts
-it. gPTP stays held by the plane until the guard is on again, and after a
+`adp_tx_mux` stays locked: all transmit, class A included, waits for the
+watchdog, 2^18 clocks (5.2 ms) without an accepted beat, and then until the MAC
+takes its closing beat. On the fixed-rate images one all-zero 60-octet frame
+leaves then, and the gate counts it. On gmii_mii the boundary discards that
+frame, and the gate does not count it. gPTP stays held by the plane until the guard is on again, and after a
 manual reset with the guard off control waits too, behind the gate's
 quarantine, until a reset with the guard on. This is the
 one case in which a reset sends a zero frame into a live MAC; the fence
