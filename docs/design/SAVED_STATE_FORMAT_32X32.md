@@ -445,7 +445,7 @@ The all-fabric rows are unchanged: that placement keeps KLJ2.
 | `dev_region_i` | `hdl/milan/KL_nvm_backend.sv` | `[7:0]  dev_region_i` | 8-bit region in | unchanged: the all-fabric placement keeps KLJ2 |
 | `dev_region_i` | `hdl/milan/KL_pp_shadow.sv` | `logic [7:0]  pp_dev_region_w` | 8-bit wire to the backend | unchanged: the all-fabric placement keeps KLJ2 |
 | `dev_region_i` | `hdl/milan/KL_pp_shadow.sv` | `[7:0]  mrec_region_i` | 8-bit map-writer id | unchanged: the all-fabric placement keeps KLJ2 |
-| Backend decode | `hdl/milan/KL_nvm_backend.sv` | `ID_NAME_C  = 'h80` | fixed id blocks | unchanged: the all-fabric placement keeps KLJ2 |
+| Backend decode | `hdl/milan/KL_nvm_backend.sv` | `ID_NAME_C      = 'h80` | fixed id blocks | unchanged: the all-fabric placement keeps KLJ2 |
 | Backend decode | `hdl/milan/KL_nvm_backend.sv` | `REC_HDR_C = 8` | 8-byte header | unchanged: the all-fabric placement keeps KLJ2 |
 | Backend decode | `hdl/milan/KL_nvm_backend.sv` | `logic [255:0]          open_r` | 256 ownership bits | unchanged: the all-fabric placement keeps KLJ2 |
 | Backend refusals | `hdl/milan/KL_nvm_backend.sv` | `N_NAME_MAX_C = 128` | 128 names | unchanged: the all-fabric placement keeps KLJ2 |

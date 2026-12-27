@@ -127,49 +127,49 @@ module KL_nvm_backend #(
   localparam logic [1:0] OP_ERASE_C = 2'd2;
 
   localparam int unsigned REC_HDR_C = 8;     // header of a record, bytes
-  localparam int unsigned NAME_C    = 64;    // one name, bytes
+  localparam int unsigned NAME_BYTES_C = 64;    // one name, bytes
 
   // First id of each kind of record (FASTCONNECT 4.2): CFG configuration index, SUID system unique id, RATE sampling
   // rate, CLKS clock source, MCR media clock reference, BIND binding of an input, FMTI and FMTO stream format in and
   // out, PTOF presentation time offset, MAPI and MAPO channel map in and out, NAME name
-  localparam int unsigned ID_CFG_C   = 'h00;
-  localparam int unsigned ID_SUID_C  = 'h01;
-  localparam int unsigned ID_RATE_C  = 'h02;
-  localparam int unsigned ID_CLKS_C  = 'h0A;
-  localparam int unsigned ID_MCR_C   = 'h12;
-  localparam int unsigned ID_BIND_C  = 'h20;
-  localparam int unsigned ID_FMTI_C  = 'h30;
-  localparam int unsigned ID_FMTO_C  = 'h40;
-  localparam int unsigned ID_PTOF_C  = 'h50;
-  localparam int unsigned ID_MAPI_C  = 'h60;
-  localparam int unsigned ID_MAPO_C  = 'h70;
-  localparam int unsigned ID_NAME_C  = 'h80;
+  localparam int unsigned ID_CFG_C       = 'h00;
+  localparam int unsigned ID_SYS_UID_C   = 'h01;
+  localparam int unsigned ID_RATE_C      = 'h02;
+  localparam int unsigned ID_CLK_SRC_C   = 'h0A;
+  localparam int unsigned ID_CLK_REF_C   = 'h12;
+  localparam int unsigned ID_BIND_C      = 'h20;
+  localparam int unsigned ID_FMT_IN_C    = 'h30;
+  localparam int unsigned ID_FMT_OUT_C   = 'h40;
+  localparam int unsigned ID_PTIME_OFS_C = 'h50;
+  localparam int unsigned ID_MAP_IN_C    = 'h60;
+  localparam int unsigned ID_MAP_OUT_C   = 'h70;
+  localparam int unsigned ID_NAME_C      = 'h80;
   //! ids 0x80 to 0xFF. sw/builder reads this line and refuses a configuration with more names (#652)
   localparam int unsigned N_NAME_MAX_C = 128;
 
   // bytes of a record with its header. A channel-map record has no fixed size: map_in_len_r, map_out_len_r
-  localparam int unsigned SZ_CFG_C  = REC_HDR_C + 2;
-  localparam int unsigned SZ_SUID_C = REC_HDR_C + 8;
-  localparam int unsigned SZ_RATE_C = REC_HDR_C + 4;
-  localparam int unsigned SZ_CLKS_C = REC_HDR_C + 2;
-  localparam int unsigned SZ_MCR_C  = REC_HDR_C + 66;
-  localparam int unsigned SZ_BIND_C = REC_HDR_C + 20;
-  localparam int unsigned SZ_FMT_C  = REC_HDR_C + 8;
-  localparam int unsigned SZ_PTOF_C = REC_HDR_C + 4;
-  localparam int unsigned SZ_NAME_C = REC_HDR_C + NAME_C;
+  localparam int unsigned SZ_CFG_C       = REC_HDR_C + 2;
+  localparam int unsigned SZ_SYS_UID_C   = REC_HDR_C + 8;
+  localparam int unsigned SZ_RATE_C      = REC_HDR_C + 4;
+  localparam int unsigned SZ_CLK_SRC_C   = REC_HDR_C + 2;
+  localparam int unsigned SZ_CLK_REF_C   = REC_HDR_C + 66;
+  localparam int unsigned SZ_BIND_C      = REC_HDR_C + 20;
+  localparam int unsigned SZ_FMT_C       = REC_HDR_C + 8;
+  localparam int unsigned SZ_PTIME_OFS_C = REC_HDR_C + 4;
+  localparam int unsigned SZ_NAME_C      = REC_HDR_C + NAME_BYTES_C;
 
   // where each kind begins in the image. The kinds from the output maps on follow the input maps, whose size is known
   // only at run time: map_out_base_w, name_base_w
-  localparam int unsigned B_CFG_C  = 0;
-  localparam int unsigned B_SUID_C = B_CFG_C  + SZ_CFG_C;
-  localparam int unsigned B_RATE_C = B_SUID_C + SZ_SUID_C;
-  localparam int unsigned B_CLKS_C = B_RATE_C + N_AUDIO_UNIT_P * SZ_RATE_C;
-  localparam int unsigned B_MCR_C  = B_CLKS_C + N_CLK_DOM_P    * SZ_CLKS_C;
-  localparam int unsigned B_BIND_C = B_MCR_C  + N_CLK_DOM_P    * SZ_MCR_C;
-  localparam int unsigned B_FMTI_C = B_BIND_C + N_STREAM_IN_P  * SZ_BIND_C;
-  localparam int unsigned B_FMTO_C = B_FMTI_C + N_STREAM_IN_P  * SZ_FMT_C;
-  localparam int unsigned B_PTOF_C = B_FMTO_C + N_STREAM_OUT_P * SZ_FMT_C;
-  localparam int unsigned B_MAPI_C = B_PTOF_C + N_STREAM_OUT_P * SZ_PTOF_C;
+  localparam int unsigned BASE_CFG_C       = 0;
+  localparam int unsigned BASE_SYS_UID_C   = BASE_CFG_C       + SZ_CFG_C;
+  localparam int unsigned BASE_RATE_C      = BASE_SYS_UID_C   + SZ_SYS_UID_C;
+  localparam int unsigned BASE_CLK_SRC_C   = BASE_RATE_C      + N_AUDIO_UNIT_P * SZ_RATE_C;
+  localparam int unsigned BASE_CLK_REF_C   = BASE_CLK_SRC_C   + N_CLK_DOM_P    * SZ_CLK_SRC_C;
+  localparam int unsigned BASE_BIND_C      = BASE_CLK_REF_C   + N_CLK_DOM_P    * SZ_CLK_REF_C;
+  localparam int unsigned BASE_FMT_IN_C    = BASE_BIND_C      + N_STREAM_IN_P  * SZ_BIND_C;
+  localparam int unsigned BASE_FMT_OUT_C   = BASE_FMT_IN_C    + N_STREAM_IN_P  * SZ_FMT_C;
+  localparam int unsigned BASE_PTIME_OFS_C = BASE_FMT_OUT_C   + N_STREAM_OUT_P * SZ_FMT_C;
+  localparam int unsigned BASE_MAP_IN_C    = BASE_PTIME_OFS_C + N_STREAM_OUT_P * SZ_PTIME_OFS_C;
 
   // ---- shapes that are refused. One format string for each $error: a further string would print as a value ----
   if (N_STREAM_IN_P < 1 || N_STREAM_IN_P > 16 || N_STREAM_OUT_P < 1 || N_STREAM_OUT_P > 16) begin : g_refuse_streams
@@ -217,7 +217,7 @@ module KL_nvm_backend #(
 
   logic [17:0] rec_base_w;
   logic [11:0] rec_len_w;
-  logic        rec_known_w;
+  logic        rec_allocated_w;
   logic [MAP_IN_IDX_W_C-1:0]  map_in_port_w;
   logic [MAP_OUT_IDX_W_C-1:0] map_out_port_w;
   logic [17:0] map_out_base_w, name_base_w;
@@ -227,11 +227,11 @@ module KL_nvm_backend #(
   assign region_w = {1'b0, dev_region_i};
 
   //! meaningful only for an id of the kind; the decode below reads them only then
-  assign map_in_port_w  = MAP_IN_IDX_W_C'(dev_region_i - 8'(ID_MAPI_C));
-  assign map_out_port_w = MAP_OUT_IDX_W_C'(dev_region_i - 8'(ID_MAPO_C));
+  assign map_in_port_w  = MAP_IN_IDX_W_C'(dev_region_i - 8'(ID_MAP_IN_C));
+  assign map_out_port_w = MAP_OUT_IDX_W_C'(dev_region_i - 8'(ID_MAP_OUT_C));
 
   //! the kind before ends where its last port's record ends
-  assign map_out_base_w = 18'(B_MAPI_C)
+  assign map_out_base_w = 18'(BASE_MAP_IN_C)
                         + 18'(map_in_prefix_r[MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)])
                         + 18'(map_in_len_r   [MAP_IN_IDX_W_C'(N_SPORT_IN_P  - 1)]);
   assign name_base_w    = map_out_base_w
@@ -239,67 +239,67 @@ module KL_nvm_backend #(
                         + 18'(map_out_len_r   [MAP_OUT_IDX_W_C'(N_SPORT_OUT_P - 1)]);
 
   always_comb begin
-    rec_base_w  = 18'd0;
-    rec_len_w   = 12'd0;
-    rec_known_w = 1'b0;
+    rec_base_w      = 18'd0;
+    rec_len_w       = 12'd0;
+    rec_allocated_w = 1'b0;
     if (region_w == REGION_W_C'(ID_CFG_C)) begin
-      rec_base_w  = 18'(B_CFG_C);
-      rec_len_w   = 12'(SZ_CFG_C);
-      rec_known_w = 1'b1;
-    end else if (region_w == REGION_W_C'(ID_SUID_C)) begin
-      rec_base_w  = 18'(B_SUID_C);
-      rec_len_w   = 12'(SZ_SUID_C);
-      rec_known_w = 1'b1;
+      rec_base_w      = 18'(BASE_CFG_C);
+      rec_len_w       = 12'(SZ_CFG_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w == REGION_W_C'(ID_SYS_UID_C)) begin
+      rec_base_w      = 18'(BASE_SYS_UID_C);
+      rec_len_w       = 12'(SZ_SYS_UID_C);
+      rec_allocated_w = 1'b1;
     end else if (region_w >= REGION_W_C'(ID_RATE_C)
               && region_w <  REGION_W_C'(ID_RATE_C + N_AUDIO_UNIT_P)) begin
-      rec_base_w  = 18'(B_RATE_C) + 18'(dev_region_i - 8'(ID_RATE_C)) * 18'(SZ_RATE_C);
-      rec_len_w   = 12'(SZ_RATE_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_CLKS_C)
-              && region_w <  REGION_W_C'(ID_CLKS_C + N_CLK_DOM_P)) begin
-      rec_base_w  = 18'(B_CLKS_C) + 18'(dev_region_i - 8'(ID_CLKS_C)) * 18'(SZ_CLKS_C);
-      rec_len_w   = 12'(SZ_CLKS_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_MCR_C)
-              && region_w <  REGION_W_C'(ID_MCR_C + N_CLK_DOM_P)) begin
-      rec_base_w  = 18'(B_MCR_C) + 18'(dev_region_i - 8'(ID_MCR_C)) * 18'(SZ_MCR_C);
-      rec_len_w   = 12'(SZ_MCR_C);
-      rec_known_w = 1'b1;
+      rec_base_w      = 18'(BASE_RATE_C) + 18'(dev_region_i - 8'(ID_RATE_C)) * 18'(SZ_RATE_C);
+      rec_len_w       = 12'(SZ_RATE_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_CLK_SRC_C)
+              && region_w <  REGION_W_C'(ID_CLK_SRC_C + N_CLK_DOM_P)) begin
+      rec_base_w      = 18'(BASE_CLK_SRC_C) + 18'(dev_region_i - 8'(ID_CLK_SRC_C)) * 18'(SZ_CLK_SRC_C);
+      rec_len_w       = 12'(SZ_CLK_SRC_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_CLK_REF_C)
+              && region_w <  REGION_W_C'(ID_CLK_REF_C + N_CLK_DOM_P)) begin
+      rec_base_w      = 18'(BASE_CLK_REF_C) + 18'(dev_region_i - 8'(ID_CLK_REF_C)) * 18'(SZ_CLK_REF_C);
+      rec_len_w       = 12'(SZ_CLK_REF_C);
+      rec_allocated_w = 1'b1;
     end else if (region_w >= REGION_W_C'(ID_BIND_C)
               && region_w <  REGION_W_C'(ID_BIND_C + N_STREAM_IN_P)) begin
-      rec_base_w  = 18'(B_BIND_C) + 18'(dev_region_i - 8'(ID_BIND_C)) * 18'(SZ_BIND_C);
-      rec_len_w   = 12'(SZ_BIND_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_FMTI_C)
-              && region_w <  REGION_W_C'(ID_FMTI_C + N_STREAM_IN_P)) begin
-      rec_base_w  = 18'(B_FMTI_C) + 18'(dev_region_i - 8'(ID_FMTI_C)) * 18'(SZ_FMT_C);
-      rec_len_w   = 12'(SZ_FMT_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_FMTO_C)
-              && region_w <  REGION_W_C'(ID_FMTO_C + N_STREAM_OUT_P)) begin
-      rec_base_w  = 18'(B_FMTO_C) + 18'(dev_region_i - 8'(ID_FMTO_C)) * 18'(SZ_FMT_C);
-      rec_len_w   = 12'(SZ_FMT_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_PTOF_C)
-              && region_w <  REGION_W_C'(ID_PTOF_C + N_STREAM_OUT_P)) begin
-      rec_base_w  = 18'(B_PTOF_C) + 18'(dev_region_i - 8'(ID_PTOF_C)) * 18'(SZ_PTOF_C);
-      rec_len_w   = 12'(SZ_PTOF_C);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_MAPI_C)
-              && region_w <  REGION_W_C'(ID_MAPI_C + N_SPORT_IN_P)) begin
-      rec_base_w  = 18'(B_MAPI_C) + 18'(map_in_prefix_r[map_in_port_w]);
-      rec_len_w   = 12'(map_in_len_r[map_in_port_w]);
-      rec_known_w = 1'b1;
-    end else if (region_w >= REGION_W_C'(ID_MAPO_C)
-              && region_w <  REGION_W_C'(ID_MAPO_C + N_SPORT_OUT_P)) begin
-      rec_base_w  = map_out_base_w + 18'(map_out_prefix_r[map_out_port_w]);
-      rec_len_w   = 12'(map_out_len_r[map_out_port_w]);
-      rec_known_w = 1'b1;
+      rec_base_w      = 18'(BASE_BIND_C) + 18'(dev_region_i - 8'(ID_BIND_C)) * 18'(SZ_BIND_C);
+      rec_len_w       = 12'(SZ_BIND_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_FMT_IN_C)
+              && region_w <  REGION_W_C'(ID_FMT_IN_C + N_STREAM_IN_P)) begin
+      rec_base_w      = 18'(BASE_FMT_IN_C) + 18'(dev_region_i - 8'(ID_FMT_IN_C)) * 18'(SZ_FMT_C);
+      rec_len_w       = 12'(SZ_FMT_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_FMT_OUT_C)
+              && region_w <  REGION_W_C'(ID_FMT_OUT_C + N_STREAM_OUT_P)) begin
+      rec_base_w      = 18'(BASE_FMT_OUT_C) + 18'(dev_region_i - 8'(ID_FMT_OUT_C)) * 18'(SZ_FMT_C);
+      rec_len_w       = 12'(SZ_FMT_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_PTIME_OFS_C)
+              && region_w <  REGION_W_C'(ID_PTIME_OFS_C + N_STREAM_OUT_P)) begin
+      rec_base_w      = 18'(BASE_PTIME_OFS_C) + 18'(dev_region_i - 8'(ID_PTIME_OFS_C)) * 18'(SZ_PTIME_OFS_C);
+      rec_len_w       = 12'(SZ_PTIME_OFS_C);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_MAP_IN_C)
+              && region_w <  REGION_W_C'(ID_MAP_IN_C + N_SPORT_IN_P)) begin
+      rec_base_w      = 18'(BASE_MAP_IN_C) + 18'(map_in_prefix_r[map_in_port_w]);
+      rec_len_w       = 12'(map_in_len_r[map_in_port_w]);
+      rec_allocated_w = 1'b1;
+    end else if (region_w >= REGION_W_C'(ID_MAP_OUT_C)
+              && region_w <  REGION_W_C'(ID_MAP_OUT_C + N_SPORT_OUT_P)) begin
+      rec_base_w      = map_out_base_w + 18'(map_out_prefix_r[map_out_port_w]);
+      rec_len_w       = 12'(map_out_len_r[map_out_port_w]);
+      rec_allocated_w = 1'b1;
     end else if (region_w >= REGION_W_C'(ID_NAME_C)
               && region_w <  REGION_W_C'(ID_NAME_C + N_NAME_P)) begin
-      rec_base_w  = name_base_w + 18'(dev_region_i - 8'(ID_NAME_C)) * 18'(SZ_NAME_C);
-      rec_len_w   = 12'(SZ_NAME_C);
-      rec_known_w = 1'b1;
+      rec_base_w      = name_base_w + 18'(dev_region_i - 8'(ID_NAME_C)) * 18'(SZ_NAME_C);
+      rec_len_w       = 12'(SZ_NAME_C);
+      rec_allocated_w = 1'b1;
     end
   end
 
@@ -393,26 +393,26 @@ module KL_nvm_backend #(
   logic                  ack_refused_r, arm_refused_r;
   logic [CAP_ID_W_P-1:0] cap_id_r;
   localparam int unsigned HOLD_W_C = $clog2(T_HOLD_MS_P + 1);
-  logic [HOLD_W_C-1:0]   hold_ms_r;
+  logic [HOLD_W_C-1:0]   hold_left_ms_r;
   logic                  dirty_live_r, dirty_cap_r, producer_pend_r;
   logic [255:0]          open_r;
   logic                  any_open_w, dirty_img_w;
   logic                  arm_ok_w, attest_ok_w, ack_ok_w, cap_close_w, cap_dropped_w;
-  logic                  hold_expired_w, cap_spoiled_w, grant_mutation_w, rec_written_w;
+  logic                  hold_expired_w, cap_spoiled_w, grant_mutation_w, rec_completed_w;
   //! kept from the grant: the record; the operation writes to the image; it is a WRITE of the whole record
   logic [7:0]            op_region_r;
-  logic                  op_mutates_r, op_whole_rec_r;
+  logic                  op_mutates_r, op_whole_write_r;
   //! opens the record one cycle after the grant, from op_region_r, so that one comparator for each record serves
   //! opening and closing. It is early enough for a capture: an ARM holds back the request of its own cycle, so the
   //! last grant before it opens its record in the cycle of the ARM
-  logic                  open_set_r;
-  //! load_clean_r: no WRITE or ERASE reached the image since rebase_w. load_pending_r: a RELOAD can still be accepted.
+  logic                  grant_mutation_r;
+  //! load_clean_r: no WRITE or ERASE reached the image since rebase_w. boot_load_open_r: a RELOAD can be accepted.
   //! load_accepted_r: one was; only a reset clears it
-  logic                  load_clean_r, load_pending_r, reload_refused_r;
+  logic                  load_clean_r, boot_load_open_r, reload_refused_r;
   logic                  load_accepted_r;
-  logic                  mutation_busy_w, window_used_w;
+  logic                  mutation_busy_w, window_live_w;
   //! a capture is holding back a WRITE or an ERASE that could start now; the next ARM is refused then
-  logic                  mutation_waits_w, mutation_deferred_r;
+  logic                  mutation_deferred_w, mutation_deferred_r;
   logic                  pending_w;
 
   assign any_open_w  = |open_r;
@@ -441,7 +441,7 @@ module KL_nvm_backend #(
                                      verdict_r, reload_refused_r, commit_busy_r,
                                      nvm_stale_o, dirty_img_w, img_valid_r,
                                      backed_r, img_configured_w, dev_busy_w,
-                                     load_pending_r, load_accepted_r, 2'd0};
+                                     boot_load_open_r, load_accepted_r, 2'd0};
         R_CAPID_C:    csr_rdata_o = 32'(cap_id_r);
         default:      csr_rdata_o = 32'd0;
       endcase
@@ -454,8 +454,8 @@ module KL_nvm_backend #(
 
   logic [MS_W_C-1:0] ms_div_r;
   logic              ms_tick_w;
-  logic [15:0]       alive_ms_r;
-  logic [15:0]       commit_ms_r;
+  logic [15:0]       alive_left_ms_r;
+  logic [15:0]       commit_left_ms_r;
 
   assign ms_tick_w = (ms_div_r == '0);
 
@@ -465,55 +465,55 @@ module KL_nvm_backend #(
   end
 
   // ---- backed and stale: is there a writer that keeps the state? (FASTCONNECT 9.2) ----
-  logic alive_expired_w, commit_expired_w, loss_event_w, loss_w;
-  logic backed_next_w, stale_next_w, dirty_next_w;
+  logic alive_expired_w, commit_expired_w, loss_cause_w, loss_w;
+  logic backed_next_w, stale_next_w, dirty_img_next_w;
   logic dirty_live_next_w, dirty_cap_next_w;
 
   //! the time is over at the tick that takes the count from 1 to 0; the strobes named here are still in time then
-  assign alive_expired_w  = ms_tick_w & (alive_ms_r == 16'd1) & ~heartbeat_w;
-  assign commit_expired_w = commit_busy_r & ms_tick_w & (commit_ms_r == 16'd1)
+  assign alive_expired_w  = ms_tick_w & (alive_left_ms_r == 16'd1) & ~heartbeat_w;
+  assign commit_expired_w = commit_busy_r & ms_tick_w & (commit_left_ms_r == 16'd1)
                             & ~commit_start_w & ~ack_ok_w & ~release_w;
 
   //! only a writer that was there once can be lost. alarm_i stays, so backed stays 0
-  assign loss_event_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;
-  assign loss_w       = loss_event_w & ever_backed_r;
+  assign loss_cause_w = alive_expired_w | commit_expired_w | flash_failed_w | alarm_i;
+  assign loss_w       = loss_cause_w & ever_backed_r;
 
   //! a loss wins over a heartbeat in the same cycle: the writer lives, but its commit or a change is lost
-  assign backed_next_w = loss_event_w ? 1'b0
+  assign backed_next_w = loss_cause_w ? 1'b0
                        : heartbeat_w  ? 1'b1
                                       : backed_r;
 
   //! stale ends when a writer is there and nothing is dirty. It reads the next values, so stale is never 1 while
   //! backed is 1 and dirty is 0
-  assign dirty_next_w = dirty_live_next_w | dirty_cap_next_w;
-  assign stale_next_w = loss_w                          ? 1'b1
-                      : (backed_next_w & ~dirty_next_w) ? 1'b0
-                                                        : stale_r;
+  assign dirty_img_next_w = dirty_live_next_w | dirty_cap_next_w;
+  assign stale_next_w = loss_w                              ? 1'b1
+                      : (backed_next_w & ~dirty_img_next_w) ? 1'b0
+                                                            : stale_r;
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin
-      alive_ms_r    <= 16'd0;
-      commit_ms_r   <= 16'd0;
-      commit_busy_r <= 1'b0;
-      backed_r      <= 1'b0;
-      stale_r       <= 1'b0;
-      ever_backed_r <= 1'b0;
+      alive_left_ms_r  <= 16'd0;
+      commit_left_ms_r <= 16'd0;
+      commit_busy_r    <= 1'b0;
+      backed_r         <= 1'b0;
+      stale_r          <= 1'b0;
+      ever_backed_r    <= 1'b0;
     end else begin
       if (heartbeat_w) begin
-        alive_ms_r    <= 16'(T_ALIVE_MS_P);
-        ever_backed_r <= 1'b1;
-      end else if (ms_tick_w && (alive_ms_r != 16'd0)) begin
-        alive_ms_r <= alive_ms_r - 16'd1;
+        alive_left_ms_r <= 16'(T_ALIVE_MS_P);
+        ever_backed_r   <= 1'b1;
+      end else if (ms_tick_w && (alive_left_ms_r != 16'd0)) begin
+        alive_left_ms_r <= alive_left_ms_r - 16'd1;
       end
 
       if (commit_start_w) begin
-        commit_ms_r   <= 16'(T_COMMIT_MS_P);
-        commit_busy_r <= 1'b1;
+        commit_left_ms_r <= 16'(T_COMMIT_MS_P);
+        commit_busy_r    <= 1'b1;
       end else if (ack_ok_w || release_w || reload_ok_w || rebase_w) begin
         commit_busy_r <= 1'b0;
-      end else if (commit_busy_r && ms_tick_w && (commit_ms_r != 16'd0)) begin
-        commit_ms_r <= commit_ms_r - 16'd1;
-        if (commit_ms_r == 16'd1) commit_busy_r <= 1'b0;
+      end else if (commit_busy_r && ms_tick_w && (commit_left_ms_r != 16'd0)) begin
+        commit_left_ms_r <= commit_left_ms_r - 16'd1;
+        if (commit_left_ms_r == 16'd1) commit_busy_r <= 1'b0;
       end
 
       backed_r <= backed_next_w;
@@ -529,7 +529,7 @@ module KL_nvm_backend #(
   //! load_accepted_r is the module's own check of the load; img_valid_r is only the firmware's word
   assign arm_ok_w       = arm_w & img_configured_w & img_valid_r & ~cap_open_r & ~img_replaced_w
                         & ~mutation_deferred_r & load_accepted_r;
-  assign hold_expired_w = cap_hold_r & ms_tick_w & (hold_ms_r == HOLD_W_C'(1));
+  assign hold_expired_w = cap_hold_r & ms_tick_w & (hold_left_ms_r == HOLD_W_C'(1));
   //! possible only after T_HOLD_MS_P ran out; the copy may be half old, half new
   assign cap_spoiled_w  = grant_mutation_w & cap_open_r & ~cap_attested_r;
   assign attest_ok_w    = attest_w & cap_open_r & ~cap_attested_r & cap_valid_r
@@ -544,10 +544,10 @@ module KL_nvm_backend #(
 
   //! dirty_live: completed records that the capture does not hold. dirty_cap: those it holds; only they are cleared by
   //! the ACK. A record completed in the cycle of the ARM stays live: the copy may lack it
-  assign dirty_live_next_w = rec_written_w ? 1'b1
-                           : reload_ok_w   ? 1'b0
-                           : arm_ok_w      ? 1'b0
-                           : cap_dropped_w ? (dirty_live_r | dirty_cap_r)
+  assign dirty_live_next_w = rec_completed_w ? 1'b1
+                           : reload_ok_w     ? 1'b0
+                           : arm_ok_w        ? 1'b0
+                           : cap_dropped_w   ? (dirty_live_r | dirty_cap_r)
                                            : dirty_live_r;
   assign dirty_cap_next_w  = reload_ok_w                ? 1'b0
                            : arm_ok_w                   ? dirty_live_r
@@ -561,7 +561,7 @@ module KL_nvm_backend #(
       cap_valid_r     <= 1'b0;
       cap_attested_r  <= 1'b0;
       cap_id_r        <= '0;
-      hold_ms_r       <= '0;
+      hold_left_ms_r  <= '0;
       ack_refused_r   <= 1'b0;
       arm_refused_r   <= 1'b0;
       dirty_live_r    <= 1'b0;
@@ -577,9 +577,9 @@ module KL_nvm_backend #(
                       : cap_close_w ? 1'b0 : attest_ok_w ? 1'b1 : cap_attested_r;
       if (arm_ok_w) cap_id_r <= cap_id_r + 1'b1;
       if (arm_ok_w)
-        hold_ms_r <= HOLD_W_C'(T_HOLD_MS_P);
-      else if (cap_hold_r && ms_tick_w && (hold_ms_r != '0))
-        hold_ms_r <= hold_ms_r - 1'b1;
+        hold_left_ms_r <= HOLD_W_C'(T_HOLD_MS_P);
+      else if (cap_hold_r && ms_tick_w && (hold_left_ms_r != '0))
+        hold_left_ms_r <= hold_left_ms_r - 1'b1;
       if (commit_ack_w) ack_refused_r <= ~ack_ok_w;
       else if (arm_ok_w) ack_refused_r <= 1'b0;
       if (arm_w) arm_refused_r <= ~arm_ok_w;
@@ -618,8 +618,8 @@ module KL_nvm_backend #(
   state_e      state_r;
   logic [31:0] byte_addr_r;
   logic [15:0] bytes_left_r;
-  logic [7:0]  byte_r;
-  logic        gnt_r, done_r, err_r, was_write_r;
+  logic [7:0]  data_byte_r;
+  logic        grant_r, done_r, err_r, op_is_write_r;
   logic [15:0] op_len_w;
   logic [31:0] span_end_w;
   logic        span_ok_w;
@@ -633,76 +633,76 @@ module KL_nvm_backend #(
   assign op_len_w = (dev_op_i == OP_ERASE_C && dev_len_i == 16'd0)
                   ? 16'(rec_len_w) : dev_len_i;
   assign span_end_w = 32'(rec_base_w) + 32'(dev_offset_i) + 32'(op_len_w);
-  assign span_ok_w  = rec_known_w
+  assign span_ok_w  = rec_allocated_w
                     && ({16'd0, dev_offset_i} + {16'd0, op_len_w} <= 32'(rec_len_w))
                     && (span_end_w <= img_len_r);
   assign word_cached_w = word_valid_r && (word_addr_r == byte_addr_r[31:3]);
 
   //! A capture holds back a WRITE or an ERASE by giving no grant, from the cycle of the ARM on. A READ goes on.
   //! dev_req_i stays up meanwhile, so the request is not lost
-  logic mutation_req_w, grant_w;
-  assign mutation_req_w = (dev_op_i == OP_WRITE_C) || (dev_op_i == OP_ERASE_C);
-  assign grant_w        = (state_r == S_IDLE) && dev_req_i
-                        && !((cap_hold_r | arm_ok_w) && mutation_req_w);
+  logic op_is_mutation_w, grant_w;
+  assign op_is_mutation_w = (dev_op_i == OP_WRITE_C) || (dev_op_i == OP_ERASE_C);
+  assign grant_w          = (state_r == S_IDLE) && dev_req_i
+                          && !((cap_hold_r | arm_ok_w) && op_is_mutation_w);
   //! the grant of an operation that will write to the image
-  assign grant_mutation_w = grant_w && mutation_req_w && img_configured_w && span_ok_w
+  assign grant_mutation_w = grant_w && op_is_mutation_w && img_configured_w && span_ok_w
                           && (op_len_w != 16'd0);
-  assign rec_written_w = done_r & was_write_r & op_mutates_r & op_whole_rec_r;
+  assign rec_completed_w = done_r & op_is_write_r & op_mutates_r & op_whole_write_r;
 
-  assign mutation_waits_w = dev_req_i & mutation_req_w & (state_r == S_IDLE) & ~grant_w;
+  assign mutation_deferred_w = dev_req_i & op_is_mutation_w & (state_r == S_IDLE) & ~grant_w;
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) mutation_deferred_r <= 1'b0;
-    else        mutation_deferred_r <= mutation_waits_w;
+    else        mutation_deferred_r <= mutation_deferred_w;
   end
 
   //! The bound on a WRITE whose bytes stop (T_WSTARVE_MS_P). It counts only while the pump waits for a byte, so a slow
   //! memory never ends a WRITE. The WRITE ends with an error and its record stays open
   localparam int unsigned STARVE_W_C = $clog2(T_WSTARVE_MS_P + 1);
-  logic [STARVE_W_C-1:0] starve_ms_r;
+  logic [STARVE_W_C-1:0] starve_left_ms_r;
   logic                  starving_w, starve_expired_w;
   assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;
-  assign starve_expired_w = starving_w && ms_tick_w && (starve_ms_r == '0);
+  assign starve_expired_w = starving_w && ms_tick_w && (starve_left_ms_r == '0);
 
   always_ff @(posedge clk_i) begin
-    if (!rst_n || !starving_w)               starve_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);
-    else if (ms_tick_w && starve_ms_r != '0) starve_ms_r <= starve_ms_r - 1'b1;
+    if (!rst_n || !starving_w)                    starve_left_ms_r <= STARVE_W_C'(T_WSTARVE_MS_P);
+    else if (ms_tick_w && starve_left_ms_r != '0) starve_left_ms_r <= starve_left_ms_r - 1'b1;
   end
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin
-      state_r        <= S_IDLE;
-      byte_addr_r    <= 32'd0;
-      bytes_left_r   <= 16'd0;
-      byte_r         <= 8'd0;
-      gnt_r          <= 1'b0;
-      done_r         <= 1'b0;
-      err_r          <= 1'b0;
-      was_write_r    <= 1'b0;
-      word_valid_r   <= 1'b0;
-      word_addr_r    <= 29'd0;
-      word_data_r    <= 64'd0;
-      op_region_r    <= 8'd0;
-      op_mutates_r   <= 1'b0;
-      op_whole_rec_r <= 1'b0;
-      open_set_r     <= 1'b0;
+      state_r          <= S_IDLE;
+      byte_addr_r      <= 32'd0;
+      bytes_left_r     <= 16'd0;
+      data_byte_r      <= 8'd0;
+      grant_r          <= 1'b0;
+      done_r           <= 1'b0;
+      err_r            <= 1'b0;
+      op_is_write_r    <= 1'b0;
+      word_valid_r     <= 1'b0;
+      word_addr_r      <= 29'd0;
+      word_data_r      <= 64'd0;
+      op_region_r      <= 8'd0;
+      op_mutates_r     <= 1'b0;
+      op_whole_write_r <= 1'b0;
+      grant_mutation_r <= 1'b0;
     end else begin
-      gnt_r      <= 1'b0;
-      done_r     <= 1'b0;
-      err_r      <= 1'b0;
-      open_set_r <= grant_mutation_w;
+      grant_r          <= 1'b0;
+      done_r           <= 1'b0;
+      err_r            <= 1'b0;
+      grant_mutation_r <= grant_mutation_w;
       if (reg_we_w && (csr_addr_i[4:0] == R_IMG_BASE_C)) word_valid_r <= 1'b0;
       case (state_r)
         S_IDLE: begin
           if (grant_w) begin
-            gnt_r          <= 1'b1;
-            op_region_r    <= dev_region_i;
-            op_mutates_r   <= grant_mutation_w;
-            op_whole_rec_r <= (dev_op_i == OP_WRITE_C) && (dev_offset_i == 16'd0)
-                           && (op_len_w == 16'(rec_len_w));
-            byte_addr_r    <= img_base_r + 32'(rec_base_w) + 32'(dev_offset_i);
-            bytes_left_r   <= op_len_w;
-            was_write_r    <= (dev_op_i == OP_WRITE_C);
+            grant_r          <= 1'b1;
+            op_region_r      <= dev_region_i;
+            op_mutates_r     <= grant_mutation_w;
+            op_whole_write_r <= (dev_op_i == OP_WRITE_C) && (dev_offset_i == 16'd0)
+                             && (op_len_w == 16'(rec_len_w));
+            byte_addr_r      <= img_base_r + 32'(rec_base_w) + 32'(dev_offset_i);
+            bytes_left_r     <= op_len_w;
+            op_is_write_r    <= (dev_op_i == OP_WRITE_C);
             if (!img_configured_w) begin
               //! no image: act as an empty flash
               if (dev_op_i == OP_READ_C && dev_len_i != 16'd0)       state_r <= S_RDBLANK;
@@ -729,8 +729,8 @@ module KL_nvm_backend #(
         end
         S_RDFETCH: begin
           if (word_cached_w) begin
-            byte_r  <= word_data_r[63 - 8 * byte_addr_r[2:0] -: 8];
-            state_r <= S_RDHOLD;
+            data_byte_r <= word_data_r[63 - 8 * byte_addr_r[2:0] -: 8];
+            state_r     <= S_RDHOLD;
           end else if (mem_req_ready_i) begin
             state_r <= S_RDWAIT;
           end
@@ -744,7 +744,7 @@ module KL_nvm_backend #(
               word_valid_r <= 1'b1;
               word_addr_r  <= byte_addr_r[31:3];
               word_data_r  <= mem_rsp_data_i;
-              byte_r       <= mem_rsp_data_i[63 - 8 * byte_addr_r[2:0] -: 8];
+              data_byte_r  <= mem_rsp_data_i[63 - 8 * byte_addr_r[2:0] -: 8];
               state_r      <= S_RDHOLD;
             end
           end
@@ -761,8 +761,8 @@ module KL_nvm_backend #(
         end
         S_WTAKE: begin
           if (dev_wvalid_i) begin
-            byte_r  <= dev_wdata_i;
-            state_r <= S_WREQ;
+            data_byte_r <= dev_wdata_i;
+            state_r     <= S_WREQ;
           end else if (starve_expired_w) begin
             state_r <= S_ERR;
           end
@@ -843,15 +843,15 @@ module KL_nvm_backend #(
   assign mem_rsp_ready_o = (state_r == S_RDWAIT);
   assign mem_wr_valid_o  = (state_r == S_WREQ) || (state_r == S_EREQ);
   assign mem_wr_addr_o   = {byte_addr_r[31:3], 3'b000};
-  assign mem_wr_data_o   = (state_r == S_EREQ) ? {64{1'b1}} : {8{byte_r}};
+  assign mem_wr_data_o   = (state_r == S_EREQ) ? {64{1'b1}} : {8{data_byte_r}};
   assign mem_wr_strb_o   = 8'd1 << byte_addr_r[2:0];
 
   //! device side
   assign dev_busy_w   = (state_r != S_IDLE);
-  assign dev_gnt_o    = gnt_r;
+  assign dev_gnt_o    = grant_r;
   assign dev_wready_o = (state_r == S_WTAKE) || (state_r == S_WDISCARD);
   assign dev_rvalid_o = (state_r == S_RDHOLD) || (state_r == S_RDBLANK);
-  assign dev_rdata_o  = (state_r == S_RDBLANK) ? 8'hFF : byte_r;
+  assign dev_rdata_o  = (state_r == S_RDBLANK) ? 8'hFF : data_byte_r;
   assign dev_busy_o   = dev_busy_w;
   assign dev_done_o   = done_r;
   assign dev_err_o    = err_r;
@@ -859,33 +859,33 @@ module KL_nvm_backend #(
   // ---- open records ----
   //! 1 when the shape has a record with this id
   function automatic logic alloc_f(input int unsigned id);
-    return (id == ID_CFG_C) || (id == ID_SUID_C)
-        || (id >= ID_RATE_C && id < ID_RATE_C + N_AUDIO_UNIT_P)
-        || (id >= ID_CLKS_C && id < ID_CLKS_C + N_CLK_DOM_P)
-        || (id >= ID_MCR_C  && id < ID_MCR_C  + N_CLK_DOM_P)
-        || (id >= ID_BIND_C && id < ID_BIND_C + N_STREAM_IN_P)
-        || (id >= ID_FMTI_C && id < ID_FMTI_C + N_STREAM_IN_P)
-        || (id >= ID_FMTO_C && id < ID_FMTO_C + N_STREAM_OUT_P)
-        || (id >= ID_PTOF_C && id < ID_PTOF_C + N_STREAM_OUT_P)
-        || (id >= ID_MAPI_C && id < ID_MAPI_C + N_SPORT_IN_P)
-        || (id >= ID_MAPO_C && id < ID_MAPO_C + N_SPORT_OUT_P)
-        || (id >= ID_NAME_C && id < ID_NAME_C + N_NAME_P);
+    return (id == ID_CFG_C)      || (id == ID_SYS_UID_C)
+        || (id >= ID_RATE_C      && id < ID_RATE_C      + N_AUDIO_UNIT_P)
+        || (id >= ID_CLK_SRC_C   && id < ID_CLK_SRC_C   + N_CLK_DOM_P)
+        || (id >= ID_CLK_REF_C   && id < ID_CLK_REF_C   + N_CLK_DOM_P)
+        || (id >= ID_BIND_C      && id < ID_BIND_C      + N_STREAM_IN_P)
+        || (id >= ID_FMT_IN_C    && id < ID_FMT_IN_C    + N_STREAM_IN_P)
+        || (id >= ID_FMT_OUT_C   && id < ID_FMT_OUT_C   + N_STREAM_OUT_P)
+        || (id >= ID_PTIME_OFS_C && id < ID_PTIME_OFS_C + N_STREAM_OUT_P)
+        || (id >= ID_MAP_IN_C    && id < ID_MAP_IN_C    + N_SPORT_IN_P)
+        || (id >= ID_MAP_OUT_C   && id < ID_MAP_OUT_C   + N_SPORT_OUT_P)
+        || (id >= ID_NAME_C      && id < ID_NAME_C      + N_NAME_P);
   endfunction
 
   assign mutation_busy_w = (state_r != S_IDLE) & op_mutates_r;
 
   // ---- the load at boot (OWNERSHIP 5.3) ----
   //! The firmware claims that the image is what it loaded; the module accepts only what it could check itself
-  assign reload_ok_w = reload_w & load_clean_r & load_pending_r;
+  assign reload_ok_w = reload_w & load_clean_r & boot_load_open_r;
 
   //! The image is in use: an operation was granted while no clean load is under way. From then on the records may hold
   //! new changes. A RELOAD would mark them all as saved, so none is accepted until the next reset
-  assign window_used_w = grant_w & img_configured_w & ~load_clean_r;
+  assign window_live_w = grant_w & img_configured_w & ~load_clean_r;
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin
       load_clean_r     <= 1'b0;
-      load_pending_r   <= 1'b1;
+      boot_load_open_r <= 1'b1;
       load_accepted_r  <= 1'b0;
       reload_refused_r <= 1'b0;
     end else begin
@@ -893,7 +893,7 @@ module KL_nvm_backend #(
       load_clean_r <= grant_mutation_w ? 1'b0
                     : rebase_w         ? ~mutation_busy_w
                                        : load_clean_r;
-      if (reload_ok_w | window_used_w) load_pending_r <= 1'b0;
+      if (reload_ok_w | window_live_w) boot_load_open_r <= 1'b0;
       if (reload_ok_w) load_accepted_r  <= 1'b1;
       if (reload_w)    reload_refused_r <= ~reload_ok_w;
     end
@@ -906,8 +906,8 @@ module KL_nvm_backend #(
       //! the order: a new image wins; then a grant, because its operation is still to come; then an accepted load; then
       //! a completed WRITE
       assign open_next_w = rebase_w
-                         | (open_set_r & this_rec_w)
-                         | (~reload_ok_w & open_r[gi] & ~(rec_written_w & this_rec_w));
+                         | (grant_mutation_r & this_rec_w)
+                         | (~reload_ok_w & open_r[gi] & ~(rec_completed_w & this_rec_w));
       always_ff @(posedge clk_i) begin
         if (!rst_n) open_r[gi] <= 1'b1;   // what the memory holds is not known yet
         else        open_r[gi] <= open_next_w;
