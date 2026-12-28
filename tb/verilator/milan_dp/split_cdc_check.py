@@ -28,7 +28,9 @@ only sources of its own domain:
     source domain, and its dest_rst_n, in its destination domain.
 
 Every flop's CLK and every primitive's src_clk and dest_clk must read one of
-the two clock inputs, straight.
+the two clock inputs, straight, and every flop must take its inputs on the
+rising edge. A flop on the falling edge is in the right domain and still
+wrong: it can end a one-clock pulse before the primitive's next rising edge.
 
 THE ONE ALLOWANCE is the settings capture. The flop ``fw_r`` may read the
 data bits of the bus KL_mbx holds, every m_fw_* input but m_fw_send_i (the
@@ -41,6 +43,8 @@ NOT READ HERE. That KL_mbx holds the bus from its commit until the
 acknowledgement, and refuses a face write or GO while busy, is KL_mbx's
 behaviour, outside this netlist. The milan_dp split leg's [FACE] checks and
 their mutants hold it.
+The inside of a primitive, its clock edges among it, is not read either: each
+is a blackbox here.
 
     python3 split_cdc_check.py              # the tracked sources
     python3 split_cdc_check.py --selftest   # and every plant in PLANTS, each refused by its words
@@ -189,10 +193,11 @@ class Netlist:
             return f"the flop {name}" if name.startswith("driving ") else name
         return f"{s[0]}.{s[1]}"
 
-    def sinks(self) -> tuple[list[tuple[str, str, list, bool]], list[tuple[str, int]]]:
-        """(each sink: its label, domain, bits and whether it is the held flop; each clock pin and its bit)."""
+    def sinks(self) -> tuple[list[tuple[str, str, list, bool]], list[tuple[str, int, bool]]]:
+        """(each sink: its label, domain, bits and whether it is the held flop; each clock pin, its bit and
+        whether its cell takes the rising edge)."""
         sinks: list[tuple[str, str, list, bool]] = []
-        clock_sinks: list[tuple[str, int]] = []
+        clock_sinks: list[tuple[str, int, bool]] = []
         for n, c in self.mod["cells"].items():
             if n in self.flop_dom:
                 q = c["connections"]["Q"][0]
@@ -200,7 +205,8 @@ class Netlist:
                 label = f"flop {HELD_FLOP if held else self.flop_name(n)}"
                 sinks.append((label, self.flop_dom[n],
                               [b for p, bits in c["connections"].items() if p not in ("CLK", "Q") for b in bits], held))
-                clock_sinks.append((f"{label}'s CLK", c["connections"]["CLK"][0]))
+                rising = int(c["parameters"]["CLK_POLARITY"], 2) == 1
+                clock_sinks.append((f"{label}'s CLK", c["connections"]["CLK"][0], rising))
             elif n in self.prim_dom:
                 for p, bits in c["connections"].items():
                     if p in SRC_SINKS:
@@ -208,7 +214,7 @@ class Netlist:
                     elif p in DEST_SINKS:
                         sinks.append((f"{n}.{p}", self.prim_dom[n][1], list(bits), False))
                 for p in PRIM_CLOCKS[c["type"]]:
-                    clock_sinks.append((f"{n}.{p}", c["connections"][p][0]))
+                    clock_sinks.append((f"{n}.{p}", c["connections"][p][0], True))
         for p, v in self.mod["ports"].items():
             if v["direction"] == "output":
                 sinks.append((f"output {p}", "sys" if p.startswith("m_") else "dp", list(v["bits"]), False))
@@ -239,11 +245,13 @@ def findings(mod: dict) -> tuple[int, list[str]]:
                        f"{', '.join(sorted(untaken))} (sys) other than through a $mux selected by "
                        f"{GATE[0]}.{GATE[1]}")
     clock_src = {("in", c) for c in CLOCKS}
-    for label, bit in clock_sinks:
+    for label, bit, rising in clock_sinks:
         src = net.driver.get(bit)
         if src not in clock_src:
             out.append(f"a clock that is not a clock input: {label} reads "
                        f"{net.label_of(src) if src else 'a constant'}")
+        if not rising:
+            out.append(f"a flop on the falling edge: {label}")
     return len(sinks) + len(clock_sinks), out
 
 
@@ -300,6 +308,10 @@ PLANTS = (
      "                      .dest_clk(sys_clk_i), .dest_rst_n(sys_rst_n), .dest_pulse(m_fw_ack_p_o));",
      "                      .dest_clk(m_fw_send_i), .dest_rst_n(sys_rst_n), .dest_pulse(m_fw_ack_p_o));",
      ("a clock that is not a clock input: u_fw_ack.dest_clk reads m_fw_send_i",)),
+    ("the settings request ended on the falling edge, before cdc_pulse sees it", CDC,
+     "  always_ff @(posedge sys_clk_i) begin : fw_req",
+     "  always_ff @(negedge sys_clk_i) begin : fw_req",
+     ("a flop on the falling edge: flop fw_send_q_r's CLK",)),
 )
 
 
