@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/prctl.h>
 
 /* THE ADVERTISEMENT's read-back (#1135) logs alone: the firmware's console
  * lines pass through, and those naming an advertisement not verified are
@@ -142,6 +143,8 @@ int main(void)
 	unsigned int up_before;
 	unsigned int down_before;
 
+	/* A planted defect ends in a failed assertion: no core dump, whose writing the test would wait for. */
+	(void)prctl(PR_SET_DUMPABLE, 0);
 	/* Standard 1000BASE-T full-duplex negotiation, at a nonzero address.
 	 * Each bit the PHY init must clear starts set: register 4 advertises
 	 * every 10/100 mode, 100BASE-T4 and reserved bit 14; register 9 sets

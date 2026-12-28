@@ -254,8 +254,6 @@ The census compares AEM state only; the DUT's saved-state status read the same a
 
 The round-2 packet's `saved_state_b2.py` derives this from every console sample and controller transcript.
 
-That packet is `review-evidence/b2-r1/author-r2/` on branch `b2-review-evidence`.
-
 - The two `milan_nvm` reads bracket every action: the action console samples run from 06:53:46Z to 07:20:32Z.
 - Only those two reads carry `PP_NVM_STAT`, the slot sequences and the commit counts.
 - The 224 action console samples between them carry `PP_STAT` alone.
@@ -293,8 +291,6 @@ The persisted records were not read back or compared with the found state.
 ## Artifact hashes
 
 The author's bench packet holds scripts, transcripts, analyses and `MANIFEST.sha256`.
-
-Its redacted copy is `review-evidence/b2-r1/author/` on branch `b2-review-evidence`; the round-2 packet is `author-r2/` beside it.
 
 `RAW-ARTIFACTS.json` there indexes every raw capture by size and SHA-256.
 

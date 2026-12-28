@@ -673,170 +673,135 @@ module KL_nvm_backend #(
     else if (ms_tick_w && starve_left_ms_r != '0) starve_left_ms_r <= starve_left_ms_r - 1'b1;
   end
 
-  always_ff @(posedge clk_i) begin
+  // ---- one byte at a time ----
+  logic mem_wr_end_w, byte_stored_w, image_byte_done_w, byte_done_w, last_byte_w;
+  //! the memory may report the end in the cycle in which it takes the write, or later
+  assign mem_wr_end_w      = mem_wr_done_i && ((mem_wr_valid_o && mem_wr_ready_i)
+                                               || (state_r == S_WDONE) || (state_r == S_EDONE));
+  assign byte_stored_w     = mem_wr_end_w && !mem_wr_err_i;
+  assign image_byte_done_w = byte_stored_w || ((state_r == S_RDHOLD) && dev_rready_i);
+  //! also the bytes without an image: a blank one that is read, one that is dropped
+  assign byte_done_w       = image_byte_done_w
+                          || ((state_r == S_RDBLANK) && dev_rready_i)
+                          || ((state_r == S_WDISCARD) && dev_wvalid_i);
+  assign last_byte_w       = (bytes_left_r <= 16'd1);
+
+  state_e first_state_w, state_next_w;
+  logic   state_lost_w;
+
+  //! where a granted operation starts; the last two lines overrule the first three
+  always_comb begin : pump_first_state
+    if (dev_op_i == OP_READ_C)       first_state_w = img_readable_w ? S_RDFETCH : S_RDBLANK;
+    else if (dev_op_i == OP_WRITE_C) first_state_w = img_configured_w ? S_WTAKE : S_WDISCARD;
+    else                             first_state_w = img_configured_w ? S_EREQ : S_FIN;
+    if (img_configured_w && !span_ok_w) first_state_w = S_ERR;
+    else if (op_len_w == 16'd0)         first_state_w = S_FIN;
+  end
+
+  always_comb begin : pump_next_state
+    state_next_w = state_r;
+    state_lost_w = 1'b0;
+    case (state_r)
+      S_IDLE:     if (grant_w) state_next_w = first_state_w;
+      S_RDBLANK:  if (byte_done_w && last_byte_w) state_next_w = S_FIN;
+      S_RDFETCH:  if (word_cached_w)        state_next_w = S_RDHOLD;
+                  else if (mem_req_ready_i) state_next_w = S_RDWAIT;
+      S_RDWAIT:   if (mem_rsp_valid_i && mem_rsp_err_i)       state_next_w = S_ERR;
+                  else if (mem_rsp_valid_i && mem_rsp_last_i) state_next_w = S_RDHOLD;
+      S_RDHOLD:   if (byte_done_w) state_next_w = last_byte_w ? S_FIN : S_RDFETCH;
+      S_WTAKE:    if (dev_wvalid_i)          state_next_w = S_WREQ;
+                  else if (starve_expired_w) state_next_w = S_ERR;
+      S_WREQ, S_WDONE:
+                  if (byte_stored_w)         state_next_w = last_byte_w ? S_FIN : S_WTAKE;
+                  else if (mem_wr_end_w)     state_next_w = S_ERR;
+                  else if (mem_wr_ready_i)   state_next_w = S_WDONE;
+      S_WDISCARD: if (byte_done_w && last_byte_w) state_next_w = S_FIN;
+                  else if (starve_expired_w)      state_next_w = S_ERR;
+      S_EREQ, S_EDONE:
+                  if (byte_stored_w)         state_next_w = last_byte_w ? S_FIN : S_EREQ;
+                  else if (mem_wr_end_w)     state_next_w = S_ERR;
+                  else if (mem_wr_ready_i)   state_next_w = S_EDONE;
+      S_FIN, S_ERR:
+                  state_next_w = S_IDLE;
+      //! a code without a state, where a flipped bit can lead: the initiator waits for done or err, so it gets err
+      default: begin
+                  state_next_w = S_IDLE;
+                  state_lost_w = 1'b1;
+      end
+    endcase
+  end
+
+  always_ff @(posedge clk_i) begin : pump_state
     if (!rst_n) begin
       state_r          <= S_IDLE;
-      byte_addr_r      <= 32'd0;
-      bytes_left_r     <= 16'd0;
-      data_byte_r      <= 8'd0;
       grant_r          <= 1'b0;
+      grant_mutation_r <= 1'b0;
       done_r           <= 1'b0;
       err_r            <= 1'b0;
-      op_is_write_r    <= 1'b0;
-      word_valid_r     <= 1'b0;
-      word_addr_r      <= 29'd0;
-      word_data_r      <= 64'd0;
+    end else begin
+      state_r          <= state_next_w;
+      grant_r          <= grant_w;
+      grant_mutation_r <= grant_mutation_w;
+      done_r           <= (state_r == S_FIN);
+      err_r            <= (state_r == S_ERR) || state_lost_w;
+    end
+  end
+
+  //! kept from the grant until the next one
+  always_ff @(posedge clk_i) begin : pump_operation
+    if (!rst_n) begin
       op_region_r      <= 8'd0;
+      op_is_write_r    <= 1'b0;
       op_mutates_r     <= 1'b0;
       op_whole_write_r <= 1'b0;
-      grant_mutation_r <= 1'b0;
+    end else if (grant_w) begin
+      op_region_r      <= dev_region_i;
+      op_is_write_r    <= (dev_op_i == OP_WRITE_C);
+      op_mutates_r     <= grant_mutation_w;
+      op_whole_write_r <= (dev_op_i == OP_WRITE_C) && (dev_offset_i == 16'd0)
+                       && (op_len_w == 16'(rec_len_w));
+    end
+  end
+
+  //! the place of the byte in the image, and how many are left with it
+  always_ff @(posedge clk_i) begin : pump_position
+    if (!rst_n) begin
+      byte_addr_r  <= 32'd0;
+      bytes_left_r <= 16'd0;
+    end else if (grant_w) begin
+      byte_addr_r  <= img_base_r + 32'(rec_base_w) + 32'(dev_offset_i);
+      bytes_left_r <= op_len_w;
     end else begin
-      grant_r          <= 1'b0;
-      done_r           <= 1'b0;
-      err_r            <= 1'b0;
-      grant_mutation_r <= grant_mutation_w;
-      if (reg_we_w && (csr_addr_i[4:0] == R_IMG_BASE_C)) word_valid_r <= 1'b0;
-      case (state_r)
-        S_IDLE: begin
-          if (grant_w) begin
-            grant_r          <= 1'b1;
-            op_region_r      <= dev_region_i;
-            op_mutates_r     <= grant_mutation_w;
-            op_whole_write_r <= (dev_op_i == OP_WRITE_C) && (dev_offset_i == 16'd0)
-                             && (op_len_w == 16'(rec_len_w));
-            byte_addr_r      <= img_base_r + 32'(rec_base_w) + 32'(dev_offset_i);
-            bytes_left_r     <= op_len_w;
-            op_is_write_r    <= (dev_op_i == OP_WRITE_C);
-            if (!img_configured_w) begin
-              //! no image: act as an empty flash
-              if (dev_op_i == OP_READ_C && dev_len_i != 16'd0)       state_r <= S_RDBLANK;
-              else if (dev_op_i == OP_WRITE_C && dev_len_i != 16'd0) state_r <= S_WDISCARD;
-              else                                                   state_r <= S_FIN;
-            end else if (!span_ok_w) begin
-              state_r <= S_ERR;
-            end else if (op_len_w == 16'd0) begin
-              state_r <= S_FIN;
-            end else begin
-              case (dev_op_i)
-                OP_READ_C:  state_r <= img_readable_w ? S_RDFETCH : S_RDBLANK;
-                OP_WRITE_C: begin state_r <= S_WTAKE; word_valid_r <= 1'b0; end
-                default:    begin state_r <= S_EREQ;  word_valid_r <= 1'b0; end
-              endcase
-            end
-          end
-        end
-        S_RDBLANK: begin
-          if (dev_rready_i) begin
-            if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-            else                       bytes_left_r <= bytes_left_r - 16'd1;
-          end
-        end
-        S_RDFETCH: begin
-          if (word_cached_w) begin
-            data_byte_r <= word_data_r[63 - 8 * byte_addr_r[2:0] -: 8];
-            state_r     <= S_RDHOLD;
-          end else if (mem_req_ready_i) begin
-            state_r <= S_RDWAIT;
-          end
-        end
-        S_RDWAIT: begin
-          if (mem_rsp_valid_i) begin
-            if (mem_rsp_err_i) begin
-              word_valid_r <= 1'b0;
-              state_r      <= S_ERR;
-            end else if (mem_rsp_last_i) begin
-              word_valid_r <= 1'b1;
-              word_addr_r  <= byte_addr_r[31:3];
-              word_data_r  <= mem_rsp_data_i;
-              data_byte_r  <= mem_rsp_data_i[63 - 8 * byte_addr_r[2:0] -: 8];
-              state_r      <= S_RDHOLD;
-            end
-          end
-        end
-        S_RDHOLD: begin
-          if (dev_rready_i) begin
-            byte_addr_r <= byte_addr_r + 32'd1;
-            if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-            else begin
-              bytes_left_r <= bytes_left_r - 16'd1;
-              state_r      <= S_RDFETCH;
-            end
-          end
-        end
-        S_WTAKE: begin
-          if (dev_wvalid_i) begin
-            data_byte_r <= dev_wdata_i;
-            state_r     <= S_WREQ;
-          end else if (starve_expired_w) begin
-            state_r <= S_ERR;
-          end
-        end
-        S_WREQ: begin
-          if (mem_wr_ready_i) begin
-            //! the memory may report the end in the cycle in which it takes the write
-            if (mem_wr_done_i) begin
-              if (mem_wr_err_i) state_r <= S_ERR;
-              else begin
-                byte_addr_r <= byte_addr_r + 32'd1;
-                if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-                else begin bytes_left_r <= bytes_left_r - 16'd1; state_r <= S_WTAKE; end
-              end
-            end else begin
-              state_r <= S_WDONE;
-            end
-          end
-        end
-        S_WDONE: begin
-          if (mem_wr_done_i) begin
-            if (mem_wr_err_i) state_r <= S_ERR;
-            else begin
-              byte_addr_r <= byte_addr_r + 32'd1;
-              if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-              else begin bytes_left_r <= bytes_left_r - 16'd1; state_r <= S_WTAKE; end
-            end
-          end
-        end
-        S_WDISCARD: begin
-          if (dev_wvalid_i) begin
-            if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-            else                       bytes_left_r <= bytes_left_r - 16'd1;
-          end else if (starve_expired_w) begin
-            state_r <= S_ERR;
-          end
-        end
-        S_EREQ: begin
-          if (mem_wr_ready_i) begin
-            if (mem_wr_done_i) begin
-              if (mem_wr_err_i) state_r <= S_ERR;
-              else begin
-                byte_addr_r <= byte_addr_r + 32'd1;
-                if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-                else                       bytes_left_r <= bytes_left_r - 16'd1;
-              end
-            end else begin
-              state_r <= S_EDONE;
-            end
-          end
-        end
-        S_EDONE: begin
-          if (mem_wr_done_i) begin
-            if (mem_wr_err_i) state_r <= S_ERR;
-            else begin
-              byte_addr_r <= byte_addr_r + 32'd1;
-              if (bytes_left_r <= 16'd1) state_r <= S_FIN;
-              else begin bytes_left_r <= bytes_left_r - 16'd1; state_r <= S_EREQ; end
-            end
-          end
-        end
-        S_FIN: begin
-          done_r  <= 1'b1;
-          state_r <= S_IDLE;
-        end
-        default: begin        // S_ERR
-          err_r   <= 1'b1;
-          state_r <= S_IDLE;
-        end
-      endcase
+      if (image_byte_done_w)           byte_addr_r  <= byte_addr_r + 32'd1;
+      if (byte_done_w && !last_byte_w) bytes_left_r <= bytes_left_r - 16'd1;
+    end
+  end
+
+  //! the byte in work, and the last word read. A WRITE or an ERASE of the image makes that word stale, so its grant
+  //! drops it
+  logic word_read_w;
+  assign word_read_w = mem_rsp_ready_o && mem_rsp_valid_i && mem_rsp_last_i && !mem_rsp_err_i;
+
+  always_ff @(posedge clk_i) begin : pump_data
+    if (!rst_n) begin
+      data_byte_r  <= 8'd0;
+      word_valid_r <= 1'b0;
+      word_addr_r  <= 29'd0;
+      word_data_r  <= 64'd0;
+    end else begin
+      if ((state_r == S_WTAKE) && dev_wvalid_i)         data_byte_r <= dev_wdata_i;
+      else if ((state_r == S_RDFETCH) && word_cached_w) data_byte_r <= word_data_r[63 - 8 * byte_addr_r[2:0] -: 8];
+      else if (word_read_w)                             data_byte_r <= mem_rsp_data_i[63 - 8 * byte_addr_r[2:0] -: 8];
+
+      if (word_read_w) begin
+        word_valid_r <= 1'b1;
+        word_addr_r  <= byte_addr_r[31:3];
+        word_data_r  <= mem_rsp_data_i;
+      end else if ((mem_rsp_ready_o && mem_rsp_valid_i && mem_rsp_err_i)
+                   || (grant_w && ((first_state_w == S_WTAKE) || (first_state_w == S_EREQ)))
+                   || (reg_we_w && (csr_addr_i[4:0] == R_IMG_BASE_C))) begin
+        word_valid_r <= 1'b0;
+      end
     end
   end
 
