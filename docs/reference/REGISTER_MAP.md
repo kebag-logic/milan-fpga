@@ -2124,7 +2124,7 @@ RTL name: `A_TONE_CTRL`.
 
 ### I2SPB_TRIM register (offset 0x6E0) [reset = 0xXXXXXXXX]
 
-Media-clock recovery trim and FIFO fill.
+Fill of the I2S playback FIFO.
 
 RTL name: `A_I2SPB_TRIM`.
 
@@ -2132,8 +2132,8 @@ RTL name: `A_I2SPB_TRIM`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:16 | `NCO_TRIM` | R | X | Signed NCO trim, LSB about 15.3 ppm. |
-| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy stream reads 15 to 17. |
+| 31:16 | `NCO_TRIM` | R | X | Always 0. The media clock servo sets the playback rate (`MCSRV_*`). |
+| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_trim-offset-0x6e0).
 

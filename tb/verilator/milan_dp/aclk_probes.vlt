@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // sim_aclk.cpp writes the grandmaster last seen, so that the detector of a new grandmaster fires once (#1245): this leg is built
 // without the gPTP engine, whose grandmaster is always 0. The gmstep leg grades the detector on a real change.
-// It reads the playback's fill, to place that change at the moment when pairs leave the queue.
+// It reads the detector's pulse, to count what the playback was told, and the playback's fill, to place that change at the
+// moment when pairs leave the queue.
 `verilator_config
 public_flat_rw -module "milan_datapath" -var "gm_recentre_q_r"
+public_flat_rd -module "milan_datapath" -var "gm_recentre_p_r"
 public_flat_rd -module "milan_datapath" -var "i2spb_fill"

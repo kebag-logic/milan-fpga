@@ -79,9 +79,11 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - A new grandmaster could double that delay for good.
 - It needed a rare moment, about one in a thousand.
 - The target now counts both sides of the crossing.
-- The delay is the same after every new grandmaster.
+- While the audio clock runs, the delay is now kept.
 - Playback goes on without a gap when it fits.
 - `I2SPB_TRIM` now reads the whole fill, about 16.
+- Not healed: a stop of the audio clock (#1278).
+- It leaves a longer delay until the next new grandmaster.
 
 ## Unreleased - counters notices a full second apart
 

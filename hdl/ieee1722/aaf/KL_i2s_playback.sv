@@ -21,7 +21,10 @@
  *                         is empty too, the DAC gets the last pair again and again, one underrun for each frame.
  *            full         the queue in front of it fills too, then new pairs are lost, an overrun
  *            recenter_p_i when the fill is off the target, the main FIFO is emptied and fills up to it again. The
- *                         delay is then the same as after the start
+ *                         delay is then the same as after the start. A request that comes while the FIFOs fill waits
+ *                         until they have
+ *          "On the target" allows one pair to either side. That fits a feed of one pair for each audio frame, as the
+ *          channel map gives it. With several pairs at once the fill is often further off, and a recentre is a gap.
  */
 
 `default_nettype none
@@ -131,7 +134,9 @@ module KL_i2s_playback #(
   //! near the target would take them all, and the main FIFO would run empty in a healthy stream (#1245)
   localparam int CDC_LOG2_C = 2;
   logic prefill_r;   //! nothing leaves the main FIFO until it holds the target: one gap, not one at every sample
-  wire  [FIFO_LOG2:0] held_w = prefill_r ? fill_w : fill_w + (FIFO_LOG2+1)'(1 << CDC_LOG2_C);
+  //! pairs that cdc_pair_fifo took since the prefill, at most its size: from then on it stays full while it plays
+  logic [CDC_LOG2_C:0] crossed_r;
+  wire  [FIFO_LOG2:0]  held_w = fill_w + (FIFO_LOG2+1)'(crossed_r);
   assign fill_o = 16'(held_w);
   //! one pair to either side: in each frame a pair comes and one leaves, at different moments
   wire on_target_w = (held_w + (FIFO_LOG2+1)'(1) >= SETPOINT_C) && (held_w <= SETPOINT_C + (FIFO_LOG2+1)'(1));
@@ -145,6 +150,9 @@ module KL_i2s_playback #(
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
   logic [6:0]  conv_ms_r;      //! milliseconds near the target
   logic        was_filled_r;   //! the main FIFO held a pair since it last ran empty; recentre needs it
+  logic        recenter_wait_r;  //! a request came while the FIFOs filled; it is judged when settled_w is 1
+  wire         recenter_w = recenter_p_i || recenter_wait_r;
+  wire         settled_w  = !prefill_r && crossed_r[CDC_LOG2_C] && was_filled_r;  //! playing, with cdc_pair_fifo full
 
   //! the pairs of this clock, A before B
   logic        pushA_w, pushB_w;
@@ -185,7 +193,7 @@ module KL_i2s_playback #(
       overruns_o <= '0; cdc_wen_r <= 1'b0; cdc_wdata_r <= '0;
       ms_div_r <= '0; conv_ms_r <= '0; converged_o <= 1'b0;
       media_reset_p_o <= 1'b0; was_filled_r <= 1'b0;
-      prefill_r <= 1'b1;
+      prefill_r <= 1'b1; crossed_r <= '0; recenter_wait_r <= 1'b0;
     end
     else begin
       media_reset_p_o <= 1'b0;
@@ -229,6 +237,13 @@ module KL_i2s_playback #(
         rptr_r      <= rptr_r + 1'b1;
         cdc_wen_r   <= 1'b1;
       end
+      // Pairs from before the prefill can still wait behind the crossing when the audio clock stands. It is then full
+      // before it took four new ones.
+      if (prefill_r) crossed_r <= '0;
+      else if (!crossed_r[CDC_LOG2_C]) begin
+        if (cdc_wfull_w)                 crossed_r <= (CDC_LOG2_C+1)'(1 << CDC_LOG2_C);
+        else if (!empty_w && !cdc_wen_r) crossed_r <= crossed_r + 1'b1;
+      end
 
       // Once a millisecond. Between the two limits neither the count nor converged_o changes.
       ms_div_r <= (ms_div_r == MS_DIV_C - 1) ? '0 : ms_div_r + 1'b1;
@@ -246,10 +261,11 @@ module KL_i2s_playback #(
       end
 
       // This must stay last: its rptr_r wins over the step of the read above. On the target there is nothing to
-      // correct, and in a prefill neither. Otherwise the waiting pairs go and the prefill starts again, a gap of the
-      // target's length. converged_o waits for the next tick; a tick in this clock still sees the old fill, and can
-      // clear it.
-      if (recenter_p_i && !prefill_r && was_filled_r && !on_target_w) begin
+      // correct. Otherwise the waiting pairs go and the prefill starts again, a gap of the target's length. While the
+      // FIFOs fill, the fill does not tell the delay yet, so the request waits. converged_o waits for the next tick; a
+      // tick in this clock still sees the old fill, and can clear it.
+      recenter_wait_r <= recenter_w && !settled_w;
+      if (recenter_w && settled_w && !on_target_w) begin
         rptr_r          <= wptr_r;
         prefill_r       <= 1'b1;
         was_filled_r    <= 1'b0;

@@ -34,7 +34,8 @@ The ports and the parameters have their texts in the module. This page does not 
 
 - Too slow a stream: the FIFO runs empty. The DAC gets the last pair again, and `underruns_o` counts the frames, also those before the first pair. The FIFO then fills up to the target before it goes on.
 - Too fast a stream: the FIFO is full, then the queue of four pairs in front of it. After that new pairs are lost, and `overruns_o` counts the clocks in which that happens.
-- `recenter_p_i` comes from `milan_datapath` after a change of the grandmaster. When the fill is within one pair of the target, nothing happens. Otherwise the main FIFO is emptied and fills up to the target again. That is one gap, and the delay is then the same as after the start.
+- `recenter_p_i` comes from `milan_datapath` after a change of the grandmaster. When the fill is within one pair of the target, nothing happens. Otherwise the main FIFO is emptied and fills up to the target again. That is one gap, and the delay is then the same as after the start. While the FIFOs still fill, the request waits, because the fill does not tell the delay yet. The limit of one pair fits a feed of one pair per audio frame, as `milan_datapath` gives it. With several pairs at once the fill moves more, and a recentre may give a gap that was not needed.
+- `clk_audio_i` stops: the pairs pile up, and they stay when the clock is back. The delay is then longer until the next recentre (#1278).
 
 ## How to modify
 

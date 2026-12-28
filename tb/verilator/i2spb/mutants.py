@@ -12,16 +12,34 @@ PLAYBACK = HERE.parents[2] / "hdl/ieee1722/aaf/KL_i2s_playback.sv"
 VERDICT = "i2spb-setpoint:"
 
 # name, the text of the module, the planted text, the check that must fail
+RECENTRE = "if (recenter_w && settled_w && !on_target_w) begin"
+WINDOW = ("wire on_target_w = (held_w + (FIFO_LOG2+1)'(1) >= SETPOINT_C) && "
+          "(held_w <= SETPOINT_C + (FIFO_LOG2+1)'(1));")
+FILL = "wire  [FIFO_LOG2:0]  held_w = fill_w + (FIFO_LOG2+1)'(crossed_r);"
 PLANTS = (
     ("crossing_takes_the_target", "localparam int CDC_LOG2_C = 2;", "localparam int CDC_LOG2_C = 4;",
      "a healthy stream gives no media reset"),
     ("recentre_forgets_the_crossing",
      "        rptr_r          <= wptr_r;\n        prefill_r       <= 1'b1;\n        was_filled_r    <= 1'b0;\n",
      "        rptr_r          <= wptr_r - SETPOINT_C;\n", "no sample is played again"),
-    ("recentre_ignored", "if (recenter_p_i && !prefill_r && was_filled_r && !on_target_w) begin", "if (1'b0) begin",
-     "it is the start's delay, within one pair"),
-    ("fill_forgets_the_crossing", "prefill_r ? fill_w : fill_w + (FIFO_LOG2+1)'(1 << CDC_LOG2_C);", "fill_w;",
+    ("recentre_ignored", RECENTRE, "if (1'b0) begin", "two pairs off, a recentre restarts the playback once"),
+    ("recentre_on_the_target_too", RECENTRE, RECENTRE.replace(" && !on_target_w", ""),
+     "a recentre on the target gives no media reset"),
+    ("window_of_four_pairs", WINDOW, WINDOW.replace("'(1)", "'(4)"),
+     "two pairs off, a recentre restarts the playback once"),
+    ("request_not_kept", "recenter_wait_r <= recenter_w && !settled_w;", "recenter_wait_r <= 1'b0;",
+     "a request at a prefill's end is kept until the fill tells the delay"),
+    ("judged_while_the_crossing_fills", "!prefill_r && crossed_r[CDC_LOG2_C] && was_filled_r;",
+     "!prefill_r && was_filled_r;", "a request at a prefill's end is kept until the fill tells the delay"),
+    ("crossing_counted_as_full_at_once", FILL,
+     "wire  [FIFO_LOG2:0]  held_w = prefill_r ? fill_w : fill_w + (FIFO_LOG2+1)'(1 << CDC_LOG2_C);",
+     "fill_o tells the target at each clock of a prefill's end"),
+    ("fill_forgets_the_crossing", FILL, "wire  [FIFO_LOG2:0]  held_w = fill_w;",
      "fill_o tells the target's pairs, one PDU of ripple allowed"),
+    ("fill_always_the_target", "assign fill_o = 16'(held_w);", "assign fill_o = 16'(SETPOINT_C);",
+     "fill_o reads 0 when everything is played"),
+    ("lowest_bit_stuck", "shift_r  <= {rd_pair_w[47:24], 8'h00};", "shift_r  <= {rd_pair_w[47:25], 1'b1, 8'h00};",
+     "it plays each sample once and in order"),
     ("underrun_without_prefill", "if (!prefill_r && empty_w && was_filled_r) begin", "if (1'b0) begin",
      "the delay after the pause is the target's 16 pairs"),
 )
