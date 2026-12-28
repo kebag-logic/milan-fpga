@@ -21,6 +21,9 @@ constexpr uint64_t kTurnNs = 800000;
 constexpr uint64_t kOurId = 0x02A1B2FFFEC3D4E5ULL;
 constexpr uint64_t kPeerId = 0x0080E1FFFE112233ULL;
 constexpr uint64_t kPeerEpochNs = 20000000000ULL;
+// Sync phases that put the step inside the exchange, or before its request.
+constexpr int64_t kInExchange = 200;
+constexpr int64_t kBeforeRequest = -4000;
 constexpr uint64_t kGmA = 0x00AACCFFFE010203ULL;
 constexpr uint64_t kGmB = 0x00BBDDFFFE040506ULL;
 
@@ -74,6 +77,7 @@ class Harness {
     prove_real_failures();
     exercise_liveness();
     exercise_unanswered_crossing();
+    exercise_answer_after_step();
     return check_.report();
   }
 
@@ -330,10 +334,10 @@ class Harness {
     check_.dec(what, dut_->pub_flags_o & 4, 4);
   }
 
-  // A better grandmaster's +10 ms step lands between the next request's
-  // returned t1 and its response. The peer answers no later request, and
-  // that crossing request only when answer_crossing is set.
-  uint64_t silence_across_step(const char* name, bool answer_crossing) {
+  // A better grandmaster's +10 ms step lands near the next request: its Sync
+  // is sent sync_phase cycles after that request is due. The peer answers no
+  // later request, and that request only when answer_probe is set.
+  uint64_t silence_across_step(const char* name, bool answer_probe, int64_t sync_phase) {
     const uint64_t target = last_request_cycle_ + kHz;
     if (target > cycle_ + 8000) drive(target - cycle_ - 8000);
     gm_id_ = gm_id_ == kGmA ? kGmB : kGmA;
@@ -342,10 +346,10 @@ class Harness {
     drops_ = bad_delays_ = low_ticks_ = unanswered_ = unanswered_at_drop_ = 0;
     probe_request_ = probe_response_ = probe_follow_up_ = probe_stamp_ = 0;
     monitor_ = silent_after_probe_ = true;
-    answer_probe_ = answer_crossing;
+    answer_probe_ = answer_probe;
     gm_epoch_ns_ += 10000000;
     announce(); next_announce_ = cycle_ + kHz;
-    next_sync_ = target + 200;
+    next_sync_ = target + sync_phase;
     drive(7 * kHz);  // FPGA-gPTP #90: the fifth loss clears asCapable
     monitor_ = silent_after_probe_ = false;
     answer_probe_ = true;
@@ -356,14 +360,16 @@ class Harness {
   }
 
   void exercise_liveness() {
-    // A received response resets lostResponses (IEEE 802.1AS-2020 11.2.19).
-    // allowedLostResponses is 3 (11.2.13.4), and the MDPdelayReq RESET
-    // increments while lostResponses <= allowedLostResponses (802.1AS-2011
-    // Figure 11-8, FPGA-gPTP #90), so after a crossing exchange that is
-    // answered, the fifth unanswered request clears asCapable when the next
-    // interval judges it lost.
+    // A received response resets lostResponses (802.1AS-2011 11.2.15.3).
+    // allowedLostResponses is 3 (802.1AS-2011 11.5.3; the 2020 edition's
+    // default is 9), and the MDPdelayReq RESET increments while
+    // lostResponses <= allowedLostResponses (802.1AS-2011 Figure 11-8,
+    // FPGA-gPTP #90). So after a crossing exchange that is answered, the
+    // fifth unanswered request clears asCapable when the next interval
+    // judges it lost.
     requalify("liveness: answered exchanges requalify after silence");
-    check_.dec("liveness: one grandmaster-driven step", silence_across_step("liveness", true), 1);
+    check_.dec("liveness: one grandmaster-driven step",
+               silence_across_step("liveness", true, kInExchange), 1);
     check_.that("liveness: step falls between returned t1 and response",
                 probe_stamp_ < last_step_cycle_ && last_step_cycle_ < probe_response_);
     check_.dec("liveness: no invalid link-delay publication", bad_delays_, 0);
@@ -378,7 +384,7 @@ class Harness {
     // first lost, so the fourth unanswered request after it clears asCapable.
     requalify("unanswered crossing: answered exchanges requalify after silence");
     check_.dec("unanswered crossing: one grandmaster-driven step",
-               silence_across_step("unanswered crossing", false), 1);
+               silence_across_step("unanswered crossing", false, kInExchange), 1);
     const uint64_t due = probe_request_ + (2 * link_ns_ + kTurnNs) / kTickNs;
     check_.that("unanswered crossing: step falls between returned t1 and due response",
                 probe_stamp_ < last_step_cycle_ && last_step_cycle_ < due);
@@ -388,6 +394,24 @@ class Harness {
     check_.dec("unanswered crossing: asCapable falls once while the peer is silent", drops_, 1);
     check_.dec("asCapable falls at the fourth unanswered request after an unanswered crossing request",
                unanswered_at_drop_, 4);
+  }
+
+  void exercise_answer_after_step() {
+    // The step falls before the request, and the peer answers that request
+    // only. Its answer has no rate window, since the step cleared it, so it
+    // is a good exchange and the fifth request after it is the fifth loss. A
+    // window kept across the step gives a ratio 1 % off. The engine refuses
+    // that ratio and counts the answer as lost (FPGA-gPTP #126), so asCapable
+    // would fall one request early.
+    requalify("answer after step: answered exchanges requalify after silence");
+    check_.dec("answer after step: one grandmaster-driven step",
+               silence_across_step("answer after step", true, kBeforeRequest), 1);
+    check_.that("answer after step: step precedes the answered request",
+                last_step_cycle_ < probe_request_ && probe_request_ < probe_response_);
+    check_.dec("answer after step: no invalid link-delay publication", bad_delays_, 0);
+    check_.dec("answer after step: asCapable falls once while the peer is silent", drops_, 1);
+    check_.dec("asCapable falls at the fifth unanswered request after an answer behind the step",
+               unanswered_at_drop_, 5);
   }
 };
 }
