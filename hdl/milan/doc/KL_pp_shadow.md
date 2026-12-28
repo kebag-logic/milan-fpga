@@ -53,7 +53,8 @@ A side keeps the store until its command has ended and it asks for nothing more.
 
 **Pending** (`nvm_pend_o`) is 1 while a writer reports a change, and while a record is open in `KL_nvm_backend`. All records are open after a reset, until the image is loaded.
 A 0 alone does not say that everything is saved. Check `nvm_backed_o` and `nvm_dirty_o` too, and `nvm_alarm_o`: a writer may clear the record on success or on give-up, and a give-up raises the alarm. A new change on that edge wins.
-A changed name keeps it at 1 until the next reset, because this device does not claim yet that a name survives a power cycle ([section 18.3](../../../docs/design/SAVED_STATE_MATERIALIZATION.md)).
+`nvm_owed_o` is another thing: it passes on that `KL_nvm_backend` has a capture open, and holds back only the reload of a REBOOT.
+A changed name keeps pending at 1 until the next reset, because this device does not claim yet that a name survives a power cycle ([section 18.3](../../../docs/design/SAVED_STATE_MATERIALIZATION.md)).
 
 ## The restore at boot
 

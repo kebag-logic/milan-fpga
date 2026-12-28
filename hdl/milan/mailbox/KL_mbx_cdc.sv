@@ -86,7 +86,7 @@ module KL_mbx_cdc
   input  wire  [5:0]       m_fw_restore_i,      //! {RB, CLOSED, BLANK, FAIL, DONE, BUSY}
   input  wire  [2:0]       m_fw_rs_cause_i,      //! F_RESTORE.RS_CAUSE
   input  wire  [1:0]       m_fw_restore_cause_i, //! F_RESTORE.CAUSE
-  input  wire  [5:0]       m_fw_nvm_i,          //! {IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
+  input  wire  [6:0]       m_fw_nvm_i,          //! {OWED, IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
   input  wire  [3:0]       m_fw_nvm_verdict_i,   //! F_NVM.VERDICT
   //! the four windows: a request with its tag and fields, held while open
   input  wire              m_ctr_req_i,
@@ -172,7 +172,7 @@ module KL_mbx_cdc
   output logic [5:0]       d_restore_o,
   output logic [2:0]       d_rs_cause_o,
   output logic [1:0]       d_restore_cause_o,
-  output logic [5:0]       d_nvm_o,
+  output logic [6:0]       d_nvm_o,
   output logic [3:0]       d_nvm_verdict_o,
   //! the four windows, to the datapath's answer logic: req and the fields
   //! held until the answer, and the answer and wait back
@@ -252,7 +252,7 @@ module KL_mbx_cdc
   //  The settings: the held bus, taken on the request                      //
   // ======================================================================= //
   localparam int unsigned FW_W_C = 16 + 8 + 16 + 1 + 1 + S_C * 32 + S_C + S_C * 64 + S_C + K_C * 64 + K_C
-                                   + 6 + 3 + 2 + 6 + 4;
+                                   + 6 + 3 + 2 + 7 + 4;
   logic [FW_W_C-1:0] fw_bus_w, fw_r;
   assign fw_bus_w = {m_fw_cur_config_i, m_fw_identify_i, m_fw_clk_src_index_i, m_fw_lock_held_i,
                      m_fw_dyn_dirty_i, m_fw_pt_offset_ns_i, m_fw_pt_offset_v_i, m_fw_fmt_out_i, m_fw_fmt_out_v_i,

@@ -9,6 +9,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Contents
 
 - **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
+- **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
 - **[Unreleased - gPTP pin 488cca09](#unreleased---gptp-pin-488cca09)** -- A neighbor's clock step keeps asCapable.
@@ -84,6 +85,19 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - `I2SPB_TRIM` now reads the whole fill, about 16.
 - Not healed: a stop of the audio clock (#1278).
 - It leaves a longer delay until the next new grandmaster.
+
+## Unreleased - a REBOOT waits for the save
+
+- #1210, #1220: a REBOOT's reload could meet a busy flash.
+- It took a flash that failed or was slow.
+- The reload then reads no bitstream.
+- The PHY hold now waits for the saved-state writer.
+- With nothing owed it lasts 3,500 ms, as before.
+- At 12,000 ms the reload comes in any case.
+- With a working flash the split keeps changes accepted after `nvm_alarm`.
+- Two of its largest saves fit in the wait.
+- The all-fabric build does not wait for a retry.
+- The mailbox contract is 2.5: `F_NVM.OWED`.
 
 ## Unreleased - counters notices a full second apart
 

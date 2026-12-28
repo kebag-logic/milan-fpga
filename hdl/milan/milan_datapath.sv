@@ -137,9 +137,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! address of the processor's work area for AECP responses in the main memory, 16 + PP_DESC_LINE_BYTES_P
   //! bytes. The processor writes there, so nothing else may
   parameter logic [31:0] PP_RESP_BASE_P  = 32'h2010_0000,
-  //! an AECP REBOOT (#787): the longest wait for the saved state, and how long the PHY is then held in reset
+  //! an AECP REBOOT (#787): the longest wait for the saved state, and the shortest and the longest PHY reset after it
   parameter int REBOOT_DRAIN_MS_P = 10_000,
   parameter int REBOOT_HOLD_MS_P  = 3_500,
+  parameter int REBOOT_HOLD_MAX_MS_P = 12_000,
   //! what the MAC can still owe the line, in octets with the framing: a REBOOT waits so long for the last
   //! frames. The SoC works it out from the FIFOs that it builds
   parameter int REBOOT_MAC_TX_OCTETS_P = 32_768,
@@ -416,7 +417,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [5:0]                   i_ctl_restore,         //! {RB, CLOSED, BLANK, FAIL, DONE, BUSY}
   input  wire [2:0]                   i_ctl_rs_cause,        //! F_RESTORE.RS_CAUSE
   input  wire [1:0]                   i_ctl_restore_cause,   //! F_RESTORE.CAUSE
-  input  wire [5:0]                   i_ctl_nvm,             //! {IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
+  input  wire [6:0]                   i_ctl_nvm,             //! {OWED, IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
   input  wire [3:0]                   i_ctl_nvm_verdict,     //! F_NVM.VERDICT
   // --- four windows, each a request and its answer (contract, class R) ------------------------
   // The request and all that belongs to it hold until the answer, which is valid while wait is low.
@@ -1685,6 +1686,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic        pp_nvm_dirty_w, pp_nvm_stale_w, pp_nvm_img_valid_w;
   //! SAVED_STATE_SNAPSHOT_OWNERSHIP.md 6.1, for PP_STAT[11]
   logic        pp_nvm_pend_w;
+  logic        pp_nvm_owed_w;    //! the writer still needs the flash (#1210, #1220)
   logic        pp_reboot_req_w;  //! the processor's REBOOT request (#203)
   logic [3:0]  pp_nvm_verdict_w;
   logic [15:0] pp_rx_frames_w, pp_tx_frames_w;
@@ -5907,6 +5909,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .nvm_dirty_o       (pp_nvm_dirty_w),
       .nvm_stale_o       (pp_nvm_stale_w),
       .nvm_pend_o        (pp_nvm_pend_w),
+      .nvm_owed_o        (pp_nvm_owed_w),
       .nvm_verdict_o     (pp_nvm_verdict_w),
       .nvm_img_valid_o   (pp_nvm_img_valid_w),
       .rx_frames_o       (pp_rx_frames_w),
@@ -6044,7 +6047,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
             pp_restore_fail_w, pp_restore_done_w, pp_restore_busy_w} = i_ctl_restore;
     assign pp_rs_cause_w           = i_ctl_rs_cause;
     assign pp_restore_cause_w      = i_ctl_restore_cause;
-    assign {pp_nvm_img_valid_w, pp_nvm_pend_w, pp_nvm_stale_w,
+    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w, pp_nvm_stale_w,
             pp_nvm_dirty_w, pp_nvm_alarm_w, pp_nvm_backed_w} = i_ctl_nvm;
     assign pp_nvm_verdict_w        = i_ctl_nvm_verdict;
 
@@ -6178,6 +6181,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   KL_reboot_ctrl #(
       .T_DRAIN_MS_P     (REBOOT_DRAIN_MS_P),
       .T_HOLD_MS_P      (REBOOT_HOLD_MS_P),
+      .T_HOLD_MAX_MS_P  (REBOOT_HOLD_MAX_MS_P),
       .MAC_TX_OCTETS_P  (REBOOT_MAC_TX_OCTETS_P),
       .PATH_TX_OCTETS_P (REBOOT_PATH_OCTETS_C),
       .PATH_FRAMES_P    (CTL_TXF_BEATS_C),
@@ -6190,6 +6194,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .nvm_backed_i    (pp_nvm_backed_w),
       .nvm_dirty_i     (pp_nvm_dirty_w),
       .nvm_pend_i      (pp_nvm_pend_w),
+      .nvm_owed_i      (pp_nvm_owed_w),
       .mac_tx_beat_i   (tx_mac_beat_w),
       .mac_tx_frame_i  (tx_mac_last_w),
       .mac_txend_tgl_i (i_ethtxend_tgl),

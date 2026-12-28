@@ -32,6 +32,10 @@ no longer touches.
                      offered with it (a byte still reloads the count): the
                      handshake transfers the byte and the write errs
                      without it
+  owed_deadline   a REBOOT's hold stops waiting for a commit once the writer's
+                  deadline is over
+  owed_attest     it waits for the copy only, not for the flash writes that
+                  follow the ATTEST
 
 usage: mutate.py <name> <source.sv> <destination.sv>
 """
@@ -112,6 +116,14 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
          "      if ((state_r == S_WTAKE) && dev_wvalid_i && !starve_expired_w) data_byte_r <= dev_wdata_i;\n"),
         ("                          || ((state_r == S_WDISCARD) && dev_wvalid_i);\n",
          "                          || ((state_r == S_WDISCARD) && dev_wvalid_i && !starve_expired_w);\n"),
+    ],
+    "owed_deadline": [
+        ("  assign nvm_owed_o    = cap_open_r;\n",
+         "  assign nvm_owed_o    = cap_open_r & backed_r;\n"),
+    ],
+    "owed_attest": [
+        ("  assign nvm_owed_o    = cap_open_r;\n",
+         "  assign nvm_owed_o    = cap_open_r & ~cap_attested_r;\n"),
     ],
 }
 

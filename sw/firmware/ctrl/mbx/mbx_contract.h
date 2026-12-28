@@ -16,7 +16,7 @@
 /* contract major version */
 #define MBX_VERSION_MAJOR 2u
 /* contract minor version */
-#define MBX_VERSION_MINOR 4u
+#define MBX_VERSION_MINOR 5u
 /* ID.MAGIC */
 #define MBX_MAGIC 0x4D42u
 /* host window size */
@@ -481,6 +481,10 @@
 #define MBX_F_NVM_IMG_VALID_LSB 5u
 /* F_NVM: the image in the window was validated */
 #define MBX_F_NVM_IMG_VALID_WIDTH 1u
+/* F_NVM: the store still has a write to do or the flash is busy; a REBOOT's reload waits for it */
+#define MBX_F_NVM_OWED_LSB 6u
+/* F_NVM: the store still has a write to do or the flash is busy; a REBOOT's reload waits for it */
+#define MBX_F_NVM_OWED_WIDTH 1u
 /* F_NVM: the verdict on the last image offered */
 #define MBX_F_NVM_VERDICT_LSB 8u
 /* F_NVM: the verdict on the last image offered */

@@ -125,7 +125,7 @@ leave in order with their preamble, padding, FCS and gap, at 4 clocks per octet 
 Three clocks after `o_reboot_phy_hold` rises the PHY is in reset: a frame on the wire is cut, and every frame still
 queued is lost; a frame offered after that is counted apart, as one offered to a MAC whose PHY was already held.
 
-Three REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness has no flash writer (`nvm_backed` 0):
+Four REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness has no flash writer (`nvm_backed` 0):
 
 - **Advertising**, with a second controller registered and KL_maap probing. A REBOOT of ENTITY 1 first is answered
   NO_SUCH_DESCRIPTOR and must raise no request, hold no PHY and send no word. The REBOOT of ENTITY 0 is answered
@@ -142,6 +142,9 @@ Three REBOOTs of ENTITY 0, each after a reset and the boot walk; this harness ha
 - **A dead transmit clock**: the response reaches the port, which can be after the request (#1115); nothing reaches
   the wire, and the hold still rises more than 48 ms and at most one tick
   and four clocks after the request, at the egress bound.
+- **An open capture** (#1210): the firmware may be writing the flash, which the reload reads. The writer's face loads a
+  one-byte image and arms a capture before the REBOOT. No IPROG word comes 20 ms after the hold's 3,500 ms; the
+  capture's RELEASE lets the words go on the next tick, and the PHY hold stays up throughout.
 
 Every REBOOT, the refused one too, is answered exactly once at the port, and an accepted one's answer ends before the
 PHY hold rises (#1163).
@@ -166,6 +169,7 @@ defect in a private copy of `milan_datapath.sv` or `KL_reboot_ctrl.sv` and must 
 | `path-ahead-of-the-port-unwired` | the wait ignores the control frame FIFO ahead of the port (#1115) | the same |
 | `egress-without-a-bound` | a MAC that never finishes keeps the hold off | RB dead transmit clock: the PHY hold still rises |
 | `txend-unwired` | the frame-end toggle is not connected | RB advertising: ...and at most two ticks and eight clocks after it |
+| `capture-unwired` | the hold does not see the backend's open capture | RB open capture: no IPROG word 20 ms after the hold's 3,500 ms |
 
 ## Control frames lost to a full FIFO (#854)
 
