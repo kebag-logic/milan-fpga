@@ -204,14 +204,16 @@ def servo(lab: Labels) -> Mechanism:
     lab.source_tokens(SERVO, ("IDLE_S", "VERIFY_S", "REPAIR_S", "ACQUIRE_S", "LOCKED_S", "HOLDOVER_S", "FAULT_S"))
     return Mechanism("mcsrv", "How the servo moves between states", "stateDiagram-v2", [
         f"`{lab.name('MCSRV_STAT')}[2:0]` reports this state.",
-        "Deselecting the source returns any state to `IDLE`; `VERIFY` and `REPAIR` end first.",
+        "Deselecting the source returns any state to `IDLE`; `VERIFY` and `REPAIR` end first. "
+        "A `FAULT` without a DRP answer stays until a reset.",
     ], ["stateDiagram-v2",
         "    [*] --> IDLE",
         "    IDLE --> VERIFY: source selected and reference locked",
         "    VERIFY --> REPAIR: mismatch and auto-repair set",
         "    VERIFY --> ACQUIRE: verified",
+        "    VERIFY --> FAULT: no DRP answer",
         "    REPAIR --> ACQUIRE: reprogrammed",
-        "    REPAIR --> FAULT: relock timeout",
+        "    REPAIR --> FAULT: no DRP answer or no relock",
         "    ACQUIRE --> LOCKED: inside the lock threshold",
         "    LOCKED --> ACQUIRE: lock count falls to 0",
         "    ACQUIRE --> HOLDOVER: reference unlocked",

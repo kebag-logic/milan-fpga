@@ -519,28 +519,22 @@ MUTATIONS = [
 MUTATIONS += SEAM_ROWS
 
 #: the backend's starved-write expiry in S_WTAKE, the text the drain rows plant
-WTAKE_EXPIRY = ("          end else if (starve_expired_w) begin\n"
-                "            state_r <= S_ERR;\n"
-                "          end\n"
-                "        end\n"
-                "        S_WREQ: begin\n")
+WTAKE_EXPIRY = ("                  else if (starve_expired_w) state_next_w = S_ERR;\n"
+                "      S_WREQ, S_WDONE:\n")
 #: the processor's done at the shared face, which two drain rows plant
 PP_DONE = "  assign pp_dev_done_w   = !da_map_r && nvm_done_w;\n"
-#: the end of S_WDONE, where the bound's second plant ends the wait too
-WDONE_END = ("          end\n"
-             "        end\n"
-             "        S_WDISCARD: begin\n")
+#: the wait for the memory's answer, which the bound's second plant ends too
+WDONE_WAIT = "                  else if (mem_wr_ready_i)   state_next_w = S_WDONE;\n"
 DRAIN_ROWS = [
     ("drain", "a starved write is never ended: the backend holds the device face until reset",
-     [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("          end else if (starve_expired_w) begin\n"
-                                          "            state_r <= S_ERR;\n", ""))],
+     [(WTAKE_EXPIRY, "      S_WREQ, S_WDONE:\n")],
      "[DRAIN] the starved write ends: the backend ended the write with one err", "backend"),
     ("drain", "the starve bound runs while the memory owes a beat, and ends that wait",
      [("  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;\n",
        "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)\n"
        "                           || (state_r == S_WREQ) || (state_r == S_WDONE)) && !dev_wvalid_i;\n"),
-      (WDONE_END, "          end else if (starve_expired_w) begin\n"
-                  "            state_r <= S_ERR;\n" + WDONE_END)],
+      (WDONE_WAIT, "                  else if ((state_r == S_WDONE) && starve_expired_w) state_next_w = S_ERR;\n"
+       + WDONE_WAIT)],
      "[DRAIN] the memory never answers: the backend gave no terminal", "backend"),
     ("drain", "a starved write ends with done, closing its half record",
      [(WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN"))],

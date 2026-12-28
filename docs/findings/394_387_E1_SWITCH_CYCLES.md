@@ -393,21 +393,7 @@ No RTL or firmware changed in this lane.
 
 ## Artifact hashes
 
-The [public packet archive](https://github.com/kebag-logic/milan-fpga/tree/8f983d245a12e18a47ced37904d405b624c7e024/review-evidence/394-387-r1) contains scripts, transcripts and analyses.
-
-Its branch is `394-387-review-evidence`; its path is `review-evidence/394-387-r1`.
-
-The archive commit is `8f983d245a12e18a47ced37904d405b624c7e024`.
-
-The publisher's [MANIFEST.json](https://github.com/kebag-logic/milan-fpga/blob/8f983d245a12e18a47ced37904d405b624c7e024/review-evidence/394-387-r1/MANIFEST.json) records the published files' SHA-256 values.
-
 Raw captures are retained in private cold storage.
-
-[RAW-ARTIFACTS.json](https://github.com/kebag-logic/milan-fpga/blob/8f983d245a12e18a47ced37904d405b624c7e024/review-evidence/394-387-r1/author/RAW-ARTIFACTS.json) indexes them by size and SHA-256.
-
-The per-cycle `author/cycleNN/raw-artifacts.json` indexes retain the same identifiers.
-
-Their temporary-directory paths are historical names, not current storage locators.
 
 Raw retention follows [TESTING section 6b](../testing/TESTING.md#6b-bench-evidence-retention).
 
