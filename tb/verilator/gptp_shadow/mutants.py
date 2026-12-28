@@ -26,9 +26,10 @@ master Announce only after the re-election. It shows the race check grades
 that order, not only that the Announce exists. Three more grade phase 22 (FPGA-gPTP #109, #120): the
 public bank's clamp of a negative link delay removed, the public bank
 keeping a stale offset, and the harness not sending the graded
-Follow_Up. Five grade phase 24 (#1086): a pause in the fast Sync, a lower bound
-on its interval, fixed or learned from the stream's first spacing, and one
-publication with another grandmaster or without asCapable. The engine's own #109 defects are planted by
+Follow_Up. Six grade phase 24 (#1086): a pause in the fast Sync, a lower bound
+on its interval, fixed, learned from the stream's first spacing or kept for the
+first second only, and one publication with another grandmaster or without
+asCapable. The engine's own #109 defects are planted by
 `tb/verilator/gptp_plane/link_delay.py`, to the nanosecond. Two more
 plant the departure fence's defects (#1137): its transmit FIFO popped on the
 raw downstream ready, and its frame boundary read before the clock's
@@ -94,7 +95,7 @@ WORD3 = ("                phc_addend_we_o <= 1'b1;\n"
          "                phc_addend_o    <= st_wdata_w[31:0];\n"
          "                phc_slew_left_r   <= 2'd0;\n")
 
-#: the engine's acceptance of a parsed frame, at which the two lower bounds on the Sync interval below refuse a Sync
+#: the engine's acceptance of a parsed frame, at which the lower bounds on the Sync interval below refuse a Sync
 SYNC_ACCEPT = (
     "  logic ann_reject_w, ann_deferred_capture_w, evq_full_w, push_w;\n",
     "      if (pev_valid_w && !evq_full_w && !ann_reject_w)\n        bank_sel_r <= !bank_sel_r;",
@@ -133,6 +134,18 @@ LEARNED_BOUND = """  logic [31:0] since_r, bound_r;
       if (!started_r || silent_w) bound_r <= '0;
       else if (bound_r == 0) bound_r <= since_r - (since_r >> 3);
     end else if (!silent_w) since_r <= since_r + 1;
+  end
+"""
+#: the flat bound, but only in the first second as a synchronized slave
+STARTUP_BOUND = """  logic [31:0] bound_left_r, slave_r;
+  wire         slave_w = pub_flags_o[3] && !pub_flags_o[1];
+  assign sync_reject_w = sync_seen_w && slave_w && (slave_r < CLK_HZ_P) && (bound_left_r != 0);
+  always_ff @(posedge clk_i) begin : startup_bound
+    if (!rst_n || !slave_w) slave_r <= '0;
+    else if (slave_r < CLK_HZ_P) slave_r <= slave_r + 1;
+    if (!rst_n) bound_left_r <= '0;
+    else if (sync_seen_w && !sync_reject_w) bound_left_r <= (CLK_HZ_P / 1000) * 100;
+    else if (bound_left_r != 0) bound_left_r <= bound_left_r - 1;
   end
 """
 #: the public bank's identity and flags, and a clock counter of its time as a synchronized slave
@@ -315,12 +328,13 @@ MUTATIONS = [
         "fast_sync_pauses",
         HARNESS,
         "      gm_pair(m, moved, s.log_interval);\n",
-        "      if (s.shortest != kSync56 || k < 10 || k >= 20) gm_pair(m, moved, s.log_interval);\n",
+        "      if (s.shortest != kSync56 || s.longest != kSync56 || k < 10 || k >= 20)\n"
+        "        gm_pair(m, moved, s.log_interval);\n",
         "#1086 running stream: sync-ok stays at every clock",
     ),
     (
-        #: a plane that keeps Milan v1.2's kind of lower limit uses every
-        #: second pair of a fast stream, and nothing but the count shows it
+        #: a plane that keeps Milan v1.2's kind of lower limit uses only
+        #: every second pair of a fast stream
         "sync_interval_below_100_ms_refused",
         ENGINE,
         SYNC_ACCEPT,
@@ -335,6 +349,15 @@ MUTATIONS = [
         SYNC_ACCEPT,
         sync_refused_by(LEARNED_BOUND),
         "#1086 running stream: sync-ok stays at every clock",
+    ),
+    (
+        #: the bound is gone before the stream has settled, and the gaps it
+        #: leaves are shorter than the receipt timeout
+        "sync_interval_below_100_ms_refused_at_the_start",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(STARTUP_BOUND),
+        "#1086 fast from the start, pairs 2 to 40: each pair is published once",
     ),
     (
         #: one publication names a grandmaster one bit off; the next is right
@@ -379,12 +402,12 @@ MUTATIONS = [
 #: piece of the image: without the #120 lower test, phase 22 fails by itself
 #: (-151, -263, -801 and -5,000,000 ns keep asCapable), so "some check
 #: failed" no longer shows that the #106 race check sees the beat defect.
-#: The #1086 ones must fail in phase 24: the two lower bounds also break an
+#: The #1086 ones must fail in phase 24: a lower bound can also break an
 #: older check, whose frames come in a burst no grandmaster sends.
 NAMED_CHECK_REQUIRED = frozenset({
     "first_master_announce_waits_for_a_beat", "fast_sync_pauses", "sync_interval_below_100_ms_refused",
-    "sync_interval_bound_learned_at_the_start", "one_publication_names_another_grandmaster",
-    "one_publication_without_ascapable"})
+    "sync_interval_bound_learned_at_the_start", "sync_interval_below_100_ms_refused_at_the_start",
+    "one_publication_names_another_grandmaster", "one_publication_without_ascapable"})
 
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -

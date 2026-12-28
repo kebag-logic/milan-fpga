@@ -2959,6 +2959,7 @@ class GptpShadowHarness {
     uint64_t longest;      // more than `shortest`: each spacing is random between the two
     uint8_t log_interval;  // logMessageInterval of Sync and Follow_Up: -3 is 125 ms, -4 is 62.5 ms
     int pairs;
+    bool settled = true;   // false: a stream's start, whose pair 0 has stepped the counter already
   };
   static constexpr uint64_t kSync56 = kMsTicks * 225 / 4;
   static constexpr uint64_t kSync62 = kMsTicks * 125 / 2;
@@ -2984,10 +2985,10 @@ class GptpShadowHarness {
                        {{"56.25 ms", kSync56, kSync56, kLog125, 40}});
   }
 
-  //! One stream without a pause: 40 pairs to settle on, then the stretches.
+  //! One stream without a pause: the pair that steps the counter, 39 pairs to settle on, then the stretches.
   void follow_a_fast_sync(const char *stream, uint64_t settle_spacing,
                           uint8_t settle_log, const std::vector<Stretch> &stretches) {
-    constexpr int kSettlePairs = 40;
+    const Stretch settling = {"pairs 2 to 40", settle_spacing, settle_spacing, settle_log, 40, false};
     char n[160];
     const auto say = [&](const char *tail) {
       std::snprintf(n, sizeof n, "#1086 %s: %s", stream, tail);
@@ -2998,18 +2999,14 @@ class GptpShadowHarness {
     const uint64_t steps0 = phc_steps;
     const size_t rises0 = gm_rise_cyc.size();
     run_to(cyc + settle_spacing);
+    uint64_t next = cyc;
+    const unsigned commits0 = pub_commits;
     slave_watch.arm();
     gm_pair(m, 0, settle_log);
-    expect(say("the first pair is published and steps the counter once"),
-           slave_watch.on && phc_steps - steps0 == 1, 1);
+    expect(say("the first pair is published once and steps the counter once"),
+           slave_watch.on && pub_commits - commits0 == 1 && phc_steps - steps0 == 1, 1);
     const uint64_t first = cyc;
-    uint64_t next = cyc;
-    for (int k = 1; k < kSettlePairs; k++) {
-      next += settle_spacing;
-      if (k % 6 == 5) announce(tk_seq++, 100, GMID);
-      run_to(next);
-      gm_pair(m, 0, settle_log);
-    }
+    follow_a_stretch(stream, m, settling, next);
     for (const Stretch &s : stretches) follow_a_stretch(stream, m, s, next);
     const SlaveWatch seen = slave_watch;
     slave_watch.stop();
@@ -3034,7 +3031,9 @@ class GptpShadowHarness {
   //! Each pair is one publication, no more and no less, and its offset is the
   //! real counter less the pair's origin and the link delay. The origin of every
   //! second pair is moved by 40 ns, so the offset of the pair before would not
-  //! pass for it: a pair the plane drops, or an old offset, fails.
+  //! pass for it: a pair the plane drops, or an old offset, fails. While the
+  //! stream settles, the offset may be large and may move by 40 ns by itself,
+  //! so the last two checks wait until then.
   void follow_a_stretch(const char *stream, const ModelGm &m, const Stretch &s,
                         uint64_t &next) {
     constexpr int64_t kMovedNs = 40;
@@ -3044,7 +3043,8 @@ class GptpShadowHarness {
     int not_own = 0;
     int not_told = 0;
     int32_t worst = 0;
-    for (int k = 0; k < s.pairs; k++) {
+    const int first = s.settled ? 0 : 1;
+    for (int k = first; k < s.pairs; k++) {
       next += next_spacing(s);
       if (k % 6 == 5) announce(tk_seq++, 100, GMID);
       run_to(next);
@@ -3061,7 +3061,7 @@ class GptpShadowHarness {
     }
     std::printf("INFO #1086 %s, %s: of %d pairs %d not published once, %d with "
                 "another offset, %d not told from the pair before; worst offset "
-                "%d ns\n", stream, s.tag, s.pairs, not_once, not_own, not_told, worst);
+                "%d ns\n", stream, s.tag, s.pairs - first, not_once, not_own, not_told, worst);
     char n[160];
     const auto say = [&](const char *tail) {
       std::snprintf(n, sizeof n, "#1086 %s, %s: %s", stream, s.tag, tail);
@@ -3069,6 +3069,7 @@ class GptpShadowHarness {
     };
     expect(say("each pair is published once"), not_once, 0);
     expect(say("each pair's offset is its own"), not_own, 0);
+    if (!s.settled) return;
     expect(say("each moved pair is told from the one before"), not_told, 0);
     expect(say("the offset stays within 300 ns"), worst <= kOffsetNs, 1);
   }
