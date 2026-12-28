@@ -176,7 +176,7 @@ module KL_mbx_rx
   logic            cp_busy_r;   //! the copier is copying entry cp_k_r
   logic [KW_C-1:0] cp_k_r;      //! the entry the copier copies, or looks at for an owed copy
   logic [2:0]      cp_b_r;      //! the copier's next step
-  logic [NB_C-1:0] match_r;     //! entry e of the frame's interface equals every identity byte taken
+  logic [NB_C-1:0] match_r;     //! entry e of the frame's interface: live since the first identity byte, and equal so far
 
   // what the host addresses
   logic [KW_C-1:0] hk_w;        //! its entry
@@ -194,7 +194,7 @@ module KL_mbx_rx
   assign cmp_b_w   = 3'(cnt_r - 11'(BO_C));
   assign cmp_w     = take_w && (32'(cnt_r) - BO_C < 32'd8);
 
-  // The host's read is answered one cycle after its request (#870).
+  // A read gives KL_mbx the word one cycle after the request (#870). The host has it with the ACK, one cycle later.
   logic            hrd_r;       //! the host read a table register last cycle: the memory's port is its
   logic [KW_C-1:0] hrk_r;       //! that register's entry
   logic            hrhi_r;      //! it is BOUND_EID_HI
@@ -410,8 +410,8 @@ module KL_mbx_rx
   assign drain_slot_w = wr_head_r[ch_r] + 16'd2 + 16'(q_idx_r[q_rd_r]);
 
   // ---- the ring's write port, registered (#870) ----
-  // Only the enable depends on the free space and the length. The address and the word change also when nothing is
-  // written: that keeps the long path away from their registers.
+  // Only the enable depends on drain_fits_w. The address and the word change also when nothing is written: that keeps
+  // the long path away from their registers.
   logic                     wen_w;     //! a ring word is written next cycle
   logic [MBX_RING_AW_C-1:0] waddr_w;   //! its index inside the ring
   logic [31:0]              wdata_w;   //! the word
