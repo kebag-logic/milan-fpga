@@ -1499,18 +1499,21 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
 #: unlisted program of the firmware boundary fails the run here, minutes in,
 #: before the captures firmware-boundary judges. It runs exactly where
 #: firmware-boundary runs, on the scope step's RTL/tooling answer, with that
-#: job's `--without verilator` scope, and proves its arms before it reads the
-#: change. Its condition and script are held whole: an `if: false`, a dropped
-#: self-test, another scope or a `|| true` would silently restore the late
-#: refusal alone, since firmware-boundary still refuses the same program and
-#: nothing else would turn red.
+#: job's `--without verilator` scope. It judges the change first, so that the
+#: log names what is wrong with it, then proves its arms, and fails when either
+#: failed (#723). Its condition and script are held whole: an `if: false`, a
+#: dropped self-test, another scope, a `|| true` or a lost status would silently
+#: restore the late refusal alone, since firmware-boundary still refuses the
+#: same program and nothing else would turn red.
 FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs and the coverage ratchet"
 FAST_PREGATE_STEP_KEYS = ("name", "if", "run")
 FAST_PREGATE_STEP_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
 CANONICAL_FAST_PREGATE_SCRIPT = (
     "set -euo pipefail",
-    "python3 scripts/ci_pregate.py --selftest",
-    'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"',
+    "rc=0",
+    'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?',
+    "python3 scripts/ci_pregate.py --selftest || rc=$?",
+    'exit "$rc"',
 )
 #: The fast workflow's aggregate `if`. Its verdict accepts a skipped consumer
 #: when the selector published `rtl=false` (a docs-only change legitimately
@@ -3869,7 +3872,7 @@ def check_fast_pregate(c: Contract, pregate: YamlMap) -> None:
     c.item(tuple(lines) == CANONICAL_FAST_PREGATE_SCRIPT, RTL_FAST,
            f"{what} script is not the canonical form: "
            + script_difference(lines, CANONICAL_FAST_PREGATE_SCRIPT)
-           + "; it proves its arms, then refuses an unlisted program with "
+           + "; it refuses an unlisted program with "
            "firmware-boundary's scope")
 
 
@@ -6797,6 +6800,9 @@ def _fast_selector_arms() -> list[Arm]:
          "fast pre-gate step script is not the canonical form"),
         ("O21m fast pre-gate drops its self-test",
          _m_fast_pregate_script("python3 scripts/ci_pregate.py --selftest", "true"),
+         "fast pre-gate step script is not the canonical form"),
+        ("O21m2 fast pre-gate loses both statuses",
+         _m_fast_pregate_script('exit "$rc"', "exit 0"),
          "fast pre-gate step script is not the canonical form"),
         ("O21n fast pre-gate continue-on-error",
          _set_step_key(_fast_pregate_step, "continue-on-error", True),
