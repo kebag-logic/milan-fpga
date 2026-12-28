@@ -152,6 +152,7 @@ module tb_mbx_top
   output logic [MBX_N_IF_C*MBX_F_NVM_STALE_WIDTH_C-1:0] fw_nvm_stale_o,   //! F_NVM.STALE per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_PEND_WIDTH_C-1:0] fw_nvm_pend_o,   //! F_NVM.PEND per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_IMG_VALID_WIDTH_C-1:0] fw_nvm_img_valid_o,   //! F_NVM.IMG_VALID per interface
+  output logic [MBX_N_IF_C*MBX_F_NVM_OWED_WIDTH_C-1:0] fw_nvm_owed_o,   //! F_NVM.OWED per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_VERDICT_WIDTH_C-1:0] fw_nvm_verdict_o,   //! F_NVM.VERDICT per interface
   output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*32-1:0] fw_pt_offset_ns_o,   //! F_PT_OFFSET.NS per source
   output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_pt_offset_v_o,   //! F_SRC_VALID.PT_OFFSET per source
@@ -325,7 +326,7 @@ module tb_mbx_top
       assign probe_rxw_ch_o   = u_mbx.rxw_ch_w;
       assign probe_rxw_addr_o = u_mbx.rxw_addr_w;
       assign probe_rxw_data_o = u_mbx.rxw_data_w;
-      assign probe_rx_vrd_o   = {u_mbx.u_rx.act_w, u_mbx.u_rx.fin_ready_w};
+      assign probe_rx_vrd_o   = {u_mbx.u_rx.verdict_acts_w, u_mbx.u_rx.take_verdict_w};
       // the read multiplexer's selects in the cycle it is sampled (rd_q_r)
       assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
                                  u_mbx.rd_q_r};
@@ -417,6 +418,7 @@ module tb_mbx_top
       .fw_nvm_stale_o           (fw_nvm_stale_o),
       .fw_nvm_pend_o            (fw_nvm_pend_o),
       .fw_nvm_img_valid_o       (fw_nvm_img_valid_o),
+      .fw_nvm_owed_o            (fw_nvm_owed_o),
       .fw_nvm_verdict_o         (fw_nvm_verdict_o),
       .fw_pt_offset_ns_o        (fw_pt_offset_ns_o),
       .fw_pt_offset_v_o         (fw_pt_offset_v_o),
@@ -515,7 +517,7 @@ module tb_mbx_top
       .fw_clock_source_index_o, .fw_aecp_lock_held_o, .fw_aecp_dyn_dirty_o, .fw_restore_busy_o,
       .fw_restore_done_o, .fw_restore_fail_o, .fw_restore_blank_o, .fw_restore_closed_o, .fw_restore_rb_o,
       .fw_restore_rs_cause_o, .fw_restore_cause_o, .fw_nvm_backed_o, .fw_nvm_alarm_o, .fw_nvm_dirty_o,
-      .fw_nvm_stale_o, .fw_nvm_pend_o, .fw_nvm_img_valid_o, .fw_nvm_verdict_o, .fw_pt_offset_ns_o,
+      .fw_nvm_stale_o, .fw_nvm_pend_o, .fw_nvm_img_valid_o, .fw_nvm_owed_o, .fw_nvm_verdict_o, .fw_pt_offset_ns_o,
       .fw_pt_offset_v_o, .fw_fmt_out_o, .fw_fmt_out_v_o, .fw_fmt_in_o, .fw_fmt_in_v_o,
       .ctr_req_o, .ctr_tag_o, .ctr_type_o, .ctr_index_o, .ctr_word_o, .ctr_ans_p_i, .ctr_ans_tag_i, .ctr_ans_data_i,
       .amap_req_o, .amap_tag_o, .amap_type_o, .amap_index_o, .amap_map_index_o, .amap_sel_o, .amap_rec_o,
@@ -538,7 +540,7 @@ module tb_mbx_top
     assign probe_rxw_ch_o   = u_chi.u_mbx.rxw_ch_w;
     assign probe_rxw_addr_o = u_chi.u_mbx.rxw_addr_w;
     assign probe_rxw_data_o = u_chi.u_mbx.rxw_data_w;
-    assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.act_w, u_chi.u_mbx.u_rx.fin_ready_w};
+    assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.verdict_acts_w, u_chi.u_mbx.u_rx.take_verdict_w};
     assign probe_rd_sel_o   = {u_chi.u_mbx.rd_q_r && !$onehot0(u_chi.u_mbx.rd_hit_w),
                                u_chi.u_mbx.rd_q_r && |u_chi.u_mbx.rd_hit_w, u_chi.u_mbx.rd_q_r};
     always_comb begin : hold_probe

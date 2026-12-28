@@ -146,9 +146,9 @@ SPLIT_PORTS: dict[str, dict[str, Face]] = {
         "i_ctl_rs_cause": Face(("F_RESTORE.RS_CAUSE",), "", ("rs_cause_o",)),
         "i_ctl_restore_cause": Face(("F_RESTORE.CAUSE",), "", ("restore_cause_o",)),
         "i_ctl_nvm": Face(("F_NVM.BACKED", "F_NVM.ALARM", "F_NVM.DIRTY", "F_NVM.STALE", "F_NVM.PEND",
-                           "F_NVM.IMG_VALID"), "",
+                           "F_NVM.IMG_VALID", "F_NVM.OWED"), "",
                           ("nvm_backed_o", "nvm_alarm_o", "nvm_dirty_o", "nvm_stale_o", "nvm_pend_o",
-                           "nvm_img_valid_o")),
+                           "nvm_img_valid_o", "nvm_owed_o")),
         "i_ctl_nvm_verdict": Face(("F_NVM.VERDICT",), "", ("nvm_verdict_o",)),
     },
     "R": {

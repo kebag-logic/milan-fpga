@@ -1640,6 +1640,10 @@ them:
   [SAVED_STATE_FASTCONNECT.md](SAVED_STATE_FASTCONNECT.md#91-the-bits) gives
   them, but for the differences its section 9.2 lists, composed from the store's
   status, and `VERDICT` is the store's last verdict.
+- `F_NVM.OWED` (contract 2.5, #1210) is not one of the store's status bits: it
+  says that the store has a write or a retry to come, or that the flash is
+  busy. `KL_mbx_cdc` carries it to `KL_reboot_ctrl`, whose PHY hold waits for
+  it ([REBOOT_RESET.md, section 4](REBOOT_RESET.md#4-a-journal-write-in-progress)).
 - A restore that ends CLOSED publishes its status with `READY` 0: `DONE` 0,
   `FAIL` 1 and `CLOSED` 1. AECP stays held until reset.
 - A STREAM_OUTPUT streams while the SRP owner holds its licence
