@@ -546,12 +546,18 @@ class GptpPlaneHarness {
   int64_t pd_target = 600;
   int64_t pd_expect = 0;
   int64_t pd_bias = 0;  // the plane's delay less `pd_expect`, at 600 ns
-  //! `pd_expect` with the engine's neighborRateRatio applied (802.1AS-2011
-  //! 11.2.15.3: (t3 - t3prev) / (t4 - t4prev), the ratio its delay uses),
-  //! from this peer's own t3 and the predicted t4 of successive responses
-  int64_t pd_expect_rated = 0;
-  uint64_t pd_prev_t3 = 0;
-  uint64_t pd_prev_t4 = 0;
+  //! How far the peer's clock is ahead of the PHC; a change of it is a clock
+  //! step. The peer runs at the PHC's rate, so the engine's neighborRateRatio
+  //! is 1, unless `pd_fast_ppm` makes it gain from `pd_fast_from_ns` on.
+  uint64_t pd_ahead_ns = 20000000;
+  int64_t pd_fast_ppm = 0;
+  uint64_t pd_fast_from_ns = 0;
+  //! fabric cycles from a request's launch to the peer's response
+  uint64_t pd_answer_cyc = 300;
+  //! What a stretch of PHC time gains on the peer's clock.
+  int64_t peer_gain(int64_t phc_time) const {
+    return phc_time * pd_fast_ppm / 1000000;
+  }
   //! FPGA-gPTP #94: when nonzero, a second clock identity answers every
   //! request too, the Milan v1.2 4.2.6.2.5 multiple-responder shape
   uint64_t pd_second = 0;
@@ -572,7 +578,7 @@ class GptpPlaneHarness {
       uint64_t t1 = 0;
       if (!observer.t1_of(0x2, seq, &t1)) return;
       pd_scan++;
-      run(dut, 300);
+      run(dut, pd_answer_cyc);
       //! ONE TIME BASE for all four instants: the PHC's. t1 is the launch
       //! the observer reported off the PHC, so the residence this peer
       //! manufactures and the t4 it predicts have to be read off the same
@@ -581,7 +587,6 @@ class GptpPlaneHarness {
       //! write puts between the two, and every published delay inherits
       //! half of it.
       const uint64_t now = phc_ns(dut);
-      const uint64_t t2 = 5000000ull + now;
       //! WHERE THIS PEER STANDS (issue #358). The two instants this harness
       //! can see are both INSIDE the DUT: `t1` is the launch its observer
       //! reported at the transmit reference plane, and `now` is a PHC read
@@ -600,7 +605,12 @@ class GptpPlaneHarness {
       //! vanishes and the manufactured turnaround is bit for bit today's.
       const int64_t residence = static_cast<int64_t>(now - t1)
                               - (kLatIngNs + kLatEgrNs) - 2 * pd_target;
-      const uint64_t t3 = t2 + static_cast<uint64_t>(residence);
+      //! t3 is the peer's steady clock at the response, and the residence
+      //! moves t2. A residence laid on t3 would step the peer's clock between
+      //! two responses, which the engine refuses (FPGA-gPTP #126).
+      const uint64_t t3 = now + pd_ahead_ns
+          + static_cast<uint64_t>(peer_gain(static_cast<int64_t>(now - pd_fast_from_ns)));
+      const uint64_t t2 = t3 - static_cast<uint64_t>(residence + peer_gain(residence));
       //! the response's first beat is accepted on the next cycle, and this
       //! leg runs the PHC at 8 ns per cycle (PTP_INCR above)
       const uint64_t t4_est = now + 8;
@@ -612,17 +622,6 @@ class GptpPlaneHarness {
       //! error instead of cancelling it and this prediction goes red.
       pd_expect = (static_cast<int64_t>(t4_est - t1) - residence) / 2
                 - (kLatIngNs + kLatEgrNs) / 2;
-      //! the ratio's error scales the turnaround: D = (nrr*(t4 - t1) -
-      //! (t3 - t2)) / 2, so D moves by (nrr - 1)*(t4 - t1) / 2
-      pd_expect_rated = pd_expect;
-      if (pd_prev_t3 != 0) {
-        const int64_t dt3 = static_cast<int64_t>(t3 - pd_prev_t3);
-        const int64_t dt4 = static_cast<int64_t>(t4_est - pd_prev_t4);
-        pd_expect_rated += (dt3 - dt4) * static_cast<int64_t>(t4_est - t1)
-                         / (2 * dt4);
-      }
-      pd_prev_t3 = t3;
-      pd_prev_t4 = t4_est;
       Frame resp = ptp(0x3, seq, 0, 0x0200, 20);
       resp.ts(t2);
       for (int i = 0; i < 10; i++) resp.u8(req[34 + i]);
@@ -1833,12 +1832,33 @@ class GptpPlaneHarness {
   //! FPGA-gPTP #109: the magnitude of the -800 ns floor under the engine's
   //! signed stored and published word
   static constexpr int64_t kDelayFloorNs = 800;
-  //! how near the engine's signed delay must be to the unfloored rated
-  //! prediction (it absorbs the harness's estimate of t4)
-  static constexpr int64_t kRatedNearNs = 32;
+  //! how near the engine's signed delay must be to the unfloored prediction
+  //! (it absorbs the harness's estimate of t4)
+  static constexpr int64_t kDelayNearNs = 32;
   //! the engine's signed link delay word, before the public bank's clamp
   static int64_t engine_delay(const Vmilan_datapath *dut) {
     return static_cast<int32_t>(dut->rootp->milan_datapath__DOT__g_gptp_plane__DOT__u_gptp_shadow__DOT__u_engine__DOT__pub_pdelay_r);
+  }
+  //! Serve the peer until it has answered one more request and the plane has
+  //! read the answer; false when no request came.
+  bool answer_one_request(Vmilan_datapath *dut) {
+    const int before = pd_answers;
+    for (uint64_t n = 0; n < 10000000ull && pd_answers == before; n++) {
+      tick(dut);
+      if ((n & 255) == 0) service_pdelay(dut);
+    }
+    run(dut, 10000);
+    return pd_answers > before;
+  }
+  //! The engine's signed delay is the peer's prediction: exactly the floor
+  //! for a prediction below it, else within kDelayNearNs.
+  bool engine_stores_the_prediction(const Vmilan_datapath *dut) const {
+    const int64_t want = pd_expect + pd_bias;
+    const int64_t got = engine_delay(dut);
+    printf("the engine stores %lld ns, the prediction is %lld ns\n",
+           static_cast<long long>(got), static_cast<long long>(want));
+    if (want < -kDelayFloorNs) return got == -kDelayFloorNs;
+    return got >= want - kDelayNearNs && got <= want + kDelayNearNs;
   }
   //! FPGA-gPTP #109 and #120 at the product's public faces. The engine
   //! keeps a negative computed delay signed (floored at -800 ns). From
@@ -1864,15 +1884,10 @@ class GptpPlaneHarness {
       //! `pd_expect` is the model's prediction, so the peer's residence is
       //! biased by what the plane measures beside it
       pd_target = d - pd_bias - (pd_expect - pd_target);
-      const int before = pd_answers;
-      for (uint64_t n = 0; n < 10000000ull && pd_answers == before; n++) {
-        tick(dut);
-        if ((n & 255) == 0) service_pdelay(dut);
-      }
-      check("the exchange is answered", pd_answers > before, 1);
-      run(dut, 10000);
-      printf("%s the plane's delay is predicted at %lld ns\n", tag.c_str(),
-             static_cast<long long>(pd_expect + pd_bias));
+      check("the exchange is answered", answer_one_request(dut), 1);
+      printf("%s", tag.c_str());
+      check("the engine's signed delay is the prediction, floored at -800 ns",
+            engine_stores_the_prediction(dut), 1);
       check("harness precondition: the peer presents a negative delay",
             pd_expect + pd_bias < 0, 1);
       check("the public CSR reads 0", axi_read(dut, 0x6E4), 0);
@@ -1886,64 +1901,79 @@ class GptpPlaneHarness {
             avb.size() >= 54 ? be32(avb, 50) : ~0u, 0);
       if (kept) continue;
       //! The next trial, and the phases after this one, start capable: two
-      //! good exchanges in a row requalify the port. This peer makes a delay
-      //! negative by over-stating its residence (t3 - t2), so its t3 steps
-      //! out by twice the trial's magnitude and back again, and the engine's
-      //! rate window for the first ordinary exchange spans the step back.
-      //! The window is one Pdelay interval, 16 ms of this leg's PHC: after
-      //! -263 ns the ratio is off by 3e-5, far below a nanosecond of delay,
-      //! but after -5,000,000 ns it is 0.375, so that exchange computes
-      //! below -150 ns, is bad too, and the port needs a third exchange.
+      //! good exchanges in a row requalify the port. They present the delay
+      //! from before the trials, -40 ns, so the public word stays 0.
       pd_target = target_before;
-      const int needed = d == -5000000 ? 3 : 2;
-      for (int k = 1; k <= needed; k++) {
-        const int before_k = pd_answers;
-        for (uint64_t n = 0; n < 10000000ull && pd_answers == before_k; n++) {
-          tick(dut);
-          if ((n & 255) == 0) service_pdelay(dut);
-        }
-        run(dut, 10000);
+      for (int k = 1; k <= 2; k++) {
         const std::string ex = "ordinary exchange " + std::to_string(k) + ": ";
-        check((ex + "it is answered").c_str(), pd_answers > before_k, 1);
-        if (k == 1) {
-          check(needed == 3
-                    ? "harness precondition: its rate window computes a bad delay"
-                    : "harness precondition: its rate window computes a good delay",
-                pd_expect_rated + pd_bias < -kDelayLowerNs, needed == 3);
-        }
-        //! The tolerance applies to the prediction, before the floor. A
-        //! prediction below -800 ns stores exactly -800 ns, since the floor is
-        //! deterministic (the far trial's first ordinary exchange). Any other
-        //! prediction is matched within 32 ns, unfloored.
-        const int64_t rated = pd_expect_rated + pd_bias;
-        const bool floored = rated < -kDelayFloorNs;
-        const int64_t got = engine_delay(dut);
-        printf("%s%sthe engine stores %lld ns, the rated prediction %lld ns\n",
-               tag.c_str(), ex.c_str(), static_cast<long long>(got),
-               static_cast<long long>(rated));
-        check((ex + "harness precondition: the prediction is clear of the floor")
-                  .c_str(),
-              rated < -kDelayFloorNs - kRatedNearNs ||
-                  rated > -kDelayFloorNs + kRatedNearNs,
-              1);
-        if (floored) {
-          check((ex + "the engine stores exactly the -800 ns floor").c_str(),
-                got == -kDelayFloorNs, 1);
-        } else {
-          check((ex + "the engine's signed delay is the rated prediction").c_str(),
-                got >= rated - kRatedNearNs && got <= rated + kRatedNearNs, 1);
-        }
-        //! the ordinary exchanges present -40 ns, so every stored value here
-        //! is negative, and KL_gptp_shadow clamps a negative public word to 0
-        //! (#109's rule, which #120 keeps)
-        check((ex + "harness precondition: the stored delay is negative").c_str(),
-              floored || rated + kRatedNearNs < 0, 1);
+        check((ex + "it is answered").c_str(), answer_one_request(dut), 1);
+        printf("%s%s", tag.c_str(), ex.c_str());
+        check((ex + "the engine's signed delay is the prediction").c_str(),
+              engine_stores_the_prediction(dut), 1);
         check((ex + "the public CSR reads 0").c_str(), axi_read(dut, 0x6E4), 0);
-        check((ex + (k < needed ? "asCapable still clear"
-                                : "it requalifies the port")).c_str(),
-              (axi_read(dut, 0x77C) >> 16) & 1, k < needed ? 0 : 1);
+        check((ex + (k == 1 ? "asCapable still clear"
+                            : "it requalifies the port")).c_str(),
+              (axi_read(dut, 0x77C) >> 16) & 1, k == 1 ? 0 : 1);
       }
     }
+    pd_target = target_before;
+  }
+
+  //! FPGA-gPTP #126 at the product's public faces: the peer's clock steps back
+  //! by 10 ms between two responses, within a rate window of 16 ms. The engine
+  //! refuses the ratio and counts that exchange as one lost response, so the
+  //! last good delay and asCapable stand. An engine that takes the step for a
+  //! rate computes a delay below -150 ns here and clears asCapable.
+  void prove_a_neighbor_clock_step_keeps_ascapable(Vmilan_datapath *dut) {
+    const int64_t target_before = pd_target;
+    pd_target = 600;
+    expect("[#126] the exchange before the step is answered",
+           answer_one_request(dut), 1);
+    const uint32_t delay = axi_read(dut, 0x6E4);
+    expect("[#126] harness precondition: the public delay is not 0",
+           delay != 0, 1);
+    //! another delay, so that a held one and a fresh one read differently
+    pd_target = 700;
+    pd_ahead_ns -= 10000000;
+    expect("[#126] the exchange across the step is answered",
+           answer_one_request(dut), 1);
+    expect("[#126] a neighbor's clock step keeps asCapable",
+           fabric_ascapable(dut), 1);
+    expect("[#126] the last good delay stays public", axi_read(dut, 0x6E4),
+           delay);
+    pd_target = 500;
+    expect("[#126] the exchange after the step is answered",
+           answer_one_request(dut), 1);
+    expect("[#126] the exchange after the step is measured again",
+           engine_stores_the_prediction(dut), 1);
+    expect("[#126] asCapable stands after it", fabric_ascapable(dut), 1);
+    pd_target = target_before;
+  }
+
+  //! The engine measures the link in the neighbor's time, so it multiplies its
+  //! own turnaround by the neighborRateRatio (IEEE 802.1AS-2020 11.2.19.3.4).
+  //! This peer runs 300 ppm fast and answers after 1 ms of PHC time: with the
+  //! ratio unused the delay is 150 ns short, far over kDelayNearNs.
+  void prove_the_rate_ratio_corrects_the_delay(Vmilan_datapath *dut) {
+    const int64_t target_before = pd_target;
+    const uint64_t answer_before = pd_answer_cyc;
+    pd_target = 600;
+    pd_fast_from_ns = phc_ns(dut);
+    pd_fast_ppm = 300;
+    //! the rate window from this exchange to the next lies wholly in the new rate
+    expect("[rate ratio] the exchange that opens the window is answered",
+           answer_one_request(dut), 1);
+    pd_answer_cyc = 1000000 / 8;
+    expect("[rate ratio] the late answer of the fast peer arrives",
+           answer_one_request(dut), 1);
+    expect("[rate ratio] the delay is corrected by the neighborRateRatio",
+           engine_stores_the_prediction(dut), 1);
+    expect("[rate ratio] asCapable stands", fabric_ascapable(dut), 1);
+    //! back to the PHC's rate from where the peer's clock is now, without a step
+    pd_ahead_ns += static_cast<uint64_t>(
+        peer_gain(static_cast<int64_t>(phc_ns(dut) - pd_fast_from_ns)));
+    pd_fast_ppm = 0;
+    pd_answer_cyc = answer_before;
     pd_target = target_before;
   }
 
@@ -2413,6 +2443,8 @@ int GptpPlaneHarness::run() {
   prove_the_served_head_is_the_received_head(dut);
   prove_an_entry_zero_change_is_a_path_change(dut);
   prove_every_negative_delay_reads_zero_publicly(dut);
+  prove_a_neighbor_clock_step_keeps_ascapable(dut);
+  prove_the_rate_ratio_corrects_the_delay(dut);
   prove_ascapable_falls_at_a_link_loss(dut);
   prove_ascapable_falls_when_link_ctrl_withdraws_the_link(dut);
   prove_a_link_loss_inside_the_cease_ends_it(dut);

@@ -332,9 +332,7 @@ The pending flag cannot be cleared without a DUT reset, which this lane may not 
 
 ## Artifact hashes
 
-The public packet is on branch `b1-review-evidence` under `review-evidence/b1-r1/author-r2/`; PR #620 records its pinned commit.
-
-It holds the scripts, transcripts and analyses, redacted of host, interface and account names and of host MAC-derived identities.
+The bench packet holds the scripts, transcripts and analyses, redacted of host, interface and account names and of host MAC-derived identities.
 
 Each action's `raw-artifacts.json` in it indexes that action's raw files by size and SHA-256.
 

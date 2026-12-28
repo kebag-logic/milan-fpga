@@ -29,7 +29,7 @@
  *   VERIFY    reads the divider             REPAIR    writes it; a deselection waits for both (#1198)
  *   ACQUIRE   steers                        LOCKED    LOCK_WIN_P windows with an error below LOCK_THR_P
  *   HOLDOVER  the reference lost its lock; the trim stays as it is
- *   FAULT     the MMCM did not lock again after a repair
+ *   FAULT     the MMCM did not answer an access, or did not lock again after a repair
  *
  * Clocks: clk_i for everything, with the divider port; clk_audio_i only for its ticks; ps_clk_i for the steps.
  *
@@ -57,8 +57,9 @@ module KL_mmcm_drp_servo #(
   //! A tick is TICK_CYC_P audio cycles, each CLKOUT0_DIV_P VCO periods long, and a period has 56 steps (UG472)
   parameter int unsigned GAIN_NUM_P       = (56 * TICK_CYC_P * CLKOUT0_DIV_P + 500_000) / 1_000_000,
   parameter int unsigned PS_TOUT_CYC_P    = 255,          //! ps_clk_i cycles to wait for ps_done_i
-  //! wait for the MMCM's lock after a repair, counted in clk_i. Its answer to a register access has no limit (#1227)
-  parameter int unsigned RELOCK_TOUT_P    = 1 << 17,
+  parameter int unsigned RELOCK_TOUT_P    = 1 << 17,      //! wait for the MMCM's lock after a repair, counted in clk_i
+  //! clk_i cycles to wait for its answer to a register access (#1227). The vendor's MMCME2_ADV model needs 4
+  parameter int unsigned DRP_TOUT_CYC_P   = 1024,
   //! all that the servo compares and writes: HIGH and LOW, then EDGE and NO_COUNT. MX must stay at 01, the fine
   //! phase shift: with 00 the steps do not move the clock (#1192)
   parameter logic [15:0] CFG_C0R1_MASK_P  = 16'h0FFF,
@@ -151,6 +152,9 @@ module KL_mmcm_drp_servo #(
   if (CLKOUT0_DIV_P < 2 || CLKOUT0_DIV_P > 126) begin : g_div_guard
     $error("KL_mmcm_drp_servo: CLKOUT0_DIV_P=%0d is outside 2..126, the divisions that the expected ClkReg1 and ClkReg2 are built for.", CLKOUT0_DIV_P);
   end : g_div_guard
+  if (DRP_TOUT_CYC_P < 16) begin : g_drp_guard
+    $error("KL_mmcm_drp_servo: DRP_TOUT_CYC_P=%0d is below 16, too near the MMCM's own answer time.", DRP_TOUT_CYC_P);
+  end : g_drp_guard
   if (GAIN_NUM_P == 0) begin : g_gain_guard
     $error("KL_mmcm_drp_servo: TICK_CYC_P=%0d with CLKOUT0_DIV_P=%0d gives less than half a phase step per ppm and tick, so the servo could not steer. Use a longer tick or set GAIN_NUM_P.", TICK_CYC_P, CLKOUT0_DIV_P);
   end : g_gain_guard
@@ -304,7 +308,7 @@ module KL_mmcm_drp_servo #(
   //! the accesses to the divider, for VERIFY and REPAIR
   typedef enum logic [3:0] {
     D_IDLE_S, D_RD_EN_S, D_RD_WAIT_S, D_WR_EN_S, D_WR_WAIT_S,
-    D_QUIESCE_S, D_RSTON_S, D_PWR_EN_S, D_PWR_WAIT_S, D_RELOCK_S
+    D_QUIESCE_S, D_RSTON_S, D_PWR_EN_S, D_PWR_WAIT_S, D_RELOCK_S, D_GAVE_UP_S
   } drp_state_t;
 
   servo_state_t state_r;
@@ -358,7 +362,10 @@ module KL_mmcm_drp_servo #(
   logic                     repairing_r;  //! a write follows each read
   logic [15:0]              rd_val_r;
   logic                     verified_r, mismatch_r, drp_fault_r;
-  logic [$clog2(RELOCK_TOUT_P+1)-1:0] relock_r;
+  localparam int unsigned WAIT_MAX_C = (RELOCK_TOUT_P > DRP_TOUT_CYC_P) ? RELOCK_TOUT_P : DRP_TOUT_CYC_P;
+  logic [$clog2(WAIT_MAX_C+1)-1:0] wait_r;     //! clocks left for the answer or the lock
+  wire waiting_w  = dstate_r inside {D_RD_WAIT_S, D_PWR_WAIT_S, D_WR_WAIT_S, D_RELOCK_S};
+  wire answered_w = (dstate_r == D_RELOCK_S) ? mmcm_locked_s_w : drp_rdy_i;
   logic [3:0]               rst_settle_r;
 
   wire [15:0] exp_val_w  = rd_second_r ? C0R2_C          : C0R1_C;
@@ -581,7 +588,7 @@ module KL_mmcm_drp_servo #(
       drp_di_o <= '0;       mmcm_rst_o <= 1'b0;
       drp_pass_r <= 1'b0;   rd_second_r <= 1'b0; repairing_r <= 1'b0;
       rd_val_r <= '0;       verified_r <= 1'b0; mismatch_r <= 1'b0;
-      drp_fault_r <= 1'b0;  relock_r <= '0;     rst_settle_r <= '0;
+      drp_fault_r <= 1'b0;  wait_r <= '0;       rst_settle_r <= '0;
       pp_seq_r <= '0;       pp_run_r <= 1'b0;
       pp_d_r <= '0;         pp_spann_r <= '0;   pp_locerr_r <= '0;
       pp_rate_r <= '0;      pp_isum_r <= '0;    pp_thr_r <= 1'b0;
@@ -614,7 +621,7 @@ module KL_mmcm_drp_servo #(
         end
 
         //! The accesses below end both, and a deselection waits for that (#1198): stopped halfway, a repair leaves
-        //! an open access and a half-written divider. ACQUIRE and FAULT then go to IDLE
+        //! an open access and a half-written divider. ACQUIRE and FAULT then go to IDLE, but see D_GAVE_UP
         VERIFY_S, REPAIR_S: ;
 
         ACQUIRE_S, LOCKED_S: begin
@@ -638,7 +645,7 @@ module KL_mmcm_drp_servo #(
 
         FAULT_S: begin
           mmcm_rst_o <= 1'b0;
-          if (!servo_sel_w) state_r <= IDLE_S;
+          if (!servo_sel_w && dstate_r != D_GAVE_UP_S) state_r <= IDLE_S;
         end
 
         default: state_r <= IDLE_S;
@@ -792,11 +799,14 @@ module KL_mmcm_drp_servo #(
 
       // ---- the divider ----
       unique case (dstate_r)
-        D_IDLE_S: ;
+        //! D_GAVE_UP: the access is still open in the MMCM, and its late answer would pass
+        //! for the next one's. So none begins, and FAULT stays, until a reset (#1227)
+        D_IDLE_S, D_GAVE_UP_S: ;
 
         D_RD_EN_S: begin
           drp_addr_o <= rd_second_r ? DADDR_C0R2_C : DADDR_C0R1_C;
           drp_en_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_CYC_P);
           dstate_r   <= D_RD_WAIT_S;
         end
         D_RD_WAIT_S: if (drp_rdy_i) begin
@@ -851,6 +861,7 @@ module KL_mmcm_drp_servo #(
           drp_di_o   <= POWER_ALL_C;
           drp_en_o   <= 1'b1;
           drp_we_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_CYC_P);
           dstate_r   <= D_PWR_WAIT_S;
         end
         D_PWR_WAIT_S: if (drp_rdy_i) begin
@@ -863,6 +874,7 @@ module KL_mmcm_drp_servo #(
           drp_di_o   <= (rd_val_r & ~exp_mask_w) | (exp_val_w & exp_mask_w);
           drp_en_o   <= 1'b1;
           drp_we_o   <= 1'b1;
+          wait_r     <= ($bits(wait_r))'(DRP_TOUT_CYC_P);
           dstate_r   <= D_WR_WAIT_S;
         end
         D_WR_WAIT_S: if (drp_rdy_i) begin
@@ -871,30 +883,35 @@ module KL_mmcm_drp_servo #(
             dstate_r    <= D_RD_EN_S;
           end else begin
             mmcm_rst_o <= 1'b0;
-            relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P);
+            wait_r     <= ($bits(wait_r))'(RELOCK_TOUT_P);
             dstate_r   <= D_RELOCK_S;
           end
         end
         D_RELOCK_S: begin
-          if (mmcm_locked_s_w) begin
+          if (answered_w) begin
             verified_r  <= 1'b1;
             ps_hold_r   <= 1'b0;
             dstate_r    <= D_IDLE_S;
             state_r     <= ACQUIRE_S;
             win_valid_r <= 1'b0;
             win_skip_r  <= 2'd1;
-          end else if (relock_r == '0) begin
-            drp_fault_r <= 1'b1;
-            ps_hold_r   <= 1'b0;
-            dstate_r    <= D_IDLE_S;
-            state_r     <= FAULT_S;
-          end else begin
-            relock_r <= relock_r - 1'b1;
           end
         end
 
         default: dstate_r <= D_IDLE_S;
       endcase
+
+      //! every wait ends (#1227), and FAULT then releases the MMCM's reset
+      if (waiting_w && !answered_w) begin
+        if (wait_r == '0) begin
+          drp_fault_r <= 1'b1;
+          ps_hold_r   <= 1'b0;
+          dstate_r    <= (dstate_r == D_RELOCK_S) ? D_IDLE_S : D_GAVE_UP_S;
+          state_r     <= FAULT_S;
+        end else begin
+          wait_r <= wait_r - 1'b1;
+        end
+      end
 
       if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)
         repairing_r <= 1'b1;

@@ -444,8 +444,7 @@ Nothing here is a measurement.
 At 96 kHz those terms are 32.491 µs.
 At 192 kHz, without the packetizer: 18.093 µs.
 
-The reviewer's [published probe](https://github.com/kebag-logic/milan-fpga/blob/b61b3b8bc172e5688c3c6799a85790dde144403d/review-evidence/640-m9-r1/reviews/R757-7/scripts/probe_fewer_bound.py) reports these cases.
-[Its output](https://github.com/kebag-logic/milan-fpga/blob/b61b3b8bc172e5688c3c6799a85790dde144403d/review-evidence/640-m9-r1/reviews/R757-7/receipts/model/probe_fewer_bound.out) lists them.
+The reviewer's probe reports these cases.
 
 Its 192 kHz search was a random walk.
 It left out eight-channel streams.
@@ -1219,7 +1218,7 @@ Each states the requirement it must meet.
 |---|---|---|
 | 1. Render span edges | No sample is written outside the render buffer: not a packet whose samples cross either end of the span, nor a clean copy whose counted position falls a sample behind the render point. The early check and the buffer depth must allow for a whole packet at every rate | Simulation with copies at both span edges at 48, 96 and 192 kHz, the conversion error at its bound; the test fails if any sample lands outside the buffer |
 | 2. Copies with tu set | The listener meets TU-1 to TU-5 below. This page fixes no mechanism, register or loss figure for them | The named cases below, in the lane's model, its simulation and on the bench |
-| 3. Short margin on both networks | A clean copy's margin is how long before its time it arrives. A margin under about 125 µs on both networks lapses the head before the next packet, so rule 2 places every packet by its own time. The threshold carries the conversion error: within that error of 125 µs, only some packets lapse. When first arrival interleaves between the networks, copies can land one sample apart. The lane states the shift it allows, and the listener stays within it. This page fixes no mechanism or figure for it | Simulation with clean copies on both networks 10 to 50 µs before their time, first arrival interleaved, at 48, 96 and 192 kHz, every grid phase. The test fails on a shift beyond what the lane states. The starting case is the reviewer's [published probe](https://github.com/kebag-logic/milan-fpga/blob/f9cfe08cd3f526acde88e0d2a1c48ed2740583df/review-evidence/640-m9-r1/reviews/R758-5/scripts/probe_margin_r5.py). [Its output](https://github.com/kebag-logic/milan-fpga/blob/f9cfe08cd3f526acde88e0d2a1c48ed2740583df/review-evidence/640-m9-r1/reviews/R758-5/receipts/model/probe_margin_r5.out) reports up to 766 shifts and 383 unwritten samples in 2,000 packets. That is the probe's result, not a design figure |
+| 3. Short margin on both networks | A clean copy's margin is how long before its time it arrives. A margin under about 125 µs on both networks lapses the head before the next packet, so rule 2 places every packet by its own time. The threshold carries the conversion error: within that error of 125 µs, only some packets lapse. When first arrival interleaves between the networks, copies can land one sample apart. The lane states the shift it allows, and the listener stays within it. This page fixes no mechanism or figure for it | Simulation with clean copies on both networks 10 to 50 µs before their time, first arrival interleaved, at 48, 96 and 192 kHz, every grid phase. The test fails on a shift beyond what the lane states. The starting case is the reviewer's probe, which reports up to 766 shifts and 383 unwritten samples in 2,000 packets. That is the probe's result, not a design figure |
 | 4. Fewer-reservations maximum | With fewer than 16 reservations on a port, no maximum talker latency is derived. The lane derives it with the model at 48, 96 and 192 kHz, over every placement that starts and stops reach and every base format, with and without a CRF, eight-channel at 192 kHz included. The lane then cites it in NFR-LAT-03 | The model states whether its search is exact or bounds a superset, as the 16-reservation table does. The test fails if any case in the [fewer-reservations tables](#fewer-reservations-on-a-port) exceeds the result, in the queue recursion or the 8.6.8.2 simulation. Bench: the latency taps at the largest placement, against the result |
 
 #### Item 2: copies with tu set
@@ -1258,9 +1257,6 @@ Every copy is delivered unless the case says otherwise.
 | J. Onsets and short periods | tu on both with onsets together and 0.5 ms apart either way; a period that ends; tu on one to three packets; on the bench, one talker setting tu on both, both up | TU-5 |
 | K. Sequence jump | A jump of plus or minus 40 while the head is valid: on one network, the partner clean or with tu; on both networks; on an unpaired stream | TU-3, TU-5 |
 | L. Restart | tu on both, one stream restarting with its sequence stepping by 3; the same unpaired; tu on one network with its clean partner losing frames | TU-3, TU-5 |
-
-A starting point: the [merge model](https://github.com/kebag-logic/milan-fpga/tree/b250a6169a1c70a6d72953c1f384605cb39a5e7b/review-evidence/640-m9-r1/author-r4/evidence/model) and its [earlier form](https://github.com/kebag-logic/milan-fpga/tree/b250a6169a1c70a6d72953c1f384605cb39a5e7b/review-evidence/640-m9-r1/author-r3/evidence/model).
-Both are known to fail: [one probe set](https://github.com/kebag-logic/milan-fpga/tree/b250a6169a1c70a6d72953c1f384605cb39a5e7b/review-evidence/640-m9-r1/reviews/R757-4/scripts), [another](https://github.com/kebag-logic/milan-fpga/tree/b250a6169a1c70a6d72953c1f384605cb39a5e7b/review-evidence/640-m9-r1/reviews/R758-4/scripts).
 
 ## Open questions
 

@@ -40,6 +40,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+#: the bound ends the wait for a byte in S_WTAKE; the next arm is with it, since S_WDISCARD has the same line
+WTAKE_EXPIRY = ("                  else if (starve_expired_w) state_next_w = S_ERR;\n"
+                "      S_WREQ, S_WDONE:\n")
 #: the starve bound's running condition, which two controls edit
 STARVING = "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;\n"
 
@@ -72,44 +75,24 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
          "  assign nvm_stale_o   = stale_r & ~(backed_r & ~dirty_img_w);\n"),
     ],
     "blind_read": [
-        ("                OP_READ_C:  state_r <= img_readable_w ? S_RDFETCH : S_RDBLANK;\n",
-         "                OP_READ_C:  state_r <= (img_readable_w | ~img_readable_w) ? S_RDFETCH : S_RDBLANK;\n"),
+        ("    if (dev_op_i == OP_READ_C)       first_state_w = img_readable_w ? S_RDFETCH : S_RDBLANK;\n",
+         "    if (dev_op_i == OP_READ_C)       first_state_w = (img_readable_w | img_configured_w)\n"
+         "                                                   ? S_RDFETCH : S_RDBLANK;\n"),
     ],
     "wstarve_off": [
-        ("          end else if (starve_expired_w) begin\n"
-         "            state_r <= S_ERR;\n"
-         "          end\n"
-         "        end\n"
-         "        S_WREQ: begin\n",
-         "          end\n"
-         "        end\n"
-         "        S_WREQ: begin\n"),
+        (WTAKE_EXPIRY, "      S_WREQ, S_WDONE:\n"),
     ],
     "wstarve_owed": [
         (STARVING,
          "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)\n"
          "                           || (state_r == S_WREQ) || (state_r == S_WDONE)) && !dev_wvalid_i;\n"),
         # the wait for the memory's answer ends on the expiry too
-        ("          end\n"
-         "        end\n"
-         "        S_WDISCARD: begin\n",
-         "          end else if (starve_expired_w) begin\n"
-         "            state_r <= S_ERR;\n"
-         "          end\n"
-         "        end\n"
-         "        S_WDISCARD: begin\n"),
+        ("                  else if (mem_wr_ready_i)   state_next_w = S_WDONE;\n",
+         "                  else if ((state_r == S_WDONE) && starve_expired_w) state_next_w = S_ERR;\n"
+         "                  else if (mem_wr_ready_i)   state_next_w = S_WDONE;\n"),
     ],
     "wstarve_fin": [
-        ("          end else if (starve_expired_w) begin\n"
-         "            state_r <= S_ERR;\n"
-         "          end\n"
-         "        end\n"
-         "        S_WREQ: begin\n",
-         "          end else if (starve_expired_w) begin\n"
-         "            state_r <= S_FIN;\n"
-         "          end\n"
-         "        end\n"
-         "        S_WREQ: begin\n"),
+        (WTAKE_EXPIRY, WTAKE_EXPIRY.replace("S_ERR", "S_FIN")),
     ],
     "wstarve_discard": [
         (STARVING, "  assign starving_w       = (state_r == S_WTAKE) && !dev_wvalid_i;\n"),
@@ -123,14 +106,12 @@ MUTATIONS: dict[str, list[tuple[str, str]]] = {
         ("  assign starve_expired_w = starving_w && ms_tick_w && (starve_left_ms_r == '0);\n",
          "  assign starve_expired_w = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && ms_tick_w\n"
          "                          && (starve_left_ms_r == '0);\n"),
-        ("          if (dev_wvalid_i) begin\n"
-         "            data_byte_r <= dev_wdata_i;\n",
-         "          if (dev_wvalid_i && !starve_expired_w) begin\n"
-         "            data_byte_r <= dev_wdata_i;\n"),
-        ("          if (dev_wvalid_i) begin\n"
-         "            if (bytes_left_r <= 16'd1) state_r <= S_FIN;\n",
-         "          if (dev_wvalid_i && !starve_expired_w) begin\n"
-         "            if (bytes_left_r <= 16'd1) state_r <= S_FIN;\n"),
+        ("      S_WTAKE:    if (dev_wvalid_i)          state_next_w = S_WREQ;\n",
+         "      S_WTAKE:    if (dev_wvalid_i && !starve_expired_w) state_next_w = S_WREQ;\n"),
+        ("      if ((state_r == S_WTAKE) && dev_wvalid_i)         data_byte_r <= dev_wdata_i;\n",
+         "      if ((state_r == S_WTAKE) && dev_wvalid_i && !starve_expired_w) data_byte_r <= dev_wdata_i;\n"),
+        ("                          || ((state_r == S_WDISCARD) && dev_wvalid_i);\n",
+         "                          || ((state_r == S_WDISCARD) && dev_wvalid_i && !starve_expired_w);\n"),
     ],
 }
 
