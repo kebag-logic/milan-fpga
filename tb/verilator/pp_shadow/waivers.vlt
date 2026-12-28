@@ -198,7 +198,7 @@ lint_off -rule UNUSEDPARAM -file "*KL_mrp_strip.sv"
 // #(...) name();` and leave the vestigial pair unconnected. Three of those
 // sites are inside modules this suite elaborates and are not already covered by
 // a per-file entry above:
-//   traffic_classifier.sv:75          m_axis_fifo
+//   traffic_classifier.sv             m_axis_fifo
 //   traffic_controller_802_1q.sv:74   classifier_to_queue
 //   traffic_controller_802_1q.sv:76   queue_to_shaper
 // Two warnings each (clk, rst_n) = the 6 findings.

@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The testbench's observed modules and where the generated model keeps them (build.py binds sim_main.cpp to them),
-and the MRP participants' registry the testbench keeps from the CPU's register file (#665, PR #934).
+the MRP participants' registry the testbench keeps from the CPU's register file (#665, PR #934), and the mailbox
+contract's offsets it reads the window at.
 
 Each MRP timer's expiry is reported with the participant that owns it, read at the expiry itself: the callback's
 argument, a0 at its entry, is its participant's timer_arg, which lwSRP registers with shlan_timer_init inside
@@ -11,7 +12,10 @@ interface and application (note_owner), and names the owner at every timer's ent
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
 
 #: Each observed module, the instance name it has inside the mailbox, and one of its observed variables; the CPU's
 #: integer register file among them, its asMem_ram public in VexiiRiscv's netlist.
@@ -105,3 +109,18 @@ def host_lines(spec: dict, paths: dict[str, tuple[str, str]]) -> list[str]:
     path, prefix = paths['KL_mbx']
     return [f'inline {ctype} {name}(const Vsim& dut) {{ return {path}->{prefix}{port}; }}'
             for name, ctype, _, port in HOST_PORT]
+
+
+def contract_fields() -> dict:
+    """The mailbox contract's offsets and event fields that build.config_header binds."""
+    sys.path.insert(0, str(ROOT / 'sw/mailbox'))
+    from mailbox_model import load
+    contract = load()
+    regs = {r.name: r.offset for r in contract.registers}
+    tick = next(e for e in contract.event_types if e.name == 'TICK')
+    count = next(f for w in tick.words if w.index == 1 for f in w.fields if f.name == 'COUNT')
+    return dict(channels=len(contract.channels), filter_en=regs['FILTER_EN'], tmr_cmd=regs['TMR_CMD'],
+                evt_tail=regs['EVT_TAIL'], ev_words=contract.ev_words,
+                ev_tick=dict(type=tick.value, count_lsb=count.lsb, count_width=count.width),
+                ch_base=contract.ch_base, ch_stride=contract.ch_stride,
+                tx_head={r.name: r.offset for r in contract.ch_registers}['TX_HEAD'])

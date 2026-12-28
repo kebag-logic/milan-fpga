@@ -328,7 +328,7 @@ class Aes3SerdesHarness {
         // moment this suite was built with `-Wall -Wextra`.
         //
         // The instantaneous level is the WRONG thing to assert here even once the
-        // comparison is fixed: `pair_ready_o` is `!src_full_w` (KL_aes3_tx.sv:147),
+        // comparison is fixed: `pair_ready_o` is `!src_full_w` (KL_aes3_tx.sv),
         // step() hands over a pair on every cycle the FIFO has room, and 8 frames
         // is far longer than the depth-8 FIFO takes to refill - so a healthy,
         // fully recovered transmitter reads back 0 here, and `== 1` fails. Proven,

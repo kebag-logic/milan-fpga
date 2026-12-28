@@ -194,26 +194,34 @@ def clock_checks(built: Callable[..., tuple[str, dict]], main_verdict: Callable[
     return out
 
 
+def phase_opening(g: scenario.Group, waits: int) -> tuple[list[str], list[str]]:
+    """A save window's waits for its flash phase, that many from the first flash event on, and the steps after them."""
+    n = next(k for k, step in enumerate(g.steps) if step.startswith('wait flash '))
+    start = [step.removeprefix('wait ').partition(' within ')[0] for step in g.steps[n:n + waits]]
+    return start, g.steps[n + waits:]
+
+
 def save_checks() -> list[Check]:
     """A save in a composed window: each flash phase at eight tick phases, after the save's own event."""
     p = scenario.Point('8x8', 'endstation_ax7101_8x8', 2, 1, 2, 8, 8)
-    # a step a pass (#920): a read-back's pass about 1 ms, a page's issue and wait 2 ms, the verify 2 ms after a page
-    want = {'blank': ('flash erase 1', 1), 'program': ('flash program 1', 2),
-            'verify': (f'flash idle {2 * scenario.MS}', 1)}
+    # a step a pass (#920): a read-back's pass about 1 ms, a page's issue and wait 2 ms, the verify 2 ms after the
+    # last of the container's 52 pages
+    want = {'blank': (['flash erase 1'], 1), 'program': (['flash program 1'], 2),
+            'verify': (['flash program 52', f'cycles {2 * scenario.MS}'], 1)}
     seen: dict[str, list] = {}
-    windows = save_window.windows(p)
+    windows = save_window.windows(p, 13_256)
     for g in windows:
-        n = next(k for k, step in enumerate(g.steps) if step.startswith('wait flash '))
-        opens = g.steps[n + 2:n + 5] == list(scenario.OPEN_WINDOW)
-        seen.setdefault(g.name.partition('@')[2].rpartition('-')[0], []).append(
-            (g.steps[n].removeprefix('wait ').partition(' within ')[0], int(g.steps[n + 1].split()[-1]), opens))
+        phase = g.name.partition('@')[2].rpartition('-')[0]
+        start, after = phase_opening(g, len(want[phase][0]))
+        opens = after[1:1 + len(scenario.OPEN_WINDOW)] == list(scenario.OPEN_WINDOW)
+        seen.setdefault(phase, []).append((tuple(start), int(after[0].split()[-1]), opens))
     got = {}
     for phase, rows in seen.items():
         delays = sorted(d for _, d, _ in rows)
         steps = {b - a for a, b in zip(delays, delays[1:])}
         got[phase] = ({e for e, _, _ in rows}, len(delays), sum(steps) * len(delays) if len(steps) == 1 else 0,
                       all(o for *_, o in rows))
-    expect = {phase: ({event}, 8, period * scenario.MS, True) for phase, (event, period) in want.items()}
+    expect = {phase: ({tuple(start)}, 8, period * scenario.MS, True) for phase, (start, period) in want.items()}
     loads = [grade.defined_load(g.name) == grade.defined_load('backlog-adp') for g in windows]
     return [("each flash phase of a save is staged at eight phases spread evenly across its heavy step's period, a "
              "step a pass, the window opening after the save's own flash event", got == expect, str(got)),
@@ -228,16 +236,15 @@ def aged_staging_checks(p: scenario.Point, want: dict) -> list[Check]:
     ms = scenario.MS
     seen: dict[tuple[str, int], list[float]] = {}
     shaped = []
-    for g in save_window.aged_windows(p):
-        n = next(k for k, step in enumerate(g.steps) if step.startswith('wait flash '))
+    for g in save_window.aged_windows(p, 13_256):
         phase, age = g.name.partition('@')[2].partition('-')[0], save_window.aged_age(g.name)
-        opening = g.steps[n:n + 6 + len(scenario.OPEN_WINDOW)]
-        shaped.append(opening[0].partition(' within ')[0] == f'wait {want[phase][0]}'
-                      and opening[1] == 'flood gm 1' and opening[2] == f'wait steps 2 within {200 * ms}'
-                      and opening[3] == f'wait ticks {age} within {40 * ms}' and opening[5] == 'flood gm 0'
-                      and opening[6:] == list(scenario.OPEN_WINDOW)
+        start, after = phase_opening(g, len(want[phase][0]))
+        shaped.append(start == want[phase][0]
+                      and after[0] == 'flood gm 1' and after[1] == f'wait steps 2 within {200 * ms}'
+                      and after[2] == f'wait ticks {age} within {40 * ms}' and after[4] == 'flood gm 0'
+                      and after[5:5 + len(scenario.OPEN_WINDOW)] == list(scenario.OPEN_WINDOW)
                       and grade.defined_load(g.name) == grade.defined_load('backlog-adp'))
-        seen.setdefault((phase, age), []).append(int(opening[4].split()[-1]) / ms)
+        seen.setdefault((phase, age), []).append(int(after[3].split()[-1]) / ms)
     tick = save_window.TICK_MS
     spread = [round((n + 0.5) * tick / 8, 6) for n in range(8)]
     got = {key: [round(d, 6) for d in sorted(delays)] for key, delays in seen.items()}
