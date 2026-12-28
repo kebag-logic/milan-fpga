@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """saved_state_mutants.py - planted defects in F_NVM as the datapath holds it (#1197).
 
-test_plat_boot.cpp B29 to B37 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
+test_plat_boot.cpp B29 to B38 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
 abandoned change that reads backed, an alarm a later save forgives, an open save that hides its change, a binding
 published a pass late, and a word one interface alone receives; and F_NVM.OWED to docs/design/REBOOT_RESET.md section 4:
 the reload of a REBOOT waits for its saves, which get their steps, for a retry and for the flash, and for nothing that
@@ -42,7 +42,9 @@ MUTANTS = (
            "if (nvm_store_status()->abandoned == 0u && (uint32_t)(now - p->quiet_ms) >= 10u) {",
            "platboot1", "Boot.B33TheReloadFindsAnIdleFlash", "B33 the change is in a slot"),
     Mutant("store-owes-no-retry", APP, OWED, "bool owed = writer && s->phase != NVM_P_IDLE;",
-           "platboot1", "Boot.B34TheReloadWaitsForARetry", "B34 the last attempt's change is in a slot"),
+           "platboot1", "Boot.B34TheReloadWaitsForARetry", "B34 the last attempt's change is in a slot",
+           also=(("platboot1", "Boot.B38TheLimitCutsTheThirdAttemptOfAFailingFlash",
+                  "B38 the hold runs to its limit"),)),
     Mutant("store-owes-a-change-given-up", APP, OWED, OWED.replace(" && s->exhausted == 0", ""),
            "platboot1", "Boot.B33TheReloadFindsAnIdleFlash", "B33 the hold ends before its limit"),
     Mutant("store-held-writer-owes", APP, OWED, OWED.replace("writer && ", ""),
