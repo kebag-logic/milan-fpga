@@ -182,7 +182,7 @@ def required_symbols(args: argparse.Namespace) -> set[str]:
     if not args.without_srp:
         required |= {"ctrl_app_start_maap","ctrl_app_attach_srp","maap_rx","maap_poll",
                      "acmp_rx","acmp_poll","image_acmp","srp_mbx_init","srp_mbx_attach","srp_mbx_bind","mrp_rx",
-                     "mrp_transmit","image_srp","image_sources"}
+                     "mrp_transmit","image_srp","open_srp"}
     if args.with_aecp:
         required -= {"ctrl_app_start","ctrl_app_start_maap"}
         required |= {"ctrl_app_compose","ctrl_app_open","ctrl_app_compose_aecp","ctrl_app_open_aecp",

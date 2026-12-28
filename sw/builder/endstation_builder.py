@@ -954,11 +954,13 @@ def soc_audio_const(name: str, fallback: int,
 
     Same rule as the two oracles around this one: the SoC glue owns what the
     fabric elaborates, so the builder READS those numbers instead of keeping a
-    second copy that can drift. Three are asked for -
+    second copy that can drift. Four are asked for -
     `AUDIO_IF_FS_HZ_DEFAULT` and `AUDIO_IF_WORD_BITS_DEFAULT` (the argv
     defaults, so a flag is emitted only when the declaration is OFF the shape
-    that ships) and `AUDIO_CLK_HZ` (the fixed audio-MMCM contract rate a
-    `clocking.audio_pll_hz` declaration is refused against). `fallback` covers
+    that ships), `AUDIO_CLK_HZ` (the fixed audio-MMCM contract rate a
+    `clocking.audio_pll_hz` declaration is refused against) and
+    `AUDIO_MMCM_DIV_TDM` (the MMCM's division when a TDM master needs a second
+    clock beside it, #1192). `fallback` covers
     a tree whose SoC glue is not readable; it is the value that file carries
     today, and the gate compares the two.
     """
@@ -3106,9 +3108,8 @@ def _adp_shape_params(sh, aem_name_entries, overlay, aem_store):
     n_cs, crf_ix = aem_store.clock_source_shape(overlay["clock_sources"])
     a("  //! CLOCK_SOURCE set of this shape's CLOCK_DOMAIN: the count, and")
     a("  //! the index the live SET_CLOCK_SOURCE selection compares against")
-    a("  //! to mean CRF. 16'hFFFF when the shape declares no CRF source, so")
-    a("  //! the compare is structurally false rather than accidentally true")
-    a("  //! (the 0 == 0 trap the milan_datapath banner records). Derived")
+    a("  //! to mean CRF. 16'hFFFF when the shape declares no CRF source: a 0")
+    a("  //! here would make source 0, INTERNAL, count as CRF. Derived")
     a("  //! from the config's media_clock_sources in #629's class order -")
     a("  //! INTERNAL, the CRF sink's source, then one source per AAF")
     a("  //! listener - never a hand literal.")
@@ -5666,7 +5667,9 @@ def datapath_params(cfg: dict[str, Any]) -> dict[str, int]:
     if slots and tdm_bus_master():
         fs_hz, slot_bits = cfg["clocking"]["sampling_rate_hz"], tdm_slot_bits(cfg)
         out["AUDIO_IF_MASTER_P"] = 1
-        out["AUDIO_IF_CLK_HZ_P"] = 2 * slots * slot_bits * fs_hz
+        out["AUDIO_IF_CLK_HZ_P"] = clk_hz = 2 * slots * slot_bits * fs_hz
+        if clk_hz != soc_audio_const("AUDIO_CLK_HZ", 24_576_000):  # milan_soc.py audio_clock_plan
+            out["AUDIO_MMCM_DIV_P"] = soc_audio_const("AUDIO_MMCM_DIV_TDM", 44)
         if fs_hz != soc_audio_const("AUDIO_IF_FS_HZ_DEFAULT", 48000):
             out["AUDIO_IF_FS_HZ_P"] = fs_hz
         if slot_bits != soc_audio_const("AUDIO_IF_WORD_BITS_DEFAULT", 32):

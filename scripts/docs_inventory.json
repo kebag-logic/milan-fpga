@@ -101,7 +101,7 @@
    "id": "D0-019",
    "page": "docs/reference/FR_NFR.md",
    "quote": "| **FR-QOS-01..03** | **MET** | Classifier + CBS untouched;",
-   "source": "`docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8 and `hdl/common/csr/milan_csr.sv` lines 1996-2000 (CAP.CBS = 0): since VERSION 0x0056 `milan_datapath` instantiates no classifier or shaper; the same page says so at lines 50 and 228-230",
+   "source": "`docs/reference/EGRESS_QUEUE_MAP.md` lines 3-8 and `csr_default` in `hdl/common/csr/milan_csr.sv` (CAP.CBS = 0): since VERSION 0x0056 `milan_datapath` instantiates no classifier or shaper; the same page says so at lines 50 and 228-230",
    "correction": "Mark FR-QOS-01 and FR-QOS-02 not met in the product (the blocks exist and are verified, but are not instantiated), and keep FR-QOS-03 as the processor's admission ceiling."
   },
   {
@@ -167,17 +167,10 @@
    "correction": "Name the shared host harness `sw/firmware/gtest/` for the control-plane firmware's C (`sw/firmware/gtest/README.md` lines 3-13). Call `sw/trace/test_trace_roundtrip.py` the round-trip of the supplied `sw/trace/` producer, and state separately that the shipping image does not link that producer (`sw/firmware/milan_baremetal/Makefile` line 6; D0-048)."
   },
   {
-   "id": "D0-028",
-   "page": "docs/reference/EGRESS_QUEUE_MAP.md",
-   "quote": "| q3 | gPTP classification target | disabled |",
-   "source": "`hdl/common/ethernet_packet_pkg.sv` lines 220-221: `GPTP_CLASS = 3'd2` (q2) and `SRB_CLASS = 3'd3` (q3); the reset `CLS_TCQ` word `0x004898C0` (`hdl/common/csr/milan_csr.sv` line 2008) maps TC2 to q3, and the page's own slope table (lines 56-57) agrees",
-   "correction": "Swap the two rows: q3 is class B (disabled until configured) and q2 is the gPTP classification target (disabled)."
-  },
-  {
    "id": "D0-029",
    "page": "docs/reference/MILAN_COMPLIANCE_MATRIX.md",
    "quote": "| 9.4 / 9.6 | C-TAG TPID 0x8100; TCI = PCP·DEI·VID | fabric | implemented",
-   "source": "`hdl/milan/milan_datapath.sv` lines 684-694: the classifier the row cites as evidence is not instantiated since VERSION 0x0056; the shipping C-TAG is written by `KL_aaf_packetizer` (`hdl/ieee1722/aaf/KL_aaf_packetizer.sv` line 514) and `KL_crf_tx` (`hdl/ieee1722/crf/KL_crf_tx.sv` line 514) and read by `avtp_stream_parser` (`hdl/ieee1722/avtp/avtp_stream_parser.sv` line 159), all instantiated in `milan_datapath`",
+   "source": "`hdl/milan/milan_datapath.sv` lines 684-694: the classifier the row cites as evidence is not instantiated since VERSION 0x0056; the shipping C-TAG is written by `KL_aaf_packetizer` (`hdl/ieee1722/aaf/KL_aaf_packetizer.sv` line 514) and `KL_crf_tx` (`hdl/ieee1722/crf/KL_crf_tx.sv` `frame_bytes`) and read by `avtp_stream_parser` (`hdl/ieee1722/avtp/avtp_stream_parser.sv` line 159), all instantiated in `milan_datapath`",
    "correction": "Cite the instantiated framers and stream parser as the evidence instead of the uninstantiated classifier."
   },
   {

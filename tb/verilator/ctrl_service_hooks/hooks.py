@@ -224,8 +224,8 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n',
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n' + SPIN),),
                'hooks-counters', 'LATE H-COUNTERS', 'answering', 'counters.first.if0'),
-         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || (e->counter_sent && !due(a->now, '
-                 'e->counter_at)))))', '(bit == 3u && e->awaiting_output))'),),
+         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || waits(a->now, e->counter_at))))',
+                 '(bit == 3u && e->awaiting_output))'),),
                'hooks-counters', 'ORDER H-COUNTERS', 'answering')),
     Hook('H-MAAP', ('maap',), 'IEEE 1722-2016 B.3.4.2, B.3.6.6, Table B.8; Milan v1.2 4.3.3.1',
          'the talker DA gate is published before the allocation is reported to the CSR window (maap_mbx.c, range; '

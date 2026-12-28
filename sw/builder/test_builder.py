@@ -23572,6 +23572,9 @@ logging.disable(logging.CRITICAL)
 sys.path.insert(0, os.path.dirname(soc_path))
 
 
+audio_mmcm = {}     # the p_* of _CRG's Instance named mmcm_audio, which is made before the datapath
+
+
 class _Reached(Exception):
     """Carries the parameters Instance("milan_datapath", ...) was given."""
 
@@ -23590,6 +23593,8 @@ _real_instance = mod.Instance
 def _spy(*args, **kwargs):
     if args and args[0] == "milan_datapath":
         raise _Reached({k: v for k, v in kwargs.items() if k.startswith("p_")})
+    if kwargs.get("name") == "mmcm_audio":
+        audio_mmcm.update((k, v) for k, v in kwargs.items() if k.startswith("p_"))
     return _real_instance(*args, **kwargs)
 
 
@@ -23601,7 +23606,7 @@ try:
         mod.main()
     out = {"error": 'no Instance("milan_datapath") was constructed'}
 except _Reached as reached:
-    out = {"params": reached.params}
+    out = {"params": reached.params, "audio_mmcm": audio_mmcm}
 except BaseException as exc:            # reported to the gate, not raised
     # The captured output goes WITH the error, because LiteX reports through
     # a logger rather than through the exception: SoCError carries an empty
@@ -24214,17 +24219,17 @@ def test_optional_block_instance_gate_bites() -> None:
 CLOCK_PLAN_CASES = (
     ("clock plan declared default", [],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
     ("clock plan 96 kHz", ["--audio-fs-hz", "96000"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 49_152_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 49_152_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 16-bclk slots", ["--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 12_288_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 12_288_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 96 kHz in 16-bclk slots",
      ["--audio-fs-hz", "96000", "--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
 )
 
 
@@ -24248,6 +24253,18 @@ def _clock_plan_runs():
     return cfg, runs, {label: want for label, _e, want in CLOCK_PLAN_CASES}
 
 
+def _audio_division_faults(label, row):
+    """The audio MMCM's own CLKOUT0 division when it is not the one its servo expects, as text in a list.
+
+    The servo expects the datapath's AUDIO_MMCM_DIV_P: the keyword the SoC passes, or the RTL's default (#1192)."""
+    built = row["audio_mmcm"].get("p_CLKOUT0_DIVIDE_F")
+    default = _sv_param_default(DATAPATH_SV.read_text(), "AUDIO_MMCM_DIV_P")
+    expected = row["params"].get("p_AUDIO_MMCM_DIV_P", default)
+    if built == expected:
+        return []
+    return [f"{label}: the audio MMCM is built with p_CLKOUT0_DIVIDE_F={built!r}, its servo expects {expected}"]
+
+
 def _clock_plan_contract(got, expected):
     """Every clock-plan violation in one probe result set, as text."""
     bad, params = [], {}
@@ -24257,6 +24274,7 @@ def _clock_plan_contract(got, expected):
             bad.append(f"{label}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(label, row)
         p = params[label] = row["params"]
         for param, value in want.items():
             if value is None:
@@ -24300,9 +24318,10 @@ def test_clock_plan_reaches_the_instance() -> None:
           f"p_AUDIO_IF_WORD_BITS_P and move p_AUDIO_IF_CLK_HZ_P "
           f"(2 x SLOTS x slot bits x fs) with them, singly and together, "
           f"moving NOTHING else; at the declared shipping values both are "
-          f"ABSENT, so the tracked configs' top .v is byte-identical to the "
-          f"build before #399. This grades what elaboration HANDS the "
-          f"module, not that the bitstream places or boots")
+          f"ABSENT, so neither stands in a tracked config's top .v. The audio "
+          f"MMCM is built with the division its servo expects (#1192). This "
+          f"grades what elaboration HANDS the module, not that the bitstream "
+          f"places or boots")
 
 
 #: Each cut of the #399 chain, and the case whose row must go red for it.
@@ -24338,6 +24357,18 @@ CLOCK_PLAN_MUTATIONS = (
      [("        if int(audio_fs_hz) != AUDIO_IF_FS_HZ_DEFAULT:",
        "        if True:", 1)],
      "clock plan declared default"),
+    ("the audio MMCM's division does not reach the Instance (#1192)",
+     [('            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', "            pass", 1)],
+     "clock plan 96 kHz"),
+    ("the Instance keeps the other plan's division (#1192)",
+     [('dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', 'dp_params["p_AUDIO_MMCM_DIV_P"] = 43', 1)],
+     "clock plan 16-bclk slots"),
+    ("the audio MMCM divides by 43 in both plans (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=43.0", 1)],
+     "clock plan 96 kHz"),
+    ("the audio MMCM divides by 44 where the datapath keeps its default (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=44.0", 1)],
+     "clock plan declared default"),
 )
 
 
@@ -24367,7 +24398,8 @@ def test_clock_plan_instance_gate_bites() -> None:
           f"CLI handoff, a dropped constructor keyword, a dropped keyword "
           f"inside add_milan_datapath, a suppressed parameter, a renamed "
           f"parameter, a bit clock that stopped following the declaration, "
-          f"and a parameter passed at the default")
+          f"a parameter passed at the default, and an audio MMCM whose "
+          f"division is not the one its servo expects")
 
 
 # ============================================================== gate 23m ====
@@ -24454,6 +24486,7 @@ def _datapath_param_contract(got, cfgs):
             bad.append(f"{name}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(name, row)
         live = {k[2:]: v for k, v in row["params"].items()
                 if not isinstance(v, str)}
         want = eb.datapath_params(cfg)
@@ -24481,7 +24514,8 @@ def test_datapath_params_match_the_instance() -> None:
           f"{time.time() - t0:.0f} s: for every config the integer "
           f'parameters Instance("milan_datapath") receives are exactly '
           f"eb.datapath_params(), the shapes the publication census "
-          f"elaborates; every other keyword is a ROM image path")
+          f"elaborates; every other keyword is a ROM image path; and the "
+          f"audio MMCM is built with the division its servo expects (#1192)")
 
 
 #: Each cut moves one keyword of one config's Instance; gate 23m must name it.

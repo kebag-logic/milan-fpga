@@ -78,7 +78,8 @@ Each of its two planted decodes, the single mask and the power-of-two cover, fai
 [`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld) links the firmware into these regions.
 It includes `regions.ld`, which `ctrl_memory.py regions` writes.
 [`ctrl_split_start.S`](../../sw/firmware/ctrl/plat/ctrl_split_start.S) is the reset entry.
-It sets the stack, copies `.data` from its initial bytes in `rom` and clears `.bss`.
+It sets the stack and `gp`, copies `.data` from its initial bytes in `rom` and clears `.bss`.
+`gp` points 2 KiB past the start of `.data`, so the linker can make an access to the first 4 KiB of variables one instruction shorter.
 A CPU reset therefore re-enters with power-on state.
 
 ## 2. Block RAM from the image
@@ -171,6 +172,18 @@ The saved-state store's 100 ms window for its binding records (#1009) adds 72 B 
 With #1009's window composed on #977's images (`dev-soft-core` `71bad8c0` merged), #977's population bound (40 B of `rom` at each platform 8x8 point: `plat_ledger.py` reads 147,136 and 146,744 B at `aad9a682`, the merge without it) and the hot list relearned on them, every image stays within its entry. The platform's 8x8 images are 60.5 and 65.0 (147,176 and 146,784 B of `rom`, one and two interfaces), its 1x1 images 132,032 and 132,720 B within the 56-RAMB36 budget (`plat_ledger.py` at `07c4575e`). The size fixture's one-interface image is 58.5 (137,816 to 138,600 B of `rom` over the arms, 98,944 to 99,008 B of `sram`), its two-interface image 62.5 (137,360 to 138,184 B, 116,544 to 116,608 B of `sram`). The relearn moves no byte of `rom`: the one-interface arms plan the same bytes at `7ae3ac2d` and `07c4575e`, and the two-interface figures are `7ae3ac2d`'s.
 Each stream's SRP values for GET_STREAM_INFO (#1050: a Talker Failed's FailureInformation for each source, and each sink's accumulated latencies and FailureInformation) add 64 B to `ctrl_plat` at 1x1 with one interface, 128 B with two, 320 B at 8x8 with one and 640 B with two: 18,368, 20,160, 19,648 and 22,720 B, over the 18,304, 20,032, 19,328 and 22,080 B that the PHY poll's readout (#1032) leaves. #1032 set the platform's 8x8 entries at 61.5 and 66.0. With the saved-state store reset from a zero literal, AECP's cold reads through one copy of each wire reader and each sink's FailureInformation in its padding, the platform's 8x8 images plan 61.5 and 65.5 (149,368 and 149,168 B of `rom`, 100,608 and 118,464 B of `sram`; `plat_ledger.py`), and no entry moves.
 An ACMP timer expiry served at its pass's poll (#1045: each interface's ACMP mailbox notes the current arm's expiry) adds 64 B to `ctrl_plat` with two interfaces and none with one: 18,368, 20,224, 19,648 and 22,784 B. The platform's 8x8 images plan 61.5 and 65.5 (149,376 and 149,224 B of `rom`, 100,608 and 118,528 B of `sram`; `plat_ledger.py`), its 1x1 images 47 and 48 RAMB36 within the 56-RAMB36 budget, and no entry moves.
+#1050's records took the size fixture's two-interface 8x8 image to 63.0 tiles, past its 62.5: 608 B more `sram`, where 192 were left.
+A source record grew from 32 to 40 B and a sink record from 26 to 44 B, and the image holds 18 of each. The sources were there twice, in the adapter and in the table it was initialised from (2 x 144 B), and the sinks once (320 B with their alignment).
+The table is now on the frame of the start-up function that hands it over (#1171), and the image is back at 62.5 tiles:
+
+| Size fixture, 8x8, two interfaces | `sram`, B | Left before the next granule, B | RAMB36 | SRP adapter, B | Source table, B |
+|---|---:|---:|---:|---:|---:|
+| before #1050 (`97376e0d`) | 116,544 | 192 | 62.0 | 5,808 | 576 |
+| with #1050 (`b8246ca8`) | 117,152 | 1,632 | 63.0 | 6,272 | 720 |
+| before #1171 (`db70b184`) | 117,168 | 1,616 | 63.0 | 6,272 | 720 |
+| with the table on the frame | 116,448 | 288 | 62.5 | 6,272 | on the frame |
+
+The platform's images keep the same table in `ctrl_plat` and were never past their entries. The least room among them is at 8x8 with one interface, 61.5 of 61.5 tiles: 40 B of `rom` before the next granule, #1121's firmware included, which is 96 B longer there.
 Each image is refused half a tile past its entry, at 63.0 and 59.0 (the size fixture's), 66.5 and 62.0 (the platform's), as `ctrl_memory_ledger.py`'s boundary cases hold them.
 
 Each override recognises its image by the image's own symbols.
@@ -182,7 +195,7 @@ A change to that struct changes the size, so the override refuses the image unti
 A point's own measurement names its override, through `ctrl_memory.py plan --ledgered-point`, `ctrl_srp_image.py --ledgered-point` or `ctrl_plat_image.py --ledgered-point`.
 The product SoC build plans an image at the entry whose every symbol it carries at its listed size (`ctrl_memory.own_point`, called by `add_ctrl_memory`; #923's ruling of 2026-11-16), and every other image at the budget, so every unledgered product SoC build is still held to 56 RAMB36. `ctrl_plat_image.py` without `--ledgered-point` plans the same way. `plan` itself names no point.
 The [CPU budget harness](../../tb/verilator/ctrl_service_budget/README.md) names the size fixture's for that point only, for its image and its SoC plan (`build.py`, `LEDGERED_POINTS`).
-The platform image's ledger gate, [`plat_ledger.py`](../../tb/verilator/ctrl_split_boot/plat_ledger.py), links the platform's image at every point and names each override at its own point only, at both 8x8 points ([section 6](#6-reproduce)).
+The platform image's ledger gate, [`plat_ledger.py`](../../tb/verilator/ctrl_split_boot/plat_ledger.py), links the platform's image at every point and the size fixture's at both 8x8 points, names each override at its own point only, prints each image's room and the tiles left of its entry, and runs in CI as `sw/litex/test_ctrl_ledger.py` (#1171) ([section 6](#6-reproduce)).
 `budget` refuses either override on any other image, the other override's image among them, and refuses its point past its tiles.
 `rom`'s contents are the load segments' file bytes and nothing else.
 So `entry bytes` reads them as well as the sections: the first word at the reset address must be in them.
@@ -781,8 +794,8 @@ python3 sw/litex/ctrl_memory.py plan "$OUT/ctrl_app.elf" --stage-bytes 14250 \
 
 This is the ledgered point, so both commands name its override.
 Without `--ledgered-point`, both refuse it, past the 56-RAMB36 budget.
-At this branch's head the image plans 59.0 RAMB36, within its entry's 59.5, and the CPU budget harness's arms on it 59.5 ([section 5](#5-fit)); half a tile past the entry is refused under its override too.
-Every other point takes no override, and refuses one.
+The image plans 62.5 RAMB36, its entry's 62.5 ([section 3](#3-named-refusals)); half a tile past the entry is refused under its override too.
+The fixture's one-interface 8x8 image takes its own, `8x8-one-interface`; its 1x1 images take none, and refuse one.
 
 Link the target platform's image at the same point, against the `csr.csv` of a split export of that shape (`$SOC`) and the [flash map](../../sw/firmware/ctrl/plat/README.md#generated-inputs) `gen_flash_port.py` writes from that export (`$FLASH_MAP`):
 
@@ -792,16 +805,17 @@ python3 sw/firmware/ctrl/test/ctrl_plat_image.py --config configs/endstation_ax7
   --output "$OUT" --libc "$RUNTIME/libc.a" --compiler-runtime "$RUNTIME/libcompiler_rt.a"
 ```
 
-It names the platform's own override, under which it plans 60.0 RAMB36, the 60.0 ledgered; half a tile more is refused under its override too, and without it, or with the fixture's, it is refused.
+It names the platform's own override, under which it plans 65.5 RAMB36 of the 66.0 ledgered; half a tile past the entry is refused under its override too.
+Without `--ledgered-point`, the script takes the entry whose symbols the image carries, which is the same one; with the fixture's override it is refused.
 Its report (`$OUT/size.json`) holds the plan and the five largest `.bss` objects, with `ctrl_plat` counted by member.
 
-Link the platform's image at all four points against the ledger, each against its shape's own split SoC export and flash map, then grade the nine planted ledgers on the images it linked:
+Link all six images against the ledger, the platform's at its four points and the size fixture's at both 8x8 ones, each against its shape's own split SoC export and flash map, then grade the ten planted ledgers on them:
 
 ```sh
 python3 tb/verilator/ctrl_split_boot/plat_ledger.py --build-dir "$OUT" --self-test
 ```
 
-It prints a `POINT` line for each point, a `CONTROL` line for each planted ledger and `plat_ledger: PASS` when every point passes; `--controls` grades the planted ledgers alone on a finished run, and `--regrade` grades its images again.
+It prints a `POINT` and a `ROOM` line for each point, a `CONTROL` line for each planted ledger and `plat_ledger: PASS` when every point passes; `--controls` grades the planted ledgers alone on a finished run, and `--regrade` grades its images again.
 
 `ctrl_image_runtime.py` builds the runtime archives; see the [control firmware](../../sw/firmware/ctrl/README.md#linked-size).
 
@@ -3365,6 +3379,7 @@ The firmware does not know its link's rate, 1 Gb/s on a shipping AX7101 image an
 - **SRP's MRPDU build was a pass class of its own** (THE TRANSMIT in `ctrl_loop.h`), taken only in a pass that took no record, at most one event and no centisecond, or once held past its age in a pass of its own, within `CTRL_LOOP_TX_MS`, 44 ms before THE TIERS, so every participant's MRPDU was sent within the 200 ms JoinTime (under THE TIERS the tx row, 34.00 ms within 49 at 1x1/1if and 104.25 at two interfaces at this head, which `CTRL_LOOP_TX_MS` states as 34 and 105 ms; 33.38 ms, 34 and 99 at #894's head). A pass that dispatches a centisecond takes one record of a channel (THE TICK's cap).
 - **SRP's 18 ms, `CTRL_LOOP_SRP_MS` (removed under THE TIERS), was THE SHARE's nine passes, and the composed burst's 32 SRP records at 8x8/2if took sixteen:** that row fitted by the measured cost of its passes, which held no build except in a pass that took no record at all, not by the constants ([above](#the-retrys-age-limit-the-transmit-the-ticks-cap-and-every-pass-class)).
 - **The margins in round 30's measurements** (round 30's legs, every group of arm A and of the `answering-every-port` arm, on the image that merged `dev-soft-core` `0fb66211`): arm A's least AECP-record margins in its windows opened at the age limit above, 8.162 ms at 8x8/2if and 9.992 ms at 1x1/1if; on the share, the heaviest work pass is 183,244 cycles at 8x8/2if (`notice-burst-2`, the `answering-every-port` arm), 16,756 under it, and 166,127 at 1x1/1if (`notice-every-6`, the same arm), 33,873 under (round 29's image: 186,522 and 168,216; round 28's: 192,237 and 160,618). Round 26's image gave 193,609 cycles at 8x8/2if, 99 cycles short of the 6,490 the round 16 ruling asks of every pass class ([issuecomment-6634982529](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6634982529), item 2): the margin there moves with the image, so the round 28 ruling (item 3) defers it to the 8x8/2if flip under #890, whose owner decision of 2026-11-11 sets that point's flip ceiling to 0.75; 1x1/1if keeps it. The classes at the struct-ends layout were not measured again. A change that grows the hot code ahead of SRP's drain, or adds fields to the loop's or a module's structs, must measure them again.
+- **The base of a pass's polls has 3 % left at 8x8/1if** (#1180). It is 33,939 CPU cycles in `srp-register-burst` with the global pointer set, 33,808 before, of the 35,000 its stated 350 us hold. The next change that moves the firmware's code measures this figure first.
 - The platform image's four hot-list entries that name the size fixture's callbacks place nothing there, and its own callbacks are not on the list.
 - **The long-window load is over its 0.70 ceiling at 8x8/2if**, 0.798 at the pin, which the flip check holds and which fails at this head, and 0.756 in the column with tsn-c-stack #32; within it at 1x1/1if, 0.519 at the pin and 0.516 in the second column (`load_grade.py --check` at this head; 0.517 and 0.514 at #901's merge `70f4056f`, before GET_AS_PATH's restatements, [below](#get_as_path-on-srps-talker-declarations-897); 0.517 and 0.513 at 1x1/1if before #895's merge of #894's SET_CONFIGURATION cut, 0.796, 0.754, 0.515 and 0.511 before its merge of #894's edit cut, and 0.792, 0.752, 0.513 and 0.509 before SRP's Talker declarations' merge with the tiers), which the load gate holds for merge in both columns (the round 27 ruling, item 4; the round 28 ruling, item 1). 32x32/2if is reported, not held: the more-compute image, #872, 1.684 with #32 (2.175 at the pin), 2.41x the compute for 0.70 (`load_grade.py --check` at this head; 1.660, 2.151 and 2.37x at round 30) ([above](#the-long-window-load)). SRP's retained retry is bounded by its source, at most once a centisecond and only once the pool or an attribute changed, AECP's owed frame is charged by what each source sends, and a notice is built once and addressed per recipient. Decision D's tier bounds bind each point's flip and the flip check holds them: at 1x1/1if, before #894's tiers, R4 by every source was 74.83 ms against tier 1's 20 ms, a finding for the flip and #894's, and R5, R6 and the queued notices fit; under the tiers every 1x1/1if row holds by every source at the slice rule's 950 us, the last queued notice's bound at its row's 130 ms, R4 13.26 ms, on the SRP cut's head with its notice path restated ([above](#the-notice-path-restated-on-the-srp-cut-665)); at the slice rule's 900 us and 140 ms before it, R4 13.40 ms (13.25 at #901's merge) ([THE TIERS](#the-tiers), [the bound and the slice](#the-bound-and-the-slice-at-140-ms-895)); at 8x8/2if every solved row and the first queued notice miss, with #890 and #894 ([above](#the-long-window-load)).
 - The routed split image is lane S9's. [Section 14](#14-the-32x32-estimate) carries these figures to Mark II's shape.

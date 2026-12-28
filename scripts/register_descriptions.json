@@ -974,6 +974,9 @@
         "`restore_done` means the walk ended, not that state came back.",
         "A device with no record reads `nvm_blank`. Read the verdict bits with it.",
         "`PP_NVM_*` is a control tuple, never a data window.",
+        "In the split build the firmware's store sets these bits.",
+        "It has no writer deadline. Both cause fields read 0.",
+        "Read [the split build's rules](docs/design/SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven).",
         "Read the restore verdict from three bits:",
         {
           "table": [
@@ -3783,12 +3786,12 @@
           [
             "4",
             "DRP_MISMATCH",
-            "DRP config mismatch; repaired only when `MCSRV_CTRL[1]` is set."
+            "The divider read back was wrong. It is repaired only when `MCSRV_CTRL[1]` is set. Stays 1 beside bit 3 after a good repair, until the source goes back to INTERNAL: read it before that."
           ],
           [
             "3",
             "DRP_VERIFIED",
-            "DRP config verified."
+            "The divider reads back as expected, or was repaired. It does not show that the clock follows the phase steps."
           ],
           [
             "2:0",
@@ -3803,7 +3806,7 @@
       "purpose": "Servo direction knob and repair enable.",
       "fields": {
         "MCSRV_PS_INVERT": "Flips the servo's fine-PS direction: a bench sign knob.",
-        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only."
+        "MCSRV_AUTO_REPAIR": "1 allows the DRP divider repair path. 0, the reset, is verify-only. Set it only after the three checks in the design notes. A repair that has begun is finished, also when the source is deselected; a reset still cuts it."
       },
       "notes": [],
       "record": "mcsrv_ctrl-offset-0x8fc"

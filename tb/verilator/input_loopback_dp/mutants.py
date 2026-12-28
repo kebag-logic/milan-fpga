@@ -10,17 +10,11 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+SOURCES = {"dp": ROOT / "hdl/milan/milan_datapath.sv", "queue": ROOT / "hdl/ieee1722/aaf/KL_render_queue.sv"}
 
 
-def main() -> None:
-    """Run every control and plant, requiring each plant's named runtime failure."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, required=True)
-    args = parser.parse_args()
-    out = args.output.resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    dp = (ROOT / "hdl/milan/milan_datapath.sv").read_text()
-    queue = (ROOT / "hdl/ieee1722/aaf/KL_render_queue.sv").read_text()
+def plant_rows() -> list[tuple]:
+    """(name, shape, the source's key or None for a control, its edits, the failures it must give)."""
     pulse = "else invalidate_r <= edit_change_w || direct_change_w || restore_change_w;"
     enable = ".stream_en_i (aaf_stream_en_w),"
     sample = ["[FAIL] PARENT_SAMPLE"]
@@ -44,20 +38,30 @@ def main() -> None:
         plants.append(("missing_output_%dx%d_stream%d" % (shape, shape, talker), shape, "dp", [(enable, held)],
                        ["[FAIL] WIRE_STREAM_%s %s stream %d" % (label, phase, talker)
                         for label in ("DELIVERY", "COMPLETE") for phase in ("edits", "clipped")]))
+    return plants
+
+
+def main() -> None:
+    """Run every control and plant, requiring each plant's named runtime failure."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    out = args.output.resolve()
+    out.mkdir(parents=True, exist_ok=True)
     results = []
-    for name, shape, kind, replacements, required in plants:
+    for name, shape, kind, replacements, required in plant_rows():
         work = out / name
         work.mkdir(exist_ok=True)
         cmd = [sys.executable, str(HERE / "run.py"), "--shape", str(shape), "--work", str(work)]
         if kind:
-            source = dp if kind == "dp" else queue
+            source = SOURCES[kind].read_text()
             for old, new in replacements:
                 count = source.count(old)
                 expected = 1
                 if count != expected:
                     raise RuntimeError((name, "anchor count", count, expected))
                 source = source.replace(old, new)
-            target = work / ("milan_datapath.sv" if kind == "dp" else "KL_render_queue.sv")
+            target = work / SOURCES[kind].name
             target.write_text(source)
             cmd += ["--dp-source" if kind == "dp" else "--queue-source", str(target)]
         log = out / (name + ".log")

@@ -25,7 +25,7 @@ Never hide a new suite by omitting it from selection. A changed count or
 timeout is read from the generated workflow, and omission, ownership, overflow
 and deterministic selection controls must still pass.
 
-    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/29
+    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/30
     python3 scripts/suite_shards.py --measure worker.log
     python3 scripts/suite_shards.py --selftest
 """
@@ -81,21 +81,21 @@ SUITE_SECONDS = SERIAL_DURATIONS.copy()
 
 #: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
 #: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
-#: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query and map_records
-#: benches one each (CI_BUDGET_SECONDS, TESTING.md); all 29 carry 122 s.
-WORKER_OVERHEAD_SECONDS = (122,) * 29
+#: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query, map_records
+#: and mmcm_servo_autorepair benches one each (CI_BUDGET_SECONDS, TESTING.md); all 30 carry 122 s.
+WORKER_OVERHEAD_SECONDS = (122,) * 30
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
 # Hosted leg windows, as SUITE_SECONDS' figures; #998's new legs scale their old leg's by local walls (CI_WORKFLOWS.md).
 # Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
 PIECE_SECONDS = {
-    "milan_dp": (637, 1153, 145, 220, 1019, 362, 150, 243),
+    "milan_dp": (637, 1153, 145, 228, 1019, 362, 740, 341),
     "milan_dp_mclk": (1408, 742, 1051, 488),
-    "capture_coherence": (1095, 890, 348, 411, 421, 430, 344, 453),
-    "maap": (377, 425, 317, 327),
+    "capture_coherence": (1095, 890, 348, 411, 421, 430, 353, 453),
+    "maap": (378, 425, 317, 327),
     "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
-    "pp_shadow": (268, 292, 337, 435),
+    "pp_shadow": (399, 292, 337, 435),
     "follow_ring": (589, 1075),
     "media_phase": (489, 487, 524),
 }
