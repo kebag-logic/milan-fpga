@@ -14,7 +14,7 @@
 // leg therefore simulates a SYNTHESIZED form of the module: yosys
 // (proc; opt; memory; opt -full) lowers the always_ff processes, inlines
 // the functions/automatic temporaries, and decomposes both RAMs
-// (map_r, loop_walk_r) into explicit write-enable decode and read-mux
+// (map_r, loop_pair_r) into explicit write-enable decode and read-mux
 // trees - the exact structures a shifted binding would land in - and the
 // checks below then pin the decode BY VALUE:
 //

@@ -320,13 +320,13 @@ module KL_chan_map_capture #(
   wire [1:0] pair0_form_w = lb_ch0_w[0] ? FORM_STASH_SMP0_C : FORM_SMP0_ZERO_C;
   wire [LB_PAIR_W_C-1:0] pair0_queue_w = lb_queue0_w;
   //! the second sample goes with the first, or makes a pair with silence, or waits for the next beat
-  wire smp0_smp1_pair_w = lb_keep0_w && lb_keep1_w && !lb_ch0_w[0] && !lb_last0_w;
-  wire smp1_alone_w = !smp0_smp1_pair_w && lb_keep1_w && !lb_ch1_w[0]
+  wire beat_is_pair_w = lb_keep0_w && lb_keep1_w && !lb_ch0_w[0] && !lb_last0_w;
+  wire smp1_alone_w = !beat_is_pair_w && lb_keep1_w && !lb_ch1_w[0]
                       && (lb_last1_w || lb_tlast_i);
-  wire pair1_valid_w = smp0_smp1_pair_w || smp1_alone_w;
-  wire [1:0] pair1_form_w = smp0_smp1_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP1_ZERO_C;
-  wire [LB_PAIR_W_C-1:0] pair1_queue_w = smp0_smp1_pair_w ? lb_queue0_w : lb_queue1_w;
-  wire stash_put_w = !smp0_smp1_pair_w && lb_keep1_w && !lb_ch1_w[0]
+  wire pair1_valid_w = beat_is_pair_w || smp1_alone_w;
+  wire [1:0] pair1_form_w = beat_is_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP1_ZERO_C;
+  wire [LB_PAIR_W_C-1:0] pair1_queue_w = beat_is_pair_w ? lb_queue0_w : lb_queue1_w;
+  wire stash_put_w = !beat_is_pair_w && lb_keep1_w && !lb_ch1_w[0]
                       && !lb_last1_w && !lb_tlast_i;
 
   //! the waiting sample's stream is flushed
@@ -380,14 +380,14 @@ module KL_chan_map_capture #(
   logic [LB_PLACE_W_C:0]   queue_count_r  [LB_PAIRS_C];
   logic [LB_PAIRS_C-1:0]   queue_fed_r;                  //! a sample has come since the last flush
   logic [LB_PAIRS_C-1:0]   queue_primed_r;               //! a whole PDU has come: samples may be taken
-  logic [47:0]             loop_walk_r    [LB_PAIRS_C];  //! the sample that this walk sends
+  logic [47:0]             loop_pair_r    [LB_PAIRS_C];  //! the samples that this walk sends
   //! the recentre: decided for a stream when a PDU begins, carried out for each pair by the next walks
-  logic [N_LB_STREAMS_P-1:0] recentre_asked_r;                    //! asked for; waits for a PDU
-  logic [N_LB_STREAMS_P-1:0] recentre_decided_r;                  //! decided; waits for a walk
-  logic [LB_REPEAT_W_C-1:0]  recentre_repeat_r [N_LB_STREAMS_P];  //! too few: samples to repeat
-  logic [LB_DROP_W_C-1:0]    recentre_drop_r   [N_LB_STREAMS_P];  //! too many: samples to drop
-  logic [LB_REPEAT_W_C-1:0]  repeat_left_r     [LB_PAIRS_C];      //! still to repeat, one each walk
-  logic [LB_DROP_W_C-1:0]    drop_now_r        [N_LB_STREAMS_P];  //! to drop in this walk
+  logic [N_LB_STREAMS_P-1:0] recentre_asked_r;                          //! asked for; waits for a PDU
+  logic [N_LB_STREAMS_P-1:0] recentre_decided_r;                        //! decided; waits for a walk
+  logic [LB_REPEAT_W_C-1:0]  recentre_repeat_count_r [N_LB_STREAMS_P];  //! too few: samples to repeat
+  logic [LB_DROP_W_C-1:0]    recentre_drop_count_r   [N_LB_STREAMS_P];  //! too many: samples to drop
+  logic [LB_REPEAT_W_C-1:0]  repeat_left_r           [LB_PAIRS_C];      //! still to repeat, one each walk
+  logic [LB_DROP_W_C-1:0]    walk_drop_count_r       [N_LB_STREAMS_P];  //! to drop in this walk
 
   //! ---- before the queues ------------------------------------------------
   //! A beat can complete two pairs, and the memory takes one a cycle, so they wait here. An entry says which
@@ -472,28 +472,28 @@ module KL_chan_map_capture #(
   wire pop_take_w = pop_visit_w && queue_primed_r[pop_pair_w]
                    && (pop_count_w != '0) && !pop_repeat_w;
   //! a recentre drops, but never the queue's last sample
-  wire [LB_PLACE_W_C:0] pop_dropped_w =
-      ((LB_PLACE_W_C+1)'(drop_now_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) < pop_count_w)
-          ? (LB_PLACE_W_C+1)'(drop_now_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) : pop_count_w - 1'b1;
+  wire [LB_PLACE_W_C:0] pop_drop_count_w =
+      ((LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) < pop_count_w)
+          ? (LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) : pop_count_w - 1'b1;
   //! empty at a tick: the last sample is repeated and counted
   wire pop_empty_w = pop_visit_w && queue_primed_r[pop_pair_w]
                    && queue_fed_r[pop_pair_w] && (pop_count_w == '0) && !pop_repeat_w;
   //! where to read, and how many samples leave
   wire [LB_PLACE_W_C-1:0] pop_rd_w = queue_rd_r[pop_pair_w]
-                                   + LB_PLACE_W_C'(pop_dropped_w);
-  wire [LB_PLACE_W_C:0]   pop_taken_w  = (LB_PLACE_W_C+1)'(1)
-                                   + pop_dropped_w;
+                                   + LB_PLACE_W_C'(pop_drop_count_w);
+  wire [LB_PLACE_W_C:0]   pop_leave_count_w = (LB_PLACE_W_C+1)'(1)
+                                   + pop_drop_count_w;
   wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] pop_raddr_w  = {pop_pair_w, pop_rd_w};
   wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] push_waddr_w = {push_pair_w,
                                                queue_wr_r[push_pair_w]};
 
   //! a sample arrives, counted after the one taken in the same cycle from the same queue
   wire push_pop_same_w = push_valid_w && pop_take_w && (push_pair_w == pop_pair_w);
-  wire [LB_PLACE_W_C:0] push_popped_w = push_pop_same_w ? pop_taken_w : '0;
-  wire [LB_PLACE_W_C:0] push_count_w = queue_count_r[push_pair_w] - push_popped_w;
+  wire [LB_PLACE_W_C:0] push_leave_count_w = push_pop_same_w ? pop_leave_count_w : '0;
+  wire [LB_PLACE_W_C:0] push_count_w = queue_count_r[push_pair_w] - push_leave_count_w;
   wire push_full_w = push_valid_w && (32'(push_count_w) == LB_QDEPTH_C);
   wire [LB_PLACE_W_C-1:0] push_rd_w = queue_rd_r[push_pair_w]
-                                     + LB_PLACE_W_C'(push_popped_w);
+                                     + LB_PLACE_W_C'(push_leave_count_w);
 
   //! a PDU of the stream has ended
   logic [LB_PAIRS_C-1:0] pdu_ended_w;
@@ -519,10 +519,10 @@ module KL_chan_map_capture #(
   //! The recentre is decided at a PDU's first beat, by what is left of the PDU before: a walk during the
   //! new one then cannot disturb the count. The stream's first pair decides for all its pairs, so they
   //! stay together.
-  logic pdu_begins_r;                            //! the next beat begins a PDU
+  logic next_beat_starts_pdu_r;
   wire [LB_PAIR_W_C-1:0] recentre_pair_w  = lb_addr(lb_tuser_i, 4'd0);
   wire [LB_PLACE_W_C:0]  leftover_w       = queue_count_r[recentre_pair_w];
-  wire pdu_start_w     = lb_beat_ok_w && pdu_begins_r;
+  wire pdu_start_w     = lb_beat_ok_w && next_beat_starts_pdu_r;
   wire leftover_low_w  = (32'(leftover_w) < LB_LEFTOVER_AIM_C);
   wire leftover_high_w = (32'(leftover_w) > LB_LEFTOVER_AIM_C);
   wire [LB_REPEAT_W_C-1:0] repeat_count_w = leftover_low_w
@@ -553,17 +553,17 @@ module KL_chan_map_capture #(
         queue_wr_r[pp]    <= '0;
         queue_rd_r[pp]    <= '0;
         queue_count_r[pp] <= '0;
-        loop_walk_r[pp]   <= 48'd0;
+        loop_pair_r[pp]   <= 48'd0;
         repeat_left_r[pp] <= '0;
       end
       for (int s = 0; s < N_LB_STREAMS_P; s++) begin
-        recentre_repeat_r[s] <= '0;
-        recentre_drop_r[s]   <= '0;
-        drop_now_r[s]        <= '0;
+        recentre_repeat_count_r[s] <= '0;
+        recentre_drop_count_r[s]   <= '0;
+        walk_drop_count_r[s]       <= '0;
       end
       queue_fed_r            <= '0;
       queue_primed_r         <= '0;
-      pdu_begins_r           <= 1'b1;
+      next_beat_starts_pdu_r <= 1'b1;
       recentre_asked_r       <= '0;
       recentre_decided_r     <= '0;
       skid_valid_r           <= '0;
@@ -618,7 +618,7 @@ module KL_chan_map_capture #(
       //! ---- first a sample leaves, then one arrives --------------------------
       if (pop_take_w) begin
         queue_rd_r[pop_pair_w]    <= pop_rd_w + 1'b1;
-        queue_count_r[pop_pair_w] <= pop_count_w - pop_taken_w;
+        queue_count_r[pop_pair_w] <= pop_count_w - pop_leave_count_w;
       end
       if (push_valid_w) begin
         queue_wr_r[push_pair_w] <= queue_wr_r[push_pair_w] + 1'b1;
@@ -631,34 +631,34 @@ module KL_chan_map_capture #(
 
       //! ---- the recentre -----------------------------------------------------
       //! A pulse on a PDU's first beat waits for the next one. A stream without a whole PDU ignores it
-      if (lb_tvalid_i) pdu_begins_r <= lb_tlast_i;
+      if (lb_tvalid_i) next_beat_starts_pdu_r <= lb_tlast_i;
       for (int s = 0; s < N_LB_STREAMS_P; s++) begin
         if (recentre_asked_r[s] && pdu_start_w && (32'(lb_tuser_i) == s)) begin
-          recentre_asked_r[s]   <= 1'b0;
-          recentre_decided_r[s] <= 1'b1;
-          recentre_repeat_r[s]  <= repeat_count_w;
-          recentre_drop_r[s]    <= drop_count_w;
+          recentre_asked_r[s]        <= 1'b0;
+          recentre_decided_r[s]      <= 1'b1;
+          recentre_repeat_count_r[s] <= repeat_count_w;
+          recentre_drop_count_r[s]   <= drop_count_w;
         end else if (walk_start_w) begin
           recentre_decided_r[s] <= 1'b0;
         end
-        if (walk_start_w) drop_now_r[s] <= recentre_decided_r[s] ? recentre_drop_r[s] : '0;
+        if (walk_start_w) walk_drop_count_r[s] <= recentre_decided_r[s] ? recentre_drop_count_r[s] : '0;
         if (lb_recentre_i[s] && queue_primed_r[s * LB_PAIRS_PER_STREAM_C]) recentre_asked_r[s] <= 1'b1;
         if (lb_flush_i[s]) begin
           recentre_asked_r[s]   <= 1'b0;
           recentre_decided_r[s] <= 1'b0;
-          drop_now_r[s]         <= '0;
+          walk_drop_count_r[s]  <= '0;
         end
       end
       if (walk_start_w) begin
         for (int pp = 0; pp < int'(LB_PAIRS_C); pp++) begin
           if (recentre_decided_r[pp / int'(LB_PAIRS_PER_STREAM_C)]) begin
-            repeat_left_r[pp] <= recentre_repeat_r[pp / int'(LB_PAIRS_PER_STREAM_C)];
+            repeat_left_r[pp] <= recentre_repeat_count_r[pp / int'(LB_PAIRS_PER_STREAM_C)];
           end
         end
       end
       if (pop_repeat_w) repeat_left_r[pop_pair_w] <= repeat_left_r[pop_pair_w] - 1'b1;
 
-      if (pop_data_valid_r) loop_walk_r[pop_data_pair_r] <= pop_data_r;
+      if (pop_data_valid_r) loop_pair_r[pop_data_pair_r] <= pop_data_r;
 
       lb_dup_cnt_o  <= dup_sum_w[16]  ? 16'hFFFF : dup_sum_w[15:0];
       lb_skip_cnt_o <= skip_sum_w[16] ? 16'hFFFF : skip_sum_w[15:0];
@@ -670,7 +670,7 @@ module KL_chan_map_capture #(
           queue_rd_r[pp]    <= '0;
           queue_count_r[pp] <= '0;
           queue_fed_r[pp]   <= 1'b0;
-          loop_walk_r[pp]   <= 48'd0;
+          loop_pair_r[pp]   <= 48'd0;
           repeat_left_r[pp] <= '0;
         end
       end
@@ -765,7 +765,7 @@ module KL_chan_map_capture #(
     for (int p = 0; p < int'(N_TDM_PAIRS_C); p++)
       {source_sample_w[ROW_TDM_C + 2*p], source_sample_w[ROW_TDM_C + 2*p + 1]} = tdm_walk_r[p];
     for (int q = 0; q < int'(LB_PAIRS_C); q++)
-      {source_sample_w[ROW_LOOP_C + 2*q], source_sample_w[ROW_LOOP_C + 2*q + 1]} = loop_walk_r[q];
+      {source_sample_w[ROW_LOOP_C + 2*q], source_sample_w[ROW_LOOP_C + 2*q + 1]} = loop_pair_r[q];
   end : source_table
 
   //! the row of a map entry; silence for an entry that is off, or names what this build does not have

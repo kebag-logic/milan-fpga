@@ -37,7 +37,7 @@ cm0_v_w         pair0_valid_w
 cm0_l_w         stash_or_zero_w
 cm0_form_w      pair0_form_w
 cm0_addr_w      pair0_queue_w
-lb_pair01_w     smp0_smp1_pair_w
+lb_pair01_w     beat_is_pair_w
 cm1_solo_v_w    smp1_alone_w
 cm1_v_w         pair1_valid_w
 cm1_form_w      pair1_form_w
@@ -71,7 +71,7 @@ q_fed_r         queue_fed_r
 q_primed_r      queue_primed_r
 push_ram_w      push_valid_w
 push_same_w     push_pop_same_w
-push_pop_n_w    push_popped_w
+push_pop_n_w    push_leave_count_w
 push_cnt1_w     push_count_w
 push_rd1_w      push_rd_w
 push_drop_w     push_full_w
@@ -79,10 +79,10 @@ pop_cnt_w       pop_count_w
 pop_hold_w      pop_repeat_w
 pop_act_w       pop_take_w
 pop_dup_w       pop_empty_w
-pop_drop_n_w    pop_dropped_w
-pop_n_w         pop_taken_w
+pop_drop_n_w    pop_drop_count_w
+pop_n_w         pop_leave_count_w
 q_rdata_r       pop_data_r
-lb_hold_r       loop_walk_r
+lb_hold_r       loop_pair_r
 pop_ret_v_r     pop_data_valid_r
 pop_ret_pair_r  pop_data_pair_r
 prime_set_w     pdu_ended_w
@@ -91,11 +91,11 @@ flush_clr_w     queue_flushed_w
 # the recentre
 rc_arm_r        recentre_asked_r
 rc_dec_r        recentre_decided_r
-rc_hold_r       recentre_repeat_r
-rc_drop_r       recentre_drop_r
+rc_hold_r       recentre_repeat_count_r
+rc_drop_r       recentre_drop_count_r
 act_hold_r      repeat_left_r
-act_drop_r      drop_now_r
-lb_sof_r        pdu_begins_r
+act_drop_r      walk_drop_count_r
+lb_sof_r        next_beat_starts_pdu_r
 rc_pair_w       recentre_pair_w
 rc_left_w       leftover_w
 rc_pdu_start_w  pdu_start_w

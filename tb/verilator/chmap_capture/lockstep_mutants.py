@@ -66,8 +66,8 @@ MUTATIONS = [
      "        beat_wr_r                 <= beat_wr_r;",
      "[SK] mono wire, two commits per beat: every event replayed once, in order"),
     ("commit form swapped: a lone even channel commits the beat's first sample",
-     "  wire [1:0] pair1_form_w = smp0_smp1_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP1_ZERO_C;",
-     "  wire [1:0] pair1_form_w = smp0_smp1_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP0_ZERO_C;",
+     "  wire [1:0] pair1_form_w = beat_is_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP1_ZERO_C;",
+     "  wire [1:0] pair1_form_w = beat_is_pair_w ? FORM_SMP0_SMP1_C : FORM_SMP0_ZERO_C;",
      "[SK] three-channel wire, stashed and lone channels: every event replayed once, in order"),
 ]
 
