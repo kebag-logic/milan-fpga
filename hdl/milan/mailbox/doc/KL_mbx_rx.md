@@ -34,9 +34,10 @@ If one word finds no space, the whole frame is dropped, also when the core frees
 So the next frame lands behind the held one:
 
 ```
- RX_TAIL           rx_head_words_o     wr_head_r        + 2                                RX_TAIL + ring size
-    | committed records  | held record     | two header     | words of the frame   | free      |
-    | the core reads     | or nothing      | words, last    | that comes in        |           |
+RX_TAIL            rx_head_words_o    wr_head_r          wr_head_r + 2              RX_TAIL + ring size
+|                  |                  |                  |                          |
+| records the core | the held record, | two words, free  | the words of this frame, |
+| may read         | if there is one  | until the header | then free space          |
 ```
 
 The addresses grow to the right and wrap at the end of the ring.

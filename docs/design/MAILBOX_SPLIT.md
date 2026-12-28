@@ -210,9 +210,7 @@ The filter implements the owner's full-tuple acceptance rules
 ([#664, comment 6014311316](https://github.com/kebag-logic/milan-fpga/issues/664#issuecomment-6014311316)),
 which [product ownership](../../REQUIREMENTS.md#1-product-ownership) and
 [NFR-SCOUT-08](../reference/FR_NFR.md#34-fabric-scale-out-and-future-ports)
-state (#665 lane FC; F0 classified on EtherType and subtype alone).
-[The page of `KL_mbx_rx`](../../hdl/milan/mailbox/doc/KL_mbx_rx.md) shows how
-the module takes one frame, and how to change it.
+state (#665 lane FC; F0 classified on EtherType and subtype alone). How the module takes one frame: [`KL_mbx_rx`](../../hdl/milan/mailbox/doc/KL_mbx_rx.md).
 
 A frame is classified when its byte 15 arrives, or at its last byte when it
 ends at byte 14, by its full tuple. A channel's match tuple holds when the
