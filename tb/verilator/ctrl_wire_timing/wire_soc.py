@@ -7,23 +7,30 @@ The CPU, its firmware memory and the flash are the CPU budget harness's
 are the CSR window's and the UART's pads, which the split boot simulation adds
 (tb/verilator/ctrl_split_boot/boot_soc.py, imported read only):
 
-  - the shipping VexiiRiscv with the split placement's instruction cache, at
-    the 100 MHz product clock (the shape's sys clock, by the owner's decision
-    of 2026-10-30 on #665) on this base's own CPU clock input, so its crossing
-    to the bus is at equal frequencies, as the hook harness's `sys` clock;
+  - the shipping VexiiRiscv with the split placement's instruction and data
+    caches, in the split placement's clock domain (milan_soc.CTRL_CPU_CD), the
+    shape's 100 MHz bus clock, with no crossing;
   - milan_soc.add_ctrl_memory built from the linked platform image;
   - LiteSPI and timer0 where F1's port addresses them, the flash device the
-    testbench's native model;
+    testbench's native model, its window uncached and not executable, as the
+    product's (milan_soc.ctrl_uncached_flash);
+  - the mailbox at the product SoC's address (split_soc.platform_addresses),
+    which the platform image requires;
   - the Milan CSR window and the UART, their buses on pads.
 
 One part differs: the mailbox. The CPU budget harness builds KL_mbx inside the
 SoC, its datapath side on the testbench's pads. Here the SoC holds only
-KL_mbx_wb, CtrlMailbox's Wishbone adapter, and its host port is on pads. The
-testbench hands every access to the split placement's own top
+KL_mbx_wb, CtrlMailbox's Wishbone adapter, and the split placement's record
+mover behind it (KL_mbx_dma, on the CPU's DMA bus), whose host port is on
+pads. The testbench hands every access to the split placement's own top
 (tb/verilator/milan_dp/tb_split_top.sv), whose KL_mbx reaches the
 CTRL_SPLIT_P = 1 datapath through KL_mbx_cdc. So the mailbox, its crossing
 and the datapath are the split top's, built by milan_dp's split recipe, and
-the CPU reaches them only through KL_mbx_wb's host port and the CSR window.
+the CPU reaches them only through the mover's host port and the CSR window.
+
+The SoC has no MDIO pair, so the image polls no PHY (ctrl_plat_gen.py, #919)
+and the testbench gives the link: the time the shipped image spends on the
+PHY's poll is in no figure of this harness.
 
 At two interfaces (#868) the mailbox RTL is the contract generator's variant
 (split_soc.mailbox_sources), the one milan_dp's split recipe builds the split
@@ -57,35 +64,38 @@ capture_soc = split_soc.capture_soc
 
 
 def host_pads(addr_w: int) -> list:
-    """KL_mbx_wb's host port on the testbench's pads: the request, and the answer the split top gives."""
+    """The mover's host port on the testbench's pads: the request, and the answer the split top gives."""
     fields = (('req', 1), ('we', 1), ('addr', addr_w), ('wdata', 32), ('be', 4), ('ack', 1), ('rdata', 32))
     return [('mbx_host', 0, *[Subsignal(n, Pins(w)) for n, w in fields])]
 
 
 class HostPortMailbox(LiteXModule):
-    """CtrlMailbox's KL_mbx_wb with no KL_mbx behind it: the host port is on pads, answered by the split top.
+    """CtrlMailbox's KL_mbx_wb and the record mover with no KL_mbx behind them: the mover's host port is on pads,
+    answered by the split top.
 
     Its constructor takes split_soc.StimulusMailbox's arguments, so split_soc.add_devices places it where the
     image addresses the mailbox; the datapath-side pads that harness drives are left unused."""
 
     pads = None   # the mbx_host resource, set by build() before add_devices runs
 
-    def __init__(self, _unused_pads: object, _sys_clk_freq: int, _contract: object, _n_if: int) -> None:
-        pads = HostPortMailbox.pads
+    def __init__(self, _unused_pads: object, _sys_clk_freq: int, _contract: object, _n_if: int, dma: object) -> None:
+        pads, c, h = HostPortMailbox.pads, dma.cpu, dma.host
+        self.comb += [pads.req.eq(h['req']), pads.we.eq(h['we']), pads.addr.eq(h['addr']), pads.be.eq(h['be']),
+                      pads.wdata.eq(h['wdata']), h['ack'].eq(pads.ack), h['rdata'].eq(pads.rdata)]
         self.bus = wishbone.Interface(data_width=32, adr_width=30)
         self.specials += Instance('KL_mbx_wb',
             i_clk_i=ClockSignal('sys'), i_rst_n=~ResetSignal('sys'),
             i_wb_cyc_i=self.bus.cyc, i_wb_stb_i=self.bus.stb, i_wb_we_i=self.bus.we,
             i_wb_adr_i=self.bus.adr, i_wb_dat_i=self.bus.dat_w, i_wb_sel_i=self.bus.sel,
             o_wb_ack_o=self.bus.ack, o_wb_dat_o=self.bus.dat_r, o_wb_err_o=self.bus.err,
-            o_host_req_o=pads.req, o_host_we_o=pads.we, o_host_addr_o=pads.addr, o_host_wdata_o=pads.wdata,
-            o_host_be_o=pads.be, i_host_ack_i=pads.ack, i_host_rdata_i=pads.rdata)
+            o_host_req_o=c['req'], o_host_we_o=c['we'], o_host_addr_o=c['addr'], o_host_wdata_o=c['wdata'],
+            o_host_be_o=c['be'], i_host_ack_i=c['ack'], i_host_rdata_i=c['rdata'])
 
 
 def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, ledger: str | None = None) -> dict:
     """Export the CPU half's Verilog and csr.csv; return the native build's inputs. `ledger` names the point's
     ledgered memory plan (wire_build.LEDGERED), or None."""
-    addresses = split_soc.fixture_addresses(flash_map)
+    addresses = split_soc.platform_addresses(flash_map)
     cfg = capture_soc.eb.load_config(str(ROOT / 'configs' / (shape + '.yaml')))
     clocks, params = cfg['constraints'], cfg['soc']
     contract = milan_soc.ctrl_mailbox_contract()
@@ -97,20 +107,23 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, le
     cpu = split_soc.CpuPatches('cover')
     geometry = split_soc.fetch_l1_geometry('split')
     scala_args = [*params['scala_args'], *filter(None, [milan_soc.ctrl_cpu_args(geometry)])]
-    sys_hz = clocks['sys_clk_hz']
-    cpu_hz = sys_hz   # the product's split CPU clock (see the module's docstring)
+    sys_hz, milan_hz = clocks['sys_clk_hz'], clocks['milan_clk_hz']
     with cpu.applied(), patch.object(split_soc, 'StimulusMailbox', HostPortMailbox), split_soc.ledgered_plan(ledger):
         soc = milan_soc.MilanSoC(
             platform, sys_hz, xlen=params['xlen'], cpu_count=params['cpu_count'], cpu=params['cpu'],
             board='ax7101', with_milan=False, with_mac=False, with_dram=False, with_spiflash=False,
-            flashboot=clocks['flashboot'], milan_clk_freq=cpu_hz, l2_bytes=clocks['l2_bytes'],
-            extra_scala_args=scala_args, uart_name='sim', uart_baudrate=clocks['uart_baudrate'],
+            flashboot=clocks['flashboot'], milan_clk_freq=milan_hz, ctrl_cpu_cd=milan_soc.CTRL_CPU_CD,
+            l2_bytes=clocks['l2_bytes'], extra_scala_args=scala_args, uart_name='sim',
+            uart_baudrate=clocks['uart_baudrate'],
             integrated_rom_size=0, integrated_sram_size=0, integrated_main_ram_size=0, with_timer=False)
+        if hasattr(soc.cpu, 'cpu_clk') or soc.cpu_clk_freq != sys_hz:
+            raise RuntimeError(f'the split CPU does not run on the bus clock (domain {soc.cpu_cd})')
         milan_soc.add_ctrl_memory(soc, elf)
         mailbox = split_soc.mailbox_sources(n_if, build_dir / 'mbx-variant')
         for path in mailbox:
             platform.add_source(str(path))
         split_soc.add_devices(soc, platform, addresses, contract, n_if)
+        milan_soc.ctrl_uncached_flash(soc)
         soc.milan_csr = boot_soc.CsrWindow(platform.request('milan_csr'))
         soc.bus.add_slave('milan_csr', soc.milan_csr.bus, region=SoCRegion(
             origin=milan_soc.MILAN_CSR_BASE, size=milan_soc.MILAN_CSR_SIZE, cached=False))
@@ -118,13 +131,13 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, le
                           csr_csv=str(build_dir / 'csr.csv'))
         sim_config = SimConfig()
         sim_config.add_clocker('sys_clk', freq_hz=sys_hz)
-        sim_config.add_clocker('milan_clk', freq_hz=cpu_hz)
+        sim_config.add_clocker('milan_clk', freq_hz=milan_hz)
         builder.build(run=False, sim_config=sim_config)
     boot_soc.refuse_deviation(build_dir / 'csr.csv', flash_map)
     spec = {
         'sources': [str(Path(s[0]).resolve()) for s in soc.platform.sources],
         'includes': soc.platform.verilog_include_paths,
-        'sys_hz': sys_hz, 'cpu_hz': cpu_hz, 'shape': shape, 'interfaces': n_if,
+        'sys_hz': sys_hz, 'cpu_hz': soc.cpu_clk_freq, 'shape': shape, 'interfaces': n_if,
         'addresses': addresses, 'csr_base': milan_soc.MILAN_CSR_BASE, 'csr_size': milan_soc.MILAN_CSR_SIZE,
         'host_addr_bits': addr_w, 'window_bytes': contract.window_bytes,
         'netlist': VexiiRiscv.netlist_name, 'memory_regions': cpu.soc_regions,
@@ -136,6 +149,10 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, le
         'generator_modules': sorted({str(Path(m.__file__).resolve()) for m in list(sys.modules.values())
                                      if getattr(m, '__file__', None) and ROOT in Path(m.__file__).resolve().parents}),
     }
+    modes = [r[2] for r in spec['memory_regions'] if r[0] == addresses['flash']]
+    if modes != ['r']:
+        raise RuntimeError(f"the CPU half is not the split placement's: its flash window's regions are {modes}, "
+                           "not ['r'] (milan_soc.ctrl_uncached_flash)")
     (build_dir / 'soc.json').write_text(json.dumps(spec, indent=2) + '\n')
     return spec
 

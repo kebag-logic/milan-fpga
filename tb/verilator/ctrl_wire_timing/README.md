@@ -63,7 +63,8 @@ Two models run in lockstep on one bus clock, and no new simulation top is writte
 - **The CPU half** ([`wire_soc.py`](wire_soc.py)) is the [CPU budget harness's](../ctrl_service_budget/README.md#the-test-soc) split SoC, built from its parts read only, with the [split boot simulation's](../ctrl_split_boot/README.md#the-soc-and-the-testbench) CSR window and UART pads.
   The CPU is the shipping VexiiRiscv with the split instruction cache, at the 100 MHz product clock (the owner's decision of 2026-10-30 on #665), on this base's own CPU clock input.
   Its firmware memory holds the platform image, linked unmodified and twice, as the split boot simulation links it.
-  The one difference from those SoCs is the mailbox: only `KL_mbx_wb` is built, and its host port is on pads.
+  The one difference from those SoCs is the mailbox: only `KL_mbx_wb` and the record mover behind it, `KL_mbx_dma`, are built, and the mover's host port is on pads.
+  The SoC has no MDIO pair, so the image polls no PHY: the time the shipped image spends on that poll (#919) is in no figure of this page.
 - **The split top** is milan_dp's [`tb_split_top.sv`](../milan_dp/tb_split_top.sv): `KL_mbx`, `KL_mbx_cdc`, the two byte crossings and `milan_datapath` with `CTRL_SPLIT_P = 1`, built by its own recipe at the point's shape, streams and interfaces ([its page](../milan_dp/README.md#the-split-placements-control-path-obj_split-665)).
 
 | Point | Shape | Interfaces | Datapath streams |
@@ -85,7 +86,7 @@ The testbench, [`wire_main.cpp`](wire_main.cpp), joins them and models what neit
 - the CSR window: each of the CPU's Wishbone accesses becomes one AXI4-Lite access on the datapath's port, on the 50 MHz datapath clock;
 - the MAC boundary at 1 Gb/s: received beats are offered and sent beats taken at 2.5 bytes a datapath cycle, 24 bytes apart between frames, a short frame counted as 60;
 - interface 1 at 8x8: one byte a bus cycle in, every byte KL_mbx sends on it taken at once;
-- the flash, the CPU budget harness's device model, blank; the UART, read only.
+- the flash, the CPU budget harness's device model, blank, which refuses a write outside the flash map's journal; the UART, read only.
 
 Every line it prints is a bus cycle count: `MS` each millisecond, `RXW` and `TXW` each frame's first and last beat at the MAC boundary, `RXB` and `TXB` the same on interface 1, `MTX` each frame's last byte leaving `KL_mbx`, `TXC` each mailbox transmit commit, `TMR` each timer command, `LOAD` each load queued (the cycle it was queued and its frames may go from, the timer slot whose arm queued it or `-` for a script step, its frames and its echoes skipped per interface), `CSRW` and `CSRR` each CSR access.
 Each load frame carries the tag `load-<name>-<n>`, its load's n-th offer, so the grader counts the frames of each offer that reached the MAC.

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
 // The wire-timing testbench (#665, #868): the CPU half (wire_soc.py, the CPU
-// budget harness's split SoC with KL_mbx_wb's host port on pads) and the split
-// placement's own top (tb/verilator/milan_dp/tb_split_top.sv: KL_mbx,
-// KL_mbx_cdc and the CTRL_SPLIT_P = 1 datapath), run in lockstep on one bus
-// clock. The CPU reaches the split top only through KL_mbx_wb's host port and
+// budget harness's split SoC, with the host port of KL_mbx_wb's record mover,
+// KL_mbx_dma, on pads) and the split placement's own top
+// (tb/verilator/milan_dp/tb_split_top.sv: KL_mbx, KL_mbx_cdc and the
+// CTRL_SPLIT_P = 1 datapath), run in lockstep on one bus clock. The CPU reaches the split top only through the mover's host port and
 // the CSR window, and the testbench reaches the datapath only at its MAC
 // boundary, so every frame below is stamped where the datapath meets the MAC.
 //
@@ -27,7 +27,8 @@
 //    beats are accepted no faster, with 24 bytes (preamble, start delimiter,
 //    FCS and inter-frame gap) between frames, and a frame shorter than 60
 //    bytes counted as 60, the MAC's padding;
-//  - the flash device, the CPU budget harness's native model, blank;
+//  - the flash device, the CPU budget harness's native model, blank; it refuses
+//    a write outside the flash map's journal;
 //  - the UART, read and never written;
 //  - every interface past the first (#868), which the split top gives to the
 //    bench with no datapath behind it: its link level, and its frames at
@@ -167,6 +168,7 @@ class Bench {
 public:
     Bench(const char* script, const char* transcript) : flash_(0, 0), out_(transcript) {
         if (!out_) throw std::runtime_error("cannot open the transcript");
+        flash_.journal(journal_offset, journal_size);  // the device refuses a write outside the flash map's journal
         std::ifstream input(script);
         if (!input) throw std::runtime_error("cannot open the stimulus script");
         for (std::string line; std::getline(input, line);) {

@@ -82,8 +82,8 @@ import endstation_builder as eb  # noqa: E402  the builder's datapath parameters
 #: store, the RV32 toolchain pin's harness, the mailbox contract, the TSN stack's cores and lwSRP).
 FIRMWARE_TREES = budget_build.FIRMWARE_TREES
 #: The build's tools outside this directory, each by digest: the split boot simulation's link and runtime build,
-#: the CPU budget harness's flash map and runtime archives, and milan_dp's split recipe.
-TOOLS = (BOOT / 'run.py', BUDGET / 'build.py', BUDGET / 'runtime_ssp.py', MILAN_DP / 'Makefile')
+#: the CPU budget harness's flash map, the runtime archives' builder, and milan_dp's split recipe.
+TOOLS = (BOOT / 'run.py', BUDGET / 'build.py', boot.FIRMWARE_TEST / 'ctrl_image_runtime.py', MILAN_DP / 'Makefile')
 
 
 def image(out: Path, name: str, point: tuple[str, int], maps: object, archives: tuple[Path, Path]) -> Path:
@@ -185,8 +185,10 @@ def contract_words() -> dict:
                 tmr_cmd=regs['TMR_CMD'] // 4, tmr_deadline=regs['TMR_DEADLINE'] // 4)
 
 
-def config_header(out: Path, spec: dict, words: dict) -> Path:
-    """wire_config.hpp: the clock, the window and the contract's words, generated, never restated."""
+def config_header(out: Path, spec: dict, words: dict, flash_map: Path) -> Path:
+    """wire_config.hpp: the clock, the window, the contract's words and the flash map's journal, generated, never
+    restated."""
+    journal = json.loads((flash_map / 'flash_port.json').read_text())['journal']
     ready = boot.BANNER.splitlines(keepends=True)[-1].replace('\r', '\\r').replace('\n', '\\n')
     path = out / 'wire_config.hpp'
     path.write_text('\n'.join([
@@ -200,6 +202,8 @@ def config_header(out: Path, spec: dict, words: dict) -> Path:
         f'constexpr std::uint32_t tx_head_word[n_channels] = {{{", ".join(f"{w}u" for w in words["tx_head"])}}};',
         f'constexpr std::uint32_t tmr_cmd_word = {words["tmr_cmd"]}u;',
         f'constexpr std::uint32_t tmr_deadline_word = {words["tmr_deadline"]}u;',
+        f'constexpr std::uint32_t journal_offset = 0x{journal["offset"]:x}u;',
+        f'constexpr std::uint32_t journal_size = 0x{journal["size"]:x}u;',
         f'constexpr const char* ready_line = "{ready}";', '']))
     return path
 
@@ -254,7 +258,7 @@ def build(out: Path, point: str) -> dict:
     if boot.rows(out / 'soc/csr.csv') != boot.rows(csr_csv):
         raise RuntimeError("the CPU half's csr.csv depends on the image; the map cannot be generated from it")
     spec.update(elf=str(elf), point=point, split_vars=split_vars(shape, n_if))
-    config_header(out, spec, contract_words())
+    config_header(out, spec, contract_words(), flash_map)
     mdir = split_top(out, spec['split_vars'])
     same_mailbox(spec, mdir, n_if)
     executable = verilate(out, spec, mdir)
