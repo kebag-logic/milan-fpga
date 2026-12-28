@@ -92,6 +92,9 @@ When the saved state is already durable, the usual case on the bench, it is at m
 one to two milliseconds after the last frame left. The configuration load and the boot that follow are the power-on
 path's.
 
+Every bench runs `REBOOT_HOLD_MAX_MS_P` at its default, 12,000 ms. That the datapath hands another value on to
+`KL_reboot_ctrl` is not tested.
+
 ### The egress wait
 
 **Why it exists.** On silicon, a REBOOT of an advertising entity sent its SUCCESS response and its notification, and
@@ -219,22 +222,23 @@ The rule is the same in both builds. Each says what is owed in its own way:
 
 A writer that is held or off owes nothing, nor does a change given up, so such a device reloads after 3,500 ms if its flash
 answers idle. In the split build a flash whose status cannot be read counts as busy, so it holds the reload to the limit.
-In the split build nothing new is accepted after the SUCCESS, so `nvm_owed` falls once and does not rise again before the reload.
-A change accepted after the alarm, for which the drain does not wait, is saved during the hold.
+In the split build nothing new is accepted after the SUCCESS, so `nvm_owed` falls once and does not rise again before the
+reload, as long as the flash goes on answering: one whose status can no longer be read counts as busy, and `nvm_owed` rises
+for it. A change accepted after the alarm, for which the drain does not wait, is saved during the hold if the flash works.
 
 **Two saves fit in the split's hold.** A change that comes while a save runs, to a record the save already holds, needs a
 second save. No third one follows, since nothing is accepted after the SUCCESS. While a save runs the platform gives the
-store a step in every pass, not one a centisecond. The sum for the largest container, 13,584 B in 54 pages at 8x8:
+store a step in every pass, not one a centisecond. The sum for the largest container, 14,240 B in 56 pages at 8x8:
 
-| Part of one save | One name changed | Every record changed (164) |
+| Part of one save | One name changed (two records) | Every record changed (172) |
 |---|---:|---:|
 | the sector erase, tSE(max) | 3,000 ms | 3,000 ms |
-| 54 page programs, tPP(max) 5 ms | 270 ms | 270 ms |
-| 382 steps, one more for each further record ([the count](SPLIT_CONTROL_MEMORY.md#a-saves-worst-case-and-one-build-a-pass-either-way)), and a pass more after each of the 55 waits, at 2 ms a pass | 437 passes, 874 ms | 599 passes, 1,198 ms |
-| one save | 4,144 ms | 4,468 ms |
-| **two saves** | **8,288 ms** | **8,936 ms** |
+| 56 page programs, tPP(max) 5 ms | 280 ms | 280 ms |
+| 398 steps, one more for each further record ([the count](SPLIT_CONTROL_MEMORY.md#a-saves-worst-case-and-one-build-a-pass-either-way)), and a pass more after each of the 57 waits, at 2 ms a pass | 455 passes, 910 ms | 625 passes, 1,250 ms |
+| one save | 4,190 ms | 4,530 ms |
+| **two saves** | **8,380 ms** | **9,060 ms** |
 
-The margin to the 12,000 ms is 3,064 ms, so a good flash loses no change, at any shape. The 2 ms a pass is itself an
+The margin to the 12,000 ms is 2,940 ms, so a good flash loses no change, at any shape. The 2 ms a pass is itself an
 allowance: in the CPU simulation of section 8 such a pass takes 0.8 ms at 1x1, and the loop's heaviest pass with a step
 took 1.156 ms at 8x8 ([the measurement](SPLIT_CONTROL_MEMORY.md#a-burst-of-names-and-a-change-in-flight-920)). On the host
 models, with a pass every 2 ms, two saves of one changed name end 8,019 ms after the reset port at 8x8. At a step a

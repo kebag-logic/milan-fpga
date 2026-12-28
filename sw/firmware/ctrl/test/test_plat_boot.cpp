@@ -467,7 +467,7 @@ struct Boot : ::testing::Test {
     // F_NVM.OWED is up, at most 12,000 ms (docs/design/REBOOT_RESET.md section 3). The flash is judged at that word.
     static constexpr unsigned kHoldMs = 3500u, kHoldMaxMs = 12000u;
     // Section 4's sum: the pass it allows the CPU, and two saves of the largest container with one name changed in each
-    static constexpr unsigned kPassMs = 2u, kTwoSavesMs = 8288u;
+    static constexpr unsigned kPassMs = 2u, kTwoSavesMs = 8380u;
     struct Iprog {
         unsigned drain_ms;
         unsigned hold_ms;
