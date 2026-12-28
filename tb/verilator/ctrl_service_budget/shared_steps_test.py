@@ -50,10 +50,14 @@ def run(toy: Path, folder: Path, texts: dict[str, str], jobs: int) -> tuple[int,
     trace = folder / 'trace'
     trace.touch()
     with (folder / 'said').open('wb') as said:
-        process = subprocess.Popen([str(toy), '--shared', str(folder / 'list'), str(jobs)], env={'TRACE': str(trace)},
+        # timeout holds the limit and not this process: a run that waits for ever ends even when the test was cut.
+        process = subprocess.Popen(['timeout', '--signal=KILL', str(LIMIT_S), str(toy), '--shared',
+                                    str(folder / 'list'), str(jobs)], env={**os.environ, 'TRACE': str(trace)},
                                    stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
     try:
-        status = process.wait(LIMIT_S)
+        status = process.wait()
+        if status == -signal.SIGKILL:
+            raise subprocess.TimeoutExpired(process.args, LIMIT_S)
     finally:
         with suppress(ProcessLookupError):
             os.killpg(process.pid, signal.SIGKILL)   # what a planted defect leaves waiting
