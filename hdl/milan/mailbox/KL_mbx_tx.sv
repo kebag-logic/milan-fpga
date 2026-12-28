@@ -75,7 +75,7 @@ module KL_mbx_tx
   logic [MBX_CH_W_C-1:0] scan_ch_w;  //! the channel this scan step reads
   logic [15:0]           seq_w;      //! the SEQ the previous step read
   logic [15:0]           dseq_w;     //! seq_w - best_seq_r, modulo 2^16: its top bit says that seq_w is the earlier one
-  logic                  before_w;   //! the record read goes before the held candidate
+  logic                  before_w;   //! the record read goes before the candidate; with an equal SEQ it does not
   always_comb begin : arbiter
     for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
       pend_w[c] = tx_head_words_i[16*c +: 16] != tail_r[c];
@@ -84,7 +84,6 @@ module KL_mbx_tx
     scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];
     seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);
     dseq_w    = seq_w - best_seq_r;
-    // an equal SEQ does not go before, so the lower channel stays the candidate
     before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));
   end : arbiter
 
