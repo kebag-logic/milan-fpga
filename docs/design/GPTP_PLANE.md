@@ -30,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -198,6 +198,32 @@ It reads the engine's signed word, to the nanosecond.
 
 `gptp_shadow` phase 22 and the `milan_dp` legs grade the public word.
 
+### Neighbor clock steps
+
+Two answered exchanges give the neighborRateRatio.
+
+Beyond 488 ppm it counts as a step (FPGA-gPTP #126).
+
+The limit applies to the measured rate.
+
+Two clocks under trim can pass it without a step.
+
+That exchange counts as a lost response.
+
+The last good ratio and delay stay, and asCapable stands.
+
+A lasting wrong ratio clears asCapable at the fifth exchange.
+
+A clock that slews faster than that loses it too.
+
+The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
+
+The donor's engine suite grades this.
+
+`milan_dp`'s `gptp` leg steps the peer's clock once.
+
+The public delay and asCapable must stand.
+
 ### Peer delay during PHC steps
 
 A servo phase step preserves the last valid link delay.
@@ -236,6 +262,12 @@ The fifth unanswered request after it clears asCapable.
 An unanswered crossing request earns no liveness credit.
 
 The fourth unanswered request after it clears asCapable.
+
+An answer right after a step is a good exchange.
+
+The fifth unanswered request after it clears asCapable.
+
+A rate window kept across the step loses that answer.
 
 ```sh
 make -C tb/verilator/gptp_plane phc-step

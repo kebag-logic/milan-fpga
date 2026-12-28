@@ -288,24 +288,20 @@ PLANTS = (
       "[PS4] the MMCM reset rose once, after the batch's last PSDONE",
       DIGEST)),
     ("the relock wait loads one clock short",
-     [("relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P);",
-       "relock_r   <= ($bits(relock_r))'(RELOCK_TOUT_P - 1);")],
+     [("wait_r     <= ($bits(wait_r))'(RELOCK_TOUT_P);",
+       "wait_r     <= ($bits(wait_r))'(RELOCK_TOUT_P - 1);")],
      ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock deadline a clock early",
-     [("          end else if (relock_r == '0) begin",
-       "          end else if (relock_r == ($bits(relock_r))'(1)) begin")],
+     [("        if (wait_r == '0) begin",
+       "        if (wait_r == ($bits(wait_r))'(1)) begin")],
      ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock wait takes the lock a flop early",
-     [("          if (mmcm_locked_s_w) begin\n"
-       "            verified_r  <= 1'b1;\n"
-       "            ps_hold_r   <= 1'b0;",
-       "          if (mmcm_locked_s_w || locked_sync_r[0]) begin\n"
-       "            verified_r  <= 1'b1;\n"
-       "            ps_hold_r   <= 1'b0;")],
+     [("(dstate_r == D_RELOCK_S) ? mmcm_locked_s_w :",
+       "(dstate_r == D_RELOCK_S) ? (mmcm_locked_s_w || locked_sync_r[0]) :")],
      ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       "[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
@@ -317,28 +313,20 @@ PLANTS = (
      ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       DIGEST)),
     ("the relock wait's DRP fault set a clock after FAULT",
-     [("            drp_fault_r <= 1'b1;\n"
-       "            ps_hold_r   <= 1'b0;\n"
-       "            dstate_r    <= D_IDLE_S;\n"
-       "            state_r     <= FAULT_S;",
-       "            ps_hold_r   <= 1'b0;\n"
-       "            dstate_r    <= D_IDLE_S;\n"
-       "            state_r     <= FAULT_S;"),
+     [("          drp_fault_r <= 1'b1;\n"
+       "          ps_hold_r   <= 1'b0;\n",
+       "          ps_hold_r   <= 1'b0;\n"),
       ("      if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)\n"
        "        repairing_r <= 1'b1;\n",
        "      if (state_r == REPAIR_S && dstate_r == D_QUIESCE_S)\n"
        "        repairing_r <= 1'b1;\n"
-       "      if (state_r == FAULT_S && dstate_r == D_IDLE_S && relock_r == '0 && !drp_fault_r)\n"
+       "      if (state_r == FAULT_S && dstate_r == D_IDLE_S && wait_r == '0 && !drp_fault_r)\n"
        "        drp_fault_r <= 1'b1;\n")],
      ("[PS4] lock one clock late: FAULT on edges D and D + 1, with the DRP fault",
       DIGEST)),
     ("the relock wait never takes the lock",
-     [("          if (mmcm_locked_s_w) begin\n"
-       "            verified_r  <= 1'b1;\n"
-       "            ps_hold_r   <= 1'b0;",
-       "          if (1'b0) begin\n"
-       "            verified_r  <= 1'b1;\n"
-       "            ps_hold_r   <= 1'b0;")],
+     [("(dstate_r == D_RELOCK_S) ? mmcm_locked_s_w :",
+       "(dstate_r == D_RELOCK_S) ? 1'b0 :")],
      ("[PS4] lock on the deadline's clock: ACQUIRE on edges D and D + 1, verified, no DRP fault",
       "[PS4] the repair then completes: verified, ACQUIRE",
       DIGEST)),

@@ -414,11 +414,9 @@ sync in both sessions. This record does not close #451, #448, #386 or #117.
 
 ## Artifacts and validation
 
-The publication packet is identified as `451-a403`. It is published in the
-[public evidence archive](https://github.com/kebag-logic/milan-fpga/tree/851f835c8ba778b82c78ca9cf0ec814613ddfeda/review-evidence/451-r1/author),
-commit `851f835c` on the `451-review-evidence` branch. Its manifest covers every
-retained file except itself. Raw originals stay outside the packet and are
-indexed there by size and hash.
+The publication packet is identified as `451-a403`. Its manifest
+covers every retained file except itself. Raw originals stay outside the packet
+and are indexed there by size and hash.
 
 | Artifact | Bytes | SHA-256 |
 |---|---|---|
@@ -434,5 +432,5 @@ indexed there by size and hash.
 | DIN 94.9 s talker stream recording, unrouted repeat | 189771350 | `351f9aaaef6811995b34cd1832e12b988df9455145536ac60c9d4a03c376b692` |
 | DIN 94.9 s talker stream recording, routed | 189720730 | `2ab93c0bc7e6c1710b3a2212e0b833d933b5b09529e32e28eae9aebedd5da66d` |
 
-Validation commands and results belong to the archived packet. They cover
+Validation commands and results belong to that packet. They cover
 documentation integrity, scope controls and bare-metal policy.
