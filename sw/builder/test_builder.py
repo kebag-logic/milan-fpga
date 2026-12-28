@@ -30708,11 +30708,9 @@ def test_boot_policy_follows_the_declaration() -> None:
 
 def test_nvm_firmware_shapes() -> None:
     """Compile and grade the saved-state writer for every generated shape."""
-    # A hosted runner took 594 s before #671's generated read-fault windows;
-    # the larger campaign needs room beyond the former 600 s limit.
-    subprocess.run(
-        [sys.executable, str(ROOT / "sw/firmware/nvm_hosttest/test_nvm_firmware.py"),
-         "--self-test"], check=True, cwd=ROOT, timeout=1200)
+    # its planted defects run once, in the workflow's "Saved-state writer gate"
+    subprocess.run([sys.executable, str(ROOT / "sw/firmware/nvm_hosttest/test_nvm_firmware.py")],
+                   check=True, cwd=ROOT, timeout=1200)
 
 
 def test_soc_option_refusals() -> None:

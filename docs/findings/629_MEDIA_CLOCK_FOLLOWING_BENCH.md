@@ -33,13 +33,12 @@ graded B0, by THD+N and SNR, and stopped for a decision on B-CRF and B-AAF; see
 [B16b: the resume](#b16b-the-resume). As B16c, with the peer on its internal
 source by the maintainer's exception, it graded B-CRF and B-AAF at the path's
 floor with no discontinuity; see [B16c: the resume](#b16c-the-resume). Its
-second findings round corrected figures against their receipts and published
+second findings round corrected figures against their receipts and added
 reduced receipts; see
 [B16, round 2: reduced receipts](#b16-round-2-reduced-receipts). Its third
 added a check that recomputes every figure from its receipt; see
-[B16, round 3: figures check](#b16-round-3-figures-check). Its fourth states
-where the packet is published and makes the check claim figures inside links
-and quoted phrases too; see
+[B16, round 3: figures check](#b16-round-3-figures-check). Its fourth
+makes the check claim figures inside links and quoted phrases too; see
 [B16, round 4: packet and coverage](#b16-round-4-packet-and-coverage). Its
 fifth makes the check account for every digit, and holds a number before its
 unit to be a measurement however it is written; see
@@ -84,11 +83,11 @@ These are operator observations, not review verdicts.
 - **[The capture path](#the-capture-path)** -- Losses on the bench host's capture path, reported apart from clock effects.
 - **[Bench as left](#bench-as-left)** -- The state at the end against the start, and the residuals.
 - **[Limits](#limits)** -- What the measurements do not show.
-- **[Artifact hashes](#artifact-hashes)** -- Raw files, the lane packet's evidence files, and where the packets are published.
-- **[Dev bbf704ec, 2026-10-03: lane B7](#dev-bbf704ec-2026-10-03-lane-b7)** -- The bench repeated on the image with #634: identity, method changes, all six cases with B-AAF new, the lock-loss and INTERNAL-clock observations, the capture path, the #629 acceptance judged item by item, limits, hashes and where the packet is published.
+- **[Artifact hashes](#artifact-hashes)** -- Raw files and the lane packet's evidence files.
+- **[Dev bbf704ec, 2026-10-03: lane B7](#dev-bbf704ec-2026-10-03-lane-b7)** -- The bench repeated on the image with #634: identity, method changes, all six cases with B-AAF new, the lock-loss and INTERNAL-clock observations, the capture path, the #629 acceptance judged item by item, limits and hashes.
 - **[Dev bbf704ec, 2026-10-03: lane B8](#dev-bbf704ec-2026-10-03-lane-b8)** -- The remaining bench items: the known tone absent at the peer's talker, so Direction B's THD+N not run; the AAF and CRF source switch, the #645 slip after an INTERNAL-to-AAF set, the CRF lock loss and the saved selection across a power cycle; the #629 acceptance re-judged, limits and hashes.
 - **[Dev 5603c353, 2026-10-10: lane B15](#dev-5603c353-2026-10-10-lane-b15)** -- Where Direction B's tone is lost: four points captured at once, the tone absent in the peer's own talker stream, the DUT's TDM output equal to what it receives, a positive control on the same taps, the tone source and the peer read only, the #629 acceptance, limits and hashes.
-- **[Dev 5603c353, 2026-10-12: lane B16](#dev-5603c353-2026-10-12-lane-b16)** -- The reference peer's own loopback as the positive reference: the bind never forms a stream because the peer's probe of its own talker goes unanswered, so the lane stops at step 2; the tone source read only, with a route changed since lane B15, the controls, the acceptance of #629, limits and hashes. Then B16b, after the ruling: the tone present at the peer's talker and carried sample-exact to the DUT's TDM output, B0's grade by THD+N and SNR, with each loss attributed to a stage, directly inside the taps' overlap and by inference beyond it, the tone source changed during the lane, and B-CRF and B-AAF stopped for a decision. Then B16c, after the second ruling: the peer set to its internal source and back, each read back; B-CRF and B-AAF graded by THD+N and SNR at the four points, every block at the floor, no discontinuity, three of lane B6's four terms met and its timed ratio not run, the following record, the acceptance of #629, limits and hashes. Then round 2: the figures corrected against their receipts, and reduced receipts of the console poll, the tone source's reads and B0's overlap, bound to the raw hashes. Then round 3: a figures check that recomputes every figure of the section from its receipt, and the corrections it found. Then round 4: where the packet is published, and the check's exemptions narrowed to identifiers, with figures inside links and quoted phrases claimed by rows. Then round 5: the check accounts for every digit, and a number before its unit is a measurement that only a row can claim, however it is written. Then round 6: the check reads the text as a reader sees it, an identifier counts only before a closed list of what may follow it, so a unit or any other word directly after an identifier makes it a measurement, and a figure for several cases is recomputed from each case's own receipt. Then round 7: the check refuses any line of its text that holds markup, in code too, and drops nothing, and the section's table markers are removed. Then round 8: the check reads its text through the repository's pinned Markdown parser, judges only the visible text it yields, and refuses any construct off a closed allowlist, in the index row too. Then round 9: each construct judged by the lines its source spans rather than the end the parser reports, a paragraph whose lines the parser misplaces refused, and lines counted as the parser counts them. Then round 10: a block refused where the parser gives a node in it no position, an e-mail autolink among them, and where the digits a reader sees in it differ from those the check read.
+- **[Dev 5603c353, 2026-10-12: lane B16](#dev-5603c353-2026-10-12-lane-b16)** -- The reference peer's own loopback as the positive reference: the bind never forms a stream because the peer's probe of its own talker goes unanswered, so the lane stops at step 2; the tone source read only, with a route changed since lane B15, the controls, the acceptance of #629, limits and hashes. Then B16b, after the ruling: the tone present at the peer's talker and carried sample-exact to the DUT's TDM output, B0's grade by THD+N and SNR, with each loss attributed to a stage, directly inside the taps' overlap and by inference beyond it, the tone source changed during the lane, and B-CRF and B-AAF stopped for a decision. Then B16c, after the second ruling: the peer set to its internal source and back, each read back; B-CRF and B-AAF graded by THD+N and SNR at the four points, every block at the floor, no discontinuity, three of lane B6's four terms met and its timed ratio not run, the following record, the acceptance of #629, limits and hashes. Then round 2: the figures corrected against their receipts, and reduced receipts of the console poll, the tone source's reads and B0's overlap, bound to the raw hashes. Then round 3: a figures check that recomputes every figure of the section from its receipt, and the corrections it found. Then round 4: the check's exemptions narrowed to identifiers, with figures inside links and quoted phrases claimed by rows. Then round 5: the check accounts for every digit, and a number before its unit is a measurement that only a row can claim, however it is written. Then round 6: the check reads the text as a reader sees it, an identifier counts only before a closed list of what may follow it, so a unit or any other word directly after an identifier makes it a measurement, and a figure for several cases is recomputed from each case's own receipt. Then round 7: the check refuses any line of its text that holds markup, in code too, and drops nothing, and the section's table markers are removed. Then round 8: the check reads its text through the repository's pinned Markdown parser, judges only the visible text it yields, and refuses any construct off a closed allowlist, in the index row too. Then round 9: each construct judged by the lines its source spans rather than the end the parser reports, a paragraph whose lines the parser misplaces refused, and lines counted as the parser counts them. Then round 10: a block refused where the parser gives a node in it no position, an e-mail autolink among them, and where the digits a reader sees in it differ from those the check read.
 - **[Dev 5603c353, 2026-10-15: lane B17](#dev-5603c353-2026-10-15-lane-b17)** -- #645's loopback slips timed through ten binds of the reference peer's talker with the DUT on INTERNAL: one slip per bind, 0.07 to 5.67 s after it, each at the first late arrival burst and none later in the hold; every slip class (c) under the ruling, so #645 stays open; the rate offset, the bind priming, the controls, the restore, limits and hashes.
 - **[Dev 9ef71772, 2026-10-15: lane B18](#dev-9ef71772-2026-10-15-lane-b18)** -- #645's acceptance repeat of lane B17's ten binds on the image that carries PR #742: every bind held, with `SLIP_LB` at 0 in every poll, no #743 residual and no CLOCK_SOURCE change, through first late bursts like those that slipped each of B17's binds; the comparison with B17, the counters, the restore, limits and hashes.
 
@@ -659,40 +658,21 @@ The raw files stay outside the lane packet, on the bench host. Each run's
 The lane packet, `b6-a477`, holds the redacted evidence and the tools. Its
 manifest covers every retained file except itself.
 
-**Where the packet is.** It is published on branch `b6-review-evidence`, pinned
-at commit `422dcf91008a09cb882dcc2b760779ce22e530cd`. The packet label
-`b6-a477` maps to `review-evidence/b6-r1/author/` there: `summary/a1/grade.json`
-is `review-evidence/b6-r1/author/summary/a1/grade.json`. The archive masks
-labels in some files. For the twelve label-masked files below (each
-`grade.json`, each graded case's `events.jsonl`, `grade_b6.py` and
-`run_b6.py`) the hash is the unmasked original's. It is recorded as
-`original_sha256` in `review-evidence/b6-r1/MANIFEST.json`, beside the
-published file's `published_sha256`. The raw files' hashes are in the packet's
-`RAW-ARTIFACTS.json`.
+For the twelve label-masked files below (each `grade.json`, each graded case's
+`events.jsonl`, `grade_b6.py` and `run_b6.py`) the hash is the unmasked
+original's. The raw files' hashes are in the packet's `RAW-ARTIFACTS.json`.
 
-The round-2 packet, `b6-a480`, is `review-evidence/b6-r1/author-r2/` at the
-same commit. Its `floor_check.py` repeats the floor check in
-[Tool controls](#tool-controls) from the archive alone. Its
+The round-2 packet is `b6-a480`. Its `floor_check.py` repeats the floor check in
+[Tool controls](#tool-controls) from the lane packet alone. Its
 `attribution_checks.py` and receipt hold the checks of items 1 to 5 in "What
 the attribution can absorb", including the gap share of item 5. That tool reads
 the raw files, which stay on the bench host, and its receipt records their
 hashes.
 
-Two commands reproduce the tone loop and the tool controls from the archive.
-Run them in a fresh clone or a disposable worktree: the checkout writes the
-archive into the working tree and stages it.
-
-```sh
-git fetch origin b6-review-evidence
-git checkout 422dcf91008a09cb882dcc2b760779ce22e530cd -- review-evidence/b6-r1
-cd review-evidence/b6-r1/author/tools
-python3 b6_tone.py /tmp/b6-loop.bin && sha256sum /tmp/b6-loop.bin   # the page's tone-loop hash, 566d3dfa...
-python3 b6_thdn.py controls /tmp/b6-controls.json && cmp /tmp/b6-controls.json ../controls/controls.json
-```
-
-Both exit 0. The first prints the tone loop's hash in the table above, and
-`cmp` is silent. They were reproduced at this pin with Python 3.14.7 and NumPy
-2.5.3. The versions of the original run were not recorded.
+The tone loop and the tool controls were reproduced from the packet's own tools,
+with Python 3.14.7 and NumPy 2.5.3: the tone loop has the hash in the table
+above, and `controls/controls.json` is equal byte for byte. The versions of the
+original run were not recorded.
 
 | Evidence file | Bytes | SHA-256 |
 |---|---|---|
@@ -761,8 +741,7 @@ in [B7: method changes](#b7-method-changes).
 
 These are operator observations, not review verdicts. The judgement of each
 #629 acceptance item is in [B7: #629 acceptance](#b7-629-acceptance). Paths
-such as `runs/a0/events.jsonl` are in the lane packet;
-[B7: artifact hashes](#b7-artifact-hashes) says where it is published.
+such as `runs/a0/events.jsonl` are in the lane packet.
 
 ### B7: identity and setup
 
@@ -800,12 +779,10 @@ As found:
 The grading criteria were not fixed before every graded case. The operator's
 record (the packet's `HANDOFF.md`, "Grading criteria") wrote them down at 14:50
 CEST. The order below supersedes two as-run texts that say otherwise: that
-record's heading in the published `author/HANDOFF.md`, "before any case ran",
-and the docstring of `grade_b7.py`, "each fixed before any graded case". The
-round-2 handoff, `review-evidence/629-b7-r1/author-r2/HANDOFF.md` at the
-[pin](#b7-artifact-hashes), carries the corrected heading. A0 started at
-14:41:42 and its window ran from 14:42:08 to 14:52:39 (`runs/a0/events.jsonl`),
-so they were fixed while A0 was recording. A1, the next case, started at
+record's heading, "before any case ran", and the docstring of `grade_b7.py`,
+"each fixed before any graded case". The round-2 handoff carries the corrected
+heading. A0 started at 14:41:42 and its window ran from 14:42:08 to 14:52:39
+(`runs/a0/events.jsonl`), so they were fixed while A0 was recording. A1, the next case, started at
 14:52:53 (`runs/a1/events.jsonl`). The "Fixed" column places each change.
 Apart from the 14:50 record and the run logs, the times in this section are
 file times on the bench host, which the packet does not carry: the run tool as
@@ -1247,37 +1224,10 @@ the external capture's channel layout. `redaction.json` records each masked
 file's original and retained SHA-256. A masked tool is a record of the tool as
 run, not a runnable copy.
 
-**Where the packet is.** It is published on branch `629-b7-review-evidence`,
-pinned at commit `c6ad37e7d9163b5a85aef935a7d8e7f7f6686f7f`. The packet label
-`629-b7-a519` maps to `review-evidence/629-b7-r1/author/` there:
-`summary/a1/grade.json` is
-`review-evidence/629-b7-r1/author/summary/a1/grade.json`.
-`review-evidence/629-b7-r1/MANIFEST.json` gives each file's `original_sha256`,
-the lane packet's file, beside the published file's `published_sha256`. The
-packet was first published at `95448218`. In the tools, the redaction pass
-had masked the external capture's channel count only in the channel-count
-assignment of `run_b7.py` and lane B6's `run_b6.py`, and its sample format
-nowhere. Two later commits masked the rest, and this page states neither value:
-
-- `d36de704` masked the channel count in the docstrings of four tools,
-  `run_b7.py`, `grade_b7.py`, `run_b6.py` and `grade_b6.py`, and the sample
-  format in the docstrings of `run_b7.py` and `run_b6.py` and in their code, as
-  the format argument of the capture command.
-- `c6ad37e7` masked the channel count in the capture file's name, in 19 files:
-  `RAW-ARTIFACTS.json`, `runs/<case>/events.jsonl` and `runs/<case>-lock.txt`
-  for each of the seven captured runs, the B-AAF shakedown among them, and the
-  code of the same four tools.
-
-Both were added on top of the branch, with no force-push: `95448218` and
-`d36de704` stay in its history as published.
-
-Every row below equals its file's `published_sha256` at `c6ad37e7`, except the
-two masked tools. For those the hash is the tool as run, recorded as
-`original_sha256` in the packet's `redaction.json`; the lane packet held them
-masked, and `d36de704` and `c6ad37e7` masked them further. Neither commit
-changed any other file this table cites. In `RAW-ARTIFACTS.json` and the
-runs' `events.jsonl`, `c6ad37e7` changed only the capture file's name, so the
-raw rows above are recorded there unchanged.
+The external capture's channel count and sample format are masked too, and this
+page states neither. Every row below is the hash of the file after its last
+masking, except the two masked tools'. For those the hash is the tool as run,
+recorded as `original_sha256` in the packet's `redaction.json`.
 
 | Evidence file | Bytes | SHA-256 |
 |---|---|---|
@@ -1341,10 +1291,7 @@ restored everything.
 | Restore | Done | See [B8: bench as left](#b8-bench-as-left) |
 
 These are operator observations, not review verdicts. Paths such as
-`runs/sw/events.jsonl` are in the lane packet, published on branch
-`629-b8-review-evidence` at `36ee6d8a`;
-[B8: artifact hashes](#b8-artifact-hashes) gives the full pin and maps each
-path to its place there.
+`runs/sw/events.jsonl` are in the lane packet, `629-b8-a521`.
 
 ### B8: identity and setup
 
@@ -1845,29 +1792,6 @@ The second session's pass masked `tone_play_b8.sh` further, so its retained
 SHA-256 is no longer the `9574c591...` that the first session's version of
 this section gave.
 
-**Where the packet is.** It is published on branch `629-b8-review-evidence`,
-pinned at commit `36ee6d8adca255ad5228c4258a3186a5f0cbc574`. The packet label
-`629-b8-a521` maps to `review-evidence/629-b8-r1/author/` there:
-`summary/sw/switches.json` is
-`review-evidence/629-b8-r1/author/summary/sw/switches.json`.
-`review-evidence/629-b8-r1/MANIFEST.json` gives each file's `original_sha256`,
-the lane packet's file, beside the published file's `published_sha256`. The
-packet was first published at `5bad6a43`, where `grade_b8.py` still stated the
-channel count. `36ee6d8a` masked that one line, on top of the branch with no
-force-push, and changed no other packet file; `5bad6a43` stays in the branch's
-history as published. The publication also masked host identifiers, USB
-positions and interface and account names, in eight restore records,
-`restore/controller-*.txt` and `restore/host-*.txt`. `MANIFEST.json` alone
-records their two hashes, and no row below cites them.
-
-Every row below equals its file's `published_sha256` at `36ee6d8a`. For
-`grade_b8.py`, `MANIFEST.json` records the tool as run as its
-`original_sha256`. The published `redaction.json` predates that mask; the lane
-packet's `redaction.json` records both of its hashes from round 2 on. For the
-other three masked tools the lane packet already held them masked, and
-`redaction.json` alone holds the as-run hash. Every raw row above is recorded
-in `RAW-ARTIFACTS.json` at `36ee6d8a`.
-
 | Evidence file | Bytes | SHA-256 |
 |---|---|---|
 | `summary/sw/switches.json` (`b8_events.py`: every set, its polls and counters) | 23,494 | `6257fcaffb8550c4cc3e1187e3897c35cb77cdf1772e1080dcd0d77bc7561412` |
@@ -1935,8 +1859,7 @@ four points of its path at the same time and located the loss:
 | Restore | Done | See [B15: bench as left](#b15-bench-as-left) |
 
 These are operator observations, not review verdicts. Paths such as
-`runs/pts1/events.jsonl` are in the lane packet, `629-b15-a588`; where it is
-published is in [B15: artifact hashes](#b15-artifact-hashes).
+`runs/pts1/events.jsonl` are in the lane packet, `629-b15-a588`.
 
 ### B15: identity and setup
 
@@ -2149,7 +2072,7 @@ routing state was read and nothing was changed.
   read -20.0 dB, and those outputs' level setting read -18.5 dB; nothing was
   changed. The state read and the meter rows are held privately, as the
   loop's layout is. The packet's only trace of them is `runs/tone-start.txt`.
-- **The peer, over ATDECC reads.** The published start survey,
+- **The peer, over ATDECC reads.** The start survey,
   `restore/peer-descs.jsonl` at 15:19 CEST, read the peer's current
   configuration, 1. GET_AUDIO_MAP on its STREAM_PORT_OUTPUT 0 gives its
   talker's channels 0 to 3 from that port's clusters, base 16, by identity
@@ -2177,7 +2100,7 @@ routing state was read and nothing was changed.
 So the path from the peer's physical inputs to its talker's channels is not
 described over ATDECC, and this lane cannot read or check it. The lane's
 conclusion does not rest on the private read. It rests on the tap decode at
-(a) and on the published CONFIGURATION and AUDIO_UNIT fields.
+(a) and on the CONFIGURATION and AUDIO_UNIT fields.
 
 The owner decides any instrument change.
 
@@ -2264,22 +2187,8 @@ withheld there and here, because they would state its channel count.
 | `pts2` | `extcap.raw`, (d) | Withheld | `fa771dccc383b4b463ee3d27684b3d2f8414c86d6a1a6a14461cc2b6c44abeb1` |
 | `pts2` | `b6-loop.raw`, the control's loop | 1,536,000 | `566d3dfae6eb60a658b8cb0ddf5c833900ccbe4feb41c427a970a5854cc75588` |
 
-**Where the packet is.** It is published on branch `629-tone-review-evidence`,
-pinned at commit `06148614c910d3986991dd130f95d073b4bbe491`. The packet label
-`629-b15-a588` maps to `review-evidence/629-tone-r1/author/` there:
-`runs/pts1/events.jsonl` is
-`review-evidence/629-tone-r1/author/runs/pts1/events.jsonl`.
-`review-evidence/629-tone-r1/MANIFEST.json` gives each file's `original_sha256`,
-the lane packet's file, beside the published file's `published_sha256`. The
-publication masked three files: the local tool path in `gates/gates.txt`, and
-a USB function name and USB position in `restore/host-start.txt` and
-`restore/host-end.txt`. `MANIFEST.json` alone records their two hashes, and no
-row below cites them.
-
-Every row below equals its file's `published_sha256` at `06148614`, which for
-each of them is also its `original_sha256`. The lane packet already held
+Every row below is the retained file. The lane packet holds
 `tone_points_b15.py` masked, and `redaction.json` alone holds its as-run hash.
-Every raw row above is recorded in `RAW-ARTIFACTS.json` at `06148614`.
 
 | Evidence file | Bytes | SHA-256 |
 |---|---|---|
@@ -2333,8 +2242,7 @@ fifth in [B16, round 5: every digit](#b16-round-5-every-digit), and the sixth in
 | Restore | Done | See [B16: bench as left](#b16-bench-as-left) |
 
 These are operator observations, not review verdicts. Paths such as
-`runs/loop2/events.jsonl` are in the lane packet, `629-b16-a603`; where it is
-published is in [B16: artifact hashes](#b16-artifact-hashes).
+`runs/loop2/events.jsonl` are in the lane packet, `629-b16-a603`.
 
 ### B16: identity and setup
 
@@ -2613,33 +2521,6 @@ The packet's evidence files, as retained after its redaction pass
 | `summary/loop2/d-extcap-pair.json` | 661 | `17f6c33f990654a1dd6dae8e5277ecd874955337cac66f0cfeb94eac33f549a5` |
 | `restore/census-compare.txt` (the start against the end) | 369 | `3a9a17cfc7ab6849571b9b2221c4981e8a19b7f460f1f66c30f9293a43f2de6f` |
 | `identity/identity-verdict.txt` | 1,532 | `4634ee944266589d6be3a9a1f90c93cd58c003b4d9fc60a341d43e46d7ff2130` |
-
-**Where the packet is.** It is published on branch `629-b16-review-evidence`,
-pinned at commit `b84584e4ccb069248909f0fdeb7f8b72a1c41ae4`. There the packet
-label `629-b16-a603` maps to a directory per findings round under
-`review-evidence/629-b16-r1/`, each a copy of the packet as that round left
-it: `author-r1/` for lanes B16, B16b and B16c, archived with this page at
-`e20fd282`; `author-r2/` for round 2, at `35e332b6`; and `author-r3/` for
-round 3, at `0782c55f`. So `runs/loop2/events.jsonl` is
-`review-evidence/629-b16-r1/author-r3/runs/loop2/events.jsonl`. Round 4's
-packet is in `author-r4/`, archived with this page at `61ae8641` and published by commit `b83e5d76`; round 5's is in `author-r5/`, archived at `36190193` and published by commit `a73ce5c4`, whose tree holds every directory named here and whose `MANIFEST.json` binds them the same way. Round 6's is in `author-r6/`, archived at `e91a62ee` and published by commit `b616e7ea`, whose `MANIFEST.json` binds every directory the same way. Round 7's is in `author-r7/`, archived at `295ba9d7` and published by commit `fa974c3f`, whose `MANIFEST.json` binds every directory the same way. Round 8's is in `author-r8/`, archived at `b522bb92` and published by commit `b0134c63`, whose `MANIFEST.json` binds every directory the same way. Round 9's is in `author-r9/`, archived at `cb5ff79f` and published by commit `4ab00ba5`, whose `MANIFEST.json` binds every directory the same way. Round 10's packet follows as `author-r10/`, in a later commit on the same branch. `tools/r10_evidence_receipt.py` checks this mapping; see [B16, round 10: no lost digit](#b16-round-10-no-lost-digit).
-
-`review-evidence/629-b16-r1/MANIFEST.json` at `b84584e4` has 1,680 entries
-and SHA-256: `8d417d54b13a264484bfcb0b69f8a643e5cd3bf2819294cea201242a2f67f034`.
-For each published file it gives the `original_sha256`, the lane packet's
-file, beside the `published_sha256`, with a `path_redacted` flag; the
-hashes differ exactly where the flag is set. The publication masked local
-paths in 27 author files, 1 in `author-r1/`, 9 in `author-r2/` and 17 in
-`author-r3/`: gate logs, gate results and the gate tool `tools/gates_r2.py`.
-No hash row in lane B16's section names any of them. Each of the 66
-packet-file rows in its tables at `0782c55f`, here, in
-[B16b: artifact hashes](#b16b-artifact-hashes),
-[B16c: artifact hashes](#b16c-artifact-hashes), round 2's and round 3's,
-equals its file's `original_sha256`, its `published_sha256` and the published
-file in `author-r3/`, by size and SHA-256. `tools/r4_evidence_receipt.py`
-reads all of this from the repository's object store and writes
-`r4/evidence-receipt.json`; see
-[B16, round 4: packet and coverage](#b16-round-4-packet-and-coverage).
 
 ### B16b: the resume
 
@@ -3414,7 +3295,7 @@ and [R625-1](https://github.com/kebag-logic/milan-fpga/pull/725#issuecomment-611
 found figures that did not equal their receipts and figures with no public
 receipt. Neither alleged a DUT defect. Under the manager's
 [assignment for round 2](https://github.com/kebag-logic/milan-fpga/issues/629#issuecomment-6119316763),
-the operator, [A603], corrected the text above and published the reduced receipts
+the operator, [A603], corrected the text above and added the reduced receipts
 below, on 2026-10-12, documents only. Nothing on the bench was touched: no
 lock, controller, board or instrument. Every receipt was extracted from files
 the lane already retained, and each receipt carries those files' SHA-256.
@@ -3638,7 +3519,7 @@ was touched.
 
 | Finding | Was | Now | Receipt |
 |---|---|---|---|
-| R624-3-F1: where the packet is | Not stated | The branch, a pinned commit, each round's directory, and the manifest's original and published hash per file; see [B16: artifact hashes](#b16-artifact-hashes) | `r4/evidence-receipt.json` |
+| R624-3-F1: where the packet is | Not stated | Stated in round 4; no longer on this page | `r4/evidence-receipt.json` |
 | R625-3-F1: a figure inside a link label or a quoted phrase | Exempt with the link or the phrase as a whole | Read as any other text: claimed by a row, or by an identifier category bound to its keyword | `controls/r4-controls.json` |
 | R625-3-S1, taken: the census | 45 of 46 entries equal | 44 of 45 reads equal, the census's start record aside | `restore/census-*.jsonl`, `restore/census-compare*.txt` |
 
@@ -3860,7 +3741,7 @@ documents only. Nothing on the bench was touched, and no figure above changed.
 | R624-5-F1: the LOCKED counts in lane B6's terms table, a single figure for B-CRF and B-AAF | The row read B-AAF's count for both cases, and named B-CRF's receipt | The row reads each case's count from that case's own receipt and names both files; if the counts differ, it is a MISMATCH that names each | `controls/r6-controls.json` |
 | R624-5-F2: a unit written as a word after an identifier | Passed: the guard read units by symbol and a few names | Fails: an identifier counts only before a closed list of what may follow it, and the guard also reads the units' names | `controls/r6-controls.json` |
 | R625-5-F1: a unit beyond an HTML comment over a line break | Passed: the guard's separator stopped at the line break | Fails: every comment is dropped before the text is read | `controls/r6-controls.json` |
-| R624-5-F3: where round 5's packet is | Not stated | The paragraph maps rounds 4 and 5, each with its commits, and names round 6's directory; see [B16: artifact hashes](#b16-artifact-hashes) | `r6/evidence-receipt.json` |
+| R624-5-F3: where round 5's packet is | Not stated | Stated in round 6; no longer on this page | `r6/evidence-receipt.json` |
 | R624-5-R1: round 5's list of identifiers | A second index after any keyword, and no issue numbers | The wording given in R624-5-R1, in round 5's list | - |
 | R624-5-S1, taken: the rule's limits | Not stated | Stated below | - |
 
@@ -4643,11 +4524,9 @@ bind.
 | Restore | Done | See [B17: bench as left](#b17-bench-as-left) |
 
 These are operator observations, not review verdicts. Paths such as
-`cycles/c01/poll.jsonl` are in the lane packet, `645-b17-a619`. Its first
-round is published as `review-evidence/645-b17-r1/author` on branch
-`645-b17-review-evidence`, commit `35cc1ae4`. The second round's tools and
-summary, named in [B17: artifact hashes](#b17-artifact-hashes), are in the
-packet the manager holds.
+`cycles/c01/poll.jsonl` are in the lane packet, `645-b17-a619`. The second
+round's tools and summary are named in
+[B17: artifact hashes](#b17-artifact-hashes).
 
 ### B17: identity and setup
 
@@ -5017,9 +4896,7 @@ stated behaviour, as the assignment sets it:
 | Restore | Done | See [B18: bench as left](#b18-bench-as-left) |
 
 These are operator observations, not review verdicts. Paths such as
-`cycles/c01/poll.jsonl` are in the lane packet, `645-b18-a622`. It is
-published as `review-evidence/645-b18-r1/author` on branch
-`645-b18-review-evidence`, commit `2e913519`.
+`cycles/c01/poll.jsonl` are in the lane packet, `645-b18-a622`.
 
 ### B18: identity and setup
 
@@ -5035,9 +4912,7 @@ published as `review-evidence/645-b18-r1/author` on branch
 
 VERSION and the AEM CRC did not change from dev `5603c353`, so no read on
 the device distinguishes the two images. The image's identity rests on the
-manager's provenance record,
-[`review-evidence/645-b18-r1/manager-provenance`](https://github.com/kebag-logic/milan-fpga/tree/bbc53aabb02a1654812ba2eaa1642f5e36e69ce0/review-evidence/645-b18-r1/manager-provenance)
-at evidence commit `bbc53aab`, with the chain stated in
+manager's provenance record, with the chain stated in
 [the manager's provenance comment](https://github.com/kebag-logic/milan-fpga/pull/747#issuecomment-6200503436):
 
 - **Source.** The build clone's head is the dev merge

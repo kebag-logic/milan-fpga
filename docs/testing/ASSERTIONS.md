@@ -149,8 +149,8 @@ campaign row named.
 
 ### Reset and past state
 
-The reset and first-edge results come from the
-[R239-1 pinned 5.050 probes and receipts](https://github.com/kebag-logic/milan-fpga/tree/7795e487048867fde07a224ec1a5885acfb4375b/review-evidence/372-r1/review/R239-1).
+The reset and first-edge results come from review R239-1's probes, run with the
+pinned Verilator 5.050.
 
 - A protocol law on a synchronously reset interface is a concurrent property
   sampled at the rising edge, with `disable iff (!rst_n)`. A source may then

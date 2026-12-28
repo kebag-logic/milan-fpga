@@ -167,11 +167,10 @@ constexpr double kTickUs = 1e6 / 48000.0;
 //! phase by about 0.02 tick; W1 (through IDLE) moves it by tenths
 constexpr double kW2DriftTicks = 0.1;
 
-//! BENCH LANE B17, per bind cycle (PR #741's packet,
-//! review-evidence/645-b17-r1/author/summary/cNN.json): the peer's first PDU
-//! after the bind's CONNECT_RX command; the first PDU burst over 20 us late,
-//! its time from that first PDU and its peak; and the largest later burst,
-//! none of which slipped the ring again.
+//! BENCH LANE B17, per bind cycle (PR #741): the peer's first PDU after the
+//! bind's CONNECT_RX command; the first PDU burst over 20 us late, its time
+//! from that first PDU and its peak; and the largest later burst, none of
+//! which slipped the ring again.
 struct B17Cycle {
     int cycle;
     double first_pdu_ms;
