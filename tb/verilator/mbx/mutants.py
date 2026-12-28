@@ -248,7 +248,7 @@ ARMS = (
     Arm("rx-dst-ignored", "KL_mbx_rx.sv",
         "dst_ok = (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_MAC_C\n"
         "                && dst_mac_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})\n"
-        "               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_mac_known_w && dst_mac_r == own_mac_w);",
+        "               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w);",
         "dst_ok = MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C;",
         0, "Q2 to another destination MAC, it (adp)"),
     Arm("rx-multicast-dst-ignored", "KL_mbx_rx.sv",
@@ -261,7 +261,7 @@ ARMS = (
         0, "Q3 under another control EtherType, it (adp)"),
     # 3. own unicast is the arrival interface's MAC, never any unicast
     Arm("rx-own-any-unicast", "KL_mbx_rx.sv",
-        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_mac_known_w && dst_mac_r == own_mac_w)",
+        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w)",
         "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && !dst_mac_r[40])",
         0, "Q2 to another destination MAC, it (aecp, command)"),
     Arm("rx-own-mac-of-interface-0", "KL_mbx_rx.sv",
@@ -271,8 +271,8 @@ ARMS = (
         "        own_mac_w",
         0, "Q8 another interface's own MAC, or one on an index with no interface, reaches no ring"),
     Arm("rx-own-mac-low-word-only", "KL_mbx_rx.sv",
-        "&& own_mac_known_w && dst_mac_r == own_mac_w)",
-        "&& own_mac_known_w && dst_mac_r[31:0] == own_mac_w[31:0])",
+        "&& frame_if_in_range_w && dst_mac_r == own_mac_w)",
+        "&& frame_if_in_range_w && dst_mac_r[31:0] == own_mac_w[31:0])",
         0, "Q8 a MAC differing from OWN_MAC in MAC[47:32] only"),
     Arm("top-own-mac-halves-swapped", "KL_mbx.sv", "own_mac_w[48*i +: 48] = {own_mac_hi_r[i], own_mac_lo_r[i]};",
         "own_mac_w[48*i +: 48] = {own_mac_lo_r[i][15:0], own_mac_lo_r[i][31:16], own_mac_hi_r[i]};", 0,
@@ -364,13 +364,13 @@ ARMS += (
            "Q11 a PROBE to this interface's own MAC: no RX record"),
     *_both("rx-own-unicast-never-counted", "KL_mbx_rx.sv",
            "unmatched_control_r <= control_ethertype_w && !tuple_hit_w;",
-           "unmatched_control_r <= control_ethertype_w && !tuple_hit_w && !(own_mac_known_w && dst_mac_r =="
+           "unmatched_control_r <= control_ethertype_w && !tuple_hit_w && !(frame_if_in_range_w && dst_mac_r =="
            " own_mac_w);",
            "Q11 a PROBE to this interface's own MAC: FILTER_MISMATCH counts it once"),
     # a DEFEND to a foreign unicast is rejected: the DEFEND tuple takes any unicast
     *_both("rx-defend-any-unicast", "KL_mbx_rx.sv",
-           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_mac_known_w && dst_mac_r == own_mac_w)",
-           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && ((own_mac_known_w && dst_mac_r == own_mac_w)\n"
+           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w)",
+           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && ((frame_if_in_range_w && dst_mac_r == own_mac_w)\n"
            "                   || (MBX_TUPLE_MSG_MASK_TBL_C[j] != 32'hFFFF && !dst_mac_r[40])))",
            "Q11 a DEFEND to a unicast MAC no interface owns: no RX record"),
     # a frame that ends at byte 14, before its message type, is still decided:

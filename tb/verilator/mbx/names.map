@@ -26,7 +26,7 @@ b13_r         ethertype_lo_r
 sub_r         subtype_r
 msg_r         msg_type_r
 if_r          frame_if_r
-own_if_w      own_mac_known_w
+own_if_w      frame_if_in_range_w
 eqown_r       own_so_far_r
 eqzero_r      zero_so_far_r
 

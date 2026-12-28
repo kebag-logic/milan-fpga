@@ -67,7 +67,7 @@ module KL_mbx_rx
   output logic [MBX_N_CH_C*16-1:0]          rate_drop_cnt_o,  //! RATE_DROP per channel, saturating
   output logic [MBX_N_CH_C*16-1:0]          rx_pass_cnt_o,    //! RX_PASS per channel, modulo 2^16
   output logic [15:0]                       mismatch_cnt_o,   //! FILTER_MISMATCH, saturating
-  output logic                              err_p_o           //! one-cycle pulse: RX_DROP, RATE_DROP or FILTER_MISMATCH moved
+  output logic                              err_p_o           //! one-cycle pulse: a drop or a mismatch, also when its counter is full
 );
 
   localparam int unsigned TERMS_C         = MBX_N_CH_C * MBX_MAX_TERMS_C;  //! accept terms, flattened
@@ -156,14 +156,14 @@ module KL_mbx_rx
 
   // ---- the own MAC of the interface that the frame came from; an index without an interface has none ----
   logic [47:0] own_mac_w;
-  logic        own_mac_known_w;
+  logic        frame_if_in_range_w;  //! frame_if_r is the index of an interface
   always_comb begin : own_mac
-    own_mac_w       = '0;
-    own_mac_known_w = 1'b0;
+    own_mac_w           = '0;
+    frame_if_in_range_w = 1'b0;
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
       if (int'(frame_if_r) == i) begin
-        own_mac_w       = own_mac_i[48*i +: 48];
-        own_mac_known_w = 1'b1;
+        own_mac_w           = own_mac_i[48*i +: 48];
+        frame_if_in_range_w = 1'b1;
       end
     end
   end : own_mac
@@ -346,7 +346,7 @@ module KL_mbx_rx
       logic dst_ok;
       dst_ok = (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_MAC_C
                 && dst_mac_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})
-               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_mac_known_w && dst_mac_r == own_mac_w);
+               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w);
       if (MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j]))
         control_ethertype_w = 1'b1;
       if (!tuple_hit_w && dst_ok && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j])
@@ -470,9 +470,9 @@ module KL_mbx_rx
   logic token_now_w;            //! the frame's channel has a token, or gets one this cycle
   logic commit_w;               //! the frame's record is complete and goes to the core
   logic hold_w;                 //! the frame's record is complete and waits for a token
-  logic count_rx_drop_w;        //! RX_DROP moves this cycle
-  logic count_rate_drop_w;      //! RATE_DROP moves this cycle
-  logic count_mismatch_w;       //! FILTER_MISMATCH moves this cycle
+  logic count_rx_drop_w;        //! the frame counts in RX_DROP, which stops at FFFF
+  logic count_rate_drop_w;      //! the frame counts in RATE_DROP, which stops at FFFF
+  logic count_mismatch_w;       //! the frame counts in FILTER_MISMATCH, which stops at FFFF
   logic refill_w [MBX_N_CH_C];  //! this tick ends channel c's refill period
   assign take_verdict_w = (st_r == FIN_S) && (q_cnt_r == 3'd0) && channel_decided_r;
   assign does_not_fit_w = overflow_r || oversize_r || (32'(frame_bytes_r) > MBX_CH_MAX_FRAME_BYTES_TBL_C[channel_r]);
