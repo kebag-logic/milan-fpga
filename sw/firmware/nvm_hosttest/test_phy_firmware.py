@@ -8,6 +8,9 @@ boot and the persistence-disabled one must publish the peer's link at least
 every 250 ms while the console idles, and a boot that failed the CSR identity
 check must not touch the MDIO pins at all.
 """
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -31,6 +34,8 @@ IDLE_MS = 1000
 PUBLICATION_MS = 250
 #: the peer's 1000BASE-T full duplex, as phy_resolved_status() encodes it
 GIGABIT_FULL = 13
+#: builds and runs at once: the CPUs this process may use
+JOBS = len(os.sched_getaffinity(0))
 PHY_RE = re.compile(r"HOST phy at=(\w+) transfers=(\d+) publishes=(\d+) status=(\d+)")
 
 #: the defects the boot-path arms must catch, each planted into a copy, and
@@ -269,20 +274,27 @@ def phy_csr(work: Path) -> None:
         '#define CSR_MILAN_MAC_PHY_MDIO_W_ADDR 1\n')
 
 
-def boot_path_findings(cfg: Path, work: Path, source: str) -> list[str]:
+def boot(shape: nvm.Bench, work: Path, text: str) -> str:
+    """Compile `text` with the PHY peer for `shape`'s constants, boot it, idle the console; its transcript."""
+    phy_csr(work)
+    header = (shape.work / "generated/soc.h").read_text()
+    binary = nvm.compile_bench(work, text, header, ("-DNVM_HOST_PHY",))
+    return nvm.run(replace(shape, binary=binary, work=work), "--boot", "--uart", "milan_status",
+                   "--idle-ms", str(IDLE_MS))[0]
+
+
+def boot_path_findings(shape: nvm.Bench, work: Path, source: str) -> list[str]:
     """Boot each path, idle the console, and grade the link-status CSR."""
     findings = []
-    for label, plant, reached, published in BOOT_PATHS:
-        text = source
-        if plant:
-            if source.count(plant[0]) != 1:
-                raise RuntimeError("PHY boot-path anchor changed: " + label)
-            text = source.replace(*plant)
-        bench_dir = work / label.replace(" ", "-")
-        phy_csr(bench_dir)
-        bench = nvm.make_bench(cfg, bench_dir, text, ("-DNVM_HOST_PHY",))
-        raw, _, _ = nvm.run(bench, "--boot", "--uart", "milan_status",
-                            "--idle-ms", str(IDLE_MS))
+    texts = []
+    for label, plant, _, _ in BOOT_PATHS:
+        if plant and source.count(plant[0]) != 1:
+            raise RuntimeError("PHY boot-path anchor changed: " + label)
+        texts.append(source.replace(*plant) if plant else source)
+    with ThreadPoolExecutor(JOBS) as pool:
+        raws = list(pool.map(lambda path, text: boot(shape, work / path[0].replace(" ", "-"), text),
+                             BOOT_PATHS, texts))
+    for (label, _, reached, published), raw in zip(BOOT_PATHS, raws, strict=True):
         if reached not in raw:
             raise RuntimeError("PHY boot-path precondition was not reached: " + label)
         phy = {at: tuple(int(v) for v in rest) for at, *rest in PHY_RE.findall(raw)}
@@ -302,14 +314,14 @@ def boot_path_findings(cfg: Path, work: Path, source: str) -> list[str]:
     return findings
 
 
-def boot_path_self_test(cfg: Path, work: Path, source: str) -> list[str]:
+def boot_path_self_test(shape: nvm.Bench, work: Path, source: str) -> list[str]:
     """Each planted boot-path defect must be caught by its named finding."""
     findings = []
     for name, (old, new, words) in BOOT_MUTANTS.items():
         if source.count(old) != 1:
             findings.append(f"PHY boot-path mutant {name}: the plant no longer matches the firmware")
             continue
-        got = boot_path_findings(cfg, work / name, source.replace(old, new))
+        got = boot_path_findings(shape, work / name, source.replace(old, new))
         named = [item for item in got if item.startswith(words)]
         if named:
             print(f"PHY_BOOT_MUTANT {name}: caught by {named[0]}")
@@ -318,17 +330,25 @@ def boot_path_self_test(cfg: Path, work: Path, source: str) -> list[str]:
     return findings
 
 
+def drive(work: Path, text: str) -> subprocess.CompletedProcess:
+    """Compile the PHY driver with the firmware `text` in `work`, a folder of its own, and run it."""
+    phy_csr(work)
+    (work / "milan_baremetal.c").write_text(text)
+    subprocess.run(["gcc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-format",
+                    "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                    f"-I{work}", f"-I{work.parent}", f"-I{nvm.STUBS}",
+                    str(Path(__file__).with_name("phy_host.c")), "-o", str(work / "phy")],
+                   check=True, timeout=120)
+    return subprocess.run([str(work / "phy")], capture_output=True, text=True, timeout=120)
+
+
 def main() -> None:
     """Compile the product translation with a pin-level peer and unchanged policy."""
     source = nvm.FIRMWARE.read_text()
     with tempfile.TemporaryDirectory(prefix="milan-phy-") as temporary:
         work = Path(temporary)
-        nvm.make_bench(nvm.ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml", work, source)
-        phy_csr(work)
-        driver = Path(__file__).with_name("phy_host.c")
-        command = ["gcc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-format",
-                   "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                   f"-I{work}", f"-I{nvm.STUBS}", str(driver), "-o", str(work / "phy")]
+        shape = nvm.make_bench(nvm.ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml", work, source)
+        texts = {}
         for mutant in ("none", "no-publish", "defer-recovery", "late-sample", "ack-ignored",
                        *ADVERTISEMENT_MUTANTS):
             text = nvm.FENCE_RE.sub("(void)0;", source)
@@ -363,9 +383,10 @@ def main() -> None:
                 if text.count(anchor) != 1:
                     raise RuntimeError("recovery mutation anchor is not unique")
                 text = text.replace(anchor, "")
-            (work / "milan_baremetal.c").write_text(text)
-            subprocess.run(command, check=True, timeout=120)
-            result = subprocess.run([str(work / "phy")], capture_output=True, text=True, timeout=120)
+            texts[mutant] = text
+        with ThreadPoolExecutor(JOBS) as pool:
+            results = list(pool.map(lambda mutant: drive(work / mutant, texts[mutant]), texts))
+        for mutant, result in zip(texts, results, strict=True):
             if mutant == "none":
                 if result.returncode or "PHY_OK" not in result.stdout:
                     raise RuntimeError(result.stdout + result.stderr)
@@ -381,11 +402,10 @@ def main() -> None:
                 if result.returncode == 0 or f"Assertion `{expected}' failed" not in result.stderr:
                     raise RuntimeError(mutant + " escaped its named assertion " + expected)
                 print("PHY_MUTANT " + mutant + ": caught by " + expected)
-        cfg = nvm.ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
-        findings = boot_path_findings(cfg, work / "boot", source)
+        findings = boot_path_findings(shape, work / "boot", source)
         if findings:
             raise RuntimeError("; ".join(findings))
-        findings = boot_path_self_test(cfg, work / "boot-mutants", source)
+        findings = boot_path_self_test(shape, work / "boot-mutants", source)
         if findings:
             raise RuntimeError("; ".join(findings))
         print("PHY_BOOT_OK: every boot path past the identity check publishes the link")

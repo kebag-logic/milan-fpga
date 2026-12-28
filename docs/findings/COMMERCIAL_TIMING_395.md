@@ -140,10 +140,6 @@ The [internal review](https://github.com/kebag-logic/milan-fpga/pull/605#issueco
 measured the intended bound on the read-only checkpoint.
 Its receipts are `v2-probe-results.txt` and `v3-crossings-results.txt`.
 Round 2 repeats its reset-based probe across all four directions.
-The round-2 author packet at `fa9b0b5373abcb31b2ca6b20c3616b069d8672c4`
-retains both under `review-evidence/395-r1/author-r2`:
-[`crossings.tcl`](https://github.com/kebag-logic/milan-fpga/blob/fa9b0b5373abcb31b2ca6b20c3616b069d8672c4/review-evidence/395-r1/author-r2/crossings.tcl)
-and [`reports/crossings-results.txt`](https://github.com/kebag-logic/milan-fpga/blob/fa9b0b5373abcb31b2ca6b20c3616b069d8672c4/review-evidence/395-r1/author-r2/reports/crossings-results.txt).
 The probe clears timing constraints only in memory.
 It recreates the 200 MHz and Ethernet primary clocks.
 Generated sys/milan clocks propagate from the existing clock primitives.
