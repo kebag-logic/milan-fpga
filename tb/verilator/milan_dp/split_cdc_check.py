@@ -36,6 +36,8 @@ primitive's next rising edge. So these are refused, by name:
 
   - a flop on the falling edge;
   - a sink that reads a clock as data;
+  - a loop of combinational cells, which can oscillate. A cell counts as a
+    whole, so two words that feed each other's other bits are refused too;
   - every cell that is not in FLOPS, COMBINATIONAL or the two primitives. A
     latch, a flop with an asynchronous set, reset or load, a memory, and a
     module that ``flatten`` left in place are such cells. A memory can be
@@ -67,6 +69,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -99,6 +102,8 @@ COMBINATIONAL = {
 #: taken by the flop HELD_FLOP through a $mux whose select is GATE
 HELD_FLOP = "fw_r"
 GATE = ("u_fw_req", "dest_pulse")
+#: the attribute Yosys gives every cell of a combinational loop
+LOOP = "in_a_loop"
 
 
 def held_bus(port: str) -> bool:
@@ -106,18 +111,20 @@ def held_bus(port: str) -> bool:
     return port.startswith("m_fw_") and port != "m_fw_send_i"
 
 
-def netlist(cdc: Path, win: Path, work: Path) -> dict:
+def lowered(*sources: Path) -> str:
+    """These sources as Verilog."""
+    return subprocess.run(["sv2v", *map(str, sources)], capture_output=True, text=True, check=True).stdout
+
+
+def netlist(top: str, lib: str, work: Path) -> dict:
     """KL_mbx_cdc's flattened netlist, the primitives kept as cells."""
-    top = subprocess.run(["sv2v", str(PKG), str(win), str(cdc)], capture_output=True, text=True, check=True).stdout
-    lib = subprocess.run(["sv2v", *map(str, PRIMS)], capture_output=True, text=True, check=True).stdout
     (work / "top.v").write_text(top)
     (work / "lib.v").write_text(lib)
-    subprocess.run(["yosys", "-q", "-p", f"read_verilog -lib {work / 'lib.v'}; read_verilog {work / 'top.v'}; "
+    subprocess.run(["yosys", "-q", "-p", "read_verilog -lib lib.v; read_verilog top.v; "
                     f"hierarchy -check -top {TOP}; proc; flatten -noscopeinfo; opt_clean; "
-                    f"write_json {work / 'net.json'}"],
-                   check=True, capture_output=True, text=True)
-    modules = json.loads((work / "net.json").read_text())["modules"]
-    return modules
+                    f"scc -set_attr {LOOP} 1; write_json net.json"],
+                   cwd=work, check=True, capture_output=True, text=True)
+    return json.loads((work / "net.json").read_text())["modules"][TOP]
 
 
 class Netlist:
@@ -182,27 +189,46 @@ class Netlist:
         if self.domain_of(src) is not None:
             return frozenset({(src, taken)})
         # every output bit of a cell reads all its inputs, so one answer holds for the whole cell
-        key = (src[0], taken)
-        if key not in self.memo:
-            self.memo[key] = frozenset()      # a loop of combinational cells ends here
-            cell = self.mod["cells"][src[0]]
-            dirs = cell.get("port_directions", {})
+        start = (src[0], taken)
+        if start not in self.memo:
+            self.memo[start] = self.behind(start)
+        return self.memo[start]
+
+    def behind(self, start: tuple[str, bool]) -> frozenset:
+        """Every source behind one cell. Two cells may read each other's other bits, so the walk
+        lists the cells it has met and returns when all are read: no part of an answer is kept."""
+        found, met, todo = set(), {start}, [start]
+        while todo:
+            name, taken = todo.pop()
+            cell = self.mod["cells"][name]
             gate = self.gated(cell)
-            self.memo[key] = frozenset().union(*(self.sources(b, taken or (gate and p == "B"))
-                                                 for p, bits in cell["connections"].items()
-                                                 if dirs.get(p) != "output" for b in bits))
-        return self.memo[key]
+            for port, bits in cell["connections"].items():
+                if cell.get("port_directions", {}).get(port) == "output":
+                    continue
+                for src in {self.driver[b] for b in bits if b in self.driver}:
+                    step = (src[0], taken or (gate and port == "B"))
+                    if self.domain_of(src) is not None:
+                        found.add((src, step[1]))
+                    elif step not in met:
+                        met.add(step)
+                        todo.append(step)
+        return frozenset(found)
+
+    def cell_name(self, cell: str) -> str:
+        """A cell by the signal it drives, or by its own name, and its type."""
+        c = self.mod["cells"][cell]
+        driven = {a for p, bits in c["connections"].items() if c.get("port_directions", {}).get(p) == "output"
+                  for b in bits for a in self.aliases.get(b, ()) if "$" not in a}
+        return f"{f'the cell driving {min(driven)}' if driven else cell} ({c['type']})"
 
     def unread_cells(self) -> list[str]:
-        """Every cell this check cannot judge, by the signal it drives, or by its own name, and its type."""
-        out = []
-        for n, c in self.mod["cells"].items():
-            if c["type"] in FLOPS | COMBINATIONAL | set(PRIM_CLOCKS):
-                continue
-            driven = {a for p, bits in c["connections"].items() if c.get("port_directions", {}).get(p) == "output"
-                      for b in bits for a in self.aliases.get(b, ()) if "$" not in a}
-            out.append(f"{f'the cell driving {min(driven)}' if driven else n} ({c['type']})")
-        return sorted(out)
+        """Every cell this check cannot judge."""
+        known = FLOPS | COMBINATIONAL | set(PRIM_CLOCKS)
+        return sorted(self.cell_name(n) for n, c in self.mod["cells"].items() if c["type"] not in known)
+
+    def loop_cells(self) -> list[str]:
+        """Every cell of a combinational loop."""
+        return sorted(self.cell_name(n) for n, c in self.mod["cells"].items() if LOOP in c["attributes"])
 
     def flop_name(self, cell: str) -> str:
         """A flop by a name of its Q net that is not a port's, else as the flop driving that port,
@@ -252,8 +278,9 @@ class Netlist:
 def findings(mod: dict) -> tuple[int, list[str]]:
     """(sinks checked, every crossing without a primitive and every signal that may change between two edges)."""
     net = Netlist(mod)
+    out = [f"a cell this check cannot judge: {cell}" for cell in net.unread_cells()]
+    out += [f"a combinational loop: {cell}" for cell in net.loop_cells()]
     sinks, clock_sinks = net.sinks()
-    out = []
     for label, dom, bits, held in sinks:
         bad, untaken, clocks = defaultdict(set), set(), set()
         for b in bits:
@@ -285,22 +312,20 @@ def findings(mod: dict) -> tuple[int, list[str]]:
                        f"{net.label_of(src) if src else 'a constant'}")
         if not rising:
             out.append(f"a flop on the falling edge: {label}")
-    out += [f"a cell this check cannot judge: {cell}" for cell in net.unread_cells()]
     return len(sinks) + len(clock_sinks), out
 
 
-def redefined(modules: dict) -> list[str]:
+def redefined(top: str) -> list[str]:
     """Every primitive the crossing's own sources define again: such a cell is not the primitive."""
-    return [f"a primitive defined again: {p}" for p in PRIM_CLOCKS
-            if p in modules and "blackbox" not in modules[p]["attributes"]]
+    return [f"a primitive defined again: {p}" for p in PRIM_CLOCKS if re.search(rf"\bmodule\s+{p}\b", top)]
 
 
 def run(cdc: Path = CDC, win: Path = WIN) -> tuple[int, list[str]]:
     """(sinks checked, findings) of KL_mbx_cdc built from these two sources."""
     with tempfile.TemporaryDirectory(prefix="split-cdc-") as tmp:
-        modules = netlist(cdc, win, Path(tmp))
-    count, out = findings(modules[TOP])
-    return count, redefined(modules) + out
+        top = lowered(PKG, win, cdc)
+        again = redefined(top)
+        return (0, again) if again else findings(netlist(top, lowered(*PRIMS), Path(tmp)))
 
 
 TAKE = "    else if (fw_take_p_w) fw_r <= fw_bus_w;"
@@ -393,10 +418,28 @@ PLANTS = (
      end_w_from("logic ram_r [16]; assign end_w = ram_r[m_ctr_word_i[3:0]];\n"
                 "  always_ff @(posedge sys_clk_i) if (m_ctr_req_i) ram_r[m_ctr_index_i[3:0]] <= m_edit_req_i;"),
      ("a cell this check cannot judge: the cell driving end_w ($memrd",)),
+    ("the settings request in a combinational loop", CDC, REQUEST,
+     end_w_from("assign end_w = m_fw_send_i & ~end_w;"),
+     ("a combinational loop: the cell driving end_w ($",)),
+    ("a raw crossing through two words that feed each other's other bits", CDC,
+     """  assign fw_req_p_w = m_fw_send_i & ~fw_send_q_r;
+  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),
+                      .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_pulse(fw_take_p_w));
+  cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w),
+""",
+     """  logic [1:0] a_w, b_w;
+  assign a_w = {b_w[0], d_link_up_i} & {2{d_gptp_domain_i[0]}};
+  assign b_w = ~a_w;
+  assign fw_req_p_w = m_fw_send_i & ~fw_send_q_r & ~b_w[0];
+  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),
+                      .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_pulse(fw_take_p_w));
+  cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w & ~a_w[1]),
+""",
+     ("a crossing without a primitive: u_fw_req.src_pulse (sys) reads d_gptp_domain_i, d_link_up_i (dp)",)),
     ("a cdc_pulse of the crossing's own, a bare wire", CDC, "\nendmodule\n",
      """
 endmodule
-(* keep_hierarchy = "yes" *)
+(* blackbox = 0, keep_hierarchy = "yes" *)
 module cdc_pulse (input wire src_clk, src_rst_n, src_pulse, dest_clk, dest_rst_n, output wire dest_pulse);
   assign dest_pulse = src_pulse;
 endmodule
