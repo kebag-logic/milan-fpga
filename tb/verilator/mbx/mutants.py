@@ -418,8 +418,8 @@ ARMS += (
            "assign bound_hit_w = entry_match_r[0] && entry_live_w[0];",
            "Q12 the last entry passes its talker"),
     *_both("rx-bound-entry-write-lands-in-entry-0", "KL_mbx_rx.sv",
-           "assign eid_write_addr_w = EID_ADDR_W_C'(2 * int'(host_entry_w) + int'(host_eid_hi_w));",
-           "assign eid_write_addr_w = EID_ADDR_W_C'(int'(host_eid_hi_w));",
+           "assign eid_write_addr_w = EID_ADDR_W_C'(2 * int'(host_entry_w) + int'(host_reg_is_eid_hi_w));",
+           "assign eid_write_addr_w = EID_ADDR_W_C'(int'(host_reg_is_eid_hi_w));",
            "R1 each bound-talker entry keeps"),
     *_both("top-bound-entry-decoded-as-0", "KL_mbx.sv", "    bnd_entry_w = 5'(entry);", "    bnd_entry_w = '0;",
            "R1 each bound-talker entry keeps"),
@@ -507,12 +507,12 @@ ARMS += (
     # the copier: owed by BOUND_EN set and by a word written while it is, giving
     # way to the host's reads, starting over on a rewrite, reaching every entry
     *_both("rx-bound-copy-not-owed-on-enable", "KL_mbx_rx.sv",
-           "(host_eid_word_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
-           "(host_eid_word_w && bound_en_r[host_entry_w])",
+           "(host_reg_is_eid_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "(host_reg_is_eid_w && bound_en_r[host_entry_w])",
            "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
     *_both("rx-bound-copy-not-owed-on-rewrite", "KL_mbx_rx.sv",
-           "(host_eid_word_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
-           "(!host_eid_word_w && bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "(host_reg_is_eid_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "(!host_reg_is_eid_w && bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
            "Q16 the new talker passes"),
     *_both("rx-bound-copy-ignores-the-host", "KL_mbx_rx.sv",
            "assign copy_step_w = copy_busy_r && !bnd_req_i && !host_read_r;",
@@ -716,7 +716,7 @@ ARMS += (
            "Q20 the entry copied meanwhile passes its talker"),
     # the read-back memory read at the request, a cycle before the read multiplexer samples it
     Arm("rx-bound-read-back-at-the-request", "KL_mbx_rx.sv",
-        "assign eid_read_addr_w  = host_read_r ? EID_ADDR_W_C'(2 * int'(host_read_entry_r) + int'(host_read_hi_r))",
+        "assign eid_read_addr_w  = host_read_r ? EID_ADDR_W_C'(2 * int'(host_read_entry_r) + int'(host_read_was_hi_r))",
         "assign eid_read_addr_w  = bnd_req_i ? eid_write_addr_w",
         0, "R1 each bound-talker entry keeps BOUND_EID's every bit"),
     # the head published at the commit, a cycle before its last header word reaches the ring

@@ -10,7 +10,8 @@ bucket refused, nor another channel's. A held record's ingress allowance is one 
 start) and its commit must come within that allowance. A channel holding a record commits it first, after its hold. A
 held-record commit on a channel holding none, a second hold on a channel holding one, a commit outside the allowance, a
 commit stamped at or before its hold and any other commit on the channel while it holds one (a later frame overtaking
-it) are refused; a held record never committed by the run's end was not served. Other channels commit as they do. """
+it) are refused; a held record never committed by the run's end was not served. Other channels commit as they do.
+"""
 from __future__ import annotations
 
 import answers

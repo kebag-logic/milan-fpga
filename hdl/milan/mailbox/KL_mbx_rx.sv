@@ -140,15 +140,15 @@ module KL_mbx_rx
   logic [1:0]              q_wr_r;
   logic [2:0]              q_cnt_r;
 
-  logic [15:0]             head_r           [MBX_N_CH_C];  //! words committed: the head the core is given
-  logic [15:0]             write_head_r     [MBX_N_CH_C];  //! head_r, plus the held record's words while one is held
-  logic                    held_r           [MBX_N_CH_C];  //! a record waits past head_r for the next refill
-  logic [15:0]             head_published_r [MBX_N_CH_C];  //! head_r a cycle later: the head the core sees
-  logic [15:0]             rx_drop_r        [MBX_N_CH_C];
-  logic [15:0]             rate_drop_r      [MBX_N_CH_C];
-  logic [15:0]             pass_r           [MBX_N_CH_C];
-  logic [7:0]              tokens_r         [MBX_N_CH_C];
-  logic [15:0]             refill_ms_r      [MBX_N_CH_C];
+  logic [15:0]             head_r            [MBX_N_CH_C];  //! words committed: the head the core is given
+  logic [15:0]             write_head_r      [MBX_N_CH_C];  //! head_r, plus the held record's words while one is held
+  logic                    held_r            [MBX_N_CH_C];  //! a record waits past head_r for the next refill
+  logic [15:0]             head_published_r  [MBX_N_CH_C];  //! head_r a cycle later: the head the core sees
+  logic [15:0]             rx_drop_r         [MBX_N_CH_C];
+  logic [15:0]             rate_drop_r       [MBX_N_CH_C];
+  logic [15:0]             pass_r            [MBX_N_CH_C];
+  logic [7:0]              tokens_r          [MBX_N_CH_C];
+  logic [15:0]             since_refill_ms_r [MBX_N_CH_C];  //! milliseconds since the channel's last refill
 
   logic byte_taken_w;
   assign rx_ready_o   = (st_r == RECV_S) && (q_cnt_r < 3'(QUEUE_DEPTH_C));
@@ -180,15 +180,15 @@ module KL_mbx_rx
   logic [BOUND_PER_IF_C-1:0]  entry_match_r;     //! the interface's entry e: live since identity byte 0, equal so far
 
   // what the host addresses
-  logic [ENTRY_IDX_W_C-1:0] host_entry_w;      //! its entry
-  logic                     host_eid_hi_w;     //! it is BOUND_EID_HI
-  logic                     host_eid_word_w;   //! it is a BOUND_EID word
-  logic                     host_owes_copy_w;  //! this write makes a copy due: BOUND_EN set, or a word while enabled
-  assign host_entry_w     = ENTRY_IDX_W_C'(int'(bnd_if_i) * int'(BOUND_PER_IF_C) + int'(bnd_entry_i));
-  assign host_eid_hi_w    = (bnd_reg_i == 2'd1);
-  assign host_eid_word_w  = (bnd_reg_i != 2'd2);
-  assign host_owes_copy_w = bnd_we_i
-                            && (host_eid_word_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C]);
+  logic [ENTRY_IDX_W_C-1:0] host_entry_w;          //! its entry
+  logic                     host_reg_is_eid_hi_w;  //! it is BOUND_EID_HI
+  logic                     host_reg_is_eid_w;     //! it is a BOUND_EID word
+  logic                     host_owes_copy_w;      //! this write owes a copy: BOUND_EN set, or a word while enabled
+  assign host_entry_w         = ENTRY_IDX_W_C'(int'(bnd_if_i) * int'(BOUND_PER_IF_C) + int'(bnd_entry_i));
+  assign host_reg_is_eid_hi_w = (bnd_reg_i == 2'd1);
+  assign host_reg_is_eid_w    = (bnd_reg_i != 2'd2);
+  assign host_owes_copy_w     = bnd_we_i
+                                && (host_reg_is_eid_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C]);
 
   logic       identity_taken_w;  //! identity byte identity_idx_w of the frame is taken this cycle
   logic [2:0] identity_idx_w;    //! the identity byte frame_bytes_r is, when it is one
@@ -197,19 +197,19 @@ module KL_mbx_rx
   assign identity_taken_w = byte_taken_w && (32'(frame_bytes_r) - BOUND_OFFSET_C < 32'd8);
 
   // A read gives KL_mbx the word one cycle after the request (#870). The host has it with the ACK, one cycle later.
-  logic                     host_read_r;        //! the host read a table register last cycle: the memory's port is its
-  logic [ENTRY_IDX_W_C-1:0] host_read_entry_r;  //! that register's entry
-  logic                     host_read_hi_r;     //! it is BOUND_EID_HI
+  logic                     host_read_r;         //! the host read a table register last cycle: the memory's port is its
+  logic [ENTRY_IDX_W_C-1:0] host_read_entry_r;   //! that register's entry
+  logic                     host_read_was_hi_r;  //! it is BOUND_EID_HI
   always_ff @(posedge clk_i) begin : host_read
     if (!rst_n) begin
-      host_read_r       <= 1'b0;
-      host_read_entry_r <= '0;
-      host_read_hi_r    <= 1'b0;
+      host_read_r        <= 1'b0;
+      host_read_entry_r  <= '0;
+      host_read_was_hi_r <= 1'b0;
     end else begin
       host_read_r <= bnd_req_i && !bnd_we_i;
       if (bnd_req_i && !bnd_we_i) begin
-        host_read_entry_r <= host_entry_w;
-        host_read_hi_r    <= host_eid_hi_w;
+        host_read_entry_r  <= host_entry_w;
+        host_read_was_hi_r <= host_reg_is_eid_hi_w;
       end
     end
   end : host_read
@@ -223,11 +223,11 @@ module KL_mbx_rx
   logic [EID_ADDR_W_C-1:0]  eid_read_addr_w;   //! the word read, for the host (asked last cycle) or for the copier
   logic [31:0]              eid_word_w;
   logic                     eid_word_written_w;  //! the word read was written since the reset
-  assign eid_write_addr_w = EID_ADDR_W_C'(2 * int'(host_entry_w) + int'(host_eid_hi_w));
-  assign eid_read_addr_w  = host_read_r ? EID_ADDR_W_C'(2 * int'(host_read_entry_r) + int'(host_read_hi_r))
+  assign eid_write_addr_w = EID_ADDR_W_C'(2 * int'(host_entry_w) + int'(host_reg_is_eid_hi_w));
+  assign eid_read_addr_w  = host_read_r ? EID_ADDR_W_C'(2 * int'(host_read_entry_r) + int'(host_read_was_hi_r))
                                         : EID_ADDR_W_C'(2 * int'(copy_entry_r) + int'(copy_byte_r[2]));
   always_ff @(posedge clk_i) begin : rb_write
-    if (bnd_we_i && host_eid_word_w) eid_mem_r[eid_write_addr_w] <= bnd_wdata_i;
+    if (bnd_we_i && host_reg_is_eid_w) eid_mem_r[eid_write_addr_w] <= bnd_wdata_i;
   end : rb_write
   assign eid_word_w = eid_mem_r[eid_read_addr_w];
   always_comb begin : rb_valid
@@ -424,13 +424,13 @@ module KL_mbx_rx
   logic [31:0]              ring_data_w;  //! the word
   always_comb begin : ring_write
     ring_we_w = (drain_w && to_open_channel_r && !overflow_r && !oversize_r && drain_fits_w)
-            || st_r == HDR0_S || st_r == HDR1_S;
+                || st_r == HDR0_S || st_r == HDR1_S;
     unique case (st_r)
       HDR0_S: begin
         ring_addr_w = MBX_RING_AW_C'(write_head_r[channel_r] & (ring_words_w - 16'd1));
         ring_data_w = (32'(frame_bytes_r) << MBX_RXREC_W0_LEN_LSB_C)
-                | (32'(frame_if_r) << MBX_RXREC_W0_IF_LSB_C)
-                | (32'(MBX_RX_KIND_C) << MBX_RXREC_W0_KIND_LSB_C);
+                      | (32'(frame_if_r) << MBX_RXREC_W0_IF_LSB_C)
+                      | (32'(MBX_RX_KIND_C) << MBX_RXREC_W0_KIND_LSB_C);
       end
       HDR1_S: begin
         ring_addr_w = MBX_RING_AW_C'((write_head_r[channel_r] + 16'd1) & (ring_words_w - 16'd1));
@@ -617,7 +617,7 @@ module KL_mbx_rx
   logic        commit_held_w [MBX_N_CH_C];  //! channel c's held record is committed this cycle
   always_comb begin : refills
     for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-      refill_w[c] = ms_tick_p_i && (32'(refill_ms_r[c]) + 32'd1 >= MBX_CH_RATE_REFILL_MS_TBL_C[c]);
+      refill_w[c] = ms_tick_p_i && (32'(since_refill_ms_r[c]) + 32'd1 >= MBX_CH_RATE_REFILL_MS_TBL_C[c]);
     end
   end : refills
   always_comb begin : buckets
@@ -635,21 +635,21 @@ module KL_mbx_rx
     if (!rst_n) begin
       mismatch_r <= '0;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-        head_r[c]           <= '0;
-        write_head_r[c]     <= '0;
-        held_r[c]           <= 1'b0;
-        head_published_r[c] <= '0;
-        rx_drop_r[c]        <= '0;
-        rate_drop_r[c]      <= '0;
-        pass_r[c]           <= '0;
-        tokens_r[c]         <= 8'(MBX_CH_RATE_BURST_TBL_C[c]);
-        refill_ms_r[c]      <= '0;
+        head_r[c]            <= '0;
+        write_head_r[c]      <= '0;
+        held_r[c]            <= 1'b0;
+        head_published_r[c]  <= '0;
+        rx_drop_r[c]         <= '0;
+        rate_drop_r[c]       <= '0;
+        pass_r[c]            <= '0;
+        tokens_r[c]          <= 8'(MBX_CH_RATE_BURST_TBL_C[c]);
+        since_refill_ms_r[c] <= '0;
       end
     end else begin
       if (count_mismatch_w && mismatch_r != 16'hFFFF) mismatch_r <= mismatch_r + 16'd1;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-        if (refill_w[c]) refill_ms_r[c] <= '0;
-        else if (ms_tick_p_i) refill_ms_r[c] <= refill_ms_r[c] + 16'd1;
+        if (refill_w[c]) since_refill_ms_r[c] <= '0;
+        else if (ms_tick_p_i) since_refill_ms_r[c] <= since_refill_ms_r[c] + 16'd1;
         // one cycle after the commit, when the last header word is in the ring
         head_published_r[c] <= head_r[c];
         if ((commit_w || hold_w) && channel_r == MBX_CH_W_C'(c))
