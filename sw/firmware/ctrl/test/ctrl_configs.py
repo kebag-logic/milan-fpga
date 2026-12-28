@@ -556,8 +556,9 @@ def unlisted_modules(scope: Scope, planted: dict[Path, str] | None = None) -> li
 
 
 def rv32_differs(args: Sequence[str], isas: tuple[str, ...] = ("rv32i",)) -> list[str]:
-    """Each of RV32_CODE_FLAGS that a compile's final arguments do not end with, by name, and what decides instead."""
-    differs = []
+    """Each of RV32_CODE_FLAGS that a compile's final arguments do not end with, by name, and what decides instead;
+    and each response file, which could hold any option and which no builder here uses."""
+    differs = [f"{arg} (a response file, not read here)" for arg in args if arg.startswith("@")]
     for kind, want in zip(RV32_KINDS, RV32_CODE_FLAGS, strict=True):
         last = next((arg for arg in reversed(args) if kind.match(arg)), "no such option")
         if last not in ([f"-march={isa}" for isa in isas] if want.startswith("-march=") else [want]):
@@ -575,8 +576,8 @@ def rv32_compile_reasons(capture: Capture) -> list[str]:
         ours = [s.path for s in inv.sources if s.lang == "c" and Path(s.path).is_relative_to(ROOT.resolve())
                 and tracked(Path(s.path))]
         if "riscv" in inv.tool and ours and (differs := rv32_differs(inv.args, ("rv32i", SPLIT_ISA))):
-            reasons.append(f"{', '.join(sorted(inv.builders)) or 'a builder'} compiled {rel(Path(ours[0]))} for RV32 "
-                           f"without ctrl_build.RV32_CODE_FLAGS' {', '.join(differs)}")
+            reasons.append(f"{', '.join(sorted(inv.builders)) or 'a builder'} compiled {rel(Path(ours[0]))} for RV32, "
+                           f"not with ctrl_build.RV32_CODE_FLAGS: {', '.join(differs)}")
     return reasons
 
 

@@ -149,8 +149,15 @@ def runtime_flag_reasons(text: str | None = None) -> list[str]:
     if ran.returncode or not log:
         raise Refusal(f"{RUNTIME.name} did not run on the recording compiler: {(ran.stdout + ran.stderr)[-400:]}")
     differs = dict.fromkeys(", ".join(rv32_differs(args.splitlines())) for args in log.split("\n\n") if args)
-    return [f"{RUNTIME.relative_to(ROOT)} compiles without ctrl_build.RV32_CODE_FLAGS' {found}; in brackets, what its "
-            "command line ends with instead" for found in differs if found]
+    return [f"{RUNTIME.relative_to(ROOT)} does not compile with ctrl_build.RV32_CODE_FLAGS: {found}; in brackets, what "
+            "its command line has instead" for found in differs if found]
+
+
+#: A builder of one compile, for the controls alone: they plant their flags here and never in the builder judged.
+FIXTURE = """import os, subprocess, sys
+from ctrl_build import RV32_CODE_FLAGS
+subprocess.run([os.environ["MILAN_RV32_CC"], FLAGS, "-c", "a.c", "-o", sys.argv[-1] + ".o"], check=True)
+"""
 
 
 def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str]) -> int:
@@ -218,16 +225,15 @@ def boundary_arms() -> list[tuple[str, bool]]:
 
 
 def flag_arms() -> list[tuple[str, bool]]:
-    """The runtime builder with its shared flags planted away or overridden: each is refused by the builder's name and
-    the option's. Then one recorded compile of a firmware source, as held judges it."""
-    text = RUNTIME.read_text(encoding="utf-8")
-    shared = "*RV32_CODE_FLAGS, *RUNTIME_FLAGS,"
+    """A fixture in the runtime builder's place, its shared flags planted away or overridden: each is refused by the
+    builder's name and the option's. Then one recorded compile of a firmware source, as held judges it."""
 
     def refused(flags: str, *options: str) -> bool:
-        """Whether the builder with these flags in place of its own is refused for exactly these options."""
-        found = runtime_flag_reasons(text.replace(shared, flags))
-        return (text.count(shared) == 1 and len(found) == 1 and found[0].startswith("sw/firmware/ctrl/test/ctrl_image_")
-                and [option for option in RV32_CODE_FLAGS if f" {option} (" in found[0]] == list(options))
+        """Whether a compile with these flags is refused for exactly these options."""
+        found = runtime_flag_reasons(FIXTURE.replace("FLAGS, \"-c\"", f"{flags}, \"-c\""))
+        named = [option for option in ("@extra.rsp", *RV32_CODE_FLAGS) if f" {option} (" in "".join(found)]
+        return (named == list(options) and len(found) == bool(options)
+                and all(reason.startswith("sw/firmware/ctrl/test/ctrl_image_runtime.py ") for reason in found))
 
     def held_refuses(*args: str) -> bool:
         """Whether held names the flags of one RV32 compile of the mailbox driver, by a planted builder."""
@@ -236,21 +242,22 @@ def flag_arms() -> list[tuple[str, bool]]:
         try:
             held(Capture((), (), (inv,), ()), Scope(frozenset({"verilator"})))
         except Refusal as exc:
-            return "planted.py compiled sw/firmware/ctrl/mbx/mbx.c for RV32 without" in str(exc)
+            return "planted.py compiled sw/firmware/ctrl/mbx/mbx.c for RV32, not with" in str(exc)
         return False
 
     split = tuple("-march=rv32im" if flag == "-march=rv32i" else flag for flag in RV32_CODE_FLAGS)
     return [
-        ("the runtime builder without the shared flags is refused by name, for each of them (#723)",
-         refused("*RUNTIME_FLAGS,", *RV32_CODE_FLAGS)),
+        ("a runtime builder with the shared flags passes, and without them is refused for each by name (#723)",
+         refused("*RV32_CODE_FLAGS") and refused("\"-g\"", *RV32_CODE_FLAGS)),
         ("a slice of them that loses the stack protector's is refused",
-         refused("*RV32_CODE_FLAGS[:3], *RV32_CODE_FLAGS[4:], *RUNTIME_FLAGS,", "-fno-stack-protector")),
+         refused("*RV32_CODE_FLAGS[:3], *RV32_CODE_FLAGS[4:]", "-fno-stack-protector")),
         ("a later -O2, -fhosted or -fstack-protector-strong is refused",
-         refused(shared + ' "-O2",', "-Os") and refused(shared + ' "-fhosted",', "-ffreestanding")
-         and refused(shared + ' "-fstack-protector-strong",', "-fno-stack-protector")),
+         refused('*RV32_CODE_FLAGS, "-O2"', "-Os") and refused('*RV32_CODE_FLAGS, "-fhosted"', "-ffreestanding")
+         and refused('*RV32_CODE_FLAGS, "-fstack-protector-strong"', "-fno-stack-protector")),
+        ("a response file, which could hold any of them, is refused by its argument",
+         refused('*RV32_CODE_FLAGS, "@extra.rsp"', "@extra.rsp")),
         ("a private list, in one string, is refused for what it lacks",
-         refused('*"-Wall -march=rv32i -mabi=ilp32 -Os".split(), *RUNTIME_FLAGS,', "-ffreestanding",
-                 "-fno-stack-protector")),
+         refused('*"-Wall -march=rv32i -mabi=ilp32 -Os".split()', "-ffreestanding", "-fno-stack-protector")),
         ("held refuses a recorded compile of the firmware that lost a flag, and neither the shared nor the split ones",
          held_refuses(*RV32_CODE_FLAGS[:3]) and held_refuses(*RV32_CODE_FLAGS, "-O2")
          and not held_refuses(*RV32_CODE_FLAGS) and not held_refuses(*split)),
