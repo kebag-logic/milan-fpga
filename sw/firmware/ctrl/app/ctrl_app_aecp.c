@@ -205,11 +205,14 @@ void ctrl_app_aecp_store_words(const struct nvm_status *s, uint32_t *restore, ui
 	// HELD or OFF; an abandoned change is a loss until reset; a refused record set leaves no image and all pending
 	bool writer = (unsigned)s->phase - NVM_P_IDLE <= NVM_P_VERIFY - NVM_P_IDLE;
 	*dirty = s->dirty != 0 || s->pending != 0;
+	// OWED: a save is open, or one will come: for a change not captured yet, or as the retry of a failed one
+	bool owed = writer && (s->phase != NVM_P_IDLE || s->dirty != 0 || (s->pending != 0 && s->exhausted == 0));
 	*nvm = mbx_place(writer && s->abandoned == 0u ? 1u : 0u, MBX_F_NVM_BACKED_LSB, MBX_F_NVM_BACKED_WIDTH) |
 	       mbx_place(s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_ALARM_LSB, MBX_F_NVM_ALARM_WIDTH) |
 	       mbx_place(*dirty ? 1u : 0u, MBX_F_NVM_DIRTY_LSB, MBX_F_NVM_DIRTY_WIDTH) |
 	       mbx_place(s->stale != 0 || s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_STALE_LSB, MBX_F_NVM_STALE_WIDTH) |
 	       (s->cause == NVM_C_SHAPE ? 1u << MBX_F_NVM_PEND_LSB : 1u << MBX_F_NVM_IMG_VALID_LSB) |
+	       (owed ? 1u << MBX_F_NVM_OWED_LSB : 0u) |
 	       mbx_place((uint32_t)s->last_verdict, MBX_F_NVM_VERDICT_LSB, MBX_F_NVM_VERDICT_WIDTH);
 }
 

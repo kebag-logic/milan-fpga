@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # nvm_backend -- the saved-state backing store, graded on bytes
 
-`make` - exit 0 = PASS. **584 checks at 8x8 and 229 at 1x1, zero failures**, plus ten negative controls that must each go RED. The suite
+`make` - exit 0 = PASS. **599 checks at 8x8 and 244 at 1x1, zero failures**, plus twelve negative controls that must each go RED. The suite
 carries no `-Wno-*` at all, not even `-Wno-fatal`, so any Verilator warning
 stops the build.
 
@@ -25,7 +25,8 @@ of the other.
 - **[The fixture, and what makes it byte-exact](#the-fixture-and-what-makes-it-byte-exact)** -- Two independent implementations of the same image, meeting at a CRC-32 before a clock is driven
 - **[The blank-flash behaviour, and the validity gate](#the-blank-flash-behaviour-and-the-validity-gate)** -- What the module answers before firmware has configured and validated an image
 - **[The starved write](#the-starved-write)** -- A WRITE whose initiator stops feeding it ends with err after T_WSTARVE_MS_P, and only then
-- **[The ten negative controls](#the-ten-negative-controls)** -- The exact defects of review round 3, the one this module could newly commit and six on the starved write, compiled back in one at a time
+- **[What a REBOOT waits for](#what-a-reboot-waits-for)** -- `nvm_owed_o` is up from the ARM to the end of that capture
+- **[The twelve negative controls](#the-twelve-negative-controls)** -- The exact defects of review round 3, the one this module could newly commit, six on the starved write and two on what a REBOOT waits for, compiled back in one at a time
 - **[What this suite does NOT prove](#what-this-suite-does-not-prove)** -- The line between the backend and the firmware writer issue #70 still owes
 
 ## What it drives
@@ -154,7 +155,16 @@ the same value. A bound of 0 would end a live write between two bytes, so the
 module refuses it at elaboration (`g_refuse_wstarve`), and `make lint` requires
 that refusal.
 
-## The ten negative controls
+## What a REBOOT waits for
+
+A REBOOT ends in a reload that reads the flash, so `KL_reboot_ctrl` keeps the
+PHY held while `nvm_owed_o` is up (issue #1210). The harness requires it up
+from an accepted ARM to the end of that capture: through the ATTEST, past both
+deadlines with the writer silent, and past an acknowledgement of another
+capture. It falls at the capture's own acknowledgement, at a RELEASE and at a
+new image, and a refused ARM never raises it.
+
+## The twelve negative controls
 
 Each is compiled from a COPY of the shipping source with one defect planted by
 `mutate.py`, which matches the shipping text exactly and refuses when a pattern
@@ -174,6 +184,8 @@ depends on breaks the build rather than passing vacuously. Each MUST fail;
 | `wstarve_discard` | the bound never runs in `S_WDISCARD` | a discarded WRITE paused past the bound still ends done: the edge sweep sees no err |
 | `wstarve_noreload` | the count reloads only when the pump leaves its waiting states | a byte inside `S_WDISCARD` does not restart the bound, so the discarded pauses end err |
 | `wstarve_late_byte` | on the expiry's clock the expiry wins over the byte offered with it | the handshake transfers that byte and the write ends err without it |
+| `owed_deadline` | `nvm_owed_o` also needs `backed` | a commit past its deadline is still writing, and the reload would meet it |
+| `owed_attest` | `nvm_owed_o` falls at the ATTEST | the flash writes come after the ATTEST |
 
 ## What this suite does NOT prove
 

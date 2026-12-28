@@ -64,6 +64,8 @@ public:
                     response_.push_back((dut.traffic_tx_data >> (8 * i)) & 0xff);
             }
             if (dut.traffic_tx_last) {
+                // the MAC says that the frame has left: the datapath's gate waits for it before the next one
+                dut.traffic_txend_tgl = !dut.traffic_txend_tgl;
                 if (traced_ < 5) {
                     // Held for flush_trace(): the trace and the firmware's
                     // UART share stdout, and a trace written mid-line split
@@ -133,6 +135,7 @@ void initialize(Vsim& dut) {
     dut.traffic_rx_keep = 0;
     dut.traffic_rx_last = 0;
     dut.traffic_tx_ready = 1;
+    dut.traffic_txend_tgl = 0;
     dut.probe_requests = 0;
     dut.probe_responses = 0;
     dut.probe_reads = 0;
