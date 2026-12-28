@@ -104,8 +104,22 @@ def _flags(contract: Contract, type_name: str) -> list[Field]:
     return sorted((f for f in reg.fields if f.width == 1), key=lambda f: -f.lsb)
 
 
+def _check_table(types: tuple[StructType, ...]) -> None:
+    """Each member has a name of its own in its type, and one source, or two if they are register fields."""
+    for struct in types:
+        names = [member.name for member in struct.members]
+        for member in struct.members:
+            if names.count(member.name) > 1:
+                raise ContractError(f"{struct.name}.{member.name} is the name of two members")
+            if len(member.source) != 1 and (len(member.source) != 2 or member.source[0] in FLAGS):
+                raise ContractError(f"{struct.name}.{member.name} has {len(member.source)} sources: a group of flags "
+                                    "has one, any other member one or two")
+
+
 def check(contract: Contract, types: tuple[StructType, ...] = TYPES) -> None:
-    """Every contract field is in exactly one type, or named in NOT_CARRIED."""
+    """Every contract field is in exactly one type, or named in NOT_CARRIED, and each member is one the types can
+    hold."""
+    _check_table(types)
     fields = _fields(contract)
     carried: list[str] = []
     for struct in types:

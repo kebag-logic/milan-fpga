@@ -294,18 +294,37 @@ def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Struct
         """The table with these members in the publication's type."""
         return (dataclasses.replace(pub, members=members), *rest)
 
+    def table(type_name: str, **changed: tuple[str, ...]) -> tuple[mailbox_types.StructType, ...]:
+        """The table with members of one type changed: a member's name = (its new name, its sources), () drops it."""
+        def edit(members: tuple[mailbox_types.Member, ...]) -> tuple[mailbox_types.Member, ...]:
+            """The members with the changes made."""
+            rows = [changed.get(m.name, (m.name, *m.source)) for m in members]
+            return tuple(mailbox_types.Member(row[0], tuple(row[1:])) for row in rows if row)
+        return tuple(dataclasses.replace(t, members=edit(t.members)) if t.name == type_name else t
+                     for t in mailbox_types.TYPES)
+
     first, *others = pub.members
     unknown = dataclasses.replace(first, source=("DA_GATE.SHUT",))
+    again = dataclasses.replace(first, name="again")
     joined = dataclasses.replace(first, source=("LICENCE.ACTIVE", "DA_GATE.OPEN"))
     new_flag = tuple(
         dataclasses.replace(reg, fields=(*reg.fields, dataclasses.replace(reg.fields[0], name="LATE", lsb=20)))
         if reg.name == "F_NVM" else reg for reg in contract.face_registers)
     return [
         ("a field dropped", pub_with(*others), contract, "DA_GATE.OPEN is in no type"),
-        ("a field named twice", pub_with(first, first, *others), contract, "DA_GATE.OPEN is in two places"),
+        ("a field named twice", pub_with(first, again, *others), contract, "DA_GATE.OPEN is in two places"),
         ("a field the contract does not have", pub_with(unknown, *others), contract,
          "mbx_pub_t.da_gate carries DA_GATE.SHUT"),
         ("two short words joined as one", pub_with(joined, *others), contract, "one is not 32 bits wide"),
+        ("four words joined in one member",
+         table("mbx_edit_q_t", value=(), record=("record", "EDIT_RECORD_HI.RECORD", "EDIT_RECORD_LO.RECORD",
+                                                 "EDIT_VALUE_HI.VALUE", "EDIT_VALUE_LO.VALUE")),
+         contract, "mbx_edit_q_t.record has 4 sources"),
+        ("a group of flags with a second source",
+         table("mbx_face_t", nvm_verdict=(), nvm=("nvm", "mbx_nvm_t", "F_NVM.VERDICT")), contract,
+         "mbx_face_t.nvm has 2 sources"),
+        ("two members of one name", table("mbx_ctr_q_t", desc_index=("desc_type", "CTR_REQ.INDEX")), contract,
+         "mbx_ctr_q_t.desc_type is the name of two members"),
         ("a flag past a gap in its register", mailbox_types.TYPES,
          dataclasses.replace(contract, face_registers=new_flag), "F_NVM: its one-bit fields are not its lowest bits"),
     ]
