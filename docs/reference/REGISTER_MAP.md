@@ -2103,7 +2103,7 @@ RTL name: `A_I2SPB_STAT`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:16 | `UNDERRUN` | R/W1C | X | Underruns: silence frames. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert. Writing any set bit in `[31:16]` fires `I2SPB_CLR_UNDER` once. |
+| 31:16 | `UNDERRUN` | R/W1C | X | Underruns: frames that repeat the last pair. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert. Writing any set bit in `[31:16]` fires `I2SPB_CLR_UNDER` once. |
 | 15:0 | `OVERRUN` | R/W1C | X | Overruns: pairs dropped. Saturates at `0xFFFF`. Any set bit written here restarts this whole half. Writing any set bit in `[15:0]` fires `I2SPB_CLR_OVER` once. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_stat-offset-0x6d8).

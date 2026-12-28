@@ -562,6 +562,16 @@ jobs:
         run: |
           python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
 
+      # Datapath leg runner tests (#720): sim_pool.py, which milan_dp's run
+      # recipe hands its ordinary legs to, on real processes, and that recipe's
+      # leg inventory: a leg the Makefile gains, loses or moves fails by name.
+      # A run that reaches its bound fails the arm or control it was in by name.
+      # Needs the processor submodules, which the Makefile reads as it parses.
+      - name: Datapath leg runner tests
+        run: |
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check

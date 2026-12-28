@@ -14,11 +14,13 @@
 // callback's entry and at its participant's creation (note_owner; PR #934).
 // BUDGET_JOURNAL_IN, a file of the
 // journal's bytes, is loaded over the flash image at the journal; at the end
-// the journal's bytes are written to BUDGET_JOURNAL_OUT.
+// the journal's bytes are written to BUDGET_JOURNAL_OUT. --shared runs many scripts
+// as one simulation that forks where they part (shared_steps.hpp).
 #include "Vsim.h"
 #include "budget_config.hpp"
 #include "verilator_harness.hpp"
 #include "flash.hpp"
+#include "shared_steps.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -27,7 +29,6 @@
 #include <deque>
 #include <fstream>
 #include <map>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -82,8 +83,6 @@ struct Pass {
     std::array<std::uint64_t, n_modules + 1> module_cycles{};
 };
 
-struct Step { std::string op; std::vector<std::string> args; };
-
 class Bench {
 public:
     // The part's erase and page-program times (part 0, 1), in bus cycles, from BUDGET_FLASH_US "erase:program" in
@@ -100,24 +99,13 @@ public:
         return (part == 0 ? erase : program) * (sys_hz / 1000000);
     }
 
-    Bench(const char* script, const char* flash_image) : flash_(flash_cycles(0), flash_cycles(1)) {
+    Bench(SharedSteps& script, const char* flash_image)
+        : flash_(flash_cycles(0), flash_cycles(1)), script_(script) {
         // The store's journal is the flash map's (budget_config.hpp), the KLJ3 journal at the split placement
         // (#823): the device refuses a write outside it, and its reads are the FLASHRD runs below.
         flash_.journal(journal_offset, journal_size);
         if (flash_image[0] != '-') flash_.load(flash_image, 0);
         if (const char* journal = std::getenv("BUDGET_JOURNAL_IN")) flash_.load(journal, journal_offset);
-        std::ifstream input(script);
-        if (!input) throw std::runtime_error("cannot open stimulus script");
-        std::string line;
-        while (std::getline(input, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            std::istringstream words(line);
-            Step step;
-            words >> step.op;
-            for (std::string w; words >> w;) step.args.push_back(w);
-            steps_.push_back(step);
-        }
-        if (steps_.empty() || steps_.back().op != "end") throw std::runtime_error("script must end with end");
     }
 
     void sample(Vsim& dut) {
@@ -330,7 +318,6 @@ private:
                 read_start_ = read_next_ = ~0u;
                 const auto bytes = flash_.programmed_bytes - programmed;
                 std::printf("FLASHOP %llu %u %06x %u\n", ull(sys_), op, address, bytes);
-                flash_write_at_ = sys_;
                 // the bytes a page program left in the device, so a save's container is read off the log (#920,
                 // save_burst.py)
                 if (op == 0x02) {
@@ -608,14 +595,13 @@ private:
         if (s.op == "drained") return frames_.empty();
         // events <n>: the event ring holds at most n records the core has not released.
         if (s.op == "events") return evt_posted_ - evt_released_ / ev_words <= std::stoull(s.args.at(0));
-        // flash erase|program <n>: the device has taken n of them since power on; flash idle <cycles>: a page
-        // was programmed and nothing written since for that long. A save's phases start at these (save_window.py).
+        // flash erase|program <n>: the device has taken n of them since power on. A save's phases start at these
+        // (save_window.py).
         if (s.op == "flash") {
             const auto& kind = s.args.at(0);
             const auto n = std::stoull(s.args.at(1));
             if (kind == "erase") return flash_.erases >= n;
             if (kind == "program") return flash_.programs >= n;
-            if (kind == "idle") return flash_.programs > 0 && sys_ - flash_write_at_ >= n;
             throw std::runtime_error("unknown flash wait " + kind);
         }
         // call <function> <n>: n entries of a CALL line's function since the wait began: a save's seal, its read-backs
@@ -665,8 +651,9 @@ private:
     }
 
     void run_script() {
-        while (step_ < steps_.size()) {
-            const Step& s = steps_[step_];
+        while (step_ < script_.steps().size()) {
+            script_.part(step_);
+            const Step& s = script_.steps()[step_];
             if (s.op == "wait") {
                 if (!armed_) {
                     armed_ = true;
@@ -751,13 +738,12 @@ private:
     struct LsuAt { std::uint64_t start = 0; Region region = OTHER; bool write = false; std::uint32_t address = 0; };
 
     Flash flash_;
-    std::vector<Step> steps_;
+    SharedSteps& script_;
     std::size_t step_ = 0;
     bool armed_ = false;
     bool finished_ = false;
     bool filter_open_ = false;
     bool pass_open_ = false;
-    std::uint64_t flash_write_at_ = 0;  // the last program or erase the device took
     // The journal's run of reads in progress (flash_closed): its first and last read, its first byte and the
     // byte after its last.
     static constexpr std::uint64_t read_gap = sys_hz / 1000;
@@ -879,12 +865,18 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOFBF, 1 << 20);
     Verilated::commandArgs(argc, argv);
     milan::tb::Checker check{"ctrl_service_budget"};
+    SharedSteps script;
     try {
-        if (argc != 3) throw std::runtime_error("expected the stimulus script and the flash image (or -)");
+        const bool shared = argc == 5 && std::string(argv[1]) == "--shared";
+        if (argc != 3 && !shared)
+            throw std::runtime_error("expected the stimulus script and the flash image (or -), or --shared, a list of "
+                                     "scripts and their logs, the flash image and the jobs");
+        if (shared) script.open_list(argv[2], std::stoi(argv[4]));
+        else script.open(argv[1]);
         const milan::tb::Model<Vsim> model;
         auto& dut = *model.get();
         initialize(dut);
-        Bench bench(argv[1], argv[2]);
+        Bench bench(script, argv[shared ? 3 : 2]);
         simulate(dut, bench);
         check.that("every stimulus step completed", bench.done());
         bench.report();
@@ -894,5 +886,5 @@ int main(int argc, char** argv) {
         check.that("simulation completed without boundary failures", false);
     }
     std::fflush(stdout);
-    return check.report();
+    script.finish(check.report());
 }

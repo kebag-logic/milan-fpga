@@ -593,7 +593,7 @@ Neutral disabled reset `0`: `[0]` enable, `[1]` seed_valid, `[15:8]` block count
 
 ### I2SPB_STAT (offset 0x6D8)
 
-I2S playback drift rails: `[31:16]` underruns (silence frames), `[15:0]` overruns (pairs dropped). They measure free-running-48k drift; at the power-on INTERNAL selection that drift free-runs by the standing free-run rule, and since #74 a CRF selection engages the servo chain that retires it. Both rails saturate at `0xFFFF`; **W1C per half (2026-07-22, gaps 5b)**: a write with any bit of a half set restarts that half's counter (the other half is untouched; a zero write is inert; readback stays the live count). W1C was chosen over clear-on-bind: the rails are engine diagnostics, not Milan Table 5.6 stream counters. A bind-triggered clear would erase evidence mid-diagnosis and add a bind-path dependency, while W1C leaves the observation window entirely under software control
+I2S playback drift rails: `[31:16]` underruns (frames that repeat the last pair), `[15:0]` overruns (pairs dropped). They measure free-running-48k drift; at the power-on INTERNAL selection that drift free-runs by the standing free-run rule, and since #74 a CRF selection engages the servo chain that retires it. Both rails saturate at `0xFFFF`; **W1C per half (2026-07-22, gaps 5b)**: a write with any bit of a half set restarts that half's counter (the other half is untouched; a zero write is inert; readback stays the live count). W1C was chosen over clear-on-bind: the rails are engine diagnostics, not Milan Table 5.6 stream counters. A bind-triggered clear would erase evidence mid-diagnosis and add a bind-path dependency, while W1C leaves the observation window entirely under software control
 
 ### I2SPB_TRIM (offset 0x6E0)
 
