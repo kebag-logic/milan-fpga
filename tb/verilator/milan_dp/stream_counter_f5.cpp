@@ -29,8 +29,8 @@ F5CounterGaps f5_counter_gaps(const std::vector<uint32_t>& times,uint32_t start_
         last=at;
     }
     result.tail_ms=5000-(result.count ? last : start_ms);
-    result.spacing=result.min_ms>=1000;
-    result.refresh=result.count>=2 && result.max_ms<=1003 && result.tail_ms<=1003;
+    result.spacing=result.min_ms>=1006;
+    result.refresh=result.count>=2 && result.max_ms<=1009 && result.tail_ms<=1009;
     return result;
 }
 
@@ -42,7 +42,7 @@ void f5_check_counter_gaps(const std::vector<uint32_t>& times,unsigned type,unsi
         EXPECT_TRUE(gaps.spacing)<<"[F5 RATE] Milan 5.4.5.2 Table 5.22 spacing";
     }
     if(!omitted || std::strcmp(omitted,"CADENCE")!=0) {
-        EXPECT_TRUE(gaps.refresh)<<"[F5 CADENCE] every gap and final wait <= 1000 ms plus 2 ms stall and one service pass";
+        EXPECT_TRUE(gaps.refresh)<<"[F5 CADENCE] every gap and final wait <= the 1007 ms wait plus the 2 ms stall";
     }
     bool stable=true;
     for(uint32_t start_ms=0;start_ms<=1000;++start_ms) {

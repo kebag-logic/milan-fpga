@@ -138,18 +138,27 @@ The [firmware gap check](../../tb/verilator/milan_dp/stream_counter_f5.py)
 extends the existing mailbox fixture using the unchanged AECP core and adapter.
 It generates both descriptor shapes and registers two recipients.
 All served Stream Input and Output counters change every ten milliseconds.
-The output pauses at 2000 ms, and the notifications due at 2002 ms wait in the ring until it resumes at 2004 ms.
+The output pauses at 2000 ms, and the notifications due at 2014 ms wait in the ring until it resumes at 2016 ms.
 The check requires a ring that is not empty for those two milliseconds: it tests completion-based scheduling.
 At 8x8 the ring holds 11 of the notifications; the others leave in the same millisecond, after the pause.
 
 Both shapes grade consecutive gaps from the first notification onward.
 They also bound the final wait and reject insufficient observations.
 Every millisecond measurement start through one second preserves both verdicts.
-Every gap is 1001 ms, or 1003 ms over the stall.
-That is a full second at the mailbox output, after a stamp in whole milliseconds (#1234).
-The spacing on the cable is not proven (#1252).
-The measured wait in the ring is 2 ms, with a one-millisecond service polling allowance.
-This deterministic fixture retains its stricter 1003 ms ceiling.
+Every gap is 1007 ms, or 1009 ms over the stall.
+That is a full second on the cable (#1252):
+
+| Part of the 1007 ms | Size |
+|---|---:|
+| the second | 1000 ms |
+| what a departure stamp in whole milliseconds leaves out (#1234) | up to 1 ms |
+| what the first notification can take longer than the second behind the mailbox | up to 2.9 ms at 1 Gb/s, 5.1 ms at 100 Mb/s |
+
+The last row is a bound for the wait of a notification behind a full control FIFO, under the largest admitted class A load.
+[`egress_bound.py`](../../tb/verilator/ctrl_service_budget/egress_bound.py) derives it and holds the firmware's constant to it.
+[`sim_trunk.cpp`](../../tb/verilator/adp_tx/sim_trunk.cpp) measures the wait on the RTL (run N): at most 1.9 ms at 1 Gb/s and 2.3 ms at 100 Mb/s.
+No board has measured it: the bound rests on the same assumptions as `T_egress` in [FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md).
+The measured wait in the ring is 2 ms, so this deterministic fixture's ceiling is 1009 ms.
 That also satisfies the fixed 1025 ms contract.
 This tests the observation-port and mailbox contract, not processor instruction timing.
 The mailbox `fixed-grid` plant detects phase-dependent grading.

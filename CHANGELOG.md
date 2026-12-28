@@ -72,6 +72,16 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
 
+## Unreleased - counters notices a full second apart on the cable
+
+- #1252: a notification can wait behind the mailbox.
+- The next one may not.
+- So the two could come closer on the cable.
+- The most is 5.1 ms, at 100 Mb/s.
+- The wait is now 1007 ms, from 1001.
+- `egress_bound.py` holds it to the hardware.
+- No board has measured it.
+
 ## Unreleased - counters notices a full second apart
 
 - #1234: two counters notifications could leave 999 ms apart.
@@ -79,7 +89,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The clock counts whole milliseconds.
 - The wait is now 1001 of them.
 - This holds at the mailbox output.
-- The cable is not proven (#1252).
+- #1252 brings it to the cable.
 
 ## Unreleased - counters notices after 25 days
 
