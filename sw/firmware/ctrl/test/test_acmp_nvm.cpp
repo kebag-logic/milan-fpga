@@ -13,7 +13,8 @@
 //       cannot read holding the writer, so a later bind is not saved and the
 //       old binding comes back (ctrl_nvm/README.md, "Boot" item 9); a record
 //       the core refuses; the roll-back; every other group forwarded; a D3
-//       roll-back, at the port and at a real boot, leaving the bindings applied.
+//       roll-back, at the port and at a real boot, leaving the bindings applied;
+//       a power cut at each millisecond after a bind's or unbind's response.
 //
 // The boot runs as a platform runs it (acmp_nvm.h): the core composed, the
 // store booted through acmp_nvm's port, then the core's inputs; the env's
@@ -21,8 +22,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "acmp.h"
 #include "acmp_fake.hpp"
@@ -278,6 +283,58 @@ TEST_F(AcmpStore, N7AD3RollBackKeepsTheBindings) {
     EXPECT_TRUE(nvm_store_status()->terminal == NVM_T_DEFAULTS && a.sinks[0].bound &&
                 a.sinks[0].binding.talker_entity_id == kTkB && a.sinks[0].state == ACMP_PRB_W_AVAIL)
         << "N7 and the saved binding still comes back: the fast connect stands";
+}
+
+// Milan v1.2 5.5.3.5.3 saves a binding before its response, and 5.5.3.5.8 clears it before the unbind's. The store
+// saves after the response (#1012), so a power cut in between brings the old binding back. For a cut at any
+// millisecond after the response the sink comes back with the old binding or the new one, whole, and with the new one
+// from kBindGateMs on. The media changes only at an erase or a page program, so one boot for each change is enough.
+TEST_F(AcmpStore, N8APowerCutAfterTheResponseKeepsAWholeBinding) {
+    constexpr unsigned kBindGateMs = 800;  // #1009: an idle store's binding is durable this long after its response
+    command(spec::MSG_BIND_RX_COMMAND, 0, kTkA);
+    serve();
+    std::uint8_t* const slots = nvm_fmodel_mem + NVM_SLOT_A;
+    const std::vector<std::uint8_t> bound_to_a(slots, slots + kJournal);
+    nvm_fmodel_times(120000u, 500u);  // the part's erase and page program, as the board measured them
+    for (const std::string what : {"bind", "unbind"}) {
+        const bool unbind = what == "unbind";
+        std::copy(bound_to_a.begin(), bound_to_a.end(), slots);
+        boot(MILAN_NVM3_N_STREAM_IN);
+        command(unbind ? spec::MSG_UNBIND_RX_COMMAND : spec::MSG_BIND_RX_COMMAND, 0, unbind ? kTkA : kTkB);
+        ASSERT_FALSE(fk.sent.empty());
+        ASSERT_EQ(read(fk.sent.front().bytes.data()).status, spec::STATUS_SUCCESS) << "N8 the " << what;
+        struct Media {
+            unsigned from_ms;
+            std::vector<std::uint8_t> bytes;
+        };
+        std::vector<Media> media = {{0u, bound_to_a}};
+        for (unsigned ms = 1; ms <= 2u * kBindGateMs; ms++) {
+            const unsigned before = nvm_fmodel_count()->effects;
+            nvm_store_service();
+            nvm_fmodel_advance_us(kLoopUs);
+            if (nvm_fmodel_count()->effects != before) {
+                media.push_back({ms, {slots, slots + kJournal}});
+            }
+        }
+        EXPECT_GT(media.size(), 2u) << "N8 the save erases and programs: " << what;
+        unsigned durable = 2u * kBindGateMs;  // from when on every cut boots the new state
+        for (auto m = media.rbegin(); m != media.rend(); ++m) {
+            std::copy(m->bytes.begin(), m->bytes.end(), slots);
+            boot(MILAN_NVM3_N_STREAM_IN);
+            const acmp_sink& s = a.sinks[0];
+            const std::uint64_t talker = s.bound ? s.binding.talker_entity_id : 0u;
+            if (talker == (unbind ? 0u : kTkB)) {
+                EXPECT_EQ(durable, m == media.rbegin() ? 2u * kBindGateMs : (m - 1)->from_ms) << "N8 old after new";
+                durable = m->from_ms;
+            } else {
+                ASSERT_EQ(talker, kTkA)
+                    << "N8 a cut " << m->from_ms << " ms after the response keeps neither: " << what;
+            }
+        }
+        std::printf("N8 %s: a cut less than %u ms after the response brings the old binding back\n", what.c_str(),
+                    durable);
+        EXPECT_LE(durable, kBindGateMs) << "N8 the new state is durable in time: " << what;
+    }
 }
 
 }  // namespace
