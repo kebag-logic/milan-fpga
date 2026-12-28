@@ -1827,8 +1827,10 @@ fields change.
   twenty-nine defects, each caught by the check it names.
 - `split_cdc_check.py` (`make split-cdc`) reads `KL_mbx_cdc`'s netlist. Every
   flop, output and primitive input, the primitives' resets among them, must
-  read only its own clock's domain, and every clock pin one of the two clocks,
-  a flop's on the rising edge.
+  read only its own clock's domain, and every clock pin one of the two clocks.
+  Outside the primitives nothing may change between two rising edges: a flop
+  on the falling edge, a latch, or any other cell the check cannot judge is
+  refused.
   Its one allowance is the settings capture: `fw_r` takes `KL_mbx`'s held
   bus only through the multiplexer `u_fw_req`'s destination pulse selects.
   Every plant is refused by its own words. That `KL_mbx` holds the

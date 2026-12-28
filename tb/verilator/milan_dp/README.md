@@ -1703,17 +1703,21 @@ the control lane above class A.
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every
 primitive's source inputs and resets must read only their own clock's domain,
-and every clock pin must read one of the two clock inputs, a flop's on the
-rising edge. The one allowance is the settings capture: the flop `fw_r` may
-take the data bits of the bus
-`KL_mbx` holds, and only through a multiplexer that `u_fw_req`'s destination
-pulse selects. Every plant must be refused by its own words: a raw
+and every clock pin must read one of the two clock inputs. Outside the
+primitives nothing may change between two rising edges, so these are refused
+too: a flop on the falling edge, a clock read as data, and every cell the
+check cannot judge, such as a latch, a flop with an asynchronous set or reset,
+a memory, or a module left in place. The one allowance is the settings
+capture: the flop `fw_r` may take the data bits of the bus `KL_mbx` holds, and
+only through a multiplexer that `u_fw_req`'s destination pulse selects. Every plant must be refused by its own words: a raw
 publication, LINK level, settings read and window answer; the held bus taken
 every cycle, on the commit level, on the request pulse, while the pulse is
 low, and by another flop; a reset from the other domain on each side; a
-primitive clocked by a level; and a flop on the falling edge. That `KL_mbx` holds the bus until the
-acknowledgement is its own behaviour, held by the `[FACE]` checks. It needs
-the pinned sv2v and Yosys, so it is not a default case.
+primitive clocked by a level; five ways to let the settings request change
+between two rising edges; a memory; and a second definition of a primitive.
+That `KL_mbx` holds the bus until the acknowledgement is its own behaviour,
+held by the `[FACE]` checks. It needs the pinned sv2v and Yosys, so it is not
+a default case.
 `rtl-fast`'s `split-cdc` job runs it, in a job of its own.
 
 Not held here: the counter-change and face events, the GM event, and the
