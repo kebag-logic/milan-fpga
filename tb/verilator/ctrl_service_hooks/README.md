@@ -22,7 +22,7 @@ Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/is
 - **[Run and reproduce](#run-and-reproduce)** -- The prerequisites, the points, the clocks, the face arms, the plants and the self-test.
 - **[The SoC and the testbench](#the-soc-and-the-testbench)** -- What is the CPU budget harness's, what this harness adds, and the two face arms.
 - **[The hooks](#the-hooks)** -- Each hook's paths, bound, normative timeout, ordering obligation and plants.
-- **[Grading](#grading)** -- The bound, the layout swing, the margin, alone and under load, the ordering checks, and a superseded probe.
+- **[Grading](#grading)** -- The bound, the layout swing, the margin, alone and under load, the ordering checks, a superseded probe, and what a run owes.
 - **[Results](#results)** -- Each hook at both points and both arms at the product clock, and the plants.
 - **[Findings](#findings)** -- What the measurement shows, by hook.
 - **[History](#history)** -- The figures before the firmware cuts, and those at the earlier 50 MHz clock.
@@ -59,11 +59,14 @@ So the four runs of [Results](#results) are these two commands, each as written 
 
 Without `--record-findings` a path over its bound fails the run.
 A path within its bound by less than the layout swing fails it too ([Grading](#grading)).
-With it, those paths are recorded and the run still fails on any refusal and on any ordering finding.
+With it, the late paths of `backlog-owed` are recorded and pass, because that group holds the egress for 60 ms itself ([Findings](#findings)). A late path of any other group still fails the run, as any refusal and any ordering finding does.
+A run also fails when it shows too little ([What a run owes](#what-a-run-owes)).
 `--groups` selects groups and `--jobs` sets how many simulate at one time (8 by default).
 The groups run as one simulation, which forks where their scripts part ([One run for all groups](#one-run-for-all-groups)).
 `--reuse-build` reuses a build only if every input recorded in its `build.json` still has its digest: the image, its runtime, the ROM files, the testbench as built, the CPU budget harness's testbench and observers, the SoC Verilog, this harness's SoC and build modules, and the firmware and configuration trees.
-`--regrade` grades the logs already in the results directory, on a reused build, and refuses a group whose log is absent or whose script the groups no longer make.
+`--regrade` grades the logs already in the results directory, on a reused build.
+Each run writes a `<group>.run.json` beside each log: the digests of the native model and of the script, and the flash part's times.
+`--regrade` refuses a group whose log or record is absent, or whose record is not this build's.
 
 A plant builds a scratch copy of the firmware's tree with one planted defect, at 1x1 and the product clock (100 MHz), and runs the plant's group:
 
@@ -73,7 +76,8 @@ python3 -B tb/verilator/ctrl_service_hooks/run.py --plant adp-late --build-dir /
 
 The plants are `adp`, `disc`, `acmp`, `aecp`, `notify`, `counters`, `maap` and `srp`, each `-late` and `-order`.
 The run prints `PLANT <name> caught: <its finding>` and exits 0 when its hook's finding starts with the plant's words, on the path it delays for a late plant, and `ESCAPED` and 1 otherwise.
-So a path the plant's group already misses unplanted cannot catch it: `hooks-counters` misses on `counters.all` with no plant at all, and that finding does not catch `counters-late`, which must be found on `counters.first`.
+So a path the plant's group already missed unplanted could not catch it: were `counters.all` over its bound with no plant at all, that finding would not catch `counters-late`, which must be found on `counters.first`.
+A plant's run is judged by that finding alone: its other findings and its refusals are printed and do not change its exit status.
 
 The directory has no Makefile, for the CPU budget harness's reason: the serial sweep discovers every Makefile, and registering a suite is a CI change.
 No workflow builds this harness either.
@@ -199,6 +203,22 @@ A window without one is a finding only when it is longer than 1040 ms: the ENTIT
 A shorter window without one is undecided: the draw may simply have run past the next record.
 At 8x8 the CPU budget harness's `acmp-disc` gives such a case on both arms. On interface 1 the script's next ADP record comes about 561 ms after the ENTITY_AVAILABLE, and the sink probes only after 568 ms on the answering arm and 883 ms on the idle one.
 
+### What a run owes
+
+A log that shows nothing has no path over its bound and no output out of order, so a run must also show that it looked:
+
+- every selected group has its log, and at least one group is selected;
+- a run of every group measures a path of each hook and applies each hook's ordering check at least once. The idle face serves no counters, so H-COUNTERS owes neither there. A run with `--groups` owes neither;
+- a group made for one ordering check, `hooks-order-adp` or `hooks-order-acmp`, applies that check at least once, also when it runs alone;
+- on each interface `hooks-order-acmp` sends four commands. Each must be answered on its own interface, and two of them must have waited together, so that an order was compared. The group measures no path, so its grade alone would pass a run that never answered.
+
+What is missing is a refusal, and the run exits 1.
+A plant's run owes its log and its finding; a refusal is printed and does not change its exit status.
+
+A script's bounded wait may time out, and the group goes on. That is no refusal: each path is graded on what the log holds. The table lists these waits, so that a reader sees where the CPU was not quiet when the next step came.
+
+**To modify.** A new group made for one ordering check goes into `hooks.ORDER_GROUPS`. If it measures no path, it also needs a rule like `hooks.acmp_unproved`.
+
 ### One run for all groups
 
 Most scripts start alike: the boot, the settling, MAAP's wait.
@@ -225,7 +245,7 @@ The `disc-order` plant's window is 1202 ms at 100 MHz, because without a probe t
 **A superseded probe.** On the platform image at 8x8 and the 50 MHz history clock, the CPU budget harness's `acmp.tmr_no_adp.if1` (group `acmp-disc`) finds no TMR_NO_ADP expiry after its mark.
 Interface 1's sink re-arms its aging timer, from an ENTITY_AVAILABLE with valid_time 1, after that group's mark, so the expiry 2 s later falls past the group's 1.9 s window.
 `hooks-disc-aging` measures the same path with its window opened after the arm.
-A refusal of the earlier probe is reported as superseded only where `hooks-disc-aging` measured the same path on the same interface (`hooks.SUPERSEDED`); any other unmeasured path is a refusal and fails the run.
+A refusal of the earlier probe is reported as superseded only where `hooks-disc-aging` measured the same path on the same interface (`hooks.SUPERSEDED`); any other unmeasured path is a refusal, and fails any run but a plant's.
 At the product clock `acmp-disc` measures that probe itself at both points, so no run of [Results](#results) supersedes anything; the rule stays for a run at the history clock.
 
 `run.py --self-test` runs [`hooks_selftest.py`](hooks_selftest.py) and the shared run's test.
@@ -236,6 +256,8 @@ It runs `run.main` on every plant with no plant applied, its group's other paths
 It pins every field of the held push's row that a verdict, a count or a table reads, whether the push was sent or not; every rule of each hook's summary, its narrow count at a slack of the layout swing and one cycle below it; the ALL push's rows both ways; and that no path's verdict and no `LATE` finding reads the amended column.
 It runs the build's own steps with nothing compiled ([`recorded_build.py`](recorded_build.py)), and holds that both links and both exports take the flash map.
 The image's linker must refuse the same command without it.
+[`coverage_selftest.py`](coverage_selftest.py) holds what a run owes ([What a run owes](#what-a-run-owes)), which logs `--regrade` takes, which late paths may be recorded, and that a wait that timed out is named.
+It runs `run.main` on logs that show nothing, on too few logs and on none, and each must exit 1.
 [`groups_selftest.py`](groups_selftest.py) holds that every row of this harness states the response it ends at, that each face arm gets the CPU budget harness's groups made for it, that a group runs with its own flash times, and that a window in a save counts as under the composed load.
 Then it replaces each rule in turn, and a named check must fail:
 
@@ -343,6 +365,27 @@ Then it replaces each rule in turn, and a named check must fail:
 | groups: the answering arm made for the image as linked | the face arm chooses the budget harness's variant |
 | groups: the flash times left out of the run | each group runs with its own flash times |
 | groups: a window in a save counts as alone | a window in a save is under the composed load |
+| coverage: hooks-order-acmp owes nothing (the earlier rule) | hooks-order-acmp owes every answer and a comparison |
+| coverage: a missing ACMP answer is not reported | hooks-order-acmp owes every answer and a comparison |
+| coverage: an interface that compared nothing is not reported | hooks-order-acmp owes every answer and a comparison |
+| coverage: an answer on another interface counts | hooks-order-acmp owes every answer and a comparison |
+| coverage: an ordering group whose check applied to nothing passes | hooks-order-acmp owes every answer and a comparison |
+| coverage: a run of every group owes nothing (the earlier rule) | a run of every group covers every hook |
+| coverage: a hook with no path is not reported | a run of every group covers every hook |
+| coverage: an ordering check never applied is not reported | a run of every group covers every hook |
+| coverage: the answering arm owes no H-COUNTERS either | a run of every group covers every hook |
+| coverage: the idle arm owes H-COUNTERS | a run of every group covers every hook |
+| logs: a run with none or too few is graded (the earlier rule) | every selected group has a log |
+| logs: a run of no group is graded | every selected group has a log |
+| logs: a run with too few is graded | every selected group has a log |
+| regrade: a log of another model is taken (the earlier rule) | a regrade takes only logs of its build |
+| regrade: a log of another script is taken | a regrade takes only logs of its build |
+| regrade: a log of other flash times is taken | a regrade takes only logs of its build |
+| regrade: every log is taken | a regrade takes only logs of its build |
+| record: every late path may be recorded (the earlier rule) | only backlog-owed may be recorded late |
+| record: a late path of backlog-owed passes unrecorded | only backlog-owed may be recorded late |
+| record: a late path of backlog-owed cannot be recorded | only backlog-owed may be recorded late |
+| waits: a wait that timed out is dropped (the earlier rule) | a wait that timed out is named |
 
 A mutant whose name ends in a bracket saying "earlier" restores a rule, or the clock, this harness had before its check, so that check is the test that fails on it.
 
@@ -350,6 +393,7 @@ A mutant whose name ends in a bracket saying "earlier" restores a rule, or the c
 
 The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz. Each had its own build, and its groups shared two simulations at 1x1 and one at 8x8 ([One run for all groups](#one-run-for-all-groups)).
 The two at 1x1 were simulated at `0e4944d4` and their logs graded at `87b6a355`; the two at 8x8 were simulated and graded at `87b6a355`. Between the two commits no firmware, SoC, script or grading rule changed but one label: a window in a save counts as under the composed load.
+The rules of [What a run owes](#what-a-run-owes) are newer. The four logs were graded again with them: every row and every finding is the same, and nothing is refused. These logs are older than the record that `--regrade` asks for, so the model each was made with was taken from its `results.json` and its script compared with the group's.
 Every verdict here is against the 20 ms bound, plus the path's wait where it has one. The two wider bounds of [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) are not applied, and they would change no verdict here: the only services over 20 ms are over 60 ms ([Findings](#findings)).
 No run refused a path, so every path of every hook has a figure. The two idle runs exit 0 with `--record-findings`. The two answering runs exit 1, by H-COUNTERS' ordering findings alone ([Findings](#findings)).
 Every path over its bound is a `LATE` finding, listed in the run's `table.md`.
@@ -421,7 +465,7 @@ H-COUNTERS' paths on the answering arm, in ms against 20:
 | `adp-late` | `LATE H-ADP: control.discover.if0: 32.454 ms against its bound 20 ms` |
 | `adp-order` | `ORDER H-ADP`: an ENTITY_AVAILABLE on interface 0 carries grandmaster `0000000000000000`, not the one in force |
 | `disc-late` | `LATE H-DISC: hooks-late-disc.entity_departing.if0: 42.513 ms against its bound 20 ms` |
-| `disc-order` | `ORDER H-DISC`: after the ENTITY_DEPARTING and the ENTITY_AVAILABLE on interface 0 the sink never probed its talker |
+| `disc-order` | `ORDER H-DISC`: after the ENTITY_DEPARTING and the ENTITY_AVAILABLE on interface 0 the sink never probed its talker. Its run also refuses `acmp.entity_departing.if0` (missing `tmr:1`) |
 | `acmp-late` | `LATE H-ACMP: hooks-late-acmp.get_rx_state.if0: 32.519 ms against its bound 20 ms` |
 | `acmp-order` | `ORDER H-ACMP`: on interface 0 the command `0x7401`, received after `0x7400`, was answered first |
 | `aecp-late` | `LATE H-AECP: hooks-late-aecp.read_descriptor.if0: 32.552 ms against its bound 20 ms` |
@@ -442,6 +486,7 @@ Before the firmware cuts most hooks missed under that load ([History](#history))
 
 - **The one exception, `backlog-owed`.** Seven of its rows are over 20 ms in each run, 62 to 67 ms: six of H-ACMP's and one of H-AECP's. The group fills the ACMP transmit ring and holds the egress for 60 ms while the load arrives, so no row that waits for the egress can be faster. The time behind the hold is 2 to 7 ms. [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) counts the wait for a full ring in the budget, so these rows stay `LATE`; every command is still answered inside its 200 ms (ACMP) and 240 ms (AECP).
 - **H-COUNTERS sends too early.** On the answering arm one descriptor's two pushes to one recipient leave 999.983 ms apart at 1x1 and 999.774 ms at 8x8, and Milan v1.2 5.4.5.2 (Table 5.22) allows one a second. `aecp.c` counts the second from the whole millisecond in which the first push left. Each recipient's pair is an `ORDER` finding, so both answering runs exit 1. The repair is [#1234](https://github.com/kebag-logic/milan-fpga/issues/1234).
+- **Waits that timed out.** At 8x8 on the idle arm eleven SRP groups went on after 10 to 13 waits for a quiet CPU had timed out in each: `srp-bound` and the ten `srp-register` groups. On the answering arm none of them did. So their paths met a CPU that was still busy: `srp.register_burst.t2.r0.if0` takes 6.75 ms on the idle arm and 1.80 ms on the answering one. Every path of these groups is within its bound.
 - **No refusal, no path within its bound by less than the layout swing,** and no other ordering finding. Every ordering check applied on every arm that can apply it. At 8x8 H-DISC's leaves one instance undecided on each arm ([Grading](#grading)).
 
 What each hook's worst path is, without `backlog-owed`:

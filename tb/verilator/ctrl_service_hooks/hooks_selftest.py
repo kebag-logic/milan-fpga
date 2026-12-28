@@ -30,6 +30,7 @@ import recorded_build  # noqa: E402
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
 import groups_selftest  # noqa: E402
+import coverage_selftest  # noqa: E402
 import grade  # noqa: E402  the CPU budget harness's grader, read only
 import scenario  # noqa: E402
 from scenario import CH, Group, Probe  # noqa: E402
@@ -378,7 +379,7 @@ def graded_with(probes: dict[str, list[dict]], keep_ordering: bool = False) -> d
             return self.name
     with ExitStack() as stack:
         out = stack.enter_context(tempfile.TemporaryDirectory())
-        stack.enter_context(patch.object(hooks, 'graded', lambda t, g, s: {'probes': probes[t]}))
+        stack.enter_context(patch.object(hooks, 'graded', lambda t, g, s: {'probes': probes[t], 'timeouts': []}))
         stack.enter_context(patch.object(hooks, 'held_push', lambda t, g, s: None))
         if not keep_ordering:
             stack.enter_context(patch.object(hooks, 'ordering', lambda t, g, s: {}))
@@ -403,7 +404,7 @@ def plant_verdict(name: str, findings: list[str]) -> tuple[int, str]:
     plant = hooks.plants()[name][1]
     spec = dict(point='1x1', interfaces=1, arm=plant.arm, cpu_clock='sys', plant=None, cpu_hz=CPU_HZ, sys_hz=SYS_HZ,
                 executable_sha256='0')
-    graded = dict(rows=[], refusals=[], superseded=[], findings=findings,
+    graded = dict(rows=[], refusals=[], superseded=[], findings=findings, timeouts=[],
                   checks={h: dict(applied=0, undecided=0, findings=[]) for h in hooks.HOOKS})
     printed = io.StringIO()
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
@@ -411,7 +412,7 @@ def plant_verdict(name: str, findings: list[str]) -> tuple[int, str]:
                                          (hooks_build, 'build', lambda *a: spec),
                                          (scenario, 'point', lambda point, build: None),
                                          (hooks, 'groups', lambda p, build: [Group(plant.group)]),
-                                         (run, 'run_groups', lambda b, out, groups, jobs: [out / f'{g.name}.log'
+                                         (run, 'run_groups', lambda b, s, out, groups, jobs: [out / f'{g.name}.log'
                                                                                              for g in groups]),
                                          (run, 'grade_all', lambda *a: graded)):
             stack.enter_context(patch.object(target, attribute, value))
@@ -472,7 +473,7 @@ def check_missing_held() -> None:
         out = Path(folder)
         text = out / 'input.log'
         text.write_text('')
-        with patch.object(hooks, 'graded', return_value={'probes': []}), \
+        with patch.object(hooks, 'graded', return_value={'probes': [], 'timeouts': []}), \
                 patch.object(hooks, 'ordering', return_value={}), \
                 patch.object(hooks, 'held_push', return_value=dict(probe='counters.held.if0', missing=True)):
             got = run.grade_all([Group('hooks-counters')], [text], dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ), out)
@@ -666,7 +667,7 @@ CHECKS: dict[str, Callable[[], None]] = {
     'a held push never sent': check_missing_held, 'the worst path and the counts': check_summary,
     'the ALL push both ways': check_counter_rows, 'the amended column grades nothing': check_amended,
     'every link and export takes the flash map': check_flash_map,
-    **groups_selftest.CHECKS,
+    **groups_selftest.CHECKS, **coverage_selftest.CHECKS,
 }
 
 
@@ -951,7 +952,7 @@ MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
                                                              recorded_build.link_without_map), FLASH_MAP),
     ('build: the SoC exported without the flash map', mutant(hooks_build, 'export',
                                                                recorded_build.export_without_map), FLASH_MAP),
-    *groups_selftest.MUTANTS,
+    *groups_selftest.MUTANTS, *coverage_selftest.MUTANTS,
 ]
 
 

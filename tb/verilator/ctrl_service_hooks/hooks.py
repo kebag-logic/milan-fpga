@@ -414,6 +414,10 @@ def loaded_counters_group(p: Point) -> Group:
     return g
 
 
+#: The groups made for one hook's ordering check, and that hook: a run of one owes at least one instance of it.
+ORDER_GROUPS = {'hooks-order-adp': 'H-ADP', 'hooks-order-acmp': 'H-ACMP'}
+
+
 def order_adp_group(p: Point) -> Group:
     """H-ADP's ordering check: a grandmaster change on every interface, then the ENTITY_AVAILABLE it causes after
     its delay (Milan v1.2 5.6.3.5.7, a draw of 0 to 4 s), twice."""
@@ -712,36 +716,67 @@ def discovery_order(log: grade.Log, group: Group, own: list[list[str]], spec: di
     return out
 
 
+def acmp_command(frame: bytes) -> tuple[int, int] | None:
+    """An ACMP command's controller and sequence_id; None for any other frame."""
+    if len(frame) < 64 or frame[14] != 0xFC or frame[15] & 1:
+        return None
+    return int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big')
+
+
+def acmp_answers(log: grade.Log) -> dict[tuple[int, int, int], int]:
+    """The first commit of each ACMP response, by its interface, controller and sequence_id."""
+    out: dict[tuple[int, int, int], int] = {}
+    for c, ch, inter, fr in log.tx:
+        seq = grade.response_sequence(fr) if ch == CH['acmp'] else None
+        if seq is not None and len(fr) > 33:
+            out.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq), c)
+    return out
+
+
+def acmp_overlaps(log: grade.Log, group: Group, replies: list[bytes]) -> list[tuple[int, tuple, tuple]]:
+    """Each interface's neighbouring commands from one controller, the second received before the first was
+    answered: the interface, then each command's receive commit, sequence_id and answer's commit."""
+    answers = acmp_answers(log)
+    by_key: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
+    for cycle, frame in frames_received(log, group, replies):
+        command = acmp_command(frame)
+        if cycle is None or command is None:
+            continue
+        interface = next((i for i, *asked in answers if tuple(asked) == command), None)
+        if interface is not None:
+            by_key.setdefault((interface, command[0]), []).append((cycle, command[1], answers[(interface, *command)]))
+    pairs = [(interface, first, second) for (interface, _), rows in by_key.items()
+             for first, second in zip(sorted(rows), sorted(rows)[1:])]
+    return [(interface, first, second) for interface, first, second in pairs if second[0] < first[2]]
+
+
 def acmp_order(log: grade.Log, group: Group, own: list[list[str]], spec: dict) -> Checked:
     """H-ACMP: two commands from one controller on one interface, the second received before the first was
     answered, are answered in their arrival order."""
     out = Checked()
-    text_replies = spec.get('_replies', [])
-    commands = []
-    for cycle, frame in frames_received(log, group, text_replies):
-        if cycle is None or len(frame) < 64 or frame[14] != 0xFC or frame[15] & 1:
-            continue
-        commands.append((cycle, int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big')))
-    answers = {}
-    for c, ch, inter, fr in log.tx:
-        seq = grade.response_sequence(fr) if ch == CH['acmp'] else None
-        if seq is not None and len(fr) > 33:
-            answers.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq), c)
-    by_key = {}
-    for cycle, controller, seq in commands:
-        interface = next((i for i, ctl, s in answers if ctl == controller and s == seq), None)
-        if interface is not None:
-            by_key.setdefault((interface, controller), []).append((cycle, seq, answers[(interface, controller, seq)]))
-    for (interface, controller), rows in by_key.items():
-        rows.sort()
-        for (c0, s0, a0), (c1, s1, a1) in zip(rows, rows[1:]):
-            if c1 >= a0:
-                continue
-            out.applied += 1
-            if a1 < a0:
-                out.findings.append(f'ORDER H-ACMP: on interface {interface} the command {s1:#06x} received at {c1} '
-                                    f'after {s0:#06x} at {c0} was answered first ({a1} before {a0})')
+    for interface, (c0, s0, a0), (c1, s1, a1) in acmp_overlaps(log, group, spec.get('_replies', [])):
+        out.applied += 1
+        if a1 < a0:
+            out.findings.append(f'ORDER H-ACMP: on interface {interface} the command {s1:#06x} received at {c1} '
+                                f'after {s0:#06x} at {c0} was answered first ({a1} before {a0})')
     return out
+
+
+def acmp_unproved(text: str, group: Group, spec: dict) -> list[str]:
+    """What hooks-order-acmp's log lacks to have checked H-ACMP's order; nothing for another group. The group
+    measures no path, so no missing answer is refused by its grade: each command needs its answer on the interface
+    it was sent to, and each interface two commands that waited together."""
+    if group.name != 'hooks-order-acmp':
+        return []
+    log, _ = parsed(text, spec['sys_hz'], spec['cpu_hz'])
+    frames = [s.split() for s in group.steps if s.startswith('frame ')]
+    asked = [(int(w[1]), *command) for w in frames if (command := acmp_command(bytes.fromhex(w[2])))]
+    answers = acmp_answers(log)
+    compared = {interface for interface, *_ in acmp_overlaps(log, group, replies_of(text))}
+    return ([f'{group.name}: the command {seq:#06x} has no answer on interface {i}' for i, controller, seq in asked
+             if (i, controller, seq) not in answers]
+            + [f'{group.name}: no two commands waited together on interface {i}, so no order was compared'
+               for i in range(spec['interfaces']) if i not in compared])
 
 
 #: AECP commands whose change commits the face's settings (aecp_face.c changed): LOCK_ENTITY, SET_CLOCK_SOURCE

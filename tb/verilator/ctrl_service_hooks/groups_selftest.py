@@ -67,7 +67,7 @@ def check_flash_times() -> None:
         for line in Path(argv[2]).read_text().splitlines():
             seen[Path(line.split('\t')[1]).stem] = (os.environ if env is None else env).get(FLASH_TIMES)
     with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, 'run', simulated):
-        run.run_groups(Path(tmp), Path(tmp), groups, 1)
+        run.run_groups(Path(tmp), dict(executable_sha256='0'), Path(tmp), groups, 1)
     if seen != dict(a=None, b='120000:500', c='90000:400'):
         raise AssertionError(str(seen))
 
