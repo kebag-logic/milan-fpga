@@ -542,6 +542,7 @@ module cosim_top
       .alarm_i         (mgr_alarm_w),
       .nvm_pend_o      (nvm_pend_o),
       .nvm_unres_o     (nvm_unres_o),
+      .nvm_owed_o      (),
 `else
       .change_i        (nvm_change_w),
 `endif

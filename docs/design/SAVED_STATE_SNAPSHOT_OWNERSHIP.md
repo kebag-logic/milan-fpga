@@ -1102,7 +1102,9 @@ implements it:
 5. START, then erase, program and read back the non-authoritative slot FROM
    THE STAGE. On failure: publish the transaction verdict (which revokes
    nvm_backed), RELEASE, no ACK (F06_ack_after_failed_slot, an ACK after a
-   failed slot, is killed by F2).
+   failed slot, is killed by F2). A flash still busy with the write that ran
+   out of time holds the RELEASE back until it answers idle: the open capture
+   is what keeps a REBOOT's reload off the flash (#1210).
 6. On a verified slot: advance the sequence and the authoritative slot,
    publish VD_OK, ACK quoting the identity, read ack refused. If refused, the
    verified slot stands (its content is an attested capture) and the captured
@@ -1683,7 +1685,7 @@ The backend retains its nominal 50 ms hold.
 Its free-running millisecond tick gives a 49 ms guaranteed floor.
 The first tick can arrive immediately after ARM.
 The acceptance limit is therefore 24.5 ms, half that floor.
-**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135).
+**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135 and #1210).
 Its floor ratio is 3.3716x.
 The margin to 24.5 ms is 9.96680 ms.
 Since #584 each 8x8 STREAM_PORT_INPUT owns one AUDIO_CLUSTER, so the 8x8 census is 172 records and 13,850 bytes.
@@ -1703,6 +1705,12 @@ The receipt binds the unchanged firmware and the 8x8's new census.
 #1135 changed the PHY path again, and all six arms were measured again, on Verilator 5.050 (the receipt before used 5.052).
 78 of 96 captures repeat #584's system-cycle counts, and every 8x8 maximum is unchanged.
 The 1x1 ON maximum moved from 3.96810 to 3.96816 ms, and the 100 MHz 8x8 OFF minimum from 10.92073 to 10.92242 ms.
+#1210 changed when the firmware sends RELEASE, and all six arms were measured again.
+90 of 96 captures repeat #1135's system-cycle counts, and every maximum is unchanged.
+The 8x8 ON minimum moved from 14.51936 to 14.51504 ms.
+The six arms ran before the branch took in a later media-clock servo.
+The 50 MHz ON arm of each shape ran again with it, and all 32 captures repeat.
+All of them ran before the gPTP pin 488cca09 and the later `KL_nvm_backend`, and were not repeated with those.
 
 Each point contains 16 captures per traffic arm.
 The published maximum includes every capture in both arms.
@@ -1712,7 +1720,7 @@ The 1x1 maximum is 3.96816 ms (12.3483x floor ratio).
 |---|---|---|---|---|
 | 1x1 | 50 / 100, contract | ON | 3.95684 to 3.96816 | 12.3483x |
 | 1x1 | 50 / 100, contract | OFF | 3.90676 to 3.91180 | 12.5262x |
-| 8x8 | 50 / 100, contract | ON | 14.51936 to 14.53320 | 3.3716x |
+| 8x8 | 50 / 100, contract | ON | 14.51504 to 14.53320 | 3.3716x |
 | 8x8 | 50 / 100, contract | OFF | 14.34008 to 14.34644 | 3.4155x |
 | 8x8 | 100 / 100, non-contract | ON | 10.93360 to 10.94370 | 4.4775x |
 | 8x8 | 100 / 100, non-contract | OFF | 10.92242 to 10.92626 | 4.4846x |

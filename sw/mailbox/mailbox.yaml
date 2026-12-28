@@ -82,10 +82,13 @@
 # dev added these entries as its own minor 3 over 2.2, without the face
 # block; they join this contract as minor 4 when dev's work merges here, and
 # dev reaches 2.4 by adding the face block (the ruling on #665).
+#
+# Minor 5 (#1220): F_NVM.OWED, which the PHY hold of a REBOOT waits for. It only adds, in a free bit: a firmware
+# built against 2.4 leaves it 0, and the hold ends as before.
 
 version:
   major: 2
-  minor: 4
+  minor: 5
 magic: 0x4D42          # "MB"
 window_bytes: 0x8000   # host-visible window
 interfaces: 1          # AVB interfaces (link, grandmaster and domain per interface)
@@ -565,6 +568,7 @@ interface_face_registers:
         - {name: STALE, lsb: 3, width: 1, doc: a writer loss not made good}
         - {name: PEND, lsb: 4, width: 1, doc: accepted work no verified slot holds and DIRTY does not report}
         - {name: IMG_VALID, lsb: 5, width: 1, doc: the image in the window was validated}
+        - {name: OWED, lsb: 6, width: 1, doc: the store still has a write to do or the flash is busy; a REBOOT's reload waits for it}
         - {name: VERDICT, lsb: 8, width: 4, doc: the verdict on the last image offered}
     - name: F_COMMIT
       offset: 0x018

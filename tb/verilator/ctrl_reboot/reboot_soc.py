@@ -53,7 +53,8 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) ->
                                 ('gsi', 0, *[Subsignal(n, Pins(w)) for n, w in GSI_FIELDS])])
         return platform
 
-    def wired(soc: object, platform: object, addresses: dict, contract: object, interfaces: int) -> None:
+    def wired(soc: object, platform: object, addresses: dict, contract: object, interfaces: int,
+              glue: str = 'discrete') -> None:
         """split_soc's devices, the GSI window and the reset port's level on their pads."""
         pads = platform.request('gsi')
 
@@ -66,7 +67,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) ->
                     'i_gsi_ans_data_i': pads.ans_data}
 
         with patch.object(split_soc, 'face_ports', answered):
-            add_devices(soc, platform, addresses, contract, interfaces)
+            add_devices(soc, platform, addresses, contract, interfaces, glue=glue)
         soc.comb += platform.request('reboot').eq(soc.ctrl_reboot.req.storage)
 
     with patch.object(split_soc, 'platform_for', with_pads), patch.object(split_soc, 'add_devices', wired):
