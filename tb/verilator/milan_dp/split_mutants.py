@@ -273,6 +273,10 @@ ARMS = (
      "    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w,",
      "    assign {pp_nvm_img_valid_w, pp_nvm_owed_w, pp_nvm_pend_w,",
      "[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high"),
+    ("a hold's limit fixed at the default", DP,
+     "      .T_HOLD_MAX_MS_P  (REBOOT_HOLD_MAX_MS_P),",
+     "      .T_HOLD_MAX_MS_P  (12_000),",
+     "[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock"),
 )
 
 
