@@ -14,6 +14,12 @@ and a reset puts every register back, as on the Zynq-7020 test board.
       the starter then sets the PHY up again
   K4  both sides never drive the management line at once, and each bit of the
       starter stands for 10 ns before and after the rising edge of MDC
+  K5  whatever the undocumented bits of MMD register 2.8 hold, only the transmit
+      clock's skew changes; a PHY that already has it, from an earlier image,
+      is started as well
+  K6  a PHY with another skew there is refused: `running` stays 0 and the PHY
+      keeps every register as it was
+  K7  so is a PHY that does not answer that read, or does not take the write
 
 The PHY's own bits change right at the rising edge of MDC: the datasheet's
 delay tMD3 starts at 0 ns, so the starter must have taken the bit before it.
@@ -36,7 +42,7 @@ from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
 PHY_ADDRESS = 2
-CHECKS = ("K1", "K2", "K3", "K4")
+CHECKS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7")
 
 CELLS = """
 module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; assign O = IO; endmodule
@@ -65,20 +71,23 @@ static bool verdict(const char *name, bool ok) { printf("%s %s\n", name, ok ? "P
 struct Phy {                                 // management slave, sampled at the rising edge of MDC
   std::map<int, int> reg, mmd;
   bool reset = true, reading = false, for_me = false, advert_new = false, negotiated = false;
-  int ones = 0, bit = -1, writes = 0;
+  int ones = 0, bit = -1, writes = 0, asked = 0;
+  int skew_at_reset = 0x3def;                // MMD register 2.8 as the board's PHYs have it
+  bool mmd_silent = false, skew_stuck = false;
   uint32_t in = 0; uint16_t out = 0;
   bool drives = false, level = true;
   void power_up() {
     reg = {{0, 0x1140}, {2, 0x0022}, {3, 0x1622}, {4, 0x01e1}, {9, 0x0300}};
-    mmd = {{0x20000, 0x0009}, {0x20008, 0x01ef}, {0x7003c, 0x0006}};
+    mmd = {{0x20000, 0x0009}, {0x20008, skew_at_reset}, {0x7003c, 0x0006}};
     ones = 0; bit = -1; drives = false; advert_new = negotiated = false;
   }
   bool clock_on() { return !reset && (mmd[0x20000] & 2); }
-  int mmd_at() { return (reg[13] & 31) << 16 | reg[14]; }
+  int mmd_at() { return (reg[13] & 31) << 16 | reg[15 + 32]; }
+  int read(int r) { return r == 14 && reg[13] >> 14 == 1 ? mmd[mmd_at()] : reg[r]; }
   void write(int r, int v) {
     writes++;
     if (reset) return;
-    if (r == 14 && reg[13] >> 14 == 1) { mmd[(reg[13] & 31) << 16 | reg[15 + 32]] = v; return; }
+    if (r == 14 && reg[13] >> 14 == 1) { if (mmd_at() != 0x20008 || !skew_stuck) mmd[mmd_at()] = v; return; }
     if (r == 14) { reg[15 + 32] = v; return; }
     if (r == 4 || r == 9) advert_new = true;
     if (r == 0 && (v & 0x1200) == 0x1200) { negotiated = true; advert_new = false; }
@@ -87,45 +96,72 @@ struct Phy {                                 // management slave, sampled at the
   void rise(bool line) {
     if (bit < 0) { if (line) ones++; else if (ones >= 32) { bit = 1; in = 0; } else ones = 0; return; }
     in = in << 1 | line; bit++;
-    if (bit == 14) { reading = (in >> 10 & 3) == 2; for_me = (in >> 5 & 31) == ADDRESS; out = reg[in & 31]; }
+    if (bit == 14) {
+      reading = (in >> 10 & 3) == 2; for_me = (in >> 5 & 31) == ADDRESS;
+      asked = in & 31; out = read(asked);
+    }
     if (bit == 32) {
       if (!reading && for_me && (in >> 28 & 1) == 1) write(in >> 18 & 31, in & 0xffff);
       bit = -1; ones = 0;
     }
   }
   void answer() {                            // right after the rising edge, tMD3 = 0
-    drives = !reset && bit >= 15 && reading && for_me;
+    drives = !reset && bit >= 15 && reading && for_me && !(mmd_silent && asked == 14);
     level = drives && bit >= 16 ? out >> (31 - bit) & 1 : false;
   }
 };
 
+struct Board {                               // the starter and its PHY, 1 ns per step
+  Vbench t; Phy phy;
+  bool line_kept = true;                     // K4
+  int64_t line_change = -1000, mdc_rise = -1000;
+  int mdc = 0, line = 1;
+  void step(int64_t ns) {
+    t.boot_clk = ns * 10 % 152 < 76;         // the oscillator at 65.8 MHz: 15.2 ns
+    t.clk125 = phy.clock_on() && ns % 8 < 4;
+    t.phy_drives = phy.drives; t.phy_bit = phy.level;
+    t.eval();
+    line_kept &= !(t.oe && phy.drives);
+    if (t.line != line) { if (t.oe) { line_kept &= ns - mdc_rise >= 10; line_change = ns; } line = t.line; }
+    if (t.mdc != mdc) {
+      mdc = t.mdc;
+      if (mdc) { line_kept &= ns - line_change >= 10; mdc_rise = ns; phy.rise(line); phy.answer(); }
+    }
+  }
+};
+
+// Start a PHY whose MMD register 2.8 is `skew`. True when `running` rose and 2.8 is then `want`; with `want` -1, when
+// `running` stayed 0 for 2 ms, about five attempts, and no register but the MMD access pair changed.
+static bool start(int skew, int want, bool silent = false, bool stuck = false) {
+  Board b; Phy &phy = b.phy;
+  phy.skew_at_reset = skew; phy.mmd_silent = silent; phy.skew_stuck = stuck; phy.power_up(); phy.reset = false;
+  const auto reg = phy.reg, mmd = phy.mmd;
+  int64_t ns = 0;
+  while (ns < (want < 0 ? 2000000 : 4000000) && !b.t.running) b.step(ns++);
+  if (want >= 0) return b.t.running && phy.mmd[0x20008] == want;
+  bool kept = !b.t.running && phy.writes > 3 && phy.mmd == mmd;
+  for (const auto &r : reg) kept &= phy.reg[r.first] == r.second;
+  return kept;
+}
+
 int main() {
-  Vbench t; Phy phy; phy.power_up();
-  bool k1 = true, k2 = false, k3 = false, k4 = true;
-  int64_t line_change = -1000, mdc_rise = -1000, stopped = -1, fell = -1;
-  int mdc = 0, line = 1, resets_left = 1;
+  Board b; Vbench &t = b.t; Phy &phy = b.phy; phy.power_up();
+  bool k1 = true, k2 = false, k3 = false;
+  int64_t stopped = -1, fell = -1;
+  int resets_left = 1;
   phy.reset = true;
-  // 1 ns per step. The oscillator at 65.8 MHz: 15.2 ns. The first 300 us in reset, a reset again once running.
+  // The first 300 us in reset, a reset again once running.
   int64_t running_since = -1;
   for (int64_t ns = 0; ns < 6000000; ns++) {
     if (ns == 300000) { phy.power_up(); phy.reset = false; }
     if (resets_left && running_since > 0 && ns == running_since + 20000) {
-      const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x20008] == 0x018f && phy.mmd[0x7003c] == 0
+      const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x20008] == 0x3d8f && phy.mmd[0x7003c] == 0
                        && phy.reg[4] == 1 && phy.reg[9] == 0x200 && phy.negotiated && !phy.advert_new;
       k2 = set && t.starts == 1;
       phy.reset = true; phy.drives = false; stopped = ns; resets_left--;
     }
     if (stopped > 0 && ns == stopped + 50000) { phy.power_up(); phy.reset = false; }
-    t.boot_clk = ns * 10 % 152 < 76;
-    t.clk125 = phy.clock_on() && ns % 8 < 4;
-    t.phy_drives = phy.drives; t.phy_bit = phy.level;
-    t.eval();
-    k4 &= !(t.oe && phy.drives);
-    if (t.line != line) { if (t.oe) { k4 &= ns - mdc_rise >= 10; line_change = ns; } line = t.line; }
-    if (t.mdc != mdc) {
-      mdc = t.mdc;
-      if (mdc) { k4 &= ns - line_change >= 10; mdc_rise = ns; phy.rise(line); phy.answer(); }
-    }
+    b.step(ns);
     if (ns < 300000) k1 &= !t.running && phy.writes == 0;
     if (t.running && running_since < 0) running_since = ns;
     if (stopped > 0 && fell < 0 && !t.running) { fell = ns; k3 = fell - stopped <= 1000; }
@@ -138,7 +174,10 @@ int main() {
   bool ok = verdict("K1", k1);
   ok &= verdict("K2", k2);
   ok &= verdict("K3", k3);
-  ok &= verdict("K4", k4);
+  ok &= verdict("K4", b.line_kept);
+  ok &= verdict("K5", start(0x01ef, 0x018f) && start(0xc1f0, 0xc190) && start(0x3d8f, 0x3d8f));
+  ok &= verdict("K6", start(0x3cef, -1) && start(0x3dcf, -1));
+  ok &= verdict("K7", start(0x3def, -1, true) && start(0x3def, -1, false, true));
   return !ok;
 }
 """
@@ -211,11 +250,14 @@ def self_test(work: Path) -> bool:
         ("K2", "the PHY's bit taken after the rising edge of MDC", {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}, HARNESS),
         ("K2", "10 and 100 Mb/s still advertised",
          {"SETTINGS": [pair for pair in milan_ksz9031_starter.SETTINGS if pair[0] != 4]}, HARNESS),
-        ("K2", "the transmit clock pad left without its shift",
-         {"SETTINGS": [pair for pair in milan_ksz9031_starter.SETTINGS if pair[1] != 0x018F]}, HARNESS),
+        ("K2", "the transmit clock pad left without its shift", {"TX_SKEW": 15}, HARNESS),
         ("K3", "a stopped clock seen late", {"STILL": 2**12}, HARNESS),
         ("K4", "a PHY that answers one bit early", {},
          replaced(HARNESS, "drives = !reset && bit >= 15", "drives = !reset && bit >= 14")),
+        ("K5", "one fixed word for every PHY",
+         {"SETTINGS": [(13, 2), (14, 8), (13, 0x4002), (14, 0x3D8F), *milan_ksz9031_starter.SETTINGS]}, HARNESS),
+        ("K6", "another skew taken for the one at reset", {"TX_SKEW_AT_RESET": 7}, HARNESS),
+        ("K7", "a lost write that reads back as wanted", {"TX_SKEW": 15}, HARNESS),
     )
     ok = True
     for index, (name, what, change, harness) in enumerate(plants):

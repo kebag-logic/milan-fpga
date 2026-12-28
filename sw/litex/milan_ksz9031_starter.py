@@ -7,8 +7,13 @@ still until bit 1 of MMD register 2.0 is written. Nothing clocked by it can do
 that. This block runs on the configuration oscillator (CFGMCLK, 65 MHz +-50 %),
 which needs neither the PHY nor the processor.
 
-It waits, checks that the PHY answers, writes `SETTINGS`, and raises `running`
-once the clock has been seen to toggle for a while. `running` is meant to hold
+It waits, checks that the PHY answers, moves the transmit clock pad's skew
+(`TX_SKEW`), writes `SETTINGS`, and raises `running` once the clock has been
+seen to toggle for a while. The skew shares its register with bits that are not
+documented, so the block reads the register, changes that one field and reads
+it back. When the field holds neither the PHY's reset value nor `TX_SKEW`, or
+the word read back is another one, it writes no setting and starts again from
+the wait: `running` stays 0. `running` is meant to hold
 the design's PLL in reset while it is 0. When the clock stops, a PHY reset for
 instance, `running` falls and the block starts again from the wait.
 
@@ -28,15 +33,23 @@ from litex.gen import LiteXModule
 PHY_ID1 = 0x0022
 
 
+def _mmd_at(device: int, register: int) -> list[tuple[int, int]]:
+    """The three writes after which register 14 is that MMD register."""
+    return [(13, device), (14, register), (13, 0x4000 | device)]
+
+
 def _mmd(device: int, register: int, value: int) -> list[tuple[int, int]]:
     """The four writes that set one MMD register through registers 13 and 14."""
-    return [(13, device), (14, register), (13, 0x4000 | device), (14, value)]
+    return [*_mmd_at(device, register), (14, value)]
 
 
+#: The transmit clock pad's skew, bits 9:5 of MMD register 2.8, in steps of 0.06 ns: 15 is no shift and the value after
+#: reset, 12 is three steps early. A new image finds 12 when an earlier one has run since the PHY's last reset.
+TX_SKEW_AT_RESET = 15
+TX_SKEW = 12
 #: (register, value), in order. 2.0 is its value after reset, 0x0009, with the 125 MHz output on.
 SETTINGS = [
     *_mmd(2, 0x00, 0x000B),   # CLK125_NDO on
-    *_mmd(2, 0x08, 12 << 5 | 15),  # transmit clock pad 3 steps of 0.06 ns early; 15, the receive clock's, is no shift
     *_mmd(7, 0x3C, 0x0000),   # no Energy-Efficient Ethernet: its wake time would spoil the gPTP timestamps
     (4, 0x0001),              # advertise neither 10 nor 100 Mb/s: the RGMII port runs at 1000 Mb/s only
     (9, 0x0200),              # advertise 1000 Mb/s full duplex
@@ -94,7 +107,7 @@ class _ManagementFrames(LiteXModule):
 
 
 class KSZ9031Starter(LiteXModule):
-    """`running` is 1 while `clk125` toggles. `starts` counts the passes of SETTINGS, up to 15.
+    """`running` is 1 while `clk125` toggles. `starts` counts the passes of the sequence, up to 15.
 
     `boot_clk` clocks the block; the constants below count its cycles.
     """
@@ -131,23 +144,30 @@ class KSZ9031Starter(LiteXModule):
         ]
         self.comb += toggles.eq(still != self.STILL)
 
-        # The sequence. Step PROBE reads register 2; the steps before it write SETTINGS.
-        probe = len(SETTINGS)
-        step = Signal(max=probe + 1, reset=probe)
+        # The sequence: (register, value) to write, or (register, None) to read.
+        skew = Signal(16)
+        steps = [(2, None), *_mmd_at(2, 0x08), (14, None), (14, skew), (14, None), *SETTINGS]
+        identify, skew_before, skew_after = (n for n, (_, value) in enumerate(steps) if value is None)
+        step = Signal(max=len(steps))
         self.frames = frames = _ManagementFrames(pads, phy_address, self.MDC_HALF, self.SAMPLE)
-        self.comb += [
-            frames.read.eq(step == probe),
-            Case(step, {
-                **{n: [frames.register.eq(reg), frames.value.eq(val)] for n, (reg, val) in enumerate(SETTINGS)},
-                "default": frames.register.eq(2),
-            }),
-        ]
+        self.comb += Case(step, {
+            n: [frames.register.eq(register), frames.read.eq(1) if value is None else frames.value.eq(value)]
+            for n, (register, value) in enumerate(steps)})
+        # A read whose answer is not `expected` starts the sequence again. A PHY that is silent reads as all ones.
+        field = frames.answer[5:10]
+        expected = Signal()
+        self.comb += Case(step, {
+            identify: expected.eq(frames.answer == PHY_ID1),
+            skew_before: expected.eq((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)),
+            skew_after: expected.eq(frames.answer == skew),
+            "default": expected.eq(1),
+        })
         timer = Signal(self.WAIT_BITS)
         seen = Signal(self.SEEN_BITS)
         self.fsm = fsm = ClockDomainsRenamer("boot")(FSM(reset_state="WAIT"))
         fsm.act("WAIT",
             NextValue(timer, timer + 1),
-            If(timer == 2**self.WAIT_BITS - 1, NextValue(step, probe), NextState("SEND")))
+            If(timer == 2**self.WAIT_BITS - 1, NextValue(step, 0), NextState("SEND")))
         fsm.act("SEND",
             frames.go.eq(1),
             NextState("SENT"))
@@ -155,10 +175,11 @@ class KSZ9031Starter(LiteXModule):
             NextValue(timer, 0),
             NextValue(seen, 0),
             If(~frames.busy,
-                If(frames.read,
-                    NextValue(step, 0),
-                    If(frames.answer == PHY_ID1, NextState("SEND")).Else(NextState("WAIT"))
-                ).Elif(step == probe - 1,
+                If(step == skew_before,
+                    NextValue(skew, Cat(frames.answer[:5], Constant(TX_SKEW, 5), frames.answer[10:]))),
+                If(~expected,
+                    NextState("WAIT")
+                ).Elif(step == len(steps) - 1,
                     If(self.starts != 15, NextValue(self.starts, self.starts + 1)),
                     NextState("CHECK")
                 ).Else(NextValue(step, step + 1), NextState("SEND"))))
