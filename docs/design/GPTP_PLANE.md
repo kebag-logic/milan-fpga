@@ -196,7 +196,11 @@ It reads the engine's signed word, to the nanosecond.
 
 Two answered exchanges give the neighborRateRatio.
 
-Beyond 488 ppm the neighbor's clock has stepped (FPGA-gPTP #126).
+Beyond 488 ppm it counts as a step (FPGA-gPTP #126).
+
+The limit applies to the measured rate.
+
+Two clocks under trim can pass it without a step.
 
 That exchange counts as a lost response.
 
@@ -204,7 +208,9 @@ The last good ratio and delay stay, and asCapable stands.
 
 A lasting wrong ratio clears asCapable at the fifth exchange.
 
-The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists the steps that pass unseen.
+A clock that slews faster than that loses it too.
+
+The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
 
 The donor's engine suite grades this.
 

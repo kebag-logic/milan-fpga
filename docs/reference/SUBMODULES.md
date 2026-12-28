@@ -1317,7 +1317,7 @@ PR #125 adds the donor's `make parent-idiom`, for developers only.
 
 | gPTP issue | Merged PR | Parent-visible result |
 |---|---|---|
-| #126, a neighbor's clock step cleared asCapable | [#127](https://github.com/Mister-M-alt/FPGA-gPTP/pull/127) | A neighborRateRatio more than 488 ppm from 1 is refused: two sound clocks and this clock's trim stay within 400 ppm. The exchange counts as a lost response, the last good ratio and delay stay, and asCapable stands. A ratio that stays outside clears asCapable at the fifth exchange. A step below 0.49 ms per second of window passes unseen, as does one near a multiple of 2^34 ns |
+| #126, a neighbor's clock step cleared asCapable | [#127](https://github.com/Mister-M-alt/FPGA-gPTP/pull/127) | A measured neighborRateRatio more than 488 ppm from 1 is refused: two sound clocks and this clock's trim stay within 400 ppm. That is the engine's policy, not the standard's. The exchange counts as a lost response, the last good ratio and delay stay, and asCapable stands. A ratio that stays outside clears asCapable at the fifth exchange. At equal rates a step below about 0.49 ms per second of window passes unseen; a rate difference moves that figure. A step near a multiple of 2^34 ns passes too. First contact, a step of our own clock and a stale window skip the test |
 
 `gen_gptp_ucode.py` changes; `KL_gptp_ucpu.sv` changes one comment.
 

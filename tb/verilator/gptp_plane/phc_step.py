@@ -91,6 +91,11 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
         )
         for name, scope, old, new, assertion in defects:
             arms.append((name, plant(source, name, scope, old, new), assertion))
+        # The same window with the refusal off as well: its wrong ratio is used.
+        used = "stale-rate-window-used"
+        kept = plant(source, used, None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_NR3, fmt=FMT_Q)\n', "")
+        refusal = '    p.emit("END")                                    # a step: lost\n'
+        arms.append((used, plant(kept, used, None, refusal, ""), "asCapable never falls after step"))
     for name, program, assertion in arms:
         directory = work / name
         directory.mkdir(exist_ok=True)

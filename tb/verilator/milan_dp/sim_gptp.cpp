@@ -546,9 +546,18 @@ class GptpPlaneHarness {
   int64_t pd_target = 600;
   int64_t pd_expect = 0;
   int64_t pd_bias = 0;  // the plane's delay less `pd_expect`, at 600 ns
-  //! How far the peer's clock is ahead of the PHC. It runs at the PHC's rate,
-  //! so the engine's neighborRateRatio is 1; a change of it is a clock step.
+  //! How far the peer's clock is ahead of the PHC; a change of it is a clock
+  //! step. The peer runs at the PHC's rate, so the engine's neighborRateRatio
+  //! is 1, unless `pd_fast_ppm` makes it gain from `pd_fast_from_ns` on.
   uint64_t pd_ahead_ns = 20000000;
+  int64_t pd_fast_ppm = 0;
+  uint64_t pd_fast_from_ns = 0;
+  //! fabric cycles from a request's launch to the peer's response
+  uint64_t pd_answer_cyc = 300;
+  //! What a stretch of PHC time gains on the peer's clock.
+  int64_t peer_gain(int64_t phc_time) const {
+    return phc_time * pd_fast_ppm / 1000000;
+  }
   //! FPGA-gPTP #94: when nonzero, a second clock identity answers every
   //! request too, the Milan v1.2 4.2.6.2.5 multiple-responder shape
   uint64_t pd_second = 0;
@@ -569,7 +578,7 @@ class GptpPlaneHarness {
       uint64_t t1 = 0;
       if (!observer.t1_of(0x2, seq, &t1)) return;
       pd_scan++;
-      run(dut, 300);
+      run(dut, pd_answer_cyc);
       //! ONE TIME BASE for all four instants: the PHC's. t1 is the launch
       //! the observer reported off the PHC, so the residence this peer
       //! manufactures and the t4 it predicts have to be read off the same
@@ -599,8 +608,9 @@ class GptpPlaneHarness {
       //! t3 is the peer's steady clock at the response, and the residence
       //! moves t2. A residence laid on t3 would step the peer's clock between
       //! two responses, which the engine refuses (FPGA-gPTP #126).
-      const uint64_t t3 = now + pd_ahead_ns;
-      const uint64_t t2 = t3 - static_cast<uint64_t>(residence);
+      const uint64_t t3 = now + pd_ahead_ns
+          + static_cast<uint64_t>(peer_gain(static_cast<int64_t>(now - pd_fast_from_ns)));
+      const uint64_t t2 = t3 - static_cast<uint64_t>(residence + peer_gain(residence));
       //! the response's first beat is accepted on the next cycle, and this
       //! leg runs the PHC at 8 ns per cycle (PTP_INCR above)
       const uint64_t t4_est = now + 8;
@@ -1922,6 +1932,8 @@ class GptpPlaneHarness {
     const uint32_t delay = axi_read(dut, 0x6E4);
     expect("[#126] harness precondition: the public delay is not 0",
            delay != 0, 1);
+    //! another delay, so that a held one and a fresh one read differently
+    pd_target = 700;
     pd_ahead_ns -= 10000000;
     expect("[#126] the exchange across the step is answered",
            answer_one_request(dut), 1);
@@ -1935,6 +1947,33 @@ class GptpPlaneHarness {
     expect("[#126] the exchange after the step is measured again",
            engine_stores_the_prediction(dut), 1);
     expect("[#126] asCapable stands after it", fabric_ascapable(dut), 1);
+    pd_target = target_before;
+  }
+
+  //! The engine measures the link in the neighbor's time, so it multiplies its
+  //! own turnaround by the neighborRateRatio (IEEE 802.1AS-2020 11.2.19.3.4).
+  //! This peer runs 300 ppm fast and answers after 1 ms of PHC time: with the
+  //! ratio unused the delay is 150 ns short, far over kDelayNearNs.
+  void prove_the_rate_ratio_corrects_the_delay(Vmilan_datapath *dut) {
+    const int64_t target_before = pd_target;
+    const uint64_t answer_before = pd_answer_cyc;
+    pd_target = 600;
+    pd_fast_from_ns = phc_ns(dut);
+    pd_fast_ppm = 300;
+    //! the rate window from this exchange to the next lies wholly in the new rate
+    expect("[rate ratio] the exchange that opens the window is answered",
+           answer_one_request(dut), 1);
+    pd_answer_cyc = 1000000 / 8;
+    expect("[rate ratio] the late answer of the fast peer arrives",
+           answer_one_request(dut), 1);
+    expect("[rate ratio] the delay is corrected by the neighborRateRatio",
+           engine_stores_the_prediction(dut), 1);
+    expect("[rate ratio] asCapable stands", fabric_ascapable(dut), 1);
+    //! back to the PHC's rate from where the peer's clock is now, without a step
+    pd_ahead_ns += static_cast<uint64_t>(
+        peer_gain(static_cast<int64_t>(phc_ns(dut) - pd_fast_from_ns)));
+    pd_fast_ppm = 0;
+    pd_answer_cyc = answer_before;
     pd_target = target_before;
   }
 
@@ -2405,6 +2444,7 @@ int GptpPlaneHarness::run() {
   prove_an_entry_zero_change_is_a_path_change(dut);
   prove_every_negative_delay_reads_zero_publicly(dut);
   prove_a_neighbor_clock_step_keeps_ascapable(dut);
+  prove_the_rate_ratio_corrects_the_delay(dut);
   prove_ascapable_falls_at_a_link_loss(dut);
   prove_ascapable_falls_when_link_ctrl_withdraws_the_link(dut);
   prove_a_link_loss_inside_the_cease_ends_it(dut);

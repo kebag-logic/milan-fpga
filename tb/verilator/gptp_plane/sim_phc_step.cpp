@@ -360,12 +360,13 @@ class Harness {
   }
 
   void exercise_liveness() {
-    // A received response resets lostResponses (IEEE 802.1AS-2020 11.2.19).
-    // allowedLostResponses is 3 (11.2.13.4), and the MDPdelayReq RESET
-    // increments while lostResponses <= allowedLostResponses (802.1AS-2011
-    // Figure 11-8, FPGA-gPTP #90), so after a crossing exchange that is
-    // answered, the fifth unanswered request clears asCapable when the next
-    // interval judges it lost.
+    // A received response resets lostResponses (802.1AS-2011 11.2.15.3).
+    // allowedLostResponses is 3 (802.1AS-2011 11.5.3; the 2020 edition's
+    // default is 9), and the MDPdelayReq RESET increments while
+    // lostResponses <= allowedLostResponses (802.1AS-2011 Figure 11-8,
+    // FPGA-gPTP #90). So after a crossing exchange that is answered, the
+    // fifth unanswered request clears asCapable when the next interval
+    // judges it lost.
     requalify("liveness: answered exchanges requalify after silence");
     check_.dec("liveness: one grandmaster-driven step",
                silence_across_step("liveness", true, kInExchange), 1);

@@ -85,13 +85,15 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 - gPTP `488cca09` brings PRs #125 and #127.
 - PR #127 cures gPTP #126.
-- A neighbor's clock step now counts as one lost response.
+- A detected neighbor clock step counts as one lost response.
 - Before, it was taken as a clock rate.
 - One such step could clear asCapable.
 - The last good ratio and delay stay.
-- The limit is 488 ppm from the nominal rate.
+- The limit is a measured rate 488 ppm from nominal.
 - A lasting wrong rate clears asCapable at the fifth exchange.
-- Steps below 0.49 ms per second still pass unseen.
+- At equal rates that is about 0.49 ms/s.
+- A rate difference between the clocks moves that figure.
+- Smaller steps still pass unseen.
 - PR #125 only adds a make target for developers.
 
 ## Unreleased - gPTP pin 20a12f58
