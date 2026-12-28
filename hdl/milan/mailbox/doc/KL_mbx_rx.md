@@ -28,6 +28,7 @@ This page shows how the module does it.
 
 **Words are written before the verdict.** The module has no buffer for a whole frame, so the words go into the ring as they come.
 It writes only into space that the core has released. A frame that is dropped later leaves words in the ring, but the head does not move, so nobody reads them.
+If one word finds no space, the whole frame is dropped (`RX_DROP`), also when the core frees space before the last byte.
 
 **Two heads.** The core sees `rx_head_words_o`. The module writes from `wr_head_r`, which is ahead of it by the held record, if there is one.
 So the next frame lands behind the held one.

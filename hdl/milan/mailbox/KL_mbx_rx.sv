@@ -172,7 +172,7 @@ module KL_mbx_rx
   logic [NE_C-1:0] en_r;        //! BOUND_EN
   logic [NE_C-1:0] vlo_r;       //! BOUND_EID_LO written since the reset (else it reads 0)
   logic [NE_C-1:0] vhi_r;       //! BOUND_EID_HI written since the reset (else it reads 0)
-  logic [NE_C-1:0] owed_r;      //! the entry changed while enabled, and no copy begun since has ended
+  logic [NE_C-1:0] owed_r;      //! the entry was enabled, or changed while it was, and no copy begun since has ended
   logic            cp_busy_r;   //! the copier is copying entry cp_k_r
   logic [KW_C-1:0] cp_k_r;      //! the entry the copier copies, or looks at for an owed copy
   logic [2:0]      cp_b_r;      //! the copier's next step
