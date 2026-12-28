@@ -58,7 +58,7 @@ module KL_link_guard #(
   // ---- resets and state ----
   output wire        reinit_o,       //! resets the MAC's system side
   output wire        eth_rst_o,      //! resets the MAC's Ethernet side; ends before reinit_o
-  //! the receive clock runs: a sign of the link that needs neither MDIO nor software
+  //! 0: the receive clock has stopped. A sign of the link without MDIO or software; also 1 before that clock ever ran
   output wire        link_est_o,
   output wire [31:0] stat_o,         //! register LINKG_STAT
 

@@ -4654,8 +4654,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   generate if (I2SPB_P != 0) begin : g_i2s_player
   KL_i2s_playback #(.MCLK_DIV_LOG2(MCLK_DIV_LOG2_C),
                     .CLK_FREQ_HZ(MILAN_CLK_FREQ_HZ),
-                    //! the fill at which the FIFO starts and to which it is recentred, in stereo pairs, not samples:
-                    //! 16 pairs are 333 us at 48 kHz, which docs/design/TIME_SYNC.md counts in the delay to the pins
+                    //! the fill at which its main FIFO starts and to which it is recentred, in pairs, not samples
+                    //! (the delay is the fill of two FIFOs: docs/design/TIME_SYNC.md)
                     .SETPOINT_P((6 * 2) + 4)) i2s_player (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .clk_audio_i  (clk_audio_i),

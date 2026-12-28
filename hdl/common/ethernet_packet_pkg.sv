@@ -54,8 +54,8 @@ parameter int ETH_HEADER_BUFFER_WIDTH = ETH_HEADER_CHUNKS * TDATA_WIDTH;
 parameter int PCP_BIT_WIDTH = 3;
 
 // ---- egress queues ----
-//! q0 to q4. A higher number has the higher priority. A sixth, unused queue did not fit the XC7A100T
-//! (docs/history/v1/NXN_ARCHITECTURE.md): do not add a spare one
+//! q0 to q4. A higher number has the higher priority. Do not add a spare one: a queue costs about
+//! 150 slices of an XC7A100T that is full (an estimate, docs/history/v1/NXN_ARCHITECTURE.md 6.3)
 parameter int NUMBER_OF_QUEUES = 5;
 
 parameter int PRIORITY_QUEUES_BIT_WIDTH = $clog2(NUMBER_OF_QUEUES);

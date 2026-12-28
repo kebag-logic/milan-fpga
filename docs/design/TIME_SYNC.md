@@ -431,7 +431,7 @@ Before #629, INTERNAL free-ran.
 | Interface after the grid | Fixed delay | Shipped |
 |---|---|---|
 | Crossbar `phys_smp_o` | streams x 4 + 2 axis cycles: 6 at one stream, 18 at four, 34 at eight. Convert at the shape's own axis clock: 6 cycles are 60 ns at 100 MHz and 120 ns on the AX7101, whose `milan` domain is 50 MHz | every shape; part of the read-to-adoption path the out-lead derives from |
-| I2S DAC (the Arty shapes: `I2SPB_P = 1`, the DAC crossbar-fed) | + `KL_i2s_playback`: 16 pairs = 16 frames (333 us; `SETPOINT_P` counts pairs) + 1 serializer frame | out of #632's scope: its own fill law, unchanged |
+| I2S DAC (the Arty shapes: `I2SPB_P = 1`, the DAC crossbar-fed) | + `KL_i2s_playback`: about 16 frames after the start (333 us; `SETPOINT_P` counts pairs), about 32 after a recentre, as `cdc_pair_fifo` holds 16 more, + 1 serializer frame | out of #632's scope: its own fill law, unchanged |
 | TDM8 frame pin, slot k | the read at event n reaches the pins in the frame starting at E_(n+2); slot k's MSB (32k + 1) bit periods at 12.288 MHz later (81.4 ns each) | SHIPPED on the AX7101 1x1 TDM8 shape: `KL_tdm_render_master` on `tdm.dout`. `make -C tb/verilator/milan_dp_render tdm8render` grades every slot at its presentation time |
 
 Until #632 the render path held one constant latency.

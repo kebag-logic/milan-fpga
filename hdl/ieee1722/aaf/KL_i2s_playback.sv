@@ -14,12 +14,14 @@
  * Clock    MCLK, SCLK and LRCK are clk_audio_i divided by 2, 8 and 512. Do not make them with a fractional
  *          accumulator: its edges move by a period of clk_i, and the DAC turned that into strong distortion
  *          at every level (THD+N -4.5 dB).
- * Fill     The main FIFO starts to give pairs when it holds SETPOINT_P of them. That fill is the module's delay. After
- *          that the fill moves with the difference of the two clocks. Only these three correct it:
- *            empty        the FIFO fills up to the target again before it gives the next pair. When cdc_pair_fifo is
- *                         empty too, the DAC gets the last pair again and again, one underrun for each frame.
+ * Fill     The main FIFO starts to give pairs when it holds SETPOINT_P of them. cdc_pair_fifo then takes all it has
+ *          room for, 16 when it is empty: with a target of 16 or less the main FIFO runs empty at once. The delay is
+ *          the fill of both FIFOs. It moves with the difference of the two clocks, and only these three correct it:
+ *            empty        the main FIFO fills up to the target again before it gives the next pair. When cdc_pair_fifo
+ *                         is empty too, the DAC gets the last pair again and again, one underrun for each frame.
  *            full         the queue in front of it fills too, then new pairs are lost, an overrun
- *            recenter_p_i the fill is set to the target at once, but not while the FIFO fills up
+ *            recenter_p_i the main FIFO is set to the target at once, but not while it fills up. The pairs in
+ *                         cdc_pair_fifo come on top, so the delay is longer than after the start
  */
 
 `default_nettype none
@@ -61,11 +63,11 @@ module KL_i2s_playback #(
   output logic [15:0] underruns_o,       //! audio frames without a new pair; stops at 0xFFFF
   output logic [15:0] overruns_o,        //! clocks in which a pair was lost; stops at 0xFFFF
   output logic signed [15:0] trim_o,     //! always 0; the register stays
-  //! pulse: set the fill to the target, for a step of the PHC. It is heard once; the slow way back would take minutes
+  //! pulse: set the main FIFO to the target, for a step of the PHC. It is heard once; the slow way back takes minutes
   input  wire         recenter_p_i,
-  output logic [15:0] fill_o,            //! pairs in the main FIFO
-  output logic        media_reset_p_o,   //! pulse: overrun, underrun or recentre
-  output logic        converged_o,       //! the fill was near the target for 100 ms; 0 again when it is far off
+  output logic [15:0] fill_o,            //! pairs in the main FIFO; those in cdc_pair_fifo are not in it
+  output logic        media_reset_p_o,   //! pulse: an overrun, a recentre, or the main FIFO ran empty
+  output logic        converged_o,       //! fill_o was near the target for 100 ms; 0 again when far off (RESET_BAND_C)
   //! the 32 bits that went out in the last left half, to check the serial line without a scope. The sample is
   //! (dbg_frame_o >> 7) & 0xFFFFFF, as I2S sends it one bit late
   output logic [31:0] dbg_frame_o
@@ -119,7 +121,7 @@ module KL_i2s_playback #(
       (SETPOINT_P == 0) ? (FIFO_LOG2+1)'(64)  : (FIFO_LOG2+1)'(12);
   localparam logic [FIFO_LOG2:0] RESET_BAND_C =
       (SETPOINT_P == 0) ? (FIFO_LOG2+1)'(128) : (FIFO_LOG2+1)'(24);
-  //! 0 when the band reaches below an empty FIFO. RESET_LO_C = 0: no lower limit, as the FIFO runs empty first
+  //! 0 when the band reaches below an empty FIFO. RESET_LO_C = 0: no low fill clears converged_o, not even 0
   localparam logic [FIFO_LOG2:0] CONV_LO_C =
       (SETPOINT_C > CONV_BAND_C)  ? (SETPOINT_C - CONV_BAND_C)  : '0;
   localparam logic [FIFO_LOG2:0] RESET_LO_C =
@@ -135,7 +137,7 @@ module KL_i2s_playback #(
   localparam int MS_DIV_C = CLK_FREQ_HZ / 1000;
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
   logic [6:0]  conv_ms_r;      //! milliseconds near the target
-  logic        was_filled_r;   //! the main FIFO held a pair since the last underrun; without one, nothing is reported
+  logic        was_filled_r;   //! the main FIFO held a pair since it last ran empty; recentre needs it
 
   //! the pairs of this clock, A before B
   logic        pushA_w, pushB_w;
@@ -335,8 +337,8 @@ module KL_i2s_playback #(
         bit_r <= bit_r + 6'd1;
         if (bit_r < 6'd32) dbg_sh_r <= {dbg_sh_r[30:0], i2s_sdin_o};
         if (bit_r == 6'd32) dbg_frame_a_r <= dbg_sh_r;
-        // Send the highest bit at once. I2S wants it one SCLK after LRCK, and the output registers already give that
-        // delay. One more bit in front would put the sign where the next bit belongs.
+        // I2S wants the highest bit one SCLK after LRCK. LRCK changes when the half starts, and this first fall of SCLK
+        // comes one SCLK later. One more bit in front would put the sign where the next bit belongs.
         if (bit_r == 6'd32) begin        // the right half starts
           i2s_sdin_o <= pend_right_r[23];
           shift_r    <= {pend_right_r[22:0], 9'h000};

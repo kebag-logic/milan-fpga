@@ -24,22 +24,24 @@ The ports and the parameters have their texts in the module. This page does not 
 ## How it works
 
 1. **Pairs.** The module takes channel 0 and channel 1 of each frame, 24 bits each. It skips the other channels. The low-pass filter can give the pairs instead.
-2. **Main FIFO.** The pairs wait here. The FIFO gives nothing until it holds its target, `SETPOINT_P` pairs. With 0 the target is half of the FIFO. That fill is the delay.
-3. **Crossing.** `cdc_pair_fifo` brings the pairs into `clk_audio_i`.
+2. **Main FIFO.** The pairs wait here. The FIFO gives nothing until it holds its target, `SETPOINT_P` pairs. With 0 the target is half of the FIFO.
+3. **Crossing.** `cdc_pair_fifo` brings the pairs into `clk_audio_i`. It holds 16 pairs and takes all it has room for.
 4. **Serial line.** Plain dividers make MCLK, SCLK and LRCK. One pair goes out in each frame.
+
+**The delay** is the fill of both FIFOs together. With a target of 16, `cdc_pair_fifo` takes all pairs at the start. The main FIFO is then empty, and `fill_o` shows only what is left there.
 
 **The fill moves** when the stream and the DAC have different clocks.
 
 - Too slow a stream: the FIFO runs empty. The DAC gets the last pair again, and `underruns_o` counts the frames, also those before the first pair. The FIFO then fills up to the target before it goes on.
 - Too fast a stream: the FIFO is full, then the queue of four pairs in front of it. After that new pairs are lost, and `overruns_o` counts the clocks in which that happens.
-- `recenter_p_i` sets the fill to the target at once, but not while the FIFO fills up. `milan_datapath` does this after a change of the grandmaster.
+- `recenter_p_i` sets the main FIFO to the target at once, but not while it fills up. The pairs in `cdc_pair_fifo` come on top, so the delay is then longer than after the start. `milan_datapath` does this after a change of the grandmaster.
 
 ## How to modify
 
-- **The delay** is `SETPOINT_P`, in pairs. `milan_datapath` sets 16 pairs, 333 us at 48 kHz. [TIME_SYNC.md](../../../../../docs/design/TIME_SYNC.md) counts it.
-- **The limits of `converged_o`** are in pairs too. It becomes 1 with less than 12 pairs off the target, and 0 with more than 24. When `SETPOINT_P` is 0, the limits are 64 and 128. With a target of 24 or less, a low fill does not make it 0: the FIFO runs empty first.
+- **The delay** follows `SETPOINT_P`, in pairs. `milan_datapath` sets 16. That gives about 333 us at 48 kHz after the start, and about twice that after a recentre. [TIME_SYNC.md](../../../../../docs/design/TIME_SYNC.md) counts it.
+- **The limits of `converged_o`** are in pairs too. It becomes 1 with less than 12 pairs off the target, and 0 with more than 24. When `SETPOINT_P` is 0, the limits are 64 and 128. With a target of 24 or less, no low fill makes it 0, also not an empty FIFO.
 - **The dividers** must stay plain. A divider with a fraction gives a clock that shakes, and the DAC distorts.
-- **The serial line.** The output registers already give I2S its delay of one bit. Do not add another.
+- **The serial line.** The first bit goes out at the first fall of SCLK after LRCK has changed. That is the delay of one bit that I2S wants. Do not add another.
 
 ## Impact and check
 

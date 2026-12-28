@@ -55,3 +55,5 @@ make -C tb/verilator/avtp_rxmon        # each counter
 make -C tb/verilator/aaf_audio_loop    # talker, parser, this module and the depacketizer
 make -C tb/verilator/input_loopback
 ```
+
+`tsn_fuzz` and `milan_dp` build it too.
