@@ -8,7 +8,8 @@ Nothing in the drawing is written by hand. Both halves are parsed:
     hdl/**/*.sv      every instance of the four crossing primitives, with the
                      clock nets its port map connects
     sw/litex/*.py    every call that builds a crossing with a LiteX or Migen
-                     part (scripts/soc_crossings.py)
+                     part, in the product files: not test_* and gen_*
+                     (scripts/soc_crossings.py)
 
 A crossing built some other way cannot appear, and the drawing says so.
 
@@ -38,11 +39,12 @@ MANIFEST = REPO / "docs" / "diagrams" / "PNG_MANIFEST.json"
 ARTIFACT_NAME = "docs/diagrams/cdc_census.png"
 SOURCE_NAME = "docs/diagrams/cdc_census.drawio"
 DRAWIO_HASH_KEY = "Milan-Drawio-SHA256"
+SVG_HASH_KEY = "Milan-SVG-SHA256"
 RASTER_WIDTH = 1900
 
 #: primitive -> (the two clock ports, one-line contract)
 PRIMS = {
-    "cdc_pulse":     (("src_clk", "dest_clk"), "single-cycle pulse, toggle + 2-FF sync"),
+    "cdc_pulse":     (("src_clk", "dest_clk"), "single-cycle pulse, toggle + synchroniser"),
     "cdc_handshake": (("src_clk", "dest_clk"), "wide payload, req/ack handshake"),
     "cdc_pair_fifo": (("wclk_i", "rclk_i"),    "async FIFO, gray-coded pointers"),
     "ptp_csr_sync":  (("aclk", "ts_clk"),      "CSR to PHC: value + toggled apply strobe"),
@@ -67,8 +69,14 @@ def die(what: str) -> NoReturn:
 
 def strip_comments(txt: str) -> str:
     """The SystemVerilog without its comments, so that an instance inside one
-    is not counted as a live crossing."""
-    return re.sub(r"/\*.*?\*/|//[^\n]*", " ", txt, flags=re.S)
+    is not counted as a live crossing. Every line keeps its number."""
+    return re.sub(r"/\*.*?\*/|//[^\n]*", lambda comment: " " + "\n" * comment[0].count("\n"), txt, flags=re.S)
+
+
+def uses(prim: str, body: str) -> list[int]:
+    """Where `body` names this primitive, its own declaration left out."""
+    declared = {m.end() for m in re.finditer(rf"\b(?:module|endmodule\s*:)\s+{prim}\b", body)}
+    return [m.start() for m in re.finditer(rf"\b{prim}\b", body) if m.end() not in declared]
 
 
 # --------------------------------------------------------------------------
@@ -78,10 +86,7 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
     """[(module, instance, primitive, clk_a, clk_b, relpath)] over hdl/ below `root`."""
     rows = []
     for sv in sorted((root / "hdl").rglob("*.sv")):
-        raw = sv.read_text(errors="ignore")
-        if sv.stem in PRIMS:          # the primitive's own definition
-            continue
-        body = strip_comments(raw)
+        body = strip_comments(sv.read_text(errors="ignore"))
         m = re.search(r"^\s*module\s+(\w+)", body, re.M)
         owner = m.group(1) if m else sv.stem
         for prim, (ports, _doc) in PRIMS.items():
@@ -89,8 +94,10 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
             instances = list(re.finditer(
                     rf"\b{prim}\b\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?"
                     rf"(\w+)\s*\((?P<map>(?:[^()]|\([^()]*\))*)\)\s*;", body))
-            if len(instances) != len(re.findall(rf"\b{prim}\b", body)):
-                die(f"every use of {prim} in {sv.relative_to(root)}")
+            unread = set(uses(prim, body)) - {im.start() for im in instances}
+            if unread:
+                line = body.count("\n", 0, min(unread)) + 1
+                die(f"the use of {prim} at {sv.relative_to(root)}:{line}")
             for im in instances:
                 inst, pmap = im.group(1), im.group("map")
                 clks = []
@@ -176,8 +183,8 @@ def svg(census: Census) -> str:
              'instantiation parsed out of hdl/**/*.sv with the clock nets its own '
              'port map connects, plus</text>')
     o.append('<text x="40" y="104" font-size="15" fill="#546E7A">'
-             'every call in sw/litex/*.py that builds a crossing with a LiteX or '
-             'Migen part. The docs gate compares this drawing with the sources.</text>')
+             'every call in the product files of sw/litex (not test_*, gen_*) that builds a crossing with a '
+             'LiteX or Migen part. The docs gate compares this drawing with the sources.</text>')
 
     # the primitive legend
     lx = MARGIN
@@ -234,12 +241,12 @@ def svg(census: Census) -> str:
     o.append(f'<text x="{MARGIN+16}" y="{cy+26}" font-size="14.5" font-weight="bold" '
              f'fill="#B71C1C">What this census can and cannot show</text>')
     for i, s in enumerate([
-        "It shows every use of the four primitives in the RTL, and every call in sw/litex of a part that "
-        "scripts/soc_crossings.py reads.",
+        "It shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex "
+        "(not test_*, gen_*) of a part that scripts/soc_crossings.py reads.",
         "It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as "
-        "a bare assignment",
-        "between two clocked processes, which simulation does not see either. The constraint files and the "
-        "synthesis CDC report are for that."]):
+        "a bare assignment between two clocked processes.",
+        "RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report "
+        "are for that."]):
         o.append(f'<text x="{MARGIN+16}" y="{cy+50+i*18}" font-size="12" '
                  f'fill="#B71C1C">{esc(s)}</text>')
 
@@ -313,11 +320,12 @@ def drawio(census: Census) -> str:
            + "\n".join(f"{r.kind}  {r.name}  -  {r.note} ({r.source})" for r in census.soc),
            Face(GREY[0], GREY[1]))
     vertex("claim", Box(MARGIN, sy + census.soc_h + 12, W - 2 * MARGIN, 92),
-           "What this census can and cannot show: it shows every use of the four primitives in the RTL, "
-           "and every call in sw/litex of a part that scripts/soc_crossings.py reads. It CANNOT show a "
-           "crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare "
-           "assignment between two clocked processes, which simulation does not see either. The constraint "
-           "files and the synthesis CDC report are for that.",
+           "What this census can and cannot show: it shows every use of the four primitives in hdl/**/*.sv, "
+           "and every call in the product files of sw/litex (not test_*, gen_*) of a part that "
+           "scripts/soc_crossings.py reads. It CANNOT show a crossing built some other way: inside a LiteX "
+           "core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes. RTL "
+           "simulation cannot show metastability safety. The constraint files and the synthesis CDC report "
+           "are for that.",
            Face(RED[0], RED[1]))
     body = "\n".join(cells)
     return (f'<mxfile host="app.diagrams.net"><diagram name="cdc-census">'
@@ -335,9 +343,10 @@ def read_census(root: Path) -> Census:
         die(str(error))
 
 
-def png_fields(drawio_text: str) -> dict[str, str]:
-    """The text the PNG carries, so that a gate can tell which master it shows."""
-    return {DRAWIO_HASH_KEY: hashlib.sha256(drawio_text.encode("utf-8")).hexdigest()}
+def png_fields(svg_text: str, drawio_text: str) -> dict[str, str]:
+    """The text the PNG carries, so that a gate can tell which two files it shows."""
+    return {key: hashlib.sha256(text.encode("utf-8")).hexdigest()
+            for key, text in ((SVG_HASH_KEY, svg_text), (DRAWIO_HASH_KEY, drawio_text))}
 
 
 def write(census: Census) -> None:
@@ -345,16 +354,16 @@ def write(census: Census) -> None:
     svg_text, drawio_text = svg(census), drawio(census)
     BASE.with_suffix(".svg").write_text(svg_text, encoding="utf-8")
     BASE.with_suffix(".drawio").write_text(drawio_text, encoding="utf-8")
-    render_svg_png(svg_text, BASE.with_suffix(".png"), RASTER_WIDTH, png_fields(drawio_text))
+    render_svg_png(svg_text, BASE.with_suffix(".png"), RASTER_WIDTH, png_fields(svg_text, drawio_text))
     update_pixel_manifest(MANIFEST, ARTIFACT_NAME, SOURCE_NAME,
                           BASE.with_suffix(".png"), BASE.with_suffix(".drawio"))
 
 
-def png_current(census: Census, png: Path) -> bool:
-    """Whether `png` is the reviewed raster of this census."""
-    fields = png_fields(drawio(census))
+def png_current(svg_text: str, drawio_text: str, png: Path) -> bool:
+    """Whether `png` is the reviewed raster of these two files."""
+    fields = png_fields(svg_text, drawio_text)
     with tempfile.TemporaryDirectory(prefix="cdc-census-png-") as directory:
-        size = render_svg_png(svg(census), Path(directory) / "census.png", RASTER_WIDTH, fields)
+        size = render_svg_png(svg_text, Path(directory) / "census.png", RASTER_WIDTH, fields)
     return reviewed_png_current(MANIFEST, ARTIFACT_NAME, SOURCE_NAME, png,
                                 BASE.with_suffix(".drawio"), (size.width, size.height), fields)
 
@@ -390,7 +399,9 @@ PLANTS = (
           ".dest_clk (axis_clk), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)",
           ".dest_clk (clk_audio_i), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)"),
     Plant("an RTL instance the pattern cannot read", DATAPATH, ".src_pulse (zf_apulse_r)",
-          ".src_pulse (a & (b | (c & d)))", refused="every use of cdc_pulse"),
+          ".src_pulse (a & (b | (c & d)))", refused="the use of cdc_pulse at hdl/milan/milan_datapath.sv:"),
+    Plant("a primitive used inside another one", "hdl/common/cdc_handshake.sv", "\nendmodule",
+          "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
     Plant("a SoC crossing added", SOC, IRQ, f"{IRQ}; self.specials += MultiReg(added, there)"),
     Plant("a SoC crossing taken out", SOC, IRQ, "pass"),
     Plant("a SoC crossing to another domain", SOC, IRQ,
@@ -406,13 +417,25 @@ PLANTS = (
     Plant("a stream part outside its helper", SOC, IRQ,
           "self.irq_cdc = stream.ClockDomainCrossing([('data', 1)], 'milan', 'sys')",
           refused="ClockDomainCrossing crosses a clock domain"),
+    Plant("a stream whose direction is a text", SOC, "milan_cd, to_datapath=False)\n        tx =",
+          'milan_cd, to_datapath="False")\n        tx =', refused="the direction of _axis_dp_cdc"),
+    Plant("a part imported under another name", SOC, "from migen.genlib.cdc import MultiReg",
+          "from migen.genlib.cdc import MultiReg, MultiReg as Sync", refused="MultiReg under another name"),
+    Plant("a part assigned to another name", SOC, IRQ, "Sync = MultiReg", refused="MultiReg under another name"),
+    Plant("an unpacked argument", SOC, IRQ, 'self.specials += MultiReg(held, csr_irq, **{"odomain": "milan"})',
+          refused="MultiReg with an unpacked argument"),
+    Plant("the stream helper to another domain", SOC, 'cd_from=milan_cd, cd_to="sys"',
+          'cd_from=milan_cd, cd_to="macsys"', refused="the domains inside _axis_dp_cdc"),
+    Plant("the stream helper turned round", SOC, "    if to_datapath:  ", "    if not to_datapath:  ",
+          refused="the domains inside _axis_dp_cdc"),
 )
 
 
 def copy_sources(root: Path, census: Census) -> None:
-    """Copy the files the census was read from below `root`."""
+    """Copy the files with a crossing, the primitives and the SoC sources below `root`."""
+    primitives = [path for path in (REPO / "hdl").rglob("*.sv") if path.stem in PRIMS]
     paths = {row[5] for row in census.rtl}
-    paths |= {str(path.relative_to(REPO)) for path in product_sources(REPO)}
+    paths |= {str(path.relative_to(REPO)) for path in [*primitives, *product_sources(REPO)]}
     for relative in paths:
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -463,13 +486,16 @@ def selftest() -> int:
         if plant_fault(root, comment) != "only [] counted as out of date":
             faults.append("an instance inside a comment changes the drawing")
         faults += [f"{plant.label}: {fault}" for plant in PLANTS if (fault := plant_fault(root, plant))]
-        blank = root / "blank.png"
-        render_svg_png(svg(census).replace(">stream<", "><"), blank, RASTER_WIDTH, png_fields(drawio(census)))
-        if png_current(census, blank):
+        drawn = svg(census), drawio(census)
+        reworded, blank = drawn[0].replace(">stream<", "><"), root / "blank.png"
+        render_svg_png(reworded, blank, RASTER_WIDTH, png_fields(*drawn))
+        if png_current(*drawn, blank):
             faults.append("a PNG without the stream rows' first column counts as current")
+        if png_current(reworded, drawn[1], BASE.with_suffix(".png")):
+            faults.append("the PNG counts as current after a change of the SVG alone")
     for fault in faults:
         print(f"cdc census selftest: {fault}")
-    print(f"cdc census selftest: {'FAIL' if faults else 'OK'} ({len(PLANTS)} planted changes, 1 raster)")
+    print(f"cdc census selftest: {'FAIL' if faults else 'OK'} ({len(PLANTS)} planted changes, 2 rasters)")
     return 1 if faults else 0
 
 
@@ -489,7 +515,7 @@ def main() -> int:
         print(f"wrote cdc_census.svg, .drawio and .png ({summary})")
         return 0
     stale = stale_texts(census)
-    if not png_current(census, BASE.with_suffix(".png")):
+    if not png_current(svg(census), drawio(census), BASE.with_suffix(".png")):
         stale.append(".png")
     if stale:
         print(f"cdc census: out of date: {', '.join(stale)}; run docs/diagrams/cdc_census.gen.py")

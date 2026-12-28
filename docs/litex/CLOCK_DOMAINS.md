@@ -57,9 +57,14 @@ The shipping image has no DDR3, so these two 400 MHz clocks do not exist there. 
 
 A signal that goes from one clock to another needs a crossing. Without one, a value can be read while it changes. [REQ-CSR-03](../../REQUIREMENTS.md#3-csr-plane) requires one.
 
-The table shows the main crossings. The [CDC census](../diagrams/cdc_census.svg) lists every use of the shared crossing modules and of the LiteX crossing parts.
+The table shows the main crossings. The [CDC census](../diagrams/cdc_census.svg) shows more:
 
-A tool draws the census from the code. The docs gate refuses it when the code has changed.
+- every use of the four shared crossing modules in `hdl`;
+- every call of a LiteX or Migen crossing part in the product files of `sw/litex`. The `test_*` and `gen_*` files are left out.
+
+A tool draws the census from the code. The docs gate refuses it when a crossing has changed.
+
+The tool reads a crossing part under its own name, with its arguments written out. It stops at any other form.
 
 | What crosses | From, to | Crossing | Source |
 |---|---|---|---|

@@ -2,11 +2,11 @@
 <rect width="1462" height="1718" fill="#FAFAFA"/>
 <text x="40" y="52" font-size="30" font-weight="bold" fill="#263238">Clock-domain crossings - the census (33 in the RTL, 37 in the SoC sources)</text>
 <text x="40" y="82" font-size="15" fill="#546E7A">GENERATED: every cdc_pulse / cdc_handshake / cdc_pair_fifo / ptp_csr_sync instantiation parsed out of hdl/**/*.sv with the clock nets its own port map connects, plus</text>
-<text x="40" y="104" font-size="15" fill="#546E7A">every call in sw/litex/*.py that builds a crossing with a LiteX or Migen part. The docs gate compares this drawing with the sources.</text>
+<text x="40" y="104" font-size="15" fill="#546E7A">every call in the product files of sw/litex (not test_*, gen_*) that builds a crossing with a LiteX or Migen part. The docs gate compares this drawing with the sources.</text>
 <text x="60" y="150" font-size="17" font-weight="bold" fill="#78909C">THE FOUR CROSSING PRIMITIVES OF THE RTL</text>
 <rect x="60" y="166" width="322" height="58" rx="8" fill="#E8F5E9" stroke="#2E7D32" stroke-width="2"/>
 <text x="72" y="188" font-size="14" font-weight="bold" fill="#212121">cdc_pulse  x15</text>
-<text x="72" y="208" font-size="11.5" fill="#37474F">single-cycle pulse, toggle + 2-FF sync</text>
+<text x="72" y="208" font-size="11.5" fill="#37474F">single-cycle pulse, toggle + synchroniser</text>
 <rect x="396" y="166" width="322" height="58" rx="8" fill="#F3E5F5" stroke="#6A1B9A" stroke-width="2"/>
 <text x="408" y="188" font-size="14" font-weight="bold" fill="#212121">cdc_handshake  x7</text>
 <text x="408" y="208" font-size="11.5" fill="#37474F">wide payload, req/ack handshake</text>
@@ -229,7 +229,7 @@
 <text x="530" y="1480" font-size="11.5" fill="#546E7A">from ResetSignal(milan_cd) | reinit | mode_reinit (milan_soc.py)</text>
 <rect x="60" y="1526" width="1342" height="98" rx="9" fill="#FFEBEE" stroke="#C62828" stroke-width="2"/>
 <text x="76" y="1552" font-size="14.5" font-weight="bold" fill="#B71C1C">What this census can and cannot show</text>
-<text x="76" y="1576" font-size="12" fill="#B71C1C">It shows every use of the four primitives in the RTL, and every call in sw/litex of a part that scripts/soc_crossings.py reads.</text>
-<text x="76" y="1594" font-size="12" fill="#B71C1C">It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment</text>
-<text x="76" y="1612" font-size="12" fill="#B71C1C">between two clocked processes, which simulation does not see either. The constraint files and the synthesis CDC report are for that.</text>
+<text x="76" y="1576" font-size="12" fill="#B71C1C">It shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex (not test_*, gen_*) of a part that scripts/soc_crossings.py reads.</text>
+<text x="76" y="1594" font-size="12" fill="#B71C1C">It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes.</text>
+<text x="76" y="1612" font-size="12" fill="#B71C1C">RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report are for that.</text>
 </svg>
