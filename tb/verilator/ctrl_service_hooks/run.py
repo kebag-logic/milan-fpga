@@ -38,10 +38,11 @@ import hooks_build  # noqa: E402
 import hooks  # noqa: E402
 import bind_save  # noqa: E402  the CPU budget harness's bind groups and their flash times, read only
 import grade  # noqa: E402  its grader, read only
+import save_window  # noqa: E402  its windows in a save, read only
 import scenario  # noqa: E402  its stimulus, read only
 
 #: The groups whose paths run under the composed load: the CPU budget harness's backlog rows and this
-#: harness's composed rows.
+#: harness's composed rows. A window in a save, backlog-adp@<phase>-<k>, is its backlog row's (save_window.row).
 LOADED = (*grade.BACKLOG_ROWS, *hooks.composed_rows())
 #: What a table's bounds are, under its heading.
 BOUNDS_NOTE = ('Graded against the bounds in the tree at this base. The amended column gives the owner\'s decisions of '
@@ -87,7 +88,7 @@ def hook_row(row: dict, group: str) -> dict:
                 interface=row['interface'],
                 family=row['family'], ms=row['ms'], cpu_cycles=row['cpu_cycles'], wait_ms=row['wait_ms'],
                 bound_ms=bound, within=not unbounded and row['ms'] <= bound, unbounded=unbounded,
-                loaded=group in LOADED, normative_ms=timeout,
+                loaded=save_window.row(group) in LOADED, normative_ms=timeout,
                 margin_ms=round(timeout - row['wait_ms'] - row['ms'], 5), ahead=row.get('ahead', 0))
 
 

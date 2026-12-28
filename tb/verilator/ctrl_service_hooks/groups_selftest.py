@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The groups' part of the hook harness's self-test (#899): what each of its own rows states, what the face arm tells
-the CPU budget harness's groups, and which flash times each group runs with. A wrong one refuses paths that the image
-serves, so the run has no figure for them. MUTANTS takes each rule back; hooks_selftest.py runs CHECKS and MUTANTS.
+the CPU budget harness's groups, and which flash times each group runs with: a wrong one refuses paths that the image
+serves, so the run has no figure for them. And which groups are under the composed load. MUTANTS takes each rule back; hooks_selftest.py runs CHECKS and MUTANTS.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import answers
 import bind_save
 import hooks
 import run
+import save_window
 import scenario
 
 #: The variable the testbench reads a flash part's times from (sim_main.cpp).
@@ -76,10 +77,20 @@ def response_unstated(p: scenario.Point) -> scenario.Group:
     return g
 
 
+def check_save_windows_loaded() -> None:
+    """A window opened in a save is under the composed load, as its backlog row is; the save alone is not."""
+    path = dict(probe='x.if0', path=('x', 0), row='x', interface=0, family='adp', ms=1.0, cpu_cycles=1, wait_ms=0.0)
+    loaded = {group: run.hook_row(path, group)['loaded']
+              for group in ('backlog-adp', 'backlog-adp@verify-3', 'backlog-adp@blank-aged2-5', 'save')}
+    if loaded != {'backlog-adp': True, 'backlog-adp@verify-3': True, 'backlog-adp@blank-aged2-5': True, 'save': False}:
+        raise AssertionError(str(loaded))
+
+
 CHECKS: dict[str, Callable[[], None]] = {
     'every own row states its response': check_own_rows,
     'the face arm chooses the budget harness\'s variant': check_variants,
     'each group runs with its own flash times': check_flash_times,
+    'a window in a save is under the composed load': check_save_windows_loaded,
 }
 #: Each mutant: its name, the rule it replaces, and the check that must fail.
 MUTANTS: tuple[tuple[str, Callable[[], AbstractContextManager], str], ...] = (
@@ -89,4 +100,6 @@ MUTANTS: tuple[tuple[str, Callable[[], AbstractContextManager], str], ...] = (
         hooks, 'as_the_budget_reads_it', lambda build: build), 'the face arm chooses the budget harness\'s variant'),
     ('groups: the flash times left out of the run', lambda: patch.object(
         bind_save, 'environment', lambda save, journal: {}), 'each group runs with its own flash times'),
+    ('groups: a window in a save counts as alone', lambda: patch.object(
+        save_window, 'row', lambda name: name), 'a window in a save is under the composed load'),
 )
