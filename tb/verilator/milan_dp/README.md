@@ -1677,13 +1677,14 @@ starts long before the link.
 python3 tb/verilator/milan_dp/split_parallel.py --selftest
 ```
 
-`make split-mutants` runs `split_mutants.py`. It plants forty-nine defects
+`make split-mutants` runs `split_mutants.py`. It plants fifty-two defects
 into copies of the datapath's split branch and the #839 transmit gate on its
 control lane, `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's
 frame FIFO (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe and must fail on the
-check it names, after a clean control passes. Eleven of them hold the Talker
-declaration's encoding, the tap's tuples and its drop count, and the
-datapath's own count wired to `PP_DIAG[15:8]`. Two hold the licence's path to
+check it names, after a clean control passes. Fourteen of them hold the Talker
+declaration's encoding, the tap's tuples and its drop count, its refusal of a
+frame with a wrong FCS (#1035), and the datapath's own count and bad-frame
+mark wired to it. Two hold the licence's path to
 the stream gate: the licence on the next source's ACTIVE term, and the CRF
 source's licence term on source 0's gate (#867). Two hold #839's transmit
 gate on the firmware's control lane: the lane taken past the gate, and the

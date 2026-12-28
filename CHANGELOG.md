@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
@@ -73,6 +74,20 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - wrong FCS
+
+- #1035: the datapath used frames with a wrong FCS.
+- The MAC marked them, but nobody read the mark.
+- The mark now crosses with the frame's last beat.
+- Every receiver drops such a frame whole.
+- These are audio, CRF, MAAP, gPTP and control.
+- No counter of a Stream Input moves for it.
+- It is no control frame lost either.
+- `STAT_RX_ERROR_BAD_FCS` counts it, as before.
+- An accepted PDU is now known at its last beat.
+- `LTAP_RX_D0` therefore reads longer by the frame's rest.
+- No register changes.
 
 ## Unreleased - counters notices on the cable
 

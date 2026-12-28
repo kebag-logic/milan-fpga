@@ -1685,7 +1685,7 @@ The backend retains its nominal 50 ms hold.
 Its free-running millisecond tick gives a 49 ms guaranteed floor.
 The first tick can arrive immediately after ARM.
 The acceptance limit is therefore 24.5 ms, half that floor.
-**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135 and #1210).
+**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135, #1210 and #1035).
 Its floor ratio is 3.3716x.
 The margin to 24.5 ms is 9.96680 ms.
 Since #584 each 8x8 STREAM_PORT_INPUT owns one AUDIO_CLUSTER, so the 8x8 census is 172 records and 13,850 bytes.
@@ -1710,7 +1710,9 @@ The 1x1 ON maximum moved from 3.96810 to 3.96816 ms, and the 100 MHz 8x8 OFF min
 The 8x8 ON minimum moved from 14.51936 to 14.51504 ms.
 The six arms ran before the branch took in a later media-clock servo.
 The 50 MHz ON arm of each shape ran again with it, and all 32 captures repeat.
-All of them ran before the gPTP pin 488cca09 and the later `KL_nvm_backend`, and were not repeated with those.
+All of them ran before the gPTP pin 488cca09 and the later `KL_nvm_backend`.
+#1035 gave the datapath the MAC's receive error mark, which this SoC ties to 0, and all six arms were measured again.
+They have that pin, that `KL_nvm_backend` and the later servo, and all 96 captures repeat #1210's system-cycle counts.
 
 Each point contains 16 captures per traffic arm.
 The published maximum includes every capture in both arms.

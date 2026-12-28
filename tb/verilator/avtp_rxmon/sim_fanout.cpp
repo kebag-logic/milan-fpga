@@ -28,8 +28,8 @@
 //   [FO6] all eight inputs bound to one stream: each receives every PDU
 //   [FO7] a PDU no bound input accepts, then one they do, back to back: the
 //         first is delivered to no input, the second to each
-//   [FO8] a frame cut off on its eighth beat, the one the parser matches
-//         on, then a full PDU with no gap: the cut frame's PDU is queued and
+//   [FO8] a frame cut off at eight beats, the least the parser matches,
+//         then a full PDU with no gap: the cut frame's PDU is queued and
 //         counted, and the frame, short of its payload, is delivered to no
 //         input and is one DEPKT drop for each; the full one is delivered to
 //         each, its own payload
@@ -69,14 +69,17 @@
 //         Base format among them, untagged and behind a C-VLAN tag, to two
 //         inputs, back to back, with another stream's PDUs to a third input
 //         between them: each reaches each input whole, its own tlast and
-//         index. The parser matches on the eighth beat and the monitor's
-//         enqueue pulse comes three cycles later, after such a frame's tlast.
-//         Short PDUs off the inputs' frame size are still discarded whole and
-//         counted as UNSUPPORTED_FORMAT
+//         index. Short PDUs off the inputs' frame size are still discarded
+//         whole and counted as UNSUPPORTED_FORMAT
 //   [FO13] frames that end short of their stream_data_length, by words and
 //         by one octet: each input counts the PDU (its header is whole) but
 //         receives none of it, the frame is one DEPKT drop for each, and
 //         the PDUs around it arrive whole
+//
+//   [FO16] a frame whose FCS is wrong between two good PDUs, with no gap: no
+//         input sees it. It is not counted, judged or read out, and is no
+//         DEPKT drop; the gap in the sequence numbers shows the loss (#1035).
+//         The flag counts only with the last beat
 //
 // Usage: make -C tb/verilator/avtp_rxmon fanout   (built at N_STREAMS_P=8)
 
@@ -136,6 +139,7 @@ class FanOut {
         all_eight_inputs_on_one_stream();
         a_pdu_no_input_accepts_then_one_they_do();
         a_frame_ending_on_its_match_beat_then_a_full_one();
+        a_frame_with_a_wrong_fcs_between_two_good_ones();
         a_burst_of_frames_ending_on_their_match_beat_to_eight_inputs();
         a_dense_burst_to_eight_inputs_overflows_the_store();
         a_pdu_off_its_inputs_frame_size_is_discarded_whole();
@@ -240,7 +244,10 @@ class FanOut {
     bool bubbles = false;
     uint32_t bub_x = 0x9E3779B9u;
     uint32_t bub_next() { bub_x = bub_x * 1664525u + 1013904223u; return bub_x >> 8; }
-    void feed(const std::vector<uint8_t>& f, int headroom = 60) {
+    // `bad`: the MAC marks the last beat, because the frame's FCS is wrong. With `stray_flag` the mark also stands on
+    // every other beat, where it means nothing
+    bool stray_flag = false;
+    void feed(const std::vector<uint8_t>& f, int headroom = 60, bool bad = false) {
         const int beats = static_cast<int>(f.size() + 7) / 8;
         for (int b = 0; b < beats; b++) {
             if (bubbles && bub_next() % 10 < 6) {
@@ -257,10 +264,12 @@ class FanOut {
             dut->s_tkeep_i = (vb == 8) ? 0xFF : ((1u << vb) - 1);
             dut->s_tvalid_i = 1;
             dut->s_tlast_i = (b == beats - 1);
+            dut->s_tuser_i = (b == beats - 1) ? bad : stray_flag;
             cyc();
         }
         dut->s_tvalid_i = 0;
         dut->s_tlast_i = 0;
+        dut->s_tuser_i = 0;
         cyc(headroom);
     }
 
@@ -572,6 +581,29 @@ class FanOut {
                got[s].size() > b.pdus[s] && got[s][b.pdus[s]] == sent[0] ? 1 : 0, 1);
             ck("[FO8] the cut frame, short of its payload, is one DEPKT drop", s,
                ((lctx_rd(s, W_DEPKT) >> 16) & 0xFFFF) - b.ddrop[s], 1);
+        }
+    }
+
+    void a_frame_with_a_wrong_fcs_between_two_good_ones() {
+        std::printf("\n[FO16] a frame with a wrong FCS between two good PDUs, no gap between them\n");
+        const Snap b = snap();
+        std::vector<Pdu> sent;
+        sent.push_back(payload());
+        const auto first = aaf(0, 8, sent.back());
+        const auto broken = aaf(0, 8, payload());
+        sent.push_back(payload());
+        const auto last = aaf(0, 8, sent.back());
+        stray_flag = true;
+        feed(first, 0);
+        feed(broken, 0, true);
+        feed(last);
+        stray_flag = false;
+        cyc(400);
+        flush_iv();
+        for (int s : {0, 1}) {
+            received("[FO16]", s, b, sent);
+            ck("[FO16] the bad frame is no DEPKT drop", s, ((lctx_rd(s, W_DEPKT) >> 16) & 0xFFFF) - b.ddrop[s], 0);
+            ck("[FO16] the lost sequence number is one SEQ_NUM_MISMATCH", s, lctx_rd(s, W_SM) - b.sm[s], 1);
         }
     }
 

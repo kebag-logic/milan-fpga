@@ -43,9 +43,9 @@
                 version is DISCARDED whole per IEEE 1722-2016 4.4.3.4 - no
                 parse_valid, no match_valid, no counter tick, so downstream
                 never sees the PDU. Control subtypes (ADP/AECP/ACMP/MAAP) and
-                non-AVTP frames produce no match. The parse reads a registered
-                header buffer, so `match_valid` pulses one cycle, at the beat on
-                which the last needed header byte (O+15) has been captured.
+                non-AVTP frames produce no match. `match_valid`
+                pulses one cycle, on the last beat of a good frame: a frame
+                whose FCS is wrong gives no pulse and no count (#1035).
 
   Company     : Kebag Logic
   Project     : Milan AVTP
@@ -79,6 +79,7 @@ module avtp_stream_parser #(
   input  wire                       s_tvalid_i,
   input  wire                       s_tready_i,
   input  wire                       s_tlast_i,
+  input  wire                       s_tuser_i,       //! with the last beat: the frame is bad (its FCS is wrong)
 
   //! --- extracted per-frame metadata (one-cycle pulse on match) ---
   output logic                      match_valid_o,   //! matched AVTP stream frame
@@ -126,12 +127,13 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
   //! capture shifts one cycle together - invisible to consumers (the dp
   //! TB's byte-exact PCM/accept alignment checks gate this claim).
   logic [TDATA_WIDTH-1:0] s_tdata_q;
-  logic                   s_tvalid_q, s_tready_q, s_tlast_q;
+  logic                   s_tvalid_q, s_tready_q, s_tlast_q, s_tuser_q;
   always_ff @(posedge clk) begin : in_reg
     if (!resetn) begin
       s_tvalid_q <= 1'b0;
       s_tready_q <= 1'b0;
       s_tlast_q  <= 1'b0;
+      s_tuser_q  <= 1'b0;
       s_tdata_q  <= '0;
     end
     else begin
@@ -139,6 +141,7 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
       s_tvalid_q <= s_tvalid_i;
       s_tready_q <= s_tready_i;
       s_tlast_q  <= s_tlast_i;
+      s_tuser_q  <= s_tuser_i;
     end
   end : in_reg
 
@@ -153,7 +156,6 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
   logic [$clog2(HDR_BYTES+BPW):0] bytes_in;
   wire  in_acc  = s_tvalid_q && s_tready_q;
   wire  hdr_full_next = (bytes_in + BPW) >= HDR_BYTES;
-  logic parsed;                                    // one match/count per frame
 
   //! byte accessor into the MS-first buffer
   function automatic [7:0] hbyte(input int n);
@@ -206,20 +208,20 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
     end
   end
 
-  //! the parse fires on the beat that completes the AVTP header (byte o+15),
-  //! exactly once per frame, and only for AVTP stream packets with sv=1 and
+  //! the parse fires on the last beat of a good frame, so exactly once per frame:
+  //! only then is the FCS known (IEEE 802.3 4.2.4.1.2), and nothing downstream
+  //! sees a bad frame (#1035). It fires only for AVTP stream packets with sv=1 and
   //! version=0. A non-zero version never fires: that IS the IEEE 1722-2016
   //! 4.4.3.4 discard ("it shall discard the AVTPDU") - no parse/match pulse,
   //! no avtp_frames tick, nothing downstream ever sees the PDU.
   wire hdr_ready = (bytes_in >= HDR_BYTES);
-  wire fire      = in_acc && hdr_ready && !parsed && is_avtp &&
+  wire fire      = in_acc && s_tlast_q && !s_tuser_q && hdr_ready && is_avtp &&
                    is_stream_subtype && sv && (avtp_ver == 3'd0);
 
   always_ff @(posedge clk) begin : parse
     if (!resetn) begin
       hdr            <= '0;
       bytes_in       <= '0;
-      parsed         <= 1'b0;
       match_valid_o  <= 1'b0;
       match_index_o  <= '0;
       match_vec_o    <= '0;
@@ -250,7 +252,6 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
           bytes_in <= HDR_BYTES[$clog2(HDR_BYTES+BPW):0];
 
         if (fire) begin
-          parsed           <= 1'b1;
           match_index_o    <= IDXW'(match_idx);
           match_vec_o      <= match_vec;
           stream_id_o      <= sid;
@@ -271,7 +272,6 @@ output logic                      media_restart_o, //! mr bit (O+1 bit 3)
 
         if (s_tlast_q) begin               // end of frame: rearm for the next
           bytes_in <= '0;
-          parsed   <= 1'b0;
         end
       end
     end

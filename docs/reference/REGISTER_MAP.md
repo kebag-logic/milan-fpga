@@ -3857,9 +3857,9 @@ RTL name: `A_LTAP_BASE to A_LTAP_END`.
 | 7 | `0x890` | `LTAP_TX_D2_MIN` | `0xFFFF` | EOF→MAC_TX: `[15:0]` min |
 | 8 | `0x894` | `LTAP_RX_EPOCH` | `0` | gPTP ns latched at the last completed RX frame's MAC_RX stage |
 | 9 | `0x898` | `LTAP_RX_INFO` | `0` | `[15:0]` samples, `[31:16]` timeouts |
-| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max |
+| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max. From a frame's first beat to its accept, which follows the last beat, so a longer frame reads more. Before #1035 the accept followed the eighth beat |
 | 11 | `0x8A0` | `LTAP_RX_D0_MIN` | `0xFFFF` | MAC_RX→ACCEPT: `[15:0]` min |
-| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max |
+| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max. Shorter since #1035, as the accept comes later |
 | 13 | `0x8A8` | `LTAP_RX_D1_MIN` | `0xFFFF` | ACCEPT→DEPKT: `[15:0]` min |
 | 14 | `0x8AC` | `LTAP_RX_D2` | `0` | DEPKT→FABRIC_RENDER: `[15:0]` last, `[31:16]` max |
 | 15 | `0x8B0` | `LTAP_RX_D2_MIN` | `0xFFFF` | DEPKT→FABRIC_RENDER: `[15:0]` min |

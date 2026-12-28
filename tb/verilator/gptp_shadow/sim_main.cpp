@@ -194,6 +194,7 @@ class GptpShadowHarness {
     check_gm_switch_marks_time_uncertain();
     check_foreign_ethertype_and_runt_are_invisible();
     check_oversize_frame_cannot_skew_the_next_stamp();
+    check_wrong_fcs_frames_are_dropped();
     check_overflow_drops_are_counted();
     check_burst_never_laps_the_stamp_ring();
     check_fifo_drops_do_not_leak_ring_slots();
@@ -309,6 +310,9 @@ class GptpShadowHarness {
   std::vector<uint64_t> g_pushed;
   std::vector<uint64_t> g_popped;
   bool g_ts_capture = false;
+  //! While true, send_wide() marks each last beat, as the MAC does for a
+  //! frame with a wrong FCS (#1035).
+  bool wrong_fcs = false;
 
   // ---- the peer: answers pdelay with residence computed from observed
   // fabric time, so the measured delay lands near D_NOM. The harness's
@@ -471,10 +475,12 @@ class GptpShadowHarness {
       dut->rx_tvalid_i = 1;
       dut->rx_tready_i = 1;
       dut->rx_tlast_i = (off + kLaneBytes >= n);
+      dut->rx_tuser_i = wrong_fcs && dut->rx_tlast_i;
       tick();
     }
     dut->rx_tvalid_i = 0;
     dut->rx_tlast_i = 0;
+    dut->rx_tuser_i = 0;
   }
 
   //! Answer the request whose result is `stamps[ei]` from a peer whose
@@ -1174,6 +1180,33 @@ class GptpShadowHarness {
     sync_pair(0x300, 2000 + static_cast<uint64_t>(D_NOM), nullptr);
     expect("oversize cannot skew the stamp",
            near(static_cast<int32_t>(dut->pub_offset_o), 2000, 200), 1);
+  }
+
+  // ---- 6b: issue #1035 -- a frame with a wrong FCS is dropped whole ------
+  // Two such Announces name a better grandmaster, then a Sync and its
+  // Follow_Up carry another offset: none may be used, none leaves an arrival
+  // stamp, and the next good Sync pairs with its own
+  void check_wrong_fcs_frames_are_dropped() {
+    constexpr uint64_t kOtherGm = GMID + 1;
+    const uint64_t gm_before = dut->pub_gm_id_o;
+    const uint32_t offset_before = dut->pub_offset_o;
+    const uint16_t drop_before = dut->dbg_tap_drop_o;
+    g_pushed.clear();
+    g_ts_capture = true;
+    wrong_fcs = true;
+    announce(0x310, 1, kOtherGm);
+    announce(0x311, 1, kOtherGm);
+    sync_pair(0x320, 9000 + static_cast<uint64_t>(D_NOM), nullptr);
+    wrong_fcs = false;
+    expect("wrong FCS: no arrival stamp is kept", g_pushed.size(), 0);
+    expect("wrong FCS: the Announce names no grandmaster", dut->pub_gm_id_o, gm_before);
+    expect("wrong FCS: the Sync moves no offset", dut->pub_offset_o, offset_before);
+    expect("wrong FCS: not counted as lost for want of room", dut->dbg_tap_drop_o, drop_before);
+    sync_pair(0x330, 2500 + static_cast<uint64_t>(D_NOM), nullptr);
+    g_ts_capture = false;
+    expect("wrong FCS: the next good pair is taken", g_pushed.size(), 2);
+    expect("wrong FCS: ...with its own arrival stamp",
+           near(static_cast<int32_t>(dut->pub_offset_o), 2500, 200), 1);
   }
 
   // ---- 7: overflow drops are counted; the plane survives ----------------

@@ -21,10 +21,12 @@ constexpr int kBusBytes      = 8;    // s_tdata_i is 64 bits = 8 lanes
 constexpr uint8_t kKeepAll   = 0xFF; // s_tkeep_i with every lane valid
 constexpr int kResetCycles   = 6;    // clocks held with resetn low
 constexpr int kCfgWords      = 16;   // cfg_stream_id_i = 8 entries x 2 words
+constexpr int kPulseCycles   = 3;    // clocks after the last beat in which the pulses come
 
 namespace {
 
-struct Res { bool matched; int idx; uint64_t sid; uint32_t ts; int sub; bool tv; };
+//! What one frame caused; `early`: a pulse came before the frame's last beat.
+struct Res { bool matched; int idx; uint64_t sid; uint32_t ts; int sub; bool tv; bool early; };
 
 //! The parser harness: the model, the tally and the stimulus buffer are its
 //! members, so nothing this suite mutates lives at file scope (I.2).
@@ -68,8 +70,9 @@ class AvtpStreamParserHarness {
     }
 
     // drive one frame; capture the (single) match/parse pulse observed
-    Res feed(const std::vector<uint8_t>& f){
-        Res r{false,0,0,0,-1,false};
+    //! `bad`: the MAC marks the last beat, because the frame's FCS is wrong (#1035)
+    Res feed(const std::vector<uint8_t>& f, bool bad=false){
+        Res r{false,0,0,0,-1,false,false};
         int nbeats=(f.size()+kBusBytes-1)/kBusBytes;
         for(int b=0;b<nbeats;b++){
             uint64_t d=0; int vb=0;
@@ -77,21 +80,25 @@ class AvtpStreamParserHarness {
                 if(idx<f.size()){ d|=static_cast<uint64_t>(f[idx])<<(kBitsPerByte*k); vb++; } }
             dut->s_tdata_i=d; dut->s_tkeep_i=(vb==kBusBytes)?kKeepAll:((1u<<vb)-1);
             dut->s_tvalid_i=1; dut->s_tready_i=1; dut->s_tlast_i=(b==nbeats-1);
-            lo();
-            // capture the parse pulse (avtp_frames increments) and match pulse
-            static uint32_t prev_af=0;
-            bool parsed = (dut->avtp_frames_o != prev_af);
-            if(parsed){ r.sid=dut->stream_id_o; r.ts=dut->avtp_ts_o; r.sub=dut->subtype_o; r.tv=dut->ts_valid_o; }
-            if(dut->match_valid_o){ r.matched=true; r.idx=dut->match_index_o; }
-            prev_af=dut->avtp_frames_o;
-            hi();
+            dut->s_tuser_i=(b==nbeats-1)&&bad;
+            lo(); capture(r); hi();
+            if(b<nbeats-1 && (r.matched || r.sub!=-1)) r.early=true;
         }
-        dut->s_tvalid_i=0; dut->s_tlast_i=0; lo(); hi();
+        dut->s_tvalid_i=0; dut->s_tlast_i=0; dut->s_tuser_i=0;
+        for(int i=0;i<kPulseCycles;i++){ lo(); capture(r); hi(); }
         return r;
+    }
+
+    // note the parse pulse (avtp_frames increments) and the match pulse of this cycle
+    void capture(Res& r){
+        if(dut->avtp_frames_o != prev_af){ r.sid=dut->stream_id_o; r.ts=dut->avtp_ts_o; r.sub=dut->subtype_o; r.tv=dut->ts_valid_o; }
+        if(dut->match_valid_o){ r.matched=true; r.idx=dut->match_index_o; }
+        prev_af=dut->avtp_frames_o;
     }
 
     const milan::tb::Model<Vavtp_stream_parser> model;
     Vavtp_stream_parser* dut = model.get();
+    uint32_t prev_af=0;                                        // avtp_frames_o a cycle ago
     long checks=0;
     long fails=0;
     //! One reusable frame buffer for the whole run: build_avtp() fills it through
@@ -157,10 +164,20 @@ int AvtpStreamParserHarness::run(){
       ck ("ipv4 no match",r.matched,0);
       ck ("ipv4 not parsed",r.sub,-1); }
 
-    // 7. counters: 3 AVTP stream frames w/ sv=1 (tests 1,2,3,5? no sv=0 excluded);
-    //    matched = 2 (tests 1,2). tests 1,2,3 = 3 parses; test 5 sv=0 excluded.
-    ck ("avtp_frames counter",dut->avtp_frames_o,3);
-    ck ("matched_frames counter",dut->matched_frames_o,2);
+    // 6b. a frame with a wrong FCS -> nothing, and the next good one is parsed again
+    { auto r=feed(build_avtp(stim, false,0x02,true,true,SID_A,0x55AA55AA,200),true);
+      ck ("wrong FCS no match",r.matched,0);
+      ck ("wrong FCS not parsed",r.sub,-1);
+      ck ("wrong FCS not counted",dut->avtp_frames_o,3);
+      r=feed(build_avtp(stim, false,0x02,true,true,SID_A,0x01020304,200));
+      ck ("the next good frame matched",r.matched,1);
+      ck ("...with its own ts",r.ts,0x01020304);
+      ck ("...and not before its last beat, when its FCS is known",r.early,0); }
+
+    // 7. counters: parsed are tests 1, 2, 3 and the good frame of 6b; matched
+    //    are the same without test 3. sv=0 (test 5) and the wrong FCS count nowhere.
+    ck ("avtp_frames counter",dut->avtp_frames_o,4);
+    ck ("matched_frames counter",dut->matched_frames_o,3);
 
     printf("--------------------------------------------------------------\n");
     printf("checks: %ld   failures: %ld\nRESULT: %s\n",checks,fails,fails?"FAIL":"PASS");

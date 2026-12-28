@@ -11522,11 +11522,13 @@ def test_baremetal_profile_contract() -> None:
                 ("s_tkeep", "rx_axis_from_mac.tkeep"),
                 ("s_tvalid", "rx_axis_from_mac.tvalid"),
                 ("s_tlast", "rx_axis_from_mac.tlast"),
+                ("s_tuser", "rx_axis_from_mac.tuser"),
                 ("s_tready", "rx_axis_from_mac.tready"),
                 ("m_tdata", "rx_axis_fabric.tdata"),
                 ("m_tkeep", "rx_axis_fabric.tkeep"),
                 ("m_tvalid", "rx_axis_fabric.tvalid"),
                 ("m_tlast", "rx_axis_fabric.tlast"),
+                ("m_tuser", "rx_axis_fabric.tuser"),
                 ("m_tready", "rx_axis_fabric.tready")):
             direct_port(rx_filter_ports, port, value, enabled_reason)
         filter_policy_reason = (
@@ -11554,6 +11556,7 @@ def test_baremetal_profile_contract() -> None:
                 ("rx_axis_fabric.tkeep", "rx_axis_from_mac.tkeep"),
                 ("rx_axis_fabric.tvalid", "rx_axis_from_mac.tvalid"),
                 ("rx_axis_fabric.tlast", "rx_axis_from_mac.tlast"),
+                ("rx_axis_fabric.tuser", "rx_axis_from_mac.tuser"),
                 ("rx_axis_from_mac.tready", "rx_axis_fabric.tready")):
             direct_assignment(
                 lhs, rhs, bypass_reason, rx_arms.group("bypass"))
@@ -11587,6 +11590,7 @@ def test_baremetal_profile_contract() -> None:
                 ("rx_tvalid_i", "rx_axis_fabric.tvalid"),
                 ("rx_tready_i", "rx_axis_fabric.tready"),
                 ("rx_tlast_i", "rx_axis_fabric.tlast"),
+                ("rx_tuser_i", "rx_axis_fabric.tuser"),
                 ("phc_ns_i", "ptp_now_w"),
                 ("phc_adj_o", "gptp_adj_w"),
                 ("phc_step_we_o", "gptp_step_we_w"),
@@ -11726,6 +11730,7 @@ def test_baremetal_profile_contract() -> None:
                 ("rx_axis_from_mac.tkeep", "s_axis_mac_rx_tkeep"),
                 ("rx_axis_from_mac.tvalid", "s_axis_mac_rx_tvalid"),
                 ("rx_axis_from_mac.tlast", "s_axis_mac_rx_tlast"),
+                ("rx_axis_from_mac.tuser", "s_axis_mac_rx_tuser"),
                 ("s_axis_mac_rx_tready", "rx_axis_from_mac.tready")):
             direct_assignment(
                 lhs, rhs,
@@ -11743,6 +11748,7 @@ def test_baremetal_profile_contract() -> None:
                 "s_axis_mac_rx_tkeep": 2,
                 "s_axis_mac_rx_tvalid": 4,
                 "s_axis_mac_rx_tlast": 4,
+                "s_axis_mac_rx_tuser": 3,
                 "s_axis_mac_rx_tready": 4,
             },
             "external MAC handshake ports must retain sole-driver/reference "

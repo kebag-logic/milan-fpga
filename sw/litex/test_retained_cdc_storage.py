@@ -7,7 +7,8 @@
 
   * `_payload_in_block_ram`, which `MilanMAC` applies to the two MAC
     crossings `_axis_dp_cdc` builds (`mac_tx_cdc`, `mac_rx_cdc`): the 72-bit
-    payload sits in block RAM and the two framing flags in distributed RAM;
+    payload sits in block RAM and the two framing flags in distributed RAM,
+    beside them the receive crossing's `error` flag (#1035);
   * `_cross_csr_bus`, the CSR crossing: the W and R channel FIFOs keep their
     payload in block RAM, while AW, B and AR are left as LiteX builds them.
 
@@ -85,6 +86,7 @@ DOMAINS = ("sys", "milan", "macsys", "macdp")
 #: odd period would run faster than the generators' own time base.
 RATIOS = ((10, 22), (14, 6))
 MAC_LAYOUT = [("data", 64), ("keep", 8)]
+RX_LAYOUT = MAC_LAYOUT + [("error", 1)]
 MAC_DEPTH = 16                  # the documented `_AXIS_CDC_DEPTH`
 MAC_CAPACITY = MAC_DEPTH + 1    # plus the buffered output register
 CSR_CAPACITY = 4                # LiteX's AXI-Lite crossing default
@@ -181,7 +183,7 @@ def build_benches(soc: ModuleType) -> list:
         bench = Bench()
         bench.dut = mac.mac_rx_cdc if to_datapath else mac.mac_tx_cdc
         cd_from, cd_to = ("sys", "milan") if to_datapath else ("milan", "sys")
-        reference = stream.ClockDomainCrossing(MAC_LAYOUT, cd_from=cd_from,
+        reference = stream.ClockDomainCrossing(RX_LAYOUT if to_datapath else MAC_LAYOUT, cd_from=cd_from,
                                                cd_to=cd_to, depth=MAC_DEPTH,
                                                buffered=True)
         bench.ref = ClockDomainsRenamer({"sys": "macsys", "milan": "macdp"})(reference)
@@ -237,11 +239,18 @@ def arrays_under(module: object) -> list[tuple[int, int, str | None]]:
 
 #: The arrays each bench's product crossing must hold, exactly.
 EXPECTED_ARRAYS = {
-    "mac": [(2, MAC_DEPTH, "distributed"), (72, MAC_DEPTH, "block")],
+    "mac_tx": [(2, MAC_DEPTH, "distributed"), (72, MAC_DEPTH, "block")],
+    "mac_rx": [(3, MAC_DEPTH, "distributed"), (72, MAC_DEPTH, "block")],
     "csr": sorted([(37, 4, None), (36, 4, "block"), (2, 4, "distributed"),
                    (4, 4, None), (37, 4, None), (34, 4, "block"),
                    (2, 4, "distributed")], key=lambda a: (a[0], a[1], a[2] or "")),
 }
+
+
+def arrays_key(bench: object) -> str:
+    """The entry of EXPECTED_ARRAYS for a bench: one for each MAC crossing, one for the CSR crossing."""
+    name = bench.channels[0].array
+    return name if name.startswith("mac") else "csr"
 
 
 # ---------------------------------------------------------------------------
@@ -338,8 +347,7 @@ def blockram(soc: ModuleType) -> dict[tuple[str, str], list[tuple[bool, str]]]:
     verdicts: dict[tuple[str, str], list[tuple[bool, str]]] = defaultdict(list)
     for emitter in ("migen", "litex"):
         for bench in build_benches(soc):
-            kind = "mac" if bench.channels[0].array.startswith("mac") else "csr"
-            ok, evidence = blockram_result(emit(bench, emitter), kind)
+            ok, evidence = blockram_result(emit(bench, emitter), arrays_key(bench))
             for ch in bench.channels:
                 verdicts[(ch.array, "blockram")].append((ok, f"{emitter}: {evidence}"))
     return verdicts
@@ -480,7 +488,7 @@ def run(soc: ModuleType) -> dict[tuple[str, str], list[tuple[bool, str]]]:
             kind = "mac" if bench.channels[0].array.startswith("mac") else "csr"
             arrays = [a for root in bench.storage_roots for a in arrays_under(root)]
             for ch in bench.channels:
-                ok = arrays == EXPECTED_ARRAYS[kind]
+                ok = arrays == EXPECTED_ARRAYS[arrays_key(bench)]
                 verdicts[(ch.array, "storage")].append((ok, f"{arrays}"))
             periods = {"sys": sys_period, "milan": milan_period,
                        "macsys": sys_period, "macdp": milan_period}
@@ -544,7 +552,7 @@ CONTROLS = (
      {"mac_tx": "order", "mac_rx": "order", "csr_w": "order", "csr_r": "order"}),
     ("milanmac-call-site-removed",
      "            _payload_in_block_ram(self.mac_tx_cdc)\n"
-     "            _payload_in_block_ram(self.mac_rx_cdc)\n",
+     "            _payload_in_block_ram(self.mac_rx_cdc, flag_bits=1)\n",
      "            pass\n",
      {"mac_tx": "storage", "mac_rx": "storage"}),
     ("read-address-registered",

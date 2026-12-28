@@ -96,6 +96,14 @@ WORD3 = ("                phc_addend_we_o <= 1'b1;\n"
 #: that edits two places gives a tuple of old texts and one of new texts.
 MUTATIONS = [
     (
+        #: #1035: a frame with a wrong FCS taken like a good one
+        "wrong_fcs_taken",
+        BANK,
+        "    fw_user_w  = rx_tuser_i;",
+        "    fw_user_w  = 1'b0;",
+        "wrong FCS: no arrival stamp is kept",
+    ),
+    (
         "abort_counts_as_completion",
         RET,
         "if (epi_done_i && epi_cover_r) begin",

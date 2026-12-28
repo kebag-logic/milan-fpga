@@ -137,6 +137,12 @@ stage-0 edge; `TX_INFO`/`RX_INFO` (`0x878`/`0x898`) carry `{timeouts, samples}`.
 A per-stage timeout (`MILAN_CLK_FREQ_HZ/2000` ≈ 0.5 ms) aborts and re-arms a
 stuck token so a dropped frame can never wedge a chain (counted in `timeouts`).
 
+The accept comes after the frame's last beat, because only that beat says
+whether the FCS is right (#1035). RX D0 therefore grows with the frame's
+length. Before #1035 it ended at the eighth beat, so older readings are shorter.
+RX D1 starts there and is shorter now. In simulation, a frame of 29 beats moved
+D0 from 12 to 33 clocks and D1 from 64 to 44.
+
 ## Measured on silicon — TX chain (2026-07-26)
 
 These are historical measurements at the then-configured datapath clock.

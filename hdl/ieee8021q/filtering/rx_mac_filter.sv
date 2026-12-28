@@ -56,6 +56,7 @@ module rx_mac_filter #(
     input  wire [TDATA_WIDTH/8-1:0] s_tkeep,
     input  wire                     s_tvalid,
     input  wire                     s_tlast,
+    input  wire                     s_tuser,          //! with the last beat: the frame is bad (its FCS is wrong)
     output wire                     s_tready,
 
     //! frames that passed, beat for beat as they came
@@ -63,6 +64,7 @@ module rx_mac_filter #(
     output wire [TDATA_WIDTH/8-1:0] m_tkeep,
     output wire                     m_tvalid,
     output wire                     m_tlast,
+    output wire                     m_tuser,
     input  wire                     m_tready,
 
     // ---- the frame that passes through now, from its first beat to its last; to observe, too late to stop it ----
@@ -145,6 +147,7 @@ module rx_mac_filter #(
   assign m_tdata  = s_tdata;
   assign m_tkeep  = s_tkeep;
   assign m_tlast  = s_tlast;
+  assign m_tuser  = s_tuser;
   assign s_tready = pass_now ? m_tready : 1'b1;
 
   wire beat_acc = s_tvalid & s_tready;

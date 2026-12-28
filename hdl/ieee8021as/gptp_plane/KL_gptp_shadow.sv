@@ -62,6 +62,7 @@ module KL_gptp_shadow #(
     input  wire                       rx_tvalid_i, //! the tap's valid
     input  wire                       rx_tready_i, //! the consumer's ready
     input  wire                       rx_tlast_i,  //! last beat of a frame
+    input  wire                       rx_tuser_i,  //! with the last beat: the frame is bad (its FCS is wrong)
 
     //! live PHC value for ingress timestamp capture
     input  wire [63:0] phc_ns_i,
@@ -237,7 +238,7 @@ module KL_gptp_shadow #(
     fw_valid_w = 1'b0;
     fw_data_w  = rx_tdata_i;
     fw_last_w  = rx_tlast_i;
-    fw_user_w  = 1'b0;
+    fw_user_w  = rx_tuser_i;               // the FIFO drops a bad frame at its last beat (#1035)
     unique case (fw_S)
       FW_HEAD0: begin
         // The EtherType comes with the next beat, so this one goes in; a frame that ends here is bad and the FIFO drops

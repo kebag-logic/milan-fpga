@@ -247,6 +247,7 @@ PORTS: dict[str, dict[str, Port]] = {
         "rx_tvalid_i": Port(("rx_valid_i",), "", "a beat is offered"),
         "rx_tready_i": Port(("rx_valid_i",), "", "the beat is taken: a byte reaches the mailbox"),
         "rx_tlast_i": Port(("rx_last_i",), "", "the frame's last beat"),
+        "rx_tuser_i": Port(("rx_valid_i",), "", "the frame's FCS is wrong: no byte of it reaches the mailbox"),
         "m_axis_tx_tdata": Port(("tx_data_o",), "", "the control frames' egress, the switch widens the bytes"),
         "m_axis_tx_tkeep": Port(("tx_last_o",), "", "the last beat's bytes"),
         "m_axis_tx_tvalid": Port(("tx_valid_o",), "", "a beat is offered"),

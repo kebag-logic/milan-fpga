@@ -207,7 +207,8 @@ class Tb {
     }
 
     //! Queue a frame for the MAC's receive side, little lane order.
-    void mac_rx(const std::vector<std::uint8_t>& f) {
+    //! `bad`: its last beat is marked, as the MAC does for a wrong FCS.
+    void mac_rx(const std::vector<std::uint8_t>& f, bool bad = false) {
         for (std::size_t k = 0; k < f.size(); k += 8) {
             Beat b{};
             for (std::size_t j = 0; j < 8 && k + j < f.size(); ++j) {
@@ -215,12 +216,14 @@ class Tb {
                 b.keep |= 1u << j;
             }
             b.last = (k + 8 >= f.size());
+            b.bad = b.last && bad;
             rx_q_.push_back(b);
         }
     }
 
     //! Queue a frame for u_tap's receive side, little lane order; the tap takes a beat a cycle.
-    void tap_send(const std::vector<std::uint8_t>& f) {
+    //! `bad`: its last beat is marked, as the MAC does for a wrong FCS.
+    void tap_send(const std::vector<std::uint8_t>& f, bool bad = false) {
         for (std::size_t k = 0; k < f.size(); k += 8) {
             Beat b{};
             for (std::size_t j = 0; j < 8 && k + j < f.size(); ++j) {
@@ -228,6 +231,7 @@ class Tb {
                 b.keep |= 1u << j;
             }
             b.last = (k + 8 >= f.size());
+            b.bad = b.last && bad;
             tap_q_.push_back(b);
         }
     }
@@ -299,6 +303,7 @@ class Tb {
         std::uint64_t data = 0;
         std::uint32_t keep = 0;
         bool last = false;
+        bool bad = false;
     };
 
     void drive_host(std::uint32_t byte_off, bool we, std::uint32_t v) {
@@ -330,6 +335,7 @@ class Tb {
             d_->tap_tdata = tap_q_.front().data;
             d_->tap_tkeep = tap_q_.front().keep;
             d_->tap_tlast = tap_q_.front().last;
+            d_->tap_tuser = tap_q_.front().bad;
         }
         if (tap_take_) {
             tap_cur_.push_back(tap_byte_);
@@ -347,6 +353,7 @@ class Tb {
             d_->rx_tdata = rx_q_.front().data;
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
+            d_->rx_tuser = rx_q_.front().bad;
         }
         if (tx_ready_) ++ready_cycles_;
         // inside a frame: an idle clock the MAC was ready, or a refused beat that changed before it was taken
@@ -740,8 +747,14 @@ void check_rx(Tb& tb) {
     tb.sys(400);
     tb.check_eq("[RX] an AAF frame reaches no ring", tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD)), head0);
     tb.check_eq("[RX] ...and the tap hands out no frame", d->p_rx_frames, frames0);
-    // an ENTITY_DISCOVER for this entity (IEEE 1722.1-2021 6.2.1.5): delivered whole
+    // an ENTITY_DISCOVER for this entity (IEEE 1722.1-2021 6.2.1.5), but with a wrong FCS
     const auto f = mbx_tb::adpdu(2, kOwnEid);
+    tb.mac_rx(f, true);
+    tb.sys(600);
+    tb.check_eq("[RX] an ADP ENTITY_DISCOVER with a wrong FCS reaches no ring",
+                tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD)), head0);
+    tb.check_eq("[RX] ...and the tap hands out no frame for it", d->p_rx_frames, frames0);
+    // the same frame, good: delivered whole
     tb.mac_rx(f);
     tb.sys(600);
     const std::uint32_t head1 = tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD));
@@ -1163,6 +1176,14 @@ void check_tap(Tb& tb) {
             tb.check(label.c_str(), tb.tap_out.size() == out0 && d->tap_frames == frames0);
         }
     }
+    // a control frame with a wrong FCS, then a good one: the good one alone comes out
+    const std::size_t out0 = tb.tap_out.size();
+    const auto good = tap_frame(kDaAdp, 0x22F0, 0xFA, tag++);
+    tb.tap_send(tap_frame(kDaAdp, 0x22F0, 0xFA, tag++), true);
+    tb.tap_send(good);
+    tb.sys(400);
+    tb.check("[TAP] a control frame with a wrong FCS is refused", tb.tap_out.size() == out0 + 1);
+    tb.check("[TAP] ...and the good frame behind it is handed out whole", tb.tap_out.back() == good);
     tb.check_eq("[TAP] a FIFO that never filled has lost nothing", d->tap_drops, 0);
 }
 
@@ -1193,6 +1214,10 @@ void check_tap_drops(Tb& tb) {
     (void)wait_for(tb, [&] { return tb.tap_idle(); }, 8000);
     tb.sys(40);
     tb.check_eq("[TAP] ...nor the one-beat runts a full FIFO turns away", d->tap_drops, lost);
+    for (unsigned n = 0; n < 8; ++n) tb.tap_send(tap_frame(kDaAdp, 0x22F0, 0xFA, 0xA0u + n), true);
+    (void)wait_for(tb, [&] { return tb.tap_idle(); }, 8000);
+    tb.sys(40);
+    tb.check_eq("[TAP] ...nor the frames with a wrong FCS a full FIFO turns away", d->tap_drops, lost);
     tb.tap_hold(false);
     tb.sys(40000);
     const std::size_t handed = tb.tap_out.size() - out0;

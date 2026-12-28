@@ -59,6 +59,7 @@ module KL_ctrl_split #(
     input  wire                        rx_tvalid_i,
     input  wire                        rx_tready_i,
     input  wire                        rx_tlast_i,
+    input  wire                        rx_tuser_i,   //! with the last beat: the frame is bad (its FCS is wrong)
     //! ---- the control frames' bytes, to the mailbox's ingress
     output logic                       rx_valid_o,   //! a byte is offered
     output logic [7:0]                 rx_data_o,    //! the byte, wire order
@@ -135,7 +136,7 @@ module KL_ctrl_split #(
     fw_data_w  = rx_tdata_i;
     fw_keep_w  = rx_tkeep_i;
     fw_last_w  = rx_tlast_i;
-    fw_user_w  = 1'b0;
+    fw_user_w  = rx_tuser_i;  // the FIFO forgets a bad frame at its last beat (#1035)
     unique case (tap_r)
       TAP_HEAD0_S: begin
         //! beat 0 is written before the verdict; a frame ending here is a
@@ -176,16 +177,16 @@ module KL_ctrl_split #(
   //! A frame the tap kept, lost to a full FIFO (#665). With FRAME_FIFO and
   //! DROP_WHEN_FULL the FIFO holds tready high and drops a frame it has no
   //! room for by itself, raising status_overflow for the cycle after that
-  //! frame's last beat (verilog-axis axis_fifo). A runt or a refused frame
-  //! ends marked bad and is reclaimed either way, so its overflow loses no
-  //! control frame: the count takes an overflow only after the last beat of
-  //! a frame the tap kept, as that beat records it.
+  //! frame's last beat (verilog-axis axis_fifo). A runt, a refused frame or
+  //! one with a wrong FCS ends marked bad and is reclaimed either way, so its
+  //! overflow loses no control frame: the count takes an overflow only after
+  //! the last beat of a good frame the tap kept, as that beat records it.
   logic drop_p_w, ff_overflow_w, last_kept_r;
   always_ff @(posedge clk_i) begin : drop_track
     if (!rst_n) begin
       last_kept_r <= 1'b0;
     end else if (fw_valid_w && fw_ready_w && fw_last_w) begin
-      last_kept_r <= (tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w);
+      last_kept_r <= !rx_tuser_i && ((tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w));
     end
   end : drop_track
   assign drop_p_w = ff_overflow_w & last_kept_r;
