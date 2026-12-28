@@ -53,9 +53,10 @@ def _rgmii(port: int, clocks: tuple[str, str], ctl: tuple[str, str], data: tuple
 
 #: Each port's PHY address on its own management bus. Both also answer at 0, the broadcast address.
 PHY_ADDRESS = (0, 2)
-#: Each port's input delay step, 78 ps each, for the I/O clock buffer of milan_rgmii_ksz9031.py: the middle by static
-#: timing, 0.56 ns of setup and 0.48 ns of hold left over the corners. LINK2 on one board, 1000 Mb/s, 890 frames per
-#: step: no bad frame from step -9 (reached with the PHY's clock skew) to 16, none good from 18. LINK1 is not measured.
+#: Each port's input delay step, 78 ps each, for the I/O clock buffer of milan_rgmii_ksz9031.py: near the middle by
+#: static timing, 0.56 ns of setup and 0.48 ns of hold left over the corners. Measured on LINK2 of one board, 1000 Mb/s,
+#: 890 frames per step: no bad frame from step -9 (reached with the PHY's clock skew) to 16, none good from 18. So the
+#: upper edge is known; the lower one was not reached. LINK1 was not swept: its step rests on static timing alone.
 RX_TAP = (4, 4)
 
 

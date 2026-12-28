@@ -8,7 +8,9 @@ and the clocks are not.
 TRANSMIT. LiteEth makes the transmit clock from the receive clock. The PHY
 stops or slows its receive clock when the link goes, and a PLL fed by it then
 needs a reset of its own. Here the transmit clocks come from the system PLL
-and never stop. The KSZ9031 adds no delay on its transmit clock input: at its
+and go on when the link goes. They do stop with the PLL's own reference: by
+default that is the PHY's 125 MHz, which stands still while the PHY is in
+reset (milan_zynq_clock.py). The KSZ9031 adds no delay on its transmit clock input: at its
 pins the edge must come 1.0 to 2.6 ns after the data. Two PLL outputs, one for
 the data and one for the clock pin, differ so much between a slow and a fast
 device that no phase meets both ends (#1237). So one 250 MHz clock,
@@ -16,10 +18,10 @@ device that no phase meets both ends (#1237). So one 250 MHz clock,
 rising edge, the clock pin at its falling edge, 2 ns later. The clock starter
 sets the PHY to take its clock 0.18 ns earlier, which is the middle of the window.
 
-RECEIVE. The KSZ9031 already puts out RX_CLK about 1.2 ns after its data. The
+RECEIVE. The KSZ9031 already puts out RX_CLK typically 1.2 ns after its data. The
 fabric moves the data by `rx_tap` input delay steps of 78 ps (200 MHz
-reference). The value belongs to the board: it is the middle of the measured
-window. The input cells have an I/O clock buffer of their own, `eth_rx_io`,
+reference). The value belongs to the board (`RX_TAP` in its platform file).
+The input cells have an I/O clock buffer of their own, `eth_rx_io`,
 and the fabric behind them a regional one, `eth_rx`: over a global buffer the
 clock comes 5 ns after its pin and spreads so much between a slow and a fast
 device that no input delay meets both.
