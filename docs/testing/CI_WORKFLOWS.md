@@ -164,6 +164,8 @@ Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre
 It reads the checkout and the changed-file list alone, and takes about a second.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
+It also runs the runtime builder, `ctrl_image_runtime.py`, with a compiler that only records its arguments, and refuses a compile that does not end with `ctrl_build.RV32_CODE_FLAGS` (#723).
+`held` judges the RV32 compiles of the checkout's C sources in the capture the same way (`ctrl_configs.rv32_compile_reasons`).
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
 `firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.
