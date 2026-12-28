@@ -30,7 +30,7 @@ OWN = re.compile(r"(?<!\S)(?:\$|\\[^\s$]+\$func\$/[^\s$:]+:[\d.\-]+\$\d+\.)\S+")
 #: The lines outside a cell that can hold such a name. Any other line, an attribute or a parameter above all, counts as
 #: it is written: a text in it may look like a name.
 NAMED_LINES = ("  wire ", "  memory ", "  connect ")
-#: A cell whose input is one bit set to it: the order of the bits changes nothing.
+#: A cell that takes its input as a set of bits: their order changes nothing.
 ANY_ORDER = re.compile(r"  cell \$(?:reduce_(?:and|or|xor|xnor|bool)|logic_not) ")
 #: One wire, constant or part of a wire inside `{ ... }`.
 ITEM = re.compile(r"[^\s\[]\S*(?: \[[\d:]+\])?")
@@ -43,6 +43,10 @@ TRIES = 500
 
 #: A statement's text with a PLACE for each of Yosys's names, and these names in order.
 Statement = tuple[str, tuple[str, ...]]
+
+
+class SearchEnded(Exception):
+    """The search used all its TRIES: whether the two modules are one netlist is not decided."""
 
 
 def statements(text: str) -> list[str]:
@@ -133,7 +137,7 @@ def _written(module: list[Statement], names: dict[str, str] | None = None) -> Co
 
 
 def _pairing(base: list[Statement], head: list[Statement]) -> dict[str, str] | None:
-    """A pairing with which both sides hold the same statements; None when the search finds none.
+    """A pairing with which both sides hold the same statements; None when there is none.
 
     Names with one description are paired in any order first. If the check fails, one of them is fixed to each
     candidate in turn, which tells its neighbours apart too."""
@@ -157,6 +161,8 @@ def _pairing(base: list[Statement], head: list[Statement]) -> dict[str, str] | N
             names, candidates = min(tied, key=lambda group: len(group[0]))
             waiting += [({**fixed_base, names[0]: f"fixed {step}"}, {**fixed_head, other: f"fixed {step}"})
                         for other in reversed(candidates)]
+    if waiting:
+        raise SearchEnded
     return None
 
 

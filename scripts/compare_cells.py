@@ -42,8 +42,8 @@ Usage:
     python3 scripts/compare_cells.py --base ../parent --head . --top KL_mbx --moved KL_mbx_rx
     python3 scripts/compare_cells.py --selftest
 
-Name another top when milan_datapath does not hold the module: the mailbox is
-only in KL_mbx. `syn/yosys/run.sh --list` prints the tops.
+Name another top when milan_datapath does not hold the module: it has no
+mailbox, but KL_mbx does. `syn/yosys/run.sh --list` prints the tops.
 
 Both sides run at once, for about 15 minutes and 3 GB each. Exit 0 = passed;
 1 = refused; 2 = a run failed, a tool is not the pinned one or a file cannot be read.
@@ -69,7 +69,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import netlist_pairing  # noqa: E402
-from netlist_pairing import one_netlist  # noqa: E402
+from netlist_pairing import SearchEnded, one_netlist  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -166,9 +166,15 @@ def in_order(text: str) -> str:
     return renamed(text, lambda kind, value: str(seen[kind].setdefault(value, len(seen[kind]))))
 
 
-def same_module(before: str, after: str) -> bool:
-    """True when two modules are the same netlist, whatever names and order Yosys gave its own wires and cells."""
-    return in_order(before) == in_order(after) or one_netlist(before, after)
+def difference(before: str, after: str) -> str:
+    """Why two modules do not count as one netlist; nothing when they do, whatever names and order Yosys gave its own
+    wires and cells."""
+    if in_order(before) == in_order(after):
+        return ""
+    try:
+        return "" if one_netlist(before, after) else "not the same before gates are mapped"
+    except SearchEnded:
+        return f"not decided, the search for a pairing of Yosys's names ended after {netlist_pairing.TRIES} steps"
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
@@ -251,8 +257,8 @@ def judge(base: Side, head: Side, moved: list[str]) -> tuple[list[str], list[str
         if before is None or after is None:
             side = "head" if before is None else "base"
             problems.append(f"{name}: only the {side} has it, and --moved does not name it")
-        elif not same_module(before, after):
-            problems.append(f"{name}: not the same before gates are mapped, and --moved does not name it")
+        elif why := difference(before, after):
+            problems.append(f"{name}: {why}, and --moved does not name it")
         many, now = base.copies.get(name, 0), head.copies.get(name, 0)
         if before is not None and after is not None and many != now:
             problems.append(f"{name}: {many} instance(s), then {now}, and --moved does not name it")
@@ -334,7 +340,7 @@ def compare(base: Path, head: Path, moved: list[str], work: Path, top: str = TOP
         print(line)
     for problem in problems:
         print(f"REFUSED: {problem}")
-    print(f"cells: {'refused' if problems else 'passed'}, sv2v {pinned[0]}, Yosys {pinned[1]}")
+    print(f"cells: {'refused' if problems else 'passed'}, top {top}, sv2v {pinned[0]}, Yosys {pinned[1]}")
     return 1 if problems else 0
 
 
@@ -387,6 +393,8 @@ REAL_CHANGES = (("a wire taken from another cell", "connect \\A $or$/tmp/head/mi
                 ("a comparison inverted", "cell $eq $eq$/tmp/head/milan_datapath.v:34060$234141",
                  "cell $ne $eq$/tmp/head/milan_datapath.v:34060$234141"),
                 ("a constant changed", "connect \\B 2'11", "connect \\B 2'10"))
+#: Two real modules with instances whose names something else reads.
+INSTANCES = REPO / "scripts/proof_fixtures/cells_instances/base.il"
 #: A module that a change did not touch. Yosys took the inputs of some of its reductions in another order and kept the
 #: other one of two equal cells.
 NAMED_PAIR = tuple(REPO / "scripts/proof_fixtures/cells_names" / f"{side}.il" for side in ("base", "head"))
@@ -439,6 +447,14 @@ SECOND_BOX = MOVE.replace("  box #(.W(4)) u_box (.clk(clk), .a(a), .b(b), .y(y))
                           "  wire [3:0] y0, y1;\n  assign y = {y1[3:2], y0[1:0]};\n"
                           "  box #(.W(4)) u_box (.clk(clk), .a(a), .b(b), .y(y0));\n"
                           "  box #(.W(4)) u_box2 (.clk(clk), .a(a), .b(b), .y(y1));\n")
+#: Another top beside the first, with a child of its own.
+OTHER_TOP = """module gate(input a, b, output y);
+  assign y = a & b;
+endmodule
+module other_top(input a, b, output y);
+  gate u_gate (.a(a), .b(b), .y(y));
+endmodule
+"""
 #: `box` with a child that has two outputs, told apart by the number in their names; and the same on the other one.
 LEAF = """module leaf(input [3:0] a, output [3:0] \\y$1 , \\y$2 );
   assign \\y$1 = a;
@@ -512,7 +528,7 @@ def text_box(parameters: str) -> str:
 STUB = """#!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-[ "$1 $2 $3 $4" = "--top milan_datapath --no-structural --cache" ]
+[ "$1 $3 $4" = "--top --no-structural --cache" ]
 mkdir -p "$5/entry"
 echo "   sv2v: sv2v $STUB_SV2V (a stand-in)"
 yosys -q -p "read_verilog $here/top.v; $YOSYS_SYNTH -top $2; tee -q -o $5/entry/stat.json stat -top $2 -json"
@@ -633,9 +649,11 @@ def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
         _ring(("not", 1, 4), ("neg", 2, 1), ("not", 3, 2), ("neg", 4, 3))))
     arms.check("two rings in another order are no difference", not refused(
         _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
+    turned_rings = _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])
     with mock.patch.object(netlist_pairing, "TRIES", 0):
-        arms.check("a search that ends without a pairing refuses", refused(
-            _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
+        problems = judge(_side(_ring(*two_rings), {}), _side(turned_rings, {}), [])[1]
+    arms.check("a search that ends without a pairing refuses, and says so", "not decided" in str(problems),
+               str(problems))
 
 
 def _declared_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
@@ -660,6 +678,16 @@ def _declared_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
                         ("an instance with another name", ("$_AND_", "$foo", "\\front", "\\right")),
                         ("two instances that exchange their names", ("$_AND_", "$foo", "\\right", "\\left"))):
         arms.check(f"{what} is refused", refused(before, declared(RTLIL_TURNED, *after)))
+    real = INSTANCES.read_text()
+    first, second = (cell[0] for cell in re.finditer(r"  cell \S+ \\[tr]x_chain\n.*?\n  end\n", real, re.S))
+    turned = real.replace(first, "").replace(second, second + first)
+    swapped = turned.replace("\\tx_chain\n", "\\held\n").replace("\\rx_chain\n", "\\tx_chain\n").replace(
+        "\\held\n", "\\rx_chain\n")
+    renamed_servo = turned.replace("\\g_mmcm_servo.mmcm_servo\n", "\\g_mmcm_servo.rate_servo\n")
+    arms.check("two real instances in another order are no difference", not refused(real, turned))
+    arms.check("two real instances that exchange their names are refused", refused(real, swapped))
+    arms.check("another name for the servo's instance, which a timing constraint reads, is refused",
+               renamed_servo != turned and refused(real, renamed_servo))
 
 
 def _name_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
@@ -729,6 +757,37 @@ def _pin_arm(arms: Arms) -> None:
                f"exit {status}: {said.getvalue()}")
 
 
+def _whole_tool(base: str, head: str, moved: list[str], sv2v: str, *, top: str = TOP,
+                cut: bool = False) -> subprocess.CompletedProcess[str]:
+    """This tool run on two small checkouts with these sources. `cut` shortens the head's design before mapping."""
+    with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
+        for side, text in (("p", base), ("c", head)):
+            stub = Path(scratch, side, "syn/yosys/run.sh")
+            stub.parent.mkdir(parents=True)
+            stub.write_text(STUB)
+            Path(scratch, side, "top.v").write_text(text)
+        if cut:
+            Path(scratch, "c", "cut").touch()
+        named = [] if top == TOP else ["--top", top]
+        return subprocess.run(
+            [sys.executable, __file__, "--base", f"{scratch}/p", "--head", f"{scratch}/c", "--work", f"{scratch}/w",
+             *named, "--moved", *moved], env={**os.environ, "STUB_SV2V": sv2v}, capture_output=True, text=True,
+            check=False)
+
+
+def _top_arms(arms: Arms, sv2v: str) -> None:
+    """With --top, the modules below that top are judged and no others, and the verdict names it."""
+    base, change = PARENT + OTHER_TOP, ("assign y = a & b", "assign y = a | b")
+    for what, head, top, moved, wanted in (
+            ("a change below another top, named by --top", base.replace(*change), "other_top", "other_top", 1),
+            ("the same change, with the usual top", base.replace(*change), TOP, TOP, 0),
+            ("a change below the usual top, with another one named", base.replace("a & ~b", "a | ~b"), "other_top",
+             "other_top", 0)):
+        done = _whole_tool(base, head, [moved], sv2v, top=top)
+        arms.check(f"{what}: exit {wanted}", done.returncode == wanted and f", top {top}, " in done.stdout,
+                   f"exit {done.returncode}: {done.stdout}{done.stderr}")
+
+
 def _run_arms(arms: Arms) -> None:
     """The whole tool on two small checkouts: a move passes; a change beside it and another tool version do not."""
     if not arms.needs("the whole tool on two small checkouts", "yosys", "bash"):
@@ -764,19 +823,10 @@ def _run_arms(arms: Arms) -> None:
              ("the move with another sv2v", PARENT, MOVE, both, pinned[0] + "0", 2),
              ("a head Yosys refuses", PARENT, MOVE + "module", both, pinned[0], 2))
     for name, base, head, moved, sv2v, wanted in cases:
-        with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
-            for side, text in (("p", base), ("c", head)):
-                stub = Path(scratch, side, "syn/yosys/run.sh")
-                stub.parent.mkdir(parents=True)
-                stub.write_text(STUB)
-                Path(scratch, side, "top.v").write_text(text)
-            if "is cut" in name:
-                Path(scratch, "c", "cut").touch()
-            done = subprocess.run(
-                [sys.executable, __file__, "--base", f"{scratch}/p", "--head", f"{scratch}/c", "--work", f"{scratch}/w",
-                 "--moved", *moved], env={**os.environ, "STUB_SV2V": sv2v}, capture_output=True, text=True, check=False)
+        done = _whole_tool(base, head, moved, sv2v, cut="is cut" in name)
         arms.check(f"{name}: exit {wanted}", done.returncode == wanted,
                    f"exit {done.returncode}: {done.stdout}{done.stderr}")
+    _top_arms(arms, pinned[0])
 
 
 def selftest(require_tools: bool = False) -> int:
