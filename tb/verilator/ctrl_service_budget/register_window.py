@@ -182,7 +182,8 @@ def burst_group(p: scenario.Point) -> scenario.Group:
                 steps = [f'mark {name}', f'mark {tx}', scenario.tagged(step, name)]
         elif which is not None:
             seq = int.from_bytes(bytes.fromhex(step.split()[2])[SEQ_AT[channel]:SEQ_AT[channel] + 2], 'big')
-            name = f'{channel}.register_burst.t{which}.if0'
+            # a burst's records take the interfaces in turn, so its last one's is its own, not always 0
+            name = f'{channel}.register_burst.t{which}.if{step.split()[1]}'
             expect = answers.acmp('GET_RX_STATE_RESPONSE') if channel == 'acmp' else answers.aem(0x0004)
             ch = acmp if channel == 'acmp' else aecp
             probes.append(scenario.Probe(name, f"{channel.upper()}'s last record of its burst at a registering triple",

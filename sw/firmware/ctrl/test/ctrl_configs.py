@@ -62,12 +62,12 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from ctrl_build import HERE, ROOT, STACK, STACK_INCLUDE, Refusal
+from ctrl_build import HERE, ROOT, RV32_CODE_FLAGS, SPLIT_ISA, STACK, STACK_INCLUDE, Refusal
 from ctrl_capture import Capture, Expansion, Invocation
 
 #: The boundary gate's own modules: never a builder.
@@ -84,6 +84,9 @@ BUILDER_NAMES = ("sw/firmware/ctrl", "ctrl_build")
 IMPLEMENTATION, TOOL, OWN = "the compiler's own", "an installed tool's", "the builders'"
 #: The languages a compiler compiles a source in, each of which the recorder lists the reads of.
 COMPILED = ("c", "c++", "assembler")
+#: What sets each of ctrl_build.RV32_CODE_FLAGS on a command line, in its order: the last of a kind decides (#723).
+RV32_KINDS = tuple(map(re.compile, ("-march=", "-mabi=", "-f(?:no-)?(?:freestanding|hosted)$",
+                                    "-f(?:no-)?stack-protector", "-O")))
 
 
 @dataclass(frozen=True)
@@ -217,14 +220,15 @@ OUTSIDE = {
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
                                            "firmware to ctrl_plat_image.py, unchanged or given a planted copy of the "
-                                           "firmware's tree outside the checkout, and the runtime to runtime_ssp.py; "
-                                           "its own compiles build the boot SoC's Verilator model",
+                                           "firmware's tree outside the checkout, and the runtime to "
+                                           "ctrl_image_runtime.py; its own compiles build the boot SoC's "
+                                           "Verilator model",
     "tb/verilator/ctrl_reboot/run.py": "the AECP REBOOT simulation (#871), which no hosted job runs (the CPU "
                                        "budget harness's prerequisites): build.flash_map delegates map images to "
                                        "ctrl_srp_image.py; through the split boot simulation's image() it delegates "
                                        "every platform compile of the firmware to ctrl_plat_image.py, unchanged or "
                                        "given a planted copy of the firmware's tree under --build-dir, outside the "
-                                       "checkout, and the runtime to runtime_ssp.py; its own compiles build the "
+                                       "checkout, and the runtime to ctrl_image_runtime.py; its own compiles build the "
                                        "REBOOT SoC's Verilator model, whose testbench reads the mailbox's register "
                                        "offsets from mbx_contract.h and compiles no firmware or stack source",
     "tb/verilator/ctrl_split_boot/plat_ledger.py": "the ledger gate of the platform's and the size fixture's images "
@@ -232,12 +236,12 @@ OUTSIDE = {
                                                    "delegates map images to ctrl_srp_image.py; it delegates every "
                                                    "platform compile of the firmware to ctrl_plat_image.py and every "
                                                    "fixture compile to ctrl_srp_image.py, unchanged, and the runtime "
-                                                   "to runtime_ssp.py; it compiles nothing itself",
+                                                   "to ctrl_image_runtime.py; it compiles nothing itself",
     "sw/litex/platform_image.py": "the launch's platform image (#1178), which no hosted job runs (the CPU budget "
                                   "harness's prerequisites): build.flash_map delegates map images to "
                                   "ctrl_srp_image.py; it delegates the platform compile of the firmware to "
-                                  "ctrl_plat_image.py, unchanged, and the runtime to runtime_ssp.py; it compiles "
-                                  "nothing itself",
+                                  "ctrl_plat_image.py, unchanged, and the runtime to ctrl_image_runtime.py; it "
+                                  "compiles nothing itself",
     "sw/firmware/ctrl_nvm/test/nvm_mutants.py": "the saved-state store campaign's planted defects, which "
                                                 "test_ctrl_nvm.py compiles; it compiles nothing",
     "scripts/nvm_layout3.py": "reads the split placement's record space from the F1 store's nvm_layout3.h (#823); "
@@ -283,18 +287,14 @@ OUTSIDE = {
                                                  "split layout's reset entry is test_ctrl_memory.py's, and the runtime "
                                                  "archives change only the link), a control's planted copy of the "
                                                  "firmware's tree outside the checkout to the same builder, a variant "
-                                                 "arm's image to fixture_variant.py and its runtime to runtime_ssp.py, "
-                                                 "and the hybrid-XIP arm's relink of the image's objects to "
-                                                 "ctrl_srp_image.link, which compiles the split layout's reset entry "
-                                                 "from an unchanged copy and changes only the linker script; the "
-                                                 "split SoC's export, for the flash port's map, to milan_soc.py and "
-                                                 "gen_flash_port.py, and a planted copy of the saved-state store's "
-                                                 "tree to ctrl_srp_image.py; its own compiles build the test SoC's "
-                                                 "Verilator model",
-    "tb/verilator/ctrl_service_budget/runtime_ssp.py": "runs ctrl_image_runtime.py with -fno-stack-protector on its "
-                                                       "compiles (#723): the bare-metal runtime from picolibc's and "
-                                                       "compiler-rt's sources outside the checkout, no firmware or "
-                                                       "stack source",
+                                                 "arm's image to fixture_variant.py and its runtime to "
+                                                 "ctrl_image_runtime.py, and the hybrid-XIP arm's relink of the "
+                                                 "image's objects to ctrl_srp_image.link, which compiles the split "
+                                                 "layout's reset entry from an unchanged copy and changes only the "
+                                                 "linker script; the split SoC's export, for the flash port's map, to "
+                                                 "milan_soc.py and gen_flash_port.py, and a planted copy of the "
+                                                 "saved-state store's tree to ctrl_srp_image.py; its own compiles "
+                                                 "build the test SoC's Verilator model",
     "tb/verilator/ctrl_service_budget/notice_window.py": "writes the stimulus of the notice groups and reads "
                                                          "AECP_QUEUED_MS, AECP_QUEUED_FIRST_MS, AECP_RETRY_MAX_MS "
                                                          "and AECP_NOTICES_MOST from the headers; it compiles nothing",
@@ -556,12 +556,39 @@ def unlisted_modules(scope: Scope, planted: dict[Path, str] | None = None) -> li
             if not refused and name not in PART_OF and name not in MODULES]
 
 
+def rv32_differs(args: Sequence[str], isas: tuple[str, ...] = ("rv32i",)) -> list[str]:
+    """Each of RV32_CODE_FLAGS that a compile's final arguments do not end with, by name, and what decides instead;
+    and each response file, which could hold any option and which no builder here uses."""
+    differs = [f"{arg} (a response file, not read here)" for arg in args if arg.startswith("@")]
+    for kind, want in zip(RV32_KINDS, RV32_CODE_FLAGS, strict=True):
+        last = next((arg for arg in reversed(args) if kind.match(arg)), "no such option")
+        if last not in ([f"-march={isa}" for isa in isas] if want.startswith("-march=") else [want]):
+            differs.append(f"{want} ({last})")
+    return differs
+
+
+def rv32_compile_reasons(capture: Capture) -> list[str]:
+    """Each RV32 compile of a C source of the checkout, its submodules' included, whose final arguments are not
+    RV32_CODE_FLAGS, at RV32I or the split placement's ISA (which of the two, the objects' own check says:
+    fw_rv32.object_findings). A builder's probes and planted sources lie outside the checkout and choose their own
+    flags. An RV32 compiler is known by its name, as in fw_rv32.CANDIDATES."""
+    reasons = []
+    for inv in capture.invocations:
+        ours = [s.path for s in inv.sources if s.lang == "c" and Path(s.path).is_relative_to(ROOT.resolve())
+                and tracked(Path(s.path))]
+        if "riscv" in inv.tool and ours and (differs := rv32_differs(inv.args, ("rv32i", SPLIT_ISA))):
+            reasons.append(f"{', '.join(sorted(inv.builders)) or 'a builder'} compiled {rel(Path(ours[0]))} for RV32, "
+                           f"not with ctrl_build.RV32_CODE_FLAGS: {', '.join(differs)}")
+    return reasons
+
+
 def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
          trees: tuple[Path, ...] = (ROOT,), own: Capture | None = None, known: tuple[Builder, ...] = BUILDERS) -> None:
     """Refuse, by name, a known builder (`known`: BUILDERS, but for a control) the capture holds no invocation of
     from a run of its own, a builder found by text that is a program and none of `known`, PART_OF, OUTSIDE or
-    SUITES, one that is no program and compiled nothing in it and is none of those, a compiler a builder ran by a
-    path that is no wrapper, a compiled source the recorder holds no dependency list of, and an invocation whose
+    SUITES, one that is no program and compiled nothing in it and is none of those, an RV32 compile of the
+    checkout's C without the shared flags (rv32_compile_reasons), a compiler a builder ran by a path that is no
+    wrapper, a compiled source the recorder holds no dependency list of, and an invocation whose
     expansion is none or reads a file first that the stack's side does not admit (expanded; `trees` are the
     checkout roots judged, the checkout's and a control's copy of it, which only the control's `own` capture
     compiles)."""
@@ -580,6 +607,7 @@ def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
         reasons.append(f"{', '.join(bypass['from']) or 'a builder'} ran {bypass['bypass']}, a compiler the capture "
                        "does not wrap, so it records none of that compiler's invocations")
     reasons += [reason for leaf in capture.leaves for reason in once("unlisted", leaf, unlisted)]
+    reasons += [reason for leaf in capture.leaves for reason in once("rv32", leaf, rv32_compile_reasons)]
     mine = [] if own is None else [id(leaf) for leaf in own.leaves]
     for leaf in capture.leaves:
         where = places(trees if id(leaf) in mine else (ROOT,))

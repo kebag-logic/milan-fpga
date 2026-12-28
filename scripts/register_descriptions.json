@@ -2468,7 +2468,7 @@
       "name": "I2S playback drift rails",
       "purpose": "Underrun and overrun counts, each half cleared on write.",
       "fields": {
-        "UNDERRUN": "Underruns: silence frames. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert.",
+        "UNDERRUN": "Underruns: frames that repeat the last pair. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert.",
         "OVERRUN": "Overruns: pairs dropped. Saturates at `0xFFFF`. Any set bit written here restarts this whole half."
       },
       "notes": [],
