@@ -29,10 +29,12 @@ from pathlib import Path
 
 from migen import Cat, Module, Signal
 
+from bench_verdicts import caught, run_harness
 from milan_rgmii_ksz9031 import IDELAY_TAPS, MilanPHYRGMII
 from platforms.zynq7020_test_board import Platform
 
 RX_TAP = 9
+DELAY_CELLS = 5
 
 CELLS = """
 module IBUF (input I, output O); assign O = I; endmodule
@@ -188,10 +190,11 @@ def simulate(verilog: str, cells: str, work: Path) -> dict[str, bool]:
                            cwd=work, capture_output=True, text=True, check=False)
     if build.returncode:
         raise RuntimeError(f"verilator refused the port:\n{build.stdout}{build.stderr}")
-    lines = subprocess.run([str(work / "obj_dir/Vport")], capture_output=True, text=True,
-                           check=False).stdout.splitlines()
-    verdicts = {name: f"{name} PASS" in lines for name in ("T1", "T2", "R1")}
-    verdicts["C1"] = [line for line in lines if line.startswith("TAP")] == [f"TAP {RX_TAP}"] * 5
+    verdicts, lines = run_harness(work / "obj_dir/Vport", ("T1", "T2", "R1"))
+    taps = [line for line in lines if line.startswith("TAP ")]
+    if len(taps) != DELAY_CELLS:
+        raise RuntimeError(f"{len(taps)} input delay cells gave their step, not {DELAY_CELLS}")
+    verdicts["C1"] = taps == [f"TAP {RX_TAP}"] * DELAY_CELLS
     return verdicts
 
 
@@ -222,9 +225,7 @@ def self_test(work: Path) -> bool:
     )
     ok = True
     for index, (name, what, verilog, cells) in enumerate(plants):
-        failed = {check for check, passed in simulate(verilog, cells, work / str(index)).items() if not passed}
-        ok &= failed == {name}
-        print(f"[{'PASS' if failed == {name} else 'FAIL'}] planted: {what}: failed {sorted(failed)}, expected {name}")
+        ok &= caught(what, simulate(verilog, cells, work / str(index)), {name})
     return ok
 
 

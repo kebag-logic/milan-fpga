@@ -138,8 +138,8 @@ proc kl_jtag_bridge_constraints {bridge_net} {
     puts "CONSTRAINTS: JTAG bridge=$bridge bound=$period tck=$tck"
 }
 
-# The PHY's management pins need no timing: the clock starter changes MDIO half an MDC period, 330 ns or more, away
-# from the edge that samples it (test_milan_ksz9031_starter.py, K4).
+# The PHY's management pins need no timing: the clock starter changes MDIO about half an MDC period, more than 300 ns,
+# before the edge that samples it. test_milan_ksz9031_starter.py checks 10 ns before and after that edge (K4).
 proc kl_management_pin_constraints {index} {
     set pins [get_ports [list eth_mdio${index}_mdc eth_mdio${index}_mdio]]
     if {[llength $pins] != 2} {error "CONSTRAINTS: management pins of port $index not found"}

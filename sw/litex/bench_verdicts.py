@@ -12,16 +12,20 @@ from collections.abc import Iterable
 from pathlib import Path
 
 
-def run_harness(program: Path, checks: Iterable[str]) -> dict[str, bool]:
-    """Run `program`; whether each of `checks` passed. An incomplete or contradictory run is an error."""
+def run_harness(program: Path, checks: Iterable[str]) -> tuple[dict[str, bool], list[str]]:
+    """Run `program`: whether each of `checks` passed, and every line it printed.
+
+    An incomplete or contradictory run is an error.
+    """
     run = subprocess.run([str(program)], capture_output=True, text=True, check=False)
-    printed = [line.split() for line in run.stdout.splitlines() if line.endswith((" PASS", " FAIL"))]
+    lines = run.stdout.splitlines()
+    printed = [line.split() for line in lines if line.endswith((" PASS", " FAIL"))]
     verdicts = {name: verdict == "PASS" for name, verdict in printed}
     complete = sorted(name for name, _ in printed) == sorted(checks)
     if not complete or run.returncode != (0 if all(verdicts.values()) else 1):
         raise RuntimeError(
             f"{program.name} judged nothing: exit code {run.returncode}, output:\n{run.stdout}{run.stderr}")
-    return verdicts
+    return verdicts, lines
 
 
 def caught(what: str, verdicts: dict[str, bool], expected: set[str]) -> bool:

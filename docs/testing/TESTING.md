@@ -1036,7 +1036,7 @@ Verilator, each with a `--self-test` that plants a defect for every check:
   image without a processor. A reset between two scans writes nothing.
 
 [`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) judges the planted
-defects of the first and the last. The harness must print one verdict for each
+defects of all three. The harness must print one verdict for each
 check. The defect must fail exactly the checks named with it. A harness that
 crashes is an error, not a caught defect.
 

@@ -6,7 +6,7 @@
 The harness shifts 40-bit scans into a model of the USER1 port and answers as
 an AXI4-Lite slave: a memory whose five channels each wait a random time.
 
-  J1  the bridge names itself, and every read scan is echoed with its index
+  J1  the bridge names itself, and each scan of the run brings the index and the write bit of the scan before it
   J2  200 random writes and reads through the window agree with the memory
   J3  a control register takes the host's value and reads back
   J4  an error response shows in the status register, and the next good access clears it
@@ -96,13 +96,14 @@ struct Bench {
     t.sel = 1; t.capture = 1; tck(); t.capture = 0; t.shift = 1;
     for (int i = 0; i < 40; i++) { in |= uint64_t(t.tdo) << i; t.tdi = out >> i & 1; t.eval(); tck(); }
     t.shift = 0; t.update = 1; t.eval(); sys(2); t.update = 0; t.eval(); sys(40);
+    if (last >= 0) echo &= int(in >> 32) == last;
+    last = out >> 32; toggle = !toggle;
     return in;
   }
-  bool echo = true;
+  bool echo = true, toggle = false;          // J1; the level of the bridge's toggle
+  int last = -1;                             // the upper eight bits of the scan before
   uint32_t get(int index) {
-    scan(index); uint64_t r = scan(index); echo &= (r >> 32) == unsigned(index);
-    uint64_t again = scan(0); echo &= (again >> 32) == unsigned(index);     // the second scan's own echo
-    return r;
+    scan(index); return scan(index);
   }
   void reset(int clocks) {                   // with the clock standing still before it when `clocks` is short
     t.sys_rst = 1; aw = w = ar = -1; t.b_valid = t.r_valid = 0; sys(clocks); t.sys_rst = 0; t.eval();
@@ -132,9 +133,9 @@ int main() {
   j5 &= (b.get(3) & 1) == 0 && (b.get(3) >> 16) == before + 1;
   b.sys(100);
   bool j6 = true;
-  for (int extra = 0; extra < 2; extra++)    // the toggle at one level, then at the other
+  for (bool level : {false, true})           // each reset with the toggle at each level
     for (int clocks : {1, 2, 10}) {
-      if (extra) b.scan(0);
+      if (b.toggle != level) b.scan(0);      // the two scans of the write keep it there
       b.store(0x90000000, 0x11223344);       // the last command is a write, the one a reset could repeat
       const int before = b.writes; const auto kept = b.mem;
       b.reset(clocks); b.sys(40);
@@ -187,7 +188,7 @@ def simulate(verilog: str, work: Path) -> dict[str, bool]:
                            cwd=work, capture_output=True, text=True, check=False)
     if build.returncode:
         raise RuntimeError(f"verilator refused the bridge:\n{build.stdout}{build.stderr}")
-    return run_harness(work / "obj_dir/Vbench", CHECKS)
+    return run_harness(work / "obj_dir/Vbench", CHECKS)[0]
 
 
 def replaced(text: str, old: str, new: str) -> str:

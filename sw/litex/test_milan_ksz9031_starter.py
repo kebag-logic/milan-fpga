@@ -253,7 +253,7 @@ def simulate(verilog: str, harness: str, work: Path) -> dict[str, bool]:
                            cwd=work, capture_output=True, text=True, check=False)
     if build.returncode:
         raise RuntimeError(f"verilator refused the starter:\n{build.stdout}{build.stderr}")
-    return run_harness(work / "obj_dir/Vbench", CHECKS)
+    return run_harness(work / "obj_dir/Vbench", CHECKS)[0]
 
 
 def replaced(text: str, old: str, new: str) -> str:
