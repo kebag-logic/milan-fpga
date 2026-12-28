@@ -14,18 +14,20 @@ job but bdd-conformance (seconds of BDD suites) needs that job, so a refusal
 here fails the run before any of them starts. When it refuses nothing, both
 later checks run unchanged and remain the verdict.
 
-It fails only on what it decides exactly as the later check does: the
-boundary's programs and the firmware builders' RV32 flags. What it can only estimate, the boundary's modules and the
-ratchet, it warns about.
+It fails only on what it decides exactly: the boundary's programs, as the
+later check does, and the runtime builder's flags. What it can only
+estimate, the boundary's modules and the ratchet, it warns about.
 
 THE BOUNDARY'S PROGRAMS (a refusal, exit 1). ctrl_configs.unlisted_programs
 is the part of ctrl_configs.held that needs no capture, with the same lists.
 Run with the firmware-boundary job's scope (--without verilator), it refuses
 exactly the programs that job would refuse for this reason.
 
-THE BUILDERS' RV32 FLAGS (a refusal, exit 1). ctrl_configs.rv32_flag_reasons,
-which held applies too, names each module of sw/firmware/ctrl/test that spells
-RV32 target or code-generation flags of its own with no stated reason (#723).
+THE RUNTIME BUILDER'S FLAGS (a refusal, exit 1). No capture holds the compiles
+of ctrl_image_runtime.py: its sources lie outside the checkout. So it runs
+here with a compiler that only records its arguments, and each compile must
+end with ctrl_build.RV32_CODE_FLAGS, later overrides included (#723). held
+judges every other builder's compiles the same way, from the capture.
 
 THE BOUNDARY'S MODULES (warnings, exit 0). ctrl_configs.unlisted_modules names
 each Python module with no __main__ block that names the firmware's tree and
@@ -58,6 +60,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
@@ -66,8 +70,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "sw/firmware/ctrl/test"), str(ROOT / "sw/firmware/gtest")]
 
-from ctrl_build import Refusal  # noqa: E402
-from ctrl_capture import Capture  # noqa: E402
+from ctrl_build import RV32_CODE_FLAGS, Refusal  # noqa: E402
+from ctrl_capture import Capture, Invocation, Source  # noqa: E402
 from ctrl_configs import (  # noqa: E402
     BUILDER_NAMES,
     MODULES,
@@ -77,7 +81,7 @@ from ctrl_configs import (  # noqa: E402
     SUITES,
     Scope,
     held,
-    rv32_flag_reasons,
+    rv32_differs,
     unlisted_modules,
     unlisted_programs,
 )
@@ -86,6 +90,19 @@ from fw_coverage import RATCHET, read_ratchet, unrecorded  # noqa: E402
 #: The annotation titles a reader of the run's summary sees.
 BOUNDARY_TITLE = "firmware boundary pre-gate"
 COVERAGE_TITLE = "coverage ratchet pre-check"
+#: The runtime builder, and the tools it is given: a compiler that records its arguments and writes an object with an
+#: RV32I ILP32 header and a dependency file, the readelf that names its ISA, and an archiver.
+RUNTIME = ROOT / "sw/firmware/ctrl/test/ctrl_image_runtime.py"
+RECORDER = {
+    "gcc": """printf '%s\\n' "$@" "" >> "$RECORD/log"
+while [ "$1" != -o ]; do shift; done
+printf '\\177ELF\\1\\1\\1\\0\\0\\0\\0\\0\\0\\0\\0\\0\\1\\0\\363\\0' > "$2"
+head -c 32 /dev/zero >> "$2"
+echo "$2: $RECORD/libc/picolibc-minimal.h" > "${2%.o}.d"
+""",
+    "readelf": """echo '  Tag_RISCV_arch: "rv32i2p1"'\n""",
+    "ar": """: > "$2"\n""",
+}
 
 
 def checkout_text(rel: str) -> str | None:
@@ -109,6 +126,31 @@ def coverage_warnings(changed_files: Path, ratchet: Path = RATCHET,
         return unrecorded(changed, read_ratchet(ratchet.read_text(encoding="utf-8")), read)
     except (OSError, ValueError) as exc:
         return [f"not checked, {type(exc).__name__}: {exc}; firmware-unit's fw_coverage.py --check is the verdict"]
+
+
+def runtime_flag_reasons(text: str | None = None) -> list[str]:
+    """Why the runtime builder (or a control's text of it) is refused: the shared RV32 flags that its compiles, run
+    with RECORDER's tools in place of the SDK, do not end with. Its sources are only named, never read."""
+    with tempfile.TemporaryDirectory(prefix="ci-pregate.") as tmp:
+        work, script = Path(tmp), RUNTIME
+        (work / "libc").mkdir()
+        (work / "libc/picolibc-minimal.h").touch()
+        for name, body in RECORDER.items():
+            (work / f"riscv32-{name}").write_text(f"#!/bin/sh\n{body}", encoding="utf-8")
+            (work / f"riscv32-{name}").chmod(0o755)
+        if text is not None:
+            script = work / RUNTIME.name
+            script.write_text(text, encoding="utf-8")
+        ran = subprocess.run([sys.executable, "-B", str(script), "--picolibc", tmp, "--compiler-rt", tmp,
+                              "--litex-software", tmp, "--output", str(work / "out")], capture_output=True, text=True,
+                             env={**os.environ, "RECORD": tmp, "MILAN_RV32_CC": str(work / "riscv32-gcc"),
+                                  "PYTHONPATH": str(RUNTIME.parent)}, check=False)
+        log = (work / "log").read_text(encoding="utf-8") if (work / "log").is_file() else ""
+    if ran.returncode or not log:
+        raise Refusal(f"{RUNTIME.name} did not run on the recording compiler: {(ran.stdout + ran.stderr)[-400:]}")
+    differs = dict.fromkeys(", ".join(rv32_differs(args.splitlines())) for args in log.split("\n\n") if args)
+    return [f"{RUNTIME.relative_to(ROOT)} compiles without ctrl_build.RV32_CODE_FLAGS' {found}; in brackets, what its "
+            "command line ends with instead" for found in differs if found]
 
 
 def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str]) -> int:
@@ -176,26 +218,42 @@ def boundary_arms() -> list[tuple[str, bool]]:
 
 
 def flag_arms() -> list[tuple[str, bool]]:
-    """Planted firmware builders: flags of a module's own are refused by name, the shared tuples and prose are not.
-    Each arm judges only what its plant adds to the checkout's own refusals."""
-    tests = ROOT / "sw/firmware/ctrl/test"
-    planted, stated = tests / "pregate_planted_builder.py", tests / "ctrl_image.py"
-    before = rv32_flag_reasons()
+    """The runtime builder with its shared flags planted away or overridden: each is refused by the builder's name and
+    the option's. Then one recorded compile of a firmware source, as held judges it."""
+    text = RUNTIME.read_text(encoding="utf-8")
+    shared = "*RV32_CODE_FLAGS, *RUNTIME_FLAGS,"
 
-    def added(path: Path, text: str) -> list[str]:
-        """The refusals this text adds."""
-        return [reason for reason in rv32_flag_reasons({path: text}) if reason not in before]
+    def refused(flags: str, *options: str) -> bool:
+        """Whether the builder with these flags in place of its own is refused for exactly these options."""
+        found = runtime_flag_reasons(text.replace(shared, flags))
+        return (text.count(shared) == 1 and len(found) == 1 and found[0].startswith("sw/firmware/ctrl/test/ctrl_image_")
+                and [option for option in RV32_CODE_FLAGS if f" {option} (" in found[0]] == list(options))
 
-    own = added(planted, 'FLAGS = ["-march=rv32i", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-pie"]\n')
-    more = added(stated, stated.read_text(encoding="utf-8") + 'MORE = ("-march=rv32i",)\n')
+    def held_refuses(*args: str) -> bool:
+        """Whether held names the flags of one RV32 compile of the mailbox driver, by a planted builder."""
+        source = Source(str(ROOT / "sw/firmware/ctrl/mbx/mbx.c"), "c", None, "")
+        inv = Invocation("riscv32-linux-gcc", args, str(ROOT), (source,), None, "", (), frozenset({"planted.py"}))
+        try:
+            held(Capture((), (), (inv,), ()), Scope(frozenset({"verilator"})))
+        except Refusal as exc:
+            return "planted.py compiled sw/firmware/ctrl/mbx/mbx.c for RV32 without" in str(exc)
+        return False
+
+    split = tuple("-march=rv32im" if flag == "-march=rv32i" else flag for flag in RV32_CODE_FLAGS)
     return [
-        ("a firmware builder that spells its own RV32 flags is refused by name and line (#723)",
-         len(own) == 1 and own[0].startswith("sw/firmware/ctrl/test/pregate_planted_builder.py spells 4 ")
-         and "(lines 1, 1, 1, 1)" in own[0]),
-        ("one more flag in a module with stated ones is refused",
-         len(more) == 1 and more[0].startswith("sw/firmware/ctrl/test/ctrl_image.py spells 5 ")),
-        ("the shared flags, and a flag named in prose, are not refused",
-         not added(planted, '"""Built with -fno-stack-protector."""\nfrom ctrl_build import RV32_CODE_FLAGS\n')),
+        ("the runtime builder without the shared flags is refused by name, for each of them (#723)",
+         refused("*RUNTIME_FLAGS,", *RV32_CODE_FLAGS)),
+        ("a slice of them that loses the stack protector's is refused",
+         refused("*RV32_CODE_FLAGS[:3], *RV32_CODE_FLAGS[4:], *RUNTIME_FLAGS,", "-fno-stack-protector")),
+        ("a later -O2, -fhosted or -fstack-protector-strong is refused",
+         refused(shared + ' "-O2",', "-Os") and refused(shared + ' "-fhosted",', "-ffreestanding")
+         and refused(shared + ' "-fstack-protector-strong",', "-fno-stack-protector")),
+        ("a private list, in one string, is refused for what it lacks",
+         refused('*"-Wall -march=rv32i -mabi=ilp32 -Os".split(), *RUNTIME_FLAGS,', "-ffreestanding",
+                 "-fno-stack-protector")),
+        ("held refuses a recorded compile of the firmware that lost a flag, and neither the shared nor the split ones",
+         held_refuses(*RV32_CODE_FLAGS[:3]) and held_refuses(*RV32_CODE_FLAGS, "-O2")
+         and not held_refuses(*RV32_CODE_FLAGS) and not held_refuses(*split)),
     ]
 
 
@@ -299,7 +357,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return selftest()
     try:
         scope = Scope(frozenset(args.without))
-        refusals, modules = [*unlisted_programs(scope), *rv32_flag_reasons()], unlisted_modules(scope)
+        refusals, modules = [*unlisted_programs(scope), *runtime_flag_reasons()], unlisted_modules(scope)
     except (OSError, Refusal) as exc:
         print(f"UNCHECKED: {exc}")
         return 2

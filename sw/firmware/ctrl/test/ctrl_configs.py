@@ -59,16 +59,15 @@ by what it reads, as every file a compile reads is (ctrl_boundary).
 
 from __future__ import annotations
 
-import ast
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from ctrl_build import HERE, ROOT, STACK, STACK_INCLUDE, Refusal
+from ctrl_build import HERE, ROOT, RV32_CODE_FLAGS, SPLIT_ISA, STACK, STACK_INCLUDE, Refusal
 from ctrl_capture import Capture, Expansion, Invocation
 
 #: The boundary gate's own modules: never a builder.
@@ -85,18 +84,9 @@ BUILDER_NAMES = ("sw/firmware/ctrl", "ctrl_build")
 IMPLEMENTATION, TOOL, OWN = "the compiler's own", "an installed tool's", "the builders'"
 #: The languages a compiler compiles a source in, each of which the recorder lists the reads of.
 COMPILED = ("c", "c++", "assembler")
-#: The one place that spells the RV32 target and code generation: ctrl_build.RV32_CODE_FLAGS (#723).
-RV32_SOURCE = "ctrl_build.py"
-#: A string that spells one of them: the ISA, the ABI, the bare-metal environment, the stack protector or the size.
-RV32_SPELLED = re.compile(r"(?:-march=|-mabi=|-ffreestanding$|-f(?:no-)?stack-protector|-Os$)")
-#: Each other module here that spells some: how many strings, and why they are not RV32_CODE_FLAGS.
-RV32_OWN_FLAGS = {
-    "ctrl_image.py": (4, "the image's link line, and the reset entry, an assembly source that needs the target alone"),
-    "ctrl_srp_image.py": (4, "the split image's reset entry, an assembly source, and its link line, at the "
-                              "layout's ISA"),
-    "ctrl_image_selftest.py": (8, "planted objects for another ISA or ABI, which the image checks must refuse, and the "
-                                  "assembly beside them"),
-}
+#: What sets each of ctrl_build.RV32_CODE_FLAGS on a command line, in its order: the last of a kind decides (#723).
+RV32_KINDS = tuple(map(re.compile, ("-march=", "-mabi=", "-f(?:no-)?(?:freestanding|hosted)$",
+                                    "-f(?:no-)?stack-protector", "-O")))
 
 
 @dataclass(frozen=True)
@@ -565,23 +555,28 @@ def unlisted_modules(scope: Scope, planted: dict[Path, str] | None = None) -> li
             if not refused and name not in PART_OF and name not in MODULES]
 
 
-def rv32_flag_reasons(planted: dict[Path, str] | None = None) -> list[str]:
-    """Why held refuses a module beside this one that spells RV32 target or code-generation flags of its own (#723):
-    it takes ctrl_build.RV32_FLAGS or RV32_CODE_FLAGS, or RV32_OWN_FLAGS counts its strings and says why. The runtime
-    builder spelled its own and lacked -fno-stack-protector, so its archive needed __stack_chk_guard on the
-    pinned SDK. This reads the modules' text, so it does not see a compile that names no such flag at all."""
-    texts = {path: path.read_text(encoding="utf-8") for path in HERE.glob("*.py")} | (planted or {})
+def rv32_differs(args: Sequence[str], isas: tuple[str, ...] = ("rv32i",)) -> list[str]:
+    """Each of RV32_CODE_FLAGS that a compile's final arguments do not end with, by name, and what decides instead."""
+    differs = []
+    for kind, want in zip(RV32_KINDS, RV32_CODE_FLAGS, strict=True):
+        last = next((arg for arg in reversed(args) if kind.match(arg)), "no such option")
+        if last not in ([f"-march={isa}" for isa in isas] if want.startswith("-march=") else [want]):
+            differs.append(f"{want} ({last})")
+    return differs
+
+
+def rv32_compile_reasons(capture: Capture) -> list[str]:
+    """Each RV32 compile of a C source of the checkout, its submodules' included, whose final arguments are not
+    RV32_CODE_FLAGS, at RV32I or the split placement's ISA (which of the two, the objects' own check says:
+    fw_rv32.object_findings). A builder's probes and planted sources lie outside the checkout and choose their own
+    flags. An RV32 compiler is known by its name, as in fw_rv32.CANDIDATES."""
     reasons = []
-    for path, text in sorted(texts.items()):
-        if path.parent != HERE or path.name == RV32_SOURCE:
-            continue
-        lines = sorted(node.lineno for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Constant)
-                       and isinstance(node.value, str) and RV32_SPELLED.match(node.value))
-        stated = RV32_OWN_FLAGS.get(path.name, (0, ""))[0]
-        if len(lines) != stated:
-            reasons.append(f"{rel(path)} spells {len(lines)} RV32 target or code-generation flag(s) of its own (lines "
-                           f"{', '.join(map(str, lines)) or 'none'}), and ctrl_configs.RV32_OWN_FLAGS states {stated}: "
-                           "take ctrl_build.RV32_FLAGS or RV32_CODE_FLAGS, or state the count and the reason there")
+    for inv in capture.invocations:
+        ours = [s.path for s in inv.sources if s.lang == "c" and Path(s.path).is_relative_to(ROOT.resolve())
+                and tracked(Path(s.path))]
+        if "riscv" in inv.tool and ours and (differs := rv32_differs(inv.args, ("rv32i", SPLIT_ISA))):
+            reasons.append(f"{', '.join(sorted(inv.builders)) or 'a builder'} compiled {rel(Path(ours[0]))} for RV32 "
+                           f"without ctrl_build.RV32_CODE_FLAGS' {', '.join(differs)}")
     return reasons
 
 
@@ -589,9 +584,9 @@ def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
          trees: tuple[Path, ...] = (ROOT,), own: Capture | None = None, known: tuple[Builder, ...] = BUILDERS) -> None:
     """Refuse, by name, a known builder (`known`: BUILDERS, but for a control) the capture holds no invocation of
     from a run of its own, a builder found by text that is a program and none of `known`, PART_OF, OUTSIDE or
-    SUITES, one that is no program and compiled nothing in it and is none of those, a module here that spells RV32
-    flags of its own with no stated reason (rv32_flag_reasons), a compiler a builder ran by a
-    path that is no wrapper, a compiled source the recorder holds no dependency list of, and an invocation whose
+    SUITES, one that is no program and compiled nothing in it and is none of those, an RV32 compile of the
+    checkout's C without the shared flags (rv32_compile_reasons), a compiler a builder ran by a path that is no
+    wrapper, a compiled source the recorder holds no dependency list of, and an invocation whose
     expansion is none or reads a file first that the stack's side does not admit (expanded; `trees` are the
     checkout roots judged, the checkout's and a control's copy of it, which only the control's `own` capture
     compiles)."""
@@ -606,11 +601,11 @@ def held(capture: Capture, scope: Scope, planted: dict[Path, str] | None = None,
             reasons.append(f"{name} names the firmware's tree, compiled nothing in the capture, and is neither a known "
                            "builder (ctrl_configs.BUILDERS), one whose compiles are none of the firmware's (OUTSIDE), "
                            "nor one that compiles only in a suite (SUITES)")
-    reasons += rv32_flag_reasons(planted)
     for bypass in capture.bypassed:
         reasons.append(f"{', '.join(bypass['from']) or 'a builder'} ran {bypass['bypass']}, a compiler the capture "
                        "does not wrap, so it records none of that compiler's invocations")
     reasons += [reason for leaf in capture.leaves for reason in once("unlisted", leaf, unlisted)]
+    reasons += [reason for leaf in capture.leaves for reason in once("rv32", leaf, rv32_compile_reasons)]
     mine = [] if own is None else [id(leaf) for leaf in own.leaves]
     for leaf in capture.leaves:
         where = places(trees if id(leaf) in mine else (ROOT,))

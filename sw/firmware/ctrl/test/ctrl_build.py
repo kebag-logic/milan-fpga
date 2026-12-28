@@ -69,10 +69,11 @@ INCLUDE_DIRS = ("mbx", "host", "port", "loop", "adp", "maap", "acmp", "app", "te
 NVM_DIR = ROOT / "sw/firmware/ctrl_nvm"
 C_FLAGS = ("-std=c11", "-O2", "-DNDEBUG", "-Wall", "-Wextra", "-Werror", "-pedantic")
 
-#: The target and the code generation every RV32 object here shares, third-party runtime code included
-#: (ctrl_image_runtime.py, #723). The pinned SDK enables the stack protector by default, so an object built
-#: without -fno-stack-protector can need __stack_chk_guard, which no bare-metal image has.
-#: ctrl_configs.rv32_flag_reasons refuses a module here that spells its own with no stated reason.
+#: The common C options of an RV32I build, third-party runtime code included (ctrl_image_runtime.py, #723). The
+#: split placement's build changes the ISA (SPLIT_RV32_FLAGS); an assembly source takes the target alone.
+#: The pinned SDK enables the stack protector by default, so an object built without -fno-stack-protector can need
+#: __stack_chk_guard, which no bare-metal image has. What a compile ends with is checked:
+#: ctrl_configs.rv32_compile_reasons, scripts/ci_pregate.py.
 RV32_CODE_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-ffreestanding", "-fno-stack-protector", "-Os")
 #: The firmware's own build: the code generation, then what holds only its own sources: the release macro,
 #: the language standard, the warnings, the stack report and the mailbox's placeholder address.
