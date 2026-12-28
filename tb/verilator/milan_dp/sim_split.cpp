@@ -1080,12 +1080,16 @@ void check_owed(Tb& tb) {
 //! A reboot whose writer never lets the flash go: the reload comes at the hold's limit, F_NVM.OWED still high.
 void check_limit(Tb& tb) {
     tb.check("[RBT] F_NVM.OWED is committed for good", commit_nvm(tb, 1u << MBX_F_NVM_OWED_LSB));
-    const std::uint64_t to_csib = clocks_to_hold(tb) + (kRebootHoldMaxMs + 1) * kDpCyclesPerMs;
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    const std::uint64_t to_csib = to_hold + (kRebootHoldMaxMs + 1) * kDpCyclesPerMs;
     tb.dut()->reboot_req = 1;
     const RebootPins p = watch_reboot(tb, to_csib + kDpCyclesPerMs / 4);
     tb.check_eq("[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock", p.csib_fell,
                 to_csib);
-    tb.check("[RBT] ...and the PHY is held up to it", p.hold_rose != 0 && p.hold_lost == 0);
+    tb.check("[RBT] ...and the PHY is held on its tick and up to there", p.hold_rose == to_hold && p.hold_lost == 0);
+    if (p.csib_fell == 0) return;
+    tb.check("[RBT] ...and CSIB is low for eight clocks in a row, once, at the limit too",
+             p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
 }
 
 //! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
