@@ -1,7 +1,6 @@
 # HDL size ratchet: every break of the limits in hand-written hdl/ files. EVERY NUMBER MAY ONLY GO DOWN.
 # Format and limits: scripts/hdl_size_ratchet.py. Rewrite with --write-budget, which refuses to raise
 # a number; a raised one, by hand, needs a new reason after '#', and so does a new entry.
-hdl/common/KL_link_guard.sv  module=KL_link_guard  banner=73
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
 hdl/common/cdc_pulse.sv  unnamed_blocks=2
@@ -19,14 +18,11 @@ hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=638 unnamed_blocks=1
 hdl/ieee1722/aaf/KL_aaf_packetizer.sv  block=pkt_engine  lines=180 depth=6
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  lines=608
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  block=read_fsm  lines=103 depth=6
-hdl/ieee1722/aaf/KL_aes3_rx.sv  module=KL_aes3_rx  banner=103
-hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=175 depth=6
-hdl/ieee1722/aaf/KL_aes3_tx.sv  module=KL_aes3_tx  banner=80
+hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=170 depth=6
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=129
 hdl/ieee1722/aaf/KL_i2s_feed_mux.sv  module=KL_i2s_feed_mux  banner=68
-hdl/ieee1722/aaf/KL_i2s_playback.sv  module=KL_i2s_playback  banner=47
 hdl/ieee1722/aaf/KL_lat_history_ring.sv  module=KL_lat_history_ring  banner=66
 hdl/ieee1722/aaf/KL_lat_history_ring.sv  block=emitter  depth=5
 hdl/ieee1722/aaf/KL_pair_blend.sv  module=KL_pair_blend  banner=58
@@ -36,16 +32,13 @@ hdl/ieee1722/aaf/KL_render_queue.sv  lines=902
 hdl/ieee1722/aaf/KL_render_queue.sv  block=schedule  depth=6
 hdl/ieee1722/aaf/KL_tdm_capture.sv  module=KL_tdm_capture  banner=74
 hdl/ieee1722/aaf/KL_tdm_capture_master.sv  unnamed_blocks=1
-hdl/ieee1722/aaf/KL_tdm_render.sv  module=KL_tdm_render  banner=78
 hdl/ieee1722/aaf/KL_tdm_render_master.sv  unnamed_blocks=1
 hdl/ieee1722/aaf/KL_tone_gen.sv  module=KL_tone_gen  banner=41
 hdl/ieee1722/aaf/aaf_talker_i2s.sv  unnamed_blocks=5
-hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  module=KL_avtp_rx_monitor  banner=99
-hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=121 depth=5
+hdl/ieee1722/avtp/KL_avtp_rx_monitor.sv  block=monitor_logic  lines=107 depth=5
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  lines=1093 unnamed_blocks=1
 hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv  block=ctx_walker  lines=414 depth=7
 hdl/ieee1722/avtp/KL_stream_table.sv  module=KL_stream_table  banner=56
-hdl/ieee1722/avtp/KL_talker_diag_ctx.sv  module=KL_talker_diag_ctx  banner=90
 hdl/ieee1722/avtp/avtp_stream_parser.sv  unnamed_blocks=1
 hdl/ieee1722/avtp/avtp_stream_parser.sv  module=avtp_stream_parser  banner=60
 hdl/ieee1722/crf/KL_aaf_clock_meter.sv  block=meter_engine  lines=187
@@ -56,8 +49,7 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1030  # a limit on each wait for th
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=ps_runner  depth=5
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # the one limit of the three DRP waits and the relock (#1227)
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
-hdl/ieee1722/maap/KL_maap.sv  module=KL_maap  banner=74
-hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
+hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=871 unnamed_blocks=6  # the fence decides on the boundary after the clock's transfer (#1115, #1118)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69
@@ -65,7 +57,6 @@ hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
 hdl/ieee8021as/ptp_timestamp/ptp_ts_core.sv  block=timestamp_record_stream_logic  depth=5
-hdl/ieee8021q/ts/traffic_classifier.sv  module=traffic_classifier  banner=51
 hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
@@ -78,12 +69,11 @@ hdl/milan/mailbox/KL_mbx_cdc.sv  module=KL_mbx_cdc  ports=158 banner=46
 hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62 banner=43
 hdl/milan/mailbox/KL_mbx_dma.sv  block=transfer  lines=113 depth=6
 hdl/milan/mailbox/KL_mbx_evt.sv  module=KL_mbx_evt  banner=50
-hdl/milan/mailbox/KL_mbx_rx.sv  lines=807
-hdl/milan/mailbox/KL_mbx_rx.sv  module=KL_mbx_rx  banner=118
-hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=107
+hdl/milan/mailbox/KL_mbx_rx.sv  lines=676
+hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6239 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=6237 unnamed_blocks=1  # 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181

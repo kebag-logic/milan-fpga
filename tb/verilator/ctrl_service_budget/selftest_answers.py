@@ -16,6 +16,7 @@ from types import ModuleType
 
 import answers
 import reboot_group
+import register_window
 import run
 import scenario
 
@@ -144,17 +145,32 @@ def as_path(groups: list[scenario.Group], variant: str) -> list[str]:
     return wrong if found else ['no get_as_path row']
 
 
+def misplaced(groups: list[scenario.Group]) -> list[str]:
+    """Each probe that starts at its own frame's commit whose frame arrives on another interface than its name says:
+    the grader looks for the frame on the name's interface and finds none."""
+    wrong = []
+    for g in groups:
+        arrives = {words[-1]: words[1] for words in map(str.split, g.steps) if words[0] == 'frame'}
+        wrong += [f'{pr.name}: its frame arrives on interface {arrives[pr.name]}' for pr in g.probes
+                  if pr.start.startswith('rxc:') and pr.name in arrives
+                  and not pr.name.endswith(f'.if{arrives[pr.name]}')]
+    return wrong
+
+
 def scenario_checks(h: ModuleType) -> list[Check]:
     """The real scenario's rows: each states its response, each refusal is named, the get_avb_info and talker rows."""
-    unstated, rows, paths, talker = [], [], [], {}
+    unstated, rows, paths, talker, wrong = [], [], [], {}, []
     with tempfile.TemporaryDirectory() as tmp:
         elf = h.image_header(Path(tmp))
         for label, groups in scenario_groups(h, elf):
             unstated += [f'{label}: {line}' for g in groups for line in run.unstated(g)]
             rows += [f'{label}: {line}' for line in avb_info(groups, label.split(', ')[1])]
             paths += [f'{label}: {line}' for line in as_path(groups, label.split(', ')[1])]
+            wrong += [f'{label}: {line}' for line in misplaced(groups)]
             talker.update({pr.name.split('.')[1].upper(): pr.expect.split(':')[2] for g in groups for pr in g.probes
                            if g.name == 'acmp-cmd' and pr.name.split('.')[1].upper() in TALKER})
+    for p in h.points(json.loads(h.ORACLE.read_text())):
+        wrong += [f'{p.interfaces} interface(s): {line}' for line in misplaced(register_window.groups(p))]
     bare = scenario.Probe('g.bare.if0', 'GET_RX_STATE', 'acmp', 'rxc:0', ['resp:0:41'])
     unnamed = scenario.Probe('g.unnamed.if0', 'unknown_command', 'aecp', 'rxc:0', ['resp:0:41'],
                              expect=answers.aem(0x3FF0, 'NOT_IMPLEMENTED'))
@@ -172,6 +188,7 @@ def scenario_checks(h: ModuleType) -> list[Check]:
          not rows, '; '.join(rows[:4])),
         ('the get_as_path row sends GET_AS_PATH on AVB_INTERFACE 0 at its length, SUCCESS where the ports answer',
          not paths, '; '.join(paths[:4])),
+        ("every probe's own frame arrives on the interface its name says", not wrong, '; '.join(wrong[:4])),
         ("the talker rows state the statuses Milan gives them, restated", talker == TALKER, str(talker)),
         ('a probe that ends at a response and states no type and status is named',
          any(line.startswith('g.bare.if0: ends at a response') for line in named), str(named)),

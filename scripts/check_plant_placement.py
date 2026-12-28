@@ -215,6 +215,9 @@ CAMPAIGNS = (
              lambda module: firmware((name, [(row.path, row.old, row.new)]) for name, row in module.PLANTS.items())),
     Campaign("ctrl_service_budget/build.py", "tb/verilator/ctrl_service_budget/run.py",
              lambda module: firmware((name, [row[:3]]) for name, row in module.MUTATIONS.items())),
+    Campaign("ctrl_service_budget/shared_steps_test.py", "tb/verilator/ctrl_service_budget/shared_steps_test.py",
+             lambda module: (Plant(name, ((module.HERE / "shared_steps.hpp", *edit),))
+                             for name, edit in module.PLANTS.items())),
     Campaign("ctrl_service_hooks/hooks.py", "tb/verilator/ctrl_service_hooks/run.py",
              lambda module: firmware((name, row.edits) for name, (_hook, row) in module.plants().items())),
     Campaign("ctrl_split_boot/run.py", "tb/verilator/ctrl_split_boot/run.py",
@@ -295,9 +298,10 @@ UNREAD = {
         "ctrl_service_budget/rows_tiers.py", "ctrl_service_budget/selftest_held.py",
         "ctrl_service_budget/selftest_mutants.py", "ctrl_service_budget/selftest_mutants_bind.py",
         "ctrl_service_budget/selftest_mutants_burst.py", "ctrl_service_budget/selftest_mutants_mrp.py",
-        "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/wire_rows.py", "ctrl_service_hooks/hooks_build.py",
-        "ctrl_service_hooks/hooks_selftest.py", "ctrl_split_boot/plat_ledger.py", "nvm_capture_cpu/firmware.py",
-        "nvm_capture_cpu/soc.py", "nvm_split_target/target_selftest.py",
+        "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/wire_rows.py",
+        "ctrl_service_hooks/coverage_selftest.py", "ctrl_service_hooks/groups_selftest.py",
+        "ctrl_service_hooks/hooks_build.py", "ctrl_service_hooks/hooks_selftest.py", "ctrl_split_boot/plat_ledger.py",
+        "nvm_capture_cpu/firmware.py", "nvm_capture_cpu/soc.py", "nvm_split_target/target_selftest.py",
     ),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
     "it plants an object of the SoC generator, not a text": (
