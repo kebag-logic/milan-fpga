@@ -38,7 +38,7 @@ module traffic_classifier #(
   parameter int NUMBER_OF_QUEUES = 5,  //! egress queues
   parameter int FIFO_DEPTH = 64        //! size of the data FIFO; see the limits above
 )(
-  input wire clk,
+  input wire clk,                  //! clock of both streams and the configuration
   input wire resetn,               //! synchronous, active low
 
   // ---- configuration, passed on to traffic_class_map (REQ-CLS-01 to 04) ----
@@ -50,8 +50,8 @@ module traffic_classifier #(
   input wire [23:0] prio_regen_i,   //! priority to regenerated priority, 8 entries of 3 bits
   input wire [31:0] tc_queue_map_i, //! traffic class to queue, 8 entries of clog2(NUMBER_OF_QUEUES) bits
 
-  axi_stream_if.slave s_axis,
-  axi_stream_if.master m_axis
+  axi_stream_if.slave s_axis,      //! the frames, not changed on their way
+  axi_stream_if.master m_axis      //! the frames again; tdest: the queue, tuser[0]: may be dropped first
 );
 
 // ---- data ----

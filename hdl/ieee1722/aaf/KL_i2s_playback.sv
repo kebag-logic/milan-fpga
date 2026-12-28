@@ -42,17 +42,17 @@ module KL_i2s_playback #(
   input  wire         pcm_tready_i,
   input  wire         pcm_tlast_i,       //! end of a packet, which holds whole frames
   // ---- pairs from the low-pass filter (KL_pcm_lpf), in the same layout ----
-  input  wire [63:0]  lpf_tdata_i,
-  input  wire         lpf_tvalid_i,
+  input  wire [63:0]  lpf_tdata_i,       //! one pair: left in the lower word, right in the upper one
+  input  wire         lpf_tvalid_i,      //! a pair is there; it is taken when lpf_active_i is 1, nothing holds it back
   input  wire         lpf_active_i,      //! 1: play these pairs, not the audio stream
   //! channels of a frame, 1 to 8; any other value counts as 2. Channel 0 is played left and channel 1 right, the others
   //! are skipped. With one channel the right side is 0
   input  wire [7:0]   wire_chans_i,
 
   // ---- to the DAC, in the domain of clk_audio_i ----
-  output logic        i2s_mclk_o,
-  output logic        i2s_sclk_o,
-  output logic        i2s_lrck_o,
+  output logic        i2s_mclk_o,        //! master clock, clk_audio_i / 2
+  output logic        i2s_sclk_o,        //! bit clock, clk_audio_i / 8
+  output logic        i2s_lrck_o,        //! frame clock, clk_audio_i / 512; 0: left, 1: right
   output logic        i2s_sdin_o,        //! serial data, highest bit first, one SCLK after LRCK
 
   // ---- status, in the domain of clk_i (registers I2SPB_STAT, I2SPB_TRIM, I2SPB_DBG) ----
