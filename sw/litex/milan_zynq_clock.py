@@ -10,8 +10,10 @@ The build picks one with `source`:
   "fclk"  FCLK0 at 100 MHz. It never stops, but it runs only after the PS has
           been set up (ps7_init or a boot loader).
 
-With both, the starter sets the PHY up, which the port needs for its
-advertisement anyway.
+With both, the starter checks the PHY's pad skews and sets it up, and the port
+must wait for `host.starter.running`. With "phy" the whole design does, because
+its clock comes from there. With "fclk" the design runs before that, so it has
+to hold the port itself (`port_ready` of MilanMAC's `rgmii`).
 """
 
 from typing import Any

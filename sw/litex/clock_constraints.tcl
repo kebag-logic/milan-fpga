@@ -115,15 +115,68 @@ proc kl_boot_clock_constraints {boot_net clock_pad} {
     puts "CONSTRAINTS: clock starter from=$boot to=$clock cut=$pin"
 }
 
+# The JTAG register bridge (milan_jtag_bridge.py). TCK shifts and captures the scan register, UPDATE hands a finished
+# scan over. TCK is declared at 20 MHz, the most the bridge allows. Both clocks have no phase to the design's.
+#   command and toggle, to the bridge's clock: within one of its periods. The toggle then passes two registers before
+#   the command is used, so the command is there first.
+#   answer, to the scan register: within one period of the bridge's clock. UPDATE rises 2.5 TCK periods, 125 ns, before
+#   the next capture. The answer is ready six periods of the bridge's clock after UPDATE, 60 ns at 100 MHz.
+#   scan to command, and the command's index to the next scan: half a TCK period; the protocol leaves 1.5 and 2.5.
+proc kl_jtag_bridge_constraints {bridge_net} {
+    set cell [get_cells -hierarchical -filter {REF_NAME == BSCANE2}]
+    if {[llength $cell] != 1} {error "CONSTRAINTS: expected one BSCANE2, got $cell"}
+    set tck 50.000
+    create_clock -name jtag_tck -period $tck [get_pins $cell/TCK]
+    create_clock -name jtag_update -period $tck [get_pins $cell/UPDATE]
+    set bridge [kl_net_clock $bridge_net]
+    set period [get_property PERIOD $bridge]
+    if {8 * $period > 2.5 * $tck} {error "CONSTRAINTS: $bridge is too slow for a JTAG clock of $tck ns"}
+    set_max_delay $period -datapath_only -from [get_clocks jtag_update] -to $bridge
+    set_max_delay $period -datapath_only -from $bridge -to [get_clocks jtag_tck]
+    set_max_delay [expr {$tck / 2}] -datapath_only -from [get_clocks jtag_tck] -to [get_clocks jtag_update]
+    set_max_delay [expr {$tck / 2}] -datapath_only -from [get_clocks jtag_update] -to [get_clocks jtag_tck]
+    puts "CONSTRAINTS: JTAG bridge=$bridge bound=$period tck=$tck"
+}
+
+# The PHY's management pins need no timing: the clock starter changes MDIO half an MDC period, 330 ns or more, away
+# from the edge that samples it (test_milan_ksz9031_starter.py, K4).
+proc kl_management_pin_constraints {index} {
+    set pins [get_ports [list eth_mdio${index}_mdc eth_mdio${index}_mdio]]
+    if {[llength $pins] != 2} {error "CONSTRAINTS: management pins of port $index not found"}
+    set_false_path -to $pins
+    puts "CONSTRAINTS: management pins without timing: $pins"
+}
+
+# On the routed design: every register has a clock, every endpoint a bound, every pin a delay or an exception.
+# check_implementation_log refuses a build whose log lacks this line or has another count in it.
+proc kl_check_timing_coverage {} {
+    set report [check_timing -return_string -override_defaults \
+        {no_clock unconstrained_internal_endpoints no_input_delay no_output_delay}]
+    set counts {}
+    foreach {name pattern} {
+        no_clock      {checking no_clock \((\d+)\)}
+        unconstrained {checking unconstrained_internal_endpoints \((\d+)\)}
+        inputs        {There (?:are|is) (\d+) input ports? with no input delay specified}
+        outputs       {There (?:are|is) (\d+) ports? with no output delay specified}
+    } {
+        if {![regexp $pattern $report -> count]} {error "CONSTRAINTS: check_timing gives no count for $name"}
+        lappend counts $name=$count
+    }
+    puts "TIMING COVERAGE: $counts"
+}
+
 # One RGMII port to a KSZ9031RNX at 1000 Mb/s: a bit every 4 ns, from the PHY datasheet's RGMII timing table.
-# RECEIVE: the PHY sends each clock edge 1.2 ns after its data, give or take 0.5 ns. So a bit is valid from
-# 0.7 ns before its edge to 2.3 ns after it.
+# These numbers hold for the pad skews that the clock starter checks (PAD_SKEWS in milan_ksz9031_starter.py). The
+# board's data and clock lines are taken as equally long: their real difference is not known to us.
+# RECEIVE: the PHY sends each clock edge typically 1.2 ns after its data. The spread, 0.5 ns to each side, is an
+# assumption: the table gives that figure for a delay outside the PHY. So a bit is valid from 0.7 ns before its edge
+# to 2.3 ns after it.
 # TRANSMIT: in the PHY the clock edge must come 1.0 to 2.6 ns after its data. The clock starter makes the PHY take its
 # clock 0.18 ns early, so at the pins it is 1.18 to 2.78 ns: 1.18 ns of setup, 1.22 ns of hold.
 # One 250 MHz clock drives all pads: the data at its rising edges, the clock pin at its falling ones (#1237).
 # The pin's clock is written as the rising edges 2 ns later. Named by the falling edges themselves (-edges {2 4 6}),
 # Vivado 2026.1 finds no path through the ODDR and counts no delay for the pin. The uncertainty is what a falling edge
-# may be off: the PLL's duty cycle precision with its global buffer (DS181, 7 series: 0.20 ns).
+# may be off: the PLL's duty cycle precision with its global buffer (DS187, Zynq-7020: 0.20 ns).
 proc kl_rgmii_constraints {index} {
     set rx [get_clocks -of_objects [get_ports eth_clocks${index}_rx]]
     set in [get_ports [list eth${index}_rx_ctl eth${index}_rx_data[*]]]

@@ -1859,10 +1859,11 @@ class MilanMAC(LiteXModule):
             self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
                                        ext_reset=self.eth_rst | self.mode_rst)
         elif phy_model == "rgmii":
-            # `rgmii` is (transmit clock, the transmit pads' clock at TX_IO_HZ, receive delay step)
+            # `rgmii` is (transmit clock, the transmit pads' clock at TX_IO_HZ, port_ready, receive delay step);
+            # port_ready is 1 once the PHY is known to have the settings that the pin constraints count on
             from milan_rgmii_ksz9031 import MilanPHYRGMII
-            *tx_clocks, rx_tap = rgmii
-            self.phy = MilanPHYRGMII(clk_pads, pads, tuple(tx_clocks), self.eth_rst, rx_tap)
+            *tx_clocks, port_ready, rx_tap = rgmii
+            self.phy = MilanPHYRGMII(clk_pads, pads, tuple(tx_clocks), self.eth_rst | ~port_ready, rx_tap)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
             # example top (`input [7:0] e_rxd`, separate rxdv/rxer, gtx=rxc). An RGMII

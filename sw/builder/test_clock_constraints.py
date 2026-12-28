@@ -13,7 +13,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sw/litex"))
 from clock_constraints import (  # noqa: E402
-    add_eth_constraints, add_quasi_static_constraints,
+    FULL_COVERAGE, add_eth_constraints, add_quasi_static_constraints,
     check_implementation_log,
 )
 
@@ -284,6 +284,85 @@ puts {servo reset synchronizer cut and refusal controls PASS}
     print(result.stdout.strip())
 
 
+def test_timing_coverage() -> None:
+    """Each crossing of the bridge has its bound, and the coverage line repeats the counts of check_timing."""
+    script = STUB + "\nsource {" + str(ROOT / "sw/litex/clock_constraints.tcl") + "}\n" + r'''
+rename get_cells stub_cells
+set scan_ports {BSCANE2}
+proc get_cells {args} {
+    if {[string match *BSCANE2* [lindex $args end]]} {return $::scan_ports}
+    return [stub_cells {*}$args]
+}
+set period 10.000
+proc get_property {name object} {return $::period}
+proc create_clock {args} {
+    lappend ::emitted [linsert $args 0 create_clock]
+    set ::net_clock([lindex $args 1]) [lindex $args 1]
+}
+kl_jtag_bridge_constraints system
+foreach {from to bound} {
+    jtag_update sys 10.000   sys jtag_tck 10.000   jtag_tck jtag_update 25.0   jtag_update jtag_tck 25.0
+} {
+    set wanted [list set_max_delay $bound -datapath_only -from $from -to $to]
+    require {[lsearch -exact $emitted $wanted] >= 0} "$from to $to"
+}
+set period 20.000
+set refused [catch {kl_jtag_bridge_constraints system} message]
+require {$refused && [string match "*too slow*" $message]} "slow clock accepted"
+set period 10.000; set scan_ports {}
+require {[catch {kl_jtag_bridge_constraints system}]} "missing scan port accepted"
+
+proc check_timing {args} {return $::report}
+rename puts plain_puts
+proc puts {text} {set ::printed $text}
+set clean {
+1. checking no_clock (0)
+2. checking unconstrained_internal_endpoints (0)
+ There are 0 input ports with no input delay specified.
+ There is 1 input port with no input delay but user has a false path constraint. (MEDIUM)
+ There are 0 ports with no output delay specified.}
+set report $clean; kl_check_timing_coverage
+require {$printed eq "TIMING COVERAGE: no_clock=0 unconstrained=0 inputs=0 outputs=0"} $printed
+set report [string map {"no_clock (0)" "no_clock (81)" "endpoints (0)" "endpoints (162)"
+    "are 0 input ports" "is 1 input port" "are 0 ports" "are 2 ports"} $clean]
+kl_check_timing_coverage
+require {$printed eq "TIMING COVERAGE: no_clock=81 unconstrained=162 inputs=1 outputs=2"} $printed
+set report {}
+require {[catch kl_check_timing_coverage]} "a report without counts accepted"
+plain_puts {bridge bounds and coverage line PASS}
+'''
+    result = subprocess.run(["tclsh"], input=script, text=True, capture_output=True, timeout=30, check=False)
+    # tclsh on stdin can continue after an error and exit zero.
+    assert not result.returncode and not result.stderr, result.stdout + result.stderr
+    assert result.stdout.splitlines()[-1] == "bridge bounds and coverage line PASS", result.stdout
+    print("[constraints] JTAG bridge bounds and timing coverage line PASS")
+
+
+def test_coverage_gate() -> None:
+    """With `coverage`, only a log that says once that everything is timed is accepted."""
+    with tempfile.TemporaryDirectory(prefix="coverage-log-") as tmp:
+        path, bit = Path(tmp) / "vivado.log", Path(tmp) / "milan_jtag.bit"
+        cases = (
+            (FULL_COVERAGE, True),
+            ("", False),
+            (FULL_COVERAGE.replace("clock=0", "clock=81"), False),
+            (FULL_COVERAGE.replace("outputs=0", "outputs=2"), False),
+            (f"{FULL_COVERAGE}\n{FULL_COVERAGE}", False),
+            ("puts " + FULL_COVERAGE, False),
+        )
+        for text, accepted in cases:
+            path.write_text(f"INFO: routed\n{text}\n")
+            bit.write_bytes(b"built")
+            check_implementation_log(path)
+            try:
+                check_implementation_log(path, coverage=True)
+            except RuntimeError:
+                assert not accepted and not bit.exists(), text
+            else:
+                assert accepted and bit.exists(), text
+    print("[constraints] timing coverage of the routed design in the log PASS")
+
+
 def test_log_gate() -> None:
     """All rejected-constraint IDs quarantine bitstreams at every emitted severity."""
     with tempfile.TemporaryDirectory(prefix="constraint-log-") as tmp:
@@ -392,6 +471,8 @@ if __name__ == "__main__":
     test_generated_constraints()
     test_scoped_exceptions()
     test_servo_reset_sync()
+    test_timing_coverage()
+    test_coverage_gate()
     test_log_gate()
     from test_shipping_clock_constraints import test_shipping_constraints
     test_shipping_constraints()

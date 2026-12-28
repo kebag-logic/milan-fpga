@@ -91,17 +91,42 @@ def add_boot_clock_constraints(platform: Any, boot_net: Any, clock_pad: Any) -> 
         "kl_boot_clock_constraints {boot} {pad}", boot=boot_net, pad=clock_pad)
 
 
-def check_implementation_log(path: Path) -> None:
-    """Refuse missing logs and emitted constraint-application diagnostics on every board."""
+def add_jtag_bridge_constraints(platform: Any, bridge_clock: Any) -> None:
+    """The scan clocks of the JTAG register bridge, and a bound on each of its crossings."""
+    _source_hooks(platform)
+    platform.toolchain.pre_optimize_commands.add("kl_jtag_bridge_constraints {bridge}", bridge=bridge_clock)
+
+
+def add_coverage_check(platform: Any, management_port: int) -> None:
+    """Have the routed design's timing coverage in the build log, for `check_implementation_log(path, coverage=True)`.
+
+    The management pins of the port have no timing, on purpose; they get an exception, so that no other pin hides.
+    """
+    _source_hooks(platform)
+    platform.toolchain.pre_optimize_commands.append(f"kl_management_pin_constraints {management_port}")
+    platform.toolchain.bitstream_commands.append("kl_check_timing_coverage")
+
+
+#: What `kl_check_timing_coverage` prints for a design in which everything is timed or has an exception.
+FULL_COVERAGE = "TIMING COVERAGE: no_clock=0 unconstrained=0 inputs=0 outputs=0"
+
+
+def check_implementation_log(path: Path, *, coverage: bool = False) -> None:
+    """Refuse missing logs and emitted constraint-application diagnostics on every board.
+
+    With `coverage` also refuse a log that does not say, once, that the routed design is fully covered.
+    """
     pattern = re.compile(r"^(?:CRITICAL WARNING|WARNING|ERROR):\s+"
                          r"\[(?:Vivado 12-(?:4739|5201)|Designutils 20-1307)\]")
     try:
-        with path.open(encoding="utf-8", errors="replace") as stream:
-            findings = [(number, line.strip()) for number, line in enumerate(stream, 1)
-                        if pattern.match(line)]
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        findings = [(number, line.strip()) for number, line in enumerate(lines, 1) if pattern.match(line)]
         if findings:
             details = "\n".join(f"{path}:{number}: {line}" for number, line in findings)
             raise RuntimeError("constraint application failed (#607):\n" + details)
+        covered = [line.strip() for line in lines if line.startswith("TIMING COVERAGE:")]
+        if coverage and covered != [FULL_COVERAGE]:
+            raise RuntimeError(f"{path}: the routed design is not fully timed: {covered or 'no coverage line'}")
     except (OSError, RuntimeError):
         # write_bitstream has already run. Keep refused bytes for diagnosis,
         # outside deploy.sh's newest-*.bit discovery, including on a rebuild.

@@ -9,13 +9,18 @@ which needs neither the PHY nor the processor.
 
 It waits, checks that the PHY answers, moves the transmit clock pad's skew
 (`TX_SKEW`), writes `SETTINGS`, and raises `running` once the clock has been
-seen to toggle for a while. The skew shares its register with bits that are not
-documented, so the block reads the register, changes that one field and reads
-it back. When the field holds neither the PHY's reset value nor `TX_SKEW`, or
-the word read back is another one, it writes no setting and starts again from
-the wait: `running` stays 0. `running` is meant to hold
-the design's PLL in reset while it is 0. When the clock stops, a PHY reset for
-instance, `running` falls and the block starts again from the wait.
+seen to toggle for a while. `running` is meant to hold the design's PLL, or at
+least the Ethernet port, in reset while it is 0. When the clock stops, a PHY
+reset for instance, `running` falls and the block starts again from the wait.
+
+PAD SKEWS. The PHY delays each pin of the port by a setting of its own, and the
+pin constraints (`kl_rgmii_constraints`) hold for one set of them. A load does
+not reset the PHY, so an earlier image can have left others. The block reads
+all four registers first (`PAD_SKEWS`). It changes the transmit clock's field
+only, and reads it back: the register also has bits that are not documented.
+If any field holds another value than it should, or the word read back is
+another one, the block writes no setting and starts again from the wait:
+`running` stays 0. A reset of the PHY then puts its own values back.
 
 It owns the management bus for good: no other master may drive these pins.
 """
@@ -43,6 +48,14 @@ def _mmd(device: int, register: int, value: int) -> list[tuple[int, int]]:
     return [*_mmd_at(device, register), (14, value)]
 
 
+#: The pad skews that the pin constraints count on, all at their values after reset: (MMD register of device 2, the
+#: documented bits, their value). 7 is no shift for a data or control pin, 15 for a clock.
+PAD_SKEWS = (
+    (0x04, 0x00FF, 0x0077),   # RX_CTL, TX_CTL
+    (0x05, 0xFFFF, 0x7777),   # RXD3 to RXD0
+    (0x06, 0xFFFF, 0x7777),   # TXD3 to TXD0
+    (0x08, 0x001F, 0x000F),   # RX_CLK; the transmit clock's field follows
+)
 #: The transmit clock pad's skew, bits 9:5 of MMD register 2.8, in steps of 0.06 ns: 15 is no shift and the value after
 #: reset, 12 is three steps early. A new image finds 12 when an earlier one has run since the PHY's last reset.
 TX_SKEW_AT_RESET = 15
@@ -116,8 +129,9 @@ class KSZ9031Starter(LiteXModule):
     MDC_HALF = 32
     #: The cycle of MDC's period in which the PHY's bit is taken: the last one before the rising edge.
     SAMPLE = MDC_HALF - 1
-    #: `boot_clk` cycles without an edge of clk125 / 16 that mean the clock stands still (an edge comes every 2 to 7).
-    STILL = 32
+    #: `boot_clk` cycles without an edge of clk125 / 16 that mean the clock stands still: 0.25 to 0.74 us. While it
+    #: runs, an edge comes every 2 to 7 cycles.
+    STILL = 24
     #: 2^WAIT_BITS cycles pause before each start: 43 to 129 ms.
     WAIT_BITS = 22
     #: 2^SEEN_BITS cycles the clock must toggle before it counts.
@@ -146,8 +160,12 @@ class KSZ9031Starter(LiteXModule):
 
         # The sequence: (register, value) to write, or (register, None) to read.
         skew = Signal(16)
-        steps = [(2, None), *_mmd_at(2, 0x08), (14, None), (14, skew), (14, None), *SETTINGS]
-        identify, skew_before, skew_after = (n for n, (_, value) in enumerate(steps) if value is None)
+        steps = [(2, None)]
+        for register, _, _ in PAD_SKEWS:
+            steps += [*_mmd_at(2, register), (14, None)]
+        steps += [(14, skew), (14, None), *SETTINGS]   # still at the last of them, 2.8
+        identify, *pad_skews, skew_after = (n for n, (_, value) in enumerate(steps) if value is None)
+        skew_before = pad_skews[-1]
         step = Signal(max=len(steps))
         self.frames = frames = _ManagementFrames(pads, phy_address, self.MDC_HALF, self.SAMPLE)
         self.comb += Case(step, {
@@ -156,9 +174,13 @@ class KSZ9031Starter(LiteXModule):
         # A read whose answer is not `expected` starts the sequence again. A PHY that is silent reads as all ones.
         field = frames.answer[5:10]
         expected = Signal()
+        checks = {
+            n: expected.eq((frames.answer & bits) == value) for n, (_, bits, value) in zip(pad_skews, PAD_SKEWS)}
+        checks[skew_before] = expected.eq(((frames.answer & PAD_SKEWS[-1][1]) == PAD_SKEWS[-1][2])
+                                          & ((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)))
         self.comb += Case(step, {
+            **checks,
             identify: expected.eq(frames.answer == PHY_ID1),
-            skew_before: expected.eq((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)),
             skew_after: expected.eq(frames.answer == skew),
             "default": expected.eq(1),
         })

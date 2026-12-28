@@ -22,7 +22,8 @@ from litex.soc.integration.soc import SoCRegion
 from litex.soc.integration.soc_core import SoCMini
 from litex.soc.interconnect import axi
 
-from clock_constraints import add_rgmii_constraints, add_servo_reset_constraints, check_implementation_log
+from clock_constraints import (add_coverage_check, add_jtag_bridge_constraints, add_rgmii_constraints,
+                               add_servo_reset_constraints, check_implementation_log)
 from milan_jtag_bridge import JTAGRegisterBridge
 from milan_soc import _CRG, _MAC_DATA_WIDTH, MILAN_CSR_BASE, MILAN_CSR_SIZE, MilanMAC, MilanNIC
 from milan_zynq_clock import SOURCES
@@ -49,9 +50,12 @@ class MilanJTAGImage(SoCMini):
         self.bus.add_master("jtag", self.bridge.bus)
 
         self.mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd="milan", phy_index=port, phy_model="rgmii",
-                            rgmii=(self.crg.cd_rgmii_tx.clk, self.crg.cd_rgmii_tx_io.clk, RX_TAP[port]))
+                            rgmii=(self.crg.cd_rgmii_tx.clk, self.crg.cd_rgmii_tx_io.clk,
+                                   self.crg.starter.running, RX_TAP[port]))
         add_rgmii_constraints(platform, self.crg, port)
         add_servo_reset_constraints(platform, self.crg)
+        add_jtag_bridge_constraints(platform, self.crg.eth_bounded_clocks[0])   # `sys`
+        add_coverage_check(platform, port)
 
         registers = axi.AXILiteInterface(data_width=32, address_width=32)
         self.bus.add_slave("milan_csr", registers, SoCRegion(origin=MILAN_CSR_BASE, size=MILAN_CSR_SIZE, cached=False))
@@ -82,7 +86,7 @@ def main() -> None:
                       csr_csv=str(Path(args.output_dir) / "csr.csv"))
     builder.build(build_name="milan_jtag", run=args.build)
     if args.build:
-        check_implementation_log(Path(args.output_dir) / "gateware" / "vivado.log")
+        check_implementation_log(Path(args.output_dir) / "gateware" / "vivado.log", coverage=True)
 
 
 if __name__ == "__main__":
