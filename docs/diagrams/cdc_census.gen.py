@@ -79,6 +79,12 @@ def uses(prim: str, body: str) -> list[int]:
     return [m.start() for m in re.finditer(rf"\b{prim}\b", body) if m.end() not in declared]
 
 
+def place(path: Path, root: Path, body: str, offset: int) -> str:
+    """An offset in a file's text as `file:line`."""
+    count = body.count("\n", 0, offset) + 1
+    return f"{path.relative_to(root)}:{count}"
+
+
 # --------------------------------------------------------------------------
 # RTL side
 # --------------------------------------------------------------------------
@@ -96,8 +102,7 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
                     rf"(\w+)\s*\((?P<map>(?:[^()]|\([^()]*\))*)\)\s*;", body))
             unread = set(uses(prim, body)) - {im.start() for im in instances}
             if unread:
-                line = body.count("\n", 0, min(unread)) + 1
-                die(f"the use of {prim} at {sv.relative_to(root)}:{line}")
+                die(f"the use of {prim} at {place(sv, root, body, min(unread))}")
             for im in instances:
                 inst, pmap = im.group(1), im.group("map")
                 clks = []
@@ -105,8 +110,8 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
                     cm = re.search(rf"\.{p}\s*\(\s*([^)]*?)\s*\)", pmap)
                     clks.append(cm.group(1).strip() if cm else "?")
                 if "?" in clks:
-                    die(f"the clock ports {ports} of {prim} {inst} in "
-                        f"{sv.relative_to(root)} - the primitive's port names moved")
+                    die(f"the clock connections {ports} of {prim} {inst} at "
+                        f"{place(sv, root, body, im.start())}, which must be written as .port(net)")
                 rows.append((owner, inst, prim, clks[0], clks[1],
                              str(sv.relative_to(root))))
     if not rows:
@@ -402,6 +407,9 @@ PLANTS = (
           ".src_pulse (a & (b | (c & d)))", refused="the use of cdc_pulse at hdl/milan/milan_datapath.sv:"),
     Plant("a primitive used inside another one", "hdl/common/cdc_handshake.sv", "\nendmodule",
           "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
+    Plant("a clock port connected by its name alone", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
+          "    .src_pulse (zf_apulse_r)", ".src_clk, .src_rst_n (axis_resetn),\n    .src_pulse (zf_apulse_r)",
+          refused="of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:961,"),
     Plant("a SoC crossing added", SOC, IRQ, f"{IRQ}; self.specials += MultiReg(added, there)"),
     Plant("a SoC crossing taken out", SOC, IRQ, "pass"),
     Plant("a SoC crossing to another domain", SOC, IRQ,
@@ -424,6 +432,12 @@ PLANTS = (
     Plant("a part assigned to another name", SOC, IRQ, "Sync = MultiReg", refused="MultiReg under another name"),
     Plant("an unpacked argument", SOC, IRQ, 'self.specials += MultiReg(held, csr_irq, **{"odomain": "milan"})',
           refused="MultiReg with an unpacked argument"),
+    Plant("a part looked up by a text", SOC, IRQ, 'self.specials += getattr(cdc, "MultiReg")(held, csr_irq)',
+          refused="MultiReg under another name"),
+    Plant("a stream call that builds a wire", SOC, 'milan_cd, to_datapath=False)\n        tx =',
+          '"sys", to_datapath=False)\n        tx =', refused="_axis_dp_cdc without the datapath's domain"),
+    Plant("the stream helper to a domain in quotes", SOC, 'cd_from=milan_cd, cd_to="sys"',
+          'cd_from="milan_cd", cd_to="sys"', refused="the domains inside _axis_dp_cdc"),
     Plant("the stream helper to another domain", SOC, 'cd_from=milan_cd, cd_to="sys"',
           'cd_from=milan_cd, cd_to="macsys"', refused="the domains inside _axis_dp_cdc"),
     Plant("the stream helper turned round", SOC, "    if to_datapath:  ", "    if not to_datapath:  ",

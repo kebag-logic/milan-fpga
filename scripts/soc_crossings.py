@@ -7,8 +7,9 @@ The sources are parsed with Python's own parser, so brackets, line breaks and
 comments inside a call cannot hide it.
 
 Only the plain form is read: a part under its own name, called with its
-arguments written out. Anything else is a ValueError with its file and line,
-because a shorter list would look complete.
+arguments written out. A part under another name or named in a text, an
+unpacked argument, and a call no reader fits are a ValueError with file and
+line, because a shorter list would look complete.
 """
 
 from __future__ import annotations
@@ -26,9 +27,11 @@ NOT_PRODUCT = ("test_", "gen_")
 #: not the two parts inside it.
 STREAM_HELPER = "_axis_dp_cdc"
 STREAM_PART = "ClockDomainCrossing"
-#: What the helper builds: the domains in `if to_datapath:`, and those after it.
-INTO_DATAPATH = [("sys", "milan_cd")]
-OUT_OF_DATAPATH = [("milan_cd", "sys")]
+#: The variable with the datapath's domain, as the helper and its callers name it.
+DATAPATH_DOMAIN = "milan_cd"
+#: What the helper builds, as source text: the domains in `if to_datapath:`, and those after it.
+INTO_DATAPATH = [("'sys'", DATAPATH_DOMAIN)]
+OUT_OF_DATAPATH = [(DATAPATH_DOMAIN, "'sys'")]
 #: Parts of LiteX and Migen that cross a domain and that no source uses yet.
 UNKNOWN_PARTS = ("AsyncFIFO", "AsyncFIFOBuffered", "BusSynchronizer", "ElasticBuffer",
                  "PulseSynchronizer")
@@ -64,6 +67,11 @@ class Call:
         at_position = self.node.args[position] if position < len(self.node.args) else None
         return named.get(keyword, at_position)
 
+    def source(self, position: int, keyword: str) -> str:
+        """One argument as its source text: a string keeps its quotes, a missing one is empty."""
+        node = self.given(position, keyword)
+        return ast.unparse(node) if node else ""
+
     def argument(self, position: int, keyword: str, default: str | None = None) -> str:
         """One argument as plain text."""
         node = self.given(position, keyword)
@@ -82,7 +90,10 @@ def plain(node: ast.expr) -> str:
 
 
 def stream(call: Call) -> SocCrossing:
-    """A stream lane between the SoC and the datapath."""
+    """A stream lane between the SoC and the datapath. With any other domain the
+    helper may build a wire and no crossing."""
+    if call.source(3, "milan_cd") != DATAPATH_DOMAIN:
+        raise ValueError(f"{call.where}: {STREAM_HELPER} without the datapath's domain, `{DATAPATH_DOMAIN}`")
     direction = call.given(4, "to_datapath")
     if not (isinstance(direction, ast.Constant) and isinstance(direction.value, bool)):
         raise ValueError(f"{call.where}: the direction of {STREAM_HELPER} is neither True nor False")
@@ -143,7 +154,7 @@ def crossing(call: Call) -> SocCrossing | None:
 
 
 def refuse_other_names(tree: ast.Module, relative: str) -> None:
-    """Stop at a part that is imported under another name, or used without calling it.
+    """Stop at a part imported under another name, used without a call, or named in a text.
 
     A comparison, as in `type(x) is AsyncFIFO`, builds nothing and passes."""
     plain_uses = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -151,14 +162,17 @@ def refuse_other_names(tree: ast.Module, relative: str) -> None:
                    for side in node.comparators}
     for node in ast.walk(tree):
         name = getattr(node, "attr", None) or getattr(node, "id", None)
-        renamed = isinstance(node, ast.alias) and node.name in PARTS and node.asname
-        if renamed or (name in PARTS and id(node) not in plain_uses):
-            raise ValueError(f"{relative}:{node.lineno}: {name or node.name} under another name")
+        if isinstance(node, ast.alias) and node.asname:
+            name = node.name
+        elif isinstance(node, ast.Constant):
+            name = node.value
+        if name in PARTS and id(node) not in plain_uses:
+            raise ValueError(f"{relative}:{node.lineno}: {name} under another name")
 
 
 def stream_domains(node: ast.AST, where: str) -> list[tuple[str, str]]:
-    """The two domains of every stream part built below `node`."""
-    return [(call.argument(1, "cd_from"), call.argument(2, "cd_to"))
+    """The two domains of every stream part built below `node`, as source text."""
+    return [(call.source(1, "cd_from"), call.source(2, "cd_to"))
             for call in calls(node, where) if call.part == STREAM_PART]
 
 

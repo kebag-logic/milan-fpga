@@ -64,7 +64,14 @@ The table shows the main crossings. The [CDC census](../diagrams/cdc_census.svg)
 
 A tool draws the census from the code. The docs gate refuses it when a crossing has changed.
 
-The tool reads a crossing part under its own name, with its arguments written out. It stops at any other form.
+The tool stops, with file and line, at:
+
+- a crossing part under another name, or looked up by a text;
+- a call with an unpacked argument, or one that it cannot read;
+- a stream call without the domain `milan_cd`, or without a plain `True` or `False` for its direction;
+- a clock port that is not written as `.port(net)`.
+
+A tool that reads sources cannot prove that no crossing is missing. The domain in the drawing is the name in the source, before a LiteX wrapper renames it.
 
 | What crosses | From, to | Crossing | Source |
 |---|---|---|---|
