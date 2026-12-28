@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The groups' part of the hook harness's self-test (#899): what each of its own rows states, what the face arm tells
-the CPU budget harness's groups, and which flash times each group runs with: a wrong one refuses paths that the image
-serves, so the run has no figure for them. And which groups are under the composed load. MUTANTS takes each rule back; hooks_selftest.py runs CHECKS and MUTANTS.
+"""The groups' part of the hook harness's self-test (#899), run by hooks_selftest.py.
+
+What each of its own rows states, what the face arm tells the CPU budget harness's groups, and which flash times each
+group runs with: a wrong one refuses paths that the image serves, so the run has no figure for them. And which groups
+are under the composed load. MUTANTS takes each rule back.
 """
 from __future__ import annotations
 

@@ -975,7 +975,7 @@ MUTANTS: dict[str, Patches] = {
     'save: the verify staged while the pages are programmed': lambda: [patch.dict(
         save_window.PHASES, verify=('program 1', 10, 10))],
     'save: the verify staged one page before the last': lambda: [patch.object(
-        save_window, 'phase_start', lambda phase, image, f=save_window.phase_start: f(phase, image - save_window.PAGE))],
+        save_window, 'phase_start', lambda phase, size, f=save_window.phase_start: f(phase, size - save_window.PAGE))],
     'share: the rows option records the passes too': _shares_seen(lambda args, misses: not args.record_budget_findings),
     'share: a pass over it fails the run only beside a row miss': _shares_seen(lambda args, misses: bool(misses)),
     'clock: the CPU is built on the Milan clock': _build_with(
