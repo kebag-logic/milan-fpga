@@ -89,7 +89,7 @@ parameter logic [ETH_TYPE_BIT_WIDTH-1:0] ETH_TYPE_MVRP = 16'h88F5;
 parameter logic [MAC_ADDR_BIT_WIDTH-1:0] MAC_DST_NEAREST_BRIDGE = 48'h0180_C200_000E;
 //! MVRP
 parameter logic [MAC_ADDR_BIT_WIDTH-1:0] MAC_DST_MVRP           = 48'h0180_C200_0021;
-//! ADP and ACMP (IEEE 1722.1-2021 6.2.1)
+//! ADP and ACMP (IEEE 1722.1-2021 Table B.1)
 parameter logic [MAC_ADDR_BIT_WIDTH-1:0] MAC_DST_ATDECC         = 48'h91E0_F001_0000;
 //! MAAP (IEEE 1722-2016 Annex B)
 parameter logic [MAC_ADDR_BIT_WIDTH-1:0] MAC_DST_MAAP           = 48'h91E0_F000_FF00;
@@ -97,7 +97,8 @@ parameter logic [MAC_ADDR_BIT_WIDTH-1:0] MAC_DST_MAAP           = 48'h91E0_F000_
 //! the lowest bit of the first octet. 1: a group address, 0: a single station
 parameter int MAC_IG_BIT = MAC_ADDR_BIT_WIDTH - BYTE_TO_BIT;
 
-//! Reverses the order of the lowest `width` / 8 octets. The bits above are not set.
+//! Reverses the order of the lowest `width` / 8 octets. `width` is a multiple of 8, at most TDATA_WIDTH. The bits
+//! above are not set.
 function automatic logic [TDATA_WIDTH-1:0] reorder_endian_func(
   input logic [TDATA_WIDTH-1:0] data_in,
   input int width

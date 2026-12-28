@@ -17,9 +17,10 @@
  *              is one entry in tq_mem.
  * The first beat of a frame waits for the entry, and the last beat takes it away.
  *
- * Each frame makes exactly one entry, also one that ends before its header is complete. It then gets some queue;
- * without an entry it would take the one of the next frame. Frames may follow each other without a gap (REQ-CLS-06).
- * docs/findings/CBS_DATAPATH_BUG.md tells what went wrong with a fixed delay in the place of tq_mem.
+ * Each frame makes exactly one entry, also one that ends before its header is complete. It then gets some queue and
+ * some tuser[0]; without an entry it would take those of the next frame. Frames may follow each other without a gap
+ * (REQ-CLS-06). docs/findings/CBS_DATAPATH_BUG.md tells what went wrong with a fixed delay in
+ * the place of tq_mem.
  *
  * Limits: TDATA_WIDTH must be that of ethernet_packet_pkg, as the header buffer has its size from there. tq_mem has no
  * "full": the data FIFO, FIFO_DEPTH octets, must with its output registers not hold more than TQ_DEPTH beats.
@@ -109,7 +110,7 @@ logic [$clog2(ETH_HEADER_WIDTH):0] byte_counter;
 logic [ETH_TYPE_BIT_WIDTH-1:0] eth_type_raw;
 
 // ---- one entry a frame: {may be dropped, queue} ----
-localparam int TQ_DEPTH = 32;   //! not less than the beats in the data FIFO, as a frame can be one beat long
+localparam int TQ_DEPTH = 32;   //! power of two, not less than the beats in the data FIFO: a frame can be one beat long
 localparam int TQW = (NUMBER_OF_QUEUES <= 1) ? 1 : $clog2(NUMBER_OF_QUEUES);
 logic [TQW:0] tq_mem [0:TQ_DEPTH-1];
 logic [$clog2(TQ_DEPTH):0] tq_wr, tq_rd;
@@ -138,9 +139,8 @@ ethernet_vlan_hdr_t eth_packet;
 wire        vlan_valid = (eth_packet.vlan_tpid == ETH_TYPE_VLAN);
 wire [2:0]  frame_pcp  = eth_packet.vlan_tci[VLAN_TCI_BIT_WIDTH-1 -: PCP_BIT_WIDTH];
 wire        frame_dei  = eth_packet.vlan_tci[VLAN_TCI_BIT_WIDTH-1-PCP_BIT_WIDTH];
-//! may be dropped first (REQ-CLS-05). Without a tag there is no such bit, only data in its place (802.1Q 6.9.4)
+//! may be dropped first (REQ-CLS-05; 802.1Q 6.9.1, 6.9.3). Without a tag there is no such bit, only data in its place
 wire        frame_de   = vlan_valid && frame_dei;
-//! number of the queue
 wire [$clog2(NUMBER_OF_QUEUES)-1:0] network_priority;
 //! compared in traffic_class_map only, which has the one table of reserved addresses
 wire [MAC_ADDR_BIT_WIDTH-1:0] frame_dmac = eth_packet.eth_common_hdr.dst_mac;

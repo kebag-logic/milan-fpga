@@ -31,9 +31,16 @@ The product's report of changed counters is in the [Milan feature status ledger]
 3. **Accept.** Any other packet counts in FRAMES_RX. `pdu_accept_p_o` tells `KL_aaf_rx_depacketizer` to take the audio.
 4. **Lock and sequence.** The first accepted packet locks. The next eight are not checked for gaps. After them, each gap counts.
 
-100 ms without an accepted packet end the lock. A new bind sets all counters to 0, an unbind sets none.
+The lock ends 100 ms after the last accepted packet, also after an unbind. A new bind sets all counters to 0, an unbind sets none.
 
-**The difference to the product.** This module counts every packet with a fault. The product counts the observation intervals in which one came, as Milan asks. So a bench can see a single frame here.
+**The difference to the product.** This module counts every packet with a fault, so a bench can see a single frame here. The product differs in some counters:
+
+| Counter | In the product |
+|---|---|
+| SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN, UNSUPPORTED_FORMAT, LATE_TIMESTAMP, EARLY_TIMESTAMP | the observation intervals in which one came, as Milan asks |
+| STREAM_INTERRUPTED | each single one, also two in an interval. 100 ms of silence is one too. Both only while the input is started |
+| FRAMES_RX | each accepted packet, as here, but the value changes at the end of an interval |
+| MEDIA_UNLOCKED | each single one. An unbind unlocks at once |
 
 ## How to modify
 

@@ -18,8 +18,8 @@
  *          that the fill moves with the difference of the two clocks. Only these three correct it:
  *            empty        the FIFO fills up to the target again before it gives the next pair. When cdc_pair_fifo is
  *                         empty too, the DAC gets the last pair again and again, one underrun for each frame.
- *            full         a new pair is lost, an overrun
- *            recenter_p_i the fill is set to the target at once
+ *            full         the queue in front of it fills too, then new pairs are lost, an overrun
+ *            recenter_p_i the fill is set to the target at once, but not while the FIFO fills up
  */
 
 `default_nettype none
@@ -114,7 +114,7 @@ module KL_i2s_playback #(
   //! The target is low, so the delay is short. The rest of the FIFO takes the fill's movements.
   localparam logic [FIFO_LOG2:0] SETPOINT_C =
       (SETPOINT_P == 0) ? MID_C : (FIFO_LOG2+1)'(SETPOINT_P);
-  //! converged_o: 1 needs a fill within CONV_BAND_C pairs of the target, 0 one farther off than RESET_BAND_C
+  //! converged_o: 1 needs a fill less than CONV_BAND_C pairs off the target, 0 one more than RESET_BAND_C off
   localparam logic [FIFO_LOG2:0] CONV_BAND_C =
       (SETPOINT_P == 0) ? (FIFO_LOG2+1)'(64)  : (FIFO_LOG2+1)'(12);
   localparam logic [FIFO_LOG2:0] RESET_BAND_C =
@@ -135,7 +135,7 @@ module KL_i2s_playback #(
   localparam int MS_DIV_C = CLK_FREQ_HZ / 1000;
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
   logic [6:0]  conv_ms_r;      //! milliseconds near the target
-  logic        was_filled_r;   //! a pair came since the last overrun or underrun; without one, nothing is reported
+  logic        was_filled_r;   //! the main FIFO held a pair since the last underrun; without one, nothing is reported
 
   //! the pairs of this clock, A before B
   logic        pushA_w, pushB_w;
@@ -239,7 +239,8 @@ module KL_i2s_playback #(
       end
 
       // This must stay last: its rptr_r wins over the step of the read above. In a prefill there is nothing to correct.
-      // converged_o stays as it is.
+      // A pair written in this clock comes on top of the target. converged_o waits for the next tick; a tick in this
+      // clock still sees the old fill, and can clear it.
       if (recenter_p_i && !prefill_r && was_filled_r) begin
         rptr_r          <= wptr_r - SETPOINT_C;
         media_reset_p_o <= 1'b1;

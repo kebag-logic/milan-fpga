@@ -23,7 +23,8 @@
  * The Ethernet side starts first, so the system side finds it ready, with all FIFO pointers at 0.
  *
  * A clock that has not run since the reset does not count as stopped, so a build without a PHY stays in RUN_S.
- * With dis_i only mode_hold_i starts an episode, and man_reinit_i resets the system side alone.
+ * With dis_i only mode_hold_i starts an episode, and that one runs to its end. In the cycle after it the other causes
+ * count once more, and both resets are on for that cycle. At any other time man_reinit_i resets the system side alone.
  * docs/litex/CLOCK_DOMAINS.md has the resets of the whole design.
  */
 
@@ -49,7 +50,7 @@ module KL_link_guard #(
 
   // ---- control ----
   input  wire        dis_i,          //! LINK_CTRL[2]: 1 switches the guard off
-  input  wire        freeze_i,       //! LINK_CTRL[3]: 1 takes both clocks as stopped, to test without a cable
+  input  wire        freeze_i,       //! LINK_CTRL[3]: 1 hides both clocks: one that has run counts as stopped (a test)
   input  wire        mode_hold_i,    //! 1 while the MAC changes its clock: keep both resets on
   output wire        mode_grant_o,   //! both resets are on, the MAC may change its clock
   input  wire        man_reinit_i,   //! LINK_CTRL[1], or KL_gptp_txret asks for a reset
@@ -63,9 +64,9 @@ module KL_link_guard #(
 
   // ---- episodes ----
   //! KL_gptp_txret drops its frames by a reset and must know that this has happened (#360). The two resets do not tell:
-  //! man_reinit_i also drives reinit_o, and dis_i ends both in the middle of an episode
+  //! man_reinit_i also drives reinit_o, and dis_i can end both in the middle of an episode
   output logic       epi_start_o,    //! pulse: an episode starts, both resets are on
-  output logic       epi_done_o,     //! pulse: it ran to the end; not after dis_i or rst_n
+  output logic       epi_done_o,     //! pulse: it ran to the end; not when dis_i or rst_n ended it
   output wire        epi_busy_o      //! 1: an episode runs
 );
 

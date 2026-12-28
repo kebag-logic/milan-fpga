@@ -95,8 +95,10 @@ Reset is synchronous and active-low.
 - `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
 - `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
 - The watchdog of `gptp_ctl_mux` counts cycles without an accepted beat.
-- It expires at 2^18 `axis_clk` cycles.
+- It reaches its limit after 2^18 `axis_clk` cycles.
 - That is 5.24 ms at 50 MHz.
+- One more silent cycle, and it acts.
+- An accepted beat in that cycle starts it again.
 - During a MAC reset it counts only for torn frames.
 - Then the watchdog sets a sticky bit in `TXARB_DIAG`.
 - It is the abort bit of lane 4, no count.

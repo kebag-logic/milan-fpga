@@ -7,8 +7,8 @@
  * KL_avtp_rx_monitor: checks each packet of one received audio stream and counts what it finds, frame by frame.
  *
  * It is for the benches. The product builds KL_avtp_rx_monitor_ctx, which serves all streams and is stricter on the
- * number of channels (see fmt_ok). The counts differ too: this module counts every packet that shows a fault, the
- * other one the observation intervals in which one came (Milan v1.2 Table 5.6). FRAMES_RX is the same in both.
+ * number of channels (see fmt_ok). The counts differ too. This module counts every packet that shows a fault. The other
+ * one counts most faults once for each observation interval (Milan v1.2 Table 5.6). This module's page has the list.
  *
  * avtp_stream_parser finds the packets of the stream and gives their fields with match_valid_i. While the input is
  * bound, each packet goes this way:
@@ -20,7 +20,8 @@
  *               two or more are missing, modulo 256. A packet that comes twice or late counts in both.
  *   time        LATE_TIMESTAMP and EARLY_TIMESTAMP, TIMESTAMP_UNCERTAIN (tu) and MEDIA_RESET (mr changed).
  *
- * A bind sets all counters and the lock to 0 (Milan v1.2 Table 5.6). An unbind does not: the lock ends 100 ms later.
+ * A bind sets all counters and the lock to 0 (Milan v1.2 Table 5.6). An unbind does not: the lock ends 100 ms after
+ * the last accepted packet.
  * The lock says that the stream arrives and can be placed in time, with any clock source (Milan v1.2 5.3.8.10). A
  * disturbed clock does not end it (4.4.2.3).
  * The length in the header is not compared with the frame's.
