@@ -48,9 +48,9 @@ static bool due(uint32_t time, uint32_t deadline)
 	return (uint32_t)(time - deadline) < 0x80000000u;
 }
 
-// Whether a wait of at most a second, until deadline, still holds. For a deadline that is kept after its wait is over:
+// Whether a wait of at most 1001 ms, until deadline, still holds. For a deadline that is kept after its wait is over:
 // due() takes one for a time to come again once it is 2^31 ms (24.8 days) old. Here one further ahead than two seconds
-// is an old one; the second above the longest wait is for one that starts after the time the core last read. In the two
+// is an old one; the 999 ms above the longest wait are for one that starts after the time the core last read. In the two
 // seconds before an old deadline comes round again, once in 49.7 days, it holds once more: up to 2 s for each of the
 // two that are kept, counter_at and retry_pace, so 4 s together. A counter_at of 0, before the first notice, is no
 // exception.
@@ -701,7 +701,9 @@ void aecp_tx_complete(struct aecp *a, uint32_t cookie, uint32_t departure_ms)
 		if (e->cookie == cookie) {
 			*link = e->awaited_next;
 			e->awaiting_output = false;
-			e->counter_at = departure_ms + 1000u;
+			// a full second (Milan v1.2 Table 5.22): departure_ms leaves out the part of a millisecond before the frame
+			// left, up to one (#1234)
+			e->counter_at = departure_ms + 1001u;
 			break;
 		}
 	}

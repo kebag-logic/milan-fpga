@@ -143,7 +143,7 @@ A two-millisecond output stall tests completion-based scheduling.
 Both shapes grade consecutive gaps from the first notification onward.
 They also bound the final wait and reject insufficient observations.
 Every millisecond measurement start through one second preserves both verdicts.
-The minimum gap is 1000 ms; the maximum is 1002 ms.
+Every gap is 1001 ms: a full second after a stamp in whole milliseconds (#1234).
 The measured stall is 2 ms, with a one-millisecond service polling allowance.
 This deterministic fixture retains its stricter 1003 ms ceiling.
 That also satisfies the fixed 1025 ms contract.

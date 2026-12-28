@@ -3080,12 +3080,27 @@ TEST_F(Core, CounterNoticesCoalesceAndWaitForEligibility)
     register_controller();sent.clear();aecp_changed(&a,5,0,8);drain();ASSERT_EQ(sent.size(),1u);
     EXPECT_EQ(get(sent[0].second,36,2),0x8029u);EXPECT_EQ(get(sent[0].second,42,4),0xf3fu);
     for(unsigned n=0;n<10;++n)aecp_changed(&a,5,0,8);
-    sent.clear();ms=999;drain();EXPECT_TRUE(sent.empty());ms=1000;drain();ASSERT_EQ(sent.size(),1u);
+    sent.clear();ms=1000;drain();EXPECT_TRUE(sent.empty());ms=1001;drain();ASSERT_EQ(sent.size(),1u);
     EXPECT_EQ(get(sent[0].second,34,2),1u)<<"sequence advances for emitted notices only";
     aecp_changed(&a,5,0,1);aecp_changed(&a,9,0,6);aecp_changed(&a,0xffff,0,15);
     sent.clear();drain();ASSERT_EQ(sent.size(),3u);
     for(auto&v:sent)EXPECT_TRUE(get(v.second,36,2)&0x8000u);
     aecp_changed(&a,5,0,1);observations=false;drain(); // failed snapshots never claim SUCCESS
+}
+
+// #1234: the clock is in whole milliseconds, and a frame leaves anywhere within one.
+TEST_F(Core, CounterNoticesLeaveAFullSecondApart)
+{
+    register_controller();
+    for(uint32_t first:{5000000u,8000001u,11000500u,14000999u}){
+        sent.clear();ms=first/1000u;aecp_changed(&a,5,0,8);drain();ASSERT_EQ(sent.size(),1u);
+        aecp_changed(&a,5,0,8);sent.clear();
+        while(sent.empty()&&ms<first/1000u+1100u){++ms;drain();}
+        ASSERT_EQ(sent.size(),1u);
+        // the soonest: as its millisecond begins
+        EXPECT_GE(ms*1000u-first,1000000u)<<"microseconds after one that left at "<<first;
+        EXPECT_LE(ms*1000u-first,1001000u)<<"and no later than it must";
+    }
 }
 
 TEST_F(Core, FailedSnapshotRetriesAndUnsupportedEventsAreDiscarded)
@@ -3134,8 +3149,8 @@ TEST_F(Core, UnavailableSnapshotsDoNotBlockIndependentNoticesOrSpin)
     ms=3;drain();
     EXPECT_EQ(sent.size(),3u*AECP_TEST_INTERFACES)<<"every retained failed event recovers";
     for(auto &e:events)EXPECT_EQ(e.retry_pending,0u);
-    aecp_changed(&a,5,0,8);sent.clear();ms=1000;drain();EXPECT_TRUE(sent.empty());
-    ms=1001;drain();EXPECT_EQ(sent.size(),AECP_TEST_INTERFACES)<<"recovered counters retain completion spacing";
+    aecp_changed(&a,5,0,8);sent.clear();ms=1001;drain();EXPECT_TRUE(sent.empty());
+    ms=1002;drain();EXPECT_EQ(sent.size(),AECP_TEST_INTERFACES)<<"recovered counters retain completion spacing";
     ms=UINT32_MAX;recovered=false;aecp_changed(&a,5,0,1);sent.clear();drain();
     recovered=true;ms=0;drain();EXPECT_EQ(sent.size(),AECP_TEST_INTERFACES)<<"retry deadline survives clock wrap";
 }
@@ -3241,15 +3256,16 @@ TEST_F(Core, HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt)
     EXPECT_TRUE(aecp_retry_aged(&a,0u))<<"and aged at the pace";
 }
 
-// #1186: the core keeps the end of a counters notice's second (Milan v1.2 5.4.5.2, Table 5.22) and of a round's pace
+// #1186: the core keeps the end of a counters notice's wait (Milan v1.2 5.4.5.2, Table 5.22) and of a round's pace
 // for good, in 32 bits of milliseconds. Neither may hold anything back once it is over, however long ago that was, but
 // for the two seconds before it comes round again, once in 49.7 days: 4 s for the two together. Each must hold until it
 // is over, the clock's wrap between the two included.
 namespace {
 constexpr uint32_t DAY=86400000u;
 constexpr uint32_t ROUND_PACE=4u;
-// the clock at the last one: any, at 0, wrapping within the second after it, and at 0 as that second ends
-constexpr uint32_t LAST[]={5000u,0u,UINT32_MAX-400u,0u-1000u};
+constexpr uint32_t SECOND=1001u; // a counters notice's wait: a full second after a frame that left late in its millisecond
+// the clock at the last one: any, at 0, wrapping within the wait after it, and at 0 as that wait ends
+constexpr uint32_t LAST[]={5000u,0u,UINT32_MAX-400u,0u-SECOND};
 struct OldWaits : Core {
     // An entity that has served for a day, each frame of a notice in a round's pass (`hold`) or the poll's.
     void serve(uint32_t at,bool hold) {
@@ -3293,7 +3309,7 @@ TEST_F(OldWaits, CountersNoticesKeepASecondAcrossTheClocksWrap)
 {
     for(bool hold:{false,true})for(uint32_t last:LAST)for(uint32_t late:{0u,7u}){
         serve(last,hold);ASSERT_EQ(change(last,late),1u);
-        const uint32_t end=last+late+1000u;
+        const uint32_t end=last+late+SECOND;
         EXPECT_CALL(mock,Timer(_,_)).Times(testing::AnyNumber());
         EXPECT_CALL(mock,Timer(true,end)).Times(testing::AtLeast(1));
         EXPECT_EQ(change(last+ROUND_PACE+1u),0u)<<"a counters notice waits out the second after one that left "<<late
@@ -3319,7 +3335,7 @@ TEST_F(OldWaits, RoundIsAgedHoweverOldTheLastOneIs)
 TEST_F(OldWaits, AnOldWaitHoldsForTwoSecondsBeforeItComesRoundAgain)
 {
     for(uint32_t last:LAST){
-        const uint32_t second=last+1000u;
+        const uint32_t second=last+SECOND;
         const uint32_t pace=last+ROUND_PACE;
         serve(last,false);ASSERT_EQ(change(last),1u);
         EXPECT_EQ(change(second-2001u),1u)<<"a counters notice whose old second is 2001 ms ahead is old, at "<<last;
@@ -3338,7 +3354,7 @@ TEST_F(OldWaits, AnOldWaitHoldsForTwoSecondsBeforeItComesRoundAgain)
 TEST_F(OldWaits, TwoOldWaitsHoldANoticeForFourSecondsAtMost)
 {
     const uint32_t last=120000u;
-    const uint32_t round=last+3000u;
+    const uint32_t round=last+SECOND+2000u;
     auto rounds=[&]{
         serve(last,true);EXPECT_EQ(change(last),1u);
         ms=round-ROUND_PACE;aecp_changed(&a,5,0,1);(void)passes();
@@ -4458,8 +4474,8 @@ TEST_F(Core, NotificationBackpressureAndLatestCompletion)
     completions.clear();aecp_changed(&a,5,0,8);ms=5000;aecp_tx_complete(&a,old,0);
     size_t count=sent.size();aecp_poll(&a);aecp_poll(&a);
     EXPECT_EQ(sent.size(),count)<<"an old completion cannot release a newer copy";
-    aecp_tx_complete(&a,latest,5000);ms=5999;drain();EXPECT_EQ(sent.size(),count);
-    ms=6000;drain();EXPECT_EQ(sent.size(),count+2);
+    aecp_tx_complete(&a,latest,5000);ms=6000;drain();EXPECT_EQ(sent.size(),count);
+    ms=6001;drain();EXPECT_EQ(sent.size(),count+2);
 }
 
 // IEEE 1722.1-2021 7.4.43 (#871): a composition without a reset port answers
@@ -4610,9 +4626,9 @@ TEST_F(Mailbox, OutputTailStartsCounterSpacingAfterAStall)
     EXPECT_EQ(fabric.tx_sent,before)<<"queued counters do not count as departed frames";
     mbx_model_tx_pause(&fabric,false);service();ASSERT_EQ(fabric.tx_sent,before+1);
     uint32_t departure=mbx_model_tx_frame(&fabric,before)->now_ms;
-    mbx_model_advance_ms(&fabric,999);service();EXPECT_EQ(fabric.tx_sent,before+1);
+    mbx_model_advance_ms(&fabric,1000);service();EXPECT_EQ(fabric.tx_sent,before+1);
     mbx_model_advance_ms(&fabric,1);service();ASSERT_EQ(fabric.tx_sent,before+2);
-    EXPECT_GE(mbx_model_tx_frame(&fabric,before+1)->now_ms-departure,1000u);
+    EXPECT_EQ(mbx_model_tx_frame(&fabric,before+1)->now_ms-departure,1001u)<<"a full second, wherever in its millisecond the first left";
     EXPECT_EQ(adapter.completion_count,0u);
 }
 
