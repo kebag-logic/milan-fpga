@@ -846,7 +846,8 @@ def run_inputs(build_dir: Path, spec: dict) -> list[Path]:
     return [Path(spec['elf']), *([Path(spec['flash_image'])] if spec.get('flash_image') else []),
             *[Path(spec['flash_map']) / name for name in FLASH_MAP_FILES],
             *sorted((build_dir / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
-            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', *observers.observe_files(HERE, spec),
+            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', HERE / 'shared_steps.hpp',
+            *observers.observe_files(HERE, spec),
             SIBLING / 'flash.hpp', *[Path(s) for s in spec['sources']]]
 
 
@@ -932,17 +933,7 @@ def build(build_dir: Path, shape: str, n_if: int, mutation: str = 'none', varian
     if refused:
         raise RuntimeError(f"the test SoC is not the split placement's: {'; '.join(refused)}")
     spec['flash_image'] = str(flash_image) if flash_image else None
-    sys.path.insert(0, str(ROOT / 'sw/mailbox'))
-    from mailbox_model import load
-    contract = load()
-    regs = {r.name: r.offset for r in contract.registers}
-    tick = next(e for e in contract.event_types if e.name == 'TICK')
-    count = next(f for w in tick.words if w.index == 1 for f in w.fields if f.name == 'COUNT')
-    spec.update(channels=len(contract.channels), filter_en=regs['FILTER_EN'], tmr_cmd=regs['TMR_CMD'],
-                evt_tail=regs['EVT_TAIL'], ev_words=contract.ev_words,
-                ev_tick=dict(type=tick.value, count_lsb=count.lsb, count_width=count.width),
-                ch_base=contract.ch_base, ch_stride=contract.ch_stride,
-                tx_head={r.name: r.offset for r in contract.ch_registers}['TX_HEAD'])
+    spec.update(observers.contract_fields())
     spec['variant'] = label(variant)
     verilate(build_dir, spec, table, JOBS)
     spec['inputs'] = digest(run_inputs(build_dir, spec), build_dir)
