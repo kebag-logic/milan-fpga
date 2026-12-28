@@ -29,6 +29,7 @@ import recorded_build  # noqa: E402
 # Those two put the CPU budget harness first, and it has a run.py of its own.
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
+import groups_selftest  # noqa: E402
 import grade  # noqa: E402  the CPU budget harness's grader, read only
 import scenario  # noqa: E402
 from scenario import CH, Group, Probe  # noqa: E402
@@ -665,6 +666,7 @@ CHECKS: dict[str, Callable[[], None]] = {
     'a held push never sent': check_missing_held, 'the worst path and the counts': check_summary,
     'the ALL push both ways': check_counter_rows, 'the amended column grades nothing': check_amended,
     'every link and export takes the flash map': check_flash_map,
+    **groups_selftest.CHECKS,
 }
 
 
@@ -949,6 +951,7 @@ MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
                                                              recorded_build.link_without_map), FLASH_MAP),
     ('build: the SoC exported without the flash map', mutant(hooks_build, 'export',
                                                                recorded_build.export_without_map), FLASH_MAP),
+    *groups_selftest.MUTANTS,
 ]
 
 

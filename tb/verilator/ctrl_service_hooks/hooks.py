@@ -35,7 +35,8 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / 'tb/verilator/ctrl_service_budget'))
-import frames as f  # noqa: E402  the CPU budget harness's frames, read only
+import answers  # noqa: E402  the CPU budget harness's stated responses, read only
+import frames as f  # noqa: E402  its frames, read only
 import grade  # noqa: E402  its grader, read only
 import scenario  # noqa: E402  its stimulus, read only
 from scenario import CH, MS, Group, Point, Probe  # noqa: E402
@@ -384,7 +385,7 @@ def loaded_notify_group(p: Point) -> Group:
     payload = f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + name
     frame = f.aem_command(f.Aem(p.entity_id, scenario.CTL2, scenario.CTL_MAC, p.mac, 0x73ff), 0x0010, payload)
     g.probe(Probe('hooks-load-notify.set_name.if0', 'SET_NAME fan-out under the composed load', 'notify',
-                  f'rxc:{aecp}', [f'resp:{aecp}:73ff', f'notify:{aecp}:0010:0:0'], expect='aecp_response',
+                  f'rxc:{aecp}', [f'resp:{aecp}:73ff', f'notify:{aecp}:0010:0:0'], expect=answers.aem(0x0010),
                   recipients=everyone, until='composed_end', path='aecp_fanout.set_name'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} {burst + len(everyone)} within {900 * MS}',
             settle='quiet 3 within 50000000')
@@ -499,14 +500,14 @@ def late_groups(p: Point) -> list[Group]:
     g = Group('hooks-late-acmp', sim_ms=1500)
     scenario.ready(g, p)
     g.probe(Probe('hooks-late-acmp.get_rx_state.if0', 'GET_RX_STATE', 'acmp', f'rxc:{acmp}', [f'resp:{acmp}:7510'],
-                  path='acmp.get_rx_state'),
+                  expect=answers.acmp('GET_RX_STATE_RESPONSE'), path='acmp.get_rx_state'),
             f'frame 0 {scenario.acmp_cmd(p, "GET_RX_STATE", 0, 0x7510).hex()}', wait=f'tx {acmp} 1 within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-aecp', sim_ms=1500)
     scenario.ready(g, p)
     frame = f.read_descriptor(f.Aem(p.entity_id, scenario.CTL1, scenario.CTL_MAC, p.mac, 0x7520), 0, 0)
     g.probe(Probe('hooks-late-aecp.read_descriptor.if0', 'READ_DESCRIPTOR type 0', 'aecp', f'rxc:{aecp}',
-                  [f'resp:{aecp}:7520'], path='aecp.read_descriptor.t0.i0.c0'),
+                  [f'resp:{aecp}:7520'], expect=answers.aem(0x0004), path='aecp.read_descriptor.t0.i0.c0'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} 1 within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-notify', sim_ms=2000)
@@ -516,7 +517,8 @@ def late_groups(p: Point) -> list[Group]:
     frame = f.aem_command(f.Aem(p.entity_id, scenario.CTL2, scenario.CTL_MAC, p.mac, 0x75ff), 0x0010,
                           f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + name)
     g.probe(Probe('hooks-late-notify.set_name.if0', 'set_name', 'notify', f'rxc:{aecp}',
-                  [f'resp:{aecp}:75ff', f'notify:{aecp}:0010:0:0'], recipients=everyone, path='aecp_fanout.set_name'),
+                  [f'resp:{aecp}:75ff', f'notify:{aecp}:0010:0:0'], expect=answers.aem(0x0010), recipients=everyone,
+                  path='aecp_fanout.set_name'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} {1 + len(everyone)} within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-maap', sim_ms=3500)
@@ -536,10 +538,16 @@ def late_groups(p: Point) -> list[Group]:
     return out
 
 
+def as_the_budget_reads_it(build: dict) -> dict:
+    """The build for the CPU budget harness's groups. The answering face answers the reads that harness's
+    answering-ports variant answers, so its rows' responses, and the rows only that variant has, are stated for it."""
+    return {**build, 'variant': 'answering-ports'} if build.get('arm') == 'answering' else build
+
+
 def groups(p: Point, build: dict) -> list[Group]:
     """Every group of a build, longest first: the CPU budget harness's own (but the fixture's and the boot
     fault's), then this harness's; the counter groups with the answering face only."""
-    out = [g for g in scenario.all_groups(p, build) if g.name not in ('fixture', 'boot-fault')]
+    out = [g for g in scenario.all_groups(p, as_the_budget_reads_it(build)) if g.name not in ('fixture', 'boot-fault')]
     out += [loaded_notify_group(p), order_adp_group(p), order_acmp_group(p), aging_group(p), *late_groups(p)]
     if build.get('arm') == 'answering':
         out += [*counters_groups(p, build), loaded_counters_group(p)]

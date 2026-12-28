@@ -953,7 +953,8 @@ MUTANTS: dict[str, Patches] = {
     "aged: the delays across the tick's first 8.75 ms only": lambda: [patch.object(
         save_window, 'AGED_DELAYS', tuple(1.25 * n for n in range(8)))],
     'aged: windows at the age limit only': lambda: [patch.object(
-        save_window, 'aged_windows', lambda p, ages=None, f=save_window.aged_windows: f(p, (save_window.step_age(),)))],
+        save_window, 'aged_windows', lambda p, image, ages=None, f=save_window.aged_windows: f(
+            p, image, (save_window.step_age(),)))],
     "aged: the program phase's window one step short of a page's issue": lambda: [patch.object(
         save_window, 'AGED_LEAD', 1)],
     'steps: a pass that carries a step and writes nothing to the mailbox is left out': lambda: [patch.object(
@@ -973,6 +974,8 @@ MUTANTS: dict[str, Patches] = {
         save_window.PHASES, blank=('program 1', 30, 10))],
     'save: the verify staged while the pages are programmed': lambda: [patch.dict(
         save_window.PHASES, verify=('program 1', 10, 10))],
+    'save: the verify staged one page before the last': lambda: [patch.object(
+        save_window, 'phase_start', lambda phase, image, f=save_window.phase_start: f(phase, image - save_window.PAGE))],
     'share: the rows option records the passes too': _shares_seen(lambda args, misses: not args.record_budget_findings),
     'share: a pass over it fails the run only beside a row miss': _shares_seen(lambda args, misses: bool(misses)),
     'clock: the CPU is built on the Milan clock': _build_with(

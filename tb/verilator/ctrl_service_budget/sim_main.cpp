@@ -318,7 +318,6 @@ private:
                 read_start_ = read_next_ = ~0u;
                 const auto bytes = flash_.programmed_bytes - programmed;
                 std::printf("FLASHOP %llu %u %06x %u\n", ull(sys_), op, address, bytes);
-                flash_write_at_ = sys_;
                 // the bytes a page program left in the device, so a save's container is read off the log (#920,
                 // save_burst.py)
                 if (op == 0x02) {
@@ -596,14 +595,13 @@ private:
         if (s.op == "drained") return frames_.empty();
         // events <n>: the event ring holds at most n records the core has not released.
         if (s.op == "events") return evt_posted_ - evt_released_ / ev_words <= std::stoull(s.args.at(0));
-        // flash erase|program <n>: the device has taken n of them since power on; flash idle <cycles>: a page
-        // was programmed and nothing written since for that long. A save's phases start at these (save_window.py).
+        // flash erase|program <n>: the device has taken n of them since power on. A save's phases start at these
+        // (save_window.py).
         if (s.op == "flash") {
             const auto& kind = s.args.at(0);
             const auto n = std::stoull(s.args.at(1));
             if (kind == "erase") return flash_.erases >= n;
             if (kind == "program") return flash_.programs >= n;
-            if (kind == "idle") return flash_.programs > 0 && sys_ - flash_write_at_ >= n;
             throw std::runtime_error("unknown flash wait " + kind);
         }
         // call <function> <n>: n entries of a CALL line's function since the wait began: a save's seal, its read-backs
@@ -746,7 +744,6 @@ private:
     bool finished_ = false;
     bool filter_open_ = false;
     bool pass_open_ = false;
-    std::uint64_t flash_write_at_ = 0;  // the last program or erase the device took
     // The journal's run of reads in progress (flash_closed): its first and last read, its first byte and the
     // byte after its last.
     static constexpr std::uint64_t read_gap = sys_hz / 1000;

@@ -36,7 +36,8 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import hooks_build  # noqa: E402
 import hooks  # noqa: E402
-import grade  # noqa: E402  the CPU budget harness's grader, read only
+import bind_save  # noqa: E402  the CPU budget harness's bind groups and their flash times, read only
+import grade  # noqa: E402  its grader, read only
 import scenario  # noqa: E402  its stimulus, read only
 
 #: The groups whose paths run under the composed load: the CPU budget harness's backlog rows and this
@@ -48,16 +49,20 @@ BOUNDS_NOTE = ('Graded against the bounds in the tree at this base. The amended 
 
 
 def run_groups(build_dir: Path, out: Path, groups: list[scenario.Group], jobs: int) -> list[Path]:
-    """The native model on every group's script, one run that simulates the steps the scripts share once
-    (shared_steps.hpp); a group's log is what its own boot would print."""
+    """The native model on every group's script, one run for each of the flash part's times the groups ask for, that
+    simulates the steps its scripts share once (shared_steps.hpp); a group's log is what its own boot would print."""
     logs = [out / f'{g.name}.log' for g in groups]
     for group, log in zip(groups, logs):
         log.with_suffix('.txt').write_text(group.script())
         log.write_text('')   # what an earlier run left is no log of this one
-    listed = out / 'scripts.list'
-    listed.write_text(''.join(f'{log.with_suffix(".txt")}\t{log}\n' for log in logs))
-    subprocess.run([str(build_dir / 'native/Vsim'), '--shared', str(listed), '-', str(jobs)],
-                   cwd=build_dir / 'soc/gateware', check=False)
+    times = [tuple(g.save.get('flash_us', ())) for g in groups]
+    for flash_us in sorted(set(times)):
+        listed = out / f'scripts{"".join(f"-{us}" for us in flash_us)}.list'
+        listed.write_text(''.join(f'{log.with_suffix(".txt")}\t{log}\n'
+                                  for log, own in zip(logs, times) if own == flash_us))
+        subprocess.run([str(build_dir / 'native/Vsim'), '--shared', str(listed), '-', str(jobs)],
+                       cwd=build_dir / 'soc/gateware', check=False,
+                       env=bind_save.environment(dict(flash_us=flash_us), out))
     return logs
 
 
