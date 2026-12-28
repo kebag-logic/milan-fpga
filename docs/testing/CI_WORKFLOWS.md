@@ -218,6 +218,12 @@ in no leg while every leg passed.
 No job's limit changed. The docs gates run on five workers: the firmware controls and both contract gates on
 `docs-gates-3`, the saved-state writer on `docs-gates-4`, each step whole with its receipt (below).
 
+`Datapath leg runner tests` (#720) runs both tests of `tb/verilator/milan_dp/sim_pool.py` on `docs-gates-0`.
+They hold the runner on real processes and the `run` recipe's leg inventory, and build no model.
+The step ends a run after 900 s, and the arm or control without a verdict then fails by name.
+A runner that ends before a leg starts fails it at once.
+Both took 93 s together on a loaded workstation (66 s and 27 s); the table below counts 120 s until a hosted run is read.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -3787,7 +3793,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 738 | 1620 | 882 |
+| `docs-gates-0` | 858 | 1620 | 762 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
