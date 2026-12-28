@@ -2752,12 +2752,12 @@ talker cannot, whatever the window's length:
 
 - the AAF gate needs MAAP's claim while MAAP is enabled (`aaf_gate`,
   `hdl/milan/milan_datapath.sv:2214-2217`);
-- MAAP holds a claim only in ANNOUNCE (`hdl/ieee1722/maap/KL_maap.sv:189`),
+- MAAP holds a claim only in ANNOUNCE (`addr_valid_o` of `hdl/ieee1722/maap/KL_maap.sv`),
   and reaches ANNOUNCE only when it sends its fourth PROBE
-  (`KL_maap.sv:487-489`);
+  (`probe_left_r`);
 - MAAP sends a PROBE only once the previous one has left
-  (`KL_maap.sv:477`), and its first stays in `tx_busy_r`, its `tvalid`
-  (`KL_maap.sv:307`), until a beat is accepted (`KL_maap.sv:392-395`);
+  (`!tx_busy_r`), and its first stays in `tx_busy_r`, its `tvalid`,
+  until its last beat is accepted;
 - the hold gives MAAP `tready` 0 until the pair is written
   (`milan_datapath.sv:8818`).
 

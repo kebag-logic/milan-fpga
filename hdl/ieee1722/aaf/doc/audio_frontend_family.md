@@ -36,7 +36,8 @@ Clock-domain discipline (the KL_aaf_capture_i2s 07-18 clean-clock lineage):
   clean MMCM dividers we master; TDM: the external `tdm_bclk_i`; AES3:
   the RECOVERED biphase-mark clock) with a locally synchronized reset;
 * pairs cross into `clk_i` exclusively through the gray-pointer
-  `cdc_pair_fifo` (52-bit `{slot, L, R}` payload), popped one at a time;
+  `cdc_pair_fifo` (52-bit `{slot, L, R}` payload; the AES3 members leave
+  the slot out, it is always 0), popped one at a time;
 * any Philips-style data delay is applied ONCE, in the front-end — never
   again in a TB chip model (the DOUBLE-Philips-delay history, 78bbabe).
 
@@ -87,13 +88,16 @@ deserializer core, parameterized by channel-status interpretation only:
   24-bit mode takes aux+sample MSB-justified; 20-bit mode left-justifies
   into 24 (word_length_bits 16/20/24 per the builder schema).
 * **Sample gating**: a subframe with V (validity) set flags the sample
-  invalid; contract = emit the pair anyway and count it in an
-  `invalid_frames` CSR counter (wire truth: the AAF talker never
+  invalid; contract = emit the pair anyway and count the subframe in
+  `invalid_o` (wire truth: the AAF talker never
   synthesizes silence — policy belongs to the listener/provisioning).
-* **Parity/lock**: P-parity errors and preamble loss drop lock
-  (`locked_o` low, no pairs emitted) until two clean blocks re-arm —
-  the same "never trust a level as an edge" arming rule the TDM fsync
-  detector uses.
+* **Parity/lock**: a parity error, a run that is not allowed in a subframe,
+  a malformed preamble or a dead line drops lock (`locked_o` low, no pairs
+  emitted) until `LOCK_BLOCKS_P` clean blocks re-arm. A preamble that never
+  comes is no error: the receiver waits for the next one with lock held.
+* **Limit**: at 4 or 8 cycles of `clk_audio_i` per unit interval a little
+  jitter is enough to keep the receiver from locking, or to lose pairs with
+  lock held (#1256).
 
 The packetizer needs NO change for these members: 2-channel wire truth is
 today's default TCTX shape (`chans = 2`).

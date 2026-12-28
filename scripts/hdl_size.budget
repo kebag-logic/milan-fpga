@@ -19,9 +19,7 @@ hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=638 unnamed_blocks=1
 hdl/ieee1722/aaf/KL_aaf_packetizer.sv  block=pkt_engine  lines=180 depth=6
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  lines=608
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  block=read_fsm  lines=103 depth=6
-hdl/ieee1722/aaf/KL_aes3_rx.sv  module=KL_aes3_rx  banner=103
-hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=175 depth=6
-hdl/ieee1722/aaf/KL_aes3_tx.sv  module=KL_aes3_tx  banner=80
+hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=170 depth=6
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=emit_engine  depth=5
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  block=loop_queue_engine  lines=129
@@ -36,7 +34,6 @@ hdl/ieee1722/aaf/KL_render_queue.sv  lines=902
 hdl/ieee1722/aaf/KL_render_queue.sv  block=schedule  depth=6
 hdl/ieee1722/aaf/KL_tdm_capture.sv  module=KL_tdm_capture  banner=74
 hdl/ieee1722/aaf/KL_tdm_capture_master.sv  unnamed_blocks=1
-hdl/ieee1722/aaf/KL_tdm_render.sv  module=KL_tdm_render  banner=78
 hdl/ieee1722/aaf/KL_tdm_render_master.sv  unnamed_blocks=1
 hdl/ieee1722/aaf/KL_tone_gen.sv  module=KL_tone_gen  banner=41
 hdl/ieee1722/aaf/aaf_talker_i2s.sv  unnamed_blocks=5
@@ -56,8 +53,7 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  lines=1030  # a limit on each wait for th
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=ps_runner  depth=5
 hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # the one limit of the three DRP waits and the relock (#1227)
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
-hdl/ieee1722/maap/KL_maap.sv  module=KL_maap  banner=74
-hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=167 depth=6
+hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=871 unnamed_blocks=6  # the fence decides on the boundary after the clock's transfer (#1115, #1118)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=69
