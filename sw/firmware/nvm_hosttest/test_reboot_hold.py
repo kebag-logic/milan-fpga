@@ -15,12 +15,12 @@ Each case makes a change, and a REBOOT at every 250 ms from 0 to 9 s after it
   fails       an erase that ends in time and leaves a byte
   slow        an erase of 5,000 ms, past the writer's own timeout
   very slow   one of 9,000 ms, past the 8,000 ms commit deadline too
-  never idle  a page program that never ends
+  never idle  a page program that never ends, at once or after a 3,000 ms erase
 
 each with the binding manager's alarm down and up. The alarm takes the drain
 away, so the hold alone keeps the reload off the flash. Required: the flash is
 idle at the reload and the hold ends before its limit, except in the last
-case, which reaches the limit and reloads there; and a good flash has every
+cases, which reach the limit and reload there; and a good flash has every
 change saved at the reload. After a failed attempt the hold does not wait for
 the retry, so no other case claims its change.
 
@@ -37,7 +37,7 @@ import test_nvm_firmware as nvm
 
 HOLD_MS, LIMIT_MS = 3_500, 12_000
 STEP_MS, LAST_MS, LAST_VERY_SLOW_MS = 250, 9_000, 7_000
-RELOAD = re.compile(r"^HOST reload drain_ms=(\d+) hold_ms=(\d+) flash_busy=(\d) unsaved=(\d)$", re.M)
+RELOAD = re.compile(r"^HOST reload reboot_ms=(\d+) drain_ms=(\d+) hold_ms=(\d+) flash_busy=(\d) unsaved=(\d)$", re.M)
 #: the flash of each case: the model's options
 FLASH = {
     "good": ("--erase-ms", "3000"),
@@ -45,6 +45,7 @@ FLASH = {
     "slow": ("--erase-ms", "5000"),
     "very slow": ("--erase-ms", "9000"),
     "never idle": ("--fail", "program"),
+    "never idle after the longest erase": ("--erase-ms", "3000", "--fail", "program"),
 }
 DEFERRED = "commit (console) deferred, the flash is still busy"
 
@@ -53,6 +54,11 @@ MUTATIONS = {
         "\tnvm_release_due = (nvm_flash_status() & NVM_SR_WIP) != 0;\n",
         "\tnvm_release_due = 0;\n",
         "slow, alarm up: the flash is busy at the reload"),
+    "release_of_a_failed_program_at_once": (
+        "\t\tnvm_release();\n\t\tnvm_commits_failed++;\n",
+        "\t\tif (vd == VD_ERASE)\n\t\t\tnvm_release();\n\t\telse\n"
+        "\t\t\tmilan_write(MILAN_PP_NVM_STAT, NVM_STROBE_RELEASE);\n\t\tnvm_commits_failed++;\n",
+        "never idle after the longest erase, alarm up: the hold ended off its limit"),
     "release_never_sent": (
         "\tif (nvm_release_due)\n\t\tnvm_release();\n",
         "",
@@ -64,13 +70,15 @@ MUTATIONS = {
 }
 
 
-def reload_of(bench: nvm.Bench, args: tuple[str, ...]) -> tuple[str, list[int]]:
-    """One run up to the reload: its transcript, then drain, hold, busy and unsaved."""
-    out, _, _ = nvm.run(bench, *args, "--reboot")
+def reload_of(bench: nvm.Bench, args: tuple[str, ...], after_ms: int) -> tuple[str, list[int]]:
+    """One run up to the reload, the REBOOT after_ms after the last option: its transcript, then drain, hold, busy,
+    unsaved and how late the REBOOT came."""
+    out, _, _ = nvm.run(bench, *args, "--reboot-ms", str(after_ms))
     found = RELOAD.search(out)
     if not found:
         raise SystemExit(f"the run ended before the reload: {' '.join(args)}")
-    return out, [int(x) for x in found.groups()]
+    came, *rest = (int(x) for x in found.groups())
+    return out, [*rest, came - after_ms]
 
 
 def judge(name: str, runs: list[list[int]]) -> list[str]:
@@ -81,6 +89,7 @@ def judge(name: str, runs: list[list[int]]) -> list[str]:
         ("the hold ran to its limit", [r for r in runs if r[1] >= LIMIT_MS and not never]),
         ("the hold ended off its limit", [r for r in runs if never and r[1] != LIMIT_MS]),
         ("the hold is shorter than 3,500 ms", [r for r in runs if r[1] < HOLD_MS]),
+        ("the REBOOT did not come when the case asked", [r for r in runs if r[4]]),
         ("a change is not saved at the reload", [r for r in runs if r[3] and name.startswith("good")]),
     )
     return [f"{name}: {what} in {len(bad)} of {len(runs)} runs, first {bad[0]}" for what, bad in terms if bad]
@@ -95,13 +104,12 @@ def grade(bench: nvm.Bench) -> list[str]:
             last = LAST_VERY_SLOW_MS if flash == "very slow" else LAST_MS
             for alarm in ((), ("--alarm",)):
                 name = f"{flash}, alarm {'up' if alarm else 'down'}"
-                args = [(*options, "--boot", *alarm, "--dirty", "--idle-ms", str(d))
-                        for d in range(0, last + 1, STEP_MS)]
-                runs = [r for _, r in pool.map(lambda a: reload_of(bench, a), args)]
+                args = (*options, "--boot", *alarm, "--dirty")
+                runs = [r for _, r in pool.map(lambda d: reload_of(bench, args, d), range(0, last + 1, STEP_MS))]
                 findings += judge(name, runs)
                 longest[name] = max(r[1] for r in runs)
     out, got = reload_of(bench, (*FLASH["very slow"], "--boot", "--alarm", "--dirty", "--idle-ms", "5000",
-                                 "--uart", "milan_nvm commit"))
+                                 "--uart", "milan_nvm commit"), 0)
     findings += judge("a console commit", [got])
     if DEFERRED not in out:
         findings.append("a console commit: it was not deferred while the flash was busy")

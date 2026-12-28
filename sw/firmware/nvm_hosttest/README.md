@@ -11,7 +11,7 @@ every shipped shape passed and every planted defect reddened.
 - **[What is graded](#what-is-graded)** -- fifteen checks per shape
 - **[The negative controls](#the-negative-controls)** -- twenty-three writer defects planted into a copy, each of which must be caught
 - **[Every boot path starts the restore walk](#every-boot-path-starts-the-restore-walk)** -- five boot paths per shape and two planted boot defects
-- **[A REBOOT's reload finds the flash idle](#a-reboots-reload-finds-the-flash-idle)** -- five flashes, the alarm down and up, and three planted defects
+- **[A REBOOT's reload finds the flash idle](#a-reboots-reload-finds-the-flash-idle)** -- six flashes, the alarm down and up, and four planted defects
 - **[What this suite does NOT prove](#what-this-suite-does-not-prove)** -- the board
 
 ## What it drives
@@ -304,9 +304,11 @@ flash the writer saves into, so `KL_reboot_ctrl` holds it back while the
 writer's capture is open
 ([REBOOT_RESET.md section 4](../../../docs/design/REBOOT_RESET.md#4-a-journal-write-in-progress)).
 The model carries that rule, its 10,000 ms drain, its 3,500 ms hold and its
-12,000 ms limit (`--reboot`), and the run ends at the reload. Each shape makes
-a change and asks for a REBOOT at every 250 ms after it, on five flashes, with
-the binding manager's alarm down and up (`--alarm`):
+12,000 ms limit, and the run ends at the reload. Each shape makes a change and
+asks for a REBOOT at every 250 ms after it, on six flashes, with the binding
+manager's alarm down and up (`--alarm`). The REBOOT comes on the model's clock
+(`--reboot-ms`), so also inside the erase or a page program of a commit that
+blocks the firmware:
 
 | flash | what it does | required at the reload |
 |---|---|---|
@@ -315,6 +317,7 @@ the binding manager's alarm down and up (`--alarm`):
 | slow | 5,000 ms for an erase, past the writer's own timeout | idle, before the limit |
 | very slow | 9,000 ms, past the 8,000 ms commit deadline | idle, before the limit |
 | never idle | a page program never ends | the reload comes at the limit |
+| never idle after the longest erase | 3,000 ms for the erase, then a page program that never ends | the same: the write fails after the hold's 3,500 ms, so a RELEASE sent at once would start the reload |
 
 The distances go to 9 s, and with the very slow flash to 7 s: from there the
 hold meets two attempts of 9,000 ms, more than its limit covers, which the
@@ -324,6 +327,7 @@ waits for the flash, and the commit must be deferred.
 | control | the defect | what catches it |
 |---|---|---|
 | `release_while_busy` | the RELEASE of a write that ran out of time does not wait for the flash | the flash is busy at the reload |
+| `release_of_a_failed_program_at_once` | the RELEASE waits for the flash after a failed erase only | the hold ends before its limit |
 | `release_never_sent` | the RELEASE that waited is never sent | the hold runs to its limit |
 | `commit_over_a_due_release` | a console commit starts over it | the flash is busy at the reload |
 

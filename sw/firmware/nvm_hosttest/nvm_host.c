@@ -137,13 +137,16 @@ struct backend {
 	int alarm;             /* the binding manager's: a level until reset */
 };
 
-/* KL_reboot_ctrl after a REBOOT (docs/design/REBOOT_RESET.md section 3): the
- * drain, then the PHY hold, which waits for an open capture. At its end the
- * FPGA reads its configuration from the flash, and the run ends there. The
- * egress wait, some milliseconds, is left out. */
+/* KL_reboot_ctrl after a REBOOT (docs/design/REBOOT_RESET.md section 3), which
+ * comes on the model's clock, inside a commit too: the drain, then the PHY
+ * hold, which waits for an open capture. At its end the FPGA reads its
+ * configuration from the flash, and the run ends there. The egress wait, some
+ * milliseconds, is left out. */
 struct reset_ctrl {
-	enum { RS_OFF, RS_DRAIN, RS_HOLD } phase;
-	uint64_t since;        /* the phase's start */
+	enum { RS_OFF, RS_ASKED, RS_DRAIN, RS_HOLD } phase;
+	uint64_t asked;        /* when the option was read */
+	uint64_t since;        /* the phase's start; while RS_ASKED, the REBOOT's time */
+	uint64_t after_ns;     /* the REBOOT, from asked */
 	uint64_t drain_ns;
 };
 
@@ -468,8 +471,14 @@ static void summary(void);
 
 static void advance_reset(void)
 {
-	uint64_t held = now_ns - reset.since;
+	uint64_t held;
 
+	if (reset.phase == RS_ASKED && now_ns >= reset.since) {
+		reset.phase = RS_DRAIN;
+		reset.since = now_ns;
+		reset.after_ns = now_ns - reset.asked;
+	}
+	held = now_ns - reset.since;
 	if (reset.phase == RS_DRAIN) {
 		if (be.backed && (be.dirty || be.unres) && held < MS(T_DRAIN_MS))
 			return;
@@ -477,7 +486,8 @@ static void advance_reset(void)
 		reset.phase = RS_HOLD;
 		reset.since = now_ns;
 	} else if (reset.phase == RS_HOLD && held >= MS(be.cap_open ? T_HOLD_MAX_MS : T_HOLD_MS)) {
-		printf("HOST reload drain_ms=%llu hold_ms=%llu flash_busy=%d unsaved=%d\n",
+		printf("HOST reload reboot_ms=%llu drain_ms=%llu hold_ms=%llu flash_busy=%d unsaved=%d\n",
+		       (unsigned long long)(reset.after_ns / 1000000ull),
 		       (unsigned long long)(reset.drain_ns / 1000000ull),
 		       (unsigned long long)(held / 1000000ull),
 		       fl.busy_forever || fl.busy_until > now_ns, be.dirty);
@@ -1119,10 +1129,11 @@ int main(int argc, char **argv)
 		else if (strcmp(a, "--alarm") == 0) {
 			be.alarm = 1;
 			takes = 0;
-		} else if (strcmp(a, "--reboot") == 0) {
+		} else if (strcmp(a, "--reboot-ms") == 0 && v) {
 			/* the run ends at the reload (advance_reset) */
-			reset.phase = RS_DRAIN;
-			reset.since = now_ns;
+			reset.phase = RS_ASKED;
+			reset.asked = now_ns;
+			reset.since = now_ns + MS(strtoul(v, NULL, 0));
 			for (;;)
 				run_idle(1);
 		} else if (strcmp(a, "--dump-ddr") == 0 && v)
