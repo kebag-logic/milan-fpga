@@ -27,6 +27,9 @@ from collections import Counter, defaultdict
 
 #: A wire that Yosys named: with `$` first, or a local of a function's call, `\\f$func$<place>$<number>.x`.
 OWN = re.compile(r"(?<!\S)(?:\$|\\[^\s$]+\$func\$/[^\s$:]+:[\d.\-]+\$\d+\.)\S+")
+#: The lines outside a cell that can hold such a name. Any other line, an attribute or a parameter above all, counts as
+#: it is written: a text in it may look like a name.
+NAMED_LINES = ("  wire ", "  memory ", "  connect ")
 #: A cell whose input is one bit set to it: the order of the bits changes nothing.
 ANY_ORDER = re.compile(r"  cell \$(?:reduce_(?:and|or|xor|xnor|bool)|logic_not) ")
 #: One wire, constant or part of a wire inside `{ ... }`.
@@ -62,13 +65,14 @@ def _open_line(line: str) -> Statement:
 
 
 def _open_cell(cell: str, lines: list[str]) -> list[Statement]:
-    """A cell, whose own name is only `cell`. Each input of an ANY_ORDER cell is a statement of its own, so that none
-    can be lost or counted twice."""
+    """A cell. `cell` stands for it in its statements; a name that Yosys gave it goes, a declared one stays beside that.
+    Each input of an ANY_ORDER cell is a statement of its own, so that none can be lost or counted twice."""
     frame, names, inputs, any_order, memory = [], [], [], False, False
     for line in lines:
         if line.startswith("  cell "):
             any_order, memory = bool(ANY_ORDER.match(line)), line.startswith("  cell $mem")
-            frame.append(f"  cell {line.split()[1]} {PLACE}")
+            kind, name = line.split()[1:3]
+            frame.append(f"  cell {kind} {'' if OWN.match(name) else name} {PLACE}")
             names.append(cell)
         elif memory and (match := MEMORY_ID.match(line)):
             frame.append(match[1] + PLACE)
@@ -94,9 +98,11 @@ def opened(module: str) -> list[Statement]:
         lines = text.split("\n")
         if any(line.startswith("  cell ") for line in lines):
             found += _open_cell(f"cell {number}", lines)
-        else:
+        elif lines[-1].startswith(NAMED_LINES):
             last, held = _open_line(lines[-1])
             found.append(("\n".join([*lines[:-1], last]), held))
+        else:
+            found.append((text, ()))
     return found
 
 

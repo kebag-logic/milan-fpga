@@ -615,10 +615,12 @@ def _order_arms(arms: Arms) -> None:
         arms.check(f"{what} exchanged are refused", refused(_with(*before), _with(*after)))
     _tie_arms(arms, refused)
     _name_arms(arms, refused)
+    _declared_arms(arms, refused)
 
 
 def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
-    """Numbers that nothing tells apart pass only where each stands alone in its statements."""
+    """Wires that nothing tells apart pass when one pairing of them makes all statements equal; without one, or when the
+    search ends before it finds one, the module is refused."""
     turned = RTLIL_TURNED.replace("  cell $not", "".join(LEFTOVERS) + "  cell $not")
     arms.check("two leftover wires, each alone in its statement, are no difference", not refused(
         _with(*LEFTOVERS), turned))
@@ -634,6 +636,30 @@ def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
     with mock.patch.object(netlist_pairing, "TRIES", 0):
         arms.check("a search that ends without a pairing refuses", refused(
             _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
+
+
+def _declared_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
+    """What a module declares counts as it is written, beside cells in another order: a text in an attribute or a
+    parameter that looks like one of Yosys's own names, and the name of an instance."""
+    def declared(module: str, attribute: str, parameter: str, first: str, second: str) -> str:
+        """The module with these two texts and two instances of a leaf, one behind \\a and one behind \\b."""
+        leaves_here = "".join(f"  cell \\leaf {name}\n    connect \\a \\{port}\n  end\n"
+                              for name, port in ((first, "a"), (second, "b")))
+        port_line = "  wire width 4 input 1 \\a\n"
+        texts = (("module ", f'attribute \\techmap_celltype "custom {attribute}"\n'),
+                 (port_line, f'  parameter \\T "Sel {parameter}"\n'), ("  cell $add", leaves_here))
+        for place, added in texts:
+            module = module.replace(place, added + place)
+        return module
+    as_it_is = "$_AND_", "$foo", "\\left", "\\right"
+    before = declared(RTLIL, *as_it_is)
+    arms.check("two instances and two texts, the same on both sides, are no difference",
+               not refused(before, declared(RTLIL_TURNED, *as_it_is)))
+    for what, after in (("a module's attribute with another text", ("$_OR_", "$foo", "\\left", "\\right")),
+                        ("a module's parameter with another text", ("$_AND_", "$bar", "\\left", "\\right")),
+                        ("an instance with another name", ("$_AND_", "$foo", "\\front", "\\right")),
+                        ("two instances that exchange their names", ("$_AND_", "$foo", "\\right", "\\left"))):
+        arms.check(f"{what} is refused", refused(before, declared(RTLIL_TURNED, *after)))
 
 
 def _name_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
