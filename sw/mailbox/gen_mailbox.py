@@ -291,6 +291,7 @@ def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Struct
     pub, *rest = mailbox_types.TYPES
 
     def pub_with(*members: mailbox_types.Member) -> tuple[mailbox_types.StructType, ...]:
+        """The table with these members in the publication's type."""
         return (dataclasses.replace(pub, members=members), *rest)
 
     first, *others = pub.members
@@ -323,6 +324,23 @@ def _type_selftest(contract: Contract) -> int:
         print(f"[{'ok' if bit else 'FAIL'}] type arm {arm}: {said}")
         failures += not bit
     return failures
+
+
+def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
+    """The package's struct types with a type, a field, a width or the order wrong, in the form of `_output_arms`."""
+    base = generate(contract)
+    pkg = "hdl/milan/mailbox/KL_mbx_pkg.sv"
+    return [
+        ("SV package type missing", _plant(base, pkg, "  } mbx_gsi_q_t;", "  } mbx_gsi_t;"),
+         "the type mbx_gsi_q_t is missing"),
+        ("SV package type without a field", _plant_line(base, pkg, " pt_offset_v;"),
+         "mbx_face_t differs from the contract in pt_offset_v"),
+        ("SV package type with a field's width changed", _plant(base, pkg, "[MBX_SR_DOMAIN_VID_WIDTH_C-1:0] dom_vid;",
+                                                                 "[MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] dom_vid;"),
+         "mbx_pub_t differs from the contract in dom_vid"),
+        ("SV package type with two fields exchanged", _exchange(base, pkg, " bound;", " started;"),
+         "mbx_pub_t has its fields in another order"),
+    ]
 
 
 def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
@@ -412,16 +430,6 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
                                           "MBX_PUB_SRC_BASE_C = 32'h00000040"), "MBX_PUB_SRC_BASE"),
         ("skeleton source register dropped", _plant_all(base, top, "MBX_PUB_SRC_REG_SRC_SID_HI_C",
                                                         "MBX_PUB_SRC_REG_SRC_SID_LO_C"), "SRC_SID_HI"),
-        # the struct types: each field, its width and its place in the transfer
-        ("SV package type missing", _plant(base, pkg, "  } mbx_gsi_q_t;", "  } mbx_gsi_t;"),
-         "the type mbx_gsi_q_t is missing"),
-        ("SV package type without a field", _plant_line(base, pkg, " pt_offset_v;"),
-         "mbx_face_t differs from the contract in pt_offset_v"),
-        ("SV package type with a field's width changed", _plant(base, pkg, "[MBX_SR_DOMAIN_VID_WIDTH_C-1:0] dom_vid;",
-                                                                 "[MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] dom_vid;"),
-         "mbx_pub_t differs from the contract in dom_vid"),
-        ("SV package type with two fields exchanged", _exchange(base, pkg, " bound;", " started;"),
-         "mbx_pub_t has its fields in another order"),
         # #870: the register read multiplexer is the AND-OR of its one-hot selects
         ("skeleton read multiplexer a priority chain again", _priority_chain(base),
          "is not the AND-OR of the contract's"),
@@ -652,7 +660,7 @@ def selftest() -> int:
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
     failures += _type_selftest(contract)
-    for arm, planted, needle in _output_arms(contract):
+    for arm, planted, needle in _output_arms(contract) + _type_output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)
         print(f"[{'ok' if bit else 'FAIL'}] planted {arm}: {found[0] if found else 'NOTHING FOUND'}")

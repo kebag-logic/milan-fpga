@@ -63,7 +63,8 @@ TYPES = (
         ("dom_vid", "SR_DOMAIN.VID"), ("dom_prio", "SR_DOMAIN.PRIORITY"), ("dom_adopted", "SR_DOMAIN.ADOPTED"),
         ("bound", "BINDING.BOUND"), ("sid_valid", "BINDING.SID_VALID"), ("started", "BINDING.STARTED"),
         ("sid", "SID_HI.SID", "SID_LO.SID"))),
-    StructType("mbx_face_t", "the settings of one commit: the mailbox holds them until the commit is acknowledged", _members(
+    StructType("mbx_face_t", "the settings of one commit: "
+                             "the mailbox holds them until the commit is acknowledged", _members(
         ("cur_config", "F_ENTITY.CUR_CONFIG"), ("identify", "F_ENTITY.IDENTIFY"),
         ("clk_src_index", "F_CLOCK.SOURCE_INDEX"), ("lock_held", "F_AECP.LOCK_HELD"),
         ("dyn_dirty", "F_AECP.DYN_DIRTY"), ("pt_offset_ns", "F_PT_OFFSET.NS"),
