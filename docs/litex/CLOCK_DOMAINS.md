@@ -57,7 +57,9 @@ The shipping image has no DDR3, so these two 400 MHz clocks do not exist there. 
 
 A signal that goes from one clock to another needs a crossing. Without one, a value can be read while it changes. [REQ-CSR-03](../../REQUIREMENTS.md#3-csr-plane) requires one.
 
-The table shows the main crossings. The [CDC census](../diagrams/cdc_census.svg) lists every use of the shared crossing modules; a tool draws it from the code.
+The table shows the main crossings. The [CDC census](../diagrams/cdc_census.svg) lists every use of the shared crossing modules and of the LiteX crossing parts.
+
+A tool draws the census from the code. The docs gate refuses it when the code has changed.
 
 | What crosses | From, to | Crossing | Source |
 |---|---|---|---|
@@ -143,7 +145,7 @@ The audio logic can also take its bit clock from outside, at `tdm_bclk_i`. No bo
 | the mailbox crossing | `KL_mbx_cdc.sv` | `make split` and `make split-cdc` in `tb/verilator/milan_dp` |
 | the times of the link guard | parameters of `KL_link_guard.sv` | `tb/verilator/link_guard` |
 
-Then read the [CDC census](../diagrams/cdc_census.svg) again. It cannot find a crossing that is missing.
+Then run `python3 docs/diagrams/cdc_census.gen.py` and read the [CDC census](../diagrams/cdc_census.svg) again. It cannot find a crossing that is missing.
 
 ## What a change affects
 
