@@ -129,6 +129,8 @@ Each iteration releases the capture without committing to flash.
 Traffic uses continuous 60-byte AEM READ_DESCRIPTOR ENTITY 0 requests.
 It enters the MAC AXIS boundary and respects backpressure.
 TX stays ready; no line-rate throttle or inter-frame gap applies.
+The testbench flips `i_ethtxend_tgl` at each frame's last beat, as a MAC does once the frame has left.
+Without that the datapath's gate (`MAC_GATE_P`, #1118) lets one frame out and no other.
 Traffic continues between captures; sequence identifiers wrap naturally.
 Dropped requests never count as successful responses.
 Counters span the record walk and copy, ending before ATTEST.

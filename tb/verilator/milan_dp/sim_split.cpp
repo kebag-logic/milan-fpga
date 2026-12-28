@@ -32,7 +32,8 @@
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
 //   [RBT]   the platform's reboot request, timed at the pins in the datapath's
 //           milliseconds: the PHY held once the MAC has been quiet for one, and
-//           the reload words after the hold's own count
+//           the reload words after the hold's own count, or later while
+//           F_NVM.OWED says that the writer still needs the flash
 //   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
 //           class A frame arriving while a maximum control frame holds the
 //           MAC boundary and the control lane's frame FIFO refuses its input
@@ -1050,6 +1051,30 @@ void check_reload(Tb& tb) {
                 static_cast<unsigned long long>(p.csib_low));
 }
 
+//! F_NVM as the firmware writes it, committed across the crossing: true once the commit is acknowledged.
+bool commit_nvm(Tb& tb, std::uint32_t word) {
+    tb.wr(face(MBX_FACE_REG_F_NVM), word);
+    tb.wr(face(MBX_FACE_REG_F_COMMIT), 1u << MBX_F_COMMIT_GO_LSB);
+    return wait_for(tb, [&] {
+        return !(tb.rd(face(MBX_FACE_REG_F_STATUS)) & (1u << MBX_F_STATUS_BUSY_LSB));
+    }, MBX_FACE_ACK_CYCLES) <= MBX_FACE_ACK_CYCLES;
+}
+
+//! A reboot whose writer still needs the flash: F_NVM.OWED keeps the reload back past the hold's own milliseconds,
+//! and the first tick after it falls lets it go.
+void check_owed(Tb& tb) {
+    tb.check("[RBT] F_NVM.OWED is committed", commit_nvm(tb, 1u << MBX_F_NVM_OWED_LSB));
+    const std::uint64_t to_csib = clocks_to_hold(tb) + (kRebootHoldMs + 1) * kDpCyclesPerMs;
+    tb.dut()->reboot_req = 1;
+    const RebootPins held = watch_reboot(tb, to_csib + 2 * kDpCyclesPerMs + kDpCyclesPerMs / 4);
+    tb.check("[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high",
+             held.csib_fell == 0);
+    tb.check("[RBT] ...and the PHY stays held", held.hold_rose != 0 && held.hold_lost == 0);
+    tb.check("[RBT] ...and its fall is committed", commit_nvm(tb, 0));
+    const RebootPins freed = watch_reboot(tb, kDpCyclesPerMs);
+    tb.check("[RBT] F_NVM.OWED low: CSIB falls on the next tick", freed.csib_fell != 0);
+}
+
 //! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
 //! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
 //! cut short by a reset in its hold, off a tick; the second runs to its reload.
@@ -1075,6 +1100,8 @@ void check_reboot(Tb& tb) {
 
     check_reload(tb);
     tb.check("[RBT] a reset after the reload releases the PHY", reset_ends_reboot(tb));
+    check_owed(tb);
+    tb.check("[RBT] ...and a reset ends that reboot too", reset_ends_reboot(tb));
 }
 
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.

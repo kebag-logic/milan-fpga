@@ -560,7 +560,7 @@ class TrafficClassifierHarness {
     }
 
     // ---- REQ-CLS-05: DEI (drop_eligible) sideband on m_axis.tuser[0] ----
-    // 802.1Q §6.9.4: the drop-eligibility indicator is carried WITH the frame.
+    // 802.1Q §6.9.1: the drop-eligibility indicator is carried WITH the frame.
     // Contract mirrors tdest - correct and stable from the frame's first beat,
     // and it must NOT be inferred for untagged frames.
     void check_dei_sideband() {
