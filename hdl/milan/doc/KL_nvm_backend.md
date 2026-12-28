@@ -41,6 +41,10 @@ A WRITE, an ERASE or a new image base drops that word. The firmware's own writes
 **A WRITE whose bytes stop.** An initiator can give up in the middle of a record. After `T_WSTARVE_MS_P` without a byte the WRITE ends with an error, so the module is free again (#1154).
 The time does not run while the memory has the byte, so a slow memory cannot cause this error. The wait ends at a tick of the millisecond counter, up to 1 ms after the bound.
 
+**The byte pump** is the state machine behind an operation. `pump_first_state` says where a granted operation starts, `pump_next_state` holds every other step.
+The registers stand apart: the state and the pulses for grant, done and error (`pump_state`), what is kept from the grant (`pump_operation`), the place of the byte and how many are left (`pump_position`), the byte and the last word read (`pump_data`).
+All paths share the signals for the end of one byte, `byte_done_w` and `last_byte_w`.
+
 ## Open records
 
 A record is open while its bytes may be half written. One bit for each record says so; the firmware reads the bits as words 8 to 15.
@@ -128,6 +132,10 @@ The firmware and the tools lay out the same image, so [`check_nvm_record_space.p
 `T_COMMIT_MS_P` depends on the flash device: section 9.4 of the backing store decision derives it.
 
 **A status bit.** The words are read through `PP_NVM_SEL`, `PP_NVM_DATA` and `PP_NVM_STAT`. Describe the bit in `scripts/register_descriptions.json`, and write the [register reference](../../../docs/reference/REGISTER_MAP.md) again.
+
+**A step of the pump.** Add the state to `state_e` and its arm in `pump_next_state`. A state without an arm ends the operation with an error.
+Then look at each signal that names states: `byte_done_w` and `image_byte_done_w` if a byte can end there, `mem_wr_end_w` if it waits for a write, `starving_w`, `pump_data`, and the outputs behind the pump.
+The planted defects of three benches quote these lines, in `nvm_backend/mutate.py`, `nvm_cosim/mutate.py` and `milan_dp/dynmap_mutants.py`. A row whose text is gone stops its bench.
 
 **The contract.** A rule about open records, captures or the load belongs to the firmware too. Change the ownership page, the firmware and the module together.
 

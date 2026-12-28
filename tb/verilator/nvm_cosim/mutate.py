@@ -33,14 +33,9 @@ MUTANTS = {'A01_composite_durable_bit': ('rtl',
                                  '  assign dirty_img_next_w = dirty_live_next_w | dirty_cap_next_w '
                                  '| pend_i | any_open_w;\n')]),
  'M21_starved_write_held': ('rtl',
-                            [('          end else if (starve_expired_w) begin\n'
-                              '            state_r <= S_ERR;\n'
-                              '          end\n'
-                              '        end\n'
-                              '        S_WREQ: begin\n',
-                              '          end\n'
-                              '        end\n'
-                              '        S_WREQ: begin\n')]),
+                            [('                  else if (starve_expired_w) state_next_w = S_ERR;\n'
+                              '      S_WREQ, S_WDONE:\n',
+                              '      S_WREQ, S_WDONE:\n')]),
  'F01_attestation_not_checked': ('fw',
                                  [('\tif (!(milan_read(MILAN_PP_NVM_STAT) & '
                                    'NVM_RD_CAP_ATTEST)) {\n',

@@ -38,7 +38,7 @@ Audio continuity is deferred to 2026-12-31 and is not measured here.*
 - **[Observations outside the acceptance boxes](#observations-outside-the-acceptance-boxes)** -- Measured behavior no box covers: CRF talker bursts, stream counters, notification rate, the switch's Pdelay and timescale, link counters, ADP, and the reference peer.
 - **[Bench state restored](#bench-state-restored)** -- The before-and-after censuses and outlet reads proving no binding, peer setting or outlet was left changed.
 - **[Owner blockers](#owner-blockers)** -- B1 through B4 are resolved; box 4 retains unmeasured rows.
-- **[Raw artifacts](#raw-artifacts)** -- Where the two published bench packets are, and SHA-256 of their primary raw captures, transcripts and logs.
+- **[Raw artifacts](#raw-artifacts)** -- SHA-256 of the two bench packets' primary raw captures, transcripts and logs.
 - **[2026-10-16: bench lane B19 on dev 9ef71772](#2026-10-16-bench-lane-b19-on-dev-9ef71772)** -- Boxes 1 to 3 and box 4's protocol rows re-run on the current image: a cold first reach, retention, six switch cycles with the publication words against the wire, the counters probe and three enumerations, the restore and the hashes.
 
 ## Result per acceptance box
@@ -65,7 +65,7 @@ Every row states what was measured. A row that was not measured says NOT RUN.
 | | behave against hardware | NOT RUN: the suite has no hardware tier |
 | | latency (#64, #213) | NOT RUN: outside this assignment |
 | | audio continuity | NOT RUN: deferred to 2026-12-31 |
-| 5. Findings include topology, capture points, raw artifacts, exact hashes, tool revisions and methodology | this page | PASS for the runs recorded here: both bench packets are published at a pinned commit with per-file SHA-256 manifests; [Raw artifacts](#raw-artifacts) gives the locator, and [Candidate image](#candidate-image-and-identity-proof) and [Tool revisions](#tool-revisions) say which hashes name files outside it |
+| 5. Findings include topology, capture points, raw artifacts, exact hashes, tool revisions and methodology | this page | PASS for the runs recorded here: [Raw artifacts](#raw-artifacts) gives the hashes, and [Candidate image](#candidate-image-and-identity-proof) and [Tool revisions](#tool-revisions) say which hashes name files outside the bench packets |
 
 The asCapable link partner is port 1 of the bench AVB switch, which is the
 grandmaster. The reference peer is a time-aware end station on another port
@@ -227,14 +227,8 @@ the tap-observed turnaround bound checked against the Milan 15 ms limit
 
 Full hashes of every packet script and of the enumerator source and binary
 are in the packet manifests (`MANIFEST.sha256` in each packet; see
-[Raw artifacts](#raw-artifacts)). Four of the hashes quoted above name files
-published only in redacted form: the enumerator binary `8c9f2885...` (local
-paths), and `run_cycle.sh` `45889a7d...`, `cycle_locked.sh` `c4ef8c9a...`
-and `analyze_cycle.py` `bdd228a1...` (local paths and bench-identifying
-strings). Three unquoted packet scripts, `run_a.sh`, `run_b.sh` and
-`run_c.sh`, are redacted the same way. The hashes here are of the
-files as run, and the evidence `MANIFEST.json` maps each to its published
-copy. The la_avdecc libraries and the counters probe are not in the packets.
+[Raw artifacts](#raw-artifacts)). The hashes here are of the files as run.
+The la_avdecc libraries and the counters probe are not in the packets.
 Full values for `95d64fd5...`, `ad579e18...` and `0e9faf30...` are on the
 [2026-09-08 record](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5584039577);
 `8ef4b008...` has no published full value.
@@ -542,7 +536,7 @@ The Run B timeline with tap-clock times is in the A200 packet (`bench/runB/strea
   - The peer's AEM exposes a single CONTROL, IDENTIFY (control type `90E0F00000000001`). AVDECC defines no command that changes gPTP priority.
   - The switch has no AVDECC entity. After power-on it self-assigns an IPv4 link-local address on the AVB segment (ARP probe and announcement), sources IGMP from that and from a second IPv4 address, and advertises a TCP control service by DNS-SD. No management credentials are provisioned on any bench host, and that service was not used.
 - **B2. No numeric recovery bound is documented.** RESOLVED on 2026-09-23: the owner fixed 5 s from the grandmaster's return to asCapable and sync, with media recovering within one further stream restart. It is recorded with its derivation in [GM loss and recovery](../design/GM_LOSS_RECOVERY.md#recovery-bound).
-- **B3. The switch's firmware identity.** RESOLVED on 2026-09-23: it is readable from the switch's DNS-SD self-advertisement, captured in every A202 cycle. The archive masks it with the switch's other identity fields under CONTRIBUTING section 6, and the private bench packets keep the value. The Announce fields above are the identity this page quotes.
+- **B3. The switch's firmware identity.** RESOLVED on 2026-09-23: it is readable from the switch's DNS-SD self-advertisement, captured in every A202 cycle. This page does not quote it, under CONTRIBUTING section 6; the private bench packets keep the value. The Announce fields above are the identity this page quotes.
 - **B4. Interactive Hive replaced by headless la_avdecc enumeration.** RESOLVED by the [2026-09-27 owner decision](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5858063707). The replacement ran three times on 2026-09-27. Each reports IEEE 1722.1 and Milan compatibility, without complaints or warnings.
 
 The B4 replacement uses the newer `9e9954e9` product image.
@@ -657,22 +651,7 @@ that default option set, including `IGNORE_INVALID_CONTROL_DATA_LENGTH`.
 It links `libla_avdecc_controller_cxx` and `libla_avdecc_cxx` from that build.
 Library binaries are recorded by size and SHA-256 only.
 
-The B4 packet is public on branch `117-hive-review-evidence`, pinned
-at commit `557087b34479c9ba0f1fc1722b6e577a0ecc3998`:
-[`review-evidence/117-hive-r1`](https://github.com/kebag-logic/milan-fpga/tree/557087b34479c9ba0f1fc1722b6e577a0ecc3998/review-evidence/117-hive-r1).
-The raw results below are in its `author/` directory.
-`author/MANIFEST.sha256` records their original hashes.
-`redaction.json` records the identity log's interface-name substitution.
-Three B4-cited hashes name files published only in redacted form:
-
-- `run-1.entity.json`: `2c4c801c447e97ba06869fd81f89fc2e7e40c5993d322e50f5942a317c1b16c1`.
-- `run-2.entity.json`: `11c4bca35efa5c1bf1525caca020ddc4444a9a683a92673a7795b4c8135121a9`.
-- `run-3.entity.json`: `3fd1d58c2fbba1ccec2273ee6bc806f3262cb666fcf4883239b07f9b2ab3cd13`.
-
-Their serial fields are masked as `<device-serial>`.
-`MANIFEST.json` maps each original hash to its published copy's hash.
-Verify those copies against `published_sha256`, not `original_sha256`.
-The other seven B4 table hashes match the published bytes.
+The hashes below are of the files as recorded.
 
 | B4 artifact in packet | SHA-256 |
 |---|---|
@@ -693,18 +672,8 @@ The bench lock availability check returned rc 0.
 
 ## Raw artifacts
 
-The [B4 evidence](#owner-blockers) gives its packet's pinned public locator
-and the three redacted entity-dump hash mappings.
-
-Both bench packets are published on the branch `117-review-evidence`, pinned
-at commit `bb8c690f8487c202f2f53dbcba2b84dc4c36df73`:
-[`review-evidence/117-r1`](https://github.com/kebag-logic/milan-fpga/tree/bb8c690f8487c202f2f53dbcba2b84dc4c36df73/review-evidence/117-r1),
-with the A200 packet in `bench-a200/` and the A202 packet in `bench-a202/`.
-
-- Each packet carries its own per-file SHA-256 manifest, `MANIFEST.sha256`.
-- 77 files are published redacted under CONTRIBUTING section 6. Six carry only local paths. The other 71 also have bench-identifying strings masked: the reference peer's identity fields (entity name, group name, serial number and firmware string, in text and in hex payloads), equipment vendor and product names, the bench switch's host name, serial and DNS-SD self-advertisement (vendor-namespaced keys, unit and remote identifiers, firmware version), bench host names with the bench prefix, the capture server's own host name (in its DHCP and mDNS traffic), MAC-derived interface names and whole USB by-id names. Short host role names, generic capture interface names, the capture tap's product name and protocol identifiers (MAC addresses, EUI-64 clock identities, entity IDs and entity model IDs, whose OUI names a manufacturer) stay, as elsewhere in the repository. Captures are masked length-preserving, so they still parse.
-- `MANIFEST.json` at the same commit gives each file's original and published SHA-256. A packet's `MANIFEST.sha256` lists the files as recorded, so `sha256sum -c` reports the redacted ones (20 in the A200 packet, 57 in the A202 packet) as FAILED by design; check those against `MANIFEST.json`.
-- Every hash in the two tables below is of a file as recorded, and each one names a file at that commit. 29 of them name files published only in redacted form: all 18 captures, six cycle analyses, the three census files, the DUT's Run C entity dump and the attempt 1 lock log. `MANIFEST.json` maps each to its published copy.
+The [B4 evidence](#owner-blockers) gives the hashes of its own artifacts.
+Every hash in the two tables below is of a file as recorded.
 
 The primary ones for steps 2, 4 (steady state) and 5, in the A200 packet
 (`117-a200-packet`):
@@ -833,7 +802,7 @@ and all ten edges passed; see [B19: GM phase steps](#b19-gm-phase-steps).
 ### B19: image, identity and setup
 
 - **Image.** Dev `9ef717727e6fdac11ee7f01672fefae948452343`, flashed on 2026-10-15 at 18:44 UTC with `FLASH_RC=0` and cold-booted, as lane B18 recorded. It was not flashed or reloaded here.
-  - **Provenance.** The manager's record for PR #747, [`review-evidence/645-b18-r1/manager-provenance`](https://github.com/kebag-logic/milan-fpga/tree/bbc53aabb02a1654812ba2eaa1642f5e36e69ce0/review-evidence/645-b18-r1/manager-provenance) at evidence commit `bbc53aab`, with its chain in [the provenance comment](https://github.com/kebag-logic/milan-fpga/pull/747#issuecomment-6200503436). Its `provenance.json` gives the bitstream SHA-256 `4b5a391af524cb3b490099381c0fd9e3275383fc51c163a75fb78cdb054ffcca` (3,825,992 bytes) and the AEM descriptor SHA-256 `4fc8d61582a965fe648abc0c15d0551153ff2b27f202d1fbc8319fbb4bdb396d` (7,512 bytes).
+  - **Provenance.** The manager's record for PR #747, with its chain in [the provenance comment](https://github.com/kebag-logic/milan-fpga/pull/747#issuecomment-6200503436). Its `provenance.json` gives the bitstream SHA-256 `4b5a391af524cb3b490099381c0fd9e3275383fc51c163a75fb78cdb054ffcca` (3,825,992 bytes) and the AEM descriptor SHA-256 `4fc8d61582a965fe648abc0c15d0551153ff2b27f202d1fbc8319fbb4bdb396d` (7,512 bytes).
   - **What the device reads prove.** VERSION `00020060`, the AEM CRC `5ba355eb` and the boot banners are the same on dev `5603c353`. So no read on the device distinguishes the two images, and the image's identity rests on the provenance record.
   - **Continuity after the record.** The record ends with lane B18 at 2026-10-15 18:59:53 UTC. The [manager's receipt](https://github.com/kebag-logic/milan-fpga/pull/751#issuecomment-6208623939) (item 8) covers the gap. The unit-event log has no flash or JTAG unit after the 2026-10-15 flash unit, which ran 18:42:39 to 18:45:00 UTC with `FLASH_RC` 0 and readback verify. Box 1 cold-booted the board from QSPI, so it ran the QSPI-resident image that flash verified.
 - **Identity gate, 03:37:20 to 03:37:26 UTC: PASS, 11 of 11 checks**, by lane B18's method and tools. ATDECC ENTITY: entity `020000fffe000001`, name "Milan FPGA 1x1 TDM8", firmware `2.96.0`, serial `AX7101-0001`. Console: `ID=4d494c4e VERSION=00020060`, CRC32 `5ba355eb` over the 7,512-byte AEM image in QSPI. Live ENTITY (312 B) and CONFIGURATION (106 B) equal the QSPI bytes. CLOCK_SOURCE 0 INTERNAL, 1 CRF (input 1), 2 the AAF input 0, CLOCK_DOMAIN 0 lists all three. UART grader 10 of 10. ADP model `001bc5c1935893e1`.

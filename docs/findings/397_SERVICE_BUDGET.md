@@ -310,7 +310,7 @@ Both Clause-22 peers follow IEEE 802.3 section 22.3.4.
 Rising edge k launches bit k+1 at simulated MDIO pins.
 Firmware samples before rising edges, following the pinned LiteX reader.
 Two turnaround clocks precede sixteen data samples.
-The [unchanged phase probe](https://github.com/kebag-logic/milan-fpga/blob/a1c4d79f/review-evidence/590-r1/reviews/R369-1/probe_mdio_phase.py) reads BMSR 0x796d and PHYID1 0x001c.
+The unchanged phase probe reads BMSR 0x796d and PHYID1 0x001c.
 Its IEEE phase publishes link_status=13 for negotiated 1000/full.
 A committed late-sample mutant fails this negotiation check.
 Firmware writes the existing link-status CSR.
