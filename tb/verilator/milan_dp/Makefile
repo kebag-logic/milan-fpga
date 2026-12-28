@@ -480,7 +480,7 @@ endef
 DRAIN_MDIR ?= obj_drain
 DRAIN_CLK_HZ = 2000000
 DRAIN_MS_CYC = $(shell echo $$(( $(DRAIN_CLK_HZ) / 1000 )))
-DRAIN_WSTARVE_MS := $(shell sed -n 's/.*parameter int unsigned T_WSTARVE_MS_P = \([0-9]*\),.*/\1/p' $(BACKEND_SRC))
+DRAIN_WSTARVE_MS := $(shell cd '$(CURDIR)' && sed -n 's/.*parameter int unsigned T_WSTARVE_MS_P = \([0-9]*\),.*/\1/p' $(BACKEND_SRC))
 ifeq (,$(DRAIN_WSTARVE_MS))
 $(error T_WSTARVE_MS_P was not read from KL_nvm_backend.sv)
 endif
@@ -694,7 +694,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 # feeds the ROM generator, the -G that builds the gateware and the -D that
 # tells the harness what it is driving. The recipe is run by its path, so no
 # package on PYTHONPATH can stand in for it.
-CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
 AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
 # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
 # elaborates MILAN_CLK_FREQ_HZ from an empty string.

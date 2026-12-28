@@ -63,7 +63,12 @@ python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
 The runner tests use real processes with controlled shared writes.
 They cover exclusion, independent overlap, order, failures and descendant cleanup.
 They also check frame serialization, complete output and Makefile inventory.
+The docs workflow runs both on every pull request (#720).
+A leg added to `ORDINARY_CASES` joins `LEGACY_LEGS` too, or the Makefile arm fails by name.
+A runner that ends before a leg starts fails the waiting arm with its status and stderr.
+The step bounds each run; its SIGTERM fails the arm or control without a verdict by name.
 Backpressure controls execute both direct and actual Makefile paths.
+The Makefile path runs the `run` recipe with `MAKE=true`, so its suites and builds do nothing.
 They cover blocked copies, final flushes, signals, and exit races.
 Their consumer stays blocked until shutdown and reaping are observed.
 Normal draining checks binary output against the complete ordered transcript.
