@@ -70,7 +70,7 @@ struct Phy {                                 // management slave, sampled at the
   bool drives = false, level = true;
   void power_up() {
     reg = {{0, 0x1140}, {2, 0x0022}, {3, 0x1622}, {4, 0x01e1}, {9, 0x0300}};
-    mmd = {{0x20000, 0x0009}, {0x7003c, 0x0006}};
+    mmd = {{0x20000, 0x0009}, {0x20008, 0x01ef}, {0x7003c, 0x0006}};
     ones = 0; bit = -1; drives = false; advert_new = negotiated = false;
   }
   bool clock_on() { return !reset && (mmd[0x20000] & 2); }
@@ -110,8 +110,8 @@ int main() {
   for (int64_t ns = 0; ns < 6000000; ns++) {
     if (ns == 300000) { phy.power_up(); phy.reset = false; }
     if (resets_left && running_since > 0 && ns == running_since + 20000) {
-      const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x7003c] == 0 && phy.reg[4] == 1 && phy.reg[9] == 0x200
-                       && phy.negotiated && !phy.advert_new;
+      const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x20008] == 0x018f && phy.mmd[0x7003c] == 0
+                       && phy.reg[4] == 1 && phy.reg[9] == 0x200 && phy.negotiated && !phy.advert_new;
       k2 = set && t.starts == 1;
       phy.reset = true; phy.drives = false; stopped = ns; resets_left--;
     }
@@ -211,6 +211,8 @@ def self_test(work: Path) -> bool:
         ("K2", "the PHY's bit taken after the rising edge of MDC", {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}, HARNESS),
         ("K2", "10 and 100 Mb/s still advertised",
          {"SETTINGS": [pair for pair in milan_ksz9031_starter.SETTINGS if pair[0] != 4]}, HARNESS),
+        ("K2", "the transmit clock pad left without its shift",
+         {"SETTINGS": [pair for pair in milan_ksz9031_starter.SETTINGS if pair[1] != 0x018F]}, HARNESS),
         ("K3", "a stopped clock seen late", {"STILL": 2**12}, HARNESS),
         ("K4", "a PHY that answers one bit early", {},
          replaced(HARNESS, "drives = !reset && bit >= 15", "drives = !reset && bit >= 14")),

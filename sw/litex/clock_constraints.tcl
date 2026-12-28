@@ -118,7 +118,12 @@ proc kl_boot_clock_constraints {boot_net clock_pad} {
 # One RGMII port to a KSZ9031RNX at 1000 Mb/s: a bit every 4 ns, from the PHY datasheet's RGMII timing table.
 # RECEIVE: the PHY sends each clock edge 1.2 ns after its data, give or take 0.5 ns. So a bit is valid from
 # 0.7 ns before its edge to 2.3 ns after it.
-# TRANSMIT: at the PHY the clock edge must come 1.0 to 2.6 ns after its data: 1.0 ns of setup, 1.4 ns of hold.
+# TRANSMIT: in the PHY the clock edge must come 1.0 to 2.6 ns after its data. The clock starter makes the PHY take its
+# clock 0.18 ns early, so at the pins it is 1.18 to 2.78 ns: 1.18 ns of setup, 1.22 ns of hold.
+# One 250 MHz clock drives all pads: the data at its rising edges, the clock pin at its falling ones (#1237).
+# The pin's clock is written as the rising edges 2 ns later. Named by the falling edges themselves (-edges {2 4 6}),
+# Vivado 2026.1 finds no path through the ODDR and counts no delay for the pin. The uncertainty is what a falling edge
+# may be off: the PLL's duty cycle precision with its global buffer (DS181, 7 series: 0.20 ns).
 proc kl_rgmii_constraints {index} {
     set rx [get_clocks -of_objects [get_ports eth_clocks${index}_rx]]
     set in [get_ports [list eth${index}_rx_ctl eth${index}_rx_data[*]]]
@@ -136,12 +141,14 @@ proc kl_rgmii_constraints {index} {
     set forward [get_cells -of_objects [get_nets -of_objects \
         [get_pins -of_objects $buffer -filter {DIRECTION == IN}]] -filter {REF_NAME == ODDR}]
     if {[llength $forward] != 1} {error "CONSTRAINTS: no clock forwarding cell on $pin"}
-    create_generated_clock -name rgmii${index}_txc -divide_by 1 -source [get_pins $forward/C] $pin
+    create_generated_clock -name rgmii${index}_txc -edges {1 3 5} -edge_shift {2.0 2.0 2.0} \
+        -source [get_pins $forward/C] $pin
     set txc [get_clocks rgmii${index}_txc]
-    set_output_delay -clock $txc -max 1.000 $out
-    set_output_delay -clock $txc -min -1.400 $out
-    set_output_delay -clock $txc -max 1.000 -clock_fall -add_delay $out
-    set_output_delay -clock $txc -min -1.400 -clock_fall -add_delay $out
+    set_clock_uncertainty 0.200 $txc
+    set_output_delay -clock $txc -max 1.180 $out
+    set_output_delay -clock $txc -min -1.220 $out
+    set_output_delay -clock $txc -max 1.180 -clock_fall -add_delay $out
+    set_output_delay -clock $txc -min -1.220 -clock_fall -add_delay $out
     puts "CONSTRAINTS: RGMII port $index receive=$rx transmit=$txc"
 }
 

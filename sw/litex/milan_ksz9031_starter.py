@@ -36,6 +36,7 @@ def _mmd(device: int, register: int, value: int) -> list[tuple[int, int]]:
 #: (register, value), in order. 2.0 is its value after reset, 0x0009, with the 125 MHz output on.
 SETTINGS = [
     *_mmd(2, 0x00, 0x000B),   # CLK125_NDO on
+    *_mmd(2, 0x08, 12 << 5 | 15),  # transmit clock pad 3 steps of 0.06 ns early; 15, the receive clock's, is no shift
     *_mmd(7, 0x3C, 0x0000),   # no Energy-Efficient Ethernet: its wake time would spoil the gPTP timestamps
     (4, 0x0001),              # advertise neither 10 nor 100 Mb/s: the RGMII port runs at 1000 Mb/s only
     (9, 0x0200),              # advertise 1000 Mb/s full duplex

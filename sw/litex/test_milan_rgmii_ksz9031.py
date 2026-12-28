@@ -27,7 +27,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from migen import Module, Signal
+from migen import Cat, Module, Signal
 
 from milan_rgmii_ksz9031 import IDELAY_TAPS, MilanPHYRGMII
 from platforms.zynq7020_test_board import Platform
@@ -47,6 +47,9 @@ module IDELAYE2 #(parameter IDELAY_TYPE = "", parameter integer IDELAY_VALUE = 0
   (input C, input LD, input CE, input LDPIPEEN, input INC, input IDATAIN, output DATAOUT);
   assign DATAOUT = IDATAIN;
   initial $display("TAP %0d", IDELAY_VALUE);
+endmodule
+module FDRE (input C, input CE, input R, input D, output reg Q);
+  always @(posedge C) if (R) Q <= 0; else if (CE) Q <= D;
 endmodule
 module ODDR #(parameter DDR_CLK_EDGE = "") (input C, input CE, input S, input R, input D1, input D2, output Q);
   reg a = 0, b = 0;
@@ -88,8 +91,8 @@ int main() {
   for (int ns = 0; ns < int(line.size()) * 8 + 200; ns++) {
     if (ns == 80) t.reset = 0;
     int phase = ns % 8;
-    // The fabric's clocks: tx_clk at 0, tx_clk90 at 2.
-    t.tx_clk = phase < 4; t.tx_clk90 = phase >= 2 && phase < 6;
+    // The fabric's clocks: tx_clk at 0, tx_clk_io at 0 and 4.
+    t.tx_clk = phase < 4; t.tx_clk_io = phase % 4 < 2;
     // The PHY's receive side: data at 0 and 4, its clock 1 ns later.
     size_t slot = ns / 8;
     int octet = slot < line.size() ? line[slot] : -1;
@@ -131,7 +134,7 @@ class Port(Module):
 
     def __init__(self, platform: Platform, rx_tap: int) -> None:
         self.tx_clk = Signal()
-        self.tx_clk90 = Signal()
+        self.tx_clk_io = Signal()
         self.reset = Signal()
         self.sink_valid = Signal()
         self.sink_data = Signal(8)
@@ -139,7 +142,7 @@ class Port(Module):
         self.source_last = Signal()
         self.source_data = Signal(8)
         self.submodules.phy = phy = MilanPHYRGMII(platform.request("eth_clocks", 0), platform.request("eth", 0),
-                                                  (self.tx_clk, self.tx_clk90), self.reset, rx_tap)
+                                                  (self.tx_clk, self.tx_clk_io), self.reset, rx_tap)
         self.comb += [
             phy.sink.valid.eq(self.sink_valid), phy.sink.data.eq(self.sink_data),
             self.source_valid.eq(phy.source.valid), self.source_last.eq(phy.source.last),
@@ -148,26 +151,29 @@ class Port(Module):
 
     def ios(self) -> set[Signal]:
         """The plain signals, for the generated module's port list."""
-        return {self.tx_clk, self.tx_clk90, self.reset, self.sink_valid,
+        return {self.tx_clk, self.tx_clk_io, self.reset, self.sink_valid,
                 self.sink_data, self.source_valid, self.source_last, self.source_data}
 
 
 #: The generated module's pad names, as the harness calls them.
 WRAPPER = """
-module port (input tx_clk, input tx_clk90, input reset, input sink_valid, input [7:0] sink_data, output source_valid,
+module port (input tx_clk, input tx_clk_io, input reset, input sink_valid, input [7:0] sink_data, output source_valid,
   output source_last, output [7:0] source_data, input rx_clk, input rx_ctl, input [3:0] rx_data, output tx_pin,
   output tx_ctl, output [3:0] tx_data);
-  dut u (.tx_clk, .tx_clk90, .reset, .sink_valid, .sink_data, .source_valid,
+  dut u (.tx_clk, .tx_clk_io, .reset, .sink_valid, .sink_data, .source_valid,
     .source_last, .source_data, .eth_clocks0_rx(rx_clk), .eth_clocks0_tx(tx_pin), .eth0_rx_ctl(rx_ctl),
     .eth0_rx_data(rx_data), .eth0_tx_ctl(tx_ctl), .eth0_tx_data(tx_data));
 endmodule
 """
 
 
-def generate(rx_tap: int) -> str:
-    """The port's Verilog for the board's platform."""
+def generate(rx_tap: int, swap_nibbles: bool = False) -> str:
+    """The port's Verilog for the board's platform; `swap_nibbles` is a planted defect."""
     platform = Platform()
     port = Port(platform, rx_tap)
+    if swap_nibbles:
+        data = port.phy.sink.data
+        port.comb += data.eq(Cat(port.sink_data[4:], port.sink_data[:4]))
     pads = platform.constraint_manager.get_io_signals()
     return str(platform.get_verilog(port, ios=port.ios() | pads, name="dut"))
 
@@ -209,9 +215,8 @@ def self_test(work: Path) -> bool:
     """Plant one defect per check; each must fail its own check and no other."""
     good = generate(RX_TAP)
     plants = (
-        ("T1", "transmit nibbles swapped", good, replaced(CELLS, "assign Q = C ? a : b;", "assign Q = C ? b : a;")),
-        ("T2", "clock pin made from the data's clock", replaced(good, "assign eth_tx90_clk = tx_clk90;",
-                                                                "assign eth_tx90_clk = tx_clk;"), CELLS),
+        ("T1", "transmit nibbles swapped", generate(RX_TAP, swap_nibbles=True), CELLS),
+        ("T2", "clock pin moves with the data", good, replaced(CELLS, "assign Q = C ? a : b;", "assign Q = b;")),
         ("R1", "receive nibbles swapped", good, replaced(CELLS, "Q1 <= r; Q2 <= f;", "Q1 <= f; Q2 <= r;")),
         ("C1", "another input delay step", generate(RX_TAP + 1), CELLS),
     )

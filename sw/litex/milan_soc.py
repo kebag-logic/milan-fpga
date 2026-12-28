@@ -548,12 +548,12 @@ class _CRG(LiteXModule):
 
         if board == "zynq7020_test_board" and with_eth:
             # the RGMII transmit clocks: the PHY's receive clock makes none here
-            from milan_rgmii_ksz9031 import TX_CLOCK_PHASE
-            self.cd_rgmii_tx   = ClockDomain(reset_less=True)
-            self.cd_rgmii_tx90 = ClockDomain(reset_less=True)
-            pll.create_clkout(self.cd_rgmii_tx,   125e6, margin=0, with_reset=False)
+            from milan_rgmii_ksz9031 import TX_IO_HZ
+            self.cd_rgmii_tx    = ClockDomain(reset_less=True)
+            self.cd_rgmii_tx_io = ClockDomain(reset_less=True)
+            pll.create_clkout(self.cd_rgmii_tx,    125e6, margin=0, with_reset=False)
             self.rgmii_tx_pll_clk = pll.clkouts[pll.nclkouts - 1].clk
-            pll.create_clkout(self.cd_rgmii_tx90, 125e6, phase=TX_CLOCK_PHASE, margin=0, with_reset=False)
+            pll.create_clkout(self.cd_rgmii_tx_io, TX_IO_HZ, margin=0, with_reset=False)
 
 
 # Milan NIC ----------------------------------------------------------------------------------------
@@ -1859,7 +1859,7 @@ class MilanMAC(LiteXModule):
             self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
                                        ext_reset=self.eth_rst | self.mode_rst)
         elif phy_model == "rgmii":
-            # `rgmii` is (transmit clock, the same TX_CLOCK_PHASE later, receive delay step)
+            # `rgmii` is (transmit clock, the transmit pads' clock at TX_IO_HZ, receive delay step)
             from milan_rgmii_ksz9031 import MilanPHYRGMII
             *tx_clocks, rx_tap = rgmii
             self.phy = MilanPHYRGMII(clk_pads, pads, tuple(tx_clocks), self.eth_rst, rx_tap)

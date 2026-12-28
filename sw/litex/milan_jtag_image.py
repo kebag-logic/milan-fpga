@@ -49,7 +49,7 @@ class MilanJTAGImage(SoCMini):
         self.bus.add_master("jtag", self.bridge.bus)
 
         self.mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd="milan", phy_index=port, phy_model="rgmii",
-                            rgmii=(self.crg.cd_rgmii_tx.clk, self.crg.cd_rgmii_tx90.clk, RX_TAP[port]))
+                            rgmii=(self.crg.cd_rgmii_tx.clk, self.crg.cd_rgmii_tx_io.clk, RX_TAP[port]))
         add_rgmii_constraints(platform, self.crg, port)
         add_servo_reset_constraints(platform, self.crg)
 
