@@ -145,7 +145,7 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 | `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | over 200, 158, over 100 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
-A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: the same 80 control signals are written out, one by one, on five module faces and in the SoC builder. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
+A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: the control face is written out, signal by signal, on five module faces and in the SoC builder. It is 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
 
 ### 3.2 What the three tools accept
 
@@ -178,7 +178,7 @@ Vivado names a struct pin `ans_o[data][0]`, so a struct must never be a pin of t
 | Media clock, time stamps | `media_tick_p` with a 16-bit phase (`milan_datapath.sv:533-536`); `ptp_now_w`, 64 bits (`:1522`) | `axis_clk`; `gtx_clk`, which is `axis_clk` (`:2230`) | no type: two signals, one signal |
 | gPTP transmit record | 8 ports (`:330-337`) | `axis_clk` | struct `gptp_txrec_t`, later (step F5) |
 | Control registers | AXI4-Lite, 17 ports | `axis_clk` | no change; `milan_csr` waits (section 5) |
-| Mailbox, control face | 80 ports, five times | `sys` on the mailbox side, `axis_clk` on the datapath side | **structs, generated** (below) |
+| Mailbox, control face | 80 ports at the datapath, on five faces in all | `sys` on the mailbox side, `axis_clk` on the datapath side | **structs, generated** (below) |
 | Memory | three ports of the hardware processor | `axis_clk` | deleted, not cleaned |
 
 The types are written by the mailbox generator into the package it already writes (`F:hdl/milan/mailbox/KL_mbx_pkg.sv`). The contract stays the only source of the register fields, their widths and their bit positions. One table of the generator, `TYPES`, gives each one its name in a type and its place in the transfer. The two clock sides do **not** share request and answer types, because they speak two protocols.
@@ -266,7 +266,7 @@ flowchart LR
 | S5c, M1 | 0 bytes: every image identical | a byte comparison of every image before and after |
 
 **How the cells of F1 to F3 are counted.** (1) Before mapping, all cells are equal by type and width. (2) After mapping, the flip-flops are equal by type. (3) The logic between them is judged by the equivalence run and by the clock and edge of each state element, not by a count.
-The first limit was "0 cells, by cell type" after mapping. It was changed after F1's first number was seen, because that count is not a fixed number for one and the same logic. The parent of F1 alone gives 10,232 to 10,237 cells in nine runs that differ only in the tool's internal numbering: 0 to 34 unused gates were added, which the tool removes again. In the plain run the parent gives 10,233 and F1 10,237.
+The first limit was "0 cells, by cell type" after mapping. It was changed after F1's first number was seen, because that count is not a fixed number for one and the same logic. The parent of F1 alone gives 10,232 to 10,237 cells in nine runs. These differ only in 0 to 34 unused gates, which were added to the file and which the tool removes again. In the plain run the parent gives 10,233 and F1 10,237.
 
 One limit, one verdict: a step over its limit is reworked, not explained. S0 is the one to watch: main's changes add code to all three cores and one 64-bit field to each MAAP instance (`S:include/maap.h:51`). Its size is not measured yet, and the ledger's size keys are measured with the granules (`plat_ledger.py:149-160`).
 
