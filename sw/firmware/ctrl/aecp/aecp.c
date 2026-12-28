@@ -701,8 +701,8 @@ void aecp_tx_complete(struct aecp *a, uint32_t cookie, uint32_t departure_ms)
 		if (e->cookie == cookie) {
 			*link = e->awaited_next;
 			e->awaiting_output = false;
-			// a full second (Milan v1.2 Table 5.22): departure_ms leaves out the part of a millisecond before the frame
-			// left, up to one (#1234)
+			// a full second (Milan v1.2 Table 5.22) at the mailbox output: departure_ms leaves out the part of a
+			// millisecond before the frame left, up to one (#1234)
 			e->counter_at = departure_ms + 1001u;
 			break;
 		}

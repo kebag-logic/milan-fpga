@@ -77,6 +77,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Milan allows one per second and descriptor.
 - The clock counts whole milliseconds.
 - The wait is now 1001 of them.
+- This holds at the mailbox output.
+- The cable is not proven (#1252).
 
 ## Unreleased - counters notices after 25 days
 

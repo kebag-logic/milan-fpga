@@ -4632,6 +4632,34 @@ TEST_F(Mailbox, OutputTailStartsCounterSpacingAfterAStall)
     EXPECT_EQ(adapter.completion_count,0u);
 }
 
+// #1234: a frame can leave between any two of the firmware's reads. The clock reads one more millisecond by then.
+TEST_F(Mailbox, CounterSpacingHoldsWhereverBetweenTwoReadsTheFrameLeaves)
+{
+    struct Leave { mbx_model *fabric; unsigned reads; } leave{&fabric,0};
+    auto after_read=[](void *ctx,bool write,uint32_t,uint32_t){
+        auto &l=*static_cast<Leave*>(ctx);
+        if(write||l.reads==0||--l.reads!=0)return;
+        mbx_model_advance_ms(l.fabric,1);mbx_model_tx_pause(l.fabric,false);
+    };
+    unsigned within=0;
+    for(unsigned read=1;read<=100;++read){
+        mbx_model_advance_ms(&fabric,2000);receive(36); // each time, or the controller is probed after 30 s
+        mbx_model_tx_pause(&fabric,true);
+        const uint32_t before=fabric.tx_sent;aecp_changed(&adapter.core,5,0,8);service();
+        ASSERT_EQ(fabric.tx_sent,before);
+        leave.reads=read;mbx_host_trace(after_read,&leave);service();mbx_host_trace(nullptr,nullptr);
+        within+=leave.reads==0;
+        if(leave.reads!=0)mbx_model_tx_pause(&fabric,false);
+        ASSERT_EQ(fabric.tx_sent,before+1);
+        const uint32_t left=mbx_model_tx_frame(&fabric,before)->now_ms;
+        aecp_changed(&adapter.core,5,0,8);service();
+        for(unsigned n=0;n<1100&&fabric.tx_sent==before+1;++n){mbx_model_advance_ms(&fabric,1);service();}
+        ASSERT_EQ(fabric.tx_sent,before+2);
+        EXPECT_GE(mbx_model_tx_frame(&fabric,before+1)->now_ms-left,1001u)<<"the frame before left after read "<<read;
+    }
+    EXPECT_GT(within,20u)<<"the frame left between two reads of the service passes";
+}
+
 TEST_F(Mailbox, TimerIdentityAndAttachRefusals)
 {
     receive(1,Bytes(16));uint16_t tag=adapter.tag;

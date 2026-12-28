@@ -267,7 +267,7 @@ struct aecp_registration {
 // One event row per descriptor. Counter eligibility is shared by every
 // recipient of that descriptor's snapshot.
 struct aecp_event {
-	uint32_t counter_at; // the end of its last counters notice's second, 0 before the first
+	uint32_t counter_at; // the end of its last counters notice's 1001 ms wait, 0 before the first
 	uint32_t cookie;
 	uint32_t retry_at;
 	uint8_t pending;
