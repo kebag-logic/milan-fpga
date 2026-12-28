@@ -30,14 +30,17 @@ The proofs are grouped by WHAT EACH GROUP PLANTS:
   _prove_rtl_regressions       the RTL taking the shape back into its own hands
   _prove_config_defects        a config that re-declares or under-declares
 
-Each one runs against the REAL tree, restores what it touched in a `finally`,
-and requires expect_fail() to see a rejection that NAMES the arm's own
+`--self-test` runs the whole gate on a copy of the tracked files, because a
+gate beside it in the same checkout would read the plants (#1282). Each proof
+restores what it touched in the copy in a `finally`, for the proof after it, and
+requires expect_fail() to see a rejection that NAMES the arm's own
 subject - a mutation caught by an unrelated check is not evidence.
 """
 
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -762,6 +765,32 @@ def _prove_unit_counts(builder: ModuleType, cfg_path: Path) -> None:
             expect_fail(f"hop {hop} {parameter}/{other} swapped",
                         lambda: gate.check_unit_bindings(*args),
                         (f".{parameter} derives", f".{other} derives"))
+
+
+def copy_tracked_files(tree: Path) -> None:
+    """The checkout's tracked files as they are on disk, in a repository of
+    their own whose index names the same files. A submodule is a link: no proof
+    writes into one."""
+    subprocess.run(["git", "init", "-q", str(tree)], check=True)
+    index = subprocess.run(["git", "rev-parse", "--git-path", "index"], cwd=gate.ROOT, check=True,
+                           capture_output=True, text=True).stdout.strip()
+    shutil.copyfile(gate.ROOT / index, tree / ".git/index")
+    for name in gate.tracked_files():
+        source, copy = gate.ROOT / name, tree / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            copy.symlink_to(source)
+        elif source.exists():
+            shutil.copy2(source, copy)
+
+
+def run_on_a_copy() -> int:
+    """The exit status of the gate and its self-test on a copy of the tree."""
+    with tempfile.TemporaryDirectory() as folder:
+        tree = Path(folder) / "tree"
+        copy_tracked_files(tree)
+        copy_of_gate = str(tree / "scripts/check_entity_shape.py")
+        return subprocess.run([sys.executable, copy_of_gate, "--self-test", "--in-place"], check=False).returncode
 
 
 def self_test() -> None:

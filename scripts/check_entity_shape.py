@@ -861,11 +861,18 @@ def main() -> int:
     """The gate's exit status: 0 when every arm agreed, 1 on any drift."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--self-test", action="store_true",
-                    help="additionally prove that disagreeing shapes FAIL")
+                    help="additionally prove that disagreeing shapes FAIL, on "
+                         "a copy of the tracked files")
+    ap.add_argument("--in-place", action="store_true",
+                    help="with --self-test: write the planted defects into "
+                         "this tree. The self-test calls its copy so")
     ap.add_argument("--built-config", default=None,
                     help="pre-build check: the tracked entity definition must "
                          "be THIS config's (sweep.sh / build.sh call this)")
     args = ap.parse_args()
+    if args.self_test and not args.in_place:
+        import entity_shape_selftest
+        return entity_shape_selftest.run_on_a_copy()
     if args.built_config:
         check_built_config(load_builder(), args.built_config)
     else:
