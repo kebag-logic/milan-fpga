@@ -14,14 +14,14 @@
  * Clock    MCLK, SCLK and LRCK are clk_audio_i divided by 2, 8 and 512. Do not make them with a fractional
  *          accumulator: its edges move by a period of clk_i, and the DAC turned that into strong distortion
  *          at every level (THD+N -4.5 dB).
- * Fill     The main FIFO starts to give pairs when it holds SETPOINT_P of them. cdc_pair_fifo then takes all it has
- *          room for, 16 when it is empty: with a target of 16 or less the main FIFO runs empty at once. The delay is
- *          the fill of both FIFOs. It moves with the difference of the two clocks, and only these three correct it:
+ * Fill     The main FIFO starts to give pairs when it holds SETPOINT_P of them. cdc_pair_fifo then takes four and
+ *          stays full while it plays. The delay is the fill of both FIFOs, and the target counts both (#1245). It moves
+ *          with the difference of the two clocks, and only these three correct it:
  *            empty        the main FIFO fills up to the target again before it gives the next pair. When cdc_pair_fifo
  *                         is empty too, the DAC gets the last pair again and again, one underrun for each frame.
  *            full         the queue in front of it fills too, then new pairs are lost, an overrun
- *            recenter_p_i the main FIFO is set to the target at once, but not while it fills up. The pairs in
- *                         cdc_pair_fifo come on top, so the delay is longer than after the start
+ *            recenter_p_i when the fill is off the target, the main FIFO is emptied and fills up to it again. The
+ *                         delay is then the same as after the start
  */
 
 `default_nettype none
@@ -30,7 +30,7 @@ module KL_i2s_playback #(
   parameter int MCLK_DIV_LOG2 = 2,      //! not used; keeps the interface as it was
   parameter int CLK_FREQ_HZ   = 50_000_000, //! frequency of clk_i, Hz; gives the millisecond of converged_o
   parameter int FIFO_LOG2     = 9,      //! the main FIFO holds 2^FIFO_LOG2 pairs
-  parameter int SETPOINT_P    = 0       //! target fill of the main FIFO, pairs, below its size; 0: half of it
+  parameter int SETPOINT_P    = 0       //! target fill of both FIFOs, pairs, below 2^FIFO_LOG2; 0: half of that
 )(
   input  wire         clk_i,            //! clock of the audio stream, the FIFO and the status
   input  wire         rst_n,            //! synchronous reset, active low, in clk_i
@@ -63,9 +63,9 @@ module KL_i2s_playback #(
   output logic [15:0] underruns_o,       //! audio frames without a new pair; stops at 0xFFFF
   output logic [15:0] overruns_o,        //! clocks in which a pair was lost; stops at 0xFFFF
   output logic signed [15:0] trim_o,     //! always 0; the register stays
-  //! pulse: set the main FIFO to the target, for a step of the PHC. It is heard once; the slow way back takes minutes
+  //! pulse: a new grandmaster. Off the target, playback starts again with the target's delay: one gap. On it, no change
   input  wire         recenter_p_i,
-  output logic [15:0] fill_o,            //! pairs in the main FIFO; those in cdc_pair_fifo are not in it
+  output logic [15:0] fill_o,            //! pairs that wait to be played, in both FIFOs
   output logic        media_reset_p_o,   //! pulse: an overrun, a recentre, or the main FIFO ran empty
   output logic        converged_o,       //! fill_o was near the target for 100 ms; 0 again when far off (RESET_BAND_C)
   //! the 32 bits that went out in the last left half, to check the serial line without a scope. The sample is
@@ -127,7 +127,14 @@ module KL_i2s_playback #(
   localparam logic [FIFO_LOG2:0] RESET_LO_C =
       (SETPOINT_C > RESET_BAND_C) ? (SETPOINT_C - RESET_BAND_C) : '0;
   localparam logic [FIFO_LOG2:0] PREFILL_LVL_C = SETPOINT_C;
-  assign fill_o = 16'(fill_w);
+  //! size of cdc_pair_fifo. It is full while it plays, so that many of the target's pairs always wait there. A size
+  //! near the target would take them all, and the main FIFO would run empty in a healthy stream (#1245)
+  localparam int CDC_LOG2_C = 2;
+  logic prefill_r;   //! nothing leaves the main FIFO until it holds the target: one gap, not one at every sample
+  wire  [FIFO_LOG2:0] held_w = prefill_r ? fill_w : fill_w + (FIFO_LOG2+1)'(1 << CDC_LOG2_C);
+  assign fill_o = 16'(held_w);
+  //! one pair to either side: in each frame a pair comes and one leaves, at different moments
+  wire on_target_w = (held_w + (FIFO_LOG2+1)'(1) >= SETPOINT_C) && (held_w <= SETPOINT_C + (FIFO_LOG2+1)'(1));
 
   //! write side of cdc_pair_fifo
   logic        cdc_wen_r;
@@ -170,8 +177,6 @@ module KL_i2s_playback #(
   wire        wB_ok_w     = pushB_w && (stg_space_w >= (pushA_w ? 3'd2 : 3'd1));
   wire [1:0]  stg_wr_n_w  = {1'b0, wA_ok_w} + {1'b0, wB_ok_w};
   wire        stg_drop_w  = (pushA_w && !wA_ok_w) || (pushB_w && !wB_ok_w);
-
-  logic prefill_r;   //! nothing leaves the main FIFO until it holds the target: one gap, not one at every sample
 
   always_ff @(posedge clk_i) begin : producer_side
     if (!rst_n) begin
@@ -228,23 +233,26 @@ module KL_i2s_playback #(
       // Once a millisecond. Between the two limits neither the count nor converged_o changes.
       ms_div_r <= (ms_div_r == MS_DIV_C - 1) ? '0 : ms_div_r + 1'b1;
       if (ms_div_r == MS_DIV_C - 1) begin
-        if (fill_w > CONV_LO_C &&
-            fill_w < SETPOINT_C + CONV_BAND_C) begin
+        if (held_w > CONV_LO_C &&
+            held_w < SETPOINT_C + CONV_BAND_C) begin
           if (conv_ms_r != 7'd100) conv_ms_r <= conv_ms_r + 7'd1;
           else                     converged_o <= 1'b1;
         end
-        else if ((RESET_LO_C != 0 && fill_w < RESET_LO_C) ||
-                 fill_w > SETPOINT_C + RESET_BAND_C) begin
+        else if ((RESET_LO_C != 0 && held_w < RESET_LO_C) ||
+                 held_w > SETPOINT_C + RESET_BAND_C) begin
           conv_ms_r   <= '0;
           converged_o <= 1'b0;
         end
       end
 
-      // This must stay last: its rptr_r wins over the step of the read above. In a prefill there is nothing to correct.
-      // A pair written in this clock comes on top of the target. converged_o waits for the next tick; a tick in this
-      // clock still sees the old fill, and can clear it.
-      if (recenter_p_i && !prefill_r && was_filled_r) begin
-        rptr_r          <= wptr_r - SETPOINT_C;
+      // This must stay last: its rptr_r wins over the step of the read above. On the target there is nothing to
+      // correct, and in a prefill neither. Otherwise the waiting pairs go and the prefill starts again, a gap of the
+      // target's length. converged_o waits for the next tick; a tick in this clock still sees the old fill, and can
+      // clear it.
+      if (recenter_p_i && !prefill_r && was_filled_r && !on_target_w) begin
+        rptr_r          <= wptr_r;
+        prefill_r       <= 1'b1;
+        was_filled_r    <= 1'b0;
         media_reset_p_o <= 1'b1;
         conv_ms_r       <= '0;
       end
@@ -257,7 +265,7 @@ module KL_i2s_playback #(
   wire [47:0] rd_pair_w;
   logic       rd_en_r;
 
-  cdc_pair_fifo #(.WIDTH(48), .LOG2D(4)) u_cdc (
+  cdc_pair_fifo #(.WIDTH(48), .LOG2D(CDC_LOG2_C)) u_cdc (
     .wclk_i  (clk_i),
     .wrst_n  (rst_n),
     .wen_i   (cdc_wen_r),

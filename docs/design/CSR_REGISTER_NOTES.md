@@ -597,7 +597,7 @@ I2S playback drift rails: `[31:16]` underruns (frames that repeat the last pair)
 
 ### I2SPB_TRIM (offset 0x6E0)
 
-media-clock recovery servo: `[31:16]` signed NCO trim (LSB ≈ 15.3 ppm; fill-level servo steers playback rate to the talker), `[15:0]` FIFO fill (pairs). Rail events count MEDIA_RESET
+media-clock recovery servo: `[31:16]` signed NCO trim (LSB ≈ 15.3 ppm; fill-level servo steers playback rate to the talker), `[15:0]` FIFO fill (pairs; since #1245 with those behind the clock crossing, so a healthy stream reads its target, 16). Rail events count MEDIA_RESET
 
 ## 0x700  -  RX destination-MAC TCAM filter  (REQ-MAC-02)
 

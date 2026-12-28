@@ -2133,7 +2133,7 @@ RTL name: `A_I2SPB_TRIM`.
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
 | 31:16 | `NCO_TRIM` | R | X | Signed NCO trim, LSB about 15.3 ppm. |
-| 15:0 | `FIFO_FILL` | R | X | FIFO fill, in pairs. |
+| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy stream reads 15 to 17. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_trim-offset-0x6e0).
 
