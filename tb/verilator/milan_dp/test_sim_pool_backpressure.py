@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """F1: cancellation must finish while the stdout consumer stays blocked.
 
-Run directly and through the unchanged actual Makefile, with inert build and
-prerequisite executables. These are host orchestration controls, not RTL checks.
+Run directly and through the actual Makefile's run recipe, its sub-make lines
+inert (MAKE=true) and its prerequisites taken as made, so nothing is built.
+These are host orchestration controls, not RTL checks.
 Hold both legs until their pidfds are owned; release the first and saturate
 stdout. Large binary copies and a small final flush are separate cases.
 Only after runner exit and owned-process reaping may the reader drain.
 The two-second pidfd observation bounds cancellation, not simulation behavior.
-An outer command guard handles broken fixture setup as UNKNOWN, never PASS.
+The CI step bounds the run: a control that never ends fails by name (#720).
 --output preserves every fixture, capture and result in a new directory.
 """
 
@@ -18,6 +19,7 @@ import array
 import contextlib
 import ctypes
 import fcntl
+import functools
 import json
 import os
 import select
@@ -29,7 +31,11 @@ import termios
 from dataclasses import dataclass
 from pathlib import Path
 
-from test_sim_pool import HERE, LEGACY_LEGS, Scenario, clean_env, transcript
+from test_sim_pool import HERE, LEGACY_LEGS, Ended, Scenario, clean_env, end_on_sigterm, transcript
+
+#: The recipe's sub-makes run the prefix suites and build every ordinary leg, which no control here
+#: judges: with this they are no-ops, and the runner's and render_mutants.py's lines run unchanged.
+INERT_SUB_MAKE = "MAKE=true"
 
 
 
@@ -62,6 +68,18 @@ def queued(fd: int) -> int:
     return count[0]
 
 
+@functools.cache
+def run_prerequisites() -> tuple[str, ...]:
+    """The run target's prerequisites, from the actual Makefile's database, not a second list kept here. A
+    target-specific assignment is a row of its own there (`:=`), not the prerequisite list."""
+    database = subprocess.run(["make", "-np", "-C", str(HERE), "run", INERT_SUB_MAKE],
+                              env=clean_env(), capture_output=True, text=True, check=True)
+    prerequisites = next(line.split()[1:] for line in database.stdout.splitlines()
+                         if line.startswith("run:") and ":=" not in line)
+    assert "gmstep" not in prerequisites, f"run depends on the GM step leg: {prerequisites}"
+    return tuple(prerequisites)
+
+
 def prepare(case: Scenario, recipe: bool, body: str) -> tuple[list[str], list]:
     """Use the original two held fixtures at the recipe's original paths."""
     commands = []
@@ -84,31 +102,16 @@ def prepare(case: Scenario, recipe: bool, body: str) -> tuple[list[str], list]:
     if not recipe:
         return [sys.executable, "sim_pool.py", "--jobs=2", *commands], selected
     (case.dir / "Makefile").write_bytes((HERE / "Makefile").read_bytes())
-    for path in ("compiler", "obj_gptp/Vmilan_dp_gptp", "obj_gptplat/Vmilan_dp_gptplat"):
-        exe = case.dir / path
-        exe.parent.mkdir(exist_ok=True)
-        exe.write_text("#!/bin/sh\nexit 0\n")
-        exe.chmod(0o755)
     (case.dir / "render_mutants.py").write_text(
         "from pathlib import Path\nPath('render-ran').touch()\n")
     # #621 moved the GM step leg's controls to ../milan_dp_gm_steps; this
     # stand-in shows a run recipe that runs them here again.
     (case.dir / "gmstep_mutants.py").write_text(
         "from pathlib import Path\nPath('gmstep-controls-ran').touch()\n")
-    argv = ["make", "-s", "--no-print-directory", "-f", "Makefile", "run",
-            f"CURDIR={HERE}", f"VERILATOR={case.dir}/compiler", "VERILATOR_JOBS=8"]
-    # Query expanded prerequisites from the actual recipe, rather than keep
-    # a second generated-input inventory. Both prerequisite legs execute.
-    # CRFLIC_BUILD also adds a target-specific .SHELLSTATUS assignment.
-    # That database row is a variable, not the run prerequisite list.
-    database = subprocess.run(["make", "-np", "-C", str(HERE), "run"],
-                              env=clean_env(), capture_output=True, text=True, check=True)
-    prerequisites = next(line.split()[1:] for line in database.stdout.splitlines()
-                         if line.startswith("run:") and ":=" not in line)
-    assert "gmstep" not in prerequisites, f"run depends on the GM step leg: {prerequisites}"
-    for name in prerequisites:
-        if name not in ("gptp", "gptp-lat"):
-            argv += ["-o", name]
+    # CURDIR points the Makefile's parse-time paths at the source tree.
+    argv = ["make", "-s", "--no-print-directory", "-f", "Makefile", "run", f"CURDIR={HERE}", INERT_SUB_MAKE]
+    for name in run_prerequisites():
+        argv += ["-o", name]
     return argv, selected
 
 
@@ -125,9 +128,7 @@ def check_delivery(case: Scenario, selected: list, body: str, prefix: bytes,
         expected = transcript(*[(banner, exe, body if index == 0 else f"L{index + 1} partial\n")
                                 for index, (banner, exe) in enumerate(selected)])
         assert disk == expected, "legacy binary transcript changed"
-        suffix = (b"---- #386 render law: the same leg against mutated setpoint stages and datapath ----\n"
-                  if recipe else b"")
-        assert output == prefix + expected + suffix, "pipe output lost/duplicated/reordered bytes"
+        assert output == prefix + expected, "pipe output lost/duplicated/reordered bytes"
         assert (case.dir / "render-ran").exists() == recipe
         assert not (case.dir / "gmstep-controls-ran").exists(), "run ran the GM step controls"
     else:
@@ -204,8 +205,8 @@ def exercise(root: Path, recipe: bool, flush: bool, sig: signal.Signals | None,
         # Save the PID before release; later appends can leave a partial line.
         runner_pid = next(entry["ppid"] for entry in case.events("start"))
         runner_fd = os.pidfd_open(runner_pid)
-        prefix = b"======================================================================\n" if recipe else b""
-        # Fill capacity after make's pre-run echo. A large nonblocking write
+        prefix = b""
+        # Fill capacity before releasing a leg. A large nonblocking write
         # can lack capacity even before FIONREAD reaches the nominal maximum.
         # Fully saturating first gives both implementations the same handshake.
         os.set_blocking(write_fd, False)
@@ -253,6 +254,7 @@ def exercise(root: Path, recipe: bool, flush: bool, sig: signal.Signals | None,
 def run(root: Path) -> int:
     """Exercise both wiring paths and both output boundaries independently."""
     assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
+    end_on_sigterm()
     failures = 0
     for recipe in (False, True):
         for flush in (False, True):
@@ -267,6 +269,8 @@ def run(root: Path) -> int:
                 except Exception as exc:
                     failures += 1
                     print(f"[FAIL] {name}: {type(exc).__name__}: {exc}", flush=True)
+                    if isinstance(exc, Ended):
+                        return 1
                 else:
                     print(f"[PASS] {name}", flush=True)
     print(f"28 backpressure controls: {28 - failures} PASS, {failures} FAIL")

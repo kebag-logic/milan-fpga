@@ -110,7 +110,7 @@
 // build. There is no "no source enabled" arm left to select.
 //
 // Frames are injected LITTLE-LANE (tdata[7:0] = first wire byte). That is the
-// silicon convention of the RX tap — KL_maap.sv:154 states it and tests the
+// silicon convention of the RX tap: KL_maap.sv (function lane) reads it so and tests the
 // EtherType at lanes 4/5. The vlan_frame() helper in milan_dp/sim_main.cpp
 // packs the OTHER way for the TX classifier path; copying it here would feed
 // the processor byte-swapped frames and every accept check would read a

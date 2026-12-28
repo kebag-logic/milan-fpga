@@ -75,14 +75,18 @@ TEST_F(Mailbox, StreamCounterGaps)
     std::map<Key,std::vector<uint32_t>> departures;
     uint32_t seen=fabric.tx_sent;
     const uint32_t origin=fabric.now_ms;
+    unsigned held_ms=0;
     ON_CALL(mock,Counters).WillByDefault([&](unsigned,uint16_t,uint16_t,aecp_counters*v){
         v->valid=0xf3f;for(unsigned n=0;n<32;++n)v->value[n]=fabric.now_ms;return true;
     });
     for(unsigned t=0;t<5000;++t){
         if(t%10==0)for(auto [type,index]:streams)aecp_changed(&adapter.core,type,index,8);
+        // the next notice comes due with the output paused, and leaves after two milliseconds in its ring
         if(t==2000)mbx_model_tx_pause(&fabric,true);
-        if(t==2002)mbx_model_tx_pause(&fabric,false);
+        if(held_ms==2)mbx_model_tx_pause(&fabric,false);
         service(100);
+        const auto&ring=fabric.ch[MBX_CH_AECP];
+        if(ring.tx_head!=ring.tx_tail)++held_ms;
         while(seen<fabric.tx_sent){
             auto*f=mbx_model_tx_frame(&fabric,seen++);ASSERT_NE(f,nullptr);
             if(get(f->bytes+36,2)!=0x8029)continue;
@@ -91,6 +95,7 @@ TEST_F(Mailbox, StreamCounterGaps)
         }
         mbx_model_advance_ms(&fabric,1);
     }
+    EXPECT_EQ(held_ms,2u)<<"[F5 STALL] a notice waits two milliseconds at the paused output";
     for(auto [type,index]:streams)for(uint64_t recipient:{CTLR,CTLR+1}){
         f5_check_counter_gaps(departures[{type,index,recipient}],type,index,unsigned(recipient-CTLR));
     }

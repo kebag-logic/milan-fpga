@@ -138,13 +138,17 @@ The [firmware gap check](../../tb/verilator/milan_dp/stream_counter_f5.py)
 extends the existing mailbox fixture using the unchanged AECP core and adapter.
 It generates both descriptor shapes and registers two recipients.
 All served Stream Input and Output counters change every ten milliseconds.
-A two-millisecond output stall tests completion-based scheduling.
+The output pauses at 2000 ms, and the notifications due at 2002 ms wait in the ring until it resumes at 2004 ms.
+The check requires a ring that is not empty for those two milliseconds: it tests completion-based scheduling.
+At 8x8 the ring holds 11 of the notifications; the others leave in the same millisecond, after the pause.
 
 Both shapes grade consecutive gaps from the first notification onward.
 They also bound the final wait and reject insufficient observations.
 Every millisecond measurement start through one second preserves both verdicts.
-The minimum gap is 1000 ms; the maximum is 1002 ms.
-The measured stall is 2 ms, with a one-millisecond service polling allowance.
+Every gap is 1001 ms, or 1003 ms over the stall.
+That is a full second at the mailbox output, after a stamp in whole milliseconds (#1234).
+The spacing on the cable is not proven (#1252).
+The measured wait in the ring is 2 ms, with a one-millisecond service polling allowance.
 This deterministic fixture retains its stricter 1003 ms ceiling.
 That also satisfies the fixed 1025 ms contract.
 This tests the observation-port and mailbox contract, not processor instruction timing.
