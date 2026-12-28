@@ -79,7 +79,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The PHY hold now waits for the saved-state writer.
 - With nothing owed it lasts 3,500 ms, as before.
 - At 12,000 ms the reload comes in any case.
-- The split keeps a change accepted after `nvm_alarm`.
+- The split keeps changes accepted after `nvm_alarm`.
+- Two of its largest saves fit in the wait.
 - The all-fabric build does not wait for a retry.
 - The mailbox contract is 2.5: `F_NVM.OWED`.
 

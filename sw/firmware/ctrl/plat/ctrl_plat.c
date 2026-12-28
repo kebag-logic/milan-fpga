@@ -512,18 +512,21 @@ enum ctrl_plat_stage ctrl_plat_boot(const struct ctrl_plat_env *env)
 	return reach(p, CTRL_PLAT_READY, CTRL_PLAT_READY_LINE);
 }
 
-// Once the loop has stopped for a REBOOT, the store alone, on its own
-// centisecond, and its F_NVM, which the drain and the PHY hold read. No frame
-// or event is taken, so nothing new is owed. OWED holds the reload while the
-// store has a write or a retry to come, or the flash is still busy: the reload
-// reads the flash (docs/design/REBOOT_RESET.md section 4; #871, #1210).
+// Once the loop has stopped for a REBOOT, the store alone: a step of a save in
+// flight in every pass, so two saves of the largest container end before the
+// hold's limit, and else one a centisecond. And its F_NVM, which the drain and
+// the PHY hold read. No frame or event is taken, so nothing new is owed. OWED
+// holds the reload while the store has a write or a retry to come, or the
+// flash is still busy: the reload reads the flash (docs/design/REBOOT_RESET.md
+// section 4; #871, #1210).
 static void quiet(struct ctrl_plat *p)
 {
 	const uint32_t now = mbx_now_ms();
 	if ((uint32_t)(now - p->quiet_ms) >= 10u) {
 		p->quiet_ms = now;
-		nvm_store_service();
+		nvm_store_tick();
 	}
+	(void)nvm_store_step(NULL, nvm_store_clock(NULL) + 2u * NVM_STEP_US);
 	uint32_t restore = 0;
 	uint32_t nvm = 0;
 	bool dirty = false;

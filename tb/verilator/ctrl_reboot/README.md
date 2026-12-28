@@ -12,7 +12,7 @@ The flash keeps its journal across the reset, as the configuration reload boots 
 - **[The SoC and the testbench](#the-soc-and-the-testbench)** -- The split boot simulation's SoC with two pad groups more, and the reset sequence the testbench stands for.
 - **[The runs](#the-runs)** -- The four scripts, from a blank flash to the boot after the reset and the replay after a cut.
 - **[What is graded](#what-is-graded)** -- Each grade, its acceptance item and its clause.
-- **[Plants and controls](#plants-and-controls)** -- The five planted images and the nine grader controls, each caught by its own finding's words.
+- **[Plants and controls](#plants-and-controls)** -- The five planted images and the ten grader controls, each caught by its own finding's words.
 - **[Results](#results)** -- The order, the bound, the journal, the restore and the advertisement, as measured.
 - **[Limits](#limits)** -- What the simulation does not model.
 
@@ -50,7 +50,7 @@ On the reset port's rise it runs `KL_reboot_ctrl`'s sequence ([`hdl/milan/KL_reb
 
 | Phase | Ends when | Here |
 |---|---|---|
-| DRAIN | F_NVM, as the firmware last committed it, says no live writer or nothing accepted outside a slot; else at 10,000 ms | also stopped at 1,000 ms; a write completes in about 400 ms |
+| DRAIN | F_NVM, as the firmware last committed it, says no live writer or nothing accepted outside a slot; else at 10,000 ms | also stopped at 1,000 ms; a write completes in about 100 ms |
 | EGRESS | on a tick once the mailbox has sent nothing since the previous tick; else at 5 ms | as the RTL |
 | HOLD | 3,500 ms after the PHY hold rises, or later when F_NVM.OWED is low; else at 12,000 ms | 50 ms for the 3,500 ms and 1,000 ms for the 12,000 ms, then the run ends at the reload and writes the journal |
 
@@ -76,7 +76,7 @@ The shape has one configuration and one AUDIO_UNIT rate, so those two are read a
 | NATIVE | | each run's exit status and its checker's tally, read as the sweep reads a suite log |
 | REFUSE | 5 | each refused REBOOT answered as IEEE 1722.1-2021 7.4.43 states (BAD_ARGUMENTS, NOT_SUPPORTED twice, NO_SUCH_DESCRIPTOR) at cdl 16, no notification, no reset, and GET_CONFIGURATION answered after them |
 | ORDER | 2, 3 | the REBOOT of ENTITY 0 answered SUCCESS; that response, its one notification (7.5.2) and ENTITY_DEPARTING (Milan v1.2 5.6.3.3) leaving the mailbox before the reset port fires, in that order; the port firing at all. As the processor (REQ-FWX-001): the window's BIND_RX reaching the mailbox between the SUCCESS and the port, and neither it nor the window's AEM command answered; no frame but ADP's leaving after ENTITY_DEPARTING, and none after the port; no frame given after the port taken |
-| JOURNAL | 4 | the REBOOT inside the write (after its erase, before its last page); the drain ended because the state was durable; F_NVM.OWED up in that write and low at the reload (#1210); after the reset every item reads back as before it; the cut's replay reads one whole snapshot, the saved one or the cut write's |
+| JOURNAL | 4 | the REBOOT inside the write (after its erase, before its last page); the drain ended because the state was durable; F_NVM.OWED up from that write's erase to its last page and low at the reload (#1210); after the reset every item reads back as before it; the cut's replay reads one whole snapshot, the saved one or the cut write's |
 | RESTORE | 1 | `check_release_state_restored` over the six settable items and the binding; the other two read back unchanged |
 | ADP | 1 | an ENTITY_AVAILABLE after the reset, and the REBOOT-to-advertisement time under 20,000 ms (valid_time 10, Milan v1.2 5.6.2) |
 | BOUND | | the measured cycles from the REBOOT command's last byte to the reset port, and on to the PHY hold |
@@ -102,7 +102,8 @@ Each grader control plants one edit into a clean run's log and must give a findi
 | `frame-after-the-departing` | an ACMP frame one cycle after the first ENTITY_DEPARTING | ORDER: a frame other than ADP's left the mailbox after ENTITY_DEPARTING |
 | `drain-at-its-cap` | the drain ended at its cap | JOURNAL: the drain ended cap |
 | `reload-in-the-write` | the reload with F_NVM.OWED up | JOURNAL: the reload came with F_NVM.OWED owed |
-| `need-never-said` | F_NVM.OWED cleared in every commit | JOURNAL: F_NVM.OWED was not up in the write |
+| `need-never-said` | F_NVM.OWED cleared in every commit | JOURNAL: F_NVM.OWED was not up all through the write |
+| `need-dropped-before-the-erase` | F_NVM.OWED cleared in the last commit before the erase, the earlier ones kept | JOURNAL: F_NVM.OWED was not up all through the write |
 | `no-advertisement` | the boot's ADP frames deleted | ADP: no ENTITY_AVAILABLE after the reset |
 | `name-reverted` | the entity name read back changed | RESTORE: the #396 grader says FAIL, `entity_names` |
 | `binding-lost` | the binding's talker zeroed | RESTORE: the #396 grader says FAIL, `stream_binding` |
@@ -110,18 +111,18 @@ Each grader control plants one edit into a clean run's log and must give a findi
 
 ## Results
 
-At the shipping shape, one interface, the split CPU and its bus at 100 MHz (since the merge of #894's tiers; round 2's figures, with the CPU at 50 MHz, are in the git history); simulated time throughout:
+At the shipping shape, one interface, the split CPU and its bus at 100 MHz; simulated time throughout:
 
 | Grade | Result |
 |---|---|
 | REFUSE | BAD_ARGUMENTS, NOT_SUPPORTED, NOT_SUPPORTED, NO_SUCH_DESCRIPTOR, each at cdl 16; no notification, no reset, GET_CONFIGURATION answered |
-| ORDER | from the REBOOT command's last byte: SUCCESS at 0.129 ms, its notification at 0.219 ms, ENTITY_DEPARTING at 0.528 ms, the reset port at 0.543 ms; the window's AEM command and BIND_RX reached the mailbox at 0.130 ms and 0.131 ms and neither was answered; no frame but ADP's after ENTITY_DEPARTING, none after the port, and nothing given after the port taken |
-| BOUND | this scenario's measurement, not a bound: 54,327 bus cycles, 54,327 CPU cycles, from the command to the port; then 851.040 ms to the PHY hold, the drain ended durable and the egress wait quiet. The firmware stage has no bound while a ring is held ([REBOOT_RESET.md section 8](../../../docs/design/REBOOT_RESET.md#8-the-split-placement)) |
+| ORDER | from the REBOOT command's last byte: SUCCESS at 0.142 ms, its notification at 0.250 ms, ENTITY_DEPARTING at 0.813 ms, the reset port at 0.881 ms; the window's AEM command and BIND_RX reached the mailbox at 0.142 ms and 0.143 ms and neither was answered; no frame but ADP's after ENTITY_DEPARTING, none after the port, and nothing given after the port taken |
+| BOUND | this scenario's measurement, not a bound: 88,130 bus cycles, 88,130 CPU cycles, from the command to the port; then 81.671 ms to the PHY hold, the drain ended durable and the egress wait quiet. The firmware stage has no bound while a ring is held ([REBOOT_RESET.md section 8](../../../docs/design/REBOOT_RESET.md#8-the-split-placement)) |
 | JOURNAL | the write's erase 62 bus cycles before the REBOOT arrived, its 14 page programs after it; the drain durable; every item back after the reset; the cut's replay reads the saved snapshot whole |
 | RESTORE | PASS over the stream format, the presentation time offset, the channel mappings, the clock source, the entity names, the object name and the binding; the configuration (0) and the rate (48,000) read the same and are not graded |
-| ADP | 851.665 ms to the PHY hold, 3,500 ms of hold and 3 ms to the IPROG word, then 92.325 ms from the reset to the first ENTITY_AVAILABLE (85.657 ms to ready), its startup draw from the clock sample at the enable since #970: 4,446.990 ms of 20,000 ms, 15,553.010 ms left for the configuration load |
+| ADP | 82.552 ms to the PHY hold, 3,500 ms of hold and 3 ms to the IPROG word, then 84.154 ms from the reset to the first ENTITY_AVAILABLE, its startup draw from the clock sample at the enable since #970: 3,669.706 ms of 20,000 ms, 16,330.294 ms left for the configuration load |
 
-The five plants and the seven controls are each caught by their own finding's words.
+The five plants and the ten controls are each caught by their own finding's words.
 
 ## Limits
 

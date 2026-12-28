@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """saved_state_mutants.py - planted defects in F_NVM as the datapath holds it (#1197).
 
-test_plat_boot.cpp B29 to B35 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
+test_plat_boot.cpp B29 to B37 hold the word to docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3: a held writer or an
 abandoned change that reads backed, an alarm a later save forgives, an open save that hides its change, a binding
 published a pass late, and a word one interface alone receives; and F_NVM.OWED to docs/design/REBOOT_RESET.md section 4:
-the reload of a REBOOT waits for a save, for its retry and for the flash, and for nothing that will not come.
+the reload of a REBOOT waits for its saves, which get their steps, for a retry and for the flash, and for nothing that
+will not come.
 plat_mutants.py adds this table to the platform's.
 """
 
@@ -49,4 +50,12 @@ MUTANTS = (
     Mutant("store-owed-without-the-flash", "plat/ctrl_plat.c", "if (p->env->flash->busy(p->env->flash->ctx) != 0) {",
            "if (p->env->flash->busy(p->env->flash->ctx) != 0 && false) {",
            "platboot1", "Boot.B35TheReloadWaitsForTheFlashItselfUpToTheLimit", "B35 the flash at the reload"),
+    Mutant("store-one-step-a-centisecond-in-the-hold", "plat/ctrl_plat.c",
+           "\t\tnvm_store_tick();\n\t}\n"
+           "\t(void)nvm_store_step(NULL, nvm_store_clock(NULL) + 2u * NVM_STEP_US);\n",
+           "\t\tnvm_store_service();\n\t}\n",
+           "platboot8", "Boot.B36TwoSavesEndBeforeTheHoldsLimit", "B36 the second change is in a slot"),
+    Mutant("store-unread-flash-is-idle", "plat/ctrl_plat.c", "if (p->env->flash->busy(p->env->flash->ctx) != 0) {",
+           "if (p->env->flash->busy(p->env->flash->ctx) > 0) {",
+           "platboot1", "Boot.B37AFlashThatDoesNotAnswerHoldsTheReloadToTheLimit", "B37 the hold runs to its limit"),
 )

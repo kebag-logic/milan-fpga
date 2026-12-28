@@ -598,8 +598,12 @@ def grade_reboot(log: Log, spec: dict, full: bool = True) -> tuple[list[str], li
             findings.append(f'JOURNAL: the drain ended {drain[1] if drain else "never"}, not because the state was '
                             'durable: the write in progress did not complete')
         reload_ = log.first('RELOAD')
-        if not any(int(r[1], 16) & OWED for r in log.events.get('NVM', []) if int(r[0]) < (reboot_at or 0)):
-            findings.append('JOURNAL: F_NVM.OWED was not up in the write the REBOOT came inside')
+        # up as the write's erase began, and in every word committed from there to its last page
+        words = [(int(r[0]), int(r[1], 16) & OWED) for r in log.events.get('NVM', [])]
+        start, end = (erases or [0])[0], (programs or [0])[-1]
+        if not [up for at, up in words if at <= start][-1:] == [OWED] or any(not up for at, up in words
+                                                                           if start < at < end):
+            findings.append('JOURNAL: F_NVM.OWED was not up all through the write the REBOOT came inside')
         if reload_ is None or reload_[1] != 'idle':
             findings.append(f'JOURNAL: the reload came with F_NVM.OWED {reload_[1] if reload_ else "never read"}, '
                             'the writer still at the flash')
@@ -696,7 +700,8 @@ PLANTS = {
     'request-ignored': Plant('plat/ctrl_plat.c', '\t\tctrl_plat_io_write32(p->env->reboot, 1u);\n', '', False,
                              'ORDER: the reset port never fired'),
     # item 4: the store stopped once the loop stops, which tears the write in progress
-    'write-torn': Plant('plat/ctrl_plat.c', '\t\tnvm_store_service();\n', '', True,
+    'write-torn': Plant('plat/ctrl_plat.c',
+                        '\t(void)nvm_store_step(NULL, nvm_store_clock(NULL) + 2u * NVM_STEP_US);\n', '', True,
                         'JOURNAL: the drain ended cap, not because the state was durable'),
     # item 5: a REBOOT of another descriptor type accepted
     'any-descriptor-type': Plant(
@@ -743,6 +748,13 @@ def _frame_after_departing(text: str) -> str:
     raise ValueError('the clean reboot run sent no ENTITY_DEPARTING after the REBOOT')
 
 
+def _need_dropped(text: str) -> str:
+    """F_NVM.OWED cleared in the last word committed before the write's erase; the words before it keep theirs."""
+    erase = int(re.search(r'^FLASH (\d+) d8', text, flags=re.M)[1])
+    last = [m for m in re.finditer(r'^NVM (\d+) (\w+)$', text, flags=re.M) if int(m[1]) < erase][-1]
+    return f'{text[:last.start(2)]}{int(last[2], 16) & ~OWED:08x}{text[last.end(2):]}'
+
+
 def _mixed_replay(text: str) -> str:
     """The replay's object name read as the other snapshot's, its entity name kept: half a write applied."""
     saved, cut = 'reboot input'.encode(), 'cut input'.encode()
@@ -767,7 +779,9 @@ CONTROLS: dict[str, tuple[str, Callable[[str], str], tuple[str, ...]]] = {
                             ('JOURNAL: the reload came with F_NVM.OWED owed',)),
     'need-never-said': ('reboot', lambda t: re.sub(r'^(NVM \d+) (\w+)$',
                                                    lambda m: f'{m[1]} {int(m[2], 16) & ~OWED:08x}', t, flags=re.M),
-                        ('JOURNAL: F_NVM.OWED was not up in the write',)),
+                        ('JOURNAL: F_NVM.OWED was not up all through the write',)),
+    'need-dropped-before-the-erase': ('reboot', _need_dropped,
+                                      ('JOURNAL: F_NVM.OWED was not up all through the write',)),
     'no-advertisement': ('after', lambda t: '\n'.join(ln for ln in t.splitlines()
                                                       if not re.match(r'TX \d+ \d+ 0 ', ln)) + '\n',
                          ('ADP: no ENTITY_AVAILABLE after the reset',)),
