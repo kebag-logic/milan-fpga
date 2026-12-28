@@ -33,7 +33,7 @@ Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/is
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
 The tsn-c-stack and lwSRP submodules must be initialised.
 Keep build directories outside the checkout.
-The portable self-test needs Python, PyYAML and a C++ compiler:
+The portable self-test needs Python, PyYAML and a C++ compiler. The docs job runs it on every pull request:
 
 ```sh
 python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test
@@ -65,8 +65,8 @@ A run also fails when it shows too little ([What a run owes](#what-a-run-owes)).
 The groups run as one simulation, which forks where their scripts part ([One run for all groups](#one-run-for-all-groups)).
 `--reuse-build` reuses a build only if every input recorded in its `build.json` still has its digest: the image, its runtime, the ROM files, the testbench as built, the CPU budget harness's testbench and observers, the SoC Verilog, this harness's SoC and build modules, and the firmware and configuration trees.
 `--regrade` grades the logs already in the results directory, on a reused build.
-Each run writes a `<group>.run.json` beside each log: the digests of the native model and of the script, and the flash part's times.
-`--regrade` refuses a group whose log or record is absent, or whose record is not this build's.
+When a run ends it writes a `<group>.run.json` beside each log: the digests of the native model, of the script and of the log itself, and the flash part's times.
+`--regrade` refuses a group whose log or record is absent, whose record is not this build's, or whose log is not the one its record was written for.
 
 A plant builds a scratch copy of the firmware's tree with one planted defect, at 1x1 and the product clock (100 MHz), and runs the plant's group:
 
@@ -210,7 +210,7 @@ A log that shows nothing has no path over its bound and no output out of order, 
 - every selected group has its log, and at least one group is selected;
 - a run of every group measures a path of each hook and applies each hook's ordering check at least once. The idle face serves no counters, so H-COUNTERS owes neither there. A run with `--groups` owes neither;
 - a group made for one ordering check, `hooks-order-adp` or `hooks-order-acmp`, applies that check at least once, also when it runs alone;
-- on each interface `hooks-order-acmp` sends four commands. Each must be answered on its own interface, and two of them must have waited together, so that an order was compared. The group measures no path, so its grade alone would pass a run that never answered.
+- on each interface `hooks-order-acmp` sends four commands. Each must be answered on its own interface with the type of response its command asks for, and two of them must have waited together, so that an order was compared. The group measures no path, so its grade alone would pass a run that never answered.
 
 What is missing is a refusal, and the run exits 1.
 A plant's run owes its log and its finding; a refusal is printed and does not change its exit status.
@@ -259,6 +259,12 @@ The image's linker must refuse the same command without it.
 [`coverage_selftest.py`](coverage_selftest.py) holds what a run owes ([What a run owes](#what-a-run-owes)), which logs `--regrade` takes, which late paths may be recorded, and that a wait that timed out is named.
 It runs `run.main` on logs that show nothing, on too few logs and on none, and each must exit 1.
 [`groups_selftest.py`](groups_selftest.py) holds that every row of this harness states the response it ends at, that each face arm gets the CPU budget harness's groups made for it, that a group runs with its own flash times, and that a window in a save counts as under the composed load.
+[`selftest_evidence.py`](selftest_evidence.py) holds that the self-test itself was whole.
+Each of the two suites has a list of the names it must judge: [`hooks_selftest_names.txt`](hooks_selftest_names.txt) and [`shared_steps_test_names.txt`](../ctrl_service_budget/shared_steps_test_names.txt), one name a line, sorted.
+`run.py --self-test` exits 1 and says which name is missing, in no list, judged twice or failed.
+With `--evidence FILE` that file says that both suites are complete only when no name is wrong.
+The docs job empties the file first and asks for its last line, so a self-test that never started fails too.
+A new check, mutant or defect of `shared_steps.hpp` needs its name in the list.
 Then it replaces each rule in turn, and a named check must fail:
 
 | Mutant | Caught by |
@@ -369,6 +375,7 @@ Then it replaces each rule in turn, and a named check must fail:
 | coverage: a missing ACMP answer is not reported | hooks-order-acmp owes every answer and a comparison |
 | coverage: an interface that compared nothing is not reported | hooks-order-acmp owes every answer and a comparison |
 | coverage: an answer on another interface counts | hooks-order-acmp owes every answer and a comparison |
+| coverage: an answer of another type counts (the earlier rule) | hooks-order-acmp owes every answer and a comparison |
 | coverage: an ordering group whose check applied to nothing passes | hooks-order-acmp owes every answer and a comparison |
 | coverage: a run of every group owes nothing (the earlier rule) | a run of every group covers every hook |
 | coverage: a hook with no path is not reported | a run of every group covers every hook |
@@ -381,11 +388,19 @@ Then it replaces each rule in turn, and a named check must fail:
 | regrade: a log of another model is taken (the earlier rule) | a regrade takes only logs of its build |
 | regrade: a log of another script is taken | a regrade takes only logs of its build |
 | regrade: a log of other flash times is taken | a regrade takes only logs of its build |
+| regrade: a log copied over its own is taken (the earlier rule) | a regrade takes only logs of its build |
+| regrade: a record is written before its log | a regrade takes only logs of its build |
 | regrade: every log is taken | a regrade takes only logs of its build |
 | record: every late path may be recorded (the earlier rule) | only backlog-owed may be recorded late |
 | record: a late path of backlog-owed passes unrecorded | only backlog-owed may be recorded late |
 | record: a late path of backlog-owed cannot be recorded | only backlog-owed may be recorded late |
 | waits: a wait that timed out is dropped (the earlier rule) | a wait that timed out is named |
+| evidence: any end of the self-test counts (the earlier rule) | the self-test names all it owes |
+| evidence: a lost name passes | the self-test names all it owes |
+| evidence: a name in no list passes | the self-test names all it owes |
+| evidence: a name judged twice passes | the self-test names all it owes |
+| evidence: a failed name passes | the self-test names all it owes |
+| evidence: the step asks for the exit alone (the earlier rule) | the docs step takes no self-test that did not complete |
 
 A mutant whose name ends in a bracket saying "earlier" restores a rule, or the clock, this harness had before its check, so that check is the test that fails on it.
 

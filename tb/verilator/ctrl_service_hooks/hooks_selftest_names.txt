@@ -1,0 +1,173 @@
+H-ACMP ordering
+H-ADP ordering
+H-AECP ordering
+H-COUNTERS spacing
+H-DISC ordering
+H-MAAP ordering
+H-NOTIFY ordering
+H-SRP ordering
+MUTANT ALL: a descriptor's row ends at the whole push
+MUTANT ALL: a descriptor's row opens after the change
+MUTANT ALL: no descriptor has a row
+MUTANT ALL: the push ends at its first descriptor
+MUTANT H-ACMP: no response is matched to its command
+MUTANT H-ADP: the grandmaster is not checked
+MUTANT H-AECP: no face commit is recognised
+MUTANT H-COUNTERS: spacing of 0.1 s accepted
+MUTANT H-COUNTERS: the held push from its change
+MUTANT H-DISC: a window shorter than the sink's TMR_DELAY decides (the earlier rule)
+MUTANT H-DISC: the sink's PROBE_TX_COMMAND is never recognised
+MUTANT H-DISC: the window never ends (the earlier rule ended it at the next tagged record)
+MUTANT H-MAAP: every AAF_CTRL store is a report (earlier rule)
+MUTANT H-MAAP: no allocation report is recognised
+MUTANT H-NOTIFY: the notification is not found
+MUTANT H-SRP: the ADOPTED bit is never seen set
+MUTANT aging: both sinks bound before either is answered (the earlier rule)
+MUTANT aging: the sink still waits for its PROBE_TX_RESPONSE (the earlier rule)
+MUTANT aging: the window opens before the arm (the earlier rule)
+MUTANT amended: SRP keeps its ceiling
+MUTANT amended: W is left off
+MUTANT amended: a finding reads the column
+MUTANT amended: every counter push is queued
+MUTANT amended: the ceiling at two interfaces is 20 ms
+MUTANT amended: the column grades a path
+MUTANT amended: the column repeats the bound
+MUTANT amended: the table does not say which bounds graded
+MUTANT bound: SRP graded against its earlier 18 ms ceiling
+MUTANT bound: a stale T_svc of 10 ms
+MUTANT bound: the ceiling alone
+MUTANT bound: the margin is taken from a timeout of zero
+MUTANT bound: the normative wait is not added
+MUTANT buckets: the window opens right after the registrations (the earlier rule)
+MUTANT build: the SoC exported without the flash map
+MUTANT build: the image linked without the flash map
+MUTANT coverage: a hook with no path is not reported
+MUTANT coverage: a missing ACMP answer is not reported
+MUTANT coverage: a run of every group owes nothing (the earlier rule)
+MUTANT coverage: an answer of another type counts (the earlier rule)
+MUTANT coverage: an answer on another interface counts
+MUTANT coverage: an interface that compared nothing is not reported
+MUTANT coverage: an ordering check never applied is not reported
+MUTANT coverage: an ordering group whose check applied to nothing passes
+MUTANT coverage: hooks-order-acmp owes nothing (the earlier rule)
+MUTANT coverage: the answering arm owes no H-COUNTERS either
+MUTANT coverage: the idle arm owes H-COUNTERS
+MUTANT evidence: a failed name passes
+MUTANT evidence: a lost name passes
+MUTANT evidence: a name in no list passes
+MUTANT evidence: a name judged twice passes
+MUTANT evidence: any end of the self-test counts (the earlier rule)
+MUTANT evidence: the step asks for the exit alone (the earlier rule)
+MUTANT findings: a path over its bound is not a finding
+MUTANT groups: a row's response stated in unknown words
+MUTANT groups: a window in a save counts as alone
+MUTANT groups: the answering arm made for the image as linked
+MUTANT groups: the flash times left out of the run
+MUTANT held missing: it counts as served
+MUTANT held missing: it fits
+MUTANT held missing: it is another family's
+MUTANT held missing: it is another group's
+MUTANT held missing: it is another interface's
+MUTANT held missing: it is another path's
+MUTANT held missing: it records CPU cycles
+MUTANT held missing: it records a W
+MUTANT held missing: it records a margin
+MUTANT held missing: its finding by name is dropped
+MUTANT held missing: its timeout is the notification family's
+MUTANT held missing: silently accepted
+MUTANT held: W added to its bound
+MUTANT held: W is not recorded
+MUTANT held: it counts as never served
+MUTANT held: it counts as under the composed load
+MUTANT held: it is H-NOTIFY's
+MUTANT held: it names another probe
+MUTANT held: its cycles are the bus's
+MUTANT held: its cycles round down
+MUTANT held: its margin is rounded to the millisecond
+MUTANT held: its margin omits W
+MUTANT held: its row reports a millisecond more
+MUTANT held: its row reports no time
+MUTANT held: its timeout is the notification family's
+MUTANT held: the exact bound misses
+MUTANT held: the verdict is relaxed by 1 ms
+MUTANT label: the Milan clock labelled the product's (the earlier rule)
+MUTANT label: the Milan clock the default (the earlier rule)
+MUTANT logs: a run of no group is graded
+MUTANT logs: a run with none or too few is graded (the earlier rule)
+MUTANT logs: a run with too few is graded
+MUTANT map: no composed row of this harness is loaded
+MUTANT map: the counter push is a notification
+MUTANT narrow: the layout swing is not applied
+MUTANT narrow: the slack counted at the 50 MHz CPU (the earlier clock)
+MUTANT plant: a late plant names no path
+MUTANT plant: a path that only starts with its own catches it
+MUTANT plant: an escape exits 0
+MUTANT plant: any finding of its kind catches it
+MUTANT plant: any finding of the hook catches it (the earlier rule)
+MUTANT plant: every run is caught
+MUTANT plants: a plant edits nothing
+MUTANT record: a late path of backlog-owed cannot be recorded
+MUTANT record: a late path of backlog-owed passes unrecorded
+MUTANT record: every late path may be recorded (the earlier rule)
+MUTANT regrade: a log copied over its own is taken (the earlier rule)
+MUTANT regrade: a log of another model is taken (the earlier rule)
+MUTANT regrade: a log of another script is taken
+MUTANT regrade: a log of other flash times is taken
+MUTANT regrade: a record is written before its log
+MUTANT regrade: every log is taken
+MUTANT split: the counter change is no pad
+MUTANT summary: W is left in the service
+MUTANT summary: a fit by the swing itself is narrow
+MUTANT summary: a fit one cycle under the swing is not narrow
+MUTANT summary: a miss counts as a narrow fit
+MUTANT summary: a path never served is not worst first
+MUTANT summary: alone and under load are not apart
+MUTANT summary: alone and under load are swapped
+MUTANT summary: another hook's paths are its own
+MUTANT summary: no miss is counted
+MUTANT summary: no narrow fit is counted
+MUTANT summary: the applied count is dropped
+MUTANT summary: the clauses are dropped
+MUTANT summary: the fastest path is the worst
+MUTANT summary: the obligation is dropped
+MUTANT summary: the ordering findings are dropped
+MUTANT summary: the path count is every hook's
+MUTANT summary: the undecided count is dropped
+MUTANT supersede: a row of another path supersedes a refusal
+MUTANT supersede: every refusal is superseded
+MUTANT supersede: the table names a second path
+MUTANT supersede: the table names another group
+MUTANT waits: a wait that timed out is dropped (the earlier rule)
+a composed row opens on full buckets
+a fit under the layout swing is a finding
+a held push never sent
+a plant is caught only by its own finding
+a refusal is superseded only by its own path
+a regrade takes only logs of its build
+a run of every group covers every hook
+a wait that timed out is named
+a window in a save is under the composed load
+an SRP path is held to T_svc
+bounds pinned
+each group runs with its own flash times
+every link and export takes the flash map
+every own row states its response
+every selected group has a log
+findings by hook
+hooks-order-acmp owes every answer and a comparison
+only backlog-owed may be recorded late
+own lines are split off
+the ALL push both ways
+the aging window opens after the arm
+the amended column grades nothing
+the clock labels
+the docs step takes no self-test that did not complete
+the exact bound fits and W adds
+the face arm chooses the budget harness's variant
+the held push
+the held push's grade
+the hooks map
+the plants apply
+the self-test names all it owes
+the testbench additions apply
+the worst path and the counts
