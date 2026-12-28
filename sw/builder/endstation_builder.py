@@ -56,6 +56,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import runpy
 import subprocess
@@ -6481,6 +6482,18 @@ def emit_build_plan(cfg: dict[str, Any], parts: PlanParts) -> str:
 
 
 # ------------------------------------------------------------- tracked RTL --
+def write_whole(path: Path, text: str) -> None:
+    """Write a file of the tree so that a reader beside the builder meets the old text or the new one, never a part:
+    the text goes into a new file, which then takes the old one's name (#1265)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f"{path.name}.{os.getpid()}.new")
+    try:
+        new.write_text(text)
+        os.replace(new, path)
+    finally:
+        new.unlink(missing_ok=True)
+
+
 def write_rtl_entity(cfg: dict[str, Any], adp_svh: str,
                      paths: dict[str, str]) -> None:
     """Write the ENTITY-DEFINITION artifact into the tracked RTL tree.
@@ -6498,8 +6511,7 @@ def write_rtl_entity(cfg: dict[str, Any], adp_svh: str,
     include survives and is MORE load-bearing than before: milan_datapath.sv
     now sizes the protocol processor's source/sink arrays from it."""
     adp_gen = ROOT / ADP_SHAPE_REL
-    adp_gen.parent.mkdir(parents=True, exist_ok=True)
-    adp_gen.write_text(adp_svh)
+    write_whole(adp_gen, adp_svh)
     paths["rtl_adp_shape_svh"] = str(adp_gen)
 
 
@@ -6675,8 +6687,7 @@ def _write_shape_copies(art, d, write_rtl, write_fragment):
     if write_fragment is None:
         write_fragment = write_rtl
     if write_fragment:
-        gen_dir.mkdir(parents=True, exist_ok=True)
-        p_sweep.write_text(art.sweep)
+        write_whole(p_sweep, art.sweep)
     # Product identity is carried only in the generated AEM image.
     # per-CONFIG (not per-board) shape include: an include dir whose `gen/`
     # holds this config's entity definition, so a harness or a build selects
@@ -6691,8 +6702,7 @@ def _write_shape_copies(art, d, write_rtl, write_fragment):
     source_parts = Path(cfg["source"]).parts
     if len(source_parts) > 1 and source_parts[0] == "configs":
         p_cfg_adp = gen_dir / cfg["name"] / "gen" / "adp_shape_defaults.svh"
-    p_cfg_adp.parent.mkdir(parents=True, exist_ok=True)
-    p_cfg_adp.write_text(art.adp_svh)
+    write_whole(p_cfg_adp, art.adp_svh)
     # NO DESCRIPTOR SET BESIDE IT ANY MORE (2026-08-12). This directory used
     # to get gen/aecp_aem_rom.svh too, because KL_aecp_aem_store `include-d it
     # out of the SAME `gen/` a harness pointed +incdir at, and shipping the
@@ -6763,8 +6773,7 @@ def build(config_path: str, outdir: str | None = None,
         write_rtl_entity(cfg, art.adp_svh, paths)
     if cfg["srp"]["rtl_table"]:
         csr_gen = ROOT / CSR_DEFAULTS_REL
-        csr_gen.parent.mkdir(parents=True, exist_ok=True)
-        csr_gen.write_text(art.csr_svh)
+        write_whole(csr_gen, art.csr_svh)
         paths["rtl_csr_defaults_svh"] = str(csr_gen)
     if art.aem_rom is not None:
         paths["aem_rom_svh"] = out["aem_rom_svh"]

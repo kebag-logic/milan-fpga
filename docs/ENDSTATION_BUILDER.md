@@ -145,6 +145,7 @@ The third member of that sentence has moved out of the gateware entirely:
 **the descriptor set a controller enumerates is no longer compiled in at all.**
 The processor's AECP uCPU answers `READ_DESCRIPTOR` from an image in DRAM.
 `--write-fragment` and `--write-rtl` select the generated configuration artifacts.
+The builder writes each file of the tree beside the old one and then gives it the old one's name. So a reader that runs beside the builder meets the whole old text or the whole new one (#1265).
 The SoC's `build_desc_image()` packs and checks the deployed image.
 The SoC writes it beside the bitstream.
 Bare-metal boot verifies and copies it before entity enable.
