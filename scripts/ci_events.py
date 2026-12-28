@@ -1234,6 +1234,11 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest',
          )},
+        {"name": "Datapath leg runner tests",
+         "run": (
+             'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py',
+             'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py',
+         )},
         {"name": "CI scheduling and evidence controls",
          "run": (
              'python3 scripts/ci_gate_workflows.py --check',
@@ -1501,18 +1506,21 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
 #: unlisted program of the firmware boundary fails the run here, minutes in,
 #: before the captures firmware-boundary judges. It runs exactly where
 #: firmware-boundary runs, on the scope step's RTL/tooling answer, with that
-#: job's `--without verilator` scope, and proves its arms before it reads the
-#: change. Its condition and script are held whole: an `if: false`, a dropped
-#: self-test, another scope or a `|| true` would silently restore the late
-#: refusal alone, since firmware-boundary still refuses the same program and
-#: nothing else would turn red.
+#: job's `--without verilator` scope. It judges the change first, so that the
+#: log names what is wrong with it, then proves its arms, and fails when either
+#: failed (#723). Its condition and script are held whole: an `if: false`, a
+#: dropped self-test, another scope, a `|| true` or a lost status would silently
+#: restore the late refusal alone, since firmware-boundary still refuses the
+#: same program and nothing else would turn red.
 FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs and the coverage ratchet"
 FAST_PREGATE_STEP_KEYS = ("name", "if", "run")
 FAST_PREGATE_STEP_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
 CANONICAL_FAST_PREGATE_SCRIPT = (
     "set -euo pipefail",
-    "python3 scripts/ci_pregate.py --selftest",
-    'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"',
+    "rc=0",
+    'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?',
+    "python3 scripts/ci_pregate.py --selftest || rc=$?",
+    'exit "$rc"',
 )
 #: The fast workflow's aggregate `if`. Its verdict accepts a skipped consumer
 #: when the selector published `rtl=false` (a docs-only change legitimately
@@ -3871,7 +3879,7 @@ def check_fast_pregate(c: Contract, pregate: YamlMap) -> None:
     c.item(tuple(lines) == CANONICAL_FAST_PREGATE_SCRIPT, RTL_FAST,
            f"{what} script is not the canonical form: "
            + script_difference(lines, CANONICAL_FAST_PREGATE_SCRIPT)
-           + "; it proves its arms, then refuses an unlisted program with "
+           + "; it refuses an unlisted program with "
            "firmware-boundary's scope")
 
 
@@ -6800,6 +6808,9 @@ def _fast_selector_arms() -> list[Arm]:
         ("O21m fast pre-gate drops its self-test",
          _m_fast_pregate_script("python3 scripts/ci_pregate.py --selftest", "true"),
          "fast pre-gate step script is not the canonical form"),
+        ("O21m2 fast pre-gate loses both statuses",
+         _m_fast_pregate_script('exit "$rc"', "exit 0"),
+         "fast pre-gate step script is not the canonical form"),
         ("O21n fast pre-gate continue-on-error",
          _set_step_key(_fast_pregate_step, "continue-on-error", True),
          "fast pre-gate step must carry no `continue-on-error`"),
@@ -7870,7 +7881,7 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#295 docs-check inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
-         "job `docs-check` must carry exactly 57 steps"),
+         "job `docs-check` must carry exactly 58 steps"),
         ("#295 docs-check-no-git inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check-no-git",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
@@ -7884,7 +7895,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `elaborate` must carry exactly 23 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
-         "job `docs-check` must carry exactly 57 steps"),
+         "job `docs-check` must carry exactly 58 steps"),
         ("#295 wire-accountability inserted step of benign content",
          _m_insert_step(DOCS, "wire-accountability", {"name": "tidy", "run": "true"}),
          "job `wire-accountability` must carry exactly 3 steps"),
@@ -7897,10 +7908,10 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
-         "job `docs-check` must carry exactly 57 steps, in the recorded order (found 56)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#295 docs-check recognised step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_baremetal_only")),
-         "job `docs-check` must carry exactly 57 steps, in the recorded order (found 56)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
          "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
@@ -7918,7 +7929,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "(`Bare-metal scope gate`) must carry no `if`"),
         ("#559 capture measurement gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_nvm_capture.py")),
-         "job `docs-check` must carry exactly 57 steps, in the recorded order (found 56)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#559 capture measurement gate reordered",
          _m_swap_steps(DOCS, "docs-check", 26, 27),
          "job `docs-check` step 28 must be the step named `Capture measurement census and clock gate`"),
@@ -7958,7 +7969,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          f"(`{EM_DASH_GATE_NAME}`) must carry no `if`"),
         ("#378 em-dash gate step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_em_dash.py")),
-         "job `docs-check` must carry exactly 57 steps, in the recorded order (found 56)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
     ]
 
 
@@ -8502,7 +8513,7 @@ RV32_REQUIRED_STEPS = {
 def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
-    for path, jid, count in ((DOCS, "docs-check", 57),
+    for path, jid, count in ((DOCS, "docs-check", 58),
                              (ELABORATE, "elaborate", 23),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),

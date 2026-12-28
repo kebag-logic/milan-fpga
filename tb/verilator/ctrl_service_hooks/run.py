@@ -5,7 +5,7 @@
 
 The split platform's image (ctrl_plat_image.py), linked unmodified, runs on
 the CPU budget harness's split SoC with the platform's CSR window
-(hooks_soc.py). Every group is one boot and one stimulus script: the CPU
+(hooks_soc.py). Every group is one stimulus script from the boot on: the CPU
 budget harness's groups, graded by its grader, and this harness's
 (hooks.py). Each measured path is graded against its hook's bound,
 min(T_svc, its family's ceiling) plus any normative wait, and its margin to
@@ -15,9 +15,11 @@ information, which grades nothing. Each hook's ordering check reads the same
 logs, apart from the budget.
 
 Exit 0 when every selected group was graded, every path was measured,
-every ordering check that applied found nothing and, unless
---record-findings is given, every path is within its hook's bound by at
-least the layout swing (hooks.LAYOUT_SWING_CYCLES); 1 otherwise. With
+every ordering check that applied found nothing, a run of every group
+measured and ordered every hook its arm serves (uncovered) and every path
+is within its hook's bound by at least the layout swing
+(hooks.LAYOUT_SWING_CYCLES), but for HELD_EGRESS's under
+--record-findings; 1 otherwise. With
 --plant, 0 when the plant's own words are found in its run, on the path it
 delays for a late plant, and 1 when it escapes. 2 refuses the command or the
 build.
@@ -25,11 +27,12 @@ build.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures
+import hashlib
 import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -37,36 +40,72 @@ ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import hooks_build  # noqa: E402
 import hooks  # noqa: E402
-import grade  # noqa: E402  the CPU budget harness's grader, read only
+import bind_save  # noqa: E402  the CPU budget harness's bind groups and their flash times, read only
+import grade  # noqa: E402  its grader, read only
+import save_window  # noqa: E402  its windows in a save, read only
 import scenario  # noqa: E402  its stimulus, read only
 
 #: The groups whose paths run under the composed load: the CPU budget harness's backlog rows and this
-#: harness's composed rows.
+#: harness's composed rows. A window in a save, backlog-adp@<phase>-<k>, is its backlog row's (save_window.row).
 LOADED = (*grade.BACKLOG_ROWS, *hooks.composed_rows())
+#: The group whose rows are over their bound by its own stimulus, which holds the egress for 60 ms: the only late
+#: paths a run may record and pass (--record-findings).
+HELD_EGRESS = 'backlog-owed'
 #: What a table's bounds are, under its heading.
 BOUNDS_NOTE = ('Graded against the bounds in the tree at this base. The amended column gives the owner\'s decisions of '
-               '2026-11-06 on #665, for information: it grades nothing, and this harness re-grades when #810 merges.')
+               '2026-11-06 on #665, for information: it grades nothing.')
 
 
-def run_group(build_dir: Path, out: Path, group: scenario.Group) -> Path:
-    """One boot of the native model on the group's script; its whole output is the log."""
-    script = out / f'{group.name}.txt'
-    script.write_text(group.script())
-    log = out / f'{group.name}.log'
-    with log.open('w') as sink:
-        subprocess.run([str(build_dir / 'native/Vsim'), str(script), '-'], cwd=build_dir / 'soc/gateware',
-                       stdout=sink, stderr=subprocess.STDOUT, check=False)
-    return log
+def log_record(spec: dict, group: scenario.Group) -> dict:
+    """What a group's log is made with: the native model, the script and the flash part's times."""
+    return dict(model=spec['executable_sha256'], script=hashlib.sha256(group.script().encode()).hexdigest(),
+                flash_us=list(group.save.get('flash_us', ())))
+
+
+def record_path(out: Path, group: scenario.Group) -> Path:
+    """Where a group's log_record stands, beside its log."""
+    return out / f'{group.name}.run.json'
+
+
+def stale_logs(out: Path, spec: dict, groups: list[scenario.Group]) -> list[str]:
+    """The groups with no log in `out`, or with one that another model, script or flash times made, or that does
+    not say what made it."""
+    return [g.name for g in groups if not (out / f'{g.name}.log').is_file() or not record_path(out, g).is_file()
+            or json.loads(record_path(out, g).read_text()) != log_record(spec, g)]
+
+
+def run_groups(build_dir: Path, spec: dict, out: Path, groups: list[scenario.Group], jobs: int) -> list[Path]:
+    """The native model on every group's script, one run for each of the flash part's times the groups ask for, that
+    simulates the steps its scripts share once (shared_steps.hpp); a group's log is what its own boot would print."""
+    logs = [out / f'{g.name}.log' for g in groups]
+    for group, log in zip(groups, logs):
+        log.with_suffix('.txt').write_text(group.script())
+        log.write_text('')   # what an earlier run left is no log of this one
+        record_path(out, group).write_text(json.dumps(log_record(spec, group)) + '\n')
+    times = [tuple(g.save.get('flash_us', ())) for g in groups]
+    for flash_us in sorted(set(times)):
+        listed = out / f'scripts{"".join(f"-{us}" for us in flash_us)}.list'
+        listed.write_text(''.join(f'{log.with_suffix(".txt")}\t{log}\n'
+                                  for log, own in zip(logs, times) if own == flash_us))
+        subprocess.run([str(build_dir / 'native/Vsim'), '--shared', str(listed), '-', str(jobs)],
+                       cwd=build_dir / 'soc/gateware', check=False,
+                       env=bind_save.environment(dict(flash_us=flash_us), out))
+    return logs
+
+
+def all_logged(groups: list[scenario.Group], logs: list[Path]) -> bool:
+    """Whether at least one group was selected and each has its own log, in the groups' order."""
+    return bool(groups) and [log.stem for log in logs] == [g.name for g in groups]
 
 
 def clock_label(spec: dict) -> str:
     """The CPU clock a run was measured at, labelled: `sys` is the product's split CPU clock (the owner's decision
-    of 2026-10-30 on #665); `milan`, this base's wiring before it, is history and never the product's."""
+    of 2026-10-30 on #665); `milan`, the wiring before it, is history and never the product's."""
     mhz = spec['cpu_hz'] / 1e6
     bus = f'bus {spec["sys_hz"] / 1e6:g} MHz'
     if spec['cpu_clock'] == hooks_build.CPU_CLOCKS[0]:
         return f'CPU {mhz:g} MHz on sys (the product split CPU clock), {bus}'
-    return (f'CPU {mhz:g} MHz on the Milan clock (history: this base\'s wiring, not the product split CPU clock '
+    return (f'CPU {mhz:g} MHz on the Milan clock (history: the earlier wiring, not the product split CPU clock '
             f'of {spec["product_cpu_hz"] / 1e6:g} MHz), {bus}')
 
 
@@ -80,7 +119,7 @@ def hook_row(row: dict, group: str) -> dict:
                 interface=row['interface'],
                 family=row['family'], ms=row['ms'], cpu_cycles=row['cpu_cycles'], wait_ms=row['wait_ms'],
                 bound_ms=bound, within=not unbounded and row['ms'] <= bound, unbounded=unbounded,
-                loaded=group in LOADED, normative_ms=timeout,
+                loaded=save_window.row(group) in LOADED, normative_ms=timeout,
                 margin_ms=round(timeout - row['wait_ms'] - row['ms'], 5), ahead=row.get('ahead', 0))
 
 
@@ -112,16 +151,18 @@ def slack_cycles(r: dict, cpu_hz: int) -> int:
 
 def grade_all(groups: list, logs: list[Path], spec: dict, out: Path) -> dict:
     """Every group's grade, path rows, ordering checks, refusals and findings."""
-    rows, refusals, findings = [], [], []
+    rows, refusals, findings, timeouts = [], [], [], []
     checks = {h: dict(applied=0, undecided=0, findings=[]) for h in hooks.HOOKS}
     unmeasured = []
-    for group, log in zip(groups, logs):
+    for group, log in zip(groups, logs, strict=True):
         text = log.read_text()
         try:
             result = hooks.graded(text, group, spec)
         except grade.Refusal as error:
             refusals.append(str(error))
             continue
+        refusals += hooks.acmp_unproved(text, group, spec)
+        timeouts += [f'`{group.name}`: {wait}, {times} times' for wait, times in Counter(result['timeouts']).items()]
         (out / f'{group.name}.json').write_text(json.dumps(result, indent=1) + '\n')
         for r in result['probes']:
             if r['status'] != 'measured':
@@ -131,7 +172,11 @@ def grade_all(groups: list, logs: list[Path], spec: dict, out: Path) -> dict:
         held = hooks.held_push(text, group, spec)
         if held is not None:
             rows.append(held_row(held, spec))
-        for hook, checked in hooks.ordering(text, group, spec).items():
+        ordered = hooks.ordering(text, group, spec)
+        own = hooks.ORDER_GROUPS.get(group.name)
+        if own and not ordered[own].applied:
+            refusals.append(f'{group.name}: its ordering check, {own}, applied to nothing')
+        for hook, checked in ordered.items():
             checks[hook]['applied'] += checked.applied
             checks[hook]['undecided'] += checked.undecided
             checks[hook]['findings'] += [f'{x} ({group.name})' for x in checked.findings]
@@ -156,7 +201,28 @@ def grade_all(groups: list, logs: list[Path], spec: dict, out: Path) -> dict:
                             f"{hooks.LAYOUT_SWING_CYCLES:,} ({r['group']})")
     for hook, c in checks.items():
         findings += c['findings']
-    return dict(rows=rows, refusals=refusals, superseded=superseded, findings=findings, checks=checks)
+    return dict(rows=rows, refusals=refusals, superseded=superseded, findings=findings, checks=checks,
+                timeouts=timeouts)
+
+
+def late(findings: list[str], record: bool) -> list[str]:
+    """The LATE and NARROW findings that fail a run: all of them, but for HELD_EGRESS's when they are recorded."""
+    return [x for x in findings if x.startswith(('LATE ', 'NARROW '))
+            and not (record and x.endswith(f'({HELD_EGRESS})'))]
+
+
+def uncovered(graded: dict, arm: str) -> list[str]:
+    """What a run of every group owes and this one lacks: each hook a measured path and an ordering check that
+    applied. The idle face serves no counter, so H-COUNTERS has neither there."""
+    out = []
+    for hook, checked in graded['checks'].items():
+        if hook == 'H-COUNTERS' and arm == 'idle':
+            continue
+        if not any(r['hook'] == hook for r in graded['rows']):
+            out.append(f'{hook}: a run of every group measured no path of it')
+        if not checked['applied']:
+            out.append(f'{hook}: a run of every group never applied its ordering check')
+    return out
 
 
 def summary(graded: dict) -> dict[str, dict]:
@@ -218,7 +284,9 @@ def table(point: str, spec: dict, graded: dict) -> str:
                      f"{r['margin_ms']:.3f} of {r['normative_ms']:g} |")
     lines += ['', 'Refusals:', '', *(f'- {x}' for x in graded['refusals'] or ['none']), '',
               'Probes of the CPU budget harness this harness measured again (hooks.SUPERSEDED):', '',
-              *(f'- {x}' for x in graded['superseded'] or ['none']), '', 'Findings:', '',
+              *(f'- {x}' for x in graded['superseded'] or ['none']), '',
+              'Bounded waits that timed out (each path is graded on what the log holds):', '',
+              *(f'- {x}' for x in graded['timeouts'] or ['none']), '', 'Findings:', '',
               *(f'- {x}' for x in graded['findings'] or ['none'])]
     return '\n'.join(lines) + '\n'
 
@@ -229,7 +297,7 @@ def arguments() -> argparse.Namespace:
     parser.add_argument('--point', choices=sorted(hooks_build.POINTS))
     parser.add_argument('--build-dir', type=Path)
     parser.add_argument('--cpu-clock', choices=hooks_build.CPU_CLOCKS, default=hooks_build.CPU_CLOCKS[0],
-                        help='sys, the product split CPU clock, 100 MHz (default); or milan, this base\'s wiring '
+                        help='sys, the product split CPU clock, 100 MHz (default); or milan, the wiring '
                         'before the owner\'s decision of 2026-10-30, 50 MHz, history')
     parser.add_argument('--arm', choices=('idle', 'answering'), default='idle',
                         help='the face block: idle, as CtrlMailbox holds it (default), or the labelled answering '
@@ -240,7 +308,7 @@ def arguments() -> argparse.Namespace:
     parser.add_argument('--reuse-build', action='store_true')
     parser.add_argument('--regrade', action='store_true', help='grade the logs already in --out')
     parser.add_argument('--record-findings', action='store_true',
-                        help='record the paths over their bounds and still exit 0 when nothing else failed')
+                        help=f'record the late paths of {HELD_EGRESS} and still exit 0 when nothing else failed')
     parser.add_argument('--plant', choices=sorted(hooks.plants()),
                         help='build that planted defect at 1x1 and the product clock; run its group; it must be '
                         'caught by its own words')
@@ -264,7 +332,8 @@ def main() -> int:
     args = arguments()
     if args.self_test:
         import hooks_selftest
-        return hooks_selftest.main()
+        import shared_steps_test   # the CPU budget harness's
+        return hooks_selftest.main() | shared_steps_test.main()
     if not args.build_dir or not (args.point or args.plant):
         print('REFUSED: --build-dir and --point (or --plant) are required')
         return 2
@@ -301,16 +370,19 @@ def main() -> int:
     out = (args.out or build_dir / 'results').resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.regrade:
-        stale = [g.name for g in groups if not (out / f'{g.name}.log').is_file()
-                 or (out / f'{g.name}.txt').read_text() != g.script()]
+        stale = stale_logs(out, spec, groups)
         if stale:
-            print(f'REFUSED: no current log or script for {stale}')
+            print(f'REFUSED: no log of this build and these scripts for {stale}')
             return 2
         logs = [out / f'{g.name}.log' for g in groups]
     else:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            logs = list(pool.map(lambda g: run_group(build_dir, out, g), groups))
+        logs = run_groups(build_dir, spec, out, groups, args.jobs)
+    if not all_logged(groups, logs):
+        print(f'REFUSED: {len(logs)} logs for the {len(groups)} selected groups')
+        return 1
     graded = grade_all(groups, logs, spec, out)
+    if not wanted:
+        graded['refusals'] += uncovered(graded, spec['arm'])
     label = clock_label(spec)
     (out / 'table.md').write_text(table(point, spec, graded))
     (out / 'results.json').write_text(json.dumps(dict(point=point, clock=label, cpu_clock=spec['cpu_clock'],
@@ -333,8 +405,7 @@ def main() -> int:
     if unapplied and not wanted:
         print(f'ORDERING not applied for {unapplied}')
     orders = [x for x in graded['findings'] if x.startswith('ORDER ')]
-    lates = [x for x in graded['findings'] if x.startswith(('LATE ', 'NARROW '))]
-    if graded['refusals'] or orders or (lates and not args.record_findings):
+    if graded['refusals'] or orders or late(graded['findings'], args.record_findings):
         return 1
     return 0
 

@@ -16,7 +16,7 @@ TDM/AES3/SPDIF ser/des families sibling selections of this module.
 ## Contents
 
 - **[Parameters](#parameters)** -- The four parameters with their ranges, who sets them and which config-schema key they come from, `SETPOINT_P` among them since #390 made it the prefill release level. Two warnings live here: `MCLK_DIV_LOG2` is LEGACY and nothing may be sized from it, and `CLK_FREQ_HZ` must always be passed explicitly (the CLK-PARAM GAP lesson) because a wrong value skews the timing of `converged_o` silently.
-- **[Derived localparams that matter](#derived-localparams-that-matter)** -- Two derivations worth knowing: the parent's `MCLK_DIV_LOG2_C`, which `KL_tone_gen` and `aaf_talker_i2s` still depend on and which sampled wrong on the 100 MHz build, and the FIFO midpoint, the centre of the `converged_o` window at `SETPOINT_P = 0`.
+- **[Derived localparams that matter](#derived-localparams-that-matter)** -- Two derivations worth knowing: the parent's `MCLK_DIV_LOG2_C`, which nothing uses any more, and the FIFO midpoint, the centre of the `converged_o` window at `SETPOINT_P = 0`.
 - **[Config-driven ports (not parameters, still schema-owned)](#config-driven-ports-not-parameters-still-schema-owned)** -- Three inputs that behave like configuration but arrive as ports, including `wire_chans_i` - which is explicitly *not* config: it follows what the DAC plays: 2 from the crossbar, else the channels of the last accepted PDU, whatever format was declared.
 - **[Cross-parameter / cross-module pairings (STRICT)](#cross-parameter--cross-module-pairings-strict)** -- Three must-match pairs and the failure each produces, all of them quiet: a wrong `CLK_FREQ_HZ` skews the convergence window silently, a wrong audio clock drifts the FIFO to a permanent rail, and a `SETPOINT_P` at or above the FIFO depth means playback never restarts after a rail event.
 - **[Validation](#validation)** -- What the builder actually checks versus what it does not: clock consistency raises `ConfigError`, but the `FIFO_LOG2` and `SETPOINT_P` bounds have no elaboration assert today.
@@ -35,7 +35,7 @@ TDM/AES3/SPDIF ser/des families sibling selections of this module.
 
 | Localparam | Derivation | Why it matters |
 |------------|------------|----------------|
-| `MCLK_DIV_LOG2_C` (parent) | `$clog2(MILAN_CLK_FREQ_HZ / 12_500_000)` | Shared with `KL_tone_gen` / `aaf_talker_i2s` (their MCLK dividers ARE still sys-clock derived); derive it from the selected shape's clock to avoid incorrect sampling with a fixed divider. |
+| `MCLK_DIV_LOG2_C` (parent) | `$clog2(MILAN_CLK_FREQ_HZ / 12_500_000)` | Goes to `KL_tone_gen` and to this module; neither uses it. |
 | FIFO midpoint | `2**(FIFO_LOG2-1)` | The converged_o window centre and the prefill release level at `SETPOINT_P = 0` only (MID +/-64 enter, +/-128 exit, 100 ms sustain); with a setpoint the centre is `SETPOINT_C`, +/-12 enter and +/-24 exit. `converged_o` goes to `servo_conv_i` of `KL_avtp_rx_monitor_ctx`, which does not use it: the media lock comes from the stream alone. |
 
 ## Config-driven ports (not parameters, still schema-owned)

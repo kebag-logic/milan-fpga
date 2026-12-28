@@ -2,16 +2,26 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The MRP timers' mutants of the self-test (selftest_mutants.py): the join intervals' grade (join_grade.py) and
 THE TRANSMIT's run-outs and LeaveAlls, each judged on its owner from its transmit opportunity (mrpdu_grade.py),
-each replacing one of their rules with a plausible defect; selftest_mutants.MUTANTS takes them where they stood,
-in this order."""
+each replacing one of their rules with a plausible defect, and the registering burst's rows (register_window.py)
+named on the wrong interface; selftest_mutants.MUTANTS takes them where they stood, in this order."""
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from unittest.mock import patch
 
 import join_grade
 import mrpdu_grade
+import register_window
 import scenario
+
+
+def _named_on_interface_0(p: scenario.Point, made: Callable = register_window.burst_group) -> scenario.Group:
+    """register_window.burst_group with every row named on interface 0, whatever interface its record arrives on."""
+    g = made(p)
+    g.steps = [step.replace('.if1', '.if0') for step in g.steps]
+    g.probes = [dataclasses.replace(probe, name=probe.name.replace('.if1', '.if0')) for probe in g.probes]
+    return g
 
 
 MUTANTS: dict[str, Callable[[], list]] = {
@@ -115,4 +125,6 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'leaveall: an absent LeaveAll taken for an unresolved one': lambda: [patch.object(
         mrpdu_grade, 'leave_alls', lambda log, f=mrpdu_grade.leave_alls: [
             dict(r, outcome='unresolved') if r['outcome'] == 'absent' else r for r in f(log)])],
+    "register: a burst's last record named on interface 0, whatever interface it arrives on": lambda: [patch.object(
+        register_window, 'burst_group', _named_on_interface_0)],
 }

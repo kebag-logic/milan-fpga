@@ -447,8 +447,8 @@ fatal here that is a build failure — so the source list comes wholly from
 ## Two traps this suite exists to not fall into
 
 **Lane order.** Frames are injected LITTLE-LANE (`tdata[7:0]` = first wire
-byte). That is the silicon convention of the RX tap: `KL_maap.sv:154` states it
-outright and tests the EtherType at lanes 4/5. The `vlan_frame()` helper in
+byte). That is the silicon convention of the RX tap: `KL_maap.sv` reads it so
+(its function `lane`) and tests the EtherType at lanes 4/5. The `vlan_frame()` helper in
 `milan_dp/sim_main.cpp` packs the **other** way for the TX classifier path —
 copying it here would feed the processor byte-swapped frames and every accept
 check in group B would read a silent zero.

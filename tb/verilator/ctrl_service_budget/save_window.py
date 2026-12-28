@@ -13,8 +13,8 @@ in every other one of the program phase. Each group opens backlog-adp's window
 period, so some pass of the window meets the step if any can: eight phases 0.125 ms apart across the
 1 ms of a pass that carries a read-back, for the blank check and the verify, and eight 0.25 ms apart
 across the program phase's 2 ms of an issue and its wait. A phase starts at a flash event of the save
-itself, which sim_main.cpp's `wait flash` observes: the erase, the first page program, and the first
-IDLE_MS with no program after the last one. The SET_NAME that starts the save comes SET_MS into the 2 s
+itself, which sim_main.cpp's `wait flash` observes: the erase, the first page program, and the
+container's last page program, IDLE_MS after it. The SET_NAME that starts the save comes SET_MS into the 2 s
 the window waits for MAAP (scenario.announced), and the set-up's bind after that wait joins it: its binding
 record's BIND_DIRTY_MS window (#1009) ends the save's first-dirty window that long after the bind, so its
 capture, seal and erase follow the window's set-up at both points; grade.save_phase refuses a window
@@ -47,9 +47,9 @@ import frames as f
 import scenario
 
 #: Each flash phase: the flash event it starts after (sim_main.cpp's `wait flash`), then the delay into
-#: the phase and the heavy step's period, in ms, a step a pass (#920). The verify starts once IDLE_MS pass with
-#: no page program.
-PHASES = {'blank': ('erase 1', 2, 1), 'program': ('program 1', 2, 2), 'verify': ('idle', 1, 1)}
+#: the phase and the heavy step's period, in ms, a step a pass (#920). The verify starts IDLE_MS after the
+#: container's last page. A pause of IDLE_MS between two pages is not its start: at two interfaces one of 2.9 ms came.
+PHASES = {'blank': ('erase 1', 2, 1), 'program': ('program 1', 2, 2), 'verify': ('last page', 1, 1)}
 IDLE_MS = 2
 #: The SET_NAME's time after ready, inside the wait for MAAP, so the save's capture, seal and erase, a step a pass,
 #: come after the window's set-up (#920).
@@ -163,27 +163,35 @@ def set_name(p: scenario.Point, value: bytes = b'save') -> bytes:
                          bytes(8) + name)
 
 
-def window(p: scenario.Point, phase: str, k: int) -> scenario.Group:
-    """backlog-adp's window opened at tick phase k of a save's flash phase."""
-    event, delay, period = PHASES[phase]
-    return staged(p, row_names()[list(PHASES).index(phase) * TICK_PHASES + k], phase,
+def phase_start(phase: str, image: int) -> list[str]:
+    """The waits for the start of a flash phase of the first save, of a container of that length."""
+    event, within = PHASES[phase][0], f'within {6000 * scenario.MS}'
+    if event == 'last page':
+        return [f'wait flash program {math.ceil(image / PAGE)} {within}', f'wait cycles {IDLE_MS * scenario.MS}']
+    return [f'wait flash {event} {within}']
+
+
+def window(p: scenario.Point, phase: str, k: int, image: int) -> scenario.Group:
+    """backlog-adp's window opened at tick phase k of a flash phase of a save of an image's container of that length."""
+    _, delay, period = PHASES[phase]
+    return staged(p, row_names()[list(PHASES).index(phase) * TICK_PHASES + k], phase_start(phase, image),
                   [f'wait cycles {(delay + k * period / TICK_PHASES) * scenario.MS:.0f}'])
 
 
-def aged_window(p: scenario.Point, phase: str, age: int, n: int) -> scenario.Group:
+def aged_window(p: scenario.Point, phase: str, age: int, n: int, image: int) -> scenario.Group:
     """backlog-adp's window opened in a save's flash phase with THE STEP's age at `age` centiseconds, AGED_DELAYS[n]
     ms after the last of them was posted: a grandmaster change as every pass starts from the phase's flash event
     (sim_main.cpp's flood), so no pass takes nothing and the store steps only through its age limit, AGED_LEAD steps,
     which leave the phase's heavy step next, then `age` centiseconds, then the window."""
     ms = scenario.MS
-    return staged(p, f'backlog-adp@{phase}-aged{age}-{n}', phase,
+    return staged(p, f'backlog-adp@{phase}-aged{age}-{n}', phase_start(phase, image),
                   ['flood gm 1', f'wait steps {AGED_LEAD} within {200 * ms}', f'wait ticks {age} within {40 * ms}',
                    f'wait cycles {AGED_DELAYS[n] * ms:.0f}', 'flood gm 0'])
 
 
-def staged(p: scenario.Point, name: str, phase: str, opening: list[str]) -> scenario.Group:
-    """backlog-adp's window, its set-up's SET_NAME starting a save, opened by `opening` after the save's flash
-    event that starts the phase."""
+def staged(p: scenario.Point, name: str, start: list[str], opening: list[str]) -> scenario.Group:
+    """backlog-adp's window, its set-up's SET_NAME starting a save, opened by `opening` after `start`, the waits for
+    the save's flash phase."""
     ms = scenario.MS
     acmp, adp, aecp = scenario.CH['acmp'], scenario.CH['adp'], scenario.CH['aecp']
     disc = f.adp(f.ADP_DISCOVER, 0, scenario.CTL_MAC, f.Adp(valid_time=0))
@@ -193,8 +201,6 @@ def staged(p: scenario.Point, name: str, phase: str, opening: list[str]) -> scen
     last_gm = max(n for n in range(15) if n % p.interfaces == 0)
     current = f.adp(f.ADP_AVAILABLE, scenario.TALKER_A, scenario.TALKER_A_MAC,
                     f.Adp(valid_time=10, gm_id=0x0A0B0C0DFFFE0000 + last_gm, **caps))
-    event = PHASES[phase][0]
-    event = f'idle {IDLE_MS * ms}' if event == 'idle' else event
     g = scenario.Group(name, sim_ms=8000)
     scenario.ready(g, p)
     # scenario.announced's wait for MAAP, with the SET_NAME inside it; backlog-adp's bound talker's bind is
@@ -204,7 +210,7 @@ def staged(p: scenario.Point, name: str, phase: str, opening: list[str]) -> scen
           f'frame 0 {scenario.acmp_cmd(p, "BIND_RX", 0, 0x7000).hex()}', f'wait tx {acmp} 2 within {20 * ms}',
           'wait quiet 3 within 2000000', f'frame 0 {avail.hex()}', 'wait quiet 3 within 2000000',
           f'frame 0 {gone.hex()}', f'wait cycles {50 * ms}', 'wait quiet 3 within 2000000',
-          f'wait flash {event} within {6000 * ms}', *opening, *scenario.OPEN_WINDOW)
+          *start, *opening, *scenario.OPEN_WINDOW)
     scenario.gm_run(g, p)
     scenario.composed_load(g, p, own='adp')
     for n in range(scenario.admission('adp', disc)['at_once'] - 1):
@@ -328,16 +334,17 @@ def second(p: scenario.Point, image: int) -> scenario.Group:
     return g
 
 
-def windows(p: scenario.Point) -> list[scenario.Group]:
+def windows(p: scenario.Point, image: int) -> list[scenario.Group]:
     """The window at every tick phase of every flash phase."""
-    return [window(p, phase, k) for phase in PHASES for k in range(TICK_PHASES)]
+    return [window(p, phase, k, image) for phase in PHASES for k in range(TICK_PHASES)]
 
 
-def aged_windows(p: scenario.Point, ages: tuple[int, ...] | None = None) -> list[scenario.Group]:
+def aged_windows(p: scenario.Point, image: int, ages: tuple[int, ...] | None = None) -> list[scenario.Group]:
     """The window in every flash phase opened at each of `ages` (the age limit and one short of it), at every delay
     across the tick."""
     ages = (step_age(), step_age() - 1) if ages is None else ages
-    return [aged_window(p, phase, age, n) for phase in PHASES for age in ages for n in range(len(AGED_DELAYS))]
+    return [aged_window(p, phase, age, n, image) for phase in PHASES for age in ages
+            for n in range(len(AGED_DELAYS))]
 
 
 def groups(p: scenario.Point, build: dict) -> list[scenario.Group]:
@@ -349,7 +356,7 @@ def groups(p: scenario.Point, build: dict) -> list[scenario.Group]:
     import bind_save  # they read this module's
     import save_burst
     image = container(build)
-    return [*windows(p), *aged_windows(p), alone(p, image), loaded(p, 'save-held', False, image),
+    return [*windows(p, image), *aged_windows(p, image), alone(p, image), loaded(p, 'save-held', False, image),
             loaded(p, 'save-starved', True, image), second(p, image),
             *([*save_burst.groups(p, build), *bind_save.groups(p, build)] if p.interfaces == 1 else [])]
 

@@ -4,114 +4,44 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_talker_diag_ctx.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-28
-  Description : Milan v1.2 Table 5.4 diagnostic counters, per Stream Output -
-                the talker-side mirror of KL_avtp_rx_monitor_ctx's Table 5.6
-                set. "For each Stream Output, the PAAD-AE shall keep track of
-                the counters in Table 5.4", and 5.4.2.25 Table 5.17 makes a
-                PAAD-AE "implement and return" them per descriptor - which is
-                why this is a context block and not one register set: before
-                it, GET_COUNTERS served STREAM_OUTPUT.0 a 0x1F mask whose
-                TIMESTAMP_UNCERTAIN bytes were constant zero (a claimed-valid
-                counter serving a frozen zero - the R5 lie), and every other
-                index an empty mask.
-
-                THE TABLE 5.4 SEMANTICS, exactly:
-
-                * STREAM_START / STREAM_STOP count edges of the talker's
-                  streaming state. The clause's invariant - START == STOP+1
-                  while streaming, START == STOP while not - holds by
-                  construction because both count edges of the SAME level.
-                  The level is the COMPOSED admission gate (ACMP+lwSRP+MAAP
-                  terms), i.e. "is this talker licensed and emitting", not a
-                  bare enable bit.
-                * FRAMES_TX counts every transmitted Stream Data AVTPDU,
-                  wrapping at 32 bits (IEEE 1722.1-2021 Table 7.159).
-                  Issue #726 ruling 6125741685 (2026-10-12) resolves the
-                  ambiguous Table 5.4 observation wording this way.
-                  MEDIA_RESET and TIMESTAMP_UNCERTAIN retain their
-                  observation-interval law. All three reset at each start.
-                * TIMESTAMP_UNCERTAIN qualifies tu BY TRANSMISSION: "the tu
-                  bit has been set in any of the TRANSMITTED Stream Data
-                  AVTPDUs" - a set tu with no PDU sent counts nothing, which
-                  is what distinguishes this counter from the free-running
-                  CLKV_TUCNT (0x780) interval count.
-                * MEDIA_RESET counts intervals in which mr toggled on a
-                  transmitted PDU. It is derived HERE from the mr bit the
-                  packetizer actually stamped into the PDU that frame_p_i
-                  announces (frame_mr_i), compared against the previous
-                  transmitted PDU of the SAME context - which is the clause
-                  sentence turned into logic, and which is why this counter
-                  cannot become a claimed-but-unbacked zero. It used to take
-                  an mr_p_i EVENT STROBE, and milan_datapath tied that strobe
-                  to 1'b0: mask bit 2 (Table 5.17 value 0x00000004) was
-                  claimed over a counter with no source, the exact shape of
-                  the RMON tie-off that read zero for months (VERSION 0x0013,
-                  the STATS_CAP 0x204 rule). A strobe port invites a tie-off
-                  and a tie-off is indistinguishable from silence; a port
-                  carrying the WIRE'S OWN BIT cannot lie, because if the wire
-                  really always carries mr = 0 then "never toggled" is the
-                  true answer and 0 is the counted, correct value.
-
-                THE OBSERVATION-INTERVAL BOUNDARY. An event strobe landing on
-                the same cycle as the interval tick is harvested INTO THE
-                CLOSING interval (the tick marks the interval's end, so a PDU
-                transmitted on it was transmitted during it). Folding it only
-                into seen_*_r would lose it outright: the tick's whole-vector
-                clear is a later nonblocking assignment than the per-bit fold,
-                so it wins, and the strobe is one cycle wide and never comes
-                back. This matters for sparse interval events: a lone
-                tu-stamped PDU or a single mr toggle survives the boundary.
-                At a start edge, the three counters reset
-                per Table 5.4. A simultaneous transmitted PDU is the first
-                count of the new run; its MR/TU flags enter the fresh interval.
-
-                The read side is an indexed combinational port: the AECP
-                response builder presents the descriptor_index it is
-                serving and latches all five counters in its single
-                const-load cycle. Context N_CTX_P-1 may be a CRF Media
-                Clock Output - same Table 5.4, same machinery; its frame
-                pulse is the CRF PDU strobe.
-
-  Spec refs   : Milan v1.2 5.3.7.7 Table 5.4, 5.4.2.25 Table 5.17
-  Company     : Kebag Logic
-------------------------------------------------------------------------------
-*/
-
-//! Per-talker Milan Table 5.4 counters: START/STOP edges of the composed
-//! streaming gate, interval-based MEDIA_RESET / TIMESTAMP_UNCERTAIN,
-//! per-AVTPDU FRAMES_TX with reset-on-start, indexed read port.
+ * KL_talker_diag_ctx: the diagnostic counters of each Stream Output (Milan v1.2 5.3.7.7, Table 5.4).
+ *
+ *   STREAM_START, STREAM_STOP         edges of streaming_i. Both come from one signal, so START is equal to STOP, or
+ *                                     one more while the output streams.
+ *   FRAMES_TX                         every packet that was sent (#726)
+ *   MEDIA_RESET, TIMESTAMP_UNCERTAIN  observation intervals in which a sent packet had a changed mr, or tu = 1
+ *
+ * A start sets the last three to 0. A packet in the clock of a start is the first one of the new run.
+ *
+ * Interval An event in the clock that ends an interval belongs to that interval. The interval logic reads the event
+ *          itself and not only the flag, as the flag is cleared in the same clock and the event would be lost.
+ * mr       frame_mr_i is the bit in the packet, and the module looks for a change of it. A pulse "mr changed" would be
+ *          a port that somebody can tie to 0, and then the counter would read 0 without a reason.
+ *
+ * milan_datapath builds it once, with a context for each AAF output and one for the CRF output when there is one.
+ */
 
 `default_nettype none
 
 module KL_talker_diag_ctx #(
-  parameter int unsigned N_CTX_P       = 2,           //! stream outputs
-                                                      //! (AAF talkers + CRF)
-  //! observation interval in clk_i cycles; <= 1 s per the clause. TBs
-  //! shrink it so a case sees interval boundaries in simulation time.
+  parameter int unsigned N_CTX_P       = 2,           //! Stream Outputs, 1 to 16
+  //! observation interval, clocks; one second at most
   parameter int unsigned TICK_CYC_P    = 100_000_000
 )(
   input  wire                clk_i,
   input  wire                rst_n,
 
-  //! composed per-output streaming level (the licence + emission state)
+  //! 1: the output may send and does, one bit each
   input  wire [N_CTX_P-1:0]  streaming_i,
-  //! one-cycle PDU-emitted strobe + which output it belongs to
+  //! pulse: a packet was sent, and by which output
   input  wire                frame_p_i,
   input  wire [3:0]          frame_idx_i,
-  //! AVTP "tu" level stamped into outgoing PDUs (KL_ptp_clock_validity)
+  //! tu bit of that packet
   input  wire                tu_i,
-  //! AVTP "mr" bit AS STAMPED into the PDU frame_p_i announces (1722-2016
-  //! 4.4.4.3). MEDIA_RESET is derived from a change in THIS bit between
-  //! consecutive transmitted PDUs of the same context - see the banner on
-  //! why the counter takes the wire's bit and not an event strobe.
+  //! mr bit of that packet (IEEE 1722-2016 4.4.4.3)
   input  wire                frame_mr_i,
 
-  //! indexed read: all five Table 5.4 counters for one Stream Output
+  //! read port, combinational: the counters of one output. A number that does not exist reads output 0
   input  wire [3:0]          rd_idx_i,
   output logic [31:0]        rd_start_o,
   output logic [31:0]        rd_stop_o,
@@ -119,12 +49,8 @@ module KL_talker_diag_ctx #(
   output logic [31:0]        rd_tu_o,
   output logic [31:0]        rd_ftx_o,
 
-  //! one-cycle per-context pulse the cycle a Table 5.4 counter is WRITTEN
-  //! (START/STOP edge, transmitted AVTPDU or interval-close increment) - the Milan 5.4.5
-  //! Table 5.22 unsolicited GET_COUNTERS trigger ("sent when one of the
-  //! counters is updated"). The 1/s-per-descriptor restriction belongs to
-  //! the notification scheduler. A start edge resetting the three
-  //! reset-on-start counters also reports its START increment.
+  //! pulse: a counter of this output changed, FRAMES_TX included. Milan v1.2 Table 5.22 sends the counters then; the
+  //! limit of one message a second is with the sender
   output logic [N_CTX_P-1:0] dirty_p_o
 );
 
@@ -132,11 +58,8 @@ module KL_talker_diag_ctx #(
     $error("KL_talker_diag_ctx: N_CTX_P=%0d outside 1..16 (the 4-bit index feeds).",
            N_CTX_P);
 
-  //! context-index width (N_CTX_P == 1 still needs a 1-bit select)
   localparam int unsigned IXW_C = $clog2(N_CTX_P == 1 ? 2 : N_CTX_P);
 
-  //! observation-interval divider (free-running; the clause fixes only an
-  //! upper bound on the interval, not its phase)
   localparam int unsigned TICKW_C = $clog2(TICK_CYC_P);
   logic [TICKW_C-1:0] tick_cnt_r;
   logic               tick_p_r;
@@ -153,28 +76,20 @@ module KL_talker_diag_ctx #(
     end
   end : diag_tick
 
-  //! the five counters + the per-interval seen flags
-  //! Read/write visibility is verification-only. The NxN integration bench
-  //! seeds a different signature in every context, then reads every one back
-  //! through the real processor GET_COUNTERS path. That makes an aliased or
-  //! clamped index fail even when real talkers happen to share event history.
+  // The bench milan_dp writes a different value into each context and reads it back through GET_COUNTERS, to find an
+  // index that goes wrong.
   logic [31:0] start_r  [N_CTX_P] /* verilator public_flat_rw */;
   logic [31:0] stop_r   [N_CTX_P] /* verilator public_flat_rw */;
   logic [31:0] mreset_r [N_CTX_P] /* verilator public_flat_rw */;
   logic [31:0] tuiv_r   [N_CTX_P] /* verilator public_flat_rw */;
   logic [31:0] ftx_r    [N_CTX_P] /* verilator public_flat_rw */;
-  logic [N_CTX_P-1:0] seen_tu_r;   //! ... with tu set
-  logic [N_CTX_P-1:0] seen_mr_r;   //! ... with mr toggled
-  logic [N_CTX_P-1:0] strm_q_r;    //! streaming level, for the edge
-  //! mr of each context's LAST transmitted PDU (1722-2016 4.4.4.3: the bit
-  //! "stays at its new value until a new media clock restart is needed", so
-  //! the toggle IS the difference between consecutive transmitted PDUs).
-  //! Reset 0 = the wire's own reset state, so a first PDU carrying mr = 1
-  //! counts - a restart really did happen before it.
+  logic [N_CTX_P-1:0] seen_tu_r;   //! in this interval, a packet had tu = 1
+  logic [N_CTX_P-1:0] seen_mr_r;   //! in this interval, mr changed
+  logic [N_CTX_P-1:0] strm_q_r;    //! streaming_i, a clock before
+  //! mr of the last packet sent. 0 after reset, as on the wire: a first packet with mr = 1 follows a restart and counts
   logic [N_CTX_P-1:0] mr_q_r;
 
-  //! this cycle's per-context events, decoded once (the interval close reads
-  //! them alongside the seen_* flags so a tick-cycle strobe is not lost)
+  //! events of this clock: a packet, with tu = 1, with a changed mr
   logic [N_CTX_P-1:0] ev_f_w, ev_tu_w, ev_mr_w;
   always_comb begin : diag_events
     ev_f_w  = '0;
@@ -205,7 +120,6 @@ module KL_talker_diag_ctx #(
       dirty_p_o <= '0;
     end else begin
       dirty_p_o <= '0;
-      //! Count each transmitted PDU; MR/TU fold into interval flags.
       for (int c = 0; c < N_CTX_P; c++) begin
         if (ev_f_w[c]) begin
           ftx_r[c] <= ftx_r[c] + 32'd1;
@@ -214,21 +128,14 @@ module KL_talker_diag_ctx #(
       end
       seen_tu_r <= seen_tu_r | ev_tu_w;
       seen_mr_r <= seen_mr_r | ev_mr_w;
-      //! remember the mr this context just put on the wire
       if (frame_p_i && (32'(frame_idx_i) < N_CTX_P))
         mr_q_r[frame_idx_i[IXW_C-1:0]] <= frame_mr_i;
 
-      //! interval close: harvest the flags AND this cycle's events - a strobe
-      //! on the tick cycle belongs to the interval the tick is closing, and
-      //! folding it only above would lose it (the clear below is the later
-      //! nonblocking assignment, and the strobe never returns)
+      // the interval ends
       if (tick_p_r) begin
         for (int c = 0; c < N_CTX_P; c++) begin
           if (seen_tu_r[c] | ev_tu_w[c]) tuiv_r[c]   <= tuiv_r[c] + 32'd1;
           if (seen_mr_r[c] | ev_mr_w[c]) mreset_r[c] <= mreset_r[c] + 32'd1;
-          //! Table 5.22 triggers whenever any counter is updated. This raw
-          //! source includes anomaly counters. Per-controller coalescing and the 1/s limit
-          //! belong to the notification scheduler, never to this producer.
           if ((seen_tu_r[c] | ev_tu_w[c]) |
               (seen_mr_r[c] | ev_mr_w[c]))
             dirty_p_o[c] <= 1'b1;
@@ -237,9 +144,7 @@ module KL_talker_diag_ctx #(
         seen_mr_r <= '0;
       end
 
-      //! streaming edges: START/STOP count the SAME level so the clause
-      //! invariant (START == STOP or STOP+1) holds structurally; a start
-      //! resets the three per-run counters per Table 5.4
+      // last, so that a start wins over the counts above
       strm_q_r <= streaming_i;
       for (int c = 0; c < N_CTX_P; c++) begin
         if (streaming_i[c] && !strm_q_r[c]) begin : g_start
@@ -247,10 +152,7 @@ module KL_talker_diag_ctx #(
           mreset_r[c] <= '0;
           tuiv_r[c]   <= '0;
           ftx_r[c]    <= {31'd0, ev_f_w[c]};
-          //! and the pending flags: a stop->start inside one interval must
-          //! not carry the pre-stop activity into the fresh counters - but
-          //! THIS cycle's event belongs to the stream that just started, so
-          //! it survives the wipe instead of being erased with the history
+          // what came before the start does not count for the new run, but a packet of this clock does
           seen_tu_r[c] <= ev_tu_w[c];
           seen_mr_r[c] <= ev_mr_w[c];
           dirty_p_o[c] <= 1'b1;
@@ -263,9 +165,6 @@ module KL_talker_diag_ctx #(
     end
   end : diag_track
 
-  //! indexed combinational read (out-of-range index reads context 0's
-  //! shape of zeros? No - it reads a CLAMPED index; the AECP builder only
-  //! presents directory-served indexes, and a clamp can never invent data)
   wire [IXW_C-1:0] ridx_w = (32'(rd_idx_i) < N_CTX_P)
                             ? rd_idx_i[IXW_C-1:0]
                             : '0;
