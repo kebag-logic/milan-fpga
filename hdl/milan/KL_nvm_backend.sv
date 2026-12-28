@@ -613,7 +613,7 @@ module KL_nvm_backend #(
     S_EREQ,     // ERASE: offer one byte 0xFF
     S_EDONE,    // ERASE: wait until it is written
     S_FIN,      // pulse done
-    S_ERR       // pulse err; the last state, see err_r
+    S_ERR       // pulse err
   } state_e;
 
   state_e      state_r;
@@ -687,6 +687,7 @@ module KL_nvm_backend #(
   assign last_byte_w       = (bytes_left_r <= 16'd1);
 
   state_e first_state_w, state_next_w;
+  logic   state_lost_w;
 
   //! where a granted operation starts; the last two lines overrule the first three
   always_comb begin : pump_first_state
@@ -699,6 +700,7 @@ module KL_nvm_backend #(
 
   always_comb begin : pump_next_state
     state_next_w = state_r;
+    state_lost_w = 1'b0;
     case (state_r)
       S_IDLE:     if (grant_w) state_next_w = first_state_w;
       S_RDBLANK:  if (byte_done_w && last_byte_w) state_next_w = S_FIN;
@@ -721,7 +723,11 @@ module KL_nvm_backend #(
                   else if (mem_wr_ready_i)   state_next_w = S_EDONE;
       S_FIN, S_ERR:
                   state_next_w = S_IDLE;
-      default:    state_next_w = S_IDLE;  // 13 to 15, the codes without a state; each state has its own arm
+      //! a code without a state, where a flipped bit can lead: the initiator waits for done or err, so it gets err
+      default: begin
+                  state_next_w = S_IDLE;
+                  state_lost_w = 1'b1;
+      end
     endcase
   end
 
@@ -737,9 +743,7 @@ module KL_nvm_backend #(
       grant_r          <= grant_w;
       grant_mutation_r <= grant_mutation_w;
       done_r           <= (state_r == S_FIN);
-      //! also from the codes 13 to 15, which have no state: a flipped bit can lead there, and the initiator waits for
-      //! done or err
-      err_r            <= (state_r >= S_ERR);
+      err_r            <= (state_r == S_ERR) || state_lost_w;
     end
   end
 

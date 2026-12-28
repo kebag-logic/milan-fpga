@@ -131,7 +131,7 @@ The firmware and the tools lay out the same image, so [`check_nvm_record_space.p
 
 **A status bit.** The words are read through `PP_NVM_SEL`, `PP_NVM_DATA` and `PP_NVM_STAT`. Describe the bit in `scripts/register_descriptions.json`, and write the [register reference](../../../docs/reference/REGISTER_MAP.md) again.
 
-**A step of the pump.** Add the state to `state_e`, in front of `S_ERR`: `err_r` counts every code from `S_ERR` on as an error. Add its arm in `pump_next_state`. Without one the state goes idle at once, and the initiator gets neither done nor err.
+**A step of the pump.** Add the state to `state_e` and its arm in `pump_next_state`. A state without an arm ends the operation with an error.
 Then look at each signal that names states: `byte_done_w` and `image_byte_done_w` if a byte can end there, `mem_wr_end_w` if it waits for a write, `starving_w`, `pump_data`, and the outputs behind the pump.
 The planted defects of three benches quote these lines, in `nvm_backend/mutate.py`, `nvm_cosim/mutate.py` and `milan_dp/dynmap_mutants.py`. A row whose text is gone stops its bench.
 
