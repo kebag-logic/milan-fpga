@@ -9,6 +9,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Contents
 
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
+- **[Unreleased - gPTP pin 488cca09](#unreleased---gptp-pin-488cca09)** -- A neighbor's clock step keeps asCapable.
 - **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
 - **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
@@ -79,6 +80,21 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Milan's one notification per second and descriptor stands.
 - Once in 49.7 days one may wait 4 s.
 - `GET_COUNTERS` always answered with the current counts.
+
+## Unreleased - gPTP pin 488cca09
+
+- gPTP `488cca09` brings PRs #125 and #127.
+- PR #127 cures gPTP #126.
+- A detected neighbor clock step counts as one lost response.
+- Before, it was taken as a clock rate.
+- One such step could clear asCapable.
+- The last good ratio and delay stay.
+- The limit is a measured rate 488 ppm from nominal.
+- A lasting wrong rate clears asCapable at the fifth exchange.
+- At equal rates that is about 0.49 ms/s.
+- A rate difference between the clocks moves that figure.
+- Smaller steps still pass unseen.
+- PR #125 only adds a make target for developers.
 
 ## Unreleased - gPTP pin 20a12f58
 

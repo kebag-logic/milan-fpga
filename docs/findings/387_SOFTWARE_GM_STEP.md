@@ -301,8 +301,6 @@ They were not recreated.
 
 The bench packet and index files are as on the [switch-cycle page](599_394_E1_LINK_CYCLES.md#artifact-hashes).
 
-The public packet is on branch `b1-review-evidence` under `review-evidence/b1-r1/author-r2/`; PR #620 records its pinned commit.
-
 Raw captures are retained in private cold storage, keyed by the SHA-256 values in the table below.
 
 The packet's retention manifest matches every retained copy to its row.
@@ -372,8 +370,7 @@ step invalidates rate history and keeps the last valid link delay. The
 identity gate, the switch cycles and the rest of the session are in the
 [#117 findings](117_GPTP_SILICON_EVIDENCE.md#2026-10-16-bench-lane-b19-on-dev-9ef71772).
 No read on the device distinguishes this image from dev `5603c353`, so its
-identity rests on the
-[provenance record](https://github.com/kebag-logic/milan-fpga/tree/bbc53aabb02a1654812ba2eaa1642f5e36e69ce0/review-evidence/645-b18-r1/manager-provenance)
+identity rests on the provenance record
 (bitstream SHA-256 `4b5a391af524cb3b490099381c0fd9e3275383fc51c163a75fb78cdb054ffcca`,
 AEM descriptor SHA-256 `4fc8d61582a965fe648abc0c15d0551153ff2b27f202d1fbc8319fbb4bdb396d`).
 Its continuity to this session is the
