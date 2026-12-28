@@ -34,7 +34,7 @@ flowchart LR
     MEDIA <-- "2 control face" --> MBX
     CHI["3 host window"] --- MBX
   end
-  subgraph CPU["control processor: soft core now, ARM with Linux later"]
+  subgraph CPU["control processor: soft core now, another one later"]
     DEV["device code:<br/>loop, driver, store"] -- "5 each core's own header" --- STACK["tsn-c-stack<br/>ADP, ACMP, MAAP, AECP"]
     STACK -- "4 common port" --- DEV
   end
@@ -106,14 +106,14 @@ Three rules hold for all four cores already, and stay: the caller owns all memor
 
 The same stack runs on three devices. No file of the stack knows which one.
 
-| | Soft core, AX7101 (the product) | Soft core, Zynq test board | ARM with Linux, later |
+| | Soft core, AX7101 (the product) | Soft core, Zynq test board | Another platform, later |
 |---|---|---|---|
 | The stack: `S:src/`, `S:include/` | the same bytes | the same bytes | the same bytes |
-| The port: clock, timer, seed, and each core's own table | the firmware's adapters over the mailbox (`F:.../adp/adp_mbx.c`, `maap/`, `acmp/`, `aecp/`, `mbx/mbx.c`) | **the same files** | one new port: sockets and a timer list (`S:` issues 4 to 15) |
-| `now_ms`, `timer`, `seed` | the fabric's counter and timer bank (`F:.../mbx/mbx.h:240`, `:244-245`); for ADP's seed the flash driver's microseconds (`F:.../plat/ctrl_plat.c:126-137`) | the same | `CLOCK_MONOTONIC`, the dispatcher's timers |
+| The port: clock, timer, seed, and each core's own table | the firmware's adapters over the mailbox (`F:.../adp/adp_mbx.c`, `maap/`, `acmp/`, `aecp/`, `mbx/mbx.c`) | **the same files** | one new port, written for it (`S:` issues 4 to 15) |
+| `now_ms`, `timer`, `seed` | the fabric's counter and timer bank (`F:.../mbx/mbx.h:240`, `:244-245`); for ADP's seed the flash driver's microseconds (`F:.../plat/ctrl_plat.c:126-137`) | the same | that platform's clock and timers |
 | Bus access below the port | three calls (`F:.../mbx/mbx_hal.h:40-48`), one file for a memory-mapped window (`F:.../plat/mbx_plat_mmio.c:4-12`) | the same file | the same three calls where the device has this FPGA |
 | Differs by configuration only | memory kind, window base, clock, interface count (`F:.../mbx/mbx_contract.h:27`), sinks and sources (`S:include/acmp.h:157-160`) | the same keys, other values | build options |
-| Board knowledge, outside the port | one table of values, `struct ctrl_plat_env` (`F:.../plat/ctrl_plat.h:105-119`): flash, UART, PHY bus, reset | the same table, other values | the kernel's |
+| Board knowledge, outside the port | one table of values, `struct ctrl_plat_env` (`F:.../plat/ctrl_plat.h:105-119`): flash, UART, PHY bus, reset | the same table, other values | that platform's own |
 
 Nothing in the code prevents the two soft cores from sharing the port files: the adapters reach hardware only through the three calls. One point is not checked: the PHY readout knows one PHY's vendor registers (`F:.../plat/ctrl_plat_phy.h:253`), and the test board's image is not merged yet.
 **No `#ifdef` for a board in the stack.** There is none today: its only conditions are sizes and debug checks (`acmp.h:157-160`, `S:src/acmp.c:39`, `S:src/maap.c:6`). AECP brings one device macro, `CTRL_IDENTIFY_BUTTON` (`F:.../aecp/aecp.c:214`); step S5a turns it into configuration.
@@ -127,7 +127,7 @@ The four callbacks that the integrator wires between AECP, ACMP and ADP stay cal
 
 ### 2.5 A later option, not a step: one life cycle in the stack
 
-One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, would save a Linux port from writing it again. It is not proposed now. It may come back when it can show that it loses none of these: ACMP's redelivery order (`PORTING.md:87-88`); the order of start, with ADP silent until the face has acknowledged (`F:.../plat/ctrl_plat.c:487-507`, `F:.../app/ctrl_app_aecp.c:334-353`); a START that is queued and dropped when its request has timed out (`ctrl_app_aecp.c:257-270`); change notices only after the response was accepted (`:286-297`); the retry budget. The right moment to judge is when the Linux port has written its own composition and the two can be compared.
+One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, would save a port to another platform from writing it again. It is not proposed now. It may come back when it can show that it loses none of these: ACMP's redelivery order (`PORTING.md:87-88`); the order of start, with ADP silent until the face has acknowledged (`F:.../plat/ctrl_plat.c:487-507`, `F:.../app/ctrl_app_aecp.c:334-353`); a START that is queued and dropped when its request has timed out (`ctrl_app_aecp.c:257-270`); change notices only after the response was accepted (`:286-297`); the retry budget. The right moment to judge is when such a port has written its own composition and the two can be compared.
 
 **What can be deleted on the C side** is little: one of the two timer members in ADP and in MAAP, the names `clock` and `random`, and the two "now plus delay" lines in the firmware's adapters. The gain is for the next device: one clock, one timer service, one page that says so.
 
@@ -307,7 +307,7 @@ Still open:
 
 | # | Decision | Recommendation | Cost of the other answer |
 |---|---|---|---|
-| 1 | May the stack change its three port tables once, in the small form of 2.2: three common members, and the deadline timer in ADP and MAAP (S1 to S3)? | Yes, one core for each pull request, before the Linux port is written. | A Linux port writes two timer forms. Nothing else is lost: this is a small question. |
+| 1 | May the stack change its three port tables once, in the small form of 2.2: three common members, and the deadline timer in ADP and MAAP (S1 to S3)? | Yes, one core for each pull request, before a port to another platform is written. | Such a port writes two timer forms. Nothing else is lost: this is a small question. |
 | 2 | When is a binding "saved"? The stack's text says: written before `persist` returns, or the response is held ([`S:PORTING.md:278`](https://github.com/kebag-logic/tsn-c-stack/blob/79ed6bab5d610848302df48c8bdd26bcfe10ea4e/docs/PORTING.md#L278)). The firmware marks it and writes later (`F:.../app/ctrl_app_aecp.c:29-34`, `:286-290`, `F:.../plat/ctrl_plat.c:116-120`). | Decide it in a ticket of the store, not in an interface. Until then the firmware's README says which of the two it does. | Holding the response costs answer time, not measured. Leaving it open keeps two texts that disagree. |
 
 ### What was not measured
