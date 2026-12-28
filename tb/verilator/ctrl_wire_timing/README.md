@@ -130,6 +130,8 @@ The grandmaster changes of that harness's other rows are not part of the compose
 A grader given another clock, or a log whose milliseconds drifted, is refused.
 The n-th transmit commit on a channel is the n-th frame of that channel to leave `KL_mbx` (`MTX`); interface 0's, in order, are that protocol's frames at the MAC.
 A count that disagrees, a frame before its commit, or an interface 0 frame that never reaches the MAC is refused.
+The composed load brings a Listener Ready for the entity's own stream, so the datapath sends that stream after its Talker Advertise.
+No channel carries its frames: they are counted, not timed, and each is refused unless a Talker Advertise that left before it names its `stream_id`, address and VLAN.
 Every figure is interface 0's.
 
 | Path | From | To | Bound |
@@ -292,7 +294,8 @@ Each clean log must pass, and each control must be refused or found by its own w
 
 The clean logs are `clean`, `clean-announce-interval` and `clean-two-interfaces`, with no finding.
 The fourth, `clean-censored-at-the-end`, ends 49 ms after an unanswered command, which it must report as censored and not as a finding.
-The fifth, `clean-loaded`, is `clean` under a load as the model logs it: an offer before each bind, its echo skipped before the ANNOUNCE; an offer at each of MAAP's five arms, the last one's deadline past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; then, after the ANNOUNCE, 70 unrelated frames sent, more than a 64-frame history of every protocol held, one more offer whose echo is found, and a last offer the log ends inside, one of its three frames received.
+The fifth, `clean-streaming`, is `clean` with the entity's Talker Advertise and four frames of its own stream.
+The sixth, `clean-loaded`, is `clean` under a load as the model logs it: an offer before each bind, its echo skipped before the ANNOUNCE; an offer at each of MAAP's five arms, the last one's deadline past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; then, after the ANNOUNCE, 70 unrelated frames sent, more than a 64-frame history of every protocol held, one more offer whose echo is found, and a last offer the log ends inside, one of its three frames received.
 It must report its load exactly: 5 MAAP offers queued, 4 delivered and 3 expiries met (the cancelled arm's burst is delivered and meets none), and 2 AECP offers queued, 1 delivered whole and 1 in part.
 So a grader that counted a cancelled arm's burst as meeting its expiry, or no offer as delivered in part, fails it.
 
@@ -312,6 +315,9 @@ So a grader that counted a cancelled arm's burst as meeting its expiry, or no of
 | `no-mailbox-egress` | every `MTX` line gone | `no KL_mbx egress` |
 | `egress-without-commit` | a frame leaving `KL_mbx` with no commit | `frames left KL_mbx after` |
 | `bench-frames-counted-as-interface-0` | at two interfaces, interface 1's frames logged as interface 0's | `never reached the MAC` |
+| `stream-never-advertised` | the entity's stream at the MAC, with no Talker Advertise before it | `no Talker Advertise sent before it` |
+| `stream-to-another-address` | the stream sent to an address its Talker Advertise does not name | `no Talker Advertise sent before it names its stream` |
+| `tagged-control-frame` | a tagged ACMP frame | `a frame of protocol 0x8100 left the MAC` |
 | `missing-aecp-response` | the first AEM response gone | `has no final response` |
 | `late-aecp-response` | each AEM response 240 ms after its command | `aecp.response: 240.0 ms is not under 240.0 ms` |
 | `aecp-in-progress` | an IN_PROGRESS answer before each final response | `IN_PROGRESS answers` |

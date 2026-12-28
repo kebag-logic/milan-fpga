@@ -19,7 +19,11 @@ load and presence only.
 COMMITS. The n-th TX_HEAD write on a channel is the n-th frame of that channel
 to leave KL_mbx on any interface (MTX); interface 0's of those, in order, are
 that channel's protocol's frames at the MAC. Refused when the counts differ or
-a frame leaves before its commit.
+a frame leaves before its commit. The entity's own stream, which the datapath
+sends once a Listener is ready, has no commit: a tagged AVTP frame is that
+stream's only when a Talker Advertise that left the MAC before it names its
+stream_id, destination address and VLAN (IEEE 802.1Q-2018 35.2.2.8). Any
+other frame that no channel carries is refused.
 
 ACMP (#868 item 1; Milan v1.2 5.5.2.3, Table 5.26: each command transaction
 times out at 200 ms, replacing IEEE 1722.1-2021 Table 8-1's value):
@@ -139,6 +143,8 @@ FRAMES_PER_DRAW = 4
 CHANNELS = ('adp', 'acmp', 'aecp', 'maap', 'srp')
 #: AVTP control subtypes (IEEE 1722-2016 Table 6; IEEE 1722.1-2021 Table B.1).
 SUBTYPES = {0xFA: 'adp', 0xFB: 'aecp', 0xFC: 'acmp', 0xFE: 'maap'}
+#: A tagged AVTP frame of no control subtype: a stream's, which the datapath sends and no channel carries.
+STREAM = 'stream'
 #: ACMP message types (IEEE 1722.1-2021 Table 8-1; Milan v1.2 5.5.2 renames CONNECT_RX as BIND_RX).
 PROBE_TX, PROBE_TX_RESPONSE, BIND_RX, BIND_RX_RESPONSE = 0, 1, 6, 7
 #: AECP message types (IEEE 1722.1-2021 Table 9-1): AEM and vendor-unique (Milan's MVU) commands and responses.
@@ -172,8 +178,10 @@ class Wire:
 
     @property
     def protocol(self) -> str:
-        """The protocol the frame carries: the AVTP control subtype, or MSRP and MVRP as srp."""
+        """The protocol the frame carries: the AVTP control subtype, MSRP and MVRP as srp, or a tagged stream."""
         ethertype = int.from_bytes(self.data[12:14], 'big')
+        if ethertype == 0x8100 and self.data[16:18] == b'\x22\xf0' and self.data[18] not in SUBTYPES:
+            return STREAM
         if ethertype == 0x22F0:
             return SUBTYPES.get(self.data[14], 'avtp')
         return {0x22EA: 'srp', 0x88F5: 'srp'}.get(ethertype, f'0x{ethertype:04x}')
@@ -211,6 +219,37 @@ class Offer:
     skipped_on: list[int]
     #: The interfaces whose first ANNOUNCE had left when the offer was queued (the log's order is the model's).
     announced: frozenset[int]
+
+
+def advertised(data: bytes) -> list[bytes]:
+    """The stream each Talker Advertise of an MSRPDU declares: its stream_id, destination address and VLAN, the
+    first 16 bytes of FirstValue (IEEE 802.1Q-2018 35.2.2.8; AttributeType 1), one value a vector as lwSRP packs
+    it. A Message carries its AttributeType, its value's length and its list's length (35.2.2.3 to 35.2.2.5)."""
+    out: list[bytes] = []
+    at = 15   # past the two addresses, the EtherType and ProtocolVersion
+    while data[12:14] == b'\x22\xea' and at + 4 <= len(data) and data[at]:
+        size = int.from_bytes(data[at + 2:at + 4], 'big')
+        if data[at] == 1 and size >= 18:
+            out.append(data[at + 6:at + 22])   # past the VectorHeader
+        at += 4 + size
+    return out
+
+
+def refuse_unadvertised(log: Log) -> int:
+    """The entity's own stream frames at the MAC, each refused unless a Talker Advertise sent before it names its
+    stream; how many there are."""
+    declared: set[bytes] = set()
+    frames = 0
+    for w in log.tx:
+        if w.protocol == 'srp':
+            declared.update(advertised(w.data))
+        elif w.protocol == STREAM:
+            stream = w.data[22:30] + w.data[0:6] + bytes((w.data[14] & 0x0F, w.data[15]))
+            if stream not in declared:
+                raise Refused(f'a stream frame left the MAC at cycle {w.first}, and no Talker Advertise sent before '
+                              f'it names its stream ({stream.hex()})')
+            frames += 1
+    return frames
 
 
 def is_announce(data: bytes) -> bool:
@@ -366,6 +405,8 @@ def matched_commits(log: Log) -> list[tuple[Wire, int]]:
         left[ch].append((at, iface))
     sent: dict[str, list[Wire]] = {name: [] for name in CHANNELS}
     for w in log.tx:
+        if w.protocol == STREAM:
+            continue   # refuse_unadvertised() checks it
         if w.protocol not in sent:
             raise Refused(f'a frame of protocol {w.protocol} left the MAC, which no mailbox channel carries')
         sent[w.protocol].append(w)
@@ -695,6 +736,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
         raise Refused('the firmware never reached its ready line')
     us = clock(log, sys_hz)
     findings: list[str] = []
+    streamed = refuse_unadvertised(log)
     matched = matched_commits(log)
     commit_of = {id(w): at for w, at in matched}
     window = Window(log.ms[-1][0], sys_hz // 1000)
@@ -720,6 +762,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
         findings.append('maap.announce_interval: no sample')
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
+                  stream_frames=streamed,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
                   simulated_ms=log.ms[-1][1], summary=log.summary, censored=window.censored,
                   load=dict(sorted(load.items())), rows=rows)
@@ -747,7 +790,8 @@ def table(result: dict) -> str:
     censored = ', '.join(result['censored']) or 'none'
     strict_text = ', '.join(strict) or 'none'
     return '\n'.join(out) + (f"\n\nMargin to a clause's own end, beside its widened bound: {strict_text}."
-                              f"\n\nLoad: {loads}. Simulated {result['simulated_ms']} ms. Censored (the log ends "
+                              f"\n\nLoad: {loads}. The entity's own stream: {result['stream_frames']} frames. "
+                              f"Simulated {result['simulated_ms']} ms. Censored (the log ends "
                               f"within the command's bound, unanswered): {censored}.\n")
 
 

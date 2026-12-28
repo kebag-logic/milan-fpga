@@ -211,6 +211,13 @@ def announced(delays: tuple[int, ...] = ADP_DELAYS, **changes: object) -> Synth:
 #: SRP Listener Ready).
 LOAD_FRAME = f.adp(f.ADP_DISCOVER, s.OTHER_ENTITY, s.budget.CTL_MAC, f.Adp(valid_time=0)).hex()
 SRP_FRAME = s.budget.listener_ready(POINT).hex()
+#: The entity's own stream as it declares it (IEEE 802.1Q-2018 35.2.2.8: stream_id, address, VLAN 2, then its TSpec,
+#: priority and latency), the MSRPDU that does, and a frame of that stream.
+STREAM_ID, STREAM_DA, STREAM_VLAN = f.be(POINT.mac << 16, 8), f.be(0x91E0F0004760, 6), b'\x00\x02'
+ADVERTISE = f.msrp(ENTITY_MAC, [f.mrp_message(2, f.domain_value(6, 3, 2), [1]), f.mrp_message(
+    1, STREAM_ID + STREAM_DA + STREAM_VLAN + bytes.fromhex('00d900017000000000'), [1])]).hex()
+STREAM_FRAME = (STREAM_DA + f.be(ENTITY_MAC, 6) + b'\x81\x00\x60\x02\x22\xf0\x02\x81\x00\x01' + STREAM_ID
+                + bytes(60)).hex()
 #: The unrelated frames sent after the ANNOUNCE in the loaded log: more than the 64 a whole-traffic history held.
 UNRELATED = 70
 
@@ -285,6 +292,16 @@ LOADED = {'acmp': dict(queued_offers=2, queued_frames=6, skipped=2, armed=0, del
                        delivered_frames=4, expiries_met=0),
           'maap': dict(queued_offers=5, queued_frames=10, skipped=5, armed=5, delivered_offers=4, partial_offers=0,
                        delivered_frames=8, expiries_met=3)}
+
+
+def streaming(advertise: str = ADVERTISE, frame: str = STREAM_FRAME) -> list[str]:
+    """clean() with the entity's Talker Advertise sent at 1650 ms (none when empty) and, from 1 ms after it, four
+    frames of its stream at the MAC, which have no commit and never pass KL_mbx."""
+    log = clean()
+    if advertise:
+        log.send(1650 * MS, 'srp', advertise)
+    log.lines += [f'TXW {1651 * MS + n * 12_500} {1651 * MS + n * 12_500 + 440} 90 {frame}' for n in range(4)]
+    return log.text()
 
 
 def without(lines: list[str], what: Callable[[str], bool]) -> list[str]:
@@ -415,6 +432,13 @@ CONTROLS = (
     ('egress-without-commit', lambda: extra_egress(clean().text()), SYS_HZ, 1, 1, 'frames left KL_mbx after'),
     ('bench-frames-counted-as-interface-0', lambda: two_interfaces(clean().text(), interface=0), SYS_HZ, 2, 1,
      'never reached the MAC'),
+    # the entity's own stream (#879): sent before its Talker Advertise, or to an address that one does not name; and
+    # a tagged frame of a control subtype, which no channel sends
+    ('stream-never-advertised', lambda: streaming(advertise=''), SYS_HZ, 1, 1, 'no Talker Advertise sent before it'),
+    ('stream-to-another-address', lambda: streaming(frame='91e0f0004761' + STREAM_FRAME[12:]), SYS_HZ, 1, 1,
+     'no Talker Advertise sent before it names its stream'),
+    ('tagged-control-frame', lambda: streaming(frame=STREAM_FRAME[:36] + 'fc' + STREAM_FRAME[38:]), SYS_HZ, 1, 1,
+     'a frame of protocol 0x8100 left the MAC'),
     # AECP (#868 item 3)
     ('missing-aecp-response', lambda: without(clean().text(), is_aecp_response), SYS_HZ, 1, 1,
      'has no final response'),
@@ -470,6 +494,7 @@ CONTROLS = (
 #: The clean logs, each graded at its interfaces and ANNOUNCEs, which must pass.
 #: Each with the commands it must report as censored, and the load it must report (None: not compared).
 CLEAN = (('clean', lambda: clean().text(), 1, 1, [], None),
+         ('clean-streaming', streaming, 1, 1, [], None),
          ('clean-announce-interval', lambda: announced().text(), 1, 2, [], None),
          ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, [], None),
          # the log ends 49 ms after a command, unanswered: within its bound, censored and not a finding
