@@ -325,6 +325,8 @@ def arguments() -> argparse.Namespace:
                         help='build that planted defect at 1x1 and the product clock; run its group; it must be '
                         'caught by its own words')
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--evidence', type=Path, help='with --self-test: the file that names all it judged, written '
+                        'only when both suites are complete')
     return parser.parse_args()
 
 
@@ -339,13 +341,20 @@ def plant_findings(plant: hooks.Plant, findings: list[str]) -> list[str]:
     return [finding for finding in findings if finding.startswith(plant_wanted(plant) + ':')]
 
 
+def self_test(evidence: Path | None) -> int:
+    """Both suites, and whether they judged all they owe (selftest_evidence.py)."""
+    import hooks_selftest
+    import selftest_evidence
+    import shared_steps_test   # the CPU budget harness's
+    return selftest_evidence.verdict({'hooks_selftest.py': hooks_selftest.judged(),
+                                      'shared_steps_test.py': shared_steps_test.judged()}, evidence)
+
+
 def main() -> int:
     """Build or reuse, run, grade and tabulate one point; or one plant; or the self-test."""
     args = arguments()
     if args.self_test:
-        import hooks_selftest
-        import shared_steps_test   # the CPU budget harness's
-        return hooks_selftest.main() | shared_steps_test.main()
+        return self_test(args.evidence)
     if not args.build_dir or not (args.point or args.plant):
         print('REFUSED: --build-dir and --point (or --plant) are required')
         return 2

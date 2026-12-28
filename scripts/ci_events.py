@@ -1239,7 +1239,9 @@ CARRIER_STEP_LISTS = {
          )},
         {"name": "Control timing hooks harness self-test",
          "run": (
-             'python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test',
+             'python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test '
+             '--evidence "$RUNNER_TEMP/hooks-self-test.txt"',
+             'grep -Fx "hooks harness self-test: both suites complete" "$RUNNER_TEMP/hooks-self-test.txt"',
          )},
         {"name": "CI scheduling and evidence controls",
          "run": (

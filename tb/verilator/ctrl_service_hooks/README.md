@@ -259,6 +259,11 @@ The image's linker must refuse the same command without it.
 [`coverage_selftest.py`](coverage_selftest.py) holds what a run owes ([What a run owes](#what-a-run-owes)), which logs `--regrade` takes, which late paths may be recorded, and that a wait that timed out is named.
 It runs `run.main` on logs that show nothing, on too few logs and on none, and each must exit 1.
 [`groups_selftest.py`](groups_selftest.py) holds that every row of this harness states the response it ends at, that each face arm gets the CPU budget harness's groups made for it, that a group runs with its own flash times, and that a window in a save counts as under the composed load.
+[`selftest_evidence.py`](selftest_evidence.py) holds that the self-test itself was whole.
+It states how many results each of the two suites owes, and names some that must be among them.
+`run.py --self-test` exits 1 when a suite judged more or fewer, and with `--evidence FILE` it writes the names it judged only when nothing is missing.
+The docs job asks for that file's last line, so a self-test that never started fails too.
+A new check, mutant or defect of `shared_steps.hpp` raises the number there.
 Then it replaces each rule in turn, and a named check must fail:
 
 | Mutant | Caught by |
@@ -383,11 +388,17 @@ Then it replaces each rule in turn, and a named check must fail:
 | regrade: a log of another script is taken | a regrade takes only logs of its build |
 | regrade: a log of other flash times is taken | a regrade takes only logs of its build |
 | regrade: a log copied over its own is taken (the earlier rule) | a regrade takes only logs of its build |
+| regrade: a record is written before its log | a regrade takes only logs of its build |
 | regrade: every log is taken | a regrade takes only logs of its build |
 | record: every late path may be recorded (the earlier rule) | only backlog-owed may be recorded late |
 | record: a late path of backlog-owed passes unrecorded | only backlog-owed may be recorded late |
 | record: a late path of backlog-owed cannot be recorded | only backlog-owed may be recorded late |
 | waits: a wait that timed out is dropped (the earlier rule) | a wait that timed out is named |
+| evidence: any end of the self-test counts (the earlier rule) | the self-test names all it owes |
+| evidence: a suite may judge more or fewer than it owes | the self-test names all it owes |
+| evidence: a named result may be missing | the self-test names all it owes |
+| evidence: a failed result counts | the self-test names all it owes |
+| evidence: the step asks for the exit alone (the earlier rule) | the docs step takes no self-test that did not complete |
 
 A mutant whose name ends in a bracket saying "earlier" restores a rule, or the clock, this harness had before its check, so that check is the test that fails on it.
 
