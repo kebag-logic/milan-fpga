@@ -8,14 +8,16 @@
  *
  * Use: no datapath builds it yet. Pairs come out as from the other capture front ends (doc/audio_frontend_family.md).
  *
- * Line: biphase mark, read by oversampling in clk_audio_i. Only the time between two edges counts, so an inverted line
- * reads the same. Each run is put into a class of 1, 2 or 3 unit intervals (UI), with limits at 0.5, 1.5, 2.5 and 3.5.
+ * Line (AES3-2009 4.1, IEC 60958-3 4.2): biphase mark, read by oversampling in clk_audio_i. Only the time between two
+ * edges counts, so an inverted line reads the same. Each run is put into a class of 1, 2 or 3 unit intervals (UI), with
+ * limits at 0.5, 1.5, 2.5 and 3.5.
  *   data bit   2 UI: one run of 2 = '0', two runs of 1 = '1'
  *   preamble   8 UI, four runs: Z 3-1-1-3 (left, starts a block), X 3-3-1-1 (left), Y 3-2-1-2 (right)
  * The UI is measured, no rate is set: first the shortest of HUNT_RUNS_P runs, then each run of 1 UI moves it by a
  * quarter of the difference. It is measured anew only after a reset or a dead line.
  *
- * Subframe, bit 0 first: [3:0] preamble, [27:4] sample, [28] V, [29] U, [30] C, [31] P (even parity over [31:4]).
+ * Subframe (AES3-2009 Table 2), bit 0 first: [3:0] preamble, [27:4] sample, [28] V, [29] U, [30] C, [31] P (even
+ * parity over [31:4]).
  *
  * Lock: pairs come out only while locked. It takes LOCK_BLOCKS_P blocks in a row without an error; a block is what
  * stands between two Z, its 192 frames are not counted. Lost at once by a parity error, a run that is not allowed in a
@@ -23,8 +25,8 @@
  * A sample marked invalid (V = 1) costs neither the lock nor the pair; invalid_o counts it.
  *
  * Limits:
- *   At 4 or 8 cycles of clk_audio_i per UI a little jitter is enough to keep it from locking, or to lose pairs while
- *   locked_o stays 1 (#1256).
+ *   At 4 or fewer, or at 8, cycles of clk_audio_i per UI a little jitter is enough to keep it from locking. At 4 and at
+ *   8 pairs can be lost while locked_o stays 1 and no error is counted, at 8 without jitter too (#1256).
  *   A pair that finds the FIFO of 8 full is lost and not counted.
  *   Of the channel status only the first 32 bits of the left subframes come out. The CRC of the professional format is
  *   not checked, and the user bits U are not given out.

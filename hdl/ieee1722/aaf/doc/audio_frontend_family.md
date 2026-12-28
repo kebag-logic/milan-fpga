@@ -95,9 +95,10 @@ deserializer core, parameterized by channel-status interpretation only:
   a malformed preamble or a dead line drops lock (`locked_o` low, no pairs
   emitted) until `LOCK_BLOCKS_P` clean blocks re-arm. A preamble that never
   comes is no error: the receiver waits for the next one with lock held.
-* **Limit**: at 4 or 8 cycles of `clk_audio_i` per unit interval a little
-  jitter is enough to keep the receiver from locking, or to lose pairs with
-  lock held (#1256).
+* **Limit**: at 4 or fewer, or at 8, cycles of `clk_audio_i` per unit interval
+  a little jitter is enough to keep the receiver from locking. At 4 and at 8
+  pairs can be lost with lock held and no error counted, at 8 without jitter
+  too (#1256).
 
 The packetizer needs NO change for these members: 2-channel wire truth is
 today's default TCTX shape (`chans = 2`).

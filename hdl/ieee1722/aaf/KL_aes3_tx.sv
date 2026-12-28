@@ -11,12 +11,13 @@
  * Clock: clk_audio_i sets the rate. A unit interval (UI) is OVERSAMPLE_P cycles, a frame is 128 UI, so 48 kHz needs
  * 24.576 MHz with OVERSAMPLE_P = 4. A FIFO of 8 pairs crosses from clk_i.
  *
- * Line: biphase mark. The line changes at the start of each data bit, and in the middle too for a '1'. The preambles
- * are the same as in KL_aes3_rx: Z starts a block of 192 frames, X the other left subframes, Y the right ones.
+ * Line (AES3-2009 4.1): biphase mark. The line changes at the start of each data bit, and in the middle too for a '1'.
+ * The preambles are the same as in KL_aes3_rx: Z starts a block of 192 frames, X the other left subframes, Y the right
+ * ones.
  *
- * Subframe, bit 0 first: [3:0] preamble, [27:4] sample, [28] V = smp_invalid_i, [29] U = 0, [30] C, [31] P (even parity
- * over [31:4]). C is bit n of cs_bits_i in frame n of the block and 0 from frame 32 on, the same left and right. So the
- * CRC that the professional format has in byte 23 is sent as 0.
+ * Subframe (AES3-2009 Table 2), bit 0 first: [3:0] preamble, [27:4] sample, [28] V = smp_invalid_i, [29] U = 0,
+ * [30] C, [31] P (even parity over [31:4]). C is bit n of cs_bits_i in frame n of the block and 0 from frame 32 on, the
+ * same left and right. So the CRC that the professional format has in byte 23 is sent as 0.
  *
  * No new pair at the start of a frame: the last one is sent again and underrun_o counts it. A gap would cost the
  * receiver its lock. The first frame after a reset is always such a frame, with samples of 0.

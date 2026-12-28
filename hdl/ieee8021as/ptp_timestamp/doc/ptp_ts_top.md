@@ -34,6 +34,8 @@ The ports and the parameters have their texts in the module. The format of a rec
 
 ## Impact and check
 
+Only the benches build the module, so a change here reaches no image. The bench to run:
+
 ```sh
 make -C tb/verilator/ptp_ts
 ```
