@@ -65,6 +65,7 @@ Publish conflicts before continuing.
 | Follow datapath stages | [Dataplane walkthrough](fpga/DATAPLANE_WALKTHROUGH.md) |
 | Integrate the datapath | [Integration contract](integration/INTEGRATION_GUIDE.md) |
 | Port vendor dependencies | [Porting guide](integration/PORTING_GUIDE.md) |
+| Bring up the Zynq-7020 test board | [Build, load and judge an image](integration/BOARD_ZYNQ7020.md) |
 | Implement software registers | [Register map](reference/REGISTER_MAP.md) |
 | Attach a control CPU to the fabric | [Control host interface](reference/CHI_CONTRACT.md) |
 | Understand why a register works as it does | [CSR design notes](design/CSR_REGISTER_NOTES.md) |

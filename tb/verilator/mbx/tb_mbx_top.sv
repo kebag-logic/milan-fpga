@@ -326,7 +326,7 @@ module tb_mbx_top
       assign probe_rxw_ch_o   = u_mbx.rxw_ch_w;
       assign probe_rxw_addr_o = u_mbx.rxw_addr_w;
       assign probe_rxw_data_o = u_mbx.rxw_data_w;
-      assign probe_rx_vrd_o   = {u_mbx.u_rx.act_w, u_mbx.u_rx.fin_ready_w};
+      assign probe_rx_vrd_o   = {u_mbx.u_rx.verdict_acts_w, u_mbx.u_rx.take_verdict_w};
       // the read multiplexer's selects in the cycle it is sampled (rd_q_r)
       assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
                                  u_mbx.rd_q_r};
@@ -540,7 +540,7 @@ module tb_mbx_top
     assign probe_rxw_ch_o   = u_chi.u_mbx.rxw_ch_w;
     assign probe_rxw_addr_o = u_chi.u_mbx.rxw_addr_w;
     assign probe_rxw_data_o = u_chi.u_mbx.rxw_data_w;
-    assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.act_w, u_chi.u_mbx.u_rx.fin_ready_w};
+    assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.verdict_acts_w, u_chi.u_mbx.u_rx.take_verdict_w};
     assign probe_rd_sel_o   = {u_chi.u_mbx.rd_q_r && !$onehot0(u_chi.u_mbx.rd_hit_w),
                                u_chi.u_mbx.rd_q_r && |u_chi.u_mbx.rd_hit_w, u_chi.u_mbx.rd_q_r};
     always_comb begin : hold_probe

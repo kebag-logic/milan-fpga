@@ -1024,6 +1024,26 @@ reset window and holds the mode across a published link-down (S1, S2).
 `milan_gmii_mii.py`, each caught by its named check. `run_litex_sims.sh` runs
 it. The mode itself is deferred (#1058): no shipping or lab image builds it.
 
+Three benches cover the parts of a Zynq-7020 board with KSZ9031 PHYs, in
+Verilator, each with a `--self-test` that plants a defect for every check:
+
+- `test_milan_ksz9031_starter.py`: the PHY's 125 MHz is switched on over the
+  management bus. The design waits until that clock runs. A PHY with other pad
+  skews than the pin constraints count on is refused.
+- `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
+- `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
+  image without a processor. A reset between two scans writes nothing. An old
+  answer never comes under a new index.
+
+[`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
+[the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
+checks the port's reset, the constraint calls and the pin delays.
+
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these four and
+judges their planted defects. The harness must print one verdict for each
+check. The defect must fail exactly the checks named with it. A harness that
+crashes is an error, not a caught defect.
+
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a
 planted defect for every rule in `ctrl_memory.RULES` refused by that rule

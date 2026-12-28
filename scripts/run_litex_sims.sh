@@ -87,8 +87,8 @@
 #   LITEX_SIM_TIMEOUT    per-script wall clock in seconds (default 900)
 #
 # No sweep lock, deliberately: unlike tb/verilator these simulations build
-# into no shared obj_* directory - each is one migen process with no on-disk
-# build state - so two concurrent runs cannot corrupt each other.
+# into no shared obj_* directory - each keeps its files, if it has any, in a
+# folder of its own - so two concurrent runs cannot corrupt each other.
 #
 # --selftest proves the runner CAN go red: a sandbox tree (this script
 # located relative to itself makes the copy's sandbox its root) exercises a
@@ -120,6 +120,10 @@ INVENTORY=(
   test_gmii_rx_capture
   test_gptp_tx_timestamp
   test_milan_gmii_mii
+  test_milan_jtag_bridge
+  test_milan_jtag_image
+  test_milan_ksz9031_starter
+  test_milan_rgmii_ksz9031
   test_pp_boot_bus_freeze
   test_pp_mem_bridge
   test_retained_cdc_storage

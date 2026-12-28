@@ -1460,7 +1460,7 @@ Against the second round the third round's cuts cost 75 LUTs and 6 FFs, and 228 
 The slow corners are 0 C and 85 C, and so are the fast; each pair reads the same.
 The second round's best, `ExtraTimingOpt`, met timing by 0.021 ns, 0.009 ns under the gate's +0.030 ns floor, and that round stopped for a decision.
 Every path below +0.030 ns, in all three directives, was inside `KL_mbx` at the 100 MHz bus clock, `milansoc_crg_clkout0`:
-- from the receive block's picked channel, `u_rx/ch_r`, through the free space and the drain decision to the reset pins of the ring write port's address and data registers (+0.021 ns over 17 logic levels), and through the frame's verdict to the reset of its term fields (+0.025 ns over 21) and to RX_DROP's enable (-0.003 ns over 22);
+- from the receive block's picked channel, `u_rx/channel_r`, through the free space and the drain decision to the reset pins of the ring write port's address and data registers (+0.021 ns over 17 logic levels), and through the frame's verdict to the reset of its term fields (+0.025 ns over 21) and to RX_DROP's enable (-0.003 ns over 22);
 - the register read multiplexer from the registered offset, `rd_off_r`, to `reg_rdata_r` (+0.000 ns over 19 levels, 74 percent of its delay routing), the generated if-chain built as a priority multiplexer.
 
 The third round meets the gate at every directive, and the recipe's is the best.
