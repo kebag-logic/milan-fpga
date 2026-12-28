@@ -7,7 +7,7 @@ This page is the agreed design of the interfaces between the FPGA, the mailbox, 
 Section 6 lists the steps that lead there. Step F1 comes with this page; the other steps are planned.
 
 `F:` is this repository, `S:` is [tsn-c-stack](../../third_party/tsn-c-stack), and `F:.../` is `F:sw/firmware/ctrl/`.
-A line number is the line at commit `26c300a86c` for `F:`, and at `79ed6ba` for `S:`, which is newer than this repository's pin until step S0. Later commits move the lines.
+A line number is the line at commit `e84867d6b2` for `F:`, and at `79ed6ba` for `S:`, which is newer than this repository's pin until step S0. Later commits move the lines.
 
 ## Contents
 
