@@ -26,7 +26,9 @@ master Announce only after the re-election. It shows the race check grades
 that order, not only that the Announce exists. Three more grade phase 22 (FPGA-gPTP #109, #120): the
 public bank's clamp of a negative link delay removed, the public bank
 keeping a stale offset, and the harness not sending the graded
-Follow_Up. The engine's own #109 defects are planted by
+Follow_Up. Five grade phase 24 (#1086): a pause in the fast Sync, a lower bound
+on its interval, fixed or learned from the stream's first spacing, and one
+publication with another grandmaster or without asCapable. The engine's own #109 defects are planted by
 `tb/verilator/gptp_plane/link_delay.py`, to the nanosecond. Two more
 plant the departure fence's defects (#1137): its transmit FIFO popped on the
 raw downstream ready, and its frame boundary read before the clock's
@@ -91,6 +93,63 @@ RACE_ANNOUNCE = ("        run_to(t0 + a1_after);\n"
 WORD3 = ("                phc_addend_we_o <= 1'b1;\n"
          "                phc_addend_o    <= st_wdata_w[31:0];\n"
          "                phc_slew_left_r   <= 2'd0;\n")
+
+#: the engine's acceptance of a parsed frame, at which the two lower bounds on the Sync interval below refuse a Sync
+SYNC_ACCEPT = (
+    "  logic ann_reject_w, ann_deferred_capture_w, evq_full_w, push_w;\n",
+    "      if (pev_valid_w && !evq_full_w && !ann_reject_w)\n        bank_sel_r <= !bank_sel_r;",
+    "      push_w      = !evq_full_w && !ann_reject_w;",
+    "  logic [39:0] push_data_w;\n",
+)
+
+
+def sync_refused_by(rule: str) -> tuple[str, ...]:
+    """SYNC_ACCEPT's lines with `rule`, which drives `sync_reject_w`, in them."""
+    declared, bank, push, data = SYNC_ACCEPT
+    return (declared + "  logic sync_reject_w;\n", bank.replace("!ann_reject_w", "!ann_reject_w && !sync_reject_w"),
+            push.replace("!ann_reject_w", "!ann_reject_w && !sync_reject_w"),
+            "  wire sync_seen_w = pev_valid_w && (pev_code_w == EV_RX_SYNC_C);\n" + rule + data)
+
+
+#: a Sync less than 100 ms after the last one used is refused
+FLAT_BOUND = """  logic [31:0] bound_left_r;
+  assign sync_reject_w = sync_seen_w && (bound_left_r != 0);
+  always_ff @(posedge clk_i) begin : flat_bound
+    if (!rst_n) bound_left_r <= '0;
+    else if (sync_seen_w && !sync_reject_w) bound_left_r <= (CLK_HZ_P / 1000) * 100;
+    else if (bound_left_r != 0) bound_left_r <= bound_left_r - 1;
+  end
+"""
+#: a stream's first spacing sets the bound, 7/8 of it; 400 ms without a Sync end the stream
+LEARNED_BOUND = """  logic [31:0] since_r, bound_r;
+  logic        started_r;
+  wire         silent_w = (since_r >= (CLK_HZ_P / 1000) * 400);
+  assign sync_reject_w = sync_seen_w && started_r && !silent_w && (since_r < bound_r);
+  always_ff @(posedge clk_i) begin : learned_bound
+    if (!rst_n) begin
+      since_r <= '0; bound_r <= '0; started_r <= 1'b0;
+    end else if (sync_seen_w) begin
+      since_r <= '0; started_r <= 1'b1;
+      if (!started_r || silent_w) bound_r <= '0;
+      else if (bound_r == 0) bound_r <= since_r - (since_r >> 3);
+    end else if (!silent_w) since_r <= since_r + 1;
+  end
+"""
+#: the public bank's identity and flags, and a clock counter of its time as a synchronized slave
+BANK_HEAD = "  always_ff @(posedge clk_i) begin : publication_commit\n"
+BANK_GM = "        pub_gm_id_o     <= pub_gm_raw_w;\n"
+BANK_FLAGS = "        pub_flags_o     <= pub_flags_raw_w;\n"
+ONE_COMMIT = """  logic [31:0] slave_r;
+  logic        flicked_r;
+  wire         flick_w = pub_commit_raw_w && !flicked_r && (slave_r >= 32'd7_100_000);
+  always_ff @(posedge clk_i) begin : one_publication
+    if (!rst_n || !pub_flags_o[3] || pub_flags_o[1]) begin
+      slave_r <= '0; flicked_r <= 1'b0;
+    end else begin
+      slave_r <= slave_r + 1; flicked_r <= flicked_r || flick_w;
+    end
+  end
+"""
 
 #: (name, file, old text, new text, the check this must break). A control
 #: that edits two places gives a tuple of old texts and one of new texts.
@@ -251,17 +310,47 @@ MUTATIONS = [
         "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
-        #: ten Syncs in a row stay out, 562 ms at 56.25 ms: longer than the
-        #: receipt timeout, so sync-ok falls (#1086)
+        #: ten Syncs of the 56.25 ms stretch stay out, so two that arrive are
+        #: 11 intervals apart, 618.75 ms: longer than the receipt timeout (#1086)
         "fast_sync_pauses",
         HARNESS,
-        "      gm_pair(m);\n"
-        "      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);\n"
-        "      if (k >= kSettlePairs)",
-        "      if (k < 50 || k >= 60) gm_pair(m);\n"
-        "      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);\n"
-        "      if (k >= kSettlePairs)",
-        "#1086 Sync every 56.25 ms: sync-ok holds from the first pair on",
+        "      gm_pair(m, moved, s.log_interval);\n",
+        "      if (s.shortest != kSync56 || k < 10 || k >= 20) gm_pair(m, moved, s.log_interval);\n",
+        "#1086 running stream: sync-ok stays at every clock",
+    ),
+    (
+        #: a plane that keeps Milan v1.2's kind of lower limit uses every
+        #: second pair of a fast stream, and nothing but the count shows it
+        "sync_interval_below_100_ms_refused",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(FLAT_BOUND),
+        "#1086 running stream, 56.25 ms: each pair is published once",
+    ),
+    (
+        #: the bound fits the stream it was learned on, 125 ms, and refuses
+        #: each pair once that stream turns fast
+        "sync_interval_bound_learned_at_the_start",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(LEARNED_BOUND),
+        "#1086 running stream: sync-ok stays at every clock",
+    ),
+    (
+        #: one publication names a grandmaster one bit off; the next is right
+        "one_publication_names_another_grandmaster",
+        BANK,
+        (BANK_HEAD, BANK_GM),
+        (ONE_COMMIT + BANK_HEAD, BANK_GM.replace("pub_gm_raw_w", "pub_gm_raw_w ^ 64'(flick_w)")),
+        "#1086 running stream: the grandmaster's whole identity stays at every clock",
+    ),
+    (
+        #: one publication without asCapable; the next has it again
+        "one_publication_without_ascapable",
+        BANK,
+        (BANK_HEAD, BANK_FLAGS),
+        (ONE_COMMIT + BANK_HEAD, BANK_FLAGS.replace("pub_flags_raw_w", "pub_flags_raw_w & ~(32'(flick_w) << 2)")),
+        "#1086 running stream: asCapable stays at every clock",
     ),
     (
         #: the transmit FIFO popped on the raw downstream ready (#1137, #714):
@@ -286,11 +375,16 @@ MUTATIONS = [
 
 
 #: Controls that pass only when their named check fails. Any failing check
-#: is enough for the others, but this one also deletes a second, unrelated
+#: is enough for the others. The first one also deletes a second, unrelated
 #: piece of the image: without the #120 lower test, phase 22 fails by itself
 #: (-151, -263, -801 and -5,000,000 ns keep asCapable), so "some check
 #: failed" no longer shows that the #106 race check sees the beat defect.
-NAMED_CHECK_REQUIRED = frozenset({"first_master_announce_waits_for_a_beat"})
+#: The #1086 ones must fail in phase 24: the two lower bounds also break an
+#: older check, whose frames come in a burst no grandmaster sends.
+NAMED_CHECK_REQUIRED = frozenset({
+    "first_master_announce_waits_for_a_beat", "fast_sync_pauses", "sync_interval_below_100_ms_refused",
+    "sync_interval_bound_learned_at_the_start", "one_publication_names_another_grandmaster",
+    "one_publication_without_ascapable"})
 
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -

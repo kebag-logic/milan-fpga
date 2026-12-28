@@ -272,6 +272,20 @@ class GptpShadowHarness {
   std::vector<uint64_t> gm_rise_cyc;
   std::vector<uint64_t> gm_fall_cyc;
   bool gm_published = false;
+  //! Phase 24's watch: `tick()` counts the clocks at which the plane named
+  //! anything but GMID, asCapable and sync-ok. It starts at the first
+  //! publication after `arm()`. No clock is left out, also not in a helper.
+  struct SlaveWatch {
+    bool armed = false;
+    bool on = false;
+    uint64_t first_cyc = 0;
+    uint64_t gm_wrong = 0;
+    uint64_t not_capable = 0;
+    uint64_t no_sync = 0;
+    void arm() { *this = SlaveWatch{}; armed = true; }
+    void stop() { armed = on = false; }
+  };
+  SlaveWatch slave_watch;
   //! A root reset erases the ledger's transaction epoch: entries are
   //! dropped and no result is returned for them, which is the documented
   //! exception to one-result-per-frame. The run therefore checks that law
@@ -453,7 +467,20 @@ class GptpShadowHarness {
       (gm_now_published ? gm_rise_cyc : gm_fall_cyc).push_back(cyc);
       gm_published = gm_now_published;
     }
+    watch_the_slave();
     cyc++;
+  }
+
+  void watch_the_slave() {
+    if (slave_watch.armed && !slave_watch.on && dut->pub_commit_o) {
+      slave_watch.on = true;
+      slave_watch.first_cyc = cyc;
+    }
+    if (!slave_watch.on) return;
+    const uint32_t flags = dut->pub_flags_o;
+    slave_watch.gm_wrong += dut->pub_gm_id_o != GMID || !(flags & FL_PRESENT);
+    slave_watch.not_capable += !(flags & FL_ASCAP);
+    slave_watch.no_sync += !(flags & FL_SYNCOK);
   }
 
   void run(uint64_t n) { while (n--) tick(); }
@@ -2559,14 +2586,17 @@ class GptpShadowHarness {
 
   //! One Sync/Follow_Up pair from `m`. `extra_ns` moves this pair's origin
   //! alone, which is a slave offset of that size; D_NOM cancels the delay.
-  void gm_pair(const ModelGm &m, int64_t extra_ns = 0) {
+  //! Both messages carry `log_interval` as logMessageInterval.
+  void gm_pair(const ModelGm &m, int64_t extra_ns = 0, uint8_t log_interval = 0x7F) {
     const uint64_t origin = gm_time(m);
     const uint16_t seq = tk_seq++;
     Frame f = ptp(0x0, seq, 0, 0x0208, 10);
     f.ts(0);
+    f.b[kLogIntervalOctet] = log_interval;
     send_wide(f.b);
     run(30);
     Frame g = follow_up(seq, origin + static_cast<uint64_t>(D_NOM + extra_ns));
+    g.b[kLogIntervalOctet] = log_interval;
     send_wide(g.b);
     run(4000);
   }
@@ -2918,54 +2948,129 @@ class GptpShadowHarness {
   }
 
   //! #1086 (phase 24): a bridged end station may send its Sync at down to
-  //! half the nominal interval (Milan v1.3 4.2.6.2.2). A grandmaster 100 ppm
-  //! fast sends a pair every 56.25 ms, then one every 62.5 ms. The plane
-  //! follows it as at 125 ms: no grandmaster change, no sync loss, and the
-  //! offset inside phase 4's bound once settled. Silence then returns the
-  //! plane to mastership.
-  void check_sync_down_to_half_the_interval() {
-    if (!start_from_a_quiet_master("#1086")) return;
-    follow_a_fast_sync("56.25 ms", kMsTicks * 225 / 4);
-    follow_a_fast_sync("62.5 ms", kMsTicks * 125 / 2);
+  //! half the nominal 125 ms, and 10 % under that with its tolerance, 56.25 ms
+  //! (Milan v1.3 4.2.6.2.2). A grandmaster 100 ppm fast does so in two
+  //! streams: one that changes its spacing while it runs, and one that is
+  //! fast from its first pair. The plane must use every pair of them and
+  //! follow as at 125 ms. Silence then returns the plane to mastership.
+  struct Stretch {
+    const char *tag;
+    uint64_t shortest;     // clocks from one pair to the next
+    uint64_t longest;      // more than `shortest`: each spacing is random between the two
+    uint8_t log_interval;  // logMessageInterval of Sync and Follow_Up: -3 is 125 ms, -4 is 62.5 ms
+    int pairs;
+  };
+  static constexpr uint64_t kSync56 = kMsTicks * 225 / 4;
+  static constexpr uint64_t kSync62 = kMsTicks * 125 / 2;
+  static constexpr uint64_t kSync187 = kMsTicks * 375 / 2;
+  static constexpr uint8_t kLog125 = 0xFD;
+  static constexpr uint8_t kLog62 = 0xFC;
+  uint32_t spacing_rng = 0x1086u;
+
+  uint64_t next_spacing(const Stretch &s) {
+    spacing_rng = spacing_rng * 1664525u + 1013904223u;
+    return s.shortest + (spacing_rng >> 8) % (s.longest - s.shortest + 1);
   }
 
-  void follow_a_fast_sync(const char *tag, uint64_t interval) {
+  void check_sync_down_to_half_the_interval() {
+    if (!start_from_a_quiet_master("#1086")) return;
+    follow_a_fast_sync("running stream", kSyncTicks, kLog125,
+                       {{"125 ms", kSyncTicks, kSyncTicks, kLog125, 24},
+                        {"56.25 ms", kSync56, kSync56, kLog62, 60},
+                        {"187.5 ms", kSync187, kSync187, kLog125, 24},
+                        {"62.5 ms", kSync62, kSync62, kLog62, 60},
+                        {"56.25 to 187.5 ms", kSync56, kSync187, kLog125, 60}});
+    follow_a_fast_sync("fast from the start", kSync56, kLog125,
+                       {{"56.25 ms", kSync56, kSync56, kLog125, 40}});
+  }
+
+  //! One stream without a pause: 40 pairs to settle on, then the stretches.
+  void follow_a_fast_sync(const char *stream, uint64_t settle_spacing,
+                          uint8_t settle_log, const std::vector<Stretch> &stretches) {
     constexpr int kSettlePairs = 40;
-    constexpr int kGradedPairs = 40;
-    constexpr int32_t kOffsetNs = 300;
     char n[160];
     const auto say = [&](const char *tail) {
-      std::snprintf(n, sizeof n, "#1086 Sync every %s: %s", tag, tail);
+      std::snprintf(n, sizeof n, "#1086 %s: %s", stream, tail);
       return n;
     };
     const ModelGm m = model_gm(+1, 1000000);
     elect_gm(m);
     const uint64_t steps0 = phc_steps;
     const size_t rises0 = gm_rise_cyc.size();
-    uint64_t lost = 0;
-    int32_t worst = 0;
-    uint64_t next = cyc + interval;
-    for (int k = 0; k < kSettlePairs + kGradedPairs; k++, next += interval) {
-      if (k % 12 == 11) announce(tk_seq++, 100, GMID);
-      while (cyc < next) {
-        tick();
-        if ((cyc & 255) == 0) service_pdelay();
-        if (k > 0 && !(dut->pub_flags_o & FL_SYNCOK)) lost++;
-      }
-      gm_pair(m);
-      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);
-      if (k >= kSettlePairs) worst = std::max(worst, std::abs(off));
+    run_to(cyc + settle_spacing);
+    slave_watch.arm();
+    gm_pair(m, 0, settle_log);
+    expect(say("the first pair is published and steps the counter once"),
+           slave_watch.on && phc_steps - steps0 == 1, 1);
+    const uint64_t first = cyc;
+    uint64_t next = cyc;
+    for (int k = 1; k < kSettlePairs; k++) {
+      next += settle_spacing;
+      if (k % 6 == 5) announce(tk_seq++, 100, GMID);
+      run_to(next);
+      gm_pair(m, 0, settle_log);
     }
-    std::printf("INFO #1086 Sync every %s: worst offset %d ns, trim %d\n", tag,
-                worst, static_cast<int32_t>(dut->dbg_phc_adj_o));
-    expect(say("the grandmaster stays"), dut->pub_gm_id_o, GMID);
+    for (const Stretch &s : stretches) follow_a_stretch(stream, m, s, next);
+    const SlaveWatch seen = slave_watch;
+    slave_watch.stop();
+    std::printf("INFO #1086 %s: watched %llu clocks, trim %d\n", stream,
+                static_cast<unsigned long long>(cyc - seen.first_cyc),
+                static_cast<int32_t>(dut->dbg_phc_adj_o));
+    expect(say("the watch runs from the first pair on"),
+           seen.on && seen.first_cyc < first, 1);
+    expect(say("the grandmaster's whole identity stays at every clock"),
+           seen.gm_wrong, 0);
+    expect(say("asCapable stays at every clock"), seen.not_capable, 0);
+    expect(say("sync-ok stays at every clock"), seen.no_sync, 0);
     expect(say("the plane never takes mastership"),
            gm_rise_cyc.size() - rises0, 0);
-    expect(say("sync-ok holds from the first pair on"), lost, 0);
-    expect(say("one step, at the first pair"), phc_steps - steps0, 1);
-    expect(say("the settled offset stays within 300 ns"), worst <= kOffsetNs, 1);
-    expect(say("silence then makes the plane master"),
+    expect(say("no pair after the first steps the counter"),
+           phc_steps - steps0, 1);
+    expect(say("silence makes the plane master within 500 ms"),
            wait_flags(FL_AMGM, FL_AMGM, 4 * kSyncTicks), 1);
+  }
+
+  //! `next` is the clock of the pair before, and then of the stretch's last.
+  //! Each pair is one publication, no more and no less, and its offset is the
+  //! real counter less the pair's origin and the link delay. The origin of every
+  //! second pair is moved by 40 ns, so the offset of the pair before would not
+  //! pass for it: a pair the plane drops, or an old offset, fails.
+  void follow_a_stretch(const char *stream, const ModelGm &m, const Stretch &s,
+                        uint64_t &next) {
+    constexpr int64_t kMovedNs = 40;
+    constexpr int64_t kOwnTolNs = 15;
+    constexpr int32_t kOffsetNs = 300;
+    int not_once = 0;
+    int not_own = 0;
+    int not_told = 0;
+    int32_t worst = 0;
+    for (int k = 0; k < s.pairs; k++) {
+      next += next_spacing(s);
+      if (k % 6 == 5) announce(tk_seq++, 100, GMID);
+      run_to(next);
+      const int64_t moved = (k & 1) ? kMovedNs : 0;
+      const int64_t own = static_cast<int64_t>(phc() - gm_time(m)) - moved - D_NOM - dut->pub_pdelay_ns_o;
+      const int32_t before = static_cast<int32_t>(dut->pub_offset_o);
+      const unsigned commits0 = pub_commits;
+      gm_pair(m, moved, s.log_interval);
+      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);
+      not_once += pub_commits - commits0 != 1;
+      not_own += !near(off, own, kOwnTolNs);
+      not_told += moved != 0 && near(before, own, kOwnTolNs);
+      worst = std::max(worst, std::abs(off));
+    }
+    std::printf("INFO #1086 %s, %s: of %d pairs %d not published once, %d with "
+                "another offset, %d not told from the pair before; worst offset "
+                "%d ns\n", stream, s.tag, s.pairs, not_once, not_own, not_told, worst);
+    char n[160];
+    const auto say = [&](const char *tail) {
+      std::snprintf(n, sizeof n, "#1086 %s, %s: %s", stream, s.tag, tail);
+      return n;
+    };
+    expect(say("each pair is published once"), not_once, 0);
+    expect(say("each pair's offset is its own"), not_own, 0);
+    expect(say("each moved pair is told from the one before"), not_told, 0);
+    expect(say("the offset stays within 300 ns"), worst <= kOffsetNs, 1);
   }
 
   //! #106 (phase 21): a takeover without transmit credit sends no master
