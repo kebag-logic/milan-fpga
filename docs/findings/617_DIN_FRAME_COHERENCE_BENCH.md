@@ -273,9 +273,7 @@ size and SHA-256.
 | DOUT 70 s SoC capture, `dout-long` | 107520000 | `bfee26618674d17f5eacfb18c36a0860cac37dfcd4bba0a04b84684b6625b040` |
 
 The lane packet holds the tools, the per-action evidence and the raw-artifact
-index. Its redacted copy is `review-evidence/b3-r1/author/` on branch
-`b3-review-evidence`, where `RAW-ARTIFACTS.json` indexes every raw file by size
-and SHA-256. Its grading tools:
+index, `RAW-ARTIFACTS.json`. Its grading tools:
 
 | Tool | SHA-256 |
 |---|---|

@@ -90,7 +90,7 @@ Build reuse checks compiled inputs, generated files, ELF, BIOS and executable.
 Each run emits its raw UART/event log and JSON receipt.
 The receipt includes raw text, its digest and input hashes.
 No manual receipt-assembly step is needed.
-Raw per-run receipts belong in the public evidence packet.
+Raw per-run receipts stay outside the repository.
 The repository retains summary tables and portable oracle fixtures only.
 `--regrade` checks the bound log and build before regenerating analysis.
 Use identical scenario arguments with `--regrade`.
