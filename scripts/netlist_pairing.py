@@ -29,7 +29,7 @@ from collections import Counter, defaultdict
 OWN = re.compile(r"(?<!\S)(?:\$|\\[^\s$]+\$func\$/[^\s$:]+:[\d.\-]+\$\d+\.)\S+")
 #: The lines outside a cell that can hold such a name. Any other line, an attribute or a parameter above all, counts as
 #: it is written: a text in it may look like a name.
-NAMED_LINES = ("  wire ", "  memory ", "  connect ")
+NAMED_LINES = ("  wire ", "  connect ")
 #: A cell that takes its input as a set of bits: their order changes nothing.
 ANY_ORDER = re.compile(r"  cell \$(?:reduce_(?:and|or|xor|xnor|bool)|logic_not) ")
 #: One wire, constant or part of a wire inside `{ ... }`.
@@ -69,14 +69,15 @@ def _open_line(line: str) -> Statement:
 
 
 def _open_cell(cell: str, lines: list[str]) -> list[Statement]:
-    """A cell. `cell` stands for it in its statements; a name that Yosys gave it goes, a declared one stays beside that.
-    Each input of an ANY_ORDER cell is a statement of its own, so that none can be lost or counted twice."""
+    """A cell. `cell` stands for it in its statements. A name that Yosys gave it, always with `$` first, goes; a
+    declared one stays beside that. Each input of an ANY_ORDER cell is a statement of its own, so that none can be
+    lost or counted twice."""
     frame, names, inputs, any_order, memory = [], [], [], False, False
     for line in lines:
         if line.startswith("  cell "):
             any_order, memory = bool(ANY_ORDER.match(line)), line.startswith("  cell $mem")
             kind, name = line.split()[1:3]
-            frame.append(f"  cell {kind} {'' if OWN.match(name) else name} {PLACE}")
+            frame.append(f"  cell {kind} {'' if name.startswith('$') else name} {PLACE}")
             names.append(cell)
         elif memory and (match := MEMORY_ID.match(line)):
             frame.append(match[1] + PLACE)

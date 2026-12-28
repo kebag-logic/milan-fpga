@@ -87,8 +87,9 @@ RUNNING = re.compile(r"(?<=\$)(?P<place>/[^\s$:]+:[\d.\-]+)|\$(?P<number>\d+)(?!
 CALL = re.compile(r"(?<=\$func\$)(?P<place>/[^\s$:]+:[\d.\-]+)\$(?P<number>\d+)(?=\.)")
 #: A module's port; its name comes last, behind `signed` for one. One whose name holds such a part is refused.
 PORT = re.compile(r"  wire (?:\S+ )*(?:input|output|inout) \d+ (?:\S+ )*(\S+)$")
-#: A line whose names stay as they are; and the start of one that stays: a cell's type, the port a `connect` names.
-LITERAL = re.compile(r"\s*(?:attribute|parameter) ")
+#: A line whose names stay as they are, also that of a cell with a declared name; and the start of one that stays: a
+#: cell's type, the port a `connect` names.
+LITERAL = re.compile(r"\s*(?:attribute|parameter) |  cell \S+ \\")
 LITERAL_START = re.compile(r"  cell \S+ |    connect \S+ ")
 #: The one parameter that can hold a name of Yosys's own: a memory cell's, for a memory that Yosys made.
 MEMORY_CELL = "  cell $mem"
@@ -678,6 +679,14 @@ def _declared_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
                         ("an instance with another name", ("$_AND_", "$foo", "\\front", "\\right")),
                         ("two instances that exchange their names", ("$_AND_", "$foo", "\\right", "\\left"))):
         arms.check(f"{what} is refused", refused(before, declared(RTLIL_TURNED, *after)))
+    left, right = (f"\\f$func$/src/a.v:1${end}" for end in ("1.left", "1.right"))
+    before = _side(declared(RTLIL, "", "", left, right), {})
+    for what, names in (("two such instances exchange their names", (right, left)),
+                        ("such an instance has another name", (left + "er", right)),
+                        ("both have the number of another call", (left.replace("$1.", "$2."),
+                                                                  right.replace("$1.", "$2.")))):
+        arms.check(f"instances named like a function's locals: {what}: refused", all(
+            judge(before, _side(declared(module, "", "", *names), {}), [])[1] for module in (RTLIL, RTLIL_TURNED)))
     real = INSTANCES.read_text()
     first, second = (cell[0] for cell in re.finditer(r"  cell \S+ \\[tr]x_chain\n.*?\n  end\n", real, re.S))
     turned = real.replace(first, "").replace(second, second + first)
