@@ -220,7 +220,7 @@ No job's limit changed. The docs gates run on five workers: the firmware control
 They hold the runner on real processes and the `run` recipe's leg inventory, and build no model.
 The step ends a run after 900 s, and the arm or control without a verdict then fails by name.
 A runner that ends before a leg starts fails it at once.
-Both took 92 s together on a loaded workstation (66 s and 27 s); the table below counts 120 s until a hosted run is read.
+Both took 93 s together on a loaded workstation (66 s and 27 s); the table below counts 120 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.

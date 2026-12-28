@@ -906,17 +906,13 @@ def logical_lines(text: str) -> list[str]:
 
 
 def arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs() -> None:
-    """`make -n run`: the runner gets exactly the legs LEGACY_LEGS lists, in its
-    order and with its banners, two workers unless SIM_JOBS=1 and whatever
-    -j says, after all ordinary builds and before render_mutants.py, on a line
-    whose errors make does not ignore. render_mutants.py is the last step, and
-    no line builds or runs the #387 GM step leg, its banner or its controls:
-    #621 moved them to ../milan_dp_gm_steps, and run no longer depends on it."""
-    expected: list[str] = []
-    for banner, exe in LEGACY_LEGS:
-        if banner is not None:
-            expected += ["--banner", banner]
-        expected.append(exe)
+    """`make -n run`: the runner gets exactly the legs LEGACY_LEGS lists, in its order and with its banners, two
+    workers unless SIM_JOBS=1 and whatever -j says, after each leg's binary is built once and before
+    render_mutants.py, on a line whose errors make does not ignore. render_mutants.py is the last step, and no line
+    builds or runs the #387 GM step leg, its banner or its controls (#621: ../milan_dp_gm_steps). An ordinary case
+    without options stops make by name, before a suite is built or run."""
+    expected = [word for banner, exe in LEGACY_LEGS
+                for word in ([exe] if banner is None else ["--banner", banner, exe])]
     variants = (([], "2"), (["SIM_JOBS=1"], "1"), (["-j8"], "2"),
                 (["NOTIFY_MDIR=obj_notify_custom", "CRFLIC_MDIR=obj_crflic_custom"], "2"))
     for extra, jobs in variants:
@@ -933,15 +929,19 @@ def arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs() -> None:
                         .replace("./obj_crflic/", "./obj_crflic_custom/")
                         for word in selected]
         assert words == ["exec", "python3", "sim_pool.py", f"--jobs={jobs}", *selected], words
-        built = [k for k, line in enumerate(lines)
-                 for _banner, exe in LEGACY_LEGS if line.endswith(f"-o {Path(exe).name}")]
-        assert len(built) == len(LEGACY_LEGS), f"{extra}: {len(built)} of the ordinary builds"
+        built = {k: Path(exe).name for k, line in enumerate(lines)
+                 for _banner, exe in LEGACY_LEGS if line.endswith(f"-o {Path(exe).name}")}
+        assert sorted(built.values()) == sorted(Path(exe).name for _banner, exe in LEGACY_LEGS), (extra, built)
         render_at = lines.index("python3 render_mutants.py")
         assert max(built) < runner_at[0] < render_at, extra
         after = [line for line in lines[render_at + 1:] if not line.startswith("make: ")]
         assert after == [], f"{extra}: steps after render_mutants.py: {after}"
         gmstep = [line for line in lines if "gmstep" in line.lower() or "gm step" in line.lower()]
         assert gmstep == [], f"{extra}: run still builds or runs the GM step leg: {gmstep}"
+    dry = subprocess.run(["make", "-n", "-C", str(HERE), "run", "ORDINARY_CASES=base newleg"],
+                         env=clean_env(), capture_output=True, text=True, check=False)
+    assert dry.returncode == 2 and "ordinary case newleg has no CASE_OPTIONS_newleg" in dry.stderr, dry.stderr
+    assert "build-base" not in dry.stdout and "run-gptp" not in dry.stdout, dry.stdout
     recipe = [line for line in (HERE / "Makefile").read_text().splitlines()
               if "sim_pool.py" in line and line.startswith("\t")]
     assert len(recipe) == 1, recipe

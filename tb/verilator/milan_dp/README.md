@@ -56,8 +56,8 @@ Run one suite invocation per working directory.
 ```sh
 make -C tb/verilator/milan_dp run SIM_JOBS=1 VERILATOR_JOBS=8
 make -C tb/verilator/milan_dp run SIM_JOBS=2 VERILATOR_JOBS=8
-python3 tb/verilator/milan_dp/test_sim_pool.py
-python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
+timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
 ```
 
 The runner tests use real processes with controlled shared writes.
@@ -65,8 +65,9 @@ They cover exclusion, independent overlap, order, failures and descendant cleanu
 They also check frame serialization, complete output and Makefile inventory.
 The docs workflow runs both on every pull request (#720).
 A leg added to `ORDINARY_CASES` joins `LEGACY_LEGS` too, or the Makefile arm fails by name.
+A case without `CASE_OPTIONS_<case>` stops `make run` by name before a suite is built or run.
 A runner that ends before a leg starts fails the waiting arm with its status and stderr.
-The step bounds each run; its SIGTERM fails the arm or control without a verdict by name.
+The step bounds each run as the commands above do; the SIGTERM fails the arm or control without a verdict by name.
 Backpressure controls execute both direct and actual Makefile paths.
 The Makefile path runs the `run` recipe with `MAKE=true`, so its suites and builds do nothing.
 They cover blocked copies, final flushes, signals, and exit races.

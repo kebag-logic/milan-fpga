@@ -874,7 +874,7 @@ CASE_OPTIONS_qseamgm = --banner "---- the answer windows at their seam across a 
 run: ci-prepare
 	$(MAKE) --no-print-directory $(addprefix run-,$(PREFIX_CASES))
 	$(foreach case,$(ORDINARY_CASES),$(MAKE) --no-print-directory build-$(case) &&) true
-	@exec python3 sim_pool.py --jobs="$(SIM_JOBS)" $(foreach case,$(ORDINARY_CASES),$(CASE_OPTIONS_$(case)))
+	@exec python3 sim_pool.py --jobs="$(SIM_JOBS)" $(foreach case,$(ORDINARY_CASES),$(or $(CASE_OPTIONS_$(case)),$(error ordinary case $(case) has no CASE_OPTIONS_$(case))))
 	$(MAKE) --no-print-directory run-refusals
 	python3 render_mutants.py
 
