@@ -59,6 +59,7 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
     if mutants:
         credit = '    p.emit("WRST", ra=RT, imm=RG_SCR | S_PDGOT, fmt=FMT_Q)\n'
         liveness = "asCapable falls at the fifth unanswered request after a crossing exchange"
+        behind = "asCapable falls at the fifth unanswered request after an answer behind the step"
         unanswered = "asCapable falls at the fourth unanswered request after an unanswered crossing request"
         # The timer program has no free ROM word, so the credit plant below
         # displaces the Milan cease rule. Removing only that rule must pass.
@@ -70,8 +71,10 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
                        '    p.label("r571_skip")\n')
         arms.append(("nocease-control", plant(source, "nocease-control", "prog_tmr", cease, ""), None))
         defects = (
+            # The engine refuses the wrong ratio of a window kept across the
+            # step (FPGA-gPTP #126), so what is left is one answer lost.
             ("stale-rate-window", None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_NR3, fmt=FMT_Q)\n',
-             "", "asCapable never falls after step"),
+             "", behind),
             ("crossing-exchange", None, '    p.emit("RDST", rd=RT, imm=RG_SCR | S_PDSTEP, fmt=FMT_Q)\n',
              '    p.emit("MOVE", rd=RT, ra=0, imm=0)\n', "no invalid link-delay publication"),
             ("never-rearm-measurement", None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_PDSTEP, fmt=FMT_Q)\n',

@@ -21,7 +21,7 @@ Dirty submodules invalidate local evidence.
 | Path | Pin | Purpose | Root integration |
 |---|---|---|---|
 | `external` | `efeb541ae5fe1e078332d8462dca2fc2d9cb8db5` | Historical Ethernet MAC RTL | No active product consumer |
-| `gptp-processor` | `20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
+| `gptp-processor` | `488cca09541604d1f6420e868c34625e8a8ac73f` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
 | `protocol-processor` | `801ef2283ec793e35a2590fc6593c90313a64041` | ADP, ACMP, AECP, and SRP | `KL_pp_shadow.sv` |
 | `third_party/lwSRP` | `e27b34c9231abaa862bdb73f807238b330aa4c51` | Bare-metal MRP, MSRP and MVRP | `sw/firmware/ctrl/srp/srp_mbx.c` |
 | `third_party/tsn-c-stack` | `5a07d9b7d87298f04b15aa28f0304ec88b0aef81` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
@@ -1307,6 +1307,36 @@ The generator's options are unchanged, so the builder is too.
 
 `gptp_shadow` phase 22 and the `milan_dp` leg grade the public faces.
 
+The next move takes the gPTP gitlink to `488cca09`.
+
+It fast-forwards `20a12f58` on the donor's `main`.
+
+`488cca09` merges PRs #125 and #127.
+
+PR #125 adds the donor's `make parent-idiom`, for developers only.
+
+| gPTP issue | Merged PR | Parent-visible result |
+|---|---|---|
+| #126, a neighbor's clock step cleared asCapable | [#127](https://github.com/Mister-M-alt/FPGA-gPTP/pull/127) | A neighborRateRatio more than 488 ppm from 1 is refused: two sound clocks and this clock's trim stay within 400 ppm. The exchange counts as a lost response, the last good ratio and delay stay, and asCapable stands. A ratio that stays outside clears asCapable at the fifth exchange. A step below 0.49 ms per second of window passes unseen, as does one near a multiple of 2^34 ns |
+
+`gen_gptp_ucode.py` changes; `KL_gptp_ucpu.sv` changes one comment.
+
+No engine port or parameter changes.
+
+No top-level port, parameter or register changes.
+
+`gptp_ucode.hex` changes; its new ledger row matches the donor's image.
+
+The donor's engine suite grades it, with nine planted defects.
+
+A rate window kept across our step loses one answer.
+
+`gptp_plane`'s step bench has a new case for that.
+
+`milan_dp`'s peer keeps a steady clock for its bad delays.
+
+A new case there steps that clock.
+
 ## Initialize safely
 
 Firmware and root gates use these five submodules.
@@ -1412,10 +1442,10 @@ The parent carries it to the CRF servo (#545).
 
 Window overlap preserves lock until measured correction completes.
 
-- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/MANAGER.md)
-- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/INTEGRATION.md)
-- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/HDL_DEVELOPER.md)
-- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/TEST_DEVELOPER.md)
+- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md)
+- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md)
+- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md)
+- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md)
 
 Processor PR 156 resolves both former RX-interface contradictions.
 
