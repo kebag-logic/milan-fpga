@@ -2133,7 +2133,7 @@ RTL name: `A_I2SPB_TRIM`.
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
 | 31:16 | `NCO_TRIM` | R | X | Always 0. The media clock servo sets the playback rate (`MCSRV_*`). |
-| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). |
+| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. While the FIFO fills again, after it ran empty or was restarted for a new grandmaster, up to 4 pairs left from before are not counted: 0 can mean that they still play. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_trim-offset-0x6e0).
 

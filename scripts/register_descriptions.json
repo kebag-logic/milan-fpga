@@ -2503,7 +2503,7 @@
           [
             "15:0",
             "FIFO_FILL",
-            "Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278)."
+            "Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. While the FIFO fills again, after it ran empty or was restarted for a new grandmaster, up to 4 pairs left from before are not counted: 0 can mean that they still play. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278)."
           ]
         ]
       }

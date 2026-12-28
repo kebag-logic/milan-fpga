@@ -68,7 +68,9 @@ module KL_i2s_playback #(
   output logic signed [15:0] trim_o,     //! always 0; the register stays
   //! pulse: a new grandmaster. Off the target, playback starts again with the target's delay: one gap. On it, no change
   input  wire         recenter_p_i,
-  output logic [15:0] fill_o,            //! pairs that wait to be played, in both FIFOs
+  //! pairs that wait to be played, in both FIFOs. During a prefill without those still left from before it: 0 can then
+  //! mean up to 4 pairs that still go out
+  output logic [15:0] fill_o,
   output logic        media_reset_p_o,   //! pulse: an overrun, a recentre, or the main FIFO ran empty
   output logic        converged_o,       //! fill_o was near the target for 100 ms; 0 again when far off (RESET_BAND_C)
   //! the 32 bits that went out in the last left half, to check the serial line without a scope. The sample is
@@ -134,7 +136,8 @@ module KL_i2s_playback #(
   //! near the target would take them all, and the main FIFO would run empty in a healthy stream (#1245)
   localparam int CDC_LOG2_C = 2;
   logic prefill_r;   //! nothing leaves the main FIFO until it holds the target: one gap, not one at every sample
-  //! pairs that cdc_pair_fifo took since the prefill, at most its size: from then on it stays full while it plays
+  //! pairs that cdc_pair_fifo took since the prefill, at most its size: from then on it stays full while it plays. The
+  //! pairs it still holds from before the prefill are not counted
   logic [CDC_LOG2_C:0] crossed_r;
   wire  [FIFO_LOG2:0]  held_w = fill_w + (FIFO_LOG2+1)'(crossed_r);
   assign fill_o = 16'(held_w);

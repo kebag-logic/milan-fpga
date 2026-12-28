@@ -28,7 +28,7 @@ The ports and the parameters have their texts in the module. This page does not 
 3. **Crossing.** `cdc_pair_fifo` brings the pairs into `clk_audio_i`. It holds four pairs, and it stays full while the module plays.
 4. **Serial line.** Plain dividers make MCLK, SCLK and LRCK. One pair goes out in each frame.
 
-**The delay** is the fill of both FIFOs together. The target and `fill_o` count both. With a target of 16, four pairs wait in `cdc_pair_fifo` and twelve in the main FIFO.
+**The delay** is the fill of both FIFOs together. The target and `fill_o` count both. With a target of 16, four pairs wait in `cdc_pair_fifo` and twelve in the main FIFO. During a prefill `fill_o` leaves out the pairs that `cdc_pair_fifo` still holds from before, at most four.
 
 **The fill moves** when the stream and the DAC have different clocks.
 
