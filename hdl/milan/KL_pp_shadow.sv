@@ -386,6 +386,7 @@ module KL_pp_shadow #(
     output logic       nvm_dirty_o,        //! a completed record is not in a flash copy yet
     output logic       nvm_stale_o,        //! the writer was lost and has not made it good yet
     output logic       nvm_pend_o,         //! a producer holds a change, or a record is open (SNAPSHOT_OWNERSHIP 6.1)
+    output logic       nvm_owed_o,         //! a capture is open: the firmware may be writing the flash
     output logic [3:0] nvm_verdict_o,      //! the firmware's last result (FASTCONNECT 6.2)
     output logic       nvm_img_valid_o,    //! the firmware marked the image valid
     output logic [15:0] rx_frames_o,       //! frames given to the processor, untagged streams too
@@ -761,7 +762,8 @@ module KL_pp_shadow #(
       .img_valid_o     (nvm_img_valid_w),
       .nvm_pend_o      (nvm_pend_o),
       //! the firmware reads the open records in the register window
-      .nvm_unres_o     ()
+      .nvm_unres_o     (),
+      .nvm_owed_o      (nvm_owed_o)
   );
 
   assign nvm_img_valid_o = nvm_img_valid_w;

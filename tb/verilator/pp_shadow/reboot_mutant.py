@@ -20,6 +20,8 @@ a frame is still in the MAC fail there, not at the datapath's port:
                                ahead of the port (#1115)
   egress-without-a-bound       a MAC that never finishes keeps the hold off
   txend-unwired                the MAC's frame-end toggle is not connected
+  capture-unwired              the PHY hold does not see the backend's open
+                               capture (#1210)
 
 Mutant logs stay in the private directory. Exit 0 = the clean control passed
 and every arm was caught by its named check; 1 = otherwise.
@@ -74,6 +76,10 @@ ARMS = [
      "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl),\n",
      "      .mac_tx_frame_i  (tx_mac_last_w),\n      .mac_txend_tgl_i (i_ethtxend_tgl & 1'b0),\n",
      "[FAIL] RB advertising: ...and at most two ticks and eight clocks after it"),
+    ("capture-unwired", DATAPATH,
+     "      .nvm_owed_i      (pp_nvm_owed_w),\n",
+     "      .nvm_owed_i      (pp_nvm_owed_w & 1'b0),\n",
+     "[FAIL] RB open capture: no IPROG word 20 ms after the hold's 3,500 ms"),
 ]
 
 

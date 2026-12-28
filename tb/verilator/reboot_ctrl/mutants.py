@@ -63,6 +63,14 @@ FLUSH = "U15 a flush in the wait: from the flush ...and at most two ticks and th
 WRAP = "U16 it reaches the PHY: from its end ...and at most two ticks and the crossing later"
 QUIET_GAP = "U18 ...no PHY hold at the next tick"
 AHEAD = "U19 a frame held ahead of the port, none taken at it: no PHY hold 20 ms later"
+# the hold's wait for a writer that still needs the flash (issue #1210)
+WRITER = "U21 clock 0 the writer needs the flash for 7,000 ms: no IPROG word"
+WRITER_DONE = "U21 clock 0 it is done: the words start on the next tick"
+LIMIT = "U22 the first hold: CSIB falls for the IPROG words"
+LIMIT_SHORT = "U22 the first hold: longer than 12,000 ms"
+LIMIT_LONG = "U22 the first hold: ...and at most one tick more"
+AGAIN = "U24 the writer is done and needs the flash again: no word up to 6,000 ms into the hold"
+LIVE = "U25 a live writer still needs the flash: no word for 5,000 ms of the hold"
 
 #: the Makefile target of the default leg, and of the leg with a path
 DEFAULT_LEG = "run"
@@ -89,14 +97,40 @@ MUTATIONS = [
      "assign drain_exp_w  = ms_tick_i & (ms_r == MS_W_C'(T_DRAIN_MS_P));",
      "assign drain_exp_w  = ms_tick_i & (ms_r == MS_W_C'(T_DRAIN_MS_P - 1));", EARLY),
     ("hold-skipped",
-     "assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P));",
-     "assign hold_exp_w   = 1'b1 | (ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P)));", SHORT),
+     "assign hold_exp_w   = ms_tick_i & (((ms_r",
+     "assign hold_exp_w   = 1'b1 | ms_tick_i & (((ms_r", SHORT),
     ("hold-a-tick-short",
-     "assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P));",
-     "assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P - 1));", SHORT),
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P - 1)) & ~nvm_owed_i", SHORT),
     ("hold-a-tick-long",
-     "assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P));",
-     "assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P + 1));", LONG),
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P + 1)) & ~nvm_owed_i", LONG),
+    ("hold-ignores-the-writer",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~(nvm_owed_i & 1'b0)", WRITER),
+    ("hold-asks-the-writer-once",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r == MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i", WRITER_DONE),
+    ("hold-forgets-a-second-need",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i)\n"
+     "                                     | (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & (~nvm_owed_i | done_r))\n"
+     "                                     | (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));\n"
+     "  logic done_r;\n"
+     "  always_ff @(posedge clk_i) done_r <= rst_n & (state_r == S_HOLD) & (done_r | ~nvm_owed_i);",
+     AGAIN),
+    ("hold-ignores-a-live-writer",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~(nvm_owed_i & ~nvm_backed_i)", LIVE),
+    ("hold-waits-without-a-limit",
+     "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
+     "| ((ms_r == MS_W_C'(T_HOLD_MAX_MS_P)) & 1'b0));", LIMIT),
+    ("hold-limit-a-tick-short",
+     "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
+     "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P - 1)));", LIMIT_SHORT),
+    ("hold-limit-a-tick-long",
+     "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
+     "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P + 1)));", LIMIT_LONG),
     ("bits-not-reversed",
      "assign icap_i_o      = byte_swap_bits_f(iprog_word_f(idx_r));",
      "assign icap_i_o      = iprog_word_f(idx_r) | (byte_swap_bits_f(32'd0) & 32'd0);", WORDS),

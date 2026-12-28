@@ -17,7 +17,7 @@ package KL_mbx_pkg;
   //! contract major version
   localparam int unsigned MBX_VERSION_MAJOR_C = 32'd2;
   //! contract minor version
-  localparam int unsigned MBX_VERSION_MINOR_C = 32'd4;
+  localparam int unsigned MBX_VERSION_MINOR_C = 32'd5;
   //! ID.MAGIC
   localparam int unsigned MBX_MAGIC_C = 32'h00004D42;
   //! host window size
@@ -482,6 +482,10 @@ package KL_mbx_pkg;
   localparam int unsigned MBX_F_NVM_IMG_VALID_LSB_C = 32'd5;
   //! F_NVM: the image in the window was validated
   localparam int unsigned MBX_F_NVM_IMG_VALID_WIDTH_C = 32'd1;
+  //! F_NVM: the store still has a write to do or the flash is busy; a REBOOT's reload waits for it
+  localparam int unsigned MBX_F_NVM_OWED_LSB_C = 32'd6;
+  //! F_NVM: the store still has a write to do or the flash is busy; a REBOOT's reload waits for it
+  localparam int unsigned MBX_F_NVM_OWED_WIDTH_C = 32'd1;
   //! F_NVM: the verdict on the last image offered
   localparam int unsigned MBX_F_NVM_VERDICT_LSB_C = 32'd8;
   //! F_NVM: the verdict on the last image offered

@@ -34,7 +34,8 @@ def add_pads(platform: object) -> None:
         ("traffic", 0, Subsignal("rx_data", Pins(64)), Subsignal("rx_keep", Pins(8)),
          Subsignal("rx_valid", Pins(1)), Subsignal("rx_last", Pins(1)), Subsignal("rx_ready", Pins(1)),
          Subsignal("tx_data", Pins(64)), Subsignal("tx_keep", Pins(8)),
-         Subsignal("tx_valid", Pins(1)), Subsignal("tx_last", Pins(1)), Subsignal("tx_ready", Pins(1))),
+         Subsignal("tx_valid", Pins(1)), Subsignal("tx_last", Pins(1)), Subsignal("tx_ready", Pins(1)),
+         Subsignal("txend_tgl", Pins(1))),
     ])
 
 
@@ -45,4 +46,5 @@ def packet_ports(platform: object) -> tuple[dict, None]:
                 i_s_axis_mac_rx_tvalid=pads.rx_valid, i_s_axis_mac_rx_tlast=pads.rx_last,
                 o_s_axis_mac_rx_tready=pads.rx_ready, o_m_axis_mac_tx_tdata=pads.tx_data,
                 o_m_axis_mac_tx_tkeep=pads.tx_keep, o_m_axis_mac_tx_tvalid=pads.tx_valid,
-                o_m_axis_mac_tx_tlast=pads.tx_last, i_m_axis_mac_tx_tready=pads.tx_ready), None
+                o_m_axis_mac_tx_tlast=pads.tx_last, i_m_axis_mac_tx_tready=pads.tx_ready,
+                i_i_ethtxend_tgl=pads.txend_tgl), None
