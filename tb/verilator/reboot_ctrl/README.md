@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # reboot_ctrl -- the end-station reset on an AECP REBOOT
 
-`make` - exit 0 = PASS. It builds and runs the harness on three legs, **421 checks on the default leg, 46 on the
-1 Gb/s leg and 46 on the path leg, zero failures**, then `mutants.py`'s golden runs and **38 planted mutants, each caught by its own named
+`make` - exit 0 = PASS. It builds and runs the harness on three legs, **451 checks on the default leg, 46 on the
+1 Gb/s leg and 46 on the path leg, zero failures**, then `mutants.py`'s golden runs and **40 planted mutants, each caught by its own named
 check**. The suite carries no `-Wno-*`, so any Verilator warning stops the build.
 
 **What this suite owns.** [`KL_reboot_ctrl`](../../../hdl/milan/KL_reboot_ctrl.sv) as a module (issue #787): the
@@ -65,6 +65,8 @@ byte by the harness's own function before they are compared with the ICAPE2 bus.
 | U21 | it is done 7,000 ms into the hold, at each of the eight distances from a tick: no word before that, the words on the next tick |
 | U22 | it is never done: the hold more than 12,000 ms and at most one tick more, and the hold after the words the same |
 | U23 | it needs the flash in the hold after the words: no word for 5,000 ms, the words on the next tick once it is done |
+| U24 | it is done 1,000 ms into the hold and needs the flash again from 2,000 to 6,000 ms: no word before that, the words on the next tick |
+| U25 | a live writer whose commit outlasts the drain's deadline: no word for 5,000 ms of the hold, the words on the next tick once it is done |
 
 ## The planted mutants
 

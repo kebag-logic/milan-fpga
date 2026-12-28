@@ -68,6 +68,10 @@
 //   U22 it is never done: the hold ends after more than 12,000 ms and at
 //       most one tick more, and so does the one after the words
 //   U23 it is done in the hold after the words: that hold ends as U21's
+//   U24 it is done and needs the flash again before 3,500 ms, as the
+//       all-fabric writer between two captures: no word until it is done
+//   U25 a live writer the drain's deadline left behind: the hold waits for
+//       it as for one without a heartbeat
 
 #include "VKL_reboot_ctrl.h"
 #include "verilated.h"
@@ -138,6 +142,10 @@ class RebootBench {
         while (n < limit && !pred()) { step(); ++n; }
         return n;
     }
+    //! the PHY held and CSIB high for so many clocks
+    bool no_word_for(uint64_t clocks) {
+        return run_until([&] { return dut->icap_csib_o == 0 || dut->phy_hold_o == 0; }, clocks) == clocks;
+    }
     //! the port takes one beat
     bool offer_beat(bool last);
     //! a whole frame of `beats` beats, back to back
@@ -192,6 +200,8 @@ class RebootBench {
     void prove_the_reload_waits_for_the_writer();
     void prove_the_wait_for_the_writer_ends();
     void prove_the_next_hold_waits_too();
+    void prove_a_second_need_is_waited_for();
+    void prove_a_live_writer_is_waited_for();
 
     VKL_reboot_ctrl* dut = nullptr;
     milan::tb::Checker ck{"reboot_ctrl"};
@@ -660,12 +670,8 @@ void RebootBench::prove_the_reload_waits_for_the_writer() {
         const std::string tag = "U21 clock " + std::to_string(at);
         dut->nvm_owed_i = 1;
         request_to_hold(4 * kMsCycles);
-        bool waits = true;
-        for (uint64_t i = 0; i < 7000 * kMsCycles + at; ++i) {
-            step();
-            waits = waits && dut->icap_csib_o == 1 && dut->phy_hold_o == 1;
-        }
-        ck.that(label(tag, "the writer needs the flash for 7,000 ms: no IPROG word").c_str(), waits);
+        ck.that(label(tag, "the writer needs the flash for 7,000 ms: no IPROG word").c_str(),
+                no_word_for(7000 * kMsCycles + at));
         dut->nvm_owed_i = 0;
         const uint64_t n = grade_burst(tag, 4 * kMsCycles);
         ck.that(label(tag, "it is done: the words start on the next tick").c_str(), n <= kMsCycles);
@@ -689,12 +695,38 @@ void RebootBench::prove_the_next_hold_waits_too() {
     request_to_hold(4 * kMsCycles);
     grade_burst("U23 first", (kHoldMs + 4) * kMsCycles);
     dut->nvm_owed_i = 1;
-    run(5000 * kMsCycles);
-    ck.dec("U23 the writer needs the flash in the hold after the words: no word for 5,000 ms",
-           dut->icap_csib_o, 1);
+    ck.that("U23 the writer needs the flash in the hold after the words: no word for 5,000 ms",
+            no_word_for(5000 * kMsCycles));
     dut->nvm_owed_i = 0;
     const uint64_t n = grade_burst("U23 second", 4 * kMsCycles);
     ck.that("U23 it is done: the words start on the next tick", n <= kMsCycles);
+}
+
+void RebootBench::prove_a_second_need_is_waited_for() {
+    reset(4);
+    dut->nvm_owed_i = 1;
+    request_to_hold(4 * kMsCycles);
+    run(1000 * kMsCycles);
+    dut->nvm_owed_i = 0;
+    run(1000 * kMsCycles);
+    dut->nvm_owed_i = 1;
+    ck.that("U24 the writer is done and needs the flash again: no word up to 6,000 ms into the hold",
+            no_word_for(4000 * kMsCycles));
+    dut->nvm_owed_i = 0;
+    const uint64_t n = grade_burst("U24", 4 * kMsCycles);
+    ck.that("U24 it is done again: the words start on the next tick", n <= kMsCycles);
+}
+
+void RebootBench::prove_a_live_writer_is_waited_for() {
+    reset(6);
+    status(true, true, false);          // a live writer whose commit outlasts the drain
+    dut->nvm_owed_i = 1;
+    request_to_hold((kDrainMs + 4) * kMsCycles);
+    ck.that("U25 a live writer still needs the flash: no word for 5,000 ms of the hold", no_word_for(5000 * kMsCycles));
+    status(true, false, false);
+    dut->nvm_owed_i = 0;
+    const uint64_t n = grade_burst("U25", 4 * kMsCycles);
+    ck.that("U25 it is done: the words start on the next tick", n <= kMsCycles);
 }
 
 int RebootBench::execute(bool egress_only) {
@@ -735,6 +767,8 @@ int RebootBench::execute(bool egress_only) {
     prove_the_reload_waits_for_the_writer();
     prove_the_wait_for_the_writer_ends();
     prove_the_next_hold_waits_too();
+    prove_a_second_need_is_waited_for();
+    prove_a_live_writer_is_waited_for();
 
     return ck.report();
 }

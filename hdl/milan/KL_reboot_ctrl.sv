@@ -45,9 +45,9 @@ module KL_reboot_ctrl #(
   //! (SAVED_STATE_FASTCONNECT.md 9.4), plus the margin the writer's own
   //! erase wait carries; far above the PHY's minimum reset pulse
   parameter int unsigned T_HOLD_MS_P  = 3_500,
-  //! the longest that hold waits for nvm_owed_i, in milliseconds:
-  //! T_HOLD_MS_P plus T-NVM-COMMIT-TIMEOUT (8,000 ms), rounded up. A flash
-  //! still busy then is broken, and the reload comes all the same
+  //! the longest that hold waits for nvm_owed_i, in milliseconds: above the
+  //! two saves the writer can still owe a good flash (REBOOT_RESET.md
+  //! section 4). A flash still busy then is at fault, and the reload comes
   parameter int unsigned T_HOLD_MAX_MS_P = 12_000,
   //! the most octets of line time the MAC can still owe when the egress
   //! wait starts: every buffer from the MAC port to the PHY interface, each

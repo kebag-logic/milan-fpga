@@ -69,6 +69,8 @@ WRITER_DONE = "U21 clock 0 it is done: the words start on the next tick"
 LIMIT = "U22 the first hold: CSIB falls for the IPROG words"
 LIMIT_SHORT = "U22 the first hold: longer than 12,000 ms"
 LIMIT_LONG = "U22 the first hold: ...and at most one tick more"
+AGAIN = "U24 the writer is done and needs the flash again: no word up to 6,000 ms into the hold"
+LIVE = "U25 a live writer still needs the flash: no word for 5,000 ms of the hold"
 
 #: the Makefile target of the default leg, and of the leg with a path
 DEFAULT_LEG = "run"
@@ -109,6 +111,17 @@ MUTATIONS = [
     ("hold-asks-the-writer-once",
      "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
      "(ms_r == MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i", WRITER_DONE),
+    ("hold-forgets-a-second-need",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i)\n"
+     "                                     | (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & (~nvm_owed_i | done_r))\n"
+     "                                     | (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));\n"
+     "  logic done_r;\n"
+     "  always_ff @(posedge clk_i) done_r <= rst_n & (state_r == S_HOLD) & (done_r | ~nvm_owed_i);",
+     AGAIN),
+    ("hold-ignores-a-live-writer",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i",
+     "(ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~(nvm_owed_i & ~nvm_backed_i)", LIVE),
     ("hold-waits-without-a-limit",
      "| (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));",
      "| ((ms_r == MS_W_C'(T_HOLD_MAX_MS_P)) & 1'b0));", LIMIT),

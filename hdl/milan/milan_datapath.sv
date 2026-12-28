@@ -139,9 +139,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! address of the processor's work area for AECP responses in the main memory, 16 + PP_DESC_LINE_BYTES_P
   //! bytes. The processor writes there, so nothing else may
   parameter logic [31:0] PP_RESP_BASE_P  = 32'h2010_0000,
-  //! an AECP REBOOT (#787): the longest wait for the saved state, and how long the PHY is then held in reset
+  //! an AECP REBOOT (#787): the longest wait for the saved state, and the shortest and the longest PHY reset after it
   parameter int REBOOT_DRAIN_MS_P = 10_000,
   parameter int REBOOT_HOLD_MS_P  = 3_500,
+  parameter int REBOOT_HOLD_MAX_MS_P = 12_000,
   //! what the MAC can still owe the line, in octets with the framing: a REBOOT waits so long for the last
   //! frames. The SoC works it out from the FIFOs that it builds
   parameter int REBOOT_MAC_TX_OCTETS_P = 32_768,
@@ -6182,6 +6183,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   KL_reboot_ctrl #(
       .T_DRAIN_MS_P     (REBOOT_DRAIN_MS_P),
       .T_HOLD_MS_P      (REBOOT_HOLD_MS_P),
+      .T_HOLD_MAX_MS_P  (REBOOT_HOLD_MAX_MS_P),
       .MAC_TX_OCTETS_P  (REBOOT_MAC_TX_OCTETS_P),
       .PATH_TX_OCTETS_P (REBOOT_PATH_OCTETS_C),
       .PATH_FRAMES_P    (CTL_TXF_BEATS_C),
