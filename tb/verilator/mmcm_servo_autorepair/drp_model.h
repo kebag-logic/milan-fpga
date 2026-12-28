@@ -52,6 +52,9 @@ struct DrpMmcmModel {
     long     drp_writes = 0;
     long     writes_wo_rst = 0;     // safe-sequencing violation counter
     long     den_while_open = 0;    // DEN before the DRDY of the access before it
+    long     answers_left = -1;     // accesses answered in time; at 0 the next is not, at -1 all are (#1227)
+    int      late_lat = 0;          // clocks to the answer of that one; at 0 it never comes
+    bool     unanswered = false;    // that one is open
 
     // per-write transaction log (the repair sequence is <= a handful)
     static constexpr int WLOG_MAX = 32;
@@ -79,6 +82,8 @@ struct DrpMmcmModel {
     double   step_fs = 16898.0;     // 1/(56 * 1056.7568 MHz)
     double   audio_adj_fs = 0.0;
 
+    void answer_every_access() { answers_left = -1; unanswered = false; }
+
     // one DCLK posedge; inputs are the servo DRP outputs sampled after eval
     void dclk_edge(uint8_t daddr, bool den, bool dwe, uint16_t di, bool rst) {
         drdy = false;
@@ -88,6 +93,15 @@ struct DrpMmcmModel {
         } else if (!locked && relock_cnt > 0 && !drp_pend) {
             if (--relock_cnt == 0) locked = true;
         }
+        if (den && unanswered) {
+            den_while_open++;
+            den = false;
+        }
+        if (den && answers_left == 0) {
+            unanswered = true;
+            if (late_lat == 0) den = false;
+        }
+        if (den && answers_left > 0) answers_left--;
         if (drp_pend) {
             if (den) den_while_open++;
             if (--drp_lat == 0) {
@@ -107,11 +121,12 @@ struct DrpMmcmModel {
                 dout = regs[drp_addr_l & ADDR_MASK];
                 drdy = true;
                 drp_pend = false;
+                if (unanswered) answer_every_access();
             }
         } else if (den) {
             drp_addr_l = daddr; drp_we_l = dwe; drp_di_l = di;
             drp_pend = true;
-            drp_lat = DRP_LAT_CYC;     // DRDY a few DCLK later (DS181-ish)
+            drp_lat = unanswered ? late_lat : DRP_LAT_CYC;     // DRDY a few DCLK later (DS181-ish)
         }
     }
 

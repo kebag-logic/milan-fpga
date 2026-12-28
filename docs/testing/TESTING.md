@@ -427,6 +427,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #854 the tap's drop count, eight defects; #787 the REBOOT's reset, seven defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
 | #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
 | The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
+| #899 the one simulation behind the split hooks harness's groups, seven defects in `shared_steps.hpp` | `tb/verilator/ctrl_service_budget/shared_steps_test.py`; `tb/verilator/ctrl_service_hooks/run.py --self-test` runs it too | Authors and reviewers changing `shared_steps.hpp` or `run_script` in `ctrl_service_budget/sim_main.cpp`. It needs a C++ compiler only and takes under a minute |
 | #665 the saved-state store's cases on the split CPU, four defects planted in the store and its flash port | `tb/verilator/nvm_split_target/run.py --point 1x1 --build-dir <scratch-directory>`, and `--point 8x8` | Authors and reviewers changing `nvm_store.c`, `nvm_flash_litespi.c` or this bench. It needs the RV32 compiler and LiteX; [cases](../../tb/verilator/nvm_split_target/README.md#controls-and-self-test) |
 
 The default sweep still runs both render legs and the leg-side defect arms,
@@ -473,8 +474,6 @@ env -u MAKEFLAGS taskset -c 36-39 make -C tb/verilator/milan_dp_render
 The ratios round upward from 1422.5 / 800.2 and 1093.9 / 826.7.
 The prior 1.58x survey factor under-projects `follow_ring`.
 Its replica is below the 708 s bar; its projection leaves 481.8 s to 1260 s.
-The [published Round 2h receipts](https://github.com/kebag-logic/milan-fpga/tree/5c575da7157c814088ea4df12aab6c5877841f4b/review-evidence/645-r1/author-r2h)
-contain both commands, environments, elapsed times, return codes and source bindings.
 
 Measured hosted windows at `8e4b1e53` now supersede those projections.
 [Run 37892515345, shard 0/5 job 113696564335](https://github.com/kebag-logic/milan-fpga/actions/runs/37892515345/job/113696564335)

@@ -85,8 +85,10 @@ jobs:
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
-          python3 scripts/ci_pregate.py --selftest
-          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files"
+          rc=0
+          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?
+          python3 scripts/ci_pregate.py --selftest || rc=$?
+          exit "$rc"
         id: ci_step_3
       - name: Record actual job execution
         id: ci_record

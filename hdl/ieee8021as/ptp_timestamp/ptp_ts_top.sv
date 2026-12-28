@@ -5,96 +5,80 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : ptp_ts_top.sv
-  Author      : Oguz Kahraman
-
-                oguz.kahraman@kebag-logic.com
-
-  Date        : 2025-07-18
-  Description : Top-level module for ptp timestamping.
-
-                It includes:
-
-                - Timestamp counter
-                - TX and RX timestamping cores
-                - Metadata arbitration and buffering
-
-  Company     : Kebag Logic
-  Project     : PTP Timestamping for Custom RGMII MAC
-
-  ------------------------------------------------------------------------------
-*/
+ * ptp_ts_top: a PTP clock with two ptp_ts_core, one for each direction, whose records leave on one stream.
+ *
+ * Author: Oguz Kahraman, 2025.
+ *
+ * Use: only benches build it, not the product. Clocks: gtx_clk and axis_clk must be the same clock, since the cores
+ * read the counter without a crossing. How it works: doc/ptp_ts_top.md.
+ */
 
 `default_nettype none
 
 module ptp_ts_top#(
-  parameter int TDATA_WIDTH = 64,          //! AXI-Stream data width
-  parameter int TS_WIDTH = 64,             //! Timestamp width
-  parameter int INCR_WIDTH = 32,           //! PHC increment/addend width
-  parameter int FRAC_WIDTH = 24,           //! PHC fractional-ns bits: PTP_INCR is Q8.24
-  parameter int METADATA_TDATA_WIDTH = 64, //! Metadata output width
-  parameter bit BIG_ENDIAN = 0,            //! 0 = first wire byte in tdata[7:0] (the
-                                           //! MAC-side convention - adp_advertiser.sv,
-                                           //! silicon-proven)
-  parameter bit [15:0] ETH_TYPE = 'h88F7  //! EtherType, natural wire value
+  parameter int TDATA_WIDTH = 64,          //! bits of a beat of the frames
+  parameter int TS_WIDTH = 64,             //! bits of a time
+  parameter int INCR_WIDTH = 32,           //! bits of i_ptp_incr and i_ptp_adj
+  parameter int FRAC_WIDTH = 24,           //! bits of the fraction among them
+  parameter int METADATA_TDATA_WIDTH = 64, //! bits of a beat of the records; must be TDATA_WIDTH
+  parameter bit BIG_ENDIAN = 0,            //! 0 = first byte of a frame in tdata[7:0]
+  parameter bit [15:0] ETH_TYPE = 'h88F7  //! EtherType of the frames to time
 )(
 
-  //! Timestamp clock domain (PHC clock — fixed 125 MHz recommended, REQ-PTP-07)
+  //! clock of the counter
   input  wire gtx_clk,
-  //! Timestamp reset domain
+  //! reset of the counter
   input  wire gtx_resetn,
-  //! AXIS clock domain
+  //! clock of the frames, the records and the control; the same clock as gtx_clk
   input  wire axis_clk,
-  //! AXIS reset domain
+  //! reset of everything in axis_clk
   input  wire axis_resetn,
 
-  //! --- PTP hardware clock control (from milan_csr, axis_clk domain, REQ-PTP-01..04) ---
-  input  wire                 i_ptp_enable,       //! PHC enable
-  input  wire [INCR_WIDTH-1:0] i_ptp_incr,        //! Nominal per-tick increment, Q(INT).FRAC ns
-  input  wire [INCR_WIDTH-1:0] i_ptp_adj,         //! Signed adjfine addend, Q(INT).FRAC ns
-  input  wire [TS_WIDTH-1:0]  i_ptp_tod_wr,       //! settime target time-of-day, ns
-  input  wire [TS_WIDTH-1:0]  i_ptp_offset,       //! adjtime signed delta, ns
-  input  wire                 i_ptp_cmd_load,     //! settime apply strobe (axis_clk)
-  input  wire                 i_ptp_cmd_adjust,   //! adjtime apply strobe (axis_clk)
-  input  wire                 i_ptp_cmd_snapshot, //! gettime apply strobe (axis_clk)
-  input  wire [31:0]          i_ptp_ingress_lat,  //! PTP_INGRESS_LAT: ns subtracted from RX captures (REQ-PTP-06)
-  input  wire [31:0]          i_ptp_egress_lat,   //! PTP_EGRESS_LAT: ns added to TX captures (REQ-PTP-06)
-  output wire [TS_WIDTH-1:0]  o_ptp_tod_rd,       //! gettime result, ns (axis_clk)
-  output wire                 o_ptp_tod_rd_valid, //! gettime result valid (1 axis_clk pulse)
-  output wire                 o_tx_ts_ready,      //! TX egress timestamp available (IRQ pulse, axis_clk)
-  output wire [TS_WIDTH-1:0]  o_ptp_now,          //! live counter value (gtx_clk domain; on the
-                                                  //! Arty gtx==cd_milan so the AAF talker reads it
-                                                  //! directly — revisit for a 125 MHz gtx part)
+  //! control of the counter, in axis_clk (REQ-PTP-01 to 04)
+  input  wire                 i_ptp_enable,       //! 1 = the counter runs
+  input  wire [INCR_WIDTH-1:0] i_ptp_incr,        //! ns added in each cycle, with FRAC_WIDTH bits of fraction
+  input  wire [INCR_WIDTH-1:0] i_ptp_adj,         //! correction of it, signed, ns with the same fraction
+  input  wire [TS_WIDTH-1:0]  i_ptp_tod_wr,       //! time to set, ns
+  input  wire [TS_WIDTH-1:0]  i_ptp_offset,       //! step, signed, ns
+  input  wire                 i_ptp_cmd_load,     //! one cycle: set the time
+  input  wire                 i_ptp_cmd_adjust,   //! one cycle: do the step
+  input  wire                 i_ptp_cmd_snapshot, //! one cycle: read the time
+  input  wire [31:0]          i_ptp_ingress_lat,  //! ns taken off the times of received frames (REQ-PTP-06)
+  input  wire [31:0]          i_ptp_egress_lat,   //! ns added to the times of sent frames (REQ-PTP-06)
+  output wire [TS_WIDTH-1:0]  o_ptp_tod_rd,       //! the time read, ns
+  output wire                 o_ptp_tod_rd_valid, //! one cycle: it is there
+  output wire                 o_tx_ts_ready,      //! one cycle: the record of a sent frame is complete
+  output wire [TS_WIDTH-1:0]  o_ptp_now,          //! the time now, in gtx_clk
 
-  //! TX AXI-Stream inputs
+  //! frames to send, in
   input  wire [TDATA_WIDTH-1:0] s_axis_tx_tdata,
   input  wire s_axis_tx_tvalid,
   output wire s_axis_tx_tready,
   input  wire s_axis_tx_tlast,
   input  wire [(TDATA_WIDTH/8)-1:0] s_axis_tx_tkeep,
 
-  //! TX AXI-Stream outputs
+  //! the same frames, out
   output wire [TDATA_WIDTH-1:0] m_axis_tx_tdata,
   output wire m_axis_tx_tvalid,
   input  wire m_axis_tx_tready,
   output wire m_axis_tx_tlast,
   output wire [(TDATA_WIDTH/8)-1:0] m_axis_tx_tkeep,
 
-  //! RX AXI-Stream inputs
+  //! received frames, in
   input  wire [TDATA_WIDTH-1:0] s_axis_rx_tdata,
   input  wire s_axis_rx_tvalid,
   output wire s_axis_rx_tready,
   input  wire s_axis_rx_tlast,
   input  wire [(TDATA_WIDTH/8)-1:0] s_axis_rx_tkeep,
 
-  //! RX AXI-Stream outputs
+  //! the same frames, out
   output wire [TDATA_WIDTH-1:0] m_axis_rx_tdata,
   output wire m_axis_rx_tvalid,
   input  wire m_axis_rx_tready,
   output wire m_axis_rx_tlast,
   output wire [(TDATA_WIDTH/8)-1:0] m_axis_rx_tkeep,
 
+  //! records of both directions; ptp_ts_core has the format
   output wire [METADATA_TDATA_WIDTH-1:0] ts_m_axis_tdata,
   output wire ts_m_axis_tvalid,
   input  wire ts_m_axis_tready,
@@ -103,9 +87,6 @@ module ptp_ts_top#(
 
 );
 
-  // ===========================================================================
-  //! AXI-Stream Interface Declarations
-  // ===========================================================================
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) s_axis_tx();
   axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) s_axis_rx();
 
@@ -120,10 +101,9 @@ module ptp_ts_top#(
 
   axi_stream_if #(.TDATA_WIDTH_P(METADATA_TDATA_WIDTH)) ts_switch_to_fifo();
 
-  //! internal timestamp signal
   wire[TS_WIDTH-1:0] timestamp;
 
-  //! PHC control signals synchronised into the gtx_clk (PHC) domain.
+  // the control of the counter in gtx_clk
   wire                  ptp_enable_ts;
   wire [INCR_WIDTH-1:0] ptp_incr_ts;
   wire [INCR_WIDTH-1:0] ptp_adj_ts;
@@ -135,9 +115,6 @@ module ptp_ts_top#(
   wire [TS_WIDTH-1:0]   ptp_tod_snapshot_ts;
   wire                  ptp_tod_snapshot_valid_ts;
 
-  // ===========================================================================
-  // AXI-Stream Assignments
-  // ===========================================================================
   assign s_axis_tx.tdata = s_axis_tx_tdata;
   assign s_axis_tx.tvalid = s_axis_tx_tvalid;
   assign s_axis_tx_tready = s_axis_tx.tready;
@@ -163,11 +140,8 @@ module ptp_ts_top#(
   assign m_axis_rx_tkeep = m_axis_rx.tkeep;
 
 
-  // ---------------------------------------------------------------------------
-  //! ts_counter: 64-bit counter for time stamping packets
-  // ---------------------------------------------------------------------------
+  // ---- the clock ----
 
-  //! CSR -> PHC clock-domain crossing (axis_clk -> gtx_clk + snapshot return).
   ptp_csr_sync #(
     .TS_WIDTH(TS_WIDTH),
     .INCR_WIDTH(INCR_WIDTH)
@@ -184,8 +158,7 @@ module ptp_ts_top#(
     .a_cmd_snapshot (i_ptp_cmd_snapshot),
     .a_tod_rd       (o_ptp_tod_rd),
     .a_tod_rd_valid (o_ptp_tod_rd_valid),
-    //! PPS alarm (#260) is a milan_datapath product; this legacy top carries
-    //! the pruned arm, so every PPS port is tied off at its option-OFF value.
+    // no PPS output here (#260)
     .a_pps_enable   (1'b0),
     .a_pps_target_ns   ('0),
     .a_pps_arm      (1'b0),
@@ -203,10 +176,7 @@ module ptp_ts_top#(
     .t_cmd_snapshot (ptp_cmd_snapshot_ts),
     .t_tod_snapshot       (ptp_tod_snapshot_ts),
     .t_tod_snapshot_valid (ptp_tod_snapshot_valid_ts),
-    //! PPS alarm (#260) is a milan_datapath product and PPS_P is 0 here, so
-    //! the crossing's PHC face is pruned to constants: nothing can consume an
-    //! output that is structurally zero, and the live-target input has no
-    //! comparator behind it to report.
+    // no PPS output here (#260)
     .t_pps_enable         (),
     .t_pps_target_ns         (),
     .t_pps_arm            (),
@@ -229,25 +199,19 @@ module ptp_ts_top#(
     .offset_i(ptp_offset_ts),
     .cmd_adjust_i(ptp_cmd_adjust_ts),
     .cmd_snapshot_i(ptp_cmd_snapshot_ts),
-    //! PPS alarm (#260): this legacy top carries the OPTION-OFF arm of the
-    //! counter (PPS_P defaults 0), so the comparator, its target register and
-    //! its stretcher are not elaborated. The inputs are tied to the values a
-    //! pruned alarm would see and the outputs are structural zeros with no
-    //! pin to reach - the PPS product is wired in milan_datapath.
+    // no PPS output here (#260)
     .pps_enable_i(1'b0),
     .pps_target_ns_i('0),
     .pps_arm_i(1'b0),
     .timestamp_out(timestamp),
     .tod_snapshot_o(ptp_tod_snapshot_ts),
     .tod_snapshot_valid_o(ptp_tod_snapshot_valid_ts),
-    //! see the PPS note above: no consumer, nothing to observe
+    // no PPS output here (#260)
     .pps_o(),
     .pps_target_ns_o()
   );
 
-  // ---------------------------------------------------------------------------
-  //! TX packets timestamping
-  // ---------------------------------------------------------------------------
+  // ---- one core for each direction ----
   ptp_ts_core #(
     .IS_TX(1),
     .TDATA_WIDTH(TDATA_WIDTH),
@@ -282,9 +246,6 @@ module ptp_ts_top#(
     .ts_m_axis_tkeep  (ts_m_axis_tx.tkeep)
   );
 
-  // ---------------------------------------------------------------------------
-  //! RX packets timestamping
-  // ---------------------------------------------------------------------------
   ptp_ts_core #(
     .IS_TX(0),
     .TDATA_WIDTH(TDATA_WIDTH),
@@ -319,9 +280,7 @@ module ptp_ts_top#(
     .ts_m_axis_tkeep  (ts_m_axis_rx.tkeep)
   );
 
-  //! TX egress-timestamp ready pulse (REQ-PTP-04): assert for one axis_clk cycle
-  //! when a completed TX timestamp record (last metadata beat) is accepted into
-  //! the TX ts buffer. milan_csr latches this into IRQ_STATUS[0].
+  // the last beat of a record goes into tx_ts_buffer (REQ-PTP-04)
   logic tx_ts_ready_r;
   always_ff @(posedge axis_clk) begin : tx_ts_ready_pulse
     if (!axis_resetn)
@@ -331,11 +290,7 @@ module ptp_ts_top#(
   end
   assign o_tx_ts_ready = tx_ts_ready_r;
 
-  // ===========================================================================
-  // TX Timestamp Buffer FIFO (Pre-Switch)
-  // ===========================================================================
-  //! Open-core AXIS FIFO (Forencich verilog-axis) replaces xpm_fifo_axis.
-  //! Common-clock, non-packet.
+  // ---- a FIFO for each direction. DEPTH counts bytes: 16 are the two beats of one record ----
   axis_fifo #(
     .DEPTH(16),
     .DATA_WIDTH(METADATA_TDATA_WIDTH),
@@ -365,10 +320,6 @@ module ptp_ts_top#(
    .status_overflow(), .status_bad_frame(), .status_good_frame()
   );
 
-  // ===========================================================================
-  // RX Timestamp Buffer FIFO (Pre-Switch)
-  // ===========================================================================
-  //! Open-core AXIS FIFO (Forencich verilog-axis) — replaces xpm_fifo_axis.
   axis_fifo #(
     .DEPTH(16),
     .DATA_WIDTH(METADATA_TDATA_WIDTH),
@@ -398,9 +349,7 @@ module ptp_ts_top#(
    .status_overflow(), .status_bad_frame(), .status_good_frame()
   );
 
-  // ===========================================================================
-  //! AXIS mux to combine buffered TX and RX streams
-  // ===========================================================================
+  // ---- both on one stream, record by record, in turn ----
   axis_mux_rr_2in_1out #(
   .TDATA_WIDTH(METADATA_TDATA_WIDTH)
   ) axis_tx_rx_ts_switch_rr(
@@ -426,10 +375,7 @@ module ptp_ts_top#(
     .m_tkeep(ts_switch_to_fifo.tkeep)
 );
 
-  // ---------------------------------------------------------------------------
-  //! Final local FIFO decouples the TX/RX metadata arbiter from its parent.
-  // ---------------------------------------------------------------------------
-  //! Open-core AXIS FIFO (Forencich verilog-axis) — replaces xpm_fifo_axis.
+  // ---- a FIFO for one record at the output ----
   axis_fifo #(
     .DEPTH(16),
     .DATA_WIDTH(METADATA_TDATA_WIDTH),
@@ -459,10 +405,6 @@ module ptp_ts_top#(
    .status_overflow(), .status_bad_frame(), .status_good_frame()
   );
 
-  // ---------------------------------------------------------------------------
-  //! The parent either consumes this private metadata stream or drains it
-  //! locally; it is not an exported memory-transfer boundary.
-  // ---------------------------------------------------------------------------
 
   assign o_ptp_now = timestamp;
 

@@ -30,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -94,11 +94,17 @@ Reset is synchronous and active-low.
 - The fence then discards the rest of that frame.
 - `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
 - `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
-- The watchdog of `gptp_ctl_mux` expires after 2^18 silent `axis_clk` cycles.
+- The watchdog of `gptp_ctl_mux` counts cycles without an accepted beat.
+- It reaches its limit after 2^18 `axis_clk` cycles.
 - That is 5.24 ms at 50 MHz.
-- It also runs during a MAC reset.
-- It counts one abort. It offers a last beat of its own.
+- One more silent cycle, and it acts.
+- An accepted beat in that cycle starts it again.
+- During a MAC reset it counts only for torn frames.
+- Then the watchdog sets a sticky bit in `TXARB_DIAG`.
+- It is the abort bit of lane 4, no count.
+- The watchdog also offers a last beat of its own.
 - Both arbiters are free when that beat is taken.
+- A MAC that is not ready can delay this further.
 - `gptp_ctl_mux` does not drain. The next whole gPTP frame is kept.
 - [FPGA design](../fpga/FPGA_DESIGN.md) 1.2 gives the cost of each reset.
 - Retiring the torn frame in the plane is #1152.
@@ -192,6 +198,32 @@ It reads the engine's signed word, to the nanosecond.
 
 `gptp_shadow` phase 22 and the `milan_dp` legs grade the public word.
 
+### Neighbor clock steps
+
+Two answered exchanges give the neighborRateRatio.
+
+Beyond 488 ppm it counts as a step (FPGA-gPTP #126).
+
+The limit applies to the measured rate.
+
+Two clocks under trim can pass it without a step.
+
+That exchange counts as a lost response.
+
+The last good ratio and delay stay, and asCapable stands.
+
+A lasting wrong ratio clears asCapable at the fifth exchange.
+
+A clock that slews faster than that loses it too.
+
+The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
+
+The donor's engine suite grades this.
+
+`milan_dp`'s `gptp` leg steps the peer's clock once.
+
+The public delay and asCapable must stand.
+
 ### Peer delay during PHC steps
 
 A servo phase step preserves the last valid link delay.
@@ -230,6 +262,12 @@ The fifth unanswered request after it clears asCapable.
 An unanswered crossing request earns no liveness credit.
 
 The fourth unanswered request after it clears asCapable.
+
+An answer right after a step is a good exchange.
+
+The fifth unanswered request after it clears asCapable.
+
+A rate window kept across the step loses that answer.
 
 ```sh
 make -C tb/verilator/gptp_plane phc-step

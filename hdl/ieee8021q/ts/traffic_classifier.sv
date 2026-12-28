@@ -5,44 +5,28 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : traffic_classifier.sv
-  Author      : Oguz Kahraman
-
-                oguz.kahraman@kebag-logic.com
-
-  Date        : 2025-06-28
-  Description : Ethernet packet classifier that extracts PCP information
-                from VLAN or PTP headers. Supports configurable endian and
-                TDATA width.
-
-  Company     : Kebag Logic
-  Project     : 802.1Q Traffic Shaper
-
-  Notes       :
-    - Tested with TDATA_WIDTH = 32, 64, 128.
-    - Automatically detects and decodes Ethernet headers.
-    - Endianness configurable per instance.
-    - No inter-frame idle beat is required (REQ-CLS-06): the parse state
-      re-arms on EVERY tlast, same-cycle, so a frame whose header completes
-      on its own tlast beat (3 beats at TDATA_WIDTH=64) is followed
-      immediately by a correctly-parsed next frame. The pre-2026-07-05 code
-      only re-armed on a tlast that arrived with header_ready and DID need
-      the idle beat; tb/verilator/classifier drives a zero-idle line-rate
-      burst of such frames and its rotated-model negative fails loudly on
-      that shape.
-------------------------------------------------------------------------------
-*/
-
-//! This module implements an Ethernet packet classifier that parses incoming AXIS frames and
-//! assigns traffic priority based on the VLAN PCP field or Ethertype (e.g., PTP detection).
-//! Per frame it also emits the 802.1Q drop-eligibility indicator on `m_axis.tuser[0]`
-//! (REQ-CLS-05) and validates the reserved gPTP destination multicast (REQ-CLS-07).
-//! The module is working with different tdata_widths, 32,64,128 are tested.
-//! Parsing is always performed in **big endian** byte order for consistent decoding.
-//! If `BIG_ENDIAN` is set to 0 (little endian system), the module automatically converts input
-//! data to big endian internally for parsing. Output data remains in its original endian format
-//! and is forwarded unmodified.
+ * traffic_classifier: gives each Ethernet frame the number of its egress queue.
+ *
+ * The number leaves on m_axis.tdest, and m_axis.tuser[0] says whether the frame may be dropped first. Both are right
+ * from the first beat and stay to the last, so the demultiplexer behind never splits a frame. The frame itself does
+ * not change.
+ *
+ * Two paths run side by side:
+ *   data       The beats go through a FIFO.
+ *   header     The first 18 octets, a header with a tag, go to traffic_class_map, which chooses the queue. The result
+ *              is one entry in tq_mem.
+ * The first beat of a frame waits for the entry, and the last beat takes it away.
+ *
+ * Each frame makes exactly one entry, also one that ends before its header is complete. It then gets some queue and
+ * some tuser[0]; without an entry it would take those of the next frame. Frames may follow each other without a gap
+ * (REQ-CLS-06). docs/findings/CBS_DATAPATH_BUG.md tells what went wrong with a fixed delay in
+ * the place of tq_mem.
+ *
+ * Limits: TDATA_WIDTH must be that of ethernet_packet_pkg, as the header buffer has its size from there. tq_mem has no
+ * "full": the data FIFO, FIFO_DEPTH octets, must with its output registers not hold more than TQ_DEPTH beats.
+ *
+ * The product does not build this module today; its senders are arbitrated in milan_datapath.
+ */
 
 `include "ethernet_packet_pkg.sv"
 import ethernet_packet_pkg::*;
@@ -50,33 +34,29 @@ import ethernet_packet_pkg::*;
 `default_nettype none
 
 module traffic_classifier #(
-  parameter int TDATA_WIDTH = 64,      //! Width of tdata bus
-  parameter bit BIG_ENDIAN = 1,        //! Big endian logic
-  parameter int NUMBER_OF_QUEUES = 5,  //! Number of egress queues
-  parameter int FIFO_DEPTH = 64        //! FIFO depth
+  parameter int TDATA_WIDTH = 64,      //! bits of a beat; see the limits above
+  parameter bit BIG_ENDIAN = 1,        //! 1: the first octet of a beat is at the top; 0: at the bottom
+  parameter int NUMBER_OF_QUEUES = 5,  //! egress queues
+  parameter int FIFO_DEPTH = 64        //! size of the data FIFO; see the limits above
 )(
-  input wire clk,                  //! clock signal
-  input wire resetn,               //! synchronous active low reset
+  input wire clk,                  //! clock of both streams and the configuration
+  input wire resetn,               //! synchronous, active low
 
-  //! --- runtime configuration (milan_csr classifier group, REQ-CLS-01..04) ---
-  input wire        use_pcp_i,      //! 1 = PCP-table classification, 0 = legacy EtherType
-  input wire        dmac_check_i,   //! Enable reserved-DMAC validation (REQ-CLS-07)
-  input wire        ctrl_class_i,   //! Enable the untagged-control DMAC fast path (REQ-CLS-10)
-  input wire [2:0]  default_pcp_i,  //! Default port priority for untagged frames
-  input wire [23:0] pcp_tc_map_i,   //! PCP->traffic-class table, 8x3 bits
-  input wire [23:0] prio_regen_i,   //! Priority regeneration table, 8x3 bits
-  input wire [31:0] tc_queue_map_i, //! Traffic-class->queue table, 8x4 bits
+  // ---- configuration, passed on to traffic_class_map (REQ-CLS-01 to 04) ----
+  input wire        use_pcp_i,      //! 1: tables; 0: EtherType
+  input wire        dmac_check_i,   //! 1: gPTP needs its reserved address too (REQ-CLS-07)
+  input wire        ctrl_class_i,   //! 1: control frames have their own queue (REQ-CLS-10)
+  input wire [2:0]  default_pcp_i,  //! priority of a frame without a tag
+  input wire [23:0] pcp_tc_map_i,   //! priority to traffic class, 8 entries of 3 bits
+  input wire [23:0] prio_regen_i,   //! priority to regenerated priority, 8 entries of 3 bits
+  input wire [31:0] tc_queue_map_i, //! traffic class to queue, 8 entries of clog2(NUMBER_OF_QUEUES) bits
 
-  axi_stream_if.slave s_axis,      //! slave interface of AXIS
-  axi_stream_if.master m_axis      //! master interface of AXIS
+  axi_stream_if.slave s_axis,      //! the frames, not changed on their way
+  axi_stream_if.master m_axis      //! the frames again; tdest: the queue, tuser[0]: may be dropped first
 );
 
-//! Master axis interface from fifo.
+// ---- data ----
 axi_stream_if #(.TDATA_WIDTH_P(TDATA_WIDTH)) m_axis_fifo();
-//! Storing incoming packets in the fifo till headers parsing is completed.
-//! Open-core AXIS FIFO (Forencich verilog-axis), replacing xpm_fifo_axis — makes
-//! this module Verilator-simulatable and vendor-neutral (see docs/integration/PORTING_GUIDE.md).
-//! Common-clock, non-packet (FRAME_FIFO=0), tkeep+tlast, no tid/tdest/tuser.
 axis_fifo #(
    .DEPTH(FIFO_DEPTH),
    .DATA_WIDTH(TDATA_WIDTH),
@@ -119,105 +99,64 @@ eth_packet_buffer(
   .status_good_frame()
 );
 
-//! Flag indicates ethernet headers are received.
+// ---- header ----
+//! the 18 octets have been taken in
 logic header_ready;
-//! Ethernet header staging buffer (input-side shift, big-endian byte order).
+//! the first beats of the frame. When it is complete, the first octet is at the top
 logic [ETH_HEADER_BUFFER_WIDTH-1:0] eth_header;
-//! Counter for detecting whether ethernet header is captured or not.
+//! octets in eth_header, whole beats
 logic [$clog2(ETH_HEADER_WIDTH):0] byte_counter;
-//! ethernet type register when VLAN tag exists it is 8100.
+//! the two octets behind the addresses: the EtherType, or 0x8100 if a tag follows
 logic [ETH_TYPE_BIT_WIDTH-1:0] eth_type_raw;
 
-//! ---- per-frame tdest sideband (REDESIGN 2026-07-05, docs/findings/CBS_DATAPATH_BUG.md) ----
-//! The old scheme delayed the DATA by a fixed 1 beat and drove tdest
-//! combinationally from a single staged header. Broken two ways on silicon:
-//! (a) 1 beat of delay cannot cover the 3-beat header parse, so under
-//! back-to-back frames the first output beats carried the PREVIOUS frame's
-//! classification — the downstream demux then split frames across queues,
-//! stranding beats and wedging the store-and-forward PacketFIFO (the CBS
-//! interference TX lockup); (b) the parse counter was only reset by a tlast
-//! that arrived with header_ready, so tight/short frames desynced the parser.
-//! Now the input side classifies each frame as soon as its header completes
-//! (or at tlast for sub-header runts) and pushes ONE queue index into this
-//! sideband queue; the output side gates each frame's FIRST beat on its entry
-//! and pops at tlast. tdest is correct and stable from the first output beat
-//! by construction, with no data-path delay registers at all.
-//! Each entry is {drop_eligible, queue}: the DEI sideband (REQ-CLS-05) rides
-//! the SAME per-frame queue as tdest, so it is likewise correct and stable from
-//! the frame's first output beat - the only place a drop-eligibility mark is
-//! usable by a policer (802.1Q §6.9.4 conveys drop_eligible with the frame, not
-//! with the port).
-localparam int TQ_DEPTH = 32;   //! > max frames resident in the data FIFO
+// ---- one entry a frame: {may be dropped, queue} ----
+localparam int TQ_DEPTH = 32;   //! power of two, not less than the beats in the data FIFO: a frame can be one beat long
 localparam int TQW = (NUMBER_OF_QUEUES <= 1) ? 1 : $clog2(NUMBER_OF_QUEUES);
 logic [TQW:0] tq_mem [0:TQ_DEPTH-1];
 logic [$clog2(TQ_DEPTH):0] tq_wr, tq_rd;
 wire tq_empty = (tq_wr == tq_rd);
 wire [$clog2(TQ_DEPTH)-1:0] tq_wr_idx = tq_wr[$clog2(TQ_DEPTH)-1:0];
 wire [$clog2(TQ_DEPTH)-1:0] tq_rd_idx = tq_rd[$clog2(TQ_DEPTH)-1:0];
-//! this frame's classification has been pushed (one push per input frame)
+//! the frame that comes in has its entry
 logic tq_pushed;
 
-//! input-side helper views
 wire in_acc = s_axis.tvalid && s_axis.tready;
-//! current beat in big-endian parse order (mirrors the original shift path)
+//! the beat with its first octet at the top
 wire [TDATA_WIDTH-1:0] beat_be = BIG_ENDIAN ? s_axis.tdata
                                             : reorder_endian_func(s_axis.tdata, TDATA_WIDTH);
-//! staging buffer as it will look AFTER shifting in the current beat
+//! eth_header with this beat
 wire [ETH_HEADER_BUFFER_WIDTH-1:0] hdr_shifted =
       {eth_header[ETH_HEADER_BUFFER_WIDTH-TDATA_WIDTH-1:0], beat_be};
-//! the current beat completes the header
+//! this beat completes the header
 wire completes_now = !header_ready &&
       (byte_counter + (TDATA_WIDTH / BYTE_TO_BIT) >= ETH_HEADER_WIDTH);
-//! classify-and-push this cycle: once per frame, at header completion — or at
-//! tlast for sub-header runts (classified from a partial buffer: garbage-but-
-//! deterministic queue for an already-invalid frame; the point is ONE entry
-//! per frame so the output gating can never starve).
+//! writes the entry: when the header is complete, or at the end of a frame that is too short
 wire do_push = in_acc && !tq_pushed && (completes_now || s_axis.tlast);
-//! header view used for the classification pushed THIS cycle
 wire [ETH_HEADER_BUFFER_WIDTH-1:0] hdr_eff = header_ready ? eth_header : hdr_shifted;
 
-//! ethernet_vlan_hdr_t struct instantiation.
 ethernet_vlan_hdr_t eth_packet;
 
-//! Parsed VLAN/priority fields fed to the runtime class map.
 wire        vlan_valid = (eth_packet.vlan_tpid == ETH_TYPE_VLAN);
 wire [2:0]  frame_pcp  = eth_packet.vlan_tci[VLAN_TCI_BIT_WIDTH-1 -: PCP_BIT_WIDTH];
 wire        frame_dei  = eth_packet.vlan_tci[VLAN_TCI_BIT_WIDTH-1-PCP_BIT_WIDTH];
-//! REQ-CLS-05 drop_eligible: DEI only carries meaning inside a C-TAG. An
-//! untagged frame has no drop-eligibility indication at all (802.1Q §6.9.4) -
-//! it must read 0 rather than whatever the payload bytes happen to hold in the
-//! TCI slice of the staging buffer.
+//! may be dropped first (REQ-CLS-05; 802.1Q 6.9.1, 6.9.3). Without a tag there is no such bit, only data in its place
 wire        frame_de   = vlan_valid && frame_dei;
-//! network priority / queue index from the runtime class map.
 wire [$clog2(NUMBER_OF_QUEUES)-1:0] network_priority;
-//! Frame destination MAC as parsed off the wire (byte 0 in the MSB), handed to
-//! the class map intact. There is deliberately NO address compare here: the
-//! reserved control addresses live in one table inside `traffic_class_map`
-//! (REQ-CLS-07 gPTP validation and the REQ-CLS-10 control fast path both read
-//! it), so a new protocol is one row in one file.
+//! compared in traffic_class_map only, which has the one table of reserved addresses
 wire [MAC_ADDR_BIT_WIDTH-1:0] frame_dmac = eth_packet.eth_common_hdr.dst_mac;
 
 assign header_ready = (byte_counter >= ETH_HEADER_WIDTH);
 
-
-//! Output = data-FIFO passthrough, gated so a frame's FIRST beat waits until
-//! its classification is at the head of the sideband queue (mid-frame beats
-//! then stream freely; the entry pops at tlast). tdest is stable and correct
-//! for the whole frame, so the downstream demux can never split a frame.
+// ---- output: a frame waits for its entry ----
 assign m_axis.tdata  = m_axis_fifo.tdata;
 assign m_axis.tkeep  = m_axis_fifo.tkeep;
 assign m_axis.tvalid = m_axis_fifo.tvalid && !tq_empty;
 assign m_axis.tlast  = m_axis_fifo.tlast;
 assign m_axis.tdest  = tq_mem[tq_rd_idx][TQW-1:0];
-//! tuser[0] = drop_eligible (REQ-CLS-05, 802.1Q §6.9.4). Carried on the AXIS
-//! sideband rather than a private port so any downstream policer/meter picks it
-//! up with no plumbing. NOTE: traffic_queues still instantiates its demux/FIFOs
-//! with USER_ENABLE(0), so the mark does not survive the buffering stage today
-//! - a policer belongs UPSTREAM of the queues anyway (802.1Qci, REQ-CLS-09).
+//! traffic_queues does not carry this bit on: a policer belongs before the queues (REQ-CLS-09)
 assign m_axis.tuser  = tq_mem[tq_rd_idx][TQW];
 assign m_axis_fifo.tready = m_axis.tready && !tq_empty;
 
-//! Runtime 802.1Q priority-to-queue classification (REQ-CLS-01..04).
 traffic_class_map #(
   .NUMBER_OF_QUEUES(NUMBER_OF_QUEUES)
 ) class_map (
@@ -237,11 +176,7 @@ traffic_class_map #(
 );
 
 
-//! Input-side parse: shift header beats into the staging buffer (converted to
-//! big endian for parsing only — data is conveyed unmodified through the FIFO),
-//! and reset the parse state on EVERY end-of-frame, including frames that end
-//! before the header completes (the old code only reset when a tlast arrived
-//! with header_ready, desyncing the parser on tight/short frames).
+//! Every last beat starts the parser again, whether or not the header was complete.
 always_ff @(posedge clk)begin : data_slice
   if(!resetn)begin
     byte_counter <= 'd0;
@@ -249,7 +184,7 @@ always_ff @(posedge clk)begin : data_slice
   end
   else if (in_acc) begin
     if (s_axis.tlast)
-      byte_counter <= 'd0;                       // next frame parses fresh
+      byte_counter <= 'd0;
     else if (!header_ready)
       byte_counter <= byte_counter + (TDATA_WIDTH / BYTE_TO_BIT);
     if (!header_ready)
@@ -257,11 +192,6 @@ always_ff @(posedge clk)begin : data_slice
   end
 end
 
-//! Sideband push/pop: one classification per input frame (at do_push), one pop
-//! per output frame (at the egress tlast handshake). The queue cannot overflow:
-//! the data FIFO backpressures the input long before TQ_DEPTH frames of >= 1
-//! beat each are resident, and it cannot starve: every frame pushes no later
-//! than its tlast beat.
 always_ff @(posedge clk)begin : tdest_sideband
   if(!resetn) begin
     tq_wr <= '0;
@@ -280,22 +210,16 @@ always_ff @(posedge clk)begin : tdest_sideband
   end
 end
 
-//! Decode the effective header view combinationally — `hdr_eff` includes the
-//! beat completing the header THIS cycle, so the classification registered
-//! into the sideband at do_push is that of the frame being received.
 always_comb begin : parse_eth_header
-  //! Default assignments
   eth_packet = '0;
   eth_type_raw = '0;
 
-  //! Decode Ethernet fields from the effective header view
   eth_packet.eth_common_hdr.dst_mac =
     hdr_eff[ETH_HEADER_BUFFER_WIDTH-1 -: MAC_ADDR_BIT_WIDTH];
   eth_packet.eth_common_hdr.src_mac =
     hdr_eff[ETH_HEADER_BUFFER_WIDTH-MAC_ADDR_BIT_WIDTH-1 -: MAC_ADDR_BIT_WIDTH];
   eth_type_raw =
     hdr_eff[ETH_HEADER_BUFFER_WIDTH-(2*MAC_ADDR_BIT_WIDTH)-1 -: ETH_TYPE_BIT_WIDTH];
-  //! VLAN case (tagged)
   if(eth_type_raw == ETH_TYPE_VLAN)begin
     eth_packet.vlan_tpid = eth_type_raw;
     eth_packet.vlan_tci = hdr_eff[ETH_HEADER_BUFFER_WIDTH-(2*MAC_ADDR_BIT_WIDTH)-
@@ -303,7 +227,7 @@ always_comb begin : parse_eth_header
     eth_packet.eth_common_hdr.eth_type = hdr_eff[ETH_HEADER_BUFFER_WIDTH-(2*MAC_ADDR_BIT_WIDTH)-
                             ETH_TYPE_BIT_WIDTH-VLAN_TCI_BIT_WIDTH-1 -: ETH_TYPE_BIT_WIDTH];
   end
-  else begin //! if it is not VLAN tagged then eth_type_raw is real eth_type
+  else begin
     eth_packet.eth_common_hdr.eth_type = eth_type_raw;
   end
 end

@@ -2103,7 +2103,7 @@ RTL name: `A_I2SPB_STAT`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:16 | `UNDERRUN` | R/W1C | X | Underruns: silence frames. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert. Writing any set bit in `[31:16]` fires `I2SPB_CLR_UNDER` once. |
+| 31:16 | `UNDERRUN` | R/W1C | X | Underruns: frames that repeat the last pair. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert. Writing any set bit in `[31:16]` fires `I2SPB_CLR_UNDER` once. |
 | 15:0 | `OVERRUN` | R/W1C | X | Overruns: pairs dropped. Saturates at `0xFFFF`. Any set bit written here restarts this whole half. Writing any set bit in `[15:0]` fires `I2SPB_CLR_OVER` once. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_stat-offset-0x6d8).
@@ -4104,13 +4104,13 @@ MMCM DRP media-clock servo.
 
 The servo engages when the stored source is CRF. An AAF source also engages it.
 
-At INTERNAL it stays idle and moves nothing.
+At INTERNAL it moves nothing. It reads IDLE, or FAULT without a DRP answer.
 
 ### How the servo moves between states
 
 `MCSRV_STAT[2:0]` reports this state.
 
-Deselecting the source returns any state to `IDLE`; `VERIFY` and `REPAIR` end first.
+Deselecting the source returns any state to `IDLE`; `VERIFY` and `REPAIR` end first. A `FAULT` without a DRP answer stays until a reset.
 
 ```mermaid
 stateDiagram-v2
@@ -4118,8 +4118,9 @@ stateDiagram-v2
     IDLE --> VERIFY: source selected and reference locked
     VERIFY --> REPAIR: mismatch and auto-repair set
     VERIFY --> ACQUIRE: verified
+    VERIFY --> FAULT: no DRP answer
     REPAIR --> ACQUIRE: reprogrammed
-    REPAIR --> FAULT: relock timeout
+    REPAIR --> FAULT: no DRP answer or no relock
     ACQUIRE --> LOCKED: inside the lock threshold
     LOCKED --> ACQUIRE: lock count falls to 0
     ACQUIRE --> HOLDOVER: reference unlocked
@@ -4142,7 +4143,7 @@ RTL name: `A_MCSRV_STAT`.
 | 31:16 | `TRIM` | R | X | Signed applied frequency trim, in 1/16 ppm. |
 | 15:10 | `DISCARDED` | R | X | Discarded rate windows, saturating at 63. |
 | 9 | `PHASE_SETTLED` | R | X | Phase settled (#632): inside 5 % of a sample period for four full windows (IEEE 1722-2016 10.8). |
-| 8 | `DRP_TIMEOUT` | R | X | DRP relock-timeout fault. |
+| 8 | `DRP_TIMEOUT` | R | X | The MMCM did not answer a DRP access or did not relock. Without an answer it stays until a reset. |
 | 7 | `PS_FAULT` | R | X | PSDONE-watchdog fault, sticky. |
 | 6 | `PS_BUSY` | R | X | Fine-PS actuator busy. |
 | 5 | `MMCM_LOCKED` | R | X | MMCM LOCKED, synchronised. |
@@ -4150,7 +4151,7 @@ RTL name: `A_MCSRV_STAT`.
 | 3 | `DRP_VERIFIED` | R | X | The divider reads back as expected, or was repaired. It does not show that the clock follows the phase steps. |
 | 2:0 | `STATE` | R | X | 0 IDLE, 1 VERIFY, 2 REPAIR, 3 ACQUIRE, 4 LOCKED, 5 HOLDOVER, 6 FAULT. |
 
-At INTERNAL it reads IDLE with trim 0. The servo then moves nothing.
+At INTERNAL the trim is 0 and nothing moves. It reads IDLE, or FAULT without a DRP answer.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#mcsrv_stat-offset-0x8f8).
 

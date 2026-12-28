@@ -893,7 +893,7 @@
       "purpose": "MMCM DRP media-clock servo.",
       "notes": [
         "The servo engages when the stored source is CRF. An AAF source also engages it.",
-        "At INTERNAL it stays idle and moves nothing."
+        "At INTERNAL it moves nothing. It reads IDLE, or FAULT without a DRP answer."
       ],
       "record": "0x8f8-----mmcm-drp-media-clock-servo--milan-v12-734-kl_mmcm_drp_servo"
     },
@@ -2468,7 +2468,7 @@
       "name": "I2S playback drift rails",
       "purpose": "Underrun and overrun counts, each half cleared on write.",
       "fields": {
-        "UNDERRUN": "Underruns: silence frames. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert.",
+        "UNDERRUN": "Underruns: frames that repeat the last pair. Saturates at `0xFFFF`. Any set bit written here restarts this whole half, not only the set bits. A zero write is inert.",
         "OVERRUN": "Overruns: pairs dropped. Saturates at `0xFFFF`. Any set bit written here restarts this whole half."
       },
       "notes": [],
@@ -3743,7 +3743,7 @@
       "purpose": "MMCM DRP servo state, trim and flags.",
       "fields": {},
       "notes": [
-        "At INTERNAL it reads IDLE with trim 0. The servo then moves nothing."
+        "At INTERNAL the trim is 0 and nothing moves. It reads IDLE, or FAULT without a DRP answer."
       ],
       "record": "mcsrv_stat-offset-0x8f8",
       "split": {
@@ -3766,7 +3766,7 @@
           [
             "8",
             "DRP_TIMEOUT",
-            "DRP relock-timeout fault."
+            "The MMCM did not answer a DRP access or did not relock. Without an answer it stays until a reset."
           ],
           [
             "7",
