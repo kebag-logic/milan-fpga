@@ -344,8 +344,8 @@ interface, after every queue (`KL_gptp_txret`, IEEE 802.1AS-2011 8.4.3).
 |---|---|---|---|
 | Pdelay_Resp turnaround, t3 - t2 | the comparison ruled for this project: the larger of 15 ms (Milan v1.2 4.2.6.2.6) and half the request interval | 0.22 ms and the plane's response time (11.0 to 13.4 us, the observed maxima of #117): pass | 3.28 ms and the same: pass |
 | Pdelay_Resp_Follow_Up after the request | before the next request (IEEE 802.1AS-2011 11.2.15.1.4, Figure 11-8); the interval is 1 s nominal, 900 ms at least (Milan v1.2 Table 4.1) | two waits, within 0.5 ms: pass | within 6.6 ms: pass |
-| Sync spacing | 112.5 to 187.5 ms, a receipt timeout of at least 337.5 ms (Milan v1.2 Tables 4.1 and 4.2) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
-| Follow_Up after its Sync | a Follow_Up timeout of at least 112.5 ms (Milan v1.2 Table 4.2) | within 0.5 ms: pass | within 6.6 ms: pass |
+| Sync spacing | 112.5 to 187.5 ms (Milan v1.2 Table 4.1), a receipt timeout of three Sync intervals, 375 ms (IEEE 802.1AS-2011 10.6.3.1) | released every 125 ms, each at most 0.22 ms late: 124.78 to 125.22 ms, pass | at most 3.28 ms late: 121.72 to 128.28 ms, pass |
+| Follow_Up after its Sync | before the next Sync, 112.5 ms at least (Milan v1.2 Table 4.1); Milan v1.3 Table 4.2 gives the receiver's Follow_Up timeout no minimum (#1086) | within 0.5 ms: pass | within 6.6 ms: pass |
 
 A control record's deadline follows from the bound its commit is held to.
 [`wire_rows.py`](../../tb/verilator/ctrl_service_budget/wire_rows.py) writes

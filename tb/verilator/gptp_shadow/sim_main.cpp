@@ -31,9 +31,11 @@
 //  7  a back-to-back burst overflows the tap FIFO: drops are COUNTED,
 //     and the plane keeps working afterwards
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 #include <verilated.h>
@@ -214,6 +216,7 @@ class GptpShadowHarness {
     check_each_mastership_runs_on_this_oscillator();
     check_the_first_master_announce_leaves_at_once();
     check_withheld_credit_postpones_the_first_announce();
+    check_sync_down_to_half_the_interval();
     check_the_link_delay_verdict();
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kFirstTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kLastTaken);
@@ -2854,9 +2857,9 @@ class GptpShadowHarness {
     const uint64_t lat = inst ? inst - t0 : 0;
     std::printf("INFO #106: the instant is %llu clocks after the Announce\n",
                 static_cast<unsigned long long>(lat));
-    expect("#106: the port ages three announceIntervals after its Announce",
-           lat >= 3 * kAnnTicks - 2 * kMsTicks &&
-               lat <= 3 * kAnnTicks + 2 * kMsTicks, 1);
+    //! Milan v1.3 Table 4.2 gives the timeout a maximum and no minimum (#1086)
+    expect("#106: the port ages within three announceIntervals of its Announce",
+           inst != 0 && lat <= 3 * kAnnTicks + 2 * kMsTicks, 1);
     run_svc(2 * kAnnTicks + 2 * kMsTicks);
     const std::vector<size_t> ann = master_announces(inst);
     expect("#106: three master Announces follow the instant", ann.size(), 3);
@@ -2912,6 +2915,57 @@ class GptpShadowHarness {
            "re-election", before_fall, 1);
     expect("#106 race: the sync receipt timeout restores mastership",
            wait_flags(FL_AMGM, FL_AMGM, 6 * kSyncTicks), 1);
+  }
+
+  //! #1086 (phase 24): a bridged end station may send its Sync at down to
+  //! half the nominal interval (Milan v1.3 4.2.6.2.2). A grandmaster 100 ppm
+  //! fast sends a pair every 56.25 ms, then one every 62.5 ms. The plane
+  //! follows it as at 125 ms: no grandmaster change, no sync loss, and the
+  //! offset inside phase 4's bound once settled. Silence then returns the
+  //! plane to mastership.
+  void check_sync_down_to_half_the_interval() {
+    if (!start_from_a_quiet_master("#1086")) return;
+    follow_a_fast_sync("56.25 ms", kMsTicks * 225 / 4);
+    follow_a_fast_sync("62.5 ms", kMsTicks * 125 / 2);
+  }
+
+  void follow_a_fast_sync(const char *tag, uint64_t interval) {
+    constexpr int kSettlePairs = 40;
+    constexpr int kGradedPairs = 40;
+    constexpr int32_t kOffsetNs = 300;
+    char n[160];
+    const auto say = [&](const char *tail) {
+      std::snprintf(n, sizeof n, "#1086 Sync every %s: %s", tag, tail);
+      return n;
+    };
+    const ModelGm m = model_gm(+1, 1000000);
+    elect_gm(m);
+    const uint64_t steps0 = phc_steps;
+    const size_t rises0 = gm_rise_cyc.size();
+    uint64_t lost = 0;
+    int32_t worst = 0;
+    uint64_t next = cyc + interval;
+    for (int k = 0; k < kSettlePairs + kGradedPairs; k++, next += interval) {
+      if (k % 12 == 11) announce(tk_seq++, 100, GMID);
+      while (cyc < next) {
+        tick();
+        if ((cyc & 255) == 0) service_pdelay();
+        if (k > 0 && !(dut->pub_flags_o & FL_SYNCOK)) lost++;
+      }
+      gm_pair(m);
+      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);
+      if (k >= kSettlePairs) worst = std::max(worst, std::abs(off));
+    }
+    std::printf("INFO #1086 Sync every %s: worst offset %d ns, trim %d\n", tag,
+                worst, static_cast<int32_t>(dut->dbg_phc_adj_o));
+    expect(say("the grandmaster stays"), dut->pub_gm_id_o, GMID);
+    expect(say("the plane never takes mastership"),
+           gm_rise_cyc.size() - rises0, 0);
+    expect(say("sync-ok holds from the first pair on"), lost, 0);
+    expect(say("one step, at the first pair"), phc_steps - steps0, 1);
+    expect(say("the settled offset stays within 300 ns"), worst <= kOffsetNs, 1);
+    expect(say("silence then makes the plane master"),
+           wait_flags(FL_AMGM, FL_AMGM, 4 * kSyncTicks), 1);
   }
 
   //! #106 (phase 21): a takeover without transmit credit sends no master

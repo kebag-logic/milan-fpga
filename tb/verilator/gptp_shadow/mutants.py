@@ -251,6 +251,19 @@ MUTATIONS = [
         "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
+        #: ten Syncs in a row stay out, 562 ms at 56.25 ms: longer than the
+        #: receipt timeout, so sync-ok falls (#1086)
+        "fast_sync_pauses",
+        HARNESS,
+        "      gm_pair(m);\n"
+        "      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);\n"
+        "      if (k >= kSettlePairs)",
+        "      if (k < 50 || k >= 60) gm_pair(m);\n"
+        "      const int32_t off = static_cast<int32_t>(dut->pub_offset_o);\n"
+        "      if (k >= kSettlePairs)",
+        "#1086 Sync every 56.25 ms: sync-ok holds from the first pair on",
+    ),
+    (
         #: the transmit FIFO popped on the raw downstream ready (#1137, #714):
         #: a held fence then drops the frame it holds, uncounted, while the
         #: merge locked to the plane keeps ready high
