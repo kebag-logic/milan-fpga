@@ -6,9 +6,9 @@ A type groups the fields that cross together: what firmware publishes, the
 settings of one commit, and the question of each window. A module then names a
 field once, and its width and comment come from ``mailbox.yaml``.
 
-``TYPES`` holds what the contract does not say: the order of the fields in a
-transfer, first field in the highest bits. Everything else is read from the
-contract. ``check`` refuses a contract field that no type carries, so a field
+``TYPES`` holds what the contract does not say: a field's name in the type, and
+the order of the fields in a transfer, first field in the highest bits.
+Everything else is read from the contract. ``check`` refuses a contract field that no type carries, so a field
 added to the YAML cannot be forgotten on its way to the datapath.
 
 The one-bit fields of a register in ``FLAGS`` form a type of their own, in the
@@ -164,9 +164,11 @@ def emit(contract: Contract) -> list[str]:
     return out
 
 
-#: What a reader of the package sees: a type's body, and one field of it.
+#: What a reader of the package sees: a type's body, one field of it, and one range of a field:
+#: from a number, or from one below a constant, down to 0. Any other form is refused, not understood.
 STRUCT = re.compile(r"^  typedef struct packed \{\n(.*?)^  \} (\w+);$", re.M | re.S)
-FIELD = re.compile(r"^    (\w+) ?((?:\[[^\]]+\])*) (\w+);", re.M)
+FIELD = re.compile(r"    (\w+) ?((?:\[[^\]]+\])*) (\w+);(?:   //! .*)?")
+RANGE = re.compile(r"\[(?:(\d+)|MBX_(\w+)_C-1):0\]")
 
 
 def layout(contract: Contract) -> dict[str, list[tuple[str, int]]]:
@@ -182,16 +184,27 @@ def layout(contract: Contract) -> dict[str, list[tuple[str, int]]]:
     return out
 
 
+def _bits(kind: str, dims: str, known: dict[str, list[tuple[str, int]]], constants: dict[str, int]) -> int:
+    """The width of one field, or 0, which no field has, for a kind, a range or a constant this reader does not know."""
+    bits = 1 if kind == "logic" else sum(w for _, w in known.get(kind, []))
+    for dim in re.findall(r"\[[^\]]*\]", dims):
+        found = RANGE.fullmatch(dim)
+        if not found:
+            return 0
+        top, constant = found.groups()
+        bits *= int(top) + 1 if top else constants.get(constant, 0)
+    return bits
+
+
 def read(text: str, constants: dict[str, int]) -> dict[str, list[tuple[str, int]]]:
-    """Every type's fields and their widths in bits, as the package's text gives them."""
+    """Every type's fields and their widths in bits, as the package's text gives them; a line of no known form as
+    a field of no width, under its own text."""
     out: dict[str, list[tuple[str, int]]] = {}
     for body, name in STRUCT.findall(text):
         members = []
-        for kind, dims, field in FIELD.findall(body):
-            bits = 1 if kind == "logic" else sum(w for _, w in out.get(kind, []))
-            for dim in re.findall(r"\[(\w+?)(?:-1)?:0\]", dims):
-                bits *= int(dim) + 1 if dim.isdigit() else constants.get(dim.removeprefix("MBX_").removesuffix("_C"), 0)
-            members.append((field, bits))
+        for line in body.splitlines():
+            found = FIELD.fullmatch(line)
+            members.append((found[3], _bits(found[1], found[2], out, constants)) if found else (line.strip(), 0))
         out[name] = members
     return out
 
@@ -199,6 +212,8 @@ def read(text: str, constants: dict[str, int]) -> dict[str, list[tuple[str, int]
 def findings(contract: Contract, text: str, constants: dict[str, int]) -> list[str]:
     """Where the package's types differ from the contract: a missing type, field, width or order."""
     want, got, out = layout(contract), read(text, constants), []
+    if len(re.findall(r"\btypedef\b", text)) != len(STRUCT.findall(text)):
+        out.append("SV package: a type of a form the check does not read")
     for name, members in want.items():
         if name not in got:
             out.append(f"SV package: the type {name} is missing")
