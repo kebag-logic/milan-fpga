@@ -21,6 +21,9 @@ HERE = Path(__file__).resolve().parent
 #: A shared run of these scripts takes well under a second; one that waits for ever is ended after this many
 #: seconds.
 LIMIT_S = 5
+#: A shell runs the toy, leaves its status in a file and ends the whole process group, itself and timeout too. So no
+#: process of the toy outlives its first one or the limit, also when this test was cut. No status: the limit ended it.
+RUN_AND_END = '"$@"; echo $? > "$0"; kill -KILL 0'
 #: Each defect: the header's text and its replacement.
 PLANTS = {
     'the shared steps\' log left out': ('copy(shared_log, shared);', 'copy(shared_log, 0 * shared);'),
@@ -49,20 +52,21 @@ def run(toy: Path, folder: Path, texts: dict[str, str], jobs: int) -> tuple[int,
     (folder / 'list').write_text(''.join(f'{folder / name}.txt\t{folder / name}.log\n' for name in texts))
     trace = folder / 'trace'
     trace.touch()
+    ended = folder / 'ended'
     with (folder / 'said').open('wb') as said:
-        # timeout holds the limit and not this process: a run that waits for ever ends even when the test was cut.
-        process = subprocess.Popen(['timeout', '--signal=KILL', str(LIMIT_S), str(toy), '--shared',
-                                    str(folder / 'list'), str(jobs)], env={**os.environ, 'TRACE': str(trace)},
-                                   stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
+        process = subprocess.Popen(['timeout', '--signal=KILL', str(LIMIT_S), 'sh', '-c', RUN_AND_END, str(ended),
+                                    str(toy), '--shared', str(folder / 'list'), str(jobs)],
+                                   env={**os.environ, 'TRACE': str(trace)}, stdout=said, stderr=subprocess.STDOUT,
+                                   start_new_session=True)
     try:
-        status = process.wait()
-        if status == -signal.SIGKILL:
-            raise subprocess.TimeoutExpired(process.args, LIMIT_S)
+        process.wait()
     finally:
         with suppress(ProcessLookupError):
-            os.killpg(process.pid, signal.SIGKILL)   # what a planted defect leaves waiting
+            os.killpg(process.pid, signal.SIGKILL)   # at once, when this process is told to stop
+    if not ended.is_file() or not (status := ended.read_text()):
+        raise subprocess.TimeoutExpired(process.args, LIMIT_S)
     logs = {name: log.read_bytes() for name in texts if (log := folder / f'{name}.log').is_file()}
-    return status, logs, trace.read_text().split()
+    return int(status), logs, trace.read_text().split()
 
 
 def alone(toy: Path, folder: Path, texts: dict[str, str]) -> dict[str, bytes]:
