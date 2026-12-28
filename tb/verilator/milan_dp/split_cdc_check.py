@@ -316,8 +316,8 @@ def findings(mod: dict) -> tuple[int, list[str]]:
 
 
 def redefined(top: str) -> list[str]:
-    """Every primitive the crossing's own sources define again: such a cell is not the primitive."""
-    return [f"a primitive defined again: {p}" for p in PRIM_CLOCKS if re.search(rf"\bmodule\s+{p}\b", top)]
+    """Every primitive the crossing's own sources define again, also as an escaped name: such a cell is not it."""
+    return [f"a primitive defined again: {p}" for p in PRIM_CLOCKS if re.search(rf"\bmodule\s+\\?{p}\b", top)]
 
 
 def run(cdc: Path = CDC, win: Path = WIN) -> tuple[int, list[str]]:
@@ -441,6 +441,15 @@ PLANTS = (
 endmodule
 (* blackbox = 0, keep_hierarchy = "yes" *)
 module cdc_pulse (input wire src_clk, src_rst_n, src_pulse, dest_clk, dest_rst_n, output wire dest_pulse);
+  assign dest_pulse = src_pulse;
+endmodule
+""",
+     ("a primitive defined again: cdc_pulse",)),
+    ("the same bare wire under an escaped name", CDC, "\nendmodule\n",
+     """
+endmodule
+(* keep_hierarchy = "yes" *)
+module \\cdc_pulse (input wire src_clk, src_rst_n, src_pulse, dest_clk, dest_rst_n, output wire dest_pulse);
   assign dest_pulse = src_pulse;
 endmodule
 """,

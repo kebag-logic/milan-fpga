@@ -1717,7 +1717,8 @@ every cycle, on the commit level, on the request pulse, while the pulse is
 low, and by another flop; a reset from the other domain on each side; a
 primitive clocked by a level; six ways to let the settings request change
 between two rising edges; a memory; a raw crossing through two words that feed
-each other's other bits; and a second definition of a primitive.
+each other's other bits; and a second definition of a primitive,
+also under an escaped name.
 That `KL_mbx` holds the bus until the acknowledgement is its own behaviour,
 held by the `[FACE]` checks. It needs the pinned sv2v and Yosys, so it is not
 a default case.
