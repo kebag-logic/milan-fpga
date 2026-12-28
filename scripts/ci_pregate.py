@@ -15,13 +15,17 @@ here fails the run before any of them starts. When it refuses nothing, both
 later checks run unchanged and remain the verdict.
 
 It fails only on what it decides exactly as the later check does: the
-boundary's programs. What it can only estimate, the boundary's modules and the
+boundary's programs and the firmware builders' RV32 flags. What it can only estimate, the boundary's modules and the
 ratchet, it warns about.
 
 THE BOUNDARY'S PROGRAMS (a refusal, exit 1). ctrl_configs.unlisted_programs
 is the part of ctrl_configs.held that needs no capture, with the same lists.
 Run with the firmware-boundary job's scope (--without verilator), it refuses
 exactly the programs that job would refuse for this reason.
+
+THE BUILDERS' RV32 FLAGS (a refusal, exit 1). ctrl_configs.rv32_flag_reasons,
+which held applies too, names each module of sw/firmware/ctrl/test that spells
+RV32 target or code-generation flags of its own with no stated reason (#723).
 
 THE BOUNDARY'S MODULES (warnings, exit 0). ctrl_configs.unlisted_modules names
 each Python module with no __main__ block that names the firmware's tree and
@@ -45,7 +49,7 @@ Usage:
     python3 scripts/ci_pregate.py --without verilator --changed-files FILE
     python3 scripts/ci_pregate.py --selftest
 
-Exit 0 = no refusal (warnings may be printed); 1 = a program refused, or a self-test arm failed;
+Exit 0 = no refusal (warnings may be printed); 1 = a program or a flag refused, or a self-test arm failed;
 2 = the boundary check could not run (a checkout git cannot list).
 """
 
@@ -73,6 +77,7 @@ from ctrl_configs import (  # noqa: E402
     SUITES,
     Scope,
     held,
+    rv32_flag_reasons,
     unlisted_modules,
     unlisted_programs,
 )
@@ -114,7 +119,7 @@ def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[s
         print(annotation("warning", BOUNDARY_TITLE, module))
     for refusal in refusals:
         print(annotation("error", BOUNDARY_TITLE, refusal))
-    print(f"ci_pregate: {len(refusals)} unlisted program(s) refused, {len(modules)} unlisted module warning(s), "
+    print(f"ci_pregate: {len(refusals)} refusal(s), {len(modules)} unlisted module warning(s), "
           f"{len(warnings)} coverage warning(s); {'FAIL' if refusals else 'PASS'}")
     return 1 if refusals else 0
 
@@ -167,6 +172,30 @@ def boundary_arms() -> list[tuple[str, bool]]:
          not added(without, part_of) and not added(Scope(), part_of)),
         ("a run that judges only the Verilator builders refuses none",
          not unlisted_programs(Scope(only="verilator"), {planted: program})),
+    ]
+
+
+def flag_arms() -> list[tuple[str, bool]]:
+    """Planted firmware builders: flags of a module's own are refused by name, the shared tuples and prose are not.
+    Each arm judges only what its plant adds to the checkout's own refusals."""
+    tests = ROOT / "sw/firmware/ctrl/test"
+    planted, stated = tests / "pregate_planted_builder.py", tests / "ctrl_image.py"
+    before = rv32_flag_reasons()
+
+    def added(path: Path, text: str) -> list[str]:
+        """The refusals this text adds."""
+        return [reason for reason in rv32_flag_reasons({path: text}) if reason not in before]
+
+    own = added(planted, 'FLAGS = ["-march=rv32i", "-mabi=ilp32", "-Os", "-ffreestanding", "-fno-pie"]\n')
+    more = added(stated, stated.read_text(encoding="utf-8") + 'MORE = ("-march=rv32i",)\n')
+    return [
+        ("a firmware builder that spells its own RV32 flags is refused by name and line (#723)",
+         len(own) == 1 and own[0].startswith("sw/firmware/ctrl/test/pregate_planted_builder.py spells 4 ")
+         and "(lines 1, 1, 1, 1)" in own[0]),
+        ("one more flag in a module with stated ones is refused",
+         len(more) == 1 and more[0].startswith("sw/firmware/ctrl/test/ctrl_image.py spells 5 ")),
+        ("the shared flags, and a flag named in prose, are not refused",
+         not added(planted, '"""Built with -fno-stack-protector."""\nfrom ctrl_build import RV32_CODE_FLAGS\n')),
     ]
 
 
@@ -248,7 +277,7 @@ def checkout_reads(run: Callable[[], list[tuple[str, bool]]]) -> tuple[list[tupl
 def selftest() -> int:
     """Run every planted arm; exit 1 on any that misbehaves."""
     coverage, opened = checkout_reads(coverage_arms)
-    arms = [*boundary_arms(), *coverage,
+    arms = [*boundary_arms(), *flag_arms(), *coverage,
             ("the coverage arms open no file of the checkout, so no lawful header or ratchet fails them", not opened)]
     for name, ok in arms:
         print(f"  [{'ok' if ok else 'FAIL'}] {name}")
@@ -270,7 +299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return selftest()
     try:
         scope = Scope(frozenset(args.without))
-        refusals, modules = unlisted_programs(scope), unlisted_modules(scope)
+        refusals, modules = [*unlisted_programs(scope), *rv32_flag_reasons()], unlisted_modules(scope)
     except (OSError, Refusal) as exc:
         print(f"UNCHECKED: {exc}")
         return 2
