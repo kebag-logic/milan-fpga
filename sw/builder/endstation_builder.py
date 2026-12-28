@@ -61,6 +61,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -6483,15 +6484,22 @@ def emit_build_plan(cfg: dict[str, Any], parts: PlanParts) -> str:
 
 # ------------------------------------------------------------- tracked RTL --
 def write_whole(path: Path, text: str) -> None:
-    """Write a file of the tree so that a reader beside the builder meets the old text or the new one, never a part:
-    the text goes into a new file, which then takes the old one's name (#1265)."""
+    """Write a file of the tree so that a reader beside the builder meets the old text or the new one, never a part
+    (#1265). The text goes into a new file of this call's own, which then takes the old one's name. Its name begins
+    with a dot, so that the `*` of build.sh, which guards the generated files, does not match it."""
+    if path.is_symlink():
+        raise ConfigError(f"{path} is a link, and the builder writes no file of the tree through a link")
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(f"{path.name}.{os.getpid()}.new")
+    handle, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    new = Path(name)
     try:
-        new.write_text(text)
+        with os.fdopen(handle, "w") as file:
+            file.write(text)
+        new.chmod(0o644)   # the mode of every tracked file here; mkstemp gives 600
         os.replace(new, path)
-    finally:
-        new.unlink(missing_ok=True)
+    except BaseException:
+        new.unlink()
+        raise
 
 
 def write_rtl_entity(cfg: dict[str, Any], adp_svh: str,
