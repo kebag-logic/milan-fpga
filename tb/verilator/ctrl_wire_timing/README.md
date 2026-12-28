@@ -64,7 +64,7 @@ Two models run in lockstep on one bus clock, and no new simulation top is writte
   The CPU is the shipping VexiiRiscv with the split instruction cache, at the 100 MHz product clock (the owner's decision of 2026-10-30 on #665), on this base's own CPU clock input.
   Its firmware memory holds the platform image, linked unmodified and twice, as the split boot simulation links it.
   The one difference from those SoCs is the mailbox: only `KL_mbx_wb` and the record mover behind it, `KL_mbx_dma`, are built, and the mover's host port is on pads.
-  The SoC has no MDIO pair, so the image polls no PHY: the time the shipped image spends on that poll (#919) is in no figure of this page.
+  The SoC has no MDIO pair, so the image polls no PHY: every figure and verdict of this page is [without the PHY poll](#without-the-phy-poll).
 - **The split top** is milan_dp's [`tb_split_top.sv`](../milan_dp/tb_split_top.sv): `KL_mbx`, `KL_mbx_cdc`, the two byte crossings and `milan_datapath` with `CTRL_SPLIT_P = 1`, built by its own recipe at the point's shape, streams and interfaces ([its page](../milan_dp/README.md#the-split-placements-control-path-obj_split-665)).
 
 | Point | Shape | Interfaces | Datapath streams |
@@ -160,6 +160,21 @@ ADP's advertise timer must be armed for exactly 5,000 ms after each ENTITY_AVAIL
 A run to its second ANNOUNCE must sample an advertise period, and a log that runs on 9,400 ms past its last ENTITY_AVAILABLE has stopped advertising: both are findings.
 A command without its answer is a finding, but for one the log ends within the bound of, which is reported as censored.
 An AECP IN_PROGRESS answer to a getter is a finding.
+
+### Without the PHY poll
+
+The shipped image reads the PHY over MDIO ([the platform's page](../../../sw/firmware/ctrl/plat/README.md), #919); the image under test does not, so its figures lack that time.
+The poll starts every 125 ms and gives the loop one frame a call.
+The longest frame measured is 145.95 us ([the split boot simulation](../ctrl_split_boot/README.md), at 8x8), and the firmware states 155 us as its ceiling, `CTRL_PLAT_PHY_STEP_US`.
+One poll is at most 18 frames: 5 to resolve the link, 4 to confirm a changed rate and 9 for the advertisement.
+So it takes at most 18 x 155 us = 2.79 ms, which the table gives beside each graded path's margin.
+
+- The margin is the least distance of any sample to any of its limits: an interval's lower limit and ADP's 200 ms startup ceiling count too.
+- `PASS` needs a margin over the 2.79 ms. A smaller one is `NOT SHOWN`: the bench cannot say that the shipped image holds that limit. The run then has a finding and exits 1.
+- A zero ADP delay, which the firmware may draw, gives `NOT SHOWN`: the period is then 5,000 ms, 2 ms over the graded lower limit.
+- Each verdict line ends with `without the PHY poll`.
+
+### The load's counts
 
 Each load is counted three ways, kept apart in `results.json` and the table:
 
@@ -295,7 +310,8 @@ Each clean log must pass, and each control must be refused or found by its own w
 The clean logs are `clean`, `clean-announce-interval` and `clean-two-interfaces`, with no finding.
 The fourth, `clean-censored-at-the-end`, ends 49 ms after an unanswered command, which it must report as censored and not as a finding.
 The fifth, `clean-streaming`, is `clean` with the entity's Talker Advertise and four frames of its own stream.
-The sixth, `clean-loaded`, is `clean` under a load as the model logs it: an offer before each bind, its echo skipped before the ANNOUNCE; an offer at each of MAAP's five arms, the last one's deadline past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; then, after the ANNOUNCE, 70 unrelated frames sent, more than a 64-frame history of every protocol held, one more offer whose echo is found, and a last offer the log ends inside, one of its three frames received.
+The sixth, `zero-adp-delay`, is `clean-announce-interval` with a zero ADP delay, and must have one finding alone, the `NOT SHOWN` of its advertise period.
+The seventh, `clean-loaded`, is `clean` under a load as the model logs it: an offer before each bind, its echo skipped before the ANNOUNCE; an offer at each of MAAP's five arms, the last one's deadline past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; then, after the ANNOUNCE, 70 unrelated frames sent, more than a 64-frame history of every protocol held, one more offer whose echo is found, and a last offer the log ends inside, one of its three frames received.
 It must report its load exactly: 5 MAAP offers queued, 4 delivered and 3 expiries met (the cancelled arm's burst is delivered and meets none), and 2 AECP offers queued, 1 delivered whole and 1 in part.
 So a grader that counted a cancelled arm's burst as meeting its expiry, or no offer as delivered in part, fails it.
 
@@ -325,6 +341,8 @@ So a grader that counted a cancelled arm's burst as meeting its expiry, or no of
 | `mvu-refused` | the first draw's MVU GET_MILAN_INFO answered with status 1, NOT_IMPLEMENTED | `carries status 1, not the 0 its scenario states` |
 | `unanswered-before-the-end` | a command 300 ms before the log ends, unanswered | `has no final response` |
 | `egress-past-reserve` | the third PROBE 11 ms and one cycle late at the MAC (#868 item 4) | `maap.egress: 11.` |
+| `margin-within-the-phy-poll` | the third PROBE 8.5 ms late, 2.5 ms inside the reserve | `maap.egress: NOT SHOWN without the PHY poll` |
+| `low-limit-within-the-phy-poll` | the second PROBE 17 ms late, so the third follows 502 ms after it | `maap.probe_interval: NOT SHOWN without the PHY poll` |
 | `interval-error-past-reserve` | the next deadline armed 11 ms after its PROBE left | `maap.interval_error: 11.` |
 | `probe-draw-outside-reserve` | a probe interval drawn at 590 ms | `outside the reserved 511 to 589 ms` |
 | `probe-interval-outside-clause` | the second PROBE 42 ms late, its interval 600.03 ms | `is not strictly inside 500 to 600 ms` |
@@ -353,6 +371,7 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 
 - The MAC core's and the PHY's own pipeline delays are outside the simulation; they add a fixed sub-microsecond each way.
 - The CSR window's AXI4-Lite access is the testbench's, on the datapath clock; the product's Wishbone bridge and crossing are not modelled.
+- The image polls no PHY: see [Without the PHY poll](#without-the-phy-poll).
 - The flash is blank and erases and programs at once, as in the CPU budget harness.
 - The firmware polls the mailbox (`CTRL_MBX_WFI` undefined), as the platform is linked.
 - MAAP draws its intervals from an xorshift32 seeded with the MAC plus NOW_MS at `maap_begin` (B.3.6.1), which the boot fixes in a cycle-true model. So every run at a point draws the same intervals; the seeds move the stimulus and its load against each expiry, which is what moves the egress.

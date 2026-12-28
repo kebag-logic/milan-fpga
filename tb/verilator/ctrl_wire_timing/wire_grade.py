@@ -87,6 +87,15 @@ a second ANNOUNCE must sample a period, and a log that runs on past the
 widened bound after its last AVAILABLE has stopped advertising: both
 findings.
 
+WITHOUT THE PHY POLL. The SoC under test has no MDIO pair, so its image never
+polls a PHY, and no figure holds that poll's time (#919). The product's loop
+starts a poll every 125 ms and gives it one frame a call, so a path here meets
+at most one poll's frames: PHY_POLL_FRAMES of them, each inside the firmware's
+stated CTRL_PLAT_PHY_STEP_US. Each graded path's margin is its least distance
+to any of its limits, the lower one of an interval and the startup ceiling
+among them. A row whose margin is not over that poll's time is NOT SHOWN, never
+PASS, and a finding.
+
 EGRESS. Each sent frame's mailbox commit to its first and last beat out, per
 protocol.
 
@@ -107,6 +116,7 @@ from __future__ import annotations
 
 import bisect
 import json
+import re
 import statistics
 import sys
 from dataclasses import dataclass, field
@@ -135,6 +145,12 @@ ADP_PHASE_MS = 2.0
 #: Milan v1.2 Table 5.50's own upper end of the advertise period, 5 s and 4 s: its margin is published beside the
 #: widened bound's.
 ADP_PERIOD_STRICT_MS = float(ADP_ADVERTISE_MS + ADP_DELAY_MS[1])
+#: The product's PHY poll, which this bench's image does not run (WITHOUT THE PHY POLL, above): the most frames one
+#: poll takes (sw/firmware/ctrl/plat/README.md, THE STEP: 5 to resolve, 4 to confirm a changed rate, 9 for the
+#: advertisement), and the firmware's own ceiling on one frame's time, in us (145.95 the longest measured, #919).
+PHY_POLL_FRAMES = 5 + 4 + 9
+PHY_HEADER = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/plat/ctrl_plat_phy.h'
+WITHOUT_POLL = 'without the PHY poll'
 #: ACMP and AECP status SUCCESS (IEEE 1722.1-2021 Table 8-3, Table 7-170).
 SUCCESS = 0
 #: The frames each draw sends at the MAC: its bind, its unbind, its AEM command and the talker's answer.
@@ -345,17 +361,28 @@ def clock(log: Log, sys_hz: int) -> float:
     return 1e6 / sys_hz
 
 
+def phy_poll_ms() -> float:
+    """The most time one PHY poll takes from the loop, in ms, by the firmware's stated time for a frame."""
+    stated = re.search(r'^#define CTRL_PLAT_PHY_STEP_US (\d+)u$', PHY_HEADER.read_text(), re.M)
+    if not stated:
+        raise Refused(f'{PHY_HEADER.name} states no CTRL_PLAT_PHY_STEP_US, so the PHY poll\'s time is not known')
+    return PHY_POLL_FRAMES * int(stated[1]) / 1000
+
+
 @dataclass
 class Path_:
-    """One graded path's samples, in bus cycles; strict_ms a clause's own end, published beside a widened bound."""
+    """One graded path's samples, in bus cycles; strict_ms a clause's own end, published beside a widened bound;
+    low_ms an interval's lower limit; room_ms the least room of a sample that has a limit of its own."""
     name: str
     clause: str
     bound_ms: float | None
     cycles: list[int] = field(default_factory=list)
     strict_ms: float | None = None
+    low_ms: float | None = None
+    room_ms: float | None = None
 
-    def row(self, us_per_cycle: float) -> dict:
-        """The path's distribution in microseconds and milliseconds, with its bound and margin."""
+    def row(self, us_per_cycle: float, poll_ms: float) -> dict:
+        """The path's distribution in microseconds and milliseconds, its bound, its margin and its verdict."""
         us = [c * us_per_cycle for c in self.cycles]
         out = dict(path=self.name, clause=self.clause, n=len(us), bound_ms=self.bound_ms)
         if self.strict_ms is not None:
@@ -365,7 +392,12 @@ class Path_:
                        min_ms=round(min(us) / 1000, 4), mean_ms=round(statistics.fmean(us) / 1000, 4),
                        max_ms=round(max(us) / 1000, 4))
             if self.bound_ms is not None:
-                out['margin_ms'] = round(self.bound_ms - max(us) / 1000, 4)
+                room = [self.bound_ms - max(us) / 1000]
+                room += [min(us) / 1000 - self.low_ms] if self.low_ms is not None else []
+                room += [self.room_ms] if self.room_ms is not None else []
+                out['margin_ms'] = round(min(room), 4)
+                out['phy_poll_ms'] = poll_ms
+                out['verdict'] = 'OVER' if min(room) <= 0 else 'PASS' if min(room) > poll_ms else 'NOT SHOWN'
             if self.strict_ms is not None:
                 out['strict_margin_ms'] = round(self.strict_ms - max(us) / 1000, 4)
         return out
@@ -586,9 +618,9 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
     egress = Path_('maap.egress', "a timer-driven PROBE's or ANNOUNCE's millisecond to its first byte out, "
                    'under the 11 ms reserve (maap/README.md:43-46)', MAAP_RESERVE_MS)
     probe = Path_('maap.probe_interval', 'IEEE 1722-2016 B.3.4.2: consecutive PROBEs, first byte to first byte',
-                  MAAP_PROBE_MS[1])
+                  MAAP_PROBE_MS[1], low_ms=MAAP_PROBE_MS[0])
     announce = Path_('maap.announce_interval', 'IEEE 1722-2016 B.3.4.1: consecutive ANNOUNCEs, first byte to '
-                     'first byte', MAAP_ANNOUNCE_MS[1])
+                     'first byte', MAAP_ANNOUNCE_MS[1], low_ms=MAAP_ANNOUNCE_MS[0])
     error = Path_('maap.interval_error', "an interval at the wire less its drawn value, in magnitude, under the "
                   '11 ms reserve', MAAP_RESERVE_MS)
     drawn: dict[int, int] = {}
@@ -635,7 +667,8 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
                    "FR_NFR.md 3.4.1's 400 ms", ADP_CEILING_MS)
     period = Path_('adp.advertise_period', 'Milan v1.2 Table 5.50: consecutive ENTITY_AVAILABLEs, first byte to '
                    f'first byte, 5 to 9 s, graded inside {low:.0f} to {high:.0f} ms (two milliseconds\' phase '
-                   "below, FR_NFR.md 3.4.1's 400 ms ceiling above)", high, strict_ms=ADP_PERIOD_STRICT_MS)
+                   "below, FR_NFR.md 3.4.1's 400 ms ceiling above)", high, strict_ms=ADP_PERIOD_STRICT_MS,
+                   low_ms=low)
     for n, w in enumerate(frames):
         arm = expired_arm(fired, commit_of[id(w)])
         if arm is None:
@@ -649,6 +682,8 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
                             '(Milan v1.2 Table 5.50, 5.6.3.5.2)')
         delay = w.first - arm[2]
         egress.cycles.append(delay)
+        room = ceiling - delay * us / 1000
+        egress.room_ms = room if egress.room_ms is None else min(egress.room_ms, room)
         if delay * us / 1000 >= ceiling:
             findings.append(f'adp.egress: {delay * us / 1000:.3f} ms is not under {ceiling} ms (FR_NFR.md 3.4.1)')
         nxt = next(((at, d) for at, d in slot_arms if at > arm[2]), None)   # the advertise timer, the same pass
@@ -752,17 +787,21 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     sent = len([w for w in log.tx if w.protocol == 'maap' and w.kind == MAAP_ANNOUNCE])
     if sent < announces:
         findings.append(f'MAAP: {sent} ANNOUNCEs left the MAC, the run asked for {announces}')
-    rows = [p.row(us) for p in paths + egress(log, matched)]
+    poll_ms = phy_poll_ms()
+    rows = [p.row(us, poll_ms) for p in paths + egress(log, matched)]
     for r in rows:
         if r.get('bound_ms') is not None and r['n'] and r['max_ms'] >= r['bound_ms']:
             findings.append(f"{r['path']}: {r['max_ms']} ms is not under {r['bound_ms']} ms ({r['clause']})")
+        if r.get('verdict') == 'NOT SHOWN':
+            findings.append(f"{r['path']}: NOT SHOWN {WITHOUT_POLL}: its margin of {r['margin_ms']} ms is not over "
+                            f'the {poll_ms} ms one poll can take')
         if r['path'] in REQUIRED and not r['n']:
             findings.append(f"{r['path']}: no sample")
     if announces > 1 and not any(r['path'] == 'maap.announce_interval' and r['n'] for r in rows):
         findings.append('maap.announce_interval: no sample')
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
-                  stream_frames=streamed,
+                  stream_frames=streamed, phy_poll_ms=poll_ms,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
                   simulated_ms=log.ms[-1][1], summary=log.summary, censored=window.censored,
                   load=dict(sorted(load.items())), rows=rows)
@@ -771,15 +810,18 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
 
 def table(result: dict) -> str:
     """The figures as a Markdown table, in microseconds and milliseconds."""
-    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms |',
-           '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
+    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms | PHY poll ms | '
+           f'Verdict, {WITHOUT_POLL} |',
+           '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|']
     for r in result['rows']:
         if not r['n']:
             continue
         out.append(f"| `{r['path']}` | {r['n']} | {r['min_us']:.3f} | {r['mean_us']:.3f} | {r['max_us']:.3f} | "
                    f"{r['min_ms']:.4f} | {r['mean_ms']:.4f} | {r['max_ms']:.4f} | "
-                   f"{r['bound_ms'] if r['bound_ms'] is not None else '-'} | {r.get('margin_ms', '-')} |")
+                   f"{r['bound_ms'] if r['bound_ms'] is not None else '-'} | {r.get('margin_ms', '-')} | "
+                   f"{r.get('phy_poll_ms', '-')} | {r.get('verdict', '-')} |")
     strict = [f"`{r['path']}`: {r['strict_margin_ms']} ms to the strict {r['strict_ms']:.0f} ms"
+              + ('' if r['strict_margin_ms'] > result['phy_poll_ms'] else f' (NOT SHOWN {WITHOUT_POLL})')
               for r in result['rows'] if r.get('strict_margin_ms') is not None]
     loads = '; '.join(
         f"{name}: queued {t['queued_offers']} offers ({t['armed']} by a timer's arm), {t['queued_frames']} frames, "
@@ -808,7 +850,7 @@ def main(argv: list[str]) -> int:
     print(table(result), end='')
     for line in findings:
         print('FINDING', line)
-    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws")
+    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws, {WITHOUT_POLL}")
     return 1 if findings else 0
 
 

@@ -42,7 +42,8 @@ PROBE_DRAWS = (558, 519, 513)
 ANNOUNCE_DRAW = 31_000
 #: ADP's startup delay deadline and its periodic delays (ms), Milan v1.2 5.6.3.5.2 and Table 5.50.
 ADP_STARTUP = 404
-ADP_DELAYS = (1200, 3000, 0, 2500, 3999)
+ADP_DELAYS = (1200, 3000, 1, 2500, 3999)
+ZERO_DELAY = (1200, 3000, 0, 2500, 3999)
 
 
 def acmp_frame(kind: int, seq: int, sa: int) -> str:
@@ -404,6 +405,8 @@ def cancelled(lines: list[str]) -> list[str]:
     return inserted(lines, f'TMR {300 * MS} {(2 << 30) | 2:08x} 598')
 
 
+#: The clean log's second PROBE this much later leaves 502 ms to the third: 2 ms over B.3.4.2's lower limit.
+LOW_SHIFT = (PROBE_DRAWS[1] - 502) * MS
 #: Each control: its name, the log, the clock, the interfaces and ANNOUNCEs it is graded at, and the words its
 #: refusal or finding must carry.
 CONTROLS = (
@@ -456,6 +459,12 @@ CONTROLS = (
     # MAAP (#868 items 2 and 4)
     ('egress-past-reserve', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 11 * MS + 1), SYS_HZ, 1, 1,
      'maap.egress: 11.'),
+    # a margin a PHY poll could use up (#919): MAAP's egress 8.5 ms after its millisecond, inside the 11 ms reserve by
+    # less than the poll's 2.79 ms; and an interval that near its lower limit, which no upper bound shows
+    ('margin-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 8 * MS + 50_000), SYS_HZ,
+     1, 1, 'maap.egress: NOT SHOWN without the PHY poll: its margin of 2.'),
+    ('low-limit-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 2), LOW_SHIFT), SYS_HZ, 1,
+     1, 'maap.probe_interval: NOT SHOWN without the PHY poll: its margin of 2'),
     # the next deadline armed 11 ms after its PROBE left: every frame's egress and every draw in range, the
     # interval at the wire 11 ms past its draw
     ('interval-error-past-reserve', lambda: clean(late_arm_ms=11).text(), SYS_HZ, 1, 1, 'maap.interval_error: 11.'),
@@ -492,17 +501,21 @@ CONTROLS = (
      'LOAD: 4 frames of offer 0 of load acmp were received, 3 were queued'),
 )
 #: The clean logs, each graded at its interfaces and ANNOUNCEs, which must pass.
-#: Each with the commands it must report as censored, and the load it must report (None: not compared).
-CLEAN = (('clean', lambda: clean().text(), 1, 1, [], None),
-         ('clean-streaming', streaming, 1, 1, [], None),
-         ('clean-announce-interval', lambda: announced().text(), 1, 2, [], None),
-         ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, [], None),
+#: Each with the commands it must report as censored, the load it must report (None: not compared), and its whole
+#: findings: none, but for the zero ADP delay's, a legal draw 2 ms over the graded lower limit (#919).
+CLEAN = (('clean', lambda: clean().text(), 1, 1, [], None, []),
+         ('clean-streaming', streaming, 1, 1, [], None, []),
+         ('clean-announce-interval', lambda: announced().text(), 1, 2, [], None, []),
+         ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, [], None,
+          ['adp.advertise_period: NOT SHOWN without the PHY poll: its margin of 2.0 ms is not over the 2.79 ms one '
+           'poll can take']),
+         ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, [], None, []),
          # the log ends 49 ms after a command, unanswered: within its bound, censored and not a finding
          ('clean-censored-at-the-end', lambda: late_command(clean().text(), 1750), 1, 1, ['aecp-get_configuration-1'],
-          None),
+          None, []),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met; an offer delivered in part (LOADED)
-         ('clean-loaded', lambda: loaded().text(), 1, 1, [], LOADED))
+         ('clean-loaded', lambda: loaded().text(), 1, 1, [], LOADED, []))
 
 
 def outcome(lines: list[str], sys_hz: int, interfaces: int, announces: int) -> list[str]:
@@ -614,8 +627,9 @@ def main() -> int:
         ok = not words if not wanted else any(wanted in w for w in words)
         print(f'control {name}: {("PASS" if not wanted else "caught: " + words[0]) if ok else "FAIL " + repr(words)}')
         failed += not ok
-    for name, log, interfaces, announces, censored, load in CLEAN:
-        result, words = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces)
+    for name, log, interfaces, announces, censored, load, expected in CLEAN:
+        result, found = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces)
+        words = [] if found == expected else [f'findings {found}, not {expected}']
         if result['censored'] != censored:
             words = [*words, f"censored {result['censored']}, not {censored}"]
         if load is not None and result['load'] != load:

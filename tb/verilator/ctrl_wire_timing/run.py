@@ -128,6 +128,7 @@ def built(build_dir: Path, point: str | None, reuse: bool) -> dict:
 
 def ci(build_dir: Path, reuse: bool) -> int:
     """The CI step (see the module's docstring)."""
+    import wire_grade
     import wire_scenario
     import wire_selftest
     begun = time.monotonic()
@@ -142,7 +143,8 @@ def ci(build_dir: Path, reuse: bool) -> int:
         finish_model(model, build_dir / 'results' / f'ci-{load}')
     for load in runs:
         code = max(code, graded(spec, build_dir / 'results' / f'ci-{load}'))
-    print(f'ctrl_wire_timing CI: {"PASS" if code == 0 else "FAIL"}, wall {time.monotonic() - begun:.0f} s')
+    print(f'ctrl_wire_timing CI: {"PASS" if code == 0 else "FAIL"}, {wire_grade.WITHOUT_POLL}, '
+          f'wall {time.monotonic() - begun:.0f} s')
     return code
 
 
