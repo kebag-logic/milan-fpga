@@ -98,6 +98,7 @@ module KL_mbx
   output logic [MBX_N_IF_C*MBX_F_NVM_STALE_WIDTH_C-1:0] fw_nvm_stale_o,   //! F_NVM.STALE per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_PEND_WIDTH_C-1:0] fw_nvm_pend_o,   //! F_NVM.PEND per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_IMG_VALID_WIDTH_C-1:0] fw_nvm_img_valid_o,   //! F_NVM.IMG_VALID per interface
+  output logic [MBX_N_IF_C*MBX_F_NVM_OWED_WIDTH_C-1:0] fw_nvm_owed_o,   //! F_NVM.OWED per interface
   output logic [MBX_N_IF_C*MBX_F_NVM_VERDICT_WIDTH_C-1:0] fw_nvm_verdict_o,   //! F_NVM.VERDICT per interface
   output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*32-1:0] fw_pt_offset_ns_o,   //! F_PT_OFFSET.NS per source
   output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_pt_offset_v_o,   //! F_SRC_VALID.PT_OFFSET per source
@@ -551,7 +552,7 @@ module KL_mbx
       if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C))
         face_f_restore_r[face_if_w] <= 14'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BUSY_LSB_C, MBX_F_RESTORE_BUSY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_DONE_LSB_C, MBX_F_RESTORE_DONE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_FAIL_LSB_C, MBX_F_RESTORE_FAIL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BLANK_LSB_C, MBX_F_RESTORE_BLANK_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CLOSED_LSB_C, MBX_F_RESTORE_CLOSED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RB_LSB_C, MBX_F_RESTORE_RB_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RS_CAUSE_LSB_C, MBX_F_RESTORE_RS_CAUSE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CAUSE_LSB_C, MBX_F_RESTORE_CAUSE_WIDTH_C)));
       if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C))
-        face_f_nvm_r[face_if_w] <= 12'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C)));
+        face_f_nvm_r[face_if_w] <= 12'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C)));
       if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C))
         face_ctr_req_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_TYPE_LSB_C, MBX_CTR_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_INDEX_LSB_C, MBX_CTR_REQ_INDEX_WIDTH_C)));
       if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C))
@@ -781,6 +782,7 @@ module KL_mbx
       fw_nvm_stale_o[MBX_F_NVM_STALE_WIDTH_C*i +: MBX_F_NVM_STALE_WIDTH_C] = MBX_F_NVM_STALE_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C));
       fw_nvm_pend_o[MBX_F_NVM_PEND_WIDTH_C*i +: MBX_F_NVM_PEND_WIDTH_C] = MBX_F_NVM_PEND_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C));
       fw_nvm_img_valid_o[MBX_F_NVM_IMG_VALID_WIDTH_C*i +: MBX_F_NVM_IMG_VALID_WIDTH_C] = MBX_F_NVM_IMG_VALID_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C));
+      fw_nvm_owed_o[MBX_F_NVM_OWED_WIDTH_C*i +: MBX_F_NVM_OWED_WIDTH_C] = MBX_F_NVM_OWED_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C));
       fw_nvm_verdict_o[MBX_F_NVM_VERDICT_WIDTH_C*i +: MBX_F_NVM_VERDICT_WIDTH_C] = MBX_F_NVM_VERDICT_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C));
       for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin
         fw_pt_offset_ns_o[32*(MBX_N_PUB_SOURCES_C*i + s) +: 32] = {32'(mbx_field_f(32'(face_f_pt_offset_r[i][s]), MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C))};

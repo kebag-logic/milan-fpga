@@ -286,7 +286,8 @@ class _CRG(LiteXModule):
     the Artix-7 DDR3 PHY (A7DDRPHY) and the RGMII PHY (LiteEth s7rgmii) need for their
     IODELAY calibration."""
     def __init__(self, platform, sys_clk_freq, with_dram=False, with_eth=False,
-                 milan_clk_freq=None, board="ax7101", audio_tdm_hz=None):
+                 milan_clk_freq=None, board="ax7101", audio_tdm_hz=None, eth_phy_index=0,
+                 clock_source="phy"):
         self.cd_sys = ClockDomain()
 
         # Board clocking: AX7101 = 200 MHz differential + active-low reset button,
@@ -297,10 +298,15 @@ class _CRG(LiteXModule):
         if board == "arty":
             clkin, clkin_freq = platform.request("clk100"), 100e6
             self.pll = pll = S7PLL(speedgrade=-1)
+        elif board == "zynq7020_test_board":
+            from milan_zynq_clock import add_board_clock
+            clkin, clkin_freq, rst_n = add_board_clock(self, platform, eth_phy_index, clock_source)
+            self.pll = pll = S7PLL(speedgrade=-1)
         else:
             clkin, clkin_freq = platform.request("clk200"), 200e6
             self.pll = pll = S7PLL(speedgrade=-int(platform.device.rsplit("-", 1)[1]))
-        rst_n = platform.request("cpu_reset_n")
+        if board != "zynq7020_test_board":
+            rst_n = platform.request("cpu_reset_n")
         self.comb += pll.reset.eq(~rst_n)
         pll.register_clkin(clkin, clkin_freq)
         # margin=0 on every create_clkout below. LiteX defaults margin=1e-2:
@@ -539,6 +545,15 @@ class _CRG(LiteXModule):
             pll.create_clkout(self.cd_idelay, 200e6, margin=0)
             self.eth_async_clocks.append(pll.clkouts[pll.nclkouts - 1].clk)
             self.idelayctrl = S7IDELAYCTRL(self.cd_idelay)
+
+        if board == "zynq7020_test_board" and with_eth:
+            # the RGMII transmit clocks: the PHY's receive clock makes none here
+            from milan_rgmii_ksz9031 import TX_IO_HZ
+            self.cd_rgmii_tx    = ClockDomain(reset_less=True)
+            self.cd_rgmii_tx_io = ClockDomain(reset_less=True)
+            pll.create_clkout(self.cd_rgmii_tx,    125e6, margin=0, with_reset=False)
+            self.rgmii_tx_pll_clk = pll.clkouts[pll.nclkouts - 1].clk
+            pll.create_clkout(self.cd_rgmii_tx_io, TX_IO_HZ, margin=0, with_reset=False)
 
 
 # Milan NIC ----------------------------------------------------------------------------------------
@@ -1562,7 +1577,7 @@ _BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}
 #: bus, switching the MAC clock live through a link-guard episode. Off in every shipping and lab image: built only
 #: with --experimental-mii-live-switch (_board_phy_model), which the builder passes only on its own flag of that name.
 _BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}
-_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100}
+_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100, "rgmii": 1000}
 #: #1032: the sys cycles of each phase of a GMII/MII mode change (MilanMAC, THE MODE): 41 us at
 #: 100 MHz, a thousand 25 MHz clocks, past every MultiReg and reset synchroniser of both domains.
 _MAC_MODE_RST_CYC = 4096
@@ -1573,7 +1588,8 @@ _PHY_MODEL_LAUNCH = {"gmii": {},
                      "mii": {"GPTP_ETH_TICK_NS_P": 40,
                              "GPTP_ETH_CYC_PER_OCTET_P": 2},
                      # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
-                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1},
+                     "rgmii": {}}   # GMII's shape inside the fabric: the port sends each octet as two nibbles
 
 
 def _board_phy_model(board, mii_live_switch=False):
@@ -1604,7 +1620,8 @@ def _mii_latency_params(phy_model, mii_latency_ns):
 _PHY_MODEL_OBSERVER = {"gmii": {},
                        "mii": {"p_ETH_CYC_PER_OCTET_P": 2,
                                "p_TXTS_DELTA_EXP_P": 45 * 2},
-                       "gmii_mii": {"p_MII_SWITCH_P": 1}}
+                       "gmii_mii": {"p_MII_SWITCH_P": 1},
+                       "rgmii": {}}
 
 
 def _mac_tx_egress_octets(nb, crossed):
@@ -1798,7 +1815,7 @@ class MilanMAC(LiteXModule):
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
                  gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
-                 **_rgmii):
+                 rgmii=None, **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -1841,6 +1858,12 @@ class MilanMAC(LiteXModule):
             from milan_gmii_mii import MilanPHYGMIIMII
             self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
                                        ext_reset=self.eth_rst | self.mode_rst)
+        elif phy_model == "rgmii":
+            # `rgmii` is (transmit clock, the transmit pads' clock at TX_IO_HZ, port_ready, receive delay step);
+            # port_ready is 1 once the PHY is known to have the settings that the pin constraints count on
+            from milan_rgmii_ksz9031 import MilanPHYRGMII
+            *tx_clocks, port_ready, rx_tap = rgmii
+            self.phy = MilanPHYRGMII(clk_pads, pads, tuple(tx_clocks), self.eth_rst | ~port_ready, rx_tap)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
             # example top (`input [7:0] e_rxd`, separate rxdv/rxer, gtx=rxc). An RGMII
@@ -1873,17 +1896,20 @@ class MilanMAC(LiteXModule):
         # skipped and the FFs stayed in fabric). RX side per AX36: adding IOBs
         # near the RX bank shifted IO-adjacent placement and killed RX on both
         # seeds until the capture FFs were pad-locked too.
+        # RGMII: the clock pin and the receive pins have DDR cells, which are in the pads anyway. The transmit data and
+        # control pins have plain flip-flops, which must be packed like the others.
+        tx_control = "tx_ctl" if phy_model == "rgmii" else "tx_en"
         platform.add_platform_command(
             "set_property IOB TRUE [get_ports {{eth%d_tx_data[*]}}]" % phy_index)
         platform.add_platform_command(
-            "set_property IOB TRUE [get_ports eth%d_tx_en]" % phy_index)
+            "set_property IOB TRUE [get_ports eth%d_%s]" % (phy_index, tx_control))
         # RX capture pad-lock is GMII-ONLY: LiteEthPHYMII's RX inputs feed
         # more than one consumer, so forcing the capture FF into the ILOGIC
         # trips DRC PDRC-158 (routing-mux contention, m001b: ILOGICE2.DINV
         # two arcs -> bitgen refused). MII RX sampling has been clean on
         # every seed including all four TX-wedged ones - it does not need
         # the force; GMII does (AX36) and packs legally.
-        if phy_model != "mii":
+        if phy_model not in ("mii", "rgmii"):
             platform.add_platform_command(
                 "set_property IOB TRUE [get_ports {{eth%d_rx_data[*]}}]" % phy_index)
             platform.add_platform_command(
@@ -3195,7 +3221,7 @@ CTRL_SPLIT_PORTS = (
     ("i_ctl_lock_held", 1, False), ("i_ctl_dyn_dirty", 1, False), ("i_ctl_pt_offset_ns", _E * 32, False),
     ("i_ctl_pt_offset_v", _E, False), ("i_ctl_fmt_out", _E * 64, False), ("i_ctl_fmt_out_v", _E, False),
     ("i_ctl_fmt_in", _E * 64, False), ("i_ctl_fmt_in_v", _E, False), ("i_ctl_restore", 6, False),
-    ("i_ctl_rs_cause", 3, False), ("i_ctl_restore_cause", 2, False), ("i_ctl_nvm", 6, False),
+    ("i_ctl_rs_cause", 3, False), ("i_ctl_restore_cause", 2, False), ("i_ctl_nvm", 7, False),
     ("i_ctl_nvm_verdict", 4, False),
     ("i_ctl_ctr_req", 1, False), ("i_ctl_ctr_type", 16, False), ("i_ctl_ctr_index", 16, False),
     ("i_ctl_ctr_word", 6, False), ("o_ctl_ctr_data", 32, True), ("o_ctl_ctr_wait", 1, True),
@@ -3276,7 +3302,7 @@ _CTRL_CDC_MBX = {
 _CTRL_CDC_RESTORE = ("fw_restore_busy_o", "fw_restore_done_o", "fw_restore_fail_o", "fw_restore_blank_o",
                      "fw_restore_closed_o", "fw_restore_rb_o")
 _CTRL_CDC_NVM = ("fw_nvm_backed_o", "fw_nvm_alarm_o", "fw_nvm_dirty_o", "fw_nvm_stale_o", "fw_nvm_pend_o",
-                 "fw_nvm_img_valid_o")
+                 "fw_nvm_img_valid_o", "fw_nvm_owed_o")
 
 
 def soc_ident(cpu_human: str, xlen: int, cpu_count: int, software_profile: str, split: bool) -> str:
@@ -4867,6 +4893,30 @@ class MilanSoC(SoCCore):
 #: built, long before this point, so the roots cannot live down here.
 
 
+def add_iob_pack_check(platform: Any) -> None:
+    """End a Vivado build in which a port constrained IOB TRUE has its register in the fabric (#475).
+
+    Vivado itself gives at most a CRITICAL WARNING (Place 30-722), and the
+    build completes with that pin launching or sampling from a slice. So on
+    the placed design, before routing, every such port is checked and the
+    build FAILS naming it: no bitstream is written. The check reads the IOB
+    property Vivado holds, so it covers the TDM pins (alinx_ax7101.py) and
+    the MAC pins (MilanMAC above) alike. A port with no IOB constraint is
+    never looked at.
+    """
+    check_tcl = SOC_DIR.resolve() / "iob_pack_check.tcl"
+    # Refuse here, not inside Vivado: `source` of a missing file is a script
+    # error too, but about twenty-five minutes in, after placement.
+    if not check_tcl.is_file():
+        raise RuntimeError(
+            f"missing {check_tcl}: the IOB packing check (#475) runs in "
+            "every Vivado build, and a build without it cannot report an "
+            "unpacked port")
+    # LiteX passes both strings through str.format(build_name=...), hence the doubled braces.
+    platform.toolchain.pre_routing_commands += [
+        "source {{%s}}" % check_tcl, "kl_iob_pack_check {build_name}_iob_pack.rpt"]
+
+
 def _builder_out(entity_gen_dir, name):
     """A file in the end-station builder's output for this config.
 
@@ -5548,28 +5598,7 @@ def main() -> None:
         # denser into slices (control_sets.rpt suggestion)
         soc.platform.toolchain.pre_placement_commands.append(
             "opt_design -control_set_merge -merge_equivalent_drivers")
-    # #475: a port constrained IOB TRUE whose register did not pack is at most
-    # a CRITICAL WARNING (Place 30-722), and the build completes with that pin
-    # launching or sampling from a slice. On the placed design, before
-    # routing, every such port is checked and the build FAILS naming it - no
-    # bitstream is written. Board-independent: it reads the IOB property
-    # Vivado holds, so the TDM pins (alinx_ax7101.py) and the MAC pins
-    # (MilanMAC above) are both covered, and a port with no IOB constraint is
-    # never looked at. LiteX passes both strings through
-    # str.format(build_name=...), hence the doubled braces.
-    # Refuse here, not inside Vivado: `source` of a missing file is a script
-    # error too, but it is raised about twenty-five minutes in, after
-    # placement, like every other gate this file checks before launching.
-    iob_check_tcl = SOC_DIR.resolve() / "iob_pack_check.tcl"
-    if not iob_check_tcl.is_file():
-        raise RuntimeError(
-            f"missing {iob_check_tcl}: the IOB packing check (#475) runs in "
-            "every Vivado build, and a build without it cannot report an "
-            "unpacked port")
-    soc.platform.toolchain.pre_routing_commands.append(
-        "source {{%s}}" % iob_check_tcl)
-    soc.platform.toolchain.pre_routing_commands.append(
-        "kl_iob_pack_check {build_name}_iob_pack.rpt")
+    add_iob_pack_check(soc.platform)
     # Use as many CPU cores as Vivado allows for synth/place/route (`set_param
     # general.maxThreads N`). Vivado caps this at 32 regardless of host cores, so
     # request min(cores, 32)  -  the rest of the box is idle during a single P&R run.
