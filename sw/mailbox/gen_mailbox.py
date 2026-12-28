@@ -29,7 +29,9 @@ TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
                 the channels in id order, the skeleton to name every
                 register the contract defines, and its register read
                 multiplexer to be the AND-OR of the contract's one-hot
-                selects (#870). This is the check that sees a FIELD MISMATCH
+                selects (#870), and every struct type of the package to hold
+                the contract's fields in their order and width. This is the
+                check that sees a FIELD MISMATCH
                 between outputs, whatever produced it.
 
 ``--selftest`` proves both can fail: it leaves each output stale in a copy of
@@ -51,7 +53,10 @@ must name, and lays a window over another past the contract's own block
 checks (the face block over the publication block, the bound-talker table over
 the channel registers, the channel registers over the global ones), each of
 which the generator's proof that the read multiplexer's selects are one-hot
-must refuse, naming both registers (#870). A clean run of the tracked outputs
+must refuse, naming both registers (#870). It drops a field from the table of
+struct types (mailbox_types.py), names one twice, names one the contract does
+not have, and adds a flag in a gap of its register, each of which the
+generator must refuse. A clean run of the tracked outputs
 is the positive control.
 
 ``--variant-interfaces N --out DIR`` writes the package, the skeleton and the
@@ -83,6 +88,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import mailbox_margins  # noqa: E402
+import mailbox_types  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
 from mailbox_model import CONTRACT, Contract, ContractError, load, with_interfaces  # noqa: E402
 from mailbox_skeleton import emit_sv_top, read_mux_findings  # noqa: E402
@@ -156,6 +162,7 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
     findings += read_mux_findings(contract, top)
+    findings += mailbox_types.findings(contract, texts["hdl/milan/mailbox/KL_mbx_pkg.sv"], sv_consts)
     return findings
 
 
@@ -236,6 +243,18 @@ def _plant_all(texts: dict[str, str], path: str, old: str, new: str) -> dict[str
     return planted
 
 
+def _plant_line(texts: dict[str, str], path: str, words: str) -> dict[str, str]:
+    """A copy of the outputs without the one line that holds these words."""
+    line = next((ln for ln in texts[path].split("\n") if words in ln), words)
+    return _plant(texts, path, line + "\n", "")
+
+
+def _exchange(texts: dict[str, str], path: str, one: str, other: str) -> dict[str, str]:
+    """A copy of the outputs with two words exchanged, each of which must occur once."""
+    planted = _plant(_plant(texts, path, one, "@"), path, other, one)
+    return _plant(planted, path, "@", other)
+
+
 #: One term of the skeleton's AND-OR read multiplexer: its select and its word.
 READ_OR_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{(rd_hit_w\[\d+\])\}\} & (32'\(.*\))\);?$")
 
@@ -265,6 +284,45 @@ OVERLAP_ARMS = (
     ("bound-talker table laid over the channel registers", "bnd_base", "ch_base"),
     ("channel registers laid over the global registers", "ch_base", "if_base"),
 )
+
+
+def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.StructType, ...], Contract, str]]:
+    """(arm, table of types, contract, the words of the refusal the arm must meet)."""
+    pub, *rest = mailbox_types.TYPES
+
+    def pub_with(*members: mailbox_types.Member) -> tuple[mailbox_types.StructType, ...]:
+        return (dataclasses.replace(pub, members=members), *rest)
+
+    first, *others = pub.members
+    unknown = dataclasses.replace(first, source=("DA_GATE.SHUT",))
+    joined = dataclasses.replace(first, source=("LICENCE.ACTIVE", "DA_GATE.OPEN"))
+    new_flag = tuple(
+        dataclasses.replace(reg, fields=(*reg.fields, dataclasses.replace(reg.fields[0], name="LATE", lsb=20)))
+        if reg.name == "F_NVM" else reg for reg in contract.face_registers)
+    return [
+        ("a field dropped", pub_with(*others), contract, "DA_GATE.OPEN is in no type"),
+        ("a field named twice", pub_with(first, first, *others), contract, "DA_GATE.OPEN is in two places"),
+        ("a field the contract does not have", pub_with(unknown, *others), contract,
+         "mbx_pub_t.da_gate carries DA_GATE.SHUT"),
+        ("two short words joined as one", pub_with(joined, *others), contract, "one is not 32 bits wide"),
+        ("a flag past a gap in its register", mailbox_types.TYPES,
+         dataclasses.replace(contract, face_registers=new_flag), "F_NVM: its one-bit fields are not its lowest bits"),
+    ]
+
+
+def _type_selftest(contract: Contract) -> int:
+    """The table of types refuses each planted defect by its words. Returns the arms that did not bite."""
+    failures = 0
+    for arm, types, variant, words in _type_arms(contract):
+        try:
+            mailbox_types.check(variant, types)
+            said = "accepted"
+        except ContractError as exc:
+            said = str(exc)
+        bit = words in said
+        print(f"[{'ok' if bit else 'FAIL'}] type arm {arm}: {said}")
+        failures += not bit
+    return failures
 
 
 def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
@@ -354,6 +412,16 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
                                           "MBX_PUB_SRC_BASE_C = 32'h00000040"), "MBX_PUB_SRC_BASE"),
         ("skeleton source register dropped", _plant_all(base, top, "MBX_PUB_SRC_REG_SRC_SID_HI_C",
                                                         "MBX_PUB_SRC_REG_SRC_SID_LO_C"), "SRC_SID_HI"),
+        # the struct types: each field, its width and its place in the transfer
+        ("SV package type missing", _plant(base, pkg, "  } mbx_gsi_q_t;", "  } mbx_gsi_t;"),
+         "the type mbx_gsi_q_t is missing"),
+        ("SV package type without a field", _plant_line(base, pkg, " pt_offset_v;"),
+         "mbx_face_t differs from the contract in pt_offset_v"),
+        ("SV package type with a field's width changed", _plant(base, pkg, "[MBX_SR_DOMAIN_VID_WIDTH_C-1:0] dom_vid;",
+                                                                 "[MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] dom_vid;"),
+         "mbx_pub_t differs from the contract in dom_vid"),
+        ("SV package type with two fields exchanged", _exchange(base, pkg, " bound;", " started;"),
+         "mbx_pub_t has its fields in another order"),
         # #870: the register read multiplexer is the AND-OR of its one-hot selects
         ("skeleton read multiplexer a priority chain again", _priority_chain(base),
          "is not the AND-OR of the contract's"),
@@ -583,6 +651,7 @@ def selftest() -> int:
     failures += bool(clean)
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
+    failures += _type_selftest(contract)
     for arm, planted, needle in _output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)
@@ -598,7 +667,9 @@ def selftest() -> int:
             planted = Path(tmp) / "mailbox.yaml"
             planted.write_text(text.replace(old, new), encoding="utf-8")
             try:
-                generate(load(planted))
+                variant = load(planted)
+                emit_sv_top(variant)   # before the types' check, which would refuse some of these too
+                generate(variant)
                 print(f"[FAIL] contract arm {arm}: accepted")
                 failures += 1
             except ContractError as exc:

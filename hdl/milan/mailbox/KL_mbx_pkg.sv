@@ -8,7 +8,8 @@
 //
 // Every constant is `MBX_<name>_C`, the C header's `MBX_<name>`. The
 // tables at the end list those names by channel id, so the RTL can index
-// a channel at run time without restating a number.
+// a channel at run time without restating a number. The struct types are
+// the control face's groups of fields; mailbox_types.py holds their order.
 
 `default_nettype none
 
@@ -1445,6 +1446,101 @@ package KL_mbx_pkg;
   localparam int unsigned MBX_CTRCHG_COUNT_TBL_C [MBX_CTRCHG_N_SRC_C] = '{MBX_CTRCHG_STREAM_INPUT_COUNT_C, MBX_CTRCHG_STREAM_OUTPUT_COUNT_C, MBX_CTRCHG_AVB_INTERFACE_COUNT_C, MBX_CTRCHG_CLOCK_DOMAIN_COUNT_C};
   //! by COUNTERS_CHANGED descriptor family
   localparam int unsigned MBX_CTRCHG_FIRST_TBL_C [MBX_CTRCHG_N_SRC_C] = '{MBX_CTRCHG_STREAM_INPUT_FIRST_C, MBX_CTRCHG_STREAM_OUTPUT_FIRST_C, MBX_CTRCHG_AVB_INTERFACE_FIRST_C, MBX_CTRCHG_CLOCK_DOMAIN_FIRST_C};
+
+  //! the one-bit fields of F_RESTORE, in the register's bit order
+  typedef struct packed {
+    logic rb;   //! the walk rolled back to the defaults
+    logic closed;   //! the walk ended CLOSED
+    logic blank;   //! the completed walk validated no record
+    logic fail;   //! the completed restore did not restore
+    logic done;   //! the restore sequencing completed (not a verdict)
+    logic busy;   //! the restore walk is running
+  } mbx_restore_t;
+
+  //! the one-bit fields of F_NVM, in the register's bit order
+  typedef struct packed {
+    logic owed;   //! the store still has a write to do or the flash is busy; a REBOOT's reload waits for it
+    logic img_valid;   //! the image in the window was validated
+    logic pend;   //! accepted work no verified slot holds and DIRTY does not report
+    logic stale;   //! a writer loss not made good
+    logic dirty;   //! committable work no slot holds
+    logic alarm;   //! a record producer exhausted its write attempts
+    logic backed;   //! the store answers
+  } mbx_nvm_t;
+
+  //! a level: the last values firmware published
+  typedef struct packed {
+    logic [MBX_DA_GATE_OPEN_WIDTH_C-1:0] da_gate;   //! DA_GATE.OPEN: bit s: source s may send to its destination address
+    logic [MBX_LICENCE_ACTIVE_WIDTH_C-1:0] licence;   //! LICENCE.ACTIVE: bit s: source s's stream may leave
+    logic [MBX_TALKER_DECL_DECLARED_WIDTH_C-1:0] talker_decl;   //! TALKER_DECL.DECLARED: bit s: source s has a Talker declaration
+    logic [MBX_N_PUB_SOURCES_C-1:0][63:0] src_sid;   //! SRC_SID_HI.SID, SRC_SID_LO.SID: for each source, stream_id
+    logic [MBX_IDLE_SLOPE_BPS_WIDTH_C-1:0] idle_slope_bps;   //! IDLE_SLOPE.BPS: admitted bandwidth
+    logic [MBX_SR_DOMAIN_VID_WIDTH_C-1:0] dom_vid;   //! SR_DOMAIN.VID: the operational SR class A VID
+    logic [MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] dom_prio;   //! SR_DOMAIN.PRIORITY: the operational SR class A priority
+    logic [MBX_SR_DOMAIN_ADOPTED_WIDTH_C-1:0] dom_adopted;   //! SR_DOMAIN.ADOPTED: a received Domain was adopted
+    logic [MBX_N_PUB_SINKS_C-1:0] bound;   //! BINDING.BOUND: for each sink, the sink is bound
+    logic [MBX_N_PUB_SINKS_C-1:0] sid_valid;   //! BINDING.SID_VALID: for each sink, SID_LO and SID_HI are the settled stream_id
+    logic [MBX_N_PUB_SINKS_C-1:0] started;   //! BINDING.STARTED: for each sink, the bound sink is started
+    logic [MBX_N_PUB_SINKS_C-1:0][63:0] sid;   //! SID_HI.SID, SID_LO.SID: for each sink, stream_id
+  } mbx_pub_t;
+
+  //! the settings of one commit: the mailbox holds them until the commit is acknowledged
+  typedef struct packed {
+    logic [MBX_F_ENTITY_CUR_CONFIG_WIDTH_C-1:0] cur_config;   //! F_ENTITY.CUR_CONFIG: current_configuration
+    logic [MBX_F_ENTITY_IDENTIFY_WIDTH_C-1:0] identify;   //! F_ENTITY.IDENTIFY: the IDENTIFY control's value
+    logic [MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C-1:0] clk_src_index;   //! F_CLOCK.SOURCE_INDEX: clock_source_index
+    logic [MBX_F_AECP_LOCK_HELD_WIDTH_C-1:0] lock_held;   //! F_AECP.LOCK_HELD: a LOCK_ENTITY is held
+    logic [MBX_F_AECP_DYN_DIRTY_WIDTH_C-1:0] dyn_dirty;   //! F_AECP.DYN_DIRTY: a persisted setting is not saved yet
+    logic [MBX_N_PUB_SOURCES_C-1:0][MBX_F_PT_OFFSET_NS_WIDTH_C-1:0] pt_offset_ns;   //! F_PT_OFFSET.NS: for each source, presentation time offset
+    logic [MBX_N_PUB_SOURCES_C-1:0] pt_offset_v;   //! F_SRC_VALID.PT_OFFSET: for each source, F_PT_OFFSET holds a set value
+    logic [MBX_N_PUB_SOURCES_C-1:0][63:0] fmt_out;   //! F_FMT_OUT_HI.FMT, F_FMT_OUT_LO.FMT: for each source, stream_format
+    logic [MBX_N_PUB_SOURCES_C-1:0] fmt_out_v;   //! F_SRC_VALID.FMT_OUT: for each source, F_FMT_OUT holds a set value
+    logic [MBX_N_PUB_SINKS_C-1:0][63:0] fmt_in;   //! F_FMT_IN_HI.FMT, F_FMT_IN_LO.FMT: for each sink, stream_format
+    logic [MBX_N_PUB_SINKS_C-1:0] fmt_in_v;   //! F_SNK_VALID.FMT_IN: for each sink, F_FMT_IN holds a set value
+    mbx_restore_t restore;   //! the flags of F_RESTORE
+    logic [MBX_F_RESTORE_RS_CAUSE_WIDTH_C-1:0] rs_cause;   //! F_RESTORE.RS_CAUSE: the walk's abort cause: 1 torn, 2 device, 3 deadline, 5 passes disagree, 6 descriptor, 7 image
+    logic [MBX_F_RESTORE_CAUSE_WIDTH_C-1:0] restore_cause;   //! F_RESTORE.CAUSE: the binding walk's cause: 1 torn, 2 device, 3 deadline
+    mbx_nvm_t nvm;   //! the flags of F_NVM
+    logic [MBX_F_NVM_VERDICT_WIDTH_C-1:0] nvm_verdict;   //! F_NVM.VERDICT: the verdict on the last image offered
+  } mbx_face_t;
+
+  //! the question of the CTR window: held while its request is open
+  typedef struct packed {
+    logic [MBX_CTR_REQ_TYPE_WIDTH_C-1:0] desc_type;   //! CTR_REQ.TYPE: descriptor_type
+    logic [MBX_CTR_REQ_INDEX_WIDTH_C-1:0] desc_index;   //! CTR_REQ.INDEX: descriptor_index
+    logic [MBX_CTR_WORD_WORD_WIDTH_C-1:0] word;   //! CTR_WORD.WORD: quadlet
+  } mbx_ctr_q_t;
+
+  //! the question of the AMAP window: held while its request is open
+  typedef struct packed {
+    logic [MBX_AMAP_REQ_TYPE_WIDTH_C-1:0] desc_type;   //! AMAP_REQ.TYPE: descriptor_type
+    logic [MBX_AMAP_REQ_INDEX_WIDTH_C-1:0] desc_index;   //! AMAP_REQ.INDEX: descriptor_index
+    logic [MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C-1:0] map_index;   //! AMAP_PAGE.MAP_INDEX: map_index
+    logic [MBX_AMAP_PAGE_SEL_WIDTH_C-1:0] sel;   //! AMAP_PAGE.SEL: 0 number_of_maps, 1 the page's geometry, 2 a mapping record
+    logic [MBX_AMAP_PAGE_REC_WIDTH_C-1:0] rec;   //! AMAP_PAGE.REC: the record's ordinal within the page
+  } mbx_amap_q_t;
+
+  //! the question of the EDIT window: held while its request is open
+  typedef struct packed {
+    logic [MBX_EDIT_BEAT_PHASE_WIDTH_C-1:0] phase;   //! EDIT_BEAT.PHASE: the beat's phase
+    logic [MBX_EDIT_BEAT_REMOVE_WIDTH_C-1:0] remove;   //! EDIT_BEAT.REMOVE: a REMOVE_AUDIO_MAPPINGS
+    logic [MBX_EDIT_REQ_TYPE_WIDTH_C-1:0] desc_type;   //! EDIT_REQ.TYPE: descriptor_type
+    logic [MBX_EDIT_REQ_INDEX_WIDTH_C-1:0] desc_index;   //! EDIT_REQ.INDEX: descriptor_index
+    logic [MBX_EDIT_BEAT_COUNT_WIDTH_C-1:0] count;   //! EDIT_BEAT.COUNT: number_of_mappings
+    logic [MBX_EDIT_BEAT_REC_WIDTH_C-1:0] rec;   //! EDIT_BEAT.REC: the record's ordinal
+    logic [63:0] record;   //! EDIT_RECORD_HI.RECORD, EDIT_RECORD_LO.RECORD: record
+    logic [63:0] value;   //! EDIT_VALUE_HI.VALUE, EDIT_VALUE_LO.VALUE: value
+  } mbx_edit_q_t;
+
+  //! the question of the GSI window: held while its request is open
+  typedef struct packed {
+    logic [MBX_GSI_SEL_KIND_WIDTH_C-1:0] kind;   //! GSI_SEL.KIND: the command family
+    logic [MBX_GSI_REQ_TYPE_WIDTH_C-1:0] desc_type;   //! GSI_REQ.TYPE: descriptor_type
+    logic [MBX_GSI_REQ_INDEX_WIDTH_C-1:0] desc_index;   //! GSI_REQ.INDEX: descriptor_index
+    logic [MBX_GSI_SEL_SEL_WIDTH_C-1:0] sel;   //! GSI_SEL.SEL: the word selector
+    logic [MBX_GSI_SEL_ORD_WIDTH_C-1:0] ord;   //! GSI_SEL.ORD: the array ordinal
+    logic [63:0] prop;   //! GSI_PROP_HI.FMT, GSI_PROP_LO.FMT: format
+  } mbx_gsi_q_t;
 
   //! `value` placed into the field [lsb +: width] of a 32-bit word
   function automatic logic [31:0] mbx_place_f(input logic [31:0] value, input int unsigned lsb,
