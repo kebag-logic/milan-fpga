@@ -224,6 +224,9 @@ The step ends a run after 900 s, and the arm or control without a verdict then f
 A runner that ends before a leg starts fails it at once.
 Both took 93 s together on a loaded workstation (66 s and 27 s); the table below counts 120 s until a hosted run is read.
 
+`Control timing hooks harness self-test` (#1257) runs on `docs-gates-0` too.
+It took 52 s on two cores of a workstation, about 73 s at the hosted factor of 1.41; the table counts 75 s until a hosted run is read.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -276,6 +279,13 @@ The docs job's mailbox contract gate runs it and its `--selftest` (#922).
 `tb/verilator/ctrl_service_budget/egress_bound.py --selftest` holds the
 `T_egress` figures `ctrl_loop.h` states to the bound it derives from the
 hardware's constants. The docs job's transmit bound gate runs it (#1121).
+`tb/verilator/ctrl_service_hooks/run.py --self-test` holds the rules, the
+build steps and the shared run of the control timing hooks harness without a
+build of the firmware or of the model. The docs job runs it (#1257).
+The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
+--self-test`, is in no workflow: it repeats 1,099 checks for each of 337 planted
+defects. One pass takes 13.7 seconds, so one process needs about 77 minutes, and
+a docs worker has 45. Authors and reviewers of that harness run it by hand.
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -3793,7 +3803,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 858 | 1620 | 762 |
+| `docs-gates-0` | 933 | 1620 | 687 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
