@@ -1,6 +1,6 @@
 {
   "date": "2026-12-27",
-  "base": "892c8623cbe1390dd469820ee61817c92e2ce052",
+  "base": "48b7a1a204a6e6a398e931c7831f3e41df1aea41",
   "compiler": "riscv32-linux-gcc 14.3.0, RV32I, ILP32, -Os",
   "soc_component_revisions": {
     "litex": "a1e1c3652ec2f1346ebaea7663d2867f393ae2c4",
@@ -1374,6 +1374,6 @@
     "PYTHON": "same interpreter as PRODUCT_PYTHON, used for BIOS post-processing",
     "SCRATCH": "external build directory, outside the repository; one per arm"
   },
-  "provenance": "All six arms measure the firmware of #1210: the firmware sends the RELEASE of a commit that ran out of time only once the flash has answered idle. nvm_capture() and the census are unchanged. The capture harness now flips the frame-end toggle once for each frame, as a MAC does; since #1137 the datapath waits for it, and without it no request was answered. Processor pins 801ef228 (protocol) and 20a12f58 (gPTP). 90 of 96 captures repeat the previous receipt's system-cycle counts (fed912d7), and every maximum is unchanged. The measured tree is the branch before its last base: this commit's firmware, harness and pins, and an RTL that differs from it in comments and in the media-clock servo. The arms ran on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
+  "provenance": "All six arms measure the firmware of #1210: the firmware sends the RELEASE of a commit that ran out of time only once the flash has answered idle. nvm_capture() and the census are unchanged. The capture harness now flips the frame-end toggle once for each frame, as a MAC does; since #1137 the datapath waits for it, and without it no request was answered. Processor pins 801ef228 (protocol) and 20a12f58 (gPTP). 90 of 96 captures repeat the previous receipt's system-cycle counts (fed912d7), and every maximum is unchanged. The measured tree stood on the base named here; it was a local commit and is not published. It has this commit's firmware, harness and pins, and an RTL that differs from it in comments, in the media-clock servo and in the name of the reboot hold's limit, a datapath parameter now, its value unchanged. The two 50 MHz ON arms, 1x1 and 8x8, ran again with the later servo: all 32 captures repeat. The arms ran on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
   "bios_dispatch_patch_sha256": "f1d235638070ca2008dc61cda0baf8fd708afbfd175f26d4a3de3c9e5356555f"
 }

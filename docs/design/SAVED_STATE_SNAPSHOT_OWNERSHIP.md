@@ -1708,6 +1708,8 @@ The 1x1 ON maximum moved from 3.96810 to 3.96816 ms, and the 100 MHz 8x8 OFF min
 #1210 changed when the firmware sends RELEASE, and all six arms were measured again.
 90 of 96 captures repeat #1135's system-cycle counts, and every maximum is unchanged.
 The 8x8 ON minimum moved from 14.51936 to 14.51504 ms.
+The six arms ran before the branch took in a later media-clock servo.
+The 50 MHz ON arm of each shape ran again with it, and all 32 captures repeat.
 
 Each point contains 16 captures per traffic arm.
 The published maximum includes every capture in both arms.
