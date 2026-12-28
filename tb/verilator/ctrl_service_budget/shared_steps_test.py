@@ -49,8 +49,9 @@ def run(toy: Path, folder: Path, texts: dict[str, str], jobs: int) -> tuple[int,
     (folder / 'list').write_text(''.join(f'{folder / name}.txt\t{folder / name}.log\n' for name in texts))
     trace = folder / 'trace'
     trace.touch()
-    process = subprocess.Popen([str(toy), '--shared', str(folder / 'list'), str(jobs)], env={'TRACE': str(trace)},
-                               start_new_session=True)
+    with (folder / 'said').open('wb') as said:
+        process = subprocess.Popen([str(toy), '--shared', str(folder / 'list'), str(jobs)], env={'TRACE': str(trace)},
+                                   stdout=said, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         status = process.wait(LIMIT_S)
     finally:
@@ -115,21 +116,31 @@ def verdict(header: str, folder: Path) -> list[str]:
         return ['a shared run did not end']
 
 
+def judged() -> list[tuple[str, bool]]:
+    """The header and whether it has no finding, then each planted defect and whether it has one. What the toy printed
+    follows a name that did not hold."""
+    header = (HERE / 'shared_steps.hpp').read_text()
+    results = []
+    with tempfile.TemporaryDirectory() as scratch:
+        for n, (name, (text, replacement)) in enumerate({'shared_steps.hpp': ('', ''), **PLANTS}.items()):
+            planted = name in PLANTS
+            if planted and header.count(text) != 1:
+                raise RuntimeError(f'{name}: its text is {header.count(text)} times in shared_steps.hpp')
+            folder = Path(scratch) / str(n)
+            wrong = verdict(header.replace(text, replacement) if planted else header, folder)
+            held = bool(wrong) == planted
+            results.append((name, held))
+            print(f'{"PASS" if held else "FAIL"} {"planted: " if planted else ""}{name}: '
+                  f'{"; ".join(wrong) or ("ESCAPED" if planted else "no finding")}')
+            for said in [] if held else sorted(folder.glob('*/said')):
+                for line in said.read_text(errors='replace').splitlines():
+                    print(f'  the toy said: {line}')
+    return results
+
+
 def main() -> int:
     """0 when the header has no finding and every planted defect has one."""
-    header = (HERE / 'shared_steps.hpp').read_text()
-    failed = 0
-    with tempfile.TemporaryDirectory() as scratch:
-        wrong = verdict(header, Path(scratch) / 'clean')
-        print(f'{"FAIL" if wrong else "PASS"} shared_steps.hpp {"; ".join(wrong)}')
-        failed += bool(wrong)
-        for n, (name, (text, replacement)) in enumerate(PLANTS.items()):
-            if header.count(text) != 1:
-                raise RuntimeError(f'{name}: its text is {header.count(text)} times in shared_steps.hpp')
-            wrong = verdict(header.replace(text, replacement), Path(scratch) / str(n))
-            print(f'{"PASS" if wrong else "FAIL"} planted: {name}: {"; ".join(wrong) or "ESCAPED"}')
-            failed += not wrong
-    return 1 if failed else 0
+    return 0 if all(held for _, held in judged()) else 1
 
 
 if __name__ == '__main__':

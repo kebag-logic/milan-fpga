@@ -93,6 +93,11 @@ extern "C" {
 // FR_NFR.md 3.4.1: from a retried notice's port answer to its last
 // recipient's commit, no extra budget at a retry.
 #define AECP_NOTICE_MS 20u
+// The wait between two counters notices of a descriptor, from the first one's departure at the mailbox output: a full
+// second on the cable (Milan v1.2 Table 5.22). The second, up to 1 ms that a departure stamp leaves out (#1234), and
+// the most that the first can take longer than the second behind the mailbox, 5.1 ms at 100 Mb/s (egress_bound.py
+// holds it to that, #1252).
+#define AECP_COUNTERS_WAIT_MS 1007u
 // aecp_find's index (#665) holds a run per descriptor type of IEEE 1722.1-2021
 // Table 7-1, ENTITY (0x0000) to PTP_PORT (0x0028), for the first
 // AECP_INDEXED_CONFIGURATIONS configurations: every shipped model has one.
@@ -267,7 +272,7 @@ struct aecp_registration {
 // One event row per descriptor. Counter eligibility is shared by every
 // recipient of that descriptor's snapshot.
 struct aecp_event {
-	uint32_t counter_at; // the end of its last counters notice's 1001 ms wait, 0 before the first
+	uint32_t counter_at; // the end of its last counters notice's AECP_COUNTERS_WAIT_MS, 0 before the first
 	uint32_t cookie;
 	uint32_t retry_at;
 	uint8_t pending;

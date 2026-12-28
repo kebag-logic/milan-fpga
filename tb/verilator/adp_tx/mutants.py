@@ -18,7 +18,7 @@ timeout or recovery), the torn rows in a copy of torn_wrap.sv (the merge
 recovery's wiring, #1137), and the datapath rows in a copy of milan_datapath.sv
 the trunk or the torn harness reads (the gate's derivation, gptp_ctl_mux's drain).
 The run rows build nothing new: they pass the clean trunk harness an argument that
-breaks what its run M rests on (#1121), and rows with the same argument share one
+breaks what its run M (#1121) or N (#1252) rests on, and rows with the same argument share one
 run. M takes most of the trunk harness's time, so it runs in the clean control and
 in the rows that name an M check; every other row's trunk runs with +no_egress.
 --after-run (make all) leaves M out of the clean control too: make run has just
@@ -359,6 +359,11 @@ RUN_MUTANTS = (
      "M 1 Gb/s an SRP record leaves the line within T_egress of its commit"),
     ("egress_writer_under_the_floor_100", "+fifo_record=14",
      "M 100 Mb/s an SRP record leaves the line within T_egress of its commit"),
+    # The firmware counts a notice's second at the mailbox output only (#1252).
+    ("notice_second_at_the_mailbox_1000", "+notice_apart=1001",
+     "N 1 Gb/s two counters notices are a second apart on the line"),
+    ("notice_second_at_the_mailbox_100", "+notice_apart=1001",
+     "N 100 Mb/s two counters notices are a second apart on the line"),
 )
 
 

@@ -96,6 +96,14 @@
  *      firmware's headers. +fifo_record= fills the FIFO with shorter records,
  *      as if one of its writers sent them. +no_egress leaves this run out, and
  *      the output says so.
+ *   N  a counters notice behind the mailbox (#1252): alone in an idle path, and
+ *      behind the frame FIFO full of the shortest records the mailbox driver
+ *      sends, class A and gPTP as in M. Two notices are a second apart on the
+ *      line if the second wait is not shorter than the first by more than
+ *      AECP_COUNTERS_WAIT_MS leaves over a second and the ms that a departure
+ *      stamp leaves out. The wait runs from the notice's last beat into the
+ *      control path to its last octet on the line. +notice_apart= grades another
+ *      wait than the firmware's.
  * Each gPTP and control frame waits from the cycle its first beat is valid at
  * gptp_ctl_mux (a control frame's at the gasket's output) to the cycle the
  * MAC takes that beat, and must start within
@@ -201,6 +209,7 @@ constexpr long kPhases = 125;
 constexpr int kLongFirst = 8;
 constexpr long kFifoBeats = 256;
 constexpr size_t kSrpCommits = 12;
+constexpr int kNoticeBytes = 174;       //! a GET_COUNTERS response, 32 counters
 
 //! E, _mac_tx_egress_octets(8, crossed): every beat the MAC's buffers hold
 //! (its datapath crossing, the store-and-forward FIFO and the core's crossing
@@ -322,6 +331,15 @@ long fifo_record(long least) {
     return arg.rfind(key, 0) == 0 ? std::stol(arg.substr(key.size())) : least;
 }
 
+//! the ms from a counters notice's departure stamp to the next one's, which N
+//! grades: the firmware's, or another (+notice_apart=)
+long notice_apart() {
+    const std::string arg = Verilated::commandArgsPlusMatch("notice_apart=");
+    const std::string key = "+notice_apart=";
+    return arg.rfind(key, 0) == 0 ? std::stol(arg.substr(key.size()))
+                                  : header_value("../../../sw/firmware/ctrl/aecp/aecp.h", "AECP_COUNTERS_WAIT_MS");
+}
+
 //! whether M runs: always, unless +no_egress leaves it out
 bool egress_runs() {
     return std::string(Verilated::commandArgsPlusMatch("no_egress")).empty();
@@ -353,6 +371,7 @@ class TrunkBoundHarness {
             grade_fill(r);
             grade_recovery(r);
             if (egress) grade_egress(r);
+            grade_notice(r);
             for (const Shape& sh : kShapes) {
                 grade_burst(r, sh, kMacSlots);
                 grade_burst(r, sh, kStressSlots);
@@ -1095,6 +1114,60 @@ class TrunkBoundHarness {
         ck_label(r, (who + ": a maximum frame is in the MAC at the commit, where it outlasts the fill").c_str(),
                  lower >= in_mac, 1);
         ck_label(r, (who + " leaves the line within T_egress of its commit").c_str(), worst <= stated * kCycPerUs, 1);
+    }
+
+    //! N: what two counters notices can lose of their distance behind the
+    //! mailbox, against what the firmware's wait adds to a second
+    void grade_notice(const Rate& r) {
+        const long least = header_value("../../../sw/firmware/ctrl/mbx/mbx.h", "MBX_TX_LEAST_BYTES");
+        const long apart = notice_apart();
+        long worst = 0;
+        quiet_ = true;
+        for (long phase = 0; phase < kPhases; phase++) worst = std::max(worst, notice_wait(r, int(least), phase));
+        const long alone = notice_wait(r, 0, 0);
+        quiet_ = false;
+        const long spare = (apart - 1001) * 1000;
+        printf(" N %s: a notice behind the frame FIFO's records of %ld octets has left the line %ld us after the "
+               "mailbox, one alone %ld us; %ld ms between their stamps leave %ld us for the difference; %ld phases\n",
+               r.name, least, worst / kCycPerUs, alone / kCycPerUs, apart, spare, kPhases);
+        ck_label(r, "a notice waits behind the frame FIFO's records", worst > kFifoBeats * kPackerCycPerBeat, 1);
+        ck_label(r, "two counters notices are a second apart on the line", worst - alone <= spare * kCycPerUs, 1);
+    }
+
+    //! the cycles from a notice's last beat into the control path to its last
+    //! octet on the line: alone, or behind the FIFO full of filler octets and
+    //! under class A and gPTP
+    long notice_wait(const Rate& r, int filler, long phase) {
+        reset(r, "N");
+        src_[kC].paced_between = true;
+        ctl_cutoff_ = kDrainCyc * 8;
+        long n = 0;
+        long in = -1;
+        long left = -1;
+        if (filler == 0) {
+            mrpdu_ = 0;
+            queue(kC, kNoticeBytes, 0);
+        }
+        while (cycle_ < ctl_cutoff_ && left < 0) {
+            if (filler != 0 && cycle_ == n * kIntervalCyc + phase * kIntervalCyc / kPhases) {
+                for (long k = 0; k < a_frames(r, r.a_bytes); k++) queue(kA, r.a_bytes, cycle_);
+                n++;
+            }
+            if (mrpdu_ < 0 && ctl_refused_ > 0) {
+                mrpdu_ = long(lens_[kC].size());
+                queue(kC, kNoticeBytes, cycle_);
+                for (int k = 0; k < kGptpPerWait; k++) queue(kG, kGptpBytes, cycle_);
+            } else if (mrpdu_ < 0 && src_[kC].q.empty()) {
+                queue(kC, filler, cycle_);
+            }
+            step();
+            if (in < 0 && mrpdu_ >= 0 && src_[kC].q.empty()) in = cycle_ - 1;
+            if (mrpdu_started_ >= 0 && lower_end_ > mrpdu_started_) left = lower_end_;
+        }
+        ck_label(r, "the notice leaves the line", left >= 0, 1);
+        while (cycle_ < ctl_cutoff_ && !(src_[kA].q.empty() && closed() && path_empty())) step();
+        grade_path(r);
+        return left - in;
     }
 
     //! the windows built against the product's and against the stretches
