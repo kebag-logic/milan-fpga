@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -64,26 +65,41 @@ class Image(NamedTuple):
 
 
 def export(work: Path) -> dict[str, Image]:
-    """Export the image for each clock source, as a user does: {clock source: its files}."""
-    with contextlib.redirect_stdout(None):
-        eb.build(str(CONFIG), placement="split")
-    entity = HERE.parent / "builder/out" / CONFIG.stem
+    """Export the image for each clock source, as a user does: {clock source: its files}.
+
+    The image finds the builder's files only in the checkout, by the configuration's name. So each run has a copy with
+    a name of its own there, and removes what the builder wrote.
+    """
+    config = work / f"{CONFIG.stem}_{work.name}.yaml"
+    shutil.copy(CONFIG, config)
+    entity = HERE.parent / "builder/out" / config.stem
+    try:
+        with contextlib.redirect_stdout(None):
+            eb.build(str(config), placement="split")
+        return {source: read_image(work / source / "gateware") for source in run_exports(work, entity)}
+    finally:
+        shutil.rmtree(entity, ignore_errors=True)
+
+
+def run_exports(work: Path, entity: Path) -> list[str]:
+    """Run the image script once for each clock source, side by side: the clock sources."""
     runs = {source: subprocess.Popen(
         [sys.executable, "milan_jtag_image.py", "--entity-dir", str(entity), "--output-dir", str(work / source),
          "--port", str(PORT), "--clock-source", source],
         cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for source in SOURCES}
-    images = {}
+    outputs = {source: run.communicate()[0] for source, run in runs.items()}
     for source, run in runs.items():
-        output = run.communicate()[0]
         if run.returncode:
-            raise RuntimeError(f"the export with clock source {source} failed:\n{output}")
-        gateware = work / source / "gateware"
-        verilog, tcl, xdc = ((gateware / f"milan_jtag.{kind}").read_text(encoding="utf-8")
-                             for kind in ("v", "tcl", "xdc"))
-        sourced = re.findall(r"^source \{(.*/clock_constraints\.tcl)\}$", tcl, re.MULTILINE)
-        images[source] = Image(verilog, tcl, xdc, Path(sourced[0]).read_text(encoding="utf-8"),
-                               bytes.fromhex((gateware / "milan_jtag_mem.init").read_text()).decode("ascii"))
-    return images
+            raise RuntimeError(f"the export with clock source {source} failed:\n{outputs[source]}")
+    return list(runs)
+
+
+def read_image(gateware: Path) -> Image:
+    """The files of one export."""
+    verilog, tcl, xdc = ((gateware / f"milan_jtag.{kind}").read_text(encoding="utf-8") for kind in ("v", "tcl", "xdc"))
+    sourced = re.findall(r"^source \{(.*/clock_constraints\.tcl)\}$", tcl, re.MULTILINE)
+    return Image(verilog, tcl, xdc, Path(sourced[0]).read_text(encoding="utf-8"),
+                 bytes.fromhex((gateware / "milan_jtag_mem.init").read_text()).decode("ascii"))
 
 
 def port_waits(verilog: str) -> bool:

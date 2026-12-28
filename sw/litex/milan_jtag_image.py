@@ -85,9 +85,12 @@ def main() -> None:
     soc = MilanJTAGImage(Platform(), str(Path(args.entity_dir).resolve()), args.port, args.clock_source)
     builder = Builder(soc, output_dir=args.output_dir, compile_software=False,
                       csr_csv=str(Path(args.output_dir) / "csr.csv"))
+    gateware = Path(args.output_dir) / "gateware"
+    if args.build:      # a build that fails must not leave the bitstream of the one before
+        (gateware / "milan_jtag.bit").unlink(missing_ok=True)
     builder.build(build_name="milan_jtag", run=args.build)
     if args.build:
-        check_implementation_log(Path(args.output_dir) / "gateware" / "vivado.log", coverage=True)
+        check_implementation_log(gateware / "vivado.log", coverage=True)
 
 
 if __name__ == "__main__":

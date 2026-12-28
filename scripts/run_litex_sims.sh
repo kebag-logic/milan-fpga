@@ -87,8 +87,8 @@
 #   LITEX_SIM_TIMEOUT    per-script wall clock in seconds (default 900)
 #
 # No sweep lock, deliberately: unlike tb/verilator these simulations build
-# into no shared obj_* directory - each is one migen process with no on-disk
-# build state - so two concurrent runs cannot corrupt each other.
+# into no shared obj_* directory - each keeps its files, if it has any, in a
+# folder of its own - so two concurrent runs cannot corrupt each other.
 #
 # --selftest proves the runner CAN go red: a sandbox tree (this script
 # located relative to itself makes the copy's sandbox its root) exercises a

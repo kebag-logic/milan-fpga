@@ -15,6 +15,10 @@ Nothing answers ATDECC in this image.
 
 ## 1. Build
 
+You need the LiteX environment, Vivado 2026.1 and OpenOCD.
+Vivado needs its Zynq-7000 devices.
+[Prerequisites](../../README.md#prerequisites--by-what-you-actually-want-to-do) tells how to install the first two.
+
 Copy a configuration with one stream each way.
 [`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml) is one.
 Set `platform.mac_address` in the copy.
@@ -53,7 +57,7 @@ The router stops as soon as hold is met.
 A boot loader or `ps7_init` sets FCLK0 and the level shifters.
 Do that before the load.
 Without FCLK0 the registers do not answer.
-`fclk` was built but never tried on a board.
+`fclk` was exported, but never tried on a board.
 
 With both, the image first checks the PHY's pad skews.
 Until they are right the port stays in reset.
@@ -117,12 +121,18 @@ proc bridge {index} {
     return $word
 }
 
-# One register of the image: the word counts only when address, status and number of accesses are right.
+# The access is over: address, status and number of accesses are right.
+proc confirm {address accesses} {
+    if {[bridge 1] != $address || [bridge 3] != $accesses << 16} {error "$address: the read failed"}
+}
+
+# One register of the image: the word counts only when the access is confirmed before it and after it.
 proc peek {address} {
     set accesses [expr {(([bridge 3] >> 16) + 1) & 0xffff}]
     shift 1 $address 1
+    confirm $address $accesses
     set word [bridge 2]
-    if {[bridge 1] != $address || [bridge 3] != $accesses << 16} {error "$address: the read failed"}
+    confirm $address $accesses
     return $word
 }
 
