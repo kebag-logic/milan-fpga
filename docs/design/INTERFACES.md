@@ -160,7 +160,7 @@ Four small files were run with Verilator 5.050 and 5.054, sv2v 0.0.12 and 0.0.13
 
 The struct version behind a flat face is equal to a flat twin written by hand: Yosys proves all 33 comparison cells and refuses a planted one-bit defect. In Vivado both have 46 LUT and 178 flip-flops.
 
-The same comparison works on the real `KL_mbx_cdc` as the top. With `bound` and `started` swapped in the hand-written pack list (`F:hdl/milan/mailbox/KL_mbx_cdc.sv:235`), 64 of its comparison cells are not proven. But alone it is no proof: it steps both clocks together and does not see a clock or an edge. One register moved to the falling edge (`KL_mbx_cdc.sv:267`) loses every settings commit, because its pulse is over before the next rising edge (`:271-273`, `F:hdl/common/cdc_pulse.sv:32-34`), and the equivalence still proves every cell.
+The same comparison works on the real `KL_mbx_cdc` as the top. With `bound` and `started` swapped in the hand-written pack list of the file before F1 (`F:hdl/milan/mailbox/KL_mbx_cdc.sv:235`), 64 of its comparison cells are not proven. But alone it is no proof: it steps both clocks together and does not see a clock or an edge. One register moved to the falling edge (`KL_mbx_cdc.sv:267`) loses every settings commit, because its pulse is over before the next rising edge (`:271-273`, `F:hdl/common/cdc_pulse.sv:32-34`), and the equivalence still proves every cell.
 So the proof has a second part: **every state element has the same clock source and the same edge on both sides.** That comparison refuses the falling edge, and so does `split_cdc_check.py` since #1266.
 
 Vivado names a struct pin `ans_o[data][0]`, so a struct must never be a pin of the FPGA.
@@ -202,7 +202,7 @@ The fields of an event type are **not** valid together. The generator writes the
 
 Changes of one source inside one transfer post once (`:358-361`). That and every crossing primitive stay as they are.
 
-Three more things the generator must keep. `KL_mbx` has every field once for each interface (`KL_mbx.sv:66`), so its ports are arrays of these types; the builder connects one interface (`F:sw/litex/milan_soc.py:3610-3612`). The mailbox's own READY bit stays outside `mbx_face_t` (`KL_mbx.sv:81`). The restore and NVM bits get one generated order, which replaces two hand lists in the builder (`milan_soc.py:3649-3650`).
+Three more things the generator must keep. `KL_mbx` has every field once for each interface (`KL_mbx.sv:66`), so its ports are arrays of these types; the builder connects one interface (`F:sw/litex/milan_soc.py:3610-3612`). The mailbox's own READY bit stays outside `mbx_face_t` (`KL_mbx.sv:81`). The restore and NVM bits are the types `mbx_restore_t` and `mbx_nvm_t`, whose order is generated since F1; F2 replaces the two hand lists in the builder (`milan_soc.py:3649-3650`).
 
 **Names.** A type is `<owner>_<function>_t` in `<owner>_pkg`, with `_dp_` or `_sys_` where the side matters; a field has the name of its register field in small letters, or another one from `TYPES` where that says too little: `CTR_REQ.TYPE` is `desc_type`. Each type has one comment line that says when it is valid. A type of one side also names its clock and reset. The existing suffixes stay ([`F:CONTRIBUTING.md:29`](../../CONTRIBUTING.md)).
 
