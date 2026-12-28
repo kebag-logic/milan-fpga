@@ -186,6 +186,7 @@ static bool poll(void *ctx)
 {
 	struct aecp_mbx *m = ctx;
 	if (m->completion_count != 0u) {
+		// the tail before the clock: a frame has left before the time noted for it (#1234)
 		uint16_t tail = tx_count(MBX_CH_REG_TX_TAIL);
 		uint32_t observed = mbx_now_ms();
 		while (m->completion_count != 0u) {
