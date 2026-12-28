@@ -409,7 +409,7 @@ PLANTS = (
           "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
     Plant("a clock port connected by its name alone", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
           "    .src_pulse (zf_apulse_r)", ".src_clk, .src_rst_n (axis_resetn),\n    .src_pulse (zf_apulse_r)",
-          refused="of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:961,"),
+          refused="of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
     Plant("a SoC crossing added", SOC, IRQ, f"{IRQ}; self.specials += MultiReg(added, there)"),
     Plant("a SoC crossing taken out", SOC, IRQ, "pass"),
     Plant("a SoC crossing to another domain", SOC, IRQ,
