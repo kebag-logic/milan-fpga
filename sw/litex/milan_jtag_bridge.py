@@ -6,8 +6,9 @@ A bring-up tool: a host with a JTAG cable is the only master of `bus`.
 
 The host shifts 40 bits through the USER1 register, least significant bit
 first: `{write, index[6:0], data[31:0]}`. The answer to a scan belongs to the
-scan before it, in the same layout. So a read is two scans, and the echoed
-index says whether the first one arrived.
+scan before it, in the same layout: the state of the bridge just after that
+scan. So a read is two scans, and the echoed index says whether the first one
+arrived.
 
   index  write                                 read
   0      -                                     ID
@@ -16,12 +17,21 @@ index says whether the first one arrived.
   3      -                                     [0] busy, [2:1] last BRESP or RRESP, [31:16] accesses done
   4..    `controls`, one register each         the same register
 
-An access takes less than a microsecond, a scan at least two (40 bits at
-20 MHz), so the host need not wait. `busy` shows a window that never answers.
+The JTAG clock may run at up to 20 MHz; the timing constraints count on that
+(`kl_jtag_bridge_constraints`). An access takes less than a microsecond and a
+scan at least two, so the host need not wait. `busy` shows a window that never
+answers.
+
+The echo says that a scan arrived, not that its access was accepted: while
+`busy` is 1 a further access is dropped. Before a host trusts the word read,
+or writes, it checks register 1 for its address and register 3 for no `busy`,
+no error, and one access more than before.
+
+After a system reset no scan is accepted for four clocks of `sys`. The scan
+register is not reset, and its last command would run again otherwise.
 """
 
 from migen import Case, Cat, ClockDomain, If, Instance, Signal
-from migen.genlib.cdc import MultiReg
 
 from litex.gen import LiteXModule
 from litex.soc.interconnect import axi
@@ -29,6 +39,8 @@ from litex.soc.interconnect import axi
 IDENTIFIER = 0x4D4A5442      # "MJTB"
 SCAN_BITS = 40
 FIRST_CONTROL = 4
+#: Clocks of `sys` after a reset before a scan counts: the toggle passes three registers.
+SETTLE = 4
 
 
 class JTAGRegisterBridge(LiteXModule):
@@ -52,11 +64,18 @@ class JTAGRegisterBridge(LiteXModule):
             ).Elif(shift, scan.eq(Cat(scan[1:], tdi))))
         self.sync.jtag_update += If(selected, command.eq(scan), toggle.eq(~toggle))
 
-        # `command` stands still from its toggle to the next scan's end, so only the toggle is synchronised.
-        toggle_sys, toggle_before, arrived = Signal(), Signal(), Signal()
-        self.specials += MultiReg(toggle, toggle_sys)
-        self.sync += toggle_before.eq(toggle_sys)
-        self.comb += arrived.eq(toggle_sys != toggle_before)
+        # `command` stands still from its toggle to the next scan's end, so only the toggle is synchronised. The
+        # constraints bound both to one clock of `sys`, so `command` is there before `arrived` is.
+        toggle_meta, toggle_sys = (Signal(reset_less=True, attr={"async_reg", "no_shreg_extract"}) for _ in range(2))
+        toggle_before, arrived = Signal(), Signal()
+        answer_due = Signal()
+        settled = Signal(max=SETTLE + 1)
+        self.sync += [
+            toggle_meta.eq(toggle), toggle_sys.eq(toggle_meta), toggle_before.eq(toggle_sys),
+            If(settled != SETTLE, settled.eq(settled + 1)),
+            answer_due.eq(arrived),
+        ]
+        self.comb += arrived.eq((toggle_sys != toggle_before) & (settled == SETTLE))
         index = command[32:39]
         write = Signal()
         self.comb += write.eq(arrived & command[39])
@@ -96,4 +115,5 @@ class JTAGRegisterBridge(LiteXModule):
         for number, control in enumerate(controls, FIRST_CONTROL):
             self.sync += If(write & (index == number), control.eq(command[:len(control)]))
             values[number] = answer.eq(control)
-        self.sync += Case(index, values)
+        # Taken once, the clock after the scan arrived: it stands still while the next scan captures it.
+        self.sync += If(answer_due, Case(index, values))
