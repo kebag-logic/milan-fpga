@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-25",
-  "base": "fed912d76ba9e2d0d8c0be87df0d6b4336bdcc1c",
+  "date": "2026-12-27",
+  "base": "48b7a1a204a6e6a398e931c7831f3e41df1aea41",
   "compiler": "riscv32-linux-gcc 14.3.0, RV32I, ILP32, -Os",
   "soc_component_revisions": {
     "litex": "a1e1c3652ec2f1346ebaea7663d2867f393ae2c4",
@@ -16,7 +16,7 @@
   "simulator": "Verilator 5.050",
   "network": "disabled; offline dependency resolution",
   "timer": "100 MHz system downcounter, before ARM through successful ATTEST",
-  "product_firmware_sha256": "ac28abbd6be87065c3b464f0d9c59f177acac903a74889d261035faabef95dc3",
+  "product_firmware_sha256": "4ca3bd69534e8542d9e6a06e9ded438d54bfc7609d77e294fa304f40080e49e9",
   "assignment": "https://github.com/kebag-logic/milan-fpga/issues/559#issuecomment-5831090112",
   "python_hash_seed": "0",
   "phase": "CPU rising edges aligned with sys; audio starts at half-period",
@@ -40,9 +40,9 @@
   "harness_sha256": {
     "firmware.py": "772ffdc689f08a3dc59889d87a72ce7559230dff739d4ebe1caf2aca3fc892c8",
     "soc.py": "f1fe0da5de47387b633a03345d4359e5ceaac591d4743cf284d68f4080d05395",
-    "sim_main.cpp": "9638a9cf230ccd6fc61bd06505395782b1a28e9ab794feea1544013a1cc54fc1",
+    "sim_main.cpp": "97834385f69239eb4a9d20fbfbce7f26bc6dece774aa3c9c6d85bba11add8716",
     "recipe.py": "0c00b7865a2d595bb975953d7455494bc6b308266b2633797a0aca429d8bba25",
-    "probe.py": "3d59723dbac96b06a29335bf4e8ffed2a53fc425ef7fa8f14fb8cde94827b911",
+    "probe.py": "61b50ab0b8ea61005150e42c49a114ebdd0ba586e57c03efd7a35dbab8664470",
     "run.py": "4b8d85bd4f4fee4fb755fb0f871e7899f0486d5e88e74a9b549ee954533ce758"
   },
   "measurements": [
@@ -80,7 +80,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24706,
+          "requests": 24707,
           "responses": 26,
           "reads": 1014
         },
@@ -116,7 +116,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24656,
+          "requests": 24655,
           "responses": 26,
           "reads": 998
         },
@@ -128,7 +128,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24667,
+          "requests": 24666,
           "responses": 26,
           "reads": 1014
         },
@@ -140,7 +140,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24686,
+          "requests": 24685,
           "responses": 26,
           "reads": 1014
         },
@@ -164,7 +164,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24655,
+          "requests": 24656,
           "responses": 26,
           "reads": 998
         },
@@ -176,7 +176,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24644,
+          "requests": 24643,
           "responses": 26,
           "reads": 1014
         },
@@ -188,7 +188,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24706,
+          "requests": 24707,
           "responses": 26,
           "reads": 1014
         },
@@ -200,7 +200,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24681,
+          "requests": 24680,
           "responses": 26,
           "reads": 1014
         },
@@ -212,7 +212,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24686,
+          "requests": 24687,
           "responses": 26,
           "reads": 1014
         },
@@ -248,7 +248,7 @@
           "records": 54,
           "mismatches": 0,
           "open": 0,
-          "requests": 24697,
+          "requests": 24698,
           "responses": 26,
           "reads": 1006
         }
@@ -256,9 +256,9 @@
       "clock_role": "contract",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_1x1_tdm8 --cpu-hz 50000000 --captures 16 --traffic on --build-dir \"$SCRATCH/capture-1x1-50-on\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "7bf26b0120be12a2d30b0e4721203ee8836774a82d80aefeeeae30cca1ee6fc2",
-      "bios_sha256": "c7b89b55cd3cd37d4121259d2c9bfb22ac02c846c4b1e86b9ba98c7a767532cd",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
+      "bios_sha256": "8a3dae748d2dc0290ba71127f347945c4cd0ea73db5e0cd911bd12a00d55aa4d",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "f0c8df80342cba03da8390bc1c8838cdb523c8c8496db6355ffd2d061e8dd1d6"
     },
     {
@@ -278,7 +278,7 @@
         {
           "index": 0,
           "ok": 1,
-          "sys_cycles": 391180,
+          "sys_cycles": 391106,
           "raw": 3290,
           "records": 54,
           "mismatches": 0,
@@ -471,9 +471,9 @@
       "clock_role": "contract",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_1x1_tdm8 --cpu-hz 50000000 --captures 16 --traffic off --build-dir \"$SCRATCH/capture-1x1-50-off\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "9cf47c57141e9c8325d69242f0f9bba241517b29e79ae3c6e778cd31de924ae3",
-      "bios_sha256": "aa5e42ff0e427863a59632bded0eaab45e257f0ac07a46641f59533497a7c52f",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
+      "bios_sha256": "69180a945605ba3f29198cc709fb8b50478a135d1f3826dcbc187fd1f34feafd",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "f0c8df80342cba03da8390bc1c8838cdb523c8c8496db6355ffd2d061e8dd1d6"
     },
     {
@@ -484,7 +484,7 @@
       "configured_cpu_hz": 50000000,
       "phase": "aligned rising edges",
       "traffic": "on",
-      "minimum_ms": 14.51936,
+      "minimum_ms": 14.515039999999999,
       "maximum_ms": 14.533199999999999,
       "hold_ms": 50,
       "hold_floor_ms": 49,
@@ -493,17 +493,29 @@
         {
           "index": 0,
           "ok": 1,
-          "sys_cycles": 1452434,
+          "sys_cycles": 1452072,
           "raw": 13850,
           "records": 172,
           "mismatches": 0,
           "open": 0,
-          "requests": 90691,
-          "responses": 96,
-          "reads": 3744
+          "requests": 90668,
+          "responses": 95,
+          "reads": 3729
         },
         {
           "index": 1,
+          "ok": 1,
+          "sys_cycles": 1451504,
+          "raw": 13850,
+          "records": 172,
+          "mismatches": 0,
+          "open": 0,
+          "requests": 90633,
+          "responses": 96,
+          "reads": 3727
+        },
+        {
+          "index": 2,
           "ok": 1,
           "sys_cycles": 1451936,
           "raw": 13850,
@@ -515,28 +527,16 @@
           "reads": 3721
         },
         {
-          "index": 2,
-          "ok": 1,
-          "sys_cycles": 1451994,
-          "raw": 13850,
-          "records": 172,
-          "mismatches": 0,
-          "open": 0,
-          "requests": 90663,
-          "responses": 96,
-          "reads": 3744
-        },
-        {
           "index": 3,
           "ok": 1,
-          "sys_cycles": 1452390,
+          "sys_cycles": 1453298,
           "raw": 13850,
           "records": 172,
           "mismatches": 0,
           "open": 0,
-          "requests": 90687,
+          "requests": 90744,
           "responses": 96,
-          "reads": 3744
+          "reads": 3737
         },
         {
           "index": 4,
@@ -546,7 +546,7 @@
           "records": 172,
           "mismatches": 0,
           "open": 0,
-          "requests": 90691,
+          "requests": 90690,
           "responses": 96,
           "reads": 3744
         },
@@ -582,7 +582,7 @@
           "records": 172,
           "mismatches": 0,
           "open": 0,
-          "requests": 90688,
+          "requests": 90689,
           "responses": 96,
           "reads": 3744
         },
@@ -686,9 +686,9 @@
       "clock_role": "contract",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_8x8 --cpu-hz 50000000 --captures 16 --traffic on --build-dir \"$SCRATCH/capture-8x8-50-on\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "7bf26b0120be12a2d30b0e4721203ee8836774a82d80aefeeeae30cca1ee6fc2",
-      "bios_sha256": "d01507d7775b07051cfe64ad390415f378036b6b07e9d1847c88378345a04a3e",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
+      "bios_sha256": "4e6e6e3320f7217c54b6561ec8945b2b57a2fc9e8908e8068aa9a9a6ca024dc3",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -708,7 +708,7 @@
         {
           "index": 0,
           "ok": 1,
-          "sys_cycles": 1434152,
+          "sys_cycles": 1434644,
           "raw": 13850,
           "records": 172,
           "mismatches": 0,
@@ -901,9 +901,9 @@
       "clock_role": "contract",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_8x8 --cpu-hz 50000000 --captures 16 --traffic off --build-dir \"$SCRATCH/capture-8x8-50-off\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "9cf47c57141e9c8325d69242f0f9bba241517b29e79ae3c6e778cd31de924ae3",
-      "bios_sha256": "fa14efec3d65364b4a6d6b4d20d34bb9c319baa1386d3c303f2664f214be66d8",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
+      "bios_sha256": "e1bc3f39fe5854df830da98e6ef21fb85fc41d8b289d8cb9efb7ee5bc7ce6a84",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -1116,9 +1116,9 @@
       "clock_role": "non-contract comparison",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_8x8 --cpu-hz 100000000 --captures 16 --traffic on --build-dir \"$SCRATCH/capture-8x8-100-on\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "7bf26b0120be12a2d30b0e4721203ee8836774a82d80aefeeeae30cca1ee6fc2",
-      "bios_sha256": "d01507d7775b07051cfe64ad390415f378036b6b07e9d1847c88378345a04a3e",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
+      "bios_sha256": "4e6e6e3320f7217c54b6561ec8945b2b57a2fc9e8908e8068aa9a9a6ca024dc3",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -1331,9 +1331,9 @@
       "clock_role": "non-contract comparison",
       "command": "unshare -Urn \"$PRODUCT_PYTHON\" -B tb/verilator/nvm_capture_cpu/run.py --shape endstation_ax7101_8x8 --cpu-hz 100000000 --captures 16 --traffic off --build-dir \"$SCRATCH/capture-8x8-100-off\"",
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
-      "instrumented_firmware_sha256": "9cf47c57141e9c8325d69242f0f9bba241517b29e79ae3c6e778cd31de924ae3",
-      "bios_sha256": "fa14efec3d65364b4a6d6b4d20d34bb9c319baa1386d3c303f2664f214be66d8",
-      "gptp_ucode_sha256": "9193e248cfb8d4ebc8b7c6803ce505d13d8347c5a319c494145f9f13d66bc237",
+      "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
+      "bios_sha256": "e1bc3f39fe5854df830da98e6ef21fb85fc41d8b289d8cb9efb7ee5bc7ce6a84",
+      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     }
   ],
@@ -1357,13 +1357,13 @@
       "margin": 4.477461918729498
     }
   ],
-  "remeasurement_assignment": "https://github.com/kebag-logic/milan-fpga/pull/1135",
+  "remeasurement_assignment": "https://github.com/kebag-logic/milan-fpga/issues/1210",
   "processor_pins": {
     "protocol-processor": "801ef2283ec793e35a2590fc6593c90313a64041",
-    "gptp-processor": "da2c41465f1672bcb6106d5a673bd1559af3f4b7",
+    "gptp-processor": "20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822",
     "third_party/verilog-axis": "48ff7a7e2ef782cf778d47910cf85835c64b1bce"
   },
-  "tree": "7e9f5e6083e9f2df8f0b319d78f2e7247ecefdd2",
+  "tree": "e2f780d0127b281a0582af65da1ddb56c2fe8377",
   "reproduction_environment": {
     "LITEX_ENV_CC_TRIPLE": "SDK compiler prefix, without -gcc; compiler recorded above",
     "PYTHONHASHSEED": "0",
@@ -1374,6 +1374,6 @@
     "PYTHON": "same interpreter as PRODUCT_PYTHON, used for BIOS post-processing",
     "SCRATCH": "external build directory, outside the repository; one per arm"
   },
-  "provenance": "All six arms measure fed912d7, the #1135 firmware and RTL on dev ddfb24d9: on a 10/100 PHY the PHY init advertises 100BASE-TX full duplex alone, a 10 Mb/s link is published as down, and the link is published only from a resolved speed and duplex that the same poll's capability read allows. The RTL holds each control frame whole in a frame FIFO ahead of its merge and holds each trunk watchdog over its longest legal stretch. nvm_capture() and the census are unchanged, and so is the capture harness. Processor pins 801ef228 (protocol) and da2c4146 (gPTP). 78 of 96 captures repeat the previous receipt's system-cycle counts (2d29d45a). The six arms ran at once on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
+  "provenance": "All six arms measure the firmware of #1210: the firmware sends the RELEASE of a commit that ran out of time only once the flash has answered idle. nvm_capture() and the census are unchanged. The capture harness now flips the frame-end toggle once for each frame, as a MAC does; since #1137 the datapath waits for it, and without it no request was answered. Processor pins 801ef228 (protocol) and 20a12f58 (gPTP). 90 of 96 captures repeat the previous receipt's system-cycle counts (fed912d7), and every maximum is unchanged. The measured tree stood on the base named here; it was a local commit and is not published. It has the firmware and harness of #1210 and the processor pins named here. The merged tree is later in two points that no arm was repeated with: the gPTP pin is 488cca09, and KL_nvm_backend is rewritten with the capture held from ARM to ACK as before. The measured RTL also differs in comments, in the media-clock servo and in the name of the reboot hold's limit, a datapath parameter now, its value unchanged. The two 50 MHz ON arms, 1x1 and 8x8, ran again with the later servo: all 32 captures repeat. The arms ran on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
   "bios_dispatch_patch_sha256": "f1d235638070ca2008dc61cda0baf8fd708afbfd175f26d4a3de3c9e5356555f"
 }

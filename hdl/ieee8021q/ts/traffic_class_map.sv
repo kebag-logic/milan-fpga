@@ -46,7 +46,7 @@ module traffic_class_map #(
   //! the frame
   input  wire        vlan_valid_i,     //! it has a C-tag
   input  wire [2:0]  pcp_i,            //! priority in the tag
-  input  wire        dei_i,            //! drop eligible; does not choose a queue (802.1Q 6.9.4)
+  input  wire        dei_i,            //! drop eligible, from the tag (802.1Q 6.9.1, 6.9.3); it does not choose a queue
   input  wire [MAC_ADDR_BIT_WIDTH-1:0] dmac_i, //! destination address, first octet at the top
   input  wire [15:0] eth_type_i,       //! EtherType behind the tag
 

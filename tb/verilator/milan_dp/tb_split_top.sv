@@ -203,7 +203,7 @@ module tb_split_top
   wire [N-1:0] fw_r_busy, fw_r_done, fw_r_fail, fw_r_blank, fw_r_closed, fw_r_rb;
   wire [N-1:0][2:0] fw_rs_cause;
   wire [N-1:0][1:0] fw_restore_cause;
-  wire [N-1:0] fw_n_backed, fw_n_alarm, fw_n_dirty, fw_n_stale, fw_n_pend, fw_n_img_valid;
+  wire [N-1:0] fw_n_backed, fw_n_alarm, fw_n_dirty, fw_n_stale, fw_n_pend, fw_n_img_valid, fw_n_owed;
   wire [N-1:0][3:0] fw_nvm_verdict;
   wire [N-1:0][S*32-1:0] fw_pt_offset_ns;
   wire [N-1:0][S-1:0] fw_pt_offset_v, fw_fmt_out_v;
@@ -263,7 +263,7 @@ module tb_split_top
     .fw_restore_blank_o(fw_r_blank), .fw_restore_closed_o(fw_r_closed), .fw_restore_rb_o(fw_r_rb),
     .fw_restore_rs_cause_o(fw_rs_cause), .fw_restore_cause_o(fw_restore_cause),
     .fw_nvm_backed_o(fw_n_backed), .fw_nvm_alarm_o(fw_n_alarm), .fw_nvm_dirty_o(fw_n_dirty),
-    .fw_nvm_stale_o(fw_n_stale), .fw_nvm_pend_o(fw_n_pend), .fw_nvm_img_valid_o(fw_n_img_valid),
+    .fw_nvm_stale_o(fw_n_stale), .fw_nvm_pend_o(fw_n_pend), .fw_nvm_img_valid_o(fw_n_img_valid), .fw_nvm_owed_o(fw_n_owed),
     .fw_nvm_verdict_o(fw_nvm_verdict),
     .fw_pt_offset_ns_o(fw_pt_offset_ns), .fw_pt_offset_v_o(fw_pt_offset_v), .fw_fmt_out_o(fw_fmt_out),
     .fw_fmt_out_v_o(fw_fmt_out_v), .fw_fmt_in_o(fw_fmt_in), .fw_fmt_in_v_o(fw_fmt_in_v),
@@ -294,7 +294,8 @@ module tb_split_top
   logic [15:0] d_cur_config, d_clk_src;
   logic [7:0] d_identify;
   logic [S*32-1:0] d_pt_offset_ns;
-  logic [5:0] d_restore, d_nvm;
+  logic [5:0] d_restore;
+  logic [6:0] d_nvm;
   logic [1:0] d_restore_cause;
   logic [3:0] d_nvm_verdict;
   logic d_ctr_req, d_amap_req, d_edit_req, d_gsi_req, d_ctr_wait, d_amap_wait, d_edit_wait, d_gsi_wait;
@@ -328,7 +329,7 @@ module tb_split_top
     .m_fw_fmt_in_v_i(fw_fmt_in_v[0]),
     .m_fw_restore_i({fw_r_rb[0], fw_r_closed[0], fw_r_blank[0], fw_r_fail[0], fw_r_done[0], fw_r_busy[0]}),
     .m_fw_rs_cause_i(fw_rs_cause[0]), .m_fw_restore_cause_i(fw_restore_cause[0]),
-    .m_fw_nvm_i({fw_n_img_valid[0], fw_n_pend[0], fw_n_stale[0], fw_n_dirty[0], fw_n_alarm[0], fw_n_backed[0]}),
+    .m_fw_nvm_i({fw_n_owed[0], fw_n_img_valid[0], fw_n_pend[0], fw_n_stale[0], fw_n_dirty[0], fw_n_alarm[0], fw_n_backed[0]}),
     .m_fw_nvm_verdict_i(fw_nvm_verdict[0]),
     .m_ctr_req_i(ctr_req[0]), .m_ctr_tag_i(ctr_tag[0]), .m_ctr_type_i(ctr_type[0]), .m_ctr_index_i(ctr_index[0]),
     .m_ctr_word_i(ctr_word[0]), .m_ctr_ans_p_o(ctr_ans_p[0]), .m_ctr_ans_tag_o(ctr_ans_tag[0]), .m_ctr_ans_data_o(ctr_ans_data[0]),

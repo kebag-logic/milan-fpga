@@ -3,14 +3,14 @@
 """A record its channel's bucket held (#917): its observation, its attribution and its scenario.
 
 KL_mbx_rx holds a frame that passes and fits and finds its channel's bucket empty: its verdict writes the record past
-RX_HEAD (hold_w, an RXH line where a commit's RXC would be) and the channel's next refill commits it (rel_w[c], an RXR
-line for channel c). The commit is the held frame's own: never a frame ended since, which the filter or the bucket
-refused, nor another channel's. A held record's ingress allowance is one refill period of its channel (mailbox.yaml)
-and T_ingress (FR_NFR.md 3.4.1), so its path is measured from its frame's last byte (an rxh:<channel> start) and its
-commit must come within that allowance. A channel holding a record commits it first, after its hold. A held-record
-commit on a channel holding none, a second hold on a channel holding one, a commit outside the allowance, a commit
-stamped at or before its hold and any other commit on the channel while it holds one (a later frame overtaking it)
-are refused; a held record never committed by the run's end was not served. Other channels commit as they do.
+RX_HEAD (hold_w, an RXH line where a commit's RXC would be) and the channel's next refill commits it (commit_held_w[c],
+an RXR line for channel c). The commit is the held frame's own: never a frame ended since, which the filter or the
+bucket refused, nor another channel's. A held record's ingress allowance is one refill period of its channel
+(mailbox.yaml) and T_ingress (FR_NFR.md 3.4.1), so its path is measured from its frame's last byte (an rxh:<channel>
+start) and its commit must come within that allowance. A channel holding a record commits it first, after its hold. A
+held-record commit on a channel holding none, a second hold on a channel holding one, a commit outside the allowance, a
+commit stamped at or before its hold and any other commit on the channel while it holds one (a later frame overtaking
+it) are refused; a held record never committed by the run's end was not served. Other channels commit as they do.
 """
 from __future__ import annotations
 

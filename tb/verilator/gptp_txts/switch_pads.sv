@@ -63,7 +63,7 @@ module switch_pads (
   always_ff @(posedge eth_tx_clk) if (phy_valid && phy_ready && phy_last) tx_end <= !tx_end;
   KL_reboot_ctrl reboot (
       .clk_i(dp_clk), .rst_n(!dp_rst), .ms_tick_i(1'b0), .reboot_req_i(1'b0),
-      .nvm_backed_i(1'b0), .nvm_dirty_i(1'b0), .nvm_pend_i(1'b0),
+      .nvm_backed_i(1'b0), .nvm_dirty_i(1'b0), .nvm_pend_i(1'b0), .nvm_owed_i(1'b0),
       .mac_tx_beat_i(beat), .mac_tx_frame_i(frame), .mac_txend_tgl_i(tx_end),
       .mac_flush_i((reinit && eth_rst) || discard), .phy_hold_o(), .icap_csib_o(), .icap_i_o());
   assign in_flight = reboot.fly_r;

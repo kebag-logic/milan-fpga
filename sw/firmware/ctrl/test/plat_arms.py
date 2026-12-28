@@ -98,14 +98,14 @@ def split_link_reset() -> int:
     return mac_link_status.word_reset("gmii", fw_link_owner=True)
 
 
-def arm_platboot(tree: Tree, interfaces: int) -> Outcome:
-    """ctrl_plat.c's boot and composition at the shipping shape, one or two interfaces."""
+def arm_platboot(tree: Tree, interfaces: int, config: Path = SHIPPING) -> Outcome:
+    """ctrl_plat.c's boot and composition at one shape, one or two interfaces."""
     from aecp_arms import AECP_SOURCES
     from ctrl_arms import lwsrp_pin
     from srp_arms import LWSRP_SOURCES, prepared
-    out = tree.out / f"platboot-if{interfaces}"
-    variant, inc = prepared(tree, interfaces, out, SHIPPING)
-    inc += [f"-I{variant / d}" for d in ("aecp", "plat")] + generated(tree, SHIPPING, out)
+    out = tree.out / f"platboot-{config.stem}-if{interfaces}"
+    variant, inc = prepared(tree, interfaces, out, config)
+    inc += [f"-I{variant / d}" for d in ("aecp", "plat")] + generated(tree, config, out)
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
     inc += ["-DLWSRP_MILAN=1", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}"]
@@ -116,7 +116,7 @@ def arm_platboot(tree: Tree, interfaces: int) -> Outcome:
                                         "plat/ctrl_plat.c", *CSR_CONSOLE, PHY)]
     firmware += [store / "nvm_klj2.c", store / "nvm_store.c"]
     models = [tree.src / n for n in HOST if n != "host/mbx_plat_host.c"] + [store / "host/nvm_fmodel.c"]
-    label = f"-DPLAT_TEST_SHAPE=\"{SHIPPING.stem} if{interfaces}\""
+    label = f"-DPLAT_TEST_SHAPE=\"{config.stem} if{interfaces}\""
     link_reset = f"-DPLAT_TEST_LINK_RESET={split_link_reset()}u"
     # The variant's include path alone, so its two-interface contract is the one every unit sees
     # (srp_arms.prepared); the harness's build and grade, as aecp_arms.core_arm uses them.
@@ -131,7 +131,12 @@ def arm_platboot(tree: Tree, interfaces: int) -> Outcome:
                                         HERE / "test_plat_phy.cpp"], out / "tests")
     except fw_gtest.BuildError as exc:
         raise Refusal(str(exc)) from exc
-    return execute("platboot", link(tree, f"test_plat_boot_if{interfaces}", objs))
+    return execute("platboot", link(tree, f"test_plat_boot_{config.stem}_if{interfaces}", objs))
+
+
+def arm_platboot8(tree: Tree) -> Outcome:
+    """The same at the shape with the largest saved-state container, whose saves take longest (#1210)."""
+    return arm_platboot(tree, 1, ROOT / "configs/endstation_ax7101_8x8.yaml")
 
 
 #: The sink-format arm's shapes (#946), each with the AAF Stream Inputs above 0 it holds: 8x8/1if, whose inputs 1
@@ -437,8 +442,8 @@ def window_checks(tree: Tree, fixture: list[str], out: Path) -> list[tuple[str, 
 
 def all_arms(tree: Tree, require_rv32: bool) -> list[Outcome]:
     """Every platform arm, as the suites run them."""
-    return [arm_plat(tree), arm_platboot(tree, 1), arm_platboot(tree, 2), arm_platrv32(tree, require_rv32),
-            arm_plattrace(tree), arm_platmap(tree)]
+    return [arm_plat(tree), arm_platboot(tree, 1), arm_platboot(tree, 2), arm_platboot8(tree),
+            arm_platrv32(tree, require_rv32), arm_plattrace(tree), arm_platmap(tree)]
 
 
 def coverage_arms(tree: Tree) -> list[Outcome]:
