@@ -301,6 +301,7 @@ UNREAD = {
         "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/wire_rows.py",
         "ctrl_service_hooks/coverage_selftest.py", "ctrl_service_hooks/groups_selftest.py",
         "ctrl_service_hooks/hooks_build.py", "ctrl_service_hooks/hooks_selftest.py", "ctrl_split_boot/plat_ledger.py",
+        "ctrl_wire_timing/wire_selftest.py",
         "nvm_capture_cpu/firmware.py", "nvm_capture_cpu/soc.py", "nvm_split_target/target_selftest.py",
     ),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
