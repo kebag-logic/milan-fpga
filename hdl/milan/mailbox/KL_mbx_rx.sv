@@ -177,7 +177,7 @@ module KL_mbx_rx
   logic                       copy_busy_r;       //! the copier is copying entry copy_entry_r
   logic [ENTRY_IDX_W_C-1:0]   copy_entry_r;      //! the entry the copier copies, or looks at for an owed copy
   logic [2:0]                 copy_byte_r;       //! the copier's next step
-  logic [BOUND_PER_IF_C-1:0]  entry_match_r;     //! entry e of the frame's interface equals every identity byte taken
+  logic [BOUND_PER_IF_C-1:0]  entry_match_r;     //! the interface's entry e: live since identity byte 0, equal so far
 
   // what the host addresses
   logic [ENTRY_IDX_W_C-1:0] host_entry_w;      //! its entry
@@ -196,7 +196,7 @@ module KL_mbx_rx
   assign identity_idx_w   = 3'(frame_bytes_r - 11'(BOUND_OFFSET_C));
   assign identity_taken_w = byte_taken_w && (32'(frame_bytes_r) - BOUND_OFFSET_C < 32'd8);
 
-  // The host's read is answered one cycle after its request (#870).
+  // A read gives KL_mbx the word one cycle after the request (#870). The host has it with the ACK, one cycle later.
   logic                     host_read_r;        //! the host read a table register last cycle: the memory's port is its
   logic [ENTRY_IDX_W_C-1:0] host_read_entry_r;  //! that register's entry
   logic                     host_read_hi_r;     //! it is BOUND_EID_HI
@@ -417,8 +417,8 @@ module KL_mbx_rx
   assign drain_slot_w = write_head_r[channel_r] + 16'd2 + 16'(q_word_idx_r[q_rd_r]);
 
   // ---- the ring's write port, registered (#870) ----
-  // Only the enable depends on the free space and the length. The address and the word change also when nothing is
-  // written: that keeps the long path away from their registers.
+  // Only the enable depends on drain_fits_w. The address and the word change also when nothing is written: that keeps
+  // the long path away from their registers.
   logic                     ring_we_w;    //! a ring word is written next cycle
   logic [MBX_RING_AW_C-1:0] ring_addr_w;  //! its index inside the ring
   logic [31:0]              ring_data_w;  //! the word
