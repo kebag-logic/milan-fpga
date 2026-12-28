@@ -237,7 +237,8 @@ module KL_mbx_cdc
     else if (pub_send_r) pub_send_r <= ~pub_rcv_w;
     else pub_send_r <= 1'b1;
   end : pub_loop
-  cdc_handshake #(.WIDTH($bits(mbx_pub_t))) u_pub (
+  localparam int PUB_W_C = $bits(mbx_pub_t);   //! the bits of one snapshot
+  cdc_handshake #(.WIDTH(PUB_W_C)) u_pub (
     .src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_in(pub_src_w), .src_send(pub_send_r), .src_rcv(pub_rcv_w),
     // dest_req is unread: the datapath reads dest_out as a level
     .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(pub_dst_w), .dest_req());
@@ -439,7 +440,8 @@ module KL_mbx_cdc
     end
   end : ev_gather
   assign ev_src_w = '{bits: ev_hold_r, gm_id: ev_gm_r, gptp_domain: ev_dom_r};
-  cdc_handshake #(.WIDTH($bits(ev_xfer_t))) u_ev (
+  localparam int EV_W_C = $bits(ev_xfer_t);   //! the bits of one event transfer
+  cdc_handshake #(.WIDTH(EV_W_C)) u_ev (
     .src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_in(ev_src_w), .src_send(ev_send_r), .src_rcv(ev_rcv_w),
     .dest_clk(sys_clk_i), .dest_rst_n(sys_rst_n), .dest_out(ev_dst_w), .dest_req(ev_req_w));
 
