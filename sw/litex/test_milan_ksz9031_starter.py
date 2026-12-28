@@ -33,15 +33,13 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from migen import Module, Signal
 
 import milan_ksz9031_starter
-from bench_verdicts import caught, run_harness
+from bench_verdicts import bench_main, caught, replaced, simulate
 from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
@@ -55,12 +53,12 @@ module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; a
 #: The board's side of the pins: the pull-up and the PHY's driver.
 WRAPPER = """
 module bench (input boot_clk, input clk125, input phy_drives, input phy_bit, output mdc, output line, output oe,
-  output running, output [3:0] starts);
+  output running);
   wire mdio;
   assign mdio = phy_drives ? phy_bit : oe ? 1'bz : 1'b1;
   assign line = oe ? own : phy_drives ? phy_bit : 1'b1;
   wire own;
-  dut u (.boot_clk, .clk125, .oe, .own, .running, .starts, .eth_mdio1_mdc(mdc), .eth_mdio1_mdio(mdio));
+  dut u (.boot_clk, .clk125, .oe, .own, .running, .eth_mdio1_mdc(mdc), .eth_mdio1_mdio(mdio));
 endmodule
 """
 
@@ -75,7 +73,7 @@ static bool verdict(const char *name, bool ok) { printf("%s %s\n", name, ok ? "P
 struct Phy {                                 // management slave, sampled at the rising edge of MDC
   std::map<int, int> reg, mmd;
   bool reset = true, reading = false, for_me = false, advert_new = false, negotiated = false;
-  int ones = 0, bit = -1, writes = 0, asked = 0;
+  int ones = 0, bit = -1, writes = 0, asked = 0, negotiations = 0;
   int skew_at_reset = 0x3def;                // MMD register 2.8 as the board's PHYs have it
   std::map<int, int> left;                   // pad skews that differ from the reset values
   bool mmd_silent = false, skew_stuck = false;
@@ -97,7 +95,7 @@ struct Phy {                                 // management slave, sampled at the
     if (r == 14 && reg[13] >> 14 == 1) { if (mmd_at() != 0x20008 || !skew_stuck) mmd[mmd_at()] = v; return; }
     if (r == 14) { reg[15 + 32] = v; return; }
     if (r == 4 || r == 9) advert_new = true;
-    if (r == 0 && (v & 0x1200) == 0x1200) { negotiated = true; advert_new = false; }
+    if (r == 0 && (v & 0x1200) == 0x1200) { negotiated = true; advert_new = false; negotiations++; }
     reg[r] = v;
   }
   void rise(bool line) {
@@ -168,7 +166,7 @@ static void bring_up(int period, bool (&held)[4]) {
     if (resets_left && running_since > 0 && ns == running_since + 20000) {
       const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x20008] == 0x3d8f && phy.mmd[0x7003c] == 0
                        && phy.reg[4] == 1 && phy.reg[9] == 0x200 && phy.negotiated && !phy.advert_new;
-      k2 = set && t.starts == 1;
+      k2 = set && phy.negotiations == 1;
       phy.reset = true; phy.drives = false; stopped = ns; resets_left--;
     }
     if (stopped > 0 && ns == stopped + 50000) { phy.power_up(); phy.reset = false; }
@@ -177,7 +175,7 @@ static void bring_up(int period, bool (&held)[4]) {
     if (t.running && running_since < 0) running_since = ns;
     if (stopped > 0 && fell < 0 && !t.running) { fell = ns; k3 = fell - stopped <= 1000; }
     if (fell > 0 && t.running) {
-      k3 &= phy.clock_on() && t.starts == 2 && phy.negotiated && phy.reg[4] == 1;
+      k3 &= phy.clock_on() && phy.negotiations == 2 && phy.negotiated && phy.reg[4] == 1;
       break;
     }
     if (ns == limit - 1) k3 = false;
@@ -223,15 +221,14 @@ class Bench(Module):
         self.oe = Signal()
         self.own = Signal()
         self.running = Signal()
-        self.starts = Signal(4)
         self.submodules.starter = starter = QuickStarter(
             platform.request("eth_mdio", 1), self.clk125, self.boot_clk, PHY_ADDRESS)
-        self.comb += [self.running.eq(starter.running), self.starts.eq(starter.starts),
-                      self.oe.eq(starter.frames.mdio_oe), self.own.eq(starter.frames.mdio_o)]
+        self.comb += [self.running.eq(starter.running), self.oe.eq(starter.frames.mdio_oe),
+                      self.own.eq(starter.frames.mdio_o)]
 
     def ios(self) -> set[Signal]:
         """The plain signals, for the generated module's port list."""
-        return {self.boot_clk, self.clk125, self.oe, self.own, self.running, self.starts}
+        return {self.boot_clk, self.clk125, self.oe, self.own, self.running}
 
 
 def generate() -> str:
@@ -242,25 +239,11 @@ def generate() -> str:
     return str(platform.get_verilog(bench, ios=bench.ios() | pads, name="dut"))
 
 
-def simulate(verilog: str, harness: str, work: Path) -> dict[str, bool]:
-    """Run the harness; the verdict of each check."""
-    work.mkdir(parents=True, exist_ok=True)
-    harness = harness.replace("ADDRESS", str(PHY_ADDRESS))
-    for name, text in (("dut.v", verilog), ("cells.v", CELLS), ("bench.v", WRAPPER), ("main.cpp", harness)):
-        (work / name).write_text(text, encoding="utf-8")
-    build = subprocess.run(["verilator", "--cc", "--exe", "--build", "--no-timing", "-Wno-fatal", "-O3", "-j", "4",
-                            "--top-module", "bench", "bench.v", "dut.v", "cells.v", "main.cpp"],
-                           cwd=work, capture_output=True, text=True, check=False)
-    if build.returncode:
-        raise RuntimeError(f"verilator refused the starter:\n{build.stdout}{build.stderr}")
-    return run_harness(work / "obj_dir/Vbench", CHECKS)[0]
-
-
-def replaced(text: str, old: str, new: str) -> str:
-    """`text` with every `old` as `new`; a plant that matches nothing is an error."""
-    if old not in text:
-        raise RuntimeError(f"nothing to plant: {old!r}")
-    return text.replace(old, new)
+def check(verilog: str, harness: str, work: Path) -> dict[str, bool]:
+    """Run the harness on the starter's Verilog: the verdict of each check."""
+    sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS,
+               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS))}
+    return simulate(work, sources, CHECKS)[0]
 
 
 def self_test(work: Path) -> bool:
@@ -297,7 +280,7 @@ def self_test(work: Path) -> bool:
         verilog = generate_with(change) if change else good
         if bypass:
             verilog = replaced(verilog, bypass, "expected = 1'd1;")
-        ok &= caught(what, simulate(verilog, harness, work / str(index)), expected)
+        ok &= caught(what, check(verilog, harness, work / str(index)), expected)
     return ok
 
 
@@ -314,18 +297,5 @@ def generate_with(change: dict[str, object]) -> str:
             setattr(owners[name], name, value)
 
 
-def main() -> int:
-    """Run the checks, or the planted defects."""
-    with tempfile.TemporaryDirectory(prefix="ksz9031_starter_") as name:
-        if "--self-test" in sys.argv[1:]:
-            return 0 if self_test(Path(name)) else 1
-        verdicts = simulate(generate(), HARNESS, Path(name))
-    for check, held in verdicts.items():
-        print(f"[{'PASS' if held else 'FAIL'}] {check}")
-    passed = all(verdicts.values())
-    print(f"RESULT: {'PASS' if passed else 'FAIL'}")
-    return 0 if passed else 1
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(bench_main(lambda work: check(generate(), HARNESS, work), self_test))

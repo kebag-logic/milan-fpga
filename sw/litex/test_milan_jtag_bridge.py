@@ -15,6 +15,8 @@ an AXI4-Lite slave: a memory whose five channels each wait a random time.
   J6  a system reset between two scans starts no access, whatever the toggle's level and also when the clock had
       stopped, and the next access works
   J7  an answer is the state just after its own scan, and stands still until the next scan has taken it
+  J8  a scan that was not taken never shows as an answer: while the clock of `sys` stands still each scan brings the
+      old answer under the old index, and after a reset the first one brings index 0 with the word 0
 
 --self-test plants a defect for each check and expects exactly the named checks to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -22,18 +24,16 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from migen import Module, Signal
 from migen.fhdl.verilog import convert
 
-from bench_verdicts import caught, run_harness
+from bench_verdicts import bench_main, caught, replaced, simulate
 from milan_jtag_bridge import JTAGRegisterBridge
 
-CHECKS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7")
+CHECKS = ("J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8")
 
 #: The JTAG primitive's pins are the bench's ports, by name.
 CELLS = """
@@ -87,7 +87,9 @@ struct Bench {
       t.r_data = mem.count(ar) ? mem[ar] : ~uint32_t(ar); t.r_resp = ar == bad_address ? 2 : 0; t.r_valid = 1; ar = -1;
     }
   }
+  bool frozen = false;                       // the clock of sys stands still
   void sys(int cycles) {
+    if (frozen) return;
     while (cycles--) { slave(); t.sys_clk = 1; t.eval(); answer(); t.eval(); t.sys_clk = 0; t.eval(); }
   }
   void tck() { t.tck = 1; t.eval(); sys(2); t.tck = 0; t.eval(); sys(3); }
@@ -97,16 +99,17 @@ struct Bench {
     for (int i = 0; i < 40; i++) { in |= uint64_t(t.tdo) << i; t.tdi = out >> i & 1; t.eval(); tck(); }
     t.shift = 0; t.update = 1; t.eval(); sys(2); t.update = 0; t.eval(); sys(40);
     if (last >= 0) echo &= int(in >> 32) == last;
-    last = out >> 32; toggle = !toggle;
+    last = frozen ? -1 : int(out >> 32); toggle = !toggle;
     return in;
   }
   bool echo = true, toggle = false;          // J1; the level of the bridge's toggle
-  int last = -1;                             // the upper eight bits of the scan before
+  int last = -1;                             // the upper eight bits of the scan before; -1 when J8 judges the next one
   uint32_t get(int index) {
     scan(index); return scan(index);
   }
   void reset(int clocks) {                   // with the clock standing still before it when `clocks` is short
     t.sys_rst = 1; aw = w = ar = -1; t.b_valid = t.r_valid = 0; sys(clocks); t.sys_rst = 0; t.eval();
+    last = -1;
   }
   void put(int index, uint32_t v) { scan(index, v, true); }
   uint32_t load(uint32_t a) { put(1, a); return get(2); }
@@ -132,14 +135,15 @@ int main() {
   b.dead = false; b.sys(100);
   j5 &= (b.get(3) & 1) == 0 && (b.get(3) >> 16) == before + 1;
   b.sys(100);
-  bool j6 = true;
+  bool j6 = true, j8 = true;
   for (bool level : {false, true})           // each reset with the toggle at each level
     for (int clocks : {1, 2, 10}) {
       if (b.toggle != level) b.scan(0);      // the two scans of the write keep it there
       b.store(0x90000000, 0x11223344);       // the last command is a write, the one a reset could repeat
       const int before = b.writes; const auto kept = b.mem;
       b.reset(clocks); b.sys(40);
-      b.scan(0); j6 &= b.writes == before && b.mem == kept && (b.get(3) >> 16) == 0;
+      j8 &= b.scan(0) == 0;
+      j6 &= b.writes == before && b.mem == kept && (b.get(3) >> 16) == 0;
       b.store(0x90000004, clocks); j6 &= b.load(0x90000004) == uint32_t(clocks) && b.writes == before + 1;
     }
   before = b.get(3) >> 16;
@@ -147,9 +151,15 @@ int main() {
   b.dead = false; b.sys(100);                                              // the access ends before the answer is taken
   const uint32_t then = b.scan(3), now = b.scan(0);
   const bool j7 = (then & 1) == 1 && (then >> 16) == before && (now & 1) == 0 && (now >> 16) == before + 1;
+  b.scan(3); const uint64_t status = b.scan(3);                            // a good status, then the clock stops
+  b.last = -1; b.frozen = true;
+  for (int i = 0; i < 3; i++) j8 &= b.scan(2) == status;
+  b.frozen = false; b.sys(20);
+  j8 &= b.get(0) == 0x4D4A5442;                                            // it runs again
   bool ok = verdict("J1", j1 && b.echo);
   ok &= verdict("J2", j2); ok &= verdict("J3", j3); ok &= verdict("J4", j4); ok &= verdict("J5", j5);
   ok &= verdict("J6", j6); ok &= verdict("J7", j7);
+  ok &= verdict("J8", j8);
   return !ok;
 }
 """
@@ -178,62 +188,38 @@ def generate() -> str:
     return str(convert(bench, ios=bench.ports, name="dut"))
 
 
-def simulate(verilog: str, work: Path) -> dict[str, bool]:
-    """Run the harness; the verdict of each check."""
-    work.mkdir(parents=True, exist_ok=True)
-    for name, text in (("dut.v", verilog), ("cells.v", CELLS), ("bench.sv", WRAPPER), ("main.cpp", HARNESS)):
-        (work / name).write_text(text, encoding="utf-8")
-    build = subprocess.run(["verilator", "--cc", "--exe", "--build", "--no-timing", "-Wno-fatal", "-j", "4",
-                            "--top-module", "bench", "bench.sv", "dut.v", "cells.v", "main.cpp"],
-                           cwd=work, capture_output=True, text=True, check=False)
-    if build.returncode:
-        raise RuntimeError(f"verilator refused the bridge:\n{build.stdout}{build.stderr}")
-    return run_harness(work / "obj_dir/Vbench", CHECKS)[0]
-
-
-def replaced(text: str, old: str, new: str) -> str:
-    """`text` with every `old` as `new`; a plant that matches nothing is an error."""
-    if old not in text:
-        raise RuntimeError(f"nothing to plant: {old!r}")
-    return text.replace(old, new)
+def check(verilog: str, work: Path) -> dict[str, bool]:
+    """Run the harness on the bridge's Verilog: the verdict of each check."""
+    sources = {"bench.sv": WRAPPER, "dut.v": verilog, "cells.v": CELLS, "main.cpp": HARNESS}
+    return simulate(work, sources, CHECKS)[0]
 
 
 def self_test(work: Path) -> bool:
     """Plant one defect per check in the generated Verilog; each must fail the checks named with it and no other.
 
-    J6 reads a word back through the window, so what breaks J2 breaks it too.
+    J6 reads a word back through the window, so what breaks J2 breaks it too. After a reset the last command is still
+    there: what takes it again, or answers it, breaks J8 too.
     """
     good = generate()
     prefix = "jtagregisterbridge_"
     word = f"{prefix}word <= {prefix}r_payload_data"
     plants = (
-        ({"J1"}, "the answer without its index", f"{{{prefix}command[39:32], {prefix}answer}}",
+        ({"J1"}, "the answer without its index", f"{{{prefix}answered, {prefix}answer}}",
          f"{{8'd0, {prefix}answer}}"),
+        ({"J8"}, "an old answer under the index of a scan that was not taken", f"{{{prefix}answered, {prefix}answer}}",
+         f"{{{prefix}command[39:32], {prefix}answer}}"),
         ({"J2", "J6"}, "a wrong bit in each word read", word, f"{word} ^ 32'd256"),
         ({"J3"}, "the control register stuck", "control <= ", "control <= 0 & "),
         ({"J4"}, "the response dropped", f"{prefix}response <= {prefix}r_payload_resp", f"{prefix}response <= 0"),
         ({"J5"}, "a second access let in", f"({prefix}write & (~{prefix}busy))", f"({prefix}write)"),
-        ({"J6"}, "a scan accepted at once after a reset", f"({prefix}settled == 3'd4)", "(1'd1)"),
-        ({"J7"}, "an answer that follows the bridge's state", f"if ({prefix}answer_due)", "if (1'd1)"),
+        ({"J6", "J8"}, "a scan accepted at once after a reset", f"({prefix}settled == 3'd4)", "(1'd1)"),
+        ({"J7", "J8"}, "an answer that follows the bridge's state", f"if ({prefix}answer_due)", "if (1'd1)"),
     )
     ok = True
     for number, (expected, what, old, new) in enumerate(plants):
-        ok &= caught(what, simulate(replaced(good, old, new), work / str(number)), expected)
+        ok &= caught(what, check(replaced(good, old, new), work / str(number)), expected)
     return ok
 
 
-def main() -> int:
-    """Run the checks, or the planted defects."""
-    with tempfile.TemporaryDirectory(prefix="jtag_bridge_") as name:
-        if "--self-test" in sys.argv[1:]:
-            return 0 if self_test(Path(name)) else 1
-        verdicts = simulate(generate(), Path(name))
-    for check, held in verdicts.items():
-        print(f"[{'PASS' if held else 'FAIL'}] {check}")
-    passed = all(verdicts.values())
-    print(f"RESULT: {'PASS' if passed else 'FAIL'}")
-    return 0 if passed else 1
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(bench_main(lambda work: check(generate(), work), self_test))

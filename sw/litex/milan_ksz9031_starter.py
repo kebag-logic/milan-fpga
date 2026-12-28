@@ -120,7 +120,7 @@ class _ManagementFrames(LiteXModule):
 
 
 class KSZ9031Starter(LiteXModule):
-    """`running` is 1 while `clk125` toggles. `starts` counts the passes of the sequence, up to 15.
+    """`running` is 1 while `clk125` toggles.
 
     `boot_clk` clocks the block; the constants below count its cycles.
     """
@@ -139,7 +139,6 @@ class KSZ9031Starter(LiteXModule):
 
     def __init__(self, pads: Any, clk125: Signal, boot_clk: Signal, phy_address: int) -> None:
         self.running = Signal()
-        self.starts = Signal(4)
         self.cd_boot = ClockDomain(reset_less=True)
         self.cd_seen = ClockDomain(reset_less=True)
         self.comb += [self.cd_boot.clk.eq(boot_clk), self.cd_seen.clk.eq(clk125)]
@@ -202,7 +201,6 @@ class KSZ9031Starter(LiteXModule):
                 If(~expected,
                     NextState("WAIT")
                 ).Elif(step == len(steps) - 1,
-                    If(self.starts != 15, NextValue(self.starts, self.starts + 1)),
                     NextState("CHECK")
                 ).Else(NextValue(step, step + 1), NextState("SEND"))))
         fsm.act("CHECK",

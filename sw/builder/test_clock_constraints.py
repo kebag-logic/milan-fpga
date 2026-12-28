@@ -284,8 +284,8 @@ puts {servo reset synchronizer cut and refusal controls PASS}
     print(result.stdout.strip())
 
 
-def test_timing_coverage() -> None:
-    """Each crossing of the bridge has its bound, and the coverage line repeats the counts of check_timing."""
+def test_routed_timing() -> None:
+    """The bridge's crossings have bounds, a missed setup or hold time ends the build, the coverage line counts."""
     script = STUB + "\nsource {" + str(ROOT / "sw/litex/clock_constraints.tcl") + "}\n" + r'''
 rename get_cells stub_cells
 set scan_ports {BSCANE2}
@@ -294,14 +294,16 @@ proc get_cells {args} {
     return [stub_cells {*}$args]
 }
 set period 10.000
-proc get_property {name object} {return $::period}
+array set slack {max 0.041 min 0}
+proc get_timing_paths {args} {return [lindex $args end]}
+proc get_property {name object} {if {$name eq "SLACK"} {return $::slack($object)}; return $::period}
 proc create_clock {args} {
     lappend ::emitted [linsert $args 0 create_clock]
     set ::net_clock([lindex $args 1]) [lindex $args 1]
 }
 kl_jtag_bridge_constraints system
 foreach {from to bound} {
-    jtag_update sys 10.000   sys jtag_tck 10.000   jtag_tck jtag_update 25.0   jtag_update jtag_tck 25.0
+    jtag_update sys 10.000   sys jtag_tck 10.000   jtag_tck jtag_update 25.0
 } {
     set wanted [list set_max_delay $bound -datapath_only -from $from -to $to]
     require {[lsearch -exact $emitted $wanted] >= 0} "$from to $to"
@@ -321,21 +323,27 @@ set clean {
  There are 0 input ports with no input delay specified.
  There is 1 input port with no input delay but user has a false path constraint. (MEDIUM)
  There are 0 ports with no output delay specified.}
-set report $clean; kl_check_timing_coverage
+set report $clean; kl_check_timing
 require {$printed eq "TIMING COVERAGE: no_clock=0 unconstrained=0 inputs=0 outputs=0"} $printed
 set report [string map {"no_clock (0)" "no_clock (81)" "endpoints (0)" "endpoints (162)"
     "are 0 input ports" "is 1 input port" "are 0 ports" "are 2 ports"} $clean]
-kl_check_timing_coverage
+kl_check_timing
 require {$printed eq "TIMING COVERAGE: no_clock=81 unconstrained=162 inputs=1 outputs=2"} $printed
 set report {}
-require {[catch kl_check_timing_coverage]} "a report without counts accepted"
-plain_puts {bridge bounds and coverage line PASS}
+require {[catch kl_check_timing]} "a report without counts accepted"
+set report $clean
+foreach {type refused} {max -0.001 min -0.001 max {} min {}} {
+    set good $slack($type); set slack($type) $refused
+    require {[catch kl_check_timing]} "a worst $type slack of '$refused' accepted"
+    set slack($type) $good
+}
+plain_puts {bridge bounds, slack and coverage line PASS}
 '''
     result = subprocess.run(["tclsh"], input=script, text=True, capture_output=True, timeout=30, check=False)
     # tclsh on stdin can continue after an error and exit zero.
     assert not result.returncode and not result.stderr, result.stdout + result.stderr
-    assert result.stdout.splitlines()[-1] == "bridge bounds and coverage line PASS", result.stdout
-    print("[constraints] JTAG bridge bounds and timing coverage line PASS")
+    assert result.stdout.splitlines()[-1] == "bridge bounds, slack and coverage line PASS", result.stdout
+    print("[constraints] JTAG bridge bounds, slack and timing coverage line PASS")
 
 
 def test_coverage_gate() -> None:
@@ -471,7 +479,7 @@ if __name__ == "__main__":
     test_generated_constraints()
     test_scoped_exceptions()
     test_servo_reset_sync()
-    test_timing_coverage()
+    test_routed_timing()
     test_coverage_gate()
     test_log_gate()
     from test_shipping_clock_constraints import test_shipping_constraints

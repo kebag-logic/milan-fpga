@@ -119,9 +119,10 @@ proc kl_boot_clock_constraints {boot_net clock_pad} {
 # scan over. TCK is declared at 20 MHz, the most the bridge allows. Both clocks have no phase to the design's.
 #   command and toggle, to the bridge's clock: within one of its periods. The toggle then passes two registers before
 #   the command is used, so the command is there first.
-#   answer, to the scan register: within one period of the bridge's clock. UPDATE rises 2.5 TCK periods, 125 ns, before
-#   the next capture. The answer is ready six periods of the bridge's clock after UPDATE, 60 ns at 100 MHz.
-#   scan to command, and the command's index to the next scan: half a TCK period; the protocol leaves 1.5 and 2.5.
+#   answer and its index, to the scan register: within one period of the bridge's clock. UPDATE rises 2.5 TCK periods,
+#   125 ns, before the next capture. The answer is ready six periods of the bridge's clock after UPDATE, 60 ns at
+#   100 MHz.
+#   scan to command: half a TCK period; the protocol leaves 1.5.
 proc kl_jtag_bridge_constraints {bridge_net} {
     set cell [get_cells -hierarchical -filter {REF_NAME == BSCANE2}]
     if {[llength $cell] != 1} {error "CONSTRAINTS: expected one BSCANE2, got $cell"}
@@ -134,7 +135,6 @@ proc kl_jtag_bridge_constraints {bridge_net} {
     set_max_delay $period -datapath_only -from [get_clocks jtag_update] -to $bridge
     set_max_delay $period -datapath_only -from $bridge -to [get_clocks jtag_tck]
     set_max_delay [expr {$tck / 2}] -datapath_only -from [get_clocks jtag_tck] -to [get_clocks jtag_update]
-    set_max_delay [expr {$tck / 2}] -datapath_only -from [get_clocks jtag_update] -to [get_clocks jtag_tck]
     puts "CONSTRAINTS: JTAG bridge=$bridge bound=$period tck=$tck"
 }
 
@@ -147,9 +147,15 @@ proc kl_management_pin_constraints {index} {
     puts "CONSTRAINTS: management pins without timing: $pins"
 }
 
-# On the routed design: every register has a clock, every endpoint a bound, every pin a delay or an exception.
-# check_implementation_log refuses a build whose log lacks this line or has another count in it.
-proc kl_check_timing_coverage {} {
+# On the routed design, before the bitstream: no path misses its setup or hold time. An error here ends the build.
+# Then the coverage: every register has a clock, every endpoint a bound, every pin a delay or an exception.
+# check_implementation_log refuses a build whose log lacks that line or has another count in it.
+proc kl_check_timing {} {
+    foreach {name type} {setup max hold min} {
+        set slack [get_property SLACK [get_timing_paths -delay_type $type]]
+        if {![string is double -strict $slack] || $slack < 0} {error "TIMING: worst $name slack: '$slack' ns"}
+        puts "TIMING: worst $name slack $slack ns"
+    }
     set report [check_timing -return_string -override_defaults \
         {no_clock unconstrained_internal_endpoints no_input_delay no_output_delay}]
     set counts {}

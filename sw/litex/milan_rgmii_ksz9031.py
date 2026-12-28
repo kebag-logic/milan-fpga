@@ -84,8 +84,9 @@ class MilanRGMIIClocks(LiteXModule):
 class MilanRGMIITX(LiteXModule):
     """The six transmit pads, all clocked by `eth_tx_io`: `sink` takes an octet at each `eth_tx` edge.
 
-    The data pins have plain flip-flops in the pads and only the clock pin a double-rate cell. With double-rate
-    cells on the data the timing analysis would see data change at the falling edge too, where the clock pin moves.
+    The data pins have plain flip-flops and only the clock pin a double-rate cell. With double-rate cells on the data
+    the timing analysis would see data change at the falling edge too, where the clock pin moves. The design packs the
+    flip-flops into the pads: MilanMAC sets `IOB TRUE` on these ports.
     """
 
     def __init__(self, clock_pad: Signal, pads: Any) -> None:
@@ -113,9 +114,8 @@ class MilanRGMIITX(LiteXModule):
         pins = [(pads.tx_ctl, control)] + [(pads.tx_data[bit], nibble[bit]) for bit in range(4)]
         for pad, value in pins:
             held = Signal()
-            flop = Instance("FDRE", i_C=ClockSignal("eth_tx_io"), i_CE=1, i_R=0, i_D=value, o_Q=held)
-            flop.attr.add(("IOB", "TRUE"))
-            self.specials += [flop, Instance("OBUF", i_I=held, o_O=pad)]
+            self.specials += [Instance("FDRE", i_C=ClockSignal("eth_tx_io"), i_CE=1, i_R=0, i_D=value, o_Q=held),
+                              Instance("OBUF", i_I=held, o_O=pad)]
 
         # The first half of each pad cycle is D1, the second D2: low, high for the low nibble, high, low for the high.
         clock_out = Signal()

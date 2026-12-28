@@ -22,10 +22,10 @@ from litex.soc.integration.soc import SoCRegion
 from litex.soc.integration.soc_core import SoCMini
 from litex.soc.interconnect import axi
 
-from clock_constraints import (add_coverage_check, add_jtag_bridge_constraints, add_rgmii_constraints,
-                               add_servo_reset_constraints, check_implementation_log)
+from clock_constraints import (add_jtag_bridge_constraints, add_rgmii_constraints, add_servo_reset_constraints,
+                               add_timing_check, check_implementation_log)
 from milan_jtag_bridge import JTAGRegisterBridge
-from milan_soc import _CRG, _MAC_DATA_WIDTH, MILAN_CSR_BASE, MILAN_CSR_SIZE, MilanMAC, MilanNIC
+from milan_soc import _CRG, _MAC_DATA_WIDTH, MILAN_CSR_BASE, MILAN_CSR_SIZE, MilanMAC, MilanNIC, add_iob_pack_check
 from milan_zynq_clock import SOURCES
 from platforms.zynq7020_test_board import RX_TAP, Platform
 
@@ -42,7 +42,7 @@ class MilanJTAGImage(SoCMini):
         self.crg = _CRG(platform, SYS_HZ, with_eth=True, milan_clk_freq=MILAN_HZ, board="zynq7020_test_board",
                         eth_phy_index=port, clock_source=clock_source)
         SoCMini.__init__(self, platform, SYS_HZ, bus_standard="axi-lite",
-                         ident="Milan datapath over JTAG without a processor")
+                         ident="Milan datapath over JTAG without a processor", ident_version=True)
 
         # The clock source index a control processor would set (F_CLOCK.SOURCE_INDEX); it moves only between tests.
         clock_index = Signal(16)
@@ -55,7 +55,8 @@ class MilanJTAGImage(SoCMini):
         add_rgmii_constraints(platform, self.crg, port)
         add_servo_reset_constraints(platform, self.crg)
         add_jtag_bridge_constraints(platform, self.crg.eth_bounded_clocks[0])   # `sys`
-        add_coverage_check(platform, port)
+        add_iob_pack_check(platform)
+        add_timing_check(platform, port)
 
         registers = axi.AXILiteInterface(data_width=32, address_width=32)
         self.bus.add_slave("milan_csr", registers, SoCRegion(origin=MILAN_CSR_BASE, size=MILAN_CSR_SIZE, cached=False))

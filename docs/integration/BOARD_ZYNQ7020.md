@@ -1,0 +1,169 @@
+# Zynq-7020 test board: build, load and judge an image
+
+[`milan_jtag_image.py`](../../sw/litex/milan_jtag_image.py) is a bring-up image without a processor.
+It has the Milan datapath and one 1000 Mb/s port.
+A host reads and writes its registers over JTAG.
+Nothing answers ATDECC in this image.
+
+## Contents
+
+- **[1. Build](#1-build)** -- The two commands, the MAC address, the port and the slack.
+- **[2. Clock source](#2-clock-source)** -- The PHY's clock, or the processing system's.
+- **[3. Load](#3-load)** -- The OpenOCD commands, and what to do when nothing loads.
+- **[4. Read a register](#4-read-a-register)** -- One complete read, with every check.
+- **[5. Judge the image](#5-judge-the-image)** -- The identifier and five registers with their good values.
+
+## 1. Build
+
+Copy a configuration with one stream each way.
+[`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml) is one.
+Set `platform.mac_address` in the copy.
+Each board on one network needs its own address.
+The copy keeps its name, here `CONFIG`.
+`IMAGE` is an absolute path.
+
+```
+python3 sw/builder/endstation_builder.py configs/CONFIG.yaml --placement split
+cd sw/litex
+python3 milan_jtag_image.py --entity-dir ../builder/out/CONFIG --output-dir IMAGE --port 1 --build
+```
+
+`--port 0` is LINK1 and `--port 1` is LINK2.
+The bitstream is `IMAGE/gateware/milan_jtag.bit`.
+
+The build fails and leaves no `.bit` file in three cases:
+
+- a path misses its setup or hold time;
+- a register is not packed into its pin;
+- a path, a register or a pin has no timing.
+
+`IMAGE/gateware/vivado.log` gives the worst setup and hold slack.
+Look at the slack at each new route.
+Another port or clock source gives another route.
+A hold slack of a few picoseconds is normal.
+The router stops as soon as hold is met.
+
+## 2. Clock source
+
+| `--clock-source` | Clock | What it needs |
+|---|---|---|
+| `phy` (default) | The PHY's 125 MHz | Nothing: the image switches it on |
+| `fclk` | FCLK0 of the processing system | FCLK0 at 100 MHz, level shifters on |
+
+A boot loader or `ps7_init` sets FCLK0 and the level shifters.
+Do that before the load.
+Without FCLK0 the registers do not answer.
+`fclk` was built but never tried on a board.
+
+With both, the image first checks the PHY's pad skews.
+Until they are right the port stays in reset.
+A load does not reset the PHY.
+So an earlier image can leave wrong skews behind.
+A power cycle puts them right.
+
+## 3. Load
+
+The image goes into the FPGA's RAM.
+No flash is written.
+A power cycle removes it.
+`CABLE` is OpenOCD's file for your JTAG cable.
+
+```
+openocd -f CABLE -f target/zynq_7000.cfg -c "adapter speed 500" -c init -c "jtag arp_init" \
+  -c "pld load 0 IMAGE/gateware/milan_jtag.bit" -c shutdown
+```
+
+The first scan after the cable opens can read all ones.
+OpenOCD then stops before it loads anything.
+Wait 5 seconds and start it again.
+
+After a failed boot the processing system holds PROG_B low.
+The FPGA then takes no image.
+This raises PROG_B, bit 30 of the `devcfg` control register:
+
+```
+openocd -f CABLE -f target/zynq_7000.cfg -c "adapter speed 500" \
+  -c "target create zynq.ahb mem_ap -dap zynq.dap -ap-num 0" -c init -c "jtag arp_init" \
+  -c "zynq.ahb mww 0xF8007034 0x757BDF0D" \
+  -c 'zynq.ahb mww 0xF8007000 [expr {[zynq.ahb read_memory 0xF8007000 32 1] | 0x40000000}]' -c shutdown
+```
+
+## 4. Read a register
+
+[`milan_jtag_bridge.py`](../../sw/litex/milan_jtag_bridge.py) describes the scans.
+Each scan has 40 bits, through USER1 (instruction 2).
+Its answer comes with the next scan.
+The JTAG clock may be 20 MHz at most.
+
+Save this as `read.tcl`:
+
+```tcl
+poll off
+catch {jtag arp_init}
+jtag arp_init
+
+# One scan. It returns the index and the word of the scan before.
+proc shift {index {data 0} {write 0}} {
+    irscan zynq_pl.bs 2
+    lassign [drscan zynq_pl.bs 32 $data 8 [expr {$write << 7 | $index}]] word before
+    return [list 0x$before 0x$word]
+}
+
+# One register of the bridge. A stopped clock gives an old answer, under its old index.
+proc bridge {index} {
+    shift $index
+    lassign [shift 0] answered word
+    if {$answered != $index} {error "the bridge took no scan: is its clock running?"}
+    return $word
+}
+
+# One register of the image: the word counts only when address, status and number of accesses are right.
+proc peek {address} {
+    set accesses [expr {(([bridge 3] >> 16) + 1) & 0xffff}]
+    shift 1 $address 1
+    set word [bridge 2]
+    if {[bridge 1] != $address || [bridge 3] != $accesses << 16} {error "$address: the read failed"}
+    return $word
+}
+
+# The identifier has one character in each word.
+proc identifier {} {
+    set text ""
+    for {set address 0x800} {[set code [peek $address]] != 0} {incr address 4} {append text [format %c $code]}
+    return $text
+}
+
+echo "bridge [bridge 0]"
+echo "identifier [identifier]"
+foreach address {0x90000000 0x90000004 0x90000774 0x9000077C 0x0000100C} {echo "$address [peek $address]"}
+```
+
+Run it with the image loaded:
+
+```
+openocd -f CABLE -f target/zynq_7000.cfg -c "adapter speed 500" -c init -f read.tcl -c shutdown
+```
+
+`bridge 0x4d4a5442` shows that the bridge answers.
+
+## 5. Judge the image
+
+The identifier ends with the build's date and time.
+Compare it with the image you loaded.
+DONE alone is no proof: an older image gives it too.
+
+| Address | Register | Good value |
+|---|---|---|
+| `0x90000000` | `ID` | `0x4d494c4e` |
+| `0x90000004` | `VERSION` | `0x0003` in the upper half |
+| `0x90000774` | `LINKG_STAT` | `0x83` in the lowest byte: link and traffic |
+| `0x9000077C` | `CLKV_STAT` | `0x00010002`: asCapable and in sync |
+| `0x0000100C` | `mac_core_rx_datapath_crc_errors` | 0, also after some minutes |
+
+`CLKV_STAT` needs a gPTP partner that is grandmaster.
+The [register map](../reference/REGISTER_MAP.md) explains each field.
+`MAC_STATUS` shows no link here: no processor writes it.
+`IMAGE/csr.csv` has the addresses below `0x90000000`.
+
+The gPTP latencies of this port are not calibrated.
+So its times are off by an unknown constant.

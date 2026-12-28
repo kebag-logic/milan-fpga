@@ -22,7 +22,6 @@ The PS clocks FCLK0 to FCLK3 are the other source, once the PS is set up.
 from typing import Any
 
 from litex.build.generic_platform import IOStandard, Misc, Pins, Subsignal
-from litex.build.openfpgaloader import OpenFPGALoader
 from litex.build.xilinx import Xilinx7SeriesPlatform
 
 from clock_constraints import BoundedEthVivadoToolchain
@@ -77,10 +76,6 @@ class Platform(Xilinx7SeriesPlatform):
         self.toolchain = BoundedEthVivadoToolchain()
         self.add_platform_command("set_property CFGBVS VCCO [current_design]")
         self.add_platform_command("set_property CONFIG_VOLTAGE 3.3 [current_design]")
-
-    def create_programmer(self) -> OpenFPGALoader:
-        """The JTAG header takes an FT232H cable of the HS2 kind."""
-        return OpenFPGALoader(cable="digilent_hs2")
 
     def do_finalize(self, fragment: Any) -> None:
         """Constrain the PHY reference clocks a design asked for."""

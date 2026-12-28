@@ -1033,10 +1033,15 @@ Verilator, each with a `--self-test` that plants a defect for every check:
   skews than the pin constraints count on is refused.
 - `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
 - `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
-  image without a processor. A reset between two scans writes nothing.
+  image without a processor. A reset between two scans writes nothing. An old
+  answer never comes under a new index.
 
-[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) judges the planted
-defects of all three. The harness must print one verdict for each
+[`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
+[the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
+checks the port's reset, the constraint calls and the pin delays.
+
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these four and
+judges their planted defects. The harness must print one verdict for each
 check. The defect must fail exactly the checks named with it. A harness that
 crashes is an error, not a caught defect.
 

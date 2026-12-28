@@ -22,14 +22,12 @@ fail. Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from migen import Cat, Module, Signal
 
-from bench_verdicts import caught, run_harness
+from bench_verdicts import bench_main, caught, replaced, simulate
 from milan_rgmii_ksz9031 import IDELAY_TAPS, MilanPHYRGMII
 from platforms.zynq7020_test_board import Platform
 
@@ -66,7 +64,7 @@ endmodule
 """
 
 HARNESS = r"""
-#include "Vport.h"
+#include "Vbench.h"
 #include "verilated.h"
 #include <cstdio>
 #include <random>
@@ -75,7 +73,7 @@ using Bytes = std::vector<unsigned char>;
 static bool verdict(const char *name, bool ok) { printf("%s %s\n", name, ok ? "PASS" : "FAIL"); return ok; }
 
 int main() {
-  Vport t;
+  Vbench t;
   std::mt19937 rng(9031);
   std::vector<Bytes> frames;
   for (int n : {64, 65, 1, 200}) { Bytes f(n); for (auto &b : f) b = rng(); frames.push_back(f); }
@@ -159,7 +157,7 @@ class Port(Module):
 
 #: The generated module's pad names, as the harness calls them.
 WRAPPER = """
-module port (input tx_clk, input tx_clk_io, input reset, input sink_valid, input [7:0] sink_data, output source_valid,
+module bench (input tx_clk, input tx_clk_io, input reset, input sink_valid, input [7:0] sink_data, output source_valid,
   output source_last, output [7:0] source_data, input rx_clk, input rx_ctl, input [3:0] rx_data, output tx_pin,
   output tx_ctl, output [3:0] tx_data);
   dut u (.tx_clk, .tx_clk_io, .reset, .sink_valid, .sink_data, .source_valid,
@@ -180,17 +178,10 @@ def generate(rx_tap: int, swap_nibbles: bool = False) -> str:
     return str(platform.get_verilog(port, ios=port.ios() | pads, name="dut"))
 
 
-def simulate(verilog: str, cells: str, work: Path) -> dict[str, bool]:
-    """Run the harness; the verdict of T1, T2, R1 and C1."""
-    work.mkdir(parents=True, exist_ok=True)
-    for name, text in (("dut.v", verilog), ("cells.v", cells), ("port.v", WRAPPER), ("main.cpp", HARNESS)):
-        (work / name).write_text(text, encoding="utf-8")
-    build = subprocess.run(["verilator", "--cc", "--exe", "--build", "--no-timing", "-Wno-fatal", "-j", "4",
-                            "--top-module", "port", "port.v", "dut.v", "cells.v", "main.cpp"],
-                           cwd=work, capture_output=True, text=True, check=False)
-    if build.returncode:
-        raise RuntimeError(f"verilator refused the port:\n{build.stdout}{build.stderr}")
-    verdicts, lines = run_harness(work / "obj_dir/Vport", ("T1", "T2", "R1"))
+def check(verilog: str, cells: str, work: Path) -> dict[str, bool]:
+    """Run the harness on the port's Verilog: the verdict of T1, T2, R1 and C1."""
+    sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": cells, "main.cpp": HARNESS}
+    verdicts, lines = simulate(work, sources, ("T1", "T2", "R1"))
     taps = [line for line in lines if line.startswith("TAP ")]
     if len(taps) != DELAY_CELLS:
         raise RuntimeError(f"{len(taps)} input delay cells gave their step, not {DELAY_CELLS}")
@@ -207,13 +198,6 @@ def refused(rx_tap: int) -> bool:
     return False
 
 
-def replaced(text: str, old: str, new: str) -> str:
-    """`text` with every `old` as `new`; a plant that matches nothing is an error."""
-    if old not in text:
-        raise RuntimeError(f"nothing to plant: {old!r}")
-    return text.replace(old, new)
-
-
 def self_test(work: Path) -> bool:
     """Plant one defect per check; each must fail its own check and no other."""
     good = generate(RX_TAP)
@@ -225,24 +209,16 @@ def self_test(work: Path) -> bool:
     )
     ok = True
     for index, (name, what, verilog, cells) in enumerate(plants):
-        ok &= caught(what, simulate(verilog, cells, work / str(index)), {name})
+        ok &= caught(what, check(verilog, cells, work / str(index)), {name})
     return ok
 
 
-def main() -> int:
-    """Run the checks, or the planted defects."""
-    with tempfile.TemporaryDirectory(prefix="rgmii_ksz9031_") as name:
-        work = Path(name)
-        if "--self-test" in sys.argv[1:]:
-            return 0 if self_test(work) else 1
-        verdicts = simulate(generate(RX_TAP), CELLS, work)
+def check_port(work: Path) -> dict[str, bool]:
+    """Every check, on the port as it is."""
+    verdicts = check(generate(RX_TAP), CELLS, work)
     verdicts["C1"] &= refused(-1) and refused(IDELAY_TAPS)
-    for check, held in verdicts.items():
-        print(f"[{'PASS' if held else 'FAIL'}] {check}")
-    passed = all(verdicts.values())
-    print(f"RESULT: {'PASS' if passed else 'FAIL'}")
-    return 0 if passed else 1
+    return verdicts
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(bench_main(check_port, self_test))

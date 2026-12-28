@@ -97,17 +97,19 @@ def add_jtag_bridge_constraints(platform: Any, bridge_clock: Any) -> None:
     platform.toolchain.pre_optimize_commands.add("kl_jtag_bridge_constraints {bridge}", bridge=bridge_clock)
 
 
-def add_coverage_check(platform: Any, management_port: int) -> None:
-    """Have the routed design's timing coverage in the build log, for `check_implementation_log(path, coverage=True)`.
+def add_timing_check(platform: Any, management_port: int) -> None:
+    """End a build that misses its timing before it writes a bitstream.
+
+    The build log then has the coverage of that timing, for `check_implementation_log(path, coverage=True)`.
 
     The management pins of the port have no timing, on purpose; they get an exception, so that no other pin hides.
     """
     _source_hooks(platform)
     platform.toolchain.pre_optimize_commands.append(f"kl_management_pin_constraints {management_port}")
-    platform.toolchain.bitstream_commands.append("kl_check_timing_coverage")
+    platform.toolchain.bitstream_commands.append("kl_check_timing")
 
 
-#: What `kl_check_timing_coverage` prints for a design in which everything is timed or has an exception.
+#: What `kl_check_timing` prints for a design in which everything is timed or has an exception.
 FULL_COVERAGE = "TIMING COVERAGE: no_clock=0 unconstrained=0 inputs=0 outputs=0"
 
 

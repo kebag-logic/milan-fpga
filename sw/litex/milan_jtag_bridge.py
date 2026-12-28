@@ -7,8 +7,9 @@ A bring-up tool: a host with a JTAG cable is the only master of `bus`.
 The host shifts 40 bits through the USER1 register, least significant bit
 first: `{write, index[6:0], data[31:0]}`. The answer to a scan belongs to the
 scan before it, in the same layout: the state of the bridge just after that
-scan. So a read is two scans, and the echoed index says whether the first one
-arrived.
+scan. So a read is two scans. The write bit and the index travel with the
+answer: when they are not those of the scan before, that scan was not taken,
+or the clock of `sys` stands still and this is an old answer.
 
   index  write                                 read
   0      -                                     ID
@@ -28,7 +29,8 @@ or writes, it checks register 1 for its address and register 3 for no `busy`,
 no error, and one access more than before.
 
 After a system reset no scan is accepted for four clocks of `sys`. The scan
-register is not reset, and its last command would run again otherwise.
+register is not reset, and its last command would run again otherwise. Until a
+scan is accepted the answer is index 0 with the word 0.
 """
 
 from migen import Case, Cat, ClockDomain, If, Instance, Signal
@@ -57,10 +59,11 @@ class JTAGRegisterBridge(LiteXModule):
         command = Signal(SCAN_BITS)
         toggle = Signal()
         answer = Signal(32)
+        answered = Signal(8)               # the write bit and the index of the scan that `answer` belongs to
         self.specials += Instance("BSCANE2", p_JTAG_CHAIN=1, o_TCK=self.cd_jtag.clk, o_UPDATE=self.cd_jtag_update.clk,
                                   o_CAPTURE=capture, o_SHIFT=shift, o_SEL=selected, o_TDI=tdi, i_TDO=scan[0])
         self.sync.jtag += If(selected,
-            If(capture, scan.eq(Cat(answer, command[32:]))
+            If(capture, scan.eq(Cat(answer, answered))
             ).Elif(shift, scan.eq(Cat(scan[1:], tdi))))
         self.sync.jtag_update += If(selected, command.eq(scan), toggle.eq(~toggle))
 
@@ -116,4 +119,4 @@ class JTAGRegisterBridge(LiteXModule):
             self.sync += If(write & (index == number), control.eq(command[:len(control)]))
             values[number] = answer.eq(control)
         # Taken once, the clock after the scan arrived: it stands still while the next scan captures it.
-        self.sync += If(answer_due, Case(index, values))
+        self.sync += If(answer_due, Case(index, values), answered.eq(command[32:]))

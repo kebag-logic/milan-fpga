@@ -1589,7 +1589,7 @@ _PHY_MODEL_LAUNCH = {"gmii": {},
                              "GPTP_ETH_CYC_PER_OCTET_P": 2},
                      # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
                      "gmii_mii": {"GPTP_MII_SWITCH_P": 1},
-                     "rgmii": {}}   # GMII's shape inside the fabric: the cells at the pins make it DDR
+                     "rgmii": {}}   # GMII's shape inside the fabric: the port sends each octet as two nibbles
 
 
 def _board_phy_model(board, mii_live_switch=False):
@@ -1896,12 +1896,13 @@ class MilanMAC(LiteXModule):
         # skipped and the FFs stayed in fabric). RX side per AX36: adding IOBs
         # near the RX bank shifted IO-adjacent placement and killed RX on both
         # seeds until the capture FFs were pad-locked too.
-        # RGMII's launch and capture registers are the pins' own DDR cells: nothing to pack.
-        if phy_model != "rgmii":
-            platform.add_platform_command(
-                "set_property IOB TRUE [get_ports {{eth%d_tx_data[*]}}]" % phy_index)
-            platform.add_platform_command(
-                "set_property IOB TRUE [get_ports eth%d_tx_en]" % phy_index)
+        # RGMII: the clock pin and the receive pins have DDR cells, which are in the pads anyway. The transmit data and
+        # control pins have plain flip-flops, which must be packed like the others.
+        tx_control = "tx_ctl" if phy_model == "rgmii" else "tx_en"
+        platform.add_platform_command(
+            "set_property IOB TRUE [get_ports {{eth%d_tx_data[*]}}]" % phy_index)
+        platform.add_platform_command(
+            "set_property IOB TRUE [get_ports eth%d_%s]" % (phy_index, tx_control))
         # RX capture pad-lock is GMII-ONLY: LiteEthPHYMII's RX inputs feed
         # more than one consumer, so forcing the capture FF into the ILOGIC
         # trips DRC PDRC-158 (routing-mux contention, m001b: ILOGICE2.DINV
@@ -4892,6 +4893,30 @@ class MilanSoC(SoCCore):
 #: built, long before this point, so the roots cannot live down here.
 
 
+def add_iob_pack_check(platform: Any) -> None:
+    """End a Vivado build in which a port constrained IOB TRUE has its register in the fabric (#475).
+
+    Vivado itself gives at most a CRITICAL WARNING (Place 30-722), and the
+    build completes with that pin launching or sampling from a slice. So on
+    the placed design, before routing, every such port is checked and the
+    build FAILS naming it: no bitstream is written. The check reads the IOB
+    property Vivado holds, so it covers the TDM pins (alinx_ax7101.py) and
+    the MAC pins (MilanMAC above) alike. A port with no IOB constraint is
+    never looked at.
+    """
+    check_tcl = SOC_DIR.resolve() / "iob_pack_check.tcl"
+    # Refuse here, not inside Vivado: `source` of a missing file is a script
+    # error too, but about twenty-five minutes in, after placement.
+    if not check_tcl.is_file():
+        raise RuntimeError(
+            f"missing {check_tcl}: the IOB packing check (#475) runs in "
+            "every Vivado build, and a build without it cannot report an "
+            "unpacked port")
+    # LiteX passes both strings through str.format(build_name=...), hence the doubled braces.
+    platform.toolchain.pre_routing_commands += [
+        "source {{%s}}" % check_tcl, "kl_iob_pack_check {build_name}_iob_pack.rpt"]
+
+
 def _builder_out(entity_gen_dir, name):
     """A file in the end-station builder's output for this config.
 
@@ -5573,28 +5598,7 @@ def main() -> None:
         # denser into slices (control_sets.rpt suggestion)
         soc.platform.toolchain.pre_placement_commands.append(
             "opt_design -control_set_merge -merge_equivalent_drivers")
-    # #475: a port constrained IOB TRUE whose register did not pack is at most
-    # a CRITICAL WARNING (Place 30-722), and the build completes with that pin
-    # launching or sampling from a slice. On the placed design, before
-    # routing, every such port is checked and the build FAILS naming it - no
-    # bitstream is written. Board-independent: it reads the IOB property
-    # Vivado holds, so the TDM pins (alinx_ax7101.py) and the MAC pins
-    # (MilanMAC above) are both covered, and a port with no IOB constraint is
-    # never looked at. LiteX passes both strings through
-    # str.format(build_name=...), hence the doubled braces.
-    # Refuse here, not inside Vivado: `source` of a missing file is a script
-    # error too, but it is raised about twenty-five minutes in, after
-    # placement, like every other gate this file checks before launching.
-    iob_check_tcl = SOC_DIR.resolve() / "iob_pack_check.tcl"
-    if not iob_check_tcl.is_file():
-        raise RuntimeError(
-            f"missing {iob_check_tcl}: the IOB packing check (#475) runs in "
-            "every Vivado build, and a build without it cannot report an "
-            "unpacked port")
-    soc.platform.toolchain.pre_routing_commands.append(
-        "source {{%s}}" % iob_check_tcl)
-    soc.platform.toolchain.pre_routing_commands.append(
-        "kl_iob_pack_check {build_name}_iob_pack.rpt")
+    add_iob_pack_check(soc.platform)
     # Use as many CPU cores as Vivado allows for synth/place/route (`set_param
     # general.maxThreads N`). Vivado caps this at 32 regardless of host cores, so
     # request min(cores, 32)  -  the rest of the box is idle during a single P&R run.

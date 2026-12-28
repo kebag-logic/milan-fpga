@@ -27,11 +27,11 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 224 |
+| current | 225 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **260** |
+| **total** | **261** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -40,7 +40,7 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 115 | 115 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
-| reference | 24 | 13 | 11 | 0 | 0 | 18 |
+| reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
 
@@ -106,7 +106,7 @@ Areas follow the directory tree.
 - [docs/fpga](#docsfpga) (2)
 - [docs/guides](#docsguides) (10)
 - [docs/history](#docshistory) (22)
-- [docs/integration](#docsintegration) (7)
+- [docs/integration](#docsintegration) (8)
 - [docs/limitations](#docslimitations) (3)
 - [docs/litex](#docslitex) (2)
 - [docs/overview](#docsoverview) (3)
@@ -285,6 +285,7 @@ Areas follow the directory tree.
 | [docs/integration/AXIS_CORES_ON_BAREMETAL_SOC.md](integration/AXIS_CORES_ON_BAREMETAL_SOC.md) | integrator | Fabric AXI-Stream cores on the bare-metal SoC | `tb/verilator/milan_dp` | stale | 1 finding(s): D0-034 | D0 | reference |
 | [docs/integration/BAREMETAL_FIRMWARE.md](integration/BAREMETAL_FIRMWARE.md) | firmware developer | Bare-metal AX7101 firmware profile | `sw/litex`, `scripts`, `sw/builder` | stale | 5 finding(s): D0-011, D0-012, D0-013, D0-061, D0-062 | D0 | reference |
 | [docs/integration/BOARD_PORTING_AX7101.md](integration/BOARD_PORTING_AX7101.md) | integrator | Board porting - Alinx AX7101 (XC7A100T-2FGG484I) | `sw/litex` | stale | 3 finding(s): D0-010, D0-038, D0-039 | D0 | reference |
+| [docs/integration/BOARD_ZYNQ7020.md](integration/BOARD_ZYNQ7020.md) | integrator | Zynq-7020 test board: build, load and judge an image | `sw/litex`, `configs`, `sw/builder` | current | no recorded contradiction | area lane | reference |
 | [docs/integration/BUILDING.md](integration/BUILDING.md) | integrator | Building bitstreams - the AX7101 build flow | `sw/litex`, `scripts`, `sw/builder` | current | no recorded contradiction | D0 | reference |
 | [docs/integration/INTEGRATION_GUIDE.md](integration/INTEGRATION_GUIDE.md) | integrator | Datapath integration contract | `sw/litex`, `tb/verilator/milan_dp`, Milan v1.2, 802.1Q | stale | 3 finding(s): D0-063, D0-064, D0-065 | D0 | reference |
 | [docs/integration/PORTING_GUIDE.md](integration/PORTING_GUIDE.md) | integrator | Porting guide | `syn/yosys` | current | no recorded contradiction | D0 | reference |
