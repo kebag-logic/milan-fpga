@@ -1,0 +1,7 @@
+`default_nettype none
+module p(input wire clk, input wire [3:0] a, input wire [3:0] b,
+         output wire [3:0] o, output wire [3:0] t, output wire [3:0] y);
+  box #(.K(1'b0)) u_box(.clk(clk), .a(a), .b(b), .o(o), .t(t));
+  c u_c(.clk(clk), .a(a), .b(b), .y(y));
+endmodule
+`default_nettype wire

@@ -26,12 +26,14 @@ RULES = {
     "opener-guard": "an escaped name holding // or /* is refused before elaboration",
     "keep-names": "insbuf runs before proc_prune, before proc_dff and last, and proc's closing opt_expr does "
                   "not, so every read keeps its source name",
+    "moved-modules": "the modules census_elab.MOVED lists are elaborated and flattened with the datapath, so a "
+                     "cone crosses a moved block as it crossed its text before the move",
+    "held-modules": "a full census (every shape, both placements) fails a module census_elab.MOVED lists that "
+                    "no elaboration holds",
     # ---- the population -----------------------------------------------------
     "one-wrapper": "the datapath holds one KL_pp_shadow cell, named pp_shadow",
     "csr-cell": "the datapath holds a milan_csr cell named csr",
-    "face-listed": "an output under a class-D heading of the wrapper's port list that CLASS_D_PORTS lacks fails",
-    "face-declared": "a CLASS_D_PORTS entry the wrapper's class-D face does not declare fails",
-    "face-placed": "an output the wrapper's port list names twice, or never, fails",
+    "face-declared": "a CLASS_D_PORTS entry that is no output of the wrapper fails",
     "started-port": "the wrapper declares the started level's port, aecp_strm_started_o",
     "port-connected": "each class-D port is connected",
     "port-one-net": "each class-D port drives one whole named net",

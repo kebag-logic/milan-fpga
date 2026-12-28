@@ -3263,6 +3263,12 @@
           "-C",
           "<runtime>",
           "ls-files",
+          "-z"
+        ],
+        [
+          "-C",
+          "<runtime>",
+          "ls-files",
           "-z",
           "*.md"
         ],
@@ -5167,7 +5173,7 @@
           "--clk-hz",
           "<runtime>",
           "--mac",
-          "0x020000000001",
+          "0x024b4c4b4c01",
           "--p1",
           "248",
           "-o",
@@ -5381,6 +5387,10 @@
         [
           "docs/DOC_MAP.gen.py",
           "--selftest"
+        ],
+        [
+          "docs/diagrams/memory_map.gen.py",
+          "--check"
         ],
         [
           "docs/diagrams/submodule_boundaries.gen.py",
@@ -5785,12 +5795,28 @@
           "scripts/docs_check.py"
         ],
         [
+          "scripts/docs_inventory.py",
+          "--check"
+        ],
+        [
+          "scripts/docs_inventory.py",
+          "--selftest"
+        ],
+        [
           "scripts/gen_hdl_reference.py",
           "--output",
           "<runtime>"
         ],
         [
           "scripts/gen_hdl_reference.py",
+          "--selftest"
+        ],
+        [
+          "scripts/gen_register_reference.py",
+          "--check"
+        ],
+        [
+          "scripts/gen_register_reference.py",
           "--selftest"
         ],
         [
@@ -9932,7 +9958,7 @@
           "0",
           "--top-module",
           "KL_crf_rx",
-          "--public-flat-rw",
+          "probes.vlt",
           "-GCLK_FREQ_HZ_P=200000",
           "-GIVAL_CYC_P=200",
           "-GMAXTT_NS_P=2000000",
@@ -9963,7 +9989,7 @@
           "0",
           "--top-module",
           "KL_crf_rx",
-          "--public-flat-rw",
+          "probes.vlt",
           "-GCLK_FREQ_HZ_P=200000",
           "-GIVAL_CYC_P=200",
           "-GMAXTT_NS_P=2000000",
@@ -10094,7 +10120,7 @@
           "--top-module",
           "KL_maap",
           "-GCLK_FREQ_HZ_P=10000",
-          "--public-flat-rw",
+          "probes.vlt",
           "-Wall",
           "-Wno-fatal",
           "-Wno-DECLFILENAME",
@@ -10124,7 +10150,7 @@
           "--top-module",
           "KL_maap",
           "-GCLK_FREQ_HZ_P=10000",
-          "--public-flat-rw",
+          "probes.vlt",
           "-Wall",
           "-Wno-fatal",
           "-Wno-DECLFILENAME",
@@ -11428,7 +11454,7 @@
           "0",
           "--top-module",
           "meter_servo_wrap",
-          "--public-flat-rw",
+          "probes.vlt",
           "-GTICK_CYC_P=768",
           "-Wall",
           "-Wno-fatal",
@@ -12131,7 +12157,7 @@
           "-Wno-PINCONNECTEMPTY",
           "-CFLAGS",
           "-std=c++17 -O2 -Wall -Wextra",
-          "--public-flat-rw",
+          "probes.vlt",
           "--top-module",
           "KL_mmcm_drp_servo",
           "-Mdir",
@@ -12512,7 +12538,7 @@
           "--build",
           "-j",
           "4",
-          "--public-flat-rw",
+          "probes.vlt",
           "--top-module",
           "crf_talker_wrap",
           "-Mdir",
@@ -13435,6 +13461,11 @@
   ],
   "schema": 1,
   "scripts": {
+    "docs/diagrams/memory_map.gen.py": {
+      "class": "reviewed non-installing",
+      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "sha256": "a3c6d61d811157bb56f130bc5b319fcd101fa0dd22092c1c0cfce23379704544"
+    },
     "docs/diagrams/submodule_boundaries.gen.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
@@ -13577,18 +13608,18 @@
     },
     "scripts/ci_fail_fast.py": {
       "class": "reviewed non-installing",
-      "reason": "Observes and cancels this workflow run through the GitHub Actions API; network use by design, run only by the orchestration jobs; installs nothing.",
-      "sha256": "12dd150a1faa2c39287768d3f9e6e72ed0c637b4bc9c5be675656fe0a9f90315"
+      "reason": "Reads the ended jobs' results and cancels the head's other workflow runs through the GitHub Actions API; network use by design, run only by the orchestration jobs; installs nothing.",
+      "sha256": "6a9460a01787bf0efe7712681fb86cdcec414e6916198f46bf29f70bcdaff7b7"
     },
     "scripts/ci_fail_fast_selftest.py": {
       "class": "reviewed non-installing",
-      "reason": "Controls for the fail-fast watcher against an in-process fake API; no network; installs nothing.",
-      "sha256": "420abba6f128d2eaacafdd53962782cd728ffb8aea71e72a271acedeac0d3e16"
+      "reason": "Controls for late-failure cancellation against an in-process fake API, and each required check's generated verdict step run by bash; no network; installs nothing.",
+      "sha256": "25d3f5366a7cb8cee0fae7534dab432eb4ee8adf77d45e986124723db58eb0e0"
     },
     "scripts/ci_gate_workflows_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for the generated gate workflows: runs the budget step text and local make recipes with stand-in compilers; installs nothing.",
-      "sha256": "7e399a455a6e1ac2a931b6536aea41c9ad246bd93a1113c475352e7c225f0cf4"
+      "sha256": "fd73075c3f33d80dfe48e284ecd8a4a410ea49c4ab03723185f4d955040a5b2e"
     },
     "scripts/ci_install_cache.py": {
       "class": "installer",
@@ -13608,6 +13639,11 @@
         }
       ]
     },
+    "scripts/ci_litex_legs.py": {
+      "class": "reviewed non-installing",
+      "reason": "Runs the LiteX runner's listed simulations in measured legs and judges their union; invokes the local runner only; installs nothing.",
+      "sha256": "5efe84df76618d3be0b7630d6f16d67eb12a3d7229d8c69ef896c4bbdb39f7ea"
+    },
     "scripts/ci_local_manifest.py": {
       "class": "reviewed non-installing",
       "reason": "Builds the local run manifest from committed workflow blobs read through Git; reads only; installs nothing.",
@@ -13626,12 +13662,12 @@
     "scripts/ci_runtime_evidence.py": {
       "class": "reviewed non-installing",
       "reason": "Records step outcomes and the measured tool versions (python3, verilator, yosys, make, g++, node --version) and reads committed identities through Git; installs nothing.",
-      "sha256": "82272f5e4c19ddf238f173ae378d1222974029300f944ac1156e8a7361271633"
+      "sha256": "7a6b0fa598a94790e339ebc80a92fdb223c8eec8e1d980e440c2de2d72909841"
     },
     "scripts/ci_runtime_evidence_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Controls for runtime evidence: local Git fixtures and planted tool stand-ins; no network; installs nothing.",
-      "sha256": "4eee4ae31fa0b812717298137dc6a30394f6b2c80ac73408d2a4d798d80bc218"
+      "sha256": "c9884a59a5aaa841460a450e6f8d553a9e12bbe6aca9dc43a1bf2f848565368e"
     },
     "scripts/ci_rv32_sdk.py": {
       "class": "installer",
@@ -13646,6 +13682,11 @@
         }
       ]
     },
+    "scripts/ci_scala_deps.py": {
+      "class": "reviewed non-installing",
+      "reason": "Downloads the pinned sbt archive and resolves the pinned CPU project's Scala dependencies (sbt update and compilers) before any gate, under one deadline, in at most three attempts each; it installs no tool, and in the image the locked Scala closure supplies them.",
+      "sha256": "40e4bcab54e411ef808aa3c33401af93089589e2a9ec7d501a0f54d559937c6c"
+    },
     "scripts/ci_scope.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
@@ -13654,7 +13695,7 @@
     "scripts/ci_scope_history.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "77204f6425a21537dfda3d07d2502cfca0f41425ab1904a0f3839f7944c52a57"
+      "sha256": "145b410f2e12cf06b64abe87228d3d230722c98615799abd3910858c837799c8"
     },
     "scripts/ci_suite_pieces.py": {
       "class": "reviewed non-installing",
@@ -13681,6 +13722,11 @@
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
       "sha256": "3c1359e6e9e72734ca780c4dca65ed6bbb0cba6aed37b86dafe012c3ec9ad081"
     },
+    "scripts/docs_inventory.py": {
+      "class": "reviewed non-installing",
+      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "sha256": "a9604e8ed8ee33af7ced43e63b91a228bfdad5c15590405b6082cfc77ceca2b9"
+    },
     "scripts/entity_shape_selftest.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
@@ -13695,6 +13741,11 @@
       "class": "reviewed non-installing",
       "reason": "Reflection on its own or an in-tree module namespace (sys.modules, getattr, setattr) for test patching; executes and installs nothing.",
       "sha256": "6f808a510e05ac943125d9dfc19ccb0abbe4565df67af3d713332eed72720a6a"
+    },
+    "scripts/gen_register_reference.py": {
+      "class": "reviewed non-installing",
+      "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
+      "sha256": "8909be14bdb40fa1f7cf0c89c231463d8def5871fc87a863c87cdcbfbb6037ac"
     },
     "scripts/gen_toc.py": {
       "class": "reviewed non-installing",
@@ -13749,7 +13800,7 @@
     "scripts/run_litex_sims.sh": {
       "class": "reviewed non-installing",
       "reason": "Validation driver: runtime test directories and function arguments install no tools.",
-      "sha256": "91299632461ecc67f6681def2d6ed50cd92bd5d34e493ec29bdba5c990b11d36"
+      "sha256": "25cfdff483e544bed60156723021fcaba49ee1b94f46cb534f5d8a063102be88"
     },
     "scripts/shape_consumer_inventory.py": {
       "class": "reviewed non-installing",
@@ -13844,7 +13895,7 @@
     "sw/firmware/gtest/fw_coverage.py": {
       "class": "reviewed non-installing",
       "reason": "Validation and source inspection: invokes existing tools or local fixtures; installs nothing.",
-      "sha256": "5aaacf79ad807ea5589068dfd5f2d4985874507f173233dd2468ee675c2f16a0"
+      "sha256": "92ab4645bc0a64de87b1de990e679df71b004ce6894cd0a323661cfe0b24a645"
     },
     "sw/firmware/gtest/fw_coverage_selftest.py": {
       "class": "reviewed non-installing",
@@ -14049,7 +14100,7 @@
     "tb/verilator/fw_service_budget/run.py": {
       "class": "reviewed non-installing",
       "reason": "Runs a built firmware service-budget simulation and records measured counters.",
-      "sha256": "5c2a6477f3172ff241c549828604c40fa5230d49b86d4b2093fc16d2ee6d9058"
+      "sha256": "d9914cd7facb97057863db0c5516367ca232ac5978cf787bf61bd2706ae644ec"
     },
     "tb/verilator/gptp_plane/phc_step.py": {
       "class": "reviewed non-installing",
@@ -14144,12 +14195,12 @@
     "tb/verilator/nvm_capture_cpu/run.py": {
       "class": "reviewed non-installing",
       "reason": "Capture harness; builds the probe with Verilator and runs the simulator it built; installs nothing.",
-      "sha256": "c230cb3e6289bf991554b8d967e0993ec7860e119afb44579580c339a8191659"
+      "sha256": "4b8d85bd4f4fee4fb755fb0f871e7899f0486d5e88e74a9b549ee954533ce758"
     },
     "tb/verilator/nvm_capture_cpu/soc.py": {
       "class": "reviewed non-installing",
       "reason": "Capture SoC generator; drives the pinned LiteX builder, which compiles SoC software with the image compiler and emits simulation sources without starting a simulation; installs nothing.",
-      "sha256": "e782993b5affe15fa8c368bb0a52873d185a7d9ce0e7ffd1fcb838060be27b02"
+      "sha256": "f1fe0da5de47387b633a03345d4359e5ceaac591d4743cf284d68f4080d05395"
     },
     "tb/verilator/nvm_cosim/run_cases.py": {
       "class": "reviewed non-installing",

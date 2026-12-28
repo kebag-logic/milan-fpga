@@ -20,10 +20,12 @@ control; the suite's own run is the clean control of the other two harnesses.
 import os
 import signal
 import subprocess
-import tempfile
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
+import mutant_stage  # noqa: E402
 RTL = {
     "meter": HERE / "../../../hdl/ieee1722/crf/KL_aaf_clock_meter.sv",
     "servo": HERE / "../../../hdl/ieee1722/crf/KL_mmcm_drp_servo.sv",
@@ -93,9 +95,8 @@ MUTANTS = (
     ("voided_snapshot_restarts", "meter",
      (("      if (g_first_r || !g3_sp_ok_w) begin\n        ring_we_w = 1'b1;",
        "      if (g_first_r || !g3_sp_ok_w || g3_snap_mid_w) begin\n        ring_we_w = 1'b1;"),
-      ("        if (g_first_r || !g3_sp_ok_w) begin\n          //! a new history",
-       "        if (g_first_r || !g3_sp_ok_w || g3_snap_mid_w) begin\n"
-       "          //! a new history")),
+      ("      if (g3_v_r) begin\n        if (g_first_r || !g3_sp_ok_w) begin",
+       "      if (g3_v_r) begin\n        if (g_first_r || !g3_sp_ok_w || g3_snap_mid_w) begin")),
      "cases:loss_snapshot", "[M9] no history restart"),
     ("multi_group_gap_accepted", "meter",
      (("wire        g3_k_ok_w    = (g_k_r == 4'd1) || (g_k_r == 4'd2);",
@@ -132,8 +133,7 @@ MUTANTS = (
        "      if ((tout_fire_w || lock_clr_w) && locked_o) begin"),),
      "cases:pulses", "[M14 listener change to the opposite mr level] disrupt_p pulses"),
     ("disrupt_tied_low", "meter",
-     (("disrupt_p_o <= 1'b1;               //! the ONE disruption pulse",
-       "disrupt_p_o <= 1'b0;"),),
+     (("disrupt_p_o <= 1'b1;", "disrupt_p_o <= 1'b0;"),),
      "cases:pulses", "[M14 100 ms of silence] disrupt_p pulses"),
     ("enable_tied_high", "meter",
      (("  wire               en_w = en_i;", "  wire               en_w = 1'b1;"),),
@@ -217,6 +217,15 @@ MUTANTS = (
        "          if (16'(s2_abs_w) > max_dev_r) max_dev_r <= 16'(s2_abs_w);\n"
        "        end else begin\n"),),
      "cases:rates", "[M1 max_dev, a lost PDU] the PDU after the gap is no deviation"),
+    # #927: the group's reference is the next PDU's nominal timestamp. Not
+    # advanced, every later PDU of a group reads PDU_NS_C more of deviation
+    # per PDU; opened at PDU 0's own timestamp, PDU 1 reads a whole PDU_NS_C
+    ("group_reference_not_advanced", "meter",
+     (("            grp_ref_r <= grp_ref_r + 32'(PDU_NS_C);\n", "\n"),),
+     "cases:shapes", "[M2 indep] no history restart"),
+    ("group_reference_opened_without_the_first_pdu", "meter",
+     (("          grp_ref_r <= s2_ts_r + 32'(PDU_NS_C);", "          grp_ref_r <= s2_ts_r;"),),
+     "cases:shapes", "[M2 indep] no history restart"),
     ("switch_through_idle_W1", "servo",
      (("          else if (!ref_locked_i)    state_r <= HOLDOVER_S;",
        "          else if (!ref_locked_i)    state_r <= IDLE_S;"),),
@@ -290,7 +299,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, interrupted)
     sources = {key: path.read_text() for key, path in RTL.items()}
     results = []
-    with tempfile.TemporaryDirectory(prefix="aaf-meter-mutants-") as directory:
+    with mutant_stage.directory("aaf-meter-mutants-") as directory:
         work = Path(directory)
         clean = build(work, "clean", "meter", sources["meter"], "cases:selection")
         results.append(clean is not None and run_case(clean, "clean", "cases:selection", None))

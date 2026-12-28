@@ -1,0 +1,4 @@
+# the head's gate selects another header directory than the base's; a header option must not hide that, because the records are compared before any header is put in
+status 2
+says record: the head's record has other include directories
+args --header one

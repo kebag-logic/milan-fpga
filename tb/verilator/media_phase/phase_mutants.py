@@ -19,12 +19,13 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
+import mutant_stage  # noqa: E402
 HDL = HERE / "../../../hdl/ieee1722/crf"
 SERVO = "KL_mmcm_drp_servo.sv"
 DOMEV = "KL_media_domain_event.sv"
@@ -227,8 +228,8 @@ MUTANTS = (
      (("  assign mark_ns_o = ptp_ns_i - 64'(MARK_LAT_NS_P);", "  assign mark_ns_o = ptp_ns_i;"),),
      "engage", "[engage] every DUT CRF timestamp is a frame instant of its own grid"),
     ("crf_output_off_grid", CRFTX,
-     (("        ts_r         <= ev_ns_i + 64'(mtt_ofs_r);",
-       "        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + 64'd9583;"),),
+     (("        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + TC_NS_C;",
+       "        ts_r         <= ev_ns_i + 64'(mtt_ofs_r) + TC_NS_C + 64'd9583;"),),
      "engage", "[engage] every DUT CRF timestamp is a frame instant of its own grid"),
     #: #632: the blend's frame closed on its last TDM pair again, its
     #: marker latency the TDM bus's: the I2S pair banked is a frame older
@@ -383,7 +384,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, interrupted)
     originals = {f: path.read_text() for f, path in SOURCES.items()}
     results = []
-    with tempfile.TemporaryDirectory(prefix="media-phase-mutants-") as directory:
+    with mutant_stage.directory("media-phase-mutants-") as directory:
         work = Path(directory)
         clean = {h: build(work, "clean", {}, h) for h in sorted({harness_of(c) for c in cases})}
         if any(b is None for b in clean.values()):

@@ -28,8 +28,12 @@ and compares them by #665's two-placement comparison contract:
     802.1Q-2018 10.7.4), each MSRP and MVRP attribute's events as an Applicant's (Table 10-3), and
     MVRP's VID 2 (Milan v1.2 4.3.2, 4.4.1), which is not compared across the halves.
 
-An ADP or MAAP frame one half sent past the other's last is not a difference when the other half's
-next one was not yet due at the run's end (its bound, TAIL_MS).
+An ADP or MAAP frame that one half sent past the other's last is not a difference when the other half's
+next one was not yet due at the run's end (its bound, TAIL_MS). Nor is a CONTROLLER_AVAILABLE command to
+one controller past the other half's last, under the same bound, when it is that command again (every byte
+but the sequence_id) and its own half's history allows it: from that half's previous command to the
+controller, at least the monitor's smallest draw after the controller's response to it, whatever its status,
+or, when none came, the timeout after it as its one retry, which carries its sequence_id.
 
   twin_compare.py FABRIC.json SPLIT.json [--report OUT.json] [--report-only]
       every finding as "[DIFF] ...", "[SEQ] ...", "[MRP] ...", "[MVRP] ..." or "[TIME] ...", exit 1 on any
@@ -49,6 +53,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -60,66 +65,83 @@ import twin_grades
 import twin_mrp
 from twin_plants import CAPTURE_PLANTS
 
+CTRL_LOOP_H = Path(__file__).resolve().parents[3] / "sw/firmware/ctrl/loop/ctrl_loop.h"
+
 #: a periodic frame's latest next departure, for the tail rule: ADP's advertise period and largest
-#: delay (Milan v1.2 Table 5.50), MAAP's announce interval and its variation (IEEE 1722-2016 Table B.8)
-TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000}
+#: delay (Milan v1.2 Table 5.50), MAAP's announce interval and its variation (IEEE 1722-2016 Table B.8),
+#: and the next CONTROLLER_AVAILABLE to a controller: the monitor's largest draw (Milan v1.2 5.4.5.3,
+#: 30 to 60 s) from the last one's response, which comes within its 250 ms timeout and one retry. A later
+#: command from that controller draws again, so the next one only comes later (#1115: a frame's timing
+#: moves the free-running draw, and the second controller's next one fell past the run's end)
+TAIL_MS = {"ADP": 5000 + 4000, "MAAP": 30000 + 2000, "CONTROLLER_AVAILABLE": 60000 + 2 * 250}
+#: the monitor's smallest draw after a response, and the response timeout (Milan v1.2 5.4.5.3)
+CONTROLLER_AVAILABLE_DRAW_MIN_MS = 30000
+CONTROLLER_AVAILABLE_TIMEOUT_MS = 250
+#: a tail rule: (its name in a note, whether it excuses an unpaired run at the end, given the run, its own
+#: half's whole sequence, the other half's and the name of the half that sent the run)
+TailRule = tuple[str, Callable[[list[Sent], list[Sent], list[Sent], str], bool]]
+
+#: the firmware's JoinTime in ms: the split's second MSRP message leaves at it, its second MVRP message one
+#: timer tick (1 cs) later
+JOIN_MS = 10 * int(re.search(r"^#define CTRL_LOOP_JOIN_CS (\d+)u", CTRL_LOOP_H.read_text(), re.M).group(1))
 
 #: each plant's words, which its refusal against the all-fabric capture must carry
 PLANT_WORDS = {
     "byte-flip": "ADP frame 1 differs at byte 34",
-    "srp-plus-k": "MSRP Talker Failed stream_id 0200000000010001",
+    "srp-plus-k": "MSRP Talker Advertise stream_id 024b4c4b4c010001",
     "missing-notification": "the fabric sent and the split did not: AECP notice STOP_STREAMING 0x0005/0 "
                             "to the second controller",
     "uncovered-field": "AECP notice GET_STREAM_INFO 0x0005/0 frame 0 differs at byte 65",
-    "vanished-owed": "owed row stream-output-0-notices: the difference has gone",
+    "output-dest-mac-zero": "AECP notice GET_STREAM_INFO 0x0006/0 frame 0 differs at byte 66",
+    "output-notice-dropped": "the fabric sent and the split did not: AECP notice GET_STREAM_INFO 0x0006/0 to the first "
+                             "controller",
     "command-byte": "AECP command 0 differs at byte 33",
     "command-sequence": "the CONTROLLER_AVAILABLE commands to the second controller go from sequence_id 0 to 0",
     "response-sequence": "the first controller's CONTROLLER_AVAILABLE response at ms 52806 carries sequence_id 2, its "
                          "command's 1",
-    "table-10-3": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 200 is not an Applicant's message: "
+    "controller-available-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
+                                    "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-refused-repeats": "[DIFF] the split sent and the fabric did not: AECP command "
+                                            "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-fresh-retry": "[DIFF] the split sent and the fabric did not: AECP command "
+                                        "CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-destination": "AECP command CONTROLLER_AVAILABLE to the second controller",
+    "controller-available-type": "[DIFF] the split sent and the fabric did not: AECP command command 0x0002 to "
+                                 "the second controller",
+    "table-10-3": f"[MRP] split MSRP Domain value 06030002: JoinMt at ms {JOIN_MS} is not an Applicant's message: "
                   "from AN, Table 10-3's tx! sends New",
     "received-join": "[MRP] split MSRP Domain value 06030002: JoinMt at ms 31000 is not an Applicant's message: "
                      "from AA with the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or "
                      "nothing",
-    "leave-all-declaration": "MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Domain value "
-                             "06030002} x6], the split's [{Domain value 06030002} x2, {none} x3]",
-    "leave-all-omission": "[MRP] split MSRP Domain value 06030002: nothing at ms 27910 (a LeaveAll) is not an "
-                          "Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt or Mt",
-    "vanished-mvrp-leave-all": "owed row fabric-mvrp-leave-all: the defect has gone",
-    "vanished-available-index": "owed row entity-available-index: the difference has gone",
-    "mvrp-join-in": "[MRP] split MVRP VID 0002: JoinIn at ms 212 is not an Applicant's message: from AA, Table "
-                    "10-3's tx! sends JoinMt",
-    "mvrp-received-join": "[MRP] split MVRP VID 0002: JoinMt at ms 31012 is not an Applicant's message: from AA with "
+    "leave-all-declaration": "MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise "
+                             "stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the "
+                             "split's [{Talker Advertise stream_id 024b4c4b4c010000; Domain value 06030002} x1, "
+                             "{Domain value 06030002} x1, {none} x3]",
+    "leave-all-omission": "[MRP] split MSRP Domain value 06030002: nothing at ms 27512 (a LeaveAll) is not an "
+                          "Applicant's message: from AA, QA, Table 10-3's txLA! sends JoinMt",
+    "talker-failed-back": "MSRP declarations at the LeaveAll boundaries differ: the fabric's [{Talker Advertise "
+                          "stream_id 024b4c4b4c010000; Domain value 06030002} x1, {Domain value 06030002} x5], the "
+                          "split's [{Talker Failed stream_id 024b4c4b4c010000; Domain value 06030002} x1",
+    "mvrp-join-in": f"[MRP] split MVRP VID 0002: JoinIn at ms {JOIN_MS + 10} is not an Applicant's message: from AA, "
+                    "Table 10-3's tx! sends JoinMt",
+    "mvrp-received-join": "[MRP] split MVRP VID 0002: JoinMt at ms 31010 is not an Applicant's message: from AA with "
                           "the Registrar IN, QA with the Registrar IN, Table 10-3's tx! sends JoinIn or nothing",
-    "vanished-domain-new": "owed row fabric-domain-one-new: the defect has gone",
-    "domain-trace-moved": "owed row fabric-domain-one-new does not hold: the all-fabric half sent MSRP Domain value "
-                          "06030002: New x1 from ms 200, JoinIn x1 from ms 1000",
-    "vanished-vid2-join-in": "owed row fabric-vid2-join-in: the defect has gone",
-    "vid2-registrar-in": "owed row fabric-vid2-join-in does not hold: the all-fabric half sent MVRP VID 0002: New x1 "
-                         "from ms 5200, JoinIn x15 from ms 6200, Lv x1 from ms 20000; received 1 MVRPDU(s)",
 }
 #: the words of the control against the unplanted capture, where they differ
 SELF_WORDS = {
-    "vanished-owed": "the split sent and the fabric did not: AECP notice GET_STREAM_INFO 0x0006/0",
     "leave-all-declaration": "MSRP declarations at the LeaveAll boundaries differ",
-    "vanished-mvrp-leave-all": "the planted half no longer makes: [MRP] all-fabric MVRP: 64799 ms from ms 10201",
-    "vanished-available-index": "AECP response 13 differs at byte 81",
-    "vanished-domain-new": "the planted half no longer makes: [MRP] all-fabric MSRP Domain value 06030002: JoinMt at "
-                           "ms 1000",
-    "domain-trace-moved": "[MRP] all-fabric MSRP Domain value 06030002: JoinIn at ms 1000 is not an Applicant's "
-                          "message",
-    "vanished-vid2-join-in": "the planted half no longer makes: [MRP] all-fabric MVRP VID 0002: JoinIn at ms 6200",
-    "vid2-registrar-in": "[MRP] all-fabric MVRP VID 0002: JoinIn at ms 6200 is not an Applicant's message: from AN "
-                         "with the Registrar IN",
+    "talker-failed-back": "MSRP declarations at the LeaveAll boundaries differ",
 }
 PLANTED_PROTOCOL = {"byte-flip": "ADP", "srp-plus-k": "MSRP", "missing-notification": "AECP",
-                    "uncovered-field": "AECP", "vanished-owed": "AECP", "command-byte": "AECP",
-                    "command-sequence": "AECP", "response-sequence": "AECP", "table-10-3": "MSRP",
+                    "uncovered-field": "AECP", "output-dest-mac-zero": "AECP", "output-notice-dropped": "AECP",
+                    "command-byte": "AECP",
+                    "command-sequence": "AECP", "response-sequence": "AECP",
+                    "controller-available-repeats": "AECP", "controller-available-destination": "AECP",
+                    "controller-available-type": "AECP", "controller-available-refused-repeats": "AECP",
+                    "controller-available-fresh-retry": "AECP",
+                    "table-10-3": "MSRP",
                     "received-join": "MSRP", "leave-all-declaration": "MSRP", "leave-all-omission": "MSRP",
-                    "vanished-mvrp-leave-all": "MVRP",
-                    "vanished-available-index": "AECP", "mvrp-join-in": "MVRP", "mvrp-received-join": "MVRP",
-                    "vanished-domain-new": "MSRP", "domain-trace-moved": "MSRP", "vanished-vid2-join-in": "MVRP",
-                    "vid2-registrar-in": "MVRP"}
+                    "talker-failed-back": "MSRP", "mvrp-join-in": "MVRP", "mvrp-received-join": "MVRP"}
 
 
 # ---- the ordered raw-byte comparison ---------------------------------------
@@ -151,8 +173,10 @@ def raw_ordering(proto: str) -> Ordering:
 
 
 def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
-                    order: Ordering) -> tuple[list[str], list[str]]:
-    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes."""
+                    order: Ordering, tail: TailRule | None = None) -> tuple[list[str], list[str]]:
+    """Pair the two sequences in order by key, then compare each pair's bytes; findings and notes. An
+    unpaired run at the end is judged by the tail rule, the protocol's own TAIL_MS one by default."""
+    name, excused = tail or (proto, lambda run, _own, other, _half: tail_allowed(proto, run, other, run_ms))
     findings: list[str] = []
     notes: list[str] = []
     matcher = difflib.SequenceMatcher(None, [order.key(x) for x in fab], [order.key(x) for x in spl],
@@ -167,10 +191,10 @@ def compare_ordered(proto: str, fab: list[Sent], spl: list[Sent], run_ms: int,
                                     f"split {b[at:at + 8].hex()}): {describe(proto, fab[i])}")
             continue
         last = i2 == len(fab) and j2 == len(spl)
-        if last and j1 == j2 and tail_allowed(proto, fab[i1:i2], spl, run_ms):
-            notes.append(f"[TAIL] {proto}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
-        elif last and i1 == i2 and tail_allowed(proto, spl[j1:j2], fab, run_ms):
-            notes.append(f"[TAIL] {proto}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
+        if last and j1 == j2 and excused(fab[i1:i2], fab, spl, "fabric"):
+            notes.append(f"[TAIL] {name}: the fabric's last {i2 - i1} frame(s), the split's next not yet due")
+        elif last and i1 == i2 and excused(spl[j1:j2], spl, fab, "split"):
+            notes.append(f"[TAIL] {name}: the split's last {j2 - j1} frame(s), the fabric's next not yet due")
         else:
             findings += [f"[DIFF] the fabric sent and the split did not: {describe(proto, x)}" for x in fab[i1:i2]]
             findings += [f"[DIFF] the split sent and the fabric did not: {describe(proto, x)}" for x in spl[j1:j2]]
@@ -199,9 +223,41 @@ def notice_ordering(key: tuple) -> Ordering:
     return Ordering(f"AECP notice {name} {pair[0]:#06x}/{pair[1]} frame", lambda s: (recipient(s),), td.without_seq)
 
 
-def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int) -> tuple[list[str], list[str]]:
+def controller_available_tail(run_ms: int, answers: dict[str, dict[int, list[tuple[int, int]]]]) -> TailRule:
+    """The entity's commands' tail rule: each unpaired command is a CONTROLLER_AVAILABLE, the other half's
+    last command to that controller again but for its sequence_id, past the other half's last within
+    TAIL_MS. Its own half's previous command to the controller was answered, whatever the status, at least
+    the monitor's smallest draw before it (aecp.c's probe_reply re-arms the monitor on any matching
+    response, as twin_grades.answers counts it); or it was not, and this command is its one retry, with its
+    sequence_id, the timeout after it."""
+    def excused(run: list[Sent], own: list[Sent], other: list[Sent], half: str) -> bool:
+        """Whether every command of the run is one this rule excuses."""
+        if not tail_allowed("CONTROLLER_AVAILABLE", run, other, run_ms):
+            return False
+        for s in run:
+            f = aecp(s)
+            at = own.index(s)
+            if f.command != twin_grades.CONTROLLER_AVAILABLE or td.without_seq(s) != td.without_seq(other[-1]):
+                return False
+            if at == 0:
+                return False
+            before = own[at - 1]
+            response = [t for t, q in answers[half].get(f.target, []) if q == aecp(before).seq and t >= before.ms]
+            retry = f.seq == aecp(before).seq and not (at >= 2 and aecp(own[at - 2]).seq == f.seq)
+            if not response and not retry:
+                return False
+            earliest = (response[0] + CONTROLLER_AVAILABLE_DRAW_MIN_MS if response
+                        else before.ms + CONTROLLER_AVAILABLE_TIMEOUT_MS)
+            if s.ms < earliest:
+                return False
+        return True
+    return "CONTROLLER_AVAILABLE", excused
+
+
+def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int,
+                 answers: dict[str, dict[int, list[tuple[int, int]]]]) -> tuple[list[str], list[str]]:
     """The responses in order; the notices per (command_type, descriptor) in order, sequence_id
-    excluded; the entity's own commands per controller."""
+    excluded; the entity's own commands per controller, each half's controller answers by its name."""
     findings, notes = compare_ordered("AECP", [x for x in fab if role(x) == "response"],
                                       [x for x in spl if role(x) == "response"], run_ms, RESPONSES)
     keys = sorted({td.notice_key(x) for x in fab + spl if role(x) == "notice"})
@@ -214,7 +270,7 @@ def compare_aecp(fab: list[Sent], spl: list[Sent], run_ms: int) -> tuple[list[st
     for entity in sorted({recipient(x) for x in fab + spl if role(x) == "command"}):
         d, n = compare_ordered("AECP", [x for x in fab if role(x) == "command" and recipient(x) == entity],
                                [x for x in spl if role(x) == "command" and recipient(x) == entity], run_ms,
-                               COMMANDS)
+                               COMMANDS, controller_available_tail(run_ms, answers))
         findings += d
         notes += n
     return findings, notes
@@ -329,11 +385,6 @@ def shown_aecp(frames: list) -> str:
                            f"{body(s).hex()}" for s in frames) + "]"
 
 
-def shown_msrp(attributes: list) -> str:
-    """MSRP attributes as a finding prints them."""
-    return "[" + "; ".join(f"MSRP {td.attribute_label(*k)}: {td.run_length(v)}" for k, v in attributes) + "]"
-
-
 FIRST, SECOND = 0x1111222233334444, 0x2222333344445555
 MVU = td.MVU_PROTOCOL
 SYSTEM_UNIQUE_ID = bytes.fromhex("0102030405060708")
@@ -413,83 +464,11 @@ LEDGER = (
         "HDCP_APM_RESPONSE NOT_IMPLEMENTED with no HDCP data, its flags and fragment offset kept", shown_aecp),
 )
 
-#: the ENTITY descriptor's available_index in a READ_DESCRIPTOR response: the descriptor follows the
-#: configuration_index and its reserved octets (IEEE 1722.1-2021 7.4.5.2), the field at its octet 36 (Table
-#: 7-2: "the same as the available_index field in ATDECC Discovery Protocol", 6.2.2.15)
-AVAILABLE_INDEX_AT = 28 + 36
-
-
-def available_index(s: Sent) -> int:
-    """The available_index of a READ_DESCRIPTOR response's ENTITY descriptor."""
-    return int.from_bytes(s.data[s.at + AVAILABLE_INDEX_AT:s.at + AVAILABLE_INDEX_AT + 4], "big")
-
-
-def but_available_index(s: Sent) -> bytes:
-    """A READ_DESCRIPTOR response after its sequence_id, its ENTITY descriptor's available_index left out."""
-    d, k = body(s), AVAILABLE_INDEX_AT - 22
-    return d[:k] + d[k + 4:]
-
-
-def advertised(h: Half, before_ms: int) -> list[int]:
-    """The available_index of each ENTITY_AVAILABLE the half sent before `before_ms` (IEEE 1722.1-2021 6.2.2.15)."""
-    return [int.from_bytes(s.data[s.at + 36:s.at + 40], "big") for s in h.capture.frames.get("ADP", [])
-            if s.data[s.at + 1] & 0x0F == 0 and s.ms < before_ms]
-
-
-def entity_read(h: Half, sel: list[Sent], index: int) -> bool:
-    """One SUCCESS response to the later ENTITY read, after exactly two ENTITY_AVAILABLE (available_index 0
-    and 1): the ENTITY descriptor the first read returned (the response comparison holds that one equal
-    across the halves), with available_index `index`."""
-    first = responses(h, 2)
-    return (statuses(sel) == [(1, 0)] and len(first) == 1 and available_index(sel[0]) == index
-            and but_available_index(sel[0]) == but_available_index(first[0]) and advertised(h, sel[0].ms) == [0, 1])
-
-
-#: STREAM_OUTPUT 0's GET_STREAM_INFO fields as the fabric notifies them: its talker declared after the
-#: PROBE_TX (stream_id, accumulated latency, the MAAP address, VLAN 2), and withdrawn about 15 s later
-OUT0_DECLARED = bytes.fromhex("f2000000" "0205022002006000" "0200000000010000" "001e8480" "91e0f0000100" "00" "00"
-                              "0000000000000000" "0002" "0000" "00000000" "00" "000000").hex()
-OUT0_WITHDRAWN = bytes.fromhex("a0000000" "0205022002006000" "0000000000000000" "001e8480" "000000000000" "00" "00"
-                               "0000000000000000" "0000" "0000" "00000000" "00" "000000").hex()
-#: the Talker attributes each half declares (IEEE 802.1Q-2018 Table 35-1, 35.2.2.8): the fabric's Talker
-#: Advertise for source 0, the split's Talker Failed for both sources
-FABRIC_TALKER = (1, "020000000001000091e0f00001000002004900017000000000")
-SPLIT_TALKERS = ((2, "0200000000010000000000000000000200d900017000000000000002000000000102"),
-                 (2, "02000000000100010000000000000002001d00017000000000000002000000000102"))
-SRP_ADAPTER = ("the split's talker declaration state never changes: no SRP adapter entry takes MAAP's "
-               "allocation (sw/firmware/ctrl/plat/README.md, Not yet done)")
-SRP_ROUND = "the SRP adapter entry that takes MAAP's allocation (#665)"
-FABRIC_INDEX = ("the fabric's AECP engine serves the AEM image's ENTITY descriptor, whose available_index is the "
-                "image's constant 0, and never reads ADP's")
-
 #: The owed-difference list, apart from the ledger (#665): each row names the
-#: difference, its cause and the step that owes the fix, and asserts its exact values in both halves.
-OWED = (
-    Row("stream-output-0-notices", "Milan v1.2 5.4.5.2, Table 5.22: the talker declaration state changed",
-        lambda h: notices(h, 0x000F, (6, 0)),
-        lambda h, sel: [(recipient(s), td.stream_info(s).hex()) for s in sel]
-        == [(FIRST, OUT0_DECLARED), (SECOND, OUT0_DECLARED), (FIRST, OUT0_WITHDRAWN), (SECOND, OUT0_WITHDRAWN)],
-        lambda h, sel: sel == [],
-        "GET_STREAM_INFO notices of STREAM_OUTPUT 0 to both controllers as its talker declares after the "
-        "PROBE_TX and as it withdraws", "none", shown_aecp, SRP_ADAPTER, SRP_ROUND),
-    Row("split-talker-failed", "IEEE 802.1Q-2018 35.2.2.8; Milan v1.2 4.3.3: a talker's declaration",
-        lambda h: [(k, v) for k, v in sorted(h.msrp.items()) if k[0] in (1, 2)],
-        lambda h, sel: [(k, td.run_length(v)) for k, v in sel]
-        == [(FABRIC_TALKER, "New x2, JoinMt x15, Lv x1, Mt x5")],
-        lambda h, sel: [(k, td.run_length(v)) for k, v in sel]
-        == [(SPLIT_TALKERS[0], "New x2, JoinMt x89"), (SPLIT_TALKERS[1], "New x2, JoinMt x89")],
-        "Talker Advertise for STREAM_OUTPUT 0's stream from the PROBE_TX until it withdraws",
-        "Talker Failed for both sources' streams from boot, never withdrawn", shown_msrp, SRP_ADAPTER,
-        SRP_ROUND),
-    Row("entity-available-index",
-        "IEEE 1722.1-2021 Table 7-2, 6.2.2.15: ENTITY's available_index, the last ENTITY_AVAILABLE's",
-        lambda h: responses(h, 25),
-        lambda h, sel: entity_read(h, sel, 0),
-        lambda h, sel: entity_read(h, sel, 1),
-        "the ENTITY descriptor with available_index 0 after the ENTITY_AVAILABLE that carried 1",
-        "the ENTITY descriptor with available_index 1, its last ENTITY_AVAILABLE's", shown_aecp, FABRIC_INDEX,
-        "#858 (a release-image defect)"),
-)
+#: difference, its cause and the step that owes the fix, and asserts its exact values in both halves. None is owed at
+#: this head: its row stream-output-0-dest-mac, the split's declared STREAM_OUTPUT 0 notices with stream_dest_mac 0,
+#: went with #943, whose firmware answers the Talker's MAAP address, so both halves send the same notices.
+OWED: tuple[Row, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -508,60 +487,10 @@ class GradeRow:
     owed_to: str
 
 
-def mvrp_shown(cap: Capture) -> str:
-    """A half's MVRP as the #857 row reads it: each LeaveAll's millisecond, and its last MRPDU's events."""
-    frames = cap.frames.get("MVRP", [])
-    if not frames:
-        return "no MVRPDU"
-    events = ", ".join(f"VID {e.value} {e.event}" for e in td.mvrp_events(frames[-1])[0])
-    return (f"MVRP LeaveAll at ms {[s.ms for s in frames if td.mvrp_events(s)[1]]}, its last MVRPDU at ms "
-            f"{frames[-1].ms} ({events})")
-
-
-#: The fabric's MVRP as #857 has it: one LeaveAll, then VID 2's Lv at 20 s and no PDU after it
-FABRIC_MVRP = "MVRP LeaveAll at ms [10201], its last MVRPDU at ms 20000 (VID 0002 Lv)"
-#: The two attributes #860 has: the Domain the halves declare (Milan v1.2 4.2.7.2.1) and VID 2, its VLAN
-DOMAIN_KEY, VID2_KEY = (4, "06030002"), (1, "0002")
-#: The fabric's Domain as #860 has it: one New at 200 ms, then JoinMt at every periodic and LeaveAll, with no
-#: MSRPDU received; and its VID 2: one New at 5200 ms, then JoinIn from 6200 ms with no MVRPDU received
-FABRIC_DOMAIN = ("MSRP Domain value 06030002: New x1 from ms 200, JoinMt x79 from ms 1000; received no MSRPDU, its "
-                 "Registrar MT throughout")
-FABRIC_VID2 = ("MVRP VID 0002: New x1 from ms 5200, JoinIn x15 from ms 6200, Lv x1 from ms 20000; received no MVRPDU, "
-               "its Registrar MT throughout")
-ONE_NEW = "#860 (a release-image defect)"
-
-
-def applicant_findings(application: str, key: tuple[int, str]) -> Callable[[str], bool]:
-    """Whether a grade finding is the all-fabric half's Table 10-3 finding of one attribute."""
-    head = f"[MRP] all-fabric {application} {twin_mrp.label_of(application, key)}: "
-    return lambda f: f.startswith(head)
-
-
-def traced(application: str, key: tuple[int, str]) -> Callable[[Capture], str]:
-    """A half's messages for one attribute, as an owed grade row asserts them (twin_mrp.trace_shown)."""
-    return lambda cap: twin_mrp.trace_shown(cap, application, key)
-
-
-#: The owed defects a half's grade finds (#857, #860), apart from the differences OWED holds: each covers its
-#: grade findings while the half shows exactly the behaviour it asserts.
-OWED_GRADES = (
-    GradeRow("fabric-mvrp-leave-all",
-             "IEEE 802.1Q-2018 10.7.9, 10.7.4.3; Milan v1.2 Table 4.3: a full participant's LeaveAll, declaring "
-             "or not", "all-fabric",
-             lambda f: f.startswith("[MRP] all-fabric MVRP: ") and "to the next LeaveAll" in f, mvrp_shown,
-             FABRIC_MVRP, "the fabric's MVRP participant sends nothing, LeaveAll included, once it declares nothing",
-             "#857 (a release-image defect)"),
-    GradeRow("fabric-domain-one-new",
-             "IEEE 802.1Q-2018 Table 10-3: from AN, tx! sends New again; Milan v1.2 4.2.7.2.1: the Domain declared "
-             "after startup", "all-fabric", applicant_findings("MSRP", DOMAIN_KEY), traced("MSRP", DOMAIN_KEY),
-             FABRIC_DOMAIN, "the fabric's Domain participant queues one New at startup and at LINK_UP, then re-joins "
-             "(KL_srp_domain.sv)", ONE_NEW),
-    GradeRow("fabric-vid2-join-in",
-             "IEEE 802.1Q-2018 Table 10-3, 10.7.6.3: from AN, tx! sends New again, and sJ sends JoinIn only with "
-             "the Registrar IN", "all-fabric", applicant_findings("MVRP", VID2_KEY), traced("MVRP", VID2_KEY),
-             FABRIC_VID2, "the fabric's MVRP participant declares a VID with one New, then re-joins it on every "
-             "periodic and LeaveAll tick with JoinIn, the only Join it sends (KL_srp_vlan.sv)", ONE_NEW),
-)
+#: The owed defects a half's grade finds, apart from the differences OWED holds: each covers its grade
+#: findings while the half shows exactly the behaviour it asserts. None is owed at this head: the three rows
+#: it held, the all-fabric half's #857 and #860 defects, went with processor 801ef228 (#893), which fixed them.
+OWED_GRADES: tuple[GradeRow, ...] = ()
 
 
 def apply_grade_rows(cap: Capture, findings: list[str]) -> tuple[list[str], list[str]]:
@@ -646,7 +575,7 @@ def compare(fab: Capture, spl: Capture, between_placements: bool = True) -> dict
         aecp_f, aecp_s, owed_msrp, n, d = compare_rows(hf, hs)
         notes += n
         findings += d
-    d, n = compare_aecp(aecp_f, aecp_s, run_ms)
+    d, n = compare_aecp(aecp_f, aecp_s, run_ms, {"fabric": twin_grades.answers(fab), "split": twin_grades.answers(spl)})
     findings += d
     notes += n
     findings += compare_declarations(twin_mrp.grade(fab), twin_mrp.grade(spl), owed_msrp)

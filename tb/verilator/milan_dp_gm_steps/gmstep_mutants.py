@@ -50,7 +50,6 @@ import argparse
 import signal
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -68,6 +67,7 @@ SOURCES = {
 MAKE_VAR = {"datapath": "DP_SRC", "clkv": "CLKV_SRC", "stage": "RQ_SRC", "restart": "MCR_SRC"}
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure  # noqa: E402
+import mutant_stage  # noqa: E402
 
 #: the render presentation stage's flush: the bind wipe, and nothing else
 #: (#632). The render controls OR a re-base cause into it.
@@ -269,6 +269,26 @@ CONTROLS = [
             "                         (gm_recentre_q_r != " + THIS_CLOCK + ");",
             "boot grandmaster: the detector pulsed once, at this station's own identity -> GM A",
             False, stays_clean=("baseline: the talker streams",)),
+    # A command the processor took, whose answer is lost, must fail: the source
+    # changes and nothing answers. The processor's frames stop once the
+    # talker's gate opens: before that the peer answers a Pdelay_Req when the
+    # next frame leaves, often the processor's, so without any the leg would
+    # not acquire.
+    Control("the processor's answers never reach the wire", "datapath",
+            "  assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w;",
+            "  assign pp_tx_tvalid_w    = pp_txs_tvalid_w   & tx_sa_ok_w & ~(|aaf_stream_en_raw_w);",
+            "media: SET_CLOCK_SOURCE to the CRF answers SUCCESS", False,
+            stays_clean=("acquisition: CLKV healthy",
+                         "source control: a real source change toggles mr once")),
+    # Both of the #621 phase's Stream Output reads, and no other command: their
+    # answers leave under sequence numbers nobody asked for. The two reads then
+    # give the same marker, so "621: no MEDIA_RESET" passes on their difference.
+    Control("the answers to one pair of GET_COUNTERS are lost", "datapath",
+            ".s_data_tdata (pp_tx_tdata_w),",
+            ".s_data_tdata (pp_tx_tdata_w ^\n"
+            "                   ((pp_tx_tdata_w[47:16] inside {32'h2900_0274, 32'h2900_0674})\n"
+            "                    ? 64'h0000_0000_0080_0000 : 64'h0)),",
+            "AECP command 0x0029, sequence 0x7402, is answered", False),
 ]
 
 
@@ -394,7 +414,7 @@ def main() -> int:
                 (c.name.startswith("the policy level") if args.slew else args.all or c.acceptance)]
     passes = 0
     fails = 0
-    with tempfile.TemporaryDirectory(prefix="gmstep-mutants-") as td:
+    with mutant_stage.directory("gmstep-mutants-") as td:
         work = Path(td)
         for key in dict.fromkeys(c.leg for c in selected):
             leg = LEGS[key]

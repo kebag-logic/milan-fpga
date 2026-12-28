@@ -57,7 +57,11 @@ jobs:
             fi
           else
             base="$PUSH_BEFORE_SHA"
-            if [ -n "$base" ] \
+            if [ "${ACT:-false}" = true ]; then
+              # A local push replay (act_ci.py --branch) validates the whole
+              # tip for a batch, never the last merge alone: every file counts.
+              git ls-files > "$RUNNER_TEMP/changed-files"
+            elif [ -n "$base" ] \
                && [ "$base" != 0000000000000000000000000000000000000000 ] \
                && git cat-file -e "$base^{commit}" 2>/dev/null; then
               git diff --no-renames --name-only "$base" "$GITHUB_SHA" \
@@ -73,6 +77,26 @@ jobs:
           rtl="$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed-files")"
           echo "rtl=$rtl" >> "$GITHUB_OUTPUT"
           echo "RTL/tooling relevant: $rtl"
+
+      # The fast pre-gate (scripts/ci_pregate.py): checks that read the
+      # checkout and the changed files alone, in seconds. Every gate job of
+      # this workflow but bdd-conformance needs this one, so a program the
+      # firmware boundary's lists do not name fails the run here, before the
+      # captures that firmware-boundary judges. A firmware source the coverage
+      # ratchet does not record is a warning, never a failure: firmware-unit's
+      # gcov measurement stays the verdict. When this job succeeds both later
+      # jobs run their whole checks. The step runs where they run, on an
+      # RTL/tooling change, with firmware-boundary's scope. The change is
+      # judged first, so that the log names what is wrong with it; then the
+      # self-test runs whatever the verdict, and either failure fails it.
+      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?
+          python3 scripts/ci_pregate.py --selftest || rc=$?
+          exit "$rc"
 
   verilator-lint:
     needs: changes
@@ -563,8 +587,64 @@ jobs:
   # target that builds the stack is pinned; planted and pin controls first.
   # This job has no Verilator, so the builders that need it are named and
   # left out (--without verilator): firmware-verilator judges them.
-  firmware-boundary:
+  # #1003: the builders run in two legs, each on a runner of its own under a
+  # capture of its own (--leg, ctrl_runs.LEGS): the control gate's build in
+  # one, every other builder in the other. firmware-boundary judges both
+  # captures as one, each restored at the path it was made at, with the
+  # controls, the image builders and the stack's own gate. The legs hold the
+  # job's 30 minutes on a runner 1.41 times as slow as the one that set their
+  # figures; the whole step alone did not (docs/testing/CI_WORKFLOWS.md).
+  # The matrix keeps GitHub's own fail-fast, as every hosted matrix does: a
+  # failed leg cancels the other, on a fork too, with no token, so the
+  # judge is skipped and the aggregate fails on the capture's result.
+  # Issue #998; REQ-VER-01 and REQ-VER-04.
+  firmware-boundary-capture:
     needs: changes
+    if: ${{ needs.changes.outputs.rtl == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        leg: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch RTL dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP third_party/tsn-c-stack
+
+      - name: Install GoogleTest and GoogleMock and print the versions
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtest-dev libgmock-dev
+          python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt
+          dpkg-query -W libgtest-dev libgmock-dev
+          g++ --version | head -n 1
+
+      - name: Cache the pinned RV32 SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/br-milan-rv32/host
+          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{ hashFiles('scripts/ci_rv32_sdk.py') }}
+      - name: Install and verify the pinned RV32 SDK
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_rv32_sdk_selftest.py
+          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+
+      - name: Capture one leg of the firmware builders' compiles
+        run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --without verilator --leg "${{ matrix.leg }}/2" --capture-out "$RUNNER_TEMP/firmware-boundary-capture-${{ matrix.leg }}"
+
+      - name: Upload this leg's capture
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-boundary-capture-${{ matrix.leg }}-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-${{ matrix.leg }}
+          if-no-files-found: error
+          retention-days: 3
+
+  firmware-boundary:
+    needs: [changes, firmware-boundary-capture]
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -593,8 +673,19 @@ jobs:
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
 
+      - name: Download leg 0's capture
+        uses: actions/download-artifact@v4
+        with:
+          name: firmware-boundary-capture-0-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-0
+      - name: Download leg 1's capture
+        uses: actions/download-artifact@v4
+        with:
+          name: firmware-boundary-capture-1-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-1
+
       - name: Hold the TSN stack boundary over the firmware builders' compiles
-        run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator
+        run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator --capture "$RUNNER_TEMP/firmware-boundary-capture-0" --capture "$RUNNER_TEMP/firmware-boundary-capture-1"
 
   # #697: the TSN stack's boundary over the compiles only the builders that
   # need Verilator make: the mailbox bench, the MAAP differential and the
@@ -689,8 +780,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      # The elaboration job's private interpreter, LiteX pins, Scala caches,
-      # sbt, VexiiRiscv source and patch series, under the same keys.
+      # The elaboration workers' private interpreter, LiteX pins, sbt archive,
+      # VexiiRiscv source and patch series, under the same keys.
       - name: Put a job-private Python environment on PATH
         run: |
           set -euo pipefail
@@ -705,29 +796,18 @@ jobs:
         run: |
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
-      - name: Cache the Scala toolchain
+      - name: Cache the sbt archive
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
             ~/.cache/milan-sbt
-          key: elaborate-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml') }}
-      - name: Cache the generated CPU metadata
-        uses: actions/cache@v4
-        with:
-          path: ~/vexii-netlist-args
-          key: elaborate-vexii-${{ hashFiles('configs/*.yaml', 'sw/litex/milan_soc.py', 'sw/litex/build.sh', 'sw/litex/sweep.sh', 'sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml') }}
+          key: sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
+      # No CPU metadata cache here: one elaborate worker alone carries it (#737).
       - name: Install sbt
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
@@ -740,17 +820,15 @@ jobs:
             2>/dev/null || true
       - name: Apply the toolchain patch series
         run: sw/litex/patches/apply.sh
+      - name: Fetch the Scala build dependencies
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
 
-      # The platform image's runtime archives (tb/verilator/ctrl_service_budget/runtime_ssp.py) compile picolibc's and
-      # compiler-rt's sources with the RV32 SDK, and LiteX's simulation export reads tapcfg's data; no elaboration
-      # does either, so sw/litex/litex_pins.txt carries none of the three: here they are installed at the revisions
-      # the bench venv carries (#868).
-      - name: Install the image's runtime sources and the simulation's tapcfg data at the bench's revisions
-        run: >-
-          python3 -m pip install --quiet
-          git+https://github.com/litex-hub/pythondata-software-picolibc.git@6a13ccce7c575b32c102dd9dc52178505b81fe39
-          git+https://github.com/litex-hub/pythondata-software-compiler_rt.git@6eb76609c9627bf26635e57c63fb22cda7115887
-          git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@a12c3f592c99f9c082fdc68c065b81cbd6e6b238
+      # The platform image links picolibc and compiler-rt, and LiteX's simulation export reads tapcfg's data (#868).
+      - name: Install the control firmware's runtime packages
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
+      - name: Install the simulation's tapcfg data at the bench's revision
+        run: python3 -m pip install --quiet git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@a12c3f592c99f9c082fdc68c065b81cbd6e6b238
 
       - name: Cache the pinned Verilator build
         id: cache-verilator
@@ -796,17 +874,21 @@ jobs:
       - name: Time the split placement at the wire, without and with the composed load
         run: WIRE_JOBS="$CI_BUILD_JOBS" python3 tb/verilator/ctrl_wire_timing/run.py --ci --build-dir "$RUNNER_TEMP/wire-timing"
 
-  # This stable aggregate is the required fast verdict. Skipped RTL jobs are a
-  # deliberate docs-only result; failures and cancellations remain failures.
+  # This stable aggregate is the required fast verdict. The selector and
+  # bdd-conformance run on every change, so each must succeed. Any other job
+  # may be skipped only when the selector succeeded and published that the
+  # change is docs-only (rtl=false). A draft runs every fast gate, so it
+  # excuses no skip here. A missing or unknown answer is a failure.
   rtl-fast:
     name: rtl-fast
     if: ${{ always() && !cancelled() }}
-    needs: [changes, verilator-lint, bdd-conformance, yosys-elaboration, publication-census, split-cdc, firmware-unit, firmware-control-mutants, firmware-aecp-mutants, firmware-srp-mutants, firmware-boundary, firmware-verilator, wire-timing]
+    needs: [changes, verilator-lint, bdd-conformance, yosys-elaboration, publication-census, split-cdc, firmware-unit, firmware-control-mutants, firmware-aecp-mutants, firmware-srp-mutants, firmware-boundary-capture, firmware-boundary, firmware-verilator, wire-timing]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require every applicable fast gate to pass
         env:
+          CHANGES_RTL: ${{ needs.changes.outputs.rtl }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERILATOR_LINT_RESULT: ${{ needs.verilator-lint.result }}
           BDD_CONFORMANCE_RESULT: ${{ needs.bdd-conformance.result }}
@@ -817,12 +899,19 @@ jobs:
           FIRMWARE_CONTROL_MUTANTS_RESULT: ${{ needs.firmware-control-mutants.result }}
           FIRMWARE_AECP_MUTANTS_RESULT: ${{ needs.firmware-aecp-mutants.result }}
           FIRMWARE_SRP_MUTANTS_RESULT: ${{ needs.firmware-srp-mutants.result }}
+          FIRMWARE_BOUNDARY_CAPTURE_RESULT: ${{ needs.firmware-boundary-capture.result }}
           FIRMWARE_BOUNDARY_RESULT: ${{ needs.firmware-boundary.result }}
           FIRMWARE_VERILATOR_RESULT: ${{ needs.firmware-verilator.result }}
           WIRE_TIMING_RESULT: ${{ needs.wire-timing.result }}
         run: |
           set -euo pipefail
           bad=0
+          docs_only=false
+          case "$CHANGES_RTL" in
+            true) ;;
+            false) docs_only=true ;;
+            *) echo "changes published no valid rtl answer: '$CHANGES_RTL'" >&2; bad=1 ;;
+          esac
           for pair in \
             "changes:$CHANGES_RESULT" \
             "verilator-lint:$VERILATOR_LINT_RESULT" \
@@ -834,14 +923,17 @@ jobs:
             "firmware-control-mutants:$FIRMWARE_CONTROL_MUTANTS_RESULT" \
             "firmware-aecp-mutants:$FIRMWARE_AECP_MUTANTS_RESULT" \
             "firmware-srp-mutants:$FIRMWARE_SRP_MUTANTS_RESULT" \
+            "firmware-boundary-capture:$FIRMWARE_BOUNDARY_CAPTURE_RESULT" \
             "firmware-boundary:$FIRMWARE_BOUNDARY_RESULT" \
             "firmware-verilator:$FIRMWARE_VERILATOR_RESULT" \
             "wire-timing:$WIRE_TIMING_RESULT"; do
             name="${pair%%:*}"
             result="${pair#*:}"
             printf '%-24s %s\n' "$name" "$result"
-            case "$result" in
-              success|skipped) ;;
+            case "$name:$result:$docs_only" in
+              *:success:*) ;;
+              changes:*|bdd-conformance:*) bad=1 ;;
+              *:skipped:true) ;;
               *) bad=1 ;;
             esac
           done

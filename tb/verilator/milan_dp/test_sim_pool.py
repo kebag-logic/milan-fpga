@@ -34,14 +34,13 @@ What the arms hold, and why each one is here:
   order, the dump file ends with the last writer's bytes, and an empty name
   fails at the first writer as the sequential recipe did;
 * the runner's own lines add no check and no failure to the suite's tally;
-* the Makefile hands the runner the fifteen legs of the recipe, in the recipe's
+* the Makefile hands the runner the legs LEGACY_LEGS lists, in the recipe's
   order and with its banners, at two workers unless SIM_JOBS says one; then
   render_mutants.py is the recipe's last step, and nothing of the #387 GM step
   leg is built or run (#621 moved it to ../milan_dp_gm_steps).
 
 A runner that never has two legs alive leaves the two arms that need two
-waiting rather than passing: ending that wait is the person's or the per-suite
-wall clock's, as render_mutants.py documents for a livelocking mutant.
+waiting. The CI step bounds the run, and its SIGTERM fails that arm by name.
 Over-concurrency is checked by every leg as it starts and by the arm while it
 holds legs; a runner that launched an extra leg would have to stall for longer
 than a leg takes to start, at every such check, to go unseen. Linux only: the
@@ -69,10 +68,8 @@ RUNNER = HERE / "sim_pool.py"
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import FAIL_MARKER, log_reports_failure, scan  # noqa: E402
 
-#: The ordinary legs and banners at dev 5c78ce2e, including #508 and #530,
-#: the #658 leg dev 30e3c018 (PR #670) added, #637's two multi-port legs, and
-#: #774's per-source TSpec leg on the 8x8 shape.
-#: The rebase retains this full inventory and each existing execution phase.
+
+#: The recipe's ordinary legs and banners, written out on purpose: a change of ORDINARY_CASES must be made here too.
 LEGACY_LEGS = (
     (None, "./obj_dir/Vmilan_dp_sim"),
     ("---- Milan 5.4.5 notifications and the #508 GET_STREAM_INFO seam, "
@@ -82,6 +79,12 @@ LEGACY_LEGS = (
      "./obj_crflic/Vmilan_dp_crflic"),
     ("---- #774 per-source TSpec MaxFrameSize on the AX 8x8 shape, TIMED on the crflic grid ----",
      "./obj_tspec8/Vmilan_dp_tspec8"),
+    ("---- processor #202: the Stream ID move after a MAAP conflict on the wire, the shipping shape, "
+     "TIMED on the crflic grid ----",
+     "./obj_sidmove/Vmilan_dp_sidmove"),
+    ("---- processor #202: the Stream ID move on the wire, two AAF talkers of the 8x8 shape, "
+     "a TCTX uid named ----",
+     "./obj_sidmove8/Vmilan_dp_sidmove8"),
     ("---- #658 the power-on audio maps, Milan 5.4.2.7 and a restored format ----",
      "./obj_dynmap/Vmilan_dp_dynmap"),
     (None, "./obj_nxn/Vmilan_dp_nxn"),
@@ -101,6 +104,20 @@ LEGACY_LEGS = (
      "./obj_maprec8/Vmilan_dp_maprec8"),
     ("---- #637 the map records across the 4x4 shape's four input ports ----",
      "./obj_maprec4/Vmilan_dp_maprec4"),
+    ("---- the map writer's abandoned write, ended by the backend's starved-write bound ----",
+     "./obj_drain/Vmilan_dp_drain"),
+    ("---- #665: the split placement's control path, KL_mbx through KL_mbx_cdc to the "
+     "CTRL_SPLIT_P = 1 datapath ----",
+     "./obj_split/Vmilan_dp_split"),
+    ("---- #839 every frame from reset carries the station MAC, through milan_init()'s "
+     "own boot order ----",
+     "./obj_bootsa/Vmilan_dp_bootsa"),
+    ("---- the answer windows at their seam, clock by clock, on the shipping AX7101 shape ----",
+     "./obj_qseam/Vmilan_dp_qseam"),
+    ("---- the answer windows at their seam, clock by clock, on the 8x8 shape ----",
+     "./obj_qseam8/Vmilan_dp_qseam8"),
+    ("---- the answer windows at their seam across a grandmaster change, the gPTP plane on ----",
+     "./obj_qseamgm/Vmilan_dp_qseamgm"),
 )
 
 #: the fake leg every arm runs; a leg's executable imports it with its config
@@ -229,8 +246,7 @@ class Scenario:
         self.ledger.touch()
         self.announce = root / "announce.fifo"
         os.mkfifo(self.announce)
-        #! Held read-write, so a leg never blocks opening it and a read here
-        #! never sees end-of-file between two legs.
+        #! Held read-write: a leg never blocks opening it, a read never ends between two legs.
         self.announce_fd = os.open(self.announce, os.O_RDWR)
         self.announcements = os.fdopen(os.dup(self.announce_fd), "rb", buffering=0)
         (root / "fake_leg.py").write_text(FAKE_LEG)
@@ -280,7 +296,15 @@ class Scenario:
     def next_start(self) -> dict:
         """Block until the next leg announces itself. A pidfd is kept on the
         leg when it holds, and on its descendant, which always holds: both are
-        then certainly alive, so the pid cannot have been reused."""
+        then certainly alive, so the pid cannot have been reused. A runner that ends first fails here (#720)."""
+        runner_fd = os.pidfd_open(self.runner.pid)
+        poller = select.poll()
+        poller.register(self.announcements, select.POLLIN)
+        poller.register(runner_fd, select.POLLIN)
+        ready = [fd for fd, _event in poller.poll()]
+        os.close(runner_fd)
+        if self.announcements.fileno() not in ready:
+            raise AssertionError(f"exit {self.runner.wait()} before the next leg started: {self.stderr()}")
         news = json.loads(self.announcements.readline())
         alive = [news["descendant"]] if news["descendant"] is not None else []
         if news["holds"]:
@@ -370,6 +394,19 @@ class Scenario:
         os.close(self.announce_fd)
 
 
+class Ended(Exception):
+    """The caller's bound ended the run while an arm or a control had no verdict."""
+
+
+def end_on_sigterm() -> None:
+    """Turn the first SIGTERM into Ended, so the running arm cleans up and fails by name; ignore the rest."""
+    def end(_signo: int, _frame: object) -> None:
+        """The handler; `timeout` signals its child, then the group."""
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise Ended("NO VERDICT: SIGTERM, the caller's bound, ended the run here")
+    signal.signal(signal.SIGTERM, end)
+
+
 @contextlib.contextmanager
 def scenario() -> Iterator[Scenario]:
     """A Scenario in a fresh directory, torn down however the arm ends."""
@@ -416,9 +453,10 @@ def run_to_end(case: Scenario, args: list[str], env: dict[str, str]) -> int:
 
 
 def clean_env(**extra: str) -> dict[str, str]:
-    """This process's environment without any frame-dump or make state, plus `extra`."""
+    """This process's environment without any frame-dump, make or worker-count state (a CI job
+    sets SIM_JOBS for its own pools, and the recipe refuses more than 2), plus `extra`."""
     env = {key: value for key, value in os.environ.items()
-           if key not in ("MILAN_COUNTER_FRAME_OUT", "MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+           if key not in ("MILAN_COUNTER_FRAME_OUT", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "SIM_JOBS")}
     env.update(extra)
     return env
 
@@ -868,17 +906,13 @@ def logical_lines(text: str) -> list[str]:
 
 
 def arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs() -> None:
-    """`make -n run`: the runner gets exactly the recipe's fifteen legs, in its
-    order and with its banners, two workers unless SIM_JOBS=1 and whatever
-    -j says, after all ordinary builds and before render_mutants.py, on a line
-    whose errors make does not ignore. render_mutants.py is the last step, and
-    no line builds or runs the #387 GM step leg, its banner or its controls:
-    #621 moved them to ../milan_dp_gm_steps, and run no longer depends on it."""
-    expected: list[str] = []
-    for banner, exe in LEGACY_LEGS:
-        if banner is not None:
-            expected += ["--banner", banner]
-        expected.append(exe)
+    """`make -n run`: the runner gets exactly the legs LEGACY_LEGS lists, in its order and with its banners, two
+    workers unless SIM_JOBS=1 and whatever -j says, after each leg's binary is built once and before
+    render_mutants.py, on a line whose errors make does not ignore. render_mutants.py is the last step, and no line
+    builds or runs the #387 GM step leg, its banner or its controls (#621: ../milan_dp_gm_steps). An ordinary case
+    without options stops make by name, before a suite is built or run."""
+    expected = [word for banner, exe in LEGACY_LEGS
+                for word in ([exe] if banner is None else ["--banner", banner, exe])]
     variants = (([], "2"), (["SIM_JOBS=1"], "1"), (["-j8"], "2"),
                 (["NOTIFY_MDIR=obj_notify_custom", "CRFLIC_MDIR=obj_crflic_custom"], "2"))
     for extra, jobs in variants:
@@ -895,15 +929,19 @@ def arm_the_makefile_hands_the_runner_the_recipes_ordinary_legs() -> None:
                         .replace("./obj_crflic/", "./obj_crflic_custom/")
                         for word in selected]
         assert words == ["exec", "python3", "sim_pool.py", f"--jobs={jobs}", *selected], words
-        built = [k for k, line in enumerate(lines)
-                 for _banner, exe in LEGACY_LEGS if line.endswith(f"-o {Path(exe).name}")]
-        assert len(built) == len(LEGACY_LEGS), f"{extra}: {len(built)} of the ordinary builds"
+        built = {k: Path(exe).name for k, line in enumerate(lines)
+                 for _banner, exe in LEGACY_LEGS if line.endswith(f"-o {Path(exe).name}")}
+        assert sorted(built.values()) == sorted(Path(exe).name for _banner, exe in LEGACY_LEGS), (extra, built)
         render_at = lines.index("python3 render_mutants.py")
         assert max(built) < runner_at[0] < render_at, extra
         after = [line for line in lines[render_at + 1:] if not line.startswith("make: ")]
         assert after == [], f"{extra}: steps after render_mutants.py: {after}"
         gmstep = [line for line in lines if "gmstep" in line.lower() or "gm step" in line.lower()]
         assert gmstep == [], f"{extra}: run still builds or runs the GM step leg: {gmstep}"
+    dry = subprocess.run(["make", "-n", "-C", str(HERE), "run", "ORDINARY_CASES=base newleg"],
+                         env=clean_env(), capture_output=True, text=True, check=False)
+    assert dry.returncode == 2 and "ordinary case newleg has no CASE_OPTIONS_newleg" in dry.stderr, dry.stderr
+    assert "build-base" not in dry.stdout and "run-gptp" not in dry.stdout, dry.stdout
     recipe = [line for line in (HERE / "Makefile").read_text().splitlines()
               if "sim_pool.py" in line and line.startswith("\t")]
     assert len(recipe) == 1, recipe
@@ -937,6 +975,7 @@ def main() -> int:
     if not hasattr(os, "pidfd_open") or not Path("/proc/self/stat").is_file():
         print("[FAIL] these arms need Linux /proc and os.pidfd_open; nothing was run")
         return 1
+    end_on_sigterm()
     passes = fails = 0
     for arm in ARMS:
         try:
@@ -947,6 +986,8 @@ def main() -> int:
             #! rest of the list unrun and unreported.
             fails += 1
             print(f"[FAIL] {arm.__name__}: {type(finding).__name__}: {finding}")
+            if isinstance(finding, Ended):
+                break
         else:
             passes += 1
             print(f"[PASS] {arm.__name__}")

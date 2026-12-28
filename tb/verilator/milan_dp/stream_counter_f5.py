@@ -66,7 +66,7 @@ def main() -> int:
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         path = source / "aecp/aecp.c"
         text = path.read_text()
-        anchor = "e->counter_at = departure_ms + 1000u;"
+        anchor = "e->counter_at = departure_ms + 1001u;"
         if text.count(anchor) != 1:
             raise RuntimeError("counter deadline plant anchor moved")
         delay = 2000 if args.variant == "late" else 500

@@ -9,7 +9,7 @@ ceiling) plus any normative wait W (FR_NFR.md 3.4.1, the per-family rule of
 the owner's decision of 2026-10-29 on #665), and its margin to the family's
 normative timeout is recorded beside it. Those are the bounds in the tree at
 this base; the amended bounds of the decisions of 2026-11-06 on #665 are a
-column for information and grade nothing, until #810 brings them.
+column for information and grade nothing.
 
 Each hook's ordering obligation is checked apart from the budget (#664,
 ruling of 2026-10-06, item 4), on the same logs: a check reads the order of
@@ -35,7 +35,8 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / 'tb/verilator/ctrl_service_budget'))
-import frames as f  # noqa: E402  the CPU budget harness's frames, read only
+import answers  # noqa: E402  the CPU budget harness's stated responses, read only
+import frames as f  # noqa: E402  its frames, read only
 import grade  # noqa: E402  its grader, read only
 import scenario  # noqa: E402  its stimulus, read only
 from scenario import CH, MS, Group, Point, Probe  # noqa: E402
@@ -69,9 +70,9 @@ UNKEPT_TYPE = 0x0002
 #: The bus cycles of a millisecond at the 100 MHz bus (the CPU budget harness's MS).
 BUS_MS = MS
 #: The amended bounds of the owner's decisions of 2026-11-06 on #665, for information: a table's column, never a
-#: grade, as they reach the tree with #810 and this harness re-grades then. SRP/MRP's service is T_svc, no longer
-#: min(T_svc, its ceiling). A notice queued behind others is within a bound #810 derives at its point's recipients
-#: (Milan v1.2 5.3.4.2: 16 controllers per AVB interface), at most this ceiling, by the point's interfaces.
+#: grade. SRP/MRP's service is T_svc, which is its graded bound too. A notice queued behind others had this ceiling,
+#: by the point's interfaces (Milan v1.2 5.3.4.2: 16 controllers each). Later rulings gave it more time:
+#: FR_NFR.md 3.4.1 has the bounds in force.
 AMENDED_SRP_MS = 20.0
 AMENDED_QUEUED_CEILING_MS = {1: 20.0, 2: 60.0}
 #: The paths whose notices queue behind other descriptors' (the ALL push, as one path and per descriptor).
@@ -122,8 +123,18 @@ class Plant:
 SPIN = '\tfor (volatile uint32_t n = 0; n < 120000u; ++n) {\n\t}\n'
 
 
-#: The notification loop of aecp.c's transmit; the late plant spins once before a fan-out's first recipient.
-NOTIFY_LOOP = '\twhile (a->notify && a->recipient < a->cfg.interfaces * AECP_REGISTRATIONS) {'
+#: The notification loop of aecp.c's fan_out, which transmit calls while a notice is owed, its cursor `at` (the
+#: owed-notice queue's or the response buffer's, #894); the late plant spins once before a fan-out's first recipient.
+NOTIFY_LOOP = '\tunsigned k = *at;\n\twhile (!owed && k < total) {'
+#: transmit's body with the notices before the response. A notice is made in the response's own buffer, which
+#: changes only the head, up to the message's payload: the plant keeps the head and puts it back, so that the
+#: response still leaves as the answer, only late. Without that no answer is sent, which is another fault.
+NOTICES_FIRST = ('static uint8_t head[38];\n\tstatic bool kept;\n'
+                 '\tif (a->response_owed && !kept) {\n'
+                 '\t\tmemcpy(head, a->response, sizeof(head));\n\t\tkept = true;\n\t}\n'
+                 '\tif (notices(a, drains)) {\n\t\treturn true;\n\t}\n'
+                 '\tif (kept) {\n\t\tmemcpy(a->response, head, sizeof(head));\n\t\tkept = false;\n\t}\n'
+                 '\treturn respond(a);')
 
 
 def late(path: str, anchor: str, group: str, hook: str, probe: str) -> Plant:
@@ -182,14 +193,15 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
          'the commands of one controller are answered in their arrival order, the owed responses first in first out '
          '(MAILBOX_SPLIT.md, ACMP service latency)',
          'acmp_order',
-         late('acmp/acmp_mbx.c', '\tacmp_rx(&m->acmp, f->interface, f->bytes, f->len);\n}', 'hooks-late-acmp',
+         late('acmp/acmp_mbx.c', '\tif (acmp_rx(&m->acmp, f->interface, f->bytes, f->len)) {\n', 'hooks-late-acmp',
               'H-ACMP', 'hooks-late-acmp.get_rx_state.if0'),
          Plant((('acmp/acmp_mbx.c',
-                 '\tstruct acmp_mbx *m = ctx;\n\tacmp_rx(&m->acmp, f->interface, f->bytes, f->len);\n}',
+                 '\tstruct acmp_mbx *m = ctx;\n\tif (acmp_rx(&m->acmp, f->interface, f->bytes, f->len)) {\n'
+                 '\t\treturn;\n\t}\n',
                  '\tstruct acmp_mbx *m = ctx;\n\tstatic struct mbx_frame held;\n\tstatic bool holding;\n'
                  '\tif (!holding) {\n\t\theld = *f;\n\t\tholding = true;\n\t\treturn;\n\t}\n'
-                 '\tacmp_rx(&m->acmp, f->interface, f->bytes, f->len);\n\tholding = false;\n'
-                 '\tacmp_rx(&m->acmp, held.interface, held.bytes, held.len);\n}'),),
+                 '\tholding = false;\n\tif (acmp_rx(&m->acmp, f->interface, f->bytes, f->len)) {\n'
+                 '\t\t(void)acmp_rx(&m->acmp, held.interface, held.bytes, held.len);\n\t\treturn;\n\t}\n'),),
                'hooks-order-acmp', 'ORDER H-ACMP')),
     Hook('H-AECP', ('aecp',), 'IEEE 1722.1-2021 9.3.2.6; Milan v1.2 5.4.3.4',
          'every face value a response promises is committed before that response (ARCHITECTURE_HW_SW_SPLIT.md '
@@ -199,8 +211,8 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
          late('aecp/aecp_mbx.c', '\taecp_rx(&m->core, f->interface, f->bytes, f->len);\n}', 'hooks-late-aecp',
               'H-AECP', 'hooks-late-aecp.read_descriptor.if0'),
          Plant((('aecp/aecp_face.c',
-                 '\t\t\tpublish(f, i, settings, i == home ? stream : NULL, kind == AECP_CHANGE_CONFIGURATION);',
-                 '\t\t\tf->owed[i] = true;'),
+                 '\t\t\tpublish(f, i, settings, i == home ? stream : NULL, every);',
+                 '\t\t\tf->owed[i] = true; (void)every;'),
                 ('aecp/aecp.c', '((AECP_WAITS >> cmd) & 1u) != 0u && !applied(a)) {',
                  '((AECP_WAITS >> cmd) & 1u) != 0u && false) {')),
                'aecp', 'ORDER H-AECP')),
@@ -208,21 +220,10 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
          'the successful command\'s response is committed before any of its notifications (Milan v1.2 5.4.5.2; '
          'IEEE 1722.1-2021 7.5.2; FR_NFR.md 3.4.1)',
          'response_before_notice',
-         Plant((('aecp/aecp.c', NOTIFY_LOOP, '\tif (a->notify && a->recipient == 0u) {\n' + SPIN.replace('\t', '\t\t')
+         Plant((('aecp/aecp.c', NOTIFY_LOOP, '\tif (*at == 0u) {\n' + SPIN.replace('\t', '\t\t')
                  + '\t}\n' + NOTIFY_LOOP),), 'hooks-late-notify', 'LATE H-NOTIFY',
                probe='hooks-late-notify.set_name.if0'),
-         Plant((('aecp/aecp.c', 'static bool transmit(struct aecp *a)\n{\n\tif (a->response_owed) {\n',
-                 'static bool transmit(struct aecp *a)\n{\n\tstatic uint8_t solicited[AECP_FRAME_BYTES];\n'
-                 '\tstatic size_t solicited_bytes;\n\tstatic unsigned solicited_interface;\n\tstatic bool reorder;\n'
-                 '\tif (a->response_owed && a->notify && !reorder) {\n'
-                 '\t\tmemcpy(solicited, a->response, a->response_bytes);\n'
-                 '\t\tsolicited_bytes = a->response_bytes;\n\t\tsolicited_interface = a->response_interface;\n'
-                 '\t\treorder = true;\n\t}\n\tif (a->response_owed && !reorder) {\n'),
-                ('aecp/aecp.c', '\t\t++a->recipient;\n\t}\n\ta->notify = false;\n\treturn false;\n}',
-                 '\t\t++a->recipient;\n\t}\n\ta->notify = false;\n\tif (reorder) {\n'
-                 '\t\tmemcpy(a->response, solicited, solicited_bytes);\n\t\ta->response_bytes = solicited_bytes;\n'
-                 '\t\ta->response_interface = solicited_interface;\n\t\tif (!send(a)) {\n\t\t\treturn true;\n\t\t}\n'
-                 '\t\treorder = false;\n\t\ta->response_owed = false;\n\t}\n\treturn false;\n}')),
+         Plant((('aecp/aecp.c', 'return respond(a) || notices(a, drains);', NOTICES_FIRST),),
                'aecp-fanout', 'ORDER H-NOTIFY')),
     Hook('H-COUNTERS', ('notify',), 'Milan v1.2 5.4.5.2, Table 5.22; 5.3.7.7, 5.3.8.10',
          'a descriptor\'s counter pushes to one recipient leave at least 1 s apart at the wire, and a change '
@@ -232,8 +233,8 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n',
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n' + SPIN),),
                'hooks-counters', 'LATE H-COUNTERS', 'answering', 'counters.first.if0'),
-         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || (e->counter_sent && !due(a->now, '
-                 'e->counter_at)))))', '(bit == 3u && e->awaiting_output))'),),
+         Plant((('aecp/aecp.c', '(bit == 3u && (e->awaiting_output || waits(a->now, e->counter_at))))',
+                 '(bit == 3u && e->awaiting_output))'),),
                'hooks-counters', 'ORDER H-COUNTERS', 'answering')),
     Hook('H-MAAP', ('maap',), 'IEEE 1722-2016 B.3.4.2, B.3.6.6, Table B.8; Milan v1.2 4.3.3.1',
          'the talker DA gate is published before the allocation is reported to the CSR window (maap_mbx.c, range; '
@@ -384,7 +385,7 @@ def loaded_notify_group(p: Point) -> Group:
     payload = f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + name
     frame = f.aem_command(f.Aem(p.entity_id, scenario.CTL2, scenario.CTL_MAC, p.mac, 0x73ff), 0x0010, payload)
     g.probe(Probe('hooks-load-notify.set_name.if0', 'SET_NAME fan-out under the composed load', 'notify',
-                  f'rxc:{aecp}', [f'resp:{aecp}:73ff', f'notify:{aecp}:0010:0:0'], expect='aecp_response',
+                  f'rxc:{aecp}', [f'resp:{aecp}:73ff', f'notify:{aecp}:0010:0:0'], expect=answers.aem(0x0010),
                   recipients=everyone, until='composed_end', path='aecp_fanout.set_name'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} {burst + len(everyone)} within {900 * MS}',
             settle='quiet 3 within 50000000')
@@ -413,11 +414,15 @@ def loaded_counters_group(p: Point) -> Group:
     return g
 
 
+#: The groups made for one hook's ordering check, and that hook: a run of one owes at least one instance of it.
+ORDER_GROUPS = {'hooks-order-adp': 'H-ADP', 'hooks-order-acmp': 'H-ACMP'}
+
+
 def order_adp_group(p: Point) -> Group:
     """H-ADP's ordering check: a grandmaster change on every interface, then the ENTITY_AVAILABLE it causes after
     its delay (Milan v1.2 5.6.3.5.7, a draw of 0 to 4 s), twice."""
     adp = CH['adp']
-    g = Group('hooks-order-adp', sim_ms=11000)
+    g = Group('hooks-order-adp', sim_ms=13000)
     scenario.ready(g, p, link=False)
     scenario.advertised(g, p)
     for n in (1, 2):
@@ -499,14 +504,14 @@ def late_groups(p: Point) -> list[Group]:
     g = Group('hooks-late-acmp', sim_ms=1500)
     scenario.ready(g, p)
     g.probe(Probe('hooks-late-acmp.get_rx_state.if0', 'GET_RX_STATE', 'acmp', f'rxc:{acmp}', [f'resp:{acmp}:7510'],
-                  path='acmp.get_rx_state'),
+                  expect=answers.acmp('GET_RX_STATE_RESPONSE'), path='acmp.get_rx_state'),
             f'frame 0 {scenario.acmp_cmd(p, "GET_RX_STATE", 0, 0x7510).hex()}', wait=f'tx {acmp} 1 within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-aecp', sim_ms=1500)
     scenario.ready(g, p)
     frame = f.read_descriptor(f.Aem(p.entity_id, scenario.CTL1, scenario.CTL_MAC, p.mac, 0x7520), 0, 0)
     g.probe(Probe('hooks-late-aecp.read_descriptor.if0', 'READ_DESCRIPTOR type 0', 'aecp', f'rxc:{aecp}',
-                  [f'resp:{aecp}:7520'], path='aecp.read_descriptor.t0.i0.c0'),
+                  [f'resp:{aecp}:7520'], expect=answers.aem(0x0004), path='aecp.read_descriptor.t0.i0.c0'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} 1 within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-notify', sim_ms=2000)
@@ -516,7 +521,8 @@ def late_groups(p: Point) -> list[Group]:
     frame = f.aem_command(f.Aem(p.entity_id, scenario.CTL2, scenario.CTL_MAC, p.mac, 0x75ff), 0x0010,
                           f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + f.be(0, 2) + name)
     g.probe(Probe('hooks-late-notify.set_name.if0', 'set_name', 'notify', f'rxc:{aecp}',
-                  [f'resp:{aecp}:75ff', f'notify:{aecp}:0010:0:0'], recipients=everyone, path='aecp_fanout.set_name'),
+                  [f'resp:{aecp}:75ff', f'notify:{aecp}:0010:0:0'], expect=answers.aem(0x0010), recipients=everyone,
+                  path='aecp_fanout.set_name'),
             f'frame 0 {frame.hex()}', wait=f'tx {aecp} {1 + len(everyone)} within {400 * MS}')
     out.append(g)
     g = Group('hooks-late-maap', sim_ms=3500)
@@ -536,10 +542,16 @@ def late_groups(p: Point) -> list[Group]:
     return out
 
 
+def as_the_budget_reads_it(build: dict) -> dict:
+    """The build for the CPU budget harness's groups. The answering face answers the reads that harness's
+    answering-ports variant answers, so its rows' responses, and the rows only that variant has, are stated for it."""
+    return {**build, 'variant': 'answering-ports'} if build.get('arm') == 'answering' else build
+
+
 def groups(p: Point, build: dict) -> list[Group]:
     """Every group of a build, longest first: the CPU budget harness's own (but the fixture's and the boot
     fault's), then this harness's; the counter groups with the answering face only."""
-    out = [g for g in scenario.all_groups(p, build) if g.name not in ('fixture', 'boot-fault')]
+    out = [g for g in scenario.all_groups(p, as_the_budget_reads_it(build)) if g.name not in ('fixture', 'boot-fault')]
     out += [loaded_notify_group(p), order_adp_group(p), order_acmp_group(p), aging_group(p), *late_groups(p)]
     if build.get('arm') == 'answering':
         out += [*counters_groups(p, build), loaded_counters_group(p)]
@@ -704,36 +716,67 @@ def discovery_order(log: grade.Log, group: Group, own: list[list[str]], spec: di
     return out
 
 
+def acmp_command(frame: bytes) -> tuple[int, int] | None:
+    """An ACMP command's controller and sequence_id; None for any other frame."""
+    if len(frame) < 64 or frame[14] != 0xFC or frame[15] & 1:
+        return None
+    return int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big')
+
+
+def acmp_answers(log: grade.Log) -> dict[tuple[int, int, int], int]:
+    """The first commit of each ACMP response, by its interface, controller and sequence_id."""
+    out: dict[tuple[int, int, int], int] = {}
+    for c, ch, inter, fr in log.tx:
+        seq = grade.response_sequence(fr) if ch == CH['acmp'] else None
+        if seq is not None and len(fr) > 33:
+            out.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq), c)
+    return out
+
+
+def acmp_overlaps(log: grade.Log, group: Group, replies: list[bytes]) -> list[tuple[int, tuple, tuple]]:
+    """Each interface's neighbouring commands from one controller, the second received before the first was
+    answered: the interface, then each command's receive commit, sequence_id and answer's commit."""
+    answers = acmp_answers(log)
+    by_key: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
+    for cycle, frame in frames_received(log, group, replies):
+        command = acmp_command(frame)
+        if cycle is None or command is None:
+            continue
+        interface = next((i for i, *asked in answers if tuple(asked) == command), None)
+        if interface is not None:
+            by_key.setdefault((interface, command[0]), []).append((cycle, command[1], answers[(interface, *command)]))
+    pairs = [(interface, first, second) for (interface, _), rows in by_key.items()
+             for first, second in zip(sorted(rows), sorted(rows)[1:])]
+    return [(interface, first, second) for interface, first, second in pairs if second[0] < first[2]]
+
+
 def acmp_order(log: grade.Log, group: Group, own: list[list[str]], spec: dict) -> Checked:
     """H-ACMP: two commands from one controller on one interface, the second received before the first was
     answered, are answered in their arrival order."""
     out = Checked()
-    text_replies = spec.get('_replies', [])
-    commands = []
-    for cycle, frame in frames_received(log, group, text_replies):
-        if cycle is None or len(frame) < 64 or frame[14] != 0xFC or frame[15] & 1:
-            continue
-        commands.append((cycle, int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big')))
-    answers = {}
-    for c, ch, inter, fr in log.tx:
-        seq = grade.response_sequence(fr) if ch == CH['acmp'] else None
-        if seq is not None and len(fr) > 33:
-            answers.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq), c)
-    by_key = {}
-    for cycle, controller, seq in commands:
-        interface = next((i for i, ctl, s in answers if ctl == controller and s == seq), None)
-        if interface is not None:
-            by_key.setdefault((interface, controller), []).append((cycle, seq, answers[(interface, controller, seq)]))
-    for (interface, controller), rows in by_key.items():
-        rows.sort()
-        for (c0, s0, a0), (c1, s1, a1) in zip(rows, rows[1:]):
-            if c1 >= a0:
-                continue
-            out.applied += 1
-            if a1 < a0:
-                out.findings.append(f'ORDER H-ACMP: on interface {interface} the command {s1:#06x} received at {c1} '
-                                    f'after {s0:#06x} at {c0} was answered first ({a1} before {a0})')
+    for interface, (c0, s0, a0), (c1, s1, a1) in acmp_overlaps(log, group, spec.get('_replies', [])):
+        out.applied += 1
+        if a1 < a0:
+            out.findings.append(f'ORDER H-ACMP: on interface {interface} the command {s1:#06x} received at {c1} '
+                                f'after {s0:#06x} at {c0} was answered first ({a1} before {a0})')
     return out
+
+
+def acmp_unproved(text: str, group: Group, spec: dict) -> list[str]:
+    """What hooks-order-acmp's log lacks to have checked H-ACMP's order; nothing for another group. The group
+    measures no path, so no missing answer is refused by its grade: each command needs its answer on the interface
+    it was sent to, and each interface two commands that waited together."""
+    if group.name != 'hooks-order-acmp':
+        return []
+    log, _ = parsed(text, spec['sys_hz'], spec['cpu_hz'])
+    frames = [s.split() for s in group.steps if s.startswith('frame ')]
+    asked = [(int(w[1]), *command) for w in frames if (command := acmp_command(bytes.fromhex(w[2])))]
+    answers = acmp_answers(log)
+    compared = {interface for interface, *_ in acmp_overlaps(log, group, replies_of(text))}
+    return ([f'{group.name}: the command {seq:#06x} has no answer on interface {i}' for i, controller, seq in asked
+             if (i, controller, seq) not in answers]
+            + [f'{group.name}: no two commands waited together on interface {i}, so no order was compared'
+               for i in range(spec['interfaces']) if i not in compared])
 
 
 #: AECP commands whose change commits the face's settings (aecp_face.c changed): LOCK_ENTITY, SET_CLOCK_SOURCE

@@ -1,22 +1,31 @@
 # Mark II area plan
 
-Stage 1 of [#640](https://github.com/kebag-logic/milan-fpga/issues/640) plans the [NFR-RES-01](../reference/FR_NFR.md#35-resource-reliability-and-the-rest) redesign.
-Round 1d uses records committed on dev `5603c353`.
-It incorporates the [recorded decisions](#recorded-decisions).
-The original 2026-10-05 inventory remains labelled measurement history.
-This stage changes documentation only.
-Milestone 12 precedes P3, with delivery planned by 2026-12-15.
-The [#396](https://github.com/kebag-logic/milan-fpga/issues/396) release campaigns run on the qualified redesigned image.
+This page plans [#640](https://github.com/kebag-logic/milan-fpga/issues/640): Mark II under 20,000 LUTs.
+The owner decided that target and its means on 2026-10-31.
+
+The Mark II sections come first and govern.
+The Mark I sections after them are measurement history.
+
+Each figure is marked as a measurement or an estimate.
+This page changes documentation only.
 
 ## Contents
 
-- **[Summary](#summary)** -- The recorded baseline, split estimate, remaining savings and qualification risk.
-- **[Target](#target)** -- The LUT bar, accepted margin, timing requirements and delivery date.
+- **[Summary](#summary)** -- Target, basis, estimates and the binding Block RAM.
+- **[Target](#target)** -- Mark II ceiling, shape, timing and the shipping image.
+- **[Mark II measured basis](#mark-ii-measured-basis)** -- The 2026-10-31 route and its rows.
+- **[Mark II levers](#mark-ii-levers)** -- Owner order, 32x32 additions, about 21.75k.
+- **[LiteX removal stages](#litex-removal-stages)** -- Three stages and every LiteX block's fate.
+- **[Mark II Block RAM ledger](#mark-ii-block-ram-ledger)** -- An estimate over the ceiling.
+- **[Mark II decisions](#mark-ii-decisions)** -- Owner and manager rulings, 2026-10-31 and 2026-11-02.
+- **[Mark II lane sequence](#mark-ii-lane-sequence)** -- Ordered lanes with savings and evidence.
+- **[Open owner decisions](#open-owner-decisions)** -- Questions that wait for the owner.
+- **[Mark I plan history](#mark-i-plan-history)** -- Why the sections below are history.
 - **[Baseline recorded on dev 5603c353](#baseline-recorded-on-dev-5603c353)** -- The committed endpoint records and their measured source revision.
 - **[Baseline at dev e6172750](#baseline-at-dev-e6172750)** -- Historical measurements and hierarchy from the original plan.
 - **[Inventory](#inventory)** -- Historical hierarchy functions, clauses, construction and implementation choices.
 - **[Levers](#levers)** -- Twelve levers, each with its saving and basis, risk, verification cost and protocol-visible effect.
-- **[Ledger](#ledger)** -- Disjoint split removal references, measured replacement cost and cumulative estimates.
+- **[Ledger](#ledger)** -- Disjoint split removal references, measured replacement cost, the integrated split route and cumulative estimates.
 - **[Lane sequence](#lane-sequence)** -- The ordered lanes to 2026-12-15, each with its LUT target, repository, verification, risks and dependencies.
 - **[What holds throughout](#what-holds-throughout)** -- The suites and counts, ATDECC as the only source of state, the second port, the gate's re-record and timing.
 - **[Recorded decisions](#recorded-decisions)** -- The accepted rulings and the later default-split decisions that supersede the initial plan.
@@ -24,42 +33,458 @@ The [#396](https://github.com/kebag-logic/milan-fpga/issues/396) release campaig
 
 ## Summary
 
-- **Recorded start:** 50,267 routed LUTs, 12,227 above 38,040.
-  The [#645](https://github.com/kebag-logic/milan-fpga/issues/645)/[#647](https://github.com/kebag-logic/milan-fpga/issues/647) record already includes the third processor adoption.
-  Its +0.299/+0.031 ns setup/hold slacks meet the build gate.
-- **Default split:** ADP, ACMP, MAAP, SRP and AECP move to firmware.
-  F1 supplies saved-state read, apply and write-back.
-  Shipping defaults wait for F2-F5 suites and bench acceptance.
-- **Estimated saving:** L2 credits 14,000 LUTs, range 11,500-16,000.
-  This includes the measured 3,102-LUT mailbox cost.
-  The complete split has no integrated area measurement yet.
-- **Estimated finish:** the [ledger](#ledger) reaches 31,667 LUTs centrally.
-  Its conservative combined estimate is 35,867, below 38,040.
-  These arithmetic scenarios are not fit or timing evidence.
-- **No double counting:** M3/M10 receive zero default-image credit.
-  Their AECP hardware leaves with F5.
-  M4 is replaced by the split; diagnostics remain enabled.
-- **Firmware allocation:** 224 KB, up to 56 RAMB36 as mapped ([ruling](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6101485877)); M8a-1 maps 54 at the largest shape.
-  The [memory ledger](#firmware-and-block-ram-ledger) preserves the 10 percent reserve.
-  Its reuse and packing assumptions require routed confirmation.
-- **Qualification risk:** F5, target service timing and bench acceptance remain.
-  M8's smaller core must pass capture, boot and split-load bounds.
-  Every function lacking qualification retains its fabric placement.
+- **Target:** under 20,000 LUTs at 32x32.
+  Below 20,000 is a ceiling, not the goal ([D10](#mark-ii-decisions)).
+- **Measured basis:** 52,008 LUTs, 87.5 tiles, 13 DSP.
+  Placed and routed at the 1x1 shipping shape, 2026-10-31.
+- **Measured split route:** 29,377 LUTs at the 1x1 shipping shape ([M8a-2](#m8a-2-the-integrated-split-route)).
+  It meets the timing floor: +0.274 ns at the recipe's directive.
+  Its firmware maps 57.5 tiles at the largest shape, owed to lane S14.
+- **Start estimate:** about 31.0k LUTs once the processor leaves.
+  The owner's 34.2k counted the CPU twice ([lever 4](#lever-4-accounting)).
+- **The six owner levers** then reach about 21.0k centrally.
+  Lever 4 saves nothing: it was that double count.
+- **The 32x32 shape adds** a second port and shared engines.
+  That adds about 2.75k LUTs (estimate).
+- **LiteX stages 2 and 3** and small trims recover some.
+  The central estimate lands near 21.75k, above the ceiling.
+- **Block RAM binds first.** The 32x32 estimate is 144.5 tiles.
+  The usable ceiling is 121.5 tiles.
+- **No fabric fallback.** The processor and fabric gPTP are deleted.
+  Each goes at its own switch-over ([split](../ARCHITECTURE_HW_SW_SPLIT.md#transition-and-deletion)).
 
 ## Target
 
 | Item | Value |
 |---|---|
-| [NFR-RES-01](../reference/FR_NFR.md#35-resource-reliability-and-the-rest) ([requirements](../reference/FR_NFR.md)) | At most 38,040 LUTs, 60 percent of 63,400 |
-| Planning margin, D8 | At least 1 percent below the limit: <= 37,659 LUTs |
-| Timing | Shipping 50 MHz datapath; every build-gate corner WNS >= +0.030 ns and WHS >= 0 |
-| Gate comparison | Since [#818](https://github.com/kebag-logic/milan-fpga/issues/818), the best of the three placement directives meets the +0.030 ns WNS and 0 ns WHS floors at every signoff corner; a fall of more than 0.25 ns from the +0.440 ns record is a warning |
-| Function | Equivalent PDUs and state transactions; suites and campaigns retain their counts |
-| Delivery | Milestone 12 by 2026-12-15, before P3 |
+| [NFR-RES-01](../reference/FR_NFR.md#35-resource-reliability-and-the-rest), Mark II | Fewer than 20,000 LUTs on `xc7a100t` (about 31.5 % of 63,400) at 32x32, as few as possible |
+| Shape | 32x32: 16x16 logical streams, each redundant on both networks, one TDM8 bus |
+| Block RAM | The routed image fits the device's Block RAM with the 13.5-tile reserve intact |
+| Timing | The build's timing gate at every signoff corner |
+| Gate comparison | Since [#818](https://github.com/kebag-logic/milan-fpga/issues/818), the best of the three placement directives meets the +0.030 ns WNS and 0 ns WHS floors at every signoff corner; a fall of more than 0.25 ns from the +0.166 ns record is a warning |
+| Talker latency | Target: below 65 µs for every talker stream, as short as possible ([NFR-LAT-03](../reference/FR_NFR.md#31-performance--real-time)); derived as met with one base format at 16 reservations per port; not met with mixed formats, whose derived bounds the [owner accepted](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6558021030); not met by some cases with [fewer reservations](MARK_II_STREAM_ENGINES.md#fewer-reservations-on-a-port), where no maximum is derived and 143.347 µs is reached, not a limit |
+| Save | Durable within 0.5 s worst case at 32x32 (NFR-REL-03) |
+| Function | Every suite, campaign and compliance check passes; gPTP qualification passes on software |
+| Gate | The resource gate's baseline is re-recorded by the change that reaches the target |
+| Start | Right after the current release tasks: the merge train and the qualification pre-run |
+| Shipping image until Mark II | Held at its recorded figures by the resource gate (#638); no other LUT bound |
 
-The [owner retained the 60 percent target](https://github.com/kebag-logic/milan-fpga/issues/234#issuecomment-5967924270).
-D8 replaces the initial 5 percent planning margin.
+The [owner kept the 60 percent target](https://github.com/kebag-logic/milan-fpga/issues/234#issuecomment-5967924270) on 2026-10-03.
+This redesign was to meet it.
+
+The [2026-10-31 target](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624) replaces it as the Mark II goal.
+The shipping image measures 52,008 LUTs, 82.03 percent.
+
 The [resource policy](AREA_BUDGET.md#the-resource-gate) remains unchanged.
+
+## Mark II measured basis
+
+**Measurement, 2026-10-31.**
+The routed build `build_ax7101_asl_e240b77bbd`: AX7101, shipping 1x1 TDM8.
+
+Its source is the qualification-image commit `40b77bbd`, not on dev.
+Vivado 2026.1 build 6511674 placed and routed it.
+
+| Item | Value |
+|---|---|
+| Directives | `AreaOptimized_high` synthesis, `ExploreArea` optimization, `AltSpreadLogic_high` placement, `AggressiveExplore` physical optimization and routing |
+| Route status | 103,262 of 103,262 routable nets routed, none with an error |
+| Signoff timing | WNS +0.129 ns at the slow corners, WHS +0.036 ns at the fast corners; all four corners meet |
+| Slice LUTs | 52,008 (82.03 %): 48,172 logic, 3,836 memory |
+| Registers | 54,104 |
+| Slices | 15,800 of 15,850 (99.68 %) |
+| Block RAM | 87.5 tiles: 74 RAMB36 and 27 RAMB18 |
+| DSP | 13 |
+
+The figures come from the post-placement utilization reports.
+Routing does not change them.
+
+| Report | SHA-256 |
+|---|---|
+| `alinx_ax7101_utilization_place.rpt` | `d9561a05dee55ef0c0f8f9350bfe27ea63b215639afdf708f2f4f00aba70356e` |
+| `alinx_ax7101_utilization_hierarchical_place.rpt` | `ec345a49f14e03038c428bb23029872639085de825038b8a99539e0fee08f42d` |
+| `alinx_ax7101_route_status.rpt` | `22ed0c58b84876ae9ac2253b8291a1d760aa95f3f9d1d78112679dc5e8e42378` |
+| `alinx_ax7101_signoff_all_timing.rpt` | `3632d97a686d8ace0a874bfa49af79a71089538eccfa3bef51e3e8afe4a37cef` |
+
+The reports stay outside the repository.
+These hierarchical rows are read from them:
+
+| Instance (placed) | LUT | FF | RAMB36 | RAMB18 | DSP | Mark II disposition |
+|---|---:|---:|---:|---:|---:|---|
+| `alinx_ax7101` (whole image) | 52,008 | 54,104 | 74 | 27 | 13 | - |
+| `(alinx_ax7101)`, the LiteX top's own logic | 5,119 | 6,283 | 47 | 10 | 0 | The switch-over and LiteX stages 1 to 3; its 47 RAMB36 are 29 generated FIFOs and 18 BIOS ROM and SRAM ([#640](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624)) |
+| `VexiiRiscvLitex_*`, the SoC CPU | 3,249 | 4,737 | 2 | 5 | 0 | Replaced by the split CPU, the one hart ([lever 4](#lever-4-accounting)) |
+| `KL_gptp_gmii_launch` | 192 | 317 | 0 | 0 | 0 | Kept, one per port |
+| `KL_mac_rmon_events` | 51 | 78 | 0 | 0 | 0 | Kept |
+| `milan_datapath` | 43,425 | 42,689 | 25 | 12 | 13 | Rows below |
+| `milan_datapath/pp_shadow` | 24,354 | 19,439 | 16 | 3 | 8 | Removed ([D11](#mark-ii-decisions)) |
+| `milan_datapath/g_maap.maap_engine` | 481 | 339 | 0 | 0 | 0 | Removed; MAAP is firmware |
+| `milan_datapath/g_gptp_plane.u_gptp_shadow` | 5,194 | 4,874 | 3 | 1 | 4 | Removed by lever 6; its timestamp return (`u_txret` 218, `u_txticket` 32) stays |
+| `milan_datapath/csr` | 3,014 | 2,105 | 0 | 2 | 0 | Lever 3: information and diagnostics only |
+| `milan_datapath/g_mmcm_servo.mmcm_servo` | 1,281 | 1,014 | 0 | 0 | 0 | Lever 5 |
+| Crossbar and stream endpoints, eight rows | 3,289 | 5,161 | 6 | 4 | 0 | Replaced by the [shared engines](MARK_II_STREAM_ENGINES.md#shared-engines) |
+| Diagnostics, four rows | 2,204 | 2,352 | 0 | 1 | 0 | Kept by D2 |
+| `milan_datapath/g_rx_filter.rx_filter` | 506 | 1,570 | 0 | 0 | 0 | Kept, one per port |
+| `(milan_datapath)`, own logic | 1,066 | 3,208 | 0 | 0 | 0 | Shrinks with the per-stream registers |
+| Other datapath rows, by difference | 2,036 | - | - | - | - | Media clock, CRF, PTP time and arbiters; kept |
+
+The eight crossbar and endpoint rows are these instances.
+`chan_map_capture` 835, `chan_map_render` 143, `aaf_capture` 77, `tdm_render` 499.
+
+The rest: `render_queue` 368, `aaf_packetizer` 627, `aaf_rx_depkt` 265, `avtp_rx_parser` 475.
+Their sum is 3,289, the owner's "about 3.3k".
+
+The four diagnostic rows are `aaf_latency_tap_bank` 671 and `talker_diag` 285.
+They also include `avtp_rx_monitor` 721 and `aaf_clock_meter` 527.
+
+The report warns that cross-hierarchy LUT combining makes sums inexact.
+So the last row is a difference, not reported.
+
+## Mark II levers
+
+The [owner's estimate](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624) starts from the basis above.
+It is estimated from measured parts, not one routed image.
+
+```
+52,008  placed 1x1 image (measured)
+-24,354 pp_shadow (measured row)
+-   481 MAAP (measured row)
++ 3,948 split CPU with 16 KiB instruction cache (measured, #640)
++ 3,102 packet mailboxes (measured, MAILBOX_SPLIT.md)
+=34,223 the owner's 34.2k (estimate)
+- 3,249 SoC CPU, already in the 52,008 (measured row)
+=30,974 about 31.0k LUTs, CPU counted once (derived)
+```
+
+### Lever 4 accounting
+
+The basis already holds the SoC CPU, 3,249 LUTs.
+`MilanSoC` under `--ctrl-mailbox` has always built one hart.
+
+The split CPU replaces it; no second hart exists.
+The owner's chain counted both CPUs ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6569635407)).
+
+| Figure | LUT | Kind | Source |
+|---|---:|---|---|
+| SoC CPU in the basis | 3,249 | Measured | Basis hierarchical placement report, row `VexiiRiscvLitex_f5f08b170311db53220574624f819159` |
+| Split CPU, 16 KiB instruction cache, behind the clock crossing | 3,948 | Measured | Out-of-context netlist, [#665 S2b round 12](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6569635407); 3,543 on `sys` without the crossing |
+| The one CPU's net change | +699 | Derived | 3,948 - 3,249 |
+| Start, CPU counted once | 30,974 | Derived | 34,223 - 3,249 |
+| After levers 1 to 3, central | 27,224 | Derived | 30,974 - 1,000 - 1,000 - 1,750 |
+| After lever 4 | 27,224 | Derived | Lever 4 saves 0 |
+| The owner's chain after lever 4, crediting the 3,249 | 27,224 | Derived | 34,223 - 3,750 - 3,249 |
+
+After lever 4 both chains reach 27,224 LUTs.
+Lever 4 only removed the double count.
+
+Its middle figure, 3.55k, overstated that by 0.3k.
+So totals from lever 4 on rise about 0.3k.
+
+### Lever order
+
+The [owner's lever order](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545540394), least risky first.
+Each saving is the middle of its estimate.
+
+Running totals start from 30,974, CPU counted once.
+They are derived, not the owner's figures.
+
+| # | Lever | Risk | Why | Saving | Running total |
+|---|---|---|---|---:|---:|
+| 1 | Drop DDR3, on-chip main memory | Low | Approved (D4). The firmware is already in Block RAM. Also removes the ZQCS timing path | ~1.0k | ~30.0k |
+| 2 | Slimmer LiteX bus and CSR banks | Low to medium | Structural change in the SoC generator, covered by the LiteX simulations. Touches the #814 cuts | ~1.0k | ~29.0k |
+| 3 | `milan_csr` reduced to information and diagnostics | Medium | Many suites, the host tools and the firmware read it. Needs a consumer census first | ~1.75k | ~27.2k |
+| 4 | One CPU (no second hart) | High | S2b round 11 already missed the 8x8 service bounds at 50 MHz. One core adds boot, capture and NVM duties to the protocol load | 0, an [accounting correction](#lever-4-accounting); the owner's table had ~3.55k | ~27.2k |
+| 5 | MMCM servo in firmware | High | Media-clock lock is hard real time. Firmware jitter reaches CRF lock and audio | ~1.0k | ~26.2k |
+| 6 | gPTP to software, hardware timestamps kept | Very high | 802.1AS deadlines, GM recovery and fast reaction. The whole gPTP qualification must be re-run | ~5.2k | ~21.0k |
+
+Lever 6 is decided ([D13](#mark-ii-decisions)).
+A routed image measures each lever before the next.
+
+The ranges then give 19.8k to 22.4k.
+That estimate is for the 1x1 shape.
+
+The 32x32 shape then adds and recovers these estimates:
+
+| Step | Central | Range | Basis (estimate) |
+|---|---:|---|---|
+| Owner levers 1 to 6 | ~21.0k | 19.8k to 22.4k | The owner's ranges from 30,974; lever 4 saves 0 |
+| Lever 6 keeps the timestamp return | +0.25k | +0.25k | Measured rows `u_txret` 218 and `u_txticket` 32 stay; lever 6 nets 4,944 of 5,194 |
+| Second port: MAC, filter, timestamp unit | +1.75k | +1.25k to +2.25k | TCAM 494 and timestamp units 442 placed; MAC core not yet measured |
+| Shared engines beyond today's 3,289 | +1.0k | +0.5k to +1.75k | Stagger scheduler, two shapers, merge and context arbitration |
+| LiteX stages 2 and 3 beyond levers 1 and 2 | -1.75k | -1.0k to -2.5k | Rest of the 5,119-LUT LiteX top, less replacement cores |
+| Retained tables, widths and FIFO trims (L3, L4) | -0.5k | -0.2k to -0.8k | Earlier L3 estimate; M2 measured 34 |
+| **32x32 estimate** | **~21.75k** | **18.5k to 25.45k** | Sum |
+
+Centrally, the image misses the ceiling by about 1.75k.
+It needs the ranges' top end or new levers.
+
+Candidate further levers, all unmeasured:
+
+- A smaller control core (D5, L11b), very high risk.
+- Fewer mailbox rings at 3,102 LUTs measured.
+- Diagnostics shared across both ports, still kept by D2.
+
+## LiteX removal stages
+
+The [owner removed LiteX in three stages](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545999204).
+A routed-image measurement follows each stage.
+
+| Stage | Change | Removes | Credited as |
+|---|---|---|---|
+| 1 | Drop DDR3 and the BIOS ROM; main memory on chip (D4); our boot loader copies the firmware image from QSPI flash into Block RAM ([D18](#mark-ii-decisions)); the image has its own flash slot ([D21](#mark-ii-decisions)); masters attach to the SoC bus ([stage 1](#stage-1-boot-and-bus)) | LiteDRAM controller and PHY. The BIOS ROM and SRAM, 18 RAMB36 measured, already left at the switch-over (M8a-1, [Mark I ledger](#firmware-and-block-ram-ledger)) | Lever 1, ~1.0k LUTs |
+| 2 | Replace LiteEth and LiteSPI with proven open-source cores on AXI-Stream and AXI4-Lite | LiteEth MAC and LiteSPI, inside the 5,119-LUT LiteX top | Part of the -1.75k above; the second port needs the new MAC |
+| 3 | A plain SystemVerilog top replaces the SoC generator | Wishbone and CSR-bank glue; the FIFOs of stage 3 blocks. The 29 generated FIFO RAMB36 leave earlier, each with its block ([census](#litex-block-census)) | Lever 2, ~1.0k, and the rest of the -1.75k |
+
+Stage 1's Change cell keeps the owner's words.
+The [census](#litex-block-census) places the BIOS at the switch-over.
+
+The switch-over removes the BIOS and its ROM and SRAM.
+Until stage 3, `ctrl_memory`'s banks hold both regions.
+
+Stage 1 drops DDR3 and fills `rom` from flash ([D18](#mark-ii-decisions)).
+
+Stage 2 candidates follow the owner's criteria:
+
+- the 1G GMII MAC from verilog-ethernet, MIT-licensed;
+- that is the sibling of the `verilog-axis` submodule;
+- a QSPI controller chosen by a survey;
+- a licence compatible with CERN-OHL-W;
+- the core's own testbench or CI;
+- use on 7-series silicon.
+
+Each core enters as a pinned donor submodule.
+Its PR needs two reviews.
+
+The QSPI core must meet the 0.5 s bound.
+The [save-path derivation](MARK_II_STREAM_ENGINES.md#the-05-s-save-path) states that budget.
+
+Stage 3's top puts the CPU on fixed AXI4-Lite.
+It also holds clocking, reset, constraints and the boot loader.
+
+The LiteX simulation gates are rewritten on the new top.
+The gPTP timestamps already sit at the GMII level.
+
+So they carry over to the new MAC unchanged.
+Both ports stay timestamped for redundancy.
+
+### Stage 1 boot and bus
+
+Stage 1's loader copies the firmware image from QSPI flash.
+It copies it into Block RAM, then starts it ([D18](#mark-ii-decisions)).
+
+The image gets its own flash slot ([D21](#mark-ii-decisions)).
+Its range is free, erase-aligned, never reserved or used.
+
+The bitstream and AEM slots keep their offsets and budgets.
+No image goes in the bitstream slot's tail.
+
+The stage 1 lane states the slot's offset and budget.
+They go in `FLASHBOOT_LAYOUT` and the generated layout page.
+
+Until then, [QSPI_FLASHBOOT.md](../integration/QSPI_FLASHBOOT.md#layout-baremetal---shipping-ax7101) describes the shipping layout.
+
+Masters use the SoC bus, never the CPU's DMA port.
+The [stage 1 silicon probe](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6556743957) measured the DMA route hanging.
+
+Through that port, 3 reads were issued and none answered.
+Its cause is not established.
+
+With the masters on the SoC bus, the entity advertised.
+All 33 descriptors read back byte-identical.
+
+Both are measurements, not a diagnosis.
+
+The processor's three masters leave at the switch-over.
+Any later master also attaches to the SoC bus.
+
+### LiteX block census
+
+[D19](#mark-ii-decisions) removes every LiteX block, beyond DDR3 and the BIOS.
+Each block below names its stage and its fate.
+
+Rows follow the basis build's module tree and CSR map.
+LUT figures are the basis's placed rows.
+
+The switch-over's split build adds the last two rows.
+Every tree node and CSR register maps to one row.
+
+The LiteX top is one flat row, 5,119 LUTs.
+Its blocks have no placed row of their own.
+
+No fate below is a LiteX block.
+
+| Block today | Placed row, LUT | Stage | Fate |
+|---|---|---|---|
+| CPU wrapper `VexiiRiscvLitex_*`: the VexiiRiscv core and its LiteX-side bridges | `VexiiRiscvLitex_*` 3,249, of which `vexiis_0_logic_core` 1,150 | 3 | Replaced: the VexiiRiscv core stays, generated without LiteX, in the first-party top ([D15](#mark-ii-decisions)) |
+| Interrupt controller: LiteX's IRQ handler, the UART and timer event managers, the core's PLIC and CLINT | `peripheral_plic_intc_thread_logic` 34; `peripheral_clint_thread_core` 55 and `peripheral_clint_time_cc_driver` 3 | 3 | Removed, nothing in its place: the firmware enables no interrupt and polls |
+| Clock and reset generation `_CRG`: system PLL, audio PLL and MMCM, clock buffers, reset synchronizers | LiteX top | 3 | Replaced by the first-party top's clocking and reset ([D15](#mark-ii-decisions)) |
+| `_CRG`'s 200 MHz `idelay` clock and the `IDELAYCTRL`, built while DDR3 or Ethernet is; that clock is also the audio MMCM's `PSCLK` and the media-clock servo's `ps_clk_i` | LiteX top | 3 | Replaced by the first-party top's clocking ([D15](#mark-ii-decisions)), which keeps today's 200 MHz `PSCLK` for the audio MMCM and the servo. Stage 1 removes neither: Ethernet still builds both. All 32 `IDELAYE2` in the basis are DDR3's, and GMII uses none, so the top builds an `IDELAYCTRL` only if the stage 2 MAC uses an `IDELAYE2` |
+| `ctrl` (`SoCController`): reset, scratch, bus errors | LiteX top | 3 | Removed, nothing in its place: no firmware reads it; reboot is `KL_reboot_ctrl`'s configuration reload |
+| Identifier `identifier_mem` | LiteX top | 3 | Removed, nothing in its place: `milan_csr`'s VERSION identifies the image |
+| `timer0` (`Timer`) | LiteX top | 3 | Replaced by a first-party free-running counter on the system clock; its one reader is the flash driver's elapsed time |
+| UART (`RS232PHY`, 16-byte FIFOs) | LiteX top | 3 | Replaced by a small first-party UART, transmit and receive only, no RTS/CTS, with a polled receive buffer, 32 bytes under the S2b share ([D20](#mark-ii-decisions), [console UART](#console-uart)) |
+| SPI flash (`LiteSPI`: crossbar, memory map, master, PHY with `STARTUPE2`) | LiteX top | 2 | Replaced by a pinned donor QSPI core chosen by survey ([D15](#mark-ii-decisions)); the [core survey](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6551164172) found no AXI core with both 7-series use and an active maintainer |
+| Ethernet MAC and PHY interface (`LiteEthMACCore`, `LiteEthPHYGMII` with its clocking and PHY reset, the TX FIFO `tx_sf`, the crossings `mac_tx_cdc` and `mac_rx_cdc`, and their CSRs) | LiteX top | 2 | Replaced by a pinned donor GMII MAC ([D15](#mark-ii-decisions)); the survey proposes verilog-ethernet's `eth_mac_1g` and `gmii_phy_if`, with verilog-axis FIFOs. The PHY reset pin gets a first-party driver that keeps both its uses: the power-on pulse, and `KL_reboot_ctrl`'s hold before a reload ([reboot](REBOOT_RESET.md#1-the-decision)), crossed with the approved CDC primitives |
+| MDIO (`LiteEthPHYMDIO`), a bit-bang register pair | LiteX top | 2 | Replaced by a first-party MDIO pin register; the firmware keeps the protocol |
+| `MilanMAC`'s first-party parts: `KL_gptp_gmii_launch`, `KL_mac_rmon_events`, the `ICAPE2` reload port | 192 and 51; the port in the LiteX top | 3 | Kept, first-party; they move into the top |
+| `MilanMAC`'s `link_status` CSR: the link, speed and duplex the firmware publishes from MDIO, which `milan_csr`'s MAC_STATUS reads (REQ-MAC-03); the 2-flop crossing of link and duplex | LiteX top | 3 | Replaced by a first-party register the firmware writes, feeding the same three datapath inputs; its crossing uses the approved CDC primitives |
+| `MilanMAC`'s `loopback` CSR and its TX-to-RX mux | LiteX top | 3 | Removed, nothing in its place: nothing in the repository writes it, and at its reset value 0 the datapath reaches the MAC |
+| SoC bus and CSR interconnect: Wishbone interconnect, AXI-Lite and Wishbone adapters, `csr_bridge`, `csr_bankarray`, `csr_interconnect`; the CPU's peripheral bridge and its crossing | `peripheral_toAxiLite4_logic_bridge` 227 and `ioBus_to_peripheral_bus_cc` 166; the rest in the LiteX top | 3 | Replaced by the first-party top's fixed AXI4-Lite interconnect ([D15](#mark-ii-decisions)) |
+| `milan_axil_cdc`, the CPU-to-`milan_csr` crossing | LiteX top | 3 | Replaced by a first-party AXI4-Lite crossing built from the approved CDC primitives |
+| The processor's memory paths: the CPU DMA port, `dma_bus`, three adapters, FSMs and crossings, and the `ppmem` observer | `dma_bridge_read_bridge` 105, `dma_bridge_write_bridge` 176 and `dma_filter_down_to_unified_mBus_cc` 104; the rest in the LiteX top | Switch-over, lane 1 | Removed, nothing in its place: the masters leave with the processor |
+| DDR3: `ddrphy`, `sdram`, `litedramaxi2native_0` and the staged refresher; the CPU's memory port, its clock crossing, ready stage and width adapter; `_CRG`'s two 400 MHz `sys4x` clocks | `mem_toAxi4_logic_bridge` 225 and `unified_mBus_to_mem_toAxi4_up_widthAdapter` 136; the rest in the LiteX top | 1 | Removed, nothing in its place: main memory is on chip (D4) |
+| BIOS ROM `rom`, 128 KiB, and the BIOS it holds | With `sram`, 18 RAMB36 ([#640](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624)) | Switch-over, lane 1 | Removed at the switch-over: the split build runs no BIOS and builds no integrated ROM ([split memory](SPLIT_CONTROL_MEMORY.md)). `ctrl_memory`'s `rom` banks hold the region and the reset entry until stage 3, then first-party Block RAM (the `ctrl_memory` row). From stage 1 the boot loader fills `rom` from the flash copy ([D18](#mark-ii-decisions)) |
+| BIOS SRAM `sram`, 8 KiB | In those 18 RAMB36 | Switch-over, lane 1 | Removed at the switch-over: the split build builds no integrated SRAM. `ctrl_memory`'s `sram` banks hold the region until stage 3, then first-party Block RAM (the `ctrl_memory` row) |
+| LEDs or GPIO; the `user_led0` pin | None built | - | No LiteX LED or GPIO block exists; `user_led0` is the datapath's identify output, a pin the top keeps |
+| Split build: the firmware's memory `ctrl_memory`, LiteX `wishbone.SRAM` banks for `rom` and `sram`, their `wishbone.Decoder` and the error answer past the last bank | Not in the basis; 35.0 tiles mapped at 1x1 ([fit](SPLIT_CONTROL_MEMORY.md#5-fit)) | 3 | Replaced by first-party Block RAM in the top: main memory on chip (D4), which the boot loader fills ([D18](#mark-ii-decisions)). From stage 1, `rom` is filled from the flash copy, not the configuration image |
+| Split build: `ctrl_mbx`'s LiteX parts, its `EventManager`, the CSR bank holding it and its millisecond tick | Not in the basis | 3 | The event manager and CSR bank are removed, nothing in their place: the firmware polls `KL_mbx`'s own status and reads no `ctrl_mbx` CSR. A first-party counter in the top replaces the tick |
+
+The 29 generated FIFO RAMB36 belong to rows above.
+Each leaves with the block that owns it.
+
+### Console UART
+
+[D20](#mark-ii-decisions) replaces the UART with a first-party one.
+It has transmit and receive only, and no RTS/CTS.
+
+Receive is polled, since no interrupt controller remains.
+The firmware drains the whole receive buffer once per pass.
+
+| Item | Value | Kind | Source |
+|---|---|---|---|
+| Line | 115,200 baud, 8 data bits, no parity, 1 stop bit: 10 bits a character | Basis build | `--uart-baudrate 115200` |
+| Character time | 86.806 µs | Derived | 10 / 115,200 s |
+| Console loss, LiteX UART with a 16-byte receive FIFO, polled, interrupts off, no BIOS | A 22-character line lost characters on 17 of 300 sends; a 14-character line lost none of 300 | Measured | [Stage 1 silicon probe](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6556743957) |
+| What that loss shows | 16 characters fill that FIFO in 1.389 ms. A 14-character line never fills it, so the losses need the polled loop away for longer | Derived | 16 x 86.806 µs |
+| Worst-case gap between two console polls | 2.0 ms: one pass, and every work pass fits the per-pass share | Bound, if the share holds | The share, 18 ms / 9 passes ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6514866239)), under T_svc = 20 ms ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6495692075)); both are #665's S2b work, [PR #810](https://github.com/kebag-logic/milan-fpga/pull/810), merged into dev-soft-core on 2026-11-13, not into dev |
+| Characters that complete within that gap | 24 | Derived | 23 character times are 1.997 ms; 24 are 2.083 ms |
+| Receive buffer | 32 bytes, the next power of two | Chosen, under the share | At least 24 |
+| What 32 bytes hold | No gap shorter than 2.778 ms loses a character; a line of up to 32 characters fits whole at any gap | Derived | 32 x 86.806 µs |
+| Under dev's T_svc = 10 ms | Dev states no per-pass share. Taking 10 ms as the gap, 116 characters complete, so the buffer would be 128 bytes, holding 11.111 ms | Derived | [FR_NFR.md 3.4.1](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing); 115 character times are 9.983 ms, 116 are 10.069 ms |
+| At 32x32 | The longest pass is estimated 1.7 to 5.9 ms over the share, so the 32-byte bound does not hold there | Estimate | [#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6569635407) |
+| Beyond that bound | A pass over the share already breaks a service bound; console characters lost then are accepted | Rule | D20; console input ranks below the protocol work |
+
+The share and the 20 ms budget come from S2b.
+That #665 work, [PR #810](https://github.com/kebag-logic/milan-fpga/pull/810), merged into dev-soft-core on 2026-11-13.
+Dev does not carry it.
+
+Dev's requirements page, section 3.4.1, still proposes T_svc = 10 ms.
+This line's [FR_NFR.md](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing) states the approved 20 ms.
+Taking 10 ms as the gap gives 128 bytes.
+
+So 32 bytes holds only while passes fit the share.
+If the share changes, derive the buffer again.
+
+At 32x32, #665 estimates passes over the share.
+There the loss rule applies, not the 32-byte bound.
+
+Console input ranks below the protocol work.
+Its handling never stretches a service bound.
+
+Losing console characters beyond the stated bound is accepted.
+Until stage 3, LiteX's 16-byte buffer stays: the measured case.
+
+## Mark II Block RAM ledger
+
+Today's image uses 87.5 tiles, measured above.
+The LiteX top holds 47 RAMB36 of them.
+
+Of those, 29 are generated FIFOs, 18 BIOS memory.
+All 47 are gone once LiteX stage 3 ends.
+
+The [stream-engine ledger](MARK_II_STREAM_ENGINES.md#block-ram-ledger-at-32x32) estimates the 32x32 image.
+
+| Part | Tiles (estimate) | Basis |
+|---|---:|---|
+| Fabric at 32x32 | 27.0 | Stream engines, two ports, mailboxes, CSR and CPU; the render buffer sized for 192 kHz |
+| Firmware memory at 64 streams | 113.0 | Linear from the measured M8a-1 two-interface points |
+| No whole-image save staging | -11.5 | Append-only save path |
+| gPTP daemon allowance | 16.0 | Not measured |
+| **Total** | **144.5** | 23 tiles over the usable 121.5 |
+
+Firmware memory, not LUTs, binds first at 32x32.
+Measure its reductions before any lane relies on them.
+
+## Mark II decisions
+
+| Decision | Recorded outcome | Plan consequence |
+|---|---|---|
+| D10, target | [Owner, 2026-10-31 16:39](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624): below 20,000 LUTs at 32x32, whatever it takes | Replaces NFR-RES-01's 60 percent as the Mark II goal |
+| D11, processor | [Owner, 16:33](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6545457321): removed; ADP, ACMP, MAAP, SRP, AECP and saved state are firmware only | No retained-fabric option; deleted at the switch-over; supersedes D9's all-fabric option |
+| D12, shape | [Owner, 16:47](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545621753): 32x32, 16x16 logical streams, each redundant | Shared stream engines and a second port |
+| D13, gPTP | [Owner, 16:51](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545655255) and [17:04](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658): `flexptpd`, its source and licence confirmed before adoption; timestamps in fabric on both ports. Not decided: the [core survey](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6551164172) proposes `kebag-logic/flexPTP` (MIT, a fork of `epagris/flexPTP`), branch `gptp` at `d116d3d` | Lever 6 taken; #665 F6; the surveyed fork serves one port per image, so one instance per port is [open decision 3](#open-owner-decisions) |
+| D14, talker latency | [Owner, 17:04](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658): as fast as possible, ideally below 65 µs; [owner, 2026-11-01](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6558021030): 65 µs is a target | NFR-LAT-03; met with one base format at 16 reservations per port; exceeded by mixed formats, whose derived bounds are accepted and published; exceeded by some cases with [fewer reservations](MARK_II_STREAM_ENGINES.md#fewer-reservations-on-a-port), where no maximum is derived and 143.347 µs is reached, not a limit; no connection is refused because of these figures |
+| D15, LiteX | [Owner, 17:21](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545999204): removed in three stages; as low as possible | The stages above, each measured |
+| D16, lever order | [Owner, 16:40](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545540394): least risky first, each measured before the next | The lane order below, except lever 2 after lever 3: a reading for the owner to confirm ([open decision 2](#open-owner-decisions)) |
+| D17, save | [Owner, #823, 17:14](https://github.com/kebag-logic/milan-fpga/issues/823#issuecomment-6545924397): at most 0.5 s worst case at 32x32 | NFR-REL-03; append-only save path |
+| D18, stage 1 boot | [Owner, 2026-11-02 07:21](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6575277828): the boot loader copies the firmware from QSPI flash into Block RAM, as planned | LiteX stage 1's boot loader; the image sits in its own flash slot (D21) |
+| D19, LiteX blocks | [Owner, 2026-11-02 07:21](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6575277828): every LiteX peripheral is removed, not only DDR3 and the BIOS | The [block census](#litex-block-census): no LiteX block remains |
+| D20, console UART | [Owner, 2026-11-02 07:22](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6575277828): the UART is a simple protocol and needs no RTS/CTS; a small first-party UART, transmit and receive only, replaces it | The [console UART](#console-uart): a polled receive buffer, 32 bytes under the S2b share |
+| D21, firmware flash slot | [Manager, 2026-11-02](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6575277828): the firmware image gets its own flash slot, sized for the image, in a free erase-aligned range that is neither reserved (`journal`, `user`) nor used; the bitstream and AEM slots keep their offsets and budgets; the image does not go in the bitstream slot's tail, since that would tie its offset to the bitstream's size, which changes from build to build | The [stage 1](#stage-1-boot-and-bus) lane adds the slot to `FLASHBOOT_LAYOUT` and the generated layout page, and states its offset and budget there |
+
+## Mark II lane sequence
+
+Work starts after the merge train and the qualification pre-run.
+Release fixes keep priority.
+
+Each lane needs its own settled public scope and review.
+Measurements queue serially; no heavy builds overlap.
+
+| Order | Lane | Scope | Depends on | Saving, central (estimate) | Evidence |
+|---:|---|---|---|---:|---|
+| 0 | Charter | This plan, the requirements, the split and the stream-engine design | Owner approval of the requirement text | 0 | Documentation gates |
+| 1 | Switch-over | F0 to F5 integrated; F1 on the append-only format of #823; processor and MAAP deleted | Bench qualification of the firmware | Basis to ~31.0k | Routed image; suites; bench; NFR-REL-03 |
+| 2 | LiteX stage 1, lever 1 | Drop DDR3 (lane 1 already drops the BIOS memory); a boot loader filling `rom` from the firmware's QSPI flash copy (D18); the firmware's own flash slot (D21); masters on the SoC bus | Lane 1 | ~1.0k | Routed image; boot and persistence on the bench |
+| 3 | Lever 3 | `milan_csr` consumer census, then reduction | Lane 1 | ~1.75k | CSR, host-tool and firmware suites |
+| 4 | LiteX stage 2 | New MAC and QSPI cores as pinned donors | Survey; two reviews per core | Part of -1.75k | Core testbenches; save bound on the bench |
+| 5 | LiteX stage 3, lever 2 | Plain SystemVerilog top | Lanes 2 and 4 | ~1.0k plus the rest of -1.75k | Rewritten simulation gates; routed image |
+| 6 | Shared engines and second port | 32x32 datapath per the stream-engine design | Lane 4; #823 builder shapes | +2.75k | Talker latency taps on all talker streams, measured against the 65 µs target; cable pulls; the [open design items](MARK_II_STREAM_ENGINES.md#open-design-items) |
+| 7 | Lever 4 | One CPU, no second hart; the split already builds one | Lanes 1 and 6; service bounds at 32x32 | 0 ([accounting](#lever-4-accounting)) | Service hooks at four times the 8x8 load |
+| 8 | Lever 5 | MMCM servo in firmware | Lane 7 | ~1.0k | CRF lock and audio soak |
+| 9 | Lever 6, F6 | `flexptpd` on the core, serving both ports; fabric engine deleted | Lane 7; open decision 3; the source and licence confirmed | ~5.2k | Whole gPTP qualification re-run |
+| 10 | Close-out | Route at 32x32, timing, Block RAM, gate re-record | All above | No assumed saving | NFR-RES-01, NFR-LAT-03, NFR-REL-03 on the bench |
+
+Dependencies put lanes 4 and 6 before lever 4.
+The second port needs the new MAC.
+
+Levers 4 to 6 keep the owner's least-risky-first order.
+Each starts only after the previous routed measurement.
+
+Lane 5 takes lever 2 after lever 3's lane 3.
+That departs from D16; open decision 2 gives the reason.
+
+## Open owner decisions
+
+These Mark II questions wait for the owner.
+No lane may assume an answer.
+
+1. **Lever 5 against media ownership.**
+   - Lever 5 moves the MMCM servo loop into firmware.
+   - [NFR-SCOUT-02](../reference/FR_NFR.md#34-fabric-scale-out-and-future-ports) keeps media fabric-owned.
+   - NFR-SCOUT-03 keeps audio deadlines on fabric handshakes.
+   - The owner decides: amend those rows, or drop lever 5.
+2. **Lever 2 through LiteX stage 3.**
+   - D16 orders the levers 1, 2, 3.
+   - Stage 3 replaces the bus and CSR banks.
+   - Lever 2 would only slim them first.
+   - So this plan credits lever 2 through stage 3.
+   - Lever 2 then lands after lever 3.
+   - That is a proposal, pending the owner's approval.
+3. **`flexptpd` on two ports, and its source.**
+   - The owner chose `flexptpd` on 2026-10-31.
+   - The [core survey](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6551164172) proposes `kebag-logic/flexPTP`.
+   - Its surveyed revision is branch `gptp` at `d116d3d`.
+   - It keeps one global core state: one port per image.
+   - Redundancy needs gPTP on both ports (#665 F6). One instance per port is one way.
+   - The owner decides how, and confirms source and licence.
+
+## Mark I plan history
+
+Below is the Mark I plan against 38,040 LUTs.
+They are measurement and decision history.
+
+The Mark II sections supersede their target and lane order.
+Levers L2, L6, L8 and L10 carry 2026-10-31 notes.
 
 ## Baseline recorded on dev `5603c353`
 
@@ -380,7 +805,7 @@ Clauses are IEEE 1722.1-2021, IEEE 1722-2016, IEEE 802.1Q-2018, IEEE 802.1AS-201
 | Hierarchy | LUT | FF | Function | How it is built | Set by the standard | Implementation choice |
 |---|---:|---:|---|---|---|---|
 | `@own` (the LiteX top) | 4,833 | 6,072 | DDR3 controller and PHY, the SoC bus and CSR banks, the management MAC, UART, SPI flash, the BIOS ROM and SRAM, generated FIFOs | one flat generated module | nothing in Milan | DDR3 main memory (L11a), the FIFO storage (L3) |
-| `VexiiRiscvLitex_*` | 3,522 | 4,736 | the control hart (NFR-SCOUT-01: one RV32I hart, 4 KiB instruction cache, no data cache) | the VexiiRiscv core and its bus bridges | nothing in Milan | the core choice (L11b) |
+| `VexiiRiscvLitex_*` | 3,522 | 4,736 | the control hart (NFR-SCOUT-01: one hart; in the split placement RV32IM, 16 KiB two-way instruction cache, 8 KiB data cache) | the VexiiRiscv core and its bus bridges | nothing in Milan | the core choice (L11b) |
 | `VexiiRiscvLitex_*/vexiis_0_logic_core` and its own logic | 1,148 | 1,041 | the RV32I pipeline itself | an in-order pipeline with its register file | nothing in Milan | the core |
 | `VexiiRiscvLitex_*/@own` | 696 | 1,807 | the netlist's own glue: bus adapters, clock-domain FIFOs, the interrupt and timer blocks | generated interconnect | nothing in Milan | replaced with the core in L11b |
 
@@ -422,7 +847,7 @@ F0-F4 code is present at the assigned dev revision.
 Presence does not establish integrated, bench-qualified operation.
 The [SoC wiring](../../sw/litex/milan_soc.py) builds the split datapath when `--ctrl-mailbox` is given.
 At `CTRL_SPLIT_P = 1`, [`milan_datapath.sv`](../../hdl/milan/milan_datapath.sv) builds neither `KL_pp_shadow` nor `KL_maap`, and `KL_mbx_cdc` joins it to the mailbox (#665).
-The default build is still all-fabric and keeps `KL_pp_shadow` until the flip.
+Since the flip (#665 S13) the AX7101 default build is split; the all-fabric build keeps `KL_pp_shadow` until the full qualification.
 
 **What leaves after qualification:** the selected protocol engines, their
 private tables, notification and descriptor serving, and fabric NVM serialization.
@@ -444,12 +869,15 @@ The current ROM parameter does not establish Mark II capacity.
 **Verification:** F0 mailbox tests on both adapters, filter mutation campaigns,
 F1 store tests, F2-F5 unit and differential protocol suites,
 RV32 execution and the [service hooks](../reference/FR_NFR.md#342-control-service-test-hooks).
-Prove 10 ms project service under bounded ingress, SRP churn,
+Prove each path's service bound, min(T_svc = 20 ms, its ceiling), under bounded ingress, SRP churn,
 full rings, all recipients, flash activity and delayed events.
 Prove wire deadlines separately; mailbox commit is insufficient evidence.
 Retain all-fabric suites and compare reused stimuli at unchanged counts.
 Bench acceptance covers every stream, counters and audio soak.
 Unqualified functions remain all-fabric until their acceptance passes.
+
+**2026-10-31, [D11](#mark-ii-decisions):** the processor is then deleted.
+No fabric placement survives the switch-over; nothing is maintained twice.
 
 ### L3 RAM-friendly retained tables
 
@@ -524,6 +952,9 @@ The split's integration allowance includes retained control observability.
 **Verification:** diagnostic readback, counter coherence and builder presence checks.
 No implementation lane is opened to disable them.
 
+**2026-10-31:** the [measured basis](#mark-ii-measured-basis) keeps 2,204 diagnostic LUTs.
+They stay by D2, read through `milan_csr`.
+
 ### L7 SRP shared evaluator
 
 F4 replaces M4 and L1b/L7 in the default plan.
@@ -546,6 +977,9 @@ M5 saved 121 LUTs routed and 127 post-synthesis in its scope ([M5 intermediate m
 **Verification:** CSR, `tcam_csr`, `milan_dp`, firmware host tests,
 register-map checks and boot readback in both placements.
 Register addresses, widths and reset values remain unchanged by M5.
+
+**2026-10-31, lever 3:** `milan_csr` keeps only information and diagnostics.
+The owner estimates 1.75k LUTs saved, after a census.
 
 ### L9 Media context tables
 
@@ -575,6 +1009,12 @@ F5 already removes the AECP engine in the split.
 `gptp_txts`, `milan_dp_gptp`, timestamp/CDC checks and [#117](https://github.com/kebag-logic/milan-fpga/issues/117) bench evidence.
 M10 additionally proves arbitration and worst-case gPTP turnaround.
 Audio and gPTP deadlines remain independent of firmware service.
+
+**2026-10-31, [D13](#mark-ii-decisions):** the fabric gPTP engine leaves, 5,194 LUTs.
+Both ports keep timestamps; M7 and M10 earn nothing more.
+
+The gPTP deadline rule above holds only until F6.
+F6 then states each path's firmware service bound.
 
 ### L11 The SoC side
 
@@ -659,7 +1099,11 @@ At that base the last accepted gate record was #645/#647's 50,267 LUTs and 74/27
 [#708](https://github.com/kebag-logic/milan-fpga/issues/708) then re-recorded it at processor `2cbed0a9`, to 49,613 LUTs and 74/25.
 [#771](https://github.com/kebag-logic/milan-fpga/issues/771) then re-recorded it at processor `93fb0b2d` and FPGA-gPTP `55680bff`, under an [owner exception](https://github.com/kebag-logic/milan-fpga/issues/771#issuecomment-6333175429), to 50,759 LUTs and 74/25.
 [#632](https://github.com/kebag-logic/milan-fpga/issues/632) then re-recorded it for the media clock phase alignment, under two owner exceptions ([block RAM](https://github.com/kebag-logic/milan-fpga/issues/632#issuecomment-6309313685); [LUT, FF and slices](https://github.com/kebag-logic/milan-fpga/pull/770#issuecomment-6357449062)), to 51,259 LUTs, 15,835 slices and 74/27.
-[#799](https://github.com/kebag-logic/milan-fpga/issues/799) has since re-recorded it at processor `f65c8ff7`, under an [owner decision](https://github.com/kebag-logic/milan-fpga/issues/799#issuecomment-6460917634), now at 52,012 LUTs, 15,780 slices and 74/27; that record is the comparison anchor, and the ledger keeps the baseline figures.
+[#799](https://github.com/kebag-logic/milan-fpga/issues/799) then re-recorded it at processor `f65c8ff7`, under an [owner decision](https://github.com/kebag-logic/milan-fpga/issues/799#issuecomment-6460917634), to 52,012 LUTs, 15,780 slices and 74/27.
+[#845](https://github.com/kebag-logic/milan-fpga/issues/845) then re-recorded it at processor `92100657`, under a [maintainer decision](https://github.com/kebag-logic/milan-fpga/issues/845#issuecomment-6689114981), to 52,529 LUTs, 15,835 slices and 74/27.
+[#843](https://github.com/kebag-logic/milan-fpga/issues/843) then re-recorded it at FPGA-gPTP `1616fc8f`, under the same decision, to 53,221 LUTs, 15,834 slices and 74/27.
+[#851](https://github.com/kebag-logic/milan-fpga/issues/851) then re-recorded it at processor `044cb25f` on that pin, the first image with all four lab fixes, to 53,428 LUTs, 15,829 slices and 74/27.
+[#854](https://github.com/kebag-logic/milan-fpga/issues/854) has since re-recorded it for the all-fabric tap's control-frame drop count, now at 53,534 LUTs, 15,820 slices and 74/27; that record is the comparison anchor, and the ledger keeps the baseline figures.
 These are stored figures, not measurements of this lane.
 The partial memory ledger still requires actual allocation and reconciliation.
 Neither the 50-tile firmware estimate nor complete-wrapper reclamation proves fit.
@@ -869,6 +1313,8 @@ The firmware row replaces CPU memory, so replacement storage counts once.
 | M2 maximum additional allocation | +2 | 0 | +2 | 125 |
 | Conditional release of remaining wrapper storage, split only | -10 | -2 | -11 | 114 |
 | S2c: the split CPU's 4 KiB instruction cache, split only, out of context | +1 | +1 | +1.5 | 115.5 |
+| S2b: the split CPU's 8 KiB data cache and its coherent fabric, split only, out of context | +3 | +5 | +5.5 | 121 |
+| S2b: the split CPU's instruction cache from 4 KiB direct-mapped to 16 KiB two-way, split only, out of context | +3 | 0 | +3 | 124 |
 
 The base and wrapper counts come from the [route record](../../syn/ooc/pp_resource_baseline.json).
 The [mailbox measurement](MAILBOX_SPLIT.md#measured-area) supplies its debit.
@@ -887,6 +1333,14 @@ The conditional release subtracts eleven once, giving 114.
 With every bank in block RAM: `126`, and 115 after the release.
 The split CPU's instruction cache then adds 1.5 ([#665 S2c](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6421463860)): 115.5, or 116.5 with every bank in block RAM.
 It is the CPU's own memory, outside the firmware allocation, measured out of context on the product split CPU netlist ([split control memory](SPLIT_CONTROL_MEMORY.md#7-the-cpus-instruction-cache)).
+The split CPU's RV32M ([#665 S2b round 3](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6445197853)) adds no tile; out of context it adds 399 LUTs, 243 FFs and 4 DSP48E1 slices to that netlist ([split control memory](SPLIT_CONTROL_MEMORY.md#8-the-cpus-multiply-and-divide)), a split-only debit the LUT estimates do not yet carry.
+Its data cache ([#665 S2b round 4](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6460942408)) then adds 5.5: 121, or 122 with every bank in block RAM.
+Two RAMB36 are the cache's bank; the rest is the coherent fabric the DMA port makes the generator build: a second CPU-to-bus crossing and the hub ([split control memory](SPLIT_CONTROL_MEMORY.md#9-the-cpus-data-cache)).
+Out of context it also adds 1,063 LUTs and 1,888 FFs to that netlist, a split-only debit the LUT estimates do not yet carry either.
+Its instruction cache then grows to 16 KiB two-way ([#665 S2b round 8](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6492443864)) and adds 3: 124, or 125 with every bank in block RAM.
+The cache's data takes four RAMB36 where the 4 KiB cache took one; its tags stay in the core's RAMB18 ([split control memory](SPLIT_CONTROL_MEMORY.md#13-the-larger-fetch-l1-and-the-record-mover)).
+It is CPU memory outside the 224 KB firmware allocation, so the images' plans do not change with it.
+The split placement's record mover on the mailbox host port uses no block RAM; its logic is a split-only debit the LUT estimates do not yet carry.
 These memory entries grant no additional LUT saving.
 The LUT estimates remain 31,667 central and 27,567-35,867 across the range.
 They depend on fitting the credited RAM conversions within the ledger.
@@ -895,7 +1349,9 @@ Before the conditional release, with M2's unused +2 allowance, the total is 3.5 
 The split takes the release: 114 tiles leaves 7.5 below that ceiling.
 With every bank in block RAM, 115 leaves 6.5.
 With the split CPU's instruction cache, 115.5 leaves 6.0, and 116.5 leaves 5.0.
-All four leave the separate 13.5-tile reserve untouched.
+With its data cache too, 121 leaves 0.5, and 122 is 0.5 over the ceiling.
+With the 16 KiB two-way instruction cache, 124 is 2.5 over, and 125 is 3.5 over.
+All but 122, 124 and 125 leave the separate 13.5-tile reserve untouched; those take 0.5, 2.5 and 3.5 of it.
 None of these numbers proves integrated fit; M8a-2's route does.
 Unpriced M6 RAM conversions and integration buffers consume that allowance.
 Each lane must debit them before accepting its LUT saving.
@@ -926,6 +1382,8 @@ Do not credit its storage or these released stores twice.
 At 56 firmware tiles, the conditional total becomes 116 tiles.
 It leaves 5.5 below the ceiling, before other unpriced debits.
 With the split CPU's instruction cache it is 117.5, 4.0 below.
+With its data cache too it is 123, 1.5 over.
+With the 16 KiB two-way instruction cache it is 126, 4.5 over.
 M2's measured MAC/CSR FIFO conversion adds no tile, so deferring it frees none.
 Beyond that allowance, defer new M6/M7 block-RAM conversions first.
 Keep their existing storage and reprice the associated LUT savings.
@@ -950,6 +1408,200 @@ Publish whole-image LUT, FF, RAMB36/RAMB18 and timing at each routed checkpoint.
 Reconcile removals, replacement debits and actual firmware allocation against 121.5.
 The default flip requires firmware resident in block RAM and the reserve intact.
 Missing measurements or an exceeded ceiling cannot qualify the flip.
+
+### M8a-2: the integrated split route
+
+[#870](https://github.com/kebag-logic/milan-fpga/issues/870) (#665 S9) routed the complete split for the first time.
+The image is the shipping 1x1 config at `control.placement: split`, built by the builder's split recipe.
+It builds no DDR3, main RAM or processor memory bridge (decision D4, [split control memory](SPLIT_CONTROL_MEMORY.md#4-boot-console-and-diagnostics)).
+Its control firmware is the target platform's image, linked against the export's own CSR map.
+The route follows the [M0s recipe](../testing/PP_SHADOW_BASELINE_RECIPE.md#selected-placement-measurements) at `full-split`, with the gate's tool and flow identity.
+Its census holds the mailbox and gPTP, and none of the wrapper and the five fabric protocol engines.
+The first route, exported at `5d6d2835`, missed the timing floor.
+#870's second round (the ruling, issuecomment-6779934014) cut two mailbox paths for timing only.
+The register read is decoded from an offset registered at its request ([bus adapters](MAILBOX_SPLIT.md#bus-adapters-and-the-hard-core)).
+The receive ring write port and the published head are registered ([rings](MAILBOX_SPLIT.md#rings-records-and-events)).
+That round routed the image again from one new synthesis checkpoint, exported at `3ba76ae7`, and still missed the floor.
+The third round (the ruling, issuecomment-6788700325) cut three more, for timing only: the receive ring port's address and word are registered without the write decision, the receive verdict acts a mailbox clock after it is taken ([the ingress filter](MAILBOX_SPLIT.md#the-ingress-filter)), and the register read multiplexer is the AND-OR of one-hot selects ([bus adapters](MAILBOX_SPLIT.md#bus-adapters-and-the-hard-core)).
+It routed the image from one more synthesis checkpoint, exported at `a2690e68`.
+No later commit of #870 changes that netlist.
+A host reset cut the recipe route's session in placement, after it had written that checkpoint, so all three directives were placed and routed from the checkpoint, the recipe's among them.
+Every routable net is routed in every directive of every round, none with an error.
+At the recipe's directive: 66,578 of 66,578, then 66,913 of 66,913, then 67,358 of 67,358 (67,354 and 67,333 at the other two directives in round 3).
+
+| Measurement | LUT | LUTRAM | FF | Slice | RAMB36 | RAMB18 | BRAM tiles | DSP | CARRY4 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Gate record, all-fabric `route-1x1` | 52,012 | - | 53,707 | 15,780 | 74 | 27 | 87.5 | 13 | 3,631 |
+| Split route, first round, the recipe's `ExtraPostPlacementOpt` | 29,277 | 1,035 | 39,060 | 12,767 | 56 | 32 | 72 | 5 | 2,290 |
+| Split route, second round, the same directive | 29,302 | 1,034 | 39,229 | 12,899 | 56 | 32 | 72 | 5 | 2,295 |
+| Split route, third round, the same directive | 29,377 | 1,034 | 39,235 | 12,671 | 56 | 32 | 72 | 5 | 2,295 |
+| Third round minus the record | -22,635 | - | -14,472 | -3,109 | -18 | +5 | -15.5 | -8 | -1,336 |
+| Third round, percent of `xc7a100t` | 46.34 | 5.44 | 30.94 | 79.94 | 41.48 | 11.85 | 53.33 | 2.08 | - |
+
+Against the first round the second round's cuts cost 25 LUTs, 169 FFs and 132 slices.
+They are the registered read offset with its own copy of the window decodes, and the registered ring write port.
+The published heads and the read-back's registered address make up the rest.
+Against the second round the third round's cuts cost 75 LUTs and 6 FFs, and 228 slices fewer: the four verdict registers and the wider state, and the read multiplexer's selects.
+
+**Timing, every signoff corner, by placement directive** ([#818](https://github.com/kebag-logic/milan-fpga/issues/818)'s three, each round's own synthesis checkpoint and the default seed):
+
+| Placement directive | Round | Slow corners WNS / WHS, ns | Fast corners WNS / WHS, ns | Setup endpoints below 0 | LUT | FF | Slice |
+|---|---|---|---|---:|---:|---:|---:|
+| `ExtraPostPlacementOpt`, the recipe's | first | -0.078 / +0.065 | +1.687 / +0.030 | 11 | 29,277 | 39,060 | 12,767 |
+| `ExtraTimingOpt` | first | +0.002 / +0.102 | +1.636 / +0.036 | 0 | 29,314 | 39,059 | 13,634 |
+| `AltSpreadLogic_high` | first | -0.061 / +0.102 | +1.636 / +0.036 | 8 | 29,297 | 39,063 | 13,638 |
+| `ExtraPostPlacementOpt`, the recipe's | second | +0.000 / +0.057 | +1.660 / +0.019 | 0 | 29,302 | 39,229 | 12,899 |
+| `ExtraTimingOpt` | second | **+0.021** / +0.102 | +1.636 / +0.036 | 0 | 29,359 | 39,232 | 13,679 |
+| `AltSpreadLogic_high` | second | -0.003 / +0.102 | +1.636 / +0.036 | 4 | 29,361 | 39,239 | 13,684 |
+| `ExtraPostPlacementOpt`, the recipe's | third | **+0.274** / +0.102 | +1.636 / **+0.036** | 0 | 29,377 | 39,235 | 12,671 |
+| `ExtraTimingOpt` | third | +0.089 / +0.064 | +1.641 / +0.036 | 0 | 29,462 | 39,235 | 13,584 |
+| `AltSpreadLogic_high` | third | +0.153 / +0.082 | +1.641 / +0.036 | 0 | 29,455 | 39,235 | 13,581 |
+
+The slow corners are 0 C and 85 C, and so are the fast; each pair reads the same.
+The second round's best, `ExtraTimingOpt`, met timing by 0.021 ns, 0.009 ns under the gate's +0.030 ns floor, and that round stopped for a decision.
+Every path below +0.030 ns, in all three directives, was inside `KL_mbx` at the 100 MHz bus clock, `milansoc_crg_clkout0`:
+- from the receive block's picked channel, `u_rx/ch_r`, through the free space and the drain decision to the reset pins of the ring write port's address and data registers (+0.021 ns over 17 logic levels), and through the frame's verdict to the reset of its term fields (+0.025 ns over 21) and to RX_DROP's enable (-0.003 ns over 22);
+- the register read multiplexer from the registered offset, `rd_off_r`, to `reg_rdata_r` (+0.000 ns over 19 levels, 74 percent of its delay routing), the generated if-chain built as a priority multiplexer.
+
+The third round meets the gate at every directive, and the recipe's is the best.
+`ExtraPostPlacementOpt` meets timing by 0.274 ns at the slow corners, and its hold slack is +0.036 ns at the fast; both are at or above the round's +0.030 ns floor, on the same directive and the one checkpoint.
+So the split route meets the [target](#target)'s timing gate (#870, acceptance 1).
+No path from or to the receive block, `KL_mbx/u_rx`, is among the bus clock's setup paths the route's timing report lists in any directive: the 10 worst within the bus clock, and the 10 worst into it from the Ethernet receive clock under their datapath-only bound.
+Both slow signoff corners' reports list 5 of each, and none is in `u_rx` either.
+The worst paths left:
+- `ExtraPostPlacementOpt`: the design's worst is +0.274 ns at the 125 MHz receive clock, `eth_clocks0_rx`, from the MAC's transmit state into `KL_gptp_gmii_launch` (6 levels); at the bus clock the worst is the read multiplexer, `rd_off_r` to `reg_rdata_r`, +0.516 ns over 15 levels;
+- `ExtraTimingOpt`: `KL_mbx/tx_head_r` to the transmit merge's `u_tx/left_r` enables, +0.089 ns over 14 levels;
+- `AltSpreadLogic_high`: the read multiplexer, +0.153 ns over 15 levels.
+
+The fast corners' worst hold slack is +0.036 ns in every directive of the third round, a 50 MHz datapath path into the gPTP plane's event queue or the TDM render's FIFO.
+The 50 MHz datapath clock, `milansoc_crg_clkout1`, has +1.242 to +1.385 ns at the slow corners in every directive of all three rounds.
+
+The resource gate judges a selected split route alone, at the recipe's directive (`check --endpoint route-1x1 --placement full-split --shipping-selection`).
+In the first two rounds it exits 1, a material regression, naming two figures: WNS below the floor at the slow corners, and RAMB18 grown by 5, from 27 to 32.
+In the third it names RAMB18 alone, and still exits 1; its WNS, +0.274 ns, and its WHS, +0.036 ns, pass.
+It read the export's gateware directory, whose integrated script it identifies, with the recipe directive's own reports from the checkpoint's route.
+Every other figure is below the record, and it recommends a re-baseline, which only M9 takes.
+
+The LUT bar is met with room, and so is the timing gate (above).
+The third round's image is 8,663 LUTs below NFR-RES-01's 38,040 and 8,282 below D8's 37,659.
+Against the gate's all-fabric record it is 22,635 LUTs, 14,472 FFs and 15.5 tiles smaller.
+The [cumulative estimates](#cumulative-default-image-estimates)' row 1, the complete split alone, put the image at 36,267 LUTs (34,267 to 38,767).
+The route, which also drops DDR3 (M8a), is 6,890 below that central figure.
+M9 (#640) re-records acceptance; this checkpoint records no baseline.
+
+**Block RAM, by owner, in the route** (the second and third rounds' map the same, owner by owner):
+
+| Owner | RAMB36 | RAMB18 | Tiles |
+|---|---:|---:|---:|
+| Control firmware `rom`, four banks | 25 | 1 | 25.5 |
+| Control firmware `sram`, two banks | 12 | 0 | 12 |
+| Mailbox (`KL_mbx`) | 1 | 10 | 6 |
+| Datapath (`milan_datapath`) | 10 | 10 | 15 |
+| CPU (VexiiRiscv, with its instruction cache) | 3 | 5 | 5.5 |
+| LiteX FIFOs (`storage_*`) | 5 | 5 | 7.5 |
+| Identifier memory (`mem`) | 0 | 1 | 0.5 |
+| **Image** | **56** | **32** | **72** |
+
+The firmware takes 37.5 tiles of its 56-tile allocation at the shipping point, as mapped out of context below.
+The rest of the image takes 34.5 tiles.
+
+**The firmware ledger at the four points.**
+Each image is the target platform's, linked at `5d6d2835` against its shape's split export.
+The 8x8 two-interface image is the ledgered point `platform-8x8-two-interfaces` ([split control memory](SPLIT_CONTROL_MEMORY.md#5-fit)).
+Sections are in bytes; BSS includes the pool, the staging buffer and the descriptor image's values, each counted once.
+
+| Point | `.text` | `.rodata` | `.data` | `.bss` | Of which lwSRP's pool | Of which staging | Descriptor image, rom / BSS | Stack | Alignment |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1x1, one interface (shipping) | 96,456 | 12,990 | 112 | 38,860 | 9,920 | 3,344 | 7,512 / 4,527 | 8,192 | 6 |
+| 1x1, two interfaces | 98,096 | 12,990 | 112 | 50,276 | 19,840 | 3,344 | 7,512 / 4,527 | 8,192 | 14 |
+| 8x8, one interface | 96,544 | 26,254 | 504 | 79,044 | 24,032 | 13,264 | 19,520 / 11,753 | 8,192 | 22 |
+| 8x8, two interfaces (largest) | 98,288 | 26,254 | 504 | 105,228 | 48,064 | 13,264 | 19,520 / 11,753 | 8,192 | 14 |
+
+| Point | `rom` / `sram` need, B | Planned RAMB36 | As mapped RAMB36 / RAMB18 | As mapped tiles | Usable bytes | Unused in the banks, B | Left of 56 tiles |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1x1, one interface (shipping) | 109,560 / 47,168 | 39.0 | 37 / 1 | 37.5 | 159,744 | 3,016 | 18.5 |
+| 1x1, two interfaces | 111,200 / 58,592 | 42.0 | 40 / 2 | 41.0 | 172,032 | 2,240 | 15.0 |
+| 8x8, one interface | 123,304 / 87,760 | 52.0 | 50 / 2 | 51.0 | 212,992 | 1,928 | 5.0 |
+| 8x8, two interfaces (largest) | 125,048 / 113,936 | 59.0 | 57 / 1 | 57.5 | 241,664 | 2,680 | **-1.5, owed to lane S14** |
+
+"Usable bytes" are the bytes the planned banks hold; "unused" is that less the need.
+Mapped out of context by `ctrl_memory_ooc.py`, Vivado 2026.1, `xc7a100t-fgg484-2`, `AreaOptimized_high`.
+At the shipping point the route maps the banks exactly so: 25 / 1 and 12 / 0.
+Vivado trims constant ROM bit columns, so every point maps below its plan.
+The largest point is 1.5 tiles over the allocation as mapped, and 3.0 as planned.
+It is ledgered at 59.0, owed to lane S14 (#665, ruling 6505997821), and at 59.5 since #936 by the owner's decision of 2026-11-15 to keep block RAM loose; every other point fits.
+
+**The five largest BSS consumers**, at the largest point, each with a reduction option (none measured):
+
+| Object | Bytes, largest / shipping | Reduction option |
+|---|---:|---|
+| `arena`, lwSRP's pool | 48,064 / 9,920 | Size the pool to the shape's declared streams and attributes; the pool is lwSRP's, so the change goes upstream |
+| `nvm_stage`, F1's staging buffer | 13,264 / 3,344 | Write the container to flash a record at a time through a one-record stage, a change to F1's sealed write |
+| `values`, the descriptor image's values | 11,753 / 4,527 | Hold only the fields a command can change, and read the rest from the constant image |
+| `ctrl_plat.app`, the application | 10,064 / 8,880 | Size its per-sink SRP requests (`ACMP_MAX_SINKS`) to the shape's declared sinks |
+| `ctrl_plat.srp`, SRP | 5,896 / 4,824 | Build an owed frame again when it is retried, rather than keep a second whole-frame buffer |
+
+At the shipping point AECP (`ctrl_plat.aecp`, 3,352 B) replaces `nvm_stage` in the five.
+Its option: size its notification registrations by the image's interfaces, not a fixed two.
+F5 implements no reduction outside AECP's own footprint.
+
+**Reconciliation against 121.5 tiles.**
+The routed image takes 72 tiles, 49.5 below the ceiling.
+With the largest point's 57.5 firmware tiles in place of the shipping 37.5, the same image would take 92.
+The ledger's conditional total above, 115.5, is 23.5 above that.
+Owner by owner, against the all-fabric endpoint's route at this head (74 / 27, 87.5 tiles):
+
+| Item | RAMB36 | RAMB18 | Tiles | In the ledger above |
+|---|---:|---:|---:|---|
+| BIOS ROM and SRAM, not built | -18 | 0 | -18 | Yes, M8a-1 |
+| The wrapper's storage | -16 | -3 | -17.5 | Yes, L2's 6.5 and the conditional release's 11 |
+| The mailbox | +1 | +10 | +6 | Yes |
+| The split control block in the datapath (`ctrl_split`) | +1 | +1 | +1.5 | No |
+| The CPU, with the split's instruction cache | +1 | 0 | +1 | Yes, 1.5 out of context |
+| DDR3: LiteDRAM's port buffers and the CPU memory bus's crossing to it | -16 | -2 | -17 | No: D4, first measured here |
+| The processor memory bridges' crossings (`milannic`, three masters) | -8 | -2 | -9 | No: D4, first measured here |
+| The firmware, shipping point as mapped | +37 | +1 | +37.5 | Yes, as 54 at the largest point |
+| **The split image** | **56** | **32** | **72** | |
+
+The ledger's 115.5 never credited the 26 tiles of DDR3 and bridge buffers, and carried M2's 2 unused.
+Less those, less half a tile of the cache's estimate, and plus the firmware's 3.5 over 54 and the split block's 1.5, it is the 92 above.
+The RAMB18 the gate names, +5, is the mailbox's ten, the split block's and the firmware's one each, less the wrapper's three and the DDR3 and bridge buffers' two each.
+These leave the 13.5-tile reserve untouched.
+The largest image's own 8x8 datapath is not routed here.
+
+**The bound-talker term (#665 S10, decision D7 (a)):**
+
+| Measurement | LUT | FF | Basis |
+|---|---:|---:|---|
+| Out of context, one interface, first round | 285 | 87 | [Measured area](MAILBOX_SPLIT.md#measured-area): the head against the term tied off, mailbox RTL of `1d6bf555` |
+| Out of context, two interfaces, first round | 682 | 159 | The same, at `gen_mailbox.py --variant-interfaces 2` |
+| Out of context, one interface, second round | 474 | 89 | The same recipe on the mailbox RTL of the timing cuts |
+| Out of context, two interfaces, second round | 707 | 154 | The same, two interfaces |
+| Out of context, one interface, third round | 349 | 93 | The same recipe on the mailbox RTL of the third round's cuts |
+| Out of context, two interfaces, third round | 754 | 151 | The same, two interfaces |
+| In the route, one interface, third round | 86 of storage, logic not separable | 90 | 64 SRLs and 22 LUTRAMs in `KL_mbx/u_rx`, as out of context; its FFs are `u_rx`'s 1,290 against 1,200 tied off out of context |
+| D7 close-out | accepted as measured | | Closed by D7 (a): no recovery and no contract change. At one interface the term is now 49 LUTs over its 300 LUT target and within its 120 FF target. D7's trigger for (b), the route within 300 LUTs of the M9 bar, is not met: the route is 8,663 below it |
+
+The second round's term at one interface is 189 LUTs above the first round's.
+The cuts add the read side's bound-talker decode in `KL_mbx` and, in `KL_mbx_rx`, the read address registered at the request: six FFs.
+The rest is the recipe's spread between two builds ([Measured area](MAILBOX_SPLIT.md#measured-area)); at two interfaces the term moved by 25 LUTs.
+The routed mailbox is 5,270 LUTs and 8,733 FFs, against 5,624 and 8,829 out of context.
+In the first round it was 4,372 and 8,563, because synthesis had merged part of its register read path with the bus bridge.
+The second round's registered offset keeps the read multiplexer inside `KL_mbx`, so the whole image moved by 25 LUTs while the mailbox gained 898.
+The term's read-back is off the host read path now: it is read from an address registered at the request, a cycle before the multiplexer samples it.
+The third round's term at one interface is 125 LUTs below the second round's.
+`KL_mbx_rx`'s share of the difference rose from 308 to 351 LUTs and `KL_mbx`'s own fell from +233 to -51: the AND-OR multiplexer answers the bound-talker words through two selects of its 114, not a priority chain.
+`KL_mbx_wb`, which neither build changes, differs by 59 LUTs between them.
+The routed mailbox is 5,368 LUTs and 8,739 FFs, against 5,675 and 8,826 out of context.
+
+**The all-fabric endpoint is unchanged.**
+Its export at the third round's head `a2690e68` equals the base `1d6bf555`'s, file for file: 21 files each at the 1x1 and 8x8 shapes, apart from the run's timestamps, the checkout and output paths, and LiteX's comment-only hierarchy tree.
+The all-fabric image reads none of the mailbox's sources, and none of the 124 sources its export reads changed in the second or third round.
+The builder's all-fabric outputs of the five shipped configs are byte for byte the base's, 50 files, and an all-fabric build writes no image manifest.
+Its route at the first round's head `ad2ed0e3`, whose inputs the second and third rounds leave unchanged, by the same recipe at the default selection, is 52,272 LUTs, 54,108 FFs, 15,843 slices, 74 / 27 block RAM and 13 DSPs.
+WNS is +0.245 ns at the slow corners and WHS +0.027 ns at the fast; the floors are met.
+The gate passes it against `route-1x1` (exit 0): +260 LUTs and +401 FFs are within tolerance, and block RAM and DSP are unchanged.
+The export is the base's, so those deltas are not #870's.
 
 ### Remaining levers without overlap
 
@@ -1206,8 +1858,8 @@ The manager assigns those implementation lanes against their chosen placement.
 
 The [Round 1c decision](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6081534590) schedules M0s before the flip.
 The manager's resource bench owns its tooling and measurements.
-[The split program](https://github.com/kebag-logic/milan-fpga/issues/665) lands behind build switches, defaulting to all-fabric.
-M0s selects split placement explicitly; shipping defaults remain unchanged.
+[The split program](https://github.com/kebag-logic/milan-fpga/issues/665) lands behind build switches; the AX7101 default is split since the flip (S13).
+M0s selects split placement explicitly.
 
 M0s runs two steps, both before the week-4 checkpoint:
 
@@ -1259,11 +1911,14 @@ M0s changes measurement support only; acceptance schema and policy stay fixed.
   D1 permits reviewed retargeting of cycle checks, never their deletion.
 - **ATDECC state authority.** ATDECC remains the control-state authority.
   Each selected placement has one authoritative protocol owner.
-  Firmware owns moved protocol state; fabric owns media and gPTP.
+
+  Firmware owns protocol state, and gPTP after F6.
+  Fabric owns media and the timestamps of both ports.
+
   Snapshot publication and saved-state restore create no competing owner.
 - **Future interfaces.** Keep interface indices in contexts and mailboxes.
-  The one-port release does not enable Milan Section 8 redundancy.
-  Neither redesign nor filtering closes the later second-port seam.
+  Mark II adopts Section 8 redundancy at 32x32 (D12).
+  The current one-port release stays non-redundant.
 - **D7 resource policy.** Intermediate lanes publish measured deltas here.
   Use M0s figures against the last accepted resource record.
   Publish subsequent lane deltas separately; growth stays visible.
@@ -1274,7 +1929,7 @@ M0s changes measurement support only; acceptance schema and policy stay fixed.
   It authorizes neither a pass nor raised thresholds.
 - **Bounded timing.** D3 requires deterministic internal service bounds.
   Normative deadlines retain margin and ordering remains independent.
-  The 10 ms project budget cannot replace a wire deadline.
+  The 20 ms project budget cannot replace a wire deadline.
   Fast connect, restart under one second and capture bounds remain.
 - **Interfaces.** This planning stage changes no port, register or parameter.
   Future split integration and D4 own their approved interface migrations.
@@ -1304,7 +1959,7 @@ They authorize future implementation lanes, not RTL changes here.
 | D6, engine sharing | Initially deferred by the manager; then [owner made M10 planned](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5991591637) | Retain M10 for fabric AECP; the later split removes its default-image credit |
 | D7, re-record | [Manager ruling](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5990755268): intermediate measurements enter this ledger | Gate against the last record; M9 re-records at the target |
 | D8, margin | [Manager ruling](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5990755268): 38,040 LUT with timing is the bar | Aim at least 1 percent below it: <= 37,659 LUT; 5 percent was planning guidance |
-| D9, placement | Initially excluded by the [owner](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5991591637); subsequently made the [Mark II default](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5991745829) | L2/F0-F5 replaces ACMP/ADP M3 work and M4; all-fabric stays supported |
+| D9, placement | Initially excluded by the [owner](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5991591637); subsequently made the [Mark II default](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-5991745829) | L2/F0-F5 replaces ACMP/ADP M3 work and M4; all-fabric stays supported until D11 deletes it at the switch-over |
 
 The placement decisions progressed as follows:
 
@@ -1325,8 +1980,8 @@ The [approved #664 text](https://github.com/kebag-logic/milan-fpga/issues/664#is
 [Product ownership](../../REQUIREMENTS.md#1-product-ownership) and [NFR-SCOUT-02/03](../reference/FR_NFR.md#34-fabric-scale-out-and-future-ports) govern implementation.
 The project service budget is 10 ms, separately from normative deadlines.
 Its approval supersedes the register's retained proposal wording.
-F2-F5 acceptance still precedes the shipping default flip.
-VERSION stays major 2 until that implementation; split images identify major 3.
+F2-F5 acceptance preceded the shipping default flip (#665 S13).
+Since it, split images read VERSION major 3; all-fabric keeps major 2.
 See the [version landing contract](../ARCHITECTURE_HW_SW_SPLIT.md#7-version-and-default-flip).
 
 ## Method and receipts

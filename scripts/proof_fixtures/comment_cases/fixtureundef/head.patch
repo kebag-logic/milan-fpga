@@ -1,0 +1,11 @@
+diff --git a/tb/undef.sv b/tb/undef.sv
+index 4a7a939..d9f4269 100644
+--- a/tb/undef.sv
++++ b/tb/undef.sv
+@@ -1,5 +1,5 @@
+ // A bench file that clears a macro before the header that tests it.
+-`undef EXTERNAL
++// no undef
+ `include "deps.svh"
+ `ifdef PICK
+ module undef_pick; initial $display("picked"); endmodule

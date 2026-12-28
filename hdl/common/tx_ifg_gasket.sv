@@ -24,14 +24,15 @@
 //                guaranteeing a clean idle window between every frame that
 //                reaches the MAC - fixing ALL back-to-back cases, not just
 //                lwSRP's. GAP_CYCLES covers a small-frame PHY serialization
-//                (60 B @ 100 Mbit ~= 5 us) with margin.
+//                (60 B @ 100 Mbit ~= 5 us) with margin. GAP_CYCLES 0 holds
+//                no cycle at all: the gasket is a wire.
 //---------------------------------------------------------------------------//
 
 `default_nettype none
 
 module tx_ifg_gasket #(
   parameter int DATA_WIDTH  = 64,
-  parameter int GAP_CYCLES  = 512   //! idle cycles held between frames
+  parameter int GAP_CYCLES  = 512   //! idle cycles held between frames (0: none)
 )(
   input  wire                     clk_i,
   input  wire                     rst_n,
@@ -71,8 +72,9 @@ module tx_ifg_gasket #(
         if (gap_r == '0) gapping_r <= 1'b0;
         else             gap_r <= gap_r - 1'b1;
       end
-      //! arm the gap on end-of-frame (wins a same-cycle single-beat frame)
-      else if (beat_acc && s_tlast) begin
+      //! arm the gap on end-of-frame (wins a same-cycle single-beat frame);
+      //! with no gap to hold it never arms
+      else if (GAP_CYCLES > 0 && beat_acc && s_tlast) begin
         gapping_r <= 1'b1;
         gap_r     <= CW'(GAP_CYCLES - 1);
       end

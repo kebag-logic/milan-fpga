@@ -1,0 +1,20 @@
+# The netlist stage of scripts/move_proof.sh, run on each side inside the flattened parent, after checks.ys.
+# Each line either fixes the model or asserts a precondition; an assertion that fires refuses the change.
+# docs/testing/MOVE_PROOF.md explains every line; every assertion line has a planted netlist under
+# scripts/proof_fixtures/planted that fires it.
+
+# no second driver, no combinational loop, no undriven wire that is read.
+check -assert
+# -norom: constant tables stay $bmux cells the solver models bit by bit, never a ROM it would skip.
+memory -norom -nomap
+# A memory with several read ports becomes registers: the two sides may number its ports in another
+# order, and the pairing shares a memory cell only when its ports line up. Write ports need no such line:
+# memory_share merges those whose order cannot matter, and the shared cell sees the order of the others.
+memory_map t:$mem_v2 r:RD_PORTS>1 %i
+# Clocks and resets become data, so a wrong clock is a difference the solver sees.
+clk2fflogic t:$mem_v2 %n
+# No tri-state buffer: the solver would read z as x. sv-elab leaves no other z: it reads a z constant as x.
+select -assert-none t:$tribuf t:$_TBUF_
+# Nothing clocked is left, and no gate-level cell, which sv-elab does not make.
+select -assert-none t:$*dff* t:$*latch* t:$sr t:$_*
+opt_clean

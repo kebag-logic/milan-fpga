@@ -45,10 +45,21 @@ MILAN_CSR_SV = ROOT / "hdl/common/csr/milan_csr.sv"
 
 _VERSION_RE = re.compile(
     r"parameter\s+logic\s*\[31:0\]\s+VERSION\s*=\s*32'h([0-9A-Fa-f_]+)")
+#: A split image's major (#665): milan_csr.sv's VERSION_SPLIT_MAJOR, which
+#: the VERSION register reads in a datapath built with CTRL_SPLIT_P = 1. The
+#: minor is VERSION's in both placements, one flat ordinal across majors
+#: (docs/ARCHITECTURE_HW_SW_SPLIT.md section 7).
+_SPLIT_MAJOR_RE = re.compile(
+    r"parameter\s+logic\s*\[15:0\]\s+VERSION_SPLIT_MAJOR\s*=\s*16'h([0-9A-Fa-f_]+)")
+#: The control placements a VERSION is read for, as the end-station builder's
+#: control.placement names them (all-fabric first, the RTL's own default).
+PLACEMENTS = ("all-fabric", "split")
 
 
-def rtl_version(path: str | Path | None = None) -> tuple[int, int]:
-    """`(major, minor)` as milan_csr.sv's VERSION parameter defines them.
+def rtl_version(path: str | Path | None = None,
+                placement: str = PLACEMENTS[0]) -> tuple[int, int]:
+    """`(major, minor)` as milan_csr.sv's VERSION parameter defines them, for
+    an image at `placement`: a split image's major is VERSION_SPLIT_MAJOR.
 
     The field split is the register map's, not this function's:
     docs/reference/REGISTER_MAP.md 0x004 documents `[31:16] major, [15:0]
@@ -59,19 +70,32 @@ def rtl_version(path: str | Path | None = None) -> tuple[int, int]:
     is a re-encoding of the documented field rather than a reinterpretation
     of it.  32'h0001_0016 -> (1, 22).
     """
+    if placement not in PLACEMENTS:
+        raise ValueError(f"placement {placement!r} is not one of {', '.join(PLACEMENTS)}")
     src = Path(path) if path else MILAN_CSR_SV
-    m = _VERSION_RE.search(src.read_text())
+    text = src.read_text()
+    m = _VERSION_RE.search(text)
     if not m:
         raise ValueError(
             f"{src}: no `parameter logic [31:0] VERSION = 32'h...` - the "
             "gateware version has no single source of truth any more")
     v = int(m.group(1).replace("_", ""), 16)
-    return (v >> 16) & 0xFFFF, v & 0xFFFF
+    major = (v >> 16) & 0xFFFF
+    if placement == "split":
+        s = _SPLIT_MAJOR_RE.search(text)
+        if not s:
+            raise ValueError(
+                f"{src}: no `parameter logic [15:0] VERSION_SPLIT_MAJOR = 16'h...` - "
+                "a split image's major has no single source of truth any more")
+        major = int(s.group(1).replace("_", ""), 16)
+    return major, v & 0xFFFF
 
 
 def firmware_version_string(rev: int = 0,
-                            path: str | Path | None = None) -> str:
-    """The ENTITY descriptor's firmware_version value: `major.minor.rev`.
+                            path: str | Path | None = None,
+                            placement: str = PLACEMENTS[0]) -> str:
+    """The ENTITY descriptor's firmware_version value: `major.minor.rev`, for
+    an image at `placement` (a split image's is `3.<minor>.<rev>`, #665).
 
     IEEE 1722.1-2021 7.2.1 Table 7-2 offset 116: "64-octet UTF-8 string
     containing the firmware version of the ATDECC Entity" - the standard
@@ -90,7 +114,7 @@ def firmware_version_string(rev: int = 0,
     (0x0002 = the scenario-B era); MINOR = compliance fixes, flat and
     continuous across majors; REV = the patch component, bug-fix respins.
     """
-    major, minor = rtl_version(path)
+    major, minor = rtl_version(path, placement)
     return f"{major}.{minor}.{int(rev)}"
 
 
@@ -330,10 +354,12 @@ def d_avb_interface(gp: dict[str, int] | None = None,
                     name: str = OBJECT_NAMES["avb_interface"]) -> bytes:
     """gp = the builder-RESOLVED `gptp:` dataset (overlay key "gptp").
     Since [R-parallel] on #228 the builder derives every field the fabric
-    engine does not consume (priority2, clockQuality, the log intervals)
-    from the constants in gptp-processor/hdl/ucode/gen_gptp_ucode.py and
-    refuses a config that states anything else, so these bytes are the
-    wire Announce dataset, not a free claim. Absent (legacy overlays /
+    engine does not consume (priority2, clockClass,
+    offsetScaledLogVariance, the log intervals) from the constants in
+    gptp-processor/hdl/ucode/gen_gptp_ucode.py and refuses a config that
+    states anything else, and since #843 it passes clockAccuracy to the
+    engine per image, so these bytes are the wire Announce dataset, not a
+    free claim. Absent (legacy overlays /
     builtin spec) keeps the historical constants BYTE-EXACTLY:
     those shapes' entity_model_id predates the section, and controllers
     cache descriptor content by model id, so their bytes must not move."""
@@ -415,10 +441,10 @@ def d_avb_interface(gp: dict[str, int] | None = None,
     #! following fields" - no field added here is on that list) and therefore
     #! "shall use a new unique entity_model_id".  The id is hashed from the
     #! CONFIG shape (endstation_builder.model_shape), never from these bytes,
-    #! so nothing rotates it automatically: the shapes carrying a hash-derived
-    #! id and endstation_arty_current's pinned 0x001BC50AC1000001 need the
-    #! rotation done at the config tier.  Shipping the 2013 length to keep a
-    #! stale id would be trading a cache miss for a wire defect.
+    #! so builder gate 40 (model_id_ledger.py, #981) reads these bytes and
+    #! refuses a change under an unchanged id: rotate it (AEM_LAYOUT_REV, or
+    #! the config's pin). Shipping the 2013 length to keep a stale id would be
+    #! trading a cache miss for a wire defect.
     b += be16(0)                        # number_of_controls (7.2.8: "within
                                         # this interface" - see above: none)
     b += be16(0)                        # base_control (no controls to index)

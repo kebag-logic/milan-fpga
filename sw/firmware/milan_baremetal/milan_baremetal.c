@@ -946,6 +946,34 @@ void milan_mac_link_status_write(uint32_t value);
 #define PHY_BMSR_AN_DONE 0x20u
 #define PHY_BMSR_EXTENDED 0x100u
 #define PHY_BMCR_AN_ENABLE 0x1000u
+#define PHY_BMCR_RESET 0x8000u
+#define PHY_BMCR_ISOLATE 0x0400u
+#define PHY_BMCR_AN_RESTART 0x0200u
+/* IEEE 802.3-2022 Table 28B-1: register 4 bits 5 to 9 advertise 10BASE-T,
+ * 10BASE-T full duplex, 100BASE-TX, 100BASE-TX full duplex and 100BASE-T4.
+ * Bit 14 is reserved and written as zero (Table 28-2). */
+#define PHY_ANAR_BELOW_GIGABIT 0x03e0u
+#define PHY_ANAR_RESERVED 0x4000u
+/* Table 28B-1: register 4 bit 8, 100BASE-TX full duplex. */
+#define PHY_ANAR_100_FULL 0x0100u
+/* Table 40-3: register 9 keeps its MASTER-SLAVE bits 12 to 10, advertises
+ * 1000BASE-T full duplex in bit 9, and leaves half duplex (bit 8), the test
+ * mode (bits 15 to 13) and the reserved bits 7 to 0 at zero. */
+#define PHY_GBCR_MASTER_SLAVE 0x1c00u
+#define PHY_GBCR_1000_FULL 0x0200u
+/* 22.2.4.4.3: register 15 bit 13, the PHY's 1000BASE-T full duplex ability. */
+#define PHY_ESTATUS_1000_FULL 0x2000u
+/* THE RESOLUTION's PHY families, by PHYID1 (22.2.4.3.1): the RTL8211E's
+ * PHYSR (register 17) holds the speed in bits 15:14 (2 1000, 1 100 Mb/s),
+ * full duplex in 13, speed and duplex resolved in 11 and the link in 10; the
+ * DP83848's PHYSTS (register 16) the link in bit 0, 10 Mb/s in 1 and full
+ * duplex in 2. */
+#define PHY_ID1_REALTEK 0x001c
+#define PHY_ID1_TI 0x2000
+#define PHY_RTL_PHYSR 17u
+#define PHY_RTL_RESOLVED_FULL 0x2c00u
+#define PHY_TI_PHYSTS 16u
+#define PHY_TI_100_FULL 5u
 
 /* The fabric passed its identity check and was configured: nvm_boot() sets
  * this first, so the PHY link is published on every boot path from there,
@@ -956,13 +984,19 @@ static int phy_live;
 #ifdef CSR_MILAN_MAC_PHY_MDIO_W_ADDR
 static unsigned int phy_address;
 static int phy_found;
+static int phy_id1;
+static int phy_advertised;
 static uint32_t phy_published;
 static uint64_t phy_last_poll;
 
 /* At least 32 CPU delay cycles per half-period, even at 100 MHz.
  * IEEE 802.3 22.3.4: the PHY advances its output after each rising edge.
- * Sample with MDC low before that edge, as LiteX libliteeth/mdio.c does. */
-static unsigned int phy_mdio_bit(unsigned int drive, unsigned int bit)
+ * Sample with MDC low before that edge, as LiteX libliteeth/mdio.c does.
+ * Inlined into both frame loops: the cacheless core refetches over the bus
+ * after every taken branch, so a call and return per bit doubled the cost of
+ * each transaction and of the 250 ms PHY publication charge (#840). */
+static inline __attribute__((always_inline))
+unsigned int phy_mdio_bit(unsigned int drive, unsigned int bit)
 {
 	uint32_t pins = (drive ? PHY_OE : 0u) | (bit ? PHY_OUT : 0u);
 	unsigned int value;
@@ -996,53 +1030,141 @@ static int phy_mdio_read(unsigned int reg)
 	return ack ? -1 : (int)value;
 }
 
-/* Standard Clause-22 negotiation registers serve both board PHY families.
- * Return only a resolved common mode; incomplete negotiation stays down. */
+/* IEEE 802.3 22.2.4.5: ST 01, OP 01, the PHY and register addresses, TA 10
+ * and the data, every bit driven by the station. A write has no reply. */
+static void phy_mdio_write(unsigned int reg, unsigned int value)
+{
+	uint32_t frame = (5u << 28) | (phy_address << 23) | (reg << 18) |
+			 (2u << 16) | (value & 0xffffu);
+	unsigned int i;
+
+	for (i = 0; i < 32u; ++i)
+		phy_mdio_bit(1, 1);
+	for (i = 0; i < 32u; ++i)
+		phy_mdio_bit(1, (frame >> (31u - i)) & 1u);
+	milan_mac_phy_mdio_w_write(0);
+}
+
+/* THE ADVERTISEMENT's read-back (#1135): register `reg` holds `want` in the
+ * bits `mask` names, or the write is logged as not verified. Logged alone:
+ * the link the poll publishes is THE RESOLUTION's, never what was written. */
+static void phy_verify(unsigned int reg, unsigned int mask, unsigned int want)
+{
+	const int value = phy_mdio_read(reg);
+
+	if (value < 0 || ((unsigned int)value & mask) != want)
+		printf("Milan PHY: register %u reads 0x%04x, not its advertisement 0x%04x in 0x%04x\n", reg,
+		       (unsigned int)value & 0xffffu, want, mask);
+}
+
+/* THE RATE FLOOR (#1135): no AVB below 100 Mb/s
+ * (docs/limitations/LINK_RATE_FLOOR.md). The 10/100 PHY of an MII build,
+ * the Arty's, whose MAC runs at 10 and 100 Mb/s, advertises 100BASE-TX full
+ * duplex alone in register 4 (Table 28B-1), the pause bits and selector as
+ * read, then restarts auto-negotiation as the gigabit init does
+ * (28.2.4.1.3); register 9 is not its own. Returns 0, so the next poll
+ * retries, when a read is not acknowledged. */
+static int phy_advertise_100_full_only(void)
+{
+	const int advertisement = phy_mdio_read(4);
+	const int control = phy_mdio_read(0);
+
+	if (advertisement < 0 || control < 0)
+		return 0;
+	phy_mdio_write(4, ((unsigned int)advertisement & ~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED)) |
+		       PHY_ANAR_100_FULL);
+	phy_mdio_write(0, ((unsigned int)control & ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE)) | PHY_BMCR_AN_ENABLE |
+		       PHY_BMCR_AN_RESTART);
+	phy_verify(4, PHY_ANAR_BELOW_GIGABIT, PHY_ANAR_100_FULL);
+	return 1;
+}
+
+/* The PHY init (#840). The MAC runs at 1 Gb/s only, so the PHY advertises
+ * 1000BASE-T full duplex alone (IEEE 802.3-2022 28.2.4.1.3, Table 40-3)
+ * and then restarts auto-negotiation (22.2.4.1.7), as 28.2.4.1.3 asks
+ * after a change. A partner without 1000BASE-T then gets no link, published
+ * as down, rather than a 100 Mb/s link on which the MAC stays silent.
+ * A PHY without 1000BASE-T full duplex ability (22.2.4.2.16, 22.2.4.4.3) is
+ * the 10/100 PHY of an MII build: THE RATE FLOOR's init above. `bmsr` is the
+ * poll's own status read, so a latched link loss (22.2.4.2.13) stays the
+ * poll's to publish. Returns 0, so the next poll retries, when a read is not
+ * acknowledged. */
+static int phy_advertise_gigabit_only(unsigned int bmsr)
+{
+	int extended;
+	int advertisement;
+	int gigabit;
+	int control;
+
+	if (!(bmsr & PHY_BMSR_EXTENDED))
+		return phy_advertise_100_full_only();
+	extended = phy_mdio_read(15);
+	if (extended < 0)
+		return 0;
+	if (!(extended & PHY_ESTATUS_1000_FULL))
+		return phy_advertise_100_full_only();
+	advertisement = phy_mdio_read(4);
+	gigabit = phy_mdio_read(9);
+	control = phy_mdio_read(0);
+	if (advertisement < 0 || gigabit < 0 || control < 0)
+		return 0;
+	phy_mdio_write(9, ((unsigned int)gigabit & PHY_GBCR_MASTER_SLAVE) |
+		       PHY_GBCR_1000_FULL);
+	phy_mdio_write(4, (unsigned int)advertisement &
+		       ~(PHY_ANAR_BELOW_GIGABIT | PHY_ANAR_RESERVED));
+	phy_mdio_write(0, ((unsigned int)control | PHY_BMCR_AN_ENABLE |
+			   PHY_BMCR_AN_RESTART) &
+		       ~(PHY_BMCR_RESET | PHY_BMCR_ISOLATE));
+	phy_verify(9, PHY_GBCR_1000_FULL | 0x0100u, PHY_GBCR_1000_FULL);
+	phy_verify(4, PHY_ANAR_BELOW_GIGABIT, 0u);
+	return 1;
+}
+
+/* THE RESOLUTION (#1135): the link the PHY itself resolved, read from its
+ * vendor status register on every poll, by the PHYID1 the probe read:
+ * 1000BASE-T or 100BASE-TX full duplex is its word (13, 11); any other
+ * resolution, an unacknowledged read or another PHY family is link down. */
+static uint32_t phy_vendor_resolved(void)
+{
+	int status;
+
+	if (phy_id1 == PHY_ID1_REALTEK) {
+		status = phy_mdio_read(PHY_RTL_PHYSR);
+		if (status < 0 || ((unsigned int)status & PHY_RTL_RESOLVED_FULL) != PHY_RTL_RESOLVED_FULL)
+			return 0;
+		return ((unsigned int)status >> 14) == 2u ? 13u : ((unsigned int)status >> 14) == 1u ? 11u : 0u;
+	}
+	if (phy_id1 == PHY_ID1_TI) {
+		status = phy_mdio_read(PHY_TI_PHYSTS);
+		return status >= 0 && ((unsigned int)status & 7u) == PHY_TI_100_FULL ? 11u : 0u;
+	}
+	return 0;
+}
+
+/* The word published (#1135): THE RESOLUTION's, on a link whose negotiation
+ * is complete, checked against the PHY's capability as this poll reads it.
+ * A PHY with 1000BASE-T full duplex ability (22.2.4.2.16, 22.2.4.4.3) is the
+ * gigabit build's, whose MAC runs at 1 Gb/s only: 1000BASE-T full duplex is
+ * its one word. Any other PHY is the 10/100 PHY of an MII build: 100BASE-TX
+ * full duplex is its one word. A forced mode, an incomplete negotiation, an
+ * unacknowledged read and any other resolution stay down (THE FULL DUPLEX
+ * RULE, THE RATE FLOOR). The pages are never read here: what was advertised,
+ * and whether its write or restart took, does not decide the link. */
 static uint32_t phy_resolved_status(unsigned int bmsr)
 {
-	int control = phy_mdio_read(0);
-	int local;
-	int peer;
-	unsigned int common;
+	const int control = phy_mdio_read(0);
+	int extended = 0;
+	uint32_t able;
 
-	if (control < 0)
-		return 0;
-	if (!(control & PHY_BMCR_AN_ENABLE)) {
-		unsigned int speed = (control & 0x40u) ? 2u :
-				     ((control & 0x2000u) ? 1u : 0u);
-		return 1u | (speed << 1) | ((control & 0x100u) ? 8u : 0u);
-	}
-	if (!(bmsr & PHY_BMSR_AN_DONE))
+	if (control < 0 || !(control & PHY_BMCR_AN_ENABLE) || !(bmsr & PHY_BMSR_AN_DONE))
 		return 0;
 	if (bmsr & PHY_BMSR_EXTENDED) {
-		int extended = phy_mdio_read(15);
-
+		extended = phy_mdio_read(15);
 		if (extended < 0)
 			return 0;
-		if (extended & 0x3000u) {
-			local = phy_mdio_read(9);
-			peer = phy_mdio_read(10);
-			if (local < 0 || peer < 0 || (peer & 0x8000u))
-				return 0;
-			common = ((unsigned int)local << 2) & (unsigned int)peer;
-			if (common & 0x800u)
-				return 13u;
-			if (common & 0x400u)
-				return 5u;
-		}
 	}
-	local = phy_mdio_read(4);
-	peer = phy_mdio_read(5);
-	if (local < 0 || peer < 0)
-		return 0;
-	common = (unsigned int)local & (unsigned int)peer;
-	if (common & 0x100u)
-		return 11u;
-	if (common & 0x80u)
-		return 3u;
-	if (common & 0x40u)
-		return 9u;
-	return (common & 0x20u) ? 1u : 0u;
+	able = (extended & PHY_ESTATUS_1000_FULL) ? 13u : 11u;
+	return phy_vendor_resolved() == able ? able : 0u;
 }
 
 static void phy_link_tick(uint64_t now)
@@ -1065,8 +1187,11 @@ static void phy_link_tick(uint64_t now)
 			return;
 		}
 		phy_found = 1;
+		phy_id1 = id;
 	}
 	bmsr = phy_mdio_read(1);
+	if (!phy_advertised && bmsr >= 0)
+		phy_advertised = phy_advertise_gigabit_only((unsigned int)bmsr);
 	/* Preserve a latched loss, then resolve current state in this poll.
 	 * The second MDIO read separates the publications across the CDC. */
 	if (bmsr >= 0 && !(bmsr & PHY_BMSR_LINK) && (phy_published & 1u)) {

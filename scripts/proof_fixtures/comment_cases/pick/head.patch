@@ -1,0 +1,11 @@
+diff --git a/tb/pick.sv b/tb/pick.sv
+index 394c1b4..f4ed57e 100644
+--- a/tb/pick.sv
++++ b/tb/pick.sv
+@@ -1,5 +1,5 @@
+ // A bench file that tests a macro only its header sets.
+ `include "deps.svh"
+ `ifdef PICK
+-module pick; initial $display("a"); endmodule
++module pick; initial $display("b"); endmodule
+ `endif

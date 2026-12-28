@@ -26,7 +26,6 @@ static void stream(void *ctx, unsigned n, const struct acmp_stream *value)
 { (void)ctx; (void)n; (void)value; }
 static void notice(void *ctx, unsigned n) { (void)ctx; (void)n; }
 static const struct acmp_env image_env = {NULL,locked,source,stream,notice,notice};
-static struct srp_source image_sources[MBX_N_IF][CTRL_SRP_SOURCES];
 static volatile bool image_licences[MBX_N_IF][CTRL_SRP_SOURCES];
 static volatile uint64_t image_allocation[MBX_N_IF];
 static void allocation(void *ctx, unsigned interface, uint64_t base, uint16_t count, bool valid)
@@ -39,6 +38,29 @@ static void licence(void *ctx, unsigned interface, unsigned source, bool active)
 {
     (void)ctx;
     image_licences[interface][source] = active;
+}
+// srp_mbx_init copies the sources, so they are on this frame, which ends with it: noinline keeps them off main's,
+// which never ends.
+static bool __attribute__((noinline)) open_srp(void)
+{
+    struct srp_source sources[MBX_N_IF][CTRL_SRP_SOURCES] = {0};
+    struct srp_mbx_config srp = {.link_rate_bps=1000000000u, .licence=licence};
+    for (unsigned i=0; i<MBX_N_IF; ++i) {
+        srp.mac[i]=image_entity.mac;
+        srp.sources[i]=sources[i];
+        for (unsigned n=0; n<CTRL_SRP_SOURCES; ++n) {
+            struct srp_source *s=&sources[i][n];
+            wire_put_be(s->value.stream_id.bytes,image_entity.mac,6);
+            wire_put_be(s->value.stream_id.bytes+6,n,2);
+            s->value.vlan_id=2;
+            s->value.max_frame_size=224;
+            s->value.max_interval_frames=1;
+            s->value.priority_and_rank=0x60;
+            // Live allocation-to-stream updates remain target integration.
+            s->allocated=false;
+        }
+    }
+    return srp_mbx_init(&image_srp,&srp);
 }
 
 #endif
@@ -55,16 +77,16 @@ static uint32_t image_latency[AECP_ENTITY_OUTPUTS];
 static struct aecp_mapping image_maps[AECP_ENTITY_MAP_ROWS];
 static struct aecp_mapping image_map_scratch[AECP_ENTITY_MAP_MAX];
 static struct aecp_map image_map_pools[AECP_ENTITY_MAPS] = AECP_ENTITY_MAPS_INIT(image_maps);
-static const struct aecp_value image_names[AECP_ENTITY_NAMES] = AECP_ENTITY_NAMES_INIT;
+static const struct aecp_name_run image_names[AECP_ENTITY_NAME_RUNS] = AECP_ENTITY_NAME_RUNS_INIT;
 
 // The observation and physical-apply ports are contract 2.3's face block
-// (aecp_face.c). GET_AS_PATH stays an explicit unavailable observation: this
-// is a linked-size fixture, and that port is target integration's.
+// (aecp_face.c), GET_AS_PATH's included (#897); the platform supplies random.
 static uint32_t a_random(void *ctx) { (void)ctx; return mbx_now_ms(); }
-static bool a_path(void *ctx, unsigned i, uint16_t n, uint64_t *v, size_t cap, size_t *count)
-{ (void)ctx; (void)i; (void)n; (void)v; (void)cap; (void)count; return false; }
-static const struct aecp_ports image_platform = {.random=a_random, .path=a_path};
+static const struct aecp_ports image_platform = {.random=a_random};
 static struct aecp_face image_face;
+#if AECP_MBX_OWED_SLOTS != 0u
+static struct aecp_owed image_owed[AECP_MBX_OWED_SLOTS];
+#endif
 
 int main(void)
 {
@@ -73,6 +95,11 @@ int main(void)
     struct aecp_config aecp = {.entity_id=image_entity.entity_id,.interfaces=MBX_N_IF,
         .model=&image_model,.maps=image_map_pools,.map_count=AECP_ENTITY_MAPS,
         .events=image_events,.latency=image_latency};
+#if AECP_MBX_OWED_SLOTS != 0u
+    aecp.owed=image_owed;
+    aecp.owed_slots=AECP_MBX_OWED_SLOTS;
+    aecp.queue=&aecp_owed_queue;
+#endif
     for (unsigned i=0;i<MBX_N_IF;++i) aecp.mac[i]=image_entity.mac;
     const struct ctrl_app_config cfg = {
         .entity=&image_entity, .arena=image_arena, .arena_bytes=sizeof(image_arena),
@@ -97,7 +124,7 @@ int main(void)
         !ctrl_app_compose_aecp(&image_app,&image_aecp_bridge,&image_aecp,&aecp,
             &image_face.ports,&image_state) ||
         !ctrl_app_aecp_attach_face(&image_aecp_bridge,&image_face)) return 5;
-    aecp_nvm_init(&image_state,&image_aecp.core,image_names,AECP_ENTITY_NAMES,
+    aecp_nvm_init(&image_state,&image_aecp.core,image_names,AECP_ENTITY_NAME_RUNS,
         image_map_scratch,AECP_ENTITY_MAP_MAX);
     acmp_nvm_init(&image_binding,&image_app.acmp.acmp,NVM_G_BIND,&image_state.port);
     nvm_flash_litespi_power_on();
@@ -109,28 +136,13 @@ int main(void)
         return 1;
     }
 #ifdef CTRL_IMAGE_SRP
-    struct srp_mbx_config srp = {.link_rate_bps=1000000000u, .licence=licence};
-    for (unsigned i=0; i<MBX_N_IF; ++i) {
-        srp.mac[i]=image_entity.mac;
-        srp.sources[i]=image_sources[i];
-        for (unsigned n=0; n<CTRL_SRP_SOURCES; ++n) {
-            struct srp_source *s=&image_sources[i][n];
-            wire_put_be(s->value.stream_id.bytes,image_entity.mac,6);
-            wire_put_be(s->value.stream_id.bytes+6,n,2);
-            s->value.vlan_id=2;
-            s->value.max_frame_size=224;
-            s->value.max_interval_frames=1;
-            s->value.priority_and_rank=0x60;
-            // Live allocation-to-stream updates remain target integration.
-            s->allocated=false;
-        }
-    }
-    if (!srp_mbx_init(&image_srp,&srp) || !ctrl_app_attach_srp(&image_app,&image_srp)) {
+    if (!open_srp() || !ctrl_app_attach_srp(&image_app,&image_srp)) {
         return 2;
     }
 #endif
     if (!ctrl_app_open_aecp(&image_aecp_bridge) ||
-        !ctrl_loop_add_tick(&image_app.loop,nvm_store_service)) return 6;
+        !ctrl_loop_add_tick(&image_app.loop,nvm_store_tick) ||
+        !ctrl_loop_set_step(&image_app.loop,nvm_store_step,NULL,nvm_store_clock,NULL)) return 6;
     ctrl_loop_run(&image_app.loop);
     return 0;
 }

@@ -47,7 +47,7 @@ EXTRA_WARNINGS = [
     #    crf/aaf/common (the first three are deleted now). SYNCASYNCNET
     #    fires on 4 of them and not the other 40, purely because those 4 ALSO
     #    carry a 2-FF reset bridge into an audio/bclk domain
-    #    (`xrst_n_r <= {xrst_n_r[0], rst_n}` in aaf_talker_i2s:95,
+    #    (`xrst_n_r <= {xrst_n_r[0], rst_n}` in aaf_talker_i2s,
     #    KL_aaf_capture_i2s:71, KL_tdm_capture:109/120, KL_crf_tx:102). So the
     #    rule does not select "the modules with a reset problem"; it selects
     #    "the modules that also cross a clock domain".
@@ -120,8 +120,8 @@ RULE_WAIVERS = {
         "others for not matching. A timescale has no synthesis meaning and "
         "every Verilator harness sets its own on the command line, so the 106 "
         "hits say nothing about the design",
-        "hdl/common/axis_mux_rr_2in_1out.sv:7 and hdl/milan/KL_pp_shadow.sv:156 "
-        "are the only two `timescale lines in hdl/; tb/verilator/*/Makefile "
+        "hdl/common/axis_mux_rr_2in_1out.sv and hdl/milan/KL_pp_shadow.sv "
+        "have the only two `timescale lines in hdl/; tb/verilator/*/Makefile "
         "carry the harness timescales",
     ),
     "PINMISSING": (

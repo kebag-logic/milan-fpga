@@ -25,9 +25,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import hooks  # noqa: E402
 import hooks_build  # noqa: E402
+import recorded_build  # noqa: E402
 # Those two put the CPU budget harness first, and it has a run.py of its own.
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
+import groups_selftest  # noqa: E402
+import coverage_selftest  # noqa: E402
 import grade  # noqa: E402  the CPU budget harness's grader, read only
 import scenario  # noqa: E402
 from scenario import CH, Group, Probe  # noqa: E402
@@ -51,7 +54,7 @@ FACE_COMMIT = min(hooks.face_commit_words({'interfaces': 1}))
 #: The product clocks (the owner's decision of 2026-10-30 on #665): the split CPU on sys, at the bus's 100 MHz.
 CPU_HZ = SYS_HZ = 100_000_000
 #: The bounds the owner's decision of 2026-10-29 on #665 gives, restated.
-BOUNDS = {'adp': 20.0, 'disc': 20.0, 'acmp': 20.0, 'aecp': 20.0, 'notify': 20.0, 'maap': 20.0, 'srp': 18.0}
+BOUNDS = {'adp': 20.0, 'disc': 20.0, 'acmp': 20.0, 'aecp': 20.0, 'notify': 20.0, 'maap': 20.0, 'srp': 20.0}
 NORMATIVE = {'adp': 2000.0, 'disc': 200.0, 'acmp': 200.0, 'aecp': 240.0, 'notify': 240.0, 'maap': 500.0,
              'srp': 180.0}
 FAMILIES = {'adp': 'H-ADP', 'disc': 'H-DISC', 'acmp': 'H-ACMP', 'aecp': 'H-AECP', 'notify': 'H-NOTIFY',
@@ -105,9 +108,11 @@ def check_bounds() -> None:
 
 
 def check_srp_instance() -> None:
-    """An SRP path of 18 to 20 ms is over its bound, though within T_svc."""
-    expect(not run.hook_row(row('srp', 19.0), 'srp')['within'], 'a 19 ms SRP path fits')
-    expect(run.hook_row(row('srp', 18.0), 'srp')['within'], 'an 18 ms SRP path misses')
+    """An SRP path is held to T_svc, its bound since the owner's ruling of 2026-11-06 (#665, #810): a 20 ms path fits,
+    past it misses, and one over its earlier 18 ms ceiling fits."""
+    expect(run.hook_row(row('srp', 19.0), 'srp')['within'], 'a 19 ms SRP path misses')
+    expect(run.hook_row(row('srp', 20.0), 'srp')['within'], 'a 20 ms SRP path misses')
+    expect(not run.hook_row(row('srp', 20.00001), 'srp')['within'], 'an SRP path past T_svc fits')
 
 
 def check_exact_bound() -> None:
@@ -116,7 +121,7 @@ def check_exact_bound() -> None:
     expect(run.hook_row(row('aecp', 20.0), 'aecp')['within'], 'the exact bound misses')
     expect(not run.hook_row(row('aecp', 20.00001), 'aecp')['within'], 'past the bound fits')
     r = run.hook_row(row('srp', 210.0, wait=200.0), 'srp')
-    expect(r['within'] and r['bound_ms'] == 218.0, f'W + bound: {r}')
+    expect(r['within'] and r['bound_ms'] == 220.0, f'W + bound: {r}')
     expect(not run.hook_row(row('acmp', 1.0, starved=True), 'backlog')['within'], 'a starved path fits')
     expect(not run.hook_row(row('acmp', 1.0, unanswered=True), 'backlog')['within'], 'an unanswered path fits')
     r = run.hook_row(row('srp', 10.0, wait=150.0), 'srp')
@@ -135,7 +140,7 @@ def check_hooks_map() -> None:
 
 
 def check_clock_label() -> None:
-    """The product clock is sys and the default; it is labelled the product's; the Milan clock, this base's
+    """The product clock is sys and the default; it is labelled the product's; the Milan clock, the
     wiring before the owner's decision of 2026-10-30, is labelled history, never the product's."""
     expect(hooks_build.CPU_CLOCKS[0] == 'sys', f'the default CPU clock is {hooks_build.CPU_CLOCKS[0]}')
     product = run.clock_label(dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ, product_cpu_hz=SYS_HZ, cpu_clock='sys'))
@@ -374,7 +379,7 @@ def graded_with(probes: dict[str, list[dict]], keep_ordering: bool = False) -> d
             return self.name
     with ExitStack() as stack:
         out = stack.enter_context(tempfile.TemporaryDirectory())
-        stack.enter_context(patch.object(hooks, 'graded', lambda t, g, s: {'probes': probes[t]}))
+        stack.enter_context(patch.object(hooks, 'graded', lambda t, g, s: {'probes': probes[t], 'timeouts': []}))
         stack.enter_context(patch.object(hooks, 'held_push', lambda t, g, s: None))
         if not keep_ordering:
             stack.enter_context(patch.object(hooks, 'ordering', lambda t, g, s: {}))
@@ -399,7 +404,7 @@ def plant_verdict(name: str, findings: list[str]) -> tuple[int, str]:
     plant = hooks.plants()[name][1]
     spec = dict(point='1x1', interfaces=1, arm=plant.arm, cpu_clock='sys', plant=None, cpu_hz=CPU_HZ, sys_hz=SYS_HZ,
                 executable_sha256='0')
-    graded = dict(rows=[], refusals=[], superseded=[], findings=findings,
+    graded = dict(rows=[], refusals=[], superseded=[], findings=findings, timeouts=[],
                   checks={h: dict(applied=0, undecided=0, findings=[]) for h in hooks.HOOKS})
     printed = io.StringIO()
     with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
@@ -407,7 +412,8 @@ def plant_verdict(name: str, findings: list[str]) -> tuple[int, str]:
                                          (hooks_build, 'build', lambda *a: spec),
                                          (scenario, 'point', lambda point, build: None),
                                          (hooks, 'groups', lambda p, build: [Group(plant.group)]),
-                                         (run, 'run_group', lambda b, out, g: out / f'{g.name}.log'),
+                                         (run, 'run_groups', lambda b, s, out, groups, jobs: [out / f'{g.name}.log'
+                                                                                             for g in groups]),
                                          (run, 'grade_all', lambda *a: graded)):
             stack.enter_context(patch.object(target, attribute, value))
         stack.enter_context(redirect_stdout(printed))
@@ -467,7 +473,7 @@ def check_missing_held() -> None:
         out = Path(folder)
         text = out / 'input.log'
         text.write_text('')
-        with patch.object(hooks, 'graded', return_value={'probes': []}), \
+        with patch.object(hooks, 'graded', return_value={'probes': [], 'timeouts': []}), \
                 patch.object(hooks, 'ordering', return_value={}), \
                 patch.object(hooks, 'held_push', return_value=dict(probe='counters.held.if0', missing=True)):
             got = run.grade_all([Group('hooks-counters')], [text], dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ), out)
@@ -546,9 +552,9 @@ def check_counter_rows() -> None:
 
 
 def check_amended() -> None:
-    """The amended column gives SRP T_svc, and a queued notice its point's ceiling, 20 ms at one interface and 60 ms
-    at two; any other path its bound. It grades nothing: the same paths are over the same bounds, and a table says
-    which bounds it graded by."""
+    """The amended column gives SRP T_svc, which is SRP's graded bound too, and a queued
+    notice its point's ceiling, 20 ms at one interface and 60 ms at two; any other path its bound. It grades nothing:
+    the same paths are over the same bounds, and a table says which bounds it graded by."""
     expect((hooks.AMENDED_SRP_MS, hooks.AMENDED_QUEUED_CEILING_MS) == (20.0, {1: 20.0, 2: 60.0}), 'the amended bounds')
     graded = graded_with({'srp': [dict(row('srp', 19.0, probe='srp.x.if0'), status='measured')],
                           'hooks-counters': [dict(row('notify', 40.0, probe='counters.all.if0'), status='measured'),
@@ -569,10 +575,10 @@ def check_amended() -> None:
     held = run.held_row(dict(probe='counters.held.if0', eligible=0, end=MS, ms=1.0, wait_ms=900.0),
                         dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ))
     expect(hooks.amended_ms(held, 2) == 20.0, 'the column adds W the held bound does not')
-    expect((srp['bound_ms'], srp['within'], whole['bound_ms'], whole['within']) == (18.0, False, 20.0, False),
+    expect((srp['bound_ms'], srp['within'], whole['bound_ms'], whole['within']) == (20.0, True, 20.0, False),
            'the amended bounds graded a path')
     late = [x.split(':')[1].strip() for x in graded['findings'] if x.startswith('LATE ')]
-    expect(sorted(late) == ['counters.all.if0', 'counters.all.t5.i1.if0', 'srp.x.if0'], f'findings {late}')
+    expect(sorted(late) == ['counters.all.if0', 'counters.all.t5.i1.if0'], f'findings {late}')
     spec = dict(interfaces=2, arm='idle', cpu_clock='sys', cpu_hz=CPU_HZ, sys_hz=SYS_HZ)
     text = run.table('8x8', spec, graded)
     expect('Graded against the bounds in the tree at this base.' in text, 'the table does not say which bounds graded')
@@ -639,8 +645,14 @@ def check_buckets_full() -> None:
                                                    f'registration and the window')
 
 
+def check_flash_map() -> None:
+    """Every link and every export of a build takes the split SoC's flash map (#899)."""
+    findings = recorded_build.flash_map_findings()
+    expect(not findings, '; '.join(findings))
+
+
 CHECKS: dict[str, Callable[[], None]] = {
-    'bounds pinned': check_bounds, 'an 18 to 20 ms SRP path misses': check_srp_instance,
+    'bounds pinned': check_bounds, 'an SRP path is held to T_svc': check_srp_instance,
     'the exact bound fits and W adds': check_exact_bound, 'the hooks map': check_hooks_map,
     'the clock labels': check_clock_label, 'the plants apply': check_plants, 'the testbench additions apply':
     check_testbench, 'own lines are split off': check_split, 'H-ADP ordering': check_adp_order,
@@ -654,6 +666,8 @@ CHECKS: dict[str, Callable[[], None]] = {
     'a plant is caught only by its own finding': check_plant_verdict, 'the held push\'s grade': check_held_grade,
     'a held push never sent': check_missing_held, 'the worst path and the counts': check_summary,
     'the ALL push both ways': check_counter_rows, 'the amended column grades nothing': check_amended,
+    'every link and export takes the flash map': check_flash_map,
+    **groups_selftest.CHECKS, **coverage_selftest.CHECKS,
 }
 
 
@@ -730,10 +744,11 @@ def change_before_rows(g: Group) -> None:
 
 
 def graded_by_amended(r: dict, group: str) -> dict:
-    """A path's verdict read from its amended bound at one interface, its bound as written: only SRP's verdict moves,
-    so the rule that fails is the verdict's, not the column's arithmetic or the table's."""
+    """A path's verdict read from its amended bound at two interfaces, its bound as written: only the queued notice's
+    verdict moves, as SRP's amended bound is its graded bound, so the rule that fails is
+    the verdict's, not the column's arithmetic or the table's."""
     out = HOOK_ROW(r, group)
-    return dict(out, within=not out['unbounded'] and out['ms'] <= hooks.amended_ms(out, 1))
+    return dict(out, within=not out['unbounded'] and out['ms'] <= hooks.amended_ms(out, 2))
 
 
 def findings_by_amended(*arguments: object) -> dict:
@@ -770,10 +785,13 @@ def window_before_arm(p: scenario.Point) -> Group:
 HELD_GRADE, MISSING_HELD = 'the held push\'s grade', 'a held push never sent'
 SUMMARY_CHECK, COUNTER_ROWS = 'the worst path and the counts', 'the ALL push both ways'
 AMENDED, PLANT_VERDICT = 'the amended column grades nothing', 'a plant is caught only by its own finding'
+FLASH_MAP = 'every link and export takes the flash map'
+
+
 MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
     ('bound: a stale T_svc of 10 ms', mutant(hooks, 'T_SVC_MS', 10.0), 'bounds pinned'),
-    ('bound: SRP graded against T_svc alone', mutant(hooks, 'bound_ms', lambda family: hooks.T_SVC_MS),
-     'an 18 to 20 ms SRP path misses'),
+    ('bound: SRP graded against its earlier 18 ms ceiling', mutant(hooks, 'bound_ms', lambda family: 18.0 if
+     family == 'srp' else min(hooks.T_SVC_MS, scenario.CEILING_MS[family])), 'an SRP path is held to T_svc'),
     ('bound: the ceiling alone', mutant(hooks, 'bound_ms', lambda family: scenario.CEILING_MS[family]),
      'bounds pinned'),
     ('bound: the normative wait is not added', mutant(run, 'hook_row', lambda r, g: dict(
@@ -930,6 +948,11 @@ MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
     ('amended: a finding reads the column', mutant(run, 'grade_all', findings_by_amended), AMENDED),
     ('amended: the table does not say which bounds graded', mutant(run, 'BOUNDS_NOTE', ''), AMENDED),
     ('amended: the column repeats the bound', mutant(hooks, 'amended_ms', lambda r, n: r['bound_ms']), AMENDED),
+    ('build: the image linked without the flash map', mutant(hooks_build.boot, 'image',
+                                                             recorded_build.link_without_map), FLASH_MAP),
+    ('build: the SoC exported without the flash map', mutant(hooks_build, 'export',
+                                                               recorded_build.export_without_map), FLASH_MAP),
+    *groups_selftest.MUTANTS, *coverage_selftest.MUTANTS,
 ]
 
 

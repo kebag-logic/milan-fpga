@@ -1,0 +1,43 @@
+# P4: the GET_AUDIO_MAP answer face of milan_datapath moved into u_map_query
+# (KL_map_query). One row per variable and per net the moved lines declare:
+# the parent's name, then its path in the head, as scripts/proof_name_map.py
+# reads them.
+amap_ans_raw_w                                 u_map_query.amap_ans_raw_w
+amap_cnt_r                                     u_map_query.amap_cnt_r
+amap_data_r                                    u_map_query.amap_data_r
+amap_done_r                                    u_map_query.amap_done_r
+amap_in_ent_q_r                                u_map_query.amap_in_ent_q_r
+amap_in_ent_w                                  u_map_query.amap_in_ent_w
+amap_in_hit_w                                  u_map_query.amap_in_hit_w
+amap_in_nmaps_w                                u_map_query.amap_in_nmaps_w
+amap_in_pbase_w                                u_map_query.amap_in_pbase_w
+amap_in_pcls_w                                 u_map_query.amap_in_pcls_w
+amap_in_rec_w                                  u_map_query.amap_in_rec_w
+amap_opage_ok_w                                u_map_query.amap_opage_ok_w
+amap_out_cluster_q_r                           u_map_query.amap_out_cluster_q_r
+amap_out_cluster_w                             u_map_query.amap_out_cluster_w
+amap_out_ent_q_r                               u_map_query.amap_out_ent_q_r
+amap_out_ent_w                                 u_map_query.amap_out_ent_w
+amap_out_hit_w                                 u_map_query.amap_out_hit_w
+amap_out_owner_q_r                             u_map_query.amap_out_owner_q_r
+amap_out_owner_v_q_r                           u_map_query.amap_out_owner_v_q_r
+amap_out_owner_v_w                             u_map_query.amap_out_owner_v_w
+amap_out_owner_w                               u_map_query.amap_out_owner_w
+amap_out_rec_w                                 u_map_query.amap_out_rec_w
+amap_page_ok_w                                 u_map_query.amap_page_ok_w
+amap_rec_r2                                    u_map_query.amap_rec_r2
+amap_seen_r                                    u_map_query.amap_seen_r
+amap_sel_match_w                               u_map_query.amap_sel_match_w
+amap_slot_hit_w                                u_map_query.amap_slot_hit_w
+amap_slot_rec_w                                u_map_query.amap_slot_rec_w
+amap_spi_w                                     u_map_query.amap_spi_w
+amap_spo_w                                     u_map_query.amap_spo_w
+amap_srv_r                                     u_map_query.amap_srv_r
+amap_stageb_v_r                                u_map_query.amap_stageb_v_r
+amap_walk_j_r                                  u_map_query.amap_walk_j_r
+amap_walk_jq_r                                 u_map_query.amap_walk_jq_r
+amapq_index_r                                  u_map_query.amapq_index_r
+amapq_map_r                                    u_map_query.amapq_map_r
+amapq_rec_r                                    u_map_query.amapq_rec_r
+amapq_sel_r                                    u_map_query.amapq_sel_r
+amapq_type_r                                   u_map_query.amapq_type_r

@@ -1,0 +1,8 @@
+`verilator_config
+// Passive observation under the product's glue (chi_glue): KL_mbx's host port inside KL_chi_top, which the
+// testbench reads there (observers.host_lines) as it reads the mbx pads under the harness's own hookup.
+public_flat_rd -module "KL_mbx" -var "host_req_i"
+public_flat_rd -module "KL_mbx" -var "host_we_i"
+public_flat_rd -module "KL_mbx" -var "host_addr_i"
+public_flat_rd -module "KL_mbx" -var "host_wdata_i"
+public_flat_rd -module "KL_mbx" -var "host_ack_o"

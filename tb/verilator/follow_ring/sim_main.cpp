@@ -110,8 +110,8 @@ constexpr double kCrfNs = 2'000'000.0;            //! 96 samples at 48 kHz
 constexpr double kPresNs = 2'000'000.0;           //! presentation / max transit time
 constexpr int kChans = 4;                         //! the peer's stream
 constexpr int kBeats = 6 * kChans / 2;            //! 64-bit beats per PDU
-//! the payload clone's beat spacing on silicon: 8 axis cycles at 50 MHz
-//! (KL_chan_map_capture's banner), in this harness's cycles
+//! the payload clone's beat spacing on silicon: 8 axis cycles at 50 MHz,
+//! in this harness's cycles
 constexpr int kBeatCycRaw = static_cast<int>(CLK_HZ_TB * 160e-9 + 0.5);
 constexpr int kBeatCyc = kBeatCycRaw > 0 ? kBeatCycRaw : 1;
 constexpr int kStateLocked = 4;
@@ -167,11 +167,10 @@ constexpr double kTickUs = 1e6 / 48000.0;
 //! phase by about 0.02 tick; W1 (through IDLE) moves it by tenths
 constexpr double kW2DriftTicks = 0.1;
 
-//! BENCH LANE B17, per bind cycle (PR #741's packet,
-//! review-evidence/645-b17-r1/author/summary/cNN.json): the peer's first PDU
-//! after the bind's CONNECT_RX command; the first PDU burst over 20 us late,
-//! its time from that first PDU and its peak; and the largest later burst,
-//! none of which slipped the ring again.
+//! BENCH LANE B17, per bind cycle (PR #741): the peer's first PDU after the
+//! bind's CONNECT_RX command; the first PDU burst over 20 us late, its time
+//! from that first PDU and its peak; and the largest later burst, none of
+//! which slipped the ring again.
 struct B17Cycle {
     int cycle;
     double first_pdu_ms;
@@ -358,8 +357,8 @@ class Bench {
     std::vector<PduRec> pdus;
 
     void reset() {
-        mm.regs[0x08] = 0x0595;
-        mm.regs[0x09] = 0x0080;
+        mm.regs[0x08] = 0x1556;
+        mm.regs[0x09] = 0x0180;
         mm.step_fs = 1e6;
         mm.ps_lat = 2;
         dut->rst_n = 0;

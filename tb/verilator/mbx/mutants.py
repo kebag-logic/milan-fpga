@@ -32,17 +32,23 @@ import argparse
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
+import mutant_stage  # noqa: E402
 RTL = HERE.parents[2] / "hdl" / "milan" / "mailbox"
 GEN = HERE.parents[2] / "sw" / "mailbox" / "gen_mailbox.py"
 CONTRACT_INC = HERE.parents[2] / "sw" / "firmware" / "ctrl" / "mbx"   # the Makefile's CONTRACT_INC
 RTL_FILES = ("KL_mbx_pkg.sv", "KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv", "KL_mbx.sv",
              "KL_mbx_wb.sv", "KL_mbx_axil.sv")
+#: The control host interface wrapper's sources, the Makefile's CHI_RTL: always the tree's, since no arm plants a
+#: defect in them; tb_mbx_top names them in a form (WRAP_P) the arms never build.
+CHI_FILES = tuple(str(HERE.parents[2] / f) for f in (
+    "hdl/milan/chi/KL_chi_pkg.sv", "hdl/milan/mailbox/KL_mbx_dma.sv", "hdl/milan/chi/KL_chi_regs.sv",
+    "hdl/milan/chi/KL_chi_core.sv", "hdl/milan/chi/KL_chi_top.sv", "tb/verilator/chi/tb_chi_mbx_window.sv"))
 
 
 @dataclass(frozen=True)
@@ -68,8 +74,8 @@ ARMS = (
     Arm("rx-writes-past-free-space", "KL_mbx_rx.sv", "+ 32'd2 < 32'(free_w))", "+ 32'd2 < 32'(free_w) + 32'd64)",
         0, "D0 every unread record survives"),
     Arm("rx-bucket-never-drains", "KL_mbx_rx.sv",
-        "      if (commit_w && ch_r == MBX_CH_W_C'(c)) tokens = tokens - 9'd1;\n", "", 0,
-        "T0 the frames past it count in RATE_DROP"),
+        "      if ((commit_w && ch_r == MBX_CH_W_C'(c)) || rel_w[c]) tokens = tokens - 9'd1;\n", "", 0,
+        "T0 only the frame behind the held one counts in RATE_DROP"),
     Arm("rx-lanes-big-endian", "KL_mbx_rx.sv", "(5'd8 * 5'(lane_r))", "(5'd8 * (5'd3 - 5'(lane_r)))", 0,
         "F1 frame byte k is ring word"),
     # lane FC: the classification is per match tuple now, so the subtype term is the tuple's
@@ -82,13 +88,47 @@ ARMS = (
         "X1 a malformed TX record counts once in TX_ERR"),
     Arm("tx-refusal-no-flush", "KL_mbx_tx.sv", "tail_r[ch_r] <= tx_head_words_i[16*ch_r +: 16];",
         "tail_r[ch_r] <= tail_r[ch_r];", 0, "X1 and flushes the ring to TX_HEAD"),
-    # The merge before commit order: plain round-robin over the channels.
-    Arm("tx-round-robin", "KL_mbx_tx.sv", "before_w  = !best_v_r || dseq_w[15];", "before_w  = !best_v_r;", 0,
+    # The merge before commit order: plain round-robin over the channels, from the one served last, SEQ and
+    # SRP ignored (the scan's origin to the read, its pick the first pending channel).
+    Arm("tx-round-robin", "KL_mbx_tx.sv",
+        "    scan_ch_w = MBX_CH_W_C'(scan_k_r);\n"
+        "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"
+        "    seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);\n"
+        "    dseq_w    = seq_w - best_seq_r;\n"
+        "    // the SRP record displaces any other; a held SRP record is never displaced\n"
+        "    before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));\n",
+        "    scan_ch_w = MBX_CH_W_C'((int'(ch_r) + 1 + int'(scan_k_r)) % int'(MBX_N_CH_C));\n"
+        "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"
+        "    seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);\n"
+        "    dseq_w    = seq_w - best_seq_r;\n"
+        "    before_w  = !best_v_r;\n", 0,
         "X2 ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave as 1, 1, 2"),
-    Arm("tx-seq-wrap-unsigned", "KL_mbx_tx.sv", "before_w  = !best_v_r || dseq_w[15];",
-        "before_w  = !best_v_r || seq_w < best_seq_r;", 0, "X2 SEQ 0xFFFF leaves before SEQ 0x0000"),
-    Arm("tx-ties-fixed-priority", "KL_mbx_tx.sv", "sum       = int'(last_ch_r) + int'(scan_k_r);",
-        "sum       = int'(scan_k_r) - 1;", 0, "X2 equal SEQs leave round-robin"),
+    # Commit order kept, ties round-robin from the channel served last, as before #1109.
+    Arm("tx-ties-round-robin", "KL_mbx_tx.sv",
+        "scan_ch_w = MBX_CH_W_C'(scan_k_r);",
+        "scan_ch_w = MBX_CH_W_C'((int'(ch_r) + 1 + int'(scan_k_r)) % int'(MBX_N_CH_C));", 0,
+        "X2 equal SEQs leave by channel index"),
+    # The merge before #1109: commit order across every channel, MRP behind earlier ATDECC and MAAP records.
+    Arm("tx-commit-order-only", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || dseq_w[15];", 0, "X2 MRP first at a record boundary"),
+    # The merge's state kept through a reset: the frame the reset cut goes on leaving.
+    Arm("tx-reset-keeps-the-state", "KL_mbx_tx.sv",
+        "      st_r       <= IDLE_S;\n      ch_r       <= '0;\n",
+        "      ch_r       <= '0;\n", 0, "X3 after a reset mid-frame"),
+    # MRP first, the rest by channel index: SEQ ignored below the SRP channel.
+    Arm("tx-index-not-seq", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && scan_c_r == FIRST_CH_C);", 0,
+        "X2 after an SRP frame, AECP, ACMP and ADP leave in the order they were committed"),
+    Arm("tx-seq-wrap-unsigned", "KL_mbx_tx.sv",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));",
+        "before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || seq_w < best_seq_r));",
+        0, "X2 SEQ 0xFFFF leaves before SEQ 0x0000"),
+    # Equal SEQs from the last channel scanned, not the first: the tie goes to the higher index.
+    Arm("tx-ties-last-index", "KL_mbx_tx.sv",
+        "(scan_c_r == FIRST_CH_C || dseq_w[15])", "(scan_c_r == FIRST_CH_C || dseq_w[15] || dseq_w == 16'd0)", 0,
+        "X2 equal SEQs leave by channel index"),
     Arm("evt-rearm-keeps-tag", "KL_mbx_evt.sv", "          tag_r[SW_C'(tmr_slot_i)] <= tmr_tag_i;\n", "", 0,
         "M1 a re-armed slot expires once, with the second arm's tag"),
     Arm("evt-cancel-arms", "KL_mbx_evt.sv", "armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);",
@@ -134,7 +174,7 @@ ARMS = (
         0, "C3 every MSRP and MVRP PDU reaches the SRP ring"),
     # The three host-counter guards (R496-1 F4).
     Arm("rx-tail-unguarded", "KL_mbx_rx.sv",
-        "free_w       = (used_w > ring_words_w) ? 16'd0 : ring_words_w - used_w;",
+        "free_w       = (used_w > ring_words_w || cused_w > ring_words_w) ? 16'd0 : ring_words_w - used_w;",
         "free_w       = ring_words_w - used_w;", 0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
     Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& occ_w <= ring_words_w && rec_words_w <= occ_w;",
         "&& rec_words_w <= occ_w;", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
@@ -143,8 +183,8 @@ ARMS = (
         "free_w = 16'(MBX_EVT_WORDS_C) - used_w;", 0, "H2 an EVT_TAIL ahead of EVT_HEAD posts nothing"),
     Arm("evt-only-exact-deadline", "KL_mbx_evt.sv", "$signed(now_ms_i - dl_r[scan_r]) >= 0",
         "now_ms_i == dl_r[scan_r]", 0, "M2 a deadline already past expires at once"),
-    Arm("wb-address-shifted", "KL_mbx_wb.sv", "assign host_addr_o  = wb_adr_i[MBX_ADDR_W_C-1:0];",
-        "assign host_addr_o  = {wb_adr_i[MBX_ADDR_W_C-2:0], 1'b0};", 0, "R0 CAPS.N_CH"),
+    Arm("wb-address-shifted", "KL_mbx_wb.sv", "assign host_addr_o  = wb_adr_i[ADDR_W_P-1:0];",
+        "assign host_addr_o  = {wb_adr_i[ADDR_W_P-2:0], 1'b0};", 0, "R0 CAPS.N_CH"),
     Arm("axil-read-uses-write-address", "KL_mbx_axil.sv",
         "assign host_addr_o  = go_wr_w ? aw_addr_r : ar_addr_r;", "assign host_addr_o  = aw_addr_r;", 1,
         "R0 CAPS.N_CH"),
@@ -164,8 +204,10 @@ ARMS = (
     Arm("axil-r-dropped-without-rready", "KL_mbx_axil.sv",
         "end else if (s_rready_i) begin\n        rvalid_r <= 1'b0;", "end else begin\n        rvalid_r <= 1'b0;", 1,
         "A5 RVALID holds for 10 clocks"),
+    # RDATA following the host port past its answer: since KL_mbx holds a register
+    # read's answer until the next request (#870), it shows as a ring word read stale
     Arm("axil-rdata-follows-port", "KL_mbx_axil.sv", "assign s_rdata_o    = rdata_r;",
-        "assign s_rdata_o    = host_rdata_i;", 1, "A5 RDATA and RRESP hold with it"),
+        "assign s_rdata_o    = host_rdata_i;", 1, "F1 record LEN"),
     Arm("axil-read-before-write", "KL_mbx_axil.sv", "assign go_rd_w = rd_ok_w && !wr_ok_w;",
         "assign go_rd_w = rd_ok_w;", 1, "A3 the read answers its own address"),
     # A beat taken on the cycle its slot drains: the slot loads only when
@@ -209,8 +251,8 @@ ARMS = (
     Arm("top-own-mac-halves-swapped", "KL_mbx.sv", "own_mac_w[48*i +: 48] = {own_mac_hi_r[i], own_mac_lo_r[i]};",
         "own_mac_w[48*i +: 48] = {own_mac_lo_r[i][15:0], own_mac_lo_r[i][31:16], own_mac_hi_r[i]};", 0,
         "Q0 a valid frame reaches its channel (acmp, own unicast)"),
-    Arm("top-own-mac-hi-read-from-lo", "KL_mbx.sv", "reg_rdata_w = 32'(own_mac_hi_r[0]);",
-        "reg_rdata_w = 32'(own_mac_lo_r[0]);", 0, "R1 OWN_MAC_LO keeps every bit and OWN_MAC_HI keeps MAC[47:32] only"),
+    Arm("top-own-mac-hi-read-from-lo", "KL_mbx.sv", "& 32'(32'(own_mac_hi_r[0])))",
+        "& 32'(32'(own_mac_lo_r[0])))", 0, "R1 OWN_MAC_LO keeps every bit and OWN_MAC_HI keeps MAC[47:32] only"),
     # 4. AECP: (command AND target = own) OR (response AND controller = own),
     #    planted in the generated package the RTL reads its terms from
     Arm("pkg-aecp-command-only", "KL_mbx_pkg.sv", "MBX_CH_AECP_T1_TEST_C = 32'd2;", "MBX_CH_AECP_T1_TEST_C = 32'd0;", 0,
@@ -231,8 +273,8 @@ ARMS = (
     Arm("rx-mismatch-counts-any-ethertype", "KL_mbx_rx.sv",
         "if (MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j]))\n"
         "        ctrl_et_w = 1'b1;", "ctrl_et_w = 1'b1;", 0, "Q1 tagged, it (adp): FILTER_MISMATCH does not count it"),
-    Arm("rx-mismatch-counts-identity-refusals", "KL_mbx_rx.sv", "assign mis_w       = fin_ready_w && mis_r;",
-        "assign mis_w       = fin_ready_w && (mis_r || (hit_r && !rule_pass_w));", 0,
+    Arm("rx-mismatch-counts-identity-refusals", "KL_mbx_rx.sv", "vd_mis_r  <= mis_r;",
+        "vd_mis_r  <= mis_r || (hit_r && !rule_pass_w);", 0,
         "Q5 ENTITY_DISCOVER for another entity: FILTER_MISMATCH does not count it"),
     Arm("rx-mismatch-counted-twice", "KL_mbx_rx.sv", "mismatch_r <= mismatch_r + 16'd1;",
         "mismatch_r <= mismatch_r + 16'd2;", 0, "Q9 five tuple failures in a row count five"),
@@ -245,8 +287,10 @@ ARMS = (
     Arm("rx-mismatch-sets-no-err", "KL_mbx_rx.sv", "assign err_p_o     = drop_w || rate_w || mis_w;",
         "assign err_p_o     = drop_w || rate_w;", 0, "Q9 a mismatch sets IRQ_STATUS.ERR"),
     # the token buckets stay, apart from the filter: a refusal takes no token
-    Arm("rx-refusal-takes-a-token", "KL_mbx_rx.sv", "if (commit_w && ch_r == MBX_CH_W_C'(c)) tokens = tokens - 9'd1;",
-        "if ((commit_w || (fin_ready_w && hit_r && !rule_pass_w)) && ch_r == MBX_CH_W_C'(c)) tokens = tokens - 9'd1;",
+    Arm("rx-refusal-takes-a-token", "KL_mbx_rx.sv",
+        "if ((commit_w && ch_r == MBX_CH_W_C'(c)) || rel_w[c]) tokens = tokens - 9'd1;",
+        "if (((commit_w || (fin_ready_w && hit_r && !rule_pass_w)) && ch_r == MBX_CH_W_C'(c)) || rel_w[c])"
+        " tokens = tokens - 9'd1;",
         0, "Q10 refusals by the filter take no token"),
 )
 
@@ -324,11 +368,15 @@ ARMS += (
     *_both("rx-bound-entry-write-lands-in-entry-0", "KL_mbx_rx.sv",
            "assign rb_wa_w = RW_C'(2 * int'(hk_w) + int'(hhi_w));", "assign rb_wa_w = RW_C'(int'(hhi_w));",
            "R1 each bound-talker entry keeps"),
-    *_both("top-bound-entry-decoded-as-0", "KL_mbx.sv", "bnd_entry_w = 5'(entry);", "bnd_entry_w = '0;",
+    *_both("top-bound-entry-decoded-as-0", "KL_mbx.sv", "    bnd_entry_w = 5'(entry);", "    bnd_entry_w = '0;",
+           "R1 each bound-talker entry keeps"),
+    # the read side's decode (#870) taking BOUND_EN for a BOUND_EID word
+    *_both("top-bound-read-en-decoded-as-eid", "KL_mbx.sv",
+           "    if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) rd_bnd_reg_w = 2'd2;\n", "",
            "R1 each bound-talker entry keeps"),
     *_both("top-bound-en-read-from-eid", "KL_mbx.sv",
-           "reg_rdata_w = mbx_place_f(32'(bnd_en_w), MBX_BOUND_EN_EN_LSB_C, MBX_BOUND_EN_EN_WIDTH_C);",
-           "reg_rdata_w = bnd_eid_w;", "R1 each bound-talker entry keeps"),
+           "& 32'(mbx_place_f(32'(bnd_en_w), MBX_BOUND_EN_EN_LSB_C, MBX_BOUND_EN_EN_WIDTH_C)))",
+           "& 32'(bnd_eid_w))", "R1 each bound-talker entry keeps"),
     # the table read is the arrival interface's: at one interface an index with
     # no interface behind it shows it, at two the other interface's table does
     *_both("rx-bound-table-of-interface-0", "KL_mbx_rx.sv",
@@ -338,7 +386,7 @@ ARMS += (
     *_both("rx-bound-enable-of-interface-0", "KL_mbx_rx.sv", "en_r[int'(fif_w) * int'(NB_C) + e]", "en_r[e]",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("top-bound-write-ignores-interface", "KL_mbx.sv",
-           "bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "bnd_if_w    = '0;",
+           "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "    bnd_if_w    = '0;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-taps-of-interface-0", "KL_mbx_rx.sv",
            "eq_w[e]   = rx_data_i == c_tap_w[int'(fif_w) * int'(NB_C) + e];", "eq_w[e]   = rx_data_i == c_tap_w[e];",
@@ -394,7 +442,7 @@ ARMS += (
     *_both("rx-bound-copy-not-owed-on-rewrite", "KL_mbx_rx.sv",
            "(heid_w ? en_r[hk_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
            "(!heid_w && bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])", "Q16 the new talker passes"),
-    *_both("rx-bound-copy-ignores-the-host", "KL_mbx_rx.sv", "assign cp_step_w = cp_busy_r && !bnd_req_i;",
+    *_both("rx-bound-copy-ignores-the-host", "KL_mbx_rx.sv", "assign cp_step_w = cp_busy_r && !bnd_req_i && !hrd_r;",
            "assign cp_step_w = cp_busy_r;", "Q20 the entry copied meanwhile passes its talker"),
     *_both("rx-bound-copy-not-restarted", "KL_mbx_rx.sv",
            "        if (cp_busy_r && hk_w == cp_k_r) cp_b_r <= '0;\n", "",
@@ -408,8 +456,9 @@ ARMS += (
            "c_d_w = rb_vld_w ? rb_q_w[8 * int'(cp_b_r[1:0]) +: 8] : 8'd0;",
            "c_d_w = rb_q_w[8 * int'(cp_b_r[1:0]) +: 8];",
            "Q17 it holds talker 0, whose ENTITY_AVAILABLE passes"),
-    *_both("top-bound-unwritten-word-read-raw", "KL_mbx.sv", " && bnd_eid_vld_w) reg_rdata_w = bnd_eid_w;",
-           ") reg_rdata_w = bnd_eid_w;", "Q17 after a reset every entry of every interface's table reads 0 again"),
+    *_both("top-bound-unwritten-word-read-raw", "KL_mbx.sv", " && bnd_eid_vld_w;   // BOUND_EID_LO/BOUND_EID_HI",
+           ";   // BOUND_EID_LO/BOUND_EID_HI",
+           "Q17 after a reset every entry of every interface's table reads 0 again"),
     *_both("rx-bound-valid-kept-through-reset", "KL_mbx_rx.sv", "      vlo_r     <= '0;\n", "",
            "Q17 after a reset every entry of every interface's table reads 0 again"),
 )
@@ -450,10 +499,23 @@ ARMS += (
     *_both("top-pub-hole-aliases-a-register", "KL_mbx.sv",
            ": pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
            ": pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : (in_if & AW2_C'(32'hF));",
+           "P4 and none of those writes moved a register or an output"),
+    # the read side's decode (#870) aliasing the same hole: a read of it answers the register
+    *_both("top-pub-read-hole-aliases-a-register", "KL_mbx.sv",
+           ": rd_pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
+           ": rd_pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : (in_if & AW2_C'(32'hF));",
            "P4 every hole of every interface block"),
     *_both("top-pub-interface-unchecked", "KL_mbx.sv",
-           "                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n", "",
+           "    pub_at_w   = off_w >= AW2_C'(MBX_PUB_BASE_C)\n"
+           "                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n",
+           "    pub_at_w   = off_w >= AW2_C'(MBX_PUB_BASE_C)\n",
            "P4 and none of those writes moved a register or an output", 2),
+    # the read side's decode (#870) with the same check left out: a read aliases an interface the build has
+    *_both("top-pub-read-interface-unchecked", "KL_mbx.sv",
+           "    rd_pub_at_w   = rd_off_w >= AW2_C'(MBX_PUB_BASE_C)\n"
+           "                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n",
+           "    rd_pub_at_w   = rd_off_w >= AW2_C'(MBX_PUB_BASE_C)\n",
+           "P4 every hole of every interface block, and every word of an interface the build does not have", 2),
     *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "end else if (wr_w && pub_at_w) begin",
            "end else if (host_req_i && host_we_i && pub_at_w) begin",
            "P4 a write with a partial strobe leaves the register and the output"),
@@ -523,8 +585,16 @@ ARMS += (
            "F3 every setting and entry write, and a second commit, is refused while BUSY"),
     # an index past the build aliasing an interface it has (two interfaces)
     *_both("top-face-interface-unchecked", "KL_mbx.sv",
-           "                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n", "",
+           "    face_at_w   = off_w >= AW2_C'(MBX_FACE_BASE_C)\n"
+           "                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n",
+           "    face_at_w   = off_w >= AW2_C'(MBX_FACE_BASE_C)\n",
            "F7 and none of those writes, nor one to a status or an answer, moved a register or a port", 2),
+    # the read side's decode (#870) with the same check left out
+    *_both("top-face-read-interface-unchecked", "KL_mbx.sv",
+           "    rd_face_at_w   = rd_off_w >= AW2_C'(MBX_FACE_BASE_C)\n"
+           "                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)\n",
+           "    rd_face_at_w   = rd_off_w >= AW2_C'(MBX_FACE_BASE_C)\n",
+           "F7 every hole of every face block, and every word of an interface the build lacks, reads 0", 2),
     # a reset that leaves a commit waiting
     *_both("top-face-commit-kept-through-reset", "KL_mbx.sv", "    if (!rst_n) fw_busy_r <= '0;",
            "    if (1'b0) fw_busy_r <= '0;", "F10 a reset clears every face register, port, open request and commit"),
@@ -545,12 +615,133 @@ ARMS += (
            "F9 the next epoch posts the descriptor that changed meanwhile"),
 )
 
+#: ---- #870: the timing cuts of the register read and of the receive ring
+#: write, each undone or misplaced one way, through both adapters where the
+#: adapter's own timing decides what the core sees ----
+ARMS += (
+    # the read multiplexer decodes the bus again in its answer cycle: only the
+    # bench's noise outside a request (tb_mbx_top) tells it from the registered offset
+    *_both("top-read-mux-on-the-bus", "KL_mbx.sv", "assign rd_off_w = rd_off_r;", "assign rd_off_w = off_w;",
+           "R0 ID"),
+    # a register read acknowledged in a ring read's cycle, before its value
+    Arm("top-register-read-answered-early", "KL_mbx.sv", "ack_r       <= (host_req_i && !reg_rd_w) || rd_q_r;",
+        "ack_r       <= host_req_i;", 0, "R0 ID"),
+    # GM_HI's snapshot taken at the request, a cycle before GM_LO's word
+    *_both("top-gm-snapshot-at-the-request", "KL_mbx.sv",
+           "if (rd_q_r && rd_off_w == AW2_C'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin",
+           "if (rd_w && off_w == AW2_C'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin",
+           "G1 GM_LO and GM_HI read one identity"),
+    # the copier stepping in the cycle the host's registered read holds the read-back memory
+    *_both("rx-bound-copy-ignores-the-host-read", "KL_mbx_rx.sv",
+           "assign cp_step_w = cp_busy_r && !bnd_req_i && !hrd_r;", "assign cp_step_w = cp_busy_r && !bnd_req_i;",
+           "Q20 the entry copied meanwhile passes its talker"),
+    # the read-back memory read at the request, a cycle before the read multiplexer samples it
+    Arm("rx-bound-read-back-at-the-request", "KL_mbx_rx.sv",
+        "assign rb_a_w  = hrd_r ? RW_C'(2 * int'(hrk_r) + int'(hrhi_r))", "assign rb_a_w  = bnd_req_i ? rb_wa_w",
+        0, "R1 each bound-talker entry keeps BOUND_EID's every bit"),
+    # the head published at the commit, a cycle before its last header word reaches the ring
+    *_both("rx-head-published-one-cycle-early", "KL_mbx_rx.sv", "rx_head_words_o[16*c +: 16] = head_pub_r[c];",
+           "rx_head_words_o[16*c +: 16] = head_r[c];",
+           "U0 no receive ring word is written under the head the core sees"),
+)
+
+
+#: ---- #870, the next cut: the ring write port's address and word, the
+#: registered receive verdict and the AND-OR read multiplexer, each undone or
+#: broken (the read multiplexer turned back into a priority chain reads the
+#: same values while the selects are one-hot, so that arm is the generator's:
+#: gen_mailbox.py --selftest) ----
+ARMS += (
+    # the port's address and word zeroed by the write decision again
+    *_both("rx-ring-port-zeroed-by-the-decision", "KL_mbx_rx.sv",
+           "      wr_addr_o <= waddr_w;\n      wr_data_o <= wdata_w;\n",
+           "      wr_addr_o <= wen_w ? waddr_w : '0;\n      wr_data_o <= wen_w ? wdata_w : '0;\n",
+           "W0 every word the ring does not take reaches the write port at its slot, unwritten"),
+    # the verdict acting in the cycle it is taken, unregistered: VRD_S skipped
+    *_both("rx-verdict-acts-unregistered", "KL_mbx_rx.sv",
+           "  assign act_w       = (st_r == VRD_S);\n"
+           "  assign drop_w      = act_w && vd_drop_r;\n"
+           "  assign rate_w      = act_w && vd_rate_r;\n"
+           "  assign accept_w    = act_w && vd_acc_r;\n"
+           "  assign mis_w       = act_w && vd_mis_r;\n",
+           "  assign act_w       = fin_ready_w;\n"
+           "  assign drop_w      = act_w && hit_r && rule_pass_w && bad_w;\n"
+           "  assign rate_w      = act_w && hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0)"
+           " && held_r[ch_r];\n"
+           "  assign accept_w    = act_w && hit_r && rule_pass_w && !bad_w"
+           " && ((tokens_r[ch_r] != 8'd0) || !held_r[ch_r]);\n"
+           "  assign mis_w       = act_w && mis_r;\n",
+           "V1 the next frame's first byte is taken 6 clocks after a committed frame's last byte"),
+    # two selects set at one offset: a register's select set at another's too,
+    # and a publication register's at the face block's first word
+    Arm("top-read-select-overlaps-another", "KL_mbx.sv", "rd_hit_w[1] = rd_off_w == AW2_C'(MBX_REG_CAPS_C);",
+        "rd_hit_w[1] = rd_off_w == AW2_C'(MBX_REG_CAPS_C) || rd_off_w == AW2_C'(MBX_REG_ID_C);", 0,
+        "S0 no word of the host window sets two selects of the read multiplexer"),
+    Arm("top-read-window-overlaps-another", "KL_mbx.sv",
+        "rd_pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C);   // DA_GATE",
+        "rd_pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C) || rd_off_w == AW2_C'(MBX_FACE_BASE_C);   // DA_GATE", 1,
+        "S0 no word of the host window sets two selects of the read multiplexer"),
+)
+
+
+#: ---- #917 (#665 ruling item 2): a frame its channel's bucket has
+#: no token for is held past RX_HEAD and committed at the next refill, not
+#: dropped; only a frame behind a held one is refused (the model's twin is
+#: model-drop-instead-of-hold in sw/firmware/ctrl/test/ctrl_mutants.py) ----
+ARMS += (
+    # the empty bucket's frame dropped, as before #917
+    Arm("rx-drop-instead-of-hold", "KL_mbx_rx.sv",
+        "      vd_rate_r <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0) && held_r[ch_r];\n"
+        "      vd_acc_r  <= hit_r && rule_pass_w && !bad_w && ((tokens_r[ch_r] != 8'd0) || !held_r[ch_r]);\n",
+        "      vd_rate_r <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0);\n"
+        "      vd_acc_r  <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] != 8'd0);\n", 0,
+        "B0 fifty AECP commands, each sent at line rate as the one before it is delivered, are all delivered"),
+    # the frame behind a held one dropped uncounted
+    Arm("rx-hold-behind-a-held-frame", "KL_mbx_rx.sv",
+        "!bad_w && (tokens_r[ch_r] == 8'd0) && held_r[ch_r];", "!bad_w && 1'b0;", 0,
+        "B1 the third, behind the held second, is dropped and counted in RATE_DROP"),
+    # the held record's commit leaves RX_HEAD where it was: it is never delivered
+    Arm("rx-held-record-never-committed", "KL_mbx_rx.sv",
+        "        end else if (rel_w[c]) begin\n          head_r[c] <= wr_head_r[c];\n",
+        "        end else if (rel_w[c]) begin\n          head_r[c] <= head_r[c];\n", 0,
+        "T0 and RX_HEAD then covers the held record"),
+    # the next frame based at RX_HEAD, not at the write head: its speculative
+    # words land on the held record's
+    Arm("rx-next-frame-over-the-held-record", "KL_mbx_rx.sv",
+        "assign drain_slot_w = wr_head_r[ch_r] + 16'd2", "assign drain_slot_w = head_r[ch_r] + 16'd2", 0,
+        "B1 the records are the first and the second, byte for byte, in order"),
+    # the free space read from RX_HEAD only: a tail inside the held record frees space
+    Arm("rx-tail-inside-the-held-record-frees-space", "KL_mbx_rx.sv",
+        "(used_w > ring_words_w || cused_w > ring_words_w)", "(used_w > ring_words_w)", 0,
+        "B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word"),
+    # the free space from RX_HEAD, not the write head: the frame behind a held one fits
+    # where the held record is and writes over the oldest unread record
+    *_both("rx-space-from-the-committed-head", "KL_mbx_rx.sv",
+           "    used_w       = wr_head_r[ch_r] - tail_w;", "    used_w       = head_r[ch_r] - tail_w;",
+           "B7 with the ring holding room for one record, the held one takes it: the next frame counts in RX_DROP"),
+    # a frame the filter refuses behind a held one counted as a rate drop
+    Arm("rx-refused-behind-held-counted", "KL_mbx_rx.sv",
+        "vd_rate_r <= hit_r && rule_pass_w && !bad_w", "vd_rate_r <= hit_r && !bad_w", 0,
+        "B8 a frame the filter refuses behind a held one counts nowhere"),
+    # the held record's commit waits for an open channel: one held at a close is never committed
+    Arm("rx-release-gated-on-open", "KL_mbx_rx.sv",
+        "      rel_w[c]    = refill_w[c] && held_r[c];", "      rel_w[c]    = refill_w[c] && held_r[c] && open_i[c];",
+        0, "B9 a frame held when its channel closes is still committed at the next refill"),
+    # a refill in the header-write clock not seen: the frame held beside the token it brings
+    *_both("rx-refill-in-the-header-clock-missed", "KL_mbx_rx.sv",
+           "assign tok_now_w   = (tokens_r[ch_r] != 8'd0) || refill_w[ch_r];",
+           "assign tok_now_w   = (tokens_r[ch_r] != 8'd0);",
+           "B5 a refill in the clock of its second commits the frame then"),
+)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
-#: in the publication block and one in the face block: the arms the suite's
-#: default target runs.
+#: in the publication block, one in the face block, one per timing cut (#870)
+#: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
-         "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config")
+         "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
+         "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
+         "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
+         "tx-commit-order-only")
 
 
 def recipe() -> list[str]:
@@ -580,7 +771,7 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[i
             raise ValueError(f"the Makefile's recipe names no {include} to replace with the variant's header")
         argv = [w.replace(include, f"-I{rtl_dir}") for w in argv]
     argv += [f"-GHOST_P={host}", "--Mdir", str(work / "obj"), "-j", "4",
-             *[str(rtl_dir / f) for f in RTL_FILES], "tb_mbx_top.sv", "sim_main.cpp", "-o", "Vmbx"]
+             *[str(rtl_dir / f) for f in RTL_FILES], *CHI_FILES, "tb_mbx_top.sv", "sim_main.cpp", "-o", "Vmbx"]
     built = subprocess.run(argv, cwd=HERE, capture_output=True, text=True, check=False)
     if built.returncode != 0:
         return 2, built.stdout + built.stderr
@@ -619,7 +810,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--quick", action="store_true", help="QUICK arms only, no controls (the default make)")
     args = ap.parse_args(argv)
     arms = tuple(a for a in ARMS if a.name in QUICK) if args.quick else ARMS
-    with tempfile.TemporaryDirectory(prefix="mbx-mutants-") as tmp:
+    with mutant_stage.directory("mbx-mutants-") as tmp:
         root = args.keep.resolve() if args.keep else Path(tmp)
         bad = 0
         try:

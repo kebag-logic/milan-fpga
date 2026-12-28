@@ -25,6 +25,8 @@
 #                 and the maprec legs', outside the sweep's deadline
 #   make maprec8 / maprec4 - run only a #637 multi-port leg: the map records
 #                 across the 8x8's output ports or the 4x4's input ports
+#   make drain - run only the [DRAIN] leg: the map writer's abandoned write,
+#                 ended by the backend's starved-write bound
 #   make gmstep - run only the #387 GM step re-base leg. The sweep runs it,
 #                 and its acceptance controls, in ../milan_dp_gm_steps, which
 #                 also holds its whole control inventory (gmstep-mutants)
@@ -34,10 +36,22 @@
 #   make split - #665: the split placement's control path, end to end
 #   make split-mutants - that leg's planted defects (split_mutants.py)
 #   make split-cdc - every KL_mbx_cdc crossing through an approved primitive
+#   make qseam  - the answer windows at their seam, on two shapes: the split
+#                 datapath driven clock by clock as the all-fabric processor
+#                 drives it (sim_query_seam.cpp)
+#   make qseam-plants - that leg's planted defects (query_seam_plants.py)
 #   make twin   - #665: the two-placement simulation, one stimulus on the
 #                 all-fabric and the split datapath, compared protocol by
 #                 protocol (twin_compare.py); exit 1 on any difference
-#   make twin-plants - its twenty plants, each refused by its own words
+#                 or a failed check of the Applicant grade's own
+#                 (twin_mrp.py --selftest, run first)
+#   make twin-plants - its sixteen plants, each refused by its own words
+#   make twin-maps - #923: the split image's audio maps reach the render
+#                 store, the format verdict follows them, a saved map is
+#                 restored to it; twin-maps-plants plants the defect
+#   make srptx  - #867: the split build's SRP transmit path at the wire, three
+#                 scenarios and two off-grid controls graded by srptx_grade.py;
+#                 srptx-plants and srptx-mutants plant each check's defect
 #   make clean  - remove build artifacts
 
 VERILATOR ?= verilator
@@ -111,8 +125,12 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) \
          -Wno-CASEINCOMPLETE -Wno-EOFNEWLINE -Wno-PINMISSING -Wno-SELRANGE \
          -Wno-TIMESCALEMOD \
          -GCLKV_QTICK_CYC_P=4096 -GLDIAG_IVAL_CYC_P=256 \
-         -GDIAG_TICK_CYC_P=256 \
+         -GDIAG_TICK_CYC_P=256 -GMAC_GATE_P=0 \
          -CFLAGS "-std=c++17 -O2 -Wall -Wextra"
+# -GMAC_GATE_P=0: these legs' MAC takes every beat and never flips
+# i_ethtxend_tgl, so the lower-frame gate (#1118) would hold each lower frame
+# to its timeout. The split and twin legs (tb_split_top.sv) flip it and keep
+# the gate; tb/verilator/adp_tx grades it against a MAC with line time
 
 # The broad historical integration legs use the direct option-OFF elaboration:
 # it is an ownerless verification boundary, not an alternate runtime owner.
@@ -137,6 +155,22 @@ GPTP_ON_VFLAGS = $(filter-out -GCLKV_QTICK_CYC_P=4096,$(VFLAGS)) \
 # either through this same recipe
 RQ_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv
 DP_SRC  ?= $(RTL_DIR)/milan/milan_datapath.sv
+# the datapath's GET_COUNTERS change arbiter, overridable the same way so
+# query_seam_plants.py elaborates a planted copy of it through the seam legs
+CTRARB_SRC ?= $(RTL_DIR)/milan/query/KL_ctr_change_arb.sv
+# its GET_COUNTERS answer face, overridable for the same reason, and the
+# package both read (listed first: a package precedes its users)
+CTRQ_SRC ?= $(RTL_DIR)/milan/query/KL_counter_query.sv
+QUERY_PKG_SRC = $(RTL_DIR)/milan/query/KL_query_pkg.sv
+# its Milan-info answer face, overridable so gsi_mutants.py and
+# query_seam_plants.py elaborate a planted copy of it
+STQ_SRC ?= $(RTL_DIR)/milan/query/KL_stream_query.sv
+# its GET_AUDIO_MAP answer face, overridable so dynmap_mutants.py and
+# query_seam_plants.py elaborate a planted copy of it
+MAPQ_SRC ?= $(RTL_DIR)/milan/query/KL_map_query.sv
+# its channel-map records, overridable so dynmap_mutants.py elaborates a
+# planted copy of them
+MAPR_SRC ?= $(RTL_DIR)/milan/map/KL_map_records.sv
 # #443: selector controls mutate only a disposable CSR source.
 CSR_SRC ?= $(RTL_DIR)/common/csr/milan_csr.sv
 # #602: override only a disposable restart-engine copy for source-change mutants.
@@ -144,6 +178,8 @@ MCR_SRC ?= $(RTL_DIR)/ieee1722/avtp/KL_media_clock_restart.sv
 # #665: the split's frame block, and its crossing below, overridable so
 # split_mutants.py builds a MUTATED copy through the split leg's recipe
 CTLS_SRC ?= $(RTL_DIR)/milan/KL_ctrl_split.sv
+# the control lane's frame FIFO (#1115), overridable for split_mutants.py
+CTXF_SRC ?= $(RTL_DIR)/milan/KL_ctl_tx_fifo.sv
 # #387: the clock-validity block, overridable the same way so the gmstep
 # leg's negative controls elaborate a MUTATED copy through its recipe (their
 # runner joins the tree with the #387 datapath edit).
@@ -151,9 +187,15 @@ CLKV_SRC ?= $(RTL_DIR)/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv
 # #447: the TDM master render serializer, overridable the same way so
 # tdm8_render_mutants.py elaborates a MUTATED copy through this same recipe.
 TDMRM_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_tdm_render_master.sv
+# #927: the dual-clock pair FIFO, overridable the same way so
+# tdm8_render_mutants.py elaborates a MUTATED copy of the render's storage.
+PAIRFIFO_SRC ?= $(RTL_DIR)/common/cdc_pair_fifo.sv
 # #653: the CRF Media Clock Input engine, overridable the same way so
 # unb_mutants.py elaborates a MUTATED copy through the notify recipe.
 CRFRX_SRC ?= $(RTL_DIR)/ieee1722/crf/KL_crf_rx.sv
+# #948: the AVTP stream parser, overridable the same way so twin-fanout-plants
+# elaborates the planted parser through the twin's 8x8 recipe.
+PARSER_SRC ?= $(RTL_DIR)/ieee1722/avtp/avtp_stream_parser.sv
 C  = $(RTL_DIR)/common
 Q  = $(RTL_DIR)/ieee8021q/ts
 P  = $(RTL_DIR)/ieee8021as/ptp_timestamp
@@ -179,9 +221,11 @@ endif
 # SHADOW_SRC is overridable for the same reason DP_SRC is: dynmap_mutants.py
 # plants the device-face arbiter's controls in a copy of it (#637)
 SHADOW_SRC ?= $(RTL_DIR)/milan/KL_pp_shadow.sv
+# BACKEND_SRC likewise: the drain leg's controls are planted in the backend
+BACKEND_SRC ?= $(RTL_DIR)/milan/KL_nvm_backend.sv
 PP_SRCS := $(PP_DERIVED) \
        $(SHADOW_SRC) $(RTL_DIR)/milan/KL_pp_maap_shim.sv \
-       $(RTL_DIR)/milan/KL_nvm_backend.sv
+       $(BACKEND_SRC)
 
 # the gPTP plane (issue #114): parsed by every leg (the instantiation
 # must resolve), elaborated only where -GGPTP_PLANE_EN_P=1
@@ -200,7 +244,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(C)/cdc_pulse.sv $(C)/cdc_handshake.sv \
        $(CLKV_SRC) \
        $(RTL_DIR)/ieee8021q/filtering/tcam.sv $(RTL_DIR)/ieee8021q/filtering/rx_mac_filter.sv $(C)/tx_ifg_gasket.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_lpf.sv $(RTL_DIR)/ieee1722/aaf/KL_pcm_route.sv \
-       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv \
+       $(C)/KL_link_guard.sv $(RTL_DIR)/milan/KL_reboot_ctrl.sv $(CTXF_SRC) $(RTL_DIR)/milan/KL_mac_tx_gate.sv \
        $(CTLS_SRC) \
        $(RTL_DIR)/ieee17221/adp/adp_tx_arbiter.sv \
        $(RTL_DIR)/ieee1722/aaf/aaf_talker_i2s.sv \
@@ -218,7 +262,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(RTL_DIR)/ieee1722/aaf/KL_aaf_rx_depacketizer.sv \
        $(RTL_DIR)/ieee1722/avtp/avtp_subtype_pkg.sv \
        $(RTL_DIR)/ieee1722/crf/KL_media_if_latency_pkg.sv \
-       $(RTL_DIR)/ieee1722/avtp/avtp_stream_parser.sv \
+       $(PARSER_SRC) \
        $(RTL_DIR)/ieee1722/avtp/KL_stream_table.sv \
        $(RTL_DIR)/ieee1722/avtp/KL_avtp_rx_monitor.sv \
        $(RTL_DIR)/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv \
@@ -239,14 +283,20 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(RTL_DIR)/ieee1722/aaf/KL_aaf_latency_taps.sv \
        $(RTL_DIR)/ieee1722/aaf/KL_aaf_latency_tap_bank.sv \
        $(RTL_DIR)/ieee1722/aaf/KL_media_adv.sv \
-       $(RTL_DIR)/common/cdc_pair_fifo.sv \
+       $(PAIRFIFO_SRC) \
        $(RTL_DIR)/common/eth_event_counter/ethernet_events.sv \
        $(RTL_DIR)/common/eth_event_counter/event_counter.sv \
        $(CSR_SRC) \
+       $(QUERY_PKG_SRC) \
+       $(CTRQ_SRC) \
+       $(STQ_SRC) \
+       $(MAPQ_SRC) \
+       $(CTRARB_SRC) \
+       $(MAPR_SRC) \
        $(DP_SRC)
 CPP  = sim_main.cpp
 
-.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi clean option-off-build
+.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build drain drain-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi bootsa bootsa-build bootsa-mutants clean option-off-build
 all: run
 
 # tier-1 optional blocks, ALL pruned at once (docs/design/AREA_BUDGET.md).
@@ -303,8 +353,9 @@ endef
 # off clk_audio), so FRAMES_TX and the PDU total can be told apart. Each
 # number feeds both the -G that builds the gateware and the -D the harness
 # grades against. crflic_mutants.py builds a MUTATED datapath through the same
-# recipe (DP_SRC and CRFLIC_MDIR overridden), so its negative controls
-# elaborate exactly the gateware the positive leg does.
+# recipe (DP_SRC and CRFLIC_MDIR overridden), or a MUTATED processor copy
+# (PP_DIR too), so its negative controls elaborate exactly the gateware the
+# positive leg does.
 CRFLIC_MS_CYC  = 100
 CRFLIC_DIAG_MS = 2000
 CRFLIC_MDIR   ?= obj_crflic
@@ -417,6 +468,33 @@ $(VERILATOR) dynmap_probes.vlt $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(DYNMAP
   $(SRCS) sim_nxn.cpp -o Vmilan_dp_dynmap
 endef
 
+# #1154: the [DRAIN] section, the map writer's write abandoned before its
+# last byte and ended by the backend's starved-write bound, on its own boot,
+# exiting right after it. The fabric clock is 2 MHz and no millisecond is
+# compressed, so the map writer's, the processor's and the backend's are all
+# 2,000 clocks and the bound meets the writer's waits at their shipped
+# ratio; the dynmap leg compresses the writer's alone. The bound is read from
+# the backend's source, so the harness cannot drift from it.
+# drain_probes.vlt opens the arbiter's drain, the backend's terminals and
+# its open vector.
+DRAIN_MDIR ?= obj_drain
+DRAIN_CLK_HZ = 2000000
+DRAIN_MS_CYC = $(shell echo $$(( $(DRAIN_CLK_HZ) / 1000 )))
+DRAIN_WSTARVE_MS := $(shell cd '$(CURDIR)' && sed -n 's/.*parameter int unsigned T_WSTARVE_MS_P = \([0-9]*\),.*/\1/p' $(BACKEND_SRC))
+ifeq (,$(DRAIN_WSTARVE_MS))
+$(error T_WSTARVE_MS_P was not read from KL_nvm_backend.sv)
+endif
+define DRAIN_BUILD
+$(VERILATOR) dynmap_probes.vlt drain_probes.vlt $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(DRAIN_MDIR) \
+  -GTALKER_WIRE_CHANS_P=$(AX_CHANS) -GAUDIO_IF_SLOTS_P=$(AX_SLOTS) \
+  -GAUDIO_IF_MASTER_P=1 \
+  -GLOOPBACK_P=1 -GI2SPB_P=$(AX_I2SPB) -GLPF_P=0 \
+  -GMILAN_CLK_FREQ_HZ=$(DRAIN_CLK_HZ) -GGPTP_PHC_TICK_NS_P=8 \
+  -GAMR_MS_CYC_P=$(DRAIN_MS_CYC) -GAMR_RS_AGG_MS_P=$(DYNMAP_AGG_MS) \
+  -CFLAGS "-DNSTREAMS_TB=1 -DMAPREC_DRAIN_TB=1 -DAMR_MS_CYC_TB=$(DRAIN_MS_CYC) -DAMR_AGG_MS_TB=$(DYNMAP_AGG_MS) -DT_WSTARVE_MS_TB=$(DRAIN_WSTARVE_MS) -Wall -Wextra" \
+  $(SRCS) sim_nxn.cpp -o Vmilan_dp_drain
+endef
+
 # #637: the [MAPREC] section's multi-port half (MAPREC_MP_TB) on the shapes
 # whose dynamic ports are several: the 8x8's eight output ports (a stream
 # channel moved between ports, in both port orders and around a cycle) and
@@ -453,8 +531,23 @@ ucode.hex: $(PP_DIR)/aecp/ucode/gen_ucode.py
 
 # ...and the gPTP plane's, generated for the leg's 2 MHz sim clock so the
 # boot cadence fires within a runnable window (same relative-$readmemh).
-gptp_ucode.hex: $(GPTP_DIR)/ucode/gen_gptp_ucode.py
-	python3 $< --clk-hz 2000000 --cease-ms 3000 -o $@
+# #843: each image takes priority1 and clockAccuracy from a config, through
+# the builder's own generator options (gen_gptp_leg_ucode.py), and each leg
+# grades the clockAccuracy of the DUT's own Announce against the value its
+# board decided (802.1AS-2011 8.6.2.3). The `gptp` leg runs the shipping
+# AX7101 config (0x22); `gptp-lat` runs the Arty's (0xFE), so one leg sees
+# each value on the wire.
+GPTP_LEG_CONFIG = ../../../configs/endstation_ax7101_1x1_tdm8.yaml
+GPTP_LEG_ACCURACY = 0x22
+GPTP_LAT_CONFIG = ../../../configs/endstation_arty_current.yaml
+GPTP_LAT_ACCURACY = 0xFE
+GPTP_LEG_GEN = gen_gptp_leg_ucode.py $(GPTP_DIR)/ucode/gen_gptp_ucode.py \
+               ../../../sw/builder/endstation_builder.py
+gptp_ucode.hex: $(GPTP_LEG_GEN) $(GPTP_LEG_CONFIG)
+	python3 gen_gptp_leg_ucode.py $(GPTP_LEG_CONFIG) -o $@
+
+gptp_lat_ucode.hex: $(GPTP_LEG_GEN) $(GPTP_LAT_CONFIG)
+	python3 gen_gptp_leg_ucode.py $(GPTP_LAT_CONFIG) -o $@
 
 $(SHAPE_DV_F): gen_divergent_shape.py $(SHAPE_4x4_F) ../../../sw/builder/endstation_builder.py
 	python3 gen_divergent_shape.py
@@ -469,13 +562,17 @@ $(SHAPE_DV_F): gen_divergent_shape.py $(SHAPE_4x4_F) ../../../sw/builder/endstat
 gptp: build-gptp
 	$(MAKE) --no-print-directory exec-gptp
 
+# GPTP_MDIR is overridable so trunk_rank_mutants.py builds this leg on a
+# planted datapath (DP_SRC) beside the clean one.
+GPTP_MDIR ?= obj_gptp
 build-gptp: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
-	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir obj_gptp \
+	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir $(GPTP_MDIR) \
 	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
-	  $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
+	  -CFLAGS "-DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LEG_ACCURACY) -Wall -Wextra" \
+	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptp
 
 exec-gptp:
-	./obj_gptp/Vmilan_dp_gptp
+	./$(GPTP_MDIR)/Vmilan_dp_gptp
 
 # issue #387 acceptance 3: the `gptp` leg's elaboration, driven through a
 # grandmaster change that steps the PHC by 1.5 s while the AAF listener is
@@ -503,6 +600,38 @@ gmstep-build: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
 gmstep: gmstep-build
 	./$(GMSTEP_MDIR)/Vmilan_dp_gmstep $(GMSTEP_MDIR)/aemi.bin $(GMSTEP_FEED_DELAY)
 
+# issue #839: EVERY FRAME FROM RESET CARRIES THE STATION MAC. The gmstep
+# elaboration (the shipping 1x1 entity, gPTP on, the 2 MHz compressed clock),
+# booted through milan_init()'s own stage order with the firmware's own
+# configure_fabric() and entity_advertise() compiled in: gen_boot_fw.py copies
+# them out of milan_baremetal.c against the generated words of the same
+# config, and generates this leg's gPTP program for the same station MAC.
+# sim_boot_sa.cpp's banner has the model. bootsa_mutants.py builds mutated
+# copies through this recipe (BOOTSA_MDIR with DP_SRC overridden).
+BOOTSA_MDIR ?= obj_bootsa
+BOOTSA_CFG = endstation_ax7101_1x1_tdm8
+BOOTSA_FW = ../../../sw/firmware/milan_baremetal/milan_baremetal.c
+CC ?= cc
+bootsa-build: ltn_rom.hex ucode.hex $(GEN_ALL)
+	python3 ../../../sw/builder/endstation_builder.py ../../../configs/$(BOOTSA_CFG).yaml -o $(BOOTSA_MDIR)/aem-build
+	python3 ../../../avdecc/gen_aemi_image.py --overlay $(BOOTSA_MDIR)/aem-build/$(BOOTSA_CFG)/aem_overlay.json --line-bytes 576 -o $(BOOTSA_MDIR)/aemi.bin
+	python3 gen_boot_fw.py --firmware $(BOOTSA_FW) --build $(BOOTSA_MDIR)/aem-build/$(BOOTSA_CFG) \
+	  --clk-hz 2000000 --out $(BOOTSA_MDIR)/boot
+	$(CC) -std=gnu11 -O1 -Wall -Wextra -Werror -c $(BOOTSA_MDIR)/boot/boot_fw.c -o $(BOOTSA_MDIR)/boot/boot_fw.o
+	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir $(BOOTSA_MDIR) \
+	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
+	  -GGPTP_UCODE_HEX_P='"$(BOOTSA_MDIR)/boot/gptp_ucode.hex"' \
+	  -CFLAGS "-I$(abspath $(BOOTSA_MDIR))/boot -Wall -Wextra" -LDFLAGS "$(abspath $(BOOTSA_MDIR))/boot/boot_fw.o" \
+	  bootsa_probes.vlt $(SRCS) sim_boot_sa.cpp -o Vmilan_dp_bootsa
+
+bootsa: bootsa-build
+	./$(BOOTSA_MDIR)/Vmilan_dp_bootsa
+
+# #839's negative controls: bootsa_mutants.py's banner lists them. An explicit
+# campaign outside the sweep, like crflic-mutants.
+bootsa-mutants: bootsa
+	python3 bootsa_mutants.py
+
 # issue #358: THE SAME LEG WITH THE BOARD LATENCY CORRECTIONS ON. The `gptp`
 # target above leaves both constants at their zero defaults and therefore
 # grades the UNCORRECTED stamps bit for bit; this one elaborates non-zero,
@@ -518,18 +647,24 @@ gmstep: gmstep-build
 # and a defect that scaled both by the same ratio would still land inside a
 # window sized for them, while 296/104 are small, coprime and unrelated to
 # any figure in the RTL.
+#
+# This leg also runs the Arty config's image (gptp_lat_ucode.hex, #843), so
+# it grades clockAccuracy 0xFE on the wire where `gptp` grades 0x22. No
+# check of this leg depends on our clockAccuracy otherwise: every peer
+# Announce is decided on priority1 first.
 GPTP_LAT_ING = 296
 GPTP_LAT_EGR = 104
 gptp-lat: build-gptp-lat
 	$(MAKE) --no-print-directory exec-gptp-lat
 
-build-gptp-lat: ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
+build-gptp-lat: ltn_rom.hex ucode.hex gptp_lat_ucode.hex $(GEN_ALL)
 	$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_ON_VFLAGS) --Mdir obj_gptplat \
 	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8 \
 	  -GGPTP_INGRESS_LAT_NS_P=$(GPTP_LAT_ING) \
 	  -GGPTP_EGRESS_LAT_NS_P=$(GPTP_LAT_EGR) \
-	  -CFLAGS "-DGPTP_LAT_ING_TB=$(GPTP_LAT_ING) -DGPTP_LAT_EGR_TB=$(GPTP_LAT_EGR) -Wall -Wextra" \
-	  $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptplat
+	  -GGPTP_UCODE_HEX_P='"gptp_lat_ucode.hex"' \
+	  -CFLAGS "-DGPTP_LAT_ING_TB=$(GPTP_LAT_ING) -DGPTP_LAT_EGR_TB=$(GPTP_LAT_EGR) -DGPTP_CLOCK_ACCURACY_TB=$(GPTP_LAT_ACCURACY) -Wall -Wextra" \
+	  gptp_arbiter_probes.vlt $(SRCS) sim_gptp.cpp -o Vmilan_dp_gptplat
 
 exec-gptp-lat:
 	./obj_gptplat/Vmilan_dp_gptplat
@@ -559,7 +694,7 @@ ax1x1: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 # feeds the ROM generator, the -G that builds the gateware and the -D that
 # tells the harness what it is driving. The recipe is run by its path, so no
 # package on PYTHONPATH can stand in for it.
-CLOCK_RECIPE = ../nvm_capture_cpu/recipe.py
+CLOCK_RECIPE = $(CURDIR)/../nvm_capture_cpu/recipe.py
 AX_GPTP_HZ := $(shell python3 -I -c 'import runpy, sys; print(runpy.run_path(sys.argv[1])["CPU_HZ"])' $(CLOCK_RECIPE))
 # TAKE THE STATUS, as for pp_srcs.py above: without it an unreadable recipe
 # elaborates MILAN_CLK_FREQ_HZ from an empty string.
@@ -573,7 +708,7 @@ AX_GPTP_FLAGS = $(subst --build -j $(VERILATOR_JOBS),--build -j $(AX_GPTP_JOBS),
 # Three-thread measurements did not establish a safe PR-shard budget.
 AX_GPTP_FLAGS += -O3 --threads 1 -CFLAGS "-O3 -Wall -Wextra"
 gptp_ax1x1_ucode.hex: $(GPTP_DIR)/ucode/gen_gptp_ucode.py Makefile $(CLOCK_RECIPE)
-	python3 $< --clk-hz $(AX_GPTP_HZ) --mac 0x020000000001 --p1 248 -o $@
+	python3 $< --clk-hz $(AX_GPTP_HZ) --mac 0x024b4c4b4c01 --p1 248 -o $@
 
 ax1x1gptp-aemi:
 	python3 ../../../sw/builder/endstation_builder.py ../../../configs/endstation_ax7101_1x1_tdm8.yaml -o obj_ax1x1gptp/aem-build
@@ -620,7 +755,10 @@ sidmove8-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_8x8_F)
 # An EXPLICIT campaign, never a raised deadline (docs/testing/TESTING.md):
 # Six additional elaborations remove ACTIVE or the real grant at each
 # consumer, and two more (#774) give every source talker 0's TSpec, one per
-# shape. Their cost is outside the default sweep's stated margin.
+# shape. One more (#851, processor #214) builds a copy of the processor whose
+# SRP intake takes every push twice and whose encoder never merges, and five
+# more (#883, processor #216) build copies with its MRP Applicant and LeaveAll
+# defects. Their cost is outside the default sweep's stated margin.
 crflic-mutants: crflic tspec8
 	python3 crflic_mutants.py
 
@@ -630,8 +768,8 @@ notify-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 notify: notify-build
 	./$(NOTIFY_MDIR)/Vmilan_dp_notify
 
-# An EXPLICIT campaign like crflic-mutants: eight more elaborations and
-# nine runs of the timed leg, outside the sweep's deadline.
+# An EXPLICIT campaign like crflic-mutants: sixteen more elaborations and
+# nineteen runs of the timed leg, outside the sweep's deadline.
 gsi-mutants: notify
 	python3 gsi_mutants.py
 
@@ -647,6 +785,13 @@ dynmap-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 dynmap: dynmap-build
 	$(abspath $(DYNMAP_MDIR))/Vmilan_dp_dynmap
 
+# #1154 (see DRAIN_BUILD); `run` builds and runs the same leg.
+drain-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
+	$(DRAIN_BUILD)
+
+drain: drain-build
+	$(abspath $(DRAIN_MDIR))/Vmilan_dp_drain
+
 # #637 (see MAPREC_MP_BUILD); `run` builds and runs the same legs.
 maprec8-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_8x8_F)
 	$(call MAPREC_MP_BUILD,$(SHAPE_8x8),$(MAPREC8_MDIR),8,Vmilan_dp_maprec8)
@@ -660,14 +805,15 @@ maprec4-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_4x4_F)
 maprec4: maprec4-build
 	$(abspath $(MAPREC4_MDIR))/Vmilan_dp_maprec4
 
-# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 66
-# mutated elaborations, 57 of the dynmap leg (three against a processor copy,
-# PP_DIR), 5 of maprec8, 2 of maprec4 and
+# An EXPLICIT campaign like gsi-mutants, outside the sweep's deadline: 125
+# mutated elaborations, 99 of the dynmap leg (three against a processor copy,
+# PP_DIR), 5 of maprec8, 2 of maprec4, 17 of the drain leg (nine against a
+# backend copy, BACKEND_SRC, and three against a shadow copy, SHADOW_SRC) and
 # one each of the two end-to-end legs it names (milan_dp_render's and
 # capture_coherence's datapath leg), each leg with its clean control run.
 # DYNMAP_MUTANT_JOBS mutants run at once (at most two of them building).
 DYNMAP_MUTANT_JOBS ?= 1
-dynmap-mutants: dynmap maprec8 maprec4
+dynmap-mutants: dynmap maprec8 maprec4 drain
 	python3 dynmap_mutants.py --jobs $(DYNMAP_MUTANT_JOBS)
 
 # Build once for the independent positive and failure-control runs.
@@ -693,8 +839,8 @@ ax1x1gptp-extended: ax1x1gptp
 # One inventory owns default execution and CI selection.
 COUNTER_CASES = counters-1 counters-8 counters-1-frames counters-8-frames
 PREFIX_CASES = gptp gptp-lat $(COUNTER_CASES)
-ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 split
-SUFFIX_CASES = render-mutants
+ORDINARY_CASES = base notify crflic tspec8 sidmove sidmove8 dynmap nxn nxndv nxn8 nxn4c nolpf prune ax1x1 aclk maprec8 maprec4 drain split bootsa qseam qseam8 qseamgm
+SUFFIX_CASES = refusals render-mutants
 CASE_COMMAND_render-mutants = python3 -c 'import sys; import render_mutants as r; sys.exit(r.main(r.PhaseLog(stream=sys.stderr)))'
 $(foreach case,$(COUNTER_CASES),$(eval RECEIPT_$(case) = result-stdout))
 RECEIPT_render-mutants = tally-stdout
@@ -708,6 +854,7 @@ CASE_OPTIONS_tspec8 = --banner "---- \#774 per-source TSpec MaxFrameSize on the 
 CASE_OPTIONS_dynmap = --banner "---- \#658 the power-on audio maps, Milan 5.4.2.7 and a restored format ----" ./$(DYNMAP_MDIR)/Vmilan_dp_dynmap
 CASE_OPTIONS_maprec8 = --banner "---- \#637 the map records across the 8x8 shape's eight output ports ----" ./$(MAPREC8_MDIR)/Vmilan_dp_maprec8
 CASE_OPTIONS_maprec4 = --banner "---- \#637 the map records across the 4x4 shape's four input ports ----" ./$(MAPREC4_MDIR)/Vmilan_dp_maprec4
+CASE_OPTIONS_drain = --banner "---- the map writer's abandoned write, ended by the backend's starved-write bound ----" ./$(DRAIN_MDIR)/Vmilan_dp_drain
 CASE_OPTIONS_nxn = ./obj_nxn/Vmilan_dp_nxn
 CASE_OPTIONS_nxndv = --banner "---- the DIVERGENT shape: input row 1 declares the 96 kHz base ----" ./obj_nxndv/Vmilan_dp_nxndv
 CASE_OPTIONS_nxn8 = ./obj_nxn8/Vmilan_dp_nxn8
@@ -717,16 +864,21 @@ CASE_OPTIONS_prune = --banner "---- all six tier-1 blocks pruned ----" ./obj_pru
 CASE_OPTIONS_ax1x1 = --banner "---- THE SHIPPING ALINX SHAPE: 1 stream x 8 wire channels, TDM8 master ----" ./obj_ax1x1/Vmilan_dp_ax1x1
 CASE_OPTIONS_aclk = --banner "---- the same shape at the TRUE clk_audio ratio (391/1591) ----" ./obj_aclk/Vmilan_dp_aclk
 CASE_OPTIONS_split = --banner "---- \#665: the split placement's control path, KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath ----" ./$(SPLIT_MDIR)/Vmilan_dp_split
+CASE_OPTIONS_bootsa = --banner "---- \#839 every frame from reset carries the station MAC, through milan_init()'s own boot order ----" ./$(BOOTSA_MDIR)/Vmilan_dp_bootsa
+CASE_OPTIONS_qseam = --banner "---- the answer windows at their seam, clock by clock, on the shipping AX7101 shape ----" ./$(QSEAM_MDIR)/Vmilan_dp_qseam
+CASE_OPTIONS_qseam8 = --banner "---- the answer windows at their seam, clock by clock, on the 8x8 shape ----" ./$(QSEAM8_MDIR)/Vmilan_dp_qseam8
+CASE_OPTIONS_qseamgm = --banner "---- the answer windows at their seam across a grandmaster change, the gPTP plane on ----" ./$(QSEAMGM_MDIR)/Vmilan_dp_qseamgm
 
 # Keep the original ordered build and bounded simulation phases.
 # Each selected CI invocation prepares shared inputs before building cases.
 run: ci-prepare
 	$(MAKE) --no-print-directory $(addprefix run-,$(PREFIX_CASES))
 	$(foreach case,$(ORDINARY_CASES),$(MAKE) --no-print-directory build-$(case) &&) true
-	@exec python3 sim_pool.py --jobs="$(SIM_JOBS)" $(foreach case,$(ORDINARY_CASES),$(CASE_OPTIONS_$(case)))
+	@exec python3 sim_pool.py --jobs="$(SIM_JOBS)" $(foreach case,$(ORDINARY_CASES),$(or $(CASE_OPTIONS_$(case)),$(error ordinary case $(case) has no CASE_OPTIONS_$(case))))
+	$(MAKE) --no-print-directory run-refusals
 	python3 render_mutants.py
 
-ci-prepare: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+ci-prepare: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 
 ci-receipts:
 	@$(foreach case,$(RUN_CASES),printf '%s\t%s\n' '$(case)' '$(or $(RECEIPT_$(case)),tally)';)
@@ -769,8 +921,11 @@ exec-nxndv:
 # -DLB_SEQ_FIXED: the 0x0036 loop-source paced-replay law is IN - [T68]
 # asserts zero dup / zero skip / whole-ramp / clean tail instead of the
 # pre-fix stair signature.
+# NXN8_MDIR is overridable so fan-stop-plants builds this leg on a planted
+# datapath (DP_SRC) beside the clean one.
+NXN8_MDIR ?= obj_nxn8
 build-nxn8: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
-	$(VERILATOR) $(SHAPE_8x8) $(DP_VFLAGS) --Mdir obj_nxn8 -GN_STREAMS=8 -GLOOPBACK_P=1 -CFLAGS "-DNSTREAMS_TB=8 -DAX8X8_TB=1 -DLOOPBACK_TB=1 -DLB_SEQ_FIXED=1 -Wall -Wextra" $(SRCS) sim_nxn.cpp -o Vmilan_dp_nxn8
+	$(VERILATOR) $(SHAPE_8x8) $(DP_VFLAGS) --Mdir $(NXN8_MDIR) -GN_STREAMS=8 -GLOOPBACK_P=1 -CFLAGS "-DNSTREAMS_TB=8 -DAX8X8_TB=1 -DLOOPBACK_TB=1 -DLB_SEQ_FIXED=1 -Wall -Wextra" $(SRCS) sim_nxn.cpp -o Vmilan_dp_nxn8
 
 exec-nxn8:
 	./obj_nxn8/Vmilan_dp_nxn8
@@ -839,6 +994,119 @@ exec-ax1x1:
 build-aclk: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(ACLK_BUILD)
 
+# #972: THE LINK FROM RESET (sim_link_reset.cpp). milan_datapath at
+# CTRL_SPLIT_P = 1 with the gPTP plane at its product default, at both shipping
+# shapes, its link input the SoC's link-status word at the reset
+# sw/litex/mac_link_status.py gives the split with an MDIO pair (LINKRESET_PY,
+# overridable so linkreset_plants.py runs a planted copy), the PHY's link
+# retained. Each shape runs published (the firmware's publication at 200 ms)
+# and refused (none, a boot refused before the PHY poll arms); linkreset-plants
+# plants a premature qualification, the word's reset at link up, and requires
+# the check to fail on each shape. Outside the hosted case inventory: run it by
+# name. Each shape takes the parameters the split SoC's export hands its
+# milan_datapath instance (milan_soc.py from the config's soc_params.json),
+# but the clock: the fabric clock is compressed to LINKRESET_CLK_HZ, the
+# gPTP plane's image generated for it (2 MHz, the gptp leg's, is too short a
+# period for the 8x8 talker's fixed delay, Milan v1.2 5.3.7.6). The #1032
+# parameters are the builder's own statement of the export under the deferred
+# GMII/MII live switch (#1058; linkreset_export.py): both latency pairs, the plane's switch and the REBOOT
+# drain's bounds at the MAC's slowest rate.
+LINKRESET_PY ?= ../../../sw/litex/mac_link_status.py
+LINKRESET_CONFIG_1X1 = ../../../configs/endstation_ax7101_1x1_tdm8.yaml
+LINKRESET_CONFIG_8X8 = ../../../configs/endstation_ax7101_8x8.yaml
+# A refused or empty export stops the build with its refusal: $(shell) drops the exit status, and a model built
+# without these flags would run on milan_datapath's defaults, not the image's (linkreset_export.py's contract).
+LINKRESET_EXPORT = $(call LINKRESET_CHECKED,$(shell python3 -B linkreset_export.py $(1) $(2) || echo EXPORT-REFUSED),$(1) $(2))
+LINKRESET_CHECKED = $(if $(filter EXPORT-REFUSED,$(1))$(if $(strip $(1)),,empty),$(error linkreset: \
+  linkreset_export.py $(2) refused or stated nothing; no model is built without the export's flags),$(1))
+LINKRESET_COMMON_G = -GAUDIO_IF_MASTER_P=1 -GI2SPB_P=0 -GLPF_P=0 -GTALKER_WIRE_CHANS_P=8
+LINKRESET_1X1_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
+  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--params)
+LINKRESET_8X8_G = $(LINKRESET_COMMON_G) -GN_STREAMS=8 -GAUDIO_IF_SLOTS_P=32 -GDPROBES_P=0 -GLTAP_P=0 \
+  -GAUDIO_IF_CLK_HZ_P=98304000 -GAUDIO_MMCM_DIV_P=44 $(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--params)
+LINKRESET_CLK_HZ = 10000000
+LINKRESET_WORD = $(shell python3 -B $(LINKRESET_PY) gmii 1 | cut -d' ' -f2)
+LINKRESET_MDIR ?= obj_linkreset
+# the publication after the plane's boot cadence (1200 ms), whose Pdelay_Req a
+# link qualified from reset sends, and the window past the publication's own
+LINKRESET_PUBLISH_MS = 1500
+LINKRESET_WINDOW_MS = 1600
+LINKRESET_PLAT = $(abspath ../../../sw/firmware/ctrl/plat)
+define LINKRESET_BUILD
+mkdir -p $(LINKRESET_MDIR)_$(2)/policy
+python3 -B $(LINKRESET_PLAT)/ctrl_plat_gen.py policy $(5) -o $(LINKRESET_MDIR)_$(2)/policy/ctrl_plat_policy_gen.h
+python3 -B gen_gptp_leg_ucode.py $(5) -o $(LINKRESET_MDIR)_$(2)/gptp_ucode.hex --clk-hz $(LINKRESET_CLK_HZ)
+$(VERILATOR) linkreset_probes.vlt $(1) $(GPTP_ON_VFLAGS) --Mdir $(LINKRESET_MDIR)_$(2) \
+  -GCTRL_SPLIT_P=1 -GMILAN_CLK_FREQ_HZ=$(LINKRESET_CLK_HZ) -GGPTP_PHC_TICK_NS_P=8 $(4) \
+  -GGPTP_UCODE_HEX_P=\"$(abspath $(LINKRESET_MDIR)_$(2)/gptp_ucode.hex)\" \
+  -CFLAGS "-DLINKRESET_POINT=$(3) -DLINKRESET_CLK_HZ=$(LINKRESET_CLK_HZ)u -I$(LINKRESET_PLAT) \
+  -I$(abspath $(LINKRESET_MDIR)_$(2)/policy) -Wall -Wextra $(6)" \
+  $(SRCS) sim_link_reset.cpp $(LINKRESET_PLAT)/ctrl_plat_csr.c -o Vmilan_dp_linkreset
+endef
+.PHONY: linkreset build-linkreset-1x1 build-linkreset-8x8 exec-linkreset linkreset-plants
+build-linkreset-1x1: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),1x1,1,$(LINKRESET_1X1_G),$(LINKRESET_CONFIG_1X1),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_1X1),--defines))
+build-linkreset-8x8: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
+	$(call LINKRESET_BUILD,$(SHAPE_8x8),8x8,8,$(LINKRESET_8X8_G),$(LINKRESET_CONFIG_8X8),$(call LINKRESET_EXPORT,$(LINKRESET_CONFIG_8X8),--defines))
+exec-linkreset:
+	@test -n "$(LINKRESET_WORD)" || { echo "linkreset: no reset from $(LINKRESET_PY)"; exit 2; }
+	set -e; for s in 1x1 8x8; do \
+	  ./$(LINKRESET_MDIR)_$$s/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --publish-ms $(LINKRESET_PUBLISH_MS) \
+	    --window-ms $(LINKRESET_WINDOW_MS); \
+	  ./$(LINKRESET_MDIR)_$$s/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --publish-ms 0 \
+	    --window-ms $(LINKRESET_WINDOW_MS); done
+linkreset: build-linkreset-1x1 build-linkreset-8x8
+	$(MAKE) --no-print-directory exec-linkreset
+linkreset-plants: build-linkreset-1x1 build-linkreset-8x8
+	python3 -B linkreset_plants.py --publish-ms $(LINKRESET_PUBLISH_MS) --window-ms $(LINKRESET_WINDOW_MS)
+
+# #1032: THE SPEED SWITCH (sim_link_reset.cpp --speed-switch), on the linkreset
+# models of both shapes: the export's pairs, GMII's and the 100 Mb/s one,
+# distinct, so a pair read from the wrong shape fails by name. GPTP_LAT and the
+# shadow's ingress correction after each publication of 1000 Mb/s up, down,
+# 100 Mb/s up, down, then 1000 Mb/s up and down twice, one down with its speed
+# field a cycle before its link bit and one a cycle after; the shape held
+# across each down.
+# speedswitch-plants plants the switch's defects in place (the datapath's shape
+# and pair select, the shadow's ingress select and its shape input) and
+# requires each to fail its check on the 1x1 model.
+.PHONY: speedswitch speedswitch-plants
+speedswitch: build-linkreset-1x1 build-linkreset-8x8
+	@test -n "$(LINKRESET_WORD)" || { echo "speedswitch: no reset from $(LINKRESET_PY)"; exit 2; }
+	set -e; for s in 1x1 8x8; do \
+	  ./$(LINKRESET_MDIR)_$$s/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --speed-switch 1; done
+speedswitch-plants:
+	python3 -B speedswitch_plants.py
+
+# #1137: THE GATE THROUGH A RECOVERY (sim_link_reset.cpp --gate-reinit), on
+# its own 1x1 model of the shipping AX7101 export (no live switch): its MAC's
+# figures from the builder's statement (../adp_tx/gate_export.py, the clock
+# the leg's), the lower-frame gate at its product default (MAC_GATE_P = 1),
+# and a MAC that sends each frame for its line time at 1000 Mb/s, flips
+# i_ethtxend_tgl on its last octet and loses what the link guard's reset
+# holds. A manual reinit runs twice, a firmware frame offered as its eth_rst
+# phase starts and one whole at the boundary late in the phase after it: no
+# lower frame enters the MAC inside the reset, and each frame leaves promptly
+# after it with no lost frame reported. A third offers more control frames
+# than the frame FIFO holds: every one leaves after the reset, and no merge
+# behind the gate reports the reset's hold as a stall.
+GATEREINIT_PUBLISH_MS = 20
+GATEREINIT_EXPORT = $(shell python3 -B ../adp_tx/gate_export.py $(LINKRESET_CONFIG_1X1) || echo EXPORT-REFUSED)
+GATEREINIT_MAC_G = $(filter-out -GMILAN_CLK_FREQ_HZ=%,$(call LINKRESET_CHECKED,$(GATEREINIT_EXPORT),gate_export.py))
+GATEREINIT_G = $(LINKRESET_COMMON_G) -GN_STREAMS=1 -GAUDIO_IF_SLOTS_P=8 -GAUDIO_IF_RENDER_SLOTS_P=8 \
+  -GLOOPBACK_P=1 -GAUDIO_IF_CLK_HZ_P=24576000 $(GATEREINIT_MAC_G) -GMAC_GATE_P=1
+.PHONY: gatereinit build-gatereinit gatereinit-plants
+build-gatereinit: ltn_rom.hex ucode.hex $(GPTP_LEG_GEN) $(GEN_ALL)
+	$(call LINKRESET_BUILD,$(SHAPE_AX1x1),gate1x1,1,$(GATEREINIT_G),$(LINKRESET_CONFIG_1X1),)
+gatereinit: build-gatereinit
+	@test -n "$(LINKRESET_WORD)" || { echo "gatereinit: no reset from $(LINKRESET_PY)"; exit 2; }
+	./$(LINKRESET_MDIR)_gate1x1/Vmilan_dp_linkreset --word-reset $(LINKRESET_WORD) --gate-reinit 1 \
+	  --publish-ms $(GATEREINIT_PUBLISH_MS)
+# plants the datapath's wiring of the gate and of the watchdogs behind it in
+# place, in a clean checkout, and requires each to fail its check
+gatereinit-plants:
+	python3 -B gatereinit_plants.py
+
 # #665: THE SPLIT PLACEMENT'S CONTROL PATH. tb_split_top composes
 # KL_mbx on its own clock, KL_mbx_cdc, two byte FIFOs and the datapath with
 # CTRL_SPLIT_P = 1 at the shipping AX7101 shape, as milan_soc.py's split SoC
@@ -866,7 +1134,7 @@ SPLIT_SRCS = $(SPLIT_MBX)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_
        $(MBX_DIR)/KL_mbx_tx.sv $(MBX_DIR)/KL_mbx_evt.sv $(SPLIT_MBX)/KL_mbx.sv \
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
-$(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top \
+$(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top -GREBOOT_HOLD_MS_P=2 \
   $(if $(filter-out 1,$(SPLIT_STREAMS)),-GN_STREAMS_P=$(SPLIT_STREAMS) )--Mdir $(SPLIT_MDIR) \
   -CFLAGS "$(if $(filter-out 1,$(SPLIT_IF)),-I$(abspath $(SPLIT_VARIANT)) )-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
   $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
@@ -899,6 +1167,61 @@ split-mutants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 split-cdc:
 	python3 split_cdc_check.py --selftest
 
+# THE ANSWER WINDOWS AT THEIR SEAM (sim_query_seam.cpp). The split datapath is
+# the top, so the bench drives the four windows' ports clock by clock, with req
+# held and the selector moved on the accepting edge as the all-fabric processor
+# drives the same nets. The mailbox crossing never does that, so the split leg
+# cannot reach the stale-beat window. Two shapes: the shipping AX7101 one and
+# the 8x8, whose page walks differ. The page length comes from the shape's
+# generated header, as IN0_FMT_TB does. QSEAM_MDIR and QSEAM8_MDIR are
+# overridable so query_seam_plants.py builds a planted copy (DP_SRC) through
+# this same recipe.
+QSEAM_MDIR ?= obj_qseam
+QSEAM8_MDIR ?= obj_qseam8
+in_page = $(shell sed -n "s/.*ADP_DMAP_IN_PAGE_C *= *\([0-9]*\);.*/\1/p" $(1))
+# $(1) shape include, $(2) its generated header, $(3) N_STREAMS, $(4) object dir, $(5) binary,
+# $(6) the elaboration flags, $(7) further bench defines
+define QSEAM_BUILD
+$(VERILATOR) $(1) $(6) --Mdir $(4) -GCTRL_SPLIT_P=1 -GRXFILT_P=0 -GN_STREAMS=$(3) \
+  -CFLAGS "-DQSEAM_N_STREAMS=$(3) -DQSEAM_IN_PAGE=$(call in_page,$(2)) $(7) -Wall -Wextra" \
+  $(SRCS) sim_query_seam.cpp -o $(5)
+endef
+
+build-qseam: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
+
+exec-qseam:
+	./$(QSEAM_MDIR)/Vmilan_dp_qseam
+
+build-qseam8: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_8x8),$(SHAPE_8x8_F),8,$(QSEAM8_MDIR),Vmilan_dp_qseam8,$(DP_VFLAGS))
+
+exec-qseam8:
+	./$(QSEAM8_MDIR)/Vmilan_dp_qseam8
+
+# The plane-on leg: the shipping shape elaborated as the gptp leg is (the plane
+# on, the fabric clock compressed to 2 MHz so the plane's boot fits, the PHC at
+# 8 ns), for what needs a grandmaster that changes. The station's own one from
+# boot is an acquisition, which the datapath does not count. So a peer on the
+# link (qseam_gptp_peer.hpp) wins once the port is asCapable, and its
+# grandmaster is the change GET_AS_PATH, the two GSI change pulses and the
+# AVB_INTERFACE event's grandmaster term are graded across.
+QSEAMGM_MDIR ?= obj_qseamgm
+build-qseamgm: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAMGM_MDIR),Vmilan_dp_qseamgm,$(GPTP_ON_VFLAGS) \
+	  -GMILAN_CLK_FREQ_HZ=2000000 -GGPTP_PHC_TICK_NS_P=8,-DQSEAM_GPTP_PLANE=1)
+
+exec-qseamgm:
+	./$(QSEAMGM_MDIR)/Vmilan_dp_qseamgm
+
+.PHONY: qseam qseam-plants
+qseam: build-qseam build-qseam8 build-qseamgm
+	$(MAKE) --no-print-directory exec-qseam exec-qseam8 exec-qseamgm
+
+# the seam bench's planted defects, each refused by exactly the checks it names
+qseam-plants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	python3 -B query_seam_plants.py
+
 # #665: THE TWO-PLACEMENT SIMULATION, the host-compiled firmware on the RTL
 # mailbox. One stimulus (twin.hpp) runs on two halves at the
 # shipping shape, and twin_compare.py compares what each MAC sent, protocol by
@@ -923,8 +1246,9 @@ TWIN_GFLAGS = -GRXFILT_P=0 -GGPTP_PLANE_EN_P=0
 .PHONY: twin-fw build-twin-af exec-twin-af build-twin-sp exec-twin-sp build-twin twin twin-plants
 TWIN_FW_CFLAGS = -DTWIN_IN0_FMT=0x$(call in0_fmt,$(SHAPE_AX1_F))ULL $$(cat $(TWIN_FW)/cflags)
 
+TWIN_FW_ARGS ?=
 twin-fw: stack-pin
-	python3 -B twin_fw.py --config $(TWIN_CFG) --out $(TWIN_FW) --maap-preferred $(TWIN_MAAP_PREFERRED)
+	python3 -B twin_fw.py --config $(TWIN_CFG) --out $(TWIN_FW) --maap-preferred $(TWIN_MAAP_PREFERRED) $(TWIN_FW_ARGS)
 
 $(TWIN_AF_MDIR)/aemi.bin: $(TWIN_CFG)
 	python3 ../../../sw/builder/endstation_builder.py $(TWIN_CFG) -o $(TWIN_AF_MDIR)/aem-build
@@ -940,9 +1264,15 @@ exec-twin-af:
 	@mkdir -p $(TWIN_OUT)
 	./$(TWIN_AF_MDIR)/Vmilan_dp_twin_af $(TWIN_AF_MDIR)/aemi.bin $(TWIN_OUT)/fabric.json
 
+# #867: the split half's binary also runs the SRP transmit path (srptx.hpp,
+# --srptx). The linker wraps lwSRP's boundary calls and the adapter's init, so
+# the bench sees lwSRP's own output, its timers and its participants without an
+# edit to the adapter; each wrapper passes straight through outside --srptx.
+SRPTX_WRAPS = -Wl,--wrap=mrp_transmit,--wrap=mrp_rx,--wrap=mrp_port_configure,--wrap=shlan_timer_arm,--wrap=shlan_timer_tick,--wrap=srp_mbx_init
 build-twin-sp: twin-fw ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
-	$(VERILATOR) $(SHAPE_AX1x1) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top \
-	  --Mdir $(TWIN_SP_MDIR) -CFLAGS "$(TWIN_FW_CFLAGS) -Wall -Wextra" -LDFLAGS "$(abspath $(TWIN_FW))/libtwinfw.a" \
+	$(VERILATOR) twin_probes.vlt $(SHAPE_AX1x1) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top \
+	  --Mdir $(TWIN_SP_MDIR) -CFLAGS "$(TWIN_FW_CFLAGS) -Wall -Wextra" \
+	  -LDFLAGS "$(SRPTX_WRAPS) $(abspath $(TWIN_FW))/libtwinfw.a" \
 	  $(SRCS) $(SPLIT_SRCS) twin_split.cpp -o Vmilan_dp_twin_sp
 
 exec-twin-sp:
@@ -955,6 +1285,7 @@ build-twin: build-twin-af build-twin-sp
 # difference or any bound one half misses. The halves run once both are built,
 # in a make of their own, so a parallel make never runs a binary mid-link.
 twin: build-twin
+	python3 -B twin_mrp.py --selftest
 	$(MAKE) --no-print-directory exec-twin-sp exec-twin-af
 	python3 -B twin_compare.py $(TWIN_OUT)/fabric.json $(TWIN_OUT)/split.json --report $(TWIN_OUT)/report.json
 
@@ -964,16 +1295,23 @@ twin: build-twin
 # comparison does not make. The first three plant the split half as it runs
 # (twin_split.cpp --plant); the rest plant a copy of one half's capture
 # (twin_plants.py, through twin_compare.py --make-plant): the split's for a
-# difference no row covers, an owed difference gone, the entity's commands and
-# their sequence_id, the MSRP and MVRP Applicant grade, a LeaveAll that leaves
-# out a declared attribute and the LeaveAll declarations; the fabric's for its owed defects gone (#857, #858, #860), and
-# for the #860 rows' exact traces
+# difference no row covers, #943's zero stream_dest_mac back and #936's dropped
+# notices, the entity's commands and
+# their sequence_id, the CONTROLLER_AVAILABLE tail rule (repeats its own
+# history refuses, after a success or a refusal, a retry with a fresh
+# sequence_id, and a changed destination), the MSRP and MVRP Applicant grade, a LeaveAll that leaves
+# out a declared attribute, the LeaveAll declarations and the Talker declared as
+# Talker Failed again (#929); the fabric's for an owed fabric defect gone, of
+# which none is left (TWIN_FABRIC_PLANTS)
 TWIN_PLANTS = byte-flip srp-plus-k missing-notification
-TWIN_CAPTURE_PLANTS = uncovered-field vanished-owed command-byte command-sequence response-sequence \
-  table-10-3 received-join leave-all-declaration leave-all-omission mvrp-join-in mvrp-received-join
-TWIN_FABRIC_PLANTS = vanished-mvrp-leave-all vanished-available-index vanished-domain-new domain-trace-moved \
-  vanished-vid2-join-in vid2-registrar-in
+TWIN_CAPTURE_PLANTS = uncovered-field output-dest-mac-zero output-notice-dropped command-byte command-sequence \
+  response-sequence controller-available-repeats controller-available-refused-repeats \
+  controller-available-fresh-retry controller-available-destination controller-available-type table-10-3 received-join leave-all-declaration leave-all-omission mvrp-join-in mvrp-received-join \
+  talker-failed-back
+# none at this head: processor 801ef228 (#893) fixed the owed fabric defects (#857, #858, #860) they planted
+TWIN_FABRIC_PLANTS =
 twin-plants: build-twin
+	python3 -B twin_mrp.py --selftest
 	$(MAKE) --no-print-directory exec-twin-sp exec-twin-af
 	python3 -B twin_compare.py $(TWIN_OUT)/fabric.json $(TWIN_OUT)/split.json --report $(TWIN_OUT)/report.json \
 	  --report-only > $(TWIN_OUT)/unplanted.txt
@@ -997,6 +1335,141 @@ twin-plants: build-twin
 	  python3 -B twin_compare.py $(TWIN_OUT)/fabric-$$p.json $(TWIN_OUT)/split.json --plant $$p \
 	    --baseline $(TWIN_OUT)/report.json; \
 	done
+
+# #923: THE SPLIT IMAGE'S AUDIO MAPS ON THE RENDER STORE, on the split half's
+# binary (twin_split.cpp --maps): the platform firmware's ADD and
+# REMOVE_AUDIO_MAPPINGS reach the datapath's render map store
+# (amap_in_store_r, twin_probes.vlt) through the EDIT window, GET_AUDIO_MAP and
+# the store agree after every command, a narrowing SET_STREAM_FORMAT answers
+# BAD_ARGUMENTS with the mappings in place and SUCCESS once they are removed
+# (Milan v1.2 5.4.2.7, 5.4.2.27, 5.4.2.28), and the saved map, restored at the
+# boot after a power cycle, reaches the store. twin-maps-plants plants the
+# defect #923 found, no edit reaching the store (--plant no-edit), and requires
+# each of its checks to fail on its own words.
+TWIN_MAPS_OUT ?= obj_twin_maps
+TWIN_MAPS_PLANT_WORDS = "FAIL [MAPS-STORE] the removal reached the render store" \
+  "FAIL [MAPS-FORMAT] once the mappings are removed, a narrowing SET_STREAM_FORMAT to 4 channels answers SUCCESS" \
+  "FAIL [MAPS-EDIT] an edited map reached the render store"
+.PHONY: twin-maps twin-maps-plants
+twin-maps: build-twin-sp
+	@mkdir -p $(TWIN_MAPS_OUT)
+	./$(TWIN_SP_MDIR)/Vmilan_dp_twin_sp --maps > $(TWIN_MAPS_OUT)/maps.log; rc=$$?; cat $(TWIN_MAPS_OUT)/maps.log; exit $$rc
+
+twin-maps-plants: build-twin-sp
+	@mkdir -p $(TWIN_MAPS_OUT)
+	if ./$(TWIN_SP_MDIR)/Vmilan_dp_twin_sp --maps --plant no-edit > $(TWIN_MAPS_OUT)/no-edit.log; then \
+	  echo "FAIL the no-edit plant passed"; exit 1; fi
+	set -e; for w in $(TWIN_MAPS_PLANT_WORDS); do \
+	  grep -qF -- "$$w" $(TWIN_MAPS_OUT)/no-edit.log || { echo "FAIL the no-edit plant escaped: $$w"; exit 1; }; \
+	  echo "caught: $$w"; done
+
+# #948: ONE TALKER STREAM BOUND TO SEVERAL STREAM INPUTS, on the split half at
+# the 8x8 shape with one interface (twin_split.cpp --fanout): the 8x8 split
+# image's platform firmware, built for the host by twin_fw.py, on
+# tb_split_top's datapath at N_STREAMS_P = 8. A controller binds STREAM_INPUT 0
+# and 1 to one peer talker's stream over ACMP, then 2 as well, then unbinds 1;
+# the talker answers each probe. Each bound input counts every PDU in
+# GET_COUNTERS (TIMESTAMP_VALID, counted on receipt) and receives it (its DEPKT
+# tally in the 0x800 window), and the unbound input neither. The twin's own
+# shape, 1x1, has one AAF input, and the two placements share the datapath
+# this lives in, so the comparison itself could not see it. twin-fanout-plants
+# builds the same binary on a parser planted with the defect #948 found, each
+# PDU to the highest matching entry alone, and requires each word to fail.
+TWIN8_CFG = ../../../configs/endstation_ax7101_8x8.yaml
+TWIN8_FW ?= obj_twin8_fw
+TWIN8_SP_MDIR ?= obj_twin8_sp
+TWIN8_PLANT_MDIR ?= obj_twin8_plant
+TWIN8_OUT ?= obj_twin8
+TWIN8_FW_CFLAGS = -DTWIN_IN0_FMT=0x$(call in0_fmt,$(SHAPE_8x8_F))ULL $$(cat $(TWIN8_FW)/cflags)
+TWIN8_PLANT_WORDS = "FAIL [FAN-TWO] STREAM_INPUT 0 counts every PDU in GET_COUNTERS" \
+  "FAIL [FAN-TWO] the depacketizer emits one PDU per receiving input" \
+  "FAIL [FAN-THREE] STREAM_INPUT 1 receives every PDU" \
+  "FAIL [FAN-UNBIND] STREAM_INPUT 0 counts every PDU in GET_COUNTERS"
+.PHONY: twin8-fw build-twin8-sp twin-fanout twin-fanout-plants
+twin8-fw: stack-pin
+	python3 -B twin_fw.py --config $(TWIN8_CFG) --out $(TWIN8_FW) --maap-preferred $(TWIN_MAAP_PREFERRED)
+
+build-twin8-sp: twin8-fw ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL)
+	$(VERILATOR) twin_probes.vlt $(SHAPE_8x8) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top \
+	  -GN_STREAMS_P=8 --Mdir $(TWIN8_SP_MDIR) -CFLAGS "$(TWIN8_FW_CFLAGS) -Wall -Wextra" \
+	  -LDFLAGS "$(SRPTX_WRAPS) $(abspath $(TWIN8_FW))/libtwinfw.a" \
+	  $(SRCS) $(SPLIT_SRCS) twin_split.cpp -o Vmilan_dp_twin8_sp
+
+twin-fanout: build-twin8-sp
+	@mkdir -p $(TWIN8_OUT)
+	./$(TWIN8_SP_MDIR)/Vmilan_dp_twin8_sp --fanout > $(TWIN8_OUT)/fanout.log; rc=$$?; cat $(TWIN8_OUT)/fanout.log; exit $$rc
+
+twin-fanout-plants: twin8-fw
+	@mkdir -p $(TWIN8_OUT) $(TWIN8_PLANT_MDIR)
+	python3 -B twin_fanout_plant.py $(RTL_DIR)/ieee1722/avtp/avtp_stream_parser.sv $(TWIN8_PLANT_MDIR)/avtp_stream_parser.sv
+	$(MAKE) --no-print-directory build-twin8-sp TWIN8_SP_MDIR=$(TWIN8_PLANT_MDIR) \
+	  PARSER_SRC=$(abspath $(TWIN8_PLANT_MDIR))/avtp_stream_parser.sv
+	if ./$(TWIN8_PLANT_MDIR)/Vmilan_dp_twin8_sp --fanout > $(TWIN8_OUT)/one-entry.log; then \
+	  echo "FAIL the one-entry plant passed"; exit 1; fi
+	set -e; for w in $(TWIN8_PLANT_WORDS); do \
+	  grep -qF -- "$$w" $(TWIN8_OUT)/one-entry.log || { echo "FAIL the one-entry plant escaped: $$w"; exit 1; }; \
+	  echo "caught: $$w"; done
+
+# #948, Milan v1.2 5.3.8.7 input by input: sim_nxn.cpp's [FAN] STOPs input 4,
+# then 6, of the two bound to one talker stream, and the other goes on
+# receiving every PDU. fan-stop-plants builds obj_nxn8 on a datapath whose stop
+# gate is not per input (fan_stop_plant.py: shared, a stopped input among a
+# PDU's accepting inputs discards it for all; one-index, the accept pulse's
+# one-index stop gates every input's share) and requires each named check to
+# fail.
+FAN_STOP_PLANTS = shared one-index
+FAN_STOP_WORDS_shared = "[FAIL] [FAN] input 4 stopped: input 6 receives every PDU (its DEPKT tally)" \
+  "[FAIL] [FAN] input 6 stopped: input 4 receives every PDU (its DEPKT tally)"
+FAN_STOP_WORDS_one-index = "[FAIL] [FAN] input 4 stopped: the stopped input 4 receives nothing (its DEPKT tally)" \
+  "[FAIL] [FAN] input 6 stopped: input 4 receives every PDU (its DEPKT tally)"
+.PHONY: fan-stop-plants $(addprefix fan-stop-plant-,$(FAN_STOP_PLANTS))
+fan-stop-plants: $(addprefix fan-stop-plant-,$(FAN_STOP_PLANTS))
+$(addprefix fan-stop-plant-,$(FAN_STOP_PLANTS)): fan-stop-plant-%:
+	@mkdir -p obj_nxn8_plant_$*
+	python3 -B fan_stop_plant.py $(RTL_DIR)/milan/milan_datapath.sv obj_nxn8_plant_$*/milan_datapath.sv $*
+	$(MAKE) --no-print-directory build-nxn8 NXN8_MDIR=obj_nxn8_plant_$* \
+	  DP_SRC=$(abspath obj_nxn8_plant_$*)/milan_datapath.sv
+	if ./obj_nxn8_plant_$*/Vmilan_dp_nxn8 > obj_nxn8_plant_$*/run.log; then \
+	  echo "FAIL the $* stop-gate plant passed"; exit 1; fi
+	set -e; for w in $(FAN_STOP_WORDS_$*); do \
+	  grep -qF -- "$$w" obj_nxn8_plant_$*/run.log || { echo "FAIL the $* stop-gate plant escaped: $$w"; exit 1; }; \
+	  echo "caught ($*): $$w"; done
+
+# #867: THE SPLIT BUILD'S SRP TRANSMIT PATH, on the split half's binary
+# (srptx.hpp): lwSRP's MRPDU, the adapter's record in the SRP transmit ring, KL_mbx_tx,
+# the crossing, ctl_tx_mux and the MAC. Three scenarios, each graded by
+# srptx_grade.py, exit 1 on any finding: wire (the twin's stimulus to 600 s),
+# hold (the MAC refusing every beat until the SRP ring is full) and licence (the
+# #608 case, under the fixture srptx.hpp names). srptx-plants plants each check's
+# defect into a copy of a capture; srptx-mutants plants it in the code.
+# The off-grid controls run the licence scenario with the peer's LeaveAll at each
+# ms of SRPTX_OFF_GRID, off lwSRP's 100 ms periodic grid. lwSRP answers it after a
+# Join expiry that found nothing to send: a requested transmit opportunity, not
+# the Join timer's, and each must grade clean.
+SRPTX_OUT ?= obj_srptx
+SRPTX_SCENARIOS = wire hold licence
+SRPTX_OFF_GRID = 16280 16240
+.PHONY: srptx srptx-plants srptx-mutants $(addprefix exec-srptx-,$(SRPTX_SCENARIOS)) \
+	$(addprefix exec-srptx-off-grid-,$(SRPTX_OFF_GRID))
+srptx: build-twin-sp
+	$(MAKE) --no-print-directory $(addprefix exec-srptx-,$(SRPTX_SCENARIOS)) \
+	  $(addprefix exec-srptx-off-grid-,$(SRPTX_OFF_GRID))
+
+$(addprefix exec-srptx-,$(SRPTX_SCENARIOS)): exec-srptx-%:
+	@mkdir -p $(SRPTX_OUT)
+	./$(TWIN_SP_MDIR)/Vmilan_dp_twin_sp --srptx $* $(SRPTX_OUT)/$*.json
+	python3 -B srptx_grade.py $(SRPTX_OUT)/$*.json --report $(SRPTX_OUT)/$*-report.json
+
+$(addprefix exec-srptx-off-grid-,$(SRPTX_OFF_GRID)): exec-srptx-off-grid-%:
+	@mkdir -p $(SRPTX_OUT)
+	./$(TWIN_SP_MDIR)/Vmilan_dp_twin_sp --srptx licence $(SRPTX_OUT)/licence-$*.json --peer-leave-all-ms $*
+	python3 -B srptx_grade.py $(SRPTX_OUT)/licence-$*.json --report $(SRPTX_OUT)/licence-$*-report.json
+
+srptx-plants: srptx
+	python3 -B srptx_plants.py $(SRPTX_OUT)
+
+srptx-mutants:
+	python3 -B srptx_mutants.py
 
 exec-aclk:
 	./obj_aclk/Vmilan_dp_aclk
@@ -1039,6 +1512,17 @@ build-dynmap: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_
 exec-dynmap:
 	./$(DYNMAP_MDIR)/Vmilan_dp_dynmap
 
+build-drain: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+	$(DRAIN_BUILD)
+
+exec-drain:
+	./$(DRAIN_MDIR)/Vmilan_dp_drain
+
+build-bootsa: bootsa-build
+
+exec-bootsa:
+	./$(BOOTSA_MDIR)/Vmilan_dp_bootsa
+
 build-maprec8: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call MAPREC_MP_BUILD,$(SHAPE_8x8),$(MAPREC8_MDIR),8,Vmilan_dp_maprec8)
 
@@ -1050,6 +1534,52 @@ build-maprec4: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 
 exec-maprec4:
 	./$(MAPREC4_MDIR)/Vmilan_dp_maprec4
+
+# The shapes the datapath's row guards refuse, both on four streams: 3
+# listeners beside 4 talkers, and 4 listeners beside 3 talkers
+# (gen_uneven_shapes.py). Then a map record deadline past its counter: the
+# writer's in each placement, the restore's two in the split one. The split
+# placement builds no KL_map_records, so only the datapath's own guard can
+# refuse there. Then two divisions of the audio MMCM (#1192): 43 on a TDM32
+# master, whose bit clock needs a VCO that 44 gives, and 127, which the servo
+# itself refuses: so the datapath hands its value on. The same flags as the
+# legs, so what refuses here refuses in every build of this suite.
+REFUSED_TDM32_G = -GAUDIO_IF_MASTER_P=1 -GAUDIO_IF_SLOTS_P=32 -GAUDIO_IF_CLK_HZ_P=98304000
+define REFUSED_BUILD
+! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
+  -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
+endef
+MAP_GUARD = milan_datapath: a channel-map set this shape allows would not fit its record
+build-refusals: stack-pin $(GEN_ALL)
+	mkdir -p obj_refusals
+	python3 gen_uneven_shapes.py
+	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals/short_inputs)
+	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
+	$(call REFUSED_BUILD,map-deadline-fabric,$(SHAPE_4x4) -GCTRL_SPLIT_P=0 -GAMR_MEM_TMO_MS_P=2001)
+	$(call REFUSED_BUILD,map-deadline-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_MEM_TMO_MS_P=2001)
+	$(call REFUSED_BUILD,map-restore-wait-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_TMO_MS_P=2001)
+	$(call REFUSED_BUILD,map-restore-whole-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_AGG_MS_P=2001)
+	$(call REFUSED_BUILD,audio-division-tdm32,$(REFUSED_TDM32_G) -GAUDIO_MMCM_DIV_P=43)
+	$(call REFUSED_BUILD,audio-division-servo,-GAUDIO_MMCM_DIV_P=127)
+
+exec-refusals:
+	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
+	@echo "[PASS] aaf-sink-rows: refused at elaboration by its own guard"
+	grep -qF "declares 3 AAF talkers (ADP_STROUT_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-source-rows.log
+	@echo "[PASS] aaf-source-rows: refused at elaboration by its own guard"
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-deadline-fabric.log
+	@echo "[PASS] map-deadline-fabric: refused at elaboration by the datapath's guard"
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-deadline-split.log
+	@echo "[PASS] map-deadline-split: refused at elaboration by the datapath's guard"
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-wait-split.log
+	@echo "[PASS] map-restore-wait-split: refused at elaboration by the datapath's guard"
+	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-whole-split.log
+	@echo "[PASS] map-restore-whole-split: refused at elaboration by the datapath's guard"
+	grep -qF "AUDIO_MMCM_DIV_P=43 cannot be the audio MMCM's division" obj_refusals/audio-division-tdm32.log
+	@echo "[PASS] audio-division-tdm32: refused at elaboration by the datapath's guard"
+	grep -qF "CLKOUT0_DIV_P=127 is outside 2..126" obj_refusals/audio-division-servo.log
+	@echo "[PASS] audio-division-servo: refused at elaboration by the servo's guard"
+	@echo "== milan_dp elaboration refusals: checks: 8   failures: 0 =="
 
 build-render-mutants: build-aclk
 
@@ -1126,6 +1656,7 @@ counters-f5: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --shape 8
 
 counters-mutants: | stack-pin
+	python3 stream_counters.py --selftest
 	@set -e; for variant in tx-interval rx-interval tx-reset aaf-reset crf-reset rx-saturation late rate tx-nodirty fixed-grid egress-stall; do \
 	  VERILATOR=$(VERILATOR) python3 stream_counters.py --variant $$variant; \
 	done
@@ -1135,4 +1666,4 @@ counters-mutants: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --variant fixed-grid
 
 clean:
-	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT)
+	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_drain obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT) obj_refusals

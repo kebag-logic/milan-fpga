@@ -10,7 +10,8 @@ This tool states that netlist as one digest per shape, so a tree before the
 switch and a tree after it compare shape by shape.
 
 THE ELABORATION is the census's (census_elab.py): CI's recipe, the pinned sv2v
-and Yosys, every module but the datapath a blackbox, each shape's header and
+and Yosys, every module but the datapath and the moved ones
+(census_elab.MOVED, flattened in) a blackbox, each shape's header and
 the builder's parameters, and the processes as cells with every connection a
 buffer. Each tree is elaborated with its own census_elab.py and its own
 sources, so the base needs no copy of this tool.

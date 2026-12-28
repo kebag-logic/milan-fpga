@@ -61,7 +61,11 @@ jobs:
             fi
           else
             base="$PUSH_BEFORE_SHA"
-            if [ -n "$base" ] \
+            if [ "${ACT:-false}" = true ]; then
+              # A local push replay (act_ci.py --branch) validates the whole
+              # tip for a batch, never the last merge alone: every file counts.
+              git ls-files > "$RUNNER_TEMP/changed-files"
+            elif [ -n "$base" ] \
                && [ "$base" != 0000000000000000000000000000000000000000 ] \
                && git cat-file -e "$base^{commit}" 2>/dev/null; then
               git diff --no-renames --name-only "$base" "$GITHUB_SHA" \
@@ -77,6 +81,15 @@ jobs:
           rtl="$(python3 scripts/ci_scope.py < "$RUNNER_TEMP/changed-files")"
           echo "rtl=$rtl" >> "$GITHUB_OUTPUT"
           echo "RTL/tooling relevant: $rtl"
+      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+        if: ${{ steps.scope.outputs.rtl == 'true' }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?
+          python3 scripts/ci_pregate.py --selftest || rc=$?
+          exit "$rc"
+        id: ci_step_3
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -318,6 +331,10 @@ jobs:
           # runner-owned so the cache action's save and restore are symmetric
           sudo chown -R "$(id -u):$(id -g)" /opt/yosys
         id: ci_step_5
+      - name: Check the pinned Yosys tree
+        run: |
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_6
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -375,6 +392,10 @@ jobs:
             hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
           fail-on-cache-miss: true
         id: ci_step_3
+      - name: Check the pinned Yosys tree
+        run: |
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_4
       - name: Install the pinned Yosys and prove the version
         run: |
           set -euo pipefail
@@ -383,14 +404,14 @@ jobs:
           echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
           yosys -V
           yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
-        id: ci_step_4
+        id: ci_step_5
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/ci-sv2v-cache
           key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_5
+        id: ci_step_6
       - name: Install the pinned sv2v release
         run: |
           set -euo pipefail
@@ -405,14 +426,14 @@ jobs:
           sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
             /usr/local/bin/sv2v
           sv2v --version
-        id: ci_step_6
+        id: ci_step_7
       - name: Elaborate the integration-heavy tops
         run: |
           syn/yosys/run.sh --mode elaborate --no-structural \
             --top milan_datapath \
             --top KL_pp_shadow \
             --top KL_gptp_shadow
-        id: ci_step_7
+        id: ci_step_8
       - name: Prove the OOC read sets come from run.sh and refuse a bad one
         run: |
           set -euo pipefail
@@ -430,16 +451,16 @@ jobs:
           python3 syn/ooc/pp_resource_gate.py check-baseline
           python3 syn/ooc/dp_srcs.py --top milan_datapath > /dev/null
           python3 syn/ooc/dp_srcs.py --top KL_pp_shadow > /dev/null
-        id: ci_step_8
+        id: ci_step_9
       - name: Prove ooc.sh generates the ROMs and fails on a failed top
         run: python3 syn/yosys/ooc_selftest.py
-        id: ci_step_9
+        id: ci_step_10
       - name: Prove both synthesis flows refuse active elaboration guards
         run: python3 syn/yosys/guard_selftest.py
-        id: ci_step_10
+        id: ci_step_11
       - name: Prove the result cache refuses a planted entry
         run: python3 syn/yosys/cache_selftest.py
-        id: ci_step_11
+        id: ci_step_12
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -458,11 +479,13 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
-  publication-census:
-    needs: changes
+  publication-census-legs:
+    needs:
+      - changes
+      - yosys-tool
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -511,7 +534,7 @@ jobs:
             if [ "$cgroup" = /sys/fs/cgroup ]; then break; fi
             cgroup="${cgroup%/*}"
           done
-          census=$(( memory * 2 / (3 * 1242214400) ))
+          census=$(( memory * 2 / (3 * 2027560960) ))
           census=$(( census < cpus ? census : cpus ))
           census=$(( census > 0 ? census : 1 ))
           echo "census workers: $census of $cpus CPU(s) within $memory bytes of memory"
@@ -528,171 +551,17 @@ jobs:
       - name: Fetch RTL dependencies
         run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
         id: ci_step_4
-      - name: Cache the pinned Yosys build
-        id: cache-yosys
+      - name: Restore the pinned Yosys build
         uses: actions/cache@v4
         with:
           path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-${{ hashFiles('.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Resolve exact package downloads 3
-        id: ci_packages_3
-        run: |
-          python3 scripts/ci_install_cache.py --packages bison flex g++ git libfl-dev make pkg-config python3 zlib1g-dev --recipe 36059bacbb524ab5c7daadb0f78093ad7b3400d564445eb830832674c3112354 --directory "$RUNNER_TEMP/ci_packages_3" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 3
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_3
-          key: ${{ runner.os }}-${{ steps.ci_packages_3.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-        id: ci_step_7
-      - name: Build Yosys from source on cache miss
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-        run: |
-          set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_3" install -y --no-install-recommends \
-            git make g++ bison flex libfl-dev pkg-config zlib1g-dev python3
-          git clone --depth 1 --branch "$YOSYS_VERSION" \
-            https://github.com/YosysHQ/yosys.git /tmp/yosys-src
-          test "$(git -C /tmp/yosys-src rev-parse HEAD)" = "86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51"
-          git -C /tmp/yosys-src submodule update --init --depth 1 abc libs/cxxopts
-          make -C /tmp/yosys-src config-gcc
-          printf 'ENABLE_TCL := 0\nENABLE_READLINE := 0\nENABLE_PLUGINS := 0\n' \
-            >> /tmp/yosys-src/Makefile.conf
-          make -C /tmp/yosys-src -j"$CI_TOOL_BUILD_JOBS" PREFIX=/opt/yosys
-          sudo make -C /tmp/yosys-src install PREFIX=/opt/yosys
-          git -C /tmp/yosys-src/abc rev-parse HEAD | sudo tee /opt/yosys/ABC_REV
-          # runner-owned so the cache action's save and restore are symmetric
-          sudo chown -R "$(id -u):$(id -g)" /opt/yosys
-        id: ci_step_8
-      - name: Install the pinned Yosys and prove the version
-        run: |
-          set -euo pipefail
-          sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
-          test -x /opt/yosys/bin/yosys-abc
-          echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
-          yosys -V
-          yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
-        id: ci_step_9
-      - name: Cache verified sv2v archive
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci-sv2v-cache
-          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}-${{ runner.os }}
-        id: ci_step_10
-      - name: Install the pinned sv2v release
-        run: |
-          set -euo pipefail
-          ver=v0.0.12
-          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
-          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
-          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
-          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
-          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
-          echo "${sha256}  $archive" | sha256sum -c -
-          unzip -q -o "$archive" -d /tmp/sv2v
-          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
-            /usr/local/bin/sv2v
-          sv2v --version
-        id: ci_step_11
-      - name: Run the publication census in every shape the builder builds
-        run: |
-          set -euo pipefail
-          python3 -m pip install --quiet pyyaml
-          python3 sw/mailbox/publication_census.py --check --selftest --jobs "$CI_CENSUS_JOBS"
-        id: ci_step_12
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-rtl-fast-publication-census-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
-    env:
-      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
-  split-cdc:
-    needs: changes
-    if: ${{ needs.changes.outputs.rtl == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Fetch RTL dependencies
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
-        id: ci_step_2
-      - name: Cache the pinned Yosys build
-        id: cache-yosys
-        uses: actions/cache@v4
-        with:
-          path: /opt/yosys
-          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-${{ hashFiles('.github/workflows/*.yml')
-            }}-${{ runner.os }}
-      - name: Resolve exact package downloads 3
-        id: ci_packages_3
-        run: |
-          python3 scripts/ci_install_cache.py --packages bison flex g++ git libfl-dev make pkg-config python3 zlib1g-dev --recipe 36059bacbb524ab5c7daadb0f78093ad7b3400d564445eb830832674c3112354 --directory "$RUNNER_TEMP/ci_packages_3" --output "$GITHUB_OUTPUT"
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 3
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ci_packages_3
-          key: ${{ runner.os }}-${{ steps.ci_packages_3.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
-            '.github/workflows/*.yml') }}
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
+          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-recipe-e15c97b1c78fe65063d60516fd3cc9f594e30beee1e2862da7554b41692ebc1b-${{
+            hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
+          fail-on-cache-miss: true
         id: ci_step_5
-      - name: Build Yosys from source on cache miss
-        if: ${{ steps.cache-yosys.outputs.cache-hit != 'true' }}
+      - name: Check the pinned Yosys tree
         run: |
-          set -euo pipefail
-          : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_3" install -y --no-install-recommends \
-            git make g++ bison flex libfl-dev pkg-config zlib1g-dev python3
-          git clone --depth 1 --branch "$YOSYS_VERSION" \
-            https://github.com/YosysHQ/yosys.git /tmp/yosys-src
-          test "$(git -C /tmp/yosys-src rev-parse HEAD)" = "86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51"
-          git -C /tmp/yosys-src submodule update --init --depth 1 abc libs/cxxopts
-          make -C /tmp/yosys-src config-gcc
-          printf 'ENABLE_TCL := 0\nENABLE_READLINE := 0\nENABLE_PLUGINS := 0\n' \
-            >> /tmp/yosys-src/Makefile.conf
-          make -C /tmp/yosys-src -j"$CI_TOOL_BUILD_JOBS" PREFIX=/opt/yosys
-          sudo make -C /tmp/yosys-src install PREFIX=/opt/yosys
-          git -C /tmp/yosys-src/abc rev-parse HEAD | sudo tee /opt/yosys/ABC_REV
-          # runner-owned so the cache action's save and restore are symmetric
-          sudo chown -R "$(id -u):$(id -g)" /opt/yosys
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
         id: ci_step_6
       - name: Install the pinned Yosys and prove the version
         run: |
@@ -725,9 +594,205 @@ jobs:
             /usr/local/bin/sv2v
           sv2v --version
         id: ci_step_9
+      - name: Run the publication census in every shape the builder builds
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml
+          python3 sw/mailbox/census_legs.py run --leg "${{ matrix.leg }}" --jobs "$CI_CENSUS_JOBS" --receipt "$RUNNER_TEMP/census-leg-${{ matrix.leg }}.json"
+        id: ci_step_10
+      - name: Upload executed census arms
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: census-leg-${{ matrix.leg }}-${{ github.sha }}
+          path: ${{ runner.temp }}/census-leg-${{ matrix.leg }}.json
+          if-no-files-found: error
+          retention-days: 3
+        id: ci_step_11
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census-legs --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-rtl-fast-publication-census-legs-${{ strategy.job-index }}-${{ github.sha
+            }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          - 7
+          - 8
+    env:
+      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
+  publication-census:
+    needs:
+      - changes
+      - publication-census-legs
+    if: ${{ needs.changes.outputs.rtl == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Cache exact Python downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
+            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
+            }}-${{ runner.os }}
+        id: ci_step_2
+      - name: Fetch RTL dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        id: ci_step_3
+      - name: Install census reader
+        run: |
+          python3 -m pip install --quiet pyyaml
+        id: ci_step_4
+      - name: Download executed census arms
+        uses: actions/download-artifact@v4
+        with:
+          pattern: census-leg-*-${{ github.sha }}
+          path: ${{ runner.temp }}/census-results
+        id: ci_step_5
+      - name: Judge the complete publication census
+        run: |
+          python3 sw/mailbox/census_legs.py union --root "$RUNNER_TEMP/census-results"
+        id: ci_step_6
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job publication-census --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-rtl-fast-publication-census-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+    env:
+      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
+  split-cdc:
+    needs:
+      - changes
+      - yosys-tool
+    if: ${{ needs.changes.outputs.rtl == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Fetch RTL dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        id: ci_step_2
+      - name: Restore the pinned Yosys build
+        uses: actions/cache@v4
+        with:
+          path: /opt/yosys
+          key: yosys-${{ env.YOSYS_VERSION }}-86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51-recipe-e15c97b1c78fe65063d60516fd3cc9f594e30beee1e2862da7554b41692ebc1b-${{
+            hashFiles('scripts/ci_install_cache.py') }}-ubuntu-24.04-${{ runner.os }}
+          fail-on-cache-miss: true
+        id: ci_step_3
+      - name: Check the pinned Yosys tree
+        run: |
+          python3 scripts/ci_yosys_tree.py --version "$YOSYS_VERSION" --commit 86f2ddebce7e98ce7cacc27e8a5c14cb53b51b51
+        id: ci_step_4
+      - name: Install the pinned Yosys and prove the version
+        run: |
+          set -euo pipefail
+          sudo ln -sf /opt/yosys/bin/yosys /opt/yosys/bin/yosys-abc /usr/local/bin/
+          test -x /opt/yosys/bin/yosys-abc
+          echo "bundled ABC: $(cat /opt/yosys/ABC_REV)"
+          yosys -V
+          yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"
+        id: ci_step_5
+      - name: Cache verified sv2v archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci-sv2v-cache
+          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}-${{ runner.os }}
+        id: ci_step_6
+      - name: Install the pinned sv2v release
+        run: |
+          set -euo pipefail
+          ver=v0.0.12
+          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
+          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
+          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
+          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
+          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
+          echo "${sha256}  $archive" | sha256sum -c -
+          unzip -q -o "$archive" -d /tmp/sv2v
+          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
+            /usr/local/bin/sv2v
+          sv2v --version
+        id: ci_step_7
       - name: Prove every split crossing goes through an approved primitive
         run: make -C tb/verilator/milan_dp split-cdc
-        id: ci_step_10
+        id: ci_step_8
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -807,6 +872,7 @@ jobs:
         id: ci_step_6
       - name: Prove the tally reads a failing and a crashing test as failures
         run: python3 sw/firmware/gtest/tally_selftest.py
+        if: ${{ matrix.leg == 0 }}
         id: ci_step_7
       - name: Cache the pinned RV32 SDK
         uses: actions/cache@v4
@@ -826,15 +892,18 @@ jobs:
           set -euo pipefail
           python3 sw/firmware/gtest/fw_rv32_selftest.py --require-rv32
           python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS" --shard 0/4
+        if: ${{ matrix.leg == 0 }}
         id: ci_step_10
       - name: Run the saved-state store suites and its RV32 build
         run: python3 sw/firmware/ctrl_nvm/test/test_ctrl_nvm.py --require-rv32 --jobs "$CI_CAMPAIGN_JOBS"
+        if: ${{ matrix.leg == 1 }}
         id: ci_step_11
       - name: Hold the firmware coverage ratchet
         run: |
           set -euo pipefail
           python3 sw/firmware/gtest/fw_coverage.py --selftest
           python3 sw/firmware/gtest/fw_coverage.py --check --jobs "$CI_CAMPAIGN_JOBS"
+        if: ${{ matrix.leg == 2 }}
         id: ci_step_12
       - name: Record actual job execution
         id: ci_record
@@ -854,6 +923,13 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
+          - 2
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-control-mutants:
@@ -929,8 +1005,8 @@ jobs:
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
         id: ci_step_8
       - name: Run the control mutation campaign
-        run: python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS"
-          --shard 1/4
+        run: |
+          python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS" --shard 1/4 --campaign-shard "${{ matrix.leg }}" 4
         id: ci_step_9
       - name: Record actual job execution
         id: ci_record
@@ -951,6 +1027,14 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
+          - 2
+          - 3
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-aecp-mutants:
@@ -1026,8 +1110,8 @@ jobs:
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
         id: ci_step_8
       - name: Run the AECP mutation campaign
-        run: python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS"
-          --shard 2/4
+        run: |
+          python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS" --shard 2/4 --campaign-shard "${{ matrix.leg }}" 2
         id: ci_step_9
       - name: Record actual job execution
         id: ci_record
@@ -1047,6 +1131,12 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-srp-mutants:
@@ -1122,8 +1212,8 @@ jobs:
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
         id: ci_step_8
       - name: Run both SRP mutation campaigns and pin controls
-        run: python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS"
-          --shard 3/4
+        run: |
+          python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs "$CI_CAMPAIGN_JOBS" --shard 3/4 --campaign-shard "${{ matrix.leg }}" 2
         id: ci_step_9
       - name: Record actual job execution
         id: ci_record
@@ -1143,10 +1233,128 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
+    env:
+      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
+  firmware-boundary-capture:
+    needs: changes
+    if: ${{ needs.changes.outputs.rtl == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        leg:
+          - 0
+          - 1
+    steps:
+      - uses: actions/checkout@v4
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Cache exact Python downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
+            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
+            }}-${{ runner.os }}
+        id: ci_step_2
+      - name: Fetch RTL dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+          third_party/tsn-c-stack
+        id: ci_step_3
+      - name: Resolve exact package downloads 2
+        id: ci_packages_2
+        run: |
+          python3 scripts/ci_install_cache.py --packages libgmock-dev libgtest-dev --recipe 0a7770834110cbf0bf2a242c3eefab212a9b9ff9f158f62eee30bd8188f9b335 --directory "$RUNNER_TEMP/ci_packages_2" --output "$GITHUB_OUTPUT"
+      - name: Cache exact package downloads 2
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci_packages_2
+          key: ${{ runner.os }}-${{ steps.ci_packages_2.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}
+        id: ci_step_5
+      - name: Install GoogleTest and GoogleMock and print the versions
+        run: |
+          set -euo pipefail
+          : # package index prepared above
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_2" install -y --no-install-recommends libgtest-dev libgmock-dev
+          python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt
+          dpkg-query -W libgtest-dev libgmock-dev
+          g++ --version | head -n 1
+        id: ci_step_6
+      - name: Cache the pinned RV32 SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/br-milan-rv32/host
+          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
+            hashFiles('scripts/ci_rv32_sdk.py') }}
+        id: ci_step_7
+      - name: Install and verify the pinned RV32 SDK
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_rv32_sdk_selftest.py
+          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+        id: ci_step_8
+      - name: Capture one leg of the firmware builders' compiles
+        run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --without verilator --leg "${{
+          matrix.leg }}/2" --capture-out "$RUNNER_TEMP/firmware-boundary-capture-${{ matrix.leg }}"
+        id: ci_step_9
+      - name: Upload this leg's capture
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-boundary-capture-${{ matrix.leg }}-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-${{ matrix.leg }}
+          if-no-files-found: error
+          retention-days: 3
+        id: ci_step_10
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job firmware-boundary-capture --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-rtl-fast-firmware-boundary-capture-${{ strategy.job-index }}-${{ github.sha
+            }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   firmware-boundary:
-    needs: changes
+    needs:
+      - changes
+      - firmware-boundary-capture
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1216,9 +1424,22 @@ jobs:
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
         id: ci_step_8
+      - name: Download leg 0's capture
+        uses: actions/download-artifact@v4
+        with:
+          name: firmware-boundary-capture-0-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-0
+        id: ci_step_9
+      - name: Download leg 1's capture
+        uses: actions/download-artifact@v4
+        with:
+          name: firmware-boundary-capture-1-${{ github.sha }}
+          path: ${{ runner.temp }}/firmware-boundary-capture-1
+        id: ci_step_10
       - name: Hold the TSN stack boundary over the firmware builders' compiles
         run: python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator
-        id: ci_step_9
+          --capture "$RUNNER_TEMP/firmware-boundary-capture-0" --capture "$RUNNER_TEMP/firmware-boundary-capture-1"
+        id: ci_step_11
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1437,39 +1658,23 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 -m pip install --quiet -r sw/litex/litex_pins.txt
         id: ci_step_7
-      - name: Cache the Scala toolchain
+      - name: Cache the sbt archive
         uses: actions/cache@v4
         with:
           path: |
-            ~/.cache/coursier
-            ~/.sbt
-            ~/.ivy2
             ~/.cache/milan-sbt
-          key: elaborate-sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{
-            runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml')
-            }}
+          key: sbt-1.10.7-32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-${{ runner.os
+            }}-${{ hashFiles('scripts/ci_scala_deps.py') }}
         id: ci_step_8
-      - name: Cache the generated CPU metadata
-        uses: actions/cache@v4
-        with:
-          path: ~/vexii-netlist-args
-          key: elaborate-vexii-${{ hashFiles('configs/*.yaml', 'sw/litex/milan_soc.py', 'sw/litex/build.sh',
-            'sw/litex/sweep.sh', 'sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-${{ hashFiles('.github/workflows/*.yml')
-            }}
-        id: ci_step_9
       - name: Install sbt
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.cache/milan-sbt"
+          python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"
           archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"
-          if [ ! -f "$archive" ]; then
-            curl -fsSL --retry 3 -o "$archive" \
-              https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz
-          fi
           echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6  $archive" | sha256sum -c -
           sudo tar xzf "$archive" -C /opt
           echo /opt/sbt/bin >> "$GITHUB_PATH"
-        id: ci_step_10
+        id: ci_step_9
       - name: Place the VexiiRiscv source at the revision LiteX pins
         run: |
           python3 scripts/ci_litex_env.py
@@ -1477,15 +1682,19 @@ jobs:
           cp -n ~/vexii-netlist-args/*.py \
             "$(python3 -c 'import pythondata_cpu_vexiiriscv as p; print(p.data_location)')/" \
             2>/dev/null || true
-        id: ci_step_11
+        id: ci_step_10
       - name: Apply the toolchain patch series
         run: sw/litex/patches/apply.sh
-        id: ci_step_12
-      - name: Install the image's runtime sources and the simulation's tapcfg data at the bench's revisions
-        run: python3 -m pip install --quiet git+https://github.com/litex-hub/pythondata-software-picolibc.git@6a13ccce7c575b32c102dd9dc52178505b81fe39
-          git+https://github.com/litex-hub/pythondata-software-compiler_rt.git@6eb76609c9627bf26635e57c63fb22cda7115887
-          git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@a12c3f592c99f9c082fdc68c065b81cbd6e6b238
+        id: ci_step_11
+      - name: Fetch the Scala build dependencies
+        id: scala_deps
+        run: python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" --deadline "$RUNNER_TEMP/scala-deps.deadline"
+      - name: Install the control firmware's runtime packages
+        run: python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt
         id: ci_step_13
+      - name: Install the simulation's tapcfg data at the bench's revision
+        run: python3 -m pip install --quiet git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@a12c3f592c99f9c082fdc68c065b81cbd6e6b238
+        id: ci_step_14
       - name: Cache the pinned Verilator build
         id: cache-verilator
         uses: actions/cache@v4
@@ -1493,25 +1702,25 @@ jobs:
           path: /opt/verilator
           key: verilator-${{ env.VERILATOR_VERSION }}-848d926ebd4addacacd294dc84e35d9d4ae8078c-${{ hashFiles('.github/workflows/*.yml')
             }}-${{ runner.os }}
-      - name: Resolve exact package downloads 13
-        id: ci_packages_13
+      - name: Resolve exact package downloads 14
+        id: ci_packages_14
         run: |
-          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_13" --output "$GITHUB_OUTPUT"
+          python3 scripts/ci_install_cache.py --packages autoconf bison flex g++ git help2man libfl-dev libfl2 make perl python3 --recipe 1cc10e1d1d8fc7d092d50d9ae6a14a66863d9358039e093056cbe083a83cc105 --directory "$RUNNER_TEMP/ci_packages_14" --output "$GITHUB_OUTPUT"
         if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-      - name: Cache exact package downloads 13
+      - name: Cache exact package downloads 14
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ci_packages_13
-          key: ${{ runner.os }}-${{ steps.ci_packages_13.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+          path: ${{ runner.temp }}/ci_packages_14
+          key: ${{ runner.os }}-${{ steps.ci_packages_14.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
             '.github/workflows/*.yml') }}
         if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
-        id: ci_step_16
+        id: ci_step_17
       - name: Build Verilator from source on cache miss
         if: ${{ steps.cache-verilator.outputs.cache-hit != 'true' }}
         run: |
           set -euo pipefail
           : # package index prepared above
-          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_13" install -y --no-install-recommends \
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_14" install -y --no-install-recommends \
             git make autoconf g++ flex bison libfl2 libfl-dev help2man perl python3
           git clone --depth 1 --branch "$VERILATOR_VERSION" \
             https://github.com/verilator/verilator.git /tmp/verilator-src
@@ -1521,31 +1730,31 @@ jobs:
           ./configure --prefix=/opt/verilator
           make -j"$CI_TOOL_BUILD_JOBS"
           sudo make install
-        id: ci_step_17
+        id: ci_step_18
       - name: Put Verilator on PATH and prove the version
         run: |
           set -euo pipefail
           echo "/opt/verilator/bin" >> "$GITHUB_PATH"
           /opt/verilator/bin/verilator --version
           /opt/verilator/bin/verilator --version | grep -F "${VERILATOR_VERSION#v}"
-        id: ci_step_18
+        id: ci_step_19
       - name: Cache the pinned RV32 SDK
         uses: actions/cache@v4
         with:
           path: ~/br-milan-rv32/host
           key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
             hashFiles('scripts/ci_rv32_sdk.py') }}
-        id: ci_step_19
+        id: ci_step_20
       - name: Install and verify the pinned RV32 SDK
         run: |
           set -euo pipefail
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
-        id: ci_step_20
+        id: ci_step_21
       - name: Time the split placement at the wire, without and with the composed load
         run: WIRE_JOBS="$CI_BUILD_JOBS" python3 tb/verilator/ctrl_wire_timing/run.py --ci --build-dir
           "$RUNNER_TEMP/wire-timing"
-        id: ci_step_21
+        id: ci_step_22
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -1575,12 +1784,14 @@ jobs:
       - bdd-conformance
       - yosys-tool
       - yosys-elaboration
+      - publication-census-legs
       - publication-census
       - split-cdc
       - firmware-unit
       - firmware-control-mutants
       - firmware-aecp-mutants
       - firmware-srp-mutants
+      - firmware-boundary-capture
       - firmware-boundary
       - firmware-verilator
       - wire-timing
@@ -1609,43 +1820,56 @@ jobs:
         id: ci_step_1
       - name: Require every applicable fast gate to pass
         env:
+          CHANGES_RTL: ${{ needs.changes.outputs.rtl }}
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERILATOR_LINT_RESULT: ${{ needs.verilator-lint.result }}
           BDD_CONFORMANCE_RESULT: ${{ needs.bdd-conformance.result }}
           YOSYS_TOOL_RESULT: ${{ needs.yosys-tool.result }}
           YOSYS_ELABORATION_RESULT: ${{ needs.yosys-elaboration.result }}
+          PUBLICATION_CENSUS_LEGS_RESULT: ${{ needs.publication-census-legs.result }}
           PUBLICATION_CENSUS_RESULT: ${{ needs.publication-census.result }}
           SPLIT_CDC_RESULT: ${{ needs.split-cdc.result }}
           FIRMWARE_UNIT_RESULT: ${{ needs.firmware-unit.result }}
           FIRMWARE_CONTROL_MUTANTS_RESULT: ${{ needs.firmware-control-mutants.result }}
           FIRMWARE_AECP_MUTANTS_RESULT: ${{ needs.firmware-aecp-mutants.result }}
           FIRMWARE_SRP_MUTANTS_RESULT: ${{ needs.firmware-srp-mutants.result }}
+          FIRMWARE_BOUNDARY_CAPTURE_RESULT: ${{ needs.firmware-boundary-capture.result }}
           FIRMWARE_BOUNDARY_RESULT: ${{ needs.firmware-boundary.result }}
           FIRMWARE_VERILATOR_RESULT: ${{ needs.firmware-verilator.result }}
           WIRE_TIMING_RESULT: ${{ needs.wire-timing.result }}
         run: |
           set -euo pipefail
           bad=0
+          docs_only=false
+          case "$CHANGES_RTL" in
+            true) ;;
+            false) docs_only=true ;;
+            *) echo "changes published no valid rtl answer: '$CHANGES_RTL'" >&2; bad=1 ;;
+          esac
           for pair in \
             "changes:$CHANGES_RESULT" \
             "verilator-lint:$VERILATOR_LINT_RESULT" \
             "bdd-conformance:$BDD_CONFORMANCE_RESULT" \
             "yosys-tool:$YOSYS_TOOL_RESULT" \
             "yosys-elaboration:$YOSYS_ELABORATION_RESULT" \
+            "publication-census-legs:$PUBLICATION_CENSUS_LEGS_RESULT" \
             "publication-census:$PUBLICATION_CENSUS_RESULT" \
             "split-cdc:$SPLIT_CDC_RESULT" \
             "firmware-unit:$FIRMWARE_UNIT_RESULT" \
             "firmware-control-mutants:$FIRMWARE_CONTROL_MUTANTS_RESULT" \
             "firmware-aecp-mutants:$FIRMWARE_AECP_MUTANTS_RESULT" \
             "firmware-srp-mutants:$FIRMWARE_SRP_MUTANTS_RESULT" \
+            "firmware-boundary-capture:$FIRMWARE_BOUNDARY_CAPTURE_RESULT" \
             "firmware-boundary:$FIRMWARE_BOUNDARY_RESULT" \
             "firmware-verilator:$FIRMWARE_VERILATOR_RESULT" \
             "wire-timing:$WIRE_TIMING_RESULT"; do
             name="${pair%%:*}"
             result="${pair#*:}"
             printf '%-24s %s\n' "$name" "$result"
-            case "$result" in
-              success|skipped) ;;
+            case "$name:$result:$docs_only" in
+              *:success:*) ;;
+              changes:*|bdd-conformance:*) bad=1 ;;
+              *:skipped:true) ;;
               *) bad=1 ;;
             esac
           done
@@ -1680,12 +1904,14 @@ jobs:
       - bdd-conformance
       - yosys-tool
       - yosys-elaboration
+      - publication-census-legs
       - publication-census
       - split-cdc
       - firmware-unit
       - firmware-control-mutants
       - firmware-aecp-mutants
       - firmware-srp-mutants
+      - firmware-boundary-capture
       - firmware-boundary
       - firmware-verilator
       - wire-timing
@@ -1749,73 +1975,6 @@ jobs:
           path: ${{ runner.temp }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
-  ci-fail-fast:
-    name: Fail fast across this head
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
-      == github.repository) }}
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
-        == 'success' && steps.ci_upload.outcome == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Observe the first failed job
-        id: ci_observe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_JOBS: '["bdd-conformance","changes","Collect CI manifest","firmware-aecp-mutants","firmware-boundary","firmware-control-mutants","firmware-srp-mutants","firmware-unit","firmware-verilator","publication-census","rtl-fast","split-cdc","verilator-lint","wire-timing","yosys-elaboration","Prepare
-            pinned Yosys"]'
-          SKIPPED_MATRICES: '{}'
-        run: |
-          python3 scripts/ci_fail_fast.py watch
-      - name: Cancel this run and sibling workflows
-        if: ${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci_fail_fast.py cancel
-        id: ci_step_3
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl-fast.yml --job ci-fail-fast --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-rtl-fast-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
   ci-cancel-tail:
     name: Cancel late CI failures
     runs-on: ubuntu-24.04
@@ -1823,7 +1982,23 @@ jobs:
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
       == github.repository)) }}
     needs:
-      - ci-fail-fast
+      - changes
+      - verilator-lint
+      - bdd-conformance
+      - yosys-tool
+      - yosys-elaboration
+      - publication-census-legs
+      - publication-census
+      - split-cdc
+      - firmware-unit
+      - firmware-control-mutants
+      - firmware-aecp-mutants
+      - firmware-srp-mutants
+      - firmware-boundary-capture
+      - firmware-boundary
+      - firmware-verilator
+      - wire-timing
+      - rtl-fast
       - ci-manifest
     permissions:
       contents: read
@@ -1852,7 +2027,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_TAIL_NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 scripts/ci_fail_fast.py tail
+          python3 scripts/ci_fail_fast.py
 'on':
   push:
     branches:

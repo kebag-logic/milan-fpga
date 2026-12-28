@@ -27,7 +27,7 @@ C firmware never judges gPTP correctness.
 
 Python models must not mirror implementation blindly.
 
-Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/TEST_DEVELOPER.md).
+Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md).
 
 ## Choose a suite
 
@@ -39,8 +39,8 @@ Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135a
 | Donor `gaskets` | Bench MII gasket loopback and FIFO wedge |
 | Parent `ptp` | PHC accumulator arithmetic |
 | Parent `ptp_ts` | Stand-alone record stamper, absent from the product |
-| Parent `gptp_shadow` | Transport, pairing, publication, ledger laws |
-| Parent `gptp_plane` | Closed-loop PHC steering |
+| Parent `gptp_shadow` | Transport, pairing, publication, ledger laws, takeover rate, first Announce and the public delay clamp |
+| Parent `gptp_plane` | Closed-loop PHC steering; the link delay verdict, planted by `link_delay.py` |
 | Parent `gptp_txts` | Egress launch time over the converted product MAC |
 | Parent `clkvalid` | Discontinuity and holdover |
 | Parent `milan_dp` | Product wiring and public consumers |

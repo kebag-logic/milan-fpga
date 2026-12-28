@@ -4,7 +4,7 @@
 """Planted defects for the CSR read-path lockstep: prove each named check can fail.
 
 sim_lock.cpp runs the current milan_csr beside the frozen e8454e27 block and
-grades five named checks (its banner). This driver plants ONE defect at a time
+grades six named checks (its banner). This driver plants ONE defect at a time
 into a copy of hdl/common/csr/milan_csr.sv, rebuilds the 1x1 lockstep leg
 through the Makefile's own recipe (`make lock1`, or `make lock8` for a defect
 only an extra context can reach, with LOCK_SRC and the leg's build directory
@@ -17,6 +17,10 @@ or rebuilt when it is older than any input of its recipe.
 The classes are the lane's (issue #640, lane M5): a wrong address decode, a
 torn multi-word snapshot, a stale snapshot after an update and a reset-value
 drift. Two more defects land in the lane's own stage-1/stage-2 change.
+
+The list of intended differences (#1195) has cases of its own. They do not
+stand on milan_csr.sv: a copy of the frozen block gets a new word and a new
+port, so a real new register never breaks them.
 
 What bounds a run. The harness is cycle-bounded by construction (every AXI
 wait has a cycle guard) and this driver sets no host-time deadline; the
@@ -31,19 +35,20 @@ Exit 0 = every mutant was caught and the clean leg still passes.
 import signal
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CSR_RTL = HERE / "../../../hdl/common/csr/milan_csr.sv"
+FROZEN = HERE / "milan_csr_ref.sv"
 CLEAN_MDIR = HERE / "obj_lock1"
 EXE_NAME = "Vcsr_lock"
 #: every input of the clean recipe: a clean binary older than any is stale
-CLEAN_INPUTS = [CSR_RTL, HERE / "milan_csr_ref.sv", HERE / "gen_lockstep.py",
+CLEAN_INPUTS = [CSR_RTL, FROZEN, HERE / "gen_lockstep.py", HERE / "lockstep_differences.txt",
                 HERE / "sim_lock.cpp", HERE / "Makefile",
                 HERE / "../../common/verilator_harness.hpp"]
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure  # noqa: E402
+import mutant_stage  # noqa: E402
 
 # (name, the ONE text it replaces, its replacement, the check it must fail,
 #  the leg that can reach it)
@@ -80,13 +85,62 @@ MUTATIONS = [
 ]
 
 
-def build(rtl_path: Path, mdir: Path, leg: str = "lock1") -> Path | None:
-    """Build a lockstep leg against `rtl_path` through the suite's own recipe;
-    the executable, or None when the recipe failed or left none."""
-    out = subprocess.run(
-        ["make", "-s", "-C", str(HERE), leg, f"LOCK_SRC={rtl_path}",
-         f"{leg.upper()}_MDIR={mdir}"],
+#: a word and a port that the frozen block does not have
+NEW_WORD = (
+    ("    A_ID          = 'h000,", "    A_PROBE = 'h120, A_ID = 'h000,"),
+    ("      A_LINK_CTRL[10:0]:  csr_default", "      A_PROBE[10:0]: csr_default = 32'd5;\n"
+     "      A_LINK_CTRL[10:0]:  csr_default"),
+    ("      A_SCRATCH, A_IRQ_MASK,\n", "      A_SCRATCH, A_PROBE, A_IRQ_MASK,\n"),
+)
+O_PHY = "  output wire                    o_phy_reset_n,"
+PHY = "  assign o_phy_reset_n  = phy_rst[0];"
+NEW_PORT = ((PHY, PHY + "\n  assign o_probe = scratch[0];"), (O_PHY, "  output wire o_probe,\n" + O_PHY))
+WORD_LINE = "0x120 a planted word\n"
+PORT_LINE = "o_probe a planted port\n"
+#: (name, edits of the frozen block, the list, the check it must fail or None, words of the answer)
+LISTED = [
+    ("a new word and a new port, both listed", NEW_WORD + NEW_PORT, WORD_LINE + PORT_LINE, None, ""),
+    ("a new word that is not listed", NEW_WORD + NEW_PORT, PORT_LINE, "reset-values", "s_axi_rdata of 0x120 differs"),
+    ("a listed word whose write also changes PHY_RESET",
+     NEW_WORD + (("          A_SCRATCH:   scratch  <= s_axi_wdata;", "          A_PROBE: phy_rst <= s_axi_wdata;\n"
+                  "          A_SCRATCH:   scratch  <= s_axi_wdata;"),),
+     WORD_LINE, "decode", "output o_phy_reset_n differs"),
+    ("a listed word whose reset value also stands at the next word",
+     NEW_WORD + (("A_PROBE[10:0]: csr_default", "11'h124, A_PROBE[10:0]: csr_default"),),
+     WORD_LINE, "reset-values", "s_axi_rdata of 0x124 differs"),
+    ("a listed word that differs only before the first answer",
+     (("  assign s_axi_rdata   = r_data;", "  assign s_axi_rdata   = r_data ^ {31'd0, !aresetn};"),),
+     "0x000 a planted difference\n", "reset-values", "s_axi_rdata before the first answer differs"),
+    ("a word and an output that do not differ, beside one that does", ((PHY, PHY.replace("phy_rst", "!phy_rst")),),
+     "0x00C none\no_eth_guard none\no_phy_reset_n a planted difference\n",
+     "intended-differences", "never different: 0x00C o_eth_guard\n"),
+]
+#: (name, edits of the frozen block, the list, the words of the generator's refusal)
+REFUSED = [
+    ("a new port that is not listed", NEW_PORT, "", "o_probe is new and not in the list"),
+    ("the same as the second name of a line", (NEW_PORT[0], (O_PHY, O_PHY + " o_probe,")), "", "o_probe is new"),
+    ("a port that the block does not have", (), PORT_LINE, "o_probe is listed, but is no new port"),
+    ("an input that both blocks have", (), "i_link_up a reason\n", "i_link_up is listed, but is no new port"),
+    ("the read data", (), "s_axi_rdata a reason\n", "s_axi_rdata belongs to the bus"),
+    ("an address by its name", (), "A_SCRATCH a reason\n", "A_SCRATCH is listed, but is no new port"),
+    ("an address inside a word", (), "0x00D a reason\n", "0x00D is not the address of a word"),
+    ("an address with a digit too many", (), "0x00121 a reason\n", "0x00121 is not an address like 0x120"),
+    ("an entry without a reason", (), "0x00C\n", "0x00C is listed without a reason"),
+    ("an entry that stands there twice", (), "0x00C one\n0x00c two\n", "0x00C is listed twice"),
+    ("a port of another width", ((O_PHY, O_PHY.replace("wire      ", "wire [1:0]")),), "", "direction or width"),
+]
+
+
+def make_leg(rtl_path: Path, mdir: Path, leg: str, *more: str) -> subprocess.CompletedProcess[str]:
+    """Run one target of a lockstep leg against `rtl_path` through the suite's own recipe."""
+    return subprocess.run(
+        ["make", "-s", "-C", str(HERE), leg, f"LOCK_SRC={rtl_path}", f"{leg[:5].upper()}_MDIR={mdir}", *more],
         capture_output=True, text=True, check=False)
+
+
+def build(rtl_path: Path, mdir: Path, leg: str = "lock1", *more: str) -> Path | None:
+    """The executable of a leg, or None when the recipe failed or left none."""
+    out = make_leg(rtl_path, mdir, leg, *more)
     exe = mdir / EXE_NAME
     if out.returncode != 0 or not exe.is_file():
         sys.stdout.write(out.stdout[-2000:])
@@ -161,6 +215,32 @@ def run_mutant(src: str, mutation: tuple[str, str, str, str, str], work: Path,
     return False
 
 
+def list_case(case: tuple, place: Path) -> bool:
+    """Edit a copy of the frozen block and judge it with the list of the case; True when it answers as the case says."""
+    name, edits, listing, *breaks, words = case
+    text = FROZEN.read_text().replace("module milan_csr_ref #(", "module milan_csr #(")
+    for old, new in edits:
+        if text.count(old) != 1:
+            raise SystemExit(f"[FAIL] {old!r} appears {text.count(old)} time(s) in {FROZEN.name}, expected 1")
+        text = text.replace(old, new)
+    place.mkdir()
+    rtl = place / "milan_csr.sv"
+    rtl.write_text(text)
+    (place / "list.txt").write_text(listing)
+    if breaks:
+        exe = build(rtl, place / "obj", "lock1", f"LOCK_LIST={place / 'list.txt'}")
+        rc, out = run_harness(exe) if exe else (1, "")
+        answer, wanted = verdict(rc, out, breaks[0]), "caught" if breaks[0] else "pass"
+    else:
+        run = make_leg(rtl, place / "obj", "lock1-top", f"LOCK_LIST={place / 'list.txt'}")
+        out, answer, wanted = run.stderr, "refused" if run.returncode else "accepted", "refused"
+    right = answer == wanted and words in out
+    print(f"[{'PASS' if right else 'FAIL'}] list: {name}: {answer}")
+    if not right:
+        print(f"    wanted {wanted} with {words!r}, got: {out[-600:]}")
+    return right
+
+
 def main() -> int:
     """Run the positive control and every mutant; 1 if any mutant survived."""
     def on_sigterm(*_: object) -> None:
@@ -171,7 +251,7 @@ def main() -> int:
     src = CSR_RTL.read_text()
     passes = 0
     fails = 0
-    with tempfile.TemporaryDirectory(prefix="csr-lock-mutants-") as td:
+    with mutant_stage.directory("csr-lock-mutants-") as td:
         work = Path(td)
         exe = CLEAN_MDIR / EXE_NAME
         if not is_fresh(exe):
@@ -191,6 +271,10 @@ def main() -> int:
                 passes += 1
             else:
                 fails += 1
+        for n, case in enumerate(REFUSED + LISTED):
+            right = list_case(case, work / f"list{n}")
+            passes += right
+            fails += not right
     print(f"\n{passes + fails} checks: {passes} PASS, {fails} FAIL")
     return 1 if fails else 0
 

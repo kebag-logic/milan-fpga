@@ -323,7 +323,7 @@ def clock_checks() -> list[Check]:
     relabelled = refusal(dict(graded_record(CPU_HZ, SYS_HZ), cpu_hz=OTHER_CPU_HZ))
     out.append(("a record whose CPU clock is not the one its figures were converted at is refused",
                 'is not 40,000 CPU cycles at 62,500,000 Hz' in relabelled and "T_svc verdict" not in relabelled
-                and 'T_svc of 500,000 cycles' in relabelled, relabelled))
+                and f'T_svc of {LIMIT:,} cycles' in relabelled, relabelled))
     wrong = RUN.against_build(rec, {'a': dict(cpu_hz=CPU_HZ, sys_hz=SYS_HZ), 'b': specs['b']})
     out.append(("a record whose clocks are not its builds' is refused, naming the build", len(wrong) == 1 and
                 wrong[0].startswith('a: the build records CPU 50000000 Hz'), str(wrong)))
@@ -371,13 +371,10 @@ ORDER = ['acmp_restore_binding', 'acmp_restore_binding', 'aecp_value_restore', '
 
 def order_checks() -> list[Check]:
     """The apply order the container needs, and every departure from it caught."""
-    sys.path.insert(0, str(cases.ROOT / 'scripts'))
-    from nvm_klj2 import id_blocks
-    base = next(b for g, b, _ in id_blocks(0x20) if g == 'BINDING')
-    want = tg.expected_applies(RECORDS, {}, base)
+    want = tg.expected_applies(RECORDS, {})
     out = [('the bindings first, then the D3 records in ascending id, settle before the first name', want == ORDER,
             str(want)),
-           ('a container with no name settles last', tg.expected_applies({('FMT_IN', 0): b'f'}, {}, base) ==
+           ('a container with no name settles last', tg.expected_applies({('FMT_IN', 0): b'f'}, {}) ==
             ['aecp_value_restore', 'aecp_restore_settle'], '')]
     plants = {'the settle after the names': [*ORDER[:6], *ORDER[7:], ORDER[6]],
               'a binding after the D3 walk': [*ORDER[1:], ORDER[0]],
@@ -423,13 +420,13 @@ def journal_checks() -> list[Check]:
     torn newer slot refused beside it, the wrong major version refused."""
     sys.path.insert(0, str(cases.ROOT / 'scripts'))
     from nvm_contract import VD_OK, VD_VER
-    from nvm_klj2 import frame_record, rid_of_key
+    from nvm_klj3 import SLOT, frame_record3, rid_of_key3
     with tempfile.TemporaryDirectory() as tmp:
         bench, records, length = cases.shape_bench('endstation_ax7101_1x1_tdm8', Path(tmp))
     pages = -(-length // cases.PAGE)
-    rid = rid_of_key(('NAME', 0), bench.donor.base)
-    container = bench.assemble({**bench.frames, rid: frame_record(rid, cases.SAVED_NAME, bench.donor.layout)}, 1)
-    slot = 0x1_0000
+    rid = rid_of_key3(('NAME', 0))
+    container = bench.assemble({**bench.frames, rid: frame_record3(rid, cases.SAVED_NAME)}, 1)
+    slot = SLOT
     journals = cases.journals(container.ljust(2 * slot, b'\xff'), bench, slot)
     verdicts = {name: [bench.decode(j[s:s + slot][:struct.unpack_from('<I', j, s + 16)[0]])[0]
                        if j[s:s + 4] != b'\xff' * 4 else 'blank' for s in (0, slot)] for name, j in journals.items()}
@@ -537,10 +534,51 @@ def d5_checks() -> list[Check]:
              f'{at} {refused!r}')]
 
 
+def window_checks() -> list[Check]:
+    """The commit's erase after its changes (tg.windowed): at the end of the binding records' 100 ms window, after the
+    capture and the seal, it passes; at the other records' 1,000 ms, at once, before the changes or never, it fails."""
+    ms = SYS_HZ // 1000
+    erased = lambda at: None if at is None else f'FLASHOP {int((500 + at) * ms)} 216 e40000 0\n'
+    found = {at: tg.windowed(tg.observe(f'MARK {500 * ms} committing\n{erased(at) or ""}RESULT: PASS\n', SYS_HZ,
+                                        CPU_HZ)) for at in (128.4, 1030.0, 5.0, -20.0, None)}
+    return [("the commit's erase at its binding records' window passes; at the other records' 1,000 ms, at once, "
+             'before its changes or never it fails', not found[128.4] and all(found[k] for k in found if k != 128.4),
+             str(found))]
+
+
+class _Codec:
+    """The reference codec's decode, as committed() calls it: a verdict and the records, given."""
+
+    def __init__(self, verdict: int, applied: dict) -> None:
+        self.verdict, self.applied = verdict, applied
+
+    def decode(self, blob: bytes) -> tuple[int, dict]:
+        """The given verdict and records, whatever the blob."""
+        return self.verdict, self.applied
+
+
+def commit_checks() -> list[Check]:
+    """The commit (tg.committed): one erase and the container's pages, a journal that decodes with the saved name and
+    sink 0's binding; another count of writes, a journal that does not decode, or one without either value fails."""
+    journal = bytearray(64)
+    struct.pack_into('<I', journal, 16, 64)
+    ctx = tg.Context(CPU_HZ, 2, 2, b'', bytes(journal), {}, ORDER)
+    talker = tg.scenario.TALKER_A.to_bytes(8, 'big')
+    held = {('NAME', 0): cases.SAVED_NAME, ('BINDING', 0): b'\x03\x00\x00\x01' + talker}
+    obs = lambda erases: tg.observe(f'FLASH erases={erases} programs=2 bytes=512\nRESULT: PASS\n', SYS_HZ, CPU_HZ)
+    found = dict(good=tg.committed(obs(1), ctx, _Codec(0, held)), twice=tg.committed(obs(2), ctx, _Codec(0, held)),
+                 undecoded=tg.committed(obs(1), ctx, _Codec(3, held)),
+                 unnamed=tg.committed(obs(1), ctx, _Codec(0, {('BINDING', 0): held[('BINDING', 0)]})),
+                 unbound=tg.committed(obs(1), ctx, _Codec(0, {('NAME', 0): cases.SAVED_NAME})))
+    return [("the commit is one erase and its pages, its journal decoding with the saved name and sink 0's binding",
+             not found['good'] and all(found[k] for k in found if k != 'good'), str(found))]
+
+
 def checks() -> list[Check]:
     """Every check."""
     return [*capture_checks(), *t_svc_checks(), *report_checks(), *clock_checks(), *reused_checks(), *order_checks(),
-            *answer_checks(), *journal_checks(), *plant_checks(), *control_checks(), *d5_checks()]
+            *answer_checks(), *journal_checks(), *plant_checks(), *control_checks(), *d5_checks(), *window_checks(),
+            *commit_checks()]
 
 
 @contextlib.contextmanager
@@ -648,7 +686,7 @@ MUTANTS: tuple[tuple[str, object, str, object, str], ...] = (
     ('capture: the current writer\'s 24.5 ms bound imposed on F1', tg, 'capture', _bound_reimposed,
      'a capture of twice 24.5 ms of CPU time, every step within T_svc, is no finding'),
     ('order: settle last whatever the names', tg, 'expected_applies',
-     lambda applied, expect, base: [*[c for c in ORDER if c != 'aecp_restore_settle'], 'aecp_restore_settle'],
+     lambda applied, expect: [*[c for c in ORDER if c != 'aecp_restore_settle'], 'aecp_restore_settle'],
      'the bindings first, then the D3 records in ascending id, settle before the first name'),
     ('order: only the first entry compared', tg, 'apply_order',
      lambda obs, want: ([], [] if not want else ['apply order'] if
@@ -685,6 +723,17 @@ MUTANTS: tuple[tuple[str, object, str, object, str], ...] = (
      'refuse removes a pair already written and leaves its refusal alone'),
     ('reuse: the refused record written as results.json', RUN, 'refuse', _refusal_as_results,
      'a success, then results misconverted in the same directory: the refusal alone, no table or results left'),
+    ("window: the commit's erase not timed", tg, 'windowed', lambda obs: [],
+     "the commit's erase at its binding records' window passes; at the other records' 1,000 ms, at once, before its "
+     'changes or never it fails'),
+    ("window: the other records' 1,000 ms window passes", tg, 'window_bounds', lambda: (50.0, 1100.0),
+     "the commit's erase at its binding records' window passes; at the other records' 1,000 ms, at once, before its "
+     'changes or never it fails'),
+    ('window: an erase at once passes', tg, 'window_bounds', lambda: (0.0, 500.0),
+     "the commit's erase at its binding records' window passes; at the other records' 1,000 ms, at once, before its "
+     'changes or never it fails'),
+    ('commit: its writes not counted', tg, 'committed', lambda obs, ctx, bench: [],
+     "the commit is one erase and its pages, its journal decoding with the saved name and sink 0's binding"),
     ('the current flash writer: its 24.5 ms check removed from its grader', SELF, 'shipping_source',
      _shipping_check_removed,
      "the current flash writer's capture is held to 24.5 ms: exactly 24.5 ms passes, one system tick more is "

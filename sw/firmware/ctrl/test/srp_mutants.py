@@ -1,12 +1,28 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""One named observable must reject each planted SRP defect; compile errors do not count."""
+"""One named observable must reject each planted SRP defect; only Build.refused rows can claim a compiler diagnostic."""
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
-from ctrl_build import CTRL, Tree, Refusal, Outcome
+from ctrl_build import CTRL, ROOT, Tree, Refusal, Outcome
 import fw_gtest
-from srp_arms import arm_srp
+from srp_arms import DEFAULT_ENTITY, Firmware, arm_srp
+import srp_deliver_mutants
 import srp_pub_mutants
+import srp_reopen_mutants
+import srp_compare_mutants
+import srp_retry_mutants
+import srp_transmit_mutants
+import srp_talker_mutants
+import srp_listener_mutants
+import srp_kind_mutants
+import srp_reclaim_mutants
+import srp_drain_mutants
+import srp_lane_mutants
+import srp_early_mutants
+import srp_kept_mutants
+import srp_link_mutants
+import srp_info_mutants
+import srp_snapshot_mutants
 def caught(test: str, needle: str, outcome: Outcome) -> bool:
     """Match the named FT failure and its complete GoogleTest diagnostic.
 
@@ -38,15 +54,18 @@ class Defect:
     suite: str = "srp_mbx.cpp"
     debug: bool = False
     also: tuple[tuple[str, str], ...] = ()   # further (old, new) edits of the same file, each at one site
+    entity: str = ""   # the config the two-interface campaign plants it at (default the 1x1 entity)
+    passing_test: str = ""   # an independent observable this plant must preserve in the same suite
+    kept: int | None = None   # a platform's kept-Talker figure the arm states (srp_arms.arm_srp), None the shape's
 
+#: The delivery's accumulator of what stays owed, the line three defects plant at (ctrl_app_srp.c, deliver).
+PENDING = 'pending = r->pending || (delivered(r) && s->withdrawn) || pending;'
 DEFECTS = (
-    Defect('four-way-f3b-listener-not-forwarded',
-           'AcmpMailbox.F3bListenerRegistrationControlsItsOwnGate',
+    Defect('four-way-f3b-listener-not-forwarded', 'AcmpMailbox.F3bListenerRegistrationControlsItsOwnGate',
            'app->srp->ifs[interface].listener_present[source]', 'false',
            'registered Listener controls only its source interface gate',
            path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
-    Defect('f3b-listener-wrong-interface',
-           'AcmpMailbox.F3bListenerRegistrationControlsItsOwnGate',
+    Defect('f3b-listener-wrong-interface', 'AcmpMailbox.F3bListenerRegistrationControlsItsOwnGate',
            'app->srp->ifs[interface].listener_present[source]',
            'app->srp->ifs[(interface + 1u) % MBX_N_IF].listener_present[source]',
            'registered Listener controls only its source interface gate',
@@ -56,9 +75,11 @@ DEFECTS = (
            'i->listener_present[n] = true;', 'i->listener_present[n] = v[8] == 2u || v[8] == 3u;',
            'registered Listener controls only its source interface gate',
            suite='test_acmp_mbx.cpp'),
+    # #930: a withdrawal's presence is copied where lwSRP reports its Registrar change, no longer by the walk.
     Defect('four-way-f3b-withdrawal-stale',
            'AcmpMailbox.F3bListenerRegistrationControlsItsOwnGate',
-           'memset(i->listener_present,0,sizeof(i->listener_present));', '',
+           'i->listener_present[n] = t->reg_to != MRP_REG_STATE_MT;',
+           'i->listener_present[n] = i->listener_present[n] || t->reg_to != MRP_REG_STATE_MT;',
            'registered Listener controls only its source interface gate',
            suite='test_acmp_mbx.cpp'),
     Defect(
@@ -74,18 +95,20 @@ DEFECTS = (
     Defect(
         name='short-leave',
         test='LeaveAfterLeaveAllStopsAtOriginalFiveSecondDeadline',
-        old='i->msrp,0,20,500,1000',
-        new='i->msrp,0,20,400,1000',
+        old='i->msrp,0,SRP_JOIN_CS,500,SRP_LEAVEALL_CS',
+        new='i->msrp,0,SRP_JOIN_CS,400,SRP_LEAVEALL_CS',
         needle='Unexpected mock function call',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
         debug=False,
     ),
+    # #930: a Listener's declaration is copied by its indication (listener), no longer by the registrar walk.
     Defect(
         name='asking-is-ready',
         test='RegisteredListenerSubtypeChangeRevokesPermission',
-        old='v[8] == 2 || v[8] == 3',
-        new='v[8] == 1 || v[8] == 2 || v[8] == 3',
+        old='i->registered[n] = declaration == MSRP_LISTENER_DECL_READY ||',
+        new=('i->registered[n] = declaration == MSRP_LISTENER_DECL_ASKING_FAILED || '
+             'declaration == MSRP_LISTENER_DECL_READY ||'),
         needle='adapter.ifs[0].active[0]',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
@@ -104,8 +127,9 @@ DEFECTS = (
     Defect(
         name='failed-listener-ready',
         test='SinkPortUsesMatchingRegisteredTalkerAndRetainsLeaveTimer',
-        old='sink->desired = 1;',
-        new='sink->desired = 2;',
+        # the walk's registered Failed, which listener_kind maps since #925
+        old='return (kinds & 1u) != 0u ? 1u : kinds;',
+        new='return (kinds & 1u) != 0u ? 2u : kinds;',
         needle='declared',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
@@ -134,8 +158,8 @@ DEFECTS = (
     Defect(
         name='rx-overtakes-expiry',
         test='ExpiryBacklogPrecedesSamePassReceive',
-        old='m->loop->ticks_owed == 0 &&',
-        new='true &&',
+        old='return m->owed_len == 0 && m->loop->ticks_owed == 0 && !m->declared_alone;',
+        new='return m->owed_len == 0 && !m->declared_alone;',
         needle='adapter.stops',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
@@ -204,18 +228,19 @@ DEFECTS = (
     Defect(
         name='reset-skips-recreate',
         test='RecreateAllocationFailureIsCountedAndRetried',
-        old='if (!i->msrp) {\n            // A failed recreate',
-        new='if (!i->msrp) {\n            continue; // A failed recreate',
+        old='            // A failed recreate',
+        new='            continue; // A failed recreate',
         needle='adapter.ifs[0].msrp',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
         debug=False,
     ),
+    # #930: as asking-is-ready, at the Listener's indication.
     Defect(
         name='readyfailed-ignored',
         test='ReadyFailedAndUninterestingStreamsAreSeparated',
-        old='v[8] == 2 || v[8] == 3',
-        new='v[8] == 2',
+        old='                               declaration == MSRP_LISTENER_DECL_READY_FAILED;',
+        new='                               false;',
         needle='Actual function call count',
         path='srp/srp_mbx.c',
         suite='srp_mbx.cpp',
@@ -244,7 +269,7 @@ DEFECTS = (
     Defect(
         name='sink-da-ignored',
         test='WireMismatchesCannotAdmitBoundSinkAndLeaveExpiresIt',
-        old='memcmp(sink->dest_mac,v->dest_mac,6) == 0 &&',
+        old='same(sink->dest_mac,v->dest_mac,6) &&',
         new='true &&',
         needle='declared',
         path='srp/srp_mbx.c',
@@ -301,6 +326,18 @@ DEFECTS = (
         suite='srp_mbx.cpp',
         debug=False,
     ),
+    # #929: the startup and dispatch tests at the 8x8 entity. The first two plants touch only sources past the 1x1
+    # entity's two, so only its nine can catch them; the third is duplicate-tick-owner where the test reaches its
+    # second attachment only with a pool sized to the shape
+    Defect('startup-8x8-sources-past-two-undeclared', 'StartupDeclaresTalkersDomainAndVlan',
+           'const bool valid = (i->gate & bit) != 0u;', 'const bool valid = (i->gate & bit) != 0u && n < 2u;',
+           "each source's three Talker declarations and no other", entity='endstation_ax7101_8x8'),
+    Defect('startup-8x8-failure-code-past-two', 'StartupDeclaresTalkersDomainAndVlan',
+           'value.failure_info[8] = i->sources[n].allocated ? 1 : 2;',
+           'value.failure_info[8] = i->sources[n].allocated || n >= 2u ? 1 : 2;',
+           "source 2's failure code", entity='endstation_ax7101_8x8'),
+    Defect('duplicate-tick-owner-8x8', 'OneLoopOwnsTheGlobalCentisecondDispatch',
+           '!m->loop && !timer_owner &&', '!m->loop &&', 'srp_mbx_attach', entity='endstation_ax7101_8x8'),
     Defect(
         name='binding-debug-guard',
         test='SynchronousBindingFromOutputAsserts',
@@ -392,8 +429,8 @@ DEFECTS = (
     Defect(
         name='latency-leave-origin',
         test='SrpLatency.OriginalLeaveDeadlineSurvivesCoalescedBacklog',
-        old='i->msrp,0,20,500,1000',
-        new='i->msrp,0,20,400,1000',
+        old='i->msrp,0,SRP_JOIN_CS,500,SRP_LEAVEALL_CS',
+        new='i->msrp,0,SRP_JOIN_CS,400,SRP_LEAVEALL_CS',
         needle='Unexpected mock function call',
         suite='srp_latency.cpp',
     ),
@@ -417,7 +454,7 @@ DEFECTS = (
     Defect(
         name='walk-match-da-ignored',
         test='SrpWalk.StreamMatcherNearMissSwapAndImmediateWithdrawal',
-        old='memcmp(sink->dest_mac,v->dest_mac,6) == 0 &&',
+        old='same(sink->dest_mac,v->dest_mac,6) &&',
         new='true &&',
         needle='declared',
         suite='srp_walk.cpp',
@@ -425,8 +462,8 @@ DEFECTS = (
     Defect(
         name='walk-leave-shortened',
         test='SrpWalk.RunBLeaveAllLanesPreserveTheRedeclaredListener',
-        old='i->msrp,0,20,500,1000',
-        new='i->msrp,0,20,400,1000',
+        old='i->msrp,0,SRP_JOIN_CS,500,SRP_LEAVEALL_CS',
+        new='i->msrp,0,SRP_JOIN_CS,400,SRP_LEAVEALL_CS',
         needle='Unexpected mock function call',
         suite='srp_walk.cpp',
     ),
@@ -449,8 +486,10 @@ DEFECTS = (
     Defect(
         name='shape-last-output-missing',
         test='EveryGeneratedOutputIsDeclaredAndEverySinkFits',
-        old='unsigned n = 0; n < CTRL_SRP_SOURCES; ++n) {\n        struct msrp_talker_failed',
-        new='unsigned n = 0; n + 1 < CTRL_SRP_SOURCES; ++n) {\n        struct msrp_talker_failed',
+        old='unsigned n = 0; n < CTRL_SRP_SOURCES; ++n) {\n        const uint32_t bit = 1u << n;\n'
+            '        // admitted[n] is the declared type',
+        new='unsigned n = 0; n + 1 < CTRL_SRP_SOURCES; ++n) {\n        const uint32_t bit = 1u << n;\n'
+            '        // admitted[n] is the declared type',
         needle='outputs',
         suite='srp_shape.cpp',
     ),
@@ -476,9 +515,6 @@ DEFECTS = (
            '    struct srp_mbx *m = ctx;\n    if (false)',
            'adapter.reentries'),
 
-    Defect('failed-interface-starves-peer','RecreateAllocationFailureIsCountedAndRetried',
-           'if (!i->msrp) {\n            m->cursor = (slot + 1u) % (2u * MBX_N_IF);',
-           'if (!i->msrp) {','other_sent'),
     Defect('backlogged-old-prefix-accepted','OldReceiveBacklogCannotRegisterAcrossLinkRestart',
            'i->discard_prefix && mbx_rx_before(MBX_CH_SRP,i->rx_mark)',
            'false','mock function call'),
@@ -552,8 +588,8 @@ DEFECTS = (
            'if (result == -SHLAN_ERROR_NO_MEMORY) { ++m->malformed;', 'adapter.malformed',
            suite='srp_rx_retry.cpp'),
     Defect('receive-overtakes-retained','SrpRetry.LaterRecordsCannotOvertakeRetainedInterface',
-           'return m->pending_rx.len == 0 && rx_order_ready(m);',
-           'return rx_order_ready(m);', 'loop.stats.rx_records', suite='srp_rx_retry.cpp'),
+           'return m->pending_rx.len == 0 && rx_order_ready(m) &&',
+           'return rx_order_ready(m) &&', 'loop.stats.rx_records', suite='srp_rx_retry.cpp'),
     Defect('reset-keeps-retained-receive','SrpRetry.LinkResetCancelsRetainedPayloadAndFencesLaterOldRecords',
            'm->pending_rx.len && m->pending_rx.interface == i->index', 'false',
            'adapter.received', suite='srp_rx_retry.cpp'),
@@ -603,9 +639,9 @@ DEFECTS = (
 
     Defect('receive-retention-unbounded','SrpRetry.OversizedValidRecordExpiresOnceAndReleasesOtherInterfaceAndBinding',
            '>= SRP_RX_RETRY_MS', '>= UINT32_MAX', 'adapter.pending_rx.len', suite='srp_rx_retry.cpp'),
-    Defect('receive-retention-short','SrpRetry.OversizedValidRecordExpiresOnceAndReleasesOtherInterfaceAndBinding',
+    Defect('receive-retention-short','SrpRetry.NothingChangedStillExpiresAtTheDeadline',
            '#define SRP_RX_RETRY_MS 1000u', '#define SRP_RX_RETRY_MS 999u',
-           'adapter.rx_discarded', suite='srp_rx_retry.cpp'),
+           'not a millisecond before', suite='srp_rx_retry.cpp'),
     Defect('receive-retention-late','SrpRetry.OversizedValidRecordExpiresOnceAndReleasesOtherInterfaceAndBinding',
            '>= SRP_RX_RETRY_MS', '> SRP_RX_RETRY_MS', 'adapter.rx_discarded', suite='srp_rx_retry.cpp'),
     Defect('receive-discard-uncounted','SrpRetry.OversizedValidRecordExpiresOnceAndReleasesOtherInterfaceAndBinding',
@@ -677,7 +713,7 @@ DEFECTS = (
            'r->pending = true;', 'r->pending = true; (void)deliver(app);',
            'callback only queues the binding', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-poll-adds-access','SrpBinding.BindIsDeferredAndKeepsEverySinkAndInterface',
-           'bool pending = false;', 'bool pending = false; (void)mbx_irq_status();',
+           'bool pending = noticed;', 'bool pending = noticed; (void)mbx_irq_status();',
            'binding poll makes no mailbox access', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-interface-lost','SrpBinding.BindIsDeferredAndKeepsEverySinkAndInterface',
            'app->srp,interface,sink,r->bound',
@@ -687,10 +723,10 @@ DEFECTS = (
            'app->srp,interface,sink,r->bound', 'app->srp,interface,0u,r->bound',
            'binding delivered', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-refusal-dropped','SrpBinding.RefusedReceiveRetriesAfterRecoveryOrExpiry',
-           'pending = r->pending || pending;', 'r->pending = false; pending = r->pending || pending;',
+           PENDING, 'r->pending = false; ' + PENDING,
            'binding delivered', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-owed-retry-dropped','SrpBinding.OwedTransmissionRetriesAfterCommit',
-           'pending = r->pending || pending;', 'r->pending = false; pending = r->pending || pending;',
+           PENDING, 'r->pending = false; ' + PENDING,
            'binding delivered', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-unbind-lost','SrpBinding.UnbindCancelsPendingAndWithdrawsAcceptedBinding',
            'r->bound = stream != NULL;', 'if (!stream) { return; }\n    r->bound = true;',
@@ -711,18 +747,18 @@ DEFECTS = (
            'app->acmp.acmp.env == &app->acmp_delivery ||', '',
            'recompose before replacing the attached adapter', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('srp-bound-event','EventReceiveAndTransmitPollFitTheirMeasuredBounds',
-           'SRP_MBX_EVENT_MAX (1u + SRP_MBX_PUB_RESET)', 'SRP_MBX_EVENT_MAX (0u + SRP_MBX_PUB_RESET)',
+           'SRP_MBX_EVENT_MAX (1u + SRP_MBX_PUB_WITHDRAW)', 'SRP_MBX_EVENT_MAX (0u + SRP_MBX_PUB_WITHDRAW)',
            'SRP event bound',
            path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-bound-receive','EventReceiveAndTransmitPollFitTheirMeasuredBounds',
-           'SRP_MBX_RX_MAX 2u', 'SRP_MBX_RX_MAX 1u', 'SRP refused receive bound',
+           'SRP_MBX_RX_MAX 1u', 'SRP_MBX_RX_MAX 0u', 'SRP refused receive bound',
            path='srp/srp_bounds.h', suite='srp_app.cpp'),
-    Defect('srp-bound-poll-transmit','EventReceiveAndTransmitPollFitTheirMeasuredBounds',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 0u * SRP_MBX_TX_MAX))', 'SRP transmitting poll bound',
-           path='srp/srp_bounds.h', suite='srp_app.cpp'),
+    Defect('srp-bound-poll-transmit','PassFundsEveryEventRecordAndBothMaximumReceives',
+           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)',
+           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX) + 0u * SRP_MBX_TX_MAX)',
+           'pass funds the independently measured poll envelope', path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-bound-poll','EventReceiveAndTransmitPollFitTheirMeasuredBounds',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))', '0u',
+           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)', '0u',
            'SRP retained receive poll bound',
            path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-bound-tx-record','EventReceiveAndTransmitPollFitTheirMeasuredBounds',
@@ -745,8 +781,8 @@ DEFECTS = (
            'acmp_tk_registered(&app->acmp.acmp,sink,false)',
            'Failed flag reaches ACMP', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('feedback-withdrawal-missing','SrpBinding.FailedRegistrationReachesAcmpAndWithdrawalReprobes',
-           'if (s->withdrawn)',
-           'if (false)',
+           'if (s->withdrawn && lose)',
+           'if (false && lose)',
            'withdrawal reaches ACMP', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('feedback-sink-crossed','SrpBinding.RegistrationKeepsSinkAndInterfaceIdentity',
            'uint8_t registered = s->feedback_kind;',
@@ -761,8 +797,8 @@ DEFECTS = (
            'if ((void)state, registered)',
            'unchanged registration is delivered once', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-park-keeps-old','SrpBinding.ParkedReplacementRetiresThePreviouslyAcceptedBinding',
-           'r->pending = app->srp->ifs[interface].sinks[sink].bound &&',
-           'r->pending = false &&',
+           'r->pending = s->bound && (sink != bind',
+           'r->pending = false && (sink != bind',
            'parking retires the old accepted binding', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('binding-invalid-retries','SrpBinding.PermanentRefusalParksAndDoesNotBlockAnotherSink',
            'if (r->parked)',
@@ -777,17 +813,21 @@ DEFECTS = (
            'r->parked = r->parked || (r->bound && (r->stream.vlan_id == 0 || r->stream.vlan_id >= 4095));',
            'replacement clears parking', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('srp-term-fixed','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
-           '(MBX_N_IF * (0u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
+           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)',
+           '(MBX_N_IF * (0u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)',
            'poll fixed term is funded independently', path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-term-transmit-count','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 1u * SRP_MBX_TX_MAX))',
-           'poll transmit count is funded independently', path='srp/srp_bounds.h', suite='srp_app.cpp'),
+           '#define SRP_MBX_TRANSMIT_FRAMES 2u', '#define SRP_MBX_TRANSMIT_FRAMES 3u',
+           "both of an interface's MRPDUs a call", path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-term-interface-count','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
-           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
-           '((MBX_N_IF - 1u) * (4u + SRP_MBX_PUB_POLL_MAX + 2u * SRP_MBX_TX_MAX))',
+           '(MBX_N_IF * (4u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)',
+           '((MBX_N_IF - 1u) * (4u + SRP_MBX_PUB_POLL_MAX) + SRP_MBX_POLL_FRAMES * SRP_MBX_TX_MAX)',
            'poll fixed term is funded independently', path='srp/srp_bounds.h', suite='srp_app.cpp'),
+    # #665: one MRPDU a call of THE TRANSMIT's, the next participant's on the next (srp_bounds.h, SRP_MBX_POLL_FRAMES).
+    Defect('srp-term-poll-frames-uncapped','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
+           'slot < 2u * n + 2u && !m->owed_len;',
+           'slot < 2u * n + 1u && !m->owed_len;',
+           "both of an interface's MRPDUs a call", suite='srp_app.cpp'),
     Defect('srp-term-send-cost','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
            'SRP_MBX_TX_MAX (2u +',
            'SRP_MBX_TX_MAX (1u +',
@@ -805,14 +845,14 @@ DEFECTS = (
            'SRP_MBX_RX_MAX) + SRP_MBX_POLL_MAX / 2u)',
            'pass funds the independently measured poll envelope', path='srp/srp_bounds.h', suite='srp_app.cpp'),
     Defect('srp-poll-extra-read','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
-           '        bool link = mbx_link_up(n);\n',
-           '        bool link = mbx_link_up(n);\n        (void)mbx_irq_status();\n',
+           '        links[n] = carried_up(m, &m->ifs[n], mbx_link_up(n));\n',
+           '        links[n] = carried_up(m, &m->ifs[n], mbx_link_up(n));\n        (void)mbx_irq_status();\n',
            'one link read per interface', path='srp/srp_mbx.c', suite='srp_app.cpp'),
     Defect('srp-send-extra-read','Srp.PollTermsAreMeasuredSeparatelyThroughRealCallbacks',
            '    if (mbx_tx_send(MBX_CH_SRP,m->owed_if,m->owed_frame,m->owed_len) != MBX_STATUS_OK) {',
            '    (void)mbx_irq_status();\n'
            '    if (mbx_tx_send(MBX_CH_SRP,m->owed_if,m->owed_frame,m->owed_len) != MBX_STATUS_OK) {',
-           'real send callback has only the TX record accesses', path='srp/srp_mbx.c', suite='srp_app.cpp'),
+           "real send callback has only the TX record's accesses", path='srp/srp_mbx.c', suite='srp_app.cpp'),
 
     Defect('feedback-kind-failed-lost','SrpFeedback.AdvertiseToFailedUpdatesTheSettledWireView',
            'acmp_tk_kind_changed(&app->acmp.acmp,sink,registered == 1u);',
@@ -856,8 +896,8 @@ DEFECTS = (
            '                s->withdrawn = false;\n            }', '            }',
            'kind preserves settled state', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('feedback-withdrawal-sink-crossed','SrpFeedback.WithdrawalIsIsolatedAndSupersededEvenForAnIdenticalStream',
-           'if (s->withdrawn)',
-           'if (app->srp->ifs[interface].sinks[1u - sink].withdrawn)',
+           'if (s->withdrawn && lose)',
+           'if (app->srp->ifs[interface].sinks[1u - sink].withdrawn && lose)',
            'retained withdrawal reprobes', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('feedback-advertise-copy-lost','SrpFeedback.SinglePduKindReplacementsRemainContinuous',
            'talker_changed(from_ctx(ctx),value,2u,true);', '(void)ctx; (void)value;',
@@ -878,10 +918,10 @@ DEFECTS = (
            'if (!s->withdrawn && s->desired) {', 'if (s->desired) {',
            'retained pre-withdrawal kind', suite='test_acmp_mbx.cpp'),
     Defect('r10-feedback-ignores-pending','SrpFeedback.ReplacementAwaitingDeliveryGetsNoOldRegistration',
-           'if (!r->pending && r->bound) {', 'if (r->bound) {',
+           'return !r->parked && !r->pending && r->bound;', 'return !r->parked && r->bound;',
            'old registration cannot settle replacement', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('r10-transient-refusal-forgotten','SrpFeedback.EarlierSinkTransientRefusalKeepsDeliveryAwake',
-           'pending = r->pending || pending;', 'pending = r->pending;',
+           PENDING, PENDING.replace(' || pending;', ';'),
            'earlier refusal keeps delivery awake', path='app/ctrl_app_srp.c', suite='test_acmp_mbx.cpp'),
     Defect('r10-feedback-allowance-quarter','SrpFeedback.DiscoveredWithdrawalMeasuresTheFundedPath',
            '(ACMP_MAX_SINKS * 7u)', '(ACMP_MAX_SINKS * 1u)',
@@ -890,10 +930,17 @@ DEFECTS = (
            '(ACMP_MAX_SINKS * 7u)', '(8u)',
            'measured feedback per sink allowance', path='app/ctrl_app.h', suite='test_acmp_mbx.cpp'),
 )
-DEFECTS += srp_pub_mutants.defects(Defect)
+for module in (
+        srp_snapshot_mutants, srp_pub_mutants, srp_reopen_mutants, srp_transmit_mutants, srp_retry_mutants,
+        srp_compare_mutants, srp_talker_mutants, srp_listener_mutants, srp_kind_mutants,
+        srp_reclaim_mutants, srp_drain_mutants, srp_lane_mutants, srp_early_mutants, srp_kept_mutants,
+        srp_deliver_mutants, srp_link_mutants, srp_info_mutants
+):
+    DEFECTS += module.defects(Defect)
 
-def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2) -> bool:
-    """Run every mutation in a reusable isolated checkout; true means a failure."""
+def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2, entity: str = "") -> bool:
+    """Run every mutation in a reusable isolated checkout; true means a failure. `entity` plants every defect at that
+    config, at either interface count (#930: 8x8/1if); otherwise the two-interface campaign plants each at its own."""
     build=fw_gtest.Build(jobs=jobs)
     failed=False
     root.mkdir(parents=True,exist_ok=True)
@@ -910,15 +957,24 @@ def campaign(root: Path, lwsrp: Path, jobs: int = 4, interfaces: int = 2) -> boo
         target.write_text(source)
         selected=d.test if "." in d.test else "Srp."+d.test
         try:
+            config=entity or (d.entity if interfaces==2 else "")
+            at={"config": ROOT/"configs"/(config+".yaml")} if config else {}
+            tests = selected + ":" + d.passing_test if d.passing_test else selected
             result=arm_srp(Tree(src,out/"build",out/"reuse",build),lwsrp,interfaces,
-                           debug=d.debug,test=(d.suite, selected))
+                           Firmware(d.debug,d.kept),test=(d.suite, tests),**at)
             ok=caught(selected,d.needle,result)
-            (root/(d.name+".log")).write_text(result.log)
-            print(f"[{'ok' if ok else 'ESCAPED'}] {d.name}: {d.test} / {d.needle}",flush=True)
-            if not ok: print(result.log,flush=True)
+            if d.passing_test:
+                ok = ok and f"[       OK ] {d.passing_test} (" in result.log
+            log = result.log
         except Refusal as error:
-            ok=False
-            print(f"[ESCAPED] {d.name}: {error}",flush=True)
+            log = str(error)
+            ok = (d.test == "Build.refused" and log.startswith(Path(d.path).name + " does not compile:\n")
+                  and any("error:" in line and "static assertion failed" in line and d.needle in line
+                          for line in log.splitlines()))
+        (root/(d.name+".log")).write_text(log)
+        shape = f"{config or DEFAULT_ENTITY.stem}, {interfaces} interface{'s' if interfaces > 1 else ''}"
+        print(f"[{'ok' if ok else 'ESCAPED'}] {d.name} [{shape}]: {d.test} / {d.needle}", flush=True)
+        if not ok: print(log, flush=True)
         failed |= not ok
     shutil.rmtree(root/"work")
     return failed

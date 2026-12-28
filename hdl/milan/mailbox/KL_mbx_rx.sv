@@ -2,74 +2,28 @@
  * SPDX-FileCopyrightText: 2026 Kebag Logic
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_rx.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665 lanes F0, FC and F3)
-//
-//  Description : The ingress filter and the receive ring writer. A frame arrives
-//                one byte per accepted cycle. When its byte 15 arrives (or its
-//                last byte, if it ends at byte 14) its full tuple picks at most
-//                one channel: the destination MAC (wire bytes 0 to 5) against
-//                each match tuple's address, or, for an `own` tuple, against
-//                OWN_MAC of the interface the frame arrived on; the EtherType
-//                (bytes 12 and 13); the AVTP subtype (byte 14) where the tuple
-//                names one; and the message_type (the low nibble of byte 15, 0
-//                when the frame ends at byte 14) where the tuple names some, as
-//                the MAAP DEFEND to own unicast does. Every channel's
-//                accept terms (the identity term: an 8-byte compare against
-//                OWN_EID or zero, a MAAP range captured for the overlap test,
-//                or the eq_bound test, an 8-byte compare against every entry
-//                of the arrival interface's bound-talker table) are evaluated
-//                as the bytes pass, and the frame's words
-//                are written into the picked channel's receive ring
-//                speculatively, past the ring's head. At the last byte the
-//                verdict is taken: a frame for no open channel, or one no
-//                accept term passes, is dropped silently (it is not addressed
-//                to this entity), except that a frame whose EtherType is a
-//                control one (some tuple names it) and which matched no tuple
-//                counts once in FILTER_MISMATCH; one that did not fit
-//                max_frame_bytes or the free ring space counts in RX_DROP; one
-//                the channel's token bucket refuses counts in RATE_DROP. A
-//                passing frame gets its two header words written and only then
-//                is the head advanced past the whole record, so the core never
-//                reads a partial record. The bytes and rules are the
-//                contract's (sw/mailbox/mailbox.yaml, KL_mbx_pkg).
-//
-//                Tagged frames, by construction: an 802.1Q tag puts its TPID
-//                at bytes 12 and 13, which the contract lets no tuple name, so
-//                a tagged frame matches no tuple and is of no control
-//                EtherType: it reaches no channel and no counter.
-//
-//                The decision at byte 15 needs no drain first: bytes 0 to 15
-//                are words 0 to 3, which the four-word queue holds.
-//
-//                The one decision that matters: a speculative word is
-//                written only into space the core has released (the word
-//                index stays below the free space minus the two header
-//                words), so a frame that is later dropped never overwrites
-//                a record the core has not read. A frame that would need
-//                more space than was free while it arrived is dropped, even
-//                if the core frees space before its last byte.
-//
-//                The bound-talker tables live here, in distributed RAM: the
-//                host's BOUND_EID words in a read-back memory, two words per
-//                entry, and each entry's identity again as eight bytes in a
-//                shift register of its own, byte b at tap b. As identity byte
-//                b of a frame arrives, every entry's byte b is compared with
-//                it and the entry's match flag keeps the AND; the verdict
-//                reads the flags. A copier shifts an entry's eight bytes in
-//                from the read-back memory when the host sets BOUND_EN, or
-//                writes a BOUND_EID word while it is set, one byte in each
-//                cycle the host does not hold the read-back memory. An entry
-//                takes part only while its BOUND_EN is set and no copy of it
-//                is owed, from its first compared byte to the verdict, so an
-//                entry rewritten while a frame passes never matches that
-//                frame, and one whose BOUND_EN is cleared first, as the
-//                firmware does, never matches half written. Distributed RAM
-//                keeps its contents through a reset, so a word not written
-//                since the reset reads 0 (the skeleton's read) and is copied
-//                as 0.
-//---------------------------------------------------------------------------//
+/*
+ * KL_mbx_rx: the receive side of the packet mailbox. It takes a frame byte by byte, finds its channel, and writes it
+ * into that channel's receive ring.
+ *
+ * The page hdl/milan/mailbox/doc/KL_mbx_rx.md shows a frame's way through the module. The rules are in
+ * docs/design/MAILBOX_SPLIT.md, "The ingress filter" and "The held frame"; the numbers are in sw/mailbox/mailbox.yaml.
+ *
+ * The words that the code uses:
+ *   tuple      destination, EtherType, subtype and message type. It picks the channel.
+ *   term       a test of one field of the frame, such as "is this my entity_id". One of the channel's terms must pass.
+ *   verdict    what happens to the frame, taken after its last byte.
+ *   head       the ring's first word that is not committed. The core reads up to it.
+ *   held       a stored frame behind the head that waits for the channel's next token (#917). One for each channel.
+ *   owed       an entry of the bound-talker table that the copier has yet to copy. It matches no frame until then.
+ *
+ * Two rules protect the ring:
+ *   - The words of a frame are written before its verdict, but only into space that the core has released. So a frame
+ *     that is dropped later has overwritten nothing that the core still needs.
+ *   - The core is shown a new head only when the whole record, the header included, is in the ring.
+ *
+ * "(#870)" marks a register that is there for timing only.
+ */
 
 `default_nettype none
 
@@ -89,9 +43,9 @@ module KL_mbx_rx
   input  wire  [4:0]                        bnd_entry_i,      //! its entry (bound_talkers is at most 32)
   input  wire  [1:0]                        bnd_reg_i,        //! 0 BOUND_EID_LO, 1 BOUND_EID_HI, 2 BOUND_EN
   input  wire  [31:0]                       bnd_wdata_i,      //! the write data
-  output logic [31:0]                       bnd_eid_o,        //! the BOUND_EID word the host addresses, as stored
+  output logic [31:0]                       bnd_eid_o,        //! the BOUND_EID word read last cycle, as stored
   output logic                              bnd_eid_vld_o,    //! that word was written since the reset (else it reads 0)
-  output logic                              bnd_en_o,         //! the addressed entry's BOUND_EN
+  output logic                              bnd_en_o,         //! the BOUND_EN of the entry read last cycle
   input  wire  [MBX_N_CH_C-1:0]             open_i,           //! FILTER_EN.OPEN, bit c opens channel c
   input  wire  [47:0]                       maap_base_i,      //! MAAP_BASE, first address of this entity's range
   input  wire  [15:0]                       maap_count_i,     //! MAAP_COUNT, addresses in the range (0 = none)
@@ -102,13 +56,13 @@ module KL_mbx_rx
   input  wire                               rx_last_i,        //! the byte is the frame's last (FCS already stripped)
   input  wire  [MBX_IF_W_C-1:0]             rx_if_i,          //! interface the frame arrived on, held for the frame
 
-  output logic                              wr_en_o,          //! write one receive ring word
-  output logic [MBX_CH_W_C-1:0]             wr_ch_o,          //! the ring's channel
-  output logic [MBX_RING_AW_C-1:0]          wr_addr_o,        //! word index inside that ring
-  output logic [31:0]                       wr_data_o,        //! the word
+  output logic                              wr_en_o,          //! write one receive ring word, registered
+  output logic [MBX_CH_W_C-1:0]             wr_ch_o,          //! the ring's channel, registered
+  output logic [MBX_RING_AW_C-1:0]          wr_addr_o,        //! word index inside that ring, registered
+  output logic [31:0]                       wr_data_o,        //! the word, registered
 
   input  wire  [MBX_N_CH_C*16-1:0]          rx_tail_words_i,  //! RX_TAIL per channel, words consumed by the core
-  output logic [MBX_N_CH_C*16-1:0]          rx_head_words_o,  //! RX_HEAD per channel, words committed here
+  output logic [MBX_N_CH_C*16-1:0]          rx_head_words_o,  //! RX_HEAD per channel, words committed and in the ring
   output logic [MBX_N_CH_C*16-1:0]          rx_drop_cnt_o,    //! RX_DROP per channel, saturating
   output logic [MBX_N_CH_C*16-1:0]          rate_drop_cnt_o,  //! RATE_DROP per channel, saturating
   output logic [MBX_N_CH_C*16-1:0]          rx_pass_cnt_o,    //! RX_PASS per channel, modulo 2^16
@@ -126,8 +80,7 @@ module KL_mbx_rx
   localparam int unsigned RD_C = 2 * NE_C;                       //! read-back memory depth: 2 words per entry
   localparam int unsigned RW_C = $clog2(RD_C);                   //! read-back memory address width
 
-  //! The first byte of the eq_bound field: every eq_bound term reads the same
-  //! one (checked below), so one compare per frame serves them all.
+  //! The first byte of the field that the eq_bound terms read. They all read the same one, so one compare is enough.
   function automatic int unsigned bound_offset_f();
     int unsigned off;
     off = 0;
@@ -137,7 +90,6 @@ module KL_mbx_rx
     return off;
   endfunction : bound_offset_f
 
-  //! Every eq_bound term reads the field at BO_C.
   function automatic bit bound_offsets_agree_f();
     bit agree;
     agree = 1'b1;
@@ -150,57 +102,58 @@ module KL_mbx_rx
 
   localparam int unsigned BO_C = bound_offset_f();               //! the eq_bound field's first byte
 
-  // An elaboration contract: the shift registers hold one field per frame,
-  // and an entry is decoded from bnd_entry_i's five bits.
+  // One compare serves one field, and bnd_entry_i has five bits.
   if (!bound_offsets_agree_f() || NB_C > 32) begin : g_bad_bound
     $error("KL_mbx_rx: the eq_bound terms read different fields, or %0d bound-talker entries exceed 32", NB_C);
   end : g_bad_bound
 
-  typedef enum logic [1:0] {RECV_S, FIN_S, HDR0_S, HDR1_S} state_t;
+  typedef enum logic [2:0] {RECV_S, FIN_S, VRD_S, HDR0_S, HDR1_S} state_t;
 
   state_t                  st_r;
-  logic [10:0]             cnt_r;          //! bytes of the frame taken so far (its length at FIN)
-  logic [31:0]             wacc_r;         //! the word being assembled
-  logic [1:0]              lane_r;         //! next byte lane of wacc_r
-  logic [8:0]              widx_r;         //! payload words formed so far
-  logic [47:0]             dst_r;          //! destination MAC, shifted in big-endian
+  logic [10:0]             cnt_r;          //! bytes of the frame taken so far; stays at 2047
+  logic [31:0]             wacc_r;         //! the bytes of the word that is not complete yet
+  logic [1:0]              lane_r;         //! the place of the next byte in it
+  logic [8:0]              widx_r;         //! words of the frame complete so far
+  logic [47:0]             dst_r;          //! destination MAC
   logic [7:0]              b12_r;          //! EtherType high byte
   logic [7:0]              b13_r;          //! EtherType low byte
   logic [7:0]              sub_r;          //! AVTP subtype, wire byte 14
-  logic                    cls_done_r;     //! the channel decision is taken
-  logic                    hit_r;          //! the frame classified into an open channel
-  logic                    mis_r;          //! a control EtherType that matched no tuple
+  logic                    cls_done_r;     //! the channel is known, or that there is none
+  logic                    hit_r;          //! a tuple matched, and its channel is open
+  logic                    mis_r;          //! no tuple matched, but one has this EtherType
   logic [15:0]             mismatch_r;     //! FILTER_MISMATCH
-  logic [MBX_CH_W_C-1:0]   ch_r;           //! that channel
+  logic [MBX_CH_W_C-1:0]   ch_r;           //! the channel of the tuple that matched
   logic [3:0]              msg_r;          //! message_type, the low nibble of wire byte 15
   logic [MBX_IF_W_C-1:0]   if_r;           //! interface of the frame
   logic [31:0]             arrival_ms_r;   //! NOW_MS at the last byte
   logic                    overflow_r;     //! a word did not fit the free ring space
   logic                    oversize_r;     //! a word lay past max_frame_bytes
-  logic [NT_C-1:0]         eqown_r;        //! term field equals OWN_EID so far
-  logic [NT_C-1:0]         eqzero_r;       //! term field is zero so far
-  logic [63:0]             field_r [NT_C]; //! term field bytes, shifted in big-endian
+  logic [NT_C-1:0]         eqown_r;        //! the bytes of the term's field so far equal OWN_EID
+  logic [NT_C-1:0]         eqzero_r;       //! the bytes of the term's field so far are 0
+  logic [63:0]             field_r [NT_C]; //! the term's field, first byte on top
 
+  // The queue holds the frame's words until the channel is known. Four words are bytes 0 to 15, and byte 15 decides.
   logic [31:0]             q_data_r [QD_C];
   logic [8:0]              q_idx_r  [QD_C];
   logic [1:0]              q_rd_r;
   logic [1:0]              q_wr_r;
   logic [2:0]              q_cnt_r;
 
-  logic [15:0]             head_r      [MBX_N_CH_C];
+  logic [15:0]             head_r      [MBX_N_CH_C];   //! words committed: the head the core is given
+  logic [15:0]             wr_head_r   [MBX_N_CH_C];   //! head_r, plus the held record's words while one is held
+  logic                    held_r      [MBX_N_CH_C];   //! a record waits past head_r for the next refill
+  logic [15:0]             head_pub_r  [MBX_N_CH_C];   //! head_r a cycle later: the head the core sees
   logic [15:0]             drop_r      [MBX_N_CH_C];
   logic [15:0]             rate_drop_r [MBX_N_CH_C];
   logic [15:0]             pass_r      [MBX_N_CH_C];
   logic [7:0]              tokens_r    [MBX_N_CH_C];
   logic [15:0]             refill_r    [MBX_N_CH_C];
 
-  // ---- the byte taken this cycle -------------------------------------------
   logic take_w;
   assign rx_ready_o = (st_r == RECV_S) && (q_cnt_r < 3'(QD_C));
   assign take_w     = rx_valid_i && rx_ready_o;
 
-  // ---- the own MAC of the interface the frame arrived on ---------------------
-  // An index this build has no interface for has no own MAC: no `own` tuple holds.
+  // ---- the own MAC of the interface that the frame came from; an index without an interface has none ----
   logic [47:0] own_mac_w;
   logic        own_if_w;
   always_comb begin : own_mac
@@ -214,46 +167,62 @@ module KL_mbx_rx
     end
   end : own_mac
 
-  // ---- the bound-talker tables ------------------------------------------------
-  // Per entry k = i * NB_C + e: BOUND_EN, whether each BOUND_EID word was
-  // written since the reset, and whether a copy into its shift register is owed.
+  // ---- the bound-talker tables: entry e of interface i is number i * NB_C + e ----
+  // The host writes an identity as two words. The compare needs it as bytes, so the copier copies it.
   logic [NE_C-1:0] en_r;        //! BOUND_EN
   logic [NE_C-1:0] vlo_r;       //! BOUND_EID_LO written since the reset (else it reads 0)
   logic [NE_C-1:0] vhi_r;       //! BOUND_EID_HI written since the reset (else it reads 0)
-  logic [NE_C-1:0] owed_r;      //! BOUND_EN was set, or a BOUND_EID word written while it was, and no
-                                //! copy begun since has ended
+  logic [NE_C-1:0] owed_r;      //! the entry was enabled, or changed while it was, and no copy begun since has ended
   logic            cp_busy_r;   //! the copier is copying entry cp_k_r
   logic [KW_C-1:0] cp_k_r;      //! the entry the copier copies, or looks at for an owed copy
   logic [2:0]      cp_b_r;      //! the copier's next step
-  logic [NB_C-1:0] match_r;     //! entry e of the frame's interface equals every identity byte taken
+  logic [NB_C-1:0] match_r;     //! entry e of the frame's interface: live since the first identity byte, and equal so far
 
-  // the host's register
+  // what the host addresses
   logic [KW_C-1:0] hk_w;        //! its entry
   logic            hhi_w;       //! it is BOUND_EID_HI
   logic            heid_w;      //! it is a BOUND_EID word
-  logic            howe_w;      //! the write owes the entry a copy: BOUND_EN set, or a word while it is
+  logic            howe_w;      //! this write makes a copy due: BOUND_EN set, or a word while enabled
   assign hk_w   = KW_C'(int'(bnd_if_i) * int'(NB_C) + int'(bnd_entry_i));
   assign hhi_w  = (bnd_reg_i == 2'd1);
   assign heid_w = (bnd_reg_i != 2'd2);
   assign howe_w = bnd_we_i && (heid_w ? en_r[hk_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C]);
 
-  // the frame's identity bytes, and the copier's steps: the read-back memory's
-  // one read port is the host's in a cycle it addresses the tables
   logic       cmp_w;            //! identity byte cmp_b_w of the frame is taken this cycle
   logic [2:0] cmp_b_w;          //! the identity byte cnt_r is, when it is one
   logic       cp_step_w;        //! the copier takes one step this cycle
   assign cmp_b_w   = 3'(cnt_r - 11'(BO_C));
   assign cmp_w     = take_w && (32'(cnt_r) - BO_C < 32'd8);
-  assign cp_step_w = cp_busy_r && !bnd_req_i;
 
-  // the read-back memory: word 2k is entry k's BOUND_EID_LO, 2k + 1 its BOUND_EID_HI
+  // A read gives KL_mbx the word one cycle after the request (#870). The host has it with the ACK, one cycle later.
+  logic            hrd_r;       //! the host read a table register last cycle: the memory's port is its
+  logic [KW_C-1:0] hrk_r;       //! that register's entry
+  logic            hrhi_r;      //! it is BOUND_EID_HI
+  always_ff @(posedge clk_i) begin : host_read
+    if (!rst_n) begin
+      hrd_r  <= 1'b0;
+      hrk_r  <= '0;
+      hrhi_r <= 1'b0;
+    end else begin
+      hrd_r <= bnd_req_i && !bnd_we_i;
+      if (bnd_req_i && !bnd_we_i) begin
+        hrk_r  <= hk_w;
+        hrhi_r <= hhi_w;
+      end
+    end
+  end : host_read
+  // the memory has one read port, and the host goes first
+  assign cp_step_w = cp_busy_r && !bnd_req_i && !hrd_r;
+
+  // The memory of the identities, as the host wrote them: word 2k is entry k's BOUND_EID_LO, 2k + 1 its BOUND_EID_HI.
+  // It is distributed RAM and keeps its contents through a reset, so a flag for each word says if it was written since.
   logic [31:0]     rb_mem_r [RD_C];
-  logic [RW_C-1:0] rb_wa_w;     //! the host's word
-  logic [RW_C-1:0] rb_a_w;      //! the word read: the host's, or the copier's
+  logic [RW_C-1:0] rb_wa_w;     //! the host's word written this cycle
+  logic [RW_C-1:0] rb_a_w;      //! the word read, for the host (asked last cycle) or for the copier
   logic [31:0]     rb_q_w;
   logic            rb_vld_w;    //! the word read was written since the reset
   assign rb_wa_w = RW_C'(2 * int'(hk_w) + int'(hhi_w));
-  assign rb_a_w  = bnd_req_i ? rb_wa_w : RW_C'(2 * int'(cp_k_r) + int'(cp_b_r[2]));
+  assign rb_a_w  = hrd_r ? RW_C'(2 * int'(hrk_r) + int'(hrhi_r)) : RW_C'(2 * int'(cp_k_r) + int'(cp_b_r[2]));
   always_ff @(posedge clk_i) begin : rb_write
     if (bnd_we_i && heid_w) rb_mem_r[rb_wa_w] <= bnd_wdata_i;
   end : rb_write
@@ -266,15 +235,12 @@ module KL_mbx_rx
     end
   end : rb_valid
 
-  // the read-back: the skeleton answers the stored word only while it is valid
   assign bnd_eid_o     = rb_q_w;
   assign bnd_eid_vld_o = rb_vld_w;
-  assign bnd_en_o      = en_r[hk_w];
+  assign bnd_en_o      = en_r[hrk_r];
 
-  // the shift registers: entry k's identity byte b at tap b. The copier's step
-  // s shifts in byte 7 - s, the big-endian identity's [8s + 7 -: 8]:
-  // BOUND_EID_LO's lane s for s < 4, BOUND_EID_HI's lane s - 4 after, and 0
-  // for a word not written since the reset.
+  // Each entry has its identity again in a shift register, byte b of the wire at place b. The copier starts with the
+  // last byte, the lowest of BOUND_EID_LO. A word that was not written since the reset is copied as 0.
   logic [7:0]      c_d_w;       //! the byte the copier shifts in
   logic [NE_C-1:0] c_sh_w;      //! the copier shifts entry k
   logic [7:0]      c_tap_w [NE_C];
@@ -295,13 +261,10 @@ module KL_mbx_rx
     assign c_tap_w[k] = sr_r[cmp_b_w];
   end : g_cmp
 
-  // ---- each entry of the frame's interface against the identity bytes --------
-  // The table is the arrival interface's; an index this build has no
-  // interface for has none. An entry is live while BOUND_EN is set and no copy
-  // of it is owed (a running copy is owed until it ends).
+  // ---- the compare: one byte of the frame with that byte of each entry of its interface ----
   logic                  fok_w;   //! the frame's interface index has a table
   logic [MBX_IF_W_C-1:0] fif_w;   //! that table's interface, 0 when none
-  logic [NB_C-1:0]       live_w;  //! entry e of the frame's interface takes part this cycle
+  logic [NB_C-1:0]       live_w;  //! entry e of that interface is enabled and copied
   logic [NB_C-1:0]       eq_w;    //! entry e's identity byte cmp_b_w equals the byte taken
   assign {fok_w, fif_w} = (int'(if_r) < int'(MBX_N_IF_C)) ? {1'b1, if_r} : '0;
   always_comb begin : bound_table
@@ -325,9 +288,7 @@ module KL_mbx_rx
       cp_b_r    <= '0;
       match_r   <= '0;
     end else begin
-      // the copier: look at one entry a cycle; an owed one is copied in eight
-      // steps, each in a cycle the host leaves the read-back memory, and owes
-      // nothing once the eighth is taken; owed again meanwhile, it starts over
+      // the copier: it looks at one entry a cycle and copies an owed one in eight steps
       if (!cp_busy_r) begin
         if (owed_r[cp_k_r]) cp_busy_r <= 1'b1;
         else cp_k_r <= (32'(cp_k_r) == NE_C - 1) ? '0 : cp_k_r + KW_C'(1);
@@ -338,7 +299,6 @@ module KL_mbx_rx
           owed_r[cp_k_r] <= 1'b0;
         end
       end
-      // the host's writes (a cycle of one is never a copier's step)
       if (bnd_we_i) begin
         unique case (bnd_reg_i)
           2'd2:    en_r[hk_w] <= bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C];
@@ -348,10 +308,11 @@ module KL_mbx_rx
       end
       if (howe_w) begin
         owed_r[hk_w] <= 1'b1;
+        // the entry changed under the copy: start again
         if (cp_busy_r && hk_w == cp_k_r) cp_b_r <= '0;
       end
-      // the match flags: armed by the first identity byte, kept by every later
-      // one, and lost in any cycle the entry is not live
+      // From the first identity byte to the verdict, an entry that is not live in one cycle loses the frame. So a frame
+      // never matches an identity that was written meanwhile.
       for (int e = 0; e < int'(NB_C); e++) begin
         if (cmp_w) match_r[e] <= live_w[e] && eq_w[e] && (cnt_r == 11'(BO_C) || match_r[e]);
         else match_r[e] <= match_r[e] && live_w[e];
@@ -359,10 +320,10 @@ module KL_mbx_rx
     end
   end : bound_state
 
-  // ---- classification at byte 15, or at the last byte of a frame ending at 14 --
-  logic                  cls_at_w;    //! the byte taken now decides the channel
-  logic                  cls_hit_w;   //! a channel's tuple holds
-  logic [MBX_CH_W_C-1:0] cls_ch_w;    //! that channel
+  // ---- the channel: decided at byte 15, or at byte 14 if the frame ends there (message type 0 then) ----
+  logic                  cls_at_w;    //! the byte offered now decides the channel, when taken
+  logic                  cls_hit_w;   //! a tuple matches
+  logic [MBX_CH_W_C-1:0] cls_ch_w;    //! its channel
   logic                  ctrl_et_w;   //! the EtherType is one some tuple names
   assign cls_at_w = (cnt_r == 11'(MBX_MSG_TYPE_BYTE_C)) || (rx_last_i && cnt_r == 11'(MBX_SUBTYPE_BYTE_C));
   always_comb begin : classify
@@ -391,21 +352,25 @@ module KL_mbx_rx
     end
   end : classify
 
-  // ---- free space and limits of the picked channel ---------------------------
+  // ---- the free space of the channel's ring ----
+  // It counts from the write head, so a held record is never overwritten. A tail past the head is an error of the core
+  // and leaves no space.
   logic [15:0] ring_words_w;
-  logic [15:0] used_w;
+  logic [15:0] used_w;          //! words stored and not yet read, the held record included
+  logic [15:0] cused_w;         //! words committed and not yet read
   logic [15:0] free_w;
   logic [9:0]  max_words_w;
   logic [15:0] tail_w;
   always_comb begin : space
     ring_words_w = 16'(MBX_CH_RX_WORDS_TBL_C[ch_r]);
     tail_w       = rx_tail_words_i[16*ch_r +: 16];
-    used_w       = head_r[ch_r] - tail_w;
-    free_w       = (used_w > ring_words_w) ? 16'd0 : ring_words_w - used_w;
+    used_w       = wr_head_r[ch_r] - tail_w;
+    cused_w      = head_r[ch_r] - tail_w;
+    free_w       = (used_w > ring_words_w || cused_w > ring_words_w) ? 16'd0 : ring_words_w - used_w;
     max_words_w  = 10'((MBX_CH_MAX_FRAME_BYTES_TBL_C[ch_r] + 3) / 4);
   end : space
 
-  // ---- the verdict at FIN ------------------------------------------------------
+  // ---- the terms: does one of the channel's tests pass? ----
   logic rule_pass_w;
   always_comb begin : verdict
     rule_pass_w = 1'b0;
@@ -434,56 +399,100 @@ module KL_mbx_rx
     end
   end : verdict
 
-  // ---- queue drain: one speculative word per cycle once the channel is known ---
+  // ---- from the queue to the ring, one word a cycle, once the channel is known ----
+  // Two words stay free in front of the frame, for the header.
   logic        drain_w;
   logic        drain_fits_w;
   logic [15:0] drain_slot_w;
   assign drain_w      = cls_done_r && (q_cnt_r != 3'd0) && (st_r == RECV_S || st_r == FIN_S);
   assign drain_fits_w = (32'(q_idx_r[q_rd_r]) + 32'd2 < 32'(free_w))
                         && (10'(q_idx_r[q_rd_r]) < max_words_w);
-  assign drain_slot_w = head_r[ch_r] + 16'd2 + 16'(q_idx_r[q_rd_r]);
+  assign drain_slot_w = wr_head_r[ch_r] + 16'd2 + 16'(q_idx_r[q_rd_r]);
 
-  // ---- the ring write port -----------------------------------------------------
+  // ---- the ring's write port, registered (#870) ----
+  // Only the enable depends on drain_fits_w. The address and the word change also when nothing is written: that keeps
+  // the long path away from their registers.
+  logic                     wen_w;     //! a ring word is written next cycle
+  logic [MBX_RING_AW_C-1:0] waddr_w;   //! its index inside the ring
+  logic [31:0]              wdata_w;   //! the word
   always_comb begin : ring_write
-    wr_en_o   = 1'b0;
-    wr_ch_o   = ch_r;
-    wr_addr_o = '0;
-    wr_data_o = '0;
-    if (drain_w && hit_r && !overflow_r && !oversize_r && drain_fits_w) begin
-      wr_en_o   = 1'b1;
-      wr_addr_o = MBX_RING_AW_C'(drain_slot_w & (ring_words_w - 16'd1));
-      wr_data_o = q_data_r[q_rd_r];
-    end else if (st_r == HDR0_S) begin
-      wr_en_o   = 1'b1;
-      wr_addr_o = MBX_RING_AW_C'(head_r[ch_r] & (ring_words_w - 16'd1));
-      wr_data_o = (32'(cnt_r) << MBX_RXREC_W0_LEN_LSB_C)
+    wen_w = (drain_w && hit_r && !overflow_r && !oversize_r && drain_fits_w)
+            || st_r == HDR0_S || st_r == HDR1_S;
+    unique case (st_r)
+      HDR0_S: begin
+        waddr_w = MBX_RING_AW_C'(wr_head_r[ch_r] & (ring_words_w - 16'd1));
+        wdata_w = (32'(cnt_r) << MBX_RXREC_W0_LEN_LSB_C)
                 | (32'(if_r) << MBX_RXREC_W0_IF_LSB_C)
                 | (32'(MBX_RX_KIND_C) << MBX_RXREC_W0_KIND_LSB_C);
-    end else if (st_r == HDR1_S) begin
-      wr_en_o   = 1'b1;
-      wr_addr_o = MBX_RING_AW_C'((head_r[ch_r] + 16'd1) & (ring_words_w - 16'd1));
-      wr_data_o = arrival_ms_r << MBX_RXREC_W1_ARRIVAL_MS_LSB_C;
-    end
+      end
+      HDR1_S: begin
+        waddr_w = MBX_RING_AW_C'((wr_head_r[ch_r] + 16'd1) & (ring_words_w - 16'd1));
+        wdata_w = arrival_ms_r << MBX_RXREC_W1_ARRIVAL_MS_LSB_C;
+      end
+      default: begin
+        waddr_w = MBX_RING_AW_C'(drain_slot_w & (ring_words_w - 16'd1));
+        wdata_w = q_data_r[q_rd_r];
+      end
+    endcase
   end : ring_write
+  always_ff @(posedge clk_i) begin : ring_write_reg
+    if (!rst_n) begin
+      wr_en_o   <= 1'b0;
+      wr_ch_o   <= '0;
+      wr_addr_o <= '0;
+      wr_data_o <= '0;
+    end else begin
+      wr_en_o   <= wen_w;
+      wr_ch_o   <= ch_r;
+      wr_addr_o <= waddr_w;
+      wr_data_o <= wdata_w;
+    end
+  end : ring_write_reg
 
-  // ---- the frame: bytes, words, terms, FSM ---------------------------------------
-  logic fin_ready_w;    //! FIN with the queue drained: the verdict can be taken
-  logic bad_w;          //! the frame did not fit max_frame_bytes or the free space
-  logic accept_w;       //! the frame is committed: header writes follow
-  logic commit_w;       //! the record's header is written this cycle (HDR1)
+  // ---- the verdict: taken when the queue is empty, and acting one cycle later (#870) ----
+  // A frame without a token is stored too, if its channel holds no other (#917). HDR1 commits it if its
+  // channel has a token by then, and holds it otherwise. The next refill commits the held one, before any later frame.
+  logic fin_ready_w;    //! the verdict is taken this cycle
+  logic bad_w;          //! the frame is too long, or there was no space for it
+  logic act_w;          //! the verdict taken last cycle acts this cycle (VRD_S)
+  logic vd_drop_r;      //! the verdict: RX_DROP
+  logic vd_rate_r;      //! the verdict: RATE_DROP
+  logic vd_acc_r;       //! the verdict: stored, header writes follow
+  logic vd_mis_r;       //! the verdict: FILTER_MISMATCH
+  logic accept_w;       //! the frame is stored: header writes follow
+  logic tok_now_w;      //! the frame's channel has a token, or gets one this cycle
+  logic commit_w;       //! the frame's record is complete and goes to the core
+  logic hold_w;         //! the frame's record is complete and waits for a token
   logic drop_w;         //! RX_DROP moves this cycle
   logic rate_w;         //! RATE_DROP moves this cycle
   logic mis_w;          //! FILTER_MISMATCH moves this cycle
+  logic refill_w [MBX_N_CH_C];   //! this tick ends channel c's refill period
   assign fin_ready_w = (st_r == FIN_S) && (q_cnt_r == 3'd0) && cls_done_r;
   assign bad_w       = overflow_r || oversize_r || (32'(cnt_r) > MBX_CH_MAX_FRAME_BYTES_TBL_C[ch_r]);
-  assign drop_w      = fin_ready_w && hit_r && rule_pass_w && bad_w;
-  assign rate_w      = fin_ready_w && hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0);
-  assign accept_w    = fin_ready_w && hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] != 8'd0);
-  assign mis_w       = fin_ready_w && mis_r;
-  assign commit_w    = (st_r == HDR1_S);
+  always_ff @(posedge clk_i) begin : verdict_reg
+    if (!rst_n) begin
+      vd_drop_r <= 1'b0;
+      vd_rate_r <= 1'b0;
+      vd_acc_r  <= 1'b0;
+      vd_mis_r  <= 1'b0;
+    end else if (fin_ready_w) begin
+      vd_drop_r <= hit_r && rule_pass_w && bad_w;
+      vd_rate_r <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0) && held_r[ch_r];
+      vd_acc_r  <= hit_r && rule_pass_w && !bad_w && ((tokens_r[ch_r] != 8'd0) || !held_r[ch_r]);
+      vd_mis_r  <= mis_r;
+    end
+  end : verdict_reg
+  assign act_w       = (st_r == VRD_S);
+  assign drop_w      = act_w && vd_drop_r;
+  assign rate_w      = act_w && vd_rate_r;
+  assign accept_w    = act_w && vd_acc_r;
+  assign mis_w       = act_w && vd_mis_r;
+  assign tok_now_w   = (tokens_r[ch_r] != 8'd0) || refill_w[ch_r];
+  assign commit_w    = (st_r == HDR1_S) && tok_now_w;
+  assign hold_w      = (st_r == HDR1_S) && !tok_now_w;
   assign err_p_o     = drop_w || rate_w || mis_w;
 
-  // the word the taken byte completes or extends
+  // ---- the frame ----
   logic [31:0] word_w;
   assign word_w = wacc_r | (32'(rx_data_i) << (5'd8 * 5'(lane_r)));
 
@@ -518,7 +527,6 @@ module KL_mbx_rx
         q_idx_r[k]  <= '0;
       end
     end else begin
-      // the queue: one push per formed word, one pop per drained word
       if (drain_w) begin
         q_rd_r <= q_rd_r + 2'd1;
         if (hit_r && !drain_fits_w) begin
@@ -529,7 +537,7 @@ module KL_mbx_rx
       if (take_w) begin
         if (cnt_r == 11'd0) if_r <= rx_if_i;
         if (cnt_r != 11'h7FF) cnt_r <= cnt_r + 11'd1;
-        // the six destination bytes from DST_BYTE (the subtraction wraps below it)
+        // before MBX_DST_BYTE_C the difference wraps, so it is not below 6
         if (32'(cnt_r) - MBX_DST_BYTE_C < 32'd6)    dst_r <= {dst_r[39:0], rx_data_i};
         if (cnt_r == 11'(MBX_ETHERTYPE_BYTE_C))     b12_r <= rx_data_i;
         if (cnt_r == 11'(MBX_ETHERTYPE_BYTE_C + 1)) b13_r <= rx_data_i;
@@ -564,7 +572,7 @@ module KL_mbx_rx
         if (rx_last_i) begin
           st_r         <= FIN_S;
           arrival_ms_r <= now_ms_i;
-          // a frame shorter than the subtype byte classifies into nothing
+          // too short for a subtype: no channel, no counter
           if (cnt_r < 11'(MBX_SUBTYPE_BYTE_C)) begin
             cls_done_r <= 1'b1;
             hit_r      <= 1'b0;
@@ -572,11 +580,11 @@ module KL_mbx_rx
         end
       end
       q_cnt_r <= q_cnt_r + 3'(take_w && (lane_r == 2'd3 || rx_last_i)) - 3'(drain_w);
-      if (fin_ready_w) st_r <= accept_w ? HDR0_S : RECV_S;
+      if (fin_ready_w) st_r <= VRD_S;
+      if (act_w) st_r <= accept_w ? HDR0_S : RECV_S;
       if (st_r == HDR0_S) st_r <= HDR1_S;
       if (st_r == HDR1_S) st_r <= RECV_S;
-      // a new frame starts clean
-      if ((fin_ready_w && !accept_w) || st_r == HDR1_S) begin
+      if ((act_w && !accept_w) || st_r == HDR1_S) begin
         cnt_r      <= '0;
         wacc_r     <= '0;
         lane_r     <= '0;
@@ -594,16 +602,22 @@ module KL_mbx_rx
     end
   end : frame_fsm
 
-  // ---- per-channel heads, counters and token buckets -------------------------------
-  logic [7:0]  tokens_nx_w [MBX_N_CH_C];   //! the bucket after this cycle's refill and commit
-  logic        refill_w    [MBX_N_CH_C];   //! this tick completes a refill period
+  // ---- the heads, counters and token buckets of the channels ----
+  // A channel holds a record only while its bucket is empty, so commit_w and rel_w never meet in one channel.
+  logic [7:0]  tokens_nx_w [MBX_N_CH_C];   //! the bucket after this cycle's refill and commits
+  logic        rel_w       [MBX_N_CH_C];   //! channel c's held record is committed this cycle
+  always_comb begin : refills
+    for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
+      refill_w[c] = ms_tick_p_i && (32'(refill_r[c]) + 32'd1 >= MBX_CH_RATE_REFILL_MS_TBL_C[c]);
+    end
+  end : refills
   always_comb begin : buckets
     for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
       logic [8:0] tokens;
-      refill_w[c] = ms_tick_p_i && (32'(refill_r[c]) + 32'd1 >= MBX_CH_RATE_REFILL_MS_TBL_C[c]);
+      rel_w[c]    = refill_w[c] && held_r[c];
       tokens = {1'b0, tokens_r[c]};
       if (refill_w[c] && tokens < 9'(MBX_CH_RATE_BURST_TBL_C[c])) tokens = tokens + 9'd1;
-      if (commit_w && ch_r == MBX_CH_W_C'(c)) tokens = tokens - 9'd1;
+      if ((commit_w && ch_r == MBX_CH_W_C'(c)) || rel_w[c]) tokens = tokens - 9'd1;
       tokens_nx_w[c] = tokens[7:0];
     end
   end : buckets
@@ -613,6 +627,9 @@ module KL_mbx_rx
       mismatch_r <= '0;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
         head_r[c]      <= '0;
+        wr_head_r[c]   <= '0;
+        held_r[c]      <= 1'b0;
+        head_pub_r[c]  <= '0;
         drop_r[c]      <= '0;
         rate_drop_r[c] <= '0;
         pass_r[c]      <= '0;
@@ -624,10 +641,18 @@ module KL_mbx_rx
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
         if (refill_w[c]) refill_r[c] <= '0;
         else if (ms_tick_p_i) refill_r[c] <= refill_r[c] + 16'd1;
+        // one cycle after the commit, when the last header word is in the ring
+        head_pub_r[c] <= head_r[c];
+        if ((commit_w || hold_w) && ch_r == MBX_CH_W_C'(c)) wr_head_r[c] <= wr_head_r[c] + 16'd2 + 16'(widx_r);
         if (commit_w && ch_r == MBX_CH_W_C'(c)) begin
-          head_r[c] <= head_r[c] + 16'd2 + 16'(widx_r);
+          head_r[c] <= wr_head_r[c] + 16'd2 + 16'(widx_r);
+          pass_r[c] <= pass_r[c] + 16'd1;
+        end else if (rel_w[c]) begin
+          head_r[c] <= wr_head_r[c];
           pass_r[c] <= pass_r[c] + 16'd1;
         end
+        if (hold_w && ch_r == MBX_CH_W_C'(c)) held_r[c] <= 1'b1;
+        else if (rel_w[c]) held_r[c] <= 1'b0;
         tokens_r[c] <= tokens_nx_w[c];
         if (drop_w && ch_r == MBX_CH_W_C'(c) && drop_r[c] != 16'hFFFF) drop_r[c] <= drop_r[c] + 16'd1;
         if (rate_w && ch_r == MBX_CH_W_C'(c) && rate_drop_r[c] != 16'hFFFF)
@@ -638,7 +663,7 @@ module KL_mbx_rx
 
   always_comb begin : publish
     for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-      rx_head_words_o[16*c +: 16] = head_r[c];
+      rx_head_words_o[16*c +: 16] = head_pub_r[c];
       rx_drop_cnt_o[16*c +: 16]   = drop_r[c];
       rate_drop_cnt_o[16*c +: 16] = rate_drop_r[c];
       rx_pass_cnt_o[16*c +: 16]   = pass_r[c];

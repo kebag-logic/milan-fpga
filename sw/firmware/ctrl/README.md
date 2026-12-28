@@ -37,7 +37,7 @@ is an integration obligation, not a target-time result established here.
 
 | Directory | What it holds |
 |---|---|
-| [`mbx/`](mbx) | the generated contract header, the three-function bus port (`mbx_hal.h`), the ring lanes and the driver |
+| [`mbx/`](mbx) | the generated contract header, the three-function bus port (`mbx_hal.h`), the ring lanes and the driver; a record's whole words move in one access each on a little-endian core, and the driver built for the memory-mapped window makes its accesses in place (#665) |
 | [`port/`](port) | lwSRP's port layer: `shlan_malloc`/`calloc`/`free` on the static block pool, `shlan_printf` on the debug sink |
 | [`loop/`](loop) | the event loop: events first, bounded passes, the TICK fan-out in slices, sleep only when nothing is owed, the bring-up order, and the latency bound's assumptions |
 | [`adp/`](adp) | the ADP mailbox adapter with the latency bounds, and `adp_entity.py` |
@@ -46,7 +46,7 @@ is an integration obligation, not a target-time result established here.
 | [`acmp/`](acmp) | the ACMP mailbox adapter with the latency bounds and the ADP channel's tap, and the binding owner on lane F1's store |
 | [`aecp/`](aecp) | the AECP core, image and saved-state adapters, mailbox completion tracking, the platform face on contract 2.3's face block (`aecp_face.c`) and opt-in application bridge |
 | [`app/`](app) | the static composition a platform starts: compose, then open, then `ctrl_app_attach_srp` for SRP |
-| [`plat/`](plat) | `mbx_hal.h` on a memory-mapped window (`CTRL_MBX_BASE`, from the SoC's generated `mem.h`), the split image's link map and reset entry, and [its target platform](plat/README.md): `main`, the boot sequence, the CSR window, the console and the ports (#665 S3) |
+| [`plat/`](plat) | `mbx_hal.h` on a memory-mapped window (`CTRL_MBX_BASE`, from the platform's generated bus map: the control host interface window's base plus the mailbox block's offset in [`chi_contract.h`](chi/chi_contract.h)), its two accesses as inline functions ([`mbx_mmio.h`](plat/mbx_mmio.h)), the split placement's record mover ([`mbx_dma.h`](plat/mbx_dma.h), `CTRL_MBX_DMA_BASE`), the core's word-wide `memcpy`, `memmove`, `memset` and `memcmp` ([`ctrl_mem.c`](plat/ctrl_mem.c)), the split image's link map and reset entry, and [its target platform](plat/README.md): `main`, the boot sequence, the CSR window, the console and the ports (#665 S3) |
 | [`host/`](host) | the mailbox model and `mbx_hal.h` on it |
 | [`test/`](test) | the host tests and their driver |
 
@@ -62,10 +62,10 @@ core-only unit tests:
 
 | Header | What it is |
 |---|---|
-| [`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/include/adp.h) | ADP advertising (Milan v1.2 5.6.3) |
-| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/include/acmp.h) | Milan ACMP: the listener, the talker's answers and discovery |
-| [`maap.h`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/include/maap.h) | MAAP allocation (IEEE 1722-2016 Annex B) |
-| [`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/include/wire.h) | the big-endian wire layer |
+| [`adp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/adp.h) | ADP advertising (Milan v1.2 5.6.3) |
+| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h) | Milan ACMP: the listener, the talker's answers and discovery |
+| [`maap.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/maap.h) | MAAP allocation (IEEE 1722-2016 Annex B) |
+| [`wire.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/wire.h) | the big-endian wire layer |
 
 The stack depends on nothing in this repository.
 It includes only its own headers and the C library.
@@ -83,7 +83,7 @@ The composed `DA_GATE` requires valid destination state and either an answered
 probe younger than 15 seconds or a registered Listener, including Asking Failed.
 The SRP licence remains separate. Idle service ticks refresh probe expiry.
 Its callback and timing obligations are in its
-[porting guide](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/docs/PORTING.md).
+[porting guide](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/docs/PORTING.md).
 
 [`ctrl_boundary.py`](test/ctrl_boundary.py) holds both directions, in the builders' own compiles.
 It judges exactly the sources a capture of the builders' compiler invocations recorded as compiled; it lists no source of its own.
@@ -129,7 +129,7 @@ Its output and dependency options are dropped as the expansion drops them, its o
 The recorder resolves every file the pass names while it is there, and keeps the list and the tree in the capture.
 It then runs the compile itself, waits for it, and records its exit status with the invocation.
 Python builders load an audit hook that names, for each compile, the builder files on the stack that started it, and records any compiler a builder runs by a path no wrapper stands on.
-Run without `--capture`, as the hosted `firmware-boundary` and `firmware-verilator` jobs run it, the gate first runs every known builder it judges under a capture of its own, by that builder's own build commands: its builds, not its suites.
+Run without `--capture`, as the hosted `firmware-verilator` job runs it, the gate first runs every known builder it judges under a capture of its own, by that builder's own build commands: its builds, not its suites.
 A suite builder's builds are its `--build-only` (`test_ctrl_firmware.py`, `test_ctrl_nvm.py` and `fw_coverage.py`): every binary and image its suites build, built and linked, none run and no defect planted.
 The sixth capture builds both F5 gap-check shapes with `stream_counter_f5.py --build-only`.
 It links the AECP core and mailbox adapter without running tests.
@@ -155,9 +155,9 @@ So does an invocation the compiler could not expand: the expansion failed, print
 So does a precompiled header read first that no compile in the capture made.
 So does a compiler run by a path no wrapper stands on: one a Python builder starts, which the audit hook sees, or one a Makefile builder's recipe names, which make's own dry run shows under the capture's `PATH`.
 Three such compilers are not seen, and no builder has one: one a shell runs by its path (a shell script's, or a command a builder runs through a shell), one a compiled helper runs by its path, and one a Python builder started with `-I` or `-E` runs by its path, since that process loads no audit hook.
-`--without verilator` leaves out the builders that need Verilator (the mailbox bench, the MAAP differential and the AECP wire comparison) and names each; `firmware-boundary` has no Verilator.
-`--only verilator` judges those three alone, under the gate's own capture, and names the others.
-Each runs every configuration its own list holds: the bench's default target, the differential with its self-test, and the wire comparison at each processor reference it pins (`--every`, one and two interfaces).
+`--without verilator` leaves out the builders that need Verilator (the mailbox bench, the MAAP differential, the AECP wire comparison and the enabled parent loopback harness, #979) and names each; `firmware-boundary` has no Verilator.
+`--only verilator` judges those four alone, under the gate's own capture, and names the others.
+Each runs every configuration its own list holds: the bench's default target, the differential with its self-test, the wire comparison at each processor reference it pins (`--every`, one and two interfaces), and the loopback harness's build at both shapes (`--build-only`), which compiles the AECP sources into the library its model links.
 The required `firmware-verilator` job runs it with the pinned Verilator from the cache.
 The two jobs split the builders, never an invocation: each recorded compile is judged whole, in the job that ran it.
 The builders are also found by text, as a cross-check that can only refuse: every Python module and Makefile that names `sw/firmware/ctrl` or `ctrl_build`.
@@ -252,7 +252,7 @@ The datapath counter targets also require it before their recipes.
 The AECP arms, campaign and wire comparison run it too when run alone (`--stack`, the submodule by default).
 In a Makefile builder, every target whose recipe builds against the stack has the pin check as a prerequisite, so no target run alone reaches it unpinned.
 [`ctrl_pin.py`](test/ctrl_pin.py) reads those targets from make's own dry run and refuses one without it.
-181 pin controls follow the boundary controls.
+204 pin controls follow the boundary controls.
 A clean clone passes the check.
 An edited source, test, script, CMake file or the stack's `LICENSE` is refused, and so are an edit hidden by `assume-unchanged`, an added header, a symbolic link standing in for a source, a script made executable and another revision.
 An edited source is refused by its name when the pinned `src/` tree or the pinned commit is replaced by one holding the edit, and beside a graft file.
@@ -302,7 +302,7 @@ The gate [below](#the-host-test) builds the stack's own core tests into the
 `adp`, `reentry_debug`, `reentry_release`, `acmp`, `maap` and `maap_debug` binaries.
 The coverage gate measures the stack's sources, and the campaign plants core defects into a copy of them.
 The stack's own suite runs from the submodule, as its
-[CI](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/.github/workflows/quality.yml)
+[CI](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/.github/workflows/quality.yml)
 runs it, with GoogleTest and GoogleMock 1.14.0:
 
 ```sh
@@ -311,7 +311,7 @@ cmake --build <build directory> -j16
 ctest --test-dir <build directory> --output-on-failure -j16
 ```
 
-The stack is [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/LICENSE) (Kebag Logic).
+The stack is [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/LICENSE) (Kebag Logic).
 Its files keep their MIT identifiers inside this platform.
 The platform's own files stay [CERN-OHL-W-2.0](../../../LICENSE).
 lwSRP stays a separate Apache-2.0 component.
@@ -324,8 +324,8 @@ machine), in three units, each stating its clauses in its header:
 
 | Unit | What it is |
 |---|---|
-| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/include/acmp.h), [`acmp.c`](https://github.com/kebag-logic/tsn-c-stack/blob/70936b77dc41981e192438388cd0aced69954f18/src/acmp.c) (the TSN stack's) | the core, with no mailbox: every listener transition of Table 5.30, the talker's answers of 5.5.4, the discovery machine of Table 5.54, the timers of Tables 5.26 and 5.29, the lock, the saved binding record, and the no-callback guard of #678 |
-| [`acmp_mbx.h`](acmp/acmp_mbx.h), [`acmp_mbx.c`](acmp/acmp_mbx.c) | the mailbox adapter: the acmp channel, one fabric timer slot per AVB interface armed at the earliest deadline of its sinks, the tap that hands the adp channel's ENTITY_AVAILABLE and ENTITY_DEPARTING to discovery and everything else to ADP, the adp channel's bound-talker table kept equal to the bindings, and the service-latency figures per path |
+| [`acmp.h`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/include/acmp.h), [`acmp.c`](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/src/acmp.c) (the TSN stack's) | the core, with no mailbox: every listener transition of Table 5.30, the talker's answers of 5.5.4, the discovery machine of Table 5.54, the timers of Tables 5.26 and 5.29, the lock, the saved binding record, and the no-callback guard of #678 |
+| [`acmp_mbx.h`](acmp/acmp_mbx.h), [`acmp_mbx.c`](acmp/acmp_mbx.c) | the mailbox adapter: the acmp channel, one fabric timer slot per AVB interface armed at the earliest deadline of its sinks, the tap that hands the adp channel's ENTITY_AVAILABLE and ENTITY_DEPARTING to discovery and everything else to ADP, the adp channel's bound-talker table kept equal to the bindings, a command the core declines at its owed bound kept and offered again after the next accepting poll, and the service-latency figures per path |
 | [`acmp_nvm.h`](acmp/acmp_nvm.h), [`acmp_nvm.c`](acmp/acmp_nvm.c) | the binding group on lane F1's state port (`ctrl_nvm/nvm_state.h`), every other group forwarded to the integrator's owners |
 
 The protocol state is keyed per AVB interface: a sink's probes leave on its
@@ -359,7 +359,9 @@ after that send returns, never from one read before it.
 
 A platform that restores bindings boots in this order: `ctrl_app_compose()`,
 `acmp_nvm_init()` on the app's ACMP core, `nvm_store_boot()` with its port,
-`nvm_store_service()` added as a centisecond consumer, then `ctrl_app_open()`;
+`nvm_store_tick()` added as a centisecond consumer and `nvm_store_step()` as
+the loop's step (`ctrl_loop_set_step`, THE STEP in `loop/ctrl_loop.h`), then
+`ctrl_app_open()`;
 the ACMP env's `persist` port calls `nvm_store_changed(NVM_G_BIND, sink)`.
 
 ## The composition
@@ -387,11 +389,11 @@ and `acmp_env` for ACMP; `maap_allocation`, the stream-address port
   that starts outside the B.4 pool (IEEE 1722-2016 Table B.9) or runs past
   its end. A refusal stops the composition before the later modules attach.
 - **The pass bound.** A pass of the three costs at most `CTRL_APP_THREE_PASS_MAX`
-  mailbox accesses: the pass of ADP and ACMP (`ACMP_MBX_PASS_MAX`, 1,030 at
+  mailbox accesses: the pass of ADP and ACMP (`ACMP_MBX_PASS_MAX`, 2,754 at
   one interface) plus MAAP's share of 753, its costliest action on each of
   the 8 events (65, freshness queries included), its 2 maap records
-  (20 + 64) and its poll on each interface (65). That is 1,783 at one
-  interface and 1,879 at two. It is also the two modules' own pass bounds
+  (20 + 64) and its poll on each interface (65). That is 3,507 at one
+  interface and 3,603 at two. It is also the two modules' own pass bounds
   less what both count: `ACMP_MBX_PASS_MAX` plus `MAAP_MBX_PASS_MAX` (801 at
   one interface, 866 at two) less the 6 accesses of each of the 8 event
   records. Every pass
@@ -439,9 +441,10 @@ Registration and withdrawal can each stop or re-arm a timer.
 Withdrawal can also read the clock and initial random seed, and publishes
 the sink's binding without its stream.
 The static maximum of 16 sinks contributes 112 accesses.
-The result is 3,523 accesses at one interface and 4,429 at two. The SRP bound counts one maximum-size frame per
-library transmit call, at most two calls per interface, receive readiness and
-retry clocks, plus link/reset work. Binding delivery itself adds no mailbox access.
+The result is 4,840 accesses at one interface and 4,980 at two. The SRP bound counts one maximum-size frame per
+library transmit call, at most one sending call a poll over every interface
+(#665: `SRP_MBX_POLL_FRAMES`, the next participant's on the next poll), receive
+readiness and retry clocks, plus link/reset work. Binding delivery itself adds no mailbox access.
 The feedback allowance covers the same poll's ACMP registration entries.
 It excludes CPU work and external ports.
 The SRP arm also builds U6/F6 with all four modules at each interface count:
@@ -466,16 +469,17 @@ against the two modules' own).
 
 The driver compiles the firmware for the host exactly as the target
 compiles it (`-std=c11 -Wall -Wextra -Werror -pedantic`), into a temporary
-directory, and runs these arms. Every arm but `rv32` and `srpcmp` is a
-GoogleTest binary graded by the tally it prints; the harness, its mocks, the
+directory, and runs these arms. Every arm but `rv32`, `srpcmp` and `hot` is a
+GoogleTest binary graded by the tally it prints (`portable` with a scan before it); the harness, its mocks, the
 port from the hand-rolled checks and the coverage ratchet are described in
 [the harness page](../gtest/README.md).
 
 | Arm | Source | What it shows |
 |---|---|---|
 | `model` | `model_suite.cpp` | the mailbox suite's checks, which the RTL passes through both adapters, pass on the model too |
-| `port` | `test_port_loop.cpp` | the pool, the debug sink, the driver on the model (TX commit order across channels included, and the own MAC the filter matches with the FILTER_MISMATCH it counts), the loop's order (every interface's own MAC before a channel opens), bounds, owed work and tick slices, and a TICK record taken while centiseconds are carried |
-| `unit` | `test_unit_seams.cpp`, `test_unit_driver.cpp`, `test_mmio.cpp` | the firmware's own seams on GoogleMock: the app's composition order over the mailbox window (`mbx_hal.h`) and lwSRP's port layer (`shlan_port.h`), the entity's MAC as every interface's own MAC, the contract check field by field, the driver's refusals and bounds, each interface's own MAC block and the FILTER_MISMATCH read, the adapter's slot, interface and loop-room refusals, and the MMIO platform over a host window |
+| `port` | `test_port_loop.cpp` | the pool, the debug sink, the driver on the model (TX commit order across channels included, and the own MAC the filter matches with the FILTER_MISMATCH it counts), the loop's order (every interface's own MAC before a channel opens), bounds, owed work and tick slices, a TICK record taken while centiseconds are carried, and THE STEP: its binding's refusals, its client last in every pass that takes no input, given the deadline read as the pass starts, and its age limit, past which the step is the next pass's alone, before any input, counted in the centiseconds a dispatch carries (one TICK record of three ages it past the limit); and THE RETRY: its binding's refusals, its client called only in a pass that takes no input and dispatches no centisecond, after the polls and before the step, or after an aged step or a build, or in a pass of its own at its client's pace, told what the pass has left under its margin; and THE TRANSMIT: its binding's refusals, its client's pass given whole, ahead of an aged step, with the round after it; the row those passes stand in, three at most and one while an event or a record of THE DRAIN's channel waits, or while records wait and the client yields; THE DRAIN: its channel first, past `CTRL_LOOP_RX_PER_PASS`, while the pass has spent less than `CTRL_LOOP_DRAIN_US`, and a record ordered behind only the events posted before it, and each record past the unit started only while its slice holds its charge, the first of a quiet pass on the unit (#977); THE SETTLE: its binding's refusals and its client first in an ordinary pass, before its events, a pass whose settle did work starting no record alone; and THE TICK's cap, one record of a channel in a pass that dispatches a centisecond |
+| `portable` | `test_port_loop.cpp` | portable C11 (#665: the firmware ports to a hard core): no source or header of the tree outside `test/` names a GNU attribute or built-in but [`plat/ctrl_cc.h`](plat/ctrl_cc.h), and the port arm's tests pass built with that header's portable fallback (`CTRL_CC_GNU=0`: `memcpy` for the pool's link, no `noinline`) |
+| `unit` | `test_unit_seams.cpp`, `test_unit_driver.cpp`, `test_mmio.cpp`, `test_mmio_driver.cpp`, `test_mbx_dma_driver.cpp` | the firmware's own seams on GoogleMock: the app's composition order over the mailbox window (`mbx_hal.h`) and lwSRP's port layer (`shlan_port.h`), the entity's MAC as every interface's own MAC, the contract check field by field, the driver's refusals and bounds, a record's payload words at every length, frame alignment and across the ring's end (D15), each interface's own MAC block and the FILTER_MISMATCH read, the adapter's slot, interface and loop-room refusals, the MMIO platform over a host window, the driver built for that window with its accesses in place (M3), and the driver as the split image builds it, each payload moved by the record mover over a register model of it (`mmio_dma.h`): a record moved and released (R1), a move that ends in ERR resynchronising the ring (R2), a frame on a word moved and committed (T1), a move that ends in ERR not committed and the record after it reported lost (T2), a frame off a word taking the word loop (T3), a record's commit judging its own move and no other, so a frame off a word after a failed move is committed (T4), and the notice's fan port over it (`aecp_mbx.c`) reporting a frame its move lost for that frame, from the next fan or from fan_end, with no completion kept for it (T5), and its fan_end keeping a completion only for a walk that reached its last recipient, none after a mid-walk loss and one when the resumed walk ends (T6), and refusing a whole walk's end for a full completion queue only once its last frame is committed, the notice resumed past its last recipient sending no frame and keeping its one completion (T7) |
 | `adp` | the stack's `tests/test_adp.cpp`, `test_adp.cpp` | the ADP core over fake ports (deferred sends, strays, discards, the two draw kinds, the available_index every DEPARTING and restart carries on the wire, an owed DEPARTING across a restart and a second SHUTDOWN, owed frames across a link loss, a GM change, a DISCOVER and a stray expiry, and the bound of two owed DEPARTINGs with the SHUTDOWNs beyond it coalesced and counted), the tag race, the latency bound of every path, an owed frame behind a full transmit ring under a HAL that sleeps, the owed DEPARTING across a restart through the mailbox, the pass an AVAILABLE behind owed DEPARTINGs is committed in, and the bound with both rings full and ticks coalesced |
 | `reentry_debug`, `reentry_release` | the stack's `tests/test_adp_reentry.cpp` | Every port/core entry pair, same and cross instance; both inline-expiry regressions. Assertions in debug, counted refusal in release. |
 | `walk` | `adp_walk.cpp` | the processor's own ADP walk, reused: 36 cells of its Table 5.51 transcription and its frame builder, on the firmware and the model |
@@ -488,6 +492,7 @@ port from the hand-rolled checks and the coverage ratchet are described in
 | `rv32` | the portable set | a freestanding RV32I build whose only open symbols are C-library string, format and assertion functions and libgcc helpers |
 | `lwsrp` | `lwsrp_port.cpp` | the pinned submodule, or `--lwsrp DIR`: lwSRP's own MRP core on the port layer, through the SRP channel, timed by the fabric's ticks; DIR must be lwSRP at the pinned revision with `src/` unmodified |
 | `srpcmp` | [`srp_wire_compare.py`](test/srp_wire_compare.py) | the comparator the placement switch compares the two placements' SRP frames with (#665, the ruling of comment 6088423771): its own self-test, its five named controls and its 18 named planted wire and comparison defects each present and caught; a report missing any of them fails the arm |
+| `hot` | [`ctrl_hot.py`](test/ctrl_hot.py) | the split link script's hot list ([`plat/ctrl_split.ld`](plat/ctrl_split.ld)) is the order [`plat/ctrl_split_hot.txt`](plat/ctrl_split_hot.txt) records with its traces, entry for entry; its self-test passes its control and refuses each of its eight named planted defects by its own rule, among them a stale name, a name absent from the image or only discarded, and a reordered, dropped or unrecorded entry. [`ctrl_srp_image.py`](test/ctrl_srp_image.py) applies both rules to every split image it links, the link map naming each entry's section (#665) |
 | `plat`, `platboot`, `platrv32`, `plattrace` | `test_plat.cpp`, `test_plat_mmio.cpp`, `test_plat_boot.cpp`, [`plat_trace.py`](test/plat_trace.py) | the split platform ([plat](plat/README.md#tests-and-evidence)): its CSR window, console and MMIO on host buses; its boot in step order and each refused stage, at one and two interfaces on the models; the whole platform built for RV32I; and its CSR initialisation against `milan_baremetal.c`'s for every shipped config, with three planted controls |
 
 The [SRP evidence](srp/README.md#evidence) adds declaration, lifecycle, latency,
@@ -622,7 +627,9 @@ python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --captu
 
 `--build-only` builds and links every arm's binaries and runs none; it plants nothing and ends `BUILT`, never `PASS`.
 The first boundary command runs every known builder by its builds under a capture of its own first (Verilator from `VERILATOR` or `PATH`).
-The second is the `firmware-boundary` job's: every known builder but those that need Verilator (see [CI workflows](../../../docs/testing/CI_WORKFLOWS.md)).
+The second judges every known builder but those that need Verilator, as `firmware-boundary` does (see [CI workflows](../../../docs/testing/CI_WORKFLOWS.md)).
+Those standalone builders run in firmware-boundary-capture; firmware-boundary still runs its owned image builders, the stack gate and controls, then judges the joined captures.
+`firmware-boundary-capture` runs them in two legs, each with `--leg K/2 --capture-out <capture>`, and `firmware-boundary` judges both captures, each given by `--capture` (`ctrl_runs.LEGS`, #1003).
 The third judges a capture made of any builder's commands, each run as `ctrl_capture.py --out <capture> -- <command>`.
 
 Needs host C/C++ compilers, GoogleTest, GoogleMock, and PyYAML (the
@@ -639,9 +646,12 @@ The CI firmware step also requires the control mutation campaign.
 
 Initialize `third_party/lwSRP` and `third_party/tsn-c-stack` at their recorded gitlinks before running the gate.
 An alternate `--lwsrp` checkout must match `ctrl_arms.LWSRP_REV`, currently
-`08ee86e812a0eb5e1dc6cd61b494d8baf3491348`, with every compiled source unchanged.
+`e27b34c9231abaa862bdb73f807238b330aa4c51`, with every compiled source unchanged.
 Moving either pin requires a reviewed change.
-The pin is published on public lwSRP `main`, including PR #12, PR #15 and PR #18.
+The pin is lwSRP `main` at `e27b34c9`, the squash merge of PR #22: PR #12, PR #15, PR #18 and PR #21, the optimisation line's
+`opt-exec-1` (its build options, the attribute key and buckets, the timer wheel and the merged Message build), and the
+end-station options a one-interface shape sets (#977; [the SRP adapter](srp/README.md)).
+[lwSRP PR #22](https://github.com/kebag-logic/lwSRP/pull/22) merged as `e27b34c9`; its compiled sources are the branch's.
 Anonymous HTTPS checkout needs no repository credentials.
 
 ## Linked size
@@ -661,6 +671,25 @@ placement's block RAM instead, behind its reset entry
 [`plat/ctrl_split_start.S`](plat/ctrl_split_start.S)), and adds the bank plan
 the SoC would build for it to its report; see
 [Split placement control memory](../../../docs/design/SPLIT_CONTROL_MEMORY.md).
+The split layout is built for the split hart's RV32IM (#665, owner decision of
+2026-10-27; NFR-SCOUT-01): `ctrl_build.SPLIT_RV32_FLAGS`, which are the RV32I
+flags with `-march=rv32im`. Its objects must carry the `rv32i_m_zmmul`
+attribute and none may call a software multiply or divide helper
+(`fw_rv32.muldiv_findings`), and the linked ELF must be RV32IM. The flat layout
+and `ctrl_image.py` stay RV32I. The split flags also define
+`CTRL_MBX_DMA_BASE` (`ctrl_build.SPLIT_MBX_DMA_BASE`, a placeholder like
+`CTRL_MBX_BASE`): there `mbx_rx_take` and `mbx_tx_send` move each record's
+payload with the record mover (#665, owner decision 2026-10-29; a transmit
+frame off a word keeps the word loop), and every other build keeps the word
+loop the host suites run.
+Both layouts link the platform's word-wide `memcpy`, `memmove`, `memset` and
+`memcmp` ([`plat/ctrl_mem.c`](plat/ctrl_mem.c), #665) ahead of the runtime
+archive, whose byte loops are then not linked. Aligned copies and fills move
+eight words a turn and the rest by its bits, a step each (four words, two,
+one, a halfword, a byte). The builder refuses an object
+of that file that references any symbol, since a call the compiler made there
+would recurse. The `rv32` arm compiles it under the same refusal, and the `unit`
+arm runs it on the host under the names `ctrl_mem_*`.
 
 
 `ctrl_image.py` links the firmware as a Mark II platform composes it
@@ -687,10 +716,10 @@ helper the `rv32` arm admits (none is a floating-point one), each a
 shift-and-add or shift-and-subtract loop that must be a leaf. A helpers
 object that leaves a symbol open or calls a helper is refused, since GCC
 lowers a `*` inside `__mulsi3` into a call to `__mulsi3`. In the SoC image
-LiteX's `libcompiler_rt` supplies them. They are reported apart: 508 bytes,
-`__lshrdi3`, `__muldi3`, `__mulsi3`, `__udivdi3`, `__umoddi3` and
-`__umodsi3` (the only ones the composition reaches; MAAP's code brings
-`__umodsi3`) and their two divide loops.
+LiteX's `libcompiler_rt` supplies them. They are reported apart: 452 bytes,
+`__muldi3`, `__mulsi3`, `__udivdi3`, `__umoddi3` and `__umodsi3` (the only
+ones the composition reaches; MAAP's code brings `__umodsi3`, and since
+tsn-c-stack#27 no field write reaches `__lshrdi3`) and their two divide loops.
 
 Before any figure is read, the linked ELF is audited, and any finding
 refuses the measurement:

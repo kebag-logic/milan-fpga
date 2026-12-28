@@ -109,7 +109,6 @@ BfmOp bcur;
 unsigned b_sent = 0;
 int b_pace = 0;
 bool b_sel = false;
-bool b_resume = false;
 
 // ---------------------------------------------------------------- op tracking
 struct OpTrack {
@@ -152,7 +151,7 @@ void drive_bfm() {
   dut->bfm_len_i = bcur.len;
   if (bst == Bst::Req) dut->bfm_req_i = 1;
   if (bst == Bst::Data && b_pace == 0 && b_sent < bcur.data.size() &&
-      (bcur.stop_after < 0 || int(b_sent) < bcur.stop_after || b_resume)) {
+      (bcur.stop_after < 0 || int(b_sent) < bcur.stop_after)) {
     dut->bfm_wvalid_i = 1;
     dut->bfm_wdata_i = bcur.data[b_sent];
   }
@@ -167,7 +166,6 @@ void bfm_start_if_possible() {
   bfm_q.pop_front();
   b_sent = 0;
   b_pace = 0;
-  b_resume = false;
   b_sel = true;
   bst = Bst::Req;
 }
@@ -405,7 +403,6 @@ bool bfm_write_done_now() {
   return b_sel && bst == Bst::Wait && bcur.op == 1 && dut->dev_done_o;
 }
 bool bfm_req_pending() { return b_sel && bst == Bst::Req; }
-void bfm_resume() { b_resume = true; }
 bool bfm_idle() { return bst == Bst::Idle && bfm_q.empty(); }
 
 void csr_drive(unsigned word, uint32_t value) {

@@ -3,6 +3,7 @@
 #include "ctrl_app_aecp.h"
 #include "mbx_wire.h"
 #include "nvm_store.h"
+#include "srp_mbx.h"
 #include <string.h>
 
 _Static_assert(CTRL_APP_AECP_SLOT < MBX_N_TIMERS, "AECP needs its own timer slot");
@@ -45,6 +46,55 @@ static uint32_t random_value(void *ctx)
 	return c->environment->random(c->environment->ctx);
 }
 
+// GET_STREAM_INFO's flags (Milan v1.2 Tables 5.9 and 5.11): MSRP_FAILURE_VALID
+#define STREAM_INFO_MSRP_FAILURE_VALID 0x08000000u
+// The failure code's octet in an SRP FailureInformation, after the 8-octet bridge ID (IEEE 802.1Q-2018 35.2.2.8.7)
+#define FAILURE_CODE_AT 8u
+
+// What the split datapath's face cannot answer of a STREAM_OUTPUT it reports declaring (its STREAM_DEST_MAC_VALID;
+// #943; Milan v1.2 5.4.2.10.2, Tables 5.8, 5.11, 5.12): stream_dest_mac is its Talker's MAAP address, the ACMP source
+// port's that PROBE_TX_RESPONSE carries, and the Listener SRP registers for its stream_id on its interface, as the SRP
+// delivery reads it, sets REGISTERING whatever its declaration and REGISTERING_FAILED for Asking Failed (IEEE
+// 802.1Q-2018 35.2.2.7.2). The face leaves both 0 for an output. While SRP declares a Talker Failed for it, its
+// failure code and bridge ID are valid (MSRP_FAILURE_VALID); a failure code is never 0 (Table 35-6).
+static bool output(struct ctrl_app_aecp *c, uint16_t index, struct aecp_stream_info *v)
+{
+	const struct acmp_config *a = &c->app->acmp.acmp.cfg;
+	if (index >= a->n_sources) return false;
+	struct acmp_source_state st = {0};
+	source(c, index, &st);
+	const struct srp_interface *i = c->app->srp != NULL && index < CTRL_SRP_SOURCES
+		? &c->app->srp->ifs[a->source_interface[index]] : NULL;
+	bool listening = i != NULL && i->listener_present[index];
+	v->dest_mac = st.dest_mac_valid ? st.stream.dest_mac : 0u;
+	v->flags |= i != NULL && srp_mbx_asking_failed(i, index) ? 0x40u : 0u;
+	v->flags_ex = listening ? 1u : 0u;
+	const uint8_t *failure = i != NULL ? i->sources[index].failure_info : NULL;
+	if (failure != NULL && failure[FAILURE_CODE_AT] != 0u) {
+		v->flags |= STREAM_INFO_MSRP_FAILURE_VALID;
+		v->failure_code = failure[FAILURE_CODE_AT];
+		v->failure_bridge_id = wire_be64(failure);
+	}
+	return true;
+}
+
+// What SRP registers for a STREAM_INPUT ACMP reports registering (Milan v1.2 5.4.2.10.1): the matching Talker
+// attribute's AccumulatedLatency, and a Talker Failed's failure code and bridge ID, 0 for a Talker Advertise: this port
+// owns an input's flags, which carry MSRP_FAILURE_VALID for a Talker Failed alone.
+// The board adds no ingress delay of its own to the latency: a frame passes no internal stage, such as a bridge,
+// between the network and its MAC's ingress buffer.
+static void input_srp(const struct ctrl_app_aecp *c, uint16_t index, const struct acmp_sink_view *s,
+		      struct aecp_stream_info *v)
+{
+	const struct acmp_config *a = &c->app->acmp.acmp.cfg;
+	if (c->app->srp == NULL || index >= CTRL_SRP_SINKS || !s->talker_registered) return;
+	const struct srp_sink *k = &c->app->srp->ifs[a->sink_interface[index]].sinks[index];
+	const bool failed = s->registering_failed;
+	v->latency = failed ? k->failed_latency : k->advertise_latency;
+	v->failure_code = failed ? k->failure_info[FAILURE_CODE_AT] : 0u;
+	v->failure_bridge_id = failed ? wire_be64(k->failure_info) : 0u;
+}
+
 static bool stream(void *ctx, unsigned interface, uint16_t type, uint16_t index, struct aecp_stream_info *v)
 {
 	struct ctrl_app_aecp *c = ctx;
@@ -58,9 +108,15 @@ static bool stream(void *ctx, unsigned interface, uint16_t type, uint16_t index,
 		// Milan Tables 5.9/5.10. Other observations retain their physical owner.
 		v->flags = 0x80000000u | (s.settled ? 0x52000000u : 0u) |
 			(s.talker_registered ? 0x20000000u : 0u) |
-			(s.registering_failed ? 0x08000040u : 0u) |
+			(s.registering_failed ? STREAM_INFO_MSRP_FAILURE_VALID | 0x40u : 0u) |
 			(s.bound ? 0x04000006u : 0u) | (s.bound && !s.started ? 8u : 0u);
 		v->flags_ex = s.talker_registered ? 1u : 0u;
+		input_srp(c, index, &s, v);
+	} else if (!v->brief && (v->flags & 0x10000000u) != 0u) {
+		// a STREAM_OUTPUT (the core asks this port of STREAM_INPUTs and STREAM_OUTPUTs alone, aecp_commands.c observe)
+		// the face reports declaring, observed whole: undeclared, the face's answer is the fabric's, stream_dest_mac 0
+		// and neither flag, and a brief observation, a running check's, uses bound and running alone (aecp.h)
+		return output(c, index, v);
 	}
 	return true;
 }
@@ -123,23 +179,38 @@ static bool applied(void *ctx)
 	return c->environment->applied(c->environment->ctx);
 }
 
+static unsigned edit(void *ctx, bool remove, uint16_t type, uint16_t index, const uint8_t *records, const uint8_t *pick,
+		     size_t count)
+{
+	struct ctrl_app_aecp *c = ctx;
+	return c->environment->edit(c->environment->ctx, remove, type, index, records, pick, count);
+}
+
+// F_RESTORE by the restore's terminal. CLOSED is a failure, never done.
+static const uint8_t restore_bits[] = {
+	[NVM_T_COMPLETE] = 1u << MBX_F_RESTORE_DONE_LSB,
+	[NVM_T_BLANK] = 1u << MBX_F_RESTORE_DONE_LSB | 1u << MBX_F_RESTORE_BLANK_LSB,
+	[NVM_T_DEFAULTS] = 1u << MBX_F_RESTORE_DONE_LSB | 1u << MBX_F_RESTORE_FAIL_LSB | 1u << MBX_F_RESTORE_RB_LSB,
+	[NVM_T_CLOSED] = 1u << MBX_F_RESTORE_FAIL_LSB | 1u << MBX_F_RESTORE_CLOSED_LSB,
+};
+
 void ctrl_app_aecp_store_words(const struct nvm_status *s, uint32_t *restore, uint32_t *nvm, bool *dirty)
 {
-	bool done = s->terminal != NVM_T_NONE;
-	*restore = mbx_place(done ? 1u : 0u, MBX_F_RESTORE_DONE_LSB, MBX_F_RESTORE_DONE_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_DEFAULTS || s->terminal == NVM_T_CLOSED ? 1u : 0u,
-			     MBX_F_RESTORE_FAIL_LSB, MBX_F_RESTORE_FAIL_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_BLANK ? 1u : 0u, MBX_F_RESTORE_BLANK_LSB, MBX_F_RESTORE_BLANK_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_CLOSED ? 1u : 0u, MBX_F_RESTORE_CLOSED_LSB, MBX_F_RESTORE_CLOSED_WIDTH) |
-		   mbx_place(s->terminal == NVM_T_DEFAULTS ? 1u : 0u, MBX_F_RESTORE_RB_LSB, MBX_F_RESTORE_RB_WIDTH);
-	*nvm = mbx_place(done ? 1u : 0u, MBX_F_NVM_BACKED_LSB, MBX_F_NVM_BACKED_WIDTH) |
-	       mbx_place(s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_ALARM_LSB, MBX_F_NVM_ALARM_WIDTH) |
-	       mbx_place(s->dirty != 0 ? 1u : 0u, MBX_F_NVM_DIRTY_LSB, MBX_F_NVM_DIRTY_WIDTH) |
-	       mbx_place(s->stale != 0 ? 1u : 0u, MBX_F_NVM_STALE_LSB, MBX_F_NVM_STALE_WIDTH) |
-	       mbx_place(s->pending != 0 ? 1u : 0u, MBX_F_NVM_PEND_LSB, MBX_F_NVM_PEND_WIDTH) |
-	       mbx_place(s->auth >= 0 ? 1u : 0u, MBX_F_NVM_IMG_VALID_LSB, MBX_F_NVM_IMG_VALID_WIDTH) |
-	       mbx_place((uint32_t)s->last_verdict, MBX_F_NVM_VERDICT_LSB, MBX_F_NVM_VERDICT_WIDTH);
+	*restore = restore_bits[s->terminal];
+	// blank beside a slot that could not be read: the saved state may be in it
+	if (s->bind_terminal == NVM_T_DEFAULTS || (s->terminal == NVM_T_BLANK && s->unread != 0u)) {
+		*restore |= 1u << MBX_F_RESTORE_FAIL_LSB;
+	}
+	// F_NVM as docs/design/SAVED_STATE_FASTCONNECT.md 9.1 to 9.3 define it: BACKED needs a writer that runs, not one
+	// HELD or OFF; an abandoned change is a loss until reset; a refused record set leaves no image and all pending
+	bool writer = (unsigned)s->phase - NVM_P_IDLE <= NVM_P_VERIFY - NVM_P_IDLE;
 	*dirty = s->dirty != 0 || s->pending != 0;
+	*nvm = mbx_place(writer && s->abandoned == 0u ? 1u : 0u, MBX_F_NVM_BACKED_LSB, MBX_F_NVM_BACKED_WIDTH) |
+	       mbx_place(s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_ALARM_LSB, MBX_F_NVM_ALARM_WIDTH) |
+	       mbx_place(*dirty ? 1u : 0u, MBX_F_NVM_DIRTY_LSB, MBX_F_NVM_DIRTY_WIDTH) |
+	       mbx_place(s->stale != 0 || s->abandoned != 0u ? 1u : 0u, MBX_F_NVM_STALE_LSB, MBX_F_NVM_STALE_WIDTH) |
+	       (s->cause == NVM_C_SHAPE ? 1u << MBX_F_NVM_PEND_LSB : 1u << MBX_F_NVM_IMG_VALID_LSB) |
+	       mbx_place((uint32_t)s->last_verdict, MBX_F_NVM_VERDICT_LSB, MBX_F_NVM_VERDICT_WIDTH);
 }
 
 static void publish_store(struct ctrl_app_aecp *c)
@@ -196,9 +267,18 @@ static bool deliver(void *ctx)
 		}
 	}
 	bool pending = aecp_nvm_poll(c->state);
-	if (c->face != NULL) {
-		publish_store(c);
-		pending = aecp_face_poll(c->face) || pending;
+	// A Talker declared, withdrawn, swapped between Advertise and Failed or declared on another VID, or the Listener
+	// registered for its stream on its own interface changed: its STREAM_OUTPUT's GET_STREAM_INFO notice (#936, #957;
+	// Milan v1.2 5.4.5.2, Table 5.22; IEEE 1722.1-2021 7.5.2), as the release processor sends one at each declaration,
+	// withdrawal and Listener registration change. SRP's delivery took the change from SRP.
+	uint32_t noticed = c->app->srp_noticed;
+	if (noticed != 0u) {
+		c->app->srp_noticed = 0u;
+		for (uint16_t n = 0; noticed != 0u; ++n, noticed >>= 1) {
+			if ((noticed & 1u) != 0u) {
+				aecp_changed(&c->aecp->core, 6, n, 1u);
+			}
+		}
 	}
 	for (unsigned n = 0; n < a->cfg.n_sinks; ++n) {
 		if ((c->bindings & (1u << n)) != 0u) {
@@ -213,6 +293,11 @@ static bool deliver(void *ctx)
 			}
 		}
 	}
+	// last, so the store's status holds every change of this pass, a binding's too
+	if (c->face != NULL) {
+		publish_store(c);
+		pending = aecp_face_poll(c->face) || pending;
+	}
 	return pending;
 }
 
@@ -225,7 +310,7 @@ bool ctrl_app_compose_aecp(struct ctrl_app *app, struct ctrl_app_aecp *c, struct
 	c->app = app; c->aecp = m; c->state = state; c->environment = env;
 	c->ports = (struct aecp_ports){.ctx = c, .random = random_value, .stream = stream,
 		.avb = avb, .path = path, .counters = counters, .changed = changed, .start = start, .format = format, .available_index = available_index,
-		.applied = applied};
+		.applied = applied, .edit = env->edit != NULL ? edit : NULL};
 	if (!aecp_mbx_init(m, cfg, &c->ports, CTRL_APP_AECP_SLOT) || !aecp_mbx_attach(m, &app->loop)) return false;
 	c->acmp_owner = app->acmp.acmp.env;
 	c->acmp_ports = (struct acmp_env){c, locked, source, srp, persist, acmp_changed};
@@ -245,12 +330,15 @@ bool ctrl_app_aecp_attach_face(struct ctrl_app_aecp *c, struct aecp_face *face)
 
 bool ctrl_app_open_aecp(struct ctrl_app_aecp *c)
 {
+	// a CLOSED restore's status too, though AECP stays held
+	if (c->face != NULL) publish_store(c);
 	if (!c->state->released) return false;
 	if (c->face != NULL) {
-		// the restored settings and the store's status reach the datapath, acknowledged, before AECP does
-		publish_store(c);
+		// the restored settings, with the store's status, reach the datapath, acknowledged, before AECP does
 		if (!aecp_face_open(c->face)) return false;
 	}
+	// the restored maps into the datapath's store, which the acknowledged terminal released (#923)
+	aecp_restore_commit(&c->aecp->core);
 	uint32_t channels = 0;
 	for (unsigned n = 0; n < MBX_N_CH; ++n) {
 		if (c->app->loop.rx[n].fn != NULL) channels |= 1u << n;

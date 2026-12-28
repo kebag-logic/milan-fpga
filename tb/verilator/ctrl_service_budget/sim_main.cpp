@@ -9,13 +9,18 @@
 // observed clock count; run.py grades them. It also reports each call of a
 // traced function (SPAN: the commit of its entry to the commit of its return
 // address) and each entry of a called one (CALL), the saved-state store's
-// steps and the owners they reach (#665). BUDGET_JOURNAL_IN, a file of the
+// steps and the owners they reach (#665), and each MRP timer's expiry with the
+// participant that owns it, read off the CPU's register file at the timer
+// callback's entry and at its participant's creation (note_owner; PR #934).
+// BUDGET_JOURNAL_IN, a file of the
 // journal's bytes, is loaded over the flash image at the journal; at the end
-// the journal's bytes are written to BUDGET_JOURNAL_OUT.
+// the journal's bytes are written to BUDGET_JOURNAL_OUT. --shared runs many scripts
+// as one simulation that forks where they part (shared_steps.hpp).
 #include "Vsim.h"
 #include "budget_config.hpp"
 #include "verilator_harness.hpp"
 #include "flash.hpp"
+#include "shared_steps.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -23,7 +28,7 @@
 #include <cstdlib>
 #include <deque>
 #include <fstream>
-#include <sstream>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -71,32 +76,39 @@ struct Pass {
     std::uint64_t start_cpu = 0, start_sys = 0, instr = 0;
     std::array<std::uint64_t, N_REGIONS> fetch{}, fetch_wait{}, load{}, store{}, lsu_wait{};
     unsigned mbx_writes = 0;
+    bool step = false;   // the saved-state store's step was entered (step_pc)
+    bool mbx_seen = false;  // the pass has addressed the mailbox
+    bool aged = false;   // the step was entered before the pass addressed the mailbox: an aged step's (THE STEP)
     std::string writes;  // the mailbox writes, "cycle:word:value" each
     std::array<std::uint64_t, n_modules + 1> module_cycles{};
 };
 
-struct Step { std::string op; std::vector<std::string> args; };
-
 class Bench {
 public:
-    Bench(const char* script, const char* flash_image) : flash_(0, 0) {
-        if (flash_image[0] != '-') flash_.load(flash_image, 0);
-        if (const char* journal = std::getenv("BUDGET_JOURNAL_IN")) flash_.load(journal, journal_offset);
-        std::ifstream input(script);
-        if (!input) throw std::runtime_error("cannot open stimulus script");
-        std::string line;
-        while (std::getline(input, line)) {
-            if (line.empty() || line[0] == '#') continue;
-            std::istringstream words(line);
-            Step step;
-            words >> step.op;
-            for (std::string w; words >> w;) step.args.push_back(w);
-            steps_.push_back(step);
-        }
-        if (steps_.empty() || steps_.back().op != "end") throw std::runtime_error("script must end with end");
+    // The part's erase and page-program times (part 0, 1), in bus cycles, from BUDGET_FLASH_US "erase:program" in
+    // microseconds, which run.py sets for a group that declares them (bind_save.py); without it a save is the CPU's
+    // and the loop's own work. The SUMMARY line records them.
+    static std::uint64_t flash_cycles(unsigned part) {
+        const char* text = std::getenv("BUDGET_FLASH_US");
+        if (text == nullptr) return 0;
+        unsigned long erase = 0;
+        unsigned long program = 0;
+        char rest = 0;
+        if (std::sscanf(text, "%lu:%lu%c", &erase, &program, &rest) != 2)
+            throw std::runtime_error("BUDGET_FLASH_US is erase:program in microseconds");
+        return (part == 0 ? erase : program) * (sys_hz / 1000000);
     }
 
-    void sample(Vsim& dut, bool cpu_rising) {
+    Bench(SharedSteps& script, const char* flash_image)
+        : flash_(flash_cycles(0), flash_cycles(1)), script_(script) {
+        // The store's journal is the flash map's (budget_config.hpp), the KLJ3 journal at the split placement
+        // (#823): the device refuses a write outside it, and its reads are the FLASHRD runs below.
+        flash_.journal(journal_offset, journal_size);
+        if (flash_image[0] != '-') flash_.load(flash_image, 0);
+        if (const char* journal = std::getenv("BUDGET_JOURNAL_IN")) flash_.load(journal, journal_offset);
+    }
+
+    void sample(Vsim& dut) {
         ++sys_;
         if (dut.sys_reset) return;
         if (dut.mbx_ms_tick) {
@@ -108,13 +120,24 @@ public:
         if (rx_commit(dut)) {
             std::printf("RXC %llu %u\n", ull(sys_), rx_channel(dut));
         }
+        // A record its channel's bucket had no token for is held (#917): its hold, in its commit's place, and
+        // its commit at the channel's next refill, which grade.py credits to the frame that channel holds.
+        if (rx_hold(dut)) {
+            std::printf("RXH %llu %u\n", ull(sys_), rx_channel(dut));
+        }
+        if (const unsigned released = rx_release(dut)) {
+            for (unsigned c = 0; c < n_ch; ++c) {
+                if ((released >> c) & 1u) std::printf("RXR %llu %u\n", ull(sys_), c);
+            }
+        }
         if (evt_write(dut)) {
             std::printf("EVW %llu %u %08x\n", ull(sys_), evt_addr(dut), evt_data(dut));
+            event_word(evt_addr(dut) % ev_words, evt_data(dut));
         }
         egress_sample(dut);
         ingress_sample(dut);
         flash_sample(dut);
-        if (cpu_rising) cpu_sample(dut);
+        cpu_sample(dut);
         run_script();
     }
 
@@ -133,6 +156,9 @@ public:
         put(dut.mbx_tx_ready, tx_ready_);
         put(dut.mbx_link_up, std::uint8_t(link_));
         put(dut.mbx_gm_change, std::uint8_t(gm_pulse_));
+        put(dut.mbx_avb_chg, std::uint8_t(dp_pulse_[0]));
+        put(dut.mbx_asp_chg, std::uint8_t(dp_pulse_[1]));
+        put(dut.mbx_amap_wr, std::uint8_t(dp_pulse_[2]));
         if (gm_dirty_) {
             for (unsigned i = 0; i < n_if; ++i) set_gm(dut, i, gm_id_[i], gm_domain_[i]);
             gm_dirty_ = false;
@@ -148,6 +174,7 @@ public:
 
     void report() const {
         flush_idle();
+        flush_reads();
         if (const char* path = std::getenv("BUDGET_JOURNAL_OUT")) {
             std::ofstream out(path, std::ios::binary);
             for (std::uint32_t a = journal_offset; a < journal_offset + journal_size; ++a)
@@ -157,6 +184,7 @@ public:
         std::string text = "SUMMARY";
         text += " sys=" + std::to_string(sys_) + " cpu=" + std::to_string(cpu_) + " passes=" + std::to_string(passes_);
         text += " instr=" + std::to_string(instr_) + " bus_errors=" + std::to_string(bus_errors_) + " traps=" + std::to_string(traps_);
+        text += " flash_erase=" + std::to_string(flash_cycles(0)) + " flash_program=" + std::to_string(flash_cycles(1));
         text += mbx_read_.text("mbx_read") + mbx_write_.text("mbx_write");
         text += host_.text("host_cycles");
         for (unsigned r = 0; r < N_REGIONS; ++r) {
@@ -190,15 +218,19 @@ private:
     struct Sent { unsigned interface; std::vector<std::uint8_t> bytes; };
 
     void host_sample(Vsim& dut) {
-        if (dut.mbx_host_req) host_req_at_ = sys_;
-        if (!dut.mbx_host_ack) return;
+        if (host_req(dut)) host_req_at_ = sys_;
+        if (!host_ack(dut)) return;
         host_.add(sys_ - host_req_at_);
-        const unsigned word = dut.mbx_host_addr;
+        const unsigned word = host_addr(dut);
         if (host_we_) {
             if (word == filter_en_word && host_wdata_) filter_open_ = true;
             for (unsigned ch = 0; ch < n_ch; ++ch)
                 if (word == tx_head_word(ch)) { ++tx_commits_[ch]; std::printf("TXC %llu %u %u\n", ull(sys_), ch, host_wdata_); }
             if (word == tmr_cmd_word) ++tmr_writes_.at(host_wdata_ & 0xffu).at(host_wdata_ >> 30);
+            if (word == evt_tail_word) {
+                evt_released_ += std::uint16_t(host_wdata_ - evt_tail_);
+                evt_tail_ = host_wdata_;
+            }
             char buf[64];
             std::snprintf(buf, sizeof buf, " %llu:%x:%x", ull(sys_), word, host_wdata_);
             pass_.writes += buf;
@@ -223,8 +255,18 @@ private:
         egress_.clear();
     }
 
+    // One word of an event record: a whole record is posted, and a TICK record's centiseconds counted.
+    void event_word(unsigned word, std::uint32_t data) {
+        if (word == 0) evt_type_ = data & 0xffu;
+        if (word == 1) evt_count_ = (data >> ev_tick_count_lsb) & ev_tick_count_mask;
+        if (word != ev_words - 1) return;
+        ++evt_posted_;
+        if (evt_type_ == ev_tick_type) centiseconds_ += evt_count_;
+    }
+
     void ingress_sample(Vsim& dut) {
         gm_pulse_ = 0;
+        dp_pulse_[0] = dp_pulse_[1] = dp_pulse_[2] = 0;
         if (frames_.empty() || sys_ < ingress_at_ || !dut.mbx_rx_valid || !dut.mbx_rx_ready) return;
         if (offset_ == 0)
             std::printf("RXS %llu %u %zu %s\n", ull(sys_), frames_.front().interface,
@@ -236,10 +278,58 @@ private:
         ingress_at_ = sys_ + gap_;
     }
 
+    // The saved-state store's flash steps, each closed command as its chip select falls: an erase or a page
+    // program (FLASHOP, with its address and bytes), a busy poll (FLASHPOLL), and the journal's reads, one
+    // FLASHRD line for each run of reads, each starting inside the span the run has read and within read_gap
+    // cycles of its last (the uncached window reads a word for each byte load): a read-back step's 128 bytes,
+    // a boot judgement's slot. A save's read-backs are so seen though their passes write nothing to the
+    // mailbox (save_window.py). An erase or a page program ends the run before it (flash_sample), so no line's
+    // reads come from both sides of a write and the lines keep the order the device saw (save_grade.in_order).
+    void flash_closed() {
+        const auto command = flash_.command();
+        const auto address = flash_.address();
+        if (command == 0x05) std::printf("FLASHPOLL %llu\n", ull(sys_));
+        if ((command != 0x03 && command != 0x0b) || address < journal_offset || address >= journal_offset + journal_size)
+            return;
+        if (address < read_start_ || address > read_next_ || sys_ - read_last_ > read_gap) {
+            flush_reads();
+            read_first_ = sys_;
+            read_start_ = read_next_ = address;
+        }
+        read_next_ = std::max(read_next_, flash_.cursor());
+        read_last_ = sys_;
+    }
+
+    void flush_reads() const {
+        if (read_next_ == read_start_) return;
+        std::printf("FLASHRD %llu %llu %06x %u\n", ull(read_first_), ull(read_last_), read_start_,
+                    read_next_ - read_start_);
+        read_start_ = read_next_;
+    }
+
     void flash_sample(Vsim& dut) {
         if (flash_cs_ && !dut.flash_cs) {
+            flash_closed();
+            const auto address = flash_.address();
+            const auto programmed = flash_.programmed_bytes;
             const auto op = flash_.deselect(sys_);
-            if (op) std::printf("FLASHOP %llu %u\n", ull(sys_), op);
+            if (op) {
+                flush_reads();
+                read_start_ = read_next_ = ~0u;
+                const auto bytes = flash_.programmed_bytes - programmed;
+                std::printf("FLASHOP %llu %u %06x %u\n", ull(sys_), op, address, bytes);
+                // the bytes a page program left in the device, so a save's container is read off the log (#920,
+                // save_burst.py)
+                if (op == 0x02) {
+                    std::string text;
+                    char b[3];
+                    for (std::uint32_t a = address; a < address + bytes; ++a) {
+                        std::snprintf(b, sizeof b, "%02x", flash_.byte(a));
+                        text += b;
+                    }
+                    std::printf("FLASHDATA %llu %06x %s\n", ull(sys_), address, text.c_str());
+                }
+            }
         }
         flash_cs_ = dut.flash_cs;
         if (dut.flash_rx_valid && dut.flash_rx_ready) flash_pending_ = false;
@@ -268,9 +358,23 @@ private:
                 std::printf("PC %llu %08x\n", ull(cpu_), last_pc_);
             }
             if (last_pc_ == pass_pc) pass_boundary();
-            // A function entry a probe starts at (a test-only entry's call), by its symbol.
+            if (last_pc_ == step_pc) {
+                pass_.step = true;
+                pass_.aged = pass_.aged || !pass_.mbx_seen;
+            }
+            // A function entry a probe starts at (a test-only entry's call), by its symbol; an MRP timer's
+            // expiry with its owner, read off its own argument at the entry (owner_of); an MRPDU's build with its
+            // participant, read off its slot at the entry (builder_of).
             for (unsigned e = 0; e < n_entries; ++e)
-                if (last_pc_ == entry_pc[e]) std::printf("ENTRY %llu %s\n", ull(sys_), entry_name[e]);
+                if (last_pc_ == entry_pc[e]) {
+                    if (entry_owned[e])
+                        std::printf("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], owner_of(dut).c_str());
+                    else if (entry_pc[e] == build_pc)
+                        std::printf("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], builder_of(dut).c_str());
+                    else
+                        std::printf("ENTRY %llu %s\n", ull(sys_), entry_name[e]);
+                }
+            note_owner(dut);
         }
         if (trap_valid(dut)) {
             ++traps_;
@@ -304,6 +408,7 @@ private:
             const auto r = region_of(lsu_address(dut));
             const bool write = lsu_write(dut);
             (write ? pass_.store : pass_.load)[r] += 1;
+            pass_.mbx_seen = pass_.mbx_seen || r == MBX;
             lsu_at_[lsu_cmd_id(dut)] = {cpu_, r, write, lsu_address(dut)};
         }
         if (lsu_rsp_valid(dut)) {
@@ -334,7 +439,59 @@ private:
             if (last_pc_ == span_pc[s]) open = {true, prev_pc + 4u, sys_, cpu_};
         }
         for (unsigned c = 0; c < n_calls; ++c)
-            if (last_pc_ == call_pc[c]) std::printf("CALL %llu %llu %s\n", ull(sys_), ull(cpu_), call_name[c]);
+            if (last_pc_ == call_pc[c]) {
+                ++calls_[c];
+                std::printf("CALL %llu %llu %s\n", ull(sys_), ull(cpu_), call_name[c]);
+            }
+    }
+
+    // The MRP participants' registry (#665, PR #934): lwSRP's three timers of a participant share one argument,
+    // its port's timer_arg, which mrp_app_create registers with shlan_timer_init (the LeaveAll timer's, cb
+    // on_la_timer) inside msrp_app_create or mvrp_app_create; srp_mbx.c's create_participants creates an
+    // interface's MSRP, then its MVRP, then publishes that interface's Domain, mbx_pub_domain(index, false, ...).
+    // Each argument is bound there, at its participant's creation, to its interface and application, so a timer's
+    // expiry names its owner by its own argument (a0 at the callback's entry), never by an output after it. A
+    // creation that does not end in that publication of exactly one MSRP and one MVRP binds nothing (unbound).
+    void note_owner(const Vsim& dut) {
+        if (last_pc_ == msrp_create_pc) {
+            creating_ = 1;
+        } else if (last_pc_ == mvrp_create_pc) {
+            creating_ = 2;
+        } else if (last_pc_ == timer_init_pc && reg(dut, 11) == la_timer_pc && creating_) {
+            pending_.push_back({reg(dut, 12), creating_});
+        } else if (last_pc_ == pub_domain_pc && reg(dut, 11) == 0u && !pending_.empty()) {
+            const std::uint32_t index = reg(dut, 10);
+            const bool pair = pending_.size() == 2 && pending_[0].app != pending_[1].app && index < n_if;
+            for (const auto& p : pending_) {
+                std::string who = pair ? "if" + std::to_string(index) + (p.app == 1 ? " MSRP" : " MVRP") : "unbound";
+                if (pair) owners_[p.arg] = who;
+                else owners_.erase(p.arg);
+                std::printf("PARTICIPANT %llu %08x %s\n", ull(sys_), p.arg, who.c_str());
+            }
+            pending_.clear();
+            creating_ = 0;
+        }
+    }
+
+    // A timer callback's owner, by its argument (a0): the participant the registry bound it to, or unresolved.
+    std::string owner_of(const Vsim& dut) const {
+        const std::uint32_t arg = reg(dut, 10);
+        const auto at = owners_.find(arg);
+        if (at != owners_.end()) return at->second;
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "unresolved %08x", arg);
+        return buf;
+    }
+
+    // A build's participant (#665, PR #934): srp_mbx.c's build_mrpdu(m, i, slot) builds exactly one participant's
+    // MRPDU, slot 2n interface n's MSRP and 2n + 1 its MVRP (participant), its slot a2 at the entry; a slot past the
+    // point's interfaces is unresolved.
+    std::string builder_of(const Vsim& dut) const {
+        const std::uint32_t slot = reg(dut, 12);
+        if (slot / 2u < n_if) return "if" + std::to_string(slot / 2u) + (slot % 2u ? " MVRP" : " MSRP");
+        char buf[32];
+        std::snprintf(buf, sizeof buf, "unresolved %08x", slot);
+        return buf;
     }
 
     // The code words fetched before the mailbox opened (boot) and after it (service).
@@ -354,15 +511,40 @@ private:
         pass_.start_sys = sys_;
         pass_.instr = 1;
         pass_open_ = true;
+        if (flood_gm_) flood_gm();
+    }
+
+    // flood gm 1: a grandmaster change as every pass starts, the interfaces in turn, each a new identity, so no
+    // pass is without input: the event sources' contract coalesces them but sets no rate (mailbox.yaml).
+    void flood_gm() {
+        const unsigned i = flood_count_ % n_if;
+        gm_id_.at(i) = 0x0a0b0c0dfffd0000ULL + (flood_count_ & 0xffffu);
+        gm_pulse_ |= 1u << i;
+        gm_dirty_ = true;
+        ++flood_count_;
+    }
+
+    // The store's own cycles in the pass: its modules' (store_module).
+    std::uint64_t store_cycles() const {
+        std::uint64_t n = 0;
+        for (unsigned m = 0; m < n_modules; ++m)
+            if (store_module[m]) n += pass_.module_cycles[m];
+        return n;
     }
 
     void finish_pass() {
         const auto cycles = cpu_ - pass_.start_cpu;
+        if (pass_.step) ++step_passes_;
         if (pass_.mbx_writes == 0) {
             ++idle_count_;
             idle_max_ = std::max(idle_max_, cycles);
             idle_min_ = std::min(idle_min_, cycles);
             ++quiet_run_;
+            // A pass that carries the store's step though it writes nothing to the mailbox (THE STEP, ctrl_loop.h),
+            // aged=1 when the step came before the pass addressed the mailbox, as an aged step's pass takes it.
+            if (pass_.step)
+                std::printf("STEPPASS %llu %llu %llu %llu store=%llu aged=%u\n", ull(passes_), ull(pass_.start_sys),
+                            ull(pass_.start_cpu), ull(cycles), ull(store_cycles()), unsigned(pass_.aged));
             return;
         }
         quiet_run_ = 0;
@@ -375,6 +557,10 @@ private:
             if (pass_.store[r]) text += " store_" + std::string(region_name[r]) + "=" + std::to_string(pass_.store[r]);
             if (pass_.lsu_wait[r]) text += " wait_" + std::string(region_name[r]) + "=" + std::to_string(pass_.lsu_wait[r]);
         }
+        // aged=1 as on a STEPPASS line: an aged step's pass writes to the mailbox once THE RETRY's round after
+        // the step re-arms AECP's timer (ctrl_loop.h)
+        if (pass_.step)
+            text += " step=1 store=" + std::to_string(store_cycles()) + " aged=" + std::to_string(unsigned(pass_.aged));
         text += " code_words=" + std::to_string(code_words_) + " mods=";
         for (unsigned m = 0; m <= n_modules; ++m)
             if (pass_.module_cycles[m])
@@ -402,19 +588,81 @@ private:
             return tmr_writes_.at(slot).at(op) > tmr_mark_.at(slot).at(op);
         }
         if (s.op == "quiet") return frames_.empty() && quiet_run_ >= std::stoul(s.args.at(0));
+        // steps <n>: n passes that carried the store's step have ended; ticks <n>: TICK records carrying n
+        // centiseconds have been posted (an aged window's opening age, save_window.py).
+        if (s.op == "steps") return step_passes_ - steps_mark_ >= std::stoull(s.args.at(0));
+        if (s.op == "ticks") return centiseconds_ - ticks_mark_ >= std::stoull(s.args.at(0));
         if (s.op == "drained") return frames_.empty();
+        // events <n>: the event ring holds at most n records the core has not released.
+        if (s.op == "events") return evt_posted_ - evt_released_ / ev_words <= std::stoull(s.args.at(0));
+        // flash erase|program <n>: the device has taken n of them since power on. A save's phases start at these
+        // (save_window.py).
+        if (s.op == "flash") {
+            const auto& kind = s.args.at(0);
+            const auto n = std::stoull(s.args.at(1));
+            if (kind == "erase") return flash_.erases >= n;
+            if (kind == "program") return flash_.programs >= n;
+            throw std::runtime_error("unknown flash wait " + kind);
+        }
+        // call <function> <n>: n entries of a CALL line's function since the wait began: a save's seal, its read-backs
+        // (bind_save.py's arrivals).
+        if (s.op == "call") {
+            for (unsigned c = 0; c < n_calls; ++c)
+                if (s.args.at(0) == call_name[c]) return calls_[c] - calls_mark_[c] >= std::stoull(s.args.at(1));
+            throw std::runtime_error("unknown call " + s.args.at(0));
+        }
         throw std::runtime_error("unknown wait " + s.op);
     }
 
+    // reply <if> <ch> <offset>:<hex> [on=<n>] <offset>=<hex> ...: the newest frame the channel sent (on interface
+    // n, if given) whose bytes at offset match, patched, queued as a received frame.
+    void queue_reply(const Step& s) {
+        const unsigned ch = std::stoul(s.args.at(1));
+        const auto& sel = s.args.at(2);
+        const auto colon = sel.find(':');
+        const std::size_t sel_at = std::stoul(sel.substr(0, colon));
+        const auto sel_hex = sel.substr(colon + 1);
+        int on = -1;
+        for (std::size_t a = 3; a < s.args.size(); ++a)
+            if (s.args[a].rfind("on=", 0) == 0) on = std::stoi(s.args[a].substr(3));
+        const std::vector<std::uint8_t>* chosen = nullptr;
+        for (auto it = last_wire_.at(ch).rbegin(); it != last_wire_.at(ch).rend() && !chosen; ++it) {
+            const auto& bytes = it->bytes;
+            bool match = (on < 0 || int(it->interface) == on) && bytes.size() >= sel_at + sel_hex.size() / 2;
+            for (std::size_t i = 0; match && i + 1 < sel_hex.size(); i += 2)
+                match = bytes[sel_at + i / 2] == std::stoul(sel_hex.substr(i, 2), nullptr, 16);
+            if (match) chosen = &bytes;
+        }
+        if (!chosen) throw std::runtime_error("reply: no frame the channel sent matches " + sel);
+        Frame f{unsigned(std::stoul(s.args.at(0))), *chosen};
+        for (std::size_t a = 3; a < s.args.size(); ++a) {
+            if (s.args[a].rfind("tag=", 0) == 0) { f.tag = s.args[a].substr(4); continue; }
+            if (s.args[a].rfind("on=", 0) == 0) continue;
+            const auto eq = s.args[a].find('=');
+            std::size_t at = std::stoul(s.args[a].substr(0, eq));
+            const auto hex = s.args[a].substr(eq + 1);
+            for (std::size_t i = 0; i + 1 < hex.size(); i += 2) f.bytes.at(at++) = std::stoul(hex.substr(i, 2), nullptr, 16);
+        }
+        std::string text;
+        char b[3];
+        for (auto byte : f.bytes) { std::snprintf(b, sizeof b, "%02x", byte); text += b; }
+        std::printf("REPLY %llu %u %s\n", ull(sys_), f.interface, text.c_str());
+        frames_.push_back(f);
+    }
+
     void run_script() {
-        while (step_ < steps_.size()) {
-            const Step& s = steps_[step_];
+        while (step_ < script_.steps().size()) {
+            script_.part(step_);
+            const Step& s = script_.steps()[step_];
             if (s.op == "wait") {
                 if (!armed_) {
                     armed_ = true;
                     wait_from_ = sys_;
                     tx_mark_ = tx_commits_;
                     wire_mark_ = wire_frames_;
+                    steps_mark_ = step_passes_;
+                    ticks_mark_ = centiseconds_;
+                    calls_mark_ = calls_;
                     quiet_run_ = 0;
                 }
                 std::vector<std::string> args(s.args.begin() + 1, s.args.end());
@@ -437,39 +685,7 @@ private:
                 if (s.args.size() > 2) f.tag = s.args[2];
                 frames_.push_back(f);
             } else if (s.op == "reply") {
-                // reply <if> <ch> <offset>:<hex> [on=<n>] <offset>=<hex> ...: the newest frame the
-                // channel sent (on interface n, if given) whose bytes at offset match, patched
-                const unsigned ch = std::stoul(s.args.at(1));
-                const auto& sel = s.args.at(2);
-                const auto colon = sel.find(':');
-                const std::size_t sel_at = std::stoul(sel.substr(0, colon));
-                const auto sel_hex = sel.substr(colon + 1);
-                int on = -1;
-                for (std::size_t a = 3; a < s.args.size(); ++a)
-                    if (s.args[a].rfind("on=", 0) == 0) on = std::stoi(s.args[a].substr(3));
-                const std::vector<std::uint8_t>* chosen = nullptr;
-                for (auto it = last_wire_.at(ch).rbegin(); it != last_wire_.at(ch).rend() && !chosen; ++it) {
-                    const auto& bytes = it->bytes;
-                    bool match = (on < 0 || int(it->interface) == on) && bytes.size() >= sel_at + sel_hex.size() / 2;
-                    for (std::size_t i = 0; match && i + 1 < sel_hex.size(); i += 2)
-                        match = bytes[sel_at + i / 2] == std::stoul(sel_hex.substr(i, 2), nullptr, 16);
-                    if (match) chosen = &bytes;
-                }
-                if (!chosen) throw std::runtime_error("reply: no frame the channel sent matches " + sel);
-                Frame f{unsigned(std::stoul(s.args.at(0))), *chosen};
-                for (std::size_t a = 3; a < s.args.size(); ++a) {
-                    if (s.args[a].rfind("tag=", 0) == 0) { f.tag = s.args[a].substr(4); continue; }
-                    if (s.args[a].rfind("on=", 0) == 0) continue;
-                    const auto eq = s.args[a].find('=');
-                    std::size_t at = std::stoul(s.args[a].substr(0, eq));
-                    const auto hex = s.args[a].substr(eq + 1);
-                    for (std::size_t i = 0; i + 1 < hex.size(); i += 2) f.bytes.at(at++) = std::stoul(hex.substr(i, 2), nullptr, 16);
-                }
-                std::string text;
-                char b[3];
-                for (auto byte : f.bytes) { std::snprintf(b, sizeof b, "%02x", byte); text += b; }
-                std::printf("REPLY %llu %u %s\n", ull(sys_), f.interface, text.c_str());
-                frames_.push_back(f);
+                queue_reply(s);
             } else if (s.op == "gap") {
                 gap_ = std::stoull(s.args.at(0));
             } else if (s.op == "link") {
@@ -483,6 +699,21 @@ private:
                 gm_pulse_ |= 1u << i;
                 gm_dirty_ = true;
                 std::printf("GM %llu %u\n", ull(sys_), i);
+            } else if (s.op == "datapath") {
+                // datapath <avb|asp|amap> <if>: a one-cycle pulse of the face block's change input (#894), which the
+                // mailbox posts as AVB_INFO_CHANGED, AS_PATH_CHANGED or AMAP_LIVE_WRITE
+                static constexpr std::array<const char*, 3> kinds = {"avb", "asp", "amap"};
+                unsigned kind = 3;
+                for (unsigned k = 0; k < 3; ++k) if (s.args.at(0) == kinds[k]) kind = k;
+                if (kind == 3) throw std::runtime_error("unknown datapath change " + s.args.at(0));
+                const unsigned i = std::stoul(s.args.at(1));
+                dp_pulse_[kind] |= 1u << i;
+                std::printf("DATAPATH %llu %s %u\n", ull(sys_), kinds[kind], i);
+            } else if (s.op == "flood") {
+                // flood gm <0|1>: a grandmaster change as every pass starts while on (flood_gm)
+                if (s.args.at(0) != "gm") throw std::runtime_error("unknown flood " + s.args.at(0));
+                flood_gm_ = std::stoul(s.args.at(1)) != 0;
+                std::printf("FLOOD %llu gm %u %llu\n", ull(sys_), unsigned(flood_gm_), ull(flood_count_));
             } else if (s.op == "txready") {
                 tx_ready_ = std::stoul(s.args.at(0)) != 0;
                 std::printf("TXREADY %llu %u\n", ull(sys_), unsigned(tx_ready_));
@@ -507,17 +738,32 @@ private:
     struct LsuAt { std::uint64_t start = 0; Region region = OTHER; bool write = false; std::uint32_t address = 0; };
 
     Flash flash_;
-    std::vector<Step> steps_;
+    SharedSteps& script_;
     std::size_t step_ = 0;
     bool armed_ = false;
     bool finished_ = false;
     bool filter_open_ = false;
     bool pass_open_ = false;
+    // The journal's run of reads in progress (flash_closed): its first and last read, its first byte and the
+    // byte after its last.
+    static constexpr std::uint64_t read_gap = sys_hz / 1000;
+    mutable std::uint64_t read_first_ = 0, read_last_ = 0;
+    mutable std::uint32_t read_start_ = 0, read_next_ = 0;
+    bool flood_gm_ = false;
+    std::uint64_t flood_count_ = 0;
     std::uint64_t sys_ = 0, cpu_ = 0, instr_ = 0, passes_ = 0, wait_from_ = 0;
     unsigned now_ms_ = 0;
     std::uint32_t last_pc_ = 0;
+    // The participants' registry (note_owner): the application being created (1 MSRP, 2 MVRP), the LeaveAll
+    // timers' arguments it registered, and each bound argument's owner (`if0 MSRP`).
+    struct Pending { std::uint32_t arg; unsigned app; };
+    unsigned creating_ = 0;
+    std::vector<Pending> pending_;
+    std::map<std::uint32_t, std::string> owners_;
     struct OpenSpan { bool active; std::uint32_t ret; std::uint64_t sys, cpu; };
     std::array<OpenSpan, n_spans> spans_{};
+    std::array<std::uint64_t, n_calls> calls_{};       // the entries of each CALL line's function
+    std::array<std::uint64_t, n_calls> calls_mark_{};  // and their count when the running wait began
     unsigned module_ = n_modules;
     std::array<std::uint64_t, n_modules + 1> module_total_{};
     // An optional trace of committed PCs from the first commit at trace_from (a debugging aid).
@@ -530,6 +776,11 @@ private:
     std::uint32_t host_wdata_ = 0;
     std::array<unsigned, n_ch> tx_commits_{}, tx_mark_{};
     std::array<std::array<unsigned, 4>, 256> tmr_writes_{}, tmr_mark_{};  // per slot and op
+    std::uint64_t evt_posted_ = 0, evt_released_ = 0;  // event records posted, words released
+    std::uint32_t evt_type_ = 0, evt_count_ = 0;          // the record being posted: its type, a TICK's count
+    std::uint64_t centiseconds_ = 0, ticks_mark_ = 0;      // centiseconds the TICK records posted carried
+    std::uint64_t step_passes_ = 0, steps_mark_ = 0;       // passes that carried the store's step
+    std::uint32_t evt_tail_ = 0;
     unsigned wire_frames_ = 0, wire_mark_ = 0;
     std::vector<std::uint8_t> egress_;
     std::array<std::deque<Sent>, n_ch> last_wire_;  // the newest frames each channel sent, with their interface
@@ -538,6 +789,7 @@ private:
     std::uint64_t ingress_at_ = 0, gap_ = 20;
     bool tx_ready_ = true;
     unsigned link_ = 0, gm_pulse_ = 0;
+    unsigned dp_pulse_[3] = {0, 0, 0};   // the datapath change pads' pulses: AVB_INFO, AS_PATH, the live map
     bool gm_dirty_ = true;
     std::array<std::uint64_t, n_if> gm_id_{};
     std::array<unsigned, n_if> gm_domain_{};
@@ -559,7 +811,7 @@ private:
 public:
     // The host port's request fields, latched the cycle they are presented.
     void latch_host(const Vsim& dut) {
-        if (dut.mbx_host_req) { host_we_ = dut.mbx_host_we; host_wdata_ = dut.mbx_host_wdata; }
+        if (host_req(dut)) { host_we_ = host_we(dut); host_wdata_ = host_wdata(dut); }
     }
 };
 
@@ -575,36 +827,34 @@ void initialize(Vsim& dut) {
     dut.mbx_tx_ready = 1;
     dut.mbx_link_up = 0;
     dut.mbx_gm_change = 0;
+    dut.mbx_avb_chg = 0;
+    dut.mbx_asp_chg = 0;
+    dut.mbx_amap_wr = 0;
     dut.flash_tx_ready = 0;
     dut.flash_rx_valid = 0;
     dut.eval();
 }
 
-// fw_service_budget's clocking: aligned rising edges, the CPU at cpu_hz.
+// The split CPU runs on the bus clock (#665, owner decision 2026-10-30), so every rising edge
+// of sys is a CPU edge. The test SoC has no datapath: its Milan clock pad stays low.
+static_assert(cpu_hz == sys_hz, "the split CPU runs on the bus clock");
+
 void simulate(Vsim& dut, Bench& bench) {
-    const std::array<std::uint64_t, 2> frequency = {sys_hz, cpu_hz};
-    std::array<std::uint64_t, 2> edge = {1, 1};
-    std::array<std::uint64_t, 2> next{};
-    const std::array<std::uint64_t, 2> offset = {0, (500000000000ULL / cpu_hz - 500000000000ULL / sys_hz)};
-    for (unsigned i = 0; i < next.size(); ++i) next[i] = 500000000000ULL / frequency[i] + offset[i];
+    std::uint64_t edge = 1;
+    std::uint64_t next = 500000000000ULL / sys_hz;
     while (!Verilated::gotFinish() && !bench.done()) {
-        const auto time_ps = *std::min_element(next.begin(), next.end());
+        const auto time_ps = next;
         if (time_ps > sim_limit_ps) throw std::runtime_error("simulation exceeded its time limit");
         if (time_ps <= Verilated::threadContextp()->time()) throw std::runtime_error("nonmonotonic clock");
         Verilated::threadContextp()->time(time_ps);
-        if (next[0] == time_ps && !dut.sys_clk) {
+        if (!dut.sys_clk) {
             bench.latch_host(dut);
-            bench.sample(dut, next[1] == time_ps && !dut.milan_clk);
+            bench.sample(dut);
         }
-        for (unsigned i = 0; i < next.size(); ++i) {
-            if (next[i] != time_ps) continue;
-            if (i == 0) dut.sys_clk = !dut.sys_clk;
-            if (i == 1) dut.milan_clk = !dut.milan_clk;
-            ++edge[i];
-            next[i] = edge[i] * (500000000000ULL / frequency[i])
-                + edge[i] * (500000000000ULL % frequency[i]) / frequency[i] + offset[i];
-        }
-        if (edge[0] > 128) dut.sys_reset = 0;
+        dut.sys_clk = !dut.sys_clk;
+        ++edge;
+        next = edge * (500000000000ULL / sys_hz) + edge * (500000000000ULL % sys_hz) / sys_hz;
+        if (edge > 128) dut.sys_reset = 0;
         dut.eval();
         if (!dut.sys_clk && bench.drive(dut)) dut.eval();
     }
@@ -615,12 +865,18 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOFBF, 1 << 20);
     Verilated::commandArgs(argc, argv);
     milan::tb::Checker check{"ctrl_service_budget"};
+    SharedSteps script;
     try {
-        if (argc != 3) throw std::runtime_error("expected the stimulus script and the flash image (or -)");
+        const bool shared = argc == 5 && std::string(argv[1]) == "--shared";
+        if (argc != 3 && !shared)
+            throw std::runtime_error("expected the stimulus script and the flash image (or -), or --shared, a list of "
+                                     "scripts and their logs, the flash image and the jobs");
+        if (shared) script.open_list(argv[2], std::stoi(argv[4]));
+        else script.open(argv[1]);
         const milan::tb::Model<Vsim> model;
         auto& dut = *model.get();
         initialize(dut);
-        Bench bench(argv[1], argv[2]);
+        Bench bench(script, argv[shared ? 3 : 2]);
         simulate(dut, bench);
         check.that("every stimulus step completed", bench.done());
         bench.report();
@@ -630,5 +886,5 @@ int main(int argc, char** argv) {
         check.that("simulation completed without boundary failures", false);
     }
     std::fflush(stdout);
-    return check.report();
+    script.finish(check.report());
 }

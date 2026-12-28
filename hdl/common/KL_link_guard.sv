@@ -4,125 +4,75 @@
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
 
-//---------------------------------------------------------------------------//
 /*
-------------------------------------------------------------------------------
-  File        : KL_link_guard.sv
-  Description : L1/L2 link-bounce supervisor. The eth_tx/eth_rx clock
-                domains ride PHY-provided clocks (GMII: both from RXC;
-                MII: TX_CLK/RX_CLK), so a link bounce stops or glitches
-                them and the MAC's sys<->eth CDC halves desync - the
-                silicon-proven "TX wedge until reload" (2026-07-19).
-                The proven recovery is holding the MAC's sys side in
-                reset (LINK_CTRL[1] -> macsys) across the outage and
-                releasing it once the eth clocks are stable again; the
-                earlier manual recovery took 5-20 s.
-
-                This block does it in hardware: each eth domain exports a
-                divide-by-2 toggle (plain FF, flips every cycle). The
-                toggles are synchronized here and their transition rate
-                is watched; no transition for DEAD_CYC_C clk_i cycles
-                declares the clock dead: 4,096 cycles is 82 us at the
-                50 MHz Milan clock the AX7101 reference build drives
-                clk_i with (axis_clk), 41 us at 100 MHz, against the
-                slowest legal eth clock (MII 10M, 2.5 MHz, a transition
-                every 800 ns). Any death asserts reinit_o immediately and
-                holds it until BOTH clocks have run glitch-free for
-                SETTLE_CYC_C clk_i cycles: 2,097,152 cycles is 41.94 ms
-                at 50 MHz, 20.97 ms at 100 MHz, riding through the PHY's
-                clock wobble during renegotiation. Recovery is then
-                automatic and sub-50-ms with zero software involvement;
-                the LINK_CTRL[1] manual strobe remains OR-ed in as a
-                firmware-controlled fallback.
-
-                link_est_o = "eth RX clock alive" - the first hardware
-                link truth on boards whose MDIO is unusable (Arty
-                MII-PMOD); it feeds eff_link (ADP/AVB_INTERFACE
-                counters) as a veto on the firmware-maintained sw_link.
-
-                eth_rst_o completes the CDC story in RTL (gaps 5: the
-                sys-side reinit alone was a workaround - the ETH-side
-                CDC halves kept their pointers unless software also
-                strobed phy_crg_reset). It is the sequenced eth-domain
-                CDC reset request: asserted with reinit_o on clock
-                death, held through HOLD and the FIRST half of SETTLE
-                (so both eth clocks apply it for >=SETTLE/2 clean
-                cycles - the SoC turns it into a per-eth-domain
-                synchronized reset), then released mid-settle while the
-                sys side is STILL held. Release order is therefore
-                always eth-first-then-sys: when reinit_o finally drops,
-                both CDC halves have restarted from matched (zero)
-                pointers and no software strobe is needed. The manual
-                LINK_CTRL[1] path stays sys-only when the automatic
-                sequence is bypassed.
-
-                stat_o packs {bounce_cnt, flags, state} for the
-                LINKG_STAT CSR; freeze_i is a CSR test hook that fakes
-                clock death (full FSM drill on silicon without touching
-                the cable).
-
-  Spec refs   : docs/fpga/FPGA_DESIGN.md section 3 (GMII link-bounce CDC
-                desync); milan_soc.py MilanNIC reinit note (2026-07-19)
-  Company     : Kebag Logic
-  Project     : Milan AVB endstation
-------------------------------------------------------------------------------
-*/
-//---------------------------------------------------------------------------//
+ * KL_link_guard: resets the Ethernet MAC when a clock of the PHY has stopped, and lets it go when both run again.
+ *
+ * Why: one side of the MAC runs on clocks that come from the PHY (GMII: both from RXC; MII: TX_CLK and RX_CLK). When
+ * the link drops, they stop or jump, and the FIFOs between this side and the system side get out of step. The MAC then
+ * sends nothing more until both sides have been reset together.
+ *
+ * How it sees a clock: each one drives a bit that changes on every cycle (rx_tgl_i, tx_tgl_i). If the bit stays the
+ * same for DEAD_CYC_C cycles of clk_i, the clock has stopped. These two bits must have no reset, or the guard would
+ * stop them with its own and never let go.
+ *
+ *   RUN_S      Nothing is held. A stopped clock, a rising man_reinit_i or mode_hold_i starts an episode.
+ *   HOLD_S     Both resets are on, until both clocks run and mode_hold_i is 0.
+ *   SETTLE_S   Both clocks must go on for SETTLE_CYC_C cycles. Half-way eth_rst_o ends, at the end reinit_o. If a clock
+ *              stops, it is HOLD_S again.
+ *
+ * The Ethernet side starts first, so the system side finds it ready, with all FIFO pointers at 0.
+ *
+ * A clock that has not run since the reset does not count as stopped, so a build without a PHY stays in RUN_S.
+ * With dis_i only mode_hold_i starts an episode, and that one runs to its end. In the cycle after it the other causes
+ * count once more, and both resets are on for that cycle. At any other time man_reinit_i resets the system side alone.
+ * docs/litex/CLOCK_DOMAINS.md has the resets of the whole design.
+ */
 
 `default_nettype none
 
 module KL_link_guard #(
-  //! no-transition window that declares an eth clock dead, in clk_i
-  //! cycles: 4,096 cycles is 82 us at the 50 MHz Milan clock the AX7101
-  //! reference build drives clk_i with (axis_clk), 41 us at 100 MHz
+  //! cycles of clk_i without a change after which a clock has stopped: 82 us at 50 MHz. The slowest Ethernet clock,
+  //! 2.5 MHz at 10 Mb/s, changes its bit every 400 ns
   parameter int unsigned DEAD_CYC_C   = 4096,
-  //! clean-clock hold before reinit_o drops, in clk_i cycles: 2,097,152
-  //! cycles is 41.94 ms at 50 MHz, 20.97 ms at 100 MHz; eth_rst_o drops
-  //! half-way, at SETTLE_CYC_C / 2 = 1,048,576 cycles (20.97 ms at 50 MHz)
+  //! cycles of clk_i for which both clocks must run before the MAC starts: 42 ms at 50 MHz. The PHY's clocks are not
+  //! steady while it sets up a link. milan_soc.py relies on a long time here: the resets of its FIFOs end some cycles
+  //! apart
   parameter int unsigned SETTLE_CYC_C = 2097152
 ) (
-  //! guard clock, always running; the AX7101 reference build drives it
-  //! from axis_clk, the 50 MHz Milan clock
+  //! always runs. Not 62.5 MHz or a whole fraction of it: at 1 Gb/s each look at a bit would find the same value
   input  wire        clk_i,
-  input  wire        rst_n,          //! sys reset, active low
+  input  wire        rst_n,          //! synchronous reset, active low
 
-  //! async divide-by-2 toggles from the eth clock domains (plain FFs)
-  input  wire        rx_tgl_i,       //! flips every eth_rx cycle
-  input  wire        tx_tgl_i,       //! flips every eth_tx cycle
-  input  wire        act_tgl_i,      //! flips per received frame (activity)
+  // ---- from the Ethernet clocks, not synchronous to clk_i ----
+  input  wire        rx_tgl_i,       //! changes on every cycle of the receive clock
+  input  wire        tx_tgl_i,       //! changes on every cycle of the transmit clock
+  input  wire        act_tgl_i,      //! changes with every received frame
 
-  input  wire        dis_i,          //! LINK_CTRL[2]: 1 = guard disabled
-  input  wire        freeze_i,       //! LINK_CTRL[3]: test - fake clock death
-  input  wire        man_reinit_i,   //! LINK_CTRL[1]: manual MAC reinit
+  // ---- control ----
+  input  wire        dis_i,          //! LINK_CTRL[2]: 1 switches the guard off
+  input  wire        freeze_i,       //! LINK_CTRL[3]: 1 hides both clocks: one that has run counts as stopped (a test)
+  input  wire        mode_hold_i,    //! 1 while the MAC changes its clock: keep both resets on
+  output wire        mode_grant_o,   //! both resets are on, the MAC may change its clock
+  input  wire        man_reinit_i,   //! LINK_CTRL[1], or KL_gptp_txret asks for a reset
 
-  output wire        reinit_o,       //! hold the MAC sys side in reset
-  output wire        eth_rst_o,      //! sequenced eth-side CDC reset request
-                                     //! (released mid-settle, before reinit_o)
-  output wire        link_est_o,     //! hardware link estimate (rx alive)
-  output wire [31:0] stat_o,         //! LINKG_STAT readback
+  // ---- resets and state ----
+  output wire        reinit_o,       //! resets the MAC's system side
+  output wire        eth_rst_o,      //! resets the MAC's Ethernet side; ends before reinit_o
+  //! 0: the receive clock has stopped. A sign of the link without MDIO or software; also 1 before that clock ever ran
+  output wire        link_est_o,
+  output wire [31:0] stat_o,         //! register LINKG_STAT
 
-  //! EPISODE EVIDENCE, for a consumer that has to know whether a recovery
-  //! it asked for actually happened (issue #360). The two reset LEVELS
-  //! cannot answer that: `reinit_o` also carries the firmware's manual
-  //! level, and disabling the guard drops both outputs at once, so a
-  //! consumer watching levels alone cannot tell an aborted episode from a
-  //! completed one and will release state that was never destroyed.
-  output logic       epi_start_o,    //! 1 cycle: a NEW episode begins here,
-                                     //! with both resets asserted together
-  output logic       epi_done_o,     //! 1 cycle: the episode completed its
-                                     //! full sequence - hold, both eth
-                                     //! clocks clean for SETTLE_CYC_C, eth
-                                     //! released mid-settle and then sys.
-                                     //! Never asserted for a disable, a
-                                     //! reset or a re-death fallback.
-  output wire        epi_busy_o      //! an episode is running
+  // ---- episodes ----
+  //! KL_gptp_txret drops its frames by a reset and must know that this has happened (#360). The two resets do not tell:
+  //! man_reinit_i also drives reinit_o, and dis_i can end both in the middle of an episode
+  output logic       epi_start_o,    //! pulse: an episode starts, both resets are on
+  output logic       epi_done_o,     //! pulse: it ran to the end; not when dis_i or rst_n ended it
+  output wire        epi_busy_o      //! 1: an episode runs
 );
 
-  // ------------------------------------------------------------------ //
-  // Toggle synchronizers + transition detect                            //
-  // ------------------------------------------------------------------ //
+  // ---- synchronizers ----
   logic [2:0] rx_sync_r, tx_sync_r, act_sync_r;
-  logic       man_reinit_r;   //! delay FF for the manual-reinit rising edge
+  logic       man_reinit_r;
 
   always_ff @(posedge clk_i) begin : sync_ffs
     rx_sync_r    <= {rx_sync_r[1:0],  rx_tgl_i};
@@ -135,26 +85,15 @@ module KL_link_guard #(
   wire tx_trans_w  = (tx_sync_r[2]  ^ tx_sync_r[1])  && !freeze_i;
   wire act_trans_w = (act_sync_r[2] ^ act_sync_r[1]);
 
-  //! Manual reinit (LINK_CTRL[1]) rising edge -> drives the SAME sequenced
-  //! eth+sys recovery as a clock-death event. Without this the manual path was
-  //! sys-only (reinit_o) and could NOT clear an eth-side CDC desync that occurred
-  //! while the eth clocks stayed ALIVE - a warm reconfigure, or a switch bounce
-  //! whose RXC never fully dropped below the death threshold. The guard then sits
-  //! in RUN_S (both clocks alive -> no auto trigger) and linkmon's reinit resets
-  //! only the sys side, so the MAC wedges until a gateware reload despite repeated
-  //! reinit strobes. Routing it through the FSM applies eth_rst for >=SETTLE/2
-  //! clean eth cycles and releases eth-first-then-sys -> both CDC pointer sets
-  //! restart matched; firmware does not need a second reset strobe.
+  //! A request runs a whole episode, as the level resets the system side only. The Ethernet side needs it too: the
+  //! FIFOs can get out of step while both clocks run, by a short bounce or a new configuration. An edge during an
+  //! episode starts no other
   wire man_edge_w  = man_reinit_i && !man_reinit_r;
 
-  // ------------------------------------------------------------------ //
-  // Per-clock liveness (dead = no transition for DEAD_CYC_C)            //
-  // ------------------------------------------------------------------ //
+  // ---- does each clock run? ----
   localparam int unsigned DEADW_C = $clog2(DEAD_CYC_C + 1);
 
-  //! arm-on-first-transition: until a clock has EVER ticked it is treated
-  //! as alive (matches the historical "link assumed up" boot behavior and
-  //! keeps PHY-less TB/top instantiations inert with tied-off toggles)
+  //! *_dead_r counts the cycles without a change; *_armed_r: the clock has run since the reset
   logic [DEADW_C-1:0] rx_dead_r, tx_dead_r;
   logic               rx_alive_r, tx_alive_r;
   logic               rx_armed_r, tx_armed_r;
@@ -182,8 +121,7 @@ module KL_link_guard #(
     end
   end : liveness
 
-  //! RX activity seen within the last 2^27 clk_i cycles: 2.7 s at 50 MHz,
-  //! 1.3 s at 100 MHz (status/diagnostics only)
+  //! cycles since the last frame. After 2^27 - 1, 2.7 s at 50 MHz, act_recent_w falls. For LINKG_STAT only
   logic [26:0] act_age_r;
   wire         act_recent_w = (act_age_r != '1);
 
@@ -194,21 +132,15 @@ module KL_link_guard #(
     else                  act_age_r <= act_age_r + 1'b1;
   end : act_age
 
-  // ------------------------------------------------------------------ //
-  // Guard FSM: RUN -> (clock death) HOLD -> (clocks back) SETTLE -> RUN //
-  // ------------------------------------------------------------------ //
+  // ---- the episode ----
   typedef enum logic [1:0] {
-    RUN_S,       //! clocks alive, reinit released
-    HOLD_S,      //! a clock is dead: hold the MAC sys side in reset
-    SETTLE_S     //! clocks back: keep holding for SETTLE_CYC_C clean cycles
+    RUN_S,       //! no episode
+    HOLD_S,      //! waits for both clocks and for the end of mode_hold_i
+    SETTLE_S     //! both clocks run, but not for long enough yet
   } state_t;
 
   localparam int unsigned SETW_C = $clog2(SETTLE_CYC_C + 1);
-  //! eth-side CDC reset release point: half-way through SETTLE. Both eth
-  //! clocks are alive from SETTLE entry, so the eth halves see at least
-  //! SETTLE_CYC_C/2 clean clocked reset cycles before the release, and the
-  //! sys side stays held for the remaining half -> release order is always
-  //! eth-first-then-sys and both pointer sets restart matched.
+  //! here eth_rst_o ends: each side then has half of the time
   localparam int unsigned ETH_REL_CYC_C = SETTLE_CYC_C / 2;
 
   state_t             state_r;
@@ -216,7 +148,17 @@ module KL_link_guard #(
   logic [15:0]        bounce_cnt_r;
   logic               guard_rst_r;
   logic               eth_rst_r;
-  logic               bounced_r;   //! this episode already counted a cable bounce
+  logic               bounced_r;   //! this episode is in bounce_cnt_r
+
+  //! dis_i must not cut an episode short in which the MAC changes its clock
+  logic mode_episode_r;
+  always_ff @(posedge clk_i) begin : mode_episode
+    if (!rst_n) mode_episode_r <= 1'b0;
+    else if (mode_hold_i) mode_episode_r <= 1'b1;
+    else if (state_r == RUN_S) mode_episode_r <= 1'b0;
+  end : mode_episode
+
+  assign mode_grant_o = mode_hold_i && state_r == HOLD_S && eth_rst_r;
 
   wire both_alive_w = rx_alive_r && tx_alive_r;
 
@@ -231,14 +173,12 @@ module KL_link_guard #(
       epi_start_o  <= 1'b0;
       epi_done_o   <= 1'b0;
     end
-    else if (dis_i) begin
+    else if (dis_i && !mode_hold_i && !mode_episode_r) begin
       state_r     <= RUN_S;
       guard_rst_r <= 1'b0;
       eth_rst_r   <= 1'b0;
       bounced_r   <= 1'b0;
-      //! A DISABLE IS NOT A COMPLETION. Both outputs go low here without
-      //! the sequence ever finishing, which looks exactly like a completed
-      //! episode to anyone watching the levels. No completion is published.
+      // no epi_done_o: the resets end here without their full time
       epi_start_o <= 1'b0;
       epi_done_o  <= 1'b0;
     end
@@ -249,23 +189,19 @@ module KL_link_guard #(
         RUN_S : begin
           guard_rst_r <= 1'b0;
           eth_rst_r   <= 1'b0;
-          //! trigger on clock death OR a manual reinit edge - both run the full
-          //! sequenced eth-then-sys CDC reset (manual reinit is no longer sys-only)
-          if (!both_alive_w || man_edge_w) begin
+          if (!both_alive_w || man_edge_w || mode_hold_i) begin
             state_r      <= HOLD_S;
             guard_rst_r  <= 1'b1;
             eth_rst_r    <= 1'b1;
             epi_start_o  <= 1'b1;
-            //! count only genuine physical link bounces (clock death), not
-            //! software-requested reinits, so LINKG_STAT.bounce_cnt stays a
-            //! true cable-event counter
+            // bounce_cnt_r counts stopped clocks, not requests
             if (!both_alive_w) begin
               bounced_r    <= 1'b1;
               bounce_cnt_r <= (&bounce_cnt_r) ? bounce_cnt_r
                                               : bounce_cnt_r + 16'd1;
             end
             else begin
-              bounced_r    <= 1'b0;   //! manual-triggered episode - no bounce yet
+              bounced_r    <= 1'b0;
             end
           end
         end
@@ -273,14 +209,13 @@ module KL_link_guard #(
         HOLD_S : begin
           guard_rst_r <= 1'b1;
           eth_rst_r   <= 1'b1;
-          //! a real clock death arriving during a manual-triggered hold IS a
-          //! cable bounce - count it once (bounced_r guards mid-episode re-deaths)
+          // a clock that stops in a requested episode counts too, once
           if (!both_alive_w && !bounced_r) begin
             bounced_r    <= 1'b1;
             bounce_cnt_r <= (&bounce_cnt_r) ? bounce_cnt_r
                                             : bounce_cnt_r + 16'd1;
           end
-          if (both_alive_w) begin
+          if (both_alive_w && !mode_hold_i) begin
             state_r  <= SETTLE_S;
             settle_r <= '0;
           end
@@ -288,24 +223,18 @@ module KL_link_guard #(
 
         SETTLE_S : begin
           guard_rst_r <= 1'b1;
-          if (!both_alive_w) begin
+          if (!both_alive_w || mode_hold_i) begin
             state_r   <= HOLD_S;
-            eth_rst_r <= 1'b1;               //! re-death: re-arm the eth reset
+            eth_rst_r <= 1'b1;
           end
           else if (settle_r == SETW_C'(SETTLE_CYC_C)) begin
             state_r     <= RUN_S;
             guard_rst_r <= 1'b0;
-            bounced_r   <= 1'b0;   //! episode done - re-arm bounce counting
-            //! THE ONLY PATH THAT PUBLISHES COMPLETION: the eth side has
-            //! had at least SETTLE_CYC_C/2 clean clocked reset cycles and
-            //! was released first, the sys side was held for the rest, and
-            //! both clocks stayed alive throughout. A re-death above takes
-            //! the FSM back to HOLD_S without passing here.
+            bounced_r   <= 1'b0;
             epi_done_o  <= 1'b1;
           end
           else begin
             settle_r <= settle_r + 1'b1;
-            //! sequenced release: eth side first, mid-settle
             if (settle_r == SETW_C'(ETH_REL_CYC_C)) eth_rst_r <= 1'b0;
           end
         end

@@ -192,8 +192,8 @@ class MmcmServoUnitHarness {
 
     void configure_model_and_release_reset() {
         // expected CLKOUT0 config in the model (matches the servo defaults)
-        mm.regs[0x08] = 0x0595;
-        mm.regs[0x09] = 0x0080;
+        mm.regs[0x08] = 0x1556;
+        mm.regs[0x09] = 0x0180;
 
         dut->rst_n = 0; dut->sel_i = 0; dut->ref_locked_i = 0;
         dut->ref_rate_valid_i = 1; // synthetic rate input is valid
@@ -354,10 +354,11 @@ class MmcmServoUnitHarness {
     void prove_auto_repair_runs_the_safe_sequence() {
         printf("[U8] auto_repair ON: full XAPP888 safe sequence\n");
         dut->sel_i = 0; run_ms(3);
-        // corrupt the fields AND plant junk in the RESERVED bits that the
-        // RMW must preserve (ClkReg1 [12], ClkReg2 [15] - XAPP888 Tables 1/2)
-        mm.regs[0x08] = 0x1234 | 0x1000;
-        mm.regs[0x09] = 0x0700 | 0x8000;
+        // corrupt the fields AND set bits that the RMW must preserve: the
+        // RESERVED ones (ClkReg1 [12], ClkReg2 [15] - XAPP888 Tables 1/2)
+        // and MX = 01, without which the repaired clock cannot be steered
+        mm.regs[0x08] = 0x1234;
+        mm.regs[0x09] = 0x0140 | 0x8000;
         mm.regs[0x28] = 0x0000;
         long w0 = mm.drp_writes;
         long ops0 = mm.ps_ops;
@@ -367,8 +368,8 @@ class MmcmServoUnitHarness {
         while (state() != 3 && state() != 4 && guard < 400) { run_ms(1); guard++; }
         ck("[U8] repair completed (ACQUIRE/LOCKED)", state() == 3 || state() == 4, 1);
         ck("[U8] power reg written 0xFFFF (XAPP888 T14)", mm.regs[0x28], 0xFFFF);
-        ck("[U8] ClkReg1 repaired, RESERVED[12] preserved", mm.regs[0x08], 0x0595 | 0x1000);
-        ck("[U8] ClkReg2 repaired, RESERVED[15] preserved", mm.regs[0x09], 0x0080 | 0x8000);
+        ck("[U8] ClkReg1 repaired, RESERVED[12] preserved", mm.regs[0x08], 0x1556);
+        ck("[U8] ClkReg2 repaired, RESERVED[15] and MX preserved", mm.regs[0x09], 0x0180 | 0x8000);
         ck("[U8] writes under reset only (safe seq)", mm.writes_wo_rst, 0);
         ck("[U8] no PS during reconfiguration", mm.ps_during_drp_rst, 0);
         ck("[U8] mmcm reset released", dut->mmcm_rst_o, 0);

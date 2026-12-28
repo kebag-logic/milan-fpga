@@ -13,7 +13,12 @@
 // `make run-if2` builds this file again against the two-interface variant of
 // the contract (lane FC), for the per-interface own-MAC checks. The
 // bound-talker table's timing checks (lane F3 round 3) run on every build
-// here and never on the model, whose frames arrive whole.
+// here and never on the model, whose frames arrive whole, and so do the
+// held record's (#917), with a refill placed at each clock around its header
+// writes, and the receive side's and the register read's (#870), last, over
+// every clock the checks before them ran. `make run-wrap` builds it with the
+// mailbox inside the control host interface wrapper (#1096), and
+// MBX_TB_WRAPPED=1 says so in the tally's label.
 
 #include <cstdio>
 
@@ -24,12 +29,17 @@
 #include "suite.hpp"
 #include "verilated.h"
 
+#ifndef MBX_TB_WRAPPED
+#define MBX_TB_WRAPPED 0
+#endif
+
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     const milan::tb::Model<Vtb_mbx_top> model;
     const unsigned host = argc > 1 && argv[1][0] == '1' ? 1u : 0u;
     // a variant of more interfaces (make run-if2) says so in its tally's label
-    const char* const bus = host == 0 ? "Wishbone" : "AXI4-Lite";
+    const char* const bus = host == 0 ? (MBX_TB_WRAPPED ? "KL_chi_top, Wishbone" : "Wishbone")
+                                      : (MBX_TB_WRAPPED ? "KL_chi_top, AXI4-Lite" : "AXI4-Lite");
     char label[64];
     if (MBX_N_IF == 1) {
         std::snprintf(label, sizeof label, "mbx (%s host)", bus);
@@ -41,7 +51,10 @@ int main(int argc, char** argv) {
     mbx_tb::Suite<mbx_tb::Bench> suite(bench, check);
     suite.run();
     suite.run_bound_timing();
+    suite.run_tx_timing();
     suite.run_face_timing();
+    suite.run_hold_timing();
+    suite.run_read_timing();
     if (host == 1) {
         mbx_tb::AxilChecks axil(bench, check);
         axil.run();

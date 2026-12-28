@@ -17,21 +17,30 @@ the first wire byte; `tkeep` is contiguous on the final beat; `tlast` closes a
 packet; and backpressure is honored at every registered merge. The MAC adapter
 may cross clock domains only with a complete-packet asynchronous FIFO.
 
-The current shipping placement keeps control traffic in fabric.
+The all-fabric placement keeps control traffic in fabric.
+The split placement ships since the flip (#665 S13).
+
+All-fabric stays built and gated until the full qualification (NFR-SCOUT-02).
+Then the processor is deleted and no all-fabric build remains.
+
 Mark II passes selected control frames through filtered packet mailboxes.
-ADP, ACMP, AECP, MAAP and SRP are selectable per function.
-Its default is bare-metal control; all-fabric remains supported.
-All-fabric stays the shipping default until F2 to F5 acceptance.
-That acceptance covers all streams, counters and the audio soak.
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md#packet-mailbox-interface) defines the mailbox boundary.
-Framing, timestamps, gPTP and media remain fabric responsibilities.
+
+Framing, timestamps and media remain fabric responsibilities.
+gPTP stays in fabric until F6, then moves to firmware.
+
 The generic classifier/queue/CBS input remains inactive in today's shipping boundary.
 
 ## CSR model
 
-Bare-metal firmware accesses the AXI-Lite Milan window for initialization,
-policy, state snapshots, and diagnostics. Interrupt status remains available
-in the CSR block. Media and gPTP progress remain firmware-independent.
+Bare-metal firmware accesses the AXI-Lite Milan window.
+It covers initialization, policy, state snapshots and diagnostics.
+
+Interrupt status remains available in the CSR block.
+Media progress remains firmware-independent.
+
+gPTP progress does too, until F6.
+
 Selected firmware control protocols require bounded mailbox service.
 [NFR-SCOUT-03](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing) defines that obligation.
 

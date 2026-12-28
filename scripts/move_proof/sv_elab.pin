@@ -1,0 +1,6 @@
+# The reader of the proof: sv-elab, a Yosys plugin, pinned by full commit. The tools stage asks the loaded plugin
+# (`slang_version`) and refuses any other build. slang prints its commit shortened to a length that depends
+# on the clone, so its full commit stands here and the printed one must begin it.
+# build_sv_elab.sh builds this commit against CI's Yosys.
+sv-elab 906dd8b509830dda73465a04890592cbacf679ae
+slang 12.1.0 42710c788ce76cd08ce2080773e0b8286c428a05

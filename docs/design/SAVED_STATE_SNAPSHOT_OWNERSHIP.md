@@ -336,7 +336,8 @@ id is a constant 0. Read by the writer as words 8 to 15 of the backend face
 | ERASE on r ends with done | no change: open[r] stays set | - |
 | WRITE or ERASE on r ends with err and no done | no change | - |
 | partial WRITE on r ends with done | no change | - |
-| stream abandoned, accepted write silent, readiness withheld | no change (the operation never ends) | - |
+| WRITE stream abandoned: no byte for `T_WSTARVE_MS_P`, the memory owing none | no change: the backend ends it with err, as the err row (#1154) | - |
+| accepted write silent, readiness withheld | no change (the operation never ends) | - |
 | any READ | no change | - |
 
 A grant on the same edge as a close or an accepted reload wins, because its
@@ -1074,7 +1075,8 @@ implements it:
    for the debounce window and no commit bracket is open. dev_busy does NOT
    block a commit: an open record keeps its last verified bytes, so a wedged
    producer cannot stop every other record from being saved (mutant
-   F05_device_busy_gate_kept, the tracked gate, is killed by B9).
+   F05_device_busy_gate_kept, the tracked gate, is killed by D4c: since the
+   backend ends a starved WRITE (#1154), B9's device no longer stays busy).
 3. Capture.
    1. Prefill the stage from the authoritative slot, or with the
       [section 6.1](SAVED_STATE_FASTCONNECT.md#61-the-container) blank image
@@ -1219,7 +1221,7 @@ strobe the harness writes on the control face.
 | Two failed records, then an operation on a third | B6, B6b | real + BFM | last_verified_kept (0x20, 0x30), later_record_persists@end:0x21, open_records_named@end | FAILS |
 | First boot, erased records | B7 | real | first_boot_erased_image_accepted@blank_commit | passes |
 | First boot, failed ERASE | B8 | real + BFM | never_written_record_stays_erased@end:0x20 | passes |
-| Abandoned WRITE stream | B9 | real + BFM | later_record_persists@abandoned:0x20, stuck_record_reported | FAILS |
+| Abandoned WRITE stream | B9 | real + BFM | later_record_persists@abandoned:0x20, starved_write_ended@abandoned:0x21 | FAILS |
 | Partial WRITE | B10 | real + BFM | later_record_persists@end:0x21 | FAILS |
 | Power cycle after B1, B2, B4, B9 | R_power_cycle | slots of the run | restores_last_verified@restored | FAILS (B1, B2, B4) |
 | Writer loss and recovery | D1 | real | status rows (0,0,1), (1,0,0), (0,1,1), (1,0,0) | passes |
@@ -1288,7 +1290,7 @@ The table includes subsequent D1, D2 and #502 reporting updates, and the
 scalar rows the D3 writer owns since processor pin `d352bbaa`.
 The device face has two initiators since #637: KL_pp_nvm_port, driven by
 KL_acmp_nvm_shadow and, since that pin, by the D3 writer through
-KL_pp_nvm_mgr_arb, and the parent's channel-map writer in milan_datapath.
+KL_pp_nvm_mgr_arb, and the parent's channel-map writer, KL_map_records.
 KL_pp_shadow arbitrates them in front of the backend, and each command stays
 with the side that issued it until its done or err. Both are under obligation
 O3. The firmware writes no record content (it copies whole containers).
@@ -1306,7 +1308,7 @@ Record ids are
 | 0x30 to 0x3F | stream format in | KL_aecp_dyn_state, selector 3 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 (E1, before that pin: two accepted format changes; the tracked and composite builds commit record 0x30 erased, and the prototype commits no slot at all, "record 0x30 in slot None") |
 | 0x40 to 0x4F | stream format out | KL_aecp_dyn_state, selector 4 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
 | 0x50 to 0x5F | presentation time offset | KL_aecp_dyn_state, selector 5 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
-| 0x60 to 0x7F | channel maps in and out | milan_datapath and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer in milan_datapath, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
+| 0x60 to 0x7F | channel maps in and out | milan_datapath and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer, KL_map_records, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
 | 0x80 to 0xFF | user names | KL_aecp_desc_store (SET_NAME) | accepted aecp_name_wr_o pulse (#502), sticky until reset in the parent | the D3 writer since processor pin `ead80360`, not adopted by the parent (lane 3) | reported from acceptance and never durable until reset, as the maps were before #637 (UNRESOLVED 1) |
 
 Acknowledgement identity repairs none of the NONE rows; what this contract
@@ -1484,7 +1486,7 @@ the real port in C1r, C2r, C2e and C1g) or for the alarm (already exported).
 | The tracked rule (an ACK pulse clears dirty; the live image is the copy) | The issue #418 race and the round-1 counterexample | EXECUTED: A2 and B1 fail on the tracked build (section 2) |
 | Round 2 as written (an attestation the flash write does not depend on) | A stale mask attests an erased span | EXECUTED: M08 and F01 are killed by C2 and fail C2e |
 | A content rule (an erased span means "in progress") | Contradicts the ratified KLJ2 [6.1](SAVED_STATE_FASTCONNECT.md#61-the-container) erased-record rule: first-boot erased records are legitimate, and an erased span validates | EXECUTED: B7 passes only because erased records are accepted; C2e under M08 promotes an erased span that validates |
-| Device idle as the record boundary; the tracked device-busy gate | Device idle occurs inside a logical record, and a gate on it lets one wedged record stop every other record | EXECUTED: C1g (idle between ERASE done and WRITE grant); F05 is killed by B9 |
+| Device idle as the record boundary; the tracked device-busy gate | Device idle occurs inside a logical record, and a gate on it lets one wedged record stop every other record | EXECUTED: C1g (idle between ERASE done and WRITE grant); F05 is killed by D4c |
 | A completion counter, generation or sticky identity alone, without a per-record open bit | A counter of completions cannot see a record that is not completing, which is exactly the ERASE-error counterexample; the per-record open bit is the smallest sticky identity that names the record | EXECUTED proxies: M01 (open at completion) killed by B1, M02 (close on any completion) killed by C1g |
 | Freezing the producer for the whole flash transaction | [Section 9.4](SAVED_STATE_FASTCONNECT.md#94-the-deadlines)'s worst case is 3.07 s at 1x1 and 3.26 s at 8x8, one erase dominating; the control plane would stall for seconds | EXECUTED: M07 (hold never expires) killed by C2 : hold_bounded; F3 keeps the producer's longest request-to-grant wait at 1 cycle with no flash at all; A9 keeps nvm_backed and a 250 ms heartbeat gap through a 3 s erase |
 | An edge-detected producer change (the tracked parent glue) | A second change while the level is high is lost | EXECUTED: G01 killed by E1 |
@@ -1630,10 +1632,15 @@ Memory shape: the stage holds one container.
 [Section 4.2](SAVED_STATE_FASTCONNECT.md#42-the-allocation----decided-the-donors-f078-rule-unchanged)
 derives 3336 bytes at 1x1 and 13256 at 8x8.
 
-Timing. MEASURED on 2026-10-30 in the
+Timing. MEASURED on 2026-11-06 in the
 [product CPU capture harness](../../tb/verilator/nvm_capture_cpu/README.md).
 The [capture procedure](https://github.com/kebag-logic/milan-fpga/issues/559#issuecomment-5831090112) governs the matrix.
-The [#70 assignment of 2026-10-30](https://github.com/kebag-logic/milan-fpga/issues/70#issuecomment-6515314113) requires this remeasurement, at `c71364bd` on dev `1e80128f`.
+The [#840 round-2 assignment](https://github.com/kebag-logic/milan-fpga/issues/840#issuecomment-6670627857) requires this remeasurement, at `4ab1bca0` on dev `604899c0`.
+Its firmware adds the #840 PHY init, which writes a 1000BASE-T-only advertisement and restarts negotiation once, and inlines the MDIO bit routine.
+Its configs carry the station MACs `02:4B:4C:4B:4C:01` and `02:4B:4C:4B:4C:02`, and the capture harness addresses the configured MAC and its entity_id.
+The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out; the census and the processor pins are those of the receipt before.
+The #840 round-1 lane measured that one, at `d62417f1`, for its first PHY init and prototype identity; the lane started it itself.
+The [#70 assignment of 2026-10-30](https://github.com/kebag-logic/milan-fpga/issues/70#issuecomment-6515314113) required the one before that, at `c71364bd` on dev `1e80128f`.
 Its firmware reports the entity enable as a request and the held enable at the restore wait's timeout.
 It also polls the PHY on every boot path past the CSR identity check.
 The capture harness, clocks and census are unchanged; the processor pins are dev's.
@@ -1658,11 +1665,12 @@ Capture-SoC RTL changes on dev moved the timing figures from the receipt before 
 The [#629 round-2 assignment](https://github.com/kebag-logic/milan-fpga/issues/629#issuecomment-5946975634) required an earlier one.
 The CLOCK_SOURCE NAME records #629 adds grew the census.
 The [#70 AEM-first ruling](https://github.com/kebag-logic/milan-fpga/issues/70#issuecomment-5894183475) required one before that.
-Measured commit: `c71364bd34c31ea23c1f6be4758f389c138c63dd`.
-Measured tree: `69b8ed0ff4b699434720bd96d8a0bcfabe5dc636`.
-Firmware SHA-256: `60799c75d009ebbedbe0476ea0a8efe81f60d342141743956a8fd9a46229a625`.
-Protocol-processor pin: `f65c8ff7c673aaa8e2ea8da654f081ddb13588d8`.
-gPTP-processor pin: `f97c18035be6ef5345e5af27db2124c5697c1b40`.
+Measured commit: `4ab1bca0116897c3e02bfe92206df0fd81d6dcb9`.
+Measured tree: `5d2dfb0098ccebbcef4df2591c19d849220eed1d`.
+Firmware SHA-256: `09c5d481bc4205b57a64e90e6e846292bdcfa1c79ee6b873a930a3b6ac904467`.
+Protocol-processor pin: `a9e84b66d4cd0c331c8d6f2c1a71a62fcc824645`.
+gPTP-processor pin: `135afd043309369a87ddbc8d6550aff8ec52a157`.
+The #70 receipt measured commit `c71364bd34c31ea23c1f6be4758f389c138c63dd`, firmware `60799c75d009ebbedbe0476ea0a8efe81f60d342141743956a8fd9a46229a625`, at pins `f65c8ff7` and `f97c1803`.
 The receipt's BIOS patch digest is informational provenance.
 Native service receipts also bind the installed build inputs.
 **Hold sizing uses the writer's actual clock.**
@@ -1675,31 +1683,46 @@ The backend retains its nominal 50 ms hold.
 Its free-running millisecond tick gives a 49 ms guaranteed floor.
 The first tick can arrive immediately after ARM.
 The acceptance limit is therefore 24.5 ms, half that floor.
-**The worst 8x8 measurement is 13.86052 ms.**
-Its floor ratio is 3.5352x.
-The margin to 24.5 ms is 10.63948 ms.
-The previous receipt, #671's round 8, measured 13.86328 ms at the same census, and so did the two before it.
-39 of 96 captures repeat its system-cycle counts; the firmware's code layout moved.
+**The worst 8x8 measurement is 14.53320 ms** (#584's receipt, measured again unchanged for #1135).
+Its floor ratio is 3.3716x.
+The margin to 24.5 ms is 9.96680 ms.
+Since #584 each 8x8 STREAM_PORT_INPUT owns one AUDIO_CLUSTER, so the 8x8 census is 172 records and 13,850 bytes.
+The 8x8 arms were measured again at that census; the 1x1 arms carry over unchanged.
+The receipt before it measured 13.86384 ms at 164 records and 13,210 bytes, a 10.63616 ms margin.
+The previous receipt, #840's round 1, measured 13.85922 ms at that census.
+67 of 96 captures repeat its system-cycle counts: every 1x1 capture and the 100 MHz ON arm, 15 of 16 8x8 OFF captures and 4 of 16 at 100 MHz OFF.
+No 8x8 contract ON capture repeats; the firmware's code layout moved.
+The #70 receipt before it measured 13.86052 ms, and #671's round 8 13.86328 ms, and so did the two before that.
 The #621 receipt on dev measured 13.86318 ms, a 3.5345x floor ratio and a 10.63682 ms margin, at the same census.
 The census before #629 measured 13.23352 ms.
 The historical pre-word-copy maximum was 24.30246 ms, at that census.
 The word-copy remedy gained 11.06894 ms of margin there.
-The firmware changed in its boot and restore-wait reports and its PHY poll only; `nvm_capture()`, the backend's capture hold and the census are unchanged.
-The census is 164 records and 13,210 bytes at 8x8, 54 and 3,290 at 1x1.
-The receipt binds the new firmware and the unchanged census.
+Since the #70 receipt the firmware changed in its PHY path only, which this SoC compiles out; `nvm_capture()`, the backend's capture hold and the census are unchanged.
+The census is 172 records and 13,850 bytes at 8x8 since #584, 54 and 3,290 at 1x1.
+The receipt binds the unchanged firmware and the 8x8's new census.
+#1135 changed the PHY path again, and all six arms were measured again, on Verilator 5.050 (the receipt before used 5.052).
+78 of 96 captures repeat #584's system-cycle counts, and every 8x8 maximum is unchanged.
+The 1x1 ON maximum moved from 3.96810 to 3.96816 ms, and the 100 MHz 8x8 OFF minimum from 10.92073 to 10.92242 ms.
 
 Each point contains 16 captures per traffic arm.
 The published maximum includes every capture in both arms.
-The 1x1 maximum is 3.96490 ms (12.3584x floor ratio).
+The 1x1 maximum is 3.96816 ms (12.3483x floor ratio).
 
 | Shape | CPU / system MHz, basis | Traffic | Elapsed ms, minimum to maximum | 49 ms / arm maximum |
 |---|---|---|---|---|
-| 1x1 | 50 / 100, contract | ON | 3.95892 to 3.96490 | 12.3584x |
-| 1x1 | 50 / 100, contract | OFF | 3.90676 to 3.91178 | 12.5263x |
-| 8x8 | 50 / 100, contract | ON | 13.84558 to 13.86052 | 3.5352x |
-| 8x8 | 50 / 100, contract | OFF | 13.67538 to 13.68956 | 3.5794x |
-| 8x8 | 100 / 100, non-contract | ON | 10.41876 to 10.42630 | 4.6997x |
-| 8x8 | 100 / 100, non-contract | OFF | 10.41406 to 10.41516 | 4.7047x |
+| 1x1 | 50 / 100, contract | ON | 3.95684 to 3.96816 | 12.3483x |
+| 1x1 | 50 / 100, contract | OFF | 3.90676 to 3.91180 | 12.5262x |
+| 8x8 | 50 / 100, contract | ON | 14.51936 to 14.53320 | 3.3716x |
+| 8x8 | 50 / 100, contract | OFF | 14.34008 to 14.34644 | 3.4155x |
+| 8x8 | 100 / 100, non-contract | ON | 10.93360 to 10.94370 | 4.4775x |
+| 8x8 | 100 / 100, non-contract | OFF | 10.92242 to 10.92626 | 4.4846x |
+
+Before #584 the 8x8 rows read 13.84694 to 13.86384 ms ON and 13.61714 to 13.67682 ms OFF.
+At 100 MHz they read 10.42120 to 10.43279 ms ON and 10.41591 to 10.41899 ms OFF.
+
+The #70 receipt, at `c71364bd`, measured 1x1 3.95892 to 3.96490 ms ON and 3.90676 to 3.91178 ms OFF.
+At 8x8 it measured 13.84558 to 13.86052 ms ON and 13.67538 to 13.68956 ms OFF.
+Its 100 MHz comparison measured 10.41876 to 10.42630 ms ON and 10.41406 to 10.41516 ms OFF.
 
 The #621 receipt on dev, at the same census and clocks:
 
@@ -1713,7 +1736,7 @@ The #621 receipt on dev, at the same census and clocks:
 | 8x8 | 100 / 100, non-contract | OFF | 10.41356 to 10.41566 | 4.7045x |
 
 The full closed-record census is 3,290 bytes / 54 records at 1x1.
-At 8x8 it is 13,210 bytes / 164 records.
+At 8x8 it is 13,850 bytes / 172 records since #584 (13,210 / 164 before).
 That includes all 4,672 output-map bytes.
 Materialization does not affect this copy.
 An accepted RELOAD closes every allocated backend record.
@@ -1849,6 +1872,9 @@ Physical timing and memory ordering remain UNRESOLVED 6.
    write wedges the single-outstanding device face, so no later record
    operation of any record is granted until reset; a device-face timeout that
    ends such an operation with err is a possible follow-up, not proposed here.
+   A WRITE whose initiator stops feeding it, the memory owing nothing, is no
+   longer such a case: the backend ends it with err after `T_WSTARVE_MS_P`
+   (#1154; B9, and mutant M21_starved_write_held, which keeps it open).
 5. The JEDEC identity-mismatch revocation cause of
    [section 9.2](SAVED_STATE_FASTCONNECT.md#92-when-it-sets-when-it-is-revoked-and-when-the-loss-is-forgiven)
    has no reporter at the current source.
@@ -1856,17 +1882,19 @@ Physical timing and memory ordering remain UNRESOLVED 6.
    [Section 18](#18-cost) gives the current receipt's identities and six maxima.
    Both shapes use the contract's 50 MHz CPU and aligned edges.
    Each has 16 captures per traffic arm, ON and OFF.
-   The worst 8x8 copy is 13.86052 ms across both arms.
-   It covers 13,210 bytes and 164 records, including output maps.
-   Its ratio to the guaranteed 49 ms floor is 3.5352x.
-   The 24.5 ms margin is 10.63948 ms.
-   The previous receipt, #671's round 8, measured 13.86328 ms, with a 10.63672 ms margin.
+   The worst 8x8 copy is 14.53320 ms across both arms, at #584's census.
+   It covers 13,850 bytes and 172 records, including output maps.
+   Its ratio to the guaranteed 49 ms floor is 3.3716x.
+   The 24.5 ms margin is 9.96680 ms.
+   The receipt before #584 measured 13.86384 ms at 13,210 bytes and 164 records.
+   The previous receipt, #840's round 1, measured 13.85922 ms, with a 10.64078 ms margin.
+   The #70 receipt measured 13.86052 ms (a 10.63948 ms margin), and #671's round 8 13.86328 ms (10.63672 ms).
    The #621 receipt on dev measured 13.86318 ms, with a 10.63682 ms margin.
    At the previous census the word-copy remedy gained 11.06894 ms over historical byte copying.
    The unchanged nominal 50 ms hold is retained conditionally.
-   The 1x1 maximum is 3.96490 ms (12.3584x floor ratio).
+   The 1x1 maximum is 3.96816 ms (12.3483x floor ratio).
    Both intervals include the complete record walk and attestation.
-   The 100 MHz 8x8 comparison is non-contract: 10.42630 ms maximum.
+   The 100 MHz 8x8 comparison is non-contract: 10.94370 ms maximum.
    [#565](https://github.com/kebag-logic/milan-fpga/issues/565) reconciles the configured clock with the contract.
    Hold sizing still uses the writer's actual clock.
    The hosted input gate requires unchanged census and clock values.

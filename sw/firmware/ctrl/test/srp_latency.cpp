@@ -85,8 +85,9 @@ TEST_F(SrpLatency, StartupJoinPeriodicAndLeaveAllCommitWithinOneBudget) {
             if(la && !seen[i][p]) {
                 seen[i][p]=true; EXPECT_GE(ms,due[i][p]);
                 const unsigned last=last_ms[i][p];
-                const unsigned wait=last+200>due[i][p] ? last+200-due[i][p] : 0;
-                ASSERT_LE(wait,200u);
+                const unsigned join_ms=10u*CTRL_LOOP_JOIN_CS; // the armed JoinTime (ctrl_loop.h)
+                const unsigned wait=last+join_ms>due[i][p] ? last+join_ms-due[i][p] : 0;
+                ASSERT_LE(wait,join_ms);
                 bound(mvrp?"MVRP LeaveAll":"MSRP LeaveAll",due[i][p]*ns_per_ms,
                       commits.at(k),wait);
             }
@@ -136,7 +137,12 @@ TEST_F(SrpLatency, OriginalLeaveDeadlineSurvivesCoalescedBacklog) {
 TEST_F(SrpLatency, FullRingRetainsOriginalOriginAndElevenMillisecondStallFails) {
     mbx_model_tx_pause(&model,true); std::vector<uint8_t> filler(60);
     while(mbx_tx_send(MBX_CH_SRP,0,filler.data(),filler.size())==MBX_STATUS_OK) {}
-    commits.clear(); now_ns=0; ctrl_loop_service(&loop); ASSERT_GT(adapter.owed_len,0u);
+    // THE TRANSMIT builds in the first pass that takes at most one event (ctrl_loop.h): at two interfaces the
+    // first pass takes both LINK records; a slice holds CTRL_LOOP_BUILD_MOST of an interface's two MRPDUs, so its
+    // startup build takes 2 / CTRL_LOOP_BUILD_MOST passes (THE TIERS)
+    commits.clear(); now_ns=0;
+    for(unsigned n=0;n<4u*2u/CTRL_LOOP_BUILD_MOST && !adapter.owed_len;++n) ctrl_loop_service(&loop);
+    ASSERT_GT(adapter.owed_len,0u);
     const uint64_t origin=0;
     mbx_model_advance_ms(&model,11); now_ns=11*ns_per_ms; ctrl_loop_service(&loop);
     EXPECT_TRUE(commits.empty());
@@ -152,7 +158,14 @@ TEST_F(SrpLatency, ReceiveRecoveryKeepsOriginalArrivalBudget) {
         std::vector<void*> held;
         while(void *p=ctrl_pool_alloc(&pool,1)) held.push_back(p);
         const uint64_t origin=now_ns;
-        offer(frame(3,identity(),5,2));
+        // a peer's Domain each time at another priority on the same VID first, a new attribute: its allocation is the
+        // one refused, the Leave behind it not applied, with or without MAP work at one port (LWSRP_ONE_PORT_MAP,
+        // #977); its adoption keeps the VID, so no licence moves for it
+        auto f=frame(4,{6,uint8_t(delay==1u ? 4 : 5),0,2},0);
+        f.resize(f.size()-2);
+        const auto leave=frame(3,identity(),5,2);
+        f.insert(f.end(),leave.begin()+15,leave.end());
+        offer(f);
         ASSERT_NE(adapter.pending_rx.len,0u);
         const unsigned arrival=adapter.pending_rx.arrival_ms;
         at(model.now_ms+delay);

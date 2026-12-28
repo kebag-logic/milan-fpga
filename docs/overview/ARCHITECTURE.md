@@ -1,15 +1,22 @@
 # Architecture
 
 Milan FPGA is a Milan 1.2 end station.
-The current shipping build places control protocols in fabric.
-Mark II defaults ADP, ACMP, AECP, MAAP and SRP to firmware.
-Each control function has build-selectable placement with one owner.
+The shipping AX7101 build runs control protocols in firmware.
+
+Mark II firmware runs ADP, ACMP, AECP, MAAP and SRP.
 AECP includes unsolicited notifications and counter serving.
-Framing, timestamps, ingress filtering, gPTP and media remain in fabric.
-All-fabric remains supported and the shipping default until F2 to F5 acceptance.
-That acceptance covers all streams, counters and the audio soak.
+
+Each function has build-selectable placement with one owner.
+The split placement ships since the flip (#665 S13).
+
+All-fabric stays built and gated until the full qualification (NFR-SCOUT-02).
+Then the processor is deleted and no all-fabric build remains.
+
+Framing, timestamps, ingress filtering and media remain in fabric.
+gPTP stays in fabric until F6, then moves to firmware.
+
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines placement and service timing.
-The implementation sections below describe today's all-fabric shipping build.
+The implementation sections below describe the all-fabric build.
 
 Machine-checked status rows are defined by the
 [Milan feature status ledger](../reference/MILAN_FEATURE_STATUS.md):
@@ -71,10 +78,13 @@ entity. `KL_maap` remains the fabric multicast allocator through
 
 ## 4. Time and media clocks
 
-The fabric gPTP plane is the sole release-image PHC discipline owner. Its
-published GM, parent, path, peer-delay, synchronization, AS-capable, and
-time-uncertain state feeds the CSR and protocol surfaces directly. A direct
-option-OFF elaboration is deliberately ownerless and inert.
+Until F6, the fabric gPTP plane owns release-image PHC discipline.
+It publishes GM, parent, path and peer-delay state.
+
+It also publishes synchronization, AS-capable and time-uncertain state.
+These feed the CSR and protocol surfaces directly.
+
+A direct option-OFF elaboration is deliberately ownerless and inert.
 
 AAF capture and render share a configured media grid. CRF receive/transmit
 engines are present, and since #74 the stored clock-source selection is

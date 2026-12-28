@@ -9,7 +9,24 @@ import shutil
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
+import aecp_again_mutants
+import aecp_applied_mutants
 import aecp_arms
+import aecp_configuration_mutants
+import aecp_header_mutants
+import aecp_input_mutants
+import aecp_index_mutants
+import aecp_identify_mutants
+import aecp_map_mutants
+import aecp_face_mutants
+import aecp_notice_mutants
+import aecp_output_mutants
+import aecp_registration_mutants
+import aecp_fan_mutants
+import aecp_owed_mutants
+import aecp_reboot_mutants
+import aecp_retry_mutants
+import aecp_stream_info_mutants
 import fw_gtest
 from ctrl_build import CTRL, ROOT, HERE, STACK, Tree, Refusal, Outcome, stack_pin
 
@@ -58,8 +75,8 @@ DEFECTS = (
            ('Core.SetStreamInfoReportsCurrentFieldsOnSuccessAndRefusal',
             'ignored flags and no subcommand preserve latency')),
     defect('nosub-reports-request-latency', 'aecp_commands.c',
-           '\t\t\twire_put_be(out + 4, flags & ~0x20000000u, 4);\n',
-           '\t\t\twire_put_be(out + 4, flags & ~0x20000000u, 4); memcpy(out + 24, in + 24, 4u);\n',
+           '\t\t\taecp_put32(out + 4, flags & ~0x20000000u);\n',
+           '\t\t\taecp_put32(out + 4, flags & ~0x20000000u); memcpy(out + 24, in + 24, 4u);\n',
            ('Core.SetStreamInfoWithoutSubcommandPreservesState',
             'no subcommand reports current latency, not requested latency'),
            ('Core.SetStreamInfoReportsCurrentFieldsOnSuccessAndRefusal',
@@ -73,20 +90,20 @@ DEFECTS = (
            ('Core.SetStreamInfoWithoutSubcommandPreservesState',
             'called more times than expected')),
     defect('retry-timer-lost', 'aecp.c',
-           'e->retry_pending != 0u && (!armed || due(deadline, e->retry_at))',
-           'e->retry_pending == 0u && (!armed || due(deadline, e->retry_at))',
+           '\t\tif (e->retry_pending != 0u) {\n\t\t\tif (!a->retry_hold ||',
+           '\t\tif (e->retry_pending == 0u) {\n\t\t\tif (!a->retry_hold ||',
            ('Core.CounterTimerArmsOnlyEligibleCompletedSnapshots',
             'Unexpected mock function call')),
     defect('entity-available-index-static', 'aecp_commands.c',
-           'wire_put_be(out + 40, available, 4u);',
+           'aecp_put32(out + 40, available);',
            '(void)available;',
            ('Core.EntityAvailableIndexUsesTheIngressObservation',
             'ENTITY reads current ADP available index'),
            ('App.EntityReadSeesTheLastAdvertisedIndex',
             "ENTITY reads the last ENTITY_AVAILABLE's available_index")),
     defect('hdcp-data-length-echo', 'aecp.c',
-           'wire_put_be(a->response + 36, 0u, 2);',
-           'wire_put_be(a->response + 36, wire_be16(p + 22), 2);',
+           'aecp_put16(a->response + 36, 0u);',
+           'aecp_put16(a->response + 36, wire_be16(p + 22));',
            ('Core.NonAemMessageTypesFollowTheirOwnContracts',
             'HDCP refusal clears data length')),
     defect('cross-instance-guard-removed', 'aecp.c',
@@ -95,30 +112,102 @@ DEFECTS = (
            ('Core.CrossInstanceInputsAreRefusedInsideRealCallbacks',
             'every cross-instance public input counts its refusal')),
     defect('unavailable-head-blocks-notices', 'aecp.c',
-           'e->retry_at = a->now + 1u;',
-           'e->retry_at = a->now + 1u; return true;',
+           'e->retry_pending |= (uint8_t)(1u << bit);',
+           'e->retry_pending |= (uint8_t)(1u << bit); return true;',
            ('Core.UnavailableSnapshotsDoNotBlockIndependentNoticesOrSpin',
             'backpressure retains the built independent snapshot')),
     defect('unavailable-retry-spins', 'aecp.c',
-           'e->retry_at = a->now + 1u;',
+           'e->retry_at = a->now + wait;',
            'e->retry_at = a->now;',
            ('Core.UnavailableSnapshotsDoNotBlockIndependentNoticesOrSpin',
             'failed snapshots wait for a timed retry')),
-    defect('stream-info-request-echo', 'aecp_commands.c',
-           'memcpy(out + 8, d->value + 74, 8u);',
-           'memcpy(out + 8, in + 8, len >= 16u ? 8u : 0u);',
-           ('Core.SetStreamInfoReportsCurrentFieldsOnSuccessAndRefusal',
-            'SET response uses current format')),
-    defect('stream-info-flags-echo', 'aecp_commands.c',
-           'uint32_t flags = info.flags;',
-           'uint32_t flags = (uint32_t)wire_be32(in + 4);',
-           ('Core.SetStreamInfoReportsCurrentFieldsOnSuccessAndRefusal',
-            'SET response flags describe current state')),
-    defect('stream-info-noop-refused', 'aecp_commands.c',
-           '(requested & 0xdaf80000u) != 0u',
-           'requested != 0x20000000u',
-           ('Core.SetStreamInfoReportsCurrentFieldsOnSuccessAndRefusal',
-            'status for command')),
+    # #665: a response clears and writes only the bytes it sends.
+    defect('command-body-not-cleared', 'aecp_commands.c',
+           '\t*bytes = length;\n\tmemset(out, 0, length);\n',
+           '\t*bytes = length;\n\t(void)out;\n',
+           ('Core.ResponsesDependOnNothingTheBufferHeld',
+            'is the same over a filled buffer and a cleared one')),
+    defect('hdcp-body-not-cleared', 'aecp.c',
+           '\t\tmemset(a->response + AECP_HEADER_BYTES, 0, 4u);\n',
+           '',
+           ('Core.ResponsesDependOnNothingTheBufferHeld',
+            'is the same over a filled buffer and a cleared one')),
+    defect('unlock-notice-body-not-cleared', 'aecp.c',
+           '\t\tmemset(a->response + AECP_HEADER_BYTES, 0, 16u);\n',
+           '',
+           ('Core.ResponsesDependOnNothingTheBufferHeld',
+            'is the same over a filled buffer and a cleared one')),
+    defect('dynamic-entry-header-not-cleared', 'aecp_commands.c',
+           '\t\t\tmemset(out + *bytes, 0, 8u);\n',
+           '',
+           ('Core.ResponsesDependOnNothingTheBufferHeld',
+            'is the same over a filled buffer and a cleared one')),
+    defect('map-body-not-cleared', 'aecp_maps.c',
+           '\tmemset(out, 0, *bytes); // the fixed body; the map rows are written whole (#665)\n',
+           '',
+           ('Core.ResponsesDependOnNothingTheBufferHeld',
+            'is the same over a filled buffer and a cleared one')),
+    # #665: the bounded retry backoff and the event-scan flag.
+    defect('retry-backoff-unbounded', 'aecp.c',
+           'e->retry_ms = (uint8_t)(wait < AECP_RETRY_MAX_MS ? wait << 1 : AECP_RETRY_MAX_MS);',
+           'e->retry_ms = (uint8_t)(wait << 1);',
+           ('Core.UnavailableNoticeRetriesBackOffToEightMilliseconds',
+            'retries back off 1, 2, 4, then every 8 ms')),
+    defect('retry-backoff-constant', 'aecp.c',
+           'e->retry_ms = (uint8_t)(wait < AECP_RETRY_MAX_MS ? wait << 1 : AECP_RETRY_MAX_MS);',
+           'e->retry_ms = (uint8_t)wait;',
+           ('Core.UnavailableNoticeRetriesBackOffToEightMilliseconds',
+            'retries back off 1, 2, 4, then every 8 ms'),
+           ('Core.UnavailableSnapshotsDoNotBlockIndependentNoticesOrSpin',
+            'the second retry waits 2 ms')),
+    defect('retry-backoff-kept-after-delivery', 'aecp.c',
+           '\t\t\t\tif (e->pending == 0u) {\n\t\t\t\t\te->retry_ms = 0u;\n\t\t\t\t}\n',
+           '',
+           ('Core.UnavailableNoticeRetriesBackOffToEightMilliseconds',
+            'a delivered notice starts the next backoff at 1 ms')),
+    defect('notice-scan-not-raised', 'aecp.c',
+           '.pending |= (uint8_t)(events & supported);\n\t\ta->notices = true;',
+           '.pending |= (uint8_t)(events & supported);',
+           ('Core.UnavailableNoticeRetriesBackOffToEightMilliseconds',
+            'retries back off 1, 2, 4, then every 8 ms')),
+    defect('notice-scan-dropped-with-retries-left', 'aecp.c',
+           '\ta->notices = left;\n\treturn false;\n}',
+           '\t(void)left;\n\ta->notices = false;\n\treturn false;\n}',
+           ('Core.UnavailableNoticeRetriesBackOffToEightMilliseconds',
+            'retries back off 1, 2, 4, then every 8 ms')),
+    defect('notice-scan-not-raised-at-open', 'aecp.c',
+           '\ta->notices = true; // rescan the events, whatever set them before the open\n',
+           '',
+           ('Core.CounterTimerArmsOnlyEligibleCompletedSnapshots', 'EXPECT_CALL(mock, Timer(true,1000))')),
+    defect('completion-scan-never-counted', 'aecp.c',
+           '\t\t\ta->awaited = (uint16_t)(a->counter_event + 1u);\n',
+           '',
+           ('Core.CounterNoticesCoalesceAndWaitForEligibility', 'sent.size()')),
+    # #665: the queue wrap without a divide, the saved-state word scan, and the
+    # driver's whole-word ring copy under the mailbox arm.
+    defect('completion-wrap-loses-a-slot', 'aecp_mbx.c',
+           'unsigned n = (m->completion_head + m->completion_count) % AECP_MBX_COMPLETIONS;',
+           'unsigned n = (m->completion_head + m->completion_count) % (AECP_MBX_COMPLETIONS - 1u);',
+           ('Mailbox.FullTransmitRingAndCompletionQueueKeepTheirOwedResponse',
+            'a full queue holds every completion in its order across the wrap')),
+    defect('nvm-scan-stops-at-clear-word', 'aecp_nvm.c',
+           '\t\tif (word == 0u) {\n\t\t\tcontinue;\n\t\t}\n',
+           '\t\tif (word == 0u) {\n\t\t\treturn false;\n\t\t}\n',
+           ('Nvm.EmptyAndNonDefaultMapsSurviveTheRealStorePowerCycle',
+            'the empty set is a framed record, not an erased one')),
+    defect('nvm-scan-word-index-dropped', 'aecp_nvm.c',
+           'nvm_store_changed_id(32u * w + bit)',
+           'nvm_store_changed_id(bit + 0u * w)',
+           ('Nvm.EmptyAndNonDefaultMapsSurviveTheRealStorePowerCycle',
+            'the empty set is a framed record, not an erased one')),
+    # A received frame's bytes always start on a word, so on a little-endian
+    # core every frame AECP receives takes the whole-word store (#665). The
+    # whole-word load is the unit arm's (ctrl_mutants.py, D15).
+    defect('ring-store-word-lanes-rotated', 'mbx/mbx_wire.h',
+           '\t*(uint32_t *)(void *)p = word;\n',
+           '\t*(uint32_t *)(void *)p = word << 8 | word >> 24;\n',
+           ('Mailbox.EveryInterfaceAndObservationPort', 'fabric.tx_sent')),
+    *(defect(*row) for row in aecp_stream_info_mutants.ROWS),
     defect('root-configuration-refused', 'aecp_commands.c',
            'if (type == 0u || type == 1u) {',
            'if (type == 0xffffu) {',
@@ -171,8 +260,8 @@ DEFECTS = (
            ('Nvm.ScalarRecordsUseSharedValidationAndReserveUnknownGroups',
             'owner.port.latch')),
     defect('boot-clip-boundary', 'aecp_maps.c',
-           'm->rows[k].channel >= channels(wire_be64(d->value + 74))',
-           'm->rows[k].channel > channels(wire_be64(d->value + 74))',
+           'm->rows[k].channel >= channels(aecp_get64(d->value + 74))',
+           'm->rows[k].channel > channels(aecp_get64(d->value + 74))',
            ('Core.RestoreMapWholeSetClipAndDefaults',
             'm.count'),
            ('Nvm.AbsentMapClipsButRefusedMapRevertsItsFormat',
@@ -245,10 +334,12 @@ DEFECTS = (
            ('Core.MapsAreAtomicAndPaginated',
             'status for command')),
     defect('counter-spacing-short', 'aecp.c',
+           'departure_ms + 1001u',
            'departure_ms + 1000u',
-           'departure_ms + 999u',
            ('Core.CounterNoticesCoalesceAndWaitForEligibility',
             'sent.empty()'),
+           ('Core.CounterNoticesLeaveAFullSecondApart',
+            'microseconds after one that left at 14000999'),
            ('Mailbox.OutputTailStartsCounterSpacingAfterAStall',
             'fabric.tx_sent')),
     defect('unsupported-events-queued', 'aecp.c',
@@ -304,8 +395,8 @@ DEFECTS = (
            ('Core.ProbeIdentityAndSequenceMustBothMatch',
             'probing')),
     defect('counter-timer-during-output', 'aecp.c',
-           'e->counter_sent && !e->awaiting_output &&',
-           'e->counter_sent &&',
+           '(e->retry_pending & 8u) == 0u && !e->awaiting_output) {',
+           '(e->retry_pending & 8u) == 0u) {',
            ('Core.CounterTimerArmsOnlyEligibleCompletedSnapshots',
             'Unexpected mock function call')),
     defect('descriptor-configuration-ignored', 'aecp_commands.c',
@@ -313,9 +404,11 @@ DEFECTS = (
            '(void)cfg, d->type == type',
            ('Core.MetadataConfigurationKeysAndRepeatedOverrides',
             'status for command')),
+    # #904: an edit compares mappings by its table's key, so the input key's cluster channel is the key's; a restore
+    # still compares rows whole.
     defect('map-cluster-channel-ignored', 'aecp_maps.c',
-           'a->cluster_channel == b->cluster_channel;',
-           '((void)a->cluster_channel, true);',
+           'return h->w[input];',
+           'return input ? h->r.cluster : h->w[0];',
            ('Core.MapsCompareEveryCoordinateAndBothDirectionsOnRestore',
             'a distinct cluster channel is a distinct input key')),
     defect('no-interface-accepted', 'aecp.c',
@@ -355,6 +448,27 @@ DEFECTS = (
            'len > m->capacity * 8u) return 0;',
            ('Nvm.MapRecordsRefuseMissingStorageAndNeverPartiallyLatch',
             'owner.port.latch')),
+    # #920: a record past the first 256 ids never reaches the store, as before the pending bits covered layout 3's
+    # space; a record queued twice counted twice, and a delivered one left counted
+    defect('nvm-ids-past-256-dropped', 'aecp_nvm.c',
+           '\tif (id < 0) return;\n',
+           '\tif (id < 0 || id >= 256) return;\n',
+           ('Nvm.EveryAcknowledgedNameSurvivesTheRealStorePowerCycle',
+            "every name's mark reaches the store, once"),
+           ('Nvm.EveryAcknowledgedNameSurvivesTheRealStorePowerCycle',
+            'survives the power cycle')),
+    defect('nvm-pending-counted-twice', 'aecp_nvm.c',
+           '\tif ((*word & bit) == 0u) ++n->pending_count;',
+           '\t++n->pending_count;',
+           ('Nvm.EveryAcknowledgedNameSurvivesTheRealStorePowerCycle',
+            'the pending count follows its bits')),
+    defect('nvm-pending-count-kept', 'aecp_nvm.c',
+           '\t\t--n->pending_count;\n',
+           '',
+           ('Nvm.EveryAcknowledgedNameSurvivesTheRealStorePowerCycle',
+            'the pending count follows its bits'),
+           ('Nvm.EveryChangeQueuesOnlyItsOwnedRecords',
+            'owner.pending_count')),
     # #763: an emptied list read back as the reset set, by the owner or by the store
     defect('nvm-empty-map-keeps-defaults', 'aecp_nvm.c',
            '\t\tunsigned status = aecp_map_restore(n->core, m, n->scratch, count);',
@@ -385,7 +499,7 @@ DEFECTS = (
            ('App.PhysicalObservationsAndAcceptedWritesRetainTheirOwner',
             'nvm_store_status()->dirty')),
     defect('app-failure-flags-lost', 'app/ctrl_app_aecp.c',
-           's.registering_failed ? 0x08000040u : 0u',
+           's.registering_failed ? STREAM_INFO_MSRP_FAILURE_VALID | 0x40u : 0u',
            's.registering_failed ? 0u : 0u',
            ('App.InputInfoReflectsAcmpSettlementAndFailures',
             'v.flags')),
@@ -433,6 +547,11 @@ DEFECTS = (
            '\t\t\t(void)(ok && old.bound && acmp_set_started(a, c->start_index, c->start_value));\n',
            ('App.StartAndStopPublishTheStartedLevelBeforeTheirResponse',
             'BINDING.STARTED is published before the response is committed')),
+    defect('mailbox-clock-read-before-the-tail', 'aecp_mbx.c',
+           '\t\tuint16_t tail = tx_count(MBX_CH_REG_TX_TAIL);\n\t\tuint32_t observed = mbx_now_ms();\n',
+           '\t\tuint32_t observed = mbx_now_ms();\n\t\tuint16_t tail = tx_count(MBX_CH_REG_TX_TAIL);\n',
+           ('Mailbox.CounterSpacingHoldsWhereverBetweenTwoReadsTheFrameLeaves',
+            'the frame before left after read')),
     defect('mailbox-interface-crossed', 'aecp_mbx.c',
            'aecp_rx(&m->core, f->interface, f->bytes, f->len);',
            'aecp_rx(&m->core, 0, f->bytes, f->len);',
@@ -444,10 +563,10 @@ DEFECTS = (
            ('Mailbox.TimerIdentityAndAttachRefusals',
             'adapter.stale_expiries')),
     defect('mailbox-full-completions-overwritten', 'aecp_mbx.c',
-           'm->completion_count == AECP_MBX_COMPLETIONS ||',
-           'm->completion_count > AECP_MBX_COMPLETIONS ||',
+           'if (m->completion_count == AECP_MBX_COMPLETIONS) {',
+           'if (m->completion_count > AECP_MBX_COMPLETIONS) {',
            ('Mailbox.FullTransmitRingAndCompletionQueueKeepTheirOwedResponse',
-            'adapter.ports.send')),
+            'notice(100)')),
     defect('latency-response-missing', 'aecp_commands.c',
            'case 4: return descriptor(a, interface, in, len, out, bytes);',
            'case 4: a->start_pending = true; return descriptor(a, interface, in, len, out, bytes);',
@@ -482,8 +601,8 @@ DEFECTS = (
     # response, in their own field, never skipped; every window read and commit
     # bounded; a counter change event never missed
     defect('face-write-after-response', 'aecp_face.c',
-           'publish(f, i, settings, i == home ? stream : NULL, kind == AECP_CHANGE_CONFIGURATION);',
-           'f->owed[i] = true;',
+           'publish(f, i, settings, i == home ? stream : NULL, every);',
+           'f->owed[i] = true; (void)every;',
            ('Face.EachSettingIsCommittedBeforeTheResponseThatPromisesIt',
             'one response, its commit taken inside the port')),
     defect('face-identify-in-the-configuration-field', 'aecp_face.c',
@@ -503,9 +622,9 @@ DEFECTS = (
            ('Face.CountersAreReadThroughTheWindowEachWithinItsBound',
             'wait_cycles + 1 status reads, no more')),
     defect('face-commit-not-waited', 'mbx/mbx.c',
-           'mbx_hal_write32(face_reg(interface, MBX_FACE_REG_F_COMMIT), '
+           'mbx_bus_write32(face_reg(interface, MBX_FACE_REG_F_COMMIT), '
            'mbx_place(1u, MBX_F_COMMIT_GO_LSB, MBX_F_COMMIT_GO_WIDTH));',
-           'mbx_hal_write32(face_reg(interface, MBX_FACE_REG_F_COMMIT), '
+           'mbx_bus_write32(face_reg(interface, MBX_FACE_REG_F_COMMIT), '
            'mbx_place(1u, MBX_F_COMMIT_GO_LSB, MBX_F_COMMIT_GO_WIDTH));\n\treturn MBX_STATUS_OK;',
            ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
             'no acknowledgement within MBX_FACE_ACK_CYCLES')),
@@ -542,19 +661,55 @@ DEFECTS = (
     defect('face-window-read-slow', 'mbx/mbx.c',
            '\tfor (uint32_t k = 0; k <= w->wait_cycles; ++k) {\n',
            '\tfor (uint32_t k = 0; k <= w->wait_cycles; ++k) {\n'
-           '\t\tfor (unsigned z = 0; z < 4000u; ++z) (void)mbx_hal_read32(face_reg(interface, w->status));\n',
+           '\t\tfor (unsigned z = 0; z < 4000u; ++z) (void)mbx_bus_read32(face_reg(interface, w->status));\n',
            ('FaceLatency.EveryCommandThroughTheFaceKeepsTheServiceBudget',
             'the original event service budget, the face included')),
     defect('face-store-status-after-open', 'app/ctrl_app_aecp.c',
-           '\t\tpublish_store(c);\n\t\tif (!aecp_face_open(c->face)) return false;\n',
-           '\t\tif (!aecp_face_open(c->face)) return false;\n',
+           '\tif (c->face != NULL) publish_store(c);\n', '',
            ('AppFace.StoreStatusIsPublishedBeforeAecpOpensAndOnEveryChange',
             'the boot walk ended')),
     defect('face-store-closed-not-a-failure', 'app/ctrl_app_aecp.c',
-           's->terminal == NVM_T_DEFAULTS || s->terminal == NVM_T_CLOSED ? 1u : 0u',
-           's->terminal == NVM_T_DEFAULTS ? 1u : 0u',
+           '[NVM_T_CLOSED] = 1u << MBX_F_RESTORE_FAIL_LSB |', '[NVM_T_CLOSED] =',
            ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
             'terminal 4')),
+    defect('face-store-closed-reads-done', 'app/ctrl_app_aecp.c',
+           '[NVM_T_CLOSED] = 1u <<', '[NVM_T_CLOSED] = 1u << MBX_F_RESTORE_DONE_LSB | 1u <<',
+           ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
+            'terminal 4')),
+    defect('face-store-binding-failure-hidden', 'app/ctrl_app_aecp.c',
+           's->bind_terminal == NVM_T_DEFAULTS || (', '(',
+           ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
+            "the binding walk's failure is reported")),
+    defect('face-store-unread-slot-reads-blank', 'app/ctrl_app_aecp.c',
+           ' || (s->terminal == NVM_T_BLANK && s->unread != 0u)', '',
+           ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
+            'an unread slot may hold the saved state')),
+    defect('face-store-closed-reads-no-writer', 'app/ctrl_app_aecp.c',
+           's->cause == NVM_C_SHAPE ?', 's->cause == NVM_C_SHAPE || s->terminal == NVM_T_CLOSED ?',
+           ('AppFaceClosed.AClosedRestoreIsPublishedAndAecpStaysHeld',
+            'and its image beside CLOSED')),
+    defect('face-store-no-writer-reads-valid', 'app/ctrl_app_aecp.c',
+           's->cause == NVM_C_SHAPE ?', 's->cause == NVM_C_STAGE ?',
+           ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
+            'no writer: no image, everything pending')),
+    defect('face-store-any-cause-reads-no-writer', 'app/ctrl_app_aecp.c',
+           's->cause == NVM_C_SHAPE ?', 's->cause != NVM_C_NONE ?',
+           ('AppFace.StoreWordsCarryEveryTerminalAndFlag',
+            'leaves the writer its image')),
+    defect('face-closed-status-on-one-interface', 'aecp_face.c',
+           'shown && moved && i < f->core->cfg.interfaces;',
+           'shown && moved && i < (f->ready ? f->core->cfg.interfaces : 1u);',
+           ('AppFaceClosed.AClosedRestoreIsPublishedAndAecpStaysHeld',
+            'on every interface')),
+    defect('face-store-closed-unpublished', 'app/ctrl_app_aecp.c',
+           '\tif (c->face != NULL) publish_store(c);\n\tif (!c->state->released) return false;\n',
+           '\tif (!c->state->released) return false;\n\tif (c->face != NULL) publish_store(c);\n',
+           ('AppFaceClosed.AClosedRestoreIsPublishedAndAecpStaysHeld',
+            "the store's status is published")),
+    defect('face-closed-status-waits-for-ready', 'aecp_face.c',
+           'bool shown = f->ready || (restore & (1u << MBX_F_RESTORE_CLOSED_LSB)) != 0u;', 'bool shown = f->ready;',
+           ('AppFaceClosed.AClosedRestoreIsPublishedAndAecpStaysHeld',
+            "the store's status is published")),
     defect('face-attach-ignores-a-full-loop', 'app/ctrl_app_aecp.c',
            'if (c->face != NULL || c->app->loop.n_sinks == CTRL_LOOP_MAX_SINKS) return false;',
            'if (c->face != NULL) return false;',
@@ -568,214 +723,19 @@ DEFECTS = (
            '\t\tctrl_app_aecp_changed(c, e->desc_type, e->desc_index, 8u);\n', '',
            ('AppFace.FaceEventsDriveTheirTable522Notifications',
             'a counter change notifies GET_COUNTERS')),
-    # acknowledged state is the only truth a controller sees (#665): a change
-    # the face has not taken waits undone behind IN_PROGRESS, then one final
-    # response; no other change is taken meanwhile; an expiry is notified once
-    # applied
-    defect('unapplied-change-not-refused', 'aecp_commands.c',
-           'return a->refusing || aecp_other_lock(a);',
-           'return aecp_other_lock(a);',
-           ('Core.AChangeThePlatformHasNotAppliedPromisesNothing',
-            'refused before it changes anything')),
-    defect('refusal-reports-the-request', 'aecp.c',
-           '\t\t\tstatus = AECP_ENTITY_MISBEHAVING;\n\t\t}\n\t\tfinish(a, status, result);\n',
-           '\t\t\tstatus = AECP_ENTITY_MISBEHAVING;\n\t\t\tmemcpy(a->response + 38, p + 24, result);\n'
-           '\t\t}\n\t\tfinish(a, status, result);\n',
-           ('Core.AChangeThePlatformHasNotAppliedPromisesNothing',
-            'the refusal reports what its lock refusal reports')),
-    defect('refusal-claims-a-lock', 'aecp.c',
-           'if (status == AECP_ENTITY_LOCKED && a->refusing && !aecp_other_lock(a)) {',
-           'if (false) {',
-           ('Core.AChangeThePlatformHasNotAppliedPromisesNothing',
-            'status for command 6')),
-    defect('change-before-the-expiry-is-notified', 'aecp.c',
-           'a->refusing = a->waiting || a->unlocked || !applied(a);',
-           'a->refusing = a->waiting || !applied(a);',
-           ('Core.ALockExpiryIsNotifiedOnceThePlatformAppliedTheRelease',
-            'nor once applied, before its notification')),
-    defect('waiting-change-not-undone', 'aecp.c',
-           '\t\t\tswap(a);\n\t\t\trefuse(a, AECP_IN_PROGRESS);\n',
-           '\t\t\trefuse(a, AECP_IN_PROGRESS);\n',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'the change waits undone'),
-           ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
-            'GET_CONTROL reports the value in force')),
-    defect('unapplied-change-claims-success', 'aecp.c',
-           'if (a->notify && cmd < 32u && ((AECP_WAITS >> cmd) & 1u) != 0u && !applied(a)) {',
-           'if (false) {',
-           ('Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt',
-            'IN_PROGRESS alone')),
-    defect('stream-info-does-not-wait', 'aecp.h',
-           '#define AECP_WAITS 0x01404142u', '#define AECP_WAITS 0x01400142u',
-           ('Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt',
-            'IN_PROGRESS reports the latency in force')),
-    defect('lock-entity-does-not-wait', 'aecp.h',
-           '#define AECP_WAITS 0x01404142u', '#define AECP_WAITS 0x01404140u',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'command 1 waits undone')),
-    defect('in-progress-reports-the-request', 'aecp.c',
-           '\t\t\tswap(a);\n\t\t\trefuse(a, AECP_IN_PROGRESS);\n',
-           '\t\t\tswap(a);\n\t\t\tfinish(a, AECP_IN_PROGRESS, a->held_bytes - 38u);\n',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'IN_PROGRESS reports the IDENTIFY in force')),
-    defect('waiting-change-not-redone', 'aecp.c',
-           '\t\tif (taken) {\n\t\t\tswap(a);\n\t\t}\n', '',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'done again once applied')),
-    defect('waiting-success-not-notified', 'aecp.c',
-           'a->notify = taken;', 'a->notify = false;',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'the final response, then its notification'),
-           ('Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt',
-            'the response, its notification and the notification that waited')),
-    defect('waiting-failure-notified', 'aecp.c',
-           'a->notify = taken;', 'a->notify = true;',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'one final response, no notification'),
-           ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
-            'one final response, no notification')),
-    defect('waiting-never-times-out', 'aecp.c',
-           'if (!taken && !due(a->now, a->wait_deadline)) {', 'if (!taken) {',
-           ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
-            'one final response, no notification')),
-    defect('waiting-times-out-early', 'aecp.c',
-           'a->wait_deadline = a->now + AECP_WAIT_MS;', 'a->wait_deadline = a->now + AECP_WAIT_MS / 2u;',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'waits its whole bound')),
-    defect('waiting-failure-not-republished', 'aecp.c',
-           '\t\taecp_note(a, a->noted, a->noted_type, a->noted_index);\n\t\ta->notify = taken;\n',
-           '\t\ta->notify = taken;\n',
-           ('Face.APartialAcknowledgementFailsTheChangeUntilEveryInterfaceTakesIt',
-            'the interface that took it is given the value in force again')),
-    defect('waiting-failure-reports-the-request', 'aecp.c',
-           'refuse(a, AECP_ENTITY_MISBEHAVING);', 'finish(a, AECP_ENTITY_MISBEHAVING, a->held_bytes - 38u);',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'the values in force, as IN_PROGRESS reported them'),
-           ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
-            'with the value in force')),
-    defect('waiting-response-forgets-its-requester', 'aecp.c',
-           '\t\ta->requester = a->held_requester;\n', '',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'notified to the other controller, not the one that asked')),
-    defect('waiting-change-not-kept', 'aecp_commands.c',
-           '\tif (a->kept < AECP_KEPT) {', '\tif (false) {',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'the change waits undone')),
-    defect('waiting-lock-deadline-not-kept', 'aecp.h',
-           '#define AECP_KEPT 4u', '#define AECP_KEPT 2u',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'command 1 waits undone')),
-    defect('waiting-override-not-kept', 'aecp_commands.c',
-           '\taecp_keep(a, overrides, 1u);\n', '',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'command 6 waits undone')),
-    defect('waiting-undo-misses-a-byte', 'aecp.c',
-           'for (unsigned n = 0; n < e->n; ++n) {', 'for (unsigned n = 0; n + 1u < e->n; ++n) {',
-           ('Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce',
-            'the change waits undone')),
-    defect('waiting-expiry-not-deferred', 'aecp.c',
-           '\t\tif (!taken && !due(a->now, a->wait_deadline)) {\n\t\t\treturn true;\n',
-           '\t\tif (!taken && !due(a->now, a->wait_deadline)) {\n\t\t\treturn asynchronous(a) || true;\n',
-           ('Face.ALockThatExpiresWhileAChangeWaitsIsNotifiedOnceTaken',
-            'the expiry follows the wait')),
-    defect('unapplied-lock-release-notified', 'aecp.c',
-           'if (a->unlocked && applied(a)) {', 'if (a->unlocked) {',
-           ('Core.ALockExpiryIsNotifiedOnceThePlatformAppliedTheRelease',
-            'no unlock notification while the platform has not applied the release'),
-           ('Face.AMissingAcknowledgementFailsTheChangeAndRefusesEveryOther',
-            'no unlock notification while LOCK_HELD is held')),
-    defect('late-lock-release-never-notified', 'aecp.c',
-           '\t\ta->unlocked = true;\n', '\t\ta->unlocked = applied(a);\n',
-           ('Face.AMissingAcknowledgementFailsTheChangeAndRefusesEveryOther',
-            'the expiry, notified to each registered controller once LOCK_HELD is taken')),
-    # a lock released at its expiry holds, by its owner, for every response and
-    # read until the platform applied the release; a change of the system
-    # identifier is refused as every change is; a waiting change is answered
-    # on its own interface, within the IN_PROGRESS cadence
-    defect('expired-lock-read-released', 'aecp_commands.c',
-           'wire_put_be(out, a->locked || a->unlocked ? 2u : 0u, 4);', 'wire_put_be(out, a->locked ? 2u : 0u, 4);',
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            'ENTITY_AVAILABLE reports the lock in force: locked')),
-    defect('expired-lock-owner-dropped', 'aecp.c',
-           '\t\ta->locked = false;\n\t\taecp_note(a, AECP_CHANGE_LOCK, 0, 0);\n',
-           '\t\ta->locked = false;\n\t\ta->lock_owner = 0;\n\t\taecp_note(a, AECP_CHANGE_LOCK, 0, 0);\n',
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            'by its owner')),
-    defect('expired-lock-not-read-by-acmp', 'aecp.c',
-           'return a->locked || a->unlocked; // the lock in force', 'return a->locked; // the lock in force',
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            'the lock the ACMP owner reads is the lock in force')),
-    defect('expired-lock-not-held-against-others', 'aecp_commands.c',
-           'return (a->locked || a->unlocked) && a->lock_owner != a->requester;',
-           'return a->locked && a->lock_owner != a->requester;',
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            "another controller's LOCK_ENTITY is refused by the lock in force, naming its owner"),
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            "another controller's SET_SYSTEM_UNIQUE_ID keeps its status under the lock in force")),
-    defect('expired-lock-owner-kept-once-notified', 'aecp.c',
-           '\t\ta->lock_owner = 0;\n\t\theader(a, 0, 0, a->cfg.entity_id, 0, 0, 1u, 1u);\n',
-           '\t\theader(a, 0, 0, a->cfg.entity_id, 0, 0, 1u, 1u);\n',
-           ('Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease',
-            'read unlocked once notified, with no owner')),
-    defect('system-id-refusal-not-implemented', 'aecp.c',
-           '\t\t\t\t\tstatus = AECP_ENTITY_MISBEHAVING;\n\t\t\t\t} else if (set',
-           '\t\t\t\t\tstatus = 1u;\n\t\t\t\t} else if (set',
-           ('Core.ASystemIdChangeWhileOneWaitsIsRefusedAsEveryChangeIs',
-            'refused while a change waits, as every change is'),
-           ('Core.ASystemIdChangeWhileOneWaitsIsRefusedAsEveryChangeIs',
-            'and after the wait failed, while the platform has not applied it')),
-    defect('waiting-response-leaves-on-the-last-interface', 'aecp.c',
-           '\t\ta->response_interface = a->held_interface;\n', '',
-           ('Core.AWaitingChangeIsAnsweredOnTheInterfaceItCameIn',
-            'leaves on the interface the command came in on')),
-    defect('wait-bound-past-the-cadence', 'aecp.h',
-           '#define AECP_WAIT_MS 100u', '#define AECP_WAIT_MS 130u',
-           ('Face.AWaitingChangeIsAnsweredWithinTheInProgressCadence',
-            'the final response within 120 ms of its IN_PROGRESS, the service bound included')),
-    defect('wait-bound-past-the-cadence-with-its-service', 'aecp.h',
-           '#define AECP_WAIT_MS 100u', '#define AECP_WAIT_MS 115u',
-           ('Face.AWaitingChangeIsAnsweredWithinTheInProgressCadence',
-            'the final response within 120 ms of its IN_PROGRESS, the service bound included')),
-    defect('face-never-unapplied', 'aecp_face.c',
-           '\t\tif (mbx_face_busy(i) || (f->owed[i] && !f->core->waiting)) {\n\t\t\treturn false;',
-           '\t\tif (false) {\n\t\t\treturn false;',
-           ('Face.ALateCommitIsOwedAndPublishedAgainWhole',
-            'IN_PROGRESS alone: no notification promises the held value')),
-    defect('face-owed-interface-counted-applied', 'aecp_face.c',
-           '\t\tif (mbx_face_busy(i) || (f->owed[i] && !f->core->waiting)) {\n\t\t\treturn false;',
-           '\t\tif (mbx_face_busy(i)) {\n\t\t\treturn false;',
-           ('Face.APartialAcknowledgementFailsTheChangeUntilEveryInterfaceTakesIt',
-            'an owed interface is not applied while its block is free')),
-    defect('face-held-commit-counted-applied', 'aecp_face.c',
-           '\t\tif (mbx_face_busy(i) || (f->owed[i] && !f->core->waiting)) {\n\t\t\treturn false;',
-           '\t\tif (f->owed[i] && !f->core->waiting) {\n\t\t\treturn false;',
-           ('Face.BeforeOpenTheSettingsCarryNoReadyAndAHeldBlockIsOwed',
-            'a commit someone else left waiting is not applied')),
-    defect('face-owed-counted-while-a-change-waits', 'aecp_face.c',
-           '\t\tif (mbx_face_busy(i) || (f->owed[i] && !f->core->waiting)) {\n\t\t\treturn false;',
-           '\t\tif (mbx_face_busy(i) || f->owed[i]) {\n\t\t\treturn false;',
-           ('Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt',
-            'the response, its notification and the notification that waited')),
-    defect('face-publishes-while-a-change-waits', 'aecp_face.c',
-           '\tif (f->owed[i] || f->core->waiting || mbx_face_busy(i)) {\n\t\tf->owed[i] = true;',
-           '\tif (f->owed[i] || mbx_face_busy(i)) {\n\t\tf->owed[i] = true;',
-           ('Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt',
-            'nothing is written while a change waits')),
-    defect('face-publish-writes-a-held-block', 'aecp_face.c',
-           '\tif (f->owed[i] || f->core->waiting || mbx_face_busy(i)) {\n\t\tf->owed[i] = true;',
-           '\tif (f->owed[i] || f->core->waiting) {\n\t\tf->owed[i] = true;',
-           ('Face.AMissingAcknowledgementFailsTheChangeAndRefusesEveryOther',
-            'no write meets a held value')),
-    defect('face-open-claims-its-acknowledgement', 'aecp_face.c',
-           '\treturn !aecp_face_poll(f);\n}\n\nbool aecp_face_poll',
-           '\t(void)aecp_face_poll(f);\n\treturn true;\n}\n\nbool aecp_face_poll',
-           ('AppFaceUnacknowledged.AecpOpensOnlyOnceTheInitialPublicationIsAcknowledged',
-            'AECP opens only once the initial publication is acknowledged')),
-    defect('aecp-opens-before-its-publication-is-acknowledged', 'app/ctrl_app_aecp.c',
-           'if (!aecp_face_open(c->face)) return false;', '(void)aecp_face_open(c->face);',
-           ('AppFaceUnacknowledged.AecpOpensOnlyOnceTheInitialPublicationIsAcknowledged',
-            'AECP opens only once the initial publication is acknowledged')),
-)
+    *(defect(*row) for row in aecp_applied_mutants.ROWS),
+) + tuple(defect(*row) for row in aecp_reboot_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_identify_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_index_mutants.ROWS) + tuple(defect(*row) for row in aecp_retry_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_fan_mutants.ROWS) + tuple(defect(*row) for row in aecp_owed_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_map_mutants.ROWS) + tuple(defect(*row) for row in aecp_face_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_notice_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_output_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_registration_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_again_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_configuration_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_input_mutants.ROWS) \
+    + tuple(defect(*row) for row in aecp_header_mutants.ROWS)
 
 
 def caught(test: str, words: str, result: Outcome) -> bool:
@@ -787,13 +747,20 @@ def caught(test: str, words: str, result: Outcome) -> bool:
     return match is not None and words in match[1]
 
 
+def refused(d: Defect, refusal: str) -> bool:
+    """A build row (aecp_map_mutants.BUILD) is caught only by its own file's compile refusal, on each of its words."""
+    return (all(test == aecp_map_mutants.BUILD for test, _ in d.checks) and
+            refusal.startswith(Path(d.path).name + " does not compile:\n") and
+            all(words in refusal for _, words in d.checks))
+
+
 def controls() -> None:
     """Refuse unowned checks and prove the diagnostic reader cannot grade a crash."""
     expected = set()
     for name in ("test_aecp.cpp", "test_aecp_image.cpp", "test_aecp_debug.cpp"):
         expected.update(a + "." + b for a, b in
                         re.findall(r"TEST(?:_F)?\((\w+),\s*(\w+)\)", (HERE / name).read_text()))
-    claimed = {test for d in DEFECTS for test, _ in d.checks}
+    claimed = {test for d in DEFECTS for test, _ in d.checks} - {aecp_map_mutants.BUILD}
     if claimed != expected or len({d.name for d in DEFECTS}) != len(DEFECTS):
         raise Refusal(f"AECP plant table drift: missing={expected-claimed}, extra={claimed-expected}")
     log = ("[ RUN      ] Fixture.Check\nnamed failure\n[  FAILED  ] Fixture.Check (0 ms)\n"
@@ -804,11 +771,17 @@ def controls() -> None:
     assert not caught("Fixture.Check", "other failure", result)
     assert not caught("Fixture.Check", "named failure", Outcome("reader", 0, log))
     assert not caught("Fixture.Check", "named failure", Outcome("reader", 1, log.split("verdict:")[0]))
+    row = Defect("reader", "aecp/aecp_maps.c", "", "", ((aecp_map_mutants.BUILD, "named words"),))
+    assert refused(row, "aecp_maps.c does not compile:\nnamed words")
+    assert not refused(row, "aecp_maps.c does not compile:\nother words")
+    assert not refused(row, "aecp.c does not compile:\nnamed words")
+    assert not refused(Defect("reader", row.path, "", "", (("Fixture.Check", "named words"),)),
+                       "aecp_maps.c does not compile:\nnamed words")
 
 
 def campaign(root: Path, jobs: int = 4, shard: tuple[int, int] = (0, 1), stack: Path = STACK) -> bool:
-    """Reuse one isolated copy; compile failures and missing diagnoses are escapes. The stack is the
-    caller's, already pinned."""
+    """Reuse one isolated copy; compile failures, but a build row's own (refused), and missing diagnoses are
+    escapes. The stack is the caller's, already pinned."""
     controls()
     root.mkdir(parents=True, exist_ok=True)
     src = root / "work/ctrl"
@@ -831,11 +804,14 @@ def campaign(root: Path, jobs: int = 4, shard: tuple[int, int] = (0, 1), stack: 
                 result = aecp_arms.image_arm(tree, config)
             else:
                 debug = d.checks[0][0].startswith("AecpDebug.")
-                result = aecp_arms.core_arm(tree, config, 2, "debug" if debug else "app", selected)
+                work = d.checks[0][0].startswith(aecp_arms.WORK.rstrip("*"))
+                app = "app" if d.checks[0][0] != aecp_identify_mutants.NO_BUTTON else "nobutton"
+                result = (aecp_arms.core_arm(tree, config, 1, "work", selected) if work else
+                          aecp_arms.core_arm(tree, config, 2, "debug" if debug else app, selected))
             ok = all(caught(test, words, result) for test, words in d.checks)
             (root / (d.name + ".log")).write_text(result.log)
         except Refusal as error:
-            ok = False
+            ok = refused(d, str(error))
             (root / (d.name + ".log")).write_text(str(error))
         finally:
             target.write_text(original)

@@ -12,7 +12,7 @@
 // One test per check of the hand-rolled suite this replaces
 // (nvm_checks_write.py until #665 FT), under the check's own name. Where that
 // suite decoded a slot to find one changed value, the test compares the whole
-// slot with the container nvm_klj2.py assembles for the same records.
+// slot with the container nvm_klj3.py assembles for the same records.
 
 #include <gtest/gtest.h>
 
@@ -64,7 +64,7 @@ bool all_at_least(const std::vector<long long>& v, long long floor) {
 }
 
 // A console commit on a blank board writes slot A with the all-erased
-// container at sequence 1, byte for byte as nvm_klj2.py writes it, in one
+// container at sequence 1, byte for byte as nvm_klj3.py writes it, in one
 // erase and one program per page.
 TEST_P(NvmBoth, first_commit_bytes) {
     Files f;
@@ -72,7 +72,7 @@ TEST_P(NvmBoth, first_commit_bytes) {
     EXPECT_TRUE(r.at("ok") == 1 && r.at("seq") == 1 && r.at("auth") == 0 && r.at("erases") == 1 &&
                 r.at("programs") == pages())
         << "first commit: " << r.text();
-    EXPECT_TRUE(slot_holds(f.blobs["a.bin"], fx().blob("erased@1"))) << "the first container differs from nvm_klj2.py's";
+    EXPECT_TRUE(slot_holds(f.blobs["a.bin"], fx().blob("erased@1"))) << "the first container differs from nvm_klj3.py's";
     if (port() == Port::Litespi) {
         EXPECT_TRUE(r.at("ls_se") == 1 && r.at("ls_pp") == pages() && r.at("ls_wren") == r.at("ls_se") + r.at("ls_pp"))
             << "LiteSPI command sequence: " << r.text();
@@ -80,7 +80,7 @@ TEST_P(NvmBoth, first_commit_bytes) {
 }
 
 // A change to the first record of every group commits into the slot that is
-// not authoritative, at the next sequence, byte for byte as nvm_klj2.py writes
+// not authoritative, at the next sequence, byte for byte as nvm_klj3.py writes
 // the same records; the authoritative slot is untouched; and a boot from the
 // result applies exactly the changed values (the round trip).
 TEST_P(NvmBoth, change_commit_bytes) {
@@ -95,7 +95,7 @@ TEST_P(NvmBoth, change_commit_bytes) {
                 r.at("pending") == 0)
         << "change commit: " << r.text();
     EXPECT_TRUE(slot_holds(f.blobs["a.bin"], fx().blob("changed5c@6")))
-        << "the committed container differs from nvm_klj2.py's for the same records";
+        << "the committed container differs from nvm_klj3.py's for the same records";
     EXPECT_TRUE(slot_holds(f.blobs["b.bin"], fx().blob("golden@5"))) << "the authoritative slot changed";
     if (port() == Port::Litespi) {
         EXPECT_TRUE(r.at("ls_se") == 1 && r.at("ls_pp") == pages()) << "LiteSPI command sequence: " << r.text();
@@ -140,13 +140,212 @@ TEST_P(NvmBoth, debounce) {
             << "a change after a commit that took one mid-capture (record 0x" << std::hex << taken << std::dec
             << "): erase " << after_mark(r, 1) << " us after it, want 1,000 to 1,050 ms: " << r.text();
     }
-    // the capture is over: a change now waits for a window of its own
+    // the capture is over: a change now is the next save's, which starts at the
+    // first idle step after the save in flight, not after a window (#920)
     const Result r = go(port(), f,
                      {"--slot-b", "g.bin", "--boot", "--set", set_word(rid, one_change(1).second), "--until-phase",
                       num(NVM_P_SEAL), "--mark", "--set", set_word(first, value(first, 9)), "--until-idle"});
-    EXPECT_TRUE(r.at("ok") == 2 && in(after_mark(r, 1), 1000 * kMs, 1050 * kMs))
-        << "a change after the capture: erase " << after_mark(r, 1) << " us after it, want 1,000 to 1,050 ms: "
+    EXPECT_TRUE(r.at("ok") == 2 && r.ok_at.size() == 2u && r.erases.size() == 2u && r.erases[1] > r.ok_at[0] &&
+                r.erases[1] - r.ok_at[0] < 100 * kMs && after_mark(r, 1) < 1000 * kMs)
+        << "a change after the capture: erase " << after_mark(r, 1) << " us after it and "
+        << (r.erases.size() == 2u && !r.ok_at.empty() ? static_cast<long long>(r.erases[1] - r.ok_at[0]) : -1)
+        << " us after the first commit, want under 100 ms, no window: " << r.text();
+}
+
+// #920 (#665's ruling of 2026-11-15, item 1): a change marked
+// during a running capture joins it. One to a record no capture holds, marked
+// once the capture has passed it, has the capture walk again for it, so one
+// save holds every change; the walk again also takes a new record ahead of it.
+// A change to a record the capture has taken is the next save's, on the first
+// walk once the cursor has passed it or reached the end and on any later walk,
+// and so is one after a failed attempt's capture took it; the next save starts
+// at the first idle step after the save in flight. On a failed attempt's
+// retry, a record in flight the capture has yet to reach joins.
+TEST_P(NvmBoth, capture_joins) {
+    const std::vector<unsigned> ids = rids();
+    const unsigned behind = ids[0], a = ids[1], ahead = ids[2], b = ids.back();
+    const std::vector<std::string> start = {"--slot-b", "g.bin", "--boot", "--set", set_word(a, value(a, 1)), "--set",
+                                            set_word(b, value(b, 1)), "--until-phase", num(NVM_P_CAPTURE)};
+    const std::vector<std::string> keep = {"--until-idle", "--dump-slot-a", "a.bin", "--dump-slot-b", "b.bin"};
+    const auto restored = [this](Files& f, const Payloads& want, const std::string& what) {
+        const Result boot = go(port(), f, {"--slot-a", "a.bin", "--slot-b", "b.bin", "--boot", "--dump-state", "st"});
+        EXPECT_TRUE(boot.at("auth") >= 0) << what << ": " << boot.text();
+        expect_state(f, "st", with(fx().payloads("golden"), want), what);
+    };
+    struct Case {
+        const char* what;
+        std::vector<std::string> words;
+        long long ok;
+        Payloads want;
+    };
+    const Case cases[] = {
+        {"a record before the cursor no capture holds joins: the capture walks again for it",
+         concat(start, {"--service", "1", "--set", set_word(behind, value(behind, 1))}), 1,
+         {{a, value(a, 1)}, {b, value(b, 1)}, {behind, value(behind, 1)}}},
+        {"a record the capture took, behind the cursor, is the next save's",
+         concat(start, {"--service", "1", "--set", set_word(a, value(a, 2))}), 2,
+         {{a, value(a, 2)}, {b, value(b, 1)}}},
+        {"a record the capture took, the cursor at the end, is the next save's",
+         concat(start, {"--service", "2", "--set", set_word(b, value(b, 2))}), 2,
+         {{a, value(a, 1)}, {b, value(b, 2)}}},
+        {"the walk again takes a new record ahead of the cursor, one the capture took is the next save's",
+         concat(start, {"--service", "1", "--set", set_word(behind, value(behind, 1)), "--service", "3", "--set",
+                        set_word(ahead, value(ahead, 1)), "--set", set_word(a, value(a, 3)), "--set",
+                        set_word(b, value(b, 3))}),
+         2, {{a, value(a, 3)}, {b, value(b, 3)}, {behind, value(behind, 1)}, {ahead, value(ahead, 1)}}},
+    };
+    for (const Case& c : cases) {
+        Files f = fx().files({{"g.bin", "golden@5"}});
+        const Result r = go(port(), f, concat(c.words, keep));
+        EXPECT_TRUE(r.at("ok") == c.ok && r.erases.size() == static_cast<std::size_t>(c.ok) && r.at("dirty") == 0 &&
+                    r.at("pending") == 0 && r.at("failed") == 0)
+            << c.what << ": " << r.text();
+        if (c.ok == 2) {
+            EXPECT_TRUE(r.ok_at.size() == 2u && r.erases.size() == 2u && r.erases[1] > r.ok_at[0] &&
+                        r.erases[1] - r.ok_at[0] < 100 * kMs)
+                << c.what << ": the next save waited for a window: " << r.text();
+        }
+        restored(f, c.want, c.what);
+    }
+    // a failed attempt: its retry's capture walks from the first record, and a
+    // record in flight it has yet to reach joins it, a new work set: one ahead
+    // of the cursor, and the very one it examines next, once it took `behind`
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const Result r = go(port(), f,
+                        {"--slot-b", "g.bin", "--boot", "--fault", "program-drop:1", "--set",
+                         set_word(a, value(a, 1)), "--set", set_word(b, value(b, 1)), "--until-phase",
+                         num(NVM_P_ERASE_WAIT), "--until-phase", num(NVM_P_IDLE), "--until-phase", num(NVM_P_CAPTURE),
+                         "--set", set_word(behind, value(behind, 4)), "--service", "1", "--set",
+                         set_word(a, value(a, 4)), "--set", set_word(b, value(b, 4)), "--until-idle", "--dump-slot-a",
+                         "a.bin", "--dump-slot-b", "b.bin", "--run-ms", "5000", "--mark", "--set",
+                         set_word(ahead, value(ahead, 4)), "--until-idle"});
+    EXPECT_TRUE(r.at("ok") == 2 && r.at("failed") == 1 && r.at("attempts") == 0 && r.at("dirty") == 0 &&
+                r.at("pending") == 0)
+        << "records in flight a retry's cursor has yet to reach, the next one included: " << r.text();
+    // the changes the retry took leave nothing behind it: the next change is a first change, with its window
+    EXPECT_TRUE(r.erases.size() == 3u && in(after_mark(r, 2), 1000 * kMs, 1050 * kMs))
+        << "a first change after the retry: erase " << after_mark(r, 2) << " us after it, want 1,000 to 1,050 ms: "
         << r.text();
+    restored(f, {{a, value(a, 4)}, {b, value(b, 4)}, {behind, value(behind, 4)}},
+             "records in flight a retry's cursor has yet to reach");
+}
+
+// #920, DR2a: after the immediate save of a change left in flight, a later
+// first change must get its full first-dirty window again.
+TEST_P(NvmBoth, first_change_after_flight) {
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const auto [last, payload] = one_change(1);
+    const unsigned first = rids().front();
+    const Result r = go(port(), f,
+                       {"--slot-b", "g.bin", "--boot", "--set", set_word(last, payload), "--until-phase",
+                        num(NVM_P_SEAL), "--set", set_word(first, value(first, 9)), "--until-idle", "--run-ms",
+                        "5000", "--mark", "--set", set_word(first, value(first, 10)), "--until-idle"});
+    EXPECT_TRUE(r.at("ok") == 3 && r.erases.size() == 3u &&
+                in(after_mark(r, 2), 1000 * kMs, 1050 * kMs))
+        << "first change after an immediate save must wait its full first-dirty window: erase "
+        << after_mark(r, 2) << " us after it, want 1,000 to 1,050 ms: " << r.text();
+}
+
+// #920, DR2c: a capture that walked again must not leave a later retry
+// treating its first walk as a rewind. A record already in flight, changed
+// in the failed attempt's backoff, must be captured and survive a power cut.
+TEST_P(NvmBoth, retry_after_rewind) {
+    const std::vector<unsigned> ids = rids();
+    const unsigned behind = ids[0], a = ids[1], b = ids.back();
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const Result r = go(port(), f,
+                       {"--slot-b", "g.bin", "--boot", "--set", set_word(a, value(a, 1)), "--set",
+                        set_word(b, value(b, 1)), "--until-phase", num(NVM_P_CAPTURE), "--service", "1", "--set",
+                        set_word(behind, value(behind, 1)), "--until-idle", "--run-ms", "5000", "--fault",
+                        "program-drop:1", "--set", set_word(a, value(a, 5)), "--until-phase", num(NVM_P_ERASE_WAIT),
+                        "--until-phase", num(NVM_P_IDLE), "--set", set_word(a, value(a, 6)), "--until-idle",
+                        "--run-ms", "5000", "--dump-slot-a", "a.bin", "--dump-slot-b", "b.bin"});
+    EXPECT_TRUE(r.at("ok") == 2 && r.at("failed") == 1 && r.at("attempts") == 0 &&
+                r.at("dirty") == 0 && r.at("pending") == 0)
+        << "retry after a rewind must capture the backoff change: " << r.text();
+    const Result boot = go(port(), f, {"--slot-a", "a.bin", "--slot-b", "b.bin", "--boot", "--dump-state", "st"});
+    EXPECT_TRUE(boot.at("auth") >= 0) << "retry after a rewind must boot a verified slot: " << boot.text();
+    expect_state(f, "st", with(fx().payloads("golden"),
+                              {{a, value(a, 6)}, {b, value(b, 1)}, {behind, value(behind, 1)}}),
+                 "retry after a rewind must restore the backoff change");
+}
+
+// #920: while a save is in flight, every pass THE STEP is called in takes a
+// step, not only the one a centisecond owes, so a save runs with no
+// centisecond at all; and so does the next save a change in flight left. A
+// pass of a save with less than NVM_STEP_US left takes none and owes none. A
+// pass with no centisecond takes nothing in the first-dirty window, nor in a
+// failed attempt's backoff, whose retry the centisecond brings.
+TEST_P(NvmBoth, busy_steps) {
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const std::string room = num(NVM_STEP_US + 100);
+    const std::string short_left = num(NVM_STEP_US - 1);
+    const auto [rid, new1] = one_change(1);
+    const std::vector<std::string> change = {"--slot-b", "g.bin", "--boot", "--step-left", room, "--set",
+                                             set_word(rid, new1)};
+    Result r = go(port(), f, concat(change, {"--pass", "500"}));
+    EXPECT_TRUE(r.at("steps") == 0 && r.at("step_owing") == 0 && r.at("phase") == NVM_P_IDLE)
+        << "in the first-dirty window a pass with no centisecond takes nothing: " << r.text();
+    // a writer held while a slot's authority is unknown (#665 decision 2) is busy with nothing; the read faults
+    // that hold it reach the store through the model's port only
+    if (port() == Port::Model) {
+        r = go(port(), f, {"--slot-b", "g.bin", "--boot-fault", "read-fail:" + num(kReadTries) + ":0", "--boot",
+                           "--step-left", room, "--set", set_word(rid, new1), "--pass", "500"});
+        EXPECT_TRUE(r.at("steps") == 0 && r.at("step_owing") == 0 && r.at("phase") == NVM_P_HELD &&
+                    r.at("dirty") == 1)
+            << "a held writer's passes with no centisecond take nothing: " << r.text();
+    }
+    r = go(port(), f, concat(change, {"--until-phase", num(NVM_P_CAPTURE), "--step-left", short_left, "--pass", "50"}));
+    const long long started = r.at("steps");
+    EXPECT_TRUE(r.at("phase") == NVM_P_CAPTURE && r.at("deferred") == 0 && r.at("step_owing") == 0)
+        << "a pass of a save with less than NVM_STEP_US left takes no step and owes none: " << r.text();
+    r = go(port(), f, concat(change, {"--until-phase", num(NVM_P_CAPTURE), "--pass", "400000"}));
+    EXPECT_TRUE(r.at("ok") == 1 && r.at("steps") > started && r.at("step_owing") == 0 && r.at("phase") == NVM_P_IDLE &&
+                r.at("dirty") == 0 && r.at("pending") == 0)
+        << "the save ran a step a pass with no centisecond: " << r.text();
+    r = go(port(), f, concat(change, {"--until-phase", num(NVM_P_SEAL), "--set", set_word(rids().front(), value(rids().front(), 2)),
+                                      "--pass", "400000"}));
+    EXPECT_TRUE(r.at("ok") == 2 && r.at("dirty") == 0 && r.at("pending") == 0)
+        << "the next save a change in flight left ran with no centisecond: " << r.text();
+    const std::vector<std::string> failed = concat(
+        change, {"--fault", "program-drop:1", "--until-phase", num(NVM_P_ERASE_WAIT), "--set",
+                 set_word(rids().front(), value(rids().front(), 3)), "--until-phase", num(NVM_P_IDLE)});
+    r = go(port(), f, failed);
+    const long long at_failure = r.at("steps");
+    EXPECT_TRUE(r.at("ok") == 0 && r.at("failed") == 1 && r.at("dirty") == 1) << "the failed attempt: " << r.text();
+    r = go(port(), f, concat(failed, {"--pass", "400000"}));
+    EXPECT_TRUE(r.at("ok") == 0 && r.at("failed") == 1 && r.at("phase") == NVM_P_IDLE && r.at("dirty") == 1 &&
+                r.at("steps") == at_failure && r.at("step_owing") == 0)
+        << "a failed attempt's backoff waits for the centisecond, its passes take no step: " << r.text();
+    r = go(port(), f, concat(failed, {"--pass", "400000", "--until-idle"}));
+    EXPECT_TRUE(r.at("ok") == 1 && r.at("failed") == 1 && r.at("dirty") == 0 && r.at("pending") == 0 &&
+                r.erases.size() == 2u && r.erases[1] - r.erases[0] >= 1000 * kMs)
+        << "the retry after the backoff takes the change: " << r.text();
+}
+
+// #823 decision 6: the open bits carry their count. Two changes to one record
+// and one to another open two records; the capture moves both into flight,
+// and the verified commit closes them, each count following its bits.
+TEST_P(NvmBoth, open_count) {
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const unsigned a = rids().front();
+    const unsigned b = rids().back();
+    const std::vector<std::string> marks = {"--slot-b", "g.bin", "--boot", "--set", set_word(a, value(a, 1)),
+                                            "--set", set_word(a, value(a, 2)), "--set", set_word(b, value(b, 3))};
+    Result r = go(port(), f, marks);
+    EXPECT_TRUE(r.at("n_dirty") == 2 && r.at("n_inflight") == 0 && r.at("dirty") == 1 && r.at("pending") == 0)
+        << "two records changed, one twice: " << r.text();
+    std::vector<std::string> words = marks;
+    words.insert(words.end(), {"--until-phase", num(NVM_P_SEAL)});
+    r = go(port(), f, words);
+    EXPECT_TRUE(r.at("n_dirty") == 0 && r.at("n_inflight") == 2 && r.at("dirty") == 0 && r.at("pending") == 1)
+        << "both captured: " << r.text();
+    words = marks;
+    words.insert(words.end(), {"--until-idle"});
+    r = go(port(), f, words);
+    EXPECT_TRUE(r.at("ok") == 1 && r.at("n_dirty") == 0 && r.at("n_inflight") == 0 && r.at("dirty") == 0 &&
+                r.at("pending") == 0)
+        << "committed: " << r.text();
 }
 
 // DR2b: a change that leaves every persisted value as the verified slot holds
@@ -342,7 +541,8 @@ TEST_P(NvmBoth, blankcheck_tail) {
 // passed over; a program or erase the port refuses is VD_PROGRAM or VD_ERASE.
 // Each attempt is retried and the retry commits.
 TEST_F(NvmModel, media_verdicts) {
-    const long long n = pages();
+    // the reads of one read-back: the blank check's, then the verify's, as many
+    const long long n = (fx().num("img_len") + NVM_READ_BYTES - 1) / NVM_READ_BYTES;
     const std::pair<std::string, long long> faults[] = {{"read-fail:1:" + num(n / 2), NVM_VD_ERASE},
                                                          {"read-fail:1:" + num(n + n / 2), NVM_VD_VERIFY},
                                                          {"program-refuse:1:2", NVM_VD_PROGRAM},
@@ -639,7 +839,7 @@ TEST_P(NvmBoth, refused_slot_kept) {
         << "refused slot A: " << r.text();
     EXPECT_TRUE(slot_holds(f.blobs["a.bin"], fx().blob("golden@5/foreign"))) << "the refused image was erased";
     EXPECT_TRUE(slot_holds(f.blobs["b.bin"], fx().blob("erased_one7@1")))
-        << "slot B is not the container nvm_klj2.py assembles for the change";
+        << "slot B is not the container nvm_klj3.py assembles for the change";
 }
 
 // Every service step is bounded and returns: no step touches more than one
@@ -650,11 +850,47 @@ TEST_P(NvmBoth, service_bound) {
     Files f = fx().files({{"g.bin", "golden@5"}});
     const Result r = go(port(), f, {"--slot-b", "g.bin", "--boot", "--times", "3000:1000", "--set-pattern", "1",
                                  "--until-idle"});
-    const long long want = std::max<long long>(NVM_STEP_BYTES, 2 * fx().num("max_plen") + 6);
+    // one latched record: its copy, and its crc16 over the reference's header
+    // less the crc16's own two bytes, then the payload
+    const long long want = std::max<long long>(NVM_STEP_BYTES, 2 * fx().num("max_plen") + fx().num("rec_hdr") - 2);
     EXPECT_TRUE(r.at("ok") == 1 && r.at("step_max") == want && want == r.at("step_bound"))
         << "step bytes " << r.at("step_max") << ", want " << want << " (bound " << r.at("step_bound") << ")";
-    EXPECT_TRUE(r.at("max_call_us") <= kNominalCallUs && r.at("calls") >= 3000000 / 100 && r.at("max_polls_call") <= 3)
+    if (port() == Port::Model) {
+        EXPECT_EQ(r.at("max_read"), 128) << "a read-back step reads half a page, 0.7 ms of a pass's 2.0 ms share (#665)";
+    }
+    // a call comes at most 110 us after the one before it, its own time on the command master included: the binding
+    // records of the pattern end the first-dirty window 100 ms after it, so the 3 s erase is all but the whole run
+    EXPECT_TRUE(r.at("max_call_us") <= kNominalCallUs && r.at("calls") >= 3000000 / 110 && r.at("max_polls_call") <= 3)
         << "the loop did not keep running: " << r.text();
+}
+
+// THE STEP (#665, ctrl_loop.h): the loop owes the store a step every
+// centisecond and takes it only in a pass with NVM_STEP_US of its share left.
+// A pass with less takes none and the step stays owed; the passes it waits
+// through owe it once, not once each; and with the room the commit runs a
+// step a pass, as the direct service runs it.
+TEST_P(NvmBoth, step_room) {
+    Files f = fx().files({{"g.bin", "golden@5"}});
+    const std::vector<std::string> change = {"--slot-b", "g.bin", "--boot", "--set-pattern", "1"};
+    const std::string short_left = num(NVM_STEP_US - 1);
+    const std::string room = num(NVM_STEP_US + 100);
+    Result r = go(port(), f, concat(change, {"--step-left", short_left, "--run-ms", "3000"}));
+    EXPECT_TRUE(r.at("steps") == 0 && r.at("erases") == 0 && r.at("deferred") == r.at("calls") &&
+                r.at("step_owing") == r.at("calls") && r.at("calls") > 0)
+        << "a pass with less than NVM_STEP_US left takes no step, and the step stays owed: " << r.text();
+    r = go(port(), f, concat(change, {"--step-left", short_left, "--service", "5", "--step-left", room, "--pass", "3"}));
+    EXPECT_TRUE(r.at("steps") == 1 && r.at("deferred") == 5 && r.at("step_owing") == 5)
+        << "the passes a step waited through owe it once: " << r.text();
+    r = go(port(), f, concat(change, {"--step-left", room, "--until-idle"}));
+    EXPECT_TRUE(r.at("ok") == 1 && r.at("deferred") == 0 && r.at("steps") == r.at("calls"))
+        << "a pass with NVM_STEP_US left takes the owed step: " << r.text();
+    // The model's clock holds between the rig's read and the store's; the LiteSPI port's timer moves with each
+    // read, so a deadline exactly NVM_STEP_US away is a few clocks short of it there.
+    if (port() == Port::Model) {
+        r = go(port(), f, concat(change, {"--step-left", num(NVM_STEP_US), "--until-idle"}));
+        EXPECT_TRUE(r.at("ok") == 1 && r.at("deferred") == 0 && r.at("steps") == r.at("calls"))
+            << "a pass with exactly NVM_STEP_US left takes the owed step: " << r.text();
+    }
 }
 
 // A power cut inside every media effect of a commit (the erase and every page
@@ -680,11 +916,12 @@ TEST_P(NvmBoth, powercut) {
     }
 }
 
-// The LiteSPI port refuses to program or erase outside the journal.
+// The LiteSPI port refuses to program or erase outside the journal, today's
+// KLJ2 journal above it included.
 TEST_F(NvmLitespi, port_guard) {
     Files f;
     const Result r = go(port(), f, {"--port-guard"});
-    EXPECT_EQ(r.guard, 0) << "the port took " << r.guard << " of 4 writes outside the journal";
+    EXPECT_EQ(r.guard, 0) << "the port took " << r.guard << " of 6 writes outside the journal";
 }
 
 }  // namespace

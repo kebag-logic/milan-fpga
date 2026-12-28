@@ -52,17 +52,20 @@ The [glossary](docs/GLOSSARY.md) explains shared terminology.
 
 ### Current control-plane boundary
 
-Firmware VERSION `0x0002_0060` uses `hdl/milan/KL_pp_shadow.sv` and the pinned
-`protocol-processor` as its only IEEE 1722.1 and SRP control plane. MAAP remains
-in this repository. There is no legacy fallback.
+The shipping image runs the [Mark II](docs/ARCHITECTURE_HW_SW_SPLIT.md) split placement (#665 S13).
+Its VERSION is `0x0003_0060`: major 3 marks a split image.
 
-[Mark II](docs/ARCHITECTURE_HW_SW_SPLIT.md) selects each control function at build time.
-ADP, ACMP, AECP, MAAP and SRP default to bare-metal firmware.
+Bare-metal firmware runs ADP, ACMP, AECP, MAAP and SRP behind the packet mailbox.
 AECP includes descriptor serving, unsolicited notifications and counter serving.
-Framing, timestamps, ingress filtering, gPTP and media remain in fabric.
-All-fabric stays supported and the shipping default until F2 to F5 acceptance.
-That acceptance covers all streams, counters and the audio soak.
-F0/F1 are merged foundations; no shipping placement changes here.
+
+The all-fabric build stays built and gated behind `control.placement: all-fabric`.
+It keeps VERSION major 2, `hdl/milan/KL_pp_shadow.sv` and the pinned `protocol-processor`.
+
+Each function has one owner in either placement.
+The processor is deleted only after the full qualification (NFR-SCOUT-02).
+
+Framing, timestamps, ingress filtering and media remain in fabric.
+gPTP stays in fabric until F6, then moves to firmware.
 
 Machine-checked status rows are defined by the
 [Milan feature status ledger](docs/reference/MILAN_FEATURE_STATUS.md):
@@ -70,7 +73,7 @@ Machine-checked status rows are defined by the
 <!-- milan-feature-status:start -->
 | Feature ID | Status | Canonical value |
 |---|---|---|
-| `gateware.current-version` | `implemented` | `0x0002_0060` |
+| `gateware.current-version` | `implemented` | `0x0003_0060` |
 | `aem.served-command-set` | `implemented` | - |
 | `aem.acquire-entity-refusal` | `not-supported` | - |
 | `aem.mandatory-missing-set` | `implemented` | - |
@@ -239,30 +242,35 @@ exactly: `podman build -t milan-fpga-dev -f Containerfile.dev . && podman run --
 ## Quickstart — copy/paste
 
 ```sh
-# 1. clone and initialize required RTL submodules
+# 1. clone and initialize required RTL and firmware submodules
 git clone https://github.com/kebag-logic/milan-fpga && cd milan-fpga
-git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+git submodule update --init third_party/verilog-axis protocol-processor gptp-processor \
+    third_party/lwSRP third_party/tsn-c-stack
 
 # 2 · tier-1 toolchain, once (Arch shown — see Prerequisites for your distro)
 sudo pacman -S --needed gcc make python python-yaml verilator git
+python3 scripts/ci_rv32_sdk.py --destination ~/br-milan-rv32/host   # the RV32 compiler
 
-# 3 · run a self-checking testbench — no vendor tools, exit 0 = PASS
-cd tb/verilator/milan_dp && make
+# 3 · run a self-checking testbench: no vendor tools, about two CPU hours, exit 0 = PASS
+make -C tb/verilator/milan_dp
 
-# 4 · run the repo gates — pure Python, seconds (the lint one wants verilator)
+# 4 · run the repo gates: no vendor tools (the lint one wants verilator)
 python3 scripts/docs_check.py
 python3 docs/traceability/gen_module_matrix.py --check
-python3 sw/builder/test_builder.py
+python3 sw/builder/test_builder.py       # compiles the firmware too: about 25 minutes
 python3 scripts/lint_rtl.py --check      # RTL lint over all of hdl/, ratcheted
 
 # 5 · build a real bitstream — needs the tier-3 toolchain + Vivado
 python3 -m venv ~/litex-milan/venv && . ~/litex-milan/venv/bin/activate
-python3 -m pip install -r sw/litex/litex_pins.txt   # the pinned LiteX, not master
+python3 -m pip install -r sw/litex/litex_pins.txt -r sw/litex/platform_image_pins.txt   # pinned, not master
 python3 scripts/ci_litex_env.py                     # the VexiiRiscv source LiteX pins
 sw/litex/patches/apply.sh                           # the product patch series
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk
-cd sw/litex && ./build.sh ax7101
+python3 sw/litex/platform_image.py build configs/endstation_ax7101_1x1_tdm8.yaml   # the control firmware
+sw/litex/build.sh ax7101                            # Vivado: ~/Xilinx2/2026.1/Vivado/settings64.sh
 ```
+
+Every step starts at the root of the checkout. Step 5 needs neither 3 nor 4.
 
 > ⚠️ Run builds from **any directory except** the litex-repos parent, or `import litex` resolves
 > to the repo root (a namespace package) and `get_data_mod` fails.
@@ -290,14 +298,34 @@ The long form, with what is verified vs what needs a bench: [QUICKSTART.md](QUIC
 `INSTALLED_BUILD=<exact-current-build> sw/litex/build.sh flash
 ax7101:<target-builddir>`. The launcher live-reads QSPI to prove the installed
 bitstream owner, preflights the complete target set, and selects the
-direction-safe verified write order. The full flow, with the load-bearing rules
-(matched bitstream/layout/AEM, recovery) in one picture:
+direction-safe verified write order.
 
-![Build → Flash → Boot → Verify pipeline](docs/BUILD_FLASH_BOOT.png)
+`sw/litex/build.sh ax7101` builds the shipping split image (#665). Its launch
+needs the split's platform image at `sw/builder/out/<config>/ctrl_app.elf`.
+`python3 sw/litex/platform_image.py build configs/<config>.yaml` links it and
+puts it there, with a record of the config and the commit it was made of. The
+launch is refused, with that command, when the image is missing or the record
+does not fit; it does not see firmware edits that are not committed.
+The split image boots its
+control firmware from ROM
+([boot sequence](docs/ARCHITECTURE_HW_SW_SPLIT.md#2-boot-sequence)), and its
+UART reports VERSION `0x00030060`.
+
+The picture is the all-fabric release flow
+(`BUILD_PLACEMENT=all-fabric sw/litex/build.sh ax7101`, VERSION `0x00020060`),
+which stays built and gated, with the load-bearing rules (matched
+bitstream/layout/AEM, recovery):
+
+![Build → Flash → Boot → Verify pipeline, all-fabric release](docs/BUILD_FLASH_BOOT.png)
 
 Details: [docs/integration/BUILDING.md](docs/integration/BUILDING.md) ·
 [docs/integration/QSPI_FLASHBOOT.md](docs/integration/QSPI_FLASHBOOT.md) ·
 [docs/testing/TESTING.md](docs/testing/TESTING.md).
+
+## Development
+
+AI tools were used to help review and improve this project.
+Architecture decisions, verification and testing are done by the maintainers.
 
 ## Credits
 

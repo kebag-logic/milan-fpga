@@ -125,6 +125,7 @@ or unparseable, usage).
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import json
 import itertools
@@ -266,7 +267,10 @@ PHYSICAL_GPTP_CONCURRENCY = (
 
 POLICY = "docs/testing/CI_WORKFLOWS.md"
 WORKFLOWS = (RTL_FULL, RTL_FAST, DOCS, ELABORATE)
-FILES = WORKFLOWS + (POLICY,)
+#: The boundary gate's legs (#1003): the capture job's matrix holds one leg per entry of its LEGS. Issue #998;
+#: REQ-VER-01 and REQ-VER-04.
+GATE_LEGS = "sw/firmware/ctrl/test/ctrl_runs.py"
+FILES = WORKFLOWS + (POLICY, GATE_LEGS)
 #: Every other workflow file under this directory is read too (maintainer
 #: review on PR #293): GitHub binds a required check by NAME across every
 #: workflow, so a fifth file carrying `docs-check` is a second carrier the
@@ -514,6 +518,7 @@ JOB_KEY_EXTRAS = {
     (RTL_FAST, "changes"): ("outputs",),
     (RTL_FULL, "verilator-shards"): ("strategy",),
     (RTL_FULL, "yosys-shards"): ("strategy",),
+    (RTL_FAST, "firmware-boundary-capture"): ("strategy",),
 }
 STEP_KEYS = ("name", "run", "uses", "with", "id", "env", "if",
              "continue-on-error")
@@ -573,11 +578,9 @@ ENV_FILE_WRITERS = {
     ),
     (ELABORATE, "elaborate", "Install sbt"): (
         'set -euo pipefail',
-        'mkdir -p "$HOME/.cache/milan-sbt"',
+        'python3 scripts/ci_scala_deps.py archive --logs "$RUNNER_TEMP/scala-deps" '
+        '--deadline "$RUNNER_TEMP/scala-deps.deadline" --home "$HOME"',
         'archive="$HOME/.cache/milan-sbt/sbt-1.10.7.tgz"',
-        'if [ ! -f "$archive" ]; then',
-        'curl -fsSL --retry 3 -o "$archive" https://github.com/sbt/sbt/releases/download/v1.10.7/sbt-1.10.7.tgz',
-        'fi',
         'echo "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6 $archive" | sha256sum -c -',
         'sudo tar xzf "$archive" -C /opt',
         'echo /opt/sbt/bin >> "$GITHUB_PATH"',
@@ -625,7 +628,9 @@ INHERITED_STEP_ENV = {
     (RTL_FULL, "yosys-shards"): ("TARGET_SHA",),
     (RTL_FULL, "yosys-portability"): ("GATE_SHA", "SHARD_RESULT"),
     (RTL_FAST, "changes"): ("EVENT_NAME", "PR_BASE_REF", "PR_HEAD_SHA", "PUSH_BEFORE_SHA"),
-    (RTL_FAST, "rtl-fast"): ("BDD_CONFORMANCE_RESULT", "CHANGES_RESULT", "FIRMWARE_BOUNDARY_RESULT",
+    (RTL_FAST, "rtl-fast"): ("BDD_CONFORMANCE_RESULT", "CHANGES_RESULT", "CHANGES_RTL",
+                             "FIRMWARE_BOUNDARY_CAPTURE_RESULT",
+                             "FIRMWARE_BOUNDARY_RESULT",
                              "FIRMWARE_UNIT_RESULT", "FIRMWARE_VERILATOR_RESULT",
                              "FIRMWARE_CONTROL_MUTANTS_RESULT", "FIRMWARE_AECP_MUTANTS_RESULT",
                              "FIRMWARE_SRP_MUTANTS_RESULT",
@@ -743,8 +748,13 @@ BUILDER_SUBMODULES = (
     "gptp-processor",
 )
 BUILDER_COMMAND = "git submodule update --init " + " ".join(BUILDER_SUBMODULES)
+#: Each builder job's own fetch. docs-check's plant placement gate reads lwSRP (#1202); the elaborate job's LiteX
+#: workers also link the control firmware (#1171).
+BUILDER_COMMANDS = {DOCS: BUILDER_COMMAND + " third_party/lwSRP",
+                    ELABORATE: BUILDER_COMMAND + " third_party/lwSRP third_party/tsn-c-stack"}
 BUILDER_CALL = "sw/builder/test_builder.py"
 BUILDER_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
+SCALA_CACHE_PATHS = "~/.cache/milan-sbt\n"
 BUILDER_RUNS = {
     DOCS: (
         "python3 -m pip install --quiet pyyaml",
@@ -802,6 +812,22 @@ SV2V_INSTALL = (
     'sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" /usr/local/bin/sv2v',
     "sv2v --version",
 )
+#: The image for a host without the tools. It installs the same sv2v: another release converts the design in another
+#: way, so a local count or proof would not be CI's. These lines are the only ones of the image that may name sv2v,
+#: but for a comment or the label, and they stand together: ENV wins over ARG, and an instruction is read in small
+#: letters too, so a rule on the two pins alone lets another release in.
+DEV_IMAGE = "Containerfile.dev"
+DEV_SV2V_INSTALL = (
+    "ARG SV2V_VERSION=" + SV2V_INSTALL[1].removeprefix("ver="),
+    "ARG SV2V_SHA256=" + SV2V_INSTALL[2].removeprefix("sha256="),
+    "RUN curl -fsSL -o /tmp/sv2v.zip \\",
+    '      "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip" \\',
+    ' && echo "${SV2V_SHA256}  /tmp/sv2v.zip" | sha256sum -c --quiet \\',
+    " && unzip -q /tmp/sv2v.zip -d /tmp \\",
+    " && install -m0755 /tmp/sv2v-Linux/sv2v /usr/local/bin/sv2v \\",
+    " && rm -rf /tmp/sv2v.zip /tmp/sv2v-Linux \\",
+    ' && test "$(sv2v --version)" = "sv2v ${SV2V_VERSION}"',
+)
 #: THE GATE STEPS OF THE NON-RTL REQUIRED CONTEXTS (#295). PR #293 holds the
 #: four carrier JOBS to the no-neuter-key rule and binds each name to its
 #: id; the [R3] rounds on that PR then measured the same levers one level
@@ -837,7 +863,7 @@ CANONICAL_IMPORTED_GPTP_GATE_SCRIPT = (
 #: with the required context green ([R0] on PR #384).
 EM_DASH_GATE_CALL = 'python3 scripts/check_em_dash.py --base "$base"'
 EM_DASH_BASE_DERIVATION = 'base="$(git merge-base HEAD FETCH_HEAD || true)"'
-CANONICAL_EM_DASH_GATE_SCRIPT = (
+CANONICAL_BASE_DERIVATION = (
     'set -euo pipefail',
     'case "$EVENT_NAME" in',
     'pull_request)',
@@ -854,8 +880,16 @@ CANONICAL_EM_DASH_GATE_SCRIPT = (
     'echo "the $EVENT_NAME event names no base commit"; exit 2',
     'fi',
     'git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"',
-    'python3 scripts/check_em_dash.py --base "$base"',
 )
+CANONICAL_EM_DASH_GATE_SCRIPT = (*CANONICAL_BASE_DERIVATION, EM_DASH_GATE_CALL)
+#: #1166: the size ratchet judges a raised number against the same base, and
+#: is held the same way: without the base, a number raised with no reason
+#: beside it passes.
+HDL_SIZE_GATE_NAME = "HDL size ratchet"
+HDL_SIZE_GATE_CALL = 'python3 scripts/hdl_size_ratchet.py --base "$base"'
+CANONICAL_HDL_SIZE_GATE_SCRIPT = (
+    *CANONICAL_BASE_DERIVATION, HDL_SIZE_GATE_CALL,
+    'python3 scripts/hdl_size_ratchet.py --selftest --require-tools')
 WIRE_GATE_CALL = "python3 scripts/check_wire_accountability.py --self-test"
 CANONICAL_WIRE_GATE_SCRIPT = ("python3 -m pip install --quiet pyyaml",
                               WIRE_GATE_CALL)
@@ -912,7 +946,7 @@ CANONICAL_ELAB_SCOPE_SCRIPT = (
 #: PR #384; the same lesson as #292 for the local runner). An event name
 #: hard-coded to `pull_request` reads the wrong base on a push.
 EM_DASH_GATE_NAME = "Added-line em-dash gate"
-EM_DASH_STEP_ENV = {
+DERIVED_BASE_STEP_ENV = {
     "EVENT_NAME": "${{ github.event_name }}",
     "PR_BASE_REF": "${{ github.event.pull_request.base.ref }}",
     "PUSH_BEFORE_SHA": "${{ github.event.before }}",
@@ -983,7 +1017,7 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/docs_check.py',
          )},
-        {"name": EM_DASH_GATE_NAME, "env": EM_DASH_STEP_ENV,
+        {"name": EM_DASH_GATE_NAME, "env": DERIVED_BASE_STEP_ENV,
          "run": CANONICAL_EM_DASH_GATE_SCRIPT},
         {"name": "Concise audience documentation gate",
          "run": (
@@ -1035,7 +1069,7 @@ CARRIER_STEP_LISTS = {
              'python3 docs/traceability/gen_module_matrix.py --check',
          )},
         {"name": "Fetch the builder source dependencies",
-         "run": (BUILDER_COMMAND,)},
+         "run": (BUILDER_COMMANDS[DOCS],)},
         {"name": IMPORTED_GPTP_GATE_NAME,
          "run": CANONICAL_IMPORTED_GPTP_GATE_SCRIPT},
         {"name": "Code-quality measurement self-tests",
@@ -1062,6 +1096,10 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/check_nvm_record_space.py',
              'python3 scripts/check_nvm_record_space.py --self-test',
+             'python3 scripts/check_nvm_format_32x32.py',
+             'python3 scripts/check_nvm_format_32x32.py --self-test',
+             'python3 scripts/check_nvm_klj3.py',
+             'python3 scripts/check_nvm_klj3.py --self-test',
          )},
         {"name": "Capture measurement census and clock gate",
          "run": (
@@ -1102,6 +1140,8 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/measure_fail_fast.py --check',
              'python3 scripts/measure_fail_fast.py --selftest',
          )},
+        {"name": HDL_SIZE_GATE_NAME, "env": DERIVED_BASE_STEP_ENV,
+         "run": CANONICAL_HDL_SIZE_GATE_SCRIPT},
         {"name": "TODO ownership gate",
          "run": (
              'python3 scripts/check_todo_ownership.py',
@@ -1111,6 +1151,8 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/measure_test_evidence.py --check',
              'python3 scripts/measure_test_evidence.py --selftest',
+             'python3 scripts/check_plant_placement.py',
+             'python3 scripts/check_plant_placement.py --selftest',
          )},
         {"name": "Mechanical hygiene ratchet",
          "run": (
@@ -1156,6 +1198,11 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/gen_toc.py --verify-anchors',
              'python3 scripts/gen_toc.py --check',
          )},
+        {"name": "Documentation inventory freshness gate",
+         "run": (
+             'python3 scripts/docs_inventory.py --check',
+             'python3 scripts/docs_inventory.py --selftest',
+         )},
         {"name": "AEM store generator self-test",
          "run": (
              'python3 avdecc/gen_aem_store.py --self-test',
@@ -1172,6 +1219,31 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 scripts/check_entity_shape.py --self-test',
          )},
+        {"name": "Register reference freshness gate",
+         "run": (
+             'python3 scripts/gen_register_reference.py --check',
+             'python3 scripts/gen_register_reference.py --selftest',
+             'python3 docs/diagrams/memory_map.gen.py --check',
+         )},
+        {"name": "Control host interface contract gate",
+         "run": (
+             'python3 sw/chi/gen_chi.py --check --crosscheck',
+             'python3 sw/chi/gen_chi.py --selftest',
+         )},
+        {"name": "Mailbox contract gate",
+         "run": (
+             'python3 sw/mailbox/gen_mailbox.py --check --crosscheck',
+             'python3 sw/mailbox/gen_mailbox.py --selftest',
+         )},
+        {"name": "Transmit bound gate",
+         "run": (
+             'python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest',
+         )},
+        {"name": "Datapath leg runner tests",
+         "run": (
+             'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py',
+             'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py',
+         )},
         {"name": "CI scheduling and evidence controls",
          "run": (
              'python3 scripts/ci_gate_workflows.py --check',
@@ -1185,9 +1257,11 @@ CARRIER_STEP_LISTS = {
              'python3 scripts/ci_fail_fast_selftest.py',
              'python3 scripts/ci_runtime_evidence_selftest.py',
              'python3 scripts/ci_install_cache_selftest.py',
+             'python3 scripts/ci_scala_deps.py selftest',
              'python3 scripts/generate_ci_evidence_pins.py --check',
              'python3 scripts/ci_workflow_plan_selftest.py',
              'python3 scripts/ci_manifest_selftest.py',
+             'python3 scripts/mutant_stage.py --selftest',
          )},
     ),
     (DOCS, "wire-accountability"): (
@@ -1216,7 +1290,7 @@ CARRIER_STEP_LISTS = {
          "run": CANONICAL_ELAB_SCOPE_SCRIPT},
         {"name": "Fetch the source dependencies the elaboration reads",
          "if": BUILDER_IF,
-         "run": (BUILDER_COMMAND,)},
+         "run": (BUILDER_COMMANDS[ELABORATE],)},
         {"name": "Install the pinned sv2v release", "if": BUILDER_IF,
          "run": SV2V_INSTALL},
         {"uses": "actions/setup-python@v5", "if": BUILDER_IF,
@@ -1235,13 +1309,14 @@ CARRIER_STEP_LISTS = {
              'python3 -m pip install --quiet pyyaml',
              'python3 -m pip install --quiet -r sw/litex/litex_pins.txt',
          )},
-        {"name": "Cache the Scala toolchain", "uses": "actions/cache@v4",
+        # #1055: only what digests pinned in the repository cover, the sbt archive, keyed on the sbt release and
+        # the download recipe, and checked against those digests by "Install sbt" before use.
+        {"name": "Cache the sbt archive", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
-         "with": {"path": "~/.cache/coursier\n~/.sbt\n~/.ivy2\n~/.cache/milan-sbt\n",
-                  "key": "elaborate-sbt-1.10.7-"
+         "with": {"path": SCALA_CACHE_PATHS,
+                  "key": "sbt-1.10.7-"
                          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6-"
-                         "${{ runner.os }}-${{ hashFiles('sw/litex/litex_pins.txt', 'sw/litex/patches/**') }}-"
-                         "${{ hashFiles('.github/workflows/*.yml') }}"}},
+                         "${{ runner.os }}-${{ hashFiles('scripts/ci_scala_deps.py') }}"}},
         {"name": "Cache the generated CPU metadata", "uses": "actions/cache@v4",
          "if": BUILDER_IF,
          "with": {"path": "~/vexii-netlist-args",
@@ -1262,6 +1337,11 @@ CARRIER_STEP_LISTS = {
         {"name": "Apply the toolchain patch series", "if": BUILDER_IF,
          "run": (
              'sw/litex/patches/apply.sh',
+         )},
+        {"name": "Fetch the Scala build dependencies", "if": BUILDER_IF, "id": "scala_deps",
+         "run": (
+             'python3 scripts/ci_scala_deps.py fetch --logs "$RUNNER_TEMP/scala-deps" '
+             '--deadline "$RUNNER_TEMP/scala-deps.deadline"',
          )},
         {"name": "Cache the pinned RV32 SDK", "if": BUILDER_IF,
          "uses": "actions/cache@v4", "with": RV32_CACHE_WITH},
@@ -1303,6 +1383,8 @@ CARRIER_STEP_LISTS = {
          "if": BUILDER_IF,
          "run": ENV_FILE_WRITERS[(ELABORATE, "elaborate",
                                   "Put Verilator on PATH and prove the version")]},
+        {"name": "Install the control firmware's runtime packages", "if": BUILDER_IF,
+         "run": ('python3 -m pip install --quiet -r sw/litex/platform_image_pins.txt',)},
         {"name": "Standalone LiteX simulation aggregate", "if": BUILDER_IF,
          "run": (
              'scripts/run_litex_sims.sh --selftest',
@@ -1343,6 +1425,24 @@ FIRMWARE_PHASE_STEPS = ("Run the control-plane firmware suites and RV32 builds",
 #: #697: the fast job that judges the TSN stack boundary over the compiles of every other builder it judges, each
 #: run by its builds (ctrl_configs.BUILDERS), not its suites.
 FIRMWARE_BOUNDARY_JOB = "firmware-boundary"
+#: #1003: the fast job whose matrix legs run firmware-boundary's builders, each leg under a capture of its own on a
+#: runner of its own (ctrl_runs.LEGS); firmware-boundary judges every leg's capture. One leg per entry. Issue #998;
+#: REQ-VER-01 and REQ-VER-04.
+FIRMWARE_BOUNDARY_CAPTURE_JOB = "firmware-boundary-capture"
+FIRMWARE_BOUNDARY_LEGS = (0, 1)
+FIRMWARE_BOUNDARY_STRATEGY = {"fail-fast": True, "matrix": {"leg": list(FIRMWARE_BOUNDARY_LEGS)}}
+#: #1008: the fast jobs the generator (scripts/ci_fast_legs.py) runs as matrix legs, each with its leg count. Each
+#: leg runs on a runner of its own under GitHub's own fail-fast; the census legs' judge needs them, and the verdict
+#: reads the legs' result itself, since a failed leg skips the judge. Issue #1008; REQ-VER-01 and REQ-VER-04.
+FAST_LEG_JOBS = {"firmware-unit": 3, "firmware-control-mutants": 4, "firmware-aecp-mutants": 2,
+                 "firmware-srp-mutants": 2, "publication-census-legs": 9}
+FAST_LEG_JUDGE = {"publication-census-legs": "publication-census"}
+#: The divided mutation jobs: each runs its phase once, as `--campaign-shard "${{ matrix.leg }}" COUNT`, and COUNT
+#: must be its own matrix's leg count. A COUNT above the matrix's would leave a share of the phase in no leg,
+#: and every leg would still pass (#1008).
+FAST_LEG_CAMPAIGNS = ("firmware-control-mutants", "firmware-aecp-mutants", "firmware-srp-mutants")
+CAMPAIGN_SHARD_RE = re.compile(r'--campaign-shard\s+("[^"]*"|\S+)\s+(\S+)')
+CAMPAIGN_LEG_INDEX = '"${{ matrix.leg }}"'
 #: #697: the fast job that judges the TSN stack boundary over the compiles of the builders that need Verilator.
 FIRMWARE_VERILATOR_JOB = "firmware-verilator"
 #: #665 F-INT: the fast job that runs the mailbox publication census in every
@@ -1359,8 +1459,8 @@ OOC_SH_SUBMODULE_FETCH = "git submodule update --init"
 OOC_SH_SUBMODULES = ("protocol-processor", "gptp-processor")
 #: The fast selector is a second run/no-run decision, not merely a producer
 #: of metadata.  Its exact inputs and body are held for the same reason as
-#: the exhaustive selector: an empty or forced-false answer skips both RTL
-#: consumers, and the aggregate deliberately accepts those skips.
+#: the exhaustive selector: a forced-false answer skips every RTL consumer,
+#: and the aggregate accepts those skips on that answer.
 FAST_CHECKOUT_USES = f"{CHECKOUT_ACTION}@v4"
 FAST_CHECKOUT_WITH = {"fetch-depth": "0"}
 FAST_SCOPE_STEP_KEYS = ("name", "id", "env", "run")
@@ -1387,7 +1487,11 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
     'fi',
     'else',
     'base="$PUSH_BEFORE_SHA"',
-    'if [ -n "$base" ] && [ "$base" != '
+    'if [ "${ACT:-false}" = true ]; then',
+    '# A local push replay (act_ci.py --branch) validates the whole',
+    '# tip for a batch, never the last merge alone: every file counts.',
+    'git ls-files > "$RUNNER_TEMP/changed-files"',
+    'elif [ -n "$base" ] && [ "$base" != '
     '0000000000000000000000000000000000000000 ] && '
     'git cat-file -e "$base^{commit}" 2>/dev/null; then',
     'git diff --no-renames --name-only "$base" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-files"',
@@ -1402,10 +1506,31 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
     'echo "rtl=$rtl" >> "$GITHUB_OUTPUT"',
     'echo "RTL/tooling relevant: $rtl"',
 )
-#: The fast workflow's aggregate `if`. It counts a skipped consumer as a pass
-#: deliberately (a docs-only change legitimately runs no RTL lint), which is
-#: exactly why that workflow's published answer has to be pinned by content
-#: too: rebind it and every consumer skips into that pass.
+#: The fast pre-gate (scripts/ci_pregate.py), the selector's third and last
+#: step: every fast gate job but bdd-conformance needs the selector, so an
+#: unlisted program of the firmware boundary fails the run here, minutes in,
+#: before the captures firmware-boundary judges. It runs exactly where
+#: firmware-boundary runs, on the scope step's RTL/tooling answer, with that
+#: job's `--without verilator` scope. It judges the change first, so that the
+#: log names what is wrong with it, then proves its arms, and fails when either
+#: failed (#723). Its condition and script are held whole: an `if: false`, a
+#: dropped self-test, another scope, a `|| true` or a lost status would silently
+#: restore the late refusal alone, since firmware-boundary still refuses the
+#: same program and nothing else would turn red.
+FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs and the coverage ratchet"
+FAST_PREGATE_STEP_KEYS = ("name", "if", "run")
+FAST_PREGATE_STEP_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
+CANONICAL_FAST_PREGATE_SCRIPT = (
+    "set -euo pipefail",
+    "rc=0",
+    'python3 scripts/ci_pregate.py --without verilator --changed-files "$RUNNER_TEMP/changed-files" || rc=$?',
+    "python3 scripts/ci_pregate.py --selftest || rc=$?",
+    'exit "$rc"',
+)
+#: The fast workflow's aggregate `if`. Its verdict accepts a skipped consumer
+#: when the selector published `rtl=false` (a docs-only change legitimately
+#: runs no RTL lint), which is exactly why that published answer has to be
+#: pinned by content too: rebind it and every consumer skips into that pass.
 FAST_AGGREGATE_JOB_IF = "${{ always() && !cancelled() }}"
 #: The fast aggregate's one verdict step. That step is the entire conversion
 #: of four job results into the required `rtl-fast` context ([R2] on PR
@@ -1413,9 +1538,9 @@ FAST_AGGREGATE_JOB_IF = "${{ always() && !cancelled() }}"
 #: the step, a rebound result binding, or a `case` widened to accept
 #: `failure` each leaves every job key canonical while a FAILED consumer
 #: still yields a green required context. So the step's keys are pinned, its
-#: env is derived from the aggregate's `needs` (one `<JOB>_RESULT` name per
-#: needed job, bound to `${{ needs.<job>.result }}`), and its script is the
-#: canonical form derived from the same list.
+#: env is the selector's published answer (FAST_SCOPE_ENV) and one
+#: `<JOB>_RESULT` name per needed job, bound to `${{ needs.<job>.result }}`,
+#: and its script is the canonical form derived from the same list.
 FAST_VERDICT_STEP_KEYS = ("name", "env", "run")
 
 
@@ -1441,21 +1566,36 @@ def fast_result_env_name(job_id: str) -> str:
     return job_id.upper().replace("-", "_") + "_RESULT"
 
 
-def canonical_fast_verdict_script(needed: Sequence[str]) -> tuple[str, ...]:
+#: The verdict reads the selector's answer itself: only `rtl=false` excuses a
+#: skipped job, so a skip no docs-only decision explains is a failure.
+FAST_SCOPE_ENV = {"CHANGES_RTL": "${{ " + needs_output_ref(FAST_SELECTOR_JOB, RTL_OUTPUT) + " }}"}
+
+
+def canonical_fast_verdict_script(needed: Sequence[str], always: Sequence[str]) -> tuple[str, ...]:
     """The fast verdict step's script, derived from the aggregate's `needs`:
-    one `job:$JOB_RESULT` pair per needed job, in `needs` order, and a `case`
-    that accepts exactly `success` and `skipped`."""
+    one `job:$JOB_RESULT` pair per needed job, in `needs` order. Each must be
+    `success`; only a job outside `always` (those that run on every change)
+    may be `skipped`, and only when the selector published `rtl=false`. Any
+    answer but `true` and `false` fails the verdict."""
     pairs = " ".join('"%s:$%s"' % (j, fast_result_env_name(j))
                      for j in needed)
     return (
         "set -euo pipefail",
         "bad=0",
+        "docs_only=false",
+        'case "$CHANGES_RTL" in',
+        "true) ;;",
+        "false) docs_only=true ;;",
+        "*) echo \"changes published no valid rtl answer: '$CHANGES_RTL'\" >&2; bad=1 ;;",
+        "esac",
         f"for pair in {pairs}; do",
         'name="${pair%%:*}"',
         'result="${pair#*:}"',
         "printf '%-24s %s\\n' \"$name\" \"$result\"",
-        'case "$result" in',
-        "success|skipped) ;;",
+        'case "$name:$result:$docs_only" in',
+        "*:success:*) ;;",
+        "|".join(j + ":*" for j in always) + ") bad=1 ;;",
+        "*:skipped:true) ;;",
         "*) bad=1 ;;",
         "esac",
         "done",
@@ -2243,6 +2383,26 @@ RTL_YOSYS_INSTALL_SCRIPT = (
     'yosys -V | grep -F "Yosys ${YOSYS_VERSION#v}"',
 )
 
+#: #697, #1003: the setup firmware-boundary and each leg of its capture job share, before their own steps. Issue
+#: #998; REQ-VER-01 and REQ-VER-04.
+FIRMWARE_BOUNDARY_SETUP = (
+    {"uses": "actions/checkout@v4"},
+    {"name": "Fetch RTL dependencies",
+     "run": (RTL_FETCH_SCRIPT[0] + " third_party/lwSRP third_party/tsn-c-stack",)},
+    {"name": "Install GoogleTest and GoogleMock and print the versions",
+     "run": (
+         'set -euo pipefail',
+         'sudo apt-get update -qq',
+         'sudo apt-get install -y --no-install-recommends libgtest-dev libgmock-dev',
+         'python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt',
+         'dpkg-query -W libgtest-dev libgmock-dev',
+         'g++ --version | head -n 1',
+     )},
+    {"name": "Cache the pinned RV32 SDK", "uses": "actions/cache@v4",
+     "with": RV32_CACHE_WITH},
+    {"name": "Install and verify the pinned RV32 SDK",
+     "run": RV32_INSTALL},
+)
 RTL_STEP_LISTS = {
     (RTL_FULL, "verilator-shards"): (
         {"uses": "actions/checkout@v4"},
@@ -2569,27 +2729,33 @@ RTL_STEP_LISTS = {
     # #697: the TSN stack's boundary from both sides over the compiles of every builder it judges but those
     # that need Verilator, each run by its builds and not its suites under the gate's own capture (the gate
     # reads them from its own known set, ctrl_configs.BUILDERS), its controls and the stack's own gate; the job
-    # has no Verilator, so the builders needing it are named and left out.
-    (RTL_FAST, FIRMWARE_BOUNDARY_JOB): (
-        {"uses": "actions/checkout@v4"},
-        {"name": "Fetch RTL dependencies",
-         "run": (RTL_FETCH_SCRIPT[0] + " third_party/lwSRP third_party/tsn-c-stack",)},
-        {"name": "Install GoogleTest and GoogleMock and print the versions",
+    # has no Verilator, so the builders needing it are named and left out. #1003: the builders run in the
+    # capture job's legs, each under a capture of its own uploaded as this head's artifact, and the judge
+    # restores each at the path it was made at and is given each by --capture. Issue #998; REQ-VER-01 and
+    # REQ-VER-04.
+    (RTL_FAST, FIRMWARE_BOUNDARY_CAPTURE_JOB): (
+        *FIRMWARE_BOUNDARY_SETUP,
+        {"name": "Capture one leg of the firmware builders' compiles",
          "run": (
-             'set -euo pipefail',
-             'sudo apt-get update -qq',
-             'sudo apt-get install -y --no-install-recommends libgtest-dev libgmock-dev',
-             'python3 -m pip install --quiet pyyaml -r sw/litex/litex_pins.txt',
-             'dpkg-query -W libgtest-dev libgmock-dev',
-             'g++ --version | head -n 1',
+             'python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --without verilator --leg '
+             '"${{ matrix.leg }}/' + str(len(FIRMWARE_BOUNDARY_LEGS)) + '" --capture-out '
+             '"$RUNNER_TEMP/firmware-boundary-capture-${{ matrix.leg }}"',
          )},
-        {"name": "Cache the pinned RV32 SDK", "uses": "actions/cache@v4",
-         "with": RV32_CACHE_WITH},
-        {"name": "Install and verify the pinned RV32 SDK",
-         "run": RV32_INSTALL},
+        {"name": "Upload this leg's capture", "uses": "actions/upload-artifact@v4",
+         "with": {"name": "firmware-boundary-capture-${{ matrix.leg }}-${{ github.sha }}",
+                  "path": "${{ runner.temp }}/firmware-boundary-capture-${{ matrix.leg }}",
+                  "if-no-files-found": "error", "retention-days": 3}},
+    ),
+    (RTL_FAST, FIRMWARE_BOUNDARY_JOB): (
+        *FIRMWARE_BOUNDARY_SETUP,
+        *({"name": f"Download leg {leg}'s capture", "uses": "actions/download-artifact@v4",
+           "with": {"name": f"firmware-boundary-capture-{leg}-${{{{ github.sha }}}}",
+                    "path": f"${{{{ runner.temp }}}}/firmware-boundary-capture-{leg}"}}
+          for leg in FIRMWARE_BOUNDARY_LEGS),
         {"name": "Hold the TSN stack boundary over the firmware builders' compiles",
          "run": (
-             'python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator',
+             'python3 sw/firmware/ctrl/test/ctrl_boundary.py --require-rv32 --selftest --without verilator '
+             + " ".join(f'--capture "$RUNNER_TEMP/firmware-boundary-capture-{leg}"' for leg in FIRMWARE_BOUNDARY_LEGS),
          )},
     ),
     # #697: the same boundary over the compiles only the builders that need Verilator make, each run by its own
@@ -2640,14 +2806,15 @@ for firmware_index, firmware_job in enumerate(FIRMWARE_JOBS):
     RTL_STEP_LISTS[(RTL_FAST, firmware_job)] = tuple(firmware_steps)
 
 #: #665 S8 (#868 item 5): the fast job that times the split placement at the wire in simulation. Its interpreter,
-#: LiteX pins, Scala caches, sbt, VexiiRiscv source and patch series are the elaboration job's steps under the same
-#: keys, without that job's scope guard (the `changes` gate decides here); its fetch, Verilator and RV32 SDK are
-#: firmware-verilator's.
+#: LiteX pins, sbt archive, sbt, VexiiRiscv source, patch series, Scala dependencies and runtime packages are the
+#: elaboration job's steps under the same keys, without that job's scope guard (the `changes` gate decides here); its
+#: fetch, Verilator and RV32 SDK are firmware-verilator's. It carries no CPU metadata cache (#737).
 WIRE_TIMING_JOB = "wire-timing"
 WIRE_TIMING_LITEX_STEPS = (
     "Put a job-private Python environment on PATH", "Cache the pinned pip downloads",
-    "Install LiteX at the pinned revisions", "Cache the Scala toolchain", "Cache the generated CPU metadata",
-    "Install sbt", "Place the VexiiRiscv source at the revision LiteX pins", "Apply the toolchain patch series")
+    "Install LiteX at the pinned revisions", "Cache the sbt archive", "Install sbt",
+    "Place the VexiiRiscv source at the revision LiteX pins", "Apply the toolchain patch series",
+    "Fetch the Scala build dependencies", "Install the control firmware's runtime packages")
 ELABORATION_STEPS = {step.get("name"): step for step in CARRIER_STEP_LISTS[(ELABORATE, "elaborate")]}
 RTL_STEP_LISTS[(RTL_FAST, WIRE_TIMING_JOB)] = (
     {"uses": "actions/checkout@v4"},
@@ -2655,13 +2822,8 @@ RTL_STEP_LISTS[(RTL_FAST, WIRE_TIMING_JOB)] = (
     {"uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}},
     *({key: value for key, value in ELABORATION_STEPS[name].items() if key != "if"}
       for name in WIRE_TIMING_LITEX_STEPS),
-    {"name": "Install the image's runtime sources and the simulation's tapcfg data at the bench's revisions",
-     "run": ("python3 -m pip install --quiet "
-             "git+https://github.com/litex-hub/pythondata-software-picolibc.git@"
-             "6a13ccce7c575b32c102dd9dc52178505b81fe39 "
-             "git+https://github.com/litex-hub/pythondata-software-compiler_rt.git@"
-             "6eb76609c9627bf26635e57c63fb22cda7115887 "
-             "git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@"
+    {"name": "Install the simulation's tapcfg data at the bench's revision",
+     "run": ("python3 -m pip install --quiet git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@"
              "a12c3f592c99f9c082fdc68c065b81cbd6e6b238",)},
     *RTL_STEP_LISTS[(RTL_FAST, FIRMWARE_VERILATOR_JOB)][3:8],
     {"name": "Time the split placement at the wire, without and with the composed load",
@@ -2711,17 +2873,20 @@ RTL_SIBLING_STEP_LISTS = {
          "with": {"fetch-depth": CHECKOUT_FETCH_DEPTH}},
         {"name": "Classify the change conservatively",
          "id": FAST_SCOPE_STEP_ID, "env": FAST_SCOPE_STEP_ENV},
+        {"name": FAST_PREGATE_STEP_NAME, "if": FAST_PREGATE_STEP_IF},
     ),
 }
-#: The fast verdict step's `env` is not a second list: one `<JOB>_RESULT`
-#: binding per OTHER pinned job of rtl-fast.yml, which is the derivation
-#: check_fast_aggregate makes from the live `needs` and the same set the
-#: coverage rule requires that file's jobs to be. A fast job that arrives
-#: with a recorded step list therefore arrives in the verdict's env too.
+#: The fast verdict step's `env` is not a second list: the selector's answer
+#: and one `<JOB>_RESULT` binding per OTHER pinned job of rtl-fast.yml, which
+#: is the derivation check_fast_aggregate makes from the live `needs` and the
+#: same set the coverage rule requires that file's jobs to be. A fast job that
+#: arrives with a recorded step list therefore arrives in the verdict's env
+#: too.
 FAST_VERDICT_ENV = {
-    fast_result_env_name(jid): needs_result_ref(jid)
-    for path, jid in sorted({**RTL_STEP_LISTS, **RTL_SIBLING_STEP_LISTS})
-    if path == RTL_FAST
+    **FAST_SCOPE_ENV,
+    **{fast_result_env_name(jid): needs_result_ref(jid)
+       for path, jid in sorted({**RTL_STEP_LISTS, **RTL_SIBLING_STEP_LISTS})
+       if path == RTL_FAST},
 }
 #: Every step list the two RTL files' jobs are held against, keyed by (file,
 #: job id): the one mapping check_sequence_pin_coverage compares with the
@@ -3666,23 +3831,29 @@ def check_fast_selector(c: Contract, wf: YamlMap) -> None:
     raw_steps = selector.get("steps")
     ss = raw_steps if isinstance(raw_steps, list) else []
     mappings = [s for s in ss if isinstance(s, dict)]
-    c.item(len(ss) == 2 and len(mappings) == 2, RTL_FAST,
-           f"job `{FAST_SELECTOR_JOB}` must carry exactly two mapping steps, "
-           "checkout then scope, in that order (found "
+    c.item(len(ss) == 3 and len(mappings) == 3, RTL_FAST,
+           f"job `{FAST_SELECTOR_JOB}` must carry exactly three mapping steps, "
+           "checkout, scope then the pre-gate, in that order (found "
            f"{len(ss)} step(s), {len(mappings)} mapping(s)): an inserted or "
            "removed step changes whether and how the selector runs")
 
     checkouts = [s for s in mappings if _is_checkout_step(s)]
     scopes = [s for s in mappings if s.get("id") == FAST_SCOPE_STEP_ID]
+    pregates = [s for s in mappings if s.get("name") == FAST_PREGATE_STEP_NAME]
     checkout = checkouts[0] if len(checkouts) == 1 else None
     scope = scopes[0] if len(scopes) == 1 else None
-    c.item(len(checkouts) == 1 and len(scopes) == 1
-           and len(ss) == 2 and ss[0] is checkout and ss[1] is scope,
+    pregate = pregates[0] if len(pregates) == 1 else None
+    c.item(len(checkouts) == 1 and len(scopes) == 1 and len(pregates) == 1
+           and len(ss) == 3 and ss[0] is checkout and ss[1] is scope
+           and ss[2] is pregate,
            RTL_FAST, f"job `{FAST_SELECTOR_JOB}` steps must be exactly "
-           f"`{FAST_CHECKOUT_USES}` then the step with "
-           f"`id: {FAST_SCOPE_STEP_ID}` (found "
+           f"`{FAST_CHECKOUT_USES}`, the step with "
+           f"`id: {FAST_SCOPE_STEP_ID}` then `{FAST_PREGATE_STEP_NAME}` (found "
            f"{[step_label(s) for s in mappings]}): scope must inspect the "
-           "tree the checkout brought")
+           "tree the checkout brought, and the pre-gate reads the changed "
+           "files and the answer the scope step leaves")
+    if pregate is not None:
+        check_fast_pregate(c, pregate)
 
     if checkout is not None:
         pinned_step_keys(c, RTL_FAST, "the fast selector checkout step",
@@ -3721,6 +3892,28 @@ def check_fast_selector(c: Contract, wf: YamlMap) -> None:
                "docs-only path")
 
 
+def check_fast_pregate(c: Contract, pregate: YamlMap) -> None:
+    """Hold the fast pre-gate step whole: its keys, its condition (the scope
+    step's RTL/tooling answer, where firmware-boundary runs) and its script
+    (the self-test, then the check with firmware-boundary's scope). Any
+    other form can switch the early refusal off while every later job stays
+    green, because firmware-boundary still refuses the same program."""
+    what = "the fast pre-gate step"
+    pinned_step_keys(c, RTL_FAST, what, pregate,
+                     StepShape(FAST_PREGATE_STEP_KEYS, {}))
+    got_if = str(pregate.get("if", "")).strip()
+    c.item(got_if == FAST_PREGATE_STEP_IF, RTL_FAST,
+           f"{what} `if` must be exactly `{FAST_PREGATE_STEP_IF}` (found "
+           f"`{got_if}`): it runs exactly where firmware-boundary runs")
+    run = pregate.get("run") if isinstance(pregate.get("run"), str) else ""
+    lines = normalize_script(run)
+    c.item(tuple(lines) == CANONICAL_FAST_PREGATE_SCRIPT, RTL_FAST,
+           f"{what} script is not the canonical form: "
+           + script_difference(lines, CANONICAL_FAST_PREGATE_SCRIPT)
+           + "; it refuses an unlisted program with "
+           "firmware-boundary's scope")
+
+
 def check_fast_aggregate(c: Contract, wf: YamlMap) -> None:
     """Hold the verdict half of the fast lane ([R2] on PR #239).
 
@@ -3729,11 +3922,13 @@ def check_fast_aggregate(c: Contract, wf: YamlMap) -> None:
     a green required context is its verdict step. An `if` on that step skips
     it and the job succeeds with `verilator-lint` FAILED; a result binding
     rebound to the literal `success` converts one named failure into a pass;
-    a `case` widened to `success|skipped|failure` accepts them all. None of
-    those touches a job key or the selector's publication path. So the
-    verdict step is held the way the exhaustive workflow's verifier steps
-    are: pinned keys, env derived from the aggregate's `needs`, script
-    derived from the same list. The `needs` list itself must name every
+    a `case` widened to accept `failure`, or a skip without the docs-only
+    answer, accepts them all. None of those touches a job key or the
+    selector's publication path. So the verdict step is held the way the
+    exhaustive workflow's verifier steps are: pinned keys, env derived from
+    the aggregate's `needs`, script derived from the same list, with the jobs
+    that do not need the selector as those that must always succeed. The
+    `needs` list itself must name every
     other job of the workflow, so no fast job can fail outside the required
     context's view and none can be quietly dropped from it."""
     all_jobs = jobs(wf)
@@ -3762,13 +3957,13 @@ def check_fast_aggregate(c: Contract, wf: YamlMap) -> None:
         if len(ss) != 1:
             continue
         what = f"job `{jid}` verdict step"
-        env_want = {fast_result_env_name(j): needs_result_ref(j)
-                    for j in needed}
+        env_want = {**FAST_SCOPE_ENV, **{fast_result_env_name(j): needs_result_ref(j) for j in needed}}
         pinned_step_keys(c, RTL_FAST, what, ss[0],
                          StepShape(FAST_VERDICT_STEP_KEYS, env_want))
         run = ss[0].get("run") if isinstance(ss[0].get("run"), str) else ""
         lines = normalize_script(run)
-        canon = canonical_fast_verdict_script(needed)
+        always = [j for j in needed if FAST_SELECTOR_JOB not in needs_list(all_jobs.get(j, {}))]
+        canon = canonical_fast_verdict_script(needed, always)
         c.item(tuple(lines) == canon, RTL_FAST,
                f"{what} script is not the canonical form derived from the "
                "aggregate's `needs`: "
@@ -3857,6 +4052,70 @@ def check_firmware_layout(c: Contract, wf: YamlMap, policy: str) -> None:
                f"firmware job `{jid}` timeout must remain 45 minutes")
         row = f"| `{jid}` | 45 min | 1890 s | 1620 s |"
         c.item(row in policy, POLICY, f"firmware budget row must state `{row}`")
+
+
+def gate_leg_count(source: str) -> int:
+    """How many legs ctrl_runs.LEGS holds, read from its assignment in `source` (the module is not imported here:
+    it imports the firmware's builders)."""
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "LEGS" and \
+                isinstance(node.value, ast.Tuple):
+            return len(node.value.elts)
+    return -1
+
+
+def check_boundary_legs(c: Contract, wf: YamlMap, legs: int) -> None:
+    """#1003: the capture job runs one matrix leg per entry of ctrl_runs.LEGS (`legs`) under GitHub's own fail-fast, so
+    a failed leg cancels the other on every event, a fork's included, with no token (docs/testing/CI_WORKFLOWS.md:
+    hosted matrices retain `fail-fast: true`); the judge needs it, and both keep the 30 minutes the legs were cut to
+    fit. Issue #998; REQ-VER-01 and REQ-VER-04."""
+    capture = jobs(wf).get(FIRMWARE_BOUNDARY_CAPTURE_JOB, {})
+    c.item(capture.get("strategy") == FIRMWARE_BOUNDARY_STRATEGY, RTL_FAST,
+           f"job `{FIRMWARE_BOUNDARY_CAPTURE_JOB}` strategy must be exactly {FIRMWARE_BOUNDARY_STRATEGY!r} "
+           f"(found {capture.get('strategy')!r}): one leg per entry of ctrl_runs.LEGS, which firmware-boundary "
+           "downloads one by one")
+    c.item(legs == len(FIRMWARE_BOUNDARY_LEGS), RTL_FAST,
+           f"ctrl_runs.LEGS must hold {len(FIRMWARE_BOUNDARY_LEGS)} legs, one per capture job leg (found {legs})")
+    needs = jobs(wf).get(FIRMWARE_BOUNDARY_JOB, {}).get("needs")
+    c.item(isinstance(needs, list) and FIRMWARE_BOUNDARY_CAPTURE_JOB in needs, RTL_FAST,
+           f"job `{FIRMWARE_BOUNDARY_JOB}` must need `{FIRMWARE_BOUNDARY_CAPTURE_JOB}` (found {needs!r})")
+    for jid in (FIRMWARE_BOUNDARY_CAPTURE_JOB, FIRMWARE_BOUNDARY_JOB):
+        c.item(jobs(wf).get(jid, {}).get("timeout-minutes") == 30, RTL_FAST,
+               f"job `{jid}` timeout must remain 30 minutes")
+
+
+def check_fast_legs(c: Contract, wf: YamlMap) -> None:
+    """#1008: in the generated rtl-fast.yml, each divided fast job runs exactly its legs under GitHub's own
+    fail-fast, so a failed leg cancels its siblings on every event, a fork's included, with no token
+    (docs/testing/CI_WORKFLOWS.md: hosted matrices retain `fail-fast: true`). The census legs keep 30 minutes,
+    their judge needs them and the verdict reads their result, so a failed leg that skips the judge still fails
+    rtl-fast. Issue #1008; REQ-VER-01 and REQ-VER-04."""
+    aggregate = jobs(wf).get(FAST_AGGREGATE_JOB, {})
+    verdict = "\n".join(str(step.get("run", "")) for step in aggregate.get("steps", []))
+    for jid, count in FAST_LEG_JOBS.items():
+        want = {"fail-fast": True, "matrix": {"leg": list(range(count))}}
+        found = jobs(wf).get(jid, {}).get("strategy")
+        c.item(found == want, RTL_FAST, f"job `{jid}` strategy must be exactly {want!r} (found {found!r})")
+        needs = aggregate.get("needs")
+        env = fast_result_env_name(jid)
+        c.item(isinstance(needs, list) and jid in needs and f'"{jid}:${env}"' in verdict, RTL_FAST,
+               f"job `{FAST_AGGREGATE_JOB}` must need `{jid}` and judge its result")
+    for jid, job in jobs(wf).items():
+        runs = [match for step in steps(job) for match in CAMPAIGN_SHARD_RE.findall(str(step.get("run", "")))]
+        if jid not in FAST_LEG_CAMPAIGNS:
+            c.item(not runs, RTL_FAST, f"job `{jid}` is no divided campaign, so it runs no `--campaign-shard`")
+            continue
+        legs = (job.get("strategy") or {}).get("matrix", {}).get("leg")
+        want = [(CAMPAIGN_LEG_INDEX, str(len(legs)))] if isinstance(legs, list) else None
+        c.item(runs == want, RTL_FAST,
+               f"job `{jid}` must run its campaign once as `--campaign-shard {CAMPAIGN_LEG_INDEX} COUNT`, COUNT its "
+               f"matrix's leg count (found {runs!r} for legs {legs!r})")
+    for legs, judge in FAST_LEG_JUDGE.items():
+        needs = jobs(wf).get(judge, {}).get("needs")
+        c.item(isinstance(needs, list) and legs in needs, RTL_FAST,
+               f"job `{judge}` must need `{legs}` (found {needs!r})")
+        c.item(jobs(wf).get(legs, {}).get("timeout-minutes") == 30, RTL_FAST,
+               f"job `{legs}` timeout must remain 30 minutes")
 
 
 def check_rtl_fast(c: Contract, wf: YamlMap) -> None:
@@ -3954,8 +4213,8 @@ def check_builder_dependencies(c: Contract, path: str, wf: YamlMap,
     for submodule in BUILDER_SUBMODULES:
         c.item(submodule in run, path,
                f"job `{jid}` builder checkout must initialize `{submodule}`")
-    c.item(tuple(normalize_script(run)) == (BUILDER_COMMAND,), path,
-           f"job `{jid}` builder checkout must be exactly `{BUILDER_COMMAND}` "
+    c.item(tuple(normalize_script(run)) == (BUILDER_COMMANDS[path],), path,
+           f"job `{jid}` builder checkout must be exactly `{BUILDER_COMMANDS[path]}` "
            f"(found {normalize_script(run)})")
     keys = (("name", "if", "run") if path == ELABORATE
             else ("name", "run"))
@@ -4317,6 +4576,10 @@ def check_docs(c: Contract, wf: YamlMap) -> None:
          "the base this step judges from and the exit status it returns "
          "are the whole gate: `--base HEAD` judges no line and a `|| true` "
          "reports none"))
+    check_named_carrier_gate_step(
+        c, DOCS, wf, "docs-check",
+        (HDL_SIZE_GATE_NAME, CANONICAL_HDL_SIZE_GATE_SCRIPT,
+         "without the derived base a number raised with no reason passes"))
     check_carrier_gate_step(c, DOCS, wf, "wire-accountability", GatePin(
         WIRE_GATE_CALL, CANONICAL_WIRE_GATE_SCRIPT,
         "this step is the whole item-00 record, so a line beside the call "
@@ -4449,6 +4712,7 @@ def check_semantic(parsed: World, c: Contract | None = None) -> Contract:
     check_aggregate_scripts(c, parsed[RTL_FULL])
     check_rtl_fast(c, parsed[RTL_FAST])
     check_firmware_layout(c, parsed[RTL_FAST], parsed[POLICY])
+    check_boundary_legs(c, parsed[RTL_FAST], gate_leg_count(parsed[GATE_LEGS]))
     check_sequence_pin_coverage(c, parsed)
     check_docs(c, parsed[DOCS])
     check_elaborate(c, parsed[ELABORATE])
@@ -4494,7 +4758,23 @@ def check(parsed: World) -> Contract:
     if isinstance(parsed, SemanticWorld):
         return check_semantic(parsed)
     c = Contract()
+    # #1008: the generator makes these legs, so they are held in the generated file, which no template holds.
+    check_fast_legs(c, parsed[RTL_FAST])
     return check_semantic(project_gate_templates(parsed, c), c)
+
+
+def check_dev_image(c: Contract, text: str) -> None:
+    """The development image installs the sv2v release CI does, from the same archive digest, and in no other line."""
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    naming = [line for line in lines if "sv2v" in line.lower() and not line.startswith("LABEL ")]
+    other = [line for line in naming if line not in DEV_SV2V_INSTALL]
+    code = "\n".join(lines)
+    # A continued line is joined to the next before a name is read, so no name may come into being there.
+    if re.sub(r"\\\s*\n\s*", "", code).lower().count("sv2v") != code.lower().count("sv2v"):
+        other.append("a name parted by a continued line")
+    c.item(naming == list(DEV_SV2V_INSTALL) and not other and "\n".join(DEV_SV2V_INSTALL) in code, DEV_IMAGE,
+           f"must install sv2v by the {len(DEV_SV2V_INSTALL)} recorded lines (DEV_SV2V_INSTALL), together and once, "
+           f"and name it in no other; not one of them: {other or 'none, so a line is missing, moved or twice'}")
 
 
 # --------------------------------------------------------------------------
@@ -5311,10 +5591,21 @@ def _fast_verdict_step(w: World) -> YamlMap:
 def _m_fast_verdict_case_widened(w: World) -> None:
     """The verdict's `case` widened to accept `failure`."""
     s = _fast_verdict_step(w)
-    assert "success|skipped)" in s["run"], (
-        "fixture drift: no accept case in the fast verdict")
-    s["run"] = s["run"].replace("success|skipped)",
-                                "success|skipped|failure)", 1)
+    _replace_in_verdict(s, "*:success:*)", "*:success:*|*:failure:*)")
+
+
+def _replace_in_verdict(step: YamlMap, old: str, new: str) -> None:
+    """Edit the verdict step's script once; a fixture that drifted is an error."""
+    assert step["run"].count(old) == 1, f"fixture drift: no unique {old!r} in the fast verdict"
+    step["run"] = step["run"].replace(old, new)
+
+
+def _m_fast_verdict_edit(old: str, new: str) -> Mutator:
+    """The verdict's script with `old` replaced by `new`."""
+    def f(w: World) -> None:
+        """Apply the arm's edit to `w` in place."""
+        _replace_in_verdict(_fast_verdict_step(w), old, new)
+    return f
 
 
 def _m_fast_aggregate_forgets_bdd(w: World) -> None:
@@ -5373,8 +5664,39 @@ def _m_fast_scope_unproven(w: World) -> None:
 def _m_fast_steps_swapped(w: World) -> None:
     """The fast selector's checkout and scope steps swapped."""
     ss = _job_steps(w, RTL_FAST, FAST_SELECTOR_JOB)
-    assert len(ss) == 2, "fixture drift: fast selector is not two steps"
+    assert len(ss) == 3, "fixture drift: fast selector is not three steps"
     ss[0], ss[1] = ss[1], ss[0]
+
+
+def _fast_pregate_step(w: World) -> YamlMap:
+    """The fast selector's one pre-gate step."""
+    found = [s for s in _job_steps(w, RTL_FAST, FAST_SELECTOR_JOB)
+             if isinstance(s, dict) and s.get("name") == FAST_PREGATE_STEP_NAME]
+    assert len(found) == 1, "fixture drift: no unique fast pre-gate step"
+    return found[0]
+
+
+def _m_fast_pregate_script(old: str, new: str) -> Mutator:
+    """Replace `old` with `new` once in the fast pre-gate's script."""
+    def f(w: World) -> None:
+        """Apply the arm's edit to `w` in place."""
+        step = _fast_pregate_step(w)
+        assert old in step["run"], "fixture drift: fast pre-gate script"
+        step["run"] = step["run"].replace(old, new, 1)
+    return f
+
+
+def _m_fast_pregate_dropped(w: World) -> None:
+    """The fast selector loses its pre-gate step."""
+    ss = _job_steps(w, RTL_FAST, FAST_SELECTOR_JOB)
+    ss.remove(_fast_pregate_step(w))
+
+
+def _m_fast_pregate_before_scope(w: World) -> None:
+    """The fast pre-gate runs before the scope step that writes its input."""
+    ss = _job_steps(w, RTL_FAST, FAST_SELECTOR_JOB)
+    assert len(ss) == 3, "fixture drift: fast selector is not three steps"
+    ss[1], ss[2] = ss[2], ss[1]
 
 
 def _m_fast_checkout_shallow(w: World) -> None:
@@ -6501,6 +6823,34 @@ def _fast_selector_arms() -> list[Arm]:
         ("O21i fast workflow parses selector scripts instead of running",
          _m_fast_top_defaults,
          "fast workflow must carry no top-level `defaults`"),
+        # The fast pre-gate must run where firmware-boundary runs, prove its
+        # arms and refuse with that job's scope: each arm turns the early
+        # refusal off while firmware-boundary would still refuse late.
+        ("O21j fast pre-gate if: false",
+         _set_step_key(_fast_pregate_step, "if", False),
+         "fast pre-gate step `if` must be exactly"),
+        ("O21k fast pre-gate refusal swallowed",
+         _m_fast_pregate_script('"$RUNNER_TEMP/changed-files"',
+                                '"$RUNNER_TEMP/changed-files" || true'),
+         "fast pre-gate step script is not the canonical form"),
+        ("O21l fast pre-gate drops firmware-boundary's scope",
+         _m_fast_pregate_script("--without verilator ", ""),
+         "fast pre-gate step script is not the canonical form"),
+        ("O21m fast pre-gate drops its self-test",
+         _m_fast_pregate_script("python3 scripts/ci_pregate.py --selftest", "true"),
+         "fast pre-gate step script is not the canonical form"),
+        ("O21m2 fast pre-gate loses both statuses",
+         _m_fast_pregate_script('exit "$rc"', "exit 0"),
+         "fast pre-gate step script is not the canonical form"),
+        ("O21n fast pre-gate continue-on-error",
+         _set_step_key(_fast_pregate_step, "continue-on-error", True),
+         "fast pre-gate step must carry no `continue-on-error`"),
+        ("O21o fast pre-gate removed",
+         _m_fast_pregate_dropped,
+         "must carry exactly three mapping steps"),
+        ("O21p fast pre-gate runs before scope",
+         _m_fast_pregate_before_scope,
+         "then `Pre-gate the firmware boundary's programs"),
         # #209 O22: GitHub permits index and mixed property syntax for the
         # same needs context. These expressions sit on the otherwise
         # independent BDD job so only the closed reference audit can catch
@@ -6547,6 +6897,21 @@ def _fast_verdict_arms() -> list[Arm]:
         ("O23e fast verdict step shell: bash -n",
          _set_step_key(_fast_verdict_step, "shell", "bash -n {0}"),
          "verdict step must carry no `shell`"),
+        ("O23f fast verdict accepts a skip on any scope",
+         _m_fast_verdict_edit("*:skipped:true)", "*:skipped:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23g fast verdict lets bdd-conformance be skipped",
+         _m_fast_verdict_edit("changes:*|bdd-conformance:*)", "changes:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23h fast verdict lets the selector be skipped",
+         _m_fast_verdict_edit("changes:*|bdd-conformance:*)", "bdd-conformance:*)"),
+         "verdict step script is not the canonical form"),
+        ("O23i fast verdict reads a missing scope as docs-only",
+         _m_fast_verdict_edit("false) docs_only=true ;;", "false|'') docs_only=true ;;"),
+         "verdict step script is not the canonical form"),
+        ("O23j fast verdict scope rebound to the literal false",
+         _set_env_key(_fast_verdict_step, "CHANGES_RTL", "false"),
+         "must bind `CHANGES_RTL`"),
         # [R2] O24: the aggregate's `needs` universe. Membership in that list
         # is what puts a fast job's result inside the verdict at all.
         ("O24 fast aggregate drops bdd-conformance from its verdict",
@@ -6930,6 +7295,9 @@ def _elaborate_arms() -> list[Arm]:
         ("elaborate builder omits gptp-processor",
          _m_builder_drop_submodule(ELABORATE, "elaborate", "gptp-processor"),
          "must initialize `gptp-processor`"),
+        ("elaborate builder omits lwSRP",
+         _m_builder_drop_submodule(ELABORATE, "elaborate", "third_party/lwSRP"),
+         "builder checkout must be exactly"),
         ("elaborate builder initializes submodules before repository checkout",
          _m_builder_checkout_before_repo(ELABORATE, "elaborate"),
          "must check out the repository before"),
@@ -7351,52 +7719,48 @@ def _docs_check_gate_step_arms() -> list[Arm]:
     ]
 
 
-def _em_dash_gate_step_arms() -> list[Arm]:
-    """#378: the em-dash gate's body, bound to its published name ([R0] on
-    PR #384): the call replaced, the base rebound to HEAD, the exit status
-    swallowed, the event selection and the refusals rewritten, and the body
-    moved under another recorded name."""
+def _derived_base_gate_step_arms(label: str, name: str, script: str, call: str) -> list[Arm]:
+    """The body of a gate that derives its base, bound to its published name
+    (#378, [R0] on PR #384; #1166): the call replaced, the base rebound to
+    HEAD, the exit status swallowed, the event selection and the refusals
+    rewritten, and the body moved under another recorded name."""
+    refusal = f"step `{name}` script is not the canonical form"
+    edits = (
+        ("judges from HEAD", call + "\n", call.replace('"$base"', "HEAD") + "\n"),
+        ("swallows failure", call + "\n", call + " || true\n"),
+        ("judges from the frozen recorded base", EM_DASH_BASE_DERIVATION, 'base="$PR_BASE_SHA"'),
+        ("base branch fetch removed", 'git fetch --quiet origin "$PR_BASE_REF"\n', ""),
+        ("push base rewritten", 'push) base="$PUSH_BEFORE_SHA" ;;', 'push) base="$GITHUB_SHA" ;;'),
+        ("null-base refusal removed", '|| [ "$base" = 0000000000000000000000000000000000000000 ]', ""),
+        ("base fetch removed", ' || git fetch --quiet --depth=1 origin "$base"', ""),
+    )
     return [
-        ("#378 em-dash gate body replaced by true",
-         _m_named_gate_run(DOCS, "docs-check", EM_DASH_GATE_NAME, "true\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate judges from HEAD",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_GATE_CALL + "\n",
-                     "python3 scripts/check_em_dash.py --base HEAD\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate swallows failure",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_GATE_CALL + "\n",
-                     EM_DASH_GATE_CALL + " || true\n"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate judges from the frozen recorded base",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     EM_DASH_BASE_DERIVATION,
-                     'base="$PR_BASE_SHA"'),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate base branch fetch removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     'git fetch --quiet origin "$PR_BASE_REF"\n', ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate push base rewritten",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     'push) base="$PUSH_BEFORE_SHA" ;;',
-                     'push) base="$GITHUB_SHA" ;;'),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate null-base refusal removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     '|| [ "$base" = 0000000000000000000000000000000000000000 ]',
-                     ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate base fetch removed",
-         _m_gate_line(DOCS, "docs-check", "check_em_dash.py",
-                     ' || git fetch --quiet --depth=1 origin "$base"', ""),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
-        ("#378 em-dash gate body moved under another name",
-         _m_move_named_gate_body(DOCS, "docs-check", EM_DASH_GATE_NAME,
-                                 "Concise audience documentation gate"),
-         f"step `{EM_DASH_GATE_NAME}` script is not the canonical form"),
+        (f"{label} gate body replaced by true",
+         _m_named_gate_run(DOCS, "docs-check", name, "true\n"), refusal),
+        *((f"{label} gate {edit}", _m_gate_line(DOCS, "docs-check", script, old, new), refusal)
+          for edit, old, new in edits),
+        (f"{label} gate body moved under another name",
+         _m_move_named_gate_body(DOCS, "docs-check", name, "Concise audience documentation gate"), refusal),
+    ]
+
+
+def _hdl_size_gate_step_arms() -> list[Arm]:
+    """#1166: the size ratchet's step without its base, without its tools, and
+    with its base bindings rewritten."""
+    refusal = f"step `{HDL_SIZE_GATE_NAME}` script is not the canonical form"
+    script = "hdl_size_ratchet.py"
+    return [
+        *_derived_base_gate_step_arms("#1166 size ratchet", HDL_SIZE_GATE_NAME, script, HDL_SIZE_GATE_CALL),
+        ("#1166 size ratchet gate runs without a base",
+         _m_gate_line(DOCS, "docs-check", script, ' --base "$base"', ""), refusal),
+        ("#1166 size ratchet self-test may skip its arms",
+         _m_gate_line(DOCS, "docs-check", script, " --require-tools", ""), refusal),
+        ("#1166 size ratchet step PR_BASE_REF rebound to the recorded oid",
+         _m_step_env(DOCS, "docs-check", script, "PR_BASE_REF", "${{ github.event.pull_request.base.sha }}"),
+         f"(`{HDL_SIZE_GATE_NAME}`) env must bind `PR_BASE_REF`"),
+        ("#1166 size ratchet step if: false",
+         _m_step_key_any(DOCS, "docs-check", script, "if", False),
+         f"(`{HDL_SIZE_GATE_NAME}`) must carry no `if`"),
     ]
 
 
@@ -7526,7 +7890,7 @@ def _private_interpreter_arms() -> list[Arm]:
     return [
         ("#748 elaborate job-private environment removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "litex-venv")),
-         "job `elaborate` must carry exactly 21 steps, in the recorded order (found 20)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#748 elaborate job-private environment after the LiteX install",
          _m_swap_steps(ELABORATE, "elaborate", 5, 7),
          "job `elaborate` step 6 must be the step named `Put a job-private Python environment on PATH`"),
@@ -7548,7 +7912,7 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#295 docs-check inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
-         "job `docs-check` must carry exactly 51 steps"),
+         "job `docs-check` must carry exactly 58 steps"),
         ("#295 docs-check-no-git inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check-no-git",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
@@ -7559,10 +7923,10 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `wire-accountability` must carry exactly 3 steps"),
         ("#295 elaborate inserted third-party action breaks the sequence",
          _m_insert_step(ELABORATE, "elaborate", {"uses": "attacker/action@v1"}),
-         "job `elaborate` must carry exactly 21 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
-         "job `docs-check` must carry exactly 51 steps"),
+         "job `docs-check` must carry exactly 58 steps"),
         ("#295 wire-accountability inserted step of benign content",
          _m_insert_step(DOCS, "wire-accountability", {"name": "tidy", "run": "true"}),
          "job `wire-accountability` must carry exactly 3 steps"),
@@ -7571,32 +7935,32 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `docs-check-no-git` must carry exactly 2 steps"),
         ("#295 elaborate inserted step of benign content",
          _m_insert_step(ELABORATE, "elaborate", {"name": "tidy", "run": "true"}),
-         "job `elaborate` must carry exactly 21 steps"),
+         "job `elaborate` must carry exactly 23 steps"),
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
-         "job `docs-check` must carry exactly 51 steps, in the recorded order (found 50)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#295 docs-check recognised step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_baremetal_only")),
-         "job `docs-check` must carry exactly 51 steps, in the recorded order (found 50)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
-         "job `elaborate` must carry exactly 21 steps, in the recorded order (found 20)"),
+         "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
         ("#295 docs-check recognised steps swapped",
-         _m_swap_steps(DOCS, "docs-check", 43, 44),
-         "job `docs-check` step 45 must be the step named `Archive integrity gate`"),
+         _m_swap_steps(DOCS, "docs-check", 44, 45),
+         "job `docs-check` step 46 must be the step named `Archive integrity gate`"),
         ("#295 elaborate scope and fetch steps swapped",
          _m_swap_steps(ELABORATE, "elaborate", 1, 2),
          "job `elaborate` step 2 must be the step named `Decide whether this head needs an elaboration`"),
         ("#295 docs-check recognised step renamed",
          _m_rename_step(DOCS, "docs-check", "Doc cited-path gate", "Cited-path gate"),
-         "job `docs-check` step 44 must be the step named `Doc cited-path gate`"),
+         "job `docs-check` step 45 must be the step named `Doc cited-path gate`"),
         ("#295 docs-check non-gate step if: false",
          _m_step_key_any(DOCS, "docs-check", "check_baremetal_only", "if", False),
          "(`Bare-metal scope gate`) must carry no `if`"),
         ("#559 capture measurement gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_nvm_capture.py")),
-         "job `docs-check` must carry exactly 51 steps, in the recorded order (found 50)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
         ("#559 capture measurement gate reordered",
          _m_swap_steps(DOCS, "docs-check", 26, 27),
          "job `docs-check` step 28 must be the step named `Capture measurement census and clock gate`"),
@@ -7636,7 +8000,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          f"(`{EM_DASH_GATE_NAME}`) must carry no `if`"),
         ("#378 em-dash gate step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_em_dash.py")),
-         "job `docs-check` must carry exactly 51 steps, in the recorded order (found 50)"),
+         "job `docs-check` must carry exactly 58 steps, in the recorded order (found 57)"),
     ]
 
 
@@ -7964,6 +8328,12 @@ def _sequence_pin_coverage_arms() -> list[Arm]:
          _m_job_key(RTL_FAST, "verilator-lint", "name", FAST_AGGREGATE_JOB),
          f"public check name `{FAST_AGGREGATE_JOB}` must be carried by "
          "exactly one job"),
+        # The workflow generator does not read a checkout's repository, so this pin is what refuses a second Yosys.
+        ("another Yosys checked out beside the restored one",
+         _m_insert_step(RTL_FAST, SPLIT_CDC_JOB, {
+             "name": "Check out another Yosys", "uses": "actions/checkout@v4",
+             "with": {"repository": "YosysHQ/yosys", "path": "tool-src", "submodules": "recursive"}}, 99),
+         "job `split-cdc` step 8 must be no step (found `Check out another Yosys`"),
     ]
 
 
@@ -8165,17 +8535,21 @@ RV32_REQUIRED_STEPS = {
     FIRMWARE_BOUNDARY_JOB: (
         ("ctrl_boundary.py", "Hold the TSN stack boundary over the firmware builders' compiles"),
     ),
+    FIRMWARE_BOUNDARY_CAPTURE_JOB: (
+        ("ctrl_boundary.py", "Capture one leg of the firmware builders' compiles"),
+    ),
 }
 
 
 def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
-    for path, jid, count in ((DOCS, "docs-check", 51),
-                             (ELABORATE, "elaborate", 21),
+    for path, jid, count in ((DOCS, "docs-check", 58),
+                             (ELABORATE, "elaborate", 23),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),
-                             (RTL_FAST, FIRMWARE_BOUNDARY_JOB, 6)):
+                             *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
+                               for job in (FIRMWARE_BOUNDARY_CAPTURE_JOB, FIRMWARE_BOUNDARY_JOB))):
         for label, key, value in (
                 ("digest", "key", RV32_CACHE_WITH["key"].replace(
                     "d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f", "wrong")),
@@ -8333,15 +8707,18 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
          "cmarkgfm2025.10.22-html5lib1.1", "${{ hashFiles('tools/markdown/requirements.txt') }}"),
         (ELABORATE, "elaborate", "Cache the pinned pip downloads", "git-pins",
          "${{ hashFiles('sw/litex/litex_pins.txt') }}"),
-        (ELABORATE, "elaborate", "Cache the Scala toolchain", "1.10.7",
+        # #1055: the download recipe, not every workflow file, binds the sbt key.
+        (ELABORATE, "elaborate", "Cache the sbt archive", "1.10.7",
          "32c15233c636c233ee25a2c31879049db7021cfef70807c187515c39b96b0fe6"),
     )
     arms = []
-    recipe = "${{ hashFiles('.github/workflows/*.yml') }}"
+    recipes = {"Cache the sbt archive": (
+        ("recipe", "${{ hashFiles('scripts/ci_scala_deps.py') }}"),)}
     for path, jid, name, version, source in fields:
         step = next(step for step in pristine[path]["jobs"][jid]["steps"] if step.get("name") == name)
         key = step["with"]["key"]
-        for label, fragment in (("version", version), ("source", source), ("recipe", recipe)):
+        bound = recipes.get(name, (("recipe", "${{ hashFiles('.github/workflows/*.yml') }}"),))
+        for label, fragment in (("version", version), ("source", source), *bound):
             if fragment not in key:
                 raise ValueError(name + ": missing cache " + label)
             arms.append((name + " missing " + label,
@@ -8351,6 +8728,96 @@ def _install_cache_arms(pristine: World) -> list[Arm]:
                      _m_with_key(path, jid, name, "restore-keys", "unbound-"),
                      f"(`{name}`) `with` must be exactly"))
     return arms
+
+
+def _fast_leg_arms() -> list[Arm]:
+    """#1008: each divided fast job's matrix, the census judge's needs, the legs' timeout and the verdict's reading
+    of each legs job refuse their planted defects. Issue #1008; REQ-VER-01 and REQ-VER-04."""
+    arms: list[Arm] = []
+    for jid, count in FAST_LEG_JOBS.items():
+        strategy = f"job `{jid}` strategy must be exactly"
+        arms += [
+            (f"{jid} one leg dropped", _m_job_key_any(RTL_FAST, jid, "strategy",
+                                                      {"fail-fast": True, "matrix": {"leg": list(range(count - 1))}}),
+             strategy),
+            (f"{jid} cancellation disabled",
+             _m_job_key_any(RTL_FAST, jid, "strategy", {"fail-fast": False, "matrix": {"leg": list(range(count))}}),
+             strategy),
+            (f"{jid} fail-fast left to the default", _m_job_key_any(RTL_FAST, jid, "strategy",
+                                                                    {"matrix": {"leg": list(range(count))}}), strategy),
+            (f"{jid} unread by the verdict", _m_fast_verdict_drops(jid),
+             f"job `{FAST_AGGREGATE_JOB}` must need `{jid}` and judge its result")]
+    campaign = "must run its campaign once as `--campaign-shard"
+    for jid in FAST_LEG_CAMPAIGNS:
+        count = FAST_LEG_JOBS[jid]
+        tail = f"--campaign-shard {CAMPAIGN_LEG_INDEX} {count}"
+        head = f"--campaign-shard {CAMPAIGN_LEG_INDEX} "
+        arms += [
+            (f"{jid} command counts one leg more", _m_campaign_command(jid, tail, head + str(count + 1)),
+             f"job `{jid}` {campaign}"),
+            (f"{jid} command counts one leg fewer", _m_campaign_command(jid, tail, head + str(count - 1)),
+             f"job `{jid}` {campaign}"),
+            (f"{jid} command runs leg 0 everywhere", _m_campaign_command(jid, tail, f"--campaign-shard 0 {count}"),
+             f"job `{jid}` {campaign}"),
+            (f"{jid} command runs its phase twice", _m_campaign_command(jid, tail, tail + "\n" + tail),
+             f"job `{jid}` {campaign}")]
+    arms.append(("campaign shard in an undivided job",
+                 _m_campaign_command("firmware-unit", "--shard 0/4", "--shard 0/4 --campaign-shard 0 2"),
+                 "job `firmware-unit` is no divided campaign"))
+    for legs, judge in FAST_LEG_JUDGE.items():
+        arms += [(f"{judge} needs no legs", _m_job_key_any(RTL_FAST, judge, "needs", ["changes"]),
+                  f"job `{judge}` must need `{legs}`"),
+                 (f"{legs} timeout raised", _m_job_key_any(RTL_FAST, legs, "timeout-minutes", 31),
+                  f"job `{legs}` timeout must remain 30 minutes")]
+    return arms
+
+
+def _m_campaign_command(jid: str, old: str, new: str) -> Mutator:
+    """Job `jid`'s one step whose run holds `old`, with `old` replaced by `new`."""
+    def f(w: World) -> None:
+        """Apply the arm's edit to `w` in place."""
+        step, = (step for step in jobs(w[RTL_FAST])[jid]["steps"] if old in str(step.get("run", "")))
+        step["run"] = step["run"].replace(old, new)
+    return f
+
+
+def _m_fast_verdict_drops(jid: str) -> Mutator:
+    """The fast verdict with `jid`'s result pair removed from its loop."""
+    def f(w: World) -> None:
+        """Apply the arm's edit to `w` in place."""
+        step = next(step for step in jobs(w[RTL_FAST])[FAST_AGGREGATE_JOB]["steps"]
+                    if step.get("name") == "Require every applicable fast gate to pass")
+        pair = f'"{jid}:${fast_result_env_name(jid)}" \\'
+        step["run"] = "\n".join(line for line in step["run"].split("\n") if line.strip() != pair)
+    return f
+
+
+def _boundary_leg_arms() -> list[Arm]:
+    """#1003: the capture job's matrix, its judge's needs, both timeouts and the gate's leg count refuse their
+    planted defects. Issue #998; REQ-VER-01 and REQ-VER-04."""
+    strategy = f"job `{FIRMWARE_BOUNDARY_CAPTURE_JOB}` strategy must be exactly"
+    return [
+        ("boundary legs one leg dropped",
+         _m_job_key_any(RTL_FAST, FIRMWARE_BOUNDARY_CAPTURE_JOB, "strategy",
+                        {"fail-fast": True, "matrix": {"leg": [0]}}), strategy),
+        ("boundary legs cancellation disabled",
+         _m_job_key_any(RTL_FAST, FIRMWARE_BOUNDARY_CAPTURE_JOB, "strategy",
+                        {"fail-fast": False, "matrix": {"leg": [0, 1]}}), strategy),
+        ("boundary legs fail-fast left to the default",
+         _m_job_key_any(RTL_FAST, FIRMWARE_BOUNDARY_CAPTURE_JOB, "strategy",
+                        {"matrix": {"leg": [0, 1]}}), strategy),
+        ("boundary legs judge needs no capture",
+         _m_job_key_any(RTL_FAST, FIRMWARE_BOUNDARY_JOB, "needs", ["changes"]),
+         f"job `{FIRMWARE_BOUNDARY_JOB}` must need `{FIRMWARE_BOUNDARY_CAPTURE_JOB}`"),
+        *((f"boundary legs {jid} timeout raised", _m_job_key_any(RTL_FAST, jid, "timeout-minutes", 31),
+           f"job `{jid}` timeout must remain 30 minutes")
+          for jid in (FIRMWARE_BOUNDARY_CAPTURE_JOB, FIRMWARE_BOUNDARY_JOB)),
+        ("boundary legs gate holds a third leg",
+         lambda w: w.__setitem__(GATE_LEGS, w[GATE_LEGS].replace(
+             'frozenset({"sw/firmware/ctrl/test/test_ctrl_firmware.py"}), None)',
+             'frozenset({"sw/firmware/ctrl/test/test_ctrl_firmware.py"}), frozenset(), None)')),
+         "ctrl_runs.LEGS must hold 2 legs"),
+    ]
 
 
 def _firmware_layout_arms() -> list[Arm]:
@@ -8401,7 +8868,7 @@ def _mutations(pristine: World) -> list[Arm]:
             + _rv32_sdk_arms()
             + _tool_cache_arms(pristine)
             + _install_cache_arms(pristine)
-            + _firmware_layout_arms()
+            + _firmware_layout_arms() + _boundary_leg_arms()
             + _docs_carrier_arms()
             + _elaborate_arms()
             + _decoy_name_arms()
@@ -8409,7 +8876,8 @@ def _mutations(pristine: World) -> list[Arm]:
             + _key_allowlist_arms()
             + _recorded_writer_arms()
             + _docs_check_gate_step_arms()
-            + _em_dash_gate_step_arms()
+            + _derived_base_gate_step_arms("#378 em-dash", EM_DASH_GATE_NAME, "check_em_dash.py", EM_DASH_GATE_CALL)
+            + _hdl_size_gate_step_arms()
             + _carrier_gate_step_arms()
             + _elab_scope_and_presence_arms()
             + _carrier_step_list_arms()
@@ -8966,6 +9434,57 @@ def _selftest_generated_gates(pristine: World) -> tuple[list[str], int]:
     return problems, arms
 
 
+def _selftest_fast_legs(pristine: World) -> tuple[list[str], int]:
+    """#1008: each fast-leg arm, applied to the actual generated graph, is refused by check() with its own words.
+    These legs exist in the generated rtl-fast.yml only, so they are not among the template arms."""
+    problems, arms = [], 0
+    for name, mutate, want in _fast_leg_arms():
+        world = copy.deepcopy(pristine)
+        mutate(world)
+        arms += 1
+        findings = check(world).findings
+        if any(want in finding for finding in findings):
+            print(f"  ok   caught: {name}")
+        else:
+            problems.append(f"mutation not caught: [{name}] expected a finding naming {want!r}, got "
+                            f"{findings or 'no findings'}")
+    return problems, arms
+
+
+def _selftest_dev_image(root: pathlib.Path) -> tuple[list[str], int]:
+    """The image as it is passes; each way to install another sv2v, or this one unchecked, is refused."""
+    text = (root / DEV_IMAGE).read_text(encoding="utf-8")
+    version, digest, run = DEV_SV2V_INSTALL[0] + "\n", DEV_SV2V_INSTALL[1] + "\n", DEV_SV2V_INSTALL[2]
+    install = "\n".join(DEV_SV2V_INSTALL[2:])
+    check = DEV_SV2V_INSTALL[4] + "\n"
+    planted_last = text + "RUN curl -o /usr/local/bin/sv2v https://example.invalid/sv2v\n"
+    cases = (("as it is", text, 0),
+             ("another release", text.replace(version, "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("another digest", text.replace(digest, "ARG SV2V_SHA256=" + "0" * 64 + "\n"), 1),
+             ("no release", text.replace(version, ""), 1),
+             ("a second release after the first", text.replace(version, version + "ARG SV2V_VERSION=v0.0.13\n"), 1),
+             ("a second release in small letters", text.replace(run, "arg SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release set by ENV, which wins over ARG", text.replace(run, "ENV SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("a release whose name is parted by a continued line",
+              text.replace(version, "ENV SV2\\\nV_VERSION=v0.0.13\n" + version), 1),
+             ("a release set as the second name of a line",
+              text.replace(run, "ARG X=1 SV2V_VERSION=v0.0.13\n" + run), 1),
+             ("the pins without the install", text.replace(install, "RUN true"), 1),
+             ("another owner of the release", text.replace("zachjs/sv2v", "other/sv2v"), 1),
+             ("no digest check", text.replace(check, ""), 1),
+             ("a digest check whose failure is ignored", text.replace(check, check + " || true \\\n"), 1),
+             ("a second install at the end", planted_last, 1))
+    problems = []
+    for name, planted, wanted in cases:
+        c = Contract()
+        check_dev_image(c, planted)
+        if len(c.findings) == wanted:
+            print(f"  ok   development image: {name}")
+        else:
+            problems.append(f"development image: {name}: {wanted} finding(s) expected, got {c.findings}")
+    return problems, len(cases)
+
+
 def selftest(root: pathlib.Path) -> int:
     """`--selftest`: the gate's own proof, stage by stage in the order it
     prints. Returns the exit code: 0 when every arm bit, 1 when any did not,
@@ -8993,6 +9512,7 @@ def selftest(root: pathlib.Path) -> int:
     # stay in the order the arms were written.
     checked_arms = 0
     for found, arms in (_selftest_generated_gates(generated_pristine),
+                        _selftest_fast_legs(generated_pristine),
                         _selftest_arms(pristine),
                         _selftest_cannot_run(root),
                         _selftest_on_disk(root),
@@ -9002,7 +9522,8 @@ def selftest(root: pathlib.Path) -> int:
                         _selftest_rtl_script_pins(pristine),
                         _selftest_whitespace(pristine),
                         _selftest_rtl_script_whitespace(pristine),
-                        _selftest_default_branch()):
+                        _selftest_default_branch(),
+                        _selftest_dev_image(root)):
         problems.extend(found)
         checked_arms += arms
 
@@ -9027,7 +9548,8 @@ def run_check(root: pathlib.Path) -> int:
     try:
         parsed = parse_world(read_tree(root))
         c = check(parsed)
-    except CannotRun as exc:
+        check_dev_image(c, (root / DEV_IMAGE).read_text(encoding="utf-8"))
+    except (CannotRun, OSError) as exc:
         print(f"ci_events: cannot run: {exc}")
         return RC_CANNOT_RUN
     for note in c.notes:

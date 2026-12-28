@@ -1,0 +1,4 @@
+# a correct move of each lane of a generate loop: an instance with an index is refused
+status 2
+says has a generate index: a child inside a generate loop cannot be proven
+args --instance g_lane[0].u_c

@@ -53,6 +53,17 @@ constexpr uint64_t PATH_B6 = 0x001122FFFE000077ull;
 constexpr uint64_t THIS_CLOCK = 0x02A1B2FFFEC3D4E5ull;
 constexpr uint32_t PEER_CQ = 0xF8FE436A;
 
+//! The clockAccuracy of this leg's image (#843, 802.1AS-2011 8.6.2.3). The
+//! Makefile generates the image from a config through the builder's own
+//! generator options (gen_gptp_leg_ucode.py) and states the value that
+//! config's board decided here, so a builder that drops or rewrites the
+//! config's clock_accuracy fails on the wire. The #error refuses a build
+//! that forgot it.
+#ifndef GPTP_CLOCK_ACCURACY_TB
+#error "Makefile must pass GPTP_CLOCK_ACCURACY_TB, the leg config's clockAccuracy"
+#endif
+constexpr unsigned kClockAccuracy = GPTP_CLOCK_ACCURACY_TB;
+
 //! Fabric cycles in one PROCESSOR millisecond. The Makefile derives it from
 //! the same variable that sets -GPP_TIM_DIV_MS_P, so the two cannot drift;
 //! the #error above refuses a build that forgot to pass it.
@@ -385,6 +396,7 @@ class GptpPlaneHarness {
     dut->axis_clk = 0; dut->gtx_clk = 0;
     dut->clk_audio_i = 0; dut->clk_tdm_i = 0;
     rmem_drive(dut); dmem_drive(dut); dut->eval();
+    observe_trunk_wires();
     CycleFires fire;
     fire.rx = dut->s_axis_mac_rx_tvalid && dut->s_axis_mac_rx_tready;
     fire.axi_wr = dut->s_axi_awvalid && dut->s_axi_awready
@@ -423,9 +435,9 @@ class GptpPlaneHarness {
     rmem_edge(dut); dmem_edge(dut);
     dut->axis_clk = 1; dut->gtx_clk = 1;
     dut->clk_audio_i = 1; dut->clk_tdm_i = 1; dut->eval();
-    if (dut->rootp->milan_datapath__DOT__asp_resp_entry_w)
+    if (dut->rootp->milan_datapath__DOT__u_stream_query__DOT__asp_resp_entry_w)
       asp_entry_cyc = sim_cyc;
-    if (hold_gsi_beat) dut->rootp->milan_datapath__DOT__gsi_srv1_r = 0;
+    if (hold_gsi_beat) dut->rootp->milan_datapath__DOT__u_stream_query__DOT__gsi_srv1_r = 0;
     sim_cyc++;
     return fire;
   }
@@ -533,6 +545,19 @@ class GptpPlaneHarness {
   int pd_answers = 0;
   int64_t pd_target = 600;
   int64_t pd_expect = 0;
+  int64_t pd_bias = 0;  // the plane's delay less `pd_expect`, at 600 ns
+  //! How far the peer's clock is ahead of the PHC; a change of it is a clock
+  //! step. The peer runs at the PHC's rate, so the engine's neighborRateRatio
+  //! is 1, unless `pd_fast_ppm` makes it gain from `pd_fast_from_ns` on.
+  uint64_t pd_ahead_ns = 20000000;
+  int64_t pd_fast_ppm = 0;
+  uint64_t pd_fast_from_ns = 0;
+  //! fabric cycles from a request's launch to the peer's response
+  uint64_t pd_answer_cyc = 300;
+  //! What a stretch of PHC time gains on the peer's clock.
+  int64_t peer_gain(int64_t phc_time) const {
+    return phc_time * pd_fast_ppm / 1000000;
+  }
   //! FPGA-gPTP #94: when nonzero, a second clock identity answers every
   //! request too, the Milan v1.2 4.2.6.2.5 multiple-responder shape
   uint64_t pd_second = 0;
@@ -553,7 +578,7 @@ class GptpPlaneHarness {
       uint64_t t1 = 0;
       if (!observer.t1_of(0x2, seq, &t1)) return;
       pd_scan++;
-      run(dut, 300);
+      run(dut, pd_answer_cyc);
       //! ONE TIME BASE for all four instants: the PHC's. t1 is the launch
       //! the observer reported off the PHC, so the residence this peer
       //! manufactures and the t4 it predicts have to be read off the same
@@ -562,7 +587,6 @@ class GptpPlaneHarness {
       //! write puts between the two, and every published delay inherits
       //! half of it.
       const uint64_t now = phc_ns(dut);
-      const uint64_t t2 = 5000000ull + now;
       //! WHERE THIS PEER STANDS (issue #358). The two instants this harness
       //! can see are both INSIDE the DUT: `t1` is the launch its observer
       //! reported at the transmit reference plane, and `now` is a PHC read
@@ -581,7 +605,12 @@ class GptpPlaneHarness {
       //! vanishes and the manufactured turnaround is bit for bit today's.
       const int64_t residence = static_cast<int64_t>(now - t1)
                               - (kLatIngNs + kLatEgrNs) - 2 * pd_target;
-      const uint64_t t3 = t2 + static_cast<uint64_t>(residence);
+      //! t3 is the peer's steady clock at the response, and the residence
+      //! moves t2. A residence laid on t3 would step the peer's clock between
+      //! two responses, which the engine refuses (FPGA-gPTP #126).
+      const uint64_t t3 = now + pd_ahead_ns
+          + static_cast<uint64_t>(peer_gain(static_cast<int64_t>(now - pd_fast_from_ns)));
+      const uint64_t t2 = t3 - static_cast<uint64_t>(residence + peer_gain(residence));
       //! the response's first beat is accepted on the next cycle, and this
       //! leg runs the PHC at 8 ns per cycle (PTP_INCR above)
       const uint64_t t4_est = now + 8;
@@ -659,7 +688,7 @@ class GptpPlaneHarness {
     const uint16_t cdl = static_cast<uint16_t>(12 + pl.size());
     f[16] = static_cast<uint8_t>((cdl >> 8) & 7); f[17] = static_cast<uint8_t>(cdl);
     const uint8_t target[8] = {
-        0x02,0x00,0x00,0xFF,0xFE,0x00,0x00,0x01};
+        0x02,0x4B,0x4C,0xFF,0xFE,0x4B,0x4C,0x01};
     const uint8_t controller[8] = {
         0x68,0x05,0xCA,0xFF,0xFE,0x95,0xB2,0xD1};
     memcpy(f.data() + 18, target, 8);
@@ -841,13 +870,21 @@ class GptpPlaneHarness {
     for (int i = 0; i < 16; i++) tick(dut);
     dut->axis_resetn = 1;
     dut->gtx_resetn = 1;
+    //! #839: the fabric holds every CSR-addressed transmitter (the
+    //! processor's AECP answers and pushes, AAF, CRF) until both halves of
+    //! the station MAC are written, as configure_fabric() does first thing.
+    //! This leg keeps the reset address (all zero) its stream IDs root in;
+    //! the gPTP plane's own address is its program's.
+    axi_write(dut, 0x108, 0x0);
+    axi_write(dut, 0x10C, 0x0);
   }
 
   // Match the generated product identity. AECP targets the entity id, while
-  // the descriptor image supplies the same identity to the processor store.
+  // the descriptor image supplies the same identity to the processor store:
+  // the AX7101 configs' MAC-derived 024B4CFFFE4B4C01 (#840).
   void prove_the_retired_publication_writes_are_inert(Vmilan_datapath *dut) {
-    axi_write(dut, 0x608, 0x020000FF);
-    axi_write(dut, 0x604, 0xFE000001);
+    axi_write(dut, 0x608, 0x024B4CFF);
+    axi_write(dut, 0x604, 0xFE4B4C01);
     axi_write(dut, 0x504, 8u << 24);       // 8.0 ns; matches sim_cyc model
 
     // The option is omitted from this elaboration: these are assertions about
@@ -883,9 +920,145 @@ class GptpPlaneHarness {
     expect("legacy asCapable claim is inert", (clkv >> 16) & 1, 0);
   }
 
+  // #1106: the trunk is strict priority, class A first, then gPTP, then MRP,
+  // then ATDECC and MAAP. Each mux's inputs are named here by the class they
+  // carry, and the elaborated HI_SRC_P (0 = s_data, 1 = s_adp) must rank the
+  // higher class first. The processor's stream carries MRP and ATDECC, so it
+  // ranks as MRP; the gPTP and control lane ranks as gPTP. AAF and CRF are
+  // both class A, and the #1106 tie rule puts CRF first. adp_tx/ proves what
+  // the parameter does at a contested boundary; this reads the elaborated
+  // parameters, and prove_each_trunk_input_carries_its_source below holds the
+  // table's input names to the port connections.
+  enum TrunkRank { kClassA, kGptp, kMrp, kAtdeccMaap };
+  void prove_the_trunk_ranks_the_higher_class_first() {
+    struct Mux { const char *name; TrunkRank s_data, s_adp; int tie_hi; int hi; };
+    const Mux trunk[] = {
+        {"ctl_tx_mux: processor (MRP, ATDECC) vs MAAP", kMrp, kAtdeccMaap, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__ctl_tx_mux__DOT__HI_SRC_P},
+        {"crf_dp_mux: AAF vs CRF, both class A", kClassA, kClassA, 1,
+         Vmilan_datapath___024root::milan_datapath__DOT__crf_dp_mux__DOT__HI_SRC_P},
+        {"gptp_ctl_mux: control lane vs gPTP", kMrp, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__HI_SRC_P},
+        {"adp_tx_mux: class A lane vs gPTP and control", kClassA, kGptp, -1,
+         Vmilan_datapath___024root::milan_datapath__DOT__adp_tx_mux__DOT__HI_SRC_P},
+    };
+    for (const Mux &m : trunk) {
+      int want = m.s_data < m.s_adp ? 0 : m.s_adp < m.s_data ? 1 : m.tie_hi;
+      char label[128];
+      snprintf(label, sizeof label, "#1106 %s ranks the higher class first", m.name);
+      expect(label, m.hi, want);
+    }
+  }
+
+  // #1106: each trunk merge input against the producer the rank table names
+  // for it. Every cycle the input's tvalid, and its tdata while valid, must
+  // equal the producer's, and every producer must be seen valid at least once,
+  // so an idle trunk cannot pass. An input bundle swapped with HI_SRC_P left
+  // as it is flips the priority at that merge, which the rank table alone does
+  // not see (tb/verilator/milan_dp/trunk_rank_mutants.py plants both kinds).
+  struct TrunkWire {
+    const char *label;   // "<mux> <input> carries <producer>"
+    const CData *in_valid;
+    const QData *in_data;
+    const CData *src_valid;
+    const QData *src_data;
+    uint64_t differ;
+    uint64_t seen;
+  };
+  std::vector<TrunkWire> trunk_wires;
+
+  void bind_trunk_wires(Vmilan_datapath *dut) {
+    auto *r = dut->rootp;
+    trunk_wires = {
+        {"ctl_tx_mux s_data carries the processor stream",
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__pp_tx_tvalid_w, &r->milan_datapath__DOT__pp_tx_tdata_w, 0, 0},
+        {"ctl_tx_mux s_adp carries MAAP",
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__ctl_tx_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__maap_tx_tvalid, &r->milan_datapath__DOT__maap_tx_tdata, 0, 0},
+        {"crf_dp_mux s_data carries AAF",
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__aaf_tx_tvalid, &r->milan_datapath__DOT__aaf_tx_tdata, 0, 0},
+        {"crf_dp_mux s_adp carries CRF",
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__crf_dp_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__crft_tx_tvalid, &r->milan_datapath__DOT__crft_tx_tdata, 0, 0},
+        {"gptp_ctl_mux s_data carries the control lane",
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__ctlg2_tvalid, &r->milan_datapath__DOT__ctlg2_tdata, 0, 0},
+        {"gptp_ctl_mux s_adp carries the gPTP plane",
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gtx_tvalid_w,
+         &r->milan_datapath__DOT__g_gptp_plane__DOT__gtx_tdata_w, 0, 0},
+        {"adp_tx_mux s_data carries the class A lane",
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_data_tvalid,
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_data_tdata,
+         &r->milan_datapath__DOT__dpcrf_tvalid, &r->milan_datapath__DOT__dpcrf_tdata, 0, 0},
+        {"adp_tx_mux s_adp carries the gPTP and control lane",
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_adp_tvalid,
+         &r->milan_datapath__DOT__adp_tx_mux__DOT__s_adp_tdata,
+         &r->milan_datapath__DOT__ctlg3_tvalid, &r->milan_datapath__DOT__ctlg3_tdata, 0, 0},
+    };
+  }
+
+  void observe_trunk_wires() {
+    for (TrunkWire &w : trunk_wires) {
+      const bool valid = *w.src_valid;
+      if (bool(*w.in_valid) != valid || (valid && *w.in_data != *w.src_data)) w.differ++;
+      if (valid) w.seen++;
+    }
+  }
+
+  // Lane 5's abort is the control lane's frame FIFO dropping a frame longer
+  // than it holds (#1115). No control source can offer one (the module's
+  // elaboration check), so adp_tx/sim_fifo.cpp drives the real drop; this
+  // white-box pulse of the FIFO's own overflow register proves the parent's
+  // bit mapping: bit 13 sticky, lane 5's lock and stall and lanes 7:6 zero,
+  // and the reset clears it. It runs last: the reset ends the leg.
+  void prove_the_control_fifo_drop_reaches_lane_five(Vmilan_datapath *dut) {
+    auto *root = dut->rootp;
+    uint32_t txdiag = axi_read(dut, 0x784);
+    expect("TXARB lane 5 abort reads zero before a drop", (txdiag >> 13) & 1, 0);
+    root->milan_datapath__DOT__ctl_tx_fifo__DOT__u_fifo__DOT__overflow_reg = 1;
+    tick(dut);                         // the sticky samples the pulse
+    tick(dut);
+    txdiag = axi_read(dut, 0x784);
+    expect("the control FIFO's drop is lane 5's abort, sticky", (txdiag >> 13) & 1, 1);
+    expect("TXARB lane 5 lock and stall and lanes 7:6 stay zero",
+           txdiag & 0x00E0C0E0u, 0);
+    dut->axis_resetn = 0;
+    run(dut, 8);
+    dut->axis_resetn = 1;
+    run(dut, 8);
+    txdiag = axi_read(dut, 0x784);
+    expect("the reset clears lane 5's abort", (txdiag >> 13) & 1, 0);
+  }
+
+  void prove_each_trunk_input_carries_its_source(Vmilan_datapath *dut) {
+    // The fabric MAAP sends its first PROBE when it is enabled (KL_maap,
+    // IEEE 1722-2016 Table B.7 Begin!), so the leg's last step gives the
+    // processor-and-MAAP merge both of its producers. A_MAAP_CTRL 0x6CC:
+    // bit 0 enable, bits 15:8 the address count.
+    axi_write(dut, 0x6CC, (8u << 8) | 1u);
+    for (uint64_t n = 0; n < 2000000ull && trunk_wires[1].seen == 0; n++) tick(dut);
+    axi_write(dut, 0x6CC, 0);
+    for (const TrunkWire &w : trunk_wires) {
+      char label[128];
+      snprintf(label, sizeof label, "#1106 %s, every cycle", w.label);
+      expect(label, w.differ, 0);
+      snprintf(label, sizeof label, "#1106 %s, seen valid", w.label);
+      expect(label, w.seen > 0 ? 1 : 0, 1);
+    }
+  }
+
   // A_TXARB_DIAG is a public ABI, not a comment about implementation names.
   // Exercise the real default-only gptp_ctl_mux and prove its three verdicts
-  // reach lane 4.  The counter preloads below shorten a 2^16 watchdog wait;
+  // reach lane 4.  The counter preloads below shorten a 2^18 watchdog wait;
   // adp_tx/sim_super is the behavioral source-abandonment oracle, while this
   // white-box stimulus proves the parent integration's bit mapping.
   void prove_the_gptp_merge_verdicts_reach_lane_four(Vmilan_datapath *dut) {
@@ -904,7 +1077,7 @@ class GptpPlaneHarness {
     uint32_t txdiag = axi_read(dut, 0x784);
     expect("TXARB_DIAG presence tag", txdiag >> 24, 0xA7);
     expect("gPTP merge lock is lane 4", (txdiag >> 4) & 1, 1);
-    expect("TXARB lanes 7:5 structural zero", txdiag & 0x00E0E0E0u, 0);
+    expect("TXARB lanes 7:5 read zero (no oversize control frame)", txdiag & 0x00E0E0E0u, 0);
 
     // The byte-to-wide gPTP gearbox may take several clocks to assemble beat 1.
     // Expiring the watchdog in that inter-beat gap is correctly an abandoned-
@@ -919,7 +1092,7 @@ class GptpPlaneHarness {
            root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__src_tvalid_w,
            1);
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__to_cnt_r
-        = 1u << 16;
+        = 1u << 18;
     tick(dut);                         // held-valid refusal -> stall pulse
     tick(dut);                         // CSR sticky samples the pulse
     txdiag = axi_read(dut, 0x784);
@@ -934,7 +1107,7 @@ class GptpPlaneHarness {
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__sel_r = 1;
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__flush_r = 0;
     root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__to_cnt_r
-        = 1u << 16;
+        = 1u << 18;
     dut->eval();
     expect("abort preload selects an absent gPTP source",
            root->milan_datapath__DOT__g_gptp_plane__DOT__gptp_ctl_mux__DOT__src_tvalid_w,
@@ -996,6 +1169,7 @@ class GptpPlaneHarness {
            static_cast<int64_t>(static_cast<int32_t>(pdelay)) >= pd_expect - 32
            && static_cast<int64_t>(static_cast<int32_t>(pdelay)) <= pd_expect + 32, 1);
     expect("fabric asCapable reached the CSR", (axi_read(dut, 0x77C) >> 16) & 1, 1);
+    pd_bias = static_cast<int32_t>(pdelay) - pd_expect;
 
     // Drive a legal small negative symmetric-delay result. The donor keeps the
     // signed value for acceptance, but every parent public consumer is unsigned:
@@ -1475,7 +1649,7 @@ class GptpPlaneHarness {
     bool cut_capture = false;
     for (int n = 0; n < 200000 && !cut_capture; n++) {
       tick(dut);
-      cut_capture = dut->rootp->milan_datapath__DOT__asp_resp_capture_w;
+      cut_capture = dut->rootp->milan_datapath__DOT__u_stream_query__DOT__asp_resp_capture_w;
     }
     expect("in-flight fabric response reached first-count snapshot",
            cut_capture, 1);
@@ -1650,6 +1824,157 @@ class GptpPlaneHarness {
            THIS_CLOCK);
     expect("entry-0-only push body equals solicited path",
            same_from(head_push, path_new_head, 38), 1);
+  }
+
+  //! FPGA-gPTP #120: the magnitude of the -150 ns lower bound (the engine's
+  //! NPD_LO_C, the project's own bound; 802.1AS has none)
+  static constexpr int64_t kDelayLowerNs = 150;
+  //! FPGA-gPTP #109: the magnitude of the -800 ns floor under the engine's
+  //! signed stored and published word
+  static constexpr int64_t kDelayFloorNs = 800;
+  //! how near the engine's signed delay must be to the unfloored prediction
+  //! (it absorbs the harness's estimate of t4)
+  static constexpr int64_t kDelayNearNs = 32;
+  //! the engine's signed link delay word, before the public bank's clamp
+  static int64_t engine_delay(const Vmilan_datapath *dut) {
+    return static_cast<int32_t>(dut->rootp->milan_datapath__DOT__g_gptp_plane__DOT__u_gptp_shadow__DOT__u_engine__DOT__pub_pdelay_r);
+  }
+  //! Serve the peer until it has answered one more request and the plane has
+  //! read the answer; false when no request came.
+  bool answer_one_request(Vmilan_datapath *dut) {
+    const int before = pd_answers;
+    for (uint64_t n = 0; n < 10000000ull && pd_answers == before; n++) {
+      tick(dut);
+      if ((n & 255) == 0) service_pdelay(dut);
+    }
+    run(dut, 10000);
+    return pd_answers > before;
+  }
+  //! The engine's signed delay is the peer's prediction: exactly the floor
+  //! for a prediction below it, else within kDelayNearNs.
+  bool engine_stores_the_prediction(const Vmilan_datapath *dut) const {
+    const int64_t want = pd_expect + pd_bias;
+    const int64_t got = engine_delay(dut);
+    printf("the engine stores %lld ns, the prediction is %lld ns\n",
+           static_cast<long long>(got), static_cast<long long>(want));
+    if (want < -kDelayFloorNs) return got == -kDelayFloorNs;
+    return got >= want - kDelayNearNs && got <= want + kDelayNearNs;
+  }
+  //! FPGA-gPTP #109 and #120 at the product's public faces. The engine
+  //! keeps a negative computed delay signed (floored at -800 ns). From
+  //! -150 ns up it is a good exchange (Milan v1.2 4.2.6.2.7 requires -80 to
+  //! 0 ns to keep asCapable); below -150 ns it clears asCapable, and two
+  //! good exchanges in a row requalify the port. Every public consumer is
+  //! unsigned: each delay reads 0 in the CSR and byte-exact in
+  //! GET_AVB_INFO, kept or not. The peer presents each delay through the
+  //! real tap, MAC launch record and PHC, so the delay the plane computes
+  //! is predicted, not exact: the trials stay clear of the -150 ns boundary,
+  //! which gptp_plane grades to the nanosecond.
+  void prove_every_negative_delay_reads_zero_publicly(Vmilan_datapath *dut) {
+    uint16_t seq = 0x7140;
+    const int64_t target_before = pd_target;
+    for (const int64_t d : {int64_t{-3}, int64_t{-80}, int64_t{-81},
+                            int64_t{-263}, int64_t{-5000000}}) {
+      const bool kept = d >= -kDelayLowerNs;
+      const std::string tag = std::string(kept ? "[#109]" : "[#120]") +
+          " delay " + std::to_string(static_cast<long long>(d)) + " ns: ";
+      const auto check = [&](const char *what, uint64_t got, uint64_t exp) {
+        expect((tag + what).c_str(), got, exp);
+      };
+      //! `pd_expect` is the model's prediction, so the peer's residence is
+      //! biased by what the plane measures beside it
+      pd_target = d - pd_bias - (pd_expect - pd_target);
+      check("the exchange is answered", answer_one_request(dut), 1);
+      printf("%s", tag.c_str());
+      check("the engine's signed delay is the prediction, floored at -800 ns",
+            engine_stores_the_prediction(dut), 1);
+      check("harness precondition: the peer presents a negative delay",
+            pd_expect + pd_bias < 0, 1);
+      check("the public CSR reads 0", axi_read(dut, 0x6E4), 0);
+      check(kept ? "asCapable kept" : "asCapable clears",
+            (axi_read(dut, 0x77C) >> 16) & 1, kept ? 1 : 0);
+      aecp_scan = tx_frames.size();
+      const std::vector<uint8_t> avb =
+          aecp_xact(dut, 0x0027, seq++, {0x00, 0x09, 0x00, 0x00});
+      check("GET_AVB_INFO SUCCESS", aecp_status(avb), 0);
+      check("GET_AVB_INFO propagation delay reads 0",
+            avb.size() >= 54 ? be32(avb, 50) : ~0u, 0);
+      if (kept) continue;
+      //! The next trial, and the phases after this one, start capable: two
+      //! good exchanges in a row requalify the port. They present the delay
+      //! from before the trials, -40 ns, so the public word stays 0.
+      pd_target = target_before;
+      for (int k = 1; k <= 2; k++) {
+        const std::string ex = "ordinary exchange " + std::to_string(k) + ": ";
+        check((ex + "it is answered").c_str(), answer_one_request(dut), 1);
+        printf("%s%s", tag.c_str(), ex.c_str());
+        check((ex + "the engine's signed delay is the prediction").c_str(),
+              engine_stores_the_prediction(dut), 1);
+        check((ex + "the public CSR reads 0").c_str(), axi_read(dut, 0x6E4), 0);
+        check((ex + (k == 1 ? "asCapable still clear"
+                            : "it requalifies the port")).c_str(),
+              (axi_read(dut, 0x77C) >> 16) & 1, k == 1 ? 0 : 1);
+      }
+    }
+    pd_target = target_before;
+  }
+
+  //! FPGA-gPTP #126 at the product's public faces: the peer's clock steps back
+  //! by 10 ms between two responses, within a rate window of 16 ms. The engine
+  //! refuses the ratio and counts that exchange as one lost response, so the
+  //! last good delay and asCapable stand. An engine that takes the step for a
+  //! rate computes a delay below -150 ns here and clears asCapable.
+  void prove_a_neighbor_clock_step_keeps_ascapable(Vmilan_datapath *dut) {
+    const int64_t target_before = pd_target;
+    pd_target = 600;
+    expect("[#126] the exchange before the step is answered",
+           answer_one_request(dut), 1);
+    const uint32_t delay = axi_read(dut, 0x6E4);
+    expect("[#126] harness precondition: the public delay is not 0",
+           delay != 0, 1);
+    //! another delay, so that a held one and a fresh one read differently
+    pd_target = 700;
+    pd_ahead_ns -= 10000000;
+    expect("[#126] the exchange across the step is answered",
+           answer_one_request(dut), 1);
+    expect("[#126] a neighbor's clock step keeps asCapable",
+           fabric_ascapable(dut), 1);
+    expect("[#126] the last good delay stays public", axi_read(dut, 0x6E4),
+           delay);
+    pd_target = 500;
+    expect("[#126] the exchange after the step is answered",
+           answer_one_request(dut), 1);
+    expect("[#126] the exchange after the step is measured again",
+           engine_stores_the_prediction(dut), 1);
+    expect("[#126] asCapable stands after it", fabric_ascapable(dut), 1);
+    pd_target = target_before;
+  }
+
+  //! The engine measures the link in the neighbor's time, so it multiplies its
+  //! own turnaround by the neighborRateRatio (IEEE 802.1AS-2020 11.2.19.3.4).
+  //! This peer runs 300 ppm fast and answers after 1 ms of PHC time: with the
+  //! ratio unused the delay is 150 ns short, far over kDelayNearNs.
+  void prove_the_rate_ratio_corrects_the_delay(Vmilan_datapath *dut) {
+    const int64_t target_before = pd_target;
+    const uint64_t answer_before = pd_answer_cyc;
+    pd_target = 600;
+    pd_fast_from_ns = phc_ns(dut);
+    pd_fast_ppm = 300;
+    //! the rate window from this exchange to the next lies wholly in the new rate
+    expect("[rate ratio] the exchange that opens the window is answered",
+           answer_one_request(dut), 1);
+    pd_answer_cyc = 1000000 / 8;
+    expect("[rate ratio] the late answer of the fast peer arrives",
+           answer_one_request(dut), 1);
+    expect("[rate ratio] the delay is corrected by the neighborRateRatio",
+           engine_stores_the_prediction(dut), 1);
+    expect("[rate ratio] asCapable stands", fabric_ascapable(dut), 1);
+    //! back to the PHC's rate from where the peer's clock is now, without a step
+    pd_ahead_ns += static_cast<uint64_t>(
+        peer_gain(static_cast<int64_t>(phc_ns(dut) - pd_fast_from_ns)));
+    pd_fast_ppm = 0;
+    pd_answer_cyc = answer_before;
+    pd_target = target_before;
   }
 
   // ---- FPGA-gPTP #94: the engine's portEnabled is eff_link ---------------
@@ -2046,6 +2371,34 @@ class GptpPlaneHarness {
     run_peer(dut, 8000000);
   }
 
+  //! [CA] THE DUT'S OWN ANNOUNCE CARRIES ITS CONFIG'S clockAccuracy (#843).
+  //! After the peer's Announce expires the plane is grandmaster and every
+  //! Announce at the MAC boundary is its own. grandmasterClockQuality is
+  //! message offset 48, frame octets 62..65 behind the 14-octet Ethernet
+  //! header, and clockAccuracy is its second octet, frame octet 63 (IEEE
+  //! 802.1AS-2011 10.5.3.2.3, Table 10-7).
+  void prove_the_announce_carries_the_config_clock_accuracy() {
+    unsigned announces = 0;
+    unsigned wrong = 0;
+    uint32_t last_cq = 0;
+    for (const std::vector<uint8_t> &f : tx_frames) {
+      if (f.size() < 66 || f[12] != 0x88 || f[13] != 0xF7
+          || (f[14] & 0xF) != 0xB)
+        continue;
+      announces++;
+      last_cq = (static_cast<uint32_t>(f[62]) << 24)
+              | (static_cast<uint32_t>(f[63]) << 16)
+              | (static_cast<uint32_t>(f[64]) << 8) | f[65];
+      if (f[63] != kClockAccuracy) wrong++;
+    }
+    printf("[CA] %u DUT Announce frame(s); last clockQuality 0x%08X, "
+           "expected clockAccuracy 0x%02X\n", announces,
+           static_cast<unsigned>(last_cq), kClockAccuracy);
+    expect("[CA] the DUT announced as grandmaster", announces > 0 ? 1 : 0, 1);
+    expect("[CA] every DUT Announce carries the config's clockAccuracy",
+           wrong, 0);
+  }
+
   int report() {
     milan::tb::GptpTxFlags tx_flags;
     for (const auto& frame : tx_frames) tx_flags.observe(frame);
@@ -2063,8 +2416,10 @@ int GptpPlaneHarness::run() {
   const milan::tb::Model<Vmilan_datapath> model;
   Vmilan_datapath *const dut = model.get();
 
+  bind_trunk_wires(dut);
   bring_the_plane_out_of_reset(dut);
   prove_the_retired_publication_writes_are_inert(dut);
+  prove_the_trunk_ranks_the_higher_class_first();
   prove_the_gptp_merge_verdicts_reach_lane_four(dut);
   prove_the_boot_pdelay_req_reaches_the_mac(dut);
   answer_pdelay_until_ascapable_and_grade_the_delay(dut);
@@ -2084,13 +2439,19 @@ int GptpPlaneHarness::run() {
   prove_the_three_drop_counters_through_the_csr(dut);
   prove_the_board_latency_corrections_reach_both_stamps(dut);
   emit_every_gptp_tx_flag_type(dut);
+  prove_the_announce_carries_the_config_clock_accuracy();
   prove_the_served_head_is_the_received_head(dut);
   prove_an_entry_zero_change_is_a_path_change(dut);
+  prove_every_negative_delay_reads_zero_publicly(dut);
+  prove_a_neighbor_clock_step_keeps_ascapable(dut);
+  prove_the_rate_ratio_corrects_the_delay(dut);
   prove_ascapable_falls_at_a_link_loss(dut);
   prove_ascapable_falls_when_link_ctrl_withdraws_the_link(dut);
   prove_a_link_loss_inside_the_cease_ends_it(dut);
   prove_the_cease_countdown_exit_is_unchanged(dut);
   prove_ascapable_falls_when_the_guard_loses_the_receive_clock(dut);
+  prove_each_trunk_input_carries_its_source(dut);
+  prove_the_control_fifo_drop_reaches_lane_five(dut);
 
   return report();
 }

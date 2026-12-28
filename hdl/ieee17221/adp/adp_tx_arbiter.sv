@@ -1,78 +1,73 @@
-/*
- * SPDX-FileCopyrightText: 2026 Kebag Logic
- * SPDX-License-Identifier: CERN-OHL-W-2.0
- */
-//---------------------------------------------------------------------------//
-//  File        : adp_tx_arbiter.sv
-//  Project     : Milan ADP  (MAC TX integration)
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-//  Description : Two-input AXI4-Stream *packet* arbiter that merges the ADP
-//                advertiser's frames (`s_adp`) with the normal shaped datapath
-//                (`s_data`) into the single MAC TX stream (`m`). It grants at
-//                frame boundaries and locks the granted source until its `tlast`,
-//                so **a frame is never interrupted mid-packet** and ADP frames are
-//                only ever inserted in inter-frame gaps of the datapath.
+// adp_tx_arbiter: merges two AXI4-Stream frame streams, s_data and s_adp, into
+// one. Every merge of milan_datapath's MAC TX trunk is one of these.
 //
-//                Arbitration is round-robin (grant alternates between the two
-//                sources) so neither can be starved: the low-rate ADP stream is
-//                always served in a gap, and the datapath is never blocked by ADP
-//                for more than the ADP frame in flight.
+// It grants at a frame boundary and locks the granted source to its tlast, so
+// a frame is never interrupted. Strict priority (IEEE 802.1Q-2022 8.6.8.1):
+// when both present a first beat, the source HI_SRC_P names is granted, every
+// time. It waits for at most the frame in flight; the other source waits for
+// that frame and for whatever the higher one sends back to back.
 //
-//  Latency     : combinational grant (no start-of-frame bubble); fully
-//                back-pressure safe — `m.tready` is routed only to the granted
-//                source, the other source sees `tready = 0`.
+// Clock and reset: clk_i; rst_n, synchronous, active low.
+// Latency: the grant is combinational, with no bubble at the start of a frame.
+// Only the granted source sees m_tready; under DRAIN_ABORT_P a source whose
+// frame was closed here sees ready to its own tlast, and its beats are dropped.
 //
-//  Robustness  : the lock is supervised. A granted source that goes silent
-//                mid-frame (no beat for 2^TO_LOG2_P cycles with `tvalid` low)
-//                would otherwise hold the grant FOREVER and every source
-//                behind this mux — eight of these are cascaded into the one
-//                MAC TX trunk — is dead with it (the 07-29 silicon wedge
-//                class: all TX stops, RX perfect, no reset reaches the lock).
-//                On that timeout the arbiter closes the open frame itself
-//                (one injected zero-data `tlast` beat), releases the lock and
-//                pulses `abort_evt_o`. HONEST BOUND: the MAC recomputes a
-//                VALID CRC over the truncated bytes (with_preamble_crc=True),
-//                so the closed frame egresses as a well-formed L2 runt with a
-//                zeroed tail — one malformed-content frame per abort event
-//                (an AVTP listener sees a sequence step), traded against a
-//                permanently dead port. The same counter expiring with
-//                `tvalid` HIGH means the stall is downstream — nothing to
-//                release, so it only pulses `stall_evt_o`: the two pulses
-//                are the H1-vs-H2 verdict the wedge forensics lacked. A
-//                flush whose injected beat is itself refused for a further
-//                whole window reports `stall_evt_o` too — the block is
-//                below, and the abort verdict alone would misattribute it.
-//---------------------------------------------------------------------------//
+// THE LOCK IS SUPERVISED. A granted source silent mid-frame would hold every
+// source behind this mux for ever. After 2^TO_LOG2_P such clocks, the next
+// one pulses abort_evt_o and starts one injected zero-data tlast beat; the
+// lock is released when that beat is accepted. HONEST BOUND: in normal
+// transmit the MAC puts a valid CRC on the truncated frame, so one malformed
+// frame leaves per abort; under recovery the close can be discarded.
+// The same time with a beat presented and refused is a stall below this mux:
+// it pulses stall_evt_o and releases nothing.
+// Under recovery_i only the abort is timed.
+//
+// The two verdicts in full, and the margins: doc/adp_tx_arbiter.md.
 
 `default_nettype none
 
 module adp_tx_arbiter #(
     parameter int DATA_WIDTH = 64,
     parameter int KEEP_WIDTH = DATA_WIDTH/8,
+    parameter bit HI_SRC_P   = 0,          //! the source a contested frame boundary
+                                           //! grants: 0 = s_data, 1 = s_adp
+    parameter bit DRAIN_ABORT_P = 0,       //! upstream can resume an interrupted frame
     parameter int TO_LOG2_P  = 17          //! lock watchdog: 2^N cycles without
                                            //! an accepted beat (~2.6 ms at
-                                           //! 50 MHz — legal stalls are frame
-                                           //! time + the 512-cycle IFG gasket,
-                                           //! orders of magnitude below)
+                                           //! 50 MHz). A refused first beat
+                                           //! may legally wait for the higher
+                                           //! classes' bound, so each instance
+                                           //! states its margin to that bound
 )(
     input  wire                    clk_i,
     input  wire                    rst_n,
+    input  wire                    recovery_i, //! deliberate MAC backpressure: only an abandoned frame is timed
+    //! the lower source (the one HI_SRC_P does not name) may start a frame.
+    //! Read only at a frame boundary, so a frame in flight is never cut
+    //! (KL_mac_tx_gate at the MAC boundary, #1118); tie 1 where nothing gates
+    input  wire                    lo_open_i,
+    //! the lower source's frame closed at the output this clock: its last
+    //! beat, or the watchdog's injected close, was accepted
+    output wire                    lo_last_o,
 
-    // ---- slave 0: normal datapath (shaper -> MAC) ----
+    // ---- input 0 (ranks first when HI_SRC_P = 0) ----
     input  wire [DATA_WIDTH-1:0]   s_data_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_data_tkeep,
     input  wire                    s_data_tvalid,
     input  wire                    s_data_tlast,
     output wire                    s_data_tready,
 
-    // ---- slave 1: ADP advertiser ----
+    // ---- input 1 (ranks first when HI_SRC_P = 1) ----
     input  wire [DATA_WIDTH-1:0]   s_adp_tdata,
     input  wire [KEEP_WIDTH-1:0]   s_adp_tkeep,
     input  wire                    s_adp_tvalid,
     input  wire                    s_adp_tlast,
     output wire                    s_adp_tready,
 
-    // ---- master: to MAC TX ----
+    // ---- output: towards the MAC ----
     output wire [DATA_WIDTH-1:0]   m_tdata,
     output wire [KEEP_WIDTH-1:0]   m_tkeep,
     output wire                    m_tvalid,
@@ -94,21 +89,25 @@ module adp_tx_arbiter #(
   // sel: 0 = datapath, 1 = adp
   logic locked_r;       //! a source is granted and being forwarded until tlast
   logic sel_r;          //! the granted source while locked
-  logic last_grant_r;   //! last source granted (for round-robin fairness)
   logic flush_r;        //! closing an abandoned frame with an injected tlast
   logic [TO_LOG2_P:0] to_cnt_r;  //! cycles the held lock has made no progress
 
   // Combinational grant: while locked keep sel_r; else pick a valid source,
-  // preferring the one that was NOT granted last (round-robin).
+  // HI_SRC_P's when both are valid (strict priority). A closed lo_open_i
+  // hides the lower source's first beat; a locked frame never reads it.
+  logic [1:0] drain_r;
+  wire lo_held_w  = !locked_r && !lo_open_i;
+  wire data_valid = s_data_tvalid && !drain_r[0] && !(lo_held_w && HI_SRC_P);
+  wire adp_valid  = s_adp_tvalid && !drain_r[1] && !(lo_held_w && !HI_SRC_P);
   logic gsel;           //! source selected this cycle
   logic active;         //! a source is selected (locked or a fresh grant)
   always_comb begin
     gsel   = sel_r;
     active = locked_r;
     if (!locked_r) begin
-      active = s_data_tvalid | s_adp_tvalid;
-      if (s_data_tvalid && s_adp_tvalid) gsel = ~last_grant_r; // both -> alternate
-      else if (s_adp_tvalid)             gsel = 1'b1;
+      active = data_valid | adp_valid;
+      if (data_valid && adp_valid) gsel = HI_SRC_P;  // both -> the higher
+      else if (adp_valid)             gsel = 1'b1;
       else                               gsel = 1'b0;
     end
   end
@@ -117,15 +116,16 @@ module adp_tx_arbiter #(
   // owns the bus: tvalid/tlast forced, keep forced full (the frame is already
   // lost to FCS — the beat exists only to close it), and neither source may
   // slip a beat in underneath.
-  assign m_tvalid      = (active & (gsel ? s_adp_tvalid : s_data_tvalid)) | flush_r;
+  assign m_tvalid      = (active & (gsel ? adp_valid : data_valid)) | flush_r;
   assign m_tdata       = flush_r ? '0 : (gsel ? s_adp_tdata : s_data_tdata);
   assign m_tkeep       = flush_r ? {KEEP_WIDTH{1'b1}}
                                  : (gsel ? s_adp_tkeep : s_data_tkeep);
   assign m_tlast       = (gsel ? s_adp_tlast : s_data_tlast) | flush_r;
-  assign s_data_tready = active & ~gsel & m_tready & ~flush_r;
-  assign s_adp_tready  = active &  gsel & m_tready & ~flush_r;
+  assign s_data_tready = drain_r[0] | (active & ~gsel & m_tready & ~flush_r);
+  assign s_adp_tready  = drain_r[1] | (active &  gsel & m_tready & ~flush_r);
 
   assign diag_locked_o = locked_r;
+  assign lo_last_o     = m_tvalid & m_tready & m_tlast & (gsel != HI_SRC_P);
 
   wire beat_accepted = m_tvalid & m_tready;
   wire src_tvalid_w  = gsel ? s_adp_tvalid : s_data_tvalid;  //! the held source
@@ -133,12 +133,17 @@ module adp_tx_arbiter #(
 
   always_ff @(posedge clk_i) begin : lock_fsm
     if (!rst_n) begin
-      locked_r <= 1'b0; sel_r <= 1'b0; last_grant_r <= 1'b0;
-      flush_r  <= 1'b0; to_cnt_r <= '0;
+      locked_r <= 1'b0; sel_r <= 1'b0;
+      flush_r  <= 1'b0; to_cnt_r <= '0; drain_r <= '0;
       abort_evt_o <= 1'b0; stall_evt_o <= 1'b0;
     end else begin
       abort_evt_o <= 1'b0;
       stall_evt_o <= 1'b0;
+
+      // A watchdog close terminates the downstream packet. Only the producer's
+      // accepted last beat ends its local drain. The other input remains usable.
+      if (s_data_tvalid && s_data_tready && s_data_tlast) drain_r[0] <= 1'b0;
+      if (s_adp_tvalid && s_adp_tready && s_adp_tlast) drain_r[1] <= 1'b0;
 
       // lock on the first ACCEPTED beat. Lock-at-presentation was tried
       // (2026-07-29, to pin the AXIS no-mutation-under-stall rule) and
@@ -147,13 +152,14 @@ module adp_tx_arbiter #(
       // (convoy through the cascade), de-prioritizing the ACMP walker's
       // responses enough that its single-FSM front-end ate every other
       // inbound command (milan_dp nxn E3-unbind + TRAP-1, desk bisect).
-      // Accept-locking decides the grant at stall END - round-robin over
-      // whoever is present - the service order silicon has run for weeks.
+      // Accept-locking decides the grant at stall END: strict priority over
+      // whoever is present on the accepting cycle, so a higher source that
+      // arrives during the stall takes that boundary (#1106).
       // KNOWN BOUNDED DEVIATION: gsel may re-evaluate while a presented
       // beat is stalled, mutating m_tdata/m_tlast under m_tvalid &&
       // !m_tready. Every in-tree consumer (gasket, this cascade, stream
       // CDC) latches only on the accepted cycle; the clean fix is a skid
-      // register (~74 FF x 8 muxes), parked at 99.9% device occupancy.
+      // register (~74 FF x 4 muxes), parked at 99.9% device occupancy.
       if (!locked_r && beat_accepted && !flush_r) begin
         locked_r <= 1'b1; sel_r <= gsel;
       end
@@ -161,14 +167,11 @@ module adp_tx_arbiter #(
       if (flush_r) begin
         // the injected close beat is on the bus; it leaves with m_tready
         if (m_tready) begin
-          flush_r <= 1'b0; locked_r <= 1'b0; last_grant_r <= sel_r;
+          flush_r <= 1'b0; locked_r <= 1'b0;
         end
       end
       // normal release at end-of-frame (wins a same-cycle single-beat frame)
-      else if (active && beat_accepted && m_tlast) begin
-        locked_r     <= 1'b0;
-        last_grant_r <= gsel;
-      end
+      else if (active && beat_accepted && m_tlast) locked_r <= 1'b0;
 
       // No-progress watchdog. It arms in TWO shapes: (a) a HELD LOCK making
       // no progress, and (b) a PRESENTED beat refused downstream before any
@@ -179,13 +182,19 @@ module adp_tx_arbiter #(
       // everything else = the refusal is below this mux (report only -
       // releasing cannot help). The counter counts THROUGH a flush: an
       // injected beat itself refused for a further whole window is a
-      // downstream stall and must say so (Opus verify D4).
-      if ((!locked_r && !m_tvalid) || beat_accepted) to_cnt_r <= '0;
+      // downstream stall and must say so. Under recovery_i the refusal is
+      // deliberate, so only the abort's shape is timed: a source silent in
+      // its own locked frame is closed even then (its close beat lands in a
+      // MAC that is in reset, or in the boundary's discard), and a refusal,
+      // the injected beat's included, is never reported as a stall.
+      if ((!locked_r && !m_tvalid) || beat_accepted ||
+          (recovery_i && !(locked_r && !flush_r && !src_tvalid_w))) to_cnt_r <= '0;
       else if (to_expired_w) begin
         to_cnt_r <= '0;
         if (locked_r && !flush_r && !src_tvalid_w) begin
           abort_evt_o <= 1'b1;
           flush_r     <= 1'b1;
+          drain_r[sel_r] <= DRAIN_ABORT_P;
         end
         else stall_evt_o <= 1'b1;
       end

@@ -13,6 +13,8 @@ static struct adp_mbx_if *instance(void *ctx, unsigned interface)
 	return interface < MBX_N_IF ? &m->ifs[interface] : NULL;
 }
 
+_Static_assert(ADP_FRAME_BYTES >= MBX_TX_LEAST_BYTES, "the mailbox sends an ADPDU");
+
 static bool port_send(void *ctx, unsigned interface, const uint8_t *frame, size_t len)
 {
 	(void)ctx;
@@ -47,10 +49,20 @@ static bool port_link_up(void *ctx, unsigned interface)
 	return mbx_link_up(interface);
 }
 
+// THE DRAW's clock (adp_mbx.h): outside the platform's ledgered struct.
+static adp_mbx_clock_fn clock_fn;
+static void *clock_ctx;
+
+void adp_mbx_set_clock(adp_mbx_clock_fn clock, void *ctx)
+{
+	clock_fn = clock;
+	clock_ctx = ctx;
+}
+
 static uint32_t port_seed(void *ctx)
 {
 	(void)ctx;
-	return mbx_now_ms();
+	return clock_fn != NULL ? clock_fn(clock_ctx) : mbx_now_ms();
 }
 
 bool adp_mbx_init(struct adp_mbx *m, const struct adp_entity *entity, unsigned first_slot,

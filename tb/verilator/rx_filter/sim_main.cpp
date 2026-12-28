@@ -286,7 +286,7 @@ void RxMacFilterHarness::restore_legacy_miss_policy_when_disarmed() {
 //
 //  The three ARP shapes below are the desk half of that diagnosis: the
 //  filter CANNOT be the cause, because a broadcast ARP REQUEST is
-//  admitted on `dmac_bcast` (rx_mac_filter.sv:117) before the station
+//  admitted on `dmac_bcast` (rx_mac_filter, addr_pass) before the station
 //  compare is even consulted - so it passes whatever the station MAC
 //  holds. The negative control then proves the kl_open ordering is
 //  genuinely load-bearing for the UNICAST leg, and, decisively, that even
@@ -317,7 +317,7 @@ void RxMacFilterHarness::keep_arp_reachable_under_the_shipping_shield() {
 
     // ---- NEGATIVE CONTROL: filter armed BEFORE the station MAC ----
     // If kl_open ever armed TCAM_CTRL[1] while MAC_ADDR_LO/HI still held
-    // their reset value (milan_csr.sv:1088 mac_alo/mac_ahi <= 0), every
+    // their reset value (milan_csr.sv: mac_alo and mac_ahi reset to 0), every
     // unicast to us would be blackholed. That is the failure mode this
     // ordering exists to prevent - and it is NOT the reported symptom,
     // because the broadcast leg below still passes.

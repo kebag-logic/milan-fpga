@@ -107,7 +107,7 @@ cites and what the mutant table below aims at.
 
 1. **Mutants, each with ONE named killer.** `mutate.py` plants one defect in a
    copy of the shipping backend, the shipping writer or this suite's parent
-   glue -- 39 of them, every one the page names -- and `run_cases.py` requires
+   glue -- 40 of them, every one the page names -- and `run_cases.py` requires
    the SINGLE check the page names for it to go red. A mutant killed only by
    some other check fails the suite the same way a surviving mutant does: it
    was aimed at the wrong place. Seams are matched exactly and must hit once,
@@ -193,7 +193,7 @@ and not a durable claim.
 | `cosim_oracle.py` | what a container SHOULD hold, framed independently |
 | `cosim_checks.py` | every named check, built over that oracle |
 | `cosim_case_map.py` | which checks each case is graded by, and where it runs |
-| `mutate.py` | the 39 named mutants and their exact seams |
+| `mutate.py` | the 40 named mutants and their exact seams |
 | `cosim_top.sv` | the RTL wrapper: donor, backend and the transcribed parent glue |
 | `cosim_cases.cpp` | the case scripts, stimulus only |
 | `cosim_bridge.{h,cpp}` | the Verilated model, the clock and the CSR forwarding |

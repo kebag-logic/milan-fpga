@@ -46,7 +46,7 @@ unsigned aecp_value_restore(struct aecp *a, struct aecp_value v, const uint8_t *
 		a->configuration = (uint16_t)wire_be16(p);
 	} else if (v.kind == AECP_CHANGE_LATENCY) {
 		if ((p[0] & 0x80u) != 0u) return AECP_BAD_ARGUMENTS;
-		a->cfg.latency[v.index] = (uint32_t)wire_be32(p);
+		a->cfg.latency[v.index] = aecp_get32(p);
 	} else if (v.kind != AECP_CHANGE_NAME) {
 		status = aecp_scalar_validate(a, d, v.kind, p);
 	}
@@ -63,7 +63,7 @@ bool aecp_value_latch(struct aecp *a, struct aecp_value v, uint8_t *p, size_t by
 	unsigned offset, width, bit;
 	if (!field(a, v, &d, &offset, &width, &bit) || bytes != width ||
 	    (bit != 0u && !aecp_overridden(a, d, bit))) return false;
-	if (v.kind == AECP_CHANGE_LATENCY) wire_put_be(p, a->cfg.latency[v.index], 4);
+	if (v.kind == AECP_CHANGE_LATENCY) aecp_put32(p, a->cfg.latency[v.index]);
 	else memcpy(p, d->value + offset, width);
 	return true;
 }

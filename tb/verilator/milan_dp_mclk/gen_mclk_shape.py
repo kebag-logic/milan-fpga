@@ -6,18 +6,18 @@
 The shipping AX7101 TDM8 image carries one AAF listener, so the switch rows
 of docs/design/MEDIA_CLOCK_FOLLOWING.md's test plan - AAF input 0 to input 1,
 the two talkers at opposite `mr` levels - cannot be driven on it. This writes
-the shipping config with a second listener, through the same document edit
-tb/verilator/milan_dp_render's two-stream leg makes (its
-`multi_stream_document()`, imported rather than restated), and a second
-talker. The talker keeps the shape inside the datapath's supported matrix:
-N_STREAMS counts both directions, and the CRF Media Clock Output's context is
-the one after the AAF talkers only when the entity declares N_STREAMS of them
-(milan_datapath's ACMP_SRC_C rule), which is where the leg reads the CRF
-output's MEDIA_RESET counter. The Makefile runs the real builder on it. The builder's class order then lists INTERNAL 0,
-CRF 1, AAF input 0 at 2 and AAF input 1 at 3 (#629 D1), and `--check-header`
-asserts that on the generated shape header before anything is elaborated: a
-shape whose sources moved would let the leg poke the wrong index and still
-run.
+the shipping config with a second listener and a second talker, through the
+same document edit tb/verilator/milan_dp_render's two-stream leg makes (its
+`multi_stream_document()`, imported rather than restated). The talker keeps the
+shape inside the datapath's supported matrix: N_STREAMS counts both directions,
+and the CRF Media Clock Output's context is the one after the AAF talkers only
+when the entity declares N_STREAMS of them (milan_datapath's
+gen_guard_aaf_source_rows), which is where the leg reads the CRF output's
+MEDIA_RESET counter. The Makefile runs the real builder on it. The builder's
+class order then lists INTERNAL 0, CRF 1, AAF input 0 at 2 and AAF input 1 at 3
+(#629 D1), and `--check-header` asserts that on the generated shape header
+before anything is elaborated: a shape whose sources moved would let the leg
+poke the wrong index and still run.
 
 Build-time artifact, like ltn_rom.hex: never tracked, regenerated per make.
 """
@@ -50,12 +50,6 @@ WANT_SI = "'{16'hFFFF, 16'd2, 16'd0, 16'd1}"
 def write_config() -> None:
     """Write the two-stream config and assert it declares two of each."""
     doc = multi.multi_stream_document()
-    talkers = doc["streams"]["talkers"]
-    if len(talkers) != 1:
-        raise SystemExit("the shipping TDM8 config no longer declares exactly "
-                         "one talker; this generator's premise is gone")
-    talkers.append({"name": "Stream Out 1", "channels": 8,
-                    "map_mode": "dynamic"})
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     with OUT_YAML.open("w") as fh:
         yaml.safe_dump(doc, fh, sort_keys=False)

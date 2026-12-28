@@ -85,9 +85,6 @@ def pp_sources(prefix: str = "protocol-processor/hdl") -> list[str]:
 #: because the file was already on the list for an unrelated comment. Any
 #: literal not named here fails, in every file.
 PROSE_OK = {
-    "hdl/milan/KL_pp_shadow.sv": (
-        {"protocol-processor/hdl/aecp/KL_aecp_engine.sv"},
-        "an RTL comment citing the submodule module it wraps"),
     "sw/builder/test_builder.py": (
         {"protocol-processor/hdl/adp/KL_adp_engine.sv",
          "protocol-processor/hdl/adp/pp_adp_pkg.sv"},

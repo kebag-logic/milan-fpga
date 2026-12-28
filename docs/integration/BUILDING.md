@@ -91,14 +91,16 @@ cd sw/litex
 
 | Invocation | Effect |
 |---|---|
+| `python3 platform_image.py build ../../configs/endstation_ax7101_1x1_tdm8.yaml` | first, for a split config: link the control firmware's platform image and put it, with a record of what it was made of, where the launch reads it (`sw/builder/out/<config>/ctrl_app.elf`). It runs no Vivado. The complete setup, with the compiler, the packages and the two firmware submodules, is [QUICKSTART section 6](../../QUICKSTART.md#6-track-3--build-a-bitstream-vivado). Run it again after each commit or config edit; firmware edits that are not committed are not seen |
 | `./build.sh ax7101` | one build of the AX7101 ship shape |
 | `./build.sh arty` | one build of the Arty A7-100 recipe (a retired DUT, section 2) |
 | `./build.sh ax7101 arty` | two recipes in parallel (90 s stagger); the bench has one DUT |
-| `./build.sh ax7101 --sweep` | 3 builds: the config x the place-directive sweep |
+| `./build.sh ax7101 --sweep` | 3 builds: the config x the place-directive sweep. Do not build the platform image while they start: a later job would read the new one |
 | `TAG=fold2 ./build.sh arty` | output dir `work/build_arty_fold2` (default TAG = mmddHHMM) |
-| `./build.sh arty -- --sys-clk-freq 90e6` | append/override milan_soc.py arguments |
-| `./build.sh ... --dry-run` | print the exact launch commands, start no build. It still RUNS the builder for the bound config (section 2), so `sw/builder/out/<shape>/` is rewritten; a regeneration that would move a tracked generated file is put back and refused, and one that cannot copy a protected file aside or put it back refuses rather than run or claim it did. Only the entity-definition refusal (section 2.1) is previewed rather than enforced |
+| `./build.sh arty -- --sys-clk-freq 90e6` | append/override milan_soc.py arguments. Not the clock of a split config: its image is linked for the config's own |
+| `./build.sh ... --dry-run` | print the exact launch commands, start no build. It still RUNS the builder for the bound config (section 2), so `sw/builder/out/<shape>/` is rewritten; a regeneration that would move a tracked generated file is put back and refused, and one that cannot copy a protected file aside or put it back refuses rather than run or claim it did. Only the entity-definition and platform-image refusals (section 2.1) are previewed rather than enforced |
 | `BUILD_CFG=configs/endstation_ax7101_8x8.yaml ./build.sh ax7101` | the named recipe's flow flags on another config under `configs/`, for one call (`sweep.sh`'s `SWEEP_CFG`) |
+| `BUILD_PLACEMENT=all-fabric ./build.sh ax7101` | the bound config at another control placement, for one call: the builder's `--placement` recipe, every other key the config's (#665 S13). The AX7101 configs ship the split, whose launch reads the platform image its argv names, and is refused before it starts without it (#1178); this is the all-fabric release image's one launch |
 | `INSTALLED_BUILD=<current> ./build.sh flash <config>[:<target-builddir>]` | prove the current QSPI bitstream, then flash the target set in its owner-safe order — see section 4 |
 
 Outputs land in `~/litex-milan/work/build_<config>[_<directive>]_<TAG>/`
@@ -176,10 +178,12 @@ ends the run with a non-zero status and no job started, in a launch and in a
 | **the regeneration failed** | `design_argv` runs the builder in the same shell and reads the argv back out of `sw/builder/out/<shape>/soc_params.json`. `bash` drops `set -e` inside the command substitution it is called from, so until #402 round 2 a failed builder run left the PREVIOUS argv on the launch line under a provenance line that said it had been regenerated | read the builder's own error above the refusal; it is the config or the tree, not the launcher |
 | **the regeneration moved a tracked generated file** | a builder run also writes this config's own include directory (`configs/generated/endstation_arty_current/gen/adp_shape_defaults.svh` for the Arty recipe), and for a config carrying `srp.rtl_table` the tree-wide `hdl/common/csr/gen/lwsrp_csr_defaults.svh` that EVERY recipe's gateware compiles. `build.sh` puts back whatever its own run moved, proves each put-back against the copy it came from, and refuses, so a preview cannot change the next bitstream of another recipe. A refused run also takes back an include directory that run created | run `python3 sw/builder/endstation_builder.py <config>` yourself and commit the result, the way `--write-rtl` already works for the entity definition. If a put-back itself failed, the refusal names each file that is still the run's output and the copy of your bytes it kept rather than deleted: copy each one back, then remove that directory |
 | **the artefact is not that config's** | the artefact names its source config, and a launch reads the design argv only from an artefact that names the config being built and carries an argv | as above |
+| **the platform image is not this launch's** ([`sw/litex/platform_image.py`](../../sw/litex/platform_image.py)` check`) | a split config's launch reads its control firmware from the image its argv names. Without one, `milan_soc.py` stopped in the background log under a `LAUNCHED` line (#1178); with another config's, the board gets another board's identity. So the record beside the image must name this config, its content, the placement and this commit, and hold the image's sha256. An image given by hand (`-- --ctrl-firmware <file>`, written in full) is only checked to be an RV32 ELF file. `sweep.sh` asks the same before it removes the last sweep's results. A dry run previews this one | the command it prints: `platform_image.py build <config>` |
+| **a detached job could not start** | the launch log, the work directory and Vivado's `~/Xilinx2/2026.1/Vivado/settings64.sh` are looked for before the first job starts, because a failure behind `LAUNCHED` is seen by nobody (#1178). Not asked in a dry run | link the Vivado install there; make `~/litex-milan/work` writable |
 
 ### `ax7101`  -  Alinx AX7101, the perf/ship platform
 
-xc7a100t**fgg484-2**, 1 GbE (RTL8211E strapped GMII), 512 MB DDR3
+xc7a100t**fgg484-2**, 1 GbE (RTL8211E strapped GMII; the 100 Mb/s MII mode of #1032 is deferred to #1058 and built only with `--experimental-mii-live-switch`), 512 MB DDR3
 (MT41J256M16), 16 MB N25Q128 QSPI. This is the shipping 1x1 TDM8 profile:
 one RV32I VexiiRiscv hart at 50 MHz in machine mode, no MMU, no operating
 system, no L1/L2 or LiteX SDRAM cache. The CPU and 64-bit Milan
@@ -299,6 +303,28 @@ mismatched generated-entity directory fails the gate.
 change the build** — the two must be changed together, and the cable is the
 side that decides.
 
+### `ax7a200t`  -  the AX7101 board fitted with an XC7A200T (#911)
+
+It builds the `ax7101` shipping config for xc7a200t**fbg484-2**.
+
+FBG484 and FGG484 share the footprint, pins and constraints.
+
+`cfg_ax7a200t` is `cfg_ax7101` plus `--fpga-part xc7a200t-fbg484-2`.
+
+The shape gate allows that flag on this recipe alone.
+
+`BUILD_DIES` in `scripts/check_sweep_shape.py` says so.
+
+The part reaches the platform, PLL and timing grade.
+
+`BOARD_PARTS` in `sw/litex/platforms/ax7101_timing.py` lists the dies.
+
+[QSPI_FLASHBOOT.md](QSPI_FLASHBOOT.md#the-xc7a200t-variant) holds its flash layout.
+
+The
+[deployment guide](../guides/BOARD_DEPLOYMENT.md#flash-an-image-set-over-jtag)
+holds its flash commands.
+
 ### `arty`  -  Digilent Arty A7-100, the retired bring-up recipe
 
 xc7a100t**csg324-1** (SAME die, SLOWER speedgrade  -  expect tighter WNS at
@@ -335,6 +361,11 @@ elaborates and drives the complete five-signal header.
 3. The pairing contract for its board (flashboot, prunes, clocks) is the
    config's; keep the function comment to the flow choices and what
    measured them.
+4. A die variant (`ax7a200t`) reuses its board's config:
+   - bind that YAML in `recipe_config`;
+   - derive `cfg_<name>()` from the board's recipe plus `--fpga-part`;
+   - add the part to `BOARD_PARTS`, and the recipe to `BUILD_DIES`;
+   - give `board_facts` its programmer part.
 
 ## 3. The launch discipline (why the script is not just a for-loop)
 
@@ -442,9 +473,28 @@ select the cable by serial and the console by `/dev/serial/by-id/` path:
 The Arty is a retired DUT: its recipe elaborates under gate 23g (section 2)
 and the board is not powered, loaded or flashed.
 
-Every profile keeps the bitstream at QSPI offset 0 in a dedicated 4 MiB slot.
-The bare-metal manifest carries only raw `aem_desc.bin` at 4 MiB in a 64 KiB
-slot; firmware itself is linked into ROM. (Historical, retired #259: the
+Every profile keeps the bitstream at QSPI offset 0.
+
+Its slot size is the die's.
+
+The bare-metal manifest carries only raw `aem_desc.bin`.
+
+Its 64 KiB slot starts where the bitstream slot ends:
+
+| Board | Bitstream slot | `aem_desc.bin` at |
+|---|---|---|
+| AX7101 (XC7A100T) | 4 MiB | `0x400000` |
+| `ax7a200t` (XC7A200T) | 10 MiB | `0xA00000` |
+
+`FLASHBOOT_BITSTREAM_SLOT` in `sw/litex/milan_soc.py` holds the slot sizes.
+
+`layout_for()` in `sw/litex/flash_map.py` derives each die's layout.
+
+[QSPI_FLASHBOOT.md](QSPI_FLASHBOOT.md#the-xc7a200t-variant) draws both maps.
+
+Firmware itself is linked into ROM.
+
+(Historical, retired #259: the
 multi-image manifest carried a second-stage boot chain.) Always read the build's
 `flashboot_layout.json`; details are in
 [QSPI_FLASHBOOT.md](QSPI_FLASHBOOT.md). Flash with
@@ -540,9 +590,9 @@ are not required. Bench roles as of 2026-09-06:
 | Host | Role |
 |---|---|
 | build box | Vivado, the repositories, the AX7101 JTAG cable and its serial console |
-| `pw1` | ATDECC controller (la_avdecc) and audio endpoint host on the AVB LAN |
-| Ubuntu server | the two ProfiShark taps, which are the wire capture points |
-| `pw0` | retired; it holds no bench role |
+| controller bench host | ATDECC controller (la_avdecc) and audio endpoint host on the AVB LAN |
+| Ubuntu server | the two inline capture taps, which are the wire capture points |
+| a second bench host | retired; it holds no bench role |
 
 ## 5. Gates before a build is "good"
 

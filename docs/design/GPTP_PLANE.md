@@ -3,7 +3,8 @@
 
 # Fabric gPTP plane
 
-Fabric gPTP owns product time synchronization.
+Fabric gPTP owns product time synchronization until F6.
+The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines that transition.
 
 This page defines parent integration.
 
@@ -29,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -87,9 +88,38 @@ Reset is synchronous and active-low.
 - Identity is position, not a tag lookup.
 - Generation and frame tags cross-check that position.
 
+### A torn frame
+
+- A barrier can come while a frame leaves `KL_gptp_shadow`.
+- The fence then discards the rest of that frame.
+- `gptp_ctl_mux`, the arbiter behind it, waits for the last beat.
+- `adp_tx_mux`, the next arbiter, waits with it. Class A waits too.
+- The watchdog of `gptp_ctl_mux` counts cycles without an accepted beat.
+- It reaches its limit after 2^18 `axis_clk` cycles.
+- That is 5.24 ms at 50 MHz.
+- One more silent cycle, and it acts.
+- An accepted beat in that cycle starts it again.
+- During a MAC reset it counts only for torn frames.
+- Then the watchdog sets a sticky bit in `TXARB_DIAG`.
+- It is the abort bit of lane 4, no count.
+- The watchdog also offers a last beat of its own.
+- Both arbiters are free when that beat is taken.
+- A MAC that is not ready can delay this further.
+- `gptp_ctl_mux` does not drain. The next whole gPTP frame is kept.
+- [FPGA design](../fpga/FPGA_DESIGN.md) 1.2 gives the cost of each reset.
+- Retiring the torn frame in the plane is #1152.
+
 ### PHC and publication
 
 - Engine rate writes become the PHC adjustment level.
+- Taking the grandmaster role always writes rate 0 (FPGA-gPTP #107).
+- So a mastership runs on this oscillator.
+- That is the LocalClock (802.1AS-2020 10.1.2.1).
+- The time base keeps its phase.
+- Its frequency steps by the departed grandmaster's rate.
+- scaledLastGmFreqChange is the negated slave estimate.
+- It is 0 without a slave rate since reset.
+- It is 0 without one since the last mastership.
 - Engine phase writes remain single-cycle pulses.
 - `pub_commit_o` exposes one complete state generation.
 - `pub_disc_o` exposes pre-commit health discontinuities.
@@ -120,6 +150,79 @@ Reset is synchronous and active-low.
 - asCapable then takes two exchanges, as after any loss.
 - The 5-minute countdown remains the cease's other exit.
 - `make -C tb/verilator/milan_dp gptp` grades each term and both exits.
+
+### Link delay verdict
+
+Values are the pinned engine's, FPGA-gPTP #109 and #120.
+
+| Computed delay | asCapable | Used in the Sync path | Public word |
+|---|---|---|---|
+| Above 800 ns | Cleared | The exchange is bad | The measured delay |
+| 0 to 800 ns | Kept | The delay | The delay |
+| -150 to -1 ns | Kept | The delay, signed | 0 |
+| Below -150 ns | Cleared | The exchange is bad | 0 |
+
+802.1AS clears asCapable above the threshold.
+
+See 802.1AS-2011 11.2.2 b) and Figure 11-8.
+
+Milan `4.2.6.2.7` requires -80 to 0 ns to keep it.
+
+Below -150 ns the exchange is bad (FPGA-gPTP #120).
+
+That bound is the project's own; 802.1AS has none.
+
+That leaves 70 ns of margin.
+
+Two good exchanges in a row then requalify the port.
+
+A jump in t3 spoils the next exchange's rate window.
+
+That exchange can then be bad too.
+
+The Sync path uses a good delay signed.
+
+So two over-stated latency constants cancel in the offset.
+
+The engine floors its signed word at -800 ns.
+
+`KL_gptp_shadow` clamps the public word, and nothing else does.
+
+So the published and used delays differ by design.
+
+`gptp_plane`'s phase 6 grades asCapable and the used delay.
+
+It also grades the -800 ns floor.
+
+It reads the engine's signed word, to the nanosecond.
+
+`gptp_shadow` phase 22 and the `milan_dp` legs grade the public word.
+
+### Neighbor clock steps
+
+Two answered exchanges give the neighborRateRatio.
+
+Beyond 488 ppm it counts as a step (FPGA-gPTP #126).
+
+The limit applies to the measured rate.
+
+Two clocks under trim can pass it without a step.
+
+That exchange counts as a lost response.
+
+The last good ratio and delay stay, and asCapable stands.
+
+A lasting wrong ratio clears asCapable at the fifth exchange.
+
+A clock that slews faster than that loses it too.
+
+The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
+
+The donor's engine suite grades this.
+
+`milan_dp`'s `gptp` leg steps the peer's clock once.
+
+The public delay and asCapable must stand.
 
 ### Peer delay during PHC steps
 
@@ -159,6 +262,12 @@ The fifth unanswered request after it clears asCapable.
 An unanswered crossing request earns no liveness credit.
 
 The fourth unanswered request after it clears asCapable.
+
+An answer right after a step is a good exchange.
+
+The fifth unanswered request after it clears asCapable.
+
+A rate window kept across the step loses that answer.
 
 ```sh
 make -C tb/verilator/gptp_plane phc-step
@@ -202,7 +311,7 @@ The egress time is reconstructed, not captured:
 
 ```text
 t1 = PHC at the accepted record
-     - (TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P) x ETH_TICK_NS_P
+     - (TXTS_DELTA_EXP_P + OBS_LAT_E_CYC_P + ETH_CYC_PER_OCTET_P - 1) x ETH_TICK_NS_P
      - CDC_LAT_D_CYC_P x DP_TICK_NS_P
      - DP_TICK_NS_P / 2
 ```
@@ -270,6 +379,176 @@ That oracle is independent of the design under test.
 A launch that cannot be reconstructed is an explicit loss.
 
 `GPTP_DROPE[31:16]` counts those, and no substitute time is published.
+
+### The 100 Mb/s MII shape
+
+The MII PHY stage sends each octet as two nibbles.
+
+The low nibble goes first.
+IEEE 802.3 22.2.3 fixes that order.
+
+So `phy.sink` holds each octet for two 40 ns clocks.
+`ready` rises on the second.
+
+The observer counts an octet where `valid` and `ready` coincide (#829).
+
+On GMII `ready` is a flop.
+It is 1 from the first clock after reset.
+
+The observer's own reset covers that reset.
+So no octet is held on GMII.
+
+The reference plane is a registered launch edge.
+That edge launches frame octet 0's low nibble.
+
+The observer counts that octet one clock later.
+That edge registers its high nibble.
+
+The correction owes that clock, and only on this shape.
+
+| Term | GMII, 1 Gb/s | MII, 100 Mb/s |
+|---|---|---|
+| `ETH_TICK_NS_P` | 8 ns | 40 ns |
+| `ETH_CYC_PER_OCTET_P` | 1 | 2 |
+| `TXTS_DELTA_EXP_P`, 45 octets in clocks | 45 | 90 |
+| First symbol to the octet's transfer, `ETH_CYC_PER_OCTET_P - 1` | 0 | 1 |
+| `OBS_LAT_E_CYC_P` | 2 | 2 |
+| Transmit term | 47 x 8 = 376 ns | 93 x 40 = 3720 ns |
+| Fabric term, `2 x 20 + 10` | 50 ns | 50 ns |
+| **Digital correction** | **426 ns** | **3770 ns** |
+
+The window is longer, so two budget terms grow.
+
+| Term | Bound on MII | Basis |
+|---|---|---|
+| Clock-domain transfer | +/-10.00 ns | half of `DP_TICK_NS_P`, as above |
+| PHC integer truncation | +/-1.00 ns | as above |
+| Transmit clock against PHC | +/-0.76 ns | 3770 ns x 200 ppm, rounded up |
+| Applied PHC rate correction | +/-0.76 ns | the same product, enforced |
+| **Total** | **+/-12.52 ns, published as +/-12.6 ns** | sum of magnitudes, rounded up |
+
+`tb/verilator/gptp_txts` grades this shape against its pad oracle too.
+The grade is inside 11 ns.
+
+Its mean limit adds 0.754 ns.
+The declared wire-clock offset leaves that over the window.
+
+The PHC history guard has to cover the window.
+So it is 203 fabric cycles here.
+
+The Arty's PHY derives `TX_CLK` from a 25 MHz reference.
+This FPGA drives that reference.
+
+On that board the crossing's sampling phase may not sweep.
+It may stay fixed for a boot.
+
+The bound still holds.
+That fixed part no longer averages out.
+
+The digital bound covers these two shapes only.
+100 Mb/s physical calibration stays open under #583.
+
+At 10 Mb/s the same octet takes 800 ns.
+This correction is wrong there.
+
+The receive side changes too.
+No RTL term carries it.
+
+The tap stamps the first accepted beat.
+That beat holds eight octets.
+
+It sits behind the MAC's frame check buffer.
+
+The frame check buffer makes the beat late.
+So does the time eight octets take to arrive.
+
+Both scale with the link.
+
+The product's own `LiteEthMACCore` and `mac_rx_cdc` were simulated.
+The MAC system clock ran at 80 MHz.
+
+The plane ran at 50 MHz.
+The run covered seven clock phases.
+
+Each figure starts at the pads.
+The edge there samples frame octet 0's first symbol.
+
+| That octet's beat reaches | MII, 100 Mb/s | GMII, 1 Gb/s |
+|---|---|---|
+| `core.source` | 1110 ns | 141 ns |
+| The edge the plane stamps, after `mac_rx_cdc` | 1174 ns, 1167 to 1183 | 215 ns, 207 to 225 |
+
+No committed test holds those figures.
+
+That distance belongs to `INGRESS_LAT_NS_P`, below.
+The Arty still declares zero.
+
+#### One bus at both speeds
+
+One AX7101 bus can carry GMII and MII (#1032).
+
+That mode is deferred to #1058.
+Shipping images run GMII at 1 Gb/s.
+
+The applied MAC clock selects the correction.
+
+The ingress tap timestamps frames after the receive crossing.
+A refused word preserves the active correction.
+
+The PHY rejects inconsistent readings.
+Confirmed changes flush the crossing during [recovery](GMII_MII_MODE.md#link-and-recovery).
+
+`MII_SWITCH_P` arms the switch in the observer and the plane.
+
+The GMII parameters then state the 1 Gb/s shape.
+
+At 100 Mb/s the expected distance doubles.
+The digital correction becomes the MII column's.
+
+Its own 100 Mb/s pair applies there.
+
+`GPTP_LAT` publishes the pair in force.
+
+The AX7101's 100 Mb/s sum is measured.
+Its 1 Gb/s sum was measured alike.
+
+Only the instrument's zero differs.
+At 1 Gb/s a reference peer measured it.
+
+At 100 Mb/s the tap's stated delay sets it.
+The cable term below is added to it.
+
+[#1037](https://github.com/kebag-logic/milan-fpga/issues/1037) measures it through a direct cable.
+
+#1037 also owes asCapable at 100 Mb/s untapped.
+
+Each board's configuration states both of its keys.
+The builder refuses a switching board that omits one.
+
+| Term | Value | How |
+|---|---|---|
+| The board's DIFF at 100 Mb/s, the board as responder | 3116 ns (3066..3150, 44 exchanges) | through the inline tap, against the test machine, recorded on #1032 |
+| The instrument's zero | 846 ns | the tap's stated 832 ns at 100 Mb/s, plus the 14 ns cable term |
+| The board's stamp error | 2270 ns | the DIFF less the zero |
+| The split, 3:1 receive:transmit, the floor on receive | ingress 1702 ns, egress 568 ns | the 1 Gb/s rule |
+| `GPTP_LAT` at 100 Mb/s | `06a60238` | the pair, published |
+
+The cable term is the same at any speed.
+At 1 Gb/s the tap states 376 ns.
+
+The measured 1 Gb/s zero is 390 ns.
+The difference, 14 ns, is the cable term.
+
+The split is an assignment, as at 1 Gb/s.
+Ingress stays above the 1174 ns MII receive distance.
+
+The tap's stated delay may be off by d.
+The board's reading then moves by d/2.
+
+A negative reading clamps to 0 ([FPGA-gPTP #109](https://github.com/Mister-M-alt/FPGA-gPTP/issues/109)).
+
+At 100 Mb/s an inline tap delays 832 ns.
+asCapable through it needs a peer that compensates.
 
 ### The board's own latency corrections
 

@@ -17,11 +17,28 @@
 //           MBX_FACE_ACK_CYCLES
 //   [WIN]   each window's request is answered DONE under its own tag within
 //           its wait bound, by the datapath's answer logic
+//   [EDIT]  the EDIT window's ADD and REMOVE_AUDIO_MAPPINGS beats (#927): each
+//           phase-4 verdict is its own record's, beat after beat, with records
+//           whose capture-source words differ; a REMOVE and an ADD through
+//           every phase leave the live output map holding the added cluster's
+//           word, and the map is put back
 //   [RX]    an ADP frame at the MAC reaches the adp ring whole; an AAF frame
 //           never reaches the mailbox; a burst at the MAC past the datapath's
 //           own tap FIFO is counted in the datapath's PP_DIAG[15:8] net
-//   [TX]    a frame committed to the adp ring leaves the MAC byte for byte
+//   [TX]    a frame committed to the adp ring is held until both halves of the
+//           station MAC are written (#839), then leaves the MAC byte for byte,
+//           its beats one a clock: the control lane's frame FIFO stores it
+//           whole ahead of the trunk (#1115)
 //   [LINK]  the datapath's effective link sets LINK.UP, and its loss clears it
+//   [RBT]   the platform's reboot request, timed at the pins in the datapath's
+//           milliseconds: the PHY held once the MAC has been quiet for one, and
+//           the reload words after the hold's own count
+//   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
+//           class A frame arriving while a maximum control frame holds the
+//           MAC boundary and the control lane's frame FIFO refuses its input
+//           takes the next boundary within its hand-over, waits no more than
+//           that frame's line time and the refusal, and takes a contested
+//           boundary over the control lane (#1115)
 //   [TAP]   KL_ctrl_split alone (tb_split_top's u_tap): each tuple class it
 //           accepts is handed out whole and each it refuses is not; a burst
 //           past its FIFO loses frames, and each lost control frame is
@@ -32,6 +49,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -46,6 +64,8 @@
 namespace {
 
 constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
+constexpr std::uint64_t kDpCyclesPerMs = 100000; //!< AMR_MS_CYC_P at the leg's MILAN_CLK_FREQ_HZ, the default 100 MHz
+constexpr std::uint64_t kRebootHoldMs = 2;       //!< the leg's REBOOT_HOLD_MS_P (Makefile, SPLIT_BUILD)
 
 class Tb {
  public:
@@ -70,14 +90,29 @@ class Tb {
                 tap_byte_ = d_->tap_data;
                 tap_byte_last_ = d_->tap_last;
                 rx_take_ = d_->rx_tvalid && d_->rx_tready;
+                aw_take_ = d_->s_axi_awvalid && d_->s_axi_awready;
+                w_take_ = d_->s_axi_wvalid && d_->s_axi_wready;
+                b_take_ = d_->s_axi_bvalid && d_->s_axi_bready;
+                ar_take_ = d_->s_axi_arvalid && d_->s_axi_arready;
+                r_take_ = d_->s_axi_rvalid && d_->s_axi_rready;
+                r_data_ = d_->s_axi_rdata;
                 tx_take_ = d_->tx_tvalid && d_->tx_tready;
+                tx_valid_ = d_->tx_tvalid;
+                tx_ready_ = d_->tx_tready;
+                cla_valid_ = d_->p_cla_valid;
+                cla_take_ = d_->p_cla_valid && d_->p_cla_ready;
+                cla_last_ = d_->p_cla_last;
+                ctlf_refused_ = d_->p_ctlf_refused;
                 tx_data_ = d_->tx_tdata;
                 tx_keep_ = d_->tx_tkeep;
                 tx_last_ = d_->tx_tlast;
             }
             d_->dp_clk = rising;
             d_->eval();
-            if (rising) on_dp_rise();
+            if (rising) {
+                ++dp_cycles_;
+                on_dp_rise();
+            }
         }
     }
 
@@ -94,7 +129,9 @@ class Tb {
         d_->rx_tvalid = 0;
         d_->tx_tready = 1;
         d_->link_up = 1;
-        // the CSR window stays idle here: no request, every response taken
+        d_->reboot_req = 0;
+        d_->mac_speed = 2;
+        // the CSR window is idle but for csr_wr and csr_rd: no request, every response taken
         d_->s_axi_awvalid = 0;
         d_->s_axi_wvalid = 0;
         d_->s_axi_arvalid = 0;
@@ -104,8 +141,21 @@ class Tb {
         d_->tap_ready = 1;
         sys(20);
         d_->sys_rst_n = 1;
-        d_->dp_rst_n = 1;
+        release_dp();
         sys(20);
+    }
+
+    //! The datapath's own reset released, and the clock it counts its milliseconds from.
+    void release_dp() {
+        d_->dp_rst_n = 1;
+        dp_released_ = dp_cycles_;
+    }
+    std::uint64_t dp_since_reset() const { return dp_cycles_ - dp_released_; }
+
+    //! Run to just past the next rising edge of the datapath clock.
+    void dp_clock() {
+        const std::uint64_t now = dp_cycles_;
+        while (dp_cycles_ == now) unit();
     }
 
     //! One host access: the request for one sys cycle, then the cycle its ack arrives.
@@ -125,6 +175,35 @@ class Tb {
     }
     void wr(std::uint32_t off, std::uint32_t v) { (void)access(off, true, v); }
     std::uint32_t rd(std::uint32_t off) { return access(off, false, 0); }
+
+    //! One write to the datapath's CSR window (AXI4-Lite on dp_clk), address and data offered together, as the
+    //! platform's configure step makes it; returns once its response is taken.
+    void csr_wr(std::uint16_t addr, std::uint32_t v) {
+        d_->s_axi_awaddr = addr;
+        d_->s_axi_wdata = v;
+        d_->s_axi_wstrb = 0xF;
+        d_->s_axi_awvalid = 1;
+        d_->s_axi_wvalid = 1;
+        const std::uint64_t b0 = b_count_;
+        for (int i = 0; i < 400 && b_count_ == b0; ++i) sys(1);
+        if (b_count_ == b0) {
+            std::printf("FAIL CSR write at 0x%x never answered\n", addr);
+            ++fail_;
+        }
+    }
+    //! One read of the datapath's CSR window (AXI4-Lite on dp_clk); returns the word once its response is taken.
+    //! The bound covers the defaults sweep after reset, during which the window takes no read.
+    std::uint32_t csr_rd(std::uint16_t addr) {
+        d_->s_axi_araddr = addr;
+        d_->s_axi_arvalid = 1;
+        const std::uint64_t r0 = r_count_;
+        for (int i = 0; i < 2000 && r_count_ == r0; ++i) sys(1);
+        if (r_count_ == r0) {
+            std::printf("FAIL CSR read at 0x%x never answered\n", addr);
+            ++fail_;
+        }
+        return r_word_;
+    }
 
     //! Queue a frame for the MAC's receive side, little lane order.
     void mac_rx(const std::vector<std::uint8_t>& f) {
@@ -155,7 +234,41 @@ class Tb {
     void tap_hold(bool hold) { d_->tap_ready = hold ? 0 : 1; }
     bool tap_idle() const { return tap_q_.empty() && !d_->tap_tvalid; }
 
+    //! The MAC's acceptance: with rate 0 it takes every beat; else at the line rate, in sixteenths of an octet a
+    //! datapath clock (40 at 1 Gb/s, 4 at 100 Mb/s, 50 MHz), each frame charged its octets and 24 more for its
+    //! FCS, preamble, start delimiter and gap. hold refuses every beat, a MAC with no room.
+    void line(unsigned rate) {
+        rate_ = rate;
+        credit_ = 0;
+    }
+    void mac_hold(bool hold) { hold_ = hold; }
+
+    //! A frame the MAC sent: the datapath clocks of its first and last beats, the clocks the MAC was ready until
+    //! each, an idle clock while the MAC was ready inside it, and a refused beat that changed before it was taken
+    struct Sent {
+        std::uint64_t first = 0;
+        std::uint64_t last = 0;
+        std::uint64_t ready_first = 0;
+        std::uint64_t ready_last = 0;
+        bool bubble = false;
+        bool unstable = false;
+    };
+    std::vector<Sent> sent;
+    //! A class A frame's first beat offered at adp_tx_mux: its clock, the control FIFO refusing its input then,
+    //! and the clock that beat was taken
+    struct Arrival {
+        std::uint64_t at = 0;
+        std::uint64_t taken = 0;
+        bool refused = false;
+    };
+    std::vector<Arrival> arrivals;
+    std::uint64_t dp_cycles() const { return dp_cycles_; }
+    bool ctlf_refused() const { return ctlf_refused_; }
+    //! the octets of the frame the MAC is taking
+    const std::vector<std::uint8_t>& tx_open() const { return tx_cur_; }
+
     std::vector<std::vector<std::uint8_t>> tx_frames;   //!< every frame the MAC sent
+    std::vector<bool> tx_spaced;                        //!< ...an idle cycle between two of its beats
     std::vector<std::vector<std::uint8_t>> tap_out;     //!< every frame u_tap handed out
     std::uint64_t sys_cycles() const { return sys_cycles_; }
     Vtb_split_top* dut() { return d_; }
@@ -199,6 +312,14 @@ class Tb {
     }
 
     void on_dp_rise() {
+        if (aw_take_) d_->s_axi_awvalid = 0;
+        if (w_take_) d_->s_axi_wvalid = 0;
+        if (b_take_) ++b_count_;
+        if (ar_take_) d_->s_axi_arvalid = 0;
+        if (r_take_) {
+            r_word_ = r_data_;
+            ++r_count_;
+        }
         if (tap_beat_ && !tap_q_.empty()) tap_q_.pop_front();
         if (tap_q_.empty()) {
             d_->tap_tvalid = 0;
@@ -226,27 +347,95 @@ class Tb {
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
         }
+        if (tx_ready_) ++ready_cycles_;
+        // inside a frame: an idle clock the MAC was ready, or a refused beat that changed before it was taken
+        if (!tx_cur_.empty() && tx_ready_ && !tx_valid_) sent_.bubble = true;
+        if (held_ && (!tx_valid_ || tx_data_ != held_data_ || tx_keep_ != held_keep_ || tx_last_ != held_last_)) {
+            sent_.unstable = true;
+        }
+        held_ = tx_valid_ && !tx_ready_;
+        held_data_ = tx_data_;
+        held_keep_ = tx_keep_;
+        held_last_ = tx_last_;
+        if (cla_valid_ && !cla_open_) {
+            arrivals.push_back({dp_cycles_, 0, ctlf_refused_});
+            cla_open_ = true;
+            cla_wait_ = true;
+        }
+        if (cla_take_ && cla_wait_) {
+            arrivals.back().taken = dp_cycles_;
+            cla_wait_ = false;
+        }
+        if (cla_take_ && cla_last_) cla_open_ = false;
+        if (tx_take_ && tx_cur_.empty()) {
+            sent_.first = dp_cycles_;
+            sent_.ready_first = ready_cycles_;
+        }
         if (tx_take_) {
+            //! a beat taken a cycle after the frame's previous one, the MAC always ready
+            if (!tx_cur_.empty() && dp_cycles_ != tx_prev_cycle_ + 1) tx_cur_spaced_ = true;
+            tx_prev_cycle_ = dp_cycles_;
             for (unsigned j = 0; j < 8; ++j) {
                 if (tx_keep_ & (1u << j)) tx_cur_.push_back(static_cast<std::uint8_t>(tx_data_ >> (8u * j)));
             }
             if (tx_last_) {
+                sent_.last = dp_cycles_;
+                sent_.ready_last = ready_cycles_;
+                sent.push_back(sent_);
+                sent_ = Sent{};
                 tx_frames.push_back(tx_cur_);
+                tx_spaced.push_back(tx_cur_spaced_);
                 tx_cur_.clear();
+                tx_cur_spaced_ = false;
             }
         }
+        if (rate_ != 0) {
+            if (tx_take_) credit_ -= 16 * __builtin_popcount(tx_keep_) + (tx_last_ ? 16 * 24 : 0);
+            credit_ = std::min<long>(credit_ + rate_, 127);
+        }
+        d_->tx_tready = !hold_ && (rate_ == 0 || credit_ >= 0);
     }
 
     Vtb_split_top* d_;
     std::uint64_t u_ = 0;
     std::uint64_t sys_cycles_ = 0;
+    std::uint64_t dp_cycles_ = 0;
+    std::uint64_t dp_released_ = 0;  //!< dp_cycles_ when the datapath's reset was last released
     std::vector<Beat> rx_q_;
     bool rx_take_ = false;
+    bool aw_take_ = false;
+    bool w_take_ = false;
+    bool b_take_ = false;
+    std::uint64_t b_count_ = 0;
+    bool ar_take_ = false;
+    bool r_take_ = false;
+    std::uint32_t r_data_ = 0;
+    std::uint32_t r_word_ = 0;
+    std::uint64_t r_count_ = 0;
     bool tx_take_ = false;
     bool tx_last_ = false;
     std::uint64_t tx_data_ = 0;
     std::uint32_t tx_keep_ = 0;
     std::vector<std::uint8_t> tx_cur_;
+    bool tx_cur_spaced_ = false;
+    bool tx_valid_ = false;
+    bool tx_ready_ = false;
+    std::uint64_t ready_cycles_ = 0;
+    Sent sent_;
+    bool held_ = false;
+    std::uint64_t held_data_ = 0;
+    std::uint32_t held_keep_ = 0;
+    bool held_last_ = false;
+    bool cla_valid_ = false;
+    bool cla_take_ = false;
+    bool cla_last_ = false;
+    bool cla_open_ = false;
+    bool cla_wait_ = false;
+    bool ctlf_refused_ = false;
+    unsigned rate_ = 0;
+    long credit_ = 0;
+    bool hold_ = false;
+    std::uint64_t tx_prev_cycle_ = 0;
     std::deque<Beat> tap_q_;
     bool tap_beat_ = false;
     bool tap_take_ = false;
@@ -316,6 +505,36 @@ void check_pub(Tb& tb) {
     tb.check_eq("[PUB] SR_DOMAIN.VID", d->p_vid, 2);
     tb.check_eq("[PUB] SR_DOMAIN.PRIORITY", d->p_prio, 3);
     tb.check_eq("[PUB] SR_DOMAIN.ADOPTED", d->p_adopted, 1);
+}
+
+//! #867 item 6: LICENCE reaches the policer as the all-fabric build's ACTIVE
+//! AND admitted does. The split's generate drives the two nets the processor
+//! drives in the all-fabric build (pp_cd_srp_active_w, pp_cd_srp_sr_admitted_w);
+//! the stream gate every talker's emission reads (lwsrp_stream_gate) and every
+//! consumer after it are outside the generate, one RTL in both placements. So
+//! bit s alone must reach both nets and the gate as bit s alone, for every
+//! talker of the shape, the CRF source's licence term must read the top bit,
+//! and a cleared LICENCE must close them all.
+void check_policer(Tb& tb) {
+    auto* d = tb.dut();
+    const unsigned n = d->p_n_talkers;
+    tb.check("[POL] the shape has a talker for the stream gate to police", n >= 1 && n <= 16);
+    for (unsigned s = 0; s < n && s < 16; ++s) {
+        tb.wr(pub(MBX_PUB_REG_LICENCE), 1u << s);
+        tb.sys(60);
+        std::printf("[POL] LICENCE 0x%04x: active 0x%04x admitted 0x%04x gate 0x%04x crf %u\n", 1u << s,
+                    static_cast<unsigned>(d->p_active), static_cast<unsigned>(d->p_admitted),
+                    static_cast<unsigned>(d->p_stream_gate), static_cast<unsigned>(d->p_crf_res_active));
+        tb.check_eq("[POL] LICENCE bit s alone reaches ACTIVE as bit s alone", d->p_active, 1u << s);
+        tb.check_eq("[POL] ...and admitted as bit s alone", d->p_admitted, 1u << s);
+        tb.check_eq("[POL] ...and opens source s's stream gate alone", d->p_stream_gate, 1u << s);
+        tb.check_eq("[POL] the CRF source's licence term reads the gate's top bit", d->p_crf_res_active,
+                    d->p_crf_tk && s == n - 1 ? 1u : 0u);
+    }
+    tb.wr(pub(MBX_PUB_REG_LICENCE), 0u);
+    tb.sys(60);
+    tb.check_eq("[POL] a cleared LICENCE closes every stream gate", d->p_stream_gate, 0);
+    tb.check_eq("[POL] ...and the CRF source's licence term", d->p_crf_res_active, 0);
 }
 
 void check_face(Tb& tb) {
@@ -426,6 +645,86 @@ void check_windows(Tb& tb) {
     tb.check("[WIN] ...and that word is not the empty one", map0 != 0);
 }
 
+//! One EDIT beat on STREAM_PORT_OUTPUT 0 (IEEE 1722.1-2021 7.4.45 and 7.4.46, descriptor type 0x000F):
+//! the phase, the record {stream_index, stream_channel, cluster_offset, cluster_channel 0}, GO, and
+//! the verdict's bit 0. A beat that closes TIMEOUT, or DONE under another tag, fails its own check.
+struct EditTxn {
+    bool remove;
+    unsigned count;
+};
+std::uint32_t edit_beat(Tb& tb, const EditTxn& t, unsigned phase, unsigned rec, unsigned si, unsigned sc,
+                        unsigned co) {
+    static const Win edit{"EDIT", MBX_FACE_REG_EDIT_REQ, MBX_FACE_REG_EDIT_CMD, MBX_FACE_REG_EDIT_STATUS,
+                          MBX_FACE_REG_EDIT_DATA_LO, MBX_FACE_REG_EDIT_DATA_HI, MBX_EDIT_STATUS_DONE_LSB,
+                          MBX_EDIT_STATUS_TIMEOUT_LSB, MBX_EDIT_STATUS_TAG_LSB, MBX_WIN_EDIT_WAIT_CYCLES};
+    static unsigned tag = 0;
+    tb.wr(face(MBX_FACE_REG_EDIT_REQ), (0x000Fu << MBX_EDIT_REQ_TYPE_LSB) | (0u << MBX_EDIT_REQ_INDEX_LSB));
+    tb.wr(face(MBX_FACE_REG_EDIT_BEAT), (phase << MBX_EDIT_BEAT_PHASE_LSB) |
+                                            ((t.remove ? 1u : 0u) << MBX_EDIT_BEAT_REMOVE_LSB) |
+                                            (rec << MBX_EDIT_BEAT_REC_LSB) | (t.count << MBX_EDIT_BEAT_COUNT_LSB));
+    tb.wr(face(MBX_FACE_REG_EDIT_RECORD_LO), (co << 16) | 0u);
+    tb.wr(face(MBX_FACE_REG_EDIT_RECORD_HI), (si << 16) | sc);
+    tb.wr(face(MBX_FACE_REG_EDIT_VALUE_LO), 0u);
+    tb.wr(face(MBX_FACE_REG_EDIT_VALUE_HI), 0u);
+    std::uint64_t data = 0;
+    std::uint64_t took = 0;
+    const std::uint32_t s = run_window(tb, edit, &data, &took);
+    tag = (tag + 1u) & 0xFu;
+    tb.check("[EDIT] each beat closes DONE under its own tag, not TIMEOUT",
+             ((s >> edit.done_lsb) & 1u) && !((s >> edit.timeout_lsb) & 1u) && ((s >> edit.tag_lsb) & 0xFu) == tag);
+    return static_cast<std::uint32_t>(data & 1u);
+}
+
+//! One whole transaction of one record through the phases a command takes: 0 opens it, 4 checks
+//! and claims the record, 1 checks the commit, 5 applies the record, 2 ends it. Each verdict must
+//! be 1, and the end must report the change.
+void edit_one(Tb& tb, const char* what, bool remove, unsigned si, unsigned sc, unsigned co) {
+    const EditTxn t{remove, 1};
+    const std::string p = std::string("[EDIT] ") + what;
+    tb.check_eq((p + ": phase 0 opens it on the dynamic port").c_str(), edit_beat(tb, t, 0, 0, si, sc, co), 1);
+    tb.check_eq((p + ": phase 4 accepts the record").c_str(), edit_beat(tb, t, 4, 0, si, sc, co), 1);
+    tb.check_eq((p + ": phase 1 can commit").c_str(), edit_beat(tb, t, 1, 0, si, sc, co), 1);
+    tb.check_eq((p + ": phase 5 applies it").c_str(), edit_beat(tb, t, 5, 0, si, sc, co), 1);
+    tb.check_eq((p + ": phase 2 ends it and reports the change").c_str(), edit_beat(tb, t, 2, 0, si, sc, co), 1);
+}
+
+void check_edit(Tb& tb) {
+    auto* d = tb.dut();
+    const unsigned pcls = d->p_opcls0;
+    // the face commit's format gives STREAM_OUTPUT 0 two channels, and the boot clip leaves the
+    // power-on image's mappings 0 -> 0 and 1 -> 1 (#658); no talker streams, so the port can be edited
+    tb.check_eq("[EDIT] no talker streams, so STREAM_PORT_OUTPUT 0 can be edited", d->p_streaming, 0);
+    tb.check_eq("[EDIT] the live map holds channel 0 at cluster 0's word", d->p_omap_word0, d->p_ocsrc0);
+    tb.check_eq("[EDIT] ...and channel 1 at cluster 1's", d->p_omap_word1, d->p_ocsrc1);
+    // Phase 4 beat after beat, each record's cluster offset alternating between one past the port's
+    // clusters (no capture-source word: refused) and one the live map already holds (its own word:
+    // accepted, since an ADD of a held mapping is idempotent). A verdict taken from an earlier
+    // beat's record reads the opposite answer. Phase 3 then ends the transaction with nothing applied.
+    const EditTxn probe{false, 4};
+    tb.check_eq("[EDIT] phase 0 opens an ADD on STREAM_PORT_OUTPUT 0", edit_beat(tb, probe, 0, 0, 0, 0, 0), 1);
+    tb.check_eq("[EDIT] phase 4: a cluster offset past the port's clusters is refused",
+                edit_beat(tb, probe, 4, 0, 0, 0, pcls), 0);
+    tb.check_eq("[EDIT] phase 4: the next beat's held mapping 0 -> 0 is accepted",
+                edit_beat(tb, probe, 4, 1, 0, 0, 0), 1);
+    tb.check_eq("[EDIT] phase 4: the next beat's offset past the clusters is refused again",
+                edit_beat(tb, probe, 4, 2, 0, 0, pcls + 1u), 0);
+    tb.check_eq("[EDIT] phase 4: the next beat's held mapping 1 -> 1 is accepted",
+                edit_beat(tb, probe, 4, 3, 0, 1, 1), 1);
+    tb.check_eq("[EDIT] phase 3 ends the transaction", edit_beat(tb, probe, 3, 0, 0, 0, 0), 1);
+    tb.check_eq("[EDIT] ...and applies nothing", d->p_omap_word1, d->p_ocsrc1);
+    // channel 1 moved from cluster 1 to cluster 2, then back: each commit writes the live map with
+    // the word the record's cluster encodes
+    edit_one(tb, "REMOVE 1 -> 1", true, 0, 1, 1);
+    tb.check_eq("[EDIT] the REMOVE clears channel 1's live word", d->p_omap_word1, 0);
+    edit_one(tb, "ADD 1 -> 2", false, 0, 1, 2);
+    tb.check_eq("[EDIT] the ADD writes cluster 2's word into channel 1", d->p_omap_word1, d->p_ocsrc2);
+    tb.check_eq("[EDIT] ...and records channel 1's cluster as 2", d->p_omap_cluster1, 2);
+    tb.check_eq("[EDIT] ...and leaves channel 0 as it was", d->p_omap_word0, d->p_ocsrc0);
+    edit_one(tb, "REMOVE 1 -> 2", true, 0, 1, 2);
+    edit_one(tb, "ADD 1 -> 1", false, 0, 1, 1);
+    tb.check_eq("[EDIT] the map is put back: channel 1 at cluster 1's word", d->p_omap_word1, d->p_ocsrc1);
+}
+
 void check_rx(Tb& tb) {
     auto* d = tb.dut();
     tb.wr(MBX_REG_OWN_EID_LO, static_cast<std::uint32_t>(kOwnEid));
@@ -477,6 +776,20 @@ void check_tx(Tb& tb) {
     }
     head = (head + 2u + static_cast<std::uint32_t>((f.size() + 3u) / 4u)) & 0xFFFFu;
     tb.wr(ch_reg(MBX_CH_ADP, MBX_CH_REG_TX_HEAD), head);
+    // #839: the transmit gate holds the control lane until both halves of the station MAC are written, so the
+    // frame waits for the station MAC the platform writes; it is the frame's own source address (frames.hpp's
+    // kSrcMac), in the CSR's LSB-first order ({MAC_ADDR_HI[15:0], MAC_ADDR_LO}, wire octet 6 + k in bits 8k),
+    // so the stamp leaves the frame as it was committed
+    std::uint64_t mac = 0;
+    for (unsigned k = 0; k < 6; ++k) mac |= ((mbx_tb::kSrcMac >> (8u * (5u - k))) & 0xFFu) << (8u * k);
+    const auto mac_lo = static_cast<std::uint32_t>(mac);
+    const auto mac_hi = static_cast<std::uint32_t>(mac >> 32);
+    (void)wait_for(tb, [&] { return !tb.tx_frames.empty(); }, 4000);
+    tb.check("[TX] the gate holds the committed frame before the station MAC is written (#839)", tb.tx_frames.empty());
+    tb.csr_wr(0x108, mac_lo);
+    (void)wait_for(tb, [&] { return !tb.tx_frames.empty(); }, 4000);
+    tb.check("[TX] ...and with its low half alone", tb.tx_frames.empty());
+    tb.csr_wr(0x10C, mac_hi);
     const std::uint64_t took = wait_for(tb, [&] { return !tb.tx_frames.empty(); }, 4000);
     tb.check("[TX] the committed frame leaves the MAC", !tb.tx_frames.empty());
     if (tb.tx_frames.empty()) {
@@ -485,10 +798,173 @@ void check_tx(Tb& tb) {
     }
     if (!tb.tx_frames.empty()) {
         tb.check("[TX] ...byte for byte", tb.tx_frames.front() == f);
+        // #1115: the packer fills a beat in nine clocks; the control lane's frame FIFO stores the frame whole, so
+        // the MAC, always ready here, takes its beats one a clock
+        tb.check("[TX] ...its beats on consecutive cycles, stored whole ahead of the trunk (#1115)",
+                 !tb.tx_spaced.front());
         std::printf("[TX] commit to the MAC's last byte: %llu mailbox cycles, %zu bytes\n",
                     static_cast<unsigned long long>(took), tb.tx_frames.front().size());
     }
     tb.check_eq("[TX] the packer counts one frame", d->p_tx_frames, static_cast<std::uint16_t>(frames0 + 1));
+}
+
+//! Commit frame f to channel ch's mailbox transmit ring, as the firmware does: its record at TX_HEAD, then TX_HEAD past it.
+void commit(Tb& tb, unsigned ch, const std::vector<std::uint8_t>& f) {
+    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_TX_WORDS_TBL;
+    std::uint32_t head = tb.rd(ch_reg(ch, MBX_CH_REG_TX_HEAD));
+    auto put = [&](std::uint32_t i, std::uint32_t v) { tb.wr(base[ch] + 4u * ((head + i) & (words[ch] - 1u)), v); };
+    put(0, (static_cast<std::uint32_t>(f.size()) << MBX_TXREC_W0_LEN_LSB) | (MBX_TX_KIND << MBX_TXREC_W0_KIND_LSB));
+    put(1, 0u);
+    for (std::size_t k = 0; k < f.size(); k += 4) {
+        std::uint32_t w = 0;
+        for (std::size_t j = 0; j < 4 && k + j < f.size(); ++j) w |= static_cast<std::uint32_t>(f[k + j]) << (8u * j);
+        put(2u + static_cast<std::uint32_t>(k / 4), w);
+    }
+    head = (head + 2u + static_cast<std::uint32_t>((f.size() + 3u) / 4u)) & 0xFFFFu;
+    tb.wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), head);
+}
+
+//! A maximum control frame (MBX_FRAME_BYTES_MAX octets): an ENTITY_AVAILABLE's addresses, its source the station
+//! MAC check_tx writes, EtherType 0x22F0 with AECP's subtype, then a pattern marked by tag at octet 15
+std::vector<std::uint8_t> max_control(std::uint8_t tag) {
+    std::vector<std::uint8_t> f(MBX_FRAME_BYTES_MAX);
+    const auto adp = mbx_tb::adpdu(0, kOwnEid);
+    std::copy(adp.begin(), adp.begin() + 12, f.begin());
+    f[12] = 0x22;
+    f[13] = 0xF0;
+    f[14] = 0xFB;
+    f[15] = tag;
+    for (std::size_t k = 16; k < f.size(); ++k) f[k] = static_cast<std::uint8_t>(k * 7u + tag);
+    return f;
+}
+
+//! A class A frame: an IEEE 1722-2016 AAF (subtype 0x02) or CRF (0x04) PDU, VLAN tagged or not
+bool class_a(const std::vector<std::uint8_t>& f) {
+    const std::size_t at = f.size() > 17 && f[12] == 0x81 && f[13] == 0x00 ? 16 : 12;
+    return f.size() > at + 2 && f[at] == 0x22 && f[at + 1] == 0xF0 && (f[at + 2] == 0x02 || f[at + 2] == 0x04);
+}
+
+//! [CLA]'s start: the MAC at its speed and line rate, the link up, the AAF talker sending through AAF_CTRL's
+//! enable and diagnostic bypass, and a class A frame just sent; AAF_CTRL's word before, to set back after.
+std::uint32_t start_class_a(Tb& tb, unsigned speed, unsigned rate, const std::string& at) {
+    tb.dut()->mac_speed = speed;
+    tb.line(rate);
+    (void)wait_for(tb, [&] { return (tb.rd(MBX_REG_LINK) >> MBX_LINK_UP_LSB) & 1u; }, 3000000);
+    const std::uint32_t aaf0 = tb.csr_rd(0x654);
+    tb.csr_wr(0x654, aaf0 | 3u);   // AAF_ENABLE and AAF_BYPASS
+    const std::size_t n0 = tb.tx_frames.size();
+    auto sent_a = [&](std::size_t k) {
+        std::size_t n = 0;
+        for (; k < tb.tx_frames.size(); ++k) n += class_a(tb.tx_frames[k]);
+        return n;
+    };
+    (void)wait_for(tb, [&] { return sent_a(n0) >= 2; }, 2000000);
+    tb.check((at + "the shape's AAF talker sends class A frames at the MAC").c_str(), sent_a(n0) >= 2);
+    const std::size_t n1 = tb.tx_frames.size();
+    (void)wait_for(tb, [&] { return tb.tx_frames.size() > n1 && class_a(tb.tx_frames.back()); }, 2000000);
+    return aaf0;
+}
+
+//! [CLA] (#1115) class A behind a maximum control grant, on the shipping AX7101 shape's datapath with its MAC at
+//! one line rate. The shape's AAF talker sends (AAF_CTRL's diagnostic bypass, so no reservation is needed). After
+//! a class A frame leaves, two maximum control frames are committed; once the MAC has taken the first one's first
+//! beats it refuses, so that frame holds adp_tx_mux and the second fills the control lane's frame FIFO, which
+//! refuses its input. A class A frame arrives during that refusal; the MAC then takes beats at the line rate.
+//! Class A must take the boundary after the control frame in flight, ahead of the one the FIFO holds, its first
+//! beat within two of the MAC's ready clocks after that frame's last (the hand-over), and its wait from arrival
+//! within the refusal left plus one maximum control frame's line time. The gasket's gap keeps the second control
+//! frame from that boundary, so the MAC then refuses from the end of that class A frame, while it still owes the
+//! frame's framing, until the second control frame is offered at adp_tx_mux and another class A frame arrives:
+//! class A must take that contested boundary. The control frames' valid holds from the first beat to the last, a
+//! refused beat unchanged, and no TX-trunk watchdog reports a stall or closes a frame.
+void check_class_a(Tb& tb, unsigned speed, unsigned rate, const char* name) {
+    auto* d = tb.dut();
+    const std::string at = std::string("[CLA] ") + name + ": ";
+    auto check = [&](const char* what, bool ok) { tb.check((at + what).c_str(), ok); };
+    const std::uint32_t aaf0 = start_class_a(tb, speed, rate, at);
+    const std::size_t from = tb.tx_frames.size();
+    const auto f1 = max_control(0xA1);
+    const auto f2 = max_control(0xA2);
+    commit(tb, MBX_CH_AECP, f1);
+    commit(tb, MBX_CH_SRP, f2);
+    (void)wait_for(tb, [&] {
+        const auto& o = tb.tx_open();
+        return o.size() >= 16 && o[14] == 0xFB && o[15] == 0xA1;
+    }, 400000);
+    tb.mac_hold(true);
+    const std::size_t a0 = tb.arrivals.size();
+    auto refused_arrival = [&]() -> const Tb::Arrival* {
+        for (std::size_t k = a0; k < tb.arrivals.size(); ++k) {
+            if (tb.arrivals[k].refused) return &tb.arrivals[k];
+        }
+        return nullptr;
+    };
+    (void)wait_for(tb, [&] { return refused_arrival() != nullptr; }, 400000);
+    check("a class A frame arrives while the control FIFO refuses its input", refused_arrival() != nullptr);
+    tb.sys(1000);   // the refusal outlasts the arrival
+    check("...and the FIFO still refuses when the MAC resumes", tb.ctlf_refused());
+    const std::uint64_t release = tb.dp_cycles();
+    tb.mac_hold(false);
+    // the contested boundary: refused from the end of the class A frame after the control frame in flight, while
+    // the MAC still owes that frame's framing
+    (void)wait_for(tb, [&] {
+        const std::size_t n = tb.tx_frames.size();
+        return n >= 2 && class_a(tb.tx_frames[n - 1]) && tb.tx_frames[n - 2] == f1;
+    }, 2000000);
+    tb.mac_hold(true);
+    const std::size_t a1 = tb.arrivals.size();
+    const std::uint64_t contest = wait_for(tb, [&] { return d->p_ctl_valid && tb.arrivals.size() > a1; }, 400000);
+    check("the second control frame and a class A frame are both offered at adp_tx_mux while the MAC refuses",
+          contest <= 400000);
+    std::printf("%sthe contested boundary formed %llu mailbox cycles into the refusal\n", at.c_str(),
+                static_cast<unsigned long long>(contest));
+    tb.sys(200);
+    tb.mac_hold(false);
+    auto index = [&](const std::vector<std::uint8_t>& f) {
+        for (std::size_t k = from; k < tb.tx_frames.size(); ++k) {
+            if (tb.tx_frames[k] == f) return k;
+        }
+        return tb.tx_frames.size();
+    };
+    (void)wait_for(tb, [&] { return index(f1) < tb.tx_frames.size() && index(f2) < tb.tx_frames.size(); }, 2000000);
+    const std::size_t i1 = index(f1);
+    const std::size_t i2 = index(f2);
+    const bool both = i1 < tb.tx_frames.size() && i2 < tb.tx_frames.size();
+    check("both control frames leave the MAC byte for byte", both);
+    const Tb::Arrival* arr = refused_arrival();
+    if (!both || arr == nullptr || i1 + 1 >= tb.tx_frames.size()) {
+        tb.csr_wr(0x654, aaf0);
+        tb.line(0);
+        return;
+    }
+    check("class A takes the boundary after the control frame in flight, ahead of the one the FIFO holds",
+          class_a(tb.tx_frames[i1 + 1]) && i1 + 1 < i2);
+    check("class A takes the contested boundary, ahead of the control frame the FIFO held",
+          i1 + 2 < i2 && class_a(tb.tx_frames[i1 + 2]));
+    const Tb::Sent& c = tb.sent[i1];
+    const Tb::Sent& a = tb.sent[i1 + 1];
+    const std::uint64_t handover = a.ready_first - c.ready_last;
+    check("the hand-over: class A's first beat within two of the MAC's ready clocks after the control frame's last",
+          handover <= 2);
+    // one maximum control frame's line time, its octets and framing, in datapath clocks at this rate
+    const std::uint64_t frame_cyc = ((MBX_FRAME_BYTES_MAX + 24u) * 16u + rate - 1u) / rate;
+    const std::uint64_t waited = arr->taken - arr->at;
+    const std::uint64_t bound = (release - arr->at) + frame_cyc + 4u;
+    check("class A's wait is the refusal left and one maximum control frame's line time at most",
+          arr->taken > arr->at && waited <= bound);
+    check("the control frame's valid holds from its first beat to its last, and its refused beat is unchanged",
+          !c.bubble && !c.unstable);
+    check("...and the one the FIFO held", !tb.sent[i2].bubble && !tb.sent[i2].unstable);
+    check("no TX-trunk watchdog reports a stall or closes a frame (A_TXARB_DIAG)", ((d->p_txarb_diag >> 8) & 0xFFFFu) == 0u);
+    std::printf("%sclass A waited %llu clocks (bound %llu: %llu refused, %llu a maximum control frame), hand-over %llu "
+                "ready clocks\n", at.c_str(), static_cast<unsigned long long>(waited),
+                static_cast<unsigned long long>(bound), static_cast<unsigned long long>(release - arr->at),
+                static_cast<unsigned long long>(frame_cyc), static_cast<unsigned long long>(handover));
+    tb.csr_wr(0x654, aaf0);
+    tb.sys(40000);
+    tb.line(0);
+    d->mac_speed = 2;
 }
 
 void check_link(Tb& tb) {
@@ -505,6 +981,100 @@ void check_link(Tb& tb) {
     std::printf("[LINK] up after %llu polls, down after %llu, up again after %llu\n",
                 static_cast<unsigned long long>(up), static_cast<unsigned long long>(down),
                 static_cast<unsigned long long>(again));
+}
+
+//! What the reboot path's two pins did over a run of datapath clocks. Clocks count from 1; 0 means never.
+struct RebootPins {
+    std::uint64_t hold_rose = 0;   //!< the first clock with the PHY held
+    std::uint64_t hold_lost = 0;   //!< the clocks after that one with the PHY not held
+    std::uint64_t csib_fell = 0;   //!< the first clock with ICAPE2's CSIB low
+    std::uint64_t csib_last = 0;   //!< the last one
+    std::uint64_t csib_low = 0;    //!< how many there were
+    bool idle() const { return hold_rose == 0 && csib_fell == 0; }
+};
+
+//! Run n datapath clocks, looking at both pins after every one.
+RebootPins watch_reboot(Tb& tb, std::uint64_t n) {
+    RebootPins p;
+    for (std::uint64_t k = 1; k <= n; ++k) {
+        tb.dp_clock();
+        if (tb.dut()->phy_hold) {
+            if (p.hold_rose == 0) p.hold_rose = k;
+        } else if (p.hold_rose != 0) {
+            ++p.hold_lost;
+        }
+        if (!tb.dut()->icap_csib) {
+            if (p.csib_fell == 0) p.csib_fell = k;
+            p.csib_last = k;
+            ++p.csib_low;
+        }
+    }
+    return p;
+}
+
+//! The clocks from a request made now to the PHY hold. The hold rises on the second tick the controller can count,
+//! a whole quiet millisecond after the first. A tick is registered, so it is read one clock after its millisecond;
+//! the request takes two clocks to pass the drain, so a tick read on either of those is not counted.
+std::uint64_t clocks_to_hold(const Tb& tb) {
+    const std::uint64_t now = tb.dp_since_reset();
+    return ((now + 1) / kDpCyclesPerMs + 2) * kDpCyclesPerMs + 1 - now;
+}
+
+//! Ten clocks of the datapath's reset, the request released with it: true if both pins are idle on every one.
+bool reset_ends_reboot(Tb& tb) {
+    tb.dut()->reboot_req = 0;
+    tb.dut()->dp_rst_n = 0;
+    const bool idle = watch_reboot(tb, 10).idle();
+    tb.release_dp();
+    return idle;
+}
+
+//! A reboot run to its reload: the hold on its tick, then CSIB low for the eight words' clocks, the PHY held all along.
+void check_reload(Tb& tb) {
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    // the hold's count starts on that tick, and the tick after its last millisecond ends it
+    const std::uint64_t to_csib = to_hold + (kRebootHoldMs + 1) * kDpCyclesPerMs;
+    tb.dut()->reboot_req = 1;
+    const RebootPins p = watch_reboot(tb, to_csib + kDpCyclesPerMs / 4);
+    tb.check_eq("[RBT] after a reset, the hold rises on the second tick of the restarted millisecond", p.hold_rose, to_hold);
+    if (p.hold_rose == 0) return;  // nothing below has a start to be timed from
+    tb.check("[RBT] ...and the PHY stays held from there on, through the reload", p.hold_lost == 0);
+    tb.check_eq("[RBT] CSIB falls once the hold's milliseconds are over, to the clock", p.csib_fell, to_csib);
+    if (p.csib_fell == 0) return;
+    tb.check("[RBT] ...and is low for eight clocks in a row, once",
+             p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
+    if (p.csib_fell < p.hold_rose) return;  // no interval to report: the check above has named the early fall
+    std::printf("[RBT] held %llu datapath clocks after the request, CSIB low %llu later for %llu\n",
+                static_cast<unsigned long long>(p.hold_rose),
+                static_cast<unsigned long long>(p.csib_fell - p.hold_rose),
+                static_cast<unsigned long long>(p.csib_low));
+}
+
+//! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
+//! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
+//! cut short by a reset in its hold, off a tick; the second runs to its reload.
+void check_reboot(Tb& tb) {
+    // both requests come a quarter of a millisecond after a tick, wherever the checks before this one have ended
+    constexpr std::uint64_t kPhase = kDpCyclesPerMs / 4;
+    constexpr std::uint64_t kTwoTicks = 2 * kDpCyclesPerMs + kPhase;
+    const std::uint64_t to_phase = (kDpCyclesPerMs + kPhase - tb.dp_since_reset() % kDpCyclesPerMs) % kDpCyclesPerMs;
+    tb.check("[RBT] no request: over two ticks the PHY is not held and CSIB stays high",
+             watch_reboot(tb, 2 * kDpCyclesPerMs + to_phase).idle());
+
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    tb.dut()->reboot_req = 1;
+    const RebootPins cut = watch_reboot(tb, to_hold + kDpCyclesPerMs / 8);
+    tb.check_eq("[RBT] a request holds the PHY on the second tick it can count, to the clock", cut.hold_rose, to_hold);
+    tb.check("[RBT] ...and it stays held until the reset", cut.hold_lost == 0);
+    tb.check("[RBT] ...and CSIB stays high up to there and into the hold", cut.csib_fell == 0);
+
+    tb.check("[RBT] a reset in the hold ends it, and both pins are idle from the reset's first clock to its last",
+             reset_ends_reboot(tb));
+    tb.check("[RBT] ...and leaves nothing behind: over two ticks both pins stay idle",
+             watch_reboot(tb, kTwoTicks).idle());
+
+    check_reload(tb);
+    tb.check("[RBT] a reset after the reload releases the PHY", reset_ends_reboot(tb));
 }
 
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
@@ -639,6 +1209,16 @@ void check_dp_drops(Tb& tb) {
                 lost);
 }
 
+//! The split image's identity (#665, docs/ARCHITECTURE_HW_SW_SPLIT.md section 7): the datapath built with
+//! CTRL_SPLIT_P = 1 reads VERSION major 0x0003 over the one minor, where an all-fabric one reads 0x0002_0060
+//! (milan_dp's sim_main.cpp), and the ID word is the block's in both.
+void check_identity(Tb& tb) {
+    tb.check_eq("[ID] the split datapath's ID reads 'MILN'", tb.csr_rd(0x000), 0x4D494C4Eu);
+    const std::uint32_t version = tb.csr_rd(0x004);
+    tb.check_eq("[ID] the split datapath reads VERSION 0x0003_0060", version, 0x00030060u);
+    tb.check_eq("[ID] the split datapath reads VERSION major 0x0003 (VERSION >> 16)", version >> 16, 0x0003u);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -648,14 +1228,20 @@ int main(int argc, char** argv) {
     Tb tb(dut.get());
     tb.reset();
     check_pub(tb);
+    check_policer(tb);
     check_face(tb);
     check_windows(tb);
+    check_edit(tb);
     check_rx(tb);
     check_tx(tb);
     check_link(tb);
+    check_class_a(tb, 2, 40, "1 Gb/s");
+    check_class_a(tb, 1, 4, "100 Mb/s");
     check_tap(tb);
     check_tap_drops(tb);
     check_dp_drops(tb);
+    check_identity(tb);
+    check_reboot(tb);
     std::printf("ran %llu mailbox cycles\n", static_cast<unsigned long long>(tb.sys_cycles()));
     dut->final();
     return tb.finish();

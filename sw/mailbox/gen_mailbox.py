@@ -11,22 +11,32 @@ the fabric and the control-plane firmware (#665 lane F0). This script writes:
   sw/firmware/ctrl/mbx/mbx_contract.h  the C header
   docs/reference/MAILBOX_CONTRACT.md   the reference page
 
+and keeps one table of a hand-written page: the written columns of
+docs/reference/FR_NFR.md 3.4.1's response margins, from each row's channel's
+``refill_ms`` and the firmware's own bounds (mailbox_margins.py, #917, #1121).
+
 TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
 
   --check       Regenerates every output in memory and compares it byte for
-                byte with the tracked file. A hand edit, or a YAML change
-                nobody regenerated, fails by name.
+                byte with the tracked file, and recomputes the margin table's
+                written cells. A hand edit, or a YAML change nobody
+                regenerated, fails by name; so does a margin that is not
+                positive.
   --crosscheck  Reads the three tracked constant carriers back (the package,
                 the header and the page's constant table) the way a reader
                 would, by name, and requires every name to carry the
                 contract's value in all three, every run-time table to list
-                the channels in id order, and the skeleton to name every
-                register the contract defines. This is the check that sees a
-                FIELD MISMATCH between outputs, whatever produced it.
+                the channels in id order, the skeleton to name every
+                register the contract defines, and its register read
+                multiplexer to be the AND-OR of the contract's one-hot
+                selects (#870). This is the check that sees a FIELD MISMATCH
+                between outputs, whatever produced it.
 
-``--selftest`` proves both can fail: it plants a field mismatch into a copy of
-each output and requires the cross-check to name the planted constant, and it
-plants contract defects into copies of the YAML (an overlapping field, a ring
+``--selftest`` proves both can fail: it leaves each output stale in a copy of
+the tree (a hand edit, a missing file, a contract change nobody regenerated)
+and requires --check to name the file (#922), it plants a field mismatch into a
+copy of each output and requires the cross-check to name the planted constant,
+and it plants contract defects into copies of the YAML (an overlapping field, a ring
 that is not a power of two, two channels claiming one EtherType, a register
 with no fabric source, a match tuple naming a VLAN tag's TPID or no
 destination, an own-MAC block that spills or collides, message types named
@@ -35,7 +45,14 @@ the subtype, a bound-talker table that spills its interface stride or runs into
 the channel registers, a publication block that runs into a ring, spills its
 interface stride, puts its source entries over its registers or its sink
 entries, or carries a field the skeleton does not wire) and requires each to
-be refused. A clean run of the tracked outputs is the positive control.
+be refused. It turns the skeleton's register read multiplexer back into a
+priority chain, and drops one of its selects, each of which the cross-check
+must name, and lays a window over another past the contract's own block
+checks (the face block over the publication block, the bound-talker table over
+the channel registers, the channel registers over the global ones), each of
+which the generator's proof that the read multiplexer's selects are one-hot
+must refuse, naming both registers (#870). A clean run of the tracked outputs
+is the positive control.
 
 ``--variant-interfaces N --out DIR`` writes the package, the skeleton and the
 header of the same contract elaborated for N AVB interfaces into a build
@@ -55,6 +72,7 @@ Exit 0 = clean; 1 = drift, a mismatch, or a self-test arm that did not bite;
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import re
 import sys
 import tempfile
@@ -64,9 +82,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import mailbox_margins  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
 from mailbox_model import CONTRACT, Contract, ContractError, load, with_interfaces  # noqa: E402
-from mailbox_skeleton import emit_sv_top  # noqa: E402
+from mailbox_skeleton import emit_sv_top, read_mux_findings  # noqa: E402
 
 REPO = HERE.parent.parent
 
@@ -136,6 +155,7 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
             findings.append(f"skeleton: register {reg.name} is never decoded")
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
+    findings += read_mux_findings(contract, top)
     return findings
 
 
@@ -158,16 +178,26 @@ def check_drift(contract: Contract, root: Path = REPO) -> list[str]:
             findings.append(f"{path}: missing; run gen_mailbox.py --write")
         elif target.read_text(encoding="utf-8") != text:
             findings.append(f"{path}: differs from what {CONTRACT.name} generates; run gen_mailbox.py --write")
-    return findings
+    return findings + mailbox_margins.findings(contract, (root / mailbox_margins.PAGE).read_text(encoding="utf-8"))
 
 
-def write_all(contract: Contract, root: Path = REPO) -> None:
-    """Write every output."""
+def write_all(contract: Contract, root: Path = REPO) -> list[str]:
+    """Write every output and the margin table's written cells; returns why the table could not be written."""
     for path, text in generate(contract).items():
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         print(f"wrote {path}")
+    page = root / mailbox_margins.PAGE
+    text = page.read_text(encoding="utf-8")
+    try:
+        spliced = mailbox_margins.splice(contract, text)
+    except mailbox_margins.MarginError as exc:
+        return [str(exc)]
+    if spliced != text:
+        page.write_text(spliced, encoding="utf-8")
+        print(f"wrote {mailbox_margins.PAGE} (its response-margin table)")
+    return []
 
 
 #: The outputs a variant build compiles: the package, the skeleton and the header.
@@ -204,6 +234,37 @@ def _plant_all(texts: dict[str, str], path: str, old: str, new: str) -> dict[str
     planted = dict(texts)
     planted[path] = texts[path].replace(old, new)
     return planted
+
+
+#: One term of the skeleton's AND-OR read multiplexer: its select and its word.
+READ_OR_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{(rd_hit_w\[\d+\])\}\} & (32'\(.*\))\);?$")
+
+
+def _priority_chain(texts: dict[str, str]) -> dict[str, str]:
+    """A copy of the outputs whose register read multiplexer is a priority
+    chain over the same selects again, the form #870's AND-OR replaced."""
+    path = "hdl/milan/mailbox/KL_mbx.sv"
+    head, rest = texts[path].split("  always_comb begin : reg_read\n", 1)
+    body, tail = rest.split("\n  end : reg_read\n", 1)
+    lines = body.split("\n")
+    terms = [m for m in (READ_OR_TERM.match(ln) for ln in lines) if m]
+    if not terms:
+        raise AssertionError("self-test fixture: the skeleton's read multiplexer has no AND-OR term")
+    chain = ([ln for ln in lines if ln.startswith("    rd_hit_w[")] + ["    reg_rdata_w = '0;"]
+             + [f"    if ({m[1]}) reg_rdata_w = {m[2]};" for m in terms])
+    planted = dict(texts)
+    planted[path] = head + "  always_comb begin : reg_read\n" + "\n".join(chain) + "\n  end : reg_read\n" + tail
+    return planted
+
+
+#: Windows laid over one another past load()'s own block checks, each of which
+#: the read multiplexer's one-hot proof must refuse (#870): (arm, the contract's
+#: field, the field whose value it takes).
+OVERLAP_ARMS = (
+    ("face block laid over the publication block", "face_base", "pub_base"),
+    ("bound-talker table laid over the channel registers", "bnd_base", "ch_base"),
+    ("channel registers laid over the global registers", "ch_base", "if_base"),
+)
 
 
 def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
@@ -293,6 +354,13 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
                                           "MBX_PUB_SRC_BASE_C = 32'h00000040"), "MBX_PUB_SRC_BASE"),
         ("skeleton source register dropped", _plant_all(base, top, "MBX_PUB_SRC_REG_SRC_SID_HI_C",
                                                         "MBX_PUB_SRC_REG_SRC_SID_LO_C"), "SRC_SID_HI"),
+        # #870: the register read multiplexer is the AND-OR of its one-hot selects
+        ("skeleton read multiplexer a priority chain again", _priority_chain(base),
+         "is not the AND-OR of the contract's"),
+        ("skeleton read multiplexer missing a select", _plant(base, top,
+                                                              "    rd_hit_w[1] = rd_off_w == AW2_C'(MBX_REG_CAPS_C);"
+                                                              "   // CAPS\n", ""),
+         "is not the AND-OR of the contract's"),
     ]
 
 
@@ -394,6 +462,118 @@ def _contract_arms() -> list[tuple[str, str, str]]:
     ]
 
 
+def _with_refill(contract: Contract, name: str, refill_ms: int) -> Contract:
+    """The contract with one channel's refill period changed."""
+    return dataclasses.replace(contract, channels=type(contract.channels)(
+        dataclasses.replace(ch, refill_ms=refill_ms) if ch.name == name else ch for ch in contract.channels))
+
+
+def _margin_rows(page: str, channel: str) -> list[list[str]]:
+    """The margin table's rows for one channel, as cells."""
+    lines = mailbox_margins.split_page(page)[1][2:]
+    return [mailbox_margins.row_cells(ln) for ln in lines if f"| `{channel}` |" in ln]
+
+
+def _margin_plant(page: str, channel: str, cell: int, new: str) -> str:
+    """The page with one cell of the channel's first margin row replaced."""
+    row = next(ln for ln in mailbox_margins.split_page(page)[1][2:] if f"| `{channel}` |" in ln)
+    cells = mailbox_margins.row_cells(row)
+    cells[cell] = new
+    return page.replace(row, "| " + " | ".join(cells) + " |", 1)
+
+
+def _held(cell: str, more: int) -> str:
+    """A `token / held` cell of whole milliseconds, its held figure moved by `more`."""
+    token, held, unit = cell.replace("/", " ").split()
+    return f"{token} / {int(held) + more} {unit}"
+
+
+def _margin_selftest(contract: Contract) -> int:
+    """FR_NFR.md 3.4.1's margin table (#917, #1121): the tracked page is clean; a hand edit of a written cell or of
+    the header's T_egress, a rate change or a T_egress nobody regenerated, a margin that is not positive and a row
+    naming no channel are each named; and regenerating with aecp's refill_ms 5 ms longer moves aecp's held cells by
+    those 5 ms and nothing else."""
+    page = (REPO / mailbox_margins.PAGE).read_text(encoding="utf-8")
+    failures = 0
+    clean = mailbox_margins.findings(contract, page)
+    print(f"[{'ok' if not clean else 'FAIL'}] positive control: {mailbox_margins.PAGE}'s margin table is the "
+          f"contract's{': ' + clean[0] if clean else ''}")
+    failures += bool(clean)
+    aecp = _margin_rows(page, "aecp")
+    refill = next(ch.refill_ms for ch in contract.channels if ch.name == "aecp")
+    slow = _with_refill(contract, "aecp", refill + 5)
+    acmp = _margin_rows(page, "acmp")[0]
+    egress = mailbox_margins.egress((REPO / mailbox_margins.LOOP).read_text(encoding="utf-8"))["In every image"]
+    arms = (("a held allowance edited by hand", contract, _margin_plant(page, "aecp", 5, _held(aecp[0][5], 1)),
+             f"'{aecp[0][0]}' reads"),
+            ("the 20 ms service target in the tier-1 bound's place", contract, _margin_plant(page, "acmp", 4, acmp[3]),
+             f"'{acmp[0]}' reads"),
+            ("an SRP record's 8 ms of T_egress in another channel's place", contract,
+             page.replace(f"In every image, `T_egress` {egress} ms", "In every image, `T_egress` 8 ms"),
+             "the margin table's header is not"),
+            ("aecp refill_ms 5 ms longer, not regenerated", slow, page, f"'{aecp[-1][0]}' reads"),
+            ("a margin that is not positive", contract, _margin_plant(page, "acmp", 2, "25 ms"), "leaves no margin"),
+            ("a row naming no channel", contract, _margin_plant(page, "acmp", 1, "`acmq`"), "names no channel"))
+    for arm, variant, planted, needle in arms:
+        found = mailbox_margins.findings(variant, planted)
+        named = [f for f in found if needle in f]
+        print(f"[{'ok' if named else 'FAIL'}] margin arm {arm}: {(named or found or ['NOTHING FOUND'])[0]}")
+        bit = bool(named)
+        failures += not bit
+    moved = mailbox_margins.splice(slow, page)
+    want = [r[:5] + [_held(r[5], 5), *(_held(cell, -5) for cell in r[6:])] for r in aecp]
+    bit = (_margin_rows(moved, "aecp") == want and _margin_rows(moved, "acmp") == _margin_rows(page, "acmp")
+           and not mailbox_margins.findings(slow, moved))
+    print(f"[{'ok' if bit else 'FAIL'}] regenerated with aecp's refill_ms {refill + 5}: aecp's held cells "
+          f"{[', '.join(r[5:]) for r in _margin_rows(moved, 'aecp')]}, acmp's unchanged, and clean")
+    failures += not bit
+    return failures + _egress_selftest(contract, page)
+
+
+def _egress_selftest(contract: Contract, page: str) -> int:
+    """The margin table against ctrl_loop.h's T_egress (#1121): each figure it states moved by 1 ms, not regenerated,
+    is named by the header and by every row."""
+    loop, failures = (REPO / mailbox_margins.LOOP).read_text(encoding="utf-8"), 0
+    for name in ("1000", "100"):
+        moved = re.sub(rf"^(#define CTRL_LOOP_T_EGRESS_OTHER_{name}_MS )(\d+)u$",
+                       lambda m: f"{m[1]}{int(m[2]) + 1}u", loop, flags=re.M)
+        found = mailbox_margins.findings(contract, page, moved)
+        bit = moved != loop and len(found) == 1 + len(mailbox_margins.split_page(page)[1][2:])
+        print(f"[{'ok' if bit else 'FAIL'}] margin arm T_egress at {name} Mb/s 1 ms longer, not regenerated: "
+              f"{(found or ['NOTHING FOUND'])[0]}")
+        failures += not bit
+    return failures
+
+
+def _drift_selftest(contract: Contract) -> int:
+    """--check on a copy of the tree (#922): the regenerated outputs are clean; a line added by hand to any one
+    of them, a missing one, and a contract change nobody regenerated are each named by the stale file's path."""
+    page = "docs/reference/MAILBOX_CONTRACT.md"
+    slow = _with_refill(contract, "aecp", next(ch.refill_ms for ch in contract.channels if ch.name == "aecp") + 5)
+    edited = {path: text + "stale\n" for path, text in generate(contract).items()}
+    arms: list[tuple[str, Contract, dict[str, str | None], str]] = [
+        (f"{path} edited by hand", contract, {path: text}, f"{path}: differs") for path, text in edited.items()]
+    arms += [(f"{page} missing", contract, {page: None}, f"{page}: missing"),
+             ("aecp refill_ms 5 ms longer, not regenerated", slow, {}, f"{page}: differs")]
+    failures = 0
+    for arm, variant, planted, needle in [("", contract, {}, ""), *arms]:
+        with tempfile.TemporaryDirectory(prefix="mbx-drift-") as tmp:
+            margins = (REPO / mailbox_margins.PAGE).read_text(encoding="utf-8")
+            tree = {**generate(contract), mailbox_margins.PAGE: margins, **planted}
+            for path, text in tree.items():
+                target = Path(tmp) / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if text is not None:
+                    target.write_text(text, encoding="utf-8")
+            found = check_drift(variant, Path(tmp))
+        named = [f for f in found if needle in f]
+        bit = bool(named) if arm else not found
+        label = f"drift arm {arm}" if arm else "positive control: a regenerated tree has no drift"
+        print(f"[{'ok' if bit else 'FAIL'}] {label}: {(named or found or ['nothing found'])[0]}")
+        failures += not bit
+    return failures
+
+
 def selftest() -> int:
     """Every arm must bite, and the tracked outputs must pass."""
     contract = load()
@@ -401,6 +581,8 @@ def selftest() -> int:
     clean = crosscheck(contract, generate(contract))
     print(f"[{'ok' if not clean else 'FAIL'}] positive control: generated outputs cross-check clean")
     failures += bool(clean)
+    failures += _drift_selftest(contract)
+    failures += _margin_selftest(contract)
     for arm, planted, needle in _output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)
@@ -421,6 +603,17 @@ def selftest() -> int:
                 failures += 1
             except ContractError as exc:
                 print(f"[ok] contract arm {arm}: refused ({exc})")
+        # Windows laid over one another past load(): the read multiplexer's
+        # one-hot proof refuses each, naming both registers (#870).
+        for arm, field, other in OVERLAP_ARMS:
+            try:
+                generate(dataclasses.replace(contract, **{field: getattr(contract, other)}))
+                print(f"[FAIL] overlap arm {arm}: accepted")
+                failures += 1
+            except ContractError as exc:
+                bit = "both select offset" in str(exc)
+                print(f"[{'ok' if bit else 'FAIL'}] overlap arm {arm}: refused ({exc})")
+                failures += not bit
         # The two-interface variant the suite builds cross-checks clean; one
         # whose interface blocks run into the global registers is refused.
         found = write_variant(contract, 2, Path(tmp) / "if2")
@@ -462,9 +655,9 @@ def main(argv: list[str] | None = None) -> int:
     except ContractError as exc:
         print(f"REFUSED: {exc}")
         return 2
-    if args.write:
-        write_all(contract)
     findings: list[str] = []
+    if args.write:
+        findings += write_all(contract)
     if args.check or not (args.write or args.crosscheck):
         findings += check_drift(contract)
     if args.crosscheck:

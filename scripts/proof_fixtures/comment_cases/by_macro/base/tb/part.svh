@@ -1,0 +1,1 @@
+wire foo; // A

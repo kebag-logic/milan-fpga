@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // KLJ2 adaptation only; the core owns all live values, maps and validation.
 #include "aecp_nvm.h"
+#include "aecp_internal.h"
 #include "nvm_store.h"
 #include "wire.h"
 #include <string.h>
@@ -16,8 +17,15 @@ static bool value(struct aecp_nvm *n, unsigned group, unsigned index, struct aec
 	case NVM_G_FMTO: v->kind = AECP_CHANGE_FORMAT; v->type = 6u; return true;
 	case NVM_G_PTOF: v->kind = AECP_CHANGE_LATENCY; v->type = 6u; return true;
 	case NVM_G_NAME:
-		if (index >= n->name_count) return false;
-		*v = n->names[index]; return true;
+		for (size_t k = 0; k < n->name_runs; ++k) {
+			const struct aecp_name_run *r = &n->names[k];
+			unsigned at = index - r->ordinal;
+			if (at < r->count) {
+				*v = (struct aecp_value){AECP_CHANGE_NAME, r->type, (uint16_t)(r->index + at), r->name};
+				return true;
+			}
+		}
+		return false;
 	default: return false; // DR5: SUID and MCR remain deliberately erased.
 	}
 }
@@ -61,7 +69,7 @@ static enum nvm_apply apply(void *ctx, unsigned group, unsigned index, const uin
 		bool unused = false;
 		for (size_t k = 0; k < m->capacity; ++k) {
 			const uint8_t *r = p + k * 8u;
-			bool erased = wire_be64(r) == UINT64_MAX;
+			bool erased = aecp_get64(r) == UINT64_MAX;
 			if (erased) unused = true;
 			else {
 				if (unused) return refused(n, m); // No map edit on malformed framing.
@@ -97,10 +105,10 @@ static int latch(void *ctx, unsigned group, unsigned index, uint8_t *p, unsigned
 		memset(p, 0xff, len);
 		for (size_t k = 0; k < m->count; ++k) {
 			const struct aecp_mapping *r = &m->rows[k];
-			wire_put_be(p + 8u*k, r->stream, 2);
-			wire_put_be(p + 8u*k + 2u, r->channel, 2);
-			wire_put_be(p + 8u*k + 4u, r->cluster, 2);
-			wire_put_be(p + 8u*k + 6u, r->cluster_channel, 2);
+			aecp_put16(p + 8u*k, r->stream);
+			aecp_put16(p + 8u*k + 2u, r->channel);
+			aecp_put16(p + 8u*k + 4u, r->cluster);
+			aecp_put16(p + 8u*k + 6u, r->cluster_channel);
 		}
 		return 1;
 	}
@@ -114,19 +122,28 @@ static void release(void *ctx)
 	n->released = true; // The application opens AECP after this callback returns.
 }
 
-void aecp_nvm_init(struct aecp_nvm *n, struct aecp *core, const struct aecp_value *names, size_t count,
+void aecp_nvm_init(struct aecp_nvm *n, struct aecp *core, const struct aecp_name_run *names, size_t count,
 		   struct aecp_mapping *scratch, size_t capacity)
 {
 	memset(n, 0, sizeof *n);
-	n->core = core; n->names = names; n->name_count = count;
+	n->core = core; n->names = names; n->name_runs = count;
 	n->scratch = scratch; n->scratch_count = capacity;
 	n->port = (struct nvm_state){model_ready, apply, settle, rollback, latch, release, n};
 }
 
+// Every id nvm_rec_id_of returns has its bit: the names are layout 3's last block (#920).
+_Static_assert(NVM_ID_NAME + MILAN_NVM3_N_NAME <= 32u * AECP_NVM_WORDS, "every record id of the shape has a pending bit");
+
+// The record's id without the walk to its offset (nvm_rec_id_of): a mark costs
+// the same in any pass (#665, the share in ctrl_loop.h).
 static void mark(struct aecp_nvm *n, unsigned group, unsigned index)
 {
-	struct nvm_rec r = nvm_rec_of(group, index);
-	if (r.ok) n->pending[r.id / 32u] |= 1u << (r.id % 32u);
+	int id = nvm_rec_id_of(group, index);
+	if (id < 0) return;
+	uint32_t bit = 1u << ((unsigned)id % 32u);
+	uint32_t *word = &n->pending[(unsigned)id / 32u];
+	if ((*word & bit) == 0u) ++n->pending_count; // a record queued twice is delivered once
+	*word |= bit;
 }
 
 void aecp_nvm_changed(struct aecp_nvm *n, enum aecp_change kind, uint16_t type, uint16_t index)
@@ -139,24 +156,38 @@ void aecp_nvm_changed(struct aecp_nvm *n, enum aecp_change kind, uint16_t type, 
 	case AECP_CHANGE_LATENCY: mark(n, NVM_G_PTOF, index); break;
 	case AECP_CHANGE_MAP: mark(n, type == 14u ? NVM_G_MAPI : NVM_G_MAPO, index); break;
 	case AECP_CHANGE_NAME:
-		for (size_t k = 0; k < n->name_count; ++k) {
-			if (n->names[k].type == type && n->names[k].index == index) mark(n, NVM_G_NAME, (unsigned)k);
+		for (size_t k = 0; k < n->name_runs; ++k) {
+			const struct aecp_name_run *r = &n->names[k];
+			unsigned at = (unsigned)index - r->index;
+			if (r->type == type && at < r->count) mark(n, NVM_G_NAME, r->ordinal + at);
 		}
 		break;
 	default: break;
 	}
 }
 
+// The lowest pending record, one a pass. A clear word is passed over whole
+// (#665: testing all 256 bits cost about 20,000 cycles of every pass), and a
+// pass with nothing pending tests no word (#920: the space is 36 words).
 bool aecp_nvm_poll(struct aecp_nvm *n)
 {
-	for (unsigned id = 0; id < 256u; ++id) {
-		uint32_t bit = 1u << (id % 32u);
-		if ((n->pending[id / 32u] & bit) != 0u) {
-			n->pending[id / 32u] &= ~bit;
-			struct nvm_rec r = nvm_rec_by_id(id);
-			nvm_store_changed(r.group, r.index);
-			return true;
+	if (n->pending_count == 0u) {
+		return false;
+	}
+	for (unsigned w = 0; w < sizeof n->pending / sizeof n->pending[0]; ++w) {
+		uint32_t word = n->pending[w];
+		if (word == 0u) {
+			continue;
 		}
+		unsigned bit = 0;
+		while ((word & 1u) == 0u) {
+			word >>= 1;
+			++bit;
+		}
+		n->pending[w] &= ~(1u << bit);
+		--n->pending_count;
+		nvm_store_changed_id(32u * w + bit);
+		return true;
 	}
 	return false;
 }

@@ -6,14 +6,16 @@
 #
 #   ./build.sh ax7101                  # ship shape (cbsf lineage) -> work/build_ax7101_<tag>
 #   ./build.sh arty                    # Arty A7-100 bring-up shape
+#   ./build.sh ax7a200t                # the ax7101 ship shape on the XC7A200T die (#911)
 #   ./build.sh ax7101 arty             # BOTH boards, parallel, 90 s stagger
 #   ./build.sh --sweep ax7101          # 3-directive place sweep (epo/spr/etm), per the
 #                                      # saturate-the-box rule (3 x 32 threads)
 #   TAG=myrun ./build.sh arty          # output dir suffix (default: date +%m%d%H%M)
 #   ./build.sh arty -- --sys-clk-freq 90e6   # append/override milan_soc.py args
 #   ./build.sh ax8x8 --dry-run           # print the launch line, start nothing.
-#                                      # The entity-definition refusal is PREVIEWED,
-#                                      # not enforced; every other refusal here is
+#                                      # The entity-definition and platform-image
+#                                      # refusals are PREVIEWED, not enforced, and
+#                                      # Vivado is not looked for; every other is
 #                                      # enforced in a dry run exactly as in a launch.
 #                                      # A dry run still RUNS THE BUILDER (design_argv):
 #                                      # it rewrites this config's artefacts under
@@ -25,6 +27,15 @@
 #   BUILD_CFG=configs/endstation_ax7101_8x8.yaml ./build.sh ax7101
 #                                      # a named recipe's flow flags on another config
 #                                      # under configs/ (sweep.sh: SWEEP_CFG)
+#   BUILD_PLACEMENT=all-fabric ./build.sh ax7101
+#                                      # the config at another control placement: the
+#                                      # builder's --placement recipe, every other key
+#                                      # the config's (#665). The AX7101 configs
+#                                      # ship the split placement, whose launch reads
+#                                      # the platform image the builder's argv names
+#                                      # (sw/builder/out/<config>/ctrl_app.elf,
+#                                      # built by platform_image.py build); the
+#                                      # all-fabric build stays built and gated here.
 #
 # Discipline encoded here (docs/integration/BUILDING.md):
 #   * every build: setsid nohup (harness task-kills must never reap Vivado),
@@ -46,6 +57,7 @@
 
 set -euo pipefail
 WORK=$HOME/litex-milan/work
+VIVADO_SETTINGS=$HOME/Xilinx2/2026.1/Vivado/settings64.sh
 SOC_DIR="$(cd "$(dirname "$0")" && pwd)"
 TAG=${TAG:-$(date +%m%d%H%M)}
 STAGGER=90
@@ -58,8 +70,9 @@ board_serials() {
     # the environment or in sw/litex/boards.local.sh (gitignored; template =
     # boards.local.sh.example). policy = what this board's QSPI holds:
     #   both boards "boot" (USER 2026-07-20: "to flash use qspi"): bitstream at
-    #   offset 0 in a dedicated 4 MiB slot, followed by the raw AEM image at
-    #   4 MiB per flashboot_layout.json. Every named config is bare-metal (#259).
+    #   offset 0 in the die's slot (4 MiB on the XC7A100T, 10 MiB on the
+    #   XC7A200T, #911), followed by the raw AEM image where that slot ends,
+    #   per flashboot_layout.json. Every named config is bare-metal (#259).
     [ -f "$SOC_DIR/boards.local.sh" ] && . "$SOC_DIR/boards.local.sh"
     AX_FTDI="${AX_FTDI:-SET_AX_FTDI}"       # sentinel fails loudly in openFPGALoader
     ARTY_FTDI="${ARTY_FTDI:-SET_ARTY_FTDI}"
@@ -67,6 +80,7 @@ board_serials() {
 board_facts() {  # -> "serial cable fpga_part flash_policy bit_name"
     case "$1" in
         ax7101|ax8x8) echo "$AX_FTDI ft232    xc7a100tfgg484 boot      alinx_ax7101.bit";;
+        ax7a200t)     echo "$AX_FTDI ft232    xc7a200tfbg484 boot      alinx_ax7101.bit";;
         arty)          echo "$ARTY_FTDI digilent xc7a100tcsg324 boot      digilent_arty.bit";;
         *)      return 1;;
     esac
@@ -75,7 +89,7 @@ gptp_owner_for_config() {
     # #259: the fabric plane is the one gPTP owner, so every named product
     # configuration must select it.
     case "$1" in
-        ax7101|ax8x8|arty) echo fabric;;
+        ax7101|ax8x8|ax7a200t|arty) echo fabric;;
         *)          return 1;;
     esac
 }
@@ -192,7 +206,7 @@ recipe_config() {  # -> the end-station config named recipe "$1" builds
         echo "$BUILD_CFG"; return
     fi
     case "$1" in
-        ax7101) echo "configs/endstation_ax7101_1x1_tdm8.yaml";;
+        ax7101|ax7a200t) echo "configs/endstation_ax7101_1x1_tdm8.yaml";;
         ax8x8)  echo "configs/endstation_ax7101_8x8.yaml";;
         arty)   echo "configs/endstation_arty_current.yaml";;
         *)      echo "no end-station config is bound to '$1'" >&2; return 1;;
@@ -312,7 +326,11 @@ regenerate() {
     SNAP=$(mktemp -d) || { echo "refusing to build: could not create the temporary directory that holds the tracked generated files while the builder runs (mktemp -d failed). Nothing was regenerated." >&2; return 1; }
     snapshot_tracked_generated || { rm -rf "$SNAP"; return 1; }
     rc=0
-    python3 "$REPO_ROOT/sw/builder/endstation_builder.py" "$REPO_ROOT/$cfg" > /dev/null || rc=$?
+    # BUILD_PLACEMENT, when set, is the builder's placement recipe (#665): the config
+    # at that control placement, its shape unchanged; the builder refuses a name it lacks
+    placement=()
+    [ -n "${BUILD_PLACEMENT:-}" ] && placement=(--placement "$BUILD_PLACEMENT")
+    python3 "$REPO_ROOT/sw/builder/endstation_builder.py" "$REPO_ROOT/$cfg" "${placement[@]}" > /dev/null || rc=$?
     restore_tracked_generated
     if [ -n "$STUCK" ]; then
         echo "refusing to build: regenerating $cfg rewrote tracked generated file(s) and PUTTING THEM BACK FAILED (endstation_builder.py exited $rc). Put each one back by hand with a cp of the second path over the first, then remove $SNAP yourself - it is deliberately NOT deleted, because it holds the only copy of your bytes. STILL THIS RUN'S OUTPUT, not yours:$STUCK" >&2
@@ -379,6 +397,13 @@ cfg_ax7101() {   # shipping bare-metal shape (endstation_ax7101_1x1_tdm8): flow 
     echo "--synth-directive AreaOptimized_high --opt-directive ExploreArea \
           --place-directive ExtraPostPlacementOpt"
 }
+cfg_ax7a200t() { # the ax7101 shipping shape on the board's XC7A200T die (#911)
+    # The same end-station config, so the same design argv, and the AX7101's
+    # flow flags read from cfg_ax7101 rather than restated. --fpga-part is the
+    # one difference: the die, not the design (the board's pins, banks and
+    # constraints are alinx_ax7101.py's for both).
+    echo "$(cfg_ax7101) --fpga-part xc7a200t-fbg484-2"
+}
 cfg_ax8x8() {    # 8-stream (64ch) bare-metal shape (endstation_ax7101_8x8): flow flags
     # The deployed 0x00010022 gateware came from the x32f1_eto sweep; this
     # recipe has never produced a bitstream. Its design facts are the
@@ -415,6 +440,16 @@ parse_args() {
     done
     [ ${#CONFIGS[@]} -gt 0 ] || { echo "usage: $0 <config> [<config> ...] [--sweep] [--dry-run] [-- extra args]" >&2; exit 2; }
     [ -z "${BUILD_CFG:-}" ] || [ ${#CONFIGS[@]} -eq 1 ] || { echo "BUILD_CFG rebinds ONE named recipe: name one config" >&2; exit 2; }
+    # The recipe binds the config, and with it the platform image: a second
+    # definition would launch one board's SoC with the other's firmware.
+    # argparse takes a flag's start for the flag, from --en on.
+    read -ra words <<< "${EXTRA[*]:-}"
+    for word in "${words[@]}"; do
+        word=${word%%=*}
+        if [ ${#word} -gt 3 ] && [[ --entity-gen-dir == "$word"* ]]; then
+            echo "refusing $word after --: name the config with BUILD_CFG=configs/<config>.yaml" >&2; exit 2
+        fi
+    done
 }
 
 check_entity_shapes() {
@@ -447,8 +482,8 @@ check_entity_shapes() {
             # A dry run launches nothing, so it previews this refusal beside
             # the launch line instead of stopping: the shape gate reads every
             # recipe's argv out of its dry run, whichever config owns the
-            # tree (#402). Every OTHER refusal in this script is enforced in
-            # a dry run exactly as in a launch.
+            # tree (#402). So does the platform image's; every OTHER refusal
+            # of the shape is enforced in a dry run exactly as in a launch.
             if [ "$DRY" = 1 ]; then
                 echo "DRY [$c] a launch would be REFUSED: $why"
             else
@@ -483,13 +518,46 @@ expand_jobs() {
     [ ${#JOBS[@]} -le 3 ] || { echo "refusing ${#JOBS[@]} parallel builds (box saturates at 3 x 32 threads); split the call" >&2; exit 2; }
 }
 
+check_platform_images() {
+    # ---- a split launch reads a platform image: is it this config's? (#1178) -------
+    # Asked for every job before the first one starts, because milan_soc.py's
+    # own error would land in a background log under a LAUNCHED line. A dry run
+    # launches nothing, so it previews the refusal, as the shape gate does.
+    for job in "${JOBS[@]}"; do
+        # shellcheck disable=SC2086
+        why=$(python3 "$SOC_DIR/platform_image.py" check ${job#*|} ${EXTRA[*]:-} 2>&1) && continue
+        if [ "$DRY" = 1 ]; then
+            echo "DRY [${job%%|*}] a launch would be REFUSED: $why"
+        else
+            echo "refusing to build '${job%%|*}': $why" >&2
+            exit 2
+        fi
+    done
+}
+
+launch_log() {   # -> the launch log of job "$1"
+    echo "$WORK/build_$1_${TAG}.launch.log"
+}
+
+prepare_launch() {
+    # ---- what a detached job needs, looked for while its error is still seen (#1178)
+    [ "$DRY" = 1 ] && return 0
+    [ -f "$VIVADO_SETTINGS" ] && [ -r "$VIVADO_SETTINGS" ] || { echo "refusing to build: cannot read $VIVADO_SETTINGS; link the Vivado 2026.1 install there" >&2; exit 2; }
+    [ -x "$HOME/litex-milan/venv/bin/python3" ] || { echo "refusing to build: no LiteX environment at $HOME/litex-milan/venv" >&2; exit 2; }
+    mkdir -p "$WORK" || { echo "refusing to build: cannot make the work directory $WORK" >&2; exit 2; }
+    for job in "${JOBS[@]}"; do
+        log=$(launch_log "${job%%|*}")
+        : > "$log" || { echo "refusing to build '${job%%|*}': cannot write $log" >&2; exit 2; }
+    done
+}
+
 launch_jobs() {
     # ---- launch ---------------------------------------------------------------------
     first=1
     for job in "${JOBS[@]}"; do
         name=${job%%|*}; args=${job#*|}
         out="$WORK/build_${name}_${TAG}"
-        cmd="cd $SOC_DIR && source $HOME/Xilinx2/2026.1/Vivado/settings64.sh && "
+        cmd="cd $SOC_DIR && source $VIVADO_SETTINGS && "
         cmd+="export PATH=$HOME/litex-milan/venv/bin:\$PATH && "
         # Same seed as sweep.sh: LiteX spells the CPU ISA argument from a
         # Python set, the netlist cache hashes that spelling, and an unpinned
@@ -502,8 +570,9 @@ launch_jobs() {
         fi
         [ "$first" = 1 ] || { echo "stagger ${STAGGER}s (shared pythondata checkout)"; sleep "$STAGGER"; }
         first=0
-        setsid nohup bash -c "$cmd" > "$WORK/build_${name}_${TAG}.launch.log" 2>&1 &
-        echo "LAUNCHED [$name] pid=$! out=$out log=$WORK/build_${name}_${TAG}.launch.log"
+        log=$(launch_log "$name")
+        setsid nohup bash -c "$cmd" > "$log" 2>&1 &
+        echo "LAUNCHED [$name] pid=$! out=$out log=$log"
     done
 }
 
@@ -517,6 +586,8 @@ main() {
     parse_args "$@"
     check_entity_shapes
     expand_jobs
+    check_platform_images
+    prepare_launch
     launch_jobs
 }
 main "$@"

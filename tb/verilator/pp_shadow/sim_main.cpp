@@ -86,13 +86,31 @@
 //
 //   J. The global anti-wedge invariant: accepted == answered over every cycle.
 //
+//   DR. A control frame LOST TO A FULL FIFO IS COUNTED (#854). The tap cannot
+//      backpressure the MAC and its FIFO drops a whole frame it has no room
+//      for while holding tready high, so the drop count must come from the
+//      FIFO's own overflow indication. 100 back-to-back 64-byte ADP frames
+//      (and eight of 16 bytes, kept at their second beat) outrun the
+//      serializer, which drains eight bytes every nine cycles (one byte a
+//      cycle while it holds a word, one cycle to pop each word); the harness
+//      counts every frame the serializer hands to the processor, whole and in
+//      order, and requires the frames offered less the frames handed out to
+//      equal PP_DIAG[15:8]. A refused frame that meets the full FIFO loses no
+//      control frame and is not counted. A one-beat runt is not counted
+//      either: rx_mac_filter ahead of the tap drops every runt, and a build
+//      that prunes the filter (RXFILT_P = 0, RXFILT_PRUNED here, which
+//      drops_mutant.py builds) lets runts meet the full FIFO. A frame as long
+//      as the FIFO (4,096 bytes) fits; one byte longer, the FIFO drops it
+//      even when empty, and it is lost and counted. The count saturates at
+//      255.
+//
 // The talker source enable is NOT a -G any more: KL_pp_shadow's SRC_EN_MASK_P
 // is deleted and milan_datapath drives cfg_src_en_i from the entity shape
 // ({ACMP_SRC_C{1'b1}}), so every declared STREAM_OUTPUT is live on every
 // build. There is no "no source enabled" arm left to select.
 //
 // Frames are injected LITTLE-LANE (tdata[7:0] = first wire byte). That is the
-// silicon convention of the RX tap — KL_maap.sv:154 states it and tests the
+// silicon convention of the RX tap: KL_maap.sv (function lane) reads it so and tests the
 // EtherType at lanes 4/5. The vlan_frame() helper in milan_dp/sim_main.cpp
 // packs the OTHER way for the TX classifier path; copying it here would feed
 // the processor byte-swapped frames and every accept check would read a
@@ -123,6 +141,13 @@
 #define DECLARATION_OUTPUTS 1
 #endif
 
+//! 1 in a build of milan_datapath with RXFILT_P = 0 (the Makefile's RXFILT=0,
+//! which drops_mutant.py builds): no rx_mac_filter ahead of the tap, so a
+//! one-beat runt reaches it (#854)
+#ifndef RXFILT_PRUNED
+#define RXFILT_PRUNED 0
+#endif
+
 namespace {
 
 //! Everything the substitution harness owns: the Verilated model it
@@ -135,7 +160,7 @@ class PpShadowHarness {
     //! `final()` and frees it on every path out, so there is no teardown at
     //! the bottom of this function to skip (R.11, R.20, C.149)
     int run(bool pending_only, bool first_probe_only, bool crf_stop_only,
-            bool reboot_only) {
+            bool reboot_only, bool drops_only) {
         const milan::tb::Model<Vmilan_datapath> model;
         dut = model.get();                  // the harness's observing pointer
 
@@ -147,6 +172,8 @@ class PpShadowHarness {
 
         if (reboot_only) {
             grade_reboot_resets_the_end_station();
+        } else if (drops_only) {
+            grade_control_frames_lost_to_a_full_fifo_are_counted();
         } else if (first_probe_only) {
             provision_the_identity_before_enable();
             enable_the_entity_and_read_the_class_d_baseline();
@@ -182,8 +209,10 @@ class PpShadowHarness {
             grade_heal_before_answer();
             grade_backend_rejection_reaches_the_processor();
             grade_generated_domain_binding();
+            //! after every check that reads the drop count as 0
+            grade_control_frames_lost_to_a_full_fifo_are_counted();
         }
-        if (!first_probe_only && !crf_stop_only && !reboot_only) {
+        if (!first_probe_only && !crf_stop_only && !reboot_only && !drops_only) {
             grade_pending_live_writes();
 #if DECLARATION_OUTPUTS == 2
             if (!pending_only) grade_crf_stop_regression();
@@ -420,10 +449,12 @@ class PpShadowHarness {
         long early_hold = 0;
         long early_csib = 0;
         bool req_seen = false;
+        bool start_seen = false;    //! the reset controller left its idle phase
         bool hold_seen = false;
         bool hold_dropped = false;
         bool backed_at_req = true;
         uint64_t req_rise = 0;
+        uint64_t start_at = 0;
         uint64_t hold_rise = 0;
         std::vector<std::pair<uint64_t, uint32_t>> words;
     };
@@ -442,6 +473,10 @@ class PpShadowHarness {
             rb.req_seen = true;
             rb.req_rise = cycle_count;
             rb.backed_at_req = rp->milan_datapath__DOT__pp_nvm_backed_w;
+        }
+        if (!rb.start_seen && rp->milan_datapath__DOT__reboot_ctrl__DOT__state_r != 0) {
+            rb.start_seen = true;
+            rb.start_at = cycle_count;
         }
         if (!rb.hold_seen && hold) {
             rb.hold_seen = true;
@@ -1935,6 +1970,235 @@ class PpShadowHarness {
         after = axi_read(A_PP_DIAG) & 0xFF;
         ck("8 IPv4 frames REJECTED (rx_frames flat)", after - before, 0);
         ck("and none of them was counted as a drop", (axi_read(A_PP_DIAG) >> 8) & 0xFF, 0);
+    }
+
+    // ---- DR. a control frame lost to a full FIFO is counted (#854) --------
+    //! What the harness saw leave the tap's serializer, and the FIFO's own
+    //! overflow strobes, over one burst.
+    struct TapTally {
+        std::vector<std::vector<uint8_t>> handed;   //!< whole frames, in order
+        std::vector<uint8_t> partial;               //!< the frame being serialized
+        unsigned overflows = 0;                     //!< status_overflow cycles
+    };
+
+    //! one cycle's view of the serializer's byte stream into the processor
+    void tap_sample(TapTally& t) {
+        const auto* rp = dut->rootp;
+        if (rp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__ff_overflow_w) t.overflows++;
+        if (!rp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_rx_valid_w) return;
+        t.partial.push_back(rp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_rx_data_w);
+        if (rp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__pp_rx_last_w) {
+            t.handed.push_back(t.partial);
+            t.partial.clear();
+        }
+    }
+
+    //! Every frame back to back on the MAC RX port, one beat a cycle while
+    //! the port is ready, then `tail` idle cycles for the serializer to
+    //! drain; the tap is sampled on every cycle of both.
+    TapTally inject_burst(const std::vector<std::vector<uint8_t>>& frames, int tail) {
+        std::vector<uint64_t> bw;
+        std::vector<uint8_t> bk, bl;
+        for (const auto& f : frames) {
+            const size_t beats = (f.size() + 7) / 8;
+            for (size_t b = 0; b < beats; b++) {
+                uint64_t w = 0;
+                uint8_t k = 0;
+                for (size_t i = 8 * b; i < f.size() && i < 8 * b + 8; i++) {
+                    w |= static_cast<uint64_t>(f[i]) << (8 * (i % 8));
+                    k |= static_cast<uint8_t>(1u << (i % 8));
+                }
+                bw.push_back(w); bk.push_back(k); bl.push_back(b == beats - 1);
+            }
+        }
+        TapTally t;
+        dut->m_axis_mac_tx_tready = 1;
+        size_t idx = 0;
+        int idle = 0;
+        while (idle < tail) {
+            if (idx < bw.size()) {
+                dut->s_axis_mac_rx_tdata  = bw[idx];
+                dut->s_axis_mac_rx_tkeep  = bk[idx];
+                dut->s_axis_mac_rx_tvalid = 1;
+                dut->s_axis_mac_rx_tlast  = bl[idx];
+            } else {
+                dut->s_axis_mac_rx_tvalid = 0; dut->s_axis_mac_rx_tlast = 0;
+                idle++;
+            }
+            lo();
+            tap_sample(t);
+            const bool in_acc = dut->s_axis_mac_rx_tvalid && dut->s_axis_mac_rx_tready;
+            hi();
+            if (in_acc) idx++;
+        }
+        dut->s_axis_mac_rx_tvalid = 0;
+        return t;
+    }
+
+    //! An ADP ENTITY_DISCOVER header cut to `len` bytes, its last byte the tag
+    //! that tells the frames of a burst apart.
+    std::vector<uint8_t> drop_adp(size_t len, uint8_t tag) {
+        std::vector<uint8_t> f(kAdpduWireBytes);
+        build_adp_discover(f.data());
+        f.resize(len);
+        f[len - 1] = tag;
+        return f;
+    }
+
+    //! true when every frame handed out is an offered frame, whole and in order
+    bool handed_in_order(const TapTally& t, const std::vector<std::vector<uint8_t>>& offered) {
+        size_t at = 0;
+        for (const auto& h : t.handed) {
+            while (at < offered.size() && offered[at] != h) at++;
+            if (at == offered.size()) return false;
+            at++;
+        }
+        return t.partial.empty();
+    }
+
+    //! The FIFO holds RX_FIFO_BYTES_P (4,096) and drains one word every nine
+    //! cycles, so this many idle cycles empties it from full with margin.
+    static constexpr int kDrainCycles = 8000;
+
+    //! whether a one-beat runt offered at the MAC reaches the tap in this build
+    static constexpr bool kRuntsReachTheTap = RXFILT_PRUNED != 0;
+
+    uint32_t drop_count() { return (axi_read(A_PP_DIAG) >> 8) & 0xFF; }
+
+    //! One-beat runts between kept frames, in the refused burst's shape: 100
+    //! frames of 64 bytes fill the FIFO, then each 8-byte runt follows a
+    //! 16-byte frame. rx_mac_filter drops every runt ahead of the tap, so in a
+    //! filtered build none reaches the FIFO; with the filter pruned
+    //! (RXFILT_PRUNED) runts meet the full FIFO, and a runt is never a control
+    //! frame lost. Returns the kept frames lost.
+    uint32_t grade_runts_at_a_full_fifo_are_not_counted() {
+        char det[128];
+        std::vector<std::vector<uint8_t>> runted, runted_kept;
+        for (unsigned n = 0; n < 100; n++) {
+            runted_kept.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+            runted.push_back(runted_kept.back());
+        }
+        for (unsigned n = 0; n < 100; n++) {
+            runted_kept.push_back(drop_adp(16, static_cast<uint8_t>(0x80 + n)));
+            runted.push_back(runted_kept.back());
+            runted.push_back(drop_adp(8, static_cast<uint8_t>(0xC0 + (n & 0x3F))));
+        }
+        const uint32_t before_r = drop_count();
+        TapTally r = inject_burst(runted, kDrainCycles);
+        const uint32_t lost_r = static_cast<uint32_t>(runted_kept.size() - r.handed.size());
+        const uint32_t count_r = drop_count() - before_r;
+        snprintf(det, sizeof det, "100 runts offered, %u kept lost, count +%u, %u FIFO overflows",
+                 lost_r, count_r, r.overflows);
+        printf("  DR runt burst (%s): %s\n", kRuntsReachTheTap ? "rx_mac_filter pruned" : "filtered", det);
+        ck_true("DR the runt burst loses kept frames", lost_r > 0, det);
+        if (kRuntsReachTheTap) {
+            ck_true("DR with the filter pruned the runts meet the full FIFO", r.overflows > lost_r, det);
+        } else {
+            ck("DR the filter drops every runt ahead of the tap: one overflow per kept frame lost",
+               r.overflows, lost_r);
+        }
+        ck("DR ...and runts are not counted: the kept frames lost equal the count", count_r, lost_r);
+        ck_true("DR ...the kept frames of the runt burst handed out whole and in order",
+                handed_in_order(r, runted_kept), "against the offered kept sequence");
+        return lost_r;
+    }
+
+    //! A frame as long as the FIFO (4,096 bytes, 512 words) fits in it empty
+    //! and is handed out whole; one byte longer, the FIFO drops it by itself
+    //! although it is empty (DROP_OVERSIZE_FRAME), so it is lost and counted,
+    //! and the frame behind it still gets through. Returns the frames lost.
+    uint32_t grade_a_frame_longer_than_the_fifo_is_counted() {
+        char det[128];
+        const uint32_t before_e = drop_count();
+        const std::vector<std::vector<uint8_t>> fits{drop_adp(4096, 0x5A)};
+        TapTally e = inject_burst(fits, kDrainCycles);
+        snprintf(det, sizeof det, "%zu of 1 handed out, %u FIFO overflows, count +%u",
+                 e.handed.size(), e.overflows, drop_count() - before_e);
+        printf("  DR 4,096-byte frame: %s\n", det);
+        ck_true("DR a frame as long as the FIFO is kept and handed out whole",
+                e.overflows == 0 && handed_in_order(e, fits) && e.handed.size() == 1, det);
+        ck("DR ...and is not counted", drop_count() - before_e, 0);
+        const std::vector<std::vector<uint8_t>> longer{drop_adp(4097, 0x5B), drop_adp(64, 0x5C)};
+        TapTally g = inject_burst(longer, kDrainCycles);
+        const uint32_t count_g = drop_count() - before_e;
+        snprintf(det, sizeof det, "2 offered, %zu handed out, %u FIFO overflows, count +%u",
+                 g.handed.size(), g.overflows, count_g);
+        printf("  DR 4,097-byte frame, then 64 bytes: %s\n", det);
+        ck_true("DR a frame longer than the FIFO is lost and the frame behind it handed out",
+                g.overflows == 1 && g.handed.size() == 1 && g.handed[0] == longer[1] && g.partial.empty(), det);
+        ck("DR the frame longer than the FIFO is counted", count_g, 1);
+        return static_cast<uint32_t>(fits.size() - e.handed.size()) +
+               static_cast<uint32_t>(longer.size() - g.handed.size());
+    }
+
+    void grade_control_frames_lost_to_a_full_fifo_are_counted() {
+        printf("[DR] a control frame lost to a full FIFO is counted (#854)\n");
+        run_idle(kDrainCycles);
+        ck("DR the drop count reads 0 while nothing was lost", drop_count(), 0);
+
+        // 100 back-to-back 64-byte ADP frames, then eight of 16 bytes that the
+        // tap keeps at their second beat: 6,528 bytes at a 4,096-byte FIFO
+        std::vector<std::vector<uint8_t>> kept;
+        for (unsigned n = 0; n < 100; n++) kept.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+        for (unsigned n = 0; n < 8; n++) kept.push_back(drop_adp(16, static_cast<uint8_t>(0x80 + n)));
+        TapTally a = inject_burst(kept, kDrainCycles);
+        const uint32_t lost_a = static_cast<uint32_t>(kept.size() - a.handed.size());
+        const uint32_t count_a = drop_count();
+        char det[128];
+        snprintf(det, sizeof det, "%zu offered, %zu handed out, %u lost, count %u",
+                 kept.size(), a.handed.size(), lost_a, count_a);
+        printf("  DR burst: %s\n", det);
+        ck_true("DR a burst past the FIFO loses frames and counts them", lost_a > 0 && count_a > 0, det);
+        ck("DR the burst's lost frames equal the drop count", count_a, lost_a);
+        ck_true("DR ...each frame handed out whole and in order", handed_in_order(a, kept),
+                "against the offered sequence");
+        ck_true("DR ...and the FIFO holds 4,096 bytes of it before it loses one",
+                a.handed.size() >= 4096u / 64u, det);
+
+        // refused frames between kept ones, turned away by the full FIFO: none
+        // of them is a control frame lost. A frame behind one the FIFO dropped
+        // finds that frame's words reclaimed, so it meets a FIFO that is full
+        // only behind a kept frame that took its last words: 100 frames of 64
+        // bytes fill it, then each refused frame follows a 16-byte frame, which
+        // commits whenever two words are free
+        std::vector<std::vector<uint8_t>> mixed, mixed_kept;
+        for (unsigned n = 0; n < 100; n++) {
+            mixed_kept.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+            mixed.push_back(mixed_kept.back());
+        }
+        for (unsigned n = 0; n < 100; n++) {
+            mixed_kept.push_back(drop_adp(16, static_cast<uint8_t>(0x80 + n)));
+            mixed.push_back(mixed_kept.back());
+            std::vector<uint8_t> ip(64);
+            build_ipv4(ip.data());
+            ip[63] = static_cast<uint8_t>(n);
+            mixed.push_back(ip);
+        }
+        TapTally b = inject_burst(mixed, kDrainCycles);
+        const uint32_t lost_b = static_cast<uint32_t>(mixed_kept.size() - b.handed.size());
+        const uint32_t count_b = drop_count() - count_a;
+        snprintf(det, sizeof det, "%u kept lost, count +%u, %u FIFO overflows", lost_b, count_b, b.overflows);
+        printf("  DR refused burst: %s\n", det);
+        ck_true("DR the refused frames met the full FIFO", b.overflows > lost_b, det);
+        ck("DR ...and are not counted: the kept frames lost equal the count", count_b, lost_b);
+        ck_true("DR ...the kept frames handed out whole and in order", handed_in_order(b, mixed_kept),
+                "against the offered kept sequence");
+
+        const uint32_t lost_r = grade_runts_at_a_full_fifo_are_not_counted();
+        const uint32_t lost_e = grade_a_frame_longer_than_the_fifo_is_counted();
+
+        // 400 more: past 255 lost in all, and the count holds at 255
+        std::vector<std::vector<uint8_t>> flood;
+        for (unsigned n = 0; n < 400; n++) flood.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+        TapTally d = inject_burst(flood, kDrainCycles);
+        const uint32_t lost_all = lost_a + lost_b + lost_r + lost_e +
+                                  static_cast<uint32_t>(flood.size() - d.handed.size());
+        snprintf(det, sizeof det, "%u frames lost in all", lost_all);
+        printf("  DR flood: %s\n", det);
+        ck_true("DR the bursts lose more than 255 frames in all", lost_all > 255, det);
+        ck("DR the count saturates at 255", drop_count(), 255);
+        run_idle(kDrainCycles);
+        ck("DR ...and holds there", drop_count(), 255);
     }
 
     // ---- D. SUBSTITUTION: it transmits, and the wire CARRIES it ------------
@@ -3584,8 +3848,8 @@ class PpShadowHarness {
     //   * 96000, a listed rate: SUCCESS carrying 96000, GET 96000, and exactly
     //     one unsolicited SET_SAMPLING_RATE carrying 96000 at the second
     //     controller.
-    // And what the FABRIC does with either: nothing. No port of KL_pp_shadow
-    // carries a sampling rate (its banner says why) and KL_media_nco is
+    // And what the FABRIC does with either: nothing. The fabric has no dedicated
+    // sampling-rate output from the processor, and KL_media_nco is
     // elaborated at FS_HZ_P = 48000, so the media grid on media_lrclk_o, the
     // one external view of it, is counted over the same window before and
     // after each SET and must not move. An accepted rate is therefore a claim
@@ -3709,7 +3973,7 @@ class PpShadowHarness {
     }
 
     //! toggles of media_lrclk_o over kGridWindowCycles: the media grid at the
-    //! one pin that shows it (fs/2 square, milan_datapath's banner)
+    //! one pin that shows it, a square wave of half the sample rate
     uint32_t media_grid_toggles() {
         dut->m_axis_mac_tx_tready = 1;
         uint32_t n = 0;
@@ -3736,13 +4000,13 @@ class PpShadowHarness {
     // neither the documentation nor the RTL was right about it.
     //
     // The registration is REAL, on the MAC RX port, and it needs a real bind
-    // first: the processor's registrar matches the exact {stream_id, DA, VID}
-    // triple the sink settled with and ignores every attribute until the sink
-    // is armed. So this group binds STREAM_INPUT 0 over ACMP the way a
-    // controller does - BIND_RX, then play the talker that answers the
-    // listener's probe - and only then declares attributes for that stream
-    // from the bridge port. It runs after [R] and before [M2], whose reset
-    // wipes both the bind and the registration.
+    // first: a sink reports a Talker registration only once it is armed and
+    // settled on the exact {stream_id, DA, VID}; since processor #212 a value
+    // the port registered before the settle is applied at the settle. So this
+    // group binds STREAM_INPUT 0 over ACMP as a controller does - BIND_RX, then
+    // play the talker that answers the listener's probe - and only then
+    // declares attributes for that stream from the bridge port. It runs after
+    // [R] and before [M2], whose reset wipes both the bind and the registration.
     static constexpr uint64_t U_TALKER_EID = 0x001BC50CAC000002ull;
     static constexpr uint64_t U_SID        = 0x0200000000020000ull;
     static constexpr uint16_t U_VID        = 2;      // the only SR VID here
@@ -4130,9 +4394,9 @@ class PpShadowHarness {
 
     // ---- P3. THE DEVICE ERROR WIRE, WHICH ONLY THIS TOP CAN SEE -----------
     // KL_nvm_backend refuses a record that does not fit the CONFIGURED image
-    // span (KL_nvm_backend.sv:616 takes S_ERR when span_ok_w is low) and
+    // span (S_IDLE goes to S_ERR when span_ok_w is low) and
     // answers with dev_err_o. KL_pp_shadow carries that pulse on nvm_err_w
-    // (:937) into the processor's nvm_dev_err_i (:1147), and the port turns it
+    // into the processor's nvm_dev_err_i, and the port turns it
     // into the one terminal result the restore walk retires on.
     //
     // NOTHING ELSE GRADES THAT CONNECTION. The donor's tb/nvm_port drives a
@@ -4145,7 +4409,7 @@ class PpShadowHarness {
     //
     // THE PROVOCATION IS A ONE-BYTE IMAGE. Writing PP_NVM_SEL = 1 selects the
     // backend's IMG_LEN register and PP_NVM_DATA = 1 gives it a length of one
-    // byte: configured (img_cfg_w high) but far too small to hold any framed
+    // byte: configured (img_configured_w high) but far too small to hold any framed
     // record, so the FIRST record the walk asks for fails span_ok_w in S_IDLE
     // and is refused before any main-memory access. That matters here, because
     // this harness models no bridge on the backend's memory face - the reason
@@ -4199,8 +4463,8 @@ class PpShadowHarness {
         ck("P3: nothing was committed, so nothing is dirty",
            (xstat >> 8) & 1, 0u);
 
-        // The shared reset is the one both children take (KL_pp_shadow.sv:921
-        // and :998), so it must retire the failed operation on both ends and
+        // The shared reset is the one both children take (u_pp and u_nvm
+        // in KL_pp_shadow.sv), so it must retire the failed operation on both ends and
         // leave the device face serviceable.
         do_reset();
         ck("P3: the shared reset retires the terminal result",
@@ -4240,10 +4504,13 @@ class PpShadowHarness {
     // processor refuses must reset nothing.
     //! the documented hold (docs/design/REBOOT_RESET.md), an independent literal
     static constexpr uint64_t RB_HOLD_MS = 3500;
-    //! the egress bound milan_datapath's default MAC statement derives,
-    //! 32,768 octets at 10 Mb/s: 262,144 bits at 10,000 bits per millisecond
-    //! is 27 ms rounded up, plus the quiet millisecond (an independent literal)
-    static constexpr uint64_t RB_EGRESS_MS = 28;
+    //! the egress bound milan_datapath's default MAC statement derives with
+    //! its control frame FIFO (#1115), an independent literal: 32,768 octets
+    //! in the MAC and 25,344 ahead of it (256 beats, each 8 octets, an
+    //! 84-octet envelope and the gasket's 512 clocks at 100 MHz, 7 octet
+    //! times at 10 Mb/s) at 10 Mb/s: 464,896 bits at 10,000 bits per
+    //! millisecond is 47 ms rounded up, plus the quiet millisecond
+    static constexpr uint64_t RB_EGRESS_MS = 48;
     //! the model's line in [RB]: a control frame stays in the MAC for longer
     //! than the two ticks an egress wait that ignored the MAC would last
     static constexpr uint64_t RB_OCTET_CYCLES = 4;
@@ -4254,6 +4521,16 @@ class PpShadowHarness {
         0xFFFFFFFFu, 0x5599AA66u, 0x04000000u, 0x0C400080u,
         0x00000000u, 0x0C000180u, 0x000000F0u, 0x04000000u};
 
+    //! REBOOT `seq`'s answer: an AEM_RESPONSE with command_type REBOOT and
+    //! u = 0, so neither the command nor the notification
+    bool is_reboot_answer(const TxFrame& t, uint16_t seq) {
+        return classify(t) == FR_AECP && t.bytes.size() >= 38 && (t.bytes[15] & 0x0F) == 1
+            && get_be(t.bytes, 34, 2) == seq && get_be(t.bytes, 36, 2) == 0x002A;
+    }
+
+    //! The processor raises its request once the response has left it, and the
+    //! control frame FIFO and the gasket's gap (#1115) can still hold the
+    //! response then: it is waited for at the port until the PHY hold.
     std::vector<uint8_t> reboot_command(uint16_t index, uint16_t seq) {
         uint8_t frame[96];
         uint8_t pl[4];
@@ -4262,15 +4539,30 @@ class PpShadowHarness {
         const size_t at = tx_frames.size();
         const size_t n = build_aecp(frame, 0, TEST_EID, 0x002A, seq, pl, sizeof pl);
         inject_rx(frame, n, 400);
-        for (int i = 0; i < 400 && !rb.req_seen; ++i) {
+        for (int i = 0; i < 400 && !rb.hold_seen; ++i) {
             run_idle(64);
             for (size_t k = at; k < tx_frames.size(); ++k)
-                if (classify(tx_frames[k]) == FR_AECP && tx_frames[k].bytes.size() >= 38
-                    && get_be(tx_frames[k].bytes, 34, 2) == seq)
-                    return tx_frames[k].bytes;
+                if (is_reboot_answer(tx_frames[k], seq)) return tx_frames[k].bytes;
         }
-        const int k = last_aecp(at);
-        return k >= 0 ? tx_frames[k].bytes : std::vector<uint8_t>{};
+        return {};
+    }
+
+    //! REBOOT `seq`'s answer at the port, among the frames from `at` on: it
+    //! comes once, and before the PHY hold where the REBOOT is accepted
+    void grade_reboot_answered_once(const char* tag, size_t at, uint16_t seq, bool accepted) {
+        unsigned answers = 0;
+        uint64_t end = 0;
+        for (size_t k = at; k < tx_frames.size(); ++k) {
+            if (!is_reboot_answer(tx_frames[k], seq)) continue;
+            ++answers;
+            end = tx_frames[k].end_cycle;
+        }
+        char w[160];
+        snprintf(w, sizeof w, "RB %s: the REBOOT is answered exactly once at the port", tag);
+        ck(w, answers, 1u);
+        if (!accepted) return;
+        snprintf(w, sizeof w, "RB %s: ...and the answer ends before the PHY hold rises", tag);
+        ck_true(w, end != 0 && rb.hold_seen && end < rb.hold_rise, "order");
     }
 
     //! the [RB] REBOOT's three frames as the wire carried them, in the
@@ -4289,12 +4581,11 @@ class PpShadowHarness {
             TxFrame t;
             t.bytes = w.bytes;
             const FrClass c = classify(t);
-            //! command_type REBOOT, u = 0 on the response, 1 on the notification
-            if (c == FR_AECP && t.bytes.size() >= 38 && (get_be(t.bytes, 36, 2) & 0x7FFF) == 0x002A) {
-                const bool u = (t.bytes[36] & 0x80) != 0;
-                if (!u && get_be(t.bytes, 34, 2) == seq && r.resp_end == 0) r.resp_end = w.end;
-                if (u && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0) r.ntf_end = w.end;
-            }
+            if (is_reboot_answer(t, seq) && r.resp_end == 0) r.resp_end = w.end;
+            //! command_type REBOOT with u = 1: the notification
+            if (c == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 36, 2) == 0x802A
+                && memcmp(t.bytes.data(), C2_MAC, 6) == 0 && r.ntf_end == 0)
+                r.ntf_end = w.end;
             if (c == FR_ADP && (t.bytes[15] & 0x0F) == 1) {
                 ++r.deps;
                 if (r.dep_end == 0) r.dep_end = w.end;
@@ -4314,6 +4605,11 @@ class PpShadowHarness {
         ck_true(w, rb.hold_seen, "o_reboot_phy_hold");
         snprintf(w, sizeof w, "RB %s: the PHY hold follows the processor's REBOOT request", tag);
         ck_true(w, rb.req_seen && rb.hold_seen && hold > rb.req_rise, "order");
+        //! the controller's request is the processor's, which rises once the
+        //! last frame has left the processor: its wait never starts earlier
+        snprintf(w, sizeof w, "RB %s: the reset controller starts on the processor's request, not before",
+                 tag);
+        ck_true(w, rb.req_seen && rb.start_seen && rb.start_at >= rb.req_rise, "order");
         snprintf(w, sizeof w, "RB %s: the SUCCESS response leaves the MAC whole before the PHY hold", tag);
         ck_true(w, r.resp_end != 0 && r.resp_end < hold, "on the wire");
         snprintf(w, sizeof w, "RB %s: the notification to the other registered controller "
@@ -4421,6 +4717,7 @@ class PpShadowHarness {
         rb.armed = true;
 
         // a REBOOT the processor refuses resets nothing
+        const size_t refused_at = tx_frames.size();
         const std::vector<uint8_t> refused = reboot_command(1, 0x0B01);
         ck("RB REBOOT of ENTITY 1 is answered NO_SUCH_DESCRIPTOR",
            refused.size() >= 38 ? (refused[16] >> 3) & 31u : 255u, 2u);
@@ -4447,20 +4744,26 @@ class PpShadowHarness {
         const uint64_t limit = (2 * (RB_HOLD_MS + 1) + RB_EGRESS_MS + 100) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && rb.words.size() < 16; c += 64) run_idle(64);
 
+        //! the refused REBOOT's count ends here too: a second answer to it
+        //! can come during the accepted one
+        grade_reboot_answered_once("refused", refused_at, 0x0B01, false);
+        grade_reboot_answered_once("advertising", at, 0x0B02, true);
         uint64_t resp_end = 0;
         uint64_t dep_end = 0;
         for (size_t k = at; k < tx_frames.size(); ++k) {
             const TxFrame& t = tx_frames[k];
-            if (classify(t) == FR_AECP && t.bytes.size() >= 38 && get_be(t.bytes, 34, 2) == 0x0B02)
-                resp_end = t.end_cycle;
+            if (is_reboot_answer(t, 0x0B02)) resp_end = t.end_cycle;
             if (classify(t) == FR_ADP && (t.bytes[15] & 0x0F) == 1 && dep_end == 0)
                 dep_end = t.end_cycle;
         }
         ck_true("RB the processor raises its REBOOT request", rb.req_seen, "reboot_req_o");
         ck_true("RB at the port: the request follows the SUCCESS response's last byte",
                 resp_end != 0 && rb.req_rise > resp_end, "order");
-        ck_true("RB at the port: ENTITY_DEPARTING left before the request",
-                dep_end != 0 && dep_end < rb.req_rise, "order");
+        //! the request can rise while ENTITY_DEPARTING is still stored whole in
+        //! the control frame FIFO ahead of the port (#1115); the egress wait
+        //! counts it there, so it reaches the port before the hold
+        ck_true("RB at the port: ENTITY_DEPARTING leaves the port before the PHY hold",
+                dep_end != 0 && rb.hold_seen && dep_end < rb.hold_rise, "order");
         ck("RB no flash writer is live in this harness (nvm_backed 0)", rb.backed_at_req, 0u);
         grade_reboot_on_the_wire("advertising", reboot_wire(wire_at, 0x0B02), cut_at, lost_at,
                                  true);
@@ -4494,6 +4797,7 @@ class PpShadowHarness {
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
         run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("not advertising", at, 0x0B21, true);
         ck_true("RB not advertising: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
         unsigned port_deps = 0;
@@ -4522,12 +4826,15 @@ class PpShadowHarness {
         reboot_from_reset("dead transmit clock");
         rb.armed = true;
         mac.dead = true;
+        const size_t at = tx_frames.size();
         const size_t wire_at = mac.wire.size();
         const std::vector<uint8_t> resp = reboot_command(0, 0x0B31);
         ck("RB dead transmit clock: REBOOT of ENTITY 0 is answered SUCCESS at the port",
            resp.size() >= 38 ? (resp[16] >> 3) & 31u : 255u, 0u);
         const uint64_t limit = (RB_EGRESS_MS + 10) * PP_MS_CYCLES;
         for (uint64_t c = 0; c < limit && !rb.hold_seen; c += 16) run_idle(16);
+        run_idle(10 * PP_MS_CYCLES);
+        grade_reboot_answered_once("dead transmit clock", at, 0x0B31, true);
         mac.dead = false;
         ck_true("RB dead transmit clock: the processor raises its REBOOT request", rb.req_seen,
                 "reboot_req_o");
@@ -4540,7 +4847,7 @@ class PpShadowHarness {
                "bound (%llu, %llu]\n", static_cast<unsigned long long>(waited),
                static_cast<unsigned long long>(RB_EGRESS_MS * PP_MS_CYCLES),
                static_cast<unsigned long long>((RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4));
-        ck_true("RB dead transmit clock: ...more than the 28 ms egress bound after the request",
+        ck_true("RB dead transmit clock: ...more than the 48 ms egress bound after the request",
                 rb.hold_seen && waited > RB_EGRESS_MS * PP_MS_CYCLES, "the bound");
         ck_true("RB dead transmit clock: ...and at most one tick and four clocks more",
                 rb.hold_seen && waited <= (RB_EGRESS_MS + 1) * PP_MS_CYCLES + 4, "the bound");
@@ -4555,5 +4862,6 @@ int main(int argc, char** argv) {
     return harness.run(argc == 2 && std::strcmp(argv[1], "--pending-only") == 0,
                        argc == 2 && std::strcmp(argv[1], "--first-probe-only") == 0,
                        argc == 2 && std::strcmp(argv[1], "--crf-stop-only") == 0,
-                       argc == 2 && std::strcmp(argv[1], "--reboot-only") == 0);
+                       argc == 2 && std::strcmp(argv[1], "--reboot-only") == 0,
+                       argc == 2 && std::strcmp(argv[1], "--drops-only") == 0);
 }

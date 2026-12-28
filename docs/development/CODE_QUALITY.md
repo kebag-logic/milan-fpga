@@ -1883,7 +1883,7 @@ It is the highest-volume candidate and it fights two deliberate house rules.
 
 `$error` takes later arguments as **values**, so an elaboration message must be
 one string literal — `hdl/milan/milan_datapath.sv:808` and
-`hdl/ieee8021q/filtering/rx_mac_filter.sv:120` carry the note saying so, and
+`hdl/ieee8021q/filtering/rx_mac_filter.sv` carry the note saying so, and
 every one of those messages is over 100 columns by construction. The curated
 source lists in `syn/yosys/run.sh` and `syn/yosys/ooc.sh` are single lines by
 design, because a line continuation is what let a shell comment silently shrink
@@ -1946,6 +1946,16 @@ zero meanwhile. Every number may only go down; lowering one is a normal commit.
 Neither processor runs a hygiene check of its own, so new processor debt is
 first seen here, at the pin bump that brings it. That is the recorded state,
 not a plan: whether the owning repositories adopt the check is their decision.
+
+### No symbolic link is tracked
+
+`--check` also refuses every symbolic link git tracks in this repository, in
+any directory and whatever its name; there is no ratchet for it. CI's local
+runner takes no tree that holds one, and it says so only when a run is due: a
+pull request with 225 of them passed its reviews first. A file that several
+directories need is copied by the script that needs it, as
+`scripts/move_proof_selftest.sh` copies its fixture gate. A submodule's own
+links belong to its repository and are not judged.
 
 ### The rewrite is isolated, and the isolation is proven
 

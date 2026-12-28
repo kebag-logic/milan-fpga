@@ -141,7 +141,8 @@ jobs:
         # polices submodule-rooted entries, the files must exist to be judged
         # present rather than STALE. The builder's dp_srcs.py self-test also
         # resolves the five verilog-axis leaves in the shipping OOC manifest.
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        # lwSRP is for the plant placement gate: srptx_mutants.py plants there.
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
       # The audience guides deep-link into the pinned gPTP documentation at
       # its exact gitlink, so the parent checker verifies every linked target
       # against the checkout just fetched, and the donor's own documentation
@@ -219,6 +220,10 @@ jobs:
         run: |
           python3 scripts/check_nvm_record_space.py
           python3 scripts/check_nvm_record_space.py --self-test
+          python3 scripts/check_nvm_format_32x32.py
+          python3 scripts/check_nvm_format_32x32.py --self-test
+          python3 scripts/check_nvm_klj3.py
+          python3 scripts/check_nvm_klj3.py --self-test
       - name: Capture measurement census and clock gate
         # Regenerates tables and checks the receipt without compilation or simulation.
         run: python3 scripts/check_nvm_capture.py
@@ -292,6 +297,37 @@ jobs:
           python3 scripts/measure_fail_fast.py --check
           python3 scripts/measure_fail_fast.py --selftest
 
+      # A hand-written file under hdl/ over 600 lines, a procedural block over
+      # 100 lines or 4 levels, a module over 60 ports or 40 banner lines, and a
+      # block without a name are refused. Today's breaks are recorded one by
+      # one in scripts/hdl_size.budget, whose numbers may only go down: a
+      # raised one needs a new reason beside it, and so does a new row. "New"
+      # is judged from the base, derived as the em-dash step above derives it.
+      - name: HDL size ratchet
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ -z "$PR_BASE_REF" ]; then
+                echo "the pull_request event names no base branch"; exit 2
+              fi
+              git fetch --quiet origin "$PR_BASE_REF"
+              base="$(git merge-base HEAD FETCH_HEAD || true)"
+              ;;
+            push) base="$PUSH_BEFORE_SHA" ;;
+            *) echo "a $EVENT_NAME event carries no base to judge from"; exit 2 ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "the $EVENT_NAME event names no base commit"; exit 2
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"
+          python3 scripts/hdl_size_ratchet.py --base "$base"
+          python3 scripts/hdl_size_ratchet.py --selftest --require-tools
+
       # Rule 7: a marker in first-party code names the issue that owns it, and
       # every occurrence on a line is judged on its own. The definition is
       # narrow on purpose: at the head this comment was written against, the
@@ -307,11 +343,15 @@ jobs:
           python3 scripts/check_todo_ownership.py --selftest
 
       # Rule 8: how much a passing suite proves. Suites without a mutation arm
-      # are ratcheted down; unseeded random draws are held at zero.
+      # are ratcheted down; unseeded random draws are held at zero. The last
+      # two lines place every planted defect of the campaigns that no job runs
+      # (#1202), so a source that moves away from one is refused here.
       - name: Test-evidence ratchet
         run: |
           python3 scripts/measure_test_evidence.py --check
           python3 scripts/measure_test_evidence.py --selftest
+          python3 scripts/check_plant_placement.py
+          python3 scripts/check_plant_placement.py --selftest
 
       # Rule 9: the five mechanical checks the measurement kept. Four are at
       # zero and stay there; the line-length candidate was rejected on the
@@ -420,6 +460,24 @@ jobs:
           python3 scripts/gen_toc.py --verify-anchors
           python3 scripts/gen_toc.py --check
 
+      # Documentation inventory gate (#797): docs/DOCUMENTATION_AUDIT.md is
+      # generated from every tracked Markdown file and README and from the
+      # verified findings in scripts/docs_inventory.json. A document added or
+      # removed, or edited in its title, audience line, cited
+      # paths or standards, or in a quoted finding statement, without
+      # regenerating the page fails here, and so does a hand edit of the page
+      # or a page with an open finding marked current. A recorded statement is
+      # searched, normalised, across every inventoried page, so a copy on
+      # another page needs its own row and marks that page stale. --selftest
+      # runs this same --check on Git-initialised fixtures, through git
+      # ls-files, with a planted stale page, an edited quote, an untracked page,
+      # a planted README and requirements-page copy and malformed findings, and
+      # requires each verdict. It reads first-party files only.
+      - name: Documentation inventory freshness gate
+        run: |
+          python3 scripts/docs_inventory.py --check
+          python3 scripts/docs_inventory.py --selftest
+
       # AEM store generator self-test (#464): the AUDIO_MAP bounds gate, the
       # two-level directory gate and the Milan 6.4 Base-format check in
       # avdecc/gen_aem_store.py each prove they can refuse, every AUDIO_MAP
@@ -454,6 +512,66 @@ jobs:
       - name: Entity shape gate
         run: python3 scripts/check_entity_shape.py --self-test
 
+      # Register reference freshness gate (#797): docs/reference/REGISTER_MAP.md,
+      # one WaveDrom `reg` source per CSR module under docs/diagrams/regmap/ and
+      # each register's SVG are generated from hdl/common/csr/milan_csr.sv, the
+      # builder export recorded in scripts/register_map_soc.json and the prose
+      # in scripts/register_descriptions.json. --check regenerates everything in
+      # memory and fails on any difference, including a description the RTL
+      # cannot back; --selftest plants a renamed RTL field, a changed reset
+      # value, a new address, a hand edit and stale diagrams and requires each
+      # verdict. The memory-map diagram has its own no-drift check. Needs the
+      # wavedrom package installed above; reads first-party files only.
+      - name: Register reference freshness gate
+        run: |
+          python3 scripts/gen_register_reference.py --check
+          python3 scripts/gen_register_reference.py --selftest
+          python3 docs/diagrams/memory_map.gen.py --check
+
+      # Control host interface contract gate (#1095): KL_chi_pkg.sv,
+      # chi_contract.h and docs/reference/CHI_CONTRACT.md are generated from
+      # sw/chi/chi.yaml. --check regenerates them in memory and fails on any
+      # difference, and on a window that moves an offset the soft-core SoC maps
+      # today; --crosscheck reads the three back by name; --selftest plants a
+      # mismatch in each output, contract defects, drift and moved offsets,
+      # and requires each to be caught. Reads first-party files only.
+      - name: Control host interface contract gate
+        run: |
+          python3 sw/chi/gen_chi.py --check --crosscheck
+          python3 sw/chi/gen_chi.py --selftest
+
+      # Mailbox contract gate (#922): KL_mbx_pkg.sv, KL_mbx.sv, mbx_contract.h
+      # and docs/reference/MAILBOX_CONTRACT.md are generated from
+      # sw/mailbox/mailbox.yaml, and so are the written cells of FR_NFR 3.4.1's
+      # response-margin table. --check regenerates them in memory and fails on
+      # any difference; --crosscheck reads the constants back by name;
+      # --selftest plants stale outputs, mismatches and contract defects and
+      # requires each to be caught. Reads first-party files only.
+      - name: Mailbox contract gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+
+      # Transmit bound gate (#1121): ctrl_loop.h's T_egress figures, an SRP
+      # record's and any other channel's at each rate, are the bound derived from
+      # the datapath's, the mailbox's and the firmware's own constants.
+      # --selftest leaves out one term at a time and requires each to be refused.
+      # Reads files only, two submodules' among them: the generated job fetches
+      # them in the step before.
+      - name: Transmit bound gate
+        run: |
+          python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
+
+      # Datapath leg runner tests (#720): sim_pool.py, which milan_dp's run
+      # recipe hands its ordinary legs to, on real processes, and that recipe's
+      # leg inventory: a leg the Makefile gains, loses or moves fails by name.
+      # A run that reaches its bound fails the arm or control it was in by name.
+      # Needs the processor submodules, which the Makefile reads as it parses.
+      - name: Datapath leg runner tests
+        run: |
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -467,9 +585,11 @@ jobs:
           python3 scripts/ci_fail_fast_selftest.py
           python3 scripts/ci_runtime_evidence_selftest.py
           python3 scripts/ci_install_cache_selftest.py
+          python3 scripts/ci_scala_deps.py selftest
           python3 scripts/generate_ci_evidence_pins.py --check
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
+          python3 scripts/mutant_stage.py --selftest
 
 
   # ==========================================================================

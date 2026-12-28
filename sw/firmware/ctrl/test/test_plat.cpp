@@ -11,6 +11,13 @@
 //   C3  the status words, read in milan_status_handler()'s order
 //   C4  the time of day: snapshot first, HI LO HI, a torn read retried, and
 //       a read that never agrees refused after CTRL_PLAT_TOD_TRIES
+//   C5  a STREAM_INPUT's format into its receive-monitor context (#946): the
+//       selection read, the listener selection of the input, FMT_LO then
+//       FMT_HI with the format's halves, then the selection written back
+//   C6  which STREAM_INPUT has a receive-monitor context there (#946): an AAF
+//       input above 0 on AVB_INTERFACE 0, with its current format; not input
+//       0, a CRF input, another type, another interface or configuration, or a
+//       short descriptor
 //   K1  milan_status answers the grader's two lines and the time, field for
 //       field, with AEM loaded or disabled
 //   K2  milan_gettime answers TAI_NS, or no number when the read is torn
@@ -22,11 +29,21 @@
 //       command per pass, run only with room for the longest response
 //   K5  the ring: text past its room is dropped and counted
 //   K6  numbers: %08lx and %lu at their edges
+//   K7  THE PHY READOUT's hook (#1032): with none, milan_phy is refused as
+//       any other line is
+//   K8  with the hook, the line milan_phy goes to it; while it answers
+//       "still owed" the line waits, no input is taken and nothing is
+//       counted, and once it answers, the next line runs; a longer, shorter
+//       or different line is no milan_phy, refused and counted so
+//   K9  ctrl_plat_console_hex: exactly `digits` low digits, lower case,
+//       leading zeros kept
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "fw_gtest.hpp"
 #include "plat_bus.hpp"
@@ -54,6 +71,11 @@ struct Plat : ::testing::Test {
         unsigned n = 0;
         while (n < passes && ctrl_plat_console_poll(&console)) ++n;
         return n;
+    }
+    // Poll `count` times whatever it answers, as the loop polls the console every pass (ctrl_plat_console.h):
+    // input left in the FIFO is taken by a later pass, not owed by this one.
+    void passes(unsigned count) {
+        for (unsigned n = 0; n < count; ++n) (void)ctrl_plat_console_poll(&console);
     }
     std::string answer(const std::string& line) {
         bus().tx.clear();
@@ -115,6 +137,69 @@ TEST_F(Plat, C4TimeOfDayIsSnapshotThenAgreeingHighWords) {
     EXPECT_EQ(ns, 7u) << "C4 a refused read writes no time";
 }
 
+TEST_F(Plat, C5SinkFormatSelectsTheInputWritesItsFormatAndRestores) {
+    using Writes = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
+    // a selection another writer left: talker 3 (MAAP's destination writes select dir 1)
+    bus().csr[CTRL_PLAT_CSR_STRM_SEL] = 0x103u;
+    ctrl_plat_csr_sink_format(kCsr, 5u, 0x0205022002006000ull);
+    EXPECT_EQ(bus().writes(), (Writes{{0x800u, 5u}, {0x824u, 0x02006000u}, {0x828u, 0x02050220u}, {0x800u, 0x103u}}))
+        << "C5 listener 5 selected, FMT_LO then FMT_HI, the selection written back";
+    ASSERT_FALSE(bus().log.empty());
+    EXPECT_TRUE(!bus().log[0].write && bus().log[0].address == kCsr + CTRL_PLAT_CSR_STRM_SEL)
+        << "C5 the selection is read before the window is moved";
+    bus().reset();
+    bus().csr[CTRL_PLAT_CSR_STRM_SEL] = 0u;
+    ctrl_plat_csr_sink_format(kCsr, 7u, 0x0205022000806000ull);
+    EXPECT_EQ(bus().writes(), (Writes{{0x800u, 7u}, {0x824u, 0x00806000u}, {0x828u, 0x02050220u}, {0x800u, 0u}}))
+        << "C5 another input and format, the park selection written back";
+}
+
+// A STREAM_INPUT descriptor's bytes (IEEE 1722.1-2021 7.2.6): type, index, current_format, avb_interface_index.
+std::vector<std::uint8_t> input_descriptor(std::uint16_t type, std::uint16_t index, std::uint64_t format,
+                                           std::uint16_t interface) {
+    std::vector<std::uint8_t> d(136u, 0xA5u);
+    const auto put = [&](std::size_t at, std::uint64_t v, unsigned bytes) {
+        for (unsigned k = 0; k < bytes && at + k < d.size(); ++k) {
+            d[at + k] = static_cast<std::uint8_t>(v >> (8u * (bytes - 1u - k)));
+        }
+    };
+    put(0, type, 2);
+    put(2, index, 2);
+    put(74, format, 8);
+    put(126, interface, 2);
+    return d;
+}
+
+TEST_F(Plat, C6SinkContextIsAnAafInputAboveZeroOnInterfaceZero) {
+    constexpr std::uint64_t kAaf = 0x0205022002006000ull;
+    constexpr std::uint64_t kCrf = 0x041060010000BB80ull;
+    std::uint64_t format = 0;
+    auto d = input_descriptor(5u, 3u, kAaf, 0u);
+    EXPECT_TRUE(ctrl_plat_csr_sink_context(d.data(), d.size(), 0u, 0u, &format)) << "C6 an AAF input above 0 has a context";
+    EXPECT_EQ(format, kAaf) << "C6 ...and its current format is read";
+    // the length is the descriptor's own; the buffer is longer, so a bound read wrong is a check's to catch
+    d = input_descriptor(5u, 7u, 0x0205022000806000ull, 0u);
+    EXPECT_TRUE(ctrl_plat_csr_sink_context(d.data(), 128u, 0u, 0u, &format))
+        << "C6 a descriptor just long enough to hold its interface";
+    EXPECT_EQ(format, 0x0205022000806000ull) << "C6 ...and its current format is read";
+    d = input_descriptor(5u, 0u, kAaf, 0u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), d.size(), 0u, 0u, &format)) << "C6 not input 0";
+    d = input_descriptor(5u, 8u, kCrf, 0u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), d.size(), 0u, 0u, &format)) << "C6 not a CRF input";
+    d = input_descriptor(6u, 3u, kAaf, 0u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), d.size(), 0u, 0u, &format)) << "C6 not a STREAM_OUTPUT";
+    d = input_descriptor(5u, 3u, kAaf, 1u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), d.size(), 0u, 0u, &format)) << "C6 not another interface's input";
+    d = input_descriptor(5u, 3u, kAaf, 0u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), d.size(), 1u, 0u, &format))
+        << "C6 not an input of a configuration not in force";
+    EXPECT_TRUE(ctrl_plat_csr_sink_context(d.data(), d.size(), 1u, 1u, &format))
+        << "C6 an input of configuration 1 when it is in force";
+    d = input_descriptor(5u, 3u, kAaf, 0u);
+    EXPECT_FALSE(ctrl_plat_csr_sink_context(d.data(), 127u, 0u, 0u, &format))
+        << "C6 not a descriptor too short to hold its interface";
+}
+
 TEST_F(Plat, K1MilanStatusAnswersTheGradersLines) {
     bus().csr[CTRL_PLAT_CSR_GM_LO] = 0xfe001122u;
     bus().csr[CTRL_PLAT_CSR_GM_HI] = 0x001bc5ffu;
@@ -132,7 +217,7 @@ TEST_F(Plat, K1MilanStatusAnswersTheGradersLines) {
     bus().csr[CTRL_PLAT_CSR_TOD_RD_LO] = 0x1000u;
     console.aem_loaded = true;
     EXPECT_EQ(answer("milan_status\r"),
-              "ID=4d494c4e VERSION=00020060 PTP_CTRL=00000001 ADP_CTRL=00000000 PP_CTRL=00000000 "
+              "ID=4d494c4e VERSION=00030060 PTP_CTRL=00000001 ADP_CTRL=00000000 PP_CTRL=00000000 "
               "PP_STAT=5b000010 AEM=loaded\r\n"
               "GPTP_GM=001bc5fffe001122 GPTP_PARENT=001bc5fffe334455 PDELAY_NS=600 AS_PATH_COUNT=3 "
               "AS_PATH_GEN=7 CLKV_STAT=00010002 SYNC=1 ASCAPABLE=1 TU=0 GPTP_LAT=029000db\r\n"
@@ -142,6 +227,14 @@ TEST_F(Plat, K1MilanStatusAnswersTheGradersLines) {
     EXPECT_NE(answer("milan_status\n").find(" AEM=disabled\r\n"), std::string::npos)
         << "K1 an unverified image reads AEM=disabled";
     EXPECT_EQ(console.commands, 2u) << "K1 each line ran once";
+    console.tx_refused = [] { return std::uint32_t{0u}; };
+    EXPECT_EQ(answer("milan_status\r").find("MBX_TX_REFUSED"), std::string::npos)
+        << "K1 no frame refused, no line for it";
+    console.tx_refused = [] { return std::uint32_t{0x2au}; };
+    const std::string refused = answer("milan_status\r");
+    const std::string line = "MBX_TX_REFUSED=0000002a\r\n";
+    EXPECT_TRUE(refused.size() > line.size() && refused.substr(refused.size() - line.size()) == line)
+        << "K1 the frames the mailbox driver refused are its last line";
 }
 
 TEST_F(Plat, K2MilanGettimeAnswersTaiNs) {
@@ -229,6 +322,67 @@ TEST_F(Plat, K6NumbersAtTheirEdges) {
     const std::string s = answer("milan_status\r");
     EXPECT_NE(s.find(" PDELAY_NS=7 "), std::string::npos) << "K6 no leading zeros";
     EXPECT_NE(s.find(" GPTP_LAT=a0b0c0d0"), std::string::npos) << "K6 eight lower-case digits";
+}
+
+TEST_F(Plat, K7MilanPhyWithoutTheHookIsRefused) {
+    ASSERT_EQ(console.phy, nullptr) << "the console starts with no PHY readout";
+    EXPECT_EQ(answer("milan_phy\r"), "?\r\n") << "K7 milan_phy with no hook is refused";
+    EXPECT_EQ(console.refused, 1u) << "K7 and counted as a refusal";
+}
+
+// THE PHY READOUT's hook as the platform installs it (ctrl_plat.c, phy_readout), here a stub: it counts each call,
+// answers "still owed" (false) `owed` times, then prints one line and answers done (true).
+struct PhyHook {
+    unsigned calls = 0;
+    unsigned owed = 0;
+    static bool call(void* ctx, ctrl_plat_console* c) {
+        auto* self = static_cast<PhyHook*>(ctx);
+        ++self->calls;
+        if (self->owed != 0u) {
+            --self->owed;
+            return false;
+        }
+        ctrl_plat_console_puts(c, "PHY\r\n");
+        return true;
+    }
+};
+
+TEST_F(Plat, K8MilanPhyGoesToTheHookAndWaitsWhileOwed) {
+    PhyHook hook;
+    console.phy = &PhyHook::call;
+    console.phy_ctx = &hook;
+    hook.owed = 2u;
+    bus().type("milan_phy\rmilan_gettime\r");
+    EXPECT_TRUE(ctrl_plat_console_poll(&console)) << "K8 an owed readout keeps the console owing";
+    EXPECT_TRUE(ctrl_plat_console_poll(&console)) << "K8 an owed readout keeps the console owing";
+    EXPECT_EQ(hook.calls, 2u) << "K8 the line goes to the hook once a pass while it is owed";
+    EXPECT_TRUE(console.waiting) << "K8 the line waits while the readout is owed";
+    EXPECT_EQ(console.commands, 0u) << "K8 nothing is counted while the readout is owed";
+    EXPECT_EQ(bus().rx.size(), 14u) << "K8 no input is taken while the readout is owed";
+    passes(200u);
+    EXPECT_EQ(hook.calls, 3u) << "K8 the third pass answers it";
+    EXPECT_EQ(bus().tx.substr(0, 5u), "PHY\r\n") << "K8 the hook's answer comes first";
+    EXPECT_NE(bus().tx.find("TAI_NS="), std::string::npos) << "K8 then the next line runs";
+    EXPECT_EQ(console.commands, 2u) << "K8 each line counted once";
+    const unsigned refused = console.refused;
+    EXPECT_EQ(answer("milan_phy 1f\r"), "?\r\n") << "K8 a longer line is no milan_phy";
+    EXPECT_EQ(answer("milan_ph\r"), "?\r\n") << "K8 a shorter line is no milan_phy";
+    EXPECT_EQ(answer("milan_phX\r"), "?\r\n") << "K8 a different line is no milan_phy";
+    EXPECT_EQ(hook.calls, 3u) << "K8 none of them reaches the hook";
+    EXPECT_EQ(console.refused, refused + 3u) << "K8 each is counted as a refusal";
+    EXPECT_EQ(console.commands, 2u) << "K8 and none as a command";
+}
+
+TEST_F(Plat, K9HexPrintsExactlyItsLowDigits) {
+    ctrl_plat_console_hex(&console, 0xabcdef12u, 8u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0x1234u, 2u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0x5u, 4u);
+    ctrl_plat_console_puts(&console, " ");
+    ctrl_plat_console_hex(&console, 0u, 1u);
+    drain();
+    EXPECT_EQ(bus().tx, "abcdef12 34 0005 0") << "K9 exactly `digits` low digits, lower case, leading zeros kept";
 }
 
 }  // namespace

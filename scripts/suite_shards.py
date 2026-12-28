@@ -2,24 +2,30 @@
 r"""Balance the physical serial inventory and the case-partitioned CI inventory.
 
 The serial sweep still discovers every Makefile and excludes only the scheduled
-physical gPTP suite. CI expands six registered parents into driver-owned case
+physical gPTP suite. CI expands eight registered parents into driver-owned case
 partitions. Only leg counts and measured duration estimates are registered here;
 the case names come from each driver, and executed receipts prove their union.
 
-Longest-first scheduling balances eighteen regular workers of nineteen (#781, #799). The tsn-gen owner
-stays at worker 1 and the netlist owner at worker 3. One continuous media-clock
-history runs alone on the final worker under issue 737s explicit timing exception.
-Every other worker must project at most 1620 seconds including setup. The older
+Longest-first scheduling balances the regular workers (#781, #799, #998); the tsn-gen owner stays at worker 1 and
+the netlist owner at worker 3. Leg A, one continuous media-clock history, runs alone on the final worker under #737's
+explicit timing exception. Every other worker must project at most CI_BUDGET_SECONDS including setup. The older
 60-percent timeout bound remains an additional gate, including for the exception.
 
-New suites must enter both the discovered inventory and duration table. Until a
-hosted window is measured, register the exact run_all_suites.sh timeout as a
-provisional estimate; the selftest checks that value against the driver. Never
-hide a new suite by omitting it from selection. A changed count or timeout is read
-from the generated workflow, and omission, ownership, overflow and deterministic
-selection controls must still pass.
+Every discovered suite needs a figure in the duration table,
+scripts/suite_durations.py: its hosted wall-clock window in seconds, rounded
+up. A new suite takes three steps:
+  1. record its exact run_all_suites.sh suite_timeout as its SUITE_SECONDS
+     figure and name it in PROVISIONAL_SUITES; the selftest checks that figure
+     against the driver;
+  2. if a worker is then predicted over its bound (CI_BUDGET_SECONDS for a
+     regular worker, and 60 percent of its timeout-minutes), add a worker;
+  3. when the change's own hosted run has measured the suite, replace the
+     figure with that window and remove the name from PROVISIONAL_SUITES.
+Never hide a new suite by omitting it from selection. A changed count or
+timeout is read from the generated workflow, and omission, ownership, overflow
+and deterministic selection controls must still pass.
 
-    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/19
+    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/30
     python3 scripts/suite_shards.py --measure worker.log
     python3 scripts/suite_shards.py --selftest
 """
@@ -34,6 +40,8 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
+
+from suite_durations import PROVISIONAL_SUITES, SUITE_SECONDS as SERIAL_DURATIONS
 
 
 SHARD_RE = re.compile(r"^(0|[1-9][0-9]*)/([1-9][0-9]*)$")
@@ -54,6 +62,9 @@ PINNED_SUITES = {"tsn_fuzz": 1, "chmap_capture": 3}
 #: #727: no worker may be predicted above this share of its job timeout.
 HEADROOM_PERCENT = 60
 
+#: Issue #998, REQ-VER-01, REQ-VER-04: 30 minutes on a runner 1.41 times as slow (CI_WORKFLOWS.md, "The #998 budget").
+CI_BUDGET_SECONDS = int(30 * 60 / 1.41)
+
 #: The tree this file belongs to, and the three things its head arms read.
 HERE = Path(__file__).resolve()
 ROOT = HERE.parents[1]
@@ -61,110 +72,32 @@ WORKFLOW = ROOT / ".github" / "workflows" / "rtl.yml"
 SUITE_ROOT = ROOT / "tb" / "verilator"
 DRIVER = ROOT / "scripts" / "run_all_suites.sh"
 VERILATOR_JOB = "verilator-shards"
+#: The one worker outside the matrix (scripts/ci_suite_workflows.py), with its own timeout and its index in its name.
+NETLIST_JOB = "verilator-netlist-shard"
 
-#: #727: hosted seconds per default suite, rounded up, by the rule in the
-#: module docstring. Dev run 38217650945 at c6bd08c6, all five Verilator
-#: workers, except `maap`: #696 lengthens it, measured on its worker 1/5 in
-#: run 38208503834 at 26e2748f (dev's own window was 185 s), and `gptp_tables`
-#: (#713): the larger of its hosted windows, worker 0/6 of dev run 38601263345
-#: at f6260253, where that worker passed all eight of its suites (its
-#: pull-request run 38538854504 at 7fb3664b measured 474 s). `media_phase`
-#: (#781) keeps its 1400 s suite_timeout figure, above its own hosted window:
-#: 582 s passing on worker 4/17 of pull-request run 40131149135 at 8a4fa2f9
-#: (job 120983200812, whose suite step ran 655 s for its four suites), while
-#: three earlier hosted windows ran past 900 s to TIMEOUT, so its variance is wide.
-#: #799: the ruled replay set (see CI_WORKFLOWS.md), except media_phase, carries its
-#: largest window in runs 40724689169 and 40740015218; follow_ring 1493 s, dev run 40460559108.
-SUITE_SECONDS = {
-    "aaf": 75,
-    "aaf_audio_loop": 7,
-    "aaf_clock_meter": 1055,
-    "aaf_latency_tap_bank": 16,
-    "aaf_latency_taps": 6,
-    "adp_tx": 12,
-    "aes3": 6,
-    "avtp_parser": 27,
-    "avtp_rxmon": 73,
-    "avtp_stream": 11,
-    "capture_coherence": 1737,
-    "cbs": 6,
-    "cdc": 6,
-    "chmap_capture": 176,
-    "chmap_render": 6,
-    "classifier": 6,
-    "clkvalid": 16,
-    "cls": 6,
-    "controller_rate": 9,
-    "crf_rx": 832,
-    "crf_tx": 6,
-    "csr": 329,
-    "datapath": 6,
-    "eth_tx_reset": 6,
-    "follow_ring": 1493,
-    "fw_service_budget": 2,
-    "gptp_plane": 784,
-    "gptp_shadow": 393,
-    "gptp_tables": 568,
-    "gptp_txts": 72,
-    "i2spb": 6,
-    "ifg": 6,
-    "lat_history_ring": 6,
-    "link_guard": 7,
-    "maap": 1375,
-    "mac_rmon": 11,
-    "mbx": 73,
-    "media_grid_align": 255,
-    "media_nco": 17,
-    "media_phase": 1400,
-    "milan_dp": 2797,
-    "milan_dp_gm_steps": 926,
-    "milan_dp_mclk": 2038,
-    "milan_dp_render": 1264,
-    "mmcm_servo": 1145,
-    "mmcm_servo_autorepair": 6,
-    "nvm_backend": 38,
-    "nvm_cosim": 801,
-    "pair_fill": 6,
-    "pcmlpf": 6,
-    "pp_shadow": 1251,
-    "ptp": 26,
-    "ptp_sync": 11,
-    "ptp_ts": 127,
-    "queues": 6,
-    "reboot_ctrl": 300,
-    "render_queue": 93,
-    "rx_filter": 18,
-    "shaper_core": 6,
-    "tcam": 27,
-    "tcam_csr": 6,
-    "tdm": 7,
-    "tdm_render": 6,
-    "tkdiag": 28,
-    "tsn_fuzz": 60,
-}
+#: The duration table and its provisional suites are data in suite_durations.py. SUITE_SECONDS is this module's
+#: own copy of the table, in which the CI legs replace their parents below; SERIAL_SUITE_SECONDS keeps the table.
+SUITE_SECONDS = SERIAL_DURATIONS.copy()
 
-#: Suites whose SUITE_SECONDS figure is provisional: the wall clock the
-#: driver's suite_timeout gives a new suite, until the change's own hosted run
-#: measures it (step 3 of the module docstring's new-suite steps): reboot_ctrl.
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"reboot_ctrl"})
-
-#: Seconds of each worker's job outside its suite windows in the same dev run:
-#: checkout, the Verilator cache, tsn-gen on worker 1, Yosys and sv2v on worker
-#: 3, the ownership step and the sweep's preflight self-tests, then the tally.
-#: #781 and #799 add three regular 45-minute workers; all 19, the dedicated last one too, carry the 122 s allowance.
-WORKER_OVERHEAD_SECONDS = (122,) * 19
+#: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
+#: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
+#: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query, map_records
+#: and mmcm_servo_autorepair benches one each (CI_BUDGET_SECONDS, TESTING.md); all 30 carry 122 s.
+WORKER_OVERHEAD_SECONDS = (122,) * 30
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
-# Hosted leg windows, as SUITE_SECONDS' #799 figures. Keyed by leg index while the driver
-# deals cases round-robin, so an inserted case re-targets them (#804). See CI_WORKFLOWS.md.
+# Hosted leg windows, as SUITE_SECONDS' figures; #998's new legs scale their old leg's by local walls (CI_WORKFLOWS.md).
+# Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
 PIECE_SECONDS = {
-    "milan_dp": (1429, 508, 325, 1307),
-    "milan_dp_mclk": (988, 742, 717, 488),
-    "capture_coherence": (1436, 1108, 695, 642),
-    "maap": (311, 425, 317, 327),
-    "milan_dp_render": (549, 83, 812),
-    "pp_shadow": (268, 292, 337, 435),
+    "milan_dp": (637, 1153, 145, 228, 1019, 362, 740, 341),
+    "milan_dp_mclk": (1408, 742, 1051, 488),
+    "capture_coherence": (1095, 890, 348, 411, 421, 430, 353, 453),
+    "maap": (378, 425, 317, 327),
+    "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
+    "pp_shadow": (399, 292, 337, 435),
+    "follow_ring": (589, 1075),
+    "media_phase": (489, 487, 524),
 }
 
 
@@ -186,7 +119,6 @@ def concrete_job_limits(workflow: str) -> tuple[int, ...] | None:
     if set(workers) != set(range(len(workers))):
         raise ValueError("materialized worker inventory or timeouts differ")
     return tuple(workers[index] for index in range(len(workers)))
-
 
 
 def expand_suites(suites: list[str]) -> list[str]:
@@ -298,25 +230,63 @@ def select_suites(suites: Sequence[str], index: int, total: int,
     return [suite for suite in suites if owners[suite] == index]
 
 
+def job_block(workflow: str, job: str) -> list[str] | None:
+    """The lines of rtl.yml's one job of that name, or None without it."""
+    lines = workflow.splitlines()
+    starts = [n for n, line in enumerate(lines) if line.rstrip() == f"  {job}:"]
+    if not starts:
+        return None
+    if len(starts) != 1:
+        raise ValueError(f"rtl.yml has {len(starts)} `{job}:` jobs, not one")
+    block = []
+    for line in lines[starts[0] + 1:]:
+        if line.strip() and not line.startswith("   ") and not line.lstrip().startswith("#"):
+            break
+        block.append(line)
+    return block
+
+
+def standalone_worker(workflow: str) -> tuple[int, int, int] | None:
+    """(index, total, timeout-minutes) of the worker outside the matrix, or None when every worker is a leg."""
+    if (block := job_block(workflow, NETLIST_JOB)) is None:
+        return None
+    names, limits = ([match for line in block if (match := re.fullmatch(pattern, line))] for pattern in (
+        r"    name: Verilator shard ([0-9]+)/([0-9]+) *", r"    timeout-minutes: ([1-9][0-9]*) *"))
+    if len(names) != 1 or len(limits) != 1:
+        raise ValueError(f"rtl.yml job `{NETLIST_JOB}` lacks one literal worker name and one timeout-minutes")
+    return int(names[0][1]), int(names[0][2]), int(limits[0][1])
+
+
 def verilator_worker_limits(workflow: str) -> tuple[int, ...]:
-    """Read each worker own timeout without borrowing another matrix leg limit."""
+    """Each worker's own timeout: the matrix legs' from their job, the standalone worker's from its own.
+
+    A matrix that lists its indexes and the standalone worker must together own each index exactly once."""
+    limits = list(matrix_worker_limits(workflow))
+    alone = standalone_worker(workflow)
+    matrix = "\n".join([*(job_block(workflow, VERILATOR_JOB) or ()), ""])
+    listed = re.search(r"(?m)^        shard:\n((?:          - [0-9]+ *\n)+)", matrix)
+    if alone is not None and alone[1] != len(limits):
+        raise ValueError(f"rtl.yml job `{NETLIST_JOB}` counts {alone[1]} workers, the matrix {len(limits)}")
+    if listed or alone is not None:
+        legs = [int(index) for index in re.findall(r"[0-9]+", listed[1])] if listed else []
+        owned = sorted([*legs, *([alone[0]] if alone else [])])
+        if owned != list(range(len(limits))):
+            raise ValueError(f"rtl.yml's Verilator workers do not own each of {len(limits)} indexes once: {owned}")
+    if alone is not None:
+        limits[alone[0]] = alone[2]
+    return tuple(limits)
+
+
+def matrix_worker_limits(workflow: str) -> tuple[int, ...]:
+    """One limit per worker of the matrix total, as the matrix job's timeout gives it."""
     concrete = concrete_job_limits(workflow)
     if concrete is not None:
         return concrete
     # Generated YAML uses block arrays and a literal two-budget expression.
     workflow = re.sub(r"(?m)^        total:\n          - ([0-9]+) *$", r"        total: [\1]", workflow)
-    lines = workflow.splitlines()
-    starts = [n for n, line in enumerate(lines)
-              if line.rstrip() == f"  {VERILATOR_JOB}:"]
-    if len(starts) != 1:
-        raise ValueError(f"rtl.yml has {len(starts)} `{VERILATOR_JOB}:` jobs, "
-                         "not one")
-    block = []
-    for line in lines[starts[0] + 1:]:
-        if line.strip() and not line.startswith("   ") \
-                and not line.lstrip().startswith("#"):
-            break
-        block.append(line)
+    block = job_block(workflow, VERILATOR_JOB)
+    if block is None:
+        raise ValueError(f"rtl.yml has 0 `{VERILATOR_JOB}:` jobs, not one")
     found = {}
     for key, pattern in (("timeout-minutes", r"    timeout-minutes: *(.*?) *"),
                          ("matrix total", r"        total: *\[ *([0-9]+) *\] *")):
@@ -343,8 +313,6 @@ def verilator_job_limits(workflow: str) -> tuple[int, int]:
     """Fixture range only; production enforcement reads each worker limit separately."""
     limits = verilator_worker_limits(workflow)
     return max(limits), len(limits)
-
-
 
 
 SUITE_TIMEOUT_ARM_RE = re.compile(
@@ -424,10 +392,9 @@ def headroom_problems(suites: Sequence[str], workflow: str,
     problems += [f"worker {worker}/{workers} is predicted at {value} s, over "
                  f"{bounds[worker]} s ({HEADROOM_PERCENT}% of timeout-minutes {limits[worker]})"
                  for worker, value in enumerate(load) if value > bounds[worker]]
-    # The continuous media-clock history has an explicit owner exception.
-    # Every other worker has a stricter, absolute 27-minute scheduling budget.
-    problems += [f"worker {worker}/{workers} exceeds the 1620 s CI budget: {value} s"
-                 for worker, value in enumerate(load[:-len(DEDICATED_SUITES)]) if value > 1620]
+    # Leg A keeps #737's explicit owner exception; every other worker has the absolute #998 budget.
+    problems += [f"worker {worker}/{workers} exceeds the {CI_BUDGET_SECONDS} s CI budget: {value} s"
+                 for worker, value in enumerate(load[:-len(DEDICATED_SUITES)]) if value > CI_BUDGET_SECONDS]
     return problems, load, bounds
 
 
@@ -686,6 +653,37 @@ def with_verilator_key(workflow: str, key: str, value: object) -> str:
             f"    strategy:\n      matrix:\n        total: [{workers}]\n")
 
 
+def with_netlist_worker(workflow: str, old: str, new: str) -> str:
+    """rtl.yml's text with one line of the standalone worker's job replaced."""
+    head, mark, tail = workflow.partition(f"\n  {NETLIST_JOB}:\n")
+    return head + mark + tail.replace(old, new, 1)
+
+
+def standalone_selftest(suites: Sequence[str], workflow: str) -> int:
+    """The standalone worker is held to its own timeout, and each index to one owner; the defects let through."""
+    if (alone := standalone_worker(workflow)) is None:
+        return report(f"rtl.yml has no `{NETLIST_JOB}`", False)
+    index, total, minutes = alone
+    limit = f"    timeout-minutes: {minutes}\n"
+    found, _, bounds = headroom_problems(suites, with_netlist_worker(workflow, limit, "    timeout-minutes: 1\n"))
+    bad = report(f"standalone worker {index}/{total} at 1 minute is held to its own 36 s and refused",
+                 bounds[index] == 36 and [p.split(" is ")[0] for p in found] == [f"worker {index}/{total}"])
+    name = f"    name: Verilator shard {index}/{total}\n"
+    for label, changed in (
+            ("a standalone worker under a matrix leg's index", with_netlist_worker(
+                workflow, name, f"    name: Verilator shard {index + 1}/{total}\n")),
+            ("a standalone worker counting another total", with_netlist_worker(
+                workflow, name, f"    name: Verilator shard {index}/{total + 1}\n")),
+            ("an index that no worker owns", workflow.replace(f"\n  {NETLIST_JOB}:\n", "\n  renamed-worker:\n")),
+            ("an index that two workers own", workflow.replace(
+                "          - 0\n", f"          - 0\n          - {index}\n", 1))):
+        try:
+            bad += report(label + " is refused", not verilator_worker_limits(changed))
+        except ValueError:
+            bad += report(label + " is refused", True)
+    return bad
+
+
 def with_driver_arm(driver: str, name: str, value: int) -> str:
     """run_all_suites.sh's text with suite_timeout's arm for `name` (or `*`)
     set to `value`, added just before the `*` arm when it has none."""
@@ -764,21 +762,17 @@ def planted_selftest(suites: Sequence[str], workflow: str,
                   any(p.startswith("WORKER_OVERHEAD_SECONDS describes")
                       for p in found))
 
-    # Planted heavy durations. The dedicated suite exactly at the bound with
-    # its worker's overhead passes and one second more does not; a balanced
-    # suite grown past every balanced worker's spare time together must put
-    # one of them over, wherever the rule places it.
-    last = workers - len(DEDICATED_SUITES)
-    dedicated = DEDICATED_SUITES[0]
-    at = bound - WORKER_OVERHEAD_SECONDS[last]
-    found_at, _, _ = headroom_problems(suites, workflow,
-                                       {**SUITE_SECONDS, dedicated: at})
-    found_over, _, _ = headroom_problems(suites, workflow,
-                                         {**SUITE_SECONDS, dedicated: at + 1})
-    bad += report(f"{dedicated} at {at} s puts worker {last} exactly at the "
-                  "bound and passes", not found_at)
+    # Planted heavy durations. The dedicated suite exactly at the 60% bound of a 35-minute job (1260 s, where that
+    # bound is the tighter) passes and one second more does not; a balanced suite grown past every balanced worker's
+    # spare time together must put one of them over, wherever the rule places it.
+    last, dedicated = workers - len(DEDICATED_SUITES), DEDICATED_SUITES[0]
+    narrow, ones = with_verilator_key(workflow, "    timeout-minutes", 35), {suite: 1 for suite in suites}
+    at = bound_seconds(35) - WORKER_OVERHEAD_SECONDS[last]
+    found_at, _, _ = headroom_problems(suites, narrow, {**ones, dedicated: at})
+    found_over, _, _ = headroom_problems(suites, narrow, {**ones, dedicated: at + 1})
+    bad += report(f"{dedicated} at {at} s puts worker {last} exactly at the 35-minute bound and passes", not found_at)
     bad += report(f"{dedicated} at {at + 1} s puts it over and is refused",
-                  bool(found_over))
+                  any("60% of timeout-minutes 35" in problem for problem in found_over))
     spare = sum(bound - load[worker] for worker in range(last))
     heavy = max((suite for suite in suites
                  if suite not in DEDICATED_SUITES and suite not in PINNED_SUITES),
@@ -788,7 +782,8 @@ def planted_selftest(suites: Sequence[str], workflow: str,
                                     {**SUITE_SECONDS, heavy: grown})
     bad += report(f"{heavy} grown by {spare + 1} s to {grown} s puts a balanced "
                   "worker over and is refused", bool(found))
-    own = workflow.replace("|| 45", "|| 29")
+    own = with_netlist_worker(workflow.replace("|| 45", "|| 29"), "    timeout-minutes: 45\n",
+                              "    timeout-minutes: 29\n")
     found, _, actual_bounds = headroom_problems(suites, own)
     bad += report("regular 29-minute workers retain their own 1044-second bound",
                   actual_bounds[:-1] == [1044] * (workers - 1)
@@ -796,15 +791,17 @@ def planted_selftest(suites: Sequence[str], workflow: str,
     # Isolate the absolute rule from the percentage rule with deliberately wide limits.
     wide = with_verilator_key(workflow, "    timeout-minutes", 120)
     over_budget = {suite: 1 for suite in suites}
-    over_budget[heavy] = 1621 - WORKER_OVERHEAD_SECONDS[0]
+    over_budget[heavy] = CI_BUDGET_SECONDS + 1 - WORKER_OVERHEAD_SECONDS[0]
     found_at, at_load, _ = headroom_problems(
         suites, wide, {**over_budget, heavy: over_budget[heavy] - 1})
-    bad += report("1620-second regular worker passes the absolute budget",
-                  not found_at and max(at_load) == 1620)
+    bad += report(f"{CI_BUDGET_SECONDS}-second regular worker passes the absolute budget",
+                  not found_at and max(at_load) == CI_BUDGET_SECONDS)
     found, _, _ = headroom_problems(suites, wide, over_budget)
-    bad += report("1621-second regular worker is refused below its own-limit bound",
-                  any("exceeds the 1620 s CI budget" in problem for problem in found))
-    return bad
+    bad += report(f"{CI_BUDGET_SECONDS + 1}-second regular worker is refused below its own-limit bound",
+                  any(f"exceeds the {CI_BUDGET_SECONDS} s CI budget" in problem for problem in found))
+    bad += report(f"the budget {CI_BUDGET_SECONDS} s is 1800 s / 1.41 rounded down, computed without the constant",
+                  CI_BUDGET_SECONDS == 1276 and 1276 * 1.41 <= 1800 < 1277 * 1.41)
+    return bad + standalone_selftest(suites, workflow)
 
 
 def provisional_selftest(driver: str) -> int:
@@ -872,10 +869,12 @@ def head_selftest() -> int:
     # worker over the bound, printed once on its own worker's line.
     for problem in problems if not load else ():
         print(f"  FAIL head: {problem}")
+    binding = [min(b, CI_BUDGET_SECONDS) if w < len(load) - len(DEDICATED_SUITES) else b  # leg A: its 60% alone
+               for w, b in enumerate(bounds)]
     for worker, value in enumerate(load):
-        print(f"  {'ok  ' if value <= bounds[worker] else 'FAIL'} head worker "
+        print(f"  {'ok  ' if value <= binding[worker] else 'FAIL'} head worker "
               f"{worker}/{len(load)} predicted {value} s ({value / 60:.1f} "
-              f"min), bound {bounds[worker]} s")
+              f"min), bound {binding[worker]} s")
     if problems or provisional:
         return len(problems) + len(provisional)
 

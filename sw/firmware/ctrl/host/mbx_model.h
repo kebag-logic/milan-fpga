@@ -116,6 +116,7 @@ struct mbx_model_channel {
 	uint16_t rate_drop;
 	uint16_t tx_err;
 	uint16_t rx_pass;
+	uint16_t rx_held_words; // the record held past rx_head for the next refill (#917), 0 when none
 	uint8_t tokens;
 	uint16_t refill;
 };
@@ -123,6 +124,11 @@ struct mbx_model_channel {
 struct mbx_model {
 	uint32_t window[MBX_WINDOW_BYTES / 4u];        // ring storage at its contract offsets
 	struct mbx_model_channel ch[MBX_N_CH];
+	// each channel's ingress token bucket: the contract's (the RTL's) unless a host sets its own
+	// (mbx_model_set_rate); kept across a reset, as the far side is
+	uint32_t rate_set;                              // MBX_MODEL_RATE_SET once a host set them
+	uint16_t rate_burst[MBX_N_CH];                  // tokens a bucket holds, at most 255
+	uint16_t rate_refill_ms[MBX_N_CH];              // ms per refilled token, at least 1
 	struct mbx_model_timer timers[MBX_N_TIMERS];
 	// host-written registers
 	uint32_t irq_enable;
@@ -163,7 +169,6 @@ struct mbx_model {
 	uint64_t ctr_pending[MBX_N_IF];                 // bit b: COUNTERS_CHANGED pending bit b
 	uint64_t ctr_seen[MBX_N_IF];                    // posted in this holdoff epoch
 	uint16_t ctr_epoch_ms;
-	uint8_t tx_last_ch;
 	bool tx_paused;
 	bool evt_paused;
 	// harness view
@@ -176,6 +181,20 @@ struct mbx_model {
 };
 
 void mbx_model_reset(struct mbx_model *m);
+
+// A host's own ingress budget for channel ch: a bucket of burst_tokens tokens (1..255), one more
+// every refill ms (1..65535); values outside are clamped. The RTL's are the contract's
+// MBX_CH_*_RATE_*; a host whose control plane answers far faster than the FPGA's service budget
+// sizes them to its controllers (one that keeps 10 commands in flight, one sent per ms). The other
+// channels keep the RTL's. Refills the channel's bucket; a record the channel holds for want of a
+// token (#917) is committed then, at the call, with the first of the new tokens, so a frame that
+// arrives after the call is stored past it and never over it.
+#define MBX_MODEL_RATE_SET 0x52415445u
+void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill);
+
+// Milliseconds until a record held for want of a token is committed (the next refill of its
+// channel), or -1 when none is held: a host that sleeps between events wakes for it.
+int32_t mbx_model_held_due_ms(const struct mbx_model *m);
 
 // The host port: one 32-bit access. A write without all four strobes is
 // refused and counted in BUS_ERR, as the RTL does.
@@ -190,8 +209,14 @@ void mbx_model_gm_change(struct mbx_model *m, unsigned interface, uint64_t gm_id
 
 // One frame on the ingress path (FCS stripped), arrived on `interface` (an
 // index with no interface in this build has no own MAC); true when it was
-// committed into an receive ring.
+// committed into a receive ring. A frame its channel's bucket has no token
+// for, while the channel holds none, is held (#917): false here, and
+// committed by the channel's next refill in mbx_model_advance_ms.
 bool mbx_model_rx(struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface);
+
+// True only for an otherwise admissible frame that lacks ring space. Native
+// callers may leave it on their bounded socket queue and service the loop.
+bool mbx_model_rx_full(const struct mbx_model *m, const uint8_t *frame, size_t len, unsigned interface);
 
 // Hold the TX merge (records stay in their rings) or let it drain.
 void mbx_model_tx_pause(struct mbx_model *m, bool paused);

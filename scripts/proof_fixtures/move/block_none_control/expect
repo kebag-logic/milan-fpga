@@ -1,0 +1,4 @@
+# a mutant given for a shape stated to have no child, which would never read it
+status 2
+says --mutant needs a shape that holds the child
+args --instance g_here.u_c --param S=1 --expect-child no

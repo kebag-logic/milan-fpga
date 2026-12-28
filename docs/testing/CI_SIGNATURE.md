@@ -62,6 +62,14 @@ The coordinating role supplies the signing key separately.
 The private key never enters a job container.
 Only the corresponding public key belongs in the repository.
 Signature verification authenticates the local collector's payload digest.
+Until that public key and a verifier are committed here, the maintainers'
+signing tool works outside the repository.
+It writes a run record, `manifest.json`, that binds the local run's
+`ci-manifest.json`, log and execution trace by SHA-256.
+It signs that record, not `ci-manifest.json`, into `manifest.json.sig`.
+A PR records the head, the record's SHA-256, its result and its skipped jobs.
+[Act-first local replication](CI_WORKFLOWS.md#act-first-local-replication)
+lists the record's fields and what reviewers check.
 The source, plan, environment, outcomes, and unions remain independently checked.
 
 ## Source plan
@@ -147,5 +155,6 @@ readback is also necessary to conclude collection jobs themselves.
 The comparator independently recomputes each manifest's plan from its source
 commit, then checks the seven canonical sections. Identical incomplete or
 cancelled records are refused. These base collectors establish no authenticated
-build verdict until the remaining proofs exist. Existing hosted checks and
-local gates remain mandatory.
+build verdict until the remaining proofs exist. The signed local CI run and the
+local gates remain mandatory. Review does not wait for hosted checks, but the
+protected merge bar still requires them to pass.

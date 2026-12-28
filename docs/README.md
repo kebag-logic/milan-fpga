@@ -66,18 +66,27 @@ Publish conflicts before continuing.
 | Integrate the datapath | [Integration contract](integration/INTEGRATION_GUIDE.md) |
 | Port vendor dependencies | [Porting guide](integration/PORTING_GUIDE.md) |
 | Implement software registers | [Register map](reference/REGISTER_MAP.md) |
+| Attach a control CPU to the fabric | [Control host interface](reference/CHI_CONTRACT.md) |
+| Understand why a register works as it does | [CSR design notes](design/CSR_REGISTER_NOTES.md) |
 | Integrate the reference SoC | [LiteX SoC](litex/LITEX_SOC.md) |
 | Understand fabric time | [Fabric gPTP plane](design/GPTP_PLANE.md) |
 | Handle grandmaster loss | [Grandmaster recovery](design/GM_LOSS_RECOVERY.md) |
 | Reset on an AECP REBOOT | [End-station reset](design/REBOOT_RESET.md) |
-| Follow a stream's media clock | [Media-clock following, proposed](design/MEDIA_CLOCK_FOLLOWING.md) |
+| Follow a stream's media clock | [Media-clock following, implemented](design/MEDIA_CLOCK_FOLLOWING.md) |
+| Understand the CRF receiver, the servo, the sample grid and the CRF talker | [The media clock's path](design/MEDIA_CLOCK_PATH.md) |
+| Choose the datapath's options, or connect its ports | [The datapath's face](design/DATAPATH_FACE.md) |
+| Follow a received frame to its samples | [The listener's stream path](design/LISTENER_PATH.md) |
+| Follow a sample to the wire | [The talker's stream path](design/TALKER_PATH.md) |
 | Review the firmware saved-state store | [Saved-state store, F1](../sw/firmware/ctrl_nvm/README.md) |
 | Review the firmware AECP owner and its evidence | [AECP core and adapters, F5](../sw/firmware/ctrl/aecp/README.md) |
 | Review saved-state snapshot ownership | [Snapshot ownership, implemented](design/SAVED_STATE_SNAPSHOT_OWNERSHIP.md) |
 | Review saved-state materialization | [Materialization contract, accepted](design/SAVED_STATE_MATERIALIZATION.md) |
+| Review the saved-state format up to 32x32 | [Saved-state format 32x32, split placement](design/SAVED_STATE_FORMAT_32X32.md) |
 | Review Mark II placement and timing | [Split architecture](ARCHITECTURE_HW_SW_SPLIT.md) |
 | Review the firmware mailbox | [Packet mailbox split, F0](design/MAILBOX_SPLIT.md) |
 | Review the split placement's firmware memory | [Split control memory, M8a-1](design/SPLIT_CONTROL_MEMORY.md) |
+| Review the Mark II 32x32 datapath | [Mark II stream engines, proposed](design/MARK_II_STREAM_ENGINES.md) |
+| Review input-mapped loopback design | [Loopback topology approved](design/INPUT_MAPPED_LOOPBACK.md) |
 
 ## Verification
 
@@ -109,6 +118,7 @@ Suite inventories change frequently.
 | Build artifacts | [Building guide](integration/BUILDING.md) |
 | Flash matched images | [QSPI flash boot](integration/QSPI_FLASHBOOT.md) |
 | Diagnose failures | [Troubleshooting](limitations/TROUBLESHOOTING.md) |
+| Check the lowest link rate | [Link-rate floor](limitations/LINK_RATE_FLOOR.md) |
 | Plan verification | [Testing guide](testing/TESTING.md) |
 | Find measured changes | [Current changelog](../CHANGELOG.md) |
 
@@ -125,6 +135,7 @@ It is not fully Milan-compliant.
 - Read the [dated Milan audit](testing/MILAN_V12_AUDIT_2026-08-16.md).
 - Read the [Milan roadmap](MILAN_V12_ROADMAP.md).
 - Read the [compliance matrix](reference/MILAN_COMPLIANCE_MATRIX.md).
+- Read the [stricter readings](reference/STRICTER_READINGS.md).
 - Read the [requirements register](reference/FR_NFR.md).
 - Review open Issues before planning delivery.
 

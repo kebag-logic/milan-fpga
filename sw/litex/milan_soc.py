@@ -41,8 +41,10 @@ import runpy
 from pathlib import Path
 
 from boot_policy import fabric_constants
+import check_image_identity
 import ctrl_memory
 from gptp_owner_contract import GPTP_OWNER_CODES
+import mac_link_status
 from qspi_owner_transition import aem_image_binding, bitstream_binding
 
 from migen import (ClockDomain, ClockDomainsRenamer, ClockSignal, ResetSignal,
@@ -85,12 +87,16 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(SOC_DIR / "platforms"))
 import alinx_ax7101
 import board_audio_routing
+from platforms.ax7101_timing import BOARD_PARTS
+import flash_map as flash_map_reader
+from typing import Any, NamedTuple
 
 # The saved-state record contract (design page section 4.2): the firmware's
 # record-set constants come from the SAME derivation the record-space gate and
 # the firmware host test use, so the three cannot read the overlay apart.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from nvm_shape import binding_base, firmware_constants, layout_version
+from nvm_klj3 import split_constants
 from nvm_contract import Donor as NvmDonor, Shape as NvmShape
 
 # The Milan CSR window. The register OFFSETS (0x000..0x700) match docs/reference/REGISTER_MAP.md;
@@ -130,6 +136,33 @@ AUDIO_IF_FS_HZ_DEFAULT     = 48000
 # produce (#399) by reading the rate rather than restating it.
 AUDIO_CLK_HZ = 24_576_000
 
+# The audio MMCM's division from its VCO to that clock, in the two clock plans that _CRG explains. milan_datapath
+# gets the one in use as AUDIO_MMCM_DIV_P: its servo checks the MMCM's divider registers against it (#1192).
+AUDIO_MMCM_DIV_DEFAULT = 43
+AUDIO_MMCM_DIV_TDM     = 44
+
+
+class AudioClockPlan(NamedTuple):
+    """The integers of the two stages that make the audio clock from 100 MHz."""
+    pre_div: int
+    mmcm_mult: int
+    audio_div: int
+
+
+def audio_tdm_clock_hz(master: bool, slots: int, word_bits: int, fs_hz: int) -> int | None:
+    """The clock that a TDM master needs beside the audio clock, in Hz. None when the audio clock serves it."""
+    if not (master and int(slots)):
+        return None
+    serial_hz = 2 * int(slots) * int(word_bits) * int(fs_hz)
+    return None if serial_hz == AUDIO_CLK_HZ else serial_hz
+
+
+def audio_clock_plan(audio_tdm_hz: int | None) -> AudioClockPlan:
+    """Plan B, whose VCO also divides down to the TDM clock, when one is needed; otherwise plan A."""
+    if audio_tdm_hz is None:
+        return AudioClockPlan(37, 34, AUDIO_MMCM_DIV_DEFAULT)
+    return AudioClockPlan(67, 63, AUDIO_MMCM_DIV_TDM)
+
 # ---- QSPI flash boot -------------------------------------------------------
 # The 16 MiB product map contains the self-configuring bitstream, the raw AEM
 # descriptor image, and two persistent writable regions. Offsets are relative
@@ -144,6 +177,20 @@ FLASHBOOT_MANIFESTS = {
     "baremetal": ["aem"],
 }
 FLASHBOOT_AEM = FLASHBOOT_LAYOUT["aem"]
+# The bitstream slot of each die that needs more than FLASHBOOT_LAYOUT's
+# 4 MiB (#911), from offset 0 and erase-block aligned; the AEM region starts
+# where it ends, so every reader derives the AEM offset from the slot. An
+# uncompressed XC7A200T configuration image is 9,730,652 B on every build
+# (the die's frame count, not the design's), so 10 MiB holds it with
+# 755,108 B to spare; compressed it measured 5,566,832 B, still past the
+# 4 MiB slot. The AX7101's 3,825,992-B XC7A100T image keeps FLASHBOOT_LAYOUT.
+FLASHBOOT_BITSTREAM_SLOT = {"xc7a200t-fbg484-2": 0xA0_0000}
+
+
+def flashboot_layout(part: str | None = None) -> dict[str, dict[str, int]]:
+    """FLASHBOOT_LAYOUT as the die `part` needs it (flash_map.layout_for)."""
+    return flash_map_reader.layout_for(FLASHBOOT_LAYOUT,
+                                       FLASHBOOT_BITSTREAM_SLOT, part)
 
 # Writable slots. NOT boot images: the BIOS never copies them, deploy.sh never
 # writes them, and `build.sh flash` / `deploy.sh flash-pair` MUST NOT erase
@@ -158,6 +205,10 @@ FLASHBOOT_AEM = FLASHBOOT_LAYOUT["aem"]
 #            "a torn write cannot damage the other slot" is then a property of
 #            the flash geometry, not a promise from a log-structured fs, and the
 #            slot is readable before any mount.
+#   journal_klj3  2 x 320 KiB = slot A / slot B of five erase blocks, RAW: the
+#            split placement's KLJ3 saved state (#823), written only by its
+#            store (sw/firmware/ctrl_nvm), which reads journal's two headers
+#            and never writes them; the all-fabric writer never touches it.
 #   user     raw bare-metal records: entity/group names, channel maps, mixer
 #            state, and the rotating compressed CTF fault log. There is no
 #            filesystem or target-OS mount associated with this region.
@@ -171,24 +222,36 @@ FLASHBOOT_RESERVED = {
     # Keep these stable across product revisions: moving them intentionally
     # starts with empty persistence and requires an explicit migration plan.
     "journal": {"offset": 0xEE_0000, "size": 0x02_0000},   # 128 KiB, raw A/B
+    # The split placement's KLJ3 journal (#823 decisions 2 and 3): two slots of
+    # five erase blocks, directly below the KLJ2 journal above, which the
+    # all-fabric writer keeps and the split store reads but never writes, so a
+    # rollback to an all-fabric image still finds its saved state.
+    "journal_klj3": {"offset": 0xE4_0000, "size": 0x0A_0000},   # 640 KiB, raw A/B
     "user":    {"offset": 0xF0_0000, "size": 0x10_0000},   # 1 MiB raw records
 }
 
 
-def flash_map() -> list[tuple[str, int, int, str]]:
+def flash_jedec_id(module: Any) -> int:
+    """The 24-bit JEDEC ID (manufacturer, then device) a litespi module names."""
+    return (int(module.manufacturer_id.value) << 16) | int(module.device_id)
+
+
+def flash_map(layout: dict[str, dict[str, int]] = FLASHBOOT_LAYOUT
+              ) -> list[tuple[str, int, int, str]]:
     """Every slot on the device, ordered by offset: [(name, offset, size, kind)].
 
     The single reader of both dicts.  `kind` is "image" for anything the BIOS
     or deploy.sh transfers and "reserved" for the writable slots.
     """
     rows = [(n, e["offset"], e["size"], "image")
-            for n, e in FLASHBOOT_LAYOUT.items()]
+            for n, e in layout.items()]
     rows += [(n, e["offset"], e["size"], "reserved")
              for n, e in FLASHBOOT_RESERVED.items()]
     return sorted(rows, key=lambda r: r[1])
 
 
-def check_flash_map() -> list[str]:
+def check_flash_map(layout: dict[str, dict[str, int]] = FLASHBOOT_LAYOUT
+                    ) -> list[str]:
     """Return a list of problems with the flash map; empty means consistent.
 
     Erase-block alignment is not cosmetic: a writable region that starts or ends
@@ -196,7 +259,7 @@ def check_flash_map() -> list[str]:
     turn "write the journal" into "corrupt the adjacent slot".
     """
     problems, prev_end, prev_name = [], 0, None
-    for name, off, size, _kind in flash_map():
+    for name, off, size, _kind in flash_map(layout):
         if size <= 0:
             problems.append(f"{name}: non-positive size {size}")
         if off % FLASH_ERASE_BLOCK:
@@ -359,10 +422,8 @@ class _CRG(LiteXModule):
             # authority) pulls them onto the recovered media clock. Do not
             # "fix" these toward exactness: the values below ARE the
             # achievable optima and they are silicon-proven.
-            if audio_tdm_hz is None:
-                pre_div, mmcm_mult, audio_div = 37, 34.0, 43.0   # PLAN A
-            else:
-                pre_div, mmcm_mult, audio_div = 67, 63.0, 44.0   # PLAN B
+            pre_div, mmcm_mult, audio_div = audio_clock_plan(audio_tdm_hz)
+            if audio_tdm_hz is not None:
                 _vco2 = audio_src_hz * 23 / 2 / pre_div * mmcm_mult
                 tdm_div = round(_vco2 / audio_tdm_hz)
                 if abs(_vco2 / tdm_div - audio_tdm_hz) / audio_tdm_hz > 20e-6:
@@ -374,6 +435,14 @@ class _CRG(LiteXModule):
                         f"Supported: 24.576e6 (TDM8), 49.152e6 (TDM16), "
                         f"98.304e6 (TDM32), all x 32-bit slots at 48 kHz.")
                 self.cd_audio_tdm = ClockDomain()
+            # The factors above fit a 100 MHz reference and no other rate.
+            audio_hz = audio_src_hz * 23 / 2 / pre_div * mmcm_mult / audio_div
+            if abs(audio_hz - AUDIO_CLK_HZ) / AUDIO_CLK_HZ > 20e-6:
+                raise ValueError(
+                    f"_CRG: the audio clock would be {audio_hz/1e6:.6f} MHz, not "
+                    f"{AUDIO_CLK_HZ/1e6:.3f} MHz, from a reference of "
+                    f"{audio_src_hz/1e6:g} MHz. The factors of the audio PLLs fit "
+                    f"100 MHz only: keep that rate, or give _CRG new factors.")
             pll_audio_fb  = Signal()
             audio_ref_raw = Signal()
             audio_ref     = Signal()
@@ -406,8 +475,8 @@ class _CRG(LiteXModule):
                 p_STARTUP_WAIT="FALSE", p_BANDWIDTH="LOW",
                 p_REF_JITTER1=0.01,
                 p_CLKIN1_PERIOD=1e9/(audio_src_hz*23/(2*pre_div)),
-                p_DIVCLK_DIVIDE=1, p_CLKFBOUT_MULT_F=mmcm_mult,
-                p_CLKOUT0_DIVIDE_F=audio_div, p_CLKOUT0_PHASE=0.0,
+                p_DIVCLK_DIVIDE=1, p_CLKFBOUT_MULT_F=float(mmcm_mult),
+                p_CLKOUT0_DIVIDE_F=float(audio_div), p_CLKOUT0_PHASE=0.0,
                 p_CLKOUT0_USE_FINE_PS="TRUE",               # UG472 dynamic fine PS
                 i_CLKIN1=audio_ref, i_RST=self.audio_mmcm_rst, i_PWRDWN=0,
                 i_CLKFBIN=mmcm_audio_fb, o_CLKFBOUT=mmcm_audio_fb,
@@ -499,6 +568,7 @@ class MilanNIC(LiteXModule):
                  gptp_plane=None,
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
                  loopback_lane=False,
+                 input_loopback_lane=False,
                  render_lpf=True, optional_blocks=None,
                  entity_gen_dir=None, ctrl_split=False):
         # AECP IDENTIFY control level (Milan FR-MGT-01) - wired to a board LED
@@ -506,6 +576,8 @@ class MilanNIC(LiteXModule):
         self.identify = Signal()
         #: the datapath's clock domain, which the split's mailbox crossing needs
         self.milan_cd = milan_cd
+        #: N_STREAMS, its listener and its talker count: the window's SHAPE (#1097)
+        self.num_streams = int(num_streams)
         add_milan_datapath(self, platform, axil, desc_base=desc_base,
                            resp_base=resp_base,
                            extra_ports=dict(board_ports or {}, o_o_identify=self.identify),
@@ -523,6 +595,7 @@ class MilanNIC(LiteXModule):
                            gptp_ingress_lat_ns=gptp_ingress_lat_ns,
                            gptp_egress_lat_ns=gptp_egress_lat_ns,
                            loopback_lane=loopback_lane,
+                           input_loopback_lane=input_loopback_lane,
                            render_lpf=render_lpf, optional_blocks=optional_blocks,
                            entity_gen_dir=entity_gen_dir,
                            ctrl_split=ctrl_split)
@@ -600,6 +673,13 @@ _MILAN_DATAPATH_SOURCES = [
     # the end-station reset on an AECP REBOOT (#787): the datapath drives
     # the PHY hold and the ICAPE2 port MilanMAC instantiates
     "hdl/milan/KL_reboot_ctrl.sv",
+    # the control lane's frame FIFO (#1115): a control frame stored whole
+    # before it requests the trunk
+    "hdl/milan/KL_ctl_tx_fifo.sv",
+    # the MAC's lower-frame gate (#1118): the gPTP and control lane starts a
+    # frame only once the one before it has left the MAC, counted from the
+    # frame-end toggle
+    "hdl/milan/KL_mac_tx_gate.sv",
     # ADP TX arbitration survives the scenario-B substitution: the advertiser
     # itself is the processor's KL_adp_engine now, but the two-source TX merge
     # in front of the MAC is still this module.
@@ -652,7 +732,15 @@ _MILAN_DATAPATH_SOURCES = [
     # listed here because add_milan_datapath is the one place RTL sources are
     # registered, and the STAT window is meaningless without it)
     "hdl/common/eth_event_counter/KL_mac_rmon_events.sv",
-    "hdl/common/csr/milan_csr.sv", "hdl/milan/milan_datapath.sv",
+    "hdl/common/csr/milan_csr.sv",
+    # the query faces' shared layouts, the GET_COUNTERS answer face, the
+    # Milan-info answer face, the GET_AUDIO_MAP answer face, the
+    # GET_COUNTERS change arbiter and the channel-map records, all instances
+    # (or the package) inside milan_datapath
+    "hdl/milan/query/KL_query_pkg.sv", "hdl/milan/query/KL_counter_query.sv",
+    "hdl/milan/query/KL_stream_query.sv", "hdl/milan/query/KL_map_query.sv",
+    "hdl/milan/query/KL_ctr_change_arb.sv", "hdl/milan/map/KL_map_records.sv",
+    "hdl/milan/milan_datapath.sv",
 ]
 
 
@@ -837,6 +925,7 @@ def add_milan_datapath(host: Module, platform: object,
                        gptp_ingress_lat_ns: int = 0,
                        gptp_egress_lat_ns: int = 0,
                        loopback_lane: bool = False,
+                       input_loopback_lane: bool = False,
                        render_lpf: bool = True,
                        optional_blocks: dict[str, bool] | None = None,
                        entity_gen_dir: str | None = None,
@@ -883,6 +972,7 @@ def add_milan_datapath(host: Module, platform: object,
         # structurally silent" at CSR 0x204, except the two good-frame lanes
         # milan_datapath derives itself and forces supported. MilanMAC overrides
         # BOTH ties with the live KL_mac_rmon_events vector + mask.
+        i_i_mac_mode_request = 0, i_i_mac_mii = 0, i_i_mac_tx_discard = 0, i_i_mac_tx_xing_rst = 0,
         i_i_mac_speed = 0b10, i_i_link_up = 1, i_i_full_duplex = 1, i_i_mac_events = 0,
         i_i_mac_events_cap = 0,
         # no PHY in the stub: static toggles keep the link guard unarmed/inert,
@@ -1074,6 +1164,8 @@ def add_milan_datapath(host: Module, platform: object,
     dp_params["p_PP_RESP_BASE_P"] = resp_base
     if int(talker_wire_chans) != 2:
         dp_params["p_TALKER_WIRE_CHANS_P"] = int(talker_wire_chans)
+    if input_loopback_lane:
+        dp_params["p_INPUT_LOOPBACK_P"] = 1
     if loopback_lane:
         # task #65 rx -> talker LOOPBACK bucket. The SV parameter is
         # LOOPBACK_P. Passed only when asked for, so a build that does not
@@ -1095,6 +1187,11 @@ def add_milan_datapath(host: Module, platform: object,
         dp_params["p_AUDIO_IF_CLK_HZ_P"] = (2 * int(audio_if_slots)
                                             * int(audio_word_bits)
                                             * int(audio_fs_hz))
+        # Passed only off its default, like the two below: plan A's top .v does not change.
+        audio_div = audio_clock_plan(audio_tdm_clock_hz(
+            audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)).audio_div
+        if audio_div != AUDIO_MMCM_DIV_DEFAULT:
+            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div
         # #399 AUDIO_IF_FS_HZ_P / AUDIO_IF_WORD_BITS_P: the DECLARED media
         # clock and TDM slot width, so `clocking.sampling_rate_hz` and the slot
         # `audio_interface.word_length_bits` rides stop being two numbers this
@@ -1377,6 +1474,14 @@ def add_milan_datapath(host: Module, platform: object,
         # (CtrlMailbox); none exists in an all-fabric build
         host.ctl = {name: Signal(width, name=name) for name, width, _out in CTRL_SPLIT_PORTS}
         ports.update({f"{'o' if out else 'i'}_{name}": host.ctl[name] for name, _w, out in CTRL_SPLIT_PORTS})
+        # the firmware's AECP REBOOT request, already in `milan_cd`: the reset
+        # port's CSR crossed by add_ctrl_reboot's MultiReg (#871)
+        host.reboot_req = Signal(name="ctrl_reboot_req_dp")
+        ports["i_i_reboot_req"] = host.reboot_req
+        # the CSR block's interrupt, still in `milan_cd`: the control host
+        # interface window's CSR source, crossed by add_ctrl_mailbox (#1097)
+        host.irq_csr = Signal(name="milan_irq_csr_dp")
+        ports["o_o_irq_csr"] = host.irq_csr
         for f in _CTRL_SPLIT_DATAPATH_SOURCES:
             platform.add_source(str(base / f))
     host.specials += Instance("milan_datapath", **dp_params, **ports)
@@ -1453,7 +1558,53 @@ _MAC_DATA_WIDTH = 64
 #: sw/builder/endstation_builder.py evaluates these and
 #: _mac_tx_egress_octets out of this file to state the same parameters
 _BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}
-_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10}
+#: #1032, DEFERRED (#1058): the AX7101's RTL8211E as GMII at 1000 Mb/s and MII at 100 Mb/s on its one
+#: bus, switching the MAC clock live through a link-guard episode. Off in every shipping and lab image: built only
+#: with --experimental-mii-live-switch (_board_phy_model), which the builder passes only on its own flag of that name.
+_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}
+_PHY_MODEL_MIN_MBPS = {"gmii": 1000, "mii": 10, "gmii_mii": 100}
+#: #1032: the sys cycles of each phase of a GMII/MII mode change (MilanMAC, THE MODE): 41 us at
+#: 100 MHz, a thousand 25 MHz clocks, past every MultiReg and reset synchroniser of both domains.
+_MAC_MODE_RST_CYC = 4096
+#: The launch shape a PHY model states to the plane (#829). GMII states nothing,
+#: so its elaboration keeps the RTL defaults: one octet per 8 ns clock. MII holds
+#: each octet for two 40 ns clocks, which the plane's reconstruction subtracts.
+_PHY_MODEL_LAUNCH = {"gmii": {},
+                     "mii": {"GPTP_ETH_TICK_NS_P": 40,
+                             "GPTP_ETH_CYC_PER_OCTET_P": 2},
+                     # #1032: the GMII shape, and the MII shape at 100 Mb/s by the resolved speed
+                     "gmii_mii": {"GPTP_MII_SWITCH_P": 1}}
+
+
+def _board_phy_model(board, mii_live_switch=False):
+    """The board's PHY model: the shipping one, or the deferred GMII/MII live switch (#1058) when
+    explicitly asked for, refused on a board that has none."""
+    if not mii_live_switch:
+        return _BOARD_PHY_MODEL[board]
+    if board not in _BOARD_MII_LIVE_SWITCH_PHY_MODEL:
+        raise ValueError(f"--experimental-mii-live-switch: the {board} has no GMII/MII live-switch PHY model")
+    return _BOARD_MII_LIVE_SWITCH_PHY_MODEL[board]
+
+
+def _mii_latency_params(phy_model, mii_latency_ns):
+    """THE 100 Mb/s PAIR (#1032): the plane's latency corrections while the MAC runs MII, stated to milan_datapath
+    with the switch (GPTP_INGRESS_LAT_MII_NS_P, GPTP_EGRESS_LAT_MII_NS_P), each only when non-zero, as the 1 Gb/s
+    pair is (#358). A MAC that does not switch to MII is refused a pair: nothing would apply it."""
+    ingress, egress = (int(v) for v in mii_latency_ns)
+    if "GPTP_MII_SWITCH_P" not in _PHY_MODEL_LAUNCH[phy_model]:
+        if ingress or egress:
+            raise ValueError(f"a 100 Mb/s latency pair ({ingress}, {egress} ns) for the {phy_model} MAC, which "
+                             f"does not switch to MII")
+        return {}
+    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),
+                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}
+
+
+#: ...and to the observer, whose expected distance is 45 octets in those clocks.
+_PHY_MODEL_OBSERVER = {"gmii": {},
+                       "mii": {"p_ETH_CYC_PER_OCTET_P": 2,
+                               "p_TXTS_DELTA_EXP_P": 45 * 2},
+                       "gmii_mii": {"p_MII_SWITCH_P": 1}}
 
 
 def _mac_tx_egress_octets(nb, crossed):
@@ -1604,6 +1755,32 @@ def _axis_dp_cdc(host, name, layout, milan_cd, to_datapath, rename=None):
 
 # MAC (§A.7) ---------------------------------------------------------------------------------------
 
+def _mac_mode(link_up, speed, full_duplex):
+    """Build the switch controller with the product's reset phase."""
+    from milan_gmii_mii import MilanMACMode
+    return MilanMACMode(link_up, speed, _MAC_MODE_RST_CYC, full_duplex=full_duplex)
+
+
+def _mac_tx_boundary(host, layout, sink, domain, flush):
+    """Remember partial frames in the producer domain across a MAC FIFO reset."""
+    source = stream.Endpoint(layout)
+    partial = Signal()
+    discard = Signal()
+    sync = getattr(host.sync, domain)
+    sync += [
+        If(flush & partial, discard.eq(1)),
+        If(source.valid & source.ready,
+           partial.eq(~source.last),
+           If(source.last, discard.eq(0))),
+    ]
+    host.comb += [
+        source.connect(sink, omit={"valid", "ready"}),
+        sink.valid.eq(source.valid & ~flush & ~discard),
+        source.ready.eq(~flush & (discard | sink.ready)),
+    ]
+    return source, discard
+
+
 class MilanMAC(LiteXModule):
     """The 1G MAC + RGMII PHY (§A.7), attached at the milan_datapath MAC-facing AXIS
     boundary. Uses LiteEth's `LiteEthPHYGMII` (the AX7101 e1 port is GMII-wired) + `LiteEthMACCore`
@@ -1620,7 +1797,8 @@ class MilanMAC(LiteXModule):
     validated on hardware (there is no RGMII PHY to exercise in sim). See
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
-                 gtx_tx_invert=False, phy_model="gmii", **_rgmii):
+                 gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
+                 **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -1636,6 +1814,15 @@ class MilanMAC(LiteXModule):
         # eth-first-then-sys (AX42: 2026-07-23).
         self.eth_rst = Signal()  # driven from the datapath's link guard (o_eth_rst)
         self.eth_guard = Signal()  # ETH GUARD state (CSR 0x7D8, USER 08-06)
+        # phy_model="gmii_mii" (#1032): the AX7101's RTL8211E as GMII at 1000 Mb/s and MII at
+        # 100 Mb/s (milan_gmii_mii.py). `mii_mode` is the mode in force: 1 while the last link
+        # published up (link_status below) ran at 100 Mb/s. A change holds both Ethernet
+        # domains, the PHY stage and the MAC's CDC halves, in reset for MODE_RST_CYC sys cycles
+        # (`mode_rst`), and the sys side a further MODE_RST_CYC (`mode_reinit`), eth first then
+        # sys as the link guard releases them, while the datapath sees the link down.
+        self.mii_mode    = Signal()
+        self.mode_rst    = Signal()
+        self.mode_reinit = Signal()
         # phy_model="mii": Arty A7 DP83848 (10/100, MII 4-bit). The MAC core
         # handles the PHY-width conversion, so everything downstream of
         # self.phy (store-and-forward FIFO, last_be conversion, CDC, loopback)
@@ -1650,6 +1837,10 @@ class MilanMAC(LiteXModule):
         if phy_model == "mii":
             from liteeth.phy.mii import LiteEthPHYMII
             self.phy = LiteEthPHYMII(clk_pads, pads, with_hw_init_reset=True)
+        elif phy_model == "gmii_mii":
+            from milan_gmii_mii import MilanPHYGMIIMII
+            self.phy = MilanPHYGMIIMII(clk_pads, pads, self.mii_mode, tx_clk_invert=gtx_tx_invert,
+                                       ext_reset=self.eth_rst | self.mode_rst)
         else:
             # The AX7101 RTL8211E is strapped for **GMII** (8-bit SDR), per the Alinx
             # example top (`input [7:0] e_rxd`, separate rxdv/rxer, gtx=rxc). An RGMII
@@ -1719,6 +1910,30 @@ class MilanMAC(LiteXModule):
             eth_clk_groups.append("eth_clocks%d_tx" % phy_index)
         else:
             platform.add_period_constraint(clk_pads.rx, 1e9/125e6)
+        if phy_model == "gmii_mii":
+            # TX_CLK drives the transmit domain under MII only, through the BUFGCTRL that
+            # RXC drives under GMII. In MII, receive and transmit clocks run concurrently
+            # and cross asynchronously. The faster 125 MHz RXC constraint covers both rates.
+            platform.add_period_constraint(clk_pads.tx, 1e9/25e6)
+            platform.toolchain.additional_xdc_commands.add(
+                "set_clock_groups -asynchronous "
+                "-group [get_clocks -of_objects [get_ports eth_clocks%d_rx]] "
+                "-group [get_clocks -of_objects [get_ports eth_clocks%d_tx]]" % (phy_index, phy_index))
+            # Check every connector path and report both directions of the RX/TX crossing.
+            platform.toolchain.bitstream_commands.append(f"kl_check_mii_paths {phy_index}")
+            for src, dst in (("rx", "tx"), ("tx", "rx")):
+                platform.toolchain.bitstream_commands.append(
+                    f"report_cdc -from [get_clocks eth_clocks{phy_index}_{src}] "
+                    f"-to [get_clocks eth_clocks{phy_index}_{dst}] -details "
+                    f"-file mii_{phy_index}_{src}_to_{dst}_cdc.rpt")
+            # The board puts RXC and TXC in opposite halves of the die, and one BUFGCTRL reaches
+            # clock-capable pins of its own half alone (UG472, the clock placer's
+            # rule_gclkio_bufg). RXC, 125 MHz under GMII, keeps the dedicated route; TXC, 25 MHz
+            # and only under MII, reaches the select through the fabric, its delay timed by STA
+            # like any other route of that clock.
+            platform.toolchain.additional_xdc_commands.add(
+                "set_property CLOCK_DEDICATED_ROUTE FALSE "
+                "[get_nets -of_objects [get_pins eth_tx_bufgctrl/I1]]")
         # MII keeps its legacy asynchronous clock groups. GMII's bounded
         # exceptions are installed by the SoC using its actual CRG signals;
         # hand-written generated-clock names silently dropped them (#607).
@@ -1728,6 +1943,8 @@ class MilanMAC(LiteXModule):
                     "set_clock_groups -asynchronous -group "
                     "[get_clocks -of_objects [get_ports %s]]" % eth_clk_pad)
         add_quasi_static_constraints(platform)
+        if phy_model == "gmii_mii":
+            platform.toolchain.pre_optimize_commands.append(f"kl_mii_output_delays {phy_index}")
 
         # MAC-path supervised reset (link-bounce wedge, 2026-07-19): the eth
         # clock domains reset via phy_crg_reset, but the core's SYS-side CDC
@@ -1745,7 +1962,7 @@ class MilanMAC(LiteXModule):
         # different sys edges (Opus verify D9). Async assert + sys-synchronous
         # release, same discipline the macdp side below gets.
         self.specials += AsyncResetSynchronizer(
-            self.cd_macsys, ResetSignal("sys") | self.reinit)
+            self.cd_macsys, ResetSignal("sys") | self.reinit | self.mode_reinit)
         # Link-guard liveness toggles (KL_link_guard, 2026-07-21): plain
         # divide-by-2 FFs in each PHY-provided clock domain plus one flip per
         # received frame. The datapath's guard samples them as async data,
@@ -1803,9 +2020,9 @@ class MilanMAC(LiteXModule):
         ]
         self.specials += [
             AsyncResetSynchronizer(self.cd_maceth_tx,
-                                   ResetSignal("eth_tx") | self.eth_rst),
+                                   ResetSignal("eth_tx") | self.eth_rst | self.mode_rst),
             AsyncResetSynchronizer(self.cd_maceth_rx,
-                                   ResetSignal("eth_rx") | self.eth_rst),
+                                   ResetSignal("eth_rx") | self.eth_rst | self.mode_rst),
         ]
         self.core = ClockDomainsRenamer({"sys":    "macsys",
                                          "eth_tx": "maceth_tx",
@@ -1880,12 +2097,20 @@ class MilanMAC(LiteXModule):
             self.cd_macdp = ClockDomain()
             self.comb += self.cd_macdp.clk.eq(ClockSignal(milan_cd))
             self.specials += AsyncResetSynchronizer(
-                self.cd_macdp, ResetSignal(milan_cd) | self.reinit)
+                self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)
             mac_cdc_rename = _mac_cdc_rename(milan_cd)
         else:
             mac_cdc_rename = None
         tx_dp = _axis_dp_cdc(self, "mac_tx_cdc", L, milan_cd, to_datapath=False,
                              rename=mac_cdc_rename)  # dp -> MAC
+        tx_input = tx_dp.dp
+        tx_discard = 0
+        # The reset of the side that takes the datapath's TX beats: it releases two
+        # clocks after reinit falls and drops what it takes until then, so the
+        # datapath's lower-frame gate stays closed through it (#1137).
+        tx_xing_rst = ResetSignal("macsys" if milan_cd == "sys" else "macdp")
+        if phy_model == "gmii_mii":
+            tx_input, tx_discard = _mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)
         rx_dp = _axis_dp_cdc(self, "mac_rx_cdc", L, milan_cd, to_datapath=True,
                              rename=mac_cdc_rename)  # MAC -> dp
         if milan_cd != "sys":
@@ -1971,19 +2196,29 @@ class MilanMAC(LiteXModule):
         # the link. Reset values REPRODUCE the old constants exactly, so a build whose
         # software never writes this register behaves bit-identically to before; the
         # difference is that software CAN now publish the truth.
+        #
+        # #972: EXCEPT where firmware owns the PHY. The split placement's firmware
+        # (fw_link_owner, --ctrl-mailbox) publishes the PHY's verified link, so there
+        # link_up resets to 0: the effective link stays down from reset until that
+        # publication, on a reload that kept the PHY's link and on a refused boot too.
+        # A PHY without an MDIO pair has no firmware owner; it keeps reset 1
+        # (mac_link_status.py).
+        self.fw_link_owner = bool(fw_link_owner) and hasattr(self.phy, "mdio")
         self.link_status = CSRStorage(fields=[
-            CSRField("link_up", size=1, offset=0, reset=1,
+            CSRField("link_up", size=1, offset=0,
+                     reset=mac_link_status.link_up_reset(self.fw_link_owner),
                      description="PHY link is up (MAC_STATUS[0]). Software-published "
-                                 "from the MDIO autoneg result; reset 1 = the "
-                                 "pre-2026-07-26 hardwired constant."),
+                                 "from the MDIO autoneg result; reset 0 where firmware "
+                                 "owns the PHY (#972), else 1 = the pre-2026-07-26 "
+                                 "hardwired constant."),
             CSRField("speed", size=2, offset=1,
-                     reset=(0b01 if phy_model == "mii" else 0b10),
+                     reset=mac_link_status.speed_reset(phy_model),
                      description="Negotiated speed (MAC_STATUS[2:1]): 0=10, 1=100, "
                                  "2=1000 Mb/s. Feeds milan_csr i_speed, hence "
                                  "o_mac_is_1g (REQ-MAC-03) unless MAC_CTRL[5] "
                                  "manual-override is set. Reset = the board's PHY "
                                  "wiring (mii -> 100, gmii -> 1000)."),
-            CSRField("full_duplex", size=1, offset=3, reset=1,
+            CSRField("full_duplex", size=1, offset=3, reset=mac_link_status.full_duplex_reset(),
                      description="Full-duplex indication (MAC_STATUS[3])."),
         ], description="PHY/MAC link status published by software (MDIO). See "
                        "MAC_STATUS 0x110 in docs/reference/REGISTER_MAP.md.")
@@ -1998,8 +2233,22 @@ class MilanMAC(LiteXModule):
         # with a degenerate name in the generated .v (`wire milanmac;` - verified).
         link_up_cd     = Signal(name="link_up_cd")
         full_duplex_cd = Signal(name="full_duplex_cd")
+        link_up_src    = self.link_status.fields.link_up
+        mode_grant = Signal()
+        mode_request = Signal()
+        if phy_model == "gmii_mii":
+            # Request and grant stay asserted across the asynchronous round trip.
+            self.mode = _mac_mode(link_up_src, self.link_status.fields.speed, self.link_status.fields.full_duplex)
+            self.specials += [MultiReg(mode_grant, self.mode.grant), MultiReg(self.reinit, self.mode.busy)]
+            self.specials += MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)
+            self.comb += [
+                self.mii_mode.eq(self.mode.mii),
+                self.mode_rst.eq(self.mode.mode_rst),
+                self.mode_reinit.eq(self.mode.mode_reinit),
+            ]
+            link_up_src = self.mode.link_up_o
         self.specials += [
-            MultiReg(self.link_status.fields.link_up,     link_up_cd,     odomain=milan_cd),
+            MultiReg(link_up_src,                         link_up_cd,     odomain=milan_cd),
             MultiReg(self.link_status.fields.full_duplex, full_duplex_cd, odomain=milan_cd),
         ]
 
@@ -2083,18 +2332,23 @@ class MilanMAC(LiteXModule):
         # with `set_property IOB TRUE` above because an unlocked GMII launch is a
         # per-seed clock-to-out lottery on this board, and a second load on those
         # nets would defeat the packing. `LiteEthPHYGMIITX` registers
-        # `sink.valid`/`sink.data` straight into the pads on the same edge and
-        # holds `sink.ready` at 1, so this seam and the pad are one register stage
-        # apart, which the closed-loop bench MEASURES rather than assumes.
+        # `sink.valid`/`sink.data` straight into the pads on the same edge, so this
+        # seam and the pad are one register stage apart, which the closed-loop
+        # bench MEASURES rather than assumes.
+        # `LiteEthPHYMIITX` holds each octet for two clocks and raises `ready` on
+        # the second, so the observer takes `ready` too and states that shape
+        # (#829). On GMII `ready` is a flop that is 1 from the first clock after
+        # reset, and the observer's own reset covers that reset, so no octet is
+        # held there.
         #
         # RTL, not glue: the record has to carry a measured cycle distance and an
         # ordered position across a clock-domain crossing, and glue is what has
         # tied working blocks off in this file before (`i_mac_events = 0`).
         # It runs in `maceth_tx` - the MAC's own transmit-side domain, whose reset
-        # is `ResetSignal("eth_tx") | eth_rst`, the same reset that clears the
-        # LiteEth transmit side and the PHY stage. That is what makes "the
-        # observer was reset with the frames it was watching" a fact of the
-        # wiring rather than a claim.
+        # includes the guard and mode resets that clear the LiteEth
+        # transmit side. That is what makes "the observer was reset with the
+        # frames it was watching" a fact of the wiring rather than a claim.
+        # `eth_rst` also clears the PHY stage on GMII and does not reach it on MII.
         self.gptp_txrec_valid = Signal(name="gptp_txrec_valid")
         self.gptp_txrec_kind  = Signal(name="gptp_txrec_kind")
         self.gptp_txrec_oidx  = Signal(12, name="gptp_txrec_oidx")
@@ -2107,10 +2361,16 @@ class MilanMAC(LiteXModule):
         self.gptp_txseal_gen  = Signal(4, name="gptp_txseal_gen")
         self.gptp_txseal_ack  = Signal(name="gptp_txseal_ack")
         self.gptp_txobs_ovr   = Signal(16, name="gptp_txobs_ovr")
+        obs_mii = Signal(name="gptp_obs_mii")
+        if phy_model == "gmii_mii":
+            self.specials += MultiReg(self.mii_mode, obs_mii, odomain="maceth_tx")
         self.specials += Instance("KL_gptp_gmii_launch",
+            **_PHY_MODEL_OBSERVER[phy_model],
             i_eth_clk_i     = ClockSignal("maceth_tx"),
             i_eth_rst_n     = ~ResetSignal("maceth_tx"),
+            i_mii_i         = obs_mii,
             i_gmii_tvalid_i = self.phy.sink.valid,
+            i_gmii_tready_i = self.phy.sink.ready,
             i_gmii_tdata_i  = self.phy.sink.data,
             i_dp_clk_i      = ClockSignal(milan_cd),
             i_dp_rst_n      = ~ResetSignal(milan_cd),
@@ -2156,6 +2416,11 @@ class MilanMAC(LiteXModule):
         )
 
         self.dp_ports = dict(
+            i_i_mac_mode_request = mode_request,
+            i_i_mac_mii = self.mii_mode,
+            o_o_mac_mode_grant = mode_grant,
+            i_i_mac_tx_discard = tx_discard,
+            i_i_mac_tx_xing_rst = tx_xing_rst,
             o_o_mac_reinit      = self.reinit,
             o_o_eth_rst         = self.eth_rst,
             # gPTP egress launch records and the seal that re-bases the
@@ -2184,9 +2449,12 @@ class MilanMAC(LiteXModule):
             # (#787); Instance reads the p_ prefix.
             p_REBOOT_MAC_TX_OCTETS_P = _mac_tx_egress_octets(nb, milan_cd != "sys"),
             p_REBOOT_MAC_MIN_MBPS_P  = _PHY_MODEL_MIN_MBPS[phy_model],
-            o_m_axis_mac_tx_tdata  = tx_dp.dp.data,  o_m_axis_mac_tx_tkeep = tx_dp.dp.keep,
-            o_m_axis_mac_tx_tvalid = tx_dp.dp.valid, o_m_axis_mac_tx_tlast = tx_dp.dp.last,
-            i_m_axis_mac_tx_tready = tx_dp.dp.ready,
+            **{f"p_{name}": value
+               for name, value in _PHY_MODEL_LAUNCH[phy_model].items()},
+            **_mii_latency_params(phy_model, mii_latency_ns),
+            o_m_axis_mac_tx_tdata  = tx_input.data,  o_m_axis_mac_tx_tkeep = tx_input.keep,
+            o_m_axis_mac_tx_tvalid = tx_input.valid, o_m_axis_mac_tx_tlast = tx_input.last,
+            i_m_axis_mac_tx_tready = tx_input.ready,
             i_s_axis_mac_rx_tdata  = rx_dp.dp.data,  i_s_axis_mac_rx_tkeep = rx_dp.dp.keep,
             i_s_axis_mac_rx_tvalid = rx_dp.dp.valid, i_s_axis_mac_rx_tlast = rx_dp.dp.last,
             o_s_axis_mac_rx_tready = rx_dp.dp.ready,
@@ -2881,7 +3149,24 @@ _CTRL_MAILBOX_SOURCES = [
     "hdl/milan/mailbox/KL_mbx_evt.sv",
     "hdl/milan/mailbox/KL_mbx.sv",
     "hdl/milan/mailbox/KL_mbx_wb.sv",
+    "hdl/milan/mailbox/KL_mbx_dma.sv",
 ]
+
+# ---- #1097: the control host interface window ---------------------------------------------------
+# Under --ctrl-mailbox the window the CPU maps (sw/chi/chi.yaml,
+# docs/reference/CHI_CONTRACT.md) is KL_chi_top, one slave over the whole
+# window: the CSR block at MILAN_CSR_BASE and the mailbox at CTRL_MBX_BASE, as
+# they always were, the CHI block, and the holes and absent blocks between
+# them, which the window answers. KL_chi_top is generated (sw/chi/gen_chi.py);
+# the Wishbone form builds no AXI4-Lite adapter, so KL_mbx_axil is not a source.
+_CTRL_CHI_SOURCES = [
+    "hdl/milan/chi/KL_chi_pkg.sv",
+    "hdl/milan/chi/KL_chi_regs.sv",
+    "hdl/milan/chi/KL_chi_core.sv",
+    "hdl/milan/chi/KL_chi_top.sv",
+]
+#: LiteX's CPU name -> the contract's CHI_HOST.CPU value name (sw/chi/chi.yaml, enum CPU)
+_CTRL_CHI_CPU = {"vexiiriscv": "VEXIIRISCV"}
 
 # ---- #665: the split placement's datapath face ---------------------------------------------------
 # With --ctrl-mailbox the datapath is built with CTRL_SPLIT_P = 1 (no protocol
@@ -2994,11 +3279,132 @@ _CTRL_CDC_NVM = ("fw_nvm_backed_o", "fw_nvm_alarm_o", "fw_nvm_dirty_o", "fw_nvm_
                  "fw_nvm_img_valid_o")
 
 
+def soc_ident(cpu_human: str, xlen: int, cpu_count: int, software_profile: str, split: bool) -> str:
+    """The SoC ident string. A split image's ident names its placement in its last word (decision D2),
+    beside its VERSION major 0x0003 since the flip (#665); the all-fabric ident is the one it always
+    was, so its image is unchanged."""
+    ident = f"Milan TSN SoC - {cpu_human} RV{xlen} {cpu_count}-core {software_profile}"
+    return f"{ident} {check_image_identity.SPLIT_WORD}" if split else ident
+
+
+def write_image_manifest(soc: SoCCore, out_dir: Path, elf: Path, bitstream: Path | None) -> Path:
+    """A split image's manifest (#665 S9, decision D2), then the identity gate on the image just written.
+
+    The manifest records the placement, the ident, VERSION, the mailbox contract the ID register
+    gives, the control firmware ELF's sha256 and, after a Vivado build, the bitstream's binding.
+    The build fails when the image it wrote disagrees with any of them."""
+    contract = ctrl_mailbox_contract()
+    major, minor = check_image_identity.rtl_version(placement="split")
+    doc = check_image_identity.manifest(soc._ident, (major << 16) | minor, (contract.major, contract.minor),
+                                        elf, bitstream)
+    path = out_dir / check_image_identity.MANIFEST
+    path.write_text(json.dumps(doc, indent=2) + "\n")
+    found = check_image_identity.findings(out_dir)
+    if found:
+        raise RuntimeError("the split image's identity gate refuses it:\n  "
+                           + "\n  ".join(f"{kind}: {words}" for kind, words in found))
+    return path
+
+
 def ctrl_mailbox_contract() -> object:
     """The mailbox contract (sw/mailbox/mailbox.yaml), validated; its sizes are never restated here."""
     sys.path.insert(0, str(REPO_ROOT / "sw" / "mailbox"))
     from mailbox_model import load as load_mailbox_contract
     return load_mailbox_contract()
+
+
+#: The record mover's control registers (#665, owner decision 2026-10-29), in
+#: this order, one 32-bit word each from its CSR bank's base: CFG ([15:0] the
+#: ring's word 0 as a word address in the mailbox window, [31:16] the ring's
+#: words less one), MEM (the memory side's first byte, on a word), CMD ([15:0]
+#: the ring index of the first word, [27:16] the bytes to move, [31] 1 for
+#: memory to the ring; a write starts the transfer) and STATUS ([0] BUSY,
+#: [1] ERR). sw/firmware/ctrl/plat/mbx_dma.h restates them for the firmware.
+CTRL_MBX_DMA_REGISTERS = ("cfg", "mem", "cmd", "status")
+
+
+def _axi4_ports(prefix: str, bus: axi.AXIInterface) -> dict:
+    """An AXI4 master's Instance ports, named `<prefix><channel signal>`, on `bus`. KL_mbx_dma names its
+    master `axi_` and KL_chi_top the same master `dma_`."""
+    ports = {}
+    for channel, signals in (("aw", ("id", "addr", "len", "size", "burst", "lock", "cache", "prot", "qos")),
+                             ("ar", ("id", "addr", "len", "size", "burst", "lock", "cache", "prot", "qos")),
+                             ("w", ("data", "strb", "last"))):
+        ch = getattr(bus, channel)
+        ports.update({f"o_{prefix}{channel}valid_o": ch.valid, f"i_{prefix}{channel}ready_i": ch.ready})
+        ports.update({f"o_{prefix}{channel}{name}_o": getattr(ch, name) for name in signals})
+    for channel, signals in (("b", ("id", "resp")), ("r", ("id", "data", "resp", "last"))):
+        ch = getattr(bus, channel)
+        ports.update({f"i_{prefix}{channel}valid_i": ch.valid, f"o_{prefix}{channel}ready_o": ch.ready})
+        ports.update({f"i_{prefix}{channel}{name}_i": getattr(ch, name) for name in signals})
+    return ports
+
+
+class CtrlMailboxDma(LiteXModule):
+    """The split placement's record mover (KL_mbx_dma, #665): its CSR bank and its DMA master.
+
+    The mover moves a record's payload between a ring and the CPU's memory
+    over `bus`, an AXI4 master the SoC adds to its DMA bus, so through the
+    CPU's coherent DMA port. KL_mbx_dma itself sits inside the control host
+    interface wrapper (KL_chi_top, #1097), which takes its operands from this
+    bank (`wrapper_ports`) while the window reports no MOVER block (#1103).
+    The CPU budget harness keeps the mailbox's discrete hookup and adds the
+    mover on its own (`add_mover`).
+    """
+
+    def __init__(self, addr_w: int) -> None:
+        """`addr_w` is the mailbox window's word-address width (KL_mbx_pkg's MBX_ADDR_W_C)."""
+        self.addr_w = addr_w
+        self.cfg = CSRStorage(32, description="[15:0] the ring's word 0, a word address in the window; "
+                                               "[31:16] the ring's words less one")
+        self.mem = CSRStorage(32, description="The memory side's first byte, on a word")
+        self.cmd = CSRStorage(32, description="[15:0] the first word's ring index; [27:16] the bytes to move; "
+                                              "[31] 1: memory to the ring. A write starts the transfer")
+        self.status = CSRStatus(32, description="[0] BUSY; [1] ERR")
+        self.bus = axi.AXIInterface(data_width=32, address_width=32, id_width=4)
+        self.busy, self.err, self.start = Signal(), Signal(), Signal()
+        # CSRStorage takes the written word at the end of its write cycle: start the cycle after.
+        self.sync += self.start.eq(self.cmd.re)
+        self.comb += self.status.status.eq(Cat(self.busy, self.err))
+
+    def wrapper_ports(self) -> dict:
+        """KL_chi_top's mover ports on this bank (its mover_*_i operands, CFG, MEM and CMD as written, and the
+        start the cycle after CMD's write) and its dma_ master on `bus`."""
+        return dict(i_mover_cfg_i=self.cfg.storage, i_mover_mem_i=self.mem.storage, i_mover_cmd_i=self.cmd.storage,
+                    i_mover_start_p_i=self.start, o_mover_busy_o=self.busy, o_mover_err_o=self.err,
+                    **_axi4_ports("dma_", self.bus))
+
+    def add_mover(self) -> None:
+        """KL_mbx_dma on its own, as the CPU budget harness hooks the mailbox: between `cpu`, the host port its
+        KL_mbx_wb drives, and `host`, the one its KL_mbx takes."""
+        def port() -> dict[str, Signal]:
+            """One host port's signals, as KL_mbx names them."""
+            return dict(req=Signal(), we=Signal(), addr=Signal(self.addr_w), wdata=Signal(32), be=Signal(4),
+                        ack=Signal(), rdata=Signal(32))
+        self.cpu, self.host = c, h = port(), port()
+        cfg, mem, cmd = self.cfg.storage, self.mem.storage, self.cmd.storage
+        self.specials += Instance("KL_mbx_dma",
+            i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
+            i_ring_base_i=cfg[:self.addr_w], i_ring_mask_i=cfg[16:32],
+            i_ring_index_i=cmd[0:16], i_mem_addr_i=mem,
+            i_len_bytes_i=cmd[16:28], i_to_ring_i=cmd[31],
+            i_start_p_i=self.start, o_busy_o=self.busy, o_err_o=self.err,
+            i_cpu_req_i=c["req"], i_cpu_we_i=c["we"], i_cpu_addr_i=c["addr"], i_cpu_wdata_i=c["wdata"],
+            i_cpu_be_i=c["be"], o_cpu_ack_o=c["ack"], o_cpu_rdata_o=c["rdata"],
+            o_host_req_o=h["req"], o_host_we_o=h["we"], o_host_addr_o=h["addr"], o_host_wdata_o=h["wdata"],
+            o_host_be_o=h["be"], i_host_ack_i=h["ack"], i_host_rdata_i=h["rdata"],
+            **_axi4_ports("axi_", self.bus))
+
+
+def add_ctrl_mailbox_dma(soc: SoCCore, addr_w: int, loc: int) -> CtrlMailboxDma:
+    """The record mover in its own CSR bank at `loc`, its master on the CPU's DMA bus (#665)."""
+    if not hasattr(soc, "dma_bus"):
+        raise ValueError("--ctrl-mailbox: the record mover needs the CPU's coherent DMA port, "
+                         "and this SoC has no DMA bus")
+    soc.csr.add("ctrl_mbx_dma", n=loc)
+    soc.ctrl_mbx_dma = CtrlMailboxDma(addr_w)
+    soc.dma_bus.add_master("ctrl_mbx_dma", master=soc.ctrl_mbx_dma.bus)
+    return soc.ctrl_mbx_dma
 
 
 def ctrl_mailbox_face_ports(contract: object) -> dict:
@@ -3028,12 +3434,65 @@ def ctrl_mailbox_face_ports(contract: object) -> dict:
     return out
 
 
-class CtrlMailbox(LiteXModule):
-    """--ctrl-mailbox (#665): the packet mailbox on the CPU's Wishbone bus, and the split datapath's face.
+class CtrlChiCsr(LiteXModule):
+    """The CSR block of the control host interface window (#1097): `axil`, the datapath's CSR bus, which the
+    window's CSR master (KL_chi_top's m_csr_) drives toward the datapath's crossing (_cross_csr_bus). The
+    window's one slave answers the block at MILAN_CSR_BASE, where the milan_csr region always was."""
 
-    Only the hookup lives here; KL_mbx and KL_mbx_wb are the generated and
-    hand-written SystemVerilog sw/mailbox/gen_mailbox.py checks against the
-    contract, and KL_mbx_cdc is the crossing.
+    def __init__(self, axil: axi.AXILiteInterface) -> None:
+        self.axil = axil
+
+    def master_ports(self) -> dict:
+        """KL_chi_top's CSR master on `axil`. The master addresses the block's 64 KiB with 16 bits, which
+        is all milan_csr decodes (add_milan_datapath); the bus's upper address bits stay 0."""
+        a = self.axil
+        awaddr, araddr = Signal(16), Signal(16)
+        self.comb += [a.aw.addr.eq(awaddr), a.ar.addr.eq(araddr)]
+        return dict(o_m_csr_awvalid_o=a.aw.valid, i_m_csr_awready_i=a.aw.ready, o_m_csr_awaddr_o=awaddr,
+                    o_m_csr_awprot_o=a.aw.prot, o_m_csr_wvalid_o=a.w.valid, i_m_csr_wready_i=a.w.ready,
+                    o_m_csr_wdata_o=a.w.data, o_m_csr_wstrb_o=a.w.strb, i_m_csr_bvalid_i=a.b.valid,
+                    o_m_csr_bready_o=a.b.ready, i_m_csr_bresp_i=a.b.resp, o_m_csr_arvalid_o=a.ar.valid,
+                    i_m_csr_arready_i=a.ar.ready, o_m_csr_araddr_o=araddr, o_m_csr_arprot_o=a.ar.prot,
+                    i_m_csr_rvalid_i=a.r.valid, o_m_csr_rready_o=a.r.ready, i_m_csr_rdata_i=a.r.data,
+                    i_m_csr_rresp_i=a.r.resp)
+
+
+def _idle_axil_slave() -> dict:
+    """KL_chi_top's AXI4-Lite slave, which its Wishbone form does not build: inputs 0, outputs unread."""
+    ports = {f"i_s_{n}_i": 0 for n in ("awvalid", "awaddr", "wvalid", "wdata", "wstrb", "bready", "arvalid",
+                                       "araddr", "rready")}
+    ports.update({f"o_s_{n}_o": Signal(w) for n, w in (("awready", 1), ("wready", 1), ("bvalid", 1),
+                                                       ("bresp", 2), ("arready", 1), ("rvalid", 1),
+                                                       ("rdata", 32), ("rresp", 2))})
+    return ports
+
+
+def _idle_csr_master() -> dict:
+    """KL_chi_top's CSR master where the SoC has no datapath: never ready, never answering. The window
+    still decodes the CSR block, so an access to it waits until the bus's timeout answers it with an error,
+    as the CSR window's own slave would with no datapath behind it."""
+    ports = {f"o_m_csr_{n}_o": Signal(w) for n, w in (("awvalid", 1), ("awaddr", 16), ("awprot", 3),
+                                                      ("wvalid", 1), ("wdata", 32), ("wstrb", 4), ("bready", 1),
+                                                      ("arvalid", 1), ("araddr", 16), ("arprot", 3), ("rready", 1))}
+    ports.update({f"i_m_csr_{n}_i": 0 for n in ("awready", "wready", "bvalid", "bresp", "arready", "rvalid",
+                                                 "rdata", "rresp")})
+    return ports
+
+
+class CtrlMailbox(LiteXModule):
+    """--ctrl-mailbox (#665): the control host interface window on the CPU's Wishbone bus (#1097), and the
+    split datapath's face.
+
+    Only the hookup lives here. KL_chi_top (sw/chi/gen_chi.py, around the hand-written KL_chi_core) holds
+    the Wishbone adapter, KL_mbx, the record mover and the CHI block; KL_mbx is the SystemVerilog
+    sw/mailbox/gen_mailbox.py checks against the contract, and KL_mbx_cdc is the crossing. `bus` is the
+    window's one slave, which add_ctrl_mailbox maps over the whole window, so every block, hole and absent
+    block is the window's to answer; the milan_csr and ctrl_mbx regions stay at their addresses as the map's
+    names for the CSR and MBX blocks (ctrl_chi_window). The window reports the soft core's form
+    (ctrl_chi_form): no MOVER block, so the record mover takes its operands from its own CSR bank (`dma`,
+    CtrlMailboxDma; #1103), and no PHY pins and no reload request (#1104). The `ctrl_mbx` event is the
+    window's one interrupt (irq_o), the OR of the sources CHI_IRQ_ENABLE enables, which the CPU writes in the
+    CHI block; the shipping firmware polls and enables none.
 
     WITH A DATAPATH (`dp`, the MilanNIC built with CTRL_SPLIT_P = 1; #665)
     the mailbox's datapath side is connected: the control frames both
@@ -3049,21 +3508,25 @@ class CtrlMailbox(LiteXModule):
     and a commit waits, as the contract defines.
     """
 
-    def __init__(self, sys_clk_freq: int, contract: object, dp: object = None) -> None:
+    def __init__(self, soc: SoCCore, sys_clk_freq: int, contract: object, dma: CtrlMailboxDma,
+                 dp: object = None) -> None:
         from litex.soc.interconnect import wishbone
+        chi = ctrl_chi_form(soc, contract, dp)
+        csr = getattr(soc, "ctrl_chi_csr", None)
         from litex.soc.interconnect.csr_eventmanager import EventManager, EventSourceLevel
         self.bus = wishbone.Interface(data_width=32, adr_width=30)
         self.ev = EventManager()
         self.ev.mbx = EventSourceLevel()
         self.ev.finalize()
-        # NOW_MS's one-cycle pulse per millisecond of the CPU clock.
+        # NOW_MS's one-cycle pulse per millisecond of the mailbox's own clock, sys, the bus
+        # clock, which the split CPU runs on too (#665, CTRL_CPU_CD); `ms_tick`, so a testbench
+        # can count the milliseconds the mailbox counts.
         ms_div = int(sys_clk_freq) // 1000
         ms_cnt = Signal(max=ms_div)
-        ms_tick = Signal()
+        self.ms_tick = ms_tick = Signal()
         self.sync += If(ms_cnt == ms_div - 1, ms_cnt.eq(0), ms_tick.eq(1)).Else(
             ms_cnt.eq(ms_cnt + 1), ms_tick.eq(0))
         # the widths KL_mbx_pkg derives (MBX_ADDR_W_C, MBX_IF_W_C, MBX_CH_W_C)
-        addr_w = (contract.window_bytes // 4 - 1).bit_length()
         if_w = max(1, (contract.interfaces - 1).bit_length())
         ch_w = max(1, (len(contract.channels) - 1).bit_length())
         # the publication block's port widths: per interface, each field's
@@ -3071,15 +3534,7 @@ class CtrlMailbox(LiteXModule):
         # sink's stream_id
         n_if = contract.interfaces
         pub_w = {(r.name, f.name): f.width for r in contract.pub_registers for f in r.fields}
-        req, we, ack, irq = Signal(), Signal(), Signal(), Signal()
-        addr, wdata, rdata, be = Signal(addr_w), Signal(32), Signal(32), Signal(4)
-        self.specials += Instance("KL_mbx_wb",
-            i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
-            i_wb_cyc_i=self.bus.cyc, i_wb_stb_i=self.bus.stb, i_wb_we_i=self.bus.we,
-            i_wb_adr_i=self.bus.adr, i_wb_dat_i=self.bus.dat_w, i_wb_sel_i=self.bus.sel,
-            o_wb_ack_o=self.bus.ack, o_wb_dat_o=self.bus.dat_r, o_wb_err_o=self.bus.err,
-            o_host_req_o=req, o_host_we_o=we, o_host_addr_o=addr, o_host_wdata_o=wdata,
-            o_host_be_o=be, i_host_ack_i=ack, i_host_rdata_i=rdata)
+        irq = Signal()
         pub = dict(
             o_pub_da_gate_o=Signal(n_if * contract.pub_sources, name="mbx_pub_da_gate"),
             o_pub_licence_o=Signal(n_if * contract.pub_sources, name="mbx_pub_licence"),
@@ -3100,11 +3555,28 @@ class CtrlMailbox(LiteXModule):
                     o_tx_if_o=Signal(if_w), o_tx_ch_o=Signal(ch_w))
         if dp is not None:
             self._split(contract, dp, pub, face, side)
-        self.specials += Instance("KL_mbx",
+        csr_irq = Signal()
+        if dp is not None:
+            # the CSR block's interrupt, a level: milan_csr drives it from a combinational OR of
+            # IRQ_STATUS and IRQ_MASK, so it is registered once in the datapath's own clock, where no
+            # glitch of that OR reaches the crossing, then synchronised into sys (#1097)
+            held = Signal(name="ctrl_chi_csr_irq_held")
+            datapath_sync = getattr(self.sync, dp.milan_cd)
+            datapath_sync += held.eq(dp.irq_csr)
+            self.specials += MultiReg(held, csr_irq)
+        window = self.bus
+        self.specials += Instance("KL_chi_top",
+            **{f"p_{name}": value for name, value in chi.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
-            i_host_req_i=req, i_host_we_i=we, i_host_addr_i=addr, i_host_wdata_i=wdata,
-            i_host_be_i=be, o_host_ack_o=ack, o_host_rdata_o=rdata, o_irq_o=irq,
-            i_ms_tick_p_i=ms_tick, **side, **pub, **face)
+            i_wb_cyc_i=window.cyc, i_wb_stb_i=window.stb, i_wb_we_i=window.we,
+            i_wb_adr_i=window.adr, i_wb_dat_i=window.dat_w, i_wb_sel_i=window.sel,
+            o_wb_ack_o=window.ack, o_wb_dat_o=window.dat_r, o_wb_err_o=window.err,
+            **_idle_axil_slave(), **(csr.master_ports() if csr is not None else _idle_csr_master()),
+            i_csr_irq_i=csr_irq, **dma.wrapper_ports(),
+            i_ms_tick_p_i=ms_tick, o_irq_o=irq, o_reload_p_o=Signal(),
+            o_phy_mdc_o=Signal(n_if), o_phy_mdio_o=Signal(n_if), o_phy_mdio_oe_o=Signal(n_if), i_phy_mdio_i=0,
+            o_phy_rst_o=Signal(n_if), i_phy_int_i=0,
+            **side, **pub, **face)
         self.comb += self.ev.mbx.trigger.eq(irq)
 
     def _split(self, contract: object, dp: object, pub: dict, face: dict, side: dict) -> None:
@@ -3164,22 +3636,116 @@ class CtrlMailbox(LiteXModule):
             **mbx, **dps)
 
 
+class CtrlReboot(LiteXModule):
+    """The split placement's AECP REBOOT reset port (#871): one bit the firmware sets once its
+    REBOOT's frames have left (sw/firmware/ctrl/plat/ctrl_plat.h).
+
+    It is the request the processor's reboot_req_o makes in the all-fabric
+    placement: a level, held until the configuration reload resets it.
+    KL_reboot_ctrl takes it at reboot_req_i and runs #787's reset unchanged:
+    the drain, the egress wait, the PHY hold and IPROG
+    (docs/design/REBOOT_RESET.md). Any cycle it reads 1 starts that reset,
+    so a later write of 0 cancels nothing. No mailbox register carries it, so
+    the contract is unchanged (docs/design/MAILBOX_SPLIT.md).
+    """
+
+    def __init__(self) -> None:
+        self.req = CSRStorage(1, name="req", description="write 1: reset the end station as an AECP REBOOT "
+                                                        "(IEEE 1722.1-2021 7.4.43); held until the reload")
+
+
+def add_ctrl_reboot(soc: SoCCore) -> Signal:
+    """Add the REBOOT reset port's CSR bank, pinned below the mailbox's record mover's (n_locs - 4; a
+    new bank must not move an old one); return its level, in `sys`."""
+    soc.csr.add("ctrl_reboot", n=soc.csr.n_locs - 4)
+    soc.ctrl_reboot = CtrlReboot()
+    return soc.ctrl_reboot.req.storage
+
+
+def _chi_contract() -> object:
+    """The control host interface contract (sw/chi/chi.yaml, through its model)."""
+    sys.path.insert(0, str(REPO_ROOT / "sw" / "chi"))
+    import chi_model
+    return chi_model.load()
+
+
+def ctrl_chi_window(contract: object) -> tuple[int, int]:
+    """The control host interface window's base and size in this SoC (#1097): where the contract's CSR block
+    lands at MILAN_CSR_BASE. The contract's addresses must be the SoC's: its MBX block at CTRL_MBX_BASE, each
+    block the size of the SoC's region for it (milan_csr's, and ctrl_mbx's `contract.window_bytes`), and the
+    window aligned to its size, so that one region of the window's size decodes it whole."""
+    chi = _chi_contract()
+    blocks = {b.name: b for b in chi.blocks}
+    base = MILAN_CSR_BASE - blocks["CSR"].offset
+    placed = {"CSR": (MILAN_CSR_BASE, MILAN_CSR_SIZE), "MBX": (CTRL_MBX_BASE, contract.window_bytes)}
+    for name, (origin, size) in placed.items():
+        if (base + blocks[name].offset, blocks[name].size) != (origin, size):
+            raise ValueError(f"the control host interface's {name} block is 0x{blocks[name].size:X} bytes at "
+                             f"0x{base + blocks[name].offset:08X}; the SoC maps 0x{size:X} at 0x{origin:08X}")
+    if base % chi.window_bytes:
+        raise ValueError(f"the control host interface window at 0x{base:08X} is not aligned to its "
+                         f"0x{chi.window_bytes:X} bytes")
+    return base, chi.window_bytes
+
+
+def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
+    """KL_chi_top's parameters for this SoC (#1097): the soft core's form of the control host interface.
+
+    Wishbone, the CPU the SoC builds, its bus clock in whole MHz, the record mover with its operands in
+    the SoC's own bank (MOVER_P 0, #1103), no PHY pins and no reload request (#1104), the mailbox's
+    interfaces and the datapath's streams (none without one)."""
+    chi = _chi_contract()
+    enum = {kind: {v.name: v.value for v in values} for kind, values in chi.enums.items()}
+    cpu = getattr(soc.cpu, "name", None)
+    if cpu not in _CTRL_CHI_CPU:
+        raise ValueError(f"the control host interface names no CPU code for {cpu!r}; it names "
+                         f"{sorted(_CTRL_CHI_CPU)}")
+    streams = dp.num_streams if dp is not None else 0
+    return dict(BUS_P=enum["BUS"]["WISHBONE"], CPU_P=enum["CPU"][_CTRL_CHI_CPU[cpu]],
+                CTRL_MHZ_P=int(soc.sys_clk_freq) // 1_000_000, DMA_P=1, MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
+                STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces)
+
+
+def map_ctrl_chi(soc: SoCCore, bus: object, contract: object) -> None:
+    """Map the control host interface window (#1097): `bus`, KL_chi_top's slave, over the whole window.
+
+    The window is one slave, `ctrl_chi`, so the bus hands KL_chi_top every address in it: the CSR and MBX
+    blocks, the CHI block, the absent MOVER block and the holes, which the window answers as the contract
+    says (docs/reference/CHI_CONTRACT.md: no interconnect decode answers inside the window). milan_csr and
+    ctrl_mbx stay as the map's names for the CSR and MBX blocks, at their addresses (csr.csv's memory_region
+    rows, which sw/firmware/ctrl/plat/ctrl_plat_gen.py reads); they are linker regions, which no decoder and
+    no CPU region list holds, so neither takes an access from the window."""
+    origin, size = ctrl_chi_window(contract)
+    soc.bus.add_slave("ctrl_chi", bus, region=SoCRegion(origin=origin, size=size, cached=False))
+    for name, base, block in (("milan_csr", MILAN_CSR_BASE, MILAN_CSR_SIZE),
+                              ("ctrl_mbx", CTRL_MBX_BASE, contract.window_bytes)):
+        soc.bus.add_region(name, SoCRegion(origin=base, size=block, cached=False, linker=True))
+
+
 def add_ctrl_mailbox(soc: SoCCore, platform: object, sys_clk_freq: int, dp: object = None) -> None:
-    """Add the mailbox's sources, its Wishbone window, its CSR bank and its interrupt, and with
-    a split datapath `dp` the crossing to its ctl ports."""
-    for f in _CTRL_MAILBOX_SOURCES + (_CTRL_SPLIT_MAILBOX_SOURCES if dp is not None else []):
+    """Add the control host interface window (its sources, its one slave over the whole window, the
+    mailbox's named region beside the CSR block's, its CSR bank and its interrupt), the REBOOT reset port,
+    and with a split datapath `dp` the crossing to its ctl ports and its REBOOT request.
+
+    The window is mapped by map_ctrl_chi."""
+    for f in (_CTRL_MAILBOX_SOURCES + _CTRL_CHI_SOURCES
+              + (_CTRL_SPLIT_MAILBOX_SOURCES if dp is not None else [])):
         platform.add_source(str(REPO_ROOT / f))
     # A NEW CSR BANK MUST NOT MOVE AN OLD ONE (the ppmem note above): pinned
     # below the observer's page, where automatic allocation reaches last.
     contract = ctrl_mailbox_contract()
     soc.csr.add("ctrl_mbx", n=soc.csr.n_locs - 2)
-    soc.ctrl_mbx = CtrlMailbox(sys_clk_freq, contract, dp=dp)
-    soc.bus.add_slave("ctrl_mbx", soc.ctrl_mbx.bus,
-                      region=SoCRegion(origin=CTRL_MBX_BASE, size=contract.window_bytes, cached=False))
+    dma = add_ctrl_mailbox_dma(soc, (contract.window_bytes // 4 - 1).bit_length(), soc.csr.n_locs - 3)
+    soc.ctrl_mbx = CtrlMailbox(soc, sys_clk_freq, contract, dma, dp=dp)
+    map_ctrl_chi(soc, soc.ctrl_mbx.bus, contract)
     if soc.irq.enabled:
         soc.irq.add("ctrl_mbx", use_loc_if_exists=True)
     else:
         print("[milan] --ctrl-mailbox: the CPU has no interrupt controller; firmware polls the mailbox")
+    # the REBOOT request into the datapath's clock, as the PHY hold crosses out of it (#871, #787)
+    reboot = add_ctrl_reboot(soc)
+    if dp is not None:
+        soc.specials += MultiReg(reboot, dp.reboot_req, odomain=dp.milan_cd)
 
 
 # ---- #640 M8a: the split placement's control-firmware memory -------------------------------------
@@ -3223,7 +3789,8 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
                                   f"with sram at 0x{soc.mem_map['sram']:08x}; ctrl_memory.py maps "
                                   f"rom at 0x{ctrl_memory.ROM.origin:08x}, sram at 0x{ctrl_memory.RAM.origin:08x}")
     soc.ctrl_image = ctrl_memory.read_elf(firmware)
-    soc.ctrl_plan = ctrl_memory.plan(soc.ctrl_image)
+    # a ledgered image at its own entry, by its symbols; every other image at the 56-RAMB36 budget (#923)
+    soc.ctrl_plan = ctrl_memory.plan(soc.ctrl_image, ledgered=ctrl_memory.own_point(soc.ctrl_image))
     for region, banks, words, mode in (
             (ctrl_memory.ROM, soc.ctrl_plan.rom_banks, ctrl_memory.rom_words(soc.ctrl_image), "rx"),
             (ctrl_memory.RAM, soc.ctrl_plan.ram_banks, None, "rwx")):
@@ -3232,7 +3799,76 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
                           region=SoCRegion(origin=region.origin, size=region.size, mode=mode))
     # LiteX's own flag for "rom already holds its contents": the Builder builds no BIOS.
     soc.integrated_rom_initialized = True
+    exact_cpu_decode(soc.cpu)
     print(f"[milan] --ctrl-firmware {firmware}: {json.dumps(soc.ctrl_plan.summary())}")
+
+
+def exact_cpu_decode(cpu: object) -> None:
+    """Hand the split CPU's generator each region as ctrl_memory.cpu_regions splits it (#791).
+
+    LiteX's VexiiRiscv collects its region list from the SoC bus as it
+    finalizes, names its netlist from that list (generate_netlist_name), then
+    generates the netlist from it. Here this CPU's naming step first replaces
+    the list by its aligned power-of-two pieces, so the netlist's name and its
+    fetch and load decode both follow the pieces. The SoC bus, its decoder and
+    csr.csv keep the whole regions. Only VexiiRiscv is split, the one CPU the
+    product profile accepts.
+
+    After LiteX's finalize, two re-pinned LiteX shapes are refused instead of
+    building a decode other than the pieces: a finalize that never calls the
+    naming step, and one where a region list other than the aligned
+    power-of-two list the naming step hashed is left for the generator to
+    read, on the instance or on its classes (`cpu_region_lists`), such as a
+    list collected again after naming, kept on the instance, or changed in
+    place after naming: the step keeps a copy of the list as it hashed it, so
+    a change in place differs from it too. The refusal comes after the
+    finalize in which the pinned LiteX runs the generator: in the second shape
+    a netlist generated by that build is cached under the pieces' name with a
+    decode other than theirs, so the refusal names it for removal.
+    """
+    from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
+    if not isinstance(cpu, VexiiRiscv):
+        return
+    finalize, named = cpu.do_finalize, []
+
+    def generate_netlist_name() -> None:
+        """This CPU's naming step: the pieces first, then LiteX's own naming from them. The refusal compares
+        against a copy of the list as named, which no later change in place to the class's list alters."""
+        VexiiRiscv.memory_regions = ctrl_memory.cpu_regions(VexiiRiscv.memory_regions)
+        named.append(list(VexiiRiscv.memory_regions))
+        VexiiRiscv.generate_netlist_name()
+
+    def do_finalize() -> None:
+        """LiteX's finalize, then the refusal of a CPU whose generator may not read the naming step's pieces."""
+        finalize()
+        if not named:
+            raise RuntimeError("the split CPU named its netlist without its exact region pieces: LiteX's "
+                               "VexiiRiscv no longer names it through generate_netlist_name (#791)")
+        pieces = list(named[-1]) if named else []
+        stray = sorted(where for where, rows in cpu_region_lists(cpu).items() if rows != pieces)
+        if stray or not all(size > 0 and size & (size - 1) == 0 and origin % size == 0
+                            for origin, size, *_ in pieces):
+            name = getattr(VexiiRiscv, "netlist_name", None) or "(unnamed)"
+            why = (f"a region list other than the pieces is held at {stray}, so a netlist {name} this build "
+                   f"generated decodes other than its name says: remove it from the generator's cache" if stray
+                   else "the naming step's list is not aligned powers of two")
+            raise RuntimeError(f"the split CPU's generator may not read its exact region pieces {pieces}: {why} (#791)")
+
+    cpu.generate_netlist_name = generate_netlist_name
+    cpu.do_finalize = do_finalize
+
+
+def cpu_region_lists(cpu: object) -> dict[str, list[tuple]]:
+    """Every non-empty list of (origin, size, mode, bus) rows that `cpu` holds, on itself or on any class of
+    it, by where it is held: the region lists a VexiiRiscv generator could be handed (#791)."""
+    def rows(value: object) -> bool:
+        """Whether `value` is a non-empty list of (origin, size, mode, bus) rows."""
+        return isinstance(value, (list, tuple)) and bool(value) and all(
+            isinstance(row, tuple) and len(row) == 4 and isinstance(row[0], int) and isinstance(row[1], int)
+            and isinstance(row[2], str) and isinstance(row[3], str) for row in value)
+    owners = [*((owner.__name__, owner) for owner in type(cpu).__mro__), ("the instance", cpu)]
+    return {f"{label}.{attr}": list(value) for label, owner in owners
+            for attr, value in vars(owner).items() if rows(value)}
 
 
 def _parse_l2_bytes(token: str) -> Decimal:
@@ -3264,25 +3900,90 @@ def _validate_cpu_options(cpu: str, with_fpu: bool, l2_bytes: Decimal | float | 
                          "omit the option or request a positive size")
 
 
-#: The split placement's instruction cache (#665, owner decision 2026-10-26: the CPU budget's
-#: first approach): VexiiRiscv's fetch L1 as (sets, ways) of the generator's fixed 64-byte line
-#: (FetchL1Plugin at the pinned revision). docs/design/SPLIT_CONTROL_MEMORY.md section 7 gives
-#: the measured sweep this is chosen from.
-CTRL_FETCH_L1 = (64, 1)
+#: The split placement's instruction cache (#665, owner decisions 2026-10-26 and 2026-10-29;
+#: NFR-SCOUT-01): VexiiRiscv's fetch L1 as (sets, ways) of the generator's fixed 64-byte line
+#: (FetchL1Plugin at the pinned revision), 16 KiB two-way. The generator replaces by its PLRU,
+#: which at two ways is LRU, and keeps its default of one refill at a time.
+#: docs/design/SPLIT_CONTROL_MEMORY.md sections 7, 12 and 13 give the measurements.
+CTRL_FETCH_L1 = (128, 2)
+
+#: The split placement's data cache (#665, owner decision 2026-10-28; NFR-SCOUT-01): VexiiRiscv's
+#: LSU L1 as (sets, ways) of the generator's 64-byte line, 8 KiB direct-mapped, the smallest size
+#: measured to drain the composed bursts within T_svc at a burst of 2 a channel, kept by the owner
+#: with the mailbox contract's own bursts (#665, 2026-10-28). With the DMA port the generator makes
+#: it coherent through its hub (patch 0005: lsuL1Coherency), so a write the protocol memory bridges
+#: carry reaches the CPU's copy. The mailbox, CSR and flash windows stay uncached by region
+#: (ctrl_uncached_flash). docs/design/SPLIT_CONTROL_MEMORY.md section 9 gives the measurement.
+CTRL_LSU_L1 = (128, 1)
+
+#: The split placement's multiply and divide (#665, owner decision 2026-10-27; NFR-SCOUT-01):
+#: the pinned VexiiRiscv's RV32M, its MulPlugin and its DivPlugin at the generator's defaults
+#: (radix 2, built for area). The split firmware is built rv32im, so its 32-bit multiplies and
+#: divides are instructions instead of the runtime's software loops.
+CTRL_MULDIV = "--with-mul --with-div"
+
+#: The split placement's CPU clock domain (#665, owner decision 2026-10-30): the SoC's sys clock,
+#: the 100 MHz bus clock the mailbox, its record mover and the firmware memory run on. The CPU is
+#: built without the generator's separate CPU clock (VexiiRiscv's with_cpu_clk), so no crossing
+#: sits between it and the bus. The Milan datapath clock is unchanged; only the all-fabric
+#: placement still runs its CPU from it, the bare-metal build contract's clock
+#: (docs/integration/BAREMETAL_FIRMWARE.md).
+CTRL_CPU_CD = "sys"
+
+
+def ctrl_cpu_domain(ctrl_cpu_cd: str) -> str:
+    """The split placement's CPU clock domain, refused unless it is CTRL_CPU_CD (#665).
+
+    The Milan clock is the datapath's, the bare-metal build contract's 50 MHz.
+    A split CPU left on it runs at half the bus clock behind the generator's
+    crossing and cross_cpu_memory_ports', which the owner's decision of
+    2026-10-30 retired.
+    """
+    if ctrl_cpu_cd != CTRL_CPU_CD:
+        raise ValueError(f"the split placement's CPU runs in the {CTRL_CPU_CD} clock domain, the bus clock "
+                         f"(#665, owner decision 2026-10-30): {ctrl_cpu_cd!r} is refused, and the Milan "
+                         "clock is the datapath's")
+    return ctrl_cpu_cd
 
 
 def ctrl_cpu_args(fetch_l1: tuple[int, int] | None) -> str:
-    """The generator options the split placement adds to its CPU; None adds nothing.
+    """The generator options the split placement adds to its CPU: RV32M, and its instruction
+    and data caches unless fetch_l1 is None.
 
-    Only the fetch side is cached. An LSU L1 with the DMA port makes the
-    generator build its coherent interconnect and hub instead of patch 0005's
-    non-coherent fabric; the data-side cost measured with the instruction
-    cache is mostly byte-loop stores, which firmware removes first (#665).
+    The data cache (CTRL_LSU_L1) comes with the instruction cache: with the
+    DMA port an LSU L1 makes the generator build its coherent interconnect and
+    hub instead of patch 0005's non-coherent fabric (#665). None is the
+    cacheless CPU on both sides. The ISA does not depend on the caches: the
+    split image is RV32IM, so every cache geometry runs it, None included.
     """
     if fetch_l1 is None:
-        return ""
+        return CTRL_MULDIV
     sets, ways = fetch_l1
-    return f"--fetch-l1 --fetch-l1-sets={sets} --fetch-l1-ways={ways}"
+    lsu_sets, lsu_ways = CTRL_LSU_L1
+    return (f"{CTRL_MULDIV} --fetch-l1 --fetch-l1-sets={sets} --fetch-l1-ways={ways}"
+            f" --lsu-l1 --lsu-l1-sets={lsu_sets} --lsu-l1-ways={lsu_ways}")
+
+
+def ctrl_uncached_flash(soc: SoCCore) -> None:
+    """Keep the split CPU's flash window out of its data cache (#665, NFR-SCOUT-01).
+
+    The saved-state store reads the flash through the window and erases and
+    programs it through the LiteSPI command master, which no cache sees
+    (sw/firmware/ctrl_nvm/plat/nvm_flash_litespi.c), then blank-checks and
+    verifies through the window. A line the data cache held before the erase
+    would read stale after it. VexiiRiscv takes each region's cacheability
+    from the region list it is generated from, and an uncached peripheral
+    region is an IO access on its data bus; the generator refuses an uncached
+    region only on its memory bus. LiteX's own rule that a region outside the
+    IO region is cached is a rule for CPUs whose caches follow the IO region
+    alone, so the region is marked after it is added. The split image runs
+    from rom (ctrl_split.ld), so the window also stops being executable: a
+    fetch from it faults instead of running uncached, and every executable
+    region stays cacheable for the instruction cache.
+    """
+    region = soc.bus.regions["spiflash"]
+    region.cached = False
+    region.mode = region.mode.replace("x", "")
 
 
 class MilanSoC(SoCCore):
@@ -3298,16 +3999,30 @@ class MilanSoC(SoCCore):
                  audio_fs_hz=AUDIO_IF_FS_HZ_DEFAULT,
                  audio_word_bits=AUDIO_IF_WORD_BITS_DEFAULT, pps=False,
                  loopback_lane=False,
+                 input_loopback_lane=False,
                  bus_standard="wishbone",
                  software_profile="baremetal",
                  gptp_plane=None,
                  gptp_ingress_lat_ns=0, gptp_egress_lat_ns=0,
+                 gptp_ingress_lat_mii_ns=0, gptp_egress_lat_mii_ns=0,
+                 experimental_mii_live_switch=False,
                  render_lpf=True, optional_blocks=None,
-                 entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, **kwargs):
+                 entity_gen_dir=None, ctrl_mailbox=False, ctrl_firmware=None, ctrl_cpu_cd=None,
+                 **kwargs):
         self._cpu_xlen = int(xlen)
         if software_profile != "baremetal":
             raise ValueError("unsupported software profile")
         _validate_cpu_options(cpu, with_fpu, l2_bytes)
+        # The CPU's clock domain and its clock (#665). ctrl_cpu_cd is the split CPU's,
+        # CTRL_CPU_CD under --ctrl-mailbox unless named, and refused unless sys
+        # (ctrl_cpu_domain); the CPU budget harness's test split SoC, which builds its own
+        # mailbox, names it too. Otherwise the all-fabric CPU keeps the Milan domain when the
+        # SoC has one. Every CPU-clock constant comes from cpu_clk_freq, never milan_clk_freq.
+        if ctrl_mailbox and ctrl_cpu_cd is None:
+            ctrl_cpu_cd = CTRL_CPU_CD
+        self.cpu_cd = (ctrl_cpu_domain(ctrl_cpu_cd) if ctrl_cpu_cd is not None
+                       else "milan" if milan_clk_freq else "sys")
+        self.cpu_clk_freq = int(milan_clk_freq if self.cpu_cd == "milan" else sys_clk_freq)
         # Resolve the one PHC owner once, before it fans out into RTL, firmware
         # constants and the flash artifact contract.  `none` is a real state
         # for the documented --no-milan bare-SoC path; a missing value is not
@@ -3327,8 +4042,8 @@ class MilanSoC(SoCCore):
                 "MilanSoC needs a resolved gptp_plane=True/False when the "
                 "Milan datapath is present")
         # ---- RISC-V core(s). Two cores are understood by the integration, although
-        #      the product gate below accepts only RV32 VexiiRiscv, cacheless except
-        #      for the split placement's instruction cache (ctrl_cpu_args). The
+        #      the product gate below accepts only RV32 VexiiRiscv, RV32I and cacheless
+        #      except for the split placement's RV32M and caches (ctrl_cpu_args). The
         #      processor descriptor/response bridges need the core's dedicated
         #      fabric-memory attachment whenever the Milan endpoint is present;
         #      it is a structural part of those two protocol faces.
@@ -3342,16 +4057,18 @@ class MilanSoC(SoCCore):
             _vex_args.cpu_count   = cpu_count
             _vex_args.with_dma    = bool(with_milan)
             # The cacheless core trades latency for gates: its direct fetch/data
-            # TileLink paths trade latency for gates. Clock the CPU side with the
-            # already-present 50 MHz Milan domain; Vexii inserts its supported
-            # CPU/LiteX CDC when --with-cpu-clk is selected.  The sys fabric and
-            # audio reference stay at their silicon-proven 100 MHz recipe.
-            _vex_args.with_cpu_clk = bool(milan_clk_freq)
+            # TileLink paths trade latency for gates. Clock the all-fabric CPU
+            # side with the already-present 50 MHz Milan domain; Vexii inserts its
+            # supported CPU/LiteX CDC when --with-cpu-clk is selected.  The sys
+            # fabric and audio reference stay at their silicon-proven 100 MHz
+            # recipe. The split CPU runs on sys itself (#665, CTRL_CPU_CD), so it
+            # has no CPU clock of its own and no crossing.
+            _vex_args.with_cpu_clk = self.cpu_cd != "sys"
             _vex_args.l2_bytes    = int(l2_bytes) if l2_bytes else 0
             vexii_extra = " ".join(extra_scala_args) if extra_scala_args else ""
             if ctrl_mailbox:
-                # #665: the split placement's CPU fetches through its instruction
-                # cache. The all-fabric CPU's arguments, so its netlist, are unchanged.
+                # #665: the split placement's CPU has RV32M and its instruction and data
+                # caches. The all-fabric CPU's arguments, so its netlist, are unchanged.
                 vexii_extra = " ".join(filter(None, (vexii_extra, ctrl_cpu_args(CTRL_FETCH_L1))))
             # --xlen is a REAL knob on this path, not a NaxRiscv-only one. It used to be
             # hardcoded to 64 here, so `--cpu vexiiriscv --xlen 32` was accepted and
@@ -3416,6 +4133,12 @@ class MilanSoC(SoCCore):
                 raise ValueError("--ctrl-mailbox needs --ctrl-firmware: the split placement "
                                  "runs no BIOS, so its block RAM is sized from the firmware")
             kwargs.update(integrated_rom_size=0, integrated_sram_size=0)
+            # #665 S9, decision D4: the split's memory is on chip. No processor master
+            # remains to reach a main memory, so the split builds neither DDR3 nor main RAM.
+            if with_dram:
+                raise ValueError("--ctrl-mailbox builds no DDR3 (#665, decision D4): the split "
+                                 "placement's memory is the control firmware's block RAM")
+            kwargs.update(integrated_main_ram_size=0)
         kwargs.setdefault("integrated_rom_size", 0x20000)   # BIOS lives here; reset vector
         if not with_dram:
             kwargs.setdefault("integrated_main_ram_size", main_ram_size)
@@ -3438,10 +4161,9 @@ class MilanSoC(SoCCore):
         # "NaxRiscv" unconditionally, so every --cpu vexiiriscv build advertised the
         # wrong core over the BIOS banner and the ident CSR that bench operators read.
         _cpu_human = {"vexiiriscv": "VexiiRiscv", "naxriscv": "NaxRiscv"}[cpu]
-        SoCCore.__init__(self, platform, sys_clk_freq,
-                         ident=(f"Milan TSN SoC - {_cpu_human} RV{xlen} "
-                                f"{cpu_count}-core {software_profile}"),
-                         **kwargs)
+        #: the ident names the split placement (#665, decision D2; soc_ident)
+        self._ident = soc_ident(_cpu_human, xlen, cpu_count, software_profile, bool(ctrl_mailbox))
+        SoCCore.__init__(self, platform, sys_clk_freq, ident=self._ident, **kwargs)
         if ctrl_mailbox:
             add_ctrl_memory(self, Path(ctrl_firmware))
         # Compiled into soc.h so layout_from_soch.py can reconstruct the exact
@@ -3474,9 +4196,7 @@ class MilanSoC(SoCCore):
                 "front-end is elaborated (the I2S capture front-end is "
                 "already an I2S clock master). milan_datapath refuses the "
                 "same combination at elaboration.")
-        audio_tdm_hz = (2 * int(audio_if_slots) * int(audio_word_bits)
-                        * int(audio_fs_hz)) if (audio_if_master and
-                                                int(audio_if_slots)) else None
+        audio_tdm_hz = audio_tdm_clock_hz(audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)
         # HANDOVER 8.3b: a TDM8 master's serial clock is 24.576 MHz - the
         # audio MMCM's own contract rate. Reuse cd_audio directly: no CLKOUT1,
         # no cd_audio_tdm, no new closure surface, and plan A (with its
@@ -3484,8 +4204,6 @@ class MilanSoC(SoCCore):
         # the second output and plan B. The datapath still sees
         # AUDIO_IF_CLK_HZ_P = 24576000 and derives BCLK_HALF_P = 1 -> a
         # 12.288 MHz bclk, exactly.
-        if audio_tdm_hz == AUDIO_CLK_HZ:
-            audio_tdm_hz = None
         self.crg = _CRG(platform, sys_clk_freq, with_dram=with_dram, with_eth=with_mac,
                         milan_clk_freq=milan_clk_freq, board=board,
                         audio_tdm_hz=audio_tdm_hz)
@@ -3494,9 +4212,10 @@ class MilanSoC(SoCCore):
             # the generated Vexii wrapper retains litex_clk/reset on cd_sys.
             # Vexii crosses its peripheral and DMA buses back into sys itself;
             # its MEMORY master stays on cpu_clk, and this SoC crosses it
-            # (#359, see cross_cpu_memory_ports).
-            self.comb += self.cpu.cpu_clk.eq(ClockSignal("milan"))
-            cross_cpu_memory_ports(self.cpu, cd_from="milan", cd_to="sys")
+            # (#359, see cross_cpu_memory_ports). Only a CPU off sys has one:
+            # the all-fabric CPU on the Milan clock, never the split CPU (#665).
+            self.comb += self.cpu.cpu_clk.eq(ClockSignal(self.cpu_cd))
+            cross_cpu_memory_ports(self.cpu, cd_from=self.cpu_cd, cd_to="sys")
 
         # ---- DDR3 (LiteDRAM, A7DDRPHY)  -  migration §A.3. AX7101 = MT41J256M16
         # (512 MB, 2x16); Arty A7-100 = MT41K128M16 (256 MB, 1x16). ----
@@ -3542,6 +4261,9 @@ class MilanSoC(SoCCore):
             # 50 MHz reads corrupt (CRC differs per read); r2slots was borderline-OK.
             self.add_spi_flash(mode="1x", module=flash_module,
                                clk_freq=int(12.5e6), with_master=True)
+            if ctrl_mailbox:
+                # #665: no flash line may sit in the split CPU's data cache.
+                ctrl_uncached_flash(self)
             # The BIOS boot-time auto-calibration (liblitespi spiflash_freq_init) re-tunes the
             # divisor UP from this default as long as a short CRC test block reads stably  -  on
             # this board it locked div=2 (50 MHz) and the marginality only shows on MB-scale
@@ -3549,26 +4271,40 @@ class MilanSoC(SoCCore):
             # length word read as garbage). The compiled divisor is the one with
             # margin; skip the calibration so it actually holds.
             self.add_constant("SPIFLASH_SKIP_FREQ_INIT")
-            self._add_flashboot_constants(flashboot)
+            self._add_flashboot_constants(flashboot, flash_module)
 
         if with_milan:
-            # AXI-Lite bridge from the CPU bus to the Milan CSR window.
+            # AXI-Lite bridge from the CPU bus to the Milan CSR window. Under
+            # --ctrl-mailbox the window is the CSR block of the control host
+            # interface window (#1097): `axil` is driven by the window's CSR
+            # master, and the window's one slave answers the block
+            # (add_ctrl_mailbox, map_ctrl_chi).
             axil = axi.AXILiteInterface(data_width=32, address_width=32)
-            self.bus.add_slave("milan_csr", axil,
-                               region=SoCRegion(origin=MILAN_CSR_BASE, size=MILAN_CSR_SIZE,
-                                                cached=False))
+            if ctrl_mailbox:
+                self.ctrl_chi_csr = CtrlChiCsr(axil)
+            else:
+                self.bus.add_slave("milan_csr", axil, region=SoCRegion(origin=MILAN_CSR_BASE,
+                                                                     size=MILAN_CSR_SIZE, cached=False))
             milan_cd = "milan" if milan_clk_freq else "sys"
             dp_ports, i2s_pads = _board_audio_ports(platform)
             if with_mac:
+                phy_model = _board_phy_model(board, experimental_mii_live_switch)
                 self.milan_mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd=milan_cd,
                                           gtx_tx_invert=gtx_tx_invert,
                                           phy_index=eth_phy_index,
-                                          phy_model=_BOARD_PHY_MODEL[board],
+                                          phy_model=phy_model,
+                                          fw_link_owner=ctrl_mailbox,
+                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),
                                           rgmii_tx_delay=rgmii_tx_delay,
                                           rgmii_rx_delay=rgmii_rx_delay)
                 if board == "ax7101":
-                    add_eth_constraints(platform, self.crg,
-                                        platform.lookup_request("eth_clocks", eth_phy_index).rx)
+                    eth_clocks = platform.lookup_request("eth_clocks", eth_phy_index)
+                    add_eth_constraints(platform, self.crg, eth_clocks.rx,
+                                        eth_clocks.tx if phy_model == "gmii_mii" else None)
+                if phy_model == "gmii_mii":
+                    # THE SPEEDS (ctrl_plat_phy.h): the firmware advertises 100BASE-TX full duplex
+                    # beside 1000BASE-T only where the MAC runs at both (csr.csv's constant)
+                    self.add_constant("MILAN_MAC_100M")
                 dp_ports.update(self.milan_mac.dp_ports)
             # audio-MMCM servo boundary: the real MMCME2_ADV DRP/PS wiring
             # (KL_mmcm_drp_servo inside milan_datapath <-> _CRG mmcm_audio)
@@ -3690,13 +4426,17 @@ class MilanSoC(SoCCore):
             # The platform shape reserves the processor window and this binding
             # checks that the whole reservation lies inside main memory. A base
             # derived independently here could silently diverge from the loader.
-            _ram = self.bus.regions["main_ram"]
             _shape = _platform_shape(entity_gen_dir)
             _desc_base  = int(_shape["pp_mem"]["phys"], 16)
             _PP_WINDOW  = int(_shape["pp_mem"]["bytes"], 16)
             # Refuse rather than build a bitstream that writes outside memory.
-            if _desc_base < _ram.origin or (
-                    _desc_base + _PP_WINDOW) > (_ram.origin + _ram.size):
+            # The split builds no main memory and no master that reads the
+            # window (#665, decision D4): its datapath binds the window's
+            # parameters, which nothing there reads, and the window holds only
+            # the build's descriptor image and staging constants.
+            _ram = None if ctrl_mailbox else self.bus.regions["main_ram"]
+            if _ram is not None and (_desc_base < _ram.origin or (
+                    _desc_base + _PP_WINDOW) > (_ram.origin + _ram.size)):
                 raise RuntimeError(
                     f"the protocol processor's window "
                     f"0x{_desc_base:08x}+0x{_PP_WINDOW:x} is not inside "
@@ -3782,245 +4522,250 @@ class MilanSoC(SoCCore):
                                   gptp_ingress_lat_ns=int(gptp_ingress_lat_ns),
                                   gptp_egress_lat_ns=int(gptp_egress_lat_ns),
                                   loopback_lane=bool(loopback_lane),
+                                  input_loopback_lane=bool(input_loopback_lane),
                                   render_lpf=bool(render_lpf),
                                   optional_blocks=optional_blocks,
                                   entity_gen_dir=entity_gen_dir)
-            # ===============================================================
-            #  AECP DESCRIPTOR-IMAGE READ BRIDGE (protocol-processor 07 §3.3)
-            # ===============================================================
-            # The processor fetches its entity image through a read-only,
-            # 64-bit Wishbone master on the CPU core dedicated memory port.
-            # The response-buffer bridge below is the only peer on that port.
-            # Both faces propagate bus errors, bound no-progress with a
-            # watchdog, and keep a timed-out transaction poisoned until the
-            # answer still owed by AXI is collected.
-            #
-            # The processor contract is one outstanding request, in-order
-            # responses, a 9-bit 64-bit-beat count, and big-endian byte lanes.
-            # LiteX reports an error with ack, so every ack arm checks err before
-            # accepting data. The DFI handover gate prevents either master from
-            # issuing while the BIOS owns DDR3 training.
-            from litex.soc.interconnect import wishbone as _wb
-            import math as _math
-            _pp_dw   = 64                      # the processor's memory lane
-            _pp_selm = 2**(_pp_dw // 8) - 1
-            _pp_adrw = 32 - int(_math.log2(_pp_dw // 8))
-            _pp_sh   = int(_math.log2(_pp_dw // 8))
-            # Derive a watchdog below the processor per-beat ceiling and above
-            # one complete arbitration lap of the PP_MEM_MASTERS. The
-            # three-master floor is 137 sys cycles (two peer accesses of 46
-            # plus the requester's own 45).
-            _pp_tmo = pp_mem_timeout_cycles(sys_clk_freq,
-                                            milan_clk_freq or sys_clk_freq)
-            # Hold all three masters off while the BIOS owns the LiteDRAM DFI.
-            if with_dram:
-                _mem_rdy = pp_mem_gate(self,
-                                       self.sdram.dfii._control.fields.sel)
-            else:
-                _mem_rdy = C(1)
-            _dq = self.milan.descmem_req_sys
-            _ds = self.milan.descmem_rsp_sys
-            self.descmem_wb = _dwb = _wb.Interface(data_width=_pp_dw,
-                                                   adr_width=_pp_adrw,
-                                                   addressing="word")
-            _mem_bus = getattr(self, "dma_bus", self.bus)
-            _mem_bus.add_master("milan_desc_mem", master=_dwb)
+            # #665 S9, decision D4: the split datapath has no processor, so it
+            # has no memory master. The split builds none of the three bridges,
+            # nor their observer, and no main memory for them to reach.
+            if not ctrl_mailbox:
+                # ===============================================================
+                #  AECP DESCRIPTOR-IMAGE READ BRIDGE (protocol-processor 07 §3.3)
+                # ===============================================================
+                # The processor fetches its entity image through a read-only,
+                # 64-bit Wishbone master on the CPU core dedicated memory port.
+                # The response-buffer bridge below is the only peer on that port.
+                # Both faces propagate bus errors, bound no-progress with a
+                # watchdog, and keep a timed-out transaction poisoned until the
+                # answer still owed by AXI is collected.
+                #
+                # The processor contract is one outstanding request, in-order
+                # responses, a 9-bit 64-bit-beat count, and big-endian byte lanes.
+                # LiteX reports an error with ack, so every ack arm checks err before
+                # accepting data. The DFI handover gate prevents either master from
+                # issuing while the BIOS owns DDR3 training.
+                from litex.soc.interconnect import wishbone as _wb
+                import math as _math
+                _pp_dw   = 64                      # the processor's memory lane
+                _pp_selm = 2**(_pp_dw // 8) - 1
+                _pp_adrw = 32 - int(_math.log2(_pp_dw // 8))
+                _pp_sh   = int(_math.log2(_pp_dw // 8))
+                # Derive a watchdog below the processor per-beat ceiling and above
+                # one complete arbitration lap of the PP_MEM_MASTERS. The
+                # three-master floor is 137 sys cycles (two peer accesses of 46
+                # plus the requester's own 45).
+                _pp_tmo = pp_mem_timeout_cycles(sys_clk_freq,
+                                                milan_clk_freq or sys_clk_freq)
+                # Hold all three masters off while the BIOS owns the LiteDRAM DFI.
+                if with_dram:
+                    _mem_rdy = pp_mem_gate(self,
+                                           self.sdram.dfii._control.fields.sel)
+                else:
+                    _mem_rdy = C(1)
+                _dq = self.milan.descmem_req_sys
+                _ds = self.milan.descmem_rsp_sys
+                self.descmem_wb = _dwb = _wb.Interface(data_width=_pp_dw,
+                                                       adr_width=_pp_adrw,
+                                                       addressing="word")
+                _mem_bus = getattr(self, "dma_bus", self.bus)
+                _mem_bus.add_master("milan_desc_mem", master=_dwb)
 
-            # The arms live in `pp_desc_bridge` above, not here, for one
-            # reason: this SoC cannot be elaborated in a migen simulation, so
-            # arms written inline can only ever be graded by a replica or by
-            # parsing this file for an identifier. Both pass against a gate
-            # wired to a constant. The export is diffed netlist-identical
-            # across the move.
-            self.descmem_fsm, _dpsn, _dpsn_set = pp_desc_bridge(
-                self, _dq, _ds, _dwb, _mem_rdy, _pp_tmo, _pp_selm, _pp_sh)
+                # The arms live in `pp_desc_bridge` above, not here, for one
+                # reason: this SoC cannot be elaborated in a migen simulation, so
+                # arms written inline can only ever be graded by a replica or by
+                # parsing this file for an identifier. Both pass against a gate
+                # wired to a constant. The export is diffed netlist-identical
+                # across the move.
+                self.descmem_fsm, _dpsn, _dpsn_set = pp_desc_bridge(
+                    self, _dq, _ds, _dwb, _mem_rdy, _pp_tmo, _pp_selm, _pp_sh)
 
-            # ===============================================================
-            #  AECP RESPONSE-BUFFER READ+WRITE BRIDGE (protocol-processor 03 §7)
-            # ===============================================================
-            # The bus side of the SECOND master. MilanNIC published four
-            # sys-domain endpoints (read request / read response / write /
-            # write-done); this is the one wishbone master and the one FSM that
-            # serve all four - which is also what gives the contract's ordering
-            # rule ("a read accepted after a write reported done observes that
-            # write") for free, since nothing here can reorder.
-            #
-            # THE STROBES ARE THE POINT. `wr_strb` bit n enables byte n of the
-            # big-endian lane and A ZERO-STROBE BYTE MUST NOT BE MODIFIED, so
-            # the whole strobe rides ONE 64-bit wishbone cycle as `sel` (LiteX
-            # forwards `sel` to AXI `wstrb` verbatim). The first lane of every
-            # response has an empty low half - the uCPU's 12-byte header record
-            # is dropped and the payload starts at byte 12 - which is now just
-            # sel = 0xF0 rather than a skipped half-cycle; an ENTIRELY empty
-            # strobe is still skipped rather than issued as a sel=0 cycle.
-            #
-            # THE WATCHDOG: see the descriptor bridge above for what one
-            # unanswered access did to this bus. The write face is where it was
-            # measured - two lanes committed (dbg_lane_wr = 2), then the
-            # response's read-back went out on the frozen read half and parked
-            # this FSM in its read state forever, so every later write reported
-            # fault 1 = FAULT_WTMO and 35 responses were voided.
-            #
-            # BYTE ORDER, and it is the exact inverse of the read path above: a
-            # beat carries byte `addr+n` in bits [63-8n -: 8] (1722.1 wire
-            # order, big-endian), while the bus words are little-endian.
-            #
-            # THE ERROR ARM, for the third time on this bus: LiteX's
-            # wishbone2axi asserts `err` TOGETHER WITH `ack`, so a bare
-            # `If(ack, ...)` would treat a FAILED write as committed. It is
-            # propagated instead - `wr_err` with the done pulse makes the buffer
-            # void the response, and KL_aecp_engine answers a well-formed
-            # ENTITY_MISBEHAVING rather than putting a half-written response on
-            # the wire.
-            _rq = self.milan.respmem_req_sys      # read request  (from datapath)
-            _rs = self.milan.respmem_rsp_sys      # read response (to datapath)
-            _rw = self.milan.respmem_wr_sys       # write         (from datapath)
-            _rd = self.milan.respmem_wd_sys       # write done    (to datapath)
-            self.respmem_wb = _rwb = _wb.Interface(data_width=_pp_dw,
-                                                   adr_width=_pp_adrw,
-                                                   addressing="word")
-            _mem_bus.add_master("milan_resp_mem", master=_rwb)
+                # ===============================================================
+                #  AECP RESPONSE-BUFFER READ+WRITE BRIDGE (protocol-processor 03 §7)
+                # ===============================================================
+                # The bus side of the SECOND master. MilanNIC published four
+                # sys-domain endpoints (read request / read response / write /
+                # write-done); this is the one wishbone master and the one FSM that
+                # serve all four - which is also what gives the contract's ordering
+                # rule ("a read accepted after a write reported done observes that
+                # write") for free, since nothing here can reorder.
+                #
+                # THE STROBES ARE THE POINT. `wr_strb` bit n enables byte n of the
+                # big-endian lane and A ZERO-STROBE BYTE MUST NOT BE MODIFIED, so
+                # the whole strobe rides ONE 64-bit wishbone cycle as `sel` (LiteX
+                # forwards `sel` to AXI `wstrb` verbatim). The first lane of every
+                # response has an empty low half - the uCPU's 12-byte header record
+                # is dropped and the payload starts at byte 12 - which is now just
+                # sel = 0xF0 rather than a skipped half-cycle; an ENTIRELY empty
+                # strobe is still skipped rather than issued as a sel=0 cycle.
+                #
+                # THE WATCHDOG: see the descriptor bridge above for what one
+                # unanswered access did to this bus. The write face is where it was
+                # measured - two lanes committed (dbg_lane_wr = 2), then the
+                # response's read-back went out on the frozen read half and parked
+                # this FSM in its read state forever, so every later write reported
+                # fault 1 = FAULT_WTMO and 35 responses were voided.
+                #
+                # BYTE ORDER, and it is the exact inverse of the read path above: a
+                # beat carries byte `addr+n` in bits [63-8n -: 8] (1722.1 wire
+                # order, big-endian), while the bus words are little-endian.
+                #
+                # THE ERROR ARM, for the third time on this bus: LiteX's
+                # wishbone2axi asserts `err` TOGETHER WITH `ack`, so a bare
+                # `If(ack, ...)` would treat a FAILED write as committed. It is
+                # propagated instead - `wr_err` with the done pulse makes the buffer
+                # void the response, and KL_aecp_engine answers a well-formed
+                # ENTITY_MISBEHAVING rather than putting a half-written response on
+                # the wire.
+                _rq = self.milan.respmem_req_sys      # read request  (from datapath)
+                _rs = self.milan.respmem_rsp_sys      # read response (to datapath)
+                _rw = self.milan.respmem_wr_sys       # write         (from datapath)
+                _rd = self.milan.respmem_wd_sys       # write done    (to datapath)
+                self.respmem_wb = _rwb = _wb.Interface(data_width=_pp_dw,
+                                                       adr_width=_pp_adrw,
+                                                       addressing="word")
+                _mem_bus.add_master("milan_resp_mem", master=_rwb)
 
-            _ra = Signal(32); _rl = Signal(9)
-            _rdat = Signal(64); _re = Signal()
-            _wa = Signal(32); _wd = Signal(64); _ws = Signal(8); _werr = Signal()
-            _rto = Signal(max=_pp_tmo + 1)
-            # THE POISON FLAG: see the descriptor bridge above for why a
-            # poisoned bus state keeps driving cyc/stb rather than answering
-            # off the bus. On this master the poisoned access is a WRITE as
-            # often as a read, and it is still issued: whether the memory
-            # performs it or leaves it queued behind the answer it already
-            # owes, `wr_err` rides the done pulse and the buffer voids that
-            # response, so a write reported failed is never counted committed.
-            _rpsn = Signal(); _rpsn_set = Signal()
-            self.sync += If(_rpsn_set, _rpsn.eq(1)
-                         ).Elif(_rpsn & (_rwb.ack | _rwb.err), _rpsn.eq(0))
-            self.respmem_fsm = _rfsm = FSM(reset_state="IDLE")
-            # The write is offered first when both are pending. Neither face can
-            # be starved by that: both are single-transaction and held until
-            # ready, and the buffer never has a read and a write outstanding at
-            # the same time anyway (it flushes the last lane, THEN reads back).
-            # `_mem_rdy`: see `pp_mem_gate` and the block above the descriptor
-            # master. A write refused here rides `wr_err` with the done pulse
-            # and the buffer VOIDS that response, which is the right answer - a
-            # response the memory could not take must never reach the wire as
-            # though it had. This face does not transact out of reset
-            # (KL_aecp_resp_buf.sv:353 resets to R_FILL), so it is gated for
-            # symmetry and not because it was ever measured to freeze the bus.
-            _rfsm.act("IDLE",
-                _rw.ready.eq(1),
-                _rq.ready.eq(~_rw.valid),
-                NextValue(_rto, 0),
-                If(_rw.valid,
-                    NextValue(_wa, _rw.addr), NextValue(_wd, _rw.data),
-                    NextValue(_ws, _rw.strb),
-                    NextValue(_werr, _rpsn | ~_mem_rdy),
-                    If(_mem_rdy, NextState("WR")).Else(NextState("WDONE"))
-                ).Elif(_rq.valid,
-                    NextValue(_ra, _rq.addr), NextValue(_rl, _rq.beats),
-                    NextValue(_re, _rpsn | ~_mem_rdy),
-                    If(_mem_rdy, NextState("RD")).Else(NextState("REMIT"))))
-            _rfsm.act("WR",
-                If(_ws == 0,
-                    NextState("WDONE")     # no byte enabled: nothing to write
-                ).Else(
-                    _rwb.cyc.eq(1), _rwb.stb.eq(1), _rwb.we.eq(1),
-                    _rwb.sel.eq(_ws), _rwb.adr.eq(_wa[_pp_sh:]),
-                    _rwb.dat_w.eq(Cat(_wd[56:64], _wd[48:56],
-                                      _wd[40:48], _wd[32:40],
-                                      _wd[24:32], _wd[16:24],
-                                      _wd[8:16],  _wd[0:8])),
+                _ra = Signal(32); _rl = Signal(9)
+                _rdat = Signal(64); _re = Signal()
+                _wa = Signal(32); _wd = Signal(64); _ws = Signal(8); _werr = Signal()
+                _rto = Signal(max=_pp_tmo + 1)
+                # THE POISON FLAG: see the descriptor bridge above for why a
+                # poisoned bus state keeps driving cyc/stb rather than answering
+                # off the bus. On this master the poisoned access is a WRITE as
+                # often as a read, and it is still issued: whether the memory
+                # performs it or leaves it queued behind the answer it already
+                # owes, `wr_err` rides the done pulse and the buffer voids that
+                # response, so a write reported failed is never counted committed.
+                _rpsn = Signal(); _rpsn_set = Signal()
+                self.sync += If(_rpsn_set, _rpsn.eq(1)
+                             ).Elif(_rpsn & (_rwb.ack | _rwb.err), _rpsn.eq(0))
+                self.respmem_fsm = _rfsm = FSM(reset_state="IDLE")
+                # The write is offered first when both are pending. Neither face can
+                # be starved by that: both are single-transaction and held until
+                # ready, and the buffer never has a read and a write outstanding at
+                # the same time anyway (it flushes the last lane, THEN reads back).
+                # `_mem_rdy`: see `pp_mem_gate` and the block above the descriptor
+                # master. A write refused here rides `wr_err` with the done pulse
+                # and the buffer VOIDS that response, which is the right answer - a
+                # response the memory could not take must never reach the wire as
+                # though it had. This face does not transact out of reset
+                # (KL_aecp_resp_buf.sv:353 resets to R_FILL), so it is gated for
+                # symmetry and not because it was ever measured to freeze the bus.
+                _rfsm.act("IDLE",
+                    _rw.ready.eq(1),
+                    _rq.ready.eq(~_rw.valid),
+                    NextValue(_rto, 0),
+                    If(_rw.valid,
+                        NextValue(_wa, _rw.addr), NextValue(_wd, _rw.data),
+                        NextValue(_ws, _rw.strb),
+                        NextValue(_werr, _rpsn | ~_mem_rdy),
+                        If(_mem_rdy, NextState("WR")).Else(NextState("WDONE"))
+                    ).Elif(_rq.valid,
+                        NextValue(_ra, _rq.addr), NextValue(_rl, _rq.beats),
+                        NextValue(_re, _rpsn | ~_mem_rdy),
+                        If(_mem_rdy, NextState("RD")).Else(NextState("REMIT"))))
+                _rfsm.act("WR",
+                    If(_ws == 0,
+                        NextState("WDONE")     # no byte enabled: nothing to write
+                    ).Else(
+                        _rwb.cyc.eq(1), _rwb.stb.eq(1), _rwb.we.eq(1),
+                        _rwb.sel.eq(_ws), _rwb.adr.eq(_wa[_pp_sh:]),
+                        _rwb.dat_w.eq(Cat(_wd[56:64], _wd[48:56],
+                                          _wd[40:48], _wd[32:40],
+                                          _wd[24:32], _wd[16:24],
+                                          _wd[8:16],  _wd[0:8])),
+                        NextValue(_rto, _rto + 1),
+                        If(_rwb.ack,
+                            NextValue(_rto, 0),
+                            If(_rwb.err, NextValue(_werr, 1)),
+                            NextState("WDONE")
+                        ).Elif(_rto == _pp_tmo,
+                            NextValue(_rto, 0), NextValue(_werr, 1),
+                            _rpsn_set.eq(1), NextState("WDONE"))))
+                # ONE cycle in this state = the one-cycle commit pulse the buffer
+                # waits for, and it is STRICTLY LATER than the `wr_ready` that
+                # accepted the write - the acknowledged bridge, which is the shape
+                # KL_aecp_resp_buf's R_FLUSH arm requires (it sets `wbusy_r` on the
+                # ready and only THEN looks for the done).
+                _rfsm.act("WDONE",
+                    _rd.valid.eq(1), _rd.err.eq(_werr),
+                    If(_rd.ready, NextState("IDLE")))
+                _rfsm.act("RD",
+                    _rwb.cyc.eq(1), _rwb.stb.eq(1), _rwb.sel.eq(_pp_selm),
+                    _rwb.adr.eq(_ra[_pp_sh:]),
                     NextValue(_rto, _rto + 1),
                     If(_rwb.ack,
                         NextValue(_rto, 0),
-                        If(_rwb.err, NextValue(_werr, 1)),
-                        NextState("WDONE")
+                        If(_rwb.err, NextValue(_re, 1)
+                        ).Else(NextValue(_rdat, _rwb.dat_r)),
+                        NextState("REMIT")
                     ).Elif(_rto == _pp_tmo,
-                        NextValue(_rto, 0), NextValue(_werr, 1),
-                        _rpsn_set.eq(1), NextState("WDONE"))))
-            # ONE cycle in this state = the one-cycle commit pulse the buffer
-            # waits for, and it is STRICTLY LATER than the `wr_ready` that
-            # accepted the write - the acknowledged bridge, which is the shape
-            # KL_aecp_resp_buf's R_FLUSH arm requires (it sets `wbusy_r` on the
-            # ready and only THEN looks for the done).
-            _rfsm.act("WDONE",
-                _rd.valid.eq(1), _rd.err.eq(_werr),
-                If(_rd.ready, NextState("IDLE")))
-            _rfsm.act("RD",
-                _rwb.cyc.eq(1), _rwb.stb.eq(1), _rwb.sel.eq(_pp_selm),
-                _rwb.adr.eq(_ra[_pp_sh:]),
-                NextValue(_rto, _rto + 1),
-                If(_rwb.ack,
-                    NextValue(_rto, 0),
-                    If(_rwb.err, NextValue(_re, 1)
-                    ).Else(NextValue(_rdat, _rwb.dat_r)),
-                    NextState("REMIT")
-                ).Elif(_rto == _pp_tmo,
-                    NextValue(_rto, 0), NextValue(_re, 1),
-                    _rpsn_set.eq(1), NextState("REMIT")))
-            # `_rs.ready` is REAL backpressure here (the descriptor face ties it
-            # 1): the beat is HELD until the buffer takes it.
-            _rfsm.act("REMIT",
-                _rs.valid.eq(1), _rs.err.eq(_re),
-                _rs.blast.eq((_rl == 1) | _re),
-                _rs.data.eq(Cat(_rdat[56:64], _rdat[48:56], _rdat[40:48],
-                                _rdat[32:40], _rdat[24:32], _rdat[16:24],
-                                _rdat[8:16],  _rdat[0:8])),
-                If(_rs.ready,
-                    If(_re | (_rl == 1), NextState("IDLE")
-                    ).Else(NextValue(_ra, _ra + 8), NextValue(_rl, _rl - 1),
-                           NextValue(_rto, 0), NextState("RD"))))
+                        NextValue(_rto, 0), NextValue(_re, 1),
+                        _rpsn_set.eq(1), NextState("REMIT")))
+                # `_rs.ready` is REAL backpressure here (the descriptor face ties it
+                # 1): the beat is HELD until the buffer takes it.
+                _rfsm.act("REMIT",
+                    _rs.valid.eq(1), _rs.err.eq(_re),
+                    _rs.blast.eq((_rl == 1) | _re),
+                    _rs.data.eq(Cat(_rdat[56:64], _rdat[48:56], _rdat[40:48],
+                                    _rdat[32:40], _rdat[24:32], _rdat[16:24],
+                                    _rdat[8:16],  _rdat[0:8])),
+                    If(_rs.ready,
+                        If(_re | (_rl == 1), NextState("IDLE")
+                        ).Else(NextValue(_ra, _ra + 8), NextValue(_rl, _rl - 1),
+                               NextValue(_rto, 0), NextState("RD"))))
 
-            # ===============================================================
-            #  SAVED-STATE RECORD IMAGE READ+WRITE BRIDGE (design page 8)
-            # ===============================================================
-            # The THIRD master: KL_nvm_backend's, through KL_pp_shadow. The
-            # record image sits in the reserved ppmem window between the
-            # descriptor image and the response buffer, and the firmware that
-            # owns the flash names it to the backend through PP_NVM_SEL/DATA
-            # (0x934/0x938); until it does, the backend issues NOTHING on this
-            # master and the processor's NVM port sees blank flash. The arms
-            # are the response bridge's, in `pp_rw_bridge`: same lane, same
-            # strobe rule, same watchdog and poison flag, same DFI gate.
-            # ITS EVIDENCE IS THE BACKEND'S OWN: a refused or failed access
-            # reaches the processor as `dev_err` and the firmware as
-            # PP_NVM_STAT, so this face is not added to the `ppmem` observer
-            # below, whose published bit layout is two faces wide.
-            self.nvmmem_wb = _nwb = _wb.Interface(data_width=_pp_dw,
-                                                  adr_width=_pp_adrw,
-                                                  addressing="word")
-            _mem_bus.add_master("milan_nvm_mem", master=_nwb)
-            self.nvmmem_fsm, _npsn, _npsn_set = pp_rw_bridge(
-                self, (self.milan.nvmmem_req_sys, self.milan.nvmmem_rsp_sys,
-                       self.milan.nvmmem_wr_sys, self.milan.nvmmem_wd_sys),
-                _nwb, _mem_rdy, _pp_tmo, (_pp_selm, _pp_sh))
+                # ===============================================================
+                #  SAVED-STATE RECORD IMAGE READ+WRITE BRIDGE (design page 8)
+                # ===============================================================
+                # The THIRD master: KL_nvm_backend's, through KL_pp_shadow. The
+                # record image sits in the reserved ppmem window between the
+                # descriptor image and the response buffer, and the firmware that
+                # owns the flash names it to the backend through PP_NVM_SEL/DATA
+                # (0x934/0x938); until it does, the backend issues NOTHING on this
+                # master and the processor's NVM port sees blank flash. The arms
+                # are the response bridge's, in `pp_rw_bridge`: same lane, same
+                # strobe rule, same watchdog and poison flag, same DFI gate.
+                # ITS EVIDENCE IS THE BACKEND'S OWN: a refused or failed access
+                # reaches the processor as `dev_err` and the firmware as
+                # PP_NVM_STAT, so this face is not added to the `ppmem` observer
+                # below, whose published bit layout is two faces wide.
+                self.nvmmem_wb = _nwb = _wb.Interface(data_width=_pp_dw,
+                                                      adr_width=_pp_adrw,
+                                                      addressing="word")
+                _mem_bus.add_master("milan_nvm_mem", master=_nwb)
+                self.nvmmem_fsm, _npsn, _npsn_set = pp_rw_bridge(
+                    self, (self.milan.nvmmem_req_sys, self.milan.nvmmem_rsp_sys,
+                           self.milan.nvmmem_wr_sys, self.milan.nvmmem_wd_sys),
+                    _nwb, _mem_rdy, _pp_tmo, (_pp_selm, _pp_sh))
 
-            # ===============================================================
-            #  THE INSTRUMENT THE 08-13 ROUND DID NOT HAVE
-            # ===============================================================
-            # Both bridges above now fail SAFELY (error arm, watchdog, poison
-            # flag), and a safe failure that nothing can see is still a week of
-            # board time. This is the observer: it separates "never issued"
-            # from "issued and never answered", which are the two causes that
-            # produce the SAME symptom (fault 8 / fault 1, image invalid,
-            # ENTITY_MISBEHAVING on every command) and have nothing else in
-            # common.
-            #
-            # A NEW CSR BANK MUST NOT MOVE AN OLD ONE, and left to itself this
-            # one does: LiteX hands out the LOWEST free location at the moment
-            # a module is added (SoCLocHandler.alloc), and `sdram`/`spiflash`
-            # are allocated later still, so the default landed on sdram's page
-            # and pushed both banks up 0x800 (measured, csr.csv diff).
-            # That silently invalidates firmware's fixed LiteSPI-bank address;
-            # its master port at bank+0x10 is a WRITE path to the boot flash.
-            # Pin this observer to the
-            # LAST page of the 64 KB CSR window instead, where automatic
-            # allocation (which grows upward from 0) reaches last; a future
-            # bank that does collide raises SoCError rather than moving anyone.
-            self.csr.add("ppmem", n=self.csr.n_locs - 1)
-            self.ppmem = _PPMemDiag([("desc", _dwb, _dpsn, _dpsn_set),
-                                     ("resp", _rwb, _rpsn, _rpsn_set)],
-                                    mem_rdy=_mem_rdy)
+                # ===============================================================
+                #  THE INSTRUMENT THE 08-13 ROUND DID NOT HAVE
+                # ===============================================================
+                # Both bridges above now fail SAFELY (error arm, watchdog, poison
+                # flag), and a safe failure that nothing can see is still a week of
+                # board time. This is the observer: it separates "never issued"
+                # from "issued and never answered", which are the two causes that
+                # produce the SAME symptom (fault 8 / fault 1, image invalid,
+                # ENTITY_MISBEHAVING on every command) and have nothing else in
+                # common.
+                #
+                # A NEW CSR BANK MUST NOT MOVE AN OLD ONE, and left to itself this
+                # one does: LiteX hands out the LOWEST free location at the moment
+                # a module is added (SoCLocHandler.alloc), and `sdram`/`spiflash`
+                # are allocated later still, so the default landed on sdram's page
+                # and pushed both banks up 0x800 (measured, csr.csv diff).
+                # That silently invalidates firmware's fixed LiteSPI-bank address;
+                # its master port at bank+0x10 is a WRITE path to the boot flash.
+                # Pin this observer to the
+                # LAST page of the 64 KB CSR window instead, where automatic
+                # allocation (which grows upward from 0) reaches last; a future
+                # bank that does collide raises SoCError rather than moving anyone.
+                self.csr.add("ppmem", n=self.csr.n_locs - 1)
+                self.ppmem = _PPMemDiag([("desc", _dwb, _dpsn, _dpsn_set),
+                                         ("resp", _rwb, _rpsn, _rpsn_set)],
+                                        mem_rdy=_mem_rdy)
 
             # Milan IDENTIFY -> board LED (controllers blink it to locate the
             # device). Skipped quietly on platforms without user_led pads.
@@ -4056,10 +4801,15 @@ class MilanSoC(SoCCore):
                              rate=arg["rate"], **{key: value for key, value in kwargs.items() if key not in named})
         return SoCCore.add_spi_flash(self, phy=stage_spi_phy(phy), **kwargs)
 
-    def _add_flashboot_constants(self, manifest_name):
-        """Emit the product flash constants and deployment manifest."""
+    def _add_flashboot_constants(self, manifest_name, flash_module):
+        """Emit the product flash constants and deployment manifest.
+
+        `flash_module` is the litespi module the SoC drives the flash with;
+        the manifest names it and its JEDEC ID so deploy.sh can refuse a
+        board whose flash reads otherwise (#911)."""
         # A build must never emit a flash map that cannot be erased safely.
-        problems = check_flash_map()
+        layout = flashboot_layout(self.platform.device)
+        problems = check_flash_map(layout)
         if problems:
             raise ValueError("FLASHBOOT flash map is inconsistent:\n  " +
                              "\n  ".join(problems))
@@ -4074,6 +4824,8 @@ class MilanSoC(SoCCore):
                                   "complete": False,
                                   "flash_size": FLASH_SIZE,
                                   "erase_block": FLASH_ERASE_BLOCK,
+                                  "flash_device": flash_module.name,
+                                  "flash_jedec_id": flash_jedec_id(flash_module),
                                   "images": [],
                                   # deploy.sh includes these boundaries in its
                                   # per-image write ceilings, so a manifest can
@@ -4094,12 +4846,12 @@ class MilanSoC(SoCCore):
             return
         # the gateware slot is not a BIOS-copied image, but deploy.sh needs it
         # in the json for slot ceilings + `flash` targeting
-        eb = FLASHBOOT_LAYOUT["bitstream"]
+        eb = layout["bitstream"]
         self._flashboot_layout["images"].append(
             {"name": "bitstream", "offset": eb["offset"], "addr": eb["addr"],
              "budget": eb["size"]})
         for name in images:
-            e = FLASHBOOT_LAYOUT[name]
+            e = layout[name]
             self.add_constant(f"MILAN_FLASHBOOT_{name.upper()}_OFFSET", e["offset"])
             self.add_constant(f"MILAN_FLASHBOOT_{name.upper()}_ADDR",   e["addr"])
             self.add_constant(f"MILAN_FLASHBOOT_{name.upper()}_SIZE",   e["size"])
@@ -4222,6 +4974,12 @@ def main() -> None:
                     help="target board: ax7101 (Alinx, 1G GMII, QSPI flashboot) or "
                          "arty (Digilent Arty A7-100: 100M MII DP83848, serial boot, "
                          "second Milan node for AVDECC interop).")
+    ap.add_argument("--fpga-part", default=None,
+                    choices=BOARD_PARTS,
+                    help="the die the ax7101 board is fitted with (#911): "
+                         "omitted is the AX7101's XC7A100T; xc7a200t-fbg484-2 "
+                         "is the same board in the pin-compatible FBG484 "
+                         "footprint")
     ap.add_argument("--l2-bytes", default=None, type=_parse_l2_bytes,
                     help="shared-L2 bytes; omit or use 0 for the cacheless VexiiRiscv product")
     ap.add_argument("--milan-clk-freq", default=None, type=float,
@@ -4268,6 +5026,17 @@ def main() -> None:
                                   "Per-board physical transmit latency, on "
                                   "top of the plane's own measured register "
                                   "stages; 0..65535")
+    gptp_group2.add_argument("--gptp-ingress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the ingress correction while a MAC that runs at both speeds runs MII at "
+                                  "100 Mb/s (milan_datapath GPTP_INGRESS_LAT_MII_NS_P); refused for a MAC that "
+                                  "does not switch")
+    gptp_group2.add_argument("--gptp-egress-lat-mii-ns", default=0, type=int,
+                             help="#1032: the egress correction while that MAC runs MII at 100 Mb/s "
+                                  "(milan_datapath GPTP_EGRESS_LAT_MII_NS_P)")
+    gptp_group2.add_argument("--experimental-mii-live-switch", action="store_true",
+                             help="#1032, DEFERRED (#1058): build the AX7101 MAC as GMII/MII, switching "
+                                  "1000 <-> 100 Mb/s live (GPTP_MII_SWITCH_P=1). Not a shipping or lab image: "
+                                  "without this flag the board builds GMII at 1000 Mb/s")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
     ap.add_argument("--no-render-lpf", action="store_true",
@@ -4366,6 +5135,8 @@ def main() -> None:
                          "byte-identical. The endstation config "
                          "declares it (cluster_mapping.fabric.loopback_lane) so the AEM's "
                          "power-on map and this flag can never disagree.")
+    ap.add_argument("--input-loopback-lane", action="store_true",
+                    help="Build the input-mapped block-RAM loopback source.")
     ap.add_argument("--pps", action="store_true",
                     help="METROLOGY: build the PPS output (milan_datapath "
                          "PPS_P -> the timestamp counter's own comparator) and "
@@ -4555,6 +5326,9 @@ def main() -> None:
     if args.ctrl_mailbox != (args.ctrl_firmware is not None):
         ap.error("--ctrl-mailbox and --ctrl-firmware go together: the split placement's "
                  "firmware owns the reset entry and sizes its own block RAM (#640 M8a)")
+    if args.ctrl_mailbox and args.with_dram:
+        ap.error("--ctrl-mailbox builds no DDR3 (#665, decision D4): --with-dram is the all-fabric "
+                 "placement's; under --ctrl-mailbox, --full builds the MAC and the flash only")
     if args.ctrl_firmware is not None and not args.ctrl_firmware.is_absolute():
         args.ctrl_firmware = REPO_ROOT / args.ctrl_firmware
     if args.fabric_gptp is None:
@@ -4626,13 +5400,15 @@ def main() -> None:
                    AUDIO_IF_WORD_BITS_DEFAULT))
 
     if args.board == "arty":
+        if args.fpga_part is not None:
+            ap.error("--fpga-part names a die of the ax7101 board, not the arty")
         # Digilent Arty A7-100: same xc7a100t die (csg324-1), 100 MHz clkin,
         # MT41K128M16 DDR3, DP83848 MII 10/100 PHY, FT2232 = JTAG+UART on one
         # cable. Second Milan node for AVDECC/Milan interop (100M CBS point).
         from litex_boards.platforms import digilent_arty
         platform = digilent_arty.Platform(variant="a7-100", toolchain="vivado")
     else:
-        platform = alinx_ax7101.Platform()
+        platform = alinx_ax7101.Platform(part=args.fpga_part)
     # QSPI-bootable bitstreams (user directive 2026-07-12): compress (a 100t
     # frame is 3.65 MiB raw — the 16 MiB flash only fits it compressed) and
     # pin the SPI config settings the ARTY's flash part supports. ARTY ONLY:
@@ -4670,7 +5446,8 @@ def main() -> None:
                    cpu_count=args.cpu_count, cpu=args.cpu, with_milan=not args.no_milan,
                    board=args.board, bus_standard=args.bus_standard,
                    with_mac=args.with_mac or args.full,
-                   with_dram=args.with_dram or args.full,
+                   # #665, decision D4: --full builds DDR3 in the all-fabric placement only
+                   with_dram=(args.with_dram or args.full) and not args.ctrl_mailbox,
                    with_spiflash=args.with_spiflash or args.full,
                    flashboot=args.flashboot,
                    gtx_tx_invert=args.gtx_tx_invert,
@@ -4680,7 +5457,11 @@ def main() -> None:
                    gptp_plane=args.fabric_gptp,
                    gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
                    gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
+                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
+                   experimental_mii_live_switch=args.experimental_mii_live_switch,
                    loopback_lane=args.loopback_lane,
+                   input_loopback_lane=args.input_loopback_lane,
                    render_lpf=not args.no_render_lpf,
                    # tier-1 optional blocks: a key is emitted only when the
                    # flag is set, and False is the ONLY value that prunes.
@@ -4803,11 +5584,12 @@ def main() -> None:
     if args.software_profile == "baremetal":
         if _desc_blob is None:
             raise RuntimeError("baremetal firmware requires the protocol-processor entity image")
-        if len(_desc_blob) > FLASHBOOT_AEM["size"]:
+        _aem_slot = flashboot_layout(platform.device)["aem"]
+        if len(_desc_blob) > _aem_slot["size"]:
             raise RuntimeError(
                 f"entity image is {len(_desc_blob)} bytes, larger than the "
-                f"{FLASHBOOT_AEM['size']}-byte baremetal flash slot")
-        soc.add_constant("MILAN_AEM_FLASH_OFFSET", FLASHBOOT_AEM["offset"])
+                f"{_aem_slot['size']}-byte baremetal flash slot")
+        soc.add_constant("MILAN_AEM_FLASH_OFFSET", _aem_slot["offset"])
         soc.add_constant("MILAN_AEM_IMAGE_BYTES", len(_desc_blob))
         soc.add_constant("MILAN_AEM_IMAGE_CRC32",
                          binascii.crc32(_desc_blob) & 0xFFFF_FFFF)
@@ -4854,9 +5636,20 @@ def main() -> None:
         for _name, _value in firmware_constants(_nvm_shape, _nvm_donor).items():
             soc.add_constant(_name, _value)
         if args.ctrl_mailbox:
+            # #823: the split firmware's store keeps the split placement's
+            # format, KLJ3 over layout 3, in journal_klj3. Its record counts
+            # are the builder's split output for this config (nvm_split.json,
+            # refused there above the layout 3 blocks), published with every
+            # port's map entries; the store's codec bounds the same counts by
+            # the same declaration at compile time.
+            with open(_builder_out(args.entity_gen_dir, "nvm_split.json"),
+                      encoding="utf-8") as fh:
+                _nvm_split = json.load(fh)
+            for _name, _value in split_constants(_nvm_split, _nvm_shape).items():
+                soc.add_constant(_name, _value)
             # #640 M8a: the split firmware stages this shape's container.
             ctrl_memory.check_stage(soc.ctrl_image,
-                                    ctrl_memory.stage_bytes(_nvm_shape, _nvm_donor),
+                                    ctrl_memory.stage_bytes(_nvm_shape),
                                     Path(args.entity_gen_dir).name)
     builder.build(run=args.build, **build_kwargs)  # run=False => elaborate + export gateware, no Vivado
     if args.build:
@@ -4915,6 +5708,10 @@ def main() -> None:
         with open(layout_path, "w") as f:
             json.dump(soc._flashboot_layout, f, indent=2)
         print(f"[milan] flash-boot layout ({args.flashboot}) -> {layout_path}")
+    if args.ctrl_mailbox:
+        # #665 S9, decision D2: the split image's manifest, held by the identity gate
+        bit = Path(builder.get_bitstream_filename(mode="sram")) if args.build else None
+        print(f"[milan] split image manifest -> {write_image_manifest(soc, _out_dir, args.ctrl_firmware, bit)}")
     if args.load:
         prog = platform.create_programmer()
         prog.load_bitstream(builder.get_bitstream_filename(mode="sram"))

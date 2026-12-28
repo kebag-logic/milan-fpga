@@ -43,6 +43,20 @@ Receipt state machines infer each transition.
 
 A Sync timeout ages the port only while gmPresent holds.
 
+This station may take the grandmaster role.
+
+Its first Announce then leaves in that handler (FPGA-gPTP #106).
+
+A queued Announce may re-elect a grandmaster at that instant.
+
+With transmit credit, the master Announce leaves first.
+
+Without credit, the next 1 s beat tries again.
+
+The mastership then runs on this oscillator (FPGA-gPTP #107).
+
+It does not keep the departed grandmaster's rate.
+
 The rule is IEEE 802.1AS-2011 Figure 10-13 with Cor1.
 
 FPGA-gPTP #89 adopted it.
@@ -262,7 +276,7 @@ The queue places every PDU by its own timestamp.
 
 [#387's correction](https://github.com/kebag-logic/milan-fpga/issues/387#issuecomment-5802264260) covers the retired #386 stage.
 
-`make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` plants all 21 controls.
+`make -C tb/verilator/milan_dp_gm_steps gmstep-mutants` plants all 22 controls.
 
 Each runs on the whole leg.
 
@@ -330,7 +344,7 @@ Legacy writes remain acknowledged and ineffective.
 | `gptp_shadow` | Atomic state and immediate discontinuity |
 | `clkvalid` | Holdover, steps, and option-off values |
 | `milan_dp` | Public CSR and protocol consumers |
-| `milan_dp_gm_steps`, the `milan_dp` gmstep leg | One 1.5 s grandmaster step under CRF selection: `tu`, the render queue (the PDUs stamped across the steps refused and counted, their frames one counted slip, every other PDU at one offset, no flush), stable `mr` and MEDIA_RESET, stream continuity; five negative controls in the sweep; `gmstep-mutants` runs 21 controls plus two clean legs, 23 checks |
+| `milan_dp_gm_steps`, the `milan_dp` gmstep leg | One 1.5 s grandmaster step under CRF selection: `tu`, the render queue (the PDUs stamped across the steps refused and counted, their frames one counted slip, every other PDU at one offset, no flush), stable `mr` and MEDIA_RESET, stream continuity; five negative controls in the sweep; `gmstep-mutants` runs 22 controls plus two clean legs, 24 checks |
 | `crf_rx` talker_step | Connected receiver and servo: +/-150 us talker-only steps and steps at both ends. The 600 ms listener lag and talker-only cases require a boundary inside crossing history; the 100 ms lag checks guard interaction. Sampled validity, continuous LOCKED state, held integrator and fresh rate recovery; quiet traffic cannot satisfy withholding |
 | `crf_rx` discontinuity | Both tu edges, unmarked steps, refill boundaries and isolated detector mutants |
 | `tkdiag` | A restart request on a pending one merges: one toggle, never a cancellation (T17). Pending ends at the first PDU at the adopted level (T18) |

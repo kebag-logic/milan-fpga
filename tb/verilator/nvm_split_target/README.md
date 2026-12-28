@@ -52,7 +52,7 @@ It writes `results.json` and `table.md` only once the record is validated (`run.
 A refused run leaves `refused.json` alone in their place (`run.refuse`).
 That file holds the refusal's words as `refused` and the refused record, if one was made, as `record`; it has no clocks or results at its top, so it reads as no accepted record.
 
-The directory has no Makefile on purpose: the serial sweep discovers every Makefile, and `scripts/suite_shards.py` must then register the suite.
+The directory has no Makefile on purpose: the serial sweep discovers every Makefile, and the suite must then be registered in `scripts/suite_durations.py`.
 
 ## The flash port's map
 
@@ -76,15 +76,17 @@ At both points they are:
 | `spiflash_master_cs` to `_status` | `0xf000_2810` to `0xf000_281c` | `0xf000_3000` to `0xf000_300c` |
 | `timer0_load` to `_value` | `0xf000_3000` to `0xf000_3010` | `0xf000_3800` to `0xf000_3810` |
 | flash window | `0x0100_0000`, 16 MiB | `0x2000_0000`, 16 MiB |
-| journal (`milan_flash_journal_*`) | `0x00ee_0000`, 128 KiB | (the store's build constants, the same) |
+| journal (`milan_flash_journal_klj3_*`) | `0x00e4_0000`, 640 KiB | (the store's build constants, the same) |
+| today's journal (`milan_flash_journal_*`) | `0x00ee_0000`, 128 KiB, read only | (the store's build constants, the same) |
 
 The mailbox stays at the fixture's placeholder (`ctrl_build.py`, `CTRL_MBX_BASE`); the target platform firmware owns that address.
 
 The generator's rules are its docstring's.
-The journal it accepts is `milan_soc.py`'s `FLASHBOOT_RESERVED` journal, which the store is built with (`nvm_bench.py` reads the same literal).
-It is two slots, each one 64 KiB erase block: the A/B geometry `scripts/check_nvm_record_space.py` sizes every container against (its check 5).
-It must be aligned, inside the device, and clear of every image slot (`FLASHBOOT_LAYOUT`: the bitstream and the AEM), the user slot, and every image the SoC publishes.
-The port's own guard (`ls_in_journal`) refuses a program or an erase outside `MILAN_FLASH_JOURNAL_OFFSET` and `_SIZE`, so these rules bind that guard to the journal of the SoC the image runs on.
+The journal it accepts is `milan_soc.py`'s `FLASHBOOT_RESERVED` `journal_klj3`, the split placement's KLJ3 journal of #823, which the store is built with (`nvm_bench.py` reads the same literal).
+It is two slots of whole 64 KiB erase blocks, five each.
+It must be aligned, inside the device, and clear of every image slot (`FLASHBOOT_LAYOUT`: the bitstream and the AEM), every other reserved slot, and every image the SoC publishes.
+Today's journal, the all-fabric placement's KLJ2, must be published as `milan_soc.py` reserves it: the store reads its two headers at boot and never writes it.
+The port's own guard (`ls_in_journal`) refuses a program or an erase outside `MILAN_FLASH_JOURNAL_KLJ3_OFFSET` and `_SIZE`, so these rules bind that guard to the journal of the SoC the image runs on.
 
 ## The cases
 
@@ -97,7 +99,7 @@ After booting and raising every link, each case but the planted guard asks two q
 
 | Case | Image | Journal | Must show |
 |---|---|---|---|
-| `commit` | `capture-all` | blank | Every record of the shape is marked changed once the boot releases. SET_NAME renames the entity and BIND_RX binds sink 0 to a talker. The store captures every record from its owners and commits: one erase and the container's pages. The journal it leaves decodes, by the reference codec, with the saved name and sink 0's binding; both questions answer them. |
+| `commit` | `capture-all` | blank | SET_NAME renames the entity and BIND_RX binds sink 0 to a talker, and every record of the shape is marked changed at the first centisecond after the rename. The rename's own first-dirty window is 1,000 ms; the binding records' ends it 100 ms after the marks (DR2a, #1009), past the bind. The store captures every record from its owners and commits: one erase, at that window's end and not at the rename's, and the container's pages. The journal it leaves decodes, by the reference codec, with the saved name and sink 0's binding; both questions answer them. |
 | `valid` | fixture | the commit's | Both questions answer the saved values, the apply order is the container's, and nothing is written. |
 | `absent` | fixture | blank | No owner applies anything, the name is not a saved one, sink 0 is unbound, and nothing is written. |
 | `torn` | fixture | the commit's container in slot A; in slot B the next sequence renaming the entity, its last page never programmed | Slot A's values are applied in its order, the newer torn slot is refused, and nothing is written. |
@@ -124,6 +126,7 @@ The bound is the CPU budget harness's `scenario.T_SVC_MS`.
 At this harness's base that is the 10 ms proposal.
 The owner approved `T_svc` = 20 ms on 2026-10-29, graded per family as `min(T_svc, ceiling)` ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6495692075)); `scenario.py` takes that value with the change that makes it normative.
 10 ms is under every family's bound, the 18 ms of SRP's included, so a step within it is within each.
+Merged into lane S2b's branch (#810), `scenario.T_SVC_MS` is that 20 ms, the bound of every family, and every step is held to it; the self-test's T_svc figures follow it. The results below are this harness's at its own base, graded at 10 ms, and were not re-graded at the merged head.
 The boot is not a service step: it runs once, before the loop, and is measured, not held to T_svc.
 
 **The capture** is the store's capture phase for one work set with every record of the shape dirty.
@@ -152,7 +155,7 @@ Every case also fails on a trap, a bus error, a failed testbench check or a wait
 
 The owner's decision of 2026-10-29 19:05 on #665, option (c), restates the first acceptance item of S4:
 
-- **The split writer F1 is not held to D5's 24.5 ms capture bound.** F1 holds no owner while it captures, and a change behind its cursor opens its own window (DR2a). So the hold the bound protects does not exist in the split.
+- **The split writer F1 is not held to D5's 24.5 ms capture bound.** F1 holds no owner while it captures, and a change behind its cursor joins the capture or is the next save's (DR2a, #920). So the hold the bound protects does not exist in the split.
 - **Each F1 step stays bounded by T_svc**, under FR_NFR 3.4.1 as amended (20 ms, graded per family). The cases grade it as described above.
 - **The total capture time has no bound of its own.** It is measured and recorded at both points ([Results](#results)). A power loss inside it loses at most the unsaved change, because the previous slot stays valid (the `torn` case).
 - **D5 on the current flash writer is unchanged.** The 24.5 ms bound covers the current flash writer's capture only: half that writer's guaranteed 49 ms hold floor (`nvm_capture_cpu/recipe.py`, `HOLD_FLOOR_MS`). `scripts/check_nvm_capture.py` keeps it, and its 8x8 maximum of 13.861 ms stays gated. This harness's self-test fails if that writer's grader stops refusing a capture over 24.5 ms ([Controls and self-test](#controls-and-self-test)).
@@ -170,6 +173,7 @@ python3 -B tb/verilator/nvm_split_target/run.py --point 8x8 --build-dir /tmp/nvm
 
 Measured after merging `a68536fa`, at `93c6e9a5`.
 Both runs exit 0: every case passes, no step is over T_svc, and every control is caught.
+These figures predate the split's KLJ3 format (#823): its ten-byte record headers add two bytes a record, and they were not measured again.
 
 ### The capture
 
@@ -183,7 +187,7 @@ Recorded, not bounded ([The capture's timing](#the-captures-timing)); CPU 50 MHz
 The fixed cost and the cost a byte are the least-squares line through the latch steps' CPU cycles against the payload of the record each latched.
 An idle step, which every step pays too, is mostly the flash port's 64-bit clock conversion (`ls_now_us`).
 The elapsed time is the loop's pacing, one record a 10 ms tick; the CPU time is spread over it, at most 2.641 ms in any one step.
-For comparison, the current flash writer's capture copies 13,210 bytes at 8x8 in 13.86 ms (`nvm_capture_cpu/measurements.json`), about 52 cycles a byte, holding its owners while it does.
+For comparison, the current flash writer's capture copies 13,850 bytes at 8x8 in 14.53 ms (`nvm_capture_cpu/measurements.json`, #584's census), about 52 cycles a byte, holding its owners while it does.
 
 ### The commit's steps
 

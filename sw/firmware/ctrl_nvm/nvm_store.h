@@ -6,12 +6,52 @@
  * docs/design/SAVED_STATE_MATERIALIZATION.md section 8.
  *
  * One store per image, held in static storage sized by nvm_shape.h; there is
- * no heap and no OS service. The event loop calls nvm_store_service() on
- * every iteration; each call does one bounded step and returns.
+ * no heap and no OS service. Each nvm_store_service() call does one bounded
+ * step and returns. The event loop owes the store a step every centisecond
+ * (nvm_store_tick) and takes it at the end of a pass that took no input and
+ * has room for it, or as the whole of a pass once it has waited past the
+ * loop's age limit (nvm_store_step; THE STEP in
+ * sw/firmware/ctrl/loop/ctrl_loop.h). While a save is in flight, or a change
+ * it left waits, every pass that took no input and has room takes a step too,
+ * one a pass, the centisecond's or not (#920), except one whose call owes no
+ * centisecond's step and that the split platform gives to its PHY poll's owed
+ * frame instead (plat/ctrl_plat_phy.h, #919). The centisecond's step keeps its
+ * first place and no call carries a save's step and a frame, so the slowest
+ * pace below, and every worst case it gives, stand.
+ *
+ * A CHANGE'S WORST CASE. Under input that leaves no pass empty the loop takes
+ * the owed step once every CTRL_LOOP_STEP_AGE + 1 centiseconds and no pass
+ * takes another, the slowest pace. A change is durable once the save that
+ * captures it is. With no save in flight that is at most its class's
+ * first-dirty window after the change, MILAN_NVM_DEBOUNCE_MS, or
+ * NVM_BIND_DEBOUNCE_MS for a binding record (#1009; a window is the first
+ * change's and is not restarted, so it is at most that for any change, and the
+ * earliest end of the open ones starts the capture of all of them), plus
+ * CTRL_LOOP_STEP_AGE + 1 centiseconds for each step of its save after the
+ * window (the step that starts the capture, one for each changed record and
+ * one more, the seal's NVM_STEP_BYTES stretches, the erase and its wait,
+ * NVM_IMG_LEN / NVM_READ_BYTES read-backs for the blank check and as many for
+ * the verify, and each page's issue and its wait), plus the few passes between
+ * a centisecond and the step it brings. A change marked during a running
+ * capture joins it (nvm_mark): a record it has yet to reach, or one no capture
+ * holds, for which it walks again, one step more a walk. A change to a record
+ * the save in flight has taken, or marked after its capture, is the next
+ * save's, which starts at the first idle step after that save, with no window
+ * (a binding change's at the later of that step and the end of the
+ * NVM_BIND_DEBOUNCE_MS window it opened, #1009):
+ * it waits first for the rest of the save in flight, at worst all its steps but
+ * the two that started its capture and took the record, then for its own
+ * save's steps, at the same pace. The budget harness's save_window.bound_ms
+ * states both, and its save-starved and save-second groups hold a change to
+ * them; docs/design/SPLIT_CONTROL_MEMORY.md section 13 gives the figures at
+ * each shape. A flash part's busy time adds at most its erase time and each
+ * page program's: on the part of SAVED_STATE_FASTCONNECT.md section 9.4, tSE
+ * plus the container's pages times tPP a save.
  */
 #ifndef NVM_STORE_H
 #define NVM_STORE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "nvm_flash.h"
@@ -57,9 +97,24 @@ enum nvm_phase {
 
 /* Bytes one service step may touch, besides one latched record. */
 #define NVM_STEP_BYTES NVM_FLASH_PAGE
+/* Bytes one blank-check or verify step reads back. The flash window is uncached
+ * on the split CPU, about 5.5 us a byte, so half a page takes about 0.70 ms to
+ * read, and a read-back step 0.73 to 0.77 ms at 8x8/2if with the store's own
+ * work (NVM_STEP_US below), of the 2.0 ms a pass may take (#665, the share in
+ * ctrl_loop.h). */
+#define NVM_READ_BYTES (NVM_FLASH_PAGE / 2u)
+/* The CPU time one service step may take on the split CPU's flash port, from
+ * the clock read that admits it to the end of its pass: a page program's
+ * issue, 261 bytes through the command master one at a time, the same for
+ * every page since it goes from a copy on the stack (nvm_flash_litespi.c), is
+ * the longest; a read-back step is 0.77 ms (#665). nvm_store_step takes a step
+ * only while this much of the pass's share is left, so no pass that carries
+ * one exceeds the share. */
+#define NVM_STEP_US 1000u
 /* The most bytes any service step touches: one 256-byte stretch, or one
- * latched record's copy and its crc16 over the header and the payload. */
-#define NVM_STEP_BOUND NVM_MAX(NVM_STEP_BYTES, 2u * NVM_PAYLOAD_MAX + 6u)
+ * latched record's copy and its crc16 over the header, less the crc16's own
+ * two bytes, and the payload. */
+#define NVM_STEP_BOUND NVM_MAX(NVM_STEP_BYTES, 2u * NVM_PAYLOAD_MAX + (NVM_REC_HDR - 2u))
 /* DR2c: firmware transaction attempts per unchanged captured work set, and
  * the separation after a failed one (SAVED_STATE_MATERIALIZATION.md
  * sections 6.3 and 15.1). */
@@ -107,9 +162,20 @@ struct nvm_status {
 	int stale;                      /* a failed commit left work out of every slot */
 	int dirty;                      /* changed records not yet captured */
 	int pending;                    /* captured records not yet in a verified slot */
+	/* How many: the counts the open bits carry (#823 decision 6). */
+	unsigned int n_dirty;
+	unsigned int n_inflight;
+	/* Today's journal, the all-fabric placement's, which this store never
+	 * writes: bit 0 its slot A, bit 1 its slot B, set when that slot's
+	 * header is a KLJ2 header. A KLJ2 journal is the previous format,
+	 * refused VD_VER (#823 decision 2); when neither of this store's slots
+	 * holds a container, the boot's last_verdict is then VD_VER, not
+	 * VD_BLANK. */
+	unsigned int legacy;
 	enum nvm_phase phase;
 	uint32_t step_bytes_max;        /* the most bytes one service step touched */
 	uint32_t steps;
+	uint32_t deferred;              /* passes an owed step found no room in */
 };
 
 /* Boot: judge both slots, stage the newer accepted one, run its binding
@@ -118,9 +184,29 @@ struct nvm_status {
 void nvm_store_boot(const struct nvm_flash *flash, const struct nvm_state *state);
 /* One bounded step of the write path. */
 void nvm_store_service(void);
+/* The loop's centisecond consumer: one step is owed. A step still owed is
+ * not owed twice, so a pass with room takes one step at most. */
+void nvm_store_tick(void);
+/* The loop's step (ctrl_loop.h, THE STEP): the owed step, or with a save in
+ * flight any step (#920), taken when at least NVM_STEP_US remain before
+ * `deadline` on nvm_store_clock; true while a centisecond's step is still
+ * owed. */
+bool nvm_store_step(void *ctx, uint32_t deadline);
+/* True while a centisecond's step is owed and not yet taken. THE STEP's client
+ * on the split platform reads it before the call's step: a call that owes none
+ * takes the PHY poll's owed frame, and the store's step past the centisecond's
+ * (#920) waits for a call that owes no frame (plat/ctrl_plat_phy.h, #919). */
+bool nvm_store_owed(void);
+/* The flash port's clock in microseconds, the one the store's windows run
+ * on. Valid once nvm_store_boot has run: a platform binds the step after it. */
+uint32_t nvm_store_clock(void *ctx);
 /* An accepted command changed the persisted value of (group, index). It
  * marks the record; whether the work set changed is the capture's finding. */
 void nvm_store_changed(unsigned int group, unsigned int index);
+/* The same for a record named by its record_id (nvm_klj2.h); an id the shape
+ * has no record of marks nothing. Neither walks the records, so a mark costs
+ * the same in any pass (#665, the share in ctrl_loop.h). */
+void nvm_store_changed_id(unsigned int id);
 /* Start a capture now, without the debounce, and write it even if nothing
  * changed (the console); 1 when started. Refused inside a failed attempt's
  * backoff and while HELD, and an exhausted unchanged work set is still not

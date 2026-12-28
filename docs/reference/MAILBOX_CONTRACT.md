@@ -796,7 +796,7 @@ Channel c's block starts at `0x100 + 0x20 * c`.
 
 One received frame, Ethernet header first, FCS stripped. The fabric writes the payload words, then the two header words, then advances RX_HEAD past the whole record, so the core never sees a partial record.
 
-One frame to transmit, Ethernet header first, without FCS or padding. The core writes the whole record, then advances TX_HEAD past it. Records leave in commit order across every channel: of the records committed and not yet sent, the merge sends the one whose SEQ comes first modulo 2^16, so a response committed before the notification it causes leaves before it. Records with equal SEQ leave round-robin by channel.
+One frame to transmit, Ethernet header first, without FCS or padding. The core writes the whole record, then advances TX_HEAD past it. Records leave MRP first, then in commit order across the other channels: of the records committed and not yet sent, the merge sends the SRP channel's oldest if it holds one, and otherwise the one whose SEQ comes first modulo 2^16, so a response committed before the notification it causes leaves before it. A frame in flight is never cut. Records with equal SEQ leave by channel index, lowest first.
 
 One fabric event, four words. Sources are coalesced: a source that fires again before its record is posted posts once, with its state at posting time, so the ring never overflows and no current state is lost.
 
@@ -860,7 +860,10 @@ and the message_type (the low nibble of byte 15, 0 when the frame ends
 at byte 14) is one of the tuple's where it names some.
 The frame passes when its channel is open and one accept term (the identity term) holds.
 It must also fit max_frame_bytes and the free ring space.
-Then the channel's token bucket must hold a token.
+Then it is committed while the channel's token bucket holds a token, which it spends.
+Otherwise it is held past `RX_HEAD`, and committed at the channel's next refill,
+whose token it spends (#917). A channel holds one frame: a frame that finds the bucket
+empty while one is held is refused and counts in `RATE_DROP`.
 
 Untagged frames only, by construction: a VLAN tag's TPID (`0x8100`, `0x88A8`, `0x88E7`) sits where the
 EtherType is read, and no tuple names one, so a tagged frame reaches no channel
@@ -868,13 +871,15 @@ and no counter. An untagged frame whose EtherType some tuple names, matching no 
 counts once in `FILTER_MISMATCH`. A frame failing its identity term is dropped uncounted.
 A frame that ends before byte 14 is classified into nothing and counted nowhere.
 
-| Channel | id | receive ring | transmit ring | Max frame | Rate |
-|---|---:|---|---|---:|---|
-| `adp` | 0 | `0x1000`, 256 words | `0x1400`, 128 words | 128 | burst 8, one token per 10 ms |
-| `acmp` | 1 | `0x1800`, 256 words | `0x1C00`, 256 words | 128 | burst 16, one token per 5 ms |
-| `aecp` | 2 | `0x2000`, 512 words | `0x2800`, 512 words | 1514 | burst 16, one token per 5 ms |
-| `maap` | 3 | `0x3000`, 128 words | `0x3200`, 128 words | 64 | burst 8, one token per 20 ms |
-| `srp` | 4 | `0x4000`, 1024 words | `0x5000`, 512 words | 1514 | burst 32, one token per 2 ms |
+| Channel | id | receive ring | transmit ring | Max frame | Rate | Ingress allowance, held record |
+|---|---:|---|---|---:|---|---|
+| `adp` | 0 | `0x1000`, 256 words | `0x1400`, 128 words | 128 | burst 8, one token per 10 ms | 11 ms: one refill period and `T_ingress` |
+| `acmp` | 1 | `0x1800`, 256 words | `0x1C00`, 256 words | 128 | burst 16, one token per 5 ms | 6 ms: one refill period and `T_ingress` |
+| `aecp` | 2 | `0x2000`, 512 words | `0x2800`, 512 words | 1514 | burst 16, one token per 5 ms | 6 ms: one refill period and `T_ingress` |
+| `maap` | 3 | `0x3000`, 128 words | `0x3200`, 128 words | 64 | burst 8, one token per 20 ms | 21 ms: one refill period and `T_ingress` |
+| `srp` | 4 | `0x4000`, 1024 words | `0x5000`, 512 words | 1514 | burst 32, one token per 2 ms | 3 ms: one refill period and `T_ingress` |
+
+A record that finds a token is published within 64 mailbox cycles of its last byte: its ingress allowance, `T_ingress`, is 1 ms (FR_NFR.md 3.4.1). A held record is published at its channel's next refill, so its allowance is one refill period more, derived above from each channel's `refill_ms`.
 
 | Channel | Tuple | VLAN tag | Destination MAC | EtherType | AVTP subtype | message_type | Why |
 |---|---:|---|---|---|---|---|---|

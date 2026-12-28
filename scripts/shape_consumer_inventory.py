@@ -80,6 +80,13 @@ CLASSIFIED_CONSUMERS = {
     ("tb/verilator/milan_dp/gen_divergent_shape.py",
      "gen_divergent/gen/adp_shape_defaults.svh"):
         "the same generated file, named by the script that writes it",
+    ("tb/verilator/milan_dp/gen_uneven_shapes.py",
+     "obj_refusals/short_inputs/gen/adp_shape_defaults.svh"):
+        "a shape the datapath must refuse, written during the suite, never "
+        "tracked",
+    ("tb/verilator/milan_dp/gen_uneven_shapes.py",
+     "obj_refusals/short_outputs/gen/adp_shape_defaults.svh"):
+        "the same with the talkers one short, written by the same script",
     ("tb/verilator/milan_dp_mclk/Makefile",
      "$(MCLK_GEN)/gen/adp_shape_defaults.svh"):
         "written by the builder from the #629 root suite's generated "

@@ -53,6 +53,13 @@ static void hex(struct ctrl_plat_console *c, uint32_t value)
 	}
 }
 
+void ctrl_plat_console_hex(struct ctrl_plat_console *c, uint32_t value, unsigned digits)
+{
+	for (unsigned k = digits; k != 0u; --k) {
+		put(c, "0123456789abcdef"[(value >> (4u * (k - 1u))) & 0xfu]);
+	}
+}
+
 // %lu without a divide: RV32I has none, and these are a few small fields
 static void dec(struct ctrl_plat_console *c, uint32_t value)
 {
@@ -98,7 +105,8 @@ static void tod(struct ctrl_plat_console *c)
 	}
 }
 
-// milan_status_handler()'s two lines, field for field, then the time
+// milan_status_handler()'s two lines, field for field, then the time, then the
+// frames the mailbox driver refused, where there are any
 static void status(struct ctrl_plat_console *c)
 {
 	struct ctrl_plat_status s;
@@ -124,6 +132,11 @@ static void status(struct ctrl_plat_console *c)
 	field(c, " GPTP_LAT=", s.gptp_lat);
 	ctrl_plat_console_puts(c, "\r\n");
 	tod(c);
+	const uint32_t refused = c->tx_refused != NULL ? c->tx_refused() : 0u;
+	if (refused != 0u) {
+		field(c, "MBX_TX_REFUSED=", refused);
+		ctrl_plat_console_puts(c, "\r\n");
+	}
 }
 
 // the line is exactly command (the runtime has no strcmp); the compare stops
@@ -140,7 +153,12 @@ static bool is(const struct ctrl_plat_console *c, const char *command)
 
 static void run(struct ctrl_plat_console *c)
 {
-	if (is(c, "milan_status")) {
+	if (c->phy != NULL && is(c, CTRL_PLAT_PHY_COMMAND)) {
+		if (!c->phy(c->phy_ctx, c)) {
+			return;   // still owed: the line waits
+		}
+		++c->commands;
+	} else if (is(c, "milan_status")) {
 		status(c);
 		++c->commands;
 	} else if (is(c, "milan_gettime")) {

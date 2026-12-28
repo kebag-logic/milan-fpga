@@ -1,10 +1,10 @@
 # MAAP in fabric — design + reference contract (task #18)
 
-This page describes the all-fabric shipping placement.
-[Mark II placement](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule) is build-selectable per control function.
-Its default is bare-metal ADP, ACMP, AECP, MAAP and SRP.
-All-fabric remains supported and the shipping default until F2 to F5 acceptance.
-That acceptance covers all streams, counters and the audio soak.
+This page describes the all-fabric placement, built and gated behind its switch.
+The split placement ships since the flip (#665 S13).
+
+The processor leaves only after the full qualification (NFR-SCOUT-02).
+The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule) defines the transition and end state.
 
 
 Goal: Milan-mandatory dynamic multicast-DMAC allocation for the talker
@@ -279,11 +279,11 @@ and publishes `addr_valid_o` only while it is in ANNOUNCE (probed, and being
 defended). It has no notion of a source. The processor asks **per source**: a
 held valid/ready `ALLOC_DA` / `RELEASE_DA` naming one source index, answered
 by exactly one response carrying a 48-bit DA, plus a per-source conflict
-event. The shim is the whole of the translation, and its own header is
-authoritative; the four decisions worth knowing here:
+event. The shim is the whole of the translation. What it decides, and why:
 
 - **Source `s` gets `base + s`** — already this fabric's convention
-  (`eff_aaf_dmac + j` for stream *j*, and the CRF talker on the same rule), so
+  (`eff_aaf_dmac + j` for stream *j*, and the CRF talker on the same rule
+  unless `CRFT_DMAC` overrides it), so
   the processor's talker declares exactly the address the AAF framer puts on
   the wire. Any other mapping would have two planes disagree about one
   stream's DA.
@@ -304,6 +304,11 @@ authoritative; the four decisions worth knowing here:
   for as long as it is enabled and Annex B has no partial-release message, so
   the release is a no-op acknowledgement the processor's tracker needs to
   clear its busy flag.
+- **A lost block is seen on the block itself, and every source is told.** The
+  shim compares valid, base and count with the clock before. On a loss or a
+  change it reports a conflict for each source, one after the other. `KL_maap`'s
+  `conflicts_o` would miss a block that is switched off or made smaller, and
+  every change after it has stopped at 255.
 - **A conflict moves the source's Stream ID, not only its DA.** Since
   processor pin `f65c8ff7` (processor #202, #799) a conflict on a source
   whose Stream ID has been declared withdraws its Talker attribute,

@@ -1,15 +1,18 @@
 # Fabric and bare-metal firmware ownership
 
-Mark II selects each control protocol's placement at build time.
-Its default is bare-metal control through packet mailboxes.
-The all-fabric build remains supported.
-It remains the shipping default at VERSION `0x0002_0060`.
-The default flips only after F2 to F5 pass acceptance.
-That includes their suites, all streams, counters and audio soak.
-Requirement approval precedes the flip.
+Mark II moves every control protocol to bare-metal firmware.
+No retained-fabric option stays in the end state.
+
+The split build is the shipping default since the flip (#665 S13), at VERSION `0x0003_0060`.
+The all-fabric build stays built and gated at its major `0x0002` until the full qualification.
+
+Qualification covers the suites, all streams, counters and audio soak.
+Requirement approval precedes the switch-over; the processor is then deleted.
 
 The [#664 ownership decision](https://github.com/kebag-logic/milan-fpga/issues/664#issuecomment-6009576644)
 and [service-budget ruling](https://github.com/kebag-logic/milan-fpga/issues/664#issuecomment-6009675758) govern this contract.
+The [2026-10-31 decisions](#mark-ii-end-state) remove its permanent all-fabric option.
+
 F0 and F1 are implemented foundations, not a shipping split.
 
 <!-- milan-feature-status:start -->
@@ -20,7 +23,7 @@ F0 and F1 are implemented foundations, not a shipping split.
 
 ## Contents
 
-- **[1. Ownership rule](#1-ownership-rule)** -- Assigns one state owner per function and placement.
+- **[1. Ownership rule](#1-ownership-rule)** -- Owners per function, the end state and deletions.
 - **[2. Boot sequence](#2-boot-sequence)** -- Orders image validation, saved-state apply and entity enable.
 - **[3. Fabric publication boundary](#3-fabric-publication-boundary)** -- Keeps gPTP and media observations coherent for either control owner.
 - **[4. Verification-only option OFF](#4-verification-only-option-off)** -- Separates ownerless gPTP test hardware from supported control placements.
@@ -30,25 +33,27 @@ F0 and F1 are implemented foundations, not a shipping split.
 
 ## 1. Ownership rule
 
-Each selected function has exactly one authoritative state owner.
-Selection is per function, at build time, never concurrent ownership.
-Both placements preserve the same wire semantics and normative timing.
-Mixed placements preserve cross-function response, state and notification ordering.
-Configuration selects placement without rewriting protocol code.
+Each function has exactly one authoritative state owner.
+Ownership is fixed at build time, never concurrent.
 
-| Function | All-fabric placement | Mark II default placement | Shared contract |
+In the transition, both placements keep wire semantics and timing.
+Mixed placements keep cross-function response, state and notification ordering.
+
+| Function | Shipping image until the switch-over | Mark II end state | Shared contract |
 |---|---|---|---|
 | ADP | protocol processor | bare-metal core | Advertise/discover/depart; no independent advertiser conceals a stopped core |
 | ACMP | protocol processor | bare-metal core | Binding and probing state; commit applied state before successful responses |
 | AECP/AEM and MVU | protocol processor | bare-metal core | Descriptor serving, commands, locks, unsolicited notifications and counter serving |
-| MAAP | selected fabric allocator | bare-metal core | Allocate, defend, announce and withdraw addresses |
-| SRP (MRP, MSRP, MVRP) | protocol processor | bare-metal core using lwSRP | Registration and admission decisions; coherent licence updates |
-| Boot, identity, diagnostics and saved-state orchestration | bare-metal core | bare-metal core | Generated image identity and transactional persistence |
-| Framing, timestamps and ingress filtering | fabric | fabric | Only relevant control input reaches the core; rate limits bound load |
-| gPTP, PHC, servo, BMCA and peer delay | fabric | fabric | One time owner, atomic public state |
-| AVTP/AAF/CRF, physical audio and media clocks | fabric | fabric | Audio and gPTP deadlines have no firmware service dependency |
+| MAAP | selected fabric allocator | bare-metal core | Allocate, defend, announce and withdraw addresses, per AVB interface (Milan v1.2 8.3.3.1) |
+| SRP (MRP, MSRP, MVRP) | protocol processor | bare-metal core using lwSRP | Registration and admission decisions; coherent licence updates, per AVB interface (Milan v1.2 8.3.5) |
+| Boot, identity, diagnostics and saved-state orchestration | bare-metal core | bare-metal core | Generated image identity and transactional persistence; a save is durable within 0.5 s (NFR-REL-03) |
+| Framing, timestamps and ingress filtering | fabric | fabric, on both ports | Only relevant control input reaches the core; rate limits bound load |
+| gPTP protocol, servo, BMCA and peer delay | fabric gPTP plane | bare-metal core: `flexptpd`; the surveyed fork serves one port per image, so one instance per AVB interface is an open owner question (#665 F6) | One time owner per AVB interface (Milan v1.2 8.3.4), atomic public state |
+| PHC and event-message timestamps | fabric | fabric, one timestamp unit per port | Timestamps at the measurement plane, corrected for its latency (IEEE 802.1AS-2020 8.4.3) |
+| AVTP/AAF/CRF, physical audio and media clocks | fabric | fabric: the [shared stream engines](design/MARK_II_STREAM_ENGINES.md) beside the media clock | Audio deadlines have no firmware service dependency |
 | Media counters and admission enforcement | fabric | fabric | Coherent observations and applied licences; firmware serves protocol views |
 | Control timer deadlines and elapsed-time source | fabric | fabric, posting events to the core | Firmware handles events within the control-service bound |
+| `milan_csr` | configuration, information and diagnostics | information and diagnostics only | Diagnostics stay in fabric and are read through it (D2); firmware-owned settings reach the fabric through the publication block |
 
 The protocol owner holds state, rather than a second writable replica.
 Fabric observations remain authoritative even when AECP serves their counters.
@@ -62,10 +67,60 @@ Milan v1.2 5.4.5.2 and IEEE 1722.1-2021 7.5.2 remain normative.
 
 [NFR-SCOUT-01..03](reference/FR_NFR.md#34-fabric-scale-out-and-future-ports)
 constrain capacity, placement and service timing.
-The release architecture uses one RV32I control hart: in the split placement it has a 4 KiB direct-mapped instruction cache (64-byte lines, one refill at a time) and no data cache; in the all-fabric placement it stays cacheless.
+The release architecture uses one control hart: in the split placement it is RV32IM, with a 16 KiB two-way set-associative instruction cache (64-byte lines, LRU replacement, one refill at a time) and the coherent 8 KiB direct-mapped data cache (64-byte lines), coherent with the DMA port, with the mailbox, CSR and flash windows uncached; in the all-fabric placement it is RV32I and stays cacheless.
+In the split placement the hart runs on `sys`, the 100 MHz bus clock the mailbox and its record mover run on, with no CPU clock of its own and no crossing, and a split CPU in any other domain is refused ([owner decision of 2026-10-30](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6514866239), `milan_soc.CTRL_CPU_CD`).
+The all-fabric hart keeps the bare-metal build contract's clock, the Milan clock; the Milan datapath clock does not change.
 Media capacity grows through fabric contexts, channels and sample rates.
 Protocol state grows through static pools sized from the entity model.
 Every supported shape must meet the same service bound.
+
+### Mark II end state
+
+The owner fixed the end state on 2026-10-31.
+These decisions are final; this page restates them.
+
+- [The protocol processor is removed](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6545457321).
+  ADP, ACMP, MAAP, SRP, AECP and saved state become firmware.
+- [gPTP moves to firmware](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545655255), as [`flexptpd`](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658).
+  Its source and licence get confirmed before adoption.
+- Hardware timestamping stays in fabric, on both ports.
+- `milan_csr` stays, for information and diagnostics only.
+- `milan_dp` keeps only the crossbar and the stream endpoints.
+  The media clock, MAC and time plane sit beside it.
+- Frame filtering stays: the TCAM and the mailbox ingress filter.
+- [The shape is 32x32](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545621753) on one TDM8 bus.
+  Each 16x16 logical stream is redundant on both networks.
+- [LiteX is removed in three stages](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545999204).
+  The [area plan](design/MARK_II_AREA_PLAN.md#litex-removal-stages) lists them.
+- Below 20,000 LUTs is a ceiling, not a goal.
+  [NFR-RES-01](reference/FR_NFR.md#35-resource-reliability-and-the-rest) records it; the image goes as low as possible.
+
+The [core survey of 2026-11-01](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6551164172) proposes a `flexptpd` source.
+That proposal is not an owner decision.
+
+- The source is the public [`kebag-logic/flexPTP`](https://github.com/kebag-logic/flexPTP) repository.
+- That repository is MIT-licensed, a fork of `epagris/flexPTP`.
+- The surveyed revision is branch `gptp` at `d116d3d`.
+- The owner confirms that source and licence before adoption.
+- Its one global core state allows one port per image.
+- Two-port use is an open owner question (#665 F6).
+
+The [stream-engine design](design/MARK_II_STREAM_ENGINES.md) covers the 32x32 datapath.
+It also derives the talker latency and save bounds.
+
+### Transition and deletion
+
+The all-fabric processor stays the default only until qualification.
+Qualification means the firmware passes its suites and the bench.
+
+The switch-over deletes the processor and its build switch.
+No all-fabric build remains, so nothing is maintained twice.
+
+The fabric gPTP plane follows the same rule.
+It stays until F6 passes the gPTP bench qualification.
+
+Then `KL_gptp_shadow` is deleted and the timestamp units remain.
+No function keeps a fabric fallback after its own switch-over.
 
 ### Packet mailbox interface
 
@@ -79,7 +134,7 @@ Each protocol channel has receive and transmit block RAM rings.
 Counter writes act as doorbells; one interrupt combines enabled causes.
 The host uses 32-bit accesses only, with no DMA.
 Records publish atomically after their payload words are complete.
-TX records leave in commit order across channels, using `SEQ`.
+TX records leave MRP first, then in commit order across the other channels, using `SEQ` (#1109).
 This preserves response-before-notification order despite egress stalls.
 
 An ingress filter applies protocol-specific acceptance and rate limits.
@@ -166,7 +221,7 @@ preserves complete-old-or-new recovery across power loss.
 F1's capture timing is the [owner's decision of 2026-10-29](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6504551000), option (c).
 F1 is not held to D5's 24.5 ms capture bound.
 F1 holds no owner while it captures.
-A change behind its cursor opens its own window (DR2a).
+A change behind its cursor joins the capture or is the next save's (DR2a, #920).
 So the hold that bound protects does not exist in the split.
 Each F1 step stays bounded by T_svc, under [FR_NFR 3.4.1](reference/FR_NFR.md#341-control-service-budget-and-normative-timing) as amended (20 ms, graded per family).
 The total capture time has no bound of its own; it is measured and recorded.
@@ -195,13 +250,20 @@ The publication feeds:
 
 Paired CSR reads retain the documented snapshot semantics.
 Path count and tail remain one generation during protocol serving.
-Firmware cannot manufacture live gPTP health by writing a publication.
+
+Until F6, firmware cannot fake gPTP health through a publication.
+After F6, firmware gPTP writes it, per AVB interface.
+
+The same atomic transaction rule then binds that owner.
+The fabric's AVTP `tu` decision still reads that publication.
 
 ## 4. Verification-only option OFF
 
 `GPTP_PLANE_EN_P=0` remains verification-only, with no product image.
 This is independent of control-protocol placement.
-Both supported control placements retain the product fabric gPTP owner.
+
+Until F6, both placements retain the fabric gPTP owner.
+The option leaves with that plane at F6's switch-over.
 
 In the ownerless test form:
 
@@ -233,6 +295,14 @@ Media-clock bench acceptance remains with #74 and #629.
 Timestamp-latency measurements remain #64 and #213.
 The [feature ledger](reference/MILAN_FEATURE_STATUS.md) records current implementation status.
 The Mark II requirements do not upgrade those verdicts.
+
+The 2026-10-31 end state adds design obligations, none implemented here:
+
+- F6 ports `flexptpd`; the surveyed fork serves one port per image.
+- The stream engines and second port are design only.
+- The 32x32 saved-state format belongs to #823.
+- The three LiteX stages each need a routed measurement.
+- The 32x32 Block RAM estimate does not fit yet.
 
 ## 6. Verification boundary
 
@@ -279,17 +349,30 @@ MINOR remains a flat ordinal, continuous across majors.
 The split firmware string is `3.<minor>.<patch>`, derived from CSR identity.
 The [VERSION policy](reference/REGISTER_MAP.md#version-is-also-what-every-atdecc-controller-is-told-2026-07-28)
 remains the single source for that derivation.
-This documents-only change leaves VERSION at `0x0002_0060`.
+
+The flip (#665 S13) landed the chain below.
+`milan_csr.sv` states `VERSION_SPLIT_MAJOR` beside `VERSION`.
+The datapath's `CTRL_SPLIT_P` selects it, so a split image reads VERSION `0x0003_0060`.
+An all-fabric image keeps `0x0002_0060`.
+Only the defaults ROM's word for `0x004` differs between the placements.
+The builder derives the firmware string at the config's placement: 3.96.0 or 2.96.0.
 
 The default-flip PR must land the version chain together:
 
-1. Record approved requirements and F2 to F5 bench evidence.
+1. Record approved requirements and F1 to F5 bench evidence.
 2. Select the split default and bind identity to actual placement.
 3. Update the CSR version and regenerated ENTITY firmware string.
 4. Pin and run all five current VERSION simulation assertions below.
-5. Preserve a `VERSION >> 16` major-only assertion for each placement.
+5. Preserve a `VERSION >> 16` major-only assertion for every placement still built.
 6. Update the CSR documentation, feature ledger and changelog together.
 7. Run the full local and hosted implementation gates on that head.
+
+Under the 2026-10-31 decisions the switch-over deletes the processor.
+Its build switch and major-2 assertion leg go too.
+The flip itself keeps both, so it reverts in one commit (#665 S13, NFR-SCOUT-02).
+
+The firmware's differential suites keep the reused processor stimuli.
+F6 repeats this sequence for the fabric gPTP plane.
 
 | Current VERSION simulation | Required landing assertion |
 |---|---|
@@ -298,10 +381,17 @@ The default-flip PR must land the version chain together:
 | `tb/verilator/milan_dp/sim_nxn.cpp` | Every supported stream shape's version |
 | `tb/verilator/milan_dp/sim_gptp.cpp` | Product gPTP option and version |
 | `tb/verilator/milan_dp/sim_prune.cpp` | Pruning cannot misidentify the selected architecture |
+| `tb/verilator/milan_dp/sim_split.cpp` | The split datapath's version and its major 3 (added at the flip) |
+
+The five all-fabric simulations pin `0x0002_0060`; each elaborates `CTRL_SPLIT_P = 0`.
 
 The assignment also names a retired major-only simulation.
 That suite is absent from this base under #259's retirement.
-The flip must carry its `>> 16` assertion into a live suite.
-It must test major 3 for split and major 2 for all-fabric.
+
+The flip carries its `>> 16` assertion into two live suites.
+`sim_split.cpp` tests major 3, and `milan_dp/sim_main.cpp` tests major 2.
+
+`split_mutants.py` plants a split datapath whose CSR keeps major 2.
+The major-3 check refuses it.
+
 Do not restore a retired runtime merely to restore that assertion.
-No simulation, firmware or RTL changes are made here.

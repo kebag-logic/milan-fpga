@@ -4,52 +4,38 @@
 """The split placement's firmware memory (#640 M8a): plan, rules, banks, link and SoC build.
 
 `ctrl_memory.py` is the map and its checks; `milan_soc.CtrlMemory` is the
-block RAM the SoC builds from them. This file grades seven things:
+block RAM the SoC builds from them. This file grades nine things:
 
   1. BANKS. For every need up to past the budget, the banks are powers of two
      of whole RAMB18 granules, largest first, and hold the need with less than
      one granule spare. The oracle is ceil(need / 2,048) and its binary digits.
-  2. RULES. ELFs written by `ctrl_memory_elf.py`, a writer independent of
-     `read_elf`, are planned or refused. A good image is accepted and its rom
-     contents are the bytes placed at their load addresses. Every rule in `ctrl_memory.RULES`
-     has a planted defect that must be refused by that rule, among them a
-     truncated ELF, writable data running in rom, a CPU with other origins and
-     a load segment carrying fewer bytes than its sections claim.
-     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused.
-     Each ledgered point (ctrl_memory.LEDGERED, ctrl_memory_ledger.py: the
-     size fixture's and the platform's 8x8 images with two interfaces) plans
-     its 57.5 or 59.0 by name and is refused without its override, through
-     add_ctrl_memory and half a tile past; each override is refused on every
-     other point, on the other's image and on an image with one of its two
-     symbols. Six planted ledgers, each widening an entry to another point or
-     image, must each turn the ledger red with its pin set aside.
-  3. BANKS IN SIMULATION. The real `milan_soc.CtrlMemory`, in migen, at the
-     largest image's sram banks (64, 32, 8, 4 and 2 KiB). rom reads its image
-     at the first and last word of every bank and drops a write; sram writes
-     byte lanes and reads them back at every bank boundary. Addresses past the
-     last bank, sampled to the top of the 256 KiB window the SoC decodes for a
-     region and so past 224 KiB, answer err in either region and write no
-     bank. An access presented on the cycle after an err acks with its data.
-  4. THE LINK. With an RV32 compiler (sw/firmware/gtest/fw_rv32.py), a probe
-     linked by `sw/firmware/ctrl/plat/ctrl_split.ld` behind
-     `ctrl_split_start.S` enters at the reset address with the reset entry
-     first, loads .data's initial value from rom and is planned, and its rom
-     words are the toolchain's own `objcopy -O binary` of it. The same script
-     with `.data`'s `AT > rom` removed, with `.data` linked in rom, or entering
-     at `main` is refused by its rule, and so is the linked image with its
-     reset segment's file bytes emptied or cut to one word, or .data's emptied.
-     Without a compiler this arm is a declared skip.
-  5. THE SOC BUILD. milan_soc.py's own main(), on the shipping 1x1 config's
-     argv (sw/builder/endstation_builder.py), exporting without Vivado or
-     software: an allocation over budget, a memory-map overlap, the 8x8 stage
-     and an emptied reset segment are each refused by its rule before any
-     Verilog or init file is written;
-     --ctrl-mailbox alone and --ctrl-firmware alone are each refused; and the
-     split export holds the image's banks and no BIOS ROM or SRAM, its rom
-     banks hold the image, and the Builder is told to build no BIOS and no
-     shipping firmware. LiteX's firmware data packages are refused in every
-     interpreter, as the elaborate job installs none, so the arm grades the
-     same in either.
+  2. RULES. ELFs written by `ctrl_memory_elf.py`, a writer independent of `read_elf`, are planned or refused. A good
+     image is accepted and its rom contents are the bytes placed at their load addresses. Every rule in
+     `ctrl_memory.RULES` has a planted defect that must be refused by that rule, among them a truncated ELF, writable
+     data running in rom, a CPU with other origins and a load segment carrying fewer bytes than its sections claim.
+     The budget boundary is pinned: 56.0 RAMB36 is accepted and 56.5 refused. Each ledgered point (LEDGERED,
+     ctrl_memory_ledger.py: the size fixture's and the platform's 8x8 images, two interfaces then one) plans its
+     62.5, 65.0, 58.5 or 61.0 by name, and through
+     add_ctrl_memory at its own entry by its symbols (#923's ruling), and is refused without its override and half a
+     tile past, through add_ctrl_memory too; add_ctrl_memory refuses an unledgered image past 56, and the product
+     image with a ctrl_plat of another size. Each override is refused on every other point, on the others' images and
+     on an image with one of its two symbols. Ten planted ledgers, each widening an entry to another point or image or
+     past its tiles, must each turn the ledger red with its pin set aside.
+  3. BANKS IN SIMULATION. The real `milan_soc.CtrlMemory`, in migen, at the largest image's sram banks (64, 32, 8, 4
+     and 2 KiB). rom reads its image at the first and last word of every bank and drops a write; sram writes byte
+     lanes and reads them back at every bank boundary. Addresses past the last bank, sampled to the top of the 256 KiB
+     window the SoC decodes for a region and so past 224 KiB, answer err in either region and write no bank. An access
+     presented on the cycle after an err acks with its data.
+  4. THE LINK. With an RV32 compiler (sw/firmware/gtest/fw_rv32.py), a probe linked by
+     `sw/firmware/ctrl/plat/ctrl_split.ld` behind `ctrl_split_start.S` enters at the reset address with the reset
+     entry first, loads .data's initial value from rom and is planned, and its rom words are the toolchain's own
+     `objcopy -O binary` of it. The same script with `.data`'s `AT > rom` removed, with `.data` linked in rom, or
+     entering at `main` is refused by its rule, and so is the linked image with its reset segment's file bytes emptied
+     or cut to one word, or .data's emptied. Without a compiler this arm is a declared skip.
+  5. THE SOC BUILD. Run the shipping 1x1 config through milan_soc.main() without Vivado or software. Over-budget,
+     overlapping, oversized-stage and empty-reset images must be refused before export, as must unpaired mailbox or
+     firmware flags. Verify the split banks and ROM contents, with no BIOS or shipping firmware. Each child refuses
+     LiteX firmware data packages as on CI. Report unexpected errors and log tails with runner paths scrubbed.
   6. THE REGISTER. docs/design/SPLIT_CONTROL_MEMORY.md section 3 lists exactly
      `ctrl_memory.RULES`, and every rule has a refusal arm and a mutant.
   7. MUTANTS. Each mutant rebuilds one function or class of ctrl_memory.py or
@@ -57,17 +43,19 @@ block RAM the SoC builds from them. This file grades seven things:
      rule or a property, and must turn its arm red with a named failure. A
      mutant is graded only against an arm that passed unmutated in the same
      run, so a failure of the environment is never counted as a kill.
+     ctrl_memory_mutant.py rebuilds each mutant and puts it in place.
+  8. THE OUT-OF-CONTEXT MAPPER's override and its mutants,
+     ctrl_memory_ledger.mapper_arms.
+  9. THE CPU DECODE (#791): ctrl_memory_decode.py's arm, and the region
+     pieces the split export hands the CPU.
 --build-only compiles and links the reset-entry probe for the boundary capture.
 It requires RV32, runs no suites and plants no defects.
 
 """
 from __future__ import annotations
 
-import __future__
-import ast
 import contextlib
 import importlib.abc
-import inspect
 import json
 import os
 import re
@@ -76,9 +64,8 @@ import struct
 import subprocess
 import sys
 import tempfile
-import textwrap
 import types
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -92,10 +79,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "sw/firmware/gtest"))
+from litex_log import public_log  # noqa: E402
 import ctrl_memory  # noqa: E402
 from ctrl_memory_elf import poke, splice, truncate, write_elf  # noqa: E402
 import ctrl_memory_ledger as ledgers  # noqa: E402
-from ctrl_memory_probe import link  # noqa: E402
+import ctrl_memory_decode as decode  # noqa: E402
+from ctrl_memory_mutant import mutated, patched  # noqa: E402
+from ctrl_memory_probe import link, reset_pointers  # noqa: E402
 import fw_rv32  # noqa: E402
 import milan_soc  # noqa: E402
 
@@ -107,9 +97,9 @@ RAM = ctrl_memory.RAM.origin
 LARGEST_NEED = 112_208
 #: The words of the power-of-two window the SoC decodes for a 224 KiB region (adr[29:16] in the export).
 WINDOW = (1 << (ctrl_memory.BUDGET_BYTES - 1).bit_length()) // 4
-#: The shipping 1x1 shape, which stages 3,344 bytes; the 8x8 shape stages 13,264.
+#: The shipping 1x1 shape, which stages 3,454 bytes; the 8x8 shape stages 14,250 (KLJ3, #823; #584).
 SOC_CONFIG = ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
-STAGE_1X1, STAGE_8X8 = 3344, 13264
+STAGE_1X1, STAGE_8X8 = 3454, 14250
 PAIRING = "--ctrl-mailbox and --ctrl-firmware go together"
 MODULES = {"ctrl_memory": ctrl_memory, "milan_soc": milan_soc}
 
@@ -227,11 +217,23 @@ def image(tmp: Path, layout: Layout) -> ctrl_memory.Image:
 
 
 def ledger_elf(tmp: Path, case: ledgers.Case) -> Path:
-    """A ledger case written: the good image with a tile of .text more and of .bss less, still 56 RAMB36, then a
-    granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 60.0."""
+    """A ledger case written: the good image with eight tiles of .text more and of .bss less, still 56 RAMB36,
+    then a granule of .bss more per half tile past 56; sram holds 56 tiles, so a case reaches 66.5, half a tile past
+    the platform's 66.0 (#1032); a ledger step past that reach moves another tile of .bss to .text."""
     return elf(tmp, GOOD._replace(stage=case.stage, interfaces=case.interfaces, plat=case.plat,
-                                  text=GOOD.text + 2 * GRANULE,
-                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 2) * GRANULE))
+                                  text=GOOD.text + 16 * GRANULE,
+                                  bss=BUDGET_BSS + (round(2 * (case.tiles - 56)) - 16) * GRANULE))
+
+
+def soc_plan(path: Path) -> object:
+    """The SoC build's plan of the image at `path` (milan_soc.add_ctrl_memory, looked up when it runs), or its
+    Refusal."""
+    soc = FakeSoC(ctrl_memory.ROM.origin, RAM)
+    try:
+        milan_soc.add_ctrl_memory(soc, path)
+    except ctrl_memory.Refusal as exc:
+        return exc
+    return soc.ctrl_plan
 
 
 def edited(tmp: Path, name: str, edit: Callable[[bytearray], None]) -> Path:
@@ -309,8 +311,12 @@ def refusal_arms(tmp: Path) -> list[tuple[str, str, Callable[[], object]]]:
          plan(GOOD._replace(bss=215_000))),
         ("budget", "an allocation of 56.5 RAMB36, half a tile over", plan(GOOD._replace(bss=BUDGET_BSS + GRANULE))),
         *ledgers.refusals(partial(ledger_elf, tmp)),
-        *(("budget", f"the SoC build's add_ctrl_memory given the {name} point's image", soc(own))
-          for name, own in ledgers.OWN.items()),
+        *(("budget", f"the SoC build's add_ctrl_memory given the {name} point's image half a tile past its entry",
+           soc(own._replace(tiles=own.tiles + 0.5))) for name, own in ledgers.OWN.items()),
+        ("budget", "the SoC build's add_ctrl_memory given an unledgered 8x8 image at 56.5, its ctrl_plat another's",
+         soc(ledgers.Case(ledgers.STAGE_8X8, None, ledgers.PLAT_8X8_1 + 64, 56.5))),
+        ("budget", "the SoC build's add_ctrl_memory given an 8x8 image with no ctrl_plat at 56.5",
+         soc(ledgers.Case(ledgers.STAGE_8X8, None, None, 56.5))),
         ("stage symbol", "an image with no nvm_stage", stage(GOOD._replace(stage=None), STAGE_1X1)),
         ("stage size", "PLANTED: a staging buffer sized for another shape (1x1 image, 8x8 stage)",
          stage(GOOD, STAGE_8X8)),
@@ -326,10 +332,21 @@ def ledger_arms(problems: list[str], tmp: Path) -> None:
     point and image, an unknown name) are refusal_arms rows under `budget`.
     """
     held = {name: (p.symbols, p.tiles) for name, p in ctrl_memory.LEDGERED.items()}
-    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the size fixture's and the target "
-                                          f"platform's 8x8 images with two interfaces at 57.5 and 59.0 ({held})")
+    check(problems, held == ledgers.HELD, f"the ledger holds the ruled points, the size fixture's 8x8 images at "
+                                          f"58.5 and 62.5 and the platform's at 61.0 and 65.0, with one and two "
+                                          f"interfaces ({held})")
     for holds, what in ledgers.facts(partial(ledger_elf, tmp)):
         check(problems, holds, what)
+    for holds, what in ledgers.product_facts(partial(ledger_elf, tmp), soc_plan):
+        check(problems, holds, what)
+    for name, own in ledgers.OWN.items():
+        soc = FakeSoC(ctrl_memory.ROM.origin, RAM)
+        accepted(problems, lambda: milan_soc.add_ctrl_memory(soc, ledger_elf(tmp, own)),
+                 f"the SoC build's add_ctrl_memory builds the {name} point's image")
+        plan = getattr(soc, "ctrl_plan", None)
+        got = None if plan is None else (plan.tiles, plan.ledgered)
+        check(problems, got == (own.tiles, name),
+              f"the SoC build plans the {name} point's image at its own entry, {own.tiles} RAMB36 ({got})")
     good = ctrl_memory.plan(image(tmp, GOOD)).summary()
     check(problems, not {"ledgered", "ledgered_tiles"} & set(good),
           f"a plan without the override names no ledgered point ({sorted(good)})")
@@ -345,6 +362,7 @@ def ledger_plant_arms(problems: list[str], tmp: Path, green: set[str]) -> None:
         caught: list[str] = []
         with contextlib.redirect_stdout(None), patched(ctrl_memory, "LEDGERED", planted):
             caught += [fact for holds, fact in ledgers.facts(partial(ledger_elf, tmp)) if not holds]
+            caught += [fact for holds, fact in ledgers.product_facts(partial(ledger_elf, tmp), soc_plan) if not holds]
             for rule, row, attempt in refusal_arms(tmp):
                 refused(caught, rule, attempt, row)
         check(problems, bool(caught), f"PLANTED ledger '{what}' is caught: {caught[0] if caught else 'nothing red'}")
@@ -545,8 +563,8 @@ def link_arms(problems: list[str], tmp: Path) -> bool:
     sections = {s.name: s for s in probe.sections}
     words = ctrl_memory.rom_words(probe)
     data = sections[".data"]
-    check(problems, probe.entry == 0 and words[0] & 0xFFF == 0x117,
-          "the probe enters at the reset address, whose first word is the reset entry's auipc sp")
+    check(problems, (probe.entry, *reset_pointers(words)) == (0, RAM + plan.ram_bytes, data.vma + 0x800),
+          "the probe enters at the reset address, whose first words set sp to sram's end, then gp 2 KiB into .data")
     check(problems, data.vma == RAM and data.lma < plan.rom_bytes and data.writable
           and words[data.lma // 4] == 7, ".data runs in sram and its initial value 7 loads from rom")
     check(problems, sections[".stack"].vma + sections[".stack"].size == RAM + plan.ram_bytes,
@@ -588,16 +606,16 @@ SOC_ARGV: list[str] = []
 
 
 def soc_argv() -> list[str]:
-    """The shipping 1x1 config's argv from the end-station builder, its output written first."""
+    """The 1x1 config's all-fabric argv, its output written first; each case adds the split's flags (#665)."""
     if not SOC_ARGV:
         sys.path.insert(0, str(ROOT / "sw/builder"))
         try:
             import endstation_builder as eb
         except SystemExit as exc:     # the builder exits when PyYAML is absent
             raise RuntimeError(f"the end-station builder cannot load: {exc}") from exc
-        cfg = eb.load_config(str(SOC_CONFIG))
+        cfg = eb.with_placement(eb.load_config(str(SOC_CONFIG)), "all-fabric")
         with contextlib.redirect_stdout(None):
-            eb.build(str(SOC_CONFIG))
+            eb.build(str(SOC_CONFIG), placement="all-fabric")
         SOC_ARGV.extend(eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])])
     return SOC_ARGV
 
@@ -650,6 +668,7 @@ def soc_child(spec_path: Path) -> int:
         result.update(rc=1, rule=exc.rule, refusal=str(exc))
     except Exception as exc:     # any other failure is recorded as itself, never as a refusal
         result.update(rc=1, error=f"{type(exc).__name__}: {exc}")
+    result["cpu_regions"] = decode.generator_rows()
     Path(spec["result"]).write_text(json.dumps(result))
     return 0
 
@@ -666,8 +685,14 @@ def soc_case(tmp: Path, label: str, extra: list[str], mutation: list[str] | None
                        env=dict(os.environ, PYTHONHASHSEED="0"), stdout=fh, stderr=subprocess.STDOUT, check=False)
     result_path = stem.with_suffix(".result.json")
     result = json.loads(result_path.read_text()) if result_path.exists() else {"rc": None, "error": "no result"}
-    result.update(log=log.read_text(), out=out, verilog=sorted(out.glob("gateware/*.v")),
+    for field in ("error", "refusal"):
+        if field in result:
+            result[field] = public_log(result[field])
+    result.update(log=public_log(log.read_text()), out=out, verilog=sorted(out.glob("gateware/*.v")),
                   inits=sorted(out.glob("gateware/*.init")))
+    if result.get("error"):
+        print(f"{label}: {result['error']}", file=sys.stderr)
+        print("\n".join(result["log"].splitlines()[-80:]), file=sys.stderr)
     return result
 
 
@@ -700,6 +725,7 @@ def split_export(problems: list[str], result: dict[str, Any], firmware: Path) ->
           f"the Builder writes the SoC headers once, without the firmware make inputs ({result.get('includes')})")
     check(problems, "libmilan_baremetal" not in told.get("packages", ["?"])
           and not (out / "software/libmilan_baremetal").exists(), "the split build adds no shipping firmware")
+    decode.export_check(problems, result)
 
 
 def soc_arms(problems: list[str], tmp: Path, mutation: list[str] | None = None) -> None:
@@ -753,11 +779,13 @@ PROPERTIES = {
     "rom contents": "each rom bank holds its own words of the image",
     "read-only rom": "rom drops writes",
     "no BIOS build": "add_ctrl_memory tells the Builder that rom holds its contents",
+    "own entry": "add_ctrl_memory plans a ledgered image at its own entry, by every one of its symbols",
     "no BIOS memory": "the split build adds no BIOS ROM or SRAM",
     "memory hookup": "the split build adds the control memory",
     "stage in main": "main() runs the staging check before any export",
     "pairing": "--ctrl-mailbox and --ctrl-firmware are refused apart",
     "no shipping firmware": "the split build adds no shipping firmware library",
+    **decode.PROPERTIES,
 }
 
 _CHECKS = ("ctrl_memory", "check_map")
@@ -822,6 +850,12 @@ MUTANTS = tuple(Mutant(*row) for row in (
     ("cpu origins off", "cpu origins", "milan_soc", "add_ctrl_memory", _ORIGINS, "if False:", "checks"),
     ("cpu origins read the reset address only", "cpu origins", "milan_soc", "add_ctrl_memory", _ORIGINS,
      "if soc.cpu.reset_address != ctrl_memory.ROM.origin:", "checks"),
+    ("the SoC build plans no image at its entry", "own entry", "milan_soc", "add_ctrl_memory",
+     "ledgered=ctrl_memory.own_point(soc.ctrl_image)", "ledgered=None", "checks"),
+    ("an image's entry found by its staging buffer alone", "own entry", "ctrl_memory", "own_point",
+     "for symbol, size in point.symbols)", "for symbol, size in point.symbols[:1])", "checks"),
+    ("an image's entry found by its symbols' names alone", "own entry", "ctrl_memory", "own_point",
+     "image.symbols.get(symbol, (0, None))[1] == size", "symbol in image.symbols", "checks"),
     ("rom left uninitialised for the Builder", "no BIOS build", "milan_soc", "add_ctrl_memory",
      "soc.integrated_rom_initialized = True", "soc.integrated_rom_initialized = False", "checks"),
     ("decode one bit short", "decode width", "milan_soc", "CtrlMemory",
@@ -850,38 +884,8 @@ MUTANTS = tuple(Mutant(*row) for row in (
     ("shipping firmware linked", "no shipping firmware", "milan_soc", "main",
      'if args.software_profile == "baremetal" and not args.ctrl_mailbox:', 'if args.software_profile == "baremetal":',
      "soc"),
+    *decode.MUTANTS,
 ))
-
-
-def mutated(owner: types.ModuleType, name: str, old: str, new: str) -> Any:
-    """`owner.name` rebuilt from its own source with `old` replaced by `new`, which must match once.
-
-    The text compiled is the module's own definition of `name` and nothing else:
-    it must parse to exactly that one definition, and it runs in the module's
-    own namespace, so the rebuilt object sees every other name as it was.
-    """
-    source = textwrap.dedent(inspect.getsource(getattr(owner, name)))
-    if source.count(old) != 1:
-        raise LookupError(f"{owner.__name__}.{name}: the edit matches {source.count(old)} times, not once")
-    edited_source = source.replace(old, new)
-    tree = ast.parse(edited_source)
-    if [getattr(node, "name", None) for node in tree.body] != [name]:
-        raise LookupError(f"{owner.__name__}.{name}: the edited source is not one definition of {name}")
-    scope: dict[str, Any] = {}
-    exec(compile(edited_source, f"<mutant of {owner.__name__}.{name}>", "exec",
-                 flags=__future__.annotations.compiler_flag, dont_inherit=True), vars(owner), scope)
-    return scope[name]
-
-
-@contextlib.contextmanager
-def patched(owner: object, name: str, value: object) -> Iterator[None]:
-    """Replace `owner.name` for the duration of one mutant."""
-    original = getattr(owner, name)
-    setattr(owner, name, value)
-    try:
-        yield
-    finally:
-        setattr(owner, name, original)
 
 
 def doc_rules() -> list[tuple[str, str, str]]:
@@ -913,7 +917,7 @@ def mutant_arms(problems: list[str], tmp: Path, green: set[str]) -> None:
     Only an arm in `green`, one that passed unmutated in this run, grades a
     mutant: a failure the arm shows anyway is no evidence that the mutant is caught.
     """
-    arms = {"banks": bank_arms, "checks": partial(check_arms, tmp=tmp), "sim": sim_arms}
+    arms = {"banks": bank_arms, "checks": partial(check_arms, tmp=tmp), "sim": sim_arms, "decode": decode.arms}
     for n, m in enumerate(MUTANTS):
         if m.arm not in green:
             check(problems, False, f"MUTANT '{m.name}' ({m.target}) is not graded: the {m.arm} arm fails unmutated")
@@ -971,7 +975,8 @@ def main() -> int:
         green: set[str] = set()
         for key, label, arm in (("banks", "banks", bank_arms), ("checks", "rules", partial(check_arms, tmp=tmp)),
                                 ("sim", "simulation", sim_arms), ("link", "link", partial(link_arms, tmp=tmp)),
-                                ("soc", "SoC build", partial(soc_arms, tmp=tmp / "soc"))):
+                                ("soc", "SoC build", partial(soc_arms, tmp=tmp / "soc")),
+                                ("decode", "CPU decode", decode.arms)):
             before = len(problems)
             outcomes[key] = run_arm(problems, label, arm)
             if len(problems) == before:
@@ -979,6 +984,8 @@ def main() -> int:
         run_arm(problems, "register", partial(registry_arms, tmp=tmp))
         run_arm(problems, "mutants", partial(mutant_arms, tmp=tmp, green=green))
         run_arm(problems, "planted ledgers", partial(ledger_plant_arms, tmp=tmp, green=green))
+        run_arm(problems, "out-of-context mapper", partial(ledgers.mapper_arms, check=check, tmp=tmp, write=partial(
+            ledger_elf, tmp), rebuild=partial(mutated, ledgers.mapper(), "main")))
     for problem in problems:
         print(f"FAIL: {problem}", file=sys.stderr)
     print(f"test_ctrl_memory: {len(problems)} failure(s)")

@@ -17,7 +17,7 @@
 > Amended by the processor's ruling on its issue 83 (2026-10-03): the channel
 > maps (stage 3) are the parent's to write, restore and roll back, and the
 > processor's roll-back resets its two stores only (section 15 item 2, amended).
-> #637 implements stage 3 in the parent (section 18.4): `milan_datapath.sv`
+> #637 implements stage 3 in the parent (section 18.4): `KL_map_records.sv`
 > writes records `0x60` and `0x70` from its own phase-5 change and restores
 > them after the D3 walk's COMPLETE terminal, through a device-face arbiter
 > `KL_pp_shadow.sv` adds beside the processor's port. The record format is
@@ -896,11 +896,20 @@ port's own deadline ends the drain and every later change is given up with
 `nvm_alarm` after its three attempts, never written (section 8.8 and
 section 15 item 4, amended). Nothing in this contract makes that port
 reusable before the device ends the operation; only its own terminal or a
-reset does. EXECUTED in section 8.8; D01_abandoned_read_not_drained withholds
-rready from the writer's drained read, the late response then wedges the
-port, and a later change never reaches a slot: "latest 0076adf1, newest
-verified slot 0016e360". B03_binding_abort_not_drained does the same to the
-binding manager's abandoned read, and W13c kills it with the same reading.
+reset does. EXECUTED in section 8.8; D01_abandoned_read_not_drained
+withholds rready from the writer's drained read, the late response then
+wedges the port, and a later change never reaches a slot: "latest 0076adf1,
+newest verified slot 0016e360". B03_binding_abort_not_drained does the same
+to the binding manager's abandoned read, and W13c kills it with the same
+reading.
+
+An abandoned WRITE whose memory has answered every byte it was given is
+owed nothing: the backend ends it with err after `T_WSTARVE_MS_P` (50 ms)
+with no byte, its own terminal, and that ends the parent arbiter's drain
+(#1154). While the memory owes a beat it is held as above. This is not part
+of section 8.8's campaign: the datapath's drain leg runs it for the map
+writer's and the processor port's abandoned writes, and the co-simulation's
+case B9 for a stream its bus model stops feeding.
 
 The evidence's first arbiter also held a binding request that met a taken
 port. That path was unreachable under the rule above, so its mutant could
@@ -1602,8 +1611,10 @@ port reusable before the device ends that read. Processor issue 15's
 reusable service, as its ruling reads it: busy falls at the err, and every
 later request is answered within the deadline, served once the device has
 ended the abandoned command and answered DEADLINE while it stays silent. A
-WRITE the port abandoned on a device that waits for its next byte for ever
-is contained the same way until a reset.
+WRITE the port abandoned is contained the same way while the memory owes it a
+beat. Once the memory has answered, the backend waits only for the next byte,
+and after `T_WSTARVE_MS_P` (50 ms) with none it ends the write with err, its
+own terminal, and leaves the record open (#1154).
 
 EXECUTED at 1x1, and the D3 cases at 8x8 as well, each on V1a's slots unless
 named, each followed by a controller's GET and SET:
@@ -2340,6 +2351,9 @@ Existing numbered references retain these dispositions:
    the device has ended the abandoned command, DEADLINE while it stays silent.
    The abandoned command stays owed until the device's own terminal or a reset:
    quarantine is never released by time alone, and an abandoned WRITE is contained.
+   A WRITE whose memory has answered and whose initiator sends no more bytes owes
+   nothing, and the backend ends it with err after `T_WSTARVE_MS_P` (#1154), so the
+   retry's whole-record WRITE is granted.
    A silent device therefore gives three failed attempts and `nvm_alarm`, which revokes
    `nvm_backed` and drops the change's pending bit (section 8.8, W13 amended).
    Quarantine still supplies containment, never evidence that reuse works.
@@ -2391,7 +2405,7 @@ Existing requirements and outstanding implementation evidence remain binding.
 |---|---|---|---|
 | DR1a: #15 closure prerequisite. **RULED** | Require reusable service after silence: needs acknowledged cancellation/reset. Alternatively, explicitly accept reset-required persistence failure for #70. That leaves processor #15 open and requires a public acceptance amendment. | #15's unchanged criterion (bounded error, busy release, a later successful operation; late responses never reassigned) is required before **full** #70 closure. Contract work and lanes 1-4 may proceed meanwhile. DEFAULTS service is never counted as reusable persistence. | Require #15's unchanged criterion before full #70 closure. Contract work and lanes 1-4 may proceed meanwhile. Demonstrate bounded error, busy release, and a later successful operation; reject late-response reassignment. Never equate DEFAULTS service with reusable persistence. |
 | DR1b: #20 reconciliation. **RULED** | Reconcile the existing issue against landed DEVICE/UNFRAMED semantics. Alternatively, implement its original manager-only err/done split, which misclassifies erased headers. | Keep the landed cause interface. The processor reviewer reconciles #20 at the selected pin, and #20 stays open until its own review. | Retain the landed cause interface. Have the processor reviewer reconcile #20 and rerun its acceptance at the selected pin. Prove zero-byte DEVICE failure, clean blank defaults, and existing A2/F4/G2 behavior. Keep #20 open until its own review and containment. |
-| DR2a: debounce and loss. **RULED** | A first-change window bounds coalescing under continued traffic. Restarting a quiet-period timer coalesces longer bursts but can postpone saving indefinitely. Per-command writes increase wear. | 500 ms producer and 1,000 ms firmware first-dirty windows. Each lane that implements a writer publishes a measured acceptance-to-durable time under normal load. No unconditional durability promise. | Use 500 ms producer and 1,000 ms firmware first-dirty windows. Drain one eligible burst per producer window. Measure command sweeps, final-value convergence and erases. Cuts before verified promotion may lose unsaved changes; the last verified snapshot survives. Each lane implementing a writer publishes measured normal-load acceptance-to-durable time, separately from failure/backpressure. No unconditional 1.5-second durability promise. |
+| DR2a: debounce and loss. **RULED** | A first-change window bounds coalescing under continued traffic. Restarting a quiet-period timer coalesces longer bursts but can postpone saving indefinitely. Per-command writes increase wear. | 500 ms producer and 1,000 ms firmware first-dirty windows. Each lane that implements a writer publishes a measured acceptance-to-durable time under normal load. No unconditional durability promise. | Use 500 ms producer and 1,000 ms firmware first-dirty windows. Drain one eligible burst per producer window. Measure command sweeps, final-value convergence and erases. Cuts before verified promotion may lose unsaved changes; the last verified snapshot survives. Each lane implementing a writer publishes measured normal-load acceptance-to-durable time, separately from failure/backpressure. No unconditional 1.5-second durability promise. Amended for the split image's firmware store, the binding class alone (#1009, [scope ruling 3](https://github.com/kebag-logic/milan-fpga/issues/1009#issuecomment-7176978406)): a change of a binding record (BIND_RX, UNBIND_RX, STARTED and STOPPED; Milan v1.2 5.3.8.3, 5.5.3.5.3) has a 100 ms first-dirty window, every other class keeps 1,000 ms; a window starts at its class's first change and is not restarted, and a save takes everything dirty. Each save stays a whole commit, one 64 KiB erase per binding change. On an idle store a binding change is durable within 800 ms of its response. One that arrives during another save is a stated bound, not that gate: the rest of that save plus one save, at most 950 ms at 8x8/1if and 450 ms at 1x1/1if in simulation and 1,000 ms at 8x8 on the board. Save before the response (#1012) stays open. |
 | DR2b: identical writes. **RULED** | Conservative live-write/phase-5 triggers can rewrite identical values. Change-qualified triggers suppress wear but need exact comparisons, including validity and full name/map content. | Suppress only proven unchanged persisted projections. Every real accepted write persists, and a mutant that loses a real change is killed. | Suppress only proven unchanged persisted projections. A default-valued scalar becoming valid still changes that projection. Preserve every actual accepted write, including writes before a later command abort. Prove repeated identical names/maps/scalars cause no new flash erase after convergence; mutate the comparison to lose a real change. |
 | DR2c: retries and alarms. **RULED** | Bounded immediate retries minimize recovery delay but repeat pressure. Backoff lowers pressure but lengthens the loss window. Automatic forgiveness risks clearing evidence of an abandoned change. | At most 3 write attempts per record, 500 ms apart, and at most 3 firmware transaction attempts per work set, 1,000 ms apart. The alarm stays until reset; a failed slot is never ACKed. | Use at most three write attempts per record, relatching each time, separated by 500 ms. Specify attempts versus retries explicitly. Use at most three firmware transaction attempts per unchanged captured work set, separated by 1,000 ms. After exhaustion, keep the alarm until reset. Never ACK a failed slot or forgive producer loss on heartbeat. These limits do not solve an operation that never ends; DR1a governs that case. Measure error bursts and erase amplification. |
 | DR3a: boot/recovery budgets. **RULED** | Reuse a 20 ms per-wait prototype value without measurement, or derive clocks from worst supported product latency and impose a separate aggregate budget. Only the latter measures whole-boot service. | 20 ms per wait as the initial candidate and a 1,000 ms aggregate from `PP_CTRL[1]` to a terminal state. Lane 1 measures; **the manager ratifies or revises both numbers before lane 2 implements**. | Use 20 ms as the initial per-wait candidate, then prove it exceeds the image walk and largest record transaction. Record `ceil(core_hz * timeout_ms / 1000)` and clock ratios. Use an initial 1,000 ms aggregate budget from accepted `PP_CTRL[1]` to COMPLETE, DEFAULTS or CLOSED, including rollback. Lane 1 measures; the manager ratifies or revises both numbers before lane 2 implements. Firmware's wait never overrides fabric enable. Release deadlines remain REQUIREMENTS section 8, including the provisional 30-second restoration ceiling. |
@@ -2852,7 +2866,7 @@ The 8x8 post-place obligation remains open and blocked, not waived.
 Lane 5 still owes the combined saved-set fault campaign.
 
 **Implementation (#637).** The parent writes and restores records `0x60`
-and `0x70` (`hdl/milan/milan_datapath.sv`, the `amr_*` blocks).
+and `0x70` (`hdl/milan/map/KL_map_records.sv`, instance `u_map_records`).
 
 - **Writer.** One dirty bit per dynamic port and direction is set by
   `amap_edit_live_wr_p`. A first-dirty window of 500 ms arms one burst.
@@ -2921,8 +2935,12 @@ runs on the 1x1 shape, with a planted power cycle that keeps the window
 memory across a reset. The maprec8 and maprec4 legs run across the 8x8
 shape's eight dynamic output ports and the 4x4 shape's four dynamic input
 ports: transfers in both port orders, a cyclic swap, keys two records
-claim, a refused put-back, and the first and last input ports. Their
-planted controls run in `make dynmap-mutants`. The board cold cycle, the
+claim, a refused put-back, and the first and last input ports. The drain
+leg runs a write the map writer abandons before its last byte, ended by
+the backend's starved-write bound once the memory has answered, and held
+while it never answers, and the processor port's own abandoned write,
+ended the same way (#1154). Their planted controls run in
+`make dynmap-mutants`. The board cold cycle, the
 measured DDR hold, the 8x8 hold against the gather watchdog and the 8x8
 post-place obligation above remain open.
 

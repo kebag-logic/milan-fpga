@@ -258,9 +258,8 @@ Gates (gaps item 4, generator round):
       tracked config's AVB_INTERFACE `port_number` is the `OUR_PORTNUM_C`
       this gate parses out of the gPTP engine generator - the number the
       plane puts in every sourcePortIdentity - and the IDENTIFY CONTROL's
-      `reset_time` is 0, because nothing in the entity returns that control
-      to its default and 1722.1-2021 7.2.22 is what a controller reads to
-      decide whether to wait for it.  A port number planted in the overlay
+      `reset_time` is 0 in every shipping image, so its value persists until changed
+      or the entity resets (1722.1-2021 7.2.22).  A port number planted in the overlay
       and the pre-#463 generator restored for one build are both refused by
       the comparison the tracked configs pass.
   38. NO MODEL OUTGROWS THE SAVED-STATE NAME BLOCK (gate 38, issue #652):
@@ -302,6 +301,7 @@ import collections
 import contextlib
 import copy
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -331,6 +331,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "avdecc"))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(SOC_DIR))
+sys.path.append(str(ROOT / "syn/ooc"))
 
 import yaml  # noqa: E402
 
@@ -348,6 +349,7 @@ import nvm_shape  # noqa: E402
 #: (gate 10).  Imported rather than re-implemented: a second answer to that
 #: question is how gate 10 came to assume a config in the first place.
 import check_entity_shape as ces  # noqa: E402
+import dp_srcs  # noqa: E402
 
 CONFIGS = {
     "arty_current": ROOT / "configs/endstation_arty_current.yaml",
@@ -356,6 +358,12 @@ CONFIGS = {
     "ax7101_8x8": ROOT / "configs/endstation_ax7101_8x8.yaml",
     "ax7101_1x1_tdm8": ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml",
 }
+#: The clockAccuracy each board's configs state (#843, 802.1AS-2011
+#: 8.6.2.3), keyed by the board prefix of the CONFIGS name. The AX7101's
+#: oscillator is characterised to IEEE 1588-2008 Table 6's "within 250 ns"
+#: (the maintainer's 2026-11-05 decision); the Arty's is not, so 8.6.2.3 b)
+#: makes it 0xFE.
+GPTP_CLOCK_ACCURACY_BY_BOARD = {"ax7101": 0x22, "arty": 0xFE}
 OUT = HERE / "out"
 #: gate 24d's pin of the cluster namer: every object_name the builder produces
 #: for a loopback-bearing config and for the channel_names config, per
@@ -660,14 +668,10 @@ def check_port_layout(ovl: dict[str, Any], n_listeners: int,
     for p in P_in + P_out:
         assert p["base_cluster"] == base, \
             f"port cluster blocks not contiguous: {p} (expect base {base})"
-        # #259: a port whose backing pool was retired owns ZERO clusters
-        # (the 8x8 inputs after the external audio surface left). Such a port
-        # must be fully empty-handed: dynamic map mode, no pool, so no
-        # cluster, map or template can dangle off it.
-        if p["clusters"] == 0:
-            assert p["pool"] == [] and p.get("map_mode") == "dynamic", p
-        else:
-            assert p["clusters"] >= 1
+        # #584: Milan v1.2 5.3.3.8 - every Stream Port Input and Output owns
+        # at least one AUDIO_CLUSTER. The 8x8 inputs owned zero until then.
+        assert p["clusters"] >= 1, \
+            f"a STREAM_PORT owns no AUDIO_CLUSTER (Milan 5.3.3.8): {p}"
         base += p["clusters"]
     assert dc["AUDIO_CLUSTER"] == base
     dyn = [p for p in P_in + P_out if p.get("map_mode") == "dynamic"]
@@ -12939,8 +12943,7 @@ def test_baremetal_profile_contract() -> None:
         "commented A_ID address decoy")
     identity_default_comment_decoy = replace_once(
         csr_source,
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "      // A_ID[10:0]: csr_default = 32'h4D49_4C4E; "
         "inactive decoy\n"
         "      A_ID[0 +: 11]:      csr_default = 32'hDEAD_BEEF;",
@@ -12971,8 +12974,7 @@ def test_baremetal_profile_contract() -> None:
         csr_source,
         "    csr_default = 32'h0;\n"
         "    unique case (a)\n"
-        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;      "
-        "// \"MILN\"",
+        "      A_ID[10:0]:         csr_default = 32'h4D49_4C4E;",
         "    csr_default = 32'h0;\n"
         "    if (1'b0)\n"
         "      case (a)\n"
@@ -17963,6 +17965,10 @@ def test_baremetal_profile_contract() -> None:
         ("station MAC", lambda c: c["platform"].__setitem__(
             "mac_address", "02:00:00:00:00:03")),
         ("priority1", lambda c: c["gptp"].__setitem__("priority1", 247)),
+        #: #843: clockAccuracy is per config now (--clock-accuracy), so the
+        #: AX7101's 0x22 restated as 0xFE must reach the image too.
+        ("clockAccuracy", lambda c: c["gptp"].__setitem__(
+            "clock_accuracy", 0xFE)),
     )
     with tempfile.TemporaryDirectory() as td:
         for label, mutate in ucode_mutations:
@@ -17977,15 +17983,17 @@ def test_baremetal_profile_contract() -> None:
     # The former 80 MHz ROM variant violates the bare-metal build contract.
     # test_baremetal_clock_contract now requires its named refusal.
     # test_gptp_rom_clock separately proves the configured clock reaches ROM bytes.
-    print("  [gate 1b] gPTP ROM changes with station MAC and priority1; "
-          "the bare-metal fabric clock is fixed by the build contract")
+    print("  [gate 1b] gPTP ROM changes with station MAC, priority1 and "
+          "clockAccuracy; the bare-metal fabric clock is fixed by the build "
+          "contract")
 
-    #! [R-parallel] on #228: the engine consumes NOTHING else from gptp:,
-    #! so every other field must REFUSE a divergent config value instead of
+    #! [R-parallel] on #228: the engine consumes NOTHING else from gptp:
+    #! (priority1 and, since #843, clock_accuracy are consumed), so every
+    #! other field must REFUSE a divergent config value instead of
     #! shipping an AEM dataset the wire Announce contradicts (gate 26b owns
     #! the byte-exact descriptor half).
     pins = eb.gptp_engine_pins()
-    pinned = ("priority2", "clock_class", "clock_accuracy",
+    pinned = ("priority2", "clock_class",
               "offset_scaled_log_variance", "log_sync_interval",
               "log_announce_interval", "log_pdelay_interval")
     for field in pinned:
@@ -18221,14 +18229,20 @@ def test_reboot_egress_statement() -> None:
     tb/verilator/reboot_ctrl's and tb/verilator/pp_shadow section [RB]'s."""
     bad = _reboot_egress_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1f:\n  " + "\n  ".join(bad)
-    cfg = eb.load_config(str(ROOT / "configs" / "endstation_ax7101_1x1_tdm8.yaml"))
-    stated = eb.reboot_mac_statement(cfg)
+    config = str(ROOT / "configs" / "endstation_ax7101_1x1_tdm8.yaml")
+    stated = eb.reboot_mac_statement(eb.load_config(config))
     #: 564 beats of buffering at 8 octets, 61 frames at 84 octets of
     #: framing, one envelope frame on the line (docs/design/REBOOT_RESET.md)
-    assert stated == {"REBOOT_MAC_TX_OCTETS_P": 564 * 8 + 61 * 84 + 2020,
-                      "REBOOT_MAC_MIN_MBPS_P": 1000}, f"gate 1f: {stated}"
+    octets = 564 * 8 + 61 * 84 + 2020
+    assert stated == {"REBOOT_MAC_TX_OCTETS_P": octets, "REBOOT_MAC_MIN_MBPS_P": 1000}, f"gate 1f: {stated}"
+    #: #1032, deferred (#1058): the GMII/MII live switch also runs at 100 Mb/s, its slowest rate, and
+    #: states the plane's switch with it, in a build with the builder's explicit flag alone
+    live = eb.reboot_mac_statement(eb.load_config(config, mii_live_switch=True))
+    assert live == {"REBOOT_MAC_TX_OCTETS_P": octets, "REBOOT_MAC_MIN_MBPS_P": 100,
+                    "GPTP_MII_SWITCH_P": 1}, f"gate 1f (live switch): {live}"
     print("  [gate 1f] MilanMAC states its transmit side from the depths its "
-          "FIFOs are built with (11,656 octets at 1,000 Mb/s on the AX7101), "
+          "FIFOs are built with (11,656 octets at 1000 Mb/s on the AX7101, at "
+          "100 Mb/s under the deferred live switch), "
           "and flips its reset-less frame-end toggle in eth_tx on phy.sink's "
           "last octet; the no-MAC stub ties the toggle off")
 
@@ -18262,6 +18276,609 @@ def test_reboot_egress_statement_gate_bites() -> None:
           f"{len(REBOOT_EGRESS_MUTATIONS)} cuts rejected, each naming its fact")
 
 
+def _mac_gate_crossing_findings(soc: str) -> list[str]:
+    """Gate 1g's findings over one spelling of sw/litex/milan_soc.py."""
+    bad = []
+    tree = ast.parse(soc)
+    mac = next((n for n in ast.walk(tree)
+                if isinstance(n, ast.ClassDef) and n.name == "MilanMAC"), None)
+    if mac is None:
+        return ["MilanMAC is not defined"]
+    resets = [ast.unparse(n.value) for n in ast.walk(mac) if isinstance(n, ast.Assign)
+              and [ast.unparse(t) for t in n.targets] == ["tx_xing_rst"]]
+    if resets != ["ResetSignal('macsys' if milan_cd == 'sys' else 'macdp')"]:
+        bad.append(f"tx_xing_rst is not the reset of the domain that takes the datapath's beats: {resets}")
+    boundary = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+                and ast.unparse(n.func) == "_mac_tx_boundary"]
+    if boundary != ["_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)"]:
+        bad.append(f"the gmii_mii boundary does not flush on tx_xing_rst: {boundary}")
+    ports = [n for n in ast.walk(mac) if isinstance(n, ast.Call) and ast.unparse(n.func) == "dict"
+             and any(k.arg == "o_o_reboot_phy_hold" for k in n.keywords)]
+    wired = [ast.unparse(k.value) for c in ports for k in c.keywords if k.arg == "i_i_mac_tx_xing_rst"]
+    if wired != ["tx_xing_rst"]:
+        bad.append(f"the datapath's i_i_mac_tx_xing_rst is not tx_xing_rst: {wired}")
+    if not re.search(r"i_i_mac_tx_xing_rst\s*=\s*0\s*,", soc):
+        bad.append("the no-MAC stub does not tie i_i_mac_tx_xing_rst to zero")
+    for domain, origin in (("self.cd_macsys", "ResetSignal('sys')"), ("self.cd_macdp", "ResetSignal(milan_cd)")):
+        syncs = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+                 and ast.unparse(n.func) == "AsyncResetSynchronizer" and ast.unparse(n.args[0]) == domain]
+        if syncs != [f"AsyncResetSynchronizer({domain}, {origin} | self.reinit | self.mode_reinit)"]:
+            bad.append(f"{domain[8:]} does not reset with the guard's reinit, released on its own clock: {syncs}")
+    return bad
+
+
+def test_mac_gate_crossing_reset() -> None:
+    """Gate 1g: the datapath's lower-frame gate is told of the reset of the
+    crossing that takes its beats (issue #1137).
+
+    WHY. That crossing's write side resets with the link guard's reinit and
+    releases two clocks after it falls, through its own synchroniser, and it
+    destroys every beat it takes until then. KL_mac_tx_gate counts no frame
+    taken on those clocks and opens only after them, from
+    i_mac_tx_xing_rst. This gate holds the port to the reset of the domain
+    the datapath's beats enter, macsys when the datapath runs on sys and
+    macdp otherwise, the gmii_mii boundary to the same reset, both domains
+    to the guard's reinit, and the no-MAC stub to a zero. The behaviour is
+    the gatereinit leg's (tb/verilator/milan_dp)."""
+    bad = _mac_gate_crossing_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1g:\n  " + "\n  ".join(bad)
+    print("  [gate 1g] the lower-frame gate reads the reset of the crossing that takes the datapath's beats, on "
+          "both clock paths and the gmii_mii boundary; the no-MAC stub ties it off")
+
+
+#: Each cut moves one fact gate 1g holds; the gate must name it.
+MAC_GATE_CROSSING_MUTATIONS = (
+    ('tx_xing_rst = ResetSignal("macsys" if milan_cd == "sys" else "macdp")',
+     'tx_xing_rst = ResetSignal(milan_cd)', "tx_xing_rst is not"),
+    ("_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)",
+     '_mac_tx_boundary(self, L, tx_dp.dp, milan_cd, ResetSignal("macdp"))', "boundary"),
+    ("            i_i_mac_tx_xing_rst = tx_xing_rst,\n", "", "i_i_mac_tx_xing_rst is not"),
+    ("i_i_mac_tx_xing_rst = 0,", "", "no-MAC stub"),
+    ("self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)",
+     "self.cd_macdp, ResetSignal(milan_cd) | self.mode_reinit)", "macdp does not reset"),
+)
+
+
+def test_mac_gate_crossing_reset_gate_bites() -> None:
+    """Gate 1g negative controls: every cut turns it red and names its fact."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new, words in MAC_GATE_CROSSING_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1g mutation: anchor {old!r} moved"
+        bad = _mac_gate_crossing_findings(soc.replace(old, new))
+        assert any(words in line for line in bad), \
+            f"gate 1g accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+    print(f"  [gate 1g mutation] {len(MAC_GATE_CROSSING_MUTATIONS)}/"
+          f"{len(MAC_GATE_CROSSING_MUTATIONS)} cuts rejected, each naming its fact")
+
+
+#: Gate 1h (#1032, THE 100 Mb/s PAIR): the wiring milan_soc.py must carry, each fragment once: the argv hands the
+#: SoC both values, the SoC hands them to the MAC, and the MAC states them to milan_datapath with the switch.
+MII_PAIR_WIRING = (
+    "                   gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,\n",
+    "                   gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,\n",
+    "                                          mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns),\n",
+    "            **_mii_latency_params(phy_model, mii_latency_ns),\n",
+    '    return {name: value for name, value in (("p_GPTP_INGRESS_LAT_MII_NS_P", ingress),\n'
+    '                                            ("p_GPTP_EGRESS_LAT_MII_NS_P", egress)) if value}\n',
+)
+#: Each cut moves one of those facts; gate 1h must name it.
+MII_PAIR_MUTATIONS = (
+    ("            **_mii_latency_params(phy_model, mii_latency_ns),\n", ""),
+    ("mii_latency_ns=(gptp_ingress_lat_mii_ns, gptp_egress_lat_mii_ns)",
+     "mii_latency_ns=(gptp_egress_lat_mii_ns, gptp_ingress_lat_mii_ns)"),
+    ("gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,", "gptp_ingress_lat_mii_ns=0,"),
+    ('("p_GPTP_EGRESS_LAT_MII_NS_P", egress)', '("p_GPTP_EGRESS_LAT_NS_P", egress)'),
+)
+
+
+def _mii_pair_findings(soc: str) -> list[str]:
+    """Gate 1h's findings over one spelling of sw/litex/milan_soc.py."""
+    return [f"milan_soc.py does not carry {fragment.strip()!r} once" for fragment in MII_PAIR_WIRING
+            if soc.count(fragment) != 1]
+
+
+def _load_edited(name: str, edit, mii_live_switch: bool = False) -> str | None:
+    """`edit` applied to a copy of configs/<name>.yaml, loaded: the refusal's words, or None when it loads."""
+    doc = yaml.safe_load((ROOT / "configs" / f"{name}.yaml").read_text())
+    edit(doc)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / f"{name}.yaml"
+        path.write_text(yaml.safe_dump(doc))
+        try:
+            eb.load_config(str(path), mii_live_switch=mii_live_switch)
+        except eb.ConfigError as exc:
+            return str(exc)
+    return None
+
+
+def test_mii_latency_pair() -> None:
+    """Gate 1h: THE 100 Mb/s PAIR (#1032). Under the deferred live switch (#1058) the AX7101's MAC runs
+    MII at 100 Mb/s, where the gPTP plane corrects every timestamp by the pair its config states
+    (gptp.ingress_latency_100m_ns, gptp.egress_latency_100m_ns).
+
+    WHY. A pair the build drops is a zero, and a zero applied at 100 Mb/s looks like a measured one: GPTP_LAT
+    reads it back as the board's, and every 100 Mb/s timestamp is wrong by the whole pair. So the builder
+    refuses a switching build that omits either key, and a board that cannot switch but states one; each
+    AX7101 config's pair reaches the SoC's argv and the datapath statement of a --experimental-mii-live-switch
+    build, and no shipping build's; and milan_soc.py hands it, with the switch, to milan_datapath. That the
+    plane applies it is the milan_dp speedswitch leg's to show."""
+    bad = _mii_pair_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1h:\n  " + "\n  ".join(bad)
+    pairs = {}
+    for name in ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8"):
+        shipping = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"))
+        bound = {k: v for k, v in eb.datapath_params(shipping).items() if "_MII_" in k}
+        assert not bound, f"gate 1h: {name}'s shipping build binds {bound}"
+        assert not [a for a in eb.emit_soc_argv(shipping) if "-mii-" in a], f"gate 1h: {name}'s shipping argv"
+        cfg = eb.load_config(str(ROOT / "configs" / f"{name}.yaml"), mii_live_switch=True)
+        pair = {"GPTP_INGRESS_LAT_MII_NS_P": cfg["gptp"]["ingress_latency_100m_ns"],
+                "GPTP_EGRESS_LAT_MII_NS_P": cfg["gptp"]["egress_latency_100m_ns"]}
+        pairs[name] = tuple(pair.values())
+        assert all(pair.values()), f"gate 1h: {name} states a zero 100 Mb/s pair {pair}"
+        stated = eb.datapath_params(cfg)
+        assert all(stated.get(k) == v for k, v in pair.items()), f"gate 1h: {name} datapath statement {stated}"
+        argv = eb.emit_soc_argv(cfg)
+        for flag, value in (("--gptp-ingress-lat-mii-ns", pair["GPTP_INGRESS_LAT_MII_NS_P"]),
+                            ("--gptp-egress-lat-mii-ns", pair["GPTP_EGRESS_LAT_MII_NS_P"])):
+            assert flag in argv and argv[argv.index(flag) + 1] == str(value), f"gate 1h: {name} argv {argv}"
+    for key in eb.GPTP_LATENCY_100M_KEYS:
+        words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k), True)
+        assert words is not None and key in words, f"gate 1h: a live-switch build without {key} loaded: {words}"
+        words = _load_edited("endstation_ax7101_1x1_tdm8", lambda doc, k=key: doc["gptp"].pop(k))
+        assert words is None, f"gate 1h: a shipping AX7101 build without {key}, which it never binds, refused: {words}"
+    words = _load_edited("endstation_arty_4x4", lambda doc: doc["gptp"].update(
+        {k: 100 for k in eb.GPTP_LATENCY_100M_KEYS}))
+    assert words is not None and "does not switch" in words, f"gate 1h: an Arty config with a pair loaded: {words}"
+    print("  [gate 1h] each AX7101 config states its 100 Mb/s pair (" + ", ".join(
+        f"{name} {pairs[name][0]} / {pairs[name][1]} ns" for name in pairs) + "), the live-switch build's argv and "
+          "datapath statement carry it and no shipping build's, milan_soc.py hands it to milan_datapath with the "
+          "switch; a live-switch build missing a key and an Arty's pair are refused")
+
+
+def test_mii_latency_pair_gate_bites() -> None:
+    """Gate 1h negative controls: every cut of the SoC's wiring turns it red."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new in MII_PAIR_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1h mutation: anchor {old!r} moved"
+        assert _mii_pair_findings(soc.replace(old, new)), f"gate 1h accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1h mutation] {len(MII_PAIR_MUTATIONS)}/{len(MII_PAIR_MUTATIONS)} cuts rejected")
+
+
+#: Gate 1i (#1032, THE MODE's wiring in MilanMAC): each fact in MilanMAC's source, as ast.unparse spells it. The
+#: mode in force drives the PHY's GMII/MII stage and transmit clock select, the datapath's link is the mode's
+#: gated one, and the observer takes the mode through its MultiReg. The mode change's reset window, the whole
+#: argument for the transmit clock select's unguarded switch (docs/design/GMII_MII_MODE.md): MilanMACMode's two
+#: outputs drive MilanMAC's `mode_rst` and `mode_reinit`, `mode_rst` reaches the PHY stage and both of the MAC's
+#: Ethernet domains, and `mode_reinit` both of its sys-side domains.
+MODE_WIRING = (
+    ("the mode request crosses into the guard domain", "call",
+     "MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)"),
+    ("the guard grant returns to the controller", "call", "MultiReg(mode_grant, self.mode.grant)"),
+    ("the PHY stage's mode", "eq", "self.mii_mode.eq(self.mode.mii)"),
+    ("the plane's applied mode", "keyword", "i_i_mac_mii=self.mii_mode"),
+    ("the datapath's link", "assign", "link_up_src = self.mode.link_up_o"),
+    ("the mode change's reset at the PHY stage", "ext_reset", "self.eth_rst | self.mode_rst"),
+    ("the observer's mode", "call", "MultiReg(self.mii_mode, obs_mii, odomain='maceth_tx')"),
+    ("the mode change's reset, driven", "eq", "self.mode_rst.eq(self.mode.mode_rst)"),
+    ("the mode change's sys-side hold, driven", "eq", "self.mode_reinit.eq(self.mode.mode_reinit)"),
+    ("the mode change's reset at the MAC's transmit side", "areset",
+     "AsyncResetSynchronizer(self.cd_maceth_tx, ResetSignal('eth_tx') | self.eth_rst | self.mode_rst)"),
+    ("the mode change's reset at the MAC's receive side", "areset",
+     "AsyncResetSynchronizer(self.cd_maceth_rx, ResetSignal('eth_rx') | self.eth_rst | self.mode_rst)"),
+    ("the mode change's sys-side hold at the MAC's sys side", "areset",
+     "AsyncResetSynchronizer(self.cd_macsys, ResetSignal('sys') | self.reinit | self.mode_reinit)"),
+    ("the mode change's sys-side hold at the MAC's datapath side", "areset",
+     "AsyncResetSynchronizer(self.cd_macdp, ResetSignal(milan_cd) | self.reinit | self.mode_reinit)"),
+)
+#: Defects of that wiring, each a cut the gate must name: one a statement removed or changed, one a
+#: synchroniser bound to the other Ethernet domain.
+MODE_WIRING_MUTATIONS = (
+    ("i_i_mac_mii = self.mii_mode", "i_i_mac_mii = 0", "the plane's applied mode"),
+    ("MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)",
+     "MultiReg(self.mode.guard_request, mode_request)", "the mode request crosses into the guard domain"),
+    ("MultiReg(mode_grant, self.mode.grant)", "MultiReg(self.eth_rst, self.mode.grant)",
+     "the guard grant returns to the controller"),
+    ("                self.mii_mode.eq(self.mode.mii),\n", "", "the PHY stage's mode"),
+    ("            link_up_src = self.mode.link_up_o\n", "", "the datapath's link"),
+    ("ext_reset=self.eth_rst | self.mode_rst)", "ext_reset=self.eth_rst)",
+     "the mode change's reset at the PHY stage"),
+    ("            self.specials += MultiReg(self.mii_mode, obs_mii, odomain=\"maceth_tx\")\n", "            pass\n",
+     "the observer's mode"),
+    ("                self.mode_rst.eq(self.mode.mode_rst),\n", "", "the mode change's reset, driven"),
+    ("                self.mode_reinit.eq(self.mode.mode_reinit),\n", "", "the mode change's sys-side hold, driven"),
+    ('ResetSignal("eth_tx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_tx") | self.eth_rst)',
+     "the mode change's reset at the MAC's transmit side"),
+    ("AsyncResetSynchronizer(self.cd_maceth_tx,", "AsyncResetSynchronizer(self.cd_maceth_rx,",
+     "the mode change's reset at the MAC's transmit side"),
+    ('ResetSignal("eth_rx") | self.eth_rst | self.mode_rst)', 'ResetSignal("eth_rx") | self.eth_rst)',
+     "the mode change's reset at the MAC's receive side"),
+    ('ResetSignal("sys") | self.reinit | self.mode_reinit)', 'ResetSignal("sys") | self.reinit)',
+     "the mode change's sys-side hold at the MAC's sys side"),
+    ("ResetSignal(milan_cd) | self.reinit | self.mode_reinit)", "ResetSignal(milan_cd) | self.reinit)",
+     "the mode change's sys-side hold at the MAC's datapath side"),
+)
+
+
+def _mode_wiring_findings(soc: str) -> list[str]:
+    """Gate 1i's findings over one spelling of sw/litex/milan_soc.py: each fact MODE_WIRING holds, missing."""
+    mac = next((n for n in ast.walk(ast.parse(soc)) if isinstance(n, ast.ClassDef) and n.name == "MilanMAC"), None)
+    if mac is None:
+        return ["MilanMAC is not defined"]
+    calls = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)]
+    assigns = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Assign)]
+    resets = [ast.unparse(k.value) for n in ast.walk(mac) if isinstance(n, ast.Call)
+              for k in n.keywords if k.arg == "ext_reset"]
+    # a synchroniser whole, its domain with its reset: the reset bound to the other domain is a defect too
+    aresets = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.Call)
+               and ast.unparse(n.func) == "AsyncResetSynchronizer"]
+    keywords = [ast.unparse(n) for n in ast.walk(mac) if isinstance(n, ast.keyword)]
+    found = {"keyword": keywords, "eq": calls, "call": calls, "assign": assigns, "ext_reset": resets, "areset": aresets}
+    return [f"MilanMAC does not wire {what} ({spelling})" for what, kind, spelling in MODE_WIRING
+            if spelling not in found[kind]]
+
+
+def test_mode_wiring() -> None:
+    """Gate 1i: THE MODE's wiring in MilanMAC (#1032), structurally.
+
+    WHY. MilanMACMode switches the GMII/MII mode inside a reset window and gates the link it shows the datapath
+    on the mode in force; test_milan_gmii_mii.py simulates it, and the stages, alone. Their use in MilanMAC is
+    ten statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
+    instance), so this gate holds each statement by its parsed form: a mode never driven to the PHY stage, a
+    datapath link not gated by the mode, an observer that never takes the mode, or a mode change whose reset
+    window is never driven or misses the PHY stage or one of the MAC's four domains would each leave every
+    simulation green, and the bench in the wrong mode or switching its transmit clock under live state."""
+    bad = _mode_wiring_findings((ROOT / "sw/litex/milan_soc.py").read_text())
+    assert not bad, "gate 1i:\n  " + "\n  ".join(bad)
+    print(f"  [gate 1i] MilanMAC wires THE MODE: {', '.join(what for what, _kind, _sp in MODE_WIRING)}")
+
+
+def test_mode_wiring_gate_bites() -> None:
+    """Gate 1i negative controls: each removed connection must fail its own check."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new, words in MODE_WIRING_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1i mutation: anchor {old!r} moved"
+        bad = _mode_wiring_findings(soc.replace(old, new))
+        named = any(line.startswith(f"MilanMAC does not wire {words} (") for line in bad)
+        assert named, f"gate 1i accepted a milan_soc.py with {old!r} as {new!r}: {bad}"
+    print(f"  [gate 1i mutation] {len(MODE_WIRING_MUTATIONS)}/{len(MODE_WIRING_MUTATIONS)} cuts rejected, each "
+          "naming its fact")
+
+
+#: Gate 1j (#1032, DEFERRED to #1058): THE GMII/MII LIVE SWITCH IS OFF in every shipping and lab image.
+#: Each fragment once in milan_soc.py: the board map every product build reads, MilanSoC's default, its selection
+#: through _board_phy_model, and the flag that alone selects the switch, off unless given and passed through.
+LIVE_SWITCH_OFF = (
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}\n', "the shipping board map"),
+    ("                 experimental_mii_live_switch=False,\n", "MilanSoC's default"),
+    ("                phy_model = _board_phy_model(board, experimental_mii_live_switch)\n", "MilanSoC's selection"),
+    ('    gptp_group2.add_argument("--experimental-mii-live-switch", action="store_true",\n', "the SoC's flag"),
+    ("                   experimental_mii_live_switch=args.experimental_mii_live_switch,\n", "the flag, passed"),
+)
+#: Each cut arms the switch in a default build or loses the flag; gate 1j must refuse it.
+LIVE_SWITCH_MUTATIONS = (
+    ('_BOARD_PHY_MODEL = {"ax7101": "gmii", "arty": "mii"}',
+     '_BOARD_PHY_MODEL = {"ax7101": "gmii_mii", "arty": "mii"}'),
+    ("                 experimental_mii_live_switch=False,\n", "                 experimental_mii_live_switch=True,\n"),
+    ("phy_model = _board_phy_model(board, experimental_mii_live_switch)", "phy_model = _board_phy_model(board, True)"),
+    ('"--experimental-mii-live-switch", action="store_true",',
+     '"--experimental-mii-live-switch", action="store_false",'),
+)
+#: The RTL defaults: a datapath, plane or observer elaborated without the switch's parameter does not switch.
+LIVE_SWITCH_RTL_DEFAULTS = (
+    ("hdl/milan/milan_datapath.sv", r"parameter bit\s+GPTP_MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv", r"parameter bit\s+MII_SWITCH_P\s*=\s*1'b0\s*,"),
+    ("hdl/ieee17221/adp/adp_tx_arbiter.sv", r"parameter bit DRAIN_ABORT_P = 0,"),
+)
+
+
+def _live_switch_findings(soc: str) -> list[str]:
+    """Gate 1j's findings over one spelling of sw/litex/milan_soc.py."""
+    bad = [f"milan_soc.py does not carry {what} ({fragment.strip()!r}) once" for fragment, what in LIVE_SWITCH_OFF
+           if soc.count(fragment) != 1]
+    found = eb._soc_mac_definitions(soc)
+    bad += [f"the {board}'s shipping PHY model {model} switches to MII"
+            for board, model in found["_BOARD_PHY_MODEL"].items()
+            if found["_PHY_MODEL_LAUNCH"][model].get("GPTP_MII_SWITCH_P")]
+    return bad
+
+
+def test_mii_live_switch_off_by_default() -> None:
+    """Gate 1j: the deferred GMII/MII live switch (#1032, #1058) is in no shipping or lab image.
+
+    WHY. The AX7101's 1000 <-> 100 Mb/s switch did not converge in review: a torn gPTP frame can consume the next
+    one, and the link hold and the datapath's transmit wiring are untested. It stays in the tree, simulated, behind
+    one flag. Reaching 100 Mb/s at link-up is the same granted clock switch, so it is behind the same flag. This gate
+    holds the default off: every board's shipping PHY model does not switch, MilanSoC and the SoC's flag default to
+    it, the RTL parameters default to it, no tracked config can arm it (no key reads it), and no tracked config's
+    statement, datapath parameters, argv or sweep fragment carries the switch or its 100 Mb/s pair."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    bad = _live_switch_findings(soc)
+    for rel, pattern in LIVE_SWITCH_RTL_DEFAULTS:
+        if not re.search(pattern, (ROOT / rel).read_text()):
+            bad.append(f"{rel} does not default the switch off ({pattern})")
+    configs = sorted((ROOT / "configs").glob("endstation_*.yaml"))
+    for path in configs:
+        cfg = eb.load_config(str(path))
+        stated = {**eb.reboot_mac_statement(cfg), **eb.datapath_params(cfg)}
+        armed = sorted(k for k in stated if k == "GPTP_MII_SWITCH_P" or "_MII_NS_P" in k)
+        if armed or cfg["mii_live_switch"]:
+            bad.append(f"{path.name} builds the switch by default: {armed}")
+        flags = [a for a in eb.emit_soc_argv(cfg) if a == "--experimental-mii-live-switch" or "-mii-ns" in a]
+        if flags:
+            bad.append(f"{path.name}'s argv carries {flags}")
+    for text_path in [*sorted((ROOT / "configs/generated").glob("sweep_opts_*.sh")), ROOT / "sw/litex/sweep.sh"]:
+        if "--experimental-mii-live-switch" in text_path.read_text() or "-mii-ns" in text_path.read_text():
+            bad.append(f"{text_path.relative_to(ROOT)} carries the switch")
+    doc = yaml.safe_load((ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml").read_text())
+    doc["mii_live_switch"] = True
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "keyed.yaml").write_text(yaml.safe_dump(doc))
+        if eb.load_config(str(Path(tmp) / "keyed.yaml"))["mii_live_switch"]:
+            bad.append("a config key armed the switch")
+    for kwargs, words in (({"write_fragment": True}, "writes no tracked file"),
+                          ({"write_rtl": True}, "writes no tracked file")):
+        try:
+            eb.build(str(ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"), None, mii_live_switch=True, **kwargs)
+            bad.append(f"--experimental-mii-live-switch with {kwargs} was not refused")
+        except eb.ConfigError as exc:
+            if words not in str(exc):
+                bad.append(f"--experimental-mii-live-switch with {kwargs} refused for another reason: {exc}")
+    arty = _load_edited("endstation_arty_4x4", lambda doc: None, True)
+    if arty is None or "no GMII/MII live-switch PHY model" not in arty:
+        bad.append(f"--experimental-mii-live-switch on the Arty was not refused: {arty}")
+    assert not bad, "gate 1j:\n  " + "\n  ".join(bad)
+    print(f"  [gate 1j] the deferred GMII/MII live switch is off by default: every board's shipping PHY model "
+          f"does not switch, the SoC, its flag and five RTL defaults agree, {len(configs)} tracked configs state "
+          f"none of it, no config key arms it, and the flag writes no tracked file and is refused on the Arty")
+
+
+def test_mii_live_switch_off_gate_bites() -> None:
+    """Gate 1j negative controls: each cut that arms the switch by default turns it red."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    for old, new in LIVE_SWITCH_MUTATIONS:
+        assert soc.count(old) == 1, f"gate 1j mutation: anchor {old!r} moved"
+        assert _live_switch_findings(soc.replace(old, new)), f"gate 1j accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1j mutation] {len(LIVE_SWITCH_MUTATIONS)}/{len(LIVE_SWITCH_MUTATIONS)} cuts rejected")
+
+
+#: The launch shape a PHY model states (#829). GMII states nothing, so its
+#: elaboration keeps the RTL defaults, one octet per 8 ns clock; MII has to
+#: state all four, or its reconstruction is wrong by a constant.
+LAUNCH_SHAPE_MUTATIONS = (
+    ('"p_ETH_CYC_PER_OCTET_P": 2', '"p_ETH_CYC_PER_OCTET_P": 1'),
+    ('"p_TXTS_DELTA_EXP_P": 45 * 2', '"p_TXTS_DELTA_EXP_P": 45'),
+    ('"GPTP_ETH_TICK_NS_P": 40', '"GPTP_ETH_TICK_NS_P": 8'),
+    ('"GPTP_ETH_CYC_PER_OCTET_P": 2', '"GPTP_ETH_CYC_PER_OCTET_P": 1'),
+    ('_PHY_MODEL_LAUNCH = {"gmii": {},', '_PHY_MODEL_LAUNCH = {"gmii": {"X": 1},'),
+    ('_PHY_MODEL_OBSERVER = {"gmii": {},', '_PHY_MODEL_OBSERVER = {"gmii": {"X": 1},'),
+    # #1032: the AX7101's one bus at both speeds states the switch to the observer and the plane
+    ('"gmii_mii": {"p_MII_SWITCH_P": 1}', '"gmii_mii": {"p_MII_SWITCH_P": 0}'),
+    ('"gmii_mii": {"GPTP_MII_SWITCH_P": 1}', '"gmii_mii": {"GPTP_MII_SWITCH_P": 0}'),
+    ('_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii_mii"}',
+     '_BOARD_MII_LIVE_SWITCH_PHY_MODEL = {"ax7101": "gmii"}'),
+)
+
+
+def _launch_shape_findings(soc):
+    """The findings of gate 1g against one milan_soc.py text."""
+    bad = [f"{old} is not stated" for old, _new in LAUNCH_SHAPE_MUTATIONS
+           if old not in soc]
+    for wiring in ('**_PHY_MODEL_OBSERVER[phy_model],',
+                   'for name, value in _PHY_MODEL_LAUNCH[phy_model].items()'):
+        if wiring not in soc:
+            bad.append(f"{wiring} is not wired")
+    return bad
+
+
+def test_gptp_launch_shape_follows_the_phy() -> None:
+    """Gate 1g: the launch observer and the plane take the PHY's octet shape."""
+    soc = (ROOT / "sw/litex/milan_soc.py").read_text()
+    assert not _launch_shape_findings(soc), _launch_shape_findings(soc)
+    for old, new in LAUNCH_SHAPE_MUTATIONS:
+        assert old in soc, f"gate 1g: {old!r} is not in milan_soc.py"
+        bad = _launch_shape_findings(soc.replace(old, new))
+        assert bad, f"gate 1g accepted a milan_soc.py with {old!r} as {new!r}"
+    print(f"  [gate 1g mutation] {len(LAUNCH_SHAPE_MUTATIONS)}/"
+          f"{len(LAUNCH_SHAPE_MUTATIONS)} cuts rejected")
+
+
+#: What carries that shape from the datapath's parameters into the plane (#829):
+#: (datapath parameter, plane parameter, the GMII default, the MII value). Cut the
+#: octet binding and the plane expects 45 clocks against the observer's 90, and
+#: every frame is lost unmeasured. Cut the tick binding and the correction is
+#: wrong by 2976 ns.
+DATAPATH_SHAPE_WIRING = (
+    ("GPTP_ETH_TICK_NS_P", "ETH_TICK_NS_P", 8, 40),
+    ("GPTP_ETH_CYC_PER_OCTET_P", "ETH_CYC_PER_OCTET_P", 1, 2),
+)
+
+#: A macro an earlier source of the build defines, for gate 1h's controls. The
+#: gate's keeps fail if no earlier source defines it any more.
+DATAPATH_EARLIER_MACRO = "ETHERNET_PACKET_PKG_SV"
+
+
+def _datapath_as_built(rtl):
+    """(the datapath's module the build reads with this text, why it cannot).
+
+    Gate 1h catches accidental cuts of the two bindings and their defaults, read
+    as the build reads them. The answer is the front end's, on the defines,
+    include directories and whole ordered source list the build's own record
+    states, with this text in the datapath's place. So a comment, or an arm dead
+    under a macro from any earlier source, is gone before this gate reads
+    anything, and there is no model of that layer here to be wrong. No front end
+    is a refusal, not a stand-down: the jobs that run this file install it. It
+    parses and does not elaborate, so a `defparam` or a generate arm that never
+    elaborates stays outside this gate.
+    """
+    record, problems, _status = dp_srcs.ask_authority("milan_datapath")
+    assert record, f"gate 1h: the datapath's recipe: {problems}"
+    front_end = shutil.which(dp_srcs.FRONT_END)
+    assert front_end, f"gate 1h: {dp_srcs.FRONT_END} is not on PATH"
+    datapath = (ROOT / "hdl/milan/milan_datapath.sv").resolve()
+    with tempfile.TemporaryDirectory(prefix="gate1h.") as tmp:
+        planted = Path(tmp) / "milan_datapath.sv"
+        planted.write_text(rtl)
+        sources = [str(planted) if Path(src).resolve() == datapath else src
+                   for src in record["src"]]
+        assert sources.count(str(planted)) == 1, \
+            f"gate 1h: the build does not read {datapath.name} once: {record['src']}"
+        read = subprocess.run(
+            [front_end, "--pass-through",
+             *(f"-D{define}" for define in record["define"]),
+             # a source's own directory is searched first, and this copy has moved
+             "-I", str(ROOT / "hdl/milan"),
+             *(arg for incdir in record["incdir"] for arg in ("-I", incdir)),
+             *sources],
+            capture_output=True, text=True, timeout=300)
+    if read.returncode:
+        return "", f"the front end refuses it: {read.stderr[:300]}"
+    modules = re.findall(r"^\s*module\s+milan_datapath\b.*?^\s*endmodule\b",
+                         read.stdout, re.MULTILINE | re.DOTALL)
+    if len(modules) != 1:
+        return "", f"the build reads {len(modules)} milan_datapath modules, not one"
+    return modules[0], ""
+
+
+def _datapath_shape_findings(rtl):
+    """The findings of gate 1h against one milan_datapath.sv text."""
+    code, refused = _datapath_as_built(rtl)
+    if refused:
+        return [refused]
+    planes = re.findall(r"^\s*KL_gptp_shadow\b", code, re.MULTILINE)
+    if len(planes) != 1:
+        return [f"{len(planes)} planes instantiated, not one"]
+    plane = re.search(r"^\s*KL_gptp_shadow\s*#\((.*?)^\s*\)\s*u_gptp_shadow\(",
+                      code, re.MULTILINE | re.DOTALL)
+    if not plane:
+        return ["the one plane instantiated is not u_gptp_shadow"]
+    bad = []
+    for param, port, default, _mii in DATAPATH_SHAPE_WIRING:
+        declared = re.findall(rf"^\s*(\w+)\b[^=\n]*\b{param}\s*=(?!=)\s*(.*);$",
+                              code, re.MULTILINE)
+        if declared != [("parameter", str(default))]:
+            bad.append(f"{param} does not default to {default}: {declared}")
+        bound = re.findall(rf"^\s*\.{port}\((.*)\),?$", plane.group(1),
+                           re.MULTILINE)
+        if bound != [param]:
+            bad.append(f".{port} is not bound to {param}: {bound}")
+    return bad
+
+
+def _datapath_shape_cuts(rtl):
+    """Each defect gate 1h must refuse: (name, the planted text, what it names)."""
+    other_plane = ("    KL_gptp_shadow #(.TDATA_WIDTH_P(8)) u_gptp_shadow "
+                   "(.clk_i(axis_clk));\n    KL_gptp_shadow #(\n")
+    cuts = [("the plane renamed", rtl.replace(") u_gptp_shadow (", ") u_gptp_other ("),
+             "is not u_gptp_shadow"),
+            ("a second plane", rtl.replace("    KL_gptp_shadow #(\n", other_plane),
+             "planes instantiated"),
+            ("the datapath's module renamed",
+             rtl.replace("module milan_datapath ", "module milan_datapath_other "),
+             "milan_datapath modules"),
+            ("the datapath's module declared twice",
+             f"{rtl}\nmodule milan_datapath;\nendmodule\n", "milan_datapath modules")]
+    crossed = rtl
+    for param, port, default, mii in DATAPATH_SHAPE_WIRING:
+        line = re.search(rf"[ \t]*\.{port}\s*\(\s*{param}\s*\),", rtl).group()
+        binding = line.strip()
+        declared = re.search(rf"parameter\s+int\s+unsigned\s+{param}\s*=\s*"
+                             rf"{default}\s*,", rtl).group()
+        live = f"parameter int unsigned {param} = {mii},"
+        other = next(name for name, *_rest in DATAPATH_SHAPE_WIRING if name != param)
+        crossed = crossed.replace(line, f".{port} ({other}),")
+        not_bound = f".{port} is not bound"
+        not_default = f"{param} does not default"
+        cuts += [
+            (f"{port} cut", rtl.replace(line + "\n", ""), not_bound),
+            (f"{port} tied", rtl.replace(line, f".{port} ({default}),"), not_bound),
+            (f"{port} scaled", rtl.replace(line, f".{port} ({param} * 2),"), not_bound),
+            (f"{port} through a no-op", rtl.replace(line, f".{port} ({param} + 0),"),
+             not_bound),
+            (f"{port} on another parameter",
+             rtl.replace(line, f".{port} (GPTP_PHC_TICK_NS_P),"), not_bound),
+            (f"{port} bound twice", rtl.replace(line, f"{line}\n.{port} ({default}),"),
+             not_bound),
+            (f"{port} in a line comment", rtl.replace(line, f"// {binding}"), not_bound),
+            (f"{port} in a block comment", rtl.replace(line, f"/* {binding} */"),
+             not_bound),
+            (f"{port} tied, the binding left in a comment",
+             rtl.replace(line, f".{port} ({default}), // {binding}"), not_bound),
+            (f"{port} in a dead ifdef",
+             rtl.replace(line, f"`ifdef NEVER_DEFINED\n{binding}\n`endif"), not_bound),
+            (f"{port} only where the build does not define SYNTHESIS",
+             rtl.replace(line, f"`ifndef SYNTHESIS\n{binding}\n`endif"), not_bound),
+            (f"{param} default moved", rtl.replace(declared, live), not_default),
+            (f"{param} a localparam",
+             rtl.replace(declared, declared.replace("parameter", "localparam")),
+             not_default),
+            (f"{param} shadowed beside the plane", rtl.replace(
+                "    KL_gptp_shadow #(\n",
+                f"    localparam {live[:-1].removeprefix('parameter ')};\n"
+                "    KL_gptp_shadow #(\n"), not_default),
+            (f"{port} dead under a macro from an earlier source",
+             rtl.replace(line, f"`ifndef {DATAPATH_EARLIER_MACRO}\n{binding}\n`endif"),
+             not_bound),
+            (f"{param} default dead under a macro from an earlier source, a live one "
+             "in its else",
+             rtl.replace(declared, f"`ifndef {DATAPATH_EARLIER_MACRO}\n{declared}\n"
+                                   f"`else\n{live}\n`endif"), not_default),
+            (f"{param} default in a comment, a live one below",
+             rtl.replace(declared, f"// {declared}\n  {live}"), not_default),
+            (f"{param} default in a block comment, a live one below",
+             rtl.replace(declared, f"/* {declared} */\n  {live}"), not_default),
+            (f"{param} default in a dead ifdef, a live one in its else",
+             rtl.replace(declared, f"`ifdef NEVER_DEFINED\n{declared}\n`else\n{live}\n`endif"),
+             not_default),
+        ]
+    cuts.append(("the bindings crossed", crossed, "is not bound"))
+    return cuts
+
+
+def _datapath_shape_keeps(rtl):
+    """Spellings of the same code gate 1h must pass: it reads code, not this text."""
+    keeps = []
+    for param, port, default, _mii in DATAPATH_SHAPE_WIRING:
+        line = re.search(rf"[ \t]*\.{port}\s*\(\s*{param}\s*\),", rtl).group()
+        declared = re.search(rf"parameter\s+int\s+unsigned\s+{param}\s*=\s*"
+                             rf"{default}\s*,", rtl).group()
+        keeps += [
+            (f"{port} with a comment beside it", rtl.replace(line, f"{line} // why")),
+            (f"{port} in a live ifdef",
+             rtl.replace(line, f"`ifdef SYNTHESIS\n{line}\n`endif")),
+            (f"{port} live under a macro from an earlier source",
+             rtl.replace(line, f"`ifdef {DATAPATH_EARLIER_MACRO}\n{line}\n`endif")),
+            (f"{param} default with a comment inside it", rtl.replace(
+                declared, f"parameter int unsigned {param} = /* GMII */ {default},")),
+        ]
+    others = "".join(f"  parameter int unsigned {param} = {mii};\n"
+                     for param, _port, _default, mii in DATAPATH_SHAPE_WIRING)
+    keeps.append(("another module with these parameters and its own plane",
+                  f"{rtl}\nmodule beside_the_datapath;\n{others}"
+                  "  KL_gptp_shadow u_other ();\nendmodule\n"))
+    return keeps
+
+
+def test_gptp_datapath_carries_the_launch_shape() -> None:
+    """Gate 1h: milan_datapath hands the plane the shape the SoC states it."""
+    rtl = (ROOT / "hdl/milan/milan_datapath.sv").read_text()
+    assert not _datapath_shape_findings(rtl), _datapath_shape_findings(rtl)
+    cuts = _datapath_shape_cuts(rtl)
+    for name, planted, names in cuts:
+        assert planted != rtl, f"gate 1h: the control {name!r} planted nothing"
+        bad = _datapath_shape_findings(planted)
+        assert any(names in item for item in bad), \
+            f"gate 1h accepted a milan_datapath.sv with {name}: {bad}"
+    keeps = _datapath_shape_keeps(rtl)
+    for name, planted in keeps:
+        assert planted != rtl, f"gate 1h: the control {name!r} planted nothing"
+        bad = _datapath_shape_findings(planted)
+        assert not bad, f"gate 1h refused a milan_datapath.sv with {name}: {bad}"
+    print(f"  [gate 1h mutation] {len(cuts)}/{len(cuts)} cuts rejected, "
+          f"{len(keeps)}/{len(keeps)} equal spellings accepted")
+
+
 def _gptp_observer_reads_the_mac_stream(soc):
     """The seam and the domain: one observer, on `phy.sink`, in `maceth_tx`."""
     instances = re.findall(
@@ -18275,6 +18892,7 @@ def _gptp_observer_reads_the_mac_stream(soc):
             ("i_eth_clk_i", 'ClockSignal("maceth_tx")'),
             ("i_eth_rst_n", '~ResetSignal("maceth_tx")'),
             ("i_gmii_tvalid_i", "self.phy.sink.valid"),
+            ("i_gmii_tready_i", "self.phy.sink.ready"),
             ("i_gmii_tdata_i", "self.phy.sink.data"),
             ("i_dp_clk_i", "ClockSignal(milan_cd)"),
             ("i_dp_rst_n", "~ResetSignal(milan_cd)")):
@@ -18288,13 +18906,13 @@ def _gptp_observer_reads_the_mac_stream(soc):
         "gate 1d: the launch observer may not drive the stream it observes"
     #: ...and the stream it reads is read, never written, by the MAC around
     #: it: `phy.sink` is connected by `core.source.connect(phy.sink)` inside
-    #: LiteEth and appears here only as this observation and the AECP
-    #: REBOOT's frame-end toggle (#787, gate 1f), which reads its valid,
-    #: ready and last
+    #: LiteEth and appears here only as this observation, whose `ready` is what
+    #: separates MII octets (#829), and the AECP REBOOT's frame-end toggle
+    #: (#787, gate 1f), which reads its valid, ready and last
     seam_uses = re.findall(r"self\.phy\.sink\.\w+", soc)
     assert sorted(seam_uses) == ["self.phy.sink.data", "self.phy.sink.last",
-                                 "self.phy.sink.ready", "self.phy.sink.valid",
-                                 "self.phy.sink.valid"], \
+                                 "self.phy.sink.ready", "self.phy.sink.ready",
+                                 "self.phy.sink.valid", "self.phy.sink.valid"], \
         ("gate 1d: the MAC's `phy.sink` is touched somewhere other than the "
          f"launch observation and the frame-end toggle: {sorted(seam_uses)}")
 
@@ -18414,6 +19032,29 @@ serial = value("--ftdi-serial")
 if serial != os.environ.get("OFL_EXPECT_SERIAL", serial):
     raise SystemExit(88)
 
+if "--detect" in args:
+    # #911: the board on the cable. The die is OFL_MODEL as --detect prints
+    # it; with -f, the flash JEDEC ID is OFL_JEDEC as --verbose prints it
+    # (empty: the read printed no ID).
+    with open(log, "a", encoding="utf-8") as trace:
+        trace.write("DETECT\t" + ("flash" if "-f" in args else "jtag") + "\n")
+    # OFL_MODEL2 adds a second device to the chain; OFL_JEDEC2 a second ID
+    # line in the "JEDEC ID: 0x" form, naming another flash.
+    print("index 0:\n\tidcode 0x3631093\n\tmanufacturer xilinx\n"
+          "\tfamily artix a7\n\tmodel  " + os.environ.get("OFL_MODEL", "xc7a100")
+          + "\n\tirlength 6")
+    if os.environ.get("OFL_MODEL2"):
+        print("index 1:\n\tidcode 0x3636093\n\tmanufacturer xilinx\n"
+              "\tfamily artix a7\n\tmodel  " + os.environ["OFL_MODEL2"]
+              + "\n\tirlength 6")
+    jedec = os.environ.get("OFL_JEDEC", "20ba18")
+    if "-f" in args and jedec:
+        ident = bytes.fromhex(jedec)
+        print(" ".join(f"{byte:x}" for byte in ident) + f" read {int(jedec, 16):x}")
+    if "-f" in args and os.environ.get("OFL_JEDEC2"):
+        print("JEDEC ID: 0x" + os.environ["OFL_JEDEC2"])
+    raise SystemExit(0)
+
 if "--dump-flash" in args:
     size = int(value("--file-size"), 0)
     off = int(value("-o", "0"), 0)
@@ -18495,7 +19136,9 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
                 {"name": "aem", "offset": 0x400000, "budget": 0x10000},
             ] + [dict(row) for row in extra_rows]
             body = {"manifest": manifest, "gptp_owner": owner,
-                    "complete": False, "images": images}
+                    "complete": False, "images": images,
+                    # the board's N25Q128A13, as milan_soc.py records it
+                    "flash_device": "n25q128a13", "flash_jedec_id": 0x20BA18}
             if cpu_xlen is not None:
                 body["cpu_xlen"] = cpu_xlen
             aem = build / "aem_desc.bin"
@@ -18505,7 +19148,7 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
             with open(layout, "w", encoding="utf-8") as out:
                 json.dump(body, out)
             return {"dir": build, "layout": layout, "bit": bit,
-                    "owner": owner, "payload": payload}
+                    "owner": owner, "payload": payload, "aem_offset": 0x400000}
 
         fabric = make_build("fabric", "fabric", b"FABRIC-OWNER-A")
         fabric2 = make_build("fabric2", "fabric", b"FABRIC-OWNER-B")
@@ -18548,7 +19191,7 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
                 flash.truncate(16 * 1024 * 1024)
                 flash.seek(0)
                 flash.write(source["payload"])
-                flash.seek(0x400000)
+                flash.seek(source["aem_offset"])
                 flash.write((source["dir"] / "aem_desc.bin").read_bytes())
             for path in (log, count):
                 path.unlink(missing_ok=True)
@@ -18588,7 +19231,7 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
 
         def run_pair(source: dict[str, Any], target: dict[str, Any],
                      fail: tuple[str, int] | None = None,
-                     reset: bool = True, named: bool = False,
+                     reset: bool = True, named: str | None = None,
                      env_over: dict[str, str] | None = None,
                      ) -> subprocess.CompletedProcess[str]:
             """One source -> target flash-pair run, reached either through
@@ -18604,7 +19247,8 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
             if env_over:
                 env.update(env_over)
             if named:
-                argv = [str(BUILD_SH), "flash", f"ax7101:{target['dir']}"]
+                # `named` is the build.sh recipe the launcher is asked for
+                argv = [str(BUILD_SH), "flash", f"{named}:{target['dir']}"]
             else:
                 argv = [str(deploy), "flash-pair"]
             return invoke_deploy(argv, env)
@@ -18622,6 +19266,16 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
                         rows.append((int(fields[1]), int(fields[2]),
                                      fields[3], fields[4]))
             return rows
+
+        def flash_io() -> list[str]:
+            """Every logged programmer operation that is not a JTAG die read:
+            the flash ID read, dumps and writes. Empty is how "refused before
+            the bridge" is proved."""
+            if not log.exists():
+                return []
+            with open(log, encoding="utf-8") as handle:
+                return [line.rstrip("\n") for line in handle
+                        if line.rstrip("\n") != "DETECT\tjtag"]
 
         def live_bit(source: dict[str, Any],
                      target: dict[str, Any]) -> dict[str, Any]:
@@ -18677,7 +19331,7 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
                 assert live_bit(fabric, fabric2) is fabric2
 
         # The named launcher must delegate to the same live-proof transaction.
-        named = run_pair(fabric, fabric2, named=True)
+        named = run_pair(fabric, fabric2, named="ax7101")
         assert named.returncode == 0, named.stdout + named.stderr
         assert [row[1] for row in writes()] == wanted_offsets
 
@@ -18787,6 +19441,106 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
         # An identical-payload refresh is ambiguous and refused.
         refuse_before_io("identical payloads", fabric, fabric, "identical")
 
+        # #911: the board on the cable must be the image set's. Each refusal
+        # stops before the first dump or write, on every persistent path.
+        def refuse_board(label: str, env_over: dict[str, str], needle: str,
+                         bridge: bool) -> None:
+            """flash-pair, flash and flash-images on fabric -> fabric2 with
+            the fake board changed by `env_over`: each must decline saying
+            `needle`, dump and write nothing, and (bridge False) refuse on the
+            die alone, before the flash ID read loads a bridge."""
+            for step in ("flash-pair", "flash", "flash-images"):
+                reset_flash(fabric)
+                env = env_for(fabric, fabric2)
+                env.update(env_over)
+                if step != "flash-pair":
+                    env["ALLOW_NONATOMIC_FLASH"] = "1"
+                refused = invoke_deploy([str(deploy), step], env)
+                output = refused.stdout + refused.stderr
+                assert refused.returncode != 0, f"{label} {step}: accepted\n{output}"
+                assert needle in output, f"{label} {step}: no {needle!r}\n{output}"
+                io = flash_io()
+                assert not [row for row in io if not row.startswith("DETECT")], \
+                    f"{label} {step}: dumped or wrote after the refusal: {io}"
+                if not bridge:
+                    assert not io, f"{label} {step}: loaded the bridge: {io}"
+
+        refuse_board("XC7A200T on the cable", {"OFL_MODEL": "xc7a200"},
+                     "JTAG-detected part xc7a200t does not match", False)
+        refuse_board("no FPGA model in the detect output",
+                     {"OFL_MODEL": "unknown"}, "names no single FPGA model",
+                     False)
+        refuse_board("a 256 Mbit flash on the board", {"OFL_JEDEC": "20ba19"},
+                     "flash device JEDEC ID 0x20ba19 does not match", True)
+        refuse_board("no JEDEC ID in the flash read", {"OFL_JEDEC": ""},
+                     "names no single JEDEC ID", True)
+        refuse_board("two disagreeing JEDEC IDs in the flash read",
+                     {"OFL_JEDEC2": "20ba19"}, "names no single JEDEC ID", True)
+        refuse_board("an XC7A100T and an XC7A200T on one chain",
+                     {"OFL_MODEL2": "xc7a200"}, "names no single FPGA model",
+                     False)
+        refuse_board("two XC7A100T devices on one chain",
+                     {"OFL_MODEL2": "xc7a100"}, "names no single FPGA model",
+                     False)
+        with open(fabric2["layout"], encoding="utf-8") as source:
+            deviceless_body = json.load(source)
+        for key in ("flash_device", "flash_jedec_id"):
+            deviceless_body.pop(key)
+        deviceless_layout = fabric2["dir"] / "deviceless-layout.json"
+        with open(deviceless_layout, "w", encoding="utf-8") as out:
+            json.dump(deviceless_body, out)
+        refuse_board("a layout naming no flash device",
+                     {"LAYOUT": str(deviceless_layout)},
+                     "names no flash device", False)
+        deviceless_layout.unlink()
+
+        # The XC7A200T variant through the named launcher, on its own map
+        # (#911): the bitstream slot and the AEM offset are 0xA00000, and the
+        # payload is the die's uncompressed 9,730,652 B, past the AX7101's
+        # 4 MiB slot. Its board facts carry the 200T programmer part, so a
+        # 200T image set on a 200T board flashes AEM then bitstream, and the
+        # same set on the AX7101's die refuses.
+        def on_200t(build: dict[str, Any]) -> dict[str, Any]:
+            """`build` moved to the XC7A200T: its bit carries that part and the
+            die's payload size, its layout the die's map, with the bitstream
+            budget and the AEM offset both at 0xA00000."""
+            payload = build["payload"] + bytes(9_730_652 - len(build["payload"]))
+            qspi_transition._fake_bit(build["bit"], payload, build["dir"].name.encode(),
+                                      b"7a200tfbg484\0")
+            with open(build["layout"], encoding="utf-8") as source:
+                body = json.load(source)
+            rows = {row["name"]: row for row in body["images"]}
+            rows["bitstream"]["budget"] = rows["aem"]["offset"] = 0xA00000
+            body.update(qspi_transition.bitstream_binding(build["bit"]))
+            with open(build["layout"], "w", encoding="utf-8") as out:
+                json.dump(body, out)
+            return dict(build, payload=payload, aem_offset=0xA00000)
+
+        fabric200 = on_200t(make_build("fabric200", "fabric", b"FABRIC-200T-A"))
+        fabric200b = on_200t(make_build("fabric200b", "fabric", b"FABRIC-200T-B"))
+        variant = run_pair(fabric200, fabric200b, named="ax7a200t",
+                           env_over={"OFL_MODEL": "xc7a200"})
+        assert variant.returncode == 0, variant.stdout + variant.stderr
+        assert [row[1] for row in writes()] == [0xA00000, 0], writes()
+        assert live_bit(fabric200, fabric200b) is fabric200b
+        with open(qspi, "rb") as flash:
+            image = flash.read()
+        aem200 = (fabric200b["dir"] / "aem_desc.bin").read_bytes()
+        assert image[:len(fabric200b["payload"])] == fabric200b["payload"], \
+            "the 200T bitstream payload is not at offset 0"
+        assert image[0xA00000:0xA00000 + len(aem200)] == aem200, \
+            "the 200T AEM image is not at 0xA00000"
+        wrong_die = run_pair(fabric200, fabric200b, named="ax7a200t")
+        assert wrong_die.returncode != 0, wrong_die.stdout + wrong_die.stderr
+        assert "JTAG-detected part xc7a100t does not match" in \
+            wrong_die.stdout + wrong_die.stderr
+        assert not writes(), "a 200T image set on a 100T board was written"
+        ax7101_on_200t = run_pair(fabric200, fabric200b, named="ax7101")
+        assert ax7101_on_200t.returncode != 0
+        assert "differs from programmer part" in \
+            ax7101_on_200t.stdout + ax7101_on_200t.stderr
+        assert not log.exists(), "the ax7101 recipe took a 200T image set to I/O"
+
     print(f"  [gate 1e] {checked_prefixes} injected before/after-write "
           "prefixes across the fabric-baremetal refresh retain one live "
           "owner and every prefix resumes; all writes verify; a live target "
@@ -18796,7 +19550,14 @@ os.execv({sys.executable!r}, [{sys.executable!r}] + sys.argv[1:])
           "staged transaction set; the "
           "ownerless owner, malformed/collision layouts, missing artifacts, "
           "missing cpu_xlen x2 and an unidentified live bit all refuse "
-          "before programmer I/O")
+          "before programmer I/O; on flash-pair, flash and flash-images a "
+          "JTAG die other than the bitstream's, an unreadable die, a flash "
+          "JEDEC ID other than the layout's, an unreadable ID and a layout "
+          "naming no flash device, two disagreeing JEDEC IDs and a "
+          "two-device chain (two dies, or one die twice) all refuse before a "
+          "dump or write (#911); build.sh flash ax7a200t flashes a 200T set "
+          "on its own map (AEM at 0xA00000, a 9,730,652-B payload at 0) on a "
+          "200T die and refuses it on the AX7101's")
 
 
 
@@ -19100,6 +19861,7 @@ def test_both_policies_valid() -> None:
         else:
             cm.pop("pools", None)
             cm.pop("fabric", None)
+            cm.pop("render_ports", None)   # #584: read by role-pools alone
 
     for name, (nl, nt) in (("arty_4x4", (4, 4)), ("ax7101_8x8", (8, 8))):
         for pol in eb.CLUSTER_POLICIES:
@@ -19208,6 +19970,77 @@ def test_model_id_hashing() -> None:
     print("  [gate 8] model-id: deterministic, OUI-prefixed, shape-sensitive "
           "(3 mutations), instance-field-insensitive, 4x4 != 8x8, "
           f"arty_current pinned to {DEPLOYED_MODEL_ID}")
+
+
+def test_model_id_vendor_prefix() -> None:
+    """Gate 8b: the hash-derived entity_model_id takes its vendor prefix as a
+    parameter, a 24-bit OUI (IEEE RA MA-L) or a 36-bit OUI-36 (MA-S), and
+    `entity.vendor_oui` declares it by its digit count. Under the default
+    24-bit OUI every id is the one it always was: the OUI over the shape
+    hash's low 40 bits, so no shipped entity_model_id moves."""
+    config = CONFIGS["arty_4x4"]
+    a = eb.load_config(config)
+    shape = eb.model_shape(a)
+    canon = json.dumps(shape, sort_keys=True, separators=(",", ":")).encode()
+    top8 = int.from_bytes(hashlib.sha256(canon).digest()[:8], "big")
+    old = (eb.MODEL_ID_OUI << 40) | (top8 & ((1 << 40) - 1))
+    assert eb.derive_model_id(shape) == old, "the default prefix moved a hash-derived id"
+    assert eb.derive_model_id(shape, eb.MODEL_ID_OUI, 24) == old
+    assert int(a["model_id"]["value"], 16) == old
+    cur = eb.load_config(CONFIGS["arty_current"])
+    assert cur["entity"]["entity_model_id"] == DEPLOYED_MODEL_ID
+    # a 36-bit prefix: the hash fills the low 28 bits
+    oui36 = 0x001BC5ABC
+    assert eb.derive_model_id(shape, oui36, 36) == (oui36 << 28) | (top8 & ((1 << 28) - 1))
+    for oui, bits in ((0x123, 12), (0x1234567, 28), (1 << 24, 24), (1 << 36, 36)):
+        try:
+            eb.derive_model_id(shape, oui, bits)
+        except ValueError:
+            continue
+        raise AssertionError(f"a {bits}-bit prefix 0x{oui:X} was taken")
+
+    def built(value: object) -> dict[str, Any]:
+        """arty_4x4 with entity.vendor_oui declared as `value`, loaded."""
+        p = _variant(config, _setting(("entity.vendor_oui", value)))
+        try:
+            return eb.load_config(p)
+        finally:
+            p.unlink()
+    for text, oui, bits in (("0x001BC5ABC", oui36, 36), ("001B_C5AB_C", oui36, 36),
+                            ("0x123456", 0x123456, 24), ("0x1BC5", 0x001BC5, 24)):
+        got = built(text)
+        mid = int(got["model_id"]["value"], 16)
+        assert got["model_id"]["source"] == "hash", text
+        assert mid == eb.derive_model_id(shape, oui, bits), (text, hex(mid))
+        assert mid >> (64 - bits) == oui, (text, hex(mid))
+    # refused, each for its reason
+    pinned = CONFIGS["arty_current"]
+    for label, base, value, reason in (
+        ("7 digits", config, "0x1BC5ABC", "is outside 24 bits (7 hex digits, at most 6; a 36-bit OUI-36"),
+        ("8 digits", config, "0x01BC5ABC", "is outside 24 bits (8 hex digits, at most 6; a 36-bit OUI-36"),
+        ("10 digits", config, "0x001BC5ABCD", "outside 36 bits"),
+        ("OUI-36 with the I/G bit", config, "0x011BC5ABC", "I/G bit"),
+        ("an OUI-36 the pin contradicts", pinned, "0x001BC5ABC", "contradicts the pin"),
+    ):
+        p = _variant(base, _setting(("entity.vendor_oui", value)))
+        try:
+            eb.load_config(p)
+        except eb.ConfigError as exc:
+            assert reason in str(exc), (label, str(exc))
+        else:
+            raise AssertionError(f"{label}: entity.vendor_oui {value} was taken")
+        finally:
+            p.unlink()
+    # a pin under the declared OUI-36 is accepted, unchanged
+    pin = int(DEPLOYED_MODEL_ID, 16)
+    p = _variant(pinned, _setting(("entity.vendor_oui", f"0x{pin >> 28:09X}")))
+    try:
+        assert eb.load_config(p)["entity"]["entity_model_id"] == DEPLOYED_MODEL_ID
+    finally:
+        p.unlink()
+    print(f"  [gate 8b] model-id prefix: the default 24-bit OUI gives every id it gave "
+          f"(arty_4x4 0x{old:016X}, arty_current pinned {DEPLOYED_MODEL_ID}); a 36-bit "
+          f"OUI-36 0x{oui36:09X} prefixes 28 hash bits; 5 misdeclarations refused by reason")
 
 
 def sweep_config(board: str) -> Path:
@@ -19847,19 +20680,20 @@ def test_dynamic_map_topology_reaches_shape_header() -> None:
             out.append(int(q.group(2), {"h": 16, "d": 10, "b": 2}[q.group(1)]))
         return out
 
-    # #259: the 8x8's listeners are empty-handed (0 physical),
-    # so the input face carries eight zero-cluster ports and the 1-key
-    # placeholder engine - the same retired posture the 1x1 leg below pins.
+    # #584: each of the 8x8's listeners owns ONE cluster, so the input face
+    # carries eight one-cluster ports and eight keys; port 0's key projects
+    # onto the TDM lane's first render key (the first TDM render channel,
+    # render_ports first) and the seven unrouted keys onto none.
     # The output face is the 9-cluster geometry: pilot (13'h1400) then the
     # eight fabric-disabled loopback templates, idxh = the talker's own rx
     # stream so the eight ports stay distinct.
     ax8 = eb.load_config(CONFIGS["ax7101_8x8"])
     h8 = eb.emit_adp_shape_svh(ax8, eb.emit_aem_overlay(ax8))
-    assert scalar(h8, "ADP_DMAP_IN_KEYS_C") == 1
-    assert array(h8, "ADP_DMAP_IN_PBASE_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_PCLS_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_PNMAPS_C") == [0] * 8
-    assert array(h8, "ADP_DMAP_IN_RPHYS_C") == [0]
+    assert scalar(h8, "ADP_DMAP_IN_KEYS_C") == 8
+    assert array(h8, "ADP_DMAP_IN_PBASE_C") == list(range(8))
+    assert array(h8, "ADP_DMAP_IN_PCLS_C") == [1] * 8
+    assert array(h8, "ADP_DMAP_IN_PNMAPS_C") == [1] * 8
+    assert array(h8, "ADP_DMAP_IN_RPHYS_C") == [0x40 | eb.RENDER_PHYS_LANES["tdm"][0]] + [0] * 7
     assert array(h8, "ADP_DMAP_OUT_PCLS_C") == [9] * 8
     assert array(h8, "ADP_DMAP_OUT_PCBASE_C") == list(range(0, 72, 9))
     c8 = array(h8, "ADP_DMAP_OUT_CSRC_C")
@@ -20642,12 +21476,12 @@ def test_lwsrp_reset_words_match_rtl() -> None:
     got = r["lwsrp"]["reset_words"]
     hdr = _svh_localparams(TRACKED_CSR_SVH.read_text())
     # (emitter name, milan_csr storage reg, milan_csr A_* enum, doc reset)
-    rows = [("LWSRP_CTRL", "lwsrp_ctrl", "A_LWSRP_CTRL", "0x10"),
-            ("LWSRP_VID", "lwsrp_vid", "A_LWSRP_VID", "2"),
-            ("LWSRP_DMAC_LO", "lwsrp_dmlo", "A_LWSRP_DMLO", "0xF000_FE01"),
-            ("LWSRP_DMAC_HI", "lwsrp_dmhi", "A_LWSRP_DMHI", "0x91E0"),
-            ("LWSRP_TSPEC", "lwsrp_tspec", "A_LWSRP_TSPEC", "0x0001_00E0"),
-            ("LWSRP_LATENCY", "lwsrp_lat", None, "0")]
+    rows = [("LWSRP_CTRL", "lwsrp_ctrl", "A_LWSRP_CTRL", "0x00000010"),
+            ("LWSRP_VID", "lwsrp_vid", "A_LWSRP_VID", "0x00000002"),
+            ("LWSRP_DMAC_LO", "lwsrp_dmlo", "A_LWSRP_DMLO", "0xF000FE01"),
+            ("LWSRP_DMAC_HI", "lwsrp_dmhi", "A_LWSRP_DMHI", "0x000091E0"),
+            ("LWSRP_TSPEC", "lwsrp_tspec", "A_LWSRP_TSPEC", "0x000100E0"),
+            ("LWSRP_LATENCY", "lwsrp_lat", None, "0x00000000")]
     for name, storage, enum, doc in rows:
         sym = name + "_RST_C"
         assert sym in hdr, f"{sym} missing from {eb.CSR_DEFAULTS_REL}"
@@ -20662,8 +21496,9 @@ def test_lwsrp_reset_words_match_rtl() -> None:
         if enum:
             assert re.search(rf"{enum}\[10:0\]:\s*csr_default = {sym};", csr), \
                 f"milan_csr csr_default {enum} no longer returns {sym}"
-        # documented Reset column of the REGISTER_MAP row
-        m = re.search(rf"\| `0x[0-9A-F]{{3}}` \| `{name}` \| RW \| `([^`]+)` \|",
+        # Reset column of the generated REGISTER_MAP summary row (#797:
+        # Offset | Acronym | Register name | Reset | Section)
+        m = re.search(rf"\| `0x[0-9A-F]{{3}}` \| `{name}` \| [^|]* \| `([^`]+)` \|",
                       reg)
         assert m, f"{name}: no REGISTER_MAP row"
         assert m.group(1) == doc, f"{name}: REGISTER_MAP reset {m.group(1)}"
@@ -20765,6 +21600,59 @@ def test_lwsrp_class_constants_match_rtl() -> None:
           "from, and no hdl/ieee8021q/srp tree was recreated")
 
 
+#: The code of KL_aaf_packetizer that fixes the length of a frame, each with one number in it
+_FRAME_CODE = {
+    "samples": r"localparam int unsigned SAMPLES_PER_FRAME_C = (\d+);",
+    "channels": r"localparam int unsigned MAX_CHANS_C = (\d+);",
+    "extra_beats": r"wire \[4:0\] ebeats_w = np_w \+ 5'd(\d+);",
+    "last_beat": r"localparam int unsigned\s+LAST_KEEP_C\s*= (\d+);",
+    "first_sample": r"fb\[(\d+)\+j\*8\+0\]=buf_l_r\[j\]\[23:16\];",
+    "last_sample": r"fb\[(\d+)\+j\*8\+7\]=8'h00;",
+}
+
+
+def _aaf_frame_octets(text: str) -> dict[int, int]:
+    """{channels: octets of a frame} as the packetizer's code sends it; its comments are not read.
+
+    A frame has np_w pairs of 8 octets each, so it is np_w + extra_beats beats long, with last_beat octets in the last
+    one. The samples must end where the frame ends."""
+    code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
+    n = {name: _sv_int(code, pat, f"packetizer, {name}") for name, pat in _FRAME_CODE.items()}
+    assert n["first_sample"] == n["last_sample"], "KL_aaf_packetizer: a pair's octets start at two places"
+    octets = {}
+    for channels in range(2, n["channels"] + 1, 2):
+        pairs = n["samples"] * channels // 2
+        octets[channels] = 8 * (pairs + n["extra_beats"] - 1) + n["last_beat"]
+        assert octets[channels] == n["first_sample"] + 8 * pairs, \
+            f"KL_aaf_packetizer, {channels} channels: the samples do not end with the frame"
+    return octets
+
+
+def _check_aaf_frame(text: str) -> None:
+    """The packetizer sends the frame that the builder reserves for, at every number of channels it can send."""
+    for channels, octets in _aaf_frame_octets(text).items():
+        reserved = eb.srp_frame_geometry(channels, 48000, 8000)["l2_frame_bytes"]
+        assert octets == reserved, \
+            f"KL_aaf_packetizer sends {octets} octets with {channels} channels, the builder reserves {reserved}"
+
+
+def _aaf_frame_controls(text: str) -> int:
+    """Planted lengths that _check_aaf_frame must refuse; the last keeps the right number in a comment only."""
+    beats, header = "ebeats_w = np_w + 5'd6;", "fb[42+j*8+"
+    apart = "samples do not end with the frame"
+    longer = text.replace(header, "fb[50+j*8+").replace(beats, "ebeats_w = np_w + 5'd7;")
+    cases = (("a beat too many", beats, "ebeats_w = np_w + 5'd7;", apart),
+             ("four octets in the last beat", "LAST_KEEP_C   = 2;", "LAST_KEEP_C   = 4;", apart),
+             ("samples that start late", header, "fb[46+j*8+", apart),
+             ("seven samples", "SAMPLES_PER_FRAME_C = 6;", "SAMPLES_PER_FRAME_C = 7;", "the builder reserves"),
+             ("the right number in a comment", beats, "ebeats_w = np_w + 5'd7; // " + beats, apart))
+    for label, old, new, reason in cases:
+        assert old in text, f"gate 18c control {label}: nothing to plant in"
+        _expect_red(label, lambda new=text.replace(old, new): _check_aaf_frame(new), reason, gate="gate 18c")
+    _expect_red("a header of 50 octets", lambda: _check_aaf_frame(longer), "the builder reserves", gate="gate 18c")
+    return len(cases) + 1
+
+
 def _lwsrp_rtl_anchors():
     """Gate 18c's RTL half: the frame geometry against KL_aaf_packetizer
     and the datapath's surviving SRP row-map localparams.  Returns the
@@ -20773,10 +21661,10 @@ def _lwsrp_rtl_anchors():
     spf = _sv_int(pk, r"SAMPLES_PER_FRAME_C\s*=\s*(\d+);", "packetizer")
     geo = eb.srp_frame_geometry(2, 48000, 8000)
     assert geo["samples_per_frame"] == spf
-    # the packetizer's own documented identity: frame = 42 + 24*C bytes, and
-    # C = 2 is the golden 90-byte shape its byte-compare gate pins
-    assert "42 + 24*C bytes" in pk and "90-byte shape" in pk, \
-        "KL_aaf_packetizer no longer states the 42 + 24*C frame identity"
+    _check_aaf_frame(pk)
+    planted = _aaf_frame_controls(pk)
+    print("  [gate 18c] KL_aaf_packetizer's code sends the frame that the builder reserves for, at every number of "
+          f"channels; {planted}/{planted} planted lengths refused")
     for c in range(1, 33):
         g = eb.srp_frame_geometry(c, 48000, 8000)
         assert g["l2_frame_bytes"] == 42 + 24 * c, f"C={c}: {g}"
@@ -22684,6 +23572,9 @@ logging.disable(logging.CRITICAL)
 sys.path.insert(0, os.path.dirname(soc_path))
 
 
+audio_mmcm = {}     # the p_* of _CRG's Instance named mmcm_audio, which is made before the datapath
+
+
 class _Reached(Exception):
     """Carries the parameters Instance("milan_datapath", ...) was given."""
 
@@ -22702,6 +23593,8 @@ _real_instance = mod.Instance
 def _spy(*args, **kwargs):
     if args and args[0] == "milan_datapath":
         raise _Reached({k: v for k, v in kwargs.items() if k.startswith("p_")})
+    if kwargs.get("name") == "mmcm_audio":
+        audio_mmcm.update((k, v) for k, v in kwargs.items() if k.startswith("p_"))
     return _real_instance(*args, **kwargs)
 
 
@@ -22713,7 +23606,7 @@ try:
         mod.main()
     out = {"error": 'no Instance("milan_datapath") was constructed'}
 except _Reached as reached:
-    out = {"params": reached.params}
+    out = {"params": reached.params, "audio_mmcm": audio_mmcm}
 except BaseException as exc:            # reported to the gate, not raised
     # The captured output goes WITH the error, because LiteX reports through
     # a logger rather than through the exception: SoCError carries an empty
@@ -22935,14 +23828,20 @@ def _prune_contract(got, rows):
     return bad
 
 
-def _config_argv(name):
-    """(cfg, the config's OWN emitted argv, with --entity-gen-dir attached).
+def _config_argv(name, placement="all-fabric"):
+    """(cfg, the config's emitted argv at `placement`, with --entity-gen-dir attached).
+
+    The gates that run milan_soc.py on a config elaborate its all-fabric build
+    unless they ask for another placement: the AX7101 configs ship the split
+    since the flip (#665), whose argv names a platform image these
+    elaborations do not link (gate 23m gives its split cases a synthetic one),
+    and the all-fabric build stays built and gated.
 
     eb.build() writes both the generated include dir the argv points at and
     the processor-memory reservation milan_soc.py reads, so it runs first.
     """
-    cfg = eb.load_config(CONFIGS[name])
-    eb.build(CONFIGS[name], OUT)
+    cfg = eb.with_placement(eb.load_config(CONFIGS[name]), placement)
+    eb.build(CONFIGS[name], OUT, placement=placement)
     gen = ROOT / "configs/generated" / cfg["name"]
     assert gen.is_dir(), \
         f"{gen}: this config has no generated include dir"
@@ -23124,8 +24023,10 @@ def test_gptp_plane_reaches_the_instance() -> None:
     python = _litex_or_skip("gate 1e")
     if python is None:
         return
-    runs, expected = _gptp_instance_runs()
-    got = _instance_params(python, runs)
+    with tempfile.TemporaryDirectory() as elf_dir:
+        runs, expected = _gptp_instance_runs()
+        runs = _with_synthetic_firmware(runs, _synthetic_firmware(elf_dir, python))
+        got = _instance_params(python, runs)
     bad = _gptp_instance_contract(got, expected)
     assert not bad, "gate 1e:\n  " + "\n  ".join(bad)
 
@@ -23177,12 +24078,13 @@ def test_gptp_plane_instance_gate_bites() -> None:
     python = _litex_or_skip("gate 1e mutation")
     if python is None:
         return
-    runs, expected = _gptp_instance_runs()
-    cases = dict(runs)
-    for why, mutations, label in GPTP_INSTANCE_MUTATIONS:
-        got = _instance_params(python, [(label, cases[label])], mutations)
-        bad = _gptp_instance_contract(got, {label: expected[label]})
-        assert bad, f"gate 1e accepted a tree where {why}"
+    with tempfile.TemporaryDirectory() as elf_dir:
+        runs, expected = _gptp_instance_runs()
+        cases = dict(_with_synthetic_firmware(runs, _synthetic_firmware(elf_dir, python)))
+        for why, mutations, label in GPTP_INSTANCE_MUTATIONS:
+            got = _instance_params(python, [(label, cases[label])], mutations)
+            bad = _gptp_instance_contract(got, {label: expected[label]})
+            assert bad, f"gate 1e accepted a tree where {why}"
     print(f"  [gate 1e mutation] {len(GPTP_INSTANCE_MUTATIONS)}/"
           f"{len(GPTP_INSTANCE_MUTATIONS)} owner-carrier cuts rejected")
 
@@ -23317,17 +24219,17 @@ def test_optional_block_instance_gate_bites() -> None:
 CLOCK_PLAN_CASES = (
     ("clock plan declared default", [],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
     ("clock plan 96 kHz", ["--audio-fs-hz", "96000"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": None,
-      "p_AUDIO_IF_CLK_HZ_P": 49_152_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 49_152_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 16-bclk slots", ["--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": None, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 12_288_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 12_288_000, "p_AUDIO_MMCM_DIV_P": 44}),
     ("clock plan 96 kHz in 16-bclk slots",
      ["--audio-fs-hz", "96000", "--audio-word-bits", "16"],
      {"p_AUDIO_IF_FS_HZ_P": 96_000, "p_AUDIO_IF_WORD_BITS_P": 16,
-      "p_AUDIO_IF_CLK_HZ_P": 24_576_000}),
+      "p_AUDIO_IF_CLK_HZ_P": 24_576_000, "p_AUDIO_MMCM_DIV_P": None}),
 )
 
 
@@ -23351,6 +24253,18 @@ def _clock_plan_runs():
     return cfg, runs, {label: want for label, _e, want in CLOCK_PLAN_CASES}
 
 
+def _audio_division_faults(label, row):
+    """The audio MMCM's own CLKOUT0 division when it is not the one its servo expects, as text in a list.
+
+    The servo expects the datapath's AUDIO_MMCM_DIV_P: the keyword the SoC passes, or the RTL's default (#1192)."""
+    built = row["audio_mmcm"].get("p_CLKOUT0_DIVIDE_F")
+    default = _sv_param_default(DATAPATH_SV.read_text(), "AUDIO_MMCM_DIV_P")
+    expected = row["params"].get("p_AUDIO_MMCM_DIV_P", default)
+    if built == expected:
+        return []
+    return [f"{label}: the audio MMCM is built with p_CLKOUT0_DIVIDE_F={built!r}, its servo expects {expected}"]
+
+
 def _clock_plan_contract(got, expected):
     """Every clock-plan violation in one probe result set, as text."""
     bad, params = [], {}
@@ -23360,6 +24274,7 @@ def _clock_plan_contract(got, expected):
             bad.append(f"{label}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(label, row)
         p = params[label] = row["params"]
         for param, value in want.items():
             if value is None:
@@ -23403,9 +24318,10 @@ def test_clock_plan_reaches_the_instance() -> None:
           f"p_AUDIO_IF_WORD_BITS_P and move p_AUDIO_IF_CLK_HZ_P "
           f"(2 x SLOTS x slot bits x fs) with them, singly and together, "
           f"moving NOTHING else; at the declared shipping values both are "
-          f"ABSENT, so the tracked configs' top .v is byte-identical to the "
-          f"build before #399. This grades what elaboration HANDS the "
-          f"module, not that the bitstream places or boots")
+          f"ABSENT, so neither stands in a tracked config's top .v. The audio "
+          f"MMCM is built with the division its servo expects (#1192). This "
+          f"grades what elaboration HANDS the module, not that the bitstream "
+          f"places or boots")
 
 
 #: Each cut of the #399 chain, and the case whose row must go red for it.
@@ -23441,6 +24357,18 @@ CLOCK_PLAN_MUTATIONS = (
      [("        if int(audio_fs_hz) != AUDIO_IF_FS_HZ_DEFAULT:",
        "        if True:", 1)],
      "clock plan declared default"),
+    ("the audio MMCM's division does not reach the Instance (#1192)",
+     [('            dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', "            pass", 1)],
+     "clock plan 96 kHz"),
+    ("the Instance keeps the other plan's division (#1192)",
+     [('dp_params["p_AUDIO_MMCM_DIV_P"] = audio_div', 'dp_params["p_AUDIO_MMCM_DIV_P"] = 43', 1)],
+     "clock plan 16-bclk slots"),
+    ("the audio MMCM divides by 43 in both plans (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=43.0", 1)],
+     "clock plan 96 kHz"),
+    ("the audio MMCM divides by 44 where the datapath keeps its default (#1192)",
+     [("p_CLKOUT0_DIVIDE_F=float(audio_div)", "p_CLKOUT0_DIVIDE_F=44.0", 1)],
+     "clock plan declared default"),
 )
 
 
@@ -23470,7 +24398,8 @@ def test_clock_plan_instance_gate_bites() -> None:
           f"CLI handoff, a dropped constructor keyword, a dropped keyword "
           f"inside add_milan_datapath, a suppressed parameter, a renamed "
           f"parameter, a bit clock that stopped following the declaration, "
-          f"and a parameter passed at the default")
+          f"a parameter passed at the default, and an audio MMCM whose "
+          f"division is not the one its servo expects")
 
 
 # ============================================================== gate 23m ====
@@ -23487,13 +24416,19 @@ def test_clock_plan_instance_gate_bites() -> None:
 #  or a derivation that moves on either side, turns it red.
 
 
-#: gate 23m's split cases (#665): a config with control.placement:
-#: split, labelled "<config>+split". Its argv's --ctrl-firmware names a
+#: gate 23m's placement cases (#665): a config at control.placement: split,
+#: its own where it ships the split (SPLIT_SHIPPING) or labelled
+#: "<config>+split", and a split-shipping config's all-fabric build,
+#: labelled "<config>+all-fabric". A split argv's --ctrl-firmware names a
 #: synthetic image the split SoC's control memory accepts
 #: (sw/litex/test_ctrl_memory.py's GOOD layout), so the run reaches the
 #: datapath Instance with no firmware build.
 SPLIT_SUFFIX = "+split"
-SPLIT_CASES = ("ax7101_1x1_tdm8",)
+FABRIC_SUFFIX = "+all-fabric"
+#: The tracked configs that ship the split placement since the flip (#665):
+#: the two AX7101 shapes its bench gate qualified. Every other tracked
+#: config is all-fabric (gate 23n).
+SPLIT_SHIPPING = ("ax7101_1x1_tdm8", "ax7101_8x8")
 
 
 def _split_cfg(cfg):
@@ -23503,19 +24438,42 @@ def _split_cfg(cfg):
     return out
 
 
-def _case_argv(name, elf_dir, python):
-    """(cfg, argv) of a gate 23m case: a config's own, or its split variant with a synthetic firmware,
-    written by `python` (the LiteX interpreter test_ctrl_memory.py imports under)."""
-    if not name.endswith(SPLIT_SUFFIX):
-        return _config_argv(name)
-    base, _argv = _config_argv(name[:-len(SPLIT_SUFFIX)])
-    cfg = _split_cfg(base)
-    argv = eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])]
+def _synthetic_firmware(elf_dir, python):
+    """A synthetic split image the split SoC's control memory accepts (sw/litex/test_ctrl_memory.py's GOOD layout),
+    written into elf_dir by `python` (the LiteX interpreter test_ctrl_memory.py imports under): the --ctrl-firmware
+    of an elaboration that stops at the datapath Instance and links no firmware."""
     code = ("import sys; from pathlib import Path; import test_ctrl_memory as t; "
             "print(t.elf(Path(sys.argv[1]), t.GOOD))")
     made = subprocess.run([python, "-c", code, str(elf_dir)], cwd=SOC_DIR, capture_output=True, text=True,
                           check=True, env=dict(os.environ, PYTHONHASHSEED="0"))
-    argv[argv.index("--ctrl-firmware") + 1] = made.stdout.strip().splitlines()[-1]
+    return made.stdout.strip().splitlines()[-1]
+
+
+def _with_synthetic_firmware(runs, firmware):
+    """(label, argv) runs with every split argv's --ctrl-firmware naming `firmware`: the shipping launchers emit
+    the split since the flip (#665); its platform image is not built for an elaboration."""
+    out = []
+    for label, argv in runs:
+        argv = list(argv)
+        if "--ctrl-firmware" in argv:
+            argv[argv.index("--ctrl-firmware") + 1] = firmware
+        out.append((label, argv))
+    return out
+
+
+def _case_argv(name, elf_dir, python):
+    """(cfg, argv) of a gate 23m case: a config at its own placement, its all-fabric build, or its split
+    variant; a split argv names a synthetic firmware written by `python` (the LiteX interpreter
+    test_ctrl_memory.py imports under)."""
+    if name.endswith(FABRIC_SUFFIX):
+        return _config_argv(name[:-len(FABRIC_SUFFIX)], "all-fabric")
+    own = name[:-len(SPLIT_SUFFIX)] if name.endswith(SPLIT_SUFFIX) else name
+    if not name.endswith(SPLIT_SUFFIX) and own not in SPLIT_SHIPPING:
+        return _config_argv(name)
+    base, _argv = _config_argv(own, "split")
+    cfg = _split_cfg(base)
+    argv = eb.emit_soc_argv(cfg) + ["--entity-gen-dir", str(ROOT / "configs/generated" / cfg["name"])]
+    argv[argv.index("--ctrl-firmware") + 1] = _synthetic_firmware(elf_dir, python)
     return cfg, argv
 
 
@@ -23528,6 +24486,7 @@ def _datapath_param_contract(got, cfgs):
             bad.append(f"{name}: never reached the datapath Instance: "
                        f"{_why_failed(row)}")
             continue
+        bad += _audio_division_faults(name, row)
         live = {k[2:]: v for k, v in row["params"].items()
                 if not isinstance(v, str)}
         want = eb.datapath_params(cfg)
@@ -23545,7 +24504,7 @@ def test_datapath_params_match_the_instance() -> None:
         return
     cfgs, runs = {}, []
     with tempfile.TemporaryDirectory() as elf_dir:
-        for name in [*CONFIGS, *(c + SPLIT_SUFFIX for c in SPLIT_CASES)]:
+        for name in [*CONFIGS, *(c + FABRIC_SUFFIX for c in SPLIT_SHIPPING)]:
             cfgs[name], argv = _case_argv(name, elf_dir, python)
             runs.append((name, argv))
         t0 = time.time()
@@ -23555,7 +24514,8 @@ def test_datapath_params_match_the_instance() -> None:
           f"{time.time() - t0:.0f} s: for every config the integer "
           f'parameters Instance("milan_datapath") receives are exactly '
           f"eb.datapath_params(), the shapes the publication census "
-          f"elaborates; every other keyword is a ROM image path")
+          f"elaborates; every other keyword is a ROM image path; and the "
+          f"audio MMCM is built with the division its servo expects (#1192)")
 
 
 #: Each cut moves one keyword of one config's Instance; gate 23m must name it.
@@ -23598,25 +24558,220 @@ def test_datapath_params_gate_bites() -> None:
           f"not state, and the split placement's CTRL_SPLIT_P dropped")
 
 
+#  gate 23p (#665 S9, decision D2) - THE IMAGE IDENTITY GATE, ON REAL IMAGES.
+#
+#  sw/litex/check_image_identity.py grades a milan_soc.py output directory:
+#  the split image's manifest, ident, firmware hash, bitstream and placement
+#  must agree with what the image holds, and an all-fabric image must carry
+#  no mailbox. Every image here is a real export of the shipping 1x1 config,
+#  split (its synthetic firmware is gate 23m's) and all-fabric, through
+#  milan_soc.main() in test_ctrl_memory.py's export child, which applies one
+#  edit to one milan_soc.py definition. Both good images must pass, and so
+#  must a copy of the split one whose manifest binds the bitstream its
+#  gateware holds, as a split --build writes it. Each planted image must
+#  fail the gate with its kind, from the CLI, and a split plant also fails
+#  its own build, which runs the gate on what it wrote.
+
+import check_image_identity  # noqa: E402
+
+#: (label, kind, milan_soc.py definition, its text, the planted text, split): each makes the image
+#: the build writes disagree with its identity in one way.
+IDENTITY_SOC_PLANTS = (
+    ("the split ident names no placement", "ident", "soc_ident",
+     'return f"{ident} {check_image_identity.SPLIT_WORD}" if split else ident', "return ident", True),
+    ("the manifest records another VERSION", "manifest", "write_image_manifest",
+     "(major << 16) | minor,", "((major + 1) << 16) | minor,", True),
+    ("the manifest records another mailbox minor", "manifest", "write_image_manifest",
+     "(contract.major, contract.minor)", "(contract.major, contract.minor + 1)", True),
+    ("the split datapath built without CTRL_SPLIT_P", "placement", "add_milan_datapath",
+     'dp_params["p_CTRL_SPLIT_P"] = 1', 'dp_params["p_CTRL_SPLIT_P"] = 0', True),
+    ("a split image with DDR3 left in", "ddr3", "MilanSoC",
+     '            if with_dram:\n                raise ValueError("--ctrl-mailbox builds no DDR3',
+     '            with_dram = True\n            if False:\n'
+     '                raise ValueError("--ctrl-mailbox builds no DDR3',
+     True),
+    # the window maps the CSR block too (map_ctrl_chi, #1097), so the planted all-fabric SoC gives up its own
+    # milan_csr slave before it adds the mailbox
+    ("an all-fabric image with the mailbox", "placement", "MilanSoC",
+     "        if ctrl_mailbox:\n            add_ctrl_mailbox(self, platform, sys_clk_freq, "
+     'dp=getattr(self, "milan", None))',
+     '        self.bus.slaves.pop("milan_csr"), self.bus.regions.pop("milan_csr")\n'
+     "        add_ctrl_mailbox(self, platform, sys_clk_freq)", False),
+)
+
+
+def _image_export(python, argv, out, mutation=None):
+    """One milan_soc.main() export into out, through test_ctrl_memory.py's child: (rc, its error and output)."""
+    spec, result = out.with_suffix(".spec.json"), out.with_suffix(".result.json")
+    spec.write_text(json.dumps({"argv": [*argv, "--output-dir", str(out), "--no-compile-software"],
+                                "result": str(result), "mutation": mutation}))
+    with out.with_suffix(".log").open("w") as log:
+        subprocess.run([python, str(SOC_DIR / "test_ctrl_memory.py"), "--soc-child", str(spec)], cwd=SOC_DIR,
+                       env=dict(os.environ, PYTHONHASHSEED="0"), stdout=log, stderr=subprocess.STDOUT, check=False)
+    row = json.loads(result.read_text()) if result.exists() else {"rc": None, "error": "no result"}
+    return row["rc"], (row.get("error") or row.get("refusal") or "") + "\n" + out.with_suffix(".log").read_text()
+
+
+def _gate_cli(python, image, *extra):
+    """The identity gate's CLI on one image: (exit status, its output)."""
+    run = subprocess.run([python, str(SOC_DIR / "check_image_identity.py"), str(image), *map(str, extra)],
+                         cwd=ROOT, capture_output=True, text=True)
+    return run.returncode, run.stdout + run.stderr
+
+
+def _poke_text(elf, out):
+    """A copy of elf with one byte of its first load segment changed: another firmware, still an image."""
+    data = bytearray(elf.read_bytes())
+    phoff = struct.unpack_from("<I", data, 0x1C)[0]
+    offset, filesz = struct.unpack_from("<I", data, phoff + 4)[0], struct.unpack_from("<I", data, phoff + 16)[0]
+    data[offset + filesz // 2] ^= 0xFF
+    out.write_bytes(bytes(data))
+    return out
+
+
+def _identity_file_plants(good, tmp):
+    """(label, kind, image, extra CLI arguments) for the plants made by editing copies of the good split image."""
+    out = []
+
+    def copy_of(label: str) -> Path:
+        """A copy of the good image, named for its plant."""
+        image = tmp / re.sub(r"\W+", "-", label)
+        shutil.copytree(good, image)
+        return image
+
+    record = json.loads((good / check_image_identity.MANIFEST).read_text())
+    elf = Path(record["ctrl_firmware"]["path"])
+    image = copy_of("the firmware relinked after the build")
+    out.append(("the firmware relinked after the build", "firmware", image,
+                ["--firmware", _poke_text(elf, tmp / "relinked.elf")]))
+    image = copy_of("the manifest forged to the relinked firmware")
+    forged = _poke_text(elf, tmp / "forged.elf")
+    doc = dict(record, ctrl_firmware=dict(record["ctrl_firmware"], path=str(forged),
+                                          sha256=hashlib.sha256(forged.read_bytes()).hexdigest()))
+    (image / check_image_identity.MANIFEST).write_text(json.dumps(doc))
+    out.append(("the manifest forged to the relinked firmware", "firmware", image, []))
+    image = copy_of("the manifest removed from a split image")
+    (image / check_image_identity.MANIFEST).unlink()
+    out.append(("the manifest removed from a split image", "placement", image, []))
+    image = copy_of("a bitstream the manifest does not bind")
+    qspi_transition._fake_bit(image / "gateware/alinx_ax7101.bit", b"\xff" * 16 + b"\xaa\x99\x55\x66unbound")
+    out.append(("a bitstream the manifest does not bind", "bitstream", image, []))
+    image = copy_of("a bitstream other than the one the manifest binds")
+    bound, other = tmp / "bound.bit", image / "gateware/alinx_ax7101.bit"
+    qspi_transition._fake_bit(bound, b"\xff" * 16 + b"\xaa\x99\x55\x66bound")
+    qspi_transition._fake_bit(other, b"\xff" * 16 + b"\xaa\x99\x55\x66other")
+    (image / check_image_identity.MANIFEST).write_text(json.dumps(
+        dict(record, bitstream=qspi_transition.bitstream_binding(bound))))
+    out.append(("a bitstream other than the one the manifest binds", "bitstream", image, []))
+    image = copy_of("the manifest's placement renamed")
+    (image / check_image_identity.MANIFEST).write_text(json.dumps(dict(record, placement="all-fabric")))
+    out.append(("the manifest's placement renamed", "manifest", image, []))
+    # The manifest copied from another image: its ident is the all-fabric one, the image's stays split.
+    image = copy_of("the manifest's ident changed")
+    other = record["ident"].rsplit(" ", 1)[0]
+    (image / check_image_identity.MANIFEST).write_text(json.dumps(dict(record, ident=other)))
+    out.append(("the manifest's ident changed", "manifest", image, []))
+    return out
+
+
+def _identity_file_controls(good, tmp):
+    """(label, image) for copies of the good split image the gate must pass: what a split --build writes."""
+    record = json.loads((good / check_image_identity.MANIFEST).read_text())
+    image = tmp / "a-bound-bitstream-the-image-holds"
+    shutil.copytree(good, image)
+    bit = image / "gateware/alinx_ax7101.bit"
+    qspi_transition._fake_bit(bit, b"\xff" * 16 + b"\xaa\x99\x55\x66built")
+    (image / check_image_identity.MANIFEST).write_text(json.dumps(
+        dict(record, bitstream=qspi_transition.bitstream_binding(bit))))
+    return [("a bound bitstream the image holds", image)]
+
+
+def test_image_identity_gate() -> None:
+    """gate 23p - the identity gate passes the two real images and fails every planted one by its kind."""
+    python = _litex_or_skip("gate 23p")
+    if python is None:
+        return
+    t0, bad = time.time(), []
+    with tempfile.TemporaryDirectory() as made:
+        tmp = Path(made)
+        _cfg, split_argv = _case_argv("ax7101_1x1_tdm8" + SPLIT_SUFFIX, tmp, python)
+        _cfg, fabric_argv = _config_argv("ax7101_1x1_tdm8")
+        good = {"split": tmp / "split", "all-fabric": tmp / "all-fabric"}
+        for placement, argv in (("split", split_argv), ("all-fabric", fabric_argv)):
+            rc, error = _image_export(python, argv, good[placement])
+            status, said = _gate_cli(python, good[placement])
+            if rc != 0 or status != 0:
+                bad.append(f"the good {placement} image: build rc {rc} {error}; gate {status}: {said.strip()}")
+        if (good["all-fabric"] / check_image_identity.MANIFEST).exists():
+            bad.append("the all-fabric build wrote a split image manifest")
+        rc, said = _image_export(python, [*split_argv, "--with-dram"], tmp / "with-dram")
+        if rc != 2 or "--ctrl-mailbox builds no DDR3" not in said:
+            bad.append(f"--ctrl-mailbox --with-dram was not refused by D4's words (rc {rc})")
+        assert not bad, "gate 23p:\n  " + "\n  ".join(bad)
+        plants = []
+        for label, kind, name, old, new, split in IDENTITY_SOC_PLANTS:
+            image = tmp / re.sub(r"\W+", "-", label)
+            rc, error = _image_export(python, split_argv if split else fabric_argv, image,
+                                      ["milan_soc", name, old, new])
+            if split and (rc != 1 or "identity gate refuses it" not in error or f"{kind}:" not in error):
+                bad.append(f"{label}: its build was not refused by the gate's {kind} rule (rc {rc}: {error})")
+            plants.append((label, kind, image, []))
+        plants += _identity_file_plants(good["split"], tmp)
+        controls = _identity_file_controls(good["split"], tmp)
+        for label, image in controls:
+            status, said = _gate_cli(python, image)
+            if status != 0 or "FINDING" in said:
+                bad.append(f"{label}: the gate refused an image that agrees with its identity "
+                           f"(exit {status}): {said.strip()}")
+            else:
+                print(f"    {label}: passes")
+        for label, kind, image, extra in plants:
+            status, said = _gate_cli(python, image, *extra)
+            if status != 1 or f"FINDING {kind}:" not in said:
+                bad.append(f"{label}: the gate did not find it by its {kind} rule (exit {status}): {said.strip()}")
+            else:
+                words = next(line for line in said.splitlines() if line.startswith(f"FINDING {kind}:"))
+                print(f"    {label}: {words}")
+        count = len(plants)
+    assert not bad, "gate 23p:\n  " + "\n  ".join(bad)
+    print(f"  [gate 23p] the good split and all-fabric images and {len(controls)} bound-bitstream control pass "
+          f"the identity gate; {count} planted images "
+          f"each fail it by their kind ({', '.join(sorted(set(k for _l, k, *_r in IDENTITY_SOC_PLANTS)))} "
+          f"from the SoC; firmware, bitstream, placement and manifest from the image's files) in "
+          f"{time.time() - t0:.0f} s")
+
+
 #  gate 23n (#665) - control.placement: ONE KEY, BOTH PLACEMENTS.
 #
-#  Every tracked config is all-fabric: it states no CTRL_SPLIT_P and emits no
-#  split flag, so its argv, fragment and shape are what they were. Its split
-#  variant differs in exactly CTRL_SPLIT_P = 1 and the trailing
+#  The configs in SPLIT_SHIPPING ship the split placement since the flip
+#  (#665); every other tracked config is all-fabric. Each config's
+#  all-fabric variant states no CTRL_SPLIT_P and emits no split flag, so its
+#  argv, fragment and shape are what they were before the flip. Its split
+#  variant differs from that in exactly CTRL_SPLIT_P = 1 and the trailing
 #  --ctrl-mailbox --ctrl-firmware <the split image>, a path under the
-#  config's own builder output. A bad value, an unknown key and a key that
-#  is not a mapping are refused by name.
+#  config's own builder output, and the config emits its own placement's
+#  variant. A bad value, an unknown key and a key that is not a mapping are
+#  refused by name.
+
+
+def _fabric_cfg(cfg):
+    """cfg with control.placement: all-fabric."""
+    out = copy.deepcopy(cfg)
+    out["control"] = {"placement": "all-fabric"}
+    return out
 
 
 def _placement_findings(builder, cfgs):
     """Every way the placement key's emission departs from the gate's contract."""
     out = []
     for name, cfg in cfgs.items():
-        params, argv = builder.datapath_params(cfg), builder.emit_soc_argv(cfg)
-        if cfg["control"] != {"placement": "all-fabric"}:
-            out.append(f"{name}: a tracked config is {cfg['control']}, not all-fabric")
+        own = "split" if name in SPLIT_SHIPPING else "all-fabric"
+        if cfg["control"] != {"placement": own}:
+            out.append(f"{name}: a tracked config is {cfg['control']}, not {own}")
+        fabric = _fabric_cfg(cfg)
+        params, argv = builder.datapath_params(fabric), builder.emit_soc_argv(fabric)
         if "CTRL_SPLIT_P" in params or {"--ctrl-mailbox", "--ctrl-firmware"} & set(argv):
-            out.append(f"{name}: an all-fabric config states the split")
+            out.append(f"{name}: its all-fabric variant states the split")
         split = _split_cfg(cfg)
         sp, sa = builder.datapath_params(split), builder.emit_soc_argv(split)
         if sp != {**params, "CTRL_SPLIT_P": 1}:
@@ -23626,14 +24781,22 @@ def _placement_findings(builder, cfgs):
             out.append(f"{name}+split: its argv differs from the config's by more than the split flags")
         if fw != f"sw/builder/out/{split['name']}/{builder.CTRL_FIRMWARE_ELF}":
             out.append(f"{name}+split: --ctrl-firmware names {fw}, not the split image under its builder output")
+        mine = (sp, sa) if own == "split" else (params, argv)
+        if (builder.datapath_params(cfg), builder.emit_soc_argv(cfg)) != mine:
+            out.append(f"{name}: the config does not emit its own placement's variant")
     return out
 
 
 def test_control_placement_key() -> None:
-    """gate 23n - control.placement: all-fabric by default, split differing in the key alone."""
+    """gate 23n - control.placement: the AX7101 configs split since the flip, the rest all-fabric, the two
+    placements differing in the key alone."""
     cfgs = {name: eb.load_config(str(path)) for name, path in CONFIGS.items()}
     bad = _placement_findings(eb, cfgs)
     assert not bad, "gate 23n:\n  " + "\n  ".join(bad)
+    # negative control: the flip reverted in one shipping config is a finding
+    reverted = {**cfgs, "ax7101_8x8": _fabric_cfg(cfgs["ax7101_8x8"])}
+    assert any("ax7101_8x8: a tracked config is {'placement': 'all-fabric'}, not split" in f
+               for f in _placement_findings(eb, reverted)), "gate 23n accepted the flip reverted at 8x8"
     doc = yaml.safe_load(CONFIGS["ax7101_1x1_tdm8"].read_text())
     with tempfile.TemporaryDirectory() as tmp:
         for value, words in (({"placement": "both"}, "control.placement 'both' is not one of all-fabric, split"),
@@ -23653,9 +24816,164 @@ def test_control_placement_key() -> None:
     fabric.ctrl_firmware_path = lambda cfg: "sw/firmware/milan_baremetal/milan_baremetal.elf"
     assert any("not the split image" in f for f in _placement_findings(fabric, cfgs)), (
         "gate 23n accepted a split key that links the fabric firmware")
-    print(f"  [gate 23n] {len(cfgs)} configs all-fabric, each split variant differing in CTRL_SPLIT_P = 1 and "
-          f"--ctrl-mailbox --ctrl-firmware <its split image> alone; 3 bad keys refused by name; a split key "
-          f"naming the fabric firmware refused")
+    print(f"  [gate 23n] {len(cfgs)} configs, {len(SPLIT_SHIPPING)} shipping the split, each split variant "
+          f"differing from its all-fabric one in CTRL_SPLIT_P = 1 and --ctrl-mailbox --ctrl-firmware <its split "
+          f"image> alone; 3 bad keys refused by name; a split key naming the fabric firmware refused; the flip "
+          f"reverted at 8x8 refused")
+
+
+#  gate 23o (#665) - THE PLACEMENT RECIPE: A CONFIG'S OWN SHAPE, ONE KEY SET.
+#
+#  `endstation_builder.py <cfg> --placement P` builds a shipped config at
+#  placement P without editing it, in both directions since the flip (the
+#  AX7101 configs state split, so their all-fabric build is the recipe). Its
+#  loaded config must equal what the same file stating `control: {placement:
+#  P}` loads to (the loader is the oracle, not the recipe's own copy), every
+#  shape artifact the two placements write must be byte for byte equal but
+#  for the ENTITY's firmware_version, which follows VERSION's major (2.96.0
+#  all-fabric, 3.96.0 split, #665) in the two artifacts that carry it and
+#  nowhere else, its soc_params.json must carry that loaded config's argv,
+#  and no tracked file may change: the recipe takes no tracked ownership.
+
+#: The shape artifacts a placement must not touch, by build() path label.
+RECIPE_SHAPE_ARTIFACTS = ("aem_overlay", "lwsrp_table", "lwsrp_svh", "csr_defaults_svh", "adp_shape_svh",
+                          "platform_shape", "aem_rom_svh", "gptp_ucode", "nvm_split")
+#: The two that carry the ENTITY's firmware_version (IEEE 1722.1-2021 7.2.1 Table 7-2, offset 116), the one
+#: field the placements differ in: the overlay's JSON key, and the ROM's 64 octets.
+RECIPE_VERSION_ARTIFACTS = ("aem_overlay", "aem_rom_svh")
+
+
+def _with_version(node, old, new):
+    """Parsed JSON `node` with every firmware_version key that reads `old` set to `new`."""
+    if isinstance(node, dict):
+        return {k: new if k == "firmware_version" and v == old else _with_version(v, old, new)
+                for k, v in node.items()}
+    if isinstance(node, list):
+        return [_with_version(v, old, new) for v in node]
+    return node
+
+
+def _version_field_only(label, fabric, split, versions):
+    """Whether two placements' artifact `label` are equal but for the ENTITY's firmware_version strings
+    `versions` (all-fabric, split): the overlay's every firmware_version key, the ROM's 64-octet field."""
+    if label == "aem_overlay":
+        a, b = json.loads(fabric), json.loads(split)
+        return a != b and _with_version(a, *versions) == b
+    octets = lambda text: bytes(int(h, 16) for h in re.findall(r"8'h([0-9A-Fa-f]{2})", text))  # noqa: E731
+    a, b = octets(fabric.decode()), octets(split.decode())
+    field = lambda v: v.encode() + bytes(64 - len(v))  # noqa: E731
+    at = a.find(field(versions[0]))
+    return (at >= 0 and a.count(field(versions[0])) == 1 and len(a) == len(b)
+            and a[:at] + field(versions[1]) + a[at + 64:] == b)
+
+
+def _tracked_generated():
+    """{path: sha256} of every tracked file a builder run can write."""
+    names = subprocess.run(["git", "ls-files", eb.GEN_CONFIG_DIR, eb.CSR_DEFAULTS_REL, eb.ADP_SHAPE_REL],
+                           cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    return {n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest() for n in names}
+
+
+def _recipe_findings(builder, name, path, tmp):
+    """Every way the placement recipe of one config, in both directions, departs from gate 23o's contract."""
+    out, before = [], _tracked_generated()
+    doc = yaml.safe_load(path.read_text())
+    drop = lambda c: {k: v for k, v in c.items() if k != "source"}  # noqa: E731
+    built = {}
+    for placement in eb.CONTROL_PLACEMENTS:
+        stated = Path(tmp) / f"stated-{placement}" / path.name
+        stated.parent.mkdir(parents=True, exist_ok=True)
+        stated.write_text(yaml.safe_dump(dict(doc, control={"placement": placement})))
+        want = eb.load_config(str(stated))
+        got = builder.with_placement(eb.load_config(str(path)), placement)
+        if drop(got) != drop(want):
+            keys = sorted(k for k in set(got) | set(want) if k != "source" and got.get(k) != want.get(k))
+            out.append(f"{name}: the {placement} recipe's config differs from the file stating the key in {keys}")
+        built[placement] = builder.build(str(path), str(Path(tmp) / placement), placement=placement)
+        argv = json.loads(Path(built[placement]["paths"]["soc_params"]).read_text())["argv"]
+        if argv != eb.emit_soc_argv(want):
+            out.append(f"{name}: the {placement} recipe's soc_params.json argv is not the stated config's")
+    fabric, split = built["all-fabric"], built["split"]
+    rev = eb.load_config(str(path))["entity"]["firmware_rev"]
+    versions = tuple(eb.rtl_firmware_version(rev, placement) for placement in eb.CONTROL_PLACEMENTS)
+    for label in RECIPE_SHAPE_ARTIFACTS:
+        a, b = fabric["paths"].get(label), split["paths"].get(label)
+        if (a is None) != (b is None):
+            out.append(f"{name}: the placements' {label} are not both built")
+        elif a and label in RECIPE_VERSION_ARTIFACTS:
+            if not _version_field_only(label, Path(a).read_bytes(), Path(b).read_bytes(), versions):
+                out.append(f"{name}: the placements' {label} differ in more than the firmware_version "
+                           f"{versions[0]} -> {versions[1]}")
+        elif a and Path(a).read_bytes() != Path(b).read_bytes():
+            out.append(f"{name}: the split recipe's {label} is not the all-fabric build's")
+    if _tracked_generated() != before:
+        out.append(f"{name}: the recipe changed a tracked file")
+    return out
+
+
+def test_placement_recipe() -> None:
+    """gate 23o - the split recipe: each config's own shape at control.placement: split, no tracked file written."""
+    bad = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, path in CONFIGS.items():
+            bad += _recipe_findings(eb, name, path, Path(tmp) / name)
+        assert not bad, "gate 23o:\n  " + "\n  ".join(bad)
+        path = CONFIGS["ax7101_1x1_tdm8"]
+        for placement in eb.CONTROL_PLACEMENTS:
+            for kwargs in ({"write_rtl": True}, {"write_fragment": True}):
+                try:
+                    eb.build(str(path), str(Path(tmp) / "own"), placement=placement, **kwargs)
+                except eb.ConfigError as exc:
+                    assert "the placement recipe writes no tracked file" in str(exc), (
+                        f"gate 23o: {placement} {kwargs} refused: {exc}")
+                else:
+                    raise AssertionError(f"gate 23o: the {placement} recipe took tracked ownership with {kwargs}")
+        try:
+            eb.with_placement(eb.load_config(str(path)), "both")
+        except eb.ConfigError as exc:
+            assert "placement recipe 'both' is not one of all-fabric, split" in str(exc), exc
+        else:
+            raise AssertionError("gate 23o: the recipe accepted the placement 'both'")
+        # negative controls: a recipe that also changes another key, and one that leaves the key unset
+        plants = {"the recipe also changes the UART baud rate": lambda cfg, p, real=eb.with_placement: {
+                      **real(cfg, p), "constraints": dict(cfg["constraints"], uart_baudrate=9600)},
+                  "the recipe leaves the config's own placement": lambda cfg, p: cfg}
+        for why, recipe in plants.items():
+            planted = types.SimpleNamespace(with_placement=recipe,
+                                            build=lambda *a, recipe=recipe, **k: _planted_build(recipe, *a, **k))
+            found = _recipe_findings(planted, "ax7101_1x1_tdm8", path, Path(tmp) / why.replace(" ", "-"))
+            assert any("differs from the file stating the key" in f for f in found), (
+                f"gate 23o accepted a recipe in which {why}: {found}")
+        # negative controls of the version-only comparison: a difference past the firmware_version field
+        versions = ("2.96.0", "3.96.0")
+        field = lambda v: v.encode() + bytes(64 - len(v))  # noqa: E731
+        rom = lambda v, tail: "".join(f"8'h{x:02X}," for x in b"head" + field(v) + tail)  # noqa: E731
+        overlay = lambda v, n: json.dumps({"entity": {"firmware_version": v, "name": n}}).encode()  # noqa: E731
+        assert _version_field_only("aem_rom_svh", rom(versions[0], b"t").encode(), rom(versions[1], b"t").encode(),
+                                   versions), "gate 23o: the version-only ROM comparison refused the field alone"
+        assert not _version_field_only("aem_rom_svh", rom(versions[0], b"t").encode(),
+                                       rom(versions[1], b"u").encode(), versions), (
+            "gate 23o: the version-only ROM comparison accepted a byte past the field")
+        assert _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[1], "a"), versions)
+        assert not _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[1], "b"),
+                                       versions), "gate 23o: the version-only overlay comparison accepted a name"
+        assert not _version_field_only("aem_overlay", overlay(versions[0], "a"), overlay(versions[0], "a"),
+                                       versions), "gate 23o: the version-only overlay comparison accepted no change"
+    print(f"  [gate 23o] {len(CONFIGS)} configs: each placement recipe loads to the config stating it, writes "
+          f"the stated argv and changes no tracked file; the two placements' {len(RECIPE_SHAPE_ARTIFACTS)} shape "
+          f"artifacts byte for byte equal but for the firmware_version in {len(RECIPE_VERSION_ARTIFACTS)}; "
+          f"--write-rtl, --write-fragment and an unknown placement refused by name; 2 planted recipes and 3 "
+          f"planted artifacts refused")
+
+
+def _planted_build(recipe, config_path, outdir=None, **kwargs):
+    """build() with the derivation's recipe replaced by a planted one: gate 23o's negative controls."""
+    real = eb.with_placement
+    eb.with_placement = recipe
+    try:
+        return eb.build(config_path, outdir, **kwargs)
+    finally:
+        eb.with_placement = real
 
 
 #  gate 23g (issue #156) - EVERY SHIPPED RECIPE CAN ACTUALLY RUN.
@@ -23855,13 +25173,15 @@ def test_every_recipe_elaborates() -> None:
         return
     for name in CONFIGS:                # every --entity-gen-dir a recipe names
         eb.build(CONFIGS[name], OUT)
-    cases = _recipe_cases()
     t0 = time.time()
     # The --output-dir token is left FOR _instance_params to substitute, so
     # the directory these `--build` runs are pointed at is the one it can
     # afterwards prove empty. Substituting a local temp here would put the
-    # proof out of its reach, which is the point of the token.
-    got = _instance_params(python, cases)
+    # proof out of its reach, which is the point of the token. A split
+    # recipe's platform image is the synthetic one (_with_synthetic_firmware).
+    with tempfile.TemporaryDirectory() as elf_dir:
+        cases = _with_synthetic_firmware(_recipe_cases(), _synthetic_firmware(elf_dir, python))
+        got = _instance_params(python, cases)
     bad, stale, ran = [], [], 0
     for label, argv in cases:
         verdict, detail = _classify_recipe(label, argv, got[label])
@@ -23895,10 +25215,12 @@ def test_recipe_smoke_gate_bites() -> None:
     python = _litex_or_skip("gate 23g mutation")
     if python is None:
         return
-    cases = [c for c in _recipe_cases() if c[0] not in KNOWN_UNRUNNABLE]
-    controls = [(label, _drop_flag(argv, "--entity-gen-dir", 1))
-                for label, argv in cases[:1] + cases[-1:]]
-    got = _instance_params(python, controls)
+    with tempfile.TemporaryDirectory() as elf_dir:
+        cases = _with_synthetic_firmware([c for c in _recipe_cases() if c[0] not in KNOWN_UNRUNNABLE],
+                                         _synthetic_firmware(elf_dir, python))
+        controls = [(label, _drop_flag(argv, "--entity-gen-dir", 1))
+                    for label, argv in cases[:1] + cases[-1:]]
+        got = _instance_params(python, controls)
     for label, _argv in controls:
         assert got[label].get("error") is not None, (
             f"gate 23g accepted `{label}` with --entity-gen-dir stripped - "
@@ -24226,51 +25548,98 @@ def _preservation_shim(tmp: Path, broken: str) -> Path:
     return where
 
 
+#: The file in a launch's HOME that gets one line for each builder run.
+BUILDER_CALLS = "builder.calls"
+
+
+def _launch_env(tmp: Path, path: str) -> dict[str, str]:
+    """The environment of a LAUNCH: a wrong one is seen, and starts nothing.
+
+    Its HOME holds what build.sh looks for before it launches: a Vivado
+    settings file, here empty, and a LiteX python3, here one that does
+    nothing.  So a launch that should have been refused gets to its LAUNCHED
+    line, and its detached job ends at once.  The python3 on PATH notes each
+    run of the builder and forwards it.  It answers the platform image's
+    check itself, or a checkout without an image would hide a wrong launch.
+    """
+    home = tmp / "home"
+    real = shutil.which("python3", path=path)
+    assert real, "this host has no python3 for the shim to forward to"
+    settings = re.search(r"^VIVADO_SETTINGS=\$HOME/(\S+)$",
+                         BUILD_SH.read_text(encoding="utf-8"), re.M)
+    assert settings, "build.sh no longer names its Vivado settings under HOME"
+    stubs = {
+        settings.group(1): "",
+        "litex-milan/venv/bin/python3": "#!/bin/bash\n",
+        "bin/python3": '#!/bin/bash\ncase "$1" in\n'
+                       f'*/endstation_builder.py) echo "$*" >> '
+                       f'"{home / BUILDER_CALLS}";;\n'
+                       '*/platform_image.py) exit 0;;\nesac\n'
+                       f'exec {real} "$@"\n',
+    }
+    for name, body in stubs.items():
+        stub = home / name
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    return {"HOME": str(home), "TMPDIR": str(home),
+            "PATH": f"{home / 'bin'}:{path}"}
+
+
 def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
                              planted=None, recipe: str = "arty",
-                             launch: bool = False) -> Any:
+                             launch: bool = False,
+                             launcher: Path = BUILD_SH) -> Any:
     """`build.sh <recipe>`, with one command of its preservation broken.
 
     `broken` None runs the launcher with its real commands; `planted` binds
     a throwaway config to the recipe the way an operator's BUILD_CFG does.
-    A LAUNCH (no `--dry-run`) gets a HOME of its own, under which neither
-    the work directory nor the Vivado settings file exists: an arm that
-    failed to refuse would print its LAUNCHED line and start nothing, so
-    the launch half is graded on any box with no bitstream reachable.
+    A LAUNCH (no `--dry-run`) runs in the environment of `_launch_env`, so
+    the launch half is graded on any box with no bitstream reachable.  Its
+    temporary directory is there too, so a snapshot it keeps goes with it.
     """
     env = {k: v for k, v in os.environ.items() if k != "BUILD_CFG"}
     if planted is not None:
         env["BUILD_CFG"] = str(planted.relative_to(ROOT))
+    if launch:
+        assert tmp is not None, "a launch needs a HOME of its own"
+        env.update(_launch_env(tmp, env["PATH"]))
     if broken is not None:
         assert tmp is not None, "a broken command needs a directory to live in"
         env["PATH"] = f"{_preservation_shim(tmp, broken)}:{env['PATH']}"
-    if launch:
-        assert tmp is not None, "a launch needs a HOME of its own"
-        home = tmp / "home"
-        home.mkdir(exist_ok=True)
-        env["HOME"] = str(home)
     args = [recipe] if launch else [recipe, "--dry-run"]
-    return subprocess.run(["bash", str(BUILD_SH)] + args, cwd=SOC_DIR,
+    return subprocess.run(["bash", str(launcher)] + args, cwd=SOC_DIR,
                           text=True, capture_output=True, env=env)
 
 
-def _tree_owning_recipe() -> tuple[str, Path] | tuple[None, None]:
-    """The recipe the entity gate lets LAUNCH, and the artefact it reads.
+def _tree_owning_recipe() -> tuple[str, Path]:
+    """The first recipe the entity gate lets LAUNCH, and the artefact it reads.
 
     A real launch is refused by the entity-definition gate before it
-    reaches the preservation, so the launch arm can only be the recipe
-    whose config owns the tracked entity definition.  build.sh's own dry
-    run says which one that is: it PREVIEWS that refusal for every recipe
-    whose config does not own the tree, and its provenance line names the
-    artefact a builder run of the accepted one rewrites.
+    reaches the preservation, so the launch arm needs a recipe whose config
+    owns the tracked entity definition.  `ces.tracked_owner` names that
+    config, and each recipe's provenance line names its own.  A dry run's
+    "would be REFUSED" does not help: it has other causes too, and a platform
+    image that is not built hid the owner from this search (#1239).
     """
+    source, owner = ces.tracked_owner(eb)
+    assert owner, f"no config is the tracked definition's source {source}"
     for name in _build_sh_recipe_names():
         proc = _run_broken_preservation(None, recipe=name)
-        named = re.search(r"design argv from (\S+) \(regenerated", proc.stdout)
-        if proc.returncode == 0 and "would be REFUSED" not in proc.stdout \
-                and named:
-            return name, Path(named.group(1))
-    return None, None
+        named = re.search(r"design argv from (\S+) \(regenerated from "
+                          r"([^\s)]+)\)", proc.stdout)
+        assert proc.returncode == 0 and named, (
+            f"{name}: a dry run gave no provenance line to read the config "
+            f"from:\n{proc.stderr[-2000:]}")
+        artefact, config = Path(named.group(1)), named.group(2)
+        built = json.loads(artefact.read_text(encoding="utf-8"))
+        assert built["_source_config"] == config, (
+            f"{name}: the provenance line names {config}, but {artefact} is "
+            f"from {built['_source_config']}")
+        if config == source:
+            return name, artefact
+    raise AssertionError(f"no build.sh recipe is bound to {source}, which owns "
+                         "the tracked entity definition: no launch to grade")
 
 
 def _assert_refused(proc: Any, why: str, names: str) -> None:
@@ -24295,34 +25664,79 @@ def _kept_copy(stderr: str, rel: str) -> Path:
     return kept
 
 
+def _grade_launch_over_a_failed_snapshot(
+        launcher: Path, recipe: str, artefact: Path, tmp: Path,
+        before: bytes) -> None:
+    """One real launch whose snapshot fails must refuse and start nothing.
+
+    The proof is the count of builder runs, and the time of the artefact
+    that a builder run rewrites.  The CSR header is only a guard here: a
+    config without `srp.rtl_table` never writes it.
+    """
+    csr = ROOT / eb.CSR_DEFAULTS_REL
+    calls = tmp / "home" / BUILDER_CALLS
+    calls.unlink(missing_ok=True)
+    stamp = artefact.stat().st_mtime_ns
+    proc = _run_broken_preservation("snapshot", tmp, recipe=recipe,
+                                    launch=True, launcher=launcher)
+    _assert_refused(proc, f"a LAUNCH of {recipe} over a failed snapshot",
+                    "COMPLETE copy")
+    assert csr.read_bytes() == before, (
+        f"a launch over a failed snapshot left {eb.CSR_DEFAULTS_REL} modified")
+    runs = len(calls.read_text().splitlines()) if calls.exists() else 0
+    kept = artefact.stat().st_mtime_ns == stamp
+    assert runs == 0 and kept, (
+        f"a launch over a failed snapshot ran the builder {runs} time(s) and "
+        f"{'kept' if kept else 'rewrote'} its artefact: {artefact}")
+
+
+#: Two careless launchers: a line of build.sh, what each has in its place, and
+#: the words of the grade that must catch it.  The first builds without a
+#: snapshot.  The second launches although its design argv was refused, which
+#: also shows that `_launch_env` lets a wrong launch get that far.
+CARELESS_LAUNCHERS = (
+    ('snapshot_tracked_generated || { rm -rf "$SNAP"; return 1; }',
+     "snapshot_tracked_generated",
+     "ran the builder 1 time(s) and rewrote its artefact"),
+    ('design=$(design_argv "$cfg") || exit 2',
+     'design=$(design_argv "$cfg") || design=""',
+     "build.sh exited 0"),
+)
+
+
 def _launch_over_a_failed_snapshot(tmp: Path, before: bytes) -> None:
     """The launch half: a real launch over a failed snapshot starts nothing.
 
     Every other arm is a `--dry-run`, and a dry run is the case an operator
     reaches for; the refusals are the same code either way, but "the same
-    code" is the claim, so one arm runs it as a LAUNCH.  It has to be the
+    code" is the claim, so one arm runs it as a LAUNCH.  It has to be a
     recipe the entity gate accepts, because that gate refuses a launch
-    before the preservation is reached, and it is graded on the artefact
-    the accepted recipe reads: a builder run rewrites it, so an unmoved
-    mtime is this arm's proof that nothing ran.
+    before the preservation is reached.
+
+    Each control is the same launch by a careless copy of build.sh.  The copy
+    is a new file beside the tracked one, because build.sh finds the tree from
+    its own path; only that file is removed again.
     """
     recipe, artefact = _tree_owning_recipe()
-    if recipe is None:
-        skip("gate 23k", "no build.sh recipe's config owns the tracked entity "
-                         "definition, so no recipe can reach a real launch")
-        return
-    csr = ROOT / eb.CSR_DEFAULTS_REL
-    stamp = artefact.stat().st_mtime_ns if artefact.is_file() else None
-    proc = _run_broken_preservation("snapshot", tmp, recipe=recipe,
-                                    launch=True)
-    _assert_refused(proc, f"a LAUNCH of {recipe} over a failed snapshot",
-                    "COMPLETE copy")
-    assert csr.read_bytes() == before, (
-        f"a launch over a failed snapshot left {eb.CSR_DEFAULTS_REL} modified")
-    now = artefact.stat().st_mtime_ns if artefact.is_file() else None
-    assert now == stamp, (
-        f"a launch over a failed snapshot still ran the builder: {artefact} "
-        "was rewritten although the file it protects could not be copied")
+    _grade_launch_over_a_failed_snapshot(BUILD_SH, recipe, artefact, tmp,
+                                         before)
+    text = BUILD_SH.read_text(encoding="utf-8")
+    for line, instead, verdict in CARELESS_LAUNCHERS:
+        assert text.count(line) == 1, f"build.sh no longer has one line: {line}"
+        with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=BUILD_SH.parent,
+                prefix="build_gate23k_", suffix=".sh") as careless:
+            careless.write(text.replace(line, instead))
+            careless.flush()
+            try:
+                _grade_launch_over_a_failed_snapshot(
+                    Path(careless.name), recipe, artefact, tmp, before)
+            except AssertionError as caught:
+                assert verdict in str(caught), (
+                    f"a launcher with {instead!r} was refused for another "
+                    f"reason than {verdict!r}: {caught}")
+            else:
+                raise AssertionError(f"a launcher with {instead!r} passed")
 
 
 def _failed_put_back(broken: str, why: str, tmp: Path, planted: Path,
@@ -24424,8 +25838,9 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
     run.  The ninth starts with the BOUND CONFIG's own tracked include
     absent instead, the half of the protected set a glob over existing
     files cannot offer.  The first five must leave the header
-    byte-identical and prove the builder never ran, by the include
-    directory it would have created not being there.  The two put-back
+    byte-identical and prove the builder never ran: the four previews by
+    the include directory it would have created not being there, the launch
+    by the count of its runs.  The two put-back
     arms must say what is still the run's output, keep the operator's
     bytes in a copy they name, and not claim they put anything back; the
     short one must leave exactly the prefix that copy wrote, which is the
@@ -24481,13 +25896,15 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
         csr.write_bytes(before)
     print(f"  [gate 23k] over {Path(eb.CSR_DEFAULTS_REL).name}: a refused "
           "temporary directory, a copy that failed, one short and loud, one "
-          "short and silent, the first as a real launch, a failed put-back, "
+          "short and silent, a failed put-back, "
           "one short and reporting success, and an absent file each refused "
           "with no launch line, no provenance line, the bytes on disk "
           "untouched or named with the copy kept for them, and no include "
           f"directory left behind; and over {Path(eb.ADP_SHAPE_INCLUDE).name} "
           "the bound config's own absent include refused the same way, with "
-          "its artefact not rewritten")
+          "its artefact not rewritten; and a real launch over the failed copy "
+          "refused with no builder run, while a launcher that builds all the "
+          "same and one that launches all the same were caught")
 
 
 #  gate 23h (issue #185) - THE TOOLCHAIN THIS SOC IS BUILT WITH IS THE ONE
@@ -25292,7 +26709,7 @@ def test_front_end_routing_gate_bites() -> None:
                                 r"assert_front_end_routed\((?:[^\n]*\n){2}",
                                 src["soc"])
                 assert blk, "gate 24d setup: cannot locate the refusal block"
-                anchor = "        platform = alinx_ax7101.Platform()\n"
+                anchor = "        platform = alinx_ax7101.Platform(part=args.fpga_part)\n"
                 assert anchor in src["soc"], \
                     "gate 24d setup: platform construction anchor moved"
                 src["soc"] = src["soc"].replace(blk.group(0), "\n", 1) \
@@ -25325,6 +26742,21 @@ def test_front_end_routing_gate_bites() -> None:
           f"losing its pins, a kind added on one side only, and the argv "
           f"itself selecting TDM for the Arty in BOTH tree states)")
 
+def _rtl_firmware_strings():
+    """milan_csr.sv's VERSION, its (major, minor), and the firmware string each control placement derives
+    from it: a split image's major is VERSION_SPLIT_MAJOR over the same minor (#665)."""
+    csr = (ROOT / "hdl/common/csr/milan_csr.sv").read_text()
+    m = re.search(r"parameter\s+logic\s*\[31:0\]\s+VERSION\s*=\s*"
+                  r"32'h([0-9A-Fa-f_]+)", csr)
+    assert m, "milan_csr.sv has no VERSION parameter"
+    s = re.search(r"parameter\s+logic\s*\[15:0\]\s+VERSION_SPLIT_MAJOR\s*=\s*16'h([0-9A-Fa-f_]+)", csr)
+    assert s, "milan_csr.sv has no VERSION_SPLIT_MAJOR parameter"
+    v = int(m.group(1).replace("_", ""), 16)
+    major, minor = (v >> 16) & 0xFFFF, v & 0xFFFF
+    split = int(s.group(1).replace("_", ""), 16)
+    return v, major, minor, {"all-fabric": f"{major}.{minor}.0", "split": f"{split}.{minor}.0"}
+
+
 def test_firmware_version_derived_from_rtl() -> None:
     """Gate 24: the version a controller reads is the version the fabric is.
 
@@ -25337,26 +26769,26 @@ def test_firmware_version_derived_from_rtl() -> None:
     The literal is read out of the RTL here, so this gate follows a VERSION
     bump instead of pinning one - a hardcoded expectation would be the same
     second copy the gate exists to forbid."""
-    csr = (ROOT / "hdl/common/csr/milan_csr.sv").read_text()
-    m = re.search(r"parameter\s+logic\s*\[31:0\]\s+VERSION\s*=\s*"
-                  r"32'h([0-9A-Fa-f_]+)", csr)
-    assert m, "milan_csr.sv has no VERSION parameter"
-    v = int(m.group(1).replace("_", ""), 16)
-    major, minor = (v >> 16) & 0xFFFF, v & 0xFFFF
-    want = f"{major}.{minor}.0"
+    v, major, minor, wants = _rtl_firmware_strings()
 
-    # every shipped config derives it, and none of them declares it
+    # every shipped config derives it at its placement, and none of them declares it
     ids = {}
     for name, path in CONFIGS.items():
         raw = yaml.safe_load(path.read_text())["entity"]
         assert "firmware_version" not in raw, \
             f"{name}: config re-declares entity.firmware_version"
         cfg = eb.load_config(path)
+        want = wants[cfg["control"]["placement"]]
         assert cfg["entity"]["firmware_version"] == want, \
             (f"{name}: firmware_version {cfg['entity']['firmware_version']!r} "
-             f"!= {want!r} derived from VERSION 0x{v:08X}")
+             f"!= {want!r} derived from VERSION 0x{v:08X} at {cfg['control']['placement']}")
         assert cfg["entity"]["firmware_rev"] == 0
         ids[name] = cfg["entity"]["entity_model_id"]
+        # 6.2.2.8 below: the placement moves the string, never the model id
+        for placement in eb.CONTROL_PLACEMENTS:
+            at = eb.with_placement(cfg, placement)["entity"]
+            assert (at["firmware_version"], at["entity_model_id"]) == (wants[placement], ids[name]), \
+                f"{name} at {placement}: {at['firmware_version']!r}, {at['entity_model_id']}"
 
     # 1722.1-2021 6.2.2.8 EXCLUDES firmware_version from what makes an entity
     # model "changed" ("In the ENTITY descriptor: available_index,
@@ -25385,6 +26817,7 @@ def test_firmware_version_derived_from_rtl() -> None:
     import gen_aem_store as g
     for name in CONFIGS:
         cfg = eb.load_config(CONFIGS[name])
+        want = wants[cfg["control"]["placement"]]
         M = g.build_model(g.spec_from_overlay(eb.emit_aem_overlay(cfg)))
         base = next(b for (t, i, b, _l) in M["directory"] if (t, i) == (0, 0))
         fld = M["rom"][base + 116: base + 116 + 64]
@@ -25410,9 +26843,10 @@ def test_firmware_version_derived_from_rtl() -> None:
             p.unlink()
 
     print(f"  [gate 24] firmware_version DERIVED from milan_csr VERSION "
-          f"0x{major:04X}_{minor:04X} -> {want!r}: 3/3 configs derive it and "
-          f"declare none, it lands zero-padded at ENTITY+116 in all 3 ROMs "
-          f"(1722.1 7.2.1 Table 7-2), no entity_model_id moves with it "
+          f"0x{major:04X}_{minor:04X} -> {wants['all-fabric']!r} all-fabric, {wants['split']!r} split: "
+          f"{len(CONFIGS)}/{len(CONFIGS)} configs derive it at their placement and "
+          f"declare none, it lands zero-padded at ENTITY+116 in all {len(CONFIGS)} ROMs "
+          f"(1722.1 7.2.1 Table 7-2), no entity_model_id moves with it or with the placement "
           f"(6.2.2.8 exclusion; arty_current still pinned "
           f"{DEPLOYED_MODEL_ID}), firmware_rev 7 -> {major}.{minor}.7 with "
           f"the same id, 4/4 bad declarations refused")
@@ -25420,6 +26854,9 @@ def _pools_variant(base, phys, pools, mutate=None):
     def m(c: dict[str, Any]) -> None:
         """Put the role-pools policy, its pools and the physical channel
         count on the config, then apply the caller's own edit."""
+        # These capacity fixtures exercise the fabric backend's 128 NAME
+        # records, independently of the shipping split backend's larger block.
+        c["control"] = {"placement": "all-fabric"}
         c["audio_interface"]["physical_channels"] = phys
         c["audio_interface"]["cluster_mapping"] = {"policy": "role-pools",
                                                    "pools": pools}
@@ -25523,8 +26960,10 @@ def _render_lanes_pinned_to_the_rtl(dp: str) -> tuple[dict, int]:
 
 #: Gate 24a (d)'s routed capture channels: enough for a physical pool, few
 #: enough that the model's writable names fit the saved-state NAME block. Its
-#: size until #652, 16, carries 187 names, and the builder refuses it.
-_PHYSICAL_POOL_CAPTURE = 8
+#: size until #652, 16, carries 187 names, and the builder refuses it; 8
+#: carried 123 until #584 gave each input port a cluster, and 131 since, past
+#: the block's 128, so the gate takes 4 (99 names).
+_PHYSICAL_POOL_CAPTURE = 4
 
 
 def _assert_physical_pool_reappears():
@@ -25641,7 +27080,8 @@ def _assert_overwide_pool_is_refused():
     # this variant's bus is tdm32, which the crossbar's 8-key lane cannot back
     # at all - so any nonzero render count here would declare a shape the
     # fabric refuses to elaborate. The dedicated refusals are gate 24a (f), and
-    # the INPUT half is then empty, which the total below states.
+    # the INPUT half is then one unrouted cluster a port (#584), which the
+    # total below states.
     gate = "gate 24a (e)"
     p = _pools_variant("ax7101_8x8", {"capture": 16, "render": 0},
                        {"pilot": True, "loopback": 72})
@@ -25649,7 +27089,7 @@ def _assert_overwide_pool_is_refused():
         cfg = eb.load_config(p)
         overlay = eb.emit_aem_overlay(cfg)
         counts = overlay["descriptor_counts"]
-        assert counts["AUDIO_CLUSTER"] == 8*(16+1+72), counts
+        assert counts["AUDIO_CLUSTER"] == 8*1 + 8*(16+1+72), counts
         names = nvm_shape.expected_names(counts)
         _check_names_refused(p, names, gate=gate)
         _check_rom_ceiling(cfg, overlay)
@@ -25677,27 +27117,28 @@ def test_d8_role_pools() -> None:
     static AUDIO_MAP falls through to the pool that can actually source the
     stream. The AX case (a board that routes NO audio pins) is the one the
     round exists for."""
-    # (a) the AX shape as shipped since #259: 0 physical, pilot, loopback 8.
-    #     Those are the complete live fabric pools. The listeners are
-    #     therefore empty-handed: the STREAM_PORT_INPUTs
-    #     exist and stay dynamically mapped (Milan 5.3.3.9) but truthfully
-    #     own ZERO local AUDIO_CLUSTER descriptors - the retired posture,
-    #     pinned.
+    # (a) the AX shape as shipped since #584: no capture channel, the FIRST
+    #     render channel only (render: 1, render_ports: first), pilot,
+    #     loopback 8. STREAM_PORT_INPUT 0 owns that render channel's one
+    #     cluster; ports 1-7 each own one `unrouted` cluster (Milan v1.2
+    #     5.3.3.8: a cluster, not a jack), and all stay dynamically mapped
+    #     (Milan 5.3.3.9).
     r = eb.build(CONFIGS["ax7101_8x8"], OUT)
     ovl = r["overlay"]
     check_port_layout(ovl, 8, 8)
     assert ovl["cluster_policy"] == "role-pools"
     assert ovl["physical_binding"]["physical_channels"] == \
-        {"capture": 0, "render": 0}, "the AX routes no audio pins"
+        {"capture": 0, "render": 1}, "the AX renders its first TDM channel alone (#584)"
     P_in, P_out = ovl["stream_ports"]["input"], ovl["stream_ports"]["output"]
-    assert all(p["clusters"] == 0 for p in P_in), P_in         # no pool at all
-    assert all(p["pool"] == [] for p in P_in), P_in
+    assert all(p["clusters"] == 1 for p in P_in), P_in         # one each, #584
+    assert [g["role"] for p in P_in for g in p["pool"]] == ["physical"] + ["unrouted"] * 7, P_in
     assert all(p.get("map_mode") == "dynamic" for p in P_in), P_in
     assert all(p["clusters"] == 9 for p in P_out), P_out       # 1 + 8
-    assert ovl["descriptor_counts"]["AUDIO_CLUSTER"] == 8*0 + 8*9 == 72
-    assert all(g["role"] != "physical" for p in P_in + P_out for g in p["pool"]), \
-        "a board with 0 routed channels must emit NO physical clusters"
-    # (b) the primary segment: an empty-handed listener has none (#259),
+    assert ovl["descriptor_counts"]["AUDIO_CLUSTER"] == 8*1 + 8*9 == 80
+    assert all(g["role"] != "physical" for p in P_out for g in p["pool"]), \
+        "a board with 0 routed capture channels must emit NO physical talker clusters"
+    # (b) the primary segment: listener 0's is its render channel, the other
+    #     listeners' their unrouted cluster (#584),
     #     and the talkers fall through to the first pool this BUILD can
     #     actually feed (task #65). LOOPBACK is still the pool the USER
     #     asked for (2026-07-28) and it comes back the moment
@@ -25708,7 +27149,7 @@ def test_d8_role_pools() -> None:
     #     talkers are map_mode dynamic (no AUDIO_MAP descriptors), so the
     #     identity lives in the DYNAMIC engine's power-on image
     #     (AEM_ODMAP_INIT_C).
-    assert all(p["primary_role"] is None for p in P_in)
+    assert [p["primary_role"] for p in P_in] == ["physical"] + ["unrouted"] * 7, P_in
     lane = (eb.load_config(CONFIGS["ax7101_8x8"])["interface"]
             ["cluster_fabric"]["loopback_lane"])
     want = "loopback" if lane else "pilot"
@@ -25732,9 +27173,9 @@ def test_d8_role_pools() -> None:
     assert byport[0][0] == "Loopback S0 ch 0" and byport[7][0] == "Loopback S7 ch 0"
     assert len({tuple(v) for v in byport.values()}) == 8, \
         "every talker port must offer a DIFFERENT loopback source set"
-    print(f"  [gate 24a] ax7101_8x8 role-pools: 72 AUDIO_CLUSTERs "
-          f"(8x empty-handed in, #259; 8x pilot1+loopback8 out), 0 physical "
-          f"because the board routes none, talker map -> {want} (fabric lane "
+    print(f"  [gate 24a] ax7101_8x8 role-pools: 80 AUDIO_CLUSTERs "
+          f"(in: the first render channel on port 0, 7x unrouted, #584; 8x "
+          f"pilot1+loopback8 out), 0 physical talker clusters, talker map -> {want} (fabric lane "
           f"{'on' if lane else 'off'}), 8 distinct loopback sources offered")
 
     _assert_physical_pool_reappears()
@@ -25757,12 +27198,11 @@ def _assert_render_lane_bounds_the_declared_width():
     wire-accountability gate exists to name. The bound is per LANE, and the
     lane follows from the DAC's presence and the declared bus.
 
-    A NARROWER lane is refused here too. Capture and render ride one serial
-    frame and the master serializer schedules its bits off the bus frame
-    position, so a TDM render lane is the full bus width or it is pruned;
-    `render: 4` on a tdm8 bus passed every named refusal and then failed
-    inside KL_tdm_render_master on FRAME_POS_W_P, which tells a config author
-    about an internal parameter rather than about the product rule."""
+    A NARROWER lane is a master's alone (#584). Capture and render ride one
+    serial frame; since #584 KL_tdm_render_master frames the bus's slots
+    (BUS_SLOTS_P) and stores the lane's, so a master lane renders exactly its
+    declared slots, and a codec-driven (slave) lane is still the full bus
+    width or pruned, refused by name rather than inside the serializer."""
     # (base config, physical_channels): each is past its own lane's width.
     for base, phys in (("ax7101_8x8", {"capture": 16, "render": 16}),
                        ("arty_4x4", {"capture": 2, "render": 3})):
@@ -25797,27 +27237,27 @@ def _assert_render_lane_bounds_the_declared_width():
                 "count: the render crossbar has no lane to project onto")
     finally:
         p.unlink()
-    # ...and the NARROW case, which is the one that used to reach the module.
-    # `render: 4` on the shipping tdm8 bus is inside the crossbar's key lane
-    # and inside the family width, so every bound above admits it; the rule it
-    # breaks is that both directions ride ONE frame. A tdm32 bus is the same
-    # rule seen from the other side: 8 is the widest lane the crossbar has and
-    # the bus is 32 slots, so that shape backs no render lane at all.
+    # ...and the NARROW case, `render: 4` on tdm8 and `render: 8` on tdm32: a MASTER lane renders exactly its
+    # declared slots since #584 (BUS_SLOTS_P); a codec-driven (slave) lane is the full bus width or pruned.
+    from unittest.mock import patch
     for base, phys, bus in (("ax7101_1x1_tdm8", {"capture": 8, "render": 4}, 8),
                             ("ax7101_8x8", {"capture": 8, "render": 8}, 32)):
         def _narrow(c, phys=phys):
             c["audio_interface"]["physical_channels"] = phys
         p = _variant(CONFIGS[base], _narrow)
         try:
-            try:
-                eb.load_config(p)
-            except eb.ConfigError as e:
-                assert "FULL bus width" in str(e), (base, phys, str(e))
-                assert f"{bus} slots" in str(e), (base, phys, str(e))
-            else:
-                raise AssertionError(
-                    f"{base} with physical_channels {phys} must be refused: a "
-                    "master render lane is the full bus width or it is pruned")
+            narrow = eb.load_config(p)
+            assert eb.render_slots(narrow) == phys["render"], (base, phys)
+            with patch.object(eb, "tdm_bus_master", return_value=False):
+                try:
+                    eb.load_config(p)
+                except eb.ConfigError as e:
+                    assert "FULL bus width" in str(e), (base, phys, str(e))
+                    assert f"{bus} slots" in str(e), (base, phys, str(e))
+                else:
+                    raise AssertionError(
+                        f"{base} with physical_channels {phys} on a slave bus must be "
+                        "refused: a slave render lane is the full bus width or it is pruned")
         finally:
             p.unlink()
     # The POSITIVE control: every tracked config's declared render width is
@@ -25835,13 +27275,14 @@ def _assert_render_lane_bounds_the_declared_width():
         seen[name] = (lane, want, eb.render_lane_base(cfg),
                       eb.render_slots(cfg))
     assert seen["ax7101_1x1_tdm8"] == ("tdm", 8, 2, 8), seen["ax7101_1x1_tdm8"]
-    assert seen["ax7101_8x8"] == ("tdm", 0, 2, 0), seen["ax7101_8x8"]
+    assert seen["ax7101_8x8"] == ("tdm", 1, 2, 1), seen["ax7101_8x8"]   # #584
     assert seen["arty_4x4"][:3] == ("i2s", 2, 0), seen["arty_4x4"]
     assert seen["arty_4x4"][3] == 0, "a DAC lane elaborates no TDM serializer"
     print("  [gate 24a] #447 render lane: the declared width is bounded by "
           "the LANE and not the family, a shape with no render endpoint "
-          "refuses a nonzero count, a TDM lane narrower than its own bus is "
-          f"refused with the full-bus-width rule, and every tracked config sits inside "
+          "refuses a nonzero count, a master TDM lane narrower than its bus renders "
+          f"its declared slots and a slave one is refused with the full-bus-width rule, "
+          f"and every tracked config sits inside "
           f"its own lane {seen}")
 
 
@@ -25875,12 +27316,19 @@ def test_d8_role_pools_reject() -> None:
         ("unknown pool key", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "pools", {"pilot": True, "tdm": 8})),
-        # every pool zero: empty-handed STREAM_PORT_INPUTs are legal since
-        # #259, but a STREAM_PORT_OUTPUT with no cluster block still is not
-        # - a talker needs a source, so the refusal stands
+        # every pool zero: a STREAM_PORT_OUTPUT with no cluster block is
+        # refused by name, STREAM_PORT_CLUSTER_MINIMUM (Milan v1.2 5.3.3.8,
+        # #584); an input port never is, it owns one unrouted cluster
         ("all pools zero", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "pools", {"pilot": False, "loopback": 0})),
+        # #584: render_ports is `every` or `first`, read by role-pools alone
+        ("unknown render_ports", "ax7101_8x8",
+         lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
+             "render_ports", "some")),
+        ("render_ports under another policy", "ax7101_8x8",
+         lambda c: c["audio_interface"].__setitem__(
+             "cluster_mapping", {"policy": "cap-at-interface", "render_ports": "first"})),
         ("unknown policy", "ax7101_8x8",
          lambda c: c["audio_interface"]["cluster_mapping"].__setitem__(
              "policy", "role-pool")),
@@ -25937,9 +27385,12 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # then -> 0x001BC5E4438F5B7B when #629 restored the per-AAF-listener
     # INPUT_STREAM CLOCK_SOURCE in the class order (one descriptor more, a
     # three-source CLOCK_DOMAIN list); the served pin moved with it
-    # (...0005 -> ...0006).
+    # (...0005 -> ...0006),
+    # then -> 0x001BC58289B9F932 when #981 took AEM_LAYOUT_REV 3 -> 4 to
+    # rotate every hash-derived id served for more than one model; the served
+    # pin stays ...0006, since pins move by hand (gate 40 holds its bytes).
     assert eb.load_config(CONFIGS["arty_current"])["model_id"]["hash"] == \
-        "0x001BC5E4438F5B7B"
+        "0x001BC58289B9F932"
     # arty_4x4's hash has now moved THREE times, correctly every time:
     # 0x001BC565E07E0DD6 -> 0x001BC5C42E0CEE8B when the per-board routing
     # gate forced tdm8 -> i2s_philips (no header existed), ->
@@ -25971,7 +27422,9 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # resolved gptp: section for AVB_INTERFACE port_number to take, and an
     # ELEVENTH -> 0x001BC549808B210C when #629 restored the four per-listener
     # INPUT_STREAM CLOCK_SOURCE descriptors, now followed by the AAF clock
-    # meter, after the CRF source (class order D1 = L1).
+    # meter, after the CRF source (class order D1 = L1), and a TWELFTH ->
+    # 0x001BC5D06F272F67 when #981 took AEM_LAYOUT_REV 3 -> 4: no descriptor
+    # byte moved but the id, which had been served for more than one model.
     # `interface.kind`, the descriptor set and
     # the byte layout are all model-shaping, so a shape change SHOULD move a
     # hash-derived id - that is the mechanism working. What must NOT move on
@@ -25979,7 +27432,7 @@ def _assert_pre_d8_model_ids_stay_pinned():
     # the model change that obliges it (#389 and #629 were two), never with
     # the recipe.
     assert eb.load_config(CONFIGS["arty_4x4"])["model_id"]["hash"] == \
-        "0x001BC549808B210C"
+        "0x001BC5D06F272F67"
 
 
 def test_d10_cluster_names() -> None:
@@ -26014,6 +27467,8 @@ def test_d10_cluster_names() -> None:
                     assert c["name"].split()[-1] in cnames, c
             elif c["role"] == "virtual":
                 assert c["name"].startswith("Virtual "), c
+            elif c["role"] == "unrouted":     # #584: an input port's, by its stream
+                assert c["direction"] == "input" and c["name"] == f"Unrouted S{c['port_index']}", c
             else:
                 assert c["role"] == "physical", c
                 assert c["name"].split()[0] in eb.IFACE_LABEL.values(), c
@@ -26114,8 +27569,8 @@ def test_d10_cluster_namer_paths() -> None:
     dropping `+ n`, and a physical namer that ignores channel_names each
     moved 56, 63 and 8 real names past every builder gate. Every name the
     builder produces for the loopback-bearing ax7101_8x8 (both directions:
-    its listeners are headless, and the golden records those empty ports
-    too) and for the channel_names config ax7101_1x1_tdm8 is therefore pinned
+    since #584 its listener port 0 owns its first render channel and ports 1-7
+    one unrouted cluster each) and for the channel_names config ax7101_1x1_tdm8 is therefore pinned
     in cluster_names_golden.json, generated from the implementation that a
     replay of every cluster_names() call proved byte-identical to the
     pre-refactor chain. Each of those three mutations fails here.
@@ -26146,7 +27601,7 @@ def test_d10_cluster_namer_paths() -> None:
                        "silently named as a loopback channel")
 
     # -- every known role still has a namer, and the table IS the dispatch ---
-    assert set(eb.CLUSTER_NAMERS) == {"physical", "virtual", "pilot", "loopback"}, \
+    assert set(eb.CLUSTER_NAMERS) == {"physical", "virtual", "pilot", "loopback", "input_loopback", "unrouted"}, \
         eb.CLUSTER_NAMERS
     for direction, roles in eb.PRIMARY_ROLE_ORDER.items():
         for role in roles:
@@ -26315,7 +27770,9 @@ def _assert_engine_pin_parser_derives(wire):
                "    e_hdr(p, 0x2, RA, 0x00, 54)\n"
                "    e_hdr(p, 0xB, RA, 0x01, 76)\n")
     got = eb.gptp_engine_pins(fixture)
-    assert got == dict(priority2=247, clock_class=0xF7, clock_accuracy=0xFD,
+    #! clockAccuracy (the fixture's 0xFD) is not an engine pin since #843:
+    #! the config passes it per image, so the parser must not return it.
+    assert got == dict(priority2=247, clock_class=0xF7,
                        offset_scaled_log_variance=0x436B,
                        log_sync_interval=-4, log_announce_interval=1,
                        log_pdelay_interval=0), got
@@ -26344,6 +27801,34 @@ def _assert_engine_pin_parser_derives(wire):
         assert "0 live matches for e_hdr Sync TX, need exactly 1" in str(e), e
     #! and the fixture path never poisons the real cache
     assert eb.gptp_engine_pins() == wire
+
+
+def _assert_avb_interface_is_the_wire(wire: dict[str, int]) -> None:
+    """Gate 26b step 2: each config's AVB_INTERFACE clock bytes are the
+    engine's Announce dataset, clockAccuracy the board's own (#843)."""
+    # every config's AVB_INTERFACE bytes 86..96 are BYTE-EXACT the wire
+    # dataset (priority1, clockQuality, priority2, domain, intervals),
+    # clockAccuracy the board's own (GPTP_CLOCK_ACCURACY_BY_BOARD)
+    for name in sorted(CONFIGS):
+        cfg = eb.load_config(CONFIGS[name])
+        accuracy = GPTP_CLOCK_ACCURACY_BY_BOARD[name.split("_", 1)[0]]
+        assert cfg["gptp"]["clock_accuracy"] == accuracy, (
+            f"{name}: gptp.clock_accuracy 0x{cfg['gptp']['clock_accuracy']:X}"
+            f", the board's decided value is 0x{accuracy:X} (#843)")
+        overlay = eb.emit_aem_overlay(cfg)
+        blob = eb._entity_model_image(cfg, overlay)["aem_desc.bin"]
+        avbi = image_descriptor(blob, 0x0009)
+        want = (bytes([cfg["gptp"]["priority1"], wire["clock_class"]])
+                + wire["offset_scaled_log_variance"].to_bytes(2, "big")
+                + bytes([accuracy, wire["priority2"], 0,
+                         wire["log_sync_interval"] & 0xFF,
+                         wire["log_announce_interval"] & 0xFF,
+                         wire["log_pdelay_interval"] & 0xFF]))
+        assert avbi[86:96] == want, (
+            f"{name}: AVB_INTERFACE clock dataset {avbi[86:96].hex()} != "
+            f"the engine's Announce dataset {want.hex()} (1722.1-2021 "
+            f"7.2.8 bytes 86..96) - the descriptor claims a clock the "
+            f"wire does not carry ([R-parallel] on #228)")
 
 
 def test_gptp_dataset_matches_engine_announce() -> None:
@@ -26386,9 +27871,11 @@ def test_gptp_dataset_matches_engine_announce() -> None:
         v = one(rf"\s*e_hdr\(p,\s*{mtype},\s*\w+,\s*({n}),\s*\d+\)\s*$",
                 f"{name} e_hdr")
         logints[name] = v - 256 if v >= 128 else v
+    #! clockAccuracy, bits 23:16 of CQ_C, is the generator's default only:
+    #! since #843 every image takes the config's value by --clock-accuracy,
+    #! so it is graded per config below, not as an engine pin.
     wire = dict(priority2=p2,
                 clock_class=(cq >> 24) & 0xFF,
-                clock_accuracy=(cq >> 16) & 0xFF,
                 offset_scaled_log_variance=cq & 0xFFFF,
                 log_sync_interval=logints["Sync"],
                 log_announce_interval=logints["Announce"],
@@ -26399,52 +27886,142 @@ def test_gptp_dataset_matches_engine_announce() -> None:
         f"endstation_builder.gptp_engine_pins() {eb.gptp_engine_pins()} != "
         f"this gate's own parse {wire} - one of the two readers of "
         f"gen_gptp_ucode.py has rotted")
-    #! The consumed set is priority1 alone (--p1; MAC and clock frequency
-    #! ride --mac/--clk-hz from platform/constraints).  If the engine grows
-    #! an argument for a pinned field, the field must MOVE to the consumed
-    #! path, not stay refused.
-    assert eb.GPTP_ENGINE_CONSUMED == ("priority1",)
-    assert re.search(r'add_argument\("--p1"', gen), \
-        "the engine generator no longer consumes --p1"
+    #! The consumed set is priority1 (--p1) and, since FPGA-gPTP #100 gave
+    #! the generator --clock-accuracy, clock_accuracy (#843); MAC and clock
+    #! frequency ride --mac/--clk-hz from platform/constraints.  If the
+    #! engine grows an argument for a pinned field, the field must MOVE to
+    #! the consumed path, not stay refused.
+    assert eb.GPTP_ENGINE_CONSUMED == ("priority1", "clock_accuracy")
+    for flag in ("--p1", "--clock-accuracy"):
+        assert re.search(rf'add_argument\("{flag}"', gen), \
+            f"the engine generator no longer consumes {flag}"
 
-    # 2. every config's AVB_INTERFACE bytes 86..96 are BYTE-EXACT the wire
-    #    dataset (priority1, clockQuality, priority2, domain, intervals)
-    for name in sorted(CONFIGS):
-        cfg = eb.load_config(CONFIGS[name])
-        overlay = eb.emit_aem_overlay(cfg)
-        blob = eb._entity_model_image(cfg, overlay)["aem_desc.bin"]
-        avbi = image_descriptor(blob, 0x0009)
-        want = (bytes([cfg["gptp"]["priority1"], wire["clock_class"]])
-                + wire["offset_scaled_log_variance"].to_bytes(2, "big")
-                + bytes([wire["clock_accuracy"], wire["priority2"], 0,
-                         wire["log_sync_interval"] & 0xFF,
-                         wire["log_announce_interval"] & 0xFF,
-                         wire["log_pdelay_interval"] & 0xFF]))
-        assert avbi[86:96] == want, (
-            f"{name}: AVB_INTERFACE clock dataset {avbi[86:96].hex()} != "
-            f"the engine's Announce dataset {want.hex()} (1722.1-2021 "
-            f"7.2.8 bytes 86..96) - the descriptor claims a clock the "
-            f"wire does not carry ([R-parallel] on #228)")
+    _assert_avb_interface_is_the_wire(wire)
 
-    # 3. a config OMITTING every pinned key is filled from the engine
+    # 3. a config OMITTING every pinned key is filled from the engine, and
+    #    an omitted clock_accuracy is 802.1AS-2011 8.6.2.3 b)'s 0xFE
     thin = _variant(CONFIGS["ax7101_1x1_tdm8"],
-                    lambda c: [c["gptp"].pop(k, None) for k in wire])
+                    lambda c: [c["gptp"].pop(k, None)
+                               for k in (*wire, "clock_accuracy")])
     cfg = eb.load_config(thin)
     thin.unlink()
     for k, v in wire.items():
         assert cfg["gptp"][k] == v, \
             f"omitted gptp.{k} resolved to {cfg['gptp'][k]}, engine says {v}"
+    assert cfg["gptp"]["clock_accuracy"] == 0xFE, (
+        f"omitted gptp.clock_accuracy resolved to "
+        f"0x{cfg['gptp']['clock_accuracy']:X}, 802.1AS-2011 8.6.2.3 b) "
+        f"says 0xFE")
 
     _assert_engine_pin_parser_derives(wire)
 
 
     print(f"  [gate 26b] AVB_INTERFACE == wire Announce for all "
           f"{len(CONFIGS)} configs: priority2 {wire['priority2']}, "
-          f"clockQuality 0x{cq:08X}, log intervals "
+          f"clockClass 0x{wire['clock_class']:02X}, variance "
+          f"0x{wire['offset_scaled_log_variance']:04X}, clockAccuracy per "
+          f"board (AX7101 0x22, Arty 0xFE), log intervals "
           f"{wire['log_sync_interval']}/{wire['log_announce_interval']}/"
           f"{wire['log_pdelay_interval']}; omitted keys fill from the "
-          f"engine; the parser refuses a missing or twice-declared "
-          f"constant ([R-parallel] on #228)")
+          f"engine and clockAccuracy from 8.6.2.3 b); the parser refuses a "
+          f"missing or twice-declared constant ([R-parallel] on #228)")
+
+
+def _gptp_image(args: list[str], out: Path) -> bytes:
+    """The engine generator's own image for `args`, written to `out`."""
+    subprocess.run([sys.executable, str(eb.GPTP_UCODE_GENERATOR), "-o",
+                    str(out), *args], check=True, capture_output=True,
+                   text=True)
+    return out.read_bytes()
+
+
+def _assert_clock_accuracy_refusals() -> None:
+    """Gate 26c: a value outside Table 6 is refused; both ends are kept."""
+    for v in (0x00, 0x1F, 0x32, 0x7F, 0x80, 0xFD, 0xFF):
+        bad = _variant(CONFIGS["ax7101_1x1_tdm8"],
+                       lambda c, v=v: c["gptp"].__setitem__(
+                           "clock_accuracy", v))
+        try:
+            eb.load_config(bad)
+        except eb.ConfigError as e:
+            for part in ("gptp.clock_accuracy", f"0x{v:X}", "Table 6",
+                         "8.6.2.3"):
+                assert part in str(e), \
+                    f"0x{v:X} refused, but without {part!r}: {e}"
+        else:
+            raise AssertionError(
+                f"gate 26c: gptp.clock_accuracy 0x{v:X} was ACCEPTED - IEEE "
+                f"1588-2008 7.6.2.5 takes the value from Table 6 and "
+                f"802.1AS-2011 8.6.2.3 uses no other profile's range")
+        finally:
+            bad.unlink()
+    for v in (0x20, 0x31):
+        ok = _variant(CONFIGS["ax7101_1x1_tdm8"],
+                      lambda c, v=v: c["gptp"].__setitem__(
+                          "clock_accuracy", v))
+        try:
+            assert eb.load_config(ok)["gptp"]["clock_accuracy"] == v
+        finally:
+            ok.unlink()
+
+
+def test_gptp_clock_accuracy_per_board() -> None:
+    """Gate 26c (#843): each config's clockAccuracy reaches its gPTP image.
+
+    FPGA-gPTP #100 gave the engine generator --clock-accuracy, so the
+    clockAccuracy a board announces (802.1AS-2011 8.6.2.3) is the board's
+    claim, not an engine constant. This gate builds a 0x22 config (the
+    AX7101) and a 0xFE config (the Arty) through eb.build and requires each
+    image to be byte-equal to the generator's own image for the options
+    gptp_ucode_args() gives that config, with --clock-accuracy carrying the
+    board's value, and the two values to give different images. A value
+    outside IEEE 1588-2008 Table 6 is refused. The wire half is
+    tb/verilator/milan_dp's `gptp` and `gptp-lat` legs, which run images
+    made from these two configs through the same options and grade the
+    clockAccuracy of the DUT's own Announce; this gate pins that pairing in
+    the leg's Makefile."""
+    with tempfile.TemporaryDirectory() as td:
+        images = {}
+        for name in ("ax7101_1x1_tdm8", "arty_current"):
+            want = GPTP_CLOCK_ACCURACY_BY_BOARD[name.split("_", 1)[0]]
+            result = eb.build(CONFIGS[name], Path(td) / "build")
+            args = eb.gptp_ucode_args(result["cfg"])
+            assert "--clock-accuracy" in args, (
+                f"gate 26c: {name}'s generator options {args} carry no "
+                f"--clock-accuracy, so its image announces the engine's "
+                f"default and not its board's value")
+            i = args.index("--clock-accuracy")
+            assert int(args[i + 1], 0) == want, (
+                f"gate 26c: {name} passes --clock-accuracy {args[i + 1]}, "
+                f"its board decided 0x{want:02X}")
+            built = Path(result["paths"]["gptp_ucode"]).read_bytes()
+            ref = _gptp_image(args, Path(td) / f"{name}.hex")
+            assert built == ref, (
+                f"gate 26c: {name}'s gptp_ucode.hex is not the generator's "
+                f"image for {args}")
+            other = list(args)
+            other[i + 1] = "0xFE" if want == 0x22 else "0x22"
+            assert _gptp_image(other, Path(td) / f"{name}-other.hex") \
+                != built, (f"gate 26c: {name}'s image does not change with "
+                           f"--clock-accuracy, so it does not carry it")
+            images[name] = built
+        assert images["ax7101_1x1_tdm8"] != images["arty_current"]
+    _assert_clock_accuracy_refusals()
+    mk = (ROOT / "tb/verilator/milan_dp/Makefile").read_text()
+    for config, var, want in (
+            ("endstation_ax7101_1x1_tdm8.yaml", "GPTP_LEG", 0x22),
+            ("endstation_arty_current.yaml", "GPTP_LAT", 0xFE)):
+        assert re.search(rf"^{var}_CONFIG = \.\./\.\./\.\./configs/"
+                         rf"{re.escape(config)}$", mk, re.M), \
+            f"gate 26c: milan_dp's {var}_CONFIG is no longer {config}"
+        assert re.search(rf"^{var}_ACCURACY = 0x{want:02X}$", mk, re.M), \
+            f"gate 26c: milan_dp's {var}_ACCURACY is no longer 0x{want:02X}"
+    print("  [gate 26c] clockAccuracy per board (#843): the AX7101 build's "
+          "image carries --clock-accuracy 0x22 and the Arty's 0xFE, each "
+          "byte-equal to the generator's image for gptp_ucode_args() and "
+          "different under the other value; values outside IEEE 1588-2008 "
+          "Table 6 refused; milan_dp's gptp and gptp-lat legs run those two "
+          "configs and grade the Announce octet on the wire")
 
 
 def test_pp_window_contract() -> None:
@@ -26600,6 +28177,77 @@ def _assert_image_spans_are_baked(name, ent, overlay, aem, aemi):
     #! = 1, so 0 is the only index SET_CONFIGURATION could select.
     assert _be_uint(ent, 308, 2) == 1, f"{name}: configurations_count != 1"
     assert _be_uint(ent, 310, 2) == 0, f"{name}: current_configuration != 0"
+
+
+def test_station_mac_ul_bit_warns() -> None:
+    """Gate 28b (#840): the prototype identities, and the U/L-bit warning.
+
+    The decisions of 2026-11-05 give the AX7101 station MAC
+    02:4B:4C:4B:4C:01 and the Arty 02:4B:4C:4B:4C:02, both locally
+    administered, with entity_id and clockIdentity still MAC-derived, and
+    no octet of those EUI-64 identities 0x00 (#840). IEEE
+    802-2014 8.2 and 8.4 put the U/L bit at bit 1 of the first octet (also
+    IEEE 802.1AS-2011 8.5.2.2.1 NOTE 2). A set U/L bit is not an
+    IEEE-assigned EUI-48, which 802.1AS-2011 8.5.2.2.1 and IEEE 1588-2008
+    7.5.2.2.2 require of the MAC a clockIdentity is formed from, so the
+    builder WARNS and still builds: a warning, never a refusal.
+
+    Arms: every tracked config carries its decided address and entity_id,
+    no octet of which is zero, and draws exactly one warning; a universally
+    administered variant draws none, and so does one whose other first-octet
+    bits are set; setting bit 1 alone of that variant draws it back; and the
+    CLI writes the warning on stderr, keeps it off stdout, and exits 0 having
+    written its outputs."""
+    decided = {"ax7101_8x8": ("02:4b:4c:4b:4c:01", 0x024B4CFFFE4B4C01),
+               "ax7101_1x1_tdm8": ("02:4b:4c:4b:4c:01", 0x024B4CFFFE4B4C01),
+               "arty_current": ("02:4b:4c:4b:4c:02", 0x024B4CFFFE4B4C02),
+               "arty_4x4": ("02:4b:4c:4b:4c:02", 0x024B4CFFFE4B4C02),
+               "arty_8ch": ("02:4b:4c:4b:4c:02", 0x024B4CFFFE4B4C02)}
+    assert set(decided) == set(CONFIGS), \
+        f"gate 28b: decided identities {sorted(decided)} != configs {sorted(CONFIGS)}"
+    for name, (mac, eid) in decided.items():
+        cfg = eb.load_config(str(CONFIGS[name]))
+        assert cfg["platform"]["mac_address"] == mac, \
+            f"gate 28b {name}: station MAC {cfg['platform']['mac_address']}, decided {mac}"
+        assert eb.derive_entity_id(cfg) == eid, \
+            f"gate 28b {name}: entity_id {eb.derive_entity_id(cfg):016X}, decided {eid:016X}"
+        assert all(eid.to_bytes(8, "big")), \
+            f"gate 28b {name}: entity_id {eid:016X} has a zero octet"
+        warned = eb.identity_warnings(cfg)
+        assert len(warned) == 1 and mac in warned[0] and "U/L bit" in warned[0] \
+            and "#840" in warned[0], \
+            f"gate 28b {name}: locally administered {mac} drew {warned!r}, not one U/L warning"
+    print(f"  {len(decided)} configs: decided identity, no zero octet, one U/L-bit warning each")
+
+    def with_mac(mac: str) -> Callable[[dict], None]:
+        """A config mutation that sets the station MAC to `mac`."""
+        return lambda c: c["platform"].__setitem__("mac_address", mac)
+
+    # IEEE 802.1AS-2011 8.5.2.2.1 NOTE 4's universally administered example,
+    # the same with every other first-octet bit but I/G set, and each with
+    # the U/L bit alone set.
+    for mac, warns in (("ac:de:48:23:45:67", False), ("fc:de:48:23:45:67", False),
+                       ("ae:de:48:23:45:67", True), ("fe:de:48:23:45:67", True)):
+        cfg = eb.load_config(str(_variant(CONFIGS["ax7101_1x1_tdm8"], with_mac(mac))))
+        warned = eb.identity_warnings(cfg)
+        assert bool(warned) == warns, \
+            f"gate 28b: {mac} {'should' if warns else 'should not'} warn; got {warned!r}"
+    print("  U/L bit alone decides the warning: 2 universal variants silent, 2 local warn")
+    out = Path(tempfile.mkdtemp(prefix="gate28b-"))
+    try:
+        cli = subprocess.run([sys.executable, str(HERE / "endstation_builder.py"),
+                              str(CONFIGS["ax7101_1x1_tdm8"]), "-o", str(out)],
+                             capture_output=True, text=True, timeout=600)
+        needle = "WARNING: platform.mac_address 02:4b:4c:4b:4c:01 has the U/L bit set"
+        assert cli.returncode == 0, \
+            f"gate 28b: the U/L warning refused the build: rc {cli.returncode} {cli.stderr[-300:]}"
+        assert needle in cli.stderr, f"gate 28b: CLI stderr lacks {needle!r}: {cli.stderr[-300:]}"
+        assert "WARNING" not in cli.stdout, "gate 28b: the warning reached stdout"
+        assert (out / "endstation_ax7101_1x1_tdm8" / "aem_overlay.json").is_file(), \
+            "gate 28b: a warned build wrote no AEM overlay"
+    finally:
+        shutil.rmtree(out, ignore_errors=True)
+    print("  CLI: warning on stderr, exit 0, outputs written")
 
 
 def test_image_identity_is_baked() -> None:
@@ -27145,7 +28793,9 @@ def test_schema_11_configs_accepted_unchanged() -> None:
             legacy = eb.load_config(old)
         finally:
             old.unlink()
-        assert eb.emit_soc_argv(legacy) == eb.emit_soc_argv(tracked), name
+        # a split argv names the config's own image by the config's name, which is the file's (#665)
+        argv = lambda c: [a.replace(eb.ctrl_firmware_path(c), "<own image>") for a in eb.emit_soc_argv(c)]  # noqa: E731
+        assert argv(legacy) == argv(tracked), name
         assert legacy["model_id"] == tracked["model_id"], name
         images = [eb._entity_model_image(c, eb.emit_aem_overlay(c))["aem_desc.bin"]
                   for c in (tracked, legacy)]
@@ -27805,12 +29455,13 @@ def _raising_census() -> list[int] | None:
     raise RuntimeError("planted census failure")
 
 
-def _key_map_rows(doc: str) -> dict[str, list[str]]:
+def _key_map_rows(doc: str, heading: str = KEY_MAP_HEADING) -> dict[str, list[str]]:
     """{config key path: the row numbers that carry it}, from the section 3
-    table's key column. The key column is the second cell of every row
+    table's key column (or the table under `heading`, gate 41's section 6).
+    The key column is the second cell of every row
     below the header; a backticked dotted path is a key, `{a,b}` expands,
     anything else in the cell (a derived fact, prose) is not a key."""
-    start = doc.index(KEY_MAP_HEADING)
+    start = doc.index(heading)
     end = doc.find("\n## ", start + 1)
     rows: dict[str, list[str]] = {}
     for line in doc[start:end if end > 0 else None].splitlines():
@@ -28820,10 +30471,8 @@ def _grade_device_fields(label: str, got: dict[str, int], wire_pn: int) -> None:
         f"reads two different numbers for one port (#462)")
     assert got["reset_time"] == 0, (
         f"{label}: IDENTIFY CONTROL reset_time {got['reset_time']} promises "
-        f"a return to the default value after that many milliseconds "
-        f"(1722.1-2021 7.2.22). Nothing in this entity performs it: "
-        f"SET_CONTROL writes the volatile IDENTIFY row and no timer reads "
-        f"it back, so the value stands until a controller writes 0 (#463)")
+        f"a return to default after that many microseconds (1722.1-2021 "
+        f"7.2.22). Shipping images must advertise zero to disable expiry (#463)")
 
 
 def _planted_port_number_image(wire_pn: int) -> dict[str, int]:
@@ -28892,11 +30541,9 @@ def test_descriptor_fields_name_this_device() -> None:
     both single values a controller acts on, and both said something this
     device does not do.  The descriptor named port 0 while the fabric gPTP
     plane announces `OUR_PORTNUM_C` in the sourcePortIdentity of every
-    message it transmits.  And it declared a 3 ms return to default that
-    nothing performs: Milan v1.2 5.3.12 makes the IDENTIFY value volatile
-    with 0 as its state after RESET - a power cycle, not a countdown - and
-    5.4.2.17/.18 require SET_CONTROL and GET_CONTROL and no expiry, so the
-    value stands until a controller writes one.
+    message it transmits.  The old IDENTIFY descriptor advertised a 3 microsecond
+    reset_time. Shipping images advertise zero to keep IDENTIFY set until
+    changed or reset (Milan v1.2 5.3.12).
 
     THE ENGINE'S NUMBER IS PARSED HERE, out of gen_gptp_ucode.py, for gate
     26b's reason: asking the builder for its own derivation and comparing it
@@ -29061,11 +30708,9 @@ def test_boot_policy_follows_the_declaration() -> None:
 
 def test_nvm_firmware_shapes() -> None:
     """Compile and grade the saved-state writer for every generated shape."""
-    # A hosted runner took 594 s before #671's generated read-fault windows;
-    # the larger campaign needs room beyond the former 600 s limit.
-    subprocess.run(
-        [sys.executable, str(ROOT / "sw/firmware/nvm_hosttest/test_nvm_firmware.py"),
-         "--self-test"], check=True, cwd=ROOT, timeout=1200)
+    # its planted defects run once, in the workflow's "Saved-state writer gate"
+    subprocess.run([sys.executable, str(ROOT / "sw/firmware/nvm_hosttest/test_nvm_firmware.py")],
+                   check=True, cwd=ROOT, timeout=1200)
 
 
 def test_soc_option_refusals() -> None:
@@ -29086,12 +30731,16 @@ def test_clock_crossing_constraints() -> None:
 
 def test_commercial_timing_grade() -> None:
     """Pin the release conditions and prove that the real platform consumes them."""
-    from test_timing_grade import test_platform_hooks, test_pll_grade, test_timing_grade_contract
+    from test_timing_grade import (test_board_parts, test_board_variant_docs, test_layout_from_soch,
+                                   test_platform_hooks, test_pll_grade, test_timing_grade_contract)
 
     test_timing_grade_contract()
+    test_board_variant_docs()
     python = _litex_or_skip("timing grade platform")
     if python is not None:
         test_platform_hooks(python)
+        test_board_parts(python)
+        test_layout_from_soch(python)
         test_pll_grade(python)
 
 
@@ -29166,7 +30815,8 @@ def _name_boundary_variant(names: int) -> Path:
     listeners, talkers, sources = _NAME_BOUNDARY_SHAPES[names]
 
     def widen(cfg: dict) -> None:
-        """Copy the one stream line per direction, numbered."""
+        """Exercise the all-fabric backend's 128-record NAME block."""
+        cfg["control"]["placement"] = "all-fabric"
         streams = cfg["streams"]
         first_in, first_out = streams["listeners"][0], streams["talkers"][0]
         streams["listeners"] = [dict(first_in, name=f"Stream In {k}") for k in range(listeners)]
@@ -29367,8 +31017,846 @@ def test_name_count_fits_the_nvm_name_block() -> None:
           f"check red: {'; '.join(caught)}")
 
 
+# ================================================================== gate 39 ===
+#: The split placement's record space, layout 3 (#823 decision 1, the split
+#: placement's): the NAME block's first and last id and the id space,
+#: docs/design/SAVED_STATE_FORMAT_32X32.md section 2. Pinned here, not read,
+#: so a moved declaration reddens this gate rather than moving it with the
+#: builder.
+_SPLIT_NAME_FIRST, _SPLIT_NAME_LAST, _SPLIT_ID_SPACE = 222, 1128, 1129
+#: The NAME capacity's declaration line, as a control rewrites it.
+_SPLIT_NAME_DECL = "#define NVM3_CAP_NAME 907u"
+#: The bound shape: the shipping 1x1 TDM8 config with 32 listener and talker
+#: rows, the #859 census's two other limits lifted in memory (16 rows per
+#: direction, a 5-bit SRP row index). The record space is sized for it.
+_SPLIT_BOUND_ROWS = 32
+
+
+@contextlib.contextmanager
+def _census_limits_lifted() -> Iterator[None]:
+    """The builder with the 16-row stream cap and the 5-bit SRP row index
+    lifted (#859): rows are parsed by the builder's own parser 16 at a time.
+    Neither is the record space's limit; both are restored on exit."""
+    original, bits = eb._streams, eb.SRP_CTX_IDX_BITS
+
+    def chunked(lst: list, ctx: str, direction: str, rate_hz: int = 48000) -> list:
+        """The builder's own row parser, fed at most 16 rows at a time."""
+        rows = []
+        for k in range(0, len(lst), 16):
+            rows += original(lst[k:k + 16], ctx, direction, rate_hz)
+        return rows
+
+    eb._streams, eb.SRP_CTX_IDX_BITS = chunked, 8
+    try:
+        yield
+    finally:
+        eb._streams, eb.SRP_CTX_IDX_BITS = original, bits
+
+
+def _split_bound_overlay() -> tuple[Path, dict]:
+    """The bound shape's config (the caller unlinks it) and its overlay."""
+    def widen(cfg: dict) -> None:
+        """Copy the one stream line per direction to the bound shape's rows."""
+        streams = cfg["streams"]
+        first_in, first_out = streams["listeners"][0], streams["talkers"][0]
+        streams["listeners"] = [dict(first_in, name=f"Stream In {k}") for k in range(_SPLIT_BOUND_ROWS)]
+        streams["talkers"] = [dict(first_out, name=f"Stream Out {k}") for k in range(_SPLIT_BOUND_ROWS)]
+        for waiver in cfg.get("model_lint_waivers") or []:
+            if waiver.get("type") == "STREAM_PORT_INPUT":
+                waiver["last"] = _SPLIT_BOUND_ROWS - 1
+
+    path = _variant(CONFIGS["ax7101_1x1_tdm8"], widen)
+    with _census_limits_lifted():
+        overlay = eb.emit_aem_overlay(eb.load_config(path))
+    return path, overlay
+
+
+def _one_more_name(overlay: dict) -> dict:
+    """The overlay with one more named descriptor: a clock source."""
+    counts = dict(overlay["descriptor_counts"], CLOCK_SOURCE=overlay["descriptor_counts"]["CLOCK_SOURCE"] + 1)
+    return dict(overlay, descriptor_counts=counts)
+
+
+def _check_split_pinned(space) -> None:
+    """The declaration reads as section 2 states it."""
+    name = space.block("NAME")
+    assert (name.base, name.last, space.id_space) == (_SPLIT_NAME_FIRST, _SPLIT_NAME_LAST, _SPLIT_ID_SPACE), (
+        f"gate 39: the NAME block is ids {name.base} to {name.last} of {space.id_space}, not "
+        f"{_SPLIT_NAME_FIRST} to {_SPLIT_NAME_LAST} of {_SPLIT_ID_SPACE}")
+
+
+def _check_split_accepts(overlay: dict, emit: Callable[[dict], dict] = eb.emit_nvm_split) -> None:
+    """The bound shape fills the NAME block exactly and is accepted, its
+    split output naming every block at the declaration's first id."""
+    names = nvm_shape.expected_names(overlay["descriptor_counts"])
+    try:
+        split = emit(overlay)
+    except eb.ConfigError as exc:
+        raise AssertionError(f"gate 39: the bound shape's {names} names refused: {exc}") from exc
+    space = eb.nvm_split_capacity()
+    blocks = {b["group"]: b for b in split["blocks"]}
+    assert blocks["NAME"]["count"] == names == blocks["NAME"]["capacity"], (
+        f"gate 39: the bound shape has {names} names; its split output counts {blocks['NAME']['count']} of "
+        f"{blocks['NAME']['capacity']}")
+    assert all(blocks[b.group]["first_id"] == b.base and blocks[b.group]["capacity"] == b.cap
+               for b in space.blocks), "gate 39: the split output's blocks are not the declaration's"
+
+
+def _check_split_refuses(overlay: dict, emit: Callable[[dict], dict] = eb.emit_nvm_split) -> None:
+    """One name over the block is refused, naming the count, the capacity
+    and the declaration line."""
+    over = _one_more_name(overlay)
+    names = nvm_shape.expected_names(over["descriptor_counts"])
+    where = eb.nvm_split_capacity().block("NAME").where
+    try:
+        emit(over)
+    except eb.ConfigError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError(f"gate 39: {names} names accepted by the split placement's layout 3")
+    for figure in (f"{names} NAME records", f"holds {names - 1}", where):
+        assert figure in message, f"gate 39: the {names}-name refusal does not name {figure!r}: {message}"
+
+
+def _check_all_fabric_refuses(overlay: dict, entries: Callable[[dict], int] = eb._adp_name_entries) -> None:
+    """The all-fabric placement keeps today's bounds: the bound shape is
+    refused for its names (N_NAME_MAX_C) and, unlifted, for its rows."""
+    try:
+        entries(overlay)
+    except eb.ConfigError as exc:
+        assert "N_NAME_MAX_C" in str(exc), f"gate 39: the all-fabric refusal names another bound: {exc}"
+    else:
+        raise AssertionError("gate 39: the all-fabric shape header accepts the bound shape's names")
+    try:
+        eb._streams([{"name": "probe", "channels": 8}] * _SPLIT_BOUND_ROWS, "probe", "listener")
+    except eb.ConfigError as exc:
+        assert "max 16 per direction" in str(exc), f"gate 39: the row refusal moved: {exc}"
+    else:
+        raise AssertionError(f"gate 39: the builder accepts {_SPLIT_BOUND_ROWS} stream rows unlifted")
+
+
+def _check_split_output_written() -> None:
+    """The shipping 1x1 build writes the split output, and it is the
+    overlay's record space under the declaration."""
+    with tempfile.TemporaryDirectory(prefix="gate39.") as tmp:
+        result = eb.build(str(CONFIGS["ax7101_1x1_tdm8"]), tmp)
+        written = json.loads(Path(result["paths"]["nvm_split"]).read_text())
+    assert written == eb.emit_nvm_split(result["overlay"]), "gate 39: nvm_split.json is not the overlay's"
+    assert written["declaration"] == str(eb.NVM_LAYOUT3_H.relative_to(eb.ROOT)), written["declaration"]
+
+
+@contextlib.contextmanager
+def _planted_layout3(old: str, new: str) -> Iterator[Path]:
+    """eb.NVM_LAYOUT3_H pointed at a copy of the declaration with `old`, which
+    must occur once, replaced by `new`; the real path restored on exit."""
+    real = eb.NVM_LAYOUT3_H
+    text = real.read_text(encoding="utf-8")
+    assert text.count(old) == 1, f"gate 39: control anchor {old!r} is not unique"
+    with tempfile.TemporaryDirectory(prefix="gate39-h.") as tmp:
+        planted = Path(tmp) / real.name
+        planted.write_text(text.replace(old, new), encoding="utf-8")
+        eb.NVM_LAYOUT3_H = planted
+        try:
+            yield planted
+        finally:
+            eb.NVM_LAYOUT3_H = real
+
+
+def _split_controls(overlay: dict) -> list[str]:
+    """Each check turned red by a planted defect: the capacity moved either
+    way, a block before NAME grown, the refusal's words, the all-fabric bound
+    pointed at the split's, and the reader's own refusals."""
+    caught = []
+    for planted, check, reason in (
+            ("#define NVM3_CAP_NAME 906u", lambda: _check_split_accepts(overlay), "names refused"),
+            ("#define NVM3_CAP_NAME 908u", lambda: _check_split_refuses(overlay), "names accepted")):
+        with _planted_layout3(_SPLIT_NAME_DECL, planted):
+            caught.append(_expect_red(planted, check, reason, "gate 39"))
+    with _planted_layout3("#define NVM3_CAP_MAPO 32u", "#define NVM3_CAP_MAPO 33u"):
+        caught.append(_expect_red("a block before NAME grown", lambda: _check_split_pinned(eb.nvm_split_capacity()),
+                                  "the NAME block is ids 223", "gate 39"))
+    caught.append(_expect_red("refusal naming no figure", lambda: _check_split_refuses(
+        overlay, lambda _o: (_ for _ in ()).throw(eb.ConfigError("too many names"))), "does not name", "gate 39"))
+    caught.append(_expect_red("refusal removed", lambda: _check_split_refuses(
+        overlay, lambda o: {"blocks": []}), "names accepted", "gate 39"))
+    caught.append(_expect_red("the all-fabric bound read from the split's", lambda: _check_all_fabric_refuses(
+        overlay, lambda o: eb.aem_name_count(o)), "accepts the bound shape", "gate 39"))
+    for label, new, reason in (
+            ("declaration commented out", f"// {_SPLIT_NAME_DECL}", "0 live"),
+            ("declaration in hex", "#define NVM3_CAP_NAME 0x38bu", "not a decimal"),
+            ("declaration repeated", f"{_SPLIT_NAME_DECL}\n{_SPLIT_NAME_DECL}", "2 live")):
+        with _planted_layout3(_SPLIT_NAME_DECL, new):
+            caught.append(_expect_red(label, eb.nvm_split_capacity, reason, "gate 39"))
+    with _planted_layout3("#define NVM3_ID_NAME (NVM3_ID_MAPO + NVM3_CAP_MAPO)", "#define NVM3_ID_NAME 222u"):
+        caught.append(_expect_red("NAME base off the chain", eb.nvm_split_capacity, "must follow one another",
+                                  "gate 39"))
+    return caught
+
+
+def test_split_record_space_bounds_the_split_output() -> None:
+    """Gate 39 (#823): the split placement's record space is layout 3, read
+    from its one declaration (nvm_layout3.h of the split's store). The bound
+    shape (32x32 TDM8, its 907 names at the NAME block's last id) is accepted
+    by the builder's split output and one more name is refused, naming both
+    figures; the all-fabric placement keeps refusing that shape at today's
+    bounds; the shipping build writes the split output; and each check has a
+    planted control that turns it red."""
+    space = eb.nvm_split_capacity()
+    _check_split_pinned(space)
+    path, overlay = _split_bound_overlay()
+    try:
+        _check_split_accepts(overlay)
+        _check_split_refuses(overlay)
+        _check_all_fabric_refuses(overlay)
+        _check_split_output_written()
+        caught = _split_controls(overlay)
+    finally:
+        path.unlink()
+    print(f"  [gate 39] layout 3 read from {space.header}: NAME ids {_SPLIT_NAME_FIRST} to {_SPLIT_NAME_LAST} of "
+          f"{_SPLIT_ID_SPACE}; the 32x32 TDM8 shape's {space.block('NAME').cap} names accepted by the split "
+          f"output, {space.block('NAME').cap + 1} refused; the all-fabric header refuses the same shape "
+          "(N_NAME_MAX_C) and its 32 rows; the 1x1 build writes nvm_split.json")
+    print(f"  [gate 39] {len(caught)}/{len(caught)} planted defects turned their check red: {'; '.join(caught)}")
+
+
+# --------------------------------- gates 41 and 42: the host profile (#983) --
+HOST_EXAMPLE = ROOT / "configs/host/endstation_host_example.yaml"
+#: The host profile's section of the builder page; it ends at the next `## `.
+HOST_SECTION_HEADING = "## 6. The descriptor-only host profile"
+#: The firmware generators the host profile feeds, each run as its own CLI.
+HOST_GENERATORS = ("sw/firmware/ctrl/adp/adp_entity.py", "sw/firmware/ctrl/aecp/aecp_entity.py",
+                   "sw/firmware/ctrl/srp/srp_entity.py")
+#: Where the stated gPTP dataset lands in AVB_INTERFACE (IEEE 1722.1-2021
+#: Table 7-13): (dataset key, offset, octets).
+AVB_INTERFACE_GPTP_FIELDS = (
+    ("priority1", 86, 1), ("clock_class", 87, 1), ("offset_scaled_log_variance", 88, 2),
+    ("clock_accuracy", 90, 1), ("priority2", 91, 1), ("domain", 92, 1), ("log_sync_interval", 93, 1),
+    ("log_announce_interval", 94, 1), ("log_pdelay_interval", 95, 1), ("port_number", 96, 2))
+#: The figures of one THE SHAPES row (ctrl_loop.h), printed by gate 41's probe.
+SHAPE_FIGURES = ("CTRL_LOOP_SOURCES", "CTRL_LOOP_SINKS", "CTRL_LOOP_SLICE_US", "CTRL_LOOP_BUILD_PASS_US",
+                 "CTRL_LOOP_BUILD_ONE_PASS_US", "CTRL_LOOP_SRP_UNIT_US", "CTRL_LOOP_RETRY_COLD_US",
+                 "CTRL_LOOP_RETRY_ATTEMPT_US", "CTRL_LOOP_ALONE_US", "CTRL_LOOP_QUEUED_MS", "CTRL_LOOP_TX_MS")
+#: THE DRAIN's registration figures ctrl_loop.h states by shape after THE
+#: SHAPES (#977), which shape_costs.py does not read.
+DRAIN_FIGURES = ("CTRL_LOOP_SRP_REG_US", "CTRL_LOOP_SETTLE_ALONE", "CTRL_LOOP_DECLARE_ALONE")
+#: The figures ctrl_loop.h gained after the host shape was first stated, which
+#: ctrl_loop_host.h states as BUDGETS, not measurements: the 8x8/1if row's, a
+#: superset of 1x1/1if's. Every other host figure is the 1x1/1if row's.
+HOST_BUDGET_FIGURES = ("CTRL_LOOP_ALONE_US", *DRAIN_FIGURES)
+#: The FPGA rows the host figures are held to: 1x1/1if's, and 8x8/1if's for
+#: the budgets.
+HOST_BASE_ROW, HOST_BUDGET_ROW = (1, 2, 2), (1, 9, 9)
+
+
+def _host_generated(tmp: Path, config: Path = HOST_EXAMPLE) -> dict[str, Path]:
+    """Each firmware generator's header for `config`, written into `tmp`, by
+    its stem; srp_entity.py's for one interface, the host profile's."""
+    out = {}
+    for tool in HOST_GENERATORS:
+        dest = tmp / f"{config.stem}.{Path(tool).stem}.h"
+        shape = ["--interfaces", "1"] if Path(tool).stem == "srp_entity" else []
+        ran = subprocess.run([sys.executable, "-B", str(ROOT / tool), str(config), "-o", str(dest), *shape],
+                             capture_output=True, text=True, check=False)
+        assert ran.returncode == 0, f"gate 41: {tool} refused {config.name}: {ran.stderr}"
+        out[Path(tool).stem] = dest
+    return out
+
+
+def _srp_shape_header(tmp: Path, config: Path, n_if: int) -> Path:
+    """srp_entity.py's shape header for `config` at `n_if` interfaces, written
+    into `tmp`: the header a build at that many interfaces takes."""
+    dest = tmp / f"{config.stem}.srp_entity.if{n_if}.h"
+    ran = subprocess.run([sys.executable, "-B", str(ROOT / "sw/firmware/ctrl/srp/srp_entity.py"), str(config),
+                          "-o", str(dest), "--interfaces", str(n_if)], capture_output=True, text=True, check=False)
+    assert ran.returncode == 0, f"gate 41: srp_entity.py refused {config.name} at {n_if} interfaces: {ran.stderr}"
+    return dest
+
+
+def _check_lwsrp_options(header: str, n_if: int, name: str) -> None:
+    """A shape header states lwSRP's options at its streams and `n_if`
+    interfaces as srp_entity.py's LWSRP_OPTIONS lists them, and no other."""
+    tree = ast.parse((ROOT / "sw/firmware/ctrl/srp/srp_entity.py").read_text(encoding="utf-8"))
+    table = next(ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.Assign)
+                 and [getattr(n, "id", None) for n in node.targets] == ["LWSRP_OPTIONS"])
+    streams = tuple(int(n) for n in re.findall(r"^#define CTRL_SRP_(?:SOURCES|SINKS) (\d+)u$", header, re.M))
+    stated = tuple(re.findall(r"^#define (LWSRP_\w+) (\w+)$", header, re.M))
+    assert stated == table.get((n_if, *streams), ()), \
+        f"gate 41: {name}'s shape header at {n_if} interfaces states the lwSRP options {stated}, not " \
+        f"srp_entity.py's for {(n_if, *streams)}: {table.get((n_if, *streams), ())}"
+
+
+def _check_host_model(cfg: dict, overlay: dict, blob: bytes) -> None:
+    """The first user's inventory (#983), as the overlay states it and the
+    image serves it: STREAM_INPUT 0 AAF and 1 CRF, STREAM_OUTPUT 0 AAF, no
+    CRF output, ADP 1 source and 2 sinks; AVB_INTERFACE carries the stated
+    gPTP dataset, octet for octet."""
+    aaf = f"0x{eb.aaf_pcm32(8, 48000):016X}"
+    inputs, outputs = overlay["stream_inputs"], overlay["stream_outputs"]
+    assert [(s["kind"], s["formats"][0]) for s in inputs] == [("aaf", aaf), ("crf", eb.CRF_FORMAT_DEFAULT)], \
+        f"gate 41: the host example's STREAM_INPUTs are {inputs}"
+    assert [(s["kind"], s["formats"]) for s in outputs] == [("aaf", [aaf])], \
+        f"gate 41: the host example's STREAM_OUTPUTs are {outputs}"
+    entity = image_descriptor(blob, 0x0000)
+    sources, sinks = (int.from_bytes(entity[at:at + 2], "big") for at in (24, 28))
+    assert (sources, sinks) == (1, 2), f"gate 41: the image's ENTITY advertises {sources}/{sinks}"
+    avb = image_descriptor(blob, 0x0009)
+    for key, at, width in AVB_INTERFACE_GPTP_FIELDS:
+        want = cfg["gptp"][key] & ((1 << 8 * width) - 1)
+        got = int.from_bytes(avb[at:at + width], "big")
+        assert got == want, f"gate 41: AVB_INTERFACE {key} at {at} reads {got:#x}, the config states {want:#x}"
+
+
+def _check_host_headers(headers: dict[str, Path], blob: bytes) -> None:
+    """The three generated headers agree with the model: ADP's counts, the
+    shape header's (1, 2), the AEM image's CRC."""
+    adp = headers["adp_entity"].read_text(encoding="utf-8")
+    for field in (".talker_stream_sources = 0x1u", ".listener_stream_sinks = 0x2u"):
+        assert field in adp, f"gate 41: adp_entity.py's header lacks {field}"
+    shape = headers["srp_entity"].read_text(encoding="utf-8")
+    for line in ("#define CTRL_SRP_SOURCES 1u", "#define CTRL_SRP_SINKS 2u"):
+        assert line in shape, f"gate 41: srp_entity.py's header lacks {line}"
+    crc = f"#define AECP_ENTITY_CRC 0x{binascii.crc32(blob):08x}u"
+    assert crc in headers["aecp_entity"].read_text(encoding="utf-8"), \
+        f"gate 41: aecp_entity.py's image is not the builder's ({crc} absent)"
+
+
+def _contract_at(n_if: int, tmp: Path) -> Path:
+    """The mailbox contract at `n_if` interfaces, written into `tmp` for a
+    probe to force-include ahead of the tree's (its include guard then keeps
+    the tree's out), as a two-interface arm's build does."""
+    text = (ROOT / "sw/firmware/ctrl/mbx/mbx_contract.h").read_text(encoding="utf-8")
+    assert text.count("#define MBX_N_IF 1u\n") == 1, "gate 41: mbx_contract.h does not state MBX_N_IF 1u once"
+    dest = tmp / f"mbx_contract_if{n_if}.h"
+    dest.write_text(text.replace("#define MBX_N_IF 1u\n", f"#define MBX_N_IF {n_if}u\n"), encoding="utf-8")
+    return dest
+
+
+def _shape_figures(cc: str, shape_h: Path, host: bool, tmp: Path, n_if: int = 1) -> dict[str, int] | str:
+    """THE SHAPES row ctrl_loop.h selects for `shape_h` at `n_if` interfaces,
+    with or without CTRL_HOST_PLATFORM: its figures and MBX_N_IF, or the
+    compiler's words when refused. `shape_h` must be the header a build at
+    `n_if` interfaces takes, its lwSRP options that count's
+    (_check_lwsrp_options)."""
+    _check_lwsrp_options(shape_h.read_text(encoding="utf-8"), n_if, shape_h.name)
+    probe = tmp / "shape_probe.c"
+    names = ("MBX_N_IF", *SHAPE_FIGURES, *DRAIN_FIGURES)
+    probe.write_text('#include <stdio.h>\n#include "ctrl_loop.h"\nint main(void) {\n'
+                     + "".join(f'    printf("%u\\n", (unsigned){name});\n' for name in names)
+                     + "    return 0;\n}\n", encoding="utf-8")
+    exe = tmp / "shape_probe"
+    ctrl = ROOT / "sw/firmware/ctrl"
+    built = subprocess.run([cc, "-std=c11", "-Werror", "-pedantic", *(["-DCTRL_HOST_PLATFORM"] if host else []),
+                            "-include", str(_contract_at(n_if, tmp)), "-include", str(shape_h),
+                            f"-I{ctrl / 'loop'}", f"-I{ctrl / 'mbx'}", str(probe), "-o", str(exe)],
+                           capture_output=True, text=True, check=False)
+    if built.returncode:
+        return built.stderr
+    printed = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.split()
+    figures = dict(zip(names, map(int, printed)))
+    assert figures.pop("MBX_N_IF") == n_if, f"gate 41: the shape probe did not build at {n_if} interfaces"
+    return figures
+
+
+#: The tracked files that may name CTRL_HOST_PLATFORM: the guard that selects
+#: the host shape, the host shape's header, its documentation, this gate and
+#: the firmware test arms that build the host shape's program
+#: (srp_arms.host_shape_arms). A build input of an image naming it would let an
+#: FPGA image take the host shape.
+HOST_MACRO_FILES = ("docs/ENDSTATION_BUILDER.md", "sw/builder/test_builder.py",
+                    "sw/firmware/ctrl/host/ctrl_loop_host.h", "sw/firmware/ctrl/loop/ctrl_loop.h",
+                    "sw/firmware/ctrl/test/srp_arms.py")
+SHAPES_WORDS = "THE SHAPES: the shape (MBX_N_IF, CTRL_SRP_SOURCES, CTRL_SRP_SINKS) is not one ctrl_loop.h lists"
+#: THE SHAPES' text reader, which the service-budget harness's gates read the
+#: table through, and the header the host shape is stated in.
+SHAPES_READER = ROOT / "tb/verilator/ctrl_service_budget/shape_costs.py"
+LOOP_HEADER = ROOT / "sw/firmware/ctrl/loop/ctrl_loop.h"
+HOST_SHAPE_HEADER = ROOT / "sw/firmware/ctrl/host/ctrl_loop_host.h"
+#: The host profile's shape (interfaces, talker sources, listener sinks).
+HOST_SHAPE = (1, 1, 2)
+#: The guard in ctrl_loop.h that selects the host shape before THE SHAPES.
+HOST_SHAPE_GUARD = ('#if defined(CTRL_HOST_PLATFORM) && CTRL_LOOP_SHAPE(1u, 1u, 2u)\n'
+                    '#include "../host/ctrl_loop_host.h"\n#else\n')
+
+
+def _shapes_reader() -> types.ModuleType:
+    """shape_costs.py, loaded from its source without a bytecode cache."""
+    module = types.ModuleType("shape_costs")
+    module.__file__ = str(SHAPES_READER)
+    exec(compile(SHAPES_READER.read_text(encoding="utf-8"), str(SHAPES_READER), "exec"), module.__dict__)
+    return module
+
+
+def _shapes_as_read(reader: types.ModuleType, text: str) -> dict[tuple[int, int, int], dict[str, int]]:
+    """THE SHAPES as the tree's reader takes ctrl_loop.h's text
+    (shape_costs.listed): the table must read, list no host shape, and
+    every figure it reads must be defined in the text once per listed row and
+    nowhere else, so that a reader taking a figure's first definition takes
+    an FPGA row's. Returns the table by shape."""
+    try:
+        table = {tuple(s): row for s, row in reader.listed(text).items()}
+    except ValueError as refused:
+        raise AssertionError(f"gate 41: shape_costs.py does not read THE SHAPES: {refused}") from None
+    assert HOST_SHAPE not in table, f"gate 41: THE SHAPES list the host shape {HOST_SHAPE} as an FPGA row"
+    for name in reader.NAMES + reader.BOUNDS:
+        defined = len(re.findall(rf"^#define {name} ", text, re.M))
+        assert defined == len(table), \
+            f"gate 41: ctrl_loop.h defines {name} {defined} times, not once for each of its {len(table)} listed shapes"
+    return table
+
+
+def _check_shapes_text() -> dict[tuple[int, int, int], dict[str, int]]:
+    """ctrl_loop.h reads through shape_costs.py with the host shape outside
+    THE SHAPES; the two placements that would break that are refused: the
+    host row inside the #if chain (where shape_costs.listed raises), and its
+    figures stated in ctrl_loop.h beside the chain. Returns the table."""
+    reader = _shapes_reader()
+    text = LOOP_HEADER.read_text(encoding="utf-8")
+    table = _shapes_as_read(reader, text)
+    assert text.count(HOST_SHAPE_GUARD) == 1, "gate 41: ctrl_loop.h does not select the host shape by its guard"
+    host_rows = "".join(line + "\n" for line in HOST_SHAPE_HEADER.read_text(encoding="utf-8").splitlines()
+                        if line.startswith("#define CTRL_LOOP_") and not line.startswith("#define CTRL_LOOP_HOST_H"))
+    assert len(host_rows.splitlines()) == len(reader.NAMES + reader.BOUNDS + DRAIN_FIGURES), \
+        f"gate 41: ctrl_loop_host.h states {len(host_rows.splitlines())} figures, not THE SHAPES' row of names " \
+        f"and THE DRAIN's"
+    unlisted = f'#else\n#error "{SHAPES_WORDS}"\n'
+    assert text.count(unlisted) == 1, "gate 41: THE SHAPES do not end in their #error once"
+    plants = {
+        "the host row inside THE SHAPES' chain": (text.replace(
+            unlisted, "#elif defined(CTRL_HOST_PLATFORM) && CTRL_LOOP_SHAPE(1u, 1u, 2u)\n" + host_rows + unlisted),
+            "shape_costs.py does not read THE SHAPES: ctrl_loop.h lists a shape not as three numbers"),
+        "the host row's figures stated in ctrl_loop.h beside THE SHAPES": (text.replace(
+            '#include "../host/ctrl_loop_host.h"\n', host_rows),
+            f"ctrl_loop.h defines {reader.NAMES[0]} {len(table) + 1} times"),
+    }
+    for name, (planted, reason) in plants.items():
+        assert planted != text, f"gate 41: the plant '{name}' did not apply"
+        _expect_red(name, lambda p=planted: _shapes_as_read(reader, p), reason, "gate 41")
+    return table
+
+
+def _check_fpga_rows(cc: str, table: dict, host: dict[str, int],
+                     tmp: Path) -> tuple[list[str], list[str], dict[tuple[int, int, int], dict[str, int]]]:
+    """At one and at two interfaces, every FPGA config's row as the compiler
+    selects it is the row shape_costs.py reads for its shape, and is the same
+    with CTRL_HOST_PLATFORM defined; a shape THE SHAPES do not list is refused
+    with the macro as without it, unless it is the host shape, which the
+    macro gives the host figures (`host`) as it does the host profile.
+    Returns the points THE SHAPES refuse, those of them at the host shape,
+    and each listed shape's figures as compiled."""
+    unlisted, at_host, compiled = [], [], {}
+    for name, path in CONFIGS.items():
+        for n_if in (1, 2):
+            fpga_h = _srp_shape_header(tmp, path, n_if)
+            streams = tuple(int(n) for n in re.findall(r"^#define CTRL_SRP_(?:SOURCES|SINKS) (\d+)u$",
+                                                        fpga_h.read_text(encoding="utf-8"), re.M))
+            plain = _shape_figures(cc, fpga_h, False, tmp, n_if)
+            marked = _shape_figures(cc, fpga_h, True, tmp, n_if)
+            if isinstance(plain, str):
+                assert SHAPES_WORDS in plain, f"gate 41: {name}'s shape probe failed for another cause: {plain}"
+                if (n_if, *streams) == HOST_SHAPE:
+                    assert marked == host, \
+                        f"gate 41: CTRL_HOST_PLATFORM gave {name} at the host shape {marked}, not the host figures"
+                    at_host.append(f"{name}/{n_if}if")
+                else:
+                    assert isinstance(marked, str) and SHAPES_WORDS in marked, \
+                        f"gate 41: CTRL_HOST_PLATFORM let {name} at {n_if} interfaces past THE SHAPES: {marked}"
+                unlisted.append(f"{name}/{n_if}if")
+                continue
+            assert plain == marked, \
+                f"gate 41: CTRL_HOST_PLATFORM moved {name}'s THE SHAPES row at {n_if} interfaces: {plain} -> {marked}"
+            shape = (n_if, plain["CTRL_LOOP_SOURCES"], plain["CTRL_LOOP_SINKS"])
+            row = {k: v for k, v in plain.items()
+                   if k not in ("CTRL_LOOP_SOURCES", "CTRL_LOOP_SINKS", *DRAIN_FIGURES)}
+            assert table.get(shape) == row, \
+                f"gate 41: {name} at {shape} compiles {row}, but shape_costs.py reads {table.get(shape)}"
+            compiled[shape] = {k: v for k, v in plain.items() if k not in ("CTRL_LOOP_SOURCES", "CTRL_LOOP_SINKS")}
+    return unlisted, at_host, compiled
+
+
+#: What the host profile's public files (HOST_PUBLIC_FILES), which a board
+#: repository copies, must not name: this repository's test programs and its
+#: gates by number. They state what they claim by function.
+HOST_PRIVATE_WORDS = (r"\btest_\w+\.(?:py|cpp)\b", r"\b[Gg]ate \d+\b")
+
+
+def _check_host_public_text(texts: dict[str, str] | None = None) -> list[str]:
+    """The host shape's header and the host example name no test program of
+    this repository and no gate by number (HOST_PRIVATE_WORDS). `texts`
+    stands in for a file's text by its path, for a plant. Returns the files
+    read."""
+    files = (HOST_SHAPE_HEADER, HOST_EXAMPLE)
+    for path in files:
+        rel = str(path.relative_to(ROOT))
+        text = (texts or {}).get(rel) or path.read_text(encoding="utf-8")
+        named = sorted({m for w in HOST_PRIVATE_WORDS for m in re.findall(w, text)})
+        assert not named, f"gate 41: {rel} names {named}; state it by function"
+    return [str(p.relative_to(ROOT)) for p in files]
+
+
+def _host_macro_files() -> list[str]:
+    """Every tracked file naming CTRL_HOST_PLATFORM."""
+    listed = subprocess.run(["git", "grep", "-l", "CTRL_HOST_PLATFORM"], cwd=ROOT,
+                            capture_output=True, text=True, check=False)
+    assert listed.returncode in (0, 1), f"gate 41: git grep failed: {listed.stderr}"
+    return sorted(listed.stdout.split())
+
+
+#: The service-budget grader's directory, whose slice rule (slice_grade.py)
+#: holds a pass of one SRP record to the larger of the slice and
+#: CTRL_LOOP_ALONE_US at the point's shape.
+GRADER_DIR = ROOT / "tb/verilator/ctrl_service_budget"
+
+
+def _check_host_alone_graded(host: dict[str, int]) -> str:
+    """The grader's slice rule at the host figures (`host`, as compiled): a
+    pass of one SRP record is held to CTRL_LOOP_ALONE_US, the host budget,
+    and refused a CPU cycle over it; a pass of two records to the slice. The
+    host row is planted into a copy of THE SHAPES for the grader alone
+    (shape_costs.at's planted text), never into ctrl_loop.h. Returns what it
+    held."""
+    if str(GRADER_DIR) not in sys.path:
+        sys.path.insert(0, str(GRADER_DIR))
+    import grade as grader
+    import shape_costs
+    import slice_grade
+    text = (ROOT / shape_costs.HEADER).read_text(encoding="utf-8")
+    unlisted = f'#else\n#error "{shape_costs.UNLISTED}"\n'
+    row = "#elif CTRL_LOOP_SHAPE(1u, 1u, 2u)\n" + "".join(f"#define {n} {host[n]}u\n"
+                                                          for n in shape_costs.NAMES + shape_costs.BOUNDS)
+    planted = text.replace(unlisted, row + unlisted)
+    assert planted != text, "gate 41: THE SHAPES do not end in their #error once"
+    sys_hz, cpu_hz, start, shape = 100_000_000, 50_000_000, 5000, shape_costs.Shape(*HOST_SHAPE)
+
+    def graded(records: int, cycles: int) -> dict:
+        """The slice grade of one pass of `records` SRP records lasting `cycles` CPU cycles."""
+        lines = [f"PASS 1 {2 * start} {start} {cycles + 300} instr=10 store_mbx=1 W {2 * start + 2}:1:0"]
+        if records == 1:
+            lines.append(f"SPAN {2 * start + 20} {start + 10} {cycles - 10} 00001000 srp_mbx:receive")
+        else:
+            lines += [f"SPAN {2 * start + 20} {start + 10} {cycles - 110} 00001000 srp_mbx:receive",
+                      f"SPAN {2 * start + 2 * cycles - 160} {start + cycles - 80} 80 00001000 srp_mbx:receive"]
+        log = grader.parse("\n".join([*lines, "SUMMARY passes=1", "RESULT: PASS"]) + "\n", sys_hz, cpu_hz)
+        return slice_grade.held(log, shape)
+
+    real_at = shape_costs.at
+    shape_costs.at = lambda given, root=shape_costs.ROOT, texts=None: real_at(given, root,
+                                                                             {shape_costs.HEADER: planted})
+    try:
+        alone_us, slice_us = slice_grade.alone_us(shape), slice_grade.stated_us(shape)
+        alone, limit = alone_us * cpu_hz // 1_000_000, slice_us * cpu_hz // 1_000_000
+        kept = {"one record at the budget": graded(1, alone), "two records at the slice": graded(2, limit)}
+        over = {"one record a cycle over the budget": graded(1, alone + 1),
+                "two records a cycle over the slice": graded(2, limit + 1)}
+    finally:
+        shape_costs.at = real_at
+    assert (alone_us, slice_us) == (host["CTRL_LOOP_ALONE_US"], host["CTRL_LOOP_SLICE_US"]), \
+        f"gate 41: the grader holds a host pass to {alone_us} us alone and {slice_us} us, not the host figures"
+    for label, held in kept.items():
+        assert held["over"] == [], f"gate 41: the grader refused a host pass of {label}: {held['over']}"
+    for label, held in over.items():
+        assert [o["kind"] for o in held["over"]] == ["srp"], f"gate 41: the grader passed a host pass of {label}"
+    assert over["one record a cycle over the budget"]["over"][0]["held"] == alone, \
+        "gate 41: the grader held a host pass of one record to another length than its budget"
+    return f"a pass of one record at {alone_us} us kept and one CPU cycle over refused, of two at {slice_us} us"
+
+
+def _check_host_shape(cc: str, host_h: Path, tmp: Path, table: dict) -> tuple[list[str], list[str]]:
+    """The host shape (1, 1, 2) for a CTRL_HOST_PLATFORM build alone, outside
+    THE SHAPES, whose rows shape_costs.py read as `table`
+    (_check_shapes_text): the macro selects the host figures, which are the
+    FPGA 1x1/1if row's as ctrl_loop_host.h states, but for the figures
+    stated as budgets (HOST_BUDGET_FIGURES), each the 8x8/1if row's and no
+    less than 1x1/1if's; without the macro, and at
+    two interfaces with it, the host shape is refused by THE SHAPES' #error;
+    every FPGA config's row is the same with and without the macro and is
+    the one shape_costs.py reads (_check_fpga_rows); and no build input of
+    this tree names the macro. Returns the FPGA points THE SHAPES refuse (an
+    all-fabric shape no split image is built at), and those of them at the
+    host shape."""
+    refused = _shape_figures(cc, host_h, False, tmp)
+    assert isinstance(refused, str) and SHAPES_WORDS in refused, \
+        f"gate 41: (1, 1, 2) without CTRL_HOST_PLATFORM was not refused by THE SHAPES: {refused}"
+    two = _shape_figures(cc, host_h, True, tmp, 2)
+    assert isinstance(two, str) and SHAPES_WORDS in two, \
+        f"gate 41: the host shape's streams at two interfaces were not refused by THE SHAPES: {two}"
+    host = _shape_figures(cc, host_h, True, tmp)
+    assert isinstance(host, dict) and (host["CTRL_LOOP_SOURCES"], host["CTRL_LOOP_SINKS"]) == (1, 2), \
+        f"gate 41: the host shape did not build at (1, 1, 2): {host}"
+    host_row = {k: v for k, v in host.items() if k not in ("CTRL_LOOP_SOURCES", "CTRL_LOOP_SINKS")}
+    unlisted, at_host, compiled = _check_fpga_rows(cc, table, host, tmp)
+    base, budget = compiled.get(HOST_BASE_ROW), compiled.get(HOST_BUDGET_ROW)
+    assert base is not None and budget is not None, \
+        f"gate 41: no FPGA config compiled the rows {HOST_BASE_ROW} and {HOST_BUDGET_ROW} the host figures are held to"
+    expected = {k: (budget if k in HOST_BUDGET_FIGURES else base)[k] for k in host_row}
+    assert host_row == expected, \
+        f"gate 41: the host figures {host_row} are not {expected}: 1x1/1if's, and 8x8/1if's for the budgets " \
+        f"{', '.join(HOST_BUDGET_FIGURES)}, as ctrl_loop_host.h states"
+    for name in HOST_BUDGET_FIGURES:
+        assert host_row[name] >= base[name], \
+            f"gate 41: the host budget {name} {host_row[name]} is below 1x1/1if's {base[name]}: not a superset"
+    print(f"  [gate 41] the grader at the host figures: {_check_host_alone_graded(host_row)}")
+    named = set(_host_macro_files())
+    assert named <= set(HOST_MACRO_FILES), \
+        f"gate 41: CTRL_HOST_PLATFORM is named outside its guard, header, docs and gate: " \
+        f"{sorted(named - set(HOST_MACRO_FILES))}"
+    return unlisted, at_host
+
+
+def _host_key_paths() -> set[str]:
+    """Every config key the loaders read on the host example, recorded as
+    gate 32 records the FPGA configs' (`_KeyRecorder`)."""
+    seen: set[str] = set()
+    real_yaml = eb.yaml
+    eb.yaml = types.SimpleNamespace(safe_load=lambda fh: _KeyRecorder(real_yaml.safe_load(fh), "", seen))
+    try:
+        eb.load_config(str(HOST_EXAMPLE))
+    finally:
+        eb.yaml = real_yaml
+    return {p for p in seen if not any(q.startswith((p + ".", p + "[]")) for q in seen)}
+
+
+def _host_key_map_diff(doc: str, accepted: set[str]) -> tuple[set[str], set[str]]:
+    """(host keys in neither section 3 nor section 6, section 6 rows naming no
+    host key). A key that only contains documented keys is a section."""
+    host_rows = set(_key_map_rows(doc, HOST_SECTION_HEADING))
+    documented = set(_key_map_rows(doc)) | host_rows
+    missing = {k for k in accepted
+               if k not in documented and not any(d.startswith((k + ".", k + "[]")) for d in documented)}
+    return missing, host_rows - accepted
+
+
+def _check_host_key_map() -> int:
+    """Gate 32's twin for the host profile: every key its loaders read on the
+    host example has a row in section 3 or section 6, and section 6 names no
+    key they do not read; a planted row and a dropped one are both refused."""
+    accepted = _host_key_paths()
+    doc = BUILDER_DOC_MD.read_text(encoding="utf-8")
+    missing, stale = _host_key_map_diff(doc, accepted)
+    assert not missing and not stale, (f"gate 41: section 6 disagrees with the host loaders - no row: "
+                                       f"{sorted(missing)}; naming no host key: {sorted(stale)}")
+    planted = doc.replace(HOST_SECTION_HEADING, HOST_SECTION_HEADING + "\n\n| H0 | `planted.key` | - | - |", 1)
+    assert _host_key_map_diff(planted, accepted)[1] == {"planted.key"}, "gate 41: a planted row was not refused"
+    dropped = doc.replace("`audio_interface.channels`", "`(dropped)`")
+    assert _host_key_map_diff(dropped, accepted)[0] == {"audio_interface.channels"}, \
+        "gate 41: dropping the audio_interface.channels row was not refused"
+    return len(accepted)
+
+
+def _check_host_tspec() -> tuple[int, int]:
+    """The host TSpec rule (section 6): MaxFrameSize is the widest advertised
+    AAF format's frame at clocking.sampling_rate_hz, not the current format's.
+    A talker whose current format is two channels and which also advertises
+    eight reserves the eight-channel frame, and the unedited example (current
+    and widest both eight) its own. Returns (reserved, current-format) octets
+    for the report line."""
+    def widen(doc: dict) -> None:
+        """Current two channels; supported two and eight."""
+        talker = doc["streams"]["talkers"][0]
+        talker["channels"] = 2
+        talker["formats"] = [f"0x{eb.aaf_pcm32(n, 48000):016X}" for n in (2, 8)]
+
+    def reserved(cfg: dict) -> int:
+        """The talker row's MaxFrameSize."""
+        return next(r["max_frame_bytes"] for r in cfg["srp"]["rows"] if r["direction"] == "talker")
+
+    example = eb.load_config(str(HOST_EXAMPLE))
+    eight = eb.srp_frame_geometry(8, 48000, example["srp"]["intervals_ps"])["max_frame_bytes"]
+    two = eb.srp_frame_geometry(2, 48000, example["srp"]["intervals_ps"])["max_frame_bytes"]
+    assert reserved(example) == eight, \
+        "gate 41: the host example's talker does not reserve its eight-channel frame"
+    path = _variant(HOST_EXAMPLE, widen)
+    try:
+        cfg = eb.load_config(str(path))
+        got = reserved(cfg)
+        assert eb.fmt_channels(cfg["talkers"][0]["formats"][0]) == 2, \
+            "gate 41: the widened talker's current format is not two channels"
+        assert got == eight != two, \
+            (f"gate 41: a host talker with a two-channel current format that advertises eight reserves "
+             f"{got} octets; the widest advertised format's frame is {eight} (the current format's {two})")
+        eb._entity_model_image(cfg, eb.emit_aem_overlay(cfg))
+    finally:
+        path.unlink()
+    return got, two
+
+
+def test_host_profile_feeds_the_generators() -> None:
+    """Gate 41 (#983): the descriptor-only host profile feeds the existing
+    generators. Its example loads through load_config's unchanged checks,
+    the overlay and the AEM image (the processor packer and its lint) carry
+    the first user's inventory and the stated gPTP dataset, and adp_entity.py,
+    aecp_entity.py and srp_entity.py each generate from it, agreeing with the
+    image; build() refuses it by name. ctrl_loop.h selects its (1, 1, 2)
+    shape for a CTRL_HOST_PLATFORM build alone, before and outside THE
+    SHAPES, whose FPGA rows shape_costs.py reads as before and the compiler
+    selects with or without the macro, and the shape is refused without the
+    macro. Section 6 of the builder page documents every key the host
+    loaders read."""
+    cfg = eb.load_config(str(HOST_EXAMPLE))
+    overlay = eb.emit_aem_overlay(cfg)
+    blob = eb._entity_model_image(cfg, overlay)["aem_desc.bin"]
+    _check_host_model(cfg, overlay, blob)
+    _expect_red("build() of the host profile", lambda: eb.build(str(HOST_EXAMPLE), str(OUT)),
+                "descriptor-only host profile (#983)", "gate 41")
+    keys = _check_host_key_map()
+    tspec, current = _check_host_tspec()
+    table = _check_shapes_text()
+    public = _check_host_public_text()
+    header = str(HOST_SHAPE_HEADER.relative_to(ROOT))
+    _expect_red("a test program named in the host header",
+                lambda: _check_host_public_text({header: "// held by sw/builder/test_builder.py\n"}),
+                f"{header} names ['test_builder.py']", "gate 41")
+    with tempfile.TemporaryDirectory(prefix="gate41.") as tmp:
+        headers = _host_generated(Path(tmp))
+        _check_host_headers(headers, blob)
+        cc = shutil.which("cc") or shutil.which("gcc")
+        unlisted = at_host = None
+        if cc is None:
+            # A leg that requires the firmware instruments has a host compiler
+            # (the hosted RV32 arms build with it): gate 41 compiles there.
+            assert "--require-rv32" not in sys.argv, \
+                "--require-rv32: gate 41's host shape and THE SHAPES' rows must be compiled, and no cc or gcc is found"
+            skip("gate 41", "no host C compiler: the host shape and THE SHAPES' rows not compiled")
+        else:
+            unlisted, at_host = _check_host_shape(cc, headers["srp_entity"], Path(tmp), table)
+    print(f"  [gate 41] {HOST_EXAMPLE.relative_to(ROOT)}: ADP 1 source, 2 sinks; STREAM_INPUT AAF + CRF, "
+          f"STREAM_OUTPUT AAF; AVB_INTERFACE carries the stated dataset; three generators agree with the "
+          f"{len(blob)}-byte image; build() refuses it; {keys} host loader keys documented; a talker "
+          f"advertising 2 and 8 channels at current 2 reserves {tspec} octets, the widest format's, "
+          f"not the current {current}")
+    print(f"  [gate 41] {' and '.join(public)} name no test program and no gate by number; a planted name refused")
+    print(f"  [gate 41] THE SHAPES: shape_costs.py reads {len(table)} FPGA rows "
+          f"{', '.join(str(s) for s in sorted(table))} and no host row; the host row inside the chain and its "
+          f"figures beside it in ctrl_loop.h are both refused")
+    if unlisted is not None and at_host is not None:
+        apart = [p for p in unlisted if p not in at_host]
+        print(f"  [gate 41] THE SHAPES: (1, 1, 2) builds with CTRL_HOST_PLATFORM alone, at the 1x1/1if row's "
+              f"figures and the 8x8/1if row's budgets ({', '.join(HOST_BUDGET_FIGURES)}), and is refused "
+              f"without it and at two interfaces; at 1 and 2 interfaces the macro moves "
+              f"none of the {2 * len(CONFIGS) - len(unlisted)} FPGA points' rows, each the row shape_costs.py "
+              f"reads; {', '.join(apart) or 'no point'} refused with and without it; "
+              f"{', '.join(at_host) or 'no point'} at the host shape, refused without it and given the host "
+              f"figures with it; only {', '.join(HOST_MACRO_FILES)} name the macro")
+
+
+#: Gate 42's value for a deletion rather than an edit.
+HOST_DELETE = object()
+
+
+def _host_mutation(path: str, value: Any) -> Callable[[dict], None]:
+    """A config edit at a dotted `path` (a list element by its index): set it
+    to `value`, or delete it when `value` is HOST_DELETE."""
+    *parents, leaf = path.split(".")
+
+    def mutate(doc: dict) -> None:
+        """Walk to the parent mapping and edit the leaf."""
+        node = doc
+        for key in parents:
+            node = node[int(key)] if isinstance(node, list) else node.setdefault(key, {})
+        if value is HOST_DELETE:
+            node.pop(leaf)
+        else:
+            node[leaf] = value
+    return mutate
+
+
+#: The planted defects of gate 42: (label, base config, dotted path, value or
+#: HOST_DELETE for a deletion, the words the refusal must carry).
+HOST_REFUSALS = (
+    ("a board that is an empty list", "fpga", "board", [], "board: missing required key 'target'"),
+    ("a board that is an empty string", "fpga", "board", "", "board: missing required key 'target'"),
+    ("a board that is a list naming a target", "fpga", "board", ["ax7101"],
+     "board: missing required key 'target'"),
+    ("an FPGA target naming a host PHC owner", "fpga", "board.gptp_owner", "host-phc",
+     "board.gptp_owner: ax7101 is an FPGA target"),
+    ("an FPGA target with fabric_gptp false", "fpga", "board.features.fabric_gptp", False,
+     "fabric_gptp: false is retired (#259)"),
+    ("an FPGA target with no gptp section", "fpga", "gptp", HOST_DELETE, "requires a gptp: section"),
+    ("an FPGA config retargeted at host", "fpga", "board.target", "host", "on board.target 'host'"),
+    ("usb_audio on an FPGA target", "fpga", "audio_interface.kind", "usb_audio",
+     "audio_interface.kind 'usb_audio' not in"),
+    ("no gptp_owner", "host", "board.gptp_owner", HOST_DELETE, "missing required key 'gptp_owner'"),
+    ("a fabric gptp_owner", "host", "board.gptp_owner", "fabric", "is not one of ['host-phc']"),
+    ("fabric blocks", "host", "board.features", {"maap": True}, "board: ['features'] on board.target 'host'"),
+    ("an FPGA constraint", "host", "board.constraints.milan_clk_hz", 50000000,
+     "board.constraints: board.target 'host' takes"),
+    ("no link rate", "host", "board.constraints.link_mbps", HOST_DELETE, "missing required key 'link_mbps'"),
+    ("an unknown link rate", "host", "board.constraints.link_mbps", 10, "link_mbps 10 not in [100, 1000]"),
+    ("a SoC", "host", "soc", {"xlen": 32}, "builds no SoC"),
+    ("the all-fabric placement", "host", "control.placement", "all-fabric",
+     "control.placement 'all-fabric' on board.target 'host'"),
+    ("a fabric latency correction", "host", "gptp.ingress_latency_ns", 0, "a PHC owner does not take"),
+    ("an unstated port number", "host", "gptp.port_number", HOST_DELETE,
+     "gptp.port_number is required on board.target 'host'"),
+    ("an unstated clockClass", "host", "gptp.clock_class", HOST_DELETE,
+     "gptp.clock_class is required on board.target 'host'"),
+    ("port number 0", "host", "gptp.port_number", 0, "gptp.port_number 0 outside 1..65534"),
+    ("gPTP domain 1 (802.1AS-2011 8.1)", "host", "gptp.domain", 1, "gptp.domain 1 is not 0"),
+    ("a reserved clockAccuracy", "host", "gptp.clock_accuracy", 0x10, "is not a clockAccuracy"),
+    ("an FPGA audio front-end", "host", "audio_interface.kind", "tdm8",
+     "audio_interface.kind 'tdm8' not in ['usb_audio']"),
+    ("no interface width", "host", "audio_interface.channels", HOST_DELETE, "missing required key 'channels'"),
+    ("role pools", "host", "audio_interface.cluster_mapping", {"policy": "role-pools"},
+     "role-pools on board.target 'host'"),
+    ("two AAF inputs, no CRF output (Milan v1.2 7.2.3)", "host", "streams.listeners",
+     [{"name": "In 0", "channels": 8}, {"name": "In 1", "channels": 8}],
+     "require a CRF Media Clock Output (Milan v1.2 7.2.3)"),
+    ("a CRF source with no CRF input (#389)", "host", "clocking.crf_sink", False,
+     "the CRF CLOCK_SOURCE is located on that sink's"),
+    ("an output with no INTERNAL source (Milan v1.2 5.3.3.6)", "host", "clocking",
+     {"sampling_rate_hz": 48000, "media_clock_sources": ["crf"], "default_source": "crf"},
+     "every Stream Output requires INTERNAL"),
+    ("a static input map (Milan v1.2 5.3.3.9)", "host", "streams.listeners.0.map_mode", "static",
+     "Milan v1.2 5.3.3.9"),
+    ("an input buffer under the floor (Milan v1.2 5.3.3.4)", "host", "streams.listeners.0.buffer_length_ns", 1000,
+     "listener buffer floor"),
+    ("a zero model id (Milan v1.2 5.3.3.1)", "host", "entity.entity_model_id", "0x0",
+     "must not be zero or all ones"),
+)
+
+
+def _host_refused(label: str, base: Path, mutate: Callable[[dict], None], words: str) -> str:
+    """One planted defect: the edited copy of `base` is refused, in `words`."""
+    path = _variant(base, mutate)
+    try:
+        eb.load_config(str(path))
+    except eb.ConfigError as exc:
+        assert words in str(exc), f"gate 42 {label}: refused for another cause: {exc}"
+    else:
+        raise AssertionError(f"gate 42 {label}: accepted")
+    finally:
+        path.unlink()
+    return label
+
+
+def test_host_profile_refusals() -> None:
+    """Gate 42 (#983): planted defects. A board that is not a mapping is
+    refused through ConfigError before the host dispatch reads its target,
+    in the words load_config used before the profile. An FPGA config still refuses a missing
+    fabric gPTP owner, by both refusals it had (fabric_gptp false, no gptp
+    section) and by the new one (a gptp_owner on an FPGA target), and refuses
+    being retargeted at the host profile or the host's interface family. The
+    host profile refuses each fabric declaration and each unstated gPTP
+    field, and every shared Milan and IEEE check refuses there in the words
+    it uses for an FPGA config. Each copy is edited at one key; the unedited
+    copy of each base is the control and loads."""
+    bases = {"fpga": CONFIGS["ax7101_1x1_tdm8"], "host": HOST_EXAMPLE}
+    for base in bases.values():
+        control = _variant(base, lambda _doc: None)
+        try:
+            eb.load_config(str(control))
+        finally:
+            control.unlink()
+    caught = [_host_refused(label, bases[base], _host_mutation(path, value), words)
+              for label, base, path, value, words in HOST_REFUSALS]
+    fpga = sum(1 for row in HOST_REFUSALS if row[1] == "fpga")
+    print(f"  [gate 42] both unedited copies load; {len(caught)}/{len(HOST_REFUSALS)} planted defects refused "
+          f"in their own words ({fpga} on the FPGA 1x1, {len(caught) - fpga} on the host example)")
+
+
 if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
+    from model_id_ledger import test_model_id_follows_descriptor_bytes
+    from test_input_loopback import test_input_loopback_contract
     from test_clock_contract import (
         test_baremetal_clock_contract, test_builder_clock_source, test_extra_sweep_clocks,
         test_extra_sweep_invocation, test_sim_clock, test_tap_clock_docs,
@@ -29415,17 +31903,26 @@ if __name__ == "__main__":
                test_all_configs_build, test_baremetal_profile_contract,
                test_gptp_product_default_and_legacy_option,
                test_gptp_launch_observer_seam,
+               test_gptp_launch_shape_follows_the_phy,
+               test_gptp_datapath_carries_the_launch_shape,
                test_reboot_egress_statement,
                test_reboot_egress_statement_gate_bites,
+               test_mii_latency_pair,
+               test_mii_latency_pair_gate_bites,
+               test_mode_wiring,
+               test_mode_wiring_gate_bites,
+               test_mii_live_switch_off_by_default,
+               test_mii_live_switch_off_gate_bites,
                test_qspi_owner_transition_completed_write_prefixes,
                test_gptp_plane_reaches_the_instance,
-               test_control_placement_key,
+               test_control_placement_key, test_placement_recipe,
                test_gptp_plane_instance_gate_bites,
                test_current_shape_matches_sweep_flags,
                test_current_shape_matches_gen_aem_store,
                test_capability_marks, test_bad_configs_rejected,
                test_port_layout_invariants, test_both_policies_valid,
-               test_model_id_hashing, test_sweep_opts_fragments,
+               test_model_id_hashing, test_model_id_vendor_prefix,
+               test_sweep_opts_fragments,
                test_gen_aem_store_consumes_overlay,
                test_resource_calibration, test_resource_determinism,
                test_resource_verdicts, test_milan_723_crf_output_rule,
@@ -29452,7 +31949,7 @@ if __name__ == "__main__":
                test_clock_plan_reaches_the_instance,
                test_clock_plan_instance_gate_bites,
                test_datapath_params_match_the_instance,
-               test_datapath_params_gate_bites,
+               test_datapath_params_gate_bites, test_image_identity_gate,
                test_every_recipe_elaborates,
                test_recipe_smoke_gate_bites,
                test_recipe_skip_classifier_bites,
@@ -29475,7 +31972,9 @@ if __name__ == "__main__":
                test_d10_names_reach_the_rom,
                test_gptp_domain_is_one_source,
                test_gptp_dataset_matches_engine_announce,
+               test_gptp_clock_accuracy_per_board,
                test_pp_window_contract,
+               test_station_mac_ul_bit_warns,
                test_image_identity_is_baked,
                test_image_name_table_matches_descriptors,
                test_schema_12_keys_reach_the_image,
@@ -29493,7 +31992,12 @@ if __name__ == "__main__":
                test_soc_shipping_image_contract, test_shipping_image_contract_presence,
                test_pp_shadow_audio_unit_rates_match_config,
                test_descriptor_fields_name_this_device,
-               test_name_count_fits_the_nvm_name_block)):
+               test_name_count_fits_the_nvm_name_block,
+               test_split_record_space_bounds_the_split_output,
+               test_model_id_follows_descriptor_bytes,
+               test_host_profile_feeds_the_generators,
+               test_host_profile_refusals,
+               test_input_loopback_contract)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)
         fn()

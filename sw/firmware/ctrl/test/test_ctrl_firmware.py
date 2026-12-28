@@ -24,8 +24,9 @@ pinned tsn-c-stack submodule (#697), built into the same arms:
   unit     the firmware's own seams on GoogleMock: the mailbox window
            (mbx_hal.h) and lwSRP's port layer (shlan_port.h) under the app's
            composition, the driver's contract and refusals, the adapter's
-           bounds (test_unit_seams.cpp, test_unit_driver.cpp), and the MMIO
-           platform over a host window (test_mmio.cpp);
+           bounds (test_unit_seams.cpp, test_unit_driver.cpp), the MMIO
+           platform over a host window (test_mmio.cpp), and the platform's
+           memcpy, memmove, memset and memcmp under host names (test_ctrl_mem.cpp);
   walk     the PROCESSOR's own ADP stimulus and expectations, cut out of the
            pinned submodule's tb/adp_engine/sim_main.cpp at build time (its
            entity constants, its model_frame builder and its Table 5.51
@@ -70,7 +71,20 @@ pinned tsn-c-stack submodule (#697), built into the same arms:
            the checkout must be the pinned revision (ctrl_arms.LWSRP_REV)
            with its src/ unmodified, or the arm refuses.
   srp      per-interface MSRP/MVRP, static entity shapes, service latency,
-           debug reentry guards and processor-derived wire stimuli;
+           debug reentry guards and processor-derived wire stimuli; the
+           Talker declarations as their validity moves them (#895,
+           srp_talker.cpp) at 1x1/1if and 8x8/2if; the Listener copies
+           against the reference walk over random record sequences (#930,
+           srp_listeners.cpp) at 1x1/1if and 8x8/1if, and the SRP cut's
+           reclaim and receive filter against the adapter before it
+           (#665's ruling of 2026-11-20, item 3) in the same suite; a
+           Listener withdrawn 5 to 200 ms after the board's own LeaveAll
+           sent as Lv within 240 ms, and none deregistered across
+           LeaveAlls when none is withdrawn, against an lwSRP MSRP peer
+           (lwSRP #20, srp_own_leaveall.cpp) at 8x8/1if on every input
+           and at 1x1/1if; a link that comes up at each phase of a loop
+           pass as SRP's first UP (#973, srp_link_pass.cpp) at 1x1/1if
+           and 8x8/1if, each run a process of its own;
   srpcmp   srp_wire_compare.py's own self-test: the independent Clause 10.8
            decoder and transmit-opportunity comparator the placement switch
            compares the two placements' SRP frames with (#665, ruling
@@ -78,6 +92,12 @@ pinned tsn-c-stack submodule (#697), built into the same arms:
            named planted defects each present and caught;
   aecp     the complete command, notification and saved-state owner, composed
            with ACMP and SRP at one and two interfaces; every generated AEM
+           image, mailbox completion ordering, latency and debug guards;
+  hot      ctrl_hot.py: the split link script's hot list is the order
+           plat/ctrl_split_hot.txt records with its traces, and the gate's
+           self-test refuses each of its named planted defects by its own
+           rule (#665). ctrl_srp_image.py applies the gate to every split
+           image it links, its link map naming each entry's section.
            image, mailbox completion ordering, latency and debug guards.
   plat, platboot, platrv32, plattrace
            the split platform (plat_arms.py): its CSR window, console and MMIO
@@ -85,8 +105,16 @@ pinned tsn-c-stack submodule (#697), built into the same arms:
            on the models; the whole platform cross-compiled for RV32I; and its
            CSR initialisation against milan_baremetal.c's, every shipped
            config, with planted controls.
+  platsinks
+           each AAF Stream Input above 0 holds its current format in its
+           receive-monitor context on the CSR window, at 8x8/1if and the
+           shipping 1x1/1if (plat_arms.arm_platsinks, test_plat_sinks.cpp;
+           #946); beside them, a waiting SET_STREAM_FORMAT refused once
+           applied onto an input with no context bound, or an output started,
+           meanwhile (#950), and GET_TX_STATE's REGISTERING_FAILED at every
+           output (#954).
 
-Every arm but rv32, srpcmp and entity's header generation is a GoogleTest
+Every arm but rv32, srpcmp, hot and entity's header generation is a GoogleTest
 binary (sw/firmware/gtest/README.md), graded by the tally it prints.
 
 --self-test then plants each defect of ctrl_mutants.py into a COPY of the
@@ -103,6 +131,10 @@ runs every arm that executes it (sw/firmware/gtest/fw_coverage.py reads DIR).
 coverage builds) and runs none; it plants nothing and ends BUILT, never PASS.
 The TSN stack boundary gate's builds are such runs (ctrl_configs.BUILDERS):
 the boundary needs the compiles, not the tests (#697).
+
+--campaign-shard INDEX COUNT further divides the control, AECP or SRP phase of --shard.
+Each live table is dealt in order, with each defect in exactly one leg; every
+leg runs its phase's controls (#1008).
 
 --shard INDEX/4 schedules the complete gate across four jobs: normal suites,
 control mutants, AECP mutants, and SRP mutants with the pin controls.
@@ -139,6 +171,13 @@ import ctrl_mutants  # noqa: E402
 import srp_arms  # noqa: E402
 import srp_mutants  # noqa: E402
 import srp_pub_mutants  # noqa: E402
+import srp_drain_mutants  # noqa: E402
+import srp_lane_mutants  # noqa: E402
+import srp_listener_mutants  # noqa: E402
+import srp_reclaim_mutants  # noqa: E402
+import srp_early_mutants  # noqa: E402
+import srp_link_mutants  # noqa: E402
+import srp_host_mutants  # noqa: E402
 import aecp_arms  # noqa: E402
 import aecp_mutants  # noqa: E402
 import plat_arms  # noqa: E402
@@ -167,24 +206,33 @@ def selected_phases(shard: tuple[int, int] | None) -> tuple[str, ...]:
 def run_suites(args: argparse.Namespace, tree: Tree) -> list:
     """The normal suites, including compiled service bounds and each live shape."""
     outcomes = [ctrl_arms.arm_service_bounds(tree), ctrl_arms.arm_model(tree), ctrl_arms.arm_port(tree),
+                ctrl_arms.arm_portable(tree),
                 ctrl_arms.arm_adp(tree),
                 ctrl_arms.arm_unit(tree), ctrl_arms.arm_walk(tree), ctrl_arms.arm_acmp(tree),
                 ctrl_arms.arm_acmpwalk(tree), ctrl_arms.arm_acmpnvm(tree), ctrl_arms.arm_acmpif2(tree),
                 ctrl_arms.arm_entity(tree), ctrl_arms.arm_rv32(tree, args.require_rv32),
                 ctrl_arms.arm_maap(tree), ctrl_arms.arm_maap_debug(tree), ctrl_arms.arm_maap_if2(tree),
                 ctrl_arms.arm_reentry_debug(tree), ctrl_arms.arm_reentry_release(tree),
-                ctrl_arms.arm_srpcmp()]
+                ctrl_arms.arm_srpcmp(), ctrl_arms.arm_hot()]
     if args.lwsrp is not None:
         outcomes.append(ctrl_arms.arm_lwsrp(tree, args.lwsrp.resolve()))
         for i in (1, 2):
             outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i))
-            outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, debug=True))
+            outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, firmware=srp_arms.Firmware(debug=True)))
             for suite in ("srp_rx_retry.cpp", "srp_app.cpp", "test_acmp_mbx.cpp",
                           "srp_latency.cpp", "srp_walk.cpp"):
                 outcomes.append(srp_arms.arm_srp(tree, args.lwsrp.resolve(), i, test=suite))
+        outcomes.extend(srp_arms.talker_arms(tree, args.lwsrp.resolve()))
+        outcomes.extend(srp_arms.listener_arms(tree, args.lwsrp.resolve()))
+        outcomes.extend(srp_arms.own_leaveall_arms(tree, args.lwsrp.resolve()))
+        outcomes.extend(srp_arms.link_pass_arms(tree, args.lwsrp.resolve()))
+        outcomes.extend(srp_arms.mbx_entity_arms(tree, args.lwsrp.resolve()))
+        outcomes.extend(srp_arms.kept_figure_arms(tree, args.lwsrp.resolve()))
         outcomes.extend(srp_arms.all_shapes(tree, args.lwsrp.resolve(), args.require_rv32))
+        outcomes.extend(srp_arms.host_shape_arms(tree, args.lwsrp.resolve()))
     outcomes.extend(aecp_arms.all_arms(tree))
     outcomes.extend(plat_arms.all_arms(tree, args.require_rv32))
+    outcomes.extend(plat_arms.sink_arms(tree))
     return outcomes
 
 
@@ -193,18 +241,59 @@ def run_srp_mutants(args: argparse.Namespace, out: Path) -> bool:
     if args.lwsrp is None:
         return False
     lwsrp = args.lwsrp.resolve()
-    failed = srp_mutants.campaign(out / "srp-mutants", lwsrp, args.jobs)
     complete_srp_table = srp_mutants.DEFECTS
+    # A campaign leg (#1008) plants its interleaved share of each of the three tables; every leg runs the pin
+    # controls.
+    leg = getattr(args, "campaign_shard", None)
+    share = slice(None) if leg is None else slice(leg[0], None, leg[1])
     try:
+        # the drain's charge, THE SETTLE and the re-declarations' pass bite at the one-interface shapes alone (#977)
+        srp_mutants.DEFECTS = tuple(d for d in complete_srp_table
+                                    if not d.name.startswith(srp_drain_mutants.PREFIX))[share]
+        failed = srp_mutants.campaign(out / "srp-mutants", lwsrp, args.jobs)
         srp_mutants.DEFECTS = tuple(d for d in complete_srp_table
                                   if d.name.startswith(("four-way-", "binding-", "feedback-", "r10-",
                                                         "p11-", "srp-bound-", "srp-term-",
-                                                        "srp-poll-extra", "srp-send-extra",
-                                                        *srp_pub_mutants.ROUND5)))
+                                                        "srp-poll-extra", "srp-send-extra", "talker-",
+                                                        srp_listener_mutants.PREFIX, srp_reclaim_mutants.PREFIX,
+                                                        srp_drain_mutants.PREFIX, srp_link_mutants.PREFIX,
+                                                        srp_lane_mutants.PREFIX, *srp_pub_mutants.ROUND5))
+                                  and not d.name.startswith(srp_drain_mutants.PREFIX_8X8))[share]
         failed = srp_mutants.campaign(out / "srp-if1-mutants", lwsrp, args.jobs, 1) or failed
+        # the Listener copies at 8x8/1if too (#930), the SRP cut (#665's ruling of 2026-11-20, item 3), the
+        # Talkers kept for StreamIDs no binding holds (#969), the link level in a loop pass (#973) and #977's
+        # drain charge, THE SETTLE, the re-declarations' pass and the sink index
+        srp_mutants.DEFECTS = tuple(d for d in complete_srp_table
+                                    if d.name.startswith((srp_listener_mutants.PREFIX, srp_reclaim_mutants.PREFIX,
+                                                          srp_drain_mutants.PREFIX, srp_early_mutants.PREFIX,
+                                                          srp_link_mutants.PREFIX, srp_lane_mutants.PREFIX))
+                                    and not d.name.startswith(srp_drain_mutants.PREFIX_1X1))[share]
+        failed = srp_mutants.campaign(out / "srp-8x8-if1-mutants", lwsrp, args.jobs, 1,
+                                      srp_listener_mutants.ENTITY) or failed
+        # THE DRAIN's registration figures at the host shape (1, 1, 2), built as the host platform's program (#983)
+        srp_mutants.DEFECTS = srp_host_mutants.defects(srp_mutants.Defect)[share]
+        failed = srp_mutants.campaign(out / "srp-host-mutants", lwsrp, args.jobs, 1, srp_host_mutants.ENTITY) or failed
     finally:
         srp_mutants.DEFECTS = complete_srp_table
     return ctrl_mutants.lwsrp_pin_arms(out / "mutants", lwsrp) != 0 or failed
+
+
+def campaign_leg(args: argparse.Namespace) -> argparse.Namespace:
+    """A campaign leg's share (#1008): the control and AECP phases plant it as their interleaved mutation partition,
+    and the SRP phase reads `campaign_shard` itself. The dispatch proof derives each leg through this too."""
+    if args.campaign_shard is not None:
+        args.mutation_shard = args.campaign_shard
+    return args
+
+
+def srp_smallest_table() -> tuple:
+    """The smallest of the SRP phase's tables, which bounds its legs: the 8x8 one-interface campaign's or the host
+    shape's (#983)."""
+    tables = (tuple(d for d in srp_mutants.DEFECTS
+                    if d.name.startswith((srp_listener_mutants.PREFIX, srp_reclaim_mutants.PREFIX,
+                                          srp_early_mutants.PREFIX, srp_link_mutants.PREFIX))),
+              srp_host_mutants.defects(srp_mutants.Defect))
+    return min(tables, key=len)
 
 
 def run_selected(args: argparse.Namespace, tree: Tree, out: Path) -> bool:
@@ -246,8 +335,11 @@ def coverage(out: Path, lwsrp: Path, jobs: int) -> int:
             for suite in ("srp_mbx.cpp", "srp_rx_retry.cpp", "srp_app.cpp", "test_acmp_mbx.cpp",
                           "srp_latency.cpp", "srp_walk.cpp"):
                 outcomes.append(srp_arms.arm_srp(tree, lwsrp.resolve(), i, test=suite))
+        outcomes.extend(srp_arms.talker_arms(tree, lwsrp.resolve()))
+        outcomes.extend(srp_arms.listener_arms(tree, lwsrp.resolve()))
         outcomes.extend(aecp_arms.all_arms(tree))
         outcomes.extend(plat_arms.coverage_arms(tree))
+        outcomes.extend(plat_arms.sink_arms(tree))
     except Refusal as exc:
         print(f"REFUSED: {exc}")
         return 2
@@ -278,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--self-test", action="store_true", help="also plant every defect and require it caught")
     ap.add_argument("--shard", type=shard_part, metavar="INDEX/4",
                     help="with --self-test: one of four exhaustive, disjoint phase partitions")
+    ap.add_argument("--campaign-shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
+                    help="divide the control, AECP or SRP phase of --shard into exhaustive mutation legs")
     ap.add_argument("--mutation-shard", nargs=2, type=int, metavar=("INDEX", "COUNT"),
                     help="with --self-test: run zero-based INDEX of COUNT mutation partitions")
     ap.add_argument("--build-dir", type=Path, help="keep builds here (default: a temporary directory)")
@@ -294,6 +388,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.shard is not None and (not args.self_test or args.coverage is not None
                                   or args.mutation_shard is not None or args.slice != (1, 1)):
         ap.error("--shard requires --self-test and excludes --coverage, --mutation-shard and --slice")
+    if args.campaign_shard is not None:
+        index, count = args.campaign_shard
+        if (args.shard is None or args.shard[0] not in (1, 2, 3) or not args.self_test
+                or args.mutation_shard is not None or args.slice != (1, 1)
+                or args.coverage is not None or args.build_only):
+            ap.error("--campaign-shard requires a control, AECP or SRP --shard and --self-test alone")
+        size = len({1: ctrl_mutants.MUTANTS, 2: aecp_mutants.DEFECTS, 3: srp_smallest_table()}[args.shard[0]])
+        if not 0 <= index < count <= size:
+            ap.error("campaign shard requires 0 <= INDEX < COUNT <= campaign size")
     fw_gtest.EXECUTION.run = not args.build_only
     if args.mutation_shard is not None:
         index, count = args.mutation_shard
@@ -304,8 +407,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.coverage is not None:
         return coverage(args.coverage.resolve(), args.lwsrp, args.jobs)
     if args.shard is not None:
-        from test_ctrl_firmware_shards import run_cases
+        from test_ctrl_firmware_shards import campaign_cases, run_cases
         run_cases(sys.modules[__name__])
+        if args.campaign_shard is not None:
+            campaign_cases(sys.modules[__name__], args.shard, args.campaign_shard[1])
+    campaign_leg(args)
     print(f"toolchain: {fw_gtest.toolchain()}")
     with tempfile.TemporaryDirectory(prefix="ctrl-fw-") as tmp:
         out = args.build_dir.resolve() if args.build_dir else Path(tmp)

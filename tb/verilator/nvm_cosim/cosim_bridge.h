@@ -110,7 +110,6 @@ bool all_fired();
 void bind(const Binding &b);
 void dyn_write(unsigned sel, unsigned idx, uint64_t val);
 void bfm(const BfmOp &op);
-void bfm_resume();
 bool bfm_idle();
 bool bfm_write_done_now();
 bool bfm_req_pending();

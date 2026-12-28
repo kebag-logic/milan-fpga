@@ -28,9 +28,14 @@ MUTANTS = {'A01_composite_durable_bit': ('rtl',
                                  'dirty_img_w, img_valid_r,\n',
                                  '                                     nvm_stale_o, '
                                  '(dirty_img_w | nvm_pend_o), img_valid_r,\n'),
-                                ('  assign comp_n_w  = dirty_live_n_w | dirty_cap_n_w;\n',
-                                 '  assign comp_n_w  = dirty_live_n_w | dirty_cap_n_w | pend_i '
-                                 '| unres_w;\n')]),
+                                ('  assign dirty_img_next_w = dirty_live_next_w | '
+                                 'dirty_cap_next_w;\n',
+                                 '  assign dirty_img_next_w = dirty_live_next_w | dirty_cap_next_w '
+                                 '| pend_i | any_open_w;\n')]),
+ 'M21_starved_write_held': ('rtl',
+                            [('                  else if (starve_expired_w) state_next_w = S_ERR;\n'
+                              '      S_WREQ, S_WDONE:\n',
+                              '      S_WREQ, S_WDONE:\n')]),
  'F01_attestation_not_checked': ('fw',
                                  [('\tif (!(milan_read(MILAN_PP_NVM_STAT) & '
                                    'NVM_RD_CAP_ATTEST)) {\n',
@@ -83,125 +88,141 @@ MUTANTS = {'A01_composite_durable_bit': ('rtl',
                                 '  assign pend_w = (aecp_dyn_dirty_w & ~dyn_q_mut) | '
                                 '(|mgr_dirty_w);\n')]),
  'M01_open_at_erase_completion': ('rtl',
-                                  [('                          | (set_q_r & hit_w)\n',
-                                    '                          | (done_r & ~was_write_r & '
-                                    'op_mut_r & hit_w)\n')]),
+                                  [('                         | (grant_mutation_r & this_rec_w)\n',
+                                    '                         | (done_r & ~op_is_write_r & '
+                                    'op_mutates_r & this_rec_w)\n')]),
  'M02_close_on_any_completion': ('rtl',
-                                 [('  assign rec_close_w = done_r & was_write_r & op_mut_r & '
-                                   'op_full_r;\n',
-                                   '  assign rec_close_w = done_r & op_mut_r;\n')]),
+                                 [('  assign rec_completed_w = done_r & op_is_write_r & '
+                                   'op_mutates_r & op_whole_write_r;\n',
+                                   '  assign rec_completed_w = done_r & op_mutates_r;\n')]),
  'M03_close_on_partial_write': ('rtl',
-                                [('  assign rec_close_w = done_r & was_write_r & op_mut_r & '
-                                  'op_full_r;\n',
-                                  '  assign rec_close_w = done_r & was_write_r & '
-                                  'op_mut_r;\n')]),
+                                [('  assign rec_completed_w = done_r & op_is_write_r & '
+                                  'op_mutates_r & op_whole_write_r;\n',
+                                  '  assign rec_completed_w = done_r & op_is_write_r & '
+                                  'op_mutates_r;\n')]),
  'M04_ack_ignores_identity': ('rtl',
-                              [('                     & (ack_id_w == cap_id_r) & '
-                                '~void_hard_w;\n',
-                                '                     & ~void_hard_w;\n')]),
+                              [('                        & (ack_id_w == cap_id_r) & '
+                                '~img_replaced_w;\n',
+                                '                        & ~img_replaced_w;\n')]),
  'M05_ack_retires_live_work': ('rtl',
-                               [("  assign dirty_live_n_w = rec_close_w ? 1'b1\n"
-                                 "                        : reload_ok_w ? 1'b0\n",
-                                 "  assign dirty_live_n_w = rec_close_w ? 1'b1\n"
-                                 "                        : ack_ok_w    ? 1'b0\n"
-                                 "                        : reload_ok_w ? 1'b0\n")]),
+                               [("  assign dirty_live_next_w = rec_completed_w ? 1'b1\n"
+                                 "                           : reload_ok_w     ? 1'b0\n",
+                                 "  assign dirty_live_next_w = rec_completed_w ? 1'b1\n"
+                                 "                           : ack_ok_w        ? 1'b0\n"
+                                 "                           : reload_ok_w     ? 1'b0\n")]),
  'M06_hold_does_not_defer': ('rtl',
-                             [('  assign gnt_now_w   = (st_r == S_IDLE) && dev_req_i\n'
-                               '                     && !((cap_hold_r | arm_ok_w) && '
-                               'mut_req_w);\n',
-                               '  assign gnt_now_w   = (st_r == S_IDLE) && dev_req_i;\n')]),
+                             [('  assign grant_w          = (state_r == S_IDLE) && dev_req_i\n'
+                               '                          && !((cap_hold_r | arm_ok_w) && '
+                               'op_is_mutation_w);\n',
+                               '  assign grant_w          = (state_r == S_IDLE) && '
+                               'dev_req_i;\n')]),
  'M07_hold_never_expires': ('rtl',
-                            [('  assign hold_exp_w  = cap_hold_r & ms_tick_w & (hold_r == '
+                            [('  assign hold_expired_w = cap_hold_r & ms_tick_w & (hold_left_ms_r == '
                               "HOLD_W_C'(1));\n",
-                              "  assign hold_exp_w  = 1'b0;\n")]),
+                              "  assign hold_expired_w = 1'b0;\n")]),
  'M08_attestation_ignores_grant': ('rtl',
-                                   [('  assign att_ok_w    = attest_w & cap_open_r & '
-                                     '~cap_att_r & cap_valid_r\n'
-                                     '                     & ~void_grant_w & ~void_hard_w;\n',
-                                     '  assign att_ok_w    = attest_w & cap_open_r & '
-                                     '~cap_att_r & ~void_hard_w;\n')]),
+                                   [('  assign attest_ok_w    = attest_w & cap_open_r & '
+                                     '~cap_attested_r & cap_valid_r\n'
+                                     '                        & ~cap_spoiled_w & '
+                                     '~img_replaced_w;\n',
+                                     '  assign attest_ok_w    = attest_w & cap_open_r & '
+                                     '~cap_attested_r & ~img_replaced_w;\n')]),
  'M09_second_arm_accepted': ('rtl',
-                             [('  assign arm_ok_w    = arm_w & img_cfg_w & img_valid_r & '
-                               '~cap_open_r & ~void_hard_w\n'
-                               '                     & ~mut_defer_r & ld_acc_r;\n',
-                               '  assign arm_ok_w    = arm_w & img_cfg_w & img_valid_r & '
-                               '~void_hard_w\n'
-                               '                     & ~mut_defer_r & ld_acc_r;\n')]),
+                             [('  assign arm_ok_w       = arm_w & img_configured_w & '
+                               'img_valid_r & ~cap_open_r & ~img_replaced_w\n'
+                               '                        & ~mutation_deferred_r & '
+                               'load_accepted_r;\n',
+                               '  assign arm_ok_w       = arm_w & img_configured_w & '
+                               'img_valid_r & ~img_replaced_w\n'
+                               '                        & ~mutation_deferred_r & '
+                               'load_accepted_r;\n')]),
  'M10_release_forgets_work': ('rtl',
-                              [('                        : drop_w      ? (dirty_live_r | '
+                              [('                           : cap_dropped_w   ? (dirty_live_r | '
                                 'dirty_cap_r)\n',
-                                '                        : drop_w      ? dirty_live_r\n')]),
+                                '                           : cap_dropped_w   ? '
+                                'dirty_live_r\n')]),
  'M11_dirty_from_accepted_bytes': ('rtl',
-                                   [("  assign dirty_live_n_w = rec_close_w ? 1'b1\n",
-                                     '  assign dirty_live_n_w = (mem_wr_valid_o & '
+                                   [("  assign dirty_live_next_w = rec_completed_w ? 1'b1\n",
+                                     '  assign dirty_live_next_w = (mem_wr_valid_o & '
                                      "mem_wr_ready_i) ? 1'b1\n")]),
  'M12_alarm_not_revoking': ('rtl',
-                            [('  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | '
-                              'alarm_i;\n',
-                              '  assign loss_ev_w = alive_exp_w | commit_exp_w | '
-                              'fail_rep_w;\n')]),
+                            [('  assign loss_cause_w = alive_expired_w | commit_expired_w | '
+                              'flash_failed_w | alarm_i;\n',
+                              '  assign loss_cause_w = alive_expired_w | commit_expired_w | '
+                              'flash_failed_w;\n')]),
  'M13_report_not_revoking': ('rtl',
-                             [('  assign loss_ev_w = alive_exp_w | commit_exp_w | fail_rep_w | '
-                               'alarm_i;\n',
-                               '  assign loss_ev_w = alive_exp_w | commit_exp_w | '
+                             [('  assign loss_cause_w = alive_expired_w | commit_expired_w | '
+                               'flash_failed_w | alarm_i;\n',
+                               '  assign loss_cause_w = alive_expired_w | commit_expired_w | '
                                'alarm_i;\n')]),
  'M14_pending_bit_misses_producer': ('rtl',
-                                     [('  assign pend_w        = pend_r | unres_w;\n',
-                                       '  assign pend_w        = unres_w;\n')]),
+                                     [('  assign pending_w     = producer_pend_r | '
+                                       'any_open_w;\n',
+                                       '  assign pending_w     = any_open_w;\n')]),
  'M15_pending_bit_misses_open_record': ('rtl',
-                                        [('  assign pend_w        = pend_r | unres_w;\n',
-                                          '  assign pend_w        = pend_r;\n')]),
+                                        [('  assign pending_w     = producer_pend_r | '
+                                          'any_open_w;\n',
+                                          '  assign pending_w     = producer_pend_r;\n')]),
  'M17_hold_expiry_voids_capture': ('rtl',
-                                   [("                   : (close_w | void_grant_w) ? 1'b0 : "
-                                     'cap_valid_r;\n',
-                                     '                   : (close_w | void_grant_w | '
-                                     "hold_exp_w) ? 1'b0 : cap_valid_r;\n")]),
+                                   [('                      : (cap_close_w | cap_spoiled_w) ? '
+                                     "1'b0 : cap_valid_r;\n",
+                                     '                      : (cap_close_w | cap_spoiled_w | '
+                                     "hold_expired_w) ? 1'b0 : cap_valid_r;\n")]),
  'M18_pending_bit_stuck': ('rtl',
-                           [('  assign pend_w        = pend_r | unres_w;\n',
-                             "  assign pend_w        = 1'b1;\n")]),
+                           [('  assign pending_w     = producer_pend_r | any_open_w;\n',
+                             "  assign pending_w     = 1'b1;\n")]),
  'M19_arm_edge_grant_not_deferred': ('rtl',
-                                     [('                     && !((cap_hold_r | arm_ok_w) && '
-                                       'mut_req_w);\n',
-                                       '                     && !(cap_hold_r && '
-                                       'mut_req_w);\n')]),
+                                     [('                          && !((cap_hold_r | arm_ok_w) && '
+                                       'op_is_mutation_w);\n',
+                                       '                        && !(cap_hold_r && '
+                                       'op_is_mutation_w);\n')]),
  'M20_arm_accepted_while_request_deferred': ('rtl',
-                                             [('  assign arm_ok_w    = arm_w & img_cfg_w & '
-                                               'img_valid_r & ~cap_open_r & ~void_hard_w\n'
-                                               '                     & ~mut_defer_r & '
-                                               'ld_acc_r;\n',
-                                               '  assign arm_ok_w    = arm_w & img_cfg_w & '
-                                               'img_valid_r & ~cap_open_r & ~void_hard_w\n'
-                                               '                     & ld_acc_r;\n')]),
+                                             [('  assign arm_ok_w       = arm_w & '
+                                               'img_configured_w & img_valid_r & ~cap_open_r & '
+                                               '~img_replaced_w\n'
+                                               '                        & ~mutation_deferred_r '
+                                               '& load_accepted_r;\n',
+                                               '  assign arm_ok_w       = arm_w & '
+                                               'img_configured_w & img_valid_r & ~cap_open_r & '
+                                               '~img_replaced_w\n'
+                                               '                        & load_accepted_r;\n')]),
  'R01_reload_ignores_inflight': ('rtl',
-                                 [('               : rebase_w    ? ~inflight_w\n',
-                                   "               : rebase_w    ? 1'b1\n")]),
+                                 [('                    : rebase_w         ? ~mutation_busy_w\n',
+                                   "                    : rebase_w    ? 1'b1\n")]),
  'R02_reload_ignores_grant_since_rebase': ('rtl',
-                                           [("      ld_ok_r <= gnt_opmut_w ? 1'b0\n"
-                                             '               : rebase_w    ? ~inflight_w\n',
-                                             '      ld_ok_r <= rebase_w    ? ~inflight_w\n')]),
+                                           [("      load_clean_r <= grant_mutation_w ? 1'b0\n"
+                                             '                    : rebase_w         ? '
+                                             '~mutation_busy_w\n',
+                                             '      load_clean_r <= rebase_w    ? '
+                                             '~mutation_busy_w\n')]),
  'R03_reload_not_once_per_reset': ('rtl',
-                                   [('  assign reload_ok_w = reload_w & ld_ok_r & ld_pend_r;\n',
-                                     '  assign reload_ok_w = reload_w & ld_ok_r;\n')]),
+                                   [('  assign reload_ok_w = reload_w & load_clean_r & '
+                                     'boot_load_open_r;\n',
+                                     '  assign reload_ok_w = reload_w & load_clean_r;\n')]),
  'R04_rebase_wins_over_same_edge_grant': ('rtl',
-                                          [("      ld_ok_r <= gnt_opmut_w ? 1'b0\n"
-                                            '               : rebase_w    ? ~inflight_w\n',
-                                            '      ld_ok_r <= rebase_w    ? ~inflight_w\n'
-                                            "               : gnt_opmut_w ? 1'b0\n")]),
+                                          [("      load_clean_r <= grant_mutation_w ? 1'b0\n"
+                                            '                    : rebase_w         ? '
+                                            '~mutation_busy_w\n',
+                                            '      load_clean_r <= rebase_w    ? '
+                                            '~mutation_busy_w\n'
+                                            "                    : grant_mutation_w ? 1'b0\n")]),
  'R05_boot_load_stays_pending_when_live': ('rtl',
-                                           [('      if (reload_ok_w | win_live_w) ld_pend_r <= '
-                                             "1'b0;\n",
-                                             "      if (reload_ok_w) ld_pend_r <= 1'b0;\n")]),
+                                           [('      if (reload_ok_w | window_live_w) '
+                                             "boot_load_open_r <= 1'b0;\n",
+                                             '      if (reload_ok_w) boot_load_open_r <= '
+                                             "1'b0;\n")]),
  'R07_arm_without_accepted_load': ('rtl',
-                                   [('                     & ~mut_defer_r & ld_acc_r;\n',
-                                     '                     & ~mut_defer_r;\n')])}
+                                   [('                        & ~mutation_deferred_r & '
+                                     'load_accepted_r;\n',
+                                     '                        & ~mutation_deferred_r;\n')])}
 
 #: a rule that lives in TWO files: name -> {source: [(exact, replacement)]}
 COMBINED = {'R06_revision_b_load_rule': {'fw': [('\t} else if (milan_read(MILAN_PP_STAT) & '
                                       'MILAN_PP_STAT_RESTORE_DONE) {\n',
                                       '\t} else if (0) {\n')],
-                              'rtl': [('      if (reload_ok_w | win_live_w) ld_pend_r <= '
-                                       "1'b0;\n",
-                                       "      if (reload_ok_w) ld_pend_r <= 1'b0;\n")]}}
+                              'rtl': [('      if (reload_ok_w | window_live_w) boot_load_open_r '
+                                       "<= 1'b0;\n",
+                                       "      if (reload_ok_w) boot_load_open_r <= 1'b0;\n")]}}
 
 
 def apply(text: str, subs: list[tuple[str, str]], what: str) -> str:

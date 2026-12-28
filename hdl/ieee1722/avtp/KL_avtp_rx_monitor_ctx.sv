@@ -4,186 +4,97 @@
  */
 
 /*
-------------------------------------------------------------------------------
-  File        : KL_avtp_rx_monitor_ctx.sv
-  Author      : Kebag Logic
-
-  Date        : 2026-07-22
-  Description : Shared NxN STREAM_INPUT diagnostic-counter engine
-                (docs/fpga/FPGA_DESIGN.md section 2): ONE monitor
-                datapath, N listener contexts in a BRAM-backed context RAM
-                (LCTX). Per-PDU verdict contract = KL_avtp_rx_monitor
-                (the module-avb-extracted engine): lock on first valid PDU /
-                8-PDU settle / mismatch detect + interrupt(lost>=2) /
-                100 ms silence unlock + interrupt (#762) / per-PDU format
-                compare (a rejected PDU affects nothing else) / counter
-                reset ONLY on that stream's not-bound->bound edge
-                [M-5.3.8.10]. Here, unlike there, a rejected PDU advances
-                the sequence state and affects nothing else (#775).
-
-                COUNTER SEMANTICS split per Milan v1.2 Table 5.6, exactly:
-
-                * MEDIA_LOCKED / MEDIA_UNLOCKED / STREAM_INTERRUPTED are
-                  EVENT counters ("incremented each time ...") - they RMW
-                  the RAM at the event, as before.
-                * STREAM_INTERRUPTED has two causes (Milan v1.2 5.3.8.10
-                  Table 5.6, #762): an accepted PDU whose sequence_num
-                  shows >= 2 lost PDUs, and a 100 ms silence that unlocks
-                  a bound stream, each only while the input is started
-                  (5.3.8.7: a stopped input has no playback to interrupt).
-                  The first PDU after a silence re-seeds the sequence, so
-                  the silence is counted at its own unlock, once. An
-                  unbind unlocks through the same walk and counts nothing;
-                  one after the silence's expiry leaves it counted.
-                * FRAMES_RX counts every accepted AVTPDU, with 32-bit wrap.
-                  The interval commit publishes the accumulated packet total.
-                  IEEE 1722.1-2021 Table 7.157 and #726 ruling 6125741685
-                  (2026-10-12) govern this counter.
-                * SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN,
-                  UNSUPPORTED_FORMAT, LATE_TIMESTAMP and EARLY_TIMESTAMP
-                  retain observation-interval semantics. The interval is
-                  at most one second. Each PDU verdict sets a per-stream
-                  seen flag; the walker adds one per flagged anomaly at
-                  the commit. IVAL_CYC_P defaults to CLK_FREQ_HZ_P.
-                * a flag set in the tick cycle itself is harvested INTO the
-                  closing interval (the talker-side boundary rule); events
-                  landing between a tick and its drain ride the closing
-                  commit - counted once, one interval early at worst.
-
-                LCTX record (spec §1.4, address {s, word[4:0]}, 32 words):
-                  CFG  w0 SID_LO | w1 SID_HI | w2 FMT_LO | w3 FMT_HI
-                       w4 CTRL {en[0], route[2:1]} (CSR-owned, P11)
-                  DYN  w8 MON_STATE {prev_seq[7:0], settle[11:8],
-                       media_locked[12], bound_q[13], wire_chans[21:14],
-                       prev_mr[22], mr_seeded[23]}
-                       w9 LAST_TS | w10 LAST_TSD
-                       w11 DEPKT_CNT {drops[31:16], pdus[15:0]}
-                  CNT  w16..w25 in 1722.1-2021 Table 7-157 offset order:
-                       MEDIA_LOCKED, MEDIA_UNLOCKED, STREAM_INTERRUPTED,
-                       SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN,
-                       UNSUPPORTED_FORMAT, LATE_TIMESTAMP, EARLY_TIMESTAMP,
-                       FRAMES_RX
-
-                Engine rules (spec §1.4 + timing-risk register T1/T2):
-                  - RAM house rules: ONE sync write process, ONE explicit
-                    sync read port (defect-4 lineage). The CSR-window /
-                    P11 port shares the engine's ports in idle slots
-                    (engine-arbitrated - the spec's "port B" role). Hold
-                    rd_en until rd_valid; poll wr_rdy for writes.
-                  - serial RMW walk per event; free-running timers stay
-                    OUT of the RAM: the 100 ms silence watchdog is a 7-bit
-                    ms counter x N flop array on the shared 1 ms tick
-                    (spec timer rule).
-                  - stream-0 legacy view (0x6B8 CSR group + AECP
-                    GET_COUNTERS inputs) is a write-through shadow updated
-                    ONLY from the RAM write port (single source of update -
-                    no inferred read-port replica, defect-4 rule).
-                  - stream 0's current format comes from the legacy fmt0_i
-                    input (AECP SET_STREAM_FORMAT); streams > 0 read FMT
-                    from LCTX w2/w3 (CSR-window-written).
-                  - the external-clock lock gate (clk_src/servo_conv) is
-                    the RENDER stream's (render_sel_i); other streams lock
-                    internal-style on the first valid PDU.
-
-                N=1 deltas vs KL_avtp_rx_monitor (accepted, TB-gated):
-                pdu_accept_p/dirty_p/counter updates land 2-3 cycles later
-                (serial walk); the silence unlock fires on the ms grid
-                (100-101 ms) instead of an exact cycle count; and the seven
-                Table 5.6 interval counters count INTERVALS here where the
-                flat instrument counts FRAMES (the flat module keeps the
-                1722.1 per-frame reading on purpose - TBs use it as a
-                frame-accurate loop-integrity probe); the flat module does
-                not count a silence as STREAM_INTERRUPTED (#762), it does
-                not compare the channel count with the current format
-                (#765), and its format reject does not advance prev_seq
-                (#775). Wire bytes are unchanged, and so are the accept
-                verdicts for a PDU carrying the current format's count.
-
-  Company     : Kebag Logic
-  Project     : Milan AVTP
-------------------------------------------------------------------------------
-*/
-
-//! Shared Milan STREAM_INPUT monitor (docs/overview/ARCHITECTURE.md):
-//! one engine, N listener contexts in the LCTX RAM (CNT region in Table
-//! 7-157 offset order), serial RMW walk per lock/unlock/interrupt event,
-//! Milan Table 5.6 observation-interval commit for the six anomaly
-//! counters (seen flags -> tick -> walk), per-stream ms-tick silence
-//! watchdog in flops, stream-0 legacy outputs via write-through shadows.
-//! PDU bundles wait and are served from one 4-entry ring, and GET_COUNTERS
-//! reads one write-through counter table by sink and column (#640 M6).
-//! `pdu_accept_p_o`+`pdu_accept_idx_o` = the depacketizer's per-stream
-//! commit verdict.
+ * KL_avtp_rx_monitor_ctx: judges every AVTPDU for the Stream Inputs it is meant for, and keeps their
+ * counters (Milan v1.2 5.3.8.10, Table 5.6). One engine serves N inputs, here "contexts".
+ *
+ * Verdict: a PDU is accepted by an input when its format and its frame size are those of the input's
+ * current format. KL_aaf_rx_depacketizer passes on only what was accepted. An input's first accepted
+ * PDU locks it. 100 ms without one, or an unbind, unlocks it.
+ *
+ * Counters: MEDIA_LOCKED, MEDIA_UNLOCKED and STREAM_INTERRUPTED count events.
+ * SEQ_NUM_MISMATCH, MEDIA_RESET, TIMESTAMP_UNCERTAIN, UNSUPPORTED_FORMAT, LATE_TIMESTAMP and
+ * EARLY_TIMESTAMP count the observation intervals in which the thing was seen at least once.
+ * FRAMES_RX counts every accepted PDU and is brought up to date at the end of an interval. Only a new
+ * bind of the input clears its counters.
+ *
+ * LCTX, the record of a context: 32 words of a block RAM, address {context, word}.
+ *   w0-w3   SID_LO, SID_HI, FMT_LO, FMT_HI: the bound stream and the current format
+ *   w4      CTRL {route[2:1], en[0]}, written by software
+ *   w8      MON_STATE {mr_seeded[23], prev_mr[22], wire_chans[21:14], unused[13], media_locked[12],
+ *           settle[11:8], prev_seq[7:0]}
+ *   w9 w10  timestamp of the last accepted PDU, and that timestamp minus the gPTP time
+ *   w11     DEPKT_CNT {drops[31:16], pdus[15:0]} of the depacketizer; each half wraps
+ *   w16-w25 the ten counters in the order of IEEE 1722.1-2021 Table 7-157
+ *   w26 w27 TIMESTAMP_VALID and TIMESTAMP_NOT_VALID, read from flip-flops
+ * Context 0 takes its format from fmt0_i, the others from w2 and w3.
+ *
+ * Walk: the RAM has one read and one write port, so the engine does one thing at a time, in the states
+ * of mstate_t. Software reaches the RAM only when the engine leaves the port free: a reader holds
+ * lctx_rd_en_i until lctx_rd_valid_o, a writer waits for lctx_wr_rdy_o.
+ *
+ * Reasons, and what differs from the flat KL_avtp_rx_monitor: docs/design/LISTENER_PATH.md.
+ */
 
 `default_nettype none
 
 module KL_avtp_rx_monitor_ctx #(
-  parameter int unsigned N_LISTENERS_P = 1,           //! listener contexts
-  parameter int unsigned CLK_FREQ_HZ_P = 50_000_000,  //! for the 1 ms tick
-  //! Milan Table 5.6 observation interval in clk_i cycles, "implementation-
-  //! specific and shall be less than or equal to 1 second" - the default
-  //! DERIVES the 1 s ceiling from the clock parameter (never a mirrored
-  //! cycle constant); TBs shrink it so a case sees interval boundaries
+  parameter int unsigned N_LISTENERS_P = 1,           //! contexts, one for each Stream Input
+  parameter int unsigned CLK_FREQ_HZ_P = 50_000_000,  //! clk_i in Hz, for the 100 ms silence
+  //! observation interval in clk_i cycles; Milan v1.2 Table 5.6 allows at most 1 second
   parameter int unsigned IVAL_CYC_P    = CLK_FREQ_HZ_P
 )(
-  input  wire         clk_i,             //! Global clock
-  input  wire         rst_n,             //! Active-low synchronous reset
+  input  wire         clk_i,             //! the only clock
+  input  wire         rst_n,             //! synchronous reset, active low; the RAM has none
 
-  //! --- per-frame pulse bundle from avtp_stream_parser -------------------
+  //! --- the parsed PDU, valid with match_valid_i --------------------------
   input  wire         match_valid_i,     //! one-cycle pulse per matched frame
-  input  wire [3:0]   match_index_i,     //! matched stream index s
-  input  wire [7:0]   subtype_i,         //! AVTP subtype of the matched PDU
-  input  wire [7:0]   seq_num_i,         //! sequence_num of the matched PDU
+  //! the contexts whose stream_id the frame has: one stream may be bound to several inputs
+  //! (IEEE 1722.1-2021 8.2), and each bound one gets a verdict of its own (#948)
+  input  wire [N_LISTENERS_P-1:0] match_vec_i,
+  input  wire [7:0]   subtype_i,         //! AVTP subtype
+  input  wire [7:0]   seq_num_i,         //! sequence_num
   input  wire         ts_uncertain_i,    //! tu bit
-  input  wire         ts_valid_i,        //! tv bit (avtp_ts meaningful)
-  //! mr bit of the matched PDU. Milan Table 5.6 MEDIA_RESET counts the
-  //! intervals in which this bit was TOGGLED, so the engine keeps the
-  //! previous value per context in MON_STATE[22] (seeded, not counted, on
-  //! the era's first accepted PDU - MON_STATE[23]).
-  input  wire         media_restart_i,   //! mr bit (IEEE 1722-2016 4.4.4.3)
-  input  wire [31:0]  avtp_ts_i,         //! presentation time of the PDU
-  input  wire [63:0]  fsh_i,             //! bytes O+16..O+23 of the PDU
+  input  wire         ts_valid_i,        //! tv bit: avtp_ts_i has a meaning
+  input  wire         media_restart_i,   //! mr bit, a level (IEEE 1722-2016 4.4.4.3); a toggle counts
+  input  wire [31:0]  avtp_ts_i,         //! avtp_timestamp, the presentation time
+  input  wire [63:0]  fsh_i,             //! octets 16 to 23 of the PDU, the first in [63:56]
 
-  //! --- per-stream binding (KL_stream_table) -----------------------------
-  input  wire [N_LISTENERS_P-1:0] bound_i,      //! per-stream bound level
-  input  wire [N_LISTENERS_P-1:0] bind_rise_i,  //! not-bound->bound pulses
-  input  wire [N_LISTENERS_P-1:0] bind_fall_i,  //! bound->not-bound pulses
-                                                //! (task #32: a bind WIPE is
-                                                //! the 0x002B law's second
-                                                //! unlock cause - it rides
-                                                //! the silence-unlock walk)
-  //! per-stream bound-and-stopped level (Milan v1.2 5.3.8.7): a stopped
-  //! input has no playback, so neither its silence nor its sequence gap is an interruption (#762)
+  //! --- the bindings, from KL_stream_table ---------------------------------
+  input  wire [N_LISTENERS_P-1:0] bound_i,      //! per context: it is bound
+  input  wire [N_LISTENERS_P-1:0] bind_rise_i,  //! per context, pulse: it was bound; clears its counters
+  input  wire [N_LISTENERS_P-1:0] bind_fall_i,  //! per context, pulse: it was unbound; unlocks it
+  //! per context: bound and stopped (Milan v1.2 5.3.8.7). Nothing plays, so a silence or a gap in
+  //! the sequence is no interruption (#762)
   input  wire [N_LISTENERS_P-1:0] stopped_i,
 
-  //! --- stream-0 legacy config (no-regression aliases) -------------------
-  input  wire [63:0]  sid0_i,            //! sink-0 bound sid (LCTX w0/w1)
-  input  wire [63:0]  fmt0_i,            //! current STREAM_INPUT[0] format
+  //! --- context 0's binding, for software that knows one input -------------
+  input  wire [63:0]  sid0_i,            //! stream_id bound to context 0, copied into w0 and w1
+  input  wire [63:0]  fmt0_i,            //! current format of context 0
 
-  //! --- media-clock / render-path context --------------------------------
-  input  wire [31:0]  ptp_now_i,         //! PHC nanoseconds [31:0]
-  input  wire [31:0]  pres_ofs_i,        //! presentation offset ns
-  input  wire [15:0]  clk_src_i,         //! live clock_source_index
-  input  wire         servo_conv_i,      //! playback clock converged
-  input  wire [3:0]   render_sel_i,      //! RENDER stream index (route policy)
+  //! --- media clock and playback --------------------------------------------
+  input  wire [31:0]  ptp_now_i,         //! gPTP time, ns
+  input  wire [31:0]  pres_ofs_i,        //! presentation offset, ns; EARLY_TIMESTAMP starts 10 ms after it
+  input  wire [15:0]  clk_src_i,         //! index of the clock source; not used
+  input  wire         servo_conv_i,      //! the playback clock has converged; not used
+  input  wire [3:0]   render_sel_i,      //! the context that is played, for wire_chans_o
 
-  //! --- depacketizer per-frame attribution (LCTX w11) --------------------
-  input  wire         depkt_pdu_p_i,     //! payload PDU emitted pulse
-  input  wire [3:0]   depkt_pdu_idx_i,   //! its stream index
-  input  wire         depkt_drop_p_i,    //! overflow-dropped frame pulse
-  input  wire [3:0]   depkt_drop_idx_i,  //! its stream index
+  //! --- what became of each accepted PDU, counted in w11 --------------------
+  input  wire         depkt_pdu_p_i,     //! pulse: the depacketizer gave out a PDU's payload
+  input  wire [3:0]   depkt_pdu_idx_i,   //! its context
+  input  wire         depkt_drop_p_i,    //! pulse: the depacketizer lost an accepted PDU
+  input  wire [N_LISTENERS_P-1:0] depkt_drop_mask_i, //! the contexts that lost it
 
-  //! --- LCTX window port (P11 CSR window / TB; engine-arbitrated) --------
-  input  wire         lctx_wr_en_i,      //! write request (poll wr_rdy)
-  input  wire [7:0]   lctx_wr_addr_i,    //! {s[2:0], word[4:0]}
+  //! --- software's window on the RAM -----------------------------------------
+  input  wire         lctx_wr_en_i,      //! write request; hold it until lctx_wr_rdy_o
+  input  wire [7:0]   lctx_wr_addr_i,    //! {context[2:0], word[4:0]}
   input  wire [31:0]  lctx_wr_data_i,
-  output logic        lctx_wr_rdy_o,     //! write accepted this cycle
-  input  wire         lctx_rd_en_i,      //! read request (hold until valid)
+  output logic        lctx_wr_rdy_o,     //! the write is taken in this cycle
+  input  wire         lctx_rd_en_i,      //! read request; hold it and the address until lctx_rd_valid_o
   input  wire [7:0]   lctx_rd_addr_i,
   output logic [31:0] lctx_rd_data_o,
-  output logic        lctx_rd_valid_o,   //! one-cycle: rd_data is the answer
+  output logic        lctx_rd_valid_o,   //! one cycle: lctx_rd_data_o is the answer
 
-  //! --- stream-0 legacy outputs (0x6B8 group / AECP GET_COUNTERS) --------
+  //! --- context 0's counters, for the CSR group at 0x6B8 --------------------
   output logic [31:0] cnt_media_locked_o,
   output logic [31:0] cnt_media_unlocked_o,
   output logic [31:0] cnt_stream_interrupted_o,
@@ -194,69 +105,54 @@ module KL_avtp_rx_monitor_ctx #(
   output logic [31:0] cnt_media_reset_o,
   output logic [31:0] cnt_late_ts_o,
   output logic [31:0] cnt_early_ts_o,
-  //! Milan 1.3 5.3.8.10 additions: per-frame tv-bit tallies (1722.1-2021
-  //! Table 7-157 offsets 24/28, "increments on receipt" - a per-frame
-  //! definition, kept per-frame). TV + TNV = total accepted PDUs; the
-  //! identity TV + TNV == FRAMES_RX holds after the pending packet batch
-  //! has committed; the per-frame TV/TNV updates can precede that commit.
+  //! context 0's TIMESTAMP_VALID and TIMESTAMP_NOT_VALID (IEEE 1722.1-2021 Table 7-157). They count
+  //! at the verdict, so for up to an interval their sum is ahead of FRAMES_RX
   output wire [31:0] cnt_ts_valid_o,
   output wire [31:0] cnt_ts_not_valid_o,
-  output logic        media_locked_o,    //! stream-0 lock state (level)
-  //! Per-context counter-change pulses, one clk_i cycle per update
-  //! (Milan 5.4.5.2 Table 5.22).
-  //! Every changed counter, including healthy TV/TNV and FRAMES_RX,
-  //! marks its descriptor dirty (#726 ruling 6126028604, 2026-10-12).
-  //! Coalescing and spacing of 1 second belong to the notification scheduler.
+  output logic        media_locked_o,    //! context 0 is locked
+  //! per context, one cycle: one of its counters changed (Milan v1.2 5.4.5.2 Table 5.22). The
+  //! notification scheduler merges them and sends at most one per second (#726)
   output logic [N_LISTENERS_P-1:0] dirty_p_o,
-  output logic        pdu_accept_p_o,    //! per-PDU commit verdict pulse
-  output logic [3:0]  pdu_accept_idx_o,  //! its stream index
-  output logic [7:0]  wire_chans_o,      //! RENDER stream's wire channels
-  //! chmap follow-up 3: EVERY context's wire_chans as packed 4-bit fields
-  //! (the render crossbar's per-stream de-interleave truth; 0 = stream
-  //! default/2ch per its contract; >15ch saturates the nibble)
+  output logic        pdu_accept_p_o,    //! pulse: a context accepted a PDU
+  output logic [3:0]  pdu_accept_idx_o,  //! that context
+  //! the verdicts for the depacketizer (#948). pdu_enq_p_o: the PDU matched one cycle earlier is in the
+  //! queue. pdu_done_p_o: the oldest queued PDU has all its verdicts, and the mask names who accepted it
+  output logic        pdu_enq_p_o,
+  output logic        pdu_done_p_o,
+  output logic [N_LISTENERS_P-1:0] pdu_done_mask_o,
+  output logic [7:0]  wire_chans_o,      //! channels per frame of the context that is played
+  //! channels per frame of every context, 4 bits each: 0 before the first PDU, 15 for 15 or more
   output logic [N_LISTENERS_P*4-1:0] wire_chans_all_o,
 
-  //! --- Milan 5.4.2.25 indexed counter read (AECP GET_COUNTERS) ----------
-  //! Table 5.16 makes a PAAD-AE "implement and return" the Table 5.6
-  //! counters for EACH Stream Input; the stream-0 legacy outputs above
-  //! serve exactly one. This port serves them all: the write-through
-  //! mirror below shadows every context's counter words into one table
-  //! (same mechanism as the stream-0 view, all streams), and the answer
-  //! server reads ONE counter, named by stream and column, combinationally.
-  //! Before this port, sink 1 answered a FULL 0xF3F mask over constant
-  //! zeros - a claimed-valid counter serving a frozen zero, the exact R5
-  //! lie - and sinks >= 2 an empty mask.
+  //! --- one counter of any input, for GET_COUNTERS (Milan v1.2 5.4.2.25) -----
+  //! Combinational. The number of the counter is its word minus 16, so 10 and 11 are the tv counts
   input  wire [3:0]                  diag_idx_i,
-  input  wire [3:0]                  diag_col_i,  //! C_ML..C_FRX,C_TV,C_TNV (0..11)
-  output logic [31:0]                diag_q_o,    //! that counter of that sink
-  output logic [31:0] last_ts_o,         //! stream-0 last accepted avtp_ts
-  output logic [31:0] last_tsd_o         //! stream-0 last signed ts_delta
+  input  wire [3:0]                  diag_col_i,  //! the counter, 0 to 11
+  output logic [31:0]                diag_q_o,    //! its value
+  output logic [31:0] last_ts_o,         //! context 0: timestamp of the last accepted PDU
+  output logic [31:0] last_tsd_o         //! context 0: that timestamp minus the gPTP time, signed
 );
 
-  localparam int unsigned SETTLE_C             = 8;
-  localparam int unsigned INTERRUPT_MIN_LOST_C = 2;
+  localparam int unsigned SETTLE_C             = 8;            //! PDUs after a lock in which no gap counts
+  localparam int unsigned INTERRUPT_MIN_LOST_C = 2;            //! a gap of so many PDUs is an interruption
   localparam logic [31:0] EARLY_MARGIN_NS_C    = 32'd10_000_000;
-  localparam int unsigned UNLOCK_MS_C          = 100;          //! 100 ms
+  localparam int unsigned UNLOCK_MS_C          = 100;
   localparam int unsigned MS_DIV_C             = CLK_FREQ_HZ_P / 1000;
   localparam int unsigned IDXW_C = (N_LISTENERS_P <= 1) ? 1
                                                         : $clog2(N_LISTENERS_P);
-  localparam int unsigned AW_C   = IDXW_C + 5;                 //! {s, word}
+  localparam int unsigned AW_C   = IDXW_C + 5;                 //! {context, word}
 
-  //! LCTX word indices (spec §1.4)
+  //! word numbers of the record
   localparam logic [4:0] W_SID_LO_C = 5'd0,  W_SID_HI_C = 5'd1;
   localparam logic [4:0] W_FMT_LO_C = 5'd2,  W_FMT_HI_C = 5'd3;
   localparam logic [4:0] W_MONST_C  = 5'd8,  W_LTS_C    = 5'd9;
   localparam logic [4:0] W_LTSD_C   = 5'd10, W_DEPKT_C  = 5'd11;
-  localparam logic [4:0] W_CNT0_C   = 5'd16;                   //! MEDIA_LOCKED
-  //! CNT-region offsets (Table 7-157 order)
+  localparam logic [4:0] W_CNT0_C   = 5'd16;                   //! the first counter
+  //! counter numbers: word 16 + number. The two tv counts stand last, not at their place in Table 7-157
   localparam logic [3:0] C_ML_C = 4'd0, C_MU_C = 4'd1, C_SI_C = 4'd2,
                          C_SM_C = 4'd3, C_MR_C = 4'd4, C_TU_C = 4'd5,
                          C_UF_C = 4'd6, C_LT_C = 4'd7, C_ET_C = 4'd8,
                          C_FRX_C = 4'd9,
-                         //! Milan 1.3 tv tallies APPENDED (columns 10/11 =
-                         //! LCTX words 26/27) so every existing C_* consumer
-                         //! keeps its index; the response builder alone maps
-                         //! them to the 1722.1 block offsets 24/28
                          C_TV_C = 4'd10, C_TNV_C = 4'd11;
 
   function automatic [AW_C-1:0] laddr(input [IDXW_C-1:0] s, input [4:0] w);
@@ -264,7 +160,7 @@ module KL_avtp_rx_monitor_ctx #(
   endfunction
 
   // ======================================================================
-  //  Event / state declarations
+  //  The queued PDU and the states of the walk
   // ======================================================================
   typedef struct packed {
     logic [IDXW_C-1:0] s;
@@ -281,40 +177,38 @@ module KL_avtp_rx_monitor_ctx #(
   } pdu_evt_t;
 
   typedef enum logic [3:0] {
-    M_IDLE_S,      //! event pick (issues FMT_LO (s>0) / MON_STATE (s0) read)
-    M_PFRD2_S,     //! PDU s>0: latch FMT_LO, FMT_HI read issued
-    M_PFRD3_S,     //! PDU: latch FMT_HI (s>0), MON_STATE read issued
-    M_PDEC_S,      //! PDU: verdict on MON_STATE + bundle
-    M_PWR_S,       //! PDU: w8/w9/w10 writes (accepted PDUs)
-    M_INC_S,       //! serial RMW loop (counters / w11 / silence / bind-zero)
-    M_BRD_S,       //! BIND: MON_STATE read issued
-    M_BDEC_S,      //! BIND: preserved-field w8 write + CFG words
-    M_EXTRD_S,     //! window read turnaround
-    M_PSEQ_S       //! PDU: w8 prev_seq write (discarded off-format PDU, #775)
+    M_IDLE_S,      //! picks the next work; reads FMT_LO, or MON_STATE for context 0
+    M_PFRD2_S,     //! PDU, context > 0: takes FMT_LO, reads FMT_HI
+    M_PFRD3_S,     //! PDU: takes FMT_HI (context > 0), reads MON_STATE
+    M_PDEC_S,      //! PDU: the verdict
+    M_PWR_S,       //! PDU, accepted: writes MON_STATE and the two timestamp words
+    M_INC_S,       //! counters, one read and one write each; also w11, unlock and clearing at a bind
+    M_BRD_S,       //! bind: MON_STATE is being read
+    M_BDEC_S,      //! bind: writes MON_STATE, for context 0 also w0 to w3
+    M_EXTRD_S,     //! answers software's read
+    M_PSEQ_S       //! PDU, refused: writes prev_seq (#775)
   } mstate_t;
 
   mstate_t           mst_r;
-  //! PDU BUNDLE RING (#640 M6): the two waiting bundles AND the one in
-  //! service share one 4-entry table with a single write port, so a bundle
-  //! is written once, at its pulse, and never copied. The walker reads its
-  //! in-service bundle through cur_idx_r. Capacity is unchanged: at most two
-  //! wait (pq_cnt_r, the old queue count) and one is served, so the slot a
-  //! new pulse lands in (pq_wp_r = pq_rp_r + pq_cnt_r, pq_cnt_r <= 1 then)
-  //! is never cur_idx_r = pq_rp_r - 1. No reset ON PURPOSE (distributed
-  //! RAM): every read is of a slot written by its own pulse first.
+  //! The PDUs that wait, at most two, and the one in service share a ring of four entries. A PDU is
+  //! written once and never copied; cur_idx_r names the one in service. The next free entry is never that
+  //! one: with at most one waiting it is one or two places behind it. No reset, so that it can be
+  //! distributed RAM: an entry is read only after its PDU was written.
   localparam int unsigned PQ_DEPTH_C = 4;
   pdu_evt_t          pq_ring_r [PQ_DEPTH_C];
-  logic [IDXW_C-1:0] pq_s_r    [PQ_DEPTH_C];   //! stream field, for the prefetch
+  //! the contexts of each entry: bound, and the stream_id is theirs (#948)
+  logic [N_LISTENERS_P-1:0] pq_v_r [PQ_DEPTH_C];
+  //! of the PDU in service: the contexts that still wait for their verdict, and those that accepted it
+  logic [N_LISTENERS_P-1:0] rem_r, acc_r;
   logic [1:0]        pq_wp_r, pq_rp_r, cur_idx_r;
   logic [1:0]        pq_cnt_r;
-  //! Milan 1.3 5.3.8.10 tv tallies as per-context FLOPS - counted at the
-  //! accept verdict with zero added walk cycles; served to the AECP mirror
-  //! slices 10/11 and the window's virtual LCTX words 26/27 from here
+  //! the two tv counts, in flip-flops: the walk is too slow to add them for each PDU
   logic [31:0]       tv_cnt_r  [N_LISTENERS_P];
   logic [31:0]       tnv_cnt_r [N_LISTENERS_P];
-  pdu_evt_t          cur_w;                     //! = pq_ring_r[cur_idx_r]
+  pdu_evt_t          cur_w;                     //! the PDU in service
   logic [IDXW_C-1:0] ev_s_r;
   logic [63:0]       fmt_r;
+  logic [21:0]       flen_r;    //! frame size of the context's format, octets
   logic [31:0]       monst_r;
   logic [3:0]        wrph_r;
   logic [11:0]       inc_list_r;
@@ -327,43 +221,38 @@ module KL_avtp_rx_monitor_ctx #(
 
   logic [N_LISTENERS_P-1:0] bind_pend_r;
   logic [N_LISTENERS_P-1:0] sil_pend_r;
-  //! #762: the pending unlock is the silence watchdog's, not an unbind's,
-  //! so its walk also counts STREAM_INTERRUPTED (Milan v1.2 5.3.8.10 Table 5.6)
+  //! the unlock is due to silence and not to an unbind, so it also counts STREAM_INTERRUPTED (#762)
   logic [N_LISTENERS_P-1:0] sil_si_r;
-  logic [2:0] dpdu_pend_r   [N_LISTENERS_P];
-  logic [2:0] ddrop_pend_r  [N_LISTENERS_P];
+  //! Payloads given out and lost, not yet in w11. A count that is half full is emptied before anything
+  //! else, so it cannot overflow: a frame adds at most one and lasts longer than a walk.
+  localparam int DEPKT_PEND_W_C = 6;
+  logic [DEPKT_PEND_W_C-1:0] dpdu_pend_r  [N_LISTENERS_P];
+  logic [DEPKT_PEND_W_C-1:0] ddrop_pend_r [N_LISTENERS_P];
 
-  //! Milan Table 5.6 interval machinery: per-stream seen-flag masks in
-  //! CNT-column format (only the six anomaly columns and FRAMES_RX are ever set, so
-  //! synthesis prunes the rest) + the per-stream commit-pending bit
+  //! what this interval has seen, one bit for each counter number, and whether its commit waits. Only
+  //! FRAMES_RX and the six counters of intervals are ever set
   logic [11:0]              iv_seen_r [N_LISTENERS_P];
   logic [N_LISTENERS_P-1:0] iv_pend_r;
-  //! ONE parked counter-walk remainder (see the M_INC_S yield): the
-  //! depacketizer's commit verdict must land before the frame's tlast, so
-  //! a counter walk in flight when a PDU arrives parks here and resumes
-  //! right after the PDU walk - counts stay exact, media frames never wait
+  //! the rest of a walk over counters that a PDU has interrupted; it goes on after the PDU's own walk
   logic [11:0]       iv_res_list_r;
   logic [IDXW_C-1:0] iv_res_s_r;
-  //! FRAMES_RX counts every accepted AVTPDU, with publication coalesced at
-  //! the interval commit (#726 ruling 6125741685, 2026-10-12). Both the
-  //! accumulator and the committed counter wrap at 32 bits. A 16-bit
-  //! saturating batch would silently lose accepted packets above 65,535.
+  //! accepted PDUs since the last commit. 32 bits: a narrower count could fill up within an interval
   logic [31:0] frx_acc_r [N_LISTENERS_P];
   logic [31:0] frx_add_r;
 
-  logic [N_LISTENERS_P-1:0] locked_sh_r;     //! media_locked mirror (w8[12])
-  logic [7:0] chans_sh_r [N_LISTENERS_P];    //! wire_chans mirror (w8[21:14])
+  logic [N_LISTENERS_P-1:0] locked_sh_r;     //! copy of media_locked, w8[12]
+  logic [7:0] chans_sh_r [N_LISTENERS_P];    //! copy of wire_chans, w8[21:14]
   always_comb begin : chans_fanout
     for (int c = 0; c < N_LISTENERS_P; c++)
       wire_chans_all_o[c*4 +: 4] =
           (chans_sh_r[c] > 8'd15) ? 4'd15 : chans_sh_r[c][3:0];
   end : chans_fanout
-  logic [6:0] sil_ms_r   [N_LISTENERS_P];    //! silence watchdog, ms units
+  logic [6:0] sil_ms_r   [N_LISTENERS_P];    //! ms since the last accepted PDU
 
   // ======================================================================
-  //  LCTX RAM - one sync write process, ONE explicit sync read port
+  //  The RAM: one write port, one read port
   // ======================================================================
-  logic [31:0]      lctx_r [(1 << AW_C)];   //! N*32 words (power-of-2 sized)
+  logic [31:0]      lctx_r [(1 << AW_C)];
   logic             ram_we_w;
   logic [AW_C-1:0]  ram_waddr_w, ram_raddr_w;
   logic [31:0]      ram_wdata_w;
@@ -378,7 +267,7 @@ module KL_avtp_rx_monitor_ctx #(
   end : lctx_read_port
 
   // ======================================================================
-  //  1 ms tick (spec timer rule: free-running timers stay in flops)
+  //  1 ms tick
   // ======================================================================
   logic [$clog2(MS_DIV_C)-1:0] ms_div_r;
   logic                        ms_tick_r;
@@ -398,8 +287,7 @@ module KL_avtp_rx_monitor_ctx #(
   end : ms_tick_gen
 
   // ======================================================================
-  //  Table 5.6 observation-interval tick (free-running; the clause fixes
-  //  only an upper bound on the interval, not its phase)
+  //  End of an observation interval. Table 5.6 limits its length, not where it starts
   // ======================================================================
   localparam int unsigned IVALW_C = (IVAL_CYC_P <= 2) ? 1
                                                       : $clog2(IVAL_CYC_P);
@@ -421,18 +309,26 @@ module KL_avtp_rx_monitor_ctx #(
   end : iv_tick_gen
 
   // ======================================================================
-  //  Event capture combinationals
+  //  A PDU arrives
   // ======================================================================
   wire signed [31:0] tsd_w   = avtp_ts_i - ptp_now_i;
   wire               late_w  = tsd_w < 0;
   wire               early_w = !late_w &&
                        (unsigned'(tsd_w) > (pres_ofs_i + EARLY_MARGIN_NS_C));
-  wire [IDXW_C-1:0]  midx_w  = match_index_i[IDXW_C-1:0];
-  wire               penq_w  = match_valid_i && bound_i[midx_w] &&
+  wire [N_LISTENERS_P-1:0] mvec_w = match_vec_i & bound_i;
+  wire               penq_w  = match_valid_i && (mvec_w != '0) &&
                                (pq_cnt_r != 2'd2);
+  //! the lowest context of a set; contexts are served in this order
+  function automatic [IDXW_C-1:0] lowest(input [N_LISTENERS_P-1:0] v);
+    lowest = '0;
+    for (int k = N_LISTENERS_P-1; k >= 0; k--) if (v[k]) lowest = IDXW_C'(k);
+  endfunction
+  function automatic [N_LISTENERS_P-1:0] onehot(input [IDXW_C-1:0] k);
+    onehot = N_LISTENERS_P'(1) << k;
+  endfunction
   pdu_evt_t          new_evt_w;
   always_comb begin : new_evt_pack
-    new_evt_w = '{s: midx_w, subtype: subtype_i, seq: seq_num_i,
+    new_evt_w = '{s: lowest(mvec_w), subtype: subtype_i, seq: seq_num_i,
                   tu: ts_uncertain_i, tv: ts_valid_i, mr: media_restart_i,
                   ts: avtp_ts_i,
                   fsh: fsh_i, tsd: unsigned'(tsd_w), late: late_w,
@@ -440,27 +336,29 @@ module KL_avtp_rx_monitor_ctx #(
   end : new_evt_pack
 
   wire [IDXW_C-1:0] rsel_w = render_sel_i[IDXW_C-1:0];
-  //! task #25: convergence loss is NOT an unlock (free-wheel, Milan
-  //! 4.4.2.3). The playback FIFO's excursions keep their own I2SPB
-  //! counters and the 0x002A recenter's MEDIA_RESET; MEDIA_UNLOCKED
-  //! remains for genuine stream loss only (100 ms silence, bind wipe).
 
   logic depkt_any_w;
+  logic depkt_urg_w;                      //! a count is half full
   always_comb begin : pend_scans
     depkt_any_w = 1'b0;
-    for (int s = 0; s < N_LISTENERS_P; s++)
+    depkt_urg_w = 1'b0;
+    for (int s = 0; s < N_LISTENERS_P; s++) begin
       if (dpdu_pend_r[s] != '0 || ddrop_pend_r[s] != '0) depkt_any_w = 1'b1;
+      if (dpdu_pend_r[s][DEPKT_PEND_W_C-1] || ddrop_pend_r[s][DEPKT_PEND_W_C-1])
+        depkt_urg_w = 1'b1;
+    end
   end : pend_scans
 
-  wire pdisp_w = (mst_r == M_IDLE_S) && (pq_cnt_r != '0);
-  //! fresh-PDU fast dispatch: an idle walker takes the live pulse bundle
-  //! directly (skips the queue hop - the depacketizer commit window on
-  //! short PDUs is the reason: accept must land before the frame's tlast)
-  wire pdisp_new_w = (mst_r == M_IDLE_S) && penq_w && (pq_cnt_r == '0);
-  //! interval-commit dispatch, same M_IDLE_S priority slot the FSM uses
-  //! (below depkt, above the window read) - defined ONCE so the FSM branch
-  //! and the flag-fold block can never disagree about the drain cycle
-  wire iv_go_w = (mst_r == M_IDLE_S) && !pdisp_w && !pdisp_new_w &&
+  //! What to do next. First the PDU in service, until every context of it has its verdict (#948)
+  wire pcont_w = (mst_r == M_IDLE_S) && (rem_r != '0) && !depkt_urg_w;
+  wire pdisp_w = (mst_r == M_IDLE_S) && (rem_r == '0) && (pq_cnt_r != '0) &&
+                 !depkt_urg_w;
+  //! an idle engine takes a new PDU in the cycle it comes
+  wire pdisp_new_w = (mst_r == M_IDLE_S) && (rem_r == '0) && penq_w && !depkt_urg_w &&
+                     (pq_cnt_r == '0);
+  //! the commit of an interval. The FSM and the block that clears the marks both use this one wire, so
+  //! they cannot disagree about the cycle
+  wire iv_go_w = (mst_r == M_IDLE_S) && !pcont_w && !pdisp_w && !pdisp_new_w &&
                  (bind_pend_r == '0) && (sil_pend_r == '0) &&
                  !depkt_any_w &&
                  (iv_res_list_r == '0) && (iv_pend_r != '0);
@@ -470,25 +368,26 @@ module KL_avtp_rx_monitor_ctx #(
     for (int s = N_LISTENERS_P-1; s >= 0; s--)
       if (iv_pend_r[s]) iv_s_w = IDXW_C'(s);
   end : iv_pick
-  //! the window read gets the port only when the engine is fully idle
+  //! software reads only when there is nothing else to do
   wire ext_rd_go_w = lctx_rd_en_i && (mst_r == M_IDLE_S) && !penq_w &&
-                     (pq_cnt_r == '0) && (bind_pend_r == '0) &&
+                     (pq_cnt_r == '0) && (rem_r == '0) && (bind_pend_r == '0) &&
                      (sil_pend_r == '0) &&
                      (iv_pend_r == '0) && (iv_res_list_r == '0) &&
                      !depkt_any_w;
-  //! stream index being dispatched this idle cycle (drives the prefetch)
-  wire [IDXW_C-1:0] disp_s_w = pdisp_new_w ? midx_w : pq_s_r[pq_rp_r];
+  //! the contexts of the PDU that is picked in this cycle, and the first of them
+  wire [N_LISTENERS_P-1:0] disp_v_w = pcont_w     ? rem_r
+                                    : pdisp_new_w ? mvec_w
+                                    :               pq_v_r[pq_rp_r];
+  wire [IDXW_C-1:0] disp_s_w = lowest(disp_v_w);
 
-  //! the ring's one write port: EVERY accepted pulse lands at pq_wp_r, the
-  //! fast-dispatched one too (it is served from there from the next cycle,
-  //! exactly when the old in-service copy would have held it)
+  //! the ring's one write port
   always_ff @(posedge clk_i) begin : pq_ring_write
     if (penq_w) pq_ring_r[pq_wp_r] <= new_evt_w;
   end : pq_ring_write
   assign cur_w = pq_ring_r[cur_idx_r];
 
   // ======================================================================
-  //  Verdict combinationals (valid in M_PDEC_S; MON_STATE = ram_q_r)
+  //  The verdict, in M_PDEC_S: ram_q_r is MON_STATE
   // ======================================================================
   function automatic [7:0]  ms_prev(input [31:0] w);   ms_prev   = w[7:0];   endfunction
   function automatic [3:0]  ms_settle(input [31:0] w); ms_settle = w[11:8];  endfunction
@@ -496,78 +395,79 @@ module KL_avtp_rx_monitor_ctx #(
   function automatic        ms_prevmr(input [31:0] w); ms_prevmr = w[22];    endfunction
   function automatic        ms_mrsd(input [31:0] w);   ms_mrsd   = w[23];    endfunction
 
-  //! expected AAF fields from the format u64 (H.1 quadlet layout)
+  //! the current format, a 64-bit stream format (IEEE 1722-2016 I.2.4)
   wire [7:0] f_subtype_w = fmt_r[63:56];
   wire [3:0] f_nsr_w     = fmt_r[51:48];
   wire [7:0] f_format_w  = fmt_r[47:40];
   wire [7:0] f_depth_w   = fmt_r[39:32];
   wire [9:0] f_cpf_w     = fmt_r[31:22];   //! channels_per_frame
+  wire [9:0] f_spf_w     = fmt_r[21:12];   //! samples_per_frame
 
-  //! received AAF fields from the format-specific header (wire layout)
+  //! the PDU's own fields (IEEE 1722-2016 7.3 Figure 26)
   wire [7:0] p_format_w = cur_w.fsh[63:56];
   wire [3:0] p_nsr_w    = cur_w.fsh[55:52];
   wire [7:0] p_chans_w  = cur_w.fsh[47:40];
-  //! the full 10-bit channels_per_frame (IEEE 1722-2016 7.3 Figure 26)
   wire [9:0] p_cpf_w    = cur_w.fsh[49:40];
   wire [7:0] p_depth_w  = cur_w.fsh[39:32];
+  wire [15:0] p_len_w   = cur_w.fsh[31:16]; //! stream_data_length, octets
   wire       p_sp_w     = cur_w.fsh[12];
 
-  //! the PDU against the Stream Input's CURRENT format (#765, FR-STR-03):
-  //! Milan v1.2 Table 5.6 counts UNSUPPORTED_FORMAT for a PDU whose format
-  //! does not match the current format, and 4.4.2.2 discards it. The
-  //! channel count is part of the format (Milan v1.2 Table 6.2; IEEE
-  //! 1722-2016 I.2.4.1 says channels_per_frame matches the PDU's field,
-  //! and I.2.4 keeps ut zero in a current format), so a PDU with another
-  //! count is rejected: no accept verdict, so the depacketizer drops it.
-  //! A Base Listener advertising every count of a rate family (Milan v1.2
-  //! 6.4) is served by SET_STREAM_FORMAT, which moves the current format.
-  //! A zero count is no PCM format and is rejected even against itself.
+  //! Frame size of a format in octets: channels x samples x the octets of a sample (IEEE 1722-2016
+  //! I.2.4.1, Table 9): 2 for INT_16BIT, 3 for INT_24BIT, else 4. USER and the reserved values fix no
+  //! size and are taken as 4.
+  function automatic [21:0] frame_octets(input [9:0] cpf, input [9:0] spf,
+                                         input [7:0] format);
+    logic [19:0] n;
+    n = 20'(cpf) * 20'(spf);
+    unique case (format)
+      8'h03   : frame_octets = 22'(n) + 22'({n, 1'b0});
+      8'h04   : frame_octets = 22'({n, 1'b0});
+      default : frame_octets = 22'({n, 2'b00});
+    endcase
+  endfunction
+
+  //! The PDU has the input's current format. If not, Milan v1.2 4.4.2.2 discards it and Table 5.6 counts
+  //! UNSUPPORTED_FORMAT. The number of channels (#765) and the frame size (#948) belong to the format.
+  //! A format without channels or samples accepts nothing, not even its equal.
   wire fmt_ok_w = (cur_w.subtype == f_subtype_w) &&
                   (p_format_w  == f_format_w)  &&
                   (p_nsr_w     == f_nsr_w)     &&
                   (p_depth_w   == f_depth_w)   &&
                   (p_cpf_w     == f_cpf_w)     &&
                   (p_cpf_w     != 10'd0)       &&
+                  (22'(p_len_w) == flen_r)     &&
+                  (flen_r      != 22'd0)       &&
                   (p_sp_w      == 1'b0);
 
   wire [7:0] expected_w = ms_prev(ram_q_r) + 8'd1;
   wire [7:0] lost_w     = cur_w.seq - expected_w;
-  //! lock gate (task #25, Milan 5.3.8.10 + 1722-2016 E.2.1): MEDIA_LOCKED
-  //! is a stream-vs-timebase CAPABILITY predicate - in-format PDUs with
-  //! placeable timestamps ARE the lock condition, identical for every
-  //! clock source ("whatever where the media clock comes from"). The old
-  //! render-stream servo gate measured the PLAYBACK pipeline on the wrong
-  //! descriptor: fill excursions are the FIFO's own counters, servo state
-  //! is CLOCK_DOMAIN.LOCKED, and a gPTP change must FREE-WHEEL (Milan
-  //! 4.4.2.3), never unlock a healthy stream.
+  //! The first accepted PDU locks, whatever the clock source. A playback clock that has not converged,
+  //! or a gPTP step, unlocks no stream (Milan v1.2 4.4.2.3)
   wire lock_ok_w  = 1'b1;
   wire lock_now_w = !ms_locked(ram_q_r) && lock_ok_w;
   wire seq_mm_w   = ms_locked(ram_q_r) && (ms_settle(ram_q_r) == '0) &&
                     (cur_w.seq != expected_w);
-  //! Milan Table 5.6 MEDIA_RESET trigger: "the 'mr' bit was toggled in any of
-  //! the received Stream Data AVTPDUs" (IEEE 1722.1-2021 Table 7-157 agrees -
-  //! "on a toggle of the mr bit"). mr is a LEVEL held for >= 8 AVTPDUs
-  //! [1722-2016 4.4.4.3], so the EDGE is the event: the era's first accepted
-  //! PDU only SEEDS the reference (no toggle has been observed yet).
+  //! MEDIA_RESET counts a toggle of mr (Table 5.6). The first accepted PDU after a bind only gives the
+  //! level to compare with
   wire mr_toggle_w = ms_mrsd(ram_q_r) && (cur_w.mr != ms_prevmr(ram_q_r));
 
-  //! new MON_STATE after an ACCEPTED PDU (mirror of the flat-monitor rules)
+  //! MON_STATE after an accepted PDU
   logic [31:0] monst_next_w;
   always_comb begin : monst_calc
     monst_next_w        = ram_q_r;
     monst_next_w[21:14] = p_chans_w;                  // wire_chans
-    monst_next_w[22]    = cur_w.mr;                   // mr level reference
-    monst_next_w[23]    = 1'b1;                       // ... now seeded
-    monst_next_w[7:0]   = cur_w.seq;                  // seed / advance
+    monst_next_w[22]    = cur_w.mr;                   // prev_mr
+    monst_next_w[23]    = 1'b1;                       // mr_seeded
+    monst_next_w[7:0]   = cur_w.seq;                  // prev_seq
     if (!ms_locked(ram_q_r)) begin
-      if (lock_ok_w) monst_next_w[12] = 1'b1;         // lock
+      if (lock_ok_w) monst_next_w[12] = 1'b1;         // media_locked
       monst_next_w[11:8] = 4'(SETTLE_C);
     end
     else if (ms_settle(ram_q_r) != '0)
       monst_next_w[11:8] = ms_settle(ram_q_r) - 4'd1;
   end : monst_calc
 
-  //! next CNT increment to service (priority = Table 7-157 order)
+  //! the next counter to add to: the lowest number first
   logic [3:0] inc_next_w;
   always_comb begin : inc_pick
     inc_next_w = 4'd15;
@@ -575,20 +475,9 @@ module KL_avtp_rx_monitor_ctx #(
       if (inc_list_r[k]) inc_next_w = 4'(k);
   end : inc_pick
 
-  //! this cycle's Table 5.6 interval-flag events, per stream: the M_PDEC_S
-  //! verdict raises ALL SEVEN PDU-derived flags (the walk itself only writes
-  //! w8/w9/w10 and the EVENT counters). Decoded once so the fold below can
-  //! harvest a tick-cycle event into the closing interval instead of losing
-  //! it.
-  //!
-  //! MEDIA_RESET is a RECEIVED-WIRE flag like the other six. It used to be
-  //! raised by the I2S playback buffer's overrun/underrun rail instead -
-  //! a LOCAL health signal, not the clause's trigger - which made the
-  //! counter wrong in both directions: a talker-signalled restart never
-  //! ticked it (traceability AVTP-5, pinned by avtp_rxmon [30c]), and on a
-  //! DAC-less shape (I2SPB_P=0 ties the rail to 1'b0) it could not tick at
-  //! all. The playback buffer's own health keeps its dedicated
-  //! underrun/overrun CSR tallies, which is where a local rail belongs.
+  //! What this cycle's verdict marks in the interval, for each context: decoded once, so that a mark in the
+  //! last cycle of an interval still counts in it. All of it comes from the PDU: the playback buffer's own
+  //! trouble has its own CSR counts and is no MEDIA_RESET.
   logic [11:0] iv_set_w [N_LISTENERS_P];
   always_comb begin : iv_events
     for (int s = 0; s < N_LISTENERS_P; s++) iv_set_w[s] = '0;
@@ -607,7 +496,7 @@ module KL_avtp_rx_monitor_ctx #(
   end : iv_events
 
   // ======================================================================
-  //  Engine write mux (combinational) + port arbitration
+  //  What the engine writes. It goes before software
   // ======================================================================
   logic            eng_we_w;
   logic [AW_C-1:0] eng_waddr_w;
@@ -635,7 +524,6 @@ module KL_avtp_rx_monitor_ctx #(
           end
         endcase
       end
-      //! a discarded off-format PDU writes back only its prev_seq (#775)
       M_PSEQ_S : begin
         eng_we_w    = 1'b1;
         eng_waddr_w = laddr(ev_s_r, W_MONST_C);
@@ -670,8 +558,7 @@ module KL_avtp_rx_monitor_ctx #(
         else if (inc_list_r != '0 && inc_rd_q_r) begin
           eng_we_w    = 1'b1;
           eng_waddr_w = laddr(ev_s_r, W_CNT0_C | 5'(inc_next_w));
-          //! FRAMES_RX commits the interval's FRAME TOTAL (coalesced law,
-          //! #726); every other Table 5.6 counter keeps +1
+          //! FRAMES_RX gets the interval's number of frames (#726), every other counter one
           eng_wdata_w = ram_q_r + ((5'(inc_next_w) == 5'(C_FRX_C))
                                    ? 32'(frx_add_r) : 32'd1);
         end
@@ -681,11 +568,8 @@ module KL_avtp_rx_monitor_ctx #(
           4'd0 : begin
             eng_we_w    = 1'b1;
             eng_waddr_w = laddr(ev_s_r, W_MONST_C);
-            //! preserve prev_seq + wire_chans; clear lock/settle (flat-
-            //! monitor bind semantics) AND the mr seed [23:22] - the mr
-            //! LEVEL belongs to the previous binding era, so carrying it
-            //! across a bind would score the new talker's first PDU as a
-            //! toggle that never happened
+            //! prev_seq and wire_chans stay; the lock, the settle count and the mr level go. The
+            //! level was the last talker's: kept, the new one's first PDU could count as a toggle
             eng_wdata_w = {ram_q_r[31:24], 2'b00, ram_q_r[21:14],
                            2'b00, 4'd0, ram_q_r[7:0]};
           end
@@ -709,7 +593,7 @@ module KL_avtp_rx_monitor_ctx #(
             eng_waddr_w = laddr(ev_s_r, W_FMT_HI_C);
             eng_wdata_w = fmt0_i[63:32];
           end
-          default : ;                               //! wrph 5: no write
+          default : ;                               //! 5: context > 0, w0 to w3 are software's
         endcase
       end
       default : ;
@@ -723,8 +607,7 @@ module KL_avtp_rx_monitor_ctx #(
   always_comb lctx_wr_rdy_o = ext_wr_ok_w;
 
   // ======================================================================
-  //  Read-address mux (single explicit read port; walker owns it, the
-  //  window gets fully-idle slots)
+  //  What the engine reads. Software gets the port when the engine is idle
   // ======================================================================
   always_comb begin : rd_mux
     ram_raddr_w = laddr(ev_s_r, W_MONST_C);
@@ -751,45 +634,23 @@ module KL_avtp_rx_monitor_ctx #(
   end : rd_mux
 
   // ======================================================================
-  //  Walker + shadows + legacy view
+  //  Copies of the counters outside the RAM: context 0's outputs and the GET_COUNTERS table
   // ======================================================================
-  //! stream-0 legacy view decode: ANY write (engine or window) to a
-  //! stream-0 word mirrors into the flat output registers
+  //! any write to a record of context 0, the engine's or software's, also reaches its outputs
   wire        leg_hit_w  = ram_we_w && (ram_waddr_w[AW_C-1:5] == '0);
   wire [4:0]  leg_word_w = ram_waddr_w[4:0];
 
-  //! Milan 5.4.2.25 all-context counter mirror: the SAME write-through
-  //! mechanism as the stream-0 view, applied to every stream's ten counter
-  //! words (W_CNT0_C .. W_CNT0_C+9). The RAM's one read port stays wholly
-  //! the walker's, and the GET_COUNTERS answer server reads the mirror
-  //! combinationally through diag_idx_i and diag_col_i.
-  //! NO reset ON PURPOSE: the mirror shadows a BRAM that has none either.
-  //! Both power up all-zero (Xilinx GSR / Verilator zero-init), and every
-  //! later word arrives by write-through, so a reset clause adds nothing -
-  //! except that it FORBIDS distributed-RAM inference and turns the array
-  //! into N x 10 x 32 fabric flops + a read mux (measured: +894 LUT /
-  //! +2,560 FF on the 8x8, the DRC UTLZ-1 round of 2026-07-28).
-  //!
-  //! ONE TABLE, ONE READ PORT (#640 M6). The reader names the column as
-  //! well as the stream, so the table is textbook 1W1R: one decoded write
-  //! at {stream, column}, one async read at {diag_ridx_w, diag_col_i}. The
-  //! earlier form presented all twelve counters of one row at once (ten
-  //! column arrays, then a word multiplexer in the answer server); a single
-  //! [N][10] array read that way is ten async read ports on one memory,
-  //! which Vivado does not map to distributed RAM (the m0019b seeds), so
-  //! the columns had to be separate memories and the word selection was
-  //! fabric logic. Selecting the column at the address puts that
-  //! multiplexer inside the LUT-RAM read.
+  //! The GET_COUNTERS table: every context's ten counters. It copies each write to the RAM, so the
+  //! RAM's read port stays the engine's. One write, and one read that names context and counter: all that
+  //! a distributed RAM can do. It has no reset, or it would become flip-flops; the RAM has none either, and
+  //! both start at zero.
   wire cntw_hit_w = ram_we_w &&
                     (ram_waddr_w[4:0] >= W_CNT0_C) &&
                     (ram_waddr_w[4:0] < W_CNT0_C + 5'd10) &&
                     (32'(ram_waddr_w[AW_C-1:5]) < N_LISTENERS_P);
   wire [3:0] cntw_col_w = 4'(ram_waddr_w[4:0] - W_CNT0_C);
 
-  //! indexed combinational read: one of the ten Table 5.6 counters or the
-  //! two Milan 1.3 tv tallies of one sink, by C_ML..C_FRX,C_TV,C_TNV
-  //! column; an out-of-range index clamps to 0 (the builder only presents
-  //! directory-served indexes)
+  //! a number of no context reads context 0
   wire [IDXW_C-1:0] diag_ridx_w = (32'(diag_idx_i) < N_LISTENERS_P)
                                   ? diag_idx_i[IDXW_C-1:0] : '0;
 
@@ -801,7 +662,6 @@ module KL_avtp_rx_monitor_ctx #(
       cnt_mirror_r[MIRW_C'(32'(ram_waddr_w[AW_C-1:5]) * 16 + 32'(cntw_col_w))]
         <= ram_wdata_w;
   end : mirror_wr
-  //! columns 10/11 = the tv tallies straight from the flop arrays
   always_comb begin : diag_read
     unique case (diag_col_i)
       C_TV_C  : diag_q_o = tv_cnt_r [diag_ridx_w];
@@ -820,13 +680,16 @@ module KL_avtp_rx_monitor_ctx #(
       pq_wp_r     <= '0;
       pq_rp_r     <= '0;
       cur_idx_r   <= '0;
-      for (int q = 0; q < int'(PQ_DEPTH_C); q++) pq_s_r[q] <= '0;
+      for (int q = 0; q < int'(PQ_DEPTH_C); q++) pq_v_r[q] <= '0;
+      rem_r       <= '0;
+      acc_r       <= '0;
       for (int s2 = 0; s2 < N_LISTENERS_P; s2++) begin
         tv_cnt_r[s2]  <= '0;
         tnv_cnt_r[s2] <= '0;
       end
       ev_s_r      <= '0;
       fmt_r       <= '0;
+      flen_r      <= '0;
       monst_r     <= '0;
       wrph_r      <= '0;
       inc_list_r  <= '0;
@@ -867,6 +730,9 @@ module KL_avtp_rx_monitor_ctx #(
       dirty_p_o        <= '0;
       pdu_accept_p_o   <= 1'b0;
       pdu_accept_idx_o <= '0;
+      pdu_enq_p_o      <= 1'b0;
+      pdu_done_p_o     <= 1'b0;
+      pdu_done_mask_o  <= '0;
       wire_chans_o     <= '0;
       last_ts_o        <= '0;
       last_tsd_o       <= '0;
@@ -876,15 +742,15 @@ module KL_avtp_rx_monitor_ctx #(
     else begin
       dirty_p_o       <= '0;
       pdu_accept_p_o  <= 1'b0;
+      pdu_done_p_o    <= 1'b0;
+      pdu_enq_p_o     <= penq_w;
       lctx_rd_valid_o <= 1'b0;
 
-      // ---- PDU bundle ring (enqueue/dispatch, race-free; a fast-
-      //      dispatched fresh pulse is written and served, never waits) ---
-      //! every accepted pulse takes the write slot (pq_ring_write above);
-      //! a dispatch serves the fresh slot (fast path) or the oldest waiting
-      //! one, and the read pointer passes it either way
+      // ---- the queue of PDUs ---------------------------------------------
+      //! a new PDU takes the write entry; the pick takes it at once or the oldest that waits, and either
+      //! way the read pointer passes it
       if (penq_w) begin
-        pq_s_r[pq_wp_r] <= midx_w;
+        pq_v_r[pq_wp_r] <= mvec_w;
         pq_wp_r         <= pq_wp_r + 2'd1;
       end
       if (pdisp_new_w || pdisp_w) begin
@@ -897,32 +763,24 @@ module KL_avtp_rx_monitor_ctx #(
         default : ;                     //! 2'b11 (one in, one out) holds it
       endcase
 
-      // ---- pending event capture ----------------------------------------
+      // ---- events that wait for the walk --------------------------------
       for (int s = 0; s < N_LISTENERS_P; s++) begin
         if (bind_rise_i[s]) bind_pend_r[s] <= 1'b1;
-        //! task #32: an UNBIND while locked unlocks ONCE, through the same
-        //! walk the 100 ms silence rail uses - one event class, one path
-        //! (silicon 08-07: the wipe never unlocked and Table 5.6's
-        //! LOCKED = UNLOCKED+1 invariant parked at +1 forever). The
-        //! counter zeroing stays with the NEXT bind's M_BDEC walk, so the
-        //! unlock increment always lands before any wipe (the ordering the
-        //! walker comment below already mandates).
+        //! an unbind unlocks through the same walk as a silence, so MEDIA_UNLOCKED counts it. The
+        //! counters stay until the next bind, which clears both of the pair
         if (bind_fall_i[s] && locked_sh_r[s]) sil_pend_r[s] <= 1'b1;
         if (depkt_pdu_p_i && (32'(depkt_pdu_idx_i) == s) &&
             !(&dpdu_pend_r[s]))
-          dpdu_pend_r[s] <= dpdu_pend_r[s] + 3'd1;
-        if (depkt_drop_p_i && (32'(depkt_drop_idx_i) == s) &&
+          dpdu_pend_r[s] <= dpdu_pend_r[s] + DEPKT_PEND_W_C'(1);
+        if (depkt_drop_p_i && depkt_drop_mask_i[s] &&
             !(&ddrop_pend_r[s]))
-          ddrop_pend_r[s] <= ddrop_pend_r[s] + 3'd1;
-        //! silence watchdog: ms-tick flop scan (spec timer rule)
+          ddrop_pend_r[s] <= ddrop_pend_r[s] + DEPKT_PEND_W_C'(1);
         if (ms_tick_r && locked_sh_r[s]) begin
           if (32'(sil_ms_r[s]) >= UNLOCK_MS_C - 1) begin
             sil_pend_r[s] <= 1'b1;
             sil_ms_r[s]   <= '0;
-            //! #762: a silence of a bound, started stream interrupts its
-            //! playback. This expiry is the event's one boundary: an Unbind
-            //! or a STOP after it leaves the mark for the walk to count, and
-            //! one on or before it leaves no mark
+            //! an interruption needs a bound, started input. This edge decides: an unbind or a stop
+            //! after it does not undo it (#762)
             if (bound_i[s] && !bind_fall_i[s] && !stopped_i[s])
               sil_si_r[s] <= 1'b1;
           end
@@ -930,7 +788,7 @@ module KL_avtp_rx_monitor_ctx #(
         end
       end
 
-      // ---- walker FSM ----------------------------------------------------
+      // ---- the walk -------------------------------------------------------
       unique case (mst_r)
         M_IDLE_S : begin
           inc_list_r  <= '0;
@@ -940,16 +798,28 @@ module KL_avtp_rx_monitor_ctx #(
           inc_rd_q_r  <= 1'b0;
           wrph_r      <= '0;
           zero_idx_r  <= '0;
-          if (pdisp_new_w || pdisp_w) begin
-            //! PDU first: a same-cycle bind still wins overall because its
-            //! reset walk runs after the PDU walk (flat-monitor ordering)
-            //! the bundle itself is served from the ring (cur_idx_r above)
+          if (pcont_w || pdisp_new_w || pdisp_w) begin
+            //! the PDU goes before a bind of the same cycle: the bind's walk then clears what it counted
             ev_s_r <= disp_s_w;
+            rem_r  <= disp_v_w & ~onehot(disp_s_w);
+            if (!pcont_w) acc_r <= '0;
             if (disp_s_w == '0) begin
               fmt_r <= fmt0_i;              //! stream-0 format alias
-              mst_r <= M_PFRD3_S;           //! (covers the w8 read latency)
+              mst_r <= M_PFRD3_S;           //! MON_STATE is already being read
             end
-            else mst_r <= M_PFRD2_S;        //! FMT_LO read already issued
+            else mst_r <= M_PFRD2_S;        //! FMT_LO is already being read
+          end
+          //! w11: a half-full count at once, the others when no bind or unlock waits
+          else if (depkt_urg_w ||
+                   ((bind_pend_r == '0) && (sil_pend_r == '0) && depkt_any_w)) begin
+            for (int s = N_LISTENERS_P-1; s >= 0; s--)
+              if (dpdu_pend_r[s] != '0 || ddrop_pend_r[s] != '0) begin
+                ev_s_r      <= IDXW_C'(s);
+                dpdu_add_r  <= 16'(dpdu_pend_r[s]);
+                ddrop_add_r <= 16'(ddrop_pend_r[s]);
+              end
+            w11_mode_r <= 1'b1;
+            mst_r      <= M_INC_S;
           end
           else if (bind_pend_r != '0) begin
             for (int s = N_LISTENERS_P-1; s >= 0; s--)
@@ -962,33 +832,18 @@ module KL_avtp_rx_monitor_ctx #(
             sil_mode_r <= 1'b1;
             mst_r      <= M_INC_S;
           end
-          else if (depkt_any_w) begin
-            for (int s = N_LISTENERS_P-1; s >= 0; s--)
-              if (dpdu_pend_r[s] != '0 || ddrop_pend_r[s] != '0) begin
-                ev_s_r      <= IDXW_C'(s);
-                dpdu_add_r  <= 16'(dpdu_pend_r[s]);
-                ddrop_add_r <= 16'(ddrop_pend_r[s]);
-              end
-            w11_mode_r <= 1'b1;
-            mst_r      <= M_INC_S;
-          end
           else if (iv_res_list_r != '0) begin
-            //! resume a parked counter walk first (its bits predate any
-            //! newly pending interval commit)
+            //! an interrupted walk goes on before a new interval's
             ev_s_r        <= iv_res_s_r;
             inc_list_r    <= iv_res_list_r;
             iv_res_list_r <= '0;
             mst_r         <= M_INC_S;
           end
           else if (iv_go_w) begin
-            //! Table 5.6 interval commit: +1 per flagged counter through
-            //! the normal serial RMW walk (the fold block below clears the
-            //! flags and the pend bit this same cycle)
+            //! end of an interval; the last block below clears the marks in this same cycle
             ev_s_r     <= iv_s_w;
             inc_list_r <= iv_seen_r[iv_s_w];
             frx_add_r  <= frx_acc_r[iv_s_w];
-            //! Every updated counter marks the descriptor dirty (#726).
-            //! Only the scheduler limits Table 5.22 notifications.
             if (iv_seen_r[iv_s_w] != '0)
               dirty_p_o[iv_s_w] <= 1'b1;
             mst_r      <= M_INC_S;
@@ -1004,43 +859,40 @@ module KL_avtp_rx_monitor_ctx #(
         end
         M_PFRD3_S : begin
           if (ev_s_r != '0) fmt_r[63:32] <= ram_q_r;
+          //! the format field may come from the PDU: the verdict demands that the two are equal
+          flen_r <= frame_octets(f_cpf_w, f_spf_w, p_format_w);
           mst_r <= M_PDEC_S;
         end
 
         M_PDEC_S : begin
           if (!fmt_ok_w) begin
-            //! counts nothing else (reference early-return); UNSUPPORTED_
-            //! FORMAT is an interval counter now - iv_events raised the
-            //! flag this cycle, so there is nothing to walk. The PDU was
-            //! still received (Milan v1.2 Table 5.6), so its sequence_num
-            //! advances prev_seq as an accepted PDU's does, and the next
-            //! in-order PDU is no SEQ_NUM_MISMATCH (#775). Lock, settle,
-            //! wire_chans and the mr reference keep their values, and no
-            //! timestamp word is written.
+            //! UNSUPPORTED_FORMAT is marked by iv_events. The PDU was still received, so its
+            //! sequence_num is kept and the next one shows no gap (#775). Nothing else changes
             monst_r <= {ram_q_r[31:8], cur_w.seq};
             mst_r   <= M_PSEQ_S;
+            //! the PDU's last context
+            if (rem_r == '0) begin
+              pdu_done_p_o    <= 1'b1;
+              pdu_done_mask_o <= acc_r;
+            end
           end
           else begin
             pdu_accept_p_o     <= 1'b1;
             pdu_accept_idx_o   <= 4'(ev_s_r);
+            acc_r              <= acc_r | onehot(ev_s_r);
+            if (rem_r == '0) begin
+              pdu_done_p_o    <= 1'b1;
+              pdu_done_mask_o <= acc_r | onehot(ev_s_r);
+            end
             chans_sh_r[ev_s_r] <= p_chans_w;
             sil_ms_r[ev_s_r]   <= '0;
             if (lock_now_w) locked_sh_r[ev_s_r] <= 1'b1;
-            //! TV/TNV changes also notify, including healthy traffic.
             dirty_p_o[ev_s_r] <= 1'b1;
             monst_r <= monst_next_w;
-            //! TV/TNV live in flops (below), NOT in this serial walk: a
-            //! 12th RMW step per accepted PDU delayed the next verdict
-            //! enough that the dense 8x8 shape dropped the 3rd of 3
-            //! back-to-back frames at the depacketizer commit. They keep
-            //! the 1722.1-2021 Table 7-153 per-frame reading; the seven
-            //! Table 5.6 interval flags were raised by iv_events this
-            //! cycle and commit at the interval tick, so only the EVENT
-            //! counters walk here.
+            //! in flip-flops, because one more step of the walk for each PDU would delay every verdict
             if (cur_w.tv) tv_cnt_r[ev_s_r]  <= tv_cnt_r[ev_s_r]  + 32'd1;
             else          tnv_cnt_r[ev_s_r] <= tnv_cnt_r[ev_s_r] + 32'd1;
-            //! #762: a gap interrupts only a started input's playback; the
-            //! stopped state is read at this verdict, the gap's one boundary
+            //! a gap interrupts only an input that is started at this moment (#762)
             inc_list_r <=
                 (lock_now_w  ? (12'b1 << C_ML_C) : 12'b0)
               | ((seq_mm_w && lost_w >= 8'(INTERRUPT_MIN_LOST_C)
@@ -1065,17 +917,17 @@ module KL_avtp_rx_monitor_ctx #(
           if (w11_mode_r) begin
             if (!inc_rd_q_r) inc_rd_q_r <= 1'b1;
             else begin
-              //! drain exactly the latched amounts (new pulses survive)
+              //! a pulse in this cycle is kept
               dpdu_pend_r[ev_s_r]  <= dpdu_pend_r[ev_s_r]
-                                      - 3'(dpdu_add_r)
+                                      - DEPKT_PEND_W_C'(dpdu_add_r)
                                       + ((depkt_pdu_p_i &&
                                           32'(depkt_pdu_idx_i) == 32'(ev_s_r))
-                                         ? 3'd1 : 3'd0);
+                                         ? DEPKT_PEND_W_C'(1) : '0);
               ddrop_pend_r[ev_s_r] <= ddrop_pend_r[ev_s_r]
-                                      - 3'(ddrop_add_r)
+                                      - DEPKT_PEND_W_C'(ddrop_add_r)
                                       + ((depkt_drop_p_i &&
-                                          32'(depkt_drop_idx_i) == 32'(ev_s_r))
-                                         ? 3'd1 : 3'd0);
+                                          depkt_drop_mask_i[ev_s_r])
+                                         ? DEPKT_PEND_W_C'(1) : '0);
               inc_rd_q_r <= 1'b0;
               w11_mode_r <= 1'b0;
               mst_r      <= M_IDLE_S;
@@ -1083,22 +935,19 @@ module KL_avtp_rx_monitor_ctx #(
           end
           else if (sil_mode_r) begin
             unique case (wrph_r)
-              4'd0 : wrph_r <= 4'd1;              // MU read in flight
-              4'd1 : begin                         // MU written this cycle
+              4'd0 : wrph_r <= 4'd1;              // MEDIA_UNLOCKED is being read
+              4'd1 : begin                         // and written
                 dirty_p_o[ev_s_r] <= 1'b1;
                 wrph_r <= 4'd2;
               end
-              4'd2 : wrph_r <= 4'd3;              // w8 read in flight
-              default : begin                      // w8 written this cycle
+              4'd2 : wrph_r <= 4'd3;              // MON_STATE is being read
+              default : begin                      // and written
                 locked_sh_r[ev_s_r]  <= 1'b0;
                 sil_ms_r[ev_s_r]     <= '0;
                 sil_pend_r[ev_s_r]   <= 1'b0;
                 sil_si_r[ev_s_r]     <= 1'b0;
                 sil_mode_r <= 1'b0;
                 wrph_r     <= '0;
-                //! #762: a silence unlock then counts STREAM_INTERRUPTED
-                //! through the ordinary RMW below, which yields to PDU
-                //! pressure like every other counter walk
                 if (sil_si_r[ev_s_r]) begin
                   inc_list_r <= 12'b1 << C_SI_C;
                   mst_r      <= M_INC_S;
@@ -1120,17 +969,8 @@ module KL_avtp_rx_monitor_ctx #(
             mst_r <= M_IDLE_S;
           end
           else begin
-            //! PDU pressure YIELDS the counter walk: the depacketizer's
-            //! commit verdict must land BEFORE the frame's tlast beat, and
-            //! an interval drain starting at an arbitrary tick phase pushed
-            //! it one cycle past that window (the 8x8 stress case lost 1 of 2
-            //! back-to-back frames; the verdict landed ON the tlast).
-            //! The park happens in the SAME cycle - between RMWs it costs
-            //! the walk nothing, mid-RMW the in-flight write still lands
-            //! and only the remainder parks - so the queued dispatch runs
-            //! exactly one cycle behind the fast path. The remainder sits
-            //! in the ONE resume slot and finishes right after the PDU
-            //! walk - every bit still commits exactly once.
+            //! A PDU interrupts the walk over the counters, because only two PDUs can wait for their
+            //! verdict. A counter that is being written is finished; the rest waits in iv_res_list_r.
             if (!inc_rd_q_r) begin
               if ((penq_w || pq_cnt_r != '0) && (iv_res_list_r == '0)) begin
                 iv_res_list_r <= inc_list_r;
@@ -1159,21 +999,15 @@ module KL_avtp_rx_monitor_ctx #(
           if (wrph_r == 4'd0) begin
             locked_sh_r[ev_s_r] <= 1'b0;
             sil_ms_r[ev_s_r]    <= '0;
-            tv_cnt_r[ev_s_r]    <= '0;   //! Milan era wipe (Table 5.6 rule)
+            tv_cnt_r[ev_s_r]    <= '0;
             tnv_cnt_r[ev_s_r]   <= '0;
-            //! an unlock owed by the PREVIOUS era dies with it. Milan Table
-            //! 5.6: "either MEDIA_LOCKED=MEDIA_UNLOCKED, or
-            //! MEDIA_LOCKED=MEDIA_UNLOCKED+1" - and the bind zeroes BOTH, so
-            //! a watchdog/servo unlock still pending here would walk +1 into
-            //! MEDIA_UNLOCKED over a zeroed MEDIA_LOCKED and strand the
-            //! stream at UNLOCKED=LOCKED+1, which is neither legal state
+            //! an unlock that still waits belongs to the last binding. Counted after the clear, it would
+            //! leave MEDIA_UNLOCKED above MEDIA_LOCKED, which Table 5.6 does not allow
             sil_pend_r[ev_s_r]   <= 1'b0;
             sil_si_r[ev_s_r]     <= 1'b0;
-            //! a parked walk remainder for THIS stream dies with the era
-            //! too (its counters are zeroed by the bind-zero walk below)
+            //! so does the rest of an interrupted walk
             if (iv_res_s_r == ev_s_r) iv_res_list_r <= '0;
-            //! only stream 0 records the legacy sid/fmt aliases; other
-            //! streams' CFG words are CSR-window-owned
+            //! w0 to w3 of the other contexts are software's
             wrph_r <= (ev_s_r == '0) ? 4'd1 : 4'd5;
           end
           else if (wrph_r == 4'd4 || wrph_r == 4'd5) begin
@@ -1187,11 +1021,7 @@ module KL_avtp_rx_monitor_ctx #(
         end
 
         M_EXTRD_S : begin
-          //! words 26/27 are VIRTUAL (flop-backed tv tallies); everything
-          //! else is the RAM word. The requester holds rd_addr until valid.
-          //! stream select masked to the elaborated width: [7:5] is 3 bits
-          //! wide but the arrays are N_LISTENERS_P deep (4 on the Arty), so
-          //! an unmasked index 4..7 reads out of range (Opus review 07-29)
+          //! the context number is cut to the width in use: a higher one would read outside the arrays
           unique case (lctx_rd_addr_i[4:0])
             (W_CNT0_C | 5'(C_TV_C))  :
               lctx_rd_data_o <= tv_cnt_r [IDXW_C'(lctx_rd_addr_i[7:5])];
@@ -1206,11 +1036,9 @@ module KL_avtp_rx_monitor_ctx #(
         default : mst_r <= M_IDLE_S;
       endcase
 
-      // ---- Table 5.6 interval flags: fold / tick-pend / drain / era wipe
-      //      (single writer for iv_seen_r/iv_pend_r; a tick-cycle event is
-      //      harvested into the closing interval, a drain-cycle event
-      //      survives into the fresh one, and the bind wipe [M-5.3.8.10]
-      //      clears history while keeping this cycle's own event) ---------
+      // ---- the marks of the interval -------------------------------------
+      //! The only writer. A mark from the tick until the cycle before the commit counts in the interval that
+      //! ends, one in the cycle of the commit in the next. A bind clears the marks but keeps this cycle's own
       for (int s = 0; s < N_LISTENERS_P; s++) begin
         if ((mst_r == M_BDEC_S) && (wrph_r == 4'd0) && (32'(ev_s_r) == s))
         begin
@@ -1235,7 +1063,7 @@ module KL_avtp_rx_monitor_ctx #(
         end
       end
 
-      // ---- legacy stream-0 write-through view ---------------------------
+      // ---- context 0's outputs --------------------------------------------
       if (leg_hit_w) begin
         unique case (leg_word_w)
           W_LTS_C                  : last_ts_o                <= ram_wdata_w;
@@ -1254,7 +1082,7 @@ module KL_avtp_rx_monitor_ctx #(
         endcase
       end
 
-      // ---- continuous legacy levels -------------------------------------
+
       media_locked_o <= locked_sh_r[0];
       wire_chans_o   <= chans_sh_r[rsel_w];
     end

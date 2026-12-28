@@ -1,9 +1,11 @@
 # Software-defined End-Station builder — spec basis (roadmap item 4)
 
-This page describes the current all-fabric shipping build.
-The [split target](ARCHITECTURE_HW_SW_SPLIT.md) adds selectable control placement.
-Its static control contexts use the same generated entity shape.
-The default changes only after F2 to F5 acceptance.
+This page describes the builder at both control placements.
+Section 6 describes the descriptor-only host profile, which builds no gateware (#983).
+The AX7101 configs ship the split since the flip (#665); the all-fabric build stays built and gated.
+
+The [split contract](ARCHITECTURE_HW_SW_SPLIT.md) defines the transition and end state.
+Split static control contexts use the same generated entity shape.
 
 **Purpose.** One declarative config (`configs/endstation_*.yaml`, schema
 `kebag-logic/milan-endstation-config`) drives gateware elaboration, the AEM
@@ -76,9 +78,10 @@ The processor contract update remains a separate reviewed delivery.
 
 - **[1. Artifacts and flow](#1-artifacts-and-flow)** -- What one config emits and, more usefully, who reads each file and where a stale one is caught. The descriptor ROM remains an orphan of the deleted fabric store; the flat image, manifest, and map are the processor deliverables. The section ends with the five tracked shapes side by side, where the 8x8 role-pool policy emits 72 clusters.
 - **[2. Settled design decisions](#2-settled-design-decisions)** -- Ten recorded decisions with their clause basis, opening with the index that says which you can rely on today. D3 keeps talker `channels` and `clusters` separate, D8 records the role-tagged cluster pools, D10 names every cluster without moving `entity_model_id`, and D6 records the processor DRAM image contract and its implemented supply chain.
-- **[3. Config schema → AEM descriptor mapping](#3-config-schema--aem-descriptor-mapping)** -- The field-by-field contract: 66 rows numbered 0 to 44 (letter suffixes where a key sits beside its neighbour) covering the 107 keys `load_config` accepts (some rows carry a `{...}` group; rows 16c, 24, 25 and 26 are derived facts and rows 33a to 33c generator-owned ones, with no key), held in step with the loaders by `test_builder.py` gate 32. Each row names the key, the descriptor, argv, constant or register it generates, the clause that governs it, and which consumer reads it. Rows 14 (AEM half), 25 (above one AAF stream per direction) and 27 (the provisioning half) carry *planned* marks; the config validates rather than erroring, and the trailer says where the build plan's own marks live (items 5 and 8, as it names them) and that it carries none for row 14's descriptors.
+- **[3. Config schema → AEM descriptor mapping](#3-config-schema--aem-descriptor-mapping)** -- The field-by-field contract: 75 rows numbered 0 to 45 (letter suffixes where a key sits beside its neighbour) covering the 116 keys `load_config` reads on the five FPGA configs (some rows carry a `{...}` group; rows 16c, 24, 25 and 26 are derived facts and rows 33a to 33c generator-owned ones, with no key), held in step with the loaders by `test_builder.py` gate 32. Each row names the key, the descriptor, argv, constant or register it generates, the clause that governs it, and which consumer reads it. Rows 14 (AEM half), 25 (above one AAF stream per direction) and 27 (the provisioning half) carry *planned* marks; the config validates rather than erroring, and the trailer says where the build plan's own marks live (items 5 and 8, as it names them) and that it carries none for row 14's descriptors.
 - **[4. What the 8x8 shape adds (endstation_ax7101_8x8.yaml)](#4-what-the-8x8-shape-adds-endstation_ax7101_8x8yaml)** -- Descriptor growth from 1×1 to 8×8 with the clause driving each count, and the new obligation the shape triggers: two or more AAF inputs make a CRF Media Clock Output mandatory, now enforced as a validation error. Also the honest split -- the model half is done, the provisioning half rides with item 5, and the area cost at 100 MHz is a measurement this page declines to claim.
 - **[5. Relation to the bench suite and the traceability matrix](#5-relation-to-the-bench-suite-and-the-traceability-matrix)** -- Why the builder adds no normative behaviour of its own, and the two gates that hold it honest: today's config must reproduce the shipped ROM and `sweep.sh` argv byte-for-byte, and an unchanged model must keep an unchanged `entity_model_id`.
+- **[6. The descriptor-only host profile](#6-the-descriptor-only-host-profile)** -- `board.target: host` (#983): a board that runs the split control firmware on the mailbox model, its gPTP owner its own PHC. It feeds the same descriptor generators through the same checks, and `build()` refuses it. The section lists the keys that differ, the station MAC substitution a board owns, and the host-only `(1, 1, 2)` shape, stated outside THE SHAPES.
 
 ## 1. Artifacts and flow
 
@@ -239,12 +242,12 @@ Five tracked shapes exist. Descriptor counts below are read out of the
 | AAF listeners × talkers | 1 × 1 | 4 × 4 | 4 × 4 | 1 × 1 | 8 × 8 |
 | Listener / talker channels | 8 / 2 | 4 / 4 | 8 / 8 | 8 / 8 | 8 / 8 |
 | Talker `clusters` (D3) | 8 | 4 | 8 | *(unused under `role-pools`)* | *(unused under `role-pools`)* |
-| `audio_interface.physical_channels` | default (2/2) | **8 / 2** | **8 / 2** | **8 / 8** | **0 / 0** |
+| `audio_interface.physical_channels` | default (2/2) | **8 / 2** | **8 / 2** | **8 / 8** | **0 / 1** |
 | `cluster_mapping.policy` | `cluster-per-stream-channel` | `cap-at-interface` | `cap-at-interface` | `role-pools` (D8) | `role-pools` (D8) |
 | `clocking.crf_output` | absent (legal at 1 listener) | enabled | enabled | enabled | enabled |
 | STREAM_INPUT / STREAM_OUTPUT | 2 / 1 | 5 / 5 | 5 / 5 | 2 / 2 | 9 / 9 |
 | STREAM_PORT_INPUT / _OUTPUT | 1 / 1 | 4 / 4 | 4 / 4 | 1 / 1 | 8 / 8 |
-| AUDIO_CLUSTER | 16 | 32 | 64 | 25 | **72** |
+| AUDIO_CLUSTER | 16 | 32 | 64 | 25 | **80** |
 | AUDIO_MAP | 1 | 4 | 4 | 0 | 0 |
 | CLOCK_SOURCE | 3 | 6 | 6 | 3 | 10 |
 
@@ -254,11 +257,12 @@ direction)`. The TDM8 interface has eight channels per direction, so each 4ch
 stream keeps all four clusters and `arty_4x4` emits 32.
 
 The 8×8 row moved on 2026-07-28: it now selects **`role-pools`** (D8), so its
-ports carry role-tagged pools instead of a copy of a stream field —
-8 input ports with no local cluster pool + 8 output ports × (1 `pilot` +
-8 `loopback`) = **72**. Its `physical` pool is **empty**, because the AX7101
-routes no audio pins in either direction (see D8 status). The listener ports
-therefore remain dynamically mapped but own zero local AUDIO_CLUSTERs.
+ports carry role-tagged pools instead of a copy of a stream field. Since #584
+each of its 8 input ports owns **one** cluster: port 0's is the first channel
+of the TDM render lane (`physical_channels.render: 1`, bound to the first input
+port by `cluster_mapping.render_ports: first`), and ports 1-7 each own one
+`unrouted` cluster. With the 8 output ports × (1 `pilot` + 8 `loopback`) that is
+8 + 64 = **80**. Its capture pool is still **empty** (see D8 status).
 
 ## 2. Settled design decisions
 
@@ -267,14 +271,14 @@ index first; it states which behavior can be relied on today.
 
 | # | Decision, in one line | Rests on | Status |
 |---|---|---|---|
-| **D1** | one STREAM_PORT per AAF stream, each owning a contiguous cluster block and one AUDIO_MAP; CRF gets no port | 1722.1 7.2.13, 7.2.19; Milan 5.4.2.27/28 | **implemented** — emitted and layout-gated (gate 6) |
+| **D1** | one STREAM_PORT per AAF stream, each owning a contiguous, nonempty cluster block; a static output port owns one AUDIO_MAP, an input port none; CRF gets no port | 1722.1 7.2.13, 7.2.19; Milan 5.3.3.8, 5.3.3.9, 5.4.2.27/28 | **implemented**: emitted and layout-gated (gate 6); a zero-cluster port is refused by name (#584) |
 | **D2** | cluster policy is config-selectable; a stream channel maps to a mono MBLA AUDIO_CLUSTER | 1722.1 7.2.16/7.2.16.1; Milan 6.4, 5.3.10.1, 5.4.2.27 | **implemented** — both policies gated (gate 7) |
 | **D3** | talker `clusters` is its own config field, never derived from `channels` | 1722.1 7.2.6, 7.4.10.2; Milan 5.3.7.1, 5.3.9.1, 6.3 | **implemented** — the shapes table above shows 8 vs 2 |
 | **D4** | `entity_model_id` = deterministic hash of the model-shaping fields only, or a pin for flashed silicon | 1722.1 6.2.2.8 (incl. its exclusion list) | **implemented** — determinism, shape-sensitivity and the pin are gated (gate 8) |
 | **D5** | the config is the single source of truth; flow flags stay in the launchers (`sweep.sh` and, since #402, `build.sh`); `audio_interface.kind` selects the ser/des family | engineering + 1722.1 7.2.7/7.2.14/7.2.3 | **implemented** for `i2s_philips` and `tdmN`; `aes3`/`spdif` ser/des exists, its SoC plumbing is *planned*; the JACK / EXTERNAL_PORT model is *planned* |
 | **D6** | AEM store uses a DRAM descriptor tree loaded from a builder-emitted, verified image pair | engineering (area: ~80 RAMB36 vs ~36 free) | **implemented in the tracked flow**: the processor fetches the whole model from DRAM at a compile-time base; the builder emits the image, manifest, and map; bare-metal firmware verifies and copies the raw QSPI image before entity enable. See D6 below |
 | **D7** | dynamic-map store keyed by the **target** stream channel, not the source cluster | Milan 5.4.2.27/28 (one source per stream channel) | **implemented**: generated input geometry and output ownership sideband feed atomic ADD/REMOVE transactions and live projections |
-| **D8** | role-named 8×8 port model: per-platform cluster pools, a Pilot cluster, a stream-loopback lane | 1722.1 7.2.19 (port-relative offsets) | **model implemented** (2026-07-28) — `role-pools` policy emits per-platform pools, gates 24a/24b + `sim_pools`; the loopback **fabric lane** is still pending and marked *planned* |
+| **D8** | role-named 8×8 port model: per-platform cluster pools, a Pilot cluster, a stream-loopback lane, and one cluster on every input port | 1722.1 7.2.19 (port-relative offsets); Milan 5.3.3.8 | **model implemented** (2026-07-28): `role-pools` policy emits per-platform pools, gates 24a/24b + `sim_pools`; every input port owns a cluster since #584; whether a build has the loopback **fabric lane** is its `fabric.loopback_lane` |
 | **D10** | every AUDIO_CLUSTER is named for its ROLE, not `"Input"`/`"Output"` | 1722.1 7.2.16; 6.2.2.8 (object_name excluded from model structure) | **implemented** (2026-07-28) — gates 24c/24d; `entity_model_id` provably unmoved |
 
 > **D2 has moved on since it was written.** Since schema 1.1 (1.2 today) the
@@ -288,11 +292,20 @@ index first; it states which behavior can be relied on today.
 
 **Decision.** The builder's NxN model gives every AAF stream its own
 STREAM_PORT_INPUT (listeners) / STREAM_PORT_OUTPUT (talkers), each owning a
-contiguous group of clusters and exactly one AUDIO_MAP. The CRF
-STREAM_INPUT carries no audio channels and gets no port. Today's
-1(+CRF)x1 shape degenerates to one port per direction — numerically
-identical to the shipped ROM ([`avdecc/gen_aem_store.py`](../avdecc/gen_aem_store.py)), which is what the
-v1.0 overlay gate asserts.
+contiguous, **nonempty** group of clusters (Milan v1.2 5.3.3.8; #584). A
+STREAM_PORT_INPUT owns **no** AUDIO_MAP: Milan v1.2 5.3.3.9 forbids one, so
+every listener is `map_mode: dynamic` and the builder refuses a static
+listener map. A STREAM_PORT_OUTPUT owns exactly one AUDIO_MAP when it is
+static and none when it is dynamic. The CRF STREAM_INPUT carries no audio
+channels and gets no port. The 1(+CRF)x1 shape degenerates to one port per
+direction.
+
+**The cluster minimum is refused by name.** A resolved layout in which any
+STREAM_PORT_INPUT or STREAM_PORT_OUTPUT owns no cluster is a `ConfigError`
+naming `STREAM_PORT_CLUSTER_MINIMUM`, the port and Milan v1.2 5.3.3.8,
+whatever policy produced it (`validate_cluster_minimum`; gate 6 and
+`test_declarations.py`'s `test_stream_port_cluster_minimum`, with the
+guard's removal planted).
 
 **Clause basis.**
 - 1722.1 7.2.13 (Table 7-23): each STREAM_PORT_INPUT/OUTPUT descriptor
@@ -313,7 +326,7 @@ v1.0 overlay gate asserts.
 
 **Why.** Port-relative map offsets mean each stream's map is the identity
 map over its own cluster group regardless of global cluster numbering —
-adding or removing a stream never rewrites another stream's AUDIO_MAP
+adding or removing a stream never rewrites another stream's map
 contents, only base indices.
 
 The 7.2.19 uniqueness rules (input: at most one entry per cluster channel;
@@ -362,7 +375,10 @@ With cluster-per-stream-channel the model is constant across interface
 families and the *physical* truth lives in the binding rule instead
 (project wire-truth 1-to-1 rule, `c705091`): physical interface channels
 bind in order to the first clusters per direction; extra stream channels
-are virtual; missing physical channels render 0.
+are virtual; missing physical channels render 0. Under `role-pools` the same
+in-order binding of the render channels is the config's
+`cluster_mapping.render_ports: first` (#584, D8 below); D8's default,
+`every`, gives each input port its own copy of them.
 
 Mono clusters also match the reference layout the ROM was byte-derived from.
 
@@ -424,7 +440,11 @@ field walk lives with the implementation lane.
     `current_format`;
   - CLOCK_SOURCE `clock_source_identifier`/`flags`; CLOCK_DOMAIN
     `clock_source_index`; control current values;
-  - AVB_INTERFACE `mac_address` + gPTP dynamics.
+  - AVB_INTERFACE `mac_address`.
+- The ledger also masks the board-derived ENTITY `entity_id`, AVB_INTERFACE
+  `clock_identity` and the model ID being checked. The remaining AVB_INTERFACE
+  fields contribute to the digest, including clock quality, priorities, domain,
+  log intervals and port number.
 - These must **not** feed the hash, so renaming a unit, bumping
   `firmware_version`, changing a serial number or re-selecting a clock
   source never bumps the model id. This is what makes the derived
@@ -447,7 +467,10 @@ note on stale connections after entity_model_id changes).
 Hashing covers the fields selected by `model_shape()`.
 It does not automatically cover generator-owned descriptor fields.
 The pin override preserves an explicitly supplied identity.
-It currently performs no model-history comparison.
+Builder gate 40 compares each configuration's packed descriptors with a ledger of its identities (#981).
+It refuses a descriptor change, outside the excluded fields above, that keeps its configuration's id.
+It also refuses an id the ledger retires or reserves.
+The [identity table](reference/PP_DESCRIPTOR_OWNERSHIP.md#identity-reconciliation) lists the shipping ids.
 Zero and all-ones model identities now raise `ConfigError` (#573).
 Milan 5.3.3.1 and 5.6.2 require this validity check.
 
@@ -503,9 +526,15 @@ place the 24-in-32 rule is written) emits `--audio-word-bits`. Both reach
 `AUDIO_IF_CLK_HZ_P` = `2 x SLOTS x slot bits x fs`, which is also the clock
 `_CRG` asks its audio MMCM for. Each flag is emitted, and each parameter
 passed, ONLY when the declaration is off the SoC's own default (48000 Hz,
-32 bclks), so every tracked config keeps a byte-identical argv, sweep
-fragment and generated top `.v`. Gate 23l grades all four combinations at
-`Instance("milan_datapath")`. The audio clock itself stays out of this: it is
+32 bclks), so neither appears in the argv, sweep fragment or generated top
+`.v` of a tracked config. When that clock is not 24.576 MHz, the audio MMCM
+divides by 44 instead of 43, and the datapath gets the number as
+`AUDIO_MMCM_DIV_P`: its servo checks the MMCM's divider registers against it.
+Of the tracked configs only `ax7101_8x8`, a TDM32 master, states it.
+Both plans stand in one place, `audio_clock_plan` in `milan_soc.py`. Gate 23l
+grades all four combinations at `Instance("milan_datapath")`. Gates 23l and
+23m also compare the division the audio MMCM itself is built with against the
+one its servo expects. The audio clock itself stays out of this: it is
 24.576 MHz by contract and `clocking.audio_pll_hz` is refused rather than
 accepted when it says otherwise (row 13).
 
@@ -714,22 +743,57 @@ every pool width is read out of the platform declaration:
 | `virtual` | the declared stream width beyond the physical channels | both directions under the two non-pool policies |
 | `pilot` | `cluster_mapping.pools.pilot` (one `KL_tone_gen` cluster) | **talker ports only** |
 | `loopback` | `cluster_mapping.pools.loopback` | **talker ports only** |
+| `unrouted` | one cluster, whenever the physical render channels do not reach the port (#584) | **listener ports only** |
 
-`physical_channels` is the load-bearing new field, and **zero is the
-important value**. The AX7101 platform ships `_connectors = []`
-([`sw/litex/platforms/alinx_ax7101.py`](../sw/litex/platforms/alinx_ax7101.py)), so [`sw/litex/milan_soc.py`](../sw/litex/milan_soc.py) leaves
-`self.i2s_pads = None` and drives `i_i2s_sdout_i = 0` — the capture
-front-end clocks in a constant zero — and the TDM pins are tied off in the
-same wrapper ("neither board has a TDM header today":
-`i_tdm_bclk_i = 0, i_tdm_fsync_i = 0, i_tdm_data_i = 0`). **The board has no
-audio input at all.** Declaring 16 physical channels there would be the
-roadmap-item-00 defect in miniature — an advertised capability the fabric
-cannot back — so `endstation_ax7101_8x8.yaml` now declares `{capture: 0,
-render: 0}` and emits **no physical clusters**.
+**Which input ports own the render channels** is `cluster_mapping.render_ports`
+(#584). `every`, the default, gives each input port its own copy of the
+`physical` render pool, so a render key is the projection of one cluster per
+port and the last accepted edit drives it. `first` binds every physical render
+channel to STREAM_PORT_INPUT 0's clusters, in order, so each render key is the
+projection of exactly one cluster. A port that gets no physical render channel owns one
+`unrouted` mono cluster, `Unrouted S<p>`: `signal_type` INVALID and
+`signal_index` 0 (as every input cluster), and no projection in
+`ADP_DMAP_IN_RPHYS_C`. Milan v1.2 5.3.3.8 asks for a cluster, not a jack, and
+the name and the missing projection say that it reaches no pin. A mapping to it
+is stored, returned and saved, and changes no route. No input cluster is named
+for the loopback lane: its feed is the depacketizer clone of every received
+stream, which no input mapping steers.
 
-That is *why* the loopback pool matters rather than being a nicety: on that
-board the loopback clusters are the only source that can hand a talker
-per-channel-distinct audio.
+`physical_channels` is the load-bearing new field, and **zero is an
+important value**: a build declares only what it backs. The 8x8 declared
+`{capture: 0, render: 0}` on 2026-07-28, when the AX7101 had no TDM header.
+The J11 header has since carried the TDM bus (`tdm`, with `tdm.dout` on
+J11.5, as the 1x1 TDM8 build renders it), and since #584 the 8x8 declares
+`render: 1`: the **first** render channel only. Its TDM32 bus could back only
+a full 32-slot lane, which the crossbar's 8-key TDM window cannot, so
+`KL_tdm_render_master` frames the bus's 32 slots (`BUS_SLOTS_P`), stores slot 0
+alone and serializes zero in slots 1-31; the datapath and the builder accept a
+master lane narrower than its bus, and a slave lane stays full-width. The
+capture direction stays 0.
+
+**Owner-approved departure (#584).** The owner's decision of 2026-11-22 asked
+to back the input model with the loopback lane and the first TDM8 channel
+only. This build departs from that wording in two ways, stated in
+[#584's decision comment](https://github.com/kebag-logic/milan-fpga/issues/584#issuecomment-7077045073)
+and approved by the owner on 2026-11-23
+([#584](https://github.com/kebag-logic/milan-fpga/issues/584#issuecomment-7092564847)):
+
+- **No input cluster is backed by the loopback lane, and the 8x8 builds no
+  loopback lane** (`fabric.loopback_lane: false`, as before #584). The lane's
+  feed is the depacketizer clone of every received stream, which no input
+  mapping steers, so an input cluster named for it would claim a route no
+  mapping can make. Ports 1-7 own `Unrouted S<p>` clusters, which reach no
+  pin; they are not loopback clusters.
+- **The first render channel is slot 0 of the 8x8's TDM32 bus**, `TDM32 Out 0`,
+  standing for the decision's first TDM8 channel: the 8x8's bus is TDM32, and
+  it has no TDM8 bus.
+
+A block-RAM loopback fed through the input mapping is separate follow-up work. `tb/verilator/milan_dp_render`'s `ship8` case
+grades this posture at the pins.
+
+That is *why* the loopback pool matters rather than being a nicety: with
+no capture cluster, the loopback clusters are the only source that can hand an
+8x8 talker per-channel-distinct audio, on a build that has the lane.
 
 **Power-on fall-through.** Only one segment can be the power-on source, so a
 static AUDIO_MAP uses the first backed segment: `physical`, then (talker)
@@ -743,9 +807,23 @@ Because 7.2.19 offsets are port-relative, both talker ports carry the
 **same** offsets `{3,4}` onto **different** global clusters — the property
 D1 was chosen for, now checked over the wire.
 
-**Emitted counts** (`endstation_ax7101_8x8.yaml`): 8 input ports × 0 local
-clusters + 8 output ports × (1 pilot + 8 loopback) = **72 AUDIO_CLUSTERs**;
-the packed descriptor image is 18,288 B at the audited processor pin.
+**Emitted counts** (`endstation_ax7101_8x8.yaml`): 8 input ports × 1 cluster
+(port 0 `TDM32 Out 0`, ports 1-7 `Unrouted S<p>`) + 8 output ports × (1 pilot +
+8 loopback) = **80 AUDIO_CLUSTERs**; the packed descriptor image is 20,800 B
+(19,520 B before #584).
+
+**What a mapping to an 8x8 input cluster does** (#584). On STREAM_PORT_INPUT
+0, a mapping of stream 0's channel c to its cluster is stored by the AECP
+owner (GET_AUDIO_MAP returns it and saved state keeps it) and committed through
+the EDIT window to input key 0, whose projection is render key 2. The render
+crossbar then places listener 0's channel c, once per media tick, in slot 0 of
+the 32-slot frame on `tdm.dout`, 24-in-32 MSB first. REMOVE clears it, and slot
+0 renders zero. On ports 1-7 the mapping is stored, returned, saved and
+committed to the port's input key, whose projection is invalid, so no render,
+monitor, loopback or talker payload changes. At power-on each port holds the
+D7 identity map, stream p channel 0 on its one cluster, so port 0 renders
+listener 0's channel 0 in slot 0. On Ethernet an edit is its AECP response and
+notification only.
 
 **Build posture.** The loopback fabric lane is implemented and selectable.
 `KL_chan_map_capture`'s
@@ -818,6 +896,13 @@ with no way to tell a pilot tone from a dead TDM slot from a loopback lane.
 | `virtual` | `"Virtual Out <n>"` / `"Virtual In <n>"` |
 | `pilot` | `"Pilot Tone"` |
 | `loopback` | `"Loopback S<s> ch <c>"` — the received stream channel it offers |
+| `unrouted` | `"Unrouted S<p>"`: an input port's destination that reaches no pin (#584) |
+
+An `Unrouted S<p>` cluster is never named for the loopback lane: no input
+mapping steers that lane's feed, so a loopback name on an input cluster would
+claim a route a mapping cannot make. On the 8x8 its use for ports 1-7, and
+`TDM32 Out 0` standing for the first TDM8 channel, await the owner's
+disposition on #584 (D8).
 
 **Clause basis — and why this is free.** 1722.1-2021 6.2.2.8 lists
 `object_name` among the fields that do **not** constitute "the structure of
@@ -1014,7 +1099,7 @@ Line numbers are those of the cited file at the time of writing.
 | 0 | `schema` / `schema_version` | the schema id `kebag-logic/milan-endstation-config` and a `1.x` version; anything else is refused before any section is read (`_load_document`, `sw/builder/endstation_builder.py` lines 3423 to 3435). The tracked configs declare `1.2.0`; schema 1.2 added only optional keys (rows 2a, 3a, 4c, 4d and 9a), each defaulting to what every earlier image served, so a `1.1.x` config loads unchanged, argv, model id and image byte for byte (`test_builder.py` gate 25c) | - | check |
 | 1 | `entity.name` | ENTITY `entity_name` (identity only, excluded from the model hash) | 1722.1 7.2.1, 6.2.2.8 | AEM (`aem_specs.py` line 225) |
 | 2 | `entity.entity_model_id` / `entity.model_id_pin` | ENTITY + ADPDU `entity_model_id`: the pin wins, else `hash-derived` folds the model shape (D4), else the literal (`load_config`, lines 3755 to 3763) | 1722.1 6.2.2.8 | AEM (`gen_aemi_image.py` line 177); fw (`MILAN_MODEL_ID_*` into `ADP_MODEL_ID_LO/HI`) |
-| 2a | `entity.vendor_oui` (optional, schema 1.2) | the OUI prefix of every hash-derived `entity_model_id`, default `0x001BC5` (`MODEL_ID_OUI`): `derive_model_id` (line 3326) folds the 40-bit shape hash under it, so it moves the id's top 24 bits and nothing else. **Changing it re-identifies the entity**: the OUI is part of `entity_model_id` by construction, so every controller cache keyed by the old id misses, exactly as a changed model would (D4). Refused outside 24 bits, with the I/G bit of its first octet set, or when row 2's pin or literal id carries another OUI, because that id wins and the declaration would reach no descriptor (`_vendor_oui`, line 3521; `load_config`, lines 4151 to 4167) | 1722.1 6.2.2.8 | AEM (row 2's id, `gen_aemi_image.py` line 186); fw (`MILAN_MODEL_ID_*`) |
+| 2a | `entity.vendor_oui` (optional, schema 1.2) | the vendor prefix of every hash-derived `entity_model_id`, default the 24-bit OUI `0x001BC5` (`MODEL_ID_OUI`): `derive_model_id` (line 3326) folds the shape hash's low 40 bits under a 24-bit OUI (up to 6 digits, IEEE RA MA-L) or its low 28 bits under a 36-bit OUI-36 (9 digits, MA-S), so it moves the id's top 24 or 36 bits and nothing else; under the default every id is the one it always was. **Changing it re-identifies the entity**: the OUI is part of `entity_model_id` by construction, so every controller cache keyed by the old id misses, exactly as a changed model would (D4). Refused at 7, 8 or more than 9 digits, with the I/G bit of its first octet set, or when row 2's pin or literal id carries another prefix, because that id wins and the declaration would reach no descriptor (`_vendor_oui`, line 3521; `load_config`, lines 4151 to 4167) | 1722.1 6.2.2.8 | AEM (row 2's id, `gen_aemi_image.py` line 186); fw (`MILAN_MODEL_ID_*`) |
 | 3 | `entity.entity_id` | ENTITY/ADPDU `entity_id`: `mac-derived` (the default) expands row 6a's MAC to an EUI-64, an explicit EUI-64 wins (`derive_entity_id`, line 4135) | 1722.1 6.2.2.7 | AEM (`gen_aemi_image.py` line 176); fw (`MILAN_ENTITY_ID_*` into `ADP_ENTITY_ID_LO/HI`) |
 | 3a | `entity.entity_capabilities` (optional, schema 1.2) | nothing it chooses. ENTITY and ADPDU `entity_capabilities` are `ADP_ENTITY_CAPS_C` (`protocol-processor/hdl/adp/pp_adp_pkg.sv` line 53), which the ADP engine sends with no CSR in the path and `gen_aemi_image.py` bakes into the image (`adp_entity_capabilities_declaration`, line 121). **Declared and verified**, like row 32's gPTP fields: a stated value that differs is a `ConfigError` naming that file and line (`_verify_entity_capabilities`, line 3539); absent, the image derives it as before | 1722.1 7.2.1 Table 7-2, Table 6-3 | check; AEM (`gen_aemi_image.py` line 187, from the constant) |
 | 4 | `entity.vendor_name` / `entity.serial_number` / `entity.group_name` | ENTITY strings + LOCALE/STRINGS refs (all 6.2.2.8-excluded) | 1722.1 7.2.1, 7.2.11-12 | AEM (`aem_specs.py` lines 227 to 229) |
@@ -1025,8 +1110,9 @@ Line numbers are those of the cited file at the time of writing.
 | 5a | `board.constraints.{sys_clk_hz,milan_clk_hz,l2_bytes,gtx_tx_invert,floorplan,flashboot,uart_baudrate,eth_port}` | `--sys-clk-freq` (only off the board default), `--milan-clk-freq`, `--l2-bytes` (and the fragment's `L2=`), `--gtx-tx-invert`, `--floorplan`, `--with-spiflash --flashboot`, `--uart-baudrate`, `--eth-port` (`emit_board_opts` lines 3995 to 4003, `emit_soc_argv` lines 4092 to 4098). `milan_clk_hz` also reaches the gPTP microcode (`--clk-hz`, line 4917) and the `lwsrp_table.json` `module_params`. The Milan clock is fixed to `CPU_HZ` in [recipe.py](../tb/verilator/nvm_capture_cpu/recipe.py); divergent values refuse | - | SoC (`milan_soc.py` lines 3450 to 3485) |
 | 5b | `board.constraints.phy` | nothing: it is checked against the board table (`_load_board`, line 3286) and printed in the plan (line 4632); the SoC derives the PHY from `--board` | - | check, plan |
 | 5c | `board.constraints.num_queues` | nothing in the argv: it bounds `srp.class_queue` (`_srp_validate`, line 1700) and is published as the `lwsrp_table.json` `module_params` entry `milan_csr.NUM_QUEUES`, which gate 18c pins to `ethernet_packet_pkg::NUMBER_OF_QUEUES` (`test_builder.py` line 11421) | - | check |
+| 5d | `board.gptp_owner` | nothing on an FPGA target: it is REFUSED there (`_load_board`), because that target's gPTP owner is its fabric plane (row 29, #259) and an ignored key would build that owner under a config that names another. The host profile reads it (section 6, row H2) | - | check |
 | 6 | `platform.pp_mem_phys` | protocol-processor DRAM reservation; fixed extent is builder-owned (`emit_platform_shape`, line 2999) | - | PMEM |
-| 6a | `platform.mac_address` | the station MAC: the overlay `adp.mac_address` (`overlay_adp_block`, line 2314) that AVB_INTERFACE repeats; the `MILAN_STATION_MAC_*` constants; the gPTP microcode station identity (`--mac`, line 4915); row 3's default `entity_id` | 1722.1 7.2.8; 802-2014 8.2 | AEM (`gen_aemi_image.py` line 157); fw (into `MAC_ADDR_LO/HI`); SoC (`gptp_ucode.hex`, `p_GPTP_UCODE_HEX_P` line 838) |
+| 6a | `platform.mac_address` | the station MAC: the overlay `adp.mac_address` (`overlay_adp_block`, line 2314) that AVB_INTERFACE repeats; the `MILAN_STATION_MAC_*` constants; the gPTP microcode station identity (`--mac`, line 4915); row 3's default `entity_id`. A set U/L bit warns on stderr and still builds (`identity_warnings`, [#840](https://github.com/kebag-logic/milan-fpga/issues/840)) | 1722.1 7.2.8; 802-2014 8.2 | AEM (`gen_aemi_image.py` line 157); fw (into `MAC_ADDR_LO/HI`); SoC (`gptp_ucode.hex`, `p_GPTP_UCODE_HEX_P` line 838) |
 | 7 | `clocking.sampling_rate_hz` | AUDIO_UNIT `current_sampling_rate` (6.2.2.8-excluded); the default Base format of every stream (rows 18, 22); the SRP frame geometry (row 43); the AES3 serial clock (row 13). **And, on a TDM bus master, the FABRIC's frame rate** (#399): `emit_design_opts` (line 4375) emits `--audio-fs-hz` whenever the declaration is off the SoC's own default, `milan_soc.py` passes it as `p_AUDIO_IF_FS_HZ_P` (line 1008) and derives `AUDIO_IF_CLK_HZ_P` = `2 x SLOTS x slot bits x fs` from it, which is also the rate `_CRG` gives the master's MMCM output. At the 48000 default the flag and the parameter are withheld, so a config declaring the shipping rate keeps a byte-identical argv and top `.v`. On any other front-end the audio clock is fixed and `milan_soc.py` REFUSES the flag rather than accepting a rate it cannot elaborate; such a config carries an item-6 plan mark instead | 1722.1 7.2.3; Milan 5.3.3.3, 6.2 | SoC (`milan_soc.py` lines 98, 1008; `milan_datapath.sv` line 139); AEM (`aem_specs.py` line 233); check (must be a Milan 6.2 base rate); plan |
 | 8 | `clocking.audio_unit_rates_hz` | AUDIO_UNIT `sample_rates` list; defaults to `[sampling_rate_hz]`. Order is preserved, and the current rate must appear. Duplicate entries and lists exceeding eight entries raise `ConfigError`. The maximum mirrors [processor section 3.1, L10](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/blob/424c688fa2205b934a7689a58f2aa766420f2326/docs/architecture/07_memory_maps.md#31-descriptor-tree). It bounds the processor walk at descriptor offset 144. `test_builder.py` gate 36a covers refusals and the eight-entry boundary. It also checks the hand-built `pp_shadow` rate array against YAML. Both array values and declared length must match. Each entry is a rate family for row 18's completion; part of the model hash. The render path runs 48 kHz only, so since #399 **every entry it cannot run carries its OWN plan mark** (`_marks_media_clock`, line 4171) naming it as an advertised SET_SAMPLING_RATE target the fabric would not follow. Marking only the current rate published two promises and checked one | 1722.1 7.2.3 | AEM (`aem_specs.py` line 198); plan (one mark per unrunnable rate) |
 | 9 | `clocking.media_clock_sources` | CLOCK_SOURCE set, in the class order of #629's decision D1 = L1 (`CLOCK_SOURCE_CLASS_ORDER`, line 151) whatever order the key lists: INTERNAL, then the CRF sink's INPUT_STREAM source (row 11), then `input_stream`'s one INPUT_STREAM source per AAF listener, located on that listener's STREAM_INPUT. Where INTERNAL and CRF are both declared, CRF is index 1 and AAF listener k index 2 + k; an absent class takes no index. #389 refused `input_stream` while the fabric followed no stream-derived clock; #629 restores it, followed by the AAF clock meter ([`MEDIA_CLOCK_FOLLOWING.md`](design/MEDIA_CLOCK_FOLLOWING.md)). Offering `crf` without row 11's sink is refused, that source being located on the sink's STREAM_INPUT (`_load_clocking`, line 3912); `input_stream` always has a listener to be located on, because the loader requires one (`_load_streams`, line 4303). The set is model shape (1722.1 6.2.2.8). The shape header carries `AEM_N_CLKSRC_C`, `AEM_CRF_CLKSRC_C` and the per-index kind and STREAM_INPUT tables `AEM_CLKSRC_KIND_C` / `AEM_CLKSRC_SI_C` (`_adp_shape_params`, line 2861), which `milan_datapath.sv`'s `media_clk_resolve` decodes the live clock-source index through; the servo prune gate (`validate_features`, line 3324) refuses every source but `internal` without the servo | 1722.1 7.2.9, 7.2.9.2, 7.2.32; Milan 5.3.3.6, 7.2.2 | AEM (`aem_specs.py` line 61); shape; check |
@@ -1042,7 +1128,9 @@ Line numbers are those of the cited file at the time of writing.
 | 16b | `audio_interface.cluster_mapping.pools.{pilot,loopback}` | D8 role pools, read ONLY by `role-pools` (declaring them under another policy is a `ConfigError`). Widths become the port's cluster block (`_role_pool`, line 1286; `cluster_layout`, line 1409); `pilot`/`loopback` are talker-port-only. The static AUDIO_MAP is written against the first backed segment in `physical`, `loopback`, `pilot`, `virtual` order; part of the model hash (line 3088) | 1722.1 7.2.13, 7.2.16, 7.2.19 | AEM: each port's `clusters` count and `pool` segments carry the widths (`aem_specs.py` lines 250, 255 and 142), as does the `audio_clusters` list (lines 268 and 272); scratch for the overlay's `cluster_pools` entry (line 4396), which nothing reads |
 | 16c | cluster ROLE (derived, D10) | AUDIO_CLUSTER `object_name`: `I2S Out 0` / `TDM16 In 3` / `Virtual Out 5` / `Pilot Tone` / `Loopback S3 ch 1`. **Excluded from the model hash**: 6.2.2.8 lists `object_name` among the fields that do not constitute model structure, so a rename never moves `entity_model_id` | 1722.1 7.2.16, 6.2.2.8 | AEM |
 | 16d | `audio_interface.cluster_mapping.fabric.loopback_lane` | `--loopback-lane` (line 4069) -> `milan_datapath` `LOOPBACK_P` (`milan_soc.py` line 917), the rx -> talker LOOP bucket; and the overlay `cluster_fabric` word that decides whether a loopback cluster may be the power-on source (`aem_specs.py` line 139). One declaration, so the map cannot name a lane the bitstream lacks (gate 23e) | - | SoC; AEM |
+| 16f | `audio_interface.cluster_mapping.render_ports` | Which STREAM_PORT_INPUTs own the `physical` render channels under `role-pools` (#584): `every` (D8, the default) gives each input port its own copy; `first` binds every physical render channel to STREAM_PORT_INPUT 0's clusters, in order, so each render key is the projection of one cluster, and a port they do not reach owns one `unrouted` cluster. Read only by `role-pools` (a `ConfigError` under another policy); hashed into `entity_model_id` only when declared | Milan v1.2 5.3.3.8; 1722.1 7.2.19, 6.2.2.8 | AEM, `ADP_DMAP_IN_RPHYS_C` |
 | 16e | `audio_interface.channel_names` | AUDIO_CLUSTER `object_name` for channel k of every port (`_ClusterNaming`, line 1507); 6.2.2.8-excluded, so names never move a hash-derived id | 1722.1 7.2.16, 6.2.2.8 | AEM (`aem_specs.py` lines 267 to 272) |
+| 16g | `audio_interface.cluster_mapping.fabric.input_loopback_lane` | Default-off boolean; `--input-loopback-lane` -> `milan_datapath.INPUT_LOOPBACK_P`. Adds independent input destinations and buffered source bucket 6: 8 physical plus 8 loop destinations at 1x1, or 1 physical plus 63 loop destinations at 8x8. Synchronous reads add one media frame; invalid or absent data produces silence. See [input-mapped loopback](design/INPUT_MAPPED_LOOPBACK.md) | Milan v1.2 5.3.3.8; 1722.1 7.2.19 | SoC; AEM; shape |
 | 17 | `streams.listeners[].channels` | STREAM_INPUT default `current_format` channel count (= wire `channels_per_frame`); the stream count behind `--num-streams` (line 4038) | 1722.1 7.2.6; 1722 7.3.3; Milan 6.4 | AEM (`aem_specs.py` line 236); SoC (`milan_soc.py` line 831) |
 | 17a | `streams.listeners[].name` / `streams.talkers[].name` | STREAM_INPUT / STREAM_OUTPUT `object_name` (default `Stream In k` / `Stream Out k`, line 1221); the `lwsrp_table.json` row names; 6.2.2.8-excluded | 1722.1 7.2.6, 6.2.2.8 | AEM (`aem_assemble.py` lines 210 and 220) |
 | 18 | `streams.listeners[].formats` | STREAM_INPUT `formats` list. **Optional, and states the CURRENT format only** (`formats[0]`; defaults to the Base format for row 17's `channels` at `clocking.sampling_rate_hz`). Milan 6.4's family is DERIVED after it by `base_format_complete()` as one ut string per advertised rate, never enumerated per config: a hand-written ut entry is now a `ConfigError`, and so is a ut entry at `formats[0]` (1722 I.2.4 forbids ut in `current_format`) | 1722.1 7.2.6; Milan 5.3.8.1, 6.2, 6.4, 6.5; 1722 I.2.4 | AEM (`aem_specs.py` line 236) |
@@ -1063,14 +1151,16 @@ Line numbers are those of the cited file at the time of writing.
 | 29 | `board.features.fabric_gptp` | Product ownership option, separate from row 28's seven prunes. It defaults `true`, requires `gptp:` (rows 31 to 33), emits `--fabric-gptp` (line 4072) and `gptp_ucode.hex`, and makes the integrated engine the sole product gPTP/publication owner. `false` is refused outright (line 3725); direct option OFF is verification-only hardware and never a configuration or deployable artifact | Milan v1.2 / 802.1AS ownership; #114/#116 | SoC, plan |
 | 30 | `platform.rx_address_filter` | Only `promiscuous`, also the omitted default. `hardware` is refused with migration guidance. `boot_policy.fabric_constants()` generates `MILAN_TCAM_CTRL_BOOT=1` and `MILAN_MAC_CTRL_SET=8`; firmware writes the TCAM bypass explicitly and retains all-multicast. Reset and boot accept station/foreign unicast, broadcast and unregistered multicast. `board.features.rx_mac_filter` independently owns hardware presence. The AVTP listener tap precedes this filter. | REQ-MAC-02, REQ-CLS-03 | firmware boot; post-filter integration test |
 | 31 | `gptp.priority1` | the fabric engine's `priority1`: `gen_gptp_ucode.py --p1` (`build()`, line 4916) into `gptp_ucode.hex`, the microcode ROM `milan_soc.py` hands to `milan_datapath` as `GPTP_UCODE_HEX_P` (line 842); AVB_INTERFACE `priority1` (`aem_descriptors.py` line 315); part of the model hash (line 3086) | 1722.1 7.2.8; 802.1AS-2011 8.6.2.1 | SoC; AEM |
-| 32 | `gptp.{priority2,clock_class,clock_accuracy,offset_scaled_log_variance,log_sync_interval,log_announce_interval,log_pdelay_interval}` | AVB_INTERFACE clock attributes (`aem_descriptors.py` lines 315 to 324). The fabric engine announces these from constants in `gptp-processor/hdl/ucode/gen_gptp_ucode.py`; the builder parses them (`gptp_engine_pins`, line 3137) and REFUSES a config stating any other value (`_gp_pinned`, line 3455), so the descriptor is the wire dataset. Declaring them is optional | 1722.1 7.2.8; 802.1AS-2011 8.6.2 | AEM; check |
+| 31a | `gptp.clock_accuracy` | the fabric engine's clockAccuracy: `gen_gptp_ucode.py --clock-accuracy` (FPGA-gPTP #100), passed by `gptp_ucode_args()` into `gptp_ucode.hex`; AVB_INTERFACE `clock_accuracy`; part of the model hash. A board states its own value (#843): the AX7101 configs `0x22`, the Arty configs `0xFE`. An omitted key is `0xFE`, as 802.1AS-2011 8.6.2.3 b) sets for an unknown accuracy. A value outside IEEE 1588-2008 Table 6's `0x20` to `0x31` and `0xFE` is refused (`_gptp_clock_accuracy_key`) | 1722.1 7.2.8; 802.1AS-2011 8.6.2.3; IEEE 1588-2008 7.6.2.5 | SoC; AEM; check |
+| 32 | `gptp.{priority2,clock_class,offset_scaled_log_variance,log_sync_interval,log_announce_interval,log_pdelay_interval}` | AVB_INTERFACE clock attributes (`aem_descriptors.py` lines 315 to 324). The fabric engine announces these from constants in `gptp-processor/hdl/ucode/gen_gptp_ucode.py`; the builder parses them (`gptp_engine_pins`, line 3137) and REFUSES a config stating any other value (`_gp_pinned`, line 3455), so the descriptor is the wire dataset. Declaring them is optional | 1722.1 7.2.8; 802.1AS-2011 8.6.2 | AEM; check |
 | 33 | `gptp.domain` | AVB_INTERFACE `domain_number`; the ONLY legal value is 0 (`_gp_domain`, line 3408: Milan v1.2 section 2 pins 802.1AS-2011, whose 8.1 fixes the domain number) | 1722.1 7.2.8; 802.1AS-2011 8.1 | AEM (`aem_descriptors.py` line 320); check |
 | 33d | `gptp.{ingress_latency_ns,egress_latency_ns}` | The board's own timestamp latency corrections, nanoseconds, and the fabric gPTP plane is their ONLY consumer: it SUBTRACTS the ingress value from every arrival stamp and ADDS the egress value to every reconstructed launch (`milan_datapath` `GPTP_INGRESS_LAT_NS_P` / `GPTP_EGRESS_LAT_NS_P`, reached through `--gptp-ingress-lat-ns` / `--gptp-egress-lat-ns`). BOTH KEYS ARE REQUIRED for every board (`_gp_lat`): a generated default would hide an unmeasured board behind a number nobody took, so a board that needs none states `0` and says why. Range 0 to 65535, the width of the read-only publication at CSR `0x7F0`. A flag is emitted only for a NON-ZERO value, so a board applying no correction keeps a byte-identical argv and generated top `.v`. NOT part of the model hash: they change a timestamp, not a descriptor, and 1722.1 6.2.2.8 ties the id to the data model's structure. `PTP_INGRESS_LAT` / `PTP_EGRESS_LAT` (`0x540`/`0x544`) stay inert scratch with no timestamp consumer | 802.1AS-2011 8.4.3 / 11.1.2 (ingressLatency, egressLatency); #358, #64 | SoC; [gPTP plane](design/GPTP_PLANE.md) |
+| 33e | `gptp.{ingress_latency_100m_ns,egress_latency_100m_ns}` | The board's timestamp latency corrections while its MAC runs MII at 100 Mb/s (#1032), nanoseconds, with the same single consumer and sign rules as row 33d (`milan_datapath` `GPTP_INGRESS_LAT_MII_NS_P` / `GPTP_EGRESS_LAT_MII_NS_P`, reached through `--gptp-ingress-lat-mii-ns` / `--gptp-egress-lat-mii-ns`). `mii_latency_pair` decides from the board's MAC: only the deferred GMII/MII live switch (`GPTP_MII_SWITCH_P` in its PHY model's launch shape, `milan_soc.py`'s `gmii_mii`, #1058) applies the pair, and only a build with the builder's `--experimental-mii-live-switch` builds it. Such a build MUST state both keys, since a default zero would look like a measured one. A shipping build of a board that has that switch binds neither key, keeping them for it; a board without it is refused either key, since nothing would ever apply it. Each flag is emitted only for a non-zero value, as row 33d's. Range 0 to 65535: `GPTP_LAT` (`0x7F0`) reads the pair in force, so at 100 Mb/s it reads this pair. NOT part of the model hash, for row 33d's reason. The AX7101's 1702 / 568 ns and their derivation are in the gPTP plane document | 802.1AS-2011 8.4.3 / 11.1.2 (ingressLatency, egressLatency); #1032 | SoC; [gPTP plane](design/GPTP_PLANE.md#one-bus-at-both-speeds) |
 | 33a | AVB_INTERFACE interface_flags (generator-owned, no key) | `0x0007`, the gPTP-grandmaster, gPTP and SRP support bits, written by `d_avb_interface` (`avdecc/aem_descriptors.py` line 333). Owner: the generator, because every product build has all three and no config can remove one: `board.features.fabric_gptp: false` is refused (row 29), so the fabric gPTP engine, which runs the BMCA and takes the grandmaster role when its vector is best, is in every build; and `protocol_processor_top.sv` instantiates `KL_srp_top` unconditionally (line 2111) | 1722.1 7.2.8 | AEM |
 | 33b | AVB_INTERFACE port_number (generator-owned, no key) | the fabric gPTP engine's `OUR_PORTNUM_C` (`1` today), parsed from `gptp-processor/hdl/ucode/gen_gptp_ucode.py` by `gptp_engine_port_number` (`sw/builder/endstation_builder.py`), carried in the resolved `gptp:` dataset and written by `d_avb_interface` (`avdecc/aem_descriptors.py`). Owner: the generator, because the entity has exactly one port: CONFIGURATION `descriptor_counts` carries `(AVB_INTERFACE, 1)` (`d_configuration`), so no config selects among interfaces, but the number is DERIVED, not chosen. It read `0` until #462 while the engine announced `1` in every sourcePortIdentity, so a controller correlating this descriptor with the gPTP port identity read two numbers for one port; a second literal here would drift again on a submodule bump, which is why gate 37 parses the engine itself rather than asking the builder | 1722.1 7.2.8 | AEM |
 | 33c | CONTROL (IDENTIFY) reset_time (generator-owned, no key) | `0` (NO AUTOMATIC RESET), written by `d_control_identify` with the rest of the IDENTIFY CONTROL (`avdecc/aem_descriptors.py`). Owner: the generator, because the Identify control is fixed by the model rather than configured: its value is volatile and 0 after reset (Milan 5.3.12), and the processor keeps whatever `SET_CONTROL` last wrote, with no timer that clears it. It declared `3` until #463, which under 7.2.22 promises a return to the default after 3 ms and is behaviour this entity does not have; no clause requires it, since 5.3.12's reset is a power cycle rather than a countdown and 5.4.2.17/.18 ask for the two commands and no expiry. Gate 37 reads the emitted field | 1722.1 7.2.22; Milan 5.3.12, 5.4.2.17/.18 | AEM |
 | 34 | `soc.{cpu,cpu_count,software_profile,xlen,full,timing_opt,scala_args}` | `--cpu`, `--cpu-count`, `--software-profile`, `--xlen`, `--full`, `--timing-opt`, `--scala-args=` (`emit_soc_argv`, lines 4087 to 4099). Only the product profile is accepted (`_load_soc`, line 3657: VexiiRiscv, one RV32 hart, bare metal, `full: true`; the accepted values are in [README-parameters.md](../sw/builder/README-parameters.md#product-profile)). The Milan clock is fixed to `CPU_HZ` in [recipe.py](../tb/verilator/nvm_capture_cpu/recipe.py); divergent values refuse | - | SoC (`milan_soc.py` lines 3450 to 3481 and 3525) |
-| 34a | `control` | the control placement (#665), its one key `placement`: absent or `all-fabric` emits nothing new; `split` adds `--ctrl-mailbox --ctrl-firmware sw/builder/out/<name>/ctrl_app.elf` to the design argv and `CTRL_SPLIT_P` = 1 to `datapath_params()` (`_load_control`, `emit_soc_argv`). Another value, another key or a key that is not a mapping refuses (gate 23n) | - | gateware ([the placement switch](design/MAILBOX_SPLIT.md#the-placement-switch)) |
+| 34a | `control.placement` | the control placement (#665), the `control` mapping's one key: absent or `all-fabric` emits nothing new; `split` adds `--ctrl-mailbox --ctrl-firmware sw/builder/out/<name>/ctrl_app.elf` to the design argv and `CTRL_SPLIT_P` = 1 to `datapath_params()` (`_load_control`, `emit_soc_argv`). Another value, another key or a key that is not a mapping refuses (gate 23n). The split recipe, `--placement split` (`with_placement`), builds a shipped config at either placement without editing it: its loaded config is the one the same file stating the key gives, the two placements' shape artifacts are byte for byte equal but for the ENTITY's `firmware_version` (2.96.0 all-fabric, 3.96.0 split since the flip, #665 S13), and it writes no tracked file, refusing `--write-rtl` and `--write-fragment` (gate 23o). The AX7101 configs state `split` since the flip; the rest state none (gate 23n) | - | gateware ([the placement switch](design/MAILBOX_SPLIT.md#the-placement-switch)) |
 | 35 | `srp.sr_class` | Only `A`: fixed-profile validation. The emitted PriorityAndRank reaches a legacy CSR output without a datapath consumer. The processor owns live class constants. | Milan v1.2 4.2.7.2.1, 4.3.3.2 | validator; explicit legacy publication |
 | 36 | `srp.vid` | Only startup/default `2`. Generates `LWSRP_VID_RST_C`, `MILAN_SR_VID`, `MILAN_AAF_CTRL_BOOT` and `ADP_SRP_DOM_DEF_VID_C`. The last binds `milan_datapath` -> `KL_pp_shadow.SRP_DOM_DEF_VID_P` -> `protocol_processor_top.SRP_DOM_DEF_VID_P` -> `KL_srp_top.DOM_DEF_VID_P`. Firmware provisions AAF/CRF defaults from the same declaration. Diagnostic RW registers remain separate; operational Domain adoption remains live. | Milan v1.2 4.2.7.2.1 | CSR reset; firmware boot; processor parameter |
 | 37 | `srp.class_queue` | `LWSRP_CTRL[4:2]`, range-validated against the legacy queue geometry. Explicit ABI scratch: no live scheduling consumer. The queue chain is absent. | [Queue ownership](reference/EGRESS_QUEUE_MAP.md) | legacy scratch |
@@ -1083,7 +1173,7 @@ Line numbers are those of the cited file at the time of writing.
 | 43a | `srp.tspec.interval_frames` | Only `1`, matching the fixed wire TSpec. Other values refuse. | Milan v1.2 4.3.3.2 Table 4.4 | fixed-profile validator |
 | 43b | `srp.tspec.max_frame_bytes` | Validated 16-bit legacy `LWSRP_TSPEC` scratch field. Under derived policy it changes neither wire TSpec nor the build budget. | [Register map](reference/REGISTER_MAP.md) | explicit legacy scratch |
 | 44 | `srp.rtl_table` | Boolean builder-publication ownership: the selected config writes `hdl/common/csr/gen/lwsrp_csr_defaults.svh`. Gate 20a checks tracked header equality and consumption. | Builder artifact ownership | live builder switch |
-| 45 | `model_lint_waivers` | Passed through unread: the overlay's `model_lint_waivers`, then the kl-aem-image document's `lint_waivers`. The protocol processor's `gen_desc_image.build()` validates each one (one lint check on one descriptor scope, with a reason naming its tracking issue), lists it in the layout report (`aem_desc.map`) and refuses it once stale. Only `endstation_ax7101_8x8.yaml` declares one (#584). | protocol-processor docs/architecture/07 section 3.1 (model lint) | packer lint; `aem_desc.map` |
+| 45 | `model_lint_waivers` | Passed through unread: the overlay's `model_lint_waivers`, then the kl-aem-image document's `lint_waivers`. The protocol processor's `gen_desc_image.build()` validates each one (one lint check on one descriptor scope, with a reason naming its tracking issue), lists it in the layout report (`aem_desc.map`) and refuses it once stale. No tracked configuration declares one: the 8x8's L1 waiver went when each of its STREAM_PORT_INPUTs gained a cluster (#584). | protocol-processor docs/architecture/07 section 3.1 (model lint) | packer lint; `aem_desc.map` |
 
 72 rows. Three rows carry *planned* marks, and a config validates and builds
 under each rather than erroring: row 14's JACK/EXTERNAL_PORT descriptors
@@ -1111,7 +1201,7 @@ Descriptor growth under D1–D3, relative to today's 1(+CRF)x1 model
 | STREAM_INPUT | 2 (1 AAF + CRF) | 9 (8 AAF + CRF) | 1722.1 7.2.6; Milan 7.2.2 (CRF input stays mandatory) |
 | STREAM_OUTPUT | 1 | 9 (8 AAF + CRF output) | 1722.1 7.2.6; Milan 7.2.3 (>=2 AAF inputs => CRF Media Clock Output) |
 | STREAM_PORT_INPUT / _OUTPUT | 1 / 1 | 8 / 8 (D1: one per AAF stream; CRF gets none) | 1722.1 7.2.13 |
-| AUDIO_CLUSTER | 16 (8 in + 8 out) | 72 (`role-pools`, D8) | 1722.1 7.2.16; Milan 6.4 |
+| AUDIO_CLUSTER | 16 (8 in + 8 out) | 80 (`role-pools`, D8; one per input port, #584) | 1722.1 7.2.16; Milan 5.3.3.8, 6.4 |
 | AUDIO_MAP | 1 | 0 (all ports dynamic) | 1722.1 7.2.19; Milan 5.3.3.9 |
 | CLOCK_SOURCE | 3 (internal + CRF + 1 AAF listener) | 10 (internal + CRF + 8 AAF listeners, #629) | 1722.1 7.2.9.2; Milan 5.3.3.6 |
 | ADP `talker_stream_sources` / `listener_stream_sinks` | 1 / 2 | 9 / 9 (CRF output counted) | 1722.1 6.2.2.10 / 6.2.2.12 |
@@ -1120,11 +1210,11 @@ Unchanged: ENTITY, CONFIGURATION, AUDIO_UNIT (still one clock domain,
 1722.1 7.2.3), AVB_INTERFACE, CLOCK_DOMAIN, CONTROL, LOCALE, STRINGS.
 
 > The tracked `endstation_ax7101_8x8.yaml` selects **`role-pools`** (D8), so
-> the overlay it emits carries **72** clusters (8 input ports × 0 local
-> clusters, 8 output ports × 1 `pilot` + 8 `loopback`, and **no** `physical`
-> clusters because the board routes no audio pins). All listener and talker
-> ports are dynamic and therefore emit no AUDIO_MAP descriptors.
-> See the shapes table in section 1 and the D8 status block.
+> the overlay it emits carries **80** clusters (8 input ports × 1: port 0's
+> first TDM render channel and seven `unrouted`; 8 output ports × 1 `pilot` +
+> 8 `loopback`; no capture cluster). All listener and talker ports are dynamic
+> and therefore emit no AUDIO_MAP descriptors. See the shapes table in
+> section 1 and the D8 status block.
 
 **Milan obligation triggered by the shape.** With two
 or more AAF Media Inputs, Milan 7.2.3 makes a **CRF Media Clock Output**
@@ -1184,3 +1274,137 @@ Its own gates are:
 Any new descriptor content the NxN shapes introduce (per-stream
 ports/maps, CRF output) gets new traceability rows before it gets RTL,
 per the matrix's review workflow.
+
+## 6. The descriptor-only host profile
+
+`board.target: host` (#983) describes an end station this repository builds
+no gateware for. It is a board that runs the split placement's control
+firmware as a host program on the mailbox model
+([`sw/firmware/ctrl/host/mbx_model.c`](../sw/firmware/ctrl/host/mbx_model.c)),
+and its gPTP owner is that board's own PHC. The annotated example is
+[`configs/host/endstation_host_example.yaml`](../configs/host/endstation_host_example.yaml).
+It carries #983's first stream inventory: one 8-channel AAF input, the CRF
+input an AAF talker requires (Milan v1.2 7.2.2) and one 8-channel AAF output.
+It has no CRF output, because it has no second AAF input (7.2.3). ADP
+advertises one source and two sinks.
+
+**What it feeds.** The same generators an FPGA config feeds:
+`emit_aem_overlay`, the AEM image (`_entity_model_image`, the protocol
+processor's packer and its model lint), and the firmware's
+[`adp_entity.py`](../sw/firmware/ctrl/adp/adp_entity.py) (the ADP fields),
+[`aecp_entity.py`](../sw/firmware/ctrl/aecp/aecp_entity.py) (the image AECP
+serves, its CRC and its storage sizes) and
+[`srp_entity.py`](../sw/firmware/ctrl/srp/srp_entity.py) (the shape header).
+`build()` refuses the profile by name: it writes no SoC argv, sweep fragment,
+shape include, lwSRP table or gPTP microcode for it.
+
+**What is unchanged.** Every entity, clocking, names, stream, format, SRP,
+platform, cluster-layout and model-id check of section 3 runs on it, in the
+same functions and with the same words. That includes the Milan v1.2 7.2.3
+CRF output rule, the 5.3.3.6 INTERNAL source rule, the 5.3.3.4 format and
+buffer rules, 6.4's derived format family, the 5.3.3.9 dynamic input maps,
+the 802.1AS-2011 8.1 domain rule, the IEEE 1588-2008 Table 6 clockAccuracy
+values, SRP's class A ceiling and the reserved model ids. The FPGA targets
+keep every check they had. The one addition is row 5d: an FPGA target naming
+`board.gptp_owner` is refused, so its gPTP owner stays the fabric plane
+(#259).
+
+**What differs.** These rows are the keys only the host profile reads, and
+the shared keys whose rule differs there. Gate 41 holds this table to the
+host loaders as gate 32 holds section 3 to the FPGA ones.
+
+| # | Key | On the host profile | Why |
+|---|---|---|---|
+| H1 | `board.target` | `host`, outside `BOARDS` (`HOST_TARGET`) | no pin, clock or PHY table applies |
+| H2 | `board.gptp_owner` | required; `host-phc` is the only value | the board's own PHC owns gPTP time |
+| H3 | `board.constraints.link_mbps` | required, `100` or `1000` | SRP's class A ceiling (Milan v1.2 5.6); an FPGA board takes its rate from `BOARDS` |
+| H4 | `board.constraints.num_queues` | optional, default `5`, as row 5c | it bounds `srp.class_queue` |
+| H5 | `audio_interface.kind` | `usb_audio` alone (`HOST_INTERFACES`); its cluster label is `USB` | the board's media program's interface; the FPGA front-ends are refused there, and `usb_audio` is refused on an FPGA target |
+| H6 | `audio_interface.channels` | required, 1 to 32 | a USB Audio Class 2 function's width is configured, not a bus width |
+| H7 | `gptp.port_number` | required, 1 to 65534 | the port the board's gPTP program announces from; an FPGA target's is generator-owned (row 33b) |
+| H8 | `gptp.{priority1,priority2,clock_class,clock_accuracy,offset_scaled_log_variance,log_sync_interval,log_announce_interval,log_pdelay_interval}` | each required | the dataset that program announces, which AVB_INTERFACE repeats (IEEE 1722.1-2021 7.2.8); no engine supplies a pin (rows 31 and 32) |
+| H9 | `control.placement` | must be `split` | the host program is that firmware; `all-fabric` names the protocol processor |
+
+The host profile refuses `board.features` (it has no fabric blocks), the FPGA
+`board.constraints` keys, a `soc:` section, `gptp.ingress_latency_ns` and
+`gptp.egress_latency_ns` (the fabric plane's corrections, row 33d) and the
+`role-pools` cluster policy (its pilot and loopback pools are fabric sources).
+Two fabric derivations do not run there. The render-lane bound (#447) does
+not apply. SRP's TSpec takes no framer supply cap. Its channel width is the
+widest `channels_per_frame` any talker advertises among its formats
+(`framer_declared_channels`). Every talker row uses that one width at
+`clocking.sampling_rate_hz`. It is not each talker's current format. The
+reason is that IEEE 802.1Q-2018 35.2.2.8.4 a) makes MaxFrameSize "the maximum
+frame size that the Talker will produce", and here that is the widest
+advertised format. The control firmware declares one fixed TSpec per source.
+SET_STREAM_FORMAT moves an output that is not streaming to any format it
+advertises, and the declaration stays in place. MSRP changes no FirstValue of
+a declared StreamID short of a withdrawal and two LeaveAllTime periods
+(35.2.2.8). So a talker whose current format is narrower than another it
+advertises reserves for the wider one. Milan v1.2 4.3.3.2 Table 4.4 gives
+each format's value, and the profile takes the largest. Gate 41 holds this
+on a talker with a two-channel current format that also advertises eight
+channels: its MaxFrameSize is the eight-channel 217 octets, not the
+two-channel 73.
+
+**The station MAC.** The image bakes `platform.mac_address` and the
+mac-derived `entity_id` into three fields: ENTITY `entity_id`, AVB_INTERFACE
+`mac_address` and `clock_identity`. A board that reads its MAC at run time
+verifies the generated image against its CRC first, then substitutes its own
+MAC in those three fields. That step belongs to the board's integration, not
+to this repository.
+
+**The firmware shape.** The host shape `(1, 1, 2)` is stated in
+[`host/ctrl_loop_host.h`](../sw/firmware/ctrl/host/ctrl_loop_host.h), not in
+THE SHAPES. [`ctrl_loop.h`](../sw/firmware/ctrl/loop/ctrl_loop.h) includes it
+in their place through a guard before them, for a build that defines
+`CTRL_HOST_PLATFORM` at that shape, and for no other. THE SHAPES themselves
+are the FPGA rows, unchanged, so `shape_costs.py` and the service-budget
+gates that read the table through it read it as before. The host figures are
+1x1/1if's, held as a stated host scheduling profile rather than a
+measurement; the header says what that profile claims and what it does not.
+The figures the table gained after the host shape was first stated are
+**budgets, not measurements**: the host states the 8x8/1if row's, a superset
+of 1x1/1if's.
+
+| figure | host | source | 1x1/1if |
+|---|---|---|---|
+| `CTRL_LOOP_ALONE_US` | 1,840 us (budget) | 8x8/1if | 925 us |
+| `CTRL_LOOP_SRP_REG_US` | 125 us (budget) | 8x8/1if | 110 us |
+| `CTRL_LOOP_SETTLE_ALONE` | 1 (budget) | 8x8/1if | 1 |
+| `CTRL_LOOP_DECLARE_ALONE` | 1 (budget) | 8x8/1if | 0 |
+
+THE DRAIN's three figures, which `ctrl_loop.h` states by shape after THE
+SHAPES, sit behind the same guard, so the FPGA images read them as before.
+Without the macro, or at two interfaces, the shape is refused as before. An
+FPGA config whose shape is `(1, 1, 2)` (the all-fabric `arty_current`) would
+take the host figures only under the macro, which no build input here
+defines.
+
+Gate 41 compiles these cases at one and two interfaces, each with the shape
+header `srp_entity.py` writes for that interface count. It holds every FPGA
+row the compiler selects to the row `shape_costs.py` reads, and the host
+figures to the 1x1/1if row, each budget to the 8x8/1if row and to no less
+than 1x1/1if's. It refuses the host row placed inside THE SHAPES' chain, and
+the host figures stated in `ctrl_loop.h` beside the chain. It also grades
+synthetic passes at the host figures through the service-budget grader's
+slice rule: a pass of one SRP record is held to the 1,840 us budget and
+refused one CPU cycle past it, and a pass of two records is held to the
+950 us slice. The firmware's own tests run at the host shape as well, built
+with `CTRL_HOST_PLATFORM` at the host example's entity
+(`srp_arms.host_shape_arms`): THE DRAIN's charge for a record, THE SETTLE
+and the re-declarations' call, with defects planted that depart from each
+budget at the host shape alone. Two firmware tests do not run there: the one
+for lwSRP's end-station options, which `srp_entity.py` states at the FPGA
+shapes alone, and `SrpGate`, whose composition declares a second source.
+
+The millisecond bounds the host keeps from 1x1/1if (`CTRL_LOOP_QUEUED_MS`
+135, `CTRL_LOOP_TX_MS` 35) were derived with that row's 925 us pass alone,
+under the 950 us slice. No test composes them with the 1,840 us budget.
+
+Gate 42 plants the refusals: a `board`
+that is not a mapping (an empty list, an empty string, a list naming a
+target), refused by `load_config`'s `ConfigError` before the profile is
+chosen, as it was before the host profile existed; the three ways an FPGA
+config still refuses a missing fabric gPTP owner; the host profile's own
+refusals; and the shared Milan and IEEE checks on the host example.

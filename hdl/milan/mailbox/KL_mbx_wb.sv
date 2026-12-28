@@ -11,7 +11,9 @@
 //                time: a cycle with CYC and STB high issues one request on
 //                KL_mbx's host port, and ACK follows the port's answer one
 //                cycle later. The address is a word address and only its
-//                low MBX_ADDR_W_C bits reach the mailbox; the SoC maps the
+//                low ADDR_W_P bits reach the host port: the mailbox
+//                window's MBX_ADDR_W_C, unless the control host interface
+//                wrapper widens it to its whole window. The SoC maps the
 //                window at a base aligned to its size.
 //
 //                The one decision that matters: the adapter adds nothing to
@@ -25,7 +27,11 @@
 
 module KL_mbx_wb
   import KL_mbx_pkg::*;
-(
+#(
+  //! word address bits the adapter passes on: the mailbox window's by default; the control host
+  //! interface wrapper (KL_chi_core) builds it at the whole window's width (#1096)
+  parameter int unsigned ADDR_W_P = MBX_ADDR_W_C
+) (
   input  wire                       clk_i,         //! the mailbox clock
   input  wire                       rst_n,         //! synchronous active-low reset
 
@@ -41,7 +47,7 @@ module KL_mbx_wb
 
   output logic                      host_req_o,    //! KL_mbx host port: a request this cycle
   output logic                      host_we_o,     //! the request is a write
-  output logic [MBX_ADDR_W_C-1:0]   host_addr_o,   //! word address inside the window
+  output logic [ADDR_W_P-1:0]       host_addr_o,   //! word address inside the window
   output logic [31:0]               host_wdata_o,  //! write data
   output logic [3:0]                host_be_o,     //! byte strobes
   input  wire                       host_ack_i,    //! the request completed
@@ -52,7 +58,7 @@ module KL_mbx_wb
 
   assign host_req_o   = wb_cyc_i && wb_stb_i && !busy_r;
   assign host_we_o    = wb_we_i;
-  assign host_addr_o  = wb_adr_i[MBX_ADDR_W_C-1:0];
+  assign host_addr_o  = wb_adr_i[ADDR_W_P-1:0];
   assign host_wdata_o = wb_dat_i;
   assign host_be_o    = wb_sel_i;
   assign wb_ack_o     = busy_r && host_ack_i;
@@ -67,7 +73,7 @@ module KL_mbx_wb
 
   // the address bits above the window are the SoC decoder's, not the mailbox's
   logic unused_adr_w;
-  assign unused_adr_w = ^wb_adr_i[29:MBX_ADDR_W_C];
+  assign unused_adr_w = ^wb_adr_i[29:ADDR_W_P];
 
 endmodule : KL_mbx_wb
 

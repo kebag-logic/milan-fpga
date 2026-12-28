@@ -3,7 +3,8 @@
 // wrapper's AECP faces carried in the fabric placement, in the mailbox's face
 // block.
 //   changed   writes each setting the core changed (class F) into the block of
-//             every interface it concerns and commits it, waiting at most
+//             every interface it concerns, a configuration's stream entries
+//             when its index moved (#894), and commits it, waiting at most
 //             MBX_FACE_ACK_CYCLES for the datapath's acknowledgement, before
 //             the port returns
 //   applied   false while a commit waits for its acknowledgement or an
@@ -24,11 +25,25 @@
 //             IEEE 1722.1-2021 7.5.2, 9.3.2.6)
 //   counters  GET_COUNTERS' 32 quadlets and counters_valid through the CTR window
 //   stream    GET_STREAM_INFO's words through the GSI window (kind 0), and an
-//             output's streaming level from the SRP owner's LICENCE
+//             output's streaming level from the SRP owner's LICENCE; a brief
+//             observation, a running check's, reads word 0 alone (#894)
 //   avb       GET_AVB_INFO's words through the GSI window (kind 1)
-//   format    SET_STREAM_FORMAT's verdict through the GSI window (kind 0, selector 15)
-// Every window read is bounded (mbx_win_read); a read that finds no answer
-// fails its port. random and path are the platform's, forwarded.
+//   path      GET_AS_PATH's count, then each path_sequence ClockIdentity by its
+//             ordinal, through the GSI window (kind 2), at most the core's
+//             capacity (AECP_PATH_ITEMS): a count past it fails the port
+//             (IEEE 1722.1-2021 7.4.41.2; #897)
+//   format    SET_STREAM_FORMAT's verdict through the GSI window (kind 0, selector 15):
+//             exactly 3 from the open on; before it, the saved state's restore,
+//             supported alone (bit 1 reads the map store's reset set)
+//   edit      an accepted ADD or REMOVE_AUDIO_MAPPINGS, and the restored maps,
+//             into the datapath's map store through interface 0's EDIT window,
+//             the transaction the release's processor ran: begin, validate
+//             each record, begin the commit, commit each record, finish, or
+//             abort; a refusal answers NOT_SUPPORTED (no dynamic map there) or
+//             BAD_ARGUMENTS, no answer ENTITY_MISBEHAVING, the store unchanged
+//             (#923; Milan v1.2 5.4.2.27, 5.4.2.28)
+// Every window read is bounded (mbx_win_read, mbx_win_ask); a read that finds
+// no answer fails its port. random is the platform's, forwarded.
 #ifndef CTRL_AECP_FACE_H
 #define CTRL_AECP_FACE_H
 #include "aecp.h"
@@ -40,7 +55,7 @@ extern "C" {
 
 struct aecp_face {
 	struct aecp_ports ports;                // the environment ports this face answers
-	const struct aecp_ports *platform;      // random and path
+	const struct aecp_ports *platform;      // random
 	struct aecp *core;                      // the values the settings carry
 	bool owed[MBX_N_IF];                    // a commit the datapath has not taken: publish again
 	bool ready;                             // F_CTRL.READY
@@ -52,7 +67,7 @@ struct aecp_face {
 	uint32_t unanswered;                    // window reads with no answer within the bound
 };
 
-// Does not touch the mailbox. platform supplies random and path.
+// Does not touch the mailbox. platform supplies random.
 void aecp_face_init(struct aecp_face *, const struct aecp_ports *platform);
 // The core whose settings the face publishes, once composed (before open).
 void aecp_face_attach(struct aecp_face *, struct aecp *core);

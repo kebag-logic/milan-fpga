@@ -1,0 +1,4 @@
+--keep-hierarchy
+--single-unit
+--allow-use-before-declare
+--error-limit 0

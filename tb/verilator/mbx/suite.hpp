@@ -86,7 +86,7 @@ class Suite {
     Suite(Bench& bench, Check& check) : b_(bench), ck_(check) {}
 
     //! The groups run() runs, in its order.
-    static constexpr unsigned kGroups = 25;
+    static constexpr unsigned kGroups = 26;
     static constexpr const char* kGroupNames[kGroups] = {
         "ResetIdentityAndRegisterMasks", "PartialStrobeRefused", "AdpFilter", "Classification",
         "DropNeverTouchesAnUnreadRecord", "RateLimit", "TxMerge", "TxCommitOrder", "TxRefusals",
@@ -101,7 +101,9 @@ class Suite {
         // lane F-INT: the publication block (#665, comment 6088423771)
         "Publication",
         // contract 2.3: the face block (#665)
-        "Face"};
+        "Face",
+        // #917: a frame the bucket has no token for is held, not dropped
+        "HeldNotDropped"};
 
     void run() {
         for (unsigned g = 0; g < kGroups; ++g) {
@@ -121,6 +123,17 @@ class Suite {
         ck_.dec("no bus access went unanswered in the timing checks", b_.bus_timeouts, 0);
     }
 
+    //! The merge's record boundary (#1109): an SRP record committed while
+    //! another channel's frame is part sent waits for that frame's last byte,
+    //! which only a cycle-by-cycle bench shows. sim_main runs it after run();
+    //! the model, whose frames leave whole, never does.
+    void run_tx_timing() {
+        restart();
+        check_srp_behind_a_part_sent_frame();
+        check_reset_during_a_part_sent_frame();
+        ck_.dec("no bus access went unanswered in the merge timing checks", b_.bus_timeouts, 0);
+    }
+
     //! The face block's timing (contract 2.3): its wait bounds to the cycle and
     //! a commit held as long as its acknowledgement takes, which only a
     //! cycle-by-cycle bench shows. sim_main runs it after run(); the model,
@@ -129,6 +142,44 @@ class Suite {
         restart();
         check_face_timing();
         ck_.dec("no bus access went unanswered in the face timing checks", b_.bus_timeouts, 0);
+    }
+
+    //! The held record's timing (#917): a refill landing in each clock from
+    //! the verdict to the clock after the header writes, which only a
+    //! cycle-by-cycle bench shows; then, over every clock of every check run
+    //! before, no channel holding a frame while its bucket holds a token (B6).
+    //! sim_main runs it after run_face_timing(); the model never does.
+    void run_hold_timing() {
+        check_refill_at_the_header();
+        ck_.dec("B6 no channel holds a frame while its bucket holds a token, over every clock of every check",
+                b_.hold_with_token, 0);
+        ck_.that("B6 the checks held frames", b_.hold_cycles > 0);
+        ck_.dec("no bus access went unanswered in the hold timing checks", b_.bus_timeouts, 0);
+    }
+
+    //! The receive side and the register read across their timing cuts (#870),
+    //! which only a cycle-by-cycle bench shows: GM_LO and the GM_HI snapshot it
+    //! takes, sampled in one cycle whichever cycle the identity changes in; the
+    //! ring write port carrying a word it does not write (W0); frames back to
+    //! back across the registered verdict (V0, V1); and every word of the host
+    //! window read through the AND-OR read multiplexer (S0). Then, over every
+    //! clock of every check run before, these included: no receive ring word
+    //! written under the head the core saw that cycle (U0), and no register
+    //! read answered with two of the multiplexer's selects set (S0). sim_main
+    //! runs it last; the model never does.
+    void run_read_timing() {
+        restart();
+        check_gm_coherent();
+        restart();
+        check_ring_port_unwritten();
+        restart();
+        check_verdict_back_to_back();
+        restart();
+        check_read_mux_onehot();
+        ck_.dec("U0 no receive ring word is written under the head the core sees", b_.writes_under_head, 0);
+        ck_.that("U0 the checks wrote ring words and moved heads", b_.ring_writes > 0 && b_.heads_moved > 0);
+        ck_.dec("S0 no register read of any check sets two selects of the read multiplexer", b_.reg_reads_multi, 0);
+        ck_.dec("no bus access went unanswered in the read timing checks", b_.bus_timeouts, 0);
     }
 
     //! One group: the first on the bench's reset, every later one on a restart.
@@ -164,7 +215,8 @@ class Suite {
         case 21: check_maap_defend(); break;
         case 22: check_adp_bound_talkers(); break;
         case 23: check_publication(); break;
-        default: check_face(); break;
+        case 24: check_face(); break;
+        default: check_held_not_dropped(); break;
         }
     }
 
@@ -323,12 +375,19 @@ class Suite {
     void check_rate_limit();
     void check_tx_merge();
     void check_tx_commit_order();
+    void check_tx_mrp_first();
+    void check_srp_behind_a_part_sent_frame();
+    void check_reset_during_a_part_sent_frame();
     void check_tx_refusals();
     void check_bad_host_counters();
     void check_link_and_gm_events();
     void check_timers();
     void check_tick();
     void check_gm_snapshot();
+    void check_gm_coherent();
+    void check_ring_port_unwritten();
+    void check_verdict_back_to_back();
+    void check_read_mux_onehot();
     void check_tuple_controls();
     void check_tuple_rejections();
     void check_rejected(const std::string& what, const std::vector<std::uint8_t>& f, std::uint32_t counted);
@@ -337,6 +396,29 @@ class Suite {
     void check_own_mac_per_interface();
     void check_filter_mismatch_count();
     void check_tokens_apart();
+    void check_held_not_dropped();
+    void check_held_space_and_refusals();
+    void check_refill_at_the_header();
+    //! One AECP READ_DESCRIPTOR command for this entity from another controller, its sequence_id `seq`.
+    static std::vector<std::uint8_t> aecp_read(std::uint16_t seq) {
+        auto f = mbx_tb::aecp(0, kOwnEid, kForeignEid, kOwnMac, kReadDescriptor);
+        mbx_tb::put_be(f, 34, seq, 2);
+        return f;
+    }
+    //! Offer AECP commands one in flight, #917's workload (a controller may also
+    //! pipeline, IEEE 1722.1-2021 9.2.2; behind a held command those are
+    //! refused): each at line rate as soon as the one before it is delivered,
+    //! or, with `paced`, a millisecond after the one before it was sent when it
+    //! was delivered at once. The bench's deadline is next-refill delivery: a
+    //! command not delivered within one refill period of its last byte ends the
+    //! run (not the controller's 250 ms timeout, 9.3.2.6, which it would cost).
+    struct InFlight {
+        std::uint32_t delivered = 0;   //!< commands delivered
+        std::uint32_t at_once = 0;     //!< of them, delivered with no millisecond waited
+        std::uint32_t longest = 0;     //!< the most milliseconds one waited
+        bool in_order = true;          //!< every record is its command, byte for byte, in order
+    };
+    InFlight one_in_flight(std::uint32_t n, std::uint16_t first_seq, bool paced);
     void check_maap_defend();
     void check_adp_bound_talkers();
     void check_bound_table_per_interface();
@@ -714,25 +796,77 @@ void Suite<Bench, Check>::check_drop_never_touches_an_unread_record() {
     ck_.that("D1 the record after it is still the next frame's", same_bytes(peek(kAdp).bytes, extra));
 }
 
+// The token bucket (NFR-SCOUT-02) and its refusal (#917; #665 ruling item 2):
+// the burst passes at once, the frame past it is held and
+// committed at the next refill, which it spends, and only a frame behind a
+// held one is refused, in RATE_DROP. Each frame carries its index at byte 60,
+// so the order and the bytes of every record are graded.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_rate_limit() {
     open(1u << kAdp);
     const std::uint32_t burst = MBX_CH_ADP_RATE_BURST;
+    const std::uint32_t refill = MBX_CH_ADP_RATE_REFILL_MS;
+    std::uint32_t sent = 0;
+    auto frame = [&]() {
+        auto f = mbx_tb::adpdu(2, kOwnEid);
+        f[60] = static_cast<std::uint8_t>(++sent);
+        return f;
+    };
+    std::vector<std::vector<std::uint8_t>> frames;
     for (std::uint32_t i = 0; i < burst + 2u; ++i) {
-        b_.send_frame(mbx_tb::adpdu(2, kOwnEid), 0);
+        frames.push_back(frame());
+        b_.send_frame(frames.back(), 0);
     }
     b_.drain_rx(40000);
+    const std::uint32_t arrived_ms = rd(MBX_REG_NOW_MS);
+    const std::uint32_t words = 2u + static_cast<std::uint32_t>(frames[0].size() + 3u) / 4u;   // one record
     ck_.dec("T0 a burst of the bucket's depth passes", rx_pass(kAdp), burst);
-    ck_.dec("T0 the frames past it count in RATE_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 2);
+    ck_.dec("T0 the frame past it is held: RX_HEAD covers the burst only", rx_head(kAdp), burst * words);
+    ck_.dec("T0 only the frame behind the held one counts in RATE_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
+    ck_.dec("T0 and nothing in RX_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RX_DROP)), 0);
+    bool in_order = true;
     for (std::uint32_t i = 0; i < burst; ++i) {
-        release(kAdp, peek(kAdp));
+        const Record r = peek(kAdp);
+        in_order = in_order && same_bytes(r.bytes, frames[i]);
+        release(kAdp, r);
     }
-    b_.ms(MBX_CH_ADP_RATE_REFILL_MS);
-    b_.send_frame(mbx_tb::adpdu(2, kOwnEid), 0);
-    b_.send_frame(mbx_tb::adpdu(2, kOwnEid), 0);
+    ck_.that("T0 the burst's records are its frames, byte for byte, in order", in_order);
+    b_.ms(refill - 1u);
+    ck_.dec("T0 the held frame waits for the refill", rx_pass(kAdp), burst);
+    b_.ms(1);
+    ck_.dec("T0 the next refill commits the held frame", rx_pass(kAdp), burst + 1u);
+    ck_.dec("T0 and RX_HEAD then covers the held record", rx_head(kAdp), (burst + 1u) * words);
+    const Record held = peek(kAdp);
+    ck_.that("T0 the held record is the frame past the burst, byte for byte", same_bytes(held.bytes, frames[burst]));
+    ck_.dec("T0 and keeps the NOW_MS its last byte arrived at", held.w1, arrived_ms);
+    release(kAdp, held);
+    frames.push_back(frame());
+    b_.send_frame(frames.back(), 0);
     b_.drain_rx();
-    ck_.dec("T1 one refill period buys exactly one more frame", rx_pass(kAdp), burst + 1u);
-    ck_.dec("T1 and the next is refused again", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 3);
+    ck_.dec("T0 the held frame took the refill's token: the next frame is held in its turn", rx_pass(kAdp),
+            burst + 1u);
+    ck_.dec("T0 and not refused", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
+    b_.ms(refill);
+    ck_.dec("T0 and committed at the refill after", rx_pass(kAdp), burst + 2u);
+    ck_.that("T0 its record is that frame", same_bytes(peek(kAdp).bytes, frames.back()));
+    release(kAdp, peek(kAdp));
+    b_.ms(refill);
+    for (std::uint32_t i = 0; i < 3u; ++i) {
+        frames.push_back(frame());
+        b_.send_frame(frames.back(), 0);
+    }
+    b_.drain_rx();
+    ck_.dec("T1 one refill period buys exactly one more frame", rx_pass(kAdp), burst + 3u);
+    ck_.dec("T1 the next is held and the one behind it refused again", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 2);
+    ck_.that("T1 the frame bought is the first of the three", same_bytes(peek(kAdp).bytes, frames[frames.size() - 3u]));
+    release(kAdp, peek(kAdp));
+    b_.ms(refill);
+    ck_.dec("T1 the held one is committed at the next refill", rx_pass(kAdp), burst + 4u);
+    ck_.that("T1 its record is the second of the three", same_bytes(peek(kAdp).bytes, frames[frames.size() - 2u]));
+    release(kAdp, peek(kAdp));
+    b_.ms(2u * refill);
+    ck_.dec("T1 the refused one never reaches the ring", rx_pass(kAdp), burst + 4u);
+    ck_.dec("T1 RX_HEAD has nothing past the tail", rx_head(kAdp), rx_tail_[kAdp]);
 }
 
 //! Commit one TX record; word 1 is `w1` with the next commit count in SEQ.
@@ -802,9 +936,10 @@ inline std::vector<std::uint32_t> channels_of(const std::vector<TxFrame>& frames
     return out;
 }
 
-// Records leave in commit order across channels (the #653 case: an ACMP
-// response before the AECP notification it causes), whichever channel the
-// merge served last and however long the sink stalled.
+// Records leave MRP first, then in commit order across the other channels
+// (#1109; the #653 case: an ACMP response before the AECP notification it
+// causes), whichever channel the merge served last and however long the sink
+// stalled.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_tx_commit_order() {
     tx_head_.assign(MBX_N_CH, 0);
@@ -859,24 +994,163 @@ void Suite<Bench, Check>::check_tx_commit_order() {
     ck_.that("X2 SEQ 0xFFFF leaves before SEQ 0x0000 (modulo 2^16)",
              b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{MBX_CH_SRP, acmp, aecp});
 
-    // Equal SEQs leave round-robin from the channel served last: after an
-    // ACMP frame, MAAP (channel 3) goes before ADP (channel 0).
+    // Equal SEQs leave by channel index, not round-robin: after an ACMP
+    // frame (channel 1), ADP (channel 0) goes before MAAP (channel 3), where
+    // the channel after the one served last would be MAAP.
     b_.tx_frames.clear();
     b_.tx_ready_pattern(0x00);
     send_tx_seq(acmp, r1, 0x00FFu);
     b_.idle(40);
-    send_tx_seq(kAdp, a, 0x0100u);
     send_tx_seq(MBX_CH_MAAP, mbx_tb::maap(1, 0x91E000000100ull, 8), 0x0100u);
+    send_tx_seq(kAdp, a, 0x0100u);
     b_.idle(40);
     b_.tx_ready_pattern(0xFF);
-    ck_.that("X2 equal SEQs leave round-robin from the channel served last",
-             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{acmp, MBX_CH_MAAP, kAdp});
+    ck_.that("X2 equal SEQs leave by channel index, not from the channel served last",
+             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{acmp, kAdp, MBX_CH_MAAP});
+    check_tx_mrp_first();
     b_.idle(8);
     bool drained = true;
     for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
         drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
     }
     ck_.that("X2 every TX_TAIL reaches its TX_HEAD", drained);
+}
+
+// MRP first at a contested record boundary (#1109): an ACMP frame leaves
+// into a slow sink, which then stalls; behind it another ACMP response, an
+// AECP notification, a MAAP and two SRP records are committed in that order,
+// then an ADP. The SRP records leave next, in their ring's order, and the
+// rest in commit order, so the ACMP response still leaves before the AECP
+// notification committed after it. No frame is cut. (On the model the first
+// frame leaves whole at its commit: the order is the same.) It runs inside
+// check_tx_commit_order, on that group's ring counters.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_tx_mrp_first() {
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto r2 = mbx_tb::acmpdu(7, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    const auto a = mbx_tb::adpdu(0, kOwnEid);
+    const auto m = mbx_tb::maap(1, 0x91E000000100ull, 8);
+    const auto s2 = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(36, 0x5A));
+    b_.tx_frames.clear();
+    b_.tx_ready_pattern(0x01);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x00);
+    ck_.that("X2 the first ACMP frame has started before the others are committed",
+             b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == acmp);
+    send_tx(acmp, r2, tx_w0(r2.size(), 0, MBX_TX_KIND), 0);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_MAAP, m, tx_w0(m.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s2, tx_w0(s2.size(), 0, MBX_TX_KIND), 0);
+    send_tx(kAdp, a, tx_w0(a.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x5A);
+    ck_.that("X2 MRP first at a record boundary, then ACMP, AECP, MAAP and ADP as committed",
+             b_.wait_tx(7) && channels_of(b_.tx_frames) ==
+                                  std::vector<std::uint32_t>{acmp, MBX_CH_SRP, MBX_CH_SRP, acmp, aecp,
+                                                             MBX_CH_MAAP, kAdp});
+    if (b_.tx_frames.size() == 7) {
+        ck_.that("X2 every frame whole, the frame in flight not cut for MRP",
+                 same_bytes(b_.tx_frames[0].bytes, r1) && same_bytes(b_.tx_frames[1].bytes, s) &&
+                 same_bytes(b_.tx_frames[2].bytes, s2) && same_bytes(b_.tx_frames[3].bytes, r2) &&
+                 same_bytes(b_.tx_frames[4].bytes, note) && same_bytes(b_.tx_frames[5].bytes, m) &&
+                 same_bytes(b_.tx_frames[6].bytes, a));
+    }
+}
+
+// An SRP record committed while an AECP frame is part sent waits for that
+// frame's last byte and then goes before the ACMP record committed ahead of
+// it: the sink takes a few of the AECP frame's bytes and then stalls it.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_srp_behind_a_part_sent_frame() {
+    tx_head_.assign(MBX_N_CH, 0);
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    b_.tx_frames.clear();
+    b_.tx_ready_pattern(0x00);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x00);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    ck_.that("X3 the AECP frame is part sent when the SRP record is committed",
+             b_.tx_open() && b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == aecp &&
+                 !b_.tx_frames[0].bytes.empty() && b_.tx_frames[0].bytes.size() < note.size());
+    b_.tx_ready_pattern(0xFF);
+    ck_.that("X3 an SRP record committed during an AECP frame leaves after it and before the ACMP committed earlier",
+             b_.wait_tx(3) && channels_of(b_.tx_frames) == std::vector<std::uint32_t>{aecp, MBX_CH_SRP, acmp});
+    if (b_.tx_frames.size() == 3) {
+        ck_.that("X3 the part-sent AECP frame is whole", same_bytes(b_.tx_frames[0].bytes, note));
+    }
+    b_.idle(8);
+    bool drained = true;
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
+    }
+    ck_.that("X3 every TX_TAIL reaches its TX_HEAD", drained);
+}
+
+// A reset while an AECP frame is part sent cuts it and empties every ring. The
+// merge keeps nothing of it: no byte of the cut frame leaves again, and the
+// order holds at once. An ADP frame part sent after the reset, then ACMP and
+// SRP records committed behind it, leave as ADP, SRP and ACMP, each whole.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_reset_during_a_part_sent_frame() {
+    restart();
+    tx_head_.assign(MBX_N_CH, 0);
+    const std::uint32_t acmp = MBX_CH_ACMP;
+    const std::uint32_t aecp = MBX_CH_AECP;
+    const auto r1 = mbx_tb::acmpdu(1, kOwnEid, kForeignEid);
+    const auto note = mbx_tb::aecpdu(kForeignEid);
+    const auto s = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0));
+    const auto a = mbx_tb::adpdu(0, kOwnEid);
+    b_.tx_frames.clear();
+    b_.tx_ready_pattern(0x00);
+    send_tx(aecp, note, tx_w0(note.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(40);
+    ck_.that("X3 the AECP frame is part sent when the reset comes",
+             b_.tx_open() && b_.tx_frames.size() == 1 && b_.tx_frames[0].channel == aecp &&
+                 !b_.tx_frames[0].bytes.empty() && b_.tx_frames[0].bytes.size() < note.size());
+    restart();
+    tx_head_.assign(MBX_N_CH, 0);
+    b_.idle(400);
+    ck_.that("X3 after the reset nothing leaves until a record is committed", b_.tx_frames.empty());
+    b_.tx_ready_pattern(0x00);
+    send_tx(kAdp, a, tx_w0(a.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0x01);
+    b_.idle(24);
+    b_.tx_ready_pattern(0x00);
+    send_tx(acmp, r1, tx_w0(r1.size(), 0, MBX_TX_KIND), 0);
+    send_tx(MBX_CH_SRP, s, tx_w0(s.size(), 0, MBX_TX_KIND), 0);
+    b_.idle(40);
+    b_.tx_ready_pattern(0xFF);
+    ck_.that("X3 after a reset mid-frame, ADP, then SRP before the ACMP committed ahead of it, and nothing else",
+             b_.wait_tx(3) && !b_.wait_tx(4, 400) &&
+                 channels_of(b_.tx_frames) == std::vector<std::uint32_t>{kAdp, MBX_CH_SRP, acmp});
+    if (b_.tx_frames.size() == 3) {
+        ck_.that("X3 every frame after the reset whole", same_bytes(b_.tx_frames[0].bytes, a) &&
+                                                          same_bytes(b_.tx_frames[1].bytes, s) &&
+                                                          same_bytes(b_.tx_frames[2].bytes, r1));
+    }
+    bool drained = true;
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        drained = drained && rd(ch_reg(c, MBX_CH_REG_TX_TAIL)) == tx_head_[c];
+    }
+    ck_.that("X3 after the reset every TX_TAIL reaches its TX_HEAD", drained);
 }
 
 template <class Bench, class Check>
@@ -1109,6 +1383,40 @@ void Suite<Bench, Check>::check_gm_snapshot() {
     ck_.hex("G0 GM_LO reads the live identity", lo, 0x22222222u);
     ck_.hex("G0 GM_HI reads the snapshot GM_LO took", hi, 0x11111111u);
     ck_.dec("G0 DOMAIN reads the same snapshot", dom, 3);
+}
+
+//! GM_LO's word and the GM_HI snapshot it takes are one identity whichever
+//! cycle the identity changes in: the change lands after edge k of the GM_LO
+//! read, k from 0 (before it) to 7, through either adapter. The sweep must see
+//! GM_LO take both identities, or it never crossed the sample.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_gm_coherent() {
+    constexpr std::uint64_t kOld = 0x1111111122222222ull;
+    constexpr std::uint64_t kNew = 0x3333333344444444ull;
+    unsigned torn = 0;
+    unsigned saw_old = 0;
+    unsigned saw_new = 0;
+    for (unsigned k = 0; k < 8; ++k) {
+        b_.set_gm(0, kOld, 3);
+        b_.idle(2);
+        unsigned edges = 0;
+        if (k == 0) {
+            b_.set_gm(0, kNew, 9);
+        }
+        b_.on_clock = [&] {
+            if (++edges == k) {
+                b_.set_gm(0, kNew, 9);
+            }
+        };
+        const std::uint32_t lo = rd(MBX_IF_BASE + MBX_IF_REG_GM_LO);
+        b_.on_clock = nullptr;
+        const std::uint64_t got = (static_cast<std::uint64_t>(rd(MBX_IF_BASE + MBX_IF_REG_GM_HI)) << 32) | lo;
+        torn += (got != kOld && got != kNew) ? 1u : 0u;
+        saw_old += lo == static_cast<std::uint32_t>(kOld) ? 1u : 0u;
+        saw_new += lo == static_cast<std::uint32_t>(kNew) ? 1u : 0u;
+    }
+    ck_.dec("G1 GM_LO and GM_HI read one identity, whichever cycle it changes in", torn, 0);
+    ck_.that("G1 the change fell both before and after GM_LO's sample", saw_old > 0 && saw_new > 0);
 }
 
 // ---- lane FC: the full-tuple filter -------------------------------------------
@@ -1346,13 +1654,283 @@ void Suite<Bench, Check>::check_tokens_apart() {
         b_.send_frame(mbx_tb::adpdu(2, kForeignEid), 0);
     }
     b_.drain_rx(40000);
-    for (std::uint32_t k = 0; k < burst + 1u; ++k) {
+    for (std::uint32_t k = 0; k < burst + 2u; ++k) {
         b_.send_frame(mbx_tb::adpdu(2, kOwnEid), 0);
     }
     b_.drain_rx(40000);
     ck_.dec("Q10 refusals by the filter take no token: a full burst still passes after them", rx_pass(kAdp), burst);
-    ck_.dec("Q10 the bucket refuses the frame past it in RATE_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
+    ck_.dec("Q10 the bucket holds the frame past it and refuses the one behind that in RATE_DROP",
+            rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
     ck_.dec("Q10 and FILTER_MISMATCH counts the tuple failures only", mismatches(), 2u * burst);
+}
+
+template <class Bench, class Check>
+typename Suite<Bench, Check>::InFlight Suite<Bench, Check>::one_in_flight(std::uint32_t n, std::uint16_t first_seq,
+                                                                          bool paced) {
+    const std::uint32_t ch = MBX_CH_AECP;
+    InFlight run;
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const auto f = aecp_read(static_cast<std::uint16_t>(first_seq + k));
+        const std::uint32_t before = rx_pass(ch);
+        b_.send_frame(f, 0);
+        b_.drain_rx();
+        std::uint32_t waited = 0;
+        while (rx_pass(ch) == before && waited <= MBX_CH_AECP_RATE_REFILL_MS) {
+            b_.ms(1);
+            ++waited;
+        }
+        if (rx_pass(ch) == before) {
+            break;
+        }
+        const Record r = peek(ch);
+        run.in_order = run.in_order && same_bytes(r.bytes, f);
+        release(ch, r);
+        ++run.delivered;
+        run.at_once += waited == 0u ? 1u : 0u;
+        run.longest = waited > run.longest ? waited : run.longest;
+        if (paced && waited == 0u) {
+            b_.ms(1);
+        }
+    }
+    return run;
+}
+
+// #917 (#665 ruling item 2): a frame the bucket has no token for is held and
+// committed at the next refill; only a passing frame that fits behind a held
+// one is dropped, and RATE_DROP counts it. On the AECP channel, with the
+// workload #917 measured: a controller that keeps one command in flight, which
+// a dropped command costs a timeout and a retry (IEEE 1722.1-2021 9.3.2.6,
+// 9.3.6).
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_held_not_dropped() {
+    const std::uint32_t ch = MBX_CH_AECP;
+    const std::uint32_t burst = MBX_CH_AECP_RATE_BURST;
+    const std::uint32_t refill = MBX_CH_AECP_RATE_REFILL_MS;
+    auto dropped = [&]() { return rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)) + rd(ch_reg(ch, MBX_CH_REG_RX_DROP)); };
+    auto err = [&]() { return field(rd(MBX_REG_IRQ_STATUS), MBX_IRQ_STATUS_ERR_LSB, 1); };
+    open(1u << ch);
+    const InFlight h0 = one_in_flight(50, 0x4000, false);
+    ck_.dec("B0 fifty AECP commands, each sent at line rate as the one before it is delivered, are all delivered",
+            h0.delivered, 50);
+    ck_.that("B0 in order, byte for byte", h0.in_order);
+    ck_.dec("B0 none counts in RATE_DROP or RX_DROP", dropped(), 0);
+    ck_.dec("B0 the bucket's burst is delivered at once", h0.at_once, burst);
+    ck_.that("B0 and every command after it within one refill period", h0.longest >= 1u && h0.longest <= refill);
+    ck_.dec("B0 and holding a command sets no IRQ_STATUS.ERR", err(), 0);
+
+    b_.ms(refill);   // one token
+    const auto a = aecp_read(0x5001);
+    const auto b = aecp_read(0x5002);
+    const auto c = aecp_read(0x5003);
+    const std::uint32_t pass0 = rx_pass(ch);
+    b_.send_frame(a, 0);
+    b_.send_frame(b, 0);
+    b_.send_frame(c, 0);
+    b_.drain_rx();
+    ck_.dec("B1 of three commands back to back on one token, the first is delivered at once", rx_pass(ch) - pass0, 1);
+    ck_.dec("B1 the third, behind the held second, is dropped and counted in RATE_DROP",
+            rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)), 1);
+    ck_.dec("B1 and the drop sets IRQ_STATUS.ERR", err(), 1);
+    const Record ra = peek(ch);
+    release(ch, ra);
+    b_.ms(refill);
+    ck_.dec("B1 the held second is delivered at the next refill", rx_pass(ch) - pass0, 2);
+    const Record rb = peek(ch);
+    release(ch, rb);
+    ck_.that("B1 the records are the first and the second, byte for byte, in order",
+             same_bytes(ra.bytes, a) && same_bytes(rb.bytes, b));
+    b_.ms(2u * refill);
+    ck_.dec("B1 the third never reaches the ring", rx_pass(ch) - pass0, 2);
+    ck_.dec("B1 RATE_DROP counts it once", rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)), 1);
+
+    // the hardware finding of #917: a controller at about 1 kHz lost about one
+    // command in 21 once the burst was spent
+    restart();
+    open(1u << ch);
+    const InFlight h2 = one_in_flight(100, 0x6000, true);
+    ck_.dec("B2 a controller sending a command a millisecond, one in flight, loses none of a hundred", h2.delivered,
+            100);
+    ck_.that("B2 in order, byte for byte", h2.in_order);
+    ck_.dec("B2 none counts in RATE_DROP or RX_DROP", dropped(), 0);
+    ck_.that("B2 the commands past what the bucket holds wait for a refill", h2.at_once < 100u && h2.longest >= 1u);
+
+    restart();
+    open(1u << ch);
+    for (std::uint32_t k = 0; k < burst + 1u; ++k) {
+        b_.send_frame(aecp_read(static_cast<std::uint16_t>(0x7000u + k)), 0);
+    }
+    b_.drain_rx(40000);
+    ck_.dec("B3 the command past the burst is held", rx_pass(ch), burst);
+    restart();
+    open(1u << ch);
+    b_.ms(refill);
+    ck_.dec("B3 a reset forgets the held command: no record at the next refill", rx_pass(ch) + rx_head(ch), 0);
+    for (std::uint32_t k = 0; k < burst; ++k) {
+        b_.send_frame(aecp_read(static_cast<std::uint16_t>(0x7100u + k)), 0);
+    }
+    b_.drain_rx(40000);
+    ck_.dec("B3 and the bucket is full again: a burst passes", rx_pass(ch), burst);
+    ck_.dec("B3 none refused", dropped(), 0);
+
+    // RX_TAIL (mailbox.yaml): a value ahead of RX_HEAD leaves no free word,
+    // and one inside the held record is ahead of RX_HEAD
+    restart();
+    open(1u << ch);
+    std::vector<std::uint8_t> held;
+    for (std::uint32_t k = 0; k < burst + 1u; ++k) {
+        held = aecp_read(static_cast<std::uint16_t>(0x7200u + k));
+        b_.send_frame(held, 0);
+    }
+    b_.drain_rx(40000);
+    for (std::uint32_t k = 0; k < burst; ++k) {
+        release(ch, peek(ch));
+    }
+    wr(ch_reg(ch, MBX_CH_REG_RX_TAIL), (rx_tail_[ch] + 1u) & 0xFFFFu);
+    b_.send_frame(aecp_read(0x7300), 0);
+    b_.drain_rx();
+    ck_.dec("B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word: the next frame counts in RX_DROP",
+            rd(ch_reg(ch, MBX_CH_REG_RX_DROP)), 1);
+    ck_.dec("B4 and not in RATE_DROP", rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)), 0);
+    wr(ch_reg(ch, MBX_CH_REG_RX_TAIL), rx_tail_[ch]);
+    b_.ms(refill);
+    ck_.dec("B4 back in range, the held record is committed at the refill", rx_pass(ch), burst + 1u);
+    ck_.that("B4 whole, byte for byte", same_bytes(peek(ch).bytes, held));
+    release(ch, peek(ch));
+    check_held_space_and_refusals();
+}
+
+// #917, what a held record leaves for the frames behind it: the free space
+// past it, the frames the filter refuses behind it and a channel
+// closed while it is held.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_held_space_and_refusals() {
+    const std::uint32_t ch = MBX_CH_AECP;
+    const std::uint32_t burst = MBX_CH_AECP_RATE_BURST;
+    const std::uint32_t refill = MBX_CH_AECP_RATE_REFILL_MS;
+    auto dropped = [&]() { return rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)) + rd(ch_reg(ch, MBX_CH_REG_RX_DROP)); };
+    auto err = [&]() { return field(rd(MBX_REG_IRQ_STATUS), MBX_IRQ_STATUS_ERR_LSB, 1); };
+    // The free space is the write head's (KL_mbx_rx.sv, the one decision that
+    // matters): a ring with room for one more record, which the held record
+    // takes, has none for the frame behind it, which counts in RX_DROP, and no
+    // unread record and not the held one is touched.
+    restart();
+    open(1u << ch);
+    const std::uint32_t rec = 2u + static_cast<std::uint32_t>(aecp_read(0).size() + 3u) / 4u;
+    const std::uint32_t fill = MBX_CH_AECP_RX_WORDS / rec - 1u;   // leaves room for one record, not two
+    std::vector<std::vector<std::uint8_t>> unread;
+    for (std::uint32_t k = 0; k < fill; ++k) {
+        if (k >= burst) {
+            b_.ms(refill);   // one token for each record past the burst
+        }
+        unread.push_back(aecp_read(static_cast<std::uint16_t>(0x7600u + k)));
+        b_.send_frame(unread.back(), 0);
+        b_.drain_rx();
+    }
+    const auto last = aecp_read(0x7700);
+    b_.send_frame(last, 0);
+    b_.send_frame(aecp_read(0x7701), 0);
+    b_.drain_rx();
+    ck_.dec("B7 the records fill the ring but one record's room", rx_pass(ch), fill);
+    ck_.dec("B7 with the ring holding room for one record, the held one takes it: the next frame counts in RX_DROP",
+            rd(ch_reg(ch, MBX_CH_REG_RX_DROP)), 1);
+    ck_.dec("B7 and not in RATE_DROP", rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)), 0);
+    bool untouched = true;
+    for (const auto& f : unread) {
+        const Record r = peek(ch);
+        untouched = untouched && same_bytes(r.bytes, f);
+        release(ch, r);
+    }
+    ck_.that("B7 every unread record survives the held record and the frame behind it, byte for byte", untouched);
+    b_.ms(refill);
+    ck_.dec("B7 the held record is committed at the refill", rx_pass(ch), fill + 1u);
+    ck_.that("B7 whole, byte for byte", same_bytes(peek(ch).bytes, last));
+
+    // Only a frame that passes the filter and fits is refused behind a held
+    // one: a frame the identity term refuses, a frame cut inside its identity
+    // and one that ends before the subtype count nowhere, as anywhere else.
+    restart();
+    open(1u << ch);
+    std::vector<std::uint8_t> kept;
+    for (std::uint32_t k = 0; k < burst + 1u; ++k) {
+        kept = aecp_read(static_cast<std::uint16_t>(0x7800u + k));
+        b_.send_frame(kept, 0);
+    }
+    auto cut = aecp_read(0x7900);
+    cut.resize(22);   // inside target_entity_id (bytes 18 to 25)
+    auto stub = aecp_read(0x7901);
+    stub.resize(14);  // ends before the subtype
+    b_.send_frame(mbx_tb::aecp(0, kForeignEid, kForeignEid), 0);
+    b_.send_frame(cut, 0);
+    b_.send_frame(stub, 0);
+    b_.drain_rx(40000);
+    ck_.dec("B8 a frame the filter refuses behind a held one counts nowhere",
+            rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)) + rd(ch_reg(ch, MBX_CH_REG_RX_DROP)) + mismatches(), 0);
+    ck_.dec("B8 and sets no IRQ_STATUS.ERR", err(), 0);
+    for (std::uint32_t k = 0; k < burst; ++k) {
+        release(ch, peek(ch));
+    }
+    b_.ms(refill);
+    ck_.dec("B8 the held record is committed at the refill", rx_pass(ch), burst + 1u);
+    ck_.that("B8 whole, byte for byte", same_bytes(peek(ch).bytes, kept));
+
+    // A frame held when its channel closes passed the filter while it was open:
+    // the refill still commits it (MAILBOX_SPLIT.md, The held frame), and the
+    // closed channel takes nothing more.
+    restart();
+    open(1u << ch);
+    for (std::uint32_t k = 0; k < burst + 1u; ++k) {
+        kept = aecp_read(static_cast<std::uint16_t>(0x7A00u + k));
+        b_.send_frame(kept, 0);
+    }
+    b_.drain_rx(40000);
+    wr(MBX_REG_FILTER_EN, 0u);
+    b_.send_frame(aecp_read(0x7B00), 0);
+    b_.drain_rx();
+    for (std::uint32_t k = 0; k < burst; ++k) {
+        release(ch, peek(ch));
+    }
+    ck_.dec("B9 the frame held when its channel closes waits for the refill", rx_pass(ch), burst);
+    b_.ms(refill);
+    ck_.dec("B9 a frame held when its channel closes is still committed at the next refill", rx_pass(ch), burst + 1u);
+    ck_.that("B9 whole, byte for byte", same_bytes(peek(ch).bytes, kept));
+    release(ch, peek(ch));
+    b_.ms(2u * refill);
+    ck_.dec("B9 and the closed channel takes nothing more", rx_pass(ch), burst + 1u);
+    ck_.dec("B9 nor counts what it does not take", dropped() + mismatches(), 0);
+}
+
+// #917, at the clock: a refill that lands between a stored frame's verdict
+// and its header writes commits it at once, and one in the clock after a
+// held frame's header writes commits it then, so a channel never holds a
+// frame beside a token (B6 counts that over every clock).
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_refill_at_the_header() {
+    const std::uint32_t ch = MBX_CH_AECP;
+    const std::uint32_t burst = MBX_CH_AECP_RATE_BURST;
+    const std::uint32_t refill = MBX_CH_AECP_RATE_REFILL_MS;
+    static const char* const kWhere[3] = {"in the clock of its first header word", "in the clock of its second",
+                                          "the clock after its header words, the frame held"};
+    for (unsigned k = 1; k <= 3u; ++k) {
+        restart();
+        open(1u << ch);
+        for (std::uint32_t i = 0; i < burst; ++i) {
+            b_.send_frame(aecp_read(static_cast<std::uint16_t>(0x7400u + i)), 0);
+        }
+        b_.drain_rx(40000);
+        b_.ms(refill - 1u);   // the next pulse completes the refill period
+        const auto f = aecp_read(static_cast<std::uint16_t>(0x7500u + k));
+        const bool landed = b_.send_frame_tick_after_verdict(f, 0, k);
+        const std::string where = std::string("B5 a refill ") + kWhere[k - 1u];
+        ck_.that((where + " lands as placed").c_str(), landed);
+        ck_.dec((where + " commits the frame then").c_str(), rx_pass(ch), burst + 1u);
+        ck_.dec((where + ": nothing refused").c_str(), rd(ch_reg(ch, MBX_CH_REG_RATE_DROP)), 0);
+        for (std::uint32_t i = 0; i < burst; ++i) {
+            release(ch, peek(ch));
+        }
+        ck_.that((where + ": the record is the frame").c_str(), same_bytes(peek(ch).bytes, f));
+        b_.ms(refill);
+        ck_.dec((where + ": and it is committed once").c_str(), rx_pass(ch), burst + 1u);
+    }
 }
 
 // The MAAP DEFEND (IEEE 1722-2016 B.2.1): PROBE and ANNOUNCE go to the MAAP
@@ -2045,6 +2623,140 @@ void Suite<Bench, Check>::check_pub_reset() {
         zero = zero && same_pub(v, pub_zero());
     }
     ck_.that("P5 a reset clears every publication register and every output of every interface", zero);
+}
+
+//! W0 (#870): only the ring write port's enable carries the write decision.
+//! With the adp ring filled to its last whole record, a frame the free space
+//! cannot hold is drained word by word all the same: each word the ring does
+//! not take reaches the port at its slot (head + 2 + its index), unwritten. A
+//! port whose address and word the decision zeroes shows none of them.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_ring_port_unwritten() {
+    open(1u << kAdp);
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_RX_WORDS_TBL;
+    const std::uint32_t per = 2u + 21u;
+    const std::uint32_t fit = words[kAdp] / per;
+    for (std::uint32_t i = 0; i < fit; ++i) {
+        b_.send_frame(mbx_tb::adpdu(2, 0), 0);
+        b_.drain_rx();
+        b_.ms(MBX_CH_ADP_RATE_REFILL_MS);
+    }
+    const std::uint32_t head = rx_head(kAdp);
+    const std::uint32_t free_words = words[kAdp] - ((head - rx_tail_[kAdp]) & 0xFFFFu);
+    auto extra = mbx_tb::adpdu(2, 0);
+    for (std::size_t k = 26; k < extra.size(); ++k) {
+        extra[k] = static_cast<std::uint8_t>(0xA0u + k);   // every word its own
+    }
+    b_.port_trace.clear();
+    b_.port_trace_on = true;
+    b_.send_frame(extra, 0);
+    b_.drain_rx();
+    b_.port_trace_on = false;
+    ck_.dec("W0 the frame the free space cannot hold counts in RX_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RX_DROP)), 1);
+    // the words past the free space, each (slot, word), in drain order
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> want;
+    for (std::uint32_t k = 0; 4u * k < extra.size(); ++k) {
+        if (k + 2u < free_words) {
+            continue;   // written: it fits the free space
+        }
+        std::uint32_t w = 0;
+        for (std::uint32_t j = 0; j < 4u && 4u * k + j < extra.size(); ++j) {
+            w |= static_cast<std::uint32_t>(extra[4u * k + j]) << (8u * j);
+        }
+        want.push_back({(head + 2u + k) & (words[kAdp] - 1u), w});
+    }
+    std::size_t seen = 0;
+    for (const auto& at : b_.port_trace) {
+        seen += (seen < want.size() && at == want[seen]) ? 1u : 0u;
+    }
+    ck_.that("W0 the frame has words past the free space", want.size() > 4u);
+    ck_.dec("W0 every word the ring does not take reaches the write port at its slot, unwritten", seen,
+            want.size());
+}
+
+//! V0, V1 (#870): the receive verdict is taken once the last byte's word has
+//! drained and acts a mailbox clock later, from registers. Twelve frames are
+//! queued back to back, every verdict among them (committed, RX_DROP for
+//! max_frame_bytes, FILTER_MISMATCH, refused by its identity term, RATE_DROP),
+//! so each frame's first byte is offered in both cycles of the verdict before
+//! it. V0: none is lost and none counted twice. V1: the receiver takes the
+//! next frame's first byte 6 clocks after a committed frame's last byte (the
+//! verdict taken, acting, two header words, then RECV) and 4 after any other
+//! frame's, one clock more than an unregistered verdict.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_verdict_back_to_back() {
+    open(1u << kAdp);
+    std::vector<std::pair<std::vector<std::uint8_t>, bool>> frames;   // the frame; it is committed
+    std::uint32_t passing = 0;
+    auto pass = [&](std::uint64_t eid) {
+        auto f = mbx_tb::adpdu(2, eid);
+        f[60] = static_cast<std::uint8_t>(++passing);
+        frames.push_back({f, true});
+    };
+    pass(kOwnEid);
+    frames.push_back({mbx_tb::adpdu(2, 0, MBX_CH_ADP_MAX_FRAME_BYTES + 2u), false});
+    pass(0);
+    frames.push_back({mbx_tb::to(mbx_tb::adpdu(2, 0), mbx_tb::kIdentifyMac), false});
+    frames.push_back({mbx_tb::adpdu(2, kForeignEid), false});
+    while (passing < MBX_CH_ADP_RATE_BURST) {
+        pass(kOwnEid);
+    }
+    pass(kOwnEid);                                           // past the bucket: held (#917), stored like the rest
+    frames.push_back({mbx_tb::adpdu(2, kOwnEid), false});   // behind the held one: refused
+    const auto verdicts = b_.verdicts;
+    const auto offered = b_.verdict_offered;
+    b_.clear_rx_gaps();
+    for (const auto& f : frames) {
+        b_.send_frame(f.first, 0);
+    }
+    b_.drain_rx(40000);
+    ck_.dec("V0 frames back to back across each verdict: a verdict for every one", b_.verdicts - verdicts,
+            frames.size());
+    ck_.dec("V0 the next frame's first byte offered in both cycles of every verdict before it",
+            b_.verdict_offered - offered, 2u * (frames.size() - 1u));
+    ck_.dec("V0 every frame that passes is committed once, the held one at the refill", rx_pass(kAdp), passing - 1u);
+    ck_.dec("V0 the oversized one counts once in RX_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RX_DROP)), 1);
+    ck_.dec("V0 the one behind the held one counts once in RATE_DROP", rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
+    ck_.dec("V0 the one no tuple takes counts once in FILTER_MISMATCH", mismatches(), 1);
+    b_.ms(MBX_CH_ADP_RATE_REFILL_MS);
+    ck_.dec("V0 the refill commits the held one", rx_pass(kAdp), passing);
+    bool intact = true;
+    for (const auto& f : frames) {
+        if (f.second) {
+            const Record r = peek(kAdp);
+            intact = intact && same_bytes(r.bytes, f.first);
+            release(kAdp, r);
+        }
+    }
+    ck_.that("V0 the ring holds each committed frame once, byte for byte, in order, and nothing else",
+             intact && rx_head(kAdp) == rx_tail_[kAdp]);
+    std::uint64_t after_pass = 6;
+    std::uint64_t after_other = 4;
+    for (std::size_t k = 0; k + 1u < frames.size() && k < b_.rx_gaps.size(); ++k) {
+        std::uint64_t& slot = frames[k].second ? after_pass : after_other;
+        slot = (slot == (frames[k].second ? 6u : 4u)) ? b_.rx_gaps[k] : slot;
+    }
+    ck_.dec("V1 a gap for every frame but the last", b_.rx_gaps.size(), frames.size() - 1u);
+    ck_.dec("V1 the next frame's first byte is taken 6 clocks after a committed frame's last byte", after_pass, 6);
+    ck_.dec("V1 and 4 clocks after any other frame's", after_other, 4);
+}
+
+//! S0 (#870): the register read multiplexer is the AND-OR of one-hot selects,
+//! which the address map's disjointness allows. Every word of the host window
+//! is read: none sets two selects, registers set one and holes none. The
+//! count over every read of every check is graded at the end of
+//! run_read_timing.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_read_mux_onehot() {
+    const auto reads = b_.reg_reads;
+    const auto hits = b_.reg_reads_hit;
+    const auto multi = b_.reg_reads_multi;
+    for (std::uint32_t off = 0; off < MBX_WINDOW_BYTES; off += 4u) {
+        static_cast<void>(rd(off));
+    }
+    ck_.dec("S0 no word of the host window sets two selects of the read multiplexer", b_.reg_reads_multi - multi, 0);
+    ck_.that("S0 the window's registers set one select and its holes none",
+             b_.reg_reads_hit - hits > 0u && b_.reg_reads - reads > b_.reg_reads_hit - hits);
 }
 
 }  // namespace mbx_tb

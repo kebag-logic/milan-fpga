@@ -339,7 +339,9 @@ module gptp_tables_wrap #(
     .m_axis_tdata       (rt_data_w),
     .m_axis_tkeep       (rt_keep_w),
     .m_axis_tvalid      (rt_valid_w),
-    .m_axis_tready      (u_bench.u_shadow.tx_tready_i),
+    //! the plane's FIFO pops on the departure fence's ready (#714), so the
+    //! old storage form is read on that ready too
+    .m_axis_tready      (u_bench.u_shadow.txf_out_ready_w),
     .m_axis_tlast       (rt_last_w),
     .m_axis_tid         (),
     .m_axis_tdest       (),
@@ -522,11 +524,11 @@ module gptp_tables_wrap #(
         rx_tops_o[rr_top_w] <= 1'b1;
       if (32'(rr_depth_w) > rx_hiwater_o) rx_hiwater_o <= 32'(rr_depth_w);
 
-      if (rt_valid_w && u_bench.u_shadow.tx_tready_i) begin
+      if (rt_valid_w && u_bench.u_shadow.txf_out_ready_w) begin
         if (rt_last_w) tx_frames_o <= tx_frames_o + 32'd1;
         tx_counts_o[$countones(rt_keep_w)] <= 1'b1;
       end
-      if (rt_valid_w && !u_bench.u_shadow.tx_tready_i)
+      if (rt_valid_w && !u_bench.u_shadow.txf_out_ready_w)
         tx_stall_o <= tx_stall_o + 32'd1;
       if (32'(rt_depth_w) > tx_hiwater_o) tx_hiwater_o <= 32'(rt_depth_w);
 

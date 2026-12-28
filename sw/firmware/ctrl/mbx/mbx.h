@@ -40,6 +40,7 @@ enum mbx_status {
 	MBX_STATUS_EMPTY,       // nothing to take
 	MBX_STATUS_FULL,        // the transmit ring has no room for the record now
 	MBX_STATUS_BAD,         // refused: a malformed record or argument
+	MBX_STATUS_LOST,        // mbx_tx_begin: the record before it was not committed, its move failed; none started
 };
 
 // One received frame, copied out of its receive ring.
@@ -112,6 +113,11 @@ bool mbx_pub_licence(unsigned interface, uint32_t active);
 bool mbx_pub_idle_slope(unsigned interface, uint32_t bps);
 bool mbx_pub_domain(unsigned interface, bool adopted, uint8_t priority, uint16_t vid);
 bool mbx_pub_talker_decl(unsigned interface, uint32_t declared);
+// Source `source`'s entry (contract 2.4): one word of its stream_id, SRC_SID_HI
+// with high, else SRC_SID_LO, which the datapath stamps on the source's frames
+// as SRC_SID_HI:SRC_SID_LO. The DA gate's owner writes both while the source's
+// DA_GATE bit is clear (maap_mbx.c; #905). One write.
+bool mbx_pub_src_sid(unsigned interface, unsigned source, bool high, uint32_t word);
 // Sink `sink`'s entry, for a stream_id that moved: whether it is bound and
 // started, and the stream_id it settled on, 0 for none. BINDING is written
 // first, with SID_VALID clear; a nonzero stream_id is then written to SID_LO
@@ -152,6 +158,12 @@ enum mbx_status mbx_face_commit(unsigned interface);
 // answer within the bound. FULL: a request already waited, nothing was
 // written. BAD: no such interface or window.
 enum mbx_status mbx_win_read(unsigned interface, unsigned window, const uint32_t *request, uint64_t *data);
+// mbx_win_read writing only request words from .. to - 1 (to past the window's
+// last is its last): every other request register keeps what an earlier request
+// wrote, as the contract's rw registers do, so the beats of one EDIT transaction
+// write EDIT_REQ once and each beat only what moves (#923).
+enum mbx_status mbx_win_ask(unsigned interface, unsigned window, const uint32_t *request, unsigned from, unsigned to,
+			    uint64_t *data);
 
 // LICENCE.ACTIVE's bit for source `source` of interface `interface`, as the SRP
 // owner last published it: the source is streaming (Milan v1.2 5.3.7.3). False
@@ -173,15 +185,56 @@ enum mbx_status mbx_rx_take(unsigned ch, struct mbx_frame *f);
 // pass; comparison is modulo 2^16 and must not span 32768 consumed words.
 uint16_t mbx_rx_mark(unsigned ch);
 bool mbx_rx_before(unsigned ch, uint16_t mark);
+// A record not yet taken stands before mark.
+bool mbx_rx_waiting(unsigned ch, uint16_t mark);
+// The frame length channel ch's next RX record's header word states, the record left in the ring (#977: THE DRAIN's
+// charge, ctrl_loop.h). Read only while a record waits (mbx_rx_waiting). A header that is no record may state more
+// than MBX_FRAME_BYTES_MAX, which only charges more: mbx_rx_take refuses it.
+uint16_t mbx_rx_next_len(unsigned ch);
+// The byte at offset `at` of the frame of channel ch's next RX record, the record left in the ring (#977). Read only
+// while a record waits and for `at` under its length.
+uint8_t mbx_rx_next_byte(unsigned ch, unsigned at);
+
+// The shortest frame sent, in bytes: an MVRP LeaveAll with no value, the
+// Ethernet header, then ProtocolVersion, AttributeType, AttributeLength, the
+// VectorHeader, the VID and two EndMarks (IEEE 802.1Q-2018 10.8.1). The TX
+// record allows 14, but T_egress counts the records that fit ahead of an MRPDU
+// (egress_bound.py, which reads this, #1121), so a shorter one is refused.
+#define MBX_TX_LEAST_BYTES 25u
 
 // Write one frame as a TX record of channel ch and commit it (TX_HEAD).
-// FULL when the ring lacks the room now; BAD for a length outside 14 to the
-// channel's max_frame_bytes or an unknown interface. Frames leave in the
-// order they were committed, across every channel.
+// FULL when the ring lacks the room now; BAD for a length outside
+// MBX_TX_LEAST_BYTES to the channel's max_frame_bytes or an unknown interface, and for a frame the
+// record mover failed to move. An SRP frame leaves first at each record
+// boundary; the other channels' frames leave in the order they were
+// committed, across those channels.
 enum mbx_status mbx_tx_send(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len);
+// mbx_tx_send in two halves (#665: a notice to every recipient): mbx_tx_begin
+// commits the record before it and starts this one, and mbx_tx_commit, or the
+// next mbx_tx_begin, commits it. Between them the mover may be reading frame,
+// so the caller leaves it alone, and makes no other access to the channel or
+// the window: a window access waits for the move and can hold it up. A frame
+// the mover cannot take in one go, off a word, goes through the word loop.
+// A record's commit judges the move that record started and no other (the
+// mover's ERR stays set until its next start, mbx_dma.h): a record the word
+// loop wrote is committed whatever a move before it left. A record whose own
+// move failed is not committed, and the failure is reported for that record:
+// mbx_tx_commit is false, and mbx_tx_begin, which commits the record before
+// its own, is LOST and starts nothing, so its caller sends that record again
+// before this one.
+enum mbx_status mbx_tx_begin(unsigned ch, unsigned interface, const uint8_t *frame, uint16_t len);
+bool mbx_tx_commit(unsigned ch);
+// The frames refused since mbx_open for their length, channel or interface.
+// Each is an engine's defect, 0 in service; milan_status reports any other
+// count (ctrl_plat_console.h).
+uint32_t mbx_tx_refused(void);
 
 // Take the next fabric event and release it (EVT_TAIL); false when none.
 bool mbx_event_take(struct mbx_event *ev);
+
+// A posted centisecond still precedes a new timer arm. Inspect the bounded
+// event-ring prefix without consuming it; other event types do not block.
+bool mbx_tick_pending(void);
 
 // NOW_MS, the time base of every timer deadline.
 uint32_t mbx_now_ms(void);

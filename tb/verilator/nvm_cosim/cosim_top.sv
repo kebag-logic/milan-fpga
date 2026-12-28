@@ -70,6 +70,7 @@ module cosim_top
     parameter int unsigned N_CLK_DOM_P    = 1,
     parameter int unsigned N_NAME_P       = 38,
     parameter int unsigned T_HOLD_MS_P    = 50,
+    parameter int unsigned T_WSTARVE_MS_P = 50,
     parameter int unsigned CAP_ID_W_P     = 16
 ) (
     input  wire         clk_i,
@@ -465,7 +466,7 @@ module cosim_top
   end
 `endif
 
-  //! TRANSCRIBED from hdl/milan/KL_pp_shadow.sv:890-907 and :1391-1392: a
+  //! TRANSCRIBED from hdl/milan/KL_pp_shadow.sv, walk_blind_r and restore_fail_o: a
   //! walk that ran with no validated image behind the face is a failed one
   logic restore_busy_q, walk_blind_r, img_valid_w;
   always_ff @(posedge clk_i or negedge rst_n) begin
@@ -494,6 +495,7 @@ module cosim_top
       .N_NAME_P       (N_NAME_P)
 `ifdef NVM_CONTRACT_3
      ,.T_HOLD_MS_P    (T_HOLD_MS_P)
+     ,.T_WSTARVE_MS_P (T_WSTARVE_MS_P)
      ,.CAP_ID_W_P     (CAP_ID_W_P)
 `endif
   ) u_nvm (

@@ -12,10 +12,22 @@
 #include "wire.h"
 // The host's allocation-port fault injector forwards to the real static pool.
 // Only the library call site is renamed by the host arm; firmware stays intact.
-static int calloc_before_failure = -1;
+// It stands for the pool, so setting it is a change of what the pool can
+// serve: it moves the count of returned blocks as a return does
+// (ctrl_pool.h), which SRP's retained receive waits for (srp_mbx.c, #665).
+struct CallocFault {
+    int left = -1;
+    CallocFault &operator=(int n) {
+        left = n;
+        ++ctrl_pool_returned;
+        return *this;
+    }
+    operator int() const { return left; }
+};
+static CallocFault calloc_before_failure;
 extern "C" void *srp_test_calloc(size_t count, size_t size) {
-    if(calloc_before_failure==0) return nullptr;
-    if(calloc_before_failure>0) --calloc_before_failure;
+    if(calloc_before_failure.left==0) return nullptr;
+    if(calloc_before_failure.left>0) --calloc_before_failure.left;
     return shlan_calloc(count,size);
 }
 namespace {
@@ -42,13 +54,18 @@ protected:
     srp_source sources[MBX_N_IF][CTRL_SRP_SOURCES]{};
     srp_mbx_config config{};
     StrictMock<Licence> licence;
-    void SetUp() override {
+    void SetUp() override { boot(true,nullptr); }
+    // The fixture's boot: SRP attached to the loop, the loop opened and, when link_up, every link raised. `ahead`,
+    // when given, binds a test's own sinks and polls to the loop before SRP attaches, so each runs ahead of SRP's.
+    void boot(bool link_up,void (*ahead)(ctrl_loop *)) {
         calloc_before_failure=-1;
         mbx_model_reset(&model); mbx_model_bind(&model,nullptr,nullptr);
         ASSERT_TRUE(ctrl_pool_init(&pool,arena,sizeof(arena),srp_pool_classes,SRP_POOL_N_CLASSES));
         shlan_port_bind_pool(&pool);
         ctrl_loop_init(&loop);
         config.licence=Licence::call; config.ctx=&licence; config.link_rate_bps=1000000000;
+        // no MAAP DA gate here: every source's SRP parameters valid from init (#895)
+        config.sources_valid=true;
         for (unsigned i=0;i<MBX_N_IF;++i) {
             config.mac[i]=0x020304050600ull+i;
             config.sources[i]=sources[i];
@@ -63,20 +80,23 @@ protected:
             }
         }
         ASSERT_TRUE(srp_mbx_init(&adapter,&config));
+        if (ahead!=nullptr) ahead(&loop);
         ASSERT_TRUE(srp_mbx_attach(&adapter,&loop));
         ASSERT_TRUE(ctrl_loop_open(&loop,0x020304fffe050600ull,config.mac));
-        for (unsigned i=0;i<MBX_N_IF;++i) mbx_model_set_link(&model,i,true);
+        for (unsigned i=0;i<MBX_N_IF && link_up;++i) mbx_model_set_link(&model,i,true);
     }
     void TearDown() override {
+        EXPECT_EQ(mbx_tx_refused(),0u) << "no frame of SRP's is one the mailbox driver refuses";
         srp_mbx_destroy(&adapter);
         EXPECT_EQ(ctrl_pool_in_use(&pool),0u);
         EXPECT_EQ(pool.bad_frees,0u);
         shlan_port_bind_pool(nullptr);
     }
     std::vector<Declaration> declarations;
-    void capture() {
+    // The SRP frames sent from frame `from` on (the model keeps the last MBX_MODEL_TX_CAPTURE).
+    void capture(uint32_t from=0) {
         declarations.clear();
-        for (unsigned k=0;k<model.tx_sent;++k) {
+        for (unsigned k=from;k<model.tx_sent;++k) {
             const auto *f=mbx_model_tx_frame(&model,k);
             ASSERT_NE(f,nullptr);
             ASSERT_EQ(f->channel,MBX_CH_SRP);

@@ -22,6 +22,9 @@ from pathlib import Path
 CLK_HZ = 1_000_000
 #: the capture hold bound the suite builds with, in those milliseconds
 T_HOLD_MS = 50
+#: the backend's starved-write bound the suite builds with, in those
+#: milliseconds (the shipped default)
+T_WSTARVE_MS = 50
 #: the contract tag a build carrying the contract publishes at [31:24]
 TAG_C3 = 0xC3
 

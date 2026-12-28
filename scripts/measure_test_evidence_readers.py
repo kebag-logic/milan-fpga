@@ -22,6 +22,33 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; plants name capture, replay and pending defects in isolated copies "
         "and requires named value assertions to fail in completed runs; name values and record "
         "ordinals come from an independent fixed inventory, never from RTL text",
+    "tb/verilator/csr_page/plants.py":
+        "mutation campaign (#645); it plants one defect in a copy of milan_csr.sv or of a module cut from it and "
+        "requires the sweep of the compiled copy to contradict the generated page on the named register, after "
+        "clean copies; the page, which comes from the text, is what is tested, and the compiled block is the judge",
+    "tb/verilator/adp_tx/mutants.py":
+        "mutation campaign (#1106); it plants round robin and four other grant defects into copies of "
+        "adp_tx_arbiter.sv and requires the named strict-priority checks to fail after a clean control; "
+        "expected winners and bounds come from each case's scenario, never from the text",
+    "tb/verilator/adp_tx/sim_fifo.cpp":
+        "agreement check (#1135); F7 reads MBX_FRAME_BYTES_MAX_C from KL_mbx_pkg.sv and FRAME_OCTETS_MAX_P "
+        "from KL_ctl_tx_fifo.sv and requires the FIFO's limit to hold the mailbox's largest frame; every "
+        "beat, refusal and overflow it grades comes from the frames the harness offers, never from the text",
+    "tb/verilator/adp_tx/sim_torn.cpp":
+        "agreement check (#1137); S reads gptp_ctl_mux's DRAIN_ABORT_P from milan_datapath.sv, or "
+        "the copy mutants.py names, and requires it to be the bench wrapper's own; what that setting must do "
+        "is graded on the elaborated merges by E2, whose expected frames come from the bench's offers",
+    "tb/verilator/adp_tx/sim_trunk.cpp":
+        "agreement check (#1135); S reads the three TO_LOG2_P windows and CTL_IFG_GAP_CYCLES_P from "
+        "milan_datapath.sv and requires the trunk wrapper to be built with them; the bounds and the longest "
+        "stretches it grades them against are computed from the line rates and the MAC's buffers, never "
+        "from the text; M (#1121) reads the mailbox floor, the SRP ring's size and both T_egress "
+        "figures from the firmware's headers and holds the waits it measures to them",
+    "tb/verilator/ctrl_service_budget/egress_bound.py":
+        "structural/derived-bound check (#1121); it reads the terms of the gPTP and control bounds that "
+        "sim_trunk.cpp grades, the frame FIFO's depth, the packers' frame limit, the mailbox rings, each engine's "
+        "least record and the join grader's count from the tree, derives both T_egress figures from them and requires "
+        "ctrl_loop.h to state them; the waits themselves are measured on the RTL by sim_trunk.cpp's run M",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
@@ -68,6 +95,10 @@ DUT_READER_DISPOSITIONS = {
         "boundary step double counting, retained guard streak, streak increment "
         "on slew discard and slew discard counted as a guard trip; "
         "no expectations read from RTL",
+    "tb/verilator/mbx/dma_mutants.py":
+        "mutation campaign; it plants one of the record mover's named defects (#665) into a copy of "
+        "KL_mbx_dma and requires its named check of dma_main.cpp to fail; the bench's expectations "
+        "are a driver's word loop written from the mailbox contract, never read from RTL",
     "tb/verilator/aaf_clock_meter/mutants.py":
         "mutation campaign; it plants one of the #629 design's named AAF clock meter "
         "and meter-in-front-of-servo defects into a copy of the meter or the servo and "
@@ -84,6 +115,35 @@ DUT_READER_DISPOSITIONS = {
         "format word not loaded) into a copy and requires its named [UF] check of the N=4 harness to "
         "fail; expected values come from the Milan v1.2 Table 6.2 formats the harness drives, never "
         "from the text",
+    "tb/verilator/avtp_rxmon/ctxfmt_mutants.py":
+        "mutation campaign; it plants one of four #946 context-format defects (the bind walk taking "
+        "fmt0_i's words, a stream above 0 judged against fmt0_i's count, the window's write landing in "
+        "another context, an unlock walk writing over the format) into a copy and requires its named "
+        "[CF] check of the N=8 harness to fail; expected values come from the formats the harness "
+        "writes and drives, never from the text",
+    "tb/verilator/avtp_rxmon/fanout_mutants.py":
+        "mutation campaign; it plants one of twenty-three #948 fan-out defects across the parser, the context "
+        "engine and the depacketizer (each PDU to one matching entry, a bundle served to one context, "
+        "a done mask without its last accept, accepts carried into the next bundle, no second pass, a "
+        "second pass under the first input or from the wrong word, a frame none accepted read out, a "
+        "frame read before its verdicts, a frame's fate written to the previous entry, a two-entry verdict "
+        "queue, a "
+        "dropped frame counted for no input, no frame-size compare, six samples assumed, every input "
+        "sized by input 0's format, a 24-bit or a 16-bit sample sized as four octets, a hold-only "
+        "tail's last word popped early, a frame short of its payload read out, a pulse taken only while its "
+        "frame is on the tap, the store taking the tap as it comes, the pending DEPKT tallies three bits and "
+        "drained only when idle, a half-full tally waiting for an idle walker) into a copy and requires its "
+        "named [FO] check of the N=8 harness to fail; expected values come from the payloads and "
+        "formats the harness drives, never from the text",
+    "tb/verilator/avtp_rxmon/depkt_mutants.py":
+        "mutation campaign; it plants one of eleven #948 depacketizer frame-boundary defects (a hold-only "
+        "tail's last word popped with the beat before it, the tagged hold sized as untagged, a frame "
+        "short of its payload read out in part, or dropped but counted for no input or not in drops_o, "
+        "its length read at the untagged offset, a short last beat taken for a full one, the store taking the "
+        "tap as it comes, a pulse taken only while its frame is on the tap, a same-cycle pulse missed, a "
+        "two-cycle lag) into a copy and "
+        "requires its named [DT] check of the four-input harness to fail; expected values come from the "
+        "frames and verdicts the harness drives, never from the text",
     "tb/verilator/chmap_capture/lockstep_mutants.py":
         "mutation campaign; it plants one of three source-table and skid defects into a copy and "
         "requires its named lockstep check to fail; expected samples come from the harness's own "
@@ -167,6 +227,13 @@ DUT_READER_DISPOSITIONS = {
         "Expected totals come from the MAC packet census and injected traffic; notification "
         "expectations come from the ruled spacing/gap contract; phase checks exhaust one second, "
         "never deriving expected packet totals or deadlines from RTL text",
+    "tb/verilator/milan_dp/bootsa_mutants.py":
+        "mutation campaign; it plants one of twelve #839 station-MAC defects (no hold, no stamp, "
+        "neither, either half alone completing the pair, the stamp on the destination octets, the "
+        "stamp's beat position kept across a frame's end or wrapping past the source address, the "
+        "hold gone from MAAP, the AAF talkers and the CRF talker together or from each alone) into "
+        "a copy of the datapath and requires every named check of its case to fail; no expected "
+        "value is read from RTL. It is the explicit bootsa-mutants target, outside the default sweep",
     "tb/verilator/milan_dp/crflic_mutants.py":
         "mutation campaign; it plants one of three streaming-licence defects into a copy and requires a "
         "named failure. It is the explicit crflic-mutants target, outside the default sweep",
@@ -174,6 +241,11 @@ DUT_READER_DISPOSITIONS = {
         "mutation campaign; it plants one of eight #508 GET_STREAM_INFO seam defects into a copy of "
         "the datapath or of the processor tree and requires a named failure. It is the explicit "
         "gsi-mutants target, outside the default sweep",
+    "tb/verilator/milan_dp/trunk_rank_mutants.py":
+        "mutation campaign (#1106); it flips one TX trunk merge's HI_SRC_P or swaps its two input "
+        "bundles in a copy of milan_datapath.sv, rebuilds the gptp leg on it and requires that "
+        "merge's named rank or connection check to fail after a clean control; the expected ranks "
+        "and producers come from the harness's own table, never from the text",
     "tb/verilator/milan_dp/unb_mutants.py":
         "mutation campaign; it plants one of five #653 unbind defects (the response held behind "
         "the push, a CRF unbind that misses, doubles or mislabels its unlock, or arms no push) "
@@ -204,6 +276,17 @@ DUT_READER_DISPOSITIONS = {
         "block, selected per run by a plusarg, and requires each short leg to fail its "
         "named check while the schemata at id 0 and the clean legs pass; no expected "
         "value is read from RTL",
+    "tb/verilator/tdm_render/master_mutants.py":
+        "mutation campaign (#584); it plants one KL_tdm_render_master lane-width defect from "
+        "its own table into a copy, elaborates the copy through the suite's own recipe "
+        "(RM_SRC) and requires the named leg to fail on its words; an unplanted control "
+        "runs first and the tracked source is never edited.",
+    "tb/verilator/milan_dp_render/ship8_mutants.py":
+        "mutation campaign (#584); it plants one projection, adapter or bus-binding defect from its own "
+        "table into a copy of the generated 8x8 shape header or milan_datapath.sv, elaborates the copy through "
+        "the suite's own recipe (SHIP8_SHAPE, DP_SRC) and requires sim_ship8_render to fail on its words, or "
+        "the elaboration to refuse it by its guard's; the unplanted leg runs first and no expected value is "
+        "read from RTL",
     "tb/verilator/milan_dp_render/tdm8_render_mutants.py":
         "mutation campaign; it plants one render-lane defect from its own table into "
         "a copy or runs a leg-side defect arm, and requires the named check to fail. "
@@ -237,17 +320,60 @@ DUT_READER_DISPOSITIONS = {
     "tb/verilator/tkdiag/mcr_mutants.py":
         "mutation campaign; it plants one of four restart-engine defects against the #387 "
         "pending-restart merge and its wire boundary into a copy and requires a named failure",
+    "tb/verilator/mmcm_servo_autorepair/division_plants.py":
+        "mutation campaign; it plants one of thirty-four defects in the divider words, their masks, the gain, the "
+        "relock or the elaboration checks (#1192) or in the way out of a repair (#1198, #1227) into a copy of "
+        "KL_mmcm_drp_servo.sv and requires the named check to fail; the expected registers, gains and "
+        "limits are written down in the harnesses, not read from RTL",
+    "tb/verilator/mmcm_servo/ps_seam_plants.py":
+        "mutation campaign; it plants one of twenty-eight phase-runner or servo-arm defects from its own "
+        "table into a copy of KL_mmcm_drp_servo.sv, runs the seam bench on it and requires exactly the "
+        "checks the plant lists to fail; the unplanted copy runs first and no expected value is read "
+        "from RTL. "
+        "It is the explicit ps-seam-plants target, outside the default sweep",
     "tb/verilator/csr/lock_mutants.py":
         "mutation campaign; it plants one of seven CSR read-path defects (decode, torn and stale "
         "snapshot, reset value, stage-1 claim) into a copy and requires the named lockstep check "
         "to fail; expected values come from the frozen e8454e27 block and the harness, never "
         "from the text it mutates",
+    "tb/verilator/milan_dp/speedswitch_plants.py":
+        "mutation campaign (#1032); it plants one of seven speed-switch defects (the datapath's shape "
+        "rule and pair select, the shadow's ingress select and shape input) in place in a clean checkout, "
+        "rebuilds the 1x1 linkreset model and requires the check it names to fail, then restores and "
+        "verifies the source; expected values come from the builder's export statement, never from the "
+        "text it mutates",
+    "tb/verilator/milan_dp/gatereinit_plants.py":
+        "mutation campaign (#1137); it plants one of nine defects of the lower-frame gate's datapath "
+        "wiring (its recovery, crossing, whole-reset and reset-level inputs, lane 6's two bits, class A held "
+        "while it is stuck, either control merge's watchdog running through the link-guard reset) in place "
+        "in a clean checkout, rebuilds the gatereinit model and requires the "
+        "check it names to fail, then restores and verifies the source; expected values come from the "
+        "run's own frames and the reset's phases, never from the text it mutates",
     "tb/verilator/milan_dp/split_mutants.py":
         "mutation campaign; it plants one defect of the split placement's control path from its own "
         "table into an isolated copy and requires the check the arm names to fail in a completed run; "
         "no expected value is read from the text",
+    "tb/verilator/milan_dp/query_seam_plants.py":
+        "mutation campaign; it plants one of twenty-six answer-window, counter-event or map-edit defects "
+        "from its own table into an isolated copy of the datapath and requires every check the arm "
+        "names to fail and the window digest to move in a completed run; expected answers come from "
+        "the run's own settled beats, never from the text",
     "tb/verilator/milan_dp/split_cdc_check.py":
         "structural CDC check; it elaborates KL_mbx_cdc and its window, judges each sink's clock "
         "domain from the netlist, and plants raw crossings into isolated copies, each refused by its "
         "own words; no expected value is read from the text",
+    "tb/verilator/input_loopback/mutants.py":
+        "mutation campaign (#979); it plants one of seven mapped-copy and capture defects into copies of "
+        "KL_render_queue.sv or KL_chan_map_capture.sv and requires the unchanged sample scoreboard to "
+        "fail after a clean control; no expected value is read from the text",
+    "tb/verilator/input_loopback_dp/mutants.py":
+        "mutation campaign (#979); it plants one connection, retention or held-output defect into a copy "
+        "of milan_datapath.sv or KL_render_queue.sv and requires that plant's named runtime checks to "
+        "fail after both clean controls; expected values come from command intent and injected "
+        "samples, never from the text",
+    "tb/verilator/milan_dp/srptx_mutants.py":
+        "mutation campaign (#867); it plants one defect of the split build's SRP transmit path from its "
+        "own table into an isolated copy of lwSRP, the SRP adapter or the datapath, and requires "
+        "srptx_grade.py to report the arm's words in a completed run after a clean control; no "
+        "expected value is read from the text",
 }

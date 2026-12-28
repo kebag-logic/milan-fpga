@@ -90,7 +90,7 @@ Build reuse checks compiled inputs, generated files, ELF, BIOS and executable.
 Each run emits its raw UART/event log and JSON receipt.
 The receipt includes raw text, its digest and input hashes.
 No manual receipt-assembly step is needed.
-Raw per-run receipts belong in the public evidence packet.
+Raw per-run receipts stay outside the repository.
 The repository retains summary tables and portable oracle fixtures only.
 `--regrade` checks the bound log and build before regenerating analysis.
 Use identical scenario arguments with `--regrade`.
@@ -104,8 +104,9 @@ The BIOS dispatch hook covers their boundaries, including queued input.
 
 PHY publication reserves a 125 ms trigger phase plus the duty stretch,
 UART allowance and a conservative poll charge within 250 ms.
-The charge adds nine maximum measured transactions to the measured complete poll.
+The charge adds sixteen maximum measured transactions to the measured complete poll.
 Nine reads cover discovery and the longest negotiation fallback.
+The discovery poll adds the PHY init's four reads and three writes (#840).
 This deliberately counts observed transaction time twice.
 Startup AEM and restore report isolated service-plus-poll costs without a trigger phase.
 Those costs exclude intervening startup work.

@@ -1,0 +1,10 @@
+diff --git a/tb/bench.sv b/tb/bench.sv
+index de93f57..3b3272b 100644
+--- a/tb/bench.sv
++++ b/tb/bench.sv
+@@ -1,4 +1,4 @@
+ `include "deps.svh"
+ `ifdef PICK
+-module bench; initial $display("a"); endmodule
++module bench; initial $display("b"); endmodule
+ `endif

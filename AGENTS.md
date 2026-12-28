@@ -157,34 +157,47 @@ Acceptance criteria: <met/not met with evidence>
 Open risks/questions: none | <details>
 ```
 
-Open the PR against `dev` as a draft while implementation is changing. The
-`rtl-fast` workflow runs on every update. Before marking the PR ready, run and
+Open the PR against `dev` (or `dev-soft-core` for soft-core work) as a draft
+while implementation is changing. The `rtl-fast` workflow runs on every update.
+Before marking the PR ready, run and
 record the complete local gates required by [CONTRIBUTING.md](CONTRIBUTING.md).
 Marking it ready starts the hosted exhaustive Verilator and Yosys gates on the
 exact PR head. A later commit invalidates that evidence and starts them again;
-convert the PR back to draft before resuming exploratory work. The detailed
+convert the PR back to draft before resuming exploratory work. Right after
+marking the PR ready, and before review starts, take the signed local CI run
+at that ready head and post its record, as below. The detailed
 scheduling and cancellation contract is in the
 [CI workflow policy](docs/testing/CI_WORKFLOWS.md).
 
-After each pushed PR head, start the repository-owned local replica before
-inspecting or polling the hosted run. An agent must use `act` instead of waiting
-for GitHub Actions to finish. From the candidate worktree, invoke the runner
-from a separate, clean worktree at the live remote `dev` tip (the validation
-base; GitHub's recorded PR base oid is frozen at open and is not it):
+Local CI is mandatory. No PR is reviewed or merged without a successful signed
+local CI run at its current head, and a new push needs a new signed run. After
+each pushed PR head, start the repository-owned local replica; nobody waits for
+GitHub Actions. From the candidate worktree, invoke the runner from a separate,
+clean worktree at the live remote tip of the PR's base branch, `dev` or
+`dev-soft-core` (the validation base; GitHub's recorded PR base oid is frozen at
+open and is not it):
 
 ```sh
-python3 -I /absolute/path/to/trusted-dev/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
+python3 -I /absolute/path/to/trusted-base/scripts/act_ci.py --pr <number> --cpu-ranges "$BOOKED_CPU_RANGES"
 ```
 
 Never execute the candidate's copy as the **host-side orchestrator**. The
 candidate copy may run its offline `--selftest` only inside the disposable CI
-job boundary; that does not grant it host or Docker authority. Select applicable
-fast workflows on a draft; the ready default runs all four. The command refuses
-a dirty or mismatched candidate, records and rechecks the exact remote head,
-and forwards no host credential. Its result is local evidence only; protected
-hosted contexts continue in parallel and remain mandatory. The trust boundary,
-bootstrap rule for a PR that introduces the runner, prerequisites, and failure
-semantics are in [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
+job boundary; that does not grant it host or Docker authority. A draft may
+select workflows for quick feedback; review and merge accept only the default
+run taken right after the PR is marked ready, which replays all four workflows
+and every job the PR's event selects. The command refuses a dirty or
+mismatched candidate, records and rechecks the exact remote head, and forwards
+no host credential. The maintainers' signing tool writes and signs a run
+record, `manifest.json`, that binds the runner's `ci-manifest.json` and its
+log. The PR records the head, the record's SHA-256, its `result`, its skipped
+jobs and the event the log shows. Reviewers check the signature, the digest,
+the head and a `success` result, and the maintainers confirm the ready event
+from the log, which the record alone cannot show, as
+[CONTRIBUTING.md](CONTRIBUTING.md) lists. A hosted run never replaces the
+signed run, and the ruleset still requires every hosted context to pass before
+GitHub enables merging. The trust boundary, bootstrap rule for a PR that
+introduces the runner, prerequisites, and failure semantics are in [Act-first local replication](docs/testing/CI_WORKFLOWS.md#act-first-local-replication).
 
 Self-test results belong in a PR comment as evidence, not as a review verdict.
 

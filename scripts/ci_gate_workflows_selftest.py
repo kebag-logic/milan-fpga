@@ -16,15 +16,20 @@ from unittest.mock import patch
 
 import ast
 from collections.abc import Callable
+from dataclasses import dataclass
 
 import ci_builder_legs
+import ci_scala_deps
 from ci_builder_legs import LEGS, REQUIRED, compare, partition, requirements, union
 from ci_gate_receipts import Collected, StepContext, record, verify
 from ci_gate_workflows import CARRIERS, ROOT, case_inventory, generate, load_template, setup, worker_id, worker_legs
 from ci_runtime_workflows import CENSUS_WORKER_BYTES, census_budget_step, cpu_budget_step
 from ci_gate_workflows import BUILDER_SPLIT, BUILDER_WORKERS, DRIVER_COMMAND, builder_command, builder_leg_step
-from ci_gate_workflows import gate_graph
+from ci_gate_workflows import LITEX_SPLIT, LITEX_WORKERS, gate_graph
 from ci_fast_tool_selftest import fast_tool_controls
+from ci_one_tool_selftest import one_tool_controls
+from ci_suite_workflows import NETLIST_SHARD
+import ci_litex_legs_selftest as litex_legs
 import ci_suite_pieces
 from ci_suite_workflows import check_inventory_dependencies, inventory_dependencies
 
@@ -68,9 +73,11 @@ def scheduling_controls() -> None:
     cases = case_inventory("docs", docs)
     leg = "End-station builder gates, leg {} of " + str(LEGS)
     assert [case["name"] for case in cases if case["leg"] == 1] == [leg.format(0)]
-    assert {case["name"] for case in cases if case["leg"] == 2} == {
-        leg.format(1), "CI event and SHA contract gate", "Local act runner contract gate"}
-    assert worker_legs("docs", docs) == [0, 1, 2]
+    assert [case["name"] for case in cases if case["leg"] == 2] == [leg.format(1)]
+    assert [case["name"] for case in cases if case["leg"] == 3] == [
+        "Compiler-absent firmware controls", "CI event and SHA contract gate", "Local act runner contract gate"]
+    assert [case["name"] for case in cases if case["leg"] == 4] == ["Saved-state writer gate"]
+    assert worker_legs("docs", docs) == [0, 1, 2, 3, 4]
     assert builder_command("docs", docs)[2:] == ["--require-rv32"]
     assert builder_command("elaborate", load_template(ROOT, "elaborate"))[2:] == [
         "--require-elaboration", "--require-rv32"]
@@ -83,7 +90,8 @@ def scheduling_controls() -> None:
     for name in ("Cache the pinned Yosys build", "Build Yosys from source on cache miss"):
         original = next(step for step in source["jobs"]["yosys-shards"]["steps"] if step.get("name") == name)
         moved = next(step for step in tool["steps"] if step.get("name") == name)
-        assert {key: value for key, value in moved.items() if key != "id" or "id" in original} == original
+        # The derivation rewrites one value, the cache key; ci_fast_tool_selftest.py holds the bound key.
+        assert {**moved, "with": original["with"]} == original if "with" in original else moved == original
         assert not any(step.get("name") == name for step in worker["steps"])
     upload = next(step for step in tool["steps"] if step.get("name") == "Upload the pinned Yosys build")
     download = next(step for step in worker["steps"] if step.get("name") == "Download the pinned Yosys build")
@@ -121,8 +129,10 @@ def suite_generator_controls() -> None:
     source = load_template(ROOT, "rtl")
     jobs = generate("rtl", source)["jobs"]
     matrix = jobs["verilator-shards"]["strategy"]["matrix"]
-    workers = len(matrix["shard"])
-    assert matrix == {"shard": list(range(workers)), "total": [workers]}, matrix
+    workers = len(matrix["shard"]) + 1
+    # The netlist worker runs outside the matrix, under its own index (ci_one_tool_selftest.py).
+    legs = [index for index in range(workers) if index != NETLIST_SHARD]
+    assert matrix == {"shard": legs, "total": [workers]}, matrix
     ownership, = (step["run"] for step in jobs["verilator-shards"]["steps"]
                   if step.get("name") == "Prove specialized suite ownership")
     assert "= milan_dp ;;" not in ownership, ownership
@@ -297,19 +307,20 @@ def census_controls() -> None:
     """Execute the emitted census budget shell: bounded by the job's memory, never above nproc,
     refusing a limit that is present but unreadable or non-numeric, each refusal for its own stated reason."""
     gib = 1024 * 1024
-    container = {"": str(8 * 2**30)}
+    small, container, large = ({"": str(n * 2**30)} for n in (4, 8, 16))
     hosted = {"": "max", "system.slice": "max", "system.slice/runner.service": "max"}
-    ancestor = {"": "max", "a": str(4 * 2**30), "a/b": "max"}
+    ancestor = {"": "max", "a": str(8 * 2**30), "a/b": "max"}
     with tempfile.TemporaryDirectory(prefix="census-budgets-") as temporary:
         root = Path(temporary)
         denies = mode_zero_denies(root)
         for described, cpus, kib, cgroup, limits, denied, want in (
-            # #742: sixteen CPUs in an eight-GiB act job container on a 61 GiB host.
-            ("act job container", 16, 61 * gib, "/", container, {}, "4"),
+            # #742: sixteen CPUs in an act job container on a 61 GiB host; the container has had eight GiB and four.
+            ("eight-GiB act job container", 16, 61 * gib, "/", container, {}, "2"),
+            ("four-GiB act job container", 6, 61 * gib, "/", small, {}, "1"),
             ("hosted runner without a cgroup limit", 4, 16 * gib, "/system.slice/runner.service", hosted, {}, "4"),
-            ("host memory below its cgroup's", 16, 4 * gib, "/", container, {}, "2"),
+            ("host memory below its cgroup's", 16, 8 * gib, "/", large, {}, "2"),
             ("a lower ancestor limit", 16, 61 * gib, "/a/b", ancestor, {}, "2"),
-            ("fewer CPUs than memory allows", 2, 61 * gib, "/", container, {}, "2"),
+            ("fewer CPUs than memory allows", 2, 61 * gib, "/", large, {}, "2"),
             ("memory for less than one worker", 16, 61 * gib, "/", {"": str(2**30)}, {}, "1"),
             ("a cgroup without a memory controller", 16, 61 * gib, "/", {}, {}, "16"),
             ("a mode-000 limit", 16, 61 * gib, "/", container, {"": "limit"},
@@ -339,17 +350,20 @@ def census_controls() -> None:
                 # the refusal is this case's own, not one an earlier step made for another reason
                 assert got is None and stderr[-1:] == [want], (described, got, stderr, want)
                 print(f"Census budget: {described}: refused: {want}")
-    assert 4 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 5 * CENSUS_WORKER_BYTES * 3
+    # two thirds of eight GiB hold two workers, two thirds of four GiB one
+    assert 2 * CENSUS_WORKER_BYTES * 3 <= 2 * 8 * 2**30 < 3 * CENSUS_WORKER_BYTES * 3
+    assert CENSUS_WORKER_BYTES * 3 <= 2 * 4 * 2**30 < 2 * CENSUS_WORKER_BYTES * 3
     owners = [(name, job_id) for name in ("docs", "elaborate", "rtl", "rtl-fast")
               for job_id, job in generate(name, load_template(ROOT, name))["jobs"].items()
               if any(step.get("name") == census_budget_step()["name"] for step in job["steps"])]
-    assert owners == [("rtl-fast", "publication-census")], owners
-    steps = generate("rtl-fast", load_template(ROOT, "rtl-fast"))["jobs"]["publication-census"]["steps"]
+    # #1008: the census legs run every elaboration; their judge elaborates nothing and sets no budget.
+    assert owners == [("rtl-fast", "publication-census-legs")], owners
+    steps = generate("rtl-fast", load_template(ROOT, "rtl-fast"))["jobs"]["publication-census-legs"]["steps"]
     names = [step.get("name") for step in steps]
-    census = next(i for i, step in enumerate(steps) if "publication_census.py" in step.get("run", ""))
+    census = next(i for i, step in enumerate(steps) if "census_legs.py run" in step.get("run", ""))
     assert names.index(census_budget_step()["name"]) < census
     assert '--jobs "$CI_CENSUS_JOBS"' in steps[census]["run"] and "CI_CAMPAIGN_JOBS" not in steps[census]["run"]
-    print("Census budget: only publication-census sets CI_CENSUS_JOBS, before its census")
+    print("Census budget: only publication-census-legs sets CI_CENSUS_JOBS, before its census")
 
 
 def builder_receipts(identity: tuple[str, str], names: list[str] | None = None,
@@ -466,7 +480,7 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     assert flags == ["--require-rv32"]
     rv32 = REQUIRED["--require-rv32"][0]
     docs = builder_receipts(identity, names, tuple(flags))
-    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": [rv32]}
+    assert union(docs, *identity, flags, names)["requirements"] == {"--require-rv32": list(REQUIRED["--require-rv32"])}
     # Without --require-elaboration a LiteX or toolchain skip is a recorded
     # NOT RUN row, as in the unsharded docs run; with it, the union refuses.
     skip = copy.deepcopy(docs)
@@ -478,8 +492,9 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
     refused("toolchain skip under the elaboration command", elaborate, "toolchain skip")
     unjudged = builder_receipts(identity, names, ())
     refused("docs RV32 gate in a leg without --require-rv32", [unjudged[0], docs[1]], rv32, flags=flags)
-    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]], "leg 1: requirement flags",
-            flags=flags)
+    # leg 1 holds the host profile's RV32 gate (#983), so the owners refuse it before the flags comparison does
+    refused("docs leg without its command's --require-rv32", [docs[0], unjudged[1]],
+            REQUIRED["--require-rv32"][1] + " ran only in a leg without the flag", flags=flags)
     extra = builder_receipts(identity, names, tuple(REQUIRED))
     refused("docs leg with a requirement its command lacks", [docs[0], extra[1]], "leg 1: requirement flags",
             flags=flags)
@@ -505,7 +520,10 @@ def docs_builder_controls(identity: tuple[str, str], names: list[str], reference
 
 
 def case_step_controls(name: str, case: dict, generated: dict, original: dict) -> None:
-    """Each gate is its worker's original step; a builder leg adds only its selection."""
+    """Each gate is its worker's original step; a builder or LiteX leg adds only its selection."""
+    if "litex" in case:
+        litex_legs.step_controls(name, case, generated, original)
+        return
     owned = [step for step in generated["jobs"][worker_id(name, case["leg"])]["steps"]
              if step.get("id") == case["id"]]
     assert len(owned) == 1
@@ -530,15 +548,107 @@ def case_step_controls(name: str, case: dict, generated: dict, original: dict) -
         key: value for key, value in original.items() if key not in ("name", "run")}
 
 
+def retention_controls(name: str, generated: dict, cases: list[dict], legs: list[int]) -> None:
+    """Exactly the workers that run a builder leg retain its receipt; likewise a LiteX leg's."""
+    owners = {case["leg"] for case in cases if "builder" in case}
+    assert owners == set(BUILDER_WORKERS[name]), (name, owners)
+    for leg in legs:
+        worker = worker_id(name, leg)
+        upload, = (step for step in generated["jobs"][worker]["steps"]
+                   if step.get("name") == "Upload executed gate outcomes")
+        attempt = "${{ github.run_attempt }}"
+        assert generated["jobs"][worker]["outputs"]["receipt_attempt"] == attempt
+        download, = (step for step in generated["jobs"][CARRIERS[name]]["steps"]
+                     if step.get("name") == "Download executed gate outcomes for " + worker)
+        selected = "${{ needs." + worker + ".outputs.receipt_attempt }}"
+        assert selected in download["with"]["name"] and attempt in upload["with"]["name"]
+        assert download["with"]["name"].replace(selected, "2") == upload["with"]["name"].replace(attempt, "2")
+        assert download["with"]["name"].replace(selected, "2") != upload["with"]["name"].replace(attempt, "1")
+        retained = "builder-leg-*.json" in upload["with"]["path"]
+        assert retained == (leg in owners), (name, leg, upload["with"]["path"])
+    litex_legs.worker_controls(name, generated, cases, legs)
+
+
+@dataclass(frozen=True)
+class Judged:
+    """One workflow as its receipts bind to it: its template, the head's identity and digest, its gates and legs."""
+
+    name: str
+    source: dict
+    identity: tuple[str, str]
+    digest: str
+    cases: list[dict]
+    legs: list[int]
+
+
+def download_controls(judged: Judged, builder: list, litex: list) -> None:
+    """A worker whose Scala download failed is an ordinary failure, and every worker downloads under one deadline.
+
+    The step names and operations are written here rather than read from SCALA_DOWNLOADS, so that a step dropped
+    from that table is caught (#1055)."""
+    name, source, identity, digest = judged.name, judged.source, judged.identity, judged.digest
+    cases, legs = judged.cases, judged.legs
+    litex_worker, builder_worker = LITEX_WORKERS[name][-1], BUILDER_WORKERS[name][0]
+    for label, failed in (("a LiteX worker whose fetch failed", litex_worker),
+                          ("a builder worker whose sbt archive download failed", builder_worker)):
+        receipts = []
+        for leg in legs:
+            outcome = "skipped" if leg == failed else "success"
+            actual = {case["id"]: {"outcome": outcome, "conclusion": outcome} for case in cases}
+            receipts.append(record(name, leg, source, identity, digest, StepContext(actual, "true")))
+        jobs = {worker_id(name, leg): {"result": "failure" if leg == failed else "success"} for leg in legs}
+        try:
+            verify(name, source, identity, digest, Collected(receipts, builder, litex), jobs)
+        except ValueError as exc:
+            print(f"{name}: {label}, every gate after it skipped: refused as a failure ({exc})")
+        else:
+            raise AssertionError(f"{name}: {label}: accepted")
+    downloads = (("Install sbt", "archive"), ("Fetch the Scala build dependencies", "fetch"))
+    damages = {"renamed": "a renamed download step", "undated": "a fetch without the shared deadline",
+               "unbounded": "an archive download outside the shared deadline (a bare curl)",
+               "reordered": "the fetch before Install sbt",
+               "short": "a worker timeout too short for the shared deadline"}
+    for damage, described in damages.items():
+        damaged = copy.deepcopy(source)
+        steps = damaged["jobs"][CARRIERS[name]]["steps"]
+        names = [step.get("name") for step in steps]
+        install, fetch = (steps[names.index(step_name)] for step_name, _ in downloads)
+        if damage == "renamed":
+            fetch["name"] += " again"
+        elif damage == "undated":
+            fetch["run"] = fetch["run"].replace("--deadline", "--logs-too")
+        elif damage == "unbounded":
+            install["run"] = install["run"].replace(
+                "python3 scripts/ci_scala_deps.py archive", "curl -fsSL --retry 3 -o \"$archive\" https://x #")
+        elif damage == "reordered":
+            steps.remove(fetch)
+            steps.insert(steps.index(install), fetch)
+        try:
+            if damage == "short":
+                with patch.object(ci_scala_deps, "BUDGET", 45 * 60):
+                    generate(name, damaged)
+            else:
+                generate(name, damaged)
+        except ValueError as exc:
+            assert "download step" in str(exc) or "deadline" in str(exc) or "order" in str(exc), exc
+            print(f"{name}: generator refused {described}: {str(exc)[:100]}")
+        else:
+            raise AssertionError(f"{name}: generator accepted {described}")
+
+
 def main() -> int:
     """Drive the production generator and verifier with independent planted losses."""
     inventory_controls()
     scheduling_controls()
     fast_tool_controls()
+    one_tool_controls()
+    from ci_fast_legs_selftest import main as fast_leg_controls
+    assert fast_leg_controls() == 0
     builder_split_controls()
     suite_generator_controls()
     cpu_controls()
     census_controls()
+    litex_legs.split_controls()
     for name, carrier in CARRIERS.items():
         source = load_template(ROOT, name)
         generated = generate(name, source)
@@ -552,7 +662,8 @@ def main() -> int:
         needs = {worker_id(name, leg): {"result": "success"} for leg in legs}
         flags = requirements(builder_command(name, source))
         builder = builder_receipts(identity, flags=tuple(flags))
-        assert len(verify(name, source, identity, digest, Collected(receipts, builder), needs)) == len(cases)
+        litex = litex_legs.litex_receipts(identity) if name in LITEX_SPLIT else None
+        assert len(verify(name, source, identity, digest, Collected(receipts, builder, litex), needs)) == len(cases)
         assert set(generated["jobs"][carrier]["needs"]) == set(needs)
         original = source["jobs"][carrier]["steps"]
         for case in cases:
@@ -563,18 +674,12 @@ def main() -> int:
             source_order = [index[step["id"]] for step in steps if step.get("id") in index]
             assert source_order == sorted(source_order)
             assert len(source_order) == sum(case["leg"] == leg for case in cases)
-        # Exactly the workers that run a builder leg retain its receipt.
-        owners = {case["leg"] for case in cases if "builder" in case}
-        assert owners == set(BUILDER_WORKERS[name]), (name, owners)
-        for leg in legs:
-            upload, = (step for step in generated["jobs"][worker_id(name, leg)]["steps"]
-                       if step.get("name") == "Upload executed gate outcomes")
-            retained = "builder-leg-*.json" in upload["with"]["path"]
-            assert retained == (leg in owners), (name, leg, upload["with"]["path"])
-        def refuse(label: str, records: list, jobs: dict, legs_builder: list | None = builder) -> None:
+        retention_controls(name, generated, cases, legs)
+        def refuse(label: str, records: list, jobs: dict, legs_builder: list | None = builder,
+                   legs_litex: list | None = litex) -> None:
             """Every damaged collection must reach the production refusal path."""
             try:
-                verify(name, source, identity, digest, Collected(records, legs_builder), jobs)
+                verify(name, source, identity, digest, Collected(records, legs_builder, legs_litex), jobs)
             except (ValueError, KeyError, TypeError):
                 print(name + ": refused " + label)
             else:
@@ -607,7 +712,10 @@ def main() -> int:
         refuse("executed builder division missing a leg receipt", receipts, needs, builder[:1])
         other = builder_receipts(identity, flags=tuple(sorted(set(REQUIRED) ^ set(flags))))
         refuse("builder legs run with the other workflow's requirement flags", receipts, needs, other)
+        if litex:
+            litex_legs.verify_controls(litex, lambda label, sims: refuse(label, receipts, needs, builder, sims))
         if name == "elaborate":
+            download_controls(Judged(name, source, identity, digest, cases, legs), builder, litex)
             mixed = copy.deepcopy(receipts)
             mixed[1]["scope"] = "false"
             for row in mixed[1]["results"]:
@@ -617,12 +725,15 @@ def main() -> int:
             receipts = [record(name, leg, source, identity, digest, StepContext(skipped, "false")) for leg in legs]
             assert len(verify(name, source, identity, digest, Collected(receipts), needs)) == len(cases)
             refuse("builder receipts from a skipped builder division", receipts, needs, builder)
+            refuse("LiteX receipts from a skipped LiteX division", receipts, needs, None, litex)
             receipts[0]["scope"] = "true"
             refuse("contradictory skip scope", receipts, needs, None)
         assert len({case["index"] for case in cases}) == sum(not setup(step) for step in original)
         assert sum("builder" in case for case in cases) == (LEGS if name in BUILDER_SPLIT else 0)
+        assert sum("litex" in case for case in cases) == (litex_legs.LEGS if name in LITEX_SPLIT else 0)
         print(f"{name}: {len(cases)} source gates retain their complete original steps")
     builder_controls()
+    litex_legs.union_controls()
     print("gate workflow and union controls: PASS")
     return 0
 

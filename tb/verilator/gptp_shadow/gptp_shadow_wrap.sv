@@ -205,8 +205,17 @@ module gptp_shadow_wrap #(
     output wire [15:0] dbg_txts_phcl_o,
     output wire  [7:0] dbg_phc_dirtcyc_o,
     output wire signed [31:0] dbg_phc_adj_o,
+    //! the takeover taps (FPGA-gPTP #107): the plane's slew level, which
+    //! the datapath feeds to the media clock, and the adjtime strobe the
+    //! counter takes, so a mastership is graded as rate 0 with no step
+    output wire        dbg_phc_slew_o,
+    output wire        dbg_phc_step_v_o,
     output wire [15:0] dbg_txts_state_o,
-    output wire [15:0] dbg_txts_torn_o
+    output wire [15:0] dbg_txts_torn_o,
+    //! the departure fence, read where it decides: its hold request and
+    //! whether it is still open (#1137)
+    output wire        dbg_fence_hold_o,
+    output wire        dbg_fence_open_o
 );
 
   localparam int unsigned FO_DEPTH_C = 512;
@@ -280,6 +289,7 @@ module gptp_shadow_wrap #(
   ) u_shadow (
       .clk_i           (clk_i),
       .rst_n           (rst_n),
+      .mii_i           (1'b0),
       .rx_tdata_i      (rx_tdata_i),
       .rx_tkeep_i      (rx_tkeep_i),
       .rx_tvalid_i     (rx_tvalid_i),
@@ -295,7 +305,7 @@ module gptp_shadow_wrap #(
       .phc_adj_o       (adj_w),
       .phc_step_we_o   (step_we_w),
       .phc_step_o      (step_w),
-      .phc_slew_active_o (), //! These timestamp tests do not consume media rate.
+      .phc_slew_active_o (dbg_phc_slew_o),
       .tx_tdata_o      (tx_tdata_o),
       .tx_tkeep_o      (tx_tkeep_o),
       .tx_tvalid_o     (tx_tvalid_o),
@@ -372,6 +382,8 @@ module gptp_shadow_wrap #(
       .act_tgl_i    (1'b0),
       .dis_i        (linkg_dis_i),
       .freeze_i     (linkg_freeze_i),
+      .mode_hold_i  (1'b0),
+      .mode_grant_o (),
       .man_reinit_i (cfg_mac_reinit_i | recov_req_w),
       .reinit_o     (linkg_reinit_w),
       .eth_rst_o    (linkg_eth_rst_w),
@@ -406,6 +418,7 @@ module gptp_shadow_wrap #(
   assign mac_rst_n_w = rst_n & ~linkg_eth_rst_w;
 
   assign dbg_phc_adj_o = adj_eff_w;
+  assign dbg_phc_step_v_o = step_we_w;
   assign pub_disc_o = pub_disc_w;
   //! entry 0 is the head; tail k is entry k + 1
   assign pub_path_head_o  = pub_path_w[0*64 +: 64];
@@ -573,7 +586,9 @@ module gptp_shadow_wrap #(
   ) u_launch (
       .eth_clk_i     (clk_i),
       .eth_rst_n     (obs_rst_n_w),
+      .mii_i         (1'b0),
       .gmii_tvalid_i (gmii_v_r),
+      .gmii_tready_i (1'b1),
       .gmii_tdata_i  (gmii_d_r),
       .dp_clk_i      (clk_i),
       .dp_rst_n      (rst_n),
@@ -737,6 +752,8 @@ module gptp_shadow_wrap #(
   assign dbg_eng_txts_type_o = u_shadow.eng_txts_type_w;
   assign dbg_eng_txts_ok_o   = u_shadow.eng_txts_ok_w;
   assign dbg_eng_txts_gen_o  = u_shadow.eng_txts_gen_w;
+  assign dbg_fence_hold_o    = u_shadow.egress_hold_w;
+  assign dbg_fence_open_o    = u_shadow.fn_S == 2'd0;  // FN_OPEN
 
   KL_ptp_clock_validity #(
       .QTICK_CYC_P   (64),

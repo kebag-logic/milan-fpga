@@ -88,7 +88,10 @@ It compares both verdicts at 1,000,001 cycle positions per row.
 This includes notification boundaries and the reviewer's sub-millisecond shifts.
 Changing measurement origin never changes the corrected verdict.
 The `fixed-grid` plant restores the superseded grader.
-It fails `PHASE` and escapes only with that check omitted.
+It must fail `PHASE`, and that check omitted, no other failure may be left but this one:
+`CADENCE` may fail in a row that has an empty second though every gap is within 1025 ms.
+There the old seconds are wrong from the first start on, and the product is right.
+Any other failure still stops the campaign (`stream_counters.py --selftest`).
 
 Round 2 also measures `frames-only` at both shapes.
 Its scratch parent clears uncertainty at both talker inputs.
@@ -135,13 +138,17 @@ The [firmware gap check](../../tb/verilator/milan_dp/stream_counter_f5.py)
 extends the existing mailbox fixture using the unchanged AECP core and adapter.
 It generates both descriptor shapes and registers two recipients.
 All served Stream Input and Output counters change every ten milliseconds.
-A two-millisecond output stall tests completion-based scheduling.
+The output pauses at 2000 ms, and the notifications due at 2002 ms wait in the ring until it resumes at 2004 ms.
+The check requires a ring that is not empty for those two milliseconds: it tests completion-based scheduling.
+At 8x8 the ring holds 11 of the notifications; the others leave in the same millisecond, after the pause.
 
 Both shapes grade consecutive gaps from the first notification onward.
 They also bound the final wait and reject insufficient observations.
 Every millisecond measurement start through one second preserves both verdicts.
-The minimum gap is 1000 ms; the maximum is 1002 ms.
-The measured stall is 2 ms, with a one-millisecond service polling allowance.
+Every gap is 1001 ms, or 1003 ms over the stall.
+That is a full second at the mailbox output, after a stamp in whole milliseconds (#1234).
+The spacing on the cable is not proven (#1252).
+The measured wait in the ring is 2 ms, with a one-millisecond service polling allowance.
 This deterministic fixture retains its stricter 1003 ms ceiling.
 That also satisfies the fixed 1025 ms contract.
 This tests the observation-port and mailbox contract, not processor instruction timing.
@@ -195,7 +202,7 @@ No submodule source changes during these runs.
 | `egress-stall` | Parent holds eligible control frames for 900 ms | `CADENCE` |
 | `rate` | Parent supplies a timer divisor halved in error | `RATE` |
 | `tx-nodirty` | Output packet event removed under `frames-only` | `OUTPUT_CADENCE` |
-| `fixed-grid` | Superseded fixed-bin grader | `PHASE` |
+| `fixed-grid` | Superseded fixed-bin grader | `PHASE`; `CADENCE` beside it only as above |
 | Firmware `fixed-grid` | Fixed-bin mailbox grader | `PHASE` |
 | Firmware `late` | Completion deadline advances by 2000 ms | `CADENCE` |
 | Firmware `rate` | Completion deadline advances by 500 ms | `RATE` |

@@ -35,8 +35,8 @@ The five-queue CSR geometry remains stable:
 | queue | reset role | shaping at reset |
 |---:|---|---|
 | q4 | class A | disabled until a valid admitted slope is supplied |
-| q3 | gPTP classification target | disabled |
-| q2 | class B | disabled until configured |
+| q3 | class B | disabled until configured |
+| q2 | gPTP classification target | disabled |
 | q1 | control | disabled |
 | q0 | best effort/default | disabled |
 
@@ -112,9 +112,12 @@ it to sit below. It therefore cannot be delayed by queue occupancy or firmware
 service. The RX event timestamp is captured off the RX tap; the TX one is not
 captured at this boundary at all - since #360 it is the frame's observed
 LAUNCH, reported back from the MAC's own transmit stream, so whatever the
-merge and the MAC queue cost the frame is outside the timestamp. The rule this section is named for - gPTP
-must never queue behind a shaped class - is what any future class-A shaping
-lane over the fabric's own sources has to preserve.
+merge and the MAC queue cost the frame is outside the timestamp.
+
+A future class A shaper over the fabric's own sources keeps gPTP below the
+shaped queues: credit-based shaping expects those at the top of the strict
+order (IEEE 802.1Q-2018 8.6.8.2), and a gPTP frame is stamped at its launch, so
+waiting costs it no accuracy.
 
 The `0x88F7` classifier rule remains a tested generic mapping but is not the
 release gPTP path.

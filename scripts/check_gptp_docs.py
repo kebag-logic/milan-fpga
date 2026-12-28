@@ -147,7 +147,11 @@ SOURCE_TOKENS = {
         "input  wire       gmii_tvalid_i,",
         "localparam logic [47:0] DA_GPTP_C  = 48'h01_80_C2_00_00_0E;",
         "if ((nidx_w == IDX_W_C'(REF_OCTET_P)) && cand_w) begin",
-        "(delta_r != TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P))};",
+        "(delta_r != delta_exp_w)};",
+        #: ...and the distance it is held to, the GMII one or, where the bus
+        #: also runs MII by the resolved speed (#1032), twice it
+        "assign delta_exp_w = (MII_SWITCH_P && mii_i) ? TXTS_DELTA_W_P'(2 * TXTS_DELTA_EXP_P)\n"
+        "                                               : TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P);",
     ),
     "hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv": (
         #: identity is position, cancellation marks, and the correction is
@@ -182,7 +186,10 @@ SOURCE_TOKENS = {
         "assign res_ok_w = resolve_w & led_live_r[led_head_r] & "
         "led_head_tag_w &\n"
         "                    ~cap_abort_r & cap_elig_r &\n"
-        "                    (cap_delta_r == TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P));",
+        "                    (cap_delta_r == delta_exp_w);",
+        #: the distance and the one subtraction of the shape in force (#1032)
+        "assign delta_exp_w = mii_w ? TXTS_DELTA_W_P'(2 * TXTS_DELTA_EXP_P) : TXTS_DELTA_W_P'(TXTS_DELTA_EXP_P);",
+        "assign res_ns_w = res_ok_w ? (cap_phc_r - net_ns_w) : 64'd0;",
         "assign push_res_w = resolve_w | pre_resolve_w;",
         #: the abort arm is written FIRST, on purpose
         "      if (!epi_busy_i && !epi_done_i)     epi_cover_r <= 1'b0;",

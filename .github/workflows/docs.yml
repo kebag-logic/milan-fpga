@@ -115,6 +115,8 @@ jobs:
   docs-gates-0:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -267,7 +269,7 @@ jobs:
         run: python3 docs/traceability/gen_module_matrix.py --check
         id: gate_16
       - name: Fetch the builder source dependencies
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
         id: ci_step_21
       - name: Imported gPTP documentation gate
         run: |
@@ -319,23 +321,18 @@ jobs:
           python3 scripts/ci_rv32_sdk_selftest.py
           python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
         id: ci_step_28
-      - name: Compiler-absent firmware controls
-        run: |
-          set -euo pipefail
-          python3 sw/builder/test_firmware_compiler.py --selftest
-          python3 sw/builder/test_firmware_compiler.py --absent --audit "$RUNNER_TEMP/rv32-absent.jsonl"
-        id: gate_24
       - name: NVM record-space gate
         run: |
           python3 scripts/check_nvm_record_space.py
           python3 scripts/check_nvm_record_space.py --self-test
+          python3 scripts/check_nvm_format_32x32.py
+          python3 scripts/check_nvm_format_32x32.py --self-test
+          python3 scripts/check_nvm_klj3.py
+          python3 scripts/check_nvm_klj3.py --self-test
         id: gate_26
       - name: Capture measurement census and clock gate
         run: python3 scripts/check_nvm_capture.py
         id: gate_27
-      - name: Saved-state writer gate
-        run: python3 sw/firmware/nvm_hosttest/test_nvm_firmware.py --self-test
-        id: gate_28
       - name: SoC source-list gate (Vivado would fail 40 min in without this)
         run: |
           python3 scripts/check_soc_sources.py
@@ -366,71 +363,128 @@ jobs:
           python3 scripts/measure_fail_fast.py --check
           python3 scripts/measure_fail_fast.py --selftest
         id: gate_33
+      - name: HDL size ratchet
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request)
+              if [ -z "$PR_BASE_REF" ]; then
+                echo "the pull_request event names no base branch"; exit 2
+              fi
+              git fetch --quiet origin "$PR_BASE_REF"
+              base="$(git merge-base HEAD FETCH_HEAD || true)"
+              ;;
+            push) base="$PUSH_BEFORE_SHA" ;;
+            *) echo "a $EVENT_NAME event carries no base to judge from"; exit 2 ;;
+          esac
+          if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+            echo "the $EVENT_NAME event names no base commit"; exit 2
+          fi
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --quiet --depth=1 origin "$base"
+          python3 scripts/hdl_size_ratchet.py --base "$base"
+          python3 scripts/hdl_size_ratchet.py --selftest --require-tools
+        id: gate_34
       - name: TODO ownership gate
         run: |
           python3 scripts/check_todo_ownership.py
           python3 scripts/check_todo_ownership.py --selftest
-        id: gate_34
+        id: gate_35
       - name: Test-evidence ratchet
         run: |
           python3 scripts/measure_test_evidence.py --check
           python3 scripts/measure_test_evidence.py --selftest
-        id: gate_35
+          python3 scripts/check_plant_placement.py
+          python3 scripts/check_plant_placement.py --selftest
+        id: gate_36
       - name: Mechanical hygiene ratchet
         run: |
           python3 scripts/check_hygiene.py --check
           python3 scripts/check_hygiene.py --selftest
-        id: gate_36
+        id: gate_37
       - name: SystemVerilog idiom gate
         run: |
           python3 scripts/check_sv_idiom.py
           python3 scripts/check_sv_idiom.py --selftest
-        id: gate_37
+        id: gate_38
       - name: C and C++ idiom gate
         run: |
           python3 scripts/check_cpp_idiom.py
           python3 scripts/check_cpp_idiom.py --selftest
-        id: gate_38
+        id: gate_39
       - name: Python idiom gate
         run: |
           python3 scripts/check_py_idiom.py
           python3 scripts/check_py_idiom.py --selftest
-        id: gate_39
+        id: gate_40
       - name: Shell idiom gate
         run: |
           python3 scripts/check_sh_idiom.py
           python3 scripts/check_sh_idiom.py --selftest
-        id: gate_40
+        id: gate_41
       - name: Doc cited-path gate
         run: python3 scripts/check_doc_paths.py
-        id: gate_43
+        id: gate_44
       - name: Archive integrity gate
         run: |
           python3 scripts/check_archive.py
           python3 scripts/check_archive.py --selftest
-        id: gate_44
+        id: gate_45
       - name: Per-page contents gate
         run: |
           python3 scripts/gen_toc.py --selftest
           python3 scripts/gen_toc.py --verify-anchors
           python3 scripts/gen_toc.py --check
-        id: gate_45
+        id: gate_46
+      - name: Documentation inventory freshness gate
+        run: |
+          python3 scripts/docs_inventory.py --check
+          python3 scripts/docs_inventory.py --selftest
+        id: gate_47
       - name: AEM store generator self-test
         run: python3 avdecc/gen_aem_store.py --self-test
-        id: gate_46
+        id: gate_48
       - name: Sweep/build shape gate
         run: python3 scripts/check_sweep_shape.py --self-test
-        id: gate_47
+        id: gate_49
       - name: Deploy shape gate
         run: python3 scripts/check_deploy_shape.py --self-test
-        id: gate_48
+        id: gate_50
       - name: Entity shape gate
         run: python3 scripts/check_entity_shape.py --self-test
-        id: gate_49
+        id: gate_51
+      - name: Register reference freshness gate
+        run: |
+          python3 scripts/gen_register_reference.py --check
+          python3 scripts/gen_register_reference.py --selftest
+          python3 docs/diagrams/memory_map.gen.py --check
+        id: gate_52
+      - name: Control host interface contract gate
+        run: |
+          python3 sw/chi/gen_chi.py --check --crosscheck
+          python3 sw/chi/gen_chi.py --selftest
+        id: gate_53
+      - name: Mailbox contract gate
+        run: |
+          python3 sw/mailbox/gen_mailbox.py --check --crosscheck
+          python3 sw/mailbox/gen_mailbox.py --selftest
+        id: gate_54
       - name: Fetch inventory dependencies
         run: |
           git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
-        id: ci_step_52
+        id: ci_step_55
+      - name: Transmit bound gate
+        run: |
+          python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
+        id: gate_55
+      - name: Datapath leg runner tests
+        run: |
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
+          timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+        id: gate_56
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -444,10 +498,12 @@ jobs:
           python3 scripts/ci_fail_fast_selftest.py
           python3 scripts/ci_runtime_evidence_selftest.py
           python3 scripts/ci_install_cache_selftest.py
+          python3 scripts/ci_scala_deps.py selftest
           python3 scripts/generate_ci_evidence_pins.py --check
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
-        id: gate_50
+          python3 scripts/mutant_stage.py --selftest
+        id: gate_57
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -455,15 +511,15 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_54
+        id: ci_step_59
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-0-${{ github.sha }}
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_55
+        id: ci_step_60
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -487,6 +543,8 @@ jobs:
   docs-gates-1:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -551,7 +609,7 @@ jobs:
           python3 -m pip install --quiet wavedrom==2.0.3.post3
         id: ci_step_8
       - name: Fetch the builder source dependencies
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
         id: ci_step_9
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
@@ -605,7 +663,7 @@ jobs:
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-1-${{ github.sha }}
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
@@ -634,6 +692,8 @@ jobs:
   docs-gates-2:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -698,7 +758,7 @@ jobs:
           python3 -m pip install --quiet wavedrom==2.0.3.post3
         id: ci_step_8
       - name: Fetch the builder source dependencies
-        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
         id: ci_step_9
       - name: Cache verified sv2v archive
         uses: actions/cache@v4
@@ -740,19 +800,6 @@ jobs:
           python3 -m pip install --quiet pyyaml
           python3 scripts/ci_builder_legs.py run 1 --receipt "$RUNNER_TEMP/gate-results/builder-leg-1.json" -- python3 sw/builder/test_builder.py --require-rv32
         id: gate_25_1
-      - name: CI event and SHA contract gate
-        run: |
-          python3 scripts/ci_events.py --check
-          python3 scripts/ci_events.py --selftest
-        id: gate_41
-      - name: Local act runner contract gate
-        run: |
-          python3 scripts/act_ci.py --selftest
-          install_dir="$(mktemp -d)"
-          trap 'rm -rf "$install_dir"' EXIT
-          install -m 0555 scripts/act_ci.py "$install_dir/act_ci.py"
-          python3 -I "$install_dir/act_ci.py" --selftest --worktree "$GITHUB_WORKSPACE"
-        id: gate_42
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -760,17 +807,17 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 2 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_17
+        id: ci_step_15
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: gate-docs-2-${{ github.sha }}
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/gate-results/receipt.json
             ${{ runner.temp }}/gate-results/builder-leg-*.json
           if-no-files-found: error
-        id: ci_step_18
+        id: ci_step_16
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -791,6 +838,312 @@ jobs:
           retention-days: 3
     env:
       PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
+  docs-gates-3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Cache exact Python downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
+            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
+            }}-${{ runner.os }}
+        id: ci_step_2
+      - name: Install the python gate dependencies
+        run: python3 -m pip install --quiet pyyaml
+        id: ci_step_3
+      - name: Cache the pinned Markdown renderer downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/milan-markdown-pip
+          key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
+            }}-${{ hashFiles('.github/workflows/*.yml') }}
+        id: ci_step_4
+      - name: Install the pinned Markdown renderer
+        run: |
+          python3 -m pip install --quiet --cache-dir ~/.cache/milan-markdown-pip \
+            --require-hashes -r tools/markdown/requirements.txt
+        id: ci_step_5
+      - name: Resolve exact package downloads 4
+        id: ci_packages_4
+        run: |
+          python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
+      - name: Cache exact package downloads 4
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci_packages_4
+          key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}
+        id: ci_step_7
+      - name: Install diagram gate dependencies
+        run: |
+          : # package index prepared above
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_4" install -y --no-install-recommends librsvg2-bin
+          python3 -m pip install --quiet wavedrom==2.0.3.post3
+        id: ci_step_8
+      - name: Fetch the builder source dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+        id: ci_step_9
+      - name: Cache verified sv2v archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci-sv2v-cache
+          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}-${{ runner.os }}
+        id: ci_step_10
+      - name: Install the pinned sv2v release
+        run: |
+          set -euo pipefail
+          ver=v0.0.12
+          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
+          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
+          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
+          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
+          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
+          echo "${sha256}  $archive" | sha256sum -c -
+          unzip -q -o "$archive" -d /tmp/sv2v
+          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
+            /usr/local/bin/sv2v
+          sv2v --version
+        id: ci_step_11
+      - name: Cache the pinned RV32 SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/br-milan-rv32/host
+          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
+            hashFiles('scripts/ci_rv32_sdk.py') }}
+        id: ci_step_12
+      - name: Install and verify the pinned RV32 SDK
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_rv32_sdk_selftest.py
+          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+        id: ci_step_13
+      - name: Compiler-absent firmware controls
+        run: |
+          set -euo pipefail
+          python3 sw/builder/test_firmware_compiler.py --selftest
+          python3 sw/builder/test_firmware_compiler.py --absent --audit "$RUNNER_TEMP/rv32-absent.jsonl"
+        id: gate_24
+      - name: CI event and SHA contract gate
+        run: |
+          python3 scripts/ci_events.py --check
+          python3 scripts/ci_events.py --selftest
+        id: gate_42
+      - name: Local act runner contract gate
+        run: |
+          python3 scripts/act_ci.py --selftest
+          install_dir="$(mktemp -d)"
+          trap 'rm -rf "$install_dir"' EXIT
+          install -m 0555 scripts/act_ci.py "$install_dir/act_ci.py"
+          python3 -I "$install_dir/act_ci.py" --selftest --worktree "$GITHUB_WORKSPACE"
+        id: gate_43
+      - name: Record executed gate outcomes
+        if: ${{ always() }}
+        env:
+          CI_GATE_STEPS: ${{ toJSON(steps) }}
+          CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
+        run: |
+          python3 scripts/ci_gate_receipts.py record --workflow docs --leg 3 --output "$RUNNER_TEMP/gate-results/receipt.json"
+        id: ci_step_17
+      - name: Upload executed gate outcomes
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gate-results/receipt.json
+          if-no-files-found: error
+        id: ci_step_18
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/docs.yml --job docs-gates-3 --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-docs-docs-gates-3-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+    env:
+      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
+  docs-gates-4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      receipt_attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Cache exact Python downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: python-cpython3.12.3-${{ hashFiles('ci/constraints-ci.txt', 'tools/*/requirements.txt',
+            'sw/litex/litex_pins.txt') }}-${{ hashFiles('scripts/ci_install*.py', '.github/workflows/*.yml')
+            }}-${{ runner.os }}
+        id: ci_step_2
+      - name: Install the python gate dependencies
+        run: python3 -m pip install --quiet pyyaml
+        id: ci_step_3
+      - name: Cache the pinned Markdown renderer downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/milan-markdown-pip
+          key: markdown-renderer-pip-cmarkgfm2025.10.22-html5lib1.1-${{ runner.os }}-${{ hashFiles('tools/markdown/requirements.txt')
+            }}-${{ hashFiles('.github/workflows/*.yml') }}
+        id: ci_step_4
+      - name: Install the pinned Markdown renderer
+        run: |
+          python3 -m pip install --quiet --cache-dir ~/.cache/milan-markdown-pip \
+            --require-hashes -r tools/markdown/requirements.txt
+        id: ci_step_5
+      - name: Resolve exact package downloads 4
+        id: ci_packages_4
+        run: |
+          python3 scripts/ci_install_cache.py --packages librsvg2-bin --recipe 2476183e2339f4165eca2caa73c6a12aee41e721f751ab1e5335c6e52c3125a0 --directory "$RUNNER_TEMP/ci_packages_4" --output "$GITHUB_OUTPUT"
+      - name: Cache exact package downloads 4
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci_packages_4
+          key: ${{ runner.os }}-${{ steps.ci_packages_4.outputs.key }}-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}
+        id: ci_step_7
+      - name: Install diagram gate dependencies
+        run: |
+          : # package index prepared above
+          sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/ci_packages_4" install -y --no-install-recommends librsvg2-bin
+          python3 -m pip install --quiet wavedrom==2.0.3.post3
+        id: ci_step_8
+      - name: Fetch the builder source dependencies
+        run: git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/lwSRP
+        id: ci_step_9
+      - name: Cache verified sv2v archive
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ci-sv2v-cache
+          key: sv2v-v0.0.12-ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00-${{ hashFiles('scripts/ci_install*.py',
+            '.github/workflows/*.yml') }}-${{ runner.os }}
+        id: ci_step_10
+      - name: Install the pinned sv2v release
+        run: |
+          set -euo pipefail
+          ver=v0.0.12
+          sha256=ff8c9eea5bc029b372fb4953427625cddb7cf7e58c1240623ac9f260818d5a00
+          url="https://github.com/zachjs/sv2v/releases/download/${ver}/sv2v-Linux.zip"
+          mkdir -p "$RUNNER_TEMP/ci-sv2v-cache"
+          archive="$RUNNER_TEMP/ci-sv2v-cache/sv2v.zip"
+          if [ ! -f "$archive" ]; then curl -fsSL "$url" -o "$archive"; fi
+          echo "${sha256}  $archive" | sha256sum -c -
+          unzip -q -o "$archive" -d /tmp/sv2v
+          sudo install -m755 "$(find /tmp/sv2v -name sv2v -type f | head -1)" \
+            /usr/local/bin/sv2v
+          sv2v --version
+        id: ci_step_11
+      - name: Cache the pinned RV32 SDK
+        uses: actions/cache@v4
+        with:
+          path: ~/br-milan-rv32/host
+          key: rv32-sdk-v1-${{ runner.os }}-${{ runner.arch }}-d42680e926542595c4c87629d33f5f90aac1e9a964c8955089e0514caa01b78f-${{
+            hashFiles('scripts/ci_rv32_sdk.py') }}
+        id: ci_step_12
+      - name: Install and verify the pinned RV32 SDK
+        run: |
+          set -euo pipefail
+          python3 scripts/ci_rv32_sdk_selftest.py
+          python3 scripts/ci_rv32_sdk.py --destination "$HOME/br-milan-rv32/host"
+        id: ci_step_13
+      - name: Saved-state writer gate
+        run: python3 sw/firmware/nvm_hosttest/test_nvm_firmware.py --self-test
+        id: gate_28
+      - name: Record executed gate outcomes
+        if: ${{ always() }}
+        env:
+          CI_GATE_STEPS: ${{ toJSON(steps) }}
+          CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
+        run: |
+          python3 scripts/ci_gate_receipts.py record --workflow docs --leg 4 --output "$RUNNER_TEMP/gate-results/receipt.json"
+        id: ci_step_15
+      - name: Upload executed gate outcomes
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gate-results/receipt.json
+          if-no-files-found: error
+        id: ci_step_16
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/docs.yml --job docs-gates-4 --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-docs-docs-gates-4-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+    env:
+      PIP_CONSTRAINT: ${{ github.workspace }}/ci/constraints-ci.txt
   docs-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -798,6 +1151,8 @@ jobs:
       - docs-gates-0
       - docs-gates-1
       - docs-gates-2
+      - docs-gates-3
+      - docs-gates-4
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@v4
@@ -842,26 +1197,54 @@ jobs:
         run: |
           python3 -m pip install --quiet --require-hashes --no-deps -r ci/requirements-evidence.txt
         id: ci_step_4
-      - name: Download executed gate outcomes
+      - name: Download executed gate outcomes for docs-gates-0
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: gate-docs-*-${{ github.sha }}
-          path: ${{ runner.temp }}/gate-results
+          name: gate-docs-0-${{ github.sha }}-attempt-${{ needs.docs-gates-0.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-0
         id: ci_step_5
+      - name: Download executed gate outcomes for docs-gates-1
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-1-${{ github.sha }}-attempt-${{ needs.docs-gates-1.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-1
+        id: ci_step_6
+      - name: Download executed gate outcomes for docs-gates-2
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-2-${{ github.sha }}-attempt-${{ needs.docs-gates-2.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-2
+        id: ci_step_7
+      - name: Download executed gate outcomes for docs-gates-3
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-3-${{ github.sha }}-attempt-${{ needs.docs-gates-3.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-3
+        id: ci_step_8
+      - name: Download executed gate outcomes for docs-gates-4
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: gate-docs-4-${{ github.sha }}-attempt-${{ needs.docs-gates-4.outputs.receipt_attempt }}
+          path: ${{ runner.temp }}/gate-results/docs-gates-4
+        id: ci_step_9
       - name: Require every gate exactly once
         env:
           CI_GATE_NEEDS: ${{ toJSON(needs) }}
         run: |
           python3 scripts/ci_gate_receipts.py verify --workflow docs --root "$RUNNER_TEMP/gate-results" --head "$GITHUB_SHA" --output "$RUNNER_TEMP/gate-union.json"
-        id: ci_step_6
+        id: ci_step_10
       - name: Upload verified gate union
         uses: actions/upload-artifact@v4
         with:
           name: gate-union-docs-${{ github.sha }}
           path: ${{ runner.temp }}/gate-union.json
           if-no-files-found: error
-        id: ci_step_7
+        id: ci_step_11
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
@@ -893,6 +1276,8 @@ jobs:
       - docs-gates-0
       - docs-gates-1
       - docs-gates-2
+      - docs-gates-3
+      - docs-gates-4
       - docs-check
     permissions:
       contents: read
@@ -953,72 +1338,6 @@ jobs:
           path: ${{ runner.temp }}/ci-manifest.json
           if-no-files-found: error
           retention-days: 3
-  ci-fail-fast:
-    name: Fail fast across this head
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
-      == github.repository) }}
-    permissions:
-      contents: read
-      actions: write
-    outputs:
-      observer_only_error: ${{ steps.ci_observe.outputs.observer_error == 'true' && steps.ci_record.outcome
-        == 'success' && steps.ci_upload.outcome == 'success' }}
-    steps:
-      - uses: actions/checkout@v4
-        id: ci_step_0
-        name: Run actions/checkout@v4
-      - name: Set CPU-derived job budgets
-        run: |
-          set -euo pipefail
-          cpus="$(nproc)"
-          test "$cpus" -gt 0
-          campaign=$(( cpus < 4 ? cpus : 4 ))
-          simulations=$(( cpus < 4 ? cpus : 4 ))
-          tool_build=$(( cpus < 8 ? cpus : 8 ))
-          {
-            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
-            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
-            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
-            printf 'VERILATOR_JOBS=%s\n' "$cpus"
-            printf 'SIM_JOBS=%s\n' "$simulations"
-            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
-          } >> "$GITHUB_ENV"
-        id: ci_step_1
-      - name: Observe the first failed job
-        id: ci_observe
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_JOBS: '["Collect CI manifest","docs-check","docs-check-no-git","docs-gates-0","docs-gates-1","docs-gates-2","wire-accountability"]'
-          SKIPPED_MATRICES: '{}'
-        run: |
-          python3 scripts/ci_fail_fast.py watch
-      - name: Cancel this run and sibling workflows
-        if: ${{ failure() && steps.ci_observe.outputs.observer_error != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/ci_fail_fast.py cancel
-        id: ci_step_3
-      - name: Record actual job execution
-        id: ci_record
-        if: ${{ always() }}
-        env:
-          CI_STEP_RESULTS: ${{ toJSON(steps) }}
-          CI_JOB_RESULT: ${{ job.status }}
-          CI_MATRIX: ${{ toJSON(matrix) }}
-        run: |
-          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/docs.yml --job ci-fail-fast --output "$RUNNER_TEMP/job-evidence.json"
-      - name: Upload actual job execution
-        id: ci_upload
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: job-evidence-docs-ci-fail-fast-${{ strategy.job-index }}-${{ github.sha }}
-          path: ${{ runner.temp }}/job-evidence.json
-          if-no-files-found: error
-          retention-days: 3
   ci-cancel-tail:
     name: Cancel late CI failures
     runs-on: ubuntu-24.04
@@ -1026,7 +1345,14 @@ jobs:
     if: ${{ always() && (github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name
       == github.repository)) }}
     needs:
-      - ci-fail-fast
+      - wire-accountability
+      - docs-check-no-git
+      - docs-gates-0
+      - docs-gates-1
+      - docs-gates-2
+      - docs-gates-3
+      - docs-gates-4
+      - docs-check
       - ci-manifest
     permissions:
       contents: read
@@ -1055,7 +1381,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CI_TAIL_NEEDS: ${{ toJSON(needs) }}
         run: |
-          python3 scripts/ci_fail_fast.py tail
+          python3 scripts/ci_fail_fast.py
 'on':
   push:
     branches:

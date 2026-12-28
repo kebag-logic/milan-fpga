@@ -8,7 +8,29 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
+- **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
+- **[Unreleased - gPTP pin 488cca09](#unreleased---gptp-pin-488cca09)** -- A neighbor's clock step keeps asCapable.
+- **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
+- **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
+- **[Unreleased - model IDs follow descriptor bytes](#unreleased---model-ids-follow-descriptor-bytes)** -- Rotated, then gated.
+- **[Unreleased - 15-bit command_type](#unreleased---15-bit-command_type)** -- Bit 14 is kept.
+- **[Unreleased - AX7101 100 Mb/s, deferred](#unreleased---ax7101-100-mbs-deferred)** -- Gigabit ships; MASTER-SLAVE recovers.
+- **[Unreleased - pins 3ce71b76 and a795471c](#unreleased---pins-3ce71b76-and-a795471c)** -- Negative link delay; long ENTITY_DISCOVER.
+- **[Unreleased - gPTP pin 1213ac5b](#unreleased---gptp-pin-1213ac5b)** -- A new master announces at once.
+- **[Unreleased - ADP's draw per link-up](#unreleased---adps-draw-per-link-up)** -- Each samples afresh.
+- **[Unreleased - the boot forms its link once](#unreleased---the-boot-forms-its-link-once)** -- No boot restart.
+- **[Unreleased - a link-up inside a loop pass](#unreleased---a-link-up-inside-a-loop-pass)** -- SRP resets once.
+- **[Unreleased - 8x8 input clusters](#unreleased---8x8-input-clusters)** -- Every input port owns one.
+- **[Unreleased - the Mark II split ships](#unreleased---the-mark-ii-split-ships)** -- Firmware control, major 3.
+- **[Unreleased - processor pin 801ef228](#unreleased---processor-pin-801ef228)** -- Two News, LeaveAll and available_index.
+- **[Unreleased - control-frame drop count](#unreleased---control-frame-drop-count)** -- Lost control frames are counted.
+- **[Unreleased - processor pin 044cb25f](#unreleased---processor-pin-044cb25f)** -- Each MRPDU carries a value once.
+- **[Unreleased - processor pin 92100657](#unreleased---processor-pin-92100657)** -- Pre-settle Talkers apply at the settle.
+- **[Unreleased - station MAC from reset](#unreleased---station-mac-from-reset)** -- No zero source address.
+- **[Unreleased - gPTP on the MII port](#unreleased---gptp-on-the-mii-port)** -- Counts transfers, not clocks.
 - **[Unreleased - AECP REBOOT resets the end station](#unreleased---aecp-reboot-resets-the-end-station)** -- Reloads from flash.
+- **[Unreleased - gPTP pin 1616fc8f](#unreleased---gptp-pin-1616fc8f)** -- clockAccuracy per board.
 - **[Unreleased - gPTP pin 135afd04](#unreleased---gptp-pin-135afd04)** -- A link toggle ends the cease.
 - **[Unreleased - gPTP pin f97c1803](#unreleased---gptp-pin-f97c1803)** -- Sync loss ages the grandmaster.
 - **[Unreleased - processor pin f65c8ff7](#unreleased---processor-pin-f65c8ff7)** -- Moved Stream IDs; settled-only stream fields.
@@ -50,6 +72,426 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
 
+## Unreleased - counters notices a full second apart
+
+- #1234: two counters notifications could leave 999 ms apart.
+- Milan allows one per second and descriptor.
+- The clock counts whole milliseconds.
+- The wait is now 1001 of them.
+- This holds at the mailbox output.
+- The cable is not proven (#1252).
+
+## Unreleased - counters notices after 25 days
+
+- #1186: a counters notification could stay unsent for 25 days.
+- The last one was then over 24.8 days old.
+- The next one now goes at once.
+- The pace of notification retries had the same fault.
+- Milan's one notification per second and descriptor stands.
+- Once in 49.7 days one may wait 4 s.
+- `GET_COUNTERS` always answered with the current counts.
+
+## Unreleased - gPTP pin 488cca09
+
+- gPTP `488cca09` brings PRs #125 and #127.
+- PR #127 cures gPTP #126.
+- A detected neighbor clock step counts as one lost response.
+- Before, it was taken as a clock rate.
+- One such step could clear asCapable.
+- The last good ratio and delay stay.
+- The limit is a measured rate 488 ppm from nominal.
+- A lasting wrong rate clears asCapable at the fifth exchange.
+- At equal rates that is about 0.49 ms/s.
+- A rate difference between the clocks moves that figure.
+- Smaller steps still pass unseen.
+- PR #125 only adds a make target for developers.
+
+## Unreleased - gPTP pin 20a12f58
+
+- Issue #1105 adopts gPTP `20a12f58`: PRs #119, #121, #123, #124.
+- A link delay below -150 ns now clears asCapable.
+- Before, a negative delay of any magnitude was good.
+- Milan `4.2.6.2.7` keeps -80 to 0 ns.
+- The lower bound leaves 70 ns of margin.
+- Two good exchanges in a row requalify the port.
+- A jump in t3 can spoil the next rate window.
+- That exchange is then bad too.
+- The CSR and GET_AVB_INFO still read 0.
+- `gptp_plane`, `gptp_shadow` and the `milan_dp` leg grade it.
+- `milan_dp` also checks the engine's signed delay.
+
+## Unreleased - gPTP pin da2c4146
+
+- PR #1036 adopts gPTP `da2c4146`, PR #117's fix for gPTP #116.
+- It carries gPTP PRs #112, #114 and #115, not parent-visible.
+- A 67- or 68-octet Announce held the Announce context.
+- Every later Announce was then dropped until reset.
+- So BMCA never adopted a better master.
+- That breaks 802.1AS-2011 10.3.10.2.1.
+- Each captured end of frame now releases the context.
+- The ROM, the ports and the parameters are unchanged.
+- Previously, 104 cases failed after those short Announce frames.
+- All 104 now pass.
+
+## Unreleased - model IDs follow descriptor bytes
+
+- Issue #981: a changed AEM never keeps its model ID.
+- Clause 6.2.2.8 requires a new ID.
+- `AEM_LAYOUT_REV` goes from 3 to 4.
+- Every hash-derived `entity_model_id` rotates; no other byte moves.
+- The 1x1 TDM8 becomes `0x001BC55164069A22`.
+- The 8x8 becomes `0x001BC5ECABAAE754`.
+- The Arty pin `0x001BC50AC1000006` is unchanged.
+- Builder gate 40 hashes every packed descriptor.
+- The clause's excluded fields are masked first.
+- It refuses a changed digest under an unchanged ID.
+- It refuses a retired or reserved ID.
+- `sw/builder/model_ids.json` is its ledger.
+- Seven planted defects each turn it as required.
+
+## Unreleased - 15-bit command_type
+
+- Issue #891: split AECP decodes command_type as 15 bits.
+- The u bit precedes it (9.2.1.2).
+- Before, bit 14 was dropped: `0x4000` was taken as ACQUIRE_ENTITY.
+- Its response echoed `0x0000`, another command's type.
+- Such a command is now NOT_IMPLEMENTED.
+- Its response echoes its own command_type.
+- A probe's reply must carry command_type 3 with u clear.
+- Two planted defects each fail a named check.
+- The all-fabric processor still keeps 14 bits.
+- Its fix is [Processor #222](https://github.com/Mister-M-alt/protocol-processor-control-plane-avb-milan/issues/222).
+
+## Unreleased - AX7101 100 Mb/s, deferred
+
+- Shipping and lab AX7101 images stay at gigabit GMII.
+- #1032's 100 Mb/s mode is deferred to #1058.
+- Reaching 100 Mb/s switches the MAC clock live.
+- Only `--experimental-mii-live-switch` builds that mode.
+- The builder refuses it for tracked files.
+- MASTER-SLAVE faults change the PHY port type.
+- The console reports the registers and link-down reason.
+- SRP admits at the published rate.
+- The deferred mode uses MII at 100 Mb/s.
+- There the PHY confirms changed rates.
+- Its ingress correction is 1702 ns, egress 568 ns.
+- #1037 and #1054 track physical validation.
+
+## Unreleased - pins 3ce71b76 and a795471c
+
+- Issue #1013 adopts gPTP `3ce71b76` and stack `a795471c`.
+- gPTP #109: a negative link delay is a good exchange.
+- Before, a delay below -80 ns lost asCapable.
+- The Sync path uses it signed, floored at -800 ns.
+- 800 ns is good; 801 ns still clears asCapable.
+- The CSR and GET_AVB_INFO still read 0.
+- `gptp_plane`, `gptp_shadow` and the `milan_dp` legs grade it.
+- Eleven planted defects each fail a named check.
+- tsn-c-stack #37: a longer ENTITY_DISCOVER is accepted.
+- Its first 56 octets after entity_id decide.
+- Below 56 it is refused and counted, as before.
+- The mailbox's `adp` frame limit stays 128 octets.
+- No top-level port, parameter or register changes.
+- The ROM ledger adds the row; `gptp_ucode.hex` changes.
+- Each selected image routes as the base's, figure for figure.
+- 8x8/1if: 45,810 LUTs, on ExtraTimingOpt.
+- 1x1/1if: 32,582 LUTs.
+- Both meet the build floor at every corner.
+- VERSION is unchanged; the release step owns the bump.
+
+## Unreleased - gPTP pin 1213ac5b
+
+- Issue #994 adopts gPTP `1213ac5b`, PR #108 (gPTP #106, #107).
+- It carries gPTP PRs #103 and #105, test infrastructure only.
+- Taking the grandmaster role sends the first Announce at once.
+- Before, an Announce at the timeout instant could pre-empt it.
+- The cadence counts from that Announce (802.1AS-2011 Figure 10-15).
+- A mastership runs on this oscillator.
+- That is its LocalClock (802.1AS-2020 10.1.2.1).
+- Taking the role always writes rate 0 to the PHC.
+- Before, it kept the slave's last trim.
+- Only an active slew applied the write.
+- scaledLastGmFreqChange is the negated slave estimate.
+- `gptp_shadow` grades both on the real PHC and transport.
+- Its campaign plants both donor defects; each fails by name.
+- It also grades the Announce credit through the ticket reserve.
+- #997 tracks an AECP silence after a -100 ppm takeover.
+- It reproduces at both pins.
+- No engine or top-level port, parameter or register changes.
+- The ROM ledger adds the row; `gptp_ucode.hex` changes.
+- The release routes meet the build floor at both shapes.
+- 8x8/1if: 46,246 LUTs, 375 fewer than the base `300da99b`.
+- 1x1/1if: 32,639 LUTs, 41 fewer, on ExtraTimingOpt.
+- BRAM and DSP are equal at both shapes.
+- The owner accepted the donor's +455 LUTs at 8x8/1if.
+- On this base that growth does not appear.
+- VERSION is unchanged; the release step owns the bump.
+
+## Unreleased - ADP's draw per link-up
+
+- #970: ADP's first draws were not uniform.
+- Every boot of one entity drew 640 to 890 ms.
+- Sixteen neighbouring entity IDs drew within 5 ms.
+- A LINK_UP also drew without a fresh sample.
+- The stack now samples at each leave of DOWN.
+- That is the startup draw and each qualified LINK_UP.
+- A duplicate or disabled LINK_UP takes no sample.
+- The seed sums the MAC address and the sample.
+- It mixes the entity ID and the interface in.
+- The sample is the platform's microsecond clock.
+- Milan's draw ranges and the 6.0 s stand.
+- tsn-c-stack moves to c3bff8f3 (PR #40) for it.
+
+## Unreleased - the boot forms its link once
+
+- #972: the split's boot forms its link once.
+- A PHY holding the advertisement is not restarted.
+- Holding it needs BMCR negotiating, as #840 asks.
+- A forced or isolated PHY is renegotiated, never published up.
+- The split's link word now resets to link down.
+- Boards without an MDIO pair keep link up.
+- So nothing is sent before the PHY's verified link.
+- A datapath leg checks it from reset at both shapes.
+- FR_NFR derives the declared 6.0 s discovery time.
+
+## Unreleased - a link-up inside a loop pass
+
+- #973: SRP's poll takes an UP the loop dispatched.
+- A link-up after a pass's events no longer resets twice.
+- A first UP keeps the clean startup participants.
+- A DOWN still fails closed from the LINK register.
+- Re-attach follows an up link with no LINK owed.
+- An UP elided by a DOWN authorizes no later UP.
+
+## Unreleased - 8x8 input clusters
+
+- #584: every STREAM_PORT_INPUT owns an AUDIO_CLUSTER.
+- Milan clause 5.3.3.8 requires one.
+- The 8x8's port 0 owns the first TDM render channel.
+- `TDM32 Out 0` renders on slot 0 of `tdm.dout`.
+- The render master frames the bus, storing that slot alone.
+- `BUS_SLOTS_P` is the bus; later slots carry zero.
+- Ports 1 to 7 own one `Unrouted S<p>` cluster.
+- Their mappings are stored but route nothing.
+- `render_ports: first` binds it to STREAM_PORT_INPUT 0.
+- The builder refuses a port with no cluster.
+- Its refusal is named `STREAM_PORT_CLUSTER_MINIMUM`.
+- The 8x8 model ID becomes `0x001BC5CFD464421E`.
+- The 1x1 TDM8 and Arty artifacts are unchanged.
+- Each 8x8 control image plans one more tile.
+- That tile is recorded ROM debt owed to S14.
+- No input cluster is backed by the loopback lane.
+- The 8x8 builds no loopback lane, as before.
+- `TDM32 Out 0` stands for the decision's first TDM8 channel.
+- The owner approved all three points on #584 (2026-11-23).
+- `milan_dp_render` gains `ship8`, the 8x8 at its pins.
+- It elaborates the builder's own render parameters.
+- Eight listeners feed it; slot 0 renders port 0's source.
+- Slots 1-31 stay zero.
+- Ports 1-7's mappings reach no slot.
+- One record spans each fall or reset to its rebind.
+- Only post-loss or post-reset events may render in it.
+- `ship8-mutants` plants projection, adapter and bus faults.
+- It also replays stale events, which the record refuses.
+- The 8x8's build plan now lists `Unrouted S<p>`.
+
+## Unreleased - the Mark II split ships
+
+- #665 S13 flips the AX7101 configs to the split.
+- Firmware runs ADP, ACMP, AECP, MAAP and SRP.
+- The fabric keeps framing, timestamps, filters and media.
+- A split image reads VERSION `0x0003_0060`.
+- Its ENTITY firmware_version reads 3.96.0.
+- An all-fabric image keeps `0x0002_0060` and 2.96.0.
+- `milan_csr.sv` states `VERSION_SPLIT_MAJOR` beside `VERSION`.
+- The datapath's `CTRL_SPLIT_P` selects it.
+- Only the defaults ROM's word for `0x004` changes.
+- `control.placement: all-fabric` keeps the all-fabric build.
+- `BUILD_PLACEMENT=all-fabric ./build.sh ax7101` launches it.
+- The processor stays until the full qualification.
+- NFR-SCOUT-02 sets that order.
+- `sim_split.cpp` pins the split VERSION and its major.
+- `split_mutants.py` plants a split CSR at major 2.
+- The UART grader accepts major 2 or 3.
+- The bench gate is on #665.
+
+## Unreleased - processor pin 801ef228
+
+- Issue #883 adopts processor `801ef228` (PRs #218 and #219).
+- The FPGA-gPTP pin stays `1616fc8f`.
+- FPGA-gPTP PR #103 rides with the next adoption.
+- A declaration now sends New twice, then its Join.
+- 802.1Q-2018 Table 10-3 says so.
+- JoinIn needs the Registrar IN (10.7.6.3).
+- Before, the Domain and VID 2 sent one New.
+- VID 2 also sent JoinIn with nothing registered (#860).
+- MVRP now sends LeaveAll with nothing declared (10.7.9).
+- Before, it fell silent with nothing declared (#857).
+- READ_DESCRIPTOR(ENTITY) reports the last advertised available_index.
+- IEEE 1722.1-2021 Table 7-2 requires it.
+- Before, it read the AEM image's constant 0 (#858).
+- No top-level port, parameter or register changes.
+- The `milan_dp` crflic and notify legs grade all three.
+- At the old pins those checks fail.
+- Planted processor arms fail them in two campaigns.
+- The #851 control now plants both of its layers.
+- The best directive, ExtraPostPlacementOpt, is at +0.334 ns.
+- Every corner meets the floor.
+- Placement leaves 1 of 15,850 slices free.
+- Against #854's route it moves -73 LUTs, +121 FFs.
+- The resource gate passes all three endpoints.
+- All three records are re-recorded.
+- The [area budget](docs/design/AREA_BUDGET.md) gives the figures.
+- The [pin page](docs/reference/SUBMODULES.md) gives the adopted changes.
+
+## Unreleased - control-frame drop count
+
+- Issue #854 makes the all-fabric tap count what it loses.
+- `PP_DIAG[15:8]` counts control frames the tap's FIFO drops.
+- The FIFO drops a frame it has no room for.
+- It drops one longer than its 4,096 bytes too.
+- It holds `tready` high while it drops them.
+- The count read `tready`, so it never moved.
+- It now reads the FIFO's own overflow indication.
+- Each control frame lost counts once.
+- A refused frame or a runt is not counted.
+- The count saturates at 255.
+- `pp_shadow` section `[DR]` grades it.
+- `drops-mutant` plants eight defects, each caught.
+- No port, parameter or register changes.
+- The image now holds the count.
+- Its best directive, ExtraPostPlacementOpt, is at +0.166 ns.
+- Every corner meets the floor.
+- Placement leaves 30 of 15,850 slices free.
+- Against #851's route it grows 106 LUTs and 13 FFs.
+- At ExtraPostPlacementOpt alone it grows 151 LUTs.
+- There WNS rises by 0.054 ns.
+- The resource gate passes all three endpoints.
+- All three records are re-recorded.
+- `check` exits 0 against them.
+- The [area budget](docs/design/AREA_BUDGET.md) gives the figures.
+
+## Unreleased - processor pin 044cb25f
+
+- Issue #851 adopts processor `044cb25f` (PR #215, issue #214).
+- It lands with #843's FPGA-gPTP `1616fc8f`.
+- Each MRPDU now carries each attribute value once.
+- That covers MSRP Domain, Talker and Listener values.
+- It covers MVRP VIDs too.
+- 802.1Q-2022 10.7.7 keeps one Applicant per value.
+- A value in two VectorAttributes is two events.
+- Clause 10.7.5.13 c) says so.
+- So does 10.8.2.10.1.
+- Before, a second hand-over in one window repeated it.
+- The Domain repeated after a received LeaveAll and `periodic!`.
+- MVRP repeated VID 2 after boot.
+- A second message now rewrites the value's pending entry.
+- A pending New stays New under a join.
+- A later New or Lv replaces what is pending.
+- The encoder searches its table before taking a push.
+- Each pending entry costs one clock.
+- No top-level port, parameter or register changes.
+- Both processor ROM digests match the `92100657` rows.
+- The `milan_dp` crflic leg checks every MRPDU on the wire.
+- A planted encoder that never merges fails it.
+- The image is the first with all four lab fixes.
+- Its best directive, AltSpreadLogic_high, is at +0.210 ns.
+- Every corner meets the floor.
+- Placement leaves 21 of 15,850 slices free.
+- Against #843's route it grows 207 LUTs and 83 FFs.
+- On dev `1eb5289d` it grew 77 LUTs.
+- The resource gate passes all three endpoints.
+- All three records are re-recorded at the merge.
+- `check` exits 0 against them.
+- The [area budget](docs/design/AREA_BUDGET.md) gives the figures.
+- The [pin page](docs/reference/SUBMODULES.md) gives the merge rules.
+
+## Unreleased - processor pin 92100657
+
+- Issue #845 adopts processor `92100657` (PR #213, issue #212).
+- FPGA-gPTP stays at `135afd04`.
+- A Stream Input may settle on an already registered Talker.
+- That Talker attribute now applies at the settle.
+- It may be a Talker Advertise or Talker Failed.
+- Milan v1.2 5.3.8.5 asks this.
+- So does 5.5.3.5.18 step 4.
+- The input declares within one T-MRP-JOIN of the settle.
+- Its SRP state, GET_RX_STATE and GET_STREAM_INFO follow at once.
+- Before, it waited for the talker's next declaration.
+- The port keeps one Talker registrar per Stream Input.
+- Shipping N is 2: the AAF and CRF inputs.
+- A value arriving while both are taken is not held.
+- Its input still waits for the talker's next declaration.
+- At the latest, the talker re-joins after the next LeaveAll.
+- A port receives every Talker declaration of its VLAN.
+- With more than two Talker values, most power-on settles wait.
+- A re-bind to the same stream keeps its registration.
+- A link down or up ends every Talker registration.
+- A settled input's registration ends too.
+- It reports a timed-out registration and withdraws its declaration.
+- That input leaves the settled state.
+- Milan v1.2 5.5.3.5.48 asks this.
+- Its three stream-valid flags clear.
+- `probing_status` becomes active when its talker is discovered, passive otherwise.
+- The talker's next declaration alone does not return it.
+- It must probe and settle again.
+- A value registered meanwhile applies at that settle.
+- 802.1Q-2022 Table 10-4: Flush! and Begin! give MT.
+- LINK_DOWN is Flush!; LINK_UP is Begin!.
+- Both processor ROM digests match the `a9e84b66` rows.
+- No top-level port, parameter or register changes.
+- The shipping route grows 503 LUTs and 478 FFs.
+- Placement leaves 70 of 15,850 slices free.
+- WNS is +0.198 ns; every corner meets the floor.
+- The resource gate refused this growth on all three endpoints.
+- It selects ExtraTimingOpt at +0.373 ns.
+- That route leaves 15 of 15,850 slices free.
+- The [maintainer decision of 2026-11-06](https://github.com/kebag-logic/milan-fpga/issues/845#issuecomment-6689114981) accepts the growth.
+- The gate's records are re-recorded; `check` exits 0.
+- The [area budget](docs/design/AREA_BUDGET.md) gives the figures.
+
+## Unreleased - station MAC from reset
+
+- Issue #839: the first MSRP PDU had an all-zero source.
+- The SRP engine runs from reset.
+- Firmware writes the station MAC in `configure_fabric()`.
+- That write came after the first PDU was built.
+- The datapath records each half's first CSR write.
+- Until both are written, four transmitters cannot start.
+- They are the processor lane, MAAP, AAF and CRF.
+- Control-lane frames take octets 6 to 11 from the CSR.
+- So a PDU built before the write still leaves correct.
+- The gPTP plane is not held.
+- Its program ROM carries the same station MAC.
+- `milan_csr` and the register map's fields are unchanged.
+- VERSION stays `0x0002_0060`.
+- The `bootsa` leg boots through `milan_init()`'s own order.
+- It grades every frame's source past ENTITY_AVAILABLE.
+- Two more boots write one half, then the other.
+- Two more enable MAAP, AAF and CRF from reset.
+- Each source that offers a frame then must be held.
+- The stamp must leave octets outside 6 to 11 unchanged.
+- `bootsa-mutants` plants the shipped defect and eleven more.
+
+## Unreleased - gPTP on the MII port
+
+- Issue #829: the gPTP plane timed no MII frame.
+- That port runs at 100 Mb/s.
+- `phy.sink` holds each MII octet for two clocks.
+- The launch observer read one octet per clock.
+- Its delimiter check failed on the held preamble.
+- So no frame was attributed.
+- No launch record came, and the engine waited for one.
+- Its event queue filled.
+- The observer now counts an octet where `valid` and `ready` coincide.
+- On GMII `ready` is a flop.
+- It is 1 from the first clock after reset.
+- The observer's own reset covers that reset.
+- So no octet is held on GMII.
+- The MII correction is 3770 ns.
+- The GMII correction is 426 ns.
+- `make -C tb/verilator/gptp_txts run-mii` runs the closed loop on this shape.
+
 ## Unreleased - AECP REBOOT resets the end station
 
 - Issue #787 adopts processor `a9e84b66` for its #203.
@@ -77,6 +519,32 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Each soft reset grades its exchange and the gPTP relock.
 - The UART smoke grades a reboot with `--after-reboot`.
 - The behave SERVED table lists REBOOT.
+
+## Unreleased - gPTP pin 1616fc8f
+
+- Issue #843 adopts gPTP `1616fc8f`, PRs #99 and #101.
+- An unknown TLV may precede the Follow_Up information TLV.
+- A mastership sets the TLV values (11.4.4.3).
+- Announce timeout follows the received interval (10.3.9.1).
+- An Announce at the timeout instant ages the port first.
+- A Pdelay response past Milan's 15 ms bound counts lost.
+- clockAccuracy is per board: AX7101 `0x22`, Arty `0xFE`.
+- The builder passes `gptp.clock_accuracy` to `--clock-accuracy`.
+- An omitted key is `0xFE` (8.6.2.3 b).
+- The AX7101 model ids move; the Arty's stay.
+- The milan_dp gptp legs grade both values on the wire.
+- No top-level port, parameter or register changes.
+- The ROM ledger adds the gPTP row; `gptp_ucode.hex` changes.
+- Its route is the first with both lab-fix pins.
+- The best of three directives is AltSpreadLogic_high.
+- It reaches +0.242 ns WNS, over the build floor.
+- It uses 248 LUTs, 159 FFs and two DSPs more.
+- That is against dev's best, ExtraTimingOpt at +0.234 ns.
+- 16 of 15,850 slices remain.
+- The gate refused the LUT and DSP growth.
+- The 2026-11-06 maintainer decision accepts it.
+- `route-1x1` is re-recorded; the standalone records stay.
+- VERSION is unchanged; the release step owns the bump.
 
 ## Unreleased - gPTP pin 135afd04
 

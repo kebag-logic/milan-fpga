@@ -48,8 +48,10 @@ def add_servo_reset_constraints(platform: Any, crg: Any) -> None:
         "kl_servo_reset_sync_constraints {milan}", milan=crg.milan_pll_clk)
 
 
-def add_eth_constraints(platform: Any, crg: Any, eth_rx: Any) -> None:
-    """Resolve real clock nets through the namespace, including optional domains."""
+def add_eth_constraints(platform: Any, crg: Any, eth_rx: Any, eth_tx: Any = None) -> None:
+    """Resolve real clock nets through the namespace, including optional domains. `eth_tx` is the PHY's own
+    transmit clock pad where it clocks the transmit domain too (MII under the GMII/MII PHY, #1032): its clock is an
+    Ethernet clock beside RXC's."""
     toolchain = platform.toolchain
     if not isinstance(toolchain, BoundedEthVivadoToolchain):
         raise RuntimeError("#607: bounded GMII needs the scoped MultiReg toolchain")
@@ -59,12 +61,16 @@ def add_eth_constraints(platform: Any, crg: Any, eth_rx: Any) -> None:
     clocks = crg.eth_bounded_clocks
     other = crg.eth_async_clocks
     signals = {"eth": eth_rx}
+    eth_ports = "{eth}"
+    if eth_tx is not None:
+        signals["eth_tx"] = eth_tx
+        eth_ports = "[list {eth} {eth_tx}]"
     for index, clock in enumerate(clocks + other):
         signals[f"clk{index}"] = clock
     part_nets = " ".join("{clk%d}" % n for n in range(len(clocks)))
     other_nets = " ".join("{clk%d}" % n for n in range(len(clocks), len(clocks) + len(other)))
     toolchain.pre_optimize_commands.add(
-        "milan_eth_constraints {eth} [list " + part_nets + "] [list " + other_nets + "]", **signals)
+        "milan_eth_constraints " + eth_ports + " [list " + part_nets + "] [list " + other_nets + "]", **signals)
     toolchain.bitstream_commands.append(
         "report_clock_interaction -delay_type min_max -file {build_name}_clock_interaction.rpt")
     toolchain.bitstream_commands.append(

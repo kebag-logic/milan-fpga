@@ -30,13 +30,13 @@ Never patch imported behavior inside the parent lane.
 
 Land donor changes before advancing its pin.
 
-Read the [engine HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/HDL_DEVELOPER.md).
+Read the [engine HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md).
 
 ## Preserve timing
 
-![RX acceptance timing](https://raw.githubusercontent.com/Mister-M-alt/FPGA-gPTP/135afd043309369a87ddbc8d6550aff8ec52a157/docs/diagrams/wavedrom/rx_accept.svg)
+![RX acceptance timing](https://raw.githubusercontent.com/Mister-M-alt/FPGA-gPTP/488cca09541604d1f6420e868c34625e8a8ac73f/docs/diagrams/wavedrom/rx_accept.svg)
 
-![TX backpressure timing](https://raw.githubusercontent.com/Mister-M-alt/FPGA-gPTP/135afd043309369a87ddbc8d6550aff8ec52a157/docs/diagrams/wavedrom/tx_backpressure.svg)
+![TX backpressure timing](https://raw.githubusercontent.com/Mister-M-alt/FPGA-gPTP/488cca09541604d1f6420e868c34625e8a8ac73f/docs/diagrams/wavedrom/tx_backpressure.svg)
 
 ![Parent Pdelay timestamp ownership](../../diagrams/wd_gptp_pdelay.svg)
 
@@ -55,8 +55,8 @@ Clock-domain precondition:
 
 - The PHC counts on `gtx_clk`.
 - The shadow samples `phc_ns_i` on `axis_clk`.
-- Every real instantiation ties `gtx_clk` to `axis_clk`, and
-  `sw/builder/test_builder.py` gate 1d refuses a build that does not.
+- Every real instantiation ties `gtx_clk` to `axis_clk`.
+- Gate 1d of `sw/builder/test_builder.py` refuses any other build.
 - The egress reconstruction subtracts whole PHC ticks.
 - A bench may run the counter at another rate.
 - It must then declare `GPTP_PHC_TICK_NS_P`.
@@ -99,4 +99,4 @@ Never convert a refused frame into partial data.
 - Run lint and portability gates.
 - Record exact-head evidence publicly.
 
-Start with the [source ledger](https://github.com/Mister-M-alt/FPGA-gPTP/blob/135afd043309369a87ddbc8d6550aff8ec52a157/docs/SOURCE_EVIDENCE.md).
+Start with the [source ledger](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/SOURCE_EVIDENCE.md).
