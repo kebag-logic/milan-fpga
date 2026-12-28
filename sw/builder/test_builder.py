@@ -25550,7 +25550,8 @@ def _preservation_shim(tmp: Path, broken: str) -> Path:
 
 def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
                              planted=None, recipe: str = "arty",
-                             launch: bool = False) -> Any:
+                             launch: bool = False,
+                             launcher: Path = BUILD_SH) -> Any:
     """`build.sh <recipe>`, with one command of its preservation broken.
 
     `broken` None runs the launcher with its real commands; `planted` binds
@@ -25558,7 +25559,8 @@ def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
     A LAUNCH (no `--dry-run`) gets a HOME of its own, under which neither
     the work directory nor the Vivado settings file exists: an arm that
     failed to refuse would print its LAUNCHED line and start nothing, so
-    the launch half is graded on any box with no bitstream reachable.
+    the launch half is graded on any box with no bitstream reachable.  Its
+    temporary directory is there too, so a snapshot it keeps goes with it.
     """
     env = {k: v for k, v in os.environ.items() if k != "BUILD_CFG"}
     if planted is not None:
@@ -25570,10 +25572,14 @@ def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
         assert tmp is not None, "a launch needs a HOME of its own"
         home = tmp / "home"
         home.mkdir(exist_ok=True)
-        env["HOME"] = str(home)
+        env["HOME"] = env["TMPDIR"] = str(home)
     args = [recipe] if launch else [recipe, "--dry-run"]
-    return subprocess.run(["bash", str(BUILD_SH)] + args, cwd=SOC_DIR,
+    return subprocess.run(["bash", str(launcher)] + args, cwd=SOC_DIR,
                           text=True, capture_output=True, env=env)
+
+
+#: What the launch arm says of a launch that went on; its control looks for it.
+RAN_THE_BUILDER = "still ran the builder"
 
 
 def _tree_owning_recipe() -> tuple[str, Path] | tuple[None, None]:
@@ -25581,16 +25587,22 @@ def _tree_owning_recipe() -> tuple[str, Path] | tuple[None, None]:
 
     A real launch is refused by the entity-definition gate before it
     reaches the preservation, so the launch arm can only be the recipe
-    whose config owns the tracked entity definition.  build.sh's own dry
-    run says which one that is: it PREVIEWS that refusal for every recipe
-    whose config does not own the tree, and its provenance line names the
-    artefact a builder run of the accepted one rewrites.
+    whose config owns the tracked entity definition.  The builder says
+    which config that is, as it does for that gate.  A dry run's "would be
+    REFUSED" does not: it has other causes too, and a platform image that
+    is not built hid the owner from this search (#1239).  The provenance
+    line names the config, and the artefact a builder run of it rewrites.
     """
+    tracked = TRACKED_ADP_SVH.read_text(encoding="utf-8")
     for name in _build_sh_recipe_names():
         proc = _run_broken_preservation(None, recipe=name)
-        named = re.search(r"design argv from (\S+) \(regenerated", proc.stdout)
-        if proc.returncode == 0 and "would be REFUSED" not in proc.stdout \
-                and named:
+        named = re.search(r"design argv from (\S+) \(regenerated from "
+                          r"([^\s)]+)\)", proc.stdout)
+        assert proc.returncode == 0 and named, (
+            f"{name}: a dry run gave no provenance line to read the config "
+            f"from:\n{proc.stderr[-2000:]}")
+        if tracked == eb.emit_adp_shape_svh(
+                eb.load_config(str(ROOT / named.group(2)))):
             return name, Path(named.group(1))
     return None, None
 
@@ -25617,6 +25629,27 @@ def _kept_copy(stderr: str, rel: str) -> Path:
     return kept
 
 
+def _grade_launch_over_a_failed_snapshot(
+        launcher: Path, recipe: str, artefact: Path, tmp: Path,
+        before: bytes) -> None:
+    """One real launch whose snapshot fails must refuse and start nothing.
+
+    It is graded on the artefact the recipe reads: a builder run rewrites
+    it, so an unmoved mtime is the proof that nothing ran.
+    """
+    csr = ROOT / eb.CSR_DEFAULTS_REL
+    stamp = artefact.stat().st_mtime_ns
+    proc = _run_broken_preservation("snapshot", tmp, recipe=recipe,
+                                    launch=True, launcher=launcher)
+    _assert_refused(proc, f"a LAUNCH of {recipe} over a failed snapshot",
+                    "COMPLETE copy")
+    assert csr.read_bytes() == before, (
+        f"a launch over a failed snapshot left {eb.CSR_DEFAULTS_REL} modified")
+    assert artefact.stat().st_mtime_ns == stamp, (
+        f"a launch over a failed snapshot {RAN_THE_BUILDER}: {artefact} "
+        "was rewritten although the file it protects could not be copied")
+
+
 def _launch_over_a_failed_snapshot(tmp: Path, before: bytes) -> None:
     """The launch half: a real launch over a failed snapshot starts nothing.
 
@@ -25624,27 +25657,37 @@ def _launch_over_a_failed_snapshot(tmp: Path, before: bytes) -> None:
     reaches for; the refusals are the same code either way, but "the same
     code" is the claim, so one arm runs it as a LAUNCH.  It has to be the
     recipe the entity gate accepts, because that gate refuses a launch
-    before the preservation is reached, and it is graded on the artefact
-    the accepted recipe reads: a builder run rewrites it, so an unmoved
-    mtime is this arm's proof that nothing ran.
+    before the preservation is reached.
+
+    The control is the same launch by a copy of build.sh that goes on after
+    the failed snapshot.  It runs the builder, and the grade must say so.
     """
     recipe, artefact = _tree_owning_recipe()
     if recipe is None:
         skip("gate 23k", "no build.sh recipe's config owns the tracked entity "
                          "definition, so no recipe can reach a real launch")
         return
-    csr = ROOT / eb.CSR_DEFAULTS_REL
-    stamp = artefact.stat().st_mtime_ns if artefact.is_file() else None
-    proc = _run_broken_preservation("snapshot", tmp, recipe=recipe,
-                                    launch=True)
-    _assert_refused(proc, f"a LAUNCH of {recipe} over a failed snapshot",
-                    "COMPLETE copy")
-    assert csr.read_bytes() == before, (
-        f"a launch over a failed snapshot left {eb.CSR_DEFAULTS_REL} modified")
-    now = artefact.stat().st_mtime_ns if artefact.is_file() else None
-    assert now == stamp, (
-        f"a launch over a failed snapshot still ran the builder: {artefact} "
-        "was rewritten although the file it protects could not be copied")
+    _grade_launch_over_a_failed_snapshot(BUILD_SH, recipe, artefact, tmp,
+                                         before)
+    stop = 'snapshot_tracked_generated || { rm -rf "$SNAP"; return 1; }'
+    text = BUILD_SH.read_text(encoding="utf-8")
+    assert text.count(stop) == 1, \
+        f"build.sh no longer stops at a failed snapshot with: {stop}"
+    # Beside the tracked one: build.sh finds the tree from its own path.
+    careless = BUILD_SH.with_name("build_gate23k_planted.sh")
+    try:
+        careless.write_text(text.replace(stop, "snapshot_tracked_generated"),
+                            encoding="utf-8")
+        _grade_launch_over_a_failed_snapshot(careless, recipe, artefact, tmp,
+                                             before)
+    except AssertionError as caught:
+        assert RAN_THE_BUILDER in str(caught), \
+            f"the planted launcher was refused for another reason: {caught}"
+    else:
+        raise AssertionError("a launcher that runs the builder over a failed "
+                             "snapshot passed the launch arm")
+    finally:
+        careless.unlink(missing_ok=True)
 
 
 def _failed_put_back(broken: str, why: str, tmp: Path, planted: Path,
@@ -25803,7 +25846,8 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
         csr.write_bytes(before)
     print(f"  [gate 23k] over {Path(eb.CSR_DEFAULTS_REL).name}: a refused "
           "temporary directory, a copy that failed, one short and loud, one "
-          "short and silent, the first as a real launch, a failed put-back, "
+          "short and silent, the first as a real launch (a launcher that goes "
+          "on after it is caught), a failed put-back, "
           "one short and reporting success, and an absent file each refused "
           "with no launch line, no provenance line, the bytes on disk "
           "untouched or named with the copy kept for them, and no include "
