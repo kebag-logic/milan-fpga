@@ -40,10 +40,10 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-#: the starve bound's running condition, which two controls edit
 #: the bound ends the wait for a byte in S_WTAKE; the next arm is with it, since S_WDISCARD has the same line
 WTAKE_EXPIRY = ("                  else if (starve_expired_w) state_next_w = S_ERR;\n"
                 "      S_WREQ, S_WDONE:\n")
+#: the starve bound's running condition, which two controls edit
 STARVING = "  assign starving_w       = ((state_r == S_WTAKE) || (state_r == S_WDISCARD)) && !dev_wvalid_i;\n"
 
 MUTATIONS: dict[str, list[tuple[str, str]]] = {

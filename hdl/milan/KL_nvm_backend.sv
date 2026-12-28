@@ -613,7 +613,7 @@ module KL_nvm_backend #(
     S_EREQ,     // ERASE: offer one byte 0xFF
     S_EDONE,    // ERASE: wait until it is written
     S_FIN,      // pulse done
-    S_ERR       // pulse err
+    S_ERR       // pulse err; the last state, see err_r
   } state_e;
 
   state_e      state_r;
@@ -688,7 +688,7 @@ module KL_nvm_backend #(
 
   state_e first_state_w, state_next_w;
 
-  //! where a granted operation starts
+  //! where a granted operation starts; the last two lines overrule the first three
   always_comb begin : pump_first_state
     if (dev_op_i == OP_READ_C)       first_state_w = img_readable_w ? S_RDFETCH : S_RDBLANK;
     else if (dev_op_i == OP_WRITE_C) first_state_w = img_configured_w ? S_WTAKE : S_WDISCARD;
@@ -719,7 +719,9 @@ module KL_nvm_backend #(
                   if (byte_stored_w)         state_next_w = last_byte_w ? S_FIN : S_EREQ;
                   else if (mem_wr_end_w)     state_next_w = S_ERR;
                   else if (mem_wr_ready_i)   state_next_w = S_EDONE;
-      default:    state_next_w = S_IDLE;  // S_FIN, S_ERR
+      S_FIN, S_ERR:
+                  state_next_w = S_IDLE;
+      default:    state_next_w = S_IDLE;  // 13 to 15, the codes without a state; each state has its own arm
     endcase
   end
 
@@ -735,7 +737,9 @@ module KL_nvm_backend #(
       grant_r          <= grant_w;
       grant_mutation_r <= grant_mutation_w;
       done_r           <= (state_r == S_FIN);
-      err_r            <= (state_r == S_ERR);
+      //! also from the codes 13 to 15, which have no state: a flipped bit can lead there, and the initiator waits for
+      //! done or err
+      err_r            <= (state_r >= S_ERR);
     end
   end
 
@@ -769,7 +773,8 @@ module KL_nvm_backend #(
     end
   end
 
-  //! the byte in work, and the last word read
+  //! the byte in work, and the last word read. A WRITE or an ERASE of the image makes that word stale, so its grant
+  //! drops it
   logic word_read_w;
   assign word_read_w = mem_rsp_ready_o && mem_rsp_valid_i && mem_rsp_last_i && !mem_rsp_err_i;
 

@@ -70,7 +70,7 @@ hdl/ieee8021q/ts/traffic_queues.sv  unnamed_blocks=1
 hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
 hdl/milan/KL_ctrl_split.sv  module=KL_ctrl_split  banner=48
-hdl/milan/KL_nvm_backend.sv  lines=883 unnamed_blocks=11  # from 1148 and 11: the bound on a WRITE its initiator stopped feeding (#1154)
+hdl/milan/KL_nvm_backend.sv  lines=888 unnamed_blocks=11  # from 1148 and 11: the bound on a WRITE its initiator stopped feeding (#1154)
 hdl/milan/KL_pp_shadow.sv  lines=1156 unnamed_blocks=9  # the wrapper has 219 ports; the ports and their texts are most of the lines
 hdl/milan/KL_pp_shadow.sv  module=KL_pp_shadow  ports=219
 hdl/milan/chi/KL_chi_core.sv  module=KL_chi_core  ports=108  # both bus slaves' faces, of which BUS_P builds one, with the CSR master's, the mailbox's and the mover's (#1096)

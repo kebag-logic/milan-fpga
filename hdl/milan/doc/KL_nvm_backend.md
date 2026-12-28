@@ -42,7 +42,7 @@ A WRITE, an ERASE or a new image base drops that word. The firmware's own writes
 The time does not run while the memory has the byte, so a slow memory cannot cause this error. The wait ends at a tick of the millisecond counter, up to 1 ms after the bound.
 
 **The byte pump** is the state machine behind an operation. `pump_first_state` says where a granted operation starts, `pump_next_state` holds every other step.
-The registers stand apart: what is kept from the grant (`pump_operation`), the place of the byte and how many are left (`pump_position`), the byte and the last word read (`pump_data`).
+The registers stand apart: the state and the pulses for grant, done and error (`pump_state`), what is kept from the grant (`pump_operation`), the place of the byte and how many are left (`pump_position`), the byte and the last word read (`pump_data`).
 All paths share the signals for the end of one byte, `byte_done_w` and `last_byte_w`.
 
 ## Open records
@@ -131,7 +131,8 @@ The firmware and the tools lay out the same image, so [`check_nvm_record_space.p
 
 **A status bit.** The words are read through `PP_NVM_SEL`, `PP_NVM_DATA` and `PP_NVM_STAT`. Describe the bit in `scripts/register_descriptions.json`, and write the [register reference](../../../docs/reference/REGISTER_MAP.md) again.
 
-**A step of the pump.** Add the state to `state_e`, its arm in `pump_next_state`, and its condition in `byte_done_w` if a byte can end there. Look also at the outputs behind the pump and at `starving_w`: each names the states in which it is 1.
+**A step of the pump.** Add the state to `state_e`, in front of `S_ERR`: `err_r` counts every code from `S_ERR` on as an error. Add its arm in `pump_next_state`. Without one the state goes idle at once, and the initiator gets neither done nor err.
+Then look at each signal that names states: `byte_done_w` and `image_byte_done_w` if a byte can end there, `mem_wr_end_w` if it waits for a write, `starving_w`, `pump_data`, and the outputs behind the pump.
 The planted defects of three benches quote these lines, in `nvm_backend/mutate.py`, `nvm_cosim/mutate.py` and `milan_dp/dynmap_mutants.py`. A row whose text is gone stops its bench.
 
 **The contract.** A rule about open records, captures or the load belongs to the firmware too. Change the ownership page, the firmware and the module together.
