@@ -2,25 +2,15 @@
  * SPDX-FileCopyrightText: 2026 Kebag Logic
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_ring.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665 lane F0)
-//
-//  Description : One mailbox ring's storage: WORDS_P x 32 bits of simple
-//                dual-port block RAM, one write port and one registered
-//                read port. A ring has exactly one producer and one
-//                consumer, so it never needs a second write port: an receive ring
-//                and the event ring are written by the fabric and read by
-//                the host, a transmit ring is written by the host and read by the
-//                fabric. The head and tail counters that give the words
-//                their meaning live with their owners in KL_mbx, never here.
-//
-//                The one decision that matters: the storage has no reset.
-//                Block RAM cannot be cleared in one cycle, and nothing reads
-//                a word the producer has not written since its counter last
-//                passed it, so a reset would cost a clear sequence and buy
-//                nothing. The read register is reset like every register.
-//---------------------------------------------------------------------------//
+/*
+ * KL_mbx_ring: the memory of one mailbox ring, in block RAM, with one write port and one read port.
+ *
+ * Two ports are enough, because each ring has one writer and one reader. The fabric writes the receive rings and the
+ * event ring, and the host reads them; a transmit ring goes the other way. The module knows nothing of head and tail.
+ *
+ * The memory has no reset, because block RAM cannot be cleared in one cycle. After a reset it holds the old words.
+ * They do no harm: a reader that stays between tail and head reads only words that were written since.
+ */
 
 `default_nettype none
 
@@ -39,9 +29,8 @@ module KL_mbx_ring #(
   output logic [31:0]                 rd_data_o   //! word read, one cycle after rd_en_i
 );
 
-  // An elaboration contract: the ring counters wrap modulo the size, which is
-  // only an index when the size is a power of two, and a one-word ring cannot
-  // hold a record header.
+  // The users take the low bits of a counter as the index, so the size must be a power of two. A record's header alone
+  // needs two words.
   if (WORDS_P < 2 || (WORDS_P & (WORDS_P - 1)) != 0) begin : g_bad_words
     $error("KL_mbx_ring: WORDS_P=%0d is not a power of two of at least 2", WORDS_P);
   end : g_bad_words

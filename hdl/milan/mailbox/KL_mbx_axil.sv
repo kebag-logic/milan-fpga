@@ -2,38 +2,27 @@
  * SPDX-FileCopyrightText: 2026 Kebag Logic
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_axil.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665 lane F0)
-//
-//  Description : The mailbox's bus adapter for an AXI4-Lite host, the shape
-//                a hard core (or an AXI4 interconnect's Lite port) reaches
-//                the window through. Each of AW, W and AR is taken into a
-//                one-entry slot by its own handshake, in any order and any
-//                cycle; a write goes to KL_mbx's host port once its AW and
-//                W slots are both full, a read once its AR slot is, one
-//                request at a time, and B or R answers it and holds until
-//                BREADY or RREADY. Every response is OKAY; a write the
-//                mailbox refuses (a partial WSTRB) is counted in BUS_ERR
-//                exactly as on the Wishbone adapter, so the two hosts see
-//                one contract.
-//
-//                The one decision that matters: every AXI output is a
-//                register or a function of registers only. A READY is the
-//                emptiness of its slot, never a function of a VALID, so no
-//                path runs from an input to an output (AMBA AXI, IHI0022H,
-//                A3.1.1 and A3.2.1). A write goes first when a write and a
-//                read both wait; the cycle after it its B slot is full, so a
-//                waiting read goes next and neither starves the other.
-//---------------------------------------------------------------------------//
+/*
+ * KL_mbx_axil: connects an AXI4-Lite host to the mailbox's host port, one request at a time.
+ *
+ * AW, W and AR each have a slot for one entry, and fill it in any order. A write starts when AW and W are both there,
+ * a read when AR is there. B or R then holds the answer until the host takes it.
+ *
+ *   - No path runs from an AXI input to an AXI output, as AMBA AXI (IHI0022H, A3.1.1 and A3.2.1) asks. READY says
+ *     only that the slot is empty.
+ *   - A write goes before a read. After it the B slot is full, so a waiting read is next: neither starves the other.
+ *   - Every response is OKAY. A refused write is counted in BUS_ERR, as with KL_mbx_wb.
+ *
+ * docs/design/MAILBOX_SPLIT.md, "Bus adapters and the hard core", says what a hard core must do for the order of its
+ * writes.
+ */
 
 `default_nettype none
 
 module KL_mbx_axil
   import KL_mbx_pkg::*;
 #(
-  //! word address bits the adapter passes on: the mailbox window's by default; the control host
-  //! interface wrapper (KL_chi_core) builds it at the whole window's width (#1096)
+  //! word address bits the adapter passes on: the mailbox's window by default; KL_chi_core builds it wider (#1096)
   parameter int unsigned ADDR_W_P = MBX_ADDR_W_C
 ) (
   input  wire                       clk_i,           //! the mailbox clock
@@ -66,7 +55,7 @@ module KL_mbx_axil
   input  wire  [31:0]               host_rdata_i     //! read data, valid with host_ack_i
 );
 
-  logic                    aw_full_r;  //! an AW is held: its W or its turn is awaited
+  logic                    aw_full_r;  //! an AW is held
   logic [ADDR_W_P-1:0]     aw_addr_r;  //! the held write's word address
   logic                    w_full_r;   //! a W is held
   logic [31:0]             w_data_r;   //! the held write's data
@@ -160,7 +149,7 @@ module KL_mbx_axil
     end
   end : answer
 
-  // the byte lane of a 32-bit access is always 0: the low address bits carry nothing
+  // the window has no byte addresses: a write says its bytes with WSTRB
   logic unused_lane_w;
   assign unused_lane_w = ^{s_awaddr_i[1:0], s_araddr_i[1:0]};
 

@@ -2,42 +2,28 @@
  * SPDX-FileCopyrightText: 2026 Kebag Logic
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_dma.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665)
-//
-//  Description : The split placement's record mover. It copies one record's
-//                payload between a mailbox ring and the CPU's memory, so the
-//                hart does not move each word over its uncached bus (#665,
-//                owner decision 2026-10-29; NFR-SCOUT-03). It sits on
-//                KL_mbx's host port, between KL_mbx_wb and KL_mbx, and
-//                masters the CPU's coherent DMA port (AXI4, 32-bit data,
-//                INCR bursts of at most sixteen beats that never cross a
-//                64-byte line). A receive transfer reads a chunk of ring
-//                words into a sixteen-word buffer and writes it to memory as
-//                one burst; a transmit transfer reads a burst from memory
-//                and writes each beat to the ring as it arrives.
-//
-//                The one decision that matters: the mover adds nothing to
-//                the mailbox contract. It reads and writes the ring words a
-//                driver's own word loop would, in ring order, with every
-//                byte past the record's length zero in a transmit ring word
-//                and left untouched in memory by a receive transfer (its
-//                last beat's byte strobes). The record's header words, the
-//                counters and the doorbells stay the driver's. While a
-//                transfer runs the mover owns the host port; an access the
-//                CPU makes meanwhile is held and made when the transfer
-//                ends, so the window's accesses never interleave with a
-//                record's words.
-//
-//                A start with a memory address off a word, or while a
-//                transfer runs, is refused and sets the error flag; an error
-//                response ends the transfer at its burst and sets it too.
-//                The flag holds until the next accepted start. Responses on
-//                the DMA port are the CPU's own interconnect's, which
-//                answers every request, so there is no timeout here, as
-//                there is none on the CPU's own bus accesses.
-//---------------------------------------------------------------------------//
+/*
+ * KL_mbx_dma: the record mover. It copies one record's payload between a mailbox ring and the CPU's memory, so the CPU
+ * does not move each word itself. KL_chi_core builds it in front of KL_mbx when DMA_P is set (#665).
+ *
+ * The page hdl/milan/mailbox/doc/KL_mbx_dma.md shows a transfer. What it gains is measured in
+ * docs/design/SPLIT_CONTROL_MEMORY.md, section 13.
+ *
+ * The words that the code uses:
+ *   transfer  one payload. "Receive" is from the ring to memory, "transmit" is from memory to the ring.
+ *   chunk     the words of one AXI burst, 1 to 16. It ends at a 64-byte line of the memory.
+ *   hold      the cycle after a request of the mover: KL_mbx answers it, and the request's fields stay.
+ *   pend      a request of the CPU that came during a transfer. It is made when the transfer ends.
+ *
+ * Three rules:
+ *   - The driver sees the same result as from its own word loop. The header words, the counters and the doorbells stay
+ *     with the driver. Bytes past the length become 0 in the ring and stay as they were in memory.
+ *   - While a transfer runs, the mover has the host port alone.
+ *   - A start is refused while a transfer runs, or when its memory address is not on a word. That sets err_o until the
+ *     next accepted start. So does an error response, which also ends the transfer, after its burst.
+ *
+ * There is no timeout: the DMA port belongs to the CPU's own interconnect, which answers every request.
+ */
 
 `default_nettype none
 
@@ -49,7 +35,7 @@ module KL_mbx_dma
   input  wire                      clk_i,            //! the mailbox clock, which also clocks the DMA port
   input  wire                      rst_n,            //! synchronous active-low reset
 
-  // ---- one transfer's operands, held by the control registers -------------
+  // ---- one transfer's operands, held by the control registers ----
   input  wire  [MBX_ADDR_W_C-1:0]  ring_base_i,      //! the ring's word 0, as a word address in the window
   input  wire  [15:0]              ring_mask_i,      //! the ring's size in words less one
   input  wire  [15:0]              ring_index_i,     //! the ring index of the transfer's first word
@@ -60,7 +46,7 @@ module KL_mbx_dma
   output logic                     busy_o,           //! a transfer is running and owns the host port
   output logic                     err_o,            //! the last start was refused, or its transfer saw an error response
 
-  // ---- the CPU's host port, from KL_mbx_wb --------------------------------
+  // ---- the CPU's host port, from KL_mbx_wb ----
   input  wire                      cpu_req_i,        //! the CPU's request this cycle
   input  wire                      cpu_we_i,         //! the request is a write
   input  wire  [MBX_ADDR_W_C-1:0]  cpu_addr_i,       //! its word address inside the window
@@ -69,7 +55,7 @@ module KL_mbx_dma
   output logic                     cpu_ack_o,        //! the CPU's request completed
   output logic [31:0]              cpu_rdata_o,      //! its read data, valid with cpu_ack_o
 
-  // ---- KL_mbx's host port -------------------------------------------------
+  // ---- KL_mbx's host port ----
   output logic                     host_req_o,       //! a request this cycle
   output logic                     host_we_o,        //! the request is a write
   output logic [MBX_ADDR_W_C-1:0]  host_addr_o,      //! word address inside the window
@@ -78,7 +64,7 @@ module KL_mbx_dma
   input  wire                      host_ack_i,       //! the request in flight completed: KL_mbx answers one cycle after it, two for a register read
   input  wire  [31:0]              host_rdata_i,     //! read data, valid with host_ack_i
 
-  // ---- the DMA port: write address ------------------------------------------
+  // ---- the DMA port: write address ----
   output logic                     axi_awvalid_o,    //! AWVALID
   input  wire                      axi_awready_i,    //! AWREADY
   output logic [ID_W_P-1:0]        axi_awid_o,       //! AWID, always 0
@@ -90,18 +76,18 @@ module KL_mbx_dma
   output logic [3:0]               axi_awcache_o,    //! AWCACHE, 0
   output logic [2:0]               axi_awprot_o,     //! AWPROT, 0
   output logic [3:0]               axi_awqos_o,      //! AWQOS, 0
-  // ---- write data -------------------------------------------------------------
+  // ---- write data ----
   output logic                     axi_wvalid_o,     //! WVALID
   input  wire                      axi_wready_i,     //! WREADY
   output logic [31:0]              axi_wdata_o,      //! WDATA
   output logic [3:0]               axi_wstrb_o,      //! WSTRB: every lane but on the record's last word
   output logic                     axi_wlast_o,      //! WLAST
-  // ---- write response ---------------------------------------------------------
+  // ---- write response ----
   input  wire                      axi_bvalid_i,     //! BVALID
   output logic                     axi_bready_o,     //! BREADY
   input  wire  [ID_W_P-1:0]        axi_bid_i,        //! BID, unused: one burst in flight
   input  wire  [1:0]               axi_bresp_i,      //! BRESP: SLVERR or DECERR is an error
-  // ---- read address -------------------------------------------------------------
+  // ---- read address ----
   output logic                     axi_arvalid_o,    //! ARVALID
   input  wire                      axi_arready_i,    //! ARREADY
   output logic [ID_W_P-1:0]        axi_arid_o,       //! ARID, always 0
@@ -113,7 +99,7 @@ module KL_mbx_dma
   output logic [3:0]               axi_arcache_o,    //! ARCACHE, 0
   output logic [2:0]               axi_arprot_o,     //! ARPROT, 0
   output logic [3:0]               axi_arqos_o,      //! ARQOS, 0
-  // ---- read data ----------------------------------------------------------------
+  // ---- read data ----
   input  wire                      axi_rvalid_i,     //! RVALID
   output logic                     axi_rready_o,     //! RREADY, always high while a read burst runs
   input  wire  [ID_W_P-1:0]        axi_rid_i,        //! RID, unused: one burst in flight
@@ -151,15 +137,14 @@ module KL_mbx_dma
   logic [31:0]               buf_r [BEATS_C];   //! the receive chunk's words
 
   logic                      pend_r;       //! a CPU request held while a transfer ran
-  logic                      pend_we_r;
+  logic                      pend_we_r;    //! its fields, as the CPU gave them
   logic [MBX_ADDR_W_C-1:0]   pend_addr_r;
   logic [31:0]               pend_wdata_r;
   logic [3:0]                pend_be_r;
   logic                      cpu_wait_r;   //! a CPU request is with KL_mbx: issued, its answer not yet taken
 
-  // ---- a transfer's shape -----------------------------------------------------------
-  // A chunk is the transfer's next words up to the end of the 64-byte line
-  // its first memory word is in, so a burst never crosses a line.
+  // ---- a transfer's shape ----
+  // The next words, but only to the end of the 64-byte line, so a burst never crosses a line.
   function automatic logic [4:0] chunk_of(input logic [10:0] words, input logic [3:0] word_in_line);
     logic [4:0] room;
     room = 5'(BEATS_C) - {1'b0, word_in_line};
@@ -171,8 +156,7 @@ module KL_mbx_dma
   logic                      last_chunk_w;     //! the current chunk ends the transfer
   logic [10:0]               left_next_w;      //! the words left after the current chunk
   logic [31:2]               word_addr_next_w; //! the memory word after the current chunk
-  // the sum in 13 bits: every length the 12-bit field takes, 4093 to 4095
-  // included, is its whole words, at most 1024 (#665)
+  // the sum has 13 bits: in 12, the lengths 4093 to 4095 would wrap to no words at all (#665)
   assign start_words_w    = 11'(({1'b0, len_bytes_i} + 13'd3) >> 2);
   assign start_tail_be_w  = (len_bytes_i[1:0] == 2'd0) ? 4'hF : 4'((5'd1 << len_bytes_i[1:0]) - 5'd1);
   assign last_chunk_w     = (left_r == 11'(chunk_r));
@@ -185,24 +169,16 @@ module KL_mbx_dma
     return base + MBX_ADDR_W_C'(index & mask);
   endfunction
 
-  // The ring word index_r names, held in a register that moves with index_r:
-  // loaded with the start's operands and, at each answer, with the next
-  // index's word, so it is ring_word(base_r, mask_r, index_r) in every cycle.
-  // KL_mbx's host decode reads it for every register's write enable, so the
-  // mask and the add stay off those paths (#927).
+  // ring_addr_r always equals ring_word(base_r, mask_r, index_r). It is a register so that the mask and the add stay
+  // out of KL_mbx's write decode (#927).
   logic [MBX_ADDR_W_C-1:0]   ring_addr_r;      //! the ring word index_r names
   logic [MBX_ADDR_W_C-1:0]   ring_addr_next_w; //! the ring word after this cycle's answer
   assign ring_addr_next_w = ring_word(base_r, mask_r, index_r + 16'd1);
 
-  // ---- the ring side: one request, then its answer, as KL_mbx_wb presents them -----------
-  // A request's address, direction and data hold through the cycle of its
-  // answer, so an observer that reads the port's fields at the answer sees
-  // the request's (index_r moves only at the answer). The mover's own
-  // requests are ring reads and writes, which KL_mbx answers the cycle after
-  // them. A CPU request holds the port from its issue to its answer, which
-  // KL_mbx gives one cycle after it or, for a register read, two (#870): the
-  // mover waits for that answer, whenever it comes, and its cycle, and the
-  // answer is the CPU's (cpu_wait_r).
+  // ---- the ring side: one request, then its answer ----
+  // The mover's own requests are ring words, which KL_mbx answers one cycle later. A CPU request that is still with
+  // KL_mbx when a transfer starts goes first: a register read takes two cycles (#870), so cpu_wait_r waits for it.
+  // The fields stay through the cycle of the answer, for the budget bench reads them there.
   logic                      fill_req_w;       //! a ring read this cycle (receive)
   logic                      beat_w;           //! a read beat is taken this cycle (transmit)
   logic                      ring_wr_w;        //! that beat is written to the ring this cycle
@@ -216,7 +192,7 @@ module KL_mbx_dma
   assign lanes_w     = {{8{tail_be_r[3]}}, {8{tail_be_r[2]}}, {8{tail_be_r[1]}}, {8{tail_be_r[0]}}};
   assign beat_data_w = last_word_w ? (axi_rdata_i & lanes_w) : axi_rdata_i;
 
-  // ---- the host port: the mover while it runs, else the CPU, its held request first -----
+  // ---- the host port: the mover while it runs, else the CPU, its held request first ----
   logic                      own_w;            //! a transfer owns the host port
   logic                      mover_w;          //! the port's fields are the mover's this cycle
   logic                      cpu_issue_w;      //! the CPU's request (held or new) goes to KL_mbx this cycle
@@ -254,7 +230,7 @@ module KL_mbx_dma
   assign busy_o      = own_w;
   assign err_o       = err_r;
 
-  // ---- the DMA port ------------------------------------------------------------------
+  // ---- the DMA port ----
   assign axi_awvalid_o = (state_r == AW_S);
   assign axi_awid_o    = '0;
   assign axi_awaddr_o  = {word_addr_r, 2'b00};
@@ -282,8 +258,7 @@ module KL_mbx_dma
   assign axi_arqos_o   = 4'b0000;
   assign axi_rready_o  = (state_r == R_S) && !hold_r && !cpu_wait_r;
 
-  // ---- the transfer ---------------------------------------------------------------------
-  // The current chunk is done: step to the next one, or end.
+  // ---- the transfer ----
   logic                      chunk_end_w;      //! the chunk's last ring write is answered, or its last beat needs none
   assign chunk_end_w = (state_r == R_S)
                     && ((hold_r && hold_last_r) || (beat_w && !ring_wr_w && axi_rlast_i));
@@ -331,7 +306,7 @@ module KL_mbx_dma
           end
         end
         FILL_S: begin
-          // the answer to last cycle's read: the word, and the next index
+          // the answer to the last cycle's read; the block `fill` takes its word
           if (hold_r) begin
             index_r     <= index_r + 16'd1;
             ring_addr_r <= ring_addr_next_w;
@@ -378,7 +353,7 @@ module KL_mbx_dma
               hold_last_r  <= axi_rlast_i;
             end
           end
-          // the answer to last cycle's ring write: the next index
+          // the answer to the last cycle's ring write
           if (hold_r) begin
             index_r     <= index_r + 16'd1;
             ring_addr_r <= ring_addr_next_w;
@@ -397,12 +372,12 @@ module KL_mbx_dma
         end
         default: state_r <= IDLE_S;
       endcase
-      // a start while a transfer runs is refused; the transfer goes on
+      // refused, but the transfer that runs goes on
       if (start_p_i && own_w) err_r <= 1'b1;
     end
   end : transfer
 
-  // ---- the receive chunk's buffer: each read's answer --------------------------------------
+  // ---- the receive chunk's buffer ----
   always_ff @(posedge clk_i) begin : fill
     if (!rst_n) begin
       for (int unsigned k = 0; k < BEATS_C; k++) buf_r[k] <= '0;
@@ -411,7 +386,7 @@ module KL_mbx_dma
     end
   end : fill
 
-  // ---- the CPU's held request and the host port's answer routing ----------------------------
+  // ---- the CPU's held request and the host port's answer routing ----
   always_ff @(posedge clk_i) begin : port
     if (!rst_n) begin
       pend_r       <= 1'b0;
@@ -421,7 +396,6 @@ module KL_mbx_dma
       pend_be_r    <= '0;
       cpu_wait_r   <= 1'b0;
     end else begin
-      // a CPU request waits from its issue to its answer, however many cycles KL_mbx takes
       cpu_wait_r <= cpu_issue_w || (cpu_wait_r && !host_ack_i);
       if (own_w && cpu_req_i) begin
         pend_r       <= 1'b1;
@@ -435,7 +409,6 @@ module KL_mbx_dma
     end
   end : port
 
-  // the IDs of a port with one burst in flight, and a chunk count's unused width
   logic unused_w;
   assign unused_w = ^{axi_bid_i, axi_rid_i, axi_bresp_i[0], axi_rresp_i[0]};
 
