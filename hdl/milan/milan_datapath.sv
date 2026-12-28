@@ -1115,6 +1115,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] gptp_pub_gm_w, gptp_pub_parent_w, gptp_pub_annq_w;
   wire [31:0] gptp_pub_flags_w, gptp_pub_pdelay_w;
   wire [31:0] gptp_pub_offset_w /* verilator public_flat_rd */;
+  wire [63:0] gptp_pub_offset_time_w /* verilator public_flat_rd */;
   //! path trace entries 0 to 7. Entry 0 is the received head or this clock; the registers show entries 1 to 7
   wire [8*64-1:0] gptp_pub_path_w;
   wire [63:0] gptp_pub_path_head_w = gptp_pub_path_w[63:0];
@@ -1874,6 +1875,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i_gptp_ev_drop       (gptp_ev_drop_w),
     .i_gptp_txts_lost     (gptp_txts_lost_w),
     .i_gptp_lat_ns           (gptp_lat_ns_pub_w),
+    .i_gptp_offset_ns     (gptp_pub_offset_w),
+    .i_gptp_offset_time_ns (gptp_pub_offset_time_w),
     .o_adp_gptp_domain    (cfg_adp_gptp_domain),
     .o_adp_current_config (cfg_adp_current_config),
     .o_adp_identify_index (cfg_adp_identify_index),
@@ -5375,7 +5378,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .pub_parent_id_o (gptp_pub_parent_w),
         .pub_flags_o     (gptp_pub_flags_w),
         .pub_pdelay_ns_o (gptp_pub_pdelay_w),
-        .pub_offset_o    (gptp_pub_offset_w),
+        .pub_offset_ns_o (gptp_pub_offset_w),
+        .pub_offset_time_ns_o(gptp_pub_offset_time_w),
         .pub_annq_o      (gptp_pub_annq_w),
         .pub_path_count_o(gptp_pub_path_count_w),
         .pub_path_o      (gptp_pub_path_w),
@@ -5441,6 +5445,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign gptp_pub_flags_w = '0;
     assign gptp_pub_pdelay_w = '0;
     assign gptp_pub_offset_w = '0;
+    assign gptp_pub_offset_time_w = '0;
     assign gptp_pub_path_w = '0;
     assign gptp_pub_path_count_w = '0;
     assign gptp_pub_path_gen_w = '0;

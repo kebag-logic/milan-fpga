@@ -1,0 +1,112 @@
+{
+  "generated_by": "python3 scripts/gen_register_reference.py --write",
+  "module": "gptpo",
+  "heading": "0x7F4  -  offset to the grandmaster",
+  "registers": [
+    {
+      "acronym": "GPTP_OFFS",
+      "offset": "0x7F4",
+      "svg": "docs/diagrams/regmap/gptpo/GPTP_OFFS.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS",
+            "attr": "R-X"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "GPTP_OFFS_LO",
+      "offset": "0x7F8",
+      "svg": "docs/diagrams/regmap/gptpo/GPTP_OFFS_LO.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_LO",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_LO",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_LO",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_LO",
+            "attr": "R-X"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    },
+    {
+      "acronym": "GPTP_OFFS_HI",
+      "offset": "0x7FC",
+      "svg": "docs/diagrams/regmap/gptpo/GPTP_OFFS_HI.svg",
+      "wavedrom": {
+        "reg": [
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_HI",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_HI",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_HI",
+            "attr": "R-X"
+          },
+          {
+            "bits": 8,
+            "name": "GPTP_OFFS_HI",
+            "attr": "R-X"
+          }
+        ],
+        "config": {
+          "bits": 32,
+          "lanes": 4,
+          "hspace": 1000,
+          "fontsize": 11
+        }
+      }
+    }
+  ]
+}
