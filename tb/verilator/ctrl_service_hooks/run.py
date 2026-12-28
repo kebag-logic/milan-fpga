@@ -63,15 +63,25 @@ def log_record(spec: dict, group: scenario.Group) -> dict:
 
 
 def record_path(out: Path, group: scenario.Group) -> Path:
-    """Where a group's log_record stands, beside its log."""
+    """Where the record of a group's log stands, beside the log."""
     return out / f'{group.name}.run.json'
 
 
+def record_log(out: Path, spec: dict, group: scenario.Group) -> None:
+    """Write what made a group's finished log, with the log's own digest."""
+    record_path(out, group).write_text(json.dumps(dict(log_record(spec, group), log=log_digest(out, group))) + '\n')
+
+
+def log_digest(out: Path, group: scenario.Group) -> str:
+    """The digest of a group's log as it stands."""
+    return hashlib.sha256((out / f'{group.name}.log').read_bytes()).hexdigest()
+
+
 def stale_logs(out: Path, spec: dict, groups: list[scenario.Group]) -> list[str]:
-    """The groups with no log in `out`, or with one that another model, script or flash times made, or that does
-    not say what made it."""
+    """The groups with no log in `out`, or with one that another model, script or flash times made, that does not say
+    what made it, or that is not the log its record was written for."""
     return [g.name for g in groups if not (out / f'{g.name}.log').is_file() or not record_path(out, g).is_file()
-            or json.loads(record_path(out, g).read_text()) != log_record(spec, g)]
+            or json.loads(record_path(out, g).read_text()) != dict(log_record(spec, g), log=log_digest(out, g))]
 
 
 def run_groups(build_dir: Path, spec: dict, out: Path, groups: list[scenario.Group], jobs: int) -> list[Path]:
@@ -81,7 +91,7 @@ def run_groups(build_dir: Path, spec: dict, out: Path, groups: list[scenario.Gro
     for group, log in zip(groups, logs):
         log.with_suffix('.txt').write_text(group.script())
         log.write_text('')   # what an earlier run left is no log of this one
-        record_path(out, group).write_text(json.dumps(log_record(spec, group)) + '\n')
+        record_path(out, group).unlink(missing_ok=True)
     times = [tuple(g.save.get('flash_us', ())) for g in groups]
     for flash_us in sorted(set(times)):
         listed = out / f'scripts{"".join(f"-{us}" for us in flash_us)}.list'
@@ -90,6 +100,8 @@ def run_groups(build_dir: Path, spec: dict, out: Path, groups: list[scenario.Gro
         subprocess.run([str(build_dir / 'native/Vsim'), '--shared', str(listed), '-', str(jobs)],
                        cwd=build_dir / 'soc/gateware', check=False,
                        env=bind_save.environment(dict(flash_us=flash_us), out))
+    for group in groups:
+        record_log(out, spec, group)
     return logs
 
 

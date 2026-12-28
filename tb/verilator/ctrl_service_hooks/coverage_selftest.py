@@ -55,24 +55,25 @@ def order_group() -> Group:
         return hooks.order_acmp_group(POINT)
 
 
-def order_log(group: Group, answered: Callable[[int, int], tuple[int, int] | None]) -> grade.Log:
+def order_log(group: Group, answered: Callable[[int, int], tuple[int, int] | None], answer_type: int) -> grade.Log:
     """A log of the group's commands, received 10 cycles apart, where answered(interface, n) gives the interface and
-    the commit of the answer to an interface's nth command, None for no answer."""
+    the commit of the answer to an interface's nth command, None for no answer. Each answer has this message_type."""
     log = grade.Log(sys_hz=SPEC['sys_hz'], cpu_hz=SPEC['cpu_hz'])
     for k, words in enumerate(s.split() for s in group.steps if s.startswith('frame ')):
         interface, frame, n = int(words[1]), bytearray.fromhex(words[2]), k % 4
         log.rxc.append((1000 + 10 * k, CH['acmp'], interface, '-', len(frame)))
         answer = answered(interface, n)
         if answer:
-            frame[15] |= 1
+            frame[15] = frame[15] & 0xF0 | answer_type
             log.tx.append((answer[1], CH['acmp'], answer[0], bytes(frame)))
     return log
 
 
-def unproved(answered: Callable[[int, int], tuple[int, int] | None]) -> list[str]:
-    """What the rule says of order_log(answered)."""
+def unproved(answered: Callable[[int, int], tuple[int, int] | None],
+             answer_type: int = f.ACMP['GET_RX_STATE_RESPONSE']) -> list[str]:
+    """What the rule says of order_log(answered, answer_type)."""
     group = order_group()
-    with patch.object(hooks, 'parsed', lambda text, sys_hz, cpu_hz: (order_log(group, answered), [])):
+    with patch.object(hooks, 'parsed', lambda text, sys_hz, cpu_hz: (order_log(group, answered, answer_type), [])):
         return hooks.acmp_unproved('', group, SPEC)
 
 
@@ -85,6 +86,8 @@ def check_answered() -> None:
     expect(len(none) == 10 and sum('has no answer' in x for x in none) == 8, none)
     one = unproved(lambda i, n: None if (i, n) == (1, 3) else after(i, n))
     expect(one == ['hooks-order-acmp: the command 0x7413 has no answer on interface 1'], one)
+    other = unproved(after, f.ACMP['PROBE_TX_RESPONSE'])
+    expect(sum('has no answer' in x for x in other) == 8, other)
     crossed = unproved(lambda i, n: (1 - i, 2000 + n) if (i, n) == (0, 2) else after(i, n))
     expect(crossed == ['hooks-order-acmp: the command 0x7402 has no answer on interface 0'], crossed)
     apart = unproved(lambda i, n: (i, 1000 + 40 * i + 10 * n + 5))
@@ -160,7 +163,7 @@ def check_logged() -> None:
 
 def check_own_logs() -> None:
     """The logs a run made are taken again on its build, and refused with another model, script or flash times, with
-    no record of what made them, and when absent."""
+    no record of what made them, when absent, and when another log stands in their place."""
     group = Group('g', ['wait cycles 1'], save=dict(flash_us=(90000, 400)))
     with tempfile.TemporaryDirectory() as tmp, patch.object(run.subprocess, 'run', lambda *a, **k: None):
         out = Path(tmp)
@@ -175,6 +178,9 @@ def check_own_logs() -> None:
             run.run_groups(out, SPEC, out, [group], 1)
             lost.unlink()
             expect(run.stale_logs(out, SPEC, [group]) == ['g'], f'a log is taken without {lost.name}')
+        run.run_groups(out, SPEC, out, [group], 1)
+        (out / 'g.log').write_text('RESULT: PASS\n')
+        expect(run.stale_logs(out, SPEC, [group]) == ['g'], 'a log copied over its own is taken')
 
 
 def check_recorded() -> None:
@@ -231,7 +237,12 @@ def record_but(key: str) -> Callable[[dict, Group], dict]:
     return lambda spec, group: {k: v for k, v in RECORD(spec, group).items() if k != key}
 
 
-def answers_anywhere(log: grade.Log) -> dict[tuple[int, int, int], int]:
+def answers_of_any_type(log: grade.Log) -> dict[tuple[int, int, int, int], int]:
+    """acmp_answers with each answer counted as every type of response."""
+    return {(*key[:3], kind): c for key, c in ANSWERS(log).items() for kind in range(1, 16, 2)}
+
+
+def answers_anywhere(log: grade.Log) -> dict[tuple[int, int, int, int], int]:
     """acmp_answers with each answer counted on both interfaces."""
     return {(i, *key[1:]): c for key, c in ANSWERS(log).items() for i in range(2)}
 
@@ -246,6 +257,8 @@ MUTANTS: tuple[tuple[str, Callable[[], AbstractContextManager], str], ...] = (
     ('coverage: an interface that compared nothing is not reported', replaced(
         hooks, 'acmp_unproved', unproved_but('no order was compared')), ANSWERED),
     ('coverage: an answer on another interface counts', replaced(hooks, 'acmp_answers', answers_anywhere), ANSWERED),
+    ('coverage: an answer of another type counts (the earlier rule)', replaced(
+        hooks, 'acmp_answers', answers_of_any_type), ANSWERED),
     ('coverage: an ordering group whose check applied to nothing passes', replaced(
         hooks, 'ORDER_GROUPS', {}), ANSWERED),
     ('coverage: a run of every group owes nothing (the earlier rule)', replaced(
@@ -267,6 +280,8 @@ MUTANTS: tuple[tuple[str, Callable[[], AbstractContextManager], str], ...] = (
         run, 'log_record', record_but('model')), OWN_LOGS),
     ('regrade: a log of another script is taken', replaced(run, 'log_record', record_but('script')), OWN_LOGS),
     ('regrade: a log of other flash times is taken', replaced(run, 'log_record', record_but('flash_us')), OWN_LOGS),
+    ('regrade: a log copied over its own is taken (the earlier rule)', replaced(
+        run, 'log_digest', lambda out, group: ''), OWN_LOGS),
     ('regrade: every log is taken', replaced(run, 'stale_logs', lambda out, spec, groups: []), OWN_LOGS),
     ('record: every late path may be recorded (the earlier rule)', replaced(
         run, 'late', lambda findings, record: [] if record else findings), RECORDED),
