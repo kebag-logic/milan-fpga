@@ -427,6 +427,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #854 the tap's drop count, eight defects; #787 the REBOOT's reset, eight defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
 | #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
 | The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
+| #899 the one simulation behind the split hooks harness's groups, seven defects in `shared_steps.hpp` | `tb/verilator/ctrl_service_budget/shared_steps_test.py`; `tb/verilator/ctrl_service_hooks/run.py --self-test` runs it too | Authors and reviewers changing `shared_steps.hpp` or `run_script` in `ctrl_service_budget/sim_main.cpp`. It needs a C++ compiler only and takes under a minute |
 | #665 the saved-state store's cases on the split CPU, four defects planted in the store and its flash port | `tb/verilator/nvm_split_target/run.py --point 1x1 --build-dir <scratch-directory>`, and `--point 8x8` | Authors and reviewers changing `nvm_store.c`, `nvm_flash_litespi.c` or this bench. It needs the RV32 compiler and LiteX; [cases](../../tb/verilator/nvm_split_target/README.md#controls-and-self-test) |
 
 The default sweep still runs both render legs and the leg-side defect arms,
@@ -1022,6 +1023,26 @@ reset window and holds the mode across a published link-down (S1, S2).
 `--self-test` plants the defects its `PLANTS` table lists in a copy of
 `milan_gmii_mii.py`, each caught by its named check. `run_litex_sims.sh` runs
 it. The mode itself is deferred (#1058): no shipping or lab image builds it.
+
+Three benches cover the parts of a Zynq-7020 board with KSZ9031 PHYs, in
+Verilator, each with a `--self-test` that plants a defect for every check:
+
+- `test_milan_ksz9031_starter.py`: the PHY's 125 MHz is switched on over the
+  management bus. The design waits until that clock runs. A PHY with other pad
+  skews than the pin constraints count on is refused.
+- `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
+- `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
+  image without a processor. A reset between two scans writes nothing. An old
+  answer never comes under a new index.
+
+[`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
+[the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
+checks the port's reset, the constraint calls and the pin delays.
+
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these four and
+judges their planted defects. The harness must print one verdict for each
+check. The defect must fail exactly the checks named with it. A harness that
+crashes is an error, not a caught defect.
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

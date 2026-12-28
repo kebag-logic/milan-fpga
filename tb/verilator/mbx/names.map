@@ -1,0 +1,114 @@
+# The inner names of KL_mbx_rx that changed, old and new. scripts/signal_rename.py checks them.
+module KL_mbx_rx
+
+# sizes
+NT_C          TERMS_C
+NM_C          TUPLES_C
+QD_C          QUEUE_DEPTH_C
+TW_C          TERM_IDX_W_C
+NB_C          BOUND_PER_IF_C
+NE_C          BOUND_ENTRIES_C
+KW_C          ENTRY_IDX_W_C
+RD_C          EID_WORDS_C
+RW_C          EID_ADDR_W_C
+BO_C          BOUND_OFFSET_C
+
+# the frame as it arrives
+take_w        byte_taken_w
+cnt_r         frame_bytes_r
+wacc_r        word_part_r
+lane_r        byte_lane_r
+widx_r        word_count_r
+q_idx_r       q_word_idx_r
+dst_r         dst_mac_r
+b12_r         ethertype_hi_r
+b13_r         ethertype_lo_r
+sub_r         subtype_r
+msg_r         msg_type_r
+if_r          frame_if_r
+own_if_w      frame_if_in_range_w
+eqown_r       own_so_far_r
+eqzero_r      zero_so_far_r
+
+# its channel
+cls_at_w      at_deciding_byte_w
+cls_hit_w     tuple_hit_w
+cls_ch_w      tuple_channel_w
+ctrl_et_w     control_ethertype_w
+cls_done_r    channel_decided_r
+hit_r         to_open_channel_r
+ch_r          channel_r
+mis_r         unmatched_control_r
+
+# the bound-talker tables: the host's side
+en_r          bound_en_r
+vlo_r         eid_lo_written_r
+vhi_r         eid_hi_written_r
+hk_w          host_entry_w
+hhi_w         host_reg_is_eid_hi_w
+heid_w        host_reg_is_eid_w
+howe_w        host_owes_copy_w
+hrd_r         host_read_r
+hrk_r         host_read_entry_r
+hrhi_r        host_read_was_hi_r
+rb_mem_r      eid_mem_r
+rb_wa_w       eid_write_addr_w
+rb_a_w        eid_read_addr_w
+rb_q_w        eid_word_w
+rb_vld_w      eid_word_written_w
+
+# the copier, which gives each entry its identity as bytes
+owed_r        copy_owed_r
+cp_busy_r     copy_busy_r
+cp_k_r        copy_entry_r
+cp_b_r        copy_byte_r
+cp_step_w     copy_step_w
+c_d_w         copy_data_w
+c_sh_w        copy_shift_w
+sr_r          identity_bytes_r
+
+# the compare of the frame's identity with the entries
+cmp_w         identity_taken_w
+cmp_b_w       identity_idx_w
+fok_w         frame_has_table_w
+fif_w         table_if_w
+live_w        entry_live_w
+c_tap_w       entry_byte_w
+eq_w          entry_byte_equal_w
+match_r       entry_match_r
+
+# the ring
+wr_head_r     write_head_r
+head_pub_r    head_published_r
+used_w        stored_words_w
+cused_w       unread_words_w
+free_w        free_words_w
+wen_w         ring_we_w
+waddr_w       ring_addr_w
+wdata_w       ring_data_w
+
+# the verdict and what it moves
+fin_ready_w   take_verdict_w
+act_w         verdict_acts_w
+bad_w         does_not_fit_w
+vd_drop_r     verdict_drop_r
+vd_rate_r     verdict_rate_drop_r
+vd_acc_r      verdict_store_r
+vd_mis_r      verdict_mismatch_r
+accept_w      store_w
+drop_w        count_rx_drop_w
+rate_w        count_rate_drop_w
+mis_w         count_mismatch_w
+drop_r        rx_drop_r
+
+# the token buckets
+tok_now_w     token_now_w
+refill_r      since_refill_ms_r
+tokens_nx_w   tokens_next_w
+rel_w         commit_held_w
+
+# the same names in other modules
+elsewhere  tb/verilator/mbx/mutants.py  ch_r    # KL_mbx_tx's register
+elsewhere  tb/verilator/mbx/mutants.py  lane_r  # KL_mbx_tx's register
+elsewhere  tb/verilator/mbx/mutants.py  free_w  # KL_mbx_evt's wire
+elsewhere  tb/verilator/mbx/mutants.py  used_w  # KL_mbx_evt's wire

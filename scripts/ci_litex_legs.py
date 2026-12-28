@@ -44,6 +44,11 @@ SECONDS = {
     "test_gptp_tx_timestamp": 461,
     #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
+    #: measured locally (15, 2, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows
+    "test_milan_jtag_bridge": 21,
+    "test_milan_jtag_image": 3,
+    "test_milan_ksz9031_starter": 29,
+    "test_milan_rgmii_ksz9031": 18,
     "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 14,
     "test_retained_cdc_storage": 331,
@@ -61,6 +66,10 @@ LARGEST = {
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
     "test_milan_gmii_mii": 5,
+    "test_milan_jtag_bridge": 21,
+    "test_milan_jtag_image": 3,
+    "test_milan_ksz9031_starter": 29,
+    "test_milan_rgmii_ksz9031": 18,
     "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 15,
     "test_retained_cdc_storage": 336,

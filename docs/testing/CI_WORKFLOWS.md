@@ -164,6 +164,8 @@ Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre
 It reads the checkout and the changed-file list alone, and takes about a second.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
+It also runs the runtime builder, `ctrl_image_runtime.py`, with a compiler that only records its arguments, and refuses a compile that does not end with `ctrl_build.RV32_CODE_FLAGS` (#723).
+`held` judges the RV32 compiles of the checkout's C sources in the capture the same way (`ctrl_configs.rv32_compile_reasons`).
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
 `firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.
@@ -215,6 +217,12 @@ matrix's leg count, and every other job to none: a COUNT above the matrix's woul
 in no leg while every leg passed.
 No job's limit changed. The docs gates run on five workers: the firmware controls and both contract gates on
 `docs-gates-3`, the saved-state writer on `docs-gates-4`, each step whole with its receipt (below).
+
+`Datapath leg runner tests` (#720) runs both tests of `tb/verilator/milan_dp/sim_pool.py` on `docs-gates-0`.
+They hold the runner on real processes and the `run` recipe's leg inventory, and build no model.
+The step ends a run after 900 s, and the arm or control without a verdict then fails by name.
+A runner that ends before a leg starts fails it at once.
+Both took 93 s together on a loaded workstation (66 s and 27 s); the table below counts 120 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -3785,7 +3793,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 738 | 1620 | 882 |
+| `docs-gates-0` | 858 | 1620 | 762 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

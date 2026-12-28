@@ -27,20 +27,20 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 224 |
+| current | 226 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **260** |
+| **total** | **262** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 34 | 33 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 115 | 115 | 0 | 0 | 0 | 0 |
+| module READMEs | 116 | 116 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
-| reference | 24 | 13 | 11 | 0 | 0 | 18 |
+| reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
 
@@ -106,7 +106,7 @@ Areas follow the directory tree.
 - [docs/fpga](#docsfpga) (2)
 - [docs/guides](#docsguides) (10)
 - [docs/history](#docshistory) (22)
-- [docs/integration](#docsintegration) (7)
+- [docs/integration](#docsintegration) (8)
 - [docs/limitations](#docslimitations) (3)
 - [docs/litex](#docslitex) (2)
 - [docs/overview](#docsoverview) (3)
@@ -114,7 +114,7 @@ Areas follow the directory tree.
 - [docs/templates](#docstemplates) (2)
 - [docs/testing](#docstesting) (14)
 - [docs/traceability](#docstraceability) (3)
-- [hdl](#hdl) (50)
+- [hdl](#hdl) (51)
 - [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
@@ -173,7 +173,7 @@ Areas follow the directory tree.
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
 | [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/MAAP_FABRIC.md](design/MAAP_FABRIC.md) | maintainer | MAAP in fabric - design + reference contract (task #18) | `hdl/ieee1722/maap`, `hdl/milan`, `tb/verilator/maap`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
-| [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `sw/mailbox`, `hdl/milan/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
+| [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `hdl/milan/mailbox`, `sw/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_AREA_PLAN.md](design/MARK_II_AREA_PLAN.md) | maintainer | Mark II area plan | `syn/ooc`, `sw/litex`, `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_STREAM_ENGINES.md](design/MARK_II_STREAM_ENGINES.md) | maintainer | Mark II stream engines at 32x32 | Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | design |
 | [docs/design/MEDIA_CLOCK_FOLLOWING.md](design/MEDIA_CLOCK_FOLLOWING.md) | maintainer | Media-clock following: one selected AAF or CRF source | `hdl/ieee1722/crf`, `hdl/milan`, `sw/builder`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
@@ -285,6 +285,7 @@ Areas follow the directory tree.
 | [docs/integration/AXIS_CORES_ON_BAREMETAL_SOC.md](integration/AXIS_CORES_ON_BAREMETAL_SOC.md) | integrator | Fabric AXI-Stream cores on the bare-metal SoC | `tb/verilator/milan_dp` | stale | 1 finding(s): D0-034 | D0 | reference |
 | [docs/integration/BAREMETAL_FIRMWARE.md](integration/BAREMETAL_FIRMWARE.md) | firmware developer | Bare-metal AX7101 firmware profile | `sw/litex`, `scripts`, `sw/builder` | stale | 5 finding(s): D0-011, D0-012, D0-013, D0-061, D0-062 | D0 | reference |
 | [docs/integration/BOARD_PORTING_AX7101.md](integration/BOARD_PORTING_AX7101.md) | integrator | Board porting - Alinx AX7101 (XC7A100T-2FGG484I) | `sw/litex` | stale | 3 finding(s): D0-010, D0-038, D0-039 | D0 | reference |
+| [docs/integration/BOARD_ZYNQ7020.md](integration/BOARD_ZYNQ7020.md) | integrator | Zynq-7020 test board: build, load and judge an image | `sw/litex`, `configs`, `sw/builder` | current | no recorded contradiction | area lane | reference |
 | [docs/integration/BUILDING.md](integration/BUILDING.md) | integrator | Building bitstreams - the AX7101 build flow | `sw/litex`, `scripts`, `sw/builder` | current | no recorded contradiction | D0 | reference |
 | [docs/integration/INTEGRATION_GUIDE.md](integration/INTEGRATION_GUIDE.md) | integrator | Datapath integration contract | `sw/litex`, `tb/verilator/milan_dp`, Milan v1.2, 802.1Q | stale | 3 finding(s): D0-063, D0-064, D0-065 | D0 | reference |
 | [docs/integration/PORTING_GUIDE.md](integration/PORTING_GUIDE.md) | integrator | Porting guide | `syn/yosys` | current | no recorded contradiction | D0 | reference |
@@ -374,14 +375,14 @@ Areas follow the directory tree.
 | [hdl/common/eth_event_counter/README-tests.md](../hdl/common/eth_event_counter/README-tests.md) | verification | `common/eth_event_counter` -- modules & test coverage | `hdl/common/eth_event_counter` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/ethernet_events.md](../hdl/common/eth_event_counter/doc/ethernet_events.md) | maintainer | Entity: ethernet_events | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/event_counter.md](../hdl/common/eth_event_counter/doc/event_counter.md) | maintainer | Entity: event_counter | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
-| [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `hdl`, `configs` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `configs`, `hdl` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-tests.md](../hdl/ieee1722/aaf/README-tests.md) | verification | `ieee1722/aaf` -- modules & test coverage | `hdl/ieee1722/aaf`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, `tb/verilator/aaf_audio_loop`, `tb/verilator/avtp_rxmon`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
-| [hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md](../hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md) | maintainer | Entity: KL_i2s_playback | `hdl/ieee1722/aaf` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md](../hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md) | maintainer | Entity: KL_i2s_playback | `hdl/ieee1722/aaf`, `tb/verilator/i2spb`, `tb/verilator/mmcm_servo` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/TEST_RESULTS.md](../hdl/ieee1722/aaf/doc/TEST_RESULTS.md) | verification | AAF receive path - test results | `hdl/ieee1722/aaf`, `hdl/ieee1722/avtp`, `tb/verilator/aaf` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/audio_frontend_family.md](../hdl/ieee1722/aaf/doc/audio_frontend_family.md) | maintainer | Audio capture front-end family - interface contract | `hdl/ieee1722/aaf`, `sw/builder`, `tb/verilator/aes3` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/avtp/README-tests.md](../hdl/ieee1722/avtp/README-tests.md) | verification | `ieee1722/avtp` -- modules & test coverage | `hdl/ieee1722/avtp`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
-| [hdl/ieee1722/avtp/doc/KL_avtp_rx_monitor/KL_avtp_rx_monitor.md](../hdl/ieee1722/avtp/doc/KL_avtp_rx_monitor/KL_avtp_rx_monitor.md) | maintainer | Entity: KL_avtp_rx_monitor | `hdl/ieee1722/avtp`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/avtp/doc/KL_avtp_rx_monitor/KL_avtp_rx_monitor.md](../hdl/ieee1722/avtp/doc/KL_avtp_rx_monitor/KL_avtp_rx_monitor.md) | maintainer | Entity: KL_avtp_rx_monitor | `hdl/ieee1722/avtp`, `tb/verilator/aaf_audio_loop`, `tb/verilator/avtp_rxmon`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/avtp/doc/TEST_RESULTS.md](../hdl/ieee1722/avtp/doc/TEST_RESULTS.md) | verification | AAF/AVTP stream field campaign (tsn-gen driven) | `hdl/ieee1722/avtp`, `tb/verilator/tsn_fuzz`, `hdl/ieee1722/aaf` | current | generated page | area lane | module READMEs |
 | [hdl/ieee1722/avtp/doc/kl-avtp-common-parser/KL_avtp_common_parser.md](../hdl/ieee1722/avtp/doc/kl-avtp-common-parser/KL_avtp_common_parser.md) | maintainer | Entity: KL_avtp_common_parser | `hdl/ieee1722/avtp`, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/crf/README-tests.md](../hdl/ieee1722/crf/README-tests.md) | verification | `ieee1722/crf` -- modules & test coverage | `hdl/ieee1722/crf`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
@@ -393,13 +394,13 @@ Areas follow the directory tree.
 | [hdl/ieee8021as/gptp_plane/doc/TEST_RESULTS.md](../hdl/ieee8021as/gptp_plane/doc/TEST_RESULTS.md) | verification | gPTP/802.1AS field campaign (tsn-gen driven) | `hdl/ieee8021as/gptp_plane`, `gptp-processor`, `tb/verilator/tsn_fuzz`, Milan v1.2, 802.1AS | current | generated page | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/README-tests.md](../hdl/ieee8021as/ptp_timestamp/README-tests.md) | verification | `ieee8021as/ptp_timestamp` -- modules & test coverage | `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_core.md](../hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_core.md) | maintainer | Entity: ptp_ts_core | `hdl/ieee8021as/ptp_timestamp`, `tb/verilator/ptp_ts`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
-| [hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md](../hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md) | maintainer | Entity: ptp_ts_top | `hdl/ieee8021as/ptp_timestamp` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md](../hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md) | maintainer | Entity: ptp_ts_top | `hdl/ieee8021as/ptp_timestamp`, `tb/verilator/ptp_ts`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/doc/timestamp_counter.md](../hdl/ieee8021as/ptp_timestamp/doc/timestamp_counter.md) | maintainer | Entity: timestamp_counter | `hdl/ieee8021as/ptp_timestamp`, `tb/verilator/gptp_shadow`, `tb/verilator/ptp` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021q/filtering/README-tests.md](../hdl/ieee8021q/filtering/README-tests.md) | verification | `ieee8021q/filtering` -- modules & test coverage | `hdl/ieee8021q/filtering`, 802.1Q | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee8021q/filtering/doc/tcam.md](../hdl/ieee8021q/filtering/doc/tcam.md) | maintainer | `tcam` - ternary CAM destination-MAC database (design doc) | `hdl/ieee8021q/filtering`, `tb/verilator/tcam` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021q/ts/README-tests.md](../hdl/ieee8021q/ts/README-tests.md) | verification | `ieee8021q/ts` -- modules & test coverage | `hdl/ieee8021q/ts`, 802.1Q | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee8021q/ts/doc/credit_based_shaper/credit_based_shaper.md](../hdl/ieee8021q/ts/doc/credit_based_shaper/credit_based_shaper.md) | maintainer | Entity: credit_based_shaper | `hdl/ieee8021q/ts`, `tb/verilator/cbs`, `tb/verilator/shaper_core`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
-| [hdl/ieee8021q/ts/doc/traffic_classifier/traffic_classifier.md](../hdl/ieee8021q/ts/doc/traffic_classifier/traffic_classifier.md) | maintainer | Entity: traffic_classifier | `hdl/ieee8021q/ts` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee8021q/ts/doc/traffic_classifier/traffic_classifier.md](../hdl/ieee8021q/ts/doc/traffic_classifier/traffic_classifier.md) | maintainer | Entity: traffic_classifier | `hdl/ieee8021q/ts`, `hdl/common`, `tb/verilator/classifier`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021q/ts/doc/traffic_controller_802_1q/traffic_controller_802_1q.md](../hdl/ieee8021q/ts/doc/traffic_controller_802_1q/traffic_controller_802_1q.md) | maintainer | Entity: traffic_controller_802_1q | `hdl/ieee8021q/ts`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021q/ts/doc/traffic_queues/traffic_queues.md](../hdl/ieee8021q/ts/doc/traffic_queues/traffic_queues.md) | maintainer | Entity: traffic_queues | `hdl/ieee8021q/ts` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021q/ts/doc/traffic_shaping_core/traffic_shaping_core.md](../hdl/ieee8021q/ts/doc/traffic_shaping_core/traffic_shaping_core.md) | maintainer | Entity: traffic_shaping_core | `hdl/ieee8021q/ts` | current | no recorded contradiction | area lane | module READMEs |
@@ -409,6 +410,7 @@ Areas follow the directory tree.
 | [hdl/milan/doc/KL_nvm_backend.md](../hdl/milan/doc/KL_nvm_backend.md) | maintainer | `KL_nvm_backend`: the device behind the saved state | `hdl/milan/doc`, `hdl/milan`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/doc/KL_pp_shadow.md](../hdl/milan/doc/KL_pp_shadow.md) | maintainer | `KL_pp_shadow`: the protocol processor in the datapath | `hdl/milan/doc`, `hdl/milan`, `tb/verilator/nvm_cosim`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/mailbox/README-tests.md](../hdl/milan/mailbox/README-tests.md) | verification | `milan/mailbox` -- modules & test coverage | `hdl/milan/mailbox` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
+| [hdl/milan/mailbox/doc/KL_mbx_rx.md](../hdl/milan/mailbox/doc/KL_mbx_rx.md) | maintainer | `KL_mbx_rx`: the receive side of the mailbox | `hdl/milan/mailbox`, `tb/verilator/mbx`, `sw/mailbox` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/map/README-parameters.md](../hdl/milan/map/README-parameters.md) | maintainer | README-parameters: `KL_map_records` | `hdl/milan/map`, `hdl/milan`, `scripts`, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/map/README-tests.md](../hdl/milan/map/README-tests.md) | verification | `milan/map` -- modules & test coverage | `hdl/milan/map` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/milan/map/doc/KL_map_records.md](../hdl/milan/map/doc/KL_map_records.md) | maintainer | KL_map_records | `hdl/milan/map`, `tb/verilator/map_records`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |

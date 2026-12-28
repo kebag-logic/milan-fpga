@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Link the split image, export the test SoC and compile its native model.
 
-The image is ctrl_srp_image.py --with-aecp --layout split, unmodified, on the runtime ctrl_image_runtime.py builds
-(through runtime_ssp.py, #723). Its saved-state flash port is compiled against the split SoC's own map (flash_map():
+The image is ctrl_srp_image.py --with-aecp --layout split, unmodified, on the runtime ctrl_image_runtime.py builds.
+Its saved-state flash port is compiled against the split SoC's own map (flash_map():
 gen_flash_port.py over the csr.csv milan_soc.py exports for the shape, #665), and the test SoC places the flash and
 timer0 there. Every input of the native model and of its run is hashed into build.json: the checkout's sources, the
 firmware source trees the image is compiled from, the image, its runtime archives and the ROM files the model reads at
@@ -338,7 +338,8 @@ def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', v
     import litex
     out.mkdir(parents=True, exist_ok=True)
     runtime = out / 'runtime'
-    run([sys.executable, '-B', str(HERE / 'runtime_ssp.py'), '--picolibc', picolibc.data_location,
+    run([sys.executable, '-B', str(ROOT / 'sw/firmware/ctrl/test/ctrl_image_runtime.py'),
+         '--picolibc', picolibc.data_location,
          '--compiler-rt', compiler_rt.data_location,
          '--litex-software', str(Path(litex.__file__).parent / 'soc/software'),
          '--output', str(runtime)], out / 'runtime.log', cwd=ROOT)
@@ -564,7 +565,7 @@ ACCESSORS = (
     ('lsu_rsp_id', 'unsigned', 'VexiiRiscv', 'LsuCachelessPlugin_logic_bus_rsp_payload_id'),
     ('lsu_rsp_error', 'bool', 'VexiiRiscv', 'LsuCachelessPlugin_logic_bus_rsp_payload_error'),
     ('rx_commit', 'bool', 'KL_mbx_rx', 'commit_w'),
-    ('rx_channel', 'unsigned', 'KL_mbx_rx', 'ch_r'),
+    ('rx_channel', 'unsigned', 'KL_mbx_rx', 'channel_r'),
     ('rx_hold', 'bool', 'KL_mbx_rx', 'hold_w'),
     ('evt_write', 'bool', 'KL_mbx_evt', 'wr_en_o'),
     ('evt_addr', 'unsigned', 'KL_mbx_evt', 'wr_addr_o'),
@@ -725,9 +726,9 @@ def config_header(build_dir: Path, spec: dict, table: dict[str, int],
         path, prefix = paths[module]
         mask = ' & 1u' if name.endswith('_id') else ''
         lines.append(f'inline {ctype} {name}(const Vsim& dut) {{ return {path}->{prefix}{var}{mask}; }}')
-    path, prefix = paths['KL_mbx_rx']   # a held record's commit (#917): rel_w[c], a bit for each channel
+    path, prefix = paths['KL_mbx_rx']   # a held record's commit (#917): commit_held_w[c], a bit for each channel
     lines.append(f'inline unsigned rx_release(const Vsim& dut) {{ unsigned h = 0; for (unsigned c = 0; c < n_ch; ++c) '
-                 f'h |= static_cast<unsigned>({path}->{prefix}rel_w[c] & 1u) << c; return h; }}')
+                 f'h |= static_cast<unsigned>({path}->{prefix}commit_held_w[c] & 1u) << c; return h; }}')
     if beats > 1:
         lines += ['inline unsigned fetch_cmd_id(const Vsim&) { return 0u; }',
                   'inline unsigned fetch_rsp_id(const Vsim&) { return 0u; }']
@@ -845,7 +846,8 @@ def run_inputs(build_dir: Path, spec: dict) -> list[Path]:
     return [Path(spec['elf']), *([Path(spec['flash_image'])] if spec.get('flash_image') else []),
             *[Path(spec['flash_map']) / name for name in FLASH_MAP_FILES],
             *sorted((build_dir / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
-            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', *observers.observe_files(HERE, spec),
+            build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', HERE / 'shared_steps.hpp',
+            *observers.observe_files(HERE, spec),
             SIBLING / 'flash.hpp', *[Path(s) for s in spec['sources']]]
 
 
@@ -931,17 +933,7 @@ def build(build_dir: Path, shape: str, n_if: int, mutation: str = 'none', varian
     if refused:
         raise RuntimeError(f"the test SoC is not the split placement's: {'; '.join(refused)}")
     spec['flash_image'] = str(flash_image) if flash_image else None
-    sys.path.insert(0, str(ROOT / 'sw/mailbox'))
-    from mailbox_model import load
-    contract = load()
-    regs = {r.name: r.offset for r in contract.registers}
-    tick = next(e for e in contract.event_types if e.name == 'TICK')
-    count = next(f for w in tick.words if w.index == 1 for f in w.fields if f.name == 'COUNT')
-    spec.update(channels=len(contract.channels), filter_en=regs['FILTER_EN'], tmr_cmd=regs['TMR_CMD'],
-                evt_tail=regs['EVT_TAIL'], ev_words=contract.ev_words,
-                ev_tick=dict(type=tick.value, count_lsb=count.lsb, count_width=count.width),
-                ch_base=contract.ch_base, ch_stride=contract.ch_stride,
-                tx_head={r.name: r.offset for r in contract.ch_registers}['TX_HEAD'])
+    spec.update(observers.contract_fields())
     spec['variant'] = label(variant)
     verilate(build_dir, spec, table, JOBS)
     spec['inputs'] = digest(run_inputs(build_dir, spec), build_dir)

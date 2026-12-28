@@ -88,7 +88,8 @@ The table's per-pass share section gives each group's work passes, those over th
 **A save in a composed window.**
 [`save_window.py`](save_window.py)'s groups, named `backlog-adp@<phase>-<k>`, open `backlog-adp`'s window, the heaviest the harness stages, while a save of the saved-state store is in each of its flash phases (#665).
 A SET_NAME 1.5 s into the window's 2 s wait for MAAP starts the save, and the bind the window needs after that wait is persisted and joins it: its binding record's 100 ms window (#1009) ends the save's first-dirty window 100 ms after the bind, and the capture, seal and erase, a step a pass (#920), follow the window's set-up.
-Each phase starts at a flash event of that save, which the stimulus waits for (`wait flash`): the erase for the blank check, the first page program for the program phase, and 2 ms with no program after the last one for the verify.
+Each phase starts at a flash event of that save, which the stimulus waits for (`wait flash`): the erase for the blank check, the first page program for the program phase, and the container's last page program, 2 ms after it, for the verify.
+The last page is counted from the container's length: at two interfaces the pages once came 2.9 ms apart, so a pause does not show the end of the program phase.
 `grade.save_phase` refuses a window that did not open inside its phase of the first save, read off the save's page programs in the log's `FLASHOP` lines alone, since its read-backs run in passes the log gives only as their run's longest: after the erase and before the first page, within 2 ms of a page or before a later one (an aged window's flood paces a page every other aged step, 60 ms apart), or 2 ms or more after the last one.
 A save in flight takes a step in every pass that took no input and has room (#920; `nvm_store.c`, `nvm_store_step`), so the blank check and the verify read back 128 bytes in every such pass, about 1 ms each, and their windows open 2 ms into the phase at eight phases 0.125 ms apart; the program phase issues a page in every other pass, so its windows open at eight phases 0.25 ms apart. A window's records then hold the step off but for its age limit, as before.
 Each window must commit `backlog-adp`'s defined load, its probe is an instance of `backlog-adp`'s path and its records of the composed rows', and every pass of the group is held to the share.
@@ -475,12 +476,12 @@ Until the fix, the harness handed the generator each region at its power-of-two 
 The cover and the pieces differ only in address-decode lines, so neither changes timing.
 `--cpu-regions as-built` builds the SoC without the region-decode hookup, whose refusals would stop it, so the generator is handed the whole regions: the single-mask decode, which reproduces the fault.
 
-The TSN stack boundary gate finds six of this harness's files by text, because they name the firmware's tree.
+The TSN stack boundary gate finds files of this harness by text, because they name the firmware's tree.
 Each is listed in [`ctrl_configs.py`](../../../sw/firmware/ctrl/test/ctrl_configs.py) with its reason.
 None is one of the gate's known builders.
 No hosted job runs the harness's build, which needs picolibc's and compiler-rt's packages, the patched LiteX tree and Verilator together.
 
-- `build.py`, `runtime_ssp.py`, `scenario.py`, `selftest.py` and `split_soc.py` are in `OUTSIDE`.
+- `build.py`, `scenario.py`, `selftest.py` and `split_soc.py` are in `OUTSIDE`.
   `build.py` hands its image to `ctrl_srp_image.py`, run unchanged at the shapes, interface counts and AECP composition the gate runs it at.
   The `--xip` arm relinks the image's objects through `ctrl_srp_image.link`, with the reset entry copied unchanged and only the linker script edited.
   Its own compiles build the Verilator model.
@@ -568,7 +569,7 @@ A table's verdict is **fits** within the budget, **MISS T_svc** over T_svc but w
 ### A held record
 
 A frame its channel's bucket had no token for is held (#917; [MAILBOX_SPLIT.md, The held frame](../../../docs/design/MAILBOX_SPLIT.md#the-held-frame)): `KL_mbx_rx` writes its record past RX_HEAD at its verdict and commits it at the channel's next refill.
-The testbench prints the hold as `RXH <cycle> <channel>`, in its commit's place, and the commit as `RXR <cycle> <channel>`, reading `hold_w` and `rel_w[c]` passively ([`observe.vlt`](observe.vlt)).
+The testbench prints the hold as `RXH <cycle> <channel>`, in its commit's place, and the commit as `RXR <cycle> <channel>`, reading `hold_w` and `commit_held_w[c]` passively ([`observe.vlt`](observe.vlt)).
 [`held.py`](held.py) credits the commit to the frame that channel holds: never to a frame ended since, which the filter or the bucket refused, nor to another channel's.
 A channel holding a record commits it first, after its hold: `KL_mbx_rx` refuses every passing frame of the channel at its verdict while one is held, and a refill commits only a record held in an earlier clock.
 So a held-record commit on a channel holding none, a second hold on a channel holding one, a commit later than the held allowance after the frame's last byte, a commit stamped at or before its hold, and any other commit (`RXC`) on the channel while it holds one, a later frame overtaking it, are refused; a held record never committed by the run's end is refused as not served.
@@ -1021,8 +1022,8 @@ Every window committed exactly its defined load (the run refuses one that did no
 2. **The linked image addresses placeholders**, not the split SoC (the address table above).
    At this head only the mailbox's is; the flash port's are generated from the split SoC's `csr.csv`.
    The target platform firmware owns the mailbox's.
-3. **#723 is open**: the runtime recipe builds without `-fno-stack-protector` and the image does not link.
-   [`runtime_ssp.py`](runtime_ssp.py) runs it unchanged with that one flag.
+3. **The runtime recipe built without `-fno-stack-protector`** ([#723](https://github.com/kebag-logic/milan-fpga/issues/723)), so the image of that head did not link.
+   The runtime builder now takes `ctrl_build.RV32_CODE_FLAGS` whole, and the harness runs it directly.
 
 ## The instruction cache
 
@@ -1380,6 +1381,7 @@ Its checks:
   these five are [`selftest_maximum.py`](selftest_maximum.py)'s, which `selftest.py` runs;
 - the responses owed ahead are exactly the owed ones, in order; a command that may be dropped and is never answered is reported, unbounded, and one that may not is refused;
 - the defined loads, restated; every composed window of the real scenario, at one and two interfaces, sends and declares exactly its defined load; the owed row has its seven owed and its four behind;
+- every probe that starts at its own frame's commit names the interface its frame arrives on, at one and two interfaces, `srp-register-burst`'s rows included;
 - the real fan-out group registers the firmware's capacity (read from `aecp.h`) on every interface, every registration is each fan-out's recipient, and no requester is registered;
 - a control probe is an instance of its functional path; repeated instances count as one path, at their worst, with every miss;
 - the records ahead of an input; a served record's: an earlier record released after its commit is ahead of it, one released before is not; each path's worst instance, a starved one first, and the misses per path and per instance;
@@ -1540,6 +1542,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | save: a save over its stated worst case is no finding | a save not durable within its stated worst case fails the run, whatever the options record |
 | save: the age limit's plant is judged as a budget control | the age limit's plant is caught by save-starved's save not durable within its stated worst case |
 | save: a held group that commits fewer records than it offered is graded | a held group is refused unless its receive channels commit every record its load offered from its change |
+| save: the verify staged one page before the last | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period, a step a pass, the window opening after the save's own flash event |
 | save: a channel left out of the held load | every receive channel is held at its contract refill rate with its bursts through a save's stated worst case |
 | save: the held load a burst once, then nothing | every receive channel is held at its contract refill rate with its bursts through a save's stated worst case |
 | save: the starved save without its grandmaster flood | save-starved adds a grandmaster change as every pass starts from its change, save-held does not |
@@ -1599,6 +1602,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | leaveall: the participants' interfaces not told apart | a participant's join intervals are its own, and two MRPDUs with a periodic or LeaveAll timer, or no join timer, between them are none |
 | leaveall: an unowned LeaveAll not failing the run | a LeaveAll timer's run-out with its owner recorded unresolved, or with no owner recorded, is unowned and named, never bound to the LeaveAll that comes first |
 | leaveall: an absent LeaveAll taken for an unresolved one | no MRPDU of its owner after a run-out is absent and named where the log runs on past the owner's opportunity and the bound, and unresolved, not named, where it ends first |
+| register: a burst's last record named on interface 0, whatever interface it arrives on | every probe's own frame arrives on the interface its name says |
 | notice: a queued notice's bound is the first's | a queued notice's bound is the constants', 22 ms at one interface and 62 ms at two |
 | notice: the first of a queue is held to the queue's bound | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |
 | notice: the first of a queue is held to T_svc at both points (earlier rule) | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |
