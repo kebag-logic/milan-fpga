@@ -25548,6 +25548,44 @@ def _preservation_shim(tmp: Path, broken: str) -> Path:
     return where
 
 
+#: The file in a launch's HOME that gets one line for each builder run.
+BUILDER_CALLS = "builder.calls"
+
+
+def _launch_env(tmp: Path, path: str) -> dict[str, str]:
+    """The environment of a LAUNCH: a wrong one is seen, and starts nothing.
+
+    Its HOME holds what build.sh looks for before it launches: a Vivado
+    settings file, here empty, and a LiteX python3, here one that does
+    nothing.  So a launch that should have been refused gets to its LAUNCHED
+    line, and its detached job ends at once.  The python3 on PATH notes each
+    run of the builder and forwards it.  It answers the platform image's
+    check itself, or a checkout without an image would hide a wrong launch.
+    """
+    home = tmp / "home"
+    real = shutil.which("python3", path=path)
+    assert real, "this host has no python3 for the shim to forward to"
+    settings = re.search(r"^VIVADO_SETTINGS=\$HOME/(\S+)$",
+                         BUILD_SH.read_text(encoding="utf-8"), re.M)
+    assert settings, "build.sh no longer names its Vivado settings under HOME"
+    stubs = {
+        settings.group(1): "",
+        "litex-milan/venv/bin/python3": "#!/bin/bash\n",
+        "bin/python3": '#!/bin/bash\ncase "$1" in\n'
+                       f'*/endstation_builder.py) echo "$*" >> '
+                       f'"{home / BUILDER_CALLS}";;\n'
+                       '*/platform_image.py) exit 0;;\nesac\n'
+                       f'exec {real} "$@"\n',
+    }
+    for name, body in stubs.items():
+        stub = home / name
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text(body, encoding="utf-8")
+        stub.chmod(0o755)
+    return {"HOME": str(home), "TMPDIR": str(home),
+            "PATH": f"{home / 'bin'}:{path}"}
+
+
 def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
                              planted=None, recipe: str = "arty",
                              launch: bool = False,
@@ -25556,44 +25594,36 @@ def _run_broken_preservation(broken: str | None, tmp: Path | None = None,
 
     `broken` None runs the launcher with its real commands; `planted` binds
     a throwaway config to the recipe the way an operator's BUILD_CFG does.
-    A LAUNCH (no `--dry-run`) gets a HOME of its own, under which neither
-    the work directory nor the Vivado settings file exists: an arm that
-    failed to refuse would print its LAUNCHED line and start nothing, so
+    A LAUNCH (no `--dry-run`) runs in the environment of `_launch_env`, so
     the launch half is graded on any box with no bitstream reachable.  Its
     temporary directory is there too, so a snapshot it keeps goes with it.
     """
     env = {k: v for k, v in os.environ.items() if k != "BUILD_CFG"}
     if planted is not None:
         env["BUILD_CFG"] = str(planted.relative_to(ROOT))
+    if launch:
+        assert tmp is not None, "a launch needs a HOME of its own"
+        env.update(_launch_env(tmp, env["PATH"]))
     if broken is not None:
         assert tmp is not None, "a broken command needs a directory to live in"
         env["PATH"] = f"{_preservation_shim(tmp, broken)}:{env['PATH']}"
-    if launch:
-        assert tmp is not None, "a launch needs a HOME of its own"
-        home = tmp / "home"
-        home.mkdir(exist_ok=True)
-        env["HOME"] = env["TMPDIR"] = str(home)
     args = [recipe] if launch else [recipe, "--dry-run"]
     return subprocess.run(["bash", str(launcher)] + args, cwd=SOC_DIR,
                           text=True, capture_output=True, env=env)
 
 
-#: What the launch arm says of a launch that went on; its control looks for it.
-RAN_THE_BUILDER = "still ran the builder"
-
-
-def _tree_owning_recipe() -> tuple[str, Path] | tuple[None, None]:
-    """The recipe the entity gate lets LAUNCH, and the artefact it reads.
+def _tree_owning_recipe() -> tuple[str, Path]:
+    """The first recipe the entity gate lets LAUNCH, and the artefact it reads.
 
     A real launch is refused by the entity-definition gate before it
-    reaches the preservation, so the launch arm can only be the recipe
-    whose config owns the tracked entity definition.  The builder says
-    which config that is, as it does for that gate.  A dry run's "would be
-    REFUSED" does not: it has other causes too, and a platform image that
-    is not built hid the owner from this search (#1239).  The provenance
-    line names the config, and the artefact a builder run of it rewrites.
+    reaches the preservation, so the launch arm needs a recipe whose config
+    owns the tracked entity definition.  `ces.tracked_owner` names that
+    config, and each recipe's provenance line names its own.  A dry run's
+    "would be REFUSED" does not help: it has other causes too, and a platform
+    image that is not built hid the owner from this search (#1239).
     """
-    tracked = TRACKED_ADP_SVH.read_text(encoding="utf-8")
+    source, owner = ces.tracked_owner(eb)
+    assert owner, f"no config is the tracked definition's source {source}"
     for name in _build_sh_recipe_names():
         proc = _run_broken_preservation(None, recipe=name)
         named = re.search(r"design argv from (\S+) \(regenerated from "
@@ -25601,10 +25631,15 @@ def _tree_owning_recipe() -> tuple[str, Path] | tuple[None, None]:
         assert proc.returncode == 0 and named, (
             f"{name}: a dry run gave no provenance line to read the config "
             f"from:\n{proc.stderr[-2000:]}")
-        if tracked == eb.emit_adp_shape_svh(
-                eb.load_config(str(ROOT / named.group(2)))):
-            return name, Path(named.group(1))
-    return None, None
+        artefact, config = Path(named.group(1)), named.group(2)
+        built = json.loads(artefact.read_text(encoding="utf-8"))
+        assert built["_source_config"] == config, (
+            f"{name}: the provenance line names {config}, but {artefact} is "
+            f"from {built['_source_config']}")
+        if config == source:
+            return name, artefact
+    raise AssertionError(f"no build.sh recipe is bound to {source}, which owns "
+                         "the tracked entity definition: no launch to grade")
 
 
 def _assert_refused(proc: Any, why: str, names: str) -> None:
@@ -25634,10 +25669,13 @@ def _grade_launch_over_a_failed_snapshot(
         before: bytes) -> None:
     """One real launch whose snapshot fails must refuse and start nothing.
 
-    It is graded on the artefact the recipe reads: a builder run rewrites
-    it, so an unmoved mtime is the proof that nothing ran.
+    The proof is the count of builder runs, and the time of the artefact
+    that a builder run rewrites.  The CSR header is only a guard here: a
+    config without `srp.rtl_table` never writes it.
     """
     csr = ROOT / eb.CSR_DEFAULTS_REL
+    calls = tmp / "home" / BUILDER_CALLS
+    calls.unlink(missing_ok=True)
     stamp = artefact.stat().st_mtime_ns
     proc = _run_broken_preservation("snapshot", tmp, recipe=recipe,
                                     launch=True, launcher=launcher)
@@ -25645,9 +25683,25 @@ def _grade_launch_over_a_failed_snapshot(
                     "COMPLETE copy")
     assert csr.read_bytes() == before, (
         f"a launch over a failed snapshot left {eb.CSR_DEFAULTS_REL} modified")
-    assert artefact.stat().st_mtime_ns == stamp, (
-        f"a launch over a failed snapshot {RAN_THE_BUILDER}: {artefact} "
-        "was rewritten although the file it protects could not be copied")
+    runs = len(calls.read_text().splitlines()) if calls.exists() else 0
+    kept = artefact.stat().st_mtime_ns == stamp
+    assert runs == 0 and kept, (
+        f"a launch over a failed snapshot ran the builder {runs} time(s) and "
+        f"{'kept' if kept else 'rewrote'} its artefact: {artefact}")
+
+
+#: Two careless launchers: a line of build.sh, what each has in its place, and
+#: the words of the grade that must catch it.  The first builds without a
+#: snapshot.  The second launches although its design argv was refused, which
+#: also shows that `_launch_env` lets a wrong launch get that far.
+CARELESS_LAUNCHERS = (
+    ('snapshot_tracked_generated || { rm -rf "$SNAP"; return 1; }',
+     "snapshot_tracked_generated",
+     "ran the builder 1 time(s) and rewrote its artefact"),
+    ('design=$(design_argv "$cfg") || exit 2',
+     'design=$(design_argv "$cfg") || design=""',
+     "build.sh exited 0"),
+)
 
 
 def _launch_over_a_failed_snapshot(tmp: Path, before: bytes) -> None:
@@ -25655,39 +25709,34 @@ def _launch_over_a_failed_snapshot(tmp: Path, before: bytes) -> None:
 
     Every other arm is a `--dry-run`, and a dry run is the case an operator
     reaches for; the refusals are the same code either way, but "the same
-    code" is the claim, so one arm runs it as a LAUNCH.  It has to be the
+    code" is the claim, so one arm runs it as a LAUNCH.  It has to be a
     recipe the entity gate accepts, because that gate refuses a launch
     before the preservation is reached.
 
-    The control is the same launch by a copy of build.sh that goes on after
-    the failed snapshot.  It runs the builder, and the grade must say so.
+    Each control is the same launch by a careless copy of build.sh.  The copy
+    is a new file beside the tracked one, because build.sh finds the tree from
+    its own path; only that file is removed again.
     """
     recipe, artefact = _tree_owning_recipe()
-    if recipe is None:
-        skip("gate 23k", "no build.sh recipe's config owns the tracked entity "
-                         "definition, so no recipe can reach a real launch")
-        return
     _grade_launch_over_a_failed_snapshot(BUILD_SH, recipe, artefact, tmp,
                                          before)
-    stop = 'snapshot_tracked_generated || { rm -rf "$SNAP"; return 1; }'
     text = BUILD_SH.read_text(encoding="utf-8")
-    assert text.count(stop) == 1, \
-        f"build.sh no longer stops at a failed snapshot with: {stop}"
-    # Beside the tracked one: build.sh finds the tree from its own path.
-    careless = BUILD_SH.with_name("build_gate23k_planted.sh")
-    try:
-        careless.write_text(text.replace(stop, "snapshot_tracked_generated"),
-                            encoding="utf-8")
-        _grade_launch_over_a_failed_snapshot(careless, recipe, artefact, tmp,
-                                             before)
-    except AssertionError as caught:
-        assert RAN_THE_BUILDER in str(caught), \
-            f"the planted launcher was refused for another reason: {caught}"
-    else:
-        raise AssertionError("a launcher that runs the builder over a failed "
-                             "snapshot passed the launch arm")
-    finally:
-        careless.unlink(missing_ok=True)
+    for line, instead, verdict in CARELESS_LAUNCHERS:
+        assert text.count(line) == 1, f"build.sh no longer has one line: {line}"
+        with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=BUILD_SH.parent,
+                prefix="build_gate23k_", suffix=".sh") as careless:
+            careless.write(text.replace(line, instead))
+            careless.flush()
+            try:
+                _grade_launch_over_a_failed_snapshot(
+                    Path(careless.name), recipe, artefact, tmp, before)
+            except AssertionError as caught:
+                assert verdict in str(caught), (
+                    f"a launcher with {instead!r} was refused for another "
+                    f"reason than {verdict!r}: {caught}")
+            else:
+                raise AssertionError(f"a launcher with {instead!r} passed")
 
 
 def _failed_put_back(broken: str, why: str, tmp: Path, planted: Path,
@@ -25789,8 +25838,9 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
     run.  The ninth starts with the BOUND CONFIG's own tracked include
     absent instead, the half of the protected set a glob over existing
     files cannot offer.  The first five must leave the header
-    byte-identical and prove the builder never ran, by the include
-    directory it would have created not being there.  The two put-back
+    byte-identical and prove the builder never ran: the four previews by
+    the include directory it would have created not being there, the launch
+    by the count of its runs.  The two put-back
     arms must say what is still the run's output, keep the operator's
     bytes in a copy they name, and not claim they put anything back; the
     short one must leave exactly the prefix that copy wrote, which is the
@@ -25846,14 +25896,15 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
         csr.write_bytes(before)
     print(f"  [gate 23k] over {Path(eb.CSR_DEFAULTS_REL).name}: a refused "
           "temporary directory, a copy that failed, one short and loud, one "
-          "short and silent, the first as a real launch (a launcher that goes "
-          "on after it is caught), a failed put-back, "
+          "short and silent, a failed put-back, "
           "one short and reporting success, and an absent file each refused "
           "with no launch line, no provenance line, the bytes on disk "
           "untouched or named with the copy kept for them, and no include "
           f"directory left behind; and over {Path(eb.ADP_SHAPE_INCLUDE).name} "
           "the bound config's own absent include refused the same way, with "
-          "its artefact not rewritten")
+          "its artefact not rewritten; and a real launch over the failed copy "
+          "refused with no builder run, while a launcher that builds all the "
+          "same and one that launches all the same were caught")
 
 
 #  gate 23h (issue #185) - THE TOOLCHAIN THIS SOC IS BUILT WITH IS THE ONE
