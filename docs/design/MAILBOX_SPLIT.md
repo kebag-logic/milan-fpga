@@ -1795,11 +1795,13 @@ CDC census draws each instance.
 
 Fields that cross together are one struct type of `KL_mbx_pkg`: `mbx_pub_t`
 for the publication block, `mbx_face_t` for the settings, and a question type
-for each window. The generator writes the types, so a field's name, width and
-comment come from the contract. The order of the fields stands in
-[`mailbox_types.py`](../../sw/mailbox/mailbox_types.py). To add a field, add
-it to `mailbox.yaml` and name it there: the generator refuses a field that no
-type carries.
+for each window. The generator writes the types. A field's width and comment
+come from the contract. Its name in the type and its place in the transfer
+stand in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py).
+
+To add a field, add it to both files: the generator refuses a field that no
+type carries. A one-bit flag of `F_RESTORE` or `F_NVM` needs the contract
+alone: it takes its place from the register's bit order.
 
 | What | How it crosses |
 |---|---|

@@ -141,8 +141,8 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 |---|---:|---|---|
 | `milan_csr` | 302 | about 125 ports of protocols that leave the fabric | deletion at the switch-over |
 | `milan_datapath` | 226 | 80 control face, 41 memory ports of the hardware processor | 3.4 |
-| `KL_pp_shadow` | 219 | the hardware protocol processor | deletion; do not touch |
-| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | 204, 158, 115 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
+| `KL_pp_shadow` | over 200 | the hardware protocol processor | deletion; do not touch |
+| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | over 200, 158, over 100 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
 A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: the same 80 control signals are written out, one by one, on five module faces and in the SoC builder. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
@@ -181,7 +181,7 @@ Vivado names a struct pin `ans_o[data][0]`, so a struct must never be a pin of t
 | Mailbox, control face | 80 ports, five times | `sys` on the mailbox side, `axis_clk` on the datapath side | **structs, generated** (below) |
 | Memory | three ports of the hardware processor | `axis_clk` | deleted, not cleaned |
 
-The types are written by the mailbox generator into the package it already writes (`F:hdl/milan/mailbox/KL_mbx_pkg.sv`). The contract stays the only place where a field is named. The two clock sides do **not** share request and answer types, because they speak two protocols.
+The types are written by the mailbox generator into the package it already writes (`F:hdl/milan/mailbox/KL_mbx_pkg.sv`). The contract stays the only source of the register fields, their widths and their bit positions. One table of the generator, `TYPES`, gives each one its name in a type and its place in the transfer. The two clock sides do **not** share request and answer types, because they speak two protocols.
 Each step adds the types it uses. F1 brings the payloads; the types of each side come with F2 and F3:
 
 | Kind | Types | Content |
@@ -204,7 +204,7 @@ Changes of one source inside one transfer post once (`:358-361`). That and every
 
 Three more things the generator must keep. `KL_mbx` has every field once for each interface (`KL_mbx.sv:66`), so its ports are arrays of these types; the builder connects one interface (`F:sw/litex/milan_soc.py:3610-3612`). The mailbox's own READY bit stays outside `mbx_face_t` (`KL_mbx.sv:81`). The restore and NVM bits get one generated order, which replaces two hand lists in the builder (`milan_soc.py:3649-3650`).
 
-**Names.** A type is `<owner>_<function>_t` in `<owner>_pkg`, with `_dp_` or `_sys_` where the side matters; fields keep the contract's names. Each type has one comment line that says when it is valid. A type of one side also names its clock and reset. The existing suffixes stay ([`F:CONTRIBUTING.md:29`](../../CONTRIBUTING.md)).
+**Names.** A type is `<owner>_<function>_t` in `<owner>_pkg`, with `_dp_` or `_sys_` where the side matters; a field has the name of its register field in small letters, or another one from `TYPES` where that says too little: `CTR_REQ.TYPE` is `desc_type`. Each type has one comment line that says when it is valid. A type of one side also names its clock and reset. The existing suffixes stay ([`F:CONTRIBUTING.md:29`](../../CONTRIBUTING.md)).
 
 ### 3.4 The datapath's port list, before and after
 
