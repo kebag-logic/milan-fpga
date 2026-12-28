@@ -1133,6 +1133,7 @@ SPLIT_SRCS = $(MBX_DIR)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mb
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
 $(VERILATOR) $(SHAPE_AX1x1) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top -GREBOOT_HOLD_MS_P=2 \
+  -GREBOOT_HOLD_MAX_MS_P=8 \
   --Mdir $(SPLIT_MDIR) -CFLAGS "-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
   $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
 endef
