@@ -103,7 +103,8 @@ separate timestamp clock. Crossings use explicit AXI-Lite/stream adapters,
 constraints must name the same clocks and false paths. The
 [clock-domain guide](../litex/CLOCK_DOMAINS.md) owns the detailed map. The
 drawing `docs/diagrams/cdc_census.svg` shows the crossings that its generator
-finds in the RTL. No gate compares the two: run the generator after a change.
+finds in the RTL and in the SoC sources. The docs gate refuses a drawing that
+differs from them: run the generator after a change.
 
 ## 6. Persistent state
 

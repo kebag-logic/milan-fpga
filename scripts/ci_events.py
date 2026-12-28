@@ -1025,6 +1025,8 @@ CARRIER_STEP_LISTS = {
              'python3 docs/DOC_MAP.gen.py --selftest',
              'python3 docs/diagrams/timesync_chain.gen.py --check',
              'python3 docs/diagrams/timesync_chain.gen.py --selftest',
+             'python3 docs/diagrams/cdc_census.gen.py --check',
+             'python3 docs/diagrams/cdc_census.gen.py --selftest',
          )},
         {"name": "Product solution source-fact gate",
          "run": (

@@ -181,6 +181,8 @@ python3 docs/diagrams/submodule_boundaries.gen.py --check
 python3 docs/diagrams/submodule_boundaries.gen.py --selftest
 python3 docs/diagrams/timesync_chain.gen.py --check
 python3 docs/diagrams/timesync_chain.gen.py --selftest
+python3 docs/diagrams/cdc_census.gen.py --check
+python3 docs/diagrams/cdc_census.gen.py --selftest
 python3 scripts/check_submodule_docs.py
 python3 scripts/check_diagram_pngs.py
 python3 scripts/check_diagram_pngs.py --selftest
