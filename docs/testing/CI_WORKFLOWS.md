@@ -279,7 +279,9 @@ with the ingress allowances and margins the contract gives (#917).
 The docs job's mailbox contract gate runs it and its `--selftest` (#922).
 `tb/verilator/ctrl_service_budget/egress_bound.py --selftest` holds the
 `T_egress` figures `ctrl_loop.h` states to the bound it derives from the
-hardware's constants. The docs job's transmit bound gate runs it (#1121).
+hardware's constants, and `aecp.h`'s wait between two counters notices to the
+bound of a notice's wait behind the mailbox (#1252). The docs job's transmit
+bound gate runs it (#1121).
 `tb/verilator/ctrl_service_hooks/run.py --self-test` holds the rules, the
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
