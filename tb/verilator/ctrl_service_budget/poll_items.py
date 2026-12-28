@@ -12,11 +12,15 @@ FIRST, LAST = 'adp_mbx:on_poll', 'ctrl_app_srp:deliver'
 ITEMS = {'withdraw': ('srp_mbx:reset_interface', None), 'rebuild': ('srp_mbx:open_interface', None),
          'walk': ('mrp_attr_visit', None), 'reclaim': ('mrp_reclaim', None),
          'retained': ('srp_mbx:apply_receive', None), 'mrpdu': ('srp_mbx:build_mrpdu', None),
-         'acmp': ('acmp_mbx:on_poll', 'acmp'), 'aecp': ('aecp:transmit', 'aecp')}
+         'acmp': ('acmp_mbx:on_poll', 'acmp'), 'acmp_expiry': ('acmp_timer_expired', None),
+         'aecp': ('aecp:transmit', 'aecp')}
 #: ACMP's offers (#908): each call of acmp_rx, an ACMP record offered to the core, by the adapter's handler (acmp_mbx.c
 #: on_frame, a record of the ring the loop or THE KEPT COMMAND's redelivery took) or by the redelivery's re-offer of
 #: the kept record (redeliver). An ACMP item is its owed frame's send, less the offers nested in it (poll_grade).
 OFFER, HANDLER = 'acmp_rx', 'acmp_mbx:on_frame'
+#: ACMP's event handler, which notes a timer's expiry for the pass's poll to serve (acmp_mbx.h, THE EXPIRY AFTER THE
+#: COMMANDS): poll_grade.py counts it with the expiry it noted.
+NOTE = 'acmp_mbx:on_event'
 #: SRP's record handler (srp_mbx.c receive): the k-th call takes the k-th record SRP's channel committed, which names
 #: the frame a record's apply is held to the charge of (poll_grade.RECORD, #977).
 RECEIVE = 'srp_mbx:receive'

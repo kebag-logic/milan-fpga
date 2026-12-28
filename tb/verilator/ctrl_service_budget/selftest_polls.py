@@ -18,6 +18,7 @@ from unittest.mock import patch
 import build
 import grade
 import join_grade
+import load_grade
 import mrpdu_grade
 import long_notice
 import poll_grade
@@ -34,7 +35,9 @@ Check = tuple[str, bool, str]
 FIRST, LAST = 'adp_mbx:on_poll', 'ctrl_app_srp:deliver'
 LABELS = {'withdraw': 'srp_mbx:reset_interface', 'rebuild': 'srp_mbx:open_interface', 'walk': 'mrp_attr_visit',
           'reclaim': 'mrp_reclaim', 'retained': 'srp_mbx:apply_receive', 'mrpdu': 'srp_mbx:build_mrpdu',
-          'acmp': 'acmp_mbx:on_poll', 'aecp': 'aecp:transmit'}
+          'acmp': 'acmp_mbx:on_poll', 'acmp_expiry': 'acmp_timer_expired', 'aecp': 'aecp:transmit'}
+#: ACMP's event handler, which notes a timer's expiry before the polls.
+NOTE = 'acmp_mbx:on_event'
 #: The items whose call did their work only where it committed a frame of their module's channel.
 SENDING = {'acmp': 'acmp', 'aecp': 'aecp'}
 
@@ -92,7 +95,7 @@ def polls_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
             all(one.values()) and
             all(two.values()) and two['base'] > one['base'], str((one, two))),
            ("the testbench traces a pass's first and last firmware poll, every heavy item and ACMP's offers",
-            {FIRST, LAST, *LABELS.values(), 'acmp_rx', 'acmp_mbx:on_frame'} <=
+            {FIRST, LAST, *LABELS.values(), 'acmp_rx', 'acmp_mbx:on_frame', NOTE} <=
             {traced_label(n) for n in build.SPAN_SYMBOLS} and
             {k: v[0] for k, v in poll_grade.ITEMS.items()} == LABELS, '')]
     every = tuple((k, limit(k) // 4, False) for k in kinds)
@@ -132,8 +135,8 @@ def polls_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
     out.append(("a pass at one interface is held to that point's costs",
                 [o['cycles'] for o in single['over']] == [limit('base', 1) + 1], str(single)))
     return out + named_checks(held, limit) + long_checks(held, limit) + offer_checks(synthetic, sys_hz, cpu_hz) + \
-        join_checks(synthetic, sys_hz, cpu_hz, tx_record) + reference_checks() + \
-        selftest_leaveall.leave_all_checks(synthetic, sys_hz, cpu_hz, tx_record)
+        expiry_checks(synthetic, sys_hz, cpu_hz) + join_checks(synthetic, sys_hz, cpu_hz, tx_record) + \
+        reference_checks() + selftest_leaveall.leave_all_checks(synthetic, sys_hz, cpu_hz, tx_record)
 
 
 def named_checks(held: Callable[..., dict], limit: Callable[..., int]) -> list[Check]:
@@ -246,6 +249,54 @@ def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
     out.append(('declined ACMP offers over two a sent owed frame and one are refused, named with the sends',
                 bound == ['d: 4 declined ACMP offers, over their bound of two a sent owed frame and one (1 sent)'],
                 str(bound)))
+    return out
+
+
+def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int) -> list[Check]:
+    """A timer expiry ACMP's poll serves is an item of its own, with the event that noted it, held to the cost the
+    load charges that event; the frame it sends makes the poll no owed frame's, and an owed frame sent beside it keeps
+    its own item (#1045)."""
+    ratio, acmp = sys_hz // cpu_hz, scenario.CH['acmp']
+    span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
+
+    def graded(expiry: int, send: int = 0, note: int = 40, shape: int | shape_costs.Shape = 1,
+               earlier: int = 0) -> dict:
+        """One pass's polls, base 1,000 cycles, 200 of them ACMP's poll's own where it sends no owed frame: the event's
+        note before them and, inside that poll, an owed frame's send where one is given and then the expiry, which
+        commits a frame; after a pass that noted `earlier`."""
+        start, poll = 40_000, 40_060
+        lines = [span(1_000, earlier, NOTE), span(20_000, 50, FIRST), span(20_100, 40, LAST)] if earlier else []
+        lines += [span(start - 9_000, note, NOTE), span(start, 50, FIRST),
+                  span(poll, send + expiry + 200, LABELS['acmp']), span(poll + send, expiry, LABELS['acmp_expiry'])]
+        lines += [f'TXC {ratio * (poll + 5)} {acmp} 0'] if send else []
+        lines += [f'TXC {ratio * (poll + send + 5)} {acmp} 0']
+        end = poll + send + expiry + 900
+        lines += [span(end, 40, LAST)]
+        lines.insert(0, f'PASS 1 0 0 {end + 100} instr=10 store_mbx=1 W {ratio * start}:1:0')
+        return grade.grade(synthetic(lines), scenario.Group('g'), sys_hz, cpu_hz, shape)['passes']['polls']
+
+    eight = shape_costs.of_point('8x8/1if')
+    us = {shape: poll_grade.stated_us(shape)['acmp_expiry'] for shape in (1, 2, eight)}
+    charged = {shape: load_grade.stated(scenario.ROOT, point, load_grade.STATED_US)['event.ACMP']
+               for shape, point in ((1, '1x1/1if'), (2, '8x8/2if'), (eight, '8x8/1if'))}
+    out = [('an ACMP timer expiry is stated at the cost the load charges its event, at every point', us == charged,
+            str((us, charged)))]
+    limit = us[1] * cpu_hz // 1_000_000
+    alone = graded(limit - 40)
+    out.append(("a timer expiry's frame is its own item's, with the event that noted it, and no owed frame's",
+                alone['heaviest']['acmp_expiry'] == limit and alone['heaviest']['acmp'] == 0 and
+                alone['heaviest']['base'] == 1_000 and alone['over'] == [], str(alone)))
+    dear = graded(limit - 39)
+    named = run.stated_misses([dict(group='x', passes=dict(polls=dear))])
+    out.append(('a timer expiry a cycle over its stated cost with its event is named',
+                named == [f'x: a acmp_expiry item of {limit + 1:,} CPU cycles, over its stated {limit:,}'], str(named)))
+    both = graded(5_000, send=3_000)
+    out.append(('an owed frame sent beside an expiry is an item without it',
+                both['heaviest']['acmp'] == 3_200 and both['heaviest']['acmp_expiry'] == 5_040 and
+                both['heaviest']['base'] == 800, str(both)))
+    before = graded(5_000, earlier=7_000)
+    out.append(("an expiry is not charged an earlier pass's event", before['heaviest']['acmp_expiry'] == 5_040,
+                str(before)))
     return out
 
 

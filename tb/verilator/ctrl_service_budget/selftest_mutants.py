@@ -41,6 +41,7 @@ import save_window
 import scenario
 import selftest_mutants_bind
 import selftest_mutants_burst
+import selftest_mutants_expiry
 import selftest_mutants_mrp
 import shape_costs
 import share
@@ -199,10 +200,10 @@ def _maximum_line(pattern: str, repl: str) -> Patches:
     """run.table with the pattern replaced in its composed maximum line only."""
     original = run.table
 
-    def table(results: list[dict], point: str) -> str:
+    def table(results: list[dict], point: str, clock: str = '') -> str:
         """The mutant table: the composed maximum line rewritten."""
         return '\n'.join(re.sub(pattern, repl, line) if line.startswith('Composed maximum') else line
-                         for line in original(results, point).split('\n'))
+                         for line in original(results, point, clock).split('\n'))
     return lambda: [patch.object(run, 'table', table)]
 
 
@@ -885,20 +886,20 @@ MUTANTS: dict[str, Patches] = {
     'slice: in bus cycles, not CPU time': lambda: [patch.object(
         slice_grade, 'held', lambda log, n, f=slice_grade.held: f(dataclasses.replace(log, cpu_hz=2 * log.cpu_hz), n))],
     'polls: no base is held to its cost': lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != 'base']))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != 'base']))(f(log, n, steps)))],
     'polls: no item is held to its cost': lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] == 'base']))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] == 'base']))(f(log, n, steps)))],
     "polls: no SRP record's apply is held to its retry's cost": lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != poll_grade.RECORD]))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != poll_grade.RECORD]))(f(log, n, steps)))],
     'polls: the items are not taken from the base': lambda: [patch.object(
         poll_grade, 'instances', lambda log, traced, commits, start, end, longs=(): [])],
     "polls: a long notice is the aecp item's": lambda: [patch.object(poll_grade, 'long_notices', lambda log: [])],
     "polls: a long notice's item is held to no cost": lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != poll_grade.LONG]))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != poll_grade.LONG]))(f(log, n, steps)))],
     "polls: a long notice is any AECP frame over the fan port's": lambda: [patch.object(
         poll_grade, 'long_notices', lambda log: sorted(
             c for c, ch, _, fr in log.tx if ch == scenario.CH['aecp'] and len(fr) > poll_grade.fan_bytes()))],
@@ -917,23 +918,25 @@ MUTANTS: dict[str, Patches] = {
         poll_grade, 'offers', lambda traced, start=-1, end=1 << 62, f=poll_grade.offers: [
             (s, c, False, ss) for s, c, _, ss in f(traced, start, end)])],
     'polls: no declined ACMP offer is held to its cost': lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != poll_grade.DECLINED]))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != poll_grade.DECLINED]))(f(log, n, steps)))],
     "polls: no kept command's accepted offer is held to its cost": lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != poll_grade.KEPT]))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != poll_grade.KEPT]))(f(log, n, steps)))],
     "polls: a kept command's accepted offer held to the send's cost, not the record's": lambda: [patch.object(
         poll_grade, 'record_us', lambda interfaces: poll_grade.stated_us(interfaces)['acmp'])],
     'polls: the declined offers held to no bound': lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: (lambda r: dict(r, over=[
-            o for o in r['over'] if o['kind'] != poll_grade.DECLINES]))(f(log, n)))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: (lambda r: dict(r, over=[
+            o for o in r['over'] if o['kind'] != poll_grade.DECLINES]))(f(log, n, steps)))],
     **selftest_mutants_mrp.MUTANTS,
+    **selftest_mutants_expiry.MUTANTS,
     'polls: the declined offers held to three a send': lambda: [patch.object(
         poll_grade, 'offered', lambda traced, sends, limits, f=poll_grade.offered: f(traced, sends + 1, limits))],
     "polls: one point's costs at both": lambda: [patch.object(
         poll_grade, 'stated_us', lambda interfaces, f=poll_grade.stated_us: f(2))],
     'polls: in bus cycles, not CPU time': lambda: [patch.object(
-        poll_grade, 'held', lambda log, n, f=poll_grade.held: f(dataclasses.replace(log, cpu_hz=2 * log.cpu_hz), n))],
+        poll_grade, 'held', lambda log, n, steps=(), f=poll_grade.held: f(
+            dataclasses.replace(log, cpu_hz=2 * log.cpu_hz), n, steps))],
     'polls: a reference control held to no margin': lambda: [patch.object(poll_items, 'REFERENCE_MARGIN_PERCENT', 0)],
     'polls: a reference control read against its own planted run': lambda: [patch.object(
         run, 'reference_verdict', lambda args, results, refusals, reference, f=run.reference_verdict: f(
@@ -966,7 +969,7 @@ MUTANTS: dict[str, Patches] = {
     "save: the held AECP channel bursts with its change, the SET_NAME's token not yet back": lambda: [patch.object(
         save_window, 'held_start', lambda: 0)],
     'save: the starved save without its grandmaster flood': lambda: [patch.object(
-        save_window, 'loaded', lambda p, name, flood, image, f=save_window.loaded: f(p, name, False, image))],
+        save_window, 'loaded', lambda p, name, flood, *rest, f=save_window.loaded: f(p, name, False, *rest))],
     'save: four tick phases a flash phase': lambda: [patch.object(save_window, 'TICK_PHASES', 4)],
     "save: the program phase spread across one tick, not its step's two": lambda: [patch.dict(
         save_window.PHASES, program=('program 1', 30, 10))],

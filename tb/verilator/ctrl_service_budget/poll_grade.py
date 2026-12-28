@@ -23,7 +23,10 @@ them all). That section less the items inside it is the pass's base, which every
              responses and commands, from a record, an ADP record or a TMR_NO_RESP. A call that committed no ACMP frame
              sent nothing and is the base's. The item is the send less the offers nested in it (#908): THE KEPT
              COMMAND's redelivery, which runs only after a send (on_poll), offers the kept record and the records
-             behind it to acmp_rx, and each offer is an ACMP record's own (below)
+             behind it to acmp_rx, and each offer is an ACMP record's own (below); and less the timer expiries, the next
+  acmp_expiry  a timer expiry the same poll serves after the pass's commands (acmp_mbx.h, THE EXPIRY AFTER THE
+             COMMANDS; #1045), a frame it sends included. The load and the rows charge it with its event, as
+             event.ACMP, so it is held to that cost, with the event's handler that noted it in the pass (NOTE)
   acmp_declined  an offer acmp_rx declined (acmp_mbx.c: on_frame keeps the record, redeliver keeps it kept): a
              decline is told by its successor, since a declined record is kept and no later record is taken while it
              is (on_rx_ready, the redelivery's kept-first order), so the next offer is its re-offer, and an accepted
@@ -172,6 +175,8 @@ LONG = 'aecp_long'
 #: ACMP record's handling, held to the stated record cost (load_grade.STATED_US' record.acmp); the offers an ACMP item
 #: carries, subtracted from it and from the base and held one by one; and the declines over their bound.
 DECLINED, KEPT, OFFERS, DECLINES = 'acmp_declined', 'acmp_kept', 'acmp_offers', 'acmp_declines'
+#: ACMP's timer expiry, served in its poll and held to its event's stated cost (load_grade.STATED_US' event.ACMP).
+EXPIRY = 'acmp_expiry'
 
 
 @functools.cache
@@ -191,14 +196,22 @@ def long_notices(log: grade.Log) -> list[int]:
 
 def stated_us(interfaces: int | shape_costs.Shape) -> dict[str, int]:
     """The base's and each item's stated cost in microseconds at a shape, or at that many interfaces at the shipping
-    shape's streams (shape_costs.shape); an owed MRPDU's a build of one's at the shape (shape_costs.at). A shape
-    STATED_US does not state is refused."""
+    shape's streams (shape_costs.shape); an owed MRPDU's a build of one's at the shape (shape_costs.at), and a timer
+    expiry's its event's (EXPIRY). A shape STATED_US does not state is refused."""
     shape = shape_costs.shape(interfaces, scenario.ROOT)
     if shape not in STATED_US:
         raise ValueError(f'poll_grade.py states no polls at the shape {tuple(shape)}')
     out = dict(STATED_US[shape])
     out['mrpdu'] = shape_costs.at(shape, scenario.ROOT)[shape_costs.BUILD_ONE]
+    out[EXPIRY] = expiry_us(shape)
     return out
+
+
+def expiry_us(shape: shape_costs.Shape) -> int:
+    """An ACMP timer expiry's stated cost in microseconds, its event's (load_grade.STATED_US' event.ACMP, the column
+    the rows read): 1x1/1if's own, and at every other shape 8x8/2if's, as the sums charge it (load_grade.NEAREST)."""
+    import load_grade
+    return load_grade.STATED_US['1x1/1if' if shape == shape_costs.shape(1, scenario.ROOT) else '8x8/2if']['event.ACMP']
 
 
 def record_us(interfaces: int | shape_costs.Shape) -> int:
@@ -248,8 +261,8 @@ def instances(log: grade.Log, traced: dict, commits: dict[int, list[int]], start
               end: int, longs: list[int] = ()) -> list[tuple[str, int]]:
     """The items inside a pass's polls that did their work, outermost first, each (kind, CPU cycles): an aecp item
     that committed a notice of `longs` (long_notices) is LONG's, and an acmp item is its send, the ACMP offers nested
-    in it its OFFERS entry beside it (offers)."""
-    found = []
+    in it its OFFERS entry beside it (offers) and each timer expiry in it an item of its own (EXPIRY)."""
+    found, expiries = [], traced.get(ITEMS[EXPIRY][0], [])
     for kind, (label, channel) in ITEMS.items():
         rows = traced.get(label, [])
         for s, cycles, s_sys in rows[bisect_left(rows, (start, -1, -1)):]:
@@ -257,16 +270,35 @@ def instances(log: grade.Log, traced: dict, commits: dict[int, list[int]], start
                 break
             end_sys = s_sys + cycles * log.sys_hz // log.cpu_hz
             if channel is not None:
-                marks = commits.get(scenario.CH[channel], [])
-                if bisect_left(marks, end_sys) == bisect_left(marks, s_sys):
+                own = inside(expiries, s, s + cycles) if kind == 'acmp' else []
+                if not sent(log, commits.get(scenario.CH[channel], []), (s, cycles, s_sys), own):
                     continue
             long = kind == 'aecp' and bisect_left(longs, end_sys) != bisect_left(longs, s_sys)
             found.append((s, s + cycles, LONG if long else kind))
     out = []
     for kind, s, cycles in outermost(found):
         nested = sum(o[1] for o in offers(traced, s, s + cycles)) if kind == 'acmp' else 0
-        out += [(kind, cycles - nested)] + ([(OFFERS, nested)] if nested else [])
+        served = [(EXPIRY, c) for _, c, _ in inside(expiries, s, s + cycles)] if kind == 'acmp' else []
+        out += [(kind, cycles - nested - sum(c for _, c in served)), *served] + ([(OFFERS, nested)] if nested else [])
     return out
+
+
+def inside(rows: list[tuple[int, int, int]], start: int, end: int) -> list[tuple[int, int, int]]:
+    """The spans of rows that start in [start, end)."""
+    return rows[bisect_left(rows, (start, -1, -1)):bisect_left(rows, (end, -1, -1))]
+
+
+def sent(log: grade.Log, marks: list[int], call: tuple[int, int, int], own: list[tuple[int, int, int]]) -> bool:
+    """Whether a call committed a frame itself: one of the channel's commits (marks) in its span and in none of the
+    spans of `own`, whose frames are their own."""
+    count = lambda cycles, at: bisect_left(marks, at + cycles * log.sys_hz // log.cpu_hz) - bisect_left(marks, at)
+    return count(call[1], call[2]) > sum(count(cycles, at) for _, cycles, at in own)
+
+
+def noted(traced: dict, start: int, end: int) -> int:
+    """The CPU cycles of the dearest call of ACMP's event handler in [start, end), a pass before its polls: the most
+    the event of an expiry its poll serves took there."""
+    return max((cycles for _, cycles, _ in inside(traced.get(poll_items.NOTE, []), start, end)), default=0)
 
 
 def outermost(found: list[tuple[int, int, str]]) -> list[tuple[str, int, int]]:
@@ -405,7 +437,7 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
     traced, commits, longs = spans(log), committed(log), long_notices(log)
     heaviest = dict.fromkeys(limits, 0)
     over = []
-    every, sent, sends = sections(traced), [], 0
+    every, long, sends, last = sections(traced), [], 0, 0
     for start, end, start_sys in every:
         items = instances(log, traced, commits, start, end, longs)
         base = end - start - sum(cycles for _, cycles in items)
@@ -413,10 +445,12 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
             sends += kind == 'acmp'
             if kind == OFFERS:
                 continue
+            cycles += noted(traced, last, start) if kind == EXPIRY else 0
             heaviest[kind] = max(heaviest[kind], cycles)
-            sent += [(start_sys, cycles)] if kind == LONG else []
+            long += [(start_sys, cycles)] if kind == LONG else []
             if cycles > limits[kind]:
                 over.append(dict(kind=kind, start_sys=start_sys, cycles=cycles))
+        last = end
     # ACMP's offers, wherever they ran: the declined ones and the kept record's accepted re-offer (#908)
     found, beyond = offered(traced, sends, limits)
     heaviest.update(found)
@@ -433,4 +467,4 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
         if cycles > limit:
             over.append(dict(kind=RECORD, start_sys=s_sys, cycles=cycles, limit=limit))
     # each LONG item, (the bus cycle its pass's polls began, CPU cycles): a long notice's polls, reported
-    return dict(passes=len(every), heaviest=heaviest, limits=limits, over=over, long=sent)
+    return dict(passes=len(every), heaviest=heaviest, limits=limits, over=over, long=long)
