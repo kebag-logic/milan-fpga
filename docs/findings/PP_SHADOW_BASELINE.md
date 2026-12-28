@@ -216,7 +216,7 @@ It does not replace the complete consumer ranking.
 | `u_pp/u_talker` | 1,402 | 522 | 1 | 1 | 0 | 19 | +6.673 |
 | `u_nvm` | 752 | 1,023 | 0 | 0 | 1 | 37 | +13.058 |
 
-Both 50 MHz checkpoints passed the unchanged public boundary probes.
+Both 50 MHz checkpoints passed the unchanged boundary probes.
 The table counts raw LUT cells, before utilization combining.
 
 | Scope at 50 MHz | Raw LUT cells, default / attribution | Only external loads, default / attribution | External input and only external loads, default / attribution |
@@ -249,7 +249,7 @@ The pinned SDK release was `riscv32-ilp32d--glibc--stable-2025.08-1`.
 The [50 MHz input manifest](PP_SHADOW_BASELINE_50MHZ_INPUTS.json) binds both runs.
 
 It records parameters, source hashes, image geometries and tool versions.
-Large reports and checkpoints remain outside the public packet.
+Large reports and checkpoints remain outside the repository.
 
 Their SHA-256 hashes and byte lengths are recorded instead.
 
@@ -367,7 +367,7 @@ The three additional DSPs appear in `u_nvm`.
 | 1x1 route, 50 MHz | 48,618 / 48,825 | 22,441 / 20,655 | 6,428 / 4,504 | 1,299 / 111 |
 | 8x8 synthesis, historical 100 MHz, pin `990f9652` | 68,136 / 70,206 | 37,809 / 29,489 | 15,199 / 5,025 | 6,915 / 574 |
 
-The unchanged public boundary probe supplies a separate ownership check.
+The unchanged boundary probe supplies a separate ownership check.
 These are raw LUT cells, not combined utilization LUTs.
 
 | Synthesis scope | Raw LUT cells, default / attribution | Only external loads, default / attribution | External input and only external loads, default / attribution |
