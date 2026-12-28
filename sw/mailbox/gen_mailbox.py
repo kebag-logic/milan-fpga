@@ -330,6 +330,7 @@ def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str
     """The package's struct types with a type, a field, a width or the order wrong, in the form of `_output_arms`."""
     base = generate(contract)
     pkg = "hdl/milan/mailbox/KL_mbx_pkg.sv"
+    one, two = "\n".join(mailbox_types.emit(contract)).split("\n\n")[:2]
     return [
         ("SV package type missing", _plant(base, pkg, "  } mbx_gsi_q_t;", "  } mbx_gsi_t;"),
          "the type mbx_gsi_q_t is missing"),
@@ -344,6 +345,17 @@ def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str
         ("SV package type with a range of another form", _plant(base, pkg, "[MBX_N_PUB_SINKS_C-1:0] bound;",
                                                                  "[MBX_N_PUB_SINKS_C-1:0][0:1] bound;"),
          "mbx_pub_t differs from the contract in bound"),
+        ("SV package type with the sinks counted inside each stream ID",
+         _plant(base, pkg, "[MBX_N_PUB_SINKS_C-1:0][63:0] sid;", "[63:0][MBX_N_PUB_SINKS_C-1:0] sid;"),
+         "mbx_pub_t differs from the contract in sid"),
+        ("SV package type with a group of flags as plain bits",
+         _plant(base, pkg, "    mbx_restore_t restore;", "    logic [5:0] restore;"),
+         "mbx_face_t differs from the contract in restore"),
+        ("SV package type written twice, the first one wrong",
+         _plant(base, pkg, "  //! the one-bit fields of F_NVM,", "  typedef struct packed {\n    logic [1:0] backed;\n"
+                "  } mbx_nvm_t;\n\n  //! the one-bit fields of F_NVM,"), "the type mbx_nvm_t is written twice"),
+        ("SV package with two types exchanged", _plant(base, pkg, f"{one}\n\n{two}", f"{two}\n\n{one}"),
+         "the types stand in another order"),
         ("SV package type with a line of another form", _plant(base, pkg, "  } mbx_pub_t;",
                                                                 "    logic late, later;\n  } mbx_pub_t;"),
          "mbx_pub_t differs from the contract in logic late, later;"),

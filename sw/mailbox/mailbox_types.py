@@ -164,6 +164,10 @@ def emit(contract: Contract) -> list[str]:
     return out
 
 
+#: The form of one field: its kind, ``logic`` or the name of a flag type, and the number of entries of each of
+#: its ranges, outer range first. No ranges: one bit, or one group of flags. None: a form this reader does not know.
+Shape = tuple[str, tuple[int, ...]] | None
+
 #: What a reader of the package sees: a type's body, one field of it, and one range of a field:
 #: from a number, or from one below a constant, down to 0. Any other form is refused, not understood.
 STRUCT = re.compile(r"^  typedef struct packed \{\n(.*?)^  \} (\w+);$", re.M | re.S)
@@ -171,55 +175,64 @@ FIELD = re.compile(r"    (\w+) ?((?:\[[^\]]+\])*) (\w+);(?:   //! .*)?")
 RANGE = re.compile(r"\[(?:(\d+)|MBX_(\w+)_C-1):0\]")
 
 
-def layout(contract: Contract) -> dict[str, list[tuple[str, int]]]:
-    """Every type's fields and their widths in bits, from the contract alone."""
-    fields = _fields(contract)
-    count = {"": 1, "MBX_N_PUB_SOURCES_C": contract.pub_sources, "MBX_N_PUB_SINKS_C": contract.pub_sinks}
-    out = {name: [(f.name.lower(), 1) for f in _flags(contract, name)] for name in FLAGS}
-    for struct in TYPES:
-        out[struct.name] = [
-            (m.name, len(out[m.source[0]]) if m.source[0] in FLAGS
-             else sum(fields[s][1].width for s in m.source) * count[fields[m.source[0]][2]])
-            for m in struct.members]
-    return out
+def _wanted(contract: Contract, member: Member) -> Shape:
+    """The form of one field, from the contract alone: the entries of its group, then the bits of one entry."""
+    if member.source[0] in FLAGS:
+        return member.source[0], ()
+    count = {"MBX_N_PUB_SOURCES_C": contract.pub_sources, "MBX_N_PUB_SINKS_C": contract.pub_sinks}
+    _, fld, entries = _fields(contract)[member.source[0]]
+    outer = (count[entries],) if entries else ()
+    width = 32 * len(member.source) if len(member.source) == 2 else fld.width
+    # one bit for each entry needs no range of its own
+    return "logic", outer if outer and width == 1 else (*outer, width)
 
 
-def _bits(kind: str, dims: str, known: dict[str, list[tuple[str, int]]], constants: dict[str, int]) -> int:
-    """The width of one field, or 0, which no field has, for a kind, a range or a constant this reader does not know."""
-    bits = 1 if kind == "logic" else sum(w for _, w in known.get(kind, []))
+def layout(contract: Contract) -> dict[str, list[tuple[str, Shape]]]:
+    """Every type's fields and their forms, from the contract alone."""
+    out = {name: [(f.name.lower(), ("logic", ())) for f in _flags(contract, name)] for name in FLAGS}
+    return out | {struct.name: [(m.name, _wanted(contract, m)) for m in struct.members] for struct in TYPES}
+
+
+def _shape(kind: str, dims: str, constants: dict[str, int]) -> Shape:
+    """The form of one field as the package writes it, or None for a range or a constant this reader does not know."""
+    entries = []
     for dim in re.findall(r"\[[^\]]*\]", dims):
         found = RANGE.fullmatch(dim)
-        if not found:
-            return 0
-        top, constant = found.groups()
-        bits *= int(top) + 1 if top else constants.get(constant, 0)
-    return bits
+        if not found or not (found[1] or found[2] in constants):
+            return None
+        entries.append(int(found[1]) + 1 if found[1] else constants[found[2]])
+    return kind, tuple(entries)
 
 
-def read(text: str, constants: dict[str, int]) -> dict[str, list[tuple[str, int]]]:
-    """Every type's fields and their widths in bits, as the package's text gives them; a line of no known form as
-    a field of no width, under its own text."""
-    out: dict[str, list[tuple[str, int]]] = {}
+def read(text: str, constants: dict[str, int]) -> list[tuple[str, list[tuple[str, Shape]]]]:
+    """Every type in the package's order, with its fields and their forms; a line of no known form as a field of no
+    form, under its own text."""
+    out = []
     for body, name in STRUCT.findall(text):
-        members = []
+        members: list[tuple[str, Shape]] = []
         for line in body.splitlines():
             found = FIELD.fullmatch(line)
-            members.append((found[3], _bits(found[1], found[2], out, constants)) if found else (line.strip(), 0))
-        out[name] = members
+            members.append((found[3], _shape(found[1], found[2], constants)) if found else (line.strip(), None))
+        out.append((name, members))
     return out
 
 
 def findings(contract: Contract, text: str, constants: dict[str, int]) -> list[str]:
-    """Where the package's types differ from the contract: a missing type, field, width or order."""
-    want, got, out = layout(contract), read(text, constants), []
-    if len(re.findall(r"\btypedef\b", text)) != len(STRUCT.findall(text)):
+    """Where the package's types differ from the contract: a type is missing or written twice, or a field, its form
+    or its place is another."""
+    want, written, out = layout(contract), read(text, constants), []
+    names, got = [name for name, _ in written], dict(written)
+    if len(re.findall(r"\btypedef\b", text)) != len(written):
         out.append("SV package: a type of a form the check does not read")
+    out += [f"SV package: the type {name} is written twice" for name in sorted(got) if names.count(name) > 1]
+    if sorted(names) == sorted(want) and names != list(want):
+        out.append(f"SV package: the types stand in another order: {', '.join(names)}")
     for name, members in want.items():
         if name not in got:
             out.append(f"SV package: the type {name} is missing")
         elif dict(got[name]) != dict(members):
-            differ = sorted(set(got[name]) ^ set(members))
-            out.append(f"SV package: {name} differs from the contract in {', '.join(sorted({f for f, _ in differ}))}")
+            differ = sorted({field for field, _ in set(got[name]) ^ set(members)})
+            out.append(f"SV package: {name} differs from the contract in {', '.join(differ)}")
         elif got[name] != members:
             out.append(f"SV package: {name} has its fields in another order: {', '.join(f for f, _ in got[name])}")
     return out + [f"SV package: the type {name} is not in the contract" for name in sorted(set(got) - set(want))]
