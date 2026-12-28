@@ -474,8 +474,6 @@ env -u MAKEFLAGS taskset -c 36-39 make -C tb/verilator/milan_dp_render
 The ratios round upward from 1422.5 / 800.2 and 1093.9 / 826.7.
 The prior 1.58x survey factor under-projects `follow_ring`.
 Its replica is below the 708 s bar; its projection leaves 481.8 s to 1260 s.
-The [published Round 2h receipts](https://github.com/kebag-logic/milan-fpga/tree/5c575da7157c814088ea4df12aab6c5877841f4b/review-evidence/645-r1/author-r2h)
-contain both commands, environments, elapsed times, return codes and source bindings.
 
 Measured hosted windows at `8e4b1e53` now supersede those projections.
 [Run 37892515345, shard 0/5 job 113696564335](https://github.com/kebag-logic/milan-fpga/actions/runs/37892515345/job/113696564335)

@@ -11,14 +11,13 @@ and publishes their analysis under the
 Round 3 [A474], docs only with no bench access, restates the Direction B
 reason and names exactly which skips each figure covers, under the
 [round 3 assignment](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5927406852).
-Round 4 [A476], docs only with no bench access, states where the packets are
-published and which cited hashes are the masked files' originals, under the
+Round 4 [A476], docs only with no bench access, states which cited
+hashes are the masked files' originals, under the
 [round 4 assignment](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5928569912),
 and names the reference peer's streams without counting them, under the
 [stream-count ruling](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5929406675).
 Round 5 [A478], docs only with no bench access, withholds the every-channel
-captures' sizes, re-pins the evidence archive and names the one masked input
-the reproduction reads, under the
+captures' sizes, under the
 [round 5 assignment](https://github.com/kebag-logic/milan-fpga/issues/117#issuecomment-5929901339).
 
 This page measures the audio continuity row of #117 acceptance box 4, end to
@@ -58,7 +57,7 @@ bound is #75's 1 s.
 - **[Direction B](#direction-b)** -- Why the peer-to-DUT direction was not run.
 - **[Restore](#restore)** -- The bench as left and the one residual.
 - **[Limits](#limits)** -- What this run does not show.
-- **[Artifact hashes](#artifact-hashes)** -- Where the three packets are published, and the raw capture and tool identities.
+- **[Artifact hashes](#artifact-hashes)** -- The three packets, and the raw capture and tool identities.
 - **[2026-10-16: bench lane B21 on dev 9ef71772](#2026-10-16-bench-lane-b21-on-dev-9ef71772)** -- The capture-path self-test on the current image, why both directions stopped, where lane B5's losses now stand, and the hashes.
 - **[2026-10-16: bench lane B21 round 2 on dev 9ef71772](#2026-10-16-bench-lane-b21-round-2-on-dev-9ef71772)** -- Why the resumed round stopped at the identity gate, what it read and touched, and what it needs to go on.
 - **[2026-10-17: bench lane B21 round 3 on dev 9ef71772](#2026-10-17-bench-lane-b21-round-3-on-dev-9ef71772)** -- The clean McASP self-test, both directions graded against both taps and the DUT CSRs, 20 restarts bounded from the rebind to the first valid output sample, the row passed as measured, the corrections after review, and the hashes.
@@ -211,14 +210,11 @@ these counts from the raw pair.
 
 The window holds 657.7 s of captured audio in 660.15 s on the bench host's
 clock: the capture delivered 117,653 frames fewer than 48 kHz would. Each cause
-below is stated only as strongly as the published analysis carries it. The lane
-packet `b5-a473` holds that analysis: `b5_attrib.py`, the derived read record
+below is stated only as strongly as the analysis carries it. The lane packet
+`b5-a473` holds that analysis: `b5_attrib.py`, the derived read record
 of the window and the receipts that every figure below comes from. The round 3
 packet `b5-a474` adds `b5_round3.py` and the receipts of the figures round 3
-adds. As published, the read record is gzip-compressed: restore it with
-`gunzip -kf a-long-reads.u16.gz` before running either tool. Where the
-packets are published, and the steps, are under
-[Artifact hashes](#artifact-hashes).
+adds. See [Artifact hashes](#artifact-hashes).
 
 **Repeats: the DUT's INTERNAL beat.** Counted in content frames, the repeats
 fall 93,989 to 93,992 frames apart. That is the 1.958 s beat, one whole-frame
@@ -461,15 +457,6 @@ The bridge legs run under new process IDs. No other residual remains.
 
 ## Artifact hashes
 
-The three packets are public on branch `b5-review-evidence`, pinned at commit
-`9006c78e354d5a2f244fd606c55790a825304bd3`:
-[`review-evidence/b5-r1`](https://github.com/kebag-logic/milan-fpga/tree/9006c78e354d5a2f244fd606c55790a825304bd3/review-evidence/b5-r1).
-The lane packet `b5-a472` is its `author/` directory, the round 2 packet
-`b5-a473` is `author-r2/` and the round 3 packet `b5-a474` is `author-r3/`.
-Its `MANIFEST.json` records each published file's `original_sha256` and
-`published_sha256`, and `path_redacted` marks the files published
-label-masked. The steps below run on those three directories at that commit.
-
 The lane packet `b5-a472` holds the tools, per-action evidence, summaries and
 the raw-artifact index. Raw files stay outside the tree and the packet, each
 identified by SHA-256, and all but the every-channel captures by size too. The
@@ -477,17 +464,7 @@ round 2 packet `b5-a473` holds the analysis tools, their receipts and the
 window's derived read record:
 131,540 bytes, SHA-256
 `2183d57f0646cf94405b95aea5547b83f5ff0b9190ac0bd1bdcc87760c919961`, derived
-from the `a-long` read times below. As published, the packet carries that
-record gzip-compressed, as `a-long-reads.u16.gz`. To reproduce the figures:
-
-1. In the round 2 packet's receipts, run `gunzip -kf a-long-reads.u16.gz`.
-   The `-f` replaces the `a-long-reads.u16` published beside it, a copy with
-   three bytes masked by the archive step. Then `sha256sum a-long-reads.u16`
-   must print the hash above.
-2. Run `b5_attrib.py figures` with the lane packet and that receipts
-   directory. Its output equals the round 2 packet's `attribution.txt`.
-3. Run `b5_round3.py figures` from the round 3 packet `b5-a474` with the same
-   two directories. Its output equals that packet's `round3_figures.txt`.
+from the `a-long` read times below.
 
 | Artifact | Bytes | SHA-256 |
 |---|---|---|
@@ -511,22 +488,7 @@ record gzip-compressed, as `a-long-reads.u16.gz`. To reproduce the figures:
 | `console_read.py` | read-only DUT console reader, lane B3's copy | `652d6f839b1dff74c5ddbdfc4fc9fd42c250f0cd2b7e2eeeb5b7cc838a74ee63` |
 | [UART grader](../../scripts/baremetal_uart_smoke.py) at the lane base | identity and restore | in the lane packet |
 
-The `run_a.py` and `grade_a.py` hashes above are the unmasked originals',
-recorded as `original_sha256` in the archive's `MANIFEST.json`. Their
-published copies are label-masked, recorded with `path_redacted`, so check
-them against `published_sha256` instead. The mask replaces code constants in
-both, so those copies are for reading and do not run as published. The read
-record's hash above is likewise its `original_sha256`, and the copy published
-beside the `.gz` is recorded with `path_redacted`. In the lane packet,
-`HANDOFF.md`, `RAW-ARTIFACTS.json`, `gates/gates.txt`, the two
-`restore/host-*.txt`, the `console.txt` and `events.jsonl` of `a-long`, `diag1`
-and `cap-test1`, and the `summary.json` of `a-long` and `cap-test1` are
-published label-masked too. The page cites no hash of them. Of these,
-`b5_attrib.py` and `b5_round3.py` read only the `a-long` `summary.json`, and
-both still reproduce their receipts byte for byte at the pinned commit. The
-other tool hashes match the published bytes. The masked `RAW-ARTIFACTS.json`
-keeps every raw file's SHA-256, and every size but the every-channel
-captures', which it withholds, as the table above does.
+The `run_a.py` and `grade_a.py` hashes above are the unmasked originals'.
 
 `a-long` ran the `run_a.py` revision before the capture-period option, whose
 default is the value it used. `cap-test1` ran the listed revision.
@@ -549,8 +511,8 @@ checks the controller revision record and the peer's descriptors.
 
 Round 3 adds `b5_round3.py`
 (`415ef1b0e7d26cb821235fe22c81b23a42035afb73b4baef3cf24bd08099ac4d`). It
-computes the figures round 3 adds from the same published inputs: which skips
-the stall alignment covers, the 1 ms steps against clear positions, the
+computes the figures round 3 adds from the same inputs: which skips the
+stall alignment covers, the 1 ms steps against clear positions, the
 planted control's linearity and the descriptor reads the survey sent. It also
 reads the ordinals around the window's zero frames from the local graded pair.
 
@@ -781,7 +743,7 @@ The `st-long2` record needs uint32, because one read interval reached
 | `host_sampler_b21_st-long_asrun.py` | the sampler as run for `st-long`, without the pressure counters | `371903a0e0332afaf0694e4e06696964bfa7430607c99dccb8b79c979f65f1f8` |
 | `b21_selftest_ana.py` | the read record, stalls, floor steps, interrupt and pressure classes | `6e95b6b99f63597a182110d6a8343d4bc937d5cc44dc6390a4e4e7b0963b0b98` |
 | `b5_attrib.py` | lane B5's definitions, imported unchanged | `f1d9b2ba456672cdf00ed86a645b9ab35c4d11fef3bb5ac9363c70885a5dfa40` |
-| `b5_round3.py` | carried from the evidence archive at `9006c78e`; not run, because it grades content | `415ef1b0e7d26cb821235fe22c81b23a42035afb73b4baef3cf24bd08099ac4d` |
+| `b5_round3.py` | carried from the packet `b5-a474`; not run, because it grades content | `415ef1b0e7d26cb821235fe22c81b23a42035afb73b4baef3cf24bd08099ac4d` |
 | `run_a.py` | lane B5's run tool, whose reader `selftest_b21.py` copies | `dcc616aea7842b8b1a574d2e9ba2647e71f344d95ee4473ae2c369802e686ad6` |
 
 ## 2026-10-16: bench lane B21 round 2 on dev 9ef71772
@@ -1341,9 +1303,7 @@ stay outside the tree and the packet, each identified by size and SHA-256.
 | `b21_restart.py` | the restart grade | `71d6be6486cf6065f6086bfebde35860c7a4b42d7d1096956a5535ed0284070b` |
 | `selftest_b21.py` | round 1's external capture reader, reused for the cross-check | `a2d4c087458e07bcaf9648171b01823b169b07eec7556ae3f01d49d51ce1808f` |
 | `b5_attrib.py` | lane B5's definitions, imported unchanged | `f1d9b2ba456672cdf00ed86a645b9ab35c4d11fef3bb5ac9363c70885a5dfa40` |
-| `b5_round3.py` | carried from the evidence archive at `9006c78e`; not run, as in round 1 | `415ef1b0e7d26cb821235fe22c81b23a42035afb73b4baef3cf24bd08099ac4d` |
+| `b5_round3.py` | carried from the packet `b5-a474`; not run, as in round 1 | `415ef1b0e7d26cb821235fe22c81b23a42035afb73b4baef3cf24bd08099ac4d` |
 
 The `mcasp_selftest_b21.sh`, `dir_b21.sh` and `restart_run_b21.sh` hashes are
-the unmasked originals', `original_sha256` in the evidence archive's
-`MANIFEST.json`; their published copies are label-masked (`path_redacted`), so
-check them against `published_sha256`.
+the unmasked originals'.
