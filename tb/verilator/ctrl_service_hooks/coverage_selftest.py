@@ -236,26 +236,22 @@ def check_waits() -> None:
 
 
 def check_complete() -> None:
-    """The self-test passes, and leaves its evidence, on all it owes. An empty list, a missing suite, one name too few
-    or too many, a missing control of #1257 and a name that failed are each refused, and leave none."""
-    def owed(but: str = '') -> dict[str, dict[str, bool]]:
-        """All that is owed, but with another name in the place of this one."""
-        return {suite: {('another' if n == but else n): True
-                        for n in [*names, *(f'more {k}' for k in range(count - len(names)))]}
-                for suite, (count, names) in selftest_evidence.OWED.items()}
-    whole, wrong = owed(), []
+    """The self-test is complete on exactly the names of both lists. A missing suite, and in each suite a name lost,
+    added, swapped for another, judged twice or failed, are each refused."""
+    whole = {suite: [(name, True) for name in listed.read_text().splitlines()]
+             for suite, listed in selftest_evidence.NAMES.items()}
+    wrong = []
     for suite, results in whole.items():
-        first = next(iter(results))
-        wrong += [{**whole, suite: {}}, {k: v for k, v in whole.items() if k != suite},
-                  {**whole, suite: dict(list(results.items())[:-1])}, {**whole, suite: {**results, 'one more': True}},
-                  {**whole, suite: {**results, first: False}}]
-        wrong += [owed(name) for name in selftest_evidence.OWED[suite][1]]
+        first, rest, new = results[0], results[1:], ('another', True)
+        wrong += [{**whole, suite: other} for other in (
+            [], rest, [*results, new], [*rest, new], [first, *results], [(first[0], False), *rest])]
+        wrong.append({k: v for k, v in whole.items() if k != suite})
     with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
         evidence = Path(tmp) / 'evidence'
         for judged, status in ((whole, 0), *((w, 1) for w in wrong)):
             expect(selftest_evidence.verdict(judged, evidence) == status, f'status {1 - status} on {judged}')
-            said = evidence.read_text().splitlines() if evidence.is_file() else []
-            expect(said[-1:] == ([] if status else [selftest_evidence.COMPLETE]), f'evidence {said} on {judged}')
+            said = '' if status else selftest_evidence.COMPLETE + '\n'
+            expect(evidence.read_text() == said, f'evidence {evidence.read_text()!r} on {judged}')
 
 
 @functools.cache
@@ -268,15 +264,15 @@ def docs_step() -> str:
 
 
 def check_step() -> None:
-    """The docs job's own step passes when the self-test leaves its evidence and exits 0. It fails on a silent exit 0,
-    on evidence that does not end as it must, and on an exit 1."""
+    """The docs job's own step passes when the self-test ends its evidence with COMPLETE and exits 0. An older run's
+    file lies there each time: a silent exit 0 fails, as do a line after COMPLETE and an exit 1."""
+    done = selftest_evidence.COMPLETE
     with tempfile.TemporaryDirectory() as tmp:
         (stub := Path(tmp) / 'python3').write_text(
             '#!/bin/sh\nfor file; do :; done\n[ -z "$SAYS" ] || echo "$SAYS" > "$file"\nexit "$STATUS"\n')
         stub.chmod(0o755)
-        for says, status, passes in ((selftest_evidence.COMPLETE, 0, True), ('', 0, False), ('a name', 0, False),
-                                     (selftest_evidence.COMPLETE, 1, False)):
-            (Path(tmp) / 'hooks-self-test.txt').unlink(missing_ok=True)
+        for says, status, passes in ((done, 0, True), ('', 0, False), (f'{done}\nFAILED', 0, False), (done, 1, False)):
+            (Path(tmp) / 'hooks-self-test.txt').write_text(done + '\n')
             step = subprocess.run(['bash', '-e', '-c', docs_step()], cwd=tmp, capture_output=True, check=False,
                                   env=dict(PATH=f'{tmp}:{os.environ["PATH"]}', RUNNER_TEMP=tmp, SAYS=says,
                                            STATUS=str(status)))
@@ -385,11 +381,10 @@ MUTANTS: tuple[tuple[str, Callable[[], AbstractContextManager], str], ...] = (
         run, 'grade_all', lambda *a: dict(GRADE_ALL(*a), timeouts=[])), WAITS),
     ('evidence: any end of the self-test counts (the earlier rule)', replaced(
         selftest_evidence, 'unmet', lambda judged: []), COMPLETE),
-    ('evidence: a suite may judge more or fewer than it owes', replaced(
-        selftest_evidence, 'unmet', unmet_but('names and owes')), COMPLETE),
-    ('evidence: a named result may be missing', replaced(
-        selftest_evidence, 'unmet', unmet_but('did not judge')), COMPLETE),
-    ('evidence: a failed result counts', replaced(selftest_evidence, 'unmet', unmet_but('" failed')), COMPLETE),
+    ('evidence: a lost name passes', replaced(selftest_evidence, 'unmet', unmet_but(': missing: ')), COMPLETE),
+    ('evidence: a name in no list passes', replaced(selftest_evidence, 'unmet', unmet_but(': not in ')), COMPLETE),
+    ('evidence: a name judged twice passes', replaced(selftest_evidence, 'unmet', unmet_but(' times: ')), COMPLETE),
+    ('evidence: a failed name passes', replaced(selftest_evidence, 'unmet', unmet_but(': failed: ')), COMPLETE),
     ('evidence: the step asks for the exit alone (the earlier rule)', replaced(
         sys.modules[__name__], 'docs_step', lambda: '\n'.join(
             line for line in DOCS_STEP().splitlines() if 'grep' not in line)), STEP),

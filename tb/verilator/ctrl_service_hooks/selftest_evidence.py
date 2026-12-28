@@ -2,51 +2,39 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """What the hook harness's self-test must show before it counts as run (#1257).
 
-A process that ends well proves nothing: one that lost its entry point, or whose lists are empty, ends well too. So
-each suite gives the name of everything it judged, and verdict() writes the evidence file only when both judged as
-many as OWED says.
-The docs job's step asks for that file's last line, so a self-test that never started fails there.
+A process that ends well proves nothing: one that lost its entry point, or a test, ends well too. So each suite has a
+list of the names it must judge, one a line and sorted, and verdict() says COMPLETE only when it judged just those.
 """
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
-#: The last line of the evidence file. The docs job's step asks for it word by word.
+HERE = Path(__file__).resolve().parent
+#: The evidence file's last line, which the docs job's step asks for word by word.
 COMPLETE = 'hooks harness self-test: both suites complete'
-#: Each suite: how many results it owes, no fewer and no more, and results that must be among them. A new check, mutant
-#: or planted defect raises the number, so none can go unseen later.
-OWED: dict[str, tuple[int, tuple[str, ...]]] = {
-    'hooks_selftest.py': (172, (
-        'hooks-order-acmp owes every answer and a comparison', 'a regrade takes only logs of its build',
-        'MUTANT coverage: an answer of another type counts (the earlier rule)',
-        'MUTANT regrade: a log copied over its own is taken (the earlier rule)')),
-    'shared_steps_test.py': (8, ('shared_steps.hpp',)),
-}
+#: Each suite's list of names.
+NAMES = {'hooks_selftest.py': HERE / 'hooks_selftest_names.txt',
+         'shared_steps_test.py': HERE.parent / 'ctrl_service_budget/shared_steps_test_names.txt'}
 
 
-def unmet(judged: dict[str, dict[str, bool]]) -> list[str]:
-    """What the suites' results, each name with whether it held, leave open of OWED."""
+def unmet(judged: dict[str, list[tuple[str, bool]]]) -> list[str]:
+    """How the results of the suites, each a name and whether it held, differ from their lists."""
     wrong = []
-    for suite, (count, names) in OWED.items():
-        results = judged.get(suite, {})
-        if len(results) != count:
-            wrong.append(f'{suite} judged {len(results)} names and owes {count}')
-        wrong += [f'{suite} did not judge "{name}"' for name in names if name not in results]
-        wrong += [f'{suite}: "{name}" failed' for name, held in results.items() if not held]
+    for suite, listed in NAMES.items():
+        expected, results = set(listed.read_text().splitlines()), judged.get(suite, [])
+        times = Counter(name for name, _ in results)
+        wrong += [f'{suite}: missing: {name}' for name in sorted(expected - set(times))]
+        wrong += [f'{suite}: not in {listed.name}: {name}' for name in sorted(set(times) - expected)]
+        wrong += [f'{suite}: judged {n} times: {name}' for name, n in times.items() if n > 1]
+        wrong += [f'{suite}: failed: {name}' for name, held in results if not held]
     return wrong
 
 
-def verdict(judged: dict[str, dict[str, bool]], evidence: Path | None) -> int:
-    """0 when nothing is unmet, and then the evidence file has every name judged and COMPLETE; 1 with no file."""
+def verdict(judged: dict[str, list[tuple[str, bool]]], evidence: Path | None) -> int:
+    """0 when nothing is unmet, and then the evidence file says COMPLETE; else 1, and it is empty."""
     wrong = unmet(judged)
-    for line in wrong:
-        print('REFUSED', line)
+    print('\n'.join(f'REFUSED {line}' for line in wrong) or COMPLETE)
     if evidence:
-        evidence.unlink(missing_ok=True)
-    if wrong:
-        return 1
-    if evidence:
-        names = [f'{suite}: {name}' for suite, results in judged.items() for name in results]
-        evidence.write_text('\n'.join([*names, COMPLETE]) + '\n')
-    print(COMPLETE)
-    return 0
+        evidence.write_text('' if wrong else COMPLETE + '\n')
+    return 1 if wrong else 0

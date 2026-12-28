@@ -116,11 +116,11 @@ def verdict(header: str, folder: Path) -> list[str]:
         return ['a shared run did not end']
 
 
-def judged() -> dict[str, bool]:
-    """Whether the header has no finding, and whether each planted defect has one. What the toy printed
+def judged() -> list[tuple[str, bool]]:
+    """The header and whether it has no finding, then each planted defect and whether it has one. What the toy printed
     follows a name that did not hold."""
     header = (HERE / 'shared_steps.hpp').read_text()
-    held = {}
+    results = []
     with tempfile.TemporaryDirectory() as scratch:
         for n, (name, (text, replacement)) in enumerate({'shared_steps.hpp': ('', ''), **PLANTS}.items()):
             planted = name in PLANTS
@@ -128,18 +128,19 @@ def judged() -> dict[str, bool]:
                 raise RuntimeError(f'{name}: its text is {header.count(text)} times in shared_steps.hpp')
             folder = Path(scratch) / str(n)
             wrong = verdict(header.replace(text, replacement) if planted else header, folder)
-            held[name] = bool(wrong) == planted
-            print(f'{"PASS" if held[name] else "FAIL"} {"planted: " if planted else ""}{name}: '
+            held = bool(wrong) == planted
+            results.append((name, held))
+            print(f'{"PASS" if held else "FAIL"} {"planted: " if planted else ""}{name}: '
                   f'{"; ".join(wrong) or ("ESCAPED" if planted else "no finding")}')
-            for said in [] if held[name] else sorted(folder.glob('*/said')):
+            for said in [] if held else sorted(folder.glob('*/said')):
                 for line in said.read_text(errors='replace').splitlines():
                     print(f'  the toy said: {line}')
-    return held
+    return results
 
 
 def main() -> int:
     """0 when the header has no finding and every planted defect has one."""
-    return 0 if all(judged().values()) else 1
+    return 0 if all(held for _, held in judged()) else 1
 
 
 if __name__ == '__main__':

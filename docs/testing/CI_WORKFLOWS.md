@@ -226,7 +226,7 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 
 `Control timing hooks harness self-test` (#1257) runs on `docs-gates-0` too.
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
-The step does not trust the exit alone: it asks for the last line of the evidence file, which the self-test writes only when both of its suites judged all they owe.
+The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
