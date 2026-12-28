@@ -10,8 +10,8 @@ else stands beside it: with KL_map_records the total grew by 1,855 cells, and
 1,547 of them were in three modules that move did not touch. A limit on the
 total would judge that noise.
 
-How it works. In each checkout, syn/yosys/run.sh synthesises milan_datapath
-fresh, and Yosys writes the design out just before it maps gates. Then:
+How it works. In each checkout, syn/yosys/run.sh synthesises milan_datapath,
+or the top that --top names, fresh, and Yosys writes the design out just before it maps gates. Then:
 
   untouched modules  every module not named by --moved must be the same text on
                      both sides before gates are mapped, and be used as many
@@ -19,11 +19,11 @@ fresh, and Yosys writes the design out just before it maps gates. Then:
                      Yosys's own names are renamed, each one in the order it
                      appears, so two names never become one. Declared names,
                      ports, parameters, attributes and strings stay as they are.
-                     Yosys can take the cells of an equal module in another
-                     order. Then the statements must be the same in any order,
-                     each number named by the statements that hold it, and no
-                     statement may hold two numbers that share their names with
-                     others;
+                     Yosys can write an equal module in another way: its cells
+                     or the inputs of a reduction in another order, or a cell
+                     under another of its own names. netlist_pairing.py then
+                     searches for a pairing of these names and checks that both
+                     sides are the same with it;
   touched modules    their cells after mapping, all instances together, may
                      differ by at most 0.1 % of the parent's whole count;
   tools              both sides must have used the sv2v and the Yosys that
@@ -39,7 +39,11 @@ whether the design fits.
 Usage:
 
     python3 scripts/compare_cells.py --base ../parent --head . --moved milan_datapath KL_map_records
+    python3 scripts/compare_cells.py --base ../parent --head . --top KL_mbx --moved KL_mbx_rx
     python3 scripts/compare_cells.py --selftest
+
+Name another top when milan_datapath does not hold the module: the mailbox is
+only in KL_mbx. `syn/yosys/run.sh --list` prints the tops.
 
 Both sides run at once, for about 15 minutes and 3 GB each. Exit 0 = passed;
 1 = refused; 2 = a run failed, a tool is not the pinned one or a file cannot be read.
@@ -49,7 +53,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import io
 import json
 import os
@@ -57,7 +60,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,14 +68,17 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import netlist_pairing  # noqa: E402
+from netlist_pairing import one_netlist  # noqa: E402
 from proof_selftest import Arms  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+#: What run.sh synthesises unless --top names another of its tops.
 TOP = "milan_datapath"
 #: The most the touched modules may differ by, as a part of the parent's whole count.
 LIMIT = 0.001
 #: run.sh's synthesis in two parts, with the design written out between them; run.sh appends `-top <top>`.
-SYNTH = f"synth -run begin:fine -top {TOP}; write_rtlil {{il}}; synth -run fine:"
+SYNTH = "synth -run begin:fine -top {top}; write_rtlil {il}; synth -run fine:"
 #: A name in a line of RTLIL: `\\` starts a declared one, `$` one of Yosys's own.
 NAME = re.compile(r"[\\$]\S+")
 #: The two things in a name of Yosys's own that differ between equal modules: a source place and a running number.
@@ -160,56 +166,9 @@ def in_order(text: str) -> str:
     return renamed(text, lambda kind, value: str(seen[kind].setdefault(value, len(seen[kind]))))
 
 
-def statements(text: str) -> list[str]:
-    """A module's statements: a cell with all its lines, or one line, each behind its attributes."""
-    found, lines, in_cell = [], [], False
-    for line in text.split("\n"):
-        lines.append(line)
-        in_cell = line != "  end" and (in_cell or line.startswith("  cell "))
-        if not in_cell and not line.startswith("  attribute "):
-            found.append("\n".join(lines))
-            lines = []
-    return found + lines
-
-
-def in_any_order(text: str) -> Counter[str] | None:
-    """A module's statements, each place and number named by the statements that hold it; None when a statement holds
-    two that are tied.
-
-    Equal results are one netlist. A name that one number has pairs it with the other side's. Numbers with the same
-    name are tied: when the rounds end, they stand in the same statements, beside the same names. If no statement
-    holds two tied numbers, everything beside a tied one is paired already, so any pairing inside its tie gives the same
-    statements, and their equal counts make the ties of both sides equally large. Two in one statement, of one tie or
-    of two, are connected to each other, and a pairing can be wrong: two rings of cells look like one longer ring."""
-    parts = []
-    for part in statements(text):
-        held: set[tuple[str, str]] = set()
-        renamed(part, lambda kind, value: held.add((kind, value)) or "")
-        parts.append((part, held))
-    names: dict[tuple[str, str], str] = {}
-    known = -1
-    while known < len(set(names.values())):
-        known = len(set(names.values()))
-        uses: dict[tuple[str, str], list[str]] = defaultdict(list)
-        for part, held in parts:
-            for this in held:
-                uses[this].append(renamed(
-                    part, lambda kind, value: "this" if (kind, value) == this else names.get((kind, value), "")))
-        # its last name goes in too, so that two that were told apart stay apart
-        names = {this: hashlib.sha256(repr((names.get(this), sorted(where))).encode()).hexdigest()
-                 for this, where in uses.items()}
-    many = Counter(names.values())
-    if any(sum(many[names[this]] > 1 for this in held) > 1 for _, held in parts):
-        return None
-    return Counter(renamed(part, lambda kind, value: names[kind, value]) for part, _ in parts)
-
-
 def same_module(before: str, after: str) -> bool:
-    """True when two modules are the same netlist but for Yosys's own numbers, places and order of the statements."""
-    if in_order(before) == in_order(after):
-        return True
-    parts = in_any_order(before)
-    return parts is not None and parts == in_any_order(after)
+    """True when two modules are the same netlist, whatever names and order Yosys gave its own wires and cells."""
+    return in_order(before) == in_order(after) or one_netlist(before, after)
 
 
 def rtlil_modules(text: str, source: str) -> dict[str, str]:
@@ -243,7 +202,7 @@ def rtlil_modules(text: str, source: str) -> dict[str, str]:
     return modules
 
 
-def mapped_cells(text: str, source: str) -> tuple[dict[str, int], dict[str, int], int, int]:
+def mapped_cells(text: str, source: str, top: str = TOP) -> tuple[dict[str, int], dict[str, int], int, int]:
     """From `stat -json`: each module's instances, its own cells times them, the flip-flops, the design's total."""
     try:
         report = json.loads(text)
@@ -251,7 +210,7 @@ def mapped_cells(text: str, source: str) -> tuple[dict[str, int], dict[str, int]
         own = {name.lstrip("\\"): entry["num_cells"] for name, entry in report["modules"].items()}
         kinds = {name.lstrip("\\"): entry["num_cells_by_type"] for name, entry in report["modules"].items()}
         copies: Counter[str] = Counter()
-        waiting = [(TOP, 1)]
+        waiting = [(top, 1)]
         while waiting:
             name, many = waiting.pop()
             copies[name] += many
@@ -261,15 +220,15 @@ def mapped_cells(text: str, source: str) -> tuple[dict[str, int], dict[str, int]
         flops = sum(count * many for name, many in copies.items() for kind, count in kinds[name].items()
                     if FLOP.match(kind))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
-        raise NoEvidence(f"{source}: not a Yosys stat -json report of {TOP} ({error!r})") from error
+        raise NoEvidence(f"{source}: not a Yosys stat -json report of {top} ({error!r})") from error
     if not total or sum(cells.values()) != total:
         raise NoEvidence(f"{source}: the modules add up to {sum(cells.values())} cells, not {total}")
     return dict(copies), cells, flops, total
 
 
-def side_of(il: str, il_source: str, stats: str, stats_source: str) -> Side:
+def side_of(il: str, il_source: str, stats: str, stats_source: str, top: str = TOP) -> Side:
     """The two files of one run, which must speak of the same modules."""
-    side = Side(rtlil_modules(il, il_source), *mapped_cells(stats, stats_source))
+    side = Side(rtlil_modules(il, il_source), *mapped_cells(stats, stats_source, top))
     apart = {name.lstrip("\\") for name in side.modules} ^ set(side.copies)
     if apart:
         raise NoEvidence(f"{il_source} and {stats_source} do not hold the same modules: {', '.join(sorted(apart)[:3])}")
@@ -329,7 +288,7 @@ def require_pin(tool: str, used: str | None, pinned: str, source: str) -> None:
         raise NoEvidence(f"{source}: {tool} {used or 'of an unknown version'}, but CI pins {pinned}")
 
 
-def start(checkout: Path, work: Path) -> subprocess.Popen[bytes]:
+def start(checkout: Path, work: Path, top: str) -> subprocess.Popen[bytes]:
     """run.sh of one checkout, started, with every file it leaves under `work`."""
     work.mkdir(parents=True)
     il = work / "premap.il"
@@ -337,12 +296,13 @@ def start(checkout: Path, work: Path) -> subprocess.Popen[bytes]:
         raise NoEvidence(f"{il}: Yosys cannot take a path with a blank, a quote or a semicolon")
     with open(work / "run.log", "wb") as log:
         return subprocess.Popen(
-            ["bash", str(checkout / "syn/yosys/run.sh"), "--top", TOP, "--no-structural",
+            ["bash", str(checkout / "syn/yosys/run.sh"), "--top", top, "--no-structural",
              "--cache", str(work / "cache")],
-            cwd=checkout, env={**os.environ, "YOSYS_SYNTH": SYNTH.format(il=il)}, stdout=log, stderr=subprocess.STDOUT)
+            cwd=checkout, env={**os.environ, "YOSYS_SYNTH": SYNTH.format(top=top, il=il)}, stdout=log,
+            stderr=subprocess.STDOUT)
 
 
-def read_side(work: Path, pinned: tuple[str, str]) -> Side:
+def read_side(work: Path, pinned: tuple[str, str], top: str) -> Side:
     """What a finished run of one side shows, once its tools are the pinned ones."""
     log = (work / "run.log").read_text(errors="replace")
     sv2v = re.search(r"^ +sv2v: sv2v (\S+)", log, re.M)
@@ -353,18 +313,20 @@ def read_side(work: Path, pinned: tuple[str, str]) -> Side:
     text = il.read_text()
     yosys = re.match(r"# Generated by Yosys (\S+)", text)
     require_pin("Yosys", yosys and yosys[1], pinned[1], str(il))
-    return side_of(text, str(il), stats[0].read_text(), str(stats[0]))
+    return side_of(text, str(il), stats[0].read_text(), str(stats[0]), top)
 
 
-def compare(base: Path, head: Path, moved: list[str], work: Path) -> int:
+def compare(base: Path, head: Path, moved: list[str], work: Path, top: str = TOP) -> int:
     """Synthesise both checkouts, print the report and the verdict; exit status 0, 1 or 2."""
     try:
         pinned = pins()
-        runs = {side: start(checkout.resolve(), work / side) for side, checkout in (("base", base), ("head", head))}
+        runs = {side: start(checkout.resolve(), work / side, top)
+                for side, checkout in (("base", base), ("head", head))}
         failed = [side for side, run in runs.items() if run.wait() != 0]
         if failed:
             raise NoEvidence(f"syn/yosys/run.sh failed for the {' and the '.join(failed)}; its log is under {work}")
-        report, problems = judge(read_side(work / "base", pinned), read_side(work / "head", pinned), moved)
+        report, problems = judge(
+            read_side(work / "base", pinned, top), read_side(work / "head", pinned, top), moved)
     except (NoEvidence, OSError) as error:
         print(f"NO EVIDENCE: {error}", file=sys.stderr)
         return 2
@@ -425,6 +387,27 @@ REAL_CHANGES = (("a wire taken from another cell", "connect \\A $or$/tmp/head/mi
                 ("a comparison inverted", "cell $eq $eq$/tmp/head/milan_datapath.v:34060$234141",
                  "cell $ne $eq$/tmp/head/milan_datapath.v:34060$234141"),
                 ("a constant changed", "connect \\B 2'11", "connect \\B 2'10"))
+#: A module that a change did not touch. Yosys took the inputs of some of its reductions in another order and kept the
+#: other one of two equal cells.
+NAMED_PAIR = tuple(REPO / "scripts/proof_fixtures/cells_names" / f"{side}.il" for side in ("base", "head"))
+#: Two inputs of two of its reductions, in the head.
+GRANT, SCAN = "$logic_and$/tmp/head/KL_mbx.v:1236$3226_Y", "$logic_and$/tmp/head/KL_mbx.v:1166$3136_Y"
+#: Changes of the second one, as (what, ((text, its replacement), ...)), each at the first place that holds the text.
+NAMED_CHANGES = (
+    ("an input lost from a reduction", ((f"{{ {GRANT} \\st_r [5] }}", "{ \\st_r [5] }"),)),
+    ("an input of a reduction that stands there twice, in place of another",
+     ((f"{{ {GRANT} \\st_r [5] }}", "{ \\st_r [5] \\st_r [5] }"),)),
+    ("another bit in a reduction", ((f"{{ {GRANT} \\st_r [5] }}", f"{{ {GRANT} \\st_r [4] }}"),)),
+    ("two of Yosys's own wires that changed places", ((f"{{ {GRANT} \\st_r [5] }}", f"{{ {SCAN} \\st_r [5] }}"),
+                                                      (f"{{ {SCAN} \\st_r [3] }}", f"{{ {GRANT} \\st_r [3] }}"))),
+    ("the direction of a port", (("wire input 12 \\tx_ready_i", "wire output 12 \\tx_ready_i"),)),
+    ("two ports that changed places", (("wire input 1 \\clk_i", "wire input 2 \\clk_i"),
+                                       ("wire input 2 \\rst_n", "wire input 1 \\rst_n"))),
+    ("the width of a port", (("wire width 10 output 9 ", "wire width 11 output 9 "),)),
+    ("an initial value", (("  wire output 14 \\", "  attribute \\init 1'1\n  wire output 14 \\"),)),
+    ("a reset value", (("\\SRST_VALUE 3'000", "\\SRST_VALUE 3'001"),)),
+    ("a constant at a multiplexer", ((f"connect \\B 1'1\n    connect \\S {GRANT}",
+                                      f"connect \\B 1'0\n    connect \\S {GRANT}"),)))
 #: Changes of one module that must each be seen, as (what, text, its replacement).
 CHANGES = (("a cell of another type", "cell $not", "cell $neg"),
            ("another width", "\\Y_WIDTH 4", "\\Y_WIDTH 5"),
@@ -631,6 +614,7 @@ def _order_arms(arms: Arms) -> None:
         arms.check(f"{what} in another order are no difference", not refused(_with(*before), _with(*reversed(before))))
         arms.check(f"{what} exchanged are refused", refused(_with(*before), _with(*after)))
     _tie_arms(arms, refused)
+    _name_arms(arms, refused)
 
 
 def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
@@ -645,8 +629,35 @@ def _tie_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
     arms.check("two rings of two kinds of cells that became one are refused", refused(
         _ring(("not", 1, 2), ("neg", 2, 1), ("not", 3, 4), ("neg", 4, 3)),
         _ring(("not", 1, 4), ("neg", 2, 1), ("not", 3, 2), ("neg", 4, 3))))
-    arms.check("a tie that shares a statement is refused, though the module is equal", refused(
+    arms.check("two rings in another order are no difference", not refused(
         _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
+    with mock.patch.object(netlist_pairing, "TRIES", 0):
+        arms.check("a search that ends without a pairing refuses", refused(
+            _ring(*two_rings), _ring(two_rings[0], two_rings[2], two_rings[1], two_rings[3])))
+
+
+def _name_arms(arms: Arms, refused: Callable[[str, str], bool]) -> None:
+    """Other names of Yosys's own and a reduction's inputs in another order pass; a change beside them does not."""
+    before, after = (path.read_text() for path in NAMED_PAIR)
+    arms.check("the pair with other names is no difference", not refused(before, after))
+    for what, changes in NAMED_CHANGES:
+        text = after
+        for old, new in changes:
+            text = text.replace(old, new, 1)
+        arms.check(f"the pair with other names: {what} is refused",
+                   all(old in after for old, _ in changes) and refused(before, text))
+    both = _cell("reduce_and", 1, A="{ \\a \\b }"), _cell("and", 1, A="{ \\a \\b }", B="\\c")
+    turned = [cell.replace("\\a \\b", "\\b \\a") for cell in both]
+    arms.check("the two inputs of a reduction in another order are no difference", not refused(
+        _with(both[0]), _with(turned[0])))
+    arms.check("the two bits of another cell's input in another order are refused", refused(
+        _with(both[1]), _with(turned[1])))
+    memory = "  cell $mem_v2 $auto$proc_rom.cc:1:rom$40\n"
+    for what, value, other in (("contents", "\\INIT 4'0001", "\\INIT 4'0011"), ("size", "\\SIZE 4", "\\SIZE 8")):
+        filled = RTLIL.replace(memory, f"{memory}    parameter {value}\n")
+        again = RTLIL_TURNED.replace(memory, f"{memory}    parameter {value}\n")
+        arms.check(f"a memory's {what}, the same on both sides, are no difference", not refused(filled, again))
+        arms.check(f"a memory's {what}, changed, are refused", refused(filled, again.replace(value, other)))
 
 
 def _count_arms(arms: Arms) -> None:
@@ -762,6 +773,8 @@ def main() -> int:
     parser.add_argument("--head", type=Path, help="the move's checkout, with its submodules")
     parser.add_argument("--moved", nargs="+", default=[], metavar="MODULE",
                         help="the modules the move touches, the new one too")
+    parser.add_argument("--top", default=TOP, metavar="MODULE",
+                        help="a top of syn/yosys/run.sh that holds the moved modules (default: %(default)s)")
     parser.add_argument("--work", type=Path, help="a new directory for both runs' files (default: a temporary one)")
     parser.add_argument("--selftest", action="store_true", help="run the planted-defect self-test")
     parser.add_argument("--require-tools", action="store_true", help="a missing Yosys fails the self-test")
@@ -771,9 +784,9 @@ def main() -> int:
     if not (args.base and args.head and args.moved):
         parser.error("give --base, --head and --moved, or --selftest")
     if args.work:
-        return compare(args.base, args.head, args.moved, args.work.resolve())
+        return compare(args.base, args.head, args.moved, args.work.resolve(), args.top)
     with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
-        return compare(args.base, args.head, args.moved, Path(scratch))
+        return compare(args.base, args.head, args.moved, Path(scratch), args.top)
 
 
 if __name__ == "__main__":
