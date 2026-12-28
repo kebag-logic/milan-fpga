@@ -142,6 +142,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True   # the gate writes nothing in the checkout (#1282)
+
 #: Arm I's resolver: everything that turns a build expression naming
 #: gen/adp_shape_defaults.svh into the repository path it actually reaches.
 #: sys.path[0] is this directory when the gate runs as a script, and
@@ -861,28 +864,28 @@ def main() -> int:
     """The gate's exit status: 0 when every arm agreed, 1 on any drift."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--self-test", action="store_true",
-                    help="additionally prove that disagreeing shapes FAIL, on "
-                         "a copy of the tracked files")
-    ap.add_argument("--in-place", action="store_true",
-                    help="with --self-test: write the planted defects into "
-                         "this tree. The self-test calls its copy so")
+                    help="when every check holds, additionally prove that "
+                         "disagreeing shapes FAIL, in a copy of the tracked files")
+    ap.add_argument("--plants-here", action="store_true",
+                    help="run that proof alone, and write its defects into "
+                         "this tree: --self-test calls it so in its copy")
     ap.add_argument("--built-config", default=None,
                     help="pre-build check: the tracked entity definition must "
                          "be THIS config's (sweep.sh / build.sh call this)")
     args = ap.parse_args()
-    if args.self_test and not args.in_place:
-        import entity_shape_selftest
-        return entity_shape_selftest.run_on_a_copy()
     if args.built_config:
         check_built_config(load_builder(), args.built_config)
+    elif args.plants_here:
+        # Imported here, not at the top: the mutation proofs import this
+        # module back (they mutate its RTL sources and read its tally),
+        # and nothing but these two flags needs them.
+        import entity_shape_selftest
+        entity_shape_selftest.self_test()
     else:
         run()
-        if args.self_test:
-            # Imported here, not at the top: the mutation proofs import this
-            # module back (they mutate its RTL sources and read its tally),
-            # and nothing but this one flag needs them.
+        if args.self_test and not TALLY.fails:
             import entity_shape_selftest
-            entity_shape_selftest.self_test()
+            ck("the self-test in its copy exits", entity_shape_selftest.run_in_a_copy(), 0)
     print("-" * 70)
     print(f"checks: {TALLY.checks}   failures: {len(TALLY.fails)}")
     for f in TALLY.fails:

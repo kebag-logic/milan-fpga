@@ -29,23 +29,28 @@ The proofs are grouped by WHAT EACH GROUP PLANTS:
   _prove_tracked_shape_drift   the tracked header against the config built
   _prove_rtl_regressions       the RTL taking the shape back into its own hands
   _prove_config_defects        a config that re-declares or under-declares
+  _prove_command_line          options under which a check would not count
 
-`--self-test` runs the whole gate on a copy of the tracked files, because a
-gate beside it in the same checkout would read the plants (#1282). Each proof
-restores what it touched in the copy in a `finally`, for the proof after it, and
-requires expect_fail() to see a rejection that NAMES the arm's own
+`--self-test` checks the checkout as it is, then runs these proofs in a copy of
+the tracked files: a gate beside it in the same checkout would read the plants
+(#1282). Each proof restores what it touched in a `finally`, for the proof after
+it, and requires expect_fail() to see a rejection that NAMES the arm's own
 subject - a mutation caught by an unrelated check is not evidence.
 """
 
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Sequence
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import patch
 
 import check_entity_shape as gate
 
@@ -672,7 +677,7 @@ def _prove_rtl_regressions(builder: ModuleType, base_dp: str,
         restore()
 
 
-def _prove_config_defects(builder: ModuleType, base_cfg: str) -> None:
+def _prove_config_defects(builder: ModuleType, base_cfg: str, cfg_path: Path) -> None:
     """A config that answers a question it does not own, or under-declares
     the shape its gateware was built for (arms A-D and G)."""
     # 8. REMOVED, not weakened (2026-08-12): "TB golden not regenerated with
@@ -697,21 +702,50 @@ def _prove_config_defects(builder: ModuleType, base_cfg: str) -> None:
         expect_fail("a config declares its own firmware_version",
                     lambda: builder.load_config(str(p)))
 
-    # 10. and the config itself losing a STREAM_INPUT while N_STREAMS holds
-    with tempfile.TemporaryDirectory() as td:
-        p = Path(td) / "short_listener.yaml"
-        gate.write_text(p, mutate(
-            base_cfg,
-            # no `formats` list since the Milan 6.4 family became derived
-            # (endstation_builder.base_format_complete) rather than spelled
-            # out per stream row
-            '    - { name: "Stream In 7", channels: 8, map_mode: dynamic }\n',
-            ""))
-        # the model stays self-consistent; what breaks is the per-config
-        # tracked copy on disk, which is how a config edit without a builder
-        # run gets caught
+    # 10. and the config itself losing a STREAM_INPUT while its shape include
+    #     on disk still has it. The config keeps its name, or the include
+    #     would be missing and the unchanged config refused too.
+    gate.check_config(builder, cfg_path)
+    gate.write_text(cfg_path, mutate(
+        base_cfg,
+        # no `formats` list since the Milan 6.4 family became derived
+        # (endstation_builder.base_format_complete) rather than spelled
+        # out per stream row
+        '    - { name: "Stream In 7", channels: 8, map_mode: dynamic }\n',
+        ""))
+    try:
         expect_fail("config edited without regenerating its shape include",
-                    lambda: gate.check_config(builder, p))
+                    lambda: gate.check_config(builder, cfg_path),
+                    "configs/generated copy is current")
+    finally:
+        gate.write_text(cfg_path, base_cfg)
+
+
+def _prove_command_line(builder: ModuleType) -> None:
+    """--self-test drops no check that the other options ask for (#1282)."""
+    def exit_status(*options: str) -> None:
+        """main() with these options, as a check that it exits 0. Its own report would read as this run's."""
+        with patch.object(sys, "argv", ["check_entity_shape.py", *options]), redirect_stdout(StringIO()):
+            status = gate.main()
+        gate.ck("exit status", status, 0)
+
+    tracked = gate.ROOT / builder.ADP_SHAPE_REL
+    shadow = gate.ROOT / "hdl/common/csr/gen" / tracked.name
+    owner = Path(gate.svh_source(gate.read_text(tracked))).name
+    other = str(next(path for path in gate.all_configs() if path.name != owner))
+    here = sys.modules[__name__]
+    with patch.object(here, "run_in_a_copy", lambda: 0):   # the real one would come back here in its copy
+        shutil.copyfile(tracked, shadow)
+        try:
+            expect_fail("an untracked header beside its includer, with --self-test",
+                        lambda: exit_status("--self-test"), ("H include resolution", "exit status"))
+        finally:
+            shadow.unlink()
+        expect_fail("another config's build, with --self-test",
+                    lambda: exit_status("--built-config", other, "--self-test"), ("tracked ADP shape", "exit status"))
+    with patch.object(here, "run_in_a_copy", lambda: 1), patch.object(gate, "run", lambda: None):
+        expect_fail("a failure in the self-test's copy", lambda: exit_status("--self-test"),
+                    ("the self-test in its copy", "exit status"))
 
 
 def _prove_unit_counts(builder: ModuleType, cfg_path: Path) -> None:
@@ -784,13 +818,15 @@ def copy_tracked_files(tree: Path) -> None:
             shutil.copy2(source, copy)
 
 
-def run_on_a_copy() -> int:
-    """The exit status of the gate and its self-test on a copy of the tree."""
+def run_in_a_copy() -> int:
+    """The exit status of the proofs, run in a copy of the tracked files."""
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # a cut run ends the copy's run and removes the copy
     with tempfile.TemporaryDirectory() as folder:
         tree = Path(folder) / "tree"
         copy_tracked_files(tree)
+        sys.stdout.flush()   # the copy's report follows the checkout's
         copy_of_gate = str(tree / "scripts/check_entity_shape.py")
-        return subprocess.run([sys.executable, copy_of_gate, "--self-test", "--in-place"], check=False).returncode
+        return subprocess.run([sys.executable, copy_of_gate, "--plants-here"], check=False).returncode
 
 
 def self_test() -> None:
@@ -816,4 +852,5 @@ def self_test() -> None:
     _prove_builder_shape_lies(builder, src_cfg)
     _prove_tracked_shape_drift(builder)
     _prove_rtl_regressions(builder, base_dp, base_csr)
-    _prove_config_defects(builder, base_cfg)
+    _prove_config_defects(builder, base_cfg, src_cfg)
+    _prove_command_line(builder)
