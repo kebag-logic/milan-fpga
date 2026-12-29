@@ -128,7 +128,7 @@ ROWS: tuple[tuple[str | tuple[str, str], ...], ...] = (
      '\t(void)pace_ms;\n',
      ('Core.HeldRetryIsAgedAtTheRoundsPaceWhenTheRoundCouldTakeIt',
       'an aged round sets the pace, which holds the next off')),
-    # a wait of at most 1001 ms, kept after it is over (#1186): due() in place of waits() at each of its three uses,
+    # a wait of at most 1007 ms, kept after it is over (#1186): due() in place of waits() at each of its three uses,
     # and waits()'s two bounds
     ('old-counter-wait-holds-the-notice', 'aecp.c',
      'waits(a->now, e->counter_at)))) {',

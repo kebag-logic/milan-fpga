@@ -343,7 +343,7 @@ Areas follow the directory tree.
 
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
-| [docs/testing/726_STREAM_COUNTERS.md](testing/726_STREAM_COUNTERS.md) | bench/qualification | Stream counter packet counts and notification gaps | `tb/verilator/milan_dp`, `tb/tools`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/726_STREAM_COUNTERS.md](testing/726_STREAM_COUNTERS.md) | bench/qualification | Stream counter packet counts and notification gaps | `tb/verilator/milan_dp`, `tb/tools`, `tb/verilator/adp_tx`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/ASSERTIONS.md](testing/ASSERTIONS.md) | verification | Assertion-based verification with bound SVA checkers | `tb/verilator/ptp_ts`, `tb/common`, `hdl/common` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_IMAGE.md](testing/CI_IMAGE.md) | verification | CI tools image | `ci/image`, `scripts`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_SIGNATURE.md](testing/CI_SIGNATURE.md) | verification | CI execution signatures | `scripts` | current | no recorded contradiction | area lane | testing and CI |

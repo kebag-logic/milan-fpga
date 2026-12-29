@@ -332,7 +332,8 @@ OUTSIDE = {
                                                         "memory; it compiles nothing",
     "tb/verilator/ctrl_service_budget/egress_bound.py": "T_egress at each rate from the hardware's constants "
                                                         "(#1121): it reads ctrl_loop.h's CTRL_LOOP_T_EGRESS_* "
-                                                        "figures and the mailbox's and the engines' headers, "
+                                                        "figures, aecp.h's AECP_COUNTERS_WAIT_MS (#1252) and "
+                                                        "the mailbox's and the engines' headers, "
                                                         "and its controls plant them and the datapath in memory; "
                                                         "it compiles nothing",
     "tb/verilator/ctrl_service_budget/wire_rows.py": "FPGA_DESIGN.md's table of the deadlines on the wire (#1121): it "

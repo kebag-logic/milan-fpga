@@ -716,20 +716,20 @@ def discovery_order(log: grade.Log, group: Group, own: list[list[str]], spec: di
     return out
 
 
-def acmp_command(frame: bytes) -> tuple[int, int] | None:
-    """An ACMP command's controller and sequence_id; None for any other frame."""
+def acmp_command(frame: bytes) -> tuple[int, int, int] | None:
+    """An ACMP command's controller, sequence_id and the message_type of its response; None for any other frame."""
     if len(frame) < 64 or frame[14] != 0xFC or frame[15] & 1:
         return None
-    return int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big')
+    return int.from_bytes(frame[26:34], 'big'), int.from_bytes(frame[62:64], 'big'), (frame[15] & 0xF) + 1
 
 
-def acmp_answers(log: grade.Log) -> dict[tuple[int, int, int], int]:
-    """The first commit of each ACMP response, by its interface, controller and sequence_id."""
-    out: dict[tuple[int, int, int], int] = {}
+def acmp_answers(log: grade.Log) -> dict[tuple[int, int, int, int], int]:
+    """The first commit of each ACMP response, by its interface, controller, sequence_id and message_type."""
+    out: dict[tuple[int, int, int, int], int] = {}
     for c, ch, inter, fr in log.tx:
         seq = grade.response_sequence(fr) if ch == CH['acmp'] else None
         if seq is not None and len(fr) > 33:
-            out.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq), c)
+            out.setdefault((inter, int.from_bytes(fr[26:34], 'big'), seq, fr[15] & 0xF), c)
     return out
 
 
@@ -773,8 +773,8 @@ def acmp_unproved(text: str, group: Group, spec: dict) -> list[str]:
     asked = [(int(w[1]), *command) for w in frames if (command := acmp_command(bytes.fromhex(w[2])))]
     answers = acmp_answers(log)
     compared = {interface for interface, *_ in acmp_overlaps(log, group, replies_of(text))}
-    return ([f'{group.name}: the command {seq:#06x} has no answer on interface {i}' for i, controller, seq in asked
-             if (i, controller, seq) not in answers]
+    return ([f'{group.name}: the command {seq:#06x} has no answer on interface {i}'
+             for i, controller, seq, answer in asked if (i, controller, seq, answer) not in answers]
             + [f'{group.name}: no two commands waited together on interface {i}, so no order was compared'
                for i in range(spec['interfaces']) if i not in compared])
 
