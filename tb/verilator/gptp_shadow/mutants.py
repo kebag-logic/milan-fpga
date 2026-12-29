@@ -183,6 +183,38 @@ MUTATIONS = [
         "aborted episode: the demand survives it",
     ),
     (
+        #: #1035: a frame with a wrong FCS taken like a good one
+        "wrong_fcs_taken",
+        BANK,
+        "    fw_user_w  = rx_tuser_i;",
+        "    fw_user_w  = 1'b0;",
+        "wrong FCS: no arrival stamp is kept",
+    ),
+    (
+        #: #1035: ...and one that finds the FIFO full counted as a loss
+        "wrong_fcs_counted_as_fifo_loss",
+        BANK,
+        "(ff_ovf_w & last_good_r)",
+        "ff_ovf_w",
+        "wrong FCS, full FIFO: the bad ones are no loss",
+    ),
+    (
+        #: #1035: ...or one that finds the stamp ring full
+        "wrong_fcs_counted_as_ring_loss",
+        BANK,
+        "rx_tlast_i & ~rx_tuser_i & shed_gptp_w",
+        "rx_tlast_i & shed_gptp_w",
+        "wrong FCS, full stamp ring: the bad ones are no loss",
+    ),
+    (
+        #: #1035: a refused frame holds its place in the ring one cycle too long
+        "refused_frame_keeps_its_place",
+        BANK,
+        " & ~(ff_bad_w | ff_ovf_w);",
+        ";",
+        "wrong FCS before the last of 36: good ones with a stamp",
+    ),
+    (
         #: The WHOLE predicate, because its two terms are not separately
         #: observable: `gen_r` is 1..max by construction, so dropping the
         #: `!= 0` term alone still refuses generation zero. That term

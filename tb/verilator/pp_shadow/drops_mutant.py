@@ -21,6 +21,9 @@ carrying the arm's plant, and must fail [DR] on the arm's named check:
                          counted (a frame over 512 words ends uncounted)
   counts-runts           a runt the full FIFO turns away counted; RXFILT=0
                          leg, since the filter drops every runt in the other
+  counts-bad-fcs         a frame with a wrong FCS that the full FIFO turns
+                         away counted (#1035)
+  takes-bad-fcs          a frame with a wrong FCS handed to the processor
 
 Mutant logs stay in the private directory. Exit 0 = both clean controls passed
 and every arm was caught by its named check; 1 = otherwise.
@@ -58,8 +61,8 @@ ARMS = [
      "  assign drop_evt_w = ff_overflow_w | (last_kept_r & 1'b0);\n",
      "[FAIL] DR ...and are not counted: the kept frames lost equal the count", BASE),
     ("misses-second-beat", SHADOW,
-     "      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w);\n",
-     "      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w && 1'b0);\n",
+     "      last_kept_r <= !rx_tuser_i && ((fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w));\n",
+     "      last_kept_r <= !rx_tuser_i && (fw_S == FW_BODY);\n",
      "[FAIL] DR the burst's lost frames equal the drop count", BASE),
     ("wraps", SHADOW,
      "      if (drop_evt_w & (rx_drops_o != 8'hFF)) rx_drops_o <= rx_drops_o + 8'd1;\n",
@@ -85,9 +88,18 @@ ARMS = [
      "  assign drop_evt_w = ff_overflow_w & last_kept_r & ~mut_long_r;\n",
      "[FAIL] DR the frame longer than the FIFO is counted", BASE),
     ("counts-runts", SHADOW,
-     "      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w);\n",
-     "      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w) || (fw_S == FW_HEAD0);\n",
+     "      last_kept_r <= !rx_tuser_i && ((fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w));\n",
+     "      last_kept_r <= !rx_tuser_i && ((fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w) ||\n"
+     "                                     (fw_S == FW_HEAD0));\n",
      "[FAIL] DR ...and runts are not counted: the kept frames lost equal the count", PRUNED),
+    ("counts-bad-fcs", SHADOW,
+     "      last_kept_r <= !rx_tuser_i && ((fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w));\n",
+     "      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w);\n",
+     "[FAIL] DR ...and frames with a wrong FCS are not counted: the good frames lost equal the count", BASE),
+    ("takes-bad-fcs", SHADOW,
+     "    fw_user_w  = rx_tuser_i;",
+     "    fw_user_w  = 1'b0;",
+     "[FAIL] DR a control frame with a wrong FCS is not handed out, the good one behind it is", BASE),
 ]
 
 

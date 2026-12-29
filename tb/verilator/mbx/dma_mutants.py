@@ -78,8 +78,10 @@ ARMS = (
     Arm("reset-keeps-state", "      state_r      <= IDLE_S;\n      base_r       <= '0;\n",
         "      base_r       <= '0;\n", "D8 a reset leaves the mover idle"),
     Arm("hold-address-moves",
-        "          // the answer to last cycle's ring write: the next index\n          if (hold_r) begin\n",
-        "          // the answer to last cycle's ring write: the next index\n          if (ring_wr_w) begin\n",
+        "          if (hold_r) begin\n            index_r     <= index_r + 16'd1;\n"
+        "            ring_addr_r <= ring_addr_next_w;\n          end\n",
+        "          if (ring_wr_w) begin\n            index_r     <= index_r + 16'd1;\n"
+        "            ring_addr_r <= ring_addr_next_w;\n          end\n",
         "D9 a request's address holds through its answer"),
     Arm("hold-data-moves", "host_wdata_o = hold_r ? hold_wdata_r : beat_data_w;", "host_wdata_o = beat_data_w;",
         "D9 a write's data holds through its answer"),

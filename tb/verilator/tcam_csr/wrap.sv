@@ -53,9 +53,9 @@ module tcam_csr_wrap (
     .tcam_wr_mask_i({tcam_mhi[15:0], tcam_mlo}),
     .tcam_wr_action_i(tcam_act[7:0]),
     .s_tdata(s_tdata), .s_tkeep(s_tkeep), .s_tvalid(s_tvalid),
-    .s_tlast(s_tlast), .s_tready(s_tready),
+    .s_tlast(s_tlast), .s_tuser(1'b0), .s_tready(s_tready),
     .m_tdata(m_tdata), .m_tkeep(), .m_tvalid(m_tvalid),
-    .m_tlast(m_tlast), .m_tready(m_tready),
+    .m_tlast(m_tlast), .m_tuser(), .m_tready(m_tready),
     .frame_action_o(), .frame_match_o(), .frame_dropped_o(dropped_o)
   );
 endmodule

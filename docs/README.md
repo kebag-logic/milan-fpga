@@ -56,6 +56,7 @@ Publish conflicts before continuing.
 
 | Need | Current document |
 |---|---|
+| Learn what the box is and what defines it | [What is an end station here?](guides/END_STATION.md) |
 | Understand the system | [Architecture](overview/ARCHITECTURE.md) |
 | Locate ownership domains | [System domain map](overview/SYSTEM_DOMAIN_MAP.md) |
 | Trace clocks, resets, and crossings | [Clock-domain guide](litex/CLOCK_DOMAINS.md) |

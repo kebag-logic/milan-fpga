@@ -221,8 +221,8 @@ class MilanDatapathHarness {
     struct Res { std::vector<uint64_t> data; bool got = false; };
 
     // Drive a frame into the retained MAC ingress; callers observe fabric counters
-    // or protocol responses.
-    size_t run_mac_rx(const std::vector<uint64_t>& beats, int cycles) {
+    // or protocol responses. `bad`: the MAC marks the last beat, as for a wrong FCS.
+    size_t run_mac_rx(const std::vector<uint64_t>& beats, int cycles, bool bad = false) {
         size_t idx = 0;
         for (int c = 0; c < cycles; c++) {
             if (idx < beats.size()) {
@@ -230,8 +230,10 @@ class MilanDatapathHarness {
                 dut->s_axis_mac_rx_tkeep = 0xFF;
                 dut->s_axis_mac_rx_tvalid = 1;
                 dut->s_axis_mac_rx_tlast = (idx == beats.size()-1);
+                dut->s_axis_mac_rx_tuser = bad && dut->s_axis_mac_rx_tlast;
             } else {
                 dut->s_axis_mac_rx_tvalid = 0; dut->s_axis_mac_rx_tlast = 0;
+                dut->s_axis_mac_rx_tuser = 0;
             }
             lo();
             bool in_acc = dut->s_axis_mac_rx_tvalid && dut->s_axis_mac_rx_tready;
@@ -2570,6 +2572,9 @@ uint8_t  crf_seq = 0;
             for (int k = 0; k < 2; k++)
                 ck("[RMON] RX frame accepted at MAC ingress",
                    run_mac_rx(vlan_frame(/*pcp=*/1, static_cast<uint8_t>(0x40 + k), 0x0806), 400), 8);
+            // a third one with a wrong FCS (#1035) is no good frame
+            ck("[RMON] RX frame with a wrong FCS accepted at MAC ingress",
+               run_mac_rx(vlan_frame(/*pcp=*/1, 0x42, 0x0806), 400, /*bad=*/true), 8);
             // the snapshot is a latch: lanes hold until software re-arms
             ck("[RMON] lanes latched (pre-re-arm TX_GOOD still 0)",
                axi_read(A_STAT_TX_GOOD), 0);

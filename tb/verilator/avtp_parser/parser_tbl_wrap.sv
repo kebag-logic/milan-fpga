@@ -54,6 +54,7 @@ module parser_tbl_wrap #(
   input  wire        s_tvalid_i,
   input  wire        s_tready_i,
   input  wire        s_tlast_i,
+  input  wire        s_tuser_i,       //! with the last beat: the frame is bad
 
   //! --- verdict + pre-match evidence (the APRB probe sources) --------------
   output wire        match_valid_o,   //! stream_id hit an ARMED entry
@@ -98,6 +99,7 @@ module parser_tbl_wrap #(
     .s_tvalid_i       (s_tvalid_i),
     .s_tready_i       (s_tready_i),
     .s_tlast_i        (s_tlast_i),
+    .s_tuser_i        (s_tuser_i),
     .match_valid_o    (match_valid_o),
     .match_index_o    (match_index_o),
     .stream_id_o      (stream_id_o),

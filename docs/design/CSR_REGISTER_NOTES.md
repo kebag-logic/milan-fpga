@@ -225,7 +225,7 @@ The four unsupported lanes are deliberately **not** synthesised from AXIS backpr
 
 A CSR-only / simulation elaboration with no MAC attached reports `STATS_CAP` `0x108` (the two derived good-frame lanes only); a board build with the LiteEth MAC reports `0x1B8`.
 
-Note `RX_FIFO_GOOD_FRAME` counts every frame crossing the boundary, including ones `RX_FIFO_BAD_FRAME` flags -- the datapath's derivation has no visibility of the MAC's verdict, so *good* here means *delivered*, and the two lanes are a superset/subset pair rather than a partition.
+Each received frame is counted in one of two lanes: `RX_FIFO_BAD_FRAME` if the MAC marks its last beat, because the FCS is wrong or the frame is too short, and `RX_FIFO_GOOD_FRAME` if not. The datapath drops the marked ones (#1035). In an image from before #1035 the good lane counts them too.
 
 ### STATS_CAP (offset 0x204)
 

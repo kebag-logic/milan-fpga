@@ -469,9 +469,9 @@ def flip_checks() -> list[tuple[str, bool, str]]:
     """The harness self-test's checks of the flip check: every planted defect refused."""
     escaped = controls(ROOT)
     names = (*CONTROLS, *row_control_names(ROOT), *built_control_names(ROOT))
+    unnamed = [name for name in escaped if name not in names]
     return [(f'the flip check refuses {name}', name not in escaped, 'escaped' if name in escaped else 'refused')
-            for name in names] + [(f'the flip check names every escape it returns: {name}', False, 'escaped, unnamed')
-                                  for name in escaped if name not in names]
+            for name in names] + [('the flip check names every escape it returns', not unnamed, str(unnamed))]
 
 
 def main() -> int:

@@ -123,6 +123,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
+#include <set>
 #include <vector>
 #include <array>
 #include <deque>
@@ -1995,11 +1996,14 @@ class PpShadowHarness {
 
     //! Every frame back to back on the MAC RX port, one beat a cycle while
     //! the port is ready, then `tail` idle cycles for the serializer to
-    //! drain; the tap is sampled on every cycle of both.
-    TapTally inject_burst(const std::vector<std::vector<uint8_t>>& frames, int tail) {
+    //! drain; the tap is sampled on every cycle of both. The MAC marks the
+    //! last beat of each frame whose number is in `bad_fcs`.
+    TapTally inject_burst(const std::vector<std::vector<uint8_t>>& frames, int tail,
+                          const std::set<size_t>& bad_fcs = {}) {
         std::vector<uint64_t> bw;
-        std::vector<uint8_t> bk, bl;
-        for (const auto& f : frames) {
+        std::vector<uint8_t> bk, bl, bu;
+        for (size_t n = 0; n < frames.size(); n++) {
+            const auto& f = frames[n];
             const size_t beats = (f.size() + 7) / 8;
             for (size_t b = 0; b < beats; b++) {
                 uint64_t w = 0;
@@ -2009,6 +2013,7 @@ class PpShadowHarness {
                     k |= static_cast<uint8_t>(1u << (i % 8));
                 }
                 bw.push_back(w); bk.push_back(k); bl.push_back(b == beats - 1);
+                bu.push_back(b == beats - 1 && bad_fcs.count(n) != 0);
             }
         }
         TapTally t;
@@ -2021,8 +2026,10 @@ class PpShadowHarness {
                 dut->s_axis_mac_rx_tkeep  = bk[idx];
                 dut->s_axis_mac_rx_tvalid = 1;
                 dut->s_axis_mac_rx_tlast  = bl[idx];
+                dut->s_axis_mac_rx_tuser  = bu[idx];
             } else {
                 dut->s_axis_mac_rx_tvalid = 0; dut->s_axis_mac_rx_tlast = 0;
+                dut->s_axis_mac_rx_tuser  = 0;
                 idle++;
             }
             lo();
@@ -2101,6 +2108,47 @@ class PpShadowHarness {
         ck_true("DR ...the kept frames of the runt burst handed out whole and in order",
                 handed_in_order(r, runted_kept), "against the offered kept sequence");
         return lost_r;
+    }
+
+    //! Frames with a wrong FCS (#1035): the tap never hands one out, and one
+    //! that the full FIFO turns away is no control frame lost. In the burst
+    //! each follows a 16-byte frame, as in the refused burst above. Returns
+    //! the good frames lost.
+    uint32_t grade_frames_with_a_wrong_fcs_are_dropped_and_not_counted() {
+        char det[128];
+        const uint32_t before_w = drop_count();
+        const std::vector<std::vector<uint8_t>> pair{drop_adp(64, 0x61), drop_adp(64, 0x62)};
+        TapTally p = inject_burst(pair, kDrainCycles, {0});
+        snprintf(det, sizeof det, "a bad and a good frame offered, %zu handed out", p.handed.size());
+        ck_true("DR a control frame with a wrong FCS is not handed out, the good one behind it is",
+                p.handed.size() == 1 && p.handed[0] == pair[1] && p.partial.empty(), det);
+        ck("DR ...and is not counted", drop_count() - before_w, 0);
+
+        // just enough to fill the FIFO, so that the count stays below 255
+        constexpr unsigned kFill = 74, kPairs = 24;
+        std::vector<std::vector<uint8_t>> mixed, good;
+        std::set<size_t> bad;
+        for (unsigned n = 0; n < kFill; n++) {
+            good.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+            mixed.push_back(good.back());
+        }
+        for (unsigned n = 0; n < kPairs; n++) {
+            good.push_back(drop_adp(16, static_cast<uint8_t>(0x80 + n)));
+            mixed.push_back(good.back());
+            bad.insert(mixed.size());
+            mixed.push_back(drop_adp(64, static_cast<uint8_t>(n)));
+        }
+        TapTally w = inject_burst(mixed, kDrainCycles, bad);
+        const uint32_t lost_w = static_cast<uint32_t>(good.size() - w.handed.size());
+        const uint32_t count_w = drop_count() - before_w;
+        snprintf(det, sizeof det, "%u good lost, count +%u, %u FIFO overflows", lost_w, count_w, w.overflows);
+        printf("  DR wrong FCS burst: %s\n", det);
+        ck_true("DR the frames with a wrong FCS met the full FIFO", w.overflows > lost_w, det);
+        ck("DR ...and frames with a wrong FCS are not counted: the good frames lost equal the count",
+           count_w, lost_w);
+        ck_true("DR ...the good frames handed out whole and in order", handed_in_order(w, good),
+                "against the offered good sequence");
+        return lost_w;
     }
 
     //! A frame as long as the FIFO (4,096 bytes, 512 words) fits in it empty
@@ -2185,13 +2233,14 @@ class PpShadowHarness {
                 "against the offered kept sequence");
 
         const uint32_t lost_r = grade_runts_at_a_full_fifo_are_not_counted();
+        const uint32_t lost_w = grade_frames_with_a_wrong_fcs_are_dropped_and_not_counted();
         const uint32_t lost_e = grade_a_frame_longer_than_the_fifo_is_counted();
 
         // 400 more: past 255 lost in all, and the count holds at 255
         std::vector<std::vector<uint8_t>> flood;
         for (unsigned n = 0; n < 400; n++) flood.push_back(drop_adp(64, static_cast<uint8_t>(n)));
         TapTally d = inject_burst(flood, kDrainCycles);
-        const uint32_t lost_all = lost_a + lost_b + lost_r + lost_e +
+        const uint32_t lost_all = lost_a + lost_b + lost_r + lost_w + lost_e +
                                   static_cast<uint32_t>(flood.size() - d.handed.size());
         snprintf(det, sizeof det, "%u frames lost in all", lost_all);
         printf("  DR flood: %s\n", det);
