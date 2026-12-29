@@ -10,7 +10,7 @@ publication is refused.
 ONE POLL. A poll is what lies between two publications: it starts with the
 first frame after one and ends with the next. The stimulus counts polls the
 same way (wire_main.cpp, `wait poll`). A silence is no boundary: behind a
-burst at 8x8 the frames of one poll are up to 50 ms apart.
+burst at 8x8 the frames of one poll can lie more than 50 ms apart.
 
 THE CONTENT, from boot on (ORDER, STEADY): the arm publishes link down before
 any frame; the probe of address 0 misses and publishes link down again; the

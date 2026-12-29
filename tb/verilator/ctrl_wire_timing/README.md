@@ -226,7 +226,7 @@ Interface 1 at 8x8 has no PHY: its link is the script's.
 
 A poll is what lies between two publications of that word: it starts with the first frame after one and ends with the next.
 The stimulus counts polls the same way.
-A silence is no boundary: behind a burst at 8x8 the frames of one poll are up to 50 ms apart.
+A silence is no boundary: behind a burst at 8x8 the frames of one poll can lie more than 50 ms apart.
 
 The grader ([`wire_phy.py`](wire_phy.py)) refuses a log with no MDIO frame or no publication: its image is not the product's.
 These are findings, from boot on:
