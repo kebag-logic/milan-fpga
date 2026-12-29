@@ -294,10 +294,11 @@ Every graded path is inside its bound at both points, without and with the load,
 
 The platform image boots to ready at 27.5 ms at 1x1 and 73.3 ms at 8x8.
 
-At `12d6484f65` the CI step took 631 s on our host: 59 s to the finished build, then both 1x1 runs at once.
-The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 32 to 51.
+At `85033f61d7` the CI step took 876 s on our host, 14.6 min: 62 s to the finished build, then both 1x1 runs at once.
+The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 39 to 106.
 A GitHub runner's time is not derived from this.
-The four runs of the table took 603 to 770 s each, side by side.
+That head holds the later dev-soft-core `99d120f8b1`; its unloaded run gives the table's 1x1 log again, byte for byte.
+The four runs of the table took 850 to 1,700 s each, side by side.
 
 ## The local campaign
 
