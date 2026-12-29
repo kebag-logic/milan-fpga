@@ -1,7 +1,9 @@
 # Fabric and bare-metal firmware ownership
 
-Mark II moves every control protocol to bare-metal firmware.
-No retained-fabric option stays in the end state.
+Mark II moves ADP, ACMP, AECP, MAAP and SRP to bare-metal firmware.
+No fabric option for these five stays in the end state.
+The fabric gPTP plane owns gPTP today.
+A move to the control CPU [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The split build is the shipping default since the flip (#665 S13), at VERSION `0x0003_0060`.
 The all-fabric build stays built and gated at its major `0x0002` until the full qualification.
@@ -13,7 +15,7 @@ The [#664 ownership decision](https://github.com/kebag-logic/milan-fpga/issues/6
 and [service-budget ruling](https://github.com/kebag-logic/milan-fpga/issues/664#issuecomment-6009675758) govern this contract.
 The [2026-10-31 decisions](#mark-ii-end-state) remove its permanent all-fabric option.
 
-F0 and F1 are implemented foundations, not a shipping split.
+The split image builds on F0, the packet mailbox, and F1, the saved-state store.
 
 <!-- milan-feature-status:start -->
 | Feature ID | Status | Canonical value |
@@ -39,7 +41,10 @@ Ownership is fixed at build time, never concurrent.
 In the transition, both placements keep wire semantics and timing.
 Mixed placements keep cross-function response, state and notification ordering.
 
-| Function | Shipping image until the switch-over | Mark II end state | Shared contract |
+The shipping split image already runs ADP, ACMP, AECP with MVU, MAAP and SRP in firmware.
+The second column is the all-fabric build, which stays until the switch-over.
+
+| Function | All-fabric build | Mark II end state | Shared contract |
 |---|---|---|---|
 | ADP | protocol processor | bare-metal core | Advertise/discover/depart; no independent advertiser conceals a stopped core |
 | ACMP | protocol processor | bare-metal core | Binding and probing state; commit applied state before successful responses |
@@ -48,7 +53,7 @@ Mixed placements keep cross-function response, state and notification ordering.
 | SRP (MRP, MSRP, MVRP) | protocol processor | bare-metal core using lwSRP | Registration and admission decisions; coherent licence updates, per AVB interface (Milan v1.2 8.3.5) |
 | Boot, identity, diagnostics and saved-state orchestration | bare-metal core | bare-metal core | Generated image identity and transactional persistence; a save is durable within 0.5 s (NFR-REL-03) |
 | Framing, timestamps and ingress filtering | fabric | fabric, on both ports | Only relevant control input reaches the core; rate limits bound load |
-| gPTP protocol, servo, BMCA and peer delay | fabric gPTP plane | bare-metal core: `flexptpd`; the surveyed fork serves one port per image, so one instance per AVB interface is an open owner question (#665 F6) | One time owner per AVB interface (Milan v1.2 8.3.4), atomic public state |
+| gPTP protocol, servo, BMCA and peer delay | fabric gPTP plane | fabric gPTP plane today. gPTP moves to flexPTP on the control CPU when measurements show fewer FPGA resources and no loss of quality against the fabric plane; hardware timestamps and the PTP clock stay in the fabric ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)). The surveyed fork serves one port per image, so one instance per AVB interface is an open owner question (#665 F6) | One time owner per AVB interface (Milan v1.2 8.3.4), atomic public state |
 | PHC and event-message timestamps | fabric | fabric, one timestamp unit per port | Timestamps at the measurement plane, corrected for its latency (IEEE 802.1AS-2020 8.4.3) |
 | AVTP/AAF/CRF, physical audio and media clocks | fabric | fabric: the [shared stream engines](design/MARK_II_STREAM_ENGINES.md) beside the media clock | Audio deadlines have no firmware service dependency |
 | Media counters and admission enforcement | fabric | fabric | Coherent observations and applied licences; firmware serves protocol views |
@@ -77,12 +82,15 @@ Every supported shape must meet the same service bound.
 ### Mark II end state
 
 The owner fixed the end state on 2026-10-31.
-These decisions are final; this page restates them.
+This page restates its decisions.
+One has a condition since: the move of gPTP (#884).
 
 - [The protocol processor is removed](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6545457321).
   ADP, ACMP, MAAP, SRP, AECP and saved state become firmware.
-- [gPTP moves to firmware](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545655255), as [`flexptpd`](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658).
-  Its source and licence get confirmed before adoption.
+- The fabric gPTP plane owns gPTP today, in `KL_gptp_shadow`.
+  gPTP [moves to flexPTP](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658) on the control CPU under [two conditions](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915).
+  Measurements show fewer FPGA resources, the CPU's block RAM counted.
+  They show no loss of quality against the fabric plane.
 - Hardware timestamping stays in fabric, on both ports.
 - `milan_csr` stays, for information and diagnostics only.
 - `milan_dp` keeps only the crossbar and the stream endpoints.
@@ -110,14 +118,14 @@ It also derives the talker latency and save bounds.
 
 ### Transition and deletion
 
-The all-fabric processor stays the default only until qualification.
+The all-fabric build stays as the second build until qualification.
 Qualification means the firmware passes its suites and the bench.
 
 The switch-over deletes the processor and its build switch.
 No all-fabric build remains, so nothing is maintained twice.
 
-The fabric gPTP plane follows the same rule.
-It stays until F6 passes the gPTP bench qualification.
+The fabric gPTP plane is no part of that switch-over.
+It stays until gPTP moves (#884).
 
 Then `KL_gptp_shadow` is deleted and the timestamp units remain.
 No function keeps a fabric fallback after its own switch-over.
@@ -153,6 +161,10 @@ It also fails when the shapes differ in their reads.
 Each owner writes a value before the response that promises it.
 The split placement's datapath reads the block through a build-time selection, never a runtime multiplexer.
 The [publication contract](design/MAILBOX_SPLIT.md#the-publication-block) defines its layout and writers.
+
+`milan_datapath` takes the control face as eleven struct ports, beside two octet streams for the control frames.
+The mailbox contract generates the struct types, so a new field needs no new port.
+[Interfaces](design/INTERFACES.md#3-the-hdl-side) explains them.
 
 The split also removes the processor wrapper's other faces.
 A port census names each port of the wrapper cell under one class, in every shape.
@@ -228,7 +240,7 @@ The total capture time has no bound of its own; it is measured and recorded.
 A power loss inside it loses at most the unsaved change, because the previous slot stays valid.
 The 24.5 ms bound covers the current flash writer's capture, which `scripts/check_nvm_capture.py` holds.
 The boot deadlines remain integration obligations.
-F1 is not yet linked into a shipping image.
+The split image links F1.
 
 The gPTP engine and PHC run independently of descriptor enumeration.
 A missing AEM image does not create another time owner.
@@ -251,9 +263,10 @@ The publication feeds:
 Paired CSR reads retain the documented snapshot semantics.
 Path count and tail remain one generation during protocol serving.
 
-Until F6, firmware cannot fake gPTP health through a publication.
-After F6, firmware gPTP writes it, per AVB interface.
+Only the gPTP plane writes it today.
+The mailbox's publication block has no gPTP field, so firmware cannot fake gPTP health there.
 
+After a move, firmware gPTP writes this publication, per AVB interface.
 The same atomic transaction rule then binds that owner.
 The fabric's AVTP `tu` decision still reads that publication.
 
@@ -262,8 +275,8 @@ The fabric's AVTP `tu` decision still reads that publication.
 `GPTP_PLANE_EN_P=0` remains verification-only, with no product image.
 This is independent of control-protocol placement.
 
-Until F6, both placements retain the fabric gPTP owner.
-The option leaves with that plane at F6's switch-over.
+Both placements have the fabric gPTP owner today.
+The option leaves with that plane, if gPTP moves.
 
 In the ownerless test form:
 
@@ -276,12 +289,13 @@ In the ownerless test form:
 ## 5. Known incomplete boundaries
 
 F0's `--ctrl-mailbox` switch is default-off.
-A config selects it with `control.placement: split`.
+A config selects it with `control.placement: split`, as both AX7101 configs do.
 It also selects M8a-1's [firmware block RAM](design/SPLIT_CONTROL_MEMORY.md), with no BIOS.
 The [target platform](../sw/firmware/ctrl/plat/README.md) runs the boot sequence above on the split CPU, and a [simulation](../tb/verilator/ctrl_split_boot/README.md) boots it to ready.
 The [placement switch](design/MAILBOX_SPLIT.md#the-placement-switch) builds that SoC's datapath without the processor.
 It connects the publication block and the face block to the datapath.
-No simulation yet runs the split firmware on that datapath beside the all-fabric one.
+The [two-placement simulation](../tb/verilator/milan_dp/README.md#the-two-placement-simulation-obj_twin_-665) runs the split firmware on that datapath beside the all-fabric one.
+It compares what each MAC sent.
 F1's flash port runs on the split SoC's generated map, and its state port on the image's owners.
 Their [target cases](../tb/verilator/nvm_split_target/README.md) run on the split CPU's test SoC.
 There every step is within T_svc at both points; the capture is recorded, not bounded.
@@ -298,7 +312,7 @@ The Mark II requirements do not upgrade those verdicts.
 
 The 2026-10-31 end state adds design obligations, none implemented here:
 
-- F6 ports `flexptpd`; the surveyed fork serves one port per image.
+- The gPTP move waits for its measurements (#884).
 - The stream engines and second port are design only.
 - The 32x32 saved-state format belongs to #823.
 - The three LiteX stages each need a routed measurement.
@@ -372,7 +386,7 @@ Its build switch and major-2 assertion leg go too.
 The flip itself keeps both, so it reverts in one commit (#665 S13, NFR-SCOUT-02).
 
 The firmware's differential suites keep the reused processor stimuli.
-F6 repeats this sequence for the fabric gPTP plane.
+A gPTP move repeats this sequence for the fabric gPTP plane.
 
 | Current VERSION simulation | Required landing assertion |
 |---|---|
