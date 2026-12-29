@@ -16,6 +16,9 @@ MUTANTS: dict[str, Callable[[], list]] = {
         poll_grade, 'inside', lambda rows, start, end: [])],
     "expiry: its frame makes the poll an owed frame's as well": lambda: [patch.object(
         poll_grade, 'sent', lambda log, marks, call, own, f=poll_grade.sent: f(log, marks, call, []))],
+    "expiry: one that sends no frame is the base's": lambda: [patch.object(
+        poll_grade, 'outermost', lambda found, f=poll_grade.outermost: [
+            item for item in f(found) if item[0] != poll_grade.EXPIRY])],
     'expiry: held without the event that noted it': lambda: [patch.object(
         poll_grade, 'noted', lambda traced, start, end: 0)],
     "expiry: charged an earlier pass's event": lambda: [patch.object(

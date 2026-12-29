@@ -260,16 +260,16 @@ def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: in
     span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
 
     def graded(expiry: int, send: int = 0, note: int = 40, shape: int | shape_costs.Shape = 1,
-               earlier: int = 0) -> dict:
+               earlier: int = 0, silent: bool = False) -> dict:
         """One pass's polls, base 1,000 cycles, 200 of them ACMP's poll's own where it sends no owed frame: the event's
         note before them and, inside that poll, an owed frame's send where one is given and then the expiry, which
-        commits a frame; after a pass that noted `earlier`."""
+        commits a frame unless it is silent; after a pass that noted `earlier`."""
         start, poll = 40_000, 40_060
         lines = [span(1_000, earlier, NOTE), span(20_000, 50, FIRST), span(20_100, 40, LAST)] if earlier else []
         lines += [span(start - 9_000, note, NOTE), span(start, 50, FIRST),
                   span(poll, send + expiry + 200, LABELS['acmp']), span(poll + send, expiry, LABELS['acmp_expiry'])]
         lines += [f'TXC {ratio * (poll + 5)} {acmp} 0'] if send else []
-        lines += [f'TXC {ratio * (poll + send + 5)} {acmp} 0']
+        lines += [] if silent else [f'TXC {ratio * (poll + send + 5)} {acmp} 0']
         end = poll + send + expiry + 900
         lines += [span(end, 40, LAST)]
         lines.insert(0, f'PASS 1 0 0 {end + 100} instr=10 store_mbx=1 W {ratio * start}:1:0')
@@ -294,6 +294,9 @@ def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: in
     out.append(('an owed frame sent beside an expiry is an item without it',
                 both['heaviest']['acmp'] == 3_200 and both['heaviest']['acmp_expiry'] == 5_040 and
                 both['heaviest']['base'] == 800, str(both)))
+    quiet = graded(5_000, silent=True)
+    out.append(("an expiry that sends no frame is its own item too, not the base's",
+                quiet['heaviest']['acmp_expiry'] == 5_040 and quiet['heaviest']['base'] == 1_000, str(quiet)))
     before = graded(5_000, earlier=7_000)
     out.append(("an expiry is not charged an earlier pass's event", before['heaviest']['acmp_expiry'] == 5_040,
                 str(before)))
