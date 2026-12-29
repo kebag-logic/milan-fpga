@@ -498,7 +498,7 @@ def check_summary() -> None:
     made = [run.hook_row(row(family, ms, wait=wait, probe=name, starved=starved), group)
             for name, family, ms, wait, starved, group in (
                 ('fast', 'maap', 2.0, 0.0, False, 'maap'), ('slow', 'maap', 25.0, 0.0, False, 'maap'),
-                ('waiting', 'maap', 210.0, 200.0, False, 'maap'),
+                ('srp.domain.if0', 'maap', 210.0, 200.0, False, 'maap'),
                 ('at-swing', 'maap', 20.0 - swing, 0.0, False, 'maap'),
                 ('under-swing', 'maap', 20.0 - swing + 1e-5, 0.0, False, 'maap'),
                 ('loaded', 'maap', 30.0, 0.0, False, 'backlog'), ('starved', 'maap', 1.0, 0.0, True, 'backlog'),

@@ -12,7 +12,7 @@ Each hook has a planted late service and a planted ordering defect, and each mus
 
 Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6513150371) on #665, which amends the plan's S5:
 
-- **The bound.** T_svc = 20 ms (owner, 2026-10-29). Each path is graded against min(T_svc, its family's ceiling), as [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) has it. That is 20 ms for every hook, SRP's too since the owner's ruling of 2026-11-06. A path with a normative wait W is bounded by W plus that.
+- **The bound.** T_svc = 20 ms (owner, 2026-10-29). Each path is graded against min(T_svc, its family's ceiling), as [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) has it. That is 20 ms for every hook, SRP's too since the owner's ruling of 2026-11-06. An owed MRPDU and the two JoinTime paths have their wait W on top of that; the held push has not ([The hooks](#the-hooks)).
 - **Wider bounds that are not applied here.** The same section gives two kinds of paths more time. Notices queued behind one another have their own bound. Under every channel's burst at once, the last ACMP, ADP or MAAP record of its burst has 30 ms. The CPU budget harness grades by those bounds. This harness holds every path to 20 ms, so a `LATE` finding of such a path can be within its wider bound. None is in the runs of [Results](#results). For the ALL push, a column for information gives the ceiling that the ruling of 2026-11-06 set for a queued notice: 20 ms at 1x1 and 60 ms at 8x8. Later rulings gave these notices more time.
 - **The clock.** The split CPU's product clock is 100 MHz, the SoC's `sys` clock, which is also its bus clock ([the owner's decision of 2026-10-30](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6514866239)). That decision supersedes the 50 MHz Milan clock that [the correction](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6508196970) named as the product's. Every hook is graded at 100 MHz. The harness's CPU runs on `sys` itself, as the product's does. The 50 MHz figures are history: the clock stays selectable, labelled so, and is never graded as the product's.
 - **The firmware.** The split platform's as it is in this tree, with the firmware cuts of #810 and the control loop's priority tiers (#894).
@@ -155,7 +155,11 @@ Its parser refuses a line it does not know, so this harness takes its own lines 
 
 Two of these intervals are deadlines for a response: ACMP's 200 ms and AECP's 240 ms.
 The others are related times from which [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) derives a budget, and no deadline of these paths.
-What a path must meet here is its bound: the project's own 20 ms, plus W where it has one.
+What a path must meet here is its bound, the project's own 20 ms. Three kinds of path have a wait W beside it:
+
+- The held push has 20 ms from its eligibility. Its W is recorded separately and adds nothing.
+- An owed MRPDU has 52 ms, which include a 32 ms allowance.
+- The two JoinTime paths, `srp.register_tx` and `srp.domain`, have 220 ms, which include a wait of up to 200 ms.
 
 The CPU budget harness's groups carry seven hooks' paths, graded by its own grader, but its fixture and boot-fault groups.
 This harness adds, in [`hooks.py`](hooks.py):
@@ -206,7 +210,7 @@ A `WIRE` line of a log is the last byte of a frame leaving the simulated mailbox
 Then, for each measured path:
 
 - its hook is its family's, but a counter push, whose probe names start `counters.`;
-- its bound is min(T_svc, its family's ceiling), plus its normative wait W; it fits at its bound and not one hundredth of a microsecond past it; a record never released or a command never answered never fits;
+- its bound is min(T_svc, its family's ceiling), plus W for an owed MRPDU and the two JoinTime paths, but not for the held push ([The hooks](#the-hooks)); it fits at its bound and not one hundredth of a microsecond past it; a record never released or a command never answered never fits;
 - its amended bound is a column for information, and no verdict, finding or count reads it. It differs from the bound only for `counters.all` at 8x8, as one path or per descriptor: 60 ms, the ceiling for a queued notice;
 - its slack is its bound in CPU cycles less its own CPU cycles. A path within its bound by fewer CPU cycles than the layout swing, 6,490, is a finding, `NARROW`, as a path over it is `LATE`. That swing is one pass's measured spread from data layout alone, 195,050 to 201,540 cycles on the same records, and a fit by less than it fits by chance ([the ruling of 2026-11-04](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6634982529), item 2). This harness takes that figure as given and does not measure a swing of its own;
 - its margin is arithmetic only: its hook's reference interval less W and the path's time. No verdict reads it, and it can be below zero beside a path that fits. At 8x8 on the answering arm `srp.register_tx.t1.if0` takes 125.66 ms, within its 20 ms + 200 ms, and its margin is 180 - 200 - 125.66 = -145.66 ms. For a response with a deadline (H-ACMP, H-AECP) the margin is what is left for ingress, egress and the network, which this harness does not measure;
@@ -217,6 +221,9 @@ The worst path has the longest service: its time, less W where the time contains
 
 - The held push's time starts when its wait has ended, and an owed MRPDU's (`*.mrpdu.*`) at its transmit opportunity. Neither contains W, so nothing is taken off.
 - For `srp.register_tx` and `srp.domain` W is the longest wait allowed, 200 ms, not the wait that happened. So their service alone is not known, and no figure of H-SRP shows it. They are held to their whole bound, 220 ms.
+
+[`hooks.py`](hooks.py) names every path with a W in one of two lists, `WAIT_IN_TIME` and `WAIT_NOT_IN_TIME`.
+A path with a W in neither stops the run: it prints `REFUSED` with the path's name, writes no table and exits 1. The logs stay, so once the path is named, `--regrade` grades them without a new simulation.
 
 H-COUNTERS' held push is graded from its eligibility, as the hook row says ("previous notification wire time supplies eligibility"): from 1 s after the last `WIRE` line of the first push, or from the change if later, to its last recipient's commit.
 The time it was held after the change is its W, recorded beside it.
@@ -294,7 +301,7 @@ The image's linker must refuse the same command without it.
 [`coverage_selftest.py`](coverage_selftest.py) holds what a run owes ([What a run owes](#what-a-run-owes)), which logs `--regrade` takes, which late paths may be recorded, and that a wait that timed out is named.
 It runs `run.main` on logs that show nothing, on too few logs and on none, and each must exit 1.
 [`groups_selftest.py`](groups_selftest.py) holds that every row of this harness states the response it ends at, that each face arm gets the CPU budget harness's groups made for it, that a group runs with its own flash times, and that a window in a save counts as under the composed load.
-[`service_selftest.py`](service_selftest.py) holds that a hook's worst path is the one with the longest service, with W taken off only where the path's time contains it.
+[`service_selftest.py`](service_selftest.py) holds that a hook's worst path is the one with the longest service, alone and under load, with W taken off only where the path's time contains it. It also holds that a path with an unnamed W stops the run, and the whole text of a summary cell.
 [`selftest_evidence.py`](selftest_evidence.py) holds that the self-test itself was whole.
 Each of the two suites has a list of the names it must judge: [`hooks_selftest_names.txt`](hooks_selftest_names.txt) and [`shared_steps_test_names.txt`](../ctrl_service_budget/shared_steps_test_names.txt), one name a line, sorted.
 `run.py --self-test` exits 1 and says which name is missing, in no list, judged twice or failed.
@@ -440,6 +447,13 @@ Then it replaces each rule in turn, and a named check must fail:
 | service: W is taken off a held push too (the earlier rule) | the longest service is the worst path |
 | service: W is taken off an owed MRPDU too (the earlier rule) | the longest service is the worst path |
 | service: W is left in a path that contains it | the longest service is the worst path |
+| service: W is taken off twice | the longest service is the worst path |
+| service: under load W is taken off every path (the earlier rule) | the longest service is the worst path |
+| service: a JoinTime path is named as one without its W | the longest service is the worst path |
+| service: the owed MRPDUs get another name | the longest service is the worst path |
+| service: an unnamed W is taken off (the earlier rule) | a path with an unnamed wait stops the run |
+| cell: the wait is left out | a summary cell says the time, the wait and the interval |
+| cell: the margin and the interval change places | a summary cell says the time, the wait and the interval |
 
 A mutant whose name ends in a bracket saying "earlier" restores a rule, or the clock, this harness had before its check, so that check is the test that fails on it.
 
@@ -447,7 +461,7 @@ A mutant whose name ends in a bracket saying "earlier" restores a rule, or the c
 
 The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz, all at `2fc660e5`. Each had its own build. Its groups shared two simulations at 1x1 and one at 8x8 ([One run for all groups](#one-run-for-all-groups)).
 A later change of the control firmware needs its own run.
-Every verdict here is against the 20 ms bound, plus the path's wait where it has one. The two wider bounds of [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) are not applied, and they would change no verdict here: the only services over 20 ms are over 60 ms ([Findings](#findings)).
+Every verdict here is against the 20 ms bound; an owed MRPDU's is 52 ms and the two JoinTime paths' is 220 ms ([The hooks](#the-hooks)). The two wider bounds of [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) are not applied, and they would change no verdict here: the only services over 20 ms are over 60 ms ([Findings](#findings)).
 No run refused a path, so every path of every hook has a figure. All four runs exit 0 with `--record-findings`.
 Every path over its bound is a `LATE` finding, listed in the run's `table.md`.
 

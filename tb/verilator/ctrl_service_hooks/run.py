@@ -154,9 +154,15 @@ def held_row(held: dict, spec: dict) -> dict:
 
 
 def service_ms(r: dict) -> float:
-    """A path's service: its time, less W where the time contains it. For srp.register_tx and srp.domain W is the
-    longest wait allowed, not the one that happened, so this is only the least their service can be, below zero too."""
-    return r['ms'] - (0.0 if r['path'] in hooks.TIME_WITHOUT_WAIT else r['wait_ms'])
+    """A path's service: its time, less W where the time contains it (hooks.WAIT_IN_TIME). There W is the longest wait
+    allowed, not the one that happened, so this is only the least the service can be, below zero too. A path with a W
+    in neither list is refused by name."""
+    if not r['wait_ms'] or r['path'] in hooks.WAIT_NOT_IN_TIME:
+        return r['ms']
+    if r['path'] not in hooks.WAIT_IN_TIME:
+        raise grade.Refusal(f"{r['probe']}: its path {r['path']} has a W of {r['wait_ms']:g} ms and is in neither "
+                            'hooks.WAIT_IN_TIME nor hooks.WAIT_NOT_IN_TIME')
+    return r['ms'] - r['wait_ms']
 
 
 def slack_cycles(r: dict, cpu_hz: int) -> int:
@@ -412,13 +418,18 @@ def main() -> int:
     graded = grade_all(groups, logs, spec, out)
     if not wanted:
         graded['refusals'] += uncovered(graded, spec['arm'])
+    try:
+        by_hook = summary(graded)
+    except grade.Refusal as error:
+        print(f'REFUSED: {error}')
+        return 1
     label = clock_label(spec)
     (out / 'table.md').write_text(table(point, spec, graded))
     (out / 'results.json').write_text(json.dumps(dict(point=point, clock=label, cpu_clock=spec['cpu_clock'],
                                                       cpu_hz=spec['cpu_hz'],
                                                       sys_hz=spec['sys_hz'], arm=spec['arm'], plant=args.plant,
                                                       build=spec['executable_sha256'], t_svc_ms=hooks.T_SVC_MS,
-                                                      summary=summary(graded), **graded), indent=1) + '\n')
+                                                      summary=by_hook, **graded), indent=1) + '\n')
     for line in graded['refusals']:
         print('REFUSED', line)
     for line in graded['findings']:

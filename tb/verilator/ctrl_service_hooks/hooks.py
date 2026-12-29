@@ -39,6 +39,7 @@ import answers  # noqa: E402  the CPU budget harness's stated responses, read on
 import frames as f  # noqa: E402  its frames, read only
 import grade  # noqa: E402  its grader, read only
 import mrpdu_grade  # noqa: E402  its owed MRPDUs' rows, read only
+import register_window  # noqa: E402  its registering triples, read only
 import scenario  # noqa: E402  its stimulus, read only
 from scenario import CH, MS, Group, Point, Probe  # noqa: E402
 
@@ -59,9 +60,13 @@ TMR_DELAY_MAX_MS = 1000.0
 #: (IEEE 802.1Q-2018 10.7.11; Milan v1.2 Table 4.3).
 NORMATIVE_MS = {'adp': 2000.0, 'disc': 200.0, 'acmp': 200.0, 'aecp': 240.0, 'notify': 240.0, 'maap': 500.0,
                 'srp': 180.0}
-#: The paths whose time does not contain their W: the held push's starts where its wait ends, and an owed MRPDU's at
-#: its transmit opportunity (mrpdu_grade.py), where W only widens the bound.
-TIME_WITHOUT_WAIT = ('counters.held', mrpdu_grade.PATH)
+#: Every path with a wait W, by whether its time contains the wait. A path with a W in neither stops the run
+#: (run.service_ms): a W taken off a time that does not contain it ranks a slow path last, and nothing shows it.
+#: In the time: the JoinTime wait, of which W is the longest allowed.
+WAIT_IN_TIME = ('srp.domain', *(f'srp.register_tx.t{t}' for t in range(register_window.TRIPLES)))
+#: Not in the time: the held push's starts where its wait ends, and an owed MRPDU's at its transmit opportunity
+#: (mrpdu_grade.py), where W only widens the bound.
+WAIT_NOT_IN_TIME = ('counters.held', mrpdu_grade.PATH)
 #: A counter push's reference interval, no deadline of the push: counters update within 1 s (Milan v1.2 5.3.7.7,
 #: 5.3.8.10); a push is at most one per descriptor per second (Milan v1.2 5.4.5.2, Table 5.22), the spacing its
 #: ordering check reads.
@@ -232,8 +237,8 @@ HOOKS: dict[str, Hook] = {h.name: h for h in (
          Plant((('aecp/aecp.c', 'return respond(a) || notices(a, drains);', NOTICES_FIRST),),
                'aecp-fanout', 'ORDER H-NOTIFY')),
     Hook('H-COUNTERS', ('notify',), 'Milan v1.2 5.4.5.2, Table 5.22; 5.3.7.7, 5.3.8.10',
-         'a descriptor\'s counter pushes to one recipient leave at least 1 s apart at the wire, and a change '
-         'while the push is held is coalesced into one later push (Milan v1.2 5.4.5.2, Table 5.22)',
+         'a descriptor\'s counter pushes to one recipient leave the simulated mailbox at least 1 s apart, and a '
+         'change while the push is held is coalesced into one later push (Milan v1.2 5.4.5.2, Table 5.22)',
          'counter_spacing',
          Plant((('app/ctrl_app_aecp.c',
                  '\tif (e->type == MBX_EV_TYPE_COUNTERS_CHANGED && !e->every) {\n',
@@ -846,7 +851,7 @@ def response_before_notice(log: grade.Log, group: Group, own: list[list[str]], s
 
 
 def counter_pushes(log: grade.Log) -> dict[tuple[int, int, int, int], list[int]]:
-    """Every GET_COUNTERS push at the wire, by (descriptor type, index, recipient, interface): its departures."""
+    """Every GET_COUNTERS push out of the mailbox, by (descriptor type, index, recipient, interface): its departures."""
     out: dict[tuple[int, int, int, int], list[int]] = {}
     for c, ch, i, fr in log.wire:
         if ch == CH['aecp'] and grade.causal(fr, GET_COUNTERS, int.from_bytes(fr[38:40], 'big') if len(fr) > 41
@@ -865,7 +870,7 @@ def counter_spacing(log: grade.Log, group: Group, own: list[list[str]], spec: di
             out.applied += 1
             if b - a < COUNTERS_SPACING_MS * BUS_MS:
                 out.findings.append(f'ORDER H-COUNTERS: descriptor {kind:#06x} {index} to {ctl:016x} on interface {i}: '
-                                    f'pushes {(b - a) / BUS_MS:.3f} ms apart at the wire, under '
+                                    f'pushes leave the mailbox {(b - a) / BUS_MS:.3f} ms apart, under '
                                     f'{COUNTERS_SPACING_MS:g} ms')
     return out
 
