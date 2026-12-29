@@ -5,12 +5,11 @@
 // the frame boundaries of each PDU's output for every payload length, read out
 // once for each input that accepted it.
 //
-// The harness plays the monitor: an enqueue pulse a fixed number of cycles
-// after the frame's eighth beat on the tap (the parser matches on it; in the
-// datapath the pulse comes three cycles on, after the tlast of a frame of ten
-// beats or fewer), then a done pulse naming the accepting inputs, in enqueue
-// order, some cycles later (before or after the frame's end). The consumer
-// stalls at random, or at each PDU's last two beats, or never.
+// The harness plays the monitor: an enqueue pulse three cycles after the
+// frame's last beat on the tap (the parser matches on it, and only for a frame
+// whose FCS is good, #1035), then a done pulse naming the accepting inputs, in
+// enqueue order, some cycles later. The consumer stalls at random, or at each
+// PDU's last two beats, or never.
 //
 //   [DT1] a 64-octet payload is eight beats with one tlast, and a 65-octet
 //         one nine beats with one, its last beat lying in the hold
@@ -30,10 +29,9 @@
 //         drops_o counts the frame, drop_p_o names its accepting inputs, and
 //         the next PDU arrives whole
 //   [DT4] frames of eight, nine and ten beats (the Ethernet minimum up to 80
-//         octets), every payload length that fits, untagged and tagged, the
-//         enqueue pulse three cycles after the eighth beat (the datapath's
-//         latency, after the tlast of each) and one cycle after: two such
-//         PDUs with a frame between them whose PDU was not queued, then an
+//         octets), every payload length that fits, untagged and tagged: two
+//         such PDUs with a frame between them whose PDU was not queued (no
+//         input is bound to its stream, or its FCS is wrong), then an
 //         ordinary PDU, to one, two or no inputs, with and without stalls.
 //         Each queued PDU reaches each of its inputs whole, under its index,
 //         the unqueued frame reaches none, and nothing is dropped. The Milan
@@ -41,8 +39,7 @@
 //         tagged) is three beats with one tlast
 //   [DT5] the tap with bubbles (AXI-Stream lets a frame pause): before six
 //         beats in ten, one to three cycles of tvalid low or of tready low
-//         holding the beat, the enqueue pulse three cycles after the
-//         accepted eighth beat; every length 1 to 72 and 192, untagged and
+//         holding the beat; every length 1 to 72 and 192, untagged and
 //         tagged, to one, two, four or no inputs, each followed by an
 //         ordinary PDU, under random output stalls: each output frame whole,
 //         in order, under its index
@@ -61,6 +58,8 @@
 namespace {
 
 constexpr int kInputs = 4;
+constexpr int kEnqLat = 3;        // cycles from a frame's last beat on the tap to its enqueue pulse
+constexpr size_t kMinBeats = 8;   // the parser matches no shorter frame
 using Bytes = std::vector<uint8_t>;
 
 struct Rng {
@@ -128,7 +127,6 @@ class Depkt {
     // its enqueue pulses still owed: {cycle due, mask, the done pulse's lag after it}
     struct Enq { long due; unsigned mask; int lag; };
     std::deque<Enq> enq_owed;
-    int enq_lat = 1;                       // cycles from the tap's eighth beat to the enqueue pulse
     long now = 0;
 
     void ck(const char* t, long have, long exp) {
@@ -231,7 +229,7 @@ class Depkt {
         return Frame{f, true, mask, p, whole};
     }
 
-    // the tap: one beat a cycle, the enqueue pulse enq_lat cycles after beat 7 (the parser's match), the done
+    // the tap: one beat a cycle, the enqueue pulse kEnqLat cycles after the last (the parser's match), the done
     // pulse `lag` cycles after that
     // with `bubbles`, before six beats in ten one to three cycles of tvalid low, or of tready low holding the beat
     bool bubbles = false;
@@ -256,7 +254,7 @@ class Depkt {
                 d->s_tvalid_i = 1;
                 d->s_tready_i = 1;
             }
-            if (fr.queued && b == 7) enq_owed.push_back(Enq{now + enq_lat, fr.mask, lag});
+            if (fr.queued && b + 1 == beats) enq_owed.push_back(Enq{now + kEnqLat, fr.mask, lag});
             cycle();
         }
         d->s_tvalid_i = 0; d->s_tlast_i = 0;
@@ -402,7 +400,7 @@ class Depkt {
                         const Bytes p = payload(n);
                         std::vector<Frame> fs;
                         fs.push_back(frame(p, vlan, 0, mask, hdr + n - short_by));
-                        if (fs[0].octets.size() < 72) continue;    // its PDU is queued on beat 8, in its flight
+                        if ((fs[0].octets.size() + 7) / 8 < kMinBeats) continue;    // the parser queues no PDU of it
                         fs.push_back(frame(payload(192), false, 0, 0x4));
                         char tag[120];
                         std::snprintf(tag, sizeof tag, "[DT3] %u octets%s, %zu short, inputs %X:", n,
@@ -415,39 +413,35 @@ class Depkt {
     }
 
     void short_frames() {
-        std::printf("\n[DT4] frames of 8 to 10 beats, the pulse 3 cycles after the eighth beat, then 1 after\n");
+        std::printf("\n[DT4] frames of 8 to 10 beats\n");
         long cases = 0;
         long good = 0;
-        for (int lat : {3, 1}) {
-            enq_lat = lat;
-            for (bool vlan : {false, true}) {
-                const unsigned hdr = vlan ? 42 : 38;
-                for (unsigned n = 1; hdr + n <= 80; n++) {
-                    for (unsigned mask : {0x1u, 0x5u, 0x0u}) {
-                        for (Stall st : {Stall::kNone, Stall::kRandom}) {
-                            stall = st;
-                            // the Ethernet minimum, 60 octets, padded after the payload
-                            const unsigned extra = hdr + n < 60 ? 60 - hdr - n : 0;
-                            tail_beats = (n + 7) / 8;
-                            std::vector<Frame> fs;
-                            fs.push_back(frame(payload(n), vlan, extra, mask));
-                            fs.push_back(frame(payload(n), vlan, extra, 0x2));
-                            fs.back().queued = false;              // no bound input holds its stream_id
-                            fs.push_back(frame(payload(n), vlan, extra, mask ^ 0x3));
-                            fs.push_back(frame(payload(192), false, 0, 0x8));
-                            char tag[120];
-                            std::snprintf(tag, sizeof tag, "[DT4] %u octets%s, %zu beats, inputs %X, pulse %d on:", n,
-                                          vlan ? " tagged" : "", (fs[0].octets.size() + 7) / 8, mask, lat);
-                            cases++;
-                            if (grade(tag, fs, 2 + static_cast<int>(rng.below(16)), false)) good++;
-                        }
+        for (bool vlan : {false, true}) {
+            const unsigned hdr = vlan ? 42 : 38;
+            for (unsigned n = 1; hdr + n <= 80; n++) {
+                for (unsigned mask : {0x1u, 0x5u, 0x0u}) {
+                    for (Stall st : {Stall::kNone, Stall::kRandom}) {
+                        stall = st;
+                        // the Ethernet minimum, 60 octets, padded after the payload
+                        const unsigned extra = hdr + n < 60 ? 60 - hdr - n : 0;
+                        tail_beats = (n + 7) / 8;
+                        std::vector<Frame> fs;
+                        fs.push_back(frame(payload(n), vlan, extra, mask));
+                        fs.push_back(frame(payload(n), vlan, extra, 0x2));
+                        fs.back().queued = false;              // no input is bound to its stream, or its FCS is wrong
+                        fs.push_back(frame(payload(n), vlan, extra, mask ^ 0x3));
+                        fs.push_back(frame(payload(192), false, 0, 0x8));
+                        char tag[120];
+                        std::snprintf(tag, sizeof tag, "[DT4] %u octets%s, %zu beats, inputs %X:", n,
+                                      vlan ? " tagged" : "", (fs[0].octets.size() + 7) / 8, mask);
+                        cases++;
+                        if (grade(tag, fs, 2 + static_cast<int>(rng.below(16)), false)) good++;
                     }
                 }
             }
         }
         stall = Stall::kNone;
         ck("[DT4] cases whose every output frame is whole, in order, under its index", good, cases);
-        enq_lat = 3;
         for (bool vlan : {false, true}) {
             outs.clear();
             feed(frame(payload(24), vlan, 0, 1), 3, 0);
@@ -460,11 +454,10 @@ class Depkt {
                           vlan ? " tagged" : "");
             ck(t, outs.empty() ? 0 : static_cast<long>(outs[0].data.size() / 8), 3);
         }
-        enq_lat = 1;
     }
+
     void tap_bubbles() {
-        std::printf("\n[DT5] the tap with bubbles, the enqueue pulse 3 cycles after the accepted eighth beat\n");
-        enq_lat = 3;
+        std::printf("\n[DT5] the tap with bubbles\n");
         stall = Stall::kRandom;
         bubbles = true;
         long cases = 0;
@@ -490,7 +483,6 @@ class Depkt {
         }
         bubbles = false;
         stall = Stall::kNone;
-        enq_lat = 1;
         ck("[DT5] cases whose every output frame is whole, in order, under its index", good, cases);
     }
 };

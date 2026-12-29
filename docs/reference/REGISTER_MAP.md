@@ -611,7 +611,7 @@ Lane sources:
 | lane | source | in `STATS_CAP` on a LiteEth build |
 |---|---|---|
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
-| `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` | ✅ |
+| `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too | ✅ |
 | `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0 | ✅ |
 | `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
 | `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
@@ -2173,7 +2173,7 @@ RTL name: `A_AVTPRX_TSD`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `AVTPRX_TSD` | R | X | signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](../design/TIME_SYNC.md#presentation-validity)) |
+| 31:0 | `AVTPRX_TSD` | R | X | signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](../design/TIME_SYNC.md#presentation-validity)). `ptp_now` is the time of the accept, which since #1035 follows the frame's last beat, not its eighth: the value is lower by the rest of the frame. |
 
 ### I2SPB_DBG register (offset 0x6F0) [reset = 0xXXXXXXXX]
 
@@ -2588,7 +2588,7 @@ RTL name: `A_CRF_DELTA`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `CRF_DELTA` | R | X | signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input. |
+| 31:0 | `CRF_DELTA` | R | X | signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input. Since #1035 `ptp_now` is taken after the frame's last beat, as for `AVTPRX_TSD`. |
 
 ### CRF_RATE register (offset 0x748) [reset = 0xXXXXXXXX]
 
@@ -3859,9 +3859,9 @@ RTL name: `A_LTAP_BASE to A_LTAP_END`.
 | 7 | `0x890` | `LTAP_TX_D2_MIN` | `0xFFFF` | EOF→MAC_TX: `[15:0]` min |
 | 8 | `0x894` | `LTAP_RX_EPOCH` | `0` | gPTP ns latched at the last completed RX frame's MAC_RX stage |
 | 9 | `0x898` | `LTAP_RX_INFO` | `0` | `[15:0]` samples, `[31:16]` timeouts |
-| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max |
+| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max. From a frame's first beat to its accept, which follows the last beat, so a longer frame reads more. Before #1035 the accept followed the eighth beat |
 | 11 | `0x8A0` | `LTAP_RX_D0_MIN` | `0xFFFF` | MAC_RX→ACCEPT: `[15:0]` min |
-| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max |
+| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max. Shorter since #1035, as the accept comes later |
 | 13 | `0x8A8` | `LTAP_RX_D1_MIN` | `0xFFFF` | ACCEPT→DEPKT: `[15:0]` min |
 | 14 | `0x8AC` | `LTAP_RX_D2` | `0` | DEPKT→FABRIC_RENDER: `[15:0]` last, `[31:16]` max |
 | 15 | `0x8B0` | `LTAP_RX_D2_MIN` | `0xFFFF` | DEPKT→FABRIC_RENDER: `[15:0]` min |
