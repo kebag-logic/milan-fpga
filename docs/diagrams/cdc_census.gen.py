@@ -107,9 +107,12 @@ def instance(body: str, at: int) -> tuple[str, str] | None:
 
 def net_of(port: str, port_map: str) -> str | None:
     """The net that `.port (net)` connects, empty for a port connected to nothing. None where the port is not written so
-    exactly once: a function called at another port can have an argument of the same name."""
+    exactly once, or only inside another port: a function called there can have an argument of the same name."""
     connections = list(re.finditer(rf"\.{port}\s*(?=\()", port_map))
     if len(connections) != 1:
+        return None
+    before = port_map[:connections[0].start()]
+    if before.count("(") - before.count(")") != 1:
         return None
     opens = connections[0].end()
     return port_map[opens + 1:bracket_end(port_map, opens) - 1].strip()
@@ -459,6 +462,15 @@ PLANTS = (
     Plant("a function's argument with a clock port's name", DATAPATH, ".src_pulse (zf_apulse_r)",
           ".src_pulse (gate(.dest_clk (clk_audio_i), .en (zf_apulse_r)))",
           refused="the clock port dest_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+    Plant("a clock port's name only in a function's argument", DATAPATH,
+          ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n    .src_pulse (zf_apulse_r)",
+          ".src_clk, .src_rst_n (axis_resetn),\n    .src_pulse (gate(.src_clk (clk_audio_i)))",
+          refused="the clock port src_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+    Plant("a clock port connected twice", DATAPATH, ".src_pulse (zf_apulse_r)",
+          ".src_pulse (zf_apulse_r), .src_clk (axis_clk)",
+          refused="the clock port src_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+    Plant("a text at a port", DATAPATH, ".src_pulse (zf_apulse_r)", '.src_pulse (gate("in", zf_apulse_r))',
+          refused="the use of cdc_pulse at hdl/milan/milan_datapath.sv:"),
     Plant("a primitive used inside another one", "hdl/common/cdc_handshake.sv", "\nendmodule",
           "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
     Plant("a clock port connected by its name alone", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
