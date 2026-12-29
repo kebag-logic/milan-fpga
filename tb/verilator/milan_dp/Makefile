@@ -1181,7 +1181,17 @@ $(VERILATOR) $(1) $(6) --Mdir $(4) -GCTRL_SPLIT_P=1 -GRXFILT_P=0 -GN_STREAMS=$(3
   $(SRCS) sim_query_seam.cpp -o $(5)
 endef
 
-build-qseam: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+# The field helpers that bench drives the ports by (tb/common/packed_field.hpp), alone and first: their checks,
+# then the same file with a constant entry the mask has, and with one it has not, which must not compile.
+PACKED_CXX = $(CXX) -std=c++17 -Wall -Wextra packed_field_test.cpp
+.PHONY: packed-field
+packed-field:
+	mkdir -p $(QSEAM_MDIR)
+	$(PACKED_CXX) -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=0 -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*no such entry"
+
+build-qseam: packed-field stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
 
 exec-qseam:

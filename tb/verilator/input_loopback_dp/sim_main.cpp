@@ -635,7 +635,7 @@ void Harness::clip_at_boot() {
     put(dut->i_ctl_pub,Pub::bound,0); put(dut->i_ctl_pub,Pub::started,0); put(dut->i_ctl_pub,Pub::sid_valid,0);
     dut->axis_resetn=1; dut->gtx_resetn=1;
     const uint64_t format=(kCfgListenerFormat & ~(uint64_t(1023)<<22)) | (uint64_t(4)<<22);
-    put(dut->i_ctl_face,Face::fmt_in,format,0);
+    milan::tb::put<Face::fmt_in,0>(dut->i_ctl_face,format);
     put(dut->i_ctl_face,Face::fmt_in_v,1);
     steps(200);
     factory();
