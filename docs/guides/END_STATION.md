@@ -84,7 +84,7 @@ You need a clone of this repository and Python with PyYAML. Work in the top fold
 1. Build the copy as it is:
 
    ```sh
-   git submodule update --init gptp-processor protocol-processor
+   git submodule update --init gptp-processor protocol-processor third_party/verilog-axis
    mkdir -p /tmp/station
    cp configs/endstation_ax7101_1x1_tdm8.yaml /tmp/station/mine.yaml
    python3 sw/builder/endstation_builder.py /tmp/station/mine.yaml -o /tmp/station/before
@@ -137,7 +137,7 @@ python3 sw/builder/test_builder.py
 ```
 
 - The first two take about a minute, and name what else must follow.
-- The last one takes much longer. It stops at the first test that expects the old shape.
+- The last one can take half an hour or more. It stops at the first test that expects the old shape.
 
 [Building](../integration/BUILDING.md) goes on from here to an image, and tells how to [add a configuration](../integration/BUILDING.md#adding-a-configuration).
 
