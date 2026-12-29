@@ -293,6 +293,8 @@ No figure of that model is on this page.
 ## Results
 
 At `d2849a433c`, whose image polls its PHY as the product's does: 16 draws a run, seed 0, each run to its first ANNOUNCE or its last draw and 250 ms on, at both points without and with the composed load.
+The logs are graded again by this tree's grader, whose first ADP delay follows the link (above): only `adp.egress`'s margin changed.
+Their stimulus ends on the first ENTITY_AVAILABLE with no latest moment; each sent it before that end, so the wait to 4,500 ms would give the same log.
 The smallest margin of all runs stands beside each graded path.
 Each cell is N: min / mean / max, in ms unless marked us; bounds and margins are in ms:
 
@@ -307,7 +309,7 @@ Each cell is N: min / mean / max, in ms unless marked us; bounds and margins are
 | `maap.egress` | 11.0 | 4: 0.133 / 0.310 / 0.779 | 4: 0.753 / 0.836 / 0.938 | 4: 0.267 / 0.663 / 0.947 | 4: 0.167 / 1.415 / 1.923 | 9.08 | PASS |
 | `maap.probe_interval` | 600.0 | 3: 523.376 / 535.129 / 554.646 | 3: 523.879 / 535.350 / 554.185 | 3: 511.759 / 537.801 / 575.663 | 3: 511.502 / 538.459 / 576.736 | 11.50 | PASS |
 | `maap.interval_error` | 11.0 | 3: 0.624 / 0.635 / 0.646 | 3: 0.015 / 0.107 / 0.185 | 3: 0.019 / 0.308 / 0.663 | 3: 0.498 / 1.124 / 1.736 | 9.26 | PASS |
-| `adp.egress` | 400.0 | 1: 0.226 / 0.226 / 0.226 | 1: 0.815 / 0.815 / 0.815 | 1: 0.693 / 0.693 / 0.693 | 1: 0.098 / 0.098 / 0.098 | 199.18 | PASS |
+| `adp.egress` | 400.0 | 1: 0.226 / 0.226 / 0.226 | 1: 0.815 / 0.815 / 0.815 | 1: 0.693 / 0.693 / 0.693 | 1: 0.098 / 0.098 / 0.098 | 399.18 | PASS |
 | `egress.acmp.first` | - | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.84 / 3.83 us | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.89 / 3.73 us | - | - |
 | `egress.maap.first` | - | 5: 1.60 / 1.60 / 1.61 us | 113: 1.60 / 1.61 / 1.61 us | 5: 1.60 / 1.61 / 1.61 us | 95: 1.60 / 1.65 / 3.31 us | - | - |
 
