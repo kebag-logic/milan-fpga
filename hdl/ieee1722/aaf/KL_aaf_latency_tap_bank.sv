@@ -90,6 +90,7 @@ module KL_aaf_latency_tap_bank #(
   input  wire        mac_rx_tvalid_i,
   input  wire        mac_rx_tready_i,
   input  wire        mac_rx_tlast_i,
+  input  wire        mac_rx_tuser_i,      //! with the last beat: the frame is bad (wrong FCS or too short)
   //! RX stage 1 - AVTP monitor parse-complete/accept
   input  wire        avtp_accept_p_i,
   //! RX stage 2 - depacketizer payload stream
@@ -148,13 +149,18 @@ module KL_aaf_latency_tap_bank #(
   //! See the STAGE-PULSE PIPELINE note in the banner: one uniform cycle of
   //! delay on every stage pulse terminates the CAM cone here.
   logic [3:0] ltap_txp_q_r, ltap_rxp_q_r;
+  logic       ltap_rxend_q_r, ltap_rxbad_q_r;   //! a received frame ends; it is bad
   always_ff @(posedge clk_i) begin : ltap_stage_pipe
     if (!rst_n) begin
       ltap_txp_q_r <= 4'd0;
       ltap_rxp_q_r <= 4'd0;
+      ltap_rxend_q_r <= 1'b0;
+      ltap_rxbad_q_r <= 1'b0;
     end else begin
       ltap_txp_q_r <= {ltap_txmac_w, ltap_txeof_w, ltap_txsof_w, ltap_txcap_w};
       ltap_rxp_q_r <= {ltap_rxrend_w, ltap_rxdpk_w, ltap_rxacc_w, ltap_rxsof_w};
+      ltap_rxend_q_r <= mac_rx_acc_w & mac_rx_tlast_i;
+      ltap_rxbad_q_r <= mac_rx_tuser_i;
     end
   end
   KL_aaf_latency_taps #(
@@ -166,6 +172,7 @@ module KL_aaf_latency_tap_bank #(
     .now_i (now_i),
     .tx_stage_p_i (ltap_txp_q_r),
     .rx_stage_p_i (ltap_rxp_q_r),
+    .rx_end_i (ltap_rxend_q_r), .rx_bad_i (ltap_rxbad_q_r),
     .tx_epoch_o (ltap_tx_epoch_w), .rx_epoch_o (ltap_rx_epoch_w),
     .tx_samples_o (ltap_tx_smp_w), .rx_samples_o (ltap_rx_smp_w),
     .tx_timeouts_o (ltap_tx_to_w), .rx_timeouts_o (ltap_rx_to_w),

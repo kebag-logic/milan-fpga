@@ -50,6 +50,7 @@ module KL_maap #(
   input  wire         rx_tvalid_i,
   input  wire         rx_tready_i,
   input  wire         rx_tlast_i,
+  input  wire         rx_tuser_i,       //! with the last beat: the frame is bad (wrong FCS or too short)
 
   //! frames to send, 60 bytes each
   output logic [63:0] m_axis_tdata,
@@ -349,7 +350,7 @@ module KL_maap #(
           rx_cnt_r <= {lane(rx_tdata_i, 3'd0), lane(rx_tdata_i, 3'd1)};
         if (rx_tlast_i) begin
           rbeat_r   <= '0;
-          rx_done_p <= is_maap_r && (rbeat_r >= 3'd5) && enable_i
+          rx_done_p <= is_maap_r && !rx_tuser_i && (rbeat_r >= 3'd5) && enable_i
                        && rx_bytes_valid_r && rx_beat_complete_w;
           is_maap_r <= 1'b0;
         end

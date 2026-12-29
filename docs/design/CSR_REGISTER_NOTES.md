@@ -220,11 +220,13 @@ the lane has **no event source in this build** -- no news at all.
 
 The table is on the [register reference](../reference/REGISTER_MAP.md).
 
+Until [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292) the FCS lane was silent although its `STATS_CAP` bit was 1: LiteEth's checker compares only on an octet whose `last_be` is set, and no byte-wide PHY sets it. `BytePHYPort` ([`milan_phy_port.py`](../../sw/litex/milan_phy_port.py)) does now. A 0 there from an older image proves nothing. Two limits stay: a restart of the MAC can add one count to a lane without an error ([#1299](https://github.com/kebag-logic/milan-fpga/issues/1299)), and a frame that ends on half an octet at 100 Mb/s can be judged wrongly ([#1298](https://github.com/kebag-logic/milan-fpga/issues/1298)).
+
 The four unsupported lanes are deliberately **not** synthesised from AXIS backpressure: `rx_tvalid & ~rx_tready` is the datapath stalling the MAC, which is the *precursor* to an RX FIFO overflow rather than an overflow, and counting it as one would swap a lying zero for a lying count.
 
 A CSR-only / simulation elaboration with no MAC attached reports `STATS_CAP` `0x108` (the two derived good-frame lanes only); a board build with the LiteEth MAC reports `0x1B8`.
 
-Note `RX_FIFO_GOOD_FRAME` counts every frame crossing the boundary, including ones `RX_FIFO_BAD_FRAME` flags -- the datapath's derivation has no visibility of the MAC's verdict, so *good* here means *delivered*, and the two lanes are a superset/subset pair rather than a partition.
+Each received frame is counted in one of two lanes: `RX_FIFO_BAD_FRAME` if the MAC marks its last beat, because the FCS is wrong or the frame is too short, and `RX_FIFO_GOOD_FRAME` if not. The datapath drops the marked ones (#1035). In an image from before #1035 the good lane counts them too.
 
 ### STATS_CAP (offset 0x204)
 
@@ -598,7 +600,7 @@ I2S playback drift rails: `[31:16]` underruns (frames that repeat the last pair)
 
 ### I2SPB_TRIM (offset 0x6E0)
 
-media-clock recovery servo: `[31:16]` signed NCO trim (LSB ≈ 15.3 ppm; fill-level servo steers playback rate to the talker), `[15:0]` FIFO fill (pairs). Rail events count MEDIA_RESET
+`[31:16]` always 0: the playback has no servo of its own, and the media clock servo (`MCSRV_*`) sets its rate. `[15:0]` FIFO fill in pairs, since #1245 with those behind the clock crossing. A healthy feed of one pair per audio frame reads 15 to 17, around the target of 16. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). Rail events count in `I2SPB_STAT` only; they do not reach the stream's MEDIA_RESET counter
 
 ## 0x700  -  RX destination-MAC TCAM filter  (REQ-MAC-02)
 

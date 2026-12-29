@@ -52,7 +52,7 @@ module loopback_wrap #(
   avtp_stream_parser #(.N_STREAMS(N_STREAMS_P)) parser (
     .clk(clk), .resetn(rst_n), .cfg_stream_id_i(sid_w), .cfg_stream_en_i('1),
     .s_tdata_i(rx_data_i), .s_tkeep_i(rx_keep_i), .s_tvalid_i(rx_valid_i),
-    .s_tready_i(1'b1), .s_tlast_i(rx_last_i),
+    .s_tready_i(1'b1), .s_tlast_i(rx_last_i), .s_tuser_i(1'b0),
     .match_valid_o(match_w), .match_index_o(match_idx_w), .avtp_ts_o(ts_w),
     .subtype_o(subtype_w), .media_restart_o(mr_w), .seq_num_o(seq_w),
     .ts_uncertain_o(tu_w), .fsh_o(fsh_w)

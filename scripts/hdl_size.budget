@@ -16,7 +16,6 @@ hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  module=KL_aaf_latency_chain  banner=64
 hdl/ieee1722/aaf/KL_aaf_latency_taps.sv  block=chain_fsm  depth=6
 hdl/ieee1722/aaf/KL_aaf_packetizer.sv  lines=638 unnamed_blocks=1
 hdl/ieee1722/aaf/KL_aaf_packetizer.sv  block=pkt_engine  lines=180 depth=6
-hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  lines=608
 hdl/ieee1722/aaf/KL_aaf_rx_depacketizer.sv  block=read_fsm  lines=103 depth=6
 hdl/ieee1722/aaf/KL_aes3_rx.sv  block=t_recover  lines=170 depth=6
 hdl/ieee1722/aaf/KL_chan_map_capture.sv  lines=942
@@ -51,8 +50,8 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # 
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=886 unnamed_blocks=6  # the offset to the grandmaster and its time, three words (#1007)
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=70  # the offset to the grandmaster and its time, three words (#1007)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=890 unnamed_blocks=5  # the offset to the grandmaster and its time, three words (#1007)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=71  # the offset to the grandmaster and its time, three words (#1007)
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
@@ -62,8 +61,8 @@ hdl/ieee8021q/ts/traffic_shaping_core.sv  unnamed_blocks=2
 hdl/ieee8021q/ts/traffic_shaping_core.sv  module=traffic_shaping_core  banner=46
 hdl/milan/KL_ctrl_split.sv  module=KL_ctrl_split  banner=48
 hdl/milan/KL_nvm_backend.sv  lines=895 unnamed_blocks=11  # from 892: nvm_owed_o, by which a REBOOT waits for the writer (#1210)
-hdl/milan/KL_pp_shadow.sv  lines=1158 unnamed_blocks=9  # from 1156: nvm_owed_o (#1210). The wrapper has 220 ports; the ports and their texts are most of the lines
-hdl/milan/KL_pp_shadow.sv  module=KL_pp_shadow  ports=220  # from 219 ports: nvm_owed_o, the open capture a REBOOT waits for (#1210)
+hdl/milan/KL_pp_shadow.sv  lines=1159 unnamed_blocks=9  # from 1158: the MAC's mark for a wrong FCS (#1035). The ports and their texts are most of the lines
+hdl/milan/KL_pp_shadow.sv  module=KL_pp_shadow  ports=221  # from 220: the MAC's mark for a wrong FCS (#1035)
 hdl/milan/chi/KL_chi_core.sv  module=KL_chi_core  ports=108  # both bus slaves' faces, of which BUS_P builds one, with the CSR master's, the mailbox's and the mover's (#1096)
 hdl/milan/mailbox/KL_mbx_cdc.sv  module=KL_mbx_cdc  ports=158 banner=46
 hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62 banner=43
@@ -73,8 +72,8 @@ hdl/milan/mailbox/KL_mbx_rx.sv  lines=687  # names that say what a signal holds;
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6247 unnamed_blocks=1  # from 6242: the offset to the grandmaster and its time, three words (#1007). 9905 before KL_map_records took the writer and the restore of the saved maps
-hdl/milan/milan_datapath.sv  module=milan_datapath  ports=226  # from 225 ports: i_mac_tx_xing_rst, the reset of the crossing into the MAC (#1118)
+hdl/milan/milan_datapath.sv  lines=6258 unnamed_blocks=1  # from 6253: the offset to the grandmaster and its time, three words (#1007). 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  module=milan_datapath  ports=227  # from 226: the MAC's mark for a wrong FCS (#1035)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181
 hdl/milan/query/KL_counter_query.sv  unnamed_blocks=4  # moved verbatim from hdl/milan/milan_datapath.sv, whose count drops from 5 to 1

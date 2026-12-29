@@ -33,7 +33,8 @@
 //   [RBT]   the platform's reboot request, timed at the pins in the datapath's
 //           milliseconds: the PHY held once the MAC has been quiet for one, and
 //           the reload words after the hold's own count, or later while
-//           F_NVM.OWED says that the writer still needs the flash
+//           F_NVM.OWED says that the writer still needs the flash, up to the
+//           hold's limit
 //   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
 //           class A frame arriving while a maximum control frame holds the
 //           MAC boundary and the control lane's frame FIFO refuses its input
@@ -67,6 +68,7 @@ namespace {
 constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
 constexpr std::uint64_t kDpCyclesPerMs = 100000; //!< AMR_MS_CYC_P at the leg's MILAN_CLK_FREQ_HZ, the default 100 MHz
 constexpr std::uint64_t kRebootHoldMs = 2;       //!< the leg's REBOOT_HOLD_MS_P (Makefile, SPLIT_BUILD)
+constexpr std::uint64_t kRebootHoldMaxMs = 8;    //!< ...and its REBOOT_HOLD_MAX_MS_P
 
 class Tb {
  public:
@@ -207,7 +209,8 @@ class Tb {
     }
 
     //! Queue a frame for the MAC's receive side, little lane order.
-    void mac_rx(const std::vector<std::uint8_t>& f) {
+    //! `bad`: its last beat is marked, as the MAC does for a wrong FCS.
+    void mac_rx(const std::vector<std::uint8_t>& f, bool bad = false) {
         for (std::size_t k = 0; k < f.size(); k += 8) {
             Beat b{};
             for (std::size_t j = 0; j < 8 && k + j < f.size(); ++j) {
@@ -215,12 +218,14 @@ class Tb {
                 b.keep |= 1u << j;
             }
             b.last = (k + 8 >= f.size());
+            b.bad = b.last && bad;
             rx_q_.push_back(b);
         }
     }
 
     //! Queue a frame for u_tap's receive side, little lane order; the tap takes a beat a cycle.
-    void tap_send(const std::vector<std::uint8_t>& f) {
+    //! `bad`: its last beat is marked, as the MAC does for a wrong FCS.
+    void tap_send(const std::vector<std::uint8_t>& f, bool bad = false) {
         for (std::size_t k = 0; k < f.size(); k += 8) {
             Beat b{};
             for (std::size_t j = 0; j < 8 && k + j < f.size(); ++j) {
@@ -228,6 +233,7 @@ class Tb {
                 b.keep |= 1u << j;
             }
             b.last = (k + 8 >= f.size());
+            b.bad = b.last && bad;
             tap_q_.push_back(b);
         }
     }
@@ -299,6 +305,7 @@ class Tb {
         std::uint64_t data = 0;
         std::uint32_t keep = 0;
         bool last = false;
+        bool bad = false;
     };
 
     void drive_host(std::uint32_t byte_off, bool we, std::uint32_t v) {
@@ -330,6 +337,7 @@ class Tb {
             d_->tap_tdata = tap_q_.front().data;
             d_->tap_tkeep = tap_q_.front().keep;
             d_->tap_tlast = tap_q_.front().last;
+            d_->tap_tuser = tap_q_.front().bad;
         }
         if (tap_take_) {
             tap_cur_.push_back(tap_byte_);
@@ -347,6 +355,7 @@ class Tb {
             d_->rx_tdata = rx_q_.front().data;
             d_->rx_tkeep = rx_q_.front().keep;
             d_->rx_tlast = rx_q_.front().last;
+            d_->rx_tuser = rx_q_.front().bad;
         }
         if (tx_ready_) ++ready_cycles_;
         // inside a frame: an idle clock the MAC was ready, or a refused beat that changed before it was taken
@@ -740,8 +749,14 @@ void check_rx(Tb& tb) {
     tb.sys(400);
     tb.check_eq("[RX] an AAF frame reaches no ring", tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD)), head0);
     tb.check_eq("[RX] ...and the tap hands out no frame", d->p_rx_frames, frames0);
-    // an ENTITY_DISCOVER for this entity (IEEE 1722.1-2021 6.2.1.5): delivered whole
+    // an ENTITY_DISCOVER for this entity (IEEE 1722.1-2021 6.2.1.5), but with a wrong FCS
     const auto f = mbx_tb::adpdu(2, kOwnEid);
+    tb.mac_rx(f, true);
+    tb.sys(600);
+    tb.check_eq("[RX] an ADP ENTITY_DISCOVER with a wrong FCS reaches no ring",
+                tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD)), head0);
+    tb.check_eq("[RX] ...and the tap hands out no frame for it", d->p_rx_frames, frames0);
+    // the same frame, good: delivered whole
     tb.mac_rx(f);
     tb.sys(600);
     const std::uint32_t head1 = tb.rd(ch_reg(MBX_CH_ADP, MBX_CH_REG_RX_HEAD));
@@ -1075,6 +1090,21 @@ void check_owed(Tb& tb) {
     tb.check("[RBT] F_NVM.OWED low: CSIB falls on the next tick", freed.csib_fell != 0);
 }
 
+//! A reboot whose writer never lets the flash go: the reload comes at the hold's limit, F_NVM.OWED still high.
+void check_limit(Tb& tb) {
+    tb.check("[RBT] F_NVM.OWED is committed for good", commit_nvm(tb, 1u << MBX_F_NVM_OWED_LSB));
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    const std::uint64_t to_csib = to_hold + (kRebootHoldMaxMs + 1) * kDpCyclesPerMs;
+    tb.dut()->reboot_req = 1;
+    const RebootPins p = watch_reboot(tb, to_csib + kDpCyclesPerMs / 4);
+    tb.check_eq("[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock", p.csib_fell,
+                to_csib);
+    tb.check("[RBT] ...and the PHY is held on its tick and up to there", p.hold_rose == to_hold && p.hold_lost == 0);
+    if (p.csib_fell == 0) return;
+    tb.check("[RBT] ...and CSIB is low for eight clocks in a row, once, at the limit too",
+             p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
+}
+
 //! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
 //! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
 //! cut short by a reset in its hold, off a tick; the second runs to its reload.
@@ -1102,6 +1132,8 @@ void check_reboot(Tb& tb) {
     tb.check("[RBT] a reset after the reload releases the PHY", reset_ends_reboot(tb));
     check_owed(tb);
     tb.check("[RBT] ...and a reset ends that reboot too", reset_ends_reboot(tb));
+    check_limit(tb);
+    tb.check("[RBT] ...and a reset ends the one at the limit", reset_ends_reboot(tb));
 }
 
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
@@ -1163,6 +1195,14 @@ void check_tap(Tb& tb) {
             tb.check(label.c_str(), tb.tap_out.size() == out0 && d->tap_frames == frames0);
         }
     }
+    // a control frame with a wrong FCS, then a good one: the good one alone comes out
+    const std::size_t out0 = tb.tap_out.size();
+    const auto good = tap_frame(kDaAdp, 0x22F0, 0xFA, tag++);
+    tb.tap_send(tap_frame(kDaAdp, 0x22F0, 0xFA, tag++), true);
+    tb.tap_send(good);
+    tb.sys(400);
+    tb.check("[TAP] a control frame with a wrong FCS is refused", tb.tap_out.size() == out0 + 1);
+    tb.check("[TAP] ...and the good frame behind it is handed out whole", tb.tap_out.back() == good);
     tb.check_eq("[TAP] a FIFO that never filled has lost nothing", d->tap_drops, 0);
 }
 
@@ -1193,6 +1233,10 @@ void check_tap_drops(Tb& tb) {
     (void)wait_for(tb, [&] { return tb.tap_idle(); }, 8000);
     tb.sys(40);
     tb.check_eq("[TAP] ...nor the one-beat runts a full FIFO turns away", d->tap_drops, lost);
+    for (unsigned n = 0; n < 8; ++n) tb.tap_send(tap_frame(kDaAdp, 0x22F0, 0xFA, 0xA0u + n), true);
+    (void)wait_for(tb, [&] { return tb.tap_idle(); }, 8000);
+    tb.sys(40);
+    tb.check_eq("[TAP] ...nor the frames with a wrong FCS a full FIFO turns away", d->tap_drops, lost);
     tb.tap_hold(false);
     tb.sys(40000);
     const std::size_t handed = tb.tap_out.size() - out0;

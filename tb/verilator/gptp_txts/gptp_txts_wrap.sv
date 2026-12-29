@@ -280,6 +280,7 @@ module gptp_txts_wrap #(
       .rx_tvalid_i      (rx_tvalid_i),
       .rx_tready_i      (rx_tready_i),
       .rx_tlast_i       (rx_tlast_i),
+      .rx_tuser_i       (1'b0),
       .phc_ns_i         (phc_ns_o),
       .phc_en_eff_i     (phc_en_i),
       .phc_incr_eff_ns_i(phc_incr_i),

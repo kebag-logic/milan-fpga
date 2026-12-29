@@ -31,7 +31,8 @@ module tb_split_top
 #(
   parameter int SPLIT_P = 1,    //! the datapath's CTRL_SPLIT_P
   parameter int N_STREAMS_P = 1, //! the datapath's N_STREAMS (#948: 8 for the twin's 8x8 fan-out leg)
-  parameter int REBOOT_HOLD_MS_P = 3_500 //! the datapath's PHY hold before a reboot's reload, in milliseconds
+  parameter int REBOOT_HOLD_MS_P = 3_500, //! the datapath's PHY hold before a reboot's reload, in milliseconds
+  parameter int REBOOT_HOLD_MAX_MS_P = 12_000 //! that hold's limit while the writer still needs the flash
 ) (
   input  wire                     sys_clk,
   input  wire                     sys_rst_n,
@@ -51,6 +52,7 @@ module tb_split_top
   input  wire  [7:0]              rx_tkeep,
   input  wire                     rx_tvalid,
   input  wire                     rx_tlast,
+  input  wire                     rx_tuser,       //! with the last beat: the frame is bad
   output wire                     rx_tready,
   output wire  [63:0]             tx_tdata,
   output wire  [7:0]              tx_tkeep,
@@ -142,6 +144,7 @@ module tb_split_top
   input  wire  [7:0]              tap_tkeep,
   input  wire                     tap_tvalid,
   input  wire                     tap_tlast,
+  input  wire                     tap_tuser,      //! with the last beat: the frame is bad
   output wire                     tap_valid,
   output wire  [7:0]              tap_data,
   output wire                     tap_last,
@@ -363,11 +366,11 @@ module tb_split_top
 
   // ---- the split datapath ----------------------------------------------------------
   milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
-                   .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P)) u_dp (
+                   .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P), .REBOOT_HOLD_MAX_MS_P(REBOOT_HOLD_MAX_MS_P)) u_dp (
     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
     .clk_audio_i(dp_clk), .clk_tdm_i(dp_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
     .s_axis_mac_rx_tdata(rx_tdata), .s_axis_mac_rx_tkeep(rx_tkeep), .s_axis_mac_rx_tvalid(rx_tvalid),
-    .s_axis_mac_rx_tlast(rx_tlast), .s_axis_mac_rx_tready(rx_tready),
+    .s_axis_mac_rx_tlast(rx_tlast), .s_axis_mac_rx_tuser(rx_tuser), .s_axis_mac_rx_tready(rx_tready),
     .m_axis_mac_tx_tdata(tx_tdata), .m_axis_mac_tx_tkeep(tx_tkeep), .m_axis_mac_tx_tvalid(tx_tvalid),
     .m_axis_mac_tx_tlast(tx_tlast), .m_axis_mac_tx_tready(tx_tready),
     .i_mac_mii(1'b0), .i_mac_mode_request(1'b0), .o_mac_mode_grant(), .i_mac_tx_discard(1'b0),
@@ -460,7 +463,7 @@ module tb_split_top
   KL_ctrl_split u_tap (
     .clk_i(dp_clk), .rst_n(dp_rst_n),
     .rx_tdata_i(tap_tdata), .rx_tkeep_i(tap_tkeep), .rx_tvalid_i(tap_tvalid), .rx_tready_i(1'b1),
-    .rx_tlast_i(tap_tlast),
+    .rx_tlast_i(tap_tlast), .rx_tuser_i(tap_tuser),
     .rx_valid_o(tap_valid), .rx_data_o(tap_data), .rx_last_o(tap_last), .rx_ready_i(tap_ready),
     .tx_valid_i(1'b0), .tx_data_i(8'd0), .tx_last_i(1'b0), .tx_ready_o(),
     .m_axis_tx_tdata(), .m_axis_tx_tkeep(), .m_axis_tx_tvalid(), .m_axis_tx_tlast(), .m_axis_tx_tready(1'b1),

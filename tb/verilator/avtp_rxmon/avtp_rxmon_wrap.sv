@@ -26,6 +26,7 @@ module avtp_rxmon_wrap #(
   input  wire [7:0]  s_tkeep_i,
   input  wire        s_tvalid_i,
   input  wire        s_tlast_i,
+  input  wire        s_tuser_i,       //! with the last beat: the frame is bad
 
   output wire [31:0] cnt_media_locked_o,
   output wire [31:0] cnt_media_unlocked_o,
@@ -74,6 +75,7 @@ module avtp_rxmon_wrap #(
     .cfg_stream_en_i (bound_i),
     .s_tdata_i (s_tdata_i), .s_tkeep_i (s_tkeep_i),
     .s_tvalid_i (s_tvalid_i), .s_tready_i (1'b1), .s_tlast_i (s_tlast_i),
+    .s_tuser_i (s_tuser_i),
     .match_valid_o (match_w),
     .match_index_o (), .stream_id_o (), .avtp_ts_o (ts_w),
     .subtype_o (subtype_w), .ts_valid_o (),

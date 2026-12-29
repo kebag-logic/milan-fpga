@@ -10,8 +10,8 @@ This check reads the structure instead.
 
 THE NETLIST. sv2v lowers KL_mbx_cdc and KL_mbx_cdc_window, and Yosys
 elaborates them with cdc_handshake and cdc_pulse read as blackboxes, so each
-primitive stays a cell with port directions. ``proc`` and ``flatten`` turn the
-rest into flops and combinational cells.
+primitive stays a cell with port directions. ``proc`` and ``flatten`` open
+the rest. A cell they leave that this check cannot judge is a finding.
 
 THE DOMAINS. A flop is in the domain of the clock its CLK reads: sys_clk_i is
 the mailbox's, dp_clk_i the datapath's. A port is in the domain its name
@@ -30,6 +30,20 @@ only sources of its own domain:
 Every flop's CLK and every primitive's src_clk and dest_clk must read one of
 the two clock inputs, straight.
 
+ONE CHANGE A CYCLE. A signal that changes between two rising edges is in the
+right domain and still wrong: it can end a one-clock pulse before the
+primitive's next rising edge. So these are refused, by name:
+
+  - a flop on the falling edge;
+  - a sink that reads a clock as data;
+  - a loop of combinational cells, which can oscillate. A cell counts as a
+    whole, so two words that feed each other's other bits are refused too;
+  - every cell that is not in FLOPS, COMBINATIONAL or the two primitives. A
+    latch, a flop with an asynchronous set, reset or load, a memory, and a
+    module that ``flatten`` left in place are such cells. A memory can be
+    right; this check does not read its ports, so it must be taught them
+    before the crossing may hold one.
+
 THE ONE ALLOWANCE is the settings capture. The flop ``fw_r`` may read the
 data bits of the bus KL_mbx holds, every m_fw_* input but m_fw_send_i (the
 commit level itself), only through a ``$mux`` whose select is u_fw_req's
@@ -41,6 +55,9 @@ NOT READ HERE. That KL_mbx holds the bus from its commit until the
 acknowledgement, and refuses a face write or GO while busy, is KL_mbx's
 behaviour, outside this netlist. The milan_dp split leg's [FACE] checks and
 their mutants hold it.
+That an m_* or d_* input changes on its own clock's rising edge alone is its
+driver's behaviour, outside this netlist too. The inside of a primitive, its
+clock edges among it, is not read either: each is a blackbox here.
 
     python3 split_cdc_check.py              # the tracked sources
     python3 split_cdc_check.py --selftest   # and every plant in PLANTS, each refused by its words
@@ -52,6 +69,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -72,10 +90,20 @@ SRC_SIDE = {"src_in", "src_send", "src_pulse", "src_rcv", "src_rst_n"}
 #: a primitive's inputs judged in its source domain, and in its destination domain
 SRC_SINKS = ("src_in", "src_send", "src_pulse", "src_rst_n")
 DEST_SINKS = ("dest_rst_n",)
+#: storage whose output changes on its clock's edge alone
+FLOPS = {"$dff", "$dffe", "$sdff", "$sdffe", "$sdffce"}
+#: cells without storage: their outputs follow their inputs
+COMBINATIONAL = {
+    "$not", "$pos", "$neg", "$and", "$or", "$xor", "$xnor", "$reduce_and", "$reduce_or", "$reduce_xor",
+    "$reduce_xnor", "$reduce_bool", "$logic_not", "$logic_and", "$logic_or", "$eq", "$ne", "$eqx", "$nex",
+    "$lt", "$le", "$ge", "$gt", "$add", "$sub", "$mul", "$shl", "$shr", "$sshl", "$sshr", "$shift", "$shiftx",
+    "$mux", "$pmux"}
 #: the one reading across the domains this design is allowed: the held settings bus,
 #: taken by the flop HELD_FLOP through a $mux whose select is GATE
 HELD_FLOP = "fw_r"
 GATE = ("u_fw_req", "dest_pulse")
+#: the attribute Yosys gives every cell of a combinational loop
+LOOP = "in_a_loop"
 
 
 def held_bus(port: str) -> bool:
@@ -83,15 +111,19 @@ def held_bus(port: str) -> bool:
     return port.startswith("m_fw_") and port != "m_fw_send_i"
 
 
-def netlist(cdc: Path, win: Path, work: Path) -> dict:
+def lowered(*sources: Path) -> str:
+    """These sources as Verilog."""
+    return subprocess.run(["sv2v", *map(str, sources)], capture_output=True, text=True, check=True).stdout
+
+
+def netlist(top: str, lib: str, work: Path) -> dict:
     """KL_mbx_cdc's flattened netlist, the primitives kept as cells."""
-    top = subprocess.run(["sv2v", str(PKG), str(win), str(cdc)], capture_output=True, text=True, check=True).stdout
-    lib = subprocess.run(["sv2v", *map(str, PRIMS)], capture_output=True, text=True, check=True).stdout
     (work / "top.v").write_text(top)
     (work / "lib.v").write_text(lib)
-    subprocess.run(["yosys", "-q", "-p", f"read_verilog -lib {work / 'lib.v'}; read_verilog {work / 'top.v'}; "
-                    f"hierarchy -check -top {TOP}; proc; flatten; opt_clean; write_json {work / 'net.json'}"],
-                   check=True, capture_output=True, text=True)
+    subprocess.run(["yosys", "-q", "-p", "read_verilog -lib lib.v; read_verilog top.v; "
+                    f"hierarchy -check -top {TOP}; proc; flatten -noscopeinfo; opt_clean; "
+                    f"scc -set_attr {LOOP} 1; write_json net.json"],
+                   cwd=work, check=True, capture_output=True, text=True)
     return json.loads((work / "net.json").read_text())["modules"][TOP]
 
 
@@ -115,7 +147,7 @@ class Netlist:
         self.prim_dom: dict[str, tuple[str, str]] = {}
         for n, c in mod["cells"].items():
             dirs = c.get("port_directions", {})
-            if "CLK" in c["connections"]:
+            if c["type"] in FLOPS:
                 self.flop_dom[n] = clock_bit.get(c["connections"]["CLK"][0], "?")
             elif c["type"] in PRIM_CLOCKS:
                 s, d = (clock_bit.get(c["connections"][k][0], "?") for k in PRIM_CLOCKS[c["type"]])
@@ -125,7 +157,7 @@ class Netlist:
                     for b in bits:
                         if isinstance(b, int):
                             self.driver[b] = (n, p)
-        self.memo: dict[tuple[int, bool], frozenset] = {}
+        self.memo: dict[tuple[str, bool], frozenset] = {}
 
     def domain_of(self, src: tuple[str, str]) -> str | None:
         """A source's domain: an input's by its name, a flop's by its clock, a primitive output's
@@ -151,26 +183,52 @@ class Netlist:
         ``taken`` is true on a path that passed the B input of a gated $mux:
         the input it selects while u_fw_req's dest_pulse is high.
         """
-        if not isinstance(bit, int):
-            return frozenset()
-        key = (bit, taken)
-        if key in self.memo:
-            return self.memo[key]
-        self.memo[key] = frozenset()
-        src = self.driver.get(bit)
+        src = self.driver.get(bit) if isinstance(bit, int) else None
         if src is None:
-            out = frozenset()
-        elif self.domain_of(src) is not None:
-            out = frozenset({(src, taken)})
-        else:
-            cell = self.mod["cells"][src[0]]
-            dirs = cell.get("port_directions", {})
+            return frozenset()
+        if self.domain_of(src) is not None:
+            return frozenset({(src, taken)})
+        # every output bit of a cell reads all its inputs, so one answer holds for the whole cell
+        start = (src[0], taken)
+        if start not in self.memo:
+            self.memo[start] = self.behind(start)
+        return self.memo[start]
+
+    def behind(self, start: tuple[str, bool]) -> frozenset:
+        """Every source behind one cell. Two cells may read each other's other bits, so the walk
+        lists the cells it has met and returns when all are read: no part of an answer is kept."""
+        found, met, todo = set(), {start}, [start]
+        while todo:
+            name, taken = todo.pop()
+            cell = self.mod["cells"][name]
             gate = self.gated(cell)
-            out = frozenset().union(*(self.sources(b, taken or (gate and p == "B"))
-                                      for p, bits in cell["connections"].items()
-                                      if dirs.get(p) != "output" for b in bits))
-        self.memo[key] = out
-        return out
+            for port, bits in cell["connections"].items():
+                if cell.get("port_directions", {}).get(port) == "output":
+                    continue
+                for src in {self.driver[b] for b in bits if b in self.driver}:
+                    step = (src[0], taken or (gate and port == "B"))
+                    if self.domain_of(src) is not None:
+                        found.add((src, step[1]))
+                    elif step not in met:
+                        met.add(step)
+                        todo.append(step)
+        return frozenset(found)
+
+    def cell_name(self, cell: str) -> str:
+        """A cell by the signal it drives, or by its own name, and its type."""
+        c = self.mod["cells"][cell]
+        driven = {a for p, bits in c["connections"].items() if c.get("port_directions", {}).get(p) == "output"
+                  for b in bits for a in self.aliases.get(b, ()) if "$" not in a}
+        return f"{f'the cell driving {min(driven)}' if driven else cell} ({c['type']})"
+
+    def unread_cells(self) -> list[str]:
+        """Every cell this check cannot judge."""
+        known = FLOPS | COMBINATIONAL | set(PRIM_CLOCKS)
+        return sorted(self.cell_name(n) for n, c in self.mod["cells"].items() if c["type"] not in known)
+
+    def loop_cells(self) -> list[str]:
+        """Every cell of a combinational loop."""
+        return sorted(self.cell_name(n) for n, c in self.mod["cells"].items() if LOOP in c["attributes"])
 
     def flop_name(self, cell: str) -> str:
         """A flop by a name of its Q net that is not a port's, else as the flop driving that port,
@@ -189,10 +247,11 @@ class Netlist:
             return f"the flop {name}" if name.startswith("driving ") else name
         return f"{s[0]}.{s[1]}"
 
-    def sinks(self) -> tuple[list[tuple[str, str, list, bool]], list[tuple[str, int]]]:
-        """(each sink: its label, domain, bits and whether it is the held flop; each clock pin and its bit)."""
+    def sinks(self) -> tuple[list[tuple[str, str, list, bool]], list[tuple[str, int, bool]]]:
+        """(each sink: its label, domain, bits and whether it is the held flop; each clock pin, its bit and
+        whether its cell takes the rising edge)."""
         sinks: list[tuple[str, str, list, bool]] = []
-        clock_sinks: list[tuple[str, int]] = []
+        clock_sinks: list[tuple[str, int, bool]] = []
         for n, c in self.mod["cells"].items():
             if n in self.flop_dom:
                 q = c["connections"]["Q"][0]
@@ -200,7 +259,8 @@ class Netlist:
                 label = f"flop {HELD_FLOP if held else self.flop_name(n)}"
                 sinks.append((label, self.flop_dom[n],
                               [b for p, bits in c["connections"].items() if p not in ("CLK", "Q") for b in bits], held))
-                clock_sinks.append((f"{label}'s CLK", c["connections"]["CLK"][0]))
+                rising = int(c["parameters"]["CLK_POLARITY"], 2) == 1
+                clock_sinks.append((f"{label}'s CLK", c["connections"]["CLK"][0], rising))
             elif n in self.prim_dom:
                 for p, bits in c["connections"].items():
                     if p in SRC_SINKS:
@@ -208,7 +268,7 @@ class Netlist:
                     elif p in DEST_SINKS:
                         sinks.append((f"{n}.{p}", self.prim_dom[n][1], list(bits), False))
                 for p in PRIM_CLOCKS[c["type"]]:
-                    clock_sinks.append((f"{n}.{p}", c["connections"][p][0]))
+                    clock_sinks.append((f"{n}.{p}", c["connections"][p][0], True))
         for p, v in self.mod["ports"].items():
             if v["direction"] == "output":
                 sinks.append((f"output {p}", "sys" if p.startswith("m_") else "dp", list(v["bits"]), False))
@@ -216,14 +276,18 @@ class Netlist:
 
 
 def findings(mod: dict) -> tuple[int, list[str]]:
-    """(sinks checked, every crossing without a primitive)."""
+    """(sinks checked, every crossing without a primitive and every signal that may change between two edges)."""
     net = Netlist(mod)
+    out = [f"a cell this check cannot judge: {cell}" for cell in net.unread_cells()]
+    out += [f"a combinational loop: {cell}" for cell in net.loop_cells()]
     sinks, clock_sinks = net.sinks()
-    out = []
     for label, dom, bits, held in sinks:
-        bad, untaken = defaultdict(set), set()
+        bad, untaken, clocks = defaultdict(set), set(), set()
         for b in bits:
             for s, taken in net.sources(b):
+                if s[0] == "in" and s[1] in CLOCKS:
+                    clocks.add(s[1])
+                    continue
                 d = net.domain_of(s)
                 if d in (dom, None):
                     continue
@@ -234,39 +298,66 @@ def findings(mod: dict) -> tuple[int, list[str]]:
                 bad[d].add(net.label_of(s))
         out += [f"a crossing without a primitive: {label} ({dom}) reads {', '.join(sorted(v))} ({d})"
                 for d, v in sorted(bad.items())]
+        if clocks:
+            out.append(f"a clock read as data: {label} ({dom}) reads {', '.join(sorted(clocks))}")
         if untaken:
             out.append(f"a crossing without a primitive: {label} ({dom}) takes the held bus "
                        f"{', '.join(sorted(untaken))} (sys) other than through a $mux selected by "
                        f"{GATE[0]}.{GATE[1]}")
     clock_src = {("in", c) for c in CLOCKS}
-    for label, bit in clock_sinks:
+    for label, bit, rising in clock_sinks:
         src = net.driver.get(bit)
         if src not in clock_src:
             out.append(f"a clock that is not a clock input: {label} reads "
                        f"{net.label_of(src) if src else 'a constant'}")
+        if not rising:
+            out.append(f"a flop on the falling edge: {label}")
     return len(sinks) + len(clock_sinks), out
+
+
+def redefined(top: str) -> list[str]:
+    """Every primitive the crossing's own sources define again, also as an escaped name: such a cell is not it."""
+    return [f"a primitive defined again: {p}" for p in PRIM_CLOCKS if re.search(rf"\bmodule\s+\\?{p}\b", top)]
 
 
 def run(cdc: Path = CDC, win: Path = WIN) -> tuple[int, list[str]]:
     """(sinks checked, findings) of KL_mbx_cdc built from these two sources."""
     with tempfile.TemporaryDirectory(prefix="split-cdc-") as tmp:
-        return findings(netlist(cdc, win, Path(tmp)))
+        top = lowered(PKG, win, cdc)
+        again = redefined(top)
+        return (0, again) if again else findings(netlist(top, lowered(*PRIMS), Path(tmp)))
 
+
+TAKE = "    else if (fw_take_p_w) fw_r <= fw_bus_w;"
+REQUEST = "  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),"
+
+
+def end_w_from(logic: str) -> str:
+    """The settings request with `end_w`, driven by this logic, ending it."""
+    return f"  logic end_w;\n  {logic}\n" + REQUEST.replace("fw_req_p_w", "fw_req_p_w & ~end_w")
+
+
+#: a module of its own that ``flatten`` leaves in place; every planted copy holds it, one plant uses it
+KEPT_MODULE = """
+(* keep_hierarchy = "yes" *)
+module falling_copy (input wire clk_i, input wire d_i, output logic q_o);
+  always_ff @(negedge clk_i) q_o <= d_i;
+endmodule
+"""
 
 #: (name, the source, its tracked text, the planted text, the words its findings must hold, each)
-TAKE = "    else if (fw_take_p_w) fw_r <= fw_bus_w;"
 PLANTS = (
     ("the publication block wired straight across", CDC,
-     "          d_pub_bound_o, d_pub_sid_valid_o, d_pub_started_o, d_pub_sid_o} = pub_dst_w;",
-     "          d_pub_bound_o, d_pub_sid_valid_o, d_pub_started_o, d_pub_sid_o} = pub_src_w;",
+     "  assign d_pub_sid_o            = pub_dst_w.sid;",
+     "  assign d_pub_sid_o            = pub_src_w.sid;",
      ("output d_pub_sid_o (dp) reads m_pub_sid_i (sys)",)),
     ("the LINK level taken straight across", CDC,
-     "        m_link_up_o     <= ev_dst_w[72 + NP_C + 4];",
+     "        m_link_up_o     <= ev_dst_w.bits.link_up;",
      "        m_link_up_o     <= d_link_up_i;",
      ("flop driving m_link_up_o (sys) reads d_link_up_i (dp)",)),
     ("the settings read without their capture", CDC,
-     "          d_restore_cause_o, d_nvm_o, d_nvm_verdict_o} = fw_r;",
-     "          d_restore_cause_o, d_nvm_o, d_nvm_verdict_o} = fw_bus_w;",
+     "  assign d_cur_config_o    = fw_r.cur_config;",
+     "  assign d_cur_config_o    = fw_bus_w.cur_config;",
      ("output d_cur_config_o (dp) reads m_fw_cur_config_i (sys)",)),
     ("a window's answer taken straight across", WIN,
      "  assign m_ans_data_o = out_w[ANS_W_P-1:0];",
@@ -300,6 +391,69 @@ PLANTS = (
      "                      .dest_clk(sys_clk_i), .dest_rst_n(sys_rst_n), .dest_pulse(m_fw_ack_p_o));",
      "                      .dest_clk(m_fw_send_i), .dest_rst_n(sys_rst_n), .dest_pulse(m_fw_ack_p_o));",
      ("a clock that is not a clock input: u_fw_ack.dest_clk reads m_fw_send_i",)),
+    ("the settings request ended on the falling edge, before cdc_pulse sees it", CDC,
+     "  always_ff @(posedge sys_clk_i) begin : fw_req",
+     "  always_ff @(negedge sys_clk_i) begin : fw_req",
+     ("a flop on the falling edge: flop fw_send_q_r's CLK",)),
+    ("the settings request ended by a latch, open while the clock is low", CDC,
+     """  always_ff @(posedge sys_clk_i) begin : fw_req
+    if (!sys_rst_n) fw_send_q_r <= 1'b0;
+    else            fw_send_q_r <= m_fw_send_i;
+""",
+     """  always_latch begin : fw_req
+    if (!sys_clk_i) fw_send_q_r = sys_rst_n & m_fw_send_i;
+""",
+     ("a cell this check cannot judge: the cell driving fw_send_q_r ($dlatch)",)),
+    ("the settings request ended by a flop's asynchronous set", CDC, REQUEST,
+     end_w_from("always_ff @(posedge sys_clk_i or posedge m_fw_send_i) if (m_fw_send_i) end_w <= 1'b1; "
+                "else end_w <= 1'b0;"),
+     ("a cell this check cannot judge: the cell driving end_w ($adff)",)),
+    ("the settings request gated by the clock itself", CDC, REQUEST,
+     end_w_from("assign end_w = ~sys_clk_i;"),
+     ("a clock read as data: u_fw_req.src_pulse (sys) reads sys_clk_i",)),
+    ("the settings request ended in a module that stays closed", CDC, REQUEST,
+     end_w_from("falling_copy u_copy (.clk_i(sys_clk_i), .d_i(m_fw_send_i), .q_o(end_w));"),
+     ("a cell this check cannot judge: the cell driving end_w (falling_copy)",)),
+    ("a memory beside the settings request", CDC, REQUEST,
+     end_w_from("logic ram_r [16]; assign end_w = ram_r[m_ctr_word_i[3:0]];\n"
+                "  always_ff @(posedge sys_clk_i) if (m_ctr_req_i) ram_r[m_ctr_index_i[3:0]] <= m_edit_req_i;"),
+     ("a cell this check cannot judge: the cell driving end_w ($memrd",)),
+    ("the settings request in a combinational loop", CDC, REQUEST,
+     end_w_from("assign end_w = m_fw_send_i & ~end_w;"),
+     ("a combinational loop: the cell driving end_w ($",)),
+    ("a raw crossing through two words that feed each other's other bits", CDC,
+     """  assign fw_req_p_w = m_fw_send_i & ~fw_send_q_r;
+  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),
+                      .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_pulse(fw_take_p_w));
+  cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w),
+""",
+     """  logic [1:0] a_w, b_w;
+  assign a_w = {b_w[0], d_link_up_i} & {2{d_gptp_domain_i[0]}};
+  assign b_w = ~a_w;
+  assign fw_req_p_w = m_fw_send_i & ~fw_send_q_r & ~b_w[0];
+  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),
+                      .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_pulse(fw_take_p_w));
+  cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w & ~a_w[1]),
+""",
+     ("a crossing without a primitive: u_fw_req.src_pulse (sys) reads d_gptp_domain_i, d_link_up_i (dp)",)),
+    ("a cdc_pulse of the crossing's own, a bare wire", CDC, "\nendmodule\n",
+     """
+endmodule
+(* blackbox = 0, keep_hierarchy = "yes" *)
+module cdc_pulse (input wire src_clk, src_rst_n, src_pulse, dest_clk, dest_rst_n, output wire dest_pulse);
+  assign dest_pulse = src_pulse;
+endmodule
+""",
+     ("a primitive defined again: cdc_pulse",)),
+    ("the same bare wire under an escaped name", CDC, "\nendmodule\n",
+     """
+endmodule
+(* keep_hierarchy = "yes" *)
+module \\cdc_pulse (input wire src_clk, src_rst_n, src_pulse, dest_clk, dest_rst_n, output wire dest_pulse);
+  assign dest_pulse = src_pulse;
+endmodule
+""",
+     ("a primitive defined again: cdc_pulse",)),
 )
 
 
@@ -324,7 +478,7 @@ def main() -> int:
                 continue
             with tempfile.TemporaryDirectory(prefix="split-cdc-plant-") as tmp:
                 copy = Path(tmp) / src.name
-                copy.write_text(text.replace(old, new))
+                copy.write_text(text.replace(old, new) + (KEPT_MODULE if src == CDC else ""))
                 _n, got = run(copy if src == CDC else CDC, copy if src == WIN else WIN)
             hits = [next((f for f in got if w in f), None) for w in words]
             caught = all(hits)

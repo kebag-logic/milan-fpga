@@ -8,6 +8,10 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
+- **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
+- **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
+- **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - offset to the grandmaster](#unreleased---offset-to-the-grandmaster)** -- Three words read it.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
@@ -74,6 +78,61 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - wrong FCS
+
+- #1035: the datapath used frames with a wrong FCS.
+- It did not read the MAC's error mark.
+- The mark now crosses with the frame's last beat.
+- Every receiver drops such a frame whole.
+- These are audio, CRF, MAAP, gPTP and control.
+- No counter of a Stream Input moves for it.
+- No drop counter takes it for a loss either.
+- It costs the next gPTP frame no stamp.
+- The latency taps take no sample or delta from it.
+- They count a timeout if it outlasts their guard.
+- Frames that are too short are dropped too.
+- `STAT_RX_FIFO_BAD_FRAME` counts every dropped frame.
+- `STAT_RX_FIFO_GOOD_FRAME` leaves them out now.
+- An accepted PDU is now known at its last beat.
+- `LTAP_RX_D0` therefore reads longer by the frame's rest.
+- `AVTPRX_TSD` and `CRF_DELTA` read lower by it.
+- LATE and EARLY are judged at that later time.
+- No register changes.
+
+## Unreleased - a wrong FCS is counted
+
+- #1292: the MAC never compared a received FCS.
+- A damaged frame got no error mark.
+- `STAT_RX_ERROR_BAD_FCS` always read 0.
+- So a 0 from an older image proves nothing.
+- Now each wrong FCS is marked and counted.
+- This holds for whole octets, on GMII, MII and RGMII.
+- Half octets at 100 Mb/s are not covered (#1298).
+- `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
+- The datapath drops them now, see #1035.
+- A MAC restart can still add one error (#1299).
+
+## Unreleased - Sync at half the interval
+
+- #1086: Milan v1.3 allows Sync at half the interval.
+- The board already followed it; no logic changes.
+- A new check tests 56.25 and 62.5 ms.
+- Milan v1.3 gives receipt timeouts no minimum.
+- One bench check and three table rows assumed one.
+- They no longer do.
+
+## Unreleased - playback delay, new grandmaster
+
+- #1245: the I2S output holds 16 frames, 333 us.
+- A new grandmaster could double that delay for good.
+- It needed a rare moment, about one in a thousand.
+- The target now counts both sides of the crossing.
+- While the audio clock runs, the delay is now kept.
+- Playback goes on without a gap when it fits.
+- `I2SPB_TRIM` now reads the whole fill, about 16.
+- Not healed: a stop of the audio clock (#1278).
+- It leaves a longer delay until the next new grandmaster.
 
 ## Unreleased - counters notices on the cable
 

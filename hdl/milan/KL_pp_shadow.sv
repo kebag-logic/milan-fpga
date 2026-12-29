@@ -116,6 +116,7 @@ module KL_pp_shadow #(
     input  wire                         rx_tvalid_i, //! beat valid
     input  wire                         rx_tready_i, //! consumer accepts (gh #65)
     input  wire                         rx_tlast_i,  //! final beat of frame
+    input  wire                         rx_tuser_i,  //! with the last beat: the frame is bad (wrong FCS or too short)
 
     //! ---- GET_COUNTERS (1722.1-2021 7.4.42, Milan 5.4.2.25) ----
     //! The processor asks for one word at a time and milan_datapath, which has the counters, answers. ctr_wait_i = 1
@@ -438,7 +439,7 @@ module KL_pp_shadow #(
     fw_data_w  = rx_tdata_i;
     fw_keep_w  = rx_tkeep_i;
     fw_last_w  = rx_tlast_i;
-    fw_user_w  = 1'b0;
+    fw_user_w  = rx_tuser_i;  // the FIFO forgets a bad frame at its last beat (#1035)
     unique case (fw_S)
       FW_HEAD0: begin
         // the decision comes with word 1; a frame that ends here is broken
@@ -481,14 +482,14 @@ module KL_pp_shadow #(
   end
 
   //! A control frame is lost when the FIFO is full or the frame is longer than the FIFO (#854). The FIFO takes every
-  //! word and reports a loss in the cycle after the last one. It can report a frame that was refused here too, so a
-  //! loss counts only after the last word of a kept frame
+  //! word and reports a loss in the cycle after the last one. It can report a frame that was refused here too, or one
+  //! with a wrong FCS, so a loss counts only after the last word of a kept, good frame
   logic drop_evt_w, ff_overflow_w, last_kept_r;
   always_ff @(posedge clk_i or negedge rst_n) begin
     if (!rst_n) begin
       last_kept_r <= 1'b0;
     end else if (fw_valid_w && fw_ready_w && fw_last_w) begin
-      last_kept_r <= (fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w);
+      last_kept_r <= !rx_tuser_i && ((fw_S == FW_BODY) || ((fw_S == FW_HEAD1) && accept_w));
     end
   end
   assign drop_evt_w = ff_overflow_w & last_kept_r;

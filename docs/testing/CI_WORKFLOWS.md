@@ -569,12 +569,16 @@ The split placement's crossing structure runs in a job of its own,
 - It reads `KL_mbx_cdc`'s netlist, as the pinned sv2v and Yosys make it.
 - It refuses any reading across `sys` and `milan_cd` that skips
   `cdc_handshake` or `cdc_pulse`.
-- Its twelve plants must each be refused by their own words. Four are raw
+- Outside these two primitives it refuses every signal that may change
+  between two rising edges, and every cell it cannot judge. The inside of the
+  primitives is not read.
+- Every plant must be refused by its own words. Four are raw
   crossings: a publication, the LINK level, the settings read and a window
   answer. Five take the held bus wrongly: on every cycle, on the commit
   level, on the request pulse, while the pulse is low, and by another flop.
-  Two are resets from the other domain, one on each side. The last is a
-  primitive clocked by a level.
+  Two are resets from the other domain, one on each side. One is a primitive
+  clocked by a level. The others let the settings request change between
+  two rising edges, put a memory beside it, or define a primitive again.
 
 It installs Yosys and sv2v as `publication-census` does, under the same cache
 key. It is a separate job so that no existing job grows near its timeout. It
@@ -606,14 +610,23 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 103 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 74 suites. CI expands eight long suites
+Verilator schedules 105 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 74 suites. CI expands nine long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
-`pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
-the source drivers enumerate 31, 36, 43, 66, 4, 4, 3 and 18 units, respectively.
+`pp_shadow` (four), `follow_ring` (two), `media_phase` (three) and `gptp_shadow`
+(three). At this head the source drivers enumerate 31, 36, 43, 66, 4, 4, 3, 18
+and 27 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
+
+`gptp_shadow` became the ninth with #1086's receipt-timeout phase and its six
+planted defects: in one piece it overran its 1800-second limit in the local full
+run, where it had taken 1109 seconds before. The three legs took 4272 CPU
+seconds, and the suite before the change 2740 (its parts, with the mean of
+eight of its eighteen controls for all of them), so the hosted 1101 seconds
+scale to 1716: 560, 602 and 554 by the legs' shares. The first hosted windows
+replace these figures.
 
 The sweep's eight preflight self-tests run once per head, in the
 `verilator-preflight` job ("Verilator preflight"), and not on every worker.
@@ -784,13 +797,13 @@ leg 6 740 (was 150), `milan_dp` leg 7 341 (was 243), `nvm_backend` 60 (was 38),
 provisional suites their hosted windows (the budget table below). No other
 figure is lowered.
 
-Every selected leg writes source-bound case receipts. Each of eight union jobs
+Every selected leg writes source-bound case receipts. Each of nine union jobs
 waits for the native worker matrix, independently enumerates its suite's
 current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
 inventory. The union checks verdicts and checked-output digests, then assembles
 the original physical suite log. The final `verilator-suites` aggregate requires
-all thirty workers and all eight unions. It rechecks raw case evidence against
+all thirty workers and all nine unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -1913,12 +1926,12 @@ python3 scripts/ci_toolcache_isolation.py --python <CPython prefix> --work <empt
 ```
 
 That command runs in two measured legs (#737). Worker 0 runs leg 0,
-`test_baremetal_profile_contract` alone. Worker 1 runs leg 1, the other 102
+`test_baremetal_profile_contract` alone. Worker 1 runs leg 1, all other
 gates in inventory order.
 [`scripts/ci_builder_legs.py`](../../scripts/ci_builder_legs.py) reads the
 inventory from the driver's `--list`, passes each leg's names to `--gates`
 and binds the driver's `--receipt` to the head and tree. With no `--gates`,
-the driver still runs all 103 gates in one process.
+the driver still runs every gate in one process.
 The documentation workflow divides its builder command,
 `python3 sw/builder/test_builder.py --require-rv32`, into the same two legs:
 `docs-gates-1` runs leg 0 and `docs-gates-2` runs leg 1 beside the contract
@@ -2186,6 +2199,10 @@ records all three steps by name, position, and canonical script.
 Removing, reordering, or rewriting one is refused by name (#407).
 Script refusals also identify the first differing line.
 Legitimate command edits require matching record updates, as item 11 describes.
+
+The self-test of the entity shape gate writes its planted defects into a copy of
+the tracked files, never into the checkout, where a gate beside it would read
+them (#1282).
 
 `AEM store generator self-test` runs just before those three gates.
 It calls `python3 avdecc/gen_aem_store.py --self-test` (#464).

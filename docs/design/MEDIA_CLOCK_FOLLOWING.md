@@ -2102,9 +2102,28 @@ event lies in the range at the 2 ms default for any transit under 2,135,548 ns
 (1x1) or 2,140,725 ns (8x8), and for offsets up to 2,489,452 ns (1x1) or
 2,484,275 ns (8x8) plus the transit. A six-event PDU's last event is five
 periods further ahead, so the whole PDU lies in the range for offsets up to
-2,385,285 or 2,380,108 ns plus the transit. Outside the range nothing is
-re-centred: a PDU's events past the queue are refused by the too-early rule,
-counted in `early_o`, and its events whose frames every interface has read by
+2,385,285 or 2,380,108 ns plus the transit.
+
+The last part of the transit is this listener's own: from the frame's first
+beat at the MAC's output to the first sample at the depacketizer's. A PDU is
+accepted after the frame's last beat, which alone says that its FCS is right
+(#1035). A PDU for several inputs is then read out once for each, one after
+the other. Simulated at 50 MHz with a VLAN-tagged frame of 234 octets (eight
+channels) at 1 Gb/s, to the input that is served last:
+
+| Inputs on one stream | Before #1035 | Now | Now, on the PDU at which every input locks |
+|---|---|---|---|
+| 1 | 2,360 ns | 2,380 ns | 2,380 ns |
+| 2 | 3,280 ns | 3,460 ns | 3,500 ns |
+| 8 | 8,800 ns | 9,940 ns | 10,220 ns |
+
+So with eight inputs on one stream at the 2 ms default, the 8x8 shape's last
+input leaves 2,130,505 ns for the way from the capture in this device's own
+talker to this MAC. For a talker that stamps its capture plus the offset and
+no more, it leaves 1,963,838 ns. #1035 took up to 1,400 ns of either.
+
+Outside the range nothing is re-centred: a PDU's events past the queue are
+refused by the too-early rule, counted in `early_o`, and its events whose frames every interface has read by
 the late rule, counted in `late_o`, its other events presented either way
 (`RENDER_STAT[31:16]` counts each such PDU once). A talker of this device
 still accepts any offset from 0 to 0x7FFFFFFF ns (Milan v1.2 5.4.2.9), since

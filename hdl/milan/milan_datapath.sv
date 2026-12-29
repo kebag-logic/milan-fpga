@@ -282,6 +282,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [TDATA_WIDTH/8-1:0] s_axis_mac_rx_tkeep,
   input  wire                     s_axis_mac_rx_tvalid,
   input  wire                     s_axis_mac_rx_tlast,
+  //! with the last beat: the frame is bad (wrong FCS or too short). Every reader drops it whole (#1035)
+  input  wire                     s_axis_mac_rx_tuser,
   output wire                     s_axis_mac_rx_tready,
 
   // --- settings for the MAC and the PHY ------------------------------------------------
@@ -1079,6 +1081,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign rx_axis_from_mac.tkeep  = s_axis_mac_rx_tkeep;
   assign rx_axis_from_mac.tvalid = s_axis_mac_rx_tvalid;
   assign rx_axis_from_mac.tlast  = s_axis_mac_rx_tlast;
+  assign rx_axis_from_mac.tuser  = s_axis_mac_rx_tuser;
   assign s_axis_mac_rx_tready = rx_axis_from_mac.tready;
   //! only observers read the filtered stream, and none of them can stop it
   assign rx_axis_fabric.tready = 1'b1;
@@ -2323,11 +2326,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .s_tkeep (rx_axis_from_mac.tkeep),
     .s_tvalid(rx_axis_from_mac.tvalid),
     .s_tlast (rx_axis_from_mac.tlast),
+    .s_tuser (rx_axis_from_mac.tuser),
     .s_tready(rx_axis_from_mac.tready),
     .m_tdata (rx_axis_fabric.tdata),
     .m_tkeep (rx_axis_fabric.tkeep),
     .m_tvalid(rx_axis_fabric.tvalid),
     .m_tlast (rx_axis_fabric.tlast),
+    .m_tuser (rx_axis_fabric.tuser),
     .m_tready(rx_axis_fabric.tready),
     //! open: nothing here needs the verdict
     .frame_action_o(), .frame_match_o(), .frame_dropped_o()
@@ -2337,6 +2342,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign rx_axis_fabric.tkeep        = rx_axis_from_mac.tkeep;
     assign rx_axis_fabric.tvalid       = rx_axis_from_mac.tvalid;
     assign rx_axis_fabric.tlast        = rx_axis_from_mac.tlast;
+    assign rx_axis_fabric.tuser        = rx_axis_from_mac.tuser;
     assign rx_axis_from_mac.tready  = rx_axis_fabric.tready;
   end endgenerate
 
@@ -3960,6 +3966,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .s_tvalid_i (rx_axis_from_mac.tvalid),
     .s_tready_i (rx_axis_from_mac.tready),
     .s_tlast_i  (rx_axis_from_mac.tlast),
+    .s_tuser_i  (rx_axis_from_mac.tuser),
     .match_valid_o (avtprx_match),
     .match_index_o (avtprx_idx),
     .match_vec_o   (avtprx_vec_w),
@@ -4524,8 +4531,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire                   i2s_feed_lpf_act_w;
 
   //! A new grandmaster may have moved the PHC by seconds, so a recentre of the playback FIFO to its target fill,
-  //! SETPOINT_P, is requested. A FIFO that is still filling ignores it: it starts at that fill anyway. The first
-  //! grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps (#632).
+  //! SETPOINT_P, is requested. A FIFO that is still filling judges it when it plays. The first grandmaster after
+  //! a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps (#632).
   logic [63:0] gm_recentre_q_r;
   logic        gm_recentre_p_r;
   always_ff @(posedge axis_clk) begin : g_gm_recentre
@@ -5066,6 +5073,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .rx_tvalid_i (rx_axis_fabric.tvalid),
     .rx_tready_i (rx_axis_fabric.tready),
     .rx_tlast_i  (rx_axis_fabric.tlast),
+    .rx_tuser_i  (rx_axis_fabric.tuser),
     .m_axis_tdata (maap_tx_tdata), .m_axis_tkeep (maap_tx_tkeep),
     .m_axis_tvalid(maap_txs_tvalid_w), .m_axis_tlast (maap_tx_tlast),
     .m_axis_tready(maap_txs_tready_w),
@@ -5338,6 +5346,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .rx_tvalid_i     (rx_axis_fabric.tvalid),
         .rx_tready_i     (rx_axis_fabric.tready),
         .rx_tlast_i      (rx_axis_fabric.tlast),
+        .rx_tuser_i      (rx_axis_fabric.tuser),
         .phc_ns_i        (ptp_now_w),
         //! what drives the PHC now, in its own clock domain, and not what software or this block has asked for
         .phc_en_eff_i    (phc_enable_ts_w),
@@ -5553,7 +5562,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign mac_gate_stuck_w = 1'b0;
   end
   wire rx_mac_good_w = s_axis_mac_rx_tvalid & s_axis_mac_rx_tready
-                     & s_axis_mac_rx_tlast;
+                     & s_axis_mac_rx_tlast & ~s_axis_mac_rx_tuser;
   logic [_ETH_EVENT_COUNTER-1:0] mac_events_w;
   always_comb begin : mac_event_merge
     mac_events_w = i_mac_events;
@@ -5595,7 +5604,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
     .mac_rx_tvalid_i (s_axis_mac_rx_tvalid),
     .mac_rx_tready_i (s_axis_mac_rx_tready),
-    .mac_rx_tlast_i  (s_axis_mac_rx_tlast),
+    .mac_rx_tlast_i  (s_axis_mac_rx_tlast), .mac_rx_tuser_i (s_axis_mac_rx_tuser),
     .avtp_accept_p_i (avtprx_accept_p),
     .dpkt_tvalid_i   (dpkt_pcm_tvalid_w),
     .dpkt_tready_i   (dpkt_pcm_tready_w),
@@ -5838,6 +5847,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .rx_tvalid_i       (rx_axis_fabric.tvalid),
       .rx_tready_i       (rx_axis_fabric.tready),
       .rx_tlast_i        (rx_axis_fabric.tlast),
+      .rx_tuser_i        (rx_axis_fabric.tuser),
       //! the frames leave by the port below
       .tx_drain_i        (1'b0),
       .m_axis_tx_tdata   (pp_tx_tdata_w),
@@ -6113,6 +6123,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .rx_tvalid_i      (rx_axis_fabric.tvalid),
       .rx_tready_i      (rx_axis_fabric.tready),
       .rx_tlast_i       (rx_axis_fabric.tlast),
+      .rx_tuser_i       (rx_axis_fabric.tuser),
       .rx_valid_o       (o_ctl_rx_valid),
       .rx_data_o        (o_ctl_rx_data),
       .rx_last_o        (o_ctl_rx_last),

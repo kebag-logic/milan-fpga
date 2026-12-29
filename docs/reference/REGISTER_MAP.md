@@ -602,6 +602,8 @@ Write `STATS_CTRL[0]` to latch a coherent snapshot, then read the `STATn` words.
 
 A MAC reinit release zeroes the snapshot. All zero means no valid snapshot.
 
+A MAC restart can add one false error (#1299).
+
 Read `STATS_CAP` before believing a zero. 0 there means no event source.
 
 A board build with the LiteEth MAC reports `0x1B8`.
@@ -611,10 +613,10 @@ Lane sources:
 | lane | source | in `STATS_CAP` on a LiteEth build |
 |---|---|---|
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
-| `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` | ✅ |
-| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker) | ✅ |
-| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment) | ✅ |
-| `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt | ✅ |
+| `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too | ✅ |
+| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0 | ✅ |
+| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
+| `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
 | `TX_ERROR_UNDERFLOW` | none -- MAC-internal, not exposed | ❌ |
 | `TX_FIFO_OVERFLOW` | none -- MAC-internal, not exposed | ❌ |
 | `TX_FIFO_BAD_FRAME` | none -- MAC-internal, not exposed | ❌ |
@@ -2126,7 +2128,7 @@ RTL name: `A_TONE_CTRL`.
 
 ### I2SPB_TRIM register (offset 0x6E0) [reset = 0xXXXXXXXX]
 
-Media-clock recovery trim and FIFO fill.
+Fill of the I2S playback FIFO.
 
 RTL name: `A_I2SPB_TRIM`.
 
@@ -2134,8 +2136,8 @@ RTL name: `A_I2SPB_TRIM`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:16 | `NCO_TRIM` | R | X | Signed NCO trim, LSB about 15.3 ppm. |
-| 15:0 | `FIFO_FILL` | R | X | FIFO fill, in pairs. |
+| 31:16 | `NCO_TRIM` | R | X | Always 0. The media clock servo sets the playback rate (`MCSRV_*`). |
+| 15:0 | `FIFO_FILL` | R | X | Pairs that wait to be played, those behind the clock crossing too. A healthy feed of one pair per audio frame reads 15 to 17. While the FIFO fills again, after it ran empty or was restarted for a new grandmaster, up to 4 pairs left from before are not counted: 0 can mean that they still play. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#i2spb_trim-offset-0x6e0).
 
@@ -2173,7 +2175,7 @@ RTL name: `A_AVTPRX_TSD`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `AVTPRX_TSD` | R | X | signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](../design/TIME_SYNC.md#presentation-validity)) |
+| 31:0 | `AVTPRX_TSD` | R | X | signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](../design/TIME_SYNC.md#presentation-validity)). `ptp_now` is the time of the accept, which since #1035 follows the frame's last beat, not its eighth: the value is lower by the rest of the frame. |
 
 ### I2SPB_DBG register (offset 0x6F0) [reset = 0xXXXXXXXX]
 
@@ -2588,7 +2590,7 @@ RTL name: `A_CRF_DELTA`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `CRF_DELTA` | R | X | signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input. |
+| 31:0 | `CRF_DELTA` | R | X | signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input. Since #1035 `ptp_now` is taken after the frame's last beat, as for `AVTPRX_TSD`. |
 
 ### CRF_RATE register (offset 0x748) [reset = 0xXXXXXXXX]
 
@@ -3921,9 +3923,9 @@ RTL name: `A_LTAP_BASE to A_LTAP_END`.
 | 7 | `0x890` | `LTAP_TX_D2_MIN` | `0xFFFF` | EOF→MAC_TX: `[15:0]` min |
 | 8 | `0x894` | `LTAP_RX_EPOCH` | `0` | gPTP ns latched at the last completed RX frame's MAC_RX stage |
 | 9 | `0x898` | `LTAP_RX_INFO` | `0` | `[15:0]` samples, `[31:16]` timeouts |
-| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max |
+| 10 | `0x89C` | `LTAP_RX_D0` | `0` | MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max. From a frame's first beat to its accept, which follows the last beat, so a longer frame reads more. Before #1035 the accept followed the eighth beat |
 | 11 | `0x8A0` | `LTAP_RX_D0_MIN` | `0xFFFF` | MAC_RX→ACCEPT: `[15:0]` min |
-| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max |
+| 12 | `0x8A4` | `LTAP_RX_D1` | `0` | ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max. Shorter since #1035, as the accept comes later |
 | 13 | `0x8A8` | `LTAP_RX_D1_MIN` | `0xFFFF` | ACCEPT→DEPKT: `[15:0]` min |
 | 14 | `0x8AC` | `LTAP_RX_D2` | `0` | DEPKT→FABRIC_RENDER: `[15:0]` last, `[31:16]` max |
 | 15 | `0x8B0` | `LTAP_RX_D2_MIN` | `0xFFFF` | DEPKT→FABRIC_RENDER: `[15:0]` min |
@@ -4644,7 +4646,7 @@ LiteX assigns these banks; each spans one CSR page.
 | `0xF0001808` | `milan_mac_phy_mdio_r` | 1 | RO | Software bit-bang MDIO read register. |
 | `0xF000180C` | `milan_mac_core_preamble_crc` | 1 | RO | LiteEth status, reset 1: the MAC core inserts and checks preamble and CRC. |
 | `0xF0001810` | `milan_mac_core_rx_datapath_preamble_errors` | 1 | RO | LiteEth RX preamble error count. |
-| `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. |
+| `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. In an image from before #1292 it always reads 0. |
 | `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends: the TX gate (`TXARB_DIAG` lane 6) has lost it. The gate cannot tell whose end it sees. After a lower frame is lost, the next frame end, of any class, that finds zero counted ahead opens it, and each lost frame leaves the count one high: every later lower frame holds the gate that many ends beyond its own, until a guard-on reset. That reset is `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0. |
 | `0xF000181C` | `milan_mac_link_status` | 1 | RW | Link, speed and duplex published by firmware; mirrored into `MAC_STATUS` (0x110). Reset: link up, 1000 Mb/s on GMII (100 on MII), full duplex; link down where firmware owns the PHY, the split placement with an MDIO pair (#972, `sw/litex/mac_link_status.py`). |
 | `0xF000F800` | `ppmem_desc_req` | 1 | RO | descriptor-image read bridge: `[31:16]` accesses **ISSUED** (one per bus access, counted at its start, not per held cycle), `[15:0]` accesses the bus **ACKED** without `err` |

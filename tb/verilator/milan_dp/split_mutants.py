@@ -117,8 +117,8 @@ ARMS = (
      "        txp_data_r[8*(3'd7 - txp_idx_r) +: 8] <= tx_data_i;",
      "[TX] ...byte for byte"),
     ("the LINK level held low", CDC,
-     "      ev_hold_r <= {d_link_up_i, ev_pend_r[EV_W_C-2:0] | ev_new_w[EV_W_C-2:0]};",
-     "      ev_hold_r <= {1'b0, ev_pend_r[EV_W_C-2:0] | ev_new_w[EV_W_C-2:0]};",
+     "      ev_hold_r <= '{link_up: d_link_up_i, chg: ev_pend_r.chg | ev_new_w.chg};",
+     "      ev_hold_r <= '{link_up: 1'b0, chg: ev_pend_r.chg | ev_new_w.chg};",
      "[LINK] the datapath's effective link reaches LINK.UP"),
     ("the Talker declaration published as FAILED", DP,
      "      assign pp_cd_srp_tk_decl_state_w[2*s +: 2] = {1'b0, i_ctl_pub_talker_decl[s]};",
@@ -149,18 +149,31 @@ ARMS = (
      "  assign drop_p_w = ff_overflow_w;",
      "[TAP] ...and not the refused frames a full FIFO turns away"),
     ("a drop count that misses a frame kept at its second beat", CTLS,
-     "      last_kept_r <= (tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w);",
-     "      last_kept_r <= (tap_r == TAP_BODY_S);",
+     "      last_kept_r <= !rx_tuser_i && ((tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w));",
+     "      last_kept_r <= !rx_tuser_i && (tap_r == TAP_BODY_S);",
      "[TAP] every frame of the burst is handed out or counted lost"),
     ("a drop count that wraps", CTLS,
      "      if (drop_p_w & (rx_drops_o != 8'hFF))    rx_drops_o  <= rx_drops_o + 8'd1;",
      "      if (drop_p_w)                            rx_drops_o  <= rx_drops_o + 8'd1;",
      "[TAP] the count saturates at 255"),
     ("a drop count that counts runts", CTLS,
-     "      last_kept_r <= (tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w);",
-     "      last_kept_r <= (tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w)"
-     " || (tap_r == TAP_HEAD0_S);",
+     "      last_kept_r <= !rx_tuser_i && ((tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w));",
+     "      last_kept_r <= !rx_tuser_i && ((tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w)"
+     " || (tap_r == TAP_HEAD0_S));",
      "[TAP] ...nor the one-beat runts a full FIFO turns away"),
+    # #1035: a frame with a wrong FCS, handed out or counted as a control frame lost
+    ("a drop count that counts frames with a wrong FCS", CTLS,
+     "      last_kept_r <= !rx_tuser_i && ((tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w));",
+     "      last_kept_r <= (tap_r == TAP_BODY_S) || ((tap_r == TAP_HEAD1_S) && accept_w);",
+     "[TAP] ...nor the frames with a wrong FCS a full FIFO turns away"),
+    ("a tap that takes a frame with a wrong FCS", CTLS,
+     "    fw_user_w  = rx_tuser_i;",
+     "    fw_user_w  = 1'b0;",
+     "[TAP] a control frame with a wrong FCS is refused"),
+    ("the datapath's bad-frame mark not wired to the tap", DP,
+     "  assign rx_axis_from_mac.tuser  = s_axis_mac_rx_tuser;",
+     "  assign rx_axis_from_mac.tuser  = 1'b0;",
+     "[RX] an ADP ENTITY_DISCOVER with a wrong FCS reaches no ring"),
     ("the datapath's drop count tied off", DP,
      "      .rx_drops_o       (pp_rx_drops_w),\n      .tx_frames_o      (pp_tx_frames_w)\n    );",
      "      .rx_drops_o       (),\n      .tx_frames_o      (pp_tx_frames_w)\n    );\n"
@@ -273,6 +286,25 @@ ARMS = (
      "    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w,",
      "    assign {pp_nvm_img_valid_w, pp_nvm_owed_w, pp_nvm_pend_w,",
      "[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high"),
+    ("a hold's limit fixed at the default", DP,
+     "      .T_HOLD_MAX_MS_P  (REBOOT_HOLD_MAX_MS_P),",
+     "      .T_HOLD_MAX_MS_P  (12_000),",
+     "[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock"),
+    ("a hold one clock late while the flash is owed", DP,
+     "      .phy_hold_o      (o_reboot_phy_hold),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );",
+     "      .phy_hold_o      (rbt_hold_w),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );\n  wire rbt_hold_w;\n  logic rbt_hold_r;\n"
+     "  always_ff @(posedge axis_clk) rbt_hold_r <= rbt_hold_w;\n"
+     "  assign o_reboot_phy_hold = rbt_hold_w & (rbt_hold_r | ~pp_nvm_owed_w);",
+     "[RBT] ...and the PHY is held on its tick and up to there"),
+    ("reload words sent twice at the hold's limit", DP,
+     "      .icap_csib_o     (o_icap_csib),\n      .icap_i_o        (o_icap_i)\n    );",
+     "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
+     "  wire rbt_csib_w;\n  logic [15:0] rbt_past_r;\n"
+     "  always_ff @(posedge axis_clk) rbt_past_r <= {rbt_past_r[14:0], rbt_csib_w | ~pp_nvm_owed_w};\n"
+     "  assign o_icap_csib = rbt_csib_w & rbt_past_r[15];",
+     "[RBT] ...and CSIB is low for eight clocks in a row, once, at the limit too"),
 )
 
 

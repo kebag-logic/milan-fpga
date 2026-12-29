@@ -13,6 +13,7 @@
  *   - blacklist mode (default_pass=1): a drop entry (action[0]=1) drops its MAC,
  *     everything else passes
  *   - passed frames come out byte-exact (cut-through, no corruption)
+ *   - the MAC's bad-frame mark leaves with the last beat it came with (#1035)
  *   - REQ-MAC-02 station address filter: promiscuous, exact-match unicast,
  *     broadcast, allmulti, the 64-bucket multicast hash, and the interaction
  *     with the TCAM (hit wins over the address filter, promisc wins over both)
@@ -58,7 +59,7 @@ class RxMacFilterHarness {
     void hi();
     void step();
     void wr_tcam(int idx, int valid, uint64_t key, uint64_t mask, int action);
-    std::vector<uint64_t> send_frame(uint64_t mac, int len);
+    std::vector<uint64_t> send_frame(uint64_t mac, int len, bool bad = false);
 
     void reset_and_announce();
     void accept_only_whitelisted_groups();
@@ -94,30 +95,37 @@ void RxMacFilterHarness::wr_tcam(int idx, int valid, uint64_t key, uint64_t mask
     dut->tcam_wr_en_i = 0; step();
 }
 
-// send a frame to `mac`; return the collected output beats (empty = dropped)
-std::vector<uint64_t> RxMacFilterHarness::send_frame(uint64_t mac, int len) {
+// send a frame to `mac`; return the collected output beats (empty = dropped).
+// `bad`: the MAC marks the last beat, because the frame's FCS is wrong
+std::vector<uint64_t> RxMacFilterHarness::send_frame(uint64_t mac, int len, bool bad) {
     std::vector<uint64_t> beats;
     std::vector<uint64_t> got;
     beats.push_back(beat0(mac, 0xAB));
     for (int b = 1; b < len; b++) beats.push_back(0xC0FFEE0000000000ULL | static_cast<uint64_t>(b));
     size_t bi = 0;
+    bool mark_ok = true;
     for (int c = 0; c < kSendFrameCycleGuard && bi < beats.size(); c++) {
         dut->s_tdata = beats[bi];
         dut->s_tkeep = (bi == beats.size() - 1) ? 0x3F : 0xFF;
         dut->s_tlast = (bi == beats.size() - 1);
+        dut->s_tuser = bad && bi == beats.size() - 1;
         dut->s_tvalid = 1; dut->m_tready = 1;
         lo();
-        if (dut->m_tvalid && dut->m_tready) got.push_back(dut->m_tdata);
+        if (dut->m_tvalid && dut->m_tready) {
+            got.push_back(dut->m_tdata);
+            mark_ok = mark_ok && dut->m_tuser == dut->s_tuser;
+        }
         bool acc = dut->s_tvalid && dut->s_tready;
         hi();
         if (acc) bi++;
     }
-    dut->s_tvalid = 0; step();
+    dut->s_tvalid = 0; dut->s_tuser = 0; step();
     // integrity: a forwarded frame must match the input beats exactly
     if (!got.empty()) {
         bool eq = got.size() == beats.size();
         for (size_t i = 0; eq && i < got.size(); i++) eq = (got[i] == beats[i]);
         ck("forwarded frame byte-exact", eq ? 1 : 0, 1);
+        ck("bad-frame mark on its own beat", mark_ok ? 1 : 0, 1);
     }
     return got;
 }
@@ -179,6 +187,9 @@ void RxMacFilterHarness::swallow_runt_single_beat_frame() {
     dut->default_pass_i = 1;
     ck("runt 1-beat frame swallowed", static_cast<long>(send_frame(MAC_UNI, 1).size()), 0);
     ck("normal frame after runt passes", send_frame(MAC_UNI, 8).size() == 8 ? 1 : 0, 1);
+    // the filter decides at the first beat, so a bad frame passes, marked
+    ck("wrong FCS: the frame passes, marked", send_frame(MAC_UNI, 8, true).size() == 8 ? 1 : 0, 1);
+    ck("...and the next one is not marked", send_frame(MAC_UNI, 8).size() == 8 ? 1 : 0, 1);
 }
 
 // ---- REQ-MAC-02: 802.3 station-address filter -----------------------

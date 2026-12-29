@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-27",
-  "base": "48b7a1a204a6e6a398e931c7831f3e41df1aea41",
+  "date": "2026-12-28",
+  "base": "e84867d6b2f38e58d18b6467b499caddc85e30d6",
   "compiler": "riscv32-linux-gcc 14.3.0, RV32I, ILP32, -Os",
   "soc_component_revisions": {
     "litex": "a1e1c3652ec2f1346ebaea7663d2867f393ae2c4",
@@ -42,7 +42,7 @@
     "soc.py": "f1fe0da5de47387b633a03345d4359e5ceaac591d4743cf284d68f4080d05395",
     "sim_main.cpp": "97834385f69239eb4a9d20fbfbce7f26bc6dece774aa3c9c6d85bba11add8716",
     "recipe.py": "0c00b7865a2d595bb975953d7455494bc6b308266b2633797a0aca429d8bba25",
-    "probe.py": "61b50ab0b8ea61005150e42c49a114ebdd0ba586e57c03efd7a35dbab8664470",
+    "probe.py": "fa30384799445b536975bcbca2487159537111cade76834581bc7cc4a56e3cc7",
     "run.py": "4b8d85bd4f4fee4fb755fb0f871e7899f0486d5e88e74a9b549ee954533ce758"
   },
   "measurements": [
@@ -258,7 +258,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
       "bios_sha256": "8a3dae748d2dc0290ba71127f347945c4cd0ea73db5e0cd911bd12a00d55aa4d",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "f0c8df80342cba03da8390bc1c8838cdb523c8c8496db6355ffd2d061e8dd1d6"
     },
     {
@@ -473,7 +473,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
       "bios_sha256": "69180a945605ba3f29198cc709fb8b50478a135d1f3826dcbc187fd1f34feafd",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "f0c8df80342cba03da8390bc1c8838cdb523c8c8496db6355ffd2d061e8dd1d6"
     },
     {
@@ -688,7 +688,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
       "bios_sha256": "4e6e6e3320f7217c54b6561ec8945b2b57a2fc9e8908e8068aa9a9a6ca024dc3",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -903,7 +903,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
       "bios_sha256": "e1bc3f39fe5854df830da98e6ef21fb85fc41d8b289d8cb9efb7ee5bc7ce6a84",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -1118,7 +1118,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "5982e6d8aef27f2d10f59bb47bbf05c080a92c464f88a55cbb9fb2288e8e642f",
       "bios_sha256": "4e6e6e3320f7217c54b6561ec8945b2b57a2fc9e8908e8068aa9a9a6ca024dc3",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     },
     {
@@ -1333,7 +1333,7 @@
       "cpu_netlist_sha256": "c208df0b7fafcaab190dba3f1734f2a38acd54645b33a834b0e59282e6a7813d",
       "instrumented_firmware_sha256": "1a0cb87f26489dd4706b50ea79660655d9781bd2895d3b8cc61480ef7c12a21b",
       "bios_sha256": "e1bc3f39fe5854df830da98e6ef21fb85fc41d8b289d8cb9efb7ee5bc7ce6a84",
-      "gptp_ucode_sha256": "9bb9a97b9bb5a418a40e3cb5c3ab1cff1946f627003f7f87d1cbbf55971bdd7b",
+      "gptp_ucode_sha256": "d3820297e44955c29fa7da009c5efe289deec6afead864bc31abda47365391e6",
       "config_sha256": "550b9f24b3bd59575bbc652ed83760874ace2a9f55df0a7f46dcf3976bfff25d"
     }
   ],
@@ -1357,13 +1357,13 @@
       "margin": 4.477461918729498
     }
   ],
-  "remeasurement_assignment": "https://github.com/kebag-logic/milan-fpga/issues/1210",
+  "remeasurement_assignment": "https://github.com/kebag-logic/milan-fpga/issues/1035",
   "processor_pins": {
     "protocol-processor": "801ef2283ec793e35a2590fc6593c90313a64041",
-    "gptp-processor": "20a12f58c92b3a0f61a21cb5e30eb2f1c4aaf822",
+    "gptp-processor": "488cca09541604d1f6420e868c34625e8a8ac73f",
     "third_party/verilog-axis": "48ff7a7e2ef782cf778d47910cf85835c64b1bce"
   },
-  "tree": "e2f780d0127b281a0582af65da1ddb56c2fe8377",
+  "tree": "4130eb40d75e206cf13ed9ce5fc5faa62609a40c",
   "reproduction_environment": {
     "LITEX_ENV_CC_TRIPLE": "SDK compiler prefix, without -gcc; compiler recorded above",
     "PYTHONHASHSEED": "0",
@@ -1374,6 +1374,6 @@
     "PYTHON": "same interpreter as PRODUCT_PYTHON, used for BIOS post-processing",
     "SCRATCH": "external build directory, outside the repository; one per arm"
   },
-  "provenance": "All six arms measure the firmware of #1210: the firmware sends the RELEASE of a commit that ran out of time only once the flash has answered idle. nvm_capture() and the census are unchanged. The capture harness now flips the frame-end toggle once for each frame, as a MAC does; since #1137 the datapath waits for it, and without it no request was answered. Processor pins 801ef228 (protocol) and 20a12f58 (gPTP). 90 of 96 captures repeat the previous receipt's system-cycle counts (fed912d7), and every maximum is unchanged. The measured tree stood on the base named here; it was a local commit and is not published. It has the firmware and harness of #1210 and the processor pins named here. The merged tree is later in two points that no arm was repeated with: the gPTP pin is 488cca09, and KL_nvm_backend is rewritten with the capture held from ARM to ACK as before. The measured RTL also differs in comments, in the media-clock servo and in the name of the reboot hold's limit, a datapath parameter now, its value unchanged. The two 50 MHz ON arms, 1x1 and 8x8, ran again with the later servo: all 32 captures repeat. The arms ran on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
+  "provenance": "All six arms measure the wrong-FCS drop of #1035: the datapath takes the MAC's receive error mark, and the capture SoC ties that port to 0. The firmware, nvm_capture() and the census are unchanged. Processor pins 801ef228 (protocol) and 488cca09 (gPTP). The arms also have the rewritten KL_nvm_backend and the later media-clock servo, which the previous receipt did not have in every arm. All 96 captures repeat the previous receipt's system-cycle counts, and every maximum is unchanged. The measured tree stood on the base named here; it was a local commit and is not published. The arms ran on Verilator 5.050. The capture SoC has no Milan MAC MDIO CSR, so the PHY path is compiled out. ARM through ATTEST contains no heartbeat or PHY call.",
   "bios_dispatch_patch_sha256": "f1d235638070ca2008dc61cda0baf8fd708afbfd175f26d4a3de3c9e5356555f"
 }

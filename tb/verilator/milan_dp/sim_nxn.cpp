@@ -13646,24 +13646,17 @@ class NxnDatapathHarness {
     void prove_the_loop_source_sequence_fidelity() {
         #ifdef LOOPBACK_TB
         // ==================================================================
-        //  [T68] LOOP SOURCE SEQUENCE FIDELITY - the stair-step measurement
-        //  (user audio capture 2026-08-09: direct reception clean at ppm-
-        //  class, loop reception 9895 glitches/s on the 6-sample PDU lattice
-        //  with 8000 +/- 1000 Hz sidebands). Mechanism, in this RTL: the LOOP
-        //  bucket is a LATEST-SAMPLE hold (lb_hold_r) - each received PDU
-        //  bursts 6 samples per channel into it at wire speed, the media-tick
-        //  walk then reads it 6 times before the next PDU, so the wire gets
-        //  ~6 copies of each block's LAST sample and skips the other 5: a
-        //  duplicate+skip stair on exactly the measured lattice. That WAS the
-        //  documented slip policy doing what it says - correct for the
-        //  once-per-sample front-end sources, WRONG for the bursty PDU
-        //  source. VERSION 0x0036 landed the fix: a per-pair elastic queue
-        //  (depth 8 = one PDU + margin) popped once per media tick - paced,
-        //  in-order sequence replay with honest bounded slip (empty tick =
-        //  repeat last + dup counted, full push = drop OLDEST + skip
-        //  counted; both ZERO at lock). LB_SEQ_FIXED (the Makefile defines
-        //  it for this leg) asserts that law; the pre-fix stair measured
-        //  76 dup / 56 skip on this ramp.
+        //  [T68] LOOP SOURCE SEQUENCE FIDELITY
+        //  T68 checks that the 16-entry queue of one pair (stream 1, pair 0)
+        //  replays a ramp in order. A PDU brings six samples of a channel at
+        //  wire speed; each media-tick walk takes one from the queue and
+        //  loads loop_pair_r with it.
+        //  Before VERSION 0x0036 there was no queue: a talker sent the last
+        //  sample of a PDU about six times and lost the other five (user
+        //  audio capture 2026-08-09: 9895 glitches/s, sidebands at 8000 +/-
+        //  1000 Hz; 76 dup / 56 skip on this ramp). LB_SEQ_FIXED (the
+        //  Makefile defines it for this leg) asserts that none is repeated
+        //  or lost while the ramp is fed.
         // ==================================================================
         printf("-- [T68] loop sequence fidelity vs a paced RAMP --\n");
         constexpr uint16_t A_CHMAP_CTRL = 0x900;

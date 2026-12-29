@@ -62,6 +62,7 @@ module KL_gptp_shadow #(
     input  wire                       rx_tvalid_i, //! the tap's valid
     input  wire                       rx_tready_i, //! the consumer's ready
     input  wire                       rx_tlast_i,  //! last beat of a frame
+    input  wire                       rx_tuser_i,  //! with the last beat: the frame is bad (wrong FCS or too short)
 
     //! live PHC value for ingress timestamp capture
     input  wire [63:0] phc_ns_i,
@@ -238,7 +239,7 @@ module KL_gptp_shadow #(
     fw_valid_w = 1'b0;
     fw_data_w  = rx_tdata_i;
     fw_last_w  = rx_tlast_i;
-    fw_user_w  = 1'b0;
+    fw_user_w  = rx_tuser_i;               // the FIFO drops a bad frame at its last beat (#1035)
     unique case (fw_S)
       FW_HEAD0: begin
         // The EtherType comes with the next beat, so this one goes in; a frame that ends here is bad and the FIFO drops
@@ -284,19 +285,20 @@ module KL_gptp_shadow #(
     end
   end
 
-  //! A full FIFO drops whole frames and stays ready, so status_overflow counts them. The term with fw_ready_w is there
-  //! in case that mode is ever changed.
-  logic ff_ovf_w;
-  logic drop_evt_w;
-  //! a frame dropped for want of room for its time is counted if it is gPTP (#122)
-  logic shed_gptp_w;
-  assign shed_gptp_w = beat_w & (fw_S == FW_HEAD1) & shed_r & accept_w;
-  assign drop_evt_w = (fw_valid_w & ~fw_ready_w & (fw_S != FW_SKIP))
-                    | ff_ovf_w | shed_gptp_w;
+  //! Good gPTP frames lost for want of room, counted at their last beat; one with a wrong FCS is no loss (#1035).
+  //! Without room for its time a frame is shed (#122); its EtherType comes with the second beat. A full FIFO drops
+  //! whole frames, stays ready and tells of it one clock after the last beat.
+  logic        ff_ovf_w, last_good_r, shed_gptp_r, shed_gptp_w, drop_evt_w;
   logic [15:0] tap_drop_r;
-  always_ff @(posedge clk_i) begin
-    if (!rst_n)           tap_drop_r <= 16'd0;
-    else if (drop_evt_w)  tap_drop_r <= tap_drop_r + 16'd1;
+  assign shed_gptp_w = shed_gptp_r | ((fw_S == FW_HEAD1) & shed_r & accept_w);
+  assign drop_evt_w  = (ff_ovf_w & last_good_r) | (beat_w & rx_tlast_i & ~rx_tuser_i & shed_gptp_w);
+  always_ff @(posedge clk_i) begin : count_drops
+    if (!rst_n) {tap_drop_r, last_good_r, shed_gptp_r} <= '0;
+    else begin
+      last_good_r <= fw_valid_w & fw_last_w & ~fw_user_w;
+      if (beat_w) shed_gptp_r <= shed_gptp_w & ~rx_tlast_i;
+      if (drop_evt_w) tap_drop_r <= tap_drop_r + 16'd1;
+    end
   end
   assign dbg_tap_drop_o = tap_drop_r;
 
@@ -375,7 +377,9 @@ module KL_gptp_shadow #(
   logic [TS_FIFO_LOG2_P+1:0] occ_w;
   assign ring_occ_w = tsf_wp_r - tsf_rp_r;
   assign occ_w  = {1'b0, ring_occ_w} + {1'b0, unres_r};
-  assign full_w = (occ_w >= (TS_FIFO_LOG2_P+2)'(TSD_C));
+  //! A frame that the FIFO refuses gives its place back in the cycle in which the FIFO says so. The next frame can begin
+  //! in that cycle, and must not be shed because of one that is dropped (#1035).
+  assign full_w = (occ_w >= (TS_FIFO_LOG2_P+2)'(TSD_C)) & ~(ff_bad_w | ff_ovf_w);
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin

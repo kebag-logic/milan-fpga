@@ -59,6 +59,7 @@ module avtp_rxmon_nx_wrap #(
   input  wire [7:0]  s_tkeep_i,
   input  wire        s_tvalid_i,
   input  wire        s_tlast_i,
+  input  wire        s_tuser_i,       //! with the last beat: the frame is bad
 
   //! stream-0 legacy counter view (0x6B8 alias)
   output wire [31:0] cnt_media_locked_o,
@@ -126,6 +127,7 @@ module avtp_rxmon_nx_wrap #(
     .cfg_stream_en_i (tbl_en_w),
     .s_tdata_i (s_tdata_i), .s_tkeep_i (s_tkeep_i),
     .s_tvalid_i (s_tvalid_i), .s_tready_i (1'b1), .s_tlast_i (s_tlast_i),
+    .s_tuser_i (s_tuser_i),
     .match_valid_o (match_w),
     .match_index_o (midx_w), .match_vec_o (mvec_w),
     .stream_id_o (), .avtp_ts_o (ts_w),

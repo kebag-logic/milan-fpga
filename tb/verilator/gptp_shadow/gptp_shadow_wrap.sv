@@ -51,6 +51,7 @@ module gptp_shadow_wrap #(
     input  wire        rx_tvalid_i,
     input  wire        rx_tready_i,
     input  wire        rx_tlast_i,
+    input  wire        rx_tuser_i,   //! with the last beat: the frame is bad
 
     //! the TX lane out (wide), observed by the harness; the bench framer
     //! below is its consumer, gated by this ready so a phase can still stall
@@ -296,6 +297,7 @@ module gptp_shadow_wrap #(
       .rx_tvalid_i     (rx_tvalid_i),
       .rx_tready_i     (rx_tready_i),
       .rx_tlast_i      (rx_tlast_i),
+      .rx_tuser_i      (rx_tuser_i),
       .phc_ns_i        (phc_ns_o),
       //! the SAME nets the counter is driven with, which is the point
       .phc_en_eff_i    (phc_en_i),
