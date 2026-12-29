@@ -189,8 +189,8 @@ filter table. Register offsets and field positions are the generated
 | B5, B6 | on the RTL only (#917): a refill landing in the clock of a stored frame's first header word, of its second, and in the clock after them with the frame held, each committing it then, once, nothing refused (B5); and, over every clock of every check before it, no channel holding a frame while its bucket holds a token, and the checks did hold frames (B6) |
 | S0 | on the RTL only (#870): every word of the host window read, none setting two selects of the read multiplexer, its registers one and its holes none; and, last, over every register read of every check, none set two |
 | U0 | on the RTL only, last, over every clock of every check before it (#870): no receive ring word is written while the head the core sees that cycle covers it, and the checks did write ring words and move heads |
-| P0 to P5 | the publication block (lane F-INT, #665 comments 6088423771 and 6092086337; the source entries, contract 2.4, #799): every register and every `pub_*_o` output 0 after reset; each register keeps its fields only, at its own interface, source and sink; each field drives its own output, each source's `SRC_SID_HI:SRC_SID_LO` on `pub_src_sid_o`, one source's DA gate, licence or declaration bit or one sink's bound or started bit moving only its own; the stream_id taken (`pub_sid_o` while `pub_sid_valid_o`) only while `SID_VALID` is set, `BOUND` apart, in the firmware's write order never half written, and kept through a write that moves `STARTED` alone; a hole of every interface block, an entry's fourth word and the blocks of interface indices the build lacks read 0 and move nothing, uncounted; a partial strobe refused and counted; a reset clears the block |
-| F0 to F10 | the face block (contract 2.3, #665 comments 6409739310 and 6410169666): every register, port, request and commit 0 after reset; each setting, request and entry register keeps its own fields only, per interface and entry; each field on its own `fw_*_o` or window port, for its own interface; `F_COMMIT.GO` raises `fw_send_o` and `F_STATUS.BUSY` on its interface only, every setting write and a second commit refused and counted while `BUSY`, the settings held, and only that interface's acknowledgement taking it; each window's `GO` opening its request with the next tag, a request write and a second `GO` refused while it is open, an answer under another tag, another interface's or with none open discarded, the answer under its tag closing it as `DONE`, the wait bound closing it as `TIMEOUT` and a late answer discarded, no window moving another; a hole and an interface the build lacks reading 0; a partial strobe refused; each face event posting its record with `COUNT` and `NOW_MS`, a full ring coalescing each source, the counter change once per descriptor per holdoff epoch, an unknown descriptor as `ALL`; a reset clearing every face register, port, open request, commit and pending event |
+| P0 to P5 | the publication block (lane F-INT, #665 comments 6088423771 and 6092086337; the source entries, contract 2.4, #799): every register and every field of `pub_o` 0 after reset; each register keeps its fields only, at its own interface, source and sink; each field drives its own output, each source's `SRC_SID_HI:SRC_SID_LO` on `src_sid`, one source's DA gate, licence or declaration bit or one sink's bound or started bit moving only its own; the stream_id taken (`sid` while `sid_valid`) only while `SID_VALID` is set, `BOUND` apart, in the firmware's write order never half written, and kept through a write that moves `STARTED` alone; a hole of every interface block, an entry's fourth word and the blocks of interface indices the build lacks read 0 and move nothing, uncounted; a partial strobe refused and counted; a reset clears the block |
+| F0 to F10 | the face block (contract 2.3, #665 comments 6409739310 and 6410169666): every register, port, request and commit 0 after reset; each setting, request and entry register keeps its own fields only, per interface and entry; each field on its own field of `face_o` or of a window's port, for its own interface; `F_COMMIT.GO` raises `fw_send_o` and `F_STATUS.BUSY` on its interface only, every setting write and a second commit refused and counted while `BUSY`, the settings held, and only that interface's acknowledgement taking it; each window's `GO` opening its request with the next tag, a request write and a second `GO` refused while it is open, an answer under another tag, another interface's or with none open discarded, the answer under its tag closing it as `DONE`, the wait bound closing it as `TIMEOUT` and a late answer discarded, no window moving another; a hole and an interface the build lacks reading 0; a partial strobe refused; each face event posting its record with `COUNT` and `NOW_MS`, a full ring coalescing each source, the counter change once per descriptor per holdoff epoch, an unknown descriptor as `ALL`; a reset clearing every face register, port, open request, commit and pending event |
 | T0 to T2 | the face block's timing, on the RTL only: each window's unanswered request holds for exactly its `wait_cycles` clocks, then closes as `TIMEOUT`; an answer on the bound's last cycle is taken, one a cycle later discarded; answer data and tag without the pulse close nothing, and the pulse takes the data it carries; a commit holds `fw_send_o` and its settings for as long as the acknowledgement takes, and drops `fw_send_o` on the cycle after it |
 
 The AXI4-Lite build then runs the adapter's handshake rules, which a polite
@@ -384,19 +384,19 @@ are in `ctrl_mutants.py`'s table:
 
 | Arm | Defect | Caught by |
 |---|---|---|
-| `top-pub-sid-valid-held-high` | `pub_sid_valid_o` held high | P3, the stream_id 0 while SID_VALID is clear |
-| `top-pub-sid-halves-swapped` | `pub_sid_o` joins SID_LO above SID_HI | P3, SID_HI:SID_LO with SID_VALID set |
+| `top-pub-sid-valid-held-high` | `pub_o.sid_valid` held high | P3, the stream_id 0 while SID_VALID is clear |
+| `top-pub-sid-halves-swapped` | `pub_o.sid` joins SID_LO above SID_HI | P3, SID_HI:SID_LO with SID_VALID set |
 | `top-pub-priority-from-vid` | the priority output takes the VID's bits | P2, every field on its own output |
-| `top-pub-bound-from-sid-valid` | `pub_bound_o` takes SID_VALID | P3, BOUND alone on its output |
+| `top-pub-bound-from-sid-valid` | `pub_o.bound` takes SID_VALID | P3, BOUND alone on its output |
 | `top-pub-domain-unmasked` | SR_DOMAIN keeps the bits between its fields | P1, each register's fields only |
 | `top-pub-sink-index-dropped` | every sink's BINDING lands in sink 0's | P1, each entry its own |
 | `top-pub-hole-aliases-a-register` | an interface block's holes alias its registers, in the write side's decode | P4, nothing moved |
 | `top-pub-interface-unchecked` (two interfaces) | an interface index past the build aliases another's block | P4, nothing moved |
 | `top-pub-partial-strobe-accepted` | a partial strobe writes the block | P4, the partial strobe refused |
 | `top-pub-licence-kept-through-reset` | LICENCE not reset | P5, a reset clears the block |
-| `top-pub-started-from-bound` | `pub_started_o` takes BOUND | P2, every field on its own output |
+| `top-pub-started-from-bound` | `pub_o.started` takes BOUND | P2, every field on its own output |
 | `top-pub-started-not-stored` | BINDING drops STARTED on a write | P1, each register's fields only |
-| `top-pub-declarations-from-licence` | `pub_talker_decl_o` takes LICENCE | P2, every field on its own output |
+| `top-pub-declarations-from-licence` | `pub_o.talker_decl` takes LICENCE | P2, every field on its own output |
 | `top-pub-declarations-kept-through-reset` | TALKER_DECL not reset | P5, a reset clears the block |
 
 The source entries (contract 2.4, #799) add four more, each through both
@@ -407,7 +407,7 @@ adapters. The host model's twins are `model-pub-src-sid-a-hole` and
 |---|---|---|
 | `top-pub-src-index-dropped` | every source's SRC_SID_LO lands in source 0's | P1, each source's entry its own |
 | `top-pub-src-base-ignored` | the interface registers decode as source entries | P1, each register's fields only |
-| `top-pub-src-sid-halves-swapped` | `pub_src_sid_o` joins SRC_SID_LO above SRC_SID_HI | P2, each source's stream_id on `pub_src_sid_o` |
+| `top-pub-src-sid-halves-swapped` | `pub_o.src_sid` joins SRC_SID_LO above SRC_SID_HI | P2, each source's stream_id on `pub_o.src_sid` |
 | `top-pub-src-sid-kept-through-reset` | SRC_SID_HI not reset | P5, a reset clears the block |
 
 The timing cuts of #870 add eighteen, most through both adapters. The read

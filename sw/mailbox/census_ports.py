@@ -9,8 +9,8 @@ may go, is decided port by port here, from the netlist census_elab.py builds,
 in every shape the builder builds (#665).
 
 THE POPULATION is every port of the KL_pp_shadow module, as the elaborated
-datapath's pp_shadow cell declares it: inputs and outputs alike, 219 at the
-head this was written at. ``PORTS`` names each under one class (#665):
+datapath's pp_shadow cell declares it: inputs and outputs alike. ``PORTS``
+names each under one class (#665):
 
   C  class-D, already carried by contract 2.2's publication block and 2.4's
      source entries: exactly publication_census.CLASS_D_PORTS and the
@@ -21,13 +21,21 @@ head this was written at. ``PORTS`` names each under one class (#665):
      unchanged (its carrier, the window's REGISTER.FIELD)
   E  an event record (its carrier, the event type, or EVENT.Wn.FIELD)
   M  a frame or event path the placement switch connects (its carrier, the
-     KL_mbx port it reaches)
+     KL_mbx port it reaches, or the field of a struct port, PORT.FIELD)
   G  gone with the wrapper, tied to its reset value, with its ruled reason
 
 A row's carrier must be defined: an F or R carrier by the face block, an E
-carrier by an event type, an M carrier by KL_mbx's port list. An F, R or E
-carrier is as wide as its port, per source or per sink where the row says so,
-in every shape, for no more streams than the contract's sources and sinks.
+carrier by an event type, an M carrier by KL_mbx's port list, which has a
+struct port's fields and not the port whole. An F, R or E carrier is as wide
+as its port, per source or per sink where the row says so, in every shape,
+for no more streams than the contract's sources and sinks. So is an M carrier
+that is a field of a struct port. The rows of the frame path, ``FRAME_ROWS``,
+carry the plain ports ``FRAME_PINS`` instead. The switch changes the width on
+the way, so only their names are checked. No other row may name a plain port.
+
+WHAT A NAME DOES NOT SAY. An M carrier is judged by KL_mbx's declarations, not
+by its body: a field that KL_mbx declares and never reads or drives is still a
+carrier here. The mailbox's bench (tb/verilator/mbx) checks what each does.
 
 A G OUTPUT REACHES NOTHING THAT STAYS. Its cone is followed with
 publication_census.flow() and step(), every cell and named net, and ends
@@ -84,6 +92,7 @@ from types import ModuleType
 from typing import Any
 
 import mailbox_model
+import mailbox_types
 from census_rules import live
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -139,7 +148,7 @@ REBOOT_TERMINAL = ("reboot_ctrl", "KL_reboot_ctrl", "reboot_req_i")
 class Port:
     """How one port of the wrapper is disposed of."""
 
-    carrier: tuple[str, ...] = ()   # REGISTER.FIELD, EVENT, EVENT.Wn.FIELD or a KL_mbx port
+    carrier: tuple[str, ...] = ()   # REGISTER.FIELD, EVENT, EVENT.Wn.FIELD, a KL_mbx port or its PORT.FIELD
     per: str = ""                   # "source" or "sink": one carrier per stream; "" one in all
     why: str = ""
 
@@ -253,10 +262,10 @@ PORTS: dict[str, dict[str, Port]] = {
         "m_axis_tx_tvalid": Port(("tx_valid_o",), "", "a beat is offered"),
         "m_axis_tx_tlast": Port(("tx_last_o",), "", "the frame's last beat"),
         "m_axis_tx_tready": Port(("tx_ready_i",), "", "the beat is taken"),
-        "link_up_i": Port(("link_up_i",), "", "the LINK event"),
-        "gm_change_i": Port(("gm_change_p_i",), "", "the GM event (IEEE 802.1AS-2011 clause 10)"),
-        "gm_id_i": Port(("gm_id_i",), "", "the GM event's identity"),
-        "gptp_domain_i": Port(("gptp_domain_i",), "", "the GM event's domain"),
+        "link_up_i": Port(("evt_i.link_up",), "", "the LINK event"),
+        "gm_change_i": Port(("evt_i.gm_change_p",), "", "the GM event (IEEE 802.1AS-2011 clause 10)"),
+        "gm_id_i": Port(("evt_i.gm_id",), "", "the GM event's identity"),
+        "gptp_domain_i": Port(("evt_i.gptp_domain",), "", "the GM event's domain"),
     },
     "G": {
         **_rows("the wrapper's own clock and reset; axis_clk and axis_resetn keep every other consumer",
@@ -313,19 +322,43 @@ PORTS: dict[str, dict[str, Port]] = {
 #: The class C population must be exactly publication_census.py's.
 CLASS_D_NAMES = frozenset(PORTS["C"])
 
-#: A KL_mbx port declaration: its direction and its name.
-PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:wire|logic)\s*(?:\[[^\]]*\])?\s*(\w+)\s*,?", re.M)
+#: The M rows of the frame path, by the wrapper's ports, and the ports of KL_mbx they carry.
+FRAME_ROWS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "rx_tuser_i",
+              "m_axis_tx_tdata", "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready")
+FRAME_PINS = frozenset(("rx_valid_i", "rx_ready_o", "rx_data_i", "rx_last_i", "tx_valid_o", "tx_ready_i",
+                        "tx_data_o", "tx_last_o"))
+
+#: A KL_mbx port declaration: its direction, its struct type (empty for a plain port) and its name.
+PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:(?:wire|logic)\b\s*)?(mbx_\w+_t\b)?\s*(?:\[[^\]]*\])?\s*(\w+)\s*,?",
+                       re.M)
 
 
 @dataclass(frozen=True)
 class Carriers:
-    """What a row may name: each face field's width, each event's and event field's width, KL_mbx's ports."""
+    """What a row may name, and its width: each face field, each event and event field, and KL_mbx's ports, a struct
+    port as its PORT.FIELD names and a plain port without a width."""
 
     fields: dict[str, int]
     events: dict[str, int]
-    mbx_ports: frozenset[str]
+    mbx_ports: dict[str, int | None]
     sources: int
     sinks: int
+
+
+def mbx_port_widths(text: str, structs: dict[str, list[tuple[str, int]]]) -> dict[str, int | None]:
+    """Every port the module declares: a plain port by its name, without a width, and a struct port by PORT.FIELD
+    with the field's width, never whole, so a row names the one value it carries."""
+    out: dict[str, int | None] = {}
+    for _way, kind, port in PORT_DECL.findall(text.split(");", 1)[0]):
+        out |= {f"{port}.{field}": bits for field, bits in structs[kind]} if kind else {port: None}
+    return out
+
+
+def mbx_pool(ports: dict[str, int | None], frame: bool) -> tuple[dict[str, int | None], str]:
+    """What an M row may carry, and its name: a row of the frame path a frame pin, any other row a field of a struct
+    port, so that a carrier without a width cannot switch off the comparison of the others."""
+    pool = {name: bits for name, bits in ports.items() if (name in FRAME_PINS if frame else bits is not None)}
+    return pool, "a frame port of KL_mbx" if frame else "a field of a struct port of KL_mbx"
 
 
 @functools.lru_cache(maxsize=1)
@@ -336,8 +369,8 @@ def carriers() -> Carriers:
               for r in c.face_registers + c.face_source_registers + c.face_sink_registers for f in r.fields}
     events = {e.name: 1 for e in c.event_types}
     events |= {f"{e.name}.W{w.index}.{f.name}": f.width for e in c.event_types for w in e.words for f in w.fields}
-    head = KL_MBX.read_text(encoding="utf-8").split(");", 1)[0]
-    return Carriers(fields, events, frozenset(m[2] for m in PORT_DECL.finditer(head)), c.pub_sources, c.pub_sinks)
+    return Carriers(fields, events, mbx_port_widths(KL_MBX.read_text(encoding="utf-8"), mailbox_types.widths(c)),
+                    c.pub_sources, c.pub_sinks)
 
 
 @dataclass
@@ -436,13 +469,13 @@ def survey_ports(fl: Any, pc: ModuleType, table: dict[str, dict[str, Port]] | No
         for port, row in sorted(table.get(cls, {}).items()):
             if port not in dirs:
                 continue
-            pool = known.mbx_ports if cls == "M" else known.events if cls == "E" else known.fields
+            pool, what = (mbx_pool(known.mbx_ports, port in FRAME_ROWS) if cls == "M" else
+                          (known.events if cls == "E" else known.fields, "defined by contract 2.3"))
             bad = [c for c in row.carrier if c not in pool]
-            what = "a port of KL_mbx" if cls == "M" else "defined by contract 2.3"
             if (bad or not row.carrier) and live("port-contract"):
                 out.append(f"{cls} port {port}: its carrier {', '.join(bad) or '(none)'} is not {what}")
                 continue
-            if cls == "M" or bad:
+            if bad or any(pool[c] is None for c in row.carrier):
                 continue
             n = {"source": n_out, "sink": n_in}.get(row.per, 1)
             limit = {"source": known.sources, "sink": known.sinks}.get(row.per, 1)

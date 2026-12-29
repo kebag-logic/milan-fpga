@@ -650,11 +650,14 @@ private:
                     if (now_ms_ < std::stoul(s.args.at(1))) return;
                 } else if (s.args.at(0) == "streams") {  // until that many streams of the entity are on the wire
                     if (streams_.size() < std::stoul(s.args.at(1))) return;
-                } else if (s.args.at(0) == "sent") {     // sent <count> <off>:<byte>...: frames at the MAC so far
+                } else if (s.args.at(0) == "sent" || s.args.at(0) == "sentby") {
+                    // sent <count> <off>:<byte>...: frames at the MAC so far; sentby <ms> <count> <off>:<byte>...: the
+                    // same, but no longer than until NOW_MS reaches <ms>, so a frame that never comes is graded as absent
+                    const std::size_t by = s.args.at(0) == "sentby" ? 1 : 0;
                     if (!sent_wait_) {
                         sent_wait_ = true;
                         sent_match_.clear();
-                        for (std::size_t i = 2; i < s.args.size(); ++i) {
+                        for (std::size_t i = 2 + by; i < s.args.size(); ++i) {
                             const auto colon = s.args[i].find(':');
                             sent_match_.emplace_back(std::stoul(s.args[i].substr(0, colon)),
                                                      std::uint8_t(std::stoul(s.args[i].substr(colon + 1), nullptr, 16)));
@@ -662,7 +665,8 @@ private:
                         sent_count_ = 0;
                         for (const auto& old : sent_all_) sent_count_ += matches(old, sent_match_);
                     }
-                    if (sent_count_ < std::stoul(s.args.at(1))) return;
+                    if (sent_count_ < std::stoul(s.args.at(1 + by)) &&
+                        (by == 0 || now_ms_ < std::stoul(s.args.at(1)))) return;
                     sent_wait_ = false;
                 } else {
                     throw std::runtime_error("unknown wait: " + s.args.at(0));

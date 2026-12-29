@@ -12,7 +12,7 @@ product's instead, so the boot and the budget scenarios run through the same glu
   - CtrlMailbox itself (ProductMailbox), whose only override is its datapath side (CtrlMailbox._split,
     which binds the split datapath's ctl ports): KL_mbx's frames, link levels and grandmaster on the
     testbench's pads, and its face block answered as StimulusMailbox answers it (slowest_ack,
-    slowest_edit, DATAPATH_PADS);
+    slowest_edit, pad_events);
   - its millisecond pulse on the ms_tick pad, CtrlMailbox's own (`ms_tick`);
   - the window mapped by milan_soc.map_ctrl_chi at the product's addresses (ctrl_chi_window), and the
     mailbox's event bank pinned where add_ctrl_mailbox pins it (n_locs - 2).
@@ -47,15 +47,13 @@ class ProductMailbox(milan_soc.CtrlMailbox):
         super().__init__(soc, soc.sys_clk_freq, contract, dma, dp=PadDatapath(irq_csr))
         self.comb += pads.ms_tick.eq(self.ms_tick)
 
-    def _split(self, contract: object, dp: object, pub: dict, face: dict, side: dict) -> None:
+    def _split(self, contract: object, dp: object, face: dict, side: dict) -> None:
         """KL_mbx's datapath side on the pads, in place in face and side, as StimulusMailbox binds it."""
         pads, n_if = self.pads, contract.interfaces
         face['i_fw_ack_p_i'] = split_soc.StimulusMailbox.slowest_ack(self, face['o_fw_send_o'], n_if, contract)
         face.update(split_soc.StimulusMailbox.slowest_edit(self, face, n_if, contract))
-        face.update({name: getattr(pads, pad) for name, pad in split_soc.DATAPATH_PADS.items()})
-        side.update(i_link_up_i=pads.link_up, i_gm_change_p_i=pads.gm_change, i_gm_id_i=pads.gm_id,
-                    i_gptp_domain_i=pads.domain,
-                    i_rx_valid_i=pads.rx_valid, o_rx_ready_o=pads.rx_ready, i_rx_data_i=pads.rx_data,
+        face['i_evt_i'] = split_soc.struct_in(contract, 'mbx_evt_sys_t', split_soc.pad_events(pads, n_if), n_if)
+        side.update(i_rx_valid_i=pads.rx_valid, o_rx_ready_o=pads.rx_ready, i_rx_data_i=pads.rx_data,
                     i_rx_last_i=pads.rx_last, i_rx_if_i=pads.rx_if,
                     o_tx_valid_o=pads.tx_valid, i_tx_ready_i=pads.tx_ready, o_tx_data_o=pads.tx_data,
                     o_tx_last_o=pads.tx_last, o_tx_if_o=pads.tx_if, o_tx_ch_o=pads.tx_ch)

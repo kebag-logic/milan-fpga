@@ -202,54 +202,18 @@ module tb_split_top
   localparam int unsigned N = MBX_N_IF_C;   //! KL_mbx's interfaces; interface 0 is the datapath's
 
   // ---- the mailbox side: every interface's nets, interface k at [k] (KL_mbx's layout) --
-  wire [N-1:0][S-1:0] pub_da_gate, pub_licence, pub_talker_decl;
-  wire [N-1:0][S*64-1:0] pub_src_sid;
-  wire [N-1:0][31:0] pub_idle_slope_bps;
-  wire [N-1:0][11:0] pub_dom_vid;
-  wire [N-1:0][2:0]  pub_dom_prio;
-  wire [N-1:0]       pub_dom_adopted;
-  wire [N-1:0][K-1:0] pub_bound, pub_sid_valid, pub_started;
-  wire [N-1:0][K*64-1:0] pub_sid;
-  wire [N-1:0] fw_send, fw_ack_p, fw_ctrl_ready;
-  wire [N-1:0][15:0] fw_cur_config, fw_clk_src;
-  wire [N-1:0][7:0]  fw_identify;
-  wire [N-1:0] fw_lock_held, fw_dyn_dirty;
-  wire [N-1:0] fw_r_busy, fw_r_done, fw_r_fail, fw_r_blank, fw_r_closed, fw_r_rb;
-  wire [N-1:0][2:0] fw_rs_cause;
-  wire [N-1:0][1:0] fw_restore_cause;
-  wire [N-1:0] fw_n_backed, fw_n_alarm, fw_n_dirty, fw_n_stale, fw_n_pend, fw_n_img_valid, fw_n_owed;
-  wire [N-1:0][3:0] fw_nvm_verdict;
-  wire [N-1:0][S*32-1:0] fw_pt_offset_ns;
-  wire [N-1:0][S-1:0] fw_pt_offset_v, fw_fmt_out_v;
-  wire [N-1:0][S*64-1:0] fw_fmt_out;
-  wire [N-1:0][K*64-1:0] fw_fmt_in;
-  wire [N-1:0][K-1:0] fw_fmt_in_v;
-  wire [N-1:0] ctr_req, amap_req, edit_req, gsi_req;
-  wire [N-1:0][MBX_CTR_STATUS_TAG_WIDTH_C-1:0]  ctr_tag;
-  wire [N-1:0][MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_tag;
-  wire [N-1:0][MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_tag;
-  wire [N-1:0][MBX_GSI_STATUS_TAG_WIDTH_C-1:0]  gsi_tag;
-  wire [N-1:0][15:0] ctr_type, ctr_index, amap_type, amap_index, amap_map_index, edit_type, edit_index, edit_count;
-  wire [N-1:0][15:0] gsi_type, gsi_index;
-  wire [N-1:0][5:0]  ctr_word;
-  wire [N-1:0][1:0]  amap_sel, gsi_kind;
-  wire [N-1:0][7:0]  amap_rec, edit_rec, gsi_ord;
-  wire [N-1:0][2:0]  edit_phase;
-  wire [N-1:0]       edit_remove;
-  wire [N-1:0][3:0]  gsi_sel;
-  wire [N-1:0][63:0] edit_record, edit_value, gsi_prop;
-  wire [N-1:0] ctr_ans_p, amap_ans_p, edit_ans_p, gsi_ans_p;
-  wire [N-1:0][MBX_CTR_STATUS_TAG_WIDTH_C-1:0]  ctr_ans_tag;
-  wire [N-1:0][MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_ans_tag;
-  wire [N-1:0][MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_ans_tag;
-  wire [N-1:0][MBX_GSI_STATUS_TAG_WIDTH_C-1:0]  gsi_ans_tag;
-  wire [N-1:0][31:0] ctr_ans_data;
-  wire [N-1:0][63:0] amap_ans_data, edit_ans_data, gsi_ans_data;
-  wire [N-1:0] ctr_chg_p, avb_chg_p, asp_chg_p, amap_wr_p;
-  wire [N-1:0][15:0] ctr_chg_type, ctr_chg_index;
-  wire [N-1:0] m_link_up, m_gm_change_p;
-  wire [N-1:0][63:0] m_gm_id;
-  wire [N-1:0][7:0]  m_gptp_domain;
+  mbx_pub_t          [N-1:0] m_pub;
+  mbx_face_t         [N-1:0] m_face;
+  mbx_ctr_sys_req_t  [N-1:0] m_ctr_req;
+  mbx_amap_sys_req_t [N-1:0] m_amap_req;
+  mbx_edit_sys_req_t [N-1:0] m_edit_req;
+  mbx_gsi_sys_req_t  [N-1:0] m_gsi_req;
+  mbx_ctr_sys_ans_t  [N-1:0] m_ctr_ans;
+  mbx_amap_sys_ans_t [N-1:0] m_amap_ans;
+  mbx_edit_sys_ans_t [N-1:0] m_edit_ans;
+  mbx_gsi_sys_ans_t  [N-1:0] m_gsi_ans;
+  mbx_evt_sys_t      [N-1:0] m_evt;
+  logic [N-1:0] fw_send, fw_ack_p, fw_ctrl_ready;
   // KL_mbx's two byte streams, and interface 0's ends of the two crossings
   logic        m_rx_valid, m_rx_ready, m_rx_last, m_tx_valid, m_tx_ready, m_tx_last;
   logic [7:0]  m_rx_data, m_tx_data;
@@ -262,39 +226,12 @@ module tb_split_top
     .clk_i(sys_clk), .rst_n(sys_rst_n),
     .host_req_i, .host_we_i, .host_addr_i, .host_wdata_i, .host_be_i, .host_ack_o, .host_rdata_o,
     .irq_o(), .ms_tick_p_i,
-    .link_up_i(m_link_up), .gm_change_p_i(m_gm_change_p), .gm_id_i(m_gm_id), .gptp_domain_i(m_gptp_domain),
     .rx_valid_i(m_rx_valid), .rx_ready_o(m_rx_ready), .rx_data_i(m_rx_data), .rx_last_i(m_rx_last), .rx_if_i(m_rx_if),
     .tx_valid_o(m_tx_valid), .tx_ready_i(m_tx_ready), .tx_data_o(m_tx_data), .tx_last_o(m_tx_last),
     .tx_if_o(m_tx_if), .tx_ch_o(m_tx_ch),
-    .pub_da_gate_o(pub_da_gate), .pub_licence_o(pub_licence), .pub_idle_slope_bps_o(pub_idle_slope_bps),
-    .pub_dom_vid_o(pub_dom_vid), .pub_dom_prio_o(pub_dom_prio), .pub_dom_adopted_o(pub_dom_adopted),
-    .pub_talker_decl_o(pub_talker_decl), .pub_src_sid_o(pub_src_sid), .pub_bound_o(pub_bound),
-    .pub_sid_valid_o(pub_sid_valid), .pub_started_o(pub_started), .pub_sid_o(pub_sid),
-    .fw_send_o(fw_send), .fw_ack_p_i(fw_ack_p), .fw_ctrl_ready_o(fw_ctrl_ready),
-    .fw_entity_cur_config_o(fw_cur_config), .fw_entity_identify_o(fw_identify),
-    .fw_clock_source_index_o(fw_clk_src), .fw_aecp_lock_held_o(fw_lock_held), .fw_aecp_dyn_dirty_o(fw_dyn_dirty),
-    .fw_restore_busy_o(fw_r_busy), .fw_restore_done_o(fw_r_done), .fw_restore_fail_o(fw_r_fail),
-    .fw_restore_blank_o(fw_r_blank), .fw_restore_closed_o(fw_r_closed), .fw_restore_rb_o(fw_r_rb),
-    .fw_restore_rs_cause_o(fw_rs_cause), .fw_restore_cause_o(fw_restore_cause),
-    .fw_nvm_backed_o(fw_n_backed), .fw_nvm_alarm_o(fw_n_alarm), .fw_nvm_dirty_o(fw_n_dirty),
-    .fw_nvm_stale_o(fw_n_stale), .fw_nvm_pend_o(fw_n_pend), .fw_nvm_img_valid_o(fw_n_img_valid), .fw_nvm_owed_o(fw_n_owed),
-    .fw_nvm_verdict_o(fw_nvm_verdict),
-    .fw_pt_offset_ns_o(fw_pt_offset_ns), .fw_pt_offset_v_o(fw_pt_offset_v), .fw_fmt_out_o(fw_fmt_out),
-    .fw_fmt_out_v_o(fw_fmt_out_v), .fw_fmt_in_o(fw_fmt_in), .fw_fmt_in_v_o(fw_fmt_in_v),
-    .ctr_req_o(ctr_req), .ctr_tag_o(ctr_tag), .ctr_type_o(ctr_type), .ctr_index_o(ctr_index), .ctr_word_o(ctr_word),
-    .ctr_ans_p_i(ctr_ans_p), .ctr_ans_tag_i(ctr_ans_tag), .ctr_ans_data_i(ctr_ans_data),
-    .amap_req_o(amap_req), .amap_tag_o(amap_tag), .amap_type_o(amap_type), .amap_index_o(amap_index),
-    .amap_map_index_o(amap_map_index), .amap_sel_o(amap_sel), .amap_rec_o(amap_rec),
-    .amap_ans_p_i(amap_ans_p), .amap_ans_tag_i(amap_ans_tag), .amap_ans_data_i(amap_ans_data),
-    .edit_req_o(edit_req), .edit_tag_o(edit_tag), .edit_type_o(edit_type), .edit_index_o(edit_index),
-    .edit_phase_o(edit_phase), .edit_remove_o(edit_remove), .edit_rec_o(edit_rec), .edit_count_o(edit_count),
-    .edit_record_o(edit_record), .edit_value_o(edit_value),
-    .edit_ans_p_i(edit_ans_p), .edit_ans_tag_i(edit_ans_tag), .edit_ans_data_i(edit_ans_data),
-    .gsi_req_o(gsi_req), .gsi_tag_o(gsi_tag), .gsi_type_o(gsi_type), .gsi_index_o(gsi_index),
-    .gsi_kind_o(gsi_kind), .gsi_sel_o(gsi_sel), .gsi_ord_o(gsi_ord), .gsi_prop_o(gsi_prop),
-    .gsi_ans_p_i(gsi_ans_p), .gsi_ans_tag_i(gsi_ans_tag), .gsi_ans_data_i(gsi_ans_data),
-    .ctr_chg_p_i(ctr_chg_p), .ctr_chg_type_i(ctr_chg_type), .ctr_chg_index_i(ctr_chg_index),
-    .avb_chg_p_i(avb_chg_p), .asp_chg_p_i(asp_chg_p), .amap_wr_p_i(amap_wr_p));
+    .pub_o(m_pub), .fw_send_o(fw_send), .fw_ack_p_i(fw_ack_p), .fw_ctrl_ready_o(fw_ctrl_ready), .face_o(m_face),
+    .ctr_req_o(m_ctr_req), .ctr_ans_i(m_ctr_ans), .amap_req_o(m_amap_req), .amap_ans_i(m_amap_ans),
+    .edit_req_o(m_edit_req), .edit_ans_i(m_edit_ans), .gsi_req_o(m_gsi_req), .gsi_ans_i(m_gsi_ans), .evt_i(m_evt));
 
   // ---- the datapath side's ctl nets ----------------------------------------------
   logic [S-1:0] d_da_gate, d_licence, d_talker_decl, d_pt_offset_v, d_fmt_out_v;
@@ -332,35 +269,10 @@ module tb_split_top
 
   KL_mbx_cdc u_cdc (
     .sys_clk_i(sys_clk), .sys_rst_n, .dp_clk_i(dp_clk), .dp_rst_n,
-    .m_pub_da_gate_i(pub_da_gate[0]), .m_pub_licence_i(pub_licence[0]), .m_pub_talker_decl_i(pub_talker_decl[0]),
-    .m_pub_src_sid_i(pub_src_sid[0]), .m_pub_idle_slope_bps_i(pub_idle_slope_bps[0]), .m_pub_dom_vid_i(pub_dom_vid[0]),
-    .m_pub_dom_prio_i(pub_dom_prio[0]), .m_pub_dom_adopted_i(pub_dom_adopted[0]), .m_pub_bound_i(pub_bound[0]),
-    .m_pub_sid_valid_i(pub_sid_valid[0]), .m_pub_started_i(pub_started[0]), .m_pub_sid_i(pub_sid[0]),
-    .m_fw_send_i(fw_send[0]), .m_fw_ack_p_o(fw_ack_p[0]), .m_fw_cur_config_i(fw_cur_config[0]),
-    .m_fw_identify_i(fw_identify[0]), .m_fw_clk_src_index_i(fw_clk_src[0]), .m_fw_lock_held_i(fw_lock_held[0]),
-    .m_fw_dyn_dirty_i(fw_dyn_dirty[0]), .m_fw_pt_offset_ns_i(fw_pt_offset_ns[0]), .m_fw_pt_offset_v_i(fw_pt_offset_v[0]),
-    .m_fw_fmt_out_i(fw_fmt_out[0]), .m_fw_fmt_out_v_i(fw_fmt_out_v[0]), .m_fw_fmt_in_i(fw_fmt_in[0]),
-    .m_fw_fmt_in_v_i(fw_fmt_in_v[0]),
-    .m_fw_restore_i({fw_r_rb[0], fw_r_closed[0], fw_r_blank[0], fw_r_fail[0], fw_r_done[0], fw_r_busy[0]}),
-    .m_fw_rs_cause_i(fw_rs_cause[0]), .m_fw_restore_cause_i(fw_restore_cause[0]),
-    .m_fw_nvm_i({fw_n_owed[0], fw_n_img_valid[0], fw_n_pend[0], fw_n_stale[0], fw_n_dirty[0], fw_n_alarm[0], fw_n_backed[0]}),
-    .m_fw_nvm_verdict_i(fw_nvm_verdict[0]),
-    .m_ctr_req_i(ctr_req[0]), .m_ctr_tag_i(ctr_tag[0]), .m_ctr_type_i(ctr_type[0]), .m_ctr_index_i(ctr_index[0]),
-    .m_ctr_word_i(ctr_word[0]), .m_ctr_ans_p_o(ctr_ans_p[0]), .m_ctr_ans_tag_o(ctr_ans_tag[0]), .m_ctr_ans_data_o(ctr_ans_data[0]),
-    .m_amap_req_i(amap_req[0]), .m_amap_tag_i(amap_tag[0]), .m_amap_type_i(amap_type[0]), .m_amap_index_i(amap_index[0]),
-    .m_amap_map_index_i(amap_map_index[0]), .m_amap_sel_i(amap_sel[0]), .m_amap_rec_i(amap_rec[0]),
-    .m_amap_ans_p_o(amap_ans_p[0]), .m_amap_ans_tag_o(amap_ans_tag[0]), .m_amap_ans_data_o(amap_ans_data[0]),
-    .m_edit_req_i(edit_req[0]), .m_edit_tag_i(edit_tag[0]), .m_edit_type_i(edit_type[0]), .m_edit_index_i(edit_index[0]),
-    .m_edit_phase_i(edit_phase[0]), .m_edit_remove_i(edit_remove[0]), .m_edit_rec_i(edit_rec[0]),
-    .m_edit_count_i(edit_count[0]), .m_edit_record_i(edit_record[0]), .m_edit_value_i(edit_value[0]),
-    .m_edit_ans_p_o(edit_ans_p[0]), .m_edit_ans_tag_o(edit_ans_tag[0]), .m_edit_ans_data_o(edit_ans_data[0]),
-    .m_gsi_req_i(gsi_req[0]), .m_gsi_tag_i(gsi_tag[0]), .m_gsi_type_i(gsi_type[0]), .m_gsi_index_i(gsi_index[0]),
-    .m_gsi_kind_i(gsi_kind[0]), .m_gsi_sel_i(gsi_sel[0]), .m_gsi_ord_i(gsi_ord[0]), .m_gsi_prop_i(gsi_prop[0]),
-    .m_gsi_ans_p_o(gsi_ans_p[0]), .m_gsi_ans_tag_o(gsi_ans_tag[0]), .m_gsi_ans_data_o(gsi_ans_data[0]),
-    .m_ctr_chg_p_o(ctr_chg_p[0]), .m_ctr_chg_type_o(ctr_chg_type[0]), .m_ctr_chg_index_o(ctr_chg_index[0]),
-    .m_avb_chg_p_o(avb_chg_p[0]), .m_asp_chg_p_o(asp_chg_p[0]), .m_amap_wr_p_o(amap_wr_p[0]),
-    .m_link_up_o(m_link_up[0]), .m_gm_change_p_o(m_gm_change_p[0]), .m_gm_id_o(m_gm_id[0]),
-    .m_gptp_domain_o(m_gptp_domain[0]),
+    .m_pub_i(m_pub[0]), .m_fw_send_i(fw_send[0]), .m_fw_ack_p_o(fw_ack_p[0]), .m_face_i(m_face[0]),
+    .m_ctr_req_i(m_ctr_req[0]), .m_ctr_ans_o(m_ctr_ans[0]), .m_amap_req_i(m_amap_req[0]), .m_amap_ans_o(m_amap_ans[0]),
+    .m_edit_req_i(m_edit_req[0]), .m_edit_ans_o(m_edit_ans[0]), .m_gsi_req_i(m_gsi_req[0]), .m_gsi_ans_o(m_gsi_ans[0]),
+    .m_evt_o(m_evt[0]),
     .d_pub_da_gate_o(d_da_gate), .d_pub_licence_o(d_licence), .d_pub_talker_decl_o(d_talker_decl),
     .d_pub_src_sid_o(d_src_sid), .d_pub_idle_slope_bps_o(d_idle_slope_bps), .d_pub_dom_vid_o(d_dom_vid),
     .d_pub_dom_prio_o(d_dom_prio), .d_pub_dom_adopted_o(d_dom_adopted), .d_pub_bound_o(d_bound),
@@ -452,10 +364,9 @@ module tb_split_top
 
   // ---- the interfaces past the first: what the bench and the contract's bound give them ---
   for (genvar k = 1; k < N; k++) begin : g_bench_if
-    assign m_link_up[k]     = bench_link_up[k];
-    assign m_gm_change_p[k] = 1'b0;
-    assign m_gm_id[k]       = '0;
-    assign m_gptp_domain[k] = '0;
+    // the link level alone is the bench's: no grandmaster and no face event, as CtrlMailbox holds them
+    // with no datapath
+    assign m_evt[k] = '{link_up: bench_link_up[k], default: '0};
     // the commit acknowledged at the contract's bound: one pulse MBX_FACE_ACK_CYCLES_C cycles after
     // fw_send_o rises (ctrl_service_budget/split_soc.py, slowest_ack)
     logic [$clog2(MBX_FACE_ACK_CYCLES_C + 1)-1:0] waited_r;
@@ -464,25 +375,11 @@ module tb_split_top
       else if (waited_r != MBX_FACE_ACK_CYCLES_C) waited_r <= waited_r + 1'b1;
     end : commit_wait
     assign fw_ack_p[k] = fw_send[k] && waited_r == MBX_FACE_ACK_CYCLES_C;
-    // the windows and the face events idle, as CtrlMailbox holds them with no datapath
-    assign ctr_ans_p[k]  = 1'b0;
-    assign ctr_ans_tag[k] = '0;
-    assign ctr_ans_data[k] = '0;
-    assign amap_ans_p[k] = 1'b0;
-    assign amap_ans_tag[k] = '0;
-    assign amap_ans_data[k] = '0;
-    assign edit_ans_p[k] = 1'b0;
-    assign edit_ans_tag[k] = '0;
-    assign edit_ans_data[k] = '0;
-    assign gsi_ans_p[k]  = 1'b0;
-    assign gsi_ans_tag[k] = '0;
-    assign gsi_ans_data[k] = '0;
-    assign ctr_chg_p[k]  = 1'b0;
-    assign ctr_chg_type[k] = '0;
-    assign ctr_chg_index[k] = '0;
-    assign avb_chg_p[k]  = 1'b0;
-    assign asp_chg_p[k]  = 1'b0;
-    assign amap_wr_p[k]  = 1'b0;
+    // the windows idle, as CtrlMailbox holds them with no datapath
+    assign m_ctr_ans[k]  = '0;
+    assign m_amap_ans[k] = '0;
+    assign m_edit_ans[k] = '0;
+    assign m_gsi_ans[k]  = '0;
   end
 
   // ---- the MAC's frame-end toggle (#1118): the harness's MAC sends a frame as it

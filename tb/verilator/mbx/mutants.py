@@ -148,7 +148,7 @@ ARMS = (
     Arm("top-tick-always-enabled", "KL_mbx.sv", ".tick_en_i         (tick_ctl_r[MBX_TICK_CTL_EN_LSB_C]),",
         ".tick_en_i         (1'b1),", 0, "K0 no TICK while TICK_CTL.EN is clear"),
     Arm("top-gm-hi-live", "KL_mbx.sv", "mbx_place_f(32'(gm_hi_snap_r[0]),",
-        "mbx_place_f(32'(gm_id_i[64*0 + 32 +: 32]),",
+        "mbx_place_f(32'(evt_i[0].gm_id[63:32]),",
         0, "G0 GM_HI reads the snapshot"),
     Arm("top-partial-strobe-accepted", "KL_mbx.sv",
         "assign wr_w      = host_req_i && host_we_i && (host_be_i == 4'hF);",
@@ -547,12 +547,12 @@ ARMS += (
 ARMS += (
     # the stream_id reaches the datapath only while SID_VALID is set, whole
     *_both("top-pub-sid-valid-held-high", "KL_mbx.sv",
-           "pub_sid_valid_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), "
-           "MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C) != 0;",
-           "pub_sid_valid_o[MBX_N_PUB_SINKS_C*i + k] = 1'b1;",
+           "pub_o[i].sid_valid[e] = MBX_BINDING_SID_VALID_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), "
+           "MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C));",
+           "pub_o[i].sid_valid[e] = 1'b1;",
            "P3 with SID_VALID clear the datapath reads the stream_id as 0"),
     *_both("top-pub-sid-halves-swapped", "KL_mbx.sv",
-           "= {pub_sid_hi_r[i][k], pub_sid_lo_r[i][k]};", "= {pub_sid_lo_r[i][k], pub_sid_hi_r[i][k]};",
+           "= {pub_sid_hi_r[i][e], pub_sid_lo_r[i][e]};", "= {pub_sid_lo_r[i][e], pub_sid_hi_r[i][e]};",
            "P3 with SID_VALID set the datapath reads SID_HI:SID_LO"),
     # every field on its own output
     *_both("top-pub-priority-from-vid", "KL_mbx.sv",
@@ -560,8 +560,9 @@ ARMS += (
            "(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C));",
            "P2 every field reaches the datapath on its own output"),
     *_both("top-pub-bound-from-sid-valid", "KL_mbx.sv",
-           "pub_bound_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_BOUND_LSB_C,",
-           "pub_bound_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), "
+           "pub_o[i].bound[e] = MBX_BINDING_BOUND_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), "
+           "MBX_BINDING_BOUND_LSB_C,",
+           "pub_o[i].bound[e] = MBX_BINDING_BOUND_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), "
            "MBX_BINDING_SID_VALID_LSB_C,",
            "P3 and BOUND alone is on its output"),
     # each register keeps its own fields, at its own sink
@@ -602,15 +603,17 @@ ARMS += (
     # round 3 (#665, comment 6092086337): each sink's started level and each
     # source's Talker declaration, on their own outputs, stored and reset
     *_both("top-pub-started-from-bound", "KL_mbx.sv",
-           "pub_started_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_STARTED_LSB_C,",
-           "pub_started_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_BOUND_LSB_C,",
+           "pub_o[i].started[e] = MBX_BINDING_STARTED_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), "
+           "MBX_BINDING_STARTED_LSB_C,",
+           "pub_o[i].started[e] = MBX_BINDING_STARTED_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), "
+           "MBX_BINDING_BOUND_LSB_C,",
            "P2 every field reaches the datapath on its own output"),
     *_both("top-pub-started-not-stored", "KL_mbx.sv",
            " | mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C)));", "));",
            "P1 DA_GATE keeps OPEN, LICENCE ACTIVE"),
     *_both("top-pub-declarations-from-licence", "KL_mbx.sv",
-           "MBX_N_PUB_SOURCES_C'(mbx_field_f(32'(pub_talker_decl_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C,",
-           "MBX_N_PUB_SOURCES_C'(mbx_field_f(32'(pub_licence_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C,",
+           "MBX_TALKER_DECL_DECLARED_WIDTH_C'(mbx_field_f(32'(pub_talker_decl_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C,",
+           "MBX_TALKER_DECL_DECLARED_WIDTH_C'(mbx_field_f(32'(pub_licence_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C,",
            "P2 every field reaches the datapath on its own output"),
     *_both("top-pub-declarations-kept-through-reset", "KL_mbx.sv", "        pub_talker_decl_r[i] <= '0;\n", "",
            "P5 a reset clears every publication register and every output"),
@@ -623,7 +626,7 @@ ARMS += (
            "pub_src_w  = !pub_sink_w && in_if >= AW2_C'(MBX_PUB_SRC_BASE_C);", "pub_src_w  = !pub_sink_w;",
            "P1 DA_GATE keeps OPEN, LICENCE ACTIVE"),
     *_both("top-pub-src-sid-halves-swapped", "KL_mbx.sv",
-           "= {pub_src_sid_hi_r[i][s], pub_src_sid_lo_r[i][s]};", "= {pub_src_sid_lo_r[i][s], pub_src_sid_hi_r[i][s]};",
+           "= {pub_src_sid_hi_r[i][e], pub_src_sid_lo_r[i][e]};", "= {pub_src_sid_lo_r[i][e], pub_src_sid_hi_r[i][e]};",
            "P2 each source's SRC_SID_HI:SRC_SID_LO reaches the datapath on pub_src_sid_o"),
     *_both("top-pub-src-sid-kept-through-reset", "KL_mbx.sv", "          pub_src_sid_hi_r[i][s] <= '0;\n", "",
            "P5 a reset clears every publication register and every output"),
@@ -639,20 +642,16 @@ ARMS += (
            "(mbx_field_f(32'(face_f_entity_r[i]), MBX_F_ENTITY_CUR_CONFIG_LSB_C, MBX_F_ENTITY_IDENTIFY_WIDTH_C));",
            "F2 every setting, entry and request field reaches the datapath on its own port"),
     *_both("top-face-fmt-out-high-from-low", "KL_mbx.sv",
-           "fw_fmt_out_o[64*(MBX_N_PUB_SOURCES_C*i + s) +: 64] = {32'(mbx_field_f(32'(face_f_fmt_out_hi_r[i][s]),",
-           "fw_fmt_out_o[64*(MBX_N_PUB_SOURCES_C*i + s) +: 64] = {32'(mbx_field_f(32'(face_f_fmt_out_lo_r[i][s]),",
+           "face_o[i].fmt_out[e] = {face_f_fmt_out_hi_r[i][e],", "face_o[i].fmt_out[e] = {face_f_fmt_out_lo_r[i][e],",
            "F2 each setting field, each request field and each source's and sink's value moves its own port only"),
     # a window answering early: the answer's data and tag taken without its pulse
     *_both("top-face-window-answers-without-its-pulse", "KL_mbx.sv",
-           "if (ctr_ans_p_i[i] && "
-           "ctr_ans_tag_i[MBX_CTR_STATUS_TAG_WIDTH_C*i +: MBX_CTR_STATUS_TAG_WIDTH_C] == ctr_tag_r[i])",
-           "if (ctr_ans_tag_i[MBX_CTR_STATUS_TAG_WIDTH_C*i +: MBX_CTR_STATUS_TAG_WIDTH_C] == ctr_tag_r[i])",
+           "if (ctr_ans_i[i].ans_p && ctr_ans_i[i].tag == ctr_tag_r[i])", "if (ctr_ans_i[i].tag == ctr_tag_r[i])",
            "T1 CTR answer data and tag without the pulse close nothing"),
     # an answer under another tag taken
     *_both("top-face-window-tag-ignored", "KL_mbx.sv",
-           "if (gsi_ans_p_i[i] && "
-           "gsi_ans_tag_i[MBX_GSI_STATUS_TAG_WIDTH_C*i +: MBX_GSI_STATUS_TAG_WIDTH_C] == gsi_tag_r[i])",
-           "if (gsi_ans_p_i[i])", "F4 GSI an answer under another tag is discarded"),
+           "if (gsi_ans_i[i].ans_p && gsi_ans_i[i].tag == gsi_tag_r[i])", "if (gsi_ans_i[i].ans_p)",
+           "F4 GSI an answer under another tag is discarded"),
     # the wait bound one clock long
     *_both("top-face-wait-bound-one-long", "KL_mbx.sv", "+ 32'd1 >= MBX_WIN_AMAP_WAIT_CYCLES_C) begin",
            "+ 32'd1 >= MBX_WIN_AMAP_WAIT_CYCLES_C + 32'd1) begin",
