@@ -180,25 +180,28 @@ The 11 ms reserve, the 511 to 589 ms and 30,011 to 31,989 ms draws and the 400 a
 Each AEM or MVU command must also be the next of the six by the grader's own list of their bytes, and each of the six must have its number of samples.
 
 **Load.** What a burst must hold comes from the stimulus, never from the model's own count: each interface's frames in their order, byte for byte, an echo made from that interface's newest ANNOUNCE, and one skipped for each echo of an interface that has sent none.
-A burst belongs to its own arm, begins 200 us before that arm's deadline, or at the arm when that is nearer, neither earlier nor later, and must be in before the deadline; a draw's begins at most 1 ms before its command.
+A burst belongs to its own arm, begins 200 us before that arm's deadline, or at the arm if that is later, and must be complete by the deadline only when the arm came at least 200 us before it; a draw's begins at most 1 ms before its command.
 A burst that holds less, other bytes, or comes outside that window is a finding.
 
 **Answers.** A response answers a command only when it repeats what the standard has it repeat, and each command of a draw takes one final answer:
 
 - ACMP: the message_type's pair, the controller, talker and listener with both unique ids, and the sequence_id (IEEE 1722.1-2021 8.2.1); but a successful UNBIND_RX_RESPONSE has zeros for the talker and its unique id (Milan v1.2 Table 5.36), so those are held to zero instead, and a GET_RX_STATE_RESPONSE states the bound talker there (Tables 5.37 to 5.39);
-- AECP: the pair, the controller's address, the target and controller entity ids, the sequence_id and the command_type with its unsolicited bit clear; for MVU, the protocol id and command_type (9.2.1).
+- AECP: the pair, the controller's address, the target and controller entity ids, the sequence_id and the command_type with its unsolicited bit clear; for MVU, the protocol id and command_type (9.2.2 and 9.3.2; Milan v1.2 5.4.3.2).
 
 A response that answers no open command, a second answer, and a draw's command without an answer are findings.
 A load's command may go unanswered: `KL_mbx_rx` admits what its token buckets admit, so no answer is asked of it.
-Every AVTP control frame sent, on interface 1 too, must be as long as its control_data_length says, or padded to 60 octets, and that length must be the standard's for its type, so a frame cut short is a finding, also when it says that it is short:
+Every AVTP control frame sent, on interface 1 too, must be as long as its control_data_length says, or padded to 60 octets, and that length must be the standard's for its type, or no less than the table's least, so a frame below it is a finding, also when it says that it is short:
 
 | Frame sent | Octets, its padding apart | From |
 |---|---:|---|
 | ACMP, every message_type | 70 | Milan v1.2 5.5.2.2 |
 | MAAP, every message_type | 42 | IEEE 1722-2016 B.2.1 |
 | ADP, every message_type | 82 | IEEE 1722.1-2021 6.2.2.6 |
-| AECP, any | 38 or more | IEEE 1722.1-2021 9.2.1, to the end of its command_type |
+| AECP, any | 38 or more | IEEE 1722.1-2021 9.2.2 and 9.3.2, to the end of its command_type |
 | AECP, a SUCCESS response to one of the draws' six commands, for a draw or for a load | that response's fixed fields or more, READ_DESCRIPTOR's of the ENTITY 354 | `wire_grade.AECP_ROWS`, each with its clause |
+| AECP, a SUCCESS response to GET_AVB_INFO | 58 and 4 for each msrp_mapping it counts, of which there is one or more | IEEE 1722.1-2021 7.4.40.2.1 |
+
+The other AECP answers are held to the least length of their type, not to their exact length.
 
 A BIND_RX_RESPONSE or UNBIND_RX_RESPONSE whose status is not SUCCESS (Table 8-3) is a finding, and so is an AEM or MVU final response whose status is not the one `wire_scenario.AECP_COMMANDS` states for its command, SUCCESS for every one (Table 7-170).
 A bind's PROBE_TX is the first one out after the bind's own BIND_RX_RESPONSE and before the next draw's bind, and it must name the bind's own parties.
@@ -507,6 +510,7 @@ The false logs of #879's reviews, and their like, on the run without load:
 | `tag-of-another-command`, `command-without-a-sample` | the tag alone made another command's | `draw 1 sends aecp-get_avb_info-1`; `aecp.response.get_configuration: no samples` |
 | `command-no-scenario-states` | a tag that names no command | `has no status stated` |
 | `answer-cut-short`, `answer-that-says-it-is-short`, `answer-that-ends-before-its-command` | the READ_DESCRIPTOR answer ended after 60 of its 354 octets; the same, and after 36, with its control_data_length made to fit | `its control_data_length gives it 354`; `a whole one 354 or more`; `a whole one 38 or more` |
+| `avb-info-without-its-mapping`, `avb-info-without-its-second-mapping` | the GET_AVB_INFO answer ended before its one msrp_mapping, its control_data_length made to fit; one that counts two and holds one | `holds 58 octets, a whole one 62 or more`; `its msrp_mappings_count of 2 gives it 66` |
 | `bind-answer-that-says-it-is-short`, `unbind-answer-that-says-it-is-short`, `probe-that-says-it-is-short` | every ACMP frame of the type ended after 66 or 64 of its 70 octets, its control_data_length made to fit | `holds 66 octets, a whole one 70`; `holds 64 octets` |
 | `maap-probe-that-says-it-is-short`, `available-that-says-it-is-short` | the same after 38 of MAAP's 42 octets, still padded to 60, and 78 of ADP's 82 | `a whole one 42`; `a whole one 82` |
 | `frame-cut-on-interface-1`, `answer-that-says-it-is-short-on-interface-1` | an ENTITY_AVAILABLE ended after 30 octets, and an ACMP answer after 66 with its control_data_length made to fit, both sent on interface 1 | `on interface 1 ... is 30 octets long`; `holds 66 octets, a whole one 70` |
@@ -545,7 +549,7 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 | `egress-past-reserve` | the first timer-driven PROBE moved 12 ms later at the MAC, past the 11 ms reserve | `maap.egress: ... is not under 11.0 ms` |
 | `shifted-clock` | the log graded at 125 MHz | `the clock is shifted` |
 
-We removed 93 selected checks one at a time.
+We removed 94 selected checks one at a time.
 Each removal made the self-test fail or stop.
 Four refusals of `run.py`'s command line are not among them and have no control: no `--build-dir`, a directory inside the checkout, a campaign without `--out`, and nothing to regrade.
 

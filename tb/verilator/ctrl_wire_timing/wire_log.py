@@ -64,7 +64,7 @@ class Wire:
 
     @property
     def aecp_seq(self) -> int:
-        """An AECP frame's sequence_id (IEEE 1722.1-2021 9.2.1.1.8)."""
+        """An AECP frame's sequence_id (IEEE 1722.1-2021 9.2.2.9)."""
         return int.from_bytes(self.data[34:36], 'big')
 
     @property
@@ -91,7 +91,7 @@ class Wire:
     @property
     def command(self) -> bytes:
         """An AECP frame's command: its command_type, the unsolicited bit with it, or an MVU's protocol_id and
-        command_type (IEEE 1722.1-2021 9.2.1; Milan v1.2 5.4.4.1)."""
+        command_type (IEEE 1722.1-2021 9.3.2.3; Milan v1.2 5.4.4.1)."""
         return self.data[36:44] if self.kind >= 6 else self.data[36:38]
 
     @property

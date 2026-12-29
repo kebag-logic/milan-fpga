@@ -10,7 +10,7 @@ egress-past-reserve is its egress delay planted past the 11 ms reserve. The
 record controls grade a stand-in run's directory through run.py, with the
 log, the build, the stimulus or the record changed after the run, and the
 regrade controls run run.py --regrade itself on a stand-in build whose model
-writes the clean log. We removed 93 selected checks one at a time. Each
+writes the clean log. We removed 94 selected checks one at a time. Each
 removal made the self-test fail or stop.
 
 plants() is the same pair on a real run's log, which run.py grades after
@@ -205,6 +205,11 @@ FALSE_LOGS = (
      '(type 1) holds 60 octets, a whole one 354 or more'),
     ('answer-that-ends-before-its-command', lambda: cut_sent(clean().text(), is_response(0x6100, 'aecp'), 36, True),
      '(type 1) holds 36 octets, a whole one 38 or more'),
+    ('avb-info-without-its-mapping', lambda: cut_sent(
+        clean(commands=(0, 3)).text(), is_response(0x6101, 'aecp'), 58, True),
+     '(type 1) holds 58 octets, a whole one 62 or more'),
+    ('avb-info-without-its-second-mapping', lambda: clean(commands=(0, 3), mappings=2).text(),
+     '(type 1) holds 62 octets, its msrp_mappings_count of 2 gives it 66'),
     ('bind-answer-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.BIND_RX_RESPONSE), 66, True),
      '(type 7) holds 66 octets, a whole one 70'),
     ('unbind-answer-that-says-it-is-short', lambda: cut_sent(
