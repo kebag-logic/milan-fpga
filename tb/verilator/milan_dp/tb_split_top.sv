@@ -152,9 +152,6 @@ module tb_split_top
   output wire                     tap_full
 );
 
-  localparam int unsigned S = MBX_N_PUB_SOURCES_C;
-  localparam int unsigned K = MBX_N_PUB_SINKS_C;
-
   // ---- the mailbox side ------------------------------------------------------
   mbx_pub_t          [MBX_N_IF_C-1:0] m_pub;
   mbx_face_t         [MBX_N_IF_C-1:0] m_face;
@@ -185,36 +182,17 @@ module tb_split_top
     .edit_req_o(m_edit_req), .edit_ans_i(m_edit_ans), .gsi_req_o(m_gsi_req), .gsi_ans_i(m_gsi_ans), .evt_i(m_evt));
 
   // ---- the datapath side's ctl nets ----------------------------------------------
-  logic [S-1:0] d_da_gate, d_licence, d_talker_decl, d_pt_offset_v, d_fmt_out_v;
-  logic [S*64-1:0] d_src_sid, d_fmt_out;
-  logic [31:0] d_idle_slope_bps;
-  logic [11:0] d_dom_vid;
-  logic [2:0] d_dom_prio, d_rs_cause;
-  logic d_dom_adopted, d_lock_held, d_dyn_dirty;
-  logic [K-1:0] d_bound, d_sid_valid, d_started, d_fmt_in_v;
-  logic [K*64-1:0] d_sid, d_fmt_in;
-  logic [15:0] d_cur_config, d_clk_src;
-  logic [7:0] d_identify;
-  logic [S*32-1:0] d_pt_offset_ns;
-  logic [5:0] d_restore;
-  logic [6:0] d_nvm;
-  logic [1:0] d_restore_cause;
-  logic [3:0] d_nvm_verdict;
-  logic d_ctr_req, d_amap_req, d_edit_req, d_gsi_req, d_ctr_wait, d_amap_wait, d_edit_wait, d_gsi_wait;
-  logic [15:0] d_ctr_type, d_ctr_index, d_amap_type, d_amap_index, d_amap_map_index, d_edit_type, d_edit_index;
-  logic [15:0] d_edit_count, d_gsi_type, d_gsi_index;
-  logic [5:0] d_ctr_word;
-  logic [1:0] d_amap_sel, d_gsi_kind;
-  logic [7:0] d_amap_rec, d_edit_rec, d_gsi_ord;
-  logic [2:0] d_edit_phase;
-  logic d_edit_remove;
-  logic [3:0] d_gsi_sel;
-  logic [63:0] d_edit_record, d_edit_value, d_gsi_prop, d_amap_data, d_edit_data, d_gsi_data;
-  logic [31:0] d_ctr_data;
-  logic d_ctr_chg_valid, d_avb_chg_p, d_asp_chg_p, d_amap_wr_p, d_link_up, d_gm_change_p;
-  logic [15:0] d_ctr_chg_type, d_ctr_chg_index;
-  logic [63:0] d_gm_id;
-  logic [7:0] d_gptp_domain;
+  mbx_pub_t         d_pub;
+  mbx_face_t        d_face;
+  mbx_ctr_dp_req_t  d_ctr_req;
+  mbx_amap_dp_req_t d_amap_req;
+  mbx_edit_dp_req_t d_edit_req;
+  mbx_gsi_dp_req_t  d_gsi_req;
+  mbx_ctr_dp_ans_t  d_ctr_ans;
+  mbx_amap_dp_ans_t d_amap_ans;
+  mbx_edit_dp_ans_t d_edit_ans;
+  mbx_gsi_dp_ans_t  d_gsi_ans;
+  mbx_evt_dp_t      d_evt;
   logic d_rx_valid, d_rx_ready, d_rx_last, d_tx_valid, d_tx_ready, d_tx_last;
   logic [7:0] d_rx_data, d_tx_data;
 
@@ -224,30 +202,10 @@ module tb_split_top
     .m_ctr_req_i(m_ctr_req), .m_ctr_ans_o(m_ctr_ans), .m_amap_req_i(m_amap_req), .m_amap_ans_o(m_amap_ans),
     .m_edit_req_i(m_edit_req), .m_edit_ans_o(m_edit_ans), .m_gsi_req_i(m_gsi_req), .m_gsi_ans_o(m_gsi_ans),
     .m_evt_o(m_evt),
-    .d_pub_da_gate_o(d_da_gate), .d_pub_licence_o(d_licence), .d_pub_talker_decl_o(d_talker_decl),
-    .d_pub_src_sid_o(d_src_sid), .d_pub_idle_slope_bps_o(d_idle_slope_bps), .d_pub_dom_vid_o(d_dom_vid),
-    .d_pub_dom_prio_o(d_dom_prio), .d_pub_dom_adopted_o(d_dom_adopted), .d_pub_bound_o(d_bound),
-    .d_pub_sid_valid_o(d_sid_valid), .d_pub_started_o(d_started), .d_pub_sid_o(d_sid),
-    .d_cur_config_o(d_cur_config), .d_identify_o(d_identify), .d_clk_src_index_o(d_clk_src),
-    .d_lock_held_o(d_lock_held), .d_dyn_dirty_o(d_dyn_dirty), .d_pt_offset_ns_o(d_pt_offset_ns),
-    .d_pt_offset_v_o(d_pt_offset_v), .d_fmt_out_o(d_fmt_out), .d_fmt_out_v_o(d_fmt_out_v),
-    .d_fmt_in_o(d_fmt_in), .d_fmt_in_v_o(d_fmt_in_v), .d_restore_o(d_restore), .d_rs_cause_o(d_rs_cause),
-    .d_restore_cause_o(d_restore_cause), .d_nvm_o(d_nvm), .d_nvm_verdict_o(d_nvm_verdict),
-    .d_ctr_req_o(d_ctr_req), .d_ctr_type_o(d_ctr_type), .d_ctr_index_o(d_ctr_index), .d_ctr_word_o(d_ctr_word),
-    .d_ctr_data_i(d_ctr_data), .d_ctr_wait_i(d_ctr_wait),
-    .d_amap_req_o(d_amap_req), .d_amap_type_o(d_amap_type), .d_amap_index_o(d_amap_index),
-    .d_amap_map_index_o(d_amap_map_index), .d_amap_sel_o(d_amap_sel), .d_amap_rec_o(d_amap_rec),
-    .d_amap_data_i(d_amap_data), .d_amap_wait_i(d_amap_wait),
-    .d_edit_req_o(d_edit_req), .d_edit_phase_o(d_edit_phase), .d_edit_remove_o(d_edit_remove),
-    .d_edit_type_o(d_edit_type), .d_edit_index_o(d_edit_index), .d_edit_count_o(d_edit_count),
-    .d_edit_rec_o(d_edit_rec), .d_edit_record_o(d_edit_record), .d_edit_value_o(d_edit_value),
-    .d_edit_data_i(d_edit_data), .d_edit_wait_i(d_edit_wait),
-    .d_gsi_req_o(d_gsi_req), .d_gsi_kind_o(d_gsi_kind), .d_gsi_type_o(d_gsi_type), .d_gsi_index_o(d_gsi_index),
-    .d_gsi_sel_o(d_gsi_sel), .d_gsi_ord_o(d_gsi_ord), .d_gsi_prop_o(d_gsi_prop),
-    .d_gsi_data_i(d_gsi_data), .d_gsi_wait_i(d_gsi_wait),
-    .d_ctr_chg_valid_i(d_ctr_chg_valid), .d_ctr_chg_type_i(d_ctr_chg_type), .d_ctr_chg_index_i(d_ctr_chg_index),
-    .d_avb_chg_p_i(d_avb_chg_p), .d_asp_chg_p_i(d_asp_chg_p), .d_amap_wr_p_i(d_amap_wr_p),
-    .d_link_up_i(d_link_up), .d_gm_change_p_i(d_gm_change_p), .d_gm_id_i(d_gm_id), .d_gptp_domain_i(d_gptp_domain));
+    .d_pub_o(d_pub), .d_face_o(d_face),
+    .d_ctr_req_o(d_ctr_req), .d_ctr_ans_i(d_ctr_ans), .d_amap_req_o(d_amap_req), .d_amap_ans_i(d_amap_ans),
+    .d_edit_req_o(d_edit_req), .d_edit_ans_i(d_edit_ans), .d_gsi_req_o(d_gsi_req), .d_gsi_ans_i(d_gsi_ans),
+    .d_evt_i(d_evt));
 
   // ---- the frame crossings, sixteen bytes deep each way ----------------------------
   axis_async_fifo #(.DEPTH(16), .DATA_WIDTH(8), .KEEP_ENABLE(0), .LAST_ENABLE(1), .USER_ENABLE(0)) u_rx_x (
@@ -293,32 +251,10 @@ module tb_split_top
     .s_axi_rresp, .s_axi_rvalid, .s_axi_rready,
     .o_ctl_rx_valid(d_rx_valid), .o_ctl_rx_data(d_rx_data), .o_ctl_rx_last(d_rx_last), .i_ctl_rx_ready(d_rx_ready),
     .i_ctl_tx_valid(d_tx_valid), .i_ctl_tx_data(d_tx_data), .i_ctl_tx_last(d_tx_last), .o_ctl_tx_ready(d_tx_ready),
-    .o_ctl_link_up(d_link_up), .o_ctl_gm_change_p(d_gm_change_p), .o_ctl_gm_id(d_gm_id),
-    .o_ctl_gptp_domain(d_gptp_domain),
-    .i_ctl_pub_da_gate(d_da_gate), .i_ctl_pub_licence(d_licence), .i_ctl_pub_talker_decl(d_talker_decl),
-    .i_ctl_pub_src_sid(d_src_sid), .i_ctl_pub_idle_slope_bps(d_idle_slope_bps), .i_ctl_pub_dom_vid(d_dom_vid),
-    .i_ctl_pub_dom_prio(d_dom_prio), .i_ctl_pub_dom_adopted(d_dom_adopted), .i_ctl_pub_bound(d_bound),
-    .i_ctl_pub_sid_valid(d_sid_valid), .i_ctl_pub_started(d_started), .i_ctl_pub_sid(d_sid),
-    .i_ctl_cur_config(d_cur_config), .i_ctl_identify(d_identify), .i_ctl_clk_src_index(d_clk_src),
-    .i_ctl_lock_held(d_lock_held), .i_ctl_dyn_dirty(d_dyn_dirty), .i_ctl_pt_offset_ns(d_pt_offset_ns),
-    .i_ctl_pt_offset_v(d_pt_offset_v), .i_ctl_fmt_out(d_fmt_out), .i_ctl_fmt_out_v(d_fmt_out_v),
-    .i_ctl_fmt_in(d_fmt_in), .i_ctl_fmt_in_v(d_fmt_in_v), .i_ctl_restore(d_restore), .i_ctl_rs_cause(d_rs_cause),
-    .i_ctl_restore_cause(d_restore_cause), .i_ctl_nvm(d_nvm), .i_ctl_nvm_verdict(d_nvm_verdict),
-    .i_ctl_ctr_req(d_ctr_req), .i_ctl_ctr_type(d_ctr_type), .i_ctl_ctr_index(d_ctr_index),
-    .i_ctl_ctr_word(d_ctr_word), .o_ctl_ctr_data(d_ctr_data), .o_ctl_ctr_wait(d_ctr_wait),
-    .i_ctl_amap_req(d_amap_req), .i_ctl_amap_type(d_amap_type), .i_ctl_amap_index(d_amap_index),
-    .i_ctl_amap_map_index(d_amap_map_index), .i_ctl_amap_sel(d_amap_sel), .i_ctl_amap_rec(d_amap_rec),
-    .o_ctl_amap_data(d_amap_data), .o_ctl_amap_wait(d_amap_wait),
-    .i_ctl_edit_req(d_edit_req), .i_ctl_edit_phase(d_edit_phase), .i_ctl_edit_remove(d_edit_remove),
-    .i_ctl_edit_type(d_edit_type), .i_ctl_edit_index(d_edit_index), .i_ctl_edit_count(d_edit_count),
-    .i_ctl_edit_rec(d_edit_rec), .i_ctl_edit_record(d_edit_record), .i_ctl_edit_value(d_edit_value),
-    .o_ctl_edit_data(d_edit_data), .o_ctl_edit_wait(d_edit_wait),
-    .i_ctl_gsi_req(d_gsi_req), .i_ctl_gsi_kind(d_gsi_kind), .i_ctl_gsi_type(d_gsi_type),
-    .i_ctl_gsi_index(d_gsi_index), .i_ctl_gsi_sel(d_gsi_sel), .i_ctl_gsi_ord(d_gsi_ord), .i_ctl_gsi_prop(d_gsi_prop),
-    .o_ctl_gsi_data(d_gsi_data), .o_ctl_gsi_wait(d_gsi_wait),
-    .o_ctl_ctr_chg_valid(d_ctr_chg_valid), .o_ctl_ctr_chg_type(d_ctr_chg_type),
-    .o_ctl_ctr_chg_index(d_ctr_chg_index), .o_ctl_avb_chg_p(d_avb_chg_p), .o_ctl_asp_chg_p(d_asp_chg_p),
-    .o_ctl_amap_wr_p(d_amap_wr_p));
+    .i_ctl_pub(d_pub), .i_ctl_face(d_face),
+    .i_ctl_ctr_req(d_ctr_req), .o_ctl_ctr_ans(d_ctr_ans), .i_ctl_amap_req(d_amap_req), .o_ctl_amap_ans(d_amap_ans),
+    .i_ctl_edit_req(d_edit_req), .o_ctl_edit_ans(d_edit_ans), .i_ctl_gsi_req(d_gsi_req), .o_ctl_gsi_ans(d_gsi_ans),
+    .o_ctl_evt(d_evt));
 
   // ---- the probes --------------------------------------------------------------------
   localparam int unsigned NSRC = $bits(u_dp.pp_cd_acmp_declaring_w);

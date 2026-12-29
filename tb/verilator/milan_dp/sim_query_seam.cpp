@@ -48,6 +48,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../common/mbx_dp_fields.hpp"
 #include "Vmilan_datapath.h"
 #include "qseam_gptp_peer.hpp"
 #include "verilated.h"
@@ -66,6 +67,21 @@ namespace {
 
 using Dut = Vmilan_datapath;
 
+// The control ports are structs, one plain vector each in C++: put() and get() reach a field by
+// the place the mailbox generator wrote for it.
+using milan::tb::get;
+using milan::tb::put;
+using Face = milan::tb::mbx_face_t;
+using CtrReq = milan::tb::mbx_ctr_dp_req_t;
+using CtrAns = milan::tb::mbx_ctr_dp_ans_t;
+using AmapReq = milan::tb::mbx_amap_dp_req_t;
+using AmapAns = milan::tb::mbx_amap_dp_ans_t;
+using EditReq = milan::tb::mbx_edit_dp_req_t;
+using EditAns = milan::tb::mbx_edit_dp_ans_t;
+using GsiReq = milan::tb::mbx_gsi_dp_req_t;
+using GsiAns = milan::tb::mbx_gsi_dp_ans_t;
+using Evt = milan::tb::mbx_evt_dp_t;
+
 //! The plane-on leg (the gPTP plane elaborated, a peer on the link) runs the [GM] section
 //! alone; the other legs run every other section.
 constexpr bool kGptpPlane = QSEAM_GPTP_PLANE != 0;
@@ -78,10 +94,6 @@ constexpr std::uint16_t kAvbInterface = 0x0009;
 constexpr std::uint16_t kStreamPortIn = 0x000E;
 constexpr std::uint16_t kStreamPortOut = 0x000F;
 constexpr std::uint16_t kClockDomain = 0x0024;
-
-//! i_ctl_restore = {RB, CLOSED, BLANK, FAIL, DONE, BUSY}: the firmware's restore is done,
-//! so the boot map writer sweeps once and releases the edit window.
-constexpr std::uint8_t kRestoreDone = 0x02;
 
 //! The longest any single wait below may last, in clocks: far above every measured one.
 constexpr int kBound = 2000;
@@ -137,7 +149,8 @@ class Tb {
         d_->s_axi_bready = 1;
         d_->s_axi_rready = 1;
         d_->i_ctl_rx_ready = 1;
-        d_->i_ctl_restore = kRestoreDone;
+        // the firmware's restore is done: the boot map writer sweeps once and releases the edit window
+        put(d_->i_ctl_face, Face::restore_done, 1);
         run(20);
         d_->axis_resetn = 1;
         d_->gtx_resetn = 1;
@@ -204,18 +217,19 @@ class Tb {
         }
     }
     void fold_outputs() {
-        fold(d_->o_ctl_ctr_data);
-        fold(d_->o_ctl_amap_data);
-        fold(d_->o_ctl_edit_data);
-        fold(d_->o_ctl_gsi_data);
-        fold((std::uint64_t{d_->o_ctl_ctr_wait} << 0) | (std::uint64_t{d_->o_ctl_amap_wait} << 1) |
-             (std::uint64_t{d_->o_ctl_edit_wait} << 2) | (std::uint64_t{d_->o_ctl_gsi_wait} << 3) |
-             (std::uint64_t{d_->o_ctl_ctr_chg_valid} << 4) | (std::uint64_t{d_->o_ctl_avb_chg_p} << 5) |
-             (std::uint64_t{d_->o_ctl_asp_chg_p} << 6) | (std::uint64_t{d_->o_ctl_amap_wr_p} << 7) |
-             (std::uint64_t{d_->o_ctl_ctr_chg_type} << 16) | (std::uint64_t{d_->o_ctl_ctr_chg_index} << 32));
+        fold(get(d_->o_ctl_ctr_ans, CtrAns::data));
+        fold(get(d_->o_ctl_amap_ans, AmapAns::data));
+        fold(get(d_->o_ctl_edit_ans, EditAns::data));
+        fold(get(d_->o_ctl_gsi_ans, GsiAns::data));
+        const auto& evt = d_->o_ctl_evt;
+        fold((get(d_->o_ctl_ctr_ans, CtrAns::waiting) << 0) | (get(d_->o_ctl_amap_ans, AmapAns::waiting) << 1) |
+             (get(d_->o_ctl_edit_ans, EditAns::waiting) << 2) | (get(d_->o_ctl_gsi_ans, GsiAns::waiting) << 3) |
+             (get(evt, Evt::ctr_chg_valid) << 4) | (get(evt, Evt::avb_chg_p) << 5) |
+             (get(evt, Evt::asp_chg_p) << 6) | (get(evt, Evt::amap_wr_p) << 7) |
+             (get(evt, Evt::ctr_chg_type) << 16) | (get(evt, Evt::ctr_chg_index) << 32));
         // The served grandmaster is graded on the plane-on leg only; the other legs' digests
         // stay what they were, so a move can still compare them with its parent's.
-        if (kGptpPlane) fold(d_->o_ctl_gm_id);
+        if (kGptpPlane) fold(get(d_->o_ctl_evt, Evt::gm_id));
     }
 
     Dut* d_;
@@ -238,13 +252,13 @@ struct CtrFace {
     };
     static constexpr const char* kTag = "[CTR]";
     static void drive(Dut* d, const Sel& s) {
-        d->i_ctl_ctr_type = s.type;
-        d->i_ctl_ctr_index = s.index;
-        d->i_ctl_ctr_word = s.word;
+        put(d->i_ctl_ctr_req, CtrReq::q_desc_type, s.type);
+        put(d->i_ctl_ctr_req, CtrReq::q_desc_index, s.index);
+        put(d->i_ctl_ctr_req, CtrReq::q_word, s.word);
     }
-    static void req(Dut* d, bool on) { d->i_ctl_ctr_req = on; }
-    static bool wait(const Dut* d) { return d->o_ctl_ctr_wait; }
-    static std::uint64_t data(const Dut* d) { return d->o_ctl_ctr_data; }
+    static void req(Dut* d, bool on) { put(d->i_ctl_ctr_req, CtrReq::req, on); }
+    static bool wait(const Dut* d) { return get(d->o_ctl_ctr_ans, CtrAns::waiting); }
+    static std::uint64_t data(const Dut* d) { return get(d->o_ctl_ctr_ans, CtrAns::data); }
     //! the selector registers, then two serve stages: asked fresh, wait falls on the third clock
     static int latency(const Sel&) { return 2; }
     //! Every move between these changes the descriptor type, so the word walk below has the
@@ -271,15 +285,15 @@ struct AmapFace {
     };
     static constexpr const char* kTag = "[AMAP]";
     static void drive(Dut* d, const Sel& s) {
-        d->i_ctl_amap_type = s.type;
-        d->i_ctl_amap_index = s.index;
-        d->i_ctl_amap_map_index = s.map;
-        d->i_ctl_amap_sel = s.sel;
-        d->i_ctl_amap_rec = s.rec;
+        put(d->i_ctl_amap_req, AmapReq::q_desc_type, s.type);
+        put(d->i_ctl_amap_req, AmapReq::q_desc_index, s.index);
+        put(d->i_ctl_amap_req, AmapReq::q_map_index, s.map);
+        put(d->i_ctl_amap_req, AmapReq::q_sel, s.sel);
+        put(d->i_ctl_amap_req, AmapReq::q_rec, s.rec);
     }
-    static void req(Dut* d, bool on) { d->i_ctl_amap_req = on; }
-    static bool wait(const Dut* d) { return d->o_ctl_amap_wait; }
-    static std::uint64_t data(const Dut* d) { return d->o_ctl_amap_data; }
+    static void req(Dut* d, bool on) { put(d->i_ctl_amap_req, AmapReq::req, on); }
+    static bool wait(const Dut* d) { return get(d->o_ctl_amap_ans, AmapAns::waiting); }
+    static std::uint64_t data(const Dut* d) { return get(d->o_ctl_amap_ans, AmapAns::data); }
     //! one slot of the page per clock through a two-stage pipeline, then the data register:
     //! an output port walks its N_STREAMS * 8 stream channels, anything else one input page
     static int latency(const Sel& s) {
@@ -308,16 +322,16 @@ struct GsiFace {
     };
     static constexpr const char* kTag = "[GSI]";
     static void drive(Dut* d, const Sel& s) {
-        d->i_ctl_gsi_kind = s.kind;
-        d->i_ctl_gsi_type = s.type;
-        d->i_ctl_gsi_index = s.index;
-        d->i_ctl_gsi_sel = s.sel;
-        d->i_ctl_gsi_ord = s.ord;
-        d->i_ctl_gsi_prop = s.prop;
+        put(d->i_ctl_gsi_req, GsiReq::q_kind, s.kind);
+        put(d->i_ctl_gsi_req, GsiReq::q_desc_type, s.type);
+        put(d->i_ctl_gsi_req, GsiReq::q_desc_index, s.index);
+        put(d->i_ctl_gsi_req, GsiReq::q_sel, s.sel);
+        put(d->i_ctl_gsi_req, GsiReq::q_ord, s.ord);
+        put(d->i_ctl_gsi_req, GsiReq::q_prop, s.prop);
     }
-    static void req(Dut* d, bool on) { d->i_ctl_gsi_req = on; }
-    static bool wait(const Dut* d) { return d->o_ctl_gsi_wait; }
-    static std::uint64_t data(const Dut* d) { return d->o_ctl_gsi_data; }
+    static void req(Dut* d, bool on) { put(d->i_ctl_gsi_req, GsiReq::req, on); }
+    static bool wait(const Dut* d) { return get(d->o_ctl_gsi_ans, GsiAns::waiting); }
+    static std::uint64_t data(const Dut* d) { return get(d->o_ctl_gsi_ans, GsiAns::data); }
     static int latency(const Sel&) { return 2; }
     //! The judge's proposals are the stream's own current format (selector 1), read first,
     //! and that format with bit 52 set, which no row supports. The proposal is not one of
@@ -478,8 +492,9 @@ EventCount move_link(Tb& tb, bool up) {
     d->i_link_up = up;
     for (int c = 0; c < 64; ++c) {
         tb.settle();
-        if (d->o_ctl_ctr_chg_valid) {
-            const bool avb = d->o_ctl_ctr_chg_type == kAvbInterface && d->o_ctl_ctr_chg_index == 0;
+        if (get(d->o_ctl_evt, Evt::ctr_chg_valid)) {
+            const bool avb = get(d->o_ctl_evt, Evt::ctr_chg_type) == kAvbInterface &&
+                             get(d->o_ctl_evt, Evt::ctr_chg_index) == 0;
             (avb ? n.avb : n.other)++;
             if (avb && n.first < 0) n.first = c;
         }
@@ -591,25 +606,26 @@ class EditDesk {
 
     EditBeat beat(const Edit& e, unsigned phase, unsigned rec, std::uint64_t word, int hold = 1) {
         Dut* d = tb_.dut();
-        d->i_ctl_edit_type = e.type;
-        d->i_ctl_edit_index = 0;
-        d->i_ctl_edit_remove = e.remove;
-        d->i_ctl_edit_count = e.count;
-        d->i_ctl_edit_phase = phase;
-        d->i_ctl_edit_rec = rec;
-        d->i_ctl_edit_record = word;
+        auto& req = d->i_ctl_edit_req;
+        put(req, EditReq::q_desc_type, e.type);
+        put(req, EditReq::q_desc_index, 0);
+        put(req, EditReq::q_remove, e.remove);
+        put(req, EditReq::q_count, e.count);
+        put(req, EditReq::q_phase, phase);
+        put(req, EditReq::q_rec, rec);
+        put(req, EditReq::q_record, word);
         tb_.edge();
-        d->i_ctl_edit_req = 1;
+        put(req, EditReq::req, 1);
         tb_.settle();
-        EditBeat b{static_cast<unsigned>(d->o_ctl_edit_data & 1u), 0, -1};
+        EditBeat b{static_cast<unsigned>(get(d->o_ctl_edit_ans, EditAns::data) & 1u), 0, -1};
         for (int c = 0; c < hold; ++c) {
             tb_.settle();
-            waited_ += d->o_ctl_edit_wait;
-            if (d->o_ctl_amap_wr_p && b.first_write < 0) b.first_write = c;
-            b.writes += d->o_ctl_amap_wr_p;
+            waited_ += get(d->o_ctl_edit_ans, EditAns::waiting);
+            if (get(d->o_ctl_evt, Evt::amap_wr_p) && b.first_write < 0) b.first_write = c;
+            b.writes += get(d->o_ctl_evt, Evt::amap_wr_p);
             tb_.edge();
         }
-        d->i_ctl_edit_req = 0;
+        put(req, EditReq::req, 0);
         tb_.edge();
         return b;
     }
@@ -625,7 +641,7 @@ class EditDesk {
 
 void wait_edit_ready(Tb& tb) {
     int n = 0;
-    for (tb.settle(); tb.dut()->o_ctl_edit_wait && n < kBound; ++n) tb.edge();
+    for (tb.settle(); get(tb.dut()->o_ctl_edit_ans, EditAns::waiting) && n < kBound; ++n) tb.edge();
     tb.check("[EDIT] the boot map writer releases the edit window", n < kBound);
 }
 
@@ -797,7 +813,7 @@ static_assert(kAfterPulse * 8 < static_cast<long>(Peer::kSyncReceiptTimeoutCyc),
 bool as_capable_in(std::uint64_t flags_beat) { return ((flags_beat >> 16) & 1u) != 0; }
 
 //! Every clock of the plane-on leg, from the first clock of reset: where the served
-//! grandmaster moved (o_ctl_gm_id, the split output beside the windows), and where each
+//! grandmaster moved (o_ctl_evt.gm_id, the split output beside the windows), and where each
 //! change output fired. A hook, so the boot stretch inside reset() is seen as well.
 class Timeline : public qseam::ClockHook<Dut> {
  public:
@@ -817,14 +833,16 @@ class Timeline : public qseam::ClockHook<Dut> {
 
     void drive(Dut*, std::uint64_t) override {}
     void sample(const Dut* d, std::uint64_t cyc) override {
-        if (d->o_ctl_gm_id != gm_) {
-            all_.moves.push_back({cyc, gm_, d->o_ctl_gm_id});
-            gm_ = d->o_ctl_gm_id;
+        const auto& evt = d->o_ctl_evt;
+        const std::uint64_t gm = get(evt, Evt::gm_id);
+        if (gm != gm_) {
+            all_.moves.push_back({cyc, gm_, gm});
+            gm_ = gm;
         }
-        if (d->o_ctl_avb_chg_p) all_.avb.push_back(cyc);
-        if (d->o_ctl_asp_chg_p) all_.asp.push_back(cyc);
-        if (d->o_ctl_ctr_chg_valid && d->o_ctl_ctr_chg_type == kAvbInterface)
-            (d->o_ctl_ctr_chg_index == 0 ? all_.evt : all_.stray).push_back(cyc);
+        if (get(evt, Evt::avb_chg_p)) all_.avb.push_back(cyc);
+        if (get(evt, Evt::asp_chg_p)) all_.asp.push_back(cyc);
+        if (get(evt, Evt::ctr_chg_valid) && get(evt, Evt::ctr_chg_type) == kAvbInterface)
+            (get(evt, Evt::ctr_chg_index) == 0 ? all_.evt : all_.stray).push_back(cyc);
     }
 
     //! The clocks from `from` up to, not including, `to`.

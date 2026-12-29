@@ -565,6 +565,7 @@ def forget() -> None:
 def split_survey(snet: Netlist, face: census_split.AfFace | None, shape: Shape,
                  split: SplitPlan) -> census_split.SplitSurvey:
     """The split census of one shape: its split netlist against the face of its all-fabric one."""
+    snet = census_split.by_field(snet)
     snet = split.plant(snet) if split.plant else snet
     return census_split.survey_split(flow(snet), sys.modules[__name__], face, shape.name, split.ports)
 

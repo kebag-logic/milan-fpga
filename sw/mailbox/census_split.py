@@ -17,8 +17,9 @@ drove or read. The split netlist must hold those nets, now reached from the
 ports this table names.
 
 THE POPULATION is every port of the split datapath whose name begins
-``i_ctl_`` or ``o_ctl_``. ``SPLIT_PORTS`` names each under one class, the
-class of the wrapper ports it stands in for:
+``i_ctl_`` or ``o_ctl_``. A struct port counts as its fields, each a port
+named PORT.FIELD (``by_field``). ``SPLIT_PORTS`` names each under one class,
+the class of the wrapper ports it stands in for:
 
   C  a publication field: its carrier a REGISTER.FIELD of the block
   F  a face setting or status (contract 2.3)
@@ -41,8 +42,9 @@ THE RULES are census_rules.py's ``split-*`` entries, each enforced only where
   split-stale        no row names a port the datapath does not declare
   split-contract     a row's carrier is defined; so is each ruled non-port
                      field of ``NOT_PORTS``
-  split-width        a port is as wide as its carrier, CTRL_ENTRIES_P
-                     entries of it where the carrier is per source or sink
+  split-width        a port is as wide as its carrier, one entry of it for
+                     each of the contract's sources or sinks where it is per
+                     source or sink
   split-every-field  every publication field and every face field and event
                      of contract 2.3 is a row's carrier or ruled non-port
   split-face         each row stands for wrapper ports of its own class and
@@ -76,16 +78,20 @@ from __future__ import annotations
 import functools
 import re
 from collections import defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import census_ports
 from census_rules import live
 
-#: The parameter that selects the split, and the one that sizes its per-entry ports.
+#: The parameter that selects the split.
 SPLIT_PARAM = "CTRL_SPLIT_P"
 CTL = re.compile(r"^[io]_ctl_")
+DATAPATH = Path(__file__).resolve().parents[2] / "hdl/milan/milan_datapath.sv"
+#: A struct port of the datapath: its type and its name.
+STRUCT_PORT = re.compile(r"^\s*(?:input|output)\s+wire\s+(mbx_\w+_t)\s+([io]_ctl_\w+)", re.M)
 CTRL_SPLIT = "KL_ctrl_split"
 #: The modules the split must not build.
 GONE = (census_ports.WRAPPER, "KL_maap", census_ports.SHIM)
@@ -109,91 +115,96 @@ def _cs(port: str) -> tuple[str, str]:
     return (CTRL_SPLIT, port)
 
 
-#: class -> ctl port -> its row. A packed row's stands are in its carrier's
-#: order, least significant first.
+#: class -> ctl port -> its row.
 SPLIT_PORTS: dict[str, dict[str, Face]] = {
     "C": {
-        "i_ctl_pub_da_gate": Face(("DA_GATE.OPEN",), "source", ("acmp_declaring_o",)),
-        "i_ctl_pub_licence": Face(("LICENCE.ACTIVE",), "source", ("srp_active_o", "srp_sr_admitted_o")),
-        "i_ctl_pub_talker_decl": Face(("TALKER_DECL.DECLARED",), "source", ("srp_tk_decl_state_o",)),
-        "i_ctl_pub_src_sid": Face(("SRC_SID_LO.SID", "SRC_SID_HI.SID"), "source", ("src_stream_id_o",)),
-        "i_ctl_pub_idle_slope_bps": Face(("IDLE_SLOPE.BPS",), "", ("srp_sum_slope_bps_o",)),
-        "i_ctl_pub_dom_vid": Face(("SR_DOMAIN.VID",), "", ("srp_class_a_vid_o",)),
-        "i_ctl_pub_dom_prio": Face(("SR_DOMAIN.PRIORITY",), "", ("srp_class_a_prio_o",)),
-        "i_ctl_pub_dom_adopted": Face(("SR_DOMAIN.ADOPTED",), "", ("srp_domain_adopted_o",)),
-        "i_ctl_pub_bound": Face(("BINDING.BOUND",), "sink", ("acmp_bound_o",)),
-        "i_ctl_pub_sid_valid": Face(("BINDING.SID_VALID",), "sink", ("acmp_bound_sid_o",),
+        "i_ctl_pub.da_gate": Face(("DA_GATE.OPEN",), "source", ("acmp_declaring_o",)),
+        "i_ctl_pub.licence": Face(("LICENCE.ACTIVE",), "source", ("srp_active_o", "srp_sr_admitted_o")),
+        "i_ctl_pub.talker_decl": Face(("TALKER_DECL.DECLARED",), "source", ("srp_tk_decl_state_o",)),
+        "i_ctl_pub.src_sid": Face(("SRC_SID_LO.SID", "SRC_SID_HI.SID"), "source", ("src_stream_id_o",)),
+        "i_ctl_pub.idle_slope_bps": Face(("IDLE_SLOPE.BPS",), "", ("srp_sum_slope_bps_o",)),
+        "i_ctl_pub.dom_vid": Face(("SR_DOMAIN.VID",), "", ("srp_class_a_vid_o",)),
+        "i_ctl_pub.dom_prio": Face(("SR_DOMAIN.PRIORITY",), "", ("srp_class_a_prio_o",)),
+        "i_ctl_pub.dom_adopted": Face(("SR_DOMAIN.ADOPTED",), "", ("srp_domain_adopted_o",)),
+        "i_ctl_pub.bound": Face(("BINDING.BOUND",), "sink", ("acmp_bound_o",)),
+        "i_ctl_pub.sid_valid": Face(("BINDING.SID_VALID",), "sink", ("acmp_bound_sid_o",),
                                     "the stream_id is taken only while SID_VALID is set"),
-        "i_ctl_pub_started": Face(("BINDING.STARTED",), "sink", ("aecp_strm_started_o",)),
-        "i_ctl_pub_sid": Face(("SID_LO.SID", "SID_HI.SID"), "sink", ("acmp_bound_sid_o",)),
+        "i_ctl_pub.started": Face(("BINDING.STARTED",), "sink", ("aecp_strm_started_o",)),
+        "i_ctl_pub.sid": Face(("SID_LO.SID", "SID_HI.SID"), "sink", ("acmp_bound_sid_o",)),
     },
     "F": {
-        "i_ctl_cur_config": Face(("F_ENTITY.CUR_CONFIG",), "", ("aecp_cur_config_o",)),
-        "i_ctl_identify": Face(("F_ENTITY.IDENTIFY",), "", ("aecp_identify_o",)),
-        "i_ctl_clk_src_index": Face(("F_CLOCK.SOURCE_INDEX",), "", ("aecp_clk_src_index_o",)),
-        "i_ctl_lock_held": Face(("F_AECP.LOCK_HELD",), "", ("aecp_lock_held_o",)),
-        "i_ctl_dyn_dirty": Face(("F_AECP.DYN_DIRTY",), "", ("aecp_dyn_dirty_o",)),
-        "i_ctl_pt_offset_ns": Face(("F_PT_OFFSET.NS",), "source", ("aecp_pt_offset_o",)),
-        "i_ctl_pt_offset_v": Face(("F_SRC_VALID.PT_OFFSET",), "source", ("aecp_pt_offset_v_o",)),
-        "i_ctl_fmt_out": Face(("F_FMT_OUT_LO.FMT", "F_FMT_OUT_HI.FMT"), "source", ("aecp_fmt_out_o",)),
-        "i_ctl_fmt_out_v": Face(("F_SRC_VALID.FMT_OUT",), "source", ("aecp_fmt_out_v_o",)),
-        "i_ctl_fmt_in": Face(("F_FMT_IN_LO.FMT", "F_FMT_IN_HI.FMT"), "sink", ("aecp_fmt_in_o",)),
-        "i_ctl_fmt_in_v": Face(("F_SNK_VALID.FMT_IN",), "sink", ("aecp_fmt_in_v_o",)),
-        "i_ctl_restore": Face(("F_RESTORE.BUSY", "F_RESTORE.DONE", "F_RESTORE.FAIL", "F_RESTORE.BLANK",
-                               "F_RESTORE.CLOSED", "F_RESTORE.RB"), "",
-                              ("restore_busy_o", "restore_done_o", "restore_fail_o", "restore_blank_o",
-                               "restore_closed_o", "restore_rb_o")),
-        "i_ctl_rs_cause": Face(("F_RESTORE.RS_CAUSE",), "", ("rs_cause_o",)),
-        "i_ctl_restore_cause": Face(("F_RESTORE.CAUSE",), "", ("restore_cause_o",)),
-        "i_ctl_nvm": Face(("F_NVM.BACKED", "F_NVM.ALARM", "F_NVM.DIRTY", "F_NVM.STALE", "F_NVM.PEND",
-                           "F_NVM.IMG_VALID", "F_NVM.OWED"), "",
-                          ("nvm_backed_o", "nvm_alarm_o", "nvm_dirty_o", "nvm_stale_o", "nvm_pend_o",
-                           "nvm_img_valid_o", "nvm_owed_o")),
-        "i_ctl_nvm_verdict": Face(("F_NVM.VERDICT",), "", ("nvm_verdict_o",)),
+        "i_ctl_face.cur_config": Face(("F_ENTITY.CUR_CONFIG",), "", ("aecp_cur_config_o",)),
+        "i_ctl_face.identify": Face(("F_ENTITY.IDENTIFY",), "", ("aecp_identify_o",)),
+        "i_ctl_face.clk_src_index": Face(("F_CLOCK.SOURCE_INDEX",), "", ("aecp_clk_src_index_o",)),
+        "i_ctl_face.lock_held": Face(("F_AECP.LOCK_HELD",), "", ("aecp_lock_held_o",)),
+        "i_ctl_face.dyn_dirty": Face(("F_AECP.DYN_DIRTY",), "", ("aecp_dyn_dirty_o",)),
+        "i_ctl_face.pt_offset_ns": Face(("F_PT_OFFSET.NS",), "source", ("aecp_pt_offset_o",)),
+        "i_ctl_face.pt_offset_v": Face(("F_SRC_VALID.PT_OFFSET",), "source", ("aecp_pt_offset_v_o",)),
+        "i_ctl_face.fmt_out": Face(("F_FMT_OUT_LO.FMT", "F_FMT_OUT_HI.FMT"), "source", ("aecp_fmt_out_o",)),
+        "i_ctl_face.fmt_out_v": Face(("F_SRC_VALID.FMT_OUT",), "source", ("aecp_fmt_out_v_o",)),
+        "i_ctl_face.fmt_in": Face(("F_FMT_IN_LO.FMT", "F_FMT_IN_HI.FMT"), "sink", ("aecp_fmt_in_o",)),
+        "i_ctl_face.fmt_in_v": Face(("F_SNK_VALID.FMT_IN",), "sink", ("aecp_fmt_in_v_o",)),
+        "i_ctl_face.restore.busy": Face(("F_RESTORE.BUSY",), "", ("restore_busy_o",)),
+        "i_ctl_face.restore.done": Face(("F_RESTORE.DONE",), "", ("restore_done_o",)),
+        "i_ctl_face.restore.fail": Face(("F_RESTORE.FAIL",), "", ("restore_fail_o",)),
+        "i_ctl_face.restore.blank": Face(("F_RESTORE.BLANK",), "", ("restore_blank_o",)),
+        "i_ctl_face.restore.closed": Face(("F_RESTORE.CLOSED",), "", ("restore_closed_o",)),
+        "i_ctl_face.restore.rb": Face(("F_RESTORE.RB",), "", ("restore_rb_o",)),
+        "i_ctl_face.rs_cause": Face(("F_RESTORE.RS_CAUSE",), "", ("rs_cause_o",)),
+        "i_ctl_face.restore_cause": Face(("F_RESTORE.CAUSE",), "", ("restore_cause_o",)),
+        "i_ctl_face.nvm.backed": Face(("F_NVM.BACKED",), "", ("nvm_backed_o",)),
+        "i_ctl_face.nvm.alarm": Face(("F_NVM.ALARM",), "", ("nvm_alarm_o",)),
+        "i_ctl_face.nvm.dirty": Face(("F_NVM.DIRTY",), "", ("nvm_dirty_o",)),
+        "i_ctl_face.nvm.stale": Face(("F_NVM.STALE",), "", ("nvm_stale_o",)),
+        "i_ctl_face.nvm.pend": Face(("F_NVM.PEND",), "", ("nvm_pend_o",)),
+        "i_ctl_face.nvm.img_valid": Face(("F_NVM.IMG_VALID",), "", ("nvm_img_valid_o",)),
+        "i_ctl_face.nvm.owed": Face(("F_NVM.OWED",), "", ("nvm_owed_o",)),
+        "i_ctl_face.nvm_verdict": Face(("F_NVM.VERDICT",), "", ("nvm_verdict_o",)),
     },
     "R": {
-        "i_ctl_ctr_req": Face(("CTR_CMD.GO",), "", ("ctr_req_o",)),
-        "i_ctl_ctr_type": Face(("CTR_REQ.TYPE",), "", ("ctr_desc_type_o",)),
-        "i_ctl_ctr_index": Face(("CTR_REQ.INDEX",), "", ("ctr_desc_index_o",)),
-        "i_ctl_ctr_word": Face(("CTR_WORD.WORD",), "", ("ctr_word_o",)),
-        "o_ctl_ctr_data": Face(("CTR_DATA.DATA",), "", ("ctr_data_i",)),
-        "o_ctl_ctr_wait": Face(("CTR_STATUS.DONE",), "", ("ctr_wait_i",)),
-        "i_ctl_amap_req": Face(("AMAP_CMD.GO",), "", ("amap_req_o",)),
-        "i_ctl_amap_type": Face(("AMAP_REQ.TYPE",), "", ("amap_desc_type_o",)),
-        "i_ctl_amap_index": Face(("AMAP_REQ.INDEX",), "", ("amap_desc_index_o",)),
-        "i_ctl_amap_map_index": Face(("AMAP_PAGE.MAP_INDEX",), "", ("amap_map_index_o",)),
-        "i_ctl_amap_sel": Face(("AMAP_PAGE.SEL",), "", ("amap_sel_o",)),
-        "i_ctl_amap_rec": Face(("AMAP_PAGE.REC",), "", ("amap_rec_o",)),
-        "o_ctl_amap_data": Face(("AMAP_DATA_LO.DATA", "AMAP_DATA_HI.DATA"), "", ("amap_data_i",)),
-        "o_ctl_amap_wait": Face(("AMAP_STATUS.DONE",), "", ("amap_wait_i",)),
-        "i_ctl_edit_req": Face(("EDIT_CMD.GO",), "", ("amap_edit_req_o",)),
-        "i_ctl_edit_phase": Face(("EDIT_BEAT.PHASE",), "", ("amap_edit_phase_o",)),
-        "i_ctl_edit_remove": Face(("EDIT_BEAT.REMOVE",), "", ("amap_edit_remove_o",)),
-        "i_ctl_edit_type": Face(("EDIT_REQ.TYPE",), "", ("amap_edit_desc_type_o",)),
-        "i_ctl_edit_index": Face(("EDIT_REQ.INDEX",), "", ("amap_edit_desc_index_o",)),
-        "i_ctl_edit_count": Face(("EDIT_BEAT.COUNT",), "", ("amap_edit_count_o",)),
-        "i_ctl_edit_rec": Face(("EDIT_BEAT.REC",), "", ("amap_edit_rec_o",)),
-        "i_ctl_edit_record": Face(("EDIT_RECORD_LO.RECORD", "EDIT_RECORD_HI.RECORD"), "", ("amap_edit_record_o",)),
-        "i_ctl_edit_value": Face(("EDIT_VALUE_LO.VALUE", "EDIT_VALUE_HI.VALUE"), "", ("amap_edit_value_o",)),
-        "o_ctl_edit_data": Face(("EDIT_DATA_LO.DATA", "EDIT_DATA_HI.DATA"), "", ("amap_edit_data_i",)),
-        "o_ctl_edit_wait": Face(("EDIT_STATUS.DONE",), "", ("amap_edit_wait_i",)),
-        "i_ctl_gsi_req": Face(("GSI_CMD.GO",), "", ("gsi_req_o",)),
-        "i_ctl_gsi_kind": Face(("GSI_SEL.KIND",), "", ("gsi_kind_o",)),
-        "i_ctl_gsi_type": Face(("GSI_REQ.TYPE",), "", ("gsi_desc_type_o",)),
-        "i_ctl_gsi_index": Face(("GSI_REQ.INDEX",), "", ("gsi_desc_index_o",)),
-        "i_ctl_gsi_sel": Face(("GSI_SEL.SEL",), "", ("gsi_sel_o",)),
-        "i_ctl_gsi_ord": Face(("GSI_SEL.ORD",), "", ("gsi_ord_o",)),
-        "i_ctl_gsi_prop": Face(("GSI_PROP_LO.FMT", "GSI_PROP_HI.FMT"), "", ("gsi_prop_fmt_o",)),
-        "o_ctl_gsi_data": Face(("GSI_DATA_LO.DATA", "GSI_DATA_HI.DATA"), "", ("gsi_data_i",)),
-        "o_ctl_gsi_wait": Face(("GSI_STATUS.DONE",), "", ("gsi_wait_i",)),
+        "i_ctl_ctr_req.req": Face(("CTR_CMD.GO",), "", ("ctr_req_o",)),
+        "i_ctl_ctr_req.q.desc_type": Face(("CTR_REQ.TYPE",), "", ("ctr_desc_type_o",)),
+        "i_ctl_ctr_req.q.desc_index": Face(("CTR_REQ.INDEX",), "", ("ctr_desc_index_o",)),
+        "i_ctl_ctr_req.q.word": Face(("CTR_WORD.WORD",), "", ("ctr_word_o",)),
+        "o_ctl_ctr_ans.data": Face(("CTR_DATA.DATA",), "", ("ctr_data_i",)),
+        "o_ctl_ctr_ans.waiting": Face(("CTR_STATUS.DONE",), "", ("ctr_wait_i",)),
+        "i_ctl_amap_req.req": Face(("AMAP_CMD.GO",), "", ("amap_req_o",)),
+        "i_ctl_amap_req.q.desc_type": Face(("AMAP_REQ.TYPE",), "", ("amap_desc_type_o",)),
+        "i_ctl_amap_req.q.desc_index": Face(("AMAP_REQ.INDEX",), "", ("amap_desc_index_o",)),
+        "i_ctl_amap_req.q.map_index": Face(("AMAP_PAGE.MAP_INDEX",), "", ("amap_map_index_o",)),
+        "i_ctl_amap_req.q.sel": Face(("AMAP_PAGE.SEL",), "", ("amap_sel_o",)),
+        "i_ctl_amap_req.q.rec": Face(("AMAP_PAGE.REC",), "", ("amap_rec_o",)),
+        "o_ctl_amap_ans.data": Face(("AMAP_DATA_LO.DATA", "AMAP_DATA_HI.DATA"), "", ("amap_data_i",)),
+        "o_ctl_amap_ans.waiting": Face(("AMAP_STATUS.DONE",), "", ("amap_wait_i",)),
+        "i_ctl_edit_req.req": Face(("EDIT_CMD.GO",), "", ("amap_edit_req_o",)),
+        "i_ctl_edit_req.q.phase": Face(("EDIT_BEAT.PHASE",), "", ("amap_edit_phase_o",)),
+        "i_ctl_edit_req.q.remove": Face(("EDIT_BEAT.REMOVE",), "", ("amap_edit_remove_o",)),
+        "i_ctl_edit_req.q.desc_type": Face(("EDIT_REQ.TYPE",), "", ("amap_edit_desc_type_o",)),
+        "i_ctl_edit_req.q.desc_index": Face(("EDIT_REQ.INDEX",), "", ("amap_edit_desc_index_o",)),
+        "i_ctl_edit_req.q.count": Face(("EDIT_BEAT.COUNT",), "", ("amap_edit_count_o",)),
+        "i_ctl_edit_req.q.rec": Face(("EDIT_BEAT.REC",), "", ("amap_edit_rec_o",)),
+        "i_ctl_edit_req.q.record": Face(("EDIT_RECORD_LO.RECORD", "EDIT_RECORD_HI.RECORD"), "",
+                                        ("amap_edit_record_o",)),
+        "i_ctl_edit_req.q.value": Face(("EDIT_VALUE_LO.VALUE", "EDIT_VALUE_HI.VALUE"), "", ("amap_edit_value_o",)),
+        "o_ctl_edit_ans.data": Face(("EDIT_DATA_LO.DATA", "EDIT_DATA_HI.DATA"), "", ("amap_edit_data_i",)),
+        "o_ctl_edit_ans.waiting": Face(("EDIT_STATUS.DONE",), "", ("amap_edit_wait_i",)),
+        "i_ctl_gsi_req.req": Face(("GSI_CMD.GO",), "", ("gsi_req_o",)),
+        "i_ctl_gsi_req.q.kind": Face(("GSI_SEL.KIND",), "", ("gsi_kind_o",)),
+        "i_ctl_gsi_req.q.desc_type": Face(("GSI_REQ.TYPE",), "", ("gsi_desc_type_o",)),
+        "i_ctl_gsi_req.q.desc_index": Face(("GSI_REQ.INDEX",), "", ("gsi_desc_index_o",)),
+        "i_ctl_gsi_req.q.sel": Face(("GSI_SEL.SEL",), "", ("gsi_sel_o",)),
+        "i_ctl_gsi_req.q.ord": Face(("GSI_SEL.ORD",), "", ("gsi_ord_o",)),
+        "i_ctl_gsi_req.q.prop": Face(("GSI_PROP_LO.FMT", "GSI_PROP_HI.FMT"), "", ("gsi_prop_fmt_o",)),
+        "o_ctl_gsi_ans.data": Face(("GSI_DATA_LO.DATA", "GSI_DATA_HI.DATA"), "", ("gsi_data_i",)),
+        "o_ctl_gsi_ans.waiting": Face(("GSI_STATUS.DONE",), "", ("gsi_wait_i",)),
     },
     "E": {
-        "o_ctl_ctr_chg_valid": Face(("COUNTERS_CHANGED",), "", ("ctr_change_i",)),
-        "o_ctl_ctr_chg_type": Face(("COUNTERS_CHANGED.W1.TYPE",), "", ("ctr_change_desc_type_i",)),
-        "o_ctl_ctr_chg_index": Face(("COUNTERS_CHANGED.W1.INDEX",), "", ("ctr_change_desc_index_i",)),
-        "o_ctl_avb_chg_p": Face(("AVB_INFO_CHANGED",), "", ("gsi_avb_chg_i",)),
-        "o_ctl_asp_chg_p": Face(("AS_PATH_CHANGED",), "", ("gsi_asp_chg_i",)),
-        "o_ctl_amap_wr_p": Face(("AMAP_LIVE_WRITE",), "", ("amap_live_wr_i",)),
+        "o_ctl_evt.ctr_chg_valid": Face(("COUNTERS_CHANGED",), "", ("ctr_change_i",)),
+        "o_ctl_evt.ctr_chg_type": Face(("COUNTERS_CHANGED.W1.TYPE",), "", ("ctr_change_desc_type_i",)),
+        "o_ctl_evt.ctr_chg_index": Face(("COUNTERS_CHANGED.W1.INDEX",), "", ("ctr_change_desc_index_i",)),
+        "o_ctl_evt.avb_chg_p": Face(("AVB_INFO_CHANGED",), "", ("gsi_avb_chg_i",)),
+        "o_ctl_evt.asp_chg_p": Face(("AS_PATH_CHANGED",), "", ("gsi_asp_chg_i",)),
+        "o_ctl_evt.amap_wr_p": Face(("AMAP_LIVE_WRITE",), "", ("amap_live_wr_i",)),
     },
     "M": {
         "o_ctl_rx_valid": Face(("rx_valid_i",), "", (_cs("rx_valid_o"),)),
@@ -204,10 +215,10 @@ SPLIT_PORTS: dict[str, dict[str, Face]] = {
         "i_ctl_tx_data": Face(("tx_data_o",), "", (_cs("tx_data_i"),)),
         "i_ctl_tx_last": Face(("tx_last_o",), "", (_cs("tx_last_i"),)),
         "o_ctl_tx_ready": Face(("tx_ready_i",), "", (_cs("tx_ready_o"),)),
-        "o_ctl_link_up": Face(("evt_i.link_up",), "", ("link_up_i",)),
-        "o_ctl_gm_change_p": Face(("evt_i.gm_change_p",), "", ("gm_change_i",)),
-        "o_ctl_gm_id": Face(("evt_i.gm_id",), "", ("gm_id_i",)),
-        "o_ctl_gptp_domain": Face(("evt_i.gptp_domain",), "", ("gptp_domain_i",)),
+        "o_ctl_evt.link_up": Face(("evt_i.link_up",), "", ("link_up_i",)),
+        "o_ctl_evt.gm_change_p": Face(("evt_i.gm_change_p",), "", ("gm_change_i",)),
+        "o_ctl_evt.gm_id": Face(("evt_i.gm_id",), "", ("gm_id_i",)),
+        "o_ctl_evt.gptp_domain": Face(("evt_i.gptp_domain",), "", ("gptp_domain_i",)),
     },
 }
 
@@ -224,8 +235,8 @@ NOT_PORTS = {
 #: The face events no datapath port carries: the mailbox makes them, or a datapath M row feeds them.
 NOT_PORT_EVENTS = {
     "TIMER": "KL_mbx's own timers", "TICK": "KL_mbx's own tick",
-    "LINK": "made by KL_mbx from evt_i.link_up (the M row o_ctl_link_up)",
-    "GM": "made by KL_mbx from evt_i.gm_* (the M rows o_ctl_gm_*)",
+    "LINK": "made by KL_mbx from evt_i.link_up (the M row o_ctl_evt.link_up)",
+    "GM": "made by KL_mbx from evt_i.gm_* (the M rows o_ctl_evt.gm_*)",
 }
 
 #: The wrapper ports of a carried class that no split port stands for, each ruled.
@@ -259,11 +270,39 @@ FRAME_PORTS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tla
 #: The split ports no datapath block reads, in either placement: each stands for a wrapper output whose net
 #: the all-fabric datapath reads nowhere either, which split-consumed proves in every shape.
 UNREAD_BOTH = {
-    "i_ctl_cur_config": "F_ENTITY.CUR_CONFIG: no datapath block reads the current configuration",
-    "i_ctl_identify": "F_ENTITY.IDENTIFY: no root consumer drives the identify indication",
-    "i_ctl_dyn_dirty": "F_AECP.DYN_DIRTY: no datapath block reads it",
-    "i_ctl_edit_value": "EDIT_VALUE_LO/HI.VALUE: the map edit's datapath logic reads the record, not the value",
+    "i_ctl_face.cur_config": "F_ENTITY.CUR_CONFIG: no datapath block reads the current configuration",
+    "i_ctl_face.identify": "F_ENTITY.IDENTIFY: no root consumer drives the identify indication",
+    "i_ctl_face.dyn_dirty": "F_AECP.DYN_DIRTY: no datapath block reads it",
+    "i_ctl_edit_req.q.value": "EDIT_VALUE_LO/HI.VALUE: the map edit's datapath logic reads the record, not the value",
 }
+
+
+@functools.lru_cache(maxsize=1)
+def _struct_ports() -> dict[str, list[tuple[str, int]]]:
+    """The datapath's struct ports, each with the fields of its type and their widths, highest bits first."""
+    import mailbox_model
+    import mailbox_types
+    fields = mailbox_types.single_fields(mailbox_model.load())
+    return {port: fields[kind] for kind, port in STRUCT_PORT.findall(DATAPATH.read_text(encoding="utf-8"))}
+
+
+def by_field(net: Any) -> Any:
+    """The split netlist with each struct port cut into its fields, each a port and a net named PORT.FIELD."""
+    from census_elab import CensusError
+    ports, names, bit_name = dict(net.ports), dict(net.names), dict(net.bit_name)
+    for port, fields in _struct_ports().items():
+        way, bits = ports.pop(port)
+        del names[port]
+        if len(bits) != sum(width for _, width in fields):
+            raise CensusError(f"the split port {port} is {len(bits)} bits, and its type holds "
+                              f"{sum(width for _, width in fields)}")
+        top = len(bits)
+        for field, width in fields:
+            part = bits[top - width:top]
+            top -= width
+            ports[f"{port}.{field}"], names[f"{port}.{field}"] = (way, part), part
+            bit_name.update({b: (f"{port}.{field}", i) for i, b in enumerate(part) if isinstance(b, int)})
+    return replace(net, ports=ports, names=names, bit_name=bit_name)
 
 
 def split_shape(shape: Any) -> Any:
@@ -719,11 +758,10 @@ def _names(bits: list) -> str:
 
 
 def _expected(row: Face, wport: str, face: AfFace, k: int, width: int) -> range | None:
-    """The port bits bit k of wport's net may come from: the same bit of the same entry, or of the same field
-    of a packed row; an entry's bits where the wrapper and the port hold an entry in different widths."""
+    """The port bits bit k of wport's net may come from: the same bit of the same entry, or an
+    entry's bits where the wrapper and the port hold an entry in different widths."""
     if not row.per:
-        at = _offset(row, wport, face) + k
-        return range(at, at + 1)
+        return range(k, k + 1)
     n = face.n_src if row.per == "source" else face.n_snk
     entries = _contract().entries
     w_net, w_port = len(face.bits.get(wport, ())) // max(n, 1), width // entries
@@ -733,19 +771,6 @@ def _expected(row: Face, wport: str, face: AfFace, k: int, width: int) -> range 
     if w_net == w_port:
         return range(first + k % w_net, first + k % w_net + 1)
     return range(first, first + w_port)
-
-
-def _offset(row: Face, wport: str, face: AfFace) -> int:
-    """Where wport's bits start in the row's port: in a packed row (one stand per carrier field) the widths of
-    the stands before it; else 0, every stand reading the port from its first bit."""
-    if len(row.stands) < 2 or len(row.stands) != len(row.carrier):
-        return 0
-    off = 0
-    for s in row.stands:
-        if s == wport:
-            return off
-        off += len(face.bits.get(s, ()))
-    return 0
 
 
 @dataclass(frozen=True)

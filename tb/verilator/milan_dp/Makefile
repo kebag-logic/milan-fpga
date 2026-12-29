@@ -240,7 +240,9 @@ GPTP_SRCS = $(GPTP_DIR)/ucpu/gptp_ucpu_pkg.sv $(GPTP_DIR)/ucpu/KL_gptp_ucpu.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_txret.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_shadow.sv
 
-SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
+# KL_mbx_pkg.sv holds the types of the datapath's control ports, so every datapath build reads it.
+MBX_DIR = $(RTL_DIR)/milan/mailbox
+SRCS = $(PP_SRCS) $(GPTP_SRCS) $(MBX_DIR)/KL_mbx_pkg.sv $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
        $(AXIS_DIR)/axis_fifo.v $(AXIS_DIR)/axis_arb_mux.v \
        $(AXIS_DIR)/arbiter.v $(AXIS_DIR)/priority_encoder.v \
        $(P)/timestamp_counter.sv $(P)/ptp_csr_sync.sv \
@@ -1125,10 +1127,9 @@ gatereinit-plants:
 # does; sim_split.cpp reaches the datapath only through the contract's
 # registers. Its own top, so the datapath's -G flags are not handed to it.
 SPLIT_MDIR ?= obj_split
-MBX_DIR = $(RTL_DIR)/milan/mailbox
 CDC_SRC ?= $(MBX_DIR)/KL_mbx_cdc.sv
 CDCW_SRC ?= $(MBX_DIR)/KL_mbx_cdc_window.sv
-SPLIT_SRCS = $(MBX_DIR)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
+SPLIT_SRCS = $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
        $(MBX_DIR)/KL_mbx_tx.sv $(MBX_DIR)/KL_mbx_evt.sv $(MBX_DIR)/KL_mbx.sv \
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD

@@ -672,6 +672,8 @@ _MILAN_DATAPATH_SOURCES = [
     "hdl/ieee8021as/gptp_plane/KL_gptp_gmii_launch.sv",
     "hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv",
     "hdl/common/ethernet_packet_pkg.sv", "hdl/common/axi_stream_if.sv",
+    # the types of the datapath's ctl ports; every placement compiles them, for the ports are always there
+    "hdl/milan/mailbox/KL_mbx_pkg.sv",
     "third_party/verilog-axis/rtl/axis_fifo.v",
     "third_party/verilog-axis/rtl/axis_arb_mux.v", "third_party/verilog-axis/rtl/arbiter.v",
     "third_party/verilog-axis/rtl/priority_encoder.v",
@@ -1487,8 +1489,8 @@ def add_milan_datapath(host: Module, platform: object,
     if ctrl_split:
         # the split's ctl ports, named Signals the mailbox's crossing binds
         # (CtrlMailbox); none exists in an all-fabric build
-        host.ctl = {name: Signal(width, name=name) for name, width, _out in CTRL_SPLIT_PORTS}
-        ports.update({f"{'o' if out else 'i'}_{name}": host.ctl[name] for name, _w, out in CTRL_SPLIT_PORTS})
+        host.ctl = ctrl_split_signals()
+        ports.update({f"{'o' if out else 'i'}_{name}": host.ctl[name] for name, _kind, out in CTRL_SPLIT_PORTS})
         # the firmware's AECP REBOOT request, already in `milan_cd`: the reset
         # port's CSR crossed by add_ctrl_reboot's MultiReg (#871)
         host.reboot_req = Signal(name="ctrl_reboot_req_dp")
@@ -3162,10 +3164,11 @@ def pp_rw_bridge(m: Module, faces: tuple[Record, Record, Record, Record],
 # rings, the ingress filter, the fabric timers, the event ring, one interrupt),
 # reached by the CPU over Wishbone through KL_mbx_wb. It exists ONLY under
 # --ctrl-mailbox, whose default is off: the default build carries no mailbox
-# source, instance, bus region, CSR bank or interrupt, so every shipped
-# config's top .v and source list are byte-identical to a build without this
-# block (docs/design/MAILBOX_SPLIT.md, section "Default build"). Package
-# first; tb/verilator/mbx/Makefile compiles the same set.
+# instance, bus region, CSR bank or interrupt, and of the sources only the
+# package, whose types the datapath's ports have. So every shipped config's
+# top .v is byte-identical to a build without this block
+# (docs/design/MAILBOX_SPLIT.md, section "Default build"). Package first;
+# tb/verilator/mbx/Makefile compiles the same set.
 CTRL_MBX_BASE = 0x9010_0000
 _CTRL_MAILBOX_SOURCES = [
     "hdl/milan/mailbox/KL_mbx_pkg.sv",
@@ -3201,74 +3204,28 @@ _CTRL_CHI_CPU = {"vexiiriscv": "VEXIIRISCV"}
 # export is unchanged.
 _CTRL_SPLIT_DATAPATH_SOURCES = ["hdl/milan/KL_ctrl_split.sv"]
 _CTRL_SPLIT_MAILBOX_SOURCES = ["hdl/milan/mailbox/KL_mbx_cdc_window.sv", "hdl/milan/mailbox/KL_mbx_cdc.sv"]
-#: milan_datapath's CTRL_ENTRIES_P: the sources and sinks per interface each
-#: per-entry ctl bus carries. The contract must carry exactly this many.
-CTRL_SPLIT_ENTRIES = 16
-_E = CTRL_SPLIT_ENTRIES
-#: milan_datapath's ctl ports: (port, width, an output of the datapath)
+#: milan_datapath's ctl ports: (port, its width or its struct type of KL_mbx_pkg, an output of the datapath)
 CTRL_SPLIT_PORTS = (
     ("o_ctl_rx_valid", 1, True), ("o_ctl_rx_data", 8, True), ("o_ctl_rx_last", 1, True),
     ("i_ctl_rx_ready", 1, False),
     ("i_ctl_tx_valid", 1, False), ("i_ctl_tx_data", 8, False), ("i_ctl_tx_last", 1, False),
     ("o_ctl_tx_ready", 1, True),
-    ("o_ctl_link_up", 1, True), ("o_ctl_gm_change_p", 1, True), ("o_ctl_gm_id", 64, True),
-    ("o_ctl_gptp_domain", 8, True),
-    ("i_ctl_pub_da_gate", _E, False), ("i_ctl_pub_licence", _E, False), ("i_ctl_pub_talker_decl", _E, False),
-    ("i_ctl_pub_src_sid", _E * 64, False), ("i_ctl_pub_idle_slope_bps", 32, False), ("i_ctl_pub_dom_vid", 12, False),
-    ("i_ctl_pub_dom_prio", 3, False), ("i_ctl_pub_dom_adopted", 1, False), ("i_ctl_pub_bound", _E, False),
-    ("i_ctl_pub_sid_valid", _E, False), ("i_ctl_pub_started", _E, False), ("i_ctl_pub_sid", _E * 64, False),
-    ("i_ctl_cur_config", 16, False), ("i_ctl_identify", 8, False), ("i_ctl_clk_src_index", 16, False),
-    ("i_ctl_lock_held", 1, False), ("i_ctl_dyn_dirty", 1, False), ("i_ctl_pt_offset_ns", _E * 32, False),
-    ("i_ctl_pt_offset_v", _E, False), ("i_ctl_fmt_out", _E * 64, False), ("i_ctl_fmt_out_v", _E, False),
-    ("i_ctl_fmt_in", _E * 64, False), ("i_ctl_fmt_in_v", _E, False), ("i_ctl_restore", 6, False),
-    ("i_ctl_rs_cause", 3, False), ("i_ctl_restore_cause", 2, False), ("i_ctl_nvm", 7, False),
-    ("i_ctl_nvm_verdict", 4, False),
-    ("i_ctl_ctr_req", 1, False), ("i_ctl_ctr_type", 16, False), ("i_ctl_ctr_index", 16, False),
-    ("i_ctl_ctr_word", 6, False), ("o_ctl_ctr_data", 32, True), ("o_ctl_ctr_wait", 1, True),
-    ("i_ctl_amap_req", 1, False), ("i_ctl_amap_type", 16, False), ("i_ctl_amap_index", 16, False),
-    ("i_ctl_amap_map_index", 16, False), ("i_ctl_amap_sel", 2, False), ("i_ctl_amap_rec", 8, False),
-    ("o_ctl_amap_data", 64, True), ("o_ctl_amap_wait", 1, True),
-    ("i_ctl_edit_req", 1, False), ("i_ctl_edit_phase", 3, False), ("i_ctl_edit_remove", 1, False),
-    ("i_ctl_edit_type", 16, False), ("i_ctl_edit_index", 16, False), ("i_ctl_edit_count", 16, False),
-    ("i_ctl_edit_rec", 8, False), ("i_ctl_edit_record", 64, False), ("i_ctl_edit_value", 64, False),
-    ("o_ctl_edit_data", 64, True), ("o_ctl_edit_wait", 1, True),
-    ("i_ctl_gsi_req", 1, False), ("i_ctl_gsi_kind", 2, False), ("i_ctl_gsi_type", 16, False),
-    ("i_ctl_gsi_index", 16, False), ("i_ctl_gsi_sel", 4, False), ("i_ctl_gsi_ord", 8, False),
-    ("i_ctl_gsi_prop", 64, False), ("o_ctl_gsi_data", 64, True), ("o_ctl_gsi_wait", 1, True),
-    ("o_ctl_ctr_chg_valid", 1, True), ("o_ctl_ctr_chg_type", 16, True), ("o_ctl_ctr_chg_index", 16, True),
-    ("o_ctl_avb_chg_p", 1, True), ("o_ctl_asp_chg_p", 1, True), ("o_ctl_amap_wr_p", 1, True),
+    ("i_ctl_pub", "mbx_pub_t", False), ("i_ctl_face", "mbx_face_t", False),
+    ("i_ctl_ctr_req", "mbx_ctr_dp_req_t", False), ("o_ctl_ctr_ans", "mbx_ctr_dp_ans_t", True),
+    ("i_ctl_amap_req", "mbx_amap_dp_req_t", False), ("o_ctl_amap_ans", "mbx_amap_dp_ans_t", True),
+    ("i_ctl_edit_req", "mbx_edit_dp_req_t", False), ("o_ctl_edit_ans", "mbx_edit_dp_ans_t", True),
+    ("i_ctl_gsi_req", "mbx_gsi_dp_req_t", False), ("o_ctl_gsi_ans", "mbx_gsi_dp_ans_t", True),
+    ("o_ctl_evt", "mbx_evt_dp_t", True),
 )
-#: KL_mbx_cdc's datapath side, port by port: the ctl port it binds
+#: KL_mbx_cdc's datapath side, port by port: the ctl port it binds. Each is one struct of KL_mbx_pkg, the same on
+#: both modules.
 _CTRL_CDC_DP = {
-    "d_pub_da_gate_o": "i_ctl_pub_da_gate", "d_pub_licence_o": "i_ctl_pub_licence",
-    "d_pub_talker_decl_o": "i_ctl_pub_talker_decl", "d_pub_src_sid_o": "i_ctl_pub_src_sid",
-    "d_pub_idle_slope_bps_o": "i_ctl_pub_idle_slope_bps", "d_pub_dom_vid_o": "i_ctl_pub_dom_vid",
-    "d_pub_dom_prio_o": "i_ctl_pub_dom_prio", "d_pub_dom_adopted_o": "i_ctl_pub_dom_adopted",
-    "d_pub_bound_o": "i_ctl_pub_bound", "d_pub_sid_valid_o": "i_ctl_pub_sid_valid",
-    "d_pub_started_o": "i_ctl_pub_started", "d_pub_sid_o": "i_ctl_pub_sid",
-    "d_cur_config_o": "i_ctl_cur_config", "d_identify_o": "i_ctl_identify",
-    "d_clk_src_index_o": "i_ctl_clk_src_index", "d_lock_held_o": "i_ctl_lock_held",
-    "d_dyn_dirty_o": "i_ctl_dyn_dirty", "d_pt_offset_ns_o": "i_ctl_pt_offset_ns",
-    "d_pt_offset_v_o": "i_ctl_pt_offset_v",
-    "d_fmt_out_o": "i_ctl_fmt_out", "d_fmt_out_v_o": "i_ctl_fmt_out_v", "d_fmt_in_o": "i_ctl_fmt_in",
-    "d_fmt_in_v_o": "i_ctl_fmt_in_v", "d_restore_o": "i_ctl_restore", "d_rs_cause_o": "i_ctl_rs_cause",
-    "d_restore_cause_o": "i_ctl_restore_cause", "d_nvm_o": "i_ctl_nvm", "d_nvm_verdict_o": "i_ctl_nvm_verdict",
-    "d_ctr_req_o": "i_ctl_ctr_req", "d_ctr_type_o": "i_ctl_ctr_type", "d_ctr_index_o": "i_ctl_ctr_index",
-    "d_ctr_word_o": "i_ctl_ctr_word", "d_ctr_data_i": "o_ctl_ctr_data", "d_ctr_wait_i": "o_ctl_ctr_wait",
-    "d_amap_req_o": "i_ctl_amap_req", "d_amap_type_o": "i_ctl_amap_type", "d_amap_index_o": "i_ctl_amap_index",
-    "d_amap_map_index_o": "i_ctl_amap_map_index", "d_amap_sel_o": "i_ctl_amap_sel",
-    "d_amap_rec_o": "i_ctl_amap_rec", "d_amap_data_i": "o_ctl_amap_data", "d_amap_wait_i": "o_ctl_amap_wait",
-    "d_edit_req_o": "i_ctl_edit_req", "d_edit_phase_o": "i_ctl_edit_phase", "d_edit_remove_o": "i_ctl_edit_remove",
-    "d_edit_type_o": "i_ctl_edit_type", "d_edit_index_o": "i_ctl_edit_index", "d_edit_count_o": "i_ctl_edit_count",
-    "d_edit_rec_o": "i_ctl_edit_rec", "d_edit_record_o": "i_ctl_edit_record",
-    "d_edit_value_o": "i_ctl_edit_value", "d_edit_data_i": "o_ctl_edit_data", "d_edit_wait_i": "o_ctl_edit_wait",
-    "d_gsi_req_o": "i_ctl_gsi_req", "d_gsi_kind_o": "i_ctl_gsi_kind", "d_gsi_type_o": "i_ctl_gsi_type",
-    "d_gsi_index_o": "i_ctl_gsi_index", "d_gsi_sel_o": "i_ctl_gsi_sel", "d_gsi_ord_o": "i_ctl_gsi_ord",
-    "d_gsi_prop_o": "i_ctl_gsi_prop", "d_gsi_data_i": "o_ctl_gsi_data", "d_gsi_wait_i": "o_ctl_gsi_wait",
-    "d_ctr_chg_valid_i": "o_ctl_ctr_chg_valid", "d_ctr_chg_type_i": "o_ctl_ctr_chg_type",
-    "d_ctr_chg_index_i": "o_ctl_ctr_chg_index", "d_avb_chg_p_i": "o_ctl_avb_chg_p",
-    "d_asp_chg_p_i": "o_ctl_asp_chg_p", "d_amap_wr_p_i": "o_ctl_amap_wr_p", "d_link_up_i": "o_ctl_link_up",
-    "d_gm_change_p_i": "o_ctl_gm_change_p", "d_gm_id_i": "o_ctl_gm_id", "d_gptp_domain_i": "o_ctl_gptp_domain",
+    "d_pub_o": "i_ctl_pub", "d_face_o": "i_ctl_face",
+    "d_ctr_req_o": "i_ctl_ctr_req", "d_ctr_ans_i": "o_ctl_ctr_ans",
+    "d_amap_req_o": "i_ctl_amap_req", "d_amap_ans_i": "o_ctl_amap_ans",
+    "d_edit_req_o": "i_ctl_edit_req", "d_edit_ans_i": "o_ctl_edit_ans",
+    "d_gsi_req_o": "i_ctl_gsi_req", "d_gsi_ans_i": "o_ctl_gsi_ans",
+    "d_evt_i": "o_ctl_evt",
 }
 #: KL_mbx_cdc's mailbox side, port by port: the KL_mbx port it binds. Each is one struct of KL_mbx_pkg, the same on
 #: both modules, so the builder passes it whole and names no field.
@@ -3278,6 +3235,27 @@ _CTRL_CDC_MBX = {
     "m_amap_ans_o": "amap_ans_i", "m_edit_req_i": "edit_req_o", "m_edit_ans_o": "edit_ans_i",
     "m_gsi_req_i": "gsi_req_o", "m_gsi_ans_o": "gsi_ans_i", "m_evt_o": "evt_i",
 }
+
+
+def _ctrl_struct_fields(type_name: str) -> list[tuple[str, int]]:
+    """The fields of a struct type of KL_mbx_pkg with their widths, highest bits first."""
+    contract = ctrl_mailbox_contract()
+    import mailbox_types
+    return mailbox_types.widths(contract)[type_name]
+
+
+def ctrl_split_signals() -> dict[str, Signal]:
+    """One Signal for each ctl port of the split datapath, by the port's name."""
+    return {name: Signal(kind if isinstance(kind, int) else sum(bits for _, bits in _ctrl_struct_fields(kind)),
+                         name=name) for name, kind, _out in CTRL_SPLIT_PORTS}
+
+
+def ctrl_split_field(ctl: dict[str, Signal], port: str, field: str) -> object:
+    """The bits of one field of a struct port in `ctl`, for a build that drives it without a mailbox."""
+    fields = _ctrl_struct_fields(next(kind for name, kind, _out in CTRL_SPLIT_PORTS if name == port))
+    place = [name for name, _ in fields].index(field)
+    low = sum(bits for _, bits in fields[place + 1:])
+    return ctl[port][low:low + fields[place][1]]
 
 
 def soc_ident(cpu_human: str, xlen: int, cpu_count: int, software_profile: str, split: bool) -> str:
@@ -3561,9 +3539,6 @@ class CtrlMailbox(LiteXModule):
         if contract.interfaces != 1:
             raise ValueError(f"the split placement connects one datapath interface; the contract has "
                              f"{contract.interfaces}")
-        if (contract.pub_sources, contract.pub_sinks) != (CTRL_SPLIT_ENTRIES, CTRL_SPLIT_ENTRIES):
-            raise ValueError(f"milan_datapath's ctl ports carry {CTRL_SPLIT_ENTRIES} sources and sinks "
-                             f"(CTRL_ENTRIES_P); the contract has {contract.pub_sources} and {contract.pub_sinks}")
         ctl, milan_cd = dp.ctl, dp.milan_cd
         # the frames: bytes and their last flag, each way through an async FIFO
         rx = _axis_dp_cdc(self, "ctl_rx_cdc", [("data", 8)], milan_cd, to_datapath=False)

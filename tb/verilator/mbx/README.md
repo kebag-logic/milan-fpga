@@ -79,7 +79,7 @@ contract 2.3 it also names every port of the wrapper cell under one class
 output's cone to its ruled terminals; its 19 plants ride on arms that already
 elaborate the tracked sources. Its second population
 ([`census_split.py`](../../../sw/mailbox/census_split.py)) elaborates each shape
-again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port
+again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port, a struct field by field,
 of that datapath in one class, each consumed as the wrapper port it stands for
 was, with its own 14 rules and 24 arms. It needs
 sv2v and Yosys on `PATH` (or named by `SV2V=` and `YOSYS=`) at the versions

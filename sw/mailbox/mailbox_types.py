@@ -14,9 +14,10 @@ added to the YAML cannot be forgotten on its way to the datapath.
 The one-bit fields of a register in ``FLAGS`` form a type of their own, in the
 register's bit order. A flag added to the contract needs no change here.
 
-``side_types`` adds the types of the mailbox's side of the clock crossing: a
-request and an answer for each window, and the events. Their fields come from
-the contract's windows and from ``EVENTS``.
+``side_types`` adds the types that differ between the two sides of the clock
+crossing: a request and an answer for each window, and the events. ``_sys_t``
+is the mailbox's side, ``_dp_t`` the datapath's. Their fields come from the
+contract's windows, from ``EVENTS`` and from ``DP_EVENTS``.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from mailbox_model import Contract, ContractError, Field, Register
+from mailbox_model import Contract, ContractError, Field, Register, Window
 
 #: One-bit fields that travel as a group: type name -> their register.
 FLAGS = {"mbx_restore_t": "F_RESTORE", "mbx_nvm_t": "F_NVM"}
@@ -58,7 +59,7 @@ class StructType:
 
 @dataclass(frozen=True)
 class SideMember:
-    """One field of a type of the mailbox's side: its name, its width as the package writes it and as a number (a type
+    """One field of a type of one side: its name, its width as the package writes it and as a number (a type
     of its own: that type's name and 0), and what it says."""
 
     name: str
@@ -117,6 +118,14 @@ EVENTS = (
     ("gm_id", ("GM.W2.ID_HI", "GM.W1.ID_LO"), "gptp_grandmaster_id, held from a cycle before gm_change_p"),
     ("gptp_domain", ("GM.W3.DOMAIN",), "gptp_domain_number, held from a cycle before gm_change_p"),
 )
+#: Where the datapath's side of the events differs from ``EVENTS``, by the name there: its own name, and what it says.
+DP_EVENTS = {
+    "ctr_chg_p": ("ctr_chg_valid", "a served descriptor's counters moved: one descriptor a cycle while any waits"),
+    "ctr_chg_type": ("ctr_chg_type", "its descriptor_type, valid with ctr_chg_valid"),
+    "ctr_chg_index": ("ctr_chg_index", "its descriptor_index, valid with ctr_chg_valid"),
+    "gm_id": ("gm_id", "a level, always valid: the gptp_grandmaster_id of this moment"),
+    "gptp_domain": ("gptp_domain", "a level, always valid: the gptp_domain_number of this moment"),
+}
 #: Events the mailbox makes itself.
 OWN_EVENTS = {"TIMER", "TICK"}
 #: Fields of a datapath event's record that the mailbox fills itself, by the field's name.
@@ -124,6 +133,8 @@ OWN_EVENT_FIELDS = {"COUNT": "how often the event came since its last record", "
                     "ALL": "ctr_chg_type is ffff", "UP": "link_up itself"}
 
 EventRow = tuple[str, tuple[str, ...], str]
+#: A type of one side: its name, what its value is and when it is valid, and its fields.
+SideType = tuple[str, str, tuple[SideMember, ...]]
 
 
 def _fields(contract: Contract) -> dict[str, tuple[Register, Field, str]]:
@@ -153,26 +164,50 @@ def _event_member(contract: Contract, name: str, source: tuple[str, ...], doc: s
     return SideMember(name, f"[{text}:0]", bits, doc)
 
 
-def side_types(contract: Contract) -> list[tuple[str, str, tuple[SideMember, ...]]]:
-    """The types of the mailbox's side, in its clock, clk_i: each one's name, when it is valid, and its fields."""
-    regs, out = {r.name: r for r in contract.face_registers}, []
-    for w in contract.face_windows:
-        low, tag = w.name.lower(), next(f.width for f in regs[w.status].fields if f.name == "TAG")
-        tag_range = f"[MBX_{w.status}_TAG_WIDTH_C-1:0]"
-        bits = 32 * len(w.data)
-        out.append((f"mbx_{low}_sys_req_t", f"the {w.name} window's request, in the mailbox's clock and reset: "
-                    "tag and q are valid and hold while req is high", (
-                        SideMember("req", "", 1, "a request is open, until its answer or its timeout"),
-                        SideMember("tag", tag_range, tag, "the request's tag"),
-                        SideMember("q", f"mbx_{low}_q_t", 0, "the question"))))
-        out.append((f"mbx_{low}_sys_ans_t", f"the {w.name} window's answer, in the mailbox's clock and reset: "
-                    "tag and data are valid with ans_p", (
-                        SideMember("ans_p", "", 1, "pulse: the answer"),
-                        SideMember("tag", tag_range, tag, "the tag of the request it answers"),
-                        SideMember("data", f"[{bits - 1}:0]", bits, "the answer"))))
-    out.append(("mbx_evt_sys_t", "the datapath's events, in the mailbox's clock and reset: each field says when it is "
-                "valid", tuple(_event_member(contract, *row) for row in EVENTS)))
+def _window_types(contract: Contract, window: Window) -> list[SideType]:
+    """A window's request and answer, on the mailbox's side and on the datapath's."""
+    regs, low = {r.name: r for r in contract.face_registers}, window.name.lower()
+    tag = next(f.width for f in regs[window.status].fields if f.name == "TAG")
+    tag_range, bits = f"[MBX_{window.status}_TAG_WIDTH_C-1:0]", 32 * len(window.data)
+    question, answer = f"mbx_{low}_q_t", f"[{bits - 1}:0]"
+    return [
+        (f"mbx_{low}_sys_req_t", f"the {window.name} window's request, in the mailbox's clock and reset: "
+         "tag and q are valid and hold while req is high", (
+             SideMember("req", "", 1, "a request is open, until its answer or its timeout"),
+             SideMember("tag", tag_range, tag, "the request's tag"),
+             SideMember("q", question, 0, "the question"))),
+        (f"mbx_{low}_sys_ans_t", f"the {window.name} window's answer, in the mailbox's clock and reset: "
+         "tag and data are valid with ans_p", (
+             SideMember("ans_p", "", 1, "pulse: the answer"),
+             SideMember("tag", tag_range, tag, "the tag of the request it answers"),
+             SideMember("data", answer, bits, "the answer"))),
+        (f"mbx_{low}_dp_req_t", f"the {window.name} window's request, in the datapath's clock and reset: "
+         "q is valid from the clock before req rises, and holds while req is high", (
+             SideMember("req", "", 1, "a request is open, until its answer"),
+             SideMember("q", question, 0, "the question"))),
+        (f"mbx_{low}_dp_ans_t", f"the {window.name} window's answer, in the datapath's clock and reset: "
+         "data is valid while the request is open and waiting is low", (
+             SideMember("waiting", "", 1, "the answer is not there yet"),
+             SideMember("data", answer, bits, "the answer"))),
+    ]
+
+
+def side_types(contract: Contract) -> list[SideType]:
+    """The types that differ between the crossing's two sides: each one's name, when it is valid, and its fields."""
+    out = [each for window in contract.face_windows for each in _window_types(contract, window)]
+    for side, clock, rows in (("sys", "mailbox", EVENTS), ("dp", "datapath", _dp_events())):
+        valid = f"the datapath's events, in the {clock}'s clock and reset: each field says when it is valid"
+        out.append((f"mbx_evt_{side}_t", valid, tuple(_event_member(contract, *row) for row in rows)))
     return out
+
+
+def _dp_events() -> tuple[EventRow, ...]:
+    """The events as the datapath's side names them."""
+    unknown = sorted(set(DP_EVENTS) - {name for name, *_ in EVENTS})
+    if unknown:
+        raise ContractError(f"mailbox_types.DP_EVENTS names {unknown[0]}, which EVENTS does not have")
+    renamed = [(DP_EVENTS.get(name, (name, doc)), source) for name, source, doc in EVENTS]
+    return tuple((name, source, doc) for (name, doc), source in renamed)
 
 
 def _check_joined(member: str, source: tuple[str, ...]) -> None:
@@ -357,6 +392,16 @@ def widths(contract: Contract) -> dict[str, list[tuple[str, int]]]:
         # a field of a type of its own has that type's bits: the types it needs stand before it
         out[name] = [(field, math.prod(shape[1]) if shape[0] == "logic" else sum(bits for _, bits in out[shape[0]]))
                      for field, shape in members]
+    return out
+
+
+def single_fields(contract: Contract) -> dict[str, list[tuple[str, int]]]:
+    """``widths`` down to the last field: a field that is a type of its own gives its fields, FIELD.FIELD."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for name, members in layout(contract).items():
+        out[name] = [single for field, (kind, ranges) in members
+                     for single in ([(field, math.prod(ranges))] if kind == "logic" else
+                                    [(f"{field}.{inner}", bits) for inner, bits in out[kind]])]
     return out
 
 

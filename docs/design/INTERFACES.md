@@ -140,9 +140,9 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 | Module | Ports | Why it is wide | Cure |
 |---|---:|---|---|
 | `milan_csr` | 302 | about 125 ports of protocols that leave the fabric | deletion at the switch-over |
-| `milan_datapath` | 226 | 80 control face, 41 memory ports of the hardware processor | 3.4 |
+| `milan_datapath` | 226; since F3 165 | 80 control face, 41 memory ports of the hardware processor | 3.4 |
 | `KL_pp_shadow` | over 200 | the hardware protocol processor | deletion; do not touch |
-| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | over 200, 158, over 100; since F2 125, 89 and 36 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
+| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | over 200, 158, over 100; since F2 125, 89 and 36; since F3 `KL_mbx_cdc` 28 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
 A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: the control face is written out, signal by signal, on five module faces and in the SoC builder. It is 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
@@ -182,16 +182,16 @@ Vivado names a struct pin `ans_o[data][0]`, so a struct must never be a pin of t
 | Memory | three ports of the hardware processor | `axis_clk` | deleted, not cleaned |
 
 The types are written by the mailbox generator into the package it already writes (`F:hdl/milan/mailbox/KL_mbx_pkg.sv`). The contract stays the only source of the register fields, their widths and their bit positions. One table of the generator, `TYPES`, gives each one its name in a type and its place in the transfer. The two clock sides do **not** share request and answer types, because they speak two protocols.
-Each step adds the types it uses. F1 brought the payloads and F2 the types of the mailbox side; those of the datapath side come with F3:
+Each step added the types it uses: F1 the payloads, F2 the types of the mailbox side, and F3 those of the datapath side:
 
 | Kind | Types | Content |
 |---|---|---|
 | Payloads, the same on both sides | `mbx_pub_t`, `mbx_face_t`, and a question `mbx_<w>_q_t` for each window `w` of `ctr`, `amap`, `edit`, `gsi` | 12 published values (`milan_datapath.sv:392-403`), 16 settings (`:405-421`), the question fields (`:424-461`) |
-| Datapath side, each window | `mbx_<w>_dp_req_t`, `mbx_<w>_dp_ans_t` | `req` with the question; data with `wait` (`KL_mbx_cdc.sv:179-212`) |
+| Datapath side, each window | `mbx_<w>_dp_req_t`, `mbx_<w>_dp_ans_t` | `req` with the question; data with `waiting` (`wait` in the old ports, a word SystemVerilog keeps for itself; `KL_mbx_cdc.sv:179-212`) |
 | Mailbox side, each window | `mbx_<w>_sys_req_t`, `mbx_<w>_sys_ans_t` | request with a **tag**; answer pulse, tag, data (`:120-133`). A late answer fails the tag check (`F:hdl/milan/mailbox/KL_mbx.sv:630`) |
 | Events | `mbx_evt_dp_t`, `mbx_evt_sys_t` | the same fields, each with its own qualifier, below |
 
-So each side has 11 ports: publication, settings, four requests, four answers, events. After F3 `KL_mbx_cdc` has 28 ports instead of 158: 4 clocks and resets, send and acknowledge, 11 and 11.
+So each side has 11 ports: publication, settings, four requests, four answers, events. Since F3 `KL_mbx_cdc` has 28 ports instead of 158: 4 clocks and resets, send and acknowledge, 11 and 11.
 
 The fields of an event type are **not** valid together. The generator writes the qualifier beside each field:
 
@@ -222,7 +222,9 @@ Three more things the generator must keep. `KL_mbx` has every field once for eac
 | Memory ports of the hardware processor | `:165-213` | 41 | 41 | 0 |
 | **Sum** | | **226** | **165** | **124** |
 
-Inside the datapath no line of logic changes: the header unpacks each struct into wires of today's names. `CTRL_ENTRIES_P` (`:160`) is no longer needed once the widths come from the package; the shape guard at `:5994-5997` stays, against the package's widths.
+Inside the datapath no logic changes. The split branch reads the fields where it read the ports; there is no second set of wires with the old names between them, so a name has to be learned once. `CTRL_ENTRIES_P` (`:160`) is gone, because the widths come from the package; the shape guard at `:5994-5997` stays, against the package's widths.
+
+Verilator shows a struct port to C++ as one vector. So the generator also writes `tb/common/mbx_dp_fields.hpp`, the place of each field, and a bench names a field and never a bit.
 
 The types are generated from the contract, so the face still has one description. F3 changes the datapath's boundary; that is decided for these 80 ports only.
 
@@ -261,14 +263,14 @@ flowchart LR
 | Step | One limit | Proof that behaviour is the same |
 |---|---|---|
 | F1 | no cell differs, counted as below, with `KL_mbx_cdc` as the top | The ports do not change, so Yosys compares every output bit of parent and head; then the same clock source and edge for every state element. Two planted defects must fail: the swap and the falling edge of 3.2. Then the crossing check, and the split bench of the datapath, whose settings checks catch a lost commit (`F:tb/verilator/milan_dp/sim_split.cpp:555-567`) |
-| F2, F3 | the same | a flat wrapper with the parent's port names around each module whose ports change, and the modules once more as the builder joins them. Two parts and the two planted defects as in F1, but F2 compares the logic itself, as told below; its run for all interfaces of a module adds a third planted defect, two interfaces exchanged. The split bench again, in each step. `compare_cells.py` alone proves nothing here: its one top is `milan_datapath` with the control ports unused (`F:scripts/compare_cells.py:77`, `milan_datapath.sv:158`). A netlist comparison covers the datapath's body |
+| F2, F3 | the same | a flat wrapper with the parent's port names around each module whose ports change, and the modules once more as the builder joins them. Two parts and the two planted defects as in F1, but these steps compare the logic itself, as told below; F2's run for all interfaces of a module adds a third planted defect, two interfaces exchanged. The split bench again, in each step. `compare_cells.py` alone proves nothing here: its one top is `milan_datapath` with the control ports unused (`F:scripts/compare_cells.py:77`, `milan_datapath.sv:158`). A netlist comparison covers the datapath's body |
 | S0 to S4, S5a | the AX7101's 8x8 image still fits its memory granules, measured there first (`F:tb/verilator/ctrl_split_boot/plat_ledger.py:67-72`). About 120 B of `rom` are free. A step that does not fit there is not taken | the stack's tests, mutants and coverage; the firmware's host tests and planted defects; the wire-timing bench of #879; the traces of S0 unchanged from S1 on |
 | S5c, M1 | 0 bytes: every image identical | a byte comparison of every image before and after |
 
 **How the cells of F1 to F3 are counted.** (1) Before mapping, all cells are equal by type and width. (2) After mapping, the flip-flops are equal by type. (3) The logic between them is judged by the equivalence run and by the clock and edge of each state element, not by a count.
 The first limit was "0 cells, by cell type" after mapping. It was changed after F1's first number was seen, because that count is not a fixed number for one and the same logic. The parent of F1 alone gives 10,232 to 10,237 cells in nine runs. These differ only in 0 to 34 unused gates, which were added to the file and which the tool removes again. In the plain run the parent gives 10,233 and F1 10,237.
 
-**What F2 compares.** The equivalence run of F1 is too slow for `KL_mbx`: its rings are memories, and the solver has to follow them. F2 uses a stricter comparison instead. It cuts parent and head at every register and memory, pairs these by name, and compares what stands in front of each register bit, memory port and output: the same cells, with the same parameters, joined in the same way, down to the same registers and inputs. Clock, edge, enable, reset and start value belong to it. It refuses more than an equivalence run does, because two different circuits for one function also count as a difference. The type changes no logic, so nothing differs.
+**What F2 and F3 compare.** The equivalence run of F1 is too slow for `KL_mbx`: its rings are memories, and the solver has to follow them. F2 and F3 use a stricter comparison instead. It cuts parent and head at every register and memory, pairs these by name, and compares what stands in front of each register bit, memory port and output: the same cells, with the same parameters, joined in the same way, down to the same registers and inputs. Clock, edge, enable, reset and start value belong to it. It refuses more than an equivalence run does, because two different circuits for one function also count as a difference. The type changes no logic, so nothing differs.
 
 One limit, one verdict: a step over its limit is reworked, not explained. S0 is the one to watch: main's changes add code to all three cores and one 64-bit field to each MAAP instance (`S:include/maap.h:51`). Its size is not measured yet, and the ledger's size keys are measured with the granules (`plat_ledger.py:149-160`).
 

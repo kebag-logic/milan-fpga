@@ -42,7 +42,7 @@ This page explains them.
 ## Contents
 
 - **[What moves, and what the fabric keeps](#what-moves-and-what-the-fabric-keeps)** -- The protocols the bare-metal core runs, what stays in the fabric, and the picture of rings, events and the one interrupt between them.
-- **[One contract, four outputs](#one-contract-four-outputs)** -- The YAML that is the only place a number is written, the four files generated from it, and the drift, cross-output and planted-defect checks.
+- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks.
 - **[Byte order](#byte-order)** -- Fixed bit positions for every 32-bit word, little-endian lanes for frame bytes, network order inside a frame.
 - **[Rings, records and events](#rings-records-and-events)** -- The record shapes, a head published only after the words it covers, MRP first and then commit order across the other channels, the doorbells and their range rule, the coalescing rule that keeps the event ring from ever dropping the last state of a source, and the interrupt levels.
 - **[The ingress filter](#the-ingress-filter)** -- The full tuple per channel and its identity term with their clauses, tagged frames refused by construction, the own MAC per interface, two-sided AECP, FILTER_MISMATCH, the token bucket, the verdict that acts a clock after it is taken, the MRPDU form the SRP channel hands lwSRP, and the frame the bucket holds for its next refill instead of dropping it.
@@ -96,7 +96,7 @@ lwSRP's port layer, the host model and harness, and ADP as the first slice
 through all of them. The datapath tap that feeds the skeleton comes with the
 protocol lanes that need it (F2 to F5).
 
-## One contract, four outputs
+## One contract, five outputs
 
 [`sw/mailbox/mailbox.yaml`](../../sw/mailbox/mailbox.yaml) is the only place
 a register offset, a field position, a ring size or a filter rule is written.
@@ -108,6 +108,7 @@ a register offset, a field position, a ring size or a filter rule is written.
 | [`hdl/milan/mailbox/KL_mbx.sv`](../../hdl/milan/mailbox/KL_mbx.sv) | the fabric skeleton: ports, register decode, one ring per direction per channel |
 | [`sw/firmware/ctrl/mbx/mbx_contract.h`](../../sw/firmware/ctrl/mbx/mbx_contract.h) | the same constants as `MBX_<name>` for C |
 | [`docs/reference/MAILBOX_CONTRACT.md`](../reference/MAILBOX_CONTRACT.md) | the reference tables, and a constant table the self-test reads back |
+| [`tb/common/mbx_dp_fields.hpp`](../../tb/common/mbx_dp_fields.hpp) | the place of each field in the split datapath's struct ports, for the C++ benches |
 
 The generator refuses a contract that cannot be built: overlapping fields, a
 ring that is not a power of two or overlaps another, two channels that claim
@@ -119,7 +120,8 @@ subtype.
 
 `--check` regenerates every output in memory and fails on any byte of drift.
 `--crosscheck` reads the three constant carriers back by name and fails on a
-field mismatch between them, whatever produced it. `--selftest` plants
+field mismatch between them, whatever produced it. It also compares the
+benches' field places with the package's types. `--selftest` plants
 mismatches into each output and defects into the YAML and the table of struct
 types, and requires each to be caught, after a clean positive control. It also builds
 the two-interface variant the suite uses, which must cross-check clean, and
@@ -1038,7 +1040,7 @@ declares (#799, the ruling on its STOP, comment 6460917634).
 Firmware writes each value before the response that promises it
 ([placement contract](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule)). The
 datapath of the split placement reads the block from `KL_mbx`'s port
-`pub_o`, whose fields `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
+`pub_o`, which `KL_mbx_cdc` carries to its port `i_ctl_pub`. The selection
 is static and made at build time by
 [the placement switch](#the-placement-switch), `CTRL_SPLIT_P`. The all-fabric
 build carries no mailbox, so it is unchanged. The `--ctrl-mailbox` SoC builds
@@ -1709,12 +1711,13 @@ at reset, but the restore's hold, which is 0.
 [`census_split.py`](../../sw/mailbox/census_split.py) is the publication
 census's second population (ruling 6715535566 item 2). `--check` elaborates
 each of the six shapes again with `CTRL_SPLIT_P = 1`. Its population is every
-`i_ctl_*` and `o_ctl_*` port of that datapath, 80 in every shape:
+`i_ctl_*` and `o_ctl_*` port of that datapath, a struct port counted field by
+field (`i_ctl_face.identify`), 91 in every shape:
 
-| Class | Ports | Carrier |
+| Class | Ports and fields | Carrier |
 |---|---:|---|
 | C | 12 | a publication field |
-| F | 16 | a face setting or status |
+| F | 27 | a face setting or status, each flag of `F_RESTORE` and `F_NVM` alone |
 | R | 34 | a window's request or answer |
 | E | 6 | a face event |
 | M | 12 | a `KL_mbx` port |
@@ -1748,10 +1751,10 @@ Four rows are read in neither placement. Their wrapper outputs drive nets no
 datapath block reads, and the census proves that in the all-fabric netlist
 too (`UNREAD_BOTH`):
 
-- `F_ENTITY.CUR_CONFIG` (`i_ctl_cur_config`);
-- `F_ENTITY.IDENTIFY` (`i_ctl_identify`);
-- `F_AECP.DYN_DIRTY` (`i_ctl_dyn_dirty`);
-- `EDIT_VALUE` (`i_ctl_edit_value`).
+- `F_ENTITY.CUR_CONFIG` (`i_ctl_face.cur_config`);
+- `F_ENTITY.IDENTIFY` (`i_ctl_face.identify`);
+- `F_AECP.DYN_DIRTY` (`i_ctl_face.dyn_dirty`);
+- `EDIT_VALUE` (`i_ctl_edit_req.q.value`).
 
 So the split loses no consumer. They stay on the datapath face as
 firmware-written state (#665 issuecomment-6716584453, item 2): dropping one is
@@ -1762,10 +1765,10 @@ its ledger row:
 
 | Field | Port | Ledger row: why no datapath block reads it |
 |---|---|---|
-| `F_ENTITY.CUR_CONFIG` | `i_ctl_cur_config` | The entity has one configuration, and no datapath block selects by it; the firmware's AECP owner answers for it. |
-| `F_ENTITY.IDENTIFY` | `i_ctl_identify` | The IDENTIFY indication drives no datapath logic in either placement; it is graded at the bench (S12). |
-| `F_AECP.DYN_DIRTY` | `i_ctl_dyn_dirty` | The saved state's dirty mark is the firmware store's; no datapath block reads it in either placement. |
-| `EDIT_VALUE` | `i_ctl_edit_value` | The map editor's answer does not depend on it in either placement. |
+| `F_ENTITY.CUR_CONFIG` | `i_ctl_face.cur_config` | The entity has one configuration, and no datapath block selects by it; the firmware's AECP owner answers for it. |
+| `F_ENTITY.IDENTIFY` | `i_ctl_face.identify` | The IDENTIFY indication drives no datapath logic in either placement; it is graded at the bench (S12). |
+| `F_AECP.DYN_DIRTY` | `i_ctl_face.dyn_dirty` | The saved state's dirty mark is the firmware store's; no datapath block reads it in either placement. |
+| `EDIT_VALUE` | `i_ctl_edit_req.q.value` | The map editor's answer does not depend on it in either placement. |
 
 Its 14 rules are the `split-*` entries of
 [`census_rules.py`](../../sw/mailbox/census_rules.py).

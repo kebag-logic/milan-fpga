@@ -1816,7 +1816,7 @@ one, and the leg puts a peer on the link
 every Pdelay_Req until the port is asCapable. Then it announces a grandmaster
 with a better priority1, and that grandmaster's win is the change.
 
-A timeline hook records the served grandmaster (`o_ctl_gm_id`, the split
+A timeline hook records the served grandmaster (`o_ctl_evt.gm_id`, the split
 output beside the windows) and every change output on every clock from reset.
 So the pulses and the event are timed against the grandmaster's move, not
 against each other, and a second move or a stray event anywhere in the run is
@@ -2880,7 +2880,7 @@ arms run from a fresh model at each shape:
   identity check. No frame in 1,600 ms.
 
 Each arm also checks that `LINK_CTRL[0]` and the guard's estimate qualify
-throughout, so only the word holds the link down, and that `o_ctl_link_up`,
+throughout, so only the word holds the link down, and that `o_ctl_evt.link_up`,
 the mailbox's LINK level, stays down before the publication.
 
 `make linkreset` builds both shapes and runs the four arms;

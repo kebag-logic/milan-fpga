@@ -10,7 +10,7 @@
 **What this suite owns.** [`KL_ctr_change_arb`](../../../hdl/milan/query/KL_ctr_change_arb.sv) as a module: the
 pending bit of each source, the round-robin pick and its pointer, which tell the processor which descriptor's counters
 changed (Milan v1.2 Table 5.22). The path through `milan_datapath` to the processor's `ctr_change_i` and to the split
-placement's `o_ctl_ctr_chg_*` ports is the datapath benches' (`milan_dp`) and the split census's
+placement's `o_ctl_evt.ctr_chg_*` fields is the datapath benches' (`milan_dp`) and the split census's
 (`sw/mailbox/census_split.py`).
 
 ## Contents

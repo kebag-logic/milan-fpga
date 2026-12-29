@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """gen_mailbox.py - the packet-mailbox contract's generator and its gate.
 
-ONE SOURCE, FOUR OUTPUTS. ``sw/mailbox/mailbox.yaml`` is the contract between
+ONE SOURCE, FIVE OUTPUTS. ``sw/mailbox/mailbox.yaml`` is the contract between
 the fabric and the control-plane firmware (#665 lane F0). This script writes:
 
   hdl/milan/mailbox/KL_mbx_pkg.sv      every constant and run-time table
   hdl/milan/mailbox/KL_mbx.sv          the fabric skeleton
   sw/firmware/ctrl/mbx/mbx_contract.h  the C header
   docs/reference/MAILBOX_CONTRACT.md   the reference page
+  tb/common/mbx_dp_fields.hpp          the places of the struct ports' fields, for the C++ benches
 
 and keeps one table of a hand-written page: the written columns of
 docs/reference/FR_NFR.md 3.4.1's response margins, from each row's channel's
@@ -30,8 +31,9 @@ TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
                 register the contract defines, and its register read
                 multiplexer to be the AND-OR of the contract's one-hot
                 selects (#870), and every struct type of the package to hold
-                the contract's fields in their order and width. This is the
-                check that sees a FIELD MISMATCH
+                the contract's fields in their order and width, and the
+                benches' header to place every field where the package
+                does. This is the check that sees a FIELD MISMATCH
                 between outputs, whatever produced it.
 
 ``--selftest`` proves both can fail: it leaves each output stale in a copy of
@@ -87,6 +89,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import mailbox_fields  # noqa: E402
 import mailbox_margins  # noqa: E402
 import mailbox_types  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
@@ -101,6 +104,7 @@ OUTPUTS: dict[str, Callable[[Contract], str]] = {
     "hdl/milan/mailbox/KL_mbx.sv": emit_sv_top,
     "sw/firmware/ctrl/mbx/mbx_contract.h": emit_c_header,
     "docs/reference/MAILBOX_CONTRACT.md": emit_doc,
+    mailbox_fields.PATH: mailbox_fields.emit,
 }
 
 C_CONST = re.compile(r"^#define MBX_(\w+) (0x[0-9A-F]+|\d+)u$", re.M)
@@ -162,8 +166,10 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
     findings += read_mux_findings(contract, top)
-    findings += mailbox_types.findings(contract, texts["hdl/milan/mailbox/KL_mbx_pkg.sv"], sv_consts)
-    return findings
+    package = texts["hdl/milan/mailbox/KL_mbx_pkg.sv"]
+    # the benches' header is read against the package's types, so these must be right first
+    return findings + (mailbox_types.findings(contract, package, sv_consts)
+                       or mailbox_fields.findings(texts[mailbox_fields.PATH], package, sv_consts))
 
 
 def generate(contract: Contract) -> dict[str, str]:
@@ -382,6 +388,24 @@ def _type_selftest(contract: Contract) -> int:
     return failures
 
 
+def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], str]]:
+    """The benches' header with a place, a width, a field or a type wrong."""
+    hdr = mailbox_fields.PATH
+    return [
+        ("bench header field one bit off", _plant(base, hdr, "q_word{0, 6, 1}", "q_word{1, 6, 1}"),
+         "bench header: mbx_ctr_dp_req_t differs from the package in q_word"),
+        ("bench header with entries of half the width", _plant(base, hdr, "fmt_in{38, 64, 16}", "fmt_in{38, 32, 16}"),
+         "bench header: mbx_face_t differs from the package in fmt_in"),
+        ("bench header field dropped", _plant_line(base, hdr, " gm_id{"),
+         "bench header: mbx_evt_dp_t differs from the package in gm_id"),
+        ("bench header field given twice", _plant(base, hdr, "    static constexpr Field q_word{0, 6, 1};\n",
+                                                  "    static constexpr Field q_word{0, 6, 1};\n" * 2),
+         "bench header: mbx_ctr_dp_req_t differs from the package in a field given twice"),
+        ("bench header type missing", _plant(base, hdr, "struct mbx_pub_t {", "struct mbx_pub {"),
+         "bench header: the type mbx_pub_t is missing"),
+    ]
+
+
 def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
     """The package's struct types with a type, a field, a width or the order wrong, in the form of `_output_arms`."""
     base = generate(contract)
@@ -423,6 +447,7 @@ def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str
          "a type of a form the check does not read"),
         ("SV package type with two fields exchanged", _exchange(base, pkg, " bound;", " started;"),
          "mbx_pub_t has its fields in another order"),
+        *_bench_header_arms(base),
     ]
 
 

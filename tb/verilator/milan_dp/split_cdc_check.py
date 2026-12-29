@@ -343,17 +343,18 @@ endmodule
 #: (name, the source, its tracked text, the planted text, the words its findings must hold, each)
 PLANTS = (
     ("the publication block wired straight across", CDC,
-     "  assign d_pub_sid_o            = pub_dst_w.sid;",
-     "  assign d_pub_sid_o            = m_pub_i.sid;",
-     ("output d_pub_sid_o (dp) reads m_pub_i (sys)",)),
+     "    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(d_pub_o), .dest_req());",
+     "    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(), .dest_req());\n"
+     "  assign d_pub_o = m_pub_i;",
+     ("output d_pub_o (dp) reads m_pub_i (sys)",)),
     ("the LINK level taken straight across", CDC,
      "        link_up_r       <= ev_dst_w.bits.link_up;",
-     "        link_up_r       <= d_link_up_i;",
-     ("flop link_up_r (sys) reads d_link_up_i (dp)",)),
+     "        link_up_r       <= d_evt_i.link_up;",
+     ("flop link_up_r (sys) reads d_evt_i (dp)",)),
     ("the settings read without their capture", CDC,
-     "  assign d_cur_config_o    = fw_r.cur_config;",
-     "  assign d_cur_config_o    = m_face_i.cur_config;",
-     ("output d_cur_config_o (dp) reads m_face_i (sys)",)),
+     "  assign d_face_o = fw_r;",
+     "  assign d_face_o = m_face_i;",
+     ("output d_face_o (dp) reads m_face_i (sys)",)),
     ("a window's answer taken straight across", WIN,
      "  assign m_ans_data_o = out_w[ANS_W_P-1:0];",
      "  assign m_ans_data_o = ans_r;",
@@ -371,12 +372,12 @@ PLANTS = (
      "    else if (!fw_take_p_w) fw_r <= m_face_i;",
      ("flop fw_r (dp) takes the held bus",)),
     ("a datapath flop other than fw_r sampling the held bus", CDC,
-     "      ev_dom_r  <= d_gptp_domain_i;",
+     "      ev_dom_r  <= d_evt_i.gptp_domain;",
      "      ev_dom_r  <= m_face_i.identify;",
      ("flop ev_dom_r (dp) reads m_face_i (sys)",)),
     ("a destination reset from the other domain", CDC,
-     "    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(pub_dst_w), .dest_req());",
-     "    .dest_clk(dp_clk_i), .dest_rst_n(sys_rst_n), .dest_out(pub_dst_w), .dest_req());",
+     "    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(d_pub_o), .dest_req());",
+     "    .dest_clk(dp_clk_i), .dest_rst_n(sys_rst_n), .dest_out(d_pub_o), .dest_req());",
      ("u_pub.dest_rst_n (dp) reads sys_rst_n (sys)",)),
     ("a source reset from the other domain", CDC,
      "  cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w),",
@@ -424,14 +425,14 @@ PLANTS = (
   cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w),
 """,
      """  logic [1:0] a_w, b_w;
-  assign a_w = {b_w[0], d_link_up_i} & {2{d_gptp_domain_i[0]}};
+  assign a_w = {b_w[0], d_evt_i.link_up} & {2{d_evt_i.gptp_domain[0]}};
   assign b_w = ~a_w;
   assign fw_req_p_w = m_fw_send_i & ~fw_send_q_r & ~b_w[0];
   cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),
                       .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_pulse(fw_take_p_w));
   cdc_pulse u_fw_ack (.src_clk(dp_clk_i), .src_rst_n(dp_rst_n), .src_pulse(fw_take_p_w & ~a_w[1]),
 """,
-     ("a crossing without a primitive: u_fw_req.src_pulse (sys) reads d_gptp_domain_i, d_link_up_i (dp)",)),
+     ("a crossing without a primitive: u_fw_req.src_pulse (sys) reads d_evt_i (dp)",)),
     ("a cdc_pulse of the crossing's own, a bare wire", CDC, "\nendmodule\n",
      """
 endmodule

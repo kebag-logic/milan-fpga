@@ -68,7 +68,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SPLIT_PORT = re.compile(r"^[io]_ctl_")
-SPLIT_PARAMS = {"CTRL_SPLIT_P": 0, "CTRL_ENTRIES_P": 16}
+SPLIT_PARAMS = {"CTRL_SPLIT_P": 0}
 FABRIC_SCOPE = re.compile(r"(^|\\)g_af_[a-z0-9]+\.")
 TOP = "milan_datapath"
 
@@ -329,11 +329,11 @@ PLANTS = (
     ("a wrapper port connected to another net", "      .srp_over_limit_o        (pp_cd_srp_over_limit_w),",
      "      .srp_over_limit_o        (pp_cd_srp_domain_change_w),", "digest"),
     ("the all-fabric build reads a split port", "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w;",
-     "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w | i_ctl_pub_dom_adopted;",
-     "reads the split port i_ctl_pub_dom_adopted"),
-    ("a split output driven from a net", "  assign o_ctl_link_up       = 1'b0;",
-     "  assign o_ctl_link_up       = eff_link_w;", "come from a net, not a constant"),
-    ("the switch's default flipped", "  parameter int CTRL_SPLIT_P = 0,", "  parameter int CTRL_SPLIT_P = 2,",
+     "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w | i_ctl_pub.dom_adopted;",
+     "reads the split port i_ctl_pub"),
+    ("a split output driven from a net", "  assign o_ctl_evt      = '0;",
+     "  assign o_ctl_evt      = '{link_up: eff_link_w, default: '0};", "come from a net, not a constant"),
+    ("the switch's default flipped", "  parameter int CTRL_SPLIT_P = 0\n", "  parameter int CTRL_SPLIT_P = 2\n",
      "not at its default 0"),
 )
 
