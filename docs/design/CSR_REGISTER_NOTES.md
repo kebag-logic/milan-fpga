@@ -219,7 +219,7 @@ the lane has **no event source in this build** -- no news at all.
 
 The table is on the [register reference](../reference/REGISTER_MAP.md).
 
-Until [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292) the FCS lane was silent although its `STATS_CAP` bit was 1: LiteEth's checker compares only on an octet whose `last_be` is set, and no byte-wide PHY sets it. `BytePHYPort` ([`milan_phy_port.py`](../../sw/litex/milan_phy_port.py)) does now. A 0 there from an older image proves nothing.
+Until [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292) the FCS lane was silent although its `STATS_CAP` bit was 1: LiteEth's checker compares only on an octet whose `last_be` is set, and no byte-wide PHY sets it. `BytePHYPort` ([`milan_phy_port.py`](../../sw/litex/milan_phy_port.py)) does now. A 0 there from an older image proves nothing. Two limits stay: a restart of the MAC can add one count to a lane without an error ([#1299](https://github.com/kebag-logic/milan-fpga/issues/1299)), and a frame that ends on half an octet at 100 Mb/s can be judged wrongly ([#1298](https://github.com/kebag-logic/milan-fpga/issues/1298)).
 
 The four unsupported lanes are deliberately **not** synthesised from AXIS backpressure: `rx_tvalid & ~rx_tready` is the datapath stalling the MAC, which is the *precursor* to an RX FIFO overflow rather than an overflow, and counting it as one would swap a lying zero for a lying count.
 

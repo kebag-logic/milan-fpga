@@ -186,6 +186,7 @@
       "notes": [
         "Write `STATS_CTRL[0]` to latch a coherent snapshot, then read the `STATn` words.",
         "A MAC reinit release zeroes the snapshot. All zero means no valid snapshot.",
+        "A MAC restart can add one false error (#1299).",
         "Read `STATS_CAP` before believing a zero. 0 there means no event source.",
         "A board build with the LiteEth MAC reports `0x1B8`.",
         "Lane sources:",
@@ -213,7 +214,7 @@
             ],
             [
               "`RX_ERROR_BAD_FRAME`",
-              "LiteEth `preamble_errors` (preamble/alignment)",
+              "LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298)",
               "✅"
             ],
             [
