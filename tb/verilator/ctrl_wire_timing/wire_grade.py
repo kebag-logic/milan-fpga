@@ -54,8 +54,10 @@ of the draws' commands is answered once. A load's command may go unanswered:
 KL_mbx admits what its token buckets admit, so its absence shows nothing.
 Every AVTP control frame sent, on any interface, must be as long as its
 control_data_length says, or padded to 60 octets, and that length must be the
-standard's for the frame's type (CONTROL_OCTETS, AECP_OCTETS): a frame cut
-short is a finding, also when it says that it is short.
+standard's for the frame's type (CONTROL_OCTETS): a frame cut short is a
+finding, also when it says that it is short. An AECP frame is held to the
+least of its type (AECP_OCTETS), not to its exact length; only a SUCCESS
+GET_AVB_INFO response is held to the length its msrp_mappings_count gives.
 
 DRAWS. The draws' frames as received, in order, are the stimulus's own, tag
 and bytes (Plan.commands), so no tag can name a command that was never sent.
@@ -224,7 +226,7 @@ AECP_ROWS = (
     ('get_configuration', 0, '0007' '0000' '0000', 26 + 12 + 4),   # 7.4.8
     # GET_COUNTERS of AVB_INTERFACE 0 (7.4.42.1); its answer the descriptor, counters_valid and 32 counters (7.4.42.2)
     ('get_counters', 0, '0029' '0009' '0000', 26 + 12 + 4 + 4 + 128),
-    # GET_AVB_INFO of AVB_INTERFACE 0 (7.4.40.1); its answer without a msrp_mapping (7.4.40.2)
+    # GET_AVB_INFO of AVB_INTERFACE 0 (7.4.40.1); its answer before its msrp_mappings (7.4.40.2)
     ('get_avb_info', 0, '0027' '0009' '0000', 26 + 12 + 4 + 16),
     # GET_NAME of ENTITY 0's entity_name (7.4.18.1); its answer the same four fields and the 64 octets of a name
     ('get_name', 0, '0011' '0000' '0000' '0000' '0000', 26 + 12 + 8 + 64),
@@ -239,11 +241,12 @@ CONTROL_OCTETS = {
     'maap': 26 + 16,   # IEEE 1722-2016 B.2.1
     'adp': 26 + 56,    # IEEE 1722.1-2021 6.2.2.6
 }
-#: An AECP frame's least: its controller, sequence_id and command_type (IEEE 1722.1-2021 9.2.1); and a SUCCESS
+#: An AECP frame's least: its controller, sequence_id and command_type (IEEE 1722.1-2021 9.2.2, 9.3.2); and a SUCCESS
 #: response's, by its message_type and command, for the commands of AECP_ROWS.
 AECP_LEAST = 26 + 12
 AECP_OCTETS = {(AECP_RESPONSE_OF[kind], bytes.fromhex(body)[:8 if kind >= 6 else 2]): octets
                for _, kind, body, octets in AECP_ROWS}
+GET_AVB_INFO = b'\x00\x27'
 #: The firmware's timer slots (ctrl_app.h): ADP's run of MBX_N_IF slots from 0, then ACMP's, then MAAP's.
 ADP_FIRST_SLOT_IFS = 0
 ACMP_FIRST_SLOT_IFS = 1
@@ -503,12 +506,20 @@ def cut_frames(log: Log, findings: list[str]) -> None:
         if w.protocol == 'srp':
             continue
         name = f'LOG: the {w.protocol} frame on interface {w.interface} at cycle {w.first} (type {w.kind})'
+        if len(w.data) < 18:
+            findings.append(f'{name} is {len(w.data)} octets long, so it ends before its control_data_length does')
+            continue
         if not w.declared <= len(w.data) <= max(w.declared, LEAST_OCTETS):
             findings.append(f'{name} is {len(w.data)} octets long, its control_data_length gives it {w.declared}')
         if w.protocol == 'aecp':
             least = AECP_OCTETS.get((w.kind, w.command), AECP_LEAST) if w.status == SUCCESS else AECP_LEAST
             if w.declared < least:
                 findings.append(f'{name} holds {w.declared} octets, a whole one {least} or more')
+            elif w.status == SUCCESS and w.command == GET_AVB_INFO:
+                mappings = int.from_bytes(w.data[56:58])   # msrp_mappings_count, each mapping four octets (Table 7-149)
+                if w.declared != 58 + 4 * mappings:
+                    findings.append(f'{name} holds {w.declared} octets, its msrp_mappings_count of {mappings} gives '
+                                    f'it {58 + 4 * mappings}')
         elif w.declared != CONTROL_OCTETS.get(w.protocol, w.declared):
             findings.append(f'{name} holds {w.declared} octets, a whole one {CONTROL_OCTETS[w.protocol]}')
 

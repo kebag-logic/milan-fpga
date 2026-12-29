@@ -49,13 +49,14 @@ class Wire:
         """The protocol the frame carries: the AVTP control subtype, or MSRP and MVRP as srp."""
         ethertype = int.from_bytes(self.data[12:14], 'big')
         if ethertype == 0x22F0:
-            return SUBTYPES.get(self.data[14], 'avtp')
+            return SUBTYPES.get(int.from_bytes(self.data[14:15], 'big'), 'avtp')
         return {0x22EA: 'srp', 0x88F5: 'srp'}.get(ethertype, f'0x{ethertype:04x}')
 
     @property
     def kind(self) -> int:
-        """An AVTP control frame's message_type (IEEE 1722-2016 Figure 9: the low nibble of byte 15)."""
-        return self.data[15] & 0x0F
+        """An AVTP control frame's message_type (IEEE 1722-2016 Figure 9: the low nibble of byte 15); 0 when the frame
+        ends before it, which cut_frames finds."""
+        return int.from_bytes(self.data[15:16], 'big') & 0x0F
 
     @property
     def acmp_seq(self) -> int:
@@ -64,7 +65,7 @@ class Wire:
 
     @property
     def aecp_seq(self) -> int:
-        """An AECP frame's sequence_id (IEEE 1722.1-2021 9.2.1.1.8)."""
+        """An AECP frame's sequence_id (IEEE 1722.1-2021 9.2.2.9)."""
         return int.from_bytes(self.data[34:36], 'big')
 
     @property
@@ -91,13 +92,14 @@ class Wire:
     @property
     def command(self) -> bytes:
         """An AECP frame's command: its command_type, the unsolicited bit with it, or an MVU's protocol_id and
-        command_type (IEEE 1722.1-2021 9.2.1; Milan v1.2 5.4.4.1)."""
+        command_type (IEEE 1722.1-2021 9.3.2.3; Milan v1.2 5.4.4.1)."""
         return self.data[36:44] if self.kind >= 6 else self.data[36:38]
 
     @property
     def status(self) -> int:
-        """An AVTP control frame's status (the five bits above control_data_length)."""
-        return self.data[16] >> 3
+        """An AVTP control frame's status (the five bits above control_data_length); 0 when the frame ends before
+        it, which cut_frames finds."""
+        return int.from_bytes(self.data[16:17], 'big') >> 3
 
     @property
     def declared(self) -> int:
@@ -265,7 +267,7 @@ def advertised(data: bytes) -> list[bytes]:
 
 def is_announce(data: bytes) -> bool:
     """A MAAP ANNOUNCE (IEEE 1722-2016 Table B.4): the AVTP control EtherType, subtype 0xFE, message_type 3."""
-    return data[12:15] == b'\x22\xf0\xfe' and (data[15] & 0x0F) == MAAP_ANNOUNCE
+    return data[12:15] == b'\x22\xf0\xfe' and int.from_bytes(data[15:16], 'big') & 0x0F == MAAP_ANNOUNCE
 
 
 @dataclass
