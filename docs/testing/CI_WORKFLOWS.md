@@ -653,18 +653,16 @@ serial command still runs the original 74 suites. CI expands nine long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two), `media_phase` (three) and `gptp_shadow`
-(three). At this head the source drivers enumerate 31, 36, 43, 66, 4, 4, 3, 18
-and 27 units, respectively.
+(three). At this head the source drivers enumerate 31, 36, 43, 67, 4, 4, 3, 18
+and 31 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
 
 `gptp_shadow` became the ninth with #1086's receipt-timeout phase and its six
 planted defects: in one piece it overran its 1800-second limit in the local full
-run, where it had taken 1109 seconds before. The three legs took 4272 CPU
-seconds, and the suite before the change 2740 (its parts, with the mean of
-eight of its eighteen controls for all of them), so the hosted 1101 seconds
-scale to 1716: 560, 602 and 554 by the legs' shares. The first hosted windows
-replace these figures.
+run, where it had taken 1109 seconds before. With #1035's four planted defects
+the legs took 776, 768 and 763 seconds in the signed local run of 2026-12-29,
+and those are their figures. The first hosted windows replace them.
 
 The sweep's eight preflight self-tests run once per head, in the
 `verilator-preflight` job ("Verilator preflight"), and not on every worker.
@@ -3907,42 +3905,42 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/30` | 1091 | 1125 | 34 |
-| `verilator-shards 1/30` | 986 | 1125 | 139 |
-| `verilator-shards 2/30` | 993 | 1125 | 132 |
-| `verilator-netlist-shard` (3/30) | 1000 | 1125 | 125 |
-| `verilator-shards 4/30` | 984 | 1125 | 141 |
-| `verilator-shards 5/30` | 982 | 1125 | 143 |
-| `verilator-shards 6/30` | 983 | 1125 | 142 |
-| `verilator-shards 7/30` | 985 | 1125 | 140 |
-| `verilator-shards 8/30` | 985 | 1125 | 140 |
-| `verilator-shards 9/30` | 986 | 1125 | 139 |
-| `verilator-shards 10/30` | 984 | 1125 | 141 |
-| `verilator-shards 11/30` | 993 | 1125 | 132 |
-| `verilator-shards 12/30` | 993 | 1125 | 132 |
-| `verilator-shards 13/30` | 1005 | 1125 | 120 |
-| `verilator-shards 14/30` | 1009 | 1125 | 116 |
-| `verilator-shards 15/30` | 983 | 1125 | 142 |
-| `verilator-shards 16/30` | 985 | 1125 | 140 |
-| `verilator-shards 17/30` | 982 | 1125 | 143 |
-| `verilator-shards 18/30` | 984 | 1125 | 141 |
-| `verilator-shards 19/30` | 984 | 1125 | 141 |
-| `verilator-shards 20/30` | 982 | 1125 | 143 |
-| `verilator-shards 21/30` | 1001 | 1125 | 124 |
-| `verilator-shards 22/30` | 985 | 1125 | 140 |
-| `verilator-shards 23/30` | 982 | 1125 | 143 |
-| `verilator-shards 24/30` | 987 | 1125 | 138 |
-| `verilator-shards 25/30` | 986 | 1125 | 139 |
-| `verilator-shards 26/30` | 984 | 1125 | 141 |
-| `verilator-shards 27/30` | 987 | 1125 | 138 |
-| `verilator-shards 28/30` | 983 | 1125 | 142 |
+| `verilator-shards 1/30` | 1014 | 1125 | 111 |
+| `verilator-shards 2/30` | 1011 | 1125 | 114 |
+| `verilator-netlist-shard` (3/30) | 1010 | 1125 | 115 |
+| `verilator-shards 4/30` | 1010 | 1125 | 115 |
+| `verilator-shards 5/30` | 1010 | 1125 | 115 |
+| `verilator-shards 6/30` | 1012 | 1125 | 113 |
+| `verilator-shards 7/30` | 1012 | 1125 | 113 |
+| `verilator-shards 8/30` | 1014 | 1125 | 111 |
+| `verilator-shards 9/30` | 1012 | 1125 | 113 |
+| `verilator-shards 10/30` | 1012 | 1125 | 113 |
+| `verilator-shards 11/30` | 1012 | 1125 | 113 |
+| `verilator-shards 12/30` | 1009 | 1125 | 116 |
+| `verilator-shards 13/30` | 1010 | 1125 | 115 |
+| `verilator-shards 14/30` | 1033 | 1125 | 92 |
+| `verilator-shards 15/30` | 1024 | 1125 | 101 |
+| `verilator-shards 16/30` | 1019 | 1125 | 106 |
+| `verilator-shards 17/30` | 1019 | 1125 | 106 |
+| `verilator-shards 18/30` | 1010 | 1125 | 115 |
+| `verilator-shards 19/30` | 1010 | 1125 | 115 |
+| `verilator-shards 20/30` | 1011 | 1125 | 114 |
+| `verilator-shards 21/30` | 1011 | 1125 | 114 |
+| `verilator-shards 22/30` | 1009 | 1125 | 116 |
+| `verilator-shards 23/30` | 1009 | 1125 | 116 |
+| `verilator-shards 24/30` | 1009 | 1125 | 116 |
+| `verilator-shards 25/30` | 1013 | 1125 | 112 |
+| `verilator-shards 26/30` | 1009 | 1125 | 116 |
+| `verilator-shards 27/30` | 1028 | 1125 | 97 |
+| `verilator-shards 28/30` | 1011 | 1125 | 114 |
 | `verilator-shards 29/30` | 1019 | 2160 | 1141 |
 
 Verilator figures already include their 122-second overhead allowance.
 A regular worker's bound is #998's 1125-second budget, below 60% of its
 45-minute limit; leg A's row is its own 60% bound.
 The heaviest regular worker, 0, runs `gptp_plane` at 1,091 seconds: 34
-inside the budget, before downstream collection. The next is at 1,009 seconds
-and the lightest at 982, so the regular workers together have 3,871
+inside the budget, before downstream collection. The next is at 1,033 seconds
+and the lightest at 1,009, so the regular workers together have 3,161
 seconds to spare.
 The continuous media-clock exception remains explicit at 1,019 seconds (#998).
 The twenty-seventh worker came for #979's two suites, the twenty-eighth for the

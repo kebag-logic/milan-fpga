@@ -47,7 +47,7 @@ SUITE_SECONDS = {
     "gptp_shadow": 1239,  # median of 10 runs, 2026-12-28
     "gptp_tables": 511,  # median of 11 runs, 2026-12-28
     "gptp_txts": 189,  # median of 11 runs, 2026-12-28
-    "i2spb": 5,  # median of 11 runs, 2026-12-28
+    "i2spb": 124,  # local: the signed run of 2026-12-29
     "ifg": 5,  # median of 11 runs, 2026-12-28
     "input_loopback": 14,  # median of 11 runs, 2026-12-28
     "input_loopback_dp": 40,  # median of 11 runs, 2026-12-28
@@ -101,9 +101,9 @@ LEG_SECONDS = {
     "capture_coherence__7": 239,  # median of 11 runs, 2026-12-28
     "follow_ring__0": 364,  # median of 11 runs, 2026-12-28
     "follow_ring__1": 746,  # median of 10 runs, 2026-12-28
-    "gptp_shadow__0": 560,  # one hosted run
-    "gptp_shadow__1": 602,  # one hosted run
-    "gptp_shadow__2": 554,  # one hosted run
+    "gptp_shadow__0": 776,  # local: the signed run of 2026-12-29
+    "gptp_shadow__1": 768,  # local: the signed run of 2026-12-29
+    "gptp_shadow__2": 763,  # local: the signed run of 2026-12-29
     "maap__0": 300,  # median of 11 runs, 2026-12-28
     "maap__1": 280,  # median of 11 runs, 2026-12-28
     "maap__2": 224,  # median of 11 runs, 2026-12-28
