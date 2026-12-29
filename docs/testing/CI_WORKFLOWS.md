@@ -606,12 +606,13 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 103 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 74 suites. CI expands eight long suites
+Verilator schedules 105 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 74 suites. CI expands nine long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
-`pp_shadow` (four), `follow_ring` (two) and `media_phase` (three). At this head
-the source drivers enumerate 31, 36, 43, 66, 4, 4, 3 and 18 units, respectively.
+`pp_shadow` (four), `follow_ring` (two), `media_phase` (three) and `gptp_shadow`
+(three). At this head the source drivers enumerate 31, 36, 43, 66, 4, 4, 3, 18
+and 27 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
 
@@ -784,13 +785,13 @@ leg 6 740 (was 150), `milan_dp` leg 7 341 (was 243), `nvm_backend` 60 (was 38),
 provisional suites their hosted windows (the budget table below). No other
 figure is lowered.
 
-Every selected leg writes source-bound case receipts. Each of eight union jobs
+Every selected leg writes source-bound case receipts. Each of nine union jobs
 waits for the native worker matrix, independently enumerates its suite's
 current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
 inventory. The union checks verdicts and checked-output digests, then assembles
 the original physical suite log. The final `verilator-suites` aggregate requires
-all thirty workers and all eight unions. It rechecks raw case evidence against
+all thirty workers and all nine unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.

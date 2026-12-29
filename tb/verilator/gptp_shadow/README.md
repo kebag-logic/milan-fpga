@@ -157,4 +157,14 @@ Lifecycle fixtures execute the production drivers using command handshakes.
 They exercise source isolation and process cleanup, including nested sweeps.
 Unsafe controls restore caller mutation and must violate isolation.
 Synthetic commands establish orchestration behavior, not RTL correctness.
-The complete real `make` still owns all sixteen detections.
+The complete real `make` still owns every detection.
+
+CI runs the same target in three legs, each with a third of its cases:
+the lifecycle test, the unchanged suite, each planted defect and the check of
+the recorded reasons. `mutants.py --whole-suite --list` names them, the legs'
+receipts prove that each ran once, and the lifecycle test shows both that and
+that a surviving defect turns its leg red. For one leg of a clean checkout:
+
+```sh
+python3 tb/verilator/gptp_shadow/mutants.py --whole-suite --shard 0/3 --receipt /tmp/leg0.json
+```

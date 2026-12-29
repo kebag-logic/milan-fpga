@@ -746,7 +746,7 @@ worker's ownership step before its suites. That self-test refuses to start until
 `SUITE_SECONDS` (in `scripts/suite_durations.py`) names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
 docstring. GitHub runs thirty isolated `--ci-pieces --shard INDEX/30`
-workers to reduce wall time. `--ci-pieces` expands eight long suites into
+workers to reduce wall time. `--ci-pieces` expands nine long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;

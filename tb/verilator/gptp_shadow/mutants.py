@@ -41,6 +41,12 @@ check really failed rather than only that something did.
 Usage:
     python3 mutants.py            # every control
     python3 mutants.py --list     # name them and change nothing
+    python3 mutants.py --whole-suite --shard 0/3 --receipt FILE
+                                  # one CI leg of the whole default target
+
+`--whole-suite` adds the default target's other parts to the controls: the
+lifecycle test, the unchanged suite and the recorded reasons below. CI deals
+these cases to its legs and proves their union (scripts/ci_suite_pieces.py).
 
 Exit 0 = every control was caught and private work was cleaned; 1 = a control
 was not caught; 2 = input or cleanup refusal; 130/143 = handled INT/TERM.
@@ -48,8 +54,10 @@ KILL can leave private scratch/children, but cannot modify caller source.
 """
 
 import argparse
+import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -486,6 +494,12 @@ NOT_SEPARATELY_OBSERVABLE = [
 TALLY_RE = re.compile(r"^\d+ checks: \d+ PASS, (\d+) FAIL", re.M)
 
 
+#: the default target's parts beside the controls, by the make target that runs each one
+PARTS = {"lifecycle": "lifecycle", "unchanged_suite": "run"}
+#: the last case: the anchors of NOT_SEPARATELY_OBSERVABLE are still in the sources
+REASONS = "recorded_reasons"
+
+
 def run_suite(here: Path, owner: OwnedProcesses) -> tuple[int, str]:
     """Build in private scratch, then stop/reap all owned build descendants."""
     return owner.run(["make", "-s", "run"], cwd=here)
@@ -528,12 +542,21 @@ def apply_control(path: Path, old: str | tuple[str, ...],
 
 
 def main() -> int:
-    """Run every control, or list them."""
+    """Run every control, list them, or run one CI leg of the whole suite."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true",
                         help="name the controls and change nothing")
+    parser.add_argument("--whole-suite", action="store_true",
+                        help="the whole default target as cases: its other parts and every control")
+    parser.add_argument("--shard", help="INDEX/TOTAL of the whole suite's cases")
+    parser.add_argument("--receipt", type=Path, help="where the executed cases are recorded")
     args = parser.parse_args()
+    if not args.whole_suite and (args.shard or args.receipt):
+        parser.error("--shard and --receipt need --whole-suite")
 
+    if args.list and args.whole_suite:
+        print(json.dumps(inventory()))
+        return 0
     if args.list:
         for name, path, _old, _new, expect in MUTATIONS:
             print(f"{name:34s} {path.relative_to(REPO)}  -> {expect}")
@@ -543,12 +566,10 @@ def main() -> int:
         return 0
 
     try:
+        if args.whole_suite:
+            return whole_suite(args.shard, args.receipt)
         with OwnedProcesses() as owner:
-            with mutant_stage.directory("gptp-shadow-mutants-") as scratch:
-                private = Path(scratch)
-                targets = {row[1] for row in MUTATIONS + NOT_SEPARATELY_OBSERVABLE}
-                copy_inputs(REPO, HERE, private, owner, targets)
-                failures = campaign(private, owner)
+            failures = sum(not case[0] for case in campaign(owner, [row[0] for row in MUTATIONS] + [REASONS]))
             owner.checkpoint()
         print(f"controls: {len(MUTATIONS)}   failures: {failures}")
         print(f"RESULT: {'PASS' if failures == 0 else 'FAIL'}")
@@ -556,59 +577,106 @@ def main() -> int:
     except Cancelled as exc:
         print(f"CANCELLED: signal {exc.signum}; no mutation verdict", file=sys.stderr)
         return 128 + exc.signum
-    except (InputRefused, OSError, RuntimeError) as exc:
+    except (InputRefused, OSError, RuntimeError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
 
 
-def campaign(private: Path, owner: OwnedProcesses) -> int:
-    """Run the original mutation population against private source bytes."""
-    failures = 0
-    for name, original, old, new, expect in MUTATIONS:
-        owner.checkpoint()
-        path = private / original.relative_to(REPO)
-        pristine = path.read_bytes()
-        if not apply_control(path, old, new):
-            print(f"[FAIL] {name}: its anchor is no longer in "
-                  f"{original.relative_to(REPO)}")
-            failures += 1
-            continue
-        status, output = run_suite(private / HERE.relative_to(REPO), owner)
-        path.write_bytes(pristine)
-        caught = suite_failed(status, output)
-        named = any(line.startswith("FAIL " + expect)
-                    for line in output.splitlines())
-        #: the checks this control really broke, so the expectation above is
-        #: readable evidence rather than a claim
-        broke = [line[len("FAIL "):].split(" got ")[0].strip()
-                 for line in output.splitlines() if line.startswith("FAIL ")]
-        if caught and named:
-            print(f"[ ok ] {name}: caught by \"{expect}\"")
-        elif caught and name in NAMED_CHECK_REQUIRED:
-            print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
-                  f"{sorted(set(broke))[:3]} broke")
-            failures += 1
-        elif caught:
-            print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
-                  f"broke {sorted(set(broke))[:3]}")
-        else:
-            reason = "the suite stayed green" if TALLY_RE.search(output) else "no completed suite tally"
-            print(f"[FAIL] {name}: {reason} (make exit {status})")
-            failures += 1
+def inventory() -> list[str]:
+    """Every part of the default target, by name: the cases CI deals to its legs."""
+    return [*PARTS, *(row[0] for row in MUTATIONS), REASONS]
 
-    #: A RECORDED REASON HAS TO STILL DESCRIBE SOMETHING. Each defect this
-    #: suite cannot see is still a line in the source; if the line has gone,
-    #: the reason has gone with it and the entry is a stale claim.
+
+def whole_suite(shard: str | None, path: Path | None) -> int:
+    """Run the selected cases of the default target and record what each one did."""
+    from ci_case_receipts import Receipt, partition  # only a CI leg needs it
+    names = inventory()
+    selected = partition(names, shard)
+    receipt = Receipt(REPO, "gptp_shadow", names, shard, path)
+    failures = 0
+    with OwnedProcesses() as owner:
+        for name in selected:
+            if name in PARTS:
+                status, output = owner.run(["make", "-s", "--no-print-directory", PARTS[name]], cwd=HERE)
+                print(output, end="")
+                receipt.record(name, "pass" if status == 0 else "failed", status, output)
+                failures += status != 0
+        for name, (good, status, output) in zip(
+                (name for name in selected if name not in PARTS),
+                campaign(owner, [name for name in selected if name not in PARTS]), strict=True):
+            passed = "pass" if name == REASONS else "caught"
+            receipt.record(name, passed if good else "failed", status, output)
+            failures += not good
+        owner.checkpoint()
+    print(f"== gptp_shadow cases: checks: {len(selected)}   failures: {failures} ==")
+    receipt.finish()
+    return 1 if failures else 0
+
+
+def campaign(owner: OwnedProcesses, selected: list[str]) -> Iterator[tuple[bool, int, str]]:
+    """The selected controls against private source bytes: each one's verdict, status and output."""
+    if not selected:
+        return
+    with mutant_stage.directory("gptp-shadow-mutants-") as scratch:
+        private = Path(scratch)
+        targets = {row[1] for row in MUTATIONS + NOT_SEPARATELY_OBSERVABLE}
+        copy_inputs(REPO, HERE, private, owner, targets)
+        for row in MUTATIONS:
+            if row[0] in selected:
+                yield control(private, owner, *row)
+        if REASONS in selected:
+            yield recorded_reasons(private)
+
+
+def control(private: Path, owner: OwnedProcesses, name: str, original: Path,
+            old: str | tuple[str, ...], new: str | tuple[str, ...], expect: str) -> tuple[bool, int, str]:
+    """Plant one defect in the private copy, run the suite on it and grade what broke."""
+    owner.checkpoint()
+    path = private / original.relative_to(REPO)
+    pristine = path.read_bytes()
+    if not apply_control(path, old, new):
+        print(f"[FAIL] {name}: its anchor is no longer in "
+              f"{original.relative_to(REPO)}")
+        return False, 1, ""
+    status, output = run_suite(private / HERE.relative_to(REPO), owner)
+    path.write_bytes(pristine)
+    caught = suite_failed(status, output)
+    named = any(line.startswith("FAIL " + expect)
+                for line in output.splitlines())
+    #: the checks this control really broke, so the expectation above is
+    #: readable evidence rather than a claim
+    broke = [line[len("FAIL "):].split(" got ")[0].strip()
+             for line in output.splitlines() if line.startswith("FAIL ")]
+    good = caught and (named or name not in NAMED_CHECK_REQUIRED)
+    if caught and named:
+        print(f"[ ok ] {name}: caught by \"{expect}\"")
+    elif good:
+        print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
+              f"broke {sorted(set(broke))[:3]}")
+    elif caught:
+        print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
+              f"{sorted(set(broke))[:3]} broke")
+    else:
+        reason = "the suite stayed green" if TALLY_RE.search(output) else "no completed suite tally"
+        print(f"[FAIL] {name}: {reason} (make exit {status})")
+    return good, status, output
+
+
+def recorded_reasons(private: Path) -> tuple[bool, int, str]:
+    """A RECORDED REASON HAS TO STILL DESCRIBE SOMETHING. Each defect this
+    suite cannot see is still a line in the source; if the line has gone,
+    the reason has gone with it and the entry is a stale claim."""
+    lines, good = [], True
     for name, original, old, _why in NOT_SEPARATELY_OBSERVABLE:
         path = private / original.relative_to(REPO)
         if old not in path.read_text(encoding="utf-8"):
-            print(f"[FAIL] {name}: recorded as not separately observable, "
-                  f"but its anchor is no longer in {original.relative_to(REPO)}")
-            failures += 1
+            lines.append(f"[FAIL] {name}: recorded as not separately observable, "
+                         f"but its anchor is no longer in {original.relative_to(REPO)}")
+            good = False
         else:
-            print(f"[note] {name}: not separately observable here")
-
-    return failures
+            lines.append(f"[note] {name}: not separately observable here")
+    print("\n".join(lines))
+    return good, 0 if good else 1, "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

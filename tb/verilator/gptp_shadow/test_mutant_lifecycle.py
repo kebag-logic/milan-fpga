@@ -16,17 +16,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
+from ci_case_receipts import read_receipts, verify  # noqa: E402
 from owned_process import OwnedProcesses  # noqa: E402
 from process_test_support import (  # noqa: E402
     FACILITY_MODES, FACILITY_SITE, Probe, assert_reaped, commit, eventually, git, identity, install,
     parent as parent_of, running, snapshot, write,
 )
-from mutants import MUTATIONS, NOT_SEPARATELY_OBSERVABLE, planted  # noqa: E402
+from suite_shards import PIECE_SECONDS  # noqa: E402
+from mutants import MUTATIONS, NOT_SEPARATELY_OBSERVABLE, PARTS, inventory, planted  # noqa: E402
 
 DRIVER = "tb/verilator/gptp_shadow/mutants.py"
 SUITE = "tb/verilator/gptp_shadow"
 SOURCE = "hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv"
 DEPENDENCIES = ("gptp-processor", "third_party/verilog-axis")
+#: What the driver loads for a CI leg beside its own imports.
+LEG_MODULES = ("scripts/ci_case_receipts.py", "scripts/suite_shards.py", "scripts/suite_durations.py")
 #: The local headers sim_main.cpp includes. Stated here, independently of the
 #: driver's include walk, so a walk that loses one fails the population check.
 HEADERS = ("tb/common/verilator_harness.hpp", "tb/common/gptp_tx_flags.hpp")
@@ -61,6 +65,12 @@ if "print-inputs" in sys.argv:
     os.execv(real, [real, *sys.argv[1:]])
 control = Path(os.environ["PROBE_CONTROL"])
 root = Path.cwd().parents[2]
+if (control / "legs").exists() and root == Path((control / "legs").read_text()):
+    # A CI leg runs the target's other parts in the caller's own checkout.
+    with (control / "seen").open("a") as seen:
+        seen.write("make " + sys.argv[-1] + "\n")
+    print("1 checks: 1 PASS, 0 FAIL")
+    raise SystemExit(0)
 (control / "workspace").write_text(str(root))
 catalog = json.loads((control / "mutation.json").read_text())
 matches = [row for row in catalog
@@ -113,7 +123,7 @@ def fixture(parent: Path, label: str) -> tuple[Path, Probe]:
     first_party = {name for name in population if not name.startswith(DEPENDENCIES)}
     for relative in sorted(first_party | set(UNRELATED) | {
             DRIVER, "tb/verilator/gptp_shadow/private_inputs.py", "scripts/owned_process.py",
-            "scripts/mutant_stage.py"}):
+            "scripts/mutant_stage.py", *LEG_MODULES}):
         install(root, relative)
     git(root, "init", "-q")
     #: a control may plant its defect in a pinned dependency file, whose
@@ -127,6 +137,7 @@ def fixture(parent: Path, label: str) -> tuple[Path, Probe]:
                 else:
                     write(root / relative, f"pinned dependency input {relative}\n")
         git(root / name, "init", "-q")
+        git(root / name, "remote", "add", "origin", "https://example.invalid/" + name)
         commit(root / name)
     commit(root)
     probe = Probe(root, label)
@@ -169,6 +180,44 @@ def normal(parent: Path, mode: str, repeat: bool = False) -> None:
             assert ("no completed suite tally" if mode == "build" else "stayed green") in output, output
         probe.save(dict(exit=status, iteration=iteration, mutations=seen,
                         source_unchanged=True, scratch_removed=True))
+
+
+def legs(parent: Path) -> None:
+    """CI's legs together run every case of the default target once; a survivor turns its leg red."""
+    root, probe = fixture(parent, "legs")
+    write(probe.control / "legs", str(root))
+    before, names, total = snapshot(root), inventory(), len(PIECE_SECONDS["gptp_shadow"])
+
+    def leg(index: int, mode: str) -> tuple[int, str, Path]:
+        """One leg as scripts/ci_suite_pieces.py starts it."""
+        receipt = probe.control / f"{mode}-{index}.json"
+        probe.env["PROBE_MODE"] = mode
+        probe.start([sys.executable, str(root / DRIVER), "--whole-suite", "--shard", f"{index}/{total}",
+                     "--receipt", str(receipt)])
+        status, output = probe.finish()
+        assert snapshot(root) == before, "caller inputs changed"
+        return status, output, receipt
+
+    ran = [leg(index, "detect") for index in range(total)]
+    assert all(status == 0 for status, _output, _receipt in ran), ran
+    for index, (_status, output, _receipt) in enumerate(ran):
+        assert f"== gptp_shadow cases: checks: {len(names[index::total])}   failures: 0 ==" in output, output
+    assert sum(output.count("[note]") for _status, output, _receipt in ran) == len(NOT_SEPARATELY_OBSERVABLE)
+    seen = (probe.control / "seen").read_text().splitlines()
+    assert sorted(seen) == sorted([row[0] for row in MUTATIONS] + ["make " + target for target in PARTS.values()]), seen
+    head, tree = (subprocess.check_output(["git", "rev-parse", name], cwd=root, text=True).strip()
+                  for name in ("HEAD", "HEAD^{tree}"))
+    receipts = read_receipts([receipt for _status, _output, receipt in ran])
+    assert set(verify(names, receipts, "gptp_shadow", head, tree)) == set(names)
+    status, output, receipt = leg(0, "survive")
+    assert status == 1 and "stayed green" in output, output
+    try:
+        verify(names, [*read_receipts([receipt]), *receipts[1:]], "gptp_shadow", head, tree)
+    except ValueError as exc:
+        assert "unsuccessful or inconsistent case verdict" in str(exc), exc
+    else:
+        raise AssertionError("a surviving defect passed the union")
+    probe.save(dict(exit=status, legs=total, cases=len(names), survivor_refused=True, source_unchanged=True))
 
 
 def accepted(parent: Path, kind: str) -> None:
@@ -421,6 +470,7 @@ def main() -> int:
             normal(parent, "detect", repeat=True)
             normal(parent, "survive")
             normal(parent, "build")
+            legs(parent)
             for kind in ("unrelated", "presentation", "scrubbed", "git-stderr"):
                 accepted(parent, kind)
             ownership(parent)
@@ -439,7 +489,7 @@ def main() -> int:
                 interrupted(parent, signal.SIGKILL, unsafe=True)
             for signum in (signal.SIGINT, signal.SIGTERM):
                 outer_cancellation(parent, signum)
-    print("mutant lifecycle: PASS (normal/repeat, sixteen named defects, survivor, build, unread-file and "
+    print(f"mutant lifecycle: PASS (normal/repeat, {len(MUTATIONS)} named defects, survivor, build, CI legs, unread-file and "
           "Git-setting acceptance, input/Git-redirect/record/facility refusals, INT/TERM/KILL, "
           "unsafe negative controls)")
     return 0
