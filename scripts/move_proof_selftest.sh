@@ -737,7 +737,9 @@ p1_base() {  # <destination>: a snapshot of this checkout, and on top of it a co
   sed -i -e "/^  KL_ctr_change_arb #($/,/^    );$/{/^    );$/r $1.lines" -e 'd}' "$parent"
   sed -i "s# \$R/$P1_CHILD##" "$gate"
   rm -f "$1/$P1_CHILD"
-  if grep -q KL_ctr_change_arb "$parent" "$gate" || ! grep -q '^  end : pp_ctr_event_queue$' "$parent"; then return 1; fi
+  # The parent's comments may name the child, so only its instance and the gate's file entry count as left over.
+  if grep -qE '^ *KL_ctr_change_arb( |$)' "$parent" || grep -qF "$P1_CHILD" "$gate"; then return 1; fi
+  if ! grep -q '^  end : pp_ctr_event_queue$' "$parent"; then return 1; fi
   commit_all "$1" "P1 undone"
 }
 
