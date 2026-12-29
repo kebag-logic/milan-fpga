@@ -518,17 +518,26 @@ def _type_selftest(contract: Contract) -> int:
 
 
 def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], str]]:
-    """The benches' header with a place, a width, a field or a type wrong."""
+    """The benches' header with a place, a width, a field or a type wrong.
+
+    The places are read from the header, so a new field that moves them needs no edit here."""
     hdr = mailbox_fields.PATH
+
+    def row(field: str, lsb: int = 0, half: bool = False, times: int = 1) -> dict[str, str]:
+        """The outputs with one field's line changed: moved up, its entries half as wide, or written more than once."""
+        old = re.search(rf"^    static constexpr Field {field}\{{(\d+), (\d+), (\d+)\}};\n", base[hdr], re.M)
+        first, width, entries = map(int, old.groups())
+        new = f"    static constexpr Field {field}{{{first + lsb}, {width // (1 + half)}, {entries}}};\n"
+        return _plant(base, hdr, old[0], new * times)
+
     return [
-        ("bench header field one bit off", _plant(base, hdr, "q_word{0, 6, 1}", "q_word{1, 6, 1}"),
+        ("bench header field one bit off", row("q_word", lsb=1),
          "bench header: mbx_ctr_dp_req_t differs from the package in q_word"),
-        ("bench header with entries of half the width", _plant(base, hdr, "fmt_in{38, 64, 16}", "fmt_in{38, 32, 16}"),
+        ("bench header with entries of half the width", row("fmt_in", half=True),
          "bench header: mbx_face_t differs from the package in fmt_in"),
         ("bench header field dropped", _plant_line(base, hdr, " gm_id{"),
          "bench header: mbx_evt_dp_t differs from the package in gm_id"),
-        ("bench header field given twice", _plant(base, hdr, "    static constexpr Field q_word{0, 6, 1};\n",
-                                                  "    static constexpr Field q_word{0, 6, 1};\n" * 2),
+        ("bench header field given twice", row("q_word", times=2),
          "bench header: mbx_ctr_dp_req_t differs from the package in a field given twice"),
         ("bench header type missing", _plant(base, hdr, "struct mbx_pub_t {", "struct mbx_pub {"),
          "bench header: the type mbx_pub_t is missing"),
