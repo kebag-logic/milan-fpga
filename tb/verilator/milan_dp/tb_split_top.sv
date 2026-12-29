@@ -39,6 +39,13 @@
 //                interface the bench's ports are unused and the composition is
 //                the one above. N_STREAMS_P is the datapath's streams, the
 //                shape's (one at the shipping 1x1, eight at 8x8).
+//
+//                SPLIT_DP_PARAMS (the recipe's SPLIT_DP_DIR) hands the
+//                datapath a generated list, split_dp_params.svh, in place of
+//                the two parameters above: every parameter the builder binds
+//                for the shape, and the audio clocks on ports of their own.
+//                The wire-timing harness builds this way
+//                (tb/verilator/ctrl_wire_timing/wire_build.py).
 //---------------------------------------------------------------------------//
 `default_nettype none
 
@@ -54,6 +61,10 @@ module tb_split_top
   input  wire                     sys_rst_n,
   input  wire                     dp_clk,
   input  wire                     dp_rst_n,
+`ifdef SPLIT_DP_PARAMS
+  input  wire                     audio_clk,          //! clk_audio_i, 24.576 MHz
+  input  wire                     tdm_clk,            //! clk_tdm_i, the shape's AUDIO_IF_CLK_HZ_P
+`endif
   //! ---- KL_mbx's host port, and its millisecond
   input  wire                     host_req_i,
   input  wire                     host_we_i,
@@ -478,10 +489,19 @@ module tb_split_top
   always_ff @(posedge dp_clk) if (tx_tvalid && tx_tready && tx_tlast) txend_tgl_r <= !txend_tgl_r;
 
   // ---- the split datapath ----------------------------------------------------------
-  milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
+`ifndef SPLIT_DP_PARAMS
+  wire audio_clk = dp_clk;
+  wire tdm_clk   = dp_clk;
+`endif
+  milan_datapath #(
+`ifdef SPLIT_DP_PARAMS
+    `include "split_dp_params.svh"
+`else
+                   .CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
+`endif
                    .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P), .REBOOT_HOLD_MAX_MS_P(REBOOT_HOLD_MAX_MS_P)) u_dp (
     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
-    .clk_audio_i(dp_clk), .clk_tdm_i(dp_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
+    .clk_audio_i(audio_clk), .clk_tdm_i(tdm_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
     .s_axis_mac_rx_tdata(rx_tdata), .s_axis_mac_rx_tkeep(rx_tkeep), .s_axis_mac_rx_tvalid(rx_tvalid),
     .s_axis_mac_rx_tlast(rx_tlast), .s_axis_mac_rx_tready(rx_tready),
     .m_axis_mac_tx_tdata(tx_tdata), .m_axis_mac_tx_tkeep(tx_tkeep), .m_axis_mac_tx_tvalid(tx_tvalid),

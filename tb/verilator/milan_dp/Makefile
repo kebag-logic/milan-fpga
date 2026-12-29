@@ -1132,11 +1132,14 @@ gatereinit-plants:
 # generator's variant (gen_mailbox.py --variant-interfaces), written into
 # SPLIT_MDIR, and tb_split_top gives every interface past the first to the
 # bench. The defaults are the shipping shape with one interface, the split
-# leg's and the twin's own build, its command line unchanged.
+# leg's and the twin's own build, its command line unchanged. SPLIT_DP_DIR
+# names a directory with a generated split_dp_params.svh, the datapath's whole
+# parameter list, which then replaces the parameters below.
 SPLIT_MDIR ?= obj_split
 SPLIT_SHAPE ?= endstation_ax7101_1x1_tdm8
 SPLIT_STREAMS ?= 1
 SPLIT_IF ?= 1
+SPLIT_DP_DIR ?=
 MBX_DIR = $(RTL_DIR)/milan/mailbox
 SPLIT_VARIANT = $(SPLIT_MDIR)/mbx-if$(SPLIT_IF)
 SPLIT_MBX = $(if $(filter 1,$(SPLIT_IF)),$(MBX_DIR),$(SPLIT_VARIANT))
@@ -1146,8 +1149,8 @@ SPLIT_SRCS = $(SPLIT_MBX)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_
        $(MBX_DIR)/KL_mbx_tx.sv $(MBX_DIR)/KL_mbx_evt.sv $(SPLIT_MBX)/KL_mbx.sv \
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
-$(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top -GREBOOT_HOLD_MS_P=2 \
-  -GREBOOT_HOLD_MAX_MS_P=8 \
+$(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top $(if $(SPLIT_DP_DIR),+define+SPLIT_DP_PARAMS +incdir+$(SPLIT_DP_DIR),-GREBOOT_HOLD_MS_P=2 \
+  -GREBOOT_HOLD_MAX_MS_P=8) \
   $(if $(filter-out 1,$(SPLIT_STREAMS)),-GN_STREAMS_P=$(SPLIT_STREAMS) )--Mdir $(SPLIT_MDIR) \
   -CFLAGS "$(if $(filter-out 1,$(SPLIT_IF)),-I$(abspath $(SPLIT_VARIANT)) )-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
   $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
