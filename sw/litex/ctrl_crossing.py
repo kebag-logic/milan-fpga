@@ -6,8 +6,10 @@ KL_mbx_cdc stands between the mailbox and the split datapath. Each part of the c
 KL_mbx_pkg, and a module has at most one port of it in each direction. So the type names the partner, and no list of
 joins is kept: the ports are read from the modules' own headers.
 
-A port without a partner, or with two, is refused before the SoC is written. LiteX itself would accept both: it gives
-an input that nothing drives a register that stays 0.
+A port of one of these types is found by its type, whatever its name. Refused before the SoC is written are a port
+without a partner or with two, a port that is an array where one value is wanted, and a frame port of another width
+than the bytes it carries. LiteX itself would accept them all: it gives an input that nothing drives a register that
+stays 0, and it does not know the width of an instance's port.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from typing import NamedTuple
 
 from sv_ports import module_headers, port_list
 
+#: a port of one of the package's struct types, for ports(): its name says nothing about which ports there are
+STRUCT = r"\bmbx_\w+_t\b"
 #: one port with its direction: a struct type of the mailbox's package or plain wires, then one range at most
 _PORT = re.compile(r"(input|output)\s+(?:(?:wire|logic)\s+)?(?:(mbx_\w+_t)\b\s*)?(?:\[([^\]]+)\]\s*)?(\w+)")
 
@@ -80,18 +84,49 @@ def joins(near: dict[str, Port], far: dict[str, Port], plain: dict[str, str]) ->
 CLOCKS = ("sys_clk_i", "sys_rst_n", "dp_clk_i", "dp_rst_n")
 #: the commit's handshake, the two ports of the crossing that are no struct
 HANDSHAKE = {"m_fw_send_i": "fw_send_o", "m_fw_ack_p_o": "fw_ack_p_i"}
+#: the range of the window's ports: one value for each interface of the contract, of which the builder accepts one
+PER_INTERFACE = "MBX_N_IF_C-1:0"
+#: the bits of a frame port by the last word of its name; the others are single wires
+FRAME_BITS = {"data": 8}
+
+
+def ranged(found: dict[str, Port], wanted: str) -> dict[str, Port]:
+    """The ports unchanged, each of which must have the range `wanted`, "" for one value."""
+    for name, port in found.items():
+        if port.range != wanted:
+            raise ValueError(f"the port {name} has the range [{port.range}], not [{wanted}]")
+    return found
+
+
+def frames(datapath: dict[str, Port], window: dict[str, Port]) -> None:
+    """Refuse a frame port of the datapath that has no partner on the window, or where one of the two has another
+    width than the bytes between them. `o_ctl_rx_data` goes to `rx_data_i`, and `tx_data_o` to `i_ctl_tx_data`."""
+    for name, port in datapath.items():
+        partner = name[len("o_ctl_"):] + ("_i" if port.out else "_o")
+        if partner not in window or window[partner].out == port.out:
+            raise ValueError(f"the datapath's port {name} has no partner {partner} on the window")
+        bits = FRAME_BITS.get(name.rsplit("_", 1)[1], 1)
+        for end, there in ((name, port), (partner, window[partner])):
+            if there.bits() != bits:
+                raise ValueError(f"the frame port {end} has {there.bits()} bits, not {bits}")
 
 
 def split_ports(hdl: Path) -> dict[str, Port]:
-    """milan_datapath's ports of the control face, frames and structs."""
-    return ports(hdl / "milan_datapath.sv", "milan_datapath", r"\b[io]_ctl_")
+    """milan_datapath's ports of the control face: the frames, and every struct of the mailbox's package."""
+    found = ports(hdl / "milan_datapath.sv", "milan_datapath", rf"\b[io]_ctl_|{STRUCT}")
+    ranged({name: port for name, port in found.items() if port.kind}, "")
+    return found
 
 
 def crossing(hdl: Path) -> tuple[dict[str, Port], dict[str, str], dict[str, str]]:
     """KL_mbx_cdc's ports, and the partner of each: on the control host window's top, and on the split datapath."""
     cdc = ports(hdl / "mailbox/KL_mbx_cdc.sv", "KL_mbx_cdc", "")
-    cdc = {name: port for name, port in cdc.items() if name not in CLOCKS}
-    window = ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", r"\bmbx_\w+_t\b|\bfw_(send_o|ack_p_i)\b")
+    cdc = ranged({name: port for name, port in cdc.items() if name not in CLOCKS}, "")
+    handshake = "|".join(HANDSHAKE.values())
+    window = ranged(ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", rf"{STRUCT}|\b({handshake})\b"), PER_INTERFACE)
+    datapath = split_ports(hdl)
+    frames({name: port for name, port in datapath.items() if not port.kind},
+           ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", r"\b[rt]x_\w+_[io]\b"))
     mailbox_side = {name: port for name, port in cdc.items() if name.startswith("m_")}
     datapath_side = {name: port for name, port in cdc.items() if name not in mailbox_side}
-    return cdc, joins(mailbox_side, window, HANDSHAKE), joins(datapath_side, split_ports(hdl), {})
+    return cdc, joins(mailbox_side, window, HANDSHAKE), joins(datapath_side, datapath, {})

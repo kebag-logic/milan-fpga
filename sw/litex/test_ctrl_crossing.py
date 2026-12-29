@@ -8,6 +8,7 @@ for the datapath and compares the nets at the instances with a list of its own.
 
   J1  each port of KL_mbx_cdc and its partner hang on one net
   J2  no other pair hangs on that net
+  J3  the three headers hold no struct port of the mailbox's package beside these, whatever its name
 
 Each run also plants its defects: in copies of the module headers, which the builder must refuse by the port's name,
 and in the builder's joins, which J1 and J2 must catch.
@@ -71,15 +72,24 @@ def nets(text: str, module: str) -> dict[str, str]:
     return dict(re.findall(r"\.(\w+)\s*\(\s*([^\s()]+)\s*\)", bodies[0]))
 
 
+def struct_ports() -> set[tuple[str, str]]:
+    """Each header line that declares a port of a mailbox type: the module and the port's name."""
+    line = re.compile(r"^\s*(?:input|output|inout)\b[^/\n]*\bmbx_\w+_t\b(?:\s*\[[^\]\n]*\])*\s*(\w+)", re.M)
+    return {(Path(header).stem, port) for header in HEADERS
+            for port in line.findall((milan_soc.CTRL_HDL / header).read_text())}
+
+
 def check() -> dict[str, bool]:
-    """Elaborate the join and compare its nets with JOINS."""
+    """Elaborate the join and compare its nets with JOINS, and JOINS with the ports the headers declare."""
     top = Joined()
     text = verilog.convert(top, top.ios, name="joined").main_source
     at = {module: nets(text, module) for module in ("KL_mbx_cdc", "KL_chi_top", "milan_datapath")}
     pairs = [(at["KL_mbx_cdc"].get(port), at[module].get(partner)) for port, module, partner in JOINS]
+    known = {end for port, module, partner in JOINS for end in (("KL_mbx_cdc", port), (module, partner))}
     used = Counter(net for module in at.values() for net in module.values())
     return {"J1 each port and its partner hang on one net": all(a is not None and a == b for a, b in pairs),
-            "J2 no other port hangs on that net": all(used[a] == 2 for a, _ in pairs)}
+            "J2 no other port hangs on that net": all(used[a] == 2 for a, _ in pairs),
+            "J3 no other struct port of the mailbox's package": struct_ports() <= known}
 
 
 #: The last port of the datapath's control face, where a plant adds another one before it.
@@ -99,14 +109,38 @@ REFUSED = (
     ("a second port of one type on the datapath", HEADERS[0],
      LAST, f"  output wire mbx_evt_dp_t o_ctl_more,\n{LAST}", "d_evt_i has 2 partners"),
     ("a new wire of the datapath that nothing joins", HEADERS[0],
-     LAST, f"  input wire i_ctl_new,\n{LAST}", "nothing in the split placement joins the datapath's i_ctl_new"),
+     LAST, f"  input wire i_ctl_new,\n{LAST}", "the datapath's port i_ctl_new has no partner new_o on the window"),
+    ("a second port for the settings, under a name of another kind", HEADERS[0],
+     LAST, f"  input wire mbx_face_t i_settings,\n{LAST}", "d_face_o has 2 partners ['i_ctl_face', 'i_settings']"),
+    ("a mailbox type that no port of the crossing has", HEADERS[0],
+     LAST, f"  input wire mbx_ctr_sys_req_t i_question,\n{LAST}", "no port of the crossing joins i_question"),
+    ("two sets of settings from the crossing", HEADERS[1],
+     "output mbx_face_t             d_face_o", "output mbx_face_t [1:0]       d_face_o",
+     "the port d_face_o has the range [1:0], not []"),
+    ("two sets of settings at the datapath", HEADERS[0],
+     "input  wire mbx_face_t         i_ctl_face", "input  wire mbx_face_t [1:0]   i_ctl_face",
+     "the port i_ctl_face has the range [1:0], not []"),
+    ("an unpacked array of settings", HEADERS[1],
+     "d_face_o,", "d_face_o [2],", "cannot read the port `output mbx_face_t d_face_o [2]`"),
+    ("one set of settings where the window has one for each interface", HEADERS[2],
+     "output mbx_face_t [MBX_N_IF_C-1:0]", "output mbx_face_t",
+     "the port face_o has the range [], not [MBX_N_IF_C-1:0]"),
+    ("a frame byte of seven bits into the datapath", HEADERS[0],
+     "input  wire [7:0]  i_ctl_tx_data", "input  wire [6:0]  i_ctl_tx_data",
+     "the frame port i_ctl_tx_data has 7 bits, not 8"),
+    ("a frame byte of nine bits out of the window", HEADERS[2],
+     "output logic [7:0]                            tx_data_o", "output logic [8:0]  tx_data_o",
+     "the frame port tx_data_o has 9 bits, not 8"),
+    ("a frame flag of two bits", HEADERS[0],
+     "output wire        o_ctl_rx_last", "output wire [1:0]  o_ctl_rx_last",
+     "the frame port o_ctl_rx_last has 2 bits, not 1"),
     ("a port whose declaration cannot be read", HEADERS[1],
      "m_evt_o,", "m_evt_o, m_evt2_o,", "cannot read the port `m_evt2_o`"),
 )
 
 
-def refused(work: Path, what: str, name: str, old: str, new: str, words: str) -> bool:
-    """Whether the builder refuses a planted header by the words given."""
+def on_headers(work: Path, name: str, old: str, new: str) -> dict[str, bool]:
+    """The checks on a copy of the headers with one text replaced. The builder's refusal is a ValueError."""
     shutil.rmtree(work, ignore_errors=True)
     for header in HEADERS:
         (work / header).parent.mkdir(parents=True, exist_ok=True)
@@ -114,15 +148,26 @@ def refused(work: Path, what: str, name: str, old: str, new: str, words: str) ->
     (work / name).write_text(replaced((work / name).read_text(), old, new))
     milan_soc.CTRL_HDL = work
     try:
-        check()
+        return check()
+    finally:
+        milan_soc.CTRL_HDL = TRACKED
+
+
+def refused(work: Path, what: str, name: str, old: str, new: str, words: str) -> bool:
+    """Whether the builder refuses a planted header by the words given."""
+    try:
+        on_headers(work, name, old, new)
         said = "accepted"
     except ValueError as error:
         said = str(error)
-    finally:
-        milan_soc.CTRL_HDL = TRACKED
     ok = words in said
     print(f"[{'PASS' if ok else 'FAIL'}] planted: {what}: {said}")
     return ok
+
+
+def by_prefix(find: Callable, hdl: Path) -> dict:
+    """The builder's ports of the datapath, without a struct port whose name lacks the usual prefix."""
+    return {name: port for name, port in find(hdl).items() if name[1:].startswith("_ctl_")}
 
 
 def swapped(find: Callable, near: dict, far: dict, plain: dict) -> dict:
@@ -151,6 +196,12 @@ def planted(work: Path) -> bool:
         verdicts = check()
         milan_soc.ctrl_crossing.joins = find
         results.append(caught(what, verdicts, {name for name in verdicts if name.startswith(expected)}))
+    find = milan_soc.ctrl_crossing.split_ports
+    milan_soc.ctrl_crossing.split_ports = functools.partial(by_prefix, find)
+    verdicts = on_headers(work, HEADERS[0], LAST, f"  input wire mbx_face_t i_settings,\n{LAST}")
+    milan_soc.ctrl_crossing.split_ports = find
+    results.append(caught("a builder that knows a port by its name alone", verdicts,
+                          {name for name in verdicts if name.startswith("J3")}))
     return all(results)
 
 
