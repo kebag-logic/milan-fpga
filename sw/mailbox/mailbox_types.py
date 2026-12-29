@@ -113,7 +113,7 @@ EVENTS = (
     ("asp_chg_p", ("AS_PATH_CHANGED",), "pulse: the served AS_PATH sequence changed"),
     ("amap_wr_p", ("AMAP_LIVE_WRITE",), "pulse: an edit's commit beat changed the live map"),
     ("link_up", ("LINK",), "a level, always valid: the link is up"),
-    ("gm_change_p", ("GM",), "pulse: the grandmaster changed"),
+    ("gm_change_p", ("GM",), "pulse: a new grandmaster or gPTP domain"),
     ("gm_id", ("GM.W2.ID_HI", "GM.W1.ID_LO"), "gptp_grandmaster_id, held from a cycle before gm_change_p"),
     ("gptp_domain", ("GM.W3.DOMAIN",), "gptp_domain_number, held from a cycle before gm_change_p"),
 )
