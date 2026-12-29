@@ -66,8 +66,8 @@ SRP runs through lwSRP.
 The fabric keeps framing, timestamps and the media path.
 It also keeps hard-deadline timers and an ingress filter.
 
-It keeps the gPTP plane until #665 lane F6.
-Then firmware owns the protocol and servo.
+It keeps the gPTP plane today, protocol and servo.
+A move to firmware [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The two exchange frames through packet mailboxes.
 Those are block-RAM rings with a doorbell per ring.
@@ -169,7 +169,7 @@ in words, and storage the producer writes only past the consumer's tail.
   flushes a ring to TX_HEAD on a malformed one, because a length that cannot
   be trusted leaves no next record to find. TX_TAIL moves only after the last
   byte has left.
-- **Event record:** four words. Its sources are link level changes and grandmaster changes. The gPTP plane publishes the latter until #665 lane F6. Its sources also include fabric timer expiries, tagged by arm. The centisecond tick is the fourth source.
+- **Event record:** four words. Its sources are link level changes and grandmaster changes. The gPTP plane publishes the latter today. Its sources also include fabric timer expiries, tagged by arm. The centisecond tick is the fourth source.
 
 Records leave **MRP first, then in commit order across the other channels**
 (#1109, under #1106's class order; commit order is the ruling on PR #668,

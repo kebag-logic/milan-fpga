@@ -13,7 +13,8 @@ All-fabric stays built and gated until the full qualification (NFR-SCOUT-02).
 Then the processor is deleted and no all-fabric build remains.
 
 Framing, timestamps, ingress filtering and media remain in fabric.
-gPTP stays in fabric until F6, then moves to firmware.
+The fabric gPTP plane owns gPTP today.
+A move to the control CPU [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines placement and service timing.
 The implementation sections below describe the all-fabric build.
@@ -78,7 +79,7 @@ entity. `KL_maap` remains the fabric multicast allocator through
 
 ## 4. Time and media clocks
 
-Until F6, the fabric gPTP plane owns release-image PHC discipline.
+The fabric gPTP plane owns release-image PHC discipline today.
 It publishes GM, parent, path and peer-delay state.
 
 It also publishes synchronization, AS-capable and time-uncertain state.

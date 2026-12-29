@@ -42,7 +42,7 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 
 | Term | Meaning |
 |---|---|
-| **gPTP** | IEEE 802.1AS generalized precision time protocol. The fabric plane is the sole product owner until F6; firmware then owns the protocol and servo. |
+| **gPTP** | IEEE 802.1AS generalized precision time protocol. The fabric plane is the sole product owner today. gPTP moves to flexPTP on the control CPU when measurements show fewer FPGA resources and no loss of quality against the fabric plane; hardware timestamps and the PTP clock stay in the fabric ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)). |
 | **PHC** | The in-fabric PTP Hardware Clock from which event and presentation timestamps are drawn. |
 | **Grandmaster (GM)** | The selected source of domain time. |
 | **Peer delay (pdelay)** | Link-delay measurement between adjacent time-aware ports. |

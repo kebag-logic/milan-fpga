@@ -302,7 +302,7 @@ AECP's declarations belong to the firmware until S5c and to the stack after it; 
 
 Decided:
 
-- gPTP stays in the FPGA. So [`F:docs/ARCHITECTURE_HW_SW_SPLIT.md:51`](../ARCHITECTURE_HW_SW_SPLIT.md), `:84`, `:119-122` and the software gPTP switch of the host window (`F:hdl/milan/chi/KL_chi_top.sv:23`) are to be corrected.
+- The fabric gPTP plane owns gPTP today. gPTP moves to flexPTP on the control CPU when measurements show fewer FPGA resources and no loss of quality against the fabric plane; hardware timestamps and the PTP clock stay in the fabric ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)). The software gPTP switch of the host window (`SW_GPTP_P` of `KL_chi_top`) is for that move.
 - With `block-ram` the memory bus is absent.
 - The datapath's 80 control ports may become 19: eleven generated structs and the 8 ports of the two byte streams (F3).
 - AECP's core goes under MIT when it moves (S5c); the device-side files keep their licence.
