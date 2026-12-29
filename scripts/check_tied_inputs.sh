@@ -34,8 +34,8 @@
 # a second or two, so it can also run alone before anything is synthesised.
 #
 # A STRUCT INPUT carries many values, and one dead field hides behind the live
-# ones. scripts/check_struct_inputs.py, called from here, reads its wiring in
-# LiteX. syn/yosys/check_struct_fields.py reads the fields where the RTL makes
+# ones. scripts/check_struct_inputs.py, called from here, lets LiteX wire the
+# whole face alone. syn/yosys/check_struct_fields.py reads the fields where the RTL makes
 # them; that needs Yosys, so run.sh calls it beside this script.
 #
 # STRICT MODE (Rule 13). Two extractions below are allowed to come back empty
@@ -218,8 +218,8 @@ report_stale_allowlist() {
   done <<< "$ALLOWLIST"
 }
 
-#! the struct inputs: a tie of the whole port, or of one field of it, that the lines above
-#  cannot show. Exit 2 is a wiring line it cannot read, or a planted tie it did not find.
+#! the struct inputs: a tie of one, or of a field of one, does not show in the lines above, so
+#  every line that wires one alone is refused. Exit 2: a header it cannot read, or a dead plant.
 check_struct_ties() {
   local rc=0
   python3 "$R/scripts/check_struct_inputs.py" --soc "$SOC" || rc=$?
@@ -235,7 +235,7 @@ summarise() {
     echo "TIED-INPUT GATE: FAIL — $n_dead unjustified never-overridden tie(s), $n_stale stale entr(y/ies)."
     echo "  Either drive the port from a real wiring site, or add a justified-tie"
     echo "  line (kw|reason|where the reason is recorded) to ALLOWLIST in $0."
-    echo "  A struct input, or a field of one, has no such line: drive it."
+    echo "  A struct input has no such line: see scripts/check_struct_inputs.py."
     exit 1
   fi
   echo "TIED-INPUT GATE: PASS ($n_ok justified tie(s), no unjustified ones)"

@@ -1129,10 +1129,11 @@ Proves synthesizability off-Xilinx, not behaviour (layer 1 does that) and
 not timing. See [Section 5 of ../integration/PORTING_GUIDE.md](../integration/PORTING_GUIDE.md#5-proving-it---the-open-toolchain-portability-check).
 `run.sh` ends with two structural checks. The tied-input gate
 ([`scripts/check_tied_inputs.sh`](../../scripts/check_tied_inputs.sh), the RMON class) looks for datapath
-inputs that no build drives. A struct input carries many values, so the gate also looks for one
-dead field: [`check_struct_inputs.py`](../../scripts/check_struct_inputs.py) in the LiteX wiring, and
-[`check_struct_fields.py`](../../syn/yosys/check_struct_fields.py) in the netlists of the modules that
-make the values. The second check is the
+inputs that no build drives. A struct input carries many values, so the gate also guards each field.
+[`check_struct_inputs.py`](../../scripts/check_struct_inputs.py) refuses every line of `milan_soc.py`
+that wires a struct input apart from the whole face.
+[`check_struct_fields.py`](../../syn/yosys/check_struct_fields.py) looks for constant fields in the
+netlists of the modules that make the values. The second check is the
 observer-purity check ([`syn/yosys/check_tap_purity.sh`](../../syn/yosys/check_tap_purity.sh) — taps/telemetry must
 never drive the observed streams' nets; standalone it is exit-coded and
 self-tests against a deliberately-broken fixture).

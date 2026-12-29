@@ -16,13 +16,17 @@ those of run.sh, so what is judged here is what the gate synthesises.
 Which bits a field has is not computed here: a small module sets one field at a time to ones, and the same tools say
 which bits are 1.
 
-A field that is constant on purpose needs a line in EXPECTED with its reason and the place that records it. A line
-whose field is not constant is refused too. The plants run each time: a field that KL_mbx never loads, and one that
-KL_mbx_cdc ties, must both be found, each alone.
+A field that is constant on purpose needs a line in EXPECTED: the field, the output where it is constant, how many of
+its bits, the reason, and the place that records it. It excuses those bits there and no others. A line that no longer
+fits is refused. Four plants run each time, two in a module. All must be found, and nothing beside them: a field that
+KL_mbx never loads, one entry of an array that it holds at 0, a field that KL_mbx_cdc ties, and one that it leaves
+without a driver.
 
 Its limit: a bit that logic can still move counts as live, whether or not a meaning reaches it. With every load of
 KL_mbx's registers removed at once, 61 of the 65 fields are reported. The other four are the `req` bits of the
-windows: a write strobe sets them, not a value. And no netlist shows a field that the firmware never writes.
+windows: a write strobe sets them, not a value. A handshake that never starts is not seen either: its start bit can
+only hold itself at 0, and Yosys does not fold that. The `split` bench contains the crossing and sees it. And no
+netlist shows a field that the firmware never writes.
 
 run.sh calls this as a part of its tied-input gate, in the one shard that runs the structural checks.
 
@@ -52,19 +56,27 @@ HDL = ROOT / "hdl/milan"
 MAILBOX, CROSSING, PACKAGE = (HDL / "mailbox" / f"{name}.sv" for name in ("KL_mbx", "KL_mbx_cdc", "KL_mbx_pkg"))
 WINDOW = "KL_chi_top"
 
-#: Fields that are constant on purpose, by "PORT.FIELD" of milan_datapath: (why, where that is recorded).
-EXPECTED: dict[str, tuple[str, str]] = {}
+#: Fields that are constant on purpose. The key is "PORT.FIELD" of milan_datapath and the "MODULE.PORT" where it is
+#: constant, as the finding prints them; the value is the number of constant bits, why, and where that is recorded.
+EXPECTED: dict[tuple[str, str], tuple[int, str, str]] = {}
 
-#: The planted defects: what it is, the module that is judged, the file, its text, the text instead, the dead field.
+#: The planted defects: what it is, the module that is judged, the file, its text, the text instead, the dead field,
+#: which stands for each field inside it too.
 PLANTS = (
     ("a register of KL_mbx that nothing loads", WINDOW, MAILBOX,
      re.compile(r"pub_licence_r\[pub_if_w\] <= [^;]+;"), "pub_licence_r[pub_if_w] <= '0;", "i_ctl_pub.licence"),
     ("a field that KL_mbx_cdc ties", CROSSING.stem, CROSSING,
      re.compile(r"assign d_face_o = fw_r;"),
      "always_comb begin d_face_o = fw_r; d_face_o.restore.busy = 1'b0; end", "i_ctl_face.restore.busy"),
+    ("a field that KL_mbx_cdc leaves without a driver", CROSSING.stem, CROSSING,
+     re.compile(r"\.d_rq_o\(d_ctr_req_o\.q\)"), ".d_rq_o()", "i_ctl_ctr_req.q"),
+    ("one entry of an array that KL_mbx holds at 0", WINDOW, MAILBOX,
+     re.compile(r"pub_o\[i\]\.src_sid\[e\] = "), "pub_o[i].src_sid[e] = (e == 0) ? '0 : ", "i_ctl_pub.src_sid"),
 )
 
 Bits = list[int | str]
+#: The constant bits of each field that has some, and how many bits the field has, by the key of EXPECTED.
+Found = dict[tuple[str, str], tuple[int, int]]
 
 
 class Judged(NamedTuple):
@@ -153,9 +165,8 @@ def judged() -> list[Judged]:
     return rows
 
 
-def constant_fields(rows: list[Judged], outputs: dict[str, Bits], places: dict[str, dict[str, list[int]]]
-                    ) -> dict[str, str]:
-    """The fields of `rows` that hold a constant bit, by "PORT.FIELD" of the datapath, with the words to print."""
+def constant_fields(rows: list[Judged], outputs: dict[str, Bits], places: dict[str, dict[str, list[int]]]) -> Found:
+    """The fields of `rows` that hold a constant bit."""
     found = {}
     for row in rows:
         bits = outputs[row.port]
@@ -164,37 +175,68 @@ def constant_fields(rows: list[Judged], outputs: dict[str, Bits], places: dict[s
         for field, own in places[row.kind].items():
             dead = [bits[at] for at in own if isinstance(bits[at], str)]
             if dead:
-                found[f"{row.feeds}.{field}"] = f"{len(dead)} of {len(own)} bits constant at {row.module}.{row.port}"
+                found[f"{row.feeds}.{field}", f"{row.module}.{row.port}"] = len(dead), len(own)
     return found
 
 
-def planted(source: Path, old: re.Pattern[str], new: str, sources: list[str], work: Path) -> list[str]:
-    """`sources` with a copy of `source` in its place, whose one text `old` is `new`."""
-    text, hits = old.subn(lambda _: new, source.read_text())
-    if hits != 1 or str(source) not in sources:
-        raise Unreadable(f"{source.name} has {hits} places for the plant, not one")
+def planted(top: str, sources: list[str], work: Path) -> list[str]:
+    """`sources` with a copy of each file that a plant for `top` changes."""
     work.mkdir()
-    (work / source.name).write_text(text)
-    return [str(work / source.name) if name == str(source) else name for name in sources]
+    for what, module, source, old, new, _ in PLANTS:
+        if module != top:
+            continue
+        copy = work / source.name
+        text, hits = old.subn(lambda _, new=new: new, (copy if copy.exists() else source).read_text())
+        if hits != 1 or not {str(source), str(copy)} & set(sources):
+            raise Unreadable(f"{source.name} has {hits} places for the plant `{what}`, not one")
+        copy.write_text(text)
+        sources = [str(copy) if name == str(source) else name for name in sources]
+    return sources
 
 
-def judge(work: Path) -> tuple[dict[str, str], list[str]]:
-    """The constant fields of the tree, and the plants that were not found alone."""
+def misjudged(top: str, tree: Found, found: Found) -> list[str]:
+    """The plants for `top` that `found` lacks, and what it holds beside them and the findings of the `tree`."""
+    new = [name for (name, place), bits in found.items() if tree.get((name, place)) != bits]
+    fields = {field: what for what, module, *_, field in PLANTS if module == top}
+    lost = [what for field, what in fields.items() if not any(f"{name}.".startswith(f"{field}.") for name in new)]
+    beside = [name for name in new if not any(f"{name}.".startswith(f"{field}.") for field in fields)]
+    return [f"plant not found: {what}" for what in lost] + [f"found beside the plants: {name}" for name in beside]
+
+
+def judge(work: Path) -> tuple[Found, list[str]]:
+    """The constant fields of the tree, and what is wrong with the verdict on the plants."""
     rows = judged()
     recipes = {top: recipe(top) for top in (WINDOW, CROSSING.stem)}
-    jobs = [(top, recipes[top][1]) for top in recipes]
-    jobs += [(top, planted(source, old, new, recipes[top][1], work / f"plant{at}"))
-             for at, (_, top, source, old, new, _) in enumerate(PLANTS)]
+    jobs = [(top, sources) for top, (_, sources) in recipes.items()]
+    jobs += [(top, planted(top, sources, work / f"plants_{top}")) for top, (_, sources) in recipes.items()]
     with ThreadPoolExecutor() as pool:
         placed = pool.submit(field_bits, {row.kind for row in rows}, work)
         nets = [pool.submit(netlist, top, recipes[top][0], sources, work / f"job{at}")
                 for at, (top, sources) in enumerate(jobs)]
         found = [constant_fields([row for row in rows if row.module == top], net.result(), placed.result())
                  for (top, _), net in zip(jobs, nets)]
-    tree = {name: words for one in found[:len(recipes)] for name, words in one.items()}
-    dead = [f"{what}: found {sorted(set(one) - set(tree))}, not {field}"
-            for (what, *_, field), one in zip(PLANTS, found[len(recipes):]) if set(one) - set(tree) != {field}]
-    return tree, dead
+    tree = {key: bits for one in found[:len(recipes)] for key, bits in one.items()}
+    return tree, [line for top, one in zip(recipes, found[len(recipes):]) for line in misjudged(top, tree, one)]
+
+
+def report(found: Found) -> int:
+    """Print each constant field, with its reason where EXPECTED has one that fits, and count what is refused."""
+    refused = 0
+    for (name, place), (dead, bits) in found.items():
+        words = f"{name}: {dead} of {bits} bits constant at {place}"
+        excused, why, where = EXPECTED.get((name, place), (0, "", ""))
+        if excused == dead and why.strip() and where.strip():
+            print(f"  [expected] {words}\n            why:       {why}\n            recorded:  {where}")
+            continue
+        refused += 1
+        print(f"  [WARNING] {words}  - dead in silicon, whatever a bench says")
+        if (name, place) in EXPECTED:
+            print(f"            its line in EXPECTED does not fit: {excused} bits, why `{why}`, record `{where}`")
+    for name, place in EXPECTED:
+        if (name, place) not in found:
+            refused += 1
+            print(f"  [STALE]   {name} is in EXPECTED for {place}, and it is not constant there")
+    return refused
 
 
 def main() -> int:
@@ -206,19 +248,15 @@ def main() -> int:
     except (Unreadable, ValueError, OSError) as refusal:
         print(f"check_struct_fields: could not judge: {refusal}")
         return 2
-    for name, words in found.items():
-        why, where = EXPECTED.get(name, ("", ""))
-        print(f"  [expected] {name}: {words}\n            why:       {why}\n            recorded:  {where}" if why
-              else f"  [WARNING] {name}: {words}  - dead in silicon, whatever a bench says")
-    stale = [name for name in EXPECTED if name not in found]
-    for name in stale:
-        print(f"  [STALE]   {name} is in EXPECTED, and it is not constant")
+    refused = report(found)
     for line in dead:
-        print(f"check_struct_fields: the plant was not judged as it must be: {line}")
-    unjustified = [name for name in found if name not in EXPECTED]
-    print(f"struct fields: constant {len(found)}   unjustified: {len(unjustified)}   stale: {len(stale)}   "
-          f"plants: {len(PLANTS)}   time: {time.monotonic() - started:.0f} s")
-    return 2 if dead else int(bool(unjustified or stale))
+        print(f"check_struct_fields: {line}")
+    print(f"struct fields: constant {len(found)}   refused: {refused}   plants: {len(PLANTS)}   "
+          f"time: {time.monotonic() - started:.0f} s")
+    if refused:
+        print("STRUCT-FIELD GATE: FAIL. Drive the field where it is made, or give it a line in EXPECTED in "
+              "syn/yosys/check_struct_fields.py.")
+    return 2 if dead else int(bool(refused))
 
 
 if __name__ == "__main__":
