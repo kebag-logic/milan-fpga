@@ -5599,8 +5599,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
 
     .mac_rx_tvalid_i (s_axis_mac_rx_tvalid),
     .mac_rx_tready_i (s_axis_mac_rx_tready),
-    .mac_rx_tlast_i  (s_axis_mac_rx_tlast),
-    .mac_rx_tuser_i  (s_axis_mac_rx_tuser),
+    .mac_rx_tlast_i  (s_axis_mac_rx_tlast), .mac_rx_tuser_i (s_axis_mac_rx_tuser),
     .avtp_accept_p_i (avtprx_accept_p),
     .dpkt_tvalid_i   (dpkt_pcm_tvalid_w),
     .dpkt_tready_i   (dpkt_pcm_tready_w),

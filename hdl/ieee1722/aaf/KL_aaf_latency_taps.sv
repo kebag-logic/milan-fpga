@@ -36,12 +36,6 @@
                 aborts and re-arms a stuck token (timeouts++), so a dropped
                 frame can never wedge the chain.
 
-                A FRAME WITH A WRONG FCS (#1035) is dropped by every receiver,
-                so it must not be measured. This is known only at its last
-                beat: a measurement that the frame itself has started is then
-                given up without a trace. One that an earlier frame started
-                goes on.
-
                 COHERENCE - the token is followed by ORDER, not by a threaded
                 frame id (no invasive per-module tag). Under steady single-
                 stream AAF flow the next-edge at each stage is that frame's;
@@ -82,7 +76,9 @@ module KL_aaf_latency_chain #(
   input  wire [31:0]                 now_i,        //! gPTP ns epoch source (ptp_now[31:0])
   input  wire [N_STAGES_P-1:0]       stage_p_i,    //! per-stage valid-edge pulses
   input  wire                        s0_end_i,     //! a frame ends at stage 0
-  input  wire                        s0_bad_i,     //! with s0_end_i: it is dropped, its measurement counts for nothing
+  //! with s0_end_i: its FCS is wrong and every receiver drops it (#1035). A measurement that this frame started is
+  //! given up without a trace; one that an earlier frame started goes on
+  input  wire                        s0_bad_i,
 
   output wire [31:0]                 epoch_o,      //! gPTP ns at last completed frame's stage 0
   output wire [15:0]                 samples_o,    //! completed reference frames (saturating)
@@ -221,9 +217,7 @@ module KL_aaf_latency_chain #(
           end
         end
       end
-      else if (open_r && s0_end_i && s0_bad_i) begin
-        active_r <= 1'b0;                     //! its own frame is dropped (#1035)
-      end
+      else if (open_r && s0_end_i && s0_bad_i) active_r <= 1'b0;   //! its own frame is dropped (#1035)
       else if (to_r == '0) begin
         //! token timed out mid-chain: abort and re-arm
         active_r   <= 1'b0;
@@ -321,6 +315,7 @@ module KL_aaf_latency_taps #(
   ) tx_chain (
     .clk_i (clk_i), .rst_n (rst_n), .en_i (en_i), .clr_i (clr_i),
     .cyc_i (cyc_r), .now_i (now_i), .stage_p_i (tx_stage_p_i),
+    // a sent frame is never dropped for its FCS
     .s0_end_i (1'b0), .s0_bad_i (1'b0),
     .epoch_o (tx_epoch_o), .samples_o (tx_samples_o), .timeouts_o (tx_timeouts_o),
     .last_o (tx_last_o), .min_o (tx_min_o), .max_o (tx_max_o),

@@ -50,7 +50,7 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # 
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=872 unnamed_blocks=6  # the MAC's mark for a wrong FCS reaches every receiver (#1035)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=872 unnamed_blocks=5  # the MAC's mark for a wrong FCS reaches every receiver (#1035)
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=70  # the MAC's mark for a wrong FCS reaches every receiver (#1035)
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
