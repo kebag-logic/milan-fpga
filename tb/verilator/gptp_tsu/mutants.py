@@ -208,7 +208,8 @@ def main() -> int:
         return 0
 
     original = SOURCE.read_text()
-    missed = [f"the judge on {text!r}" for status, text, caught in VERDICTS if verdict(status, text, (BAD,))[0] != caught]
+    missed = [f"the judge on {text!r}" for status, text, caught in VERDICTS
+              if verdict(status, text, (BAD,))[0] != caught]
     with mutant_stage.directory("gptp_tsu_mut_") as scratch:
         root = Path(scratch)
         if not golden_run(root / "golden"):

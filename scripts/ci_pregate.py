@@ -182,7 +182,8 @@ subprocess.run([os.environ["MILAN_RV32_CC"], FLAGS, "-c", "a.c", "-o", sys.argv[
 """
 
 
-def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str], wiring: Sequence[str] = ()) -> int:
+def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str],
+           wiring: Sequence[str] = ()) -> int:
     """Print every check's annotations and the summary; the exit status is the refusals' alone."""
     for warning in warnings:
         print(annotation("warning", COVERAGE_TITLE, warning))
