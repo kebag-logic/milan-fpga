@@ -224,7 +224,7 @@ Three more things the generator must keep. `KL_mbx` has every field once for eac
 
 Inside the datapath no logic changes. The split branch reads the fields where it read the ports; there is no second set of wires with the old names between them, so a name has to be learned once. `CTRL_ENTRIES_P` (`:160`) is gone, because the widths come from the package; the shape guard at `:5994-5997` stays, against the package's widths.
 
-Verilator shows a struct port to C++ as one vector. So the generator also writes `tb/common/mbx_dp_fields.hpp`, the place of each field, and a bench names a field and never a bit.
+Verilator shows a struct port to C++ as one vector. So the generator also writes `tb/common/mbx_dp_fields.hpp`, the place of each field, and a bench names a field, never a port or a bit. A field belongs to the port of its type, so it cannot be looked for in another.
 
 The types are generated from the contract, so the face still has one description. F3 changes the datapath's boundary; that is decided for these 80 ports only.
 

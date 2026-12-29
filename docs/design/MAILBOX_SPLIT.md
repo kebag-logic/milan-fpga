@@ -1871,7 +1871,8 @@ python3 sw/mailbox/gen_mailbox.py --write
 ```
 
 It writes the types, `KL_mbx.sv`, the firmware's constants and the field list
-of the benches. The ports and the SoC builder follow without an edit.
+of the benches that drive the datapath. The ports and the SoC builder follow
+without an edit.
 
 | You add | Edit | If you forget it |
 |---|---|---|
@@ -1882,13 +1883,17 @@ of the benches. The ports and the SoC builder follow without an edit.
 | a field of a question | its name and place in the window's type in `TYPES` | the generator: `is in no type` |
 | | for a new register, its name in the window's `request` list of the contract | the generator: `is not in the CTR window's request` |
 | | a row of class R, and the answer logic that reads it | the census, as above |
+| any field above | the register's fields by hand in the `mbx` suite: `suite.hpp` for a published value, else `frames.hpp`, `bench.hpp` and `tb_mbx_top.sv` | `make run-if2` of the suite: `P1` or `F1` fails |
+| | the register's mask in the host model `mbx_model.c` | the same checks, in the run on the host model |
 | an answer | the answer logic alone. An answer is one word without fields, so a new one is asked for by a new value of the question's `word`, `sel` or `kind` | no check: test it in the `split` leg |
 | an event | its row in `EVENTS` of `mailbox_types.py`; also in `DP_EVENTS`, if its name or its meaning differs on the datapath side | the generator: `is in no type` |
 | | its input at `KL_mbx_evt` | the compiler: `Pin not found` |
 | | its field in `KL_mbx_cdc`, once on each side | the compiler: `Assignment pattern missed`; `make split-cdc`: `an input that nothing reads` |
 | | its line in the split branch of `milan_datapath` | the census: `nothing in the split datapath drives it` |
 | | a row of class E | the census: `unmapped split port` |
-| | the record `KL_mbx_evt` posts, the same in the host model `mbx_model.c`, and the driver `mbx.c` that reads it | no check: test the record in the `mbx` suite |
+| | its input in the suite's `tb_mbx_top.sv` | the compiler: `Assignment pattern missed` |
+| | the record `KL_mbx_evt` posts, the same in the host model, and the driver `mbx.c` that reads it | no check, until the suite's `F8` raises the event: then the model must post it too |
+| | a step in `check_events` of `sim_split.cpp` that raises it in the datapath | no check |
 
 A published value, a setting and a question cross as one whole struct. The
 crossing needs no edit for a new field in them. Only an event does.
