@@ -80,6 +80,9 @@
 //         input sees it. It is not counted, judged or read out, and is no
 //         DEPKT drop; the gap in the sequence numbers shows the loss (#1035).
 //         The flag counts only with the last beat
+//   [FO17] eight inputs on one stream, six full PDUs, then two long frames
+//         with a wrong FCS that find the store full: the store counts no
+//         drop, and each input receives the six PDUs (#1035)
 //
 // Usage: make -C tb/verilator/avtp_rxmon fanout   (built at N_STREAMS_P=8)
 
@@ -140,6 +143,7 @@ class FanOut {
         a_pdu_no_input_accepts_then_one_they_do();
         a_frame_ending_on_its_match_beat_then_a_full_one();
         a_frame_with_a_wrong_fcs_between_two_good_ones();
+        frames_with_a_wrong_fcs_that_find_the_store_full();
         a_burst_of_frames_ending_on_their_match_beat_to_eight_inputs();
         a_dense_burst_to_eight_inputs_overflows_the_store();
         a_pdu_off_its_inputs_frame_size_is_discarded_whole();
@@ -605,6 +609,30 @@ class FanOut {
             ck("[FO16] the bad frame is no DEPKT drop", s, ((lctx_rd(s, W_DEPKT) >> 16) & 0xFFFF) - b.ddrop[s], 0);
             ck("[FO16] the lost sequence number is one SEQ_NUM_MISMATCH", s, lctx_rd(s, W_SM) - b.sm[s], 1);
         }
+    }
+
+    void frames_with_a_wrong_fcs_that_find_the_store_full() {
+        std::printf("\n[FO17] eight inputs on one stream: six full PDUs, then two long frames with a wrong FCS\n");
+        for (int s = 2; s < kStreams; s++) bind(s, kTalkerA, true);
+        cyc(200);
+        const Snap b = snap();
+        const long drops = dut->pcm_drops_o;
+        std::vector<Pdu> sent;
+        for (int k = 0; k < 6; k++) {
+            sent.push_back(payload());
+            feed(aaf(0, 8, sent.back()), 40);    // a gap in which the monitor queues the PDU for all eight
+        }
+        for (int k = 0; k < 2; k++) {
+            std::vector<uint8_t> f = aaf(0, 8, payload());
+            f.resize(1514);
+            feed(f, 0, true);
+        }
+        cyc(20000);
+        flush_iv();
+        for (int s = 0; s < kStreams; s++) received("[FO17]", s, b, sent);
+        ck("[FO17] a frame with a wrong FCS is no drop of the store", 0, dut->pcm_drops_o - drops, 0);
+        for (int s = 2; s < kStreams; s++) bind(s, kTalkerA, false);
+        cyc(200);
     }
 
     void a_burst_of_frames_ending_on_their_match_beat_to_eight_inputs() {

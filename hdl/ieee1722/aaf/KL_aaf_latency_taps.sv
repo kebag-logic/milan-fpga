@@ -36,6 +36,12 @@
                 aborts and re-arms a stuck token (timeouts++), so a dropped
                 frame can never wedge the chain.
 
+                A FRAME WITH A WRONG FCS (#1035) is dropped by every receiver,
+                so it must not be measured. This is known only at its last
+                beat: a measurement that the frame itself has started is then
+                given up without a trace. One that an earlier frame started
+                goes on.
+
                 COHERENCE - the token is followed by ORDER, not by a threaded
                 frame id (no invasive per-module tag). Under steady single-
                 stream AAF flow the next-edge at each stage is that frame's;
@@ -75,6 +81,8 @@ module KL_aaf_latency_chain #(
   input  wire [CW_P-1:0]             cyc_i,        //! shared free-running cycle count
   input  wire [31:0]                 now_i,        //! gPTP ns epoch source (ptp_now[31:0])
   input  wire [N_STAGES_P-1:0]       stage_p_i,    //! per-stage valid-edge pulses
+  input  wire                        s0_end_i,     //! a frame ends at stage 0
+  input  wire                        s0_bad_i,     //! with s0_end_i: it is dropped, its measurement counts for nothing
 
   output wire [31:0]                 epoch_o,      //! gPTP ns at last completed frame's stage 0
   output wire [15:0]                 samples_o,    //! completed reference frames (saturating)
@@ -91,6 +99,7 @@ module KL_aaf_latency_chain #(
   localparam int unsigned TOW_C   = $clog2(TIMEOUT_C + 1);
 
   logic                active_r;
+  logic                open_r;         //! the frame that started the measurement has not ended yet
   logic [SIDXW_C-1:0]  stg_r;          //! stage awaited (1..N-1)
   logic [CW_P-1:0]     prevc_r;        //! cycle stamp of the previous stage
   logic [31:0]         epoch_pend_r;   //! epoch latched at arm
@@ -150,6 +159,7 @@ module KL_aaf_latency_chain #(
   always_ff @(posedge clk_i) begin : chain_fsm
     if (!rst_n) begin
       active_r     <= 1'b0;
+      open_r       <= 1'b0;
       stg_r        <= SIDXW_C'(1);
       prevc_r      <= '0;
       epoch_pend_r <= '0;
@@ -180,12 +190,14 @@ module KL_aaf_latency_chain #(
       active_r <= 1'b0;                       //! disabled: idle, stats frozen
     end
     else begin
+      if (s0_end_i) open_r <= 1'b0;
       if (!active_r) begin
         //! ARM on a stage-0 edge: latch the epoch cycle + gPTP time.
         //! Later stages pulsing in the SAME cycle are consumed immediately
         //! as 0-cycle hops (combinational pipeline stages).
-        if (stage_p_i[0]) begin
+        if (stage_p_i[0] && !(s0_end_i && s0_bad_i)) begin
           active_r     <= 1'b1;
+          open_r       <= !s0_end_i;
           stg_r        <= SIDXW_C'(1);
           prevc_r      <= cyc_i;
           epoch_pend_r <= now_i;
@@ -208,6 +220,9 @@ module KL_aaf_latency_chain #(
             end
           end
         end
+      end
+      else if (open_r && s0_end_i && s0_bad_i) begin
+        active_r <= 1'b0;                     //! its own frame is dropped (#1035)
       end
       else if (to_r == '0) begin
         //! token timed out mid-chain: abort and re-arm
@@ -277,6 +292,8 @@ module KL_aaf_latency_taps #(
 
   input  wire [N_STAGES_P-1:0]       tx_stage_p_i, //! TX chain stage edges
   input  wire [N_STAGES_P-1:0]       rx_stage_p_i, //! RX chain stage edges
+  input  wire                        rx_end_i,     //! a received frame ends at RX stage 0
+  input  wire                        rx_bad_i,     //! with rx_end_i: its FCS is wrong, every receiver drops it
 
   output wire [31:0]                 tx_epoch_o,
   output wire [31:0]                 rx_epoch_o,
@@ -304,6 +321,7 @@ module KL_aaf_latency_taps #(
   ) tx_chain (
     .clk_i (clk_i), .rst_n (rst_n), .en_i (en_i), .clr_i (clr_i),
     .cyc_i (cyc_r), .now_i (now_i), .stage_p_i (tx_stage_p_i),
+    .s0_end_i (1'b0), .s0_bad_i (1'b0),
     .epoch_o (tx_epoch_o), .samples_o (tx_samples_o), .timeouts_o (tx_timeouts_o),
     .last_o (tx_last_o), .min_o (tx_min_o), .max_o (tx_max_o),
     .active_o (tx_active_w), .stage_o (tx_stage_w)
@@ -314,6 +332,7 @@ module KL_aaf_latency_taps #(
   ) rx_chain (
     .clk_i (clk_i), .rst_n (rst_n), .en_i (en_i), .clr_i (clr_i),
     .cyc_i (cyc_r), .now_i (now_i), .stage_p_i (rx_stage_p_i),
+    .s0_end_i (rx_end_i), .s0_bad_i (rx_bad_i),
     .epoch_o (rx_epoch_o), .samples_o (rx_samples_o), .timeouts_o (rx_timeouts_o),
     .last_o (rx_last_o), .min_o (rx_min_o), .max_o (rx_max_o),
     .active_o (rx_active_w), .stage_o (rx_stage_w)

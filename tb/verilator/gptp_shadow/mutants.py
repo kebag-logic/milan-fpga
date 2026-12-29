@@ -96,6 +96,13 @@ WORD3 = ("                phc_addend_we_o <= 1'b1;\n"
 #: that edits two places gives a tuple of old texts and one of new texts.
 MUTATIONS = [
     (
+        "abort_counts_as_completion",
+        RET,
+        "if (epi_done_i && epi_cover_r) begin",
+        "if ((epi_done_i || !epi_busy_i) && epi_cover_r) begin",
+        "aborted episode: the demand survives it",
+    ),
+    (
         #: #1035: a frame with a wrong FCS taken like a good one
         "wrong_fcs_taken",
         BANK,
@@ -104,11 +111,12 @@ MUTATIONS = [
         "wrong FCS: no arrival stamp is kept",
     ),
     (
-        "abort_counts_as_completion",
-        RET,
-        "if (epi_done_i && epi_cover_r) begin",
-        "if ((epi_done_i || !epi_busy_i) && epi_cover_r) begin",
-        "aborted episode: the demand survives it",
+        #: #1035: ...and one that finds the store full counted as a loss
+        "wrong_fcs_counted_as_loss",
+        BANK,
+        ("(ff_ovf_w & last_good_r)", "rx_tlast_i & ~rx_tuser_i & shed_gptp_w"),
+        ("ff_ovf_w", "rx_tlast_i & shed_gptp_w"),
+        "wrong FCS, full FIFO: the bad ones are no loss",
     ),
     (
         #: The WHOLE predicate, because its two terms are not separately

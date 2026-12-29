@@ -181,7 +181,8 @@ module KL_aaf_rx_depacketizer #(
   wire           fate_w  = tl_w && pdu_enq_p_i;
   //! the PDU was queued and its payload is not whole
   wire           trunc_w = fate_w && !wdrop_w && wshort_w;
-  wire           ovf_w   = tl_w && (wdrop_w || trunc_w);
+  //! lost for want of room; a frame without a queued PDU, as one with a wrong FCS, is no loss
+  wire           ovf_w   = fate_w && (wdrop_w || trunc_w);
 
   always_ff @(posedge clk_i) begin : store_write
     if (in_acc && !wdrop_w) fmem_r[wp_r[FW_C-1:0]] <= {w_tlast_w, w_tdata_w};

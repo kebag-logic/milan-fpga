@@ -288,11 +288,23 @@ module KL_gptp_shadow #(
   //! in case that mode is ever changed.
   logic ff_ovf_w;
   logic drop_evt_w;
-  //! a frame dropped for want of room for its time is counted if it is gPTP (#122)
-  logic shed_gptp_w;
-  assign shed_gptp_w = beat_w & (fw_S == FW_HEAD1) & shed_r & accept_w;
+  //! A frame dropped for want of room for its time is counted if it is gPTP (#122). Its EtherType comes with the second
+  //! beat, the verdict on its FCS with the last one: a frame with a wrong FCS is no loss (#1035).
+  logic shed_gptp_w, shed_gptp_r;
+  assign shed_gptp_w = shed_gptp_r | ((fw_S == FW_HEAD1) & shed_r & accept_w);
+  //! the FIFO tells of an overflow one clock after the frame's last beat; this is the verdict on that frame
+  logic last_good_r;
   assign drop_evt_w = (fw_valid_w & ~fw_ready_w & (fw_S != FW_SKIP))
-                    | ff_ovf_w | shed_gptp_w;
+                    | (ff_ovf_w & last_good_r) | (beat_w & rx_tlast_i & ~rx_tuser_i & shed_gptp_w);
+  always_ff @(posedge clk_i) begin
+    if (!rst_n) begin
+      shed_gptp_r <= 1'b0;
+      last_good_r <= 1'b0;
+    end else begin
+      if (beat_w) shed_gptp_r <= shed_gptp_w & ~rx_tlast_i;
+      last_good_r <= fw_valid_w & fw_last_w & ~fw_user_w;
+    end
+  end
   logic [15:0] tap_drop_r;
   always_ff @(posedge clk_i) begin
     if (!rst_n)           tap_drop_r <= 16'd0;

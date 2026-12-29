@@ -88,7 +88,7 @@ class TapBankHarness {
   void tick();
   void idle(int n);
   void aaf_tx_beat(bool last);
-  void mac_rx_beat(bool last);
+  void mac_rx_beat(bool last, bool wrong_fcs = false);
   void mac_tx_last();
   void dpkt_last();
   void render_last();
@@ -104,6 +104,9 @@ class TapBankHarness {
   void prove_epoch_is_latched_after_the_observed_cap();
   void measure_rx_chain_in_the_upper_eight_words();
   void prove_min_last_max_keep_their_documented_halves();
+  void rest_of_rx_measurement();
+  void prove_a_dropped_frame_starts_no_measurement();
+  void prove_a_dropped_frame_ends_no_other_measurement();
   void prove_disabled_bank_advances_nothing();
 
   VKL_aaf_latency_tap_bank *dut = nullptr;
@@ -123,6 +126,7 @@ void TapBankHarness::quiet() {
   dut->aaf_tx_tvalid_i = 0; dut->aaf_tx_tready_i = 0; dut->aaf_tx_tlast_i = 0;
   dut->mac_tx_tvalid_i = 0; dut->mac_tx_tready_i = 0; dut->mac_tx_tlast_i = 0;
   dut->mac_rx_tvalid_i = 0; dut->mac_rx_tready_i = 0; dut->mac_rx_tlast_i = 0;
+  dut->mac_rx_tuser_i = 0;
   dut->dpkt_tvalid_i = 0; dut->dpkt_tready_i = 0; dut->dpkt_tlast_i = 0;
   dut->render_tvalid_i = 0; dut->render_tready_i = 0; dut->render_tlast_i = 0;
 }
@@ -141,8 +145,9 @@ void TapBankHarness::aaf_tx_beat(bool last) {
   tick();
 }
 // one accepted beat on the MAC RX stream
-void TapBankHarness::mac_rx_beat(bool last) {
+void TapBankHarness::mac_rx_beat(bool last, bool wrong_fcs) {
   dut->mac_rx_tvalid_i = 1; dut->mac_rx_tready_i = 1; dut->mac_rx_tlast_i = last;
+  dut->mac_rx_tuser_i = wrong_fcs;
   tick();
 }
 void TapBankHarness::mac_tx_last() {
@@ -301,6 +306,55 @@ void TapBankHarness::prove_min_last_max_keep_their_documented_halves() {
   ck("RECOUPLE-3 reserved half still zero", hi(word(w_min(RX, 0))), 0u);
 }
 
+// The accept 3 clocks after the beat before it, then the depacketizer 5 and the
+// render path 2 clocks later.
+void TapBankHarness::rest_of_rx_measurement() {
+  idle(2);
+  avtp_accept();
+  idle(4);
+  dpkt_last();
+  idle(1);
+  render_last();
+  idle(2);
+}
+
+// -- #1035: every receiver drops a frame with a wrong FCS ----------------
+// A long one, then one of a single beat, then a good frame: the time and the
+// first delta must be the good frame's. The mark on an earlier beat means
+// nothing.
+void TapBankHarness::prove_a_dropped_frame_starts_no_measurement() {
+  const uint32_t samples = samples_of(RX);
+  const uint32_t timeouts = hi(word(W_RX_COUNTS));
+  dut->now_i = 0x5555;
+  for (int beat = 0; beat < 5; beat++) mac_rx_beat(beat == 4, beat == 4);
+  mac_rx_beat(true, true);
+  idle(9);
+  dut->now_i = 0x6666;
+  mac_rx_beat(false, true);
+  mac_rx_beat(true);
+  rest_of_rx_measurement();
+  ck("wrong FCS: the epoch is the good frame's", epoch_of(RX), 0x6666u);
+  ck("wrong FCS: the first delta is the good frame's", last_of(RX, 0), 4);
+  ck("wrong FCS: one sample, the good frame's", samples_of(RX), samples + 1);
+  ck("wrong FCS: no timeout", hi(word(W_RX_COUNTS)), timeouts);
+}
+
+// The good frame has ended and its accept is still to come when a dropped
+// frame arrives: the measurement goes on.
+void TapBankHarness::prove_a_dropped_frame_ends_no_other_measurement() {
+  const uint32_t samples = samples_of(RX);
+  dut->now_i = 0x7777;
+  mac_rx_beat(false);
+  mac_rx_beat(true);
+  dut->now_i = 0x8888;
+  mac_rx_beat(false);
+  mac_rx_beat(true, true);
+  rest_of_rx_measurement();
+  ck("wrong FCS behind a good frame: the epoch is the good frame's", epoch_of(RX), 0x7777u);
+  ck("wrong FCS behind a good frame: its first delta", last_of(RX, 0), 6);
+  ck("wrong FCS behind a good frame: its sample is complete", samples_of(RX), samples + 1);
+}
+
 // -- enable gate: with en_i low nothing advances -------------------------
 void TapBankHarness::prove_disabled_bank_advances_nothing() {
   uint32_t frozen_smp = samples_of(TX);
@@ -326,6 +380,8 @@ int TapBankHarness::run() {
   prove_epoch_is_latched_after_the_observed_cap();
   measure_rx_chain_in_the_upper_eight_words();
   prove_min_last_max_keep_their_documented_halves();
+  prove_a_dropped_frame_starts_no_measurement();
+  prove_a_dropped_frame_ends_no_other_measurement();
   prove_disabled_bank_advances_nothing();
 
   printf("\n%d checks: %d PASS, %d FAIL\n", pass + fail, pass, fail);

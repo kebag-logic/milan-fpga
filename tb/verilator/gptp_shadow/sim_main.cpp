@@ -198,6 +198,7 @@ class GptpShadowHarness {
     check_overflow_drops_are_counted();
     check_burst_never_laps_the_stamp_ring();
     check_fifo_drops_do_not_leak_ring_slots();
+    check_wrong_fcs_frames_are_no_loss_when_full();
     check_shed_path_does_not_leak_across_bursts();
     check_long_frame_shed_stays_atomic();
     check_shed_count_is_ethertype_gated();
@@ -1270,6 +1271,30 @@ class GptpShadowHarness {
            static_cast<int>(g_popped.size()) + static_cast<int>(sheds), 40);
     // the guard must actually engage on this burst (else the law is vacuous).
     expect("ts-ring burst: the guard shed at least one frame", sheds > 0, 1);
+  }
+
+  // ---- 8b: issue #1035 -- a frame with a wrong FCS that finds the FIFO or
+  // the stamp ring full is no loss: the same good burst with such frames
+  // behind it counts the same drops. Short ones end on the EtherType's beat.
+  uint16_t drops_of_burst(int good, size_t good_octets, int bad) {
+    const uint16_t before = dut->dbg_tap_drop_o;
+    for (int k = 0; k < good + bad; k++) {
+      Frame f = ptp(0xC, static_cast<uint16_t>(0x7400 + k), 0, 0, 0);
+      f.b.resize(k < good ? good_octets : k % 2 ? 16 : 64);
+      wrong_fcs = k >= good;
+      send_wide(f.b);
+    }
+    wrong_fcs = false;
+    run(40000);
+    return static_cast<uint16_t>(dut->dbg_tap_drop_o - before);
+  }
+  void check_wrong_fcs_frames_are_no_loss_when_full() {
+    const uint16_t ring = drops_of_burst(40, 16, 0);
+    expect("wrong FCS, full stamp ring: the burst alone loses frames", ring > 0, 1);
+    expect("wrong FCS, full stamp ring: the bad ones are no loss", drops_of_burst(40, 16, 6), ring);
+    const uint16_t fifo = drops_of_burst(12, 512, 0);
+    expect("wrong FCS, full FIFO: the burst alone loses frames", fifo > 0, 1);
+    expect("wrong FCS, full FIFO: the bad ones are no loss", drops_of_burst(12, 512, 6), fifo);
   }
 
   // ---- 9: issue #122 -- the guard must not LEAK. A gPTP frame accepted at
