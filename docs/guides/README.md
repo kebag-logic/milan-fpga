@@ -31,6 +31,7 @@ flowchart TD
 
 ## Shared foundations
 
+- [What is an end station here?](END_STATION.md) is the first page for a new reader.
 - [`AGENTS.md`](../../AGENTS.md) governs public workflow.
 - [`CONTRIBUTING.md`](../../CONTRIBUTING.md) governs implementation and verification.
 - [`REQUIREMENTS.md`](../../REQUIREMENTS.md) defines normative behavior.

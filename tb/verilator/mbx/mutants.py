@@ -106,7 +106,6 @@ ARMS = (
         "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"
         "    seq_w     = 16'(rd_data_i >> MBX_TXREC_W1_SEQ_LSB_C);\n"
         "    dseq_w    = seq_w - best_seq_r;\n"
-        "    // the SRP record displaces any other; a held SRP record is never displaced\n"
         "    before_w  = !best_v_r || (best_ch_r != FIRST_CH_C && (scan_c_r == FIRST_CH_C || dseq_w[15]));\n",
         "    scan_ch_w = MBX_CH_W_C'((int'(ch_r) + 1 + int'(scan_k_r)) % int'(MBX_N_CH_C));\n"
         "    scan_rd_w = (st_r == SCAN_S) && int'(scan_k_r) < int'(MBX_N_CH_C) && pend_w[scan_ch_w];\n"

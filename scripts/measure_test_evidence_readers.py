@@ -51,6 +51,10 @@ DUT_READER_DISPOSITIONS = {
         "least record and the join grader's count from the tree, derives both T_egress figures from them and requires "
         "ctrl_loop.h to state them, and likewise the wait behind the mailbox and aecp.h's wait between two counters "
         "notices (#1252); the waits themselves are measured on the RTL by sim_trunk.cpp's runs M and N",
+    "tb/verilator/ctrl_wire_timing/wire_selftest.py":
+        "reuse guard check (#868); it names the build's RTL sources by path and requires the guard to refuse a "
+        "build whose recorded digest of one differs, and it reads back only the runs' own logs and results; no "
+        "RTL text is read for a value, and the graded times come from a log's cycles and the standards' limits",
     "tb/verilator/aaf/start_mutants.py":
         "mutation campaign; plants named defects in isolated RTL and requires named assertion failures; "
         "expected timestamps and samples are independent of RTL text",
