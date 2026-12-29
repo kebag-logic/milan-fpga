@@ -1768,6 +1768,8 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | layouts: before less after | the layouts are compared one by one |
 | layouts: records of two arms compared | records of another point, arm or group, or without every layout, are refused |
 | layouts: every layout the same image | each layout has its own space, the first the image's own |
+| layouts: a layout's space held to the product's entry | each layout's image may pass its point's entry by its own space only |
+| layouts: the ledger not raised | each layout's image may pass its point's entry by its own space only |
 | polls: the declined offers held to three a send | declined ACMP offers over two a sent owed frame and one are refused, named with the sends |
 | notice: a queued notice's bound is the first's | a queued notice's bound is the constants' for each shape, the last queued notice's 135 ms at 1x1/1if |
 | notice: the first of a queue is held to the queue's bound | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |
