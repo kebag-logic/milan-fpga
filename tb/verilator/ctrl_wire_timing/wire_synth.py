@@ -7,18 +7,21 @@ frames the stimulus sends and the answers a correct entity gives: each bind
 answered and its PROBE_TX's answer handled, each unbind and AEM command
 answered, every frame's beats and gaps at the line's rate, MAAP's
 acquisition (four PROBEs on three probe expiries, then the ANNOUNCE on the
-last) and ADP's startup ENTITY_AVAILABLE, each commit leaving KL_mbx (MTX)
+last) and ADP's first ENTITY_AVAILABLE, each commit leaving KL_mbx (MTX)
 before the MAC. The announce log adds a second ANNOUNCE and ADP's periodic
 ENTITY_AVAILABLEs over 34 s, and the loaded log the bursts of a plan and one
 stream. Its plan is read from a script of wire_scenario's own, the loads cut
 to a few records, one of them on interface 1 (LOADED_SCRIPT). The controls
 themselves are wire_selftest.py's.
+
+The PHY's side is a poll of its frames every 125 ms and the link word it
+publishes, down first (#1268).
 """
 from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,8 +39,9 @@ CH = {name: n for n, name in enumerate(g.CHANNELS)}
 #: Where the synthetic acquisition draws its intervals (ms): three probe intervals, then the announce interval.
 PROBE_DRAWS = (558, 519, 513)
 ANNOUNCE_DRAW = 31_000
-#: ADP's startup delay deadline and its periodic delays (ms), Milan v1.2 5.6.3.5.2 and Table 5.50.
-ADP_STARTUP = 404
+#: ADP's first delay, armed in the millisecond after the PHY's start-up published the link up (Milan v1.2 5.6.3.5.3),
+#: and its deadline; and its periodic delays (Table 5.50); in ms.
+LINK_ARM_MS, ADP_FIRST = 38, 404
 ADP_DELAYS = (1200, 3000, 1, 2500, 3999)
 ZERO_DELAY = (1200, 3000, 0, 2500, 3999)
 
@@ -61,6 +65,61 @@ def answered(command: bytes, octets: int, status: int = 0) -> str:
     if frame[36:38] == g.GET_AVB_INFO:
         frame[56:58] = f.be(1, 2)
     return bytes(frame).hex()
+
+
+#: The synthetic PHY: the start-up's millisecond, so that the first draw's unbind (160 ms) meets the poll after it; its
+#: frames 146 us each and 150 us apart (#919).
+FIRST_POLL_MS, POLL_MS, MDIO_CYCLES, MDIO_STEP = 35, 125, 14_600, 15_000
+
+
+def mdio(trace: str) -> tuple[tuple[int, int, bool], ...]:
+    """The frames of a trace, <address>.<register> each, a write marked w."""
+    pairs = [(word.rstrip('w').split('.'), word.endswith('w')) for word in trace.split()]
+    return tuple((int(address), int(register), written) for (address, register), written in pairs)
+
+
+#: Each poll's frames and word, written out here and not taken from wire_phy.py: a grader whose own content loses a
+#: frame fails the clean logs. The probe of address 0, the start-up at address 1, and every poll after it.
+MISSED = (mdio('0.2'), 0)
+START_UP = (mdio('1.2 1.1 1.15 1.4 1.9 1.0 1.9w 1.4w 1.0w 1.4 1.9 1.1 1.17 1.0 1.15'), 13)
+STEADY = (mdio('1.1 1.17 1.0 1.15'), 13)
+#: The cycle the start-up publishes the link up at.
+LINK_AT = FIRST_POLL_MS * MS + 20 + len(START_UP[0]) * MDIO_STEP
+
+
+def polled(ms_count: int) -> list[str]:
+    """The PHY's lines: link down as the poll arms and as the probe of address 0 misses, then the start-up and each
+    poll after it, every one's frames and the word it publishes (MISSED, START_UP and STEADY)."""
+    out = [f'PHYP {MS} 0', *one_poll((FIRST_POLL_MS - 1) * MS, MISSED)]
+    for n, begin in enumerate(range(FIRST_POLL_MS * MS + 20, (ms_count - 1) * MS, POLL_MS * MS)):
+        out += one_poll(begin, STEADY if n else START_UP)
+    return out
+
+
+def one_poll(begin: int, content: tuple, gap: int = 0) -> list[str]:
+    """One poll's lines from its first frame on: its frames, the later ones `gap` cycles on, and its word."""
+    out, (frames, word) = [], content
+    for n, (address, register, written) in enumerate(frames):
+        at = begin + n * MDIO_STEP + (gap if n else 0)
+        out += [f'PHYF {at} {at + MDIO_CYCLES} {address} {register}']
+        out += [f'PHYW {at + MDIO_CYCLES} {address} {register} 0'] if written else []
+    return [*out, f'PHYP {begin + len(frames) * MDIO_STEP + gap} {word}']
+
+
+def steady(line: str) -> bool:
+    """One of the PHY's lines after its start-up."""
+    return line.startswith('PHY') and int(line.split()[1]) >= (FIRST_POLL_MS + POLL_MS) * MS
+
+
+def repolled(text: list[str], begin_ms: int, *polls: list[str]) -> list[str]:
+    """The log with other lines (one_poll) in place of the poll that starts in that millisecond."""
+    kept = without(text, lambda ln: of_poll(ln, begin_ms, begin_ms + 60, 'PHY'))
+    return inserted(kept, *(line for poll in polls for line in poll))
+
+
+def of_poll(line: str, begin_ms: int, end_ms: int, kind: str = 'PHYF') -> bool:
+    """One of the PHY's lines between two milliseconds."""
+    return line.startswith(kind) and begin_ms * MS <= int(line.split()[1]) < end_ms * MS
 
 
 def stamp(line: str) -> tuple[int, bool]:
@@ -99,7 +158,7 @@ class Synth:
     """A synthetic log: its lines, and each channel's commits so far."""
 
     def __init__(self, ms_count: int) -> None:
-        self.lines = [f'MS {k * MS} {k}' for k in range(1, ms_count)] + [f'READY {2 * MS}']
+        self.lines = [f'MS {k * MS} {k}' for k in range(1, ms_count)] + [f'READY {2 * MS}', *polled(ms_count)]
         self.heads = dict.fromkeys(range(len(g.CHANNELS)), 0)
 
     def send(self, at: int, channel: str, frame: str) -> None:
@@ -159,11 +218,13 @@ AVAILABLE = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex
 
 
 def advertising(log: Synth, delays: tuple[int, ...] = (), advertise_ms: int = g.ADP_ADVERTISE_MS,
-                late_cycles: int = 400, twice: bool = False) -> None:
-    """ADP on interface 0: the startup delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
-    each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2 5.6.3.5)."""
-    log.arm(5 * MS, 0, ADP_STARTUP)
-    expiry = ADP_STARTUP
+                late_cycles: int = 400, twice: bool = False,
+                first: tuple[int, int] = (LINK_ARM_MS, ADP_FIRST)) -> None:
+    """ADP on interface 0: the first delay (`first`: the ms it is armed in and the one it ends in), its ENTITY_AVAILABLE
+    and the advertise timer armed after it; then each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2
+    5.6.3.5)."""
+    log.arm(first[0] * MS, 0, first[1])
+    expiry = first[1]
     for delay in (None, *delays):
         if delay is not None:
             log.arm(expiry * MS + 300, 0, expiry + delay)
@@ -247,13 +308,23 @@ def draws(log: Synth, changes: Changes = Changes()) -> None:
                  answered(command, octets, aecp_status if k == 0 else 0))
 
 
-def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, **changes: object) -> Synth:
-    """The draws, MAAP's acquisition and ADP's startup advertisement over 1.8 s."""
+def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, first: int = ADP_FIRST,
+          **changes: object) -> Synth:
+    """The draws, MAAP's acquisition and ADP's first advertisement, due at `first` ms, over 1.8 s."""
     log = Synth(1800)
     draws(log, Changes(**changes))
     acquisition(log, probe_draws=probe_draws, late_arm_ms=late_arm_ms)
-    advertising(log)
+    advertising(log, first=(LINK_ARM_MS, first))
     return log
+
+
+def long_first(delay: int, armed_ms: int = LINK_ARM_MS) -> list[str]:
+    """The draws, the acquisition and a first advertisement whose delay (ms) was armed in that millisecond."""
+    log = Synth(armed_ms + delay + 100)
+    draws(log)
+    acquisition(log)
+    advertising(log, first=(armed_ms, armed_ms + delay))
+    return log.text()
 
 
 def announced(delays: tuple[int, ...] = ADP_DELAYS, **changes: object) -> Synth:
@@ -294,7 +365,8 @@ ITEMS = {name: f'0/{LOAD_FRAME} 1/{SRP_FRAME} {ECHO}' + (f' 0/{SRP_FRAME}' if na
          for name in ('acmp', 'aecp', 'maap', 'adp')}
 LOADED_SCRIPT = '\n'.join(f'defload {w[1]} {ITEMS[w[1]]}' if (w := line.split(None, 2))[0] == 'defload' else line
                           for line in s.script(POINT, 2, load=True).splitlines())
-UNLOADED, PLAN = g.plan_of(CLEAN_SCRIPT, STREAMS), g.plan_of(LOADED_SCRIPT, STREAMS)
+#: Without their waits for a poll: these logs' commands keep times of their own; the self-test gives a plan its waits.
+UNLOADED, PLAN = (replace(g.plan_of(script, STREAMS), waits=()) for script in (CLEAN_SCRIPT, LOADED_SCRIPT))
 ANNOUNCE = bytes.fromhex(maap_frame(g.MAAP_ANNOUNCE))
 
 
@@ -340,13 +412,14 @@ class Bursts:
     """What a control changes in the loaded log (loaded()): an echo of the cancelled arm's offer, after the ANNOUNCE,
     skipped, as a history the unrelated frames filled leaves it; a frame of the first offer received untagged; a
     fourth frame of its three received under its tag; its last frame never received; the stream's lines; ADP's first
-    burst that many cycles late."""
+    burst that many cycles late; the millisecond ADP's first delay ends in."""
     skip_after_announce: bool = False
     untagged: bool = False
     over_delivered: bool = False
     in_part: bool = False
     stream: list[str] | None = None
     adp_late: int = 0
+    first: int = ADP_FIRST
 
 
 def loaded(**changes: object) -> Synth:
@@ -356,7 +429,7 @@ def loaded(**changes: object) -> Synth:
     probe deadline and cancels it for the announce), its burst delivered whole and meeting no expiry; then, after
     the ANNOUNCE, UNRELATED frames sent, each right behind one of the stream's; and `changes` (Bursts)."""
     c = Bursts(**changes)
-    log = clean()
+    log = clean(first=c.first)
     log.send(50 * MS, 'srp', ADVERTISE)
     log.lines += stream_lines() if c.stream is None else c.stream
     for k, at in enumerate((100 * MS, 200 * MS)):
@@ -373,7 +446,7 @@ def loaded(**changes: object) -> Synth:
         for k, (at, deadline) in enumerate(sorted(made)):
             late = c.adp_late if name == 'adp' and k == 0 else 0
             after = at > 1640 * MS and not c.skip_after_announce   # the ANNOUNCE has left, so an echo of it is found
-            offer(log, at, deadline * MS - s.LOAD_LEAD_CYCLES + late, Queued(
+            offer(log, at, max(at, deadline * MS - s.LOAD_LEAD_CYCLES) + late, Queued(
                 name, k, slot, after, () if deadline < 1800 else tuple(range(4))))
     if c.untagged:
         log.lines = [ln.replace('load-acmp-0', '-', 1) if ln.startswith(f'RXW {100 * MS - 5000} ') else ln
@@ -387,7 +460,7 @@ def loaded(**changes: object) -> Synth:
 CANCELLED_DEADLINE = 1720
 #: The load the clean loaded log must report: queued, delivered and met kept apart (#868). MAAP's 5 arms queue 5
 #: bursts; 4 are delivered (the last one's deadline is past the log) and 3 meet an expiry (the cancelled arm's burst
-#: is delivered and meets none); ADP's 2 arms queue 2, the startup delay's delivered and met.
+#: is delivered and meets none); ADP's 2 arms queue 2, the first delay's delivered and met.
 NONE_YET = dict(armed=0, partial_offers=0, expiries_met=0, short_arms=0, unfired_arms=0)
 LOADED = {name: dict(NONE_YET, queued_offers=2, queued_frames=6, skipped=2, delivered_offers=2, delivered_frames=6)
           for name in ('acmp', 'aecp')}
@@ -535,9 +608,36 @@ def late_command(lines: list[str], at_ms: int) -> list[str]:
     return summed(sorted(out[:-2], key=stamp))
 
 
-def inserted(lines: list[str], line: str) -> list[str]:
-    """The log with one more line, in cycle order."""
-    return sorted(lines[:-2] + [line], key=stamp) + lines[-2:]
+def inserted(lines: list[str], *more: str) -> list[str]:
+    """The log with more lines, in cycle order."""
+    return sorted([*lines[:-2], *more], key=stamp) + lines[-2:]
+
+
+def polled_as(content: tuple) -> list[str]:
+    """The clean log, each poll after the start-up of another content."""
+    text = clean().text()
+    starts = [int(ln.split()[1]) for ln in text if ln.startswith('PHYF') and ln.endswith(' 1 1') and steady(ln)]
+    return inserted(without(text, steady), *(line for at in starts for line in one_poll(at, content)))
+
+
+def ready_at(lines: list[str], cycle: int) -> list[str]:
+    """The log with its ready line at another cycle."""
+    return worded(lines, lambda ln: ln.startswith('READY'), 1, str(cycle))
+
+
+def started_late(lines: list[str]) -> list[str]:
+    """The log of an image whose link is up before it starts ADP: the ready line after the PHY's start-up."""
+    return ready_at(lines, (LINK_ARM_MS + 1) * MS)
+
+
+def armed_before(lines: list[str], at: int, delay: int) -> list[str]:
+    """The log with one more arm of the ADP slot, of so many ms, at a cycle before an arm it holds."""
+    return inserted(lines, f'TMR {at} {(1 << 30) | (1 << 8):08x} {at // MS + delay}')
+
+
+def published(at: int, word: int) -> list[str]:
+    """The clean log, the publication at one cycle of another word."""
+    return worded(clean().text(), lambda ln: ln.startswith(f'PHYP {at} '), 2, str(word))
 
 
 def extra_egress(lines: list[str]) -> list[str]:
