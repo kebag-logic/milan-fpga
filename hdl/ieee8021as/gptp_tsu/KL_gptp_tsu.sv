@@ -198,7 +198,7 @@ module KL_gptp_tsu
       $error("KL_gptp_tsu: rst_n and the observer's dp_rst_n differ; they must be one signal.");
   end : one_reset
 
-  //! 160 ns: two edges of a 40 ns clock and the way of both toggles through their synchronisers
+  // The need is one period of the MAC's clock, 40 ns with MII. 8 clocks are 160 ns at 20 ns and 80 ns at 10 ns
   localparam int unsigned RST_BOTH_CYC_C = 8;
   logic       was_rst_r;    //! rst_n was low in the last clock
   logic       owed_r;       //! the MAC side has not yet had its part of this reset
