@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
@@ -73,6 +74,17 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - a wrong FCS is counted
+
+- #1292: the MAC never compared a received FCS.
+- A damaged frame got no error mark.
+- `STAT_RX_ERROR_BAD_FCS` always read 0.
+- So a 0 from an older image proves nothing.
+- Now each wrong FCS is marked and counted.
+- This holds on GMII, MII and RGMII.
+- `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
+- The datapath still takes them: #1035 drops them.
 
 ## Unreleased - counters notices on the cable
 

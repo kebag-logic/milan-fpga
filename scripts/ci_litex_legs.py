@@ -48,6 +48,8 @@ SECONDS = {
     "test_milan_jtag_bridge": 21,
     "test_milan_jtag_image": 3,
     "test_milan_ksz9031_starter": 29,
+    #: #1292: measured locally (11 s) x the same factor, a stand-in until its first hosted verdict row
+    "test_milan_phy_port": 16,
     "test_milan_rgmii_ksz9031": 18,
     "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 14,
@@ -69,6 +71,7 @@ LARGEST = {
     "test_milan_jtag_bridge": 21,
     "test_milan_jtag_image": 3,
     "test_milan_ksz9031_starter": 29,
+    "test_milan_phy_port": 16,
     "test_milan_rgmii_ksz9031": 18,
     "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 15,
