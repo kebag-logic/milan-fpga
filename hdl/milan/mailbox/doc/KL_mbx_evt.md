@@ -43,12 +43,12 @@ A record takes five cycles: one to choose the source and make the record, four t
 
 ## A timer
 
-The firmware writes the deadline (`TMR_DEADLINE`, in `NOW_MS`) and then the command (`TMR_CMD`: slot, tag, arm or cancel).
+Arm writes the deadline (`TMR_DEADLINE`, in `NOW_MS`), then the command (`TMR_CMD`: slot, tag, operation). Cancel writes only the command.
 
 The module looks at one slot in each cycle. An armed slot whose deadline passed is marked, and posted when its turn comes.
-Arm and cancel both clear the mark, so an expiry that is not yet posted disappears.
+Either command clears the mark, so an expiry that is not yet selected disappears. A record selected on or before that clock edge still arrives, with its old tag.
 
-**The tag is for the one that is already in the ring.** The module cannot take a record back. The firmware compares the record's tag with that of its last arm and discards an old one.
+**The tag is for that record.** The module cannot take it back. The firmware compares the record's tag with that of its last arm and discards an old one.
 
 ## Counter changes
 
@@ -61,7 +61,7 @@ A descriptor without a bit of its own sets the bit `ALL`: the firmware then has 
 
 ## How to modify
 
-- **More timers, another tick, another holdoff:** change [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml) and run `python3 sw/mailbox/gen_mailbox.py`.
+- **More timers, another tick, another holdoff:** change [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml) and run `python3 sw/mailbox/gen_mailbox.py --write`, then `python3 sw/mailbox/gen_mailbox.py --check --crosscheck`.
 - **A new source:** add its record to the contract, then a state in `src_t`, its place in the block `choose`, its words in the block `record`, and a flag or a count in the block `poster`. Keep the rule of one waiting record.
 
 ## Impact and check

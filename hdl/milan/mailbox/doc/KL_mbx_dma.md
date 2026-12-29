@@ -23,7 +23,7 @@ A transfer is cut into chunks. A chunk is one AXI burst, of 1 to 16 words, and e
 | receive: ring to memory | `FILL_S` reads the chunk's words from the ring into a buffer. `AW_S`, `W_S` and `B_S` write the buffer to memory and wait for the response. |
 | transmit: memory to ring | `AR_S` asks for the chunk. `R_S` writes each word to the ring as it arrives, so this direction needs no buffer. |
 
-**Only the payload moves.** The driver writes the header words, the counters and the doorbells itself, and it commits the record after the transfer.
+**Only the payload moves.** On transmit, the driver writes the two header words, starts the transfer, and commits the record with `TX_HEAD` after it. On receive, it reads the two header words, starts the transfer, and releases the record with `RX_TAIL` after it.
 
 **A length that is not a whole number of words** matters for the last word only. In the ring, the bytes past the length are written as 0. In memory they are not touched, because the last beat has no strobe for them.
 

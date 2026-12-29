@@ -21,17 +21,17 @@
 | 1 | `IDLE_S` | The module waits until a channel is pending: its `TX_HEAD` is not equal to its `TX_TAIL`. |
 | 2 | `SCAN_S` | It reads header word 1 of the oldest record of each pending channel, one channel a cycle, and keeps the best one. |
 | 3 | `PICK_S`, `W0_S`, `W1_S` | It reads the two header words of the record it chose, and checks them. |
-| 4 | `LOAD_S`, `OUT_S` | It reads a word of the frame and offers its four bytes, the lowest first. Then it reads the next word. |
-| 5 | `DONE_S` | The last byte is taken. `TX_TAIL` moves past the record, and the firmware may use the space again. |
+| 4 | `LOAD_S`, `OUT_S` | It reads a word of the frame and offers up to four bytes of it, the low byte first. It stops at `LEN`. |
+| 5 | `DONE_S` | After the last byte is taken, `TX_TAIL` moves past the record, and the firmware may use the space again. |
 
 **One frame at a time.** The module has one read port and one record in work. A frame is never mixed with another one, and never cut short for a more urgent one.
 
 ## Which record goes next
 
-SRP's record goes first. Without one, the record with the earliest `SEQ` goes. The firmware writes `SEQ`: it counts the records that it commits, on all channels together.
-`SEQ` has 16 bits and wraps, so "earlier" is decided by the sign of the difference. With an equal `SEQ`, the lower channel goes first.
+SRP wins if it is pending when its channel is scanned. Among the others, the earlier commit wins, and the lower channel breaks a tie.
+The firmware writes `SEQ`: it counts the records that it commits, on all channels together. `SEQ` has 16 bits and wraps, so "earlier" is decided by the sign of the difference.
 
-**A commit during a scan does not break the order.** The scan may already have passed the channel of that record. But a scan starts only when a record waits, and that record was committed earlier, so it goes before the new one. The next scan sees them all.
+**A commit during a scan does not break the order of the other channels.** A scan starts only when a record waits, and that record was committed earlier, so it goes before the new one. An SRP record that is committed after the scan read its channel waits for the next scan.
 
 The other channels pay for SRP's place: they wait for each SRP record that is committed while they wait. [The design page](../../../../docs/design/MAILBOX_SPLIT.md#rings-records-and-events) says what bounds that.
 
@@ -44,11 +44,11 @@ The module sends a record only if all of these hold:
 - the reserved bits of header word 1 are 0;
 - the whole record is committed, and `TX_HEAD` is at most one ring ahead of `TX_TAIL`.
 
-Otherwise no byte leaves. `TX_ERR` counts one, and `TX_TAIL` jumps to `TX_HEAD`: **every record that waits in this ring is lost, not only the bad one**. The module finds a record by the length of the one before it, and that length cannot be trusted.
+Otherwise no byte leaves. `TX_ERR` increments unless saturated, and `TX_TAIL` jumps to `TX_HEAD`: **every record that waits in this ring is lost, not only the bad one**. The module finds a record by the length of the one before it, and that length cannot be trusted.
 
 ## How to modify
 
-- **A channel, a ring's size, a largest frame:** change [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml) and run `python3 sw/mailbox/gen_mailbox.py`. This file stays as it is.
+- **A channel, a ring's size, a largest frame:** change [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml) and run `python3 sw/mailbox/gen_mailbox.py --write`, then `python3 sw/mailbox/gen_mailbox.py --check --crosscheck`. This file stays as it is.
 - **A new check:** add it to `w0_ok_w` in the block `record_check`. The host model has the same check (`sw/firmware/ctrl/host/mbx_model.c`).
 - **Another order:** change `before_w` in the block `arbiter`. The latency bound of the control frames depends on the order ([`egress_bound.py`](../../../../tb/verilator/ctrl_service_budget/egress_bound.py)).
 

@@ -14,8 +14,8 @@
  *   scan      reads the SEQ of each pending channel's oldest record, to choose the record that goes next.
  *
  * Three rules:
- *   - SRP's record goes first, then the one with the earliest SEQ (#1106, #1109). That is the order of the commits,
- *     also for a record that is committed while a scan runs.
+ *   - SRP wins if it is pending when its channel is scanned. Among the others, the earliest SEQ goes first, which is
+ *     the order of the commits, also for a record that is committed while a scan runs (#1106, #1109).
  *   - A refused record empties its ring up to TX_HEAD. Its length cannot be trusted, so nobody knows where the next
  *     record starts.
  *   - TX_TAIL moves when the record's last byte has left, or when the record is refused. Until then the firmware must
@@ -76,7 +76,7 @@ module KL_mbx_tx
   logic [MBX_CH_W_C-1:0] scan_ch_w;  //! the channel this scan step reads
   logic [15:0]           seq_w;      //! the SEQ the previous step read
   logic [15:0]           dseq_w;     //! seq_w - best_seq_r, modulo 2^16: its top bit says that seq_w is the earlier one
-  logic                  before_w;   //! the record read goes before the candidate; with an equal SEQ it does not
+  logic                  before_w;   //! the record read replaces the candidate: SRP's, else an earlier SEQ, not a tie
   always_comb begin : arbiter
     for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
       pend_w[c] = tx_head_words_i[16*c +: 16] != tail_r[c];

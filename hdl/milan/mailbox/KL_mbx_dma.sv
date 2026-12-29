@@ -101,7 +101,7 @@ module KL_mbx_dma
   output logic [3:0]               axi_arqos_o,      //! ARQOS, 0
   // ---- read data ----
   input  wire                      axi_rvalid_i,     //! RVALID
-  output logic                     axi_rready_o,     //! RREADY, always high while a read burst runs
+  output logic                     axi_rready_o,     //! RREADY, high in R_S unless a CPU answer or ring write is due
   input  wire  [ID_W_P-1:0]        axi_rid_i,        //! RID, unused: one burst in flight
   input  wire  [31:0]              axi_rdata_i,      //! RDATA
   input  wire  [1:0]               axi_rresp_i,      //! RRESP: SLVERR or DECERR is an error

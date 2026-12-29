@@ -279,7 +279,7 @@ module KL_mbx_evt
         pend_r[scan_r]  <= 1'b1;
       end
       if (start_w && src_w == SRC_TIMER_S) pend_r[src_slot_w] <= 1'b0;
-      // last, so a command wins over the slot's own expiry and post in the same cycle
+      // last, so a command wins for the slot's next state; a record selected on this edge still posts, with its old tag
       if (cmd_ok_w) begin
         armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);
         pend_r[SW_C'(tmr_slot_i)]  <= 1'b0;
