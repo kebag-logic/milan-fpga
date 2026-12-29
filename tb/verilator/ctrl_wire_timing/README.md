@@ -122,7 +122,9 @@ Each draw takes 100 ms, and up to 1 ms more for its phase:
   GET_AVB_INFO's command is IEEE 1722.1-2021 7.4.40.1's: a descriptor_type, AVB_INTERFACE, and a descriptor_index, 0.
 
 For seed 0 the k-th draw waits k x 7,919 bus cycles more before its bind, modulo one millisecond, on top of all the waits before it, and its talker takes k x 6,007 cycles to answer, modulo the same; another seed draws both from its own generator.
-A run ends 250 ms after both its last draw and its last required ANNOUNCE, the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
+A run ends 250 ms after its last draw, its last required ANNOUNCE and its startup ENTITY_AVAILABLE: the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
+The startup ENTITY_AVAILABLE is due up to 2,000 ms after the link is up, a draw whose seed is the clock at that moment (Milan v1.2 5.6.3.5.2), so any change of the image can make it a late one.
+A run waits for it until 2,300 ms at most, past its latest moment and its egress bound; an entity that does not advertise by then has no sample, which is a finding.
 
 **The load** (the ruling on the points and load, its item 3) is the CPU budget harness's composed load (`scenario.composed_load`): every receive channel's admitted burst at once, but the measured path's own, alternating the interfaces as that harness does.
 It is offered right before each bind (ACMP's path) and each AEM command (AECP's); an unbind has no burst of its own.
@@ -397,6 +399,7 @@ Every unit passes with no finding, and both plants are caught on each log:
 
 `--self-test` first checks the stimulus: a loaded script's deadline loads reach no draw's channel (`clean-loaded-script`), and one planted with a GET_RX_STATE in ADP's deadline load is refused (`deadline-load-on-a-draw-channel`, words `the deadline load adp reaches the acmp channel`).
 A loaded script must also define each load whole: one whose MAAP load is empty (`load-defined-empty`) and one with no load at all (`loaded-script-without-its-loads`) are refused, words `holds the records {}`.
+A script whose run can end before the startup ENTITY_AVAILABLE is refused too, words `the run can end before its startup ENTITY_AVAILABLE is due`: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 2,300 (`run-that-gives-the-advertisement-too-little`), and one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`).
 
 More is refused before any log is graded:
 

@@ -55,7 +55,8 @@ A run without load (none) offers none of it.
 
 Script steps (wire_main.cpp):
   link <if> <0|1>                    the interface's link level
-  wait ready | ms <n> | cycles <n> | now <ms> | streams <n> | sent <count> <off>:<byte>...
+  wait ready | ms <n> | cycles <n> | now <ms> | streams <n> | sent <count> <off>:<byte>... |
+       sentby <ms> <count> <off>:<byte>...    as sent, at the latest until NOW_MS reaches <ms>
   frame <if> <tag> <hex>             a frame offered: at the MAC boundary (0), at KL_mbx's (past 0)
   reply <tag> <cycles> <off>:<byte>... <off>=<hex>...
                                      answer each frame sent at the MAC that matches;
@@ -108,6 +109,10 @@ MAAP_OCTETS = 60   # an echo's length: a MAAP frame, padded
 #: The run's tail after its last draw and ANNOUNCE: the longest response bound it grades (AECP's 240 ms, FR_NFR.md
 #: 3.4.1; ACMP's is 200 ms), so every command's answer, or its absence, falls inside the log.
 TAIL_MS = 250
+#: The NOW_MS until which a run waits for the startup ENTITY_AVAILABLE: interface 0's link is up within 100 ms of the
+#: start at both points, the delay is a draw of up to 2,000 ms (Milan v1.2 5.6.3.5.2), and its egress has 200 ms
+#: (FR_NFR.md 3.4.1). The draw's seed is the clock at link up, so any change of the image can make it a late one.
+STARTUP_ADP_BY_MS = 2300
 #: The ANNOUNCEs a run ends after: one for the CI run (its acquisition's three probe intervals and the first
 #: ANNOUNCE's egress), two for a campaign unit (one B.3.4.1 announce interval).
 CI_ANNOUNCES = 1
@@ -275,8 +280,19 @@ def loads_whole(text: str) -> list[str]:
 
 
 def load_faults(text: str, loaded: bool) -> list[str]:
-    """What is wrong with a script's loads: a deadline's that reaches a draw's channel, or one not whole."""
-    return deadline_loads_clear(text) + (loads_whole(text) if loaded else [])
+    """What is wrong with a script: a deadline's load that reaches a draw's channel, a load not whole, or an end that
+    can come before the startup ENTITY_AVAILABLE."""
+    return deadline_loads_clear(text) + (loads_whole(text) if loaded else []) + end_faults(text)
+
+
+def end_faults(text: str) -> list[str]:
+    """A script whose run can end before the startup ENTITY_AVAILABLE's latest moment, 2,300 ms: the frame is written
+    out here and not taken from available_match(), so another one there is seen."""
+    waits = [line.split() for line in text.partition('mark draws-end\n')[2].splitlines()]
+    if any(w[:2] == ['wait', 'sentby'] and int(w[2]) >= 2300 and w[3:] == ['1', '12:22', '13:f0', '14:fa', '15:00']
+           for w in waits):
+        return []
+    return ['the run can end before its startup ENTITY_AVAILABLE is due']
 
 
 def deadline_load_channels(text: str) -> dict[str, set[str]]:
@@ -302,6 +318,11 @@ def announce_match() -> str:
     return f'12:22 13:f0 14:fe 15:{f.MAAP_ANNOUNCE:02x}'
 
 
+def available_match() -> str:
+    """An ENTITY_AVAILABLE sent at the MAC (IEEE 1722.1-2021 Table 6-1): its EtherType, subtype and message_type."""
+    return f'12:22 13:f0 14:fa 15:{f.ADP_AVAILABLE:02x}'
+
+
 def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
     """The run's time limit: the boot's bound (the split boot simulation's), the wait for the streams, every draw,
     and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a margin."""
@@ -310,9 +331,9 @@ def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
 
 def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES,
            streams: tuple[int, int] = (1, 1)) -> str:
-    """The stimulus for N draws at one point, ending TAIL_MS after both its last draw and the `announces`-th ANNOUNCE
-    at the MAC; `streams` the shape's sources, each given a Listener, and how many of them interface 0 sends, which a
-    loaded run's draws wait for."""
+    """The stimulus for N draws at one point, ending TAIL_MS after its last draw, the `announces`-th ANNOUNCE and the
+    startup ENTITY_AVAILABLE at the MAC, or STARTUP_ADP_BY_MS without one; `streams` the shape's sources, each given
+    a Listener, and how many of them interface 0 sends, which a loaded run's draws wait for."""
     lines = [f'# ctrl_wire_timing: ACMP and AECP draws, MAAP and ADP timers (#868); seed {seed}, '
              f'load {"composed" if load else "none"}']
     lines += [f'link {i} 1' for i in range(p.interfaces)]
@@ -329,7 +350,8 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
                   f'frame 0 acmp-unbind-{d.index} {unbind.hex()}', f'wait ms {UNBIND_WAIT_MS}']
         lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
-    lines += ['mark draws-end', f'wait sent {announces} {announce_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
+    lines += ['mark draws-end', f'wait sent {announces} {announce_match()}',
+              f'wait sentby {STARTUP_ADP_BY_MS} 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
     return '\n'.join(lines) + '\n'
 
 
