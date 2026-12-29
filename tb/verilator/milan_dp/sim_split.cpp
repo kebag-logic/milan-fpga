@@ -1141,12 +1141,16 @@ void check_reboot(Tb& tb) {
     tb.check("[RBT] ...and a reset ends the one at the limit", reset_ends_reboot(tb));
 }
 
-//! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
+//! One record of the event ring, without its sequence number.
 struct Event {
     std::uint32_t type = 0;
+    std::uint32_t iface = 0;
     std::uint32_t w1 = 0;
     std::uint32_t w2 = 0;
-    std::uint32_t w3 = 0;
+    std::uint32_t w3 = 0;   //!< what happened, in a GM record; in every other one the time, which is left out
+    bool operator==(const Event& other) const {
+        return type == other.type && iface == other.iface && w1 == other.w1 && w2 == other.w2 && w3 == other.w3;
+    }
 };
 
 //! Every record in the event ring, oldest first, until the ring stays empty for longer than a
@@ -1157,8 +1161,10 @@ std::vector<Event> take_events(Tb& tb) {
     for (int quiet = 0; quiet < 4; ++quiet) {
         while ((tb.rd(MBX_REG_EVT_HEAD) & 0xFFFFu) != tail) {
             const auto word = [&](std::uint32_t n) { return tb.rd(MBX_EVT_BASE + 4u * ((tail + n) % MBX_EVT_WORDS)); };
-            const std::uint32_t type = (word(0) >> MBX_EVREC_W0_TYPE_LSB) & 0xFFu;
-            events.push_back({type, word(1), word(2), word(3)});
+            const std::uint32_t head = word(0);
+            const std::uint32_t type = (head >> MBX_EVREC_W0_TYPE_LSB) & 0xFFu;
+            events.push_back({type, (head >> MBX_EVREC_W0_IF_LSB) & 0xFu, word(1), word(2),
+                              type == MBX_EV_TYPE_GM ? word(3) : 0});
             tail = (tail + MBX_EV_WORDS) & 0xFFFFu;
             tb.wr(MBX_REG_EVT_TAIL, tail);
             quiet = 0;
@@ -1168,56 +1174,20 @@ std::vector<Event> take_events(Tb& tb) {
     return events;
 }
 
-//! The one record of `type` among `events`, and a failed check when it is not alone of its kind or when a
-//! record of a kind that `also` does not list came with it.
-Event only(Tb& tb, const std::string& what, const std::vector<Event>& events, std::uint32_t type,
-           const std::vector<std::uint32_t>& also = {}) {
-    Event found;
-    unsigned count = 0;
-    bool strange = false;
-    for (const Event& e : events) {
-        if (e.type == type) {
-            found = e;
-            ++count;
-        } else {
-            strange = strange || std::find(also.begin(), also.end(), e.type) == also.end();
-        }
+//! The record of a descriptor's counter change on interface 0; not the one that stands for all descriptors.
+Event counters(std::uint32_t type, std::uint32_t index) {
+    return {MBX_EV_TYPE_COUNTERS_CHANGED, 0, type | (index << MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB), 0, 0};
+}
+
+//! What was done posts exactly these records, in any order: a lost, a second, a strange or a wrong one fails.
+void expect_events(Tb& tb, const std::string& what, const std::vector<Event>& want) {
+    const std::vector<Event> got = take_events(tb);
+    const bool held = std::is_permutation(got.begin(), got.end(), want.begin(), want.end());
+    tb.check(("[EVT] " + what).c_str(), held);
+    if (held) return;
+    for (const Event& e : got) {
+        std::printf("     got type %u, interface %u: %08x %08x %08x\n", e.type, e.iface, e.w1, e.w2, e.w3);
     }
-    tb.check(("[EVT] " + what + " posts one record of its kind, and none of a kind it does not raise").c_str(),
-             count == 1 && !strange);
-    return found;
-}
-
-void check_link_events(Tb& tb) {
-    auto* d = tb.dut();
-    d->link_up = 0;
-    (void)wait_for(tb, [&] { return !((tb.rd(MBX_REG_LINK) >> MBX_LINK_UP_LSB) & 1u); }, 200000);
-    const std::vector<Event> down = take_events(tb);
-    tb.check_eq("[EVT] ...with the level", only(tb, "the link's loss", down, MBX_EV_TYPE_LINK,
-                                                {MBX_EV_TYPE_COUNTERS_CHANGED}).w1, 0);
-    const Event count = only(tb, "the count of the link's losses", down, MBX_EV_TYPE_COUNTERS_CHANGED, {MBX_EV_TYPE_LINK});
-    tb.check_eq("[EVT] ...with its descriptor, AVB_INTERFACE 0", count.w1, MBX_CTRCHG_AVB_INTERFACE_TYPE);
-    tb.check_eq("[EVT] ...and not ALL", count.w2, 0);
-}
-
-void check_gptp_events(Tb& tb) {
-    constexpr std::uint64_t kFirst = 0xA1A2A3A4A5A6A7A8ull;
-    constexpr std::uint64_t kSecond = 0xB1B2B3B4B5B6B7B8ull;
-    auto* d = tb.dut();
-    // the first grandmaster after none is news for GET_AVB_INFO, but no change for ADP
-    d->gm_id_i = kFirst;
-    (void)only(tb, "a first grandmaster", take_events(tb), MBX_EV_TYPE_AVB_INFO_CHANGED);
-    d->as_path_head_i = kFirst;
-    (void)only(tb, "a new path", take_events(tb), MBX_EV_TYPE_AS_PATH_CHANGED);
-    d->gm_id_i = kSecond;
-    d->gptp_domain_i = 0x5Au;
-    const Event gm = only(tb, "a new grandmaster in a new domain", take_events(tb), MBX_EV_TYPE_GM,
-                          {MBX_EV_TYPE_AVB_INFO_CHANGED, MBX_EV_TYPE_COUNTERS_CHANGED});
-    tb.check_eq("[EVT] ...with the grandmaster's id", (std::uint64_t{gm.w2} << 32) | gm.w1, kSecond);
-    tb.check_eq("[EVT] ...and its domain", gm.w3, 0x5Au);
-    d->gm_id_i = 0;
-    d->gptp_domain_i = 0;
-    d->as_path_head_i = 0;
 }
 
 //! A descriptor's counters post once in each holdoff: one holdoff later, with the ring empty.
@@ -1229,18 +1199,72 @@ void pass_holdoff(Tb& tb) {
     (void)take_events(tb);
 }
 
+void check_link_events(Tb& tb) {
+    tb.dut()->link_up = 0;
+    (void)wait_for(tb, [&] { return !((tb.rd(MBX_REG_LINK) >> MBX_LINK_UP_LSB) & 1u); }, 200000);
+    expect_events(tb, "the link's loss posts LINK down and the interface's counters",
+                  {{MBX_EV_TYPE_LINK, 0, 0, 0, 0}, counters(MBX_CTRCHG_AVB_INTERFACE_TYPE, 0)});
+}
+
+//! The descriptor of a counter change, at the datapath's own nets: this build has one stream each way, and the
+//! crossing carries the contract's sixteen.
+void check_stream_events(Tb& tb) {
+    struct Source {
+        const char* what;
+        std::uint32_t type;
+        std::uint32_t index;
+    };
+    static constexpr Source kSources[] = {
+        {"a counter of STREAM_INPUT 5 posts that descriptor", MBX_CTRCHG_STREAM_INPUT_TYPE, 5},
+        {"a counter of STREAM_OUTPUT 2 posts that descriptor", MBX_CTRCHG_STREAM_OUTPUT_TYPE, 2},
+        {"a counter of STREAM_OUTPUT 15 posts that descriptor", MBX_CTRCHG_STREAM_OUTPUT_TYPE, 15},
+    };
+    auto* d = tb.dut();
+    for (const Source& s : kSources) {
+        d->ctr_evt_type_i = s.type;
+        d->ctr_evt_index_i = s.index;
+        d->ctr_evt_i = 1;
+        tb.sys(20);
+        d->ctr_evt_i = 0;
+        expect_events(tb, s.what, {counters(s.type, s.index)});
+    }
+}
+
+void check_gptp_events(Tb& tb) {
+    constexpr std::uint64_t kFirst = 0xA1A2A3A4A5A6A7A8ull;
+    constexpr std::uint64_t kSecond = 0xB1B2B3B4B5B6B7B8ull;
+    auto* d = tb.dut();
+    // the first grandmaster after none is news for GET_AVB_INFO, but no change for ADP
+    d->gm_id_i = kFirst;
+    expect_events(tb, "a first grandmaster posts AVB_INFO_CHANGED with one change",
+                  {{MBX_EV_TYPE_AVB_INFO_CHANGED, 0, 1, 0, 0}});
+    d->as_path_head_i = kFirst;
+    expect_events(tb, "a new path posts AS_PATH_CHANGED with one change", {{MBX_EV_TYPE_AS_PATH_CHANGED, 0, 1, 0, 0}});
+    d->gm_id_i = kSecond;
+    d->gptp_domain_i = 0x5Au;
+    expect_events(tb, "a new grandmaster in a new domain posts GM with that id and domain, and AVB_INFO_CHANGED",
+                  {{MBX_EV_TYPE_GM, 0, static_cast<std::uint32_t>(kSecond), static_cast<std::uint32_t>(kSecond >> 32),
+                    0x5Au},
+                   {MBX_EV_TYPE_AVB_INFO_CHANGED, 0, 1, 0, 0}});
+    d->gm_id_i = 0;
+    d->gptp_domain_i = 0;
+    d->as_path_head_i = 0;
+}
+
 void check_events(Tb& tb) {
     pass_holdoff(tb);   // the counts that the checks before this one left waiting post here,
     pass_holdoff(tb);   // and their descriptors may post again from here
     check_link_events(tb);
+    check_stream_events(tb);
     edit_one(tb, "REMOVE 1 -> 1, for its event", true, 0, 1, 1);
-    tb.check_eq("[EVT] ...counting one write",
-                only(tb, "a live write of the map", take_events(tb), MBX_EV_TYPE_AMAP_LIVE_WRITE).w1, 1);
+    expect_events(tb, "a live write of the map posts AMAP_LIVE_WRITE with one write",
+                  {{MBX_EV_TYPE_AMAP_LIVE_WRITE, 0, 1, 0, 0}});
     edit_one(tb, "ADD 1 -> 1, to put the map back", false, 0, 1, 1);
     (void)take_events(tb);
     check_gptp_events(tb);
 }
 
+//! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.
 std::vector<std::uint8_t> tap_frame(std::uint64_t da, std::uint16_t etype, std::uint8_t subtype, unsigned tag,
                                     std::size_t n = 64) {
     std::vector<std::uint8_t> f(n);

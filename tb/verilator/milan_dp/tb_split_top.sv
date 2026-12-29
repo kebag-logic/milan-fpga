@@ -15,7 +15,9 @@
 //                in the broad legs, so the grandmaster, its domain and the head
 //                of the path are constant 0. The bench drives those three nets
 //                of the datapath itself (gm_id_i, gptp_domain_i, as_path_head_i),
-//                in front of the logic that finds a change.
+//                in front of the logic that finds a change. So it does with the
+//                counter change of a stream that this build does not have
+//                (ctr_evt_i and its descriptor).
 //
 //                The probes are the datapath nets each face must reach, read
 //                by hierarchical reference, so the bench sees what the
@@ -173,6 +175,10 @@ module tb_split_top
   input  wire  [63:0]             gm_id_i,
   input  wire  [7:0]              gptp_domain_i,
   input  wire  [63:0]             as_path_head_i,
+  //! ---- a counter change of a descriptor, driven into the datapath while ctr_evt_i is high
+  input  wire                     ctr_evt_i,
+  input  wire  [15:0]             ctr_evt_type_i,
+  input  wire  [15:0]             ctr_evt_index_i,
   //! ---- u_tap: its receive tap and its byte side, the bench's own
   input  wire  [63:0]             tap_tdata,
   input  wire  [7:0]              tap_tkeep,
@@ -392,6 +398,19 @@ module tb_split_top
   always @(gm_id_i)        force u_dp.cfg_adp_gptp_gm     = gm_id_i;
   always @(gptp_domain_i)  force u_dp.cfg_adp_gptp_domain = gptp_domain_i;
   always @(as_path_head_i) force u_dp.asp_live_head_w     = as_path_head_i;
+
+  // ---- a counter change of a stream this build does not have ----------------------------
+  always @(ctr_evt_i) begin
+    if (ctr_evt_i) begin
+      force u_dp.pp_ctr_evt_valid_w = 1'b1;
+      force u_dp.pp_ctr_evt_type_w  = ctr_evt_type_i;
+      force u_dp.pp_ctr_evt_index_w = ctr_evt_index_i;
+    end else begin
+      release u_dp.pp_ctr_evt_valid_w;
+      release u_dp.pp_ctr_evt_type_w;
+      release u_dp.pp_ctr_evt_index_w;
+    end
+  end
 
   // ---- the probes --------------------------------------------------------------------
   localparam int unsigned NSRC = $bits(u_dp.pp_cd_acmp_declaring_w);
