@@ -2280,7 +2280,7 @@ void Suite<Bench, Check>::check_bound_verdict_interface() {
 
 // ---- lane F-INT: the publication block (#665, comment 6088423771) ------------
 // The firmware owner writes the class-D state the datapath reads in the split
-// placement; the fabric holds it and drives it out on KL_mbx's pub_*_o ports.
+// placement; the fabric holds it and drives it out on KL_mbx's pub_o.
 // Every register reads back as written within its fields, each lands in its
 // own interface, source and sink only, every field reaches its own output, a
 // sink's stream id reaches the datapath only while SID_VALID is set, nothing

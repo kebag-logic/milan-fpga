@@ -275,7 +275,7 @@ def _face_sections(contract: Contract) -> list[str]:
         "Interface face registers", contract.face_registers,
         f"Interface i's face block starts at `0x{contract.face_base:04X} + 0x{contract.face_stride:X} * i`. "
         "The firmware writes the `F_*` settings, then `F_COMMIT`: `KL_mbx`'s `fw_send_o` rises and every "
-        "setting holds on its `fw_*_o` port until the datapath's acknowledgement `fw_ack_p_i`, within "
+        "setting holds in its field of `face_o` until the datapath's acknowledgement `fw_ack_p_i`, within "
         f"{contract.face_ack_cycles} cycles. A window's `CMD.GO` opens a request held on its ports with its "
         "tag until the answer carrying that tag, or the window's timeout. A write that would move a held "
         "value is refused and counted in `BUS_ERR`.")
@@ -324,7 +324,7 @@ def emit_doc(contract: Contract) -> str:
         f"Interface i's publication block starts at `0x{contract.pub_base:03X} + 0x{contract.pub_stride:X} * i`. "
         f"Bit s of a source field is source s, for {contract.pub_sources} sources. "
         "The firmware owner writes each value before the response that promises it; "
-        "the datapath reads interface i's block through `KL_mbx`'s `pub_*_o` ports.")
+        "the datapath reads interface i's block from entry i of `KL_mbx`'s port `pub_o`.")
     lines += _register_section(
         "Interface publication source registers", contract.pub_source_registers,
         f"Source s's entry starts at `0x{contract.pub_source_base:X} + 0x{contract.pub_source_stride:X} * s` inside "

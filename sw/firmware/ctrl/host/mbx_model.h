@@ -235,7 +235,7 @@ const struct mbx_model_tx *mbx_model_tx_frame(const struct mbx_model *m, uint32_
 // The k-th TMR_CMD since reset, or NULL if it is no longer held.
 const struct mbx_model_tmr_op *mbx_model_tmr_op(const struct mbx_model *m, uint32_t k);
 
-// What interface `interface`'s datapath takes from KL_mbx's pub_*_o ports:
+// What interface `interface`'s datapath takes from KL_mbx's port pub_o:
 // every field, each source's stream_id, and each sink's stream_id only while
 // its SID_VALID is set. All zero for an interface the build lacks.
 struct mbx_model_pub {
@@ -254,8 +254,8 @@ struct mbx_model_pub {
 void mbx_model_pub_view(const struct mbx_model *m, unsigned interface, struct mbx_model_pub *out);
 
 // What interface `interface`'s datapath takes from KL_mbx's face ports: the
-// commit level, every setting register's word and every entry's, as fw_*_o
-// carry their fields, and each window's open request with its tag and request
+// commit level, every setting register's word and every entry's, as face_o
+// carries their fields, and each window's open request with its tag and request
 // registers' words (the contract's order). All zero for an interface the build lacks.
 struct mbx_model_face {
 	bool send;                                      // fw_send_o
