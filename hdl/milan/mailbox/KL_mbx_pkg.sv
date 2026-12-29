@@ -1668,7 +1668,7 @@ package KL_mbx_pkg;
     logic avb_chg_p;   //! pulse: a served GET_AVB_INFO word changed
     logic asp_chg_p;   //! pulse: the served AS_PATH sequence changed
     logic amap_wr_p;   //! pulse: an edit's commit beat changed the live map
-    logic link_up;   //! a level, always valid: the link is up
+    logic link_up;   //! a level: the link is up; 0 after reset until the first transfer
     logic gm_change_p;   //! pulse: a new grandmaster or gPTP domain
     logic [63:0] gm_id;   //! a level, always valid: the gptp_grandmaster_id of this moment
     logic [MBX_EV_GM_W3_DOMAIN_WIDTH_C-1:0] gptp_domain;   //! a level, always valid: the gptp_domain_number of this moment
