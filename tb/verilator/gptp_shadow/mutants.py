@@ -26,7 +26,10 @@ master Announce only after the re-election. It shows the race check grades
 that order, not only that the Announce exists. Three more grade phase 22 (FPGA-gPTP #109, #120): the
 public bank's clamp of a negative link delay removed, the public bank
 keeping a stale offset, and the harness not sending the graded
-Follow_Up. The engine's own #109 defects are planted by
+Follow_Up. Six grade phase 24 (#1086): a pause in the fast Sync, a lower bound
+on its interval, fixed, learned from the stream's first spacing or kept for the
+first second only, and one publication with another grandmaster or without
+asCapable. The engine's own #109 defects are planted by
 `tb/verilator/gptp_plane/link_delay.py`, to the nanosecond. Two more
 plant the departure fence's defects (#1137): its transmit FIFO popped on the
 raw downstream ready, and its frame boundary read before the clock's
@@ -38,6 +41,12 @@ check really failed rather than only that something did.
 Usage:
     python3 mutants.py            # every control
     python3 mutants.py --list     # name them and change nothing
+    python3 mutants.py --whole-suite --shard 0/3 --receipt FILE
+                                  # one CI leg of the whole default target
+
+`--whole-suite` adds the default target's other parts to the controls: the
+lifecycle test, the unchanged suite and the recorded reasons below. CI deals
+these cases to its legs and proves their union (scripts/ci_suite_pieces.py).
 
 Exit 0 = every control was caught and private work was cleaned; 1 = a control
 was not caught; 2 = input or cleanup refusal; 130/143 = handled INT/TERM.
@@ -45,8 +54,10 @@ KILL can leave private scratch/children, but cannot modify caller source.
 """
 
 import argparse
+import json
 import re
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -91,6 +102,75 @@ RACE_ANNOUNCE = ("        run_to(t0 + a1_after);\n"
 WORD3 = ("                phc_addend_we_o <= 1'b1;\n"
          "                phc_addend_o    <= st_wdata_w[31:0];\n"
          "                phc_slew_left_r   <= 2'd0;\n")
+
+#: the engine's acceptance of a parsed frame, at which the lower bounds on the Sync interval below refuse a Sync
+SYNC_ACCEPT = (
+    "  logic ann_reject_w, ann_deferred_capture_w, evq_full_w, push_w;\n",
+    "      if (pev_valid_w && !evq_full_w && !ann_reject_w)\n        bank_sel_r <= !bank_sel_r;",
+    "      push_w      = !evq_full_w && !ann_reject_w;",
+    "  logic [39:0] push_data_w;\n",
+)
+
+
+def sync_refused_by(rule: str) -> tuple[str, ...]:
+    """SYNC_ACCEPT's lines with `rule`, which drives `sync_reject_w`, in them."""
+    declared, bank, push, data = SYNC_ACCEPT
+    return (declared + "  logic sync_reject_w;\n", bank.replace("!ann_reject_w", "!ann_reject_w && !sync_reject_w"),
+            push.replace("!ann_reject_w", "!ann_reject_w && !sync_reject_w"),
+            "  wire sync_seen_w = pev_valid_w && (pev_code_w == EV_RX_SYNC_C);\n" + rule + data)
+
+
+#: a Sync less than 100 ms after the last one used is refused
+FLAT_BOUND = """  logic [31:0] bound_left_r;
+  assign sync_reject_w = sync_seen_w && (bound_left_r != 0);
+  always_ff @(posedge clk_i) begin : flat_bound
+    if (!rst_n) bound_left_r <= '0;
+    else if (sync_seen_w && !sync_reject_w) bound_left_r <= (CLK_HZ_P / 1000) * 100;
+    else if (bound_left_r != 0) bound_left_r <= bound_left_r - 1;
+  end
+"""
+#: a stream's first spacing sets the bound, 7/8 of it; 400 ms without a Sync end the stream
+LEARNED_BOUND = """  logic [31:0] since_r, bound_r;
+  logic        started_r;
+  wire         silent_w = (since_r >= (CLK_HZ_P / 1000) * 400);
+  assign sync_reject_w = sync_seen_w && started_r && !silent_w && (since_r < bound_r);
+  always_ff @(posedge clk_i) begin : learned_bound
+    if (!rst_n) begin
+      since_r <= '0; bound_r <= '0; started_r <= 1'b0;
+    end else if (sync_seen_w) begin
+      since_r <= '0; started_r <= 1'b1;
+      if (!started_r || silent_w) bound_r <= '0;
+      else if (bound_r == 0) bound_r <= since_r - (since_r >> 3);
+    end else if (!silent_w) since_r <= since_r + 1;
+  end
+"""
+#: the flat bound, but only in the first second as a synchronized slave
+STARTUP_BOUND = """  logic [31:0] bound_left_r, slave_r;
+  wire         slave_w = pub_flags_o[3] && !pub_flags_o[1];
+  assign sync_reject_w = sync_seen_w && slave_w && (slave_r < CLK_HZ_P) && (bound_left_r != 0);
+  always_ff @(posedge clk_i) begin : startup_bound
+    if (!rst_n || !slave_w) slave_r <= '0;
+    else if (slave_r < CLK_HZ_P) slave_r <= slave_r + 1;
+    if (!rst_n) bound_left_r <= '0;
+    else if (sync_seen_w && !sync_reject_w) bound_left_r <= (CLK_HZ_P / 1000) * 100;
+    else if (bound_left_r != 0) bound_left_r <= bound_left_r - 1;
+  end
+"""
+#: the public bank's identity and flags, and a clock counter of its time as a synchronized slave
+BANK_HEAD = "  always_ff @(posedge clk_i) begin : publication_commit\n"
+BANK_GM = "        pub_gm_id_o     <= pub_gm_raw_w;\n"
+BANK_FLAGS = "        pub_flags_o     <= pub_flags_raw_w;\n"
+ONE_COMMIT = """  logic [31:0] slave_r;
+  logic        flicked_r;
+  wire         flick_w = pub_commit_raw_w && !flicked_r && (slave_r >= 32'd7_100_000);
+  always_ff @(posedge clk_i) begin : one_publication
+    if (!rst_n || !pub_flags_o[3] || pub_flags_o[1]) begin
+      slave_r <= '0; flicked_r <= 1'b0;
+    end else begin
+      slave_r <= slave_r + 1; flicked_r <= flicked_r || flick_w;
+    end
+  end
+"""
 
 #: (name, file, old text, new text, the check this must break). A control
 #: that edits two places gives a tuple of old texts and one of new texts.
@@ -283,6 +363,59 @@ MUTATIONS = [
         "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
     ),
     (
+        #: ten Syncs of the 56.25 ms stretch stay out, so two that arrive are
+        #: 11 intervals apart, 618.75 ms: longer than the receipt timeout (#1086)
+        "fast_sync_pauses",
+        HARNESS,
+        "      gm_pair(m, moved, s.log_interval);\n",
+        "      if (s.shortest != kSync56 || s.longest != kSync56 || k < 10 || k >= 20)\n"
+        "        gm_pair(m, moved, s.log_interval);\n",
+        "#1086 running stream: sync-ok stays at every clock",
+    ),
+    (
+        #: a plane that keeps Milan v1.2's kind of lower limit uses only
+        #: every second pair of a fast stream
+        "sync_interval_below_100_ms_refused",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(FLAT_BOUND),
+        "#1086 running stream, 56.25 ms: each pair is published once",
+    ),
+    (
+        #: the bound fits the stream it was learned on, 125 ms, and refuses
+        #: each pair once that stream turns fast
+        "sync_interval_bound_learned_at_the_start",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(LEARNED_BOUND),
+        "#1086 running stream: sync-ok stays at every clock",
+    ),
+    (
+        #: the bound is gone before the stream has settled, and the gaps it
+        #: leaves are shorter than the receipt timeout
+        "sync_interval_below_100_ms_refused_at_the_start",
+        ENGINE,
+        SYNC_ACCEPT,
+        sync_refused_by(STARTUP_BOUND),
+        "#1086 fast from the start, pairs 2 to 40: each pair is published once",
+    ),
+    (
+        #: one publication names a grandmaster one bit off; the next is right
+        "one_publication_names_another_grandmaster",
+        BANK,
+        (BANK_HEAD, BANK_GM),
+        (ONE_COMMIT + BANK_HEAD, BANK_GM.replace("pub_gm_raw_w", "pub_gm_raw_w ^ 64'(flick_w)")),
+        "#1086 running stream: the grandmaster's whole identity stays at every clock",
+    ),
+    (
+        #: one publication without asCapable; the next has it again
+        "one_publication_without_ascapable",
+        BANK,
+        (BANK_HEAD, BANK_FLAGS),
+        (ONE_COMMIT + BANK_HEAD, BANK_FLAGS.replace("pub_flags_raw_w", "pub_flags_raw_w & ~(32'(flick_w) << 2)")),
+        "#1086 running stream: asCapable stays at every clock",
+    ),
+    (
         #: the transmit FIFO popped on the raw downstream ready (#1137, #714):
         #: a held fence then drops the frame it holds, uncounted, while the
         #: merge locked to the plane keeps ready high
@@ -305,11 +438,16 @@ MUTATIONS = [
 
 
 #: Controls that pass only when their named check fails. Any failing check
-#: is enough for the others, but this one also deletes a second, unrelated
+#: is enough for the others. The first one also deletes a second, unrelated
 #: piece of the image: without the #120 lower test, phase 22 fails by itself
 #: (-151, -263, -801 and -5,000,000 ns keep asCapable), so "some check
 #: failed" no longer shows that the #106 race check sees the beat defect.
-NAMED_CHECK_REQUIRED = frozenset({"first_master_announce_waits_for_a_beat"})
+#: The #1086 ones must fail in phase 24: a lower bound can also break an
+#: older check, whose frames come in a burst no grandmaster sends.
+NAMED_CHECK_REQUIRED = frozenset({
+    "first_master_announce_waits_for_a_beat", "fast_sync_pauses", "sync_interval_below_100_ms_refused",
+    "sync_interval_bound_learned_at_the_start", "sync_interval_below_100_ms_refused_at_the_start",
+    "one_publication_names_another_grandmaster", "one_publication_without_ascapable"})
 
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -
@@ -388,6 +526,12 @@ NOT_SEPARATELY_OBSERVABLE = [
 TALLY_RE = re.compile(r"^\d+ checks: \d+ PASS, (\d+) FAIL", re.M)
 
 
+#: the default target's parts beside the controls, by the make target that runs each one
+PARTS = {"lifecycle": "lifecycle", "unchanged_suite": "run"}
+#: the last case: the anchors of NOT_SEPARATELY_OBSERVABLE are still in the sources
+REASONS = "recorded_reasons"
+
+
 def run_suite(here: Path, owner: OwnedProcesses) -> tuple[int, str]:
     """Build in private scratch, then stop/reap all owned build descendants."""
     return owner.run(["make", "-s", "run"], cwd=here)
@@ -430,12 +574,21 @@ def apply_control(path: Path, old: str | tuple[str, ...],
 
 
 def main() -> int:
-    """Run every control, or list them."""
+    """Run every control, list them, or run one CI leg of the whole suite."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--list", action="store_true",
                         help="name the controls and change nothing")
+    parser.add_argument("--whole-suite", action="store_true",
+                        help="the whole default target as cases: its other parts and every control")
+    parser.add_argument("--shard", help="INDEX/TOTAL of the whole suite's cases")
+    parser.add_argument("--receipt", type=Path, help="where the executed cases are recorded")
     args = parser.parse_args()
+    if not args.whole_suite and (args.shard or args.receipt):
+        parser.error("--shard and --receipt need --whole-suite")
 
+    if args.list and args.whole_suite:
+        print(json.dumps(inventory()))
+        return 0
     if args.list:
         for name, path, _old, _new, expect in MUTATIONS:
             print(f"{name:34s} {path.relative_to(REPO)}  -> {expect}")
@@ -445,12 +598,10 @@ def main() -> int:
         return 0
 
     try:
+        if args.whole_suite:
+            return whole_suite(args.shard, args.receipt)
         with OwnedProcesses() as owner:
-            with mutant_stage.directory("gptp-shadow-mutants-") as scratch:
-                private = Path(scratch)
-                targets = {row[1] for row in MUTATIONS + NOT_SEPARATELY_OBSERVABLE}
-                copy_inputs(REPO, HERE, private, owner, targets)
-                failures = campaign(private, owner)
+            failures = sum(not case[0] for case in campaign(owner, [row[0] for row in MUTATIONS] + [REASONS]))
             owner.checkpoint()
         print(f"controls: {len(MUTATIONS)}   failures: {failures}")
         print(f"RESULT: {'PASS' if failures == 0 else 'FAIL'}")
@@ -458,59 +609,106 @@ def main() -> int:
     except Cancelled as exc:
         print(f"CANCELLED: signal {exc.signum}; no mutation verdict", file=sys.stderr)
         return 128 + exc.signum
-    except (InputRefused, OSError, RuntimeError) as exc:
+    except (InputRefused, OSError, RuntimeError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return 2
 
 
-def campaign(private: Path, owner: OwnedProcesses) -> int:
-    """Run the original mutation population against private source bytes."""
-    failures = 0
-    for name, original, old, new, expect in MUTATIONS:
-        owner.checkpoint()
-        path = private / original.relative_to(REPO)
-        pristine = path.read_bytes()
-        if not apply_control(path, old, new):
-            print(f"[FAIL] {name}: its anchor is no longer in "
-                  f"{original.relative_to(REPO)}")
-            failures += 1
-            continue
-        status, output = run_suite(private / HERE.relative_to(REPO), owner)
-        path.write_bytes(pristine)
-        caught = suite_failed(status, output)
-        named = any(line.startswith("FAIL " + expect)
-                    for line in output.splitlines())
-        #: the checks this control really broke, so the expectation above is
-        #: readable evidence rather than a claim
-        broke = [line[len("FAIL "):].split(" got ")[0].strip()
-                 for line in output.splitlines() if line.startswith("FAIL ")]
-        if caught and named:
-            print(f"[ ok ] {name}: caught by \"{expect}\"")
-        elif caught and name in NAMED_CHECK_REQUIRED:
-            print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
-                  f"{sorted(set(broke))[:3]} broke")
-            failures += 1
-        elif caught:
-            print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
-                  f"broke {sorted(set(broke))[:3]}")
-        else:
-            reason = "the suite stayed green" if TALLY_RE.search(output) else "no completed suite tally"
-            print(f"[FAIL] {name}: {reason} (make exit {status})")
-            failures += 1
+def inventory() -> list[str]:
+    """Every part of the default target, by name: the cases CI deals to its legs."""
+    return [*PARTS, *(row[0] for row in MUTATIONS), REASONS]
 
-    #: A RECORDED REASON HAS TO STILL DESCRIBE SOMETHING. Each defect this
-    #: suite cannot see is still a line in the source; if the line has gone,
-    #: the reason has gone with it and the entry is a stale claim.
+
+def whole_suite(shard: str | None, path: Path | None) -> int:
+    """Run the selected cases of the default target and record what each one did."""
+    from ci_case_receipts import Receipt, partition  # only a CI leg needs it
+    names = inventory()
+    selected = partition(names, shard)
+    receipt = Receipt(REPO, "gptp_shadow", names, shard, path)
+    failures = 0
+    with OwnedProcesses() as owner:
+        for name in selected:
+            if name in PARTS:
+                status, output = owner.run(["make", "--no-print-directory", PARTS[name]], cwd=HERE)
+                print(output, end="")
+                receipt.record(name, "pass" if status == 0 else "failed", status, output)
+                failures += status != 0
+        for name, (good, status, output) in zip(
+                (name for name in selected if name not in PARTS),
+                campaign(owner, [name for name in selected if name not in PARTS]), strict=True):
+            passed = "pass" if name == REASONS else "caught"
+            receipt.record(name, passed if good else "failed", status, output)
+            failures += not good
+        owner.checkpoint()
+    print(f"== gptp_shadow cases: checks: {len(selected)}   failures: {failures} ==")
+    receipt.finish()
+    return 1 if failures else 0
+
+
+def campaign(owner: OwnedProcesses, selected: list[str]) -> Iterator[tuple[bool, int, str]]:
+    """The selected controls against private source bytes: each one's verdict, status and output."""
+    if not selected:
+        return
+    with mutant_stage.directory("gptp-shadow-mutants-") as scratch:
+        private = Path(scratch)
+        targets = {row[1] for row in MUTATIONS + NOT_SEPARATELY_OBSERVABLE}
+        copy_inputs(REPO, HERE, private, owner, targets)
+        for row in MUTATIONS:
+            if row[0] in selected:
+                yield control(private, owner, row)
+        if REASONS in selected:
+            yield recorded_reasons(private)
+
+
+def control(private: Path, owner: OwnedProcesses, row: tuple) -> tuple[bool, int, str]:
+    """Plant one defect, a row of MUTATIONS, in the private copy, run the suite on it and grade what broke."""
+    name, original, old, new, expect = row
+    owner.checkpoint()
+    path = private / original.relative_to(REPO)
+    pristine = path.read_bytes()
+    if not apply_control(path, old, new):
+        print(f"[FAIL] {name}: its anchor is no longer in "
+              f"{original.relative_to(REPO)}")
+        return False, 1, ""
+    status, output = run_suite(private / HERE.relative_to(REPO), owner)
+    path.write_bytes(pristine)
+    caught = suite_failed(status, output)
+    named = any(line.startswith("FAIL " + expect)
+                for line in output.splitlines())
+    #: the checks this control really broke, so the expectation above is
+    #: readable evidence rather than a claim
+    broke = [line[len("FAIL "):].split(" got ")[0].strip()
+             for line in output.splitlines() if line.startswith("FAIL ")]
+    good = caught and (named or name not in NAMED_CHECK_REQUIRED)
+    if caught and named:
+        print(f"[ ok ] {name}: caught by \"{expect}\"")
+    elif good:
+        print(f"[ ok ] {name}: caught, though not by \"{expect}\"; "
+              f"broke {sorted(set(broke))[:3]}")
+    elif caught:
+        print(f"[FAIL] {name}: \"{expect}\" stayed green; only "
+              f"{sorted(set(broke))[:3]} broke")
+    else:
+        reason = "the suite stayed green" if TALLY_RE.search(output) else "no completed suite tally"
+        print(f"[FAIL] {name}: {reason} (make exit {status})")
+    return good, status, output
+
+
+def recorded_reasons(private: Path) -> tuple[bool, int, str]:
+    """A RECORDED REASON HAS TO STILL DESCRIBE SOMETHING. Each defect this
+    suite cannot see is still a line in the source; if the line has gone,
+    the reason has gone with it and the entry is a stale claim."""
+    lines, good = [], True
     for name, original, old, _why in NOT_SEPARATELY_OBSERVABLE:
         path = private / original.relative_to(REPO)
         if old not in path.read_text(encoding="utf-8"):
-            print(f"[FAIL] {name}: recorded as not separately observable, "
-                  f"but its anchor is no longer in {original.relative_to(REPO)}")
-            failures += 1
+            lines.append(f"[FAIL] {name}: recorded as not separately observable, "
+                         f"but its anchor is no longer in {original.relative_to(REPO)}")
+            good = False
         else:
-            print(f"[note] {name}: not separately observable here")
-
-    return failures
+            lines.append(f"[note] {name}: not separately observable here")
+    print("\n".join(lines))
+    return good, 0 if good else 1, "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
+- **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
 - **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
@@ -109,6 +110,15 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
 - The datapath drops them now, see #1035.
 - A MAC restart can still add one error (#1299).
+
+## Unreleased - Sync at half the interval
+
+- #1086: Milan v1.3 allows Sync at half the interval.
+- The board already followed it; no logic changes.
+- A new check tests 56.25 and 62.5 ms.
+- Milan v1.3 gives receipt timeouts no minimum.
+- One bench check and three table rows assumed one.
+- They no longer do.
 
 ## Unreleased - playback delay, new grandmaster
 
