@@ -107,8 +107,11 @@ You need a clone of this repository and Python with PyYAML. Work in the top fold
 
    ```sh
    python3 sw/builder/endstation_builder.py /tmp/station/mine.yaml -o /tmp/station/after
-   diff -r /tmp/station/before /tmp/station/after
+   diff -rq /tmp/station/before /tmp/station/after
+   diff /tmp/station/before/mine/soc_params.json /tmp/station/after/mine/soc_params.json
    ```
+
+The first `diff` names every file that differs, the second shows one of them. What to look for:
 
 | Where to look | Before | After |
 |---|---|---|
@@ -125,7 +128,7 @@ Keep the two numbers of audio streams equal. The builder accepts 2x1, but `milan
 1. Change the file in `configs/`, and run the builder on it.
 2. For the 1x1 that ships, add `--write-rtl`. It also renews the logic's default shape and the options of `sweep.sh`.
 3. If the model id is new, record it: `python3 sw/builder/model_id_ledger.py --write`.
-4. Run the gates below. They name what else must follow. The first two take seconds, the last one much longer.
+4. Run the gates below. They name what else must follow. The first two take about a minute, the last one much longer.
 
 ```sh
 python3 scripts/check_entity_shape.py
