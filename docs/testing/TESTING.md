@@ -907,6 +907,61 @@ The standing rule is that every round grows this table. 2026-08-13 is the one
 round that shrank it, by deliberate deletion of the RTL underneath — recorded
 above rather than smoothed over.
 
+### 1.2 Long simulations and self-tests, and what starts each
+
+Some simulations run the CPU that executes the control firmware, not one RTL module. Each has a `run.py` and no `Makefile`, so [`scripts/run_all_suites.sh`](../../scripts/run_all_suites.sh) does not start it. Some of our tools have a self-test in a file of its own, and that needs a start too. Some take minutes, some hours. This table says what starts them:
+
+| Script | Started by | How often |
+|---|---|---|
+| `scripts/act_ci_small_host_selftest.py` | the night list, `act_ci_small_host`, about 3 minutes | every night |
+| `scripts/ci_differential_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_exact_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_nodes_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_patterns_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_tool_inventory_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/move_proof_selftest.sh` | the night list, `move_proof_selftest`, about 28 minutes | every night |
+| `scripts/proof_selftest.py` | nothing | by hand: two of its eight self-tests fail with the pinned Verilator (#1248) |
+| `tb/verilator/ctrl_chi_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_chi_window` | each full run |
+| `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
+| `tb/verilator/ctrl_reboot/run.py` | the night list, `reboot_selftest`, about 52 minutes | every night |
+| `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
+| `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 4 minutes | every night |
+| `tb/verilator/ctrl_service_budget/run.py` | nothing | by hand: its time at 1x1 is not measured (#1315) |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | one of 4 each night |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | one of 4 each night |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8_answering`, about 540 minutes | one of 4 each night |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8`, about 540 minutes | one of 4 each night |
+| `tb/verilator/ctrl_service_hooks/run.py`, its self-test | `docs.yml` | each run of that workflow that selects it |
+| `tb/verilator/ctrl_split_boot/run.py` | the night list, `split_boot_1x1`, about 23 minutes | every night |
+| `tb/verilator/ctrl_split_boot/run.py`, its self-test | the night list, `split_boot_selftest`, about 96 minutes | every 7 days |
+| `tb/verilator/ctrl_wire_timing/run.py` | `rtl-fast.yml` | each run of that workflow that selects it |
+| `tb/verilator/nvm_capture_cpu/run.py` | the night list, `nvm_capture_1x1`, about 55 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py` | the night list, `nvm_target_1x1`, about 103 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py`, its self-test | the LiteX legs of `elaborate.yml`, `test_nvm_split_target` | each full run |
+
+`python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. It refuses a simulation or a self-test that nothing starts and that the table does not name as such. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
+
+**The night list.** [`scripts/night_list.py`](../../scripts/night_list.py) holds what is too long for a pull request, and short ones that no workflow has. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
+
+```sh
+python3 scripts/night_list.py list
+python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 24 --until 06:00 \
+  --window-file /tmp/measurement-runs --window-cpus 0-7
+```
+
+The night needs what its entries need: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md). It runs two at a time, at the lowest priority, each under the memory limit. It refuses a changed tree. While the window file exists, it does not run on the window's CPUs, and it stops when that file appears.
+
+Each run adds one line to `nights.txt` in the output directory: date, time, commit, name, result and seconds. A last line sums up the night by name.
+
+| Result | Meaning |
+|---|---|
+| `green` | It exited 0 and printed its own verdict. |
+| `red` | It ended in any other way. Its log and its build stay. |
+| `cut off` | It was stopped before its end, whatever it had printed by then. |
+| `not started` | It was due, but the night was over, never began, or had too little memory or disk. |
+
+**To add one,** give it a start: a workflow step, an entry of `SIMS` in the script or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
+
 ## 2. LiteX integration checks - `sw/litex/test_*.py`
 
 Self-checking behavioral checks cover the protocol processor's two main-memory

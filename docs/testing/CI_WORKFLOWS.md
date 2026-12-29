@@ -230,6 +230,9 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
 The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
+`Starts of the long simulations and self-tests` (#1230) runs on `docs-gates-0` too: the check that [something starts each](TESTING.md#12-long-simulations-and-self-tests-and-what-starts-each), and the self-test of the night's runner on small stand-ins.
+It takes 13 s on two cores of a workstation, 18 s at the hosted factor of 1.41; the table counts 20 s until a hosted run is read.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -3875,7 +3878,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 943 | 1620 | 677 |
+| `docs-gates-0` | 963 | 1620 | 657 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

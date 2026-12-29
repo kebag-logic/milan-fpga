@@ -586,6 +586,15 @@ jobs:
           python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test --evidence "$RUNNER_TEMP/hooks-self-test.txt"
           tail -n 1 "$RUNNER_TEMP/hooks-self-test.txt" | grep -Fx "hooks harness self-test: both suites complete"
 
+      # Long simulations and self-tests (#1230): each has something that starts it,
+      # a workflow, the LiteX legs or the night list, and TESTING.md's table says
+      # which. The self-test runs the night's runner on small stand-ins. Neither
+      # needs a submodule.
+      - name: Starts of the long simulations and self-tests
+        run: |
+          python3 scripts/night_list.py check
+          python3 scripts/night_list.py selftest
+
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
