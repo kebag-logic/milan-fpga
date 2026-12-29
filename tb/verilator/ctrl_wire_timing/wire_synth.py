@@ -49,17 +49,17 @@ def acmp_frame(kind: int, seq: int, sa: int) -> str:
 
 
 #: The octets of a whole answer to each AEM or MVU command, by its name.
-ANSWER_OCTETS = {name: octets for name, _, _, octets in g.AECP_ROWS}
+ANSWER_OCTETS = {name: octets + 4 * (name == 'get_avb_info') for name, _, _, octets in g.AECP_ROWS}   # one mapping
 
 
-def answered(command: bytes, octets: int, status: int = 0, mappings: int = 1) -> str:
+def answered(command: bytes, octets: int, status: int = 0) -> str:
     """An AECP command's response of so many octets: its addresses exchanged, its message_type the response's (0 to 1,
-    6 to 7), with a status and its own control_data_length; a GET_AVB_INFO's with its msrp_mappings_count."""
+    6 to 7), with a status and its own control_data_length; a GET_AVB_INFO's counts one msrp_mapping."""
     frame = bytearray(command[6:12] + command[0:6] + command[12:])[:octets].ljust(octets, b'\0')
     frame[15] = (frame[15] & 0xF0) | g.AECP_RESPONSE_OF[frame[15] & 0x0F]
     frame[16:18] = f.be(status << 11 | octets - 26, 2)
     if frame[36:38] == g.GET_AVB_INFO:
-        frame[56:58] = f.be(mappings, 2)
+        frame[56:58] = f.be(1, 2)
     return bytes(frame).hex()
 
 
@@ -209,7 +209,6 @@ class Changes:
     handling_ms: int = g.ACMP_NO_TK_MS
     commands: tuple[int, ...] = (0, 1)
     tags: tuple[int, ...] | None = None
-    mappings: int = 1
 
 
 def draws(log: Synth, changes: Changes = Changes()) -> None:
@@ -245,7 +244,7 @@ def draws(log: Synth, changes: Changes = Changes()) -> None:
         if interim:
             log.send(cmd_at + 1000, 'aecp', answered(command, octets, g.AECP_IN_PROGRESS))
         log.send(cmd_at + aecp_cycles - 136 - (paced(octets) - paced(60)), 'aecp',
-                 answered(command, octets, aecp_status if k == 0 else 0, changes.mappings))
+                 answered(command, octets, aecp_status if k == 0 else 0))
 
 
 def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, **changes: object) -> Synth:

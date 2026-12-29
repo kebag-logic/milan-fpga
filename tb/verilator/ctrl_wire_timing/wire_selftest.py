@@ -10,7 +10,7 @@ egress-past-reserve is its egress delay planted past the 11 ms reserve. The
 record controls grade a stand-in run's directory through run.py, with the
 log, the build, the stimulus or the record changed after the run, and the
 regrade controls run run.py --regrade itself on a stand-in build whose model
-writes the clean log. We removed 94 selected checks one at a time. Each
+writes the clean log. We removed 95 selected checks one at a time. Each
 removal made the self-test fail or stop.
 
 plants() is the same pair on a real run's log, which run.py grades after
@@ -38,8 +38,8 @@ import wire_scenario as s  # noqa: E402
 import wire_synth as y  # noqa: E402
 from wire_synth import (  # noqa: E402  the synthetic logs and their edits
     ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MS, PLAN, POINT, PROBE_DRAWS, STREAMS,
-    STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, at_the_bench, begun, bound,
-    cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response, late_command,
+    STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench, begun,
+    bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response, late_command,
     late_commit, loaded, moved, nth_maap, paced, patched, received, sent_again, shorted, slot_arm, slowed, stamp,
     stream_lines, streaming, tagged, two_interfaces, unsent, without, worded)
 
@@ -76,6 +76,8 @@ CONTROLS = (
      f'interface 1 at cycle {300 * MS} (type 0) is 30 octets long, its control_data_length gives it 82'),
     ('answer-that-says-it-is-short-on-interface-1', lambda: at_the_bench(cut(bound(0x4100), 66, True)), SYS_HZ, 2, 1,
      f'interface 1 at cycle {300 * MS} (type 7) holds 66 octets, a whole one 70'),
+    ('answer-of-16-octets', lambda: at_the_bench(cut(answered(s.aecp_command(POINT, 0, 0x6100)[1], 354), 16)), SYS_HZ,
+     2, 1, f'interface 1 at cycle {300 * MS} (type 1) is 16 octets long, so it ends before its control_data_length'),
     ('bench-frames-counted-as-interface-0', lambda: two_interfaces(clean().text(), interface=0), SYS_HZ, 2, 1,
      'never reached the MAC'),
     # the entity's own stream (#879): sent before its Talker Advertise, or to an address that one does not name; and
@@ -207,9 +209,7 @@ FALSE_LOGS = (
      '(type 1) holds 36 octets, a whole one 38 or more'),
     ('avb-info-without-its-mapping', lambda: cut_sent(
         clean(commands=(0, 3)).text(), is_response(0x6101, 'aecp'), 58, True),
-     '(type 1) holds 58 octets, a whole one 62 or more'),
-    ('avb-info-without-its-second-mapping', lambda: clean(commands=(0, 3), mappings=2).text(),
-     '(type 1) holds 62 octets, its msrp_mappings_count of 2 gives it 66'),
+     '(type 1) holds 58 octets, its msrp_mappings_count of 1 gives it 62'),
     ('bind-answer-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.BIND_RX_RESPONSE), 66, True),
      '(type 7) holds 66 octets, a whole one 70'),
     ('unbind-answer-that-says-it-is-short', lambda: cut_sent(

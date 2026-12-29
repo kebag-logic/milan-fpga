@@ -57,8 +57,7 @@ control_data_length says, or padded to 60 octets, and that length must be the
 standard's for the frame's type (CONTROL_OCTETS): a frame cut short is a
 finding, also when it says that it is short. An AECP frame is held to the
 least of its type (AECP_OCTETS), not to its exact length; only a SUCCESS
-GET_AVB_INFO response is held to the length its msrp_mappings_count gives, of
-at least one mapping.
+GET_AVB_INFO response is held to the length its msrp_mappings_count gives.
 
 DRAWS. The draws' frames as received, in order, are the stimulus's own, tag
 and bytes (Plan.commands), so no tag can name a command that was never sent.
@@ -226,8 +225,8 @@ AECP_ROWS = (
     ('get_configuration', 0, '0007' '0000' '0000', 26 + 12 + 4),   # 7.4.8
     # GET_COUNTERS of AVB_INTERFACE 0 (7.4.42.1); its answer the descriptor, counters_valid and 32 counters (7.4.42.2)
     ('get_counters', 0, '0029' '0009' '0000', 26 + 12 + 4 + 4 + 128),
-    # GET_AVB_INFO of AVB_INTERFACE 0 (7.4.40.1); its answer with one msrp_mapping, SR class A's (7.4.40.2.1)
-    ('get_avb_info', 0, '0027' '0009' '0000', 26 + 12 + 4 + 16 + 4),
+    # GET_AVB_INFO of AVB_INTERFACE 0 (7.4.40.1); its answer before its msrp_mappings (7.4.40.2)
+    ('get_avb_info', 0, '0027' '0009' '0000', 26 + 12 + 4 + 16),
     # GET_NAME of ENTITY 0's entity_name (7.4.18.1); its answer the same four fields and the 64 octets of a name
     ('get_name', 0, '0011' '0000' '0000' '0000' '0000', 26 + 12 + 8 + 64),
     # Milan's vendor-unique GET_MILAN_INFO (Milan v1.2 5.4.4.1); its answer the version, features and certification
@@ -453,6 +452,9 @@ def cut_frames(log: Log, findings: list[str]) -> None:
         if w.protocol == 'srp':
             continue
         name = f'LOG: the {w.protocol} frame on interface {w.interface} at cycle {w.first} (type {w.kind})'
+        if len(w.data) < 18:
+            findings.append(f'{name} is {len(w.data)} octets long, so it ends before its control_data_length does')
+            continue
         if not w.declared <= len(w.data) <= max(w.declared, LEAST_OCTETS):
             findings.append(f'{name} is {len(w.data)} octets long, its control_data_length gives it {w.declared}')
         if w.protocol == 'aecp':

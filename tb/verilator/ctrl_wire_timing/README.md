@@ -199,7 +199,7 @@ Every AVTP control frame sent, on interface 1 too, must be as long as its contro
 | ADP, every message_type | 82 | IEEE 1722.1-2021 6.2.2.6 |
 | AECP, any | 38 or more | IEEE 1722.1-2021 9.2.2 and 9.3.2, to the end of its command_type |
 | AECP, a SUCCESS response to one of the draws' six commands, for a draw or for a load | that response's fixed fields or more, READ_DESCRIPTOR's of the ENTITY 354 | `wire_grade.AECP_ROWS`, each with its clause |
-| AECP, a SUCCESS response to GET_AVB_INFO | 58 and 4 for each msrp_mapping it counts, of which there is one or more | IEEE 1722.1-2021 7.4.40.2.1 |
+| AECP, a SUCCESS response to GET_AVB_INFO | 58 and 4 for each msrp_mapping it counts | IEEE 1722.1-2021 7.4.40.2 and 7.4.40.2.1 |
 
 The other AECP answers are held to the least length of their type, not to their exact length.
 
@@ -510,7 +510,8 @@ The false logs of #879's reviews, and their like, on the run without load:
 | `tag-of-another-command`, `command-without-a-sample` | the tag alone made another command's | `draw 1 sends aecp-get_avb_info-1`; `aecp.response.get_configuration: no samples` |
 | `command-no-scenario-states` | a tag that names no command | `has no status stated` |
 | `answer-cut-short`, `answer-that-says-it-is-short`, `answer-that-ends-before-its-command` | the READ_DESCRIPTOR answer ended after 60 of its 354 octets; the same, and after 36, with its control_data_length made to fit | `its control_data_length gives it 354`; `a whole one 354 or more`; `a whole one 38 or more` |
-| `avb-info-without-its-mapping`, `avb-info-without-its-second-mapping` | the GET_AVB_INFO answer ended before its one msrp_mapping, its control_data_length made to fit; one that counts two and holds one | `holds 58 octets, a whole one 62 or more`; `its msrp_mappings_count of 2 gives it 66` |
+| `avb-info-without-its-mapping` | the GET_AVB_INFO answer ended before the one msrp_mapping it counts, its control_data_length made to fit | `holds 58 octets, its msrp_mappings_count of 1 gives it 62` |
+| `answer-of-16-octets` | a READ_DESCRIPTOR answer on interface 1 ended after 16 octets | `is 16 octets long, so it ends before its control_data_length does` |
 | `bind-answer-that-says-it-is-short`, `unbind-answer-that-says-it-is-short`, `probe-that-says-it-is-short` | every ACMP frame of the type ended after 66 or 64 of its 70 octets, its control_data_length made to fit | `holds 66 octets, a whole one 70`; `holds 64 octets` |
 | `maap-probe-that-says-it-is-short`, `available-that-says-it-is-short` | the same after 38 of MAAP's 42 octets, still padded to 60, and 78 of ADP's 82 | `a whole one 42`; `a whole one 82` |
 | `frame-cut-on-interface-1`, `answer-that-says-it-is-short-on-interface-1` | an ENTITY_AVAILABLE ended after 30 octets, and an ACMP answer after 66 with its control_data_length made to fit, both sent on interface 1 | `on interface 1 ... is 30 octets long`; `holds 66 octets, a whole one 70` |
@@ -549,7 +550,7 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 | `egress-past-reserve` | the first timer-driven PROBE moved 12 ms later at the MAC, past the 11 ms reserve | `maap.egress: ... is not under 11.0 ms` |
 | `shifted-clock` | the log graded at 125 MHz | `the clock is shifted` |
 
-We removed 94 selected checks one at a time.
+We removed 95 selected checks one at a time.
 Each removal made the self-test fail or stop.
 Four refusals of `run.py`'s command line are not among them and have no control: no `--build-dir`, a directory inside the checkout, a campaign without `--out`, and nothing to regrade.
 
