@@ -323,9 +323,16 @@ TEST_F(MaapHost, DaGateLeavesASourcePastTheRangeClosed) {
     ASSERT_TRUE(maap_mbx_attach(&adapter, &loop));
     ASSERT_TRUE(ctrl_loop_open(&loop, 1, macs.data()));
     ASSERT_TRUE(maap_mbx_start(&adapter, kBase));
-    acquire();
-    ctrl_loop_service(&loop);
-    EXPECT_EQ(gate(0), expected_gate(0) & 7u) << "a source past the range has no address";
+    for (unsigned n = 0; n < 4u * MBX_N_IF; ++n) {
+        for (unsigned k = 0; k < MBX_N_IF; ++k) {
+            if (!valid[k] && model.timers[adapter.ifs[k].slot].armed) expiry(k);
+        }
+    }
+    for (unsigned k = 0; k < MBX_N_IF; ++k) {
+        ASSERT_TRUE(valid[k]) << "interface " << k << " acquires";
+        EXPECT_EQ(gate_at_report[k], expected_gate(k) & 7u) << "a source past the range is closed at report " << k;
+        EXPECT_EQ(gate(k), expected_gate(k) & 7u) << "a source past the range has no address on interface " << k;
+    }
 }
 
 TEST_F(MaapHost, HMaapFilterTupleAndRate) {
@@ -542,8 +549,8 @@ TEST_F(MaapHost, InterfaceOneStallDrainsWithinBudget) {
 #endif
 
 TEST_F(MaapHost, CallbackWorkAndEveryOutputCount) {
-    // Counts 1..9 cover every shipped AAF+CRF shape; audio rate is not a MAAP input.
-    for (unsigned count = 1; count <= 9; ++count) {
+    // Counts 1..9 cover every shipped AAF+CRF shape, 16 is the publication block's; audio rate is not a MAAP input.
+    for (unsigned count = 1; count <= MBX_N_PUB_SOURCES; ++count) {
         maap_mbx_stop(&adapter); mbx_model_reset(&model); ctrl_loop_init(&loop);
         for (unsigned k = 0; k < MBX_N_IF; ++k) mbx_model_set_link(&model, k, true);
         ASSERT_TRUE(maap_mbx_init(&adapter, macs.data(), count, 2, allocation, this));

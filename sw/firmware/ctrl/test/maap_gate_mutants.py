@@ -81,4 +81,11 @@ MUTANTS = (
            "((UINT32_C(1) << count) - 1u)", "(count != 0u ? UINT32_MAX : 0u)",
            "maap", "MaapHost.DaGateLeavesASourcePastTheRangeClosed",
            "a source past the range has no address"),
+    Mutant("gate-range-shifted-by-the-interface", "maap/maap_mbx.c",
+           "((UINT32_C(1) << count) - 1u)", "(((UINT32_C(1) << count) - 1u) << interface)",
+           "maap_if2", "MaapHost.DaGateLeavesASourcePastTheRangeClosed",
+           "a source past the range has no address on interface 1"),
+    Mutant("gate-sources-past-nine-lost", "maap/maap_mbx.c",
+           "((UINT32_C(1) << count) - 1u)", "(((UINT32_C(1) << count) - 1u) & 0x1FFu)",
+           "maap", "MaapHost.CallbackWorkAndEveryOutputCount", "DA gate opens each of the count sources"),
 )
