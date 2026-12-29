@@ -8,6 +8,7 @@
 package KL_gptp_tsu_pkg;
 
   typedef struct packed {
+    logic        missed;       //! at least one record found no place in the queue just before this one
     logic        ok;           //! stamp_ns is a time; 0: the message left, but no time can be given
     logic [3:0]  msg_type;     //! messageType of the frame
     logic [15:0] sequence_id;  //! sequenceId of the frame

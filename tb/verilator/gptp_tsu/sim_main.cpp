@@ -5,12 +5,15 @@
 //   R  receive: which frames get a time, and which time
 //   T  transmit: the time from a report, the losses, the queue, the seal
 //   C  the same reports to the unit and to the plane's KL_gptp_txret: every answer equal, to the nanosecond
-//   O  the real observer on a clock of its own: the time against the true one, and resets of each side alone
+//   O  the real observer on a clock of its own: the time against the true one, the resets, and frames that leave near
+//      the echo
 // Expected times come from the PHC that this bench drives and the corrections in docs/design/GPTP_PLANE.md.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <random>
 #include <vector>
@@ -25,6 +28,7 @@ constexpr uint64_t IN_LAT = 656;
 constexpr uint64_t OUT_LAT = 219;
 constexpr uint64_t IN_LAT_MII = 912;
 constexpr uint64_t OUT_LAT_MII = 340;
+constexpr uint64_t OUT_LAT_M = 4000;
 // GPTP_PLANE.md
 constexpr uint64_t CORR = 426;
 constexpr uint64_t CORR_MII = 3770;
@@ -33,6 +37,8 @@ constexpr double BOUND = 11.2;
 constexpr double BOUND_MII = 12.6;
 constexpr unsigned GUARD = 203;                                                        // GPTP_PLANE.md, clocks
 constexpr unsigned SETTLE = 600;   // clocks after a reset until the seal has its echo
+constexpr unsigned QUIET = 16;     // clocks after an echo in which a report gets no time
+constexpr unsigned NEAR = 320;      // frames near an echo, for each speed and each reset: 80 starts, 4 clock phases
 constexpr uint64_t DP_PS = 20000;
 
 int checks = 0;
@@ -48,6 +54,7 @@ void check(bool ok, const char *what, double got = 0, double exp = 0)
 }
 
 struct Rec {
+	bool missed;
 	bool ok;
 	unsigned type;
 	unsigned seq;
@@ -107,6 +114,9 @@ struct Bench {
 	std::vector<double> left;      // true PHC time at which each driven frame's first symbol left
 	bool take = true;
 	unsigned oidx = 0;
+	unsigned events = 0;           // clocks with rx_event_o
+	uint64_t echo_at = 0;          // PHC at the observer's last echo
+	uint64_t report_at = 0;        // and at its last report of a frame
 
 	void eth_edge()
 	{
@@ -135,18 +145,21 @@ struct Bench {
 		dp_at += DP_PS;
 		t.phc_ns_i = phc;
 		t.clk_i = 0;
-		t.s_take_i = t.m_take_i = 0;
-		t.eval();
-		if (take && t.s_valid_o)
-			s.push_back({bool(t.s_ok_o), t.s_type_o, t.s_seq_o, t.s_ns_o});
-		if (take && t.m_valid_o)
-			m.push_back({bool(t.m_ok_o), t.m_type_o, t.m_seq_o, t.m_ns_o});
-		if (t.rs_valid_o)
-			rs.push_back({bool(t.rs_ok_o), 0, t.rs_seq_o, t.rs_ns_o});
-		if (t.rm_valid_o)
-			rm.push_back({bool(t.rm_ok_o), 0, t.rm_seq_o, t.rm_ns_o});
 		t.s_take_i = t.m_take_i = take;
 		t.eval();
+		events += t.s_rx_event_o;
+		if (t.obs_valid_o && t.obs_kind_o)
+			echo_at = phc;
+		if (t.obs_valid_o && !t.obs_kind_o)
+			report_at = phc;
+		if (take && t.s_valid_o)
+			s.push_back({bool(t.s_missed_o), bool(t.s_ok_o), t.s_type_o, t.s_seq_o, t.s_ns_o});
+		if (take && t.m_valid_o)
+			m.push_back({bool(t.m_missed_o), bool(t.m_ok_o), t.m_type_o, t.m_seq_o, t.m_ns_o});
+		if (t.rs_valid_o)
+			rs.push_back({false, bool(t.rs_ok_o), 0, t.rs_seq_o, t.rs_ns_o});
+		if (t.rm_valid_o)
+			rm.push_back({false, bool(t.rm_ok_o), 0, t.rm_seq_o, t.rm_ns_o});
 		t.clk_i = 1;
 		t.eval();
 		phc += 20;
@@ -177,6 +190,8 @@ struct Bench {
 	// ---- receive: one frame, eight octets a beat; returns the PHC at its first accepted beat ----
 	bool ev_s = false;
 	bool ev_m = false;
+	bool ok_s = false;
+	bool ok_m = false;
 	uint64_t at_s = 0;
 	uint64_t at_m = 0;
 	uint64_t receive(const std::vector<uint8_t> &f, bool bad = false, unsigned stall = 0, unsigned idle = 3)
@@ -200,6 +215,8 @@ struct Bench {
 				t.eval();
 				ev_s = t.s_rx_event_o;
 				ev_m = t.m_rx_event_o;
+				ok_s = t.s_rx_ok_o;
+				ok_m = t.m_rx_ok_o;
 				at_s = t.s_rx_stamp_o;
 				at_m = t.m_rx_stamp_o;
 			}
@@ -235,7 +252,8 @@ struct Bench {
 		run(idle);
 		return at;
 	}
-	void echo() { report({0, 0, true}); }
+	// with the time after it in which a report gets no time
+	void echo() { report({0, 0, true}, QUIET + 4); }
 
 	// ---- a frame on the transmit bytes, with its preamble, and the gap after it ----
 	void send(const std::vector<uint8_t> &f, unsigned gap = 12)
@@ -269,31 +287,82 @@ struct Bench {
 		run(40);
 		t.eth_rst_n = 1;
 	}
-	void reset_unit(bool observer_too, unsigned clocks)
+	// the unit and the observer's registers in its clock: one reset
+	void reset_unit(unsigned clocks)
 	{
-		t.rst_n = 0;
-		t.obs_dp_rst_n = !observer_too;
+		t.rst_n = t.obs_dp_rst_n = 0;
 		run(clocks);
 		t.rst_n = t.obs_dp_rst_n = 1;
 	}
-	void reset_observer()
+	// the observer's side at the MAC. While it is held, the unit can ask for the seal, which turns the toggle of that
+	// crossing
+	void reset_observer(unsigned clocks)
 	{
 		t.eth_rst_n = 0;
-		run(8);
+		run(clocks);
 		t.eth_rst_n = 1;
 	}
 };
 
+// a step of the PHC, k clocks before the first beat: in the interval that the time goes back, no time
+void receive_step_checks(Bench &b)
+{
+	for (int mii = 0; mii < 2; mii++) {
+		b.t.mii_i = mii;
+		b.run(GUARD + 5);
+		uint64_t lat = mii ? IN_LAT_MII : IN_LAT;
+		unsigned held = 0;
+		unsigned inside = 0;
+		unsigned good = 0;
+		unsigned outside = 0;
+		for (unsigned k = 0; k < 64; k++) {
+			(k % 2 ? b.t.phc_adjust_i : b.t.phc_load_i) = 1;
+			b.tick();
+			b.t.phc_adjust_i = b.t.phc_load_i = 0;
+			b.phc += 1'000'000;
+			b.run(k);
+			uint64_t at = b.receive(gptp(0x2, 0x200 + k));
+			if (k * 20 < lat) {
+				inside++;
+				held += b.ev_s && !b.ok_s;
+			} else if (k * 20 >= IN_LAT_MII + 40) {
+				outside++;
+				good += b.ev_s && b.ok_s && b.at_s == at - lat;
+			}
+			b.run(GUARD);
+		}
+		check(held == inside, "R10 a step in the receive latency: an event message without a time, at every clock", held,
+		      inside);
+		check(good == outside && outside > 10, "R10 a step before it leaves the time good", good, outside);
+	}
+	b.t.mii_i = 0;
+	// the step comes after the first beat was taken: the time is the one before the step
+	b.t.rx_tvalid_i = 0;
+	uint64_t first = b.phc;
+	std::vector<uint8_t> f = gptp(0x2, 0x300);
+	b.t.phc_load_i = 1;
+	b.receive(f, false, 0, 0);
+	b.t.phc_load_i = 0;
+	check(b.ev_s && b.ok_s && b.at_s == first - IN_LAT,
+	      "R10 a step in the clock of the first beat or later does not touch it", double(b.at_s - first), -double(IN_LAT));
+	b.run(GUARD + 5);
+}
+
 void receive_checks(Bench &b)
 {
+	b.reset_unit(4);
+	b.receive(gptp(0x0, 0x1233));
+	check(b.ev_s && !b.ok_s, "R0 just after the reset the PHC's history is not known: no time");
+	b.run(GUARD);
 	b.clear();
 	uint64_t at = b.receive(gptp(0x0, 0x1234));
-	check(b.ev_s && b.at_s == at - IN_LAT, "R1 GMII: the PHC at the first beat less the receive latency",
+	check(b.ev_s && b.ok_s && b.at_s == at - IN_LAT, "R1 GMII: the PHC at the first beat less the receive latency",
 	      double(b.at_s - at), -double(IN_LAT));
-	check(b.ev_m && b.at_m == at, "R1 the fixed MII shape has no latency here", double(b.at_m - at), 0);
+	check(b.ev_m && b.ok_m && b.at_m == at, "R1 the fixed MII shape has no latency here", double(b.at_m - at), 0);
 	b.t.mii_i = 1;
 	at = b.receive(gptp(0x0, 0x1235));
-	check(b.ev_s && b.at_s == at - IN_LAT_MII, "R1 MII: the latency of MII", double(b.at_s - at), -double(IN_LAT_MII));
+	check(b.ev_s && b.ok_s && b.at_s == at - IN_LAT_MII, "R1 MII: the latency of MII", double(b.at_s - at),
+	      -double(IN_LAT_MII));
 	b.t.mii_i = 0;
 	at = b.receive(gptp(0x0, 0x1236));
 	check(b.ev_s && b.at_s == at - IN_LAT, "R1 back at GMII: its own latency again", double(b.at_s - at), -double(IN_LAT));
@@ -321,22 +390,25 @@ void receive_checks(Bench &b)
 	check(!b.ev_s && !b.ev_m, "R6 a frame marked bad at its last beat is not timed");
 	at = b.receive(gptp(0x2, 10));
 	check(b.ev_s && b.at_s == at - IN_LAT, "R6 the good frame after it is timed");
+	b.events = 0;
 	at = b.receive(gptp(0x2, 11), false, 3);
-	check(b.ev_s && b.at_s == at - IN_LAT, "R7 a beat counts when it is taken, not when it is offered",
+	check(b.ev_s && b.at_s == at - IN_LAT, "R7 a beat counts when it is taken, so the MAC's stream must not be stopped",
 	      double(b.at_s - at), -double(IN_LAT));
+	check(b.events == 1, "R7 the event is high in one clock, that of the last beat's taking", b.events, 1);
 	unsigned own = 0;
 	for (unsigned i = 0; i < 80; i++) {
 		at = b.receive(gptp(0x2, 0x100 + i), false, 0, 0);
 		own += b.ev_s && b.at_s == at - IN_LAT;
 	}
 	check(own == 80, "R8 80 frames without a gap: each its own time", own, 80);
+	receive_step_checks(b);
 	check(b.s.empty() && b.m.empty(), "R9 a received frame makes no transmit record", double(b.s.size()), 0);
 }
 
 void seal_checks(Bench &b)
 {
 	// the unit comes from its reset
-	b.reset_unit(false, 4);
+	b.reset_unit(4);
 	b.clear();
 	b.run(GUARD + 5);
 	b.report({0x2, 1});
@@ -355,7 +427,7 @@ void seal_checks(Bench &b)
 	check(b.s.size() == 1 && !b.s.back().ok && b.s.back().ns == 0 && b.s.back().seq == 9,
 	      "T1 before the echo a frame gets a record without a time");
 	check(b.t.s_lost_o == lost + 1, "T1 and it is counted", b.t.s_lost_o, lost + 1);
-	b.report({0, 0, true, 2});
+	b.report({0, 0, true, 2}, QUIET + 4);
 	b.report({0x0, 10});
 	check(!b.s.back().ok, "T1 an echo of another generation does not lift the seal");
 	b.echo();
@@ -373,13 +445,16 @@ void transmit_checks(Bench &b)
 		      "T2 an event message gives one record with its messageType and sequenceId", type);
 		check(b.s.back().ns == at - CORR + OUT_LAT, "T2 GMII: less 426 ns, plus the transmit latency",
 		      double(b.s.back().ns - at), double(OUT_LAT) - double(CORR));
-		check(b.m.back().ok && b.m.back().ns == at - CORR_MII, "T2 the fixed MII shape: less 3770 ns",
-		      double(b.m.back().ns - at), -double(CORR_MII));
+		check(b.m.back().ok && b.m.back().ns == at + OUT_LAT_M - CORR_MII,
+		      "T2 the fixed MII shape: less 3770 ns, plus a latency that is longer", double(b.m.back().ns - at),
+		      double(OUT_LAT_M) - double(CORR_MII));
 	}
 	b.t.mii_i = 1;
 	uint64_t at = b.report({0x2, 0x60, false, 1, 90});
 	check(b.s.back().ok && b.s.back().ns == at - CORR_MII + OUT_LAT_MII, "T2 MII: less 3770 ns, plus the latency of MII",
 	      double(b.s.back().ns - at), double(OUT_LAT_MII) - double(CORR_MII));
+	check(b.m.back().ok && b.m.back().ns == at + OUT_LAT_M - CORR_MII, "T2 a fixed shape does not read mii_i",
+	      double(b.m.back().ns - at), double(OUT_LAT_M) - double(CORR_MII));
 	check(b.t.s_lost_o == lost, "T2 no loss is counted", b.t.s_lost_o, lost);
 	b.report({0x2, 0x61, false, 1, 45});
 	check(!b.s.back().ok, "T3 MII: the distance of GMII gives no time");
@@ -404,12 +479,21 @@ void transmit_checks(Bench &b)
 		ats.push_back(b.report({0x0, 100 + i}, i % 3));
 	b.run(4);
 	check(b.t.s_drop_o == drop + 1, "T5 the 33rd record finds no place and is counted", b.t.s_drop_o, drop + 1);
+	lost = b.t.s_lost_o;
+	b.report({0x0, 134, false, 1, 45, 90, true});
+	check(b.t.s_drop_o == drop + 2 && b.t.s_lost_o == lost + 1,
+	      "T5 a launch without a time and without a place counts in both", b.t.s_lost_o, lost + 1);
 	b.take = true;
 	b.run(50);
 	bool order = b.s.size() == 32;
 	for (unsigned i = 0; order && i < 32; i++)
-		order = b.s[i].seq == 100 + i && b.s[i].ns == ats[i] - CORR + OUT_LAT;
+		order = b.s[i].seq == 100 + i && b.s[i].ns == ats[i] - CORR + OUT_LAT && !b.s[i].missed;
 	check(order, "T5 the 32 come out in order, each with its own time", double(b.s.size()), 32);
+	b.clear();
+	for (unsigned i = 0; i < 3; i++)
+		b.report({0x0, 140 + i});
+	check(b.s.size() == 3 && b.s[0].missed, "T5 the next record says that records before it were lost");
+	check(b.s.size() == 3 && !b.s[1].missed && !b.s[2].missed, "T5 and the one after it does not");
 	// full, and one taken in the clock in which another comes
 	b.clear();
 	b.take = false;
@@ -419,8 +503,12 @@ void transmit_checks(Bench &b)
 	b.report({0x0, 232}, 0);
 	b.take = true;
 	b.run(50);
-	check(b.s.size() == 33 && b.s.back().seq == 232 && b.t.s_drop_o == drop,
-	      "T5 a place that is freed in the same clock is used", double(b.s.size()), 33);
+	order = b.s.size() == 33;
+	for (unsigned i = 0; order && i < 33; i++)
+		order = b.s[i].seq == 200 + i;
+	check(b.s.size() == 33 && b.t.s_drop_o == drop, "T5 a place that is freed in the same clock is used",
+	      double(b.s.size()), 33);
+	check(order, "T5 and the 33 come out in order", b.s.empty() ? 0 : b.s[0].seq, 200);
 
 	// ---- a report of generation 0 ----
 	b.clear();
@@ -439,6 +527,29 @@ void transmit_checks(Bench &b)
 	b.echo();
 	b.report({0x0, 10});
 	check(b.s.back().ok, "T6 after the echo there is a time again");
+	// what the crossing brings after a reset of the observer: zeros, without a frame
+	b.clear();
+	b.report({0, 0, false, 0, 0, 0});
+	check(b.s.empty(), "T7 a report of zeros makes no record", double(b.s.size()), 0);
+	rises = 0;
+	last = b.t.s_seal_req_o;
+	for (unsigned i = 0; i < 2 * 514; i++) {
+		b.tick();
+		rises += b.t.s_seal_req_o && !last;
+		last = b.t.s_seal_req_o;
+	}
+	check(rises == 2, "T7 but the seal is asked for again", rises, 2);
+	// a report that can have waited behind the echo
+	unsigned held = 0;
+	unsigned given = 0;
+	for (unsigned d = 0; d < 24; d++) {
+		b.clear();
+		b.report({0, 0, true}, d);
+		b.report({0x0, 0x400 + d}, 40);
+		(d < QUIET ? held : given) += b.s.size() == 1 && b.s[0].ok == (d >= QUIET);
+	}
+	check(held == QUIET, "T8 a report within 16 clocks after an echo gets no time", held, QUIET);
+	check(given == 24 - QUIET, "T8 a later one does", given, 24 - QUIET);
 }
 
 // the PHC's inputs, changed for one clock or for good
@@ -567,12 +678,76 @@ void true_time(Bench &b, unsigned count, const char *what)
 	check(ok == count && b.s.size() == count, what, ok, count);
 }
 
+// Frames that leave near an echo, one start after the other. The report of such a frame can wait in the observer until
+// the crossing is free again, and then it is late.
+void near_the_echo(Bench &b, bool mii, bool observer)
+{
+	double lat = double(mii ? OUT_LAT_MII : OUT_LAT);
+	double bound = mii ? BOUND_MII : BOUND;
+	unsigned right = 0;
+	unsigned none = 0;
+	unsigned absent = 0;
+	unsigned wrong = 0;
+	unsigned late = 0;         // reports that waited
+	unsigned farthest = 0;     // and the most clocks that one of them came after the echo
+	double latest = 0;
+	b.run(SETTLE);
+	for (unsigned i = 0; i < NEAR; i++) {
+		b.eth_at += (i * 37) % b.eth_ps;
+		if (observer) {
+			// 0 to 3 more reports, so that the crossings' toggles stand every way
+			for (unsigned n = 0; n < i / 80 % 4; n++)
+				b.send(gptp(0x2, 0x9F0 + n));
+			b.flush();
+			// the zeros that show this reset come at its start. The unit asks 257 clocks later, in vain, and
+			// again 771 clocks later
+			b.reset_observer(300);
+			b.run(471 - 257);
+		} else {
+			b.reset_unit(5);
+		}
+		// now the request is 257 clocks away; the sequenceId leaves 22 or 216 clocks after the start of its frame
+		b.run((mii ? 10 : 200) + i % 80);
+		b.clear();
+		b.send(gptp(0x0, 0xB00 + i));
+		b.flush(80);
+		if (b.left.size() != 1) {
+			check(false, "O6 one frame left", double(b.left.size()), 1);
+			return;
+		}
+		double waited = double(b.report_at) - 1e12 - double(mii ? CORR_MII : CORR) - b.left[0];
+		if (b.report_at > b.echo_at && waited > bound) {
+			late++;
+			farthest = std::max(farthest, unsigned((b.report_at - b.echo_at) / 20));
+			latest = std::fmax(latest, waited);
+		}
+		const Rec *own = nullptr;
+		for (const Rec &r : b.s)
+			if (r.type == 0 && r.seq == 0xB00 + i)
+				own = &r;
+		if (!own)
+			absent++;
+		else if (!own->ok)
+			none++;
+		else if (std::fabs(double(own->ns) - 1e12 - lat - b.left[0]) <= bound)
+			right++;
+		else
+			wrong++;
+	}
+	std::printf("  O: %s: %u frames near an echo after a reset of the %s: %u right, %u without a time, "
+		    "%u without a record, %u wrong; %u waited, at most %u clocks behind the echo and %.0f ns\n",
+		    mii ? "MII" : "GMII", NEAR, observer ? "observer" : "unit", right, none, absent, wrong, late, farthest, latest);
+	check(wrong == 0, "O6 a frame that leaves near the echo gets the right time or none", wrong, 0);
+	check(late > 0 && farthest < QUIET, "O6 reports did wait, and none longer than the unit allows for", farthest, QUIET);
+	check(right > 50 && none > 0, "O6 both kinds of answer were seen", right, 50);
+}
+
 void observer_checks(Bench &b)
 {
 	b.t.real_i = 1;
 	b.t.ref_rst_n = 0;   // the plane's modules rest: nothing announces frames to them here
 	b.speed(false);
-	b.reset_unit(true, 4);
+	b.reset_unit(4);
 	b.run(SETTLE);
 	true_time(b, 200, "O1 GMII: 200 frames within 11.2 ns of the true time");
 	b.speed(true);
@@ -597,7 +772,7 @@ void observer_checks(Bench &b)
 				b.send(gptp(0x2, 0x900 + i));
 			b.flush();
 			b.clear();
-			b.reset_unit(k < 4, 5);
+			b.reset_unit(5);
 			b.run(SETTLE);
 			check(b.s.empty(), "O2 after a reset of the unit no old record comes", double(b.s.size()), 0);
 			b.send(gptp(0x2, 0x910));
@@ -607,18 +782,18 @@ void observer_checks(Bench &b)
 		}
 		// two resets without a frame between them, so in one of the two the echo comes a second time
 		for (unsigned k = 0; k < 2; k++) {
-			b.reset_unit(true, 5);
+			b.reset_unit(5);
 			b.run(SETTLE);
 		}
 		for (unsigned k = 0; k < 2; k++) {
 			b.clear();
-			b.reset_unit(true, 5);
+			b.reset_unit(5);
 			b.run(SETTLE);
 			b.send(gptp(0x2, 0x918 + k));
 			b.flush();
 			check(b.s.size() == 1 && b.s[0].ok, "O2 an echo from before the reset does not silence the unit",
 			      double(b.s.size()), 1);
-			b.reset_unit(true, 5);
+			b.reset_unit(5);
 			b.run(SETTLE);
 		}
 		// frames that leave while the unit is in reset: their reports wait in the observer
@@ -634,22 +809,18 @@ void observer_checks(Bench &b)
 		b.send(gptp(0x2, 0x930));
 		b.flush();
 		check(b.s.size() == 1 && b.s[0].ok, "O3 and the next frame gets its time", double(b.s.size()), 1);
-		// a reset of the observer alone, after 0 to 3 more reports. Its crossing for the generation has a
-		// toggle too: standing one way it brings generation 1 back by itself, the other way it does not. A
-		// reset of the unit alone, with one more request, turns it.
+		// a reset of the observer's side at the MAC, after 0 to 3 more reports. Its crossing for the generation has a
+		// toggle too: standing one way it brings generation 1 back by itself, the other way it does not. A long
+		// reset, in which the unit asks once more, turns it.
 		unsigned with_time = 0;
 		unsigned without = 0;
 		for (unsigned k = 0; k < 8; k++) {
-			if (k == 4) {
-				b.reset_unit(false, 5);
-				b.run(SETTLE);
-			}
 			for (unsigned i = 0; i < k % 4; i++)
 				b.send(gptp(0x2, 0x940 + i));
 			b.flush();
 			b.clear();
 			unsigned lost = b.t.s_lost_o;
-			b.reset_observer();
+			b.reset_observer(k < 4 ? 8 : 300);
 			b.run(100);
 			check(b.s.empty() && b.t.s_lost_o == lost, "O4 a reset of the observer makes no record of its own",
 			      double(b.s.size()), 0);
@@ -673,6 +844,8 @@ void observer_checks(Bench &b)
 		std::printf("  O: %s: after a reset of the observer %u first frames with a time, %u without\n",
 			    mii ? "MII" : "GMII", with_time, without);
 		check(with_time > 0 && without > 0, "O4 both ways of the toggle were seen", with_time, 4);
+		near_the_echo(b, mii, false);
+		near_the_echo(b, mii, true);
 	}
 	check(b.t.obs_overrun_o <= 2, "O5 only the reset loses reports in the observer's queue", b.t.obs_overrun_o, 2);
 }
@@ -684,6 +857,11 @@ int main(int argc, char **argv)
 	Verilated::commandArgs(argc, argv);
 	Bench b;
 	b.start();
+	if (argc > 1 && !std::strcmp(argv[1], "two-resets")) {
+		b.t.obs_dp_rst_n = 0;      // the observer's bus side alone: the unit must stop the run here
+		b.run(8);
+		return 0;
+	}
 	receive_checks(b);
 	seal_checks(b);
 	transmit_checks(b);

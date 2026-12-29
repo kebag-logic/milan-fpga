@@ -19,15 +19,28 @@ VFLAGS = --cc --exe --build -j $(VERILATOR_JOBS) -Wall -Wno-fatal -Werror-USERER
          -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC \
          -Wno-GENUNNAMED -Wno-PROCASSINIT -CFLAGS "-std=c++17 -O2 -Wall -Wextra"
 
-.PHONY: all build run run-planted mutants clean
+.PHONY: all build run refused run-planted mutants clean
 
 all: run mutants
 
 build:
 	$(VERILATOR) $(VFLAGS) --top-module tb_gptp_tsu --Mdir $(MDIR) $(SRCS) sim_main.cpp -o Vtb_gptp_tsu
 
-run: build
+run: build refused
 	$(abspath $(MDIR))/Vtb_gptp_tsu
+
+# What the unit refuses: a reset of the observer's bus side that is not its own, and parameters that give no time.
+# Each must be refused in the unit's own words.
+REFUSED = ETH_TICK_NS_P=0 DP_TICK_NS_P=0 PHC_CLK_HZ_P=0 FIFO_DEPTH_P=24 TDATA_WIDTH_P=32
+refused: build
+	@! $(abspath $(MDIR))/Vtb_gptp_tsu two-resets > $(MDIR)/refused.log 2>&1 && \
+	  grep -q "KL_gptp_tsu: rst_n and the observer's dp_rst_n differ" $(MDIR)/refused.log || \
+	  { cat $(MDIR)/refused.log; echo "FAIL: two different resets were not refused"; exit 1; }
+	@for p in $(REFUSED); do \
+	  ! $(VERILATOR) --lint-only -Wno-lint -G$$p $(firstword $(SRCS)) $(TSU) > $(MDIR)/refused.log 2>&1 && \
+	    grep -q "KL_gptp_tsu: .*$${p%%=*}" $(MDIR)/refused.log || \
+	    { cat $(MDIR)/refused.log; echo "FAIL: $$p was not refused"; exit 1; }; done
+	@echo "refused as they should be: two resets, $(REFUSED)"
 
 # A planted copy of the module (mutants.py) under the harness and the runtime that the golden build compiled into
 # SHARED. Only the module differs, so only the model is compiled; its header must be the same file.

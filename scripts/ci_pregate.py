@@ -34,7 +34,8 @@ THE WIRING GATES (a refusal, exit 1). check_tied_inputs.sh and
 check_tap_purity.sh read text and need no Yosys, so they run here whole, as
 syn/yosys/run.sh runs them. Any status but 0 refuses, a gate that cannot read
 its input included. That is stricter than the sweep for check_tap_purity.sh:
-run.sh reports its verdict and does not fail on it.
+run.sh reports its verdict and does not fail on it. The log gets everything
+that a refusing gate printed, and the annotation the lines that name the fault.
 
 THE BOUNDARY'S MODULES (warnings, exit 0). ctrl_configs.unlisted_modules names
 each Python module with no __main__ block that names the firmware's tree and
@@ -99,6 +100,8 @@ BOUNDARY_TITLE = "firmware boundary pre-gate"
 COVERAGE_TITLE = "coverage ratchet pre-check"
 WIRING_TITLE = "datapath wiring pre-gate"
 #: The gates that syn/yosys/run.sh runs behind its last top and that need no Yosys.
+#: how the two gates begin a line that names a fault, and their verdict
+WIRING_FAULTS = ("[WARNING]", "[VIOLATION]", "[STALE]", "[ERROR]", "TIED-INPUT GATE:", "TAP-PURITY RESULT:")
 WIRING_GATES = (ROOT / "scripts/check_tied_inputs.sh", ROOT / "syn/yosys/check_tap_purity.sh")
 #: The runtime builder, and the tools it is given: a compiler that records its arguments and writes an object with an
 #: RV32I ILP32 header and a dependency file, the readelf that names its ISA, and an archiver.
@@ -164,14 +167,17 @@ def runtime_flag_reasons(text: str | None = None) -> list[str]:
 
 
 def wiring_reasons(gates: Sequence[Path] = WIRING_GATES, soc: Path | None = None) -> list[str]:
-    """What each gate that does not exit 0 says, by its last lines. `soc` is a control's wiring file."""
+    """What each gate that does not exit 0 says: the lines it marks as a fault and its verdict, or, without such a line,
+    its last ones. Its whole output is printed. `soc` is a control's wiring file."""
     env = {**os.environ, "SOC": str(soc)} if soc else {k: v for k, v in os.environ.items() if k != "SOC"}
     reasons = []
     for gate in gates:
         ran = subprocess.run(["bash", str(gate)], capture_output=True, text=True, env=env, check=False)
         if ran.returncode:
-            said = " / ".join(line.strip() for line in (ran.stdout + ran.stderr).splitlines()[-6:] if line.strip())
-            reasons.append(f"{gate.name} exits {ran.returncode}: {said}")
+            print(f"---- {gate.name} exits {ran.returncode} ----\n{ran.stdout}{ran.stderr}", end="")
+            lines = [line.strip() for line in (ran.stdout + ran.stderr).splitlines() if line.strip()]
+            said = [line for line in lines if line.startswith(WIRING_FAULTS)] or lines[-6:]
+            reasons.append(f"{gate.name} exits {ran.returncode}: {' / '.join(said)}")
     return reasons
 
 
@@ -293,21 +299,40 @@ def flag_arms() -> list[tuple[str, bool]]:
 def wiring_arms() -> list[tuple[str, bool]]:
     """The wiring gates' planted arms: every status, both real gates by name, and a wiring file that cannot be read."""
     with tempfile.TemporaryDirectory(prefix="ci-pregate.") as tmp:
-        def says(status: int) -> list[str]:
-            """The reasons for a gate that prints a line and ends with `status`."""
+        def quiet(gate: Path, soc: Path | None = None) -> list[str]:
+            """The reasons of one gate, without its output."""
+            with contextlib.redirect_stdout(io.StringIO()):
+                return wiring_reasons([gate], soc)
+
+        def says(status: int, text: str = "planted") -> list[str]:
+            """The reasons for a gate that prints `text` and ends with `status`."""
             gate = Path(tmp) / "gate.sh"
-            gate.write_text(f"echo planted\nexit {status}\n", encoding="utf-8")
-            return wiring_reasons([gate])
+            gate.write_text(f"cat <<'EOT'\n{text}\nEOT\nexit {status}\n", encoding="utf-8")
+            return quiet(gate)
+
+        def planted(old: str, new: str) -> Path:
+            """The real wiring file with one text in it changed."""
+            soc, text = Path(tmp) / "soc.py", (ROOT / "sw/litex/milan_soc.py").read_text(encoding="utf-8")
+            if text.count(old) != 1:
+                raise Refusal(f"the planted text {old!r} occurs {text.count(old)} times in milan_soc.py")
+            soc.write_text(text.replace(old, new), encoding="utf-8")
+            return soc
 
         with contextlib.redirect_stdout(io.StringIO()) as out:
             status = report([], [], [], says(1))
         (Path(tmp) / "empty.py").touch()
-        unread = wiring_reasons(WIRING_GATES[:1], Path(tmp) / "empty.py")
+        unread = quiet(WIRING_GATES[0], Path(tmp) / "empty.py")
+        tied = quiet(WIRING_GATES[0], planted("i_i_mac_events = mac_events,", "i_i_mac_events = 0,"))
+        long = "\n".join(["[WARNING] port=0", *["[tied] other=0"] * 8, "TIED-INPUT GATE: FAIL"])
         swept = (ROOT / "syn/yosys/run.sh").read_text(encoding="utf-8")
         return [
             ("a wiring gate that passes gives no refusal", says(0) == []),
             ("one that refuses, cannot read or finds itself broken gives one, with its words",
              [says(s) for s in (1, 2, 3)] == [[f"gate.sh exits {s}: planted"] for s in (1, 2, 3)]),
+            ("a refusal names the fault, wherever the gate printed it",
+             says(1, long) == ["gate.sh exits 1: [WARNING] port=0 / TIED-INPUT GATE: FAIL"]),
+            ("a port of the datapath that is tied in the real wiring file is refused by its name",
+             len(tied) == 1 and "[WARNING] i_i_mac_events=0" in tied[0] and "[tied]" not in tied[0]),
             ("a wiring refusal alone makes the exit status 1, under its own title",
              status == 1 and f"::error title={WIRING_TITLE}::gate.sh" in out.getvalue()),
             ("check_tied_inputs.sh refuses a wiring file without the datapath's ports",
