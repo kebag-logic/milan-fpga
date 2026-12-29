@@ -38,8 +38,9 @@ parts differ from that harness's, each stated:
     match, so the ANNOUNCE is found whenever one has been sent, and only
     before an interface's first ANNOUNCE are its echoes skipped (the LOAD
     line counts them per interface, and the grader finds a skip after it): a
-    conflicting PROBE while probing restarts the acquisition (B.3.6.5) whose
-    intervals are measured;
+    conflicting PROBE received while probing (rProbe in PROBE, IEEE 1722-2016
+    B.3.2, Table B.7) can restart the acquisition whose intervals are
+    measured, when the entity's address loses the MAC comparison;
   - a deadline's burst leaves out the ACMP and AECP records, the channels
     whose received records the draws measure (DRAW_CHANNELS). That harness
     never loads a measured path's own channel, and a deadline's burst can land
@@ -70,6 +71,7 @@ from __future__ import annotations
 
 import random
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -252,6 +254,36 @@ def entry_wait(p: budget.Point, own: str, streams: int) -> list[str]:
     return [f'wait cycles {cycles}']
 
 
+#: The composed load's records, by channel (the module's docstring, THE LOAD): what each receive channel admits at once.
+LOAD_RECORDS = {'adp': 8, 'aecp': 16, 'maap': 7, 'srp': 32, 'acmp': 12}
+
+
+def item_channel(item: str) -> str:
+    """The channel a defload item reaches: its frame's, or MAAP's for an echo."""
+    what = item.split('/')[1]
+    return 'maap' if what == 'echo' else channel_of(bytes.fromhex(what))
+
+
+def loads_whole(text: str) -> list[str]:
+    """Each load a loaded script must define (the measured path's own channel left out, and the draws' channels out of a
+    deadline's), whose records are not LOAD_RECORDS'."""
+    defined = {w[1]: Counter(map(item_channel, w[2:])) for w in map(str.split, text.splitlines())
+               if w and w[0] == 'defload'}
+    out = []
+    for own in ('acmp', 'aecp', 'maap', 'adp'):
+        away = {own} if own in DRAW_CHANNELS else {own, *DRAW_CHANNELS}
+        want = {channel: n for channel, n in LOAD_RECORDS.items() if channel not in away}
+        have = dict(defined.get(own, {}))
+        if have != want:
+            out.append(f'the load {own} holds the records {have}, the composed load {want}')
+    return out
+
+
+def load_faults(text: str, loaded: bool) -> list[str]:
+    """What is wrong with a script's loads: a deadline's that reaches a draw's channel, or one not whole."""
+    return deadline_loads_clear(text) + (loads_whole(text) if loaded else [])
+
+
 def deadline_load_channels(text: str) -> dict[str, set[str]]:
     """Each deadline-triggered load of a script (its onarm lines) with the channels its frames reach."""
     triggered = {line.split()[3] for line in text.splitlines() if line.startswith('onarm ')}
@@ -259,8 +291,7 @@ def deadline_load_channels(text: str) -> dict[str, set[str]]:
     for line in text.splitlines():
         w = line.split()
         if w and w[0] == 'defload' and w[1] in triggered:
-            out[w[1]] = {channel_of(bytes.fromhex(item.split('/')[1])) if item.split('/')[1] != 'echo' else 'maap'
-                         for item in w[2:]}
+            out[w[1]] = set(map(item_channel, w[2:]))
     return out
 
 
