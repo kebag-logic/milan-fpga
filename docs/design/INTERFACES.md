@@ -140,12 +140,12 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 | Module | Ports | Why it is wide | Cure |
 |---|---:|---|---|
 | `milan_csr` | 302 | about 125 ports of protocols that leave the fabric | deletion at the switch-over |
-| `milan_datapath` | before F3 226, now 165 | 80 control face before F2 (19 since F3), 41 memory ports of the hardware processor | 3.4 |
+| `milan_datapath` | before F3 227, now 166 | 80 control face before F2 (19 since F3), 41 memory ports of the hardware processor | 3.4 |
 | `KL_pp_shadow` | over 200 | the hardware protocol processor | deletion; do not touch |
 | `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | before F2 over 200, 158 and over 100; now 125, 28 and 36 | each carried the control face again, the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
-A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). Before F3 the module had 226 ports. One cause is worth curing: before F2 the control face was written out, signal by signal, on five module faces and in the SoC builder. It was 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. F2 made it 11 struct ports on the mailbox side, and F3 the same on the datapath side. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
+A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). Before F3 the module had 226 ports, and 227 with the MAC's mark for a bad frame (#1035). One cause is worth curing: before F2 the control face was written out, signal by signal, on five module faces and in the SoC builder. It was 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. F2 made it 11 struct ports on the mailbox side, and F3 the same on the datapath side. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
 
 ### 3.2 What the three tools accept
 
@@ -211,7 +211,7 @@ Three more things the generator must keep. `KL_mbx` has every field once for eac
 | Group | Lines of `F:hdl/milan/milan_datapath.sv` before F3 | Before F3 | After F3 | After the switch-over |
 |---|---|---:|---:|---:|
 | Clocks and resets 6; registers, AXI4-Lite 17 | `:217-244` | 23 | 23 | 23 |
-| Audio pins and test points 17; MAC stream 10; MAC and PHY 28 | `:247-327` | 55 | 55 | 55 |
+| Audio pins and test points 17; MAC stream 11, with the mark for a bad frame (#1035); MAC and PHY 28 | `:247-327` | 56 | 56 | 56 |
 | gPTP transmit record and seal | `:330-342` | 11 | 11 | 11 (5 after F5) |
 | MAC events, interrupt, identify 4; MMCM 12 | `:345-371` | 16 | 16 | 16 |
 | Control frames, two byte streams | `:377-385` | 8 | 8 | 8 |
@@ -220,7 +220,7 @@ Three more things the generator must keep. `KL_mbx` has every field once for eac
 | Four questions | `:424-463` | 34 | 8, a request and an answer each | 8 |
 | Events | `:387-390`, `:467-472` | 10 | 1 `o_ctl_evt` | 1 |
 | Memory ports of the hardware processor | `:165-213` | 41 | 41 | 0 |
-| **Sum** | | **226** | **165** | **124** |
+| **Sum** | | **227** | **166** | **125** |
 
 Inside the datapath no logic changes. The split branch reads the fields where it read the ports; there is no second set of wires with the old names between them, so a name has to be learned once. `CTRL_ENTRIES_P` (`:160`) is gone, because the widths come from the package; the shape guard at `:5994-5997` stays, against the package's widths.
 
@@ -288,7 +288,7 @@ Each is one small pull request. `S` is tsn-c-stack, `F` is milan-fpga. The first
 | 6 = S3 | S, then pin in F | ACMP on it: three members move, nothing else | `S:include/acmp.h`, `src/acmp.c`; `F:.../acmp/acmp_mbx.c` | low | S2 |
 | 7 = S4 | F | AECP's table takes the common port, in the firmware | `F:.../aecp/aecp.h`, `aecp.c`, `aecp_mbx.c`, `plat/ctrl_plat.c` | low | S1 |
 | 8 = F2 | F | mailbox side on struct ports: `KL_mbx`, `KL_chi_top` (generators), sys side of `KL_mbx_cdc`, SoC builder | `F:sw/mailbox/`, `sw/chi/`, `KL_mbx_cdc.sv`, `sw/litex/milan_soc.py` | medium | F1 |
-| 9 = F3 | F | datapath side: `milan_datapath` 226 to 165 ports, `KL_mbx_cdc` to 28 | `milan_datapath.sv` header, `KL_mbx_cdc.sv`, `sw/litex/milan_soc.py`, `sw/mailbox/census_*.py`, the split bench and its mutants, [`DATAPATH_FACE.md`](DATAPATH_FACE.md) | medium | F2 |
+| 9 = F3 | F | datapath side: `milan_datapath` 227 to 166 ports, `KL_mbx_cdc` to 28 | `milan_datapath.sv` header, `KL_mbx_cdc.sv`, `sw/litex/milan_soc.py`, `sw/mailbox/census_*.py`, the split bench and its mutants, [`DATAPATH_FACE.md`](DATAPATH_FACE.md) | medium | F2 |
 | 10 = S5a | F | AECP's four build-time ties and its one device macro become configuration | AECP's core files | low | S4 |
 | 11 = S5c | S, then F | the pure move of AECP's core. In `F` one pull request: pin, deletion, boundary gate | AECP's core and its tests; `F:.../test/ctrl_boundary.py` | medium | S5a; the licence confirmed in writing; not before release 4.1.0 |
 | later | F | more memory kinds (section 4); `gptp_txrec_t`, 8 ports to 2 (F5) | | high for `ddr` | a shape that needs it; F3 |

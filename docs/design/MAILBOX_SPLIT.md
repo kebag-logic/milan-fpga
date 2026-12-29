@@ -1826,7 +1826,9 @@ names every place a new value touches.
 The SoC builder joins the two sides by the types: `ctrl_crossing.py` in
 `sw/litex` reads the ports from the modules' headers. Each struct port has
 exactly one partner, of the same type and the other direction. A port with
-none or two stops the build.
+none or two stops the build. A port is found by its type, whatever its name.
+An array where one value is wanted stops the build too, and so does a frame
+port that is not as wide as the bytes it carries.
 
 The generator refuses a question whose fields are not exactly those of
 its window's `request` list in the contract. `KL_mbx` protects an open
@@ -1900,7 +1902,7 @@ without an edit.
 | | a row of class E | the census: `unmapped split port` |
 | | its input in the suite's `tb_mbx_top.sv` | the compiler: `Assignment pattern missed` |
 | | the record `KL_mbx_evt` posts, the same in the host model, and the driver `mbx.c` that reads it | no check, until the suite's `F8` raises the event: then the model must post it too |
-| | a step in `check_events` of `sim_split.cpp` that raises it in the datapath | no check |
+| | a step in `check_events` of `sim_split.cpp` that raises it in the datapath and lists the records it posts | no check |
 
 A published value, a setting and a question cross as one whole struct. The
 crossing needs no edit for a new field in them. Only an event does.
