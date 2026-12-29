@@ -170,10 +170,18 @@ DONE alone is no proof: an older image gives it too.
 | `0x9000077C` | `CLKV_STAT` | `0x00010002`: asCapable and in sync |
 | `0x0000100C` | `mac_core_rx_datapath_crc_errors` | 0, also after some minutes |
 
+`crc_errors` counts received frames with a wrong FCS.
+Images from before [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292) always show 0 there, on a bad link too.
+
 `CLKV_STAT` needs a gPTP partner that is grandmaster.
 The [register map](../reference/REGISTER_MAP.md) explains each field.
 `MAC_STATUS` shows no link here: no processor writes it.
 `IMAGE/csr.csv` has the addresses below `0x90000000`.
+
+**Known fault:** LINK2 can lose its link again in the first seconds after a load ([#1272](https://github.com/kebag-logic/milan-fpga/issues/1272)).
+It did so in 5 of 17 loads on a direct cable, and in 0 of 9 through a network tap.
+The link comes back by itself.
+Start a measurement only after 60 s of link without a loss.
 
 The gPTP latencies of this port are not calibrated.
 So its times are off by an unknown constant.

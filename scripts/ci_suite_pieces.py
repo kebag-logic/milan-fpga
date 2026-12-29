@@ -36,7 +36,7 @@ def driver(suite: str) -> list[str]:
         raise ValueError("suite has no registered case driver: " + suite)
     if suite == "milan_dp_mclk":
         return [sys.executable, "tb/verilator/milan_dp_mclk/mclk_mutants.py"]
-    if suite in ("capture_coherence", "maap"):
+    if suite in ("capture_coherence", "gptp_shadow", "maap"):
         command = [sys.executable, f"tb/verilator/{suite}/mutants.py", "--whole-suite"]
         # Sixteen local CPUs must not turn the hosted four-case bank into
         # sixteen simultaneous model builds inside one bounded job.
