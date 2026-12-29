@@ -100,7 +100,7 @@ Plant = list[tuple[str, str]]
 Mutant = tuple[str, str | None, Plant, Plant, list[str], str | tuple[str, ...]]
 #: built and run through chmap_capture's recipe, not follow_ring's
 CAPTURE_SUITE = {"SINGLE-DROP", "HELD-DUP", "STARVED-HELD-DUP"}
-POP_DUP = "&& queue_fed_r[pop_pair_w] && (pop_count_w == '0) && !pop_repeat_w;"
+POP_DUP = "&& queue_fed_r[pop_queue_w] && (pop_fill_w == '0) && !pop_repeat_w;"
 EARLY_HOLD = "LRC: that held walk on a still-empty pair counts no dup"
 LRC_DUPS = "LRC: no recentre moved the dup counter"
 MUTANTS: tuple[Mutant, ...] = (
@@ -128,10 +128,10 @@ MUTANTS: tuple[Mutant, ...] = (
        "? LB_DROP_W_C'(1) : '0;")], [],
      "LRC: ten left drops five excess events on both pairs"),
     ("HELD-DUP", None, [],
-     [(POP_DUP, "&& queue_fed_r[pop_pair_w] && ((pop_count_w == '0) || pop_repeat_w);")], [],
+     [(POP_DUP, "&& queue_fed_r[pop_queue_w] && ((pop_fill_w == '0) || pop_repeat_w);")], [],
      (EARLY_HOLD, LRC_DUPS, "SPAN: no action counted as a duplicate")),
     ("STARVED-HELD-DUP", None, [],
-     [(POP_DUP, "&& queue_fed_r[pop_pair_w] && (pop_count_w == '0);")], [],
+     [(POP_DUP, "&& queue_fed_r[pop_queue_w] && (pop_fill_w == '0);")], [],
      (EARLY_HOLD, LRC_DUPS)),
     ("NO-SETTLE", None,
      [("          settle_recentre_p_r <= 1'b1;\n", "          settle_recentre_p_r <= 1'b0;\n")], [],

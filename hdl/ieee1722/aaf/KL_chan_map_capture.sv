@@ -375,8 +375,8 @@ module KL_chan_map_capture #(
   // LOOP, second part: one queue for each pair of channels                  //
   // ---------------------------------------------------------------------- //
   logic [47:0] queue_mem_r [LB_PAIRS_C * LB_QDEPTH_C]; //! all queues; read only what was written: no reset
-  logic [LB_PLACE_W_C-1:0] queue_wr_r     [LB_PAIRS_C];
-  logic [LB_PLACE_W_C-1:0] queue_rd_r     [LB_PAIRS_C];
+  logic [LB_PLACE_W_C-1:0] queue_wr_ptr_r [LB_PAIRS_C];
+  logic [LB_PLACE_W_C-1:0] queue_rd_ptr_r [LB_PAIRS_C];
   logic [LB_PLACE_W_C:0]   queue_count_r  [LB_PAIRS_C];
   logic [LB_PAIRS_C-1:0]   queue_fed_r;                  //! a sample has come since the last flush
   logic [LB_PAIRS_C-1:0]   queue_primed_r;               //! a whole PDU has come: samples may be taken
@@ -386,33 +386,33 @@ module KL_chan_map_capture #(
   logic [N_LB_STREAMS_P-1:0] recentre_decided_r;                        //! decided; waits for a walk
   logic [LB_REPEAT_W_C-1:0]  recentre_repeat_count_r [N_LB_STREAMS_P];  //! too few: samples to repeat
   logic [LB_DROP_W_C-1:0]    recentre_drop_count_r   [N_LB_STREAMS_P];  //! too many: samples to drop
-  logic [LB_REPEAT_W_C-1:0]  repeat_left_r           [LB_PAIRS_C];      //! still to repeat, one each walk
+  logic [LB_REPEAT_W_C-1:0]  repeats_to_go_r         [LB_PAIRS_C];      //! still to repeat, one each walk
   logic [LB_DROP_W_C-1:0]    walk_drop_count_r       [N_LB_STREAMS_P];  //! to drop in this walk
 
   //! ---- before the queues ------------------------------------------------
   //! A beat can complete two pairs, and the memory takes one a cycle, so they wait here. An entry says which
   //! of the four combinations a pair is and of which beat; the beat itself is stored once.
-  logic [1:0]             skid_form_r [LB_SKID_C];
-  logic [1:0]             skid_beat_r [LB_SKID_C];
-  logic [LB_PAIR_W_C-1:0] skid_queue_r [LB_SKID_C];   //! the queue that it goes to
-  logic [3:0]             skid_stream_r [LB_SKID_C];
+  logic [1:0]             skid_form_r     [LB_SKID_C];
+  logic [1:0]             skid_beat_r     [LB_SKID_C];
+  logic [LB_PAIR_W_C-1:0] skid_to_queue_r [LB_SKID_C];  //! index of the queue that the entry goes to
+  logic [3:0]             skid_stream_r   [LB_SKID_C];
   logic [LB_SKID_C-1:0] skid_valid_r;
-  logic [1:0]        skid_wr_r, skid_rd_r;
+  logic [1:0]        skid_wr_ptr_r, skid_rd_ptr_r;
   logic [2:0]        skid_cnt_r;
   //! the beats: {waiting left sample or 0, first, second}. No reset: a beat is read only through an entry
   //! written with it. A new beat never takes the place of one in use, for each has an entry and there
   //! are as many places as entries.
   logic [71:0]       beat_bank_r [LB_SKID_C];
-  logic [1:0]        beat_wr_r;
+  logic [1:0]        beat_wr_ptr_r;
 
   //! one entry leaves each cycle; one that a flush has struck out writes nothing
   wire skid_drain_w = (skid_cnt_r != 3'd0);
-  wire push_valid_w = skid_drain_w && skid_valid_r[skid_rd_r];
-  wire [LB_PAIR_W_C-1:0] push_pair_w = skid_queue_r[skid_rd_r];
-  wire [71:0]            head_beat_w = beat_bank_r[skid_beat_r[skid_rd_r]];
+  wire push_valid_w = skid_drain_w && skid_valid_r[skid_rd_ptr_r];
+  wire [LB_PAIR_W_C-1:0] push_queue_w = skid_to_queue_r[skid_rd_ptr_r];
+  wire [71:0]            head_beat_w = beat_bank_r[skid_beat_r[skid_rd_ptr_r]];
   logic [47:0]           push_data_w;
   always_comb begin : head_commit_word
-    unique case (skid_form_r[skid_rd_r])
+    unique case (skid_form_r[skid_rd_ptr_r])
       FORM_STASH_SMP0_C : push_data_w = {head_beat_w[71:48], head_beat_w[47:24]};
       FORM_SMP0_ZERO_C  : push_data_w = {head_beat_w[47:24], 24'd0};
       FORM_SMP0_SMP1_C  : push_data_w = {head_beat_w[47:24], head_beat_w[23:0]};
@@ -434,8 +434,8 @@ module KL_chan_map_capture #(
   wire [1:0]             enq0_form_w = pair0_valid_w ? pair0_form_w : pair1_form_w;
   wire [LB_PAIR_W_C-1:0] enq0_queue_w = pair0_valid_w ? pair0_queue_w : pair1_queue_w;
   wire enq1_valid_w = pair0_valid_w && skid_take1_w;
-  wire [1:0] skid_wr0_w = skid_wr_r;
-  wire [1:0] skid_wr1_w = skid_wr_r + 2'd1;
+  wire [1:0] skid_place0_w = skid_wr_ptr_r;
+  wire [1:0] skid_place1_w = skid_wr_ptr_r + 2'd1;
   wire [1:0] enq_count_w = 2'(enq0_valid_w) + 2'(enq1_valid_w);
 
   //! entries that a flush strikes out
@@ -462,40 +462,40 @@ module KL_chan_map_capture #(
   logic                     tick_pend_r;   //! a tick waits for its walk
   logic                     tick_late_r;   //! it came during the walk before
   logic [LB_POP_W_C-1:0]    pop_idx_r;     //! the queue whose turn it is
-  wire  [LB_PAIR_W_C-1:0]   pop_pair_w = pop_idx_r[LB_PAIR_W_C-1:0];
+  wire  [LB_PAIR_W_C-1:0]   pop_queue_w = pop_idx_r[LB_PAIR_W_C-1:0];
   wire pop_visit_w = (st_r == CM_POP_S) && (32'(pop_idx_r) < LB_PAIRS_C);
   //! A queue gives nothing before its stream's first whole PDU: taken earlier, the samples would run out
   //! while the PDU still arrives
-  wire [LB_PLACE_W_C:0] pop_count_w = queue_count_r[pop_pair_w];
+  wire [LB_PLACE_W_C:0] pop_fill_w = queue_count_r[pop_queue_w];
   //! a recentre repeats: nothing is taken, and no count moves
-  wire pop_repeat_w = pop_visit_w && (repeat_left_r[pop_pair_w] != '0);
-  wire pop_take_w = pop_visit_w && queue_primed_r[pop_pair_w]
-                   && (pop_count_w != '0) && !pop_repeat_w;
+  wire pop_repeat_w = pop_visit_w && (repeats_to_go_r[pop_queue_w] != '0);
+  wire pop_take_w = pop_visit_w && queue_primed_r[pop_queue_w]
+                   && (pop_fill_w != '0) && !pop_repeat_w;
   //! a recentre drops, but never the queue's last sample
   wire [LB_PLACE_W_C:0] pop_drop_count_w =
-      ((LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) < pop_count_w)
-          ? (LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_pair_w) / LB_PAIRS_PER_STREAM_C]) : pop_count_w - 1'b1;
-  //! empty at a tick: the last sample is repeated and counted
-  wire pop_empty_w = pop_visit_w && queue_primed_r[pop_pair_w]
-                   && queue_fed_r[pop_pair_w] && (pop_count_w == '0) && !pop_repeat_w;
+      ((LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_queue_w) / LB_PAIRS_PER_STREAM_C]) < pop_fill_w)
+          ? (LB_PLACE_W_C+1)'(walk_drop_count_r[32'(pop_queue_w) / LB_PAIRS_PER_STREAM_C]) : pop_fill_w - 1'b1;
+  //! underrun: a started queue is empty at its turn. The last sample is repeated and counted, unlike in a recentre
+  wire pop_underrun_w = pop_visit_w && queue_primed_r[pop_queue_w]
+                   && queue_fed_r[pop_queue_w] && (pop_fill_w == '0) && !pop_repeat_w;
   //! where to read, and how many samples leave
-  wire [LB_PLACE_W_C-1:0] pop_rd_w = queue_rd_r[pop_pair_w]
+  wire [LB_PLACE_W_C-1:0] pop_rd_ptr_w = queue_rd_ptr_r[pop_queue_w]
                                    + LB_PLACE_W_C'(pop_drop_count_w);
   wire [LB_PLACE_W_C:0]   pop_leave_count_w = (LB_PLACE_W_C+1)'(1)
                                    + pop_drop_count_w;
-  wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] pop_raddr_w  = {pop_pair_w, pop_rd_w};
-  wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] push_waddr_w = {push_pair_w,
-                                               queue_wr_r[push_pair_w]};
+  wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] pop_raddr_w  = {pop_queue_w, pop_rd_ptr_w};
+  wire [LB_PAIR_W_C+LB_PLACE_W_C-1:0] push_waddr_w = {push_queue_w,
+                                               queue_wr_ptr_r[push_queue_w]};
 
   //! a sample arrives, counted after the one taken in the same cycle from the same queue
-  wire push_pop_same_w = push_valid_w && pop_take_w && (push_pair_w == pop_pair_w);
+  wire push_pop_same_w = push_valid_w && pop_take_w && (push_queue_w == pop_queue_w);
   wire [LB_PLACE_W_C:0] push_leave_count_w = push_pop_same_w ? pop_leave_count_w : '0;
-  wire [LB_PLACE_W_C:0] push_count_w = queue_count_r[push_pair_w] - push_leave_count_w;
-  wire push_full_w = push_valid_w && (32'(push_count_w) == LB_QDEPTH_C);
-  wire [LB_PLACE_W_C-1:0] push_rd_w = queue_rd_r[push_pair_w]
+  wire [LB_PLACE_W_C:0] push_fill_w = queue_count_r[push_queue_w] - push_leave_count_w;
+  wire push_full_w = push_valid_w && (32'(push_fill_w) == LB_QDEPTH_C);
+  wire [LB_PLACE_W_C-1:0] push_rd_ptr_w = queue_rd_ptr_r[push_queue_w]
                                      + LB_PLACE_W_C'(push_leave_count_w);
 
-  //! a PDU of the stream has ended
+  //! one bit for each queue
   logic [LB_PAIRS_C-1:0] pdu_ended_w;
   always_comb begin : prime_set_scan
     pdu_ended_w = '0;
@@ -520,8 +520,8 @@ module KL_chan_map_capture #(
   //! new one then cannot disturb the count. The stream's first pair decides for all its pairs, so they
   //! stay together.
   logic next_beat_starts_pdu_r;
-  wire [LB_PAIR_W_C-1:0] recentre_pair_w  = lb_addr(lb_tuser_i, 4'd0);
-  wire [LB_PLACE_W_C:0]  leftover_w       = queue_count_r[recentre_pair_w];
+  wire [LB_PAIR_W_C-1:0] recentre_queue_w = lb_addr(lb_tuser_i, 4'd0);
+  wire [LB_PLACE_W_C:0]  leftover_w       = queue_count_r[recentre_queue_w];
   wire pdu_start_w     = lb_beat_ok_w && next_beat_starts_pdu_r;
   wire leftover_low_w  = (32'(leftover_w) < LB_LEFTOVER_AIM_C);
   wire leftover_high_w = (32'(leftover_w) > LB_LEFTOVER_AIM_C);
@@ -536,25 +536,25 @@ module KL_chan_map_capture #(
   wire [1:0] skip_inc_w = 2'(push_full_w) + 2'(skid_lost0_w)
                           + 2'(skid_lost1_w);
   wire [16:0] skip_sum_w = 17'(lb_skip_cnt_o) + 17'(skip_inc_w);
-  wire [16:0] dup_sum_w  = 17'(lb_dup_cnt_o) + 17'(pop_empty_w);
+  wire [16:0] dup_sum_w  = 17'(lb_dup_cnt_o) + 17'(pop_underrun_w);
 
   always_ff @(posedge clk_i) begin : beat_bank_write
-    if (enq0_valid_w) beat_bank_r[beat_wr_r] <= {stash_or_zero_w, lb_smp0_w, lb_smp1_w};
+    if (enq0_valid_w) beat_bank_r[beat_wr_ptr_r] <= {stash_or_zero_w, lb_smp0_w, lb_smp1_w};
   end : beat_bank_write
 
   //! a sample read from the memory arrives one cycle later
   logic [47:0]            pop_data_r;
   logic                   pop_data_valid_r;
-  logic [LB_PAIR_W_C-1:0] pop_data_pair_r;
+  logic [LB_PAIR_W_C-1:0] pop_data_queue_r;
 
   always_ff @(posedge clk_i) begin : loop_queue_engine
     if (!rst_n) begin
       for (int pp = 0; pp < int'(LB_PAIRS_C); pp++) begin
-        queue_wr_r[pp]    <= '0;
-        queue_rd_r[pp]    <= '0;
-        queue_count_r[pp] <= '0;
-        loop_pair_r[pp]   <= 48'd0;
-        repeat_left_r[pp] <= '0;
+        queue_wr_ptr_r[pp]  <= '0;
+        queue_rd_ptr_r[pp]  <= '0;
+        queue_count_r[pp]   <= '0;
+        loop_pair_r[pp]     <= 48'd0;
+        repeats_to_go_r[pp] <= '0;
       end
       for (int s = 0; s < N_LB_STREAMS_P; s++) begin
         recentre_repeat_count_r[s] <= '0;
@@ -573,59 +573,59 @@ module KL_chan_map_capture #(
         skid_form_r[k] <= '0;
         skid_beat_r[k] <= '0;
       end
-      beat_wr_r        <= 2'd0;
-      skid_wr_r        <= 2'd0;
-      skid_rd_r        <= 2'd0;
+      beat_wr_ptr_r    <= 2'd0;
+      skid_wr_ptr_r    <= 2'd0;
+      skid_rd_ptr_r    <= 2'd0;
       skid_cnt_r       <= 3'd0;
       pop_data_r       <= 48'd0;
       pop_data_valid_r <= 1'b0;
-      pop_data_pair_r  <= '0;
+      pop_data_queue_r <= '0;
       lb_dup_cnt_o     <= 16'd0;
       lb_skip_cnt_o    <= 16'd0;
     end
     else begin
       //! ---- up to two entries come, one leaves ----------------------------
       if (enq0_valid_w) begin
-        skid_form_r[skid_wr0_w]   <= enq0_form_w;
-        skid_beat_r[skid_wr0_w]   <= beat_wr_r;
-        skid_queue_r[skid_wr0_w]  <= enq0_queue_w;
-        skid_stream_r[skid_wr0_w] <= lb_tuser_i;
-        beat_wr_r                 <= beat_wr_r + 2'd1;
+        skid_form_r[skid_place0_w]     <= enq0_form_w;
+        skid_beat_r[skid_place0_w]     <= beat_wr_ptr_r;
+        skid_to_queue_r[skid_place0_w] <= enq0_queue_w;
+        skid_stream_r[skid_place0_w]   <= lb_tuser_i;
+        beat_wr_ptr_r                  <= beat_wr_ptr_r + 2'd1;
       end
       if (enq1_valid_w) begin
-        skid_form_r[skid_wr1_w]   <= pair1_form_w;
-        skid_beat_r[skid_wr1_w]   <= beat_wr_r;
-        skid_queue_r[skid_wr1_w]  <= pair1_queue_w;
-        skid_stream_r[skid_wr1_w] <= lb_tuser_i;
+        skid_form_r[skid_place1_w]     <= pair1_form_w;
+        skid_beat_r[skid_place1_w]     <= beat_wr_ptr_r;
+        skid_to_queue_r[skid_place1_w] <= pair1_queue_w;
+        skid_stream_r[skid_place1_w]   <= lb_tuser_i;
       end
-      skid_wr_r  <= skid_wr_r + 2'(enq_count_w);
-      skid_rd_r  <= skid_rd_r + (skid_drain_w ? 2'd1 : 2'd0);
-      skid_cnt_r <= skid_cnt_r + 3'(enq_count_w)
+      skid_wr_ptr_r <= skid_wr_ptr_r + 2'(enq_count_w);
+      skid_rd_ptr_r <= skid_rd_ptr_r + (skid_drain_w ? 2'd1 : 2'd0);
+      skid_cnt_r    <= skid_cnt_r + 3'(enq_count_w)
                     - (skid_drain_w ? 3'd1 : 3'd0);
       //! first the one that leaves, then the flush, then the new ones, which may take the same place
       skid_valid_r <= ((skid_valid_r
-                    & ~(skid_drain_w ? (LB_SKID_C)'(1) << skid_rd_r : '0)
+                    & ~(skid_drain_w ? (LB_SKID_C)'(1) << skid_rd_ptr_r : '0)
                     & ~skid_flushed_w)
-                   | (enq0_valid_w ? (LB_SKID_C)'(1) << skid_wr0_w : '0)
-                   | (enq1_valid_w ? (LB_SKID_C)'(1) << skid_wr1_w : '0));
+                   | (enq0_valid_w ? (LB_SKID_C)'(1) << skid_place0_w : '0)
+                   | (enq1_valid_w ? (LB_SKID_C)'(1) << skid_place1_w : '0));
 
       //! ---- the memory: one write, one read ---------------------------------
       if (push_valid_w) queue_mem_r[LB_QUEUE_ADDR_W_C'(push_waddr_w)] <= push_data_w;
       pop_data_r       <= queue_mem_r[LB_QUEUE_ADDR_W_C'(pop_raddr_w)];
-      pop_data_valid_r <= pop_take_w && !queue_flushed_w[pop_pair_w];
-      pop_data_pair_r  <= pop_pair_w;
+      pop_data_valid_r <= pop_take_w && !queue_flushed_w[pop_queue_w];
+      pop_data_queue_r <= pop_queue_w;
 
       //! ---- first a sample leaves, then one arrives --------------------------
       if (pop_take_w) begin
-        queue_rd_r[pop_pair_w]    <= pop_rd_w + 1'b1;
-        queue_count_r[pop_pair_w] <= pop_count_w - pop_leave_count_w;
+        queue_rd_ptr_r[pop_queue_w] <= pop_rd_ptr_w + 1'b1;
+        queue_count_r[pop_queue_w]  <= pop_fill_w - pop_leave_count_w;
       end
       if (push_valid_w) begin
-        queue_wr_r[push_pair_w] <= queue_wr_r[push_pair_w] + 1'b1;
-        if (push_full_w) queue_rd_r[push_pair_w] <= push_rd_w + 1'b1;
-        queue_count_r[push_pair_w] <= push_full_w ? push_count_w
-                                            : push_count_w + 1'b1;
-        queue_fed_r[push_pair_w] <= 1'b1;
+        queue_wr_ptr_r[push_queue_w] <= queue_wr_ptr_r[push_queue_w] + 1'b1;
+        if (push_full_w) queue_rd_ptr_r[push_queue_w] <= push_rd_ptr_w + 1'b1;
+        queue_count_r[push_queue_w] <= push_full_w ? push_fill_w
+                                            : push_fill_w + 1'b1;
+        queue_fed_r[push_queue_w] <= 1'b1;
       end
       queue_primed_r <= (queue_primed_r | pdu_ended_w) & ~queue_flushed_w;
 
@@ -652,13 +652,13 @@ module KL_chan_map_capture #(
       if (walk_start_w) begin
         for (int pp = 0; pp < int'(LB_PAIRS_C); pp++) begin
           if (recentre_decided_r[pp / int'(LB_PAIRS_PER_STREAM_C)]) begin
-            repeat_left_r[pp] <= recentre_repeat_count_r[pp / int'(LB_PAIRS_PER_STREAM_C)];
+            repeats_to_go_r[pp] <= recentre_repeat_count_r[pp / int'(LB_PAIRS_PER_STREAM_C)];
           end
         end
       end
-      if (pop_repeat_w) repeat_left_r[pop_pair_w] <= repeat_left_r[pop_pair_w] - 1'b1;
+      if (pop_repeat_w) repeats_to_go_r[pop_queue_w] <= repeats_to_go_r[pop_queue_w] - 1'b1;
 
-      if (pop_data_valid_r) loop_pair_r[pop_data_pair_r] <= pop_data_r;
+      if (pop_data_valid_r) loop_pair_r[pop_data_queue_r] <= pop_data_r;
 
       lb_dup_cnt_o  <= dup_sum_w[16]  ? 16'hFFFF : dup_sum_w[15:0];
       lb_skip_cnt_o <= skip_sum_w[16] ? 16'hFFFF : skip_sum_w[15:0];
@@ -666,12 +666,12 @@ module KL_chan_map_capture #(
       //! ---- a flush, last so that it wins -------------------------------------
       for (int pp = 0; pp < int'(LB_PAIRS_C); pp++) begin
         if (queue_flushed_w[pp]) begin
-          queue_wr_r[pp]    <= '0;
-          queue_rd_r[pp]    <= '0;
-          queue_count_r[pp] <= '0;
-          queue_fed_r[pp]   <= 1'b0;
-          loop_pair_r[pp]   <= 48'd0;
-          repeat_left_r[pp] <= '0;
+          queue_wr_ptr_r[pp]  <= '0;
+          queue_rd_ptr_r[pp]  <= '0;
+          queue_count_r[pp]   <= '0;
+          queue_fed_r[pp]     <= 1'b0;
+          loop_pair_r[pp]     <= 48'd0;
+          repeats_to_go_r[pp] <= '0;
         end
       end
     end

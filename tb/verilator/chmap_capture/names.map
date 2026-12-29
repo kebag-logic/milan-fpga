@@ -44,14 +44,14 @@ cm1_form_w      pair1_form_w
 cm1_addr_w      pair1_queue_w
 
 # the pairs that wait before the queues
-skid_addr_r     skid_queue_r
+skid_addr_r     skid_to_queue_r
 skid_strm_r     skid_stream_r
 skid_v_r        skid_valid_r
-skid_wp_r       skid_wr_r
-skid_rp_r       skid_rd_r
-beat_wp_r       beat_wr_r
-skid_wp0_w      skid_wr0_w
-skid_wp1_w      skid_wr1_w
+skid_wp_r       skid_wr_ptr_r
+skid_rp_r       skid_rd_ptr_r
+beat_wp_r       beat_wr_ptr_r
+skid_wp0_w      skid_place0_w
+skid_wp1_w      skid_place1_w
 skid_acc0_w     skid_take0_w
 skid_acc1_w     skid_take1_w
 skid_ovf0_w     skid_lost0_w
@@ -64,27 +64,30 @@ skid_kill_w     skid_flushed_w
 
 # the queues
 lb_q_r          queue_mem_r
-q_wr_r          queue_wr_r
-q_rd_r          queue_rd_r
+q_wr_r          queue_wr_ptr_r
+q_rd_r          queue_rd_ptr_r
 q_cnt_r         queue_count_r
 q_fed_r         queue_fed_r
 q_primed_r      queue_primed_r
 push_ram_w      push_valid_w
 push_same_w     push_pop_same_w
 push_pop_n_w    push_leave_count_w
-push_cnt1_w     push_count_w
-push_rd1_w      push_rd_w
+push_cnt1_w     push_fill_w
+push_rd1_w      push_rd_ptr_w
 push_drop_w     push_full_w
-pop_cnt_w       pop_count_w
+push_pair_w     push_queue_w
+pop_pair_w      pop_queue_w
+pop_rd_w        pop_rd_ptr_w
+pop_cnt_w       pop_fill_w
 pop_hold_w      pop_repeat_w
 pop_act_w       pop_take_w
-pop_dup_w       pop_empty_w
+pop_dup_w       pop_underrun_w
 pop_drop_n_w    pop_drop_count_w
 pop_n_w         pop_leave_count_w
 q_rdata_r       pop_data_r
 lb_hold_r       loop_pair_r
 pop_ret_v_r     pop_data_valid_r
-pop_ret_pair_r  pop_data_pair_r
+pop_ret_pair_r  pop_data_queue_r
 prime_set_w     pdu_ended_w
 flush_clr_w     queue_flushed_w
 
@@ -93,10 +96,10 @@ rc_arm_r        recentre_asked_r
 rc_dec_r        recentre_decided_r
 rc_hold_r       recentre_repeat_count_r
 rc_drop_r       recentre_drop_count_r
-act_hold_r      repeat_left_r
+act_hold_r      repeats_to_go_r
 act_drop_r      walk_drop_count_r
 lb_sof_r        next_beat_starts_pdu_r
-rc_pair_w       recentre_pair_w
+rc_pair_w       recentre_queue_w
 rc_left_w       leftover_w
 rc_pdu_start_w  pdu_start_w
 rc_short_w      leftover_low_w
