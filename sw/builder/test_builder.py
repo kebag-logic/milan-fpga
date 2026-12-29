@@ -11243,9 +11243,11 @@ def test_baremetal_profile_contract() -> None:
         # The canonical read path has 15 references; fabric-owned coherent
         # GM/parent snapshots add exactly four references per 64-bit identity
         # (address membership, first-half ordering, and the two comparisons).
+        # The read of GPTP_OFFS adds one: it keeps the time of its offset for
+        # the two words after it (#1007).
         # Keep the total exact so an added alias/driver still fails closed.
         reference_census(
-            csr_code, {"dflt_rom": 3, "rd_addr": 23}, id_readback_reason)
+            csr_code, {"dflt_rom": 3, "rd_addr": 24}, id_readback_reason)
 
         phc_binding_reason = (
             "milan_csr PHC output must drive cfg_ptp_enable directly")
