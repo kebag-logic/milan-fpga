@@ -878,8 +878,7 @@ class TiedOut:
     port: str
 
     def __call__(self, net: Any) -> Any:
-        way, bits = net.ports[self.port]
-        return replace(net, ports={**net.ports, self.port: (way, ["0"] * len(bits))})
+        return replace(net, ports={**net.ports, self.port: ("output", ["0"] * len(net.ports[self.port][1]))})
 
 
 def split_arms(table: dict, row: Any) -> list[PortArm]:

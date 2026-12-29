@@ -90,6 +90,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import mailbox_fields  # noqa: E402
+import mailbox_fields_selftest  # noqa: E402
 import mailbox_margins  # noqa: E402
 import mailbox_types  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
@@ -517,67 +518,6 @@ def _type_selftest(contract: Contract) -> int:
     return failures
 
 
-def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], str]]:
-    """The benches' header with a place, a width, a field or a type wrong.
-
-    The places are read from the header, so a new field that moves them needs no edit here."""
-    hdr = mailbox_fields.PATH
-
-    def row(field: str, lsb: int = 0, half: bool = False, times: int = 1) -> dict[str, str]:
-        """The outputs with one field's line changed: moved up, its entries half as wide, or written more than once."""
-        old = re.search(rf"^    static constexpr (Field<\w+>) {field}\{{(\d+), (\d+), (\d+)\}};\n", base[hdr], re.M)
-        kind, first, width, entries = old[1], *map(int, old.groups()[1:])
-        new = f"    static constexpr {kind} {field}{{{first + lsb}, {width // (1 + half)}, {entries}}};\n"
-        return _plant(base, hdr, old[0], new * times)
-
-    return [
-        ("bench header field one bit off", row("q_word", lsb=1),
-         "bench header: mbx_ctr_dp_req_t differs from the package in q_word"),
-        ("bench header with entries of half the width", row("fmt_in", half=True),
-         "bench header: mbx_face_t differs from the package in fmt_in"),
-        ("bench header field dropped", _plant_line(base, hdr, " gm_id{"),
-         "bench header: mbx_evt_dp_t differs from the package in gm_id"),
-        ("bench header field given twice", row("q_word", times=2),
-         "bench header: mbx_ctr_dp_req_t differs from the package in a field given twice"),
-        ("bench header type missing", _plant(base, hdr, "struct mbx_pub_t {", "struct mbx_pub {"),
-         "bench header: the type mbx_pub_t is missing"),
-        ("bench header field of another type", _plant(base, hdr, "Field<mbx_evt_dp_t> gm_id{", "Field<mbx_pub_t> gm_id{"),
-         "bench header: mbx_evt_dp_t differs from the package in gm_id"),
-        ("bench header type at another type's port", _plant(base, hdr, "dut.o_ctl_amap_ans;", "dut.o_ctl_edit_ans;"),
-         "bench header: mbx_amap_dp_ans_t is not the 65 bits of o_ctl_amap_ans"),
-        ("bench header type a bit short", _plant(base, hdr, "kBits = 111;", "kBits = 110;"),
-         "bench header: mbx_gsi_dp_req_t is not the 111 bits of i_ctl_gsi_req"),
-    ]
-
-
-def _header_writer_selftest(contract: Contract) -> int:
-    """The check of the benches' header finds an error in the writer's own count. Returns the arms that did not bite.
-
-    The wrong count stays in place while the check runs, so a check that asked the writer would accept it."""
-    right = mailbox_fields.places
-    mailbox_fields.places = lambda types, name: [(field, lsb + (field == "nvm_dirty"), bits, entries)
-                                                 for field, lsb, bits, entries in right(types, name)]
-    try:
-        said = crosscheck(contract, generate(contract))
-    finally:
-        mailbox_fields.places = right
-    bit = said == ["bench header: mbx_face_t differs from the package in nvm_dirty"]
-    print(f"[{'ok' if bit else 'FAIL'}] header writer counts one flag a bit too high: {said or 'accepted'}")
-    return int(not bit)
-
-
-def _port_selftest() -> int:
-    """Two datapath ports of one type are refused. Returns the arms that did not bite."""
-    twice = "  input  wire mbx_pub_t i_ctl_pub,\n  input  wire mbx_pub_t i_ctl_face,\n"
-    try:
-        said = f"accepted as {mailbox_fields.struct_ports(twice)}"
-    except ContractError as exc:
-        said = str(exc)
-    bit = said == "i_ctl_pub and i_ctl_face of the datapath are both mbx_pub_t"
-    print(f"[{'ok' if bit else 'FAIL'}] two datapath ports of one type: {said}")
-    return int(not bit)
-
-
 def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
     """The package's struct types with a type, a field, a width or the order wrong, in the form of `_output_arms`."""
     base = generate(contract)
@@ -619,7 +559,6 @@ def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str
          "a type of a form the check does not read"),
         ("SV package type with two fields exchanged", _exchange(base, pkg, " bound;", " started;"),
          "mbx_pub_t has its fields in another order"),
-        *_bench_header_arms(base),
     ]
 
 
@@ -940,7 +879,11 @@ def selftest() -> int:
     failures += bool(clean)
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
-    failures += _type_selftest(contract) + _header_writer_selftest(contract) + _port_selftest()
+    failures += _type_selftest(contract)
+    outputs = generate(contract)
+    failures += mailbox_fields_selftest.failures(
+        lambda: mailbox_fields.emit(contract),
+        lambda header: crosscheck(contract, outputs | {mailbox_fields.PATH: header}))
     for arm, planted, needle in _output_arms(contract) + _type_output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)
