@@ -405,6 +405,12 @@ SCRIPT_CONTROLS = (
     ('run-that-ends-before-the-advertisement', lambda: without_wait(s.script(POINT, 2, 3, True)), ENDS_EARLY),
     ('run-that-gives-the-advertisement-too-little', lambda: s.script(POINT, 2, 3, True).replace(
         f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2299 '), ENDS_EARLY),
+    ('run-that-ends-before-its-wait', lambda: s.script(POINT, 2, 3, True).replace(
+        'wait sentby ', 'wait ms 250\nmark end\nend\nwait sentby '), ENDS_EARLY),
+    ('run-that-ends-in-its-draws', lambda: s.script(POINT, 2, 3, True).replace('mark draws\n', 'mark draws\nend\n'),
+     ENDS_EARLY),
+    ('wait-that-the-model-reads-as-2-ms', lambda: s.script(POINT, 2, 3, True).replace(
+        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2_300 '), ENDS_EARLY),
     ('run-that-waits-for-another-frame', lambda: s.script(POINT, 2, 3, True).replace(' 14:fa 15:00', ' 14:fa 15:01'),
      ENDS_EARLY),
 )

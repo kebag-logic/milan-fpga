@@ -70,6 +70,7 @@ Script steps (wire_main.cpp):
 from __future__ import annotations
 
 import random
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -285,12 +286,17 @@ def load_faults(text: str, loaded: bool) -> list[str]:
     return deadline_loads_clear(text) + (loads_whole(text) if loaded else []) + end_faults(text)
 
 
+#: The lines a script must end with. The frames and the tail are written out here and not taken from script()'s parts,
+#: so other ones there are seen; its numbers are plain decimals, as wire_main.cpp reads them.
+SCRIPT_END = re.compile(r'\nmark draws-end\nwait sent [1-9][0-9]* 12:22 13:f0 14:fe 15:03\n'
+                        r'wait sentby ([1-9][0-9]*) 1 12:22 13:f0 14:fa 15:00\nwait ms 250\nmark end\nend\n\Z')
+
+
 def end_faults(text: str) -> list[str]:
-    """A script whose run can end before the startup ENTITY_AVAILABLE's latest moment, 2,300 ms: the frame is written
-    out here and not taken from available_match(), so another one there is seen."""
-    waits = [line.split() for line in text.partition('mark draws-end\n')[2].splitlines()]
-    if any(w[:2] == ['wait', 'sentby'] and int(w[2]) >= 2300 and w[3:] == ['1', '12:22', '13:f0', '14:fa', '15:00']
-           for w in waits):
+    """A script whose run can end before the startup ENTITY_AVAILABLE's latest moment, 2,300 ms: other last lines than
+    SCRIPT_END, or a second `end`, since the model stops at the first."""
+    last = SCRIPT_END.search(text)
+    if last and int(last[1]) >= 2300 and [line.split()[:1] for line in text.split('\n')].count(['end']) == 1:
         return []
     return ['the run can end before its startup ENTITY_AVAILABLE is due']
 

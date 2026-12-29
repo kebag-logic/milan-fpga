@@ -401,7 +401,8 @@ Every unit passes with no finding, and both plants are caught on each log:
 
 `--self-test` first checks the stimulus: a loaded script's deadline loads reach no draw's channel (`clean-loaded-script`), and one planted with a GET_RX_STATE in ADP's deadline load is refused (`deadline-load-on-a-draw-channel`, words `the deadline load adp reaches the acmp channel`).
 A loaded script must also define each load whole: one whose MAAP load is empty (`load-defined-empty`) and one with no load at all (`loaded-script-without-its-loads`) are refused, words `holds the records {}`.
-A script whose run can end before the startup ENTITY_AVAILABLE is refused too, words `the run can end before its startup ENTITY_AVAILABLE is due`: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 2,300 (`run-that-gives-the-advertisement-too-little`), and one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`).
+A script whose run can end before the startup ENTITY_AVAILABLE is refused too, words `the run can end before its startup ENTITY_AVAILABLE is due`: its last lines must be exactly the two waits, the 250 ms and the script's only `end`.
+The controls: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 2,300 (`run-that-gives-the-advertisement-too-little`), one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`), one with an `end` before the wait (`run-that-ends-before-its-wait`) or among its draws (`run-that-ends-in-its-draws`), and one that states 2,300 as `2_300`, which the model reads as 2 (`wait-that-the-model-reads-as-2-ms`).
 
 More is refused before any log is graded:
 
