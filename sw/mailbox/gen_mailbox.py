@@ -436,6 +436,8 @@ def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideTyp
          "mbx_edit_sys_ans_t has data of 32 bits where the protocol has data of 64 bits"),
         ("an answer of one word, half as wide", types("mbx_ctr_sys_ans_t", member("data", width="[15:0]", bits=16)),
          "mbx_ctr_sys_ans_t has data of 16 bits where the protocol has data of 32 bits"),
+        ("an answer written one bit short", types("mbx_edit_sys_ans_t", member("data", width="[62:0]")),
+         "mbx_edit_sys_ans_t.data is written [62:0] for 64 bits"),
         ("a tag narrower than the status register's", types("mbx_amap_sys_ans_t", member("tag", bits=3)),
          "mbx_amap_sys_ans_t has tag of 3 bits where the protocol has tag of 4 bits"),
         ("another window's question", types("mbx_amap_sys_req_t", member("q", width="mbx_ctr_q_t")),

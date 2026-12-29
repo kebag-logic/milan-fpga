@@ -18,8 +18,9 @@ register's bit order. A flag added to the contract needs no change here.
 ``side_types`` adds the types of the mailbox's side of the clock crossing: a
 request and an answer for each window, and the events. Their fields come from
 the contract's windows and from ``EVENTS``. ``_side_forms`` says apart from it
-what those types must be. ``check`` compares the members and their numbers of
-bits before anything is written, ``findings`` the ranges in the written text.
+what those types must be, and ``check`` compares the two before anything is
+written. ``findings`` compares the written text, with the ranges that a
+constant names.
 """
 
 from __future__ import annotations
@@ -221,7 +222,8 @@ def _spelled(member: tuple[str, Shape] | None) -> str:
 
 
 def _check_sides(contract: Contract, events: tuple[EventRow, ...], sides: list[SideType]) -> None:
-    """The types of the mailbox's side have the members, the order and the widths of the window protocol."""
+    """The types of the mailbox's side have the members, the order and the widths of the window protocol, and each
+    range written as a number has the member's bits."""
     want, names = _side_forms(contract, events), [name for name, *_ in sides]
     if names != list(want):
         raise ContractError(f"the types of the mailbox's side are {', '.join(names)}: the protocol has "
@@ -231,6 +233,10 @@ def _check_sides(contract: Contract, events: tuple[EventRow, ...], sides: list[S
         if got != want[name]:
             have, need = next(pair for pair in itertools.zip_longest(got, want[name]) if pair[0] != pair[1])
             raise ContractError(f"{name} has {_spelled(have)} where the protocol has {_spelled(need)}")
+        for m in members:
+            written = re.fullmatch(r"(?:\[(\d+):0\])?", m.width)
+            if written and int(written[1] or 0) + 1 != m.bits:
+                raise ContractError(f"{name}.{m.name} is written {m.width or 'as one bit'} for {m.bits} bits")
 
 
 def _check_joined(member: str, source: tuple[str, ...]) -> None:
