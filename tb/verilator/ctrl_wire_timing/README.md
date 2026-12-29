@@ -342,11 +342,11 @@ The link word was still published at most 179 ms after the one before, inside th
 
 The platform image boots to ready at 27.7 ms at 1x1 and 73.1 ms at 8x8, and publishes the link 3.9 and 6.2 ms later.
 
-At `85033f61d7` the CI step took 876 s on our host, 14.6 min: 62 s to the finished build, then both 1x1 runs at once.
-The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 39 to 106.
-At `26ee40df44`, whose model and stimulus are the same, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
-The 876 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
-`85033f61d7` holds the later dev-soft-core `99d120f8b1`; its unloaded run gives the table's 1x1 log again, byte for byte.
+At `2efeee9bd1` the CI step took 972 s on our host, 16.2 min: 77 s to the finished build, then both 1x1 runs at once. Before the PHY was polled it took 876 s.
+The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 55 to 84.
+At `26ee40df44`, before the poll, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
+The 972 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
+Its unloaded run gives the table's 1x1 log again, byte for byte.
 The four runs of the table took 850 to 1,700 s each, side by side.
 
 ## The local campaign
