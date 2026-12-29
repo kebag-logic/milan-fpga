@@ -1131,7 +1131,7 @@ self-tests against a deliberately-broken fixture).
 
 ## 4b. RTL lint - `scripts/lint_rtl.py` (the ratcheted gate)
 
-Verilator `--lint-only` over **every module in `hdl/`** — 82 elaborations,
+Verilator `--lint-only` over **every module in `hdl/`**, each as its own top,
 ~10 s on a 4-core runner, wired into the `rtl` workflow as a step *before* the
 suite sweep so a lint break is a one-minute verdict rather than an hour's wait.
 
@@ -1140,6 +1140,11 @@ A module whose header gives a parameter no default, such as a block moved out of
 that instantiate it, at their values. `--check` fails unless Verilator's own
 elaborated tree of a swept top holds it, so an instance under a generate branch
 that is off at the parent's defaults does not count.
+
+A module is linted at its default parameters. A branch that is off there needs
+a row in [`lint_placements.py`](../../scripts/lint_placements.py), which lints
+the module once more with the branch on. `milan_datapath` has one, for the
+control protocols in firmware (`CTRL_SPLIT_P=1`), as the AX7101 ships them.
 
 ```sh
 python3 scripts/lint_rtl.py            # sweep + census; lowers the ratchet
