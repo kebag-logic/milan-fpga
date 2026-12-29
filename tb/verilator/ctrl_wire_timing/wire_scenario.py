@@ -55,7 +55,8 @@ A run without load (none) offers none of it.
 
 Script steps (wire_main.cpp):
   link <if> <0|1>                    the interface's link level
-  wait ready | ms <n> | cycles <n> | now <ms> | streams <n> | sent <count> <off>:<byte>...
+  wait ready | ms <n> | cycles <n> | now <ms> | streams <n> | sent <count> <off>:<byte>... |
+       sentby <ms> <count> <off>:<byte>...    as sent, at the latest until NOW_MS reaches <ms>
   frame <if> <tag> <hex>             a frame offered: at the MAC boundary (0), at KL_mbx's (past 0)
   reply <tag> <cycles> <off>:<byte>... <off>=<hex>...
                                      answer each frame sent at the MAC that matches;
@@ -71,6 +72,7 @@ Script steps (wire_main.cpp):
 from __future__ import annotations
 
 import random
+import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -118,6 +120,10 @@ MAAP_OCTETS = 60   # an echo's length: a MAAP frame, padded
 #: The run's tail after its last draw and ANNOUNCE: the longest response bound it grades (AECP's 240 ms, FR_NFR.md
 #: 3.4.1; ACMP's is 200 ms), so every command's answer, or its absence, falls inside the log.
 TAIL_MS = 250
+#: The NOW_MS until which a run waits for the startup ENTITY_AVAILABLE: interface 0's link is up within 100 ms of the
+#: start at both points, the delay is a draw of up to 2,000 ms (Milan v1.2 5.6.3.5.2), and its egress has 200 ms
+#: (FR_NFR.md 3.4.1). The draw's seed is the clock at link up, so any change of the image can make it a late one.
+STARTUP_ADP_BY_MS = 2300
 #: The ANNOUNCEs a run ends after: one for the CI run (its acquisition's three probe intervals and the first
 #: ANNOUNCE's egress), two for a campaign unit (one B.3.4.1 announce interval).
 CI_ANNOUNCES = 1
@@ -290,8 +296,24 @@ def loads_whole(text: str) -> list[str]:
 
 
 def load_faults(text: str, loaded: bool) -> list[str]:
-    """What is wrong with a script's loads: a deadline's that reaches a draw's channel, or one not whole."""
-    return deadline_loads_clear(text) + (loads_whole(text) if loaded else [])
+    """What is wrong with a script: a deadline's load that reaches a draw's channel, a load not whole, or an end that
+    can come before the startup ENTITY_AVAILABLE."""
+    return deadline_loads_clear(text) + (loads_whole(text) if loaded else []) + end_faults(text)
+
+
+#: The lines a script must end with. The frames and the tail are written out here and not taken from script()'s parts,
+#: so other ones there are seen; its numbers are plain decimals, as wire_main.cpp reads them.
+SCRIPT_END = re.compile(r'\nmark draws-end\nwait sent [1-9][0-9]* 12:22 13:f0 14:fe 15:03\n'
+                        r'wait sentby ([1-9][0-9]*) 1 12:22 13:f0 14:fa 15:00\nwait ms 250\nmark end\nend\n\Z')
+
+
+def end_faults(text: str) -> list[str]:
+    """A script whose run can end before the startup ENTITY_AVAILABLE's latest moment, 2,300 ms: other last lines than
+    SCRIPT_END, or a second `end`, since the model stops at the first."""
+    last = SCRIPT_END.search(text)
+    if last and int(last[1]) >= 2300 and [line.split()[:1] for line in text.split('\n')].count(['end']) == 1:
+        return []
+    return ['the run can end before its startup ENTITY_AVAILABLE is due']
 
 
 def deadline_load_channels(text: str) -> dict[str, set[str]]:
@@ -333,9 +355,8 @@ def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
 def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES,
            streams: tuple[int, int] = (1, 1)) -> str:
     """The stimulus for N draws at one point, ending TAIL_MS after its last draw, the `announces`-th ANNOUNCE and the
-    startup's ENTITY_AVAILABLE, whose delay is drawn up to 2 s after the link (Milan v1.2 5.6.3.5.2), at the MAC;
-    `streams` the shape's sources, each given a Listener, and how many of them interface 0 sends, which a loaded run's
-    draws wait for."""
+    startup ENTITY_AVAILABLE at the MAC, or STARTUP_ADP_BY_MS without one; `streams` the shape's sources, each given
+    a Listener, and how many of them interface 0 sends, which a loaded run's draws wait for."""
     lines = [f'# ctrl_wire_timing: ACMP and AECP draws, MAAP and ADP timers (#868); seed {seed}, '
              f'load {"composed" if load else "none"}']
     lines += [f'link {i} 1' for i in range(p.interfaces)]
@@ -356,7 +377,7 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
         lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
     lines += ['mark draws-end', f'wait sent {announces} {announce_match()}',
-              f'wait sent 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
+              f'wait sentby {STARTUP_ADP_BY_MS} 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
     return '\n'.join(lines) + '\n'
 
 

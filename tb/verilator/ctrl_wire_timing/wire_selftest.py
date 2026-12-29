@@ -440,8 +440,15 @@ def emptied(text: str, name: str) -> str:
     return '\n'.join(f'defload {name}' if line.startswith(f'defload {name} ') else line for line in text.splitlines())
 
 
-#: The stimulus's own controls: no deadline load may reach a draw's channel, and each load holds every other channel's
-#: whole burst (wire_scenario.load_faults), which run.py enforces on every script it writes.
+def without_wait(text: str) -> str:
+    """A script whose end does not wait for the startup ENTITY_AVAILABLE."""
+    return '\n'.join(line for line in text.splitlines() if not line.startswith('wait sentby ')) + '\n'
+
+
+ENDS_EARLY = 'the run can end before its startup ENTITY_AVAILABLE is due'
+#: The stimulus's own controls: no deadline load may reach a draw's channel, each load holds every other channel's
+#: whole burst, and a run waits for its startup ENTITY_AVAILABLE (wire_scenario.load_faults), which run.py enforces on
+#: every script it writes.
 SCRIPT_CONTROLS = (
     ('clean-loaded-script', lambda: s.script(POINT, 2, 3, True), ''),
     ('deadline-load-on-a-draw-channel', lambda: planted_deadline_load(s.script(POINT, 2, 3, True)),
@@ -449,6 +456,17 @@ SCRIPT_CONTROLS = (
     ('load-defined-empty', lambda: emptied(s.script(POINT, 2, 3, True), 'maap'),
      "the load maap holds the records {}, the composed load {'adp': 8, 'srp': 32}"),
     ('loaded-script-without-its-loads', lambda: s.script(POINT, 2, 3), 'the load acmp holds the records {}'),
+    ('run-that-ends-before-the-advertisement', lambda: without_wait(s.script(POINT, 2, 3, True)), ENDS_EARLY),
+    ('run-that-gives-the-advertisement-too-little', lambda: s.script(POINT, 2, 3, True).replace(
+        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2299 '), ENDS_EARLY),
+    ('run-that-ends-before-its-wait', lambda: s.script(POINT, 2, 3, True).replace(
+        'wait sentby ', 'wait ms 250\nmark end\nend\nwait sentby '), ENDS_EARLY),
+    ('run-that-ends-in-its-draws', lambda: s.script(POINT, 2, 3, True).replace('mark draws\n', 'mark draws\nend\n'),
+     ENDS_EARLY),
+    ('wait-that-the-model-reads-as-2-ms', lambda: s.script(POINT, 2, 3, True).replace(
+        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2_300 '), ENDS_EARLY),
+    ('run-that-waits-for-another-frame', lambda: s.script(POINT, 2, 3, True).replace(' 14:fa 15:00', ' 14:fa 15:01'),
+     ENDS_EARLY),
 )
 
 

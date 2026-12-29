@@ -34,6 +34,8 @@ The campaign has not been run at 8x8, so no bound rests on a figure of that shap
 ## Run
 
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
+Build with CI's own SDK when a local run is to say something about the CI job: install it with `python3 scripts/ci_rv32_sdk.py --destination <new directory>` and name its `bin/riscv32-linux-gcc` in `MILAN_RV32_CC`.
+Another SDK with the same GCC, but other binutils, linked one instruction more into the startup code, so the boot and every timer drawn from its clock were others (#1324); with CI's the image is CI's byte for byte.
 The tsn-c-stack and lwSRP submodules must be initialised.
 Keep build and output directories outside the checkout.
 The grader's self-test builds nothing, but it asks `make` and git for the build's source list, so it needs the same submodules as a build: those the CI job checks out.
@@ -122,7 +124,9 @@ Each draw takes 100 ms, up to 1 ms more for its phase, and nominally up to 125 m
   GET_AVB_INFO's command is IEEE 1722.1-2021 7.4.40.1's: a descriptor_type, AVB_INTERFACE, and a descriptor_index, 0.
 
 For seed 0 the k-th draw waits k x 7,919 bus cycles more before its bind, modulo one millisecond, on top of all the waits before it, and its talker takes k x 6,007 cycles to answer, modulo the same; another seed draws both from its own generator.
-A run ends 250 ms after both its last draw and its last required ANNOUNCE, the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
+A run ends 250 ms after its last draw, its last required ANNOUNCE and its startup ENTITY_AVAILABLE: the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
+The startup ENTITY_AVAILABLE is due up to 2,000 ms after the link is up, a draw whose seed is the clock at that moment (Milan v1.2 5.6.3.5.2), so any change of the image can make it a late one.
+A run waits for it until 2,300 ms at most, past its latest moment and its egress bound; an entity that does not advertise by then has no sample, which is a finding.
 
 **The load** (the ruling on the points and load, its item 3) is the CPU budget harness's composed load (`scenario.composed_load`): every receive channel's admitted burst at once, but the measured path's own, alternating the interfaces as that harness does.
 It is offered right before each bind (ACMP's path) and each AEM command (AECP's); an unbind has no burst of its own.
@@ -440,6 +444,8 @@ Every unit passes with no finding, and both plants are caught on each log:
 
 `--self-test` first checks the stimulus: a loaded script's deadline loads reach no draw's channel (`clean-loaded-script`), and one planted with a GET_RX_STATE in ADP's deadline load is refused (`deadline-load-on-a-draw-channel`, words `the deadline load adp reaches the acmp channel`).
 A loaded script must also define each load whole: one whose MAAP load is empty (`load-defined-empty`) and one with no load at all (`loaded-script-without-its-loads`) are refused, words `holds the records {}`.
+A script whose run can end before the startup ENTITY_AVAILABLE is refused too, words `the run can end before its startup ENTITY_AVAILABLE is due`: its last lines must be exactly the two waits, the 250 ms and the script's only `end`.
+The controls: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 2,300 (`run-that-gives-the-advertisement-too-little`), one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`), one with an `end` before the wait (`run-that-ends-before-its-wait`) or among its draws (`run-that-ends-in-its-draws`), and one that states 2,300 as `2_300`, which the model reads as 2 (`wait-that-the-model-reads-as-2-ms`).
 
 More is refused before any log is graded:
 
