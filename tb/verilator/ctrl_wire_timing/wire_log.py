@@ -151,13 +151,14 @@ class Offer:
 @dataclass(frozen=True)
 class Plan:
     """What a run was asked for, read from its stimulus (plan_of): each step load's bursts, each trigger's slot, lead
-    and load, for a loaded run the streams it must carry (wire_build.expected_streams), each load's records, and the
-    draws' frames in order, by tag."""
+    and load, for a loaded run the streams it must carry (wire_build.expected_streams), each load's records, the
+    draws' frames in order, by tag, and those that waited for a PHY poll, with the cycles waited after its start."""
     steps: dict[str, int] = field(default_factory=dict)
     triggers: tuple[tuple[int, int, str], ...] = ()
     streams: dict[str, int] | None = None
     records: dict[str, tuple[Record, ...]] = field(default_factory=dict)
     commands: tuple[tuple[str, bytes], ...] = ()
+    waits: tuple[tuple[str, int], ...] = ()
 
 
 #: The one frame an echo answers, as wire_scenario writes its selector: an ANNOUNCE (IEEE 1722-2016 Table B.4).
@@ -177,9 +178,9 @@ def record_of(item: str) -> Record:
 
 def plan_of(script: str, streams: dict[str, int]) -> Plan:
     """The plan of a stimulus (wire_scenario.script): its load steps by name, its onarm triggers, each load's
-    records and the draws' frames; refused when a load it offers holds no record."""
+    records, the draws' frames and their waits for a poll; refused when a load it offers holds no record."""
     steps: dict[str, int] = {}
-    triggers, records, commands = [], {}, []
+    triggers, records, commands, waits, place = [], {}, [], [], None
     for w in map(str.split, script.splitlines()):
         if w and w[0] == 'load':
             steps[w[1]] = steps.get(w[1], 0) + 1
@@ -189,10 +190,16 @@ def plan_of(script: str, streams: dict[str, int]) -> Plan:
             records[w[1]] = tuple(map(record_of, w[2:]))
         elif w and w[0] == 'frame':
             commands.append((w[2], bytes.fromhex(w[3])))
+            waits += [] if place is None else [(w[2], place)]
+            place = None
+        elif w and w[:2] == ['wait', 'poll']:
+            place = 0
+        elif w and w[:2] == ['wait', 'cycles'] and place is not None:
+            place += int(w[2])
     for name in (*steps, *(name for _, _, name in triggers)):
         if not records.get(name):
             raise Refused(f'the stimulus offers load {name}, whose definition holds no record')
-    return Plan(steps, tuple(triggers), streams if steps or triggers else None, records, tuple(commands))
+    return Plan(steps, tuple(triggers), streams if steps or triggers else None, records, tuple(commands), tuple(waits))
 
 
 @dataclass
@@ -288,9 +295,10 @@ class Log:
     offers: list[Offer] = field(default_factory=list)
     #: Each tag's frames received whole, at the MAC (RXW) or at the bench's KL_mbx boundary (RXB).
     received: dict[str, list[Wire]] = field(default_factory=dict)
-    #: The PHY's side (split_phy.hpp): each MDIO frame's first and last cycle, address and register, and each word the
-    #: firmware published to milan_mac_link_status.
+    #: The PHY's side (split_phy.hpp): each MDIO frame's first and last cycle, address and register, the last cycles of
+    #: those that write, and each word the firmware published to milan_mac_link_status.
     mdio: list[tuple[int, int, int, int]] = field(default_factory=list)
+    mdio_writes: set[int] = field(default_factory=set)
     published: list[tuple[int, int]] = field(default_factory=list)
     ready: int | None = None
     summary: str = ''
@@ -305,7 +313,7 @@ def whole(octets: str, data: str) -> bytes:
 
 
 def parse(text: str, sys_hz: int) -> Log:
-    """Every line the grade reads; others (UART, CSRW, CSRR, MARK, PHYW, PHYT) are kept out."""
+    """Every line the grade reads; others (UART, CSRW, CSRR, MARK) are kept out."""
     log = Log()
     announced: dict[int, bytes] = {}
     for line in log.lines:
@@ -359,6 +367,8 @@ def parse(text: str, sys_hz: int) -> Log:
                                     dict(announced)))
         elif w[0] == 'PHYF':
             log.mdio.append((int(w[1]), int(w[2]), int(w[3]), int(w[4])))
+        elif w[0] == 'PHYW':
+            log.mdio_writes.add(int(w[1]))
         elif w[0] == 'PHYP':
             log.published.append((int(w[1]), int(w[2])))
         elif w[0] == 'READY' and log.ready is None:

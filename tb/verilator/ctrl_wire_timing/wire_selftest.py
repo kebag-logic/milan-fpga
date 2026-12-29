@@ -26,6 +26,7 @@ import json
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from unittest import mock
@@ -34,14 +35,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import wire_grade as g  # noqa: E402
 import wire_log as logged  # noqa: E402
+import wire_phy  # noqa: E402
 import wire_scenario as s  # noqa: E402
 import wire_synth as y  # noqa: E402
 from wire_synth import (  # noqa: E402  the synthetic logs and their edits
-    ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MDIO_CYCLES, MS, PLAN, POINT, STREAMS,
+    ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MDIO_STEP, MS, PLAN, POINT, STREAMS,
     STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench, begun,
     bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response,
-    late_command, late_commit, loaded, moved, nth_maap, of_poll, paced, patched, received, sent_again, shorted,
-    slot_arm, slowed, stamp, stream_lines, streaming, tagged, two_interfaces, unsent, without, worded)
+    late_command, late_commit, loaded, moved, nth_maap, of_poll, one_poll, paced, patched, polled_as, published,
+    received, repolled, sent_again, shorted, slot_arm, slowed, stamp, steady, stream_lines, streaming, tagged,
+    two_interfaces, unsent, without, worded)
 
 #: Each control: its name, the log, the clock, the interfaces and ANNOUNCEs it is graded at, and the words its
 #: refusal or finding must carry.
@@ -105,24 +108,6 @@ CONTROLS = (
     # MAAP (#868 items 2 and 4)
     ('egress-past-reserve', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 11 * MS + 1), SYS_HZ, 1, 1,
      'maap.egress: 11.'),
-    # the PHY's poll (#1268): an image without it, as the bench had, and one that polls and publishes nothing; a frame
-    # over its stated time; a poll left out, one too soon, polls that stop; and a link not up, or that falls
-    ('image-without-the-phy-poll', lambda: without(clean().text(), lambda ln: ln.startswith('PHY')), SYS_HZ, 1, 1,
-     'REFUSED: 0 MDIO frames and 0 publications of the link: the image does not poll its PHY'),
-    ('poll-that-publishes-nothing', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP')), SYS_HZ, 1, 1,
-     'and 0 publications of the link: the image does not poll its PHY'),
-    ('mdio-frame-over-its-time', lambda: inserted(clean().text(), f'PHYF {36 * MS} {36 * MS + 15_501} 1 1'), SYS_HZ, 1,
-     1, 'PHY: an MDIO frame of 155.01 us, its stated cost is 155 us'),
-    ('poll-left-out', lambda: without(clean().text(), lambda ln: of_poll(ln, 280, 290)), SYS_HZ, 1, 1,
-     'PHY: 1 polls off their period, the first 250.000 ms after the one before it'),
-    ('poll-too-soon', lambda: inserted(clean().text(), f'PHYF {350 * MS} {350 * MS + MDIO_CYCLES} 1 1'), SYS_HZ, 1, 1,
-     'polls off their period, the first 65.000 ms'),
-    ('polls-that-stop', lambda: without(clean().text(), lambda ln: of_poll(ln, 1500, 1800)), SYS_HZ, 1, 1,
-     "PHY: no poll started in the log's last"),
-    ('link-not-up-before-the-draws', lambda: without(clean().text(), lambda ln: of_poll(ln, 30, 100, 'PHYP')), SYS_HZ,
-     1, 1, 'PHY: the link word before the first draw is [0], not 13'),
-    ('link-that-falls', lambda: inserted(clean().text(), f'PHYP {1700 * MS} 0'), SYS_HZ, 1, 1,
-     f'PHY: the link word 0 published at cycle {1700 * MS}, on a link that never fell'),
     # the next deadline armed 11 ms after its PROBE left: every frame's egress and every draw in range, the
     # interval at the wire 11 ms past its draw
     ('interval-error-past-reserve', lambda: clean(late_arm_ms=11).text(), SYS_HZ, 1, 1, 'maap.interval_error: 11.'),
@@ -272,6 +257,68 @@ FALSE_LOGS = (
     # a loaded run's log graded as one without load; LOADED_LOGS has the reverse
     ('load-never-asked-for', lambda: loaded().text(), "is not in the run's stimulus"),
 )
+#: The PHY's poll (#1268), its start-up at 35 ms and a poll every 125 ms from 160 ms on: each log, its waits, and the
+#: words it must be graded by ('': it must pass).
+STEADY, POLL = wire_phy.STEADY, 160 * MS + 20
+UNBIND = 'acmp-unbind-0'
+PHY_LOGS = (
+    ('image-without-the-phy-poll', lambda: without(clean().text(), lambda ln: ln.startswith('PHY')), (),
+     'REFUSED: 0 MDIO frames and 0 publications of the link: the image does not poll its PHY'),
+    ('poll-that-publishes-nothing', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP')), (),
+     'and 0 publications of the link: the image does not poll its PHY'),
+    ('mdio-frame-over-its-time', lambda: worded(clean().text(), lambda ln: ln.startswith(f'PHYF {POLL} '), 2,
+                                                str(POLL + 15_501)), (),
+     'PHY: an MDIO frame of 155.01 us, its stated cost is 155 us'),
+    ('publication-inside-a-frame', lambda: worded(clean().text(), lambda ln: ln.startswith(f'PHYP {POLL + 60_000} '), 1,
+                                                  str(POLL + 50_000)), (),
+     'PHY: 1 MDIO frames begin before the frame or the publication before them ends, the first at cycle '
+     f'{POLL + 45_000}'),
+    # the polls' times: one left out, one too many, polls that stop, one that never ends
+    ('poll-left-out', lambda: repolled(clean().text(), 285), (),
+     'PHY: 1 polls off their period, the first 250.000 ms after the one before it'),
+    ('poll-too-soon', lambda: inserted(clean().text(), *one_poll(POLL + 65 * MS, STEADY)), (),
+     'polls off their period, the first 65.000 ms'),
+    ('second-poll-40-ms-later', lambda: inserted(clean().text(), *one_poll(POLL + 40 * MS, STEADY)), (),
+     'polls off their period, the first 40.000 ms'),
+    ('polls-that-stop', lambda: without(clean().text(), lambda ln: of_poll(ln, 1500, 1800, 'PHY')), (),
+     "PHY: no poll started in the log's last"),
+    ('poll-that-never-ends', lambda: without(clean().text(), lambda ln: of_poll(ln, 1661, 1800, 'PHY') or of_poll(
+        ln, 1660, 1662, 'PHYP')), (), 'PHY: 1 polls not published a period after their start'),
+    # what they read: each cut to its first frame, another address, a write, and no publication after the start-up's
+    ('polls-of-one-frame', lambda: polled_as((STEADY[0][:1], STEADY[1])), (),
+     f'PHY: 14 polls hold other frames than the firmware sends, the first, at cycle {POLL}: 1.1, not 1.1 1.17 1.0 '
+     '1.15'),
+    ('polls-of-another-address', lambda: polled_as((wire_phy.reads(1, 17, 0, 15, address=2), STEADY[1])), (),
+     'not 1.1 1.17 1.0 1.15'),
+    ('poll-that-writes', lambda: repolled(clean().text(), 285, one_poll(POLL + 125 * MS, (
+        (*STEADY[0][:3], (1, 15, True)), STEADY[1]))), (), 'PHY: 1 polls hold other frames than the firmware sends'),
+    ('no-publication-after-the-start-up', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP') and steady(
+        ln)), (), 'PHY: 1 polls hold other frames than the firmware sends'),
+    # the word, from boot on: up at the arm, up where no PHY answered, and down and 100 Mb/s between two of the link's
+    ('link-up-at-the-arm', lambda: published(MS, 13), (),
+     f'PHY: 1 publications of another link than the PHY has, the first at cycle {MS}: the word 13, not 0'),
+    ('link-up-with-no-phy-found', lambda: published(34 * MS + MDIO_STEP, 13), (), 'the word 13, not 0'),
+    ('link-down-between-two-polls-up', lambda: published(POLL + 4 * MDIO_STEP, 0), (),
+     f'PHY: 1 publications of another link than the PHY has, the first at cycle {POLL + 4 * MDIO_STEP}: the word 0, '
+     'not 13'),
+    ('link-at-100-mbps-between-two-polls', lambda: published(POLL + 4 * MDIO_STEP, 11), (), 'the word 11, not 13'),
+    ('link-that-falls', lambda: inserted(clean().text(), f'PHYP {1700 * MS} 0'), (),
+     f'the first at cycle {1700 * MS}: the word 0, not 13'),
+    ('link-not-up-before-the-draws', lambda: without(clean().text(), lambda ln: of_poll(ln, 30, 100, 'PHY')), (),
+     'PHY: the link was not published up, at 1000 Mb/s full duplex, before the first draw'),
+    # valid polls: one whose frames a burst drew 50 ms apart, and one the log ends inside
+    ('stretched-poll', lambda: repolled(clean().text(), 410, one_poll(POLL + 250 * MS, STEADY, 50 * MS)), (), ''),
+    ('log-that-ends-inside-a-poll', lambda: without(clean().text(), lambda ln: of_poll(
+        ln, 1785, 1800, 'PHY') and int(ln.split()[1]) > POLL + 1625 * MS + 2 * MDIO_STEP), (), ''),
+    # a command that waited for a poll: at its place after the start; one off it, before every poll, and in a poll's
+    # second half, where a wait ended by a silence puts it
+    ('command-at-its-place-in-the-poll', lambda: clean().text(), (('acmp-bind-1', 40 * MS - 1000),), ''),
+    ('command-off-its-poll', lambda: clean().text(), (('acmp-bind-1', 39 * MS),),
+     f'PHY: acmp-bind-1 waited for a poll and {39 * MS} cycles more, and was received {40 * MS - 20} cycles after'),
+    ('command-before-any-poll', lambda: clean().text(), (('acmp-bind-0', 66 * MS),), 'was received before any poll'),
+    ('command-inside-a-stretched-poll', lambda: repolled(clean().text(), 160, one_poll(POLL, STEADY, 39 * MS)),
+     (('acmp-bind-1', 0),), 'PHY: acmp-bind-1 waited for a poll and 0 cycles more'),
+)
 #: The same on the loaded run, graded against its plan.
 LOADED_LOGS = (
     ('load-asked-for-and-absent', lambda: clean().text(), 'LOAD: 0 offers of load acmp, its stimulus has 2'),
@@ -417,7 +464,7 @@ def refusal(step: Callable[[], object]) -> list[str]:
 def without_poll_time() -> object:
     """The poll's time read from a header that states none."""
     with mock.patch.object(Path, 'read_text', lambda _: '#define CTRL_PLAT_PHY_OTHER 1u\n'):
-        return g.phy_constants()
+        return wire_phy.phy_constants()
 
 
 def unknown_step() -> object:
@@ -441,6 +488,21 @@ def another_point() -> object:
         return runner().built(HERE, '8x8', True)
 
 
+def waits_missed(load: bool) -> list[str]:
+    """Which AEM commands no draw of the first twelve sends behind a wait for a poll, and any whose two waits of 24
+    draws fall at one place in it."""
+    waits = [w for w in g.plan_of(s.script(POINT, 24, 1, load), STREAMS).waits if w[0].startswith(logged.AECP_TAG)]
+    places: dict[str, set[int]] = {}
+    for tag, place in waits:
+        places.setdefault(tag.split('-')[1], set()).add(place)
+    first = {tag.split('-')[1] for tag, _ in waits if int(tag.split('-')[2]) < 12}
+    return [f'{name}: behind a wait in the first 12 draws {name in first}, places {places.get(name)}'
+            for name, *_ in s.AECP_COMMANDS if name not in first or len(places[name]) < 2]
+
+
+#: The stimulus's waits for a poll, without and with the load.
+WAITS = (('waits-meet-every-command', lambda: waits_missed(False)),
+         ('waits-meet-every-command-under-load', lambda: waits_missed(True)))
 #: What is refused before any log is graded: each step, and the words of its refusal.
 REFUSALS = (
     ('plan-of-an-empty-load', lambda: g.plan_of(emptied(y.LOADED_SCRIPT, 'maap'), STREAMS),
@@ -587,9 +649,10 @@ def record_words(edit: Callable[[dict, Path], object]) -> list[str]:
 def regrade_words(rom: str | None, rebuilt: bool) -> list[str]:
     """What run.py --regrade says of a run it made and graded itself on a stand-in build, once the build's ROM file is
     `rom` (None: untouched) and the build's record made again (`rebuilt`) or left: its refusal, or its exit when not
-    0; and only that an older table is left, when the refusal leaves one."""
+    0; and only that an older table is left, when the refusal leaves one. The stand-in's log is the clean one, whose
+    commands wait for no poll, so its script asks for none."""
     run = runner()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(s, 'POLL_AECP', ()):
         build, out = Path(tmp) / 'build', Path(tmp) / 'run'
         spec = recorded_build(build)
         said = io.StringIO()
@@ -647,7 +710,10 @@ def main() -> int:
     results += [shown(name, outcome(log(), sys_hz, interfaces, announces), wanted)
                 for name, log, sys_hz, interfaces, announces, wanted in CONTROLS]
     results += [shown(name, outcome(log(), SYS_HZ, 1, 1), wanted) for name, log, wanted in FALSE_LOGS]
+    results += [shown(name, outcome(log(), SYS_HZ, 1, 1, replace(UNLOADED, waits=waits)), wanted)
+                for name, log, waits, wanted in PHY_LOGS]
     results += [shown(name, outcome(log(), SYS_HZ, 1, 1, PLAN), wanted) for name, log, wanted in LOADED_LOGS]
+    results += [shown(name, words(), '') for name, words in WAITS]
     results += [shown('fractional-millisecond', outcome(clean().text(), SYS_HZ + 1, 1, 1),
                       'has no whole number of cycles'),
                 shown('run-of-no-draw', outcome(clean().text(), SYS_HZ, 1, 1, draws=0), 'a run of 0 draws')]

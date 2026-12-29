@@ -80,7 +80,7 @@
 //                                          interface (comma-separated)
 //   CSRW|CSRR <cycle> <offset> <value> <cycles>  a CSR window access
 //   RXSTALL <cycle>                        a received beat the datapath refused
-//   PHYF, PHYW, PHYP and PHYT              split_phy.hpp's
+//   PHYF, PHYW and PHYP                    split_phy.hpp's
 //   UART <cycle> <hex byte>; READY <cycle>; MARK <cycle> <label>
 //   SUMMARY sys=<cycles> ...
 // and, for diagnosis only, with WIRE_HOST_LOG=<from>:<to> bus cycles set:
@@ -219,10 +219,6 @@ bool is_stream(const std::vector<std::uint8_t>& f) {
     return f.size() >= stream_header && f[12] == 0x81 && f[13] == 0x00 && f[16] == 0x22 && f[17] == 0xF0 && f[18] == 0x02;
 }
 
-//! A poll's first MDIO frame: one with none in the 20 ms before it (its own frames follow within milliseconds, the
-//! next poll's after 125 ms, ctrl_plat_phy.h THE PACE).
-constexpr std::uint64_t poll_gap = sys_hz / 50u;
-
 class Bench {
 public:
     Bench(const char* script, const char* transcript) : flash_(0, 0), out_(transcript) {
@@ -260,9 +256,10 @@ public:
         csr_sample(cpu);
         uart_sample(cpu);
         phy_.sample(cpu, sys_);
-        if (phy_.busy()) {
-            if (sys_ > mdio_last_ + poll_gap) ++polls_;
-            mdio_last_ = sys_;
+        // a poll starts with the first MDIO frame after a publication, as the grader reads it (wire_phy.py, ONE POLL)
+        if (phy_.busy() && published_ != phy_.publications()) {
+            published_ = phy_.publications();
+            ++polls_;
         }
         if (fired_) {
             rx_fired();
@@ -754,8 +751,7 @@ private:
     unsigned b_tx_frames_ = 0;
     unsigned loads_ = 0;
     milan::tb::Phy phy_;
-    std::uint64_t mdio_last_ = 0;
-    unsigned polls_ = 0, polls_seen_ = 0;
+    unsigned published_ = 0, polls_ = 0, polls_seen_ = 0;
     unsigned link_ = 0;
     bool sent_wait_ = false;
     bool b_rx_offered_ = false;

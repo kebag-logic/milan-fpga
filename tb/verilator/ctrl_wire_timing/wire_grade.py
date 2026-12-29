@@ -137,17 +137,9 @@ a second ANNOUNCE must sample a period, and a log that runs on past the
 widened bound after its last AVAILABLE has stopped advertising: both
 findings.
 
-THE PHY POLL (#919, #1268). The image polls the PHY over MDIO as the product's
-does, and the datapath takes its link from the word the firmware publishes, so
-every figure holds what the poll's frames take from the loop. Graded: an image
-with no MDIO frame or no publication is refused; each frame from its pins
-leaving 0 to their release inside the firmware's stated CTRL_PLAT_PHY_STEP_US;
-each poll's first frame CTRL_PLAT_PHY_POLL_US after the last poll's, never
-sooner and less than half a period later, to the end of the log (the half is
-this grade's: a poll left out is past it); and the link
-published up, 1000BASE-T full duplex, before the first draw and at every
-publication after it. A graded path's "in a poll" counts the samples during
-which an MDIO frame ran.
+THE PHY POLL (#919, #1268). wire_phy.py's, whose docstring explains it: what
+each poll reads and publishes from boot on, and when. A graded path's "in a
+poll" counts the samples during which an MDIO frame ran.
 
 EGRESS. Each sent frame's mailbox commit to its first and last beat out, per
 protocol.
@@ -161,7 +153,6 @@ from __future__ import annotations
 
 import bisect
 import json
-import re
 import statistics
 import sys
 from collections import Counter
@@ -176,6 +167,7 @@ from wire_log import (  # noqa: E402  the log, read
     ADP_AVAILABLE, AECP_TAG, BIND_RX, BIND_TAG, DRAIN_MS, LEAST_OCTETS, MAAP_ANNOUNCE, MAAP_PROBE, PROBE_TX,
     PROBE_TX_RESPONSE, UNBIND_RX, UNBIND_TAG, Clock, Log, Plan, Refused, Wire, advertised, arms, clock, expiries, parse,
     plan_of, summary_count)
+from wire_phy import phy_poll  # noqa: E402  the PHY's poll, graded
 
 #: Milan v1.2 Table 5.26: every ACMP command transaction's timeout, in ms.
 ACMP_TIMEOUT_MS = 200.0
@@ -206,9 +198,6 @@ ACMP_NO_TK_MS = 10_000
 MAAP_PROBE_RETRANSMITS = 3
 #: How far a stream's mean interval may be from its class A interval: the media clock's trim, in parts per million.
 STREAM_PPM = 200
-#: The word the poll publishes for the bench's PHY (ctrl_plat_phy.h): link up, 1000 Mb/s (2 at bits 2:1), full duplex.
-LINK_1000_FULL = 1 | 2 << 1 | 1 << 3
-PHY_HEADER = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/plat/ctrl_plat_phy.h'
 #: ACMP and AECP status SUCCESS (IEEE 1722.1-2021 Table 8-3, Table 7-170).
 SUCCESS = 0
 #: The mailbox channels (sw/mailbox/mailbox.yaml), by index, and the protocol each one carries at the wire.
@@ -294,54 +283,6 @@ def carried(log: Log, findings: list[str], plan: Plan, us: float) -> list[dict]:
         if (log.ms[-1][0] - s.starts[-1]) * us >= 2 * interval:
             findings.append(f'{name}: it stopped at cycle {s.starts[-1]}, before the log ends')
     return out
-
-
-def phy_constants() -> tuple[float, float]:
-    """CTRL_PLAT_PHY_POLL_US, by its derivation from the writer's heartbeat, and CTRL_PLAT_PHY_STEP_US, both in ms."""
-    sys.path.insert(0, str(PHY_HEADER.parents[4] / 'scripts'))
-    from nvm_shape import WRITER_TIMING_MS
-    header = PHY_HEADER.read_text()
-    step = re.search(r'^#define CTRL_PLAT_PHY_STEP_US (\d+)u$', header, re.M)
-    if not step or '#define CTRL_PLAT_PHY_POLL_US (MILAN_NVM_HEARTBEAT_MS * 1000u / 2u)' not in header:
-        raise Refused(f"{PHY_HEADER.name} states its poll's period or its frame's time otherwise than this grade reads "
-                      'them')
-    return WRITER_TIMING_MS['MILAN_NVM_HEARTBEAT_MS'] / 2, int(step[1]) / 1000
-
-
-def phy_poll(log: Log, findings: list[str], per_ms: int) -> dict:
-    """The poll's figures and the checks on it (THE PHY POLL, in the module's docstring)."""
-    if not log.mdio or not log.published:
-        raise Refused(f'{len(log.mdio)} MDIO frames and {len(log.published)} publications of the link: the image does '
-                      'not poll its PHY, so its loop is not the product\'s')
-    period, step = phy_constants()
-    longest = max(last - first for first, last, _, _ in log.mdio) / per_ms
-    if longest > step:
-        findings.append(f'PHY: an MDIO frame of {longest * 1000:.2f} us, its stated cost is {step * 1000:.0f} us')
-    # a poll starts with the frame that follows the one before it by more than half a period
-    lasts = [float('-inf'), *(frame[1] for frame in log.mdio)]
-    starts = [frame[0] for last, frame in zip(lasts, log.mdio)
-              if frame[0] - last > period * per_ms / 2]
-    apart = [(b - a) / per_ms for a, b in zip(starts, starts[1:])]
-    # the firmware reads the clock it is paced on, in whole microseconds, before the frame's first pin
-    wrong = [gap for gap in apart if not period - 0.001 <= gap < 1.5 * period]
-    if wrong:
-        findings.append(f'PHY: {len(wrong)} polls off their period, the first {wrong[0]:.3f} ms after the one before '
-                        f'it: the firmware starts one every {period:.0f} ms')
-    quiet = (log.ms[-1][0] - starts[-1]) / per_ms
-    if quiet >= 1.5 * period:
-        findings.append(f'PHY: no poll started in the log\'s last {quiet:.3f} ms')
-    begin = next((w.first for w in log.rx if w.tag.startswith(BIND_TAG)), log.ms[-1][0])
-    before = [word for at, word in log.published if at < begin]
-    if before[-1:] != [LINK_1000_FULL]:
-        findings.append(f'PHY: the link word before the first draw is {before[-1:] or "never published"}, not '
-                        f'{LINK_1000_FULL}, up at 1000 Mb/s full duplex')
-    lost = [(at, word) for at, word in log.published if at >= begin and word != LINK_1000_FULL]
-    if lost:
-        findings.append(f'PHY: the link word {lost[0][1]} published at cycle {lost[0][0]}, on a link that never fell')
-    up = next((at for at, word in log.published if word == LINK_1000_FULL), None)
-    return dict(polls=len(starts), frames=len(log.mdio), longest_frame_us=round(longest * 1000, 3),
-                period_ms=[round(min(apart), 3), round(max(apart), 3)] if apart else [],
-                link_up_ms=None if up is None else round(up / per_ms, 3))
 
 
 @dataclass
@@ -788,7 +729,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     us = clock(log, sys_hz)
     per_ms = sys_hz // 1000
     findings: list[str] = []
-    phy = phy_poll(log, findings, per_ms)
+    phy = phy_poll(log, findings, per_ms, plan)
     streamed = refuse_unadvertised(log)
     asked(log, findings, plan)
     cut_frames(log, findings)

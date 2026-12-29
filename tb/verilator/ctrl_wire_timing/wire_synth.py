@@ -21,13 +21,14 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import wire_grade as g  # noqa: E402
 import wire_log as logged  # noqa: E402
+import wire_phy  # noqa: E402
 import wire_scenario as s  # noqa: E402
 
 f = s.f
@@ -66,19 +67,39 @@ def answered(command: bytes, octets: int, status: int = 0) -> str:
     return bytes(frame).hex()
 
 
-#: The synthetic PHY: the first poll's millisecond, so that the first draw's unbind (160 ms) meets the second; a poll's
-#: registers (BMSR, PHYSR, BMCR, the extended status), its frames 146 us each and 150 us apart (#919).
-FIRST_POLL_MS, POLL_MS, POLL_FRAMES, MDIO_CYCLES, MDIO_STEP = 35, 125, (1, 17, 0, 15), 14_600, 15_000
+#: The synthetic PHY: the start-up's millisecond, so that the first draw's unbind (160 ms) meets the poll after it; its
+#: frames 146 us each and 150 us apart (#919).
+FIRST_POLL_MS, POLL_MS, MDIO_CYCLES, MDIO_STEP = 35, 125, 14_600, 15_000
 
 
 def polled(ms_count: int) -> list[str]:
-    """The PHY's lines: link down as the poll arms, then each poll's frames and the link it publishes, up."""
-    out = [f'PHYP {MS} 0']
-    for begin in range(FIRST_POLL_MS * MS + 20, (ms_count - 1) * MS, POLL_MS * MS):
-        out += [f'PHYF {begin + n * MDIO_STEP} {begin + n * MDIO_STEP + MDIO_CYCLES} 1 {register}'
-                for n, register in enumerate(POLL_FRAMES)]
-        out.append(f'PHYP {begin + len(POLL_FRAMES) * MDIO_STEP} {g.LINK_1000_FULL}')
+    """The PHY's lines: link down as the poll arms and as the probe of address 0 misses, then the start-up and each
+    poll after it, every one's frames and the word it publishes (wire_phy.ORDER and STEADY)."""
+    out = [f'PHYP {MS} 0', *one_poll((FIRST_POLL_MS - 1) * MS, wire_phy.ORDER[1])]
+    for n, begin in enumerate(range(FIRST_POLL_MS * MS + 20, (ms_count - 1) * MS, POLL_MS * MS)):
+        out += one_poll(begin, wire_phy.STEADY if n else wire_phy.ORDER[2])
     return out
+
+
+def one_poll(begin: int, content: tuple, gap: int = 0) -> list[str]:
+    """One poll's lines from its first frame on: its frames, the later ones `gap` cycles on, and its word."""
+    out, (frames, word) = [], content
+    for n, (address, register, written) in enumerate(frames):
+        at = begin + n * MDIO_STEP + (gap if n else 0)
+        out += [f'PHYF {at} {at + MDIO_CYCLES} {address} {register}']
+        out += [f'PHYW {at + MDIO_CYCLES} {address} {register} 0'] if written else []
+    return [*out, f'PHYP {begin + len(frames) * MDIO_STEP + gap} {word}']
+
+
+def steady(line: str) -> bool:
+    """One of the PHY's lines after its start-up."""
+    return line.startswith('PHY') and int(line.split()[1]) >= (FIRST_POLL_MS + POLL_MS) * MS
+
+
+def repolled(text: list[str], begin_ms: int, *polls: list[str]) -> list[str]:
+    """The log with other lines (one_poll) in place of the poll that starts in that millisecond."""
+    kept = without(text, lambda ln: of_poll(ln, begin_ms, begin_ms + 60, 'PHY'))
+    return inserted(kept, *(line for poll in polls for line in poll))
 
 
 def of_poll(line: str, begin_ms: int, end_ms: int, kind: str = 'PHYF') -> bool:
@@ -317,7 +338,8 @@ ITEMS = {name: f'0/{LOAD_FRAME} 1/{SRP_FRAME} {ECHO}' + (f' 0/{SRP_FRAME}' if na
          for name in ('acmp', 'aecp', 'maap', 'adp')}
 LOADED_SCRIPT = '\n'.join(f'defload {w[1]} {ITEMS[w[1]]}' if (w := line.split(None, 2))[0] == 'defload' else line
                           for line in s.script(POINT, 2, load=True).splitlines())
-UNLOADED, PLAN = g.plan_of(CLEAN_SCRIPT, STREAMS), g.plan_of(LOADED_SCRIPT, STREAMS)
+#: Without their waits for a poll: these logs' commands keep times of their own; the self-test gives a plan its waits.
+UNLOADED, PLAN = (replace(g.plan_of(script, STREAMS), waits=()) for script in (CLEAN_SCRIPT, LOADED_SCRIPT))
 ANNOUNCE = bytes.fromhex(maap_frame(g.MAAP_ANNOUNCE))
 
 
@@ -558,9 +580,21 @@ def late_command(lines: list[str], at_ms: int) -> list[str]:
     return summed(sorted(out[:-2], key=stamp))
 
 
-def inserted(lines: list[str], line: str) -> list[str]:
-    """The log with one more line, in cycle order."""
-    return sorted(lines[:-2] + [line], key=stamp) + lines[-2:]
+def inserted(lines: list[str], *more: str) -> list[str]:
+    """The log with more lines, in cycle order."""
+    return sorted([*lines[:-2], *more], key=stamp) + lines[-2:]
+
+
+def polled_as(content: tuple) -> list[str]:
+    """The clean log, each poll after the start-up of another content."""
+    text = clean().text()
+    starts = [int(ln.split()[1]) for ln in text if ln.startswith('PHYF') and ln.endswith(' 1 1') and steady(ln)]
+    return inserted(without(text, steady), *(line for at in starts for line in one_poll(at, content)))
+
+
+def published(at: int, word: int) -> list[str]:
+    """The clean log, the publication at one cycle of another word."""
+    return worded(clean().text(), lambda ln: ln.startswith(f'PHYP {at} '), 2, str(word))
 
 
 def extra_egress(lines: list[str]) -> list[str]:

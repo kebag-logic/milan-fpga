@@ -63,7 +63,8 @@ Script steps (wire_main.cpp):
   defload <name> <item>...           <if>/<hex>, or <if>/echo/<sel>,.../<off>=<hex>...
   load <name>                        offer the load now
   onarm <slot> <lead> <name>         offer it <lead> cycles before every deadline the slot is armed with
-  wait poll                          until the PHY's next poll puts its first MDIO frame on the pins
+  wait poll                          until the PHY's next poll, the first MDIO frame after a
+                                     publication, is on the pins
   mark <label>
   end
 """
@@ -93,9 +94,13 @@ PHASE_STEP_CYCLES = 7919
 TURNAROUND_STEP_CYCLES = 6007
 MS_CYCLES = 100_000
 #: The draws, by their number modulo POLL_DRAWS, whose bind and whose AEM command wait for a PHY poll's first frame
-#: (#1268): a steady poll takes 1.15 ms of each POLL_MS, so the draws' own phases would seldom meet one. The bind's
-#: phase offset follows the wait and moves it through the poll.
-POLL_DRAWS, POLL_BIND, POLL_AECP, POLL_MS = 4, 3, 1, 125
+#: (#1268): a steady poll takes 1.15 ms of each POLL_MS at 1x1, so the draws' own phases would seldom meet one. The two
+#: commands of a group are the first of its four, so twelve draws send each of the six AECP_COMMANDS once behind a wait.
+POLL_DRAWS, POLL_BIND, POLL_AECP, POLL_MS = 4, 3, (0, 1), 125
+#: The places in the poll, in bus cycles after its first frame's start: the bind's is its phase offset; the k-th draw's
+#: AEM command waits k x PHASE_STEP_CYCLES more, modulo the four frames of an unloaded 1x1 poll, from half of them in a
+#: loaded run and from another place for each seed, so one command meets the poll at a new place each time.
+POLL_SPAN_CYCLES = 115_000
 #: Settling after the ready line, before the first draw: the boot's last publications and the link's first frames.
 SETTLE_MS = 30
 #: The longest a loaded run may wait for its streams: MAAP's three probe intervals of at most 600 ms (IEEE 1722-2016
@@ -178,6 +183,11 @@ def probe_reply(turnaround_cycles: int) -> str:
     match = ['12:22', '13:f0', '14:fc'] + [t for t in terms if ':' in t]
     patch = [t for t in terms if '=' in t]
     return ' '.join(['reply', 'talker-probe-tx-response', str(turnaround_cycles), *match, *patch])
+
+
+def poll_place(k: int, seed: int, load: bool) -> int:
+    """The bus cycles the k-th draw's AEM command waits after its poll's first frame (POLL_SPAN_CYCLES)."""
+    return (k * PHASE_STEP_CYCLES + seed * TURNAROUND_STEP_CYCLES + load * POLL_SPAN_CYCLES // 2) % POLL_SPAN_CYCLES
 
 
 def aecp_command(p: budget.Point, k: int, seq: int) -> tuple[str, bytes]:
@@ -316,7 +326,7 @@ def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
     """The run's time limit: the boot's bound (the split boot simulation's), the wait for the streams, every draw,
     twice each poll waited for, and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a
     margin."""
-    polls = 2 * (n // POLL_DRAWS + 1) * 2 * POLL_MS
+    polls = (1 + len(POLL_AECP)) * (n // POLL_DRAWS + 1) * 2 * POLL_MS
     return 2000 + STREAMS_MS + n * (DRAW_MS + 2) + polls + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
 
 
@@ -341,7 +351,8 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
         lines += ['load acmp', *entry_wait(p, 'acmp', streams[0])] if load else []
         lines += [f'frame 0 acmp-bind-{d.index} {bind.hex()}', f'wait ms {BIND_WAIT_MS}',
                   f'frame 0 acmp-unbind-{d.index} {unbind.hex()}', f'wait ms {UNBIND_WAIT_MS}']
-        lines += ['wait poll'] if d.index % POLL_DRAWS == POLL_AECP else []
+        if d.index % POLL_DRAWS in POLL_AECP:
+            lines += ['wait poll', f'wait cycles {poll_place(d.index, seed, load)}']
         lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
     lines += ['mark draws-end', f'wait sent {announces} {announce_match()}',
