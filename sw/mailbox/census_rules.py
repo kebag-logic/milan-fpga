@@ -60,9 +60,10 @@ RULES = {
     "port-one-class": "a port two classes name fails",
     "port-stale": "a port row naming a port the wrapper does not declare fails",
     "port-class-d": "class C is exactly the class-D census's population",
-    "port-contract": "an F, R or E row's carrier is defined by contract 2.3, an M row's is a port of KL_mbx",
-    "port-width": "an F, R or E carrier is as wide as its port, per stream where the row says so, for no more "
-                  "streams than the contract carries",
+    "port-contract": "an F, R or E row's carrier is defined by contract 2.3, an M row's is a field of a struct "
+                     "port of KL_mbx, or a frame port for a row of the frame path",
+    "port-width": "an F, R or E carrier, and an M carrier that is a field of a struct port, is as wide as its port, "
+                  "per stream where the row says so, for no more streams than the contract carries",
     "g-on-wire": "a G output whose cone reaches the wire fails",
     "g-csr-terminal": "only the G_CSR inputs of the cell csr end a G cone at the CSR block",
     "g-memory-terminal": "only the G_MEMORY datapath outputs end a G cone at the main-memory bridge",
@@ -76,7 +77,8 @@ RULES = {
     "split-one-class": "a ctl port two classes name fails",
     "split-stale": "a split row naming a port the split datapath does not declare fails",
     "split-contract": "a split row's carrier, and each ruled non-port field, is defined by the contract",
-    "split-width": "a split port is as wide as its carrier, CTRL_ENTRIES_P entries of a per-entry carrier",
+    "split-width": "a split port is as wide as its carrier, CTRL_ENTRIES_P entries of a per-entry carrier; of the M "
+                   "rows, those whose carrier is a field of a struct port",
     "split-every-field": "every publication field and every face field and event is a split row's carrier or "
                          "ruled a non-port",
     "split-face": "each split row stands for wrapper ports of its class and carrier, and every carried wrapper "

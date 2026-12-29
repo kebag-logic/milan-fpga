@@ -36,6 +36,8 @@
 # Dropped: aecp owed_drain; the size fixture's 8x8/2if images lack it, in every arm.
 # Dropped: aecp_maps wire_be32; its map reads of a format take aecp_get64 (aecp.c), so the compiler inlines its
 # remaining calls and no image links it.
+# Dropped: maap_mbx declaring; it reads the gate from masks, so the compiler inlines its calls and no image links it
+# (#1002).
 # The traces' sha256 (each window's PC lines, as the harness printed them):
 #   backlog              63f421364d7bbf85dc716a7fa9515ada7e2cbe9d66f73aba45327ed568e53455
 #   backlog-adp          66e63daae3207c7f0b6b52e7924b288cb03dd21e6177799e36ff48d88cf73108
@@ -83,7 +85,6 @@ ctrl_aecp_image source
 maap maap_poll
 maap enter
 maap pump
-maap_mbx declaring
 aecp_mbx poll
 aecp aecp_poll
 aecp now

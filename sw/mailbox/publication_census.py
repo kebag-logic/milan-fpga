@@ -517,11 +517,13 @@ _SURVEYED: list[tuple[Netlist, frozenset[str], Flow, Survey]] = []
 
 @dataclass(frozen=True)
 class SplitPlan:
-    """The second population's run (census_split.py): its table (census_split.SPLIT_PORTS when None), and a
-    function of the split netlist planting a defect into it after its elaboration (a self-test arm)."""
+    """The second population's run (census_split.py): its table (census_split.SPLIT_PORTS when None), a function
+    of the split netlist planting a defect into it after its elaboration (a self-test arm), and the wrapper's
+    table its rows are held against (census_ports.PORTS when None)."""
 
     ports: dict | None = None
     plant: Callable[[Netlist], Netlist] | None = None
+    wrapper: dict | None = None
 
 
 def survey(src: Sources, shape: Shape = RECIPE, net: Netlist | None = None, ports: dict | None = None,
@@ -566,7 +568,8 @@ def split_survey(snet: Netlist, face: census_split.AfFace | None, shape: Shape,
                  split: SplitPlan) -> census_split.SplitSurvey:
     """The split census of one shape: its split netlist against the face of its all-fabric one."""
     snet = split.plant(snet) if split.plant else snet
-    return census_split.survey_split(flow(snet), sys.modules[__name__], face, shape.name, split.ports)
+    return census_split.survey_split(flow(snet), sys.modules[__name__], face, shape.name, split.ports,
+                                     split.wrapper)
 
 
 def surveyed(job: tuple[Sources, Shape, dict | None, tuple[str, ...] | None, SplitPlan | None]) -> Survey:

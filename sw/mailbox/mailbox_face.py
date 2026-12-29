@@ -3,17 +3,14 @@
 """Emit the face block of KL_mbx.sv: the settings, their commit, the windows.
 
 The face block (contract 2.3; #665) carries the processor wrapper's faces
-other than its class-D outputs. Every setting field leaves on a port of its
-own, ``fw_<register>_<field>_o``
-for the interface settings and the names ``FACE_SOURCE_PORTS`` and
-``FACE_SINK_PORTS`` give the entries, and every window's request field on
-``<window>_<field>_o`` (a ``_LO``/``_HI`` register pair joined into one
-64-bit port). The ports are generated from the contract; a field the
-skeleton cannot place is refused.
+other than its class-D outputs. The settings leave as one ``mbx_face_t``, and
+each window has a request, ``mbx_<window>_sys_req_t``, and an answer,
+``mbx_<window>_sys_ans_t``, per interface. mailbox_types.py makes the types and
+the assignment of each field from the contract.
 
 THE ONE DECISION THAT MATTERS: nothing leaves without its qualifier. A commit
 raises ``fw_send_o`` and the settings hold until ``fw_ack_p_i``; a window's
-GO raises ``<window>_req_o`` with its tag and the request fields hold until
+GO raises its request's ``req``, and the tag and the question hold until
 the answer or the timeout. A write that would move a held value is refused
 and counted in BUS_ERR, so the placement switch can cross every value with
 cdc_handshake (its src_send and src_rcv) or toggle-plus-sync.
@@ -21,22 +18,10 @@ cdc_handshake (its src_send and src_rcv) or toggle-plus-sync.
 
 from __future__ import annotations
 
+import mailbox_types
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, ContractError, Register, Window
 
 AW = "AW2_C"
-
-#: The source entry's ports: port -> (the registers and field it joins, high word first; bits a source).
-FACE_SOURCE_PORTS = {
-    "fw_pt_offset_ns_o": ((("F_PT_OFFSET", "NS"),), 32),
-    "fw_pt_offset_v_o": ((("F_SRC_VALID", "PT_OFFSET"),), 1),
-    "fw_fmt_out_o": ((("F_FMT_OUT_HI", "FMT"), ("F_FMT_OUT_LO", "FMT")), 64),
-    "fw_fmt_out_v_o": ((("F_SRC_VALID", "FMT_OUT"),), 1),
-}
-#: The sink entry's ports, the same way.
-FACE_SINK_PORTS = {
-    "fw_fmt_in_o": ((("F_FMT_IN_HI", "FMT"), ("F_FMT_IN_LO", "FMT")), 64),
-    "fw_fmt_in_v_o": ((("F_SNK_VALID", "FMT_IN"),), 1),
-}
 
 
 def _bits(reg: Register) -> int:
@@ -50,11 +35,6 @@ def _mask(reg: Register) -> str:
                       for f in reg.fields)
 
 
-def _field(reg: str, fld: str, src: str) -> str:
-    """Field fld of register reg out of the stored word src."""
-    return f"mbx_field_f(32'({src}), MBX_{reg}_{fld}_LSB_C, MBX_{reg}_{fld}_WIDTH_C)"
-
-
 def _owned(contract: Contract) -> dict[str, Window]:
     """Each register a window holds, by name, and its window."""
     return {n: w for w in contract.face_windows for n in (w.go, w.status, *w.data, *w.request)}
@@ -66,41 +46,6 @@ def settings(contract: Contract) -> list[Register]:
     return [r for r in contract.face_registers if r.name not in owned and r.access == "rw"]
 
 
-def setting_ports(contract: Contract) -> list[tuple[str, str, str, int]]:
-    """(port, register, field, bits an interface) of every setting field."""
-    return [(f"fw_{r.name.removeprefix('F_').lower()}_{f.name.lower()}_o", r.name, f.name, f.width)
-            for r in settings(contract) for f in r.fields]
-
-
-def request_ports(w: Window, regs: dict[str, Register]) -> list[tuple[str, tuple[tuple[str, str], ...], int]]:
-    """(port, the registers and fields it carries, high first; bits) of a window's request:
-    a _LO/_HI pair of one whole-word field each joined, every other field on its own."""
-    out, done = [], set()
-    prefix = f"{w.name}_"
-    for name in w.request:
-        if name in done:
-            continue
-        reg = regs[name]
-        base = name.removeprefix(prefix)
-        if base.endswith(("_LO", "_HI")):
-            lo, hi = f"{name[:-3]}_LO", f"{name[:-3]}_HI"
-            if lo not in w.request or hi not in w.request:
-                raise ContractError(f"window {w.name}: {name} has no partner of the pair {lo}, {hi}")
-            fl, fh = regs[lo].fields, regs[hi].fields
-            if len(fl) != 1 or len(fh) != 1 or any(f.lsb != 0 or f.width != 32 for f in fl + fh) \
-                    or fl[0].name != fh[0].name:
-                raise ContractError(f"window {w.name}: the pair {lo}, {hi} is not one whole-word field each")
-            out.append((f"{w.name.lower()}_{base[:-3].lower()}_o", ((hi, fh[0].name), (lo, fl[0].name)), 64))
-            done |= {lo, hi}
-        else:
-            out += [(f"{w.name.lower()}_{f.name.lower()}_o", ((name, f.name),), f.width) for f in reg.fields]
-            done.add(name)
-    names = [p for p, _, _ in out]
-    if len(set(names)) != len(names):
-        raise ContractError(f"window {w.name}: two request fields would leave on one port")
-    return out
-
-
 def check(contract: Contract) -> None:
     """The face block is one the skeleton can decode and wire."""
     for label, stride in (("stride", contract.face_stride), ("source_stride", contract.face_source_stride),
@@ -108,62 +53,32 @@ def check(contract: Contract) -> None:
         if stride & (stride - 1):
             raise ContractError(f"the face {label} {stride:#x} is not a power of two: the skeleton decodes an "
                                 "interface and an entry by its offset's bit fields")
-    for table, regs, label in ((FACE_SOURCE_PORTS, contract.face_source_registers, "source"),
-                               (FACE_SINK_PORTS, contract.face_sink_registers, "sink")):
-        have = {(r.name, f.name): f for r in regs for f in r.fields}
-        want = {rf for parts, _ in table.values() for rf in parts}
-        if set(have) != want or any(sum(have[rf].width for rf in parts) != bits for parts, bits in table.values()):
-            raise ContractError(f"the skeleton wires the {label} entries' fields onto "
-                                f"{', '.join(table)}; the face {label} registers changed")
     regs = {r.name: r for r in contract.face_registers}
     for w in contract.face_windows:
-        request_ports(w, regs)
         if any(r.fields[0].lsb != 0 or r.fields[0].width != 32 or len(r.fields) != 1
                for r in (regs[n] for n in w.data)):
             raise ContractError(f"window {w.name}: its data registers are one whole-word field each")
-    ports = [p for p, *_ in setting_ports(contract)] + [p for w in contract.face_windows
-                                                         for p, *_ in request_ports(w, regs)]
-    if len(set(ports)) != len(ports):
-        raise ContractError("two face fields would leave on one port")
+    if [f.width for f in regs["F_CTRL"].fields if f.name == "READY"] != [1]:
+        raise ContractError("fw_ctrl_ready_o has one bit per interface; F_CTRL.READY is not one bit")
 
 
 def ports(contract: Contract) -> list[str]:
-    """The face block's ports: the settings and their commit, then each window."""
-    regs = {r.name: r for r in contract.face_registers}
+    """The face block's ports: the settings and their commit, each window's request and answer, and the events."""
     out = ["  // the face block: the settings, held from a commit until its acknowledgement",
            "  output logic [MBX_N_IF_C-1:0] fw_send_o,   "
-           "//! a commit waits for its acknowledgement: every fw_*_o holds",
+           "//! a commit waits for its acknowledgement: face_o holds",
            "  input  wire  [MBX_N_IF_C-1:0] fw_ack_p_i,   "
-           "//! one-cycle pulse per interface: the datapath took the commit"]
-    for port, reg, fld, _bits_ in setting_ports(contract):
-        out.append(f"  output logic [MBX_N_IF_C*MBX_{reg}_{fld}_WIDTH_C-1:0] {port},   //! {reg}.{fld} per interface")
-    for table, count, what in ((FACE_SOURCE_PORTS, "MBX_N_PUB_SOURCES_C", "source"),
-                               (FACE_SINK_PORTS, "MBX_N_PUB_SINKS_C", "sink")):
-        for port, (parts, bits) in table.items():
-            names = ":".join(f"{r}.{f}" for r, f in parts)
-            out.append(f"  output logic [MBX_N_IF_C*{count}*{bits}-1:0] {port},   //! {names} per {what}")
+           "//! one-cycle pulse per interface: the datapath took the commit",
+           "  output logic [MBX_N_IF_C-1:0] fw_ctrl_ready_o,   //! F_CTRL.READY per interface",
+           "  output mbx_face_t [MBX_N_IF_C-1:0] face_o,   //! the settings per interface"]
     for w in contract.face_windows:
-        lw, tag = w.name.lower(), f"MBX_{w.status}_TAG_WIDTH_C"
-        dw = 32 * len(w.data)
+        low = w.name.lower()
         out += [f"  // the {w.name} window: the request holds from its GO until its answer or {w.wait_cycles} cycles",
-                f"  output logic [MBX_N_IF_C-1:0] {lw}_req_o,   //! a request is open: its fields and tag hold",
-                f"  output logic [MBX_N_IF_C*{tag}-1:0] {lw}_tag_o,   //! the open request's tag"]
-        for port, parts, bits in request_ports(w, regs):
-            names = ":".join(f"{r}.{f}" for r, f in parts)
-            out.append(f"  output logic [MBX_N_IF_C*{bits}-1:0] {port},   //! {names} per interface")
-        out += [f"  input  wire  [MBX_N_IF_C-1:0] {lw}_ans_p_i,   "
-                "//! one-cycle pulse: the answer, with its data and tag",
-                f"  input  wire  [MBX_N_IF_C*{tag}-1:0] {lw}_ans_tag_i,   //! the tag of the request it answers",
-                f"  input  wire  [MBX_N_IF_C*{dw}-1:0] {lw}_ans_data_i,   //! the answer, valid with {lw}_ans_p_i"]
-    out += ["  // the face block's events, one-cycle pulses per interface with their qualifiers",
-            "  input  wire  [MBX_N_IF_C-1:0] ctr_chg_p_i,   //! a served descriptor's counters moved",
-            "  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_type_i,   //! its descriptor_type, valid with ctr_chg_p_i",
-            "  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_index_i,   //! its descriptor_index, valid with ctr_chg_p_i",
-            "  input  wire  [MBX_N_IF_C-1:0] avb_chg_p_i,   //! a served GET_AVB_INFO word changed",
-            "  input  wire  [MBX_N_IF_C-1:0] asp_chg_p_i,   //! the served AS_PATH sequence changed",
-            "  input  wire  [MBX_N_IF_C-1:0] amap_wr_p_i   //! an edit's commit beat changed the live map",
-            ");", ""]
-    return out
+                f"  output mbx_{low}_sys_req_t [MBX_N_IF_C-1:0] {low}_req_o,   //! the open request per interface",
+                f"  input  wire mbx_{low}_sys_ans_t [MBX_N_IF_C-1:0] {low}_ans_i,   //! its answer per interface"]
+    return out + ["  // what happens in the datapath: link, grandmaster, counters, AVB info, path and map",
+                  "  input  wire mbx_evt_sys_t [MBX_N_IF_C-1:0] evt_i   //! the events per interface",
+                  ");", ""]
 
 
 def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
@@ -327,7 +242,6 @@ def _windows(contract: Contract) -> list[str]:
     out = []
     for w in contract.face_windows:
         lw, tag = w.name.lower(), f"MBX_{w.status}_TAG_WIDTH_C"
-        dw = 32 * len(w.data)
         wgo = f"mbx_field_f(host_wdata_i, MBX_{w.go}_GO_LSB_C, MBX_{w.go}_GO_WIDTH_C) != 0"
         out += [f"  // the {w.name} window: GO opens a request under the next tag; the answer that",
                 "  // carries that tag closes it, any other answer is discarded, and the timeout",
@@ -341,10 +255,10 @@ def _windows(contract: Contract) -> list[str]:
                 "    end else begin",
                 "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
                 f"        if ({lw}_busy_r[i]) begin",
-                f"          if ({lw}_ans_p_i[i] && {lw}_ans_tag_i[{tag}*i +: {tag}] == {lw}_tag_r[i]) begin",
+                f"          if ({lw}_ans_i[i].ans_p && {lw}_ans_i[i].tag == {lw}_tag_r[i]) begin",
                 f"            {lw}_busy_r[i] <= 1'b0;",
                 f"            {lw}_done_r[i] <= 1'b1;",
-                f"            {lw}_data_r[i] <= {lw}_ans_data_i[{dw}*i +: {dw}];",
+                f"            {lw}_data_r[i] <= {lw}_ans_i[i].data;",
                 f"          end else if (32'({lw}_wait_r[i]) + 32'd1 >= MBX_WIN_{w.name}_WAIT_CYCLES_C) begin",
                 f"            {lw}_busy_r[i] <= 1'b0;",
                 f"            {lw}_tmo_r[i]  <= 1'b1;",
@@ -365,30 +279,16 @@ def _windows(contract: Contract) -> list[str]:
 
 
 def _outputs(contract: Contract) -> list[str]:
-    """Every face output: each setting, entry and request on its own port, per interface."""
-    regs = {r.name: r for r in contract.face_registers}
+    """Every face output: the commit, the settings, and each window's request, per interface."""
+    ready = "mbx_field_f(32'(face_f_ctrl_r[i]), MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C)"
     out = ["  always_comb begin : face_out", "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
-           "      fw_send_o[i] = fw_busy_r[i];"]
-    for port, reg, fld, _b in setting_ports(contract):
-        width = f"MBX_{reg}_{fld}_WIDTH_C"
-        out.append(f"      {port}[{width}*i +: {width}] = {width}'({_field(reg, fld, f'face_{reg.lower()}_r[i]')});")
-    for table, count, idx in ((FACE_SOURCE_PORTS, "MBX_N_PUB_SOURCES_C", "s"),
-                              (FACE_SINK_PORTS, "MBX_N_PUB_SINKS_C", "k")):
-        out.append(f"      for (int {idx} = 0; {idx} < int'({count}); {idx}++) begin")
-        for port, (parts, bits) in table.items():
-            value = ", ".join(f"{32 if bits == 64 else bits}'({_field(r, f, f'face_{r.lower()}_r[i][{idx}]')})"
-                              for r, f in parts)
-            out.append(f"        {port}[{bits}*({count}*i + {idx}) +: {bits}] = {{{value}}};")
-        out.append("      end")
+           "      fw_send_o[i] = fw_busy_r[i];", f"      fw_ctrl_ready_o[i] = 1'({ready});"]
+    out += [f"      {line}" for line in mailbox_types.assignments(contract, "mbx_face_t", "face_o[i]")]
     for w in contract.face_windows:
-        lw, tag = w.name.lower(), f"MBX_{w.status}_TAG_WIDTH_C"
-        out += [f"      {lw}_req_o[i] = {lw}_busy_r[i];", f"      {lw}_tag_o[{tag}*i +: {tag}] = {lw}_tag_r[i];"]
-        for port, parts, bits in request_ports(w, regs):
-            value = ", ".join(f"{32 if bits == 64 else bits}'({_field(r, f, f'face_{r.lower()}_r[i]')})"
-                              for r, f in parts)
-            out.append(f"      {port}[{bits}*i +: {bits}] = {{{value}}};")
-    out += ["    end", "  end : face_out", ""]
-    return out
+        low = w.name.lower()
+        out += [f"      {low}_req_o[i].req = {low}_busy_r[i];", f"      {low}_req_o[i].tag = {low}_tag_r[i];"]
+        out += [f"      {line}" for line in mailbox_types.assignments(contract, f"mbx_{low}_q_t", f"{low}_req_o[i].q")]
+    return out + ["    end", "  end : face_out", ""]
 
 
 def read(contract: Contract, pre: str = "") -> list[tuple[str, str, str, frozenset[int]]]:
@@ -436,7 +336,19 @@ def read(contract: Contract, pre: str = "") -> list[tuple[str, str, str, frozens
     return out
 
 
-#: KL_mbx_evt's event inputs, by the KL_mbx port each comes from.
-EVT_CONNECTIONS = (("ctr_chg_p_i", "ctr_chg_p_i"), ("ctr_chg_type_i", "ctr_chg_type_i"),
-                   ("ctr_chg_index_i", "ctr_chg_index_i"), ("avb_chg_p_i", "avb_chg_p_i"),
-                   ("asp_chg_p_i", "asp_chg_p_i"), ("amap_wr_p_i", "amap_wr_p_i"))
+def events(contract: Contract) -> list[str]:
+    """The events of every interface as KL_mbx_evt takes them: one vector for each field of mbx_evt_sys_t."""
+    fields = next(members for name, _, members in mailbox_types.side_types(contract) if name == "mbx_evt_sys_t")
+    out = ["  // ---- the events, one vector for each field ----------------------------------------"]
+    for f in fields:
+        out.append(f"  logic [MBX_N_IF_C{f'*{f.bits}' if f.bits > 1 else ''}-1:0] {f.name}_w;   //! {f.doc}")
+    out += ["  always_comb begin : evt_vectors", "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
+    for f in fields:
+        out.append(f"      {f.name}_w[{f'{f.bits}*i +: {f.bits}' if f.bits > 1 else 'i'}] = evt_i[i].{f.name};")
+    return out + ["    end", "  end : evt_vectors", ""]
+
+
+def event_connections(contract: Contract) -> list[str]:
+    """KL_mbx_evt's event inputs, each on its vector."""
+    fields = next(members for name, _, members in mailbox_types.side_types(contract) if name == "mbx_evt_sys_t")
+    return [f"    .{f.name + '_i':<17} ({f.name}_w)," for f in fields]

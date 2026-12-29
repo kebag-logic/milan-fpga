@@ -25,7 +25,7 @@ struct TxFrame {
 };
 
 //! What the publication block drives into one interface's datapath (lane
-//! F-INT): each field as KL_mbx's pub_*_o ports carry it on the RTL, and as
+//! F-INT): each field as KL_mbx's pub_o carries it on the RTL, and as
 //! mbx_model_pub_view() reports it on the host model.
 struct PubView {
     std::uint32_t da_gate = 0;       //!< DA_GATE.OPEN, bit s source s
@@ -77,7 +77,7 @@ inline const WindowRegs kWindowRegs[kWindows] = {
 inline constexpr std::uint32_t kWaitCycles[kWindows] = {MBX_WIN_CTR_WAIT_CYCLES, MBX_WIN_AMAP_WAIT_CYCLES,
                                                         MBX_WIN_EDIT_WAIT_CYCLES, MBX_WIN_GSI_WAIT_CYCLES};
 
-//! Every setting field, in the order KL_mbx declares its fw_*_o ports.
+//! Every setting field, in the order of tb_mbx_top's fw_*_o ports.
 inline const std::vector<FaceField>& setting_fields() {
     static const std::vector<FaceField> v = {
         {MBX_FACE_REG_F_CTRL, MBX_F_CTRL_READY_LSB, MBX_F_CTRL_READY_WIDTH},
@@ -136,7 +136,7 @@ inline const std::vector<FaceField>& window_fields(unsigned w) {
 }
 
 //! What the face block drives into one interface's datapath (contract 2.3):
-//! each value as KL_mbx's fw_*_o and window ports carry it on the RTL, and as
+//! each value as KL_mbx's face_o and window ports carry it on the RTL, and as
 //! mbx_model_face_view() reports it on the host model.
 struct FaceView {
     std::uint32_t send = 0;                     //!< fw_send_o: a commit waits for its acknowledgement

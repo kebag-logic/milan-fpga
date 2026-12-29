@@ -248,7 +248,7 @@ Interface i's bound-talker table starts at `0x200 + 0x100 * i`, and its entry e 
 
 ### Interface publication registers
 
-Interface i's publication block starts at `0x800 + 0x200 * i`. Bit s of a source field is source s, for 16 sources. The firmware owner writes each value before the response that promises it; the datapath reads interface i's block through `KL_mbx`'s `pub_*_o` ports.
+Interface i's publication block starts at `0x800 + 0x200 * i`. Bit s of a source field is source s, for 16 sources. The firmware owner writes each value before the response that promises it; the datapath reads interface i's block from entry i of `KL_mbx`'s port `pub_o`.
 
 | Offset | Register | Access | Meaning |
 |---|---|---|---|
@@ -343,7 +343,7 @@ Sink k's entry starts at `0x100 + 0x10 * k` inside interface i's publication blo
 
 ### Interface face registers
 
-Interface i's face block starts at `0x6000 + 0x400 * i`. The firmware writes the `F_*` settings, then `F_COMMIT`: `KL_mbx`'s `fw_send_o` rises and every setting holds on its `fw_*_o` port until the datapath's acknowledgement `fw_ack_p_i`, within 64 cycles. A window's `CMD.GO` opens a request held on its ports with its tag until the answer carrying that tag, or the window's timeout. A write that would move a held value is refused and counted in `BUS_ERR`.
+Interface i's face block starts at `0x6000 + 0x400 * i`. The firmware writes the `F_*` settings, then `F_COMMIT`: `KL_mbx`'s `fw_send_o` rises and every setting holds in its field of `face_o` until the datapath's acknowledgement `fw_ack_p_i`, within 64 cycles. A window's `CMD.GO` opens a request held on its ports with its tag until the answer carrying that tag, or the window's timeout. A write that would move a held value is refused and counted in `BUS_ERR`.
 
 | Offset | Register | Access | Meaning |
 |---|---|---|---|

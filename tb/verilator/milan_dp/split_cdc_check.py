@@ -45,9 +45,8 @@ primitive's next rising edge. So these are refused, by name:
     before the crossing may hold one.
 
 THE ONE ALLOWANCE is the settings capture. The flop ``fw_r`` may read the
-data bits of the bus KL_mbx holds, every m_fw_* input but m_fw_send_i (the
-commit level itself), only through a ``$mux`` whose select is u_fw_req's
-dest_pulse, straight, on the input that select takes. Any other reading of
+bits of the bus KL_mbx holds, m_face_i, only through a ``$mux`` whose select
+is u_fw_req's dest_pulse, straight, on the input that select takes. Any other reading of
 those bits is a crossing without a primitive: on every datapath cycle, on
 another select, on the select's other input, or by another flop.
 
@@ -98,17 +97,13 @@ COMBINATIONAL = {
     "$reduce_xnor", "$reduce_bool", "$logic_not", "$logic_and", "$logic_or", "$eq", "$ne", "$eqx", "$nex",
     "$lt", "$le", "$ge", "$gt", "$add", "$sub", "$mul", "$shl", "$shr", "$sshl", "$sshr", "$shift", "$shiftx",
     "$mux", "$pmux"}
-#: the one reading across the domains this design is allowed: the held settings bus,
+#: the one reading across the domains this design is allowed: the settings bus KL_mbx holds, the port HELD_BUS,
 #: taken by the flop HELD_FLOP through a $mux whose select is GATE
+HELD_BUS = "m_face_i"
 HELD_FLOP = "fw_r"
 GATE = ("u_fw_req", "dest_pulse")
 #: the attribute Yosys gives every cell of a combinational loop
 LOOP = "in_a_loop"
-
-
-def held_bus(port: str) -> bool:
-    """A data bit of the settings bus KL_mbx holds: every m_fw_* input but the commit level."""
-    return port.startswith("m_fw_") and port != "m_fw_send_i"
 
 
 def lowered(*sources: Path) -> str:
@@ -291,7 +286,7 @@ def findings(mod: dict) -> tuple[int, list[str]]:
                 d = net.domain_of(s)
                 if d in (dom, None):
                     continue
-                if held and s[0] == "in" and held_bus(s[1]):
+                if held and s[0] == "in" and s[1] == HELD_BUS:
                     if not taken:
                         untaken.add(s[1])
                     continue
@@ -328,7 +323,7 @@ def run(cdc: Path = CDC, win: Path = WIN) -> tuple[int, list[str]]:
         return (0, again) if again else findings(netlist(top, lowered(*PRIMS), Path(tmp)))
 
 
-TAKE = "    else if (fw_take_p_w) fw_r <= fw_bus_w;"
+TAKE = "    else if (fw_take_p_w) fw_r <= m_face_i;"
 REQUEST = "  cdc_pulse u_fw_req (.src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_pulse(fw_req_p_w),"
 
 
@@ -349,36 +344,36 @@ endmodule
 PLANTS = (
     ("the publication block wired straight across", CDC,
      "  assign d_pub_sid_o            = pub_dst_w.sid;",
-     "  assign d_pub_sid_o            = pub_src_w.sid;",
-     ("output d_pub_sid_o (dp) reads m_pub_sid_i (sys)",)),
+     "  assign d_pub_sid_o            = m_pub_i.sid;",
+     ("output d_pub_sid_o (dp) reads m_pub_i (sys)",)),
     ("the LINK level taken straight across", CDC,
-     "        m_link_up_o     <= ev_dst_w.bits.link_up;",
-     "        m_link_up_o     <= d_link_up_i;",
-     ("flop driving m_link_up_o (sys) reads d_link_up_i (dp)",)),
+     "        link_up_r       <= ev_dst_w.bits.link_up;",
+     "        link_up_r       <= d_link_up_i;",
+     ("flop link_up_r (sys) reads d_link_up_i (dp)",)),
     ("the settings read without their capture", CDC,
      "  assign d_cur_config_o    = fw_r.cur_config;",
-     "  assign d_cur_config_o    = fw_bus_w.cur_config;",
-     ("output d_cur_config_o (dp) reads m_fw_cur_config_i (sys)",)),
+     "  assign d_cur_config_o    = m_face_i.cur_config;",
+     ("output d_cur_config_o (dp) reads m_face_i (sys)",)),
     ("a window's answer taken straight across", WIN,
      "  assign m_ans_data_o = out_w[ANS_W_P-1:0];",
      "  assign m_ans_data_o = ans_r;",
-     ("output m_ctr_ans_data_o (sys) reads u_ctr.ans_r (dp)",)),
+     ("output m_ctr_ans_o (sys) reads u_ctr.ans_r (dp)",)),
     ("the held bus taken on every datapath cycle", CDC, TAKE,
-     "    else                  fw_r <= fw_bus_w;",
+     "    else                  fw_r <= m_face_i;",
      ("flop fw_r (dp) takes the held bus",)),
     ("the held bus taken on the commit level, in the mailbox's clock", CDC, TAKE,
-     "    else if (m_fw_send_i) fw_r <= fw_bus_w;",
+     "    else if (m_fw_send_i) fw_r <= m_face_i;",
      ("flop fw_r (dp) reads m_fw_send_i (sys)", "flop fw_r (dp) takes the held bus")),
     ("the held bus taken on the request pulse, in the mailbox's clock", CDC, TAKE,
-     "    else if (fw_req_p_w) fw_r <= fw_bus_w;",
+     "    else if (fw_req_p_w) fw_r <= m_face_i;",
      ("flop fw_r (dp) reads fw_send_q_r, m_fw_send_i (sys)", "flop fw_r (dp) takes the held bus")),
     ("the held bus taken while the pulse is low", CDC, TAKE,
-     "    else if (!fw_take_p_w) fw_r <= fw_bus_w;",
+     "    else if (!fw_take_p_w) fw_r <= m_face_i;",
      ("flop fw_r (dp) takes the held bus",)),
     ("a datapath flop other than fw_r sampling the held bus", CDC,
      "      ev_dom_r  <= d_gptp_domain_i;",
-     "      ev_dom_r  <= m_fw_identify_i;",
-     ("flop ev_dom_r (dp) reads m_fw_identify_i (sys)",)),
+     "      ev_dom_r  <= m_face_i.identify;",
+     ("flop ev_dom_r (dp) reads m_face_i (sys)",)),
     ("a destination reset from the other domain", CDC,
      "    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(pub_dst_w), .dest_req());",
      "    .dest_clk(dp_clk_i), .dest_rst_n(sys_rst_n), .dest_out(pub_dst_w), .dest_req());",
@@ -415,8 +410,9 @@ PLANTS = (
      end_w_from("falling_copy u_copy (.clk_i(sys_clk_i), .d_i(m_fw_send_i), .q_o(end_w));"),
      ("a cell this check cannot judge: the cell driving end_w (falling_copy)",)),
     ("a memory beside the settings request", CDC, REQUEST,
-     end_w_from("logic ram_r [16]; assign end_w = ram_r[m_ctr_word_i[3:0]];\n"
-                "  always_ff @(posedge sys_clk_i) if (m_ctr_req_i) ram_r[m_ctr_index_i[3:0]] <= m_edit_req_i;"),
+     end_w_from("logic ram_r [16]; assign end_w = ram_r[m_ctr_req_i.q.word[3:0]];\n"
+                "  always_ff @(posedge sys_clk_i) if (m_ctr_req_i.req) "
+                "ram_r[m_ctr_req_i.q.desc_index[3:0]] <= m_edit_req_i.req;"),
      ("a cell this check cannot judge: the cell driving end_w ($memrd",)),
     ("the settings request in a combinational loop", CDC, REQUEST,
      end_w_from("assign end_w = m_fw_send_i & ~end_w;"),

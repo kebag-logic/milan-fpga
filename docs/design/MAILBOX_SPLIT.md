@@ -1041,8 +1041,8 @@ Contract 2.4 adds a source entry per talker stream for the stream_id it
 declares (#799, the ruling on its STOP, comment 6460917634).
 Firmware writes each value before the response that promises it
 ([placement contract](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule)). The
-datapath of the split placement reads the block from `KL_mbx`'s `pub_*_o`
-ports, which `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
+datapath of the split placement reads the block from `KL_mbx`'s port
+`pub_o`, whose fields `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
 is static and made at build time by
 [the placement switch](#the-placement-switch), `CTRL_SPLIT_P`. The all-fabric
 build carries no mailbox, so it is unchanged. The `--ctrl-mailbox` SoC builds
@@ -1245,9 +1245,9 @@ on the wire and map to the block, 14 are CSR status, and 15 are the answer
 face.
 
 [`census_rules.py`](../../sw/mailbox/census_rules.py) names every rule above,
-the shapes', the tools' and the moved modules' included, 33 in all. It adds
-the port census's 12 ([below](#every-port-one-class)) and the split census's
-14 ([The split's control face](#the-splits-control-face)), 59 in all. The census
+the shapes', the tools' and the moved modules' included. It adds
+those of the port census ([below](#every-port-one-class)) and of the split census
+([The split's control face](#the-splits-control-face)). The census
 enforces each only where it tests that name.
 
 The census's self-test
@@ -1327,7 +1327,7 @@ build does not have read 0 and take no write; a partial strobe is refused and
 counted in `BUS_ERR` like any other. The stream_id is two words, so the
 driver (`mbx_pub_sink`) writes `BINDING` with `SID_VALID` clear, then
 `SID_LO` and `SID_HI`, then `BINDING` with it set, and the datapath takes
-`pub_sid_o` only while `pub_sid_valid_o` is set: a half-written stream_id
+`pub_o`'s `sid` only while its `sid_valid` is set: a half-written stream_id
 never reaches it. A move of the bound or started level alone, with the
 stream_id unchanged, is one write of `BINDING` that keeps `SID_VALID`
 (`mbx_pub_sink_binding`): a START_STREAMING or STOP_STREAMING never takes a
@@ -1399,22 +1399,28 @@ contract 2.3, an additive minor: no register, field or ring of 2.2 moves.
 [`census_ports.py`](../../sw/mailbox/census_ports.py) names each port of the
 `pp_shadow` cell, inputs and outputs, under exactly one class, and the
 publication census judges the table on the netlist of each of the six
-shapes. At this head the cell has 219 ports in every shape:
+shapes. It refuses a port of the cell that the table does not name:
 
-| Class | Ports | What it means | Its carrier, which must exist |
-|---|---:|---|---|
-| C | 26 | class-D, already in contract 2.2's [publication block](#the-publication-block) or 2.4's source entries | exactly the class-D census's population |
-| F | 28 | a setting or status level the firmware writes | a `REGISTER.FIELD` of the face block |
-| R | 34 | a request and answer window that keeps the datapath's answer logic unchanged | the window's `REGISTER.FIELD` |
-| E | 6 | an event record | its event type, or `EVENT.Wn.FIELD` |
-| M | 14 | a frame or event path the placement switch connects | the `KL_mbx` port it reaches |
-| G | 111 | gone with the wrapper, tied to its reset value | its ruled reason |
+| Class | What it means | Its carrier, which must exist |
+|---|---|---|
+| C | class-D, already in contract 2.2's [publication block](#the-publication-block) or 2.4's source entries | exactly the class-D census's population |
+| F | a setting or status level the firmware writes | a `REGISTER.FIELD` of the face block |
+| R | a request and answer window that keeps the datapath's answer logic unchanged | the window's `REGISTER.FIELD` |
+| E | an event record | its event type, or `EVENT.Wn.FIELD` |
+| M | a frame or event path the placement switch connects | the `KL_mbx` port it reaches |
+| G | gone with the wrapper, tied to its reset value | its ruled reason |
 
-An F, R or E carrier must be as wide as its port, per source or per sink
-where the row says so, for no more streams than the contract carries. A G
-output must reach nothing that stays. Its cone is followed through every
-cell and named net, as the class-D census follows a read, and only three
-terminals end it, each named by cell and port:
+An F, R or E carrier must be as wide as its port, per source or per sink where
+the row says so, for no more streams than the contract carries. An M carrier
+that is a field of a struct port, such as `evt_i.gm_id`, must be as wide too.
+Only the rows of the frame path carry a plain port of `KL_mbx`, one of its
+frame ports. The switch changes the width on the way, so only their names are
+checked. The census reads `KL_mbx`'s
+declarations, not its body: it does not show that `KL_mbx` uses a field it
+declares. The mailbox's bench checks that. A G output must reach nothing that
+stays. Its cone is followed through every cell and named net, as the class-D
+census follows a read, and only three terminals end it, each named by cell and
+port:
 
 - the processor-status inputs of the CSR cell `csr` that `G_CSR` lists (the
   host window's and saved-state window's read-back, the frame counters),
@@ -1456,15 +1462,18 @@ a constant (`G_CARRIED` in
 [`census_split.py`](../../sw/mailbox/census_split.py)), so it needs no
 exclusion either.
 
-The census's 12 new rules (`port-*`, `g-*` in
+The census's rules for ports (`port-*`, `g-*` in
 [`census_rules.py`](../../sw/mailbox/census_rules.py)) each carry plants in
-[`census_plants.py`](../../sw/mailbox/census_plants.py), 19 in all. Eight
+[`census_plants.py`](../../sw/mailbox/census_plants.py). Some
 edit the table: a port no class names, a port two classes name, a row for a
 port the wrapper lacks, a class-C row the class-D census does not hold, an F
-and an M carrier that does not exist, an F carrier narrower than its port and
-a per-sink carrier counted once. Three edit the map writer's exclusion:
+and an M carrier that does not exist, an M carrier that names a struct port
+whole or a field it lacks, an F carrier narrower than its port, an M carrier
+wider than its port and a per-sink carrier counted once. One more edit writes
+the same wrong M carrier into this table and the split's, so that the two agree;
+each census must still refuse it. Others edit the map writer's exclusion:
 emptied, so the map writer's cones reach the wire, and naming a net no G cone
-reaches or a net outside the map writer. Eight edit the elaborated netlist
+reaches or a net outside the map writer. The rest edit the elaborated netlist
 itself: a G output read by another module's input; the nets of a CSR
 terminal, a memory-master terminal, a map-record output and the REBOOT
 request each also read past it; a MAAP shim output read past `pp_shadow`; a
@@ -1484,13 +1493,16 @@ register resets to 0. A hole, an entry past the build's and an interface the
 build lacks read 0 and take no write, and a partial strobe is refused and
 counted in `BUS_ERR`, as in the publication block.
 
-Every value leaves `KL_mbx` with its qualifier, so the placement switch can
+Every value enters or leaves `KL_mbx` with its qualifier, so `KL_mbx_cdc` can
 carry each across the datapath's clock with the approved handshake
-primitives, never a raw multi-bit level:
+primitives, never a raw multi-bit level. `KL_mbx` drives the settings and the
+requests, and receives the answers and the events. `F_CTRL.READY` leaves on a
+port of its own, `fw_ctrl_ready_o`: it is no field of `face_o`, and it does not
+cross, because the datapath does not read it.
 
 - **F, the settings.** The firmware writes the `F_*` registers, then
-  `F_COMMIT.GO`. `fw_send_o` rises and every setting holds on its `fw_*_o`
-  port until the datapath's acknowledgement `fw_ack_p_i`, which the contract
+  `F_COMMIT.GO`. `fw_send_o` rises and every setting holds in its field of
+  `face_o` until the datapath's acknowledgement `fw_ack_p_i`, which the contract
   bounds at 64 cycles. While `F_STATUS.BUSY` is set, a write that would move
   a held setting, and a second commit, is refused and counted in `BUS_ERR`.
   One commit per interface carries every setting of that interface (the
@@ -1498,10 +1510,11 @@ primitives, never a raw multi-bit level:
 - **R, the windows.** `CTR` (GET_COUNTERS), `AMAP` (GET_AUDIO_MAP), `EDIT`
   (ADD_ and REMOVE_AUDIO_MAPPINGS) and `GSI` (GET_STREAM_INFO, GET_AVB_INFO,
   GET_AS_PATH and SET_STREAM_FORMAT's verdict). A window's `CMD.GO` opens
-  the request: `<w>_req_o` with a new 4-bit tag on `<w>_tag_o`, the request
-  registers held on their ports. The answer is a pulse, its tag and its data;
-  under its tag it closes the request as `DONE`, under another tag or with
-  no request open it is discarded. Unanswered after the window's
+  the request: `req` rises in `<w>_req_o[i]`, with a new 4-bit tag in `tag`
+  and the request registers held in `q`. The answer comes in `<w>_ans_i[i]`:
+  the pulse `ans_p` with `tag` and `data`. Under the request's tag it closes
+  the request as `DONE`; under another tag, or with no request open, it is
+  discarded. Unanswered after the window's
   `wait_cycles` (64 each), the request closes as `TIMEOUT`. A request write
   or a second `GO` while it is open is refused and counted.
 - **E, the events.** `COUNTERS_CHANGED` (type 5) carries the descriptor
@@ -1515,10 +1528,11 @@ primitives, never a raw multi-bit level:
   (8) each coalesce into one record with a saturating `COUNT`, as the tick
   does.
 
-`KL_mbx` names every face port and the `--ctrl-mailbox` SoC leaves them
-unread, its inputs held idle (`ctrl_mailbox_face_ports` in
-[`milan_soc.py`](../../sw/litex/milan_soc.py)). The placement switch connects
-them; the all-fabric build carries no mailbox and is unchanged.
+The `--ctrl-mailbox` SoC leaves the face ports that `KL_mbx` drives unread, and
+holds its inputs, the acknowledgement, the answers and the events, idle
+(`ctrl_mailbox_face_ports` in [`milan_soc.py`](../../sw/litex/milan_soc.py)).
+The placement switch connects them; the all-fabric build carries no mailbox and
+is unchanged.
 
 ### The firmware's writer
 
@@ -1730,7 +1744,8 @@ netlist must reach those nets from the rows that stand for them.
 - **The placement.** No `KL_pp_shadow`, `KL_maap` or `KL_pp_maap_shim`, one
   `KL_ctrl_split`, and each of the map writer's excluded nets absent or a
   constant.
-- **The table.** Every ctl port in one class, as wide as its carrier. Every
+- **The table.** Every ctl port in one class, as wide as its carrier. For an
+  M row this holds when the carrier is a field of a struct port. Every
   publication field, face field and face event is a row's carrier, or ruled
   in `NOT_PORTS`: `F_CTRL.READY`, the commit handshake, and each window's
   own `BUSY`, `TIMEOUT` and `TAG`.
@@ -1772,9 +1787,8 @@ its ledger row:
 
 Its 14 rules are the `split-*` entries of
 [`census_rules.py`](../../sw/mailbox/census_rules.py).
-Each has an arm in [`census_plants.py`](../../sw/mailbox/census_plants.py),
-24 in all. Eighteen plant a copy of the datapath, elaborated in both
-placements.
+Each has an arm in [`census_plants.py`](../../sw/mailbox/census_plants.py).
+The arms below plant a copy of the datapath, elaborated in both placements.
 
 - The processor, the MAAP engine and the map writer left in the split.
 - A class-D consumer on a G tie-off, and one that reads the port around its
@@ -1788,8 +1802,8 @@ placements.
 - The frame block on another net, a later entry read, and a port no row
   names.
 
-Six edit the table and ride on a positive control of the tracked sources in
-both placements.
+The others edit the table and ride on a positive control of the tracked
+sources in both placements.
 
 ### The crossing
 
@@ -1806,6 +1820,17 @@ stand in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py).
 To add a field, add it to both files: the generator refuses a field that no
 type carries. A one-bit flag of `F_RESTORE` or `F_NVM` needs the contract
 alone: it takes its place from the register's bit order.
+
+The generator also refuses a question whose fields are not exactly those of
+its window's `request` list in the contract. `KL_mbx` protects an open
+question by that list, so a field outside it could change while it is asked.
+A register too many in the list is refused as well: its fields would then
+not be protected with the settings.
+The two halves of a pair must be joined in one member, high word first.
+A question's member is named after the field it carries.
+The request and answer types of the mailbox's side have the members and
+widths of `WINDOW_PROTOCOL` in the same file, or nothing is written.
+A range that a constant names is compared after that, by `--crosscheck`.
 
 | What | How it crosses |
 |---|---|
@@ -1845,7 +1870,8 @@ fields change.
   control path end to end, and `KL_ctrl_split`'s tap alone: every tuple class
   it accepts or refuses, and its drop count, which it also reads on the
   datapath's own tap after a burst at the MAC. `split_mutants.py` plants
-  twenty-nine defects, each caught by the check it names.
+  defects, each caught by the check it names; `split_mutants.py --list` names
+  them.
 - `split_cdc_check.py` (`make split-cdc`) reads `KL_mbx_cdc`'s netlist. Every
   flop, output and primitive input, the primitives' resets among them, must
   read only its own clock's domain, and every clock pin one of the two clocks.
@@ -1944,14 +1970,14 @@ each fail by their kind:
 
 | Evidence | What it shows |
 |---|---|
-| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each of the wrapper cell's 219 ports in one class (C 26, F 28, R 34, E 6, M 14, G 111), every G output's cone ending only at its terminals and the two exclusions; its self-test's 182 arms: the class-D census's 132 plants (128 elaborated, two against tool stand-ins, two in its table), the [port census's](#every-port-one-class) 19 and the [split census's](#the-splits-control-face) 24, each refused by its own words, and seven controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its 59 rules (33 of the class-D census, 12 of the port census, 14 of the split census) removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
+| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
 | [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 635 at one interface and 642 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 680 at one interface, 687 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
 | the bound-talker table's timing, RTL builds only | a frame stalled inside its identity while `BOUND_EN` is cleared and set again, or set again alone, refused, and the next one passing; the host's reads beside a running copy; a word rewritten at each of 32 clocks after `BOUND_EN` is set again (lane F3 round 3; the model's frames arrive whole); since round 4, the arrival interface's table held to the verdict with the next frame, on another index, right behind it, and the owed copy gating each interface's entries (two interfaces in `run-if2`) |
-| the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own `pub_*_o` output, each source's stream_id on `pub_src_sid_o` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
-| the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field on its own port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
+| the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own field of `pub_o`, each source's stream_id on `src_sid` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
+| the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field in its own place of its struct port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
 | the same suite on the host model, in `make run-if2` | the 550 of the RTL's 642 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
 | the co-simulation (`make run-cosim`) | the firmware on the RTL through Wishbone and on the model, one scenario: identical frames at identical NOW_MS, ADP's and, since F3, ACMP's (a BIND_RX through its probe, duplicate and retry, the bound talker's ENTITY_AVAILABLE through both filters and the re-probe it allows, the other commands, and the two frames both filters refuse); the binary relinks whenever the firmware changes |
 | [`sw/firmware/ctrl/test`](../../sw/firmware/ctrl/README.md) | the port layer, the driver, the loop, the ADP core and adapter, the ACMP core, adapter and binding owner, the latency bounds, the ACMP adapter again on the contract's two-interface variant, the entity fields per shipped config, a freestanding RV32I build with no heap symbol, and (given a checkout) lwSRP's own MRP core on the port layer |
@@ -2237,7 +2263,7 @@ over sixteen entries; Vivado combines them across the hierarchy, so the
 `KL_mbx_wb` row grows and the rows of unchanged blocks move. The block RAM is
 unchanged, with no DSP. WNS is +0.151 ns at 10 ns (+0.329 ns at the first
 measurement, +0.402 ns before), with all 7,568 nets routed. The bench
-top exports every `pub_*_o` port; the switch-on SoC leaves them unread, but
+top exports every published field; the switch-on SoC leaves them unread, but
 the registers stay for their read-back. This is the block's own recipe: the
 whole-image M0s measurement of #640 needs the split image, which the
 placement switch builds.
@@ -2271,7 +2297,7 @@ Vivado's optimisation across the hierarchy. The block RAM is unchanged, with
 no DSP. WNS is +0.123 ns at 10 ns (+0.151 ns before), with all 12,761 nets
 routed. The bench top exports every face port. The switch-on SoC leaves them
 unread, but the registers stay for their read-back, and the placement switch
-connects them. Each `fw_*_o` entry is its own port, which the datapath reads
+connects them. The datapath reads every entry of `face_o`
 in parallel, so the entries stay in flip-flops.
 
 Contract 2.4's sixteen source entries (#799) add 1,024 bits of storage at
