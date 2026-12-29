@@ -1241,9 +1241,9 @@ on the wire and map to the block, 14 are CSR status, and 15 are the answer
 face.
 
 [`census_rules.py`](../../sw/mailbox/census_rules.py) names every rule above,
-the shapes', the tools' and the moved modules' included, 33 in all. It adds
-the port census's 12 ([below](#every-port-one-class)) and the split census's
-14 ([The split's control face](#the-splits-control-face)), 59 in all. The census
+the shapes', the tools' and the moved modules' included. It adds
+those of the port census ([below](#every-port-one-class)) and of the split census
+([The split's control face](#the-splits-control-face)). The census
 enforces each only where it tests that name.
 
 The census's self-test
@@ -1395,16 +1395,16 @@ contract 2.3, an additive minor: no register, field or ring of 2.2 moves.
 [`census_ports.py`](../../sw/mailbox/census_ports.py) names each port of the
 `pp_shadow` cell, inputs and outputs, under exactly one class, and the
 publication census judges the table on the netlist of each of the six
-shapes. At this head the cell has 219 ports in every shape:
+shapes. It refuses a port of the cell that the table does not name:
 
-| Class | Ports | What it means | Its carrier, which must exist |
-|---|---:|---|---|
-| C | 26 | class-D, already in contract 2.2's [publication block](#the-publication-block) or 2.4's source entries | exactly the class-D census's population |
-| F | 28 | a setting or status level the firmware writes | a `REGISTER.FIELD` of the face block |
-| R | 34 | a request and answer window that keeps the datapath's answer logic unchanged | the window's `REGISTER.FIELD` |
-| E | 6 | an event record | its event type, or `EVENT.Wn.FIELD` |
-| M | 14 | a frame or event path the placement switch connects | the `KL_mbx` port it reaches |
-| G | 111 | gone with the wrapper, tied to its reset value | its ruled reason |
+| Class | What it means | Its carrier, which must exist |
+|---|---|---|
+| C | class-D, already in contract 2.2's [publication block](#the-publication-block) or 2.4's source entries | exactly the class-D census's population |
+| F | a setting or status level the firmware writes | a `REGISTER.FIELD` of the face block |
+| R | a request and answer window that keeps the datapath's answer logic unchanged | the window's `REGISTER.FIELD` |
+| E | an event record | its event type, or `EVENT.Wn.FIELD` |
+| M | a frame or event path the placement switch connects | the `KL_mbx` port it reaches |
+| G | gone with the wrapper, tied to its reset value | its ruled reason |
 
 An F, R or E carrier must be as wide as its port, per source or per sink
 where the row says so, for no more streams than the contract carries. A G
@@ -1452,15 +1452,16 @@ a constant (`G_CARRIED` in
 [`census_split.py`](../../sw/mailbox/census_split.py)), so it needs no
 exclusion either.
 
-The census's 12 new rules (`port-*`, `g-*` in
+The census's rules for ports (`port-*`, `g-*` in
 [`census_rules.py`](../../sw/mailbox/census_rules.py)) each carry plants in
-[`census_plants.py`](../../sw/mailbox/census_plants.py), 19 in all. Eight
+[`census_plants.py`](../../sw/mailbox/census_plants.py). Some
 edit the table: a port no class names, a port two classes name, a row for a
 port the wrapper lacks, a class-C row the class-D census does not hold, an F
-and an M carrier that does not exist, an F carrier narrower than its port and
-a per-sink carrier counted once. Three edit the map writer's exclusion:
+and an M carrier that does not exist, an M carrier that names a struct port
+whole or a field it lacks, an F carrier narrower than its port and
+a per-sink carrier counted once. Others edit the map writer's exclusion:
 emptied, so the map writer's cones reach the wire, and naming a net no G cone
-reaches or a net outside the map writer. Eight edit the elaborated netlist
+reaches or a net outside the map writer. The rest edit the elaborated netlist
 itself: a G output read by another module's input; the nets of a CSR
 terminal, a memory-master terminal, a map-record output and the REBOOT
 request each also read past it; a MAAP shim output read past `pp_shadow`; a
@@ -1937,7 +1938,7 @@ each fail by their kind:
 
 | Evidence | What it shows |
 |---|---|
-| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each of the wrapper cell's 219 ports in one class (C 26, F 28, R 34, E 6, M 14, G 111), every G output's cone ending only at its terminals and the two exclusions; its self-test's 182 arms: the class-D census's 132 plants (128 elaborated, two against tool stand-ins, two in its table), the [port census's](#every-port-one-class) 19 and the [split census's](#the-splits-control-face) 24, each refused by its own words, and seven controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its 59 rules (33 of the class-D census, 12 of the port census, 14 of the split census) removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
+| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
 | [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 635 at one interface and 642 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 680 at one interface, 687 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |

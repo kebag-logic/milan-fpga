@@ -9,8 +9,8 @@ may go, is decided port by port here, from the netlist census_elab.py builds,
 in every shape the builder builds (#665).
 
 THE POPULATION is every port of the KL_pp_shadow module, as the elaborated
-datapath's pp_shadow cell declares it: inputs and outputs alike, 219 at the
-head this was written at. ``PORTS`` names each under one class (#665):
+datapath's pp_shadow cell declares it: inputs and outputs alike. ``PORTS``
+names each under one class (#665):
 
   C  class-D, already carried by contract 2.2's publication block and 2.4's
      source entries: exactly publication_census.CLASS_D_PORTS and the
