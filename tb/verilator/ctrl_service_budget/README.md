@@ -194,6 +194,8 @@ At 8x8/2if no row is held (#872), so none gives a largest base there.
 Where the linker puts the code moves the base: at 8x8/2if one image had 34,364 to 37,259 CPU cycles over eight layouts.
 So one run before a change and one after it do not tell what the change costs.
 [`link_layouts.py`](link_layouts.py) builds a point eight times, each with 16 more cache lines of space in the hot code, and runs the same groups on each.
+An 8x8 image has no room for that space within its ledgered tiles.
+So [`over_ledger.py`](over_ledger.py) raises the limit for these images by the space alone.
 It writes the eight bases to `layouts.json`, and compares them with the record of a tree without the change:
 
 ```sh

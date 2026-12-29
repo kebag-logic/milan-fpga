@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import json
+import math
 import os
 from pathlib import Path
 from typing import NamedTuple
@@ -25,6 +26,8 @@ import build as builder
 
 #: A cache line in bytes, and the layouts: the cache lines of space each one has.
 LINE, GAPS = 64, tuple(range(0, 128, 16))
+#: The bytes of rom in half a tile, the ledger's step (ctrl_memory.py).
+HALF_TILE = 2048
 #: The function the space goes in front of, MAAP's poll, which the hot list places right behind ACMP's core. The space
 #: is in the function's own section, so the hot list stays the recorded one (ctrl_hot.py).
 SOURCE, BEFORE = 'ctrl/maap/maap_mbx.c', 'static bool poll(void *ctx)\n{\n'
@@ -51,10 +54,13 @@ class Difference(NamedTuple):
 
 
 def layout(gap: int, plant: str = 'none') -> builder.Plant | str:
-    """The firmware of one layout: its space in the hot code and the planted change's edits."""
+    """The firmware of one layout: its space in the hot code, the half tiles that space may take past the point's
+    entry in the memory ledger, and the planted change's edits."""
     lines, edits = PLANTS[plant]
     space = (SPACE.format(LINE * (gap + lines)) if gap + lines else '') + BEFORE
-    return builder.Plant(f'layout-{gap}-{plant}', SOURCE, BEFORE, space, edits) if gap + lines or edits else 'none'
+    over = math.ceil(LINE * (gap + lines) / HALF_TILE) / 2
+    return (builder.Plant(f'layout-{gap}-{plant}', SOURCE, BEFORE, space, edits, over)
+            if gap + lines or edits else 'none')
 
 
 def dearest(results: list[dict]) -> int:

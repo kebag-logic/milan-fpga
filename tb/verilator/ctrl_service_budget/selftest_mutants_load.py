@@ -5,12 +5,14 @@
 defect; selftest_mutants.MUTANTS takes them."""
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from unittest.mock import patch
 
 import base_bound
 import link_layouts
 import load_grade
+import over_ledger
 
 
 def _first_row_named(root: object, point: str, f: Callable = base_bound.largest) -> base_bound.Bound:
@@ -37,4 +39,8 @@ MUTANTS: dict[str, Callable[[], list]] = {
         link_layouts, 'difference', lambda a, b, f=link_layouts.difference: f(a, {**b, 'variant': a['variant']}))],
     'layouts: every layout the same image': lambda: [patch.object(
         link_layouts, 'layout', lambda gap, plant='none', f=link_layouts.layout: f(0, plant))],
+    "layouts: a layout's space held to the product's entry": lambda: [patch.object(
+        link_layouts, 'layout', lambda gap, plant='none', f=link_layouts.layout: f(gap, plant) if gap == 0 else
+        dataclasses.replace(f(gap, plant), over=0.0))],
+    'layouts: the ledger not raised': lambda: [patch.object(over_ledger, 'raised', lambda ledger, tiles: dict(ledger))],
 }

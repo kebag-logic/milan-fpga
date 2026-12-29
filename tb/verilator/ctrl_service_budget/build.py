@@ -24,11 +24,13 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import arm_path
 import declaring_outputs
 import notice_window
 import observers
+import over_ledger
 import talker_notice
 import poll_items
 import save_window
@@ -249,12 +251,14 @@ class Plant:
     """A planted firmware defect that a client of this harness builds and grades itself (#665,
     nvm_split_target): its name, its source file under sw/firmware (ctrl/... or ctrl_nvm/...), an
     anchor unique in that file and what replaces it, and the plant's further edits of the same tree, each
-    (file in it, anchor, replacement). MUTATIONS' controls are run.py's own."""
+    (file in it, anchor, replacement), and the tiles its image may plan past its point's entry, for space that
+    no product has (link_layouts.py). MUTATIONS' controls are run.py's own."""
     name: str
     path: str
     anchor: str
     replacement: str
     also: tuple[tuple[str, str, str], ...] = ()
+    over: float = 0.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -354,6 +358,8 @@ def firmware(out: Path, shape: str, n_if: int, mutation: str | Plant = 'none', v
     if mailbox is not None:
         entry = [str(HERE / 'mailbox_at.py'), f'0x{mailbox:08x}',
                  str(variant_fixture(out, variant)) if variant != 'none' else '-']
+    if isinstance(mutation, Plant) and mutation.over:
+        entry = [str(HERE / 'over_ledger.py'), str(mutation.over), *entry]
     ledgered = ledgered_point(shape, n_if)
     run([sys.executable, '-B', *entry,
          '--config', str(ROOT / 'configs' / (shape + '.yaml')), '--interfaces', str(n_if),
@@ -924,7 +930,10 @@ def build(build_dir: Path, shape: str, n_if: int, mutation: str = 'none', varian
     if core.xip:
         elf, rom_elf, flash_image = xip_image(build_dir, elf, split_soc.fixture_addresses(flash)['flash'])
     table = symbols(elf)
-    with split_soc.ledgered_plan(ledgered_point(shape, n_if)):
+    ledger = split_soc.milan_soc.ctrl_memory.LEDGERED
+    over = mutation.over if isinstance(mutation, Plant) else 0.0
+    with patch.dict(ledger, over_ledger.raised(ledger, over)), \
+            split_soc.ledgered_plan(ledgered_point(shape, n_if)):
         spec = split_soc.build(build_dir, shape, rom_elf, n_if, core)
     refused = cpu_clock_refusals(spec)
     if refused:
