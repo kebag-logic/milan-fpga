@@ -8,13 +8,13 @@
 // same sequences was green - the same divergence class as the VERSION
 // 0x002D +1-key seeder shift that VERSION 0x0030 fixed by hoisting
 // always_ff-local `automatic` temporaries to module-scope wires (see
-// KL_aecp_response_builder w_odsd_* and the matching lb_a0_w/lb_a1_w/
-// lb_nxt_w hoist in KL_chan_map_capture). RTL sims cannot see that class:
+// KL_aecp_response_builder w_odsd_* and the matching lb_queue0_w/lb_queue1_w/
+// lb_next_ch_w hoist in KL_chan_map_capture). RTL sims cannot see that class:
 // Verilator agrees with the RTL intent, synthesis is what diverges. This
 // leg therefore simulates a SYNTHESIZED form of the module: yosys
 // (proc; opt; memory; opt -full) lowers the always_ff processes, inlines
 // the functions/automatic temporaries, and decomposes both RAMs
-// (map_r, lb_hold_r) into explicit write-enable decode and read-mux
+// (map_r, loop_pair_r) into explicit write-enable decode and read-mux
 // trees - the exact structures a shifted binding would land in - and the
 // checks below then pin the decode BY VALUE:
 //

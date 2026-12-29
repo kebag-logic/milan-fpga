@@ -1,0 +1,116 @@
+# The inner names of KL_chan_map_capture that changed, old and new. scripts/signal_rename.py checks them.
+module KL_chan_map_capture
+
+# sizes
+TDMPW_C         TDM_PAIR_W_C
+LB_PPS_C        LB_PAIRS_PER_STREAM_C
+LBPW_C          LB_PAIR_W_C
+LB_QPTRW_C      LB_PLACE_W_C
+LB_QAW_C        LB_QUEUE_ADDR_W_C
+LB_TARGET_C     LB_FILL_AIM_C
+LB_LEFT_C       LB_LEFTOVER_AIM_C
+LB_HOLDW_C      LB_REPEAT_W_C
+LB_DROPW_C      LB_DROP_W_C
+LB_POPW_C       LB_POP_W_C
+CAND_TDM_C      ROW_TDM_C
+CAND_LOOP_C     ROW_LOOP_C
+N_CAND_C        N_ROWS_C
+CANDW_C         ROW_W_C
+
+# LOOP: from the beats of a received stream to pairs
+lb_chpos_r      lb_first_ch_r
+lb_ok_w         lb_beat_ok_w
+lb_w0_w         lb_keep0_w
+lb_w1_w         lb_keep1_w
+lb_a0_w         lb_queue0_w
+lb_a1_w         lb_queue1_w
+lb_nxt_w        lb_next_ch_w
+stash_vld_r     stash_full_r
+stash_val_r     stash_sample_r
+stash_strm_r    stash_stream_r
+stash_open_w    stash_put_w
+CF_STASH_SMP0_C FORM_STASH_SMP0_C
+CF_SMP0_ZERO_C  FORM_SMP0_ZERO_C
+CF_SMP0_SMP1_C  FORM_SMP0_SMP1_C
+CF_SMP1_ZERO_C  FORM_SMP1_ZERO_C
+cm0_v_w         pair0_valid_w
+cm0_l_w         stash_or_zero_w
+cm0_form_w      pair0_form_w
+cm0_addr_w      pair0_queue_w
+lb_pair01_w     beat_is_pair_w
+cm1_solo_v_w    smp1_alone_w
+cm1_v_w         pair1_valid_w
+cm1_form_w      pair1_form_w
+cm1_addr_w      pair1_queue_w
+
+# the pairs that wait before the queues
+skid_addr_r     skid_to_queue_r
+skid_strm_r     skid_stream_r
+skid_v_r        skid_valid_r
+skid_wp_r       skid_wr_ptr_r
+skid_rp_r       skid_rd_ptr_r
+beat_wp_r       beat_wr_ptr_r
+skid_wp0_w      skid_place0_w
+skid_wp1_w      skid_place1_w
+skid_acc0_w     skid_take0_w
+skid_acc1_w     skid_take1_w
+skid_ovf0_w     skid_lost0_w
+skid_ovf1_w     skid_lost1_w
+enq0_v_w        enq0_valid_w
+enq0_addr_w     enq0_queue_w
+enq1_v_w        enq1_valid_w
+skid_enq_n_w    enq_count_w
+skid_kill_w     skid_flushed_w
+
+# the queues
+lb_q_r          queue_mem_r
+q_wr_r          queue_wr_ptr_r
+q_rd_r          queue_rd_ptr_r
+q_cnt_r         queue_count_r
+q_fed_r         queue_fed_r
+q_primed_r      queue_primed_r
+push_ram_w      push_valid_w
+push_same_w     push_pop_same_w
+push_pop_n_w    push_leave_count_w
+push_cnt1_w     push_fill_w
+push_rd1_w      push_rd_ptr_w
+push_drop_w     push_full_w
+push_pair_w     push_queue_w
+pop_pair_w      pop_queue_w
+pop_rd_w        pop_rd_ptr_w
+pop_cnt_w       pop_fill_w
+pop_hold_w      pop_repeat_w
+pop_act_w       pop_take_w
+pop_dup_w       pop_underrun_w
+pop_drop_n_w    pop_drop_count_w
+pop_n_w         pop_leave_count_w
+q_rdata_r       pop_data_r
+lb_hold_r       loop_pair_r
+pop_ret_v_r     pop_data_valid_r
+pop_ret_pair_r  pop_data_queue_r
+prime_set_w     pdu_ended_w
+flush_clr_w     queue_flushed_w
+
+# the recentre
+rc_arm_r        recentre_asked_r
+rc_dec_r        recentre_decided_r
+rc_hold_r       recentre_repeat_count_r
+rc_drop_r       recentre_drop_count_r
+act_hold_r      repeats_to_go_r
+act_drop_r      walk_drop_count_r
+lb_sof_r        next_beat_starts_pdu_r
+rc_pair_w       recentre_queue_w
+rc_left_w       leftover_w
+rc_pdu_start_w  pdu_start_w
+rc_short_w      leftover_low_w
+rc_over_w       leftover_high_w
+rc_hold_n_w     repeat_count_w
+rc_drop_n_w     drop_count_w
+
+# the walk
+tdm_snap_take_w tdm_snap_defer_w
+ent_l_w         entry_l_w
+ent_r_w         entry_r_w
+cand_w          source_sample_w
+
+elsewhere  scripts/check_gptp_docs.py  cand_w  # of KL_gptp_gmii_launch
