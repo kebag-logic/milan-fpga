@@ -69,7 +69,7 @@ Two models run in lockstep on one bus clock, and no new simulation top is writte
   The CPU is the shipping VexiiRiscv with the split instruction cache, at the 100 MHz product clock (the owner's decision of 2026-10-30 on #665), on this base's own CPU clock input.
   Its firmware memory holds the platform image, linked unmodified and twice, as the split boot simulation links it.
   The one difference from those SoCs is the mailbox: only `KL_mbx_wb` and the record mover behind it, `KL_mbx_dma`, are built, and the mover's host port is on pads.
-  The SoC has no MDIO pair, so the image polls no PHY: every figure and verdict of this page is [without the PHY poll](#without-the-phy-poll).
+  The SoC has the PHY's MDIO pair and the link-status word on pads (`boot_soc.PhyBoundary`), so the image polls its PHY as the product's does ([The PHY poll](#the-phy-poll)).
 - **The split top** is milan_dp's [`tb_split_top.sv`](../milan_dp/tb_split_top.sv): `KL_mbx`, `KL_mbx_cdc`, the two byte crossings and `milan_datapath` with `CTRL_SPLIT_P = 1`, built by its own recipe at the point's shape and interfaces ([its page](../milan_dp/README.md#the-split-placements-control-path-obj_split-665)).
   The datapath gets the shape's whole parameter set from the builder itself (`endstation_builder.datapath_params`, what the SoC's export instantiates): the streams, their channels, the clocks' rates and the receive filter among them.
   `wire_build.SUBSTITUTED` names the one parameter this bench replaces, `GPTP_PLANE_EN_P` (see [Limits](#limits)).
@@ -191,18 +191,23 @@ An AECP IN_PROGRESS answer to a getter is a finding.
 Nothing is left out for the log's end: a log that ends inside a graded command's bound is a finding.
 Each path must hold its whole number of samples, one a draw, and the acquisition's, the announces' and the startup advertisement's own.
 
-### Without the PHY poll
+### The PHY poll
 
-The shipped image reads the PHY over MDIO ([the platform's page](../../../sw/firmware/ctrl/plat/README.md), #919); the image under test does not, so its figures lack that time.
-The poll starts every 125 ms and gives the loop one frame a call.
-The longest frame measured is 145.95 us ([the split boot simulation](../ctrl_split_boot/README.md), at 8x8), and the firmware states 155 us as its ceiling, `CTRL_PLAT_PHY_STEP_US`.
-One poll is at most 18 frames: 5 to resolve the link, 4 to confirm a changed rate and 9 for the advertisement.
-So it takes at most 18 x 155 us = 2.79 ms, which the table gives beside each graded path's margin.
+The image reads the PHY over MDIO every 125 ms, one frame a call of the loop ([the platform's page](../../../sw/firmware/ctrl/plat/README.md), #919), so every figure holds what those frames take from the loop (#1268).
+The testbench is the PHY, the split boot simulation's own model ([`split_phy.hpp`](../ctrl_split_boot/split_phy.hpp)): 1000BASE-T full duplex, its link raised by the script.
+Interface 0's link and speed at the datapath are the ones the firmware publishes in the link-status word, as in the product.
+Interface 1 at 8x8 has no PHY: its link is the script's.
 
-- The margin is the least distance of any sample to any of its limits: an interval's lower limit and ADP's 200 ms startup ceiling count too.
-- `PASS` needs a margin over the 2.79 ms. A smaller one is `NOT SHOWN`: the bench cannot say that the shipped image holds that limit. The run then has a finding and exits 1.
-- A zero ADP delay, which the firmware may draw, gives `NOT SHOWN`: the period is then 5,000 ms, 2 ms over the graded lower limit.
-- Each verdict line ends with `without the PHY poll`.
+The grader refuses a log with no MDIO frame or no publication: its image is not the product's.
+These are findings:
+
+- a frame, from the pins leaving 0 to their return, longer than the 155 us the firmware states (`CTRL_PLAT_PHY_STEP_US`);
+- a poll that starts sooner than 125 ms after the one before, or half a period late or more, so a poll left out is seen, up to the log's end;
+- a link word before the first draw other than up at 1000 Mb/s full duplex, or any other word published after it.
+
+The table's `in a poll` counts, for each graded path that runs from one event to another, the samples in which an MDIO frame ran.
+A steady poll is four frames in 1.15 ms of each 125, so draws spread over the period would seldom meet one.
+One draw in four therefore waits for the poll's first frame before its bind, and another one in four before its AEM command.
 
 ### The load's counts
 
@@ -392,7 +397,8 @@ It then grades synthetic logs of two draws, MAAP's acquisition and ADP's startup
 Each clean log must pass, and each control must be refused or found by its own words.
 
 The clean logs are `clean`, `clean-announce-interval` and `clean-two-interfaces`, with no finding.
-The fourth, `zero-adp-delay`, is `clean-announce-interval` with a zero ADP delay, and must have one finding alone, the `NOT SHOWN` of its advertise period.
+The fourth, `zero-adp-delay`, is `clean-announce-interval` with a zero ADP delay, a legal draw that leaves its advertise period 2 ms over the graded lower limit.
+In each of them the first unbind, and no other graded sample, must meet a poll.
 The fifth, `clean-loaded`, is `clean` under a load as the model logs it: a stream from before the first draw; a burst right before each bind and AEM command; one at each of MAAP's five arms and ADP's two, a lead before its deadline, the last ones' past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; each echo skipped before the ANNOUNCE and found after it; then 70 unrelated frames sent, each right behind a stream's.
 It must report its load exactly: of MAAP's 5 offers queued, 4 delivered and 3 expiries met (the cancelled arm's burst is delivered and meets none).
 So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
@@ -424,8 +430,14 @@ So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
 | `unanswered-before-the-end` | a command 300 ms before the log ends, unanswered | `has no final response` |
 | `log-ends-inside-a-bound` | the same command 49 ms before the log ends | `LOG: it ends 49.000 ms after aecp-get_configuration-1` |
 | `egress-past-reserve` | the third PROBE 11 ms and one cycle late at the MAC (#868 item 4) | `maap.egress: 11.` |
-| `margin-within-the-phy-poll` | the third PROBE 8.5 ms late, 2.5 ms inside the reserve | `maap.egress: NOT SHOWN without the PHY poll` |
-| `low-limit-within-the-phy-poll` | the second PROBE 17 ms late, so the third follows 502 ms after it | `maap.probe_interval: NOT SHOWN without the PHY poll` |
+| `image-without-the-phy-poll` | no MDIO frame and no publication, as an image without the poll gives | `the image does not poll its PHY` |
+| `poll-that-publishes-nothing` | the frames there, no publication | `and 0 publications of the link` |
+| `mdio-frame-over-its-time` | one MDIO frame of 155.01 us | `PHY: an MDIO frame of 155.01 us` |
+| `poll-left-out` | one poll's frames gone, 250 ms between its neighbours | `polls off their period` |
+| `poll-too-soon` | a frame 65 ms after a poll's start | `polls off their period, the first 65.000 ms` |
+| `polls-that-stop` | no poll in the last 300 ms | `PHY: no poll started in the log's last` |
+| `link-not-up-before-the-draws` | the first poll's publication gone | `the link word before the first draw is [0], not 13` |
+| `link-that-falls` | link down published after the draws | `on a link that never fell` |
 | `interval-error-past-reserve` | the next deadline armed 11 ms after its PROBE left | `maap.interval_error: 11.` |
 | `probe-draw-outside-reserve` | a probe interval drawn at 590 ms | `outside the reserved 511 to 589 ms` |
 | `probe-interval-outside-clause` | the second PROBE 42 ms late, its interval 600.03 ms | `is not strictly inside 500 to 600 ms` |
@@ -488,7 +500,7 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 - The CSR window's AXI4-Lite access is the testbench's, on the datapath clock; the product's Wishbone bridge and crossing are not modelled.
 - `KL_mbx`'s host port is joined straight to the CPU half, where the product has [`KL_chi_top`](../../../hdl/milan/chi/KL_chi_top.sv) between them; the byte crossings' FIFOs are verilog-axis ones, sixteen bytes deep as the LiteX ones of the product.
 - A received beat that the datapath refuses waits outside every figure, so a run with one fails.
-- The image polls no PHY: see [Without the PHY poll](#without-the-phy-poll).
+- The PHY's link never falls in a run, so no figure holds a poll that publishes a loss, up to 18 frames; the [split boot simulation](../ctrl_split_boot/README.md) has those. Interface 1 has no PHY.
 - The flash is blank and erases and programs at once, as in the CPU budget harness.
 - The firmware polls the mailbox (`CTRL_MBX_WFI` undefined), as the platform is linked.
 - MAAP draws its intervals from an xorshift32 seeded with the MAC plus NOW_MS at `maap_begin` (B.3.6.1), which the boot fixes in a cycle-true model. So every run at a point draws the same intervals; the seeds move the stimulus and its load against each expiry, which is what moves the egress.

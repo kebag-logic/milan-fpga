@@ -33,6 +33,9 @@
 //  - the flash device, the CPU budget harness's native model, blank; it refuses
 //    a write outside the flash map's journal;
 //  - the UART, read and never written;
+//  - the PHY of interface 0 (split_phy.hpp, #1268): the peer on the image's
+//    MDIO pins, its link the script's; the datapath gets the link and the speed
+//    the firmware publishes in the link-status word, as MilanMAC gives them;
 //  - every interface past the first (#868), which the split top gives to the
 //    bench with no datapath behind it: its link level, and its frames at
 //    KL_mbx's own byte boundary, one byte a bus cycle, as the CPU budget
@@ -77,6 +80,7 @@
 //                                          interface (comma-separated)
 //   CSRW|CSRR <cycle> <offset> <value> <cycles>  a CSR window access
 //   RXSTALL <cycle>                        a received beat the datapath refused
+//   PHYF, PHYW, PHYP and PHYT              split_phy.hpp's
 //   UART <cycle> <hex byte>; READY <cycle>; MARK <cycle> <label>
 //   SUMMARY sys=<cycles> ...
 // and, for diagnosis only, with WIRE_HOST_LOG=<from>:<to> bus cycles set:
@@ -88,6 +92,7 @@
 #include "Vtb_split_top.h"
 #include "wire_config.hpp"
 #include "flash.hpp"
+#include "split_phy.hpp"
 #include "verilator_harness.hpp"
 #include <array>
 #include <cstdint>
@@ -214,6 +219,10 @@ bool is_stream(const std::vector<std::uint8_t>& f) {
     return f.size() >= stream_header && f[12] == 0x81 && f[13] == 0x00 && f[16] == 0x22 && f[17] == 0xF0 && f[18] == 0x02;
 }
 
+//! A poll's first MDIO frame: one with none in the 20 ms before it (its own frames follow within milliseconds, the
+//! next poll's after 125 ms, ctrl_plat_phy.h THE PACE).
+constexpr std::uint64_t poll_gap = sys_hz / 50u;
+
 class Bench {
 public:
     Bench(const char* script, const char* transcript) : flash_(0, 0), out_(transcript) {
@@ -221,6 +230,7 @@ public:
         flash_.journal(journal_offset, journal_size);  // the device refuses a write outside the flash map's journal
         std::ifstream input(script);
         if (!input) throw std::runtime_error("cannot open the stimulus script");
+        phy_.link(false);   // the script raises it
         for (std::string line; std::getline(input, line);) {
             if (line.empty() || line[0] == '#') continue;
             std::istringstream words(line);
@@ -249,6 +259,11 @@ public:
         host_sample(cpu, top);
         csr_sample(cpu);
         uart_sample(cpu);
+        phy_.sample(cpu, sys_);
+        if (phy_.busy()) {
+            if (sys_ > mdio_last_ + poll_gap) ++polls_;
+            mdio_last_ = sys_;
+        }
         if (fired_) {
             rx_fired();
             tx_fired();
@@ -298,7 +313,9 @@ public:
         cpu.flash_tx_ready = !flash_pending_ && cpu.flash_cs;
         cpu.flash_rx_valid = flash_pending_ && sys_ >= flash_at_;
         cpu.flash_rx_data = flash_response_;
-        top.link_up = link_ & 1u;
+        cpu.phy_reply = phy_.reply();
+        top.link_up = cpu.phy_status & 1u;            // milan_mac_link_status: link, speed (milan_soc.MilanMAC)
+        top.mac_speed = (cpu.phy_status >> 1) & 3u;
         top.bench_link_up = link_;
         top.bench_tx_ready = 1;
         bench_drive(top);
@@ -646,6 +663,10 @@ private:
                     if (!waiting_) { wait_until_ = sys_ + std::stoull(s.args.at(1)); waiting_ = true; }
                     if (sys_ < wait_until_) return;
                     waiting_ = false;
+                } else if (s.args.at(0) == "poll") {     // until the PHY's next poll puts its first frame on the pins
+                    if (!waiting_) { polls_seen_ = polls_; waiting_ = true; }
+                    if (polls_ == polls_seen_) return;
+                    waiting_ = false;
                 } else if (s.args.at(0) == "now") {      // until NOW_MS reaches the value
                     if (now_ms_ < std::stoul(s.args.at(1))) return;
                 } else if (s.args.at(0) == "streams") {  // until that many streams of the entity are on the wire
@@ -671,6 +692,7 @@ private:
                 const unsigned i = unsigned(std::stoul(s.args.at(0)));
                 if (i >= n_if) throw std::runtime_error("no interface " + s.args.at(0));
                 link_ = s.args.at(1) == "1" ? (link_ | (1u << i)) : (link_ & ~(1u << i));
+                if (i == 0) phy_.link(link_ & 1u);
             } else if (s.op == "frame") {            // frame <if> <tag> <hex>
                 queue(unsigned(std::stoul(s.args.at(0))), Frame{s.args.at(1), unhex(s.args.at(2)), sys_});
             } else if (s.op == "defload") {
@@ -731,6 +753,9 @@ private:
     unsigned b_rx_frames_ = 0;
     unsigned b_tx_frames_ = 0;
     unsigned loads_ = 0;
+    milan::tb::Phy phy_;
+    std::uint64_t mdio_last_ = 0;
+    unsigned polls_ = 0, polls_seen_ = 0;
     unsigned link_ = 0;
     bool sent_wait_ = false;
     bool b_rx_offered_ = false;
@@ -812,6 +837,7 @@ void initialize(Vsim& cpu, Vtb_split_top& top) {
     cpu.milan_csr_ack = 0;
     cpu.mbx_host_ack = 0;
     cpu.mbx_host_rdata = 0;
+    cpu.phy_reply = 1;
     top.sys_clk = top.dp_clk = 0;
     top.sys_rst_n = top.dp_rst_n = 0;
     top.host_req_i = top.host_we_i = 0;

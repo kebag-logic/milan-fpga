@@ -211,6 +211,10 @@ class Log:
     offers: list[Offer] = field(default_factory=list)
     #: Each tag's frames received whole, at the MAC (RXW) or at the bench's KL_mbx boundary (RXB): their last beats.
     received: dict[str, list[int]] = field(default_factory=dict)
+    #: The PHY's side (split_phy.hpp): each MDIO frame's first and last cycle, address and register, and each word the
+    #: firmware published to milan_mac_link_status.
+    mdio: list[tuple[int, int, int, int]] = field(default_factory=list)
+    published: list[tuple[int, int]] = field(default_factory=list)
     ready: int | None = None
     summary: str = ''
     tally: str = ''
@@ -224,7 +228,7 @@ def whole(octets: str, data: str) -> bytes:
 
 
 def parse(text: str, sys_hz: int) -> Log:
-    """Every line the grade reads; others (UART, CSRW, CSRR, MARK) are kept out."""
+    """Every line the grade reads; others (UART, CSRW, CSRR, MARK, PHYW, PHYT) are kept out."""
     log = Log()
     announced: set[int] = set()
     for line in log.lines:
@@ -275,6 +279,10 @@ def parse(text: str, sys_hz: int) -> Log:
             log.offers.append(Offer(int(w[1]), w[2], int(w[3]), int(w[4]), int(w[5]),
                                     None if w[6] == '-' else int(w[6]), [int(n) for n in w[7].split(',')],
                                     frozenset(announced)))
+        elif w[0] == 'PHYF':
+            log.mdio.append((int(w[1]), int(w[2]), int(w[3]), int(w[4])))
+        elif w[0] == 'PHYP':
+            log.published.append((int(w[1]), int(w[2])))
         elif w[0] == 'READY' and log.ready is None:
             log.ready = int(w[1])
         elif w[0] == 'SUMMARY':

@@ -250,7 +250,7 @@ def config_header(out: Path, spec: dict, words: dict, flash_map: Path) -> Path:
 def verilate(out: Path, spec: dict, mdir: Path) -> Path:
     """The native model: the CPU half's export and wire_main.cpp, linked with the split top's archive."""
     native = out / 'native'
-    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{SIBLING} -I{mdir}'
+    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{SIBLING} -I{BOOT} -I{mdir}'
     boot.run(['verilator', '--cc', '--exe', '-Wno-fatal', '-Werror-USERERROR', '-Wno-BLKANDNBLK', '-Wno-WIDTH',
               '-Wno-COMBDLY', '-Wno-CASEINCOMPLETE', '--top-module', 'sim', '--Mdir', str(native), '-O3',
               '--output-split', '5000', '--output-split-cfuncs', '500', '-CFLAGS', flags,
@@ -272,7 +272,8 @@ def inputs(out: Path, spec: dict) -> dict[str, str]:
     files = [Path(spec['elf']), *sorted(Path(spec['elf']).parent.glob('*.h')),
              *sorted((out / 'soc/gateware').glob('*.init')), out / 'wire_config.hpp',
              HERE / 'wire_main.cpp', HERE / 'wire_soc.py', HERE / 'wire_build.py', out / 'split' / SPLIT_ARCHIVE,
-             SIBLING / 'flash.hpp', *TOOLS, *[Path(s) for s in spec['sources']], *split_sources(out, spec),
+             SIBLING / 'flash.hpp', BOOT / 'split_phy.hpp', *TOOLS, *[Path(s) for s in spec['sources']],
+             *split_sources(out, spec),
              *map(Path, spec.get('generator_modules', ())), *read_by_tools(out),
              *([ROOT / 'configs' / (spec['shape'] + '.yaml')] if 'shape' in spec else [])]
     found = {}

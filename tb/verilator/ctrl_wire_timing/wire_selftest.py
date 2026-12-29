@@ -12,6 +12,8 @@ before the MAC. The announce log adds a second ANNOUNCE and ADP's periodic
 ENTITY_AVAILABLEs over 34 s, and the loaded log the bursts of a plan and one
 stream. Each clean log must pass. Each control then
 changes one thing and must be graded by its own words: refused, or a finding.
+The PHY's side is a poll of its frames every 125 ms and the link word it
+publishes, down first (#1268).
 shifted-clock is #868 item 4's grader with a shifted clock: the clean log
 graded at another clock, which the clock check refuses before any figure is
 converted; egress-past-reserve is its egress delay planted past the 11 ms
@@ -68,6 +70,26 @@ def answered(command: bytes, status: int = 0) -> str:
     return bytes(frame).hex()
 
 
+#: The synthetic PHY: the first poll's millisecond, so that the first draw's unbind (160 ms) meets the second; a poll's
+#: registers (BMSR, PHYSR, BMCR, the extended status), its frames 146 us each and 150 us apart (#919).
+FIRST_POLL_MS, POLL_MS, POLL_FRAMES, MDIO_CYCLES, MDIO_STEP = 35, 125, (1, 17, 0, 15), 14_600, 15_000
+
+
+def polled(ms_count: int) -> list[str]:
+    """The PHY's lines: link down as the poll arms, then each poll's frames and the link it publishes, up."""
+    out = [f'PHYP {MS} 0']
+    for begin in range(FIRST_POLL_MS * MS + 20, (ms_count - 1) * MS, POLL_MS * MS):
+        out += [f'PHYF {begin + n * MDIO_STEP} {begin + n * MDIO_STEP + MDIO_CYCLES} 1 {register}'
+                for n, register in enumerate(POLL_FRAMES)]
+        out.append(f'PHYP {begin + len(POLL_FRAMES) * MDIO_STEP} {g.LINK_1000_FULL}')
+    return out
+
+
+def of_poll(line: str, begin_ms: int, end_ms: int, kind: str = 'PHYF') -> bool:
+    """One of the PHY's lines between two milliseconds."""
+    return line.startswith(kind) and begin_ms * MS <= int(line.split()[1]) < end_ms * MS
+
+
 def stamp(line: str) -> tuple[int, bool]:
     """A line's place in the log: its cycle, a LOAD line's the cycle it was queued at (its sixth word), after the
     other lines of that cycle, as the model prints a frame's end before it queues."""
@@ -95,7 +117,7 @@ class Synth:
     """A synthetic log: its lines, and each channel's commits so far."""
 
     def __init__(self, ms_count: int) -> None:
-        self.lines = [f'MS {k * MS} {k}' for k in range(1, ms_count)] + [f'READY {2 * MS}']
+        self.lines = [f'MS {k * MS} {k}' for k in range(1, ms_count)] + [f'READY {2 * MS}', *polled(ms_count)]
         self.heads = dict.fromkeys(range(len(g.CHANNELS)), 0)
 
     def send(self, at: int, channel: str, frame: str) -> None:
@@ -516,8 +538,6 @@ def cancelled(lines: list[str]) -> list[str]:
     return inserted(lines, f'TMR {300 * MS} {(2 << 30) | 2:08x} 598')
 
 
-#: The clean log's second PROBE this much later leaves 502 ms to the third: 2 ms over B.3.4.2's lower limit.
-LOW_SHIFT = (PROBE_DRAWS[1] - 502) * MS
 #: Each control: its name, the log, the clock, the interfaces and ANNOUNCEs it is graded at, and the words its
 #: refusal or finding must carry.
 CONTROLS = (
@@ -573,12 +593,24 @@ CONTROLS = (
     # MAAP (#868 items 2 and 4)
     ('egress-past-reserve', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 11 * MS + 1), SYS_HZ, 1, 1,
      'maap.egress: 11.'),
-    # a margin a PHY poll could use up (#919): MAAP's egress 8.5 ms after its millisecond, inside the 11 ms reserve by
-    # less than the poll's 2.79 ms; and an interval that near its lower limit, which no upper bound shows
-    ('margin-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 8 * MS + 50_000), SYS_HZ,
-     1, 1, 'maap.egress: NOT SHOWN without the PHY poll: its margin of 2.'),
-    ('low-limit-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 2), LOW_SHIFT), SYS_HZ, 1,
-     1, 'maap.probe_interval: NOT SHOWN without the PHY poll: its margin of 2'),
+    # the PHY's poll (#1268): an image without it, as the bench had, and one that polls and publishes nothing; a frame
+    # over its stated time; a poll left out, one too soon, polls that stop; and a link not up, or that falls
+    ('image-without-the-phy-poll', lambda: without(clean().text(), lambda ln: ln.startswith('PHY')), SYS_HZ, 1, 1,
+     'REFUSED: 0 MDIO frames and 0 publications of the link: the image does not poll its PHY'),
+    ('poll-that-publishes-nothing', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP')), SYS_HZ, 1, 1,
+     'and 0 publications of the link: the image does not poll its PHY'),
+    ('mdio-frame-over-its-time', lambda: inserted(clean().text(), f'PHYF {36 * MS} {36 * MS + 15_501} 1 1'), SYS_HZ, 1,
+     1, 'PHY: an MDIO frame of 155.01 us, its stated cost is 155 us'),
+    ('poll-left-out', lambda: without(clean().text(), lambda ln: of_poll(ln, 280, 290)), SYS_HZ, 1, 1,
+     'PHY: 1 polls off their period, the first 250.000 ms after the one before it'),
+    ('poll-too-soon', lambda: inserted(clean().text(), f'PHYF {350 * MS} {350 * MS + MDIO_CYCLES} 1 1'), SYS_HZ, 1, 1,
+     'polls off their period, the first 65.000 ms'),
+    ('polls-that-stop', lambda: without(clean().text(), lambda ln: of_poll(ln, 1500, 1800)), SYS_HZ, 1, 1,
+     "PHY: no poll started in the log's last"),
+    ('link-not-up-before-the-draws', lambda: without(clean().text(), lambda ln: of_poll(ln, 30, 100, 'PHYP')), SYS_HZ,
+     1, 1, 'PHY: the link word before the first draw is [0], not 13'),
+    ('link-that-falls', lambda: inserted(clean().text(), f'PHYP {1700 * MS} 0'), SYS_HZ, 1, 1,
+     f'PHY: the link word 0 published at cycle {1700 * MS}, on a link that never fell'),
     # the next deadline armed 11 ms after its PROBE left: every frame's egress and every draw in range, the
     # interval at the wire 11 ms past its draw
     ('interval-error-past-reserve', lambda: clean(late_arm_ms=11).text(), SYS_HZ, 1, 1, 'maap.interval_error: 11.'),
@@ -730,17 +762,14 @@ LOADED_LOGS = (
     ('stream-that-stops', lambda: loaded(stream=stream_lines(end=1700 * MS)).text(), 'before the log ends'),
 )
 #: The clean logs, each graded at its interfaces and ANNOUNCEs, which must pass: each with its plan, the load it must
-#: report (None: not compared), and its whole findings: none, but for the zero ADP delay's, a legal draw 2 ms over the
-#: graded lower limit (#919).
-CLEAN = (('clean', lambda: clean().text(), 1, 1, g.Plan(), None, []),
-         ('clean-announce-interval', lambda: announced().text(), 1, 2, g.Plan(), None, []),
-         ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, g.Plan(), None,
-          ['adp.advertise_period: NOT SHOWN without the PHY poll: its margin of 2.0 ms is not over the 2.79 ms one '
-           'poll can take']),
-         ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, g.Plan(), None, []),
+#: report (None: not compared). The zero ADP delay is a legal draw, 2 ms over the graded lower limit (#919).
+CLEAN = (('clean', lambda: clean().text(), 1, 1, g.Plan(), None),
+         ('clean-announce-interval', lambda: announced().text(), 1, 2, g.Plan(), None),
+         ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, g.Plan(), None),
+         ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, g.Plan(), None),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met (LOADED)
-         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED, []))
+         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED))
 
 
 def outcome(lines: list[str], sys_hz: int, interfaces: int, announces: int, plan: g.Plan = g.Plan()) -> list[str]:
@@ -919,9 +948,11 @@ def main() -> int:
     results = [shown(name, s.deadline_loads_clear(script()), wanted) for name, script, wanted in SCRIPT_CONTROLS]
     results += [shown(name, reuse_words(edited), wanted) for name, edited, wanted in REUSE_CONTROLS]
     results += [shown(name, record_words(edit), wanted) for name, edit, wanted in RECORD_CONTROLS]
-    for name, log, interfaces, announces, plan, load, expected in CLEAN:
-        result, found = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces, plan)
-        words = [] if found == expected else [f'findings {found}, not {expected}']
+    for name, log, interfaces, announces, plan, load in CLEAN:
+        result, words = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces, plan)
+        met = {r['path']: r['in_a_poll'] for r in result['rows'] if r.get('in_a_poll')}
+        if met != {'acmp.unbind_rx': 1}:
+            words.append(f'samples in a poll {met}, not the first unbind alone')
         if load is not None and result['load'] != load:
             words.append(f"load {result['load']}, not {load}")
         results.append(shown(name, words, ''))

@@ -62,6 +62,7 @@ Script steps (wire_main.cpp):
   defload <name> <item>...           <if>/<hex>, or <if>/echo/<sel>,.../<off>=<hex>...
   load <name>                        offer the load now
   onarm <slot> <lead> <name>         offer it <lead> cycles before every deadline the slot is armed with
+  wait poll                          until the PHY's next poll puts its first MDIO frame on the pins
   mark <label>
   end
 """
@@ -89,6 +90,10 @@ DRAW_MS = BIND_WAIT_MS + UNBIND_WAIT_MS + AECP_WAIT_MS
 PHASE_STEP_CYCLES = 7919
 TURNAROUND_STEP_CYCLES = 6007
 MS_CYCLES = 100_000
+#: The draws, by their number modulo POLL_DRAWS, whose bind and whose AEM command wait for a PHY poll's first frame
+#: (#1268): a steady poll takes 1.15 ms of each POLL_MS, so the draws' own phases would seldom meet one. The bind's
+#: phase offset follows the wait and moves it through the poll.
+POLL_DRAWS, POLL_BIND, POLL_AECP, POLL_MS = 4, 3, 1, 125
 #: Settling after the ready line, before the first draw: the boot's last publications and the link's first frames.
 SETTLE_MS = 30
 #: The longest a loaded run may wait for its streams: MAAP's three probe intervals of at most 600 ms (IEEE 1722-2016
@@ -271,17 +276,25 @@ def announce_match() -> str:
     return f'12:22 13:f0 14:fe 15:{f.MAAP_ANNOUNCE:02x}'
 
 
+def available_match() -> str:
+    """An ENTITY_AVAILABLE sent at the MAC (IEEE 1722.1-2021 Table 6-1): its EtherType, subtype and message_type."""
+    return f'12:22 13:f0 14:fa 15:{f.ADP_AVAILABLE:02x}'
+
+
 def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
     """The run's time limit: the boot's bound (the split boot simulation's), the wait for the streams, every draw,
-    and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a margin."""
-    return 2000 + STREAMS_MS + n * (DRAW_MS + 2) + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
+    twice each poll waited for, and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a
+    margin."""
+    polls = 2 * (n // POLL_DRAWS + 1) * 2 * POLL_MS
+    return 2000 + STREAMS_MS + n * (DRAW_MS + 2) + polls + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
 
 
 def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES,
            streams: tuple[int, int] = (1, 1)) -> str:
-    """The stimulus for N draws at one point, ending TAIL_MS after both its last draw and the `announces`-th ANNOUNCE
-    at the MAC; `streams` the shape's sources, each given a Listener, and how many of them interface 0 sends, which a
-    loaded run's draws wait for."""
+    """The stimulus for N draws at one point, ending TAIL_MS after its last draw, the `announces`-th ANNOUNCE and the
+    startup's ENTITY_AVAILABLE, whose delay is drawn up to 2 s after the link (Milan v1.2 5.6.3.5.2), at the MAC;
+    `streams` the shape's sources, each given a Listener, and how many of them interface 0 sends, which a loaded run's
+    draws wait for."""
     lines = [f'# ctrl_wire_timing: ACMP and AECP draws, MAAP and ADP timers (#868); seed {seed}, '
              f'load {"composed" if load else "none"}']
     lines += [f'link {i} 1' for i in range(p.interfaces)]
@@ -292,13 +305,16 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
         bind = budget.acmp_cmd(p, 'BIND_RX', 0, d.bind_seq)
         unbind = budget.acmp_cmd(p, 'UNBIND_RX', 0, d.unbind_seq)
         name, command = aecp_command(p, d.index, d.aecp_seq)
+        lines += ['wait poll'] if d.index % POLL_DRAWS == POLL_BIND else []
         lines += [f'wait cycles {d.phase_cycles}', probe_reply(d.turnaround_cycles)]
         lines += ['load acmp', *entry_wait(p, 'acmp', streams[0])] if load else []
         lines += [f'frame 0 acmp-bind-{d.index} {bind.hex()}', f'wait ms {BIND_WAIT_MS}',
                   f'frame 0 acmp-unbind-{d.index} {unbind.hex()}', f'wait ms {UNBIND_WAIT_MS}']
+        lines += ['wait poll'] if d.index % POLL_DRAWS == POLL_AECP else []
         lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
-    lines += ['mark draws-end', f'wait sent {announces} {announce_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
+    lines += ['mark draws-end', f'wait sent {announces} {announce_match()}',
+              f'wait sent 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
     return '\n'.join(lines) + '\n'
 
 

@@ -122,14 +122,17 @@ a second ANNOUNCE must sample a period, and a log that runs on past the
 widened bound after its last AVAILABLE has stopped advertising: both
 findings.
 
-WITHOUT THE PHY POLL. The SoC under test has no MDIO pair, so its image never
-polls a PHY, and no figure holds that poll's time (#919). The product's loop
-starts a poll every 125 ms and gives it one frame a call, so a path here meets
-at most one poll's frames: PHY_POLL_FRAMES of them, each inside the firmware's
-stated CTRL_PLAT_PHY_STEP_US. Each graded path's margin is its least distance
-to any of its limits, the lower one of an interval and the startup ceiling
-among them. A row whose margin is not over that poll's time is NOT SHOWN, never
-PASS, and a finding.
+THE PHY POLL (#919, #1268). The image polls the PHY over MDIO as the product's
+does, and the datapath takes its link from the word the firmware publishes, so
+every figure holds what the poll's frames take from the loop. Graded: an image
+with no MDIO frame or no publication is refused; each frame from its pins
+leaving 0 to their release inside the firmware's stated CTRL_PLAT_PHY_STEP_US;
+each poll's first frame CTRL_PLAT_PHY_POLL_US after the last poll's, never
+sooner and less than half a period later, to the end of the log (the half is
+this grade's: a poll left out is past it); and the link
+published up, 1000BASE-T full duplex, before the first draw and at every
+publication after it. A graded path's "in a poll" counts the samples during
+which an MDIO frame ran.
 
 EGRESS. Each sent frame's mailbox commit to its first and last beat out, per
 protocol.
@@ -205,12 +208,9 @@ DRAIN_MS = 10
 STREAM_PPM = 200
 #: How long before its draw's command a step's burst may have begun, in ms.
 STEP_LEAD_MS = 1
-#: The product's PHY poll, which this bench's image does not run (WITHOUT THE PHY POLL, above): the most frames one
-#: poll takes (sw/firmware/ctrl/plat/README.md, THE STEP: 5 to resolve, 4 to confirm a changed rate, 9 for the
-#: advertisement), and the firmware's own ceiling on one frame's time, in us (145.95 the longest measured, #919).
-PHY_POLL_FRAMES = 5 + 4 + 9
+#: The word the poll publishes for the bench's PHY (ctrl_plat_phy.h): link up, 1000 Mb/s (2 at bits 2:1), full duplex.
+LINK_1000_FULL = 1 | 2 << 1 | 1 << 3
 PHY_HEADER = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/plat/ctrl_plat_phy.h'
-WITHOUT_POLL = 'without the PHY poll'
 #: ACMP and AECP status SUCCESS (IEEE 1722.1-2021 Table 8-3, Table 7-170).
 SUCCESS = 0
 #: The frames each draw sends at the MAC: its bind, its unbind, its AEM command and the talker's answer.
@@ -274,12 +274,52 @@ def carried(log: Log, findings: list[str], plan: Plan, us: float) -> list[dict]:
     return out
 
 
-def phy_poll_ms() -> float:
-    """The most time one PHY poll takes from the loop, in ms, by the firmware's stated time for a frame."""
-    stated = re.search(r'^#define CTRL_PLAT_PHY_STEP_US (\d+)u$', PHY_HEADER.read_text(), re.M)
-    if not stated:
-        raise Refused(f'{PHY_HEADER.name} states no CTRL_PLAT_PHY_STEP_US, so the PHY poll\'s time is not known')
-    return PHY_POLL_FRAMES * int(stated[1]) / 1000
+def phy_constants() -> tuple[float, float]:
+    """CTRL_PLAT_PHY_POLL_US, by its derivation from the writer's heartbeat, and CTRL_PLAT_PHY_STEP_US, both in ms."""
+    sys.path.insert(0, str(PHY_HEADER.parents[4] / 'scripts'))
+    from nvm_shape import WRITER_TIMING_MS
+    header = PHY_HEADER.read_text()
+    step = re.search(r'^#define CTRL_PLAT_PHY_STEP_US (\d+)u$', header, re.M)
+    if not step or '#define CTRL_PLAT_PHY_POLL_US (MILAN_NVM_HEARTBEAT_MS * 1000u / 2u)' not in header:
+        raise Refused(f"{PHY_HEADER.name} states its poll's period or its frame's time otherwise than this grade reads "
+                      'them')
+    return WRITER_TIMING_MS['MILAN_NVM_HEARTBEAT_MS'] / 2, int(step[1]) / 1000
+
+
+def phy_poll(log: Log, findings: list[str], per_ms: int) -> dict:
+    """The poll's figures and the checks on it (THE PHY POLL, in the module's docstring)."""
+    if not log.mdio or not log.published:
+        raise Refused(f'{len(log.mdio)} MDIO frames and {len(log.published)} publications of the link: the image does '
+                      'not poll its PHY, so its loop is not the product\'s')
+    period, step = phy_constants()
+    longest = max(last - first for first, last, _, _ in log.mdio) / per_ms
+    if longest > step:
+        findings.append(f'PHY: an MDIO frame of {longest * 1000:.2f} us, its stated cost is {step * 1000:.0f} us')
+    # a poll starts with the frame that follows the one before it by more than half a period
+    lasts = [float('-inf'), *(frame[1] for frame in log.mdio)]
+    starts = [frame[0] for last, frame in zip(lasts, log.mdio)
+              if frame[0] - last > period * per_ms / 2]
+    apart = [(b - a) / per_ms for a, b in zip(starts, starts[1:])]
+    # the firmware reads the clock it is paced on, in whole microseconds, before the frame's first pin
+    wrong = [gap for gap in apart if not period - 0.001 <= gap < 1.5 * period]
+    if wrong:
+        findings.append(f'PHY: {len(wrong)} polls off their period, the first {wrong[0]:.3f} ms after the one before '
+                        f'it: the firmware starts one every {period:.0f} ms')
+    quiet = (log.ms[-1][0] - starts[-1]) / per_ms
+    if quiet >= 1.5 * period:
+        findings.append(f'PHY: no poll started in the log\'s last {quiet:.3f} ms')
+    begin = next((w.first for w in log.rx if w.tag.startswith(BIND_TAG)), log.ms[-1][0])
+    before = [word for at, word in log.published if at < begin]
+    if before[-1:] != [LINK_1000_FULL]:
+        findings.append(f'PHY: the link word before the first draw is {before[-1:] or "never published"}, not '
+                        f'{LINK_1000_FULL}, up at 1000 Mb/s full duplex')
+    lost = [(at, word) for at, word in log.published if at >= begin and word != LINK_1000_FULL]
+    if lost:
+        findings.append(f'PHY: the link word {lost[0][1]} published at cycle {lost[0][0]}, on a link that never fell')
+    up = next((at for at, word in log.published if word == LINK_1000_FULL), None)
+    return dict(polls=len(starts), frames=len(log.mdio), longest_frame_us=round(longest * 1000, 3),
+                period_ms=[round(min(apart), 3), round(max(apart), 3)] if apart else [],
+                link_up_ms=None if up is None else round(up / per_ms, 3))
 
 
 @dataclass
@@ -293,8 +333,20 @@ class Path_:
     strict_ms: float | None = None
     low_ms: float | None = None
     room_ms: float | None = None
+    spans: list[tuple[int, int]] = field(default_factory=list)
 
-    def row(self, us_per_cycle: float, poll_ms: float) -> dict:
+    def add(self, begin: int, end: int) -> None:
+        """One sample, from one cycle to another."""
+        self.cycles.append(end - begin)
+        self.spans.append((begin, end))
+
+    def in_a_poll(self, mdio: list[tuple[int, int, int, int]]) -> int:
+        """How many of the samples an MDIO frame ran in."""
+        lasts = [frame[1] for frame in mdio]
+        at = [(bisect.bisect_right(lasts, begin), end) for begin, end in self.spans]
+        return sum(n < len(mdio) and mdio[n][0] < end for n, end in at)
+
+    def row(self, us_per_cycle: float, mdio: list[tuple[int, int, int, int]]) -> dict:
         """The path's distribution in microseconds and milliseconds, its bound, its margin and its verdict."""
         us = [c * us_per_cycle for c in self.cycles]
         out = dict(path=self.name, clause=self.clause, n=len(us), bound_ms=self.bound_ms)
@@ -309,8 +361,9 @@ class Path_:
                 room += [min(us) / 1000 - self.low_ms] if self.low_ms is not None else []
                 room += [self.room_ms] if self.room_ms is not None else []
                 out['margin_ms'] = round(min(room), 4)
-                out['phy_poll_ms'] = poll_ms
-                out['verdict'] = 'OVER' if min(room) <= 0 else 'PASS' if min(room) > poll_ms else 'NOT SHOWN'
+                out['verdict'] = 'OVER' if min(room) <= 0 else 'PASS'
+                if self.spans:
+                    out['in_a_poll'] = self.in_a_poll(mdio)
             if self.strict_ms is not None:
                 out['strict_margin_ms'] = round(self.strict_ms - max(us) / 1000, 4)
         return out
@@ -489,7 +542,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
             if resp[0].status != SUCCESS:
                 findings.append(f'ACMP: the {name}_RESPONSE to {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) carries '
                                 f'status {resp[0].status}, not SUCCESS (IEEE 1722.1-2021 Table 8-3)')
-            path.cycles.append(resp[0].last - cmd.first)
+            path.add(cmd.first, resp[0].last)
     for n, cmd in enumerate(binds):
         after = given[id(cmd)][0].last if id(cmd) in given else cmd.last
         until = binds[n + 1].first if n + 1 < len(binds) else None   # its own: before the next draw's bind
@@ -501,7 +554,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
         if own[0].parties != cmd.parties:
             findings.append(f'ACMP: the PROBE_TX (sequence_id {own[0].acmp_seq:#06x}) after {cmd.tag} names other '
                             f'parties ({own[0].parties.hex()}) than the bind ({cmd.parties.hex()})')
-        cause.cycles.append(own[0].last - cmd.first)
+        cause.add(cmd.first, own[0].last)
     slot_arms = arms(log, slot)
     starts = sorted(commit_of[id(p)] for p in probes)
     for p in probes:
@@ -527,7 +580,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
                             f'{drawn} ms, not TMR_NO_TK ({ACMP_NO_TK_MS} ms): it was not handled as a success')
             continue
         handled = [after[0][0]]
-        probe.cycles.append(handled[0] - start)
+        probe.add(start, handled[0])
         egress.cycles.append(p.last - start)
         turn.cycles.append(ans[0].first - p.last)
         ingress.cycles.append(handled[0] - ans[0].last)
@@ -564,7 +617,7 @@ def aecp(log: Log, findings: list[str], given: dict[int, list[Wire]], draws: int
             findings.append(f'AECP: the final response to {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) carries status '
                             f'{final[0].status}, not the {statuses[name]} its scenario states (IEEE 1722.1-2021 '
                             'Table 7-170)')
-        total.cycles.append(final[0].last - cmd.first)
+        total.add(cmd.first, final[0].last)
         per.setdefault(name, Path_(f'aecp.response.{name}', 'the same, for one command', None)).cycles.append(
             final[0].last - cmd.first)
     if interim:
@@ -597,7 +650,7 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
         if arm is None:
             findings.append(f'MAAP: the frame at cycle {w.first} (type {w.kind}) left on no expired timer')
             continue
-        egress.cycles.append(w.first - arm[2])
+        egress.add(arm[2], w.first)
         drawn[id(w)] = arm[1] - ms.now(arm[0])
     for kind, path, clause, draw in ((MAAP_PROBE, probe, MAAP_PROBE_MS, MAAP_PROBE_DRAW_MS),
                                      (MAAP_ANNOUNCE, announce, MAAP_ANNOUNCE_MS, MAAP_ANNOUNCE_DRAW_MS)):
@@ -647,7 +700,7 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
             findings.append(f'ADP: a delay drawn at {drawn} ms, outside {delay_range[0]} to {delay_range[1]} ms '
                             '(Milan v1.2 Table 5.50, 5.6.3.5.2)')
         delay = w.first - arm[2]
-        egress.cycles.append(delay)
+        egress.add(arm[2], w.first)
         room = ceiling - delay * us / 1000
         egress.room_ms = room if egress.room_ms is None else min(egress.room_ms, room)
         if delay * us / 1000 >= ceiling:
@@ -796,6 +849,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     us = clock(log, sys_hz)
     per_ms = sys_hz // 1000
     findings: list[str] = []
+    phy = phy_poll(log, findings, per_ms)
     streamed = refuse_unadvertised(log)
     matched = matched_commits(log, findings, log.ms[-1][0] - DRAIN_MS * per_ms)
     commit_of = {id(w): at for w, at in matched}
@@ -816,21 +870,17 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     sent = len([w for w in log.tx if w.protocol == 'maap' and w.kind == MAAP_ANNOUNCE])
     if sent < announces:
         findings.append(f'MAAP: {sent} ANNOUNCEs left the MAC, the run asked for {announces}')
-    poll_ms = phy_poll_ms()
-    rows = [p.row(us, poll_ms) for p in paths + egress(log, matched)]
+    rows = [p.row(us, log.mdio) for p in paths + egress(log, matched)]
     least = required(draws, announces)
     for r in rows:
         if r.get('bound_ms') is not None and r['n'] and r['max_ms'] >= r['bound_ms']:
             findings.append(f"{r['path']}: {r['max_ms']} ms is not under {r['bound_ms']} ms ({r['clause']})")
-        if r.get('verdict') == 'NOT SHOWN':
-            findings.append(f"{r['path']}: NOT SHOWN {WITHOUT_POLL}: its margin of {r['margin_ms']} ms is not over "
-                            f'the {poll_ms} ms one poll can take')
         if r['n'] < least.get(r['path'], 0):
             findings.append(f"{r['path']}: {r['n'] or 'no'} sample{'s' if r['n'] != 1 else ''}, the run must have "
                             f"{least[r['path']]}")
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
-                  stream_frames=streamed, phy_poll_ms=poll_ms,
+                  stream_frames=streamed, phy=phy,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
                   simulated_ms=log.ms[-1][1], summary=log.summary, load=dict(sorted(load.items())), streams=streams,
                   line={x.name: dict(frames=x.frames, back_to_back=x.close) for x in log.lines}, rows=rows)
@@ -839,8 +889,8 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
 
 def table(result: dict) -> str:
     """The figures as a Markdown table, in microseconds and milliseconds."""
-    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms | PHY poll ms | '
-           f'Verdict, {WITHOUT_POLL} |',
+    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms | in a poll | '
+           'Verdict |',
            '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|']
     for r in result['rows']:
         if not r['n']:
@@ -848,7 +898,7 @@ def table(result: dict) -> str:
         out.append(f"| `{r['path']}` | {r['n']} | {r['min_us']:.3f} | {r['mean_us']:.3f} | {r['max_us']:.3f} | "
                    f"{r['min_ms']:.4f} | {r['mean_ms']:.4f} | {r['max_ms']:.4f} | "
                    f"{r['bound_ms'] if r['bound_ms'] is not None else '-'} | {r.get('margin_ms', '-')} | "
-                   f"{r.get('phy_poll_ms', '-')} | {r.get('verdict', '-')} |")
+                   f"{r.get('in_a_poll', '-')} | {r.get('verdict', '-')} |")
     strict = [f"`{r['path']}`: {r['strict_margin_ms']} ms to {r['strict_ms']:.0f} ms"
               for r in result['rows'] if r.get('strict_margin_ms') is not None]
     loads = '; '.join(
@@ -864,9 +914,12 @@ def table(result: dict) -> str:
                         for s in result['streams']) or 'none'
     line = ', '.join(f"{name} {x['frames']} frames, {x['back_to_back']} back to back"
                      for name, x in result['line'].items())
+    phy = result['phy']
+    polled = (f"{phy['polls']} polls, {phy['frames']} MDIO frames, the longest {phy['longest_frame_us']} us, a poll "
+              f"every {' to '.join(map(str, phy['period_ms']))} ms, the link published up at {phy['link_up_ms']} ms")
     return '\n'.join(out) + (f"\n\nFor information, the distance to the two timers' nominal sum: {strict_text}."
-                              f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}. "
-                              f"Simulated {result['simulated_ms']} ms.\n")
+                              f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}."
+                              f"\n\nThe PHY: {polled}.\n\nSimulated {result['simulated_ms']} ms.\n")
 
 
 def main(argv: list[str]) -> int:
@@ -883,7 +936,7 @@ def main(argv: list[str]) -> int:
     print(table(result), end='')
     for line in findings:
         print('FINDING', line)
-    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws, {WITHOUT_POLL}")
+    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws")
     return 1 if findings else 0
 
 
