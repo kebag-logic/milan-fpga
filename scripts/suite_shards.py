@@ -12,21 +12,22 @@ explicit timing exception. Every other worker must project at most CI_BUDGET_SEC
 60-percent timeout bound remains an additional gate, including for the exception.
 
 Every discovered suite needs a figure in the duration table,
-scripts/suite_durations.py: its hosted wall-clock window in seconds, rounded
-up. A new suite takes three steps:
+scripts/suite_durations.py: the median of its hosted wall-clock windows in
+seconds, rounded up, with the runs and dates it comes from (#1301). A new suite
+takes three steps:
   1. record its exact run_all_suites.sh suite_timeout as its SUITE_SECONDS
      figure and name it in PROVISIONAL_SUITES; the selftest checks that figure
      against the driver;
   2. if a worker is then predicted over its bound (CI_BUDGET_SECONDS for a
      regular worker, and 60 percent of its timeout-minutes), add a worker;
-  3. when the change's own hosted run has measured the suite, replace the
-     figure with that window and remove the name from PROVISIONAL_SUITES.
+  3. when hosted runs have measured the suite, replace the figure with the row
+     that --measure prints and remove the name from PROVISIONAL_SUITES.
 Never hide a new suite by omitting it from selection. A changed count or
 timeout is read from the generated workflow, and omission, ownership, overflow
 and deterministic selection controls must still pass.
 
     python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/30
-    python3 scripts/suite_shards.py --measure worker.log
+    python3 scripts/suite_shards.py --measure run-1/*.log run-2/*.log
     python3 scripts/suite_shards.py --selftest
 """
 
@@ -37,11 +38,10 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Collection, Mapping, Sequence
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import NamedTuple
 
-from suite_durations import PROVISIONAL_SUITES, SUITE_SECONDS as SERIAL_DURATIONS
+from suite_measure import measure_main, measure_selftest, source_problems
+from suite_durations import LEG_SECONDS, PROVISIONAL_SUITES, SUITE_SECONDS as SERIAL_DURATIONS
 
 
 SHARD_RE = re.compile(r"^(0|[1-9][0-9]*)/([1-9][0-9]*)$")
@@ -62,8 +62,10 @@ PINNED_SUITES = {"tsn_fuzz": 1, "chmap_capture": 3}
 #: #727: no worker may be predicted above this share of its job timeout.
 HEADROOM_PERCENT = 60
 
-#: Issue #998, REQ-VER-01, REQ-VER-04: 30 minutes on a runner 1.41 times as slow (CI_WORKFLOWS.md, "The #998 budget").
-CI_BUDGET_SECONDS = int(30 * 60 / 1.41)
+#: Issues #998 and #1301, REQ-VER-01, REQ-VER-04: the figures are medians, and 1.6 is a chosen planning factor over
+#: them, not the slowest seen: a worker with at least 500 s of medians took up to 1.6 times them, and one leg alone,
+#: `capture_coherence__0`, took 2.0 twice (CI_WORKFLOWS.md, "The #998 budget").
+CI_BUDGET_SECONDS = int(30 * 60 / 1.6)
 
 #: The tree this file belongs to, and the three things its head arms read.
 HERE = Path(__file__).resolve()
@@ -71,6 +73,7 @@ ROOT = HERE.parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "rtl.yml"
 SUITE_ROOT = ROOT / "tb" / "verilator"
 DRIVER = ROOT / "scripts" / "run_all_suites.sh"
+TABLE = ROOT / "scripts" / "suite_durations.py"
 VERILATOR_JOB = "verilator-shards"
 #: The one worker outside the matrix (scripts/ci_suite_workflows.py), with its own timeout and its index in its name.
 NETLIST_JOB = "verilator-netlist-shard"
@@ -87,19 +90,22 @@ WORKER_OVERHEAD_SECONDS = (122,) * 30
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
-# Hosted leg windows, as SUITE_SECONDS' figures; #998's new legs scale their old leg's by local walls (CI_WORKFLOWS.md).
-# Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
-PIECE_SECONDS = {
-    "milan_dp": (637, 1153, 145, 228, 1019, 362, 740, 341),
-    "milan_dp_mclk": (1408, 742, 1051, 488),
-    "capture_coherence": (1095, 890, 348, 411, 421, 430, 353, 453),
-    "gptp_shadow": (560, 602, 554),  # scaled by CPU seconds (CI_WORKFLOWS.md)
-    "maap": (378, 425, 317, 327),
-    "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
-    "pp_shadow": (399, 292, 337, 435),
-    "follow_ring": (589, 1075),
-    "media_phase": (489, 487, 524),
-}
+
+
+def leg_table(legs: Mapping[str, int]) -> dict[str, tuple[int, ...]]:
+    """The legs' figures by parent, in leg order; a parent whose legs are not 0 to n-1 is refused."""
+    parents: dict[str, dict[int, int]] = {}
+    for name, seconds in legs.items():
+        parent, _, leg = name.rpartition("__")
+        parents.setdefault(parent, {})[int(leg)] = seconds
+    for parent, figures in parents.items():
+        if sorted(figures) != list(range(len(figures))):
+            raise ValueError(f"LEG_SECONDS names legs {sorted(figures)} for {parent}")
+    return {parent: tuple(figures[leg] for leg in sorted(figures)) for parent, figures in parents.items()}
+
+
+#: Keyed by leg index while the driver deals cases round-robin, so an inserted case re-targets them (#804).
+PIECE_SECONDS = leg_table(LEG_SECONDS)
 
 
 def concrete_job_limits(workflow: str) -> tuple[int, ...] | None:
@@ -399,110 +405,6 @@ def headroom_problems(suites: Sequence[str], workflow: str,
     return problems, load, bounds
 
 
-class LogTimes(NamedTuple):
-    """One hosted worker log, measured."""
-    index: int
-    total: int
-    seconds: dict[str, int]
-    overhead: int | None
-
-
-LOG_LINE_RE = re.compile(r"^[^\t]*\t[^\t]*\t\ufeff?"
-                         r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z (.*)$")
-SHARD_LINE_RE = re.compile(r"shard: (\d+)/(\d+) +selected suites: (\d+)")
-RESULT_LINE_RE = re.compile(r"(PASS|FAIL|TIMEOUT) +(\S+).*")
-TICKS_PER_SECOND = 10_000_000
-
-
-def log_ticks(stamp: str, fraction: str | None) -> int:
-    """A log timestamp in exact 100 ns ticks, so no window rounds twice."""
-    whole = datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S")
-    seconds = int(whole.replace(tzinfo=timezone.utc).timestamp())
-    return seconds * TICKS_PER_SECOND + int((fraction or "").ljust(7, "0")[:7])
-
-
-def measure_log(text: str) -> LogTimes:
-    """Measure one `gh run view --log` worker log by the module's rule. A
-    suite that did not pass has no completion time, so it is refused; a log
-    cut off before its summary measures its suites but has no overhead."""
-    first = last = shard = summary = None
-    results = []
-    for line in text.splitlines():
-        match = LOG_LINE_RE.match(line)
-        if not match:
-            continue
-        ticks = log_ticks(match.group(1), match.group(2))
-        message = match.group(3)
-        first = ticks if first is None else first
-        last = ticks
-        if shard is None:
-            found = SHARD_LINE_RE.fullmatch(message)
-            if found:
-                shard = (ticks, *(int(part) for part in found.groups()))
-            continue
-        if summary is not None:
-            continue
-        result = RESULT_LINE_RE.fullmatch(message)
-        if result:
-            if result.group(1) != "PASS":
-                raise ValueError(f"{result.group(2)} reports {result.group(1)}, "
-                                 "so its window is not a completion time")
-            results.append((ticks, result.group(2)))
-        elif message.startswith("suites: "):
-            summary = ticks
-    if shard is None:
-        raise ValueError("no `shard: I/N   selected suites: K` line")
-    start, index, total, selected = shard
-    windows, previous = {}, start
-    for ticks, suite in results:
-        windows[suite] = -(-(ticks - previous) // TICKS_PER_SECOND)
-        previous = ticks
-    overhead = None
-    if summary is not None:
-        if len(results) != selected:
-            raise ValueError(f"{len(results)} result lines for {selected} "
-                             "selected suites")
-        outside = (start - first) + (last - previous)
-        overhead = -(-outside // TICKS_PER_SECOND)
-    return LogTimes(index, total, windows, overhead)
-
-
-def measure_main(paths: Sequence[Path]) -> int:
-    """Print SUITE_SECONDS and WORKER_OVERHEAD_SECONDS from worker logs; a
-    suite or worker present in more than one log keeps its largest figure."""
-    seconds: dict[str, int] = {}
-    overhead: dict[int, int] = {}
-    totals = set()
-    for path in paths:
-        try:
-            times = measure_log(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            print(f"suite_shards: cannot measure {path}: {exc}", file=sys.stderr)
-            return 2
-        totals.add(times.total)
-        for suite, value in times.seconds.items():
-            seconds[suite] = max(value, seconds.get(suite, 0))
-        if times.overhead is not None:
-            overhead[times.index] = max(times.overhead,
-                                        overhead.get(times.index, 0))
-    if len(totals) != 1:
-        print(f"suite_shards: the logs come from {len(totals)} worker counts",
-              file=sys.stderr)
-        return 2
-    total = totals.pop()
-    print("SUITE_SECONDS = {")
-    for suite in sorted(seconds):
-        print(f'    "{suite}": {seconds[suite]},')
-    print("}")
-    if sorted(overhead) == list(range(total)):
-        print("WORKER_OVERHEAD_SECONDS = ("
-              + ", ".join(str(overhead[worker]) for worker in range(total)) + ")")
-    else:
-        print(f"# no WORKER_OVERHEAD_SECONDS: complete logs for workers "
-              f"{sorted(overhead)} of 0..{total - 1}")
-    return 0
-
-
 def scheduled_partition_selftest() -> bool:
     """Prove physical/default separation while admitting future default suites."""
     # The physical-rate leg has a separate schedule and never consumes a PR
@@ -597,40 +499,6 @@ def split_selftest(suites: Sequence[str], seconds: Mapping[str, int]) -> int:
               f"deterministic={deterministic}")
         bad += 0 if ok else 1
     return bad
-
-
-def measure_selftest() -> int:
-    """Prove the log reader's windows, overhead and refusals on a known log."""
-    def log(*rows: tuple[str, str]) -> str:
-        """These rows as one worker's lines in `gh run view --log` form."""
-        return "".join(f"Verilator shard 1/2\tUNKNOWN STEP\t{stamp}Z {message}\n"
-                       for stamp, message in rows)
-    head = (("\ufeff2026-01-01T00:00:00.5000000", "Current runner version"),
-            ("2026-01-01T00:01:00.5000000", "shard: 1/2   selected suites: 2"),
-            ("2026-01-01T00:01:10.6000000", "PASS     alpha"))
-    tail = (("2026-01-01T00:03:10.6000000", "PASS     beta"),
-            ("2026-01-01T00:03:10.6000001", "suites: 2   passed: 2   failed: 0"),
-            ("2026-01-01T00:03:12.6000000", "Cleaning up orphan processes"))
-    times = measure_log(log(*head, *tail))
-    # alpha starts at the shard line, not at the job: 10.1 s rounds up to 11.
-    # The overhead is 60 s of setup and 2 s after the last result.
-    ok = times == LogTimes(1, 2, {"alpha": 11, "beta": 120}, 62)
-    cut = measure_log(log(*head)) == LogTimes(1, 2, {"alpha": 11}, None)
-    refused = []
-    for bad_text in (log(*head[:2], ("2026-01-01T00:01:10.6000000",
-                                     "TIMEOUT  alpha   (1800s wall clock)")),
-                     log(*head[:1], *tail),
-                     log(*head, ("2026-01-01T00:03:10.6", "suites: 1   passed")),):
-        try:
-            measure_log(bad_text)
-            refused.append(False)
-        except ValueError:
-            refused.append(True)
-    ok = ok and cut and all(refused)
-    print(f"  {'ok  ' if ok else 'FAIL'} log windows {times.seconds}, overhead "
-          f"{times.overhead} s, truncated log without overhead={cut}, "
-          f"refused timeout/no shard line/short count={refused}")
-    return 0 if ok else 1
 
 
 def in_checkout() -> bool:
@@ -800,8 +668,8 @@ def planted_selftest(suites: Sequence[str], workflow: str,
     found, _, _ = headroom_problems(suites, wide, over_budget)
     bad += report(f"{CI_BUDGET_SECONDS + 1}-second regular worker is refused below its own-limit bound",
                   any(f"exceeds the {CI_BUDGET_SECONDS} s CI budget" in problem for problem in found))
-    bad += report(f"the budget {CI_BUDGET_SECONDS} s is 1800 s / 1.41 rounded down, computed without the constant",
-                  CI_BUDGET_SECONDS == 1276 and 1276 * 1.41 <= 1800 < 1277 * 1.41)
+    bad += report(f"the budget {CI_BUDGET_SECONDS} s is 1800 s / 1.6 rounded down, computed without the constant",
+                  CI_BUDGET_SECONDS == 1125 and 1125 * 16 <= 18000 < 1126 * 16)
     return bad + standalone_selftest(suites, workflow)
 
 
@@ -831,6 +699,18 @@ def provisional_selftest(driver: str) -> int:
                   held(armed, default + 120) and not held(armed, default))
     bad += report("a provisional suite with no figure in SUITE_SECONDS is "
                   "refused", bool(provisional_problems(driver, {}, {new})))
+    good = ('    "a": 1,  # median of 11 runs, 2026-12-28 to 2026-12-30\n    "b": 2,  # local: 1 s\n'
+            '    "c": 3,  # median of 1 run, 2026-12-28\n')
+    # the last three are entries that a search for rows of the usual form passes over
+    bare = ('    "a": 1,\n', '    "a": 1,  # median of 11 runs\n', '    "a": 1,  # guess\n', '    "a": .5,  # local\n',
+            "    'a': 51,\n", '  "a": 1,  # local\n', "    **{},\n")
+
+    def table(rows: str) -> str:
+        """These rows as a dictionary of suite_durations.py."""
+        return f"S = {{\n{rows}}}\n"
+
+    bad += report("a figure with its runs and dates or its other source passes, and one that names none is refused",
+                  not source_problems(table(good)) and all(len(source_problems(table(row))) == 1 for row in bare))
     return bad
 
 
@@ -854,7 +734,7 @@ def head_selftest() -> int:
         workflow = WORKFLOW.read_text(encoding="utf-8")
         driver = DRIVER.read_text(encoding="utf-8")
         problems, load, bounds = headroom_problems(suites, workflow)
-        provisional = provisional_problems(driver)
+        provisional = provisional_problems(driver) + source_problems(TABLE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"  FAIL head: {exc}")
         return 1
@@ -960,7 +840,7 @@ def main(argv: Sequence[str]) -> int:
                         help="zero-based shard to print (default: 0/1)")
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--measure", nargs="+", type=Path, metavar="LOG",
-                        help="print the duration tables from hosted worker logs")
+                        help="print the median windows of one or more hosted runs' worker logs")
     parser.add_argument("--ci-pieces", action="store_true",
                         help="use the driver-owned CI case partitions")
     parser.add_argument("--physical-gptp", action="store_true",

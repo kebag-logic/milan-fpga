@@ -27,7 +27,7 @@ A path's budget is min(T_svc, its family's ceiling), with T_svc = 20 ms, which t
 
 Use the [capture prerequisites](../nvm_capture_cpu/README.md#run): the product LiteX tree, the pinned RV32 SDK and Verilator.
 The CPU netlist is generated offline from the pinned generator; set `COURSIER_MODE=offline` and `SBT_OPTS=-Dsbt.offline=true`.
-The tsn-c-stack and lwSRP submodules must be initialised.
+The build needs four submodules, and stops when one is missing: `git submodule update --init protocol-processor gptp-processor third_party/lwSRP third_party/tsn-c-stack`.
 Keep build directories outside the checkout.
 The portable self-test needs Python and PyYAML only:
 

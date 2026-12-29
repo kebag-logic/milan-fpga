@@ -64,6 +64,8 @@ Script steps (wire_main.cpp):
   defload <name> <item>...           <if>/<hex>, or <if>/echo/<sel>,.../<off>=<hex>...
   load <name>                        offer the load now
   onarm <slot> <lead> <name>         offer it <lead> cycles before every deadline the slot is armed with
+  wait poll                          until the PHY's next poll, the first MDIO frame after a
+                                     publication, is on the pins
   mark <label>
   end
 """
@@ -93,6 +95,14 @@ DRAW_MS = BIND_WAIT_MS + UNBIND_WAIT_MS + AECP_WAIT_MS
 PHASE_STEP_CYCLES = 7919
 TURNAROUND_STEP_CYCLES = 6007
 MS_CYCLES = 100_000
+#: The draws, by their number modulo POLL_DRAWS, whose bind and whose AEM command wait for a PHY poll's first frame
+#: (#1268): a steady poll takes 1.15 ms of each POLL_MS at 1x1, so the draws' own phases would seldom meet one. The two
+#: commands of a group are the first of its four, so twelve draws send each of the six AECP_COMMANDS once behind a wait.
+POLL_DRAWS, POLL_BIND, POLL_AECP, POLL_MS = 4, 3, (0, 1), 125
+#: The places in the poll, in bus cycles after its first frame's start: the bind's is its phase offset; the k-th draw's
+#: AEM command waits k x PHASE_STEP_CYCLES more, modulo the four frames of an unloaded 1x1 poll, from half of them in a
+#: loaded run and from another place for each seed, so one command meets the poll at a new place each time.
+POLL_SPAN_CYCLES = 115_000
 #: Settling after the ready line, before the first draw: the boot's last publications and the link's first frames.
 SETTLE_MS = 30
 #: The longest a loaded run may wait for its streams: MAAP's three probe intervals of at most 600 ms (IEEE 1722-2016
@@ -110,10 +120,11 @@ MAAP_OCTETS = 60   # an echo's length: a MAAP frame, padded
 #: The run's tail after its last draw and ANNOUNCE: the longest response bound it grades (AECP's 240 ms, FR_NFR.md
 #: 3.4.1; ACMP's is 200 ms), so every command's answer, or its absence, falls inside the log.
 TAIL_MS = 250
-#: The NOW_MS until which a run waits for the startup ENTITY_AVAILABLE: interface 0's link is up within 100 ms of the
-#: start at both points, the delay is a draw of up to 2,000 ms (Milan v1.2 5.6.3.5.2), and its egress has 200 ms
-#: (FR_NFR.md 3.4.1). The draw's seed is the clock at link up, so any change of the image can make it a late one.
-STARTUP_ADP_BY_MS = 2300
+#: The NOW_MS until which a run waits for the first ENTITY_AVAILABLE: the PHY poll publishes interface 0's link up
+#: within 100 ms of the start at both points, after ADP's start, so the delay is LINK_UP's draw of up to 4,000 ms (Milan
+#: v1.2 5.6.3.5.3), and its egress has 400 ms (FR_NFR.md 3.4.1). The draw's seed is the clock at link up, so any change
+#: of the image can make it a late one. A boot that publishes the link later than those 100 ms needs another number.
+FIRST_ADP_BY_MS = 4500
 #: The ANNOUNCEs a run ends after: one for the CI run (its acquisition's three probe intervals and the first
 #: ANNOUNCE's egress), two for a campaign unit (one B.3.4.1 announce interval).
 CI_ANNOUNCES = 1
@@ -179,6 +190,11 @@ def probe_reply(turnaround_cycles: int) -> str:
     match = ['12:22', '13:f0', '14:fc'] + [t for t in terms if ':' in t]
     patch = [t for t in terms if '=' in t]
     return ' '.join(['reply', 'talker-probe-tx-response', str(turnaround_cycles), *match, *patch])
+
+
+def poll_place(k: int, seed: int, load: bool) -> int:
+    """The bus cycles the k-th draw's AEM command waits after its poll's first frame (POLL_SPAN_CYCLES)."""
+    return (k * PHASE_STEP_CYCLES + seed * TURNAROUND_STEP_CYCLES + load * POLL_SPAN_CYCLES // 2) % POLL_SPAN_CYCLES
 
 
 def aecp_command(p: budget.Point, k: int, seq: int) -> tuple[str, bytes]:
@@ -282,7 +298,7 @@ def loads_whole(text: str) -> list[str]:
 
 def load_faults(text: str, loaded: bool) -> list[str]:
     """What is wrong with a script: a deadline's load that reaches a draw's channel, a load not whole, or an end that
-    can come before the startup ENTITY_AVAILABLE."""
+    can come before the first ENTITY_AVAILABLE."""
     return deadline_loads_clear(text) + (loads_whole(text) if loaded else []) + end_faults(text)
 
 
@@ -293,12 +309,12 @@ SCRIPT_END = re.compile(r'\nmark draws-end\nwait sent [1-9][0-9]* 12:22 13:f0 14
 
 
 def end_faults(text: str) -> list[str]:
-    """A script whose run can end before the startup ENTITY_AVAILABLE's latest moment, 2,300 ms: other last lines than
+    """A script whose run can end before the first ENTITY_AVAILABLE's latest moment, 4,500 ms: other last lines than
     SCRIPT_END, or a second `end`, since the model stops at the first."""
     last = SCRIPT_END.search(text)
-    if last and int(last[1]) >= 2300 and [line.split()[:1] for line in text.split('\n')].count(['end']) == 1:
+    if last and int(last[1]) >= 4500 and [line.split()[:1] for line in text.split('\n')].count(['end']) == 1:
         return []
-    return ['the run can end before its startup ENTITY_AVAILABLE is due']
+    return ['the run can end before its first ENTITY_AVAILABLE is due']
 
 
 def deadline_load_channels(text: str) -> dict[str, set[str]]:
@@ -331,14 +347,17 @@ def available_match() -> str:
 
 def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
     """The run's time limit: the boot's bound (the split boot simulation's), the wait for the streams, every draw,
-    and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a margin."""
-    return 2000 + STREAMS_MS + n * (DRAW_MS + 2) + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
+    twice each poll waited for, and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a
+    margin; at least the wait for the first ENTITY_AVAILABLE and twice the tail."""
+    polls = (1 + len(POLL_AECP)) * (n // POLL_DRAWS + 1) * 2 * POLL_MS
+    whole = 2000 + STREAMS_MS + n * (DRAW_MS + 2) + polls + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
+    return max(whole, FIRST_ADP_BY_MS + 2 * TAIL_MS)
 
 
 def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES,
            streams: tuple[int, int] = (1, 1)) -> str:
     """The stimulus for N draws at one point, ending TAIL_MS after its last draw, the `announces`-th ANNOUNCE and the
-    startup ENTITY_AVAILABLE at the MAC, or STARTUP_ADP_BY_MS without one; `streams` the shape's sources, each given
+    first ENTITY_AVAILABLE at the MAC, or FIRST_ADP_BY_MS without one; `streams` the shape's sources, each given
     a Listener, and how many of them interface 0 sends, which a loaded run's draws wait for."""
     lines = [f'# ctrl_wire_timing: ACMP and AECP draws, MAAP and ADP timers (#868); seed {seed}, '
              f'load {"composed" if load else "none"}']
@@ -350,14 +369,17 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
         bind = budget.acmp_cmd(p, 'BIND_RX', 0, d.bind_seq)
         unbind = budget.acmp_cmd(p, 'UNBIND_RX', 0, d.unbind_seq)
         name, command = aecp_command(p, d.index, d.aecp_seq)
+        lines += ['wait poll'] if d.index % POLL_DRAWS == POLL_BIND else []
         lines += [f'wait cycles {d.phase_cycles}', probe_reply(d.turnaround_cycles)]
         lines += ['load acmp', *entry_wait(p, 'acmp', streams[0])] if load else []
         lines += [f'frame 0 acmp-bind-{d.index} {bind.hex()}', f'wait ms {BIND_WAIT_MS}',
                   f'frame 0 acmp-unbind-{d.index} {unbind.hex()}', f'wait ms {UNBIND_WAIT_MS}']
+        if d.index % POLL_DRAWS in POLL_AECP:
+            lines += ['wait poll', f'wait cycles {poll_place(d.index, seed, load)}']
         lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
     lines += ['mark draws-end', f'wait sent {announces} {announce_match()}',
-              f'wait sentby {STARTUP_ADP_BY_MS} 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
+              f'wait sentby {FIRST_ADP_BY_MS} 1 {available_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
     return '\n'.join(lines) + '\n'
 
 

@@ -30,7 +30,8 @@ SUITE = "tb/verilator/gptp_shadow"
 SOURCE = "hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv"
 DEPENDENCIES = ("gptp-processor", "third_party/verilog-axis")
 #: What the driver loads for a CI leg beside its own imports.
-LEG_MODULES = ("scripts/ci_case_receipts.py", "scripts/suite_shards.py", "scripts/suite_durations.py")
+LEG_MODULES = ("scripts/ci_case_receipts.py", "scripts/suite_shards.py", "scripts/suite_durations.py",
+               "scripts/suite_measure.py")
 #: The local headers sim_main.cpp includes. Stated here, independently of the
 #: driver's include walk, so a walk that loses one fails the population check.
 HEADERS = ("tb/common/verilator_harness.hpp", "tb/common/gptp_tx_flags.hpp")

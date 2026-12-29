@@ -459,6 +459,11 @@ run_suites() {
       timeout "$TMO" python3 "$ROOT/scripts/ci_suite_pieces.py" run "$suite" \
         --receipts "$OUT/cases" > "$OUT/$suite.log" 2>&1
       rc=$?
+      # The log is closed only now, so its digest goes into the leg's receipt here (#1322); a failed seal is a FAIL.
+      if [ "$rc" -eq 0 ]; then
+        python3 "$ROOT/scripts/ci_suite_pieces.py" seal "$suite" --receipts "$OUT/cases" --log "$OUT/$suite.log"
+        rc=$?
+      fi
     else
       timeout "$TMO" make -C "$d" > "$OUT/$suite.log" 2>&1
       rc=$?
