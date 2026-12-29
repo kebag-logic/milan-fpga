@@ -1823,6 +1823,7 @@ class MilanMAC(LiteXModule):
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
         from litex.soc.interconnect.packet import PacketFIFO
+        from milan_phy_port import BytePHYPort
 
         clk_pads = platform.request("eth_clocks", phy_index)
         pads     = platform.request("eth",        phy_index)
@@ -2053,10 +2054,11 @@ class MilanMAC(LiteXModule):
             AsyncResetSynchronizer(self.cd_maceth_rx,
                                    ResetSignal("eth_rx") | self.eth_rst | self.mode_rst),
         ]
+        self.phy_port = BytePHYPort(self.phy)
         self.core = ClockDomainsRenamer({"sys":    "macsys",
                                          "eth_tx": "maceth_tx",
                                          "eth_rx": "maceth_rx"})(
-                        LiteEthMACCore(phy=self.phy, dw=data_width,
+                        LiteEthMACCore(phy=self.phy_port, dw=data_width,
                                        with_preamble_crc=True, with_padding=True,
                                        tx_cdc_depth=_MAC_CORE_TX_CDC_DEPTH))
         # Store-and-forward TX packet FIFO (HW-root-caused 2026-07-04): the bare MACCore is
@@ -2299,12 +2301,12 @@ class MilanMAC(LiteXModule):
         #   * RX_FIFO_BAD_FRAME  <- LiteEth's per-frame `error` field, which the
         #                           CRC32 checker sets on FCS failure and the
         #                           padding checker sets on an undersize runt.
-        #                           NOTE this is a real finding of its own: the
-        #                           datapath consumes `core.source` WITHOUT that
-        #                           flag, so bad frames were being handed to the
-        #                           classifier as if good; they are now at least
-        #                           counted.
-        #   * RX_ERROR_BAD_FCS   <- LiteEth's `crc_errors` counter (CRC32Checker)
+        #                           The datapath reads the same mark and drops
+        #                           the frame (#1035)
+        #   * RX_ERROR_BAD_FCS   <- LiteEth's `crc_errors` counter (CRC32Checker);
+        #                           it counts because `phy_port` marks the last
+        #                           octet (#1292), a fragment that never leaves
+        #                           the MAC included
         #   * RX_ERROR_BAD_FRAME <- LiteEth's `preamble_errors` counter
         # TX_ERROR_UNDERFLOW / TX_FIFO_OVERFLOW / TX_FIFO_BAD_FRAME /
         # RX_FIFO_OVERFLOW have NO source at this boundary and are NOT faked from

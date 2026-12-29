@@ -29,7 +29,7 @@ This page holds the reasons behind both. What each port and register does stands
 4. The depacketizer has stored the frame meanwhile. It reads the frame out once for each of those inputs that is not stopped, from the one stored copy. A stopped input counts the PDU but gets no samples.
 
 The MAC knows only at a frame's last beat whether its FCS is right. It marks that beat with `tuser` when it is not (#1035).
-Such a frame is dropped whole: no counter, no sample and no lock may come from it. The MAC counts it.
+Such a frame is dropped whole: no sample, no lock and no count of an input may come from it, and no drop counter takes it for a loss. `STAT_RX_FIFO_BAD_FRAME` counts it.
 
 The enqueue pulse comes three cycles after the last beat: the parser's input register, its registered match and the monitor's own register take one each.
 So the depacketizer takes the stream three cycles late. Then the pulse stands beside the frame's last beat, and a frame without it is dropped.

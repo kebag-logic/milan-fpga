@@ -9,6 +9,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Contents
 
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
+- **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
@@ -78,16 +79,31 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 ## Unreleased - wrong FCS
 
 - #1035: the datapath used frames with a wrong FCS.
-- The MAC marked them, but nobody read the mark.
+- It did not read the MAC's error mark.
 - The mark now crosses with the frame's last beat.
 - Every receiver drops such a frame whole.
 - These are audio, CRF, MAAP, gPTP and control.
 - No counter of a Stream Input moves for it.
-- It is no control frame lost either.
-- `STAT_RX_ERROR_BAD_FCS` counts it, as before.
+- No drop counter takes it for a loss either.
+- Frames that are too short are dropped too.
+- `STAT_RX_FIFO_BAD_FRAME` counts every dropped frame.
+- `STAT_RX_FIFO_GOOD_FRAME` leaves them out now.
 - An accepted PDU is now known at its last beat.
 - `LTAP_RX_D0` therefore reads longer by the frame's rest.
+- `AVTPRX_TSD` and `CRF_DELTA` read lower by it.
+- LATE and EARLY are judged at that later time.
 - No register changes.
+
+## Unreleased - a wrong FCS is counted
+
+- #1292: the MAC never compared a received FCS.
+- A damaged frame got no error mark.
+- `STAT_RX_ERROR_BAD_FCS` always read 0.
+- So a 0 from an older image proves nothing.
+- Now each wrong FCS is marked and counted.
+- This holds on GMII, MII and RGMII.
+- `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
+- The datapath still takes them: #1035 drops them.
 
 ## Unreleased - counters notices on the cable
 

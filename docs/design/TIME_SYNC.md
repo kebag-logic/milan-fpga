@@ -684,6 +684,9 @@ That representation wraps every 4.295 seconds.
 | EARLY | `ts_delta > offset + 10 ms` | `KL_avtp_rx_monitor`, `EARLY_MARGIN_NS_C` |
 
 `AVTPRX_TSD` (`0x6EC`) exposes the last `ts_delta`.
+The PDU is accepted after the frame's last beat, because only then is its FCS known (#1035).
+Until then it was accepted after the eighth beat.
+So `ts_delta` is now lower by the rest of the frame, about 1.3 us for 29 beats at 1 Gb/s, by calculation.
 
 - Streams continue during uncertain time.
 - Loss of synchronization raises `tu`.

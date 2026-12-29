@@ -219,11 +219,13 @@ the lane has **no event source in this build** -- no news at all.
 
 The table is on the [register reference](../reference/REGISTER_MAP.md).
 
+Until [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292) the FCS lane was silent although its `STATS_CAP` bit was 1: LiteEth's checker compares only on an octet whose `last_be` is set, and no byte-wide PHY sets it. `BytePHYPort` ([`milan_phy_port.py`](../../sw/litex/milan_phy_port.py)) does now. A 0 there from an older image proves nothing.
+
 The four unsupported lanes are deliberately **not** synthesised from AXIS backpressure: `rx_tvalid & ~rx_tready` is the datapath stalling the MAC, which is the *precursor* to an RX FIFO overflow rather than an overflow, and counting it as one would swap a lying zero for a lying count.
 
 A CSR-only / simulation elaboration with no MAC attached reports `STATS_CAP` `0x108` (the two derived good-frame lanes only); a board build with the LiteEth MAC reports `0x1B8`.
 
-Note `RX_FIFO_GOOD_FRAME` counts every frame crossing the boundary, including ones `RX_FIFO_BAD_FRAME` flags -- the datapath's derivation has no visibility of the MAC's verdict, so *good* here means *delivered*, and the two lanes are a superset/subset pair rather than a partition.
+Each received frame is counted in one of two lanes: `RX_FIFO_BAD_FRAME` if the MAC marks its last beat, because the FCS is wrong or the frame is too short, and `RX_FIFO_GOOD_FRAME` if not. The datapath drops the marked ones (#1035). In an image from before #1035 the good lane counts them too.
 
 ### STATS_CAP (offset 0x204)
 

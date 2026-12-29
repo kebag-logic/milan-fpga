@@ -143,6 +143,11 @@ length. Before #1035 it ended at the eighth beat, so older readings are shorter.
 RX D1 starts there and is shorter now. In simulation, a frame of 29 beats moved
 D0 from 12 to 33 clocks and D1 from 64 to 44.
 
+A frame with a wrong FCS is dropped, so it must not be measured. If it started
+the measurement, its last beat ends that without a sample or a timeout. The
+chain still follows the order of the pulses alone: the accept of an earlier
+frame can come while a later one is being measured.
+
 ## Measured on silicon — TX chain (2026-07-26)
 
 These are historical measurements at the then-configured datapath clock.

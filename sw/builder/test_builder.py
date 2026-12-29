@@ -18528,11 +18528,11 @@ def test_mode_wiring() -> None:
 
     WHY. MilanMACMode switches the GMII/MII mode inside a reset window and gates the link it shows the datapath
     on the mode in force; test_milan_gmii_mii.py simulates it, and the stages, alone. Their use in MilanMAC is
-    ten statements, and no simulation elaborates MilanMAC (its PHY's transmit clock select is a BUFGCTRL
-    instance), so this gate holds each statement by its parsed form: a mode never driven to the PHY stage, a
-    datapath link not gated by the mode, an observer that never takes the mode, or a mode change whose reset
-    window is never driven or misses the PHY stage or one of the MAC's four domains would each leave every
-    simulation green, and the bench in the wrong mode or switching its transmit clock under live state."""
+    ten statements. The one simulation that elaborates MilanMAC, test_milan_phy_port.py, grants every mode change
+    and grades received frames alone, so this gate holds each statement by its parsed form: a mode never driven
+    to the PHY stage, a datapath link not gated by the mode, an observer that never takes the mode, or a mode
+    change whose reset window is never driven or misses the PHY stage or one of the MAC's four domains would each
+    leave every simulation green, and the bench in the wrong mode or switching its transmit clock under live state."""
     bad = _mode_wiring_findings((ROOT / "sw/litex/milan_soc.py").read_text())
     assert not bad, "gate 1i:\n  " + "\n  ".join(bad)
     print(f"  [gate 1i] MilanMAC wires THE MODE: {', '.join(what for what, _kind, _sp in MODE_WIRING)}")
