@@ -268,6 +268,9 @@ python3 docs/diagrams/timesync_chain.gen.py --check
 python3 docs/diagrams/timesync_chain.gen.py --selftest
 python3 docs/diagrams/memory_map.gen.py
 python3 docs/diagrams/memory_map.gen.py --check
+python3 docs/diagrams/cdc_census.gen.py
+python3 docs/diagrams/cdc_census.gen.py --check
+python3 docs/diagrams/cdc_census.gen.py --selftest
 python3 scripts/gen_register_reference.py --write
 python3 scripts/gen_register_reference.py --check
 python3 scripts/gen_register_reference.py --selftest
@@ -443,6 +446,8 @@ python3 scripts/check_submodule_docs.py
 python3 scripts/check_submodule_docs.py --selftest
 python3 docs/diagrams/timesync_chain.gen.py --check
 python3 docs/diagrams/timesync_chain.gen.py --selftest
+python3 docs/diagrams/cdc_census.gen.py --check
+python3 docs/diagrams/cdc_census.gen.py --selftest
 python3 scripts/check_diagram_pngs.py
 python3 scripts/check_diagram_pngs.py --selftest
 python3 scripts/check_archive.py

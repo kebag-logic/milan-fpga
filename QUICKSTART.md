@@ -99,7 +99,7 @@ is there, `test_builder.py` compiles the firmware too and takes about 25 minutes
 ```sh
 python3 scripts/docs_check.py                        # link/wording/dead-ref gate
 python3 docs/traceability/gen_module_matrix.py --check # spec↔module↔test no-drift
-python3 sw/builder/test_builder.py                   # end-station builder, 17 gates
+python3 sw/builder/test_builder.py                   # end-station builder
 ```
 
 Green looks like:

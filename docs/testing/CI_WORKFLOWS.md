@@ -1926,12 +1926,12 @@ python3 scripts/ci_toolcache_isolation.py --python <CPython prefix> --work <empt
 ```
 
 That command runs in two measured legs (#737). Worker 0 runs leg 0,
-`test_baremetal_profile_contract` alone. Worker 1 runs leg 1, the other 102
+`test_baremetal_profile_contract` alone. Worker 1 runs leg 1, all other
 gates in inventory order.
 [`scripts/ci_builder_legs.py`](../../scripts/ci_builder_legs.py) reads the
 inventory from the driver's `--list`, passes each leg's names to `--gates`
 and binds the driver's `--receipt` to the head and tree. With no `--gates`,
-the driver still runs all 103 gates in one process.
+the driver still runs every gate in one process.
 The documentation workflow divides its builder command,
 `python3 sw/builder/test_builder.py --require-rv32`, into the same two legs:
 `docs-gates-1` runs leg 0 and `docs-gates-2` runs leg 1 beside the contract
