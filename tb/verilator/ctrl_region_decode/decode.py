@@ -4,15 +4,16 @@
 """The split CPU's generated region decode, read off its netlist and compared with the SoC's regions (#791).
 
 A VexiiRiscv netlist decides whether a fetch or a load may reach the bus in
-one combinational fault term per port, its PMA:
+combinational fault terms, its PMAs:
 
   - fetch: FetchL1Plugin_logic_ctrl_pmaPort_rsp_fault, of the fetch address;
-  - load: LsuCachelessPlugin_logic_onPma_port_rsp_fault, of the data address
-    and the access ({size, store}: a word load is 3'b100).
+  - load: two terms of the one data address, and a load traps only when both
+    fault. LsuPlugin_logic_onPma_cached_rsp_fault decides what the data cache
+    may refill (its argument is {store}: a load is 1'b0), and
+    LsuPlugin_logic_onPma_io_rsp_fault what may pass it by, uncached (its
+    argument is {size, store}: a word load is 3'b100).
 
-Stores are not graded: at the pinned generator the data port's term admits a
-store wherever it admits a load, whatever the region's mode, so it decides
-nothing a load does not (#791 is the fetch and load decode).
+Stores are not graded: #791 is the fetch and load decode.
 
 This reads each term's assign and every assign it uses from the netlist,
 inlined, and evaluates it. The address may appear only masked by a constant,
@@ -20,8 +21,9 @@ inlined, and evaluates it. The address may appear only masked by a constant,
 [origin, origin + size) reads only the bits from the lowest set bit of
 origin | size upward. Evaluating every combination of the union of those
 bits, the other bits zero, therefore decides the term at every one of the
-2^32 addresses. The term is exact when the addresses it admits are exactly
-the regions of that access's mode: x for a fetch, r for a load. Any other
+2^32 addresses. A port admits an address when any of its terms does, and its
+decode is exact when the addresses it admits are exactly the regions of that
+access's mode: x for a fetch, r for a load. Any other
 use of the address, or a construct this reader does not know, is refused by
 name rather than guessed.
 
@@ -39,12 +41,26 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
-#: Each port: its fault term, its address, its access argument (name, value) or None, and the mode it needs.
+
+
+class Fault(NamedTuple):
+    """One fault term: its signal, the address it reads, and its access argument (name, value) or None."""
+
+    signal: str
+    address: str
+    argument: tuple[str, int] | None
+
+
+#: Each port: its fault terms, which refuse an access only together, and the mode it needs.
 PORTS = {
-    'fetch': ('FetchL1Plugin_logic_ctrl_pmaPort_rsp_fault', 'FetchL1Plugin_pmaBuilder_addressBits', None, 'x'),
-    'load': ('LsuCachelessPlugin_logic_onPma_port_rsp_fault', 'LsuCachelessPlugin_pmaBuilder_addressBits',
-             ('LsuCachelessPlugin_pmaBuilder_argsBits', 0b100), 'r'),
+    'fetch': ((Fault('FetchL1Plugin_logic_ctrl_pmaPort_rsp_fault', 'FetchL1Plugin_pmaBuilder_addressBits', None),),
+              'x'),
+    'load': ((Fault('LsuPlugin_logic_onPma_cached_rsp_fault', 'LsuPlugin_pmaBuilder_l1_addressBits',
+                    ('LsuPlugin_pmaBuilder_l1_argsBits', 0b0)),
+              Fault('LsuPlugin_logic_onPma_io_rsp_fault', 'LsuPlugin_pmaBuilder_io_addressBits',
+                    ('LsuPlugin_pmaBuilder_io_argsBits', 0b100))), 'r'),
 }
 #: More bits than this would make the enumeration slow; no shipping netlist comes near it.
 MAX_BITS = 24
@@ -287,16 +303,17 @@ def check(netlist: Path, regions: list) -> list[tuple[str, bool, str]]:
     import numpy as np
     text = netlist.read_text()
     results = []
-    for port, (signal, address, argument, mode) in PORTS.items():
-        term = Term(text, signal, address, argument[0] if argument else None)
+    for port, (faults, mode) in PORTS.items():
+        terms = [Term(text, f.signal, f.address, f.argument[0] if f.argument else None) for f in faults]
         want_regions = [r for r in regions if mode in r[2]]
         bits = region_bits(regions)
-        for mask in term.masks:
+        for mask in {m for term in terms for m in term.masks}:
             bits |= mask
         addrs = representatives(bits)
-        env = {address: addrs, **({argument[0]: argument[1]} if argument else {})}
-        fault, _ = term.evaluate(term.tree, env)
-        admitted = np.asarray(fault) == 0
+        admitted = np.zeros(addrs.shape, dtype=bool)
+        for term, fault in zip(terms, faults):
+            env = {fault.address: addrs, **(dict([fault.argument]) if fault.argument else {})}
+            admitted |= np.asarray(term.evaluate(term.tree, env)[0]) == 0
         want = np.zeros(addrs.shape, dtype=bool)
         for origin, size, *_ in want_regions:
             want |= (addrs >= np.uint64(origin)) & (addrs < np.uint64(origin + size))

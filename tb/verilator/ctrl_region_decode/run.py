@@ -12,17 +12,18 @@ Builds, all outside the checkout under --build-dir:
 Then it runs the model, saves its exit status beside its log (sim.status),
 and grades the log by name, for `rom` and `sram` (ctrl_memory.ROM, RAM):
 
-  - a load at the region's last word reads its word from memory: the load
-    reaches the bus, answers without err, and is the image's word (rom) or
-    the word the probe stored (sram); and no trap;
+  - a load at the region's last word reads its word from memory: the data
+    cache refills the word's line over its bus, the word answers without err
+    and is the image's (rom) or the one the probe stored (sram), and the load
+    returns it; and no trap;
   - a fetch at the last word executes it: the word is `ret`, it commits,
     and no trap;
   - a load and a fetch at each seam of the region's decode pieces
     (ctrl_memory.decode_pieces: the last word of a piece, the first of the
     next) read and execute its word;
   - a load one word past the region's end takes a load access fault
-    (cause 5) whose mtval is that address, and no data command for it
-    reaches the bus;
+    (cause 5) whose mtval is that address, and neither a refill of its line
+    nor an uncached command for it reaches the bus;
   - a fetch one word past the end takes an instruction access fault
     (cause 1) whose mtval and mepc are that address, and no fetch command
     for its line reaches the bus;
@@ -41,6 +42,8 @@ power-of-two cover, the boot harness's old workaround. --self-test builds the
 shipping decode and both mutants, each in its own directory under
 --build-dir, and requires the shipping one to pass and each mutant to fail
 exactly the checks KILLS names for it, in a run that reached its end word.
+It also grades edited copies of the shipping run's log, one for each thing a
+data check must see (LOG_CONTROLS), and requires the same of each.
 --regrade grades the log and status a run left in --build-dir.
 
 Exit 0 = pass, 1 = a finding, 2 = refused.
@@ -53,6 +56,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -72,6 +76,8 @@ SIM_LIMIT_MS = 5
 #: The report word (sram's first word) and the words the probe stores to it at its end.
 REPORT = ctrl_memory.RAM.origin
 DONE_WORD, HALT_WORD = 0x444F4E45, 0x48414C54
+#: The caches' line, in bytes: a refill command carries its line's address.
+LINE_BYTES = 64
 #: `ret` (jalr x0, 0(ra)), the word at every address probed inside a region.
 RET = 0x00008067
 #: The file a run saves the native model's exit status in, beside its log.
@@ -125,9 +131,11 @@ def probes() -> list[Probe]:
     return out
 
 
+#: The check that the run is whole.
+ENDING = 'the probe ran every probe and stored its end word'
 #: The checks every run grades, in order.
 CHECKS = [*[n for r in (ctrl_memory.ROM, ctrl_memory.RAM) for n in names(r).values()],
-          'the probe ran every probe and stored its end word',
+          ENDING,
           *[f'DECODE the {port} decode admits exactly the SoC regions it may {port}' for port in decode.PORTS]]
 _ROM, _RAM = names(ctrl_memory.ROM), names(ctrl_memory.RAM)
 _DECODE = {c for c in CHECKS if c.startswith('DECODE ')}
@@ -212,16 +220,20 @@ ACCESSORS = (
     ('fetch_address', 'std::uint32_t', 'FetchL1Plugin_logic_bus_cmd_payload_address'),
     ('fetch_rsp_valid', 'bool', 'FetchL1Plugin_logic_bus_rsp_valid'),
     ('fetch_rsp_error', 'bool', 'FetchL1Plugin_logic_bus_rsp_payload_error'),
-    ('lsu_cmd_valid', 'bool', 'LsuCachelessPlugin_logic_bus_cmd_valid'),
-    ('lsu_cmd_ready', 'bool', 'LsuCachelessPlugin_logic_bus_cmd_ready'),
-    ('lsu_cmd_id', 'unsigned', 'LsuCachelessPlugin_logic_bus_cmd_payload_id'),
-    ('lsu_write', 'bool', 'LsuCachelessPlugin_logic_bus_cmd_payload_write'),
-    ('lsu_address', 'std::uint32_t', 'LsuCachelessPlugin_logic_bus_cmd_payload_address'),
-    ('lsu_wdata', 'std::uint32_t', 'LsuCachelessPlugin_logic_bus_cmd_payload_data'),
-    ('lsu_rsp_valid', 'bool', 'LsuCachelessPlugin_logic_bus_rsp_valid'),
-    ('lsu_rsp_id', 'unsigned', 'LsuCachelessPlugin_logic_bus_rsp_payload_id'),
-    ('lsu_rsp_data', 'std::uint32_t', 'LsuCachelessPlugin_logic_bus_rsp_payload_data'),
-    ('lsu_rsp_error', 'bool', 'LsuCachelessPlugin_logic_bus_rsp_payload_error'),
+    ('store_valid', 'bool', 'WhiteboxerPlugin_logic_storeCommit_fire'),
+    ('store_address', 'std::uint32_t', 'WhiteboxerPlugin_logic_storeCommit_address'),
+    ('store_data', 'std::uint32_t', 'WhiteboxerPlugin_logic_storeCommit_data'),
+    ('refill_cmd_valid', 'bool', 'LsuL1Plugin_logic_bus_read_cmd_valid'),
+    ('refill_cmd_ready', 'bool', 'LsuL1Plugin_logic_bus_read_cmd_ready'),
+    ('refill_address', 'std::uint32_t', 'LsuL1Plugin_logic_bus_read_cmd_payload_address'),
+    ('refill_rsp_valid', 'bool', 'LsuL1Plugin_logic_bus_read_rsp_valid'),
+    ('refill_rsp_ready', 'bool', 'LsuL1Plugin_logic_bus_read_rsp_ready'),
+    ('refill_data', 'std::uint32_t', 'LsuL1Plugin_logic_bus_read_rsp_payload_data'),
+    ('refill_error', 'bool', 'LsuL1Plugin_logic_bus_read_rsp_payload_error'),
+    ('io_cmd_valid', 'bool', 'LsuPlugin_logic_bus_cmd_valid'),
+    ('io_cmd_ready', 'bool', 'LsuPlugin_logic_bus_cmd_ready'),
+    ('io_write', 'bool', 'LsuPlugin_logic_bus_cmd_payload_write'),
+    ('io_address', 'std::uint32_t', 'LsuPlugin_logic_bus_cmd_payload_address'),
 )
 
 
@@ -273,7 +285,15 @@ class Segment(NamedTuple):
 
     def reports(self, offset: int) -> list[int]:
         """The words stored to the report word + offset."""
-        return [int(d, 16) for _, rw, a, d in self.tagged('LSU') if rw == 'W' and int(a, 16) == REPORT + offset]
+        return [int(d, 16) for _, a, d in self.tagged('STORE') if int(a, 16) == REPORT + offset]
+
+    def refills(self, address: int) -> int:
+        """The data cache's refill commands for the line of an address."""
+        return sum(int(line, 16) == address & -LINE_BYTES for _, line in self.tagged('REFILL'))
+
+
+#: The tags of the testbench's observations (sim_main.cpp).
+TAGS = ('COMMIT', 'TRAP', 'FETCH', 'FETCHERR', 'STORE', 'REFILL', 'RSP', 'IO', 'END')
 
 
 def segments(log: str, table: int, count: int) -> tuple[list[Segment | None], str | None]:
@@ -282,14 +302,14 @@ def segments(log: str, table: int, count: int) -> tuple[list[Segment | None], st
     current, end = None, None
     for raw in log.splitlines():
         line = raw.split()
-        if not line or line[0] not in ('COMMIT', 'TRAP', 'FETCH', 'FETCHERR', 'LSU', 'RSP', 'END'):
+        if not line or line[0] not in TAGS:
             continue
         if line[0] == 'END':
             end = line[2]
             current = None
             continue
-        if line[0] == 'LSU' and line[2] == 'W' and int(line[3], 16) == REPORT:
-            mark = int(line[4], 16) - table
+        if line[0] == 'STORE' and int(line[2], 16) == REPORT:
+            mark = int(line[3], 16) - table
             current = None
             if 0 <= mark < 12 * count and mark % 12 == 0:
                 current = found[mark // 12] = Segment([])
@@ -299,39 +319,56 @@ def segments(log: str, table: int, count: int) -> tuple[list[Segment | None], st
     return found, end
 
 
+def judge_load(probe: Probe, seg: Segment, want: int) -> str | None:
+    """Why a load inside a region fails its check: its line must come from memory, the word without err, and the
+    load must return it. A load the data cache answers from a line it already holds reads nothing here."""
+    at = f'0x{probe.address:08x}'
+    words = [(int(data, 16), err) for _, a, data, err in seg.tagged('RSP') if int(a, 16) == probe.address]
+    if not seg.refills(probe.address) or not words:
+        return f'{at}: its line was never read from memory'
+    if words[0] != (want, '0') or seg.reports(4) != [want]:
+        return (f'{at}: memory answered {words[0][0]:08x} (err {words[0][1]}), the load returned '
+                f'{[f"{v:08x}" for v in seg.reports(4)]}, want {want:08x}')
+    return None
+
+
+def judge_past_end(probe: Probe, seg: Segment) -> str | None:
+    """Why an access past a region's end fails its check: it must fault, and before its bus."""
+    load = probe.kind == K_LOAD
+    cause = 5 if load else 1
+    traps = [int(t[2]) for t in seg.tagged('TRAP')]
+    mcause, mtval, mepc = seg.reports(8), seg.reports(12), seg.reports(16)
+    wrong = []
+    if traps != [cause] or mcause != [cause] or mtval != [probe.address]:
+        wrong.append(f'traps {traps}, mcause {mcause}, mtval {[hex(v) for v in mtval]}')
+    if not load and mepc != [probe.address]:
+        wrong.append(f'mepc {[hex(v) for v in mepc]}')
+    if load:
+        bus = seg.refills(probe.address) + sum(int(a, 16) == probe.address for _, _, a in seg.tagged('IO'))
+    else:
+        bus = sum(int(a, 16) == probe.address & -LINE_BYTES for _, a in seg.tagged('FETCH'))
+    if bus:
+        wrong.append(f'{bus} command(s) for it on the bus')
+    return f'0x{probe.address:08x}: ' + '; '.join(wrong) if wrong else None
+
+
 def judge(probe: Probe, seg: Segment | None, want: int | None) -> str | None:
     """Why one probe's segment fails its check, or None when it passes."""
-    if seg is None:
-        return f'0x{probe.address:08x}: the probe never reached it'
-    traps = seg.tagged('TRAP')
     at = f'0x{probe.address:08x}'
+    if seg is None:
+        return f'{at}: the probe never reached it'
+    if probe.kind != K_STORE and want is None:
+        return judge_past_end(probe, seg)
+    traps = seg.tagged('TRAP')
+    if traps:
+        return f'{at}: trap cause {traps[0][2]}'
+    if probe.kind == K_LOAD:
+        return judge_load(probe, seg, want)
     if probe.kind == K_STORE:
-        stored = [ln for ln in seg.tagged('LSU') if ln[1] == 'W' and int(ln[2], 16) == probe.address]
-        return None if stored and not traps else f'{at}: the store did not reach the bus ({len(traps)} trap(s))'
-    if probe.kind == K_LOAD and want is not None:
-        rsp = [ln for ln in seg.tagged('RSP') if int(ln[1], 16) == probe.address]
-        if traps:
-            return f'{at}: trap cause {traps[0][2]}'
-        if not rsp or rsp[0][3] != '0' or int(rsp[0][2], 16) != want or seg.reports(4) != [want]:
-            return f'{at}: read {rsp[0][2] if rsp else "nothing"} (err {rsp[0][3] if rsp else "-"}), want {want:08x}'
-        return None
-    if probe.kind == K_FETCH and want is not None:
-        if traps:
-            return f'{at}: trap cause {traps[0][2]}'
-        commits = [int(pc, 16) for _, pc in seg.tagged('COMMIT')]
-        return None if probe.address in commits else f'{at}: never committed'
-    cause = 5 if probe.kind == K_LOAD else 1
-    reported = (seg.reports(8), seg.reports(12), seg.reports(16))
-    bus = ([ln for ln in seg.tagged('LSU') if int(ln[2], 16) == probe.address] if probe.kind == K_LOAD
-           else [ln for ln in seg.tagged('FETCH') if int(ln[1], 16) == probe.address & ~63])
-    wrong = []
-    if [int(t[2]) for t in traps] != [cause] or reported[0] != [cause] or reported[1] != [probe.address]:
-        wrong.append(f'traps {[t[2] for t in traps]}, mcause {reported[0]}, mtval {[hex(v) for v in reported[1]]}')
-    if probe.kind == K_FETCH and reported[2] != [probe.address]:
-        wrong.append(f'mepc {[hex(v) for v in reported[2]]}')
-    if bus:
-        wrong.append(f'{len(bus)} command(s) for it on the bus')
-    return f'{at}: ' + '; '.join(wrong) if wrong else None
+        stored = [int(data, 16) for _, a, data in seg.tagged('STORE') if int(a, 16) == probe.address]
+        return None if stored == [probe.value] else f'{at}: the store never committed'
+    commits = [int(pc, 16) for _, pc in seg.tagged('COMMIT')]
+    return None if probe.address in commits else f'{at}: never committed'
 
 
 def expected(probe: Probe, rom: list[int]) -> int | None:
@@ -345,26 +382,28 @@ def expected(probe: Probe, rom: list[int]) -> int | None:
     return None
 
 
-def grade(out: Path) -> tuple[dict[str, str | None], list[str]]:
-    """Each check's failure (None for a pass), and the report lines."""
-    spec = json.loads((out / 'soc/soc.json').read_text())
-    elf = out / 'probe.elf'
-    status_path = out / STATUS
+def observed(out: Path, log: str) -> dict[str, list[str]]:
+    """Each check's failures in one log of the run in `out`, without the DECODE checks."""
+    elf, status_path = out / 'probe.elf', out / STATUS
     status = int(status_path.read_text()) if status_path.exists() else None
-    log = (out / 'sim.log').read_text()
     rom = ctrl_memory.rom_words(ctrl_memory.read_elf(elf))
-    table = symbols(elf)['probes']
     plan = probes()
-    found, end = segments(log, table, len(plan))
+    found, end = segments(log, symbols(elf)['probes'], len(plan))
     failures: dict[str, list[str]] = {c: [] for c in CHECKS}
     for probe, seg in zip(plan, found):
         reason = judge(probe, seg, expected(probe, rom))
         if reason:
             failures[probe.check].append(reason)
-    ending = 'the probe ran every probe and stored its end word'
     if end != 'DONE' or status != 0 or any(s is None for s in found):
-        failures[ending].append(f'end {end}, model exit status {status}, '
+        failures[ENDING].append(f'end {end}, model exit status {status}, '
                                 f'{sum(s is None for s in found)} probe(s) never reached')
+    return failures
+
+
+def grade(out: Path) -> tuple[dict[str, str | None], list[str]]:
+    """Each check's failure (None for a pass), and the report lines."""
+    spec = json.loads((out / 'soc/soc.json').read_text())
+    failures = observed(out, (out / 'sim.log').read_text())
     netlist = next(Path(s) for s in spec['sources'] if Path(s).name == spec['netlist'] + '.v')
     report = [f'NETLIST {spec["netlist"]} ({spec["mutant"]}); the generator was handed '
               + ', '.join(f'[0x{o:08x}, +0x{s:x}) {m}' for o, s, m, _ in spec['cpu_memory_regions'])]
@@ -375,6 +414,53 @@ def grade(out: Path) -> tuple[dict[str, str | None], list[str]]:
     verdict = {c: ('; '.join(r) if r else None) for c, r in failures.items()}
     report += [f'{"FAIL" if v else "PASS"} {c}{": " + v if v else ""}' for c, v in verdict.items()]
     return verdict, report
+
+
+def edited(log: str, edit: Callable[[list[str]], list[list[str]]]) -> str:
+    """The log with one edit: each line's fields become the lines the edit gives for them."""
+    return '\n'.join(' '.join(new) for raw in log.splitlines() if (line := raw.split()) for new in edit(line))
+
+
+def dropped(*tags: str) -> Callable[[list[str]], list[list[str]]]:
+    """The edit that removes every line of the tags."""
+    return lambda line: [] if line[0] in tags else [line]
+
+
+def changed(tag: str, field: int, value: str, at: int | None = None) -> Callable[[list[str]], list[list[str]]]:
+    """The edit that writes `value` into one field of every line of a tag, or only of those at one address."""
+    def edit(line: list[str]) -> list[list[str]]:
+        """The line, with the field written where the edit applies."""
+        applies = line[0] == tag and (at is None or int(line[2], 16) == at)
+        return [[*line[:field], value, *line[field + 1:]] if applies else line]
+    return edit
+
+
+def on_the_bus(command: Callable[[int], list[str]]) -> Callable[[list[str]], list[list[str]]]:
+    """The edit that adds a data command for the word past a region's end after the trap on that word."""
+    def edit(line: list[str]) -> list[list[str]]:
+        """The line, then the command when the line stores that word's address as mtval."""
+        ends = {f'{r.end:08x}': r.end for r in (ctrl_memory.ROM, ctrl_memory.RAM)}
+        faulted = line[0] == 'STORE' and int(line[2], 16) == REPORT + 12 and line[3] in ends
+        return [line, command(ends[line[3]])] if faulted else [line]
+    return edit
+
+
+_LOADS = {c[role] for c in (_ROM, _RAM) for role in ('seam load', 'last load')}
+#: Each edit of the shipping run's log, and the checks it must fail, and no other: the data checks must see a word
+#: the cache never read from memory, a word answered with err, a wrong word on the bus, a wrong word returned, a
+#: store that never committed, and, past a region's end, a refill and an uncached command.
+LOG_CONTROLS = {
+    'no-refill': (dropped('REFILL', 'RSP'), _LOADS),
+    'refill-err': (changed('RSP', 4, '1'), _LOADS),
+    'refill-word': (changed('RSP', 3, 'deadbeef'), _LOADS),
+    'returned-word': (changed('STORE', 3, 'deadbeef', at=REPORT + 4), _LOADS),
+    'no-store': (lambda line: [] if line[0] == 'STORE' and int(line[2], 16) == ctrl_memory.RAM.end - 4 else [line],
+                 {_RAM['last load']}),
+    'refill-past-end': (on_the_bus(lambda end: ['REFILL', '0', f'{end:08x}']),
+                        {_ROM['end load'], _RAM['end load']}),
+    'uncached-past-end': (on_the_bus(lambda end: ['IO', '0', 'R', f'{end:08x}']),
+                          {_ROM['end load'], _RAM['end load']}),
+}
 
 
 def build_and_run(out: Path, shape: str, mutant: str) -> None:
@@ -396,8 +482,17 @@ def one(out: Path, shape: str, mutant: str, regrade: bool) -> int:
     return 1 if failed else 0
 
 
+def verdict_line(name: str, failed: set[str], want: set[str]) -> bool:
+    """One self-test control's line: True when it fails exactly the checks it must, in a run that ended."""
+    ok = failed == want and ENDING not in failed
+    print(f'SELF-TEST {"PASS" if ok else "FAIL"} {name}: fails {len(failed)} check(s), wants {len(want)}'
+          + ('' if ok else f'; unexpected {sorted(failed - want)}, escaped {sorted(want - failed)}'))
+    return ok
+
+
 def self_test(out: Path, shape: str) -> int:
-    """The shipping decode must pass; each planted decode must fail exactly its KILLS, in a run that ended."""
+    """The shipping decode must pass; each planted decode must fail exactly its KILLS, in a run that ended, and
+    each edited copy of the shipping run's log exactly the checks LOG_CONTROLS names."""
     results = []
     for mutant in ('none', *KILLS):
         build_and_run(out / mutant, shape, mutant)
@@ -405,12 +500,11 @@ def self_test(out: Path, shape: str) -> int:
         print(f'== {mutant}', *report, sep='\n')
         failed = {c for c, v in verdict.items() if v}
         want = KILLS.get(mutant, set())
-        ended = 'the probe ran every probe and stored its end word' not in failed
-        ok = failed == want and ended
-        results.append(ok)
-        print(f'SELF-TEST {"PASS" if ok else "FAIL"} {mutant}: fails {len(failed)} check(s), '
-              f'wants {len(want)}' + ('' if ok else f'; unexpected {sorted(failed - want)}, '
-                                                    f'escaped {sorted(want - failed)}'))
+        results.append(verdict_line(mutant, failed, want))
+    log = (out / 'none/sim.log').read_text()
+    for name, (edit, want) in LOG_CONTROLS.items():
+        failed = {c for c, reasons in observed(out / 'none', edited(log, edit)).items() if reasons}
+        results.append(verdict_line(f'log {name}', failed, want))
     print(f'ctrl_region_decode self-test: {"PASS" if all(results) else "FAIL"}')
     return 0 if all(results) else 1
 
