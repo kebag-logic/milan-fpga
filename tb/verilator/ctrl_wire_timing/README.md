@@ -107,8 +107,8 @@ Each load frame carries the tag `load-<name>-<n>`, its load's n-th offer, so the
 ## The stimulus and the load
 
 The stimulus ([`wire_scenario.py`](wire_scenario.py)) uses the CPU budget harness's frames and identities.
-Every link is raised before the boot, so MAAP acquires on interface 0 (IEEE 1722-2016 B.3) and ADP advertises (Milan v1.2 5.6.3.5) while the draws run.
-Each draw takes 100 ms, and up to 1 ms more for its phase:
+Every link is raised before the boot, and interface 0's is up for the firmware once its first poll publishes it, so MAAP acquires on interface 0 (IEEE 1722-2016 B.3) and ADP advertises (Milan v1.2 5.6.3.5) while the draws run.
+Each draw takes 100 ms, up to 1 ms more for its phase, and up to 125 ms more where it waits for a PHY poll, one draw in two ([The PHY poll](#the-phy-poll)):
 
 - a controller's BIND_RX (IEEE 1722.1-2021 CONNECT_RX_COMMAND, Milan v1.2 5.5.2) to STREAM_INPUT 0;
 - the PROBE_TX it causes, answered by the talker's PROBE_TX_RESPONSE after a turnaround under 1 ms;
