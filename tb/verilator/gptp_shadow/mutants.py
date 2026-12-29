@@ -111,12 +111,20 @@ MUTATIONS = [
         "wrong FCS: no arrival stamp is kept",
     ),
     (
-        #: #1035: ...and one that finds the store full counted as a loss
-        "wrong_fcs_counted_as_loss",
+        #: #1035: ...and one that finds the FIFO full counted as a loss
+        "wrong_fcs_counted_as_fifo_loss",
         BANK,
-        ("(ff_ovf_w & last_good_r)", "rx_tlast_i & ~rx_tuser_i & shed_gptp_w"),
-        ("ff_ovf_w", "rx_tlast_i & shed_gptp_w"),
+        "(ff_ovf_w & last_good_r)",
+        "ff_ovf_w",
         "wrong FCS, full FIFO: the bad ones are no loss",
+    ),
+    (
+        #: #1035: ...or one that finds the stamp ring full
+        "wrong_fcs_counted_as_ring_loss",
+        BANK,
+        "rx_tlast_i & ~rx_tuser_i & shed_gptp_w",
+        "rx_tlast_i & shed_gptp_w",
+        "wrong FCS, full stamp ring: the bad ones are no loss",
     ),
     (
         #: The WHOLE predicate, because its two terms are not separately

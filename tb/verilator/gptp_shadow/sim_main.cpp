@@ -31,6 +31,7 @@
 //  7  a back-to-back burst overflows the tap FIFO: drops are COUNTED,
 //     and the plane keeps working afterwards
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -1275,12 +1276,13 @@ class GptpShadowHarness {
 
   // ---- 8b: issue #1035 -- a frame with a wrong FCS that finds the FIFO or
   // the stamp ring full is no loss: the same good burst with such frames
-  // behind it counts the same drops. Short ones end on the EtherType's beat.
+  // behind it counts the same drops. Every second one ends on the EtherType's
+  // beat; the others are as long as the good ones, so they overflow the FIFO.
   uint16_t drops_of_burst(int good, size_t good_octets, int bad) {
     const uint16_t before = dut->dbg_tap_drop_o;
     for (int k = 0; k < good + bad; k++) {
       Frame f = ptp(0xC, static_cast<uint16_t>(0x7400 + k), 0, 0, 0);
-      f.b.resize(k < good ? good_octets : k % 2 ? 16 : 64);
+      f.b.resize(k < good ? good_octets : k % 2 ? 16 : std::max<size_t>(good_octets, 64));
       wrong_fcs = k >= good;
       send_wide(f.b);
     }
