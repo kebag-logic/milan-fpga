@@ -544,6 +544,10 @@ The same run also measured the last eight provisional suites, and all of them no
 
 Fifteen other figures were below their window in that run and now carry it ([the list](CI_WORKFLOWS.md)).
 With all of these figures the thirty workers hold every suite.
+
+#1301 then replaced the largest windows by medians: each figure in `scripts/suite_durations.py` is the median of its hosted windows and names its runs and their dates.
+The budget went from 1276 s (1800 / 1.41) to 1125 s (1800 / 1.6), since a full worker took up to 1.6 times its median ([the measurement](CI_WORKFLOWS.md)).
+The budgets and factors in the paragraphs above are those of their time.
 The largest regular worker is 1275 s, 1 s inside the budget: it runs `milan_dp__1` alone, so no further worker lowers it.
 The next is 1267 s, 9 s inside, and each of the other 27 regular workers keeps at least 49 s.
 Twenty-nine workers would fit too, but 9 of their regular workers would keep less than 20 s; at thirty only 2 do.

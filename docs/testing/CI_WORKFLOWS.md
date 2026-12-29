@@ -650,23 +650,52 @@ run before it is lowered.
 `scripts/suite_shards.py` assigns the longest measured pieces first. It pins
 `tsn_fuzz` to worker 1 and `chmap_capture` to worker 3 for their specialized
 installs. Worker 25 owns only media-clock leg A, whose continuous history is
-indivisible under #737's ruling. Twenty-five workers project at most 1275 seconds
-including a conservative 122-second setup allowance. Leg A projects to 1408
-seconds before setup and 1530 seconds with it, its largest window in #998's
-hosted runs (#799's was 988 seconds); #737's round-one projection was 1910 and
-2032 seconds. Its
-dedicated worker is the explicit round-one exception, and the one worker over
-#998's budget below; the coordinating role
+indivisible under #737's ruling. The other 29 workers project at most 1,091 seconds
+including a conservative 122-second setup allowance. Leg A projects to 897
+seconds before setup and 1,019 seconds with it, from its median hosted window;
+#998's figure, its largest window, was 1408 and 1530 seconds, and #737's
+round-one projection 1910 and 2032 seconds. Its
+dedicated worker is the explicit round-one exception, the one worker that
+#998's budget below does not hold; the coordinating role
 measures the actual hosted head before the owner decides any remaining
 acceleration. Regular workers have 45-minute
 limits; leg A retains a 60-minute allowance within its former 120-minute job
 limit. The separate nightly physical-rate job keeps its existing deadline.
 
 **The #998 budget.** The owner's bound is every hosted job within 30 minutes,
-with no runner-speed qualifier. Run 45481508309's slowest worker built the same
-models 1.41 times as slowly as the base run, so every regular worker must
-project at most 1800 / 1.41 seconds, 1276 seconds rounded down
-(`CI_BUDGET_SECONDS`), allowance included. Six pieces exceeded it alone:
+with no runner-speed qualifier. A regular worker's figure is the sum of its
+suites' medians and the 122-second allowance, and a whole worker has taken up
+to 1.6 times that on a slow runner, so every regular worker must project at
+most 1800 / 1.6 seconds, 1125 seconds (`CI_BUDGET_SECONDS`).
+
+Until #1301 the factor was 1.41 and the budget 1276 seconds: run
+45481508309's slowest worker had built the same models 1.41 times as slowly as
+the base run. The figures were the largest windows seen, so a slow runner
+counted twice, and unevenly. Eleven green pull-request runs of 2026-12-27 and
+2026-12-28, 321 worker logs, showed both errors:
+
+- `gptp_plane` had 784 seconds in the table and took 969 in the median and
+  1365 at most; `adp_tx` had 1105 and took 668 in the median.
+- A full worker took up to 1.6 times its median, not 1.41.
+
+The figures are therefore medians, each with its number of runs and their dates
+in `scripts/suite_durations.py`, and the slow runner is in the factor alone.
+The longest worker each layout would have had on those runs, on the runners as
+they were dealt then:
+
+| Layout | projected | on the 5 older runs | on the 6 newer runs |
+|---|---:|---:|---:|
+| the largest windows, until #1301 | 1275 s | 1829 s | 1724 s |
+| medians of the 5 older runs alone | 1142 s | 1526 s | 1674 s |
+| medians of all 11 | 1091 s | 1487 s | 1519 s |
+
+The second row's last figure is the honest one, since that layout never saw
+those runs: inside the 1800 seconds, and 50 better than the old layout. The
+third row is judged on its own runs. The replay counts the allowance, not each
+job's real overhead: 21 seconds in the median, over 122 in 5 of the 321 jobs,
+498 in the worst, which waited for a package mirror.
+
+At 1276 seconds #998 divided the suites as follows. Six pieces exceeded it alone:
 `follow_ring`, `media_phase`, `capture_coherence` leg 0, `milan_dp` legs 0 and
 1, and leg A. `capture_coherence` leg 1 exceeded it with the allowance. #998
 divides all but leg A further with the existing mechanisms:
@@ -691,10 +720,8 @@ piece's local wall over the whole suite's. `milan_dp_mclk` keeps four legs:
 eight would cut leg A's piece by 7 % (669 against 720 seconds locally), still
 over the budget, at the cost of four more pieces that each build both models.
 Leg A's own history is the floor. Splitting it is ruled out (#737). Its
-projection is therefore stated, not hidden: 1530 seconds, 254 over the
-budget, so 36 minutes on a runner 1.41 times as slow as its figure's run. That
-figure's run is itself the slowest of three hosted windows: 857, 1408 and 779
-seconds.
+projection is therefore stated, not hidden: 1,019 seconds at its median. Its
+largest window in #998's runs, 1408 seconds, made it 1530.
 
 rtl-fast's `firmware-boundary` is a hosted job too, under the same budget
 (#1003). Whole, it projected 1765 seconds by the same method: its slowest
@@ -752,13 +779,16 @@ thirty workers and removes the arm; the selector's self-test proves that the
 last worker runs `milan_dp_mclk__0` alone.
 
 The selector refuses a missing or extra duration, duplicate ownership, a
-changed specialized owner, or a regular worker projected above #998's 1276
-seconds. Its existing 60%-of-deadline control applies separately to each
+changed specialized owner, a figure that names no runs and dates or other
+source, or a regular worker projected above the 1125 seconds.
+Its existing 60%-of-deadline control applies separately to each
 worker's own timeout: 1620 seconds for regular workers, 2160 seconds for leg A.
 Controls plant a shorter regular timeout, leg A one second over a 35-minute
-job's 1260-second bound, and a 1277-second ordinary worker under a deliberately
+job's 1260-second bound, and a 1126-second ordinary worker under a deliberately
 wide timeout; each must fail its respective bound. A further control computes
-the budget from 1800 seconds and 1.41 without the constant. The figures for split suites are
+the budget from 1800 seconds and 1.6 without the constant.
+
+The next paragraphs are the figures' history up to #1301. #799's split suites had
 hosted leg windows from #799's pull-request runs, measured with
 `scripts/suite_shards.py --measure`. They replaced the earlier apportionment of
 baseline `7032bca5` windows by local leg durations. Refresh them from the next
@@ -3838,45 +3868,45 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
-| `verilator-shards 0/30` | 1275 | 1276 | 1 |
-| `verilator-shards 1/30` | 1225 | 1276 | 51 |
-| `verilator-shards 2/30` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/30) | 1205 | 1276 | 71 |
-| `verilator-shards 4/30` | 1227 | 1276 | 49 |
-| `verilator-shards 5/30` | 1223 | 1276 | 53 |
-| `verilator-shards 6/30` | 1217 | 1276 | 59 |
-| `verilator-shards 7/30` | 1206 | 1276 | 70 |
-| `verilator-shards 8/30` | 1210 | 1276 | 66 |
-| `verilator-shards 9/30` | 1206 | 1276 | 70 |
-| `verilator-shards 10/30` | 1218 | 1276 | 58 |
-| `verilator-shards 11/30` | 1208 | 1276 | 68 |
-| `verilator-shards 12/30` | 1210 | 1276 | 66 |
-| `verilator-shards 13/30` | 1205 | 1276 | 71 |
-| `verilator-shards 14/30` | 1210 | 1276 | 66 |
-| `verilator-shards 15/30` | 1215 | 1276 | 61 |
-| `verilator-shards 16/30` | 1207 | 1276 | 69 |
-| `verilator-shards 17/30` | 1207 | 1276 | 69 |
-| `verilator-shards 18/30` | 1210 | 1276 | 66 |
-| `verilator-shards 19/30` | 1210 | 1276 | 66 |
-| `verilator-shards 20/30` | 1205 | 1276 | 71 |
-| `verilator-shards 21/30` | 1207 | 1276 | 69 |
-| `verilator-shards 22/30` | 1206 | 1276 | 70 |
-| `verilator-shards 23/30` | 1206 | 1276 | 70 |
-| `verilator-shards 24/30` | 1206 | 1276 | 70 |
-| `verilator-shards 25/30` | 1215 | 1276 | 61 |
-| `verilator-shards 26/30` | 1209 | 1276 | 67 |
-| `verilator-shards 27/30` | 1205 | 1276 | 71 |
-| `verilator-shards 28/30` | 1214 | 1276 | 62 |
-| `verilator-shards 29/30` | 1530 | 2160 | 630 |
+| `verilator-shards 0/30` | 1091 | 1125 | 34 |
+| `verilator-shards 1/30` | 986 | 1125 | 139 |
+| `verilator-shards 2/30` | 993 | 1125 | 132 |
+| `verilator-netlist-shard` (3/30) | 1000 | 1125 | 125 |
+| `verilator-shards 4/30` | 984 | 1125 | 141 |
+| `verilator-shards 5/30` | 982 | 1125 | 143 |
+| `verilator-shards 6/30` | 983 | 1125 | 142 |
+| `verilator-shards 7/30` | 985 | 1125 | 140 |
+| `verilator-shards 8/30` | 985 | 1125 | 140 |
+| `verilator-shards 9/30` | 986 | 1125 | 139 |
+| `verilator-shards 10/30` | 984 | 1125 | 141 |
+| `verilator-shards 11/30` | 993 | 1125 | 132 |
+| `verilator-shards 12/30` | 993 | 1125 | 132 |
+| `verilator-shards 13/30` | 1005 | 1125 | 120 |
+| `verilator-shards 14/30` | 1009 | 1125 | 116 |
+| `verilator-shards 15/30` | 983 | 1125 | 142 |
+| `verilator-shards 16/30` | 985 | 1125 | 140 |
+| `verilator-shards 17/30` | 982 | 1125 | 143 |
+| `verilator-shards 18/30` | 984 | 1125 | 141 |
+| `verilator-shards 19/30` | 984 | 1125 | 141 |
+| `verilator-shards 20/30` | 982 | 1125 | 143 |
+| `verilator-shards 21/30` | 1001 | 1125 | 124 |
+| `verilator-shards 22/30` | 985 | 1125 | 140 |
+| `verilator-shards 23/30` | 982 | 1125 | 143 |
+| `verilator-shards 24/30` | 987 | 1125 | 138 |
+| `verilator-shards 25/30` | 986 | 1125 | 139 |
+| `verilator-shards 26/30` | 984 | 1125 | 141 |
+| `verilator-shards 27/30` | 987 | 1125 | 138 |
+| `verilator-shards 28/30` | 983 | 1125 | 142 |
+| `verilator-shards 29/30` | 1019 | 2160 | 1141 |
 
 Verilator figures already include their 122-second overhead allowance.
-A regular worker's bound is #998's 1276-second budget, below 60% of its
+A regular worker's bound is #998's 1125-second budget, below 60% of its
 45-minute limit; leg A's row is its own 60% bound.
-The heaviest regular worker, 0, runs `milan_dp__1` alone at 1275 seconds: 1
-inside the budget and 525 inside 30 minutes, before downstream collection. The
-next is at 1267 seconds, 9 inside, and each of the other 27 keeps at least 49
-seconds.
-The continuous media-clock exception remains explicit at 1530 seconds (#998).
+The heaviest regular worker, 0, runs `gptp_plane` at 1,091 seconds: 34
+inside the budget, before downstream collection. The next is at 1,009 seconds
+and the lightest at 982, so the regular workers together have 3,871
+seconds to spare.
+The continuous media-clock exception remains explicit at 1,019 seconds (#998).
 The twenty-seventh worker came for #979's two suites, the twenty-eighth for the
 `stream_query` bench, the twenty-ninth for the `map_records` bench and the
 thirtieth for the `mmcm_servo_autorepair` bench, each at the figure its suite
