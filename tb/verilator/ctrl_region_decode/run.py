@@ -27,9 +27,11 @@ and grades the log by name, for `rom` and `sram` (ctrl_memory.ROM, RAM):
   - a fetch one word past the end takes an instruction access fault
     (cause 1) whose mtval and mepc are that address, and no fetch command
     for its line reaches the bus;
+  - a load of the CLINT's time, a device register, is one uncached read on
+    the CPU's bus, with no refill and no trap;
   - the probe ran every probe and stored its end word;
-  - DECODE: the netlist's own fetch and load decode admit exactly the SoC's
-    regions of their modes at every 32-bit address (decode.py).
+  - DECODE: the netlist's own fetch, load and cache decode admit exactly the
+    SoC's regions of their modes at every 32-bit address (decode.py).
 
 The test SoC's banks fill each region's whole power-of-two window
 (region_soc.full_plan), so the last word is memory and so is the word past
@@ -38,10 +40,12 @@ past-the-end checks also require the CPU to refuse the access before its bus.
 
 --mutant builds a planted decode (region_soc.MUTANTS): single-mask hands the
 generator the whole regions, the decode of #791; cover hands it each region's
-power-of-two cover, the boot harness's old workaround. --self-test builds the
-shipping decode and both mutants, each in its own directory under
---build-dir, and requires the shipping one to pass and each mutant to fail
-exactly the checks KILLS names for it, in a run that reached its end word.
+power-of-two cover, the boot harness's old workaround; device-cached marks the
+control host interface window cached. --self-test builds the shipping decode
+and the three mutants, each in its own directory under --build-dir, and
+requires the shipping one to pass and each mutant to fail exactly the checks
+KILLS names for it, in a run that reached its end word. An export whose flash
+window is not the shipping one (FLASH_PLANT) must be refused.
 It also grades edited copies of the shipping run's log, one for each thing a
 data check must see (LOG_CONTROLS), and requires the same of each.
 --regrade grades the log and status a run left in --build-dir.
@@ -116,9 +120,14 @@ def names(region: ctrl_memory.Region) -> dict[str, str]:
     }
 
 
+#: The low word of the CLINT's time: a device register, which no cache may hold.
+CLINT_TIME = 0xF001BFF8
+UNCACHED_LOAD = f'clint: a load of its time, 0x{CLINT_TIME:08x}, is one uncached read on the CPU\'s bus'
+
+
 def probes() -> list[Probe]:
-    """Every probe, in order: rom's, then sram's, each of whose words the probe stores first. Every word
-    probed inside a region is `ret`, so a fetch there returns and a load reads it."""
+    """Every probe, in order: rom's, then sram's, each of whose words the probe stores first, then the device's.
+    Every word probed inside rom or sram is `ret`, so a fetch there returns and a load reads it."""
     out = []
     for region in (ctrl_memory.ROM, ctrl_memory.RAM):
         check, last, end = names(region), region.end - 4, region.end
@@ -129,6 +138,7 @@ def probes() -> list[Probe]:
                                                    Probe(K_FETCH, w, 0, check['seam fetch']))]
         out += [Probe(K_LOAD, last, 0, check['last load']), Probe(K_FETCH, last, 0, check['last fetch']),
                 Probe(K_LOAD, end, 0, check['end load']), Probe(K_FETCH, end, 0, check['end fetch'])]
+    out.append(Probe(K_LOAD, CLINT_TIME, 0, UNCACHED_LOAD))
     return out
 
 
@@ -136,6 +146,7 @@ def probes() -> list[Probe]:
 ENDING = 'the probe ran every probe and stored its end word'
 #: The checks every run grades, in order.
 CHECKS = [*[n for r in (ctrl_memory.ROM, ctrl_memory.RAM) for n in names(r).values()],
+          UNCACHED_LOAD,
           ENDING,
           *[f'DECODE the {port} decode admits exactly the SoC regions it may {port}' for port in decode.PORTS]]
 _ROM, _RAM = names(ctrl_memory.ROM), names(ctrl_memory.RAM)
@@ -144,10 +155,14 @@ _DECODE = {c for c in CHECKS if c.startswith('DECODE ')}
 #: every rom address with bit 15 set, so rom's seam words 0x1fffc and 0x2fffc, while its last word 0x37ffc
 #: (bit 15 clear) and every sram word stay admitted (decode.py on that netlist: its sram terms are exact).
 #: cover: the word past each region's end reaches the bus and the memory there answers.
+#: device-cached: the data cache may refill from the control host interface window.
 KILLS = {
     'single-mask': {_ROM['seam load'], _ROM['seam fetch'], *_DECODE},
     'cover': {_ROM['end load'], _ROM['end fetch'], _RAM['end load'], _RAM['end fetch'], *_DECODE},
+    'device-cached': {'DECODE the cache decode admits exactly the SoC regions it may cache'},
 }
+#: The planted flash window, and the words region_soc.build refuses it with.
+FLASH_PLANT = ('flash-cached', "its flash window's regions are ['rxc'], not ['r']")
 
 
 def run(argv: list[str], log: Path, cwd: Path | None = None) -> None:
@@ -333,6 +348,17 @@ def judge_load(probe: Probe, seg: Segment, want: int) -> str | None:
     return None
 
 
+def judge_uncached(probe: Probe, seg: Segment) -> str | None:
+    """Why a load of a device register fails its check: it must be one uncached read, answered without a trap, and
+    no refill. No other probe of a shipping run passes the cache by, so this one shows the observer sees such a read."""
+    reads = [rw for _, rw, a in seg.tagged('IO') if int(a, 16) == probe.address]
+    refills, traps, loaded = seg.refills(probe.address), seg.tagged('TRAP'), len(seg.reports(4))
+    if (reads, refills, traps, loaded) == (['R'], 0, [], 1):
+        return None
+    return (f'0x{probe.address:08x}: uncached commands {reads}, {refills} refill(s), {len(traps)} trap(s), '
+            f'{loaded} word(s) loaded')
+
+
 def judge_past_end(probe: Probe, seg: Segment) -> str | None:
     """Why an access past a region's end fails its check: it must fault, and before its bus."""
     load = probe.kind == K_LOAD
@@ -358,6 +384,8 @@ def judge(probe: Probe, seg: Segment | None, want: int | None) -> str | None:
     at = f'0x{probe.address:08x}'
     if seg is None:
         return f'{at}: the probe never reached it'
+    if probe.check == UNCACHED_LOAD:
+        return judge_uncached(probe, seg)
     if probe.kind != K_STORE and want is None:
         return judge_past_end(probe, seg)
     traps = seg.tagged('TRAP')
@@ -412,6 +440,8 @@ def grade(out: Path) -> tuple[dict[str, str | None], list[str]]:
         report.append(f'DECODE {"PASS" if ok else "FAIL"} {name}: {detail}')
         if not ok:
             failures[f'DECODE {name}'].append(detail)
+    if not any(origin <= CLINT_TIME < origin + size for origin, size, *_ in spec['cpu_devices']):
+        failures[UNCACHED_LOAD].append(f'0x{CLINT_TIME:08x} is in none of the CPU\'s devices, {spec["cpu_devices"]}')
     verdict = {c: ('; '.join(r) if r else None) for c, r in failures.items()}
     report += [f'{"FAIL" if v else "PASS"} {c}{": " + v if v else ""}' for c, v in verdict.items()]
     return verdict, report
@@ -449,7 +479,8 @@ def on_the_bus(command: Callable[[int], list[str]]) -> Callable[[list[str]], lis
 _LOADS = {c[role] for c in (_ROM, _RAM) for role in ('seam load', 'last load')}
 #: Each edit of the shipping run's log, and the checks it must fail, and no other: the data checks must see a word
 #: the cache never read from memory, a word answered with err, a wrong word on the bus, a wrong word returned, a
-#: store that never committed, and, past a region's end, a refill and an uncached command.
+#: store that never committed, past a region's end a refill and an uncached command, and a load of a device with no
+#: uncached command.
 LOG_CONTROLS = {
     'no-refill': (dropped('REFILL', 'RSP'), _LOADS),
     'refill-err': (changed('RSP', 4, '1'), _LOADS),
@@ -461,6 +492,7 @@ LOG_CONTROLS = {
                         {_ROM['end load'], _RAM['end load']}),
     'uncached-past-end': (on_the_bus(lambda end: ['IO', '0', 'R', f'{end:08x}']),
                           {_ROM['end load'], _RAM['end load']}),
+    'no-uncached': (dropped('IO'), {UNCACHED_LOAD}),
 }
 
 
@@ -491,9 +523,24 @@ def verdict_line(name: str, failed: set[str], want: set[str]) -> bool:
     return ok
 
 
+def flash_plant(out: Path, shape: str) -> bool:
+    """The planted flash window's line: True when the export refuses it, by name."""
+    name, words = FLASH_PLANT
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        export(out, shape, image(out), name)
+    except RuntimeError:
+        refused = words in (out / 'soc.log').read_text()
+    else:
+        refused = False
+    print(f'SELF-TEST {"PASS" if refused else "FAIL"} {name}: the export {"is" if refused else "is not"} refused')
+    return refused
+
+
 def self_test(out: Path, shape: str) -> int:
-    """The shipping decode must pass; each planted decode must fail exactly its KILLS, in a run that ended, and
-    each edited copy of the shipping run's log exactly the checks LOG_CONTROLS names."""
+    """The shipping decode must pass; each planted decode must fail exactly its KILLS, in a run that ended, each
+    edited copy of the shipping run's log exactly the checks LOG_CONTROLS names, and the planted flash window's
+    export must be refused."""
     results = []
     for mutant in ('none', *KILLS):
         build_and_run(out / mutant, shape, mutant)
@@ -506,6 +553,7 @@ def self_test(out: Path, shape: str) -> int:
     for name, (edit, want) in LOG_CONTROLS.items():
         failed = {c for c, reasons in observed(out / 'none', edited(log, edit)).items() if reasons}
         results.append(verdict_line(f'log {name}', failed, want))
+    results.append(flash_plant(out / FLASH_PLANT[0], shape))
     print(f'ctrl_region_decode self-test: {"PASS" if all(results) else "FAIL"}')
     return 0 if all(results) else 1
 

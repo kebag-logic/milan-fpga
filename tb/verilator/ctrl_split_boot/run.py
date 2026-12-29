@@ -728,9 +728,16 @@ def soc_plant(out: Path, shape: str, n_if: int) -> bool:
     return refused
 
 
+def only_differ(first: list[str], second: list[str], names: tuple[str, ...]) -> bool:
+    """Whether two exports' rows are the same rows in the same order, but for the values of exactly the named ones."""
+    moved = [(a, b) for a, b in zip(first, second) if a != b]
+    return (len(first) == len(second) and len(moved) == len(names)
+            and all(a.startswith(name) and b.startswith(name) for name, (a, b) in zip(names, moved)))
+
+
 def seed_plant(out: Path, shape: str, n_if: int) -> bool:
     """The hash seed's plant on a finished run in `out`: its SoC exported again under another seed; True when
-    one_map refuses that export and the rows of the ISA string are all that differs."""
+    one_map refuses that export and the ISA string's rows, in their places, are all that differs."""
     name, seed, isa_rows = SEED_PLANT
     with mock.patch.dict(os.environ, PYTHONHASHSEED=seed):
         exported(out / 'seed-export', (shape, n_if), out / 'image/ctrl_app.elf', out / 'split-soc/flash-map')
@@ -739,7 +746,7 @@ def seed_plant(out: Path, shape: str, n_if: int) -> bool:
     try:
         one_map(first, second)
     except RuntimeError:
-        caught = all(row.startswith(isa_rows) for row in differ)
+        caught = only_differ(rows(first), rows(second), isa_rows)
     else:
         caught = False
     print(f'PLANT {name}: {"caught" if caught else "ESCAPED"} (the export under seed {seed} differs in {differ})')
