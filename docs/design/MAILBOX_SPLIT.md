@@ -1827,8 +1827,9 @@ The SoC builder joins the two sides by the types: `ctrl_crossing.py` in
 `sw/litex` reads the ports from the modules' headers. Each struct port has
 exactly one partner, of the same type and the other direction. A port with
 none or two stops the build. A port is found by its type, whatever its name.
-An array where one value is wanted stops the build too, and so does a frame
-port that is not as wide as the bytes it carries.
+An array where one value is wanted stops the build too. The clocks, the
+handshake of a commit and the two byte streams are joined by name, so each of
+their ports must be plain, of the right direction and width.
 
 The generator refuses a question whose fields are not exactly those of
 its window's `request` list in the contract. `KL_mbx` protects an open

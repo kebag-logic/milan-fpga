@@ -1059,7 +1059,9 @@ must share one net with the partner that the test's own list names, and with
 no other port. The headers may hold no other port of a mailbox type, whatever
 its name. Each run also plants its defects: a port that is gone, a type twice,
 a port that nothing joins, an array in the place of one value, and a frame port
-of a wrong width.
+of a wrong width. A sweep then declares each port of the join wrongly, one at a
+time: gone, turned round, of every other type, and of other sizes. The builder
+must refuse them all.
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

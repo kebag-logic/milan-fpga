@@ -63,18 +63,18 @@ def ports(source: Path, module: str, wanted: str) -> dict[str, Port]:
 def joins(near: dict[str, Port], far: dict[str, Port], plain: dict[str, str]) -> dict[str, str]:
     """The port of `far` that joins each port of `near`: the one of the same struct type and the other direction.
 
-    `plain` names the partner of a port that is no struct. Every port of `near` and every struct port of `far` has
-    exactly one partner, or the join is refused by the port's name."""
+    `plain` names the partner of a port that is no struct, and neither of the two may be one. Every port of `near` and
+    of `far` has exactly one partner, or the join is refused by the port's name."""
     joined = {}
     for name, port in near.items():
         hits = [other for other, there in far.items()
-                if there.out != port.out and (there.kind == port.kind != "" or plain.get(name) == other)]
+                if (there.out, there.kind) == (not port.out, port.kind) and (port.kind or plain.get(name) == other)]
         if len(hits) != 1:
             raise ValueError(f"the crossing's port {name} has {len(hits)} partners {hits}, not one")
         if hits[0] in joined.values():
             raise ValueError(f"the crossing's port {name} would join {hits[0]}, which has a partner already")
         joined[name] = hits[0]
-    alone = [name for name, port in far.items() if port.kind and name not in joined.values()]
+    alone = [name for name in far if name not in joined.values()]
     if alone:
         raise ValueError(f"no port of the crossing joins {', '.join(alone)}")
     return joined
@@ -86,8 +86,8 @@ CLOCKS = ("sys_clk_i", "sys_rst_n", "dp_clk_i", "dp_rst_n")
 HANDSHAKE = {"m_fw_send_i": "fw_send_o", "m_fw_ack_p_o": "fw_ack_p_i"}
 #: the range of the window's ports: one value for each interface of the contract, of which the builder accepts one
 PER_INTERFACE = "MBX_N_IF_C-1:0"
-#: the bits of a frame port by the last word of its name; the others are single wires
-FRAME_BITS = {"data": 8}
+#: the wires of a byte stream and their bits. `ready` runs against the others
+FRAME_BITS = {"valid": 1, "ready": 1, "data": 8, "last": 1}
 
 
 def ranged(found: dict[str, Port], wanted: str) -> dict[str, Port]:
@@ -98,17 +98,26 @@ def ranged(found: dict[str, Port], wanted: str) -> dict[str, Port]:
     return found
 
 
+def plain_port(found: dict[str, Port], name: str, out: bool, bits: int) -> None:
+    """Refuse a module without the plain port `name` of this direction and width."""
+    port = found.get(name)
+    if port is None or port.kind or port.out != out or port.bits() != bits:
+        raise ValueError(f"the port {name} is not a plain {'output' if out else 'input'} of {bits} bits")
+
+
 def frames(datapath: dict[str, Port], window: dict[str, Port]) -> None:
-    """Refuse a frame port of the datapath that has no partner on the window, or where one of the two has another
-    width than the bytes between them. `o_ctl_rx_data` goes to `rx_data_i`, and `tx_data_o` to `i_ctl_tx_data`."""
-    for name, port in datapath.items():
-        partner = name[len("o_ctl_"):] + ("_i" if port.out else "_o")
-        if partner not in window or window[partner].out == port.out:
-            raise ValueError(f"the datapath's port {name} has no partner {partner} on the window")
-        bits = FRAME_BITS.get(name.rsplit("_", 1)[1], 1)
-        for end, there in ((name, port), (partner, window[partner])):
-            if there.bits() != bits:
-                raise ValueError(f"the frame port {end} has {there.bits()} bits, not {bits}")
+    """Refuse the split datapath's plain ports unless they are the two byte streams, and the window has their other
+    ends: `o_ctl_rx_data` goes to `rx_data_i`, and `tx_data_o` to `i_ctl_tx_data`."""
+    left = {name for name, port in datapath.items() if not port.kind}
+    for way in ("rx", "tx"):
+        for wire, bits in FRAME_BITS.items():
+            out = (way == "rx") != (wire == "ready")
+            name = f"{'o' if out else 'i'}_ctl_{way}_{wire}"
+            plain_port(datapath, name, out, bits)
+            plain_port(window, f"{way}_{wire}_{'i' if out else 'o'}", not out, bits)
+            left.discard(name)
+    if left:
+        raise ValueError(f"nothing in the split placement joins the datapath's {', '.join(sorted(left))}")
 
 
 def split_ports(hdl: Path) -> dict[str, Port]:
@@ -121,12 +130,14 @@ def split_ports(hdl: Path) -> dict[str, Port]:
 def crossing(hdl: Path) -> tuple[dict[str, Port], dict[str, str], dict[str, str]]:
     """KL_mbx_cdc's ports, and the partner of each: on the control host window's top, and on the split datapath."""
     cdc = ports(hdl / "mailbox/KL_mbx_cdc.sv", "KL_mbx_cdc", "")
+    for name in CLOCKS:
+        plain_port(cdc, name, False, 1)
     cdc = ranged({name: port for name, port in cdc.items() if name not in CLOCKS}, "")
     handshake = "|".join(HANDSHAKE.values())
     window = ranged(ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", rf"{STRUCT}|\b({handshake})\b"), PER_INTERFACE)
     datapath = split_ports(hdl)
-    frames({name: port for name, port in datapath.items() if not port.kind},
-           ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", r"\b[rt]x_\w+_[io]\b"))
+    frames(datapath, ports(hdl / "chi/KL_chi_top.sv", "KL_chi_top", r"\b[rt]x_\w+_[io]\b"))
+    structs = {name: port for name, port in datapath.items() if port.kind}
     mailbox_side = {name: port for name, port in cdc.items() if name.startswith("m_")}
     datapath_side = {name: port for name, port in cdc.items() if name not in mailbox_side}
-    return cdc, joins(mailbox_side, window, HANDSHAKE), joins(datapath_side, datapath, {})
+    return cdc, joins(mailbox_side, window, HANDSHAKE), joins(datapath_side, structs, {})
