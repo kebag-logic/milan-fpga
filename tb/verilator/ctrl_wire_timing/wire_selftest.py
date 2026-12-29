@@ -10,7 +10,7 @@ egress-past-reserve is its egress delay planted past the 11 ms reserve. The
 record controls grade a stand-in run's directory through run.py, with the
 log, the build, the stimulus or the record changed after the run, and the
 regrade controls run run.py --regrade itself on a stand-in build whose model
-writes the clean log. We removed 100 selected checks one at a time. Each
+writes the clean log. We removed 104 selected checks one at a time. Each
 removal made the self-test fail or stop.
 
 plants() is the same pair on a real run's log, which run.py grades after

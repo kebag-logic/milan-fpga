@@ -113,7 +113,7 @@ Each load frame carries the tag `load-<name>-<n>`, its load's n-th offer, so the
 
 The stimulus ([`wire_scenario.py`](wire_scenario.py)) uses the CPU budget harness's frames and identities.
 Every link is raised before the boot, and interface 0's is up for the firmware once its first poll publishes it, so MAAP acquires on interface 0 (IEEE 1722-2016 B.3) and ADP advertises (Milan v1.2 5.6.3.5) while the draws run.
-Each draw takes 100 ms, up to 1 ms more for its phase, and up to 125 ms more where it waits for a PHY poll, one draw in two ([The PHY poll](#the-phy-poll)):
+Each draw takes 100 ms, up to 1 ms more for its phase, and nominally up to 125 ms more for each wait for a PHY poll, in three draws of four ([The PHY poll](#the-phy-poll)):
 
 - a controller's BIND_RX (IEEE 1722.1-2021 CONNECT_RX_COMMAND, Milan v1.2 5.5.2) to STREAM_INPUT 0;
 - the PROBE_TX it causes, answered by the talker's PROBE_TX_RESPONSE after a turnaround under 1 ms;
@@ -148,7 +148,7 @@ The grandmaster changes of that harness's other rows are not part of the compose
 
 ## What is graded
 
-[`wire_grade.py`](wire_grade.py), which reads the log through [`wire_log.py`](wire_log.py) and grades its bursts through [`wire_load.py`](wire_load.py), converts nothing before it has checked its clock: consecutive `MS` lines must be exactly `sys_hz / 1000` cycles apart.
+[`wire_grade.py`](wire_grade.py), which reads the log through [`wire_log.py`](wire_log.py), grades its bursts through [`wire_load.py`](wire_load.py) and its PHY's poll through [`wire_phy.py`](wire_phy.py), converts nothing before it has checked its clock: consecutive `MS` lines must be exactly `sys_hz / 1000` cycles apart.
 A grader given another clock, or a log whose milliseconds drifted, is refused.
 The n-th transmit commit on a channel is the n-th frame of that channel to leave `KL_mbx` (`MTX`); interface 0's, in order, are that protocol's frames at the MAC.
 A count that disagrees, a frame before its commit, or an interface 0 frame that never reaches the MAC is refused.
@@ -219,21 +219,33 @@ Each path must hold its whole number of samples, one a draw, and the acquisition
 
 ### The PHY poll
 
-The image reads the PHY over MDIO every 125 ms, one frame a call of the loop ([the platform's page](../../../sw/firmware/ctrl/plat/README.md), #919), so every figure holds what those frames take from the loop (#1268).
+The image reads the PHY over MDIO nominally every 125 ms, one frame a call of the loop ([the platform's page](../../../sw/firmware/ctrl/plat/README.md), #919), so every figure holds what those frames take from the loop (#1268).
 The testbench is the PHY, the split boot simulation's own model ([`split_phy.hpp`](../ctrl_split_boot/split_phy.hpp)): 1000BASE-T full duplex, its link raised by the script.
 Interface 0's link and speed at the datapath are the ones the firmware publishes in the link-status word, as in the product.
 Interface 1 at 8x8 has no PHY: its link is the script's.
 
-The grader refuses a log with no MDIO frame or no publication: its image is not the product's.
-These are findings:
+A poll is what lies between two publications of that word: it starts with the first frame after one and ends with the next.
+The stimulus counts polls the same way.
+A silence is no boundary: behind a burst at 8x8 the frames of one poll are up to 50 ms apart.
 
-- a frame, from the pins leaving 0 to their return, longer than the 155 us the firmware states (`CTRL_PLAT_PHY_STEP_US`);
-- a poll that starts sooner than 125 ms after the one before, or half a period late or more, so a poll left out is seen, up to the log's end;
-- a link word before the first draw other than up at 1000 Mb/s full duplex, or any other word published after it.
+The grader ([`wire_phy.py`](wire_phy.py)) refuses a log with no MDIO frame or no publication: its image is not the product's.
+These are findings, from boot on:
 
+- a frame, from the pins leaving 0 to their return, longer than the 155 us the firmware states (`CTRL_PLAT_PHY_STEP_US`), or one that runs into another or into a publication;
+- a start-up other than the firmware's: link down as the poll arms, link down again when address 0 does not answer, then the frames that find the PHY at address 1, set its advertisement and read the link, and link up at 1000 Mb/s full duplex, before the first draw;
+- a later poll that does anything but read registers 1, 17, 0 and 15 at address 1 and publish that same link;
+- a poll that starts sooner than 125 ms after the one before, less the 1 us of the clock it is paced on, or half a period late or more, so a poll left out is seen, up to the log's end;
+- a poll not published within a period of its start;
+- a command that waited for a poll and did not arrive at its stated place after a poll's start, within one frame's 155 us.
+
+The log may end inside a poll.
 The table's `in a poll` counts, for each graded path that runs from one event to another, the samples in which an MDIO frame ran.
-A steady poll is four frames in 1.15 ms of each 125, so draws spread over the period would seldom meet one.
-One draw in four therefore waits for the poll's first frame before its bind, and another one in four before its AEM command.
+A steady poll is four frames, in about 1.15 ms of each 125 without load at 1x1, so draws spread over the period would seldom meet one.
+In each group of four draws, therefore, the bind of the last and the AECP command of the first two wait for a poll's first frame.
+Twelve draws so send each of the six commands once behind such a wait.
+A bind then waits for its own phase, up to 1 ms.
+The k-th draw's command waits k x 7,919 bus cycles more, modulo the 115,000 that the four frames take, from half of them on in a loaded run and from another place for each seed.
+So one command meets the poll at a new place each time.
 
 ### The load's counts
 
@@ -354,7 +366,7 @@ The four runs of the table took 850 to 1,700 s each, side by side.
 The campaign grades what one CI-sized run cannot reach: the IEEE 1722-2016 B.3.4.1 announce interval (30 to 32 s), and the advertise periods of Milan v1.2 Table 5.50's timers inside it.
 It is four units at the shipping 1x1 shape, and none at 8x8, each its own process on the same build, each with its own draw seed, each to its second ANNOUNCE.
 There is no time compression: every unit runs cycle by cycle, for 42.4 to 43.1 s of simulated time.
-A unit is 342 draws without load and 324 with it, whose draws begin later, once the stream is on the wire, and one draw in two waits for a PHY poll: enough to keep the stimulus running past the latest second ANNOUNCE the firmware can draw, then the 250 ms tail.
+A unit is 342 draws without load and 324 with it, whose draws begin later, once the stream is on the wire, and three draws in four wait for a PHY poll: enough to keep the stimulus running past the latest second ANNOUNCE the firmware can draw, then the 250 ms tail.
 
 | Unit | Seed | Load |
 |---|---:|---|
@@ -509,11 +521,28 @@ So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
 | `image-without-the-phy-poll` | no MDIO frame and no publication, as an image without the poll gives | `the image does not poll its PHY` |
 | `poll-that-publishes-nothing` | the frames there, no publication | `and 0 publications of the link` |
 | `mdio-frame-over-its-time` | one MDIO frame of 155.01 us | `PHY: an MDIO frame of 155.01 us` |
-| `poll-left-out` | one poll's frames gone, 250 ms between its neighbours | `polls off their period` |
-| `poll-too-soon` | a frame 65 ms after a poll's start | `polls off their period, the first 65.000 ms` |
+| `publication-inside-a-frame` | one publication 50 us after its poll's last frame began | `PHY: 1 MDIO frames begin before the frame or the publication before them ends` |
+| `poll-left-out` | one poll gone, 250 ms between its neighbours | `polls off their period` |
+| `poll-too-soon` | a whole poll more, 65 ms after another | `polls off their period, the first 65.000 ms` |
+| `second-poll-40-ms-later` | the same after 40 ms | `polls off their period, the first 40.000 ms` |
 | `polls-that-stop` | no poll in the last 300 ms | `PHY: no poll started in the log's last` |
-| `link-not-up-before-the-draws` | the first poll's publication gone | `the link word before the first draw is [0], not 13` |
-| `link-that-falls` | link down published after the draws | `on a link that never fell` |
+| `poll-that-never-ends` | the last poll's publication gone, 139 ms before the end | `not published a period after their start` |
+| `polls-of-one-frame` | each poll after the start-up cut to its first frame | `polls hold other frames than the firmware sends` |
+| `polls-of-another-address` | the same polls at address 2 | `not 1.1 1.17 1.0 1.15` |
+| `poll-that-writes` | one poll writes register 15 | `polls hold other frames than the firmware sends` |
+| `no-publication-after-the-start-up` | the link published once and never again | `polls hold other frames than the firmware sends` |
+| `link-up-at-the-arm` | link up before any MDIO frame | `the word 13, not 0` |
+| `link-up-with-no-phy-found` | link up after address 0 did not answer | `the word 13, not 0` |
+| `link-down-between-two-polls-up` | one poll publishes link down | `the word 0, not 13` |
+| `link-at-100-mbps-between-two-polls` | one poll publishes 100 Mb/s | `the word 11, not 13` |
+| `link-that-falls` | link down published 1.7 s in, with no poll | `the word 0, not 13` |
+| `link-not-up-before-the-draws` | the start-up gone | `the link was not published up` |
+| `stretched-poll` | a valid poll whose later frames come 50 ms late | none: it passes |
+| `log-that-ends-inside-a-poll` | the last poll cut after its third frame | none: it passes |
+| `command-at-its-place-in-the-poll` | a command that waited, at its place | none: it passes |
+| `command-off-its-poll` | the same command 1 ms late | `waited for a poll` |
+| `command-before-any-poll` | a command said to have waited, before the first poll | `was received before any poll` |
+| `command-inside-a-stretched-poll` | a wait that ended on a poll's second frame, after a silence | `waited for a poll and 0 cycles more` |
 | `interval-error-past-reserve` | the next deadline armed 11 ms after its PROBE left | `maap.interval_error: 11.` |
 | `probe-draw-outside-reserve` | a probe interval drawn at 590 ms | `outside the reserved 511 to 589 ms` |
 | `probe-interval-outside-clause` | the second PROBE 42 ms late, its interval 600.03 ms | `is not strictly inside 500 to 600 ms` |
@@ -588,7 +617,7 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 | `egress-past-reserve` | the first timer-driven PROBE moved 12 ms later at the MAC, past the 11 ms reserve | `maap.egress: ... is not under 11.0 ms` |
 | `shifted-clock` | the log graded at 125 MHz | `the clock is shifted` |
 
-We removed 100 selected checks one at a time.
+We removed 104 selected checks one at a time.
 Each removal made the self-test fail or stop.
 Four refusals of `run.py`'s command line are not among them and have no control: no `--build-dir`, a directory inside the checkout, a campaign without `--out`, and nothing to regrade.
 
