@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+//
+// peer.h - the station at the other end of the link: its clocks, its frames, and its servo when it is the slave.
+// Written apart from the plane, from IEEE 802.1AS-2011 and Milan v1.2 Table 4.1.
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+using Ps = int64_t;                  // the bench's time, in ps
+using Bytes = std::vector<uint8_t>;  // a frame from its destination address on, without FCS
+using Real = long double;            // ns of a clock that starts far from 0 needs more than 53 bits
+
+constexpr Ps kNs = 1000;
+constexpr Ps kUs = 1000 * kNs;
+constexpr Ps kMs = 1000 * kUs;
+constexpr Ps kSec = 1000 * kMs;
+
+// messageType
+constexpr unsigned kSync = 0x0;
+constexpr unsigned kPdelayReq = 0x2;
+constexpr unsigned kPdelayResp = 0x3;
+constexpr unsigned kFollowUp = 0x8;
+constexpr unsigned kPdelayRespFollowUp = 0xA;
+constexpr unsigned kAnnounce = 0xB;
+// places in a frame, from the destination address
+constexpr size_t kType = 14;
+constexpr size_t kFlags = 20;
+constexpr size_t kSourcePort = 34;
+constexpr size_t kSequence = 44;
+constexpr size_t kBody = 48;
+constexpr size_t kRequestingPort = 58;
+
+inline void put_be(Bytes &f, size_t at, uint64_t v, unsigned n)
+{
+	for (unsigned i = 0; i < n; i++)
+		f[at + i] = uint8_t(v >> (8 * (n - 1 - i)));
+}
+inline uint64_t get_be(const Bytes &f, size_t at, unsigned n)
+{
+	uint64_t v = 0;
+	for (unsigned i = 0; i < n; i++)
+		v = v << 8 | f[at + i];
+	return v;
+}
+inline void put_time(Bytes &f, size_t at, uint64_t ns)
+{
+	put_be(f, at, ns / 1000000000u, 6);
+	put_be(f, at + 6, ns % 1000000000u, 4);
+}
+inline uint64_t get_time(const Bytes &f, size_t at)
+{
+	return get_be(f, at, 6) * 1000000000u + get_be(f, at + 6, 4);
+}
+inline unsigned type_of(const Bytes &f) { return f[kType] & 0xFu; }
+inline uint16_t sequence_of(const Bytes &f) { return uint16_t(get_be(f, kSequence, 2)); }
+
+// A clock: its time at one instant of the bench, and its rate from there on.
+class Clock
+{
+public:
+	Clock() = default;
+	Clock(Real start_ns, Real ppm) : base_(start_ns), rate_(1 + ppm * 1e-6L) {}
+	Real at(Ps t) const { return base_ + Real(t - since_) / kNs * (rate_ + trim_); }
+	Real rate() const { return rate_ + trim_; }
+	void step(Ps t, Real delta_ns) { rebase(t); base_ += delta_ns; }
+	void trim(Ps t, Real correction) { rebase(t); trim_ = correction; }
+
+private:
+	void rebase(Ps t)
+	{
+		base_ = at(t);
+		since_ = t;
+	}
+	Real base_ = 0;
+	Real rate_ = 1;
+	Real trim_ = 0;
+	Ps since_ = 0;
+};
+
+// The grandmaster that the peer announces, itself or one behind it.
+struct Grandmaster {
+	uint64_t id = 0;
+	uint8_t priority1 = 100;
+	uint16_t steps_removed = 0;
+	uint16_t time_base = 0;  // gmTimeBaseIndicator
+	Clock clock;             // the time that its Sync carries
+};
+
+// The frames that the peer sends.
+class PeerFrames
+{
+public:
+	explicit PeerFrames(uint64_t clock_id) : id_(clock_id) {}
+
+	Bytes sync(uint16_t seq) const
+	{
+		Bytes f = message(kSync, 44, seq, 0, -3);
+		f[kFlags] = 0x02;  // twoStepFlag
+		return f;
+	}
+	// `sent` is the grandmaster's time when the Sync left; `local_rate` is the rate of the peer's own oscillator
+	Bytes follow_up(uint16_t seq, const Grandmaster &gm, Real sent, Real local_rate) const
+	{
+		Bytes f = message(kFollowUp, 76, seq, 2, -3);
+		put_time(f, kBody, uint64_t(std::llround(sent)));
+		put_be(f, 58, 0x0003001C, 4);  // organization extension, 28 octets
+		put_be(f, 62, 0x0080C2000001, 6);
+		const Real ratio = gm.clock.rate() / local_rate - 1;
+		put_be(f, 68, uint32_t(int32_t(std::llround(ratio * 0x1p41L))), 4);  // cumulativeScaledRateOffset
+		put_be(f, 72, gm.time_base, 2);
+		return f;
+	}
+	Bytes announce(uint16_t seq, const Grandmaster &gm) const
+	{
+		const unsigned path = gm.steps_removed ? 2 : 1;
+		Bytes f = message(kAnnounce, 68 + 8 * path, seq, 5, 0);
+		f[61] = gm.priority1;
+		put_be(f, 62, 0xF822436A, 4);  // clockClass 248, clockAccuracy 0x22, variance 0x436A
+		f[66] = 248;                   // priority2
+		put_be(f, 67, gm.id, 8);
+		put_be(f, 75, gm.steps_removed, 2);
+		f[77] = 0xA0;  // timeSource: internal oscillator
+		put_be(f, 78, 0x0008, 2);
+		put_be(f, 80, 8 * path, 2);
+		put_be(f, 82, gm.id, 8);
+		if (path == 2)
+			put_be(f, 90, id_, 8);
+		return f;
+	}
+	Bytes pdelay_req(uint16_t seq) const { return message(kPdelayReq, 54, seq, 5, 0); }
+	Bytes pdelay_resp(const Bytes &request, Real received) const
+	{
+		Bytes f = answer(kPdelayResp, request, received);
+		f[kFlags] = 0x02;
+		return f;
+	}
+	Bytes pdelay_resp_follow_up(const Bytes &request, Real sent) const
+	{
+		return answer(kPdelayRespFollowUp, request, sent);
+	}
+
+private:
+	Bytes message(unsigned type, unsigned length, uint16_t seq, uint8_t control, int8_t log_interval) const
+	{
+		Bytes f(14 + length, 0);
+		put_be(f, 0, 0x0180C200000E, 6);
+		put_be(f, 6, 0x02AABB000001, 6);
+		put_be(f, 12, 0x88F7, 2);
+		f[kType] = uint8_t(0x10 | type);
+		f[15] = 0x02;
+		put_be(f, 16, length, 2);
+		put_be(f, kSourcePort, id_, 8);
+		put_be(f, kSourcePort + 8, 1, 2);
+		put_be(f, kSequence, seq, 2);
+		f[46] = control;
+		f[47] = uint8_t(log_interval);
+		return f;
+	}
+	Bytes answer(unsigned type, const Bytes &request, Real time) const
+	{
+		Bytes f = message(type, 54, sequence_of(request), 5, 0x7F);
+		put_time(f, kBody, uint64_t(std::llround(time)));
+		std::copy_n(request.begin() + kSourcePort, 10, f.begin() + kRequestingPort);
+		return f;
+	}
+	uint64_t id_;
+};
+
+// The peer's servo as a slave: a step above 20 us, else half of the offset and a tenth into the integral, a pair.
+class PeerServo
+{
+public:
+	void pair(Ps t, Real offset_ns, Clock &clock)
+	{
+		constexpr Real kInterval = 125e6L;
+		if (std::fabs(double(offset_ns)) > 20000) {
+			clock.step(t, -offset_ns);
+			return;
+		}
+		integral_ += 0.1L * offset_ns / kInterval;
+		clock.trim(t, -0.5L * offset_ns / kInterval - integral_);
+	}
+
+private:
+	Real integral_ = 0;
+};

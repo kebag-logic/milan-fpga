@@ -891,6 +891,7 @@ Option-off elaboration reports zeros.
 | Egress launch | `make -C tb/verilator/gptp_txts` | The launch reference over the product's own converted MAC |
 | Converted MAC | `python3 sw/litex/test_gptp_tx_timestamp.py` | That conversion behaves like the migen source |
 | Closed-loop PHC | `make -C tb/verilator/gptp_plane` | Servo controls real counter |
+| Quality against a modelled peer | `make -C tb/verilator/gptp_ab` | Offset, lock, turnaround, grandmaster change |
 | Product integration | `make -C tb/verilator/milan_dp` | MAC, CSR, protocol consumers |
 | Wire models | `make -C tb/verilator/tsn_fuzz ptp` | Message fields and state campaigns |
 

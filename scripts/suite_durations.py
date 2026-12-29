@@ -49,6 +49,7 @@ SUITE_SECONDS = {
     "eth_tx_reset": 6,
     "follow_ring": 1493,
     "fw_service_budget": 2,
+    "gptp_ab": 220,
     "gptp_plane": 784,
     "gptp_shadow": 1101,
     "gptp_tables": 617,
@@ -97,4 +98,4 @@ SUITE_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset()
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"gptp_ab"})
