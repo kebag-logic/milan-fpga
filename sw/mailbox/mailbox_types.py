@@ -137,8 +137,8 @@ SideType = tuple[str, str, tuple[SideMember, ...]]
 
 #: The window protocol: the types of each window ``w``, ``mbx_<w>_<key>``, and what each member carries, highest bits
 #: first. ``side_types`` does not read this table: it is what the types it makes are compared with.
-WINDOW_PROTOCOL = {"sys_req_t": (("req", "strobe"), ("tag", "tag"), ("q", "question")),
-                   "sys_ans_t": (("ans_p", "strobe"), ("tag", "tag"), ("data", "answer"))}
+WINDOW_PROTOCOL = {"sys_req_t": (("req", "bit"), ("tag", "tag"), ("q", "question")),
+                   "sys_ans_t": (("ans_p", "bit"), ("tag", "tag"), ("data", "answer"))}
 
 
 def _fields(contract: Contract) -> dict[str, tuple[Register, Field, str]]:
@@ -201,7 +201,7 @@ def _side_forms(contract: Contract, events: tuple[EventRow, ...] = EVENTS) -> di
     tags = {r.name: f.width for r in contract.face_registers for f in r.fields if f.name == "TAG"}
     out: dict[str, list[tuple[str, Shape]]] = {}
     for w in contract.face_windows:
-        forms = {"strobe": _logic(1), "tag": _logic(tags[w.status]), "question": (f"mbx_{w.name.lower()}_q_t", ()),
+        forms = {"bit": _logic(1), "tag": _logic(tags[w.status]), "question": (f"mbx_{w.name.lower()}_q_t", ()),
                  "answer": _logic(sum(32 for _ in w.data))}
         for key, members in WINDOW_PROTOCOL.items():
             out[f"mbx_{w.name.lower()}_{key}"] = [(name, forms[what]) for name, what in members]

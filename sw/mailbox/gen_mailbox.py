@@ -383,9 +383,9 @@ def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideTyp
         assert type_name in [name for name, *_ in base], type_name
         return [(name, valid, tuple(edit(members)) if name == type_name else members) for name, valid, members in base]
 
-    def member(name: str, **changed: object):
+    def member(which: str, **changed: object):
         """An edit that changes one member."""
-        return lambda members: [dataclasses.replace(m, **changed) if m.name == name else m for m in members]
+        return lambda members: [dataclasses.replace(m, **changed) if m.name == which else m for m in members]
 
     return [
         ("a request without its tag", types("mbx_ctr_sys_req_t", lambda ms: [m for m in ms if m.name != "tag"]),
