@@ -102,6 +102,13 @@ wire milanphygmiimiirx_mii_rx_source_source_first;
 wire milanphygmiimiirx_mii_rx_source_source_last;
 wire [7:0] milanphygmiimiirx_mii_rx_source_source_payload_data;
 reg milanphygmiimiirx_mii_rx_reset = 1'd0;
+wire phy_port_source_valid;
+wire phy_port_source_ready;
+wire phy_port_source_first;
+wire phy_port_source_last;
+wire [7:0] phy_port_source_payload_data;
+wire phy_port_source_payload_last_be;
+wire phy_port_source_payload_error;
 wire liteethmaccore_sink_valid;
 wire liteethmaccore_sink_ready;
 wire liteethmaccore_sink_first;
@@ -951,6 +958,13 @@ assign milanphygmiimiirx_mii_rx_source_source_payload_data = milanphygmiimiirx_m
 assign milanphygmiimiirx_mii_rx_converter_sink_ready = ((~milanphygmiimiirx_mii_rx_converter_strobe_all) | milanphygmiimiirx_mii_rx_converter_source_ready);
 assign milanphygmiimiirx_mii_rx_converter_source_valid = milanphygmiimiirx_mii_rx_converter_strobe_all;
 assign milanphygmiimiirx_mii_rx_converter_load_part = (milanphygmiimiirx_mii_rx_converter_sink_valid & milanphygmiimiirx_mii_rx_converter_sink_ready);
+assign phy_port_source_valid = milanphygmiimiirx_source_source_valid;
+assign milanphygmiimiirx_source_source_ready = phy_port_source_ready;
+assign phy_port_source_first = milanphygmiimiirx_source_source_first;
+assign phy_port_source_last = milanphygmiimiirx_source_source_last;
+assign phy_port_source_payload_data = milanphygmiimiirx_source_source_payload_data;
+assign phy_port_source_payload_error = milanphygmiimiirx_source_source_payload_error;
+assign phy_port_source_payload_last_be = phy_port_source_last;
 assign liteethmaccore_tx_cdc_cdc_sink_valid = liteethmaccore_tx_cdc_sink_sink_valid;
 assign liteethmaccore_tx_cdc_sink_sink_ready = liteethmaccore_tx_cdc_cdc_sink_ready;
 assign liteethmaccore_tx_cdc_cdc_sink_first = liteethmaccore_tx_cdc_sink_sink_first;
@@ -2092,13 +2106,13 @@ always @(*) begin
 // synthesis translate_on
 end
 assign liteethmaccore_rx_cdc_cdc_graycounter1_q_next = (liteethmaccore_rx_cdc_cdc_graycounter1_q_next_binary ^ liteethmaccore_rx_cdc_cdc_graycounter1_q_next_binary[5:1]);
-assign liteethmaccore_rx_preamble_sink_valid = milanphygmiimiirx_source_source_valid;
-assign milanphygmiimiirx_source_source_ready = liteethmaccore_rx_preamble_sink_ready;
-assign liteethmaccore_rx_preamble_sink_first = milanphygmiimiirx_source_source_first;
-assign liteethmaccore_rx_preamble_sink_last = milanphygmiimiirx_source_source_last;
-assign liteethmaccore_rx_preamble_sink_payload_data = milanphygmiimiirx_source_source_payload_data;
-assign liteethmaccore_rx_preamble_sink_payload_last_be = milanphygmiimiirx_source_source_payload_last_be;
-assign liteethmaccore_rx_preamble_sink_payload_error = milanphygmiimiirx_source_source_payload_error;
+assign liteethmaccore_rx_preamble_sink_valid = phy_port_source_valid;
+assign phy_port_source_ready = liteethmaccore_rx_preamble_sink_ready;
+assign liteethmaccore_rx_preamble_sink_first = phy_port_source_first;
+assign liteethmaccore_rx_preamble_sink_last = phy_port_source_last;
+assign liteethmaccore_rx_preamble_sink_payload_data = phy_port_source_payload_data;
+assign liteethmaccore_rx_preamble_sink_payload_last_be = phy_port_source_payload_last_be;
+assign liteethmaccore_rx_preamble_sink_payload_error = phy_port_source_payload_error;
 assign liteethmaccore_bufferizeendpoints_sink_sink_valid = liteethmaccore_rx_preamble_source_valid;
 assign liteethmaccore_rx_preamble_source_ready = liteethmaccore_bufferizeendpoints_sink_sink_ready;
 assign liteethmaccore_bufferizeendpoints_sink_sink_first = liteethmaccore_rx_preamble_source_first;
