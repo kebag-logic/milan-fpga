@@ -617,11 +617,11 @@ Beside a path, a pass, a poll or an item over its cost, a run fails on a log tha
 Three things do not fail a run by themselves:
 
 - A head write that moves nowhere sends no frame, so its time stays in the base.
-- A step's `TIMEOUT` is listed with the group; the probe that waited for it fails.
+- The table lists timed-out waits. Each probe is graded separately from its recorded start and end.
 - `MODULES`, `CODE` and `FLASH` come after `SUMMARY` and are not counted. No verdict reads them, only the tables.
 
 A line whose digits were changed by hand is not seen: the log has no checksum.
-A traced function the compiler inlined or renamed stops the build, so no log is made without its lines.
+The build requires a distinct entry for each traced function. The trace sees calls that reach that entry. It cannot see inline copies.
 
 ## Results
 
@@ -1410,7 +1410,7 @@ Its checks:
 - a probe's own response, the one answering its sequence_id and not an earlier one, is held to its row's stated type and status: an AEM response with another status or to another command type, an MVU response with another status, an AEM response where an MVU one is stated, and an ACMP response of another message type or status are each refused, and a refusal its row states and names is measured; every row of the real scenario that ends at a response, at one and two interfaces, in arm A and arm B, states its type and status and names each refusal; the `get_avb_info` row sends GET_AVB_INFO on AVB_INTERFACE 0 at its four-byte length, SUCCESS in arm B and named ENTITY_MISBEHAVING in arm A; the talker rows' statuses, restated; a row that states no response, a refusal its row does not name and a status that is no code of its kind are each named, and a run refuses such a group by name: these are [`selftest_answers.py`](selftest_answers.py)'s, which `selftest.py` runs;
 - a timer path starts at its armed deadline; a test-only entry at its own function's entry; the pass bound runs from the running pass at the bus ratio;
 - a notification over two recipients ends at the last; a late recipient misses; a missing one, a duplicate standing in for another, and a controller outside the set are refused; unrelated unsolicited responses do not end it; over three recipients, the cost a recipient is the first to last commit over the two gaps;
-- the composed maximum is a window's longest pass even when that pass is neither its first nor its last, and the worst pass includes the run's last pass; the pass the script's end cuts is no idle pass;
+- the composed maximum is a window's longest pass even when that pass is neither its first nor its last, and the worst pass includes the run's last pass; in an older log, whose last pass the script's end cut, that pass is no idle pass;
 - the composed maximum is the longest pass of every backlog window, the fixture's excluded, and a lower bound while one left its load unreleased, with the released windows' longest beside it; it is still a lower bound when the longest window released its load and a shorter one did not;
 - a run without every backlog row names the rows not run, and its composed maximum is partial: arm B's three rows, and one row alone;
 - `results.json`'s composed maximum is the record the table renders, its line checked word for word: a lower bound over every window, a partial figure, and both at once;
