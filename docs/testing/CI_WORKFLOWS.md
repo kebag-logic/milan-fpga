@@ -163,11 +163,13 @@ Only that authenticated SDK is cached; builds remain fresh.
 
 The fast pre-gate follows the scope step in `changes`, on RTL/tooling-relevant changes.
 Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
-It reads the checkout and the changed-file list alone, and takes about a second.
+It reads the checkout and the changed-file list alone, and takes a few seconds.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
 It also runs the runtime builder, `ctrl_image_runtime.py`, with a compiler that only records its arguments, and refuses a compile that does not end with `ctrl_build.RV32_CODE_FLAGS` (#723).
 `held` judges the RV32 compiles of the checkout's C sources in the capture the same way (`ctrl_configs.rv32_compile_reasons`).
+It runs `scripts/check_tied_inputs.sh` and `syn/yosys/check_tap_purity.sh` whole and refuses any status but 0, because they read text and the Yosys sweep reaches them only after its last top.
+The sweep fails on the first and only reports the second, so for tap purity the pre-gate is the stricter of the two.
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
 `firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.

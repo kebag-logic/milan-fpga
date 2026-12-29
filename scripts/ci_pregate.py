@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The fast pre-gate: two static checks rtl-fast's first job runs once the selector has chosen its jobs.
+"""The fast pre-gate: the static checks that rtl-fast's first job runs once the selector has chosen its jobs.
 
-Two kinds of defect are visible in a change's text before anything is built:
+Three kinds of defect are visible in a change's text before anything is built:
 a new program that names the firmware's tree and that none of the TSN stack
 boundary gate's lists name, which firmware-boundary refuses after both
 firmware-boundary-capture legs, and a firmware source that gcov measures but
 the coverage ratchet does not record, which firmware-unit's coverage step
-refuses after the host suites run. This script reads the checkout in seconds,
+refuses after the host suites run, and a wiring of the datapath that a text
+gate refuses, which the Yosys sweep runs only after its last top. This script reads the checkout in seconds,
 in the `changes` job of .github/ci-templates/rtl-fast.yml. Every rtl-fast gate
 job but bdd-conformance (seconds of BDD suites) needs that job, so a refusal
 here fails the run before any of them starts. When it refuses nothing, both
 later checks run unchanged and remain the verdict.
 
 It fails only on what it decides exactly: the boundary's programs, as the
-later check does, and the runtime builder's flags. What it can only
+later check does, the runtime builder's flags, and the two wiring gates. What it can only
 estimate, the boundary's modules and the ratchet, it warns about.
 
 THE BOUNDARY'S PROGRAMS (a refusal, exit 1). ctrl_configs.unlisted_programs
@@ -28,6 +29,12 @@ of ctrl_image_runtime.py: its sources lie outside the checkout. So it runs
 here with a compiler that only records its arguments, and each compile must
 end with ctrl_build.RV32_CODE_FLAGS, later overrides included (#723). held
 judges every other builder's compiles the same way, from the capture.
+
+THE WIRING GATES (a refusal, exit 1). check_tied_inputs.sh and
+check_tap_purity.sh read text and need no Yosys, so they run here whole, as
+syn/yosys/run.sh runs them. Any status but 0 refuses, a gate that cannot read
+its input included. That is stricter than the sweep for check_tap_purity.sh:
+run.sh reports its verdict and does not fail on it.
 
 THE BOUNDARY'S MODULES (warnings, exit 0). ctrl_configs.unlisted_modules names
 each Python module with no __main__ block that names the firmware's tree and
@@ -51,7 +58,7 @@ Usage:
     python3 scripts/ci_pregate.py --without verilator --changed-files FILE
     python3 scripts/ci_pregate.py --selftest
 
-Exit 0 = no refusal (warnings may be printed); 1 = a program or a flag refused, or a self-test arm failed;
+Exit 0 = no refusal (warnings may be printed); 1 = a program, a flag or the wiring refused, or a self-test arm failed;
 2 = the boundary check could not run (a checkout git cannot list).
 """
 
@@ -90,6 +97,9 @@ from fw_coverage import RATCHET, read_ratchet, unrecorded  # noqa: E402
 #: The annotation titles a reader of the run's summary sees.
 BOUNDARY_TITLE = "firmware boundary pre-gate"
 COVERAGE_TITLE = "coverage ratchet pre-check"
+WIRING_TITLE = "datapath wiring pre-gate"
+#: The gates that syn/yosys/run.sh runs behind its last top and that need no Yosys.
+WIRING_GATES = (ROOT / "scripts/check_tied_inputs.sh", ROOT / "syn/yosys/check_tap_purity.sh")
 #: The runtime builder, and the tools it is given: a compiler that records its arguments and writes an object with an
 #: RV32I ILP32 header and a dependency file, the readelf that names its ISA, and an archiver.
 RUNTIME = ROOT / "sw/firmware/ctrl/test/ctrl_image_runtime.py"
@@ -153,6 +163,18 @@ def runtime_flag_reasons(text: str | None = None) -> list[str]:
             "its command line has instead" for found in differs if found]
 
 
+def wiring_reasons(gates: Sequence[Path] = WIRING_GATES, soc: Path | None = None) -> list[str]:
+    """What each gate that does not exit 0 says, by its last lines. `soc` is a control's wiring file."""
+    env = {**os.environ, "SOC": str(soc)} if soc else {k: v for k, v in os.environ.items() if k != "SOC"}
+    reasons = []
+    for gate in gates:
+        ran = subprocess.run(["bash", str(gate)], capture_output=True, text=True, env=env, check=False)
+        if ran.returncode:
+            said = " / ".join(line.strip() for line in (ran.stdout + ran.stderr).splitlines()[-6:] if line.strip())
+            reasons.append(f"{gate.name} exits {ran.returncode}: {said}")
+    return reasons
+
+
 #: A builder of one compile, for the controls alone: they plant their flags here and never in the builder judged.
 FIXTURE = """import os, subprocess, sys
 from ctrl_build import RV32_CODE_FLAGS
@@ -160,17 +182,20 @@ subprocess.run([os.environ["MILAN_RV32_CC"], FLAGS, "-c", "a.c", "-o", sys.argv[
 """
 
 
-def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str]) -> int:
-    """Print both halves' annotations and the summary; the exit status is the refusals' alone."""
+def report(refusals: Sequence[str], modules: Sequence[str], warnings: Sequence[str], wiring: Sequence[str] = ()) -> int:
+    """Print every check's annotations and the summary; the exit status is the refusals' alone."""
     for warning in warnings:
         print(annotation("warning", COVERAGE_TITLE, warning))
     for module in modules:
         print(annotation("warning", BOUNDARY_TITLE, module))
     for refusal in refusals:
         print(annotation("error", BOUNDARY_TITLE, refusal))
-    print(f"ci_pregate: {len(refusals)} refusal(s), {len(modules)} unlisted module warning(s), "
-          f"{len(warnings)} coverage warning(s); {'FAIL' if refusals else 'PASS'}")
-    return 1 if refusals else 0
+    for refusal in wiring:
+        print(annotation("error", WIRING_TITLE, refusal))
+    bad = len(refusals) + len(wiring)
+    print(f"ci_pregate: {bad} refusal(s), {len(modules)} unlisted module warning(s), "
+          f"{len(warnings)} coverage warning(s); {'FAIL' if bad else 'PASS'}")
+    return 1 if bad else 0
 
 
 def boundary_arms() -> list[tuple[str, bool]]:
@@ -264,6 +289,33 @@ def flag_arms() -> list[tuple[str, bool]]:
     ]
 
 
+def wiring_arms() -> list[tuple[str, bool]]:
+    """The wiring gates' planted arms: every status, both real gates by name, and a wiring file that cannot be read."""
+    with tempfile.TemporaryDirectory(prefix="ci-pregate.") as tmp:
+        def says(status: int) -> list[str]:
+            """The reasons for a gate that prints a line and ends with `status`."""
+            gate = Path(tmp) / "gate.sh"
+            gate.write_text(f"echo planted\nexit {status}\n", encoding="utf-8")
+            return wiring_reasons([gate])
+
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            status = report([], [], [], says(1))
+        (Path(tmp) / "empty.py").touch()
+        unread = wiring_reasons(WIRING_GATES[:1], Path(tmp) / "empty.py")
+        swept = (ROOT / "syn/yosys/run.sh").read_text(encoding="utf-8")
+        return [
+            ("a wiring gate that passes gives no refusal", says(0) == []),
+            ("one that refuses, cannot read or finds itself broken gives one, with its words",
+             [says(s) for s in (1, 2, 3)] == [[f"gate.sh exits {s}: planted"] for s in (1, 2, 3)]),
+            ("a wiring refusal alone makes the exit status 1, under its own title",
+             status == 1 and f"::error title={WIRING_TITLE}::gate.sh" in out.getvalue()),
+            ("check_tied_inputs.sh refuses a wiring file without the datapath's ports",
+             len(unread) == 1 and unread[0].startswith("check_tied_inputs.sh exits")),
+            ("the sweep runs every gate that is judged here",
+             all(f'"$R/{gate.relative_to(ROOT)}"' in swept for gate in WIRING_GATES)),
+        ]
+
+
 def coverage_arms() -> list[tuple[str, bool]]:
     """Planted changes against a planted ratchet: headers, sources, deletions and paths the ratchet never measures;
     then the inputs a lawful or a broken change can bring, none of which may fail the step."""
@@ -342,7 +394,7 @@ def checkout_reads(run: Callable[[], list[tuple[str, bool]]]) -> tuple[list[tupl
 def selftest() -> int:
     """Run every planted arm; exit 1 on any that misbehaves."""
     coverage, opened = checkout_reads(coverage_arms)
-    arms = [*boundary_arms(), *flag_arms(), *coverage,
+    arms = [*boundary_arms(), *flag_arms(), *wiring_arms(), *coverage,
             ("the coverage arms open no file of the checkout, so no lawful header or ratchet fails them", not opened)]
     for name, ok in arms:
         print(f"  [{'ok' if ok else 'FAIL'}] {name}")
@@ -352,7 +404,7 @@ def selftest() -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Refuse unlisted programs and warn about the coverage ratchet for one changed-file list."""
+    """Refuse unlisted programs and bad wiring, and warn about the coverage ratchet for one changed-file list."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--selftest", action="store_true", help="the planted arms")
@@ -368,7 +420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, Refusal) as exc:
         print(f"UNCHECKED: {exc}")
         return 2
-    return report(refusals, modules, coverage_warnings(args.changed_files))
+    return report(refusals, modules, coverage_warnings(args.changed_files), wiring_reasons())
 
 
 if __name__ == "__main__":
