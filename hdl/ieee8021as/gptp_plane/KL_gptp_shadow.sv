@@ -287,15 +287,16 @@ module KL_gptp_shadow #(
   //! Good gPTP frames lost for want of room, counted at their last beat; one with a wrong FCS is no loss (#1035).
   //! Without room for its time a frame is shed (#122); its EtherType comes with the second beat. A full FIFO drops
   //! whole frames, stays ready and tells of it one clock after the last beat.
-  logic        ff_ovf_w, last_good_r, shed_gptp_r, shed_gptp_w;
+  logic        ff_ovf_w, last_good_r, shed_gptp_r, shed_gptp_w, drop_evt_w;
   logic [15:0] tap_drop_r;
   assign shed_gptp_w = shed_gptp_r | ((fw_S == FW_HEAD1) & shed_r & accept_w);
+  assign drop_evt_w  = (ff_ovf_w & last_good_r) | (beat_w & rx_tlast_i & ~rx_tuser_i & shed_gptp_w);
   always_ff @(posedge clk_i) begin : count_drops
     if (!rst_n) {tap_drop_r, last_good_r, shed_gptp_r} <= '0;
     else begin
       last_good_r <= fw_valid_w & fw_last_w & ~fw_user_w;
       if (beat_w) shed_gptp_r <= shed_gptp_w & ~rx_tlast_i;
-      tap_drop_r  <= tap_drop_r + 16'((ff_ovf_w & last_good_r) | (beat_w & rx_tlast_i & ~rx_tuser_i & shed_gptp_w));
+      if (drop_evt_w) tap_drop_r <= tap_drop_r + 16'd1;
     end
   end
   assign dbg_tap_drop_o = tap_drop_r;
