@@ -35,6 +35,8 @@ inside its two longest LeaveAll periods (srp_mbx.c, SRP_REDECLARE_CS; IEEE 802.1
 fails when ctrl_loop.h states it under the point's tx row by every source, the row rows_tiers derives at 8x8/1if's own
 polls, notices and builds.
 
+The polls' base is held to the largest the held rows allow, at both one-interface points (base_bound.py, #1315).
+
 usage: python3 -I flip_grade.py [--check] [--point POINT] [--design DESIGN] [--selftest]
   --check     print the 8x8/2if row at the pin and the rows by every source, and exit 1 if a load is over its ceiling
               or a row over its bound (the default)
@@ -53,6 +55,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import base_bound  # noqa: E402
 import load_grade  # noqa: E402
 import rows_grade  # noqa: E402
 import egress_bound  # noqa: E402
@@ -198,7 +201,7 @@ def controls(root: Path) -> list[str]:
     # ctrl_loop.h's table of shapes, which the flip check holds at every point (#894's shape ruling,
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
-    return escaped + wire_rows.controls(root) + tx_held_controls(root) + check_held_control(root) + \
+    return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + check_held_control(root) + \
         row_controls(root) + built_controls(root)
 
 
@@ -419,7 +422,7 @@ CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised ov
             'a stated cost missing', CEILINGS_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
-            *wire_rows.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
+            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -488,7 +491,8 @@ def main() -> int:
                   f'source {"none" if w is None else f"{w:.2f}"} ms (tx_held; the hold-off counts the figure)')
         found = (findings(ROOT, ceiling=load) if load else []) + row_findings(ROOT, rowed, args.design) + \
             rows_grade.rule_findings(ROOT, rowed) + tx_held(ROOT, points) + shape_costs.findings(ROOT) + \
-            wire_rows.findings(ROOT)
+            wire_rows.findings(ROOT) + base_bound.findings(ROOT, points)
+        print('\n'.join(base_bound.report(ROOT, points)))
         for line in found:
             print('OVER', line)
         print('RESULT: FAIL' if found else 'RESULT: PASS')

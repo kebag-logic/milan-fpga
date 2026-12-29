@@ -184,6 +184,28 @@ The model and the flip check read a point's costs at the shape the builder state
 [`slice_grade.py`](slice_grade.py) holds every tier-2 slice to `CTRL_LOOP_SLICE_US` at the image's shape, the slice rule's choice at 1x1/1if, 950 us on the SRP cut's head once its notice path was restated as the owner decided on 2026-11-20 ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7044585511), ruling item 4; 900 us at #895's composition, 950 on #894's head), 1,475 us at 8x8/1if and 1,300 us at two interfaces (THE TIERS, #894, [the slice ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6845846512); #665's round 23 ruling, item 1): SRP's records in an ordinary pass, from the pass's start to the end of its last record's handler (`srp_mbx.c`'s `receive`, a `SPAN` line); a pass given whole to THE TRANSMIT's build, the whole pass, THE RETRY's round after the build in it; and every other round, its own `SPAN` line. Each is measured from the testbench's pass boundary or the span's entry, before the loop reads its clock, so no slice measures shorter than the loop's own. A slice over the length prints `STATED` and fails the run too, and the run prints each kind's longest on a `SLICES` line.
 [`poll_grade.py`](poll_grade.py) holds the polls by source (#665, the round 22 ruling, item 1): a pass's polls, from its first firmware poll's entry (ADP's) to its last one's return (SRP's delivery), less the heavy items inside them, are its base, which every ordinary pass is charged, and each heavy item is its own function, which does its work only once its source has posted it: SRP's withdrawal and rebuild of an interface after a link change, its walk of a stale registrar, lwSRP's reclaim, a retained record's retry and an owed MRPDU, ACMP's owed frame and AECP's send (an ACMP or AECP call that committed no frame is the base's, but for a timer expiry served in it, below).
 Each is held to its stated cost at the shape of the run's build (THE SHAPES), `poll_grade.STATED_US`, the most measured over every group plus 5 % (a retained record's retry and an owed MRPDU, which no group stages, at the cost of the measured work that holds them); 8x8/1if's are its own, from its built image on the tree that merges #902 ([#894's round 2 ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6871343905), item (b)(iii)), and a shape the table states no polls at is refused. A pass's base or an item over its cost prints `STATED` and fails the run whatever findings it records.
+The base's figure is a share of the time budget (#1315): the rows by every source charge it to every counted pass.
+It holds that no pass of the image has a longer base than the rows assume, and it is no deadline.
+The most it may be is the largest base at which every held row still holds.
+[`base_bound.py`](base_bound.py) computes that base, and `flip_grade.py --check` prints it with the row that binds and refuses a stated base over it: 230 us at 1x1/1if, where the last queued notice binds, and 365 us at 8x8/1if, where THE TRANSMIT's row does.
+At 8x8/2if no row is held (#872), so none gives a largest base there.
+
+**What a change costs the polls' base** (#1315).
+Where the linker puts the code moves the base: at 8x8/2if one image had 34,364 to 37,259 CPU cycles over eight layouts.
+So one run before a change and one after it do not tell what the change costs.
+[`link_layouts.py`](link_layouts.py) builds a point eight times, each with 16 more cache lines of space in the hot code, and runs the same groups on each.
+It writes the eight bases to `layouts.json`, and compares them with the record of a tree without the change:
+
+```sh
+python3 -B tb/verilator/ctrl_service_budget/link_layouts.py --point 8x8 --groups acmp-cmd \
+  --build-dir /tmp/layouts-after --before /tmp/layouts-before/layouts.json
+```
+
+It prints the mean, lowest and highest difference and that of the image's own layout.
+The change is red when the mean is over 1 % of the mean base before it.
+It never says that a limit is met: many small changes can each pass, and only the stated base holds their sum.
+Run it when a change alters the image's bytes; no CI job does.
+`--plant one-line` moves the code by one more cache line in every layout, which must not be red, and `--plant work` adds work to the first poll, which must be.
 An AECP item that commits a notice longer than `AECP_FAN_BYTES`, an unsolicited AEM_RESPONSE that `fan_out` sends a recipient at a time, is a kind of its own, `aecp_long`, at its own stated cost (#894).
 Group `aecp-largest-notice` ([`long_notice.py`](long_notice.py)) stages it: `AECP_REGISTRATIONS` controllers register on each interface, others on each, and the first one on interface 0 sends REMOVE_AUDIO_MAPPINGS and then ADD_AUDIO_MAPPINGS of 63 mappings, a map's last default row repeated.
 That is a control_data_length of 524, the most IEEE 1722.1-2021 9.2.2.6 allows, so the response and each notice are 550 B, and each notice goes to 15 controllers at one interface and 31 at two.
@@ -1513,8 +1535,6 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | shapes: an owed MRPDU held to the interface count's build of one (earlier rule) | THE TRANSMIT's builds at 8x8/1if are its shape's, a pass given whole held to them and an owed MRPDU to its build of one |
 | shapes: the slice cap not held | the table of shapes refuses the slice cap not the ruling's 1,600 us |
 | flip: 8x8/2if's ceiling at 0.81 | the load gate refuses a held point not held |
-| load: compared before it is rounded | the load gate refuses a load compared at more or fewer than two digits: 0.804 refused, or 0.805 or 0.806 passed |
-| load: rounded down | the load gate refuses a load compared at more or fewer than two digits: 0.804 refused, or 0.805 or 0.806 passed |
 | flip: an escape the flip check does not name | the flip check names every escape it returns |
 | shapes: 8x8/1if's polls held at the interface count's (earlier rule) | a pass's polls at 8x8/1if are held to its shape's stated costs |
 | load: 8x8/1if's polls at 8x8/2if's, the nearest point's (earlier rule) | 8x8/1if's load takes its polls' base and items at its shape's stated costs in both columns |
@@ -1736,6 +1756,16 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | catch: any failing check is a catch (earlier rule) | a mutant is caught by the check it names alone |
 | catch: a mutant's missing row passes | a mutant has one row, a row a mutant and a check that exists |
 | catch: the first of several checks whose names begin so is taken | a row may give the beginning of a check's name |
+| load: compared before it is rounded | the load gate refuses a load compared at more or fewer than two digits: 0.804 refused, or 0.805 or 0.806 passed |
+| load: rounded down | the load gate refuses a load compared at more or fewer than two digits: 0.804 refused, or 0.805 or 0.806 passed |
+| base: a statement over the held rows passes | the flip check refuses a base one step over the largest its held rows allow |
+| base: a statement at the largest base refused | the flip check refuses a base at the largest its held rows allow |
+| base: the row that binds not named | the flip check refuses the row that binds not the last queued notice at 1x1/1if and not THE TRANSMIT's at 8x8/1if |
+| layouts: judged by the dearest pair | one layout alone does not make a change red |
+| layouts: a dearer change passes | a mean difference over the bound is red, one at it is not |
+| layouts: before less after | the layouts are compared one by one |
+| layouts: records of two arms compared | records of another point, arm or group, or without every layout, are refused |
+| layouts: every layout the same image | each layout has its own space, the first the image's own |
 | polls: the declined offers held to three a send | declined ACMP offers over two a sent owed frame and one are refused, named with the sends |
 | notice: a queued notice's bound is the first's | a queued notice's bound is the constants' for each shape, the last queued notice's 135 ms at 1x1/1if |
 | notice: the first of a queue is held to the queue's bound | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |

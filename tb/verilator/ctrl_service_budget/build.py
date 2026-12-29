@@ -248,11 +248,13 @@ VARIANT_ENTRIES = {'answering-later': ('retry_port_answers',), 'answering-every-
 class Plant:
     """A planted firmware defect that a client of this harness builds and grades itself (#665,
     nvm_split_target): its name, its source file under sw/firmware (ctrl/... or ctrl_nvm/...), an
-    anchor unique in that file and what replaces it. MUTATIONS' controls are run.py's own."""
+    anchor unique in that file and what replaces it, and the plant's further edits of the same tree, each
+    (file in it, anchor, replacement). MUTATIONS' controls are run.py's own."""
     name: str
     path: str
     anchor: str
     replacement: str
+    also: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -305,10 +307,11 @@ def mutated_source(out: Path, mutation: str | Plant) -> list[str]:
     tree = out / f'{tree_name}-mutant'
     shutil.rmtree(tree, ignore_errors=True)
     shutil.copytree(ROOT / 'sw/firmware' / tree_name, tree, ignore=shutil.ignore_patterns('__pycache__'))
-    source = (tree / path).read_text()
-    if source.count(mutation.anchor) != 1:
-        raise RuntimeError(f'mutation {mutation.name}: its anchor is not unique in {path}')
-    (tree / path).write_text(source.replace(mutation.anchor, mutation.replacement))
+    for file, anchor, replacement in ((path, mutation.anchor, mutation.replacement), *mutation.also):
+        source = (tree / file).read_text()
+        if source.count(anchor) != 1:
+            raise RuntimeError(f'mutation {mutation.name}: its anchor is not unique in {file}')
+        (tree / file).write_text(source.replace(anchor, replacement))
     return [PLANT_TREES[tree_name], str(tree)]
 
 

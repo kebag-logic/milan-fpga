@@ -43,6 +43,7 @@ import selftest_mutants_bind
 import selftest_mutants_burst
 import selftest_mutants_catch
 import selftest_mutants_expiry
+import selftest_mutants_load
 import selftest_mutants_mrp
 import shape_costs
 import share
@@ -540,9 +541,6 @@ MUTANTS: dict[str, Patches] = {
         poll_grade, 'stated_us', lambda interfaces, f=poll_grade.stated_us: f(shape_costs.interfaces(interfaces)))],
     'shapes: the slice cap not held': lambda: [patch.object(shape_costs, 'SLICE_MOST_US', 10_000)],
     "flip: 8x8/2if's ceiling at 0.81": lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.81})],
-    'load: compared before it is rounded': lambda: [patch.object(load_grade, 'over', lambda total, top: total > top)],
-    'load: rounded down': lambda: [patch.object(
-        load_grade, 'over', lambda total, top: int(total * 100 + 1e-9) > round(top * 100))],
     'flip: an escape the flip check does not name': lambda: [patch.object(
         flip_grade, 'controls', lambda root, f=flip_grade.controls: [*f(root), 'an unnamed escape'])],
     "shapes: 8x8/1if's polls held at the interface count's (earlier rule)": lambda: [patch.dict(
@@ -936,6 +934,7 @@ MUTANTS: dict[str, Patches] = {
     **selftest_mutants_mrp.MUTANTS,
     **selftest_mutants_expiry.MUTANTS,
     **selftest_mutants_catch.MUTANTS,
+    **selftest_mutants_load.MUTANTS,
     'polls: the declined offers held to three a send': lambda: [patch.object(
         poll_grade, 'offered', lambda traced, sends, limits, f=poll_grade.offered: f(traced, sends + 1, limits))],
     "polls: one point's costs at both": lambda: [patch.object(

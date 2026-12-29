@@ -50,6 +50,7 @@ from selftest_answers import answer_checks  # noqa: E402
 from selftest_catches import catch_checks  # noqa: E402
 from selftest_maximum import maximum_checks, opening_checks, stimulus_checks  # noqa: E402
 from selftest_notice import notice_checks  # noqa: E402
+from selftest_layouts import layout_checks  # noqa: E402
 from selftest_polls import polls_checks  # noqa: E402
 from selftest_proof import proof_checks, span_checks  # noqa: E402
 from load_grade import ceiling_checks  # noqa: E402
@@ -940,7 +941,7 @@ GROUPS: tuple[selftest_catches.Group, ...] = (
     lambda: held_load_checks(SYS_HZ, CPU_HZ), lambda: burst_checks(sys.modules[__name__]),
     lambda: notice_checks(synthetic, one, tx_sequence, aem_response, points(json.loads(ORACLE.read_text()))),
     lambda: catch_checks(grade.Refusal, marker_checks), lambda: proof_checks(sys.modules[__name__]),
-    span_checks,
+    span_checks, layout_checks,
 )
 
 
