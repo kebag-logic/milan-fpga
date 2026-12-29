@@ -10,7 +10,7 @@ egress-past-reserve is its egress delay planted past the 11 ms reserve. The
 record controls grade a stand-in run's directory through run.py, with the
 log, the build, the stimulus or the record changed after the run, and the
 regrade controls run run.py --regrade itself on a stand-in build whose model
-writes the clean log. We removed 95 selected checks one at a time. Each
+writes the clean log. We removed 104 selected checks one at a time. Each
 removal made the self-test fail or stop.
 
 plants() is the same pair on a real run's log, which run.py grades after
@@ -26,6 +26,7 @@ import json
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from unittest import mock
@@ -34,17 +35,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import wire_grade as g  # noqa: E402
 import wire_log as logged  # noqa: E402
+import wire_phy  # noqa: E402
 import wire_scenario as s  # noqa: E402
 import wire_synth as y  # noqa: E402
 from wire_synth import (  # noqa: E402  the synthetic logs and their edits
-    ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MS, PLAN, POINT, PROBE_DRAWS, STREAMS,
-    STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench, begun,
-    bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response, late_command,
-    late_commit, loaded, moved, nth_maap, paced, patched, received, sent_again, shorted, slot_arm, slowed, stamp,
-    stream_lines, streaming, tagged, two_interfaces, unsent, without, worded)
+    ADP_DELAYS, ADP_FIRST, AVAILABLE, ENTITY, ENTITY_MAC, LINK_ARM_MS, LOADED, LOAD_FRAME, MDIO_STEP, MS, PLAN, POINT,
+    STREAMS, STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench,
+    begun, bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response,
+    late_command, late_commit, loaded, long_first, moved, nth_maap, of_poll, one_poll, paced, patched, polled_as,
+    published, received, repolled, sent_again, shorted, slot_arm, slowed, stamp, started_late, steady, stream_lines,
+    streaming, tagged, two_interfaces, unsent, without, worded)
 
-#: The clean log's second PROBE this much later leaves 502 ms to the third: 2 ms over B.3.4.2's lower limit.
-LOW_SHIFT = (PROBE_DRAWS[1] - 502) * MS
 #: Each control: its name, the log, the clock, the interfaces and ANNOUNCEs it is graded at, and the words its
 #: refusal or finding must carry.
 CONTROLS = (
@@ -107,12 +108,6 @@ CONTROLS = (
     # MAAP (#868 items 2 and 4)
     ('egress-past-reserve', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 11 * MS + 1), SYS_HZ, 1, 1,
      'maap.egress: 11.'),
-    # a margin a PHY poll could use up (#919): MAAP's egress 8.5 ms after its millisecond, inside the 11 ms reserve by
-    # less than the poll's 2.79 ms; and an interval that near its lower limit, which no upper bound shows
-    ('margin-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 3), 8 * MS + 50_000), SYS_HZ,
-     1, 1, 'maap.egress: NOT SHOWN without the PHY poll: its margin of 2.'),
-    ('low-limit-within-the-phy-poll', lambda: moved(clean().text(), nth_maap(g.MAAP_PROBE, 2), LOW_SHIFT), SYS_HZ, 1,
-     1, 'maap.probe_interval: NOT SHOWN without the PHY poll: its margin of 2'),
     # the next deadline armed 11 ms after its PROBE left: every frame's egress and every draw in range, the
     # interval at the wire 11 ms past its draw
     ('interval-error-past-reserve', lambda: clean(late_arm_ms=11).text(), SYS_HZ, 1, 1, 'maap.interval_error: 11.'),
@@ -131,10 +126,13 @@ CONTROLS = (
     ('advertise-timer-not-5s', lambda: announced(advertise_ms=4999).text(), SYS_HZ, 1, 2, 'not 5000 ms'),
     ('adp-delay-outside-table', lambda: announced(delays=(4001, *ADP_DELAYS[1:3])).text(), SYS_HZ, 1, 2,
      'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms'),
+    ('later-delay-armed-over', lambda: y.armed_before(
+        announced().text(), (ADP_FIRST + g.ADP_ADVERTISE_MS) * MS + 200, 4001), SYS_HZ, 1, 2,
+     f'ADP: the timer armed at cycle {(ADP_FIRST + g.ADP_ADVERTISE_MS) * MS + 200} for 4001 ms was written again'),
     ('adp-egress-past-ceiling', lambda: announced(late_cycles=400 * MS).text(), SYS_HZ, 1, 2, 'adp.egress: 400.'),
     # the one fault only the period at the wire sees: the same expiry's ENTITY_AVAILABLE sent twice
     ('available-sent-twice', lambda: announced(twice=True).text(), SYS_HZ, 1, 2, 'adp.advertise_period: 1.000 ms'),
-    # an entity that never advertises again after its startup, and one that stops (#868)
+    # an entity that never advertises again after its first, and one that stops (#868)
     ('no-advertise-period', lambda: announced(delays=()).text(), SYS_HZ, 1, 2,
      'adp.advertise_period: no sample in a run to its second ANNOUNCE'),
     ('stopped-advertising', lambda: announced(delays=ADP_DELAYS[:2]).text(), SYS_HZ, 1, 2,
@@ -183,7 +181,7 @@ FALSE_LOGS = (
      'AECP: the log carries 1 of these commands, the run asked for 2'),
     ('a-probe-short', lambda: unsent(clean().text(), nth_maap(g.MAAP_PROBE, 4)),
      'MAAP: 3 PROBEs before the first ANNOUNCE'),
-    ('no-advertise-timer', lambda: without(clean().text(), slot_arm(0, ADP_STARTUP + g.ADP_ADVERTISE_MS)),
+    ('no-advertise-timer', lambda: without(clean().text(), slot_arm(0, ADP_FIRST + g.ADP_ADVERTISE_MS)),
      'ADP: no advertise timer armed after the ENTITY_AVAILABLE'),
     # frames that never got to the wire, and logs that stop early
     ('commit-that-never-left', lambda: dropped(clean().text(), lambda ln: ln.startswith(('MTX', 'TXW')) and stamp(
@@ -220,13 +218,38 @@ FALSE_LOGS = (
      '(type 1) holds 38 octets, a whole one 42'),
     ('available-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 78, True),
      '(type 0) holds 78 octets, a whole one 82'),
-    # an ENTITY_AVAILABLE that never comes, one on no timer, and a startup one past its own ceiling
-    ('no-startup-advertisement', lambda: unsent(clean().text(), every(logged.ADP_AVAILABLE, 'adp')),
+    # an ENTITY_AVAILABLE that never comes, one on no timer, and the first one's delay and egress by each rule: a link
+    # up after ADP's start (Milan v1.2 5.6.3.5.3), and before it (5.6.3.5.2)
+    ('no-first-advertisement', lambda: unsent(clean().text(), every(logged.ADP_AVAILABLE, 'adp')),
      'adp.egress: no samples, the run must have 1'),
-    ('available-on-no-expiry', lambda: without(clean().text(), slot_arm(0, ADP_STARTUP)),
+    ('available-on-no-expiry', lambda: without(clean().text(), slot_arm(0, ADP_FIRST)),
      'ADP: the ENTITY_AVAILABLE at cycle'),
-    ('startup-available-past-its-ceiling', lambda: moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 200 * MS),
+    ('link-up-available-past-its-ceiling', lambda: moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 400 * MS),
+     'is not under 400.0 ms (FR_NFR.md 3.4.1)'),
+    ('startup-available-past-its-ceiling', lambda: started_late(
+        moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 200 * MS)),
      'is not under 200.0 ms (FR_NFR.md 3.4.1)'),
+    ('link-up-delay-outside-its-range', lambda: long_first(4001),
+     'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms (Milan v1.2 5.6.3.5.3)'),
+    ('startup-delay-outside-its-range', lambda: started_late(long_first(2001)),
+     'ADP: a delay drawn at 2001 ms, outside 0 to 2000 ms (Milan v1.2 5.6.3.5.2)'),
+    ('delay-armed-with-the-link-down', lambda: worded(clean().text(), slot_arm(0, ADP_FIRST), 1, str(5 * MS)),
+     f'ADP: a timer armed at cycle {5 * MS}, before the link was published up at cycle '),
+    ('delay-armed-just-before-the-link', lambda: worded(clean().text(), slot_arm(0, ADP_FIRST), 1, str(
+        y.LINK_AT - 1)), f'ADP: a timer armed at cycle {y.LINK_AT - 1}, before the link was published up at cycle '),
+    ('first-delay-long-after-the-link', lambda: long_first(3900, 600), 'ms after the link was published up, not under '
+     '4400 ms (Milan v1.2 5.6.3.5.3, FR_NFR.md 3.4.1)'),
+    ('startup-delay-long-after-the-link', lambda: started_late(long_first(1900, 600)), 'ms after the link was '
+     'published up, not under 2200 ms (Milan v1.2 5.6.3.5.2, FR_NFR.md 3.4.1)'),
+    # a second arm over the first one, drawn outside its range or inside it, and one after a first that expired and
+    # sent nothing: the first arm is the first delay (Milan v1.2 Table 5.51)
+    ('illegal-first-delay-armed-over', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 4001),
+     'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms (Milan v1.2 5.6.3.5.3)'),
+    ('legal-first-delay-armed-over', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 3000),
+     f'ADP: the timer armed at cycle {LINK_ARM_MS * MS - 1000} for 3000 ms was written again at cycle '
+     f'{LINK_ARM_MS * MS}, before it expired'),
+    ('available-on-a-second-delay', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 1),
+     f'ADP: the first ENTITY_AVAILABLE left on the timer armed at cycle {LINK_ARM_MS * MS}, not on the first one'),
     # the talker's answer gone, and one that no PROBE_TX asked for
     ('probe-unanswered', lambda: dropped(clean().text(), lambda ln: ln.startswith('RXW') and ' talker ' in ln),
      'ACMP: the PROBE_TX (sequence_id 0x0010) has no PROBE_TX_RESPONSE'),
@@ -261,6 +284,76 @@ FALSE_LOGS = (
     ('streams-without-load', streaming, 'STREAMS: a run without load carries 1 streams'),
     # a loaded run's log graded as one without load; LOADED_LOGS has the reverse
     ('load-never-asked-for', lambda: loaded().text(), "is not in the run's stimulus"),
+)
+#: The PHY's poll (#1268), its start-up at 35 ms and a poll every 125 ms from 160 ms on: each log, its waits, and the
+#: words it must be graded by ('': it must pass).
+STEADY, POLL = y.STEADY, 160 * MS + 20
+UNBIND = 'acmp-unbind-0'
+PHY_LOGS = (
+    ('image-without-the-phy-poll', lambda: without(clean().text(), lambda ln: ln.startswith('PHY')), (),
+     'REFUSED: 0 MDIO frames and 0 publications of the link: the image does not poll its PHY'),
+    ('poll-that-publishes-nothing', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP')), (),
+     'and 0 publications of the link: the image does not poll its PHY'),
+    ('mdio-frame-over-its-time', lambda: worded(clean().text(), lambda ln: ln.startswith(f'PHYF {POLL} '), 2,
+                                                str(POLL + 15_501)), (),
+     'PHY: an MDIO frame of 155.01 us, its stated cost is 155 us'),
+    ('publication-inside-a-frame', lambda: worded(clean().text(), lambda ln: ln.startswith(f'PHYP {POLL + 60_000} '), 1,
+                                                  str(POLL + 50_000)), (),
+     'PHY: 1 MDIO frames begin before the frame or the publication before them ends, the first at cycle '
+     f'{POLL + 45_000}'),
+    # the polls' times: one left out, one too many, polls that stop, one that never ends
+    ('poll-left-out', lambda: repolled(clean().text(), 285), (),
+     'PHY: 1 polls off their period, the first 250.000 ms after the one before it'),
+    ('first-steady-poll-too-soon', lambda: repolled(clean().text(), 160, one_poll(POLL - 60 * MS, STEADY)), (),
+     'polls off their period, the first 65.000 ms'),
+    ('poll-2-us-too-soon', lambda: repolled(clean().text(), 410, one_poll(POLL + 250 * MS - MS // 500, STEADY)), (),
+     'polls off their period, the first 124.998 ms'),
+    ('poll-too-soon', lambda: inserted(clean().text(), *one_poll(POLL + 65 * MS, STEADY)), (),
+     'polls off their period, the first 65.000 ms'),
+    ('second-poll-40-ms-later', lambda: inserted(clean().text(), *one_poll(POLL + 40 * MS, STEADY)), (),
+     'polls off their period, the first 40.000 ms'),
+    ('polls-that-stop', lambda: without(clean().text(), lambda ln: of_poll(ln, 1500, 1800, 'PHY')), (),
+     "PHY: no poll started in the log's last"),
+    ('poll-that-never-ends', lambda: without(clean().text(), lambda ln: of_poll(ln, 1661, 1800, 'PHY') or of_poll(
+        ln, 1660, 1662, 'PHYP')), (), 'PHY: 1 polls not published a period after their start'),
+    # the start-up without its last read
+    ('start-up-without-its-last-read', lambda: without(clean().text(), lambda ln: ln.startswith(
+        f'PHYF {y.LINK_AT - MDIO_STEP} ')), (), 'PHY: 1 polls hold other frames than the firmware sends, the first, at '
+     f'cycle {35 * MS + 20}: 1.2 1.1 '),
+    # what they read: each cut to its first frame, another address, a write, and no publication after the start-up's
+    ('polls-of-one-frame', lambda: polled_as((STEADY[0][:1], STEADY[1])), (),
+     f'PHY: 14 polls hold other frames than the firmware sends, the first, at cycle {POLL}: 1.1, not 1.1 1.17 1.0 '
+     '1.15'),
+    ('polls-of-another-address', lambda: polled_as((y.mdio('2.1 2.17 2.0 2.15'), STEADY[1])), (),
+     'not 1.1 1.17 1.0 1.15'),
+    ('poll-that-writes', lambda: repolled(clean().text(), 285, one_poll(POLL + 125 * MS, (
+        (*STEADY[0][:3], (1, 15, True)), STEADY[1]))), (), 'PHY: 1 polls hold other frames than the firmware sends'),
+    ('no-publication-after-the-start-up', lambda: without(clean().text(), lambda ln: ln.startswith('PHYP') and steady(
+        ln)), (), 'PHY: 1 polls hold other frames than the firmware sends'),
+    # the word, from boot on: up at the arm, up where no PHY answered, and down and 100 Mb/s between two of the link's
+    ('link-up-at-the-arm', lambda: published(MS, 13), (),
+     f'PHY: 1 publications of another link than the PHY has, the first at cycle {MS}: the word 13, not 0'),
+    ('link-up-with-no-phy-found', lambda: published(34 * MS + MDIO_STEP, 13), (), 'the word 13, not 0'),
+    ('link-down-between-two-polls-up', lambda: published(POLL + 4 * MDIO_STEP, 0), (),
+     f'PHY: 1 publications of another link than the PHY has, the first at cycle {POLL + 4 * MDIO_STEP}: the word 0, '
+     'not 13'),
+    ('link-at-100-mbps-between-two-polls', lambda: published(POLL + 4 * MDIO_STEP, 11), (), 'the word 11, not 13'),
+    ('link-that-falls', lambda: inserted(clean().text(), f'PHYP {1700 * MS} 0'), (),
+     f'the first at cycle {1700 * MS}: the word 0, not 13'),
+    ('link-not-up-before-the-draws', lambda: without(clean().text(), lambda ln: of_poll(ln, 30, 100, 'PHY')), (),
+     'PHY: the link was not published up, at 1000 Mb/s full duplex, before the first draw'),
+    # valid polls: one whose frames a burst drew 50 ms apart, and one the log ends inside
+    ('stretched-poll', lambda: repolled(clean().text(), 410, one_poll(POLL + 250 * MS, STEADY, 50 * MS)), (), ''),
+    ('log-that-ends-inside-a-poll', lambda: without(clean().text(), lambda ln: of_poll(
+        ln, 1785, 1800, 'PHY') and int(ln.split()[1]) > POLL + 1625 * MS + 2 * MDIO_STEP), (), ''),
+    # a command that waited for a poll: at its place after the start; one off it, before every poll, and in a poll's
+    # second half, where a wait ended by a silence puts it
+    ('command-at-its-place-in-the-poll', lambda: clean().text(), (('acmp-bind-1', 40 * MS - 1000),), ''),
+    ('command-off-its-poll', lambda: clean().text(), (('acmp-bind-1', 39 * MS),),
+     f'PHY: acmp-bind-1 waited for a poll and {39 * MS} cycles more, and was received {40 * MS - 20} cycles after'),
+    ('command-before-any-poll', lambda: clean().text(), (('acmp-bind-0', 66 * MS),), 'was received before any poll'),
+    ('command-inside-a-stretched-poll', lambda: repolled(clean().text(), 160, one_poll(POLL, STEADY, 39 * MS)),
+     (('acmp-bind-1', 0),), 'PHY: acmp-bind-1 waited for a poll and 0 cycles more'),
 )
 #: The same on the loaded run, graded against its plan.
 LOADED_LOGS = (
@@ -317,17 +410,23 @@ LOADED_LOGS = (
     ('stream-that-stops', lambda: loaded(stream=stream_lines(end=1700 * MS)).text(), 'before the log ends'),
 )
 #: The clean logs, each graded at its interfaces and ANNOUNCEs, which must pass: each with its plan, the load it must
-#: report (None: not compared), and its whole findings: none, but for the zero ADP delay's, a legal draw 2 ms over the
-#: graded lower limit (#919).
-CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None, []),
-         ('clean-announce-interval', lambda: announced().text(), 1, 2, UNLOADED, None, []),
-         ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, UNLOADED, None,
-          ['adp.advertise_period: NOT SHOWN without the PHY poll: its margin of 2.0 ms is not over the 2.79 ms one '
-           'poll can take']),
-         ('clean-two-interfaces', lambda: at_the_bench(AVAILABLE), 2, 1, UNLOADED, None, []),
+#: report (None: not compared). The zero ADP delay is a legal draw, 2 ms over the graded lower limit (#919).
+CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None),
+         ('clean-announce-interval', lambda: announced().text(), 1, 2, UNLOADED, None),
+         ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, UNLOADED, None),
+         ('clean-two-interfaces', lambda: at_the_bench(AVAILABLE), 2, 1, UNLOADED, None),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met (LOADED)
-         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED, []))
+         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED),
+         # a first draw of 0 ms: its burst cannot be in, and the run says so
+         ('first-delay-of-zero-under-load', lambda: loaded(first=LINK_ARM_MS).text(), 1, 1, PLAN,
+          {**LOADED, 'adp': dict(LOADED['adp'], expiries_met=0, short_arms=1)}),
+         # the first delay's range from the log: LINK_UP's upper end, past the startup's; and a link up before ADP's
+         # start, at the startup's upper end
+         ('link-up-delay-at-its-end', lambda: long_first(4000), 1, 1, UNLOADED, None),
+         # the same with ADP started inside the PHY's start-up, a millisecond before the link
+         ('link-up-just-after-the-start', lambda: y.ready_at(long_first(4000), y.LINK_AT - MS), 1, 1, UNLOADED, None),
+         ('startup-delay-at-its-end', lambda: started_late(long_first(2000)), 1, 1, UNLOADED, None))
 
 
 def outcome(lines: list[str], sys_hz: int, interfaces: int, announces: int, plan: g.Plan = UNLOADED,
@@ -387,13 +486,13 @@ def emptied(text: str, name: str) -> str:
 
 
 def without_wait(text: str) -> str:
-    """A script whose end does not wait for the startup ENTITY_AVAILABLE."""
+    """A script whose end does not wait for the first ENTITY_AVAILABLE."""
     return '\n'.join(line for line in text.splitlines() if not line.startswith('wait sentby ')) + '\n'
 
 
-ENDS_EARLY = 'the run can end before its startup ENTITY_AVAILABLE is due'
+ENDS_EARLY = 'the run can end before its first ENTITY_AVAILABLE is due'
 #: The stimulus's own controls: no deadline load may reach a draw's channel, each load holds every other channel's
-#: whole burst, and a run waits for its startup ENTITY_AVAILABLE (wire_scenario.load_faults), which run.py enforces on
+#: whole burst, and a run waits for its first ENTITY_AVAILABLE (wire_scenario.load_faults), which run.py enforces on
 #: every script it writes.
 SCRIPT_CONTROLS = (
     ('clean-loaded-script', lambda: s.script(POINT, 2, 3, True), ''),
@@ -404,13 +503,13 @@ SCRIPT_CONTROLS = (
     ('loaded-script-without-its-loads', lambda: s.script(POINT, 2, 3), 'the load acmp holds the records {}'),
     ('run-that-ends-before-the-advertisement', lambda: without_wait(s.script(POINT, 2, 3, True)), ENDS_EARLY),
     ('run-that-gives-the-advertisement-too-little', lambda: s.script(POINT, 2, 3, True).replace(
-        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2299 '), ENDS_EARLY),
+        f'sentby {s.FIRST_ADP_BY_MS} ', 'sentby 4499 '), ENDS_EARLY),
     ('run-that-ends-before-its-wait', lambda: s.script(POINT, 2, 3, True).replace(
         'wait sentby ', 'wait ms 250\nmark end\nend\nwait sentby '), ENDS_EARLY),
     ('run-that-ends-in-its-draws', lambda: s.script(POINT, 2, 3, True).replace('mark draws\n', 'mark draws\nend\n'),
      ENDS_EARLY),
-    ('wait-that-the-model-reads-as-2-ms', lambda: s.script(POINT, 2, 3, True).replace(
-        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2_300 '), ENDS_EARLY),
+    ('wait-that-the-model-reads-as-4-ms', lambda: s.script(POINT, 2, 3, True).replace(
+        f'sentby {s.FIRST_ADP_BY_MS} ', 'sentby 4_500 '), ENDS_EARLY),
     ('run-that-waits-for-another-frame', lambda: s.script(POINT, 2, 3, True).replace(' 14:fa 15:00', ' 14:fa 15:01'),
      ENDS_EARLY),
 )
@@ -428,7 +527,7 @@ def refusal(step: Callable[[], object]) -> list[str]:
 def without_poll_time() -> object:
     """The poll's time read from a header that states none."""
     with mock.patch.object(Path, 'read_text', lambda _: '#define CTRL_PLAT_PHY_OTHER 1u\n'):
-        return g.phy_poll_ms()
+        return wire_phy.phy_constants()
 
 
 def unknown_step() -> object:
@@ -452,6 +551,21 @@ def another_point() -> object:
         return runner().built(HERE, '8x8', True)
 
 
+def waits_missed(load: bool) -> list[str]:
+    """Which AEM commands no draw of the first twelve sends behind a wait for a poll, and any whose two waits of 24
+    draws fall at one place in it."""
+    waits = [w for w in g.plan_of(s.script(POINT, 24, 1, load), STREAMS).waits if w[0].startswith(logged.AECP_TAG)]
+    places: dict[str, set[int]] = {}
+    for tag, place in waits:
+        places.setdefault(tag.split('-')[1], set()).add(place)
+    first = {tag.split('-')[1] for tag, _ in waits if int(tag.split('-')[2]) < 12}
+    return [f'{name}: behind a wait in the first 12 draws {name in first}, places {places.get(name)}'
+            for name, *_ in s.AECP_COMMANDS if name not in first or len(places[name]) < 2]
+
+
+#: The stimulus's waits for a poll, without and with the load.
+WAITS = (('waits-meet-every-command', lambda: waits_missed(False)),
+         ('waits-meet-every-command-under-load', lambda: waits_missed(True)))
 #: What is refused before any log is graded: each step, and the words of its refusal.
 REFUSALS = (
     ('plan-of-an-empty-load', lambda: g.plan_of(emptied(y.LOADED_SCRIPT, 'maap'), STREAMS),
@@ -459,7 +573,7 @@ REFUSALS = (
     ('plan-of-another-echo', lambda: g.plan_of(y.LOADED_SCRIPT.replace('15:03', '15:01'), STREAMS),
      "a load echoes the frames ['12:22,13:f0,14:fe,15:01'], not an ANNOUNCE"),
     ('composed-load-of-an-unknown-step', unknown_step, 'a composed load step this harness cannot offer: mark here'),
-    ('no-stated-poll-time', without_poll_time, 'states no CTRL_PLAT_PHY_STEP_US'),
+    ('no-stated-poll-time', without_poll_time, "states its poll's period or its frame's time otherwise"),
     ('stimulus-of-an-empty-load', refused_stimulus, 'the stimulus is refused: the load maap holds the records {}'),
     ('build-of-another-point', another_point, 'is of point 1x1, not 8x8'),
     ('build-of-no-point', lambda: runner().built(HERE, None, False), '--point is required to build'),
@@ -598,9 +712,10 @@ def record_words(edit: Callable[[dict, Path], object]) -> list[str]:
 def regrade_words(rom: str | None, rebuilt: bool) -> list[str]:
     """What run.py --regrade says of a run it made and graded itself on a stand-in build, once the build's ROM file is
     `rom` (None: untouched) and the build's record made again (`rebuilt`) or left: its refusal, or its exit when not
-    0; and only that an older table is left, when the refusal leaves one."""
+    0; and only that an older table is left, when the refusal leaves one. The stand-in's log is the clean one, whose
+    commands wait for no poll, so its script asks for none."""
     run = runner()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(s, 'POLL_AECP', ()):
         build, out = Path(tmp) / 'build', Path(tmp) / 'run'
         spec = recorded_build(build)
         said = io.StringIO()
@@ -647,16 +762,23 @@ def main() -> int:
     results += [shown(name, reuse_words(edited), wanted) for name, edited, wanted in REUSE_CONTROLS]
     results += [shown(name, record_words(edit), wanted) for name, edit, wanted in RECORD_CONTROLS]
     results += [shown(name, regrade_words(rom, rebuilt), wanted) for name, rom, rebuilt, wanted in REGRADES]
-    for name, log, interfaces, announces, plan, load, expected in CLEAN:
-        result, found = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces, plan)
-        words = [] if found == expected else [f'findings {found}, not {expected}']
+    for name, log, interfaces, announces, plan, load in CLEAN:
+        result, words = g.grade('\n'.join(log()) + '\n', SYS_HZ, 2, interfaces, announces, plan)
+        met = {r['path']: r['in_a_poll'] for r in result['rows'] if r.get('in_a_poll')}
+        if met != {'acmp.unbind_rx': 1}:
+            words.append(f'samples in a poll {met}, not the first unbind alone')
+        if result['adp_first'] != ('startup' if name.startswith('startup') else 'LINK_UP'):
+            words.append(f"the first ADP delay graded by the rule {result['adp_first']}")
         if load is not None and result['load'] != load:
             words.append(f"load {result['load']}, not {load}")
         results.append(shown(name, words, ''))
     results += [shown(name, outcome(log(), sys_hz, interfaces, announces), wanted)
                 for name, log, sys_hz, interfaces, announces, wanted in CONTROLS]
     results += [shown(name, outcome(log(), SYS_HZ, 1, 1), wanted) for name, log, wanted in FALSE_LOGS]
+    results += [shown(name, outcome(log(), SYS_HZ, 1, 1, replace(UNLOADED, waits=waits)), wanted)
+                for name, log, waits, wanted in PHY_LOGS]
     results += [shown(name, outcome(log(), SYS_HZ, 1, 1, PLAN), wanted) for name, log, wanted in LOADED_LOGS]
+    results += [shown(name, words(), '') for name, words in WAITS]
     results += [shown('fractional-millisecond', outcome(clean().text(), SYS_HZ + 1, 1, 1),
                       'has no whole number of cycles'),
                 shown('run-of-no-draw', outcome(clean().text(), SYS_HZ, 1, 1, draws=0), 'a run of 0 draws')]
