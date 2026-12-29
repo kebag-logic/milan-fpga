@@ -2,49 +2,23 @@
  * SPDX-FileCopyrightText: 2026 Kebag Logic
  * SPDX-License-Identifier: CERN-OHL-W-2.0
  */
-//---------------------------------------------------------------------------//
-//  File        : KL_mbx_evt.sv
-//  Project     : Milan FPGA Platform (packet mailbox, #665 lane F0)
-//
-//  Description : The fabric timers and the event poster. The core arms a
-//                timer slot with an absolute NOW_MS deadline and a tag of
-//                its own (TMR_CMD); a scanner visits one slot per cycle and
-//                marks an armed slot whose deadline has passed as expired.
-//                The poster writes four-word records into the event ring:
-//                a link level change, a grandmaster change the gPTP plane
-//                published, each expired timer with the tag of the arm it
-//                belongs to, and, while TICK_CTL.EN is set, the centisecond
-//                tick count the firmware's timer port (lwSRP's
-//                shlan_timer_tick) is driven by. Since contract 2.3 (#665)
-//                it also posts the datapath's face events: a live audio-map
-//                write, an AVB_INFO or AS_PATH change, each with the count
-//                since its last record, and a served descriptor's counter
-//                change, one pending bit per descriptor (Milan v1.2 Table
-//                5.22). Fixed priority: link, then
-//                grandmaster, then the lowest expired slot, then the tick,
-//                then the map write, AVB_INFO, AS_PATH, and last the lowest
-//                pending descriptor of the lowest interface.
-//
-//                The one decision that matters: every source is COALESCED.
-//                A source holds at most one unposted record and posts its
-//                state at posting time, and the poster writes only when four
-//                words are free. So the ring can never overflow and drop the
-//                last state of anything (an EVT_TAIL more than the ring
-//                behind EVT_HEAD, or ahead of it, which only a wrong host
-//                counter writes, leaves no free word: nothing posts until
-//                the tail is back in range, as on the receive rings): a link that flaps twice before its
-//                record is posted posts its current level once, and a timer
-//                re-armed before its expiry was posted posts nothing for the
-//                old arm, and ticks counted while their record waits are
-//                posted as one record carrying the count. An expiry already
-//                in the ring when its slot is re-armed or cancelled stays
-//                there with its old tag, and the core discards it by that
-//                tag. A descriptor whose counters move again before its
-//                record is posted posts once, and one posted in the current
-//                holdoff epoch of NOW_MS (CTRCHG_HOLDOFF_MS, the Table 5.22
-//                second) waits pending for the next, so counters that move
-//                with every frame cost one record per descriptor per epoch.
-//---------------------------------------------------------------------------//
+/*
+ * KL_mbx_evt: the mailbox's timers, and the only writer of the event ring.
+ *
+ * The page hdl/milan/mailbox/doc/KL_mbx_evt.md lists the sources in their order and shows how a timer and the holdoff
+ * work. The rules are in docs/design/MAILBOX_SPLIT.md, "Rings, records and events"; the records are in
+ * sw/mailbox/mailbox.yaml.
+ *
+ * The words that the code uses:
+ *   source    what a record is about: the link, the grandmaster, a timer, the tick, a face event or a counter change.
+ *   post      to write a source's record into the ring. The record says how things are at that moment.
+ *   slot      one timer. The firmware arms it with a deadline and a tag.
+ *   tag       the firmware's number for one arm. It comes back in the record, so the firmware can discard an old one.
+ *   epoch     CTRCHG_HOLDOFF_MS milliseconds. A descriptor's counter change is posted at most once in each.
+ *
+ * Why the ring never overflows: a source holds at most one record that is not posted, however often it changes, and a
+ * record is posted only into four free words. A source that has to wait posts its last state or its count later.
+ */
 
 `default_nettype none
 
@@ -53,7 +27,7 @@ module KL_mbx_evt
 (
   input  wire                           clk_i,              //! the mailbox clock
   input  wire                           rst_n,              //! synchronous active-low reset
-  input  wire                           ms_tick_p_i,        //! one-cycle pulse per elapsed millisecond (NOW_MS)
+  input  wire                           ms_tick_p_i,        //! one-cycle pulse per elapsed millisecond
   input  wire  [31:0]                   now_ms_i,           //! NOW_MS
   input  wire                           tick_en_i,          //! TICK_CTL.EN: count and post centisecond ticks
 
@@ -89,29 +63,29 @@ module KL_mbx_evt
   localparam int unsigned NP_C = MBX_CTRCHG_N_PEND_C;              //! counter-change pending bits per interface
   localparam int unsigned PW_C = $clog2(NP_C);                     //! a pending bit's index width
 
-  // ---- the timer bank -------------------------------------------------------------
-  logic [NT_C-1:0] armed_r;
-  logic [NT_C-1:0] pend_r;
-  logic [15:0]     tag_r [NT_C];
-  logic [31:0]     dl_r  [NT_C];
-  logic [SW_C-1:0] scan_r;
+  // ---- the timers ----
+  logic [NT_C-1:0] armed_r;        //! the slot waits for its deadline
+  logic [NT_C-1:0] pend_r;         //! the slot expired and is not yet posted
+  logic [15:0]     tag_r [NT_C];   //! the arm's tag
+  logic [31:0]     dl_r  [NT_C];   //! the arm's deadline, in NOW_MS
+  logic [SW_C-1:0] scan_r;         //! the slot whose deadline is looked at in this cycle
 
   logic cmd_ok_w;
   assign cmd_ok_w    = tmr_cmd_p_i && (32'(tmr_slot_i) < NT_C)
                        && (32'(tmr_op_i) == MBX_TMR_OP_ARM_C || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
   assign tmr_bad_p_o = tmr_cmd_p_i && !cmd_ok_w;
 
-  // ---- the poster's choice -----------------------------------------------------------
+  // ---- which source posts next: the first in this list that has something ----
   typedef enum logic [2:0] {SRC_LINK_S, SRC_GM_S, SRC_TIMER_S, SRC_TICK_S, SRC_AMAP_S, SRC_AVB_S, SRC_ASP_S,
                             SRC_CTR_S} src_t;
 
   logic [MBX_N_IF_C-1:0] posted_up_r;   //! the link level the last LINK record carried
   logic [MBX_N_IF_C-1:0] gm_pend_r;     //! a grandmaster change not yet posted
-  logic [15:0]           head_r;
-  logic [15:0]           seq_r;
+  logic [15:0]           head_r;        //! EVT_HEAD
+  logic [15:0]           seq_r;         //! the next record's SEQ
   logic [1:0]            k_r;           //! record word being written
   logic                  busy_r;        //! a record is being written
-  logic [31:0]           rec_r [4];
+  logic [31:0]           rec_r [4];     //! the record that is being written
   logic [7:0]            tick_div_r;    //! milliseconds counted toward the next tick
   logic [15:0]           tick_cnt_r;    //! ticks counted and not yet posted, saturating
   logic [15:0]           amap_cnt_r [MBX_N_IF_C];   //! live map writes not yet posted, saturating
@@ -121,8 +95,7 @@ module KL_mbx_evt
   logic [NP_C-1:0]       ctr_seen_r [MBX_N_IF_C];   //! descriptors posted in this holdoff epoch
   logic [15:0]           ctr_epoch_r;   //! NOW_MS milliseconds into the holdoff epoch
 
-  //! the pending bit a counter change names: its descriptor's, or ALL for a
-  //! descriptor no family keeps a bit for
+  //! the pending bit of a descriptor; ALL for one that has no bit of its own
   function automatic logic [NP_C-1:0] ctr_bit_f(input logic [15:0] dtype, input logic [15:0] index);
     logic [NP_C-1:0] b;
     b = '0;
@@ -139,13 +112,13 @@ module KL_mbx_evt
   logic tick_p_w;   //! a tick completes this cycle
   assign tick_p_w = tick_en_i && ms_tick_p_i && (32'(tick_div_r) + 32'd1 >= MBX_TICK_MS_C);
 
-  logic        any_w;
-  src_t        src_w;
-  logic [MBX_IF_W_C-1:0] src_if_w;
-  logic [SW_C-1:0] src_slot_w;
+  logic        any_w;           //! a source has something to post
+  src_t        src_w;           //! that source
+  logic [MBX_IF_W_C-1:0] src_if_w;  //! its interface
+  logic [SW_C-1:0] src_slot_w;  //! the timer's slot, if it is a timer
   logic [PW_C-1:0] src_bit_w;   //! the counter-change pending bit posted
   logic [15:0] used_w;   //! words posted and not released (a bad EVT_TAIL makes it exceed the ring)
-  logic [15:0] free_w;
+  logic [15:0] free_w;   //! words free for records: 0 while EVT_TAIL is out of range
   always_comb begin : choose
     any_w      = 1'b0;
     src_w      = SRC_LINK_S;
@@ -212,10 +185,10 @@ module KL_mbx_evt
     free_w = (used_w > 16'(MBX_EVT_WORDS_C)) ? 16'd0 : 16'(MBX_EVT_WORDS_C) - used_w;
   end : choose
 
-  logic start_w;
+  logic start_w;   //! the record is taken in this cycle and written in the next four
   assign start_w = !busy_r && any_w && free_w >= 16'(MBX_EV_WORDS_C);
 
-  // the record the chosen source posts
+  // ---- the record of the source that was chosen ----
   logic [31:0] w0_w;
   logic [31:0] w1_w;
   logic [31:0] w2_w;
@@ -231,7 +204,7 @@ module KL_mbx_evt
           : (src_w == SRC_AMAP_S)  ? MBX_EV_TYPE_AMAP_LIVE_WRITE_C
           : (src_w == SRC_AVB_S)   ? MBX_EV_TYPE_AVB_INFO_CHANGED_C
           : (src_w == SRC_ASP_S)   ? MBX_EV_TYPE_AS_PATH_CHANGED_C : MBX_EV_TYPE_COUNTERS_CHANGED_C;
-    // the descriptor a counter-change bit stands for; ALL names none
+    // from the pending bit back to its descriptor; ALL has none
     dtype  = '0;
     dindex = '0;
     for (int f = 0; f < int'(MBX_CTRCHG_N_SRC_C); f++) begin
@@ -306,7 +279,7 @@ module KL_mbx_evt
         pend_r[scan_r]  <= 1'b1;
       end
       if (start_w && src_w == SRC_TIMER_S) pend_r[src_slot_w] <= 1'b0;
-      // a command on a slot wins over its own scan and post in the same cycle
+      // last, so a command wins for the slot's next state; a record selected on this edge still posts, with its old tag
       if (cmd_ok_w) begin
         armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);
         pend_r[SW_C'(tmr_slot_i)]  <= 1'b0;
@@ -318,8 +291,8 @@ module KL_mbx_evt
     end
   end : timers
 
-  // the counter-change sources' next state: a change in the posting cycle stays
-  // pending, and a post in the cycle the epoch ends counts in the next epoch
+  // ---- counter changes, at most one record for each descriptor in an epoch ----
+  // a change in the posting cycle stays pending; a post in the epoch's last cycle counts in the next epoch
   logic            ctr_roll_w;   //! the holdoff epoch ends this cycle
   logic [NP_C-1:0] ctr_pend_n_w [MBX_N_IF_C];
   logic [NP_C-1:0] ctr_seen_n_w [MBX_N_IF_C];
@@ -357,7 +330,7 @@ module KL_mbx_evt
         ctr_seen_r[i] <= '0;
       end
     end else begin
-      // the face events: a pulse in the posting cycle counts toward the next record
+      // a pulse in the posting cycle counts toward the next record
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (start_w && src_w == SRC_AMAP_S && src_if_w == MBX_IF_W_C'(i)) amap_cnt_r[i] <= 16'(amap_wr_p_i[i]);
         else if (amap_wr_p_i[i] && amap_cnt_r[i] != 16'hFFFF) amap_cnt_r[i] <= amap_cnt_r[i] + 16'd1;
@@ -369,8 +342,7 @@ module KL_mbx_evt
         ctr_seen_r[i] <= ctr_seen_n_w[i];
       end
       if (ms_tick_p_i) ctr_epoch_r <= ctr_roll_w ? '0 : ctr_epoch_r + 16'd1;
-      // the tick: a disabled tick holds nothing; a tick in the posting cycle
-      // counts toward the next record
+      // the tick, the same way; while it is off, nothing is kept
       if (!tick_en_i) begin
         tick_div_r <= '0;
         tick_cnt_r <= '0;
