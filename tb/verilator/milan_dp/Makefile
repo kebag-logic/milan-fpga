@@ -8,6 +8,8 @@
 #   make ax1x1  - run only the eight-channel AX7101 option-OFF baseline
 #   make aclk   - run only the true-ratio leg (grid alignment + the #632
 #                 presentation law); its mutation arm is render_mutants.py
+#   make dac    - that leg with the DAC built in: the delay from the render
+#                 stage to the I2S pins, before and after a new grandmaster
 #   make crflic - run only the #530 CRF talker licence leg (compressed time)
 #   make crflic-mutants - that leg's explicit mutation campaign
 #                 (crflic_mutants.py), outside the sweep's deadline, and the
@@ -153,6 +155,7 @@ GPTP_ON_VFLAGS = $(filter-out -GCLKV_QTICK_CYC_P=4096,$(VFLAGS)) \
 # #632: the render presentation stage and the datapath, overridable so the
 # presentation-law mutation arm (render_mutants.py) elaborates a MUTATED COPY of
 # either through this same recipe
+PB_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_i2s_playback.sv
 RQ_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv
 DP_SRC  ?= $(RTL_DIR)/milan/milan_datapath.sv
 # the datapath's GET_COUNTERS change arbiter, overridable the same way so
@@ -277,7 +280,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
 	$(RTL_DIR)/ieee1722/crf/KL_media_domain_event.sv \
 	$(RTL_DIR)/ieee1722/crf/KL_mtt_round.sv \
        $(RTL_DIR)/ieee1722/maap/KL_maap.sv \
-       $(RTL_DIR)/ieee1722/aaf/KL_i2s_playback.sv \
+       $(PB_SRC) \
        $(RTL_DIR)/ieee1722/aaf/KL_i2s_feed_mux.sv \
        $(RTL_DIR)/ieee1722/aaf/KL_tone_gen.sv \
        $(RTL_DIR)/ieee1722/aaf/KL_aaf_latency_taps.sv \
@@ -296,7 +299,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv
        $(DP_SRC)
 CPP  = sim_main.cpp
 
-.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build drain drain-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi bootsa bootsa-build bootsa-mutants clean option-off-build
+.PHONY: all run gptp gmstep gmstep-build option-off ax1x1 aclk aclk-build dac dac-build crflic crflic-build crflic-mutants tspec8 tspec8-build sidmove sidmove-build sidmove8 sidmove8-build notify notify-build gsi-mutants unb-mutants dynmap dynmap-build dynmap-mutants maprec8 maprec8-build maprec4 maprec4-build drain drain-build ax1x1gptp ax1x1gptp-build ax1x1gptp-extended ax1x1gptp-aemi bootsa bootsa-build bootsa-mutants clean option-off-build
 all: run
 
 # tier-1 optional blocks, ALL pruned at once (docs/design/AREA_BUDGET.md).
@@ -336,7 +339,7 @@ endef
 # gateware the positive leg does.
 ACLK_MDIR ?= obj_aclk
 define ACLK_BUILD
-$(VERILATOR) $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(ACLK_MDIR) \
+$(VERILATOR) aclk_probes.vlt $(SHAPE_AX1x1) $(GPTP_OFF_VFLAGS) --Mdir $(ACLK_MDIR) \
   -GTALKER_WIRE_CHANS_P=$(AX_CHANS) -GAUDIO_IF_SLOTS_P=$(AX_SLOTS) \
   -GAUDIO_IF_MASTER_P=1 \
   -GLOOPBACK_P=1 -GI2SPB_P=$(AX_I2SPB) -GLPF_P=0 \
@@ -722,6 +725,15 @@ aclk: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 
 aclk-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_AX1_F)
 	$(ACLK_BUILD)
+
+# #1245: the same program on the Arty 1x1 shape, which has the I2S DAC and a channel map that reaches it
+DAC_MDIR ?= obj_dac
+dac-build: ltn_rom.hex ucode.hex $(GEN_CSR) $(SHAPE_1x1_F)
+	$(VERILATOR) aclk_probes.vlt $(SHAPE_1x1) $(GPTP_OFF_VFLAGS) $(call in0_fmt_cflags,$(SHAPE_1x1_F)) \
+	  --Mdir $(DAC_MDIR) $(SRCS) sim_aclk.cpp -o Vmilan_dp_dac
+
+dac: dac-build
+	./$(DAC_MDIR)/Vmilan_dp_dac --dac-only
 
 .PHONY: render-csr-controls
 render-csr-controls: aclk-build
@@ -1121,6 +1133,7 @@ SPLIT_SRCS = $(MBX_DIR)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mb
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
 $(VERILATOR) $(SHAPE_AX1x1) $(filter-out -G% --top-module $(TOP),$(VFLAGS)) --top-module tb_split_top -GREBOOT_HOLD_MS_P=2 \
+  -GREBOOT_HOLD_MAX_MS_P=8 \
   --Mdir $(SPLIT_MDIR) -CFLAGS "-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
   $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
 endef
@@ -1142,7 +1155,7 @@ split-mutants: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE
 	python3 split_mutants.py
 
 # the split crossing's structure: every KL_mbx_cdc crossing through a primitive
-# (split_cdc_check.py), and twelve plants each refused. It needs the pinned sv2v
+# (split_cdc_check.py), and every plant refused. It needs the pinned sv2v
 # and Yosys, which not every hosted suite shard installs, so it is not a case.
 split-cdc:
 	python3 split_cdc_check.py --selftest
@@ -1639,4 +1652,4 @@ counters-mutants: | stack-pin
 	python3 stream_counter_f5.py --stack $(STACK_DIR) --variant fixed-grid
 
 clean:
-	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_drain obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT) obj_refusals
+	rm -rf ltn_rom.hex ucode.hex gptp_ucode.hex gptp_lat_ucode.hex obj_dir obj_nxn obj_nxn8 obj_nxn4c obj_nolpf obj_prune obj_ax1x1 obj_aclk obj_dac obj_nxndv obj_gptp obj_gptplat obj_notify obj_dynmap obj_maprec8 obj_maprec4 obj_drain obj_crflic gen_divergent obj_ax1x1gptp gptp_ax1x1_ucode.hex obj_gmstep obj_bootsa obj_qseam obj_qseam8 obj_qseamgm obj_nxn8_plant_* $(TWIN_FW) $(TWIN_AF_MDIR) $(TWIN_SP_MDIR) $(TWIN_OUT) $(SRPTX_OUT) obj_refusals

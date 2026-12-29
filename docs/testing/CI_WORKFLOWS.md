@@ -569,12 +569,16 @@ The split placement's crossing structure runs in a job of its own,
 - It reads `KL_mbx_cdc`'s netlist, as the pinned sv2v and Yosys make it.
 - It refuses any reading across `sys` and `milan_cd` that skips
   `cdc_handshake` or `cdc_pulse`.
-- Its twelve plants must each be refused by their own words. Four are raw
+- Outside these two primitives it refuses every signal that may change
+  between two rising edges, and every cell it cannot judge. The inside of the
+  primitives is not read.
+- Every plant must be refused by its own words. Four are raw
   crossings: a publication, the LINK level, the settings read and a window
   answer. Five take the held bus wrongly: on every cycle, on the commit
   level, on the request pulse, while the pulse is low, and by another flop.
-  Two are resets from the other domain, one on each side. The last is a
-  primitive clocked by a level.
+  Two are resets from the other domain, one on each side. One is a primitive
+  clocked by a level. The others let the settings request change between
+  two rising edges, put a memory beside it, or define a primitive again.
 
 It installs Yosys and sv2v as `publication-census` does, under the same cache
 key. It is a separate job so that no existing job grows near its timeout. It

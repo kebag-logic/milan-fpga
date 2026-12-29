@@ -4521,8 +4521,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire                   i2s_feed_lpf_act_w;
 
   //! A new grandmaster may have moved the PHC by seconds, so a recentre of the playback FIFO to its target fill,
-  //! SETPOINT_P, is requested. A FIFO that is still filling ignores it: it starts at that fill anyway. The first
-  //! grandmaster after a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps (#632).
+  //! SETPOINT_P, is requested. A FIFO that is still filling judges it when it plays. The first grandmaster after
+  //! a reset does not count. Only the FIFO here needs it: the render stage goes by timestamps (#632).
   logic [63:0] gm_recentre_q_r;
   logic        gm_recentre_p_r;
   always_ff @(posedge axis_clk) begin : g_gm_recentre

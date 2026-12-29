@@ -92,9 +92,6 @@ When the saved state is already durable, the usual case on the bench, it is at m
 one to two milliseconds after the last frame left. The configuration load and the boot that follow are the power-on
 path's.
 
-Every bench runs `REBOOT_HOLD_MAX_MS_P` at its default, 12,000 ms. That the datapath hands another value on to
-`KL_reboot_ctrl` is not tested.
-
 ### The egress wait
 
 **Why it exists.** On silicon, a REBOOT of an advertising entity sent its SUCCESS response and its notification, and
