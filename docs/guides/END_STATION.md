@@ -47,7 +47,7 @@ Both shapes are for the AX7101 board. Three more files in `configs/` describe sh
 
 ```mermaid
 flowchart LR
-    YAML["<b>configs/endstation_NAME.yaml</b><br/>you write this"] --> BUILDER["<b>builder</b><br/>endstation_builder.py"]
+    YAML["<b>configs/NAME.yaml</b><br/>you write this"] --> BUILDER["<b>builder</b><br/>endstation_builder.py"]
     BUILDER --> OPT["options of the logic<br/>soc_params.json"]
     BUILDER --> MODEL["entity model<br/>aem_overlay.json"]
     BUILDER --> TIME["time program<br/>gptp_ucode.hex"]
@@ -64,14 +64,14 @@ flowchart LR
 
 ### What the builder makes
 
-The files are in `sw/builder/out/NAME/`. These are the ones to know:
+The files are in `sw/builder/out/NAME/`. `NAME` is the whole name of your file without `.yaml`, such as `endstation_ax7101_1x1_tdm8`. These are the ones to know:
 
 | File | What it holds |
 |---|---|
 | `soc_params.json` | The options of the logic: how many streams, which audio pins, which clocks, which parts are left out |
 | `aem_overlay.json` | The **entity model**: the names, streams, formats and clock sources that a controller can read |
 | `gptp_ucode.hex` | The program of the network time engine, with this box's address and priorities |
-| `build_plan.md` | All of this as tables, and an estimate of the FPGA resources |
+| `build_plan.md` | Tables of the streams, the descriptors and the build options, and an estimate of the FPGA resources |
 
 One more file goes to `configs/generated/NAME/gen/`: `adp_shape_defaults.svh`, the numbers of the shape for the logic. The [parameter page](../../sw/builder/README-parameters.md#pipeline) has the other files.
 
@@ -79,12 +79,12 @@ One more file goes to `configs/generated/NAME/gen/`: `adp_shape_defaults.svh`, t
 
 ### Try it without a board
 
-You need Python with PyYAML, and one submodule. You change a copy, so no file of the repository moves.
+You need a clone of this repository and Python with PyYAML. Work in the top folder of the clone. You change a copy, so no file of the repository moves.
 
 1. Build the copy as it is:
 
    ```sh
-   git submodule update --init gptp-processor
+   git submodule update --init gptp-processor protocol-processor
    mkdir -p /tmp/station
    cp configs/endstation_ax7101_1x1_tdm8.yaml /tmp/station/mine.yaml
    python3 sw/builder/endstation_builder.py /tmp/station/mine.yaml -o /tmp/station/before
