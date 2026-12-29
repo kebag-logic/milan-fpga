@@ -2,9 +2,9 @@
 
 This document is the normative product contract for VERSION `0x0003_0060`, the shipping split image,
 and for the all-fabric build at its major `0x0002` over the same minor.
-The supported product is an Artix-7 end station with RV32I bare-metal firmware,
-a memory-mapped CSR plane at `0x9000_0000`, fabric protocol processing, and a
-1-Gbit/s MAC datapath. Superseded platform briefs and campaign narratives are
+The supported product is an Artix-7 end station with bare-metal firmware on one
+control hart (NFR-SCOUT-01), a memory-mapped CSR plane at `0x9000_0000`, the control
+protocols where its placement puts them, and a 1-Gbit/s MAC datapath. Superseded platform briefs and campaign narratives are
 kept in Git history rather than the tracked product tree (#259).
 
 ## Contents
@@ -39,15 +39,17 @@ kept in Git history rather than the tracked product tree (#259).
 - gPTP moves to flexPTP on the control CPU when measurements show
   fewer FPGA resources and no loss of quality against the fabric
   plane ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)).
+  NFR-SCOUT-02 says how both are counted.
   The PHC and timestamps stay in fabric, on both ports.
 - `GPTP_PLANE_EN_P=0` is verification-only hardware. It has no product image
   and zero runtime gPTP owners: GM, parent, PathTrace and peer delay are zero;
   sync/asCapable are zero; `tu` is one; retained writes are inert.
 - The fabric MUST retain framing, timestamps and the ingress filter.
   It MUST retain the AVTP/AAF/CRF and physical-media paths.
-- Until gPTP moves (#884), the fabric MUST also retain its plane.
+- Until gPTP moves (#884), the fabric MUST also retain the gPTP plane.
 - Audio deadlines MUST remain independent of firmware service.
-  Until gPTP moves, its deadlines MUST also remain independent of it.
+  Until gPTP moves, gPTP deadlines MUST also remain independent of
+  firmware service.
 - The gPTP move MUST state a firmware bound for each gPTP path.
   Its tests MUST check that bound.
 - Reservation protocol control follows its selected placement.
@@ -66,7 +68,7 @@ kept in Git history rather than the tracked product tree (#259).
   in the [requirements register](docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing).
 - Required Milan state must survive power loss.
   The shipping backend is partial; #70 remains a release blocker.
-  F1 supplies the split store without integrating a shipping image.
+  The shipping split image uses F1's store.
   Its [boot contract](sw/firmware/ctrl_nvm/README.md#boot) governs validation and apply.
 
 **Mailbox ingress acceptance (NFR-SCOUT-08).**
