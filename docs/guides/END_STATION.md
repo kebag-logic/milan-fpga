@@ -128,13 +128,16 @@ Keep the two numbers of audio streams equal. The builder accepts 2x1, but `milan
 1. Change the file in `configs/`, and run the builder on it.
 2. For the 1x1 that ships, add `--write-rtl`. It also renews the logic's default shape and the options of `sweep.sh`.
 3. If the model id is new, record it: `python3 sw/builder/model_id_ledger.py --write`.
-4. Run the gates below. They name what else must follow. The first two take about a minute, the last one much longer.
+4. Run the gates below.
 
 ```sh
 python3 scripts/check_entity_shape.py
 python3 scripts/check_sweep_shape.py
 python3 sw/builder/test_builder.py
 ```
+
+- The first two take about a minute, and name what else must follow.
+- The last one takes much longer. It stops at the first test that expects the old shape.
 
 [Building](../integration/BUILDING.md) goes on from here to an image, and tells how to [add a configuration](../integration/BUILDING.md#adding-a-configuration).
 
