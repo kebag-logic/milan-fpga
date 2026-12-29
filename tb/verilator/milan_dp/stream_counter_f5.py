@@ -22,7 +22,7 @@ def mailbox_fixture(variant: str) -> str:
     """Stage the gap fixture, optionally restoring phase-sensitive bin grading."""
     fixture = (HERE / "stream_counter_f5.cpp").read_text()
     if variant == "fixed-grid":
-        anchor = "result.refresh=result.count>=2 && result.max_ms<=1003 && result.tail_ms<=1003;"
+        anchor = "result.refresh=result.count>=2 && result.max_ms<=1009 && result.tail_ms<=1009;"
         if fixture.count(anchor) != 1:
             raise RuntimeError("mailbox grid plant anchor moved")
         fixture = fixture.replace(anchor, """
@@ -66,7 +66,7 @@ def main() -> int:
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         path = source / "aecp/aecp.c"
         text = path.read_text()
-        anchor = "e->counter_at = departure_ms + 1001u;"
+        anchor = "e->counter_at = departure_ms + AECP_COUNTERS_WAIT_MS;"
         if text.count(anchor) != 1:
             raise RuntimeError("counter deadline plant anchor moved")
         delay = 2000 if args.variant == "late" else 500

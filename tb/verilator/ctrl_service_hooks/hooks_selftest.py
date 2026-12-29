@@ -970,23 +970,27 @@ def run_checks() -> dict[str, str | None]:
     return out
 
 
-def main() -> int:
-    """The checks must pass; then every mutant must fail its named check."""
+def judged() -> list[tuple[str, bool]]:
+    """Each check and whether it passes, then each mutant and whether it fails its named check."""
     results = run_checks()
-    failed = {k: v for k, v in results.items() if v}
     for name, why in results.items():
         print(f'{"PASS" if why is None else "FAIL"} {name}{"" if why is None else ": " + why}')
-    escaped = []
+    passed = [(name, why is None) for name, why in results.items()]
+    caught = []
     for name, make, named in MUTANTS:
         with ExitStack() as stack:
             stack.enter_context(make())
             got = run_checks()
-        caught = got[named] is not None
-        escaped += [] if caught else [name]
-        print(f'MUTANT {name}: {"caught by " + named if caught else "ESCAPED " + named}')
-    print(f'ctrl_service_hooks self-test: {len(CHECKS) - len(failed)} of {len(CHECKS)} checks pass; '
-          f'{len(MUTANTS) - len(escaped)} of {len(MUTANTS)} mutants caught')
-    return 1 if failed or escaped else 0
+        caught.append((f'MUTANT {name}', got[named] is not None))
+        print(f'MUTANT {name}: {"caught by" if got[named] is not None else "ESCAPED"} {named}')
+    print(f'ctrl_service_hooks self-test: {sum(ok for _, ok in passed)} of {len(CHECKS)} checks pass; '
+          f'{sum(ok for _, ok in caught)} of {len(MUTANTS)} mutants caught')
+    return passed + caught
+
+
+def main() -> int:
+    """0 when every check passes and every mutant is caught."""
+    return 0 if all(ok for _, ok in judged()) else 1
 
 
 if __name__ == '__main__':

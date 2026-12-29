@@ -49,6 +49,11 @@ ARTIFACTS = (
         DRAWIO_HASH_KEY,
     ),
     Artifact(
+        "docs/diagrams/cdc_census.png",
+        "docs/diagrams/cdc_census.drawio",
+        DRAWIO_HASH_KEY,
+    ),
+    Artifact(
         "docs/diagrams/wd_axis_backpressure.png",
         "docs/diagrams/wd_axis_backpressure.json",
         WAVEDROM_HASH_KEY,
@@ -274,7 +279,7 @@ def selftest() -> int:
         if not expect_invalid(sample, truncated, "PNG raster", "truncated raster"):
             return 1
 
-    print("diagram PNG selftest: OK (6 rasters, 28 mutation controls)")
+    print("diagram PNG selftest: OK (7 rasters, 32 mutation controls)")
     return 0
 
 

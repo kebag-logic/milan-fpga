@@ -386,6 +386,10 @@ they add the frames in the control path's frame FIFO, the one in the packer or
 the crossing, the record being read and the SRP ring's own records, each paced
 by the gasket and the MAC's gate.
 
+A counters notification that has left the mailbox waits up to 2.9 ms at 1 Gb/s
+and 5.1 ms at 100 Mb/s behind the frames in that FIFO. The firmware's 1007 ms
+between two of them cover it, so a full second holds on the cable too (#1252).
+
 The figures assume, all of them:
 
 - Class A is within 75 % of the rate the link runs. The builder admits it
