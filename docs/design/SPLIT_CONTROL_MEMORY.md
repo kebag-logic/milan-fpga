@@ -64,7 +64,7 @@ After LiteX's finalize the build is refused by name, instead of building a decod
 One is a LiteX whose VexiiRiscv stops calling that step.
 The other leaves the generator a region list other than that step's aligned power-of-two pieces, on the CPU or its classes: a list collected again after naming, say, or kept on the instance.
 The pinned LiteX runs the generator inside that finalize, so the second refusal names the netlist the build may have cached under the pieces' name, for removal.
-At a LiteX or generator re-pin, run the two checks the [re-pin procedure](../../sw/litex/patches/README.md) names, since no workflow runs the region-decode simulation.
+At a LiteX or generator re-pin, run the two checks the [re-pin procedure](../../sw/litex/patches/README.md) names: the hosted run of the region-decode simulation (`test_ctrl_region_decode`, #1230) does not build its planted decodes.
 No generator patch is carried. The all-fabric SoC does not call `add_ctrl_memory`, so its regions, which are powers of two, and its CPU netlist are unchanged.
 
 [`test_ctrl_memory.py`](../../sw/litex/test_ctrl_memory.py) grades the pieces against a search over every aligned split, and the hookup on a stand-in CPU.

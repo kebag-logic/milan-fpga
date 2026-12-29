@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -69,8 +70,8 @@ sys.path.insert(0, str(HERE))
 import ctrl_memory  # noqa: E402
 import decode  # noqa: E402
 
-#: make's parallelism for the native model.
-JOBS = 16
+#: make's parallelism for the native model: the CPUs this process may use, at most 16.
+JOBS = min(16, len(os.sched_getaffinity(0)))
 #: The simulated time the probe may take, in ms; it ends in well under one.
 SIM_LIMIT_MS = 5
 #: The report word (sram's first word) and the words the probe stores to it at its end.

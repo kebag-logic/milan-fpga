@@ -36,6 +36,7 @@ It then grades edited copies of the shipping run's log, with no further build, a
 `decode.py` reads one netlist against one region list (a `soc.json`'s `memory_regions` followed by its `cpu_devices`), with no build.
 Exit 0 is a pass, 1 a finding and 2 a refusal.
 The directory has no Makefile, for the CPU budget harness's reason: the serial sweep discovers every Makefile, and registering a suite is a CI change.
+The `elaborate` workflow runs it without `--self-test`, as [`test_ctrl_region_decode.py`](../../../sw/litex/test_ctrl_region_decode.py) in the LiteX aggregate (#1230).
 
 ## The SoC and the probe
 

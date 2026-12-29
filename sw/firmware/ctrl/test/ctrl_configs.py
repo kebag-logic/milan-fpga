@@ -422,8 +422,8 @@ SUITES = {
                                                       "CTRL_MBX_BASE flag, in ctrl_build's RV32 flags and its own, "
                                                       "at the product window's address (#1097, run.py --glue "
                                                       "product); it compiles nothing itself",
-    "tb/verilator/ctrl_chi_window/run.py": "the window simulation (#1097), which no hosted job runs (the CPU "
-                                           "budget harness's prerequisites): it reads the generated contract headers "
+    "tb/verilator/ctrl_chi_window/run.py": "the window simulation (#1097), which sw/litex/test_ctrl_chi_window.py "
+                                           "runs in the elaborate workflow: it reads the generated contract headers "
                                            "chi_contract.h and mbx_contract.h, constants alone, and its own compiles "
                                            "build its probe (probe.S) with the RV32 compiler fw_rv32.py finds and the "
                                            "test SoC's Verilator model; it compiles no firmware or stack source",
