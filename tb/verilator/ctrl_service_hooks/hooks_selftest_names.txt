@@ -41,6 +41,8 @@ MUTANT bound: the normative wait is not added
 MUTANT buckets: the window opens right after the registrations (the earlier rule)
 MUTANT build: the SoC exported without the flash map
 MUTANT build: the image linked without the flash map
+MUTANT cell: the margin and the interval change places
+MUTANT cell: the wait is left out
 MUTANT coverage: a hook with no path is not reported
 MUTANT coverage: a missing ACMP answer is not reported
 MUTANT coverage: a run of every group owes nothing (the earlier rule)
@@ -115,6 +117,14 @@ MUTANT regrade: a log of another script is taken
 MUTANT regrade: a log of other flash times is taken
 MUTANT regrade: a record is written before its log
 MUTANT regrade: every log is taken
+MUTANT service: W is left in a path that contains it
+MUTANT service: W is taken off a held push too (the earlier rule)
+MUTANT service: W is taken off an owed MRPDU too (the earlier rule)
+MUTANT service: W is taken off twice
+MUTANT service: a JoinTime path is named as one without its W
+MUTANT service: an unnamed W is taken off (the earlier rule)
+MUTANT service: the owed MRPDUs get another name
+MUTANT service: under load W is taken off every path (the earlier rule)
 MUTANT split: the counter change is no pad
 MUTANT summary: W is left in the service
 MUTANT summary: a fit by the swing itself is narrow
@@ -141,10 +151,12 @@ MUTANT waits: a wait that timed out is dropped (the earlier rule)
 a composed row opens on full buckets
 a fit under the layout swing is a finding
 a held push never sent
+a path with an unnamed wait stops the run
 a plant is caught only by its own finding
 a refusal is superseded only by its own path
 a regrade takes only logs of its build
 a run of every group covers every hook
+a summary cell says the time, the wait and the interval
 a wait that timed out is named
 a window in a save is under the composed load
 an SRP path is held to T_svc
@@ -167,6 +179,7 @@ the face arm chooses the budget harness's variant
 the held push
 the held push's grade
 the hooks map
+the longest service is the worst path
 the plants apply
 the self-test names all it owes
 the testbench additions apply
