@@ -29,8 +29,8 @@ decode alone:
     the Milan CSR block and the mailbox), so the CPU generator is handed the
     region list of a split SoC without DDR3, as the Arty's split image is
     built (#878);
-  - the CPU runs at the Milan clock, as the CPU budget harness's does; the
-    shipping CPU runs at the bus clock.
+  - the CPU runs at the Milan clock; the shipping CPU, and the CPU budget
+    harness's, run at the bus clock.
 
 MUTANTS are the planted defects. `single-mask` hands the generator the SoC's
 regions without the split (split_soc.CpuPatches 'as-built'), the decode of

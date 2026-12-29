@@ -2010,20 +2010,23 @@ Run whole after builder leg 1 on worker 1, the eight simulations took 18 to 25
 minutes hosted and held that job within a minute of its 45-minute limit
 (#737), so the generator refuses a LiteX leg on a builder worker.
 [`scripts/ci_litex_legs.py`](../../scripts/ci_litex_legs.py) reads
-the inventory from the runner's `--list` and assigns each member, longest
-measured hosted time first, to the least-loaded of three legs. It passes each
+the inventory from the runner's `--list` and assigns each member, the longest
+first, to the least-loaded of those of the three legs that it may join
+(`GENERATORS`, below, keeps two members out of some). It passes each
 leg's names to the runner's `--only`, which runs exactly those and still
 reconciles the whole inventory. A member's measured time is its own verdict
-row in a LiteX leg on a worker of its own. The legs are derived from
+row in a LiteX leg on a worker of its own; until it has one, a local estimate,
+named beside its figure, stands in. The legs are derived from
 `SECONDS`, each member's largest time over runs 41583428850, 41678609075
-(attempts 1 and 3) and 41705989293 (attempts 1 and 2), and each must fit at
+(attempts 1 and 3) and 41705989293 (attempts 1 and 2) where they hold it, and each must fit at
 `LARGEST`, which a later, larger hosted time raises. Until the control CPU
 simulations joined (#1230), `SECONDS` held run 41583428850's own times; cut by
 those, one leg would hold 909 seconds at `LARGEST`, 17 under its budget. Inside the old aggregate, after a builder leg in the same job, members
 cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
-with no measured time, a measurement for a member the inventory lost, and a
+with no time, a time for a member the inventory lost, a time that is not
+whole, below zero or above its `LARGEST`, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
-simulation cannot join a leg unmeasured. `LEG_BUDGET`
+simulation cannot join a leg without a figure. `LEG_BUDGET`
 keeps a cold LiteX worker, by the projection in
 [Protected merge bar](#protected-merge-bar), 600 seconds inside its own
 45-minute limit, runner queueing excluded. The leg receipt
@@ -2056,7 +2059,8 @@ leg compiles it for the others there: locally `test_ctrl_region_decode` took
 member had. The figures of `test_ctrl_ledger` and `test_ctrl_memory` hold the
 compile. Those of `test_ctrl_chi_window` and `test_ctrl_region_decode` leave it
 out, so the cut puts each of these two only into a leg that holds one of the
-others (`GENERATORS`), and refuses when none does.
+others (`GENERATORS`), and refuses when none does. The inventory lists the
+other first, so the compile falls into the verdict row whose figure holds it.
 
 The LiteX workers carry none of the three caches the builder workers share: the
 sv2v archive, the pinned pip downloads and the generated CPU metadata. They

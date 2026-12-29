@@ -28,7 +28,9 @@ bits, the other bits zero, therefore decides the term at every one of the
 decode is exact when the addresses it admits are exactly the regions of that
 access's mode: x for a fetch, r for a load, c for the cache. Any other use of
 the address, or a construct this reader does not know, is refused by name
-rather than guessed.
+rather than guessed. So is a ~ narrower than the value it is read in: Verilog
+widens its operand before it complements, and this reader keeps no widths to
+do that.
 
     python3 decode.py <VexiiRiscvLitex_*.v> <regions.json>
 
@@ -108,7 +110,7 @@ class Term:
         self.rhs, self.widths = assigns(text)
         self.free = {address, *([argument] if argument else [])}
         self.address = address
-        self.tree = self.inline(signal, set())
+        self.tree = self.resolve(('ref', signal), set())
         self.masks: set[int] = set()
         self.collect(self.tree)
 
@@ -129,9 +131,12 @@ class Term:
     def resolve(self, node: tuple, seen: set[str]) -> tuple:
         """Replace each signal of a parsed tree by its own inlined assign."""
         if node[0] == 'ref':
-            width = self.widths.get(node[1])
             inner = self.inline(node[1], seen)
-            return inner if inner[0] == 'id' else ('wire', width, inner)
+            if inner[0] == 'id':
+                return inner
+            if node[1] not in self.widths:
+                raise Unreadable(f'{node[1]} has no width declared to read')
+            return ('wire', self.widths[node[1]], inner)
         if node[0] in ('const', 'id'):
             return node
         return (node[0], *[self.resolve(n, seen) if isinstance(n, tuple) else n for n in node[1:]])
@@ -233,8 +238,7 @@ class Term:
                 raise Unreadable(f'{node[1]} has no value here')
             return env[node[1]]
         if kind == 'wire':
-            value = self.evaluate(node[2], env, every)
-            return widened(value, node[1])[:node[1]] if node[1] else value
+            return self.sized(node[2], self.evaluate(node[2], env, every), node[1])[:node[1]]
         if kind == 'cat':
             return tuple(column for part in reversed(node[1:]) for column in self.evaluate(part, env, every))
         if kind == 'bit':
@@ -244,7 +248,18 @@ class Term:
             return (value[node[1]],)
         if kind == 'un':
             return unary(node[1], self.evaluate(node[2], env, every), every)
-        return binary(node[1], self.evaluate(node[2], env, every), self.evaluate(node[3], env, every), every)
+        a, b = (self.evaluate(child, env, every) for child in node[2:])
+        if node[1] not in ('&&', '||'):
+            width = max(len(a), len(b))
+            a, b = self.sized(node[2], a, width), self.sized(node[3], b, width)
+        return binary(node[1], a, b, every)
+
+    @staticmethod
+    def sized(node: tuple, value: Value, width: int) -> Value:
+        """The node's value in `width` bits or more; a complement of fewer bits is refused, not widened after it."""
+        if len(value) < width and complemented(node):
+            raise Unreadable(f'a ~ of {len(value)} bits where {width} are read')
+        return widened(value, width)
 
 
 def constant_value(number: int, width: int, every: int) -> Value:
@@ -255,6 +270,11 @@ def constant_value(number: int, width: int, every: int) -> Value:
 def widened(value: Value, width: int) -> Value:
     """The value with zeros above it, up to `width` bits."""
     return value + (0,) * (width - len(value))
+
+
+def complemented(node: tuple) -> bool:
+    """Whether a ~ in the node takes its width from the node's surroundings: Verilog widens its operand first."""
+    return node[:2] == ('un', '~') or node[0] == 'bin' and node[1] in '&|^' and any(map(complemented, node[2:]))
 
 
 def any_bit(value: Value) -> int:
@@ -271,13 +291,12 @@ def unary(op: str, value: Value, every: int) -> Value:
 
 
 def binary(op: str, a: Value, b: Value, every: int) -> Value:
-    """An operator between two values, the shorter one widened."""
+    """An operator between two values, of one width unless it is && or ||."""
     if op == '&&':
         return (any_bit(a) & any_bit(b),)
     if op == '||':
         return (any_bit(a) | any_bit(b),)
-    width = max(len(a), len(b))
-    pairs = list(zip(widened(a, width), widened(b, width)))
+    pairs = list(zip(a, b))
     if op in ('==', '!='):
         differ = any_bit(tuple(x ^ y for x, y in pairs))
         return (differ if op == '!=' else differ ^ every,)

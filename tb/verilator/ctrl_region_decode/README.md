@@ -34,6 +34,7 @@ The run links the probe image, exports the test SoC, builds its native model, ru
 `--self-test` builds the shipping decode and the three planted decodes, each in its own directory under `--build-dir`.
 The shipping decode must pass every check, and each planted decode must fail exactly the checks named for it, in a run that reached its end word.
 It then grades edited copies of the shipping run's log, with no further build, and requires the same of each.
+It reads three edited copies of that run's netlist, two of which `decode.py` must refuse.
 Last, it exports the test SoC with the flash window cached and executable, which the export must refuse.
 `decode.py` reads one netlist against one region list (a `soc.json`'s `memory_regions` followed by its `cpu_devices`), with no build.
 Exit 0 is a pass, 1 a finding and 2 a refusal.
@@ -56,7 +57,7 @@ Three things differ from the shipping SoC, the first two so that the test reads 
 
 - the plan gives each region banks that fill its whole power-of-two window: its decode pieces, then the window's rest. So the region's last word is memory, and so is the word past its end, which the SoC's bus decodes to the same slave. Only the CPU's own decode can refuse that access. The shipping plan populates only the image's need and answers `err` past it; [`test_ctrl_memory.py`](../../../sw/litex/test_ctrl_memory.py) grades that hole;
 - the devices the firmware drives are absent: the probe uses `rom`, `sram` and the CPU's own CLINT;
-- the CPU runs at the Milan clock, 50 MHz, as in the CPU budget harness, and the bus at 100 MHz. The shipping CPU runs at the bus clock.
+- the CPU runs at the Milan clock, 50 MHz, and the bus at 100 MHz. The shipping CPU runs at the bus clock, and so does the CPU budget harness's, which refuses any other.
 
 [`probe.S`](probe.S) runs the table `run.py` writes (`probe_data.S`), one probe at a time, in machine mode.
 Every word probed inside a region is `ret`: `rom`'s are in the image, and the probe stores `sram`'s first.
@@ -65,7 +66,7 @@ Before each probe the program stores the probe's table address to `sram`'s first
 A trap of any cause stores `mcause`, `mtval` and `mepc`, then resumes after the probe, so every probe runs.
 
 The CPU has a data cache of 128 sets of one 64-byte line (`milan_soc.CTRL_LSU_L1`), so a load reaches memory only when its line is not cached.
-The probed lines need no flush: they and the report word's line fall into two sets, the first and the last, and displace one another, so each graded load refills its line.
+The probed lines need no flush: they and the report word's line fall into two sets, the first and the last, and displace one another, so each graded load inside `rom` or `sram` refills its line.
 A load the cache answers by itself fails its check, so a cache shape or a probe order that makes a graded load hit shows as a finding.
 
 [`sim_main.cpp`](sim_main.cpp) drives only the clocks, the reset and the idle UART.
@@ -123,6 +124,14 @@ The netlist's `sram` terms are exact, as `decode.py` shows.
 | `refill-past-end` | a refill of the line past each region's end | the two past-the-end load checks |
 | `uncached-past-end` | an uncached load of the word past each region's end | the two past-the-end load checks |
 | `no-uncached` | no uncached command | the CLINT's load |
+
+**Edited netlists.** Each is the shipping run's netlist, its cached term changed so that the cache may hold the first 64 KiB of the control host interface window, with the mask 0xffff_0000 written as a complement:
+
+| Edit | The mask | `decode.py` must |
+|---|---|---|
+| `narrow-complement` | `~16'hffff` | refuse it: Verilog widens the 16 bits to the address's 32 before it complements them, and `decode.py` does not |
+| `narrow-signal` | `~planted_mask`, a 16-bit signal of ones | refuse it, for the same reason |
+| `wide-complement` | `~32'h0000ffff` | fail DECODE cache, and no other |
 
 ## Limits
 

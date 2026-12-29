@@ -47,7 +47,8 @@ requires the shipping one to pass and each mutant to fail exactly the checks
 KILLS names for it, in a run that reached its end word. An export whose flash
 window is not the shipping one (FLASH_PLANT) must be refused.
 It also grades edited copies of the shipping run's log, one for each thing a
-data check must see (LOG_CONTROLS), and requires the same of each.
+data check must see (LOG_CONTROLS), and requires the same of each, and reads
+edited copies of its netlist (COMPLEMENTS), two of which it must refuse.
 --regrade grades the log and status a run left in --build-dir.
 
 Exit 0 = pass, 1 = a finding, 2 = refused.
@@ -429,14 +430,20 @@ def observed(out: Path, log: str) -> dict[str, list[str]]:
     return failures
 
 
+def decoded(spec: dict) -> tuple[Path, list]:
+    """The run's CPU netlist, and every region its decode must match."""
+    netlist = next(Path(s) for s in spec['sources'] if Path(s).name == spec['netlist'] + '.v')
+    return netlist, spec['memory_regions'] + spec['cpu_devices']
+
+
 def grade(out: Path) -> tuple[dict[str, str | None], list[str]]:
     """Each check's failure (None for a pass), and the report lines."""
     spec = json.loads((out / 'soc/soc.json').read_text())
     failures = observed(out, (out / 'sim.log').read_text())
-    netlist = next(Path(s) for s in spec['sources'] if Path(s).name == spec['netlist'] + '.v')
+    netlist, regions = decoded(spec)
     report = [f'NETLIST {spec["netlist"]} ({spec["mutant"]}); the generator was handed '
               + ', '.join(f'[0x{o:08x}, +0x{s:x}) {m}' for o, s, m, _ in spec['cpu_memory_regions'])]
-    for name, ok, detail in decode.check(netlist, spec['memory_regions'] + spec['cpu_devices']):
+    for name, ok, detail in decode.check(netlist, regions):
         report.append(f'DECODE {"PASS" if ok else "FAIL"} {name}: {detail}')
         if not ok:
             failures[f'DECODE {name}'].append(detail)
@@ -496,6 +503,16 @@ LOG_CONTROLS = {
 }
 
 
+#: The cached fault term's edit that lets the cache hold the first 64 KiB of the control host interface window, its mask
+#: written in each of three ways, which Verilog all reads as 32'hffff0000. The reader must refuse the two whose
+#: complement is narrower than the address, a constant's and a signal's, and find the third.
+CACHED_WINDOW = r"""wire [15:0] planted_mask;
+  assign planted_mask = 16'hffff;
+  assign \1 = (\2) && !((LsuPlugin_pmaBuilder_l1_addressBits & {}) == 32'h90000000);"""
+COMPLEMENTS = {'narrow-complement': ("~16'hffff", None), 'narrow-signal': ('~planted_mask', None),
+               'wide-complement': ("~32'h0000ffff", KILLS['device-cached'])}
+
+
 def build_and_run(out: Path, shape: str, mutant: str) -> None:
     """Every step of one run."""
     out.mkdir(parents=True, exist_ok=True)
@@ -537,10 +554,29 @@ def flash_plant(out: Path, shape: str) -> bool:
     return refused
 
 
+def complement_plant(out: Path, name: str) -> bool:
+    """One netlist control's line, on a finished run in `out`: True when the reader gives its verdict."""
+    mask, want = COMPLEMENTS[name]
+    netlist, regions = decoded(json.loads((out / 'soc/soc.json').read_text()))
+    planted, count = re.subn(r'assign (LsuPlugin_logic_onPma_cached_rsp_fault) = (.*);', CACHED_WINDOW.format(mask),
+                             netlist.read_text())
+    copy = out / f'{name}.v'
+    copy.write_text(planted)
+    try:
+        found = {f'DECODE {check}' for check, ok, _ in decode.check(copy, regions) if not ok}
+    except decode.Unreadable as refusal:
+        found, reason = None, str(refusal)
+    else:
+        reason = f'fails {sorted(found)}'
+    ok = count == 1 and found == want
+    print(f'SELF-TEST {"PASS" if ok else "FAIL"} netlist {name}: {reason}')
+    return ok
+
+
 def self_test(out: Path, shape: str) -> int:
     """The shipping decode must pass; each planted decode must fail exactly its KILLS, in a run that ended, each
-    edited copy of the shipping run's log exactly the checks LOG_CONTROLS names, and the planted flash window's
-    export must be refused."""
+    edited copy of the shipping run's log exactly the checks LOG_CONTROLS names, each of COMPLEMENTS its verdict on
+    the shipping run's netlist, and the planted flash window's export must be refused."""
     results = []
     for mutant in ('none', *KILLS):
         build_and_run(out / mutant, shape, mutant)
@@ -553,6 +589,7 @@ def self_test(out: Path, shape: str) -> int:
     for name, (edit, want) in LOG_CONTROLS.items():
         failed = {c for c, reasons in observed(out / 'none', edited(log, edit)).items() if reasons}
         results.append(verdict_line(f'log {name}', failed, want))
+    results += [complement_plant(out / 'none', name) for name in COMPLEMENTS]
     results.append(flash_plant(out / FLASH_PLANT[0], shape))
     print(f'ctrl_region_decode self-test: {"PASS" if all(results) else "FAIL"}')
     return 0 if all(results) else 1
