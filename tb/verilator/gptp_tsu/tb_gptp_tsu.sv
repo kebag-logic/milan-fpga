@@ -6,6 +6,8 @@
 //   s   the shape that switches between GMII and MII (#1032), with a latency of its own for each direction and speed
 //   m   the fixed MII shape, without a receive latency, and with a transmit latency longer than the interval that its
 //       times go back, so that its correction is negative. It gets mii_i too, which it must not read
+//   q   a clock of 10 ns by its parameters, on the same clock as the others. Only the time in which a report behind an
+//       echo gets no time is read from it
 // The reports come from sim_main.cpp, or (real_i) from the plane's observer KL_gptp_gmii_launch, which reads the
 // transmit bytes that sim_main.cpp drives on a second clock. The observer takes its generation from unit s.
 `default_nettype none
@@ -44,6 +46,7 @@ module tb_gptp_tsu
   input  wire [7:0]  gmii_data_i,
   output wire [15:0] obs_overrun_o,
   output wire        obs_valid_o, obs_kind_o,   //! its reports
+  output wire        obs_toggle_o,   //! the request's toggle of the crossing that brings them
   // unit s
   output wire        s_seal_req_o,
   output wire [3:0]  s_seal_gen_o,
@@ -63,6 +66,8 @@ module tb_gptp_tsu
   output wire [15:0] m_seq_o,
   output wire [63:0] m_ns_o,
   input  wire        m_take_i,
+  // unit q
+  output wire        q_valid_o, q_ok_o,
   // the two KL_gptp_txret: a frame announced, the recovery that opens them, their answers
   input  wire        alloc_i,
   input  wire        epi_start_i, epi_busy_i, epi_done_i,
@@ -88,6 +93,7 @@ module tb_gptp_tsu
     .seal_req_i(s_seal_req_o), .seal_gen_i(s_seal_gen_o), .seal_ack_o(seal_ack_w), .dbg_overrun_o(obs_overrun_o));
 
   assign {obs_valid_o, obs_kind_o} = {obs_valid_w, obs_kind_w};
+  assign obs_toggle_o = u_obs.u_rec_cdc.req_tog;
 
   wire        v_w     = real_i ? obs_valid_w : rec_valid_i;
   wire        kind_w  = real_i ? obs_kind_w  : rec_kind_i;
@@ -105,7 +111,7 @@ module tb_gptp_tsu
   assign {m_missed_o, m_ok_o, m_type_o, m_seq_o, m_ns_o} = {m_w.missed, m_w.ok, m_w.msg_type, m_w.sequence_id, m_w.stamp_ns};
   KL_gptp_tsu #(.INGRESS_LAT_NS_P(IN_LAT_C), .EGRESS_LAT_NS_P(OUT_LAT_C), .MII_SWITCH_P(1'b1),
                 .INGRESS_LAT_MII_NS_P(IN_LAT_MII_C), .EGRESS_LAT_MII_NS_P(OUT_LAT_MII_C)) u_s (
-    .clk_i, .rst_n, .obs_dp_rst_n, .mii_i, .rx_tdata_i, .rx_tvalid_i, .rx_tready_i, .rx_tlast_i, .rx_tuser_i,
+    .clk_i, .rst_n, .obs_dp_rst_n, .obs_eth_rst_n(eth_rst_n), .mii_i, .rx_tdata_i, .rx_tvalid_i, .rx_tready_i, .rx_tlast_i, .rx_tuser_i,
     .phc_ns_i, .phc_en_eff_i(phc_en_i), .phc_incr_eff_ns_i(phc_incr_i), .phc_adj_eff_ns_i(signed'(phc_adj_i)),
     .phc_load_eff_i(phc_load_i), .phc_adjust_eff_i(phc_adjust_i),
     .rec_valid_i(v_w), .rec_kind_i(kind_w), .rec_oidx_i(oidx_w), .rec_gen_i(gen_w), .rec_type_i(type_w),
@@ -117,7 +123,7 @@ module tb_gptp_tsu
   wire [3:0]  m_seal_gen_w;
   wire [15:0] m_drop_w, m_lost_w;
   KL_gptp_tsu #(.ETH_TICK_NS_P(40), .ETH_CYC_PER_OCTET_P(2), .TXTS_DELTA_EXP_P(90), .EGRESS_LAT_NS_P(OUT_LAT_M_C)) u_m (
-    .clk_i, .rst_n, .obs_dp_rst_n, .mii_i, .rx_tdata_i, .rx_tvalid_i, .rx_tready_i, .rx_tlast_i, .rx_tuser_i,
+    .clk_i, .rst_n, .obs_dp_rst_n, .obs_eth_rst_n(eth_rst_n), .mii_i, .rx_tdata_i, .rx_tvalid_i, .rx_tready_i, .rx_tlast_i, .rx_tuser_i,
     .phc_ns_i, .phc_en_eff_i(phc_en_i), .phc_incr_eff_ns_i(phc_incr_i), .phc_adj_eff_ns_i(signed'(phc_adj_i)),
     .phc_load_eff_i(phc_load_i), .phc_adjust_eff_i(phc_adjust_i),
     .rec_valid_i(v_w), .rec_kind_i(kind_w), .rec_oidx_i(oidx_w), .rec_gen_i(gen_w), .rec_type_i(type_w),
@@ -125,6 +131,22 @@ module tb_gptp_tsu
     .seal_req_o(m_seal_req_w), .seal_gen_o(m_seal_gen_w), .seal_ack_i(1'b0),
     .rx_event_o(m_rx_event_o), .rx_ok_o(m_rx_ok_o), .rx_stamp_ns_o(m_rx_stamp_o),
     .tx_valid_o(m_valid_o), .tx_stamp_o(m_w), .tx_take_i(m_take_i), .dbg_drop_o(m_drop_w), .dbg_lost_o(m_lost_w));
+
+  gptp_tx_stamp_t q_w;
+  assign q_ok_o = q_w.ok;
+  wire        q_seal_req_w, q_rx_event_w, q_rx_ok_w;
+  wire [3:0]  q_seal_gen_w;
+  wire [63:0] q_rx_stamp_w;
+  wire [15:0] q_drop_w, q_lost_w;
+  KL_gptp_tsu #(.DP_TICK_NS_P(10), .PHC_CLK_HZ_P(100_000_000)) u_q (
+    .clk_i, .rst_n, .obs_dp_rst_n, .obs_eth_rst_n(eth_rst_n), .mii_i(1'b0), .rx_tdata_i, .rx_tvalid_i(1'b0), .rx_tready_i, .rx_tlast_i, .rx_tuser_i,
+    .phc_ns_i, .phc_en_eff_i(1'b1), .phc_incr_eff_ns_i(32'd10 << 24), .phc_adj_eff_ns_i(32'sd0),
+    .phc_load_eff_i(1'b0), .phc_adjust_eff_i(1'b0),
+    .rec_valid_i(v_w), .rec_kind_i(kind_w), .rec_oidx_i(oidx_w), .rec_gen_i(gen_w), .rec_type_i(type_w),
+    .rec_seq_i(seq_w), .rec_delta_i(dels_w), .rec_abort_i(abort_w),
+    .seal_req_o(q_seal_req_w), .seal_gen_o(q_seal_gen_w), .seal_ack_i(1'b0),
+    .rx_event_o(q_rx_event_w), .rx_ok_o(q_rx_ok_w), .rx_stamp_ns_o(q_rx_stamp_w),
+    .tx_valid_o(q_valid_o), .tx_stamp_o(q_w), .tx_take_i(1'b1), .dbg_drop_o(q_drop_w), .dbg_lost_o(q_lost_w));
 
   // ---- the plane's module, one a shape: what KL_gptp_txticket and the guard give it is counted or driven here ----
   logic [4:0] dep_s_r, dep_m_r, out_s_r, out_m_r;
@@ -164,6 +186,7 @@ module tb_gptp_tsu
     .txts_ok_o(rm_ok_o), .txts_gen_o(), .credit_hold_o(hold_m_w), .res_accept_o(acc_m_w), .dbg_lost_o(),
     .dbg_disc_o(), .dbg_barrier_o(), .dbg_stall_o(), .dbg_phc_lost_o(), .dbg_phc_dirty_cyc_o(), .dbg_state_o());
 
-  wire unused_w = ^{m_seal_req_w, m_seal_gen_w, m_drop_w, m_lost_w};
+  wire unused_w = ^{m_seal_req_w, m_seal_gen_w, m_drop_w, m_lost_w, q_seal_req_w, q_rx_event_w, q_rx_ok_w, q_seal_gen_w,
+                    q_rx_stamp_w, q_drop_w, q_lost_w};
 endmodule
 `default_nettype wire

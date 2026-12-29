@@ -24,11 +24,13 @@
  * So a report that can have waited behind an echo gets no time (ECHO_QUIET_CYC_C), and the budget holds for every time
  * given.
  *
- * Resets    rst_n and the observer's dp_rst_n are one signal: the observer's crossing (cdc_handshake) has a toggle on
- *           each side, so after a reset of its bus side alone it would bring the last report again, as good as new.
- *           After the common reset it can do so too, and bring up to three that waited, all of them late. So no record
- *           is made until the first request for the seal, SEAL_RETRY_CYC_P clocks later, when the observer's queue is
- *           empty. The observer's side at the MAC may be reset at any time, by the link guard or a change of speed. A
+ * Resets    rst_n and the observer's dp_rst_n are one signal, and that reset must take the observer's MAC side with it
+ *           (obs_eth_rst_n): the observer's crossing (cdc_handshake) has a toggle on each side. After a reset of its bus
+ *           side alone the two can disagree. Then it brings the last report again, as good as new, or it waits for
+ *           ever and no report comes any more. When the MAC side leaves its reset first, up to three reports can wait
+ *           for the end of this one, all of them late. So no record is made until the first request for the seal,
+ *           SEAL_RETRY_CYC_P clocks later, when the observer's queue is empty.
+ *           The MAC side alone may be reset at any time, by the link guard or a change of speed. A
  *           report that is crossing then is lost or damaged. Afterwards a report of zeros can come without a frame;
  *           that one makes no record but shows the reset. The seal is then asked for again, and until the echo a frame
  *           gets a record without a time. So the generation can always be 1.
@@ -69,7 +71,10 @@ module KL_gptp_tsu
     input  wire                       clk_i,    //! the PHC's clock
     //! synchronous active-low reset; the same signal as dp_rst_n of KL_gptp_gmii_launch
     input  wire                       rst_n,
-    input  wire                       obs_dp_rst_n,  //! that signal at the observer; simulation stops if it differs
+    input  wire                       obs_dp_rst_n,  //! that signal at the observer; only read in simulation, which stops if it differs
+    //! eth_rst_n of the observer, only read in simulation. Each reset by rst_n must reset the MAC side too: that reset
+    //! begins before rst_n ends, and lasts for 8 clocks of clk_i or more from when both are on. Simulation stops if not
+    input  wire                       obs_eth_rst_n,
     //! the bus runs MII at 100 Mbit/s now; in this clock's domain
     input  wire                       mii_i,
 
@@ -147,9 +152,11 @@ module KL_gptp_tsu
   localparam int unsigned RECON_GUARD_CYC_C =
       (RX_NEED_CYC_C > TX_GUARD_CYC_C) ? RX_NEED_CYC_C : TX_GUARD_CYC_C;
   //! After an echo the observer's crossing is busy until its answer is back: 5 clocks at the MAC and 3 here before the
-  //! next report comes. That is at most 13 clocks with MII, 16 if each synchroniser once takes a clock more. A report
-  //! that waited for it is up to 260 ns late. Behind the report of another frame none can wait: a frame is longer.
-  localparam int unsigned ECHO_QUIET_CYC_C = 16;
+  //! next report comes, and one more of each if each synchroniser once takes a clock more. The MAC's clock is taken as
+  //! that of MII, the slowest: 16 clocks of 20 ns. A report that waited for it is up to 260 ns late. Behind the report
+  //! of another frame none can wait: a frame is longer.
+  localparam int unsigned MAC_TICK_MAX_C = (ETH_TICK_NS_P > MII_TICK_NS_C) ? ETH_TICK_NS_P : MII_TICK_NS_C;
+  localparam int unsigned ECHO_QUIET_CYC_C = (6 * MAC_TICK_MAX_C + DP_DIV_C - 1) / DP_DIV_C + 4;
   localparam longint signed TXTS_NET_NS_C =
       longint'(TXTS_CORR_NS_C) - longint'(EGRESS_LAT_NS_P);
   localparam longint signed TXTS_NET_MII_NS_C =
@@ -190,6 +197,25 @@ module KL_gptp_tsu
     if (rst_n !== obs_dp_rst_n)
       $error("KL_gptp_tsu: rst_n and the observer's dp_rst_n differ; they must be one signal.");
   end : one_reset
+
+  //! 160 ns: two edges of a 40 ns clock and the way of both toggles through their synchronisers
+  localparam int unsigned RST_BOTH_CYC_C = 8;
+  logic       was_rst_r;    //! rst_n was low in the last clock
+  logic       owed_r;       //! the MAC side has not yet had its part of this reset
+  logic [3:0] both_r;       //! the clocks of the MAC side's reset since both were on
+  always_ff @(posedge clk_i) begin : mac_side_too
+    was_rst_r <= !rst_n;
+    if (!rst_n && was_rst_r !== 1'b1) begin
+      owed_r <= 1'b1;
+      both_r <= {3'b0, !obs_eth_rst_n};
+    end else if (owed_r === 1'b1) begin
+      if (rst_n && (obs_eth_rst_n || both_r == 4'd0))
+        $error("KL_gptp_tsu: a reset by rst_n must reset the observer's MAC side too, for %0d clocks; without that its crossing can stand still for ever.",
+               RST_BOTH_CYC_C);
+      both_r <= obs_eth_rst_n ? 4'd0 : both_r + 4'd1;
+      if (!obs_eth_rst_n && both_r == 4'(RST_BOTH_CYC_C - 1)) owed_r <= 1'b0;
+    end
+  end : mac_side_too
 `endif
 
   //! the values for the speed in use
@@ -329,7 +355,7 @@ module KL_gptp_tsu
       if (echo_rec_w)    quiet_r <= QUIET_W_C'(ECHO_QUIET_CYC_C);
       else if (|quiet_r) quiet_r <= quiet_r - QUIET_W_C'(1);
       if (seal_req_o)                          settled_r <= 1'b1;
-      //! not before the request: an echo from before the reset would stop it, and settled_r would never come
+      //! not before the request: an echo that came first would stop it, and settled_r would never come
       if (echo_rec_w && (cap_gen_r == GEN_C) && settled_r) echo_ok_r <= 1'b1;
       //! the observer had a reset
       if (frame_rec_w && (cap_gen_r != GEN_C)) echo_ok_r <= 1'b0;

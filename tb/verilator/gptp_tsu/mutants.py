@@ -66,13 +66,14 @@ GENERATION_0 = "T6 a frame of generation 0 gets no time"
 SEAL_OPEN = "T6 the seal is open again: a report of generation 1 needs the echo first"
 ZEROS = "T7 a report of zeros makes no record"
 ZEROS_ASK = "T7 but the seal is asked for again"
+MISSED_NO_TIME = "T5 a record without a time says it too"
+QUIET_10 = "T8 with a clock of 10 ns it is 28 clocks"
+RX_FIXED = "R10 the fixed shape without a latency: no time only in the clock after a step"
 BEHIND_ECHO = "T8 a report within 16 clocks after an echo gets no time"
 AFTER_ECHO = "T8 a later one does"
 NEAR_ECHO = "O6 a frame that leaves near the echo gets the right time or none"
 AS_PLANE = "C1 the switching shape: every answer is the plane's"
 AS_PLANE_MII = "C1 the fixed MII shape: every answer is the plane's"
-OLD_RECORD = "O2 after a reset of the unit no old record comes"
-OLD_ECHO = "O2 an echo from before the reset does not silence the unit"
 WAITED = "O3 reports that waited for the end of the reset make no record"
 BLANK = "O4 a reset of the observer makes no record of its own"
 
@@ -84,6 +85,7 @@ OK = "  assign tx_ok_w    = echo_ok_r && !(|quiet_r) && (cap_gen_r == GEN_C) && 
 LOST = "      if (tx_event_w & ~tx_ok_w) dbg_lost_o <= dbg_lost_o + 16'd1;\n"
 MARK = "      if (tx_event_w)            missed_r   <= ~push_w;\n"
 SEEN = "      if (frame_rec_w && (cap_gen_r != GEN_C)) echo_ok_r <= 1'b0;\n"
+QUIET = "ECHO_QUIET_CYC_C = (6 * MAC_TICK_MAX_C + DP_DIV_C - 1) / DP_DIV_C + 4;"
 ECHO = "      if (echo_rec_w && (cap_gen_r == GEN_C) && settled_r) echo_ok_r <= 1'b1;\n"
 TX_EVENT = "frame_rec_w && settled_r && !blank_w && (cap_type_r[3:2] == 2'b00);"
 
@@ -105,6 +107,8 @@ MUTATIONS = [
     ("event-while-the-last-beat-is-offered", RX_EVENT, RX_EVENT.replace(" & beat_w", " & rx_tvalid_i"), ONE_CLOCK),
     ("receive-history-not-read", "        rx_ok_o       <= rx_elig_w;\n", "        rx_ok_o       <= 1'b1;\n",
      (UNKNOWN, RX_STEP)),
+    ("receive-history-of-the-switching-shape-only", "        rx_ok_o       <= rx_elig_w;\n",
+     "        rx_ok_o       <= rx_elig_w || !MII_SWITCH_P;\n", RX_FIXED),
     ("receive-history-too-short", "(RECON_GUARD_CYC_C - RX_NEED_CYC_C)",
      "(RECON_GUARD_CYC_C - RX_NEED_CYC_C + (RX_NEED_CYC_C > 2 ? 2 : 0))", RX_STEP),
     ("receive-history-of-gmii-only", "(MII_SWITCH_P && INGRESS_LAT_MII_NS_P > INGRESS_LAT_NS_P)", "(1'b0)", RX_STEP),
@@ -120,12 +124,15 @@ MUTATIONS = [
     ("zeros-do-not-ask-for-the-seal", SEEN,
      SEEN.replace("frame_rec_w &&", "frame_rec_w && cap_delta_r != 0 &&"), ZEROS_ASK),
     ("report-that-waited-behind-the-echo", OK, OK.replace("!(|quiet_r) && ", ""), (BEHIND_ECHO, NEAR_ECHO)),
-    ("time-behind-the-echo-one-clock-early", "ECHO_QUIET_CYC_C = 16;", "ECHO_QUIET_CYC_C = 15;", BEHIND_ECHO),
-    ("time-behind-the-echo-one-clock-late", "ECHO_QUIET_CYC_C = 16;", "ECHO_QUIET_CYC_C = 17;", AFTER_ECHO),
+    ("time-behind-the-echo-one-clock-early", QUIET, QUIET.replace("+ 4", "+ 3"), BEHIND_ECHO),
+    ("time-behind-the-echo-one-clock-late", QUIET, QUIET.replace("+ 4", "+ 5"), AFTER_ECHO),
+    ("time-behind-the-echo-for-20-ns-only", QUIET, "ECHO_QUIET_CYC_C = 16;", QUIET_10),
+    ("time-behind-the-echo-not-for-pdelay", OK, OK.replace("!(|quiet_r)", "!((|quiet_r) && !cap_type_r[1])"),
+     BEHIND_ECHO),
     # the resets
     ("record-before-the-first-request", TX_EVENT, TX_EVENT.replace("settled_r && ", ""),
-     (UNSETTLED, OLD_RECORD, WAITED)),
-    ("old-echo-stops-the-first-request", ECHO, ECHO.replace(" && settled_r", ""), OLD_ECHO),
+     (UNSETTLED, WAITED)),
+    ("old-echo-stops-the-first-request", ECHO, ECHO.replace(" && settled_r", ""), REPEATED),
     ("report-of-zeros-makes-a-record", TX_EVENT, TX_EVENT.replace("!blank_w && ", ""), (ZEROS, BLANK)),
     # the time
     ("half-a-clock-left-out", "    + DP_TICK_NS_P / 2;\n  //! the same with MII", "    + 0;\n  //! the same with MII",
@@ -167,6 +174,7 @@ MUTATIONS = [
     ("loss-not-counted", LOST, "", COUNTED),
     ("loss-without-a-place-not-counted", LOST, LOST.replace("~tx_ok_w", "~tx_ok_w & push_w"), BOTH),
     ("lost-records-not-marked", MARK, "", MISSED),
+    ("mark-only-on-a-time", "missed: missed_r,", "missed: missed_r && tx_ok_w,", MISSED_NO_TIME),
     ("mark-stays", MARK, MARK.replace("(tx_event_w)  ", "(tx_event_w & ~push_w)"), MISSED_ONCE),
     ("full-queue-overwritten", "assign push_w = tx_event_w & (~full_w | take_w);", "assign push_w = tx_event_w;",
      NO_PLACE),

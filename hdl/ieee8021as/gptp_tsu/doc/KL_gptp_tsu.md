@@ -30,16 +30,16 @@ The ports, the parameters and the behaviour at a reset have their texts in the m
    - The PHC was stepped in the interval that the time goes back.
    - The frame was cut before its sequenceId.
    - The observer has not yet shown its generation after a reset.
-   - The report came within 16 clocks after the echo of that generation. It can have waited behind the echo, and then its time would be up to 0.2 µs late.
+   - The report came within 16 clocks of 20 ns after the echo of that generation. It can have waited behind the echo, and then its time would be up to 0.26 µs late.
 
 A time belongs to the scale that the PHC had when it was taken. A step after that does not change it.
 
 ## When no record comes
 
-A record is the observation of a launch. It says that the first 46 octets of a frame left, and not that the whole frame did.
+A record is the observation of a launch. If it has a time, the first 46 octets of the frame left, and not certainly the whole frame. Without a time even those 46 are not certain.
 These launches give no record:
 
-- One in the first 257 clocks after the unit's reset (5.1 µs). Nothing counts it.
+- One whose report comes in the first 257 clocks after the unit's reset (5.1 µs). Nothing counts it. The report comes when the sequenceId leaves, so a frame that began in this time can still give a record.
 - One that finds the queue full. `dbg_drop_o` counts it, and the next record has `missed` at 1.
 - One that a reset of the MAC's transmit side cuts before its sequenceId, or whose report is crossing at that moment. The link guard and a change of speed make such a reset.
 - One that the observer does not take for gPTP.
@@ -52,8 +52,8 @@ Two frames can have the same messageType and sequenceId, for example two Pdelay_
 The unit cannot tell the firmware that a record will never come, or for which of two equal frames one is. Five rules keep a time with its own frame:
 
 1. Have one event message outstanding for each port, and send the next one only when this one is closed.
-2. Close it with the record that has its messageType and sequenceId, or after 10 ms without one. A record with `ok` at 0 closes it too, without a time.
-3. After those 10 ms, after a record with `missed`, after a change of the link or its speed, and after a reset of the unit: send no event message for 10 ms, then empty the queue. After that no late record can come.
+2. Close it with the record that has its messageType and sequenceId, or after 10 ms without one. A record with `ok` at 0 closes it too, without a time. Drop a record with another messageType or sequenceId, and let the 10 ms run on.
+3. After those 10 ms, after a record with `missed`, after a change of the link or its speed, after a reset of the unit, and when the firmware itself starts: send no event message for 10 ms, then empty the queue. After that no late record can come.
 4. Send no Follow_Up and no Pdelay_Resp_Follow_Up for a message that was closed without a time.
 5. Do the same if the PHC was stepped between the two times of one exchange, for example between t2 and t3 of an answer. Each of the two times is good, but their difference is not.
 
@@ -118,9 +118,13 @@ A short bench checks both frames octet by octet. It also asks during an answer, 
 ## How to modify
 
 - **The corrections and the test of the PHC** are the plane's. Change them in `KL_gptp_txret` and here together: the bench compares the two on every report.
-- **The resets.** `rst_n` must be the signal that is `dp_rst_n` of the observer. The unit sees both and stops a simulation in which they differ. The observer's side at the MAC may be reset at any time.
+- **The resets.** Two rules. The unit stops a simulation that breaks one; nothing in the hardware checks them:
+  - `rst_n` must be the signal that is `dp_rst_n` of the observer.
+  - Each reset by it must reset the observer's MAC side (`eth_rst_n`) too. That reset must begin before `rst_n` ends, and last for 8 clocks or more from when both are on. Otherwise the observer's crossing can stand still, and no report comes until the MAC side is reset.
+  - The MAC side alone may be reset at any time.
+- **Which boards keep the second rule.** With GMII and MII, LiteEth holds the MAC side in reset after each reset of the system clock. The RGMII PHY of the Zynq board does not: a loss of the PLL's lock alone resets the bus side only. The plane is safe, because `KL_gptp_txret` asks the link guard for a recovery after each of its resets. Without the plane, the next step of #884 must ask for it.
 - **The seal.** The generation is always 1. That is safe only because the unit makes no record before its first request, and asks again after a report of zeros. The module's text says why.
-- **The time after an echo.** The 16 clocks are the longest way of a report that waited, and depend on both clocks. A change in the observer's crossing changes them.
+- **The time after an echo** is the longest way of a report that waited: 6 clocks of the MAC at MII and 4 of the unit. The unit computes it from its own clock: 16 clocks of 20 ns, or 28 of 10 ns. A change in the observer's crossing changes it.
 - **The received stream** must be the MAC's own and never be stopped at a frame's first beat. Behind a FIFO the times would be late without a sign.
 - **The speed.** `mii_i` must be in this clock's domain. A frame that is on the wire while the speed changes gets no time or a time of its own speed.
 - **The queue** must hold more than the firmware can send at once.
