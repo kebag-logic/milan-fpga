@@ -1827,9 +1827,10 @@ A register too many in the list is refused as well: its fields would then
 not be protected with the settings.
 The two halves of a pair must be joined in one member, high word first.
 A question's member is named after the field it carries.
-The request and answer types of both sides have the members and
-widths of `WINDOW_PROTOCOL` in the same file, or nothing is written.
-A range that a constant names is compared after that, by `--crosscheck`.
+Before it writes, the generator compares the request and answer types of both
+sides with `WINDOW_PROTOCOL` in the same file: the members, their numbers of
+bits, and a range of the form `[N:0]`. `--crosscheck` then reads the written
+ranges and refuses any other form.
 
 | What | How it crosses |
 |---|---|

@@ -76,12 +76,13 @@ It then removes each rule of
 the arms planted against it to be let through. Since
 contract 2.3 it also names every port of the wrapper cell under one class
 ([`census_ports.py`](../../../sw/mailbox/census_ports.py)) and follows each G
-output's cone to its ruled terminals; its 19 plants ride on arms that already
-elaborate the tracked sources. Its second population
+output's cone to its ruled terminals; its plants (`port_arms`) ride on arms
+that already elaborate the tracked sources. Its second population
 ([`census_split.py`](../../../sw/mailbox/census_split.py)) elaborates each shape
 again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port, a struct field by field,
 of that datapath in one class, each consumed as the wrapper port it stands for
-was, with its own 14 rules and 24 arms. It needs
+was, with its own rules (`split-*`) and arms (`SPLIT_PLANTS`, `split_arms`).
+`paired_arms` plants one error in both tables. The census needs
 sv2v and Yosys on `PATH` (or named by `SV2V=` and `YOSYS=`) at the versions
 `rtl-fast.yml` pins, and refuses any other, which is why `make` does not run
 it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`

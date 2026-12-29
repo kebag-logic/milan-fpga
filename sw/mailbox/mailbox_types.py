@@ -296,6 +296,8 @@ def _check_events(contract: Contract, events: tuple[EventRow, ...]) -> None:
     """The events' type has each event of the datapath once, and each field of its record that the mailbox does not
     fill itself."""
     for name, row, _ in events:
+        if len(row) not in (1, 2):
+            raise ContractError(f"mbx_evt_sys_t.{name} has {len(row)} sources: an event's field has one or two")
         _check_joined(f"mbx_evt_sys_t.{name}", row)
     names = [name for name, *_ in events]
     sources = [source for _, row, _ in events for source in row]
