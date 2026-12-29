@@ -44,6 +44,10 @@ primitive's next rising edge. So these are refused, by name:
     right; this check does not read its ports, so it must be taught them
     before the crossing may hold one.
 
+NOTHING IS LEFT BEHIND. Every bit of an input port is read by something, and
+no bit of an output port is a constant. A new field of a struct port that the
+crossing forgets, on either side, is refused by its port and its bit.
+
 THE ONE ALLOWANCE is the settings capture. The flop ``fw_r`` may read the
 bits of the bus KL_mbx holds, m_face_i, only through a ``$mux`` whose select
 is u_fw_req's dest_pulse, straight, on the input that select takes. Any other reading of
@@ -270,11 +274,25 @@ class Netlist:
         return sinks, clock_sinks
 
 
+def left_behind(net: Netlist) -> list[str]:
+    """Every bit of an input port that nothing reads, and every bit of an output port that nothing drives."""
+    read = {b for c in net.mod["cells"].values() for p, bits in c["connections"].items()
+            if c.get("port_directions", {}).get(p) != "output" for b in bits}
+    ports = net.mod["ports"].items()
+    read |= {b for _name, v in ports if v["direction"] == "output" for b in v["bits"]}
+    out = [f"an input that nothing reads: {name}[{i}]" for name, v in ports if v["direction"] == "input"
+           for i, b in enumerate(v["bits"]) if b not in read]
+    return out + [f"an output that nothing drives: {name}[{i}]" for name, v in ports if v["direction"] == "output"
+                  for i, b in enumerate(v["bits"]) if b not in net.driver]
+
+
 def findings(mod: dict) -> tuple[int, list[str]]:
-    """(sinks checked, every crossing without a primitive and every signal that may change between two edges)."""
+    """(sinks checked, every crossing without a primitive, every signal that may change between two edges, and every
+    port bit the crossing leaves behind)."""
     net = Netlist(mod)
     out = [f"a cell this check cannot judge: {cell}" for cell in net.unread_cells()]
     out += [f"a combinational loop: {cell}" for cell in net.loop_cells()]
+    out += left_behind(net)
     sinks, clock_sinks = net.sinks()
     for label, dom, bits, held in sinks:
         bad, untaken, clocks = defaultdict(set), set(), set()
@@ -351,6 +369,10 @@ PLANTS = (
      "        link_up_r       <= ev_dst_w.bits.link_up;",
      "        link_up_r       <= d_evt_i.link_up;",
      ("flop link_up_r (sys) reads d_evt_i (dp)",)),
+    ("an event the crossing never reads", CDC, "amap_wr: d_evt_i.amap_wr_p,", "amap_wr: 1'b0,",
+     ("an input that nothing reads: d_evt_i[",)),
+    ("an event the mailbox never sees", CDC, "amap_wr_p: amap_wr_p_r,", "amap_wr_p: 1'b0,",
+     ("an output that nothing drives: m_evt_o[",)),
     ("the settings read without their capture", CDC,
      "  assign d_face_o = fw_r;",
      "  assign d_face_o = m_face_i;",
