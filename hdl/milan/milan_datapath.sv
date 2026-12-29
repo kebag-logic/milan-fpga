@@ -2782,6 +2782,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_word_r;
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_expect_r;
   logic [N_STREAMS*8-1:0] amap_edit_oclaim_v_r;
+  //! Arrays, not one long vector: as a vector, synthesis made an enable for each word and bit (832 at 8x8, 3,300 LUTs).
   //! The words come from ADP_DMAP_OUT_CSRC_C: a bit that is 0 in the whole table needs no register (4 of 13 at 8x8).
   logic [12:0] amap_edit_oclaim_word_r [N_STREAMS*8];
   logic [12:0] amap_edit_oclaim_expect_r [N_STREAMS*8];
