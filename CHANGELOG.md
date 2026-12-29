@@ -10,6 +10,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
+- **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
@@ -106,6 +107,18 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
 - The datapath drops them now, see #1035.
 - A MAC restart can still add one error (#1299).
+
+## Unreleased - playback delay, new grandmaster
+
+- #1245: the I2S output holds 16 frames, 333 us.
+- A new grandmaster could double that delay for good.
+- It needed a rare moment, about one in a thousand.
+- The target now counts both sides of the crossing.
+- While the audio clock runs, the delay is now kept.
+- Playback goes on without a gap when it fits.
+- `I2SPB_TRIM` now reads the whole fill, about 16.
+- Not healed: a stop of the audio clock (#1278).
+- It leaves a longer delay until the next new grandmaster.
 
 ## Unreleased - counters notices on the cable
 

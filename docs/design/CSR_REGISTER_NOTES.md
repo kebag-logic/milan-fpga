@@ -599,7 +599,7 @@ I2S playback drift rails: `[31:16]` underruns (frames that repeat the last pair)
 
 ### I2SPB_TRIM (offset 0x6E0)
 
-media-clock recovery servo: `[31:16]` signed NCO trim (LSB ≈ 15.3 ppm; fill-level servo steers playback rate to the talker), `[15:0]` FIFO fill (pairs). Rail events count MEDIA_RESET
+`[31:16]` always 0: the playback has no servo of its own, and the media clock servo (`MCSRV_*`) sets its rate. `[15:0]` FIFO fill in pairs, since #1245 with those behind the clock crossing. A healthy feed of one pair per audio frame reads 15 to 17, around the target of 16. A stop of the audio clock can leave a higher fill, and so a longer delay, until the next new grandmaster (#1278). Rail events count in `I2SPB_STAT` only; they do not reach the stream's MEDIA_RESET counter
 
 ## 0x700  -  RX destination-MAC TCAM filter  (REQ-MAC-02)
 

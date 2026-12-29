@@ -31863,6 +31863,7 @@ if __name__ == "__main__":
     from test_declarations import test_declaration_contracts
     from model_id_ledger import test_model_id_follows_descriptor_bytes
     from test_input_loopback import test_input_loopback_contract
+    from test_whole_writes import test_tree_files_are_written_whole
     from test_clock_contract import (
         test_baremetal_clock_contract, test_builder_clock_source, test_extra_sweep_clocks,
         test_extra_sweep_invocation, test_sim_clock, test_tap_clock_docs,
@@ -32003,7 +32004,8 @@ if __name__ == "__main__":
                test_model_id_follows_descriptor_bytes,
                test_host_profile_feeds_the_generators,
                test_host_profile_refusals,
-               test_input_loopback_contract)):
+               test_input_loopback_contract,
+               test_tree_files_are_written_whole)):
         print(f"{fn.__name__}:")
         before = len(SKIPPED)
         fn()

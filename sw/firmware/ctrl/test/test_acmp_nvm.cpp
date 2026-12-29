@@ -13,7 +13,8 @@
 //       cannot read holding the writer, so a later bind is not saved and the
 //       old binding comes back (ctrl_nvm/README.md, "Boot" item 9); a record
 //       the core refuses; the roll-back; every other group forwarded; a D3
-//       roll-back, at the port and at a real boot, leaving the bindings applied.
+//       roll-back, at the port and at a real boot, leaving the bindings applied;
+//       a power cut at each millisecond after a bind's or unbind's response.
 //
 // The boot runs as a platform runs it (acmp_nvm.h): the core composed, the
 // store booted through acmp_nvm's port, then the core's inputs; the env's
@@ -21,8 +22,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "acmp.h"
 #include "acmp_fake.hpp"
@@ -278,6 +283,83 @@ TEST_F(AcmpStore, N7AD3RollBackKeepsTheBindings) {
     EXPECT_TRUE(nvm_store_status()->terminal == NVM_T_DEFAULTS && a.sinks[0].bound &&
                 a.sinks[0].binding.talker_entity_id == kTkB && a.sinks[0].state == ACMP_PRB_W_AVAIL)
         << "N7 and the saved binding still comes back: the fast connect stands";
+}
+
+// Milan v1.2 saves a binding before its response: 5.5.3.5.3 a new one, 5.5.3.5.6 one for another talker; 5.5.3.5.8
+// clears it before the unbind's. The store saves after the response (#1012), so a power cut in between brings the old
+// binding back. For a cut at any millisecond after the SUCCESS the sink comes back with the old binding or the new one,
+// whole, and with the new one from kBindGateMs on. The media changes only at an erase or a page program, so one boot
+// for each change is enough.
+TEST_F(AcmpStore, N8APowerCutAfterTheResponseKeepsAWholeBinding) {
+    constexpr unsigned kBindGateMs = 800;  // #1009: an idle store's binding is durable this long after its response
+    constexpr std::uint64_t kEraseUs = 120000u;  // the part's times, as the board measured them
+    constexpr std::uint64_t kPageUs = 500u;
+    struct Media {
+        std::uint64_t from_ms;  // the first whole millisecond after the SUCCESS at which a cut leaves these bytes
+        std::vector<std::uint8_t> bytes;
+    };
+    const auto restored = [this](std::uint64_t talker) {
+        const acmp_sink& s = a.sinks[0];
+        if (nvm_store_status()->terminal != NVM_T_COMPLETE || s.bound != (talker != 0u)) {
+            return false;
+        }
+        return !s.bound ? s.state == ACMP_UNBOUND
+                        : s.binding.talker_entity_id == talker && s.binding.talker_unique_id == 1u &&
+                              s.binding.controller_entity_id == kCtl1 && s.started && !s.binding.streaming_wait &&
+                              s.state == ACMP_PRB_W_AVAIL;
+    };
+    command(spec::MSG_BIND_RX_COMMAND, 0, kTkA);
+    serve();
+    std::uint8_t* const slots = nvm_fmodel_mem + NVM_SLOT_A;
+    const std::vector<std::uint8_t> bound_to_a(slots, slots + kJournal);
+    for (const std::string what : {"bind", "unbind"}) {
+        const bool unbind = what == "unbind";
+        std::copy(bound_to_a.begin(), bound_to_a.end(), slots);
+        boot(MILAN_NVM3_N_STREAM_IN);
+        nvm_fmodel_times(kEraseUs, kPageUs);  // after the boot, whose power cycle sets the model's own
+        const auto step = [] {
+            nvm_store_service();
+            nvm_fmodel_advance_us(kLoopUs);
+        };
+        command(unbind ? spec::MSG_UNBIND_RX_COMMAND : spec::MSG_BIND_RX_COMMAND, 0, unbind ? kTkA : kTkB);
+        for (unsigned held = 0; fk.sent.empty() && held < kBindGateMs; held++) {
+            step();
+            acmp_poll(&a);
+        }
+        ASSERT_FALSE(fk.sent.empty()) << "N8 no response: " << what;
+        const Pdu response = read(fk.sent.front().bytes.data());
+        ASSERT_TRUE(response.status == spec::STATUS_SUCCESS &&
+                    response.msg == (unbind ? spec::MSG_UNBIND_RX_RESPONSE : spec::MSG_BIND_RX_RESPONSE))
+            << "N8 the SUCCESS: " << what;
+        const std::uint64_t success_us = nvm_fmodel_now_us();
+        std::vector<Media> media = {{0u, {slots, slots + kJournal}}};
+        while (nvm_fmodel_now_us() < success_us + 2000u * kBindGateMs) {
+            const auto before = *nvm_fmodel_count();
+            nvm_store_service();
+            if (nvm_fmodel_count()->effects != before.effects) {
+                // a page holds its bytes once its program has ended
+                const std::uint64_t page = nvm_fmodel_count()->programs != before.programs ? kPageUs : 0u;
+                media.push_back({(nvm_fmodel_now_us() + page - success_us + 999u) / 1000u, {slots, slots + kJournal}});
+            }
+            nvm_fmodel_advance_us(kLoopUs);
+        }
+        std::uint64_t durable = 2u * kBindGateMs;  // from when on every cut boots the new state
+        for (auto m = media.rbegin(); m != media.rend(); ++m) {
+            std::copy(m->bytes.begin(), m->bytes.end(), slots);
+            boot(MILAN_NVM3_N_STREAM_IN);
+            if (restored(unbind ? 0u : kTkB)) {
+                EXPECT_EQ(durable, m == media.rbegin() ? 2u * kBindGateMs : (m - 1)->from_ms) << "N8 old after new";
+                durable = m->from_ms;
+            } else {
+                ASSERT_TRUE(restored(kTkA))
+                    << "N8 a cut " << m->from_ms << " ms after the response keeps neither: " << what;
+            }
+        }
+        std::printf("N8 %s: a cut less than %u ms after the response brings the old binding back\n", what.c_str(),
+                    static_cast<unsigned>(durable));
+        EXPECT_GT(durable, 0u) << "N8 saved before the response: #1012 is cured, require 0 here: " << what;
+        EXPECT_LE(durable, kBindGateMs) << "N8 the new state is durable in time: " << what;
+    }
 }
 
 }  // namespace
