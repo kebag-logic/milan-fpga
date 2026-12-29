@@ -13,10 +13,9 @@ proves one-hot over the contract's address map (``check_read_onehot``) and
 the cross-check finds in the tracked skeleton (``read_mux_findings``). The bound-talker registers
 are the exception: the skeleton decodes them and ``KL_mbx_rx`` holds them, in
 distributed RAM beside the compare that reads them. The publication block is
-decoded and held here, and each of its fields leaves on a ``pub_*_o`` port
-named in ``PUB_OUTPUTS``, for the datapath of the split placement. So is the face block
-(mailbox_face.py): the settings, their commit and the request and answer
-windows, each value on a port of its own beside its qualifier. The leaves it instantiates
+decoded and held here, and leaves as one ``mbx_pub_t`` per interface, for the
+datapath of the split placement. So is the face block (mailbox_face.py): the
+settings, their commit and the request and answer windows. The leaves it instantiates
 (``KL_mbx_ring``, ``KL_mbx_rx``, ``KL_mbx_tx``, ``KL_mbx_evt``) are written by
 hand against ``KL_mbx_pkg`` and are the same for every contract.
 
@@ -31,6 +30,7 @@ import re
 from dataclasses import dataclass
 
 import mailbox_face as face
+import mailbox_types
 from mailbox_emit import GENERATOR, SOURCE
 from mailbox_model import Contract, ContractError, Register
 
@@ -41,7 +41,7 @@ RO_SOURCES = {
              "EVT_WORDS_LOG2": "$clog2(MBX_EVT_WORDS_C)"},
     "IRQ_STATUS": {"RX": "rx_pending_w", "EVT": "evt_pending_w", "ERR": "err_r"},
     "NOW_MS": {"MS": "now_ms_r"},
-    "LINK": {"UP": "link_up_i"},
+    "LINK": {"UP": "link_up_w"},
     "EVT_HEAD": {"WORDS": "evt_head_w"},
     "BUS_ERR": {"COUNT": "bus_err_r"},
     "FILTER_MISMATCH": {"COUNT": "filter_mismatch_w"},
@@ -58,34 +58,12 @@ BOUND_BITS = {"BOUND_EID_HI": (63, 32), "BOUND_EID_LO": (31, 0), "BOUND_EN": (0,
 #: The code KL_mbx_rx's bnd_reg_i gives each bound-talker register.
 BOUND_CODE = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 
-#: The publication block's interface fields, each on a port of its own:
-#: (register, field) -> (port, the port's bits per interface).
-PUB_OUTPUTS = {
-    ("DA_GATE", "OPEN"): ("pub_da_gate_o", "MBX_N_PUB_SOURCES_C"),
-    ("LICENCE", "ACTIVE"): ("pub_licence_o", "MBX_N_PUB_SOURCES_C"),
-    ("IDLE_SLOPE", "BPS"): ("pub_idle_slope_bps_o", "MBX_IDLE_SLOPE_BPS_WIDTH_C"),
-    ("SR_DOMAIN", "VID"): ("pub_dom_vid_o", "MBX_SR_DOMAIN_VID_WIDTH_C"),
-    ("SR_DOMAIN", "PRIORITY"): ("pub_dom_prio_o", "MBX_SR_DOMAIN_PRIORITY_WIDTH_C"),
-    ("SR_DOMAIN", "ADOPTED"): ("pub_dom_adopted_o", "MBX_SR_DOMAIN_ADOPTED_WIDTH_C"),
-    ("TALKER_DECL", "DECLARED"): ("pub_talker_decl_o", "MBX_N_PUB_SOURCES_C"),
-}
-
 #: The interface fields that carry one bit per talker source.
 PUB_SOURCE_REGS = ("DA_GATE", "LICENCE", "TALKER_DECL")
 
-#: The publication block's source fields: SRC_SID_HI:SRC_SID_LO on pub_src_sid_o,
-#: 64 bits a source, as last written: the stream_id the talkers stamp.
-PUB_SOURCE_FIELDS = {"SRC_SID_LO": ("SID",), "SRC_SID_HI": ("SID",)}
-
-#: The publication block's sink fields: BINDING.BOUND on pub_bound_o,
-#: BINDING.SID_VALID on pub_sid_valid_o and BINDING.STARTED on pub_started_o,
-#: one bit a sink, and SID_HI:SID_LO on pub_sid_o, 64 bits a sink, as last
-#: written: the datapath takes the stream_id only while its SID_VALID is set.
-PUB_SINK_FIELDS = {"SID_LO": ("SID",), "SID_HI": ("SID",), "BINDING": ("BOUND", "SID_VALID", "STARTED")}
-
 #: Read-only interface fields; `{i}` is the interface index.
 IF_SOURCES = {
-    "GM_LO": {"ID": "gm_id_i[64*{i} +: 32]"},
+    "GM_LO": {"ID": "evt_i[{i}].gm_id[31:0]"},
     "GM_HI": {"ID": "gm_hi_snap_r[{i}]"},
     "DOMAIN": {"NUMBER": "domain_snap_r[{i}]"},
 }
@@ -187,10 +165,6 @@ def _ports() -> list[str]:
         "  output logic                         irq_o,          //! the interrupt: OR of IRQ_STATUS AND IRQ_ENABLE",
         "",
         "  input  wire                          ms_tick_p_i,    //! one-cycle pulse per millisecond (NOW_MS)",
-        "  input  wire  [MBX_N_IF_C-1:0]        link_up_i,      //! link level per interface",
-        "  input  wire  [MBX_N_IF_C-1:0]        gm_change_p_i,  //! one-cycle pulse per interface: grandmaster change",
-        "  input  wire  [MBX_N_IF_C*64-1:0]     gm_id_i,        //! gptp_grandmaster_id per interface",
-        "  input  wire  [MBX_N_IF_C*8-1:0]      gptp_domain_i,  //! gptp_domain_number per interface",
         "",
         "  input  wire                          rx_valid_i,     //! ingress: a frame byte is offered",
         "  output logic                         rx_ready_o,     //! ingress: the byte is taken this cycle",
@@ -209,21 +183,9 @@ def _ports() -> list[str]:
 
 
 def _pub_ports() -> list[str]:
-    """The publication block's outputs, which close the port list: interface i's
-    field takes bits [width*i +: width], source s of interface i is entry
-    N_PUB_SOURCES*i + s, and sink k of interface i is entry N_PUB_SINKS*i + k."""
-    out = ["  // the publication block, what the firmware owner publishes for the datapath"]
-    for (reg, fld), (port, width) in PUB_OUTPUTS.items():
-        out.append(f"  output logic [MBX_N_IF_C*{width}-1:0] {port},   //! {reg}.{fld} per interface")
-    out += ["  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*64-1:0] pub_src_sid_o,   "
-            "//! SRC_SID_HI:SRC_SID_LO per source",
-            "  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_bound_o,   //! BINDING.BOUND per sink",
-            "  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_sid_valid_o,   //! BINDING.SID_VALID per sink",
-            "  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_started_o,   //! BINDING.STARTED per sink",
-            "  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*64-1:0] pub_sid_o,   "
-            "//! SID_HI:SID_LO per sink, taken only while its SID_VALID is set",
-            ]
-    return out
+    """The publication block's output."""
+    return ["  // the publication block, what the firmware owner publishes for the datapath",
+            "  output mbx_pub_t [MBX_N_IF_C-1:0] pub_o,   //! the values last written, per interface"]
 
 
 def _core() -> list[str]:
@@ -422,23 +384,8 @@ def _pub_block(contract: Contract) -> list[str]:
     out += ["    end", "  end : pub_write", "",
             "  always_comb begin : pub_out",
             "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
-    for (reg, fld), (port, width) in PUB_OUTPUTS.items():
-        field = (f"mbx_field_f(32'(pub_{reg.lower()}_r[i]), MBX_{reg}_{fld}_LSB_C, MBX_{reg}_{fld}_WIDTH_C)")
-        out.append(f"      {port}[{width}*i +: {width}] = {width}'({field});")
-    valid = "mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C)"
-    bound = "mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C)"
-    started = "mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C)"
-    out += ["      for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin",
-            "        pub_src_sid_o[64*(MBX_N_PUB_SOURCES_C*i + s) +: 64] = {pub_src_sid_hi_r[i][s], "
-            "pub_src_sid_lo_r[i][s]};",
-            "      end",
-            "      for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin",
-            f"        pub_bound_o[MBX_N_PUB_SINKS_C*i + k] = {bound} != 0;",
-            f"        pub_sid_valid_o[MBX_N_PUB_SINKS_C*i + k] = {valid} != 0;",
-            f"        pub_started_o[MBX_N_PUB_SINKS_C*i + k] = {started} != 0;",
-            "        pub_sid_o[64*(MBX_N_PUB_SINKS_C*i + k) +: 64] = {pub_sid_hi_r[i][k], pub_sid_lo_r[i][k]};",
-            "      end", "    end", "  end : pub_out", ""]
-    return out
+    out += [f"      {line}" for line in mailbox_types.assignments(contract, "mbx_pub_t", "pub_o[i]")]
+    return out + ["    end", "  end : pub_out", ""]
 
 
 def _storage(contract: Contract) -> list[str]:
@@ -503,8 +450,8 @@ def _write_block(contract: Contract) -> list[str]:
             "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
             "        // taken the cycle the read multiplexer samples GM_LO, so the two halves are one identity",
             f"        if (rd_q_r && rd_off_w == {AW}'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin",
-            "          gm_hi_snap_r[i]  <= gm_id_i[64*i + 32 +: 32];",
-            "          domain_snap_r[i] <= gptp_domain_i[8*i +: 8];",
+            "          gm_hi_snap_r[i]  <= evt_i[i].gm_id[63:32];",
+            "          domain_snap_r[i] <= evt_i[i].gptp_domain;",
             "        end"]
     for r in iff_rw:
         at = f"MBX_IFF_BASE_C + i * MBX_IFF_STRIDE_C + MBX_IFF_REG_{r.name}_C"
@@ -774,26 +721,11 @@ def _check_wiring(contract: Contract) -> None:
     if any(r.access != "rw" for r in contract.pub_registers + contract.pub_source_registers
            + contract.pub_sink_registers):
         raise ContractError("the skeleton stores the publication block's registers, which are rw only")
-    if {r.name: tuple(f.name for f in r.fields) for r in contract.pub_source_registers} != PUB_SOURCE_FIELDS:
-        raise ContractError("the skeleton wires the sources' SRC_SID_LO and SRC_SID_HI onto pub_src_sid_o; the "
-                            "publication source registers changed")
     fields = {(r.name, f.name): f for r in contract.pub_registers for f in r.fields}
-    if set(fields) != set(PUB_OUTPUTS) or {r.name: tuple(f.name for f in r.fields)
-                                           for r in contract.pub_sink_registers} != PUB_SINK_FIELDS:
-        raise ContractError("the skeleton wires DA_GATE.OPEN, LICENCE.ACTIVE, IDLE_SLOPE.BPS, SR_DOMAIN's VID, "
-                            "PRIORITY and ADOPTED, TALKER_DECL.DECLARED, and the sinks' SID_LO, SID_HI and "
-                            "BINDING's BOUND, SID_VALID and STARTED onto the pub_*_o ports; the publication "
-                            "registers changed")
     for name in PUB_SOURCE_REGS:
         width = next(f for (reg, _), f in fields.items() if reg == name).width
         if width != contract.pub_sources:
             raise ContractError(f"{name} carries {width} sources, the contract publishes {contract.pub_sources}")
-    sid = [f for r in contract.pub_sink_registers if r.name in ("SID_LO", "SID_HI") for f in r.fields]
-    if any(f.lsb != 0 or f.width != 32 for f in sid):
-        raise ContractError("the skeleton joins SID_HI and SID_LO, each a whole word, into the 64-bit stream_id")
-    if any(f.lsb != 0 or f.width != 32 for r in contract.pub_source_registers for f in r.fields):
-        raise ContractError("the skeleton joins SRC_SID_HI and SRC_SID_LO, each a whole word, into the 64-bit "
-                            "stream_id")
     face.check(contract)
     bound = {t.offset for ch in contract.channels for t in ch.terms if t.test == "eq_bound"}
     if len(bound) > 1:
@@ -875,9 +807,7 @@ def _leaves(contract: Contract) -> list[str]:
         "    .tmr_op_i          (2'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),",
         "    .tmr_deadline_ms_i (tmr_deadline_r),",
         "    .tmr_bad_p_o       (tmr_bad_p_w),",
-        "    .link_up_i         (link_up_i),", "    .gm_change_p_i     (gm_change_p_i),",
-        "    .gm_id_i           (gm_id_i),", "    .gptp_domain_i     (gptp_domain_i),",
-        *(f"    .{port:<17} ({src})," for port, src in face.EVT_CONNECTIONS),
+        *face.event_connections(contract),
         "    .evt_tail_words_i  (evt_tail_r[15:0]),", "    .evt_head_words_o  (evt_head_w),",
         "    .wr_en_o           (evw_en_w),", "    .wr_addr_o         (evw_addr_w),",
         "    .wr_data_o         (evw_data_w)",
@@ -903,9 +833,11 @@ def _leaves(contract: Contract) -> list[str]:
 def emit_sv_top(contract: Contract) -> str:
     """KL_mbx.sv, the generated fabric skeleton."""
     _check_wiring(contract)
+    mailbox_types.check(contract)   # the ports and the assignments below are its types
     lines = (_banner() + _ports() + _pub_ports() + face.ports(contract) + _core() + _bound_decode(contract)
              + _pub_decode(contract) + face.decode(contract) + _bound_decode(contract, *READ)
-             + _pub_decode(contract, *READ) + face.decode(contract, *READ) + face.block(contract) + _storage(contract)
+             + _pub_decode(contract, *READ) + face.decode(contract, *READ) + face.events(contract)
+             + face.block(contract) + _storage(contract)
              + _write_block(contract) + _pub_block(contract) + _read_block(contract) + _ring_block(contract)
              + _mux_block(contract) + _leaves(contract))
     return "\n".join(lines)

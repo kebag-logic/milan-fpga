@@ -24,7 +24,7 @@ class of the wrapper ports it stands in for:
   F  a face setting or status (contract 2.3)
   R  a window's request or answer (contract 2.3)
   E  a face event (contract 2.3's event types)
-  M  a frame or event path: its carrier a port of KL_mbx
+  M  a frame or event path: its carrier a port of KL_mbx, or a field of one
 
 Each row names what it stands for: wrapper ports of census_ports.PORTS in
 its class, or a port of the frame block KL_ctrl_split.
@@ -204,10 +204,10 @@ SPLIT_PORTS: dict[str, dict[str, Face]] = {
         "i_ctl_tx_data": Face(("tx_data_o",), "", (_cs("tx_data_i"),)),
         "i_ctl_tx_last": Face(("tx_last_o",), "", (_cs("tx_last_i"),)),
         "o_ctl_tx_ready": Face(("tx_ready_i",), "", (_cs("tx_ready_o"),)),
-        "o_ctl_link_up": Face(("link_up_i",), "", ("link_up_i",)),
-        "o_ctl_gm_change_p": Face(("gm_change_p_i",), "", ("gm_change_i",)),
-        "o_ctl_gm_id": Face(("gm_id_i",), "", ("gm_id_i",)),
-        "o_ctl_gptp_domain": Face(("gptp_domain_i",), "", ("gptp_domain_i",)),
+        "o_ctl_link_up": Face(("evt_i.link_up",), "", ("link_up_i",)),
+        "o_ctl_gm_change_p": Face(("evt_i.gm_change_p",), "", ("gm_change_i",)),
+        "o_ctl_gm_id": Face(("evt_i.gm_id",), "", ("gm_id_i",)),
+        "o_ctl_gptp_domain": Face(("evt_i.gptp_domain",), "", ("gptp_domain_i",)),
     },
 }
 
@@ -224,8 +224,8 @@ NOT_PORTS = {
 #: The face events no datapath port carries: the mailbox makes them, or a datapath M row feeds them.
 NOT_PORT_EVENTS = {
     "TIMER": "KL_mbx's own timers", "TICK": "KL_mbx's own tick",
-    "LINK": "made by KL_mbx from its link_up_i (the M row o_ctl_link_up)",
-    "GM": "made by KL_mbx from its gm_* inputs (the M rows o_ctl_gm_*)",
+    "LINK": "made by KL_mbx from evt_i.link_up (the M row o_ctl_link_up)",
+    "GM": "made by KL_mbx from evt_i.gm_* (the M rows o_ctl_gm_*)",
 }
 
 #: The wrapper ports of a carried class that no split port stands for, each ruled.
@@ -251,9 +251,9 @@ G_CARRIED = {
                                      "platform reset port"),
 }
 #: The wrapper ports KL_ctrl_split takes over, by its port of the same name.
-FRAME_PORTS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "rx_tuser_i",
-               "m_axis_tx_tdata", "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready",
-               "rx_frames_o", "rx_drops_o", "tx_frames_o")
+FRAME_PORTS = (*census_ports.FRAME_ROWS, "rx_frames_o", "rx_drops_o", "tx_frames_o")
+#: The split's own ports of the frame path.
+FRAME_ROW = re.compile(r"[io]_ctl_[rt]x_(valid|ready|data|last)")
 
 
 #: The split ports no datapath block reads, in either placement: each stands for a wrapper output whose net
@@ -398,14 +398,15 @@ def _table_findings(table: dict[str, dict[str, Face]], ports: dict, contract: An
     pub = contract.pub
     for cls in CLASSES:
         for port, row in sorted(table.get(cls, {}).items()):
-            pool = mbx if cls == "M" else events if cls == "E" else pub if cls == "C" else fields
+            pool, what = (census_ports.mbx_pool(mbx, bool(FRAME_ROW.fullmatch(port))) if cls == "M" else
+                          (events, "an event of contract 2.3") if cls == "E" else
+                          (pub, "a field of the publication block") if cls == "C" else
+                          (fields, "a field of contract 2.3's face block"))
             bad = [c for c in row.carrier if c not in pool]
             if (bad or not row.carrier) and live("split-contract"):
-                what = {"M": "a port of KL_mbx", "E": "an event of contract 2.3", "C": "a field of the "
-                        "publication block"}.get(cls, "a field of contract 2.3's face block")
                 out.append(f"split {cls} port {port}: its carrier {', '.join(bad) or '(none)'} is not {what}")
                 continue
-            if cls == "M" or port not in ports:
+            if port not in ports or any(pool.get(c) is None for c in row.carrier):
                 continue
             per_entry = any(c in contract.per_entry for c in row.carrier)
             want = sum(pool[c] for c in row.carrier) * (contract.entries if per_entry else 1)
@@ -426,10 +427,10 @@ def _table_findings(table: dict[str, dict[str, Face]], ports: dict, contract: An
     return out
 
 
-def _face_findings(table: dict[str, dict[str, Face]]) -> list[str]:
-    """Each row's stands against census_ports.PORTS, and each wrapper port stood for or ruled."""
+def _face_findings(table: dict[str, dict[str, Face]], ports: dict[str, dict[str, census_ports.Port]]) -> list[str]:
+    """Each row's stands against the wrapper's table ports, and each wrapper port stood for or ruled."""
     out: list[str] = []
-    wrapper = {p: (cls, row) for cls, rows in census_ports.PORTS.items() for p, row in rows.items()}
+    wrapper = {p: (cls, row) for cls, rows in ports.items() for p, row in rows.items()}
     stood: set[str] = set()
     for cls in CLASSES:
         for port, row in sorted(table.get(cls, {}).items()):
@@ -516,8 +517,10 @@ class _Ctx:
 
 
 def survey_split(fl: Any, pc: ModuleType, face: AfFace | None, shape: str,
-                 table: dict[str, dict[str, Face]] | None = None) -> SplitSurvey:
-    """The split census of one shape: fl is the split netlist's flow, face the all-fabric face of the shape."""
+                 table: dict[str, dict[str, Face]] | None = None,
+                 wrapper: dict[str, dict[str, census_ports.Port]] | None = None) -> SplitSurvey:
+    """The split census of one shape: fl is the split netlist's flow, face the all-fabric face of the shape, table
+    and wrapper the split's rows and the wrapper's (the tracked ones when None)."""
     table = SPLIT_PORTS if table is None else table
     net = fl.net
     contract = _contract()
@@ -534,7 +537,7 @@ def survey_split(fl: Any, pc: ModuleType, face: AfFace | None, shape: str,
         out.append(f"the all-fabric netlist of the shape {shape} holds no pp_shadow cell to read the faces from")
         return SplitSurvey({}, out, net.held)
     out += _table_findings(table, net.ports, contract)
-    out += _face_findings(table)
+    out += _face_findings(table, census_ports.PORTS if wrapper is None else wrapper)
     rows = {port: (cls, row) for cls in CLASSES for port, row in table.get(cls, {}).items() if port in net.ports}
     ctx = _Ctx(fl, pc, Back(fl, pc), face, rows, contract, frames)
     if live("split-placement"):
@@ -756,7 +759,7 @@ class Contract:
     pub: dict[str, int]
     events: dict[str, int]
     event_types: frozenset[str]
-    mbx_ports: frozenset[str]
+    mbx_ports: dict[str, int | None]
     per_entry: frozenset[str]
     entries: int
 

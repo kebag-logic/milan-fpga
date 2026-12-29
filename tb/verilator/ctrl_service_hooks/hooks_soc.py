@@ -24,7 +24,7 @@ the CPU budget harness does: its window answers and events held idle as
 milan_soc.CtrlMailbox holds them. `answering` is a labelled test arm, a
 datapath that answers the CTR and GSI windows at the slowest the contract
 allows, wait_cycles - 1 cycles after the request opens, the last cycle
-KL_mbx's window accepts, and whose counter-change event (ctr_chg_p_i) the
+KL_mbx's window accepts, and whose counter-change event (ctr_chg_p) the
 testbench drives (the `hook` pads): the H-COUNTERS push reads the CTR
 window, so without an answer it is never sent. The AMAP and EDIT windows,
 AVB_INFO, AS_PATH and live-map events stay idle in both arms.
@@ -38,6 +38,7 @@ both. The bus stays at the shape's system clock.
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import sys
@@ -112,33 +113,33 @@ def hook_pads(n_if: int) -> list:
              Subsignal('ctr_index', Pins(16 * n_if)))]
 
 
-def window_answer(module: LiteXModule, face: dict, window: object, n_if: int) -> dict:
+def window_answer(module: LiteXModule, face: dict, contract: object, window: object, n_if: int) -> dict:
     """One window's answers at its bound: each interface's open request answered by a one-cycle pulse with its
     tag, wait_cycles - 1 cycles after it opened (KL_mbx accepts an answer up to that cycle). CTR answers word w
     of a change's descriptor with (changes on that interface << 8) | w, and counters_valid (word 32) with every
     bit; GSI answers 3 to the format verdict (selector 15) and 0 to every other word."""
     lw = window.name.lower()
-    req = face[f'o_{lw}_req_o']
-    tag = face[f'o_{lw}_tag_o']
-    tag_w = len(tag) // n_if
+    request = split_soc.struct_out(contract, f'mbx_{lw}_sys_req_t', face[f'o_{lw}_req_o'], n_if)
+    queries = [split_soc.struct_out(contract, f'mbx_{lw}_q_t', query, 1) for query in request['q']]
+    req = request['req']
     data_w = 32 if window.name == 'CTR' else 64
     pulse = Signal(n_if)
-    tags = Signal(n_if * tag_w)
     data = Signal(n_if * data_w)
     last = window.wait_cycles - 1
     for i in range(n_if):
         waited = Signal(max=window.wait_cycles)
         module.sync += If(~req[i], waited.eq(0)).Elif(waited != last, waited.eq(waited + 1))
-        module.comb += [pulse[i].eq(req[i] & (waited == last)),
-                        tags[i * tag_w:(i + 1) * tag_w].eq(tag[i * tag_w:(i + 1) * tag_w])]
+        module.comb += pulse[i].eq(req[i] & (waited == last))
         if window.name == 'CTR':
-            word = face['o_ctr_word_o'][6 * i:6 * (i + 1)]
+            word = queries[i]['word'][0]
             module.comb += If(word == 32, data[32 * i:32 * (i + 1)].eq(0xFFFFFFFF)).Else(
                 data[32 * i:32 * (i + 1)].eq((module.changes[16 * i:16 * (i + 1)] << 8) | word))
         else:
-            sel = face['o_gsi_sel_o'][4 * i:4 * (i + 1)]
+            sel = queries[i]['sel'][0]
             module.comb += If(sel == 15, data[64 * i:64 * (i + 1)].eq(3)).Else(data[64 * i:64 * (i + 1)].eq(0))
-    return {f'i_{lw}_ans_p_i': pulse, f'i_{lw}_ans_tag_i': tags, f'i_{lw}_ans_data_i': data}
+    answer = {'ans_p': split_soc.per_interface(pulse, n_if), 'tag': request['tag'],
+              'data': split_soc.per_interface(data, n_if)}
+    return {f'i_{lw}_ans_i': split_soc.struct_in(contract, f'mbx_{lw}_sys_ans_t', answer, n_if)}
 
 
 class FaceDrive(LiteXModule):
@@ -153,27 +154,36 @@ class FaceDrive(LiteXModule):
             self.sync += If(pads.ctr_chg[i], self.changes[16 * i:16 * (i + 1)].eq(
                 self.changes[16 * i:16 * (i + 1)] + 1))
 
-    def inputs(self, face: dict, contract: object) -> dict:
-        """The face inputs this arm drives instead of holding them idle."""
-        driven = dict(i_ctr_chg_p_i=self.pads.ctr_chg, i_ctr_chg_type_i=self.pads.ctr_type,
-                      i_ctr_chg_index_i=self.pads.ctr_index)
+    def events(self) -> dict:
+        """The counter-change event's fields, from the testbench's pads."""
+        driven = dict(ctr_chg_p=self.pads.ctr_chg, ctr_chg_type=self.pads.ctr_type, ctr_chg_index=self.pads.ctr_index)
+        return {field: split_soc.per_interface(pad, self.n_if) for field, pad in driven.items()}
+
+    def answers(self, face: dict, contract: object) -> dict:
+        """The window answers this arm drives instead of holding them idle."""
+        driven = {}
         for window in contract.face_windows:
             if window.name in ANSWERED:
-                driven.update(window_answer(self, face, window, self.n_if))
+                driven.update(window_answer(self, face, contract, window, self.n_if))
         return driven
 
 
 def face_patch(arm: str, drive: FaceDrive, contract: object) -> object:
-    """split_soc.face_ports, which StimulusMailbox connects, with the arm's inputs: unchanged for `idle`."""
-    original = split_soc.face_ports
+    """What StimulusMailbox connects (split_soc.face_ports and pad_events), with the arm's inputs: unchanged for
+    `idle`."""
+    original, pad_events = split_soc.face_ports, split_soc.pad_events
     if arm == 'idle':
-        return patch.object(split_soc, 'face_ports', original)
+        return contextlib.nullcontext()
 
     def ports(c: object, n_if: int) -> dict:
-        """The CPU budget harness's face ports, with the arm's inputs in place of the idle ones."""
+        """The CPU budget harness's face ports, with the arm's answers in place of the idle ones."""
         face = original(c, n_if)
-        return {**face, **drive.inputs(face, contract)}
-    return patch.object(split_soc, 'face_ports', ports)
+        return {**face, **drive.answers(face, contract)}
+
+    def events(pads: object, n_if: int) -> dict:
+        """The CPU budget harness's events, with the counter change of this arm's pads."""
+        return {**pad_events(pads, n_if), **drive.events()}
+    return patch.multiple(split_soc, face_ports=ports, pad_events=events)
 
 
 @dataclasses.dataclass(frozen=True)

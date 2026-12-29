@@ -337,7 +337,7 @@ interface_bound_registers:
 # the response that promises it is committed (docs/ARCHITECTURE_HW_SW_SPLIT.md,
 # section 1: state-apply acknowledgements precede responses promising that
 # state). Every register resets to 0; the fabric reads interface i's block
-# only, through KL_mbx's pub_*_o ports. Source s and sink k are the entity's
+# only, from entry i of KL_mbx's pub_o. Source s and sink k are the entity's
 # STREAM_OUTPUT s and STREAM_INPUT k. A hole in the block, a sink past `sinks`
 # and an interface the build does not have read 0 and take no write.
 interface_publication_registers:
@@ -470,8 +470,8 @@ interface_publication_registers:
 # write. Every register resets to 0.
 #
 # THE SETTINGS (class F). The firmware writes the F_* registers, then F_COMMIT.
-# A commit raises KL_mbx's fw_send_o and holds every F_* value on its fw_*_o
-# port, stable, until the datapath's acknowledgement (fw_ack_p_i) returns; then
+# A commit raises KL_mbx's fw_send_o and holds every F_* value in its field of
+# face_o, stable, until the datapath's acknowledgement (fw_ack_p_i) returns; then
 # F_STATUS.BUSY falls. A write to an F_* register or F_COMMIT while BUSY is set
 # is refused and counted in BUS_ERR, so a value is never sampled without its
 # qualifier (cdc_handshake's src_send and src_rcv). The firmware writes each

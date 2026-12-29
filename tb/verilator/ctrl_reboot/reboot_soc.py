@@ -61,10 +61,12 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path) ->
         def answered(contract_: object, interfaces_: int) -> dict:
             """split_soc's face ports, the GSI window's request out and its answer in."""
             ports = face_ports(contract_, interfaces_)
-            soc.comb += [pads.req.eq(ports['o_gsi_req_o']), pads.tag.eq(ports['o_gsi_tag_o']),
-                         pads.kind.eq(ports['o_gsi_kind_o']), pads.sel.eq(ports['o_gsi_sel_o'])]
-            return {**ports, 'i_gsi_ans_p_i': pads.ans_p, 'i_gsi_ans_tag_i': pads.ans_tag,
-                    'i_gsi_ans_data_i': pads.ans_data}
+            request = split_soc.struct_out(contract_, 'mbx_gsi_sys_req_t', ports['o_gsi_req_o'], interfaces_)
+            query = split_soc.struct_out(contract_, 'mbx_gsi_q_t', request['q'][0], interfaces_)
+            soc.comb += [pads.req.eq(request['req'][0]), pads.tag.eq(request['tag'][0]),
+                         pads.kind.eq(query['kind'][0]), pads.sel.eq(query['sel'][0])]
+            answer = {'ans_p': [pads.ans_p], 'tag': [pads.ans_tag], 'data': [pads.ans_data]}
+            return {**ports, 'i_gsi_ans_i': split_soc.struct_in(contract_, 'mbx_gsi_sys_ans_t', answer, interfaces_)}
 
         with patch.object(split_soc, 'face_ports', answered):
             add_devices(soc, platform, addresses, contract, interfaces, glue=glue)

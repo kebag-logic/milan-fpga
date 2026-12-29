@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The datapath's change events in the CPU budget harness (#894): the three coalesced events of mailbox.yaml's event
 types 6 to 8, AVB_INFO_CHANGED and AS_PATH_CHANGED an interface each and AMAP_LIVE_WRITE the live map, posted through
-the testbench's datapath change pads (split_soc.DATAPATH_PADS, sim_main.cpp's `datapath <avb|asp|amap> <if>` step).
+the testbench's datapath change pads (split_soc.EVENT_PADS, sim_main.cpp's `datapath <avb|asp|amap> <if>` step).
 Their sinks' cost is what the rows by every source charge each source an ordinary pass (rows_tiers.DATAPATH_US)."""
 from __future__ import annotations
 

@@ -28,10 +28,10 @@ the flash window, elsewhere than the split SoC's (map_deviations). The
 mailbox is this harness's own instance of KL_mbx behind KL_mbx_wb, the
 CtrlMailbox hookup with the receive and transmit streams, the link levels
 and the grandmaster on pads the testbench drives. Every other KL_mbx port is
-connected as CtrlMailbox connects it: the publication block's outputs (contract
-2.2, and 2.4's source entries) named and unread, and the face block's (contract 2.3) by
-milan_soc.ctrl_mailbox_face_ports, at the build's interface count, its outputs
-named and unread and its inputs held idle by name, with one difference: the
+connected as CtrlMailbox connects it: the publication and the face block
+(contract 2.2 to 2.4), one struct an interface on each port, by
+milan_soc.ctrl_mailbox_face_ports, at the build's interface count, the outputs
+connected and unread and the inputs held idle by name, with one difference: the
 commit acknowledgement (fw_ack_p_i) pulses at the contract's bound,
 FACE_ACK_CYCLES bus cycles after fw_send_o rises, the slowest datapath the
 contract allows, so the measured CPU budget includes the longest commit wait.
@@ -69,7 +69,7 @@ CSR_BANK_BYTES = 0x800
 FLASH_MAP = Path('split-soc/flash-map')
 sys.path.insert(0, str(CAPTURE))
 import soc as capture_soc  # noqa: E402  the capture harness's simulation, read only
-from migen import ClockSignal, Constant, If, Instance, Replicate, ResetSignal, Signal  # noqa: E402
+from migen import Cat, ClockSignal, Constant, If, Instance, ResetSignal, Signal  # noqa: E402
 from litex.soc.interconnect.csr import CSRStorage  # noqa: E402
 from litex.build.generic_platform import Pins, Subsignal  # noqa: E402
 from litex.build.sim.config import SimConfig  # noqa: E402
@@ -220,28 +220,24 @@ class StimulusMailbox(LiteXModule):
         face = face_ports(contract, n_if)
         face['i_fw_ack_p_i'] = self.slowest_ack(face['o_fw_send_o'], n_if, contract)
         face.update(self.slowest_edit(face, n_if, contract))
-        # The datapath's three coalesced change events (mailbox.yaml event types 6 to 8) on the testbench's pads, so a
-        # group can post them and their sinks' cost be measured (#894); idle unless a script pulses one (DATAPATH_PADS)
-        face.update({name: getattr(pads, pad) for name, pad in DATAPATH_PADS.items()})
+        face['i_evt_i'] = struct_in(contract, 'mbx_evt_sys_t', pad_events(pads, n_if), n_if)
         self.specials += Instance('KL_mbx',
             i_clk_i=ClockSignal('sys'), i_rst_n=~ResetSignal('sys'),
             i_host_req_i=h['req'], i_host_we_i=h['we'], i_host_addr_i=h['addr'], i_host_wdata_i=h['wdata'],
             i_host_be_i=h['be'], o_host_ack_o=h['ack'], o_host_rdata_o=h['rdata'], o_irq_o=Signal(),
             i_ms_tick_p_i=ms_tick,
-            i_link_up_i=pads.link_up, i_gm_change_p_i=pads.gm_change, i_gm_id_i=pads.gm_id,
-            i_gptp_domain_i=pads.domain,
             i_rx_valid_i=pads.rx_valid, o_rx_ready_o=pads.rx_ready, i_rx_data_i=pads.rx_data,
             i_rx_last_i=pads.rx_last, i_rx_if_i=pads.rx_if,
             o_tx_valid_o=pads.tx_valid, i_tx_ready_i=pads.tx_ready, o_tx_data_o=pads.tx_data,
             o_tx_last_o=pads.tx_last, o_tx_if_o=pads.tx_if, o_tx_ch_o=pads.tx_ch,
-            **unread_publication(contract, n_if), **face)
+            **face)
 
     def slowest_ack(self, send: Signal, n_if: int, contract: object) -> Signal:
         """The slowest datapath contract 2.3 allows: each interface's commit acknowledged by a
         one-cycle fw_ack_p_i pulse face_ack_cycles(contract) bus cycles after its fw_send_o
         rises (#665). The harness measures a CPU budget, so each commit waits as long as the
-        contract lets it. This, the EDIT window's answers (slowest_edit) and the datapath change pads (DATAPATH_PADS),
-        idle unless a script pulses one, are the face inputs not held idle as CtrlMailbox holds them."""
+        contract lets it. This, the EDIT window's answers (slowest_edit) and the events on the pads (EVENT_PADS) are the
+        face inputs not held idle as CtrlMailbox holds them."""
         bound = face_ack_cycles(contract)
         ack = Signal(n_if)
         for i in range(n_if):
@@ -257,57 +253,75 @@ class StimulusMailbox(LiteXModule):
         edit to the datapath's map store through it (aecp_face.c), so each edit's record is measured with the longest
         wait the contract allows for each of its beats. CTR, AMAP and GSI stay idle."""
         window = next(w for w in contract.face_windows if w.name == 'EDIT')
-        req, tag = face['o_edit_req_o'], face['o_edit_tag_o']
+        request = struct_out(contract, 'mbx_edit_sys_req_t', face['o_edit_req_o'], n_if)
+        req = request['req']
         pulse = Signal(n_if)
         last = window.wait_cycles - 1
         for i in range(n_if):
             waited = Signal(max=window.wait_cycles)
             self.sync += If(~req[i], waited.eq(0)).Elif(waited != last, waited.eq(waited + 1))
             self.comb += pulse[i].eq(req[i] & (waited == last))
-        # The verdicts are a constant on the port: a slice per interface assigned in comb is a block of constants alone,
-        # which no event runs in the simulation, so at two interfaces its register kept its initial 0 and every beat
-        # read refused (#923).
-        return {'i_edit_ans_p_i': pulse, 'i_edit_ans_tag_i': tag, 'i_edit_ans_data_i': Replicate(Constant(1, 64), n_if)}
+        answer = {'ans_p': per_interface(pulse, n_if), 'tag': request['tag'], 'data': [Constant(1, 64)] * n_if}
+        return {'i_edit_ans_i': struct_in(contract, 'mbx_edit_sys_ans_t', answer, n_if)}
 
 
-def unread_publication(contract: object, n_if: int) -> dict[str, object]:
-    """The publication block's outputs (contract 2.2, and from 2.4 each source's stream_id, #799),
-    named and left unread as CtrlMailbox leaves them."""
-    pub_w = {(r.name, f.name): f.width for r in contract.pub_registers for f in r.fields}
-    return dict(o_pub_da_gate_o=Signal(n_if * contract.pub_sources),
-                o_pub_licence_o=Signal(n_if * contract.pub_sources),
-                o_pub_idle_slope_bps_o=Signal(n_if * pub_w[('IDLE_SLOPE', 'BPS')]),
-                o_pub_dom_vid_o=Signal(n_if * pub_w[('SR_DOMAIN', 'VID')]),
-                o_pub_dom_prio_o=Signal(n_if * pub_w[('SR_DOMAIN', 'PRIORITY')]),
-                o_pub_dom_adopted_o=Signal(n_if * pub_w[('SR_DOMAIN', 'ADOPTED')]),
-                o_pub_talker_decl_o=Signal(n_if * contract.pub_sources),
-                o_pub_src_sid_o=Signal(n_if * contract.pub_sources * 64),
-                o_pub_bound_o=Signal(n_if * contract.pub_sinks),
-                o_pub_sid_valid_o=Signal(n_if * contract.pub_sinks),
-                o_pub_started_o=Signal(n_if * contract.pub_sinks),
-                o_pub_sid_o=Signal(n_if * contract.pub_sinks * 64))
+def struct_out(contract: object, kind: str, port: Signal, n_if: int) -> dict[str, list]:
+    """A KL_mbx output of struct type `kind`, cut by the generator's own layout: each field's bits, one entry an
+    interface (interface 0 in the port's low bits, a struct's first field in its high ones)."""
+    import mailbox_types
+    fields = mailbox_types.widths(contract)[kind]
+    size = sum(bits for _, bits in fields)
+    if len(port) != n_if * size:
+        raise RuntimeError(f'{kind}: a port of {len(port)} bits for {n_if} interface(s) of {size}')
+    cut, top = {}, size
+    for name, bits in fields:
+        top -= bits
+        cut[name] = [port[i * size + top:i * size + top + bits] for i in range(n_if)]
+    return cut
 
 
-#: The face block's datapath change inputs the testbench drives (sim_main.cpp, `datapath`), each a pad of the mbx
-#: resource: GET_AVB_INFO's and AS_PATH's change an interface, and the live map's write (mailbox.yaml event types 6 to
-#: 8). CtrlMailbox holds them idle; the harness pulses them only where a group asks (#894: their sinks' cost).
-DATAPATH_PADS = {'i_avb_chg_p_i': 'avb_chg', 'i_asp_chg_p_i': 'asp_chg', 'i_amap_wr_p_i': 'amap_wr'}
+def per_interface(vector: Signal, n_if: int) -> list:
+    """`vector` cut into one value an interface, interface 0 in its low bits."""
+    bits = len(vector) // n_if
+    return [vector[i * bits:(i + 1) * bits] for i in range(n_if)]
 
-#: The face block's inputs (contract 2.3), each held idle by name as CtrlMailbox holds it: the
-#: datapath's commit acknowledgement, the four windows' answers and the face events. The
-#: StimulusMailbox then drives the acknowledgement and the EDIT window's answers (StimulusMailbox.slowest_ack,
-#: slowest_edit).
-FACE_IDLE_INPUTS = dict(
-    i_fw_ack_p_i=0,
-    i_ctr_ans_p_i=0, i_ctr_ans_tag_i=0, i_ctr_ans_data_i=0,
-    i_amap_ans_p_i=0, i_amap_ans_tag_i=0, i_amap_ans_data_i=0,
-    i_edit_ans_p_i=0, i_edit_ans_tag_i=0, i_edit_ans_data_i=0,
-    i_gsi_ans_p_i=0, i_gsi_ans_tag_i=0, i_gsi_ans_data_i=0,
-    i_ctr_chg_p_i=0, i_ctr_chg_type_i=0, i_ctr_chg_index_i=0, i_avb_chg_p_i=0, i_asp_chg_p_i=0, i_amap_wr_p_i=0)
+
+def struct_in(contract: object, kind: str, values: dict[str, list], n_if: int) -> Cat:
+    """The value of a KL_mbx input of struct type `kind`: `values` gives a field one value an interface, and a field
+    it does not name is held 0. It is one expression on the port, so a constant field is no block of its own: a block
+    of constants alone runs on no event in the simulation (#923)."""
+    import mailbox_types
+    fields = mailbox_types.widths(contract)[kind]
+    if unknown := set(values) - {name for name, _ in fields}:
+        raise RuntimeError(f'{kind} has no field {sorted(unknown)}')
+    for name, bits in fields:
+        if name in values and [len(value) for value in values[name]] != [bits] * n_if:
+            raise RuntimeError(f'{kind}.{name}: {[len(value) for value in values[name]]} bits for {n_if} '
+                               f'interface(s) of {bits}')
+    return Cat(*(values[name][i] if name in values else Constant(0, bits)
+                 for i in range(n_if) for name, bits in reversed(fields)))
+
+
+#: The events the testbench drives, each field of mbx_evt_sys_t from a pad of the mbx resource: the link level and the
+#: grandmaster, and the datapath's three coalesced changes (sim_main.cpp, `datapath`; mailbox.yaml event types 6 to 8:
+#: GET_AVB_INFO's and AS_PATH's change an interface, and the live map's write). CtrlMailbox without a datapath holds
+#: them idle; the harness pulses a change only where a group asks (#894: their sinks' cost).
+EVENT_PADS = {'link_up': 'link_up', 'gm_change_p': 'gm_change', 'gm_id': 'gm_id', 'gptp_domain': 'domain',
+              'avb_chg_p': 'avb_chg', 'asp_chg_p': 'asp_chg', 'amap_wr_p': 'amap_wr'}
+
+#: KL_mbx's inputs from the datapath (contract 2.3), each held idle by name as CtrlMailbox holds it: the commit
+#: acknowledgement, the four windows' answers and the events. The StimulusMailbox then drives the acknowledgement,
+#: the EDIT window's answers and the events of EVENT_PADS (StimulusMailbox.slowest_ack, slowest_edit).
+FACE_IDLE_INPUTS = dict(i_fw_ack_p_i=0, i_ctr_ans_i=0, i_amap_ans_i=0, i_edit_ans_i=0, i_gsi_ans_i=0, i_evt_i=0)
+
+
+def pad_events(pads: object, n_if: int) -> dict[str, list]:
+    """The fields of the event port the testbench's pads drive (EVENT_PADS)."""
+    return {field: per_interface(getattr(pads, pad), n_if) for field, pad in EVENT_PADS.items()}
 
 
 def face_ports(contract: object, n_if: int) -> dict[str, object]:
-    """The face block's ports (contract 2.3) as CtrlMailbox connects them, at n_if interfaces:
+    """KL_mbx's ports toward the datapath (contract 2.2 to 2.4) as CtrlMailbox connects them, at n_if interfaces:
     every output a named Signal of its generated width, left unread (ctrl_mailbox_face_ports),
     and every input held idle by name, refused unless exactly the inputs CtrlMailbox holds idle."""
     from mailbox_model import with_interfaces
