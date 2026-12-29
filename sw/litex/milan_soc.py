@@ -95,6 +95,7 @@ from typing import Any, NamedTuple
 # record-set constants come from the SAME derivation the record-space gate and
 # the firmware host test use, so the three cannot read the overlay apart.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import ctrl_crossing
 from nvm_shape import binding_base, firmware_constants, layout_version
 from nvm_klj3 import split_constants
 from nvm_contract import Donor as NvmDonor, Shape as NvmShape
@@ -1490,7 +1491,8 @@ def add_milan_datapath(host: Module, platform: object,
         # the split's ctl ports, named Signals the mailbox's crossing binds
         # (CtrlMailbox); none exists in an all-fabric build
         host.ctl = ctrl_split_signals()
-        ports.update({f"{'o' if out else 'i'}_{name}": host.ctl[name] for name, _kind, out in CTRL_SPLIT_PORTS})
+        ports.update({f"{'o' if port.out else 'i'}_{name}": host.ctl[name]
+                      for name, port in ctrl_crossing.split_ports(CTRL_HDL).items()})
         # the firmware's AECP REBOOT request, already in `milan_cd`: the reset
         # port's CSR crossed by add_ctrl_reboot's MultiReg (#871)
         host.reboot_req = Signal(name="ctrl_reboot_req_dp")
@@ -3209,37 +3211,8 @@ _CTRL_CHI_CPU = {"vexiiriscv": "VEXIIRISCV"}
 # export is unchanged.
 _CTRL_SPLIT_DATAPATH_SOURCES = ["hdl/milan/KL_ctrl_split.sv"]
 _CTRL_SPLIT_MAILBOX_SOURCES = ["hdl/milan/mailbox/KL_mbx_cdc_window.sv", "hdl/milan/mailbox/KL_mbx_cdc.sv"]
-#: milan_datapath's ctl ports: (port, its width or its struct type of KL_mbx_pkg, an output of the datapath)
-CTRL_SPLIT_PORTS = (
-    ("o_ctl_rx_valid", 1, True), ("o_ctl_rx_data", 8, True), ("o_ctl_rx_last", 1, True),
-    ("i_ctl_rx_ready", 1, False),
-    ("i_ctl_tx_valid", 1, False), ("i_ctl_tx_data", 8, False), ("i_ctl_tx_last", 1, False),
-    ("o_ctl_tx_ready", 1, True),
-    ("i_ctl_pub", "mbx_pub_t", False), ("i_ctl_face", "mbx_face_t", False),
-    ("i_ctl_ctr_req", "mbx_ctr_dp_req_t", False), ("o_ctl_ctr_ans", "mbx_ctr_dp_ans_t", True),
-    ("i_ctl_amap_req", "mbx_amap_dp_req_t", False), ("o_ctl_amap_ans", "mbx_amap_dp_ans_t", True),
-    ("i_ctl_edit_req", "mbx_edit_dp_req_t", False), ("o_ctl_edit_ans", "mbx_edit_dp_ans_t", True),
-    ("i_ctl_gsi_req", "mbx_gsi_dp_req_t", False), ("o_ctl_gsi_ans", "mbx_gsi_dp_ans_t", True),
-    ("o_ctl_evt", "mbx_evt_dp_t", True),
-)
-#: KL_mbx_cdc's datapath side, port by port: the ctl port it binds. Each is one struct of KL_mbx_pkg, the same on
-#: both modules.
-_CTRL_CDC_DP = {
-    "d_pub_o": "i_ctl_pub", "d_face_o": "i_ctl_face",
-    "d_ctr_req_o": "i_ctl_ctr_req", "d_ctr_ans_i": "o_ctl_ctr_ans",
-    "d_amap_req_o": "i_ctl_amap_req", "d_amap_ans_i": "o_ctl_amap_ans",
-    "d_edit_req_o": "i_ctl_edit_req", "d_edit_ans_i": "o_ctl_edit_ans",
-    "d_gsi_req_o": "i_ctl_gsi_req", "d_gsi_ans_i": "o_ctl_gsi_ans",
-    "d_evt_i": "o_ctl_evt",
-}
-#: KL_mbx_cdc's mailbox side, port by port: the KL_mbx port it binds. Each is one struct of KL_mbx_pkg, the same on
-#: both modules, so the builder passes it whole and names no field.
-_CTRL_CDC_MBX = {
-    "m_pub_i": "pub_o", "m_fw_send_i": "fw_send_o", "m_fw_ack_p_o": "fw_ack_p_i", "m_face_i": "face_o",
-    "m_ctr_req_i": "ctr_req_o", "m_ctr_ans_o": "ctr_ans_i", "m_amap_req_i": "amap_req_o",
-    "m_amap_ans_o": "amap_ans_i", "m_edit_req_i": "edit_req_o", "m_edit_ans_o": "edit_ans_i",
-    "m_gsi_req_i": "gsi_req_o", "m_gsi_ans_o": "gsi_ans_i", "m_evt_o": "evt_i",
-}
+#: The RTL of the control face, whose headers say which ports there are and which join (ctrl_crossing.py).
+CTRL_HDL = REPO_ROOT / "hdl" / "milan"
 
 
 def _ctrl_struct_fields(type_name: str) -> list[tuple[str, int]]:
@@ -3251,13 +3224,15 @@ def _ctrl_struct_fields(type_name: str) -> list[tuple[str, int]]:
 
 def ctrl_split_signals() -> dict[str, Signal]:
     """One Signal for each ctl port of the split datapath, by the port's name."""
-    return {name: Signal(kind if isinstance(kind, int) else sum(bits for _, bits in _ctrl_struct_fields(kind)),
-                         name=name) for name, kind, _out in CTRL_SPLIT_PORTS}
+    def width(port: ctrl_crossing.Port) -> int:
+        """The bits of one port: its struct's, or its own range's."""
+        return sum(bits for _, bits in _ctrl_struct_fields(port.kind)) if port.kind else port.bits()
+    return {name: Signal(width(port), name=name) for name, port in ctrl_crossing.split_ports(CTRL_HDL).items()}
 
 
 def ctrl_split_field(ctl: dict[str, Signal], port: str, field: str) -> object:
     """The bits of one field of a struct port in `ctl`, for a build that drives it without a mailbox."""
-    fields = _ctrl_struct_fields(next(kind for name, kind, _out in CTRL_SPLIT_PORTS if name == port))
+    fields = _ctrl_struct_fields(ctrl_crossing.split_ports(CTRL_HDL)[port].kind)
     place = [name for name, _ in fields].index(field)
     low = sum(bits for _, bits in fields[place + 1:])
     return ctl[port][low:low + fields[place][1]]
@@ -3544,15 +3519,16 @@ class CtrlMailbox(LiteXModule):
         if contract.interfaces != 1:
             raise ValueError(f"the split placement connects one datapath interface; the contract has "
                              f"{contract.interfaces}")
-        ctl, milan_cd = dp.ctl, dp.milan_cd
+        # each ctl port leaves `ctl` as it is joined, so that one left over is seen
+        ctl, milan_cd = dict(dp.ctl), dp.milan_cd
         # the frames: bytes and their last flag, each way through an async FIFO
         rx = _axis_dp_cdc(self, "ctl_rx_cdc", [("data", 8)], milan_cd, to_datapath=False)
         tx = _axis_dp_cdc(self, "ctl_tx_cdc", [("data", 8)], milan_cd, to_datapath=True)
         self.comb += [
-            rx.dp.valid.eq(ctl["o_ctl_rx_valid"]), rx.dp.data.eq(ctl["o_ctl_rx_data"]),
-            rx.dp.last.eq(ctl["o_ctl_rx_last"]), ctl["i_ctl_rx_ready"].eq(rx.dp.ready),
-            ctl["i_ctl_tx_valid"].eq(tx.dp.valid), ctl["i_ctl_tx_data"].eq(tx.dp.data),
-            ctl["i_ctl_tx_last"].eq(tx.dp.last), tx.dp.ready.eq(ctl["o_ctl_tx_ready"]),
+            rx.dp.valid.eq(ctl.pop("o_ctl_rx_valid")), rx.dp.data.eq(ctl.pop("o_ctl_rx_data")),
+            rx.dp.last.eq(ctl.pop("o_ctl_rx_last")), ctl.pop("i_ctl_rx_ready").eq(rx.dp.ready),
+            ctl.pop("i_ctl_tx_valid").eq(tx.dp.valid), ctl.pop("i_ctl_tx_data").eq(tx.dp.data),
+            ctl.pop("i_ctl_tx_last").eq(tx.dp.last), tx.dp.ready.eq(ctl.pop("o_ctl_tx_ready")),
         ]
         side.update(i_rx_valid_i=rx.sys.valid, o_rx_ready_o=rx.sys.ready, i_rx_data_i=rx.sys.data,
                     i_rx_last_i=rx.sys.last, o_tx_valid_o=tx.sys.valid, i_tx_ready_i=tx.sys.ready,
@@ -3563,17 +3539,17 @@ class CtrlMailbox(LiteXModule):
         widths |= {f"{low}_ans_i": bits[f"mbx_{low}_sys_ans_t"] for low in (w.name.lower()
                                                                            for w in contract.face_windows)}
         face.update({f"i_{port}": Signal(width, name=f"mbx_{port}") for port, width in widths.items()})
-        mbx = {}
-        for cdc_port, mbx_port in _CTRL_CDC_MBX.items():
-            key = ("i_" if mbx_port.endswith("_i") else "o_") + mbx_port
-            if key not in face:
-                raise ValueError(f"KL_mbx has no port {mbx_port} for the split's crossing")
-            mbx[("o_" if cdc_port.endswith("_o") else "i_") + cdc_port] = face[key]
-        dps = {("o_" if p.endswith("_o") else "i_") + p: ctl[c] for p, c in _CTRL_CDC_DP.items()}
+        cdc, to_window, to_datapath = ctrl_crossing.crossing(CTRL_HDL)
+        pins = {name: face[f"{'o' if name.endswith('_o') else 'i'}_{name}"] for name in to_window.values()}
+        pins |= {name: ctl.pop(name) for name in to_datapath.values()}
+        if ctl:
+            raise ValueError(f"nothing in the split placement joins the datapath's {', '.join(ctl)}")
+        crossed = {f"{'o' if cdc[name].out else 'i'}_{name}": pins[partner]
+                   for name, partner in (to_window | to_datapath).items()}
         self.specials += Instance("KL_mbx_cdc",
             i_sys_clk_i=ClockSignal("sys"), i_sys_rst_n=~ResetSignal("sys"),
             i_dp_clk_i=ClockSignal(milan_cd), i_dp_rst_n=~ResetSignal(milan_cd),
-            **mbx, **dps)
+            **crossed)
 
 
 class CtrlReboot(LiteXModule):

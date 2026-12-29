@@ -1052,6 +1052,13 @@ judges their planted defects. The harness must print one verdict for each
 check. The defect must fail exactly the checks named with it. A harness that
 crashes is an error, not a caught defect.
 
+[`test_ctrl_crossing.py`](../../sw/litex/test_ctrl_crossing.py) (#1308)
+elaborates the builder's mailbox with a stand-in for the split datapath. It
+reads the nets from the Verilog that LiteX writes. Each port of `KL_mbx_cdc`
+must share one net with the partner that the test's own list names, and with
+no other port. Each run also plants its defects: a port that is gone, a type
+twice, a port that nothing joins.
+
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a
 planted defect for every rule in `ctrl_memory.RULES` refused by that rule
