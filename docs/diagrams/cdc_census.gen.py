@@ -94,21 +94,25 @@ def bracket_end(text: str, at: int) -> int:
 
 def instance(body: str, at: int) -> tuple[str, str] | None:
     """(name, port map) of the instance whose primitive's name ends at `at`, or None for another form than
-    `prim [#(...)] name (...);`."""
+    `prim [#(...)] name (...);`. None too for one with a text in it: a text can hold a bracket or a port's name."""
+    start = at
     if parameters := re.compile(r"\s*#\s*").match(body, at):
         at = bracket_end(body, parameters.end())
     name = re.compile(r"\s*(\w+)\s*").match(body, at)
     end = bracket_end(body, name.end()) if at and name else 0
-    if not end or not re.compile(r"\s*;").match(body, end):
+    if not end or '"' in body[start:end] or not re.compile(r"\s*;").match(body, end):
         return None
     return name[1], body[name.end():end]
 
 
-def net_of(port: str, port_map: str) -> str:
-    """The net that `.port (net)` connects, or an empty text where the port is not written so."""
-    connection = re.search(rf"\.{port}\s*(?=\()", port_map)
-    end = bracket_end(port_map, connection.end()) if connection else 0
-    return port_map[connection.end() + 1:end - 1].strip() if end else ""
+def net_of(port: str, port_map: str) -> str | None:
+    """The net that `.port (net)` connects, empty for a port connected to nothing. None where the port is not written so
+    exactly once: a function called at another port can have an argument of the same name."""
+    connections = list(re.finditer(rf"\.{port}\s*(?=\()", port_map))
+    if len(connections) != 1:
+        return None
+    opens = connections[0].end()
+    return port_map[opens + 1:bracket_end(port_map, opens) - 1].strip()
 
 
 def place(path: Path, root: Path, body: str, offset: int) -> str:
@@ -134,11 +138,17 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
                 if not found:
                     die(f"the use of {prim} at {where}")
                 inst, port_map = found
-                clks = [net_of(port, port_map) for port in ports]
-                if not all(clks):
-                    die(f"the clock connections {ports} of {prim} {inst} at {where}, "
-                        "which must be written as .port(net)")
-                rows.append((owner, inst, prim, clks[0], clks[1], str(sv.relative_to(root))))
+                clocks = []
+                for port in ports:
+                    net = net_of(port, port_map)
+                    if net is None:
+                        die(f"the clock port {port} of {prim} {inst} at {where}, which must be written once, "
+                            "as .port(net)")
+                    if not net:
+                        raise SystemExit(f"cdc_census.gen.py: the clock port {port} of {prim} {inst} at {where} is "
+                                         "connected to nothing")
+                    clocks.append(net)
+                rows.append((owner, inst, prim, *clocks, str(sv.relative_to(root))))
     if not rows:
         die("any CDC primitive instantiation under hdl/")
     return sorted(rows)
@@ -434,12 +444,21 @@ PLANTS = (
           refused=f"the use of cdc_pulse at {RMON}:"),
     Plant("a bracket in a text that nothing closes", RMON, FF2, '#(.DEST_SYNC_FF(2), .NAME("(")) evt_cdc',
           refused=f"the use of cdc_pulse at {RMON}:"),
+    Plant("a text with brackets that pair with the list's own", RMON, FF2, '#(.DEST_SYNC_FF(2), .NAME(")(")) evt_cdc',
+          refused=f"the use of cdc_pulse at {RMON}:"),
     Plant("an array of instances", RMON, FF2, FF2 + " [1:0]", refused=f"the use of cdc_pulse at {RMON}:"),
     Plant("two instances in one statement", RMON, FF2, "#(.DEST_SYNC_FF(2)) one_cdc (), evt_cdc",
           refused=f"the use of cdc_pulse at {RMON}:"),
     Plant("a clock port connected to nothing", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
           "    .src_pulse (zf_apulse_r)", ".src_clk (), .src_rst_n (axis_resetn),\n    .src_pulse (zf_apulse_r)",
-          refused="of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+          refused="the clock port src_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+    Plant("the second clock port connected to nothing", DATAPATH,
+          ".dest_clk (axis_clk), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)",
+          ".dest_clk (), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)",
+          refused="the clock port dest_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
+    Plant("a function's argument with a clock port's name", DATAPATH, ".src_pulse (zf_apulse_r)",
+          ".src_pulse (gate(.dest_clk (clk_audio_i), .en (zf_apulse_r)))",
+          refused="the clock port dest_clk of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
     Plant("a primitive used inside another one", "hdl/common/cdc_handshake.sv", "\nendmodule",
           "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
     Plant("a clock port connected by its name alone", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
@@ -518,7 +537,10 @@ def nested_brackets_fault(root: Path) -> str:
         path.write_text(f"module nested;\n  {prim} #(.WIDTH($bits(pick(a, (b)))), .DEPTH((1))) u_x (\n"
                         f"    .{port_a} (tree(c[(d)]).q), .{port_b} (e), .value (f & (g | (h & i))));\nendmodule\n",
                         encoding="utf-8")
-        rows = rtl_crossings(root)
+        try:
+            rows = rtl_crossings(root)
+        except SystemExit as stop:
+            return f"{prim} refused: {stop}"
         if rows != [("nested", "u_x", prim, "tree(c[(d)]).q", "e", "hdl/nested.sv")]:
             return f"{prim} read as {rows}"
     return ""
