@@ -31,6 +31,10 @@ def mutants(kind: Callable[..., T]) -> tuple[T, ...]:
     out.append(kind("r2-saved-range-never-consumed", MAAP_C, "m->preferred = 0;",
                     "/* saved preference retained */;", "maap", "MaapCore.LinkBounceDrawsAfterSuppliedRange",
                     "link bounce draws after consuming supplied range"))
+    add("zero-source-refused", MAAP_C, "(f[6] & 1u) != 0u) {", "mac_at(f + 6) == 0u || (f[6] & 1u) != 0u) {",
+        ("MaapHost.HMaapAPeerWithAnAllZeroSourceIsAPeer", "a PROBE from the zero address is answered"))
+    add("link-loss-forgets-range", MAAP_C, "m->held = m->base;", "m->held = 0;",
+        ("MaapHost.HMaapALinkLossKeepsTheRange", "a link loss keeps the held range"))
     return tuple(out)
 
 
@@ -143,7 +147,6 @@ def _wire(add: Plant) -> None:
         ("cdl-short", "(wire_be16(f + 16) & 0x7ffu) < 16u", "false"),
         ("cdl-truncated", "(wire_be16(f + 16) & 0x7ffu) > len - 26u", "false"),
         ("cdl-current", "((f[16] >> 3) <= 1u && (wire_be16(f + 16) & 0x7ffu) != 16u)", "false"),
-        ("source-zero", "mac_at(f + 6) == 0u", "false"),
         ("source-group", "(f[6] & 1u) != 0u", "false"),
         ("destination", "dst == MAAP_MULTICAST ||", "dst != 0u ||"),
         ("own-probe", "(f[15] == MAAP_MSG_DEFEND && dst == m->mac)", "dst == m->mac"),

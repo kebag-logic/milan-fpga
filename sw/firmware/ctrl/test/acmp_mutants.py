@@ -95,12 +95,19 @@ MUTANTS = (
            "\tp_changed(a, k);\n\tbind_response(a, interface, k, cmd);\n\tdisc_start(s);\n",
            "acmp", "AcmpCore.A1BindFromUnboundRespondsThenProbes", "A1 the change is reported after the response"),
     Mutant("acmp-nothing-persisted", ACMP_C,
-           "\t\t\trecord_of(s, s->saved);\n\t\t\tp_persist(a, k);",
-           "\t\t\trecord_of(s, s->saved);\n\t\t\t(void)p_persist;",
+           "\t\trecord_of(s, s->saved);\n\t\tp_persist(a, k);",
+           "\t\trecord_of(s, s->saved);\n\t\t(void)p_persist;",
            "acmp", "AcmpCore.A1BindFromUnboundRespondsThenProbes", "A1 the binding is saved",
            (("acmpnvm", "AcmpStore.N1ABindSurvivesAPowerCycleAndFastConnects", "N1 the bind marks its record"),)),
-    Mutant("acmp-unbind-not-persisted", ACMP_C, "\t\tif (record_moved(s)) {",
-           "\t\tif (record_moved(s) && s->bound) {",
+    Mutant("acmp-saved-after-the-response", ACMP_C,
+           "\tpersist(a);\n\tif (a->owed_count == 0u && p_send(",
+           "\t(void)persist;\n\tif (a->owed_count == 0u && p_send(",
+           "acmp", "AcmpCore.A1A3TheBindingIsSavedBeforeItsResponse",
+           "A1 a new binding is saved before its BIND_RX_RESPONSE is offered",
+           (("acmpnvm", "AcmpStore.N9TheStoreHearsOfABindingBeforeItsResponse",
+             "N9 the store hears of the binding before its response"),)),
+    Mutant("acmp-unbind-not-persisted", ACMP_C, "\tif (record_moved(s)) {",
+           "\tif (record_moved(s) && s->bound) {",
            "acmpnvm", "AcmpStore.N2AnUnbindIsSavedAsAnUnboundRecord", "N2 the unbind marks the record",
            (("acmpwalk", "Table530/ListenerWalk.Graded/UNBIND_PWR", "the store marked"),
             ("acmpnvm", "AcmpStore.N8APowerCutAfterTheResponseKeepsAWholeBinding",
@@ -109,8 +116,8 @@ MUTANTS = (
            "\t\ts->binding.talker_unique_id = wire_be16(payload + 2);", "\t\ts->binding.talker_unique_id = 99u;",
            "acmpnvm", "AcmpStore.N8APowerCutAfterTheResponseKeepsAWholeBinding",
            "ms after the response keeps neither: bind"),
-    Mutant("acmp-rebind-not-persisted", ACMP_C, "\t\tif (record_moved(s)) {",
-           "\t\tif (record_moved(s) && (s->saved[0] & 0x01u) == 0u) {",
+    Mutant("acmp-rebind-not-persisted", ACMP_C, "\tif (record_moved(s)) {",
+           "\tif (record_moved(s) && (s->saved[0] & 0x01u) == 0u) {",
            "acmpnvm", "AcmpStore.N4AnUnreadSlotRefusesPersistence",
            "N4 a new bind is answered and taken, and its record marked",
            (("acmp", "AcmpCore.A6BindAnotherSourceRestartsTheSink", "A6 the new binding is saved"),)),
@@ -149,21 +156,21 @@ MUTANTS = (
            "acmp", "AcmpCore.A3UnbindInEveryState", "A3 UNBIND_RX_RESPONSE is Table 5.36",
            (("acmpwalk", "Table530/ListenerWalk.Graded/UNBIND_PWR", "frame 0 byte for byte"),)),
     Mutant("acmp-unbind-keeps-srp", ACMP_C,
-           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark(a, k);\n"
+           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark_record(a, k);\n"
             "\tif (s->state == ACMP_SETTLED_NO_RSV || s->state == ACMP_SETTLED_RSV_OK) {\n\t\tsrp_stop(a, k);\n\t}\n"
             "\tdisc_stop(s);\n\ts->bound = false;"),
-           "\tstruct acmp_sink *s = &a->sinks[k];\n\tmark(a, k);\n\tdisc_stop(s);\n\ts->bound = false;",
+           "\tstruct acmp_sink *s = &a->sinks[k];\n\tmark_record(a, k);\n\tdisc_stop(s);\n\ts->bound = false;",
            "acmp", "AcmpCore.A3UnbindInEveryState", "A3 a settled sink stops SRP before the response",
            (("acmpwalk", "Table530/ListenerWalk.Graded/UNBIND_SNR", "SRP stopped"),)),
     Mutant("acmp-unbind-srp-after-response", ACMP_C,
-           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark(a, k);\n"
+           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark_record(a, k);\n"
             "\tif (s->state == ACMP_SETTLED_NO_RSV || s->state == ACMP_SETTLED_RSV_OK) {\n\t\tsrp_stop(a, k);\n\t}\n"
             "\tdisc_stop(s);\n\ts->bound = false;\n\tmemset(&s->binding, 0, sizeof s->binding);\n"
             "\ts->started = false;\n\ts->probing = ACMP_PROBING_DISABLED;\n\ts->acmp_status = ACMP_STATUS_SUCCESS;\n"
             "\tsm_stop(s);\n\tstruct pdu r = echo(cmd, ACMP_STATUS_SUCCESS);             // Milan v1.2 Table 5.36\n"
             "\tr.talker = 0u;\n\tr.talker_uid = 0u;\n\trespond(a, interface, &r, k + 1u);\n"
             "\ts->state = ACMP_UNBOUND;\n"),
-           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark(a, k);\n"
+           ("\tstruct acmp_sink *s = &a->sinks[k];\n\tmark_record(a, k);\n"
             "\tbool settled = s->state == ACMP_SETTLED_NO_RSV || s->state == ACMP_SETTLED_RSV_OK;\n\tdisc_stop(s);\n"
             "\ts->bound = false;\n\tmemset(&s->binding, 0, sizeof s->binding);\n\ts->started = false;\n"
             "\ts->probing = ACMP_PROBING_DISABLED;\n\ts->acmp_status = ACMP_STATUS_SUCCESS;\n\tsm_stop(s);\n"
@@ -417,19 +424,17 @@ MUTANTS = (
            (("acmp", "AcmpMailbox.C10C11DiscoveryPathsAreServedInThePassThatTakesTheRecord",
              "C11 ENTITY_DEPARTING: PRB_W_AVAIL, the slot stopped"),)),
     Mutant("acmp-expiry-takes-every-interface", ACMP_C,
-           "\t\tstruct acmp_sink *s = &a->sinks[k];\n\t\tif (s->interface != interface) {\n\t\t\tcontinue;\n\t\t}\n"
-           "\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {",
-           "\t\tstruct acmp_sink *s = &a->sinks[k];\n\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {",
+           "\t\tif (turn || s->interface != interface) {", "\t\t(void)interface;\n\t\tif (turn) {",
            "acmp", "AcmpCore.A17EachInterfaceTimerHoldsItsEarliestDeadline", "A17 an expiry takes the due timers only"),
     Mutant("acmp-expiry-not-consumed", ACMP_C,
-           ("\t}\n\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n"
-            "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n"),
-           "\t}\n\ta->dirty_if |= 1u << interface;\n\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n",
+           "\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n\tunsigned k = 0u;\n",
+           "\ta->dirty_if |= 1u << interface;\n\tunsigned k = 0u;\n",
            "acmp", "AcmpCore.A17EachInterfaceTimerHoldsItsEarliestDeadline",
            "A17 an expiry with nothing due changes nothing and re-arms the timer it consumed"),
     Mutant("acmp-zero-delay-waits", ACMP_C,
-           "\t\twhile (sm_running(s) && due(s->timer_deadline, now(a))) {",
-           "\t\tif (sm_running(s) && due(s->timer_deadline, now(a))) {",
+           "\tfor (unsigned n = 0u; n < ACMP_EXPIRIES_PER_CALL && longest_due(a, interface, &k); ++n) {\n",
+           ("\tfor (unsigned n = 0u; n < ACMP_EXPIRIES_PER_CALL && longest_due(a, interface, &k) &&\n"
+            "\t     (n == 0u || a->sinks[k].timer != ACMP_TIMER_DELAY); ++n) {\n"),
            "acmp", "AcmpCore.A18AZeroDelayProbesInTheSameExpiry",
            "A18 TMR_RETRY drawing 0 ms sends its probe in the same expiry"),
     Mutant("acmp-delay-up-to-4s", ACMP_H, "#define ACMP_TMR_DELAY_MAX_MS 1000u",
@@ -580,10 +585,8 @@ MUTANTS = (
            (("acmpwalk", "Table554/DiscoveryWalk.Graded/DEPARTING_interface_index_matches__TK_DISCOVERED",
              "TMR_NO_ADP stopped"),)),
     Mutant("acmp-no-aging", ACMP_C,
-           ("\t\t}\n\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {      // Milan v1.2 5.6.4.5.4\n"
-            "\t\t\tmark(a, k);\n\t\t\ts->adp_armed = false;\n"),
-           ("\t\t}\n\t\tif (s->adp_armed && due(s->adp_deadline, now(a)) && false) {\n\t\t\tmark(a, k);\n"
-            "\t\t\ts->adp_armed = false;\n"),
+           "\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {      // Milan v1.2 5.6.4.5.4\n",
+           "\t\tif (s->adp_armed && due(s->adp_deadline, now(a)) && false) {\n",
            "acmp", "AcmpCore.A22DepartingAndAging", "A22 TMR_NO_ADP: TK_NOT_DISCOVERED and EVT_TK_DEPARTED",
            (("acmpwalk", "Table554/DiscoveryWalk.Graded/TMR_NO_ADP_TK_DISCOVERED", "the discovery state"),)),
     Mutant("acmp-discovery-on-every-interface", ACMP_C,
@@ -650,7 +653,8 @@ MUTANTS = (
            (("acmpnvm", "AcmpStore.N1ABindSurvivesAPowerCycleAndFastConnects", "N1 into PRB_W_AVAIL"),)),
     Mutant("acmp-restore-announced", ACMP_C, "\t}\n\tsink_settle(s);\n\treturn ACMP_RESTORE_APPLIED;",
            "\t}\n\treturn ACMP_RESTORE_APPLIED;",
-           "acmpnvm", "AcmpStore.N1ABindSurvivesAPowerCycleAndFastConnects", "N1 probing saves nothing"),
+           "acmp", "AcmpCore.A29RestoredBindingsAreAdmittedWhenTheTransportOpens",
+           "A29 sink 1's talker on its interface, and nothing else"),
     Mutant("acmp-record-flags-swapped", ACMP_C,
            "\t\tpayload[0] = (uint8_t)(BIND_VALID | (s->started ? BIND_STARTED : 0u) |\n"
            "\t\t\t\t       (s->binding.streaming_wait ? BIND_STREAMING_WAIT : 0u));",
@@ -789,10 +793,9 @@ MUTANTS = (
            "\tunsigned src = cmd->talker_uid + 0u * now(a);\n\tif (cmd->msg == ACMP_MSG_GET_TX_CONNECTION_COMMAND) {",
            "acmp", "AcmpCore.CommandPortBudgets", "talker response needs no clock"),
     Mutant("acmp-expiry-reads-the-clock-twice", ACMP_C,
-           ("\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n"
-            "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n"),
-           ("\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n"
-            "\t(void)a->ports->now_ms(a->ports->ctx);\n\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n"),
+           "\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n\tunsigned k = 0u;\n",
+           ("\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n\tunsigned k = 0u;\n"
+            "\t(void)a->ports->now_ms(a->ports->ctx);\n"),
            "acmp", "AcmpCore.TimerPortBudgets", "timer clock budget for state PRB_W_DELAY",
            (("acmp", "AcmpMailbox.C5ToC9TimerPathsAreServedInThePassThatTakesTheExpiry",
              "C9 TMR_NO_TK, the run's first draw -> TMR_DELAY armed"),)),

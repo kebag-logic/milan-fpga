@@ -15,7 +15,8 @@ last-octet sets of the kept list and the held table the size fixture's 58.5 with
 with #977's pin of tsn-c-stack f71c8870 the size fixture's 62.5 with two; with #977's delivery bound the platform's
 61.0 with one; with the PHY readout and the 100BASE-TX advertisement (#1032) the platform's 65.5 with two and 61.5
 with one; with the readout's answer while no PHY is found and THE FULL DUPLEX RULE (#1032) the platform's 66.0 with
-two; each half a tile past its entry refused;
+two; with ACMP's limit of two due timers a call and its kept order of waiting probes (tsn-c-stack's #61) the
+platform's 62.0 with one; each half a tile past its entry refused;
 before it: at 8x8 with two interfaces the size fixture's at 60.5 RAMB36 (59.0 before GET_AS_PATH's read composed
 with SRP's Talker declarations, #897, 59.5 before the map edits' commit through the EDIT window, #923, 60.0 before the
 largest legal record's cut, #665) and the target platform's at 63.5 (60.5, the
@@ -72,11 +73,11 @@ class Case(NamedTuple):
 
 #: Each ledgered point's own image, at its ledgered tiles.
 OWN = {FIXTURE: Case(STAGE_8X8, 2, None, 62.5), PLATFORM: Case(STAGE_8X8, None, PLAT_8X8_2, 66.0),
-       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 61.5), FIXTURE1: Case(STAGE_8X8, 1, None, 58.5)}
+       PRODUCT: Case(STAGE_8X8, None, PLAT_8X8_1, 62.0), FIXTURE1: Case(STAGE_8X8, 1, None, 58.5)}
 #: What the ledger must hold for each: the symbols that make an image that point, and its tiles.
 HELD = {FIXTURE: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 16)), 62.5),
         PLATFORM: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_2)), 66.0),
-        PRODUCT: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1)), 61.5),
+        PRODUCT: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("ctrl_plat", PLAT_8X8_1)), 62.0),
         FIXTURE1: (((ctrl_memory.STAGE_SYMBOL, STAGE_8X8), ("image_allocation", 8)), 58.5)}
 #: (what, override, image), each refused by `budget`: the point half a tile past its tiles, its image's other
 #: points at its tiles and within the budget, the other override's image, an image carrying one of its two
@@ -98,14 +99,14 @@ REFUSED = (
     ("an 8x8 image with no ctrl_plat at 66.0", PLATFORM, Case(STAGE_8X8, None, None, 66.0)),
     ("the platform's 1x1 one-interface image within the budget", PLATFORM, Case(STAGE_1X1, None, PLAT_1X1_1, 56.0)),
     ("the size fixture's 8x8 two-interface image at 66.0", PLATFORM, OWN[FIXTURE]._replace(tiles=66.0)),
-    ("its own image at 62.0 RAMB36, half a tile past its 61.5", PRODUCT, OWN[PRODUCT]._replace(tiles=62.0)),
-    ("the platform's 1x1 one-interface image at 61.5", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_1, 61.5)),
-    ("the platform's 1x1 two-interface image at 61.5", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_2, 61.5)),
-    ("the platform's 8x8 two-interface image at 61.5", PRODUCT, OWN[PLATFORM]._replace(tiles=61.5)),
-    ("an image with the point's ctrl_plat and the 1x1 stage at 61.5", PRODUCT,
-     Case(STAGE_1X1, None, PLAT_8X8_1, 61.5)),
-    ("an 8x8 image with no ctrl_plat at 61.5", PRODUCT, Case(STAGE_8X8, None, None, 61.5)),
-    ("the size fixture's 8x8 one-interface image at 61.5", PRODUCT, Case(STAGE_8X8, 1, None, 61.5)),
+    ("its own image at 62.5 RAMB36, half a tile past its 62.0", PRODUCT, OWN[PRODUCT]._replace(tiles=62.5)),
+    ("the platform's 1x1 one-interface image at 62.0", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_1, 62.0)),
+    ("the platform's 1x1 two-interface image at 62.0", PRODUCT, Case(STAGE_1X1, None, PLAT_1X1_2, 62.0)),
+    ("the platform's 8x8 two-interface image at 62.0", PRODUCT, OWN[PLATFORM]._replace(tiles=62.0)),
+    ("an image with the point's ctrl_plat and the 1x1 stage at 62.0", PRODUCT,
+     Case(STAGE_1X1, None, PLAT_8X8_1, 62.0)),
+    ("an 8x8 image with no ctrl_plat at 62.0", PRODUCT, Case(STAGE_8X8, None, None, 62.0)),
+    ("the size fixture's 8x8 one-interface image at 62.0", PRODUCT, Case(STAGE_8X8, 1, None, 62.0)),
     ("its own image at 59.0 RAMB36, half a tile past its 58.5", FIXTURE1, OWN[FIXTURE1]._replace(tiles=59.0)),
     ("the size fixture's 8x8 two-interface image at 58.5", FIXTURE1, OWN[FIXTURE]._replace(tiles=58.5)),
     ("the size fixture's 1x1 one-interface image at 58.5", FIXTURE1, Case(STAGE_1X1, 1, None, 58.5)),
@@ -194,7 +195,7 @@ def planted() -> list[tuple[str, dict[str, ctrl_memory.Ledgered]]]:
              ("the product entry without ctrl_plat", PRODUCT, {"symbols": (stage,)}),
              ("the product entry at the 1x1 one-interface ctrl_plat and stage", PRODUCT,
               {"symbols": ((ctrl_memory.STAGE_SYMBOL, STAGE_1X1), ("ctrl_plat", PLAT_1X1_1))}),
-             ("the product entry at 62.0 RAMB36", PRODUCT, {"tiles": 62.0}),
+             ("the product entry at 62.5 RAMB36", PRODUCT, {"tiles": 62.5}),
              ("the product entry at the two-interface ctrl_plat", PRODUCT,
               {"symbols": (stage, ("ctrl_plat", PLAT_8X8_2))}))
     return [(what, {**held, name: dataclasses.replace(held[name], **change)}) for what, name, change in edits]

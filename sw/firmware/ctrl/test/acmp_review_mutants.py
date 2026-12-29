@@ -66,8 +66,8 @@ MUTANTS = (
            "A1 BIND_RX sends two frames: the response and the probe"),
     # R531-1-F2: TMR_NO_RESP from the accepted send of each attempt
     Mutant("acmp-owed-probe-timer-runs", ACMP_C,
-           "\t} else if (sent == OWED) {\n\t\ts->timer = ACMP_TIMER_NO_RESP;\n\t\ts->timer_held = true;\n",
-           "\t} else if (sent == OWED) {\n\t\tsm_timer(a, s, ACMP_TIMER_NO_RESP, ACMP_TMR_NO_RESP_MS);\n",
+           "\t} else {\n\t\ts->timer = ACMP_TIMER_NO_RESP;\n\t\ts->timer_held = true;\n",
+           "\t} else {\n\t\tsm_timer(a, s, ACMP_TIMER_NO_RESP, ACMP_TMR_NO_RESP_MS);\n",
            "acmp", "AcmpCore.A27AnOwedProbeStartsItsTimerWhenItLeaves",
            "A27 a probe with no transmit room: PRB_W_RESP, its TMR_NO_RESP held",
            (("acmp", "AcmpCore.A27AStalledDuplicateGetsItsWholeInterval",
@@ -115,24 +115,14 @@ MUTANTS = (
            "\tif (sent == SENT) {\n\t\tsm_timer(a, s, ACMP_TIMER_NO_RESP, ACMP_TMR_NO_RESP_MS);",
            "acmp", "AcmpCore.A30ADuplicateTakenAtOnceRunsFromTheClockAfterItsSend",
            "A30 the duplicate taken at once: TMR_NO_RESP 200 ms from the clock after its send, not the expiry's"),
-    Mutant("acmp-expiry-due-at-its-first-read", ACMP_C,
-           ("\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n"
-            "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n\t\tstruct acmp_sink *s = &a->sinks[k];\n"
-            "\t\tif (s->interface != interface) {\n\t\t\tcontinue;\n\t\t}\n"
-            "\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {      // Milan v1.2 5.6.4.5.4\n"
-            "\t\t\tmark(a, k);\n\t\t\ts->adp_armed = false;\n\t\t\ttk_departed(s);\n\t\t}\n"
-            "\t\twhile (sm_running(s) && due(s->timer_deadline, now(a))) {\n\t\t\tmark(a, k);\n"
-            "\t\t\tsm_expired(a, k);\n"),
-           ("\ta->timer_armed[interface] = false;\n\ta->dirty_if |= 1u << interface;\n\tconst uint32_t t = now(a);\n"
-            "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k) {\n\t\tstruct acmp_sink *s = &a->sinks[k];\n"
-            "\t\tif (s->interface != interface) {\n\t\t\tcontinue;\n\t\t}\n"
-            "\t\tif (s->adp_armed && due(s->adp_deadline, t)) {\n\t\t\tmark(a, k);\n\t\t\ts->adp_armed = false;\n"
-            "\t\t\ttk_departed(s);\n\t\t}\n\t\twhile (sm_running(s) && due(s->timer_deadline, t)) {\n"
-            "\t\t\tmark(a, k);\n\t\t\tsm_expired(a, k);\n"),
-           "acmp", "AcmpCore.A30ATimerDueAfterAnEarlierSinksSendIsTakenInTheSameExpiry",
-           "A30 sink 1's 0 ms TMR_DELAY, drawn after sink 0's duplicate moved the clock"),
-    Mutant("acmp-held-timer-expires", ACMP_C, "\t\twhile (sm_running(s) && due(s->timer_deadline, now(a))) {",
-           "\t\twhile (s->timer != ACMP_TIMER_NONE && due(s->timer_deadline, now(a))) {",
+    Mutant("acmp-expiry-counts-sinks", ACMP_C, "\t\t} else {\n\t\t\tsm_expired(a, k);\n\t\t}\n\t}\n",
+           ("\t\t} else {\n\t\t\twhile (sm_running(s) && due(s->timer_deadline, now(a))) {\n\t\t\t\tsm_expired(a, k);\n"
+            "\t\t\t}\n\t\t}\n\t}\n"),
+           "acmp", "AcmpCore.A30ATimerDueAfterAnEarlierSinksSendIsTakenBeforeTheNextWait",
+           "A30 the retry, the TMR_RETRY and the 0 ms TMR_DELAY are three expiries"),
+    Mutant("acmp-held-timer-expires", ACMP_C,
+           "\n\t\tearliest(&any, &at, sm_running(s), s->timer_deadline);",
+           "\n\t\tearliest(&any, &at, s->timer != ACMP_TIMER_NONE, s->timer_deadline);",
            "acmp", "AcmpCore.A27AnOwedProbeStartsItsTimerWhenItLeaves",
            "A27 an expiry of the interface while the probe is owed takes nothing"),
     Mutant("acmp-held-timer-armed", ACMP_C,
@@ -140,10 +130,10 @@ MUTANTS = (
            "\t\t\t\tearliest(&any, &at, s->timer != ACMP_TIMER_NONE, s->timer_deadline);",
            "acmp", "AcmpCore.A27AnOwedProbeStartsItsTimerWhenItLeaves",
            "A27 a probe with no transmit room: PRB_W_RESP, its TMR_NO_RESP held, no timer armed"),
-    Mutant("acmp-lost-probe-held", ACMP_C,
-           "\t} else {\n\t\tsm_timer(a, s, ACMP_TIMER_NO_RESP, ACMP_TMR_NO_RESP_MS);\n\t\ta->probes_lost++;",
-           "\t} else {\n\t\ts->timer = ACMP_TIMER_NO_RESP;\n\t\ts->timer_held = true;\n\t\ta->probes_lost++;",
-           "acmp", "AcmpCore.A19AProbeWithoutRoomIsLostAndRecovered", "A19 and it does"),
+    Mutant("acmp-held-probe-uncounted", ACMP_C,
+           "s->probe_held ? s->held_number : a->probes_held++;", "s->probe_held ? s->held_number : a->probes_held;",
+           "acmp", "AcmpCore.A19AProbeWithoutRoomWaitsForItsSlot",
+           "A19 a probe the full queue cannot take is held and counted"),
     Mutant("acmp-stop-keeps-the-hold", ACMP_C,
            "\ts->timer = ACMP_TIMER_NONE;\n\ts->timer_held = false;\n\ts->probe_held = false;\n}",
            "\ts->timer = ACMP_TIMER_NONE;\n\ts->probe_held = false;\n}",
@@ -200,9 +190,8 @@ MUTANTS = (
            "(!*any || deadline < *at)",
            "acmp", "AcmpCore.A28TheEarliestDeadlineIsChosenAcrossTheWrap",
            "A28 the interface timer holds the earlier deadline"),
-    Mutant("acmp-no-adp-due-unsigned", ACMP_C, "\t\tif (s->adp_armed && due(s->adp_deadline, now(a))) {",
-           "\t\tif (s->adp_armed && s->adp_deadline <= now(a)) {",
-           "acmp", "AcmpCore.A28EveryTimerExpiresAtItsDeadlineAcrossTheWrap", "A28 TMR_NO_ADP: nothing before"),
+    Mutant("acmp-oldest-due-unsigned", ACMP_C, "(any && due(at, now(a)));", "(any && at <= now(a));",
+           "acmp", "AcmpCore.A28EveryTimerExpiresAtItsDeadlineAcrossTheWrap", "A28 TMR_NO_RESP: nothing at the wrap"),
     *[Mutant(f"acmp-{name}-deadline-saturates", ACMP_C, "\ts->timer_deadline = now(a) + delay_ms;",
              f"\ts->timer_deadline = kind == {kind} && now(a) > 0xFFFFFFFFu - delay_ms ? 0xFFFFFFFFu : "
              "now(a) + delay_ms;",

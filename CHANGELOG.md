@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - tsn-c-stack pin d53dc07e](#unreleased---tsn-c-stack-pin-d53dc07e)** -- MAAP keeps its range.
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
 - **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
@@ -77,6 +78,27 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - tsn-c-stack pin d53dc07e
+
+- After a link loss MAAP keeps its address range.
+- Before, it drew a new range.
+- The streams then changed their addresses.
+- Test: `MaapHost.HMaapALinkLossKeepsTheRange`.
+- MAAP answers a peer whose source address is all zero.
+- Before, it discarded that peer's frames.
+- Test: `MaapHost.HMaapAPeerWithAnAllZeroSourceIsAPeer`.
+- ACMP tells the store of a changed binding before responding.
+- Before, the response came first.
+- The store still writes it later; #1012 changes that.
+- Test: `AcmpStore.N9TheStoreHearsOfABindingBeforeItsResponse`.
+- One pass serves at most two due ACMP timers.
+- Eight sinks that time out together stay under 2 ms.
+- An ACMP probe that finds the output queue full waits.
+- Before, it was dropped and repeated after 200 ms.
+- Test: `AcmpMailbox.K9ARetryDueAtTheFullSetWaitsAndLeavesOnce`.
+- Waiting probes leave in the order they began to wait.
+- Test: `AcmpMailbox.K10TheRetryThatWaitedLongestLeavesFirst`.
 
 ## Unreleased - wrong FCS
 

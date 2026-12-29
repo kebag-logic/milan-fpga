@@ -24,7 +24,7 @@ Dirty submodules invalidate local evidence.
 | `gptp-processor` | `488cca09541604d1f6420e868c34625e8a8ac73f` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
 | `protocol-processor` | `801ef2283ec793e35a2590fc6593c90313a64041` | ADP, ACMP, AECP, and SRP | `KL_pp_shadow.sv` |
 | `third_party/lwSRP` | `e27b34c9231abaa862bdb73f807238b330aa4c51` | Bare-metal MRP, MSRP and MVRP | `sw/firmware/ctrl/srp/srp_mbx.c` |
-| `third_party/tsn-c-stack` | `5a07d9b7d87298f04b15aa28f0304ec88b0aef81` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
+| `third_party/tsn-c-stack` | `d53dc07ef606bc7216c19cbc52f3db12808ed465` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
 | `third_party/verilog-axis` | `48ff7a7e2ef782cf778d47910cf85835c64b1bce` | AXI-Stream primitives | Multiple RTL consumers |
 <!-- submodule-pins:end -->
 
@@ -1275,6 +1275,26 @@ Its cut shortens ACMP's completion of each sink.
 
 It adds margin under the [8x8/1if load ceiling](https://github.com/kebag-logic/milan-fpga/issues/977#issuecomment-7213594113).
 
+The next pin is `d53dc07e`, `main` after PR 64's merge.
+
+| Stack PR | Parent-visible result |
+|---|---|
+| [48](https://github.com/kebag-logic/tsn-c-stack/pull/48) | After a link loss MAAP probes the range it held again, instead of drawing a new one (IEEE 1722-2016 Table B.7). A conflict, a release or a new begin forgets that range |
+| [49](https://github.com/kebag-logic/tsn-c-stack/pull/49) | ADP gains `adp_enable_after_link_up`. The parent does not call it |
+| [50](https://github.com/kebag-logic/tsn-c-stack/pull/50) | ACMP calls its persist port before it offers a BIND_RX or UNBIND_RX response (Milan v1.2 5.5.3.5.3) |
+| [60](https://github.com/kebag-logic/tsn-c-stack/pull/60), [62](https://github.com/kebag-logic/tsn-c-stack/pull/62) | ACMP compares a saved binding record only for a sink whose binding an entry can have changed. The persist calls stay the same |
+| [64](https://github.com/kebag-logic/tsn-c-stack/pull/64) | One call serves at most two due ACMP timers of an interface, the longest overdue first (ACMP-15). The others follow in the next passes. A probe that finds all eight owed frames taken is held until one leaves, and no longer dropped; the one that waited longest goes first. The counter `probes_lost` is gone |
+| [66](https://github.com/kebag-logic/tsn-c-stack/pull/66) | MAAP takes a PDU from the all-zero source address as a peer's (IEEE 1722-2016 B.3.6.4). Before, it discarded it |
+
+PRs 44, 45, 57 and 58 change no core source.
+
+A binding counts as saved when the persist port returns.
+
+The parent's port only marks the record.
+The store writes it later.
+
+Issue #1012 tracks that departure.
+
 Issue #1105 moves the gPTP gitlink to `20a12f58`.
 
 It fast-forwards `da2c4146` on the donor's `main`.
@@ -1370,11 +1390,9 @@ Its pinned `LICENSE` and `NOTICE` retain dependency terms.
 
 tsn-c-stack uses HTTPS and needs no credentials.
 
-The pin is tsn-c-stack `main` `5a07d9b7`, PR 41's merge.
+The pin is tsn-c-stack `main` `d53dc07e`, PR 64's merge.
 
-It holds PR 40's merge on `main`, `c3bff8f3`.
-
-The previous pin, `a795471c`, PR 38's merge on `main`, is its ancestor.
+The previous pin, `5a07d9b7`, PR 41's merge on `main`, is its ancestor.
 
 The current pin includes #19's `src/adp.c` discovery refusals.
 
@@ -1384,7 +1402,7 @@ It holds the ADP, ACMP and MAAP cores.
 
 The [control firmware](../../sw/firmware/ctrl/README.md) uses its public headers.
 
-tsn-c-stack is licensed under [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/LICENSE).
+tsn-c-stack is licensed under [MIT](https://github.com/kebag-logic/tsn-c-stack/blob/d53dc07ef606bc7216c19cbc52f3db12808ed465/LICENSE).
 
 The unused external import uses SSH.
 
@@ -1429,7 +1447,7 @@ The cleanliness command must print nothing.
 | `gptp-processor` | `make -C gptp-processor` | `make -C tb/verilator/gptp_shadow` |
 | `third_party/verilog-axis` | Upstream evidence | `make -C tb/verilator/queues` |
 | `third_party/lwSRP` | cgreen and behave | `python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs 4` |
-| `third_party/tsn-c-stack` | [Quality workflow](https://github.com/kebag-logic/tsn-c-stack/blob/5a07d9b7d87298f04b15aa28f0304ec88b0aef81/.github/workflows/quality.yml) | `python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs 4` |
+| `third_party/tsn-c-stack` | [Quality workflow](https://github.com/kebag-logic/tsn-c-stack/blob/d53dc07ef606bc7216c19cbc52f3db12808ed465/.github/workflows/quality.yml) | `python3 sw/firmware/ctrl/test/test_ctrl_firmware.py --require-rv32 --self-test --jobs 4` |
 | `external` | Upstream evidence | Not applicable; no active product consumer |
 
 ## Known documentation conflicts

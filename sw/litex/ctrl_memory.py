@@ -407,9 +407,12 @@ LEDGERED: dict[str, Ledgered] = {
                                             "149,168 B of rom and 118,464 B of sram, ctrl_plat at its "
                                             "measured 22,720 B; and with an ACMP timer expiry served at its "
                                             "pass's poll (#1045), 149,224 B of rom and 118,528 B of sram, "
-                                            "ctrl_plat at its measured 22,784 B"),
+                                            "ctrl_plat at its measured 22,784 B; and still 66.0 with the "
+                                            "tsn-c-stack whose ACMP serves at most two due timers in one call (its "
+                                            "#61): 149,504 B of rom, all that 65.5 holds, sram and ctrl_plat "
+                                            "unchanged"),
     "platform-8x8-one-interface": Ledgered("target platform's 8x8, one interface",
-                                           ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_648)), 61.5,
+                                           ((STAGE_SYMBOL, 14_250), ("ctrl_plat", 19_648)), 62.0,
                                            "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 56.5, "
                                            "a product image, with SRP's Talker declarations (#895) and the PHY "
                                            "poll and its 1000BASE-T-only advertisement (#919, #840), 1,132 B of "
@@ -464,7 +467,12 @@ LEDGERED: dict[str, Ledgered] = {
                                            "measured 19,328 B, by the same rule: ROM debt of 5.5 RAMB36 owed to "
                                            "hybrid XIP work (#665 decision D3); still 61.5 with each stream's "
                                            "SRP values for GET_STREAM_INFO (#1050), 149,368 B of rom and 100,608 B "
-                                           "of sram, ctrl_plat at its measured 19,648 B"),
+                                           "of sram, ctrl_plat at its measured 19,648 B; and 62.0 with the "
+                                           "tsn-c-stack whose ACMP serves at most two due timers in one call and "
+                                           "gives a freed slot to the probe that waited longest (its #61), "
+                                           "149,632 B of rom, 128 B past the 149,504 B 61.5 holds, sram and "
+                                           "ctrl_plat unchanged, by the same rule: ROM debt of 6.0 RAMB36 owed to "
+                                           "hybrid XIP work (#665 decision D3)"),
 }
 
 

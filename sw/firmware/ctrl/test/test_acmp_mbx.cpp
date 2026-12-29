@@ -1293,8 +1293,8 @@ TEST_F(AcmpMailbox, K2ABindDeclinedAtTheFullSetWaitsForTwoSlotsAndLosesNoProbe) 
     EXPECT_TRUE(response.pass == ACMP_MBX_KEPT_PASSES && response.pdu.status == spec::STATUS_SUCCESS &&
                 response.pdu.seq == 0x7101u && response.interface == i)
         << "K2 the BIND_RX is answered SUCCESS in pass n + 1 after the room returns, on its interface";
-    EXPECT_TRUE(probe.pass == ACMP_MBX_KEPT_PASSES + 1u && probe.pdu.talker == kTkA && core()->probes_lost == 0u)
-        << "K2 its first PROBE_TX leaves in the next pass, no probe lost";
+    EXPECT_TRUE(probe.pass == ACMP_MBX_KEPT_PASSES + 1u && probe.pdu.talker == kTkA && core()->probes_held == 0u)
+        << "K2 its first PROBE_TX leaves in the next pass, no probe held";
     EXPECT_TRUE(core()->sinks[1].state == ACMP_PRB_W_RESP && app.acmp.kept.len == 0u)
         << "K2 the sink waits for the probe's answer, nothing kept";
 }
@@ -1504,6 +1504,67 @@ TEST_F(AcmpMailbox, K8ACommandTheRedeliveryDeclinesKeepsItsPlaceAheadOfTheNext) 
     EXPECT_EQ(order, expected) << "K8 the owed frames, then each command answered once, in arrival order";
     EXPECT_TRUE(core()->busy_declined == commands.size() && app.acmp.kept.len == 0u && core()->owed_count == 0u)
         << "K8 each command declined once, and nothing kept or owed after";
+}
+
+// A retry that falls due with every slot owed waits for the room: the core holds it, posts its timer
+// 1 ms on each time, and sends it once.
+TEST_F(AcmpMailbox, K9ARetryDueAtTheFullSetWaitsAndLeavesOnce) {
+    mbx_model_advance_ms(&model, 1234);
+    bind(0);
+    const std::uint16_t seq = core()->sinks[0].probe_seq;
+    fill_owed();
+    to_deadline();
+    for (unsigned ms = 0; ms < 2u * spec::TMR_NO_RESP_MS; ++ms) {
+        settle();
+        ASSERT_TRUE(core()->sinks[0].state == ACMP_PRB_W_RESP && core()->sinks[0].probe_held &&
+                    core()->owed_count == ACMP_OWED_MAX)
+            << "K9 the retry is held while every slot is owed, " << ms << " ms after it fell due";
+        mbx_model_advance_ms(&model, 1);
+    }
+    std::uint32_t base = model.tx_sent;
+    mbx_model_tx_pause(&model, false);
+    unsigned retries = 0;
+    for (unsigned ms = 0; ms < 2u * ACMP_OWED_MAX; ++ms) {
+        settle();
+        for (; base < model.tx_sent; ++base) {
+            const Pdu w = wire(base);
+            retries += w.msg == spec::MSG_PROBE_TX_COMMAND && w.listener_uid == 0u && w.seq == seq ? 1u : 0u;
+        }
+        mbx_model_advance_ms(&model, 1);
+    }
+    EXPECT_EQ(retries, 1u) << "K9 the retry leaves once, with its probe's sequence ID, after the room returns";
+    EXPECT_TRUE(core()->sinks[0].state == ACMP_PRB_W_RESP2 && core()->sinks[0].acmp_status == spec::STATUS_SUCCESS)
+        << "K9 and no timeout was reported in between";
+}
+
+// Held retries leave in the order they began to wait, not in the order of their sinks.
+TEST_F(AcmpMailbox, K10TheRetryThatWaitedLongestLeavesFirst) {
+    mbx_model_advance_ms(&model, 1234);
+    bind(1);
+    mbx_model_advance_ms(&model, 2);
+    bind(0);
+    fill_owed();
+    to_deadline(acfg.sink_interface[1]);                 // sink 0's retry is due 2 ms later
+    for (unsigned ms = 0; ms < 20u; ++ms) {
+        settle();
+        mbx_model_advance_ms(&model, 1);
+    }
+    ASSERT_TRUE(core()->sinks[0].probe_held && core()->sinks[1].probe_held && core()->owed_count == ACMP_OWED_MAX)
+        << "K10 both retries are held while every slot is owed";
+    std::uint32_t base = model.tx_sent;
+    mbx_model_tx_pause(&model, false);
+    std::vector<unsigned> retries;
+    for (unsigned ms = 0; ms < 2u * ACMP_OWED_MAX; ++ms) {
+        settle();
+        for (; base < model.tx_sent; ++base) {
+            const Pdu w = wire(base);
+            if (w.msg == spec::MSG_PROBE_TX_COMMAND) {
+                retries.push_back(w.listener_uid);
+            }
+        }
+        mbx_model_advance_ms(&model, 1);
+    }
+    EXPECT_EQ(retries, (std::vector<unsigned>{1u, 0u})) << "K10 sink 1's retry fell due first and leaves first";
 }
 
 // ---- F: the bound with full backlogs (ctrl_loop.h A1 to A4) ------------------------------

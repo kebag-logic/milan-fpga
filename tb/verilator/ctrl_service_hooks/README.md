@@ -74,7 +74,7 @@ When a build step fails, the screen names the step's log.
 
 `1x1` is `endstation_ax7101_1x1_tdm8` with one interface, the shipping shape.
 `8x8` is `endstation_ax7101_8x8` with two, the largest.
-At `8x8`, and only there, the image and the SoC's memory plan name the ledgered point `platform-8x8-two-interfaces`, which plans 65.5 RAMB36 for this image, within the 66.0 that [`ctrl_memory.py`](../../../sw/litex/ctrl_memory.py) allows it. It was 59.0 by [the ruling of 2026-10-29](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6505997821) on #665, and 59.5 by that [of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6839847820) on #894.
+At `8x8`, and only there, the image and the SoC's memory plan name the ledgered point `platform-8x8-two-interfaces`, for which [`ctrl_memory.py`](../../../sw/litex/ctrl_memory.py) allows 66.0 RAMB36. It was 59.0 by [the ruling of 2026-10-29](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6505997821) on #665, and 59.5 by that [of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6839847820) on #894.
 
 `--cpu-clock` names the CPU clock: `sys`, the product's 100 MHz, by default, or `milan`, the 50 MHz history clock. The bus stays at 100 MHz.
 `--arm answering` runs the labelled answering-face arm ([The SoC and the testbench](#the-soc-and-the-testbench)), the only arm with H-COUNTERS. Without `--arm` the formal arm runs, `idle`.
