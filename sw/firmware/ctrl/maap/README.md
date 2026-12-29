@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # Bare-metal MAAP
 
-F2 supplies an opt-in MAAP owner for the control loop.
-The shipping image still uses the fabric owner.
+F2 supplies the MAAP owner of the control loop.
+The split build, the shipping default, uses it.
+The all-fabric build uses the fabric owner.
 IEEE 1722-2016 Annex B defines the protocol.
 The [service contract](../../../../docs/reference/FR_NFR.md#342-control-service-test-hooks)
 defines H-MAAP; host evidence does not establish target or wire timing.

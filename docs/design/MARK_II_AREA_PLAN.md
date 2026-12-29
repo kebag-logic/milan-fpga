@@ -6,6 +6,8 @@ The owner decided that target and its means on 2026-10-31.
 The Mark II sections come first and govern.
 The Mark I sections after them are measurement history.
 
+The move of gPTP to firmware (step F6 here) waits for measurements (#884).
+
 Each figure is marked as a measurement or an estimate.
 This page changes documentation only.
 

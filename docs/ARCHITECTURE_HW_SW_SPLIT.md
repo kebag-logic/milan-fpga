@@ -53,7 +53,7 @@ The second column is the all-fabric build, which stays until the switch-over.
 | SRP (MRP, MSRP, MVRP) | protocol processor | bare-metal core using lwSRP | Registration and admission decisions; coherent licence updates, per AVB interface (Milan v1.2 8.3.5) |
 | Boot, identity, diagnostics and saved-state orchestration | bare-metal core | bare-metal core | Generated image identity and transactional persistence; a save is durable within 0.5 s (NFR-REL-03) |
 | Framing, timestamps and ingress filtering | fabric | fabric, on both ports | Only relevant control input reaches the core; rate limits bound load |
-| gPTP protocol, servo, BMCA and peer delay | fabric gPTP plane | fabric gPTP plane today. gPTP moves to flexPTP on the control CPU when measurements show fewer FPGA resources and no loss of quality against the fabric plane; hardware timestamps and the PTP clock stay in the fabric ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)). The surveyed fork serves one port per image, so one instance per AVB interface is an open owner question (#665 F6) | One time owner per AVB interface (Milan v1.2 8.3.4), atomic public state |
+| gPTP protocol, servo, BMCA and peer delay | fabric gPTP plane | fabric gPTP plane today. gPTP moves to flexPTP on the control CPU when measurements show fewer FPGA resources and no loss of quality against the fabric plane; hardware timestamps and the PTP clock stay in the fabric ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)). The surveyed fork serves one port per image, so one instance per AVB interface is an open owner question (#884) | One time owner per AVB interface (Milan v1.2 8.3.4), atomic public state |
 | PHC and event-message timestamps | fabric | fabric, one timestamp unit per port | Timestamps at the measurement plane, corrected for its latency (IEEE 802.1AS-2020 8.4.3) |
 | AVTP/AAF/CRF, physical audio and media clocks | fabric | fabric: the [shared stream engines](design/MARK_II_STREAM_ENGINES.md) beside the media clock | Audio deadlines have no firmware service dependency |
 | Media counters and admission enforcement | fabric | fabric | Coherent observations and applied licences; firmware serves protocol views |
@@ -91,6 +91,8 @@ One has a condition since: the move of gPTP (#884).
   gPTP [moves to flexPTP](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545820658) on the control CPU under [two conditions](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915).
   Measurements show fewer FPGA resources, the CPU's block RAM counted.
   They show no loss of quality against the fabric plane.
+  Quality means accuracy, lock time, grandmaster change and Pdelay turnaround.
+  All of it holds at the worst CPU load.
 - Hardware timestamping stays in fabric, on both ports.
 - `milan_csr` stays, for information and diagnostics only.
 - `milan_dp` keeps only the crossbar and the stream endpoints.
@@ -111,7 +113,7 @@ That proposal is not an owner decision.
 - The surveyed revision is branch `gptp` at `d116d3d`.
 - The owner confirms that source and licence before adoption.
 - Its one global core state allows one port per image.
-- Two-port use is an open owner question (#665 F6).
+- Two-port use is an open owner question (#884).
 
 The [stream-engine design](design/MARK_II_STREAM_ENGINES.md) covers the 32x32 datapath.
 It also derives the talker latency and save bounds.
@@ -125,7 +127,8 @@ The switch-over deletes the processor and its build switch.
 No all-fabric build remains, so nothing is maintained twice.
 
 The fabric gPTP plane is no part of that switch-over.
-It stays until gPTP moves (#884).
+It stays until the firmware meets both conditions (#884).
+The firmware must also pass the gPTP bench qualification.
 
 Then `KL_gptp_shadow` is deleted and the timestamp units remain.
 No function keeps a fabric fallback after its own switch-over.
@@ -295,7 +298,7 @@ The [target platform](../sw/firmware/ctrl/plat/README.md) runs the boot sequence
 The [placement switch](design/MAILBOX_SPLIT.md#the-placement-switch) builds that SoC's datapath without the processor.
 It connects the publication block and the face block to the datapath.
 The [two-placement simulation](../tb/verilator/milan_dp/README.md#the-two-placement-simulation-obj_twin_-665) runs the split firmware on that datapath beside the all-fabric one.
-It compares what each MAC sent.
+It compares what each MAC sent, with the gPTP plane off.
 F1's flash port runs on the split SoC's generated map, and its state port on the image's owners.
 Their [target cases](../tb/verilator/nvm_split_target/README.md) run on the split CPU's test SoC.
 There every step is within T_svc at both points; the capture is recorded, not bounded.

@@ -25,10 +25,10 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 | **Milan** | The professional-audio interoperability profile targeted at version 1.2. |
 | **AVTP** | IEEE 1722 media transport carrying presentation timestamps and validity fields. |
 | **AVDECC** | IEEE 1722.1 discovery, enumeration, control, and connection management. |
-| **ADP** | Entity discovery and advertise/depart protocol, implemented by the protocol processor. |
-| **AECP/AEM** | Enumeration/control protocol and its descriptor model. The current fabric placement serves the feature-ledger inventory; after the switch-over, Mark II firmware serves it, including notifications and counters. |
-| **ACMP** | Stream connection protocol. The selected control owner publishes settled binding state to the fabric; currently the protocol processor. |
-| **SRP/MSRP/MVRP** | Reservation and VLAN registration protocols implemented by the protocol processor. |
+| **ADP** | Entity discovery and advertise/depart protocol: in firmware in the split build, in the protocol processor in the all-fabric build. |
+| **AECP/AEM** | Enumeration/control protocol and its descriptor model. The split build serves it in firmware, including notifications and counters; the all-fabric build serves the feature-ledger inventory in the protocol processor. |
+| **ACMP** | Stream connection protocol. The selected control owner publishes settled binding state to the fabric: firmware in the split build, the protocol processor in the all-fabric build. |
+| **SRP/MSRP/MVRP** | Reservation and VLAN registration protocols: in firmware in the split build, in the protocol processor in the all-fabric build. |
 | **MAAP** | Multicast address acquisition for AVTP stream destinations. |
 | **AAF** | AVTP Audio Format transport for sampled audio. |
 | **CRF** | Clock Reference Format transport used to convey media-clock timing. |
@@ -87,11 +87,13 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 | **End station** | A device at the end of a network cable; here, [the FPGA board that sends and receives audio](guides/END_STATION.md). |
 | **Shape** | The number of audio streams in and out, such as 1x1 or 8x8. |
 | **Entity model** | What a controller can read about the box: its names, streams, formats and clock sources. |
-| **Bare-metal firmware** | RV32I program that owns boot policy, identity, CSR setup, diagnostics, and persistence orchestration. |
+| **Bare-metal firmware** | The program that owns boot policy, identity, CSR setup, diagnostics, and persistence orchestration; in the split build the control protocols too. |
 | **Split build** | The build that ships: control in firmware, audio and time in logic. `placement: split` selects it. |
 | **All-fabric build** | The [older build](overview/FULL_FPGA_SOLUTION.md) with the control part in logic too. |
+| **Flip** | The change that made the split build the shipping default (#665 S13). |
+| **Switch-over** | The later step that deletes the all-fabric processor, after the full qualification. |
 | **Mailbox** | The memory between logic and CPU, with one queue for each control protocol. |
-| **VexiiRiscv** | Cacheless RV32I softcore used by shipping configurations. |
+| **VexiiRiscv** | The softcore: RV32IM with caches in the split build, cacheless RV32I in the all-fabric build. |
 | **LiteX** | SoC construction framework used to integrate the softcore, memories, UART, flash, and Milan datapath. |
 | **Protocol processor** | Pinned fabric engine implementing IEEE 1722.1 and SRP, wrapped by `KL_pp_shadow`. |
 | **Class-D face** | Per-cycle processor publication bundle consumed directly by the datapath. |
