@@ -27,19 +27,19 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 227 |
+| current | 232 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **263** |
+| **total** | **268** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 35 | 34 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 116 | 116 | 0 | 0 | 0 | 0 |
-| overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
+| module READMEs | 120 | 120 | 0 | 0 | 0 | 0 |
+| overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 44 |
+| `tb/` | no | 45 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 41 |
+| `tb/verilator/` | yes | 42 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -104,7 +104,7 @@ Areas follow the directory tree.
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
 - [docs/fpga](#docsfpga) (2)
-- [docs/guides](#docsguides) (10)
+- [docs/guides](#docsguides) (11)
 - [docs/history](#docshistory) (22)
 - [docs/integration](#docsintegration) (8)
 - [docs/limitations](#docslimitations) (3)
@@ -114,11 +114,11 @@ Areas follow the directory tree.
 - [docs/templates](#docstemplates) (2)
 - [docs/testing](#docstesting) (14)
 - [docs/traceability](#docstraceability) (3)
-- [hdl](#hdl) (51)
+- [hdl](#hdl) (54)
 - [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (44)
+- [tb](#tb) (45)
 - [tests](#tests) (1)
 
 ### root
@@ -242,6 +242,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [docs/guides/BOARD_DEPLOYMENT.md](guides/BOARD_DEPLOYMENT.md) | bench/qualification | Board deployment guide | `sw/litex`, `configs`, `scripts` | current | no recorded contradiction | D0 | overview and guides |
+| [docs/guides/END_STATION.md](guides/END_STATION.md) | maintainer | What is an end station here? | `sw/builder`, `configs`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | overview and guides |
 | [docs/guides/IMPLEMENTATION_DEVELOPER.md](guides/IMPLEMENTATION_DEVELOPER.md) | maintainer | Implementation developer guide | `hdl/milan`, `sw/litex`, `hdl/common/csr` | current | no recorded contradiction | D0 | overview and guides |
 | [docs/guides/PROJECT_MANAGER.md](guides/PROJECT_MANAGER.md) | bench/qualification | Project manager guide | -- | current | no recorded contradiction | D0 | overview and guides |
 | [docs/guides/README.md](guides/README.md) | all readers | Choose your documentation path | -- | current | no recorded contradiction | D0 | overview and guides |
@@ -347,7 +348,7 @@ Areas follow the directory tree.
 | [docs/testing/ASSERTIONS.md](testing/ASSERTIONS.md) | verification | Assertion-based verification with bound SVA checkers | `tb/verilator/ptp_ts`, `tb/common`, `hdl/common` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_IMAGE.md](testing/CI_IMAGE.md) | verification | CI tools image | `ci/image`, `scripts`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_SIGNATURE.md](testing/CI_SIGNATURE.md) | verification | CI execution signatures | `scripts` | current | no recorded contradiction | area lane | testing and CI |
-| [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/builder`, `sw/litex` | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/litex`, `sw/builder`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
@@ -411,7 +412,10 @@ Areas follow the directory tree.
 | [hdl/milan/doc/KL_nvm_backend.md](../hdl/milan/doc/KL_nvm_backend.md) | maintainer | `KL_nvm_backend`: the device behind the saved state | `hdl/milan/doc`, `hdl/milan`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/doc/KL_pp_shadow.md](../hdl/milan/doc/KL_pp_shadow.md) | maintainer | `KL_pp_shadow`: the protocol processor in the datapath | `hdl/milan/doc`, `hdl/milan`, `tb/verilator/nvm_cosim`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/mailbox/README-tests.md](../hdl/milan/mailbox/README-tests.md) | verification | `milan/mailbox` -- modules & test coverage | `hdl/milan/mailbox` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
-| [hdl/milan/mailbox/doc/KL_mbx_rx.md](../hdl/milan/mailbox/doc/KL_mbx_rx.md) | maintainer | `KL_mbx_rx`: the receive side of the mailbox | `hdl/milan/mailbox`, `tb/verilator/mbx`, `sw/mailbox` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/milan/mailbox/doc/KL_mbx_dma.md](../hdl/milan/mailbox/doc/KL_mbx_dma.md) | maintainer | `KL_mbx_dma`: the record mover | `hdl/milan/mailbox`, `hdl/milan/chi`, `tb/verilator/mbx` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/milan/mailbox/doc/KL_mbx_evt.md](../hdl/milan/mailbox/doc/KL_mbx_evt.md) | maintainer | `KL_mbx_evt`: the mailbox's timers and events | `hdl/milan/mailbox`, `sw/mailbox`, `tb/verilator/mbx`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/milan/mailbox/doc/KL_mbx_rx.md](../hdl/milan/mailbox/doc/KL_mbx_rx.md) | maintainer | `KL_mbx_rx`: the receive side of the mailbox | `hdl/milan/mailbox`, `sw/mailbox`, `tb/verilator/mbx` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/milan/mailbox/doc/KL_mbx_tx.md](../hdl/milan/mailbox/doc/KL_mbx_tx.md) | maintainer | `KL_mbx_tx`: the transmit side of the mailbox | `hdl/milan/mailbox`, `sw/mailbox`, `tb/verilator/mbx` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/map/README-parameters.md](../hdl/milan/map/README-parameters.md) | maintainer | README-parameters: `KL_map_records` | `hdl/milan/map`, `hdl/milan`, `scripts`, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/milan/map/README-tests.md](../hdl/milan/map/README-tests.md) | verification | `milan/map` -- modules & test coverage | `hdl/milan/map` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/milan/map/doc/KL_map_records.md](../hdl/milan/map/doc/KL_map_records.md) | maintainer | KL_map_records | `hdl/milan/map`, `tb/verilator/map_records`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
@@ -477,6 +481,7 @@ Areas follow the directory tree.
 | [tb/verilator/ctrl_service_budget/README.md](../tb/verilator/ctrl_service_budget/README.md) | verification | Split CPU service budget | `tb/verilator/ctrl_service_budget`, `tb/verilator/nvm_split_target`, `scripts`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_service_hooks/README.md](../tb/verilator/ctrl_service_hooks/README.md) | verification | The F2-F5 timing hooks on the target core (#665 S5) | `tb/verilator/ctrl_service_hooks`, `tb/verilator/ctrl_service_budget`, `tb/verilator/ctrl_split_boot`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_split_boot/README.md](../tb/verilator/ctrl_split_boot/README.md) | verification | Split boot simulation (#665 S3) | `tb/verilator/ctrl_split_boot`, `tb/verilator/ctrl_service_budget`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/ctrl_wire_timing/README.md](../tb/verilator/ctrl_wire_timing/README.md) | verification | Wire timing in the split simulation (#665 S8) | `tb/verilator/ctrl_wire_timing`, `tb/verilator/milan_dp`, `sw/firmware/ctrl`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/fw_service_budget/README.md](../tb/verilator/fw_service_budget/README.md) | verification | Firmware service-budget measurement | `tb/verilator/fw_service_budget`, `tb/verilator/nvm_capture_cpu`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_plane/README.md](../tb/verilator/gptp_plane/README.md) | verification | gptp_plane -- the time-sync plane against the real PHC | `tb/verilator/gptp_plane`, `tb/verilator/gptp_shadow`, `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_shadow/README.md](../tb/verilator/gptp_shadow/README.md) | verification | gptp_shadow -- the fabric slice, wide faces, loop closed in fabric | `tb/verilator/gptp_shadow`, `tb/verilator/gptp_plane`, `third_party/verilog-axis` | current | no recorded contradiction | area lane | module READMEs |

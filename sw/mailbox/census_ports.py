@@ -256,6 +256,7 @@ PORTS: dict[str, dict[str, Port]] = {
         "rx_tvalid_i": Port(("rx_valid_i",), "", "a beat is offered"),
         "rx_tready_i": Port(("rx_valid_i",), "", "the beat is taken: a byte reaches the mailbox"),
         "rx_tlast_i": Port(("rx_last_i",), "", "the frame's last beat"),
+        "rx_tuser_i": Port(("rx_valid_i",), "", "the frame is bad (FCS or length): no byte of it reaches the mailbox"),
         "m_axis_tx_tdata": Port(("tx_data_o",), "", "the control frames' egress, the switch widens the bytes"),
         "m_axis_tx_tkeep": Port(("tx_last_o",), "", "the last beat's bytes"),
         "m_axis_tx_tvalid": Port(("tx_valid_o",), "", "a beat is offered"),
@@ -322,8 +323,8 @@ PORTS: dict[str, dict[str, Port]] = {
 CLASS_D_NAMES = frozenset(PORTS["C"])
 
 #: The M rows of the frame path, by the wrapper's ports, and the ports of KL_mbx they carry.
-FRAME_ROWS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "m_axis_tx_tdata",
-              "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready")
+FRAME_ROWS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "rx_tuser_i",
+              "m_axis_tx_tdata", "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready")
 FRAME_PINS = frozenset(("rx_valid_i", "rx_ready_o", "rx_data_i", "rx_last_i", "tx_valid_o", "tx_ready_i",
                         "tx_data_o", "tx_last_o"))
 

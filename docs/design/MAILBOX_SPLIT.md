@@ -188,13 +188,16 @@ SRP record and one for any other channel's (#1121;
 [FR_NFR.md 3.4.1](../reference/FR_NFR.md)).
 The driver stamps SEQ; the count
 belongs to one run of the firmware, since the transmit rings are not
-readable and a restart cannot resume it.
+readable and a restart cannot resume it. How the module
+sends one record: [`KL_mbx_tx`](../../hdl/milan/mailbox/doc/KL_mbx_tx.md).
 
 Every event source is **coalesced**: a source holds at most one unposted
 record and posts its state at posting time, only into four free words. The
 ring therefore cannot overflow and drop the last state of anything. A link
-that flaps while the ring is full posts its level once; ticks counted while
-their record waits are posted as one record with the count.
+that flaps while the ring is full posts its level once, or nothing if it is
+back at the level it posted last. Ticks counted while
+their record waits are posted as one record with the count. How the module
+does it: [`KL_mbx_evt`](../../hdl/milan/mailbox/doc/KL_mbx_evt.md).
 
 The doorbells are the counter writes themselves: RX_TAIL releases RX space,
 TX_HEAD commits TX records, EVT_TAIL releases events. A counter the host
@@ -414,7 +417,8 @@ CPU (`cpu_wait_r`). Its ring address is a register that moves with the ring
 index, loaded at a move's start and at each answer, so `KL_mbx`'s write
 decode reads no add on the mover's address; it costs no cycle (#927).
 [Split control memory, section 13](SPLIT_CONTROL_MEMORY.md#13-the-larger-fetch-l1-and-the-record-mover)
-gives its measurement.
+gives its measurement, and
+[`KL_mbx_dma`](../../hdl/milan/mailbox/doc/KL_mbx_dma.md) shows a transfer.
 
 Every AXI4-Lite output is a register or a function of registers only: no
 path runs from an input to an output (AMBA AXI, IHI0022H, A3.1.1 and
@@ -1846,6 +1850,9 @@ ranges and refuses any other form.
 
 A newer window request wins over one the mailbox already timed out. Its
 stale answer carries the older tag, which `KL_mbx` discards.
+
+Both sides must be reset together, as the SoC does ([Reset](#the-soft-core-socs-control-host-interface)).
+After a reset of one side alone, a window can stop answering.
 
 Each window's requester (`KL_mbx_cdc_window`) changes its fields only on a
 datapath clock edge that leaves req low, and raises req no earlier than the

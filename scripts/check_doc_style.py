@@ -46,6 +46,7 @@ DOCUMENTS = (
     ROOT / "docs" / "history" / "v1" / "README.md",
 )
 READER_PAGES = (
+    ROOT / "docs" / "guides" / "END_STATION.md",
     ROOT / "docs" / "litex" / "CLOCK_DOMAINS.md",
 )
 READER_SECTIONS = ("How it works", "How to modify", "What a change affects")

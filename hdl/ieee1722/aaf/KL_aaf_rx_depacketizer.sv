@@ -13,8 +13,9 @@
  * Verdict: this module judges no PDU. KL_avtp_rx_monitor_ctx pulses pdu_enq_p_i when it has queued the
  * PDU of a frame, and later pdu_done_p_i when it has judged it (#948).
  *
- * Drop: a frame whose PDU was not queued is forgotten at its last beat. A frame that finds the store
- * full, or that ends before its payload does, is lost whole and counted in drops_o.
+ * Drop: a frame whose PDU was not queued is forgotten at its last beat; a frame with a wrong FCS is one of
+ * these (#1035). A frame that finds the store full, or that ends before its payload does, is lost whole and
+ * counted in drops_o.
  *
  * Output: one AXI-Stream frame per PDU and input, tuser the input, samples in the order of the wire
  * (big-endian, channels interleaved). Every beat has eight octets; the last is filled up with zeros.
@@ -46,7 +47,7 @@ module KL_aaf_rx_depacketizer #(
   input  wire         s_tlast_i,
 
   //! --- verdicts from the monitor -------------------------------------------
-  input  wire         pdu_enq_p_i,        //! pulse, three cycles after a frame's eighth beat:
+  input  wire         pdu_enq_p_i,        //! pulse, three cycles after a frame's last beat:
                                           //! its PDU is in the monitor's queue
   input  wire         pdu_done_p_i,       //! pulse: the oldest queued PDU has all its verdicts
   input  wire [N_STREAMS_P-1:0] pdu_done_mask_i, //! the inputs that get its payload
@@ -86,38 +87,9 @@ module KL_aaf_rx_depacketizer #(
   // ------------------------------------------------------------------ //
   wire tap_acc_w = s_tvalid_i && s_tready_i;
 
-  //! The parser matches on a frame's eighth beat, and pdu_enq_p_i follows 3 cycles after that beat. The
-  //! next frame's eighth beat is at least 8 cycles away, so the pulse is for the frame that passed its
-  //! own last. A frame may end on that beat (one channel at 48 kHz is 62 octets), so the store takes the
-  //! stream 3 cycles late: then it knows whether the PDU was queued before it takes the frame's end.
+  //! The parser matches on the last beat of a good frame, and pdu_enq_p_i follows 3 cycles after that beat.
+  //! The store takes the stream 3 cycles late, so the pulse stands beside the last beat of its own frame.
   localparam int ENQ_LAT_C = 3;
-  logic [3:0] tbc_r;                      //! beats of the frame on the stream, up to 8
-  logic       taw_r;                      //! its pulse may still come
-  logic       tq_r;                       //! its pulse has come
-  wire        tp7_w     = tap_acc_w && (tbc_r == 4'd7);
-  wire        enq_tap_w = pdu_enq_p_i && taw_r;
-
-  always_ff @(posedge clk_i) begin : tap_attrib
-    if (!rst_n) begin
-      tbc_r <= '0;
-      taw_r <= 1'b0;
-      tq_r  <= 1'b0;
-    end
-    else begin
-      if (enq_tap_w) begin
-        taw_r <= 1'b0;
-        tq_r  <= 1'b1;
-      end
-      if (tap_acc_w) begin
-        if (tbc_r != 4'd8) tbc_r <= tbc_r + 4'd1;
-        if (s_tlast_i)     tbc_r <= '0;
-      end
-      if (tp7_w) begin
-        taw_r <= 1'b1;
-        tq_r  <= 1'b0;
-      end
-    end
-  end : tap_attrib
 
   //! the stream, ENQ_LAT_C cycles late. The data has no reset, so that it can be a shift register: it
   //! is read only with its valid bit
@@ -146,11 +118,7 @@ module KL_aaf_rx_depacketizer #(
   // ------------------------------------------------------------------ //
   // Is the frame kept?                                                   //
   // ------------------------------------------------------------------ //
-  logic [3:0] bc_r;                       //! beats of the frame at the store, up to 8
-  logic       good_r;                     //! its PDU was queued
-  wire        m7_w      = in_acc && (bc_r == 4'd7);
-  wire        q7_w      = tq_r || enq_tap_w;
-  wire        fw_good_w = good_r || (m7_w && q7_w);
+  logic [2:0] bc_r;                       //! beats of the frame at the store, up to 5
 
   //! A frame is kept only with its whole payload (#948). data_len follows the VLAN flag, in beat 4;
   //! from there on wowe_r says how much is still to come. A frame with a queued PDU has at least eight
@@ -168,25 +136,22 @@ module KL_aaf_rx_depacketizer #(
   always_ff @(posedge clk_i) begin : write_verdict
     if (!rst_n) begin
       bc_r    <= '0;
-      good_r  <= 1'b0;
       wvlan_r <= 1'b0;
       wowe_r  <= '0;
     end
     else begin
-      if (m7_w) good_r <= q7_w;
       if (in_acc) begin
-        if (bc_r != 4'd8) bc_r <= bc_r + 4'd1;
-        if (bc_r == 4'd1)
+        if (bc_r != 3'd5) bc_r <= bc_r + 3'd1;
+        if (bc_r == 3'd1)
           wvlan_r <= (w_tdata_w[39:32] == 8'h81) && (w_tdata_w[47:40] == 8'h00);
         //! beat 4 has the octets 32 to 39 of the frame; the payload ends at 38 or 42 + data_len
-        if (bc_r == 4'd4)
+        if (bc_r == 3'd4)
           wowe_r <= wvlan_r ? 17'(wlen_w) + 17'd2
                             : ((wlen_w > 16'd2) ? 17'(wlen_w) - 17'd2 : 17'd0);
-        else if (bc_r > 4'd4)
+        else if (bc_r == 3'd5)
           wowe_r <= (wowe_r > 17'd8) ? wowe_r - 17'd8 : 17'd0;
         if (w_tlast_w) begin
           bc_r    <= '0;
-          good_r  <= 1'b0;
           wvlan_r <= 1'b0;
           wowe_r  <= '0;
         end
@@ -212,9 +177,12 @@ module KL_aaf_rx_depacketizer #(
   wire           full_w = (wp_r == {~fs_r[FW_C], fs_r[FW_C-1:0]});
   wire           wdrop_w = full_w || drop_r;
   wire           tl_w    = in_acc && w_tlast_w;
+  //! a frame with a queued PDU ends at the store
+  wire           fate_w  = tl_w && pdu_enq_p_i;
   //! the PDU was queued and its payload is not whole
-  wire           trunc_w = tl_w && fw_good_w && !wdrop_w && wshort_w;
-  wire           ovf_w   = tl_w && (wdrop_w || trunc_w);
+  wire           trunc_w = fate_w && !wdrop_w && wshort_w;
+  //! lost for want of room; a frame without a queued PDU, as one with a wrong FCS, is no loss
+  wire           ovf_w   = fate_w && (wdrop_w || trunc_w);
 
   always_ff @(posedge clk_i) begin : store_write
     if (in_acc && !wdrop_w) fmem_r[wp_r[FW_C-1:0]] <= {w_tlast_w, w_tdata_w};
@@ -234,7 +202,7 @@ module KL_aaf_rx_depacketizer #(
       else begin
         wp_r <= wp_r + 1'b1;
         if (w_tlast_w) begin
-          if (fw_good_w && !wshort_w) wc_r <= wp_r + 1'b1;
+          if (fate_w && !wshort_w) wc_r <= wp_r + 1'b1;
           else                        wp_r <= wc_r;
         end
       end
@@ -289,22 +257,17 @@ module KL_aaf_rx_depacketizer #(
   // ------------------------------------------------------------------ //
   // The queue of verdicts                                                //
   // ------------------------------------------------------------------ //
-  //! One entry for each pdu_enq_p_i, in that order. It is done when both are known: whether the store kept
-  //! the frame, and who gets its samples. The monitor has at most three PDUs without a verdict, and
+  //! One entry for each pdu_enq_p_i, in that order. It says whether the store kept the frame, and leaves when
+  //! the monitor has named who gets its samples. The monitor has at most three PDUs without a verdict, and
   //! one more entry can wait a cycle to leave, so four are enough.
   localparam int RQ_LOG2_C = 2;
   logic [RQ_LOG2_C:0]       rq_ap_r, rq_vp_r, rq_rp_r;   //! next to take, to get its mask, to leave
-  logic [(1 << RQ_LOG2_C)-1:0] rq_res_r;                 //! the store has decided
-  logic [(1 << RQ_LOG2_C)-1:0] rq_com_r;                 //! ...the frame was kept
-  logic [(1 << RQ_LOG2_C)-1:0] rq_drp_r;                 //! ...the frame was lost
+  logic [(1 << RQ_LOG2_C)-1:0] rq_com_r;                 //! the frame was kept
+  logic [(1 << RQ_LOG2_C)-1:0] rq_drp_r;                 //! the frame was lost
   logic [N_STREAMS_P-1:0]   rq_msk_r [1 << RQ_LOG2_C];   //! the inputs that get the samples
-  logic [RQ_LOG2_C:0]       te_r;                        //! the entry of the last pulse
   wire [RQ_LOG2_C-1:0]      rq_a_w = rq_ap_r[RQ_LOG2_C-1:0];
   wire [RQ_LOG2_C-1:0]      rq_h_w = rq_rp_r[RQ_LOG2_C-1:0];
-  //! a frame with a queued PDU ends at the store
-  wire                      fate_w = tl_w && fw_good_w;
-  wire [RQ_LOG2_C-1:0]      fate_e_w = enq_tap_w ? rq_a_w : te_r[RQ_LOG2_C-1:0];
-  wire                      retire_w = (rq_rp_r != rq_vp_r) && rq_res_r[rq_h_w];
+  wire                      retire_w = (rq_rp_r != rq_vp_r);
 
   //! The inputs of every frame that was kept, in the order of the store. 64 entries are enough: such a
   //! frame has at least eight beats, so 2048 octets hold 32
@@ -318,10 +281,8 @@ module KL_aaf_rx_depacketizer #(
       rq_ap_r   <= '0;
       rq_vp_r   <= '0;
       rq_rp_r   <= '0;
-      rq_res_r  <= '0;
       rq_com_r  <= '0;
       rq_drp_r  <= '0;
-      te_r      <= '0;
       idxq_wp_r <= '0;
       idxq_rp_r <= '0;
       drop_p_o  <= 1'b0;
@@ -331,16 +292,9 @@ module KL_aaf_rx_depacketizer #(
       drop_p_o <= 1'b0;
       //! a pulse without a frame cannot come from the monitor; its entry then leaves with nothing kept
       if (pdu_enq_p_i) begin
-        rq_res_r[rq_a_w] <= !taw_r;
-        rq_com_r[rq_a_w] <= 1'b0;
-        rq_drp_r[rq_a_w] <= 1'b0;
+        rq_com_r[rq_a_w] <= tl_w && !wdrop_w && !wshort_w;
+        rq_drp_r[rq_a_w] <= tl_w && (wdrop_w || wshort_w);
         rq_ap_r          <= rq_ap_r + 1'b1;
-        if (taw_r) te_r <= rq_ap_r;
-      end
-      if (fate_w) begin
-        rq_res_r[fate_e_w] <= 1'b1;
-        rq_com_r[fate_e_w] <= !wdrop_w && !wshort_w;
-        rq_drp_r[fate_e_w] <= wdrop_w || wshort_w;
       end
       if (pdu_done_p_i) begin
         rq_msk_r[rq_vp_r[RQ_LOG2_C-1:0]] <= pdu_done_mask_i;

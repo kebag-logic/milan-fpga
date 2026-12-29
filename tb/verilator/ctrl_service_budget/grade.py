@@ -31,6 +31,7 @@ from pathlib import Path
 import answers
 import held
 import join_grade
+import log_proof
 import mrpdu_grade
 import poll_grade
 import round_grade
@@ -143,8 +144,8 @@ class Log:
     traps: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     result: str = ''
-    #: The last run of idle passes ends in the pass the script's end cut short (sim_main.cpp
-    #: closes the pass in progress, then flushes that run), so it holds no whole idle pass.
+    #: The last run of idle passes ends in the pass the script's end cut short, so it holds no whole idle pass: a
+    #: log of the testbench before it ran its last pass to the end and counted its lines (log_proof.py).
     cut_idle: bool = False
 
     def ms_of(self, sys_cycles: int) -> float:
@@ -214,8 +215,7 @@ def parse(text: str, sys_hz: int, cpu_hz: int) -> Log:
         elif kind in ('ENTRY', 'PARTICIPANT'):
             entry(log, kind, rest)
         elif kind in ('SPAN', 'CALL'):
-            # The saved-state store's traced calls (#665): nvm_split_target grades them; this grader reads none.
-            log.traced.append((kind, *rest))
+            log.traced.append(log_proof.traced(kind, rest))
         elif kind in ('LINK', 'GM'):
             log.pads.append((int(rest[0]), kind, int(rest[1])))
         elif kind == 'DATAPATH':
@@ -253,6 +253,7 @@ def parse(text: str, sys_hz: int, cpu_hz: int) -> Log:
             log.steps.append((int(rest[0]), ' '.join(rest[2:])))
         elif kind == 'SUMMARY':
             log.summary = dict(kv.split('=', 1) for kv in rest)
+            log.cut_idle = log.cut_idle and 'lines' not in log.summary
         elif kind == 'MODULES':
             log.modules = {kv.split(':')[0]: int(kv.split(':')[1]) for kv in rest}
         elif kind == 'CODE':
@@ -282,42 +283,9 @@ def parse(text: str, sys_hz: int, cpu_hz: int) -> Log:
     held.unserved(pending_rx, log)
     log.writes.sort()
     log.reads.sort()
-    log.tx = tx_records(log.writes, commits)
+    log.tx = log_proof.tx_records(log.writes, commits)
     log.commits = commits
     return log
-
-
-def tx_records(writes: list[tuple[int, int, int]], commits: list[tuple[int, int, int]]) -> list[tuple]:
-    """Each committed TX record's cycle, channel, interface and length, off its header word.
-
-    A TX_HEAD write commits every record between the previous head and the new one; each record's word 0 holds its
-    length and interface.
-    """
-    ring: dict[int, dict[int, int]] = {ch: {} for ch in TX_RING}
-    head = {ch: 0 for ch in TX_RING}
-    out = []
-    w = 0
-    for cycle, ch, value in sorted(commits):
-        while w < len(writes) and writes[w][0] <= cycle:
-            _, word, data = writes[w]
-            for c, (base, words) in TX_RING.items():
-                if base <= word < base + words:
-                    ring[c][word - base] = data
-            w += 1
-        base, words = TX_RING[ch]
-        at = head[ch]
-        while (value - at) & 0xFFFF:
-            w0 = ring[ch].get(at % words)
-            if w0 is None:
-                raise Refusal(f'TX record header at {at} of channel {ch} was never written')
-            length, interface = w0 & 0xFFFF, (w0 >> 16) & 0xF
-            frame = bytearray()
-            for k in range((length + 3) // 4):      # little-endian lanes, byte k at bits 8k (mbx_wire.h)
-                frame += ring[ch].get((at + 2 + k) % words, 0).to_bytes(4, 'little')
-            out.append((cycle, ch, interface, bytes(frame[:length])))
-            at = (at + 2 + (length + 3) // 4) & 0xFFFF
-        head[ch] = value
-    return out
 
 
 #: GET_AS_PATH's command_type (IEEE 1722.1-2021 Table 7-126).
@@ -955,6 +923,7 @@ def grade(text: str, group: scenario.Group, sys_hz: int, cpu_hz: int,
     log = parse(text, sys_hz, cpu_hz)
     log.programmed = programmed(text)
     refuse_run(log, group)
+    log_proof.refuse_interfaces(log, group.name, shape_costs.interfaces(at))
     timeouts = [s for _, s in log.steps if s.endswith('TIMEOUT')]
     grader = Grader(log)
     marks = {name: cycle for cycle, name in log.marks}
@@ -977,8 +946,7 @@ def grade(text: str, group: scenario.Group, sys_hz: int, cpu_hz: int,
         rows += service(grader, group, marks['composed'], marks['composed_end'])
     rows += save_grade.held(grader, group)
     rows += mrpdu_grade.rows(grader, group)
-    # The script's end closes the pass in progress: the run it flushes holds that cut pass, so
-    # neither its minimum nor its maximum is a whole idle pass's.
+    # a run with a pass the script's end cut has neither a whole idle pass's minimum nor its maximum
     whole = log.idle[:-1] if log.cut_idle else log.idle
     idle_max = max((m for _, _, m in whole), default=0)
     idle_min = min((m for _, m, _ in whole if m), default=0)

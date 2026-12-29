@@ -84,6 +84,9 @@ Current product terminology for the bare-metal Milan v1.2 end station.
 
 | Term | Meaning |
 |---|---|
+| **End station** | A device at the end of a network cable; here, [the FPGA board that sends and receives audio](guides/END_STATION.md). |
+| **Shape** | The number of audio streams in and out, such as 1x1 or 8x8. |
+| **Entity model** | What a controller can read about the box: its names, streams, formats and clock sources. |
 | **Bare-metal firmware** | RV32I program that owns boot policy, identity, CSR setup, diagnostics, and persistence orchestration. |
 | **Split build** | The build that ships: control in firmware, audio and time in logic. `placement: split` selects it. |
 | **All-fabric build** | The [older build](overview/FULL_FPGA_SOLUTION.md) with the control part in logic too. |

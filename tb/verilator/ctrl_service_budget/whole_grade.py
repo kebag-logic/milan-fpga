@@ -17,6 +17,7 @@ from bisect import bisect_left
 
 import grade
 import mrpdu_grade
+import poll_grade
 import scenario
 import shape_costs
 
@@ -58,7 +59,7 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape) -> dict:
     A pass that writes nothing to the mailbox carries no modules, and can carry no round that tried a port."""
     builds = sorted(cycle for cycle, name in log.entries if name == mrpdu_grade.BUILD)
     srp = scenario.CH['srp']
-    frames = sorted(cycle for cycle, ch, _ in log.commits if ch == srp)
+    frames = poll_grade.committed(log).get(srp, [])
     limits = {kind: us * log.cpu_hz // 1_000_000 for kind, us in stated_us(interfaces).items()}
     aged = {start for _, start, _, _, was in log.stepped if was}
     span = [(p.start_sys, p.cycles, 'step' if p.start_sys in aged else None) for p in log.passes
@@ -120,7 +121,7 @@ def redeclared(log: grade.Log, interfaces: int | shape_costs.Shape, group: str) 
         return dict(passes=[], over=[])
     builds = sorted(cycle for cycle, name in log.entries if name == mrpdu_grade.BUILD)
     srp = scenario.CH['srp']
-    frames = sorted(cycle for cycle, ch, _ in log.commits if ch == srp)
+    frames = poll_grade.committed(log).get(srp, [])
     listened = sorted(cycle for cycle, ch, _, frame in log.tx if ch == srp and listener_message(frame))
     limits = {kind: us * log.cpu_hz // 1_000_000 for kind, us in stated_us(interfaces).items()}
     passes, over = [], []

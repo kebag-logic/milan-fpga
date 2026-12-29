@@ -110,7 +110,7 @@ module aaf_audio_loop_wrap #(
     .cfg_stream_id_i (cfg_sid_i),
     .cfg_stream_en_i (bound_i),
     .s_tdata_i (ax_tdata), .s_tkeep_i (ax_tkeep),
-    .s_tvalid_i (ax_tvalid), .s_tready_i (1'b1), .s_tlast_i (ax_tlast),
+    .s_tvalid_i (ax_tvalid), .s_tready_i (1'b1), .s_tlast_i (ax_tlast), .s_tuser_i (1'b0),
     .match_valid_o (match_w),
     .match_index_o (), .stream_id_o (), .avtp_ts_o (ts_w),
     .subtype_o (subtype_w), .ts_valid_o (),

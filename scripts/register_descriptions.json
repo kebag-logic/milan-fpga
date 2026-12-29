@@ -204,7 +204,7 @@
             ],
             [
               "`RX_FIFO_GOOD_FRAME`",
-              "datapath MAC-RX AXIS accepted `tlast`",
+              "datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too",
               "✅"
             ],
             [
@@ -2529,7 +2529,7 @@
       "name": "AVTP RX timestamp delta",
       "purpose": "Signed timestamp delta at the last accepted PDU.",
       "fields": {
-        "AVTPRX_TSD": "signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](docs/design/TIME_SYNC.md#presentation-validity))"
+        "AVTPRX_TSD": "signed ts_delta = `avtp_timestamp - ptp_now` (ns) at the last accepted STREAM_INPUT[0] PDU -- the stream-sync error signal (LATE counts when delta < 0, EARLY beyond offset + margin; [presentation validity](docs/design/TIME_SYNC.md#presentation-validity)). `ptp_now` is the time of the accept, which since #1035 follows the frame's last beat, not its eighth: the value is lower by the rest of the frame"
       },
       "notes": []
     },
@@ -2722,7 +2722,7 @@
       "name": "CRF timestamp delta",
       "purpose": "Signed crf_ts minus ptp_now at the last PDU.",
       "fields": {
-        "CRF_DELTA": "signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input"
+        "CRF_DELTA": "signed `crf_ts - ptp_now` (ns) at each accepted PDU -- phase, same signed-delta contract as `AVTPRX_TSD` (0x6EC); carries the talker+transit constant, deliberately NOT a servo input. Since #1035 `ptp_now` is taken after the frame's last beat, as for `AVTPRX_TSD`"
       },
       "notes": []
     },
@@ -3568,7 +3568,7 @@
               "`0x89C`",
               "`LTAP_RX_D0`",
               "`0`",
-              "MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max"
+              "MAC_RX→ACCEPT: `[15:0]` last, `[31:16]` max. From a frame's first beat to its accept, which follows the last beat, so a longer frame reads more. Before #1035 the accept followed the eighth beat"
             ],
             [
               "11",
@@ -3582,7 +3582,7 @@
               "`0x8A4`",
               "`LTAP_RX_D1`",
               "`0`",
-              "ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max"
+              "ACCEPT→DEPKT: `[15:0]` last, `[31:16]` max. Shorter since #1035, as the accept comes later"
             ],
             [
               "13",

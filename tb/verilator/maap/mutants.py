@@ -121,6 +121,8 @@ MUTANTS = (
      "M8 B.2 truncated PROBE-state input has no effect"),
     ("m8_missing_bytes_accepted", "M8", "&& rx_bytes_valid_r && rx_beat_complete_w", "",
      "M8 B.2 truncated DEFEND-state input has no effect"),
+    ("wrong_fcs_taken", SUPPORTING, "is_maap_r && !rx_tuser_i &&", "is_maap_r &&",
+     "#1035 wrong FCS in DEFEND state has no effect"),
     ("m7_accept_invalid_seed", "M7", " && seed_in_pool_w", "",
      "M7 Table B.9 invalid supplied range refused"),
     ("m7_reject_valid_boundary", "M7", "seed_end_w <= {1'b0, POOL_SIZE_C}",

@@ -1684,9 +1684,10 @@ python3 tb/verilator/milan_dp/split_parallel.py --selftest
 the datapath's split branch and the #839 transmit gate on its control lane,
 `KL_mbx_cdc`, its window, `KL_ctrl_split` and the control lane's frame FIFO
 (`KL_ctl_tx_fifo`, cut through, #1115). Each is built through the leg's recipe
-and must fail on the check it names, after a clean control passes. Eleven of
+and must fail on the check it names, after a clean control passes. Fourteen of
 them hold the Talker declaration's encoding, the tap's tuples and its drop
-count, and the datapath's own count wired to `PP_DIAG[15:8]`. Two hold the
+count, its refusal of a frame with a wrong FCS (#1035), and the datapath's own
+count and bad-frame mark wired to it. Two hold the
 licence's path to the stream gate: the licence on the next source's ACTIVE
 term, and the CRF source's licence term on source 0's gate (#867). Two hold
 #839's transmit gate on the firmware's control lane: the lane taken past the
@@ -1909,6 +1910,28 @@ Not held here:
   pulse while the leg waits for it, which is not graded), a pdelay change and
   a domain change (the register file serves domain 0). A second hop in the
   path beyond the peer's.
+
+The same recipe builds the top at another shape and interface count for the
+[wire-timing harness](../ctrl_wire_timing/README.md) (#868):
+`make build-split SPLIT_SHAPE=endstation_ax7101_8x8 SPLIT_STREAMS=8 SPLIT_IF=2`.
+`SPLIT_SHAPE` names the generated config directory, `SPLIT_STREAMS` the
+datapath's `N_STREAMS` (`tb_split_top`'s `N_STREAMS_P`), and `SPLIT_IF`
+`KL_mbx`'s interfaces. Past one, the package, top and header are the contract
+generator's variant (`gen_mailbox.py --variant-interfaces`), written into
+`SPLIT_MDIR`. Interface 0 is the datapath's, through `KL_mbx_cdc`. Every
+other interface has no datapath behind it: the bench drives it as the
+[CPU budget harness](../ctrl_service_budget/README.md#the-test-soc) drives
+`KL_mbx`. It gives the link level, and the frames at the mailbox's own byte
+boundary, a whole frame at a time between interface 0's. The top
+acknowledges the commit at the contract's bound, and holds the windows,
+grandmaster and face events idle. `p_mbx_tx_end`, `p_mbx_tx_if` and
+`p_mbx_tx_ch` observe each frame leaving `KL_mbx`. The defaults are the
+shipping shape with one interface, with the split leg's and the twin's own
+command line, so both legs build and run as before. `make print-split-srcs`,
+at the same variables, prints the recipe's whole source list: the datapath's,
+`KL_mbx`'s (the variant's past one interface) and `tb_split_top`'s. The
+wire-timing harness records each of them, so a reused build is refused once
+any of them changes.
 
 ## The two-placement simulation (`obj_twin_*`, #665)
 
