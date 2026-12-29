@@ -597,7 +597,7 @@ def whole_suite(shard: str | None, path: Path | None) -> int:
     with OwnedProcesses() as owner:
         for name in selected:
             if name in PARTS:
-                status, output = owner.run(["make", "-s", "--no-print-directory", PARTS[name]], cwd=HERE)
+                status, output = owner.run(["make", "--no-print-directory", PARTS[name]], cwd=HERE)
                 print(output, end="")
                 receipt.record(name, "pass" if status == 0 else "failed", status, output)
                 failures += status != 0

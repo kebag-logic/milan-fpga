@@ -616,6 +616,14 @@ and 27 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
 
+`gptp_shadow` became the ninth with #1086's receipt-timeout phase and its six
+planted defects: in one piece it overran its 1800-second limit in the local full
+run, where it had taken 1109 seconds before. The three legs took 4272 CPU
+seconds, and the suite before the change 2740 (its parts, with the mean of
+eight of its eighteen controls for all of them), so the hosted 1101 seconds
+scale to 1716: 560, 602 and 554 by the legs' shares. The first hosted windows
+replace these figures.
+
 The sweep's eight preflight self-tests run once per head, in the
 `verilator-preflight` job ("Verilator preflight"), and not on every worker.
 They took 76 to 97 seconds of each of the nineteen workers in run 45326076983
