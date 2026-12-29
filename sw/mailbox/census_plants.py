@@ -890,6 +890,9 @@ def split_arms(table: dict, row: Any) -> list[PortArm]:
         PortArm("a split M carrier of another width, a field of the same struct port",
                 "split M port o_ctl_link_up is 1 bits; its carrier evt_i.gm_id holds 64", "split-width",
                 ports=edited(M={**m_rows, "o_ctl_link_up": row(("evt_i.gm_id",), "", ("link_up_i",))})),
+        PortArm("a split M carrier of another width beside a frame port", "split M port o_ctl_link_up: its carrier "
+                "rx_data_i is not a field of a struct port of KL_mbx", "split-contract",
+                ports=edited(M={**m_rows, "o_ctl_link_up": row(("evt_i.gm_id", "rx_data_i"), "", ("link_up_i",))})),
         PortArm("a face event no row carries",
                 "the face event AMAP_LIVE_WRITE is carried by no port of the split datapath", "split-every-field",
                 ports=edited(E={k: v for k, v in e_rows.items() if k != "o_ctl_amap_wr_p"})),
@@ -922,13 +925,24 @@ def port_arms(ports: dict, excluded: tuple[str, ...], row: Any) -> list[PortArm]
         PortArm("an F carrier contract 2.3 does not define",
                 "F port aecp_identify_o: its carrier F_ENTITY.IDENT is not defined by contract 2.3", "port-contract",
                 ports=edited(F={**f_rows, "aecp_identify_o": row(("F_ENTITY.IDENT",), "", "planted")})),
-        PortArm("an M carrier KL_mbx does not declare", "M port link_up_i: its carrier link_i is not a port of KL_mbx",
-                "port-contract", ports=edited(M={**m_rows, "link_up_i": row(("link_i",), "", "planted")})),
-        PortArm("an M carrier that is a struct port whole", "M port link_up_i: its carrier evt_i is not a port of "
-                "KL_mbx", "port-contract", ports=edited(M={**m_rows, "link_up_i": row(("evt_i",), "", "planted")})),
-        PortArm("an M carrier no field of its struct port", "M port link_up_i: its carrier evt_i.link is not a port "
-                "of KL_mbx", "port-contract",
+        PortArm("an M carrier KL_mbx does not declare", "M port link_up_i: its carrier link_i is not a field of a "
+                "struct port of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "link_up_i": row(("link_i",), "", "planted")})),
+        PortArm("an M carrier that is a struct port whole", "M port link_up_i: its carrier evt_i is not a field "
+                "of a struct port of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "link_up_i": row(("evt_i",), "", "planted")})),
+        PortArm("an M carrier no field of its struct port", "M port link_up_i: its carrier evt_i.link is not a "
+                "field of a struct port of KL_mbx", "port-contract",
                 ports=edited(M={**m_rows, "link_up_i": row(("evt_i.link",), "", "planted")})),
+        PortArm("an M carrier of another width beside a frame port", "M port link_up_i: its carrier rx_data_i is not a "
+                "field of a struct port of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "link_up_i": row(("evt_i.gm_id", "rx_data_i"), "", "planted")})),
+        PortArm("a plain port of the host side as an M carrier", "M port link_up_i: its carrier host_wdata_i is not a "
+                "field of a struct port of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "link_up_i": row(("host_wdata_i",), "", "planted")})),
+        PortArm("a field of a struct port on a row of the frame path", "M port rx_tvalid_i: its carrier evt_i.link_up "
+                "is not a frame port of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "rx_tvalid_i": row(("evt_i.link_up",), "", "planted")})),
         PortArm("an F carrier narrower than its port",
                 ("F port aecp_cur_config_o is 16 bits", "its carrier F_ENTITY.IDENTIFY holds 8"), "port-width",
                 ports=edited(F={**f_rows, "aecp_cur_config_o": row(("F_ENTITY.IDENTIFY",), "", "planted")})),

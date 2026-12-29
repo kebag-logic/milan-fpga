@@ -29,8 +29,9 @@ carrier by an event type, an M carrier by KL_mbx's port list, which has a
 struct port's fields and not the port whole. An F, R or E carrier is as wide
 as its port, per source or per sink where the row says so, in every shape,
 for no more streams than the contract's sources and sinks. So is an M carrier
-that is a field of a struct port. A plain M carrier is a port of the frame
-path, whose width the switch changes on the way, so only its name is checked.
+that is a field of a struct port. The rows of the frame path, ``FRAME_ROWS``,
+carry the plain ports ``FRAME_PINS`` instead. The switch changes the width on
+the way, so only their names are checked. No other row may name a plain port.
 
 WHAT A NAME DOES NOT SAY. An M carrier is judged by KL_mbx's declarations, not
 by its body: a field that KL_mbx declares and never reads or drives is still a
@@ -320,6 +321,12 @@ PORTS: dict[str, dict[str, Port]] = {
 #: The class C population must be exactly publication_census.py's.
 CLASS_D_NAMES = frozenset(PORTS["C"])
 
+#: The M rows of the frame path, by the wrapper's ports, and the ports of KL_mbx they carry.
+FRAME_ROWS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "m_axis_tx_tdata",
+              "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready")
+FRAME_PINS = frozenset(("rx_valid_i", "rx_ready_o", "rx_data_i", "rx_last_i", "tx_valid_o", "tx_ready_i",
+                        "tx_data_o", "tx_last_o"))
+
 #: A KL_mbx port declaration: its direction, its struct type (empty for a plain port) and its name.
 PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:(?:wire|logic)\b\s*)?(mbx_\w+_t\b)?\s*(?:\[[^\]]*\])?\s*(\w+)\s*,?",
                        re.M)
@@ -344,6 +351,13 @@ def mbx_port_widths(text: str, structs: dict[str, list[tuple[str, int]]]) -> dic
     for _way, kind, port in PORT_DECL.findall(text.split(");", 1)[0]):
         out |= {f"{port}.{field}": bits for field, bits in structs[kind]} if kind else {port: None}
     return out
+
+
+def mbx_pool(ports: dict[str, int | None], frame: bool) -> tuple[dict[str, int | None], str]:
+    """What an M row may carry, and its name: a row of the frame path a frame pin, any other row a field of a struct
+    port, so that a carrier without a width cannot switch off the comparison of the others."""
+    pool = {name: bits for name, bits in ports.items() if (name in FRAME_PINS if frame else bits is not None)}
+    return pool, "a frame port of KL_mbx" if frame else "a field of a struct port of KL_mbx"
 
 
 @functools.lru_cache(maxsize=1)
@@ -454,9 +468,9 @@ def survey_ports(fl: Any, pc: ModuleType, table: dict[str, dict[str, Port]] | No
         for port, row in sorted(table.get(cls, {}).items()):
             if port not in dirs:
                 continue
-            pool = known.mbx_ports if cls == "M" else known.events if cls == "E" else known.fields
+            pool, what = (mbx_pool(known.mbx_ports, port in FRAME_ROWS) if cls == "M" else
+                          (known.events if cls == "E" else known.fields, "defined by contract 2.3"))
             bad = [c for c in row.carrier if c not in pool]
-            what = "a port of KL_mbx" if cls == "M" else "defined by contract 2.3"
             if (bad or not row.carrier) and live("port-contract"):
                 out.append(f"{cls} port {port}: its carrier {', '.join(bad) or '(none)'} is not {what}")
                 continue

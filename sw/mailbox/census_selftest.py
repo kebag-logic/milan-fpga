@@ -90,6 +90,7 @@ class Arm:
     rides: bool = False                     # judged on the netlist of a tracked-source arm, never elaborated
     split: Any = None                       # publication_census.SplitPlan: also censused in the split placement
     alone: bool = False                     # census_plants.Plant.alone
+    absent: str | None = None               # words no finding may carry, for the verdict to hold
 
 
 def arms(src: pc.Sources) -> list[Arm]:
@@ -120,13 +121,14 @@ def arms(src: pc.Sources) -> list[Arm]:
 
 
 def paired_arms(src: pc.Sources) -> list[Arm]:
-    """One wrong carrier written into the port table and the split table alike, so the two agree with each other:
-    each table's own rule must refuse it."""
+    """One wrong carrier written into the port table and the split table alike: the two agree with each other, which
+    the absent words hold, so each table's own rule must refuse it."""
     wrong = ("evt_i.gm_id",)
     ports, split = census_ports.PORTS, census_split.SPLIT_PORTS
-    both = {"ports": {**ports, "M": {**ports["M"], "link_up_i": census_ports.Port(wrong, "", "planted")}},
-            "split": pc.SplitPlan({**split, "M": {**split["M"],
-                                                  "o_ctl_link_up": census_split.Face(wrong, "", ("link_up_i",))}})}
+    port_table = {**ports, "M": {**ports["M"], "link_up_i": census_ports.Port(wrong, "", "planted")}}
+    split_table = {**split, "M": {**split["M"], "o_ctl_link_up": census_split.Face(wrong, "", ("link_up_i",))}}
+    both = {"ports": port_table, "split": pc.SplitPlan(split_table, wrapper=port_table),
+            "absent": "stands for link_up_i, whose carrier"}
     return [Arm(f"both censuses: one wrong M carrier in both tables, as the {name} reads it", src, pc.CENSUS, word,
                 rule, rides=True, **both)
             for name, word, rule in (
@@ -189,6 +191,9 @@ def refused(arm: Arm, got: list[str]) -> tuple[bool, str]:
         return not got, f"{len(got)} finding(s)" + "".join(f"\n    {f}" for f in got[:3])
     words = (arm.word,) if isinstance(arm.word, str) else arm.word
     hit = [f for f in got if all(w in f for w in words)]
+    stray = [f for f in got if arm.absent and arm.absent in f]
+    if stray:
+        return False, f"refused for another reason too ({stray[0]})"
     return bool(hit), f"refused ({hit[0]})" if hit else f"accepted ({got[:1] or 'no finding'})"
 
 

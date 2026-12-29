@@ -60,8 +60,8 @@ RULES = {
     "port-one-class": "a port two classes name fails",
     "port-stale": "a port row naming a port the wrapper does not declare fails",
     "port-class-d": "class C is exactly the class-D census's population",
-    "port-contract": "an F, R or E row's carrier is defined by contract 2.3, an M row's is a port of KL_mbx or a "
-                     "field of one",
+    "port-contract": "an F, R or E row's carrier is defined by contract 2.3, an M row's is a field of a struct "
+                     "port of KL_mbx, or a frame port for a row of the frame path",
     "port-width": "an F, R or E carrier, and an M carrier that is a field of a struct port, is as wide as its port, "
                   "per stream where the row says so, for no more streams than the contract carries",
     "g-on-wire": "a G output whose cone reaches the wire fails",
