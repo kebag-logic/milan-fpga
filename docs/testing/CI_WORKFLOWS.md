@@ -729,11 +729,11 @@ they were dealt then:
 | Layout | projected | on the 5 older runs | on the 6 newer runs |
 |---|---:|---:|---:|
 | the largest windows, until #1301 | 1275 s | 1829 s | 1724 s |
-| medians of the 5 older runs alone | 1142 s | 1526 s | 1608 s |
+| medians of the 5 older runs alone | 1142 s | 1526 s | 1606 s |
 | the table as it is | 1091 s | 1495 s | 1516 s |
 
 The second row's last figure is the honest one, since that layout never saw
-those runs: inside the 1800 seconds, and 116 better than the old layout. The
+those runs: inside the 1800 seconds, and 118 better than the old layout. The
 third row is judged on its own runs. In 46 of the 1,155 places a run has no
 window for a suite, 33 of them the three `gptp_shadow` legs, whose bench changed
 since; there each layout is charged the suite's median, or its local figure

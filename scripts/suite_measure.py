@@ -24,8 +24,8 @@ SOURCE_RE = re.compile(r"median of [1-9]\d* runs?, \d{4}-\d\d-\d\d(?: to \d{4}-\
 
 
 def source_problems(table: str) -> list[str]:
-    """Rows of suite_durations.py whose figure does not name its source: each entry of its dictionaries, by syntax, must
-    stand alone on a line in the form of a row, so one written another way is named and not passed over."""
+    """Rows of suite_durations.py whose figure does not name its source: each literal entry of its dictionaries, by
+    syntax, must stand alone on a line in the form of a row. A figure set by other code is not looked for."""
     lines, problems = table.splitlines(), []
     entries = [(key or node, getattr(key, "value", None)) for node in ast.walk(ast.parse(table))
                if isinstance(node, ast.Dict) for key in node.keys]
