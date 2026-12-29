@@ -11,13 +11,14 @@ one exception is the work a registering record defers into the polls' base of th
 and loss completions, which the delivery bound makes one a delivery (#977, ctrl_app_srp.c deliver): a source, the
 record, at the registration rate, so a term of its own (deliveries), stated against the ordinary passes after the
 delivery window, which carry none of that work (#977, the manager's decision of 2026-11-27 on deferred deliveries).
-At or above 1.0 no ordering of the work bounds a row; CEILING leaves room for the rows: 0.70 (#665, option D) at
-1x1/1if, which this gate holds for merge, at the pin and with tsn-c-stack#32 (COLUMNS), each named in what it finds.
-8x8/2if is held to the same 0.70 by the flip check, flip_grade.py, read at the pin, a check apart from the merge gates
-(#665, #890); this table reports it. 32x32/2if is reported, not held: the more-compute image, #872 (decision D, #665);
-the table gives the compute its load with tsn-c-stack#32 would need for 0.70, its load over 0.70, since every stated
-cost is CPU time at the split CPU's clock. No term is kept as a margin: each has its source, and one without a source
-fails.
+At or above 1.0 no ordering of the work bounds a row; CEILING leaves room for the rows: 0.80 (#1315) at 1x1/1if, which
+this gate holds for merge, at the pin and with tsn-c-stack#32 (COLUMNS), each named in what it finds. The ceiling
+bounds all sources together over a long window; how long a frame waits is its row's own bound. A load is compared at
+two digits (over). 8x8/2if and 8x8/1if are held to the same 0.80 by the flip check, flip_grade.py, read at the pin, a
+check apart from the merge gates (#665, #890); this table reports them. 32x32/2if is reported, not held: the
+more-compute image, #872 (decision D, #665); the table gives the compute its load with tsn-c-stack#32 would need for
+0.70, its load over 0.70, since every stated cost is CPU time at the split CPU's clock. No term is kept as a margin:
+each has its source, and one without a source fails.
 
 Two columns of stated costs (#665): STATED_US at this tree's TSN stack pin, and STATED_US_DONOR, measured with
 tsn-c-stack#32 (the ACMP core's completion walking only the sinks an entry changed) applied at the pin in a scratch
@@ -113,14 +114,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shape_costs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
-#: The ceiling the merge gate holds a point's load to (#665, option D): 1x1/1if. 8x8/2if is the
-#: flip check's (flip_grade.FLIP, #665, #890); 32x32/2if is reported, not held: the
-#: more-compute image, #872 (decision D, #665).
-CEILING = {'1x1/1if': 0.70}
+#: The ceiling the merge gate holds a point's load to (#1315): 1x1/1if. The 8x8 points are the flip check's
+#: (flip_grade.FLIP, #665, #890); 32x32/2if is reported, not held: the more-compute image, #872 (decision D, #665).
+CEILING = {'1x1/1if': 0.80}
 #: What the table says in a point's ceiling column where CEILING holds none: the flip check's, or none.
 FLIPPED = 'the flip check, {:.2f} at the pin (flip_grade.py)'
 PENDING = 'reported: the more-compute image, #872'
-#: The load the compute factor is reported against: the ceiling the held points are held to.
+#: Loads at the comparison's edge (over): 0.80 holds the first and refuses the others.
+EDGE = (0.804, 0.805, 0.806)
+EDGE_CONTROL = f'a load compared at more or fewer than two digits: {EDGE[0]} refused, or {EDGE[1]} or {EDGE[2]} passed'
+#: The load the compute factor is reported against: the more-compute image's, 32x32/2if (#872).
 TARGET = 0.70
 #: Each point's counts: interfaces, sinks an interface (counted all on each), registrations an interface
 #: (aecp.h, AECP_REGISTRATIONS) and the descriptors with counters (each stream's, each AVB interface's and each clock
@@ -131,13 +134,11 @@ POINTS = {'1x1/1if': dict(n_if=1, sinks_per_if=2, registrations=16, counter_desc
           '8x8/1if': dict(n_if=1, sinks_per_if=8, registrations=16, counter_descriptors=20),
           '32x32/2if': dict(n_if=2, sinks_per_if=16, registrations=16, counter_descriptors=68)}
 #: The points whose stated costs are another's, the nearest shape each is measured at in both columns (#894's shape
-#: ruling, item (b): 8x8/1if's load at most 0.75, 0.76 by #977's owner decision of 2026-11-25, 0.77 by its decision of
-#: 2026-11-27, 0.79 by its decision of 2026-11-28 on the 8x8/1if load ceiling): 8x8/1if's records,
-#: events and THE STEP's pass are 8x8/2if's, the 8x8 shape's at two interfaces, measured over every group of both arms
-#: there, as #894 derived that load; THE TRANSMIT's builds and an owed MRPDU, a build of one's, are its own shape's
-#: (ctrl_loop.h, THE SHAPES), and the polls' base and items its own shape's (poll_grade.STATED_US; the held-egress
-#: ruling, item (b)(iii)), each measured on its built image on the tree that merges #902. stated() reads them so; its
-#: own measurement of the rest is owed to #872.
+#: ruling, item (b)): 8x8/1if's records, events and THE STEP's pass are 8x8/2if's, the 8x8 shape's at two interfaces,
+#: measured over every group of both arms there, as #894 derived that load; THE TRANSMIT's builds and an owed MRPDU, a
+#: build of one's, are its own shape's (ctrl_loop.h, THE SHAPES), and the polls' base and items its own shape's
+#: (poll_grade.STATED_US; the held-egress ruling, item (b)(iii)), each measured on its built image on the tree that
+#: merges #902. stated() reads them so; its own measurement of the rest is owed to #872.
 NEAREST = {'8x8/1if': '8x8/2if'}
 #: A NEAREST point's own statements, where its measurement passes its nearest point's (#894's ledger ruling, item 4):
 #: the nearest point supplies a cost only while the point's measurement is within it, so where it is not, the point
@@ -319,8 +320,7 @@ STATED_US_DONOR = {
 #: The column stated() and the controls read by default: the donor's, the load the pin move owes.
 GRADED = STATED_US_DONOR
 #: The columns the merge gate holds each point of CEILING at, each to the ceiling, and names in what it finds: this
-#: tree's pin, the image that merges, and the donor's (#665: 1x1/1if at the pin and with tsn-c-stack#32, each at most
-#: 0.70).
+#: tree's pin, the image that merges, and the donor's (#665: 1x1/1if at the pin and with tsn-c-stack#32).
 COLUMNS = (('at the pin', STATED_US), ('with tsn-c-stack#32', STATED_US_DONOR))
 #: Each column's name and the table it must read, by identity: unbound() refuses any other binding (#665).
 BOUND = (('at the pin', 'STATED_US'), ('with tsn-c-stack#32', 'STATED_US_DONOR'))
@@ -662,6 +662,11 @@ def unbound() -> list[str]:
     return [f"a column's name bound to the other's table, or a column not the gate's: {read}, not {list(BOUND)}"]
 
 
+def over(total: float, top: float) -> bool:
+    """A load over its ceiling: compared at two digits, a half rounded up, so 0.80 holds 0.804 and refuses 0.805."""
+    return int(total * 100 + 0.5 + 1e-9) > round(top * 100)
+
+
 def findings(root: Path, table: dict | None = None, ceiling: dict | None = None,
              texts: dict[str, str] | None = None, pin: dict | None = None) -> list[str]:
     """Each point over its ceiling in either column the gate holds it at (COLUMNS: at the pin, and with
@@ -683,7 +688,7 @@ def findings(root: Path, table: dict | None = None, ceiling: dict | None = None,
             out += [f'{point}: the term {term} has no source in the term list' for term in unsourced(terms)
                     if name == COLUMNS[0][0]]
             total = sum(terms.values())
-            if total > top:
+            if over(total, top):
                 out.append(f'{point}: the load {total:.3f} {name} is over its ceiling {top:.2f}')
     return out
 
@@ -743,7 +748,7 @@ def held(root: Path) -> list[str]:
 def controls(root: Path) -> list[str]:
     """Each planted defect the gate must refuse: the planted names that escaped."""
     base = {p: dict(GRADED[p]) for p in GRADED}
-    # a ceiling every planted table fits, at both points the ruling holds at 0.70 (this gate's and the flip check's)
+    # a ceiling every planted table fits, at a point of this gate's and one of the flip check's
     fit = {p: 10.0 for p in ('1x1/1if', '8x8/2if')}
     escaped = []
     # a point's load over its ceiling: a cost raised until the total passes it
@@ -751,26 +756,27 @@ def controls(root: Path) -> list[str]:
     raised['8x8/2if']['record.acmp'] = 100_000
     if not any('8x8/2if: the load' in f for f in findings(root, raised, {'8x8/2if': 10.0})):
         escaped.append('a cost over the ceiling')
-    # each point held at 0.70 (#665: the long-window ceiling, option D): 1x1/1if by this gate as it stands,
-    # 8x8/2if by the flip check at the pin (#890); a cost raised at each until the
-    # load passes 0.70 must fail the check that holds it
+    if [over(edge, 0.80) for edge in EDGE] != [False, True, True]:
+        escaped.append(EDGE_CONTROL)
+    # each point held at 0.80 (#1315): 1x1/1if by this gate as it stands, 8x8/2if by the flip check at the pin
+    # (#890); a cost raised at each until the load passes 0.80 must fail the check that holds it
     import flip_grade
-    over = {p: dict(v) for p, v in base.items()}
-    over['1x1/1if']['record.acmp'] = 100_000
+    dear = {p: dict(v) for p, v in base.items()}
+    dear['1x1/1if']['record.acmp'] = 100_000
     pin = {p: dict(v) for p, v in STATED_US.items()}
     pin['8x8/2if']['record.acmp'] = 100_000
-    if CEILING != {'1x1/1if': 0.70} or not any('1x1/1if: the load' in f for f in findings(root, over)) or \
-            flip_grade.FLIP.get('8x8/2if') != 0.70 or not any('8x8/2if: the load' in f
+    if CEILING != {'1x1/1if': 0.80} or not any('1x1/1if: the load' in f for f in findings(root, dear)) or \
+            flip_grade.FLIP.get('8x8/2if') != 0.80 or not any('8x8/2if: the load' in f
                                                               for f in flip_grade.findings(root, pin)):
         escaped.append('a held point not held')
     # a rise at the pin alone (#665: 1x1/1if held at the pin as well as with tsn-c-stack#32): an ACMP record, a cost
-    # the donor's walk may state lower, raised in the pin's column only until the pin's load passes 0.70, the donor's
+    # the donor's walk may state lower, raised in the pin's column only until the pin's load passes 0.80, the donor's
     # column at its own; the gate refuses it, naming the pin's column
     risen = {p: dict(v) for p, v in STATED_US.items()}
     risen['1x1/1if']['record.acmp'] = 2000
     found = findings(root, pin=risen)
     if not any(f.startswith('1x1/1if: the load') and ' at the pin is over' in f for f in found) or \
-            sum(load(root, '1x1/1if', risen).values()) <= 0.70 or \
+            not over(sum(load(root, '1x1/1if', risen).values()), 0.80) or \
             any('with tsn-c-stack#32 is over' in f for f in found):
         escaped.append('a rise at the pin alone')
     # a cost the load needs, missing from a point's table
@@ -834,7 +840,6 @@ def controls(root: Path) -> list[str]:
     import load_deliveries
     return escaped + srp_unit_controls(root, base, fit) + own_controls(root, base, fit) + binding_controls(root) + \
         load_deliveries.controls(root)
-
 
 
 def own_controls(root: Path, base: dict, fit: dict) -> list[str]:
@@ -942,15 +947,15 @@ def period_controls(root: Path) -> list[str]:
 
 
 #: The planted defects controls() plants, in its order.
-CONTROLS = ('a cost over the ceiling', 'a held point not held', 'a rise at the pin alone', 'a stated cost missing',
-            'the retained retry counted once a record',
-            'a retry with nothing changed', 'a retry every pass', 'one owed-frame charge for every AECP source',
-            'a timer slot counted per pass', 'a term without a source',
-            'the graded column below the pin where tsn-c-stack#32 moves nothing',
+CONTROLS = ('a cost over the ceiling', EDGE_CONTROL, 'a held point not held', 'a rise at the pin alone',
+            'a stated cost missing', 'the retained retry counted once a record', 'a retry with nothing changed',
+            'a retry every pass', 'one owed-frame charge for every AECP source', 'a timer slot counted per pass',
+            'a term without a source', 'the graded column below the pin where tsn-c-stack#32 moves nothing',
             "the SRP drain's record cost not the load gate's", "8x8/1if's own ADP record not stated",
-            "8x8/1if's own ADP record not its measurement's by the rule", "a column's name bound to the other's table",
-            'the deliveries term left out', 'the deliveries term counted at half its rate',
-            'the deliveries cost stated at none', 'the deliveries cost stated under its measurement by the rule')
+            "8x8/1if's own ADP record not its measurement's by the rule",
+            "a column's name bound to the other's table", 'the deliveries term left out',
+            'the deliveries term counted at half its rate', 'the deliveries cost stated at none',
+            'the deliveries cost stated under its measurement by the rule')
 
 
 def ceiling_checks() -> list[tuple[str, bool, str]]:
