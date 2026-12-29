@@ -623,14 +623,14 @@ def campaign(owner: OwnedProcesses, selected: list[str]) -> Iterator[tuple[bool,
         copy_inputs(REPO, HERE, private, owner, targets)
         for row in MUTATIONS:
             if row[0] in selected:
-                yield control(private, owner, *row)
+                yield control(private, owner, row)
         if REASONS in selected:
             yield recorded_reasons(private)
 
 
-def control(private: Path, owner: OwnedProcesses, name: str, original: Path,
-            old: str | tuple[str, ...], new: str | tuple[str, ...], expect: str) -> tuple[bool, int, str]:
-    """Plant one defect in the private copy, run the suite on it and grade what broke."""
+def control(private: Path, owner: OwnedProcesses, row: tuple) -> tuple[bool, int, str]:
+    """Plant one defect, a row of MUTATIONS, in the private copy, run the suite on it and grade what broke."""
+    name, original, old, new, expect = row
     owner.checkpoint()
     path = private / original.relative_to(REPO)
     pristine = path.read_bytes()

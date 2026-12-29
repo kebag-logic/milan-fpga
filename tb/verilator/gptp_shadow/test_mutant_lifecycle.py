@@ -489,8 +489,8 @@ def main() -> int:
                 interrupted(parent, signal.SIGKILL, unsafe=True)
             for signum in (signal.SIGINT, signal.SIGTERM):
                 outer_cancellation(parent, signum)
-    print(f"mutant lifecycle: PASS (normal/repeat, {len(MUTATIONS)} named defects, survivor, build, CI legs, unread-file and "
-          "Git-setting acceptance, input/Git-redirect/record/facility refusals, INT/TERM/KILL, "
+    print(f"mutant lifecycle: PASS (normal/repeat, {len(MUTATIONS)} named defects, survivor, build, CI legs, "
+          "unread-file and Git-setting acceptance, input/Git-redirect/record/facility refusals, INT/TERM/KILL, "
           "unsafe negative controls)")
     return 0
 
