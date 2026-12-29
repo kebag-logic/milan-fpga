@@ -104,7 +104,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - This holds for whole octets, on GMII, MII and RGMII.
 - Half octets at 100 Mb/s are not covered (#1298).
 - `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
-- The datapath still takes them: #1035 drops them.
+- The datapath drops them now, see #1035.
 - A MAC restart can still add one error (#1299).
 
 ## Unreleased - counters notices on the cable
