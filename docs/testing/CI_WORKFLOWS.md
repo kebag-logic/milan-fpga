@@ -612,11 +612,11 @@ simulation export reads. No elaboration needs them, so
 hosted run stopped at the build, `No module named
 'pythondata_software_picolibc'`, and a fresh local runner then stopped at the
 export without the third. It is a separate job, within the owner's 30-minute
-budget (#789), so no existing job grows near its timeout. A local replica of
-the step on four CPUs of a shared host took 693 s: the build 85 s, with the
-CPU netlist from the local generator's cache, then both runs at once, 608 s
-each. A hosted runner adds the job's setup and, on a cold Scala cache, the CPU
-generation. The aggregate `rtl-fast` requires it. The longer intervals, the
+budget (#789), so no existing job grows near its timeout. The step took 631 s
+on four hardware threads of a busy shared host, 59 s of them to the finished
+build; the harness's page names the machine and its load. A GitHub runner's
+time is not derived from this: it adds the job's setup and, on a cold Scala
+cache, the CPU generation. The aggregate `rtl-fast` requires it. The longer intervals, the
 IEEE 1722-2016 B.3.4.1 announce interval and the Milan v1.2 Table 5.50
 advertise period, run in the harness's local campaign, not here: one announce
 interval needs about 34 s of simulated time.
