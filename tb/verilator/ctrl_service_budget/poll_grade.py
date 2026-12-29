@@ -82,7 +82,8 @@ FIRST, LAST, ITEMS = poll_items.FIRST, poll_items.LAST, poll_items.ITEMS
 #: The stated costs in microseconds at each shape ctrl_loop.h lists (THE SHAPES, shape_costs.Shape: MBX_N_IF,
 #: CTRL_SRP_SOURCES, CTRL_SRP_SINKS; #894's held-egress ruling, item (b)(iii)), at 1x1/1if and 8x8/2if each
 #: the most measured over every group of arm A and the answering-every-port arm at its point plus 5 %, rounded up to
-#: 5 us, and the two-interface shapes both 8x8/2if's. The base is at most what the held rows allow (base_bound.py).
+#: 5 us, and the two-interface shapes both 8x8/2if's. The base is at most what the held rows allow (base_bound.py),
+#: and at 8x8/2if, whose rows are reported, the highest of eight link layouts, 36,181 cycles, plus 5 % (#1315).
 #: No group stages a retained record or an MRPDU
 #: its ring refused, so those two have no measured line: a retained record's retry is the apply an SRP record's handler
 #: makes, stated at the SRP record's cost (285 and 365 us; 280 at 1x1/1if before AECP's REBOOT, #871), and an owed
@@ -135,7 +136,7 @@ FIRST, LAST, ITEMS = poll_items.FIRST, poll_items.LAST, poll_items.ITEMS
 #: stays 140).
 ONE = dict(base=225, withdraw=90, rebuild=290, walk=35, reclaim=25, retained=285, mrpdu=0, acmp=55, aecp=165,
            aecp_long=315, acmp_declined=20)
-TWO = dict(base=345, withdraw=245, rebuild=690, walk=60, reclaim=35, retained=365, mrpdu=0, acmp=70, aecp=275,
+TWO = dict(base=380, withdraw=245, rebuild=690, walk=60, reclaim=35, retained=365, mrpdu=0, acmp=70, aecp=275,
            aecp_long=700, acmp_declined=20)
 #: 8x8/1if's, one interface's 8x8 streams, each the most measured over every group of arm A on its built image, the
 #: answering-every-port arm and the answering-ports arm's aecp-largest-notice on the tree that merges #902 (#894's

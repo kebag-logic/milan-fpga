@@ -5,9 +5,10 @@ the time budget: every row by every source charges each counted pass that base. 
 row still holds is the most the statement may be, and the row that fails one step above it is the row that binds.
 
 The held rows are the built design's at 1x1/1if (rows_tiers.py), each against its bound, and at 8x8/1if THE TRANSMIT's
-row against its stated figure, CTRL_LOOP_TX_MS (flip_grade.tx_held). At 8x8/2if no row is held (#872), so the rows
-give no largest base there. This says what the statement may be, never what the image measures: poll_grade.py holds
-the image to the statement.
+row against its stated figure, CTRL_LOOP_TX_MS (flip_grade.tx_held). At 8x8/2if the rows are reported (#872) and give
+no largest base: its figure is the highest of eight link layouts plus 5 %, and CTRL_LOOP_TX_MS states the tx row that
+follows. This says what the statement may be, never what the image measures: poll_grade.py holds the image to the
+statement.
 """
 from __future__ import annotations
 

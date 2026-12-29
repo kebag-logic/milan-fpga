@@ -274,7 +274,7 @@ declaration's last octet is on the wire. All three are counted inside the two
 periods (#956, the owner's decision of 2026-11-21), so the declaration is made
 two longest periods less the three terms after the request and is on the wire
 no later than 30 s after it. That is 2,977 cs at 1x1/1if (35 ms), 2,973 at
-8x8/1if (80 ms) and 2,970 at two interfaces (105 ms), each figure stated for its
+8x8/1if (80 ms) and 2,970 at two interfaces (109 ms), each figure stated for its
 shape (THE SHAPES, `ctrl_loop.h`). `flip_grade.py --check` holds it to the
 shape's row (`rows_tiers.tx_statements`, and at 8x8/1if `tx_held`, apart from
 that point's reported rows). 1x1 with two interfaces has no row: it takes

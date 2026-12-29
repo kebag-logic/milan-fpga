@@ -188,7 +188,10 @@ The base's figure is a share of the time budget (#1315): the rows by every sourc
 It holds that no pass of the image has a longer base than the rows assume, and it is no deadline.
 The most it may be is the largest base at which every held row still holds.
 [`base_bound.py`](base_bound.py) computes that base, and `flip_grade.py --check` prints it with the row that binds and refuses a stated base over it: 230 us at 1x1/1if, where the last queued notice binds, and 365 us at 8x8/1if, where THE TRANSMIT's row does.
-At 8x8/2if no row is held (#872), so none gives a largest base there.
+At 8x8/2if the rows are reported (#872), so none gives a largest base there.
+Its figure is the highest of the eight layouts below, 36,181 cycles, plus 5 %: 380 us.
+The 345 us before it came from one layout, and three of the eight are over that.
+The figure lengthens the tx row there, so `CTRL_LOOP_TX_MS` states 109 ms at two interfaces.
 
 **What a change costs the polls' base** (#1315).
 Where the linker puts the code moves the base: at 8x8/2if one image had 34,364 to 37,259 CPU cycles over eight layouts.
