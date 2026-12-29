@@ -11,7 +11,7 @@
 - **[The sources](#the-sources)** -- What posts a record, in which order, and what the record says.
 - **[How it works](#how-it-works)** -- Why the ring cannot overflow.
 - **[A timer](#a-timer)** -- Arm, expire, post, and what the tag is for.
-- **[Counter changes](#counter-changes)** -- At most one record a second for each descriptor.
+- **[Counter changes](#counter-changes)** -- At most one record of a descriptor in each epoch of one second.
 - **[How to modify](#how-to-modify)** -- A source, a timer, a descriptor.
 - **[Impact and check](#impact-and-check)** -- Who depends on the module, and the commands to run.
 

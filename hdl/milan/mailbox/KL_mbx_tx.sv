@@ -18,7 +18,8 @@
  *     also for a record that is committed while a scan runs.
  *   - A refused record empties its ring up to TX_HEAD. Its length cannot be trusted, so nobody knows where the next
  *     record starts.
- *   - TX_TAIL moves only after the last byte has left. Until then the firmware must not reuse the space.
+ *   - TX_TAIL moves when the record's last byte has left, or when the record is refused. Until then the firmware must
+ *     not reuse the space.
  */
 
 `default_nettype none

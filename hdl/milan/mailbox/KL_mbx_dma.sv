@@ -11,7 +11,7 @@
  *
  * The words that the code uses:
  *   transfer  one payload. "Receive" is from the ring to memory, "transmit" is from memory to the ring.
- *   chunk     the words of one AXI burst, 1 to 16. It ends at a 64-byte line of the memory.
+ *   chunk     the words of one AXI burst, 1 to 16. It ends at a 64-byte line of the memory at the latest.
  *   hold      the cycle after a request of the mover: KL_mbx answers it, and the request's fields stay.
  *   pend      a request of the CPU that came during a transfer. It is made when the transfer ends.
  *
@@ -46,7 +46,7 @@ module KL_mbx_dma
   output logic                     busy_o,           //! a transfer is running and owns the host port
   output logic                     err_o,            //! the last start was refused, or its transfer saw an error response
 
-  // ---- the CPU's host port, from KL_mbx_wb ----
+  // ---- the CPU's host port, from KL_chi_core's address decode ----
   input  wire                      cpu_req_i,        //! the CPU's request this cycle
   input  wire                      cpu_we_i,         //! the request is a write
   input  wire  [MBX_ADDR_W_C-1:0]  cpu_addr_i,       //! its word address inside the window

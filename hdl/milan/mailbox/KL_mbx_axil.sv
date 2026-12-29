@@ -51,7 +51,7 @@ module KL_mbx_axil
   output logic [ADDR_W_P-1:0]       host_addr_o,     //! word address inside the window
   output logic [31:0]               host_wdata_o,    //! write data
   output logic [3:0]                host_be_o,       //! byte strobes
-  input  wire                       host_ack_i,      //! the request completed
+  input  wire                       host_ack_i,      //! the request completed; an ack in the request's own cycle is lost
   input  wire  [31:0]               host_rdata_i     //! read data, valid with host_ack_i
 );
 

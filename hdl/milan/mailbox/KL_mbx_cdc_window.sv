@@ -9,9 +9,9 @@
  *
  *   - The fields change only while req is low, one cycle before it rises at the latest. The datapath registers a word
  *     that it computes from the EDIT window's fields, and relies on this (#927).
- *   - The newest request wins. The mailbox closes a window that waits too long and may open the next one while the
- *     datapath still serves the old one. The requester then starts again with the new fields. An old answer that is
- *     already on its way has the old tag, and KL_mbx discards it.
+ *   - The newest request wins. The mailbox closes a window that waits too long ("The face block" of that page) and may
+ *     open the next one while the datapath still serves the old one. The requester then starts again with the new
+ *     fields. An old answer that is already on its way has the old tag, and KL_mbx discards it.
  *   - Both sides must be reset together, as the SoC does. After a reset of one side alone the two handshakes can
  *     disagree, and then the window stops answering.
  */

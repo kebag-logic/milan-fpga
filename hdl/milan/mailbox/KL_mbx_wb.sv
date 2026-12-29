@@ -5,8 +5,8 @@
 /*
  * KL_mbx_wb: connects a Wishbone host to the mailbox's host port, one transfer at a time.
  *
- * CYC and STB make one request. ACK and the read data come in the same cycle as the host port's answer, whenever that
- * is. The address counts words. The adapter passes the low ADDR_W_P bits; the SoC decodes the others.
+ * CYC and STB make one request. ACK and the read data come in the same cycle as the host port's answer. The address
+ * counts words. The adapter passes the low ADDR_W_P bits; the SoC decodes the others.
  *
  * The adapter has no rule of its own. What a register means, and that a partial byte select is refused, is decided
  * behind the host port. So a host sees the same window here and through KL_mbx_axil (docs/design/MAILBOX_SPLIT.md,
@@ -39,7 +39,7 @@ module KL_mbx_wb
   output logic [ADDR_W_P-1:0]       host_addr_o,   //! word address inside the window
   output logic [31:0]               host_wdata_o,  //! write data
   output logic [3:0]                host_be_o,     //! byte strobes
-  input  wire                       host_ack_i,    //! the request completed
+  input  wire                       host_ack_i,    //! the request completed; an ack in the request's own cycle is lost
   input  wire  [31:0]               host_rdata_i   //! read data, valid with host_ack_i
 );
 
