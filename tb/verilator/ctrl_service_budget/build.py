@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
 
 import arm_path
 import declaring_outputs
@@ -930,9 +929,7 @@ def build(build_dir: Path, shape: str, n_if: int, mutation: str = 'none', varian
     if core.xip:
         elf, rom_elf, flash_image = xip_image(build_dir, elf, split_soc.fixture_addresses(flash)['flash'])
     table = symbols(elf)
-    ledger = split_soc.milan_soc.ctrl_memory.LEDGERED
-    over = mutation.over if isinstance(mutation, Plant) else 0.0
-    with patch.dict(ledger, over_ledger.raised(ledger, over)), \
+    with over_ledger.lifted(split_soc.milan_soc.ctrl_memory.LEDGERED, getattr(mutation, 'over', 0.0)), \
             split_soc.ledgered_plan(ledgered_point(shape, n_if)):
         spec = split_soc.build(build_dir, shape, rom_elf, n_if, core)
     refused = cpu_clock_refusals(spec)

@@ -10,11 +10,17 @@ import dataclasses
 import runpy
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 
 def raised(ledger: dict, tiles: float) -> dict:
     """The ledger with `tiles` RAMB36 more at every entry."""
     return {name: dataclasses.replace(entry, tiles=entry.tiles + tiles) for name, entry in ledger.items()}
+
+
+def lifted(ledger: dict, tiles: float) -> patch.dict:
+    """A context in which every entry of `ledger` is `tiles` RAMB36 higher."""
+    return patch.dict(ledger, raised(ledger, tiles))
 
 
 if __name__ == '__main__':
