@@ -9,8 +9,8 @@ field once, and its width and comment come from ``mailbox.yaml``.
 ``TYPES`` holds what the contract does not say: a field's name in the type, and
 the order of the fields in a transfer, first field in the highest bits.
 Everything else is read from the contract. ``check`` refuses a contract field that no type carries, so a field
-added to the YAML cannot be forgotten on its way to the datapath. It also refuses a question that carries a field
-its window does not hold while the request is open.
+added to the YAML cannot be forgotten on its way to the datapath. It also refuses a question whose fields are not
+exactly those its window holds while the request is open.
 
 The one-bit fields of a register in ``FLAGS`` form a type of their own, in the
 register's bit order. A flag added to the contract needs no change here.
@@ -18,8 +18,8 @@ register's bit order. A flag added to the contract needs no change here.
 ``side_types`` adds the types of the mailbox's side of the clock crossing: a
 request and an answer for each window, and the events. Their fields come from
 the contract's windows and from ``EVENTS``. ``_side_forms`` says apart from it
-what those types must be, and ``check`` compares the two before anything is
-written.
+what those types must be. ``check`` compares the members and their numbers of
+bits before anything is written, ``findings`` the ranges in the written text.
 """
 
 from __future__ import annotations
@@ -234,9 +234,11 @@ def _check_sides(contract: Contract, events: tuple[EventRow, ...], sides: list[S
 
 
 def _check_joined(member: str, source: tuple[str, ...]) -> None:
-    """Two words joined in one member are the two halves of one pair, the high one first: the contract names them
-    ``..._HI`` and ``..._LO``, and the halves of an event's field stand in two words of its record."""
+    """The two halves of a pair are joined in one member, the high one first: the contract names them ``..._HI`` and
+    ``..._LO``, and the halves of an event's field stand in two words of its record."""
     if len(source) != 2:
+        if re.search(r"_(HI|LO)(\.|$)", source[0]):
+            raise ContractError(f"{member} carries {source[0]} alone: the two halves of a pair are one member")
         return
     high, low = (re.sub(r"\.W\d+\.", ".", s) for s in source)
     partner, halves = re.subn(r"_HI(?=\.|$)", "_LO", high)
@@ -288,39 +290,45 @@ def _sources(contract: Contract, member: Member) -> tuple[str, ...]:
 
 
 def _homes(contract: Contract) -> dict[str, tuple[str, set[str]]]:
-    """Each type, the block, commit or window its fields belong to, and those fields."""
+    """Each type, the block, commit or window its fields belong to, and those fields. A window holds every field of its
+    request's registers, one of NOT_CARRIED too, so such a register in a request is refused."""
     windows = {f"mbx_{w.name.lower()}_q_t": w for w in contract.face_windows}
     published = {r.name for r in contract.pub_registers + contract.pub_source_registers + contract.pub_sink_registers}
     asked = {n for w in contract.face_windows for n in w.request}
     fields = [(s, s.partition(".")[0]) for s in _fields(contract) if s not in NOT_CARRIED]
     out = {"mbx_pub_t": ("the publication block", {s for s, reg in fields if reg in published}),
            "mbx_face_t": ("the settings of a commit", {s for s, reg in fields if reg not in published | asked})}
-    return out | {name: (f"the {w.name} window's request", {s for s, reg in fields if reg in w.request})
+    return out | {name: (f"the {w.name} window's request", {s for s in _fields(contract)
+                                                               if s.partition(".")[0] in w.request})
                   for name, w in windows.items()}
 
 
 def _check_homes(contract: Contract, types: tuple[StructType, ...]) -> None:
-    """Each type carries the fields of its own block, commit or window, and no other: KL_mbx refuses a write to a
-    question's registers by the window's request list, so a field outside that list could move while it is asked."""
+    """Each type carries all fields of its own block, commit or window, and no other: KL_mbx refuses a write to the
+    registers of the window's request list while a question is open, and to the settings while a commit is."""
     homes = _homes(contract)
-    if [t.name for t in types] != list(homes):
+    if sorted(t.name for t in types) != sorted(homes):
         raise ContractError(f"the types are {', '.join(t.name for t in types)}: the contract needs {', '.join(homes)}")
-    for struct in types:
-        what, held = homes[struct.name]
-        for source in (s for m in struct.members for s in _sources(contract, m)):
-            if source not in held:
-                raise ContractError(f"{struct.name} carries {source}, which is not in {what}")
+    carried = {t.name: {s for m in t.members for s in _sources(contract, m)} for t in types}
+    for name, (what, held) in homes.items():
+        for source in sorted(carried[name] - (held - set(NOT_CARRIED))):
+            raise ContractError(f"{name} carries {source}, which "
+                                + ("no type may carry" if source in NOT_CARRIED else f"is not in {what}"))
+    for name, (what, held) in homes.items():
+        for source in sorted(held - carried[name]):
+            raise ContractError(f"{name} does not carry {source}, which is in {what}")
 
 
 def _check_question_names(contract: Contract, types: tuple[StructType, ...]) -> None:
     """A question's member has the name of the contract field it carries, so two fields of one width cannot change
-    places: ``desc_`` may stand before it, and two joined words have the name of their pair."""
+    places: ``desc_`` may stand before a descriptor's type and index, and two joined words have the name of their
+    pair."""
     questions = {f"mbx_{w.name.lower()}_q_t": f"{w.name}_" for w in contract.face_windows}
     for struct in (t for t in types if t.name in questions):
         for member in struct.members:
             reg, _, fld = member.source[0].partition(".")
             named = fld if len(member.source) == 1 else reg.removeprefix(questions[struct.name]).removesuffix("_HI")
-            if member.name.removeprefix("desc_") != named.lower():
+            if member.name not in (named.lower(), *([f"desc_{named.lower()}"] if named in ("TYPE", "INDEX") else [])):
                 raise ContractError(f"{struct.name}.{member.name} carries {', '.join(member.source)}: a question's "
                                     f"member is named after its field, {named.lower()}")
 

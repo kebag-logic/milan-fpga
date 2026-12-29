@@ -344,6 +344,18 @@ def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.St
             dataclasses.replace(w, request=tuple(n for n in w.request if n != register))
             for w in contract.face_windows))
 
+    def asking(register: str) -> Contract:
+        """The contract with the register also in the GSI window's request list."""
+        return dataclasses.replace(contract, face_windows=tuple(
+            dataclasses.replace(w, request=(*w.request, register)) if w.name == "GSI" else w
+            for w in contract.face_windows))
+
+    def members(type_name: str, which: str, *rows: mailbox_types.Member) -> tuple[mailbox_types.StructType, ...]:
+        """The table with one member of a type replaced by these."""
+        return tuple(dataclasses.replace(t, members=tuple(
+            new for m in t.members for new in (rows if m.name == which else (m,))))
+                     if t.name == type_name else t for t in mailbox_types.TYPES)
+
     def table(**changed: tuple[str, ...]) -> tuple[mailbox_types.StructType, ...]:
         """The table with sources of the edit question or of the settings changed: a member's name = its sources."""
         return tuple(dataclasses.replace(t, members=tuple(
@@ -352,6 +364,11 @@ def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.St
 
     whole = mailbox_types.TYPES
     rec, val = "EDIT_RECORD_{}.RECORD", "EDIT_VALUE_{}.VALUE"
+    split = members("mbx_edit_q_t", "record", mailbox_types.Member("record", (rec.format("HI"),)),
+                    mailbox_types.Member("desc_record", (rec.format("LO"),)))
+    apart = members("mbx_pub_t", "sid", mailbox_types.Member("sid_hi", ("SID_HI.SID",)),
+                    mailbox_types.Member("sid_lo", ("SID_LO.SID",)))
+    renamed = members("mbx_edit_q_t", "count", mailbox_types.Member("desc_count", ("EDIT_BEAT.COUNT",)))
     return [
         *((f"{name} gone from its window's request list", whole, without(name),
            f"mbx_edit_q_t carries {name}.{name.split('_')[1]}, which is not in the EDIT window's request")
@@ -367,11 +384,25 @@ def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.St
         ("two whole pairs exchanged",
          table(record=(val.format("HI"), val.format("LO")), value=(rec.format("HI"), rec.format("LO"))), contract,
          "a question's member is named after its field, value"),
+        ("the halves of one pair in two members", split, contract,
+         "mbx_edit_q_t.record carries EDIT_RECORD_HI.RECORD alone"),
+        ("the halves of a published pair in two members", apart, contract,
+         "mbx_pub_t.sid_hi carries SID_HI.SID alone"),
+        ("a name of a descriptor's field on another field", renamed, contract,
+         "mbx_edit_q_t.desc_count carries EDIT_BEAT.COUNT"),
         ("two fields of one width exchanged", table(desc_type=("EDIT_REQ.INDEX",), desc_index=("EDIT_REQ.TYPE",)),
          contract, "a question's member is named after its field, index"),
         ("a question's field exchanged with a setting",
          table(desc_index=("F_ENTITY.CUR_CONFIG",), cur_config=("EDIT_REQ.INDEX",)), contract,
          "mbx_face_t carries EDIT_REQ.INDEX, which is not in the settings of a commit"),
+        ("a setting's register in a window's request list", whole, asking("F_CLOCK"),
+         "mbx_face_t carries F_CLOCK.SOURCE_INDEX, which is not in the settings of a commit"),
+        ("the READY bit's register in a window's request list", whole, asking("F_CTRL"),
+         "mbx_gsi_q_t does not carry F_CTRL.READY, which is in the GSI window's request"),
+        ("the READY bit in a window's request list and in its question", tuple(
+            dataclasses.replace(t, members=(*t.members, mailbox_types.Member("ready", ("F_CTRL.READY",))))
+            if t.name == "mbx_gsi_q_t" else t for t in whole), asking("F_CTRL"),
+         "mbx_gsi_q_t carries F_CTRL.READY, which no type may carry"),
         ("a window's question gone", tuple(t for t in whole if t.name != "mbx_edit_q_t"),
          dataclasses.replace(contract, face_registers=tuple(
              r for r in contract.face_registers if r.name not in contract.face_windows[2].request)),
@@ -384,7 +415,7 @@ Edit = Callable[[Sequence[mailbox_types.SideMember]], Sequence[mailbox_types.Sid
 
 
 def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideType], str]]:
-    """(arm, the mailbox side's types with an error, before anything is written, the words of the refusal)."""
+    """(arm, the mailbox side's types with an error, the words of the refusal)."""
     base = mailbox_types.side_types(contract)
 
     def types(type_name: str, edit: Edit) -> list[mailbox_types.SideType]:
@@ -434,7 +465,7 @@ def _event_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Event
         ("a field of an event's record dropped", table(gptp_domain=()), contract,
          "the event source GM.W3.DOMAIN is in no type"),
         ("half of a joined field dropped", table(gm_id=("gm_id", "GM.W2.ID_HI")), contract,
-         "the event source GM.W1.ID_LO is in no type"),
+         "mbx_evt_sys_t.gm_id carries GM.W2.ID_HI alone"),
         ("the low word of a joined field first", table(gm_id=("gm_id", "GM.W1.ID_LO", "GM.W2.ID_HI")), contract,
          "the high word comes first"),
         ("an event the contract does not have", table(link_up=("link_up", "LINK_UP")), contract,

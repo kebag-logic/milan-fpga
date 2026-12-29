@@ -1409,8 +1409,9 @@ shapes. It refuses a port of the cell that the table does not name:
 An F, R or E carrier must be as wide as its port, per source or per sink where
 the row says so, for no more streams than the contract carries. An M carrier
 that is a field of a struct port, such as `evt_i.gm_id`, must be as wide too.
-The other M carriers belong to the frame path, whose width the switch changes
-on the way, so only their names are checked. The census reads `KL_mbx`'s
+Only the rows of the frame path carry a plain port of `KL_mbx`, one of its
+frame ports. The switch changes the width on the way, so only their names are
+checked. The census reads `KL_mbx`'s
 declarations, not its body: it does not show that `KL_mbx` uses a field it
 declares. The mailbox's bench checks that. A G output must reach nothing that
 stays. Its cone is followed through every cell and named net, as the class-D
@@ -1782,9 +1783,8 @@ its ledger row:
 
 Its 14 rules are the `split-*` entries of
 [`census_rules.py`](../../sw/mailbox/census_rules.py).
-Each has an arm in [`census_plants.py`](../../sw/mailbox/census_plants.py),
-24 in all. Eighteen plant a copy of the datapath, elaborated in both
-placements.
+Each has an arm in [`census_plants.py`](../../sw/mailbox/census_plants.py).
+The arms below plant a copy of the datapath, elaborated in both placements.
 
 - The processor, the MAAP engine and the map writer left in the split.
 - A class-D consumer on a G tie-off, and one that reads the port around its
@@ -1798,8 +1798,8 @@ placements.
 - The frame block on another net, a later entry read, and a port no row
   names.
 
-Six edit the table and ride on a positive control of the tracked sources in
-both placements.
+The others edit the table and ride on a positive control of the tracked
+sources in both placements.
 
 ### The crossing
 
@@ -1820,9 +1820,12 @@ alone: it takes its place from the register's bit order.
 The generator also refuses a question whose fields are not exactly those of
 its window's `request` list in the contract. `KL_mbx` protects an open
 question by that list, so a field outside it could change while it is asked.
-Two joined words must be the halves of one pair, high word first. The request
-and answer types of the mailbox's side are compared with the window protocol,
-`WINDOW_PROTOCOL` in the same file, before anything is written.
+A register too many in the list is refused as well: its fields would then
+not be protected with the settings.
+The two halves of a pair must be joined in one member, high word first.
+The request and answer types of the mailbox's side have the members and
+widths of `WINDOW_PROTOCOL` in the same file, or nothing is written.
+The ranges in the written text are compared by `--crosscheck`, afterwards.
 
 | What | How it crosses |
 |---|---|
