@@ -27,6 +27,7 @@ from suite_shards import parse_shard
 SCHEMA = 1
 HEX256 = re.compile(r"[0-9a-f]{64}")
 HEX160 = re.compile(r"[0-9a-f]{40}")
+FIELDS = {"schema", "suite", "head", "tree", "inventory", "shard", "results"}
 
 
 def canonical(value: object) -> bytes:
@@ -156,6 +157,24 @@ class Receipt:
                 stream.write(canonical(self.data) + b"\n")
 
 
+def log_identity(log: Path) -> dict[str, object]:
+    """The digest and the length of a leg's whole log, over its bytes (#1322)."""
+    data = log.read_bytes()
+    return {"sha256": hashlib.sha256(data).hexdigest(), "octets": len(data)}
+
+
+def seal_log(path: Path, log: Path) -> None:
+    """Bind the receipt of a leg that ended to its closed log, once: the driver writes the receipt while its log is
+    still open, so the sweep that owns the log does this after it."""
+    value = json.loads(path.read_text())
+    if set(value) != FIELDS:
+        raise ValueError(f"{path.name}: its fields are not those of a receipt without a log")
+    value["log"] = log_identity(log)
+    sealed = path.with_name(path.name + ".sealing")
+    sealed.write_bytes(canonical(value) + b"\n")
+    sealed.replace(path)
+
+
 def verify(names: list[str], receipts: list[dict], suite: str, head: str, tree: str) -> dict:
     """Return complete case observations, or name the failed proof obligation."""
     validate_inventory(names)
@@ -168,7 +187,7 @@ def verify(names: list[str], receipts: list[dict], suite: str, head: str, tree: 
     observations = {}
     totals = set()
     for receipt in receipts:
-        if set(receipt) != {"schema", "suite", "head", "tree", "inventory", "shard", "results"}:
+        if set(receipt) not in (FIELDS, FIELDS | {"log"}):
             raise ValueError("receipt fields differ from schema")
         for key, want in (("schema", SCHEMA), ("suite", suite), ("head", head),
                           ("tree", tree), ("inventory", names)):

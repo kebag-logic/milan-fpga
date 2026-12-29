@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Plant omissions against fresh driver inventories and actual union code."""
 
+from collections.abc import Callable
 import copy
 import hashlib
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from ci_case_receipts import canonical, partition
+from ci_case_receipts import canonical, partition, seal_log
 from ci_suite_pieces import PIECE_SECONDS, expand_suites, inventory, piece_identity, union
 from suite_shards import CI_BUDGET_SECONDS, ROOT, SUITE_SECONDS, WORKER_OVERHEAD_SECONDS, balance, sweep_suites
 from ci_gate_workflows import generate, load_template
@@ -34,8 +35,39 @@ def write_leg(root: Path, suite: str, leg: int, names: list[str]) -> Path:
     value = {"schema": 1, "suite": suite, "head": "a" * 40, "tree": "b" * 40,
              "inventory": names, "shard": f"{leg}/{total}", "results": results}
     path.write_bytes(canonical(value))
-    (root / (piece + ".log")).write_text(output * len(results))
+    # as a real leg's: more than one tally, and no two legs' logs alike
+    log = root / (piece + ".log")
+    log.write_text(f"leg {leg}\n" + output * (len(results) + 1))
+    seal_log(path, log)
     return path
+
+
+def log_controls(suite: str, roots: list[Path], paths: list[Path], refused: Callable[..., None]) -> None:
+    """With every receipt whole, a log that is not the one its leg wrote is refused, though each still has a tally."""
+    logs = [root / f"{suite}__{leg}.log" for leg, root in enumerate(roots)]
+    whole = [log.read_bytes() for log in logs]
+    named = f"the log of {suite}__0 is not the one"
+    lines = whole[0].splitlines(keepends=True)
+    for label, data in (("log cut after its first tally", b"".join(lines[:2])),
+                        ("log with a part repeated", whole[0] + lines[-1]), ("log of another leg", whole[1])):
+        logs[0].write_bytes(data)
+        refused(label, roots, named)
+    logs[1].write_bytes(whole[0])
+    refused("logs of two legs exchanged", roots, " is not the one")
+    for log, data in zip(logs, whole):
+        log.write_bytes(data)
+    sealed = paths[0].read_bytes()
+    value = json.loads(sealed)
+    del value["log"]
+    paths[0].write_bytes(canonical(value))
+    refused("receipt that names no log", roots, f"the receipt of {suite}__0 names no log")
+    paths[0].write_bytes(sealed)
+    try:
+        seal_log(paths[0], logs[0])
+    except ValueError:
+        print(suite + ": refused receipt sealed twice")
+    else:
+        raise AssertionError("sealed a receipt twice")
 
 
 def suite_controls(suite: str, root: Path) -> None:
@@ -72,14 +104,15 @@ def suite_controls(suite: str, root: Path) -> None:
         paths[0].write_bytes(canonical(changed))
         refused("changed " + field, roots)
     paths[0].write_bytes(originals[0])
+    log_controls(suite, roots, paths, refused)
     log = roots[0] / (f"{suite}__0.log")
-    tally = f"the log of {suite}__0 fails"
-    log.write_text("1 checks: 0 PASS, 1 FAIL\n")
-    refused("masked failing log", roots, tally)
-    log.write_text("")
-    refused("empty log of one leg", roots, tally)
-    log.write_text("every case ran\n")
-    refused("log of one leg without a tally", roots, tally)
+    unsealed = {key: field for key, field in value.items() if key != "log"}
+    for label, text in (("masked failing log", "1 checks: 0 PASS, 1 FAIL\n"), ("empty log of one leg", ""),
+                        ("log of one leg without a tally", "every case ran\n")):
+        log.write_text(text)
+        paths[0].write_bytes(canonical(unsealed))
+        seal_log(paths[0], log)   # the leg itself wrote this log, so only the tally reader can refuse it
+        refused(label, roots, f"the log of {suite}__0 fails")
     log.unlink()
     refused("missing executed log", roots)
 
