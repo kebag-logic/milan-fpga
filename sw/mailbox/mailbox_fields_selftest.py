@@ -33,6 +33,18 @@ def _row(header: str, field: str, lsb: int = 0, half: bool = False, times: int =
     return _once(header, old[0], new * times)
 
 
+def _bits(header: str, type_name: str) -> int:
+    """The bits a type has in the header, as text: a new field that changes them needs no edit here."""
+    return int(re.search(rf"^struct {type_name} \{{.*?\bkBits = (\d+);", header, re.M | re.S)[1])
+
+
+def _short(header: str, type_name: str) -> str:
+    """The header with one type a bit short, whatever other type has as many bits."""
+    before, start, body = header.partition(f"struct {type_name} {{")
+    bits = _bits(header, type_name)
+    return before + start + body.replace(f"kBits = {bits};", f"kBits = {bits - 1};", 1)
+
+
 def _arms(header: str) -> list[Arm]:
     """The header with a place, a width, a field, a type or a port wrong."""
     return [
@@ -46,9 +58,9 @@ def _arms(header: str) -> list[Arm]:
          "mbx_evt_dp_t differs from the package in gm_id"),
         ("type missing", _once(header, "struct mbx_pub_t {", "struct mbx_pub {"), "the type mbx_pub_t is missing"),
         ("type at another type's port", _once(header, "dut.o_ctl_amap_ans;", "dut.o_ctl_edit_ans;"),
-         "mbx_amap_dp_ans_t is not the 65 bits of o_ctl_amap_ans"),
-        ("type a bit short", _once(header, "kBits = 111;", "kBits = 110;"),
-         "mbx_gsi_dp_req_t is not the 111 bits of i_ctl_gsi_req"),
+         f"mbx_amap_dp_ans_t is not the {_bits(header, 'mbx_amap_dp_ans_t')} bits of o_ctl_amap_ans"),
+        ("type a bit short", _short(header, "mbx_gsi_dp_req_t"),
+         f"mbx_gsi_dp_req_t is not the {_bits(header, 'mbx_gsi_dp_req_t')} bits of i_ctl_gsi_req"),
     ]
 
 

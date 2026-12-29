@@ -1216,7 +1216,7 @@ packed-field:
 	$(PACKED_CXX) -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
 	$(PACKED_CXX) -DPLANT_ENTRY=0 -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
 	$(PACKED_CXX) -DPLANT_ENTRY=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*no such entry"
-	$(PACKED_CXX) -DPLANT_WORDS=68 -fsyntax-only 2>&1 | grep -q "static assertion failed.*another size"
+	$(PACKED_CXX) -DPLANT_SHORT=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*another size"
 
 build-qseam: packed-field stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
