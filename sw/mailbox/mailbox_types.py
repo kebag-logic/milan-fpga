@@ -116,7 +116,8 @@ TYPES = (
 #: width, high word first, and what it says. An event's name alone makes a field of one bit.
 EVENTS = (
     ("ctr_chg_p", ("COUNTERS_CHANGED",), "pulse: a served descriptor's counters moved"),
-    ("ctr_chg_type", ("COUNTERS_CHANGED.W1.TYPE",), "its descriptor_type, valid with ctr_chg_p; ffff: all descriptors"),
+    ("ctr_chg_type", ("COUNTERS_CHANGED.W1.TYPE",), "its descriptor_type, valid with ctr_chg_p; "
+     "a descriptor the mailbox keeps no bit for, as ffff from KL_mbx_cdc, posts ALL"),
     ("ctr_chg_index", ("COUNTERS_CHANGED.W1.INDEX",), "its descriptor_index, valid with ctr_chg_p"),
     ("avb_chg_p", ("AVB_INFO_CHANGED",), "pulse: a served GET_AVB_INFO word changed"),
     ("asp_chg_p", ("AS_PATH_CHANGED",), "pulse: the served AS_PATH sequence changed"),
@@ -130,7 +131,7 @@ EVENTS = (
 OWN_EVENTS = {"TIMER", "TICK"}
 #: Fields of a datapath event's record that the mailbox fills itself, by the field's name.
 OWN_EVENT_FIELDS = {"COUNT": "how often the event came since its last record", "NOW_MS": "the mailbox's time",
-                    "ALL": "ctr_chg_type is ffff", "UP": "link_up itself"}
+                    "ALL": "the mailbox keeps no bit for the descriptor", "UP": "link_up itself"}
 
 EventRow = tuple[str, tuple[str, ...], str]
 SideType = tuple[str, str, tuple[SideMember, ...]]

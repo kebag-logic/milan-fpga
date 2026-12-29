@@ -55,7 +55,10 @@ RTL = $(RTL_DIR)/KL_mbx_pkg.sv $(RTL_DIR)/KL_mbx_ring.sv $(RTL_DIR)/KL_mbx_rx.sv
 CONTRACT_INC := $(abspath $(ROOT))/sw/firmware/ctrl/mbx
 
 # -Werror-USERERROR: an elaboration $error is a failed build, never a warning.
-# -Werror-PINMISSING / -Werror-UNDRIVEN: a dropped binding is refused by name.
+# -Werror-PINMISSING / -Werror-UNDRIVEN: a dropped pin is refused by name. So is a
+# dropped field of the answers and events: tb_mbx_top drives each of those structs
+# with one pattern that must name every field. A field of an output struct that
+# KL_mbx leaves undriven builds without a word: the suite's checks find it.
 # -GBENCH_P=1: tb_mbx_top's noise on the host port between requests and its
 # receive-side probes (#870); the out-of-context area recipe builds it without
 VFLAGS = --cc --exe --build -j $(VBUILD_JOBS) --top-module $(TOP) -GBENCH_P=1 \

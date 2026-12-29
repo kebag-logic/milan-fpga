@@ -1601,7 +1601,7 @@ package KL_mbx_pkg;
   //! the datapath's events, in the mailbox's clock and reset: each field says when it is valid
   typedef struct packed {
     logic ctr_chg_p;   //! pulse: a served descriptor's counters moved
-    logic [MBX_EV_COUNTERS_CHANGED_W1_TYPE_WIDTH_C-1:0] ctr_chg_type;   //! its descriptor_type, valid with ctr_chg_p; ffff: all descriptors
+    logic [MBX_EV_COUNTERS_CHANGED_W1_TYPE_WIDTH_C-1:0] ctr_chg_type;   //! its descriptor_type, valid with ctr_chg_p; a descriptor the mailbox keeps no bit for, as ffff from KL_mbx_cdc, posts ALL
     logic [MBX_EV_COUNTERS_CHANGED_W1_INDEX_WIDTH_C-1:0] ctr_chg_index;   //! its descriptor_index, valid with ctr_chg_p
     logic avb_chg_p;   //! pulse: a served GET_AVB_INFO word changed
     logic asp_chg_p;   //! pulse: the served AS_PATH sequence changed
