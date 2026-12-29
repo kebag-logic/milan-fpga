@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """wire_main.cpp's log as the grader reads it (#665, #868): the frames, the streams, the loads' offers, the two
-directions of the line, and what a run was asked for. What a log is refused for on its own is here: a frame whose
-length is not its own, a stream frame with no header, a clock that is shifted, a log that is cut. What the grade
-finds in it is wire_grade.py's, whose docstring explains both."""
+directions of the line, and what a run was asked for: the draws' commands and every burst's bytes, read from its
+stimulus and never from the model. What a log is refused for on its own is here: a frame whose length is not its
+own, a stream frame with no header, a clock that is shifted, a log that is cut; and so is a stimulus that offers a
+load it defines empty. What the grade finds in a log is wire_grade.py's, whose docstring explains both."""
 from __future__ import annotations
 
+import bisect
 from array import array
 from dataclasses import dataclass, field
 
@@ -21,6 +23,12 @@ GET_RX_STATE = 10
 #: MAAP message types (IEEE 1722-2016 Table B.4); ADP's (IEEE 1722.1-2021 Table 6-1).
 MAAP_PROBE, MAAP_ANNOUNCE = 1, 3
 ADP_AVAILABLE = 0
+#: TMR_CMD's fields (sw/mailbox/mailbox.yaml): SLOT [7:0], OP [31:30], 1 an arm.
+TMR_ARM = 1
+#: The stimulus's tags: the graded commands (wire_scenario.py).
+BIND_TAG, UNBIND_TAG, AECP_TAG = 'acmp-bind-', 'acmp-unbind-', 'aecp-'
+#: The longest a commit may still be on its way to the MAC when the log ends, in ms.
+DRAIN_MS = 10
 
 
 class Refused(Exception):
@@ -34,6 +42,7 @@ class Wire:
     last: int
     data: bytes
     tag: str = '-'
+    interface: int = 0
 
     @property
     def protocol(self) -> str:
@@ -84,6 +93,21 @@ class Wire:
         """An AVTP control frame's status (the five bits above control_data_length)."""
         return self.data[16] >> 3
 
+    @property
+    def declared(self) -> int:
+        """The octets an AVTP control frame's control_data_length gives it (IEEE 1722-2016 Figure 9): the two
+        addresses, the EtherType, the 12 octets to the end of stream_id, and that many more."""
+        return 26 + (int.from_bytes(self.data[16:18], 'big') & 0x7FF)
+
+
+@dataclass(frozen=True)
+class Record:
+    """One record of a load as its stimulus defines it: a frame, or (`patch` given) an echo of its interface's newest
+    ANNOUNCE, sent back with bytes of its own."""
+    interface: int
+    data: bytes = b''
+    patch: tuple[tuple[int, bytes], ...] | None = None
+
 
 @dataclass
 class Offer:
@@ -95,29 +119,72 @@ class Offer:
     at: int
     trigger: int | None
     skipped_on: list[int]
-    #: The interfaces whose first ANNOUNCE had left when the offer was queued (the log's order is the model's).
-    announced: frozenset[int]
+    #: Each interface's newest ANNOUNCE sent when the offer was queued (the log's order is the model's).
+    announced: dict[int, bytes]
+
+    def due(self, records: tuple[Record, ...]) -> tuple[list[list[bytes]], list[int]]:
+        """What the load's definition makes of this offer, by interface: its frames in order, an echo's made from
+        the interface's newest ANNOUNCE, and how many echoes had none to answer."""
+        frames: list[list[bytes]] = [[] for _ in self.skipped_on]
+        skipped = [0] * len(self.skipped_on)
+        for r in records:
+            if r.patch is None:
+                frames[r.interface].append(r.data)
+            elif r.interface not in self.announced:
+                skipped[r.interface] += 1
+            else:
+                echo = bytearray(self.announced[r.interface])
+                for at, new in r.patch:
+                    echo[at:at + len(new)] = new
+                frames[r.interface].append(bytes(echo))
+        return frames, skipped
 
 
 @dataclass(frozen=True)
 class Plan:
     """What a run was asked for, read from its stimulus (plan_of): each step load's bursts, each trigger's slot, lead
-    and load, and, for a loaded run, the streams it must carry (wire_build.expected_streams)."""
+    and load, for a loaded run the streams it must carry (wire_build.expected_streams), each load's records, and the
+    draws' frames in order, by tag."""
     steps: dict[str, int] = field(default_factory=dict)
     triggers: tuple[tuple[int, int, str], ...] = ()
     streams: dict[str, int] | None = None
+    records: dict[str, tuple[Record, ...]] = field(default_factory=dict)
+    commands: tuple[tuple[str, bytes], ...] = ()
+
+
+#: The one frame an echo answers, as wire_scenario writes its selector: an ANNOUNCE (IEEE 1722-2016 Table B.4).
+ECHO_OF = '12:22,13:f0,14:fe,15:03'
+
+
+def record_of(item: str) -> Record:
+    """One defload item: <if>/<hex>, or <if>/echo/<selector>/<off>=<hex>..., refused when it echoes another frame."""
+    interface, what, *rest = item.split('/')
+    if what != 'echo':
+        return Record(int(interface), bytes.fromhex(what))
+    if rest[:1] != [ECHO_OF]:
+        raise Refused(f'a load echoes the frames {rest[:1]}, not an ANNOUNCE ({ECHO_OF})')
+    patches = (p.split('=') for p in rest[1:])
+    return Record(int(interface), patch=tuple((int(at), bytes.fromhex(new)) for at, new in patches))
 
 
 def plan_of(script: str, streams: dict[str, int]) -> Plan:
-    """The plan of a stimulus (wire_scenario.script): its load steps by name, and its onarm triggers."""
+    """The plan of a stimulus (wire_scenario.script): its load steps by name, its onarm triggers, each load's
+    records and the draws' frames; refused when a load it offers holds no record."""
     steps: dict[str, int] = {}
-    triggers = []
+    triggers, records, commands = [], {}, []
     for w in map(str.split, script.splitlines()):
         if w and w[0] == 'load':
             steps[w[1]] = steps.get(w[1], 0) + 1
         elif w and w[0] == 'onarm':
             triggers.append((int(w[1]), int(w[2]), w[3]))
-    return Plan(steps, tuple(triggers), streams if steps or triggers else None)
+        elif w and w[0] == 'defload':
+            records[w[1]] = tuple(map(record_of, w[2:]))
+        elif w and w[0] == 'frame':
+            commands.append((w[2], bytes.fromhex(w[3])))
+    for name in (*steps, *(name for _, _, name in triggers)):
+        if not records.get(name):
+            raise Refused(f'the stimulus offers load {name}, whose definition holds no record')
+    return Plan(steps, tuple(triggers), streams if steps or triggers else None, records, tuple(commands))
 
 
 @dataclass
@@ -209,8 +276,8 @@ class Log:
     mtx: list[tuple[int, int, int]] = field(default_factory=list)
     tmr: list[tuple[int, int, int]] = field(default_factory=list)
     offers: list[Offer] = field(default_factory=list)
-    #: Each tag's frames received whole, at the MAC (RXW) or at the bench's KL_mbx boundary (RXB): their last beats.
-    received: dict[str, list[int]] = field(default_factory=dict)
+    #: Each tag's frames received whole, at the MAC (RXW) or at the bench's KL_mbx boundary (RXB).
+    received: dict[str, list[Wire]] = field(default_factory=dict)
     ready: int | None = None
     summary: str = ''
     tally: str = ''
@@ -226,7 +293,7 @@ def whole(octets: str, data: str) -> bytes:
 def parse(text: str, sys_hz: int) -> Log:
     """Every line the grade reads; others (UART, CSRW, CSRR, MARK) are kept out."""
     log = Log()
-    announced: set[int] = set()
+    announced: dict[int, bytes] = {}
     for line in log.lines:
         line.clocked(1e9 / sys_hz)
     for line in text.splitlines():
@@ -249,20 +316,20 @@ def parse(text: str, sys_hz: int) -> Log:
             log.ms.append((int(w[1]), int(w[2])))
         elif w[0] == 'RXW':
             log.rx.append(Wire(int(w[1]), int(w[2]), whole(w[3], w[5]), w[4]))
-            log.received.setdefault(w[4], []).append(int(w[2]))
+            log.received.setdefault(w[4], []).append(log.rx[-1])
             log.lines[0].frame(int(w[1]), int(w[2]), int(w[3]))
         elif w[0] == 'TXW':
             log.tx.append(Wire(int(w[1]), int(w[2]), whole(w[3], w[4])))
             log.lines[1].frame(int(w[1]), int(w[2]), int(w[3]))
             if is_announce(log.tx[-1].data):
-                announced.add(0)
+                announced[0] = log.tx[-1].data
         elif w[0] == 'RXB':
             log.bench_rx += 1
-            log.received.setdefault(w[5], []).append(int(w[2]))
+            log.received.setdefault(w[5], []).append(Wire(int(w[1]), int(w[2]), whole(w[4], w[6]), w[5], int(w[3])))
         elif w[0] == 'TXB':
             log.bench_tx += 1
-            if is_announce(bytes.fromhex(w[6])):
-                announced.add(int(w[3]))
+            if is_announce(whole(w[4], w[6])):
+                announced[int(w[3])] = bytes.fromhex(w[6])
         elif w[0] == 'TXC':
             log.txc.append((int(w[1]), int(w[2])))
         elif w[0] == 'MTX':
@@ -274,7 +341,7 @@ def parse(text: str, sys_hz: int) -> Log:
                 raise Refused(f'a LOAD line without its queue cycle, trigger and skips per interface: {line[:80]}')
             log.offers.append(Offer(int(w[1]), w[2], int(w[3]), int(w[4]), int(w[5]),
                                     None if w[6] == '-' else int(w[6]), [int(n) for n in w[7].split(',')],
-                                    frozenset(announced)))
+                                    dict(announced)))
         elif w[0] == 'READY' and log.ready is None:
             log.ready = int(w[1])
         elif w[0] == 'SUMMARY':
@@ -310,3 +377,46 @@ def clock(log: Log, sys_hz: int) -> float:
         raise Refused(f'the log holds milliseconds {log.ms[0][1]} to {log.ms[-1][1]}, the model ran to {last}: it is '
                       'cut')
     return 1e6 / sys_hz
+
+
+class Clock:
+    """The log's milliseconds: the cycle each NOW_MS value began, and the value at a cycle."""
+
+    def __init__(self, log: Log) -> None:
+        self.cycles = [c for c, _ in log.ms]
+        self.values = [v for _, v in log.ms]
+        self.start = {v: c for c, v in log.ms}
+
+    def at(self, value: int) -> int | None:
+        """The cycle NOW_MS became `value`, or None outside the log."""
+        return self.start.get(value)
+
+    def due(self, value: int) -> int:
+        """The cycle NOW_MS becomes `value`, inside the log or past its end: its milliseconds are all alike (clock)."""
+        return self.cycles[0] + (value - self.values[0]) * (self.cycles[1] - self.cycles[0])
+
+    def now(self, cycle: int) -> int:
+        """NOW_MS at a cycle: the last pulse at or before it (0 before the first)."""
+        i = bisect.bisect_right(self.cycles, cycle)
+        return self.values[i - 1] if i else 0
+
+
+def arms(log: Log, slot: int) -> list[tuple[int, int]]:
+    """Every arm of one timer slot: its cycle and deadline."""
+    return [(at, deadline) for at, value, deadline in log.tmr if (value >> 30) == TMR_ARM and (value & 0xFF) == slot]
+
+
+def expiries(log: Log, slot: int, ms: Clock) -> list[tuple[int, int, int]]:
+    """Every arm of one timer slot that expired: its cycle, its deadline, and its expiry, the cycle NOW_MS reached
+    the deadline, or the arm itself when it had already (a zero delay, Milan v1.2 Table 5.50's lower end). An arm
+    expires when no later write of the slot (an arm or a cancel, TMR_CMD) came before its expiry."""
+    writes = [(at, value >> 30, deadline) for at, value, deadline in log.tmr if (value & 0xFF) == slot]
+    out = []
+    for n, (at, op, deadline) in enumerate(writes):
+        due = ms.at(deadline)
+        if op != TMR_ARM or due is None:
+            continue
+        due = max(due, at)
+        if n + 1 == len(writes) or writes[n + 1][0] >= due:
+            out.append((at, deadline, due))
+    return out

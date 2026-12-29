@@ -5,16 +5,20 @@ This harness runs the split placement's platform image on the split CPU, cycle b
 Its contract is [#868](https://github.com/kebag-logic/milan-fpga/issues/868), the plan's section S8 of #665, with the ruling on its points and load ([issuecomment-6755260058](https://github.com/kebag-logic/milan-fpga/issues/868#issuecomment-6755260058)) and the ruling on its reviews ([issuecomment-6788719673](https://github.com/kebag-logic/milan-fpga/issues/868#issuecomment-6788719673)).
 The grader works offline, on the log a run leaves.
 
-It grades, at the shipping 1x1 shape and at 8x8 with two interfaces, without load and with the composed load:
+The harness has long runs at the shipping 1x1 shape and short runs only at 8x8 with two interfaces, each without load and with the composed load.
+At 8x8 the short paths are measured in 32 draws; the announce interval and the advertise periods are not.
+It grades:
 
 - the ACMP round trips under Milan v1.2 Table 5.26's 200 ms, each bind with the PROBE_TX it causes, and each unbind (#868 item 1);
-- every MAAP probe and announce interval strictly inside IEEE 1722-2016 B.3.4.2 and B.3.4.1, and each frame's egress under the 11 ms reserve (item 2);
-- the ADP advertise period inside Milan v1.2 Table 5.50, and the AECP response time under 240 ms, every response with the status its scenario states (item 3);
+- every MAAP probe interval strictly inside IEEE 1722-2016 B.3.4.2, and each frame's egress under the 11 ms reserve (item 2);
+- the AECP response time under 240 ms, every response with the status its scenario states (item 3);
+- at 1x1 alone, every MAAP announce interval strictly inside B.3.4.1 (item 2), and the ADP advertise period inside this project's 4,998 to 9,400 ms, around the 5 to 9 s that Milan v1.2 Table 5.50's two timers sum to (item 3);
 - its planted controls: an egress delay past the reserve, and a grader with a shifted clock (item 4);
 - the bench itself: the line's rate and gaps, the audio streams the shape sends, and the load the run asked for.
 
 The 1x1 short paths run in CI (item 5); the announce interval and the advertise periods run in a [local campaign](#the-local-campaign).
 The CI run guards and the campaign carries the claim: CI makes 16 draws without load and 8 with it, enough to catch a change that breaks a path or the bench, and the figures that support a bound are the campaign's.
+The campaign has not been run at 8x8, so no bound rests on a figure of that shape yet.
 
 ## Contents
 
@@ -50,9 +54,10 @@ So a build is reused only at the tree it was built from.
 `--campaign` is one unit of the [local campaign](#the-local-campaign).
 A run writes its stimulus (`wire.txt`), the testbench's lines (`wire.log`), `run.json`, `results.json` and `table.md` into its output directory, `results/<load>-s<seed>` under the build directory unless `--out` names one.
 `--regrade` grades the log a run left.
-A run's directory is one record: `run.json` holds the point, the draws, the seed, the load, the digests of the native model, of the stimulus and of the log, and the model's exit status.
-A new run first removes what an older one left, and every grade first removes the older results.
-A grade is refused when the build, the stimulus, the log or the status is not the recorded one, or when the stimulus is not the one that the recorded parameters give.
+A run's directory is one record: `run.json` holds the point, the draws, the seed, the load, the digests of the native model, of the whole build record, of the stimulus and of the log, and the model's exit status.
+The build record (`build.json`) names every input with its digest, the ROM files among them: the model reads those when it runs, so its own digest does not tell two firmware images apart.
+A new run first removes what an older one left, and a regrade the older results, before anything can be refused, so a refusal leaves no older table.
+A grade is refused when the build, its record, the stimulus, the log or the status is not the recorded one, or when the stimulus is not the one that the recorded parameters give.
 Every grade is followed by its two plants on the same log ([Controls](#controls-and-self-test)).
 Exit 0 is a pass, 1 a finding or an escaped plant, and 2 a refusal.
 `WIRE_JOBS` sets the build's parallel jobs (16 by default).
@@ -130,20 +135,20 @@ Four parts differ from that harness's load, each stated:
 
 - its SRP records carry one Listener Ready attribute for each of the shape's streams, where that harness's carry the first stream's alone;
 - its ADP records are ENTITY_DISCOVERs for another entity: a global one restarts this entity's advertise cycle at every burst (Milan v1.2 5.6.3.5.4), so no advertise period would ever complete under load; the frame, its channel and its parse up to the target check are the same;
-- its MAAP records echo their interface's last ANNOUNCE as a conflicting PROBE, as that harness's do: a conflicting PROBE while probing restarts the acquisition (B.3.6.5) whose intervals are measured, so before an interface's first ANNOUNCE its echoes are skipped (the `LOAD` line counts them per interface), and MAAP's own part of the load is absent until then.
+- its MAAP records echo their interface's last ANNOUNCE as a conflicting PROBE, as that harness's do: a conflicting PROBE received while probing (rProbe in PROBE, IEEE 1722-2016 B.3.2, Table B.7) can restart the acquisition whose intervals are measured, when the entity's address loses the MAC comparison, so before an interface's first ANNOUNCE its echoes are skipped (the `LOAD` line counts them per interface), and MAAP's own part of the load is absent until then.
   `wire_main.cpp` keeps each echo's newest match as each frame is sent, so the ANNOUNCE is found whenever one has been sent, whatever traffic followed it; that harness keeps a history per channel, and here the MAAP channel itself carries the DEFENDs the echoes cause.
   The grader finds an echo skipped after its interface's first ANNOUNCE left;
 - a deadline's burst alone leaves out the ACMP and AECP records, the channels whose received records the draws measure; a draw's burst leaves out only its own path's.
   That harness never loads a measured path's own channel, and a deadline's burst can land with a draw's command.
   The first campaign, at `79997664d5`, measured it twice: an ADP deadline's 12 GET_RX_STATEs filled ACMP's ring (room 12) 56 us before a BIND_RX (seed 3) and 0.26 us before a PROBE_TX_RESPONSE (seed 4), and `KL_mbx` dropped each.
   A MAAP deadline's burst is therefore ADP's and SRP's records and an ADP deadline's is MAAP's and SRP's, so no ACMP or AECP record is in the loop at a MAAP or ADP deadline.
-  `run.py` refuses a stimulus whose deadline load reaches either channel.
+  `run.py` refuses a stimulus whose deadline load reaches either channel, and one whose loads do not each hold these records, whole.
 
 The grandmaster changes of that harness's other rows are not part of the composed load; interface 0's would need the gPTP plane this bench builds off.
 
 ## What is graded
 
-[`wire_grade.py`](wire_grade.py), which reads the log through [`wire_log.py`](wire_log.py), converts nothing before it has checked its clock: consecutive `MS` lines must be exactly `sys_hz / 1000` cycles apart.
+[`wire_grade.py`](wire_grade.py), which reads the log through [`wire_log.py`](wire_log.py) and grades its bursts through [`wire_load.py`](wire_load.py), converts nothing before it has checked its clock: consecutive `MS` lines must be exactly `sys_hz / 1000` cycles apart.
 A grader given another clock, or a log whose milliseconds drifted, is refused.
 The n-th transmit commit on a channel is the n-th frame of that channel to leave `KL_mbx` (`MTX`); interface 0's, in order, are that protocol's frames at the MAC.
 A count that disagrees, a frame before its commit, or an interface 0 frame that never reaches the MAC is refused.
@@ -171,12 +176,21 @@ Reported beside them: the bind to the PROBE_TX it causes, the PROBE_TX's legs (i
 The 5 to 9 s is the nominal sum of those two timers; no clause bounds the period at the wire, so its widening is ours.
 The 11 ms reserve, the 511 to 589 ms and 30,011 to 31,989 ms draws and the 400 and 200 ms ceilings are this project's own; the 240 ms is [FR_NFR.md](../../../docs/reference/FR_NFR.md)'s reading of the clauses its row names.
 
-**Answers.** A response answers a command only when it repeats what the standard has it repeat, and each command takes one final answer:
+**Draws.** The draws' commands, as received, are the stimulus's own, in its order and byte for byte, so a tag cannot name a command that was never sent.
+Each AEM or MVU command must also be the next of the six by the grader's own list of their bytes, and each of the six must have its number of samples.
+
+**Load.** What a burst must hold comes from the stimulus, never from the model's own count: each interface's frames in their order, byte for byte, an echo made from that interface's newest ANNOUNCE, and one skipped for each echo of an interface that has sent none.
+A burst belongs to its own arm, begins 200 us before that arm's deadline, neither earlier nor later, and must be in before the deadline; a draw's begins at most 1 ms before its command.
+A burst that holds less, other bytes, or comes outside that window is a finding.
+
+**Answers.** A response answers a command only when it repeats what the standard has it repeat, and each command of a draw takes one final answer:
 
 - ACMP: the message_type's pair, the controller, talker and listener with both unique ids, and the sequence_id (IEEE 1722.1-2021 8.2.1); but a successful UNBIND_RX_RESPONSE has zeros for the talker and its unique id (Milan v1.2 Table 5.36), so those are held to zero instead, and a GET_RX_STATE_RESPONSE states the bound talker there (Tables 5.37 to 5.39);
 - AECP: the pair, the controller's address, the target and controller entity ids, the sequence_id and the command_type with its unsolicited bit clear; for MVU, the protocol id and command_type (9.2.1).
 
-A response that answers no open command, a second answer, and a command without an answer are findings.
+A response that answers no open command, a second answer, and a draw's command without an answer are findings.
+A load's command may go unanswered: `KL_mbx_rx` admits what its token buckets admit, so no answer is asked of it.
+Every control frame sent must be as long as its control_data_length says, or padded to 60 octets, and a SUCCESS answer must hold every fixed field of its command's response: a cut answer is a finding.
 A BIND_RX_RESPONSE or UNBIND_RX_RESPONSE whose status is not SUCCESS (Table 8-3) is a finding, and so is an AEM or MVU final response whose status is not the one `wire_scenario.AECP_COMMANDS` states for its command, SUCCESS for every one (Table 7-170).
 A bind's PROBE_TX is the first one out after the bind's own BIND_RX_RESPONSE and before the next draw's bind, and it must name the bind's own parties.
 A bind without one is a finding.
@@ -290,7 +304,7 @@ Every graded path is inside its bound at both points, without and with the load,
 - The slowest ACMP transaction is the loaded 8x8 bind at 4.6 ms, 195.4 ms inside Table 5.26's 200 ms; without load every one ends within 1.9 ms.
 - The slowest AEM response takes 1.7 ms, 238.3 ms inside 240 ms; every AEM and MVU response carries SUCCESS.
 - MAAP's egress, from each timer's millisecond to the frame's first byte at the MAC, is at most 1.87 ms, and every probe interval is within 1.66 ms of its draw: both inside the 11 ms reserve.
-- A control frame's first byte leaves 1.6 us (MAAP) or 1.8 us (ACMP) after its commit on a free line; behind a stream's frame it waits for the line, 3.8 us at most.
+- A control frame's first byte leaves 1.6 us (MAAP) or 1.8 us (ACMP) after its commit on a free line; behind a stream's frame it waits for the line, in these runs 3.83 us at most for both, and 10.26 us at most for an AECP response.
 
 The platform image boots to ready at 27.5 ms at 1x1 and 73.3 ms at 8x8.
 
@@ -302,8 +316,8 @@ The four runs of the table took 850 to 1,700 s each, side by side.
 
 ## The local campaign
 
-The campaign grades what one CI-sized run cannot reach: the IEEE 1722-2016 B.3.4.1 announce interval (30 to 32 s), and the Milan v1.2 Table 5.50 advertise periods inside it.
-It is four units at the shipping 1x1 shape, each its own process on the same build, each with its own draw seed, each to its second ANNOUNCE.
+The campaign grades what one CI-sized run cannot reach: the IEEE 1722-2016 B.3.4.1 announce interval (30 to 32 s), and the advertise periods of Milan v1.2 Table 5.50's timers inside it.
+It is four units at the shipping 1x1 shape, and none at 8x8, each its own process on the same build, each with its own draw seed, each to its second ANNOUNCE.
 There is no time compression: every unit runs cycle by cycle for about 34.7 s of simulated time.
 A unit is 342 draws without load and 324 with it, whose draws begin later, once the stream is on the wire: enough to keep the stimulus running past the latest second ANNOUNCE the firmware can draw, then the 250 ms tail.
 
@@ -360,7 +374,7 @@ Every unit passes with no finding, and both plants are caught on each log:
 
 - Each announce interval is 30,555.2 to 30,556.0 ms, strictly inside B.3.4.1's 30 to 32 s, 555.2 ms or more above its floor.
 - Every probe and announce interval is within 0.91 ms of its draw, and MAAP's egress is at most 1.01 ms on all 20 timer-driven frames: both inside the 11 ms reserve.
-- Each advertise period is 6,956.4 to 8,979.6 ms, inside Table 5.50's 5 to 9 s. The longest is 20.4 ms inside the strict 9,000 ms and 420.4 ms inside the graded 9,400 ms, and each ENTITY_AVAILABLE leaves within 0.94 ms of its delay.
+- Each advertise period is 6,956.4 to 8,979.6 ms, inside the graded 4,998 to 9,400 ms, the longest by 420.4 ms. The longest is also 20.4 ms short of 9,000 ms, the nominal sum of Table 5.50's two timers, which is no limit at the wire; and each ENTITY_AVAILABLE leaves within 0.94 ms of its delay.
 - Over the 1,332 draws the slowest ACMP transaction is a bind at 2.9 ms, and the slowest AEM response takes 1.7 ms; every bind has its own PROBE_TX, and every ACMP frame the entity sends and every AEM and MVU response carries SUCCESS.
 - No echo was skipped after its first ANNOUNCE, which would be a finding: the 14 skipped in each loaded unit were all queued before it. The entity answers MAAP's echoes with DEFENDs on the MAAP channel, 1,636 in each loaded unit, which is why each echo keeps its own match rather than a window of that channel.
 - Of a loaded unit's 6 MAAP and 10 ADP deadline bursts, 5 and 9 are delivered and 4 and 9 meet an expiry: the probe deadline the final probe expiry's pass arms and cancels is delivered and meets none, and the next announce deadline and the last advertise timer fall past the log.
@@ -369,6 +383,17 @@ Every unit passes with no finding, and both plants are caught on each log:
 ## Controls and self-test
 
 `--self-test` first checks the stimulus: a loaded script's deadline loads reach no draw's channel (`clean-loaded-script`), and one planted with a GET_RX_STATE in ADP's deadline load is refused (`deadline-load-on-a-draw-channel`, words `the deadline load adp reaches the acmp channel`).
+A loaded script must also define each load whole: one whose MAAP load is empty (`load-defined-empty`) and one with no load at all (`loaded-script-without-its-loads`) are refused, words `holds the records {}`.
+
+More is refused before any log is graded:
+
+| Control | What is refused | Words |
+|---|---|---|
+| `plan-of-an-empty-load`, `stimulus-of-an-empty-load` | the grader's plan, and `run.py`'s stimulus, of a script that offers an empty load | `whose definition holds no record`; `the stimulus is refused: the load maap holds the records {}` |
+| `plan-of-another-echo` | a load that echoes another frame than an ANNOUNCE | `a load echoes the frames` |
+| `composed-load-of-an-unknown-step` | a step of the CPU budget harness's load that this bench cannot offer | `a composed load step this harness cannot offer` |
+| `no-stated-poll-time` | a firmware header without the PHY step's stated time | `states no CTRL_PLAT_PHY_STEP_US` |
+| `build-of-another-point`, `build-of-no-point` | a reused build of another point; a build asked for without one | `is of point 1x1, not 8x8`; `--point is required to build` |
 
 It then checks the reuse guard on a stand-in build directory, recorded by `wire_build.inputs` itself, with no build: the record as made is accepted (`clean-reuse`), and each of six recorded files, its digest changed as an edit after the build leaves it, is refused by its own name.
 
@@ -389,13 +414,18 @@ The record as made is accepted (`clean-record`), with the older results gone:
 | `older-results-left` | an older run's results put back, which the control's own check must see | `results.json is there` |
 | `log-of-another-run` | the log | `the log is not the one` |
 | `build-of-another-day` | the native model's digest | `the build is not the one` |
+| `build-of-another-image` | the build record: another ROM file under the same native model | `the build record is not the one` |
 | `run-of-another-point` | the point the grade is asked for | `the point is not the one` |
 | `stimulus-edited` | the stimulus | `the stimulus is not the one` |
 | `record-of-another-load` | the load in the record, from composed to none | `is not the one its record's draws, seed, load and ANNOUNCEs give` |
 | `model-that-failed` | the exit status, 134 | `the native model exited 134` |
 | `model-that-never-ended` | no exit status | `the native model exited` |
 
-It then grades synthetic logs of two draws, MAAP's acquisition and ADP's startup advertisement, a 37 s log with a second ANNOUNCE and ADP's periodic advertising, and a loaded log with one stream, each at the line's rate.
+It then runs `run.py` itself on a stand-in build whose model writes the clean log, and `run.py --regrade` on that run.
+The regrade must pass (`clean-regrade`); on a build made again on another ROM file, its native model the same file, it is refused (`regrade-on-a-rebuilt-rom`, words `the build record is not the one`), and so it is on that build with its record left (`regrade-on-a-stale-build`, words `the reused build is stale`).
+Neither refusal may leave the older table.
+
+It then grades the synthetic logs of [`wire_synth.py`](wire_synth.py): two draws, MAAP's acquisition and ADP's startup advertisement, a 37 s log with a second ANNOUNCE and ADP's periodic advertising, and a loaded log with one stream, each at the line's rate.
 Each clean log must pass, and each control must be refused or found by its own words.
 
 The clean logs are `clean`, `clean-announce-interval` and `clean-two-interfaces`, with no finding.
@@ -447,7 +477,7 @@ So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
 | `no-advertise-period` | the 37 s log with no advertising after the startup ENTITY_AVAILABLE | `adp.advertise_period: no sample in a run to its second ANNOUNCE` |
 | `stopped-advertising` | the same log with advertising stopping after its second period | `the entity stopped advertising` |
 
-The false logs of #879's two reviews, and their like, on the run without load:
+The false logs of #879's reviews, and their like, on the run without load:
 
 | Control | What it changes | Words |
 |---|---|---|
@@ -462,6 +492,16 @@ The false logs of #879's two reviews, and their like, on the run without load:
 | `probe-to-another-talker` | the PROBE_TX's talker | `names other parties` |
 | `a-draw-short`, `a-probe-short`, `no-advertise-timer` | an AEM command, MAAP's fourth PROBE, ADP's 5 s arm gone | `the run asked for 2`; `3 PROBEs before the first ANNOUNCE`; `no advertise timer armed` |
 | `commit-that-never-left`, `egress-that-never-reached-the-mac` | the last ACMP answer gone from `KL_mbx`'s exit on; from the MAC alone | `never left KL_mbx`; `never reached the MAC` |
+| `probe-unanswered`, `probe-answer-to-no-probe` | the talker's answers gone; one with another sequence_id | `has no PROBE_TX_RESPONSE`; `answers no PROBE_TX` |
+| `command-under-another-tag`, `command-of-another-draw` | the second draw's command and its answer made the first's, the tag kept | `draw 1 sends aecp-get_configuration-1, a command of type 0 and bytes 0004...`; `frame 5 received of the draws` ... `of other bytes` |
+| `tag-of-another-command`, `command-without-a-sample` | the tag alone made another command's | `draw 1 sends aecp-get_avb_info-1`; `aecp.response.get_configuration: no samples` |
+| `command-no-scenario-states` | a tag that names no command | `has no status stated` |
+| `answer-cut-short`, `answer-that-says-it-is-short` | the READ_DESCRIPTOR answer ended after 60 of its 354 octets; the same with its control_data_length made to fit | `its control_data_length gives it 354`; `a whole one 354 or more` |
+| `no-startup-advertisement`, `available-on-no-expiry`, `startup-available-past-its-ceiling` | no ENTITY_AVAILABLE; its timer's arm gone; 200 ms late | `adp.egress: no samples`; `left on no expired timer`; `is not under 200.0 ms` |
+| `egress-lost-between-two`, `mac-frame-without-its-exit`, `last-byte-before-its-exit` | frames gone at the MAC with others after them; a frame at the MAC alone; an exit after the frame's last byte | `left KL_mbx on interface 0 at cycle`; `left the MAC after 6 left KL_mbx`; `before it left KL_mbx at` |
+| `frame-of-another-length`, `stream-with-no-header`, `no-count-of-refused-beats` | a line whose octets are not its count; a stream's first line gone; a count gone from the `SUMMARY` | `carries 70`; `with no STREAM line before it`; `the SUMMARY line has no rx_stalls` |
+| `one-millisecond`, `fractional-millisecond` | one `MS` line; a clock of 100,000,001 Hz | `fewer than two milliseconds`; `no whole number of cycles` |
+| `never-ready`, `run-of-no-draw` | the ready line gone; a run asked for no draw | `never reached its ready line`; `a run of 0 draws` |
 | `cut-log`, `empty-log`, `frame-missing-from-the-log` | the log's end, all of it, one sent frame gone, the `SUMMARY` left | `it is cut`; `no tally`; `the model counts` |
 | `slow-line`, `frame-inside-the-gap`, `refused-beats` | every beat at 10 bus cycles; a frame inside its predecessor's gap; 125,000 received beats refused | `frames off 1 Gb/s`; `frames closer than the gap`; `the datapath refused 125000 received beats` |
 | `streams-without-load`, `load-never-asked-for` | a stream, or the loaded log, graded as a run without load | `a run without load carries 1 streams`; `is not in the run's stimulus` |
@@ -471,11 +511,15 @@ And on the loaded log, graded against its stimulus:
 | Control | What it changes | Words |
 |---|---|---|
 | `load-asked-for-and-absent` | the log of a run without load | `0 offers of load acmp, its stimulus has 2` |
+| `load-of-no-frames`, `load-of-one-interface` | a burst the model offers empty, or without interface 1's part, and counts so | `it queued 0 frames` ... `its stimulus gives 2`; `it queued 2 frames` ... `its stimulus gives 3` |
+| `load-of-other-bytes`, `load-line-without-its-skips` | one octet of a load frame; the end of a `LOAD` line | `is not the one its stimulus gives`; `a LOAD line without its queue cycle` |
+| `deadline-burst-early`, `burst-before-it-begins`, `step-burst-early` | MAAP's first burst 100 ms early, with its `LOAD` line and without; a draw's burst 2 ms early | `its own arm's deadline puts it at`; `a frame was received before cycle`; `more than 1 ms before its draw's command` |
+| `deadline-load-that-met-no-expiry`, `burst-of-another-arm` | ADP's only burst before an expiry late; a burst queued at no arm | `no expiry of timer slot 0 met a burst of load adp`; `not one at each` |
 | `load-queued-and-never-received`, `step-burst-in-part` | every load frame gone; one gone | `0 of its 3 frames were received`; `2 of its 3 frames were received` |
 | `step-burst-after-its-command`, `deadline-burst-late` | a burst 400 us late | `it was not in before its draw's command ended`; `the burst of load adp for the expiry` |
 | `arm-without-its-burst` | one of MAAP's offers gone | `4 offers of load maap for 5 arms` |
 | `echo-skipped-after-the-announce` | an echo queued after the ANNOUNCE skipped, as a history the unrelated frames filled leaves it | `echoes of load maap skipped on interface 0 ... after its first ANNOUNCE left` |
-| `received-frame-unaccounted` | one load frame received untagged | `21 delivered load frames and 4 a draw (2 draws) are not the 30 frames the model received` |
+| `received-frame-unaccounted` | one load frame received untagged | `22 delivered load frames and 4 a draw (2 draws) are not the 31 frames the model received` |
 | `load-offer-over-delivered` | a fourth frame of the first offer, of three, received under its tag | `LOAD: 4 frames of offer 0 of load acmp were received, 3 were queued` |
 | `no-stream`, `stream-of-short-frames` | the stream gone; frames of 66 octets | `0 streams on the wire, interface 0 declares 1`; `the shape sends 90` |
 | `stream-at-half-its-cadence`, `stream-with-a-frame-missing` | a frame every 250 us; one frame gone | `class A sends one every 125 us`; `frames are missing` |
@@ -488,8 +532,11 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 | `egress-past-reserve` | the first timer-driven PROBE moved 12 ms later at the MAC, past the 11 ms reserve | `maap.egress: ... is not under 11.0 ms` |
 | `shifted-clock` | the log graded at 125 MHz | `the clock is shifted` |
 
+No check stands without a control: with any one refusal or finding of the grader, the scenario or `run.py` taken out, at least one control fails.
+
 ## Limits
 
+- At 8x8 only two short runs of 16 draws exist: the campaign has not been run there, so its announce interval, its advertise periods and a campaign's number of draws are not measured at that shape.
 - The MAC core's and the PHY's own pipeline delays are outside the simulation; they add a fixed sub-microsecond each way.
 - The gPTP plane is off (`GPTP_PLANE_EN_P` 0): its peer and its 125 MHz clock are not modelled, so no gPTP frame shares the line, and no grandmaster change reaches the loop.
 - The CSR window's AXI4-Lite access is the testbench's, on the datapath clock; the product's Wishbone bridge and crossing are not modelled.

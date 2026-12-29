@@ -18,11 +18,14 @@ planted copies of it, each of which must fail by its own words
 (wire_selftest.plants): the log with one MAAP frame's egress delayed past the
 11 ms reserve, and the log graded at a shifted clock (#868 item 4). OUT is
 DIR/results/<load>-s<seed> unless given. --regrade grades the log a run left.
-A run's directory is one record: run.json holds the build's digest, the
-stimulus's, the run's parameters and, once the model has ended, its status and
-its log's digest. A new run and a regrade first remove the results of the one
-before, and a grade is refused when any of these is another than the record's,
-or when the build is of another point than the one asked for.
+A run's directory is one record: run.json holds the digests of the native
+model and of the whole build record (build.json: every input with its digest,
+the ROM files the model reads as it runs among them), the stimulus's, the
+run's parameters and, once the model has ended, its status and its log's
+digest. A new run and a regrade first remove the results of the one before,
+whatever is refused after that, and a grade is refused when any of these is
+another than the record's, or when the build is of another point than the one
+asked for.
 
 --ci is the CI step (#868 item 5): the grader's self-test, the 1x1 build, and
 two runs at once, without load and with the composed load (CI_DRAWS'
@@ -77,6 +80,13 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(source, 'sha256').hexdigest()
 
 
+def build_digest(spec: dict) -> str:
+    """The sha256 of a whole build record, its inputs' digests included: the native model alone does not tell two
+    firmware images apart, since it reads its ROM files when it runs."""
+    record = json.loads(json.dumps(spec))   # as build.json gives it back
+    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+
+
 #: What a grade leaves beside a run's log.
 RESULTS = ('results.json', 'table.md')
 
@@ -88,13 +98,13 @@ def cleared(out: Path, names: tuple[str, ...]) -> None:
 
 
 def stimulus(spec: dict, run: dict) -> str:
-    """The run's script, refused when a deadline load reaches a draw's channel."""
+    """The run's script, refused when a load does not hold what it must (wire_scenario.load_faults)."""
     import wire_scenario
     text = wire_scenario.script(wire_scenario.identity(spec), run['draws'], run['seed'], run['load'] == 'composed',
                                 run['announces'], (spec['streams']['sources'], spec['streams']['count']))
-    clash = wire_scenario.deadline_loads_clear(text)
-    if clash:
-        raise ValueError(f'the stimulus is refused: {clash[0]}')
+    faults = wire_scenario.load_faults(text, run['load'] == 'composed')
+    if faults:
+        raise ValueError(f'the stimulus is refused: {faults[0]}')
     return text
 
 
@@ -104,7 +114,8 @@ def start_model(build_dir: Path, spec: dict, out: Path, run: dict) -> subprocess
     out.mkdir(parents=True, exist_ok=True)
     cleared(out, (*RESULTS, 'run.json', 'wire.txt', 'wire.log', 'uart.txt'))
     (out / 'wire.txt').write_text(stimulus(spec, run))
-    record = dict(run, executable_sha256=spec['executable_sha256'], stimulus_sha256=digest(out / 'wire.txt'))
+    record = dict(run, executable_sha256=spec['executable_sha256'], build_sha256=build_digest(spec),
+                  stimulus_sha256=digest(out / 'wire.txt'))
     (out / 'run.json').write_text(json.dumps(record, indent=1) + '\n')
     sink = (out / 'wire.log').open('w')
     return subprocess.Popen([str(build_dir / 'native/Vsim'), str(out / 'wire.txt'), str(out / 'uart.txt'),
@@ -127,6 +138,7 @@ def recorded(spec: dict, out: Path) -> dict:
     for what, now, then in (
             ('point', spec['point'], run.get('point')),
             ('build', spec['executable_sha256'], run.get('executable_sha256')),
+            ('build record', build_digest(spec), run.get('build_sha256')),
             ('stimulus', digest(out / 'wire.txt'), run.get('stimulus_sha256')),
             ('log', digest(out / 'wire.log'), run.get('log_sha256'))):
         if now != then:
@@ -185,6 +197,8 @@ def ci(build_dir: Path, reuse: bool) -> int:
     import wire_scenario
     import wire_selftest
     begun = time.monotonic()
+    for load in ('none', 'composed'):
+        cleared(build_dir / 'results' / f'ci-{load}', RESULTS)
     code = wire_selftest.main()
     spec = built(build_dir, '1x1', reuse)
     print(f'ctrl_wire_timing CI: build ready after {time.monotonic() - begun:.0f} s')
@@ -216,8 +230,14 @@ def main() -> int:
     if any(d == ROOT or ROOT in d.parents for d in out_dirs):
         print('REFUSED: use build and output directories outside the checkout')
         return 2
+    if args.campaign and not args.out:
+        print('REFUSED: a campaign unit needs --out')
+        return 2
     os.environ.setdefault('PYTHONHASHSEED', '0')
     import wire_scenario
+    out = args.out.resolve() if args.out else build_dir / 'results' / f'{args.load}-s{args.seed}'
+    if not args.ci:   # before anything is refused, so no refusal leaves an older run's table
+        cleared(out, RESULTS)
     try:
         if args.ci:
             return ci(build_dir, args.reuse_build)
@@ -226,13 +246,9 @@ def main() -> int:
         print(f'REFUSED: {error}')
         return 2
     if args.campaign:
-        if not args.out:
-            print('REFUSED: a campaign unit needs --out')
-            return 2
         run = dict(point=spec['point'], draws=wire_scenario.CAMPAIGN_DRAWS[args.load], seed=args.seed, load=args.load,
                    announces=wire_scenario.CAMPAIGN_ANNOUNCES)
-        return refusing(lambda: run_one(build_dir, spec, args.out.resolve(), run))
-    out = args.out.resolve() if args.out else build_dir / 'results' / f'{args.load}-s{args.seed}'
+        return refusing(lambda: run_one(build_dir, spec, out, run))
     if args.regrade:
         if not all((out / name).is_file() for name in ('wire.log', 'wire.txt', 'run.json')):
             print(f'REFUSED: no log, stimulus and run record to regrade in {out}')
