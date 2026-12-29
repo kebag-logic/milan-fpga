@@ -331,7 +331,7 @@ module KL_mbx
 
   // ---- the events, one vector for each field ----------------------------------------
   logic [MBX_N_IF_C-1:0] ctr_chg_p_w;   //! pulse: a served descriptor's counters moved
-  logic [MBX_N_IF_C*16-1:0] ctr_chg_type_w;   //! its descriptor_type, valid with ctr_chg_p; ffff: all descriptors
+  logic [MBX_N_IF_C*16-1:0] ctr_chg_type_w;   //! its descriptor_type, valid with ctr_chg_p; a descriptor the mailbox keeps no bit for, as ffff from KL_mbx_cdc, posts ALL
   logic [MBX_N_IF_C*16-1:0] ctr_chg_index_w;   //! its descriptor_index, valid with ctr_chg_p
   logic [MBX_N_IF_C-1:0] avb_chg_p_w;   //! pulse: a served GET_AVB_INFO word changed
   logic [MBX_N_IF_C-1:0] asp_chg_p_w;   //! pulse: the served AS_PATH sequence changed

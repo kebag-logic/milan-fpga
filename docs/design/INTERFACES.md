@@ -195,7 +195,7 @@ So each side has 11 ports: publication, settings, four requests, four answers, e
 
 The fields of an event type are **not** valid together. The generator writes the qualifier beside each field:
 
-- counter change, type and index: on the datapath side valid with a `valid` bit, one descriptor a cycle (`KL_mbx_cdc.sv:213`); on the mailbox side with a pulse (`:431-433`). Type `ffff` with index 0 means all descriptors (`:401-403`);
+- counter change, type and index: on the datapath side valid with a `valid` bit, one descriptor a cycle (`KL_mbx_cdc.sv:213`); on the mailbox side with a pulse (`:431-433`). The crossing sends type `ffff` with index 0 for its own ALL bit (`:401-403`). The mailbox keeps no bit for that descriptor, so it posts ALL, as it does for any other descriptor it does not serve;
 - AVB, path and map-write: three independent pulses of one cycle, which may coincide (`:357`, `:434`);
 - link: a level, always valid (`:221`). On the mailbox side it reads 0 after a reset until the first transfer, also while the datapath's link is up;
 - grandmaster identity and domain: on the datapath side the current values, taken when a transfer starts (`:370-375`); on the mailbox side held one cycle before the pulse (`:435-446`).

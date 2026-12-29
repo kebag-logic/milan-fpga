@@ -83,7 +83,7 @@ import dataclasses
 import re
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -365,6 +365,11 @@ def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.St
         ("the high words of two pairs exchanged",
          table(record=(val.format("HI"), rec.format("LO")), value=(rec.format("HI"), val.format("LO"))), contract,
          "mbx_edit_q_t.record joins EDIT_VALUE_HI.VALUE and EDIT_RECORD_LO.RECORD"),
+        ("the high words of a source's and a sink's pair exchanged", tuple(
+            dataclasses.replace(t, members=tuple(dataclasses.replace(m, source={
+                "src_sid": ("SID_HI.SID", "SRC_SID_LO.SID"), "sid": ("SRC_SID_HI.SID", "SID_LO.SID")
+            }.get(m.name, m.source)) for m in t.members)) if t.name == "mbx_pub_t" else t for t in whole), contract,
+         "mbx_pub_t.src_sid joins SID_HI.SID and SRC_SID_LO.SID"),
         ("two whole pairs exchanged",
          table(record=(val.format("HI"), val.format("LO")), value=(rec.format("HI"), rec.format("LO"))), contract,
          "a question's member is named after its field, value"),
@@ -380,16 +385,20 @@ def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.St
     ]
 
 
+#: A change of one type's members, for a planted defect.
+Edit = Callable[[Sequence[mailbox_types.SideMember]], Sequence[mailbox_types.SideMember]]
+
+
 def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideType], str]]:
     """(arm, the types of the two sides with an error, before anything is written, the words of the refusal)."""
     base = mailbox_types.side_types(contract)
 
-    def types(type_name: str, edit) -> list[mailbox_types.SideType]:
+    def types(type_name: str, edit: Edit) -> list[mailbox_types.SideType]:
         """The types with one type's members changed by ``edit``."""
         assert type_name in [name for name, *_ in base], type_name
         return [(name, valid, tuple(edit(members)) if name == type_name else members) for name, valid, members in base]
 
-    def member(which: str, **changed: object):
+    def member(which: str, **changed: object) -> Edit:
         """An edit that changes one member."""
         return lambda members: [dataclasses.replace(m, **changed) if m.name == which else m for m in members]
 

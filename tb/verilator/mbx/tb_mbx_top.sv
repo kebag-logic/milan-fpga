@@ -291,9 +291,7 @@ module tb_mbx_top
     assign ctr_type_o[i]              = ctr_req_w[i].q.desc_type;
     assign ctr_index_o[i]             = ctr_req_w[i].q.desc_index;
     assign ctr_word_o[i]              = ctr_req_w[i].q.word;
-    assign ctr_ans_w[i].ans_p         = ctr_ans_p_i[i];
-    assign ctr_ans_w[i].tag           = ctr_ans_tag_i[i];
-    assign ctr_ans_w[i].data          = ctr_ans_data_i[i];
+    assign ctr_ans_w[i]               = '{ans_p: ctr_ans_p_i[i], tag: ctr_ans_tag_i[i], data: ctr_ans_data_i[i]};
 
     assign amap_req_o[i]              = amap_req_w[i].req;
     assign amap_tag_o[i]              = amap_req_w[i].tag;
@@ -302,9 +300,7 @@ module tb_mbx_top
     assign amap_map_index_o[i]        = amap_req_w[i].q.map_index;
     assign amap_sel_o[i]              = amap_req_w[i].q.sel;
     assign amap_rec_o[i]              = amap_req_w[i].q.rec;
-    assign amap_ans_w[i].ans_p        = amap_ans_p_i[i];
-    assign amap_ans_w[i].tag          = amap_ans_tag_i[i];
-    assign amap_ans_w[i].data         = amap_ans_data_i[i];
+    assign amap_ans_w[i]              = '{ans_p: amap_ans_p_i[i], tag: amap_ans_tag_i[i], data: amap_ans_data_i[i]};
 
     assign edit_req_o[i]              = edit_req_w[i].req;
     assign edit_tag_o[i]              = edit_req_w[i].tag;
@@ -316,9 +312,7 @@ module tb_mbx_top
     assign edit_count_o[i]            = edit_req_w[i].q.count;
     assign edit_record_o[i]           = edit_req_w[i].q.record;
     assign edit_value_o[i]            = edit_req_w[i].q.value;
-    assign edit_ans_w[i].ans_p        = edit_ans_p_i[i];
-    assign edit_ans_w[i].tag          = edit_ans_tag_i[i];
-    assign edit_ans_w[i].data         = edit_ans_data_i[i];
+    assign edit_ans_w[i]              = '{ans_p: edit_ans_p_i[i], tag: edit_ans_tag_i[i], data: edit_ans_data_i[i]};
 
     assign gsi_req_o[i]               = gsi_req_w[i].req;
     assign gsi_tag_o[i]               = gsi_req_w[i].tag;
@@ -328,20 +322,14 @@ module tb_mbx_top
     assign gsi_sel_o[i]               = gsi_req_w[i].q.sel;
     assign gsi_ord_o[i]               = gsi_req_w[i].q.ord;
     assign gsi_prop_o[i]              = gsi_req_w[i].q.prop;
-    assign gsi_ans_w[i].ans_p         = gsi_ans_p_i[i];
-    assign gsi_ans_w[i].tag           = gsi_ans_tag_i[i];
-    assign gsi_ans_w[i].data          = gsi_ans_data_i[i];
+    assign gsi_ans_w[i]               = '{ans_p: gsi_ans_p_i[i], tag: gsi_ans_tag_i[i], data: gsi_ans_data_i[i]};
 
-    assign evt_w[i].ctr_chg_p         = ctr_chg_p_i[i];
-    assign evt_w[i].ctr_chg_type      = ctr_chg_type_i[i];
-    assign evt_w[i].ctr_chg_index     = ctr_chg_index_i[i];
-    assign evt_w[i].avb_chg_p         = avb_chg_p_i[i];
-    assign evt_w[i].asp_chg_p         = asp_chg_p_i[i];
-    assign evt_w[i].amap_wr_p         = amap_wr_p_i[i];
-    assign evt_w[i].link_up           = link_up_i[i];
-    assign evt_w[i].gm_change_p       = gm_change_p_i[i];
-    assign evt_w[i].gm_id             = gm_id_i[i];
-    assign evt_w[i].gptp_domain       = gptp_domain_i[i];
+    assign evt_w[i] = '{
+      ctr_chg_p: ctr_chg_p_i[i], ctr_chg_type: ctr_chg_type_i[i], ctr_chg_index: ctr_chg_index_i[i],
+      avb_chg_p: avb_chg_p_i[i], asp_chg_p: asp_chg_p_i[i], amap_wr_p: amap_wr_p_i[i],
+      link_up: link_up_i[i], gm_change_p: gm_change_p_i[i], gm_id: gm_id_i[i],
+      gptp_domain: gptp_domain_i[i]
+    };
   end : g_pins
 
   if (WRAP_P == 0) begin : g_bare
