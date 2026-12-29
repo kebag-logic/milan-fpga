@@ -62,8 +62,9 @@ PINNED_SUITES = {"tsn_fuzz": 1, "chmap_capture": 3}
 #: #727: no worker may be predicted above this share of its job timeout.
 HEADROOM_PERCENT = 60
 
-#: Issues #998 and #1301, REQ-VER-01, REQ-VER-04: the figures are medians, and a whole worker ran up to 1.6 times its
-#: medians in the runs they come from: 30 minutes on such a runner (CI_WORKFLOWS.md, "The #998 budget").
+#: Issues #998 and #1301, REQ-VER-01, REQ-VER-04: the figures are medians, and 1.6 is a chosen planning factor over
+#: them, not the slowest seen: a worker with at least 500 s of medians took up to 1.6 times them, and one leg alone,
+#: `capture_coherence__0`, took 2.0 twice (CI_WORKFLOWS.md, "The #998 budget").
 CI_BUDGET_SECONDS = int(30 * 60 / 1.6)
 
 #: The tree this file belongs to, and the three things its head arms read.
@@ -700,9 +701,16 @@ def provisional_selftest(driver: str) -> int:
                   "refused", bool(provisional_problems(driver, {}, {new})))
     good = ('    "a": 1,  # median of 11 runs, 2026-12-28 to 2026-12-30\n    "b": 2,  # local: 1 s\n'
             '    "c": 3,  # median of 1 run, 2026-12-28\n')
-    bare = ('    "a": 1,\n', '    "a": 1,  # median of 11 runs\n', '    "a": 1,  # guess\n', '    "a": .5,  # local\n')
+    # the last three are entries that a search for rows of the usual form passes over
+    bare = ('    "a": 1,\n', '    "a": 1,  # median of 11 runs\n', '    "a": 1,  # guess\n', '    "a": .5,  # local\n',
+            "    'a': 51,\n", '  "a": 1,  # local\n', "    **{},\n")
+
+    def table(rows: str) -> str:
+        """These rows as a dictionary of suite_durations.py."""
+        return f"S = {{\n{rows}}}\n"
+
     bad += report("a figure with its runs and dates or its other source passes, and one that names none is refused",
-                  not source_problems(good) and all(len(source_problems(row)) == 1 for row in bare))
+                  not source_problems(table(good)) and all(len(source_problems(table(row))) == 1 for row in bare))
     return bad
 
 

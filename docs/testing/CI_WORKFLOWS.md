@@ -192,8 +192,8 @@ Scale them using the original job's hosted-to-local ratio.
 Include checkout, installation, cache, and completion overhead.
 Issue #716 records measurements and the hosted acceptance table.
 
-#1008 holds each firmware job and the census to #998's 1276-second budget, 30 minutes on a runner 1.41 times
-as slow, by running them as matrix legs (`scripts/ci_fast_legs.py`, applied by the generator; the templates
+#1008 holds each firmware job and the census to #998's first budget, 1276 seconds, 30 minutes on a runner 1.41
+times as slow (their figures are still largest windows, so #1301's 1125 seconds is the Verilator workers' alone), by running them as matrix legs (`scripts/ci_fast_legs.py`, applied by the generator; the templates
 keep each complete command). Over the 20 successful hosted runs measured, the control campaign step took up to
 2402 s, the AECP campaign 1554 s, the SRP campaigns 1789 s, firmware-unit 1880 s and the census 2657 s.
 - `firmware-control-mutants` runs four legs, `firmware-aecp-mutants` and `firmware-srp-mutants` two each:
@@ -685,7 +685,7 @@ run before it is lowered.
 
 `scripts/suite_shards.py` assigns the longest measured pieces first. It pins
 `tsn_fuzz` to worker 1 and `chmap_capture` to worker 3 for their specialized
-installs. Worker 25 owns only media-clock leg A, whose continuous history is
+installs. Worker 29 owns only media-clock leg A, whose continuous history is
 indivisible under #737's ruling. The other 29 workers project at most 1,091 seconds
 including a conservative 122-second setup allowance. Leg A projects to 897
 seconds before setup and 1,019 seconds with it, from its median hosted window;
@@ -700,34 +700,44 @@ limit. The separate nightly physical-rate job keeps its existing deadline.
 
 **The #998 budget.** The owner's bound is every hosted job within 30 minutes,
 with no runner-speed qualifier. A regular worker's figure is the sum of its
-suites' medians and the 122-second allowance, and a whole worker has taken up
-to 1.6 times that on a slow runner, so every regular worker must project at
-most 1800 / 1.6 seconds, 1125 seconds (`CI_BUDGET_SECONDS`).
+suites' medians and the 122-second allowance, and it must project at most
+1800 / 1.6 seconds, 1125 seconds (`CI_BUDGET_SECONDS`). The 1.6 is a chosen
+planning factor for a slow runner, not the slowest one seen (below).
 
 Until #1301 the factor was 1.41 and the budget 1276 seconds: run
 45481508309's slowest worker had built the same models 1.41 times as slowly as
 the base run. The figures were the largest windows seen, so a slow runner
-counted twice, and unevenly. Eleven green pull-request runs of 2026-12-27 and
-2026-12-28, 321 worker logs, showed both errors:
+counted twice, and unevenly. Eleven green pull-request runs of 2026-12-28,
+321 worker logs, showed both errors:
 
 - `gptp_plane` had 784 seconds in the table and took 969 in the median and
   1365 at most; `adp_tx` had 1105 and took 668 in the median.
-- A full worker took up to 1.6 times its median, not 1.41.
+- A worker with at least 500 seconds of medians took up to 1.6 times them, not
+  1.41. One leg alone, `capture_coherence__0`, took 2.0 times its median of 466
+  seconds twice (934 and 933). These ratios are of suite time, without the
+  allowance or the job's overhead.
 
-The figures are therefore medians, each with its number of runs and their dates
-in `scripts/suite_durations.py`, and the slow runner is in the factor alone.
+The figures are therefore medians of 9 to 11 windows, each with its number of
+runs and their dates in `scripts/suite_durations.py`; four figures come from a
+local CI run instead, and the serial ones, which no worker uses, say so. The
+slow runner is in the factor alone. The factor does not cover every slowness:
+with every suite at its own largest window at once, the longest regular worker
+takes 1644 seconds, inside the 30 minutes.
 The longest worker each layout would have had on those runs, on the runners as
 they were dealt then:
 
 | Layout | projected | on the 5 older runs | on the 6 newer runs |
 |---|---:|---:|---:|
 | the largest windows, until #1301 | 1275 s | 1829 s | 1724 s |
-| medians of the 5 older runs alone | 1142 s | 1526 s | 1674 s |
-| medians of all 11 | 1091 s | 1487 s | 1519 s |
+| medians of the 5 older runs alone | 1142 s | 1526 s | 1608 s |
+| the table as it is | 1091 s | 1495 s | 1516 s |
 
 The second row's last figure is the honest one, since that layout never saw
-those runs: inside the 1800 seconds, and 50 better than the old layout. The
-third row is judged on its own runs. The replay counts the allowance, not each
+those runs: inside the 1800 seconds, and 116 better than the old layout. The
+third row is judged on its own runs. In 46 of the 1,155 places a run has no
+window for a suite, 33 of them the three `gptp_shadow` legs, whose bench changed
+since; there each layout is charged the suite's median, or its local figure
+where no run has one. The replay counts the allowance, not each
 job's real overhead: 21 seconds in the median, over 122 in 5 of the 321 jobs,
 498 in the worst, which waited for a package mirror.
 
@@ -3884,7 +3894,7 @@ Synthesis workers retain their measured 494/25/32/31-second baseline windows,
 plus 60 seconds for download, extraction and execution evidence.
 Each row's own bound is 60% of its job's limit, except the elaborate workers',
 which is their 45-minute limit itself (#737), and the regular Verilator
-workers', which is #998's budget (below). The Verilator rows are the projection at 103 units; a later suite moves
+workers', which is #998's budget (below). The Verilator rows are the projection at 105 units; a later suite moves
 them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
@@ -3950,7 +3960,7 @@ entered with. With run 52045858738's windows twenty-nine workers would fit too,
 but 9 of their regular workers would keep less than 20 seconds of the budget;
 at thirty only 2 do ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
-builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
+builder's leg 0, which #1008 does not move. That is 26 seconds over the 1276-second per-job budget these jobs keep, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
 and 30 seconds for the tail gives 1452 seconds for the workflow, about 24.2
 minutes: 348 seconds inside thirty minutes. (Before #1008, `docs-gates-0` at 1395 seconds gave 1545 seconds,

@@ -6,6 +6,7 @@
 scripts/suite_shards.py runs both, as --measure and in its self-test.
 """
 
+import ast
 import math
 import re
 import statistics
@@ -23,10 +24,16 @@ SOURCE_RE = re.compile(r"median of [1-9]\d* runs?, \d{4}-\d\d-\d\d(?: to \d{4}-\
 
 
 def source_problems(table: str) -> list[str]:
-    """Rows of suite_durations.py whose figure does not name its source."""
-    rows = [TABLE_ROW_RE.fullmatch(line) for line in table.splitlines() if line.startswith('    "')]
-    return [f"{row[1] if row else 'a row'}: its figure names no source" for row in rows
-            if row is None or not SOURCE_RE.fullmatch(row[3] or "")]
+    """Rows of suite_durations.py whose figure does not name its source: each entry of its dictionaries, by syntax, must
+    stand alone on a line in the form of a row, so one written another way is named and not passed over."""
+    lines, problems = table.splitlines(), []
+    entries = [(key or node, getattr(key, "value", None)) for node in ast.walk(ast.parse(table))
+               if isinstance(node, ast.Dict) for key in node.keys]
+    for where, name in entries:
+        row = TABLE_ROW_RE.fullmatch(lines[where.lineno - 1])
+        if row is None or row[1] != name or not SOURCE_RE.fullmatch(row[3] or ""):
+            problems.append(f"line {where.lineno}, {name or 'a row'}: its figure names no source")
+    return problems
 
 
 class LogTimes(NamedTuple):
@@ -86,6 +93,8 @@ def measure_log(text: str) -> LogTimes:
             if result.group(1) != "PASS":
                 raise ValueError(f"{result.group(2)} reports {result.group(1)}, "
                                  "so its window is not a completion time")
+            if any(suite == result.group(2) for _, suite in results):
+                raise ValueError(f"{result.group(2)} has two result lines, so its window is not known")
             results.append((ticks, result.group(2)))
         elif message.startswith("suites: "):
             summary = ticks
@@ -173,7 +182,8 @@ def measure_selftest() -> int:
     for bad_text in (log(*head[:2], ("2026-01-01T00:01:10.6000000",
                                      "TIMEOUT  alpha   (1800s wall clock)")),
                      log(*head[:1], *tail),
-                     log(*head, ("2026-01-01T00:03:10.6", "suites: 1   passed")),):
+                     log(*head, ("2026-01-01T00:03:10.6", "suites: 1   passed")),
+                     log(*head, ("2026-01-01T00:03:10.6", "PASS     alpha"), tail[1])):
         try:
             measure_log(bad_text)
             refused.append(False)
@@ -182,5 +192,5 @@ def measure_selftest() -> int:
     ok = ok and cut and all(refused)
     print(f"  {'ok  ' if ok else 'FAIL'} log windows {times.seconds}, overhead "
           f"{times.overhead} s, truncated log without overhead={cut}, "
-          f"refused timeout/no shard line/short count={refused}")
+          f"refused timeout/no shard line/short count/suite twice={refused}")
     return 0 if ok else 1

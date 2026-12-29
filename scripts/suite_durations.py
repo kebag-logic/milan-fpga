@@ -60,7 +60,7 @@ SUITE_SECONDS = {
     "mbx": 238,  # median of 11 runs, 2026-12-28
     "media_grid_align": 183,  # median of 11 runs, 2026-12-28
     "media_nco": 14,  # median of 11 runs, 2026-12-28
-    "media_phase": 1400,  # serial, before its legs: one hosted run
+    "media_phase": 1400,  # serial, before its legs: its suite_timeout
     "milan_dp": 2797,  # serial, before its legs: one hosted run
     "milan_dp_gm_steps": 818,  # median of 11 runs, 2026-12-28
     "milan_dp_mclk": 2038,  # serial, before its legs: one hosted run
