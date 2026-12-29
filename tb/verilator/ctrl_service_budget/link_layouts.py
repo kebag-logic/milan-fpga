@@ -25,8 +25,8 @@ import build as builder
 
 #: A cache line in bytes, and the layouts: the cache lines of space each one has.
 LINE, GAPS = 64, tuple(range(0, 128, 16))
-#: The function the space goes in front of, MAAP's poll, which the hot list places right behind ACMP's core. The space is
-#: in the function's own section, so the hot list stays the recorded one (ctrl_hot.py).
+#: The function the space goes in front of, MAAP's poll, which the hot list places right behind ACMP's core. The space
+#: is in the function's own section, so the hot list stays the recorded one (ctrl_hot.py).
 SOURCE, BEFORE = 'ctrl/maap/maap_mbx.c', 'static bool poll(void *ctx)\n{\n'
 SPACE = '__asm__(".section .text.poll,\\"ax\\",@progbits\\n\\t.space {}\\n\\t.previous");\n'
 #: The largest mean difference that is not red, as a share of the mean base before the change.

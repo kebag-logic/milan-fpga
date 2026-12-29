@@ -201,8 +201,8 @@ def controls(root: Path) -> list[str]:
     # ctrl_loop.h's table of shapes, which the flip check holds at every point (#894's shape ruling,
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
-    return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + check_held_control(root) + \
-        row_controls(root) + built_controls(root)
+    return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + \
+        check_held_control(root) + row_controls(root) + built_controls(root)
 
 
 def built_controls(root: Path) -> list[str]:
