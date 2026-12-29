@@ -980,6 +980,7 @@ def add_milan_datapath(host: Module, platform: object,
         i_m_axis_mac_tx_tready = 0,
         i_s_axis_mac_rx_tdata = 0, i_s_axis_mac_rx_tkeep = 0,
         i_s_axis_mac_rx_tvalid = 0, i_s_axis_mac_rx_tlast = 0,
+        i_s_axis_mac_rx_tuser = 0,
         # MAC status (from the external MAC; constants until §A.7). RMON: this is
         # the NO-MAC-ATTACHED stub (CSR-only / sim elaboration), so there is no
         # boundary to derive events from - and that is now SAID rather than
@@ -1676,9 +1677,11 @@ def _crossing_storage(crossing):
     return core, storage
 
 
-def _payload_in_block_ram(crossing):
+def _payload_in_block_ram(crossing, flag_bits=0):
     """Hold one crossing's payload in block RAM and its two framing flags in
-    distributed RAM (#640 lane M2, plan L3).
+    distributed RAM (#640 lane M2, plan L3). The payload's top `flag_bits` bits
+    are flags too and stand beside the framing flags: the MAC's receive crossing
+    has one, `error`, and 73 bits would spill out of a RAMB36 (#1035).
 
     LiteX stores `first` and `last` above the payload, so a 72-bit payload is a
     74-bit array that fills a RAMB36 and spills two bits into a RAMB18. Here
@@ -1711,8 +1714,8 @@ def _payload_in_block_ram(crossing):
     write, read = storage.ports
     core._fragment.specials -= {storage, write, read}
     lsb, pieces = 0, []
-    for bits, ram_style in ((payload_bits, "block"),
-                            (_FIFO_FRAMING_BITS, "distributed")):
+    for bits, ram_style in ((payload_bits - flag_bits, "block"),
+                            (flag_bits + _FIFO_FRAMING_BITS, "distributed")):
         array = Memory(bits, storage.depth, name="storage")
         array.attr = {("ram_style", ram_style)}
         array_write = array.get_port(write_capable=True, clock_domain="write")
@@ -2139,15 +2142,17 @@ class MilanMAC(LiteXModule):
         tx_xing_rst = ResetSignal("macsys" if milan_cd == "sys" else "macdp")
         if phy_model == "gmii_mii":
             tx_input, tx_discard = _mac_tx_boundary(self, L, tx_dp.dp, milan_cd, tx_xing_rst)
-        rx_dp = _axis_dp_cdc(self, "mac_rx_cdc", L, milan_cd, to_datapath=True,
+        # `error` is 1 with the last beat of a bad frame: LiteEth found its FCS wrong or
+        # the frame too short. The datapath drops the frame whole (#1035).
+        rx_dp = _axis_dp_cdc(self, "mac_rx_cdc", L + [("error", 1)], milan_cd, to_datapath=True,
                              rename=mac_cdc_rename)  # MAC -> dp
         if milan_cd != "sys":
             # Each 16 x 74 crossing filled a RAMB36 and spilled its two framing
             # flags into a RAMB18. The flags now sit in LUTRAM, which frees
             # both RAMB18s for the CSR crossing's W and R FIFOs
-            # (`_cross_csr_bus`; #640 lane M2).
+            # (`_cross_csr_bus`; #640 lane M2). `error` sits beside them.
             _payload_in_block_ram(self.mac_tx_cdc)
-            _payload_in_block_ram(self.mac_rx_cdc)
+            _payload_in_block_ram(self.mac_rx_cdc, flag_bits=1)
         # LiteEth's `last_be` is NOT an AXIS keep mask  -  it is a **one-hot pointer to the
         # last valid byte** of the final beat (liteeth/mac/padding.py Case: 0x01->1 byte,
         # 0x02->2 … 0x80->8; the RX side builds it by up-converting a single `last` bit).
@@ -2197,6 +2202,7 @@ class MilanMAC(LiteXModule):
                 rx_dp.sys.valid.eq(self.core.source.valid),
                 rx_dp.sys.data.eq(self.core.source.data),
                 rx_dp.sys.last.eq(self.core.source.last),
+                rx_dp.sys.error.eq(self.core.source.last & (self.core.source.error != 0)),
                 rx_dp.sys.keep.eq(Mux(self.core.source.last,
                                       (self.core.source.last_be << 1) - 1, 2**nb - 1)),
                 self.core.source.ready.eq(rx_dp.sys.ready),
@@ -2295,11 +2301,8 @@ class MilanMAC(LiteXModule):
         #   * RX_FIFO_BAD_FRAME  <- LiteEth's per-frame `error` field, which the
         #                           CRC32 checker sets on FCS failure and the
         #                           padding checker sets on an undersize runt.
-        #                           NOTE this is a real finding of its own: the
-        #                           datapath consumes `core.source` WITHOUT that
-        #                           flag, so bad frames were being handed to the
-        #                           classifier as if good; they are now at least
-        #                           counted.
+        #                           The datapath reads the same mark and drops
+        #                           the frame (#1035)
         #   * RX_ERROR_BAD_FCS   <- LiteEth's `crc_errors` counter (CRC32Checker);
         #                           it counts because `phy_port` marks the last
         #                           octet (#1292), a fragment that never leaves
@@ -2488,6 +2491,7 @@ class MilanMAC(LiteXModule):
             i_m_axis_mac_tx_tready = tx_input.ready,
             i_s_axis_mac_rx_tdata  = rx_dp.dp.data,  i_s_axis_mac_rx_tkeep = rx_dp.dp.keep,
             i_s_axis_mac_rx_tvalid = rx_dp.dp.valid, i_s_axis_mac_rx_tlast = rx_dp.dp.last,
+            i_s_axis_mac_rx_tuser  = rx_dp.dp.error,
             o_s_axis_mac_rx_tready = rx_dp.dp.ready,
             # MAC status: from the `link_status` CSR above (software-published MDIO
             # autoneg result), NOT constants - see the block comment there for why a

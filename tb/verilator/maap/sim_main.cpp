@@ -211,10 +211,11 @@ class MaapHarness {
                 keep &= ~(1u<<(missing_byte-b*8));
             dut->rx_tdata_i=v; dut->rx_tkeep_i=keep;
             dut->rx_tvalid_i=deliver; dut->rx_tready_i=1; dut->rx_tlast_i=(b==beats-1);
+            dut->rx_tuser_i=(b==beats-1) && wrong_fcs;
             cyc();
         }
         rx_end=now;
-        dut->rx_tvalid_i=0; dut->rx_tlast_i=0; cyc(3);
+        dut->rx_tvalid_i=0; dut->rx_tlast_i=0; dut->rx_tuser_i=0; cyc(3);
     }
 
     // Figure B.1 frame as B.3.6.5 (PROBE) and B.3.6.7 (ANNOUNCE) build it
@@ -256,7 +257,7 @@ class MaapHarness {
     void port_return_reprobes();
     void port_loss_is_no_event();
     void supplied_seed_bounds();
-    void truncated_pdus_have_no_effect();
+    void damaged_pdus_have_no_effect(bool bad_fcs);
     void generator_period_and_seed();
     FirstClaim first_claim(uint64_t mac, uint32_t clock, bool interval);
     bool claims_disjoint(const std::vector<StationPair>& pairs);
@@ -280,6 +281,7 @@ class MaapHarness {
 
     long now=0;                    // posedges since construction
     long rx_end=0;                 // cycle of the last injected beat
+    bool wrong_fcs=false;          // inject() marks the last beat, as the MAC does for a wrong FCS
     long last_announce=0;          // first beat of the latest ANNOUNCE
     std::vector<Frame> frames;     // completed TX frames
     size_t seen=0;                 // frames consumed by next()
@@ -892,8 +894,9 @@ void MaapHarness::supplied_seed_bounds(){
     dut->count_i=kCount; dut->seed_valid_i=0;
 }
 
-void MaapHarness::truncated_pdus_have_no_effect(){
-    // Compare an idle RX tap with identical cycles carrying malformed PDUs.
+void MaapHarness::damaged_pdus_have_no_effect(bool bad_fcs){
+    // Compare an idle RX tap with identical cycles carrying damaged PDUs:
+    // truncated ones, or whole ones that the MAC marks for their wrong FCS.
     // Equal complete output frames and deadlines prove timer/TX noninterference.
     for (unsigned state : {1u, 2u}) {
         std::vector<Frame> reference;
@@ -911,7 +914,12 @@ void MaapHarness::truncated_pdus_have_no_effect(){
                 no_effect &= next(f,kProbeBudgetCyc);
             origin=now;
             frames.clear(); seen=0;
+            wrong_fcs=bad_fcs;
             for (unsigned type : {1u, 2u, 3u}) {
+                if (bad_fcs) {
+                    inject(type,kPeerBelow,0x100,8,0x100,8,true,1,true,60,-1,deliver);
+                    continue;
+                }
                 for (unsigned length=1;length<42;++length)
                     inject(type,kPeerBelow,0x100,8,0x100,8,true,1,true,
                            length,-1,deliver);
@@ -920,6 +928,7 @@ void MaapHarness::truncated_pdus_have_no_effect(){
                     inject(type,kPeerBelow,0x100,8,0x100,8,true,1,true,
                            60,missing,deliver);
             }
+            wrong_fcs=false;
             no_effect &= dut->state_o==state && dut->offset_o==0x100;
             no_effect &= dut->conflicts_o==0 && dut->defends_o==0;
             // Observe the next timer event, without injecting a receive event.
@@ -935,8 +944,10 @@ void MaapHarness::truncated_pdus_have_no_effect(){
                         && frames[n].end==reference[n].end;
             }
         }
-        ck(state==1 ? "M8 B.2 truncated PROBE-state input has no effect"
-                    : "M8 B.2 truncated DEFEND-state input has no effect", no_effect,1);
+        if (bad_fcs) ck(state==1 ? "#1035 wrong FCS in PROBE state has no effect"
+                                 : "#1035 wrong FCS in DEFEND state has no effect", no_effect,1);
+        else ck(state==1 ? "M8 B.2 truncated PROBE-state input has no effect"
+                         : "M8 B.2 truncated DEFEND-state input has no effect", no_effect,1);
     }
 }
 
@@ -1295,7 +1306,8 @@ int MaapHarness::run(){
     port_return_reprobes();
     port_loss_is_no_event();
     supplied_seed_bounds();
-    truncated_pdus_have_no_effect();
+    damaged_pdus_have_no_effect(false);
+    damaged_pdus_have_no_effect(true);
     generator_period_and_seed();
     first_claims_of_equally_timed_stations();
     first_draws_for_every_seed();

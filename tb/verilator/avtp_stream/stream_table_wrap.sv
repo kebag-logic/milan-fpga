@@ -59,6 +59,7 @@ module stream_table_wrap #(
     .cfg_stream_en_i (tbl_en_o),
     .s_tdata_i (s_tdata_i), .s_tkeep_i (s_tkeep_i),
     .s_tvalid_i (s_tvalid_i), .s_tready_i (1'b1), .s_tlast_i (s_tlast_i),
+    .s_tuser_i (1'b0),
     .match_valid_o (match_valid_o),
     .match_index_o (match_index_o),
     .stream_id_o (stream_id_o),

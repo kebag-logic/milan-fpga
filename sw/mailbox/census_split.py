@@ -251,9 +251,9 @@ G_CARRIED = {
                                      "platform reset port"),
 }
 #: The wrapper ports KL_ctrl_split takes over, by its port of the same name.
-FRAME_PORTS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "m_axis_tx_tdata",
-               "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready", "rx_frames_o",
-               "rx_drops_o", "tx_frames_o")
+FRAME_PORTS = ("rx_tdata_i", "rx_tkeep_i", "rx_tvalid_i", "rx_tready_i", "rx_tlast_i", "rx_tuser_i",
+               "m_axis_tx_tdata", "m_axis_tx_tkeep", "m_axis_tx_tvalid", "m_axis_tx_tlast", "m_axis_tx_tready",
+               "rx_frames_o", "rx_drops_o", "tx_frames_o")
 
 
 #: The split ports no datapath block reads, in either placement: each stands for a wrapper output whose net

@@ -182,7 +182,7 @@ The model and the flip check read a point's costs at the shape the builder state
 [`whole_grade.py`](whole_grade.py) holds a pass given whole to a build or an aged step, whose round found nothing to do, to the cost `ctrl_loop.h` states for it at that point, a build's at the image's shape: the rows by every source charge such a pass at those costs, so a dearer pass would leave its slice less than the rows say with no pass over the share to show it. A pass over its stated cost prints `STATED` and fails the run whatever findings it records.
 [`round_grade.py`](round_grade.py) holds every round of THE RETRY, the testbench's `SPAN` line of `ctrl_loop.c`'s `round_of`, to `AECP_ROUND_COLD_US` + n x `AECP_NOTICE_US` + k x `AECP_ATTEMPT_US` at the shape of its build, each as `aecp_mbx.h` and `aecp.h` derive it through THE SHAPES (`shape_costs.py`; the cold start and a refused attempt the shape's own, never the interface count's, by [#894's round 3 ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6878014227), item 1): n the notices it built, the `CALL` lines of `aecp.c`'s `finish` inside it, and k its refused attempts, its `aecp_command` calls less n. Each round costs its pass what it was admitted at, so a dearer round would overspend its pass with no row to show it; a round over its stated cost prints `STATED` and fails the run too.
 [`slice_grade.py`](slice_grade.py) holds every tier-2 slice to `CTRL_LOOP_SLICE_US` at the image's shape, the slice rule's choice at 1x1/1if, 950 us on the SRP cut's head once its notice path was restated as the owner decided on 2026-11-20 ([#665](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-7044585511), ruling item 4; 900 us at #895's composition, 950 on #894's head), 1,475 us at 8x8/1if and 1,300 us at two interfaces (THE TIERS, #894, [the slice ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6845846512); #665's round 23 ruling, item 1): SRP's records in an ordinary pass, from the pass's start to the end of its last record's handler (`srp_mbx.c`'s `receive`, a `SPAN` line); a pass given whole to THE TRANSMIT's build, the whole pass, THE RETRY's round after the build in it; and every other round, its own `SPAN` line. Each is measured from the testbench's pass boundary or the span's entry, before the loop reads its clock, so no slice measures shorter than the loop's own. A slice over the length prints `STATED` and fails the run too, and the run prints each kind's longest on a `SLICES` line.
-[`poll_grade.py`](poll_grade.py) holds the polls by source (#665, the round 22 ruling, item 1): a pass's polls, from its first firmware poll's entry (ADP's) to its last one's return (SRP's delivery), less the heavy items inside them, are its base, which every ordinary pass is charged, and each heavy item is its own function, which does its work only once its source has posted it: SRP's withdrawal and rebuild of an interface after a link change, its walk of a stale registrar, lwSRP's reclaim, a retained record's retry and an owed MRPDU, ACMP's owed frame and AECP's send (an ACMP or AECP call that committed no frame is the base's).
+[`poll_grade.py`](poll_grade.py) holds the polls by source (#665, the round 22 ruling, item 1): a pass's polls, from its first firmware poll's entry (ADP's) to its last one's return (SRP's delivery), less the heavy items inside them, are its base, which every ordinary pass is charged, and each heavy item is its own function, which does its work only once its source has posted it: SRP's withdrawal and rebuild of an interface after a link change, its walk of a stale registrar, lwSRP's reclaim, a retained record's retry and an owed MRPDU, ACMP's owed frame and AECP's send (an ACMP or AECP call that committed no frame is the base's, but for a timer expiry served in it, below).
 Each is held to its stated cost at the shape of the run's build (THE SHAPES), `poll_grade.STATED_US`, the most measured over every group plus 5 % (a retained record's retry and an owed MRPDU, which no group stages, at the cost of the measured work that holds them); 8x8/1if's are its own, from its built image on the tree that merges #902 ([#894's round 2 ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6871343905), item (b)(iii)), and a shape the table states no polls at is refused. A pass's base or an item over its cost prints `STATED` and fails the run whatever findings it records.
 An AECP item that commits a notice longer than `AECP_FAN_BYTES`, an unsolicited AEM_RESPONSE that `fan_out` sends a recipient at a time, is a kind of its own, `aecp_long`, at its own stated cost (#894).
 Group `aecp-largest-notice` ([`long_notice.py`](long_notice.py)) stages it: `AECP_REGISTRATIONS` controllers register on each interface, others on each, and the first one on interface 0 sends REMOVE_AUDIO_MAPPINGS and then ADD_AUDIO_MAPPINGS of 63 mappings, a map's last default row repeated.
@@ -193,6 +193,16 @@ ACMP's item is its owed frame's send alone (#908). THE KEPT COMMAND's redelivery
 - **A declined offer** is told by the offer after it: a declined record is kept and no later record is taken while it is (`on_rx_ready`, and the redelivery offers the kept record first), so the next offer is its re-offer; an accepted one leaves none kept. A declined offer is held to its own stated cost (`acmp_declined`), wherever it runs.
 - **The declines' bound.** Each re-offer follows its own send, and a command is first declined only after the one kept before it was accepted, which takes a send. So the declined offers are at most two a sent owed frame and one, held over each log: more prints `STATED` as `declined ACMP offers, over their bound`. The rows and the load count them so (`rows_grade.acmp_items`, `load_grade.load`, `item.acmp_declined`).
 - **An accepted offer** is its command's handling, one a command, which the rows charge at the record's arrival (`rec.acmp`, `others`). The kept record's accepted re-offer, outside a handler, is held to the ACMP record's stated cost (`acmp_kept`).
+- **A timer expiry** is an item of its own (`acmp_expiry`, #1230). The event only notes it, and ACMP's poll serves it after the pass's commands (#1045), so the frame it sends leaves from the poll and is no owed frame. An expiry that sends no frame is the same item, not the base's.
+  The load and the rows charge an expiry with its event (`event.ACMP`: 185 us at 1x1/1if, 350 at the 8x8 points), so the expiry and the event that noted it are held together to that cost.
+  The trace does not say which call of the event handler noted which expiry, so each is charged the dearest call of its pass, a conservative maximum.
+  Two interfaces' expiries in one poll are two items.
+- **What a log does not prove passes no cost** (`poll_grade.MISSING`, #1230): a run fails, named, on an expiry with no call of the event handler left in its pass to have noted it, on an expiry outside every pass's polls, and on polls that did not return or were not entered.
+  The testbench runs the pass in which the script ends to its end, so no log ends inside a pass.
+  A group with no pass whose polls returned is refused.
+  A call sent a frame only where the transmit ring decodes one, so a head write that sends nothing makes no owed frame and no second frame of a build.
+  A record `KL_mbx_tx.sv` does not send, by its length, kind, interface, reserved bits or head, refuses its log ([`log_proof.py`](log_proof.py)).
+- **A log holds every line the testbench printed.** `SUMMARY` states their number (`lines=`) and that of the traced calls not seen to return (`spans_lost=`), which have no line. A run refuses a log that holds another number of lines, and one with a lost call. A log without the counts is refused too: `run.py --regrade` still gives its figures, for comparison only.
 - Only `backlog-owed` stages owed ACMP frames, and so the redelivery and the declines; the `answering-every-port` arm has no such group. At 32x32/2if the item stays the whole poll, as measured there, with no declined-offer term.
 So is each SRP record's own apply, `apply_receive` outside the polls, the work its retained retry repeats, at that retry's stated cost (`poll_grade.RECORD`; #665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), item 3): an SRP record dearer than it prints `STATED` as `an SRP record's apply of`.
 The testbench traces a pass's first and last firmware poll and every item ([`poll_items.py`](poll_items.py)); a test fixture's own poll comes after the firmware's and is not the polls'.
@@ -526,12 +536,15 @@ Every probe is a `mark`, its stimulus and a bounded wait.
 
 Every conversion is one `Grader` method: CPU cycles from bus cycles (times the CPU clock over the bus clock, 50/100 at the product's clocks, rounded up), bus cycles from CPU cycles, and milliseconds from either.
 A pass runs from one committed entry of `ctrl_loop_service` to the next.
-The script's end cuts the pass in progress short, so the run of idle passes it flushes is no idle pass's figure.
+The testbench runs the pass in which the script ends to its end, so the last run of idle passes holds whole passes only.
 A mailbox access is timed at the CPU's load/store bus, from command to response.
 Instruction fetches are counted at the CPU's fetch bus, by region.
 The testbench also prints, passively, a SPAN line for every call of the saved-state store's boot and service step (entry to the commit of its return address) and a CALL line for every entry of the state port's owners and of the flash port's calls (`build.SPAN_SYMBOLS`, `build.CALL_SYMBOLS`).
 This grader reads none of them; [`nvm_split_target`](../nvm_split_target/README.md) grades them.
-It prints a SPAN line too for each channel's record and event handler, each module's poll and the centisecond's dispatch, and a CALL line for each event taken and record dispatched: they cut a pass into its parts, so the gate's own legs measure the load gate's stated costs (#665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), items 2 and 3). No grader reads them either.
+It prints a SPAN line too for each channel's record and event handler, each module's poll and the centisecond's dispatch, and a CALL line for each event taken and record dispatched: they cut a pass into its parts, so the gate's own legs measure the load gate's stated costs (#665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), items 2 and 3). The graders of the polls, the slices and the rounds read the ones they name.
+A SPAN runs from the commit of its function's entry to the first commit of its return address, which is `ra` at the entry ([`spans.hpp`](spans.hpp)).
+A function that another one's last jump enters has that one's return address: ACMP's handler of an ADP frame hands the frame to ADP's this way.
+So both spans end together, the outer one holds the inner one, and their cycles are not added.
 Without the cache a fetch is one word; with it, one 64-byte line refill, whose wait runs to its last beat.
 With the split CPU's data cache, loads and stores are counted at its IO bus, which carries every uncached access and so every mailbox access; cached accesses and refills never reach it and are not counted.
 The flash window is uncached and not executable, as the product's split CPU has it (`milan_soc.ctrl_uncached_flash`, #665), but in the labelled hybrid-XIP arm, which runs from it.
@@ -584,6 +597,31 @@ Its row's figure already contains that delay; [FR_NFR.md 3.4.1](../../../docs/re
 The self-test plants the attribution before #917, a commit given to the frame whose last byte passed last, and its check "a held record's commit belongs to its own held frame" fails on a frame refused 11 cycles before that commit ([`selftest_held.py`](selftest_held.py)).
 It also removes each ordering guard (`held.overtaken`, `held.follows_hold`), and its checks "a commit on the channel holding a record is refused" and "a held record's commit stamped before its hold is refused" fail; two more checks keep another channel's commit, between the hold and its commit and in the commit's clock, credited to its own frame.
 Point `8x8-1if` is one interface of the 8x8 shape, the flip's 8x8 measurement point (#665 ruling item 1); `run.py --point 8x8-1if --groups aecp-held` runs the group there.
+
+### What makes a run fail
+
+Beside a path, a pass, a poll or an item over its cost, a run fails on a log that does not prove its figures.
+
+| Missing or odd in a group's log | The run |
+|---|---|
+| Any line before `SUMMARY`, or one line too many | refuses the log: `SUMMARY`'s `lines=` counts every line the testbench printed |
+| A traced call not seen to return, which has no line | refuses the log: `SUMMARY`'s `spans_lost=` counts it |
+| `SUMMARY`, or its two counts | refuses the log; `run.py --regrade` prints its figures, for comparison only |
+| `RESULT`, or one that is not a completed run | refuses the log |
+| An unknown kind of line, or a `SPAN` or `CALL` line without all its fields | refuses the log |
+| A committed TX record `KL_mbx_tx.sv` does not send: its length, kind, interface, reserved bits or head | refuses the log |
+| A pass's polls that did not return, or that were not entered; no whole polls in the group | fails, named; refuses the log |
+| An ACMP timer expiry outside every pass's polls, or with no call of the event handler left to have noted it | fails, named |
+| A participant's build or timer whose owner the testbench could not resolve | fails, named |
+
+Three things do not fail a run by themselves:
+
+- A head write that moves nowhere sends no frame, so its time stays in the base.
+- The table lists timed-out waits. Each probe is graded separately from its recorded start and end.
+- `MODULES`, `CODE` and `FLASH` come after `SUMMARY` and are not counted. No verdict reads them, only the tables.
+
+A line whose digits were changed by hand is not seen: the log has no checksum.
+The build requires a distinct entry for each traced function. The trace sees calls that reach that entry. It cannot see inline copies.
 
 ## Results
 
@@ -668,7 +706,7 @@ The last column leaves those windows out; it is labelled, and it is not the comp
 Arm B runs three of the four backlog rows, `backlog`, `backlog-adp` and `backlog-owed`, without `backlog-adp-refill`.
 So its figure is partial, over 3 of 4 backlog windows, and is not the composed maximum; each of those three windows released its load, so its two figures are the same.
 An idle pass's largest consumers are AECP's two modules, `aecp` 26,497 and `aecp_nvm` 20,254 cycles at 1x1, 73,883 and 20,254 at 8x8, mostly their polls.
-The idle range excludes the pass the script's end cuts short; at 8x8 it is 3.14 to 3.71 ms (157,133 to 185,315 cycles) in arm A.
+The idle range, measured before the testbench ran its last pass to the end, excludes the pass the script's end cut short; at 8x8 it is 3.14 to 3.71 ms (157,133 to 185,315 cycles) in arm A.
 The 8x8 link-up pass, 2,004,666 cycles, is lwSRP's `mrp_mad` 473,950, `memset` 361,053, `memcpy` 244,102, the mailbox driver 119,790 and software multiply and divide (`__mulsi3` 111,201, `__udivsi3` 89,954).
 In arm B's three backlog windows, and over arm A's windows that released their load, the longest pass at both points is the `backlog` group's: at 1x1, 740,260 cycles of `memset` 278,637, the mailbox driver 141,995, `memcpy` 66,719, AECP 41,029 and ACMP 36,377; at 8x8, 1,392,016 cycles of `memset` 477,042, the mailbox driver 134,267, `memcpy` 132,197, AECP 111,084, ACMP 89,857 and `__mulsi3` 67,272.
 Arm A's 1x1 composed maximum and worst pass, `backlog-adp`'s 1,565,803 cycles, is `memset` 984,728, AECP 173,531, the mailbox driver 127,547, ACMP 49,350 and `memcpy` 46,964: after the bind, AECP's retry (see [Findings](#findings)).
@@ -1372,7 +1410,7 @@ Its checks:
 - a probe's own response, the one answering its sequence_id and not an earlier one, is held to its row's stated type and status: an AEM response with another status or to another command type, an MVU response with another status, an AEM response where an MVU one is stated, and an ACMP response of another message type or status are each refused, and a refusal its row states and names is measured; every row of the real scenario that ends at a response, at one and two interfaces, in arm A and arm B, states its type and status and names each refusal; the `get_avb_info` row sends GET_AVB_INFO on AVB_INTERFACE 0 at its four-byte length, SUCCESS in arm B and named ENTITY_MISBEHAVING in arm A; the talker rows' statuses, restated; a row that states no response, a refusal its row does not name and a status that is no code of its kind are each named, and a run refuses such a group by name: these are [`selftest_answers.py`](selftest_answers.py)'s, which `selftest.py` runs;
 - a timer path starts at its armed deadline; a test-only entry at its own function's entry; the pass bound runs from the running pass at the bus ratio;
 - a notification over two recipients ends at the last; a late recipient misses; a missing one, a duplicate standing in for another, and a controller outside the set are refused; unrelated unsolicited responses do not end it; over three recipients, the cost a recipient is the first to last commit over the two gaps;
-- the composed maximum is a window's longest pass even when that pass is neither its first nor its last, and the worst pass includes the run's last pass; the pass the script's end cuts is no idle pass;
+- the composed maximum is a window's longest pass even when that pass is neither its first nor its last, and the worst pass includes the run's last pass; in an older log, whose last pass the script's end cut, that pass is no idle pass;
 - the composed maximum is the longest pass of every backlog window, the fixture's excluded, and a lower bound while one left its load unreleased, with the released windows' longest beside it; it is still a lower bound when the longest window released its load and a shorter one did not;
 - a run without every backlog row names the rows not run, and its composed maximum is partial: arm B's three rows, and one row alone;
 - `results.json`'s composed maximum is the record the table renders, its line checked word for word: a lower bound over every window, a partial figure, and both at once;
@@ -1401,12 +1439,43 @@ Its checks:
 - each flash phase's aged windows open after the save's own flash event, under the grandmaster flood, two steps and the age's centiseconds later, at the age limit and one short of it, at eight delays across the whole tick; an aged window is graded only at the age its name declares, counted in the TICK records' centiseconds since its last step with every pass between them a work pass, and at the limit, once a centisecond came in it, only with a step taking its phase's heavy step in it, aged or run by a pass that took nothing, its pass a work pass or not;
 - a change marked while a save is in flight is a SET_NAME of the entity to another value, 1,035 ms and one step after a first, under the flood, and its worst case, restated, at both points, is the rest of the save in flight or its own first-dirty window, then its own save; it is timed to durable in the next save, and refused when marked inside the first change's first-dirty window or after the save in flight erased its slot;
   these six are [`selftest_share.py`](selftest_share.py)'s, which `selftest.py` runs.
-- a pass's polls less the heavy items inside them at its base's stated cost fits it and one a cycle over does not, and each item at its own; an ACMP or AECP call that committed no frame is the base's; an item after the polls is neither the base's nor a polls item; an item inside another is the outer one's; a pass at one interface is held to that point's costs; a base or an item over its cost is named and fails the run whatever findings it records; the SRP record cut's control is held to this image's unplanted record with a 5 % margin, not to a stated cost, and a reference control is caught by a planted record more than that margin dearer and escapes at the margin, at the same cost, cheaper, with a refusal in either run or without its group in either, its other run being its group alone on this point's unplanted image at its variant and core, in the build directory's `reference`: these are [`selftest_polls.py`](selftest_polls.py)'s, which `selftest.py` runs.
+- a pass's polls less the heavy items inside them at its base's stated cost fits it and one a cycle over does not, and each item at its own; an ACMP or AECP call that committed no frame is the base's, less the timer expiries served in it; an item after the polls is neither the base's nor a polls item; an item inside another is the outer one's, but for ACMP's offers and timer expiries, which are their own; a pass at one interface is held to that point's costs; a base or an item over its cost is named and fails the run whatever findings it records; the SRP record cut's control is held to this image's unplanted record with a 5 % margin, not to a stated cost, and a reference control is caught by a planted record more than that margin dearer and escapes at the margin, at the same cost, cheaper, with a refusal in either run or without its group in either, its other run being its group alone on this point's unplanted image at its variant and core, in the build directory's `reference`: these are [`selftest_polls.py`](selftest_polls.py)'s, which `selftest.py` runs.
 
-Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, and a named check must fail:
+Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, and the check named here must fail:
 
 | Mutant | Caught by |
 |---|---|
+| burst: a container is accepted whatever its CRC | burst: a container whose CRC does not close is not durable |
+| burst: the cut is not read | burst: a name the cut's container lacks fails by its name |
+| burst: the cut reads slot A whatever the sequences | burst: the cut reads the newer accepted slot, not the older |
+| burst: a SET_NAME's status is not read | burst: a SET_NAME refused is refused |
+| flight: the next save's steps are not counted | flight: a next save whose capture and seal take every step after the verify passes |
+| bind: a command's status is not read | bind: a command answered with an error status is refused |
+| bind: an unanswered command is not refused | bind: an unanswered command is refused |
+| bind: the target is not held | bind: a command durable past the gate fails by its name |
+| bind: a save erased before the response counts | bind: a save erased before the response is not its command's, though it holds the value |
+| bind: a save's contents are not read | bind: an idle store's commands, each durable by a whole save of its own within the gate, pass |
+| bind: the cut's container is not read | bind: an idle store's commands, each durable by a whole save of its own within the gate, pass |
+| bind: the cut reads slot A whatever the sequences | bind: the cut reads the newer accepted slot, slot B here |
+| bind: a missing journal passes | bind: a run that left no journal fails |
+| bind: the part's times the run modelled are not checked | bind: a run under other flash times than the group's is refused |
+| bind: a group's run does not model the part | environment: a group that models the part has its times, and no other group has any |
+| bind: a group's run keeps the part's times the harness was started with | environment: a group that models the part has its times, and no other group has any |
+| bind: a save that is not a whole container read back passes | verify: a read-back of part of the container is not durable |
+| idle: a command with a save in flight is graded as one to an idle store | bind: a command that came with a save in flight is not an idle store's |
+| idle: a command that took two saves is graded | bind: a command that took two saves fails |
+| idle: a save erased before the command's window is graded as its own | bind: a save that erased its slot before the command's window is another change's |
+| flight: a bind the save in flight took in its capture is graded | flight: a save in flight that holds the bind took it in its capture, and fails |
+| flight: a bind whose response came outside its arrival's phase is graded | flight: a bind whose response came in another phase than its arrival's fails |
+| flight: a run of other saves than the two is graded | flight: a run of three saves is not the one in flight and the bind's own |
+| flight: the seal measured from the first CRC call in the log | flight: a bind just after the capture is in the seal's first part |
+| burst: more erases than the cap are graded | burst: more erases than the burst may take fail |
+| burst: a burst of one save is graded | burst: a burst of one save had no command during another save, and fails |
+| arrivals: none just after the capture | arrivals: at least eight, the first just after the capture, every phase of a save |
+| verify: a byte read twice counts twice | verify: the same half read back twice is not the whole container |
+| verify: a read before the last page was programmed counts | a save is timed from its change to the last read-back that completes its verify |
+| verify: a run of reads across a write is graded | verify: a run of reads across a page program is refused, so its bytes never count as read back |
+| verify: runs of reads merged across a write | verify: two runs of reads with a write between them are not merged into one read-back |
 | marker: the frame tag is ignored | tagged start |
 | marker: a timer path starts when its record is posted | fixture row fixture.tmr_no_resp1.if0 |
 | marker: a timer path starts one millisecond after its deadline | fixture row fixture.tmr_no_resp1.if0 |
@@ -1415,6 +1484,9 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | marker: the interface is ignored | sequence and interface |
 | marker: the first required output ends the path | fixture row fixture.set_name.if0 |
 | marker: a receive commit goes to the oldest pending frame (earlier rule) | a receive commit belongs to the frame it follows |
+| marker: a held record's commit goes to the last frame ended (earlier rule) | a held record's commit belongs to its own held frame, measured from its last byte |
+| marker: a later frame's commit overtakes the record its channel holds (no ordering guard) | a commit on the channel holding a record is refused: a later frame does not overtake it |
+| marker: a held record's commit before its hold is taken (no ordering guard) | a held record's commit stamped before its hold is refused |
 | marker: the expected-response check is skipped | the expected response is checked |
 | answers: a response's status is not checked | the expected response is checked |
 | answers: a response's command or message type is not checked | a response to another command type than its row states is refused |
@@ -1431,8 +1503,19 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | scenario: the talker's refusals stated SUCCESS | the talker rows state the statuses Milan gives them, restated |
 | flip: an over-ceiling row passes | the load gate refuses a held point not held |
 | flip: read on the column graded with tsn-c-stack#32 | the flip check refuses the graded column read, not the pin |
-| flip: 8x8/2if held to a looser ceiling | the load gate refuses a held point not held |
+| flip: 8x8/2if held to a looser ceiling | the flip check refuses the flip ceilings not 0.70 at 8x8/2if and 0.79 at 8x8/1if |
+| flip: 8x8/1if held to a looser ceiling | the flip check refuses the flip ceilings not 0.70 at 8x8/2if and 0.79 at 8x8/1if |
 | flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld | the flip check refuses --check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms |
+| shapes: the slice and builds keyed on the interface count alone (earlier rule) | a slice at 8x8/1if is held to its shape's length |
+| shapes: a shape not listed taken at the shipping shape's costs | the table of shapes refuses a shape the table does not list |
+| shapes: the slice held at the interface count (earlier rule) | a slice at 8x8/1if is held to its shape's length, which ctrl_loop.h lists for one interface's 8x8 streams apart from 1x1/1if's |
+| shapes: a pass given whole held to its builds at the interface count (earlier rule) | THE TRANSMIT's builds at 8x8/1if are its shape's, a pass given whole held to them and an owed MRPDU to its build of one |
+| shapes: an owed MRPDU held to the interface count's build of one (earlier rule) | THE TRANSMIT's builds at 8x8/1if are its shape's, a pass given whole held to them and an owed MRPDU to its build of one |
+| shapes: the slice cap not held | the table of shapes refuses the slice cap not the ruling's 1,600 us |
+| flip: 8x8/2if's ceiling at 0.71 | the load gate refuses a held point not held |
+| flip: an escape the flip check does not name | the flip check names every escape it returns |
+| shapes: 8x8/1if's polls held at the interface count's (earlier rule) | a pass's polls at 8x8/1if are held to its shape's stated costs |
+| load: 8x8/1if's polls at 8x8/2if's, the nearest point's (earlier rule) | 8x8/1if's load takes its polls' base and items at its shape's stated costs in both columns |
 | load: 8x8/2if held by the merge gate again (earlier rule) | the load gate refuses a held point not held |
 | load: 1x1/1if held with tsn-c-stack#32 alone (earlier rule) | the load gate refuses a rise at the pin alone |
 | rows: the rows by every source not held | the flip check refuses 1x1/1if R4 over its bound |
@@ -1468,10 +1551,10 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | opening: the refusal does not name the records held | a window short of its grandmaster changes is refused, naming the event records held when it opened |
 | composition: the composed maximum is the run's worst pass | fixture passes: worst pass and composed maximum |
 | composition: the composed maximum is the window's first pass | fixture passes: worst pass and composed maximum |
-| worst pass: the run's last pass is dropped | refused: synthetic.service.acmp.last.if0: the release at 2050 belongs to no work pass |
+| worst pass: the run's last pass is dropped | the worst pass includes the run's last pass |
 | passes: the pass the script's end cuts counts as idle (earlier rule) | the pass the script's end cuts is no idle pass |
 | composition: a window that committed more than its load is accepted | a composed window that committed more than its load is refused |
-| composition: the load is the stimulus's own declaration (earlier rule) | refused: synthetic: the composed window committed two ACMP records, its declared load none |
+| composition: the load is the stimulus's own declaration (earlier rule) | a window short of its defined load is refused although it declares it |
 | composition: the backlog stimulus omits SRP | every composed window's stimulus is its defined load |
 | composition: the backlog stimulus omits MAAP | every composed window's stimulus is its defined load |
 | composition: the owed row omits the ACMP commands behind its input (earlier rule) | every composed window's stimulus is its defined load |
@@ -1500,6 +1583,10 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | run: a CPU trap is not refused | a CPU trap is refused |
 | run: a budget miss never fails the run | a budget miss fails the run unless recorded |
 | run: a refusal does not fail the run | a refusal fails the run, recorded or not |
+| run: the as-built control is caught by an instruction access fault only (earlier rule) | the as-built control is caught by an instruction access fault (cause 1) and by a load access fault (cause 5) |
+| run: the as-built control is caught by any trap | the as-built control escapes on a clean boot and on a trap of any other cause |
+| run: the as-built control matches the cause's leading digit | the as-built control escapes on a clean boot and on a trap of any other cause |
+| run: the as-built control is caught whatever the boot does | the as-built control escapes on a clean boot and on a trap of any other cause |
 | regrade: a selected group without its log is dropped (earlier rule) | a regrade refuses each absent log or script, and a stale script, by name |
 | reuse: an input outside the checkout is not rechecked (earlier rule) | reuse refuses the image |
 | reuse: the ROM files are not attested | reuse refuses a ROM file |
@@ -1507,7 +1594,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | tables: misses are counted per probe instance only (earlier rule) | misses are counted per path and per probe instance |
 | tables: a control instance is its own path (earlier rule) | a control instance is its functional path |
 | tables: a starved instance is not its path's worst | a starved instance is its path's worst |
-| build: the 1x1 point names the ledgered override too | the ledgered points are named at 8x8 only, two interfaces and one (#977), as the planner ledgers them |
+| build: the 1x1 point names the ledgered override too | the ledgered points are named at the 8x8 points only (#584: with one interface too), as planned |
 | build: arm B anchors the fixture's own observation callbacks (earlier rule) | every labelled arm and control plant applies to the checkout's sources |
 | build: arm B's path port answers no entries at once, reading no window (earlier rule) | the answering-ports arm's path port is arm_path.py's, which reads the window |
 | fetch bus: the cacheless observers on a cached CPU | the fetch observers follow the CPU's fetch plugin |
@@ -1524,9 +1611,11 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | share: a pass at the share is over it | the per-pass share is T_svc's 20 ms, the tightest family bound, over ten passes: 2.0 ms, 200,000 CPU cycles at the product's 100 MHz |
 | share: in bus cycles, not CPU time | the per-pass share is T_svc's 20 ms, the tightest family bound, over ten passes: 2.0 ms, 200,000 CPU cycles at the product's 100 MHz |
 | share: the passes are not held to it | a work pass at the share fits it and one a cycle over it does not |
-| share: a pass over it is no finding | a pass over the share fails a run whose rows all fit, unless `--record-share-findings` records it; `--record-budget-findings` does not |
-| share: the rows option records the passes too | a pass over the share fails a run whose rows all fit, unless `--record-share-findings` records it; `--record-budget-findings` does not |
-| share: a pass over it fails the run only beside a row miss | a pass over the share fails a run whose rows all fit, unless `--record-share-findings` records it; `--record-budget-findings` does not |
+| share: a pass over it is no finding | a pass over the share fails a run whose rows all fit, unless --record-share-findings records it; --record-budget-findings does not |
+| share: the planted store step is judged as a budget control | the planted store step is caught by a group with a pass over the share and every row of its own within its budget |
+| share: a pass with no mailbox write is not held to it | a pass that writes nothing to the mailbox is held to the share too: a run of them whose longest is a cycle over it is a pass over it, and named |
+| share: the rows option records the passes too | a pass over the share fails a run whose rows all fit, unless --record-share-findings records it; --record-budget-findings does not |
+| share: a pass over it fails the run only beside a row miss | a pass over the share fails a run whose rows all fit, unless --record-share-findings records it; --record-budget-findings does not |
 | clock: the CPU is built on the Milan clock | the run builds and records the fetch L1 and the arm it selected |
 | clock: build.json records the point's Milan clock as the CPU's | the run refuses a reused build of another fetch L1 or arm and reuses the selected one; a build with no fetch L1 is cacheless |
 | clock: no CPU clock refusal | a build whose SoC puts the CPU on the Milan clock is refused and records nothing |
@@ -1546,12 +1635,16 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | save: a channel left out of the held load | every receive channel is held at its contract refill rate with its bursts through a save's stated worst case |
 | save: the held load a burst once, then nothing | every receive channel is held at its contract refill rate with its bursts through a save's stated worst case |
 | save: the starved save without its grandmaster flood | save-starved adds a grandmaster change as every pass starts from its change, save-held does not |
+| save: four tick phases a flash phase | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
+| save: the program phase spread across one tick, not its step's two | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
+| save: the blank check staged after the first page program | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
+| save: the verify staged while the pages are programmed | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
 | save: the held AECP channel bursts with its change, the SET_NAME's token not yet back | the held AECP channel's first burst comes one refill period after the change |
 | steps: a pass that carries a step and writes nothing to the mailbox is left out | every pass that carries the store's step is counted, a pass that writes nothing to the mailbox and a work pass alike |
 | steps: a work pass that carries a step is left out | every pass that carries the store's step is counted, a pass that writes nothing to the mailbox and a work pass alike |
 | save: the in-flight change's bound leaves out the save in flight | a change marked while a save is in flight, after its capture took the change's first record, waits for the rest of that save |
 | save: the in-flight change waits for every step of the save in flight | a change marked while a save is in flight, after its capture took the change's first record, waits for the rest of that save |
-| save: the in-flight change's wait not its first-dirty window where that is longer | a change marked while a save is in flight, after its capture took the change's first record, waits for the rest of that save |
+| save: the in-flight change waits for its own first-dirty window where that is longer (earlier rule) | a change marked while a save is in flight, after its capture took the change's first record |
 | save: the second change timed to the save in flight | a change marked while a save is in flight is timed from its mark to durable in the next save |
 | save: a second change not marked while the save is in flight is graded | a change marked while a save is in flight is timed from its mark to durable in the next save |
 | save: the second change the same name as the first | a change while a save is in flight is a SET_NAME of the entity to another value |
@@ -1579,6 +1672,8 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | transmit: any row over its bound catches the aged build's plant | the aged build's plant is caught only when every group's timer-driven MRPDU is over its bound, not by another row |
 | transmit: a timer's row ends at the first build, with no frame | another participant's build or MRPDU answers nothing for a run-out, for either application on either interface: absent where its owner builds nothing, late where a build comes only past the bound; the owner's own build that sends nothing is empty though the other's MRPDU follows in its run, no row; the owner's own MRPDU on time is released and times the owner's row |
 | transmit: a timer's row starts at its entry, not at the deadline | a LeaveAll whose owner's join timer still runs is timed from that timer's run-out, its transmit opportunity: 1 ms after the 1,180 ms TICK, though 131 ms after the run-out, and sent there |
+| transmit: THE TRANSMIT's row held one over CTRL_LOOP_TX_BOUND_MS | THE TRANSMIT's row is held to CTRL_LOOP_TX_BOUND_MS as ctrl_loop.h derives it, never a typed figure (#894's held-egress ruling, item (b)(i)) |
+| transmit: THE TRANSMIT's row held to T_svc's 20 ms (earlier rule) | THE TRANSMIT's row is held to CTRL_LOOP_TX_BOUND_MS as ctrl_loop.h derives it, never a typed figure (#894's held-egress ruling, item (b)(i)) |
 | transmit: an MRPDU a timer owes timed from its run-out, not its participant's transmit opportunity (earlier rule) | a LeaveAll whose owner's join timer still runs is timed from that timer's run-out, its transmit opportunity: 1 ms after the 1,180 ms TICK, though 131 ms after the run-out, and sent there |
 | transmit: a build that sends nothing late only past the last join callback before it, any participant's (earlier rule) | a build that sends nothing is late past THE TRANSMIT's bound after its timer's owner's first transmit opportunity, from the posted TICKs: not after another participant's join callback (late at 59.979 ms, a callback at 1,330 ms or not) nor its running join timer; the owner's own running one holds it |
 | transmit: an expiry with no owner recorded given the participant whose opportunity is latest (the fallback restored) | an MRP timer's run-out with no owner recorded at its expiry, or its owner recorded unresolved, is unowned, named and fails the run whatever its builds sent: no other participant's opportunity stands in, and its frames are still its builds' |
@@ -1603,7 +1698,44 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | leaveall: an unowned LeaveAll not failing the run | a LeaveAll timer's run-out with its owner recorded unresolved, or with no owner recorded, is unowned and named, never bound to the LeaveAll that comes first |
 | leaveall: an absent LeaveAll taken for an unresolved one | no MRPDU of its owner after a run-out is absent and named where the log runs on past the owner's opportunity and the bound, and unresolved, not named, where it ends first |
 | register: a burst's last record named on interface 0, whatever interface it arrives on | every probe's own frame arrives on the interface its name says |
-| notice: a queued notice's bound is the first's | a queued notice's bound is the constants', 22 ms at one interface and 62 ms at two |
+| expiry: its frame is an owed frame's (earlier rule) | a timer expiry's frame is its own item's, with the event that noted it, and no owed frame's |
+| expiry: its frame makes the poll an owed frame's as well | a timer expiry's frame is its own item's, with the event that noted it, and no owed frame's |
+| expiry: one that sends no frame is the base's | an expiry that sends no frame is its own item too, not the base's |
+| expiry: held without the event that noted it | a timer expiry's frame is its own item's, with the event that noted it, and no owed frame's |
+| expiry: charged an earlier pass's event | an expiry is not charged an earlier pass's event |
+| expiry: held to 1x1's cost at every shape | an ACMP timer expiry is stated at the cost the load charges its event, at every point |
+| expiry: held to no cost | each heavy item at its stated cost fits it and one a cycle over does not |
+| expiry: served without an event to have noted it, at no more cost (earlier rule) | a timer expiry with no call of the event handler left in its pass to have noted it is named and fails |
+| expiry: two in one pass, each charged the lightest event | two expiries in one poll are two items, each charged the dearest call of the event handler in the pass |
+| expiry: only a poll's first is an item | two expiries in one poll are two items, each charged the dearest call of the event handler in the pass |
+| expiry: outside every pass's polls, held to nothing (earlier rule) | a timer expiry outside every pass's polls is named and fails |
+| polls: that did not return, held to nothing (earlier rule) | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: the log's last pass's, excused where they did not return | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: a last poll without its first, held to nothing | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: a group with no pass whose polls returned is taken (earlier rule) | a group with no pass whose polls returned is refused |
+| log: one that lost a line is taken (earlier rule) | a log that lost any one of its lines, or holds one more than the testbench printed, is refused, and a whole one taken |
+| log: one whose testbench lost a traced call is taken (earlier rule) | a log whose testbench lost a traced call is refused |
+| log: one that states no number of lines gets a verdict (earlier rule) | a log that states no number of lines is refused, for comparison only |
+| log: a short span line is passed over (earlier rule) | a span line without its five fields is refused |
+| span: ends behind the instruction before its entry (earlier rule) | a handler another one's last jump enters ends at the return address of the call, with that one, and a called one at its own |
+| span: one entered again before its return is not lost (earlier rule) | a traced call entered again before its return and one still open are lost |
+| span: one still open at the end is not lost | a traced call entered again before its return and one still open are lost |
+| log: the last idle passes are cut ones whatever the testbench (earlier rule) | the last idle passes of a log with its number of lines are whole ones |
+| record: one shorter than a frame is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one of another kind is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one with a reserved bit set is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one its head cuts is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one for an interface the image lacks is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| polls: a head write that sends nothing is a send (earlier rule) | a head write that sends no frame makes no owed frame: its poll's time stays the base's |
+| stated: a head write that sends nothing is a build's second frame (earlier rule) | a head write that sends nothing makes a build of one no build of two |
+| catch: a refusal of a valid record is a row that fails its check (earlier rule) | a mutant whose refusal of a valid held record ends the group is not caught |
+| catch: a group's SystemExit ends the self-test (earlier rule) | a group that ends the run by SystemExit is an error, not the self-test's own status |
+| catch: an exception is a catch (earlier rule) | a mutant that ends its group in an exception is not caught |
+| catch: any failing check is a catch (earlier rule) | a mutant is caught by the check it names alone |
+| catch: a mutant's missing row passes | a mutant has one row, a row a mutant and a check that exists |
+| catch: the first of several checks whose names begin so is taken | a row may give the beginning of a check's name |
+| polls: the declined offers held to three a send | declined ACMP offers over two a sent owed frame and one are refused, named with the sends |
+| notice: a queued notice's bound is the first's | a queued notice's bound is the constants' for each shape, the last queued notice's 135 ms at 1x1/1if |
 | notice: the first of a queue is held to the queue's bound | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |
 | notice: the first of a queue is held to T_svc at both points (earlier rule) | a queue's first notice's bound is the constants', T_svc at one interface and 22 ms at two |
 | load: any window may hold the flood's last change | an aged window may hold the flood's last change past its row's, one and no more, and no fewer; a window under no flood holds its row's exactly |
@@ -1617,9 +1749,18 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | stated: an aged step's silent pass is not held | an aged step in a pass that wrote nothing to the mailbox is held too |
 | stated: an aged step is not held | a step pass at its stated cost fits it and one a cycle over it does not |
 | stated: in bus cycles, not CPU time | a build pass at its stated cost fits it and one a cycle over it does not |
+| re-declared: no re-declaring build pass is held to its cost | at 1x1/1if a re-declaring build pass at its stated cost fits it and one a cycle over is named |
+| re-declared: a frame without a Listener Message re-declares | a registering group with no build pass committing a Listener Message is refused |
+| re-declared: held at every shape | at 8x8/1if, whose re-declarations take a slice of their own, and in another group nothing is held |
+| re-declared: no group registers | at 1x1/1if a re-declaring build pass at its stated cost fits it and one a cycle over is named |
+| save: a save's window carries no defined load | an aged window may hold the flood's last change past its row's, one and no more, and no fewer; a window under no flood holds its row's exactly |
+| save: a window outside its flash phase is graded | a save's window is refused unless it opens inside its flash phase of the first save |
+| save: the phase read off the last save, not the first | a save's window is refused unless it opens inside its flash phase of the first save |
 | round: no round is held to its cost | a round at its stated cost, by notices built and attempts refused, fits it and one a cycle over it does not |
 | round: a refused attempt is free | each point's round costs are its headers' own, a notice to 16 recipients cheaper than one to 32 |
 | round: one point's costs at both | each point's round costs are its headers' own, a notice to 16 recipients cheaper than one to 32 |
+| round: 8x8/1if's round costs at the interface count's (earlier rule) | a round at 8x8/1if is held to its shape's cold start and refused attempt |
+| round: a round held at its point's interface count, not the image's shape (earlier rule) | a round at 8x8/1if is held to its shape's cold start and refused attempt |
 | round: the notices it built are not counted | a round at its stated cost, by notices built and attempts refused, fits it and one a cycle over it does not |
 | round: calls outside it are counted | calls outside a round count none of its notices or attempts |
 | round: in bus cycles, not CPU time | a round at its stated cost, by notices built and attempts refused, fits it and one a cycle over it does not |
@@ -1627,17 +1768,45 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | slice: the stated length doubled | each point's slice is ctrl_loop.h's stated length at it, the slice rule's at 1x1/1if, 1,300 us at 8x8/2if |
 | slice: one point's length at both | a slice at one interface is held to that point's length |
 | slice: SRP's records are not a slice | a slice of SRP's records at the stated length fits it and one a cycle over does not |
+| slice: a pass of one record held to its pass alone doubled | a pass of one SRP record at 8x8/1if is held to the record's pass alone |
+| slice: a pass of one record held to the slice | a pass of one SRP record at 8x8/1if is held to the record's pass alone |
 | slice: SRP's slice from its first record | a slice of SRP's records at the stated length fits it and one a cycle over does not |
 | slice: a build pass is not a slice | a slice of THE TRANSMIT's build at the stated length fits it and one a cycle over does not |
 | slice: a build pass's round a slice of its own | a slice of THE TRANSMIT's build at the stated length fits it and one a cycle over does not |
 | slice: in bus cycles, not CPU time | a slice of SRP's records at the stated length fits it and one a cycle over does not |
 | polls: no base is held to its cost | a pass's base at its stated cost fits it and one a cycle over does not, every item inside it subtracted |
 | polls: no item is held to its cost | each heavy item at its stated cost fits it and one a cycle over does not |
+| polls: no SRP record's apply is held to its retry's cost | an SRP record's own apply, outside the polls, is held to its retry's stated cost: at it fits, a cycle over does not, and neither is a polls item |
 | polls: the items are not taken from the base | a pass's base at its stated cost fits it and one a cycle over does not, every item inside it subtracted |
 | polls: an ACMP or AECP call that sent nothing is an item | an ACMP call that committed no ACMP frame is the base's |
 | polls: an item after the polls is theirs | a pass's base at its stated cost fits it and one a cycle over does not, every item inside it subtracted |
 | polls: an item nested in another is counted twice | an item inside another is counted once, as the outer one |
-| polls: one point's costs at both | each point's polls costs are stated, every item's, a long notice's and the base's, the 8x8/2if base dearer than the 1x1/1if's |
+| polls: an ACMP item carries the redelivery's offers (earlier rule) | an ACMP item is its send: the kept record's re-offer and the records the redelivery hands to their handler are subtracted from it and from the base |
+| polls: no offer is the kept record's re-offer, so none is told declined | an offer the kept record's re-offer follows is declined and held to its own cost |
+| polls: no declined ACMP offer is held to its cost | a declined ACMP offer over its stated cost, and a kept command's accepted offer over the ACMP record's, are named, with the cost each passed |
+| polls: no kept command's accepted offer is held to its cost | a declined ACMP offer over its stated cost, and a kept command's accepted offer over the ACMP record's, are named, with the cost each passed |
+| polls: a kept command's accepted offer held to the send's cost, not the record's | an offer the kept record's re-offer follows is declined and held to its own cost |
+| polls: the declined offers held to no bound | declined ACMP offers over two a sent owed frame and one are refused, named with the sends |
+| joins: no join interval held to its range | a join interval over 240 ms less a rate's T_egress is named with its participant and the rate, each rate graded on the same run |
+| joins: a floor of the armed 180 ms on each interval (the old lower edge) | a join interval is two MRPDUs of one participant, the second one a join timer released |
+| joins: one rate graded, the fastest | a join interval is two MRPDUs of one participant, the second one a join timer released |
+| joins: no count of a participant's commits in 1.5 x JoinTime | four commits of a participant within 270 ms, 1.5 x JoinTime's least, are named; four over 270 ms are not (802.1Q-2018 10.7.11) |
+| joins: the count over 1.5 x 190 ms | four commits of a participant within 270 ms, 1.5 x JoinTime's least, are named; four over 270 ms are not (802.1Q-2018 10.7.11) |
+| joins: the join timer's arming not checked | the join timer armed under 18 cs is refused, at 18 cs it is not |
+| joins: an MRPDU a join timer did not release taken for a join's | a participant's join intervals are its own, and two MRPDUs with a periodic or LeaveAll timer, or no join timer, between them are none |
+| joins: a periodic or LeaveAll timer's MRPDU taken for a join's | a participant's join intervals are its own, and two MRPDUs with a periodic or LeaveAll timer, or no join timer, between them are none |
+| joins: any participant's periodic or LeaveAll timer ending a participant's interval | another participant's periodic or LeaveAll timer hides no join interval |
+| joins: a commit's release taken for every participant's in it | another participant's periodic or LeaveAll timer hides no join interval |
+| joins: the participants' applications not told apart | a join interval is two MRPDUs of one participant, the second one a join timer released |
+| joins: any two MRPDUs, with no join timer between | a join interval over 240 ms less a rate's T_egress is named with its participant and the rate, each rate graded on the same run |
+| joins: a run-out's builds sought within 100 ms of it (earlier rule) | a run-out's build past THE TRANSMIT's bound is late and named |
+| joins: the wire's 240 ms held at the commit, T_egress uncounted | a join interval is two MRPDUs of one participant, the second one a join timer released |
+| joins: a late build taken for an on-time one | a run-out's build past THE TRANSMIT's bound is late and named |
+| joins: a late build's run-out not failing the run | a run-out's build past THE TRANSMIT's bound is late and named |
+| joins: an absent build taken for an unresolved one | no build after a run-out is absent and named where the log runs on past THE TRANSMIT's bound |
+| joins: an unresolved build taken for one that owes nothing | no build after a run-out is absent and named where the log runs on past THE TRANSMIT's bound |
+| joins: a frame its build left owed not the build's | a frame its build left owed, which the poll sends a pass later, is that build's: the run-out released it and ends a join interval |
+| polls: one point's costs at both | each point's polls costs are stated, every item's, a long notice's, a declined ACMP offer's and the base's, the 8x8/2if base dearer than the 1x1/1if's |
 | polls: in bus cycles, not CPU time | a pass's base at its stated cost fits it and one a cycle over does not, every item inside it subtracted |
 | polls: a long notice is the aecp item's | a notice longer than AECP_FAN_BYTES is a long notice's item at its own stated cost: at it fits, a cycle over does not, and neither is the aecp item's |
 | polls: a long notice's item is held to no cost | a notice longer than AECP_FAN_BYTES is a long notice's item at its own stated cost: at it fits, a cycle over does not, and neither is the aecp item's |
@@ -1651,7 +1820,9 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | polls: the SRP record cut's control held to its stated cost | the SRP record cut's control is held to this image's unplanted SRP record, not to a stated cost, with a margin of 5 % |
 
 A mutant whose name ends in "(earlier rule)" restores a rule this harness had before these checks, so its check is the test that fails on that rule.
-Under two mutants the synthetic window of the records-ahead check is refused, and a refusal anywhere counts as caught, so those two rows name the refusal.
+The self-test reads this table and holds each mutant to its row ([`selftest_catches.py`](selftest_catches.py)): it runs the group the named check is in, and the mutant is caught only when that check fails.
+An exception is no catch, a `TypeError` of an outdated mutant, a refusal of the grader's and a `SystemExit` alike: the self-test fails and prints it.
+It also fails on a mutant without a row, a row without a mutant and a row that names no check; a row may give the beginning of a check's name, if only one check's name begins so.
 
 Regenerate the fixture only through its generator, from a fresh 1x1 run of the `fixture` group.
 The committed fixture and its oracle were recorded on the cacheless core, so the run selects it:
