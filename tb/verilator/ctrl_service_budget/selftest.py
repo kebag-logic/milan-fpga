@@ -13,8 +13,9 @@ bound, the rows a run did not include, and the record results.json carries and t
 scenario's composed windows are counted against the defined loads restated here, its fan-out against the firmware's
 registration capacity read here, and its controls against their paths. The run's exit status, the regrade's refusal
 of an absent log, the reuse attestation, the instruction cache's observers and XIP link script, and the fetch L1 and
-arm the run builds, records and reuses run on temporary files. Then each rule is mutated in turn, and a named check
-must fail; a mutant of a headline figure (the worst pass, the composed maximum, a pass bound) fails on that figure.
+arm the run builds, records and reuses run on temporary files. Then each rule is mutated in turn, and the check
+README.md names for it must fail (selftest_catches.py); a mutant of a headline figure (the worst pass, the composed
+maximum, a pass bound) fails on that figure.
 
 Regenerate the fixture only through its generator, from a fresh 'fixture' group run at 1x1 on the cacheless core it
 was recorded on (--fetch-l1 none):
@@ -33,7 +34,7 @@ import re
 import sys
 import tempfile
 import types
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -43,8 +44,10 @@ import build  # noqa: E402
 import grade  # noqa: E402
 import run  # noqa: E402
 import scenario  # noqa: E402
+import selftest_catches  # noqa: E402
 import selftest_mutants  # noqa: E402
 from selftest_answers import answer_checks  # noqa: E402
+from selftest_catches import catch_checks  # noqa: E402
 from selftest_maximum import maximum_checks, opening_checks, stimulus_checks  # noqa: E402
 from selftest_notice import notice_checks  # noqa: E402
 from selftest_polls import polls_checks  # noqa: E402
@@ -922,17 +925,20 @@ def cache_build_checks() -> list[Check]:
     return out
 
 
-def checks() -> list[Check]:
-    """Every named check and whether it holds."""
-    return [*fixture_checks(), *marker_checks(), *notify_checks(), *composition_checks(), *maximum_checks(),
-            *window_checks(), *load_checks(), *path_checks(), *fanout_checks(), *run_checks(), *reuse_checks(),
-            *build_checks(), *cache_checks(), *cache_build_checks(), *share_checks(synthetic, SYS_HZ, CPU_HZ),
-            *stated_checks(synthetic, SYS_HZ, CPU_HZ), *round_checks(synthetic, SYS_HZ, CPU_HZ), *ceiling_checks(),
-            *polls_checks(synthetic, SYS_HZ, CPU_HZ, tx_record), *answer_checks(sys.modules[__name__]),
-            *clock_checks(built, main_verdict), *opening_checks(points(json.loads(ORACLE.read_text()))),
-            *stimulus_checks(points(json.loads(ORACLE.read_text()))), *save_checks(), *save_time_checks(SYS_HZ, CPU_HZ),
-            *step_checks(SYS_HZ, CPU_HZ), *held_load_checks(SYS_HZ, CPU_HZ), *burst_checks(sys.modules[__name__]),
-            *notice_checks(synthetic, one, tx_sequence, aem_response, points(json.loads(ORACLE.read_text())))]
+#: Every group of named checks. A mutant is held to the group its check is in (selftest_catches.py).
+GROUPS: tuple[selftest_catches.Group, ...] = (
+    fixture_checks, marker_checks, notify_checks, composition_checks, maximum_checks, window_checks, load_checks,
+    path_checks, fanout_checks, run_checks, reuse_checks, build_checks, cache_checks, cache_build_checks,
+    lambda: share_checks(synthetic, SYS_HZ, CPU_HZ), lambda: stated_checks(synthetic, SYS_HZ, CPU_HZ),
+    lambda: round_checks(synthetic, SYS_HZ, CPU_HZ), ceiling_checks,
+    lambda: polls_checks(synthetic, SYS_HZ, CPU_HZ, tx_record), lambda: answer_checks(sys.modules[__name__]),
+    lambda: clock_checks(built, main_verdict), lambda: opening_checks(points(json.loads(ORACLE.read_text()))),
+    lambda: stimulus_checks(points(json.loads(ORACLE.read_text()))), save_checks,
+    lambda: save_time_checks(SYS_HZ, CPU_HZ), lambda: step_checks(SYS_HZ, CPU_HZ),
+    lambda: held_load_checks(SYS_HZ, CPU_HZ), lambda: burst_checks(sys.modules[__name__]),
+    lambda: notice_checks(synthetic, one, tx_sequence, aem_response, points(json.loads(ORACLE.read_text()))),
+    lambda: catch_checks(grade.Refusal),
+)
 
 
 def write_fixture(log: Path, build_json: Path) -> None:
@@ -960,15 +966,6 @@ def write_fixture(log: Path, build_json: Path) -> None:
     print(f'wrote {FIXTURE_LOG.name} ({FIXTURE_LOG.stat().st_size} B) and {ORACLE.name}: {len(oracle["rows"])} rows')
 
 
-@contextlib.contextmanager
-def mutated(name: str) -> Iterator[None]:
-    """One rule replaced by its mutant (selftest_mutants.MUTANTS)."""
-    with contextlib.ExitStack() as stack:
-        for p in selftest_mutants.MUTANTS[name]():
-            stack.enter_context(p)
-        yield
-
-
 def main(argv: list[str] | None = None) -> int:
     """Write the fixture, or run every check and every mutant."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -977,23 +974,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.write_fixture:
         write_fixture(*args.write_fixture)
         return 0
-    failures = 0
-    for name, ok, detail in checks():
-        print(f'{"PASS" if ok else "FAIL"}: {name}' + ('' if ok else f': {detail[:300]}'))
-        failures += not ok
-    for name in selftest_mutants.MUTANTS:
-        with mutated(name):
-            try:
-                failed = [(n, detail) for n, ok, detail in checks() if not ok]
-            except (grade.Refusal, KeyError, ValueError, IndexError, TypeError, RuntimeError) as error:
-                failed = [(f'refused: {error}', '')]
-        if failed:
-            print(f'MUTANT caught: {name}: {failed[0][0]}' + (f' ({failed[0][1][:160]})' if failed[0][1] else ''))
-        else:
-            print(f'MUTANT ESCAPED: {name}')
-            failures += 1
-    print(f'self-test: {failures} failures')
-    return 1 if failures else 0
+    return selftest_catches.run_all(GROUPS, selftest_mutants.MUTANTS)
 
 
 if __name__ == '__main__':

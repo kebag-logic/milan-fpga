@@ -41,6 +41,7 @@ import save_window
 import scenario
 import selftest_mutants_bind
 import selftest_mutants_burst
+import selftest_mutants_catch
 import selftest_mutants_expiry
 import selftest_mutants_mrp
 import shape_costs
@@ -520,7 +521,7 @@ MUTANTS: dict[str, Patches] = {
     'flip: an over-ceiling row passes': lambda: [patch.object(flip_grade, 'findings', lambda *a, **k: [])],
     'flip: read on the column graded with tsn-c-stack#32': lambda: [patch.object(
         flip_grade, 'COLUMN', load_grade.STATED_US_DONOR)],
-    'flip: 8x8/2if held to a looser ceiling': lambda: [patch.object(flip_grade, 'FLIP', {'8x8/2if': 0.80})],
+    'flip: 8x8/2if held to a looser ceiling': lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.80})],
     'flip: 8x8/1if held to a looser ceiling': lambda: [patch.object(flip_grade, 'FLIP',
                                                                     {'8x8/2if': 0.70, '8x8/1if': 0.80})],
     "flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld": _flip_check_without_tx_held,
@@ -830,7 +831,7 @@ MUTANTS: dict[str, Patches] = {
         run, 'notice_misses', lambda results, interfaces: [])],
     'notice: a retried notice is held to its ceiling, not its bound': lambda: [patch.object(
         run, 'notice_misses', lambda results, interfaces: [n['group'] for n in run.notices(results)
-                                                       if not n['within_ceiling']])],
+                                                       if not n.get('within_ceiling', True)])],
     "notice: the age-less plant is judged as a budget control": lambda: [patch.object(build, 'NOTICE_CONTROLS', ())],
     "notice: the port answers before the load": lambda: [patch.object(
         notice_window, 'ANSWER_MS', notice_window.LOAD_MS - 1)],
@@ -930,6 +931,7 @@ MUTANTS: dict[str, Patches] = {
             o for o in r['over'] if o['kind'] != poll_grade.DECLINES]))(f(log, n, steps)))],
     **selftest_mutants_mrp.MUTANTS,
     **selftest_mutants_expiry.MUTANTS,
+    **selftest_mutants_catch.MUTANTS,
     'polls: the declined offers held to three a send': lambda: [patch.object(
         poll_grade, 'offered', lambda traced, sends, limits, f=poll_grade.offered: f(traced, sends + 1, limits))],
     "polls: one point's costs at both": lambda: [patch.object(

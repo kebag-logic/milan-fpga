@@ -519,7 +519,7 @@ def held_checks() -> list[Check]:
     for when, channel, _ in save_window.held_arrivals(p, run_ms):
         first.setdefault(channel, when)
     refill = scenario.CONTRACT.channels[scenario.CH['aecp']].refill_ms
-    starts = {name: round(first[name] - save_window.OFFSET_MS * n, 6) for name, n in scenario.CH.items()}
+    starts = {name: round(when - save_window.OFFSET_MS * scenario.CH[name], 6) for name, when in first.items()}
     offered = {name: sum(1 for _, channel, _ in save_window.arrivals(p, run_ms - 5 * (name == 'aecp'))
                          if channel == name) + (name == 'aecp') for name in scenario.CH}
     declared = all(g.save == dict(image=13_256, records=2, loaded=True, offered=offered) for g in (held, starved))
