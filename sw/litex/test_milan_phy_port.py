@@ -96,7 +96,9 @@ using Bytes = std::vector<unsigned char>;
 enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT, KINDS };
 //! How many frames of each kind must have been sent. Written by hand and not counted from the list: an empty or a
 //! shorter list would agree with itself. Who changes `all_frames` changes this line too.
-const unsigned INVENTORY[KINDS] = {117, 89, 7, 7, 3};
+constexpr unsigned INVENTORY[KINDS] = {117, 89, 7, 7, 3};
+static_assert(INVENTORY[GOOD] && INVENTORY[WRONG_FCS] && INVENTORY[SHORT] && INVENTORY[SHORT_WRONG_FCS] &&
+              INVENTORY[FRAGMENT], "each kind of frame must be sent at least once");
 struct Frame { Bytes wire; Kind kind; };
 struct Received { Bytes data; bool marked; };
 
@@ -163,19 +165,21 @@ struct Port {
   }
 
   bool judge(const std::vector<Frame> &sent) const {
-    unsigned right[KINDS] = {};                       // the frames of each kind that arrived as they must
+    unsigned listed[KINDS] = {}, right[KINDS] = {};   // of each kind: the frames sent, and those as they must be
     size_t at = 0;
     for (auto &frame : sent) {
-      if (frame.kind == FRAGMENT) continue;
+      listed[frame.kind]++;
+      if (frame.kind == FRAGMENT) { right[FRAGMENT]++; continue; }   // nothing arrives, its count shows it
       Bytes data(frame.wire.begin(), frame.wire.end() - 4);
       right[frame.kind] += at < frames.size() && frames[at].data == data && frames[at].marked == (frame.kind != GOOD);
       at++;
     }
-    auto all = [&](Kind kind) { return right[kind] == INVENTORY[kind]; };
+    auto all = [&](Kind kind) { return listed[kind] == INVENTORY[kind] && right[kind] == listed[kind]; };
     const unsigned wrong = INVENTORY[WRONG_FCS] + INVENTORY[SHORT_WRONG_FCS] + INVENTORY[FRAGMENT];
     const unsigned marked = INVENTORY[WRONG_FCS] + INVENTORY[SHORT] + INVENTORY[SHORT_WRONG_FCS];
-    const bool ok[5] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS), count == wrong,
-                        all(SHORT) && all(SHORT_WRONG_FCS), bad_fcs == wrong && bad_frame == marked};
+    const bool ok[5] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS),
+                        count == wrong && all(FRAGMENT), all(SHORT) && all(SHORT_WRONG_FCS),
+                        bad_fcs == wrong && bad_frame == marked};
     printf("%s: %zu frames sent, %zu of %zu arrived, %u wrong FCS expected, %u counted\n",
            name, sent.size(), frames.size(), at, wrong, count);
     for (int check = 0; check < 5; check++) printf("%s:F%d %s\n", name, check + 1, ok[check] ? "PASS" : "FAIL");
@@ -330,7 +334,18 @@ BENCH_PLANTS = (
      ("F1", "F2", "F3", "F4", "F5")),
     ("a frame is left without its end", "ok &= p.judge(frames);", "p.open.push_back(0), ok &= p.judge(frames);",
      ("F1",)),
+    ("one good frame more arrives, with a wrong octet", "ok &= p.judge(frames);",
+     """{
+    std::vector<Frame> more = frames;
+    more.insert(more.begin(), frames[0]);
+    p.frames.insert(p.frames.begin(), p.frames.at(0));
+    p.frames[0].data[0] ^= 1;
+    ok &= p.judge(more);
+  }""", ("F1",)),
 )
+#: What takes the fragments out of HARNESS together with their number, and what the compiler must say to it
+NO_FRAGMENTS = (("for (int length : {2, 3, 4})", "for (int length : std::vector<int>())"), ("7, 7, 3}", "7, 7, 0}"))
+REFUSAL = "each kind of frame must be sent at least once"
 
 
 def planted(path: Path, old: str, new: str) -> ModuleType:
@@ -341,6 +356,21 @@ def planted(path: Path, old: str, new: str) -> ModuleType:
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def kind_refused(work: Path) -> bool:
+    """Whether the bench does not even build when one kind of frame and its number in INVENTORY are taken out."""
+    harness = HARNESS
+    for old, new in NO_FRAGMENTS:
+        harness = replaced(harness, old, new)
+    try:
+        with patch.dict(globals(), HARNESS=harness):
+            check(work)
+        refused = False
+    except RuntimeError as error:
+        refused = REFUSAL in str(error)
+    print(f"[{'PASS' if refused else 'FAIL'}] planted: the fragments and their number are taken out: must not build")
+    return refused
 
 
 def self_test(work: Path) -> bool:
@@ -355,7 +385,7 @@ def self_test(work: Path) -> bool:
         with plant:
             verdicts = check(folder)
         ok &= caught(what, verdicts, {name for name in verdicts if name.split(":")[-1] in broken})
-    return ok
+    return kind_refused(work / "no_fragments") and ok
 
 
 if __name__ == "__main__":
