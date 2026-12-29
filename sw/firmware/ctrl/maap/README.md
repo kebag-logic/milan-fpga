@@ -124,6 +124,8 @@ passes each interface's gate and range base to `srp_mbx_gate` (#895).
 The composition binds its ACMP instance through `maap_mbx_bind_acmp`.
 Without that owner, every declaration gate stays closed.
 Each configured source publishes only on its own interface.
+The bind keeps each interface's sources as a mask,
+so the gate costs a poll the same with no source declared and with every one.
 Allocation reports follow their interface's gate write.
 The two-interface tests retain this ordering check.
 Queries also run after every service pass, including idle ticks.

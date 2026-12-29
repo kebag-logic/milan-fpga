@@ -3,7 +3,8 @@
 """maap_gate_mutants.py - planted defects in the MAAP destination-address gate
 and the ACMP demand behind it (#665): the query outside MAAP's callbacks, the
 composition's owner and idle tick, the freshness interval, each arm of the
-gate's predicate, its source validity and its expiry.
+gate's predicate, its source validity and its expiry, and each interface's
+sources and the range's count in the gate (#1002).
 ctrl_mutants.py appends this table to its own.
 """
 
@@ -63,4 +64,21 @@ MUTANTS = (
            "if (gate != m->published_gate[k])", "if (gate != m->published_gate[k] && gate != 0u)",
            "maap", "MaapHost.DaGateProbeExpiresAtFifteenSeconds",
            "probe expires at 15000 milliseconds without a Listener"),
+    Mutant("gate-demand-not-refreshed", "maap/maap_mbx.c",
+           "\tbool owed = false;\n\trefresh_demand(m);\n", "\tbool owed = false;\n",
+           "maap", "MaapHost.DaGateFreshProbeDeclaresOnlyItsSource",
+           "fresh probe opens only its configured source"),
+    Mutant("gate-sources-not-bound", "maap/maap_mbx.c",
+           "for (unsigned s = 0; acmp != NULL && s < acmp->cfg.n_sources; ++s) {",
+           "for (unsigned s = 0; false && s < acmp->cfg.n_sources; ++s) {",
+           "maap", "MaapHost.DaGateListenerDeclaresWithoutProbe",
+           "registered Listener opens the gate without a probe"),
+    Mutant("gate-source-on-the-other-interface", "maap/maap_mbx.c",
+           "m->own[acmp->cfg.source_interface[s]] |=", "m->own[MBX_N_IF - 1u - acmp->cfg.source_interface[s]] |=",
+           "maap_if2", "MaapHost.DaGateListenerDeclaresWithoutProbe",
+           "registered Listener opens the gate without a probe"),
+    Mutant("gate-source-past-the-range", "maap/maap_mbx.c",
+           "((UINT32_C(1) << count) - 1u)", "(count != 0u ? UINT32_MAX : 0u)",
+           "maap", "MaapHost.DaGateLeavesASourcePastTheRangeClosed",
+           "a source past the range has no address"),
 )

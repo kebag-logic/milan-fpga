@@ -315,6 +315,19 @@ TEST_F(MaapHost, DaGateWaitsForSourceOwnerAfterAllocation) {
     EXPECT_EQ(gate(0), 1u) << "next poll publishes the newly valid source only";
 }
 
+TEST_F(MaapHost, DaGateLeavesASourcePastTheRangeClosed) {
+    maap_mbx_stop(&adapter); mbx_model_reset(&model); ctrl_loop_init(&loop);
+    for (unsigned k = 0; k < MBX_N_IF; ++k) mbx_model_set_link(&model, k, true);
+    ASSERT_TRUE(maap_mbx_init(&adapter, macs.data(), 3, 2, allocation, this));
+    maap_mbx_bind_acmp(&adapter, &declaration_owner);
+    ASSERT_TRUE(maap_mbx_attach(&adapter, &loop));
+    ASSERT_TRUE(ctrl_loop_open(&loop, 1, macs.data()));
+    ASSERT_TRUE(maap_mbx_start(&adapter, kBase));
+    acquire();
+    ctrl_loop_service(&loop);
+    EXPECT_EQ(gate(0), expected_gate(0) & 7u) << "a source past the range has no address";
+}
+
 TEST_F(MaapHost, HMaapFilterTupleAndRate) {
     auto mismatch = mbx_filter_mismatch();
     for (unsigned type : {1u, 3u}) EXPECT_FALSE(inject(incoming(type, macs[0])));
