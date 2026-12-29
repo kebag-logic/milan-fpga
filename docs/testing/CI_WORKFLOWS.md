@@ -2200,6 +2200,10 @@ Removing, reordering, or rewriting one is refused by name (#407).
 Script refusals also identify the first differing line.
 Legitimate command edits require matching record updates, as item 11 describes.
 
+The self-test of the entity shape gate writes its planted defects into a copy of
+the tracked files, never into the checkout, where a gate beside it would read
+them (#1282).
+
 `AEM store generator self-test` runs just before those three gates.
 It calls `python3 avdecc/gen_aem_store.py --self-test` (#464).
 The AUDIO_MAP bounds, directory and Base-format checks must each refuse.
