@@ -1823,6 +1823,7 @@ question by that list, so a field outside it could change while it is asked.
 A register too many in the list is refused as well: its fields would then
 not be protected with the settings.
 The two halves of a pair must be joined in one member, high word first.
+A question's member is named after the field it carries.
 The request and answer types of the mailbox's side have the members and
 widths of `WINDOW_PROTOCOL` in the same file, or nothing is written.
 The ranges in the written text are compared by `--crosscheck`, afterwards.
