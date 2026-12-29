@@ -600,6 +600,8 @@ Write `STATS_CTRL[0]` to latch a coherent snapshot, then read the `STATn` words.
 
 A MAC reinit release zeroes the snapshot. All zero means no valid snapshot.
 
+A MAC restart can add one false error (#1299).
+
 Read `STATS_CAP` before believing a zero. 0 there means no event source.
 
 A board build with the LiteEth MAC reports `0x1B8`.
@@ -610,9 +612,9 @@ Lane sources:
 |---|---|---|
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
 | `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` | ✅ |
-| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker) | ✅ |
-| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment) | ✅ |
-| `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt | ✅ |
+| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0 | ✅ |
+| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
+| `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
 | `TX_ERROR_UNDERFLOW` | none -- MAC-internal, not exposed | ❌ |
 | `TX_FIFO_OVERFLOW` | none -- MAC-internal, not exposed | ❌ |
 | `TX_FIFO_BAD_FRAME` | none -- MAC-internal, not exposed | ❌ |
@@ -4580,7 +4582,7 @@ LiteX assigns these banks; each spans one CSR page.
 | `0xF0001808` | `milan_mac_phy_mdio_r` | 1 | RO | Software bit-bang MDIO read register. |
 | `0xF000180C` | `milan_mac_core_preamble_crc` | 1 | RO | LiteEth status, reset 1: the MAC core inserts and checks preamble and CRC. |
 | `0xF0001810` | `milan_mac_core_rx_datapath_preamble_errors` | 1 | RO | LiteEth RX preamble error count. |
-| `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. |
+| `0xF0001814` | `milan_mac_core_rx_datapath_crc_errors` | 1 | RO | LiteEth RX CRC error count. In an image from before #1292 it always reads 0. |
 | `0xF0001818` | `milan_mac_loopback` | 1 | RW | 1 = internal MAC TX to MAC RX loopback. A lower frame it diverts never ends: the TX gate (`TXARB_DIAG` lane 6) has lost it. The gate cannot tell whose end it sees. After a lower frame is lost, the next frame end, of any class, that finds zero counted ahead opens it, and each lost frame leaves the count one high: every later lower frame holds the gate that many ends beyond its own, until a guard-on reset. That reset is `LINK_CTRL[1]` with `LINK_CTRL[2]` = 0. |
 | `0xF000181C` | `milan_mac_link_status` | 1 | RW | Link, speed and duplex published by firmware; mirrored into `MAC_STATUS` (0x110). Reset: link up, 1000 Mb/s on GMII (100 on MII), full duplex; link down where firmware owns the PHY, the split placement with an MDIO pair (#972, `sw/litex/mac_link_status.py`). |
 | `0xF000F800` | `ppmem_desc_req` | 1 | RO | descriptor-image read bridge: `[31:16]` accesses **ISSUED** (one per bus access, counted at its start, not per held cycle), `[15:0]` accesses the bus **ACKED** without `err` |
