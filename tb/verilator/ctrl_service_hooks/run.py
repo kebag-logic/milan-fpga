@@ -9,7 +9,7 @@ the CPU budget harness's split SoC with the platform's CSR window
 budget harness's groups, graded by its grader, and this harness's
 (hooks.py). Each measured path is graded against its hook's bound,
 min(T_svc, its family's ceiling) plus any normative wait, and its margin to
-the family's normative timeout is recorded. Those are the bounds in the tree
+its hook's reference interval is recorded, which grades nothing. Those are the bounds in the tree
 at this base; each table adds a column of the amended bounds (hooks.py), for
 information, which grades nothing. Each hook's ordering check reads the same
 logs, apart from the budget.
@@ -122,17 +122,17 @@ def clock_label(spec: dict) -> str:
 
 
 def hook_row(row: dict, group: str) -> dict:
-    """One graded path with its hook, its bound, its verdict and its margin to the normative timeout."""
+    """One graded path with its hook, its bound, its verdict and its margin to the reference interval."""
     hook = hooks.hook_of(row)
     bound = hooks.bound_ms(row['family']) + row['wait_ms']
     unbounded = bool(row.get('starved') or row.get('unanswered'))
-    timeout = hooks.normative_ms(hook, row['family'])
+    reference = hooks.normative_ms(hook, row['family'])
     return dict(hook=hook, group=group, probe=row['probe'], path=row['path'][0], row=row['row'],
                 interface=row['interface'],
                 family=row['family'], ms=row['ms'], cpu_cycles=row['cpu_cycles'], wait_ms=row['wait_ms'],
                 bound_ms=bound, within=not unbounded and row['ms'] <= bound, unbounded=unbounded,
-                loaded=save_window.row(group) in LOADED, normative_ms=timeout,
-                margin_ms=round(timeout - row['wait_ms'] - row['ms'], 5), ahead=row.get('ahead', 0))
+                loaded=save_window.row(group) in LOADED, normative_ms=reference,
+                margin_ms=round(reference - row['wait_ms'] - row['ms'], 5), ahead=row.get('ahead', 0))
 
 
 def held_row(held: dict, spec: dict) -> dict:
@@ -151,6 +151,18 @@ def held_row(held: dict, spec: dict) -> dict:
                 bound_ms=bound, within=held['ms'] <= bound, unbounded=False, loaded=False,
                 normative_ms=hooks.COUNTERS_NORMATIVE_MS,
                 margin_ms=round(hooks.COUNTERS_NORMATIVE_MS - held['wait_ms'] - held['ms'], 5), ahead=0)
+
+
+def service_ms(r: dict) -> float:
+    """A path's service: its time, less W where the time contains it (hooks.WAIT_IN_TIME). There W is the longest wait
+    allowed, not the one that happened, so this is only the least the service can be, below zero too. A path with a W
+    in neither list is refused by name."""
+    if not r['wait_ms'] or r['path'] in hooks.WAIT_NOT_IN_TIME:
+        return r['ms']
+    if r['path'] not in hooks.WAIT_IN_TIME:
+        raise grade.Refusal(f"{r['probe']}: its path {r['path']} has a W of {r['wait_ms']:g} ms and is in neither "
+                            'hooks.WAIT_IN_TIME nor hooks.WAIT_NOT_IN_TIME')
+    return r['ms'] - r['wait_ms']
 
 
 def slack_cycles(r: dict, cpu_hz: int) -> int:
@@ -246,7 +258,7 @@ def summary(graded: dict) -> dict[str, dict]:
         for loaded in (False, True):
             part = [r for r in mine if r['loaded'] == loaded]
             if part:
-                top = max(part, key=lambda r: (r['unbounded'], r['ms'] - r['wait_ms']))
+                top = max(part, key=lambda r: (r['unbounded'], service_ms(r)))
                 worst['loaded' if loaded else 'alone'] = top
         check = graded['checks'][name]
         narrow = sum(r['within'] and r['slack_cycles'] < hooks.LAYOUT_SWING_CYCLES for r in mine)
@@ -257,12 +269,14 @@ def summary(graded: dict) -> dict[str, dict]:
 
 
 def cell(r: dict | None) -> str:
-    """A table cell: ms (bound) and the path, or -."""
+    """A table cell: ms (bound), the path, its W if it has one, and the reference interval's arithmetic, or -."""
     if r is None:
         return '-'
     ms = 'never served' if r['unbounded'] else f"{r['ms']:.3f}"
     verdict = '' if r['within'] else ' **over its bound**'
-    return f"{ms} ({r['bound_ms']:g}){verdict}, `{r['probe']}`, margin {r['margin_ms']:.1f} of {r['normative_ms']:g}"
+    held = f", W {r['wait_ms']:g}" if r['wait_ms'] else ''
+    return (f"{ms} ({r['bound_ms']:g}){verdict}, `{r['probe']}`{held}, "
+            f"{r['margin_ms']:.1f} of the reference {r['normative_ms']:g}")
 
 
 def amended_cell(name: str, graded: dict, interfaces: int) -> str:
@@ -285,7 +299,7 @@ def table(point: str, spec: dict, graded: dict) -> str:
                      f"{s['applied']} ({s['undecided']}) | {len(s['ordering_findings'])} |")
     lines += ['', '| Hook | Path | Group | Interface | ms | CPU cycles | W ms | Bound at this base, ms '
               '| Amended bound, ms, for information | Within | Slack, CPU cycles '
-              '| Under load | Margin to the normative timeout, ms |',
+              '| Under load | Reference interval less W and the path, ms |',
               '|---|---|---|---:|---:|---:|---:|---:|---:|---|---:|---|---:|']
     for r in sorted(graded['rows'], key=lambda r: (r['hook'], r['probe'])):
         lines.append(f"| {r['hook']} | `{r['probe']}` | {r['group']} | {r['interface']} | "
@@ -404,13 +418,18 @@ def main() -> int:
     graded = grade_all(groups, logs, spec, out)
     if not wanted:
         graded['refusals'] += uncovered(graded, spec['arm'])
+    try:
+        by_hook = summary(graded)
+    except grade.Refusal as error:
+        print(f'REFUSED: {error}')
+        return 1
     label = clock_label(spec)
     (out / 'table.md').write_text(table(point, spec, graded))
     (out / 'results.json').write_text(json.dumps(dict(point=point, clock=label, cpu_clock=spec['cpu_clock'],
                                                       cpu_hz=spec['cpu_hz'],
                                                       sys_hz=spec['sys_hz'], arm=spec['arm'], plant=args.plant,
                                                       build=spec['executable_sha256'], t_svc_ms=hooks.T_SVC_MS,
-                                                      summary=summary(graded), **graded), indent=1) + '\n')
+                                                      summary=by_hook, **graded), indent=1) + '\n')
     for line in graded['refusals']:
         print('REFUSED', line)
     for line in graded['findings']:

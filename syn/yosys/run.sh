@@ -747,7 +747,9 @@ report() {
   tie_fail=0
   tap_fail=0
   if [ "$NO_STRUCTURAL" -eq 0 ] && [ "$shard_index" -eq 0 ]; then
-    if "$R/scripts/check_tied_inputs.sh"; then
+    # Two readers, one verdict: the wiring as text, then the fields of the
+    # struct inputs in the netlists of the modules that make them (seconds).
+    if "$R/scripts/check_tied_inputs.sh" && python3 "$R/syn/yosys/check_struct_fields.py"; then
       record_result gate tied-input PASS 1
     else
       tie_fail=1
