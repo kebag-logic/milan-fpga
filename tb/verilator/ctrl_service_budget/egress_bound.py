@@ -51,6 +51,11 @@ frame j + 1, but only while frame j's beats are still there, so its store starts
 record's store starts earlier, as the FIFO's frames leave: only what is left of it at the last one's last beat counts
 (store_left).
 
+THE NOTICE (#1252). Two counters notices of a descriptor are a second apart on the line too: the first may wait behind
+the mailbox and the second not. aecp.h's AECP_COUNTERS_WAIT_MS, counted from a departure stamp in whole ms, is the
+second, the ms the stamp can leave out and notice_wait, the T above of a notice that has left its ring whole: S, D, G,
+the records outside, and its own b + L. sim_trunk.cpp measures that wait on the RTL (run N).
+
 What it assumes is one list, in FPGA_DESIGN.md beside the deadlines on the wire. The clocks' ratio in that list is
 checked here, in the configurations.
 
@@ -74,6 +79,7 @@ DATAPATH = 'hdl/milan/milan_datapath.sv'
 MAILBOX = 'sw/mailbox/mailbox.yaml'
 BUILDER = 'sw/builder/endstation_builder.py'
 DRIVER_H, DRIVER = 'sw/firmware/ctrl/mbx/mbx.h', 'sw/firmware/ctrl/mbx/mbx.c'
+AECP_H = 'sw/firmware/ctrl/aecp/aecp.h'
 TRUNK = 'tb/verilator/adp_tx/sim_trunk.cpp'
 SPLIT = 'hdl/milan/KL_ctrl_split.sv'
 JOINS = 'tb/verilator/ctrl_service_budget/join_grade.py'
@@ -84,6 +90,8 @@ SENDERS = {'adp': ('third_party/tsn-c-stack/include/adp.h', 'ADP_FRAME_BYTES'),
            'aecp': ('sw/firmware/ctrl/aecp/aecp_internal.h', 'AECP_HEADER_BYTES')}
 #: join_grade.py's window for a participant's commits, 1.5 x the least JoinTime, in ms.
 COUNT_MS = 270
+#: A counters notice, a GET_COUNTERS response: its header to the descriptor's index, the valid bits, 32 counters.
+NOTICE_BYTES = 42 + 4 + 32 * 4
 AXIS_FIFO = 'third_party/verilog-axis/rtl/axis_fifo.v'
 CONFIGS = 'configs'
 #: The port rates in Mb/s a link is published up at, the slowest last (LINK_RATE_FLOOR.md); tier1_rows.RATES_MBPS reads
@@ -131,7 +139,7 @@ class Hardware:
 def texts(root: Path = ROOT) -> dict[str, str]:
     """The files the bound reads, by their tree path; the builder's admission ceiling and the configs' clocks too."""
     out = {name: (root / name).read_text() for name in (LOOP, SOC, DATAPATH, MAILBOX, BUILDER, DRIVER_H, DRIVER, TRUNK,
-                                                       AXIS_FIFO, SPLIT, JOINS,
+                                                       AXIS_FIFO, SPLIT, JOINS, AECP_H,
                                                        *(path for path, _ in SENDERS.values()))}
     for path in sorted((root / CONFIGS).glob('endstation_*.yaml')):
         out[f'{CONFIGS}/{path.name}'] = path.read_text()
@@ -384,6 +392,30 @@ def wait(at: Line, past: float, rings: float, own: int) -> float:
     return clear(at, past + at.turn(at.hw.max_lower_bytes, at.store(own)) + rings + at.beats(own) + at.line(own))
 
 
+def past_rings(at: Line) -> Mix:
+    """The records past the rings that take longest: the slowest mix, or longer records of one size, behind which more
+    is left of a maximum record's store."""
+    hw = at.hw
+    least, most = hw.record_bytes
+    room = hw.fifo_beats + hw.outside_beats if hw.fifo_beats else 0
+    outside = max((((room // at.beats(n), n),) for n in sizes(least, most, hw.min_octets)), key=at.past)
+    return max(at.fill(room, at.beats, least, most)[-1][1], outside, key=at.past)
+
+
+def notice_wait(hw: Hardware, mbps: int) -> float:
+    """The longest a counters notice takes from its last octet out of the mailbox to its last octet on the line, in
+    ms."""
+    at = Line(hw, mbps)
+    ahead = at.past(past_rings(at)) + at.beats(NOTICE_BYTES) + at.line(NOTICE_BYTES)
+    return clear(at, ahead) / hw.clock_hz * 1e3
+
+
+def notice_apart(hw: Hardware) -> int:
+    """The ms from a counters notice's departure stamp to the next one's that keep a second between them on the line:
+    the second, the ms the stamp can leave out, and the first one's longest wait, the second one having none."""
+    return 1001 + math.ceil(max(notice_wait(hw, mbps) for mbps in RATES_MBPS))
+
+
 def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
     """The bound at one rate, an SRP record's or another channel's: the worst sizes outside the rings and in them, and
     the worst record. In a ring of its own the record leaves the others what it does not take."""
@@ -391,11 +423,8 @@ def bound(hw: Hardware, mbps: int, other: bool = False) -> Bound:
     least, most = hw.record_bytes
     srp, *channels = [at.fill(words, at.words, low, high)
                       for words, low, high in ((hw.ring_words, least, most), *hw.others)]
-    # what is past the rings adds the same clocks whatever the record, so its worst is the worst at any: the slowest
-    # mix, or longer records of one size, behind which more is left of a maximum record's store
-    room = hw.fifo_beats + hw.outside_beats if hw.fifo_beats else 0
-    outside = max((((room // at.beats(n), n),) for n in sizes(least, most, hw.min_octets)), key=at.past)
-    outside = max(at.fill(room, at.beats, least, most)[-1][1], outside, key=at.past)
+    # what is past the rings adds the same clocks whatever the record, so its worst is the worst at any
+    outside = past_rings(at)
     past, cases = at.past(outside), []
     for own_ring, (words, low, high) in enumerate(hw.others if other else ((hw.ring_words, least, most),)):
         for own in sizes(low, high, hw.min_octets):
@@ -456,14 +485,20 @@ def shown(b: Bound) -> str:
 
 def findings(t: dict[str, str], read: Callable[[dict[str, str]], Hardware] | None = None) -> list[str]:
     """Where ctrl_loop.h's T_egress is not the bound rounded up at each rate, or the image's not the slowest rate's, or
-    a wait not shorter than the window its SRP commits are counted in; and a tree without a statement the bound reads.
+    a wait not shorter than the window its SRP commits are counted in; aecp.h's wait between two counters notices, where
+    it is not the least that keeps them a second apart; and a tree without a statement the bound reads.
     read replaces hardware (the controls')."""
     try:
         hw = (read or hardware)(t)
         have = stated(t[LOOP])
+        apart = int(find(r'^#define AECP_COUNTERS_WAIT_MS (\d+)u$', t[AECP_H], AECP_H, re.M)[1])
     except Missing as missing:
         return [str(missing)]
     out = []
+    if apart != notice_apart(hw):
+        waits = ', '.join(f'{notice_wait(hw, mbps):.3f} ms at {mbps} Mb/s' for mbps in RATES_MBPS)
+        out.append(f'aecp.h states AECP_COUNTERS_WAIT_MS {apart}, a second on the line takes {notice_apart(hw)}: a '
+                   f'notice waits {waits} behind the mailbox')
     for other, name in FIGURES.items():
         for mbps in RATES_MBPS:
             b = bound(hw, mbps, other)
@@ -506,6 +541,11 @@ def with_interface(t: dict[str, str]) -> dict[str, str]:
     return {**t, LOOP: re.sub(r'^(#(?:el)?if CTRL_LOOP_SHAPE\()2u', r'\g<1>3u', t[LOOP], flags=re.M)}
 
 
+def with_notices(t: dict[str, str], apart: int) -> dict[str, str]:
+    """The tree with aecp.h's counters notices apart ms apart."""
+    return {**t, AECP_H: re.sub(r'^(#define AECP_COUNTERS_WAIT_MS )\d+u$', rf'\g<1>{apart}u', t[AECP_H], flags=re.M)}
+
+
 def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -> dict[str, str]:
     """The tree with ctrl_loop.h stating the bound of the hardware read gives."""
     loop = t[LOOP]
@@ -513,7 +553,7 @@ def with_egress(t: dict[str, str], read: Callable[[dict[str, str]], Hardware]) -
         for mbps in RATES_MBPS:
             for unit, value in rounded(bound(read(t), mbps, other)).items():
                 loop = re.sub(rf'^(#define {name}_{mbps}_{unit} )\d+u$', rf'\g<1>{value}u', loop, flags=re.M)
-    return {**t, LOOP: loop}
+    return with_notices({**t, LOOP: loop}, notice_apart(read(t)))
 
 
 def one_size(at: Line, room: int, takes: Callable[[int], int], low: int, high: int) -> list[tuple[float, Mix]]:
@@ -556,19 +596,22 @@ def lacking(name: str) -> Callable[[dict[str, str]], Hardware]:
 
 #: The controls, each a tree the check must refuse: a trunk without #1115's frame FIFO or #1118's gate, for which the
 #: bound is not derived; the driver sending the contract's least record, 14 bytes; a shape with an interface more than
-#: the SRP records are counted on; the figures of rings that each hold one size; and one term's figures each.
+#: the SRP records are counted on; the figures of rings that each hold one size; counters notices that only the mailbox
+#: keeps apart; and one term's figures each.
 WITHOUT_FIFO, WITHOUT_GATE = 'T_egress without the frame FIFO', 'T_egress without the MAC gate'
 LEAST = 'T_egress at 14-byte records'
 THIRD = 'T_egress at a shape of three interfaces'
 ONE_SIZE = 'T_egress with one size of record in each ring'
+SOON = 'counters notices a second apart only at the mailbox'
 COPIES = 'T_egress with each frame paying for a copy of itself behind it'
-CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, ONE_SIZE, *TERMS)
+CONTROLS = (WITHOUT_FIFO, WITHOUT_GATE, LEAST, THIRD, ONE_SIZE, SOON, *TERMS)
 
 
 def escapes(t: dict[str, str]) -> list[tuple[str, str]]:
     """Each control the tree's check does not refuse, with why."""
     trees = {WITHOUT_FIFO: without(t, 'KL_ctl_tx_fifo'), WITHOUT_GATE: without(t, 'KL_mac_tx_gate'),
              LEAST: with_least(t, 14), THIRD: with_interface(t), ONE_SIZE: with_one_size(t),
+             SOON: with_notices(t, 1001),
              **{name: with_egress(t, lacking(name)) for name in TERMS}}
     return [(name, 'not refused') for name, tree in trees.items() if not findings(tree)]
 
@@ -591,6 +634,7 @@ def mutants(t: dict[str, str]) -> list[str]:
                 mock.patch(f'{here}.hardware', lambda tree: replace(read(tree), record_bytes=least))),
         THIRD: (with_interface(t), mock.patch(f'{here}.interfaces', lambda tree: 2)),
         ONE_SIZE: (with_one_size(t), mock.patch.object(Line, 'fill', one_size)),
+        SOON: (with_notices(t, 1001), mock.patch(f'{here}.notice_wait', lambda hw, mbps: 0.0)),
         **{name: (with_egress(t, lacking(name)), mock.patch(f'{here}.hardware', lacking(name))) for name in TERMS},
     }
     out = []

@@ -47,7 +47,8 @@ module tb_split_top
 #(
   parameter int SPLIT_P = 1,    //! the datapath's CTRL_SPLIT_P
   parameter int N_STREAMS_P = 1, //! the datapath's N_STREAMS, the shape's (#868, #948: 8 at 8x8)
-  parameter int REBOOT_HOLD_MS_P = 3_500 //! the datapath's PHY hold before a reboot's reload, in milliseconds
+  parameter int REBOOT_HOLD_MS_P = 3_500, //! the datapath's PHY hold before a reboot's reload, in milliseconds
+  parameter int REBOOT_HOLD_MAX_MS_P = 12_000 //! that hold's limit while the writer still needs the flash
 ) (
   input  wire                     sys_clk,
   input  wire                     sys_rst_n,
@@ -478,7 +479,7 @@ module tb_split_top
 
   // ---- the split datapath ----------------------------------------------------------
   milan_datapath #(.CTRL_SPLIT_P(SPLIT_P), .N_STREAMS(N_STREAMS_P), .RXFILT_P(0), .GPTP_PLANE_EN_P(1'b0),
-                   .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P)) u_dp (
+                   .REBOOT_HOLD_MS_P(REBOOT_HOLD_MS_P), .REBOOT_HOLD_MAX_MS_P(REBOOT_HOLD_MAX_MS_P)) u_dp (
     .axis_clk(dp_clk), .axis_resetn(dp_rst_n), .gtx_clk(dp_clk), .gtx_resetn(dp_rst_n),
     .clk_audio_i(dp_clk), .clk_tdm_i(dp_clk), .i_ps_clk(dp_clk), .i_mmcm_locked(1'b1),
     .s_axis_mac_rx_tdata(rx_tdata), .s_axis_mac_rx_tkeep(rx_tkeep), .s_axis_mac_rx_tvalid(rx_tvalid),

@@ -112,6 +112,8 @@ jobs:
           python3 docs/DOC_MAP.gen.py --selftest
           python3 docs/diagrams/timesync_chain.gen.py --check
           python3 docs/diagrams/timesync_chain.gen.py --selftest
+          python3 docs/diagrams/cdc_census.gen.py --check
+          python3 docs/diagrams/cdc_census.gen.py --selftest
       - name: Product solution source-fact gate
         run: |
           python3 scripts/check_solution_docs.py
@@ -571,6 +573,18 @@ jobs:
         run: |
           timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
           timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
+
+      # Control timing hooks harness (#1257): its rules on small logs, its build's
+      # own steps with nothing compiled, the shared run on a toy model, and a
+      # planted defect in each. It needs no submodule and no Verilator, so a
+      # change elsewhere that breaks the harness is seen here. The exit alone
+      # proves nothing, a self-test that never started ends well too: so the
+      # step empties the evidence file and asks for its last line.
+      - name: Control timing hooks harness self-test
+        run: |
+          : > "$RUNNER_TEMP/hooks-self-test.txt"
+          python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test --evidence "$RUNNER_TEMP/hooks-self-test.txt"
+          tail -n 1 "$RUNNER_TEMP/hooks-self-test.txt" | grep -Fx "hooks harness self-test: both suites complete"
 
       - name: CI scheduling and evidence controls
         run: |

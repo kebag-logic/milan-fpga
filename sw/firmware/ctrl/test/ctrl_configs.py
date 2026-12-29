@@ -275,6 +275,7 @@ OUTSIDE = {
                                   "generators and compile no firmware or stack source",
     "sw/mailbox/gen_mailbox.py": "writes the mailbox contract; it compiles nothing",
     "sw/mailbox/mailbox_emit.py": "writes the mailbox contract's text; it compiles nothing",
+    "sw/mailbox/mailbox_types.py": "writes the mailbox package's struct types; it compiles nothing",
     "sw/mailbox/publication_census.py": "counts the datapath's reads of the mailbox's publication block in the "
                                         "netlists sv2v and Yosys elaborate (#665 F-INT); it compiles no C",
     "sw/mailbox/census_ports.py": "classifies every port of the processor wrapper in the census's netlists, naming "
@@ -331,7 +332,8 @@ OUTSIDE = {
                                                         "memory; it compiles nothing",
     "tb/verilator/ctrl_service_budget/egress_bound.py": "T_egress at each rate from the hardware's constants "
                                                         "(#1121): it reads ctrl_loop.h's CTRL_LOOP_T_EGRESS_* "
-                                                        "figures and the mailbox's and the engines' headers, "
+                                                        "figures, aecp.h's AECP_COUNTERS_WAIT_MS (#1252) and "
+                                                        "the mailbox's and the engines' headers, "
                                                         "and its controls plant them and the datapath in memory; "
                                                         "it compiles nothing",
     "tb/verilator/ctrl_service_budget/wire_rows.py": "FPGA_DESIGN.md's table of the deadlines on the wire (#1121): it "

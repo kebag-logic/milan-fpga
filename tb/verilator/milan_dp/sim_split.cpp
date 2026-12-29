@@ -33,7 +33,8 @@
 //   [RBT]   the platform's reboot request, timed at the pins in the datapath's
 //           milliseconds: the PHY held once the MAC has been quiet for one, and
 //           the reload words after the hold's own count, or later while
-//           F_NVM.OWED says that the writer still needs the flash
+//           F_NVM.OWED says that the writer still needs the flash, up to the
+//           hold's limit
 //   [CLA]   at 1 Gb/s and 100 Mb/s, with the shape's AAF talker sending: a
 //           class A frame arriving while a maximum control frame holds the
 //           MAC boundary and the control lane's frame FIFO refuses its input
@@ -67,6 +68,7 @@ namespace {
 constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
 constexpr std::uint64_t kDpCyclesPerMs = 100000; //!< AMR_MS_CYC_P at the leg's MILAN_CLK_FREQ_HZ, the default 100 MHz
 constexpr std::uint64_t kRebootHoldMs = 2;       //!< the leg's REBOOT_HOLD_MS_P (Makefile, SPLIT_BUILD)
+constexpr std::uint64_t kRebootHoldMaxMs = 8;    //!< ...and its REBOOT_HOLD_MAX_MS_P
 
 class Tb {
  public:
@@ -1075,6 +1077,21 @@ void check_owed(Tb& tb) {
     tb.check("[RBT] F_NVM.OWED low: CSIB falls on the next tick", freed.csib_fell != 0);
 }
 
+//! A reboot whose writer never lets the flash go: the reload comes at the hold's limit, F_NVM.OWED still high.
+void check_limit(Tb& tb) {
+    tb.check("[RBT] F_NVM.OWED is committed for good", commit_nvm(tb, 1u << MBX_F_NVM_OWED_LSB));
+    const std::uint64_t to_hold = clocks_to_hold(tb);
+    const std::uint64_t to_csib = to_hold + (kRebootHoldMaxMs + 1) * kDpCyclesPerMs;
+    tb.dut()->reboot_req = 1;
+    const RebootPins p = watch_reboot(tb, to_csib + kDpCyclesPerMs / 4);
+    tb.check_eq("[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock", p.csib_fell,
+                to_csib);
+    tb.check("[RBT] ...and the PHY is held on its tick and up to there", p.hold_rose == to_hold && p.hold_lost == 0);
+    if (p.csib_fell == 0) return;
+    tb.check("[RBT] ...and CSIB is low for eight clocks in a row, once, at the limit too",
+             p.csib_low == 8 && p.csib_last - p.csib_fell == 7);
+}
+
 //! The platform's reboot request, last of all. No writer backs the saved state here, so the drain ends at once, and
 //! what is timed is the datapath's millisecond, which only KL_reboot_ctrl counts in the split. The first reboot is
 //! cut short by a reset in its hold, off a tick; the second runs to its reload.
@@ -1102,6 +1119,8 @@ void check_reboot(Tb& tb) {
     tb.check("[RBT] a reset after the reload releases the PHY", reset_ends_reboot(tb));
     check_owed(tb);
     tb.check("[RBT] ...and a reset ends that reboot too", reset_ends_reboot(tb));
+    check_limit(tb);
+    tb.check("[RBT] ...and a reset ends the one at the limit", reset_ends_reboot(tb));
 }
 
 //! A frame of n bytes for u_tap: destination, a source, the EtherType, the subtype byte, then a pattern.

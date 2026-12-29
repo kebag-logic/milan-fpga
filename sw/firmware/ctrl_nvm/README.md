@@ -315,6 +315,13 @@ arrives during another save waits for the rest of that save and one more, at
 most 395.0 ms and 891.2 ms, just after that save's capture, against the stated
 450 ms and 950 ms (`bind_save.py` in the harness).
 
+Milan v1.2 asks for more: a binding is saved before its BIND_RX response
+(5.5.3.5.3 for a new one, 5.5.3.5.6 steps 4 and 5 for another talker) and
+cleared before the UNBIND_RX response (5.5.3.5.8), each due within 200 ms
+(Table 5.26). Here the response goes first, a known departure (#1012): a power
+cut before the save is complete can bring the old binding back, whole
+(`AcmpStore.N8` in [`test_acmp_nvm.cpp`](../ctrl/test/test_acmp_nvm.cpp)).
+
 **A change's worst case.** Under input that leaves no pass empty a step comes
 at most three ticks after the one before. With no save in flight a change is
 durable at most its window (1,000 ms; 100 ms for a binding record) after it

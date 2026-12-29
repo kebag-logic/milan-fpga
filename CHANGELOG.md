@@ -8,6 +8,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
+- **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
@@ -73,6 +75,28 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
 
+## Unreleased - playback delay, new grandmaster
+
+- #1245: the I2S output holds 16 frames, 333 us.
+- A new grandmaster could double that delay for good.
+- It needed a rare moment, about one in a thousand.
+- The target now counts both sides of the crossing.
+- While the audio clock runs, the delay is now kept.
+- Playback goes on without a gap when it fits.
+- `I2SPB_TRIM` now reads the whole fill, about 16.
+- Not healed: a stop of the audio clock (#1278).
+- It leaves a longer delay until the next new grandmaster.
+
+## Unreleased - counters notices on the cable
+
+- #1252: a notification can wait behind the mailbox.
+- The next one may not.
+- So the two could come closer on the cable.
+- The most is 5.1 ms, at 100 Mb/s.
+- The wait is now 1007 ms, from 1001.
+- `egress_bound.py` holds it to the hardware.
+- No board has measured it.
+
 ## Unreleased - a REBOOT waits for the save
 
 - #1210, #1220: a REBOOT's reload could meet a busy flash.
@@ -93,7 +117,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The clock counts whole milliseconds.
 - The wait is now 1001 of them.
 - This holds at the mailbox output.
-- The cable is not proven (#1252).
+- #1252 brings it to the cable.
 
 ## Unreleased - counters notices after 25 days
 
