@@ -11748,7 +11748,7 @@ def test_baremetal_profile_contract() -> None:
                 "s_axis_mac_rx_tkeep": 2,
                 "s_axis_mac_rx_tvalid": 4,
                 "s_axis_mac_rx_tlast": 4,
-                "s_axis_mac_rx_tuser": 3,
+                "s_axis_mac_rx_tuser": 4,
                 "s_axis_mac_rx_tready": 4,
             },
             "external MAC handshake ports must retain sole-driver/reference "
