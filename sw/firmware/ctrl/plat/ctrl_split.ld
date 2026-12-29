@@ -63,7 +63,6 @@ SECTIONS
 		*-maap.o(.text.maap_poll)
 		*-maap.o(.text.enter)
 		*-maap.o(.text.pump)
-		*-maap_mbx.o(.text.declaring)
 		*-aecp_mbx.o(.text.poll)
 		*-aecp.o(.text.aecp_poll)
 		*-aecp.o(.text.now)
