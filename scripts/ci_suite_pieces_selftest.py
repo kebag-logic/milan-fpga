@@ -51,11 +51,12 @@ def suite_controls(suite: str, root: Path) -> None:
         value["inventory"].remove(dropped)
         value["results"] = [row for row in value["results"] if row["case"] != dropped]
         path.write_bytes(canonical(value))
-    def refused(label: str, sources: list[Path]) -> None:
-        """Every negative arm reaches the same public verifier as hosted jobs."""
+    def refused(label: str, sources: list[Path], words: str = "") -> None:
+        """Every negative arm reaches the same public verifier as hosted jobs, and is refused in `words`."""
         try:
             union(suite, sources, root / "negative", "a" * 40, "b" * 40)
-        except (ValueError, OSError, KeyError):
+        except (ValueError, OSError, KeyError) as why:
+            assert words in str(why), (label, str(why))
             print(suite + ": refused " + label)
         else:
             raise AssertionError("accepted " + label)
@@ -72,8 +73,13 @@ def suite_controls(suite: str, root: Path) -> None:
         refused("changed " + field, roots)
     paths[0].write_bytes(originals[0])
     log = roots[0] / (f"{suite}__0.log")
+    tally = f"the log of {suite}__0 fails"
     log.write_text("1 checks: 0 PASS, 1 FAIL\n")
-    refused("masked failing log", roots)
+    refused("masked failing log", roots, tally)
+    log.write_text("")
+    refused("empty log of one leg", roots, tally)
+    log.write_text("every case ran\n")
+    refused("log of one leg without a tally", roots, tally)
     log.unlink()
     refused("missing executed log", roots)
 

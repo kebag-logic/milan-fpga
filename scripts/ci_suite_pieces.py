@@ -85,17 +85,19 @@ def union(suite: str, roots: list[Path], output: Path, head: str, tree: str) -> 
     logs = [path for root in roots for path in root.glob(f"{suite}__*.log")]
     if len(logs) != len(expected) or {path.stem for path in logs} != expected:
         raise ValueError("missing or duplicated executed leg log")
-    text = "\n".join(path.read_text() for path in sorted(logs, key=lambda path: path.name))
-    checks, failures, matched, unparsed, skipped = scan(text)
-    if (unparsed or is_nocount(checks, failures, matched, skipped)
-            or log_reports_failure(text)[1]):
-        raise ValueError("combined suite log fails the unchanged tally reader")
+    texts = {path.stem: path.read_text() for path in sorted(logs, key=lambda path: path.name)}
+    # each leg by itself (#1301): joined, the other legs' tallies would stand in for a leg that printed none
+    for leg, text in texts.items():
+        checks, failures, matched, unparsed, skipped = scan(text)
+        if (unparsed or is_nocount(checks, failures, matched, skipped)
+                or log_reports_failure(text)[1]):
+            raise ValueError(f"the log of {leg} fails the unchanged tally reader")
     result = {"suite": suite, "head": head, "tree": tree, "inventory": names,
               "legs": [{"shard": value["shard"], "cases": [row["case"] for row in value["results"]]}
                        for value in read_receipts(paths)],
               "union": "pass", "verdicts_sha256": hashlib.sha256(canonical(observations)).hexdigest()}
     output.mkdir(parents=True, exist_ok=True)
-    (output / (suite + ".log")).write_text(text)
+    (output / (suite + ".log")).write_text("\n".join(texts.values()))
     (output / "TARGET_SHA").write_text(head + "\n")
     (output / "union.json").write_bytes(canonical(result) + b"\n")
     return result

@@ -8,91 +8,129 @@ docstring; its self-test checks the table against the discovered inventory and e
 driver's suite_timeout.
 """
 
-#: #727: hosted seconds per default suite, rounded up, by suite_shards.py's rule. Dev run 38217650945 at
-#: c6bd08c6, all five Verilator workers, except `maap`: #696 lengthens it, measured on its worker 1/5 in run 38208503834
-#: at 26e2748f (dev's own window was 185 s), and `gptp_tables` (#713): the larger of its hosted windows, worker 0/6 of
-#: dev run 38601263345 at f6260253, where that worker passed all eight of its suites (its pull-request run 38538854504
-#: at 7fb3664b measured 474 s). `media_phase` (#781) keeps its 1400 s suite_timeout figure, above its own hosted window:
-#: 582 s passing on worker 4/17 of pull-request run 40131149135 at 8a4fa2f9 (job 120983200812, whose suite step ran 655
-#: s for its four suites), while three earlier hosted windows ran past 900 s to TIMEOUT, so its variance is wide.
-#: #799: the ruled replay set (CI_WORKFLOWS.md) but media_phase carries its largest window in runs 40724689169 and
-#: 40740015218; follow_ring 1493 s, dev run 40460559108. #998 raises what its three runs exceeded (CI_WORKFLOWS.md).
-#: Hosted run 52045858738 at 764e560c raises what it exceeded and gives the last provisional figures (CI_WORKFLOWS.md).
+#: Hosted seconds per default suite (#727): the median of its windows over the green runs named beside it, rounded up,
+#: as `suite_shards.py --measure` prints it from their worker logs (#1301, CI_WORKFLOWS.md, "The #998 budget"). A figure
+#: with no such runs names what it is instead: `one hosted run`, `local`, `provisional`, or `serial, before its legs`
+#: for a suite that CI divides and only the serial sweep takes whole.
 SUITE_SECONDS = {
-    "aaf": 77,
-    "aaf_audio_loop": 22,
-    "aaf_clock_meter": 1055,
-    "aaf_latency_tap_bank": 20,
-    "aaf_latency_taps": 15,
-    "adp_tx": 1105,  # with #1118 and #1174, shard 22/29 of run 52045858738
-    "aes3": 6,
-    "avtp_parser": 27,
-    "avtp_rxmon": 623,
-    "avtp_stream": 11,
-    "capture_coherence": 1737,
-    "cbs": 6,
-    "cdc": 6,
-    "chmap_capture": 176,
-    "chmap_render": 6,
-    "chi": 137,
-    "classifier": 6,
-    "clkvalid": 18,
-    "cls": 6,
-    "controller_rate": 9,
-    "counter_query": 117,
-    "crf_rx": 832,
-    "crf_tx": 6,
-    "csr": 329,
-    "csr_page": 125,  # shard 16/29 of run 52045858738
-    "ctr_change_arb": 94,
-    "datapath": 6,
-    "eth_tx_reset": 6,
-    "follow_ring": 1493,
-    "fw_service_budget": 2,
-    "gptp_plane": 784,
-    "gptp_shadow": 1101,
-    "gptp_tables": 617,
-    "gptp_txts": 214,
-    "i2spb": 15,
-    "ifg": 6,
-    "input_loopback": 11,
-    "input_loopback_dp": 40,
-    "lat_history_ring": 6,
-    "link_guard": 7,
-    "maap": 1375,
-    "mac_rmon": 12,
-    "map_query": 143,
-    "map_records": 145,  # shard 21/29 of run 52045858738
-    "mbx": 299,
-    "media_grid_align": 255,
-    "media_nco": 17,
-    "media_phase": 1400,
-    "milan_dp": 2797,
-    "milan_dp_gm_steps": 926,
-    "milan_dp_mclk": 2038,
-    "milan_dp_render": 1264,
-    "mmcm_servo": 1145,
-    "mmcm_servo_autorepair": 295,  # #1192: 209 s local, cold on four CPUs, x the #998 factor 1.41, until hosted
-    "nvm_backend": 60,
-    "nvm_cosim": 801,
-    "pair_fill": 6,
-    "pcmlpf": 6,
-    "pp_shadow": 1251,
-    "ptp": 26,
-    "ptp_sync": 11,
-    "ptp_ts": 141,
-    "queues": 6,
-    "reboot_ctrl": 174,
-    "render_queue": 128,
-    "rx_filter": 18,
-    "shaper_core": 7,
-    "stream_query": 123,
-    "tcam": 29,
-    "tcam_csr": 6,
-    "tdm": 7,
-    "tdm_render": 28,
-    "tkdiag": 28,
-    "tsn_fuzz": 62,
+    "aaf": 51,  # median of 10 runs, 2026-12-28
+    "aaf_audio_loop": 6,  # median of 11 runs, 2026-12-28
+    "aaf_clock_meter": 538,  # median of 11 runs, 2026-12-28
+    "aaf_latency_tap_bank": 9,  # median of 11 runs, 2026-12-28
+    "aaf_latency_taps": 5,  # median of 11 runs, 2026-12-28
+    "adp_tx": 668,  # median of 9 runs, 2026-12-28
+    "aes3": 6,  # median of 11 runs, 2026-12-28
+    "avtp_parser": 28,  # median of 11 runs, 2026-12-28
+    "avtp_rxmon": 518,  # median of 11 runs, 2026-12-28
+    "avtp_stream": 10,  # median of 11 runs, 2026-12-28
+    "capture_coherence": 1737,  # serial, before its legs: one hosted run
+    "cbs": 6,  # median of 11 runs, 2026-12-28
+    "cdc": 5,  # median of 11 runs, 2026-12-28
+    "chmap_capture": 169,  # median of 11 runs, 2026-12-28
+    "chmap_render": 6,  # median of 11 runs, 2026-12-28
+    "chi": 107,  # median of 11 runs, 2026-12-28
+    "classifier": 6,  # median of 11 runs, 2026-12-28
+    "clkvalid": 13,  # median of 11 runs, 2026-12-28
+    "cls": 6,  # median of 11 runs, 2026-12-28
+    "controller_rate": 7,  # median of 10 runs, 2026-12-28
+    "counter_query": 137,  # median of 11 runs, 2026-12-28
+    "crf_rx": 658,  # median of 11 runs, 2026-12-28
+    "crf_tx": 5,  # median of 11 runs, 2026-12-28
+    "csr": 377,  # median of 11 runs, 2026-12-28
+    "csr_page": 117,  # median of 11 runs, 2026-12-28
+    "ctr_change_arb": 127,  # median of 11 runs, 2026-12-28
+    "datapath": 7,  # median of 10 runs, 2026-12-28
+    "eth_tx_reset": 5,  # median of 11 runs, 2026-12-28
+    "follow_ring": 1493,  # serial, before its legs: one hosted run
+    "fw_service_budget": 2,  # median of 11 runs, 2026-12-28
+    "gptp_plane": 969,  # median of 10 runs, 2026-12-28
+    "gptp_shadow": 1239,  # median of 10 runs, 2026-12-28
+    "gptp_tables": 511,  # median of 11 runs, 2026-12-28
+    "gptp_txts": 189,  # median of 11 runs, 2026-12-28
+    "i2spb": 124,  # local: the signed run of 2026-12-29
+    "ifg": 5,  # median of 11 runs, 2026-12-28
+    "input_loopback": 14,  # median of 11 runs, 2026-12-28
+    "input_loopback_dp": 40,  # median of 11 runs, 2026-12-28
+    "lat_history_ring": 4,  # median of 11 runs, 2026-12-28
+    "link_guard": 6,  # median of 11 runs, 2026-12-28
+    "maap": 1375,  # serial, before its legs: one hosted run
+    "mac_rmon": 9,  # median of 11 runs, 2026-12-28
+    "map_query": 114,  # median of 11 runs, 2026-12-28
+    "map_records": 163,  # median of 11 runs, 2026-12-28
+    "mbx": 238,  # median of 11 runs, 2026-12-28
+    "media_grid_align": 183,  # median of 11 runs, 2026-12-28
+    "media_nco": 14,  # median of 11 runs, 2026-12-28
+    "media_phase": 1400,  # serial, before its legs: its suite_timeout
+    "milan_dp": 2797,  # serial, before its legs: one hosted run
+    "milan_dp_gm_steps": 818,  # median of 11 runs, 2026-12-28
+    "milan_dp_mclk": 2038,  # serial, before its legs: one hosted run
+    "milan_dp_render": 1264,  # serial, before its legs: one hosted run
+    "mmcm_servo": 722,  # median of 9 runs, 2026-12-28
+    "mmcm_servo_autorepair": 160,  # median of 10 runs, 2026-12-28
+    "nvm_backend": 61,  # median of 11 runs, 2026-12-28
+    "nvm_cosim": 616,  # median of 10 runs, 2026-12-28
+    "pair_fill": 5,  # median of 11 runs, 2026-12-28
+    "pcmlpf": 4,  # median of 11 runs, 2026-12-28
+    "pp_shadow": 1251,  # serial, before its legs: one hosted run
+    "ptp": 25,  # median of 11 runs, 2026-12-28
+    "ptp_sync": 11,  # median of 11 runs, 2026-12-28
+    "ptp_ts": 133,  # median of 11 runs, 2026-12-28
+    "queues": 5,  # median of 11 runs, 2026-12-28
+    "reboot_ctrl": 203,  # median of 11 runs, 2026-12-28
+    "render_queue": 128,  # median of 11 runs, 2026-12-28
+    "rx_filter": 15,  # median of 11 runs, 2026-12-28
+    "shaper_core": 5,  # median of 11 runs, 2026-12-28
+    "stream_query": 170,  # median of 11 runs, 2026-12-28
+    "tcam": 22,  # median of 11 runs, 2026-12-28
+    "tcam_csr": 6,  # median of 11 runs, 2026-12-28
+    "tdm": 5,  # median of 11 runs, 2026-12-28
+    "tdm_render": 23,  # median of 11 runs, 2026-12-28
+    "tkdiag": 30,  # median of 11 runs, 2026-12-28
+    "tsn_fuzz": 44,  # median of 11 runs, 2026-12-28
+}
+
+#: The same for each CI leg of a divided suite, `<suite>__<leg>`.
+LEG_SECONDS = {
+    "capture_coherence__0": 466,  # median of 11 runs, 2026-12-28
+    "capture_coherence__1": 446,  # median of 11 runs, 2026-12-28
+    "capture_coherence__2": 292,  # median of 11 runs, 2026-12-28
+    "capture_coherence__3": 253,  # median of 11 runs, 2026-12-28
+    "capture_coherence__4": 312,  # median of 11 runs, 2026-12-28
+    "capture_coherence__5": 293,  # median of 11 runs, 2026-12-28
+    "capture_coherence__6": 229,  # median of 11 runs, 2026-12-28
+    "capture_coherence__7": 239,  # median of 11 runs, 2026-12-28
+    "follow_ring__0": 364,  # median of 11 runs, 2026-12-28
+    "follow_ring__1": 746,  # median of 10 runs, 2026-12-28
+    "gptp_shadow__0": 776,  # local: the signed run of 2026-12-29
+    "gptp_shadow__1": 768,  # local: the signed run of 2026-12-29
+    "gptp_shadow__2": 763,  # local: the signed run of 2026-12-29
+    "maap__0": 300,  # median of 11 runs, 2026-12-28
+    "maap__1": 280,  # median of 11 runs, 2026-12-28
+    "maap__2": 224,  # median of 11 runs, 2026-12-28
+    "maap__3": 269,  # median of 11 runs, 2026-12-28
+    "media_phase__0": 271,  # median of 11 runs, 2026-12-28
+    "media_phase__1": 331,  # median of 11 runs, 2026-12-28
+    "media_phase__2": 305,  # median of 11 runs, 2026-12-28
+    "milan_dp__0": 788,  # median of 11 runs, 2026-12-28
+    "milan_dp__1": 659,  # median of 11 runs, 2026-12-28
+    "milan_dp__2": 147,  # median of 11 runs, 2026-12-28
+    "milan_dp__3": 234,  # median of 11 runs, 2026-12-28
+    "milan_dp__4": 871,  # median of 10 runs, 2026-12-28
+    "milan_dp__5": 244,  # median of 11 runs, 2026-12-28
+    "milan_dp__6": 717,  # median of 11 runs, 2026-12-28
+    "milan_dp__7": 438,  # median of 11 runs, 2026-12-28
+    "milan_dp_mclk__0": 897,  # median of 11 runs, 2026-12-28
+    "milan_dp_mclk__1": 682,  # median of 11 runs, 2026-12-28
+    "milan_dp_mclk__2": 809,  # median of 11 runs, 2026-12-28
+    "milan_dp_mclk__3": 434,  # median of 11 runs, 2026-12-28
+    "milan_dp_render__0": 545,  # median of 11 runs, 2026-12-28
+    "milan_dp_render__1": 78,  # median of 11 runs, 2026-12-28
+    "milan_dp_render__2": 697,  # median of 11 runs, 2026-12-28
+    "milan_dp_render__3": 102,  # median of 11 runs, 2026-12-28
+    "pp_shadow__0": 243,  # median of 11 runs, 2026-12-28
+    "pp_shadow__1": 259,  # median of 10 runs, 2026-12-28
+    "pp_shadow__2": 326,  # median of 11 runs, 2026-12-28
+    "pp_shadow__3": 333,  # median of 11 runs, 2026-12-28
 }
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
