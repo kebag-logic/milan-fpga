@@ -16,7 +16,9 @@ are the CSR window's and the UART's pads, which the split boot simulation adds
     product's (milan_soc.ctrl_uncached_flash);
   - the mailbox at the product SoC's address (split_soc.platform_addresses),
     which the platform image requires;
-  - the Milan CSR window and the UART, their buses on pads.
+  - the Milan CSR window and the UART, their buses on pads;
+  - the PHY's MDIO pair and link-status word (boot_soc.PhyBoundary, #919), so
+    ctrl_plat_gen.py binds the image's PHY poll as in the product (#1268).
 
 One part differs: the mailbox. The CPU budget harness builds KL_mbx inside the
 SoC, its datapath side on the testbench's pads. Here the SoC holds only
@@ -28,9 +30,9 @@ CTRL_SPLIT_P = 1 datapath through KL_mbx_cdc. So the mailbox, its crossing
 and the datapath are the split top's, built by milan_dp's split recipe, and
 the CPU reaches them only through the mover's host port and the CSR window.
 
-The SoC has no MDIO pair, so the image polls no PHY (ctrl_plat_gen.py, #919)
-and the testbench gives the link: the time the shipped image spends on the
-PHY's poll is in no figure of this harness.
+The testbench is the PHY on those pins, and gives the datapath's interface 0
+the link and speed the firmware publishes in the link-status word, as the
+product's MilanMAC does. The poll's time is so in every figure (#1268).
 
 At two interfaces (#868) the mailbox RTL is the contract generator's variant
 (split_soc.mailbox_sources), the one milan_dp's split recipe builds the split
@@ -102,6 +104,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, le
     platform = split_soc.platform_for(contract, n_if)
     addr_w = split_soc.widths(contract, n_if)['addr']
     platform.add_extension([('milan_csr', 0, *[Subsignal(n, Pins(w)) for n, w in boot_soc.CSR_FIELDS])])
+    platform.add_extension([('phy', 0, *[Subsignal(n, Pins(w)) for n, w in boot_soc.PHY_FIELDS])])
     platform.add_extension(host_pads(addr_w))
     HostPortMailbox.pads = platform.request('mbx_host')
     cpu = split_soc.CpuPatches('cover')
@@ -127,6 +130,7 @@ def build(build_dir: Path, shape: str, elf: Path, n_if: int, flash_map: Path, le
         soc.milan_csr = boot_soc.CsrWindow(platform.request('milan_csr'))
         soc.bus.add_slave('milan_csr', soc.milan_csr.bus, region=SoCRegion(
             origin=milan_soc.MILAN_CSR_BASE, size=milan_soc.MILAN_CSR_SIZE, cached=False))
+        soc.milan_mac = boot_soc.PhyBoundary(platform.request('phy'))
         builder = Builder(soc, output_dir=str(build_dir), compile_software=False, compile_gateware=False,
                           csr_csv=str(build_dir / 'csr.csv'))
         sim_config = SimConfig()

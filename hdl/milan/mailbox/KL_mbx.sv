@@ -44,10 +44,6 @@ module KL_mbx
   output logic                         irq_o,          //! the interrupt: OR of IRQ_STATUS AND IRQ_ENABLE
 
   input  wire                          ms_tick_p_i,    //! one-cycle pulse per millisecond (NOW_MS)
-  input  wire  [MBX_N_IF_C-1:0]        link_up_i,      //! link level per interface
-  input  wire  [MBX_N_IF_C-1:0]        gm_change_p_i,  //! one-cycle pulse per interface: grandmaster change
-  input  wire  [MBX_N_IF_C*64-1:0]     gm_id_i,        //! gptp_grandmaster_id per interface
-  input  wire  [MBX_N_IF_C*8-1:0]      gptp_domain_i,  //! gptp_domain_number per interface
 
   input  wire                          rx_valid_i,     //! ingress: a frame byte is offered
   output logic                         rx_ready_o,     //! ingress: the byte is taken this cycle
@@ -63,102 +59,26 @@ module KL_mbx
   output logic [MBX_CH_W_C-1:0]        tx_ch_o,        //! egress: channel, held for the frame
 
   // the publication block, what the firmware owner publishes for the datapath
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0] pub_da_gate_o,   //! DA_GATE.OPEN per interface
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0] pub_licence_o,   //! LICENCE.ACTIVE per interface
-  output logic [MBX_N_IF_C*MBX_IDLE_SLOPE_BPS_WIDTH_C-1:0] pub_idle_slope_bps_o,   //! IDLE_SLOPE.BPS per interface
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_VID_WIDTH_C-1:0] pub_dom_vid_o,   //! SR_DOMAIN.VID per interface
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] pub_dom_prio_o,   //! SR_DOMAIN.PRIORITY per interface
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_ADOPTED_WIDTH_C-1:0] pub_dom_adopted_o,   //! SR_DOMAIN.ADOPTED per interface
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0] pub_talker_decl_o,   //! TALKER_DECL.DECLARED per interface
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*64-1:0] pub_src_sid_o,   //! SRC_SID_HI:SRC_SID_LO per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_bound_o,   //! BINDING.BOUND per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_sid_valid_o,   //! BINDING.SID_VALID per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0] pub_started_o,   //! BINDING.STARTED per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*64-1:0] pub_sid_o,   //! SID_HI:SID_LO per sink, taken only while its SID_VALID is set
+  output mbx_pub_t [MBX_N_IF_C-1:0] pub_o,   //! the values last written, per interface
   // the face block: the settings, held from a commit until its acknowledgement
-  output logic [MBX_N_IF_C-1:0] fw_send_o,   //! a commit waits for its acknowledgement: every fw_*_o holds
+  output logic [MBX_N_IF_C-1:0] fw_send_o,   //! a commit waits for its acknowledgement: face_o holds
   input  wire  [MBX_N_IF_C-1:0] fw_ack_p_i,   //! one-cycle pulse per interface: the datapath took the commit
-  output logic [MBX_N_IF_C*MBX_F_CTRL_READY_WIDTH_C-1:0] fw_ctrl_ready_o,   //! F_CTRL.READY per interface
-  output logic [MBX_N_IF_C*MBX_F_ENTITY_CUR_CONFIG_WIDTH_C-1:0] fw_entity_cur_config_o,   //! F_ENTITY.CUR_CONFIG per interface
-  output logic [MBX_N_IF_C*MBX_F_ENTITY_IDENTIFY_WIDTH_C-1:0] fw_entity_identify_o,   //! F_ENTITY.IDENTIFY per interface
-  output logic [MBX_N_IF_C*MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C-1:0] fw_clock_source_index_o,   //! F_CLOCK.SOURCE_INDEX per interface
-  output logic [MBX_N_IF_C*MBX_F_AECP_LOCK_HELD_WIDTH_C-1:0] fw_aecp_lock_held_o,   //! F_AECP.LOCK_HELD per interface
-  output logic [MBX_N_IF_C*MBX_F_AECP_DYN_DIRTY_WIDTH_C-1:0] fw_aecp_dyn_dirty_o,   //! F_AECP.DYN_DIRTY per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_BUSY_WIDTH_C-1:0] fw_restore_busy_o,   //! F_RESTORE.BUSY per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_DONE_WIDTH_C-1:0] fw_restore_done_o,   //! F_RESTORE.DONE per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_FAIL_WIDTH_C-1:0] fw_restore_fail_o,   //! F_RESTORE.FAIL per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_BLANK_WIDTH_C-1:0] fw_restore_blank_o,   //! F_RESTORE.BLANK per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_CLOSED_WIDTH_C-1:0] fw_restore_closed_o,   //! F_RESTORE.CLOSED per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_RB_WIDTH_C-1:0] fw_restore_rb_o,   //! F_RESTORE.RB per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_RS_CAUSE_WIDTH_C-1:0] fw_restore_rs_cause_o,   //! F_RESTORE.RS_CAUSE per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_CAUSE_WIDTH_C-1:0] fw_restore_cause_o,   //! F_RESTORE.CAUSE per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_BACKED_WIDTH_C-1:0] fw_nvm_backed_o,   //! F_NVM.BACKED per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_ALARM_WIDTH_C-1:0] fw_nvm_alarm_o,   //! F_NVM.ALARM per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_DIRTY_WIDTH_C-1:0] fw_nvm_dirty_o,   //! F_NVM.DIRTY per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_STALE_WIDTH_C-1:0] fw_nvm_stale_o,   //! F_NVM.STALE per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_PEND_WIDTH_C-1:0] fw_nvm_pend_o,   //! F_NVM.PEND per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_IMG_VALID_WIDTH_C-1:0] fw_nvm_img_valid_o,   //! F_NVM.IMG_VALID per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_OWED_WIDTH_C-1:0] fw_nvm_owed_o,   //! F_NVM.OWED per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_VERDICT_WIDTH_C-1:0] fw_nvm_verdict_o,   //! F_NVM.VERDICT per interface
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*32-1:0] fw_pt_offset_ns_o,   //! F_PT_OFFSET.NS per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_pt_offset_v_o,   //! F_SRC_VALID.PT_OFFSET per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*64-1:0] fw_fmt_out_o,   //! F_FMT_OUT_HI.FMT:F_FMT_OUT_LO.FMT per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_fmt_out_v_o,   //! F_SRC_VALID.FMT_OUT per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*64-1:0] fw_fmt_in_o,   //! F_FMT_IN_HI.FMT:F_FMT_IN_LO.FMT per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*1-1:0] fw_fmt_in_v_o,   //! F_SNK_VALID.FMT_IN per sink
+  output logic [MBX_N_IF_C-1:0] fw_ctrl_ready_o,   //! F_CTRL.READY per interface
+  output mbx_face_t [MBX_N_IF_C-1:0] face_o,   //! the settings per interface
   // the CTR window: the request holds from its GO until its answer or 64 cycles
-  output logic [MBX_N_IF_C-1:0] ctr_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] ctr_type_o,   //! CTR_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] ctr_index_o,   //! CTR_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*6-1:0] ctr_word_o,   //! CTR_WORD.WORD per interface
-  input  wire  [MBX_N_IF_C-1:0] ctr_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*32-1:0] ctr_ans_data_i,   //! the answer, valid with ctr_ans_p_i
+  output mbx_ctr_sys_req_t [MBX_N_IF_C-1:0] ctr_req_o,   //! the open request per interface
+  input  wire mbx_ctr_sys_ans_t [MBX_N_IF_C-1:0] ctr_ans_i,   //! its answer per interface
   // the AMAP window: the request holds from its GO until its answer or 64 cycles
-  output logic [MBX_N_IF_C-1:0] amap_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] amap_type_o,   //! AMAP_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] amap_index_o,   //! AMAP_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*16-1:0] amap_map_index_o,   //! AMAP_PAGE.MAP_INDEX per interface
-  output logic [MBX_N_IF_C*2-1:0] amap_sel_o,   //! AMAP_PAGE.SEL per interface
-  output logic [MBX_N_IF_C*8-1:0] amap_rec_o,   //! AMAP_PAGE.REC per interface
-  input  wire  [MBX_N_IF_C-1:0] amap_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] amap_ans_data_i,   //! the answer, valid with amap_ans_p_i
+  output mbx_amap_sys_req_t [MBX_N_IF_C-1:0] amap_req_o,   //! the open request per interface
+  input  wire mbx_amap_sys_ans_t [MBX_N_IF_C-1:0] amap_ans_i,   //! its answer per interface
   // the EDIT window: the request holds from its GO until its answer or 64 cycles
-  output logic [MBX_N_IF_C-1:0] edit_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] edit_type_o,   //! EDIT_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] edit_index_o,   //! EDIT_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*3-1:0] edit_phase_o,   //! EDIT_BEAT.PHASE per interface
-  output logic [MBX_N_IF_C*1-1:0] edit_remove_o,   //! EDIT_BEAT.REMOVE per interface
-  output logic [MBX_N_IF_C*8-1:0] edit_rec_o,   //! EDIT_BEAT.REC per interface
-  output logic [MBX_N_IF_C*16-1:0] edit_count_o,   //! EDIT_BEAT.COUNT per interface
-  output logic [MBX_N_IF_C*64-1:0] edit_record_o,   //! EDIT_RECORD_HI.RECORD:EDIT_RECORD_LO.RECORD per interface
-  output logic [MBX_N_IF_C*64-1:0] edit_value_o,   //! EDIT_VALUE_HI.VALUE:EDIT_VALUE_LO.VALUE per interface
-  input  wire  [MBX_N_IF_C-1:0] edit_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] edit_ans_data_i,   //! the answer, valid with edit_ans_p_i
+  output mbx_edit_sys_req_t [MBX_N_IF_C-1:0] edit_req_o,   //! the open request per interface
+  input  wire mbx_edit_sys_ans_t [MBX_N_IF_C-1:0] edit_ans_i,   //! its answer per interface
   // the GSI window: the request holds from its GO until its answer or 64 cycles
-  output logic [MBX_N_IF_C-1:0] gsi_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] gsi_type_o,   //! GSI_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] gsi_index_o,   //! GSI_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*2-1:0] gsi_kind_o,   //! GSI_SEL.KIND per interface
-  output logic [MBX_N_IF_C*4-1:0] gsi_sel_o,   //! GSI_SEL.SEL per interface
-  output logic [MBX_N_IF_C*8-1:0] gsi_ord_o,   //! GSI_SEL.ORD per interface
-  output logic [MBX_N_IF_C*64-1:0] gsi_prop_o,   //! GSI_PROP_HI.FMT:GSI_PROP_LO.FMT per interface
-  input  wire  [MBX_N_IF_C-1:0] gsi_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] gsi_ans_data_i,   //! the answer, valid with gsi_ans_p_i
-  // the face block's events, one-cycle pulses per interface with their qualifiers
-  input  wire  [MBX_N_IF_C-1:0] ctr_chg_p_i,   //! a served descriptor's counters moved
-  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_type_i,   //! its descriptor_type, valid with ctr_chg_p_i
-  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_index_i,   //! its descriptor_index, valid with ctr_chg_p_i
-  input  wire  [MBX_N_IF_C-1:0] avb_chg_p_i,   //! a served GET_AVB_INFO word changed
-  input  wire  [MBX_N_IF_C-1:0] asp_chg_p_i,   //! the served AS_PATH sequence changed
-  input  wire  [MBX_N_IF_C-1:0] amap_wr_p_i   //! an edit's commit beat changed the live map
+  output mbx_gsi_sys_req_t [MBX_N_IF_C-1:0] gsi_req_o,   //! the open request per interface
+  input  wire mbx_gsi_sys_ans_t [MBX_N_IF_C-1:0] gsi_ans_i,   //! its answer per interface
+  // what happens in the datapath: link, grandmaster, counters, AVB info, path and map
+  input  wire mbx_evt_sys_t [MBX_N_IF_C-1:0] evt_i   //! the events per interface
 );
 
   localparam int unsigned AW2_C = MBX_ADDR_W_C + 2;   //! byte-offset width
@@ -409,6 +329,32 @@ module KL_mbx
                       || (rd_face_area_w == 2'd2 && entry < AW2_C'(MBX_N_PUB_SINKS_C) && (rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
   end : rd_face_decode
 
+  // ---- the events, one vector for each field ----------------------------------------
+  logic [MBX_N_IF_C-1:0] ctr_chg_p_w;   //! pulse: a served descriptor's counters moved
+  logic [MBX_N_IF_C*16-1:0] ctr_chg_type_w;   //! its descriptor_type, valid with ctr_chg_p; a descriptor the mailbox keeps no bit for, as ffff from KL_mbx_cdc, posts ALL
+  logic [MBX_N_IF_C*16-1:0] ctr_chg_index_w;   //! its descriptor_index, valid with ctr_chg_p
+  logic [MBX_N_IF_C-1:0] avb_chg_p_w;   //! pulse: a served GET_AVB_INFO word changed
+  logic [MBX_N_IF_C-1:0] asp_chg_p_w;   //! pulse: the served AS_PATH sequence changed
+  logic [MBX_N_IF_C-1:0] amap_wr_p_w;   //! pulse: an edit's commit beat changed the live map
+  logic [MBX_N_IF_C-1:0] link_up_w;   //! a level: the link is up; 0 after reset until the first transfer
+  logic [MBX_N_IF_C-1:0] gm_change_p_w;   //! pulse: a new grandmaster or gPTP domain
+  logic [MBX_N_IF_C*64-1:0] gm_id_w;   //! gptp_grandmaster_id, held from a cycle before gm_change_p
+  logic [MBX_N_IF_C*8-1:0] gptp_domain_w;   //! gptp_domain_number, held from a cycle before gm_change_p
+  always_comb begin : evt_vectors
+    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
+      ctr_chg_p_w[i] = evt_i[i].ctr_chg_p;
+      ctr_chg_type_w[16*i +: 16] = evt_i[i].ctr_chg_type;
+      ctr_chg_index_w[16*i +: 16] = evt_i[i].ctr_chg_index;
+      avb_chg_p_w[i] = evt_i[i].avb_chg_p;
+      asp_chg_p_w[i] = evt_i[i].asp_chg_p;
+      amap_wr_p_w[i] = evt_i[i].amap_wr_p;
+      link_up_w[i] = evt_i[i].link_up;
+      gm_change_p_w[i] = evt_i[i].gm_change_p;
+      gm_id_w[64*i +: 64] = evt_i[i].gm_id;
+      gptp_domain_w[8*i +: 8] = evt_i[i].gptp_domain;
+    end
+  end : evt_vectors
+
   // ---- the face block's storage: the firmware writes it, the datapath reads it ---------
   logic [0:0] face_f_ctrl_r [MBX_N_IF_C];   //! F_CTRL per interface
   logic [23:0] face_f_entity_r [MBX_N_IF_C];   //! F_ENTITY per interface
@@ -627,10 +573,10 @@ module KL_mbx
     end else begin
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (ctr_busy_r[i]) begin
-          if (ctr_ans_p_i[i] && ctr_ans_tag_i[MBX_CTR_STATUS_TAG_WIDTH_C*i +: MBX_CTR_STATUS_TAG_WIDTH_C] == ctr_tag_r[i]) begin
+          if (ctr_ans_i[i].ans_p && ctr_ans_i[i].tag == ctr_tag_r[i]) begin
             ctr_busy_r[i] <= 1'b0;
             ctr_done_r[i] <= 1'b1;
-            ctr_data_r[i] <= ctr_ans_data_i[32*i +: 32];
+            ctr_data_r[i] <= ctr_ans_i[i].data;
           end else if (32'(ctr_wait_r[i]) + 32'd1 >= MBX_WIN_CTR_WAIT_CYCLES_C) begin
             ctr_busy_r[i] <= 1'b0;
             ctr_tmo_r[i]  <= 1'b1;
@@ -664,10 +610,10 @@ module KL_mbx
     end else begin
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (amap_busy_r[i]) begin
-          if (amap_ans_p_i[i] && amap_ans_tag_i[MBX_AMAP_STATUS_TAG_WIDTH_C*i +: MBX_AMAP_STATUS_TAG_WIDTH_C] == amap_tag_r[i]) begin
+          if (amap_ans_i[i].ans_p && amap_ans_i[i].tag == amap_tag_r[i]) begin
             amap_busy_r[i] <= 1'b0;
             amap_done_r[i] <= 1'b1;
-            amap_data_r[i] <= amap_ans_data_i[64*i +: 64];
+            amap_data_r[i] <= amap_ans_i[i].data;
           end else if (32'(amap_wait_r[i]) + 32'd1 >= MBX_WIN_AMAP_WAIT_CYCLES_C) begin
             amap_busy_r[i] <= 1'b0;
             amap_tmo_r[i]  <= 1'b1;
@@ -701,10 +647,10 @@ module KL_mbx
     end else begin
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (edit_busy_r[i]) begin
-          if (edit_ans_p_i[i] && edit_ans_tag_i[MBX_EDIT_STATUS_TAG_WIDTH_C*i +: MBX_EDIT_STATUS_TAG_WIDTH_C] == edit_tag_r[i]) begin
+          if (edit_ans_i[i].ans_p && edit_ans_i[i].tag == edit_tag_r[i]) begin
             edit_busy_r[i] <= 1'b0;
             edit_done_r[i] <= 1'b1;
-            edit_data_r[i] <= edit_ans_data_i[64*i +: 64];
+            edit_data_r[i] <= edit_ans_i[i].data;
           end else if (32'(edit_wait_r[i]) + 32'd1 >= MBX_WIN_EDIT_WAIT_CYCLES_C) begin
             edit_busy_r[i] <= 1'b0;
             edit_tmo_r[i]  <= 1'b1;
@@ -738,10 +684,10 @@ module KL_mbx
     end else begin
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (gsi_busy_r[i]) begin
-          if (gsi_ans_p_i[i] && gsi_ans_tag_i[MBX_GSI_STATUS_TAG_WIDTH_C*i +: MBX_GSI_STATUS_TAG_WIDTH_C] == gsi_tag_r[i]) begin
+          if (gsi_ans_i[i].ans_p && gsi_ans_i[i].tag == gsi_tag_r[i]) begin
             gsi_busy_r[i] <= 1'b0;
             gsi_done_r[i] <= 1'b1;
-            gsi_data_r[i] <= gsi_ans_data_i[64*i +: 64];
+            gsi_data_r[i] <= gsi_ans_i[i].data;
           end else if (32'(gsi_wait_r[i]) + 32'd1 >= MBX_WIN_GSI_WAIT_CYCLES_C) begin
             gsi_busy_r[i] <= 1'b0;
             gsi_tmo_r[i]  <= 1'b1;
@@ -762,68 +708,68 @@ module KL_mbx
   always_comb begin : face_out
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
       fw_send_o[i] = fw_busy_r[i];
-      fw_ctrl_ready_o[MBX_F_CTRL_READY_WIDTH_C*i +: MBX_F_CTRL_READY_WIDTH_C] = MBX_F_CTRL_READY_WIDTH_C'(mbx_field_f(32'(face_f_ctrl_r[i]), MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C));
-      fw_entity_cur_config_o[MBX_F_ENTITY_CUR_CONFIG_WIDTH_C*i +: MBX_F_ENTITY_CUR_CONFIG_WIDTH_C] = MBX_F_ENTITY_CUR_CONFIG_WIDTH_C'(mbx_field_f(32'(face_f_entity_r[i]), MBX_F_ENTITY_CUR_CONFIG_LSB_C, MBX_F_ENTITY_CUR_CONFIG_WIDTH_C));
-      fw_entity_identify_o[MBX_F_ENTITY_IDENTIFY_WIDTH_C*i +: MBX_F_ENTITY_IDENTIFY_WIDTH_C] = MBX_F_ENTITY_IDENTIFY_WIDTH_C'(mbx_field_f(32'(face_f_entity_r[i]), MBX_F_ENTITY_IDENTIFY_LSB_C, MBX_F_ENTITY_IDENTIFY_WIDTH_C));
-      fw_clock_source_index_o[MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C*i +: MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C] = MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C'(mbx_field_f(32'(face_f_clock_r[i]), MBX_F_CLOCK_SOURCE_INDEX_LSB_C, MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C));
-      fw_aecp_lock_held_o[MBX_F_AECP_LOCK_HELD_WIDTH_C*i +: MBX_F_AECP_LOCK_HELD_WIDTH_C] = MBX_F_AECP_LOCK_HELD_WIDTH_C'(mbx_field_f(32'(face_f_aecp_r[i]), MBX_F_AECP_LOCK_HELD_LSB_C, MBX_F_AECP_LOCK_HELD_WIDTH_C));
-      fw_aecp_dyn_dirty_o[MBX_F_AECP_DYN_DIRTY_WIDTH_C*i +: MBX_F_AECP_DYN_DIRTY_WIDTH_C] = MBX_F_AECP_DYN_DIRTY_WIDTH_C'(mbx_field_f(32'(face_f_aecp_r[i]), MBX_F_AECP_DYN_DIRTY_LSB_C, MBX_F_AECP_DYN_DIRTY_WIDTH_C));
-      fw_restore_busy_o[MBX_F_RESTORE_BUSY_WIDTH_C*i +: MBX_F_RESTORE_BUSY_WIDTH_C] = MBX_F_RESTORE_BUSY_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_BUSY_LSB_C, MBX_F_RESTORE_BUSY_WIDTH_C));
-      fw_restore_done_o[MBX_F_RESTORE_DONE_WIDTH_C*i +: MBX_F_RESTORE_DONE_WIDTH_C] = MBX_F_RESTORE_DONE_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_DONE_LSB_C, MBX_F_RESTORE_DONE_WIDTH_C));
-      fw_restore_fail_o[MBX_F_RESTORE_FAIL_WIDTH_C*i +: MBX_F_RESTORE_FAIL_WIDTH_C] = MBX_F_RESTORE_FAIL_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_FAIL_LSB_C, MBX_F_RESTORE_FAIL_WIDTH_C));
-      fw_restore_blank_o[MBX_F_RESTORE_BLANK_WIDTH_C*i +: MBX_F_RESTORE_BLANK_WIDTH_C] = MBX_F_RESTORE_BLANK_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_BLANK_LSB_C, MBX_F_RESTORE_BLANK_WIDTH_C));
-      fw_restore_closed_o[MBX_F_RESTORE_CLOSED_WIDTH_C*i +: MBX_F_RESTORE_CLOSED_WIDTH_C] = MBX_F_RESTORE_CLOSED_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_CLOSED_LSB_C, MBX_F_RESTORE_CLOSED_WIDTH_C));
-      fw_restore_rb_o[MBX_F_RESTORE_RB_WIDTH_C*i +: MBX_F_RESTORE_RB_WIDTH_C] = MBX_F_RESTORE_RB_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_RB_LSB_C, MBX_F_RESTORE_RB_WIDTH_C));
-      fw_restore_rs_cause_o[MBX_F_RESTORE_RS_CAUSE_WIDTH_C*i +: MBX_F_RESTORE_RS_CAUSE_WIDTH_C] = MBX_F_RESTORE_RS_CAUSE_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_RS_CAUSE_LSB_C, MBX_F_RESTORE_RS_CAUSE_WIDTH_C));
-      fw_restore_cause_o[MBX_F_RESTORE_CAUSE_WIDTH_C*i +: MBX_F_RESTORE_CAUSE_WIDTH_C] = MBX_F_RESTORE_CAUSE_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_CAUSE_LSB_C, MBX_F_RESTORE_CAUSE_WIDTH_C));
-      fw_nvm_backed_o[MBX_F_NVM_BACKED_WIDTH_C*i +: MBX_F_NVM_BACKED_WIDTH_C] = MBX_F_NVM_BACKED_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C));
-      fw_nvm_alarm_o[MBX_F_NVM_ALARM_WIDTH_C*i +: MBX_F_NVM_ALARM_WIDTH_C] = MBX_F_NVM_ALARM_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C));
-      fw_nvm_dirty_o[MBX_F_NVM_DIRTY_WIDTH_C*i +: MBX_F_NVM_DIRTY_WIDTH_C] = MBX_F_NVM_DIRTY_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C));
-      fw_nvm_stale_o[MBX_F_NVM_STALE_WIDTH_C*i +: MBX_F_NVM_STALE_WIDTH_C] = MBX_F_NVM_STALE_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C));
-      fw_nvm_pend_o[MBX_F_NVM_PEND_WIDTH_C*i +: MBX_F_NVM_PEND_WIDTH_C] = MBX_F_NVM_PEND_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C));
-      fw_nvm_img_valid_o[MBX_F_NVM_IMG_VALID_WIDTH_C*i +: MBX_F_NVM_IMG_VALID_WIDTH_C] = MBX_F_NVM_IMG_VALID_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C));
-      fw_nvm_owed_o[MBX_F_NVM_OWED_WIDTH_C*i +: MBX_F_NVM_OWED_WIDTH_C] = MBX_F_NVM_OWED_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C));
-      fw_nvm_verdict_o[MBX_F_NVM_VERDICT_WIDTH_C*i +: MBX_F_NVM_VERDICT_WIDTH_C] = MBX_F_NVM_VERDICT_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C));
-      for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin
-        fw_pt_offset_ns_o[32*(MBX_N_PUB_SOURCES_C*i + s) +: 32] = {32'(mbx_field_f(32'(face_f_pt_offset_r[i][s]), MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C))};
-        fw_pt_offset_v_o[1*(MBX_N_PUB_SOURCES_C*i + s) +: 1] = {1'(mbx_field_f(32'(face_f_src_valid_r[i][s]), MBX_F_SRC_VALID_PT_OFFSET_LSB_C, MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C))};
-        fw_fmt_out_o[64*(MBX_N_PUB_SOURCES_C*i + s) +: 64] = {32'(mbx_field_f(32'(face_f_fmt_out_hi_r[i][s]), MBX_F_FMT_OUT_HI_FMT_LSB_C, MBX_F_FMT_OUT_HI_FMT_WIDTH_C)), 32'(mbx_field_f(32'(face_f_fmt_out_lo_r[i][s]), MBX_F_FMT_OUT_LO_FMT_LSB_C, MBX_F_FMT_OUT_LO_FMT_WIDTH_C))};
-        fw_fmt_out_v_o[1*(MBX_N_PUB_SOURCES_C*i + s) +: 1] = {1'(mbx_field_f(32'(face_f_src_valid_r[i][s]), MBX_F_SRC_VALID_FMT_OUT_LSB_C, MBX_F_SRC_VALID_FMT_OUT_WIDTH_C))};
+      fw_ctrl_ready_o[i] = 1'(mbx_field_f(32'(face_f_ctrl_r[i]), MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C));
+      face_o[i].cur_config = MBX_F_ENTITY_CUR_CONFIG_WIDTH_C'(mbx_field_f(32'(face_f_entity_r[i]), MBX_F_ENTITY_CUR_CONFIG_LSB_C, MBX_F_ENTITY_CUR_CONFIG_WIDTH_C));
+      face_o[i].identify = MBX_F_ENTITY_IDENTIFY_WIDTH_C'(mbx_field_f(32'(face_f_entity_r[i]), MBX_F_ENTITY_IDENTIFY_LSB_C, MBX_F_ENTITY_IDENTIFY_WIDTH_C));
+      face_o[i].clk_src_index = MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C'(mbx_field_f(32'(face_f_clock_r[i]), MBX_F_CLOCK_SOURCE_INDEX_LSB_C, MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C));
+      face_o[i].lock_held = MBX_F_AECP_LOCK_HELD_WIDTH_C'(mbx_field_f(32'(face_f_aecp_r[i]), MBX_F_AECP_LOCK_HELD_LSB_C, MBX_F_AECP_LOCK_HELD_WIDTH_C));
+      face_o[i].dyn_dirty = MBX_F_AECP_DYN_DIRTY_WIDTH_C'(mbx_field_f(32'(face_f_aecp_r[i]), MBX_F_AECP_DYN_DIRTY_LSB_C, MBX_F_AECP_DYN_DIRTY_WIDTH_C));
+      face_o[i].restore.rb = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_RB_LSB_C, MBX_F_RESTORE_RB_WIDTH_C));
+      face_o[i].restore.closed = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_CLOSED_LSB_C, MBX_F_RESTORE_CLOSED_WIDTH_C));
+      face_o[i].restore.blank = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_BLANK_LSB_C, MBX_F_RESTORE_BLANK_WIDTH_C));
+      face_o[i].restore.fail = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_FAIL_LSB_C, MBX_F_RESTORE_FAIL_WIDTH_C));
+      face_o[i].restore.done = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_DONE_LSB_C, MBX_F_RESTORE_DONE_WIDTH_C));
+      face_o[i].restore.busy = 1'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_BUSY_LSB_C, MBX_F_RESTORE_BUSY_WIDTH_C));
+      face_o[i].rs_cause = MBX_F_RESTORE_RS_CAUSE_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_RS_CAUSE_LSB_C, MBX_F_RESTORE_RS_CAUSE_WIDTH_C));
+      face_o[i].restore_cause = MBX_F_RESTORE_CAUSE_WIDTH_C'(mbx_field_f(32'(face_f_restore_r[i]), MBX_F_RESTORE_CAUSE_LSB_C, MBX_F_RESTORE_CAUSE_WIDTH_C));
+      face_o[i].nvm.owed = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C));
+      face_o[i].nvm.img_valid = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C));
+      face_o[i].nvm.pend = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C));
+      face_o[i].nvm.stale = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C));
+      face_o[i].nvm.dirty = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C));
+      face_o[i].nvm.alarm = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C));
+      face_o[i].nvm.backed = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C));
+      face_o[i].nvm_verdict = MBX_F_NVM_VERDICT_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C));
+      for (int e = 0; e < int'(MBX_N_PUB_SOURCES_C); e++) begin
+        face_o[i].pt_offset_ns[e] = MBX_F_PT_OFFSET_NS_WIDTH_C'(mbx_field_f(32'(face_f_pt_offset_r[i][e]), MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C));
+        face_o[i].pt_offset_v[e] = MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C'(mbx_field_f(32'(face_f_src_valid_r[i][e]), MBX_F_SRC_VALID_PT_OFFSET_LSB_C, MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C));
+        face_o[i].fmt_out[e] = {face_f_fmt_out_hi_r[i][e], face_f_fmt_out_lo_r[i][e]};
+        face_o[i].fmt_out_v[e] = MBX_F_SRC_VALID_FMT_OUT_WIDTH_C'(mbx_field_f(32'(face_f_src_valid_r[i][e]), MBX_F_SRC_VALID_FMT_OUT_LSB_C, MBX_F_SRC_VALID_FMT_OUT_WIDTH_C));
       end
-      for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin
-        fw_fmt_in_o[64*(MBX_N_PUB_SINKS_C*i + k) +: 64] = {32'(mbx_field_f(32'(face_f_fmt_in_hi_r[i][k]), MBX_F_FMT_IN_HI_FMT_LSB_C, MBX_F_FMT_IN_HI_FMT_WIDTH_C)), 32'(mbx_field_f(32'(face_f_fmt_in_lo_r[i][k]), MBX_F_FMT_IN_LO_FMT_LSB_C, MBX_F_FMT_IN_LO_FMT_WIDTH_C))};
-        fw_fmt_in_v_o[1*(MBX_N_PUB_SINKS_C*i + k) +: 1] = {1'(mbx_field_f(32'(face_f_snk_valid_r[i][k]), MBX_F_SNK_VALID_FMT_IN_LSB_C, MBX_F_SNK_VALID_FMT_IN_WIDTH_C))};
+      for (int e = 0; e < int'(MBX_N_PUB_SINKS_C); e++) begin
+        face_o[i].fmt_in[e] = {face_f_fmt_in_hi_r[i][e], face_f_fmt_in_lo_r[i][e]};
+        face_o[i].fmt_in_v[e] = MBX_F_SNK_VALID_FMT_IN_WIDTH_C'(mbx_field_f(32'(face_f_snk_valid_r[i][e]), MBX_F_SNK_VALID_FMT_IN_LSB_C, MBX_F_SNK_VALID_FMT_IN_WIDTH_C));
       end
-      ctr_req_o[i] = ctr_busy_r[i];
-      ctr_tag_o[MBX_CTR_STATUS_TAG_WIDTH_C*i +: MBX_CTR_STATUS_TAG_WIDTH_C] = ctr_tag_r[i];
-      ctr_type_o[16*i +: 16] = {16'(mbx_field_f(32'(face_ctr_req_r[i]), MBX_CTR_REQ_TYPE_LSB_C, MBX_CTR_REQ_TYPE_WIDTH_C))};
-      ctr_index_o[16*i +: 16] = {16'(mbx_field_f(32'(face_ctr_req_r[i]), MBX_CTR_REQ_INDEX_LSB_C, MBX_CTR_REQ_INDEX_WIDTH_C))};
-      ctr_word_o[6*i +: 6] = {6'(mbx_field_f(32'(face_ctr_word_r[i]), MBX_CTR_WORD_WORD_LSB_C, MBX_CTR_WORD_WORD_WIDTH_C))};
-      amap_req_o[i] = amap_busy_r[i];
-      amap_tag_o[MBX_AMAP_STATUS_TAG_WIDTH_C*i +: MBX_AMAP_STATUS_TAG_WIDTH_C] = amap_tag_r[i];
-      amap_type_o[16*i +: 16] = {16'(mbx_field_f(32'(face_amap_req_r[i]), MBX_AMAP_REQ_TYPE_LSB_C, MBX_AMAP_REQ_TYPE_WIDTH_C))};
-      amap_index_o[16*i +: 16] = {16'(mbx_field_f(32'(face_amap_req_r[i]), MBX_AMAP_REQ_INDEX_LSB_C, MBX_AMAP_REQ_INDEX_WIDTH_C))};
-      amap_map_index_o[16*i +: 16] = {16'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_MAP_INDEX_LSB_C, MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C))};
-      amap_sel_o[2*i +: 2] = {2'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_SEL_LSB_C, MBX_AMAP_PAGE_SEL_WIDTH_C))};
-      amap_rec_o[8*i +: 8] = {8'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_REC_LSB_C, MBX_AMAP_PAGE_REC_WIDTH_C))};
-      edit_req_o[i] = edit_busy_r[i];
-      edit_tag_o[MBX_EDIT_STATUS_TAG_WIDTH_C*i +: MBX_EDIT_STATUS_TAG_WIDTH_C] = edit_tag_r[i];
-      edit_type_o[16*i +: 16] = {16'(mbx_field_f(32'(face_edit_req_r[i]), MBX_EDIT_REQ_TYPE_LSB_C, MBX_EDIT_REQ_TYPE_WIDTH_C))};
-      edit_index_o[16*i +: 16] = {16'(mbx_field_f(32'(face_edit_req_r[i]), MBX_EDIT_REQ_INDEX_LSB_C, MBX_EDIT_REQ_INDEX_WIDTH_C))};
-      edit_phase_o[3*i +: 3] = {3'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_PHASE_LSB_C, MBX_EDIT_BEAT_PHASE_WIDTH_C))};
-      edit_remove_o[1*i +: 1] = {1'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_REMOVE_LSB_C, MBX_EDIT_BEAT_REMOVE_WIDTH_C))};
-      edit_rec_o[8*i +: 8] = {8'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_REC_LSB_C, MBX_EDIT_BEAT_REC_WIDTH_C))};
-      edit_count_o[16*i +: 16] = {16'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_COUNT_LSB_C, MBX_EDIT_BEAT_COUNT_WIDTH_C))};
-      edit_record_o[64*i +: 64] = {32'(mbx_field_f(32'(face_edit_record_hi_r[i]), MBX_EDIT_RECORD_HI_RECORD_LSB_C, MBX_EDIT_RECORD_HI_RECORD_WIDTH_C)), 32'(mbx_field_f(32'(face_edit_record_lo_r[i]), MBX_EDIT_RECORD_LO_RECORD_LSB_C, MBX_EDIT_RECORD_LO_RECORD_WIDTH_C))};
-      edit_value_o[64*i +: 64] = {32'(mbx_field_f(32'(face_edit_value_hi_r[i]), MBX_EDIT_VALUE_HI_VALUE_LSB_C, MBX_EDIT_VALUE_HI_VALUE_WIDTH_C)), 32'(mbx_field_f(32'(face_edit_value_lo_r[i]), MBX_EDIT_VALUE_LO_VALUE_LSB_C, MBX_EDIT_VALUE_LO_VALUE_WIDTH_C))};
-      gsi_req_o[i] = gsi_busy_r[i];
-      gsi_tag_o[MBX_GSI_STATUS_TAG_WIDTH_C*i +: MBX_GSI_STATUS_TAG_WIDTH_C] = gsi_tag_r[i];
-      gsi_type_o[16*i +: 16] = {16'(mbx_field_f(32'(face_gsi_req_r[i]), MBX_GSI_REQ_TYPE_LSB_C, MBX_GSI_REQ_TYPE_WIDTH_C))};
-      gsi_index_o[16*i +: 16] = {16'(mbx_field_f(32'(face_gsi_req_r[i]), MBX_GSI_REQ_INDEX_LSB_C, MBX_GSI_REQ_INDEX_WIDTH_C))};
-      gsi_kind_o[2*i +: 2] = {2'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_KIND_LSB_C, MBX_GSI_SEL_KIND_WIDTH_C))};
-      gsi_sel_o[4*i +: 4] = {4'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_SEL_LSB_C, MBX_GSI_SEL_SEL_WIDTH_C))};
-      gsi_ord_o[8*i +: 8] = {8'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_ORD_LSB_C, MBX_GSI_SEL_ORD_WIDTH_C))};
-      gsi_prop_o[64*i +: 64] = {32'(mbx_field_f(32'(face_gsi_prop_hi_r[i]), MBX_GSI_PROP_HI_FMT_LSB_C, MBX_GSI_PROP_HI_FMT_WIDTH_C)), 32'(mbx_field_f(32'(face_gsi_prop_lo_r[i]), MBX_GSI_PROP_LO_FMT_LSB_C, MBX_GSI_PROP_LO_FMT_WIDTH_C))};
+      ctr_req_o[i].req = ctr_busy_r[i];
+      ctr_req_o[i].tag = ctr_tag_r[i];
+      ctr_req_o[i].q.desc_type = MBX_CTR_REQ_TYPE_WIDTH_C'(mbx_field_f(32'(face_ctr_req_r[i]), MBX_CTR_REQ_TYPE_LSB_C, MBX_CTR_REQ_TYPE_WIDTH_C));
+      ctr_req_o[i].q.desc_index = MBX_CTR_REQ_INDEX_WIDTH_C'(mbx_field_f(32'(face_ctr_req_r[i]), MBX_CTR_REQ_INDEX_LSB_C, MBX_CTR_REQ_INDEX_WIDTH_C));
+      ctr_req_o[i].q.word = MBX_CTR_WORD_WORD_WIDTH_C'(mbx_field_f(32'(face_ctr_word_r[i]), MBX_CTR_WORD_WORD_LSB_C, MBX_CTR_WORD_WORD_WIDTH_C));
+      amap_req_o[i].req = amap_busy_r[i];
+      amap_req_o[i].tag = amap_tag_r[i];
+      amap_req_o[i].q.desc_type = MBX_AMAP_REQ_TYPE_WIDTH_C'(mbx_field_f(32'(face_amap_req_r[i]), MBX_AMAP_REQ_TYPE_LSB_C, MBX_AMAP_REQ_TYPE_WIDTH_C));
+      amap_req_o[i].q.desc_index = MBX_AMAP_REQ_INDEX_WIDTH_C'(mbx_field_f(32'(face_amap_req_r[i]), MBX_AMAP_REQ_INDEX_LSB_C, MBX_AMAP_REQ_INDEX_WIDTH_C));
+      amap_req_o[i].q.map_index = MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_MAP_INDEX_LSB_C, MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C));
+      amap_req_o[i].q.sel = MBX_AMAP_PAGE_SEL_WIDTH_C'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_SEL_LSB_C, MBX_AMAP_PAGE_SEL_WIDTH_C));
+      amap_req_o[i].q.rec = MBX_AMAP_PAGE_REC_WIDTH_C'(mbx_field_f(32'(face_amap_page_r[i]), MBX_AMAP_PAGE_REC_LSB_C, MBX_AMAP_PAGE_REC_WIDTH_C));
+      edit_req_o[i].req = edit_busy_r[i];
+      edit_req_o[i].tag = edit_tag_r[i];
+      edit_req_o[i].q.phase = MBX_EDIT_BEAT_PHASE_WIDTH_C'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_PHASE_LSB_C, MBX_EDIT_BEAT_PHASE_WIDTH_C));
+      edit_req_o[i].q.remove = MBX_EDIT_BEAT_REMOVE_WIDTH_C'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_REMOVE_LSB_C, MBX_EDIT_BEAT_REMOVE_WIDTH_C));
+      edit_req_o[i].q.desc_type = MBX_EDIT_REQ_TYPE_WIDTH_C'(mbx_field_f(32'(face_edit_req_r[i]), MBX_EDIT_REQ_TYPE_LSB_C, MBX_EDIT_REQ_TYPE_WIDTH_C));
+      edit_req_o[i].q.desc_index = MBX_EDIT_REQ_INDEX_WIDTH_C'(mbx_field_f(32'(face_edit_req_r[i]), MBX_EDIT_REQ_INDEX_LSB_C, MBX_EDIT_REQ_INDEX_WIDTH_C));
+      edit_req_o[i].q.count = MBX_EDIT_BEAT_COUNT_WIDTH_C'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_COUNT_LSB_C, MBX_EDIT_BEAT_COUNT_WIDTH_C));
+      edit_req_o[i].q.rec = MBX_EDIT_BEAT_REC_WIDTH_C'(mbx_field_f(32'(face_edit_beat_r[i]), MBX_EDIT_BEAT_REC_LSB_C, MBX_EDIT_BEAT_REC_WIDTH_C));
+      edit_req_o[i].q.record = {face_edit_record_hi_r[i], face_edit_record_lo_r[i]};
+      edit_req_o[i].q.value = {face_edit_value_hi_r[i], face_edit_value_lo_r[i]};
+      gsi_req_o[i].req = gsi_busy_r[i];
+      gsi_req_o[i].tag = gsi_tag_r[i];
+      gsi_req_o[i].q.kind = MBX_GSI_SEL_KIND_WIDTH_C'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_KIND_LSB_C, MBX_GSI_SEL_KIND_WIDTH_C));
+      gsi_req_o[i].q.desc_type = MBX_GSI_REQ_TYPE_WIDTH_C'(mbx_field_f(32'(face_gsi_req_r[i]), MBX_GSI_REQ_TYPE_LSB_C, MBX_GSI_REQ_TYPE_WIDTH_C));
+      gsi_req_o[i].q.desc_index = MBX_GSI_REQ_INDEX_WIDTH_C'(mbx_field_f(32'(face_gsi_req_r[i]), MBX_GSI_REQ_INDEX_LSB_C, MBX_GSI_REQ_INDEX_WIDTH_C));
+      gsi_req_o[i].q.sel = MBX_GSI_SEL_SEL_WIDTH_C'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_SEL_LSB_C, MBX_GSI_SEL_SEL_WIDTH_C));
+      gsi_req_o[i].q.ord = MBX_GSI_SEL_ORD_WIDTH_C'(mbx_field_f(32'(face_gsi_sel_r[i]), MBX_GSI_SEL_ORD_LSB_C, MBX_GSI_SEL_ORD_WIDTH_C));
+      gsi_req_o[i].q.prop = {face_gsi_prop_hi_r[i], face_gsi_prop_lo_r[i]};
     end
   end : face_out
 
@@ -900,8 +846,8 @@ module KL_mbx
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         // taken the cycle the read multiplexer samples GM_LO, so the two halves are one identity
         if (rd_q_r && rd_off_w == AW2_C'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin
-          gm_hi_snap_r[i]  <= gm_id_i[64*i + 32 +: 32];
-          domain_snap_r[i] <= gptp_domain_i[8*i +: 8];
+          gm_hi_snap_r[i]  <= evt_i[i].gm_id[63:32];
+          domain_snap_r[i] <= evt_i[i].gptp_domain;
         end
         if (wr_w && off_w == AW2_C'(MBX_IFF_BASE_C + i * MBX_IFF_STRIDE_C + MBX_IFF_REG_OWN_MAC_LO_C))
           own_mac_lo_r[i] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_MAC_LO_MAC_LSB_C, MBX_OWN_MAC_LO_MAC_WIDTH_C)));
@@ -967,21 +913,21 @@ module KL_mbx
 
   always_comb begin : pub_out
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      pub_da_gate_o[MBX_N_PUB_SOURCES_C*i +: MBX_N_PUB_SOURCES_C] = MBX_N_PUB_SOURCES_C'(mbx_field_f(32'(pub_da_gate_r[i]), MBX_DA_GATE_OPEN_LSB_C, MBX_DA_GATE_OPEN_WIDTH_C));
-      pub_licence_o[MBX_N_PUB_SOURCES_C*i +: MBX_N_PUB_SOURCES_C] = MBX_N_PUB_SOURCES_C'(mbx_field_f(32'(pub_licence_r[i]), MBX_LICENCE_ACTIVE_LSB_C, MBX_LICENCE_ACTIVE_WIDTH_C));
-      pub_idle_slope_bps_o[MBX_IDLE_SLOPE_BPS_WIDTH_C*i +: MBX_IDLE_SLOPE_BPS_WIDTH_C] = MBX_IDLE_SLOPE_BPS_WIDTH_C'(mbx_field_f(32'(pub_idle_slope_r[i]), MBX_IDLE_SLOPE_BPS_LSB_C, MBX_IDLE_SLOPE_BPS_WIDTH_C));
-      pub_dom_vid_o[MBX_SR_DOMAIN_VID_WIDTH_C*i +: MBX_SR_DOMAIN_VID_WIDTH_C] = MBX_SR_DOMAIN_VID_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_VID_WIDTH_C));
-      pub_dom_prio_o[MBX_SR_DOMAIN_PRIORITY_WIDTH_C*i +: MBX_SR_DOMAIN_PRIORITY_WIDTH_C] = MBX_SR_DOMAIN_PRIORITY_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_PRIORITY_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C));
-      pub_dom_adopted_o[MBX_SR_DOMAIN_ADOPTED_WIDTH_C*i +: MBX_SR_DOMAIN_ADOPTED_WIDTH_C] = MBX_SR_DOMAIN_ADOPTED_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_ADOPTED_LSB_C, MBX_SR_DOMAIN_ADOPTED_WIDTH_C));
-      pub_talker_decl_o[MBX_N_PUB_SOURCES_C*i +: MBX_N_PUB_SOURCES_C] = MBX_N_PUB_SOURCES_C'(mbx_field_f(32'(pub_talker_decl_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C, MBX_TALKER_DECL_DECLARED_WIDTH_C));
-      for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin
-        pub_src_sid_o[64*(MBX_N_PUB_SOURCES_C*i + s) +: 64] = {pub_src_sid_hi_r[i][s], pub_src_sid_lo_r[i][s]};
+      pub_o[i].da_gate = MBX_DA_GATE_OPEN_WIDTH_C'(mbx_field_f(32'(pub_da_gate_r[i]), MBX_DA_GATE_OPEN_LSB_C, MBX_DA_GATE_OPEN_WIDTH_C));
+      pub_o[i].licence = MBX_LICENCE_ACTIVE_WIDTH_C'(mbx_field_f(32'(pub_licence_r[i]), MBX_LICENCE_ACTIVE_LSB_C, MBX_LICENCE_ACTIVE_WIDTH_C));
+      pub_o[i].talker_decl = MBX_TALKER_DECL_DECLARED_WIDTH_C'(mbx_field_f(32'(pub_talker_decl_r[i]), MBX_TALKER_DECL_DECLARED_LSB_C, MBX_TALKER_DECL_DECLARED_WIDTH_C));
+      pub_o[i].idle_slope_bps = MBX_IDLE_SLOPE_BPS_WIDTH_C'(mbx_field_f(32'(pub_idle_slope_r[i]), MBX_IDLE_SLOPE_BPS_LSB_C, MBX_IDLE_SLOPE_BPS_WIDTH_C));
+      pub_o[i].dom_vid = MBX_SR_DOMAIN_VID_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_VID_WIDTH_C));
+      pub_o[i].dom_prio = MBX_SR_DOMAIN_PRIORITY_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_PRIORITY_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C));
+      pub_o[i].dom_adopted = MBX_SR_DOMAIN_ADOPTED_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_ADOPTED_LSB_C, MBX_SR_DOMAIN_ADOPTED_WIDTH_C));
+      for (int e = 0; e < int'(MBX_N_PUB_SOURCES_C); e++) begin
+        pub_o[i].src_sid[e] = {pub_src_sid_hi_r[i][e], pub_src_sid_lo_r[i][e]};
       end
-      for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin
-        pub_bound_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C) != 0;
-        pub_sid_valid_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C) != 0;
-        pub_started_o[MBX_N_PUB_SINKS_C*i + k] = mbx_field_f(32'(pub_binding_r[i][k]), MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C) != 0;
-        pub_sid_o[64*(MBX_N_PUB_SINKS_C*i + k) +: 64] = {pub_sid_hi_r[i][k], pub_sid_lo_r[i][k]};
+      for (int e = 0; e < int'(MBX_N_PUB_SINKS_C); e++) begin
+        pub_o[i].bound[e] = MBX_BINDING_BOUND_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C));
+        pub_o[i].sid_valid[e] = MBX_BINDING_SID_VALID_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C));
+        pub_o[i].started[e] = MBX_BINDING_STARTED_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C));
+        pub_o[i].sid[e] = {pub_sid_hi_r[i][e], pub_sid_lo_r[i][e]};
       end
     end
   end : pub_out
@@ -1117,7 +1063,7 @@ module KL_mbx
                 | ({32{rd_hit_w[2]}} & 32'(mbx_place_f(32'(rx_pending_w), MBX_IRQ_STATUS_RX_LSB_C, MBX_IRQ_STATUS_RX_WIDTH_C) | mbx_place_f(32'(evt_pending_w), MBX_IRQ_STATUS_EVT_LSB_C, MBX_IRQ_STATUS_EVT_WIDTH_C) | mbx_place_f(32'(err_r), MBX_IRQ_STATUS_ERR_LSB_C, MBX_IRQ_STATUS_ERR_WIDTH_C)))
                 | ({32{rd_hit_w[3]}} & 32'(irq_enable_r))
                 | ({32{rd_hit_w[4]}} & 32'(mbx_place_f(32'(now_ms_r), MBX_NOW_MS_MS_LSB_C, MBX_NOW_MS_MS_WIDTH_C)))
-                | ({32{rd_hit_w[5]}} & 32'(mbx_place_f(32'(link_up_i), MBX_LINK_UP_LSB_C, MBX_LINK_UP_WIDTH_C)))
+                | ({32{rd_hit_w[5]}} & 32'(mbx_place_f(32'(link_up_w), MBX_LINK_UP_LSB_C, MBX_LINK_UP_WIDTH_C)))
                 | ({32{rd_hit_w[6]}} & 32'(tick_ctl_r))
                 | ({32{rd_hit_w[7]}} & 32'(own_eid_lo_r))
                 | ({32{rd_hit_w[8]}} & 32'(own_eid_hi_r))
@@ -1130,7 +1076,7 @@ module KL_mbx
                 | ({32{rd_hit_w[15]}} & 32'(evt_tail_r))
                 | ({32{rd_hit_w[16]}} & 32'(mbx_place_f(32'(bus_err_r), MBX_BUS_ERR_COUNT_LSB_C, MBX_BUS_ERR_COUNT_WIDTH_C)))
                 | ({32{rd_hit_w[17]}} & 32'(mbx_place_f(32'(filter_mismatch_w), MBX_FILTER_MISMATCH_COUNT_LSB_C, MBX_FILTER_MISMATCH_COUNT_WIDTH_C)))
-                | ({32{rd_hit_w[18]}} & 32'(mbx_place_f(32'(gm_id_i[64*0 +: 32]), MBX_GM_LO_ID_LSB_C, MBX_GM_LO_ID_WIDTH_C)))
+                | ({32{rd_hit_w[18]}} & 32'(mbx_place_f(32'(evt_i[0].gm_id[31:0]), MBX_GM_LO_ID_LSB_C, MBX_GM_LO_ID_WIDTH_C)))
                 | ({32{rd_hit_w[19]}} & 32'(mbx_place_f(32'(gm_hi_snap_r[0]), MBX_GM_HI_ID_LSB_C, MBX_GM_HI_ID_WIDTH_C)))
                 | ({32{rd_hit_w[20]}} & 32'(mbx_place_f(32'(domain_snap_r[0]), MBX_DOMAIN_NUMBER_LSB_C, MBX_DOMAIN_NUMBER_WIDTH_C)))
                 | ({32{rd_hit_w[21]}} & 32'(32'(own_mac_lo_r[0])))
@@ -1550,16 +1496,16 @@ module KL_mbx
     .tmr_op_i          (2'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),
     .tmr_deadline_ms_i (tmr_deadline_r),
     .tmr_bad_p_o       (tmr_bad_p_w),
-    .link_up_i         (link_up_i),
-    .gm_change_p_i     (gm_change_p_i),
-    .gm_id_i           (gm_id_i),
-    .gptp_domain_i     (gptp_domain_i),
-    .ctr_chg_p_i       (ctr_chg_p_i),
-    .ctr_chg_type_i    (ctr_chg_type_i),
-    .ctr_chg_index_i   (ctr_chg_index_i),
-    .avb_chg_p_i       (avb_chg_p_i),
-    .asp_chg_p_i       (asp_chg_p_i),
-    .amap_wr_p_i       (amap_wr_p_i),
+    .ctr_chg_p_i       (ctr_chg_p_w),
+    .ctr_chg_type_i    (ctr_chg_type_w),
+    .ctr_chg_index_i   (ctr_chg_index_w),
+    .avb_chg_p_i       (avb_chg_p_w),
+    .asp_chg_p_i       (asp_chg_p_w),
+    .amap_wr_p_i       (amap_wr_p_w),
+    .link_up_i         (link_up_w),
+    .gm_change_p_i     (gm_change_p_w),
+    .gm_id_i           (gm_id_w),
+    .gptp_domain_i     (gptp_domain_w),
     .evt_tail_words_i  (evt_tail_r[15:0]),
     .evt_head_words_o  (evt_head_w),
     .wr_en_o           (evw_en_w),

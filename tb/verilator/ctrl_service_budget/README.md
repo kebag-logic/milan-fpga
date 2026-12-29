@@ -27,7 +27,7 @@ A path's budget is min(T_svc, its family's ceiling), with T_svc = 20 ms, which t
 
 Use the [capture prerequisites](../nvm_capture_cpu/README.md#run): the product LiteX tree, the pinned RV32 SDK and Verilator.
 The CPU netlist is generated offline from the pinned generator; set `COURSIER_MODE=offline` and `SBT_OPTS=-Dsbt.offline=true`.
-The tsn-c-stack and lwSRP submodules must be initialised.
+The build needs four submodules, and stops when one is missing: `git submodule update --init protocol-processor gptp-processor third_party/lwSRP third_party/tsn-c-stack`.
 Keep build directories outside the checkout.
 The portable self-test needs Python and PyYAML only:
 
@@ -440,12 +440,12 @@ That is a CI change, outside this lane.
   The host-port pads are `KL_mbx`'s side, so the mover's ring accesses are observed with the CPU's; the mover holds each request's fields through its answer, as `KL_mbx_wb` does.
   Its receive and transmit streams, link levels and grandmaster are on pads that [`sim_main.cpp`](sim_main.cpp) drives.
   Every other port is connected as `milan_soc.CtrlMailbox` connects it.
-  The publication block's outputs (contract 2.2, and from 2.4 each source's stream_id, `pub_src_sid_o`) are named and unread.
-  The face block's ports (contract 2.3) come from `milan_soc.ctrl_mailbox_face_ports`, at the build's interface count: its outputs are named and unread, and its inputs are held idle by name (`split_soc.FACE_IDLE_INPUTS`, refused unless they are exactly the inputs CtrlMailbox holds idle).
+  The publication block's output, `pub_o` (contract 2.2, and from 2.4 with each source's stream_id, `src_sid`), is connected and unread.
+  The face block's ports (contract 2.3) come from `milan_soc.ctrl_mailbox_face_ports`, at the build's interface count: its outputs are connected and unread, and its inputs are held idle by name (`split_soc.FACE_IDLE_INPUTS`, refused unless they are exactly the inputs CtrlMailbox holds idle).
   So no window request is answered and each times out, as the split SoC with no datapath fabric sees it.
   The one exception is the commit acknowledgement, `fw_ack_p_i`, which models the slowest datapath the contract allows (`StimulusMailbox.slowest_ack`).
   Each interface's acknowledgement is a one-cycle pulse `FACE_ACK_CYCLES` bus cycles after that interface's `fw_send_o` rises, 64 in contract 2.3 (`ack_cycles`, `sw/mailbox/mailbox.yaml`).
-  The datapath's three coalesced change events (`mailbox.yaml` event types 6 to 8: AVB_INFO_CHANGED and AS_PATH_CHANGED an interface each, AMAP_LIVE_WRITE the live map) are on pads too (`split_soc.DATAPATH_PADS`, #894), idle unless a script pulses one (`datapath <avb|asp|amap> <if>`, `sim_main.cpp`); only the `datapath-events` group does, each kind on every interface eight times, 2 ms apart, so each is its pass's one event and its sink's cost is measured, the cost the rows by every source charge it (`rows_tiers.DATAPATH_US`).
+  The datapath's three coalesced change events (`mailbox.yaml` event types 6 to 8: AVB_INFO_CHANGED and AS_PATH_CHANGED an interface each, AMAP_LIVE_WRITE the live map) are on pads too (`split_soc.EVENT_PADS`, #894), idle unless a script pulses one (`datapath <avb|asp|amap> <if>`, `sim_main.cpp`); only the `datapath-events` group does, each kind on every interface eight times, 2 ms apart, so each is its pass's one event and its sink's cost is measured, the cost the rows by every source charge it (`rows_tiers.DATAPATH_US`).
   The firmware waits that bound for it (`mbx_face_commit`, `MBX_FACE_ACK_CYCLES`).
   The bound is read from the generated constant, never restated.
   Before it builds the SoC, the build simulates this acknowledgement against `KL_mbx`'s commit rule, with back-to-back commits on one interface and an overlapping one on the other.

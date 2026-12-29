@@ -61,15 +61,7 @@ static void refresh_demand(struct maap_mbx *m)
 // caller publishes the gate it returns.
 static uint32_t declaring(struct maap_mbx *m, unsigned interface, uint16_t count, bool valid)
 {
-	uint32_t gate = 0u;
-	if (m->acmp != NULL) {
-		for (unsigned s = 0; s < m->acmp->cfg.n_sources; ++s) {
-			bool demand = (m->demand & (UINT32_C(1) << s)) != 0u;
-			if (m->acmp->cfg.source_interface[s] == interface && valid && s < count && demand) {
-				gate |= UINT32_C(1) << s;
-			}
-		}
-	}
+	uint32_t gate = valid ? m->demand & m->own[interface] & ((UINT32_C(1) << count) - 1u) : 0u;
 	uint32_t may = gate & (m->published_gate[interface] | m->sid_written);
 	m->sid_wait[interface] = (uint16_t)(gate & ~may);
 	m->sid_written &= (uint16_t)~may;
@@ -125,6 +117,9 @@ static CTRL_CC_NOINLINE void publish_sid(struct maap_mbx *m, unsigned k)
 void maap_mbx_bind_acmp(struct maap_mbx *m, struct acmp *acmp)
 {
 	m->acmp = acmp;
+	for (unsigned s = 0; acmp != NULL && s < acmp->cfg.n_sources; ++s) {
+		m->own[acmp->cfg.source_interface[s]] |= (uint16_t)(UINT32_C(1) << s);
+	}
 }
 
 static void range(void *ctx, unsigned interface, uint64_t base, uint16_t count, bool valid)

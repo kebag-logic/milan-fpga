@@ -2785,8 +2785,10 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_word_r;
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_expect_r;
   logic [N_STREAMS*8-1:0] amap_edit_oclaim_v_r;
-  logic [N_STREAMS*8*13-1:0] amap_edit_oclaim_word_r;
-  logic [N_STREAMS*8*13-1:0] amap_edit_oclaim_expect_r;
+  //! Arrays, not one long vector: as a vector, synthesis made an enable for each word and bit (832 at 8x8, 3,300 LUTs).
+  //! The words come from ADP_DMAP_OUT_CSRC_C: a bit that is 0 in the whole table needs no register (4 of 13 at 8x8).
+  logic [12:0] amap_edit_oclaim_word_r [N_STREAMS*8];
+  logic [12:0] amap_edit_oclaim_expect_r [N_STREAMS*8];
   logic [N_STREAMS*8*16-1:0] amap_edit_oclaim_cluster_r;
   wire [N_STREAMS-1:0] amap_edit_out_claim_stream_w;
   for (genvar ar = 0; ar < N_STREAMS; ar++) begin : g_amap_edit_resv
@@ -2981,12 +2983,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         amap_edit_out_owner_w = amap_out_owner_r[okey_c*16 +: 16];
         amap_edit_out_cluster_w = amap_out_cluster_r[okey_c*16 +: 16];
         oclaim_c = amap_edit_oclaim_v_r[okey_c];
-        obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c*13 +: 13]
+        obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c]
                            : cmap_flat_w[okey_c*13 +: 13];
         obase_cluster_c = oclaim_c
                           ? amap_edit_oclaim_cluster_r[okey_c*16 +: 16]
                           : amap_out_cluster_r[okey_c*16 +: 16];
-        oexpect_c = amap_edit_oclaim_expect_r[okey_c*13 +: 13];
+        oexpect_c = amap_edit_oclaim_expect_r[okey_c];
         if (!pp_amap_edit_remove_w)
           amap_edit_accept_w = !ostreaming_c
                                && (oclaim_c
@@ -3046,7 +3048,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign amap_edit_out_change_w = amap_edit_out_key_v_w
       && amap_edit_oclaim_v_r[amap_edit_out_key_w]
       && ((amap_edit_out_live_w
-           != amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13])
+           != amap_edit_oclaim_word_r[amap_edit_out_key_w])
           || (amap_edit_out_owner_v_w != !amap_edit_remove_r)
           || (!amap_edit_remove_r
               && ((amap_edit_out_owner_w != amap_edit_index_r)
@@ -3300,8 +3302,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       amap_edit_iclaim_word_r <= '0;
       amap_edit_iclaim_expect_r <= '0;
       amap_edit_oclaim_v_r <= '0;
-      amap_edit_oclaim_word_r <= '0;
-      amap_edit_oclaim_expect_r <= '0;
+      amap_edit_oclaim_word_r <= '{default: '0};
+      amap_edit_oclaim_expect_r <= '{default: '0};
       amap_edit_oclaim_cluster_r <= '0;
       amap_edit_out_resv_r <= '0;
       amap_in_store_r <= AMAP_IN_IMAGE_C;
@@ -3346,8 +3348,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
             amap_edit_iclaim_word_r <= '0;
             amap_edit_iclaim_expect_r <= '0;
             amap_edit_oclaim_v_r <= '0;
-            amap_edit_oclaim_word_r <= '0;
-            amap_edit_oclaim_expect_r <= '0;
+            amap_edit_oclaim_word_r <= '{default: '0};
+            amap_edit_oclaim_expect_r <= '{default: '0};
             amap_edit_oclaim_cluster_r <= '0;
             amap_edit_out_resv_r <= '0;
           end
@@ -3375,9 +3377,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
               end else if (amap_edit_out_key_v_w
                            && !amap_edit_oclaim_v_r[amap_edit_out_key_w]) begin
                 amap_edit_oclaim_v_r[amap_edit_out_key_w] <= 1'b1;
-                amap_edit_oclaim_expect_r[amap_edit_out_key_w*13 +: 13]
+                amap_edit_oclaim_expect_r[amap_edit_out_key_w]
                   <= amap_edit_out_word_w;
-                amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13]
+                amap_edit_oclaim_word_r[amap_edit_out_key_w]
                   <= amap_edit_remove_r ? 13'd0 : amap_edit_out_word_w;
                 amap_edit_oclaim_cluster_r[
                   amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;
@@ -3400,7 +3402,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
               amap_edit_owr_p_r <= 1'b1;
               amap_edit_owr_slot_r <= 6'(amap_edit_out_key_w);
               amap_edit_owr_word_r
-                <= amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13];
+                <= amap_edit_oclaim_word_r[amap_edit_out_key_w];
               amap_out_owner_v_r[amap_edit_out_key_w]
                 <= !amap_edit_remove_r;
               amap_out_owner_r[amap_edit_out_key_w*16 +: 16]

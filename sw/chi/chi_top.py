@@ -49,7 +49,9 @@ HOST_PORT = {
 #: Ports both modules have, which the top has once and gives to both.
 SHARED = ("clk_i", "rst_n", "ms_tick_p_i")
 
-PORT = re.compile(r"^\s*(input|output)\s+(wire|logic)\s+(\[[^\]]+\]\s*)?(\w+)\s*,?\s*(//!.*)?$")
+#: A port's kind is a net, a variable, or a struct type of the mailbox's package: an input's type stands behind `wire`.
+PORT = re.compile(r"^\s*(input|output)\s+(wire\s+mbx_\w+_t|mbx_\w+_t|wire|logic)\s+(\[[^\]]+\]\s*)?(\w+)\s*,?\s*"
+                  r"(//!.*)?$")
 #: The type holds no `=` and the default no comma, so a line declaring two parameters is refused, never read as one.
 PARAM = re.compile(r"^\s*parameter\s+([^=]+?)\s+(\w+)\s*=\s*([^,]+?)\s*,?\s*(//!.*)?$")
 COMMENT = re.compile(r"^\s*(//.*)?$")
@@ -71,8 +73,8 @@ class Port:
 
     def declaration(self) -> str:
         """The port's declaration in the top, aligned the house way, without its separator."""
-        head = f"{self.direction:<6} {self.kind:<5} {self.width:<32}"
-        return f"  {head} {self.name}"
+        head = f"{self.direction:<6} {self.kind:<5} {self.width}"
+        return f"  {head:<45} {self.name}"
 
 
 def _header(text: str, module: str) -> tuple[list[str], list[str]]:
