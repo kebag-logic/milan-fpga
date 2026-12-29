@@ -17,10 +17,12 @@ Which bits a field has is not computed here: a small module sets one field at a 
 which bits are 1.
 
 A field that is constant on purpose needs a line in EXPECTED: the field, the output where it is constant, how many of
-its bits, the reason, and the place that records it. It excuses those bits there and no others. A line that no longer
-fits is refused. Four plants run each time, two in a module. All must be found, and nothing beside them: a field that
-KL_mbx never loads, one entry of an array that it holds at 0, a field that KL_mbx_cdc ties, and one that it leaves
-without a driver.
+its bits, the reason, and the place that records it. The line holds a count, not positions: it excuses that many bits
+of that field at that output, whichever they are. A line whose count no longer fits is refused.
+
+Four plants run each time, two in a module. All must be found, and nothing beside them: a field that KL_mbx never
+loads, one entry of an array that it holds at 0, a field that KL_mbx_cdc ties, and one that it leaves without a
+driver. A plant in a field that is constant already would not show, so each takes a field without a line in EXPECTED.
 
 Its limit: a bit that logic can still move counts as live, whether or not a meaning reaches it. With every load of
 KL_mbx's registers removed at once, 61 of the 65 fields are reported. The other four are the `req` bits of the
@@ -60,18 +62,29 @@ WINDOW = "KL_chi_top"
 #: constant, as the finding prints them; the value is the number of constant bits, why, and where that is recorded.
 EXPECTED: dict[tuple[str, str], tuple[int, str, str]] = {}
 
-#: The planted defects: what it is, the module that is judged, the file, its text, the text instead, the dead field,
-#: which stands for each field inside it too.
+
+class Plant(NamedTuple):
+    """One planted defect. An @ in `old`, `new` and `field` stands for one of `spots`."""
+
+    what: str
+    module: str             # the module that is judged
+    source: Path            # the file that is changed: the pattern `old` becomes `new`
+    old: str
+    new: str
+    field: str              # the field that is dead then, which stands for each field inside it too
+    spots: tuple[str, ...]
+
+
 PLANTS = (
-    ("a register of KL_mbx that nothing loads", WINDOW, MAILBOX,
-     re.compile(r"pub_licence_r\[pub_if_w\] <= [^;]+;"), "pub_licence_r[pub_if_w] <= '0;", "i_ctl_pub.licence"),
-    ("a field that KL_mbx_cdc ties", CROSSING.stem, CROSSING,
-     re.compile(r"assign d_face_o = fw_r;"),
-     "always_comb begin d_face_o = fw_r; d_face_o.restore.busy = 1'b0; end", "i_ctl_face.restore.busy"),
-    ("a field that KL_mbx_cdc leaves without a driver", CROSSING.stem, CROSSING,
-     re.compile(r"\.d_rq_o\(d_ctr_req_o\.q\)"), ".d_rq_o()", "i_ctl_ctr_req.q"),
-    ("one entry of an array that KL_mbx holds at 0", WINDOW, MAILBOX,
-     re.compile(r"pub_o\[i\]\.src_sid\[e\] = "), "pub_o[i].src_sid[e] = (e == 0) ? '0 : ", "i_ctl_pub.src_sid"),
+    Plant("a register of KL_mbx that nothing loads", WINDOW, MAILBOX, r"pub_@_r\[pub_if_w\] <= [^;]+;",
+          "pub_@_r[pub_if_w] <= '0;", "i_ctl_pub.@", ("licence", "da_gate", "talker_decl")),
+    Plant("a field that KL_mbx_cdc ties", CROSSING.stem, CROSSING, r"assign d_face_o = fw_r;",
+          "always_comb begin d_face_o = fw_r; d_face_o.@ = '0; end", "i_ctl_face.@",
+          ("restore.busy", "identify", "nvm.dirty")),
+    Plant("a field that KL_mbx_cdc leaves without a driver", CROSSING.stem, CROSSING, r"\.d_rq_o\(d_@_req_o\.q\)",
+          ".d_rq_o()", "i_ctl_@_req.q", ("ctr", "amap", "edit")),
+    Plant("one entry of an array that KL_mbx holds at 0", WINDOW, MAILBOX, r"pub_o\[i\]\.@\[e\] = ",
+          "pub_o[i].@[e] = (e == 0) ? '0 : ", "i_ctl_pub.@", ("src_sid", "sid")),
 )
 
 Bits = list[int | str]
@@ -179,25 +192,49 @@ def constant_fields(rows: list[Judged], outputs: dict[str, Bits], places: dict[s
     return found
 
 
-def planted(top: str, sources: list[str], work: Path) -> list[str]:
-    """`sources` with a copy of each file that a plant for `top` changes."""
+def overlap(one: str, other: str) -> bool:
+    """Whether the two are the same field, or one holds the other."""
+    return f"{one}.".startswith(f"{other}.") or f"{other}.".startswith(f"{one}.")
+
+
+def spotted(plant: Plant, expected: dict[tuple[str, str], tuple[int, str, str]]) -> Plant:
+    """`plant` at the first of its spots whose field has no line in `expected`."""
+    for spot in plant.spots:
+        field = plant.field.replace("@", spot)
+        if not any(overlap(field, name) for name, _ in expected):
+            return plant._replace(old=plant.old.replace("@", re.escape(spot)), new=plant.new.replace("@", spot),
+                                  field=field)
+    raise Unreadable(f"each spot of the plant `{plant.what}` has a line in EXPECTED: give it another")
+
+
+def spotted_plants() -> list[Plant]:
+    """The plants of this run. A made-up line for the field that a plant takes must move the plant away."""
+    plants = [spotted(plant, EXPECTED) for plant in PLANTS]
+    for plant, at in zip(PLANTS, plants):
+        made_up = {(plant.field.replace("@", plant.spots[0]), at.module): (1, "made up", "nowhere")}
+        if overlap(spotted(plant, made_up).field, next(iter(made_up))[0]):
+            raise Unreadable(f"the plant `{plant.what}` stays in a field with a line in EXPECTED")
+    return plants
+
+
+def planted(plants: list[Plant], sources: list[str], work: Path) -> list[str]:
+    """`sources` with a copy of each file that a plant changes."""
     work.mkdir()
-    for what, module, source, old, new, _ in PLANTS:
-        if module != top:
-            continue
-        copy = work / source.name
-        text, hits = old.subn(lambda _, new=new: new, (copy if copy.exists() else source).read_text())
-        if hits != 1 or not {str(source), str(copy)} & set(sources):
-            raise Unreadable(f"{source.name} has {hits} places for the plant `{what}`, not one")
+    for plant in plants:
+        copy = work / plant.source.name
+        text, hits = re.subn(plant.old, lambda _, new=plant.new: new,
+                             (copy if copy.exists() else plant.source).read_text())
+        if hits != 1 or not {str(plant.source), str(copy)} & set(sources):
+            raise Unreadable(f"{plant.source.name} has {hits} places for the plant `{plant.what}`, not one")
         copy.write_text(text)
-        sources = [str(copy) if name == str(source) else name for name in sources]
+        sources = [str(copy) if name == str(plant.source) else name for name in sources]
     return sources
 
 
-def misjudged(top: str, tree: Found, found: Found) -> list[str]:
-    """The plants for `top` that `found` lacks, and what it holds beside them and the findings of the `tree`."""
+def misjudged(plants: list[Plant], tree: Found, found: Found) -> list[str]:
+    """The `plants` that `found` lacks, and what it holds beside them and the findings of the `tree`."""
     new = [name for (name, place), bits in found.items() if tree.get((name, place)) != bits]
-    fields = {field: what for what, module, *_, field in PLANTS if module == top}
+    fields = {plant.field: plant.what for plant in plants}
     lost = [what for field, what in fields.items() if not any(f"{name}.".startswith(f"{field}.") for name in new)]
     beside = [name for name in new if not any(f"{name}.".startswith(f"{field}.") for field in fields)]
     return [f"plant not found: {what}" for what in lost] + [f"found beside the plants: {name}" for name in beside]
@@ -207,8 +244,9 @@ def judge(work: Path) -> tuple[Found, list[str]]:
     """The constant fields of the tree, and what is wrong with the verdict on the plants."""
     rows = judged()
     recipes = {top: recipe(top) for top in (WINDOW, CROSSING.stem)}
+    plants = {top: [plant for plant in spotted_plants() if plant.module == top] for top in recipes}
     jobs = [(top, sources) for top, (_, sources) in recipes.items()]
-    jobs += [(top, planted(top, sources, work / f"plants_{top}")) for top, (_, sources) in recipes.items()]
+    jobs += [(top, planted(plants[top], sources, work / f"plants_{top}")) for top, (_, sources) in recipes.items()]
     with ThreadPoolExecutor() as pool:
         placed = pool.submit(field_bits, {row.kind for row in rows}, work)
         nets = [pool.submit(netlist, top, recipes[top][0], sources, work / f"job{at}")
@@ -216,7 +254,7 @@ def judge(work: Path) -> tuple[Found, list[str]]:
         found = [constant_fields([row for row in rows if row.module == top], net.result(), placed.result())
                  for (top, _), net in zip(jobs, nets)]
     tree = {key: bits for one in found[:len(recipes)] for key, bits in one.items()}
-    return tree, [line for top, one in zip(recipes, found[len(recipes):]) for line in misjudged(top, tree, one)]
+    return tree, [line for top, one in zip(recipes, found[len(recipes):]) for line in misjudged(plants[top], tree, one)]
 
 
 def report(found: Found) -> int:

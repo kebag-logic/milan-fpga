@@ -10,13 +10,17 @@ milan_soc.py that make and join the whole face, and refuses every other line the
 
   a line that names a struct input, as a string or as a keyword
   a use of the face's signals, `<host>.ctl`
-  a key of the datapath's ports that is computed, in add_milan_datapath
+  a use of the dict `ports` in add_milan_datapath that does not show which ports it wires or drops
 
-A change that needs such a line must bring a rule for it here. When the tree is clean, planted lines are judged in
+Five forms show it: the one `ports = dict(name=...)`, `ports["name"]`, `ports.update(name=...)`,
+`ports.update(extra_ports)` and `**ports` in the datapath's Instance. Any other dict there is not judged.
+
+A change that needs a refused line must bring a rule for it here. When the tree is clean, planted lines are judged in
 copies of the text, so that a reader gone blind fails the run.
 
-The limits: a computed key in a dict that another function builds is not seen. The join of the face with the mailbox
-is judged by sw/litex/test_ctrl_crossing.py, and the modules that make the values by syn/yosys/check_struct_fields.py.
+The limits: a computed key in `extra_ports`, which another function builds, is not seen. The join of the face with the
+mailbox is judged by sw/litex/test_ctrl_crossing.py, and the modules that make the values by
+syn/yosys/check_struct_fields.py.
 In a simulation or a test image a line that names a struct input is printed only: the product does not read it.
 
 check_tied_inputs.sh runs this script.
@@ -104,20 +108,34 @@ def struct_named(node: ast.AST, ports: dict[str, str]) -> str:
     return next((port for port in (word, word.removeprefix("i_")) if port in ports), "")
 
 
-def computed_keys(tree: ast.AST) -> list[ast.AST]:
-    """The places in BUILDER that give the datapath's `ports` a key that is no string literal."""
+def _by_name(call: ast.AST, name: str) -> bool:
+    """Whether `call` calls `name` with keywords alone, each written out."""
+    return called(call) == name and not call.args and all(keyword.arg for keyword in call.keywords)
+
+
+def shows_its_ports(use: ast.Name, above: dict[int, ast.AST]) -> bool:
+    """Whether this use of the dict `ports` is one of the forms that show which ports they wire."""
+    parent = above[id(use)]
+    if isinstance(parent, ast.Assign):
+        return parent.targets == [use] and _by_name(parent.value, "dict")
+    if isinstance(parent, ast.Subscript):
+        return parent.value is use and isinstance(parent.slice, ast.Constant)
+    if isinstance(parent, ast.keyword):
+        return parent.arg is None and called(above[id(parent)]) == "Instance"
+    call = above[id(parent)]
+    return isinstance(parent, ast.Attribute) and (_by_name(call, "update")
+                                                  or ast.unparse(call) == "ports.update(extra_ports)")
+
+
+def hidden_uses(tree: ast.AST) -> list[ast.Name]:
+    """The uses of the dict `ports` in BUILDER that hide which ports they wire, and each start of it but the first."""
     builders = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == BUILDER]
-    found = []
-    for node in ast.walk(builders[0]) if builders else []:
-        keys = []
-        if isinstance(node, ast.Subscript) and ast.unparse(node.value) == "ports":
-            keys = [node.slice]
-        elif isinstance(node, ast.Dict):
-            keys = [key for key in node.keys if key]        # `**other` has no key here: see the limits above
-        elif isinstance(node, ast.DictComp):
-            keys = [node.key]
-        found += [key for key in keys if not isinstance(key, ast.Constant)]
-    return found
+    if len(builders) != 1:
+        raise Unreadable(f"{len(builders)} functions {BUILDER}, not one")
+    above = {id(child): node for node in ast.walk(builders[0]) for child in ast.iter_child_nodes(node)}
+    uses = [node for node in ast.walk(builders[0]) if isinstance(node, ast.Name) and node.id == "ports"]
+    starts = sorted((use for use in uses if isinstance(use.ctx, ast.Store)), key=lambda use: use.lineno)
+    return [use for use in uses if use in starts[1:] or not shows_its_ports(use, above)]
 
 
 def product(ports: dict[str, str], source: str) -> list[str]:
@@ -130,7 +148,7 @@ def product(ports: dict[str, str], source: str) -> list[str]:
         if len(places) != 1:
             found.append(f"`{' '.join(text.split())}` stands there {len(places)} times, not once")
         face |= {id(part) for place in places for part in ast.walk(place)}
-    refused = [(key, "a computed key of the datapath's ports") for key in computed_keys(tree)]
+    refused = [(use, "hides which of the datapath's ports it wires or drops: name each") for use in hidden_uses(tree)]
     for node in nodes:
         if struct_named(node, ports):
             refused.append((node, f"names {struct_named(node, ports)}"))
@@ -149,10 +167,24 @@ PLANTS = (
     ('host.comb += ctrl_split_field(face, "i_ctl_face", "identify").eq(0)', "names i_ctl_face"),
     ("host.ctl = ctrl_split_signals()", "stands there 2 times"),
     ("for signal in host.ctl.values(): host.comb += signal.eq(0)", "uses `host.ctl`"),
-    ('for name in names: ports["i_" + name] = 0', "a computed key"),
-    ('ports.update({f"i_{name}": 0 for name in names})', "a computed key"),
-    ('ports.update({f"i_{names[0]}": 0})', "a computed key"),
+    ('for name in names: ports["i_" + name] = 0', "hides which"),
+    ('ports.update({f"i_{name}": 0 for name in names})', "hides which"),
+    ('ports.update({f"i_{names[0]}": 0})', "hides which"),
+    ('ports.update(**{f"i_{name}": 0 for name in names})', "hides which"),
+    ('ports.update(dict.fromkeys([f"i_{name}" for name in names], 0))', "hides which"),
+    ('ports.update((f"i_{name}", 0) for name in names)', "hides which"),
+    ('ports.update(dict(zip([f"i_{name}" for name in names], idle)))', "hides which"),
+    ('for name in names: ports.pop(f"i_{name}")', "hides which"),
+    ('for name in names: ports.setdefault(f"i_{name}", 0)', "hides which"),
+    ('wires = ports; wires[f"i_{names[0]}"] = 0', "hides which"),
+    ("ports = dict(ports, **stubs)", "hides which"),
+    ("ports |= idle_face()", "hides which"),
+    ('ports = dict(i_i_link_up=ports["i_i_link_up"])', "hides which"),
     ('ports["i_i_reboot_req"] = host.idle', ""),
+    ("ports.update(i_i_link_up=host.link, i_i_key=0)", ""),
+    ('ports["i_i_mac_speed"] = {SPEED_100M: 1, SPEED_1G: 2}[speed]', ""),
+    ('dp_params["p_SHAPE_P"] = {Shape.SMALL: 0, Shape.FULL: 1}[shape]', ""),
+    ('dp_params.update({f"p_{name}_P": int(value) for name, value in levers.items()})', ""),
 )
 #: Planted declarations: the port's line in milan_datapath.sv as this, and the words of the refusal, "" for a pass.
 FACE_PORT = re.compile(r"input  wire mbx_face_t +i_ctl_face,")
