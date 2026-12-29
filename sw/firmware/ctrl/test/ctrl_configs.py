@@ -386,6 +386,9 @@ OUTSIDE = {
                                             "srp_wire_compare.py; it compiles nothing",
     "tests/steps/aecp_owed_notice_steps.py": "the owed-notice feature's steps (#894): pins its model's rules to the "
                                              "text of aecp.c, aecp.h and aecp_mbx.h; it compiles nothing",
+    # the wire timing of the split placement (#868, tb/verilator/ctrl_wire_timing/run.py): its grader
+    "tb/verilator/ctrl_wire_timing/wire_grade.py": "grades a run's log and reads CTRL_PLAT_PHY_STEP_US from "
+                                                   "ctrl_plat_phy.h; it compiles nothing",
     # the split build's SRP transmit path (#867, make -C tb/verilator/milan_dp srptx): its grader
     "tb/verilator/milan_dp/srptx_grade.py": "grades the split half's SRP transmit captures (#867), MSRP through "
                                             "srp_wire_compare.py; it compiles nothing",
