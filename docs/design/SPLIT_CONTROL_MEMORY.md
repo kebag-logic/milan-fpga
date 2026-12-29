@@ -72,8 +72,8 @@ It also requires the split export to hand the generator the pieces.
 The [region-decode simulation](../../tb/verilator/ctrl_region_decode/README.md) runs the generated CPU.
 It fetches and loads at the last word of each region and at each seam between pieces.
 It also fetches and loads one word past each region's end, where the access must fault before the bus.
-It reads the netlist's own fetch and load decode at every 32-bit address against the SoC's regions.
-Each of its two planted decodes, the single mask and the power-of-two cover, fails checks it names.
+It reads the netlist's own fetch, load and cache decode at every 32-bit address against the SoC's regions.
+Each of its three planted decodes, the single mask, the power-of-two cover and a cached device window, fails checks it names.
 
 [`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld) links the firmware into these regions.
 It includes `regions.ld`, which `ctrl_memory.py regions` writes.

@@ -11,7 +11,10 @@ combinational fault terms, its PMAs:
     fault. LsuPlugin_logic_onPma_cached_rsp_fault decides what the data cache
     may refill (its argument is {store}: a load is 1'b0), and
     LsuPlugin_logic_onPma_io_rsp_fault what may pass it by, uncached (its
-    argument is {size, store}: a word load is 3'b100).
+    argument is {size, store}: a word load is 3'b100);
+  - cache: the first of those two alone. The uncached term admits every
+    readable region, so the load decode misses a cached term that admits a
+    device or leaves out part of a cached region.
 
 Stores are not graded: #791 is the fetch and load decode.
 
@@ -23,9 +26,9 @@ origin | size upward. Evaluating every combination of the union of those
 bits, the other bits zero, therefore decides the term at every one of the
 2^32 addresses. A port admits an address when any of its terms does, and its
 decode is exact when the addresses it admits are exactly the regions of that
-access's mode: x for a fetch, r for a load. Any other
-use of the address, or a construct this reader does not know, is refused by
-name rather than guessed.
+access's mode: x for a fetch, r for a load, c for the cache. Any other use of
+the address, or a construct this reader does not know, is refused by name
+rather than guessed.
 
     python3 decode.py <VexiiRiscvLitex_*.v> <regions.json>
 
@@ -37,13 +40,18 @@ read.
 """
 from __future__ import annotations
 
+import bisect
+import functools
 import json
+import operator
 import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
 
-
+#: A signal at every enumerated address at once: one column for each bit, the lowest first. A column is an integer
+#: whose bit r is the signal's bit at the r-th address.
+Value = tuple[int, ...]
 
 class Fault(NamedTuple):
     """One fault term: its signal, the address it reads, and its access argument (name, value) or None."""
@@ -61,6 +69,8 @@ PORTS = {
                     ('LsuPlugin_pmaBuilder_l1_argsBits', 0b0)),
               Fault('LsuPlugin_logic_onPma_io_rsp_fault', 'LsuPlugin_pmaBuilder_io_addressBits',
                     ('LsuPlugin_pmaBuilder_io_argsBits', 0b100))), 'r'),
+    'cache': ((Fault('LsuPlugin_logic_onPma_cached_rsp_fault', 'LsuPlugin_pmaBuilder_l1_addressBits',
+                     ('LsuPlugin_pmaBuilder_l1_argsBits', 0b0)),), 'c'),
 }
 #: More bits than this would make the enumeration slow; no shipping netlist comes near it.
 MAX_BITS = 24
@@ -211,53 +221,67 @@ class Term:
 
     def constant(self, node: tuple) -> int:
         """A subtree that reads no free input, as its value."""
-        value, _ = self.evaluate(node, {})
-        if not isinstance(value, int):
-            raise Unreadable('a mask that is not a constant')
-        return value
+        return sum(column << bit for bit, column in enumerate(self.evaluate(node, {}, 1)))
 
-    def evaluate(self, node: tuple, env: dict) -> tuple[object, int]:
-        """The node's value and width; the free inputs come from env, ints or arrays of them."""
+    def evaluate(self, node: tuple, env: dict[str, Value], every: int) -> Value:
+        """The node's value at every address at once; the free inputs come from env."""
         kind = node[0]
         if kind == 'const':
-            return node[1], node[2]
+            return constant_value(node[1], node[2], every)
         if kind == 'id':
             if node[1] not in env:
                 raise Unreadable(f'{node[1]} has no value here')
-            return env[node[1]], node[2] or 32
+            return env[node[1]]
         if kind == 'wire':
-            value, width = self.evaluate(node[2], env)
-            return value, node[1] or width
-        if kind == 'bit':
-            value, _ = self.evaluate(node[2], env)
-            return (value >> node[1]) & 1, 1
-        if kind == 'un':
-            value, width = self.evaluate(node[2], env)
-            full = (1 << width) - 1
-            if node[1] == '~':
-                return ~value & full, width
-            return truth({'!': value == 0, '|': value != 0, '&': value == full}[node[1]]), 1
+            value = self.evaluate(node[2], env, every)
+            return widened(value, node[1])[:node[1]] if node[1] else value
         if kind == 'cat':
-            value, width = 0, 0
-            for part in node[1:]:
-                v, w = self.evaluate(part, env)
-                value, width = (value << w) | v, width + w
-            if width > 64:
-                raise Unreadable('a concatenation wider than 64 bits')
-            return value, width
-        a, wa = self.evaluate(node[2], env)
-        b, wb = self.evaluate(node[3], env)
-        op = node[1]
-        if op in ('&', '|', '^'):
-            return {'&': lambda: a & b, '|': lambda: a | b, '^': lambda: a ^ b}[op](), max(wa, wb)
-        if op in ('==', '!='):
-            return truth(a == b) if op == '==' else truth(a != b), 1
-        return (truth((a != 0) & (b != 0)) if op == '&&' else truth((a != 0) | (b != 0))), 1
+            return tuple(column for part in reversed(node[1:]) for column in self.evaluate(part, env, every))
+        if kind == 'bit':
+            value = self.evaluate(node[2], env, every)
+            if node[1] >= len(value):
+                raise Unreadable(f'bit {node[1]} of a value of {len(value)} bits')
+            return (value[node[1]],)
+        if kind == 'un':
+            return unary(node[1], self.evaluate(node[2], env, every), every)
+        return binary(node[1], self.evaluate(node[2], env, every), self.evaluate(node[3], env, every), every)
 
 
-def truth(value: object) -> object:
-    """A comparison's result as 0 or 1, for an int or an array."""
-    return int(value) if isinstance(value, bool) else value.astype('uint64')
+def constant_value(number: int, width: int, every: int) -> Value:
+    """A number, the same at every address."""
+    return tuple(every if number >> bit & 1 else 0 for bit in range(width))
+
+
+def widened(value: Value, width: int) -> Value:
+    """The value with zeros above it, up to `width` bits."""
+    return value + (0,) * (width - len(value))
+
+
+def any_bit(value: Value) -> int:
+    """Where the value is not zero."""
+    return functools.reduce(operator.or_, value, 0)
+
+
+def unary(op: str, value: Value, every: int) -> Value:
+    """! ~ and the reductions | and &."""
+    if op == '~':
+        return tuple(column ^ every for column in value)
+    return ({'!': every ^ any_bit(value), '|': any_bit(value),
+             '&': functools.reduce(operator.and_, value, every)}[op],)
+
+
+def binary(op: str, a: Value, b: Value, every: int) -> Value:
+    """An operator between two values, the shorter one widened."""
+    if op == '&&':
+        return (any_bit(a) & any_bit(b),)
+    if op == '||':
+        return (any_bit(a) | any_bit(b),)
+    width = max(len(a), len(b))
+    pairs = list(zip(widened(a, width), widened(b, width)))
+    if op in ('==', '!='):
+        differ = any_bit(tuple(x ^ y for x, y in pairs))
+        return (differ if op == '!=' else differ ^ every,)
+    return tuple({'&': operator.and_, '|': operator.or_, '^': operator.xor}[op](x, y) for x, y in pairs)
 
 
 def region_bits(regions: list) -> int:
@@ -269,38 +293,52 @@ def region_bits(regions: list) -> int:
     return bits
 
 
-def representatives(bits: int) -> object:
-    """Every address whose bits outside `bits` are zero, as an array."""
-    import numpy as np
-    positions = [b for b in range(32) if bits >> b & 1]
-    if len(positions) > MAX_BITS:
-        raise Unreadable(f'{len(positions)} address bits to enumerate, more than {MAX_BITS}')
-    index = np.arange(1 << len(positions), dtype='uint64')
-    address = np.zeros_like(index)
-    for j, b in enumerate(positions):
-        address |= ((index >> np.uint64(j)) & np.uint64(1)) << np.uint64(b)
-    return address
+class Representatives:
+    """Every address whose bits outside `bits` are zero, in ascending order: the rows of a column."""
+
+    def __init__(self, bits: int) -> None:
+        self.positions = [b for b in range(32) if bits >> b & 1]
+        if len(self.positions) > MAX_BITS:
+            raise Unreadable(f'{len(self.positions)} address bits to enumerate, more than {MAX_BITS}')
+        self.count = 1 << len(self.positions)
+        self.every = (1 << self.count) - 1
+
+    def address(self, row: int) -> int:
+        """The address of one row; the end of the address space for the row past the last."""
+        if row == self.count:
+            return 1 << 32
+        return sum((row >> j & 1) << b for j, b in enumerate(self.positions))
+
+    def value(self) -> Value:
+        """The address itself. Its j-th enumerated bit is 0 for 2**j rows, then 1 for 2**j rows, and so on."""
+        columns = [0] * 32
+        for j, b in enumerate(self.positions):
+            half = 1 << j
+            columns[b] = self.every // ((1 << 2 * half) - 1) * (((1 << half) - 1) << half)
+        return tuple(columns)
+
+    def within(self, origin: int, size: int) -> int:
+        """Where the address is in [origin, origin + size)."""
+        first, end = (bisect.bisect_left(range(self.count), bound, key=self.address)
+                      for bound in (origin, origin + size))
+        return (1 << end) - (1 << first)
+
+    def spans(self, column: int) -> list[tuple[int, int]]:
+        """The addresses where the column is set, as [start, end) spans of the rows."""
+        edges, rows = column ^ column << 1, []
+        while edges:
+            rows.append(lowest(edges))
+            edges &= edges - 1
+        return [(self.address(a), self.address(b)) for a, b in zip(rows[::2], rows[1::2])]
 
 
-def spans(addresses: object, flags: object) -> list[tuple[int, int]]:
-    """The admitted addresses among the sorted representatives, as [start, end) spans of them."""
-    out, start = [], None
-    order = addresses.argsort()
-    addrs, marks = addresses[order], flags[order]
-    for a, m in zip(addrs.tolist(), marks.tolist()):
-        if m and start is None:
-            start = a
-        elif not m and start is not None:
-            out.append((start, a))
-            start = None
-    if start is not None:
-        out.append((start, 1 << 32))
-    return out
+def lowest(column: int) -> int:
+    """The first row where the column is set."""
+    return (column & -column).bit_length() - 1
 
 
 def check(netlist: Path, regions: list) -> list[tuple[str, bool, str]]:
     """For each port, whether it admits exactly the SoC's regions of its mode, with the evidence."""
-    import numpy as np
     text = netlist.read_text()
     results = []
     for port, (faults, mode) in PORTS.items():
@@ -309,25 +347,25 @@ def check(netlist: Path, regions: list) -> list[tuple[str, bool, str]]:
         bits = region_bits(regions)
         for mask in {m for term in terms for m in term.masks}:
             bits |= mask
-        addrs = representatives(bits)
-        admitted = np.zeros(addrs.shape, dtype=bool)
+        rows = Representatives(bits)
+        admitted = 0
         for term, fault in zip(terms, faults):
-            env = {fault.address: addrs, **(dict([fault.argument]) if fault.argument else {})}
-            admitted |= np.asarray(term.evaluate(term.tree, env)[0]) == 0
-        want = np.zeros(addrs.shape, dtype=bool)
-        for origin, size, *_ in want_regions:
-            want |= (addrs >= np.uint64(origin)) & (addrs < np.uint64(origin + size))
-        wrong = addrs[admitted != want]
-        got = spans(addrs, admitted)
-        detail = (f'{len(addrs)} representatives of {bin(bits).count("1")} bits; admits '
-                  + ', '.join(f'[0x{a:08x}, 0x{b:08x})' for a, b in got)
+            env = {fault.address: rows.value()}
+            if fault.argument:
+                name, number = fault.argument
+                env[name] = constant_value(number, term.widths.get(name) or 32, rows.every)
+            admitted |= rows.every ^ any_bit(term.evaluate(term.tree, env, rows.every))
+        want = functools.reduce(operator.or_, (rows.within(origin, size) for origin, size, *_ in want_regions), 0)
+        wrong = admitted ^ want
+        detail = (f'{rows.count} representatives of {len(rows.positions)} bits; admits '
+                  + ', '.join(f'[0x{a:08x}, 0x{b:08x})' for a, b in rows.spans(admitted))
                   + f'; wants the {mode} regions '
                   + ', '.join(f'[0x{o:08x}, 0x{o + s:08x})' for o, s, *_ in want_regions))
-        if len(wrong):
-            first = int(wrong.min())
-            detail += (f'; first difference 0x{first:08x}, '
-                       f'{"admitted outside" if admitted[addrs == first][0] else "refused inside"} the regions')
-        results.append((f'the {port} decode admits exactly the SoC regions it may {port}', not len(wrong), detail))
+        if wrong:
+            first = lowest(wrong)
+            detail += (f'; first difference 0x{rows.address(first):08x}, '
+                       f'{"admitted outside" if admitted >> first & 1 else "refused inside"} the regions')
+        results.append((f'the {port} decode admits exactly the SoC regions it may {port}', not wrong, detail))
     return results
 
 

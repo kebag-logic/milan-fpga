@@ -16,6 +16,7 @@ The window is specified by the [control host interface contract](../../../docs/r
 ## Run
 
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator, and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
+LiteX's simulation export also needs the tapcfg data, which [`platform_image_pins.txt`](../../../sw/litex/platform_image_pins.txt) pins.
 Keep the build directory outside the checkout:
 
 ```sh

@@ -2022,7 +2022,7 @@ row in a LiteX leg on a worker of its own. The legs are derived from
 (attempts 1 and 3) and 41705989293 (attempts 1 and 2), and each must fit at
 `LARGEST`, which a later, larger hosted time raises. Until the control CPU
 simulations joined (#1230), `SECONDS` held run 41583428850's own times; cut by
-those, one leg would have held 1029 seconds at `LARGEST`. Inside the old aggregate, after a builder leg in the same job, members
+those, one leg would hold 909 seconds at `LARGEST`, 17 under its budget. Inside the old aggregate, after a builder leg in the same job, members
 cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
 with no measured time, a measurement for a member the inventory lost, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
@@ -2035,22 +2035,31 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 854
-seconds (`test_soc_timing_cuts`, `test_ctrl_region_decode`,
-`test_nvm_split_target` and a short one), 853 (`test_gptp_tx_timestamp`,
-`test_ctrl_ledger`, `test_cpu_memory_port_cdc` and four short ones) and 850
-(`test_retained_cdc_storage`, `test_ctrl_memory`, `test_ctrl_chi_window`
-and four short ones). `test_ctrl_ledger` (#1171) enters at 240
-seconds until its first hosted verdict row; locally it took 116 with the CPU
-metadata cached and 281 cold on busy CPUs.
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 746
+seconds (`test_soc_timing_cuts`, `test_cpu_memory_port_cdc`,
+`test_nvm_split_target` and nine short ones), 755 (`test_gptp_tx_timestamp`
+and `test_ctrl_ledger`) and 829 (`test_retained_cdc_storage`,
+`test_ctrl_memory`, `test_ctrl_chi_window` and `test_ctrl_region_decode`).
+`test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
+eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
 
 `test_ctrl_chi_window`, `test_ctrl_region_decode` and `test_nvm_split_target`
-(#1230) run three simulations of the split CPU that no job started before. Each
-is a few lines over [`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py),
-which runs the simulation's own `run.py` and requires its verdict line beside
-its exit status. They enter at 167, 196 and 143 seconds, their local times on
-four busy CPUs with a cold CPU generator times #998's 1.41, until their first
-hosted verdict rows.
+(#1230) run three simulations of the split CPU that no job started before, the
+last of them its self-test only. Each is a few lines over
+[`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py), which runs the
+simulation's own `run.py` and requires its verdict line beside its exit status.
+They enter at 106, 103 and 32 seconds until their first hosted verdict
+rows: their local times, 75, 73 and 22 seconds on two CPUs in a Python
+environment made as the worker makes it, times #998's 1.41.
+
+Four members generate a CPU, and no setup step compiles the generator
+([`ci_scala_deps.py`](../../scripts/ci_scala_deps.py)). The first of them in a
+leg compiles it for the others there: locally `test_ctrl_region_decode` took
+363 seconds to its netlist when it compiled, and 73 in all after another
+member had. The figures of `test_ctrl_ledger` and `test_ctrl_memory` hold the
+compile. Those of `test_ctrl_chi_window` and `test_ctrl_region_decode` leave it
+out, so the cut puts each of these two only into a leg that holds one of the
+others (`GENERATORS`), and refuses when none does.
 
 The LiteX workers carry none of the three caches the builder workers share: the
 sv2v archive, the pinned pip downloads and the generated CPU metadata. They
@@ -2129,6 +2138,9 @@ worker, installs
 [`sw/litex/platform_image_pins.txt`](../../sw/litex/platform_image_pins.txt)
 in a step of its own, and the job's submodule step also initializes
 `third_party/lwSRP` and `third_party/tsn-c-stack`, whose sources it links.
+The same file pins the tapcfg data, whose directory LiteX's simulation export
+reads for `test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230); without
+it that export stops.
 
 `actions/checkout` does not populate submodules. Both this job and the hosted
 `docs-check` job run the full builder, whose source gates consume
@@ -3800,8 +3812,8 @@ row over the runs with the legs apart, 41583428850, 41678609075 attempts 1
 and 3 and 41705989293 attempts 1 and 2, where `test_soc_timing_cuts` took 240,
 369, 510, 409 and 472 seconds, `test_gptp_tx_timestamp` 461, 246, 462, 459 and
 477, and `test_ctrl_memory` 280, 224, 284, 240 and 277. At `LARGEST` the legs
-hold 854, 853 and 850 seconds, so the LiteX workers project cold at 2028, 2027
-and 2024 seconds, and at 1597, 1596 and 1593 with Verilator restored. Before
+hold 746, 755 and 829 seconds, so the LiteX workers project cold at 1920, 1929
+and 2003 seconds, and at 1489, 1498 and 1572 with Verilator restored. Before
 `test_ctrl_ledger` joined them (#1171) their measured spans were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
 and 1178 in run 41678609075 attempt 1, 906, 930 and 1194 in its attempt 3,
 1414, 1148 and 1233 in run 41705989293 attempt 1, and 907, 909 and 948 in its
@@ -3811,7 +3823,7 @@ Each elaborate worker is compared with its own 45-minute limit, 2700 seconds,
 not with the workflow's 30 minutes, which #737 acceptance 1 keeps open. The
 table below states each margin. `LEG_BUDGET` is 2700 less 600 seconds of
 stated headroom for hosted variance, the setup, the cold Verilator build and
-the self-test: 926 seconds, against the 854 the fullest leg holds at
+the self-test: 926 seconds, against the 829 the fullest leg holds at
 `LARGEST`. `scripts/ci_litex_legs.py` derives it from those named constants,
 and `ci_gate_workflows_selftest.py`, through the LiteX leg controls, requires
 each LiteX worker's generated limit to equal the 2700 seconds it starts from.
@@ -3885,9 +3897,9 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `docs-gates-4` | 879 | 1620 | 741 |
 | `elaborate-gates-0` | 1869 | 2700 | 831 |
 | `elaborate-gates-1` | 1858 | 2700 | 842 |
-| `elaborate-gates-2 (cold)` | 2028 | 2700 | 672 |
-| `elaborate-gates-3 (cold)` | 2027 | 2700 | 673 |
-| `elaborate-gates-4 (cold)` | 2024 | 2700 | 676 |
+| `elaborate-gates-2 (cold)` | 1920 | 2700 | 780 |
+| `elaborate-gates-3 (cold)` | 1929 | 2700 | 771 |
+| `elaborate-gates-4 (cold)` | 2003 | 2700 | 697 |
 | `yosys-tool (cold)` | 720 | 1044 | 324 |
 | `yosys-shards 0/4` | 554 | 1044 | 490 |
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
@@ -3952,13 +3964,12 @@ Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
-with Verilator restored, and LiteX worker 2 at 2028 at a cold Verilator key;
-their largest measured job times were 1535 and, before #1171 moved a simulation
-to worker 3, 1148 seconds. With the
-323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
-and at 2351, about 39.2 minutes, cold: 392 and 551 seconds above thirty
+with Verilator restored, and LiteX worker 4 at 2003 at a cold Verilator key;
+their largest measured job times were 1535 and, with worker 4's members of then,
+1233 seconds. With the 323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
+and at 2326, about 38.8 minutes, cold: 392 and 526 seconds above thirty
 minutes. (Before #1171, LiteX worker 4 at 1968 gave 2291 cold; before #1230,
-worker 3 at 2020 gave 2343.) Before run 41705989293 raised the setup and the allowance, the
+worker 3 at 2035 gave 2358.) Before run 41705989293 raised the setup and the allowance, the
 allowance was 278 seconds and the figures 1893 and 1991; before attempt 3 of
 run 41678609075 raised the aggregate's figure, they were 218 and 1833. These and
 attempt 1's 1603 seconds are restated without the same 120-second interval: they

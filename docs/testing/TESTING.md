@@ -1029,7 +1029,8 @@ of the control host interface window. `test_nvm_split_target.py` runs the
 self-test of [`nvm_split_target`](../../tb/verilator/nvm_split_target/README.md),
 its graders and planted defects without the simulation, which takes hours. A
 member passes only when its simulation exits 0 and prints its verdict
-([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). To add one, write
+([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). The first two need
+the packages of `sw/litex/platform_image_pins.txt`. To add one, write
 the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
 in `scripts/ci_litex_legs.py`.
 

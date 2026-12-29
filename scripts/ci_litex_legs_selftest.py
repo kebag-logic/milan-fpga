@@ -14,7 +14,7 @@ from collections.abc import Callable
 from unittest.mock import patch
 
 import ci_litex_legs
-from ci_litex_legs import LARGEST, LEG_BUDGET, LEGS, SECONDS, partition, union
+from ci_litex_legs import GENERATORS, LARGEST, LEG_BUDGET, LEGS, SECONDS, partition, union
 import ci_builder_legs
 from ci_gate_workflows import (BUILDER_CACHES, BUILDER_WORKERS, CARRIERS, LITEX_COMMAND, LITEX_SETUP, LITEX_SPLIT,
                                LITEX_WORKERS, METADATA_STEPS, ROOT, builder_caches, gate_graph, generate,
@@ -72,6 +72,13 @@ def partition_controls(names: list[str]) -> None:
     grown = {**LARGEST, names[0]: LEG_BUDGET + 1}
     refused(lambda: partition(names, largest=grown), "a leg over its budget at its largest seconds",
             "at its largest")
+    # A member whose seconds leave out the CPU generator's compile runs where another's hold it (#1230).
+    borrowers = [name for name, compiles in GENERATORS.items() if not compiles]
+    assert borrowers and set(GENERATORS) <= set(names), GENERATORS
+    assert all(any(GENERATORS.get(name) for name in leg) for leg in legs if set(borrowers) & set(leg)), legs
+    first = {**SECONDS, borrowers[0]: LEG_BUDGET}
+    refused(lambda: partition(names, first, largest=first), "a CPU generated before any leg holds the compile",
+            "measure it with the compile")
     print(f"LiteX partition: {len(names)} members in {LEGS} legs of "
           + ", ".join(str(sum(SECONDS[name] for name in leg)) for leg in legs) + " measured seconds, at their largest "
           + ", ".join(str(sum(LARGEST[name] for name in leg)) for leg in legs))
