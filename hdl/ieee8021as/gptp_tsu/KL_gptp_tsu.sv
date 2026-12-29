@@ -80,11 +80,11 @@ module KL_gptp_tsu
     input  wire                       rec_valid_i,
     input  wire                       rec_kind_i,   //! 0 = frame, 1 = echo
     input  wire [TXTS_OIDX_W_P-1:0]   rec_oidx_i,   //! not used: the frame is found by type and sequenceId
-    input  wire [TXTS_GEN_W_P-1:0]    rec_gen_i,
-    input  wire [3:0]                 rec_type_i,
-    input  wire [15:0]                rec_seq_i,
-    input  wire [TXTS_DELTA_W_P-1:0]  rec_delta_i,
-    input  wire                       rec_abort_i,
+    input  wire [TXTS_GEN_W_P-1:0]    rec_gen_i,  //! the generation that the observer has
+    input  wire [3:0]                 rec_type_i,  //! messageType
+    input  wire [15:0]                rec_seq_i,  //! sequenceId
+    input  wire [TXTS_DELTA_W_P-1:0]  rec_delta_i,  //! the observer's clocks from the first octet to the sequenceId
+    input  wire                       rec_abort_i,  //! the frame was cut short: no time
 
     //! ---- the generation for the observer ----
     output logic                      seal_req_o,
@@ -93,7 +93,7 @@ module KL_gptp_tsu
 
     //! ---- the time of the frame on the receive side, read at its last beat ----
     output logic                      rx_event_o,    //! it is a whole event message, and rx_stamp_ns_o its time
-    output logic [63:0]               rx_stamp_ns_o,
+    output logic [63:0]               rx_stamp_ns_o,  //! the PHC at the frame's first beat, less the receive latency
 
     //! ---- the transmit records, the oldest first, held until taken ----
     output logic                      tx_valid_o,

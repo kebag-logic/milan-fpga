@@ -20,9 +20,17 @@
 
 namespace {
 
-constexpr uint64_t IN_LAT = 656, OUT_LAT = 219, IN_LAT_MII = 912, OUT_LAT_MII = 340;   // tb_gptp_tsu.sv
-constexpr uint64_t CORR = 426, CORR_MII = 3770;                                        // GPTP_PLANE.md
-constexpr double BOUND = 11.2, BOUND_MII = 12.6;                                       // GPTP_PLANE.md, ns
+// tb_gptp_tsu.sv
+constexpr uint64_t IN_LAT = 656;
+constexpr uint64_t OUT_LAT = 219;
+constexpr uint64_t IN_LAT_MII = 912;
+constexpr uint64_t OUT_LAT_MII = 340;
+// GPTP_PLANE.md
+constexpr uint64_t CORR = 426;
+constexpr uint64_t CORR_MII = 3770;
+// GPTP_PLANE.md, ns
+constexpr double BOUND = 11.2;
+constexpr double BOUND_MII = 12.6;
 constexpr unsigned GUARD = 203;                                                        // GPTP_PLANE.md, clocks
 constexpr unsigned SETTLE = 600;   // clocks after a reset until the seal has its echo
 constexpr uint64_t DP_PS = 20000;
@@ -41,20 +49,25 @@ void check(bool ok, const char *what, double got = 0, double exp = 0)
 
 struct Rec {
 	bool ok;
-	unsigned type, seq;
+	unsigned type;
+	unsigned seq;
 	uint64_t ns;
 };
 
 struct Report {
-	unsigned type, seq;
+	unsigned type;
+	unsigned seq;
 	bool kind = false;
-	unsigned gen = 1, ds = 45, dm = 90;
+	unsigned gen = 1;
+	unsigned ds = 45;
+	unsigned dm = 90;
 	bool abort = false;
 };
 
 struct Octet {
 	uint8_t data;
-	bool valid, ready;
+	bool valid;
+	bool ready;
 	bool first;        // the first symbol after the start-of-frame delimiter goes to the pads at this clock's edge
 };
 
@@ -81,8 +94,15 @@ std::vector<uint8_t> gptp(unsigned type, unsigned seq, size_t len = 60, uint64_t
 struct Bench {
 	Vtb_gptp_tsu t;
 	uint64_t phc = 1'000'000'000'000ull;
-	uint64_t now = 0, dp_at = DP_PS, eth_at = 3000, eth_ps = 8000;   // ps
-	std::deque<Rec> s, m, rs, rm;
+	// ps
+	uint64_t now = 0;
+	uint64_t dp_at = DP_PS;
+	uint64_t eth_at = 3000;
+	uint64_t eth_ps = 8000;
+	std::deque<Rec> s;
+	std::deque<Rec> m;
+	std::deque<Rec> rs;
+	std::deque<Rec> rm;
 	std::deque<Octet> pads;
 	std::vector<double> left;      // true PHC time at which each driven frame's first symbol left
 	bool take = true;
@@ -155,8 +175,10 @@ struct Bench {
 	}
 
 	// ---- receive: one frame, eight octets a beat; returns the PHC at its first accepted beat ----
-	bool ev_s = false, ev_m = false;
-	uint64_t at_s = 0, at_m = 0;
+	bool ev_s = false;
+	bool ev_m = false;
+	uint64_t at_s = 0;
+	uint64_t at_m = 0;
 	uint64_t receive(const std::vector<uint8_t> &f, bool bad = false, unsigned stall = 0, unsigned idle = 3)
 	{
 		uint64_t first = 0;
@@ -319,7 +341,8 @@ void seal_checks(Bench &b)
 	b.run(GUARD + 5);
 	b.report({0x2, 1});
 	check(b.s.empty(), "T0 no record before the first request for the seal", double(b.s.size()), 0);
-	unsigned rises = 0, last = b.t.s_seal_req_o;
+	unsigned rises = 0;
+	unsigned last = b.t.s_seal_req_o;
 	for (unsigned i = 0; i < 4 * 514; i++) {
 		b.tick();
 		rises += b.t.s_seal_req_o && !last;
@@ -405,7 +428,8 @@ void transmit_checks(Bench &b)
 	check(b.s.size() == 1 && !b.s.back().ok, "T6 a frame of generation 0 gets no time");
 	b.report({0x0, 9});
 	check(!b.s.back().ok, "T6 the seal is open again: a report of generation 1 needs the echo first");
-	unsigned rises = 0, last = b.t.s_seal_req_o;
+	unsigned rises = 0;
+	unsigned last = b.t.s_seal_req_o;
 	for (unsigned i = 0; i < 2 * 514; i++) {
 		b.tick();
 		rises += b.t.s_seal_req_o && !last;
@@ -470,7 +494,11 @@ void compare_checks(Bench &b)
 	b.clear();
 
 	std::mt19937 rng(884);
-	unsigned times[2] = {0, 0}, none = 0, equal_s = 0, equal_m = 0, n = 0;
+	unsigned times[2] = {0, 0};
+	unsigned none = 0;
+	unsigned equal_s = 0;
+	unsigned equal_m = 0;
+	unsigned n = 0;
 	double worst = 0;
 	for (unsigned i = 0; i < 6000; i++) {
 		unsigned dice = rng() % 100;
@@ -515,7 +543,11 @@ void compare_checks(Bench &b)
 void true_time(Bench &b, unsigned count, const char *what)
 {
 	bool mii = b.t.mii_i;
-	double lat = double(mii ? OUT_LAT_MII : OUT_LAT), bound = mii ? BOUND_MII : BOUND, lo = 1e9, hi = -1e9, sum = 0;
+	double lat = double(mii ? OUT_LAT_MII : OUT_LAT);
+	double bound = mii ? BOUND_MII : BOUND;
+	double lo = 1e9;
+	double hi = -1e9;
+	double sum = 0;
 	b.clear();
 	for (unsigned i = 0; i < count; i++) {
 		b.eth_at += (i * 37) % b.eth_ps;   // every phase between the two clocks
@@ -605,7 +637,8 @@ void observer_checks(Bench &b)
 		// a reset of the observer alone, after 0 to 3 more reports. Its crossing for the generation has a
 		// toggle too: standing one way it brings generation 1 back by itself, the other way it does not. A
 		// reset of the unit alone, with one more request, turns it.
-		unsigned with_time = 0, without = 0;
+		unsigned with_time = 0;
+		unsigned without = 0;
 		for (unsigned k = 0; k < 8; k++) {
 			if (k == 4) {
 				b.reset_unit(false, 5);
