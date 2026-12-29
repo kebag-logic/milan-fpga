@@ -127,9 +127,15 @@ later, as behind a polled PHY, LINK_UP's 0 to 4 s (5.6.3.5.3), and nothing
 armed before it (5.6.3.5.1). The log says which: the word last published by
 the ready line, just before which the firmware starts ADP. The line's last
 byte leaves after that, so a link that rose between the two is graded by the
-startup's rule, the stricter one. Each ENTITY_AVAILABLE leaves on the expiry
-of the interface's ADP slot (the delay); the arm in the pass that sends it is
-the advertise timer.
+startup's rule, the stricter one. The slot's first arm is that delay: its own
+draw is graded, and the first ENTITY_AVAILABLE must leave on it. Each
+ENTITY_AVAILABLE leaves on the expiry of the interface's ADP slot (the delay);
+the arm in the pass that sends it is the advertise timer. No arm may be
+written over before it expires, or a second draw would hide the first one's:
+Table 5.51 ignores a discover and a grandmaster change in DELAY, so only the
+link's fall or a shutdown ends a delay, and in WAITING the two draw a new one.
+None of the four happens here: the link stays up (wire_phy.py), the load's
+discovers name another entity, the gPTP plane is off, and nothing shuts down.
 Graded: every advertise arm 5000 ms, every delay drawn inside its range, each
 AVAILABLE's egress from its delay's millisecond under FR_NFR.md 3.4.1's
 ceiling (400 ms, the startup's 200 ms), the first one gone within the range and
@@ -648,22 +654,48 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
 
 @dataclass(frozen=True)
 class DelayRule:
-    """An ADP delay's range, its egress's ceiling, both in ms, and its clause in Milan v1.2."""
+    """An ADP delay's range, its egress's ceiling, both in ms, its clause in Milan v1.2 and its name in the output."""
     delay_ms: tuple[int, int]
     ceiling_ms: float
     clause: str
+    name: str
 
 
 #: A start with the link up, a link that rises after the start, and the delay after each advertise timer.
-STARTUP = DelayRule(ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS, '5.6.3.5.2')
-LINK_UP = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, '5.6.3.5.3')
-PERIODIC = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, 'Table 5.50')
+STARTUP = DelayRule(ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS, '5.6.3.5.2', 'startup')
+LINK_UP = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, '5.6.3.5.3', 'LINK_UP')
+PERIODIC = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, 'Table 5.50', 'periodic')
 
 
 def first_rule(log: Log) -> DelayRule:
     """The rule of ADP's first delay, by the link word last published by the ready line (THE FIRST DELAY)."""
     before = [word for at, word in log.published if at <= log.ready]
     return STARTUP if before and before[-1] & 1 else LINK_UP
+
+
+def in_range(drawn: int, rule: DelayRule, findings: list[str]) -> None:
+    """One delay as drawn (ms) against its rule's range."""
+    if not rule.delay_ms[0] <= drawn <= rule.delay_ms[1]:
+        findings.append(f'ADP: a delay drawn at {drawn} ms, outside {rule.delay_ms[0]} to {rule.delay_ms[1]} ms '
+                        f'(Milan v1.2 {rule.clause})')
+
+
+def first_delay(log: Log, findings: list[str], slot_arms: list[tuple[int, int]], left: int | None,
+                us: float) -> DelayRule:
+    """The first delay's rule, with the slot's first arm graded by it, whatever arm follows, and the first
+    ENTITY_AVAILABLE, gone at cycle `left`, by its distance from the link's publication (THE FIRST DELAY)."""
+    rule, up = first_rule(log), next((at for at, word in log.published if word & 1), None)
+    if slot_arms:
+        at, deadline = slot_arms[0]
+        in_range(deadline - Clock(log).now(at), rule, findings)
+        if up is not None and at < up:
+            findings.append(f'ADP: a timer armed at cycle {at}, before the link was published up at cycle {up} '
+                            '(Milan v1.2 5.6.3.5.1)')
+    since, limit = 0.0 if up is None or left is None else (left - up) * us / 1000, rule.delay_ms[1] + rule.ceiling_ms
+    if since >= limit:
+        findings.append(f'adp.egress: the first ENTITY_AVAILABLE left {since:.3f} ms after the link was published up, '
+                        f'not under {limit:.0f} ms (Milan v1.2 {rule.clause}, FR_NFR.md 3.4.1)')
+    return rule
 
 
 def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int], us: float,
@@ -682,26 +714,23 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
                    "ENTITY_AVAILABLEs, first byte to first byte: the 5 to 9 s that Milan v1.2 Table 5.50's two timers "
                    "sum to, two milliseconds' phase below and FR_NFR.md 3.4.1's 400 ms ceiling above", high,
                    strict_ms=ADP_PERIOD_STRICT_MS, low_ms=low)
-    first = first_rule(log)
-    up = next((at for at, word in log.published if word & 1), None)
-    if up is not None and slot_arms and slot_arms[0][0] < up:
-        findings.append(f'ADP: a timer armed at cycle {slot_arms[0][0]}, before the link was published up at cycle '
-                        f'{up} (Milan v1.2 5.6.3.5.1)')
-    since = (frames[0].first - up) * us / 1000 if up is not None and frames else 0.0
-    if since >= first.delay_ms[1] + first.ceiling_ms:
-        findings.append(f'adp.egress: the first ENTITY_AVAILABLE left {since:.3f} ms after the link was published up, '
-                        f'not under {first.delay_ms[1] + first.ceiling_ms:.0f} ms (Milan v1.2 {first.clause}, '
-                        'FR_NFR.md 3.4.1)')
+    first = first_delay(log, findings, slot_arms, frames[0].first if frames else None, us)
+    expired = {at for at, _, _ in fired}
+    for (at, deadline), (again, _) in zip(slot_arms, slot_arms[1:]):
+        if at not in expired:
+            findings.append(f'ADP: the timer armed at cycle {at} for {deadline - ms.now(at)} ms was written again at '
+                            f'cycle {again}, before it expired, with no cause in the log (Milan v1.2 Table 5.51)')
     for n, w in enumerate(frames):
         arm = expired_arm(fired, commit_of[id(w)])
         if arm is None:
             findings.append(f'ADP: the ENTITY_AVAILABLE at cycle {w.first} left on no expired timer')
             continue
-        rule = first if n == 0 else PERIODIC
-        ceiling, drawn = rule.ceiling_ms, arm[1] - ms.now(arm[0])
-        if not rule.delay_ms[0] <= drawn <= rule.delay_ms[1]:
-            findings.append(f'ADP: a delay drawn at {drawn} ms, outside {rule.delay_ms[0]} to {rule.delay_ms[1]} ms '
-                            f'(Milan v1.2 {rule.clause})')
+        ceiling = (PERIODIC if n else first).ceiling_ms
+        if n:
+            in_range(arm[1] - ms.now(arm[0]), PERIODIC, findings)
+        elif arm[0] != slot_arms[0][0]:
+            findings.append(f'ADP: the first ENTITY_AVAILABLE left on the timer armed at cycle {arm[0]}, not on the '
+                            f'first one, armed at cycle {slot_arms[0][0]} (Milan v1.2 {first.clause}, 5.6.3.5.9)')
         delay = w.first - arm[2]
         egress.add(arm[2], w.first)
         room = ceiling - delay * us / 1000
@@ -798,7 +827,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
             findings.append(f"{r['path']}: {r['max_ms']} ms is not under {r['bound_ms']} ms ({r['clause']})")
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
-                  stream_frames=streamed, phy=phy,
+                  stream_frames=streamed, phy=phy, adp_first=first_rule(log).name,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
                   simulated_ms=log.ms[-1][1], summary=log.summary, load=dict(sorted(load.items())), streams=streams,
                   line={x.name: dict(frames=x.frames, back_to_back=x.close) for x in log.lines}, rows=rows)
@@ -837,7 +866,8 @@ def table(result: dict) -> str:
               f"every {' to '.join(map(str, phy['period_ms']))} ms, the link published up at {phy['link_up_ms']} ms")
     return '\n'.join(out) + (f"\n\nFor information, the distance to the two timers' nominal sum: {strict_text}."
                               f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}."
-                              f"\n\nThe PHY: {polled}.\n\nSimulated {result['simulated_ms']} ms.\n")
+                              f"\n\nThe PHY: {polled}.\n\nThe first ADP delay's rule: "
+                              f"{result['adp_first']}.\n\nSimulated {result['simulated_ms']} ms.\n")
 
 
 def main(argv: list[str]) -> int:

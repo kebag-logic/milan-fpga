@@ -28,7 +28,6 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import wire_grade as g  # noqa: E402
 import wire_log as logged  # noqa: E402
-import wire_phy  # noqa: E402
 import wire_scenario as s  # noqa: E402
 
 f = s.f
@@ -73,12 +72,27 @@ def answered(command: bytes, octets: int, status: int = 0) -> str:
 FIRST_POLL_MS, POLL_MS, MDIO_CYCLES, MDIO_STEP = 35, 125, 14_600, 15_000
 
 
+def mdio(trace: str) -> tuple[tuple[int, int, bool], ...]:
+    """The frames of a trace, <address>.<register> each, a write marked w."""
+    pairs = [(word.rstrip('w').split('.'), word.endswith('w')) for word in trace.split()]
+    return tuple((int(address), int(register), written) for (address, register), written in pairs)
+
+
+#: Each poll's frames and word, written out here and not taken from wire_phy.py: a grader whose own content loses a
+#: frame fails the clean logs. The probe of address 0, the start-up at address 1, and every poll after it.
+MISSED = (mdio('0.2'), 0)
+START_UP = (mdio('1.2 1.1 1.15 1.4 1.9 1.0 1.9w 1.4w 1.0w 1.4 1.9 1.1 1.17 1.0 1.15'), 13)
+STEADY = (mdio('1.1 1.17 1.0 1.15'), 13)
+#: The cycle the start-up publishes the link up at.
+LINK_AT = FIRST_POLL_MS * MS + 20 + len(START_UP[0]) * MDIO_STEP
+
+
 def polled(ms_count: int) -> list[str]:
     """The PHY's lines: link down as the poll arms and as the probe of address 0 misses, then the start-up and each
-    poll after it, every one's frames and the word it publishes (wire_phy.ORDER and STEADY)."""
-    out = [f'PHYP {MS} 0', *one_poll((FIRST_POLL_MS - 1) * MS, wire_phy.ORDER[1])]
+    poll after it, every one's frames and the word it publishes (MISSED, START_UP and STEADY)."""
+    out = [f'PHYP {MS} 0', *one_poll((FIRST_POLL_MS - 1) * MS, MISSED)]
     for n, begin in enumerate(range(FIRST_POLL_MS * MS + 20, (ms_count - 1) * MS, POLL_MS * MS)):
-        out += one_poll(begin, wire_phy.STEADY if n else wire_phy.ORDER[2])
+        out += one_poll(begin, STEADY if n else START_UP)
     return out
 
 
@@ -606,9 +620,19 @@ def polled_as(content: tuple) -> list[str]:
     return inserted(without(text, steady), *(line for at in starts for line in one_poll(at, content)))
 
 
+def ready_at(lines: list[str], cycle: int) -> list[str]:
+    """The log with its ready line at another cycle."""
+    return worded(lines, lambda ln: ln.startswith('READY'), 1, str(cycle))
+
+
 def started_late(lines: list[str]) -> list[str]:
     """The log of an image whose link is up before it starts ADP: the ready line after the PHY's start-up."""
-    return worded(lines, lambda ln: ln.startswith('READY'), 1, str((LINK_ARM_MS + 1) * MS))
+    return ready_at(lines, (LINK_ARM_MS + 1) * MS)
+
+
+def armed_before(lines: list[str], at: int, delay: int) -> list[str]:
+    """The log with one more arm of the ADP slot, of so many ms, at a cycle before an arm it holds."""
+    return inserted(lines, f'TMR {at} {(1 << 30) | (1 << 8):08x} {at // MS + delay}')
 
 
 def published(at: int, word: int) -> list[str]:

@@ -126,6 +126,9 @@ CONTROLS = (
     ('advertise-timer-not-5s', lambda: announced(advertise_ms=4999).text(), SYS_HZ, 1, 2, 'not 5000 ms'),
     ('adp-delay-outside-table', lambda: announced(delays=(4001, *ADP_DELAYS[1:3])).text(), SYS_HZ, 1, 2,
      'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms'),
+    ('later-delay-armed-over', lambda: y.armed_before(
+        announced().text(), (ADP_FIRST + g.ADP_ADVERTISE_MS) * MS + 200, 4001), SYS_HZ, 1, 2,
+     f'ADP: the timer armed at cycle {(ADP_FIRST + g.ADP_ADVERTISE_MS) * MS + 200} for 4001 ms was written again'),
     ('adp-egress-past-ceiling', lambda: announced(late_cycles=400 * MS).text(), SYS_HZ, 1, 2, 'adp.egress: 400.'),
     # the one fault only the period at the wire sees: the same expiry's ENTITY_AVAILABLE sent twice
     ('available-sent-twice', lambda: announced(twice=True).text(), SYS_HZ, 1, 2, 'adp.advertise_period: 1.000 ms'),
@@ -232,8 +235,21 @@ FALSE_LOGS = (
      'ADP: a delay drawn at 2001 ms, outside 0 to 2000 ms (Milan v1.2 5.6.3.5.2)'),
     ('delay-armed-with-the-link-down', lambda: worded(clean().text(), slot_arm(0, ADP_FIRST), 1, str(5 * MS)),
      f'ADP: a timer armed at cycle {5 * MS}, before the link was published up at cycle '),
+    ('delay-armed-just-before-the-link', lambda: worded(clean().text(), slot_arm(0, ADP_FIRST), 1, str(
+        y.LINK_AT - 1)), f'ADP: a timer armed at cycle {y.LINK_AT - 1}, before the link was published up at cycle '),
     ('first-delay-long-after-the-link', lambda: long_first(3900, 600), 'ms after the link was published up, not under '
      '4400 ms (Milan v1.2 5.6.3.5.3, FR_NFR.md 3.4.1)'),
+    ('startup-delay-long-after-the-link', lambda: started_late(long_first(1900, 600)), 'ms after the link was '
+     'published up, not under 2200 ms (Milan v1.2 5.6.3.5.2, FR_NFR.md 3.4.1)'),
+    # a second arm over the first one, drawn outside its range or inside it, and one after a first that expired and
+    # sent nothing: the first arm is the first delay (Milan v1.2 Table 5.51)
+    ('illegal-first-delay-armed-over', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 4001),
+     'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms (Milan v1.2 5.6.3.5.3)'),
+    ('legal-first-delay-armed-over', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 3000),
+     f'ADP: the timer armed at cycle {LINK_ARM_MS * MS - 1000} for 3000 ms was written again at cycle '
+     f'{LINK_ARM_MS * MS}, before it expired'),
+    ('available-on-a-second-delay', lambda: y.armed_before(clean().text(), LINK_ARM_MS * MS - 1000, 1),
+     f'ADP: the first ENTITY_AVAILABLE left on the timer armed at cycle {LINK_ARM_MS * MS}, not on the first one'),
     # the talker's answer gone, and one that no PROBE_TX asked for
     ('probe-unanswered', lambda: dropped(clean().text(), lambda ln: ln.startswith('RXW') and ' talker ' in ln),
      'ACMP: the PROBE_TX (sequence_id 0x0010) has no PROBE_TX_RESPONSE'),
@@ -271,7 +287,7 @@ FALSE_LOGS = (
 )
 #: The PHY's poll (#1268), its start-up at 35 ms and a poll every 125 ms from 160 ms on: each log, its waits, and the
 #: words it must be graded by ('': it must pass).
-STEADY, POLL = wire_phy.STEADY, 160 * MS + 20
+STEADY, POLL = y.STEADY, 160 * MS + 20
 UNBIND = 'acmp-unbind-0'
 PHY_LOGS = (
     ('image-without-the-phy-poll', lambda: without(clean().text(), lambda ln: ln.startswith('PHY')), (),
@@ -288,6 +304,10 @@ PHY_LOGS = (
     # the polls' times: one left out, one too many, polls that stop, one that never ends
     ('poll-left-out', lambda: repolled(clean().text(), 285), (),
      'PHY: 1 polls off their period, the first 250.000 ms after the one before it'),
+    ('first-steady-poll-too-soon', lambda: repolled(clean().text(), 160, one_poll(POLL - 60 * MS, STEADY)), (),
+     'polls off their period, the first 65.000 ms'),
+    ('poll-2-us-too-soon', lambda: repolled(clean().text(), 410, one_poll(POLL + 250 * MS - MS // 500, STEADY)), (),
+     'polls off their period, the first 124.998 ms'),
     ('poll-too-soon', lambda: inserted(clean().text(), *one_poll(POLL + 65 * MS, STEADY)), (),
      'polls off their period, the first 65.000 ms'),
     ('second-poll-40-ms-later', lambda: inserted(clean().text(), *one_poll(POLL + 40 * MS, STEADY)), (),
@@ -296,11 +316,15 @@ PHY_LOGS = (
      "PHY: no poll started in the log's last"),
     ('poll-that-never-ends', lambda: without(clean().text(), lambda ln: of_poll(ln, 1661, 1800, 'PHY') or of_poll(
         ln, 1660, 1662, 'PHYP')), (), 'PHY: 1 polls not published a period after their start'),
+    # the start-up without its last read
+    ('start-up-without-its-last-read', lambda: without(clean().text(), lambda ln: ln.startswith(
+        f'PHYF {y.LINK_AT - MDIO_STEP} ')), (), 'PHY: 1 polls hold other frames than the firmware sends, the first, at '
+     f'cycle {35 * MS + 20}: 1.2 1.1 '),
     # what they read: each cut to its first frame, another address, a write, and no publication after the start-up's
     ('polls-of-one-frame', lambda: polled_as((STEADY[0][:1], STEADY[1])), (),
      f'PHY: 14 polls hold other frames than the firmware sends, the first, at cycle {POLL}: 1.1, not 1.1 1.17 1.0 '
      '1.15'),
-    ('polls-of-another-address', lambda: polled_as((wire_phy.reads(1, 17, 0, 15, address=2), STEADY[1])), (),
+    ('polls-of-another-address', lambda: polled_as((y.mdio('2.1 2.17 2.0 2.15'), STEADY[1])), (),
      'not 1.1 1.17 1.0 1.15'),
     ('poll-that-writes', lambda: repolled(clean().text(), 285, one_poll(POLL + 125 * MS, (
         (*STEADY[0][:3], (1, 15, True)), STEADY[1]))), (), 'PHY: 1 polls hold other frames than the firmware sends'),
@@ -400,6 +424,8 @@ CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None),
          # the first delay's range from the log: LINK_UP's upper end, past the startup's; and a link up before ADP's
          # start, at the startup's upper end
          ('link-up-delay-at-its-end', lambda: long_first(4000), 1, 1, UNLOADED, None),
+         # the same with ADP started inside the PHY's start-up, a millisecond before the link
+         ('link-up-just-after-the-start', lambda: y.ready_at(long_first(4000), y.LINK_AT - MS), 1, 1, UNLOADED, None),
          ('startup-delay-at-its-end', lambda: started_late(long_first(2000)), 1, 1, UNLOADED, None))
 
 
@@ -741,6 +767,8 @@ def main() -> int:
         met = {r['path']: r['in_a_poll'] for r in result['rows'] if r.get('in_a_poll')}
         if met != {'acmp.unbind_rx': 1}:
             words.append(f'samples in a poll {met}, not the first unbind alone')
+        if result['adp_first'] != ('startup' if name.startswith('startup') else 'LINK_UP'):
+            words.append(f"the first ADP delay graded by the rule {result['adp_first']}")
         if load is not None and result['load'] != load:
             words.append(f"load {result['load']}, not {load}")
         results.append(shown(name, words, ''))
