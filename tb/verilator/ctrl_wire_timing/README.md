@@ -367,11 +367,15 @@ The link word was still published at most about 178 ms after the one before, ins
 
 The platform image boots to ready at 27.7 ms at 1x1 and 73.1 ms at 8x8, and publishes the link 3.9 and 6.2 ms later.
 
-At `2efeee9bd1` the CI step took 972 s on our host, 16.2 min: 77 s to the finished build, then both 1x1 runs at once. Before the PHY was polled it took 876 s.
-The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 55 to 84.
-At `26ee40df44`, before the poll, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's limit of then, 30 minutes; it is 40 since the runs wait for the first advertisement (#1268).
-The 972 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
-Its unloaded run gives the table's 1x1 log again, byte for byte.
+At `4d44f56e28`, built with CI's SDK, the CI step took 966 s on our host, 16.1 min: 66 s to the finished build, then both 1x1 runs at once. Before the PHY was polled it took 876 s.
+The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 48 to 168.
+Its time follows the first ENTITY_AVAILABLE, whose draw changes with the image.
+That image's left at 507 ms, before the last draw, and the loaded run ended at 2,879 ms.
+Another image, of 3,246 ms, ended both runs at 3,496 ms.
+At the same speed, 3.2 ms of simulated time a second, a draw of 4,000 ms would make the step take about 1,400 s, 58 % of the job's 40 minutes.
+At `26ee40df44`, before the poll, the step took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's limit of then, 30 minutes.
+So the 966 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
+The table's image was built with another SDK, and before the MAAP firmware of `70be56ea54`, so its draws are not this run's.
 The four runs of the table took 1,027 to 1,819 s each, side by side.
 
 ## The local campaign

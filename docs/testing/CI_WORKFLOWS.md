@@ -617,10 +617,12 @@ export without the third. It is a separate job, so no existing job grows near
 its timeout. Its limit is 40 minutes, not #789's 30 (#1268): both runs wait for
 the entity's first ENTITY_AVAILABLE, due up to 4 s after the link is up (Milan
 v1.2 5.6.3.5.3), so the step's time follows the image's draw. The limit is the
-machine's time and bounds nothing of the product. The step took 972 s
-on four hardware threads of a busy shared host, 77 s of them to the finished
-build, and before it polled the PHY 1,885 s, over the limit of then, 30 minutes, when other
-simulations shared its two cores; the harness's page names the machine and its load. A GitHub runner's
+machine's time and bounds nothing of the product. The step took 966 s
+on four hardware threads of a busy shared host, 66 s of them to the finished
+build, with an early draw; the latest would make it about 1,400 s. Before it
+polled the PHY it took 1,885 s, over the limit of then, 30 minutes, when other
+simulations shared its two cores; the harness's page names the machine and its
+load. A GitHub runner's
 time is not derived from this: it adds the job's setup and, on a cold Scala
 cache, the CPU generation. The aggregate `rtl-fast` requires it. The longer intervals, the
 IEEE 1722-2016 B.3.4.1 announce interval and the Milan v1.2 Table 5.50
