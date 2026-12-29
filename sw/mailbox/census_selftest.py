@@ -58,7 +58,7 @@ import census_rules
 import census_split
 import publication_census as pc
 from census_elab import RECIPE, WORK, CensusError, Shape, shapes, toolchain
-from census_plants import HELD_CONTROLS, PLANTS, apply, port_arms, split_arms
+from census_plants import HELD_CONTROLS, PLANTS, TiedOut, apply, port_arms, split_arms
 from census_rules import RULES
 
 HERE = Path(__file__).resolve().parent
@@ -108,6 +108,7 @@ def arms(src: pc.Sources) -> list[Arm]:
                    split=pc.SplitPlan()))
     out += [Arm(f"split census: {a.what}", src, pc.CENSUS, a.word, a.rule, rides=True, split=pc.SplitPlan(a.ports))
             for a in split_arms(census_split.SPLIT_PORTS, census_split.Face)]
+    out.append(unraised_arm(src))
     key = ("pp_cd_srp_tk_decl_state_w", "crft_class_a_w")
     out.append(Arm("a field the contract lacks", src, {**pc.CENSUS, key: pc.Row("field", "TALKER_DECL.DECLARE", "")},
                    "which the publication block does not define", "unknown-field"))
@@ -118,6 +119,15 @@ def arms(src: pc.Sources) -> list[Arm]:
                 plant=a.plant, rides=True)
             for a in port_arms(census_ports.PORTS, census_ports.REMOVED_WITH_WRAPPER, census_ports.Port)]
     return out + paired_arms(src)
+
+
+def unraised_arm(src: pc.Sources) -> Arm:
+    """An event of the split's own: its row stands for no port of the wrapper, and the datapath never drives it."""
+    port, rows = "o_ctl_evt.avb_chg_p", census_split.SPLIT_PORTS
+    table = {**rows, "E": {**rows["E"], port: census_split.Face(("AVB_INFO_CHANGED",))}}
+    return Arm("split census: an event without a counterpart in the wrapper, never raised", src, pc.CENSUS,
+               f"split port {port} stands for no port of the wrapper, and nothing in the split datapath drives it",
+               "split-drives", rides=True, split=pc.SplitPlan(table, TiedOut(port)))
 
 
 def paired_arms(src: pc.Sources) -> list[Arm]:

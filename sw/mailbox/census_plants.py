@@ -871,6 +871,17 @@ class DrivenOut:
         return replace(net, ports={**net.ports, self.port: ("output", _bits(net, self.name))})
 
 
+@dataclass(frozen=True)
+class TiedOut:
+    """A netlist plant: a datapath output port is the constant 0."""
+
+    port: str
+
+    def __call__(self, net: Any) -> Any:
+        way, bits = net.ports[self.port]
+        return replace(net, ports={**net.ports, self.port: (way, ["0"] * len(bits))})
+
+
 def split_arms(table: dict, row: Any) -> list[PortArm]:
     """The split census's table arms over census_split.SPLIT_PORTS (table); row builds a row (census_split.Face).
     Each is judged on the split netlist of the arm that elaborated the tracked sources in both placements."""

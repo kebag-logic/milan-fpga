@@ -596,7 +596,7 @@ def survey_split(fl: Any, pc: ModuleType, face: AfFace | None, shape: str,
 
 def _drives(ctx: _Ctx) -> list[str]:
     """split-drives: each wrapper output's net driven by the rows standing for it, each ctl output by the net
-    its wrapper input read."""
+    its wrapper input read, or by any net where the wrapper has no such input."""
     if not live("split-drives"):
         return []
     standing: dict[str, list[str]] = defaultdict(list)
@@ -604,7 +604,10 @@ def _drives(ctx: _Ctx) -> list[str]:
         for s in row.stands:
             if isinstance(s, str):
                 standing[s].append(port)
-    out: list[str] = []
+    out = [f"split port {port} stands for no port of the wrapper, and nothing in the split datapath drives it"
+           for port, (_cls, row) in sorted(ctx.rows.items())
+           if not row.stands and ctx.net.ports[port][0] == "output"
+           and not ctx.back.closure(ctx.net.ports[port][1])]
     for wport in sorted(w for w in standing if w in ctx.face.dirs):
         want = set(standing[wport])
         if ctx.face.dirs[wport] == "output":

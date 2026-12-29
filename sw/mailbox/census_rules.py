@@ -84,7 +84,8 @@ RULES = {
     "split-face": "each split row stands for wrapper ports of its class and carrier, and every carried wrapper "
                   "port is stood for or ruled",
     "split-drives": "a wrapper output's net is driven by exactly the ports standing for it, bit for bit where one "
-                    "port drives it, and a ctl output by the net the wrapper input read",
+                    "port drives it, and a ctl output by the net the wrapper input read, or by any net if it "
+                    "stands for no wrapper port",
     "split-tied": "a G output's net and a class-D net the block does not carry are constants in the split, or "
                   "the ruled source",
     "split-frame-block": "KL_ctrl_split carries the wrapper's frame ports and counters net for net, and the M "
