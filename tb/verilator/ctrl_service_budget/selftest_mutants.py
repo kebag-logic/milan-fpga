@@ -485,7 +485,8 @@ MUTANTS: dict[str, Patches] = {
     # #917: the attribution before held records, a commit given to the frame whose last byte passed last
     "marker: a held record's commit goes to the last frame ended (earlier rule)":
         lambda: [patch.object(held, 'release',
-                              lambda log, pending, ch, cycle: grade.owner(pending, cycle, log.refused))],
+                              lambda log, pending, ch, cycle, f=held.release: grade.owner(
+                                  pending, cycle, log.refused) if pending else f(log, pending, ch, cycle))],
     "marker: a later frame's commit overtakes the record its channel holds (no ordering guard)":
         lambda: [patch.object(held, 'overtaken', lambda log, ch, cycle: None)],
     "marker: a held record's commit before its hold is taken (no ordering guard)":

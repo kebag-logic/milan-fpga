@@ -244,11 +244,7 @@ def datapath_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: 
     """The datapath's change events (#894, datapath_window.py): the testbench's pulse lines graded, not refused, each a
     pad of its kind and interface, and the group posting each kind on every interface eight times."""
     lines = ['PASS 1 1000 500 100 instr=10 store_mbx=1 W 1001:1:0', 'DATAPATH 1100 avb 1', 'DATAPATH 1200 amap 0']
-    try:
-        log = grade.parse(synthetic(lines), sys_hz, cpu_hz)
-        pads = [(k, i) for _, k, i in log.pads]
-    except grade.Refusal as error:
-        pads = [str(error)]
+    pads = [(k, i) for _, k, i in grade.parse(synthetic(lines), sys_hz, cpu_hz).pads]
     p = scenario.Point('8x8', 'endstation_ax7101_8x8', 2, 1, 2, 8, 8)
     script = datapath_window.groups(p)[0].script()
     posted = {kind: script.count(f'datapath {kind} ') for kind in ('avb', 'asp', 'amap')}

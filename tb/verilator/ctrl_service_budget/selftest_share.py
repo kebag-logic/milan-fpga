@@ -103,17 +103,21 @@ def share_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
     return out
 
 
-def stated_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int) -> list[Check]:
+def stated_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
+                  tx_sequence: Callable[..., list[str]]) -> list[Check]:
     """A pass given whole to a build or an aged step against the cost the rows by every source charge it, and what is
-    not held to one: a pass whose round did something, and a pass that built nothing."""
+    not held to one: a pass whose round did something, and a pass that built nothing. tx_sequence is selftest.py's."""
     limits = {kind: us * cpu_hz // 1_000_000 for kind, us in whole_grade.stated_us(2).items()}
+    srp = scenario.CH['srp']
 
-    def held(cycles: int, builds: int = 0, aged: bool = False, aecp: int = 0) -> dict:
-        """The grade of a pass of those cycles, its builds, whether an aged step's, its AECP modules' cycles."""
+    def held(cycles: int, builds: int = 0, aged: bool = False, aecp: int = 0, idle_heads: int = 0) -> dict:
+        """The grade of a pass of those cycles, the MRPDUs its builds sent, whether an aged step's, its AECP modules'
+        cycles, and head writes after them that send nothing."""
         step = 'step=1 store=5 aged=1 ' if aged else ''
         lines = [f'PASS 1 1000 500 {cycles} instr=10 store_mbx=1 {step}mods=aecp:{aecp},srp_mbx:9 W 1001:1:0']
         lines += ['ENTRY 1002 build_mrpdu'] if builds else []
-        lines += [f"TXC {1003 + k} {scenario.CH['srp']} 0" for k in range(builds)]
+        lines += tx_sequence(srp, [(0, bytes(14), 1200 + 100 * k) for k in range(builds)])
+        lines += [' '.join((*lines[-1].split()[:1], str(1500 + k), *lines[-1].split()[2:])) for k in range(idle_heads)]
         return grade.grade(synthetic(lines), scenario.Group('g'), sys_hz, cpu_hz)['passes']['stated']
 
     kinds = lambda s: [o['kind'] for o in s['over']]
@@ -126,6 +130,9 @@ def stated_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: in
         out.append((f'a {kind} pass at its stated cost fits it and one a cycle over it does not',
                     kinds(at) == [] and kinds(over) == [kind] and over['heaviest'][kind] == limits[kind] + 1,
                     str((at, over))))
+    moved = held(limits['build-one'] + 1, builds=1, idle_heads=1)
+    out.append(('a head write that sends nothing makes a build of one no build of two', kinds(moved) == ['build-one'],
+                str(moved)))
     heavy = max(limits.values()) + 1
     idle = whole_grade.ROUND_IDLE_CYCLES
     out.append(("a pass whose round did something is not its work alone, and a pass that neither built nor stepped has "
@@ -464,7 +471,7 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
     ms = sys_hz // 1000
     group = scenario.Group('second', save=dict(image=768, records=2, flight=2))
 
-    def timed(second_ms: int) -> dict | None:
+    def timed(second_ms: int) -> dict:
         """The second change's grade, marked at second_ms, the two saves erasing at 1,200 and 2,000 ms."""
         ops, runs, _ = synthetic_save(ms, [1300, 1500, 1700], [1210, 1220, 1230, 1240, 1250, 1260,
                                                                1800, 1810, 1820, 1830, 1840, 1850], erase=1200)
@@ -477,15 +484,20 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
                  *(f'FLASHRD {a} {b} {c:06x} {n}' for a, b, c, n in runs),
                  *(f'FLASHRD {a} {b} {c + moved:06x} {n}' for a, b, c, n in runs2),
                  f'SUMMARY passes=1 sys={3000 * ms}', 'RESULT: PASS']
+        return grade.grade('\n'.join(lines) + '\n', group, sys_hz, cpu_hz)['save']
+
+    def refused(second_ms: int) -> bool:
+        """Whether that second change is refused."""
         try:
-            return grade.grade('\n'.join(lines) + '\n', group, sys_hz, cpu_hz)['save']
+            timed(second_ms)
         except grade.Refusal:
-            return None
-    marked, early, late = timed(1100), timed(900), timed(1300)
-    got = (marked and (marked['ms'], marked['bound_ms'], marked['within'], marked['flight']), early, late)
+            return True
+        return False
+    marked = timed(1100)
+    got = ((marked['ms'], marked['bound_ms'], marked['within'], marked['flight']), refused(900), refused(1300))
     return [("a change marked while a save is in flight is timed from its mark to durable in the next save, against "
              "the bound with that save in flight, and refused when marked inside the first change's first-dirty "
-             "window or after the save in flight erased its slot", got == ((1550.7, 1_570, True, 2), None, None),
+             "window or after the save in flight erased its slot", got == ((1550.7, 1_570, True, 2), True, True),
              str(got))]
 
 

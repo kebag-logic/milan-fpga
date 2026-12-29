@@ -27,12 +27,8 @@ def refused_by(st: types.ModuleType, lines: list[str], probe: scenario.Probe) ->
 
 
 def read(st: types.ModuleType, lines: list[str], probe: scenario.Probe) -> tuple[grade.Log, dict]:
-    """The synthetic log and the probe's row; an empty log and the refusal when the grader refuses it, so that the
-    check fails on it."""
-    try:
-        return grade.parse(st.synthetic(lines), st.SYS_HZ, st.CPU_HZ), st.one(st.synthetic(lines), probe)
-    except grade.Refusal as error:
-        return grade.parse(st.synthetic([]), st.SYS_HZ, st.CPU_HZ), dict(refused=str(error))
+    """A valid synthetic log and the probe's row. A refusal of it is an exception, which no mutant is caught by."""
+    return grade.parse(st.synthetic(lines), st.SYS_HZ, st.CPU_HZ), st.one(st.synthetic(lines), probe)
 
 
 def held_checks(st: types.ModuleType) -> list[tuple[str, bool, str]]:

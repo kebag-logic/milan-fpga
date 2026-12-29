@@ -189,7 +189,8 @@ def share_misses(results: list[dict]) -> list[str]:
 def stated_misses(results: list[dict]) -> list[str]:
     """Each pass given whole to a build or an aged step, and each round of THE RETRY, dearer than the cost the rows by
     every source charge it (whole_grade.held, round_grade.held); each pass's polls base and each of the polls' heavy
-    items dearer than its stated cost, and each SRP record's own apply dearer than its retry's (poll_grade.held); each
+    items dearer than its stated cost, each SRP record's own apply dearer than its retry's, and what a log lacks to
+    hold them (poll_grade.held); each
     tier-2 slice longer than CTRL_LOOP_SLICE_US (slice_grade.held, THE TIERS); each join interval over Table 4.3's
     240 ms less T_egress at a rate the port runs, each run of more than three commits of a participant within 270 ms,
     and a join timer armed under 18 cs (ctrl_loop.h); each MRP timer's run-out whose build is late past its
@@ -204,17 +205,7 @@ def stated_misses(results: list[dict]) -> list[str]:
             [f"{g['group']}: a round of {o['notices']} notice(s) and {o['refused']} refused attempt(s), "
              f"{o['cycles']:,} CPU cycles, over its stated {o['limit']:,}"
              for g in results for o in g['passes'].get('rounds', {}).get('over', [])] +
-            [f"{g['group']}: " + ("a pass's polls base of " if o['kind'] == 'base' else
-                                  "an SRP record's apply of " if o['kind'] == poll_grade.RECORD else
-                                  "a declined ACMP offer of " if o['kind'] == poll_grade.DECLINED else
-                                  "a kept ACMP command's accepted offer of " if o['kind'] == poll_grade.KEPT else
-                                  f"a {o['kind']} item of ")
-             + f"{o['cycles']:,} CPU cycles, over its stated "
-               f"{o.get('limit', g['passes']['polls']['limits'][o['kind']]):,}"
-             for g in results for o in g['passes'].get('polls', {}).get('over', []) if o['kind'] != poll_grade.DECLINES]
-            + [f"{g['group']}: {o['cycles']} declined ACMP offers, over their bound of two a sent owed frame and one "
-               f"({o['sends']} sent)" for g in results for o in g['passes'].get('polls', {}).get('over', [])
-               if o['kind'] == poll_grade.DECLINES] +
+            poll_grade.misses(results) +
             [f"{g['group']}: a tier-2 slice of {SLICE_KINDS[o['kind']]} of {o['cycles']:,} CPU cycles, over the "
              f"stated {o.get('held_as', 'slice')} {o.get('held', g['passes']['slices']['limit']):,}"
              for g in results for o in g['passes'].get('slices', {}).get('over', [])] +
@@ -672,9 +663,11 @@ def unstated(group: object) -> list[str]:
 
 def graded(groups: list, logs: list[Path], spec: dict, out: Path) -> tuple[list, list, list]:
     """Every group's grade, the refusals and the budget misses; each grade is written beside its log. The largest
-    legal notice's group that measured no such notice is refused (long_notice.missing)."""
+    legal notice's group that measured no such notice is refused (long_notice.missing), and so is a group with no
+    pass whose polls returned (poll_grade.unheld); a last pass the log's end left open is printed."""
     import grade
     import long_notice
+    import poll_grade
     import shape_costs
     # the costs the passes, polls and slices are held to are the image's shape's: what its builder states for the
     # configuration and interfaces it was built at (THE SHAPES, #894's shape ruling, item (b)); a
@@ -700,7 +693,9 @@ def graded(groups: list, logs: list[Path], spec: dict, out: Path) -> tuple[list,
                               f"at least {r['ms']:.3f} ms over its budget {r['budget_ms']:g} ms")
             elif not r['within_budget']:
                 misses.append(f"{r['probe']}: {r['ms']:.3f} ms over its budget {r['budget_ms']:g} ms")
-    return results, refusals + long_notice.missing(results), misses
+    for line in poll_grade.left_open(results):
+        print(line)
+    return results, refusals + long_notice.missing(results) + poll_grade.unheld(results), misses
 
 
 #: The access faults #791's region decode raises: whichever access first meets a rom

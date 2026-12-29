@@ -36,8 +36,8 @@ FIRST, LAST = 'adp_mbx:on_poll', 'ctrl_app_srp:deliver'
 LABELS = {'withdraw': 'srp_mbx:reset_interface', 'rebuild': 'srp_mbx:open_interface', 'walk': 'mrp_attr_visit',
           'reclaim': 'mrp_reclaim', 'retained': 'srp_mbx:apply_receive', 'mrpdu': 'srp_mbx:build_mrpdu',
           'acmp': 'acmp_mbx:on_poll', 'acmp_expiry': 'acmp_timer_expired', 'aecp': 'aecp:transmit'}
-#: ACMP's event handler, which notes a timer's expiry before the polls.
-NOTE = 'acmp_mbx:on_event'
+#: ACMP's event handler, which notes a timer's expiry before the polls, and the CPU cycles of its call here.
+NOTE, NOTED = 'acmp_mbx:on_event', 40
 #: The items whose call did their work only where it committed a frame of their module's channel.
 SENDING = {'acmp': 'acmp', 'aecp': 'aecp'}
 
@@ -48,9 +48,9 @@ def traced_label(name: str | tuple[str, str]) -> str:
 
 
 def polls_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
-                 tx_record: Callable[..., list[str]]) -> list[Check]:
-    """A pass's base and each item at its stated cost fit it and a cycle over does not, by point; tx_record is
-    selftest.py's, the ring writes and commit of one TX record."""
+                 tx_record: Callable[..., list[str]], tx_sequence: Callable[..., list[str]]) -> list[Check]:
+    """A pass's base and each item at its stated cost fit it and a cycle over does not, by point; tx_record and
+    tx_sequence are selftest.py's, the ring writes and commits of one TX record and of a channel's."""
     ratio = sys_hz // cpu_hz
 
     def limit(kind: str, interfaces: int = 2) -> int:
@@ -61,17 +61,17 @@ def polls_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
              sent: bytes = b'') -> dict:
         """One pass's polls whose time outside its items is base CPU cycles, ACMP or AECP calls that committed no
         frame among it: the items inside (kind, cycles, nested in the one before), and items after the polls,
-        graded; an AECP item commits `sent` where one is given."""
+        graded; an AECP item commits `sent` where one is given, and an expiry's cycles include its event's note."""
         start = 10_000
+        items = tuple((k, c - NOTED if k == 'acmp_expiry' else c, nested) for k, c, nested in items)
         span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
-        lines, end, outer = [span(start, 50, FIRST)], start + 50, None
+        lines, end, outer = [span(start - 100, NOTED, NOTE), span(start, 50, FIRST)], start + 50, None
         for kind, cycles, nested in items:
             at = outer + 5 if nested else end + 10
             lines.append(span(at, cycles, LABELS[kind]))
-            if kind == 'aecp' and sent:
-                lines += tx_record(scenario.CH['aecp'], 0, sent, 0, ratio * (at + cycles // 2))
-            elif kind in SENDING:
-                lines.append(f'TXC {ratio * (at + cycles // 2)} {scenario.CH[SENDING[kind]]} 0')
+            if kind in SENDING:
+                lines += tx_sequence(scenario.CH[SENDING[kind]], [(0, sent if sent and kind == 'aecp' else bytes(14),
+                                                                   ratio * (at + cycles // 2))])
             if not nested:
                 outer, end = at, at + cycles
         for kind, cycles in unsent:
@@ -134,8 +134,10 @@ def polls_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
     single = held(limit('base', 1) + 1, interfaces=1)
     out.append(("a pass at one interface is held to that point's costs",
                 [o['cycles'] for o in single['over']] == [limit('base', 1) + 1], str(single)))
-    return out + named_checks(held, limit) + long_checks(held, limit) + offer_checks(synthetic, sys_hz, cpu_hz) + \
-        expiry_checks(synthetic, sys_hz, cpu_hz) + join_checks(synthetic, sys_hz, cpu_hz, tx_record) + \
+    return out + named_checks(held, limit) + long_checks(held, limit) + \
+        offer_checks(synthetic, sys_hz, cpu_hz, tx_sequence) + \
+        expiry_checks(synthetic, sys_hz, cpu_hz, tx_sequence) + \
+        missing_checks(synthetic, sys_hz, cpu_hz, tx_sequence) + join_checks(synthetic, sys_hz, cpu_hz, tx_record) + \
         reference_checks() + selftest_leaveall.leave_all_checks(synthetic, sys_hz, cpu_hz, tx_record)
 
 
@@ -190,7 +192,8 @@ def long_checks(held: Callable[..., dict], limit: Callable[..., int]) -> list[Ch
     return out
 
 
-def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int) -> list[Check]:
+def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
+                 tx_sequence: Callable[..., list[str]]) -> list[Check]:
     """ACMP's item is its send, the offers THE KEPT COMMAND's redelivery nests in it subtracted from it and from the
     base; an offer is declined exactly when the next is the kept record's re-offer, held to its own cost; the kept
     record's accepted re-offer is held to the ACMP record's; the declines are at most two a send and one (#908)."""
@@ -209,7 +212,7 @@ def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
             at += cycles + 10
         start = 10_000
         lines += [span(start, 50, FIRST), span(start + 60, item, LABELS['acmp']),
-                  f'TXC {ratio * (start + 65)} {acmp} 0']
+                  *tx_sequence(acmp, [(0, bytes(14), ratio * (start + 65))])]
         inner = start + 70
         for cycles, kept in nested:
             lines.append(span(inner, cycles, poll_items.OFFER if kept else poll_items.HANDLER))
@@ -252,27 +255,29 @@ def offer_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int
     return out
 
 
-def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int) -> list[Check]:
+def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
+                  tx_sequence: Callable[..., list[str]]) -> list[Check]:
     """A timer expiry ACMP's poll serves is an item of its own, with the event that noted it, held to the cost the
     load charges that event; the frame it sends makes the poll no owed frame's, and an owed frame sent beside it keeps
     its own item (#1045)."""
     ratio, acmp = sys_hz // cpu_hz, scenario.CH['acmp']
     span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
 
-    def graded(expiry: int, send: int = 0, note: int = 40, shape: int | shape_costs.Shape = 1,
+    def graded(expiry: int, send: int = 0, shape: int | shape_costs.Shape = 1,
                earlier: int = 0, silent: bool = False) -> dict:
         """One pass's polls, base 1,000 cycles, 200 of them ACMP's poll's own where it sends no owed frame: the event's
         note before them and, inside that poll, an owed frame's send where one is given and then the expiry, which
         commits a frame unless it is silent; after a pass that noted `earlier`."""
         start, poll = 40_000, 40_060
         lines = [span(1_000, earlier, NOTE), span(20_000, 50, FIRST), span(20_100, 40, LAST)] if earlier else []
-        lines += [span(start - 9_000, note, NOTE), span(start, 50, FIRST),
+        lines += [span(start - 9_000, NOTED, NOTE), span(start, 50, FIRST),
                   span(poll, send + expiry + 200, LABELS['acmp']), span(poll + send, expiry, LABELS['acmp_expiry'])]
-        lines += [f'TXC {ratio * (poll + 5)} {acmp} 0'] if send else []
-        lines += [] if silent else [f'TXC {ratio * (poll + send + 5)} {acmp} 0']
+        frames = [poll + 5] * (send > 0) + [poll + send + 5] * (not silent)
+        lines += tx_sequence(acmp, [(0, bytes(14), ratio * at) for at in frames])
         end = poll + send + expiry + 900
         lines += [span(end, 40, LAST)]
         lines.insert(0, f'PASS 1 0 0 {end + 100} instr=10 store_mbx=1 W {ratio * start}:1:0')
+        assert len(grade.parse(synthetic(lines), sys_hz, cpu_hz).tx) == len(frames), frames
         return grade.grade(synthetic(lines), scenario.Group('g'), sys_hz, cpu_hz, shape)['passes']['polls']
 
     eight = shape_costs.of_point('8x8/1if')
@@ -301,6 +306,89 @@ def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: in
     out.append(("an expiry is not charged an earlier pass's event", before['heaviest']['acmp_expiry'] == 5_040,
                 str(before)))
     return out
+
+
+def missing_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
+                   tx_sequence: Callable[..., list[str]]) -> list[Check]:
+    """What a log does not prove passes no cost: a timer expiry needs a call of the event handler that can have noted
+    it, polls that did not return and an expiry outside the polls are named, the items that returned in polls the log's
+    end cut are held, and a head write that sends no frame is no owed frame's."""
+    ratio, acmp = sys_hz // cpu_hz, scenario.CH['acmp']
+    span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
+
+    def graded(lines: list[str], ends: str = 'wait quiet 3 within 2000000') -> dict:
+        """Those lines' polls at 1x1/1if, of a script whose last wait is `ends`."""
+        first = f'PASS 1 0 0 90000 instr=10 store_mbx=1 W {ratio}:1:0'
+        group = scenario.Group('g', steps=['wait cycles 10', ends, 'mark done'])
+        return grade.grade(synthetic([first, *lines]), group, sys_hz, cpu_hz, 1)['passes']['polls']
+
+    def said(polls: dict) -> list[str]:
+        """Its findings as the run names them."""
+        return run.stated_misses([dict(group='m', passes=dict(polls=polls))])
+
+    def polls(start: int, expiries: tuple = (), last: bool = True) -> list[str]:
+        """A pass's polls, its ACMP poll with silent expiries of those cycles, SRP's delivery returned or not."""
+        lines, at = [span(start, 50, FIRST), span(start + 60, sum(expiries) + 200, LABELS['acmp'])], start + 100
+        for cycles in expiries:
+            lines.append(span(at, cycles, LABELS['acmp_expiry']))
+            at += cycles
+        return lines + ([span(at + 500, 40, LAST)] if last else [])
+
+    limit = {kind: us * cpu_hz // 1_000_000 for kind, us in poll_grade.stated_us(1).items()}
+    note, dear = span(1_000, NOTED, NOTE), limit['acmp_expiry'] - NOTED + 1
+    over = f'm: a acmp_expiry item of {dear + NOTED:,} CPU cycles, over its stated {limit["acmp_expiry"]:,}'
+    bare = [said(graded(lines)) for lines in (polls(10_000, (dear,)), [note, *polls(10_000, (500, 600))],
+                                              [note, span(1_100, 70, NOTE), *polls(10_000, (500, 600))])]
+    out = [("a timer expiry with no call of the event handler left in its pass to have noted it is named and fails",
+            [len(words) for words in bare] == [1, 1, 0] and '1 ACMP timer expiries served, 0 calls' in bare[0][0] and
+            '2 ACMP timer expiries served, 1 calls' in bare[1][0], str(bare))]
+    # the two of one poll, sending nothing and then beside an owed frame, whose send is the poll's other 200 cycles
+    pair = [note, span(1_100, 70, NOTE), *polls(10_000, (500, 600))]
+    two = [graded(pair + sends)['heaviest'] for sends in ([], tx_sequence(acmp, [(0, bytes(14), ratio * 10_070)]))]
+    out.append(('two expiries in one poll are two items, each charged the dearest call of the event handler in the '
+                'pass',
+                [(t['acmp_expiry'], t['acmp'], t['base']) for t in two] == [(670, 0, 640), (670, 200, 440)], str(two)))
+    cut = [graded([note, *polls(10_000, (cycles,), last=False)], 'wait cycles 500') for cycles in (dear - 1, dear)]
+    out.append(("an expiry in polls the log's end cut is held to its cost, and those polls are no whole pass's",
+                [said(c) for c in cut] == [[], [over]] and [c['passes'] for c in cut] == [0, 0] and
+                [c['heaviest']['base'] for c in cut] == [0, 0], str(cut)))
+    ends = ('wait quiet 3 within 2000000', 'wait cycles 500')
+    lost = [said(graded([*polls(10_000, last=False), *after], end)) for after in ([], polls(20_000)) for end in ends]
+    out.append(("polls that did not return are named and fail, but for the last pass's where the script's last wait is "
+                "no wait for quiet passes", [len(words) for words in lost] == [1, 0, 1, 1] and
+                all("a pass's polls did not return" in words[0] for words in lost if words), str(lost)))
+    out.append(open_check(synthetic, sys_hz, cpu_hz, {
+        'closed': polls(10_000), 'last': [*polls(10_000), *polls(20_000, last=False)],
+        'none': polls(10_000, last=False)}))
+    stray = said(graded([*polls(10_000), note, span(15_000, 500, LABELS['acmp_expiry'])]))
+    out.append(("a timer expiry outside every pass's polls is named and fails",
+                len(stray) == 1 and "1 ACMP timer expiries outside every pass's polls" in stray[0], str(stray)))
+    # an ACMP poll of 7,000 cycles, its silent expiry of 6,000 in it, in polls whose base is a cycle over
+    slow = [span(500, NOTED, NOTE), span(1_000, 50, FIRST), span(2_000, 7_000, LABELS['acmp']),
+            span(2_950, 6_000, LABELS['acmp_expiry']), span(limit['base'] + 6_961, 40, LAST)]
+    still = [graded(slow + heads) for heads in ([], [f'TXC {ratio * 2_100} {acmp} 0'],
+                                                tx_sequence(acmp, [(0, bytes(14), ratio * 2_100)]))]
+    out.append(("a head write that sends no frame makes no owed frame: its poll's time stays the base's",
+                [s['heaviest']['base'] - limit['base'] for s in still] == [1, 1, -999] and
+                [s['heaviest']['acmp'] for s in still] == [0, 0, 1_000], str(still)))
+    return out
+
+
+def open_check(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int, logs: dict[str, list[str]]) -> Check:
+    """run.graded on a group whose polls returned, one whose last pass's did not and one with no pass whose polls did,
+    each of a script that ends on a time."""
+    groups = [scenario.Group(name, steps=['wait cycles 500']) for name in logs]
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as printed:
+        paths = [Path(tmp) / f'{name}.log' for name in logs]
+        for path, lines in zip(paths, logs.values()):
+            path.write_text(synthetic([f'PASS 1 0 0 90000 instr=10 store_mbx=1 W {sys_hz // cpu_hz}:1:0', *lines]))
+        results, refusals, _ = run.graded(groups, paths, dict(sys_hz=sys_hz, cpu_hz=cpu_hz, interfaces=1), Path(tmp))
+    said = printed.getvalue().splitlines()
+    return ('a run prints each group whose last pass is open, its base not held, and refuses a group with no pass '
+            'whose polls returned',
+            said == [f'{name}: last pass open, its base not held' for name in ('last', 'none')] and
+            refusals == ["none: no pass's polls returned, so no polls base is held"] and
+            run.stated_misses(results) == [], str((said, refusals, run.stated_misses(results))))
 
 
 def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,

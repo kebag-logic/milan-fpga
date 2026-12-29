@@ -929,15 +929,16 @@ def cache_build_checks() -> list[Check]:
 GROUPS: tuple[selftest_catches.Group, ...] = (
     fixture_checks, marker_checks, notify_checks, composition_checks, maximum_checks, window_checks, load_checks,
     path_checks, fanout_checks, run_checks, reuse_checks, build_checks, cache_checks, cache_build_checks,
-    lambda: share_checks(synthetic, SYS_HZ, CPU_HZ), lambda: stated_checks(synthetic, SYS_HZ, CPU_HZ),
+    lambda: share_checks(synthetic, SYS_HZ, CPU_HZ), lambda: stated_checks(synthetic, SYS_HZ, CPU_HZ, tx_sequence),
     lambda: round_checks(synthetic, SYS_HZ, CPU_HZ), ceiling_checks,
-    lambda: polls_checks(synthetic, SYS_HZ, CPU_HZ, tx_record), lambda: answer_checks(sys.modules[__name__]),
-    lambda: clock_checks(built, main_verdict), lambda: opening_checks(points(json.loads(ORACLE.read_text()))),
+    lambda: polls_checks(synthetic, SYS_HZ, CPU_HZ, tx_record, tx_sequence),
+    lambda: answer_checks(sys.modules[__name__]), lambda: clock_checks(built, main_verdict),
+    lambda: opening_checks(points(json.loads(ORACLE.read_text()))),
     lambda: stimulus_checks(points(json.loads(ORACLE.read_text()))), save_checks,
     lambda: save_time_checks(SYS_HZ, CPU_HZ), lambda: step_checks(SYS_HZ, CPU_HZ),
     lambda: held_load_checks(SYS_HZ, CPU_HZ), lambda: burst_checks(sys.modules[__name__]),
     lambda: notice_checks(synthetic, one, tx_sequence, aem_response, points(json.loads(ORACLE.read_text()))),
-    lambda: catch_checks(grade.Refusal),
+    lambda: catch_checks(grade.Refusal, marker_checks),
 )
 
 
