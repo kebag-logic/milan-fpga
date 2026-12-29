@@ -13,13 +13,14 @@ milan_soc.py that make and join the whole face, and refuses every other line the
   a use of the dict `ports` in add_milan_datapath that does not show which ports it wires or drops
 
 Five forms show it: the one `ports = dict(name=...)`, `ports["name"]`, `ports.update(name=...)`,
-`ports.update(extra_ports)` and `**ports` in the datapath's Instance. Any other dict there is not judged.
+`ports.update(extra_ports)` above the whole face and `**ports` in the datapath's Instance. Any other dict there is not
+judged.
 
 A change that needs a refused line must bring a rule for it here. When the tree is clean, planted lines are judged in
 copies of the text, so that a reader gone blind fails the run.
 
-The limits: a computed key in `extra_ports`, which another function builds, is not seen. The join of the face with the
-mailbox is judged by sw/litex/test_ctrl_crossing.py, and the modules that make the values by
+The limits: a computed key in `extra_ports` is not seen; the whole face stands below it and overwrites it. The join
+of the face with the mailbox is judged by sw/litex/test_ctrl_crossing.py, and the modules that make the values by
 syn/yosys/check_struct_fields.py.
 In a simulation or a test image a line that names a struct input is printed only: the product does not read it.
 
@@ -56,6 +57,8 @@ FACE = (
                   for name, port in ctrl_crossing.split_ports(CTRL_HDL).items()})""",
     "dict(dp.ctl)",
 )
+#: The dict of a board's own ports. Below the whole face it could tie a part of it, so it must stand above.
+MERGE = "ports.update(extra_ports)"
 #: The function of milan_soc.py that instantiates the datapath with its dict `ports`.
 BUILDER = "add_milan_datapath"
 
@@ -124,18 +127,22 @@ def shows_its_ports(use: ast.Name, above: dict[int, ast.AST]) -> bool:
         return parent.arg is None and called(above[id(parent)]) == "Instance"
     call = above[id(parent)]
     return isinstance(parent, ast.Attribute) and (_by_name(call, "update")
-                                                  or ast.unparse(call) == "ports.update(extra_ports)")
+                                                  or ast.unparse(call) == MERGE)
 
 
 def hidden_uses(tree: ast.AST) -> list[ast.Name]:
-    """The uses of the dict `ports` in BUILDER that hide which ports they wire, and each start of it but the first."""
+    """The uses of the dict `ports` in BUILDER that hide which ports they wire, each start of it but the first, and a
+    MERGE below the whole face."""
     builders = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == BUILDER]
     if len(builders) != 1:
         raise Unreadable(f"{len(builders)} functions {BUILDER}, not one")
     above = {id(child): node for node in ast.walk(builders[0]) for child in ast.iter_child_nodes(node)}
     uses = [node for node in ast.walk(builders[0]) if isinstance(node, ast.Name) and node.id == "ports"]
     starts = sorted((use for use in uses if isinstance(use.ctx, ast.Store)), key=lambda use: use.lineno)
-    return [use for use in uses if use in starts[1:] or not shows_its_ports(use, above)]
+    whole = _pattern(FACE[1])
+    face = next((node.lineno for node in ast.walk(builders[0]) if _same(node, whole)), 0)
+    late = [use for use in uses if use.lineno > face and ast.unparse(above[id(above[id(use)])]) == MERGE]
+    return [use for use in uses if use in starts[1:] + late or not shows_its_ports(use, above)]
 
 
 def product(ports: dict[str, str], source: str) -> list[str]:
@@ -180,6 +187,7 @@ PLANTS = (
     ("ports = dict(ports, **stubs)", "hides which"),
     ("ports |= idle_face()", "hides which"),
     ('ports = dict(i_i_link_up=ports["i_i_link_up"])', "hides which"),
+    ("ports.update(extra_ports)", "hides which"),
     ('ports["i_i_reboot_req"] = host.idle', ""),
     ("ports.update(i_i_link_up=host.link, i_i_key=0)", ""),
     ('ports["i_i_mac_speed"] = {SPEED_100M: 1, SPEED_1G: 2}[speed]', ""),
