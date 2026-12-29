@@ -281,42 +281,42 @@ No figure of that model is on this page.
 
 ## Results
 
-At `837d1eb5f8`, whose image polls its PHY as the product's does: 16 draws a run, seed 0, each run to its first ANNOUNCE or its last draw and 250 ms on, at both points without and with the composed load.
+At `d2849a433c`, whose image polls its PHY as the product's does: 16 draws a run, seed 0, each run to its first ANNOUNCE or its last draw and 250 ms on, at both points without and with the composed load.
 The smallest margin of all runs stands beside each graded path.
 Each cell is N: min / mean / max, in ms unless marked us; bounds and margins are in ms:
 
 | Path (N: min / mean / max ms) | bound ms | 1x1 none | 1x1 composed | 8x8/2if none | 8x8/2if composed | smallest margin ms | verdict |
 |---|---:|---|---|---|---|---:|---|
-| `acmp.bind_rx` | 200.0 | 16: 0.123 / 0.386 / 0.892 | 16: 1.866 / 2.116 / 2.695 | 16: 0.128 / 0.421 / 1.075 | 16: 2.411 / 2.894 / 4.763 | 195.24 | PASS |
-| `acmp.bind_to_probe_tx` | - | 16: 0.154 / 0.416 / 0.923 | 16: 1.897 / 2.147 / 2.726 | 16: 0.162 / 0.455 / 1.109 | 16: 2.445 / 2.929 / 4.798 | - | - |
-| `acmp.probe_tx` | 200.0 | 16: 0.102 / 0.705 / 1.403 | 16: 0.100 / 1.061 / 1.676 | 16: 0.125 / 0.908 / 1.874 | 16: 0.126 / 1.243 / 3.005 | 197.00 | PASS |
-| `acmp.probe_tx.entity` | - | 16: 0.102 / 0.254 / 0.622 | 16: 0.066 / 0.610 / 1.142 | 16: 0.065 / 0.458 / 1.322 | 16: 0.066 / 0.793 / 2.339 | - | - |
-| `aecp.response` | 240.0 | 16: 0.093 / 0.379 / 1.088 | 16: 0.138 / 0.614 / 1.639 | 16: 0.211 / 0.453 / 1.004 | 16: 0.166 / 0.438 / 1.066 | 238.36 | PASS |
-| `aecp.response.get_avb_info` | - | 3: 0.257 / 0.478 / 0.871 | 3: 0.270 / 0.377 / 0.478 | 3: 0.211 / 0.518 / 1.004 | 3: 0.241 / 0.283 / 0.346 | - | - |
-| `maap.egress` | 11.0 | 4: 0.220 / 0.430 / 0.685 | 4: 0.753 / 0.836 / 0.938 | 4: 0.249 / 0.715 / 0.973 | 4: 0.167 / 1.415 / 1.923 | 9.08 | PASS |
-| `maap.probe_interval` | 600.0 | 3: 523.712 / 535.210 / 554.465 | 3: 523.879 / 535.350 / 554.185 | 3: 512.437 / 537.809 / 575.267 | 3: 511.502 / 538.459 / 576.736 | 11.50 | PASS |
-| `maap.interval_error` | 11.0 | 3: 0.288 / 0.434 / 0.547 | 3: 0.015 / 0.107 / 0.185 | 3: 0.267 / 0.327 / 0.437 | 3: 0.498 / 1.124 / 1.736 | 9.26 | PASS |
-| `adp.egress` | 400.0 | 1: 0.246 / 0.246 / 0.246 | 1: 0.304 / 0.304 / 0.304 | 1: 0.188 / 0.188 / 0.188 | 1: 0.098 / 0.098 / 0.098 | 199.70 | PASS |
-| `egress.acmp.first` | - | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.84 / 3.82 us | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.90 / 3.90 us | - | - |
-| `egress.maap.first` | - | 5: 1.60 / 1.60 / 1.61 us | 113: 1.60 / 1.60 / 1.61 us | 5: 1.60 / 1.60 / 1.61 us | 100: 1.60 / 1.69 / 3.51 us | - | - |
+| `acmp.bind_rx` | 200.0 | 16: 0.124 / 0.277 / 0.823 | 16: 1.866 / 2.018 / 2.240 | 16: 0.157 / 0.560 / 1.092 | 16: 2.307 / 3.173 / 4.080 | 195.92 | PASS |
+| `acmp.bind_to_probe_tx` | - | 16: 0.155 / 0.308 / 0.854 | 16: 1.897 / 2.049 / 2.270 | 16: 0.191 / 0.594 / 1.126 | 16: 2.341 / 3.207 / 4.114 | - | - |
+| `acmp.probe_tx` | 200.0 | 16: 0.102 / 0.672 / 1.101 | 16: 0.100 / 1.027 / 1.653 | 16: 0.126 / 0.955 / 1.922 | 16: 0.133 / 1.209 / 2.766 | 197.23 | PASS |
+| `acmp.probe_tx.entity` | - | 16: 0.067 / 0.221 / 0.505 | 16: 0.100 / 0.577 / 1.141 | 16: 0.066 / 0.504 / 1.246 | 16: 0.133 / 0.758 / 2.074 | - | - |
+| `aecp.response` | 240.0 | 16: 0.145 / 0.297 / 0.824 | 16: 0.163 / 0.612 / 1.649 | 16: 0.190 / 0.475 / 1.113 | 16: 0.175 / 0.764 / 2.005 | 238.00 | PASS |
+| `aecp.response.get_avb_info` | - | 3: 0.170 / 0.418 / 0.824 | 3: 0.272 / 0.811 / 1.649 | 3: 0.340 / 0.648 / 1.056 | 3: 0.860 / 1.536 / 2.005 | - | - |
+| `maap.egress` | 11.0 | 4: 0.133 / 0.310 / 0.779 | 4: 0.753 / 0.836 / 0.938 | 4: 0.267 / 0.663 / 0.947 | 4: 0.167 / 1.415 / 1.923 | 9.08 | PASS |
+| `maap.probe_interval` | 600.0 | 3: 523.376 / 535.129 / 554.646 | 3: 523.879 / 535.350 / 554.185 | 3: 511.759 / 537.801 / 575.663 | 3: 511.502 / 538.459 / 576.736 | 11.50 | PASS |
+| `maap.interval_error` | 11.0 | 3: 0.624 / 0.635 / 0.646 | 3: 0.015 / 0.107 / 0.185 | 3: 0.019 / 0.308 / 0.663 | 3: 0.498 / 1.124 / 1.736 | 9.26 | PASS |
+| `adp.egress` | 400.0 | 1: 0.226 / 0.226 / 0.226 | 1: 0.815 / 0.815 / 0.815 | 1: 0.693 / 0.693 / 0.693 | 1: 0.098 / 0.098 / 0.098 | 199.18 | PASS |
+| `egress.acmp.first` | - | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.84 / 3.83 us | 48: 1.82 / 1.82 / 1.83 us | 240: 1.82 / 1.89 / 3.73 us | - | - |
+| `egress.maap.first` | - | 5: 1.60 / 1.60 / 1.61 us | 113: 1.60 / 1.61 / 1.61 us | 5: 1.60 / 1.61 / 1.61 us | 95: 1.60 / 1.65 / 3.31 us | - | - |
 
 The PHY's side of the same runs ([The PHY poll](#the-phy-poll)), and for each graded path the samples that met a frame of it:
 
 | Run | simulated ms | polls | from start to start, ms | longest frame us | link up at ms | `acmp.bind_rx` in a poll | `acmp.unbind_rx` in a poll | `acmp.probe_tx` in a poll | `aecp.response` in a poll | `maap.egress` in a poll | `adp.egress` in a poll |
 |---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1x1 none | 2253 | 18 | 125.006 to 125.505 | 147.77 | 31.602 | 3 of 16 | 0 of 16 | 2 of 16 | 4 of 16 | 0 of 4 | 0 of 1 |
-| 1x1 composed | 3880 | 31 | 125.005 to 125.711 | 147.77 | 31.602 | 4 of 16 | 0 of 16 | 0 of 16 | 4 of 16 | 0 of 4 | 0 of 1 |
-| 8x8/2if none | 2305 | 18 | 125.110 to 126.668 | 145.18 | 79.301 | 3 of 16 | 0 of 16 | 2 of 16 | 4 of 16 | 0 of 4 | 0 of 1 |
-| 8x8/2if composed | 4031 | 31 | 125.030 to 148.267 | 145.18 | 79.301 | 4 of 16 | 0 of 16 | 0 of 16 | 4 of 16 | 0 of 4 | 0 of 1 |
+| 1x1 none | 2253 | 18 | 125.002 to 125.823 | 147.77 | 31.602 | 3 of 16 | 0 of 16 | 2 of 16 | 8 of 16 | 0 of 4 | 0 of 1 |
+| 1x1 composed | 3880 | 31 | 125.001 to 125.381 | 146.82 | 31.602 | 4 of 16 | 0 of 16 | 0 of 16 | 7 of 16 | 0 of 4 | 0 of 1 |
+| 8x8/2if none | 2305 | 18 | 125.013 to 126.833 | 145.18 | 79.301 | 4 of 16 | 0 of 16 | 2 of 16 | 6 of 16 | 0 of 4 | 0 of 1 |
+| 8x8/2if composed | 4021 | 31 | 125.110 to 145.718 | 145.18 | 79.301 | 3 of 16 | 0 of 16 | 1 of 16 | 5 of 16 | 0 of 4 | 0 of 1 |
 
 The line and the streams, as the grader measured them ([The bench's own checks](#the-benchs-own-checks)); a frame is back to back when it starts at the least gap, 24 octets, behind the one before:
 
 | Run | streams on the line | frames | octets | mean / longest interval us | beat, bus cycles | received (back to back) | sent (back to back) |
 |---|---:|---:|---|---|---|---|---|
 | 1x1 none | none | - | - | - | 6.4 | 64 (0) | 79 (0) |
-| 1x1 composed | 1 | 17928 | 234 | 125.000 / 127.56 | 6.4 | 2208 (2139) | 18568 (19) |
+| 1x1 composed | 1 | 17924 | 234 | 125.000 / 127.56 | 6.4 | 2208 (2139) | 18564 (17) |
 | 8x8/2if none | none | - | - | - | 6.4 | 64 (0) | 79 (0) |
-| 8x8/2if composed | 4 | 74676 | 234 | 125.000 / 127.86 | 6.4 | 1248 (1147) | 75175 (56) |
+| 8x8/2if composed | 4 | 74332 | 234 | 125.000 / 127.96 | 6.4 | 1248 (1147) | 74826 (51) |
 
 Every frame of every run went at 6.4 bus cycles a beat, 1 Gb/s, none closer than the gap, and no received beat was refused.
 At 1x1 the line carries the shape's one stream; at 8x8 it carries interface 0's four of the eight ([The composition](#the-composition)).
@@ -328,9 +328,9 @@ Each run's load, in the grader's three counts (see [The load's counts](#the-load
 | 1x1 none | 0 | 2253 | 27.683 | none | none | - |
 | 1x1 composed | 0 | 3880 | 27.683 | acmp 16 (0) / 1008 / 0, adp 2 (2) / 71 / 7, aecp 16 (0) / 944 / 0, maap 5 (5) / 200 / 0 | acmp 16 (0) / 1008, adp 1 (0) / 32, aecp 16 (0) / 944, maap 4 (0) / 160 | adp 1, maap 3 |
 | 8x8/2if none | 0 | 2305 | 73.062 | none | none | - |
-| 8x8/2if composed | 0 | 4031 | 73.062 | acmp 16 (0) / 1008 / 0, adp 2 (2) / 64 / 14, aecp 16 (0) / 944 / 0, maap 5 (5) / 200 / 0 | acmp 16 (0) / 1008, adp 1 (0) / 32, aecp 16 (0) / 944, maap 4 (0) / 160 | adp 1, maap 3 |
+| 8x8/2if composed | 0 | 4021 | 73.062 | acmp 16 (0) / 1008 / 0, adp 2 (2) / 64 / 14, aecp 16 (0) / 944 / 0, maap 5 (5) / 200 / 0 | acmp 16 (0) / 1008, adp 1 (0) / 32, aecp 16 (0) / 944, maap 4 (0) / 160 | adp 1, maap 3 |
 
-A loaded run's draws begin when its streams are on the wire, 1,640 ms after the start at 1x1 and 1,698 ms at 8x8, and end 1,991 and 2,084 ms later, some of it spent waiting for polls.
+A loaded run's draws begin when its streams are on the wire, 1,640 ms after the start at 1x1 and 1,698 ms at 8x8, and end 1,990 and 2,073 ms later, some of it spent waiting for polls.
 Its MAAP acquisition and its startup advertisement come before them, under the bursts at their own deadlines: 3 MAAP and 1 ADP bursts were in the loop at an expiry, of the 5 and 2 that the arms queued.
 Of the other three, one MAAP burst was delivered for the probe deadline that the final probe expiry's pass arms and cancels (2,206 ms at 1x1), and two belong to deadlines past the log's end: the announce deadline (32,193 ms) and the advertise timer's (6,947 ms).
 In every run the delivered load frames and four a draw are the frames the model received: 2,144 and 64 are 2,208 in each loaded run (at 8x8 1,248 on interface 0 and 960 on interface 1), and 64 in each unloaded one.
@@ -338,19 +338,19 @@ Every echo skipped was queued before its interface's first ANNOUNCE left.
 
 Every graded path is inside its bound at both points, without and with the load, with the PHY polled:
 
-- The slowest ACMP transaction is the loaded 8x8 bind at 4.8 ms, 195.2 ms inside Table 5.26's 200 ms; without load every one ends within 1.9 ms.
-- The slowest AEM response takes 1.6 ms, 238.4 ms inside 240 ms; every AEM and MVU response carries SUCCESS.
+- The slowest ACMP transaction is the loaded 8x8 bind at 4.1 ms, 195.9 ms inside Table 5.26's 200 ms; without load the slowest takes 1.9 ms.
+- The slowest AEM response takes 2.0 ms, 238.0 ms inside 240 ms; every AEM and MVU response carries SUCCESS.
 - MAAP's egress, from each timer's millisecond to the frame's first byte at the MAC, is at most 1.92 ms, and every probe interval is within 1.74 ms of its draw: both inside the 11 ms reserve. No MAAP frame of these runs met a poll.
-- A control frame's first byte leaves 1.6 us (MAAP) or 1.8 us (ACMP) after its commit on a free line; behind a stream's frame it waits for the line, in these runs 3.90 us at most for both, and 10.30 us at most for an AECP response.
+- A control frame's first byte leaves 1.6 us (MAAP) or 1.8 us (ACMP) after its commit on a free line; behind a stream's frame it waits for the line, in these runs 3.83 us at most for both, and 10.31 us at most for an AECP response.
 - An MDIO frame holds the pins for 147.8 us at most, inside the 155 us the firmware states.
 
-What the poll costs shows beside the same four runs of the image without it (#879): the smallest margin was 9.13 ms and is 9.08 ms, the slowest bind 4.6 ms and is 4.8 ms, the slowest probe 2.7 ms and is 3.0 ms.
+What the poll costs shows beside the same four runs of the image without it (#879): the smallest margin was 9.13 ms and is 9.08 ms, the slowest bind 4.6 ms and is 4.1 ms, the slowest probe 2.7 ms and is 2.8 ms.
 The draws' phases differ between the two sets, so a difference of this size is not the poll's alone.
 
 A loaded loop stretches the poll rather than the reverse, since each frame waits for a pass that has nothing else to do.
-Without load a steady poll's four frames take 1.2 ms at 1x1 and 1.9 ms at 8x8 in the median.
-Behind a burst of the composed load they take up to 7.8 ms at 1x1 and 55.8 ms at 8x8, and one poll at 8x8 started 23.3 ms late.
-The link word was still published at most 179 ms after the one before, inside the writer's 250 ms heartbeat.
+Without load a steady poll's four frames take 1.4 ms at 1x1 and 2.0 ms at 8x8 in the median.
+Behind a burst of the composed load they take up to 8.0 ms at 1x1 and 56.2 ms at 8x8, and one poll at 8x8 started 20.7 ms late.
+The link word was still published at most about 178 ms after the one before, inside the writer's 250 ms heartbeat.
 
 The platform image boots to ready at 27.7 ms at 1x1 and 73.1 ms at 8x8, and publishes the link 3.9 and 6.2 ms later.
 
@@ -359,7 +359,7 @@ The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other
 At `26ee40df44`, before the poll, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
 The 972 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
 Its unloaded run gives the table's 1x1 log again, byte for byte.
-The four runs of the table took 850 to 1,700 s each, side by side.
+The four runs of the table took 1,027 to 1,819 s each, side by side.
 
 ## The local campaign
 
