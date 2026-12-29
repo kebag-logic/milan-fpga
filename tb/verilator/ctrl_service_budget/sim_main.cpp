@@ -23,6 +23,7 @@
 #include "shared_steps.hpp"
 #include <algorithm>
 #include <array>
+#include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -113,25 +114,24 @@ public:
         if (dut.sys_reset) return;
         if (dut.mbx_ms_tick) {
             ++now_ms_;
-            std::printf("MS %llu %u %08x %llu\n", ull(sys_), now_ms_, last_pc_,
-                        ull(instr_));
+            say("MS %llu %u %08x %llu\n", ull(sys_), now_ms_, last_pc_, ull(instr_));
         }
         host_sample(dut);
         if (rx_commit(dut)) {
-            std::printf("RXC %llu %u\n", ull(sys_), rx_channel(dut));
+            say("RXC %llu %u\n", ull(sys_), rx_channel(dut));
         }
         // A record its channel's bucket had no token for is held (#917): its hold, in its commit's place, and
         // its commit at the channel's next refill, which grade.py credits to the frame that channel holds.
         if (rx_hold(dut)) {
-            std::printf("RXH %llu %u\n", ull(sys_), rx_channel(dut));
+            say("RXH %llu %u\n", ull(sys_), rx_channel(dut));
         }
         if (const unsigned released = rx_release(dut)) {
             for (unsigned c = 0; c < n_ch; ++c) {
-                if ((released >> c) & 1u) std::printf("RXR %llu %u\n", ull(sys_), c);
+                if ((released >> c) & 1u) say("RXR %llu %u\n", ull(sys_), c);
             }
         }
         if (evt_write(dut)) {
-            std::printf("EVW %llu %u %08x\n", ull(sys_), evt_addr(dut), evt_data(dut));
+            say("EVW %llu %u %08x\n", ull(sys_), evt_addr(dut), evt_data(dut));
             event_word(evt_addr(dut) % ev_words, evt_data(dut));
         }
         egress_sample(dut);
@@ -175,13 +175,10 @@ public:
     void report() const {
         flush_idle();
         flush_reads();
-        if (const char* path = std::getenv("BUDGET_JOURNAL_OUT")) {
-            std::ofstream out(path, std::ios::binary);
-            for (std::uint32_t a = journal_offset; a < journal_offset + journal_size; ++a)
-                out.put(static_cast<char>(flash_.byte(a)));
-            if (!out) throw std::runtime_error("cannot write the journal");
-        }
-        std::string text = "SUMMARY";
+        // lines= the lines printed before this one, spans_lost= the traced calls that did not return where they were
+        // made, which have no SPAN line (log_proof.py).
+        const auto lost = spans_lost_ + std::count_if(spans_.begin(), spans_.end(), [](const auto& s) { return s.active; });
+        std::string text = "SUMMARY lines=" + std::to_string(lines_) + " spans_lost=" + std::to_string(lost);
         text += " sys=" + std::to_string(sys_) + " cpu=" + std::to_string(cpu_) + " passes=" + std::to_string(passes_);
         text += " instr=" + std::to_string(instr_) + " bus_errors=" + std::to_string(bus_errors_) + " traps=" + std::to_string(traps_);
         text += " flash_erase=" + std::to_string(flash_cycles(0)) + " flash_program=" + std::to_string(flash_cycles(1));
@@ -192,13 +189,13 @@ public:
             text += load_lat_[r].text((std::string("load_") + region_name[r]).c_str());
             text += store_lat_[r].text((std::string("store_") + region_name[r]).c_str());
         }
-        std::printf("%s\n", text.c_str());
+        say("%s\n", text.c_str());
         std::string mods = "MODULES";
         for (unsigned m = 0; m <= n_modules; ++m)
             if (module_total_[m])
                 mods += " " + std::string(m < n_modules ? module_name[m] : "unmapped") + ":" + std::to_string(module_total_[m]);
-        std::printf("%s\n", mods.c_str());
-        std::printf("FLASH erases=%u programs=%u bytes=%u\n", flash_.erases, flash_.programs, flash_.programmed_bytes);
+        say("%s\n", mods.c_str());
+        say("FLASH erases=%u programs=%u bytes=%u\n", flash_.erases, flash_.programs, flash_.programmed_bytes);
         std::uint64_t boot = 0, service = 0, service_only = 0;
         std::array<std::uint64_t, n_modules + 1> by_module{};
         for (std::size_t w = 0; w < code_seen_.size(); ++w) {
@@ -210,12 +207,31 @@ public:
             " service_only_bytes=" + std::to_string(4 * service_only);
         for (unsigned m = 0; m <= n_modules; ++m)
             if (by_module[m]) code += " " + std::string(m < n_modules ? module_name[m] : "unmapped") + "=" + std::to_string(by_module[m]);
-        std::printf("%s\n", code.c_str());
+        say("%s\n", code.c_str());
     }
 
 private:
     struct Frame { unsigned interface; std::vector<std::uint8_t> bytes; std::string tag = "-"; };
     struct Sent { unsigned interface; std::vector<std::uint8_t> bytes; };
+
+    // One line of the log, counted.
+    __attribute__((format(printf, 2, 3))) void say(const char* format, ...) const {
+        std::va_list values;
+        va_start(values, format);
+        std::vprintf(format, values);
+        va_end(values);
+        ++lines_;
+    }
+
+    // The journal a power cut at the script's end leaves.
+    void write_journal() const {
+        const char* path = std::getenv("BUDGET_JOURNAL_OUT");
+        if (!path) return;
+        std::ofstream out(path, std::ios::binary);
+        for (std::uint32_t a = journal_offset; a < journal_offset + journal_size; ++a)
+            out.put(static_cast<char>(flash_.byte(a)));
+        if (!out) throw std::runtime_error("cannot write the journal");
+    }
 
     void host_sample(Vsim& dut) {
         if (host_req(dut)) host_req_at_ = sys_;
@@ -225,7 +241,7 @@ private:
         if (host_we_) {
             if (word == filter_en_word && host_wdata_) filter_open_ = true;
             for (unsigned ch = 0; ch < n_ch; ++ch)
-                if (word == tx_head_word(ch)) { ++tx_commits_[ch]; std::printf("TXC %llu %u %u\n", ull(sys_), ch, host_wdata_); }
+                if (word == tx_head_word(ch)) { ++tx_commits_[ch]; say("TXC %llu %u %u\n", ull(sys_), ch, host_wdata_); }
             if (word == tmr_cmd_word) ++tmr_writes_.at(host_wdata_ & 0xffu).at(host_wdata_ >> 30);
             if (word == evt_tail_word) {
                 evt_released_ += std::uint16_t(host_wdata_ - evt_tail_);
@@ -246,8 +262,8 @@ private:
         std::string hex;
         char b[3];
         for (auto byte : egress_) { std::snprintf(b, sizeof b, "%02x", byte); hex += b; }
-        std::printf("WIRE %llu %u %u %s\n", ull(sys_), unsigned(dut.mbx_tx_if),
-                    unsigned(dut.mbx_tx_ch), hex.c_str());
+        say("WIRE %llu %u %u %s\n", ull(sys_), unsigned(dut.mbx_tx_if),
+            unsigned(dut.mbx_tx_ch), hex.c_str());
         auto& kept = last_wire_.at(dut.mbx_tx_ch);
         kept.push_back({unsigned(dut.mbx_tx_if), egress_});
         if (kept.size() > 32) kept.pop_front();
@@ -269,10 +285,10 @@ private:
         dp_pulse_[0] = dp_pulse_[1] = dp_pulse_[2] = 0;
         if (frames_.empty() || sys_ < ingress_at_ || !dut.mbx_rx_valid || !dut.mbx_rx_ready) return;
         if (offset_ == 0)
-            std::printf("RXS %llu %u %zu %s\n", ull(sys_), frames_.front().interface,
-                        frames_.front().bytes.size(), frames_.front().tag.c_str());
+            say("RXS %llu %u %zu %s\n", ull(sys_), frames_.front().interface,
+                frames_.front().bytes.size(), frames_.front().tag.c_str());
         if (++offset_ < frames_.front().bytes.size()) return;
-        std::printf("RXE %llu\n", ull(sys_));
+        say("RXE %llu\n", ull(sys_));
         frames_.pop_front();
         offset_ = 0;
         ingress_at_ = sys_ + gap_;
@@ -288,7 +304,7 @@ private:
     void flash_closed() {
         const auto command = flash_.command();
         const auto address = flash_.address();
-        if (command == 0x05) std::printf("FLASHPOLL %llu\n", ull(sys_));
+        if (command == 0x05) say("FLASHPOLL %llu\n", ull(sys_));
         if ((command != 0x03 && command != 0x0b) || address < journal_offset || address >= journal_offset + journal_size)
             return;
         if (address < read_start_ || address > read_next_ || sys_ - read_last_ > read_gap) {
@@ -302,8 +318,8 @@ private:
 
     void flush_reads() const {
         if (read_next_ == read_start_) return;
-        std::printf("FLASHRD %llu %llu %06x %u\n", ull(read_first_), ull(read_last_), read_start_,
-                    read_next_ - read_start_);
+        say("FLASHRD %llu %llu %06x %u\n", ull(read_first_), ull(read_last_), read_start_,
+            read_next_ - read_start_);
         read_start_ = read_next_;
     }
 
@@ -317,7 +333,7 @@ private:
                 flush_reads();
                 read_start_ = read_next_ = ~0u;
                 const auto bytes = flash_.programmed_bytes - programmed;
-                std::printf("FLASHOP %llu %u %06x %u\n", ull(sys_), op, address, bytes);
+                say("FLASHOP %llu %u %06x %u\n", ull(sys_), op, address, bytes);
                 // the bytes a page program left in the device, so a save's container is read off the log (#920,
                 // save_burst.py)
                 if (op == 0x02) {
@@ -327,7 +343,7 @@ private:
                         std::snprintf(b, sizeof b, "%02x", flash_.byte(a));
                         text += b;
                     }
-                    std::printf("FLASHDATA %llu %06x %s\n", ull(sys_), address, text.c_str());
+                    say("FLASHDATA %llu %06x %s\n", ull(sys_), address, text.c_str());
                 }
             }
         }
@@ -355,7 +371,7 @@ private:
             if (trace_left_ && (tracing_ || (trace_from && last_pc_ == trace_from) || (trace_after_ && sys_ >= trace_after_))) {
                 tracing_ = true;
                 --trace_left_;
-                std::printf("PC %llu %08x\n", ull(cpu_), last_pc_);
+                say("PC %llu %08x\n", ull(cpu_), last_pc_);
             }
             if (last_pc_ == pass_pc) pass_boundary();
             if (last_pc_ == step_pc) {
@@ -368,18 +384,18 @@ private:
             for (unsigned e = 0; e < n_entries; ++e)
                 if (last_pc_ == entry_pc[e]) {
                     if (entry_owned[e])
-                        std::printf("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], owner_of(dut).c_str());
+                        say("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], owner_of(dut).c_str());
                     else if (entry_pc[e] == build_pc)
-                        std::printf("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], builder_of(dut).c_str());
+                        say("ENTRY %llu %s %s\n", ull(sys_), entry_name[e], builder_of(dut).c_str());
                     else
-                        std::printf("ENTRY %llu %s\n", ull(sys_), entry_name[e]);
+                        say("ENTRY %llu %s\n", ull(sys_), entry_name[e]);
                 }
             note_owner(dut);
         }
         if (trap_valid(dut)) {
             ++traps_;
-            std::printf("TRAP %llu %u %u %08x\n", ull(cpu_), unsigned(trap_interrupt(dut)),
-                        trap_cause(dut), last_pc_);
+            say("TRAP %llu %u %u %08x\n", ull(cpu_), unsigned(trap_interrupt(dut)),
+                trap_cause(dut), last_pc_);
         }
         // A fetch command carries fetch_beats words: one without a cache, a whole line on the
         // instruction cache's refill bus. Its wait runs to its last beat (or its error).
@@ -387,7 +403,7 @@ private:
             const auto r = region_of(fetch_address(dut));
             ++pass_.fetch[r];
             fetch_at_[fetch_cmd_id(dut)] = {cpu_, r, fetch_address(dut), 0};
-            if (tracing_ && trace_left_) std::printf("FETCH %llu %08x\n", ull(cpu_), fetch_address(dut));
+            if (tracing_ && trace_left_) say("FETCH %llu %08x\n", ull(cpu_), fetch_address(dut));
             if (r == ROM || r == FLASH)
                 for (unsigned k = 0; k < fetch_beats; ++k) note_code(fetch_address(dut) + 4u * k);
         }
@@ -396,7 +412,7 @@ private:
             const bool error = fetch_rsp_error(dut);
             if (error) {
                 ++bus_errors_;
-                std::printf("BUSERR %llu fetch %08x\n", ull(cpu_), at.address);
+                say("BUSERR %llu fetch %08x\n", ull(cpu_), at.address);
             }
             if (at.beats < fetch_beats && (++at.beats == fetch_beats || error)) {
                 at.beats = fetch_beats;
@@ -416,7 +432,7 @@ private:
             const auto wait = cpu_ - at.start;
             if (lsu_rsp_error(dut)) {
                 ++bus_errors_;
-                std::printf("BUSERR %llu %s %08x\n", ull(cpu_), at.write ? "store" : "load", at.address);
+                say("BUSERR %llu %s %08x\n", ull(cpu_), at.write ? "store" : "load", at.address);
             }
             (at.write ? store_lat_ : load_lat_)[at.region].add(wait);
             if (at.region == MBX) (at.write ? mbx_write_ : mbx_read_).add(wait);
@@ -432,16 +448,19 @@ private:
         for (unsigned s = 0; s < n_spans; ++s) {
             auto& open = spans_[s];
             if (open.active && last_pc_ == open.ret) {
-                std::printf("SPAN %llu %llu %llu %08x %s\n", ull(open.sys), ull(open.cpu), ull(cpu_ - open.cpu),
-                            open.ret - 4u, span_name[s]);
+                say("SPAN %llu %llu %llu %08x %s\n", ull(open.sys), ull(open.cpu), ull(cpu_ - open.cpu),
+                    open.ret - 4u, span_name[s]);
                 open.active = false;
             }
-            if (last_pc_ == span_pc[s]) open = {true, prev_pc + 4u, sys_, cpu_};
+            if (last_pc_ == span_pc[s]) {
+                spans_lost_ += open.active;
+                open = {true, prev_pc + 4u, sys_, cpu_};
+            }
         }
         for (unsigned c = 0; c < n_calls; ++c)
             if (last_pc_ == call_pc[c]) {
                 ++calls_[c];
-                std::printf("CALL %llu %llu %s\n", ull(sys_), ull(cpu_), call_name[c]);
+                say("CALL %llu %llu %s\n", ull(sys_), ull(cpu_), call_name[c]);
             }
     }
 
@@ -466,7 +485,7 @@ private:
                 std::string who = pair ? "if" + std::to_string(index) + (p.app == 1 ? " MSRP" : " MVRP") : "unbound";
                 if (pair) owners_[p.arg] = who;
                 else owners_.erase(p.arg);
-                std::printf("PARTICIPANT %llu %08x %s\n", ull(sys_), p.arg, who.c_str());
+                say("PARTICIPANT %llu %08x %s\n", ull(sys_), p.arg, who.c_str());
             }
             pending_.clear();
             creating_ = 0;
@@ -505,6 +524,10 @@ private:
 
     void pass_boundary() {
         if (passes_ > 0) finish_pass();
+        if (ending_) {
+            pass_open_ = false;
+            return;
+        }
         ++passes_;
         pass_ = Pass{};
         pass_.start_cpu = cpu_;
@@ -543,8 +566,8 @@ private:
             // A pass that carries the store's step though it writes nothing to the mailbox (THE STEP, ctrl_loop.h),
             // aged=1 when the step came before the pass addressed the mailbox, as an aged step's pass takes it.
             if (pass_.step)
-                std::printf("STEPPASS %llu %llu %llu %llu store=%llu aged=%u\n", ull(passes_), ull(pass_.start_sys),
-                            ull(pass_.start_cpu), ull(cycles), ull(store_cycles()), unsigned(pass_.aged));
+                say("STEPPASS %llu %llu %llu %llu store=%llu aged=%u\n", ull(passes_), ull(pass_.start_sys),
+                    ull(pass_.start_cpu), ull(cycles), ull(store_cycles()), unsigned(pass_.aged));
             return;
         }
         quiet_run_ = 0;
@@ -565,13 +588,13 @@ private:
         for (unsigned m = 0; m <= n_modules; ++m)
             if (pass_.module_cycles[m])
                 text += std::string(m < n_modules ? module_name[m] : "unmapped") + ":" + std::to_string(pass_.module_cycles[m]) + ",";
-        std::printf("%s W%s\n", text.c_str(), pass_.writes.c_str());
+        say("%s W%s\n", text.c_str(), pass_.writes.c_str());
     }
 
     void flush_idle() const {
         if (!idle_count_) return;
-        std::printf("IDLE %llu %llu %llu\n", ull(idle_count_),
-                    ull(idle_min_), ull(idle_max_));
+        say("IDLE %llu %llu %llu\n", ull(idle_count_),
+            ull(idle_min_), ull(idle_max_));
         idle_count_ = 0;
         idle_max_ = 0;
         idle_min_ = ~0ULL;
@@ -646,7 +669,7 @@ private:
         std::string text;
         char b[3];
         for (auto byte : f.bytes) { std::snprintf(b, sizeof b, "%02x", byte); text += b; }
-        std::printf("REPLY %llu %u %s\n", ull(sys_), f.interface, text.c_str());
+        say("REPLY %llu %u %s\n", ull(sys_), f.interface, text.c_str());
         frames_.push_back(f);
     }
 
@@ -675,8 +698,8 @@ private:
                 const bool met = satisfied(condition);
                 if (!met && !(within && sys_ - wait_from_ >= within)) return;
                 armed_ = false;
-                std::printf("STEP %llu %zu wait %s%s\n", ull(sys_), step_, s.args.at(0).c_str(),
-                            met ? "" : " TIMEOUT");
+                say("STEP %llu %zu wait %s%s\n", ull(sys_), step_, s.args.at(0).c_str(),
+                    met ? "" : " TIMEOUT");
             } else if (s.op == "frame") {
                 // frame <if> <hex> [tag]
                 Frame f{unsigned(std::stoul(s.args.at(0))), {}};
@@ -691,14 +714,14 @@ private:
             } else if (s.op == "link") {
                 const unsigned i = std::stoul(s.args.at(0));
                 link_ = std::stoul(s.args.at(1)) ? (link_ | (1u << i)) : (link_ & ~(1u << i));
-                std::printf("LINK %llu %u %u\n", ull(sys_), i, (link_ >> i) & 1u);
+                say("LINK %llu %u %u\n", ull(sys_), i, (link_ >> i) & 1u);
             } else if (s.op == "gm") {
                 const unsigned i = std::stoul(s.args.at(0));
                 gm_id_.at(i) = std::stoull(s.args.at(1), nullptr, 16);
                 gm_domain_.at(i) = std::stoul(s.args.at(2));
                 gm_pulse_ |= 1u << i;
                 gm_dirty_ = true;
-                std::printf("GM %llu %u\n", ull(sys_), i);
+                say("GM %llu %u\n", ull(sys_), i);
             } else if (s.op == "datapath") {
                 // datapath <avb|asp|amap> <if>: a one-cycle pulse of the face block's change input (#894), which the
                 // mailbox posts as AVB_INFO_CHANGED, AS_PATH_CHANGED or AMAP_LIVE_WRITE
@@ -708,21 +731,32 @@ private:
                 if (kind == 3) throw std::runtime_error("unknown datapath change " + s.args.at(0));
                 const unsigned i = std::stoul(s.args.at(1));
                 dp_pulse_[kind] |= 1u << i;
-                std::printf("DATAPATH %llu %s %u\n", ull(sys_), kinds[kind], i);
+                say("DATAPATH %llu %s %u\n", ull(sys_), kinds[kind], i);
             } else if (s.op == "flood") {
                 // flood gm <0|1>: a grandmaster change as every pass starts while on (flood_gm)
                 if (s.args.at(0) != "gm") throw std::runtime_error("unknown flood " + s.args.at(0));
                 flood_gm_ = std::stoul(s.args.at(1)) != 0;
-                std::printf("FLOOD %llu gm %u %llu\n", ull(sys_), unsigned(flood_gm_), ull(flood_count_));
+                say("FLOOD %llu gm %u %llu\n", ull(sys_), unsigned(flood_gm_), ull(flood_count_));
             } else if (s.op == "txready") {
                 tx_ready_ = std::stoul(s.args.at(0)) != 0;
-                std::printf("TXREADY %llu %u\n", ull(sys_), unsigned(tx_ready_));
+                say("TXREADY %llu %u\n", ull(sys_), unsigned(tx_ready_));
             } else if (s.op == "mark") {
                 // A timer wait counts the slot's writes since the latest mark, so probes run
                 // together, one per interface, each see their own arm.
                 tmr_mark_ = tmr_writes_;
-                std::printf("MARK %llu %s\n", ull(sys_), s.args.at(0).c_str());
+                say("MARK %llu %s\n", ull(sys_), s.args.at(0).c_str());
             } else if (s.op == "end") {
+                // The script ends inside a pass: that pass runs to its end, so the log holds all its polls. A CPU that
+                // trapped ends no pass.
+                if (!ending_) {
+                    write_journal();
+                    ending_ = true;
+                    wait_from_ = sys_;
+                }
+                if (pass_open_ && !traps_) {
+                    if (sys_ - wait_from_ >= sys_hz) throw std::runtime_error("the last pass did not end");
+                    return;
+                }
                 if (pass_open_) finish_pass();
                 finished_ = true;
                 ++step_;
@@ -742,6 +776,7 @@ private:
     std::size_t step_ = 0;
     bool armed_ = false;
     bool finished_ = false;
+    bool ending_ = false;     // the script has ended, its last pass has not
     bool filter_open_ = false;
     bool pass_open_ = false;
     // The journal's run of reads in progress (flash_closed): its first and last read, its first byte and the
@@ -802,6 +837,8 @@ private:
     std::array<LsuAt, 2> lsu_at_{};
     Pass pass_;
     mutable std::uint64_t idle_count_ = 0, idle_max_ = 0, idle_min_ = ~0ULL;
+    mutable std::uint64_t lines_ = 0;
+    std::uint64_t spans_lost_ = 0;
     std::uint64_t quiet_run_ = 0;
     std::vector<std::uint8_t> code_seen_;
     std::uint64_t code_words_ = 0;

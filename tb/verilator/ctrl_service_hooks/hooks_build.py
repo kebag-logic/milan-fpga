@@ -63,7 +63,7 @@ TESTBENCH = (
      '                ctr_type_ = (ctr_type_ & ~(0xffffu << (16 * i))) | (type << (16 * i));\n'
      '                ctr_index_ = (ctr_index_ & ~(0xffffu << (16 * i))) | (index << (16 * i));\n'
      '                ctr_pulse_ |= 1u << i;\n'
-     '                std::printf("CTRCHG %llu %u %x %x\\n", ull(sys_), i, type, index);\n'
+     '                say("CTRCHG %llu %u %x %x\\n", ull(sys_), i, type, index);\n'
      '            } else if (s.op == "txready") {\n'),
     ('    bool gm_dirty_ = true;\n',
      '    bool gm_dirty_ = true;\n    unsigned ctr_pulse_ = 0;\n'
@@ -75,7 +75,7 @@ TESTBENCH = (
 CSR_STORES = ('            (write ? pass_.store : pass_.load)[r] += 1;\n',
               '            (write ? pass_.store : pass_.load)[r] += 1;\n'
               '            if (write && lsu_address(dut) - {base:#x}u < {size:#x}u)\n'
-              '                std::printf("CSRW %llu %x\\n", ull(sys_), unsigned(lsu_address(dut) - {base:#x}u));\n')
+              '                say("CSRW %llu %x\\n", ull(sys_), unsigned(lsu_address(dut) - {base:#x}u));\n')
 
 
 def module(name: str, path: Path) -> object:

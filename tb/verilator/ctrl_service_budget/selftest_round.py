@@ -248,7 +248,7 @@ def datapath_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: 
     p = scenario.Point('8x8', 'endstation_ax7101_8x8', 2, 1, 2, 8, 8)
     script = datapath_window.groups(p)[0].script()
     posted = {kind: script.count(f'datapath {kind} ') for kind in ('avb', 'asp', 'amap')}
-    printed = 'std::printf("DATAPATH %llu %s %u\\n", ull(sys_), kinds[kind], i);' in \
+    printed = 'say("DATAPATH %llu %s %u\\n", ull(sys_), kinds[kind], i);' in \
         (scenario.ROOT / 'tb/verilator/ctrl_service_budget/sim_main.cpp').read_text()
     graded = printed and pads == [('DATAPATH-avb', 1), ('DATAPATH-amap', 0)]
     return [("a datapath change pulse's line, as the testbench prints it, is graded as a pad of its kind and "

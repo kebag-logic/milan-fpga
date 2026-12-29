@@ -663,9 +663,10 @@ def unstated(group: object) -> list[str]:
 
 def graded(groups: list, logs: list[Path], spec: dict, out: Path) -> tuple[list, list, list]:
     """Every group's grade, the refusals and the budget misses; each grade is written beside its log. The largest
-    legal notice's group that measured no such notice is refused (long_notice.missing), and so is a group with no
-    pass whose polls returned (poll_grade.unheld); a last pass the log's end left open is printed."""
+    legal notice's group that measured no such notice is refused (long_notice.missing), and so are a log that lost a
+    line (log_proof.lines_lost) and a group with no pass whose polls returned (poll_grade.unheld)."""
     import grade
+    import log_proof
     import long_notice
     import poll_grade
     import shape_costs
@@ -676,9 +677,10 @@ def graded(groups: list, logs: list[Path], spec: dict, out: Path) -> tuple[list,
         if 'shape' in spec else None
     results, refusals, misses = [], [], []
     for group, log in zip(groups, logs):
-        refusals += unstated(group)
+        text = log.read_text()
+        refusals += unstated(group) + log_proof.lines_lost(group.name, text)
         try:
-            result = grade.grade(log.read_text(), group, spec['sys_hz'], spec['cpu_hz'], shape or spec['interfaces'],
+            result = grade.grade(text, group, spec['sys_hz'], spec['cpu_hz'], shape or spec['interfaces'],
                                  journal_of(out, group) if group.save.get('journal') else None)
         except grade.Refusal as error:
             refusals.append(str(error))
@@ -693,8 +695,6 @@ def graded(groups: list, logs: list[Path], spec: dict, out: Path) -> tuple[list,
                               f"at least {r['ms']:.3f} ms over its budget {r['budget_ms']:g} ms")
             elif not r['within_budget']:
                 misses.append(f"{r['probe']}: {r['ms']:.3f} ms over its budget {r['budget_ms']:g} ms")
-    for line in poll_grade.left_open(results):
-        print(line)
     return results, refusals + long_notice.missing(results) + poll_grade.unheld(results), misses
 
 

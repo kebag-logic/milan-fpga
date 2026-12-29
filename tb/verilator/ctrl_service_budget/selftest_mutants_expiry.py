@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The self-test's mutants of ACMP's timer expiry in its poll (poll_grade.EXPIRY, #1230) and of what a log lacks to
-hold a cost (poll_grade.MISSING), each replacing one of their rules with a plausible defect; selftest_mutants.MUTANTS
-takes them."""
+hold a cost (poll_grade.MISSING, log_proof.py), each replacing one of their rules with a plausible defect;
+selftest_mutants.MUTANTS takes them."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from unittest.mock import patch
 
 import grade
+import log_proof
 import poll_grade
 import scenario
 import shape_costs
@@ -26,6 +27,18 @@ def _head_writes(log: grade.Log) -> dict[int, list[int]]:
     for cycle, ch, _ in sorted(log.commits):
         out.setdefault(ch, []).append(cycle)
     return out
+
+
+def _record_taken(words: str) -> Callable[[], list]:
+    """refused(), without the faults that say those words: such a record is taken for a send."""
+    return lambda: [patch.object(log_proof, 'refused', lambda ch, header, room, f=log_proof.refused: (
+        lambda why: '' if words in why else why)(f(ch, header, room)))]
+
+
+def _lines_kept(words: str) -> Callable[[], list]:
+    """lines_lost(), without the refusals that say those words."""
+    return lambda: [patch.object(log_proof, 'lines_lost', lambda group, text, f=log_proof.lines_lost: [
+        line for line in f(group, text) if words not in line])]
 
 
 MUTANTS: dict[str, Callable[[], list]] = {
@@ -52,16 +65,30 @@ MUTANTS: dict[str, Callable[[], list]] = {
     "expiry: only a poll's first is an item": lambda: [patch.object(
         poll_grade, 'expiries', lambda traced, start=-1, end=poll_grade.END, f=poll_grade.expiries: (
             f(traced, start, end)[:1]))],
-    "expiry: in polls the log's end cut, held to nothing (earlier rule)": lambda: [patch.object(
-        poll_grade, 'unreturned', lambda traced, whole: [])],
-    "polls: that the log's end cut, excused whatever the script waited for": lambda: [patch.object(
-        poll_grade, 'cut_short', lambda steps: True)],
     "expiry: outside every pass's polls, held to nothing (earlier rule)": _unsaid('outside every'),
     "polls: that did not return, held to nothing (earlier rule)": _unsaid('did not return'),
+    "polls: the log's last pass's, excused where they did not return": lambda: [patch.object(
+        poll_grade, 'halves', lambda traced, whole, f=poll_grade.halves: f(
+            dict(traced, **{poll_grade.FIRST: traced.get(poll_grade.FIRST, [])[:-1]}), whole))],
+    'polls: a last poll without its first, held to nothing': _unsaid('without its first'),
     'polls: a group with no pass whose polls returned is taken (earlier rule)': lambda: [patch.object(
         poll_grade, 'unheld', lambda results: [])],
-    'polls: a last pass left open is not said (earlier rule)': lambda: [patch.object(
-        poll_grade, 'left_open', lambda results: [])],
+    'log: one that lost a line is taken (earlier rule)': _lines_kept('before its summary'),
+    'log: one whose testbench lost a traced call is taken (earlier rule)': _lines_kept('did not return where'),
+    'log: one that states no number of lines gets a verdict (earlier rule)': _lines_kept('for comparison only'),
+    'log: a short span line is passed over (earlier rule)': lambda: [patch.object(
+        grade, 'parse', lambda text, sys_hz, cpu_hz, f=grade.parse: f(
+            '\n'.join(line for line in text.splitlines() if line.split()[0] != 'SPAN' or len(line.split()) == 6),
+            sys_hz, cpu_hz))],
+    'log: the last idle passes are cut ones whatever the testbench (earlier rule)': lambda: [patch.object(
+        grade, 'parse', lambda text, sys_hz, cpu_hz, f=grade.parse: f(
+            text.replace('SUMMARY lines=', 'SUMMARY held='), sys_hz, cpu_hz))],
+    'record: one shorter than a frame is a send (earlier rule)': _record_taken('its length is'),
+    'record: one of another kind is a send (earlier rule)': _record_taken('its kind is'),
+    'record: one with a reserved bit set is a send (earlier rule)': _record_taken('its reserved bits'),
+    'record: one its head cuts is a send (earlier rule)': _record_taken('its head'),
+    'record: one for an interface the image lacks is a send (earlier rule)': lambda: [patch.object(
+        log_proof, 'refuse_interfaces', lambda log, group, interfaces: None)],
     'polls: a head write that sends nothing is a send (earlier rule)': lambda: [patch.object(
         poll_grade, 'committed', _head_writes)],
     "stated: a head write that sends nothing is a build's second frame (earlier rule)": lambda: [patch.object(

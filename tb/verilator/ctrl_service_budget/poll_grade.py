@@ -48,8 +48,7 @@ An item nested in another (a walk inside a retained record's apply) is that one'
 expiries are items of their own inside its poll. Calls outside the polls (a record's own apply, a build's MRPDU, a
 round's notices, the LINK event's withdrawal) are their own source's, not the polls'. What the log does not prove is a
 finding of its own (MISSING): an expiry with no call of the handler left to have noted it, an expiry outside the polls,
-and polls that did not return. Only a script that ends on a time or an event, not on quiet passes, may cut the last
-pass's polls (cut_short): their base is not known, and the items that returned in them are held.
+and polls that did not return or were not entered.
 
 A record's own apply, SRP's (apply_receive outside the polls, the record's handler's: RECORD), is the work its retained
 retry repeats, so it is held to the same stated cost (#665): an SRP record dearer than its retry's stated cost fails the
@@ -236,7 +235,7 @@ def spans(log: grade.Log) -> dict[str, list[tuple[int, int, int]]]:
     """Each traced label's spans, sorted: (CPU cycle it started, CPU cycles, bus cycle it started)."""
     out: dict[str, list[tuple[int, int, int]]] = {}
     for kind, *rest in log.traced:
-        if kind == 'SPAN' and len(rest) >= 5:
+        if kind == 'SPAN':
             out.setdefault(rest[4], []).append((int(rest[1]), int(rest[2]), int(rest[0])))
     for v in out.values():
         v.sort()
@@ -257,17 +256,12 @@ def sections(traced: dict[str, list[tuple[int, int, int]]]) -> list[tuple[int, i
     return out
 
 
-def unreturned(traced: dict, whole: list[tuple[int, int, int]]) -> list[tuple[int, int, int]]:
-    """The polls that entered and are in no whole section, as sections to END."""
-    entered = {start for start, _, _ in whole}
-    return [(start, END, start_sys) for start, _, start_sys in traced.get(FIRST, []) if start not in entered]
-
-
-def cut_short(steps: list[str]) -> bool:
-    """Whether the script can end inside a pass: its last wait is for a time or an event. Quiet passes have closed
-    when their wait ends (sim_main.cpp)."""
-    waits = [step.split()[1] for step in steps if step.startswith('wait ')]
-    return bool(waits) and waits[-1] != 'quiet'
+def halves(traced: dict, whole: list[tuple[int, int, int]]) -> list[dict]:
+    """A finding for each first poll and each last poll that is in no whole section."""
+    entered, returned = {start for start, _, _ in whole}, {end for _, end, _ in whole}
+    return [missing(at, "a pass's polls did not return") for s, _, at in traced.get(FIRST, []) if s not in entered] + \
+        [missing(at, "a pass's last poll without its first") for s, cycles, at in traced.get(LAST, [])
+         if s + cycles not in returned]
 
 
 def committed(log: grade.Log) -> dict[int, list[int]]:
@@ -468,21 +462,16 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
     limits[KEPT] = record_us(interfaces) * log.cpu_hz // 1_000_000
     traced, commits, longs = spans(log), committed(log), long_notices(log)
     heaviest = dict.fromkeys(limits, 0)
-    over = []
     whole, long, sends, last, served = sections(traced), [], 0, 0, 0
-    cut = unreturned(traced, whole)
-    final = [polls for polls in cut if polls[0] == traced[FIRST][-1][0]]
-    over += [missing(polls[2], "a pass's polls did not return") for polls in cut
-             if polls not in final or not cut_short(steps)]
-    for start, end, start_sys in [*whole, *final]:
+    over = halves(traced, whole)
+    for start, end, start_sys in whole:
         items = instances(log, traced, commits, start, end, longs)
         notes, due = noted(traced, last, start), [kind for kind, _ in items].count(EXPIRY)
         served += due
         if due > len(notes):
             over.append(missing(start_sys, f'{due} ACMP timer expiries served, {len(notes)} calls of the event handler '
                                            'in their pass to have noted them'))
-        base = [('base', end - start - sum(cycles for _, cycles in items))] if end != END else []
-        for kind, cycles in [*base, *items]:
+        for kind, cycles in [('base', end - start - sum(cycles for _, cycles in items)), *items]:
             sends += kind == 'acmp'
             if kind == OFFERS:
                 continue
@@ -499,7 +488,7 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
     heaviest.update(found)
     over += beyond
     # each SRP record's own apply: an apply_receive call in no pass's polls, held to its charge (#977)
-    polls = [(start, end) for start, end, _ in [*whole, *final]]
+    polls = [(start, end) for start, end, _ in whole]
     of = record_limits(log, traced, interfaces, limits[RECORD], list(steps))
     for s, cycles, s_sys in traced.get(ITEMS['retained'][0], []):
         k = bisect_left(polls, (s + 1, -1)) - 1
@@ -510,18 +499,13 @@ def held(log: grade.Log, interfaces: int | shape_costs.Shape, steps: list[str] =
         if cycles > limit:
             over.append(dict(kind=RECORD, start_sys=s_sys, cycles=cycles, limit=limit))
     # each LONG item, (the bus cycle its pass's polls began, CPU cycles): a long notice's polls, reported
-    return dict(passes=len(whole), heaviest=heaviest, limits=limits, over=over, long=long, open=bool(final))
+    return dict(passes=len(whole), heaviest=heaviest, limits=limits, over=over, long=long)
 
 
 def unheld(results: list[dict]) -> list[str]:
     """A refusal of each group with no pass whose polls returned: no base of it is held (run.graded)."""
     return [f"{g['group']}: no pass's polls returned, so no polls base is held" for g in results
             if not g['passes']['polls']['passes']]
-
-
-def left_open(results: list[dict]) -> list[str]:
-    """A line for each group whose log ends inside its last pass's polls, which the run prints."""
-    return [f"{g['group']}: last pass open, its base not held" for g in results if g['passes']['polls']['open']]
 
 
 def misses(results: list[dict]) -> list[str]:

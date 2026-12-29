@@ -311,16 +311,15 @@ def expiry_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: in
 def missing_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,
                    tx_sequence: Callable[..., list[str]]) -> list[Check]:
     """What a log does not prove passes no cost: a timer expiry needs a call of the event handler that can have noted
-    it, polls that did not return and an expiry outside the polls are named, the items that returned in polls the log's
-    end cut are held, and a head write that sends no frame is no owed frame's."""
+    it, polls that did not return or were not entered and an expiry outside the polls are named, and a head write that
+    sends no frame is no owed frame's."""
     ratio, acmp = sys_hz // cpu_hz, scenario.CH['acmp']
     span = lambda at, cycles, label: f'SPAN {ratio * at} {at} {cycles} 00002000 {label}'
 
-    def graded(lines: list[str], ends: str = 'wait quiet 3 within 2000000') -> dict:
-        """Those lines' polls at 1x1/1if, of a script whose last wait is `ends`."""
+    def graded(lines: list[str]) -> dict:
+        """Those lines' polls at 1x1/1if."""
         first = f'PASS 1 0 0 90000 instr=10 store_mbx=1 W {ratio}:1:0'
-        group = scenario.Group('g', steps=['wait cycles 10', ends, 'mark done'])
-        return grade.grade(synthetic([first, *lines]), group, sys_hz, cpu_hz, 1)['passes']['polls']
+        return grade.grade(synthetic([first, *lines]), scenario.Group('g'), sys_hz, cpu_hz, 1)['passes']['polls']
 
     def said(polls: dict) -> list[str]:
         """Its findings as the run names them."""
@@ -335,9 +334,8 @@ def missing_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: i
         return lines + ([span(at + 500, 40, LAST)] if last else [])
 
     limit = {kind: us * cpu_hz // 1_000_000 for kind, us in poll_grade.stated_us(1).items()}
-    note, dear = span(1_000, NOTED, NOTE), limit['acmp_expiry'] - NOTED + 1
-    over = f'm: a acmp_expiry item of {dear + NOTED:,} CPU cycles, over its stated {limit["acmp_expiry"]:,}'
-    bare = [said(graded(lines)) for lines in (polls(10_000, (dear,)), [note, *polls(10_000, (500, 600))],
+    note = span(1_000, NOTED, NOTE)
+    bare = [said(graded(lines)) for lines in (polls(10_000, (500,)), [note, *polls(10_000, (500, 600))],
                                               [note, span(1_100, 70, NOTE), *polls(10_000, (500, 600))])]
     out = [("a timer expiry with no call of the event handler left in its pass to have noted it is named and fails",
             [len(words) for words in bare] == [1, 1, 0] and '1 ACMP timer expiries served, 0 calls' in bare[0][0] and
@@ -348,18 +346,12 @@ def missing_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: i
     out.append(('two expiries in one poll are two items, each charged the dearest call of the event handler in the '
                 'pass',
                 [(t['acmp_expiry'], t['acmp'], t['base']) for t in two] == [(670, 0, 640), (670, 200, 440)], str(two)))
-    cut = [graded([note, *polls(10_000, (cycles,), last=False)], 'wait cycles 500') for cycles in (dear - 1, dear)]
-    out.append(("an expiry in polls the log's end cut is held to its cost, and those polls are no whole pass's",
-                [said(c) for c in cut] == [[], [over]] and [c['passes'] for c in cut] == [0, 0] and
-                [c['heaviest']['base'] for c in cut] == [0, 0], str(cut)))
-    ends = ('wait quiet 3 within 2000000', 'wait cycles 500')
-    lost = [said(graded([*polls(10_000, last=False), *after], end)) for after in ([], polls(20_000)) for end in ends]
-    out.append(("polls that did not return are named and fail, but for the last pass's where the script's last wait is "
-                "no wait for quiet passes", [len(words) for words in lost] == [1, 0, 1, 1] and
-                all("a pass's polls did not return" in words[0] for words in lost if words), str(lost)))
-    out.append(open_check(synthetic, sys_hz, cpu_hz, {
-        'closed': polls(10_000), 'last': [*polls(10_000), *polls(20_000, last=False)],
-        'none': polls(10_000, last=False)}))
+    lost = [said(graded(lines)) for lines in (polls(10_000, last=False), [*polls(10_000, last=False), *polls(20_000)],
+                                              [*polls(10_000), *polls(20_000, last=False)], polls(10_000)[1:])]
+    out.append(("polls that did not return, the log's last pass's too, and a last poll without its first are named and "
+                'fail', [len(words) for words in lost] == [1, 1, 1, 1] and
+                all("a pass's polls did not return" in words[0] for words in lost[:3]) and
+                "a pass's last poll without its first" in lost[3][0], str(lost)))
     stray = said(graded([*polls(10_000), note, span(15_000, 500, LABELS['acmp_expiry'])]))
     out.append(("a timer expiry outside every pass's polls is named and fails",
                 len(stray) == 1 and "1 ACMP timer expiries outside every pass's polls" in stray[0], str(stray)))
@@ -372,23 +364,6 @@ def missing_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: i
                 [s['heaviest']['base'] - limit['base'] for s in still] == [1, 1, -999] and
                 [s['heaviest']['acmp'] for s in still] == [0, 0, 1_000], str(still)))
     return out
-
-
-def open_check(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int, logs: dict[str, list[str]]) -> Check:
-    """run.graded on a group whose polls returned, one whose last pass's did not and one with no pass whose polls did,
-    each of a script that ends on a time."""
-    groups = [scenario.Group(name, steps=['wait cycles 500']) for name in logs]
-    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as printed:
-        paths = [Path(tmp) / f'{name}.log' for name in logs]
-        for path, lines in zip(paths, logs.values()):
-            path.write_text(synthetic([f'PASS 1 0 0 90000 instr=10 store_mbx=1 W {sys_hz // cpu_hz}:1:0', *lines]))
-        results, refusals, _ = run.graded(groups, paths, dict(sys_hz=sys_hz, cpu_hz=cpu_hz, interfaces=1), Path(tmp))
-    said = printed.getvalue().splitlines()
-    return ('a run prints each group whose last pass is open, its base not held, and refuses a group with no pass '
-            'whose polls returned',
-            said == [f'{name}: last pass open, its base not held' for name in ('last', 'none')] and
-            refusals == ["none: no pass's polls returned, so no polls base is held"] and
-            run.stated_misses(results) == [], str((said, refusals, run.stated_misses(results))))
 
 
 def join_checks(synthetic: Callable[[list[str]], str], sys_hz: int, cpu_hz: int,

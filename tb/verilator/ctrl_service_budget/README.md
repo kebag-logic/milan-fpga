@@ -197,10 +197,12 @@ ACMP's item is its owed frame's send alone (#908). THE KEPT COMMAND's redelivery
   The load and the rows charge an expiry with its event (`event.ACMP`: 185 us at 1x1/1if, 350 at the 8x8 points), so the expiry and the event that noted it are held together to that cost.
   The trace does not say which call of the event handler noted which expiry, so each is charged the dearest call of its pass, a conservative maximum.
   Two interfaces' expiries in one poll are two items.
-- **What a log does not prove passes no cost** (`poll_grade.MISSING`, #1230): a run fails, named, on an expiry with no call of the event handler left in its pass to have noted it, on an expiry outside every pass's polls, and on polls that did not return.
-  Only a script whose last wait is not for quiet passes may end inside the last pass's polls: their base is not known, which the run prints as `last pass open, its base not held`, and the items that returned in them are held.
+- **What a log does not prove passes no cost** (`poll_grade.MISSING`, #1230): a run fails, named, on an expiry with no call of the event handler left in its pass to have noted it, on an expiry outside every pass's polls, and on polls that did not return or were not entered.
+  The testbench runs the pass in which the script ends to its end, so no log ends inside a pass.
   A group with no pass whose polls returned is refused.
   A call sent a frame only where the TX ring decodes one, so a head write that sends nothing makes no owed frame and no second frame of a build.
+  A record `KL_mbx_tx.sv` does not send, by its length, kind, interface, reserved bits or head, refuses its log ([`log_proof.py`](log_proof.py)).
+- **A log holds every line the testbench printed.** `SUMMARY` states their number (`lines=`) and that of the traced calls that did not return where they were made (`spans_lost=`), which have no line. A run refuses a log that holds another number of lines, and one with a lost call. A log without the counts is refused too: `run.py --regrade` still gives its figures, for comparison only.
 - Only `backlog-owed` stages owed ACMP frames, and so the redelivery and the declines; the `answering-every-port` arm has no such group. At 32x32/2if the item stays the whole poll, as measured there, with no declined-offer term.
 So is each SRP record's own apply, `apply_receive` outside the polls, the work its retained retry repeats, at that retry's stated cost (`poll_grade.RECORD`; #665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), item 3): an SRP record dearer than it prints `STATED` as `an SRP record's apply of`.
 The testbench traces a pass's first and last firmware poll and every item ([`poll_items.py`](poll_items.py)); a test fixture's own poll comes after the firmware's and is not the polls'.
@@ -534,12 +536,12 @@ Every probe is a `mark`, its stimulus and a bounded wait.
 
 Every conversion is one `Grader` method: CPU cycles from bus cycles (times the CPU clock over the bus clock, 50/100 at the product's clocks, rounded up), bus cycles from CPU cycles, and milliseconds from either.
 A pass runs from one committed entry of `ctrl_loop_service` to the next.
-The script's end cuts the pass in progress short, so the run of idle passes it flushes is no idle pass's figure.
+The testbench runs the pass in which the script ends to its end, so the last run of idle passes holds whole passes only.
 A mailbox access is timed at the CPU's load/store bus, from command to response.
 Instruction fetches are counted at the CPU's fetch bus, by region.
 The testbench also prints, passively, a SPAN line for every call of the saved-state store's boot and service step (entry to the commit of its return address) and a CALL line for every entry of the state port's owners and of the flash port's calls (`build.SPAN_SYMBOLS`, `build.CALL_SYMBOLS`).
 This grader reads none of them; [`nvm_split_target`](../nvm_split_target/README.md) grades them.
-It prints a SPAN line too for each channel's record and event handler, each module's poll and the centisecond's dispatch, and a CALL line for each event taken and record dispatched: they cut a pass into its parts, so the gate's own legs measure the load gate's stated costs (#665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), items 2 and 3). No grader reads them either.
+It prints a SPAN line too for each channel's record and event handler, each module's poll and the centisecond's dispatch, and a CALL line for each event taken and record dispatched: they cut a pass into its parts, so the gate's own legs measure the load gate's stated costs (#665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), items 2 and 3). The graders of the polls, the slices and the rounds read the ones they name.
 Without the cache a fetch is one word; with it, one 64-byte line refill, whose wait runs to its last beat.
 With the split CPU's data cache, loads and stores are counted at its IO bus, which carries every uncached access and so every mailbox access; cached accesses and refills never reach it and are not counted.
 The flash window is uncached and not executable, as the product's split CPU has it (`milan_soc.ctrl_uncached_flash`, #665), but in the labelled hybrid-XIP arm, which runs from it.
@@ -592,6 +594,31 @@ Its row's figure already contains that delay; [FR_NFR.md 3.4.1](../../../docs/re
 The self-test plants the attribution before #917, a commit given to the frame whose last byte passed last, and its check "a held record's commit belongs to its own held frame" fails on a frame refused 11 cycles before that commit ([`selftest_held.py`](selftest_held.py)).
 It also removes each ordering guard (`held.overtaken`, `held.follows_hold`), and its checks "a commit on the channel holding a record is refused" and "a held record's commit stamped before its hold is refused" fail; two more checks keep another channel's commit, between the hold and its commit and in the commit's clock, credited to its own frame.
 Point `8x8-1if` is one interface of the 8x8 shape, the flip's 8x8 measurement point (#665 ruling item 1); `run.py --point 8x8-1if --groups aecp-held` runs the group there.
+
+### What makes a run fail
+
+Beside a path, a pass, a poll or an item over its cost, a run fails on a log that does not prove its figures.
+
+| Missing or odd in a group's log | The run |
+|---|---|
+| Any line before `SUMMARY`, or one line too many | refuses the log: `SUMMARY`'s `lines=` counts every line the testbench printed |
+| A traced call that did not return where it was made, which has no line | refuses the log: `SUMMARY`'s `spans_lost=` counts it |
+| `SUMMARY`, or its two counts | refuses the log; `run.py --regrade` prints its figures, for comparison only |
+| `RESULT`, or one that is not a completed run | refuses the log |
+| An unknown kind of line, or a `SPAN` or `CALL` line without all its fields | refuses the log |
+| A committed TX record `KL_mbx_tx.sv` does not send: its length, kind, interface, reserved bits or head | refuses the log |
+| A pass's polls that did not return, or that were not entered; no whole polls in the group | fails, named; refuses the log |
+| An ACMP timer expiry outside every pass's polls, or with no call of the event handler left to have noted it | fails, named |
+| A participant's build or timer whose owner the testbench could not resolve | fails, named |
+
+Three things do not fail a run by themselves:
+
+- A head write that moves nowhere sends no frame, so its time stays in the base.
+- A step's `TIMEOUT` is listed with the group; the probe that waited for it fails.
+- `MODULES`, `CODE` and `FLASH` come after `SUMMARY` and are not counted. No verdict reads them, only the tables.
+
+A line whose digits were changed by hand is not seen: the log has no checksum.
+A traced function the compiler inlined or renamed stops the build, so no log is made without its lines.
 
 ## Results
 
@@ -676,7 +703,7 @@ The last column leaves those windows out; it is labelled, and it is not the comp
 Arm B runs three of the four backlog rows, `backlog`, `backlog-adp` and `backlog-owed`, without `backlog-adp-refill`.
 So its figure is partial, over 3 of 4 backlog windows, and is not the composed maximum; each of those three windows released its load, so its two figures are the same.
 An idle pass's largest consumers are AECP's two modules, `aecp` 26,497 and `aecp_nvm` 20,254 cycles at 1x1, 73,883 and 20,254 at 8x8, mostly their polls.
-The idle range excludes the pass the script's end cuts short; at 8x8 it is 3.14 to 3.71 ms (157,133 to 185,315 cycles) in arm A.
+The idle range, measured before the testbench ran its last pass to the end, excludes the pass the script's end cut short; at 8x8 it is 3.14 to 3.71 ms (157,133 to 185,315 cycles) in arm A.
 The 8x8 link-up pass, 2,004,666 cycles, is lwSRP's `mrp_mad` 473,950, `memset` 361,053, `memcpy` 244,102, the mailbox driver 119,790 and software multiply and divide (`__mulsi3` 111,201, `__udivsi3` 89,954).
 In arm B's three backlog windows, and over arm A's windows that released their load, the longest pass at both points is the `backlog` group's: at 1x1, 740,260 cycles of `memset` 278,637, the mailbox driver 141,995, `memcpy` 66,719, AECP 41,029 and ACMP 36,377; at 8x8, 1,392,016 cycles of `memset` 477,042, the mailbox driver 134,267, `memcpy` 132,197, AECP 111,084, ACMP 89,857 and `__mulsi3` 67,272.
 Arm A's 1x1 composed maximum and worst pass, `backlog-adp`'s 1,565,803 cycles, is `memset` 984,728, AECP 173,531, the mailbox driver 127,547, ACMP 49,350 and `memcpy` 46,964: after the bind, AECP's retry (see [Findings](#findings)).
@@ -1678,12 +1705,21 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | expiry: served without an event to have noted it, at no more cost (earlier rule) | a timer expiry with no call of the event handler left in its pass to have noted it is named and fails |
 | expiry: two in one pass, each charged the lightest event | two expiries in one poll are two items, each charged the dearest call of the event handler in the pass |
 | expiry: only a poll's first is an item | two expiries in one poll are two items, each charged the dearest call of the event handler in the pass |
-| expiry: in polls the log's end cut, held to nothing (earlier rule) | an expiry in polls the log's end cut is held to its cost, and those polls are no whole pass's |
 | expiry: outside every pass's polls, held to nothing (earlier rule) | a timer expiry outside every pass's polls is named and fails |
-| polls: that the log's end cut, excused whatever the script waited for | polls that did not return are named and fail |
-| polls: that did not return, held to nothing (earlier rule) | polls that did not return are named and fail |
-| polls: a group with no pass whose polls returned is taken (earlier rule) | a run prints each group whose last pass is open, its base not held, and refuses a group with no pass whose polls returned |
-| polls: a last pass left open is not said (earlier rule) | a run prints each group whose last pass is open, its base not held, and refuses a group with no pass whose polls returned |
+| polls: that did not return, held to nothing (earlier rule) | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: the log's last pass's, excused where they did not return | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: a last poll without its first, held to nothing | polls that did not return, the log's last pass's too, and a last poll without its first are named and fail |
+| polls: a group with no pass whose polls returned is taken (earlier rule) | a group with no pass whose polls returned is refused |
+| log: one that lost a line is taken (earlier rule) | a log that lost any one of its lines, or holds one more than the testbench printed, is refused, and a whole one taken |
+| log: one whose testbench lost a traced call is taken (earlier rule) | a log whose testbench lost a traced call is refused |
+| log: one that states no number of lines gets a verdict (earlier rule) | a log that states no number of lines is refused, for comparison only |
+| log: a short span line is passed over (earlier rule) | a span line without its five fields is refused |
+| log: the last idle passes are cut ones whatever the testbench (earlier rule) | the last idle passes of a log with its number of lines are whole ones |
+| record: one shorter than a frame is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one of another kind is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one with a reserved bit set is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one its head cuts is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
+| record: one for an interface the image lacks is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
 | polls: a head write that sends nothing is a send (earlier rule) | a head write that sends no frame makes no owed frame: its poll's time stays the base's |
 | stated: a head write that sends nothing is a build's second frame (earlier rule) | a head write that sends nothing makes a build of one no build of two |
 | catch: a refusal of a valid record is a row that fails its check (earlier rule) | a mutant whose refusal of a valid held record ends the group is not caught |
