@@ -121,12 +121,19 @@ more before the first ANNOUNCE (Table B.8), no bench conflicting before it.
 The clause is the standard's; the reserve is this firmware's own.
 
 ADP (#868 item 3; Milan v1.2 Table 5.50: the 5 s advertise timer, then a
-0 to 4 s random delay before ENTITY_AVAILABLE; 5.6.3.5.2: the startup delay
-0 to 2 s). Each ENTITY_AVAILABLE leaves on the expiry of the interface's ADP
-slot (the delay); the arm in the pass that sends it is the advertise timer.
+0 to 4 s random delay before ENTITY_AVAILABLE). THE FIRST DELAY follows the
+link at ADP's start (first_rule): up then, 5.6.3.5.2's 0 to 2 s; up only
+later, as behind a polled PHY, LINK_UP's 0 to 4 s (5.6.3.5.3), and nothing
+armed before it (5.6.3.5.1). The log says which: the word last published by
+the ready line, just before which the firmware starts ADP. The line's last
+byte leaves after that, so a link that rose between the two is graded by the
+startup's rule, the stricter one. Each ENTITY_AVAILABLE leaves on the expiry
+of the interface's ADP slot (the delay); the arm in the pass that sends it is
+the advertise timer.
 Graded: every advertise arm 5000 ms, every delay drawn inside its range, each
 AVAILABLE's egress from its delay's millisecond under FR_NFR.md 3.4.1's
-ceiling (400 ms, the startup's 200 ms), the advertise timer armed after every
+ceiling (400 ms, the startup's 200 ms), the first one gone within the range and
+the ceiling from the link's publication, the advertise timer armed after every
 AVAILABLE, and each advertise period at the wire (consecutive AVAILABLEs,
 first byte to first byte) inside 4998 to 9400 ms. That range is this
 project's: Table 5.50 sets the two timers, whose nominal sum is 5 to 9 s, and
@@ -180,7 +187,8 @@ MAAP_ANNOUNCE_MS = (30_000.0, 32_000.0)
 MAAP_PROBE_DRAW_MS = (511, 589)
 MAAP_ANNOUNCE_DRAW_MS = (30_011, 31_989)
 MAAP_RESERVE_MS = 11.0
-#: Milan v1.2 Table 5.50: the advertise timer and the delay's range; 5.6.3.5.2: the startup delay's, in ms.
+#: Milan v1.2 Table 5.50: the advertise timer and the delay's range, LINK_UP's too (5.6.3.5.3); 5.6.3.5.2: the startup
+#: delay's, in ms.
 ADP_ADVERTISE_MS = 5000
 ADP_DELAY_MS = (0, 4000)
 ADP_STARTUP_DELAY_MS = (0, 2000)
@@ -638,6 +646,26 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
     return [egress, probe, announce, error]
 
 
+@dataclass(frozen=True)
+class DelayRule:
+    """An ADP delay's range, its egress's ceiling, both in ms, and its clause in Milan v1.2."""
+    delay_ms: tuple[int, int]
+    ceiling_ms: float
+    clause: str
+
+
+#: A start with the link up, a link that rises after the start, and the delay after each advertise timer.
+STARTUP = DelayRule(ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS, '5.6.3.5.2')
+LINK_UP = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, '5.6.3.5.3')
+PERIODIC = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, 'Table 5.50')
+
+
+def first_rule(log: Log) -> DelayRule:
+    """The rule of ADP's first delay, by the link word last published by the ready line (THE FIRST DELAY)."""
+    before = [word for at, word in log.published if at <= log.ready]
+    return STARTUP if before and before[-1] & 1 else LINK_UP
+
+
 def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int], us: float,
         announces: int) -> list[Path_]:
     """ADP's advertise period and each ENTITY_AVAILABLE's egress at the wire (see the module's docstring)."""
@@ -654,17 +682,26 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
                    "ENTITY_AVAILABLEs, first byte to first byte: the 5 to 9 s that Milan v1.2 Table 5.50's two timers "
                    "sum to, two milliseconds' phase below and FR_NFR.md 3.4.1's 400 ms ceiling above", high,
                    strict_ms=ADP_PERIOD_STRICT_MS, low_ms=low)
+    first = first_rule(log)
+    up = next((at for at, word in log.published if word & 1), None)
+    if up is not None and slot_arms and slot_arms[0][0] < up:
+        findings.append(f'ADP: a timer armed at cycle {slot_arms[0][0]}, before the link was published up at cycle '
+                        f'{up} (Milan v1.2 5.6.3.5.1)')
+    since = (frames[0].first - up) * us / 1000 if up is not None and frames else 0.0
+    if since >= first.delay_ms[1] + first.ceiling_ms:
+        findings.append(f'adp.egress: the first ENTITY_AVAILABLE left {since:.3f} ms after the link was published up, '
+                        f'not under {first.delay_ms[1] + first.ceiling_ms:.0f} ms (Milan v1.2 {first.clause}, '
+                        'FR_NFR.md 3.4.1)')
     for n, w in enumerate(frames):
         arm = expired_arm(fired, commit_of[id(w)])
         if arm is None:
             findings.append(f'ADP: the ENTITY_AVAILABLE at cycle {w.first} left on no expired timer')
             continue
-        delay_range, ceiling = (ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS) if n == 0 else (ADP_DELAY_MS,
-                                                                                              ADP_CEILING_MS)
-        drawn = arm[1] - ms.now(arm[0])
-        if not delay_range[0] <= drawn <= delay_range[1]:
-            findings.append(f'ADP: a delay drawn at {drawn} ms, outside {delay_range[0]} to {delay_range[1]} ms '
-                            '(Milan v1.2 Table 5.50, 5.6.3.5.2)')
+        rule = first if n == 0 else PERIODIC
+        ceiling, drawn = rule.ceiling_ms, arm[1] - ms.now(arm[0])
+        if not rule.delay_ms[0] <= drawn <= rule.delay_ms[1]:
+            findings.append(f'ADP: a delay drawn at {drawn} ms, outside {rule.delay_ms[0]} to {rule.delay_ms[1]} ms '
+                            f'(Milan v1.2 {rule.clause})')
         delay = w.first - arm[2]
         egress.add(arm[2], w.first)
         room = ceiling - delay * us / 1000

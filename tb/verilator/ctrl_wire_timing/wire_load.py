@@ -145,8 +145,8 @@ def loads(log: Log, findings: list[str], draws: int, plan: Plan, per_ms: int) ->
         if queued[name] != list(armed[slot]):
             findings.append(f'LOAD: {len(queued[name])} offers of load {name} for {len(armed[slot])} arms of timer '
                             f'slot {slot}, not one at each')
-        # an arm nearer than the lead cannot have its burst in: ADP's startup draw of 0 ms (Milan v1.2 5.6.3.5.2), one
-        # in 2,001, whose next expiry is 5 to 9 s on. A run of such arms alone shows no load there and says so
+        # an arm nearer than the lead cannot have its burst in: ADP's first draw at 0 ms (Milan v1.2 5.6.3.5.3), one
+        # in 4,001, whose next expiry is 5 to 9 s on. A run of such arms alone shows no load there and says so
         # (short_arms).
         if not out[name]['expiries_met'] and not 0 < len(fired[slot]) == out[name]['short_arms']:
             findings.append(f'LOAD: no expiry of timer slot {slot} met a burst of load {name}')

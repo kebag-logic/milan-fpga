@@ -39,12 +39,12 @@ import wire_phy  # noqa: E402
 import wire_scenario as s  # noqa: E402
 import wire_synth as y  # noqa: E402
 from wire_synth import (  # noqa: E402  the synthetic logs and their edits
-    ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MDIO_STEP, MS, PLAN, POINT, STREAMS,
-    STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench, begun,
-    bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response,
-    late_command, late_commit, loaded, moved, nth_maap, of_poll, one_poll, paced, patched, polled_as, published,
-    received, repolled, sent_again, shorted, slot_arm, slowed, stamp, steady, stream_lines, streaming, tagged,
-    two_interfaces, unsent, without, worded)
+    ADP_DELAYS, ADP_FIRST, AVAILABLE, ENTITY, ENTITY_MAC, LINK_ARM_MS, LOADED, LOAD_FRAME, MDIO_STEP, MS, PLAN, POINT,
+    STREAMS, STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, answered, at_the_bench,
+    begun, bound, cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response,
+    late_command, late_commit, loaded, long_first, moved, nth_maap, of_poll, one_poll, paced, patched, polled_as,
+    published, received, repolled, sent_again, shorted, slot_arm, slowed, stamp, started_late, steady, stream_lines,
+    streaming, tagged, two_interfaces, unsent, without, worded)
 
 #: Each control: its name, the log, the clock, the interfaces and ANNOUNCEs it is graded at, and the words its
 #: refusal or finding must carry.
@@ -129,7 +129,7 @@ CONTROLS = (
     ('adp-egress-past-ceiling', lambda: announced(late_cycles=400 * MS).text(), SYS_HZ, 1, 2, 'adp.egress: 400.'),
     # the one fault only the period at the wire sees: the same expiry's ENTITY_AVAILABLE sent twice
     ('available-sent-twice', lambda: announced(twice=True).text(), SYS_HZ, 1, 2, 'adp.advertise_period: 1.000 ms'),
-    # an entity that never advertises again after its startup, and one that stops (#868)
+    # an entity that never advertises again after its first, and one that stops (#868)
     ('no-advertise-period', lambda: announced(delays=()).text(), SYS_HZ, 1, 2,
      'adp.advertise_period: no sample in a run to its second ANNOUNCE'),
     ('stopped-advertising', lambda: announced(delays=ADP_DELAYS[:2]).text(), SYS_HZ, 1, 2,
@@ -178,7 +178,7 @@ FALSE_LOGS = (
      'AECP: the log carries 1 of these commands, the run asked for 2'),
     ('a-probe-short', lambda: unsent(clean().text(), nth_maap(g.MAAP_PROBE, 4)),
      'MAAP: 3 PROBEs before the first ANNOUNCE'),
-    ('no-advertise-timer', lambda: without(clean().text(), slot_arm(0, ADP_STARTUP + g.ADP_ADVERTISE_MS)),
+    ('no-advertise-timer', lambda: without(clean().text(), slot_arm(0, ADP_FIRST + g.ADP_ADVERTISE_MS)),
      'ADP: no advertise timer armed after the ENTITY_AVAILABLE'),
     # frames that never got to the wire, and logs that stop early
     ('commit-that-never-left', lambda: dropped(clean().text(), lambda ln: ln.startswith(('MTX', 'TXW')) and stamp(
@@ -215,13 +215,25 @@ FALSE_LOGS = (
      '(type 1) holds 38 octets, a whole one 42'),
     ('available-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 78, True),
      '(type 0) holds 78 octets, a whole one 82'),
-    # an ENTITY_AVAILABLE that never comes, one on no timer, and a startup one past its own ceiling
-    ('no-startup-advertisement', lambda: unsent(clean().text(), every(logged.ADP_AVAILABLE, 'adp')),
+    # an ENTITY_AVAILABLE that never comes, one on no timer, and the first one's delay and egress by each rule: a link
+    # up after ADP's start (Milan v1.2 5.6.3.5.3), and before it (5.6.3.5.2)
+    ('no-first-advertisement', lambda: unsent(clean().text(), every(logged.ADP_AVAILABLE, 'adp')),
      'adp.egress: no samples, the run must have 1'),
-    ('available-on-no-expiry', lambda: without(clean().text(), slot_arm(0, ADP_STARTUP)),
+    ('available-on-no-expiry', lambda: without(clean().text(), slot_arm(0, ADP_FIRST)),
      'ADP: the ENTITY_AVAILABLE at cycle'),
-    ('startup-available-past-its-ceiling', lambda: moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 200 * MS),
+    ('link-up-available-past-its-ceiling', lambda: moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 400 * MS),
+     'is not under 400.0 ms (FR_NFR.md 3.4.1)'),
+    ('startup-available-past-its-ceiling', lambda: started_late(
+        moved(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 200 * MS)),
      'is not under 200.0 ms (FR_NFR.md 3.4.1)'),
+    ('link-up-delay-outside-its-range', lambda: long_first(4001),
+     'ADP: a delay drawn at 4001 ms, outside 0 to 4000 ms (Milan v1.2 5.6.3.5.3)'),
+    ('startup-delay-outside-its-range', lambda: started_late(long_first(2001)),
+     'ADP: a delay drawn at 2001 ms, outside 0 to 2000 ms (Milan v1.2 5.6.3.5.2)'),
+    ('delay-armed-with-the-link-down', lambda: worded(clean().text(), slot_arm(0, ADP_FIRST), 1, str(5 * MS)),
+     f'ADP: a timer armed at cycle {5 * MS}, before the link was published up at cycle '),
+    ('first-delay-long-after-the-link', lambda: long_first(3900, 600), 'ms after the link was published up, not under '
+     '4400 ms (Milan v1.2 5.6.3.5.3, FR_NFR.md 3.4.1)'),
     # the talker's answer gone, and one that no PROBE_TX asked for
     ('probe-unanswered', lambda: dropped(clean().text(), lambda ln: ln.startswith('RXW') and ' talker ' in ln),
      'ACMP: the PROBE_TX (sequence_id 0x0010) has no PROBE_TX_RESPONSE'),
@@ -382,9 +394,13 @@ CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met (LOADED)
          ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED),
-         # a startup draw of 0 ms: its burst cannot be in, and the run says so
-         ('startup-delay-of-zero-under-load', lambda: loaded(startup=5).text(), 1, 1, PLAN,
-          {**LOADED, 'adp': dict(LOADED['adp'], expiries_met=0, short_arms=1)}))
+         # a first draw of 0 ms: its burst cannot be in, and the run says so
+         ('first-delay-of-zero-under-load', lambda: loaded(first=LINK_ARM_MS).text(), 1, 1, PLAN,
+          {**LOADED, 'adp': dict(LOADED['adp'], expiries_met=0, short_arms=1)}),
+         # the first delay's range from the log: LINK_UP's upper end, past the startup's; and a link up before ADP's
+         # start, at the startup's upper end
+         ('link-up-delay-at-its-end', lambda: long_first(4000), 1, 1, UNLOADED, None),
+         ('startup-delay-at-its-end', lambda: started_late(long_first(2000)), 1, 1, UNLOADED, None))
 
 
 def outcome(lines: list[str], sys_hz: int, interfaces: int, announces: int, plan: g.Plan = UNLOADED,
@@ -444,13 +460,13 @@ def emptied(text: str, name: str) -> str:
 
 
 def without_wait(text: str) -> str:
-    """A script whose end does not wait for the startup ENTITY_AVAILABLE."""
+    """A script whose end does not wait for the first ENTITY_AVAILABLE."""
     return '\n'.join(line for line in text.splitlines() if not line.startswith('wait sentby ')) + '\n'
 
 
-ENDS_EARLY = 'the run can end before its startup ENTITY_AVAILABLE is due'
+ENDS_EARLY = 'the run can end before its first ENTITY_AVAILABLE is due'
 #: The stimulus's own controls: no deadline load may reach a draw's channel, each load holds every other channel's
-#: whole burst, and a run waits for its startup ENTITY_AVAILABLE (wire_scenario.load_faults), which run.py enforces on
+#: whole burst, and a run waits for its first ENTITY_AVAILABLE (wire_scenario.load_faults), which run.py enforces on
 #: every script it writes.
 SCRIPT_CONTROLS = (
     ('clean-loaded-script', lambda: s.script(POINT, 2, 3, True), ''),
@@ -461,13 +477,13 @@ SCRIPT_CONTROLS = (
     ('loaded-script-without-its-loads', lambda: s.script(POINT, 2, 3), 'the load acmp holds the records {}'),
     ('run-that-ends-before-the-advertisement', lambda: without_wait(s.script(POINT, 2, 3, True)), ENDS_EARLY),
     ('run-that-gives-the-advertisement-too-little', lambda: s.script(POINT, 2, 3, True).replace(
-        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2299 '), ENDS_EARLY),
+        f'sentby {s.FIRST_ADP_BY_MS} ', 'sentby 4499 '), ENDS_EARLY),
     ('run-that-ends-before-its-wait', lambda: s.script(POINT, 2, 3, True).replace(
         'wait sentby ', 'wait ms 250\nmark end\nend\nwait sentby '), ENDS_EARLY),
     ('run-that-ends-in-its-draws', lambda: s.script(POINT, 2, 3, True).replace('mark draws\n', 'mark draws\nend\n'),
      ENDS_EARLY),
-    ('wait-that-the-model-reads-as-2-ms', lambda: s.script(POINT, 2, 3, True).replace(
-        f'sentby {s.STARTUP_ADP_BY_MS} ', 'sentby 2_300 '), ENDS_EARLY),
+    ('wait-that-the-model-reads-as-4-ms', lambda: s.script(POINT, 2, 3, True).replace(
+        f'sentby {s.FIRST_ADP_BY_MS} ', 'sentby 4_500 '), ENDS_EARLY),
     ('run-that-waits-for-another-frame', lambda: s.script(POINT, 2, 3, True).replace(' 14:fa 15:00', ' 14:fa 15:01'),
      ENDS_EARLY),
 )

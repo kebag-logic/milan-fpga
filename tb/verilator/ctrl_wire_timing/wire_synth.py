@@ -7,7 +7,7 @@ frames the stimulus sends and the answers a correct entity gives: each bind
 answered and its PROBE_TX's answer handled, each unbind and AEM command
 answered, every frame's beats and gaps at the line's rate, MAAP's
 acquisition (four PROBEs on three probe expiries, then the ANNOUNCE on the
-last) and ADP's startup ENTITY_AVAILABLE, each commit leaving KL_mbx (MTX)
+last) and ADP's first ENTITY_AVAILABLE, each commit leaving KL_mbx (MTX)
 before the MAC. The announce log adds a second ANNOUNCE and ADP's periodic
 ENTITY_AVAILABLEs over 34 s, and the loaded log the bursts of a plan and one
 stream. Its plan is read from a script of wire_scenario's own, the loads cut
@@ -40,8 +40,9 @@ CH = {name: n for n, name in enumerate(g.CHANNELS)}
 #: Where the synthetic acquisition draws its intervals (ms): three probe intervals, then the announce interval.
 PROBE_DRAWS = (558, 519, 513)
 ANNOUNCE_DRAW = 31_000
-#: ADP's startup delay deadline and its periodic delays (ms), Milan v1.2 5.6.3.5.2 and Table 5.50.
-ADP_STARTUP = 404
+#: ADP's first delay, armed in the millisecond after the PHY's start-up published the link up (Milan v1.2 5.6.3.5.3),
+#: and its deadline; and its periodic delays (Table 5.50); in ms.
+LINK_ARM_MS, ADP_FIRST = 38, 404
 ADP_DELAYS = (1200, 3000, 1, 2500, 3999)
 ZERO_DELAY = (1200, 3000, 0, 2500, 3999)
 
@@ -203,11 +204,12 @@ AVAILABLE = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex
 
 
 def advertising(log: Synth, delays: tuple[int, ...] = (), advertise_ms: int = g.ADP_ADVERTISE_MS,
-                late_cycles: int = 400, twice: bool = False, startup: int = ADP_STARTUP) -> None:
-    """ADP on interface 0: the startup delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
+                late_cycles: int = 400, twice: bool = False, first: int = ADP_FIRST,
+                armed_ms: int = LINK_ARM_MS) -> None:
+    """ADP on interface 0: the first delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
     each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2 5.6.3.5)."""
-    log.arm(5 * MS, 0, startup)
-    expiry = startup
+    log.arm(armed_ms * MS, 0, first)
+    expiry = first
     for delay in (None, *delays):
         if delay is not None:
             log.arm(expiry * MS + 300, 0, expiry + delay)
@@ -291,14 +293,23 @@ def draws(log: Synth, changes: Changes = Changes()) -> None:
                  answered(command, octets, aecp_status if k == 0 else 0))
 
 
-def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, startup: int = ADP_STARTUP,
+def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, first: int = ADP_FIRST,
           **changes: object) -> Synth:
-    """The draws, MAAP's acquisition and ADP's startup advertisement, due at `startup` ms, over 1.8 s."""
+    """The draws, MAAP's acquisition and ADP's first advertisement, due at `first` ms, over 1.8 s."""
     log = Synth(1800)
     draws(log, Changes(**changes))
     acquisition(log, probe_draws=probe_draws, late_arm_ms=late_arm_ms)
-    advertising(log, startup=startup)
+    advertising(log, first=first)
     return log
+
+
+def long_first(delay: int, armed_ms: int = LINK_ARM_MS) -> list[str]:
+    """The draws, the acquisition and a first advertisement whose delay (ms) was armed in that millisecond."""
+    log = Synth(armed_ms + delay + 100)
+    draws(log)
+    acquisition(log)
+    advertising(log, first=armed_ms + delay, armed_ms=armed_ms)
+    return log.text()
 
 
 def announced(delays: tuple[int, ...] = ADP_DELAYS, **changes: object) -> Synth:
@@ -386,14 +397,14 @@ class Bursts:
     """What a control changes in the loaded log (loaded()): an echo of the cancelled arm's offer, after the ANNOUNCE,
     skipped, as a history the unrelated frames filled leaves it; a frame of the first offer received untagged; a
     fourth frame of its three received under its tag; its last frame never received; the stream's lines; ADP's first
-    burst that many cycles late; the millisecond ADP's startup delay, armed in the 5th, ends in."""
+    burst that many cycles late; the millisecond ADP's first delay ends in."""
     skip_after_announce: bool = False
     untagged: bool = False
     over_delivered: bool = False
     in_part: bool = False
     stream: list[str] | None = None
     adp_late: int = 0
-    startup: int = ADP_STARTUP
+    first: int = ADP_FIRST
 
 
 def loaded(**changes: object) -> Synth:
@@ -403,7 +414,7 @@ def loaded(**changes: object) -> Synth:
     probe deadline and cancels it for the announce), its burst delivered whole and meeting no expiry; then, after
     the ANNOUNCE, UNRELATED frames sent, each right behind one of the stream's; and `changes` (Bursts)."""
     c = Bursts(**changes)
-    log = clean(startup=c.startup)
+    log = clean(first=c.first)
     log.send(50 * MS, 'srp', ADVERTISE)
     log.lines += stream_lines() if c.stream is None else c.stream
     for k, at in enumerate((100 * MS, 200 * MS)):
@@ -434,7 +445,7 @@ def loaded(**changes: object) -> Synth:
 CANCELLED_DEADLINE = 1720
 #: The load the clean loaded log must report: queued, delivered and met kept apart (#868). MAAP's 5 arms queue 5
 #: bursts; 4 are delivered (the last one's deadline is past the log) and 3 meet an expiry (the cancelled arm's burst
-#: is delivered and meets none); ADP's 2 arms queue 2, the startup delay's delivered and met.
+#: is delivered and meets none); ADP's 2 arms queue 2, the first delay's delivered and met.
 NONE_YET = dict(armed=0, partial_offers=0, expiries_met=0, short_arms=0, unfired_arms=0)
 LOADED = {name: dict(NONE_YET, queued_offers=2, queued_frames=6, skipped=2, delivered_offers=2, delivered_frames=6)
           for name in ('acmp', 'aecp')}
@@ -592,6 +603,11 @@ def polled_as(content: tuple) -> list[str]:
     text = clean().text()
     starts = [int(ln.split()[1]) for ln in text if ln.startswith('PHYF') and ln.endswith(' 1 1') and steady(ln)]
     return inserted(without(text, steady), *(line for at in starts for line in one_poll(at, content)))
+
+
+def started_late(lines: list[str]) -> list[str]:
+    """The log of an image whose link is up before it starts ADP: the ready line after the PHY's start-up."""
+    return worded(lines, lambda ln: ln.startswith('READY'), 1, str((LINK_ARM_MS + 1) * MS))
 
 
 def published(at: int, word: int) -> list[str]:
