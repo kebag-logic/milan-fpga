@@ -34,6 +34,8 @@ The campaign has not been run at 8x8, so no bound rests on a figure of that shap
 ## Run
 
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
+Build with CI's own SDK when a local run is to say something about the CI job: install it with `python3 scripts/ci_rv32_sdk.py --destination <new directory>` and name its `bin/riscv32-linux-gcc` in `MILAN_RV32_CC`.
+Another SDK with the same GCC, but other binutils, linked one instruction more into the startup code, so the boot and every timer drawn from its clock were others (#1324); with CI's the image is CI's byte for byte.
 The tsn-c-stack and lwSRP submodules must be initialised.
 Keep build and output directories outside the checkout.
 The grader's self-test builds nothing, but it asks `make` and git for the build's source list, so it needs the same submodules as a build: those the CI job checks out.
