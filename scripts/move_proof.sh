@@ -35,6 +35,7 @@
 #   0 proven, 1 not proven (an unproven cell, an inout port or a timeout), 2 refused (not proven either:
 #   the change is outside what the tool can prove, and a human reviews it), 3 tool failure.
 set -Eeuo pipefail
+export LC_ALL=C  # so that [A-Za-z] in the patterns below is ASCII, as scripts/proof_name_map.py reads a name
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TOOL_ROOT="$(dirname "$HERE")"
@@ -536,13 +537,14 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>", the reverse of
 # the design's prototype; the rename runs from the second column to the first. No map, no row: not a move. A
 # shape without the child has none of the names, so its rows are checked and none is written. A row that names
-# other shapes gives no rename here: its child path must be absent, so the column cannot hide a name.
-# base_names.ys asks the base for each parent name in use.
-write_map_script() {  # check every row of the map and write the two scripts' lines; anything else is refused
+# other shapes gives no rename here: other_shapes.ys asserts that its child path is absent, so the column cannot
+# hide a name. base_names.ys asks the base for each parent name in use.
+write_map_script() {  # check every row of the map and write the three scripts' lines; anything else is refused
   local line fields parent child shapes where number=0 at_parent at_child
   declare -A seen=()
   : > "$WORK/map.ys"
   : > "$WORK/base_names.ys"
+  : > "$WORK/other_shapes.ys"
   [ "$MOVE" = 1 ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
@@ -565,25 +567,25 @@ write_map_script() {  # check every row of the map and write the two scripts' li
     at_parent="${parent//\[/\\[}"
     at_child="${child//\[/\\[}"
     if ! row_is_for "$shapes" "$SHAPE"; then
-      printf 'select -assert-none w:%s c:%s %%u\n' "$at_child" "$at_child" >> "$WORK/map.ys"
+      printf 'select -assert-none w:%s c:%s %%u\n' "$at_child" "$at_child" >> "$WORK/other_shapes.ys"
       continue
     fi
     printf 'select -assert-none w:%s c:%s %%u\nrename %s %s\nsetparam -set MEMID "\\%s" t:$mem_v2 c:%s %%i\n' \
       "$at_parent" "$at_parent" "$child" "$parent" "$parent" "$at_parent" >> "$WORK/map.ys"
     printf 'select -assert-any w:%s c:%s %%u\n' "$at_parent" "$at_parent" >> "$WORK/base_names.ys"
   done < "$MAP"
-  if [ "$HAS_CHILD" = 0 ]; then : > "$WORK/map.ys"; : > "$WORK/base_names.ys"; fi
+  if [ "$HAS_CHILD" = 0 ]; then : > "$WORK/map.ys"; : > "$WORK/base_names.ys"; : > "$WORK/other_shapes.ys"; fi
 }
 
-check_base_names() {  # the first name of every row in use is one the base has: else the row is about nothing
-  yosys_in "$WORK/base" 2 "map names" -p "read_rtlil side.il; cd $TOP; script ../base_names.ys; \
-tee -q -o map_names.stat stat"
-  need_file "$WORK/base/map_names.stat" "map names (base)"
+assert_names() {  # <side> <stage> <script>: selections that must hold in the side's netlist before the map
+  yosys_in "$WORK/$1" 2 "$2" -p "read_rtlil side.il; cd $TOP; script ../$3; tee -q -o names.stat stat"
+  need_file "$WORK/$1/names.stat" "$2 ($1)"
 }
 
 map_side() {  # <side>: the map on a head side; the hide line and the clean-up rebuild the aliases
   local hide=""
   [ "$HAS_CHILD" = 0 ] || hide="rename -hide w:$INSTANCE.*; "
+  assert_names "$1" "a map row for other shapes, or a wrong --shape" other_shapes.ys
   yosys_in "$WORK/$1" 2 "map" -p "read_rtlil side.il; cd $TOP; script ../map.ys; ${hide}opt_clean; cd ..; \
 write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "map ($1)"
@@ -713,7 +715,7 @@ prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing,
   side_netlist head
   compare_state
   map_side head
-  check_base_names
+  assert_names base "map names" base_names.ys
   pair_sides proof base/side.il head/mapped.il
   pair_sides reverse head/mapped.il base/side.il
   compare_stubs head

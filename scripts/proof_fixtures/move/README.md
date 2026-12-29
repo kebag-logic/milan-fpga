@@ -133,11 +133,15 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `shapes_driver` | 0 | `PROVEN:` | the driver's fixture of the two shapes, with a control (move_proof_selftest.sh) |
 | `shapes_empty` | 2 | `a row is two names` | a row that names no shape after only: |
 | `shapes_few` | 0 | `PROVEN:` | the same map in a shape the row does not name, which lacks the register: proven |
-| `shapes_hidden` | 2 | `map, head` | the row names the wrong shape, and this one has the register: refused, not left unpaired |
+| `shapes_first` | 0 | `PROVEN:` | the same, with this shape's pattern before the other |
+| `shapes_hidden` | 2 | `a map row for other shapes, or a wrong --shape, head` | the row names the wrong shape, and this one has the register: refused, not left unpaired |
+| `shapes_hidden_memory` | 2 | `a map row for other shapes, or a wrong --shape, head` | a row that names the wrong shape for a memory, which this shape has |
 | `shapes_kept` | 2 | `--shape is about a move's map` | --shape on a change that keeps the design, which has no map |
+| `shapes_letter` | 2 | `a row is two names` | a letter outside ASCII, which some locales count among a to z |
 | `shapes_list` | 0 | `PROVEN:` | a row that names two patterns, the second of them this shape's |
 | `shapes_more` | 0 | `PROVEN:` | a map row for the shapes it names, in one of them: used, so the move is proven |
 | `shapes_no_parent` | 2 | `map names, base` | a row for this shape whose parent name the base lacks, though the child has the other name |
+| `shapes_question` | 2 | `a row is two names` | a ? in a pattern, which the shell would match too |
 | `shapes_record` | 2 | `record: the head's record has other include directories` | the driver's fixture of a changed record: the gate-style row, which uses the record's own header, is refused at the record stage |
 | `shapes_unsaid` | 2 | `the row names its shapes, so the run needs --shape` | a map whose rows name shapes, and a run that does not say its own |
 | `shapes_wildcard` | 2 | `a row is two names` | a pattern with another wildcard than * |

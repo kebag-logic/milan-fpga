@@ -371,6 +371,8 @@ idle_yosys() {  # the stages that only assert: status 0 alone would read as a pa
   with_shims "a Yosys that does nothing in the inout stage is a tool failure" 3 "inout ports"
   idle_shim "*base_names.ys*"
   with_shims "a Yosys that does nothing for the map's names is a tool failure" 3 "map names"
+  idle_shim "*other_shapes.ys*"
+  with_shims "a Yosys that does nothing for the rows of other shapes is a tool failure" 3 "a map row for other shapes"
   idle_shim "*/proof*unproven.lst*"
   with_shims "a Yosys that does nothing in the verdict is a tool failure" 3 \
     "verdict: proof: the residue could not be read"
@@ -512,14 +514,14 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
   tool_mutant "without the absence line a name whose row names the wrong shape is left unpaired" move_proof.sh \
     '/^      printf .select -assert-none w:%s c:%s %%u.n/d' shapes_hidden 1
   tool_mutant "with an index read as a set of characters, a right row finds another register and is refused" \
-    move_proof.sh 's/^    at_child=.*/    at_child="$child"/' shapes_few 2 "map, head"
+    move_proof.sh 's/^    at_child=.*/    at_child="$child"/' shapes_few 2 "a map row for other shapes"
   tool_mutant "with an index read so in the free-name check, a right row is refused" \
     move_proof.sh 's/^    at_parent=.*/    at_parent="$parent"/' map_memory_index 2 "map, head"
   tool_mutant "with an index read so for MEMID alone, two memories get one name, which Yosys refuses" \
     move_proof.sh 's/^      "\$at_parent" "\$at_parent" "\$child" "\$parent" "\$parent" "\$at_parent"/      "$at_parent" "$at_parent" "$child" "$parent" "$parent" "$parent"/' \
     map_memory_index 2 "memids_pool"
   tool_mutant "without the question to the base a row about a name it lacks is PROVEN" move_proof.sh \
-    '/^  check_base_names$/d' shapes_no_parent 0
+    '/^  assert_names base "map names" base_names.ys$/d' shapes_no_parent 0
   tool_mutant "without the port compare a top input the head drops and ties inside is PROVEN" move_proof.sh \
     '/^  compare_stubs head$/d' top_port_dropped 0
   tool_mutant "without the comparison under canonical names a renumbered instance is flattened, and its table refused" \
@@ -538,7 +540,7 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
 
 child_mutants() {  # which rows hold the child: the caller's statement, checked both ways
   tool_mutant "with a missing child taken as right the unstated shape is PROVEN" move_proof.sh \
-    's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  \[ "\$HAS_CHILD" = 1 \] || : > .*$/  : > "$WORK\/map.ys"/' \
+    's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  if \[ "\$HAS_CHILD" = 0 \]; then \(: > .*\); fi$/  \1/' \
     block_none_unnamed 0
   tool_mutant "with the stated shape's instances unchecked an added output-less one is PROVEN" \
     move_proof.sh 's/^    same_instances "\$1" \\$/    true \\/' block_none_monitor_stateless 0
@@ -682,6 +684,10 @@ shape_arms() {  # a map with a row for one of the table's two shapes, then rows 
   driver_arm "and so it does with the row of the indexed name after its neighbour's" 0 "ALL ROWS PROVEN: 2 of 2"
   run_driver shapes_driver table.shapes --map "$dir/map.unused"
   driver_arm "a map row that names a shape the table lacks refuses the run" 2 "is named shape-mroe" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.unused_first"
+  driver_arm "and so does one that comes first in its list" 2 "is named shape-mroe" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.cut_short"
+  driver_arm "the start of a shape's name is not its name" 2 "is named shape-mo" "== row 1"
   run_driver shapes_driver table.shapes --no-child-in shape-more
   driver_arm "a map row only for shapes without the child refuses the run" 2 "is named *-more" "== row 1"
   run_driver shapes_driver table.shapes --map "$dir/map.swapped"

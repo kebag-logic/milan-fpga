@@ -27,6 +27,7 @@
 set -Eeuo pipefail
 # Any command of the driver that fails unchecked is a tool failure, never a status a row could have.
 trap 'echo "TOOL FAILURE: line $LINENO of the driver: an unchecked command failed"; exit 3' ERR
+export LC_ALL=C  # so that [A-Za-z] in a pattern is ASCII, as in move_proof.sh
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TABLE="$HERE/move_proof.shapes"
