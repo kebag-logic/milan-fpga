@@ -687,6 +687,15 @@ That representation wraps every 4.295 seconds.
 
 `AVTPRX_TSD` (`0x6EC`) exposes the last `ts_delta`.
 
+Since #1035 a PDU is accepted later:
+
+- The accept follows the frame's last beat.
+- Before, it followed the eighth beat.
+- Only the last beat says whether the FCS is right.
+- So `ts_delta` is lower by the frame's rest.
+- At 1 Gb/s, 29 beats mean 1.3 us.
+- This figure is calculated, not measured.
+
 - Streams continue during uncertain time.
 - Loss of synchronization raises `tu`.
 - Grandmaster changes raise `tu` immediately.

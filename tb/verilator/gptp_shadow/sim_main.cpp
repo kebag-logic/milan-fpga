@@ -196,9 +196,12 @@ class GptpShadowHarness {
     check_gm_switch_marks_time_uncertain();
     check_foreign_ethertype_and_runt_are_invisible();
     check_oversize_frame_cannot_skew_the_next_stamp();
+    check_wrong_fcs_frames_are_dropped();
     check_overflow_drops_are_counted();
     check_burst_never_laps_the_stamp_ring();
     check_fifo_drops_do_not_leak_ring_slots();
+    check_wrong_fcs_frames_are_no_loss_when_full();
+    check_wrong_fcs_frame_takes_no_place();
     check_shed_path_does_not_leak_across_bursts();
     check_long_frame_shed_stays_atomic();
     check_shed_count_is_ethertype_gated();
@@ -326,6 +329,9 @@ class GptpShadowHarness {
   std::vector<uint64_t> g_pushed;
   std::vector<uint64_t> g_popped;
   bool g_ts_capture = false;
+  //! While true, send_wide() marks each last beat, as the MAC does for a
+  //! frame with a wrong FCS (#1035).
+  bool wrong_fcs = false;
 
   // ---- the peer: answers pdelay with residence computed from observed
   // fabric time, so the measured delay lands near D_NOM. The harness's
@@ -501,10 +507,12 @@ class GptpShadowHarness {
       dut->rx_tvalid_i = 1;
       dut->rx_tready_i = 1;
       dut->rx_tlast_i = (off + kLaneBytes >= n);
+      dut->rx_tuser_i = wrong_fcs && dut->rx_tlast_i;
       tick();
     }
     dut->rx_tvalid_i = 0;
     dut->rx_tlast_i = 0;
+    dut->rx_tuser_i = 0;
   }
 
   //! Answer the request whose result is `stamps[ei]` from a peer whose
@@ -1206,6 +1214,33 @@ class GptpShadowHarness {
            near(static_cast<int32_t>(dut->pub_offset_o), 2000, 200), 1);
   }
 
+  // ---- 6b: issue #1035 -- a frame with a wrong FCS is dropped whole ------
+  // Two such Announces name a better grandmaster, then a Sync and its
+  // Follow_Up carry another offset: none may be used, none leaves an arrival
+  // stamp, and the next good Sync pairs with its own
+  void check_wrong_fcs_frames_are_dropped() {
+    constexpr uint64_t kOtherGm = GMID + 1;
+    const uint64_t gm_before = dut->pub_gm_id_o;
+    const uint32_t offset_before = dut->pub_offset_o;
+    const uint16_t drop_before = dut->dbg_tap_drop_o;
+    g_pushed.clear();
+    g_ts_capture = true;
+    wrong_fcs = true;
+    announce(0x310, 1, kOtherGm);
+    announce(0x311, 1, kOtherGm);
+    sync_pair(0x320, 9000 + static_cast<uint64_t>(D_NOM), nullptr);
+    wrong_fcs = false;
+    expect("wrong FCS: no arrival stamp is kept", g_pushed.size(), 0);
+    expect("wrong FCS: the Announce names no grandmaster", dut->pub_gm_id_o, gm_before);
+    expect("wrong FCS: the Sync moves no offset", dut->pub_offset_o, offset_before);
+    expect("wrong FCS: not counted as lost for want of room", dut->dbg_tap_drop_o, drop_before);
+    sync_pair(0x330, 2500 + static_cast<uint64_t>(D_NOM), nullptr);
+    g_ts_capture = false;
+    expect("wrong FCS: the next good pair is taken", g_pushed.size(), 2);
+    expect("wrong FCS: ...with its own arrival stamp",
+           near(static_cast<int32_t>(dut->pub_offset_o), 2500, 200), 1);
+  }
+
   // ---- 7: overflow drops are counted; the plane survives ----------------
   void check_overflow_drops_are_counted() {
     uint16_t drop_before = dut->dbg_tap_drop_o;
@@ -1267,6 +1302,60 @@ class GptpShadowHarness {
            static_cast<int>(g_popped.size()) + static_cast<int>(sheds), 40);
     // the guard must actually engage on this burst (else the law is vacuous).
     expect("ts-ring burst: the guard shed at least one frame", sheds > 0, 1);
+  }
+
+  // ---- 8b: issue #1035 -- a frame with a wrong FCS that finds the FIFO or
+  // the stamp ring full is no loss: the same good burst with such frames
+  // behind it counts the same drops. Every second one ends on the EtherType's
+  // beat; the others are as long as the good ones, so they overflow the FIFO.
+  uint16_t drops_of_burst(int good, size_t good_octets, int bad) {
+    const uint16_t before = dut->dbg_tap_drop_o;
+    for (int k = 0; k < good + bad; k++) {
+      Frame f = ptp(0xC, static_cast<uint16_t>(0x7400 + k), 0, 0, 0);
+      f.b.resize(k < good ? good_octets : k % 2 ? 16 : std::max<size_t>(good_octets, 64));
+      wrong_fcs = k >= good;
+      send_wide(f.b);
+    }
+    wrong_fcs = false;
+    run(40000);
+    return static_cast<uint16_t>(dut->dbg_tap_drop_o - before);
+  }
+  void check_wrong_fcs_frames_are_no_loss_when_full() {
+    const uint16_t ring = drops_of_burst(40, 16, 0);
+    expect("wrong FCS, full stamp ring: the burst alone loses frames", ring > 0, 1);
+    expect("wrong FCS, full stamp ring: the bad ones are no loss", drops_of_burst(40, 16, 6), ring);
+    const uint16_t fifo = drops_of_burst(12, 512, 0);
+    expect("wrong FCS, full FIFO: the burst alone loses frames", fifo > 0, 1);
+    expect("wrong FCS, full FIFO: the bad ones are no loss", drops_of_burst(12, 512, 6), fifo);
+  }
+
+  // ---- 8c: issue #1035 -- a frame with a wrong FCS takes no place from the
+  // good one right behind it. 35 Syncs of 64 octets without a gap leave the ring
+  // one place short of full; then 8 beats of either silence or a Sync with a
+  // wrong FCS, and at once a last good Sync. All 36 good ones keep their stamp.
+  void check_wrong_fcs_frame_takes_no_place() {
+    for (const bool bad_between : {false, true}) {
+      const uint16_t drops = dut->dbg_tap_drop_o;
+      g_pushed.clear();
+      g_ts_capture = true;
+      for (int k = 0; k < 37; k++) {
+        Frame f = ptp(0x0, static_cast<uint16_t>(0x7500 + k), 0, 0x0208, 0);
+        f.b.resize(64);
+        if (k == 35 && !bad_between) {
+          run(8);
+          continue;
+        }
+        wrong_fcs = k == 35;
+        send_wide(f.b);
+      }
+      wrong_fcs = false;
+      run(40000);
+      g_ts_capture = false;
+      const std::string what = bad_between ? "wrong FCS before the last of 36: "
+                                           : "a gap before the last of 36: ";
+      expect((what + "good ones with a stamp").c_str(), g_pushed.size(), 36);
+      expect((what + "none is lost").c_str(), static_cast<uint16_t>(dut->dbg_tap_drop_o - drops), 0);
+    }
   }
 
   // ---- 9: issue #122 -- the guard must not LEAK. A gPTP frame accepted at

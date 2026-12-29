@@ -44,6 +44,7 @@ def packet_ports(platform: object) -> tuple[dict, None]:
     pads = platform.request("traffic")
     return dict(i_s_axis_mac_rx_tdata=pads.rx_data, i_s_axis_mac_rx_tkeep=pads.rx_keep,
                 i_s_axis_mac_rx_tvalid=pads.rx_valid, i_s_axis_mac_rx_tlast=pads.rx_last,
+                i_s_axis_mac_rx_tuser=0,  # the harness sends no frame with a wrong FCS
                 o_s_axis_mac_rx_tready=pads.rx_ready, o_m_axis_mac_tx_tdata=pads.tx_data,
                 o_m_axis_mac_tx_tkeep=pads.tx_keep, o_m_axis_mac_tx_tvalid=pads.tx_valid,
                 o_m_axis_mac_tx_tlast=pads.tx_last, i_m_axis_mac_tx_tready=pads.tx_ready,

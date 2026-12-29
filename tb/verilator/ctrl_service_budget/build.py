@@ -847,7 +847,7 @@ def run_inputs(build_dir: Path, spec: dict) -> list[Path]:
             *[Path(spec['flash_map']) / name for name in FLASH_MAP_FILES],
             *sorted((build_dir / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
             build_dir / 'budget_config.hpp', HERE / 'sim_main.cpp', HERE / 'shared_steps.hpp',
-            *observers.observe_files(HERE, spec),
+            HERE / 'spans.hpp', *observers.observe_files(HERE, spec),
             SIBLING / 'flash.hpp', *[Path(s) for s in spec['sources']]]
 
 

@@ -32,7 +32,7 @@ run.py applies the same grade to its STATED and SHARE lines (Disposition): none 
 each finding is one more.
 
 usage: python3 -I kept_grade.py <build-dir> [--results DIR] | --selftest
-Exit 0 = every condition held; 1 = a finding, or a group's log missing.
+Exit 0 = every condition held; 1 = a finding, a log that lost a line (log_proof.py), or a group's log missing.
 --selftest grades synthetic logs at 1x1/1if, through held, Disposition and the standalone entry point: each
 condition's breach is a finding of its own, by name, a record over its charge and the bound path's build of one and
 passes over THE SHARE among them, a record whose tagged frame carries Talker values charged them (held at that charge,
@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grade  # noqa: E402
 import kept_window  # noqa: E402
+import log_proof  # noqa: E402
 import poll_grade  # noqa: E402
 import record_classes  # noqa: E402
 import scenario  # noqa: E402
@@ -297,17 +298,18 @@ def grade_dir(build_dir: Path, results: Path | None = None) -> tuple[list[str], 
     if missing:
         return [], [], [f'{name}: no {name}.log in the results: run.py --groups {",".join(OWED_KINDS)} first'
                          for name in missing]
-    logs = []
+    logs, lost = [], []
     for name in OWED_KINDS:
+        text = (results / f'{name}.log').read_text(errors='replace')
+        lost += log_proof.lines_lost(name, text)
         try:
-            logs.append(grade.parse((results / f'{name}.log').read_text(errors='replace'), spec['sys_hz'],
-                                    spec['cpu_hz']))
+            logs.append(grade.parse(text, spec['sys_hz'], spec['cpu_hz']))
         except grade.Refusal as error:
             return [], [], [f'{name}: its log does not parse: {error}']
     shape = point_shape(spec)
     lines, owed, findings = held(*logs, shape, spec['interfaces'])
     return [f'POINT {spec.get("shape", "-")}, {spec["interfaces"]} interface(s): shape {tuple(shape)}', *lines], \
-        owed, findings
+        owed, lost + findings
 
 
 class Synthetic:
@@ -326,9 +328,9 @@ class Synthetic:
         self.over_share = (f'PASS 0 9000000 9000000 {share + 1}',)
         self.idle_over = (f'IDLE 4 1000 {share + 1}',)
         self.build_over = (f'PASS 1 9500000 9500000 {limits["build-one"] + 1}', 'ENTRY 9500010 build_mrpdu')
-        srp = scenario.CH['srp']   # a build pass with two SRP head writes is given whole to THE TRANSMIT's build;
+        #: a build pass that sends two SRP frames is given whole to THE TRANSMIT's build
         self.whole_over = (f'PASS 1 9500000 9500000 {limits["build"] + 1}', 'ENTRY 9500010 build_mrpdu',
-                           f'TXC 9500020 {srp} 0', f'TXC 9500030 {srp} 0')   # each at the head, so no record to read
+                           *self.sent(9500020, 9500030))
         self.slice = slice_grade.held(grade.parse('', self.hz, self.hz), self.shape)['limit']
         self.limits = limits
         #: the drain's charge of srp.bound_advertise's record (and srp.kept_advertise's), its tagged frame's Talker
@@ -339,20 +341,29 @@ class Synthetic:
         #: a build of one MRPDU one cycle over the slice (and so over its stated cost, below the slice), and a pass
         #: given whole to THE TRANSMIT's build over the slice and within CTRL_LOOP_BUILD_PASS_US (above the slice)
         self.one_cycles, self.whole_cycles = self.slice + 1, (self.slice + limits['build']) // 2
-        self.slice_one = (f'PASS 1 9500000 9500000 {self.one_cycles}', 'ENTRY 9500010 build_mrpdu',
-                          f'TXC 9500020 {srp} 0')
-        self.slice_whole = (f'PASS 2 9700000 9700000 {self.whole_cycles}', 'ENTRY 9700010 build_mrpdu',
-                            f'TXC 9700020 {srp} 0', f'TXC 9700030 {srp} 0')
+        self.slice_one = (f'PASS 1 9500000 9500000 {self.one_cycles}', 'ENTRY 9500010 build_mrpdu', *self.sent(9500020))
+        whole = (f'PASS 2 9700000 9700000 {self.whole_cycles}', 'ENTRY 9700010 build_mrpdu')
+        self.slice_whole = (*whole, *self.sent(9700020, 9700030))
+        after_one = (*whole, *self.sent(9700020, 9700030, after=1))
+        self.slice_both = (*self.slice_one, *after_one)
         #: the same build of one, its round one cycle past idle (whole_grade.ROUND_IDLE_CYCLES of AECP modules), and an
         #: aged step's: whole_grade.held classes neither a build of one, so neither is the pass AMENDED owes
         self.slice_busy = (f'PASS 1 9500000 9500000 {self.one_cycles} mods=aecp:{whole_grade.ROUND_IDLE_CYCLES + 1}',
                            *self.slice_one[1:])
         self.slice_aged = (f'PASS 1 9500000 9500000 {self.one_cycles} step=1 aged=1', *self.slice_one[1:])
         #: a build of one as long as the pass given whole: the slice line's figure names either, so it is ambiguous
-        self.slice_equal = (f'PASS 1 9500000 9500000 {self.whole_cycles}', *self.slice_one[1:], *self.slice_whole)
+        self.slice_equal = (f'PASS 1 9500000 9500000 {self.whole_cycles}', *self.slice_one[1:], *after_one)
         self.spec = dict(sys_hz=self.hz, cpu_hz=self.hz, interfaces=1)
         #: whether each record's frame is committed to SRP carrying its probe's name (text)
         self.tagged = False
+
+    @staticmethod
+    def sent(*cycles: int, after: int = 0) -> tuple[str, ...]:
+        """The ring writes and head writes of SRP frames sent at those bus cycles, `after` such frames into the log."""
+        from selftest import tx_record
+        frame, words = bytes(16), 6   # a record is its two header words and the frame's
+        return tuple(line for k, cycle in enumerate(cycles, after)
+                     for line in tx_record(scenario.CH['srp'], 0, frame, words * k, cycle))
 
     @staticmethod
     def text(probes: list[tuple[str, int | None]], extra: tuple[str, ...] = (), result: str = 'PASS',
@@ -368,7 +379,8 @@ class Synthetic:
                 lines += [f'RXS {at + 1} 0 60 {probe}', f'RXE {at + 50}', f'RXC {at + 60} {scenario.CH["srp"]}']
             if c is not None:
                 lines.append(f'SPAN {at + 100} {at + 100} {c} 00002000 {RECORD}')
-        return '\n'.join([*lines, *extra, 'SUMMARY passes=1', f'RESULT: {result}']) + '\n'
+        lines += extra
+        return '\n'.join([*lines, f'SUMMARY lines={len(lines)} spans_lost=0 passes=1', f'RESULT: {result}']) + '\n'
 
     def texts(self, kept: list[int | None], bound: list[tuple[str, int | None]], kept_extra: tuple[str, ...] = (),
               bound_extra: tuple[str, ...] = (), kept_result: str = 'PASS') -> dict[str, str]:
@@ -518,7 +530,7 @@ def selftest_transmit(s: Synthetic, out: Path) -> list[tuple[str, bool, str]]:
     #977 charges the registrations; srp-bound's build of one, as whole_grade.held classes it, a finding of its own."""
     one = disposed(s, out, bound_extra=s.slice_one)
     whole = disposed(s, out, bound_extra=s.slice_whole)
-    both = disposed(s, out, bound_extra=(*s.slice_one, *s.slice_whole))
+    both = disposed(s, out, bound_extra=s.slice_both)
     kept_whole = disposed(s, out, kept_extra=s.slice_whole)
     busy = disposed(s, out, bound_extra=s.slice_busy)
     aged = disposed(s, out, bound_extra=s.slice_aged)
@@ -575,6 +587,9 @@ def selftest_files(s: Synthetic) -> list[tuple[str, bool, str]]:
         alone_idle = standalone(out, s.texts(*s.clean, kept_extra=s.idle_over))
         alone_absent = standalone(out, {**s.texts(*s.clean), kept_window.BOUND: None})
         alone_failed = standalone(out, s.texts(*s.clean, kept_result='FAIL'), stale)
+        whole = s.texts(*s.clean)
+        alone_short = standalone(out, {**whole, kept_window.NAME: ''.join(
+            line for line in whole[kept_window.NAME].splitlines(True) if not line.startswith('SPAN'))})
         alone_garbled = standalone(out, {**s.texts(*s.clean), kept_window.NAME: 'NOT-A-LINE 1\nRESULT: PASS\n'})
         transmit = selftest_transmit(s, out)
         built = f'kept_grade: {kept_window.BOUND}: a build-one pass at bus cycle 9500000: {s.one_cycles:,} CPU cycles'
@@ -616,6 +631,8 @@ def selftest_files(s: Synthetic) -> list[tuple[str, bool, str]]:
             ('standalone: an unfinished log fails by name beside a within-share result file',
              alone_failed[0] == 1 and 'FINDING srp-kept: its log measures nothing' in alone_failed[1],
              alone_failed[1]),
+            ('standalone: a log that lost its lines fails by name',
+             alone_short[0] == 1 and 'FINDING srp-kept: its log holds' in alone_short[1], alone_short[1]),
             ('standalone: a log that does not parse fails by name',
              alone_garbled[0] == 1 and 'FINDING srp-kept: its log does not parse' in alone_garbled[1],
              alone_garbled[1])]

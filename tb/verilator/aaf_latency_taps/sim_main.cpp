@@ -107,8 +107,10 @@ void LatencyTapsHarness::tx_pulse(int s) {
 }
 void LatencyTapsHarness::rx_pulse(int s) {
   dut->rx_stage_p_i = 1u << s;
+  dut->rx_end_i = s == 0;        // the received frame is one beat long
   tick();
   dut->rx_stage_p_i = 0;
+  dut->rx_end_i = 0;
 }
 
 // a full 4-stage TX frame with the three inter-stage deltas d0,d1,d2

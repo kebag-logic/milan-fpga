@@ -11,7 +11,7 @@ The suite carries no `-Wno-*` flags, including `-Wno-fatal`.
 - **[Run it](#run-it)** -- Default builds, generated fixtures, and independent expectations.
 - **[Pending from live writes](#pending-from-live-writes)** -- Real programs expose the unsaved interval.
 - **[The reset on an AECP REBOOT (#787)](#the-reset-on-an-aecp-reboot-787)** -- Section `[RB]`: a REBOOT on the wire, its frames graded at a MAC model's wire-side output, then the PHY hold and the IPROG words at the datapath ports.
-- **[Control frames lost to a full FIFO (#854)](#control-frames-lost-to-a-full-fifo-854)** -- Section `[DR]`: bursts past the tap's FIFO, the frames lost equal to `PP_DIAG[15:8]`, refused frames and runts not counted, a frame longer than the FIFO counted, saturation at 255, and eight planted arms in two builds.
+- **[Control frames lost to a full FIFO (#854)](#control-frames-lost-to-a-full-fifo-854)** -- Section `[DR]`: bursts past the tap's FIFO, the frames lost equal to `PP_DIAG[15:8]`, refused frames and runts not counted, frames with a wrong FCS neither handed out nor counted, a frame longer than the FIFO counted, saturation at 255, and ten planted arms in two builds.
 - **[The premise inverted (2026-08-13)](#the-premise-inverted-2026-08-13)** -- This suite used to prove the processor transmitted NOTHING; with the legacy plane deleted its TX is the wire, so every discipline check was turned around
 - **[What it proves](#what-it-proves)** -- The class-D fabric face, the byte-exact ADPDU rebuilt from the 0x600 CSR group, the ACMP answer, and clean interleaving with MAAP through the shared control arbiter
 - **[The AECP answer, and the memory behind it](#the-aecp-answer-and-the-memory-behind-it)** -- What the µCPU actually answers, why every check decodes the response frame instead of a counter, and how the harness backs the nine descriptor-memory ports with a real AEMI image
@@ -193,6 +193,8 @@ count against the frames offered less the frames handed out:
   built with the filter pruned (`RXFILT=0`, which sets `RXFILT_P = 0`, the builder's `--no-rx-mac-filter`), runts
   reach the tap and meet the full FIFO (its overflow strobes outnumber the kept frames lost). In both builds runts
   are not counted: the kept frames lost equal the count.
+- **Frames with a wrong FCS** (#1035): the MAC marks such a frame at its last beat. One alone is not handed out, and the
+  good one behind it is. Bad frames that meet the full FIFO are not counted: the good frames lost equal the count.
 - **A frame longer than the FIFO**: into the empty FIFO, a 4,096-byte ADP frame (512 words, the FIFO's depth) is
   kept and handed out whole, and not counted. A 4,097-byte one is dropped by the FIFO although it is empty: one
   overflow strobe, the count moves by one, and the 64-byte frame behind it is handed out.
@@ -217,6 +219,8 @@ each. Both clean controls must pass. Each arm then plants one defect in a privat
 | `wraps` | base | the count wraps instead of saturating at 255 | DR the count saturates at 255 |
 | `diag-tied-off` | base | the count never reaches `PP_DIAG[15:8]` | DR a burst past the FIFO loses frames and counts them |
 | `misses-oversize` | base | a frame over 512 words ends uncounted, so a frame lost for being longer than the FIFO is not counted | DR the frame longer than the FIFO is counted |
+| `counts-bad-fcs` | base | a frame with a wrong FCS the full FIFO turns away counted (#1035) | DR ...and frames with a wrong FCS are not counted: the good frames lost equal the count |
+| `takes-bad-fcs` | base | a frame with a wrong FCS handed to the processor (#1035) | DR a control frame with a wrong FCS is not handed out, the good one behind it is |
 | `counts-runts` | `RXFILT=0` | a runt the full FIFO turns away counted | DR ...and runts are not counted: the kept frames lost equal the count |
 
 ## The premise inverted (2026-08-13)
