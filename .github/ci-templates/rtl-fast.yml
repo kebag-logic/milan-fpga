@@ -760,8 +760,8 @@ jobs:
   # VexiiRiscv running the platform image: LiteX, its VexiiRiscv Scala
   # generation and the RV32 SDK, set up as the elaboration job sets them up and
   # under its cache keys) and the split top (Verilator), then runs the 1x1 short
-  # paths without load and with the composed load at once: sixteen ACMP and
-  # AECP draws, one MAAP acquisition's three probe intervals and its first
+  # paths without load and with the composed load at once: sixteen and eight
+  # ACMP and AECP draws, one MAAP acquisition's three probe intervals and its first
   # ANNOUNCE's egress, and ADP's startup advertisement, each run graded and then
   # graded again with its two plants (an egress delay past the 11 ms reserve and
   # a grader with a shifted clock). A job of its own, within the owner's

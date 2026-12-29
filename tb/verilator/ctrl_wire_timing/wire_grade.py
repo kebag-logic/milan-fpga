@@ -11,52 +11,81 @@ is refused, so no figure is ever converted with a shifted clock.
 
 THE WIRE. A received frame is stamped at its first and last beat taken at the
 datapath's MAC boundary (RXW), a sent frame at its first and last beat taken
-there (TXW), both at 1 Gb/s. The MAC core's and the PHY's own pipeline delays
-are outside the simulation, a fixed sub-microsecond each way. Every figure is
-interface 0's, the one with a datapath; the bench's interfaces (RXB, TXB) are
-load and presence only.
+there (TXW; TXS for a stream's), both at 1 Gb/s. The MAC core's and the PHY's
+own pipeline delays are outside the simulation, a fixed sub-microsecond each
+way. Every figure is interface 0's, the one with a datapath; the bench's
+interfaces (RXB, TXB) are load and presence only.
+
+THE LINE. The testbench paces both directions; this grader measures it again
+from the stamps, with its own constants (wire_log.Line): a frame's beats span
+what its octets take at 1 Gb/s, and two frames start no closer than the first
+one's octets (60 at least), preamble, start delimiter, FCS and inter-frame
+gap (IEEE 802.3-2022 3.2.1, 3.2.2, Table 4-2) take. A loaded run must hold
+back-to-back frames both ways, so the gap is measured and not only respected.
+A received beat the datapath refused is a finding too: a frame's first byte
+is stamped when it is taken, so that wait would be in no figure.
+
+THE STREAMS. A loaded run must carry the shape's own streams, as the builder's
+parameters give them (wire_build.expected_streams): their number, each frame's
+octets, one frame every class A interval, no sequence_num missing, on the wire
+before the first draw and to the end of the log. A run without load has none.
 
 COMMITS. The n-th TX_HEAD write on a channel is the n-th frame of that channel
 to leave KL_mbx on any interface (MTX); interface 0's of those, in order, are
 that channel's protocol's frames at the MAC. Refused when the counts differ or
-a frame leaves before its commit. The entity's own stream, which the datapath
-sends once a Listener is ready, has no commit: a tagged AVTP frame is that
-stream's only when a Talker Advertise that left the MAC before it names its
-stream_id, destination address and VLAN (IEEE 802.1Q-2018 35.2.2.8). Any
-other frame that no channel carries is refused.
+a frame leaves before its commit, and a commit or an exit older than DRAIN_MS
+at the end of the log whose frame never reached the MAC is a finding. The
+entity's own streams, which the datapath sends once a Listener is ready, have
+no commit: each is refused unless a Talker Advertise that left the MAC before
+its first frame names its stream_id, destination address and VLAN (IEEE
+802.1Q-2018 35.2.2.8). Any other frame that no channel carries is refused.
+
+ANSWERS. An answer belongs to a command when every field a response repeats is
+the command's: ACMP's controller, talker, listener, both unique ids and
+sequence_id (but the talker's fields of UNBIND_RX, which a successful response
+sets to zero, Milan v1.2 Table 5.36: another value is a finding, and of
+GET_RX_STATE, whose response states the bound talker, Tables 5.37 to 5.39);
+AECP's
+controller (its address too), target, sequence_id, the u bit clear and
+command_type, or an MVU's protocol_id and command_type. Every response the
+entity sends answers one command received before it, and each command is
+answered once.
 
 ACMP (#868 item 1; Milan v1.2 5.5.2.3, Table 5.26: each command transaction
 times out at 200 ms, replacing IEEE 1722.1-2021 Table 8-1's value):
   - bind: a controller's BIND_RX command (IEEE 1722.1-2021 CONNECT_RX_COMMAND)
-    from its first byte in to the last byte out of the BIND_RX_RESPONSE with
-    its sequence_id: the controller's transaction at the entity's wire;
+    from its first byte in to the last byte out of its BIND_RX_RESPONSE: the
+    controller's transaction at the entity's wire;
+  - unbind: the same for UNBIND_RX (DISCONNECT_RX_COMMAND), its own row of
+    Table 5.26;
   - probe: the PROBE_TX the bind causes, from its mailbox commit (TX_HEAD,
     where the listener's transaction starts) to the entity's handling of the
     talker's PROBE_TX_RESPONSE: the arm (TMR_CMD) of the interface's ACMP
     timer slot that follows both the response's last byte in and the arm the
     PROBE_TX itself made (its Table 5.26 timeout, which the same pass commits
     after the command and which a prompt answer can overtake), before the
-    next PROBE_TX's commit. Its wire legs are reported apart: the commit to
+    next PROBE_TX's commit. That arm is a success's only when it is TMR_NO_TK,
+    10 s (Milan v1.2 5.5.3.5.18): a refused or unread answer arms the 4 s
+    retry instead. Its wire legs are reported apart: the commit to
     the command's last byte out, the talker's turnaround, and the response's
     last byte in to the handling;
   - the bind to the PROBE_TX it causes: the bind's first byte in to the
     command's last byte out. A bind's PROBE_TX is the first one out after
     the bind's own response and before the next draw's bind (every draw binds
-    the same stream, so its identity cannot tell the draws apart).
+    the same stream, so its identity cannot tell the draws apart), and it
+    names the bind's controller, talker, listener and unique ids.
 Each must be under 200 ms; the margin to 200 ms is the figure. A command
-without its answer, or an answer without its command, is a finding, but for
-a command the log ends within the bound of, which is reported as censored:
-the run did not wait out that command's bound (wire_scenario.TAIL_MS waits
-it out after every run's last command). So is a bind without its own
-PROBE_TX, a BIND_RX_RESPONSE whose status is not SUCCESS (IEEE 1722.1-2021
-Table 8-3), and a count of graded PROBE_TX transactions other than the draws.
+without its answer is a finding, never set aside: every run waits out the
+longest bound after its last command (wire_scenario.TAIL_MS), and a log that
+ends sooner is a finding itself. So is a bind without its own PROBE_TX, a
+response whose status is not SUCCESS (IEEE 1722.1-2021 Table 8-3), and a
+count of any graded transaction other than the draws.
 
 AECP (#868 item 3; IEEE 1722.1-2021 9.2.1, the AECP response the Issue
 names, whose bound is FR_NFR.md 3.4.1's 240 ms, IEEE 1722.1-2021 9.3.2.6 and
 Milan v1.2 5.4.3.4, NFR-LAT-02): each AEM or MVU command a draw sends, from
-its first byte in to the last byte out of its final response (the response
-with its sequence_id and message_type, IN_PROGRESS answers counted apart);
-censored as ACMP's. A final response whose status is not the one the
+its first byte in to the last byte out of its final response (IN_PROGRESS
+answers counted apart). A final response whose status is not the one the
 scenario states for its command (wire_scenario.AECP_COMMANDS: SUCCESS for
 every one) is a finding.
 
@@ -71,7 +100,10 @@ millisecond it was made in. The firmware draws inside 511 to 589 ms and 30011
 to 31989 ms, reserving 11 ms at each endpoint for the egress
 (maap/README.md:43-46). Graded: each interval strictly inside its clause, each
 drawn value inside its reserved range, each frame's egress and each
-interval's error (at the wire less drawn) strictly under the 11 ms reserve.
+interval's error (at the wire less drawn) strictly under the 11 ms reserve,
+and an acquisition's whole count: the first PROBE and MAAP_PROBE_RETRANSMITS
+more before the first ANNOUNCE (Table B.8), no bench conflicting before it.
+The clause is the standard's; the reserve is this firmware's own.
 
 ADP (#868 item 3; Milan v1.2 Table 5.50: the 5 s advertise timer, then a
 0 to 4 s random delay before ENTITY_AVAILABLE; 5.6.3.5.2: the startup delay
@@ -79,10 +111,13 @@ ADP (#868 item 3; Milan v1.2 Table 5.50: the 5 s advertise timer, then a
 slot (the delay); the arm in the pass that sends it is the advertise timer.
 Graded: every advertise arm 5000 ms, every delay drawn inside its range, each
 AVAILABLE's egress from its delay's millisecond under FR_NFR.md 3.4.1's
-ceiling (400 ms, the startup's 200 ms), and each advertise period at the wire
-(consecutive AVAILABLEs, first byte to first byte) inside Table 5.50's 5 to
-9 s, widened to 4998 to 9400 ms by two milliseconds' phase below and the
-ceiling above; the margin to the strict 9 s is published beside it. A run to
+ceiling (400 ms, the startup's 200 ms), the advertise timer armed after every
+AVAILABLE, and each advertise period at the wire (consecutive AVAILABLEs,
+first byte to first byte) inside 4998 to 9400 ms. That range is this
+project's: Table 5.50 sets the two timers, whose nominal sum is 5 to 9 s, and
+no limit at the wire; two milliseconds' phase widen it below and the ceiling
+above. The distance to 9 s is published beside it for information and fails
+no run. A run to
 a second ANNOUNCE must sample a period, and a log that runs on past the
 widened bound after its last AVAILABLE has stopped advertising: both
 findings.
@@ -99,12 +134,21 @@ PASS, and a finding.
 EGRESS. Each sent frame's mailbox commit to its first and last beat out, per
 protocol.
 
-LOAD. Each load, by name, three counts kept apart: what was queued (each LOAD
-line: an offer queued by a script step or by a timer slot's arm, the armed
-trigger, with its frames and the echoes skipped), what was delivered (the
-offers and frames, by their tag load-<name>-<n>, that reached the MAC or the
-bench's KL_mbx boundary inside the run), and, for a triggered load, the
-expiries met (its arm expired and its burst was delivered). Every frame
+LOAD. The run's stimulus is the plan (Plan): the loads its steps offer, one
+burst right before each draw's bind and AEM command, and the loads its timer
+slots' arms offer. A run without load must show none. Each load, by name,
+three counts kept apart: what was queued (each LOAD line: an offer queued by a
+script step or by a timer slot's arm, the armed trigger, with its frames and
+the echoes skipped), what was delivered (the offers and frames, by their tag
+load-<name>-<n>, that reached the MAC or the bench's KL_mbx boundary inside
+the run), and, for a triggered load, the expiries met: its arm expired, and
+its whole burst was in, on every interface, before that. Findings: a step's
+burst that was not offered, not whole, or not in before its draw's command had
+ended, or that came more than STEP_LEAD_MS before it; an arm of a triggered
+slot that queued no offer; an arm made at least the plan's lead before its
+deadline that expired without its burst in; and a triggered load that met no
+expiry at all. A burst whose arm was cancelled, or whose deadline the log
+does not reach, is counted apart. Every frame
 received is a draw's (four a draw) or a delivered load frame: their sum must
 be the model's own count (SUMMARY rx_frames and bench_rx). An echo is skipped
 only while its interface has sent no ANNOUNCE; one skipped after is a
@@ -121,6 +165,12 @@ import statistics
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from wire_log import (  # noqa: E402  the log, read
+    ADP_AVAILABLE, BIND_RX, MAAP_ANNOUNCE, MAAP_PROBE, PROBE_TX, PROBE_TX_RESPONSE, UNBIND_RX, Log, Offer, Plan,
+    Refused, Wire, advertised, clock, parse, plan_of, summary_count)
 
 #: Milan v1.2 Table 5.26: every ACMP command transaction's timeout, in ms.
 ACMP_TIMEOUT_MS = 200.0
@@ -145,6 +195,16 @@ ADP_PHASE_MS = 2.0
 #: Milan v1.2 Table 5.50's own upper end of the advertise period, 5 s and 4 s: its margin is published beside the
 #: widened bound's.
 ADP_PERIOD_STRICT_MS = float(ADP_ADVERTISE_MS + ADP_DELAY_MS[1])
+#: Milan v1.2 5.5.3.5.18: TMR_NO_TK, which the listener arms on a PROBE_TX_RESPONSE of status SUCCESS, in ms.
+ACMP_NO_TK_MS = 10_000
+#: IEEE 1722-2016 Table B.8: the PROBEs an acquisition sends after its first, before its ANNOUNCE.
+MAAP_PROBE_RETRANSMITS = 3
+#: The longest a commit may still be on its way to the MAC when the log ends, in ms.
+DRAIN_MS = 10
+#: How far a stream's mean interval may be from its class A interval: the media clock's trim, in parts per million.
+STREAM_PPM = 200
+#: How long before its draw's command a step's burst may have begun, in ms.
+STEP_LEAD_MS = 1
 #: The product's PHY poll, which this bench's image does not run (WITHOUT THE PHY POLL, above): the most frames one
 #: poll takes (sw/firmware/ctrl/plat/README.md, THE STEP: 5 to resolve, 4 to confirm a changed rate, 9 for the
 #: advertisement), and the firmware's own ceiling on one frame's time, in us (145.95 the longest measured, #919).
@@ -157,19 +217,10 @@ SUCCESS = 0
 FRAMES_PER_DRAW = 4
 #: The mailbox channels (sw/mailbox/mailbox.yaml), by index, and the protocol each one carries at the wire.
 CHANNELS = ('adp', 'acmp', 'aecp', 'maap', 'srp')
-#: AVTP control subtypes (IEEE 1722-2016 Table 6; IEEE 1722.1-2021 Table B.1).
-SUBTYPES = {0xFA: 'adp', 0xFB: 'aecp', 0xFC: 'acmp', 0xFE: 'maap'}
-#: A tagged AVTP frame of no control subtype: a stream's, which the datapath sends and no channel carries.
-STREAM = 'stream'
-#: ACMP message types (IEEE 1722.1-2021 Table 8-1; Milan v1.2 5.5.2 renames CONNECT_RX as BIND_RX).
-PROBE_TX, PROBE_TX_RESPONSE, BIND_RX, BIND_RX_RESPONSE = 0, 1, 6, 7
 #: AECP message types (IEEE 1722.1-2021 Table 9-1): AEM and vendor-unique (Milan's MVU) commands and responses.
 AECP_RESPONSE_OF = {0: 1, 6: 7}
 #: AECP status IN_PROGRESS (IEEE 1722.1-2021 Table 7-170; the firmware's AECP_IN_PROGRESS, aecp.h).
 AECP_IN_PROGRESS = 9
-#: MAAP message types (IEEE 1722-2016 Table B.4); ADP's (IEEE 1722.1-2021 Table 6-1).
-MAAP_PROBE, MAAP_ANNOUNCE = 1, 3
-ADP_AVAILABLE = 0
 #: TMR_CMD's fields (sw/mailbox/mailbox.yaml): SLOT [7:0], OP [31:30], 1 an arm.
 TMR_ARM = 1
 #: The firmware's timer slots (ctrl_app.h): ADP's run of MBX_N_IF slots from 0, then ACMP's, then MAAP's.
@@ -177,188 +228,50 @@ ADP_FIRST_SLOT_IFS = 0
 ACMP_FIRST_SLOT_IFS = 1
 MAAP_FIRST_SLOT_IFS = 2
 #: The stimulus's tags: the graded commands (wire_scenario.py).
-BIND_TAG, AECP_TAG = 'acmp-bind-', 'aecp-'
-
-
-class Refused(Exception):
-    """The log cannot be graded: the grade would rest on something it cannot trust."""
-
-
-@dataclass
-class Wire:
-    """One frame at the MAC boundary."""
-    first: int
-    last: int
-    data: bytes
-    tag: str = '-'
-
-    @property
-    def protocol(self) -> str:
-        """The protocol the frame carries: the AVTP control subtype, MSRP and MVRP as srp, or a tagged stream."""
-        ethertype = int.from_bytes(self.data[12:14], 'big')
-        if ethertype == 0x8100 and self.data[16:18] == b'\x22\xf0' and self.data[18] not in SUBTYPES:
-            return STREAM
-        if ethertype == 0x22F0:
-            return SUBTYPES.get(self.data[14], 'avtp')
-        return {0x22EA: 'srp', 0x88F5: 'srp'}.get(ethertype, f'0x{ethertype:04x}')
-
-    @property
-    def kind(self) -> int:
-        """An AVTP control frame's message_type (IEEE 1722-2016 Figure 9: the low nibble of byte 15)."""
-        return self.data[15] & 0x0F
-
-    @property
-    def acmp_seq(self) -> int:
-        """An ACMP frame's sequence_id (IEEE 1722.1-2021 8.2.1.18)."""
-        return int.from_bytes(self.data[62:64], 'big')
-
-    @property
-    def aecp_seq(self) -> int:
-        """An AECP frame's sequence_id (IEEE 1722.1-2021 9.2.1.1.8)."""
-        return int.from_bytes(self.data[34:36], 'big')
-
-    @property
-    def status(self) -> int:
-        """An AVTP control frame's status (the five bits above control_data_length)."""
-        return self.data[16] >> 3
-
-
-@dataclass
-class Offer:
-    """One LOAD line: a load's offer as the model queued it (wire_main.cpp)."""
-    begin: int
-    name: str
-    frames: int
-    skipped: int
-    at: int
-    trigger: int | None
-    skipped_on: list[int]
-    #: The interfaces whose first ANNOUNCE had left when the offer was queued (the log's order is the model's).
-    announced: frozenset[int]
-
-
-def advertised(data: bytes) -> list[bytes]:
-    """The stream each Talker Advertise of an MSRPDU declares: its stream_id, destination address and VLAN, the
-    first 16 bytes of FirstValue (IEEE 802.1Q-2018 35.2.2.8; AttributeType 1), one value a vector as lwSRP packs
-    it. A Message carries its AttributeType, its value's length and its list's length (35.2.2.3 to 35.2.2.5)."""
-    out: list[bytes] = []
-    at = 15   # past the two addresses, the EtherType and ProtocolVersion
-    while data[12:14] == b'\x22\xea' and at + 4 <= len(data) and data[at]:
-        size = int.from_bytes(data[at + 2:at + 4], 'big')
-        if data[at] == 1 and size >= 18:
-            out.append(data[at + 6:at + 22])   # past the VectorHeader
-        at += 4 + size
-    return out
+BIND_TAG, UNBIND_TAG, AECP_TAG = 'acmp-bind-', 'acmp-unbind-', 'aecp-'
 
 
 def refuse_unadvertised(log: Log) -> int:
-    """The entity's own stream frames at the MAC, each refused unless a Talker Advertise sent before it names its
-    stream; how many there are."""
-    declared: set[bytes] = set()
-    frames = 0
-    for w in log.tx:
-        if w.protocol == 'srp':
-            declared.update(advertised(w.data))
-        elif w.protocol == STREAM:
-            stream = w.data[22:30] + w.data[0:6] + bytes((w.data[14] & 0x0F, w.data[15]))
-            if stream not in declared:
-                raise Refused(f'a stream frame left the MAC at cycle {w.first}, and no Talker Advertise sent before '
-                              f'it names its stream ({stream.hex()})')
-            frames += 1
-    return frames
+    """The entity's own streams at the MAC, each refused unless a Talker Advertise sent before its first frame names
+    it; how many frames they sent."""
+    declared = [(w.last, value) for w in log.tx if w.protocol == 'srp' for value in advertised(w.data)]
+    for stream in log.streams.values():
+        if not any(at < stream.begin and value == stream.identity for at, value in declared):
+            raise Refused(f'a stream frame left the MAC at cycle {stream.begin}, and no Talker Advertise sent before '
+                          f'it names its stream ({stream.identity.hex()})')
+    return sum(len(stream.starts) for stream in log.streams.values())
 
 
-def is_announce(data: bytes) -> bool:
-    """A MAAP ANNOUNCE (IEEE 1722-2016 Table B.4): the AVTP control EtherType, subtype 0xFE, message_type 3."""
-    return data[12:15] == b'\x22\xf0\xfe' and (data[15] & 0x0F) == MAAP_ANNOUNCE
-
-
-@dataclass
-class Log:
-    """The parsed log."""
-    ms: list[tuple[int, int]] = field(default_factory=list)
-    rx: list[Wire] = field(default_factory=list)
-    tx: list[Wire] = field(default_factory=list)
-    bench_rx: int = 0
-    bench_tx: int = 0
-    txc: list[tuple[int, int]] = field(default_factory=list)
-    mtx: list[tuple[int, int, int]] = field(default_factory=list)
-    tmr: list[tuple[int, int, int]] = field(default_factory=list)
-    offers: list[Offer] = field(default_factory=list)
-    #: Each tag's frames received whole, at the MAC (RXW) or at the bench's KL_mbx boundary (RXB).
-    received: dict[str, int] = field(default_factory=dict)
-    ready: int | None = None
-    summary: str = ''
-    tally: str = ''
-
-
-def parse(text: str) -> Log:
-    """Every line the grade reads; others (UART, CSRW, CSRR, MARK) are kept out."""
-    log = Log()
-    announced: set[int] = set()
-    for line in text.splitlines():
-        w = line.split()
-        if not w:
+def carried(log: Log, findings: list[str], plan: Plan, us: float) -> list[dict]:
+    """Each stream's frames, octets and mean interval, and the checks on them (THE STREAMS, in the module's
+    docstring)."""
+    want, out = plan.streams, []
+    if want is None:
+        if log.streams:
+            findings.append(f'STREAMS: a run without load carries {len(log.streams)} streams')
+    elif len(log.streams) != want['count']:
+        findings.append(f"STREAMS: {len(log.streams)} streams on the wire, interface 0 declares {want['count']}")
+    begin = next((w.first for w in log.rx if w.tag.startswith(BIND_TAG)), log.ms[-1][0])
+    for n, s in sorted(log.streams.items()):
+        mean = (s.starts[-1] - s.starts[0]) * us / (len(s.starts) - 1) if len(s.starts) > 1 else 0.0
+        longest = max((b - a for a, b in zip(s.starts, s.starts[1:])), default=0) * us
+        out.append(dict(stream=n, stream_id=s.identity[:8].hex(), frames=len(s.starts), octets=sorted(s.octets),
+                        mean_interval_us=round(mean, 4), longest_interval_us=round(longest, 3)))
+        if want is None:
             continue
-        if w[0] == 'MS':
-            log.ms.append((int(w[1]), int(w[2])))
-        elif w[0] == 'RXW':
-            log.rx.append(Wire(int(w[1]), int(w[2]), bytes.fromhex(w[5]), w[4]))
-            log.received[w[4]] = log.received.get(w[4], 0) + 1
-        elif w[0] == 'TXW':
-            log.tx.append(Wire(int(w[1]), int(w[2]), bytes.fromhex(w[4])))
-            if is_announce(log.tx[-1].data):
-                announced.add(0)
-        elif w[0] == 'RXB':
-            log.bench_rx += 1
-            log.received[w[5]] = log.received.get(w[5], 0) + 1
-        elif w[0] == 'TXB':
-            log.bench_tx += 1
-            if is_announce(bytes.fromhex(w[6])):
-                announced.add(int(w[3]))
-        elif w[0] == 'TXC':
-            log.txc.append((int(w[1]), int(w[2])))
-        elif w[0] == 'MTX':
-            log.mtx.append((int(w[1]), int(w[2]), int(w[3])))
-        elif w[0] == 'TMR':
-            log.tmr.append((int(w[1]), int(w[2], 16), int(w[3])))
-        elif w[0] == 'LOAD':
-            if len(w) != 8:
-                raise Refused(f'a LOAD line without its queue cycle, trigger and skips per interface: {line[:80]}')
-            log.offers.append(Offer(int(w[1]), w[2], int(w[3]), int(w[4]), int(w[5]),
-                                    None if w[6] == '-' else int(w[6]), [int(n) for n in w[7].split(',')],
-                                    frozenset(announced)))
-        elif w[0] == 'READY' and log.ready is None:
-            log.ready = int(w[1])
-        elif w[0] == 'SUMMARY':
-            log.summary = line
-        elif line.startswith('== ctrl_wire_timing: checks:'):
-            log.tally = line
-    return log
-
-
-def summary_count(log: Log, name: str) -> int:
-    """One of the model's own counts from its SUMMARY line."""
-    for word in log.summary.split()[1:]:
-        key, _, value = word.partition('=')
-        if key == name:
-            return int(value)
-    raise Refused(f'the SUMMARY line has no {name}, so the frames received cannot be accounted for')
-
-
-def clock(log: Log, sys_hz: int) -> float:
-    """Microseconds per bus cycle, once the log's milliseconds are found exactly sys_hz / 1000 cycles apart."""
-    per_ms = sys_hz // 1000
-    if sys_hz % 1000 or per_ms <= 0:
-        raise Refused(f'the declared clock {sys_hz} Hz has no whole number of cycles per millisecond')
-    if len(log.ms) < 2:
-        raise Refused('the log has fewer than two milliseconds, so its clock cannot be checked')
-    gaps = {b[0] - a[0] for a, b in zip(log.ms, log.ms[1:])}
-    steps = {b[1] - a[1] for a, b in zip(log.ms, log.ms[1:])}
-    if gaps != {per_ms} or steps != {1}:
-        raise Refused(f"the clock is shifted: the log's milliseconds are {sorted(gaps)[:3]} cycles apart, the declared "
-                      f'{sys_hz} Hz gives {per_ms}')
-    return 1e6 / sys_hz
+        name, interval = f'STREAMS: stream {n}', want['interval_us']
+        if s.octets != {want['octets']}:
+            findings.append(f"{name}: frames of {sorted(s.octets)} octets, the shape sends {want['octets']}")
+        if abs(mean - interval) > interval * STREAM_PPM / 1e6:
+            findings.append(f'{name}: a frame every {mean:.3f} us, class A sends one every {interval} us')
+        if longest >= 2 * interval or s.gaps:
+            findings.append(f'{name}: {s.gaps} gaps in sequence_num, the longest interval {longest:.3f} us: frames '
+                            'are missing')
+        if s.begin >= begin:
+            findings.append(f'{name}: its first frame left at cycle {s.begin}, after the first draw began ({begin})')
+        if (log.ms[-1][0] - s.starts[-1]) * us >= 2 * interval:
+            findings.append(f'{name}: it stopped at cycle {s.starts[-1]}, before the log ends')
+    return out
 
 
 def phy_poll_ms() -> float:
@@ -429,16 +342,15 @@ def commits(log: Log) -> dict[int, list[int]]:
     return out
 
 
-def matched_commits(log: Log) -> list[tuple[Wire, int]]:
-    """Each frame sent at the MAC with its mailbox commit (see COMMITS in the module's docstring)."""
+def matched_commits(log: Log, findings: list[str], drained: int) -> list[tuple[Wire, int]]:
+    """Each frame sent at the MAC with its mailbox commit (see COMMITS in the module's docstring); a commit or an exit
+    before `drained` whose frame never got further is a finding."""
     by_ch = commits(log)
     left: dict[int, list[tuple[int, int]]] = {i: [] for i in range(len(CHANNELS))}
     for at, iface, ch in log.mtx:
         left[ch].append((at, iface))
     sent: dict[str, list[Wire]] = {name: [] for name in CHANNELS}
     for w in log.tx:
-        if w.protocol == STREAM:
-            continue   # refuse_unadvertised() checks it
         if w.protocol not in sent:
             raise Refused(f'a frame of protocol {w.protocol} left the MAC, which no mailbox channel carries')
         sent[w.protocol].append(w)
@@ -455,6 +367,10 @@ def matched_commits(log: Log) -> list[tuple[Wire, int]]:
         lost = [at for at, _ in own[len(sent[name]):] if at < last]   # only the last may still be on its way
         if lost:
             raise Refused(f'a {name} frame left KL_mbx on interface 0 at cycle {lost[0]} and never reached the MAC')
+        stuck = [f'committed at cycle {at} never left KL_mbx' for at in by_ch[i][len(left[i]):] if at < drained]
+        stuck += [f'that left KL_mbx at cycle {at} never reached the MAC' for at, _ in own[len(sent[name]):]
+                  if at < drained]
+        findings += [f'COMMITS: a {name} frame {words}' for words in stuck]
         for w, (out_at, at) in zip(sent[name], own):
             if w.first <= at or out_at <= at:
                 raise Refused(f'a {name} frame left at cycle {w.first}, before its commit at {at}')
@@ -496,28 +412,58 @@ def expired_arm(fired: list[tuple[int, int, int]], commit: int) -> tuple[int, in
     return found
 
 
-@dataclass
-class Window:
-    """Where the log ends, and the cycles of a millisecond: a command the log ends within the bound of, unanswered,
-    is censored, not a finding (see the module's docstring)."""
-    end: int
-    per_ms: int
-    censored: list[str] = field(default_factory=list)
-
-    def unanswered(self, cmd: Wire, bound_ms: float, findings: list[str], words: str) -> None:
-        """A command with no answer: censored when the log ends within its bound, else the finding `words`."""
-        if cmd.first + bound_ms * self.per_ms > self.end:
-            self.censored.append(cmd.tag)
-        else:
-            findings.append(words)
+def ends_late_enough(log: Log, findings: list[str], per_ms: int) -> None:
+    """Every graded command's bound passed before the log ends, so an absent answer is an answer that never came."""
+    end = log.ms[-1][0]
+    for w in log.rx:
+        bound = AECP_RESPONSE_MS if w.tag.startswith(AECP_TAG) else ACMP_TIMEOUT_MS
+        if w.tag.startswith((BIND_TAG, UNBIND_TAG, AECP_TAG)) and w.first + bound * per_ms > end:
+            findings.append(f'LOG: it ends {(end - w.first) / per_ms:.3f} ms after {w.tag}, inside its {bound:.0f} ms '
+                            'bound')
 
 
-def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int], window: Window,
+def responses(log: Log, findings: list[str]) -> dict[int, list[Wire]]:
+    """Each command received with the responses sent to it, by the command's id() (ANSWERS, in the module's
+    docstring); a response to no open command, and a second final one, are findings."""
+    pending: dict[tuple, list[Wire]] = {}
+    given: dict[int, list[Wire]] = {}
+    both = sorted([(w.last, 0, n, w) for n, w in enumerate(log.rx)] + [(w.first, 1, n, w) for n, w in
+                                                                       enumerate(log.tx)], key=lambda e: e[:3])
+    for _, sent, _, w in both:
+        if w.protocol not in ('acmp', 'aecp') or (w.kind & 1) != sent:
+            continue
+        if not sent:
+            pending.setdefault(w.transaction, []).append(w)
+            continue
+        waiting = pending.get(w.transaction)
+        if not waiting:
+            findings.append(f'{w.protocol.upper()}: the response at cycle {w.first} (type {w.kind}) answers no open '
+                            'command')
+            continue
+        given.setdefault(id(waiting[0]), []).append(w)
+        if w.protocol == 'acmp' or w.status != AECP_IN_PROGRESS:
+            waiting.pop(0)
+    return given
+
+
+def graded_commands(log: Log, tag: str, kinds: tuple[int, ...], draws: int, findings: list[str], words: str,
+                    ) -> list[Wire]:
+    """The draws' commands of one tag, each of its kind; a count other than the draws is a finding."""
+    found = [w for w in log.rx if w.tag.startswith(tag) and w.kind in kinds]
+    if len(found) != draws:
+        findings.append(f'{words}: the log carries {len(found)} of these commands, the run asked for {draws}')
+    return found
+
+
+def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int], given: dict[int, list[Wire]],
          draws: int) -> list[Path_]:
-    """The three ACMP paths (see the module's docstring), on interface 0."""
+    """The ACMP paths (see the module's docstring), on interface 0."""
+    ms = Clock(log)
     slot = ACMP_FIRST_SLOT_IFS * interfaces
     bind = Path_('acmp.bind_rx', 'Milan v1.2 Table 5.26, BIND_RX (CONNECT_RX_COMMAND): first byte in to the '
                  "response's last byte out", ACMP_TIMEOUT_MS)
+    unbind = Path_('acmp.unbind_rx', 'Milan v1.2 Table 5.26, UNBIND_RX (DISCONNECT_RX_COMMAND): first byte in to the '
+                   "response's last byte out", ACMP_TIMEOUT_MS)
     cause = Path_('acmp.bind_to_probe_tx', "the BIND_RX's first byte in to its PROBE_TX's last byte out", None)
     probe = Path_('acmp.probe_tx', 'Milan v1.2 Table 5.26, PROBE_TX: its commit to the handling of the '
                   'PROBE_TX_RESPONSE', ACMP_TIMEOUT_MS)
@@ -527,76 +473,92 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
     ingress = Path_('acmp.probe_tx.ingress', "the response's last byte in to its handling (ACMP's timer arm)", None)
     entity = Path_('acmp.probe_tx.entity', "the transaction less the talker's turnaround: the entity's own part",
                    None)
-    responses = [w for w in log.tx if w.protocol == 'acmp' and w.kind == BIND_RX_RESPONSE]
     probes = [w for w in log.tx if w.protocol == 'acmp' and w.kind == PROBE_TX]
     answers = [w for w in log.rx if w.protocol == 'acmp' and w.kind == PROBE_TX_RESPONSE]
-    binds = [w for w in log.rx if w.protocol == 'acmp' and w.kind == BIND_RX and w.tag.startswith(BIND_TAG)]
+    binds = graded_commands(log, BIND_TAG, (BIND_RX,), draws, findings, 'ACMP: BIND_RX')
+    unbinds = graded_commands(log, UNBIND_TAG, (UNBIND_RX,), draws, findings, 'ACMP: UNBIND_RX')
+    for path, commands, name in ((bind, binds, 'BIND_RX'), (unbind, unbinds, 'UNBIND_RX')):
+        for cmd in commands:
+            resp = given.get(id(cmd))
+            if not resp:
+                findings.append(f'ACMP: the {name} {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) has no {name}_RESPONSE')
+                continue
+            if name == 'UNBIND_RX' and resp[0].status == SUCCESS and any(resp[0].talker):
+                findings.append(f'ACMP: the UNBIND_RX_RESPONSE to {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) names '
+                                f'the talker {resp[0].talker.hex()}, not zeros (Milan v1.2 Table 5.36)')
+            if resp[0].status != SUCCESS:
+                findings.append(f'ACMP: the {name}_RESPONSE to {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) carries '
+                                f'status {resp[0].status}, not SUCCESS (IEEE 1722.1-2021 Table 8-3)')
+            path.cycles.append(resp[0].last - cmd.first)
     for n, cmd in enumerate(binds):
-        resp = [r for r in responses if r.acmp_seq == cmd.acmp_seq and r.first > cmd.last]
-        if not resp:
-            window.unanswered(cmd, ACMP_TIMEOUT_MS, findings,
-                              f'ACMP: the BIND_RX {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) has no BIND_RX_RESPONSE')
-            continue
-        if resp[0].status != SUCCESS:
-            findings.append(f'ACMP: the BIND_RX_RESPONSE to {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) carries '
-                            f'status {resp[0].status}, not SUCCESS (IEEE 1722.1-2021 Table 8-3)')
-        bind.cycles.append(resp[0].last - cmd.first)
+        after = given[id(cmd)][0].last if id(cmd) in given else cmd.last
         until = binds[n + 1].first if n + 1 < len(binds) else None   # its own: before the next draw's bind
-        own = [p for p in probes if p.first > resp[0].last and (until is None or p.first < until)]
+        own = [p for p in probes if p.first > after and (until is None or p.first < until)]
         if not own:
-            window.unanswered(cmd, ACMP_TIMEOUT_MS, findings,
-                              f'ACMP: the BIND_RX {cmd.tag} caused no PROBE_TX after its response and before the '
-                              'next bind')
+            findings.append(f'ACMP: the BIND_RX {cmd.tag} caused no PROBE_TX after its response and before the '
+                            'next bind')
             continue
+        if own[0].parties != cmd.parties:
+            findings.append(f'ACMP: the PROBE_TX (sequence_id {own[0].acmp_seq:#06x}) after {cmd.tag} names other '
+                            f'parties ({own[0].parties.hex()}) than the bind ({cmd.parties.hex()})')
         cause.cycles.append(own[0].last - cmd.first)
-    slot_arms = [at for at, _ in arms(log, slot)]
+    slot_arms = arms(log, slot)
     starts = sorted(commit_of[id(p)] for p in probes)
     for p in probes:
-        ans = [a for a in answers if a.acmp_seq == p.acmp_seq and a.first > p.last]
-        if not ans:
-            findings.append(f'ACMP: the PROBE_TX (sequence_id {p.acmp_seq:#06x}) has no PROBE_TX_RESPONSE')
+        ans = [a for a in answers if a.transaction == p.transaction and a.first > p.last]
+        if len(ans) != 1:
+            findings.append(f'ACMP: the PROBE_TX (sequence_id {p.acmp_seq:#06x}) has '
+                            f'{len(ans) or "no"} PROBE_TX_RESPONSE{"s" if ans else ""}')
+            continue
+        if ans[0].status != SUCCESS:
+            findings.append(f'ACMP: the PROBE_TX_RESPONSE to sequence_id {p.acmp_seq:#06x} refuses it (status '
+                            f'{ans[0].status}): no transaction succeeded')
             continue
         start = commit_of[id(p)]
         until = next((s for s in starts if s > start), None)   # the transaction ends before the next PROBE_TX
-        window = [at for at in slot_arms if at > start and (until is None or at < until)]
-        handled = [at for at in window[1:] if at > ans[0].last]
-        if not handled:
+        window = [arm for arm in slot_arms if arm[0] > start and (until is None or arm[0] < until)]
+        after = [arm for arm in window[1:] if arm[0] > ans[0].last]
+        if not after:
             findings.append(f'ACMP: the PROBE_TX_RESPONSE to sequence_id {p.acmp_seq:#06x} was never handled')
             continue
+        drawn = after[0][1] - ms.now(after[0][0])
+        if not ACMP_NO_TK_MS - 1 <= drawn <= ACMP_NO_TK_MS:   # the pass may have read NOW_MS a millisecond before
+            findings.append(f'ACMP: the PROBE_TX_RESPONSE to sequence_id {p.acmp_seq:#06x} was followed by an arm of '
+                            f'{drawn} ms, not TMR_NO_TK ({ACMP_NO_TK_MS} ms): it was not handled as a success')
+            continue
+        handled = [after[0][0]]
         probe.cycles.append(handled[0] - start)
         egress.cycles.append(p.last - start)
         turn.cycles.append(ans[0].first - p.last)
         ingress.cycles.append(handled[0] - ans[0].last)
         entity.cycles.append(handled[0] - start - (ans[0].first - p.last))
-    extra = [a for a in answers if not any(p.acmp_seq == a.acmp_seq for p in probes)]
+    extra = [a for a in answers if not any(p.transaction == a.transaction and p.last < a.first for p in probes)]
     for a in extra:
         findings.append(f'ACMP: a PROBE_TX_RESPONSE (sequence_id {a.acmp_seq:#06x}) answers no PROBE_TX')
     if len(probe.cycles) != draws:
         findings.append(f'ACMP: {len(probe.cycles)} PROBE_TX transactions graded ({len(probes)} sent), the run '
                         f'asked for {draws} draws, one a bind')
-    return [bind, cause, probe, entity, egress, turn, ingress]
+    return [bind, unbind, cause, probe, entity, egress, turn, ingress]
 
 
-def aecp(log: Log, findings: list[str], window: Window, statuses: dict[str, int]) -> list[Path_]:
+def aecp(log: Log, findings: list[str], given: dict[int, list[Wire]], draws: int,
+         statuses: dict[str, int]) -> list[Path_]:
     """Each graded AEM or MVU command's response time (see the module's docstring), and per command; `statuses`
     the status each command's final response must carry, by its name in the tag."""
     total = Path_('aecp.response', "IEEE 1722.1-2021 9.2.1 (FR_NFR.md 3.4.1's 240 ms): an AEM or MVU command's "
                   "first byte in to its final response's last byte out", AECP_RESPONSE_MS)
     per: dict[str, Path_] = {}
-    commands = [w for w in log.rx if w.protocol == 'aecp' and w.tag.startswith(AECP_TAG)]
+    commands = graded_commands(log, AECP_TAG, tuple(AECP_RESPONSE_OF), draws, findings, 'AECP')
     interim = 0
     for cmd in commands:
         name = cmd.tag[len(AECP_TAG):].rsplit('-', 1)[0]
         if name not in statuses:
             raise Refused(f'the graded AEM command {cmd.tag} has no status stated for it (wire_scenario.AECP_COMMANDS)')
-        want = AECP_RESPONSE_OF.get(cmd.kind)
-        resp = [r for r in log.tx if r.protocol == 'aecp' and r.kind == want and r.aecp_seq == cmd.aecp_seq
-                and r.first > cmd.last]
+        resp = given.get(id(cmd), [])
         interim += sum(1 for r in resp if r.status == AECP_IN_PROGRESS)
         final = [r for r in resp if r.status != AECP_IN_PROGRESS]
         if not final:
-            window.unanswered(cmd, AECP_RESPONSE_MS, findings,
-                              f'AECP: the command {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) has no final response')
+            findings.append(f'AECP: the command {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) has no final response')
             continue
         if final[0].status != statuses[name]:
             findings.append(f'AECP: the final response to {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) carries status '
@@ -623,6 +585,10 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
                      'first byte', MAAP_ANNOUNCE_MS[1], low_ms=MAAP_ANNOUNCE_MS[0])
     error = Path_('maap.interval_error', "an interval at the wire less its drawn value, in magnitude, under the "
                   '11 ms reserve', MAAP_RESERVE_MS)
+    first = next((n for n, w in enumerate(frames) if w.kind == MAAP_ANNOUNCE), len(frames))
+    if first != 1 + MAAP_PROBE_RETRANSMITS:
+        findings.append(f'MAAP: {first} PROBEs before the first ANNOUNCE, not the first and its '
+                        f'{MAAP_PROBE_RETRANSMITS} retransmissions (IEEE 1722-2016 Table B.8)')
     drawn: dict[int, int] = {}
     for n, w in enumerate(frames):
         if n == 0 and w.kind == MAAP_PROBE:
@@ -687,7 +653,10 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
         if delay * us / 1000 >= ceiling:
             findings.append(f'adp.egress: {delay * us / 1000:.3f} ms is not under {ceiling} ms (FR_NFR.md 3.4.1)')
         nxt = next(((at, d) for at, d in slot_arms if at > arm[2]), None)   # the advertise timer, the same pass
-        if nxt is not None and nxt[1] - ms.now(nxt[0]) != ADP_ADVERTISE_MS:
+        if nxt is None or (n + 1 < len(frames) and nxt[0] > frames[n + 1].first):
+            findings.append(f'ADP: no advertise timer armed after the ENTITY_AVAILABLE at cycle {w.first} (Milan v1.2 '
+                            '5.6.3.5.9)')
+        elif nxt[1] - ms.now(nxt[0]) != ADP_ADVERTISE_MS:
             findings.append(f'ADP: the advertise timer after the ENTITY_AVAILABLE at cycle {w.first} is '
                             f'{nxt[1] - ms.now(nxt[0])} ms, not 5000 ms (Milan v1.2 Table 5.50)')
     for a, b in zip(frames, frames[1:]):
@@ -715,96 +684,156 @@ def egress(log: Log, matched: list[tuple[Wire, int]]) -> list[Path_]:
     return [p for n in CHANNELS for p in (first[n], last[n]) if p.cycles]
 
 
-def loads(log: Log, findings: list[str], draws: int, ms: Clock) -> dict[str, dict]:
-    """Each load's queued, delivered and met counts (see LOAD in the module's docstring), and the checks on them."""
-    fired = {slot: {at for at, _, _ in expiries(log, slot, ms)} for slot in {o.trigger for o in log.offers}
-             if slot is not None}
-    out: dict[str, dict] = {}
+def step_burst(log: Log, offer: Offer, k: int, last: list[int], per_ms: int) -> str | None:
+    """What is wrong with a step's k-th burst, whose frames' last beats are `last`: it must be whole and in before
+    its draw's command has ended, and have begun right before it."""
+    tag = {'acmp': BIND_TAG, 'aecp': AECP_TAG}[offer.name]
+    command = next((w for w in log.rx if w.tag.startswith(tag) and w.tag.endswith(f'-{k}')), None)
+    if len(last) != offer.frames:
+        return f'{len(last)} of its {offer.frames} frames were received'
+    if command is None or max(last, default=0) > command.last:
+        return "it was not in before its draw's command ended"
+    if offer.begin < command.first - STEP_LEAD_MS * per_ms:
+        return f"it began more than {STEP_LEAD_MS} ms before its draw's command"
+    return None
+
+
+def deadline_burst(log: Log, offer: Offer, last: list[int], fired: dict[int, int], lead: int,
+                   findings: list[str]) -> dict[str, int]:
+    """A triggered burst's counts: its arm expired with the whole burst in before that (expiries_met), expired sooner
+    than the lead after the arm (short_arms), or never expired inside the log (unfired_arms); a burst that had its
+    lead and missed its expiry is a finding."""
+    due = fired.get(offer.at)
+    if due is None:
+        return dict(unfired_arms=1)
+    met = len(last) == offer.frames and max(last, default=0) <= due
+    short = due - offer.at < lead
+    if not met and not short:
+        findings.append(f'LOAD: the burst of load {offer.name} for the expiry at cycle {due} was not in before it '
+                        f'({len(last)} of {offer.frames} frames received, the last at cycle {max(last, default=0)})')
+    return dict(expiries_met=int(met), short_arms=int(short))
+
+
+def loads(log: Log, findings: list[str], draws: int, plan: Plan, per_ms: int) -> dict[str, dict]:
+    """Each load's queued, delivered and met counts against the plan (LOAD, in the module's docstring)."""
+    ms = Clock(log)
+    lead_of = {name: (slot, lead) for slot, lead, name in plan.triggers}
+    fired = {slot: {at: due for at, _, due in expiries(log, slot, ms)} for slot, _, _ in plan.triggers}
+    zero = dict(queued_offers=0, queued_frames=0, skipped=0, armed=0, delivered_offers=0, partial_offers=0,
+                delivered_frames=0, expiries_met=0, short_arms=0, unfired_arms=0)
+    out: dict[str, dict] = {name: dict(zero) for name in (*plan.steps, *lead_of)}
     numbered: dict[str, int] = {}
     for offer in log.offers:
         k = numbered[offer.name] = numbered.get(offer.name, -1) + 1
-        got = log.received.get(f'load-{offer.name}-{k}', 0)
-        t = out.setdefault(offer.name, dict(queued_offers=0, queued_frames=0, skipped=0, armed=0, delivered_offers=0,
-                                            partial_offers=0, delivered_frames=0, expiries_met=0))
+        slot = lead_of.get(offer.name, (None, 0))[0]
+        if offer.name not in out or offer.trigger != slot:
+            findings.append(f'LOAD: an offer of load {offer.name} by {offer.trigger} is not in the run\'s stimulus')
+            out.setdefault(offer.name, dict(zero))
+            continue
+        last = log.received.get(f'load-{offer.name}-{k}', [])
+        t = out[offer.name]
         t['queued_offers'] += 1
         t['queued_frames'] += offer.frames
         t['skipped'] += offer.skipped
-        t['delivered_frames'] += got
-        whole = got == offer.frames
-        t['delivered_offers'] += whole
-        t['partial_offers'] += 0 < got < offer.frames
-        if got > offer.frames:
-            findings.append(f'LOAD: {got} frames of offer {k} of load {offer.name} were received, {offer.frames} '
-                            'were queued')
-        if offer.trigger is not None:
+        t['delivered_frames'] += len(last)
+        t['delivered_offers'] += len(last) == offer.frames
+        t['partial_offers'] += 0 < len(last) < offer.frames
+        if len(last) > offer.frames:
+            findings.append(f'LOAD: {len(last)} frames of offer {k} of load {offer.name} were received, '
+                            f'{offer.frames} were queued')
+        if slot is None:
+            wrong = step_burst(log, offer, k, last, per_ms)
+            if wrong:
+                findings.append(f'LOAD: offer {k} of load {offer.name}: {wrong}')
+        else:
             t['armed'] += 1
-            t['expiries_met'] += whole and offer.at in fired[offer.trigger]
+            for name, n in deadline_burst(log, offer, last, fired[slot], lead_of[offer.name][1], findings).items():
+                t[name] += n
         for interface, skipped in enumerate(offer.skipped_on):
             if skipped and interface in offer.announced:
                 findings.append(f'LOAD: {skipped} echoes of load {offer.name} skipped on interface {interface} at '
                                 f'cycle {offer.at}, after its first ANNOUNCE left')
-    delivered = sum(t['delivered_frames'] for t in out.values())
+    for name, bursts in plan.steps.items():
+        if out[name]['queued_offers'] != bursts or bursts != draws:
+            findings.append(f"LOAD: {out[name]['queued_offers']} offers of load {name}, its stimulus has {bursts} for "
+                            f'{draws} draws')
+    for name, (slot, _) in lead_of.items():
+        made = len(arms(log, slot))
+        if out[name]['armed'] != made:
+            findings.append(f"LOAD: {out[name]['armed']} offers of load {name} for {made} arms of timer slot {slot}")
+        if not out[name]['expiries_met']:
+            findings.append(f'LOAD: no expiry of timer slot {slot} met a burst of load {name}')
+    delivered = sum(len(last) for tag, last in log.received.items() if tag.startswith('load-'))
     received = summary_count(log, 'rx_frames') + summary_count(log, 'bench_rx')
-    if delivered + FRAMES_PER_DRAW * draws != received:
+    if delivered + FRAMES_PER_DRAW * draws != received or len(log.rx) + log.bench_rx != received:
         findings.append(f'LOAD: {delivered} delivered load frames and {FRAMES_PER_DRAW} a draw ({draws} draws) are '
-                        f'not the {received} frames the model received (SUMMARY rx_frames + bench_rx)')
+                        f'not the {received} frames the model received (SUMMARY rx_frames + bench_rx), or the log '
+                        f'does not carry them all ({len(log.rx) + log.bench_rx})')
     return out
 
 
-#: The paths every run must sample: the bound is checked only where samples exist, so a run that lost its draws or
-#: its timers would otherwise pass.
-REQUIRED = ('acmp.bind_rx', 'acmp.probe_tx', 'aecp.response', 'maap.egress', 'maap.probe_interval',
-            'maap.interval_error', 'adp.egress')
+def required(draws: int, announces: int) -> dict[str, int]:
+    """The samples every run must have, by path: one a draw, and the acquisition's and the announces' own."""
+    probes = MAAP_PROBE_RETRANSMITS
+    return {'acmp.bind_rx': draws, 'acmp.unbind_rx': draws, 'acmp.bind_to_probe_tx': draws, 'acmp.probe_tx': draws,
+            'aecp.response': draws, 'maap.probe_interval': probes, 'maap.egress': probes + announces,
+            'maap.announce_interval': announces - 1, 'maap.interval_error': probes + announces - 1, 'adp.egress': 1}
 
 
 def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: int = 1,
-          statuses: dict[str, int] | None = None) -> tuple[dict, list[str]]:
-    """The result and the findings; Refused when the log cannot be graded. `statuses`: each graded AEM command's
-    stated final status, by default the scenario's (wire_scenario.aecp_statuses)."""
-    if statuses is None:
-        import wire_scenario
-        statuses = wire_scenario.aecp_statuses()
-    log = parse(text)
+          plan: Plan = Plan()) -> tuple[dict, list[str]]:
+    """The result and the findings; Refused when the log cannot be graded. `plan`: the run's stimulus (plan_of).
+    Each graded AEM command's final status must be the scenario's (wire_scenario.aecp_statuses)."""
+    import wire_scenario
+    statuses = wire_scenario.aecp_statuses()
+    log = parse(text, sys_hz)
     if not log.tally.endswith('failures: 0 =='):
         raise Refused(f'the model did not complete: {log.tally or "no tally"}')
     if log.ready is None:
         raise Refused('the firmware never reached its ready line')
+    if draws < 1 or announces < 1:
+        raise Refused(f'a run of {draws} draws to {announces} ANNOUNCEs shows nothing')
     us = clock(log, sys_hz)
+    per_ms = sys_hz // 1000
     findings: list[str] = []
     streamed = refuse_unadvertised(log)
-    matched = matched_commits(log)
+    matched = matched_commits(log, findings, log.ms[-1][0] - DRAIN_MS * per_ms)
     commit_of = {id(w): at for w, at in matched}
-    window = Window(log.ms[-1][0], sys_hz // 1000)
-    paths = acmp(log, findings, interfaces, commit_of, window, draws) + aecp(log, findings, window, statuses) + \
+    ends_late_enough(log, findings, per_ms)
+    given = responses(log, findings)
+    paths = acmp(log, findings, interfaces, commit_of, given, draws) + aecp(log, findings, given, draws, statuses) + \
         maap(log, findings, interfaces, commit_of, us) + adp(log, findings, interfaces, commit_of, us, announces)
-    load = loads(log, findings, draws, Clock(log))
-    binds = len([w for w in log.rx if w.protocol == 'acmp' and w.kind == BIND_RX and w.tag.startswith(BIND_TAG)])
-    if binds != draws:
-        findings.append(f'ACMP: the log carries {binds} BIND_RX commands, the run asked for {draws}')
-    commands = len([w for w in log.rx if w.protocol == 'aecp' and w.tag.startswith(AECP_TAG)])
-    if commands != draws:
-        findings.append(f'AECP: the log carries {commands} graded commands, the run asked for {draws}')
+    load = loads(log, findings, draws, plan, per_ms)
+    streams = carried(log, findings, plan, us)
+    for line in log.lines:
+        findings += line.findings(plan.streams is not None)
+    refused = summary_count(log, 'rx_stalls')
+    if refused:
+        findings.append(f'LINE: the datapath refused {refused} received beats: that wait is in no figure')
+    if len(log.tx) + streamed != summary_count(log, 'tx_frames'):
+        findings.append(f"LOG: {len(log.tx) + streamed} frames sent, the model counts "
+                        f"{summary_count(log, 'tx_frames')} (SUMMARY tx_frames)")
     sent = len([w for w in log.tx if w.protocol == 'maap' and w.kind == MAAP_ANNOUNCE])
     if sent < announces:
         findings.append(f'MAAP: {sent} ANNOUNCEs left the MAC, the run asked for {announces}')
     poll_ms = phy_poll_ms()
     rows = [p.row(us, poll_ms) for p in paths + egress(log, matched)]
+    least = required(draws, announces)
     for r in rows:
         if r.get('bound_ms') is not None and r['n'] and r['max_ms'] >= r['bound_ms']:
             findings.append(f"{r['path']}: {r['max_ms']} ms is not under {r['bound_ms']} ms ({r['clause']})")
         if r.get('verdict') == 'NOT SHOWN':
             findings.append(f"{r['path']}: NOT SHOWN {WITHOUT_POLL}: its margin of {r['margin_ms']} ms is not over "
                             f'the {poll_ms} ms one poll can take')
-        if r['path'] in REQUIRED and not r['n']:
-            findings.append(f"{r['path']}: no sample")
-    if announces > 1 and not any(r['path'] == 'maap.announce_interval' and r['n'] for r in rows):
-        findings.append('maap.announce_interval: no sample')
+        if r['n'] < least.get(r['path'], 0):
+            findings.append(f"{r['path']}: {r['n'] or 'no'} sample{'s' if r['n'] != 1 else ''}, the run must have "
+                            f"{least[r['path']]}")
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
                   stream_frames=streamed, phy_poll_ms=poll_ms,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
-                  simulated_ms=log.ms[-1][1], summary=log.summary, censored=window.censored,
-                  load=dict(sorted(load.items())), rows=rows)
+                  simulated_ms=log.ms[-1][1], summary=log.summary, load=dict(sorted(load.items())), streams=streams,
+                  line={x.name: dict(frames=x.frames, back_to_back=x.close) for x in log.lines}, rows=rows)
     return result, findings
 
 
@@ -820,33 +849,37 @@ def table(result: dict) -> str:
                    f"{r['min_ms']:.4f} | {r['mean_ms']:.4f} | {r['max_ms']:.4f} | "
                    f"{r['bound_ms'] if r['bound_ms'] is not None else '-'} | {r.get('margin_ms', '-')} | "
                    f"{r.get('phy_poll_ms', '-')} | {r.get('verdict', '-')} |")
-    strict = [f"`{r['path']}`: {r['strict_margin_ms']} ms to the strict {r['strict_ms']:.0f} ms"
-              + ('' if r['strict_margin_ms'] > result['phy_poll_ms'] else f' (NOT SHOWN {WITHOUT_POLL})')
+    strict = [f"`{r['path']}`: {r['strict_margin_ms']} ms to {r['strict_ms']:.0f} ms"
               for r in result['rows'] if r.get('strict_margin_ms') is not None]
     loads = '; '.join(
         f"{name}: queued {t['queued_offers']} offers ({t['armed']} by a timer's arm), {t['queued_frames']} frames, "
         f"{t['skipped']} echoes skipped; delivered (reached the MAC or the bench inside the run) "
         f"{t['delivered_offers']} offers whole, {t['partial_offers']} in part, {t['delivered_frames']} frames"
-        + (f"; expiries met {t['expiries_met']}" if t['armed'] else '')
+        + (f"; expiries met {t['expiries_met']} ({t['short_arms']} armed sooner than the lead, {t['unfired_arms']} "
+           'that did not expire inside the log)' if t['armed'] else '')
         for name, t in result['load'].items()) or 'none'
-    censored = ', '.join(result['censored']) or 'none'
     strict_text = ', '.join(strict) or 'none'
-    return '\n'.join(out) + (f"\n\nMargin to a clause's own end, beside its widened bound: {strict_text}."
-                              f"\n\nLoad: {loads}. The entity's own stream: {result['stream_frames']} frames. "
-                              f"Simulated {result['simulated_ms']} ms. Censored (the log ends "
-                              f"within the command's bound, unanswered): {censored}.\n")
+    streams = '; '.join(f"{s['stream_id']}: {s['frames']} frames of {'/'.join(map(str, s['octets']))} octets, "
+                        f"one every {s['mean_interval_us']} us (longest {s['longest_interval_us']} us)"
+                        for s in result['streams']) or 'none'
+    line = ', '.join(f"{name} {x['frames']} frames, {x['back_to_back']} back to back"
+                     for name, x in result['line'].items())
+    return '\n'.join(out) + (f"\n\nFor information, the distance to the two timers' nominal sum: {strict_text}."
+                              f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}. "
+                              f"Simulated {result['simulated_ms']} ms.\n")
 
 
 def main(argv: list[str]) -> int:
-    """wire_grade.py <log> <sys_hz> <draws> <interfaces> <announces> [<result.json>]"""
+    """wire_grade.py <log> <sys_hz> <draws> <interfaces> <announces> <stimulus> <streams, JSON> [<result.json>]"""
     text = Path(argv[0]).read_text()
     try:
-        result, findings = grade(text, int(argv[1]), int(argv[2]), int(argv[3]), int(argv[4]))
+        result, findings = grade(text, int(argv[1]), int(argv[2]), int(argv[3]), int(argv[4]),
+                                 plan_of(Path(argv[5]).read_text(), json.loads(argv[6])))
     except Refused as why:
         print(f'REFUSED: {why}')
         return 2
-    if len(argv) > 5:
-        Path(argv[5]).write_text(json.dumps(dict(result, findings=findings), indent=1) + '\n')
+    if len(argv) > 7:
+        Path(argv[7]).write_text(json.dumps(dict(result, findings=findings), indent=1) + '\n')
     print(table(result), end='')
     for line in findings:
         print('FINDING', line)

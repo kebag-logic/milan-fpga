@@ -20,8 +20,15 @@ THE LOAD (#868): the CPU budget harness's composed load
 the measured path's own, alternating the interfaces as it does. It is offered
 right before each bind (ACMP's path) and each AEM command (AECP's), and a
 lead before every deadline the firmware arms on interface 0's MAAP and ADP
-timer slots (onarm), so the burst is in the loop when the timer expires. Three
+timer slots (onarm), so the burst is in the loop when the timer expires. Its SRP
+records register a Listener for every stream of the shape, so the datapath
+sends each one interface 0 declares beside the control frames; the draws start
+once they are all on the wire (wait streams), which takes MAAP's address
+(B.3). At two interfaces the firmware declares the even sources on interface 0
+and the odd ones on interface 1, which has no datapath here. Four
 parts differ from that harness's, each stated:
+  - its SRP records carry one Listener Ready attribute for each of the shape's
+    streams, where that harness's carry the first stream's alone;
   - its ADP records are ENTITY_DISCOVERs for another entity: a global one
     restarts this entity's advertise cycle at every burst (Milan v1.2
     5.6.3.5.4), so no advertise period would ever complete under load; the
@@ -47,7 +54,7 @@ A run without load (none) offers none of it.
 
 Script steps (wire_main.cpp):
   link <if> <0|1>                    the interface's link level
-  wait ready | ms <n> | cycles <n> | now <ms> | sent <count> <off>:<byte>...
+  wait ready | ms <n> | cycles <n> | now <ms> | streams <n> | sent <count> <off>:<byte>...
   frame <if> <tag> <hex>             a frame offered: at the MAC boundary (0), at KL_mbx's (past 0)
   reply <tag> <cycles> <off>:<byte>... <off>=<hex>...
                                      answer each frame sent at the MAC that matches;
@@ -72,10 +79,9 @@ import frames as f  # noqa: E402  the CPU budget harness's frame builders, read 
 import scenario as budget  # noqa: E402  its identities, the talker's answer and the composed load, read only
 
 #: Each draw's spacing: the bind waits BIND_WAIT_MS, the unbind UNBIND_WAIT_MS, the AEM command AECP_WAIT_MS. For
-#: seed 0 each draw's bind starts PHASE_STEP_CYCLES later in a millisecond than the one before, and the talker's
-#: turnaround (bus cycles from the PROBE_TX's last byte out to its answer's first byte in) is TURNAROUND_STEP_CYCLES
-#: longer, both modulo one millisecond, so the draws sample the loop's phase at both inputs. The turnaround stays
-#: under 1 ms.
+#: seed 0 the k-th draw waits k x PHASE_STEP_CYCLES more before its bind, modulo one millisecond, and its talker's
+#: turnaround (bus cycles from the PROBE_TX's last byte out to its answer's first byte in) is k x
+#: TURNAROUND_STEP_CYCLES, modulo the same, so the draws sample the loop's phase at both inputs.
 BIND_WAIT_MS = 60
 UNBIND_WAIT_MS = 20
 AECP_WAIT_MS = 20
@@ -85,6 +91,9 @@ TURNAROUND_STEP_CYCLES = 6007
 MS_CYCLES = 100_000
 #: Settling after the ready line, before the first draw: the boot's last publications and the link's first frames.
 SETTLE_MS = 30
+#: The longest a loaded run may wait for its streams: MAAP's three probe intervals of at most 600 ms (IEEE 1722-2016
+#: Table B.8), then the Talker Advertise and the admission.
+STREAMS_MS = 3000
 #: A deadline-triggered load is offered this many bus cycles (200 us) before the timer's millisecond, so its frames
 #: have arrived and the loop is working through them when the timer expires.
 LOAD_LEAD_CYCLES = 20_000
@@ -95,9 +104,12 @@ TAIL_MS = 250
 #: ANNOUNCE's egress), two for a campaign unit (one B.3.4.1 announce interval).
 CI_ANNOUNCES = 1
 CAMPAIGN_ANNOUNCES = 2
-#: A campaign unit's draws: enough to keep the stimulus running past the latest second ANNOUNCE the firmware can
-#: draw (the first by about 2 s of boot and acquisition, then at most 31,989 ms, maap/README.md:44).
-CAMPAIGN_DRAWS = 342
+#: A campaign unit's draws, by its load: enough to keep the stimulus running past the latest second ANNOUNCE the
+#: firmware can draw (the first by about 2 s of boot and acquisition, then at most 31,989 ms, maap/README.md:44). A
+#: loaded unit's begin only once its streams flow, after that first ANNOUNCE, so it needs fewer.
+CAMPAIGN_DRAWS = {'none': 342, 'composed': 324}
+#: The CI run's draws, by its load: every row of AECP_COMMANDS at least once; the loaded run's begin 1.6 s later.
+CI_DRAWS = {'none': 16, 'composed': 8}
 #: AECP status SUCCESS (IEEE 1722.1-2021 Table 7-170); ACMP's SUCCESS is the same value (Table 8-3).
 SUCCESS = 0
 #: The AEM commands each draw sends, in turn (IEEE 1722.1-2021 7.4; Milan v1.2 5.4.3): the CPU budget harness's
@@ -163,6 +175,13 @@ def aecp_command(p: budget.Point, k: int, seq: int) -> tuple[str, bytes]:
     return name, frame
 
 
+def listeners_ready(p: budget.Point, streams: int) -> bytes:
+    """A bridge's Listener Ready for each of the entity's streams: one attribute vector from the first stream_id on
+    (IEEE 802.1Q-2018 10.8.2.8, 35.2.2.8)."""
+    return f.msrp(budget.BRIDGE_MAC, [f.mrp_message(3, f.be(p.mac << 16, 8), [1] * streams,
+                                                    four_packed=[2] * streams)])
+
+
 #: The other entity the load's ENTITY_DISCOVERs name (see the module's docstring).
 OTHER_ENTITY = budget.TALKER_A
 #: The channels whose received records the draws measure: a deadline's burst leaves them out (see the docstring).
@@ -176,10 +195,11 @@ def channel_of(frame: bytes) -> str:
     return 'srp' if frame[12:14] in (b'\x22\xea', b'\x88\xf5') else 'other'
 
 
-def load_items(p: budget.Point, own: str, leave_out: tuple[str, ...] = ()) -> list[str]:
+def load_items(p: budget.Point, own: str, streams: int, leave_out: tuple[str, ...] = ()) -> list[str]:
     """The composed load but `own`'s channel and `leave_out`'s, as defload items (see the module's docstring)."""
     g = budget.Group(f'load-{own}')
-    budget.composed_load(g, p, own)
+    first, every = budget.listener_ready(p), listeners_ready(p, streams)
+    budget.composed_load(g, p, own, counts={'srp': budget.admission('srp', every)['at_once']})
     discover = f.adp(f.ADP_DISCOVER, 0, budget.CTL_MAC, f.Adp(valid_time=0))
     elsewhere = f.adp(f.ADP_DISCOVER, OTHER_ENTITY, budget.CTL_MAC, f.Adp(valid_time=0))
     items = []
@@ -189,7 +209,7 @@ def load_items(p: budget.Point, own: str, leave_out: tuple[str, ...] = ()) -> li
             frame = bytes.fromhex(w[2])
             if channel_of(frame) in leave_out:
                 continue
-            items.append(f'{w[1]}/{(elsewhere if frame == discover else frame).hex()}')
+            items.append(f'{w[1]}/{ {discover: elsewhere, first: every}.get(frame, frame).hex()}')
         elif w[0] == 'reply':   # reply <if> <maap channel> 15:<type> on=<if> <off>=<hex>...: an echo of that frame
             selectors = ['12:22', '13:f0', f'14:{0xFE:02x}', w[3]]
             patches = [t for t in w[4:] if '=' in t and not t.startswith('on=')]
@@ -199,9 +219,9 @@ def load_items(p: budget.Point, own: str, leave_out: tuple[str, ...] = ()) -> li
     return items
 
 
-def load_lines(p: budget.Point) -> list[str]:
+def load_lines(p: budget.Point, streams: int) -> list[str]:
     """The loads' definitions and the deadline triggers on interface 0's MAAP and ADP slots."""
-    lines = [f'defload {own} {" ".join(load_items(p, own, () if own in DRAW_CHANNELS else DRAW_CHANNELS))}'
+    lines = [f'defload {own} {" ".join(load_items(p, own, streams, () if own in DRAW_CHANNELS else DRAW_CHANNELS))}'
              for own in ('acmp', 'aecp', 'maap', 'adp')]
     lines += [f'onarm {MAAP_FIRST_SLOT_IFS * p.interfaces} {LOAD_LEAD_CYCLES} maap',
               f'onarm {ADP_SLOT} {LOAD_LEAD_CYCLES} adp']
@@ -233,20 +253,22 @@ def announce_match() -> str:
 
 
 def limit_ms(n: int, announces: int = CI_ANNOUNCES) -> int:
-    """The run's time limit: the boot's bound (the split boot simulation's), every draw, and, for a second
-    ANNOUNCE, the longest announce interval the firmware draws, with a margin."""
-    return 2000 + n * (DRAW_MS + 2) + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
+    """The run's time limit: the boot's bound (the split boot simulation's), the wait for the streams, every draw,
+    and, for a second ANNOUNCE, the longest announce interval the firmware draws, with a margin."""
+    return 2000 + STREAMS_MS + n * (DRAW_MS + 2) + SETTLE_MS + TAIL_MS + (32_000 if announces > 1 else 0)
 
 
-def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES) -> str:
+def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces: int = CI_ANNOUNCES,
+           streams: tuple[int, int] = (1, 1)) -> str:
     """The stimulus for N draws at one point, ending TAIL_MS after both its last draw and the `announces`-th ANNOUNCE
-    at the MAC."""
+    at the MAC; `streams` the shape's sources, each given a Listener, and how many of them interface 0 sends, which a
+    loaded run's draws wait for."""
     lines = [f'# ctrl_wire_timing: ACMP and AECP draws, MAAP and ADP timers (#868); seed {seed}, '
              f'load {"composed" if load else "none"}']
     lines += [f'link {i} 1' for i in range(p.interfaces)]
     if load:
-        lines += load_lines(p)
-    lines += ['wait ready', f'wait ms {SETTLE_MS}', 'mark draws']
+        lines += load_lines(p, streams[0])
+    lines += ['wait ready', f'wait ms {SETTLE_MS}', *([f'wait streams {streams[1]}'] if load else []), 'mark draws']
     for d in draws(n, seed):
         bind = budget.acmp_cmd(p, 'BIND_RX', 0, d.bind_seq)
         unbind = budget.acmp_cmd(p, 'UNBIND_RX', 0, d.unbind_seq)

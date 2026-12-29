@@ -593,11 +593,13 @@ The split placement's wire timing runs in a job of its own, `wire-timing`
 `python3 tb/verilator/ctrl_wire_timing/run.py --ci`, documented in the
 [harness's page](../../tb/verilator/ctrl_wire_timing/README.md):
 
-- the grader's self-test, its controls on synthetic logs;
+- the grader's self-test, its controls on synthetic logs and on a stand-in
+  run's record;
 - the build at the shipping 1x1 shape: the CPU half (the shipping VexiiRiscv
   running the platform image) and the split top;
-- two runs at once, without load and with the composed load, each sixteen
-  ACMP and AECP draws to the first MAAP ANNOUNCE;
+- two runs at once, each to the first MAAP ANNOUNCE and past it: sixteen ACMP
+  and AECP draws without load, and eight with the composed load, which start
+  once the entity's audio stream is on the wire;
 - each run graded, then graded again with its two plants: an egress delay
   past the 11 ms reserve, and a grader with a shifted clock.
 

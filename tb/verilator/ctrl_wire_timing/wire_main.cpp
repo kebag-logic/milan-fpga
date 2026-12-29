@@ -22,11 +22,14 @@
 //  - the CSR window: each Wishbone access of the CPU half becomes one AXI4-Lite
 //    access on the split top's s_axi port, on the datapath clock, and is
 //    acknowledged when that access completes (CSRW and CSRR log its cycles);
-//  - the MAC boundary at 1 Gb/s: each received frame's beats are offered no
-//    faster than 2.5 bytes a datapath cycle, and the datapath's transmit
-//    beats are accepted no faster, with 24 bytes (preamble, start delimiter,
-//    FCS and inter-frame gap) between frames, and a frame shorter than 60
-//    bytes counted as 60, the MAC's padding;
+//  - the MAC boundary at 1 Gb/s: each received frame's beats are offered at
+//    2.5 bytes a datapath cycle, and the datapath's transmit beats are accepted
+//    at that rate, with 24 bytes (preamble, start delimiter, FCS and
+//    inter-frame gap) between frames, and a frame shorter than 60 bytes
+//    counted as 60, the MAC's padding (Line, below). The grader measures the
+//    rate and the gap again from the stamps (wire_grade.py, THE LINE);
+//  - the audio clocks, clk_audio_i at 24.576 MHz and the TDM bus's at the
+//    shape's own rate, on the bus half cycles nearest their edges;
 //  - the flash device, the CPU budget harness's native model, blank; it refuses
 //    a write outside the flash map's journal;
 //  - the UART, read and never written;
@@ -53,6 +56,11 @@
 //                                          were taken
 //   TXW <first> <last> <bytes> <hex>       a frame the datapath sent: the cycles
 //                                          its first and last beat were taken
+//   STREAM <first> <n> <hex>               the first frame of stream n (counted
+//                                          from 0): its header up to stream_id,
+//                                          sequence_num 0
+//   TXS <first> <last> <n> <bytes> <sequence_num>  each frame of stream n, in
+//                                          place of a TXW line
 //   RXB|TXB <first> <last> <if> <bytes> <tag|-> <hex>  the same at KL_mbx's
 //                                          boundary, on an interface past the first
 //   MTX <cycle> <if> <channel>             a frame's last byte leaving KL_mbx, on
@@ -164,6 +172,48 @@ constexpr int rate_half_bytes = 5;
 constexpr int gap_half_bytes = 2 * 24;
 constexpr int beat_half_bytes = 16;
 
+//! One direction of the 1 Gb/s line, in half-bytes: a beat passes once the line has carried everything before it.
+//! What is left over a beat is kept while frames follow (a beat of eight bytes takes 3.2 datapath cycles), and only
+//! an idle line starts a frame with no more than one beat's worth.
+class Line {
+public:
+    bool ready() const { return credit_ >= beat_half_bytes; }
+    //! One datapath cycle passed; `offered`: a beat was offered in it, taken or not.
+    void cycle(bool offered) {
+        credit_ += rate_half_bytes;
+        if (!offered) credit_ = std::min(credit_, beat_half_bytes);
+    }
+    void beat(std::size_t bytes) { credit_ -= 2 * int(bytes); }
+    //! A frame ended: its padding to 60 bytes and the gap follow.
+    void frame_end(std::size_t bytes) { credit_ -= gap_half_bytes + 2 * int(std::max<std::size_t>(60, bytes) - bytes); }
+
+private:
+    int credit_ = beat_half_bytes;
+};
+
+//! A clock that is no whole division of the bus clock: it toggles on the bus half cycles nearest its own edges.
+class SlowClock {
+public:
+    explicit SlowClock(std::uint64_t hz) : step_(hz) {}
+    bool half_cycle() {
+        phase_ += step_;
+        if (phase_ >= sys_hz) { phase_ -= sys_hz; level_ = !level_; }
+        return level_;
+    }
+
+private:
+    std::uint64_t step_;
+    std::uint64_t phase_ = 0;
+    bool level_ = false;
+};
+
+//! A stream frame (IEEE 1722-2016 5.3: tagged, subtype 0x02 AAF): its header up to stream_id, sequence_num apart,
+//! names the stream. Every control frame is untagged.
+constexpr std::size_t stream_header = 30, stream_sequence = 20;
+bool is_stream(const std::vector<std::uint8_t>& f) {
+    return f.size() >= stream_header && f[12] == 0x81 && f[13] == 0x00 && f[16] == 0x22 && f[17] == 0xF0 && f[18] == 0x02;
+}
+
 class Bench {
 public:
     Bench(const char* script, const char* transcript) : flash_(0, 0), out_(transcript) {
@@ -226,8 +276,8 @@ public:
         tx_data_ = top.tx_tdata;
         tx_keep_ = top.tx_tkeep;
         tx_last_ = top.tx_tlast;
-        rx_credit_ = std::min(rx_credit_ + rate_half_bytes, beat_half_bytes);
-        tx_credit_ = std::min(tx_credit_ + rate_half_bytes, beat_half_bytes);
+        rx_line_.cycle(!rx_.empty() && sys_ >= rx_.front().not_before);
+        tx_line_.cycle(top.tx_tvalid);
         if (!csr_busy_) return;
         aw_fire_ = axi_aw_ && top.s_axi_awready;
         w_fire_ = axi_w_ && top.s_axi_wready;
@@ -263,7 +313,7 @@ public:
         top.s_axi_rready = axi_r_;
         if (dp_rising) {
             rx_drive(top);
-            top.tx_tready = tx_credit_ >= beat_half_bytes;
+            top.tx_tready = tx_line_.ready();
         }
     }
 
@@ -291,10 +341,10 @@ public:
     void report() const {
         std::printf("SUMMARY sys=%llu now_ms=%u rx_frames=%u tx_frames=%u rx_stalls=%u csr_reads=%u csr_writes=%u "
                     "host_accesses=%llu flash_selects=%u flash_words=%u uart_bytes=%zu bench_rx=%u bench_tx=%u "
-                    "loads=%u\n",
+                    "loads=%u stream_frames=%u\n",
                     ull(sys_), now_ms_, rx_frames_, tx_frames_, rx_stalls_, csr_reads_, csr_writes_,
                     ull(host_accesses_), flash_ops_, flash_words_, transcript_.size(), b_rx_frames_, b_tx_frames_,
-                    loads_);
+                    loads_, stream_frames_);
     }
 
 private:
@@ -391,18 +441,18 @@ private:
         const std::size_t n = std::min<std::size_t>(8, f.bytes.size() - rx_offset_);
         if (rx_offset_ == 0) rx_first_ = sys_ - 1;
         rx_offset_ += n;
-        rx_credit_ -= int(2 * n);
+        rx_line_.beat(n);
         if (rx_offset_ < f.bytes.size()) return;
         ++rx_frames_;
         std::printf("RXW %llu %llu %zu %s %s\n", ull(rx_first_), ull(sys_ - 1), f.bytes.size(), f.tag.c_str(),
                     hexed(f.bytes).c_str());
-        rx_credit_ -= gap_half_bytes + 2 * int(std::max<std::size_t>(60, f.bytes.size()) - f.bytes.size());
+        rx_line_.frame_end(f.bytes.size());
         rx_.pop_front();
         rx_offset_ = 0;
     }
 
     void rx_drive(Vtb_split_top& top) {
-        rx_offered_ = !rx_.empty() && sys_ >= rx_.front().not_before && rx_credit_ >= beat_half_bytes;
+        rx_offered_ = !rx_.empty() && sys_ >= rx_.front().not_before && rx_line_.ready();
         top.rx_tvalid = rx_offered_;
         if (!rx_offered_) { top.rx_tlast = 0; return; }
         const Frame& f = rx_.front();
@@ -420,13 +470,28 @@ private:
         if (tx_bytes_.empty()) tx_first_ = sys_ - 1;
         for (unsigned i = 0; i < 8; ++i)
             if (tx_keep_ & (1u << i)) tx_bytes_.push_back(std::uint8_t(tx_data_ >> (8 * i)));
-        tx_credit_ -= 2 * __builtin_popcount(unsigned(tx_keep_));
+        tx_line_.beat(std::size_t(__builtin_popcount(unsigned(tx_keep_))));
         if (!tx_last_) return;
         ++tx_frames_;
-        std::printf("TXW %llu %llu %zu %s\n", ull(tx_first_), ull(sys_ - 1), tx_bytes_.size(), hexed(tx_bytes_).c_str());
-        tx_credit_ -= gap_half_bytes + 2 * int(std::max<std::size_t>(60, tx_bytes_.size()) - tx_bytes_.size());
-        replies(tx_bytes_);
+        tx_line_.frame_end(tx_bytes_.size());
+        if (is_stream(tx_bytes_)) {
+            stream_sent();
+        } else {
+            std::printf("TXW %llu %llu %zu %s\n", ull(tx_first_), ull(sys_ - 1), tx_bytes_.size(), hexed(tx_bytes_).c_str());
+            replies(tx_bytes_);
+        }
         tx_bytes_.clear();
+    }
+
+    //! A stream's frame: its header once, then one short line a frame (thousands a second leave).
+    void stream_sent() {
+        std::vector<std::uint8_t> header(tx_bytes_.begin(), tx_bytes_.begin() + stream_header);
+        const unsigned sequence = header[stream_sequence];
+        header[stream_sequence] = 0;
+        const auto [at, added] = streams_.emplace(header, unsigned(streams_.size()));
+        if (added) std::printf("STREAM %llu %u %s\n", ull(tx_first_), at->second, hexed(header).c_str());
+        ++stream_frames_;
+        std::printf("TXS %llu %llu %u %zu %u\n", ull(tx_first_), ull(sys_ - 1), at->second, tx_bytes_.size(), sequence);
     }
 
     void replies(const std::vector<std::uint8_t>& sent) {
@@ -583,6 +648,8 @@ private:
                     waiting_ = false;
                 } else if (s.args.at(0) == "now") {      // until NOW_MS reaches the value
                     if (now_ms_ < std::stoul(s.args.at(1))) return;
+                } else if (s.args.at(0) == "streams") {  // until that many streams of the entity are on the wire
+                    if (streams_.size() < std::stoul(s.args.at(1))) return;
                 } else if (s.args.at(0) == "sent") {     // sent <count> <off>:<byte>...: frames at the MAC so far
                     if (!sent_wait_) {
                         sent_wait_ = true;
@@ -696,8 +763,10 @@ private:
     std::uint8_t axi_wstrb_ = 0;
     std::size_t step_ = 0;
     std::size_t rx_offset_ = 0;
-    int rx_credit_ = beat_half_bytes;
-    int tx_credit_ = beat_half_bytes;
+    Line rx_line_;
+    Line tx_line_;
+    std::map<std::vector<std::uint8_t>, unsigned> streams_;
+    unsigned stream_frames_ = 0;
     unsigned flash_ops_ = 0;
     unsigned flash_words_ = 0;
     unsigned rx_frames_ = 0;
@@ -750,6 +819,8 @@ void initialize(Vsim& cpu, Vtb_split_top& top) {
     top.rx_tvalid = 0;
     top.tx_tready = 0;
     top.link_up = 0;
+    top.mac_speed = 2;   // 1000 Mb/s (milan_datapath's i_mac_speed)
+    top.audio_clk = top.tdm_clk = 0;
     top.tap_tvalid = 0;
     top.tap_ready = 1;
     top.bench_link_up = 0;
@@ -783,6 +854,7 @@ void settle(Vsim& cpu, Vtb_split_top& top) {
 void simulate(Vsim& cpu, Vtb_split_top& top, Bench& bench, std::uint64_t limit_cycles) {
     const std::uint64_t half_ps = 500000000000ULL / sys_hz;
     std::uint64_t edge = 0;
+    SlowClock audio(audio_hz), tdm(tdm_hz);
     while (!Verilated::gotFinish() && !bench.done()) {
         if (bench.cycle() > limit_cycles) throw std::runtime_error("simulation exceeded its time limit");
         const bool dp_rising = (edge % 2) == 0;
@@ -794,12 +866,16 @@ void simulate(Vsim& cpu, Vtb_split_top& top, Bench& bench, std::uint64_t limit_c
         cpu.sys_clk = cpu.milan_clk = 1;
         top.sys_clk = 1;
         top.dp_clk = dp_rising;
+        top.audio_clk = audio.half_cycle();
+        top.tdm_clk = tdm.half_cycle();
         cpu.eval();
         top.eval();
         bench.advance();
         Verilated::threadContextp()->time((2 * edge + 2) * half_ps);
         cpu.sys_clk = cpu.milan_clk = 0;
         top.sys_clk = 0;
+        top.audio_clk = audio.half_cycle();
+        top.tdm_clk = tdm.half_cycle();
         cpu.eval();
         top.eval();
         ++edge;
