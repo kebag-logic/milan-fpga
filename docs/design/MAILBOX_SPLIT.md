@@ -1967,7 +1967,7 @@ each fail by their kind:
 
 | Evidence | What it shows |
 |---|---|
-| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
+| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the 91 rows of the datapath's 19 ctl ports in one class (C 12, F 27, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
 | [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 635 at one interface and 642 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 680 at one interface, 687 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
@@ -1990,8 +1990,10 @@ each fail by their kind:
 ## Default build
 
 `--ctrl-mailbox` in [`milan_soc.py`](../../sw/litex/milan_soc.py) is off by
-default. Off, the SoC adds no source, no instance, no bus region, no CSR bank
-and no interrupt. On, it adds the eight mailbox sources and the control host
+default. Off, the SoC has no mailbox: no instance, no bus region, no CSR bank
+and no interrupt. Both placements compile `KL_mbx_pkg.sv`, because the
+datapath's control ports have its types. On, the SoC adds the other seven
+mailbox sources, the crossing's two, `KL_ctrl_split` and the control host
 interface's four, and puts the CSR window and the mailbox behind one
 [`KL_chi_top`](../../hdl/milan/chi/KL_chi_top.sv) in its Wishbone form
 ([control host interface](#the-soft-core-socs-control-host-interface)), with the
@@ -2012,20 +2014,22 @@ memory: it requires `--ctrl-firmware <elf>`, builds no BIOS ROM or BIOS SRAM,
 and builds `rom` and `sram` block RAM from that image, with the firmware
 owning the reset entry. See
 [Split placement control memory](SPLIT_CONTROL_MEMORY.md). Off, nothing
-changes, and the default export is digest-identical again.
+changes: at that step (October 2026) the default export was digest-identical again.
 
-The proof is a gateware export (no Vivado) of every shipped config, with the
-base and the head `milan_soc.py`, compared after removing the run's
-timestamps, output paths and LiteX's comment-only hierarchy tree, whose order
-varies between runs. All 22 generated files compare equal for both AX7101
-configs at their shipping arguments. This LiteX checkout refuses the three
-Arty configs at their 83.333 MHz system clock, at the base exactly as at the
-head, so they are compared at 100 MHz instead, where all 22 files compare
-equal too.
+When the mailbox came in (October 2026) the proof was a gateware export (no
+Vivado) of every shipped config, with the base and the head `milan_soc.py`,
+compared after removing the run's timestamps, output paths and LiteX's
+comment-only hierarchy tree, whose order varies between runs. All 22 generated
+files compared equal for both AX7101 configs at their shipping arguments. That
+LiteX checkout refused the three Arty configs at their 83.333 MHz system clock,
+at the base exactly as at the head, so they were compared at 100 MHz instead,
+where all 22 files compared equal too.
 
-The placement switch changes the datapath itself, so its proof adds the
-elaborated netlist. `placement_identity.py --dump` writes each shape's
-digest of one tree, and `--compare` requires every digest equal.
+That comparison does not hold for the struct ports (#1308): the datapath's port
+list changed and one more source is compiled. What stays equal is the logic.
+`placement_identity.py --dump` writes each shape's digest of one tree without
+the control ports, and `--compare` requires every digest equal. For #1308 all
+six were.
 
 ### The soft-core SoC's control host interface
 

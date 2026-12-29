@@ -33,7 +33,7 @@ cannot mean a different circuit taken out:
               census reads them (census_elab.unscoped)
   split ports the switch's own ports, ``i_ctl_*`` and ``o_ctl_*``, and the
               buffers that drive an ``o_ctl_*`` bit from a constant; the
-              switch's two parameters, at their defaults 0 and 16
+              switch's parameter, at its default 0
 
 and nothing else. Every source-named cell, net and port, every made cell as
 a multiset of its labelled records, every memory and parameter default is
@@ -41,7 +41,7 @@ compared, with its type, parameters, port directions and connections, and so
 is the port list of each blackbox module a cell is.
 
 IT REFUSES a split port that any remaining cell reads, an ``o_ctl_*`` bit not
-driven from a constant, and a parameter of the switch off its default.
+driven from a constant, and the switch's parameter off its default.
 
     python3 sw/mailbox/placement_identity.py --dump OUT.json [--tree DIR] [--jobs N]
     python3 sw/mailbox/placement_identity.py --compare BASE.json HEAD.json

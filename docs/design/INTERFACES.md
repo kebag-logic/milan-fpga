@@ -140,12 +140,12 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 | Module | Ports | Why it is wide | Cure |
 |---|---:|---|---|
 | `milan_csr` | 302 | about 125 ports of protocols that leave the fabric | deletion at the switch-over |
-| `milan_datapath` | 226; since F3 165 | 80 control face, 41 memory ports of the hardware processor | 3.4 |
+| `milan_datapath` | before F3 226, now 165 | 80 control face before F2 (19 since F3), 41 memory ports of the hardware processor | 3.4 |
 | `KL_pp_shadow` | over 200 | the hardware protocol processor | deletion; do not touch |
 | `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | before F2 over 200, 158 and over 100; now 125, 28 and 36 | each carried the control face again, the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
-A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: before F2 the control face was written out, signal by signal, on five module faces and in the SoC builder. It was 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. F2 made it 11 struct ports on the mailbox side, and F3 the same on the datapath side. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
+A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). Before F3 the module had 226 ports. One cause is worth curing: before F2 the control face was written out, signal by signal, on five module faces and in the SoC builder. It was 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. F2 made it 11 struct ports on the mailbox side, and F3 the same on the datapath side. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
 
 ### 3.2 What the three tools accept
 
@@ -178,7 +178,7 @@ Vivado names a struct pin `ans_o[data][0]`, so a struct must never be a pin of t
 | Media clock, time stamps | `media_tick_p` with a 16-bit phase (`milan_datapath.sv:533-536`); `ptp_now_w`, 64 bits (`:1522`) | `axis_clk`; `gtx_clk`, which is `axis_clk` (`:2230`) | no type: two signals, one signal |
 | gPTP transmit record | 8 ports (`:330-337`) | `axis_clk` | struct `gptp_txrec_t`, later (step F5) |
 | Control registers | AXI4-Lite, 17 ports | `axis_clk` | no change; `milan_csr` waits (section 5) |
-| Mailbox, control face | 80 ports at the datapath, on five faces in all | `sys` on the mailbox side, `axis_clk` on the datapath side | **structs, generated** (below) |
+| Mailbox, control face | before F2 80 ports at the datapath, on five faces in all | `sys` on the mailbox side, `axis_clk` on the datapath side | **structs, generated** (below) |
 | Memory | three ports of the hardware processor | `axis_clk` | deleted, not cleaned |
 
 The types are written by the mailbox generator into the package it already writes (`F:hdl/milan/mailbox/KL_mbx_pkg.sv`). The contract stays the only source of the register fields, their widths and their bit positions. One table of the generator, `TYPES`, gives each one its name in a type and its place in the transfer. The two clock sides do **not** share request and answer types, because they speak two protocols.
@@ -208,7 +208,7 @@ Three more things the generator must keep. `KL_mbx` has every field once for eac
 
 ### 3.4 The datapath's port list, before and after
 
-| Group | Lines of `F:hdl/milan/milan_datapath.sv` | Today | After F3 | After the switch-over |
+| Group | Lines of `F:hdl/milan/milan_datapath.sv` before F3 | Before F3 | After F3 | After the switch-over |
 |---|---|---:|---:|---:|
 | Clocks and resets 6; registers, AXI4-Lite 17 | `:217-244` | 23 | 23 | 23 |
 | Audio pins and test points 17; MAC stream 10; MAC and PHY 28 | `:247-327` | 55 | 55 | 55 |
