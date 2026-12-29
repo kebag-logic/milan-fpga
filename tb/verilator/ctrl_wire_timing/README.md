@@ -124,9 +124,9 @@ Each draw takes 100 ms, up to 1 ms more for its phase, and nominally up to 125 m
   GET_AVB_INFO's command is IEEE 1722.1-2021 7.4.40.1's: a descriptor_type, AVB_INTERFACE, and a descriptor_index, 0.
 
 For seed 0 the k-th draw waits k x 7,919 bus cycles more before its bind, modulo one millisecond, on top of all the waits before it, and its talker takes k x 6,007 cycles to answer, modulo the same; another seed draws both from its own generator.
-A run ends 250 ms after its last draw, its last required ANNOUNCE and its startup ENTITY_AVAILABLE: the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
-The startup ENTITY_AVAILABLE is due up to 2,000 ms after the link is up, a draw whose seed is the clock at that moment (Milan v1.2 5.6.3.5.2), so any change of the image can make it a late one.
-A run waits for it until 2,300 ms at most, past its latest moment and its egress bound; an entity that does not advertise by then has no sample, which is a finding.
+A run ends 250 ms after its last draw, its last required ANNOUNCE and its first ENTITY_AVAILABLE: the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
+The PHY poll publishes the link up only after ADP has started, so the first ENTITY_AVAILABLE is due up to 4,000 ms after the link is up, a draw whose seed is the clock at that moment (Milan v1.2 5.6.3.5.3), and any change of the image can make it a late one.
+A run waits for it until 4,500 ms at most, past its latest moment and its egress bound when the link is up within 100 ms of the start; an entity that does not advertise by then has no sample, which is a finding.
 
 **The load** (the ruling on the points and load, its item 3) is the CPU budget harness's composed load (`scenario.composed_load`): every receive channel's admitted burst at once, but the measured path's own, alternating the interfaces as that harness does.
 It is offered right before each bind (ACMP's path) and each AEM command (AECP's); an unbind has no burst of its own.
@@ -170,7 +170,7 @@ Every figure is interface 0's.
 | `maap.probe_interval` | a PROBE's first byte out | the next PROBE's | strictly 500 to 600 ms (IEEE 1722-2016 B.3.4.2) |
 | `maap.announce_interval` | an ANNOUNCE's first byte out | the next ANNOUNCE's | strictly 30 to 32 s (B.3.4.1) |
 | `maap.interval_error` | an interval at the wire | less its drawn value, in magnitude | 11 ms, our reserve |
-| `adp.egress` | an ENTITY_AVAILABLE's delay millisecond | its first byte out | 400 ms, 200 ms at startup, our ceilings ([FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md)) |
+| `adp.egress` | an ENTITY_AVAILABLE's delay millisecond | its first byte out | 400 ms, 200 ms for the first one when the link was up at ADP's start, our ceilings ([FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md)) |
 | `adp.advertise_period` | an ENTITY_AVAILABLE's first byte out | the next one's | our 4,998 to 9,400 ms around the 5 to 9 s that Milan v1.2 Table 5.50's timers sum to: 2 ms of phase below, [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md)'s 400 ms ceiling above; the margin to 9,000 ms is published beside it |
 | `egress.<protocol>.first`, `.last` | a frame's transmit commit | its first, last byte out | reported |
 
@@ -215,11 +215,15 @@ The PROBE_TX's handling is the arm of the interface's ACMP timer slot (`ctrl_app
 It must be the 10 s arm of TMR_NO_TK, which only a PROBE_TX_RESPONSE of status SUCCESS starts (Milan v1.2 5.5.3.5.18): a refused PROBE_TX, whose retry is armed for 4 s, is a finding and no sample.
 A timer-driven frame left on its slot's latest expiry by its commit: an arm expires when no later write of the slot came before its millisecond, or at once when its deadline had already come (a zero ADP delay).
 The firmware draws MAAP's intervals inside 511 to 589 ms and 30,011 to 31,989 ms, so four PROBEs must come before the first ANNOUNCE (Table B.8), each drawn value is checked against that range, each interval against its clause, and each frame's egress and each interval's error against the 11 ms reserve.
-ADP's advertise timer must be armed for exactly 5,000 ms after each ENTITY_AVAILABLE, and each delay drawn inside 0 to 4,000 ms, or 0 to 2,000 ms at startup.
+ADP's advertise timer must be armed for exactly 5,000 ms after each ENTITY_AVAILABLE, and each delay drawn inside 0 to 4,000 ms.
+The first delay's rule follows the link at ADP's start, which the grader reads from the log: the word last published by the ready line, just before which the firmware starts ADP.
+A link not yet up there, as behind this image's PHY poll, gives LINK_UP's 0 to 4,000 ms and 400 ms ceiling (Milan v1.2 5.6.3.5.3, [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md)'s row for LINK_UP); a link up there gives the startup's 0 to 2,000 ms and 200 ms (5.6.3.5.2).
+The ready line's last byte leaves after ADP's start, so a link that rose between the two is graded by the startup's rule, the stricter one.
+A timer armed before the link is up (5.6.3.5.1), and a first ENTITY_AVAILABLE that leaves the range and the ceiling or more after the link's publication, are findings too.
 A run to its second ANNOUNCE must sample an advertise period, and a log that runs on 9,400 ms past its last ENTITY_AVAILABLE has stopped advertising: both are findings.
 An AECP IN_PROGRESS answer to a getter is a finding.
 Nothing is left out for the log's end: a log that ends inside a graded command's bound is a finding.
-Each path must hold its whole number of samples, one a draw, and the acquisition's, the announces' and the startup advertisement's own.
+Each path must hold its whole number of samples, one a draw, and the acquisition's, the announces' and the first advertisement's own.
 
 ### The PHY poll
 
@@ -267,7 +271,7 @@ These are findings:
 - a deadline's burst that is not whole and in before its expiry, when the timer was armed at least the 200 us lead before it;
 - a deadline load that met no expiry, unless every expiry in the log came sooner after its arm than the 200 us lead.
 
-That exception is ADP's startup delay drawn as 0 ms (Milan v1.2 5.6.3.5.2), one draw in 2,001: its burst cannot be in before it, and the next expiry is 5 to 9 s later, past the end of a short run.
+That exception is ADP's first delay drawn as 0 ms (Milan v1.2 5.6.3.5.3), one draw in 4,001: its burst cannot be in before it, and the next expiry is 5 to 9 s later, past the end of a short run.
 Such a run shows no ADP frame under load, and its `Load:` line says so: `expiries met 0 (1 armed sooner than the lead`.
 
 A deadline past the run's end is queued and never delivered, and a burst whose arm a later write cancelled is delivered and meets no expiry: both are counted as unfired arms.
@@ -338,7 +342,7 @@ Each run's load, in the grader's three counts (see [The load's counts](#the-load
 | 8x8/2if composed | 0 | 4021 | 73.062 | acmp 16 (0) / 1008 / 0, adp 2 (2) / 64 / 14, aecp 16 (0) / 944 / 0, maap 5 (5) / 200 / 0 | acmp 16 (0) / 1008, adp 1 (0) / 32, aecp 16 (0) / 944, maap 4 (0) / 160 | adp 1, maap 3 |
 
 A loaded run's draws begin when its streams are on the wire, 1,640 ms after the start at 1x1 and 1,698 ms at 8x8, and end 1,990 and 2,073 ms later, some of it spent waiting for polls.
-Its MAAP acquisition and its startup advertisement come before them, under the bursts at their own deadlines: 3 MAAP and 1 ADP bursts were in the loop at an expiry, of the 5 and 2 that the arms queued.
+Its MAAP acquisition and its first advertisement come before them, under the bursts at their own deadlines: 3 MAAP and 1 ADP bursts were in the loop at an expiry, of the 5 and 2 that the arms queued.
 Of the other three, one MAAP burst was delivered for the probe deadline that the final probe expiry's pass arms and cancels (2,206 ms at 1x1), and two belong to deadlines past the log's end: the announce deadline (32,193 ms) and the advertise timer's (6,947 ms).
 In every run the delivered load frames and four a draw are the frames the model received: 2,144 and 64 are 2,208 in each loaded run (at 8x8 1,248 on interface 0 and 960 on interface 1), and 64 in each unloaded one.
 Every echo skipped was queued before its interface's first ANNOUNCE left.
@@ -363,7 +367,7 @@ The platform image boots to ready at 27.7 ms at 1x1 and 73.1 ms at 8x8, and publ
 
 At `2efeee9bd1` the CI step took 972 s on our host, 16.2 min: 77 s to the finished build, then both 1x1 runs at once. Before the PHY was polled it took 876 s.
 The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 55 to 84.
-At `26ee40df44`, before the poll, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
+At `26ee40df44`, before the poll, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's limit of then, 30 minutes; it is 40 since the runs wait for the first advertisement (#1268).
 The 972 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
 Its unloaded run gives the table's 1x1 log again, byte for byte.
 The four runs of the table took 1,027 to 1,819 s each, side by side.
@@ -447,8 +451,8 @@ Every unit passes with no finding, and both plants are caught on each log:
 
 `--self-test` first checks the stimulus: a loaded script's deadline loads reach no draw's channel (`clean-loaded-script`), and one planted with a GET_RX_STATE in ADP's deadline load is refused (`deadline-load-on-a-draw-channel`, words `the deadline load adp reaches the acmp channel`).
 A loaded script must also define each load whole: one whose MAAP load is empty (`load-defined-empty`) and one with no load at all (`loaded-script-without-its-loads`) are refused, words `holds the records {}`.
-A script whose run can end before the startup ENTITY_AVAILABLE is refused too, words `the run can end before its startup ENTITY_AVAILABLE is due`: its last lines must be exactly the two waits, the 250 ms and the script's only `end`.
-The controls: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 2,300 (`run-that-gives-the-advertisement-too-little`), one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`), one with an `end` before the wait (`run-that-ends-before-its-wait`) or among its draws (`run-that-ends-in-its-draws`), and one that states 2,300 as `2_300`, which the model reads as 2 (`wait-that-the-model-reads-as-2-ms`).
+A script whose run can end before the first ENTITY_AVAILABLE is refused too, words `the run can end before its first ENTITY_AVAILABLE is due`: its last lines must be exactly the two waits, the 250 ms and the script's only `end`.
+The controls: one without that wait (`run-that-ends-before-the-advertisement`), one that waits 1 ms less than 4,500 (`run-that-gives-the-advertisement-too-little`), one that waits for an ENTITY_DEPARTING (`run-that-waits-for-another-frame`), one with an `end` before the wait (`run-that-ends-before-its-wait`) or among its draws (`run-that-ends-in-its-draws`), and one that states 4,500 as `4_500`, which the model reads as 4 (`wait-that-the-model-reads-as-4-ms`).
 
 More is refused before any log is graded:
 
@@ -490,7 +494,7 @@ It then runs `run.py` itself on a stand-in build whose model writes the clean lo
 The regrade must pass (`clean-regrade`); on a build made again on another ROM file, its native model the same file, it is refused (`regrade-on-a-rebuilt-rom`, words `the build record is not the one`), and so it is on that build with its record left (`regrade-on-a-stale-build`, words `the reused build is stale`).
 Neither refusal may leave the older table.
 
-It then grades the synthetic logs of [`wire_synth.py`](wire_synth.py): two draws, MAAP's acquisition and ADP's startup advertisement, a 37 s log with a second ANNOUNCE and ADP's periodic advertising, and a loaded log with one stream, each at the line's rate.
+It then grades the synthetic logs of [`wire_synth.py`](wire_synth.py): two draws, MAAP's acquisition and ADP's first advertisement, a 37 s log with a second ANNOUNCE and ADP's periodic advertising, and a loaded log with one stream, each at the line's rate.
 Each clean log must pass, and each control must be refused or found by its own words.
 
 The clean logs are `clean`, `clean-announce-interval` and `clean-two-interfaces`, with no finding.
@@ -499,7 +503,9 @@ In each of them the first unbind, and no other graded sample, must meet a poll.
 The fifth, `clean-loaded`, is `clean` under a load as the model logs it: a stream from before the first draw; a burst right before each bind and AEM command; one at each of MAAP's five arms and ADP's two, a lead before its deadline, the last ones' past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; each echo skipped before the ANNOUNCE and found after it; then 70 unrelated frames sent, each right behind a stream's.
 It must report its load exactly: of MAAP's 5 offers queued, 4 delivered and 3 expiries met (the cancelled arm's burst is delivered and meets none).
 So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
-The sixth, `startup-delay-of-zero-under-load`, is `clean-loaded` with ADP's startup delay drawn as 0 ms: no finding, no expiry met, and one arm sooner than the lead.
+The sixth, `first-delay-of-zero-under-load`, is `clean-loaded` with ADP's first delay drawn as 0 ms: no finding, no expiry met, and one arm sooner than the lead.
+The last two hold the first delay's rule to the log: `link-up-delay-at-its-end` draws 4,000 ms after a link that rose after ADP's start, and `startup-delay-at-its-end` 2,000 ms with the ready line after the link.
+A grader that applied one rule to both would fail one of them or miss a control below.
 
 | Control | What it changes | Words |
 |---|---|---|
@@ -564,7 +570,7 @@ The sixth, `startup-delay-of-zero-under-load`, is `clean-loaded` with ADP's star
 | `adp-delay-outside-table` | a delay drawn at 4,001 ms | `outside 0 to 4000 ms` |
 | `adp-egress-past-ceiling` | every ENTITY_AVAILABLE 400 ms after its delay | `adp.egress: 400.` |
 | `available-sent-twice` | the same expiry's ENTITY_AVAILABLE sent twice, a millisecond apart | `adp.advertise_period: 1.000 ms` |
-| `no-advertise-period` | the 37 s log with no advertising after the startup ENTITY_AVAILABLE | `adp.advertise_period: no sample in a run to its second ANNOUNCE` |
+| `no-advertise-period` | the 37 s log with no advertising after the first ENTITY_AVAILABLE | `adp.advertise_period: no sample in a run to its second ANNOUNCE` |
 | `stopped-advertising` | the same log with advertising stopping after its second period | `the entity stopped advertising` |
 
 The false logs of #879's reviews, and their like, on the run without load:
@@ -592,7 +598,10 @@ The false logs of #879's reviews, and their like, on the run without load:
 | `bind-answer-that-says-it-is-short`, `unbind-answer-that-says-it-is-short`, `probe-that-says-it-is-short` | every ACMP frame of the type ended after 66 or 64 of its 70 octets, its control_data_length made to fit | `holds 66 octets, a whole one 70`; `holds 64 octets` |
 | `maap-probe-that-says-it-is-short`, `available-that-says-it-is-short` | the same after 38 of MAAP's 42 octets, still padded to 60, and 78 of ADP's 82 | `a whole one 42`; `a whole one 82` |
 | `frame-cut-on-interface-1`, `answer-that-says-it-is-short-on-interface-1` | an ENTITY_AVAILABLE ended after 30 octets, and an ACMP answer after 66 with its control_data_length made to fit, both sent on interface 1 | `on interface 1 ... is 30 octets long`; `holds 66 octets, a whole one 70` |
-| `no-startup-advertisement`, `available-on-no-expiry`, `startup-available-past-its-ceiling` | no ENTITY_AVAILABLE; its timer's arm gone; 200 ms late | `adp.egress: no samples`; `left on no expired timer`; `is not under 200.0 ms` |
+| `no-first-advertisement`, `available-on-no-expiry` | no ENTITY_AVAILABLE; its timer's arm gone | `adp.egress: no samples`; `left on no expired timer` |
+| `link-up-delay-outside-its-range`, `link-up-available-past-its-ceiling` | the first delay drawn at 4,001 ms; its ENTITY_AVAILABLE 400 ms late | `outside 0 to 4000 ms (Milan v1.2 5.6.3.5.3)`; `is not under 400.0 ms` |
+| `startup-delay-outside-its-range`, `startup-available-past-its-ceiling` | the link up before the ready line, and the first delay drawn at 2,001 ms; its ENTITY_AVAILABLE 200 ms late | `outside 0 to 2000 ms (Milan v1.2 5.6.3.5.2)`; `is not under 200.0 ms` |
+| `delay-armed-with-the-link-down`, `first-delay-long-after-the-link` | the first delay armed before the link is published up; armed 563 ms after it and drawn at 3,900 ms | `before the link was published up at cycle`; `ms after the link was published up, not under 4400 ms` |
 | `egress-lost-between-two`, `mac-frame-without-its-exit`, `last-byte-before-its-exit` | frames gone at the MAC with others after them; a frame at the MAC alone; an exit after the frame's last byte | `left KL_mbx on interface 0 at cycle`; `left the MAC after 6 left KL_mbx`; `before it left KL_mbx at` |
 | `frame-of-another-length`, `stream-with-no-header`, `no-count-of-refused-beats` | a line whose octets are not its count; a stream's first line gone; a count gone from the `SUMMARY` | `carries 70`; `with no STREAM line before it`; `the SUMMARY line has no rx_stalls` |
 | `one-millisecond`, `fractional-millisecond` | one `MS` line; a clock of 100,000,001 Hz | `fewer than two milliseconds`; `no whole number of cycles` |

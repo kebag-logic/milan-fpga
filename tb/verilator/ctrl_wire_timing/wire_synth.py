@@ -204,12 +204,13 @@ AVAILABLE = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex
 
 
 def advertising(log: Synth, delays: tuple[int, ...] = (), advertise_ms: int = g.ADP_ADVERTISE_MS,
-                late_cycles: int = 400, twice: bool = False, first: int = ADP_FIRST,
-                armed_ms: int = LINK_ARM_MS) -> None:
-    """ADP on interface 0: the first delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
-    each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2 5.6.3.5)."""
-    log.arm(armed_ms * MS, 0, first)
-    expiry = first
+                late_cycles: int = 400, twice: bool = False,
+                first: tuple[int, int] = (LINK_ARM_MS, ADP_FIRST)) -> None:
+    """ADP on interface 0: the first delay (`first`: the ms it is armed in and the one it ends in), its ENTITY_AVAILABLE
+    and the advertise timer armed after it; then each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2
+    5.6.3.5)."""
+    log.arm(first[0] * MS, 0, first[1])
+    expiry = first[1]
     for delay in (None, *delays):
         if delay is not None:
             log.arm(expiry * MS + 300, 0, expiry + delay)
@@ -299,7 +300,7 @@ def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, firs
     log = Synth(1800)
     draws(log, Changes(**changes))
     acquisition(log, probe_draws=probe_draws, late_arm_ms=late_arm_ms)
-    advertising(log, first=first)
+    advertising(log, first=(LINK_ARM_MS, first))
     return log
 
 
@@ -308,7 +309,7 @@ def long_first(delay: int, armed_ms: int = LINK_ARM_MS) -> list[str]:
     log = Synth(armed_ms + delay + 100)
     draws(log)
     acquisition(log)
-    advertising(log, first=armed_ms + delay, armed_ms=armed_ms)
+    advertising(log, first=(armed_ms, armed_ms + delay))
     return log.text()
 
 

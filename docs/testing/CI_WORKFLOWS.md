@@ -613,10 +613,13 @@ simulation export reads. No elaboration needs them, so
 `sw/litex/litex_pins.txt` leaves them out; without the first two the first
 hosted run stopped at the build, `No module named
 'pythondata_software_picolibc'`, and a fresh local runner then stopped at the
-export without the third. It is a separate job, within the owner's 30-minute
-budget (#789), so no existing job grows near its timeout. The step took 972 s
+export without the third. It is a separate job, so no existing job grows near
+its timeout. Its limit is 40 minutes, not #789's 30 (#1268): both runs wait for
+the entity's first ENTITY_AVAILABLE, due up to 4 s after the link is up (Milan
+v1.2 5.6.3.5.3), so the step's time follows the image's draw. The limit is the
+machine's time and bounds nothing of the product. The step took 972 s
 on four hardware threads of a busy shared host, 77 s of them to the finished
-build, and before it polled the PHY 1,885 s, over the job's limit, when other
+build, and before it polled the PHY 1,885 s, over the limit of then, 30 minutes, when other
 simulations shared its two cores; the harness's page names the machine and its load. A GitHub runner's
 time is not derived from this: it adds the job's setup and, on a cold Scala
 cache, the CPU generation. The aggregate `rtl-fast` requires it. The longer intervals, the
