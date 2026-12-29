@@ -79,6 +79,38 @@ def uses(prim: str, body: str) -> list[int]:
     return [m.start() for m in re.finditer(rf"\b{prim}\b", body) if m.end() not in declared]
 
 
+def bracket_end(text: str, at: int) -> int:
+    """The offset after the round bracket that opens at `at`, others inside it included. 0 where none opens there, or
+    where it does not close."""
+    if not text.startswith("(", at):
+        return 0
+    depth = 0
+    for mark in re.compile(r"[()]").finditer(text, at):
+        depth += 1 if mark[0] == "(" else -1
+        if depth == 0:
+            return mark.end()
+    return 0
+
+
+def instance(body: str, at: int) -> tuple[str, str] | None:
+    """(name, port map) of the instance whose primitive's name ends at `at`, or None for another form than
+    `prim [#(...)] name (...);`."""
+    if parameters := re.compile(r"\s*#\s*").match(body, at):
+        at = bracket_end(body, parameters.end())
+    name = re.compile(r"\s*(\w+)\s*").match(body, at)
+    end = bracket_end(body, name.end()) if at and name else 0
+    if not end or not re.compile(r"\s*;").match(body, end):
+        return None
+    return name[1], body[name.end():end]
+
+
+def net_of(port: str, port_map: str) -> str:
+    """The net that `.port (net)` connects, or an empty text where the port is not written so."""
+    connection = re.search(rf"\.{port}\s*(?=\()", port_map)
+    end = bracket_end(port_map, connection.end()) if connection else 0
+    return port_map[connection.end() + 1:end - 1].strip() if end else ""
+
+
 def place(path: Path, root: Path, body: str, offset: int) -> str:
     """An offset in a file's text as `file:line`."""
     count = body.count("\n", 0, offset) + 1
@@ -96,24 +128,17 @@ def rtl_crossings(root: Path) -> list[tuple[str, str, str, str, str, str]]:
         m = re.search(r"^\s*module\s+(\w+)", body, re.M)
         owner = m.group(1) if m else sv.stem
         for prim, (ports, _doc) in PRIMS.items():
-            # `prim [#(...)] inst_name ( ... );`
-            instances = list(re.finditer(
-                    rf"\b{prim}\b\s*(?:#\s*\((?:[^()]|\([^()]*\))*\)\s*)?"
-                    rf"(\w+)\s*\((?P<map>(?:[^()]|\([^()]*\))*)\)\s*;", body))
-            unread = set(uses(prim, body)) - {im.start() for im in instances}
-            if unread:
-                die(f"the use of {prim} at {place(sv, root, body, min(unread))}")
-            for im in instances:
-                inst, pmap = im.group(1), im.group("map")
-                clks = []
-                for p in ports:
-                    cm = re.search(rf"\.{p}\s*\(\s*([^)]*?)\s*\)", pmap)
-                    clks.append(cm.group(1).strip() if cm else "?")
-                if "?" in clks:
-                    die(f"the clock connections {ports} of {prim} {inst} at "
-                        f"{place(sv, root, body, im.start())}, which must be written as .port(net)")
-                rows.append((owner, inst, prim, clks[0], clks[1],
-                             str(sv.relative_to(root))))
+            for start in uses(prim, body):
+                where = place(sv, root, body, start)
+                found = instance(body, start + len(prim))
+                if not found:
+                    die(f"the use of {prim} at {where}")
+                inst, port_map = found
+                clks = [net_of(port, port_map) for port in ports]
+                if not all(clks):
+                    die(f"the clock connections {ports} of {prim} {inst} at {where}, "
+                        "which must be written as .port(net)")
+                rows.append((owner, inst, prim, clks[0], clks[1], str(sv.relative_to(root))))
     if not rows:
         die("any CDC primitive instantiation under hdl/")
     return sorted(rows)
@@ -395,6 +420,8 @@ class Plant:
 DATAPATH = "hdl/milan/milan_datapath.sv"
 SOC = "sw/litex/milan_soc.py"
 PULSE = "  cdc_pulse zf_tick_cdc ("
+RMON = "hdl/common/eth_event_counter/KL_mac_rmon_events.sv"
+FF2 = "#(.DEST_SYNC_FF(2)) evt_cdc"
 IRQ = "self.specials += MultiReg(held, csr_irq)"
 PLANTS = (
     Plant("an RTL crossing added", DATAPATH, PULSE,
@@ -403,8 +430,16 @@ PLANTS = (
     Plant("an RTL crossing on another clock", DATAPATH,
           ".dest_clk (axis_clk), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)",
           ".dest_clk (clk_audio_i), .dest_rst_n (axis_resetn),\n    .dest_pulse (zf_tick_w)"),
-    Plant("an RTL instance the pattern cannot read", DATAPATH, ".src_pulse (zf_apulse_r)",
-          ".src_pulse (a & (b | (c & d)))", refused="the use of cdc_pulse at hdl/milan/milan_datapath.sv:"),
+    Plant("a parameter list that does not close", RMON, FF2, "#(.DEST_SYNC_FF((2)) evt_cdc",
+          refused=f"the use of cdc_pulse at {RMON}:"),
+    Plant("a bracket in a text that nothing closes", RMON, FF2, '#(.DEST_SYNC_FF(2), .NAME("(")) evt_cdc',
+          refused=f"the use of cdc_pulse at {RMON}:"),
+    Plant("an array of instances", RMON, FF2, FF2 + " [1:0]", refused=f"the use of cdc_pulse at {RMON}:"),
+    Plant("two instances in one statement", RMON, FF2, "#(.DEST_SYNC_FF(2)) one_cdc (), evt_cdc",
+          refused=f"the use of cdc_pulse at {RMON}:"),
+    Plant("a clock port connected to nothing", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
+          "    .src_pulse (zf_apulse_r)", ".src_clk (), .src_rst_n (axis_resetn),\n    .src_pulse (zf_apulse_r)",
+          refused="of cdc_pulse zf_tick_cdc at hdl/milan/milan_datapath.sv:"),
     Plant("a primitive used inside another one", "hdl/common/cdc_handshake.sv", "\nendmodule",
           "\n  cdc_pulse extra (.src_clk (src_clk), .dest_clk (dest_clk));\nendmodule"),
     Plant("a clock port connected by its name alone", DATAPATH, ".src_clk (clk_audio_i), .src_rst_n (axis_resetn),\n"
@@ -474,6 +509,21 @@ def plant_fault(root: Path, plant: Plant) -> str:
     return "" if stale == [".svg", ".drawio"] else f"only {stale} counted as out of date"
 
 
+def nested_brackets_fault(root: Path) -> str:
+    """Why brackets inside brackets are not read in the use of one of the primitives, or an empty text. They stand in
+    the parameter list, at a clock and at another port."""
+    path = root / "hdl/nested.sv"
+    path.parent.mkdir(parents=True)
+    for prim, ((port_a, port_b), _doc) in PRIMS.items():
+        path.write_text(f"module nested;\n  {prim} #(.WIDTH($bits(pick(a, (b)))), .DEPTH((1))) u_x (\n"
+                        f"    .{port_a} (tree(c[(d)]).q), .{port_b} (e), .value (f & (g | (h & i))));\nendmodule\n",
+                        encoding="utf-8")
+        rows = rtl_crossings(root)
+        if rows != [("nested", "u_x", prim, "tree(c[(d)]).q", "e", "hdl/nested.sv")]:
+            return f"{prim} read as {rows}"
+    return ""
+
+
 def below_page(census: Census) -> list[str]:
     """The boxes and texts of the SVG that end below its page."""
     shapes = re.findall(r'<(?:rect|text) x="[^"]*" y="([^"]*)"(?: width="[^"]*" height="([^"]*)")?',
@@ -492,6 +542,8 @@ def selftest() -> int:
             faults.append(f"a census with {rows} SoC rows runs off its page")
     with tempfile.TemporaryDirectory(prefix="cdc-census-") as directory:
         root = Path(directory)
+        if fault := nested_brackets_fault(root / "nested"):
+            faults.append(f"brackets inside brackets: {fault}")
         copy_sources(root, census)
         if stale_texts(read_census(root)):
             faults.append("unchanged copy: the drawing counts as out of date")
