@@ -27,11 +27,11 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 226 |
+| current | 227 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **262** |
+| **total** | **263** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -39,7 +39,7 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 | design | 34 | 33 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 116 | 116 | 0 | 0 | 0 | 0 |
-| overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
+| overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
@@ -104,7 +104,7 @@ Areas follow the directory tree.
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
 - [docs/fpga](#docsfpga) (2)
-- [docs/guides](#docsguides) (10)
+- [docs/guides](#docsguides) (11)
 - [docs/history](#docshistory) (22)
 - [docs/integration](#docsintegration) (8)
 - [docs/limitations](#docslimitations) (3)
@@ -241,6 +241,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [docs/guides/BOARD_DEPLOYMENT.md](guides/BOARD_DEPLOYMENT.md) | bench/qualification | Board deployment guide | `sw/litex`, `configs`, `scripts` | current | no recorded contradiction | D0 | overview and guides |
+| [docs/guides/END_STATION.md](guides/END_STATION.md) | maintainer | What is an end station here? | `sw/builder`, `configs`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | overview and guides |
 | [docs/guides/IMPLEMENTATION_DEVELOPER.md](guides/IMPLEMENTATION_DEVELOPER.md) | maintainer | Implementation developer guide | `hdl/milan`, `sw/litex`, `hdl/common/csr` | current | no recorded contradiction | D0 | overview and guides |
 | [docs/guides/PROJECT_MANAGER.md](guides/PROJECT_MANAGER.md) | bench/qualification | Project manager guide | -- | current | no recorded contradiction | D0 | overview and guides |
 | [docs/guides/README.md](guides/README.md) | all readers | Choose your documentation path | -- | current | no recorded contradiction | D0 | overview and guides |
