@@ -88,7 +88,7 @@ These suites would see it:
   `[CTRS-CRF]`, `[CTRS-OUT]`, `[CTRS2]`). Its `qseam` legs hold a request while the selector changes on the accepting
   edge and fold every beat into their digest, and four of `query_seam_plants.py`'s arms plant their defect in this
   file;
-- the split placement's face census, `sw/mailbox/census_split.py`, which maps the `o_ctl_ctr_*` ports that carry this
+- the split placement's face census, `sw/mailbox/census_split.py`, which maps the fields of `o_ctl_ctr_ans` that carry this
   face to the controller.
 
 The module's lines were moved out of `milan_datapath` verbatim: each removed line is in this file or in

@@ -508,7 +508,7 @@ def datapath_ports(text: str) -> dict[str, str]:
         raise ValueError("cannot locate module port-list end")
     block = text[start + 4:end]
     declarations = re.findall(
-        r"^\s*(input|output)\s+wire(?:\s+\[[^\]\n]+\])?\s+"
+        r"^\s*(input|output)\s+wire(?:\s+mbx_\w+_t|\s+\[[^\]\n]+\])?\s+"
         r"([A-Za-z_][A-Za-z0-9_]*)\b",
         block,
         re.MULTILINE,
