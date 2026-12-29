@@ -116,6 +116,16 @@ ARMS = (
      "        txp_data_r[8*txp_idx_r +: 8] <= tx_data_i;",
      "        txp_data_r[8*(3'd7 - txp_idx_r) +: 8] <= tx_data_i;",
      "[TX] ...byte for byte"),
+    ("two events of the crossing exchanged", CDC,
+     "amap_wr: d_evt_i.amap_wr_p, asp_chg: d_evt_i.asp_chg_p,\n"
+     "                             avb_chg: d_evt_i.avb_chg_p, ctr_chg: ctr_bit_w}};",
+     "amap_wr: d_evt_i.amap_wr_p, asp_chg: d_evt_i.avb_chg_p,\n"
+     "                             avb_chg: d_evt_i.asp_chg_p, ctr_chg: ctr_bit_w}};",
+     "[EVT] a first grandmaster posts one record of its kind"),
+    ("the grandmaster's domain taken from its id", CDC,
+     "      ev_dom_r  <= d_evt_i.gptp_domain;",
+     "      ev_dom_r  <= d_evt_i.gm_id[7:0];",
+     "[EVT] ...and its domain"),
     ("the LINK level held low", CDC,
      "      ev_hold_r <= '{link_up: d_evt_i.link_up, chg: ev_pend_r.chg | ev_new_w.chg};",
      "      ev_hold_r <= '{link_up: 1'b0, chg: ev_pend_r.chg | ev_new_w.chg};",

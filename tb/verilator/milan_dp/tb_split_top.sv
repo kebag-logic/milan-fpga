@@ -12,7 +12,10 @@
 //                place of the SoC's LiteX ones, sixteen bytes deep as the
 //                SoC's are. The receive filter is pruned (RXFILT_P = 0): the
 //                straight wire it is when promiscuous. The gPTP plane is off, as
-//                in the broad legs: no face here reads it.
+//                in the broad legs, so the grandmaster, its domain and the head
+//                of the path are constant 0. The bench drives those three nets
+//                of the datapath itself (gm_id_i, gptp_domain_i, as_path_head_i),
+//                in front of the logic that finds a change.
 //
 //                The probes are the datapath nets each face must reach, read
 //                by hierarchical reference, so the bench sees what the
@@ -138,6 +141,10 @@ module tb_split_top
   output wire  [12:0]             p_ocsrc0,
   output wire  [12:0]             p_ocsrc1,
   output wire  [12:0]             p_ocsrc2,
+  //! ---- the grandmaster, its domain and the head of the path, driven into the datapath
+  input  wire  [63:0]             gm_id_i,
+  input  wire  [7:0]              gptp_domain_i,
+  input  wire  [63:0]             as_path_head_i,
   //! ---- u_tap: its receive tap and its byte side, the bench's own
   input  wire  [63:0]             tap_tdata,
   input  wire  [7:0]              tap_tkeep,
@@ -255,6 +262,11 @@ module tb_split_top
     .i_ctl_ctr_req(d_ctr_req), .o_ctl_ctr_ans(d_ctr_ans), .i_ctl_amap_req(d_amap_req), .o_ctl_amap_ans(d_amap_ans),
     .i_ctl_edit_req(d_edit_req), .o_ctl_edit_ans(d_edit_ans), .i_ctl_gsi_req(d_gsi_req), .o_ctl_gsi_ans(d_gsi_ans),
     .o_ctl_evt(d_evt));
+
+  // ---- what the gPTP plane would publish -----------------------------------------------
+  always @(gm_id_i)        force u_dp.cfg_adp_gptp_gm     = gm_id_i;
+  always @(gptp_domain_i)  force u_dp.cfg_adp_gptp_domain = gptp_domain_i;
+  always @(as_path_head_i) force u_dp.asp_live_head_w     = as_path_head_i;
 
   // ---- the probes --------------------------------------------------------------------
   localparam int unsigned NSRC = $bits(u_dp.pp_cd_acmp_declaring_w);
