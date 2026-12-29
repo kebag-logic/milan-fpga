@@ -535,6 +535,22 @@ def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], 
     ]
 
 
+def _header_writer_selftest(contract: Contract) -> int:
+    """The check of the benches' header finds an error in the writer's own count. Returns the arms that did not bite.
+
+    The wrong count stays in place while the check runs, so a check that asked the writer would accept it."""
+    right = mailbox_fields.places
+    mailbox_fields.places = lambda types, name: [(field, lsb + (field == "nvm_dirty"), bits, entries)
+                                                 for field, lsb, bits, entries in right(types, name)]
+    try:
+        said = crosscheck(contract, generate(contract))
+    finally:
+        mailbox_fields.places = right
+    bit = said == ["bench header: mbx_face_t differs from the package in nvm_dirty"]
+    print(f"[{'ok' if bit else 'FAIL'}] header writer counts one flag a bit too high: {said or 'accepted'}")
+    return int(not bit)
+
+
 def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
     """The package's struct types with a type, a field, a width or the order wrong, in the form of `_output_arms`."""
     base = generate(contract)
@@ -897,7 +913,7 @@ def selftest() -> int:
     failures += bool(clean)
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
-    failures += _type_selftest(contract)
+    failures += _type_selftest(contract) + _header_writer_selftest(contract)
     for arm, planted, needle in _output_arms(contract) + _type_output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)

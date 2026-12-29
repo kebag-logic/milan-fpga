@@ -5,7 +5,8 @@
 
 Verilator shows a struct port to C++ as one plain vector. A bench that drives milan_datapath's ``i_ctl_*`` and
 ``o_ctl_*`` ports therefore needs each field's lowest bit and width. This module writes them as a C++ header from the
-contract, and reads them back against the package: the two outputs are compared, not each with its own writer.
+contract, and reads them back against the package. The writer counts upward from bit 0 and the check downward from
+each type's highest bit, so an error in one of the two counts shows.
 """
 
 from __future__ import annotations
@@ -65,13 +66,35 @@ def _single(types: Layout, name: str, prefix: str = "") -> list[tuple[str, int, 
     return out
 
 
-def _places(types: Layout, name: str) -> list[Place]:
+def places(types: Layout, name: str) -> list[Place]:
     """A type's fields with the bit each one starts at: the last field holds bit 0."""
     out, lsb = [], 0
     for field, bits, entries in reversed(_single(types, name)):
         out.append((field, lsb, bits, entries))
         lsb += bits * entries
     return out[::-1]
+
+
+def _bits(types: Layout, shape: mailbox_types.Shape) -> int:
+    """The bits of a field of one form: a group of flags counts its own fields."""
+    kind, ranges = shape
+    return math.prod(ranges) * (1 if kind == "logic" else sum(_bits(types, inner) for _, inner in types[kind]))
+
+
+def _expected(types: Layout, name: str, top: int, prefix: str = "") -> list[Place]:
+    """The places of a type whose highest bit is top - 1: each field ends where the one above it starts.
+
+    The check's own count: it shares nothing with `places`, the writer's."""
+    out = []
+    for field, (kind, ranges) in types[name]:
+        low = top - _bits(types, (kind, ranges))
+        if kind == "logic":
+            entry = ranges[-1] if ranges else 1
+            out.append((prefix + field, low, entry, (top - low) // entry))
+        else:
+            out += _expected(types, kind, top, f"{prefix}{field}_")
+        top = low
+    return out
 
 
 def emit(contract: Contract) -> str:
@@ -81,7 +104,7 @@ def emit(contract: Contract) -> str:
     for name in TYPES:
         out.append(f"struct {name} {{")
         out += [f"    static constexpr Field {field}{{{lsb}, {bits}, {entries}}};"
-                for field, lsb, bits, entries in _places(types, name)]
+                for field, lsb, bits, entries in places(types, name)]
         out += ["};", ""]
     return "\n".join(out[:-1]) + "\n" + TAIL
 
@@ -96,7 +119,8 @@ def findings(header: str, package: str, constants: dict[str, int]) -> list[str]:
         if name not in got:
             out.append(f"bench header: the type {name} is missing")
             continue
-        differ = sorted({place[0] for place in set(got[name]) ^ set(_places(types, name))})
-        if differ or len(got[name]) != len(_places(types, name)):
+        want = _expected(types, name, _bits(types, (name, ())))
+        differ = sorted({place[0] for place in set(got[name]) ^ set(want)})
+        if differ or len(got[name]) != len(want):
             out.append(f"bench header: {name} differs from the package in {', '.join(differ) or 'a field given twice'}")
     return out
