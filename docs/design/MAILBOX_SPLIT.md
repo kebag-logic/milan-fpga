@@ -1037,8 +1037,8 @@ Contract 2.4 adds a source entry per talker stream for the stream_id it
 declares (#799, the ruling on its STOP, comment 6460917634).
 Firmware writes each value before the response that promises it
 ([placement contract](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule)). The
-datapath of the split placement reads the block from `KL_mbx`'s `pub_*_o`
-ports, which `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
+datapath of the split placement reads the block from `KL_mbx`'s port
+`pub_o`, whose fields `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
 is static and made at build time by
 [the placement switch](#the-placement-switch), `CTRL_SPLIT_P`. The all-fabric
 build carries no mailbox, so it is unchanged. The `--ctrl-mailbox` SoC builds
@@ -1323,7 +1323,7 @@ build does not have read 0 and take no write; a partial strobe is refused and
 counted in `BUS_ERR` like any other. The stream_id is two words, so the
 driver (`mbx_pub_sink`) writes `BINDING` with `SID_VALID` clear, then
 `SID_LO` and `SID_HI`, then `BINDING` with it set, and the datapath takes
-`pub_sid_o` only while `pub_sid_valid_o` is set: a half-written stream_id
+`pub_o`'s `sid` only while its `sid_valid` is set: a half-written stream_id
 never reaches it. A move of the bound or started level alone, with the
 stream_id unchanged, is one write of `BINDING` that keeps `SID_VALID`
 (`mbx_pub_sink_binding`): a START_STREAMING or STOP_STREAMING never takes a
@@ -1485,8 +1485,8 @@ carry each across the datapath's clock with the approved handshake
 primitives, never a raw multi-bit level:
 
 - **F, the settings.** The firmware writes the `F_*` registers, then
-  `F_COMMIT.GO`. `fw_send_o` rises and every setting holds on its `fw_*_o`
-  port until the datapath's acknowledgement `fw_ack_p_i`, which the contract
+  `F_COMMIT.GO`. `fw_send_o` rises and every setting holds in its field of
+  `face_o` until the datapath's acknowledgement `fw_ack_p_i`, which the contract
   bounds at 64 cycles. While `F_STATUS.BUSY` is set, a write that would move
   a held setting, and a second commit, is refused and counted in `BUS_ERR`.
   One commit per interface carries every setting of that interface (the
@@ -1511,7 +1511,7 @@ primitives, never a raw multi-bit level:
   (8) each coalesce into one record with a saturating `COUNT`, as the tick
   does.
 
-`KL_mbx` names every face port and the `--ctrl-mailbox` SoC leaves them
+`KL_mbx` drives every face port and the `--ctrl-mailbox` SoC leaves them
 unread, its inputs held idle (`ctrl_mailbox_face_ports` in
 [`milan_soc.py`](../../sw/litex/milan_soc.py)). The placement switch connects
 them; the all-fabric build carries no mailbox and is unchanged.
@@ -1943,7 +1943,7 @@ each fail by their kind:
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
 | the bound-talker table's timing, RTL builds only | a frame stalled inside its identity while `BOUND_EN` is cleared and set again, or set again alone, refused, and the next one passing; the host's reads beside a running copy; a word rewritten at each of 32 clocks after `BOUND_EN` is set again (lane F3 round 3; the model's frames arrive whole); since round 4, the arrival interface's table held to the verdict with the next frame, on another index, right behind it, and the owed copy gating each interface's entries (two interfaces in `run-if2`) |
-| the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own `pub_*_o` output, each source's stream_id on `pub_src_sid_o` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
+| the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own field of `pub_o`, each source's stream_id on `src_sid` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
 | the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field on its own port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
 | the same suite on the host model, in `make run-if2` | the 550 of the RTL's 642 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
 | the co-simulation (`make run-cosim`) | the firmware on the RTL through Wishbone and on the model, one scenario: identical frames at identical NOW_MS, ADP's and, since F3, ACMP's (a BIND_RX through its probe, duplicate and retry, the bound talker's ENTITY_AVAILABLE through both filters and the re-probe it allows, the other commands, and the two frames both filters refuse); the binary relinks whenever the firmware changes |
@@ -2230,7 +2230,7 @@ over sixteen entries; Vivado combines them across the hierarchy, so the
 `KL_mbx_wb` row grows and the rows of unchanged blocks move. The block RAM is
 unchanged, with no DSP. WNS is +0.151 ns at 10 ns (+0.329 ns at the first
 measurement, +0.402 ns before), with all 7,568 nets routed. The bench
-top exports every `pub_*_o` port; the switch-on SoC leaves them unread, but
+top exports every published field; the switch-on SoC leaves them unread, but
 the registers stay for their read-back. This is the block's own recipe: the
 whole-image M0s measurement of #640 needs the split image, which the
 placement switch builds.
@@ -2264,7 +2264,7 @@ Vivado's optimisation across the hierarchy. The block RAM is unchanged, with
 no DSP. WNS is +0.123 ns at 10 ns (+0.151 ns before), with all 12,761 nets
 routed. The bench top exports every face port. The switch-on SoC leaves them
 unread, but the registers stay for their read-back, and the placement switch
-connects them. Each `fw_*_o` entry is its own port, which the datapath reads
+connects them. The datapath reads every entry of `face_o`
 in parallel, so the entries stay in flip-flops.
 
 Contract 2.4's sixteen source entries (#799) add 1,024 bits of storage at

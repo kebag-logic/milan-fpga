@@ -45,7 +45,7 @@ CPU_CLOCKS = ('sys', 'milan')
 #: make's parallelism for the native model.
 JOBS = 16
 #: The testbench's additions: (anchor in the CPU budget harness's sim_main.cpp, its replacement). The
-#: counter-change event (contract 2.3's ctr_chg_p_i, with its descriptor) is a one-cycle pulse per interface,
+#: counter-change event (contract 2.3's ctr_chg_p, with its descriptor) is a one-cycle pulse per interface,
 #: cleared each cycle as the grandmaster pulse is, and logged CTRCHG <bus cycle> <if> <type> <index>.
 TESTBENCH = (
     ('        put(dut.mbx_gm_change, std::uint8_t(gm_pulse_));\n',

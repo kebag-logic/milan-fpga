@@ -921,6 +921,11 @@ def port_arms(ports: dict, excluded: tuple[str, ...], row: Any) -> list[PortArm]
                 ports=edited(F={**f_rows, "aecp_identify_o": row(("F_ENTITY.IDENT",), "", "planted")})),
         PortArm("an M carrier KL_mbx does not declare", "M port link_up_i: its carrier link_i is not a port of KL_mbx",
                 "port-contract", ports=edited(M={**m_rows, "link_up_i": row(("link_i",), "", "planted")})),
+        PortArm("an M carrier that is a struct port whole", "M port link_up_i: its carrier evt_i is not a port of "
+                "KL_mbx", "port-contract", ports=edited(M={**m_rows, "link_up_i": row(("evt_i",), "", "planted")})),
+        PortArm("an M carrier no field of its struct port", "M port link_up_i: its carrier evt_i.link is not a port "
+                "of KL_mbx", "port-contract",
+                ports=edited(M={**m_rows, "link_up_i": row(("evt_i.link",), "", "planted")})),
         PortArm("an F carrier narrower than its port",
                 ("F port aecp_cur_config_o is 16 bits", "its carrier F_ENTITY.IDENTIFY holds 8"), "port-width",
                 ports=edited(F={**f_rows, "aecp_cur_config_o": row(("F_ENTITY.IDENTIFY",), "", "planted")})),

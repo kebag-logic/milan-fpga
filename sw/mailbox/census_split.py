@@ -24,7 +24,7 @@ class of the wrapper ports it stands in for:
   F  a face setting or status (contract 2.3)
   R  a window's request or answer (contract 2.3)
   E  a face event (contract 2.3's event types)
-  M  a frame or event path: its carrier a port of KL_mbx
+  M  a frame or event path: its carrier a port of KL_mbx, or a field of one
 
 Each row names what it stands for: wrapper ports of census_ports.PORTS in
 its class, or a port of the frame block KL_ctrl_split.
@@ -204,10 +204,10 @@ SPLIT_PORTS: dict[str, dict[str, Face]] = {
         "i_ctl_tx_data": Face(("tx_data_o",), "", (_cs("tx_data_i"),)),
         "i_ctl_tx_last": Face(("tx_last_o",), "", (_cs("tx_last_i"),)),
         "o_ctl_tx_ready": Face(("tx_ready_i",), "", (_cs("tx_ready_o"),)),
-        "o_ctl_link_up": Face(("link_up_i",), "", ("link_up_i",)),
-        "o_ctl_gm_change_p": Face(("gm_change_p_i",), "", ("gm_change_i",)),
-        "o_ctl_gm_id": Face(("gm_id_i",), "", ("gm_id_i",)),
-        "o_ctl_gptp_domain": Face(("gptp_domain_i",), "", ("gptp_domain_i",)),
+        "o_ctl_link_up": Face(("evt_i.link_up",), "", ("link_up_i",)),
+        "o_ctl_gm_change_p": Face(("evt_i.gm_change_p",), "", ("gm_change_i",)),
+        "o_ctl_gm_id": Face(("evt_i.gm_id",), "", ("gm_id_i",)),
+        "o_ctl_gptp_domain": Face(("evt_i.gptp_domain",), "", ("gptp_domain_i",)),
     },
 }
 
@@ -224,8 +224,8 @@ NOT_PORTS = {
 #: The face events no datapath port carries: the mailbox makes them, or a datapath M row feeds them.
 NOT_PORT_EVENTS = {
     "TIMER": "KL_mbx's own timers", "TICK": "KL_mbx's own tick",
-    "LINK": "made by KL_mbx from its link_up_i (the M row o_ctl_link_up)",
-    "GM": "made by KL_mbx from its gm_* inputs (the M rows o_ctl_gm_*)",
+    "LINK": "made by KL_mbx from evt_i.link_up (the M row o_ctl_link_up)",
+    "GM": "made by KL_mbx from evt_i.gm_* (the M rows o_ctl_gm_*)",
 }
 
 #: The wrapper ports of a carried class that no split port stands for, each ruled.

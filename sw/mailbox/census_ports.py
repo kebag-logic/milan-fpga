@@ -21,13 +21,14 @@ head this was written at. ``PORTS`` names each under one class (#665):
      unchanged (its carrier, the window's REGISTER.FIELD)
   E  an event record (its carrier, the event type, or EVENT.Wn.FIELD)
   M  a frame or event path the placement switch connects (its carrier, the
-     KL_mbx port it reaches)
+     KL_mbx port it reaches, or the field of a struct port, PORT.FIELD)
   G  gone with the wrapper, tied to its reset value, with its ruled reason
 
 A row's carrier must be defined: an F or R carrier by the face block, an E
-carrier by an event type, an M carrier by KL_mbx's port list. An F, R or E
-carrier is as wide as its port, per source or per sink where the row says so,
-in every shape, for no more streams than the contract's sources and sinks.
+carrier by an event type, an M carrier by KL_mbx's port list, which has a
+struct port's fields and not the port whole. An F, R or E carrier is as wide
+as its port, per source or per sink where the row says so, in every shape,
+for no more streams than the contract's sources and sinks.
 
 A G OUTPUT REACHES NOTHING THAT STAYS. Its cone is followed with
 publication_census.flow() and step(), every cell and named net, and ends
@@ -84,6 +85,7 @@ from types import ModuleType
 from typing import Any
 
 import mailbox_model
+import mailbox_types
 from census_rules import live
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -139,7 +141,7 @@ REBOOT_TERMINAL = ("reboot_ctrl", "KL_reboot_ctrl", "reboot_req_i")
 class Port:
     """How one port of the wrapper is disposed of."""
 
-    carrier: tuple[str, ...] = ()   # REGISTER.FIELD, EVENT, EVENT.Wn.FIELD or a KL_mbx port
+    carrier: tuple[str, ...] = ()   # REGISTER.FIELD, EVENT, EVENT.Wn.FIELD, a KL_mbx port or its PORT.FIELD
     per: str = ""                   # "source" or "sink": one carrier per stream; "" one in all
     why: str = ""
 
@@ -252,10 +254,10 @@ PORTS: dict[str, dict[str, Port]] = {
         "m_axis_tx_tvalid": Port(("tx_valid_o",), "", "a beat is offered"),
         "m_axis_tx_tlast": Port(("tx_last_o",), "", "the frame's last beat"),
         "m_axis_tx_tready": Port(("tx_ready_i",), "", "the beat is taken"),
-        "link_up_i": Port(("link_up_i",), "", "the LINK event"),
-        "gm_change_i": Port(("gm_change_p_i",), "", "the GM event (IEEE 802.1AS-2011 clause 10)"),
-        "gm_id_i": Port(("gm_id_i",), "", "the GM event's identity"),
-        "gptp_domain_i": Port(("gptp_domain_i",), "", "the GM event's domain"),
+        "link_up_i": Port(("evt_i.link_up",), "", "the LINK event"),
+        "gm_change_i": Port(("evt_i.gm_change_p",), "", "the GM event (IEEE 802.1AS-2011 clause 10)"),
+        "gm_id_i": Port(("evt_i.gm_id",), "", "the GM event's identity"),
+        "gptp_domain_i": Port(("evt_i.gptp_domain",), "", "the GM event's domain"),
     },
     "G": {
         **_rows("the wrapper's own clock and reset; axis_clk and axis_resetn keep every other consumer",
@@ -312,19 +314,30 @@ PORTS: dict[str, dict[str, Port]] = {
 #: The class C population must be exactly publication_census.py's.
 CLASS_D_NAMES = frozenset(PORTS["C"])
 
-#: A KL_mbx port declaration: its direction and its name.
-PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:wire|logic)\s*(?:\[[^\]]*\])?\s*(\w+)\s*,?", re.M)
+#: A KL_mbx port declaration: its direction, its struct type (empty for a plain port) and its name.
+PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:(?:wire|logic)\b\s*)?(mbx_\w+_t\b)?\s*(?:\[[^\]]*\])?\s*(\w+)\s*,?",
+                       re.M)
 
 
 @dataclass(frozen=True)
 class Carriers:
-    """What a row may name: each face field's width, each event's and event field's width, KL_mbx's ports."""
+    """What a row may name: each face field's width, each event's and event field's width, KL_mbx's ports
+    (a struct port as its PORT.FIELD names)."""
 
     fields: dict[str, int]
     events: dict[str, int]
     mbx_ports: frozenset[str]
     sources: int
     sinks: int
+
+
+def mbx_port_names(text: str, structs: dict[str, list[tuple[str, int]]]) -> frozenset[str]:
+    """Every port the module declares: a plain port by its name, a struct port by PORT.FIELD, never whole, so a row
+    names the one value it carries."""
+    names: set[str] = set()
+    for _way, kind, port in PORT_DECL.findall(text.split(");", 1)[0]):
+        names |= {f"{port}.{field}" for field, _ in structs[kind]} if kind else {port}
+    return frozenset(names)
 
 
 @functools.lru_cache(maxsize=1)
@@ -335,8 +348,8 @@ def carriers() -> Carriers:
               for r in c.face_registers + c.face_source_registers + c.face_sink_registers for f in r.fields}
     events = {e.name: 1 for e in c.event_types}
     events |= {f"{e.name}.W{w.index}.{f.name}": f.width for e in c.event_types for w in e.words for f in w.fields}
-    head = KL_MBX.read_text(encoding="utf-8").split(");", 1)[0]
-    return Carriers(fields, events, frozenset(m[2] for m in PORT_DECL.finditer(head)), c.pub_sources, c.pub_sinks)
+    return Carriers(fields, events, mbx_port_names(KL_MBX.read_text(encoding="utf-8"), mailbox_types.widths(c)),
+                    c.pub_sources, c.pub_sinks)
 
 
 @dataclass

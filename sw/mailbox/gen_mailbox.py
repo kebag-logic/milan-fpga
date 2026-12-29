@@ -306,16 +306,21 @@ def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Struct
     first, *others = pub.members
     unknown = dataclasses.replace(first, source=("DA_GATE.SHUT",))
     again = dataclasses.replace(first, name="again")
-    joined = dataclasses.replace(first, source=("LICENCE.ACTIVE", "DA_GATE.OPEN"))
     new_flag = tuple(
         dataclasses.replace(reg, fields=(*reg.fields, dataclasses.replace(reg.fields[0], name="LATE", lsb=20)))
         if reg.name == "F_NVM" else reg for reg in contract.face_registers)
+    short = dataclasses.replace(contract, face_registers=tuple(
+        dataclasses.replace(reg, fields=tuple(dataclasses.replace(f, width=16) for f in reg.fields))
+        if reg.name == "EDIT_VALUE_LO" else reg for reg in contract.face_registers))
     return [
         ("a field dropped", pub_with(*others), contract, "DA_GATE.OPEN is in no type"),
         ("a field named twice", pub_with(first, again, *others), contract, "DA_GATE.OPEN is in two places"),
         ("a field the contract does not have", pub_with(unknown, *others), contract,
          "mbx_pub_t.da_gate carries DA_GATE.SHUT"),
-        ("two short words joined as one", pub_with(joined, *others), contract, "one is not 32 bits wide"),
+        ("a short word joined as a low one", mailbox_types.TYPES, short, "one is not 32 bits wide"),
+        ("the low word joined first",
+         table("mbx_edit_q_t", value=("value", "EDIT_VALUE_LO.VALUE", "EDIT_VALUE_HI.VALUE")), contract,
+         "the high word comes first"),
         ("four words joined in one member",
          table("mbx_edit_q_t", value=(), record=("record", "EDIT_RECORD_HI.RECORD", "EDIT_RECORD_LO.RECORD",
                                                  "EDIT_VALUE_HI.VALUE", "EDIT_VALUE_LO.VALUE")),
@@ -330,12 +335,44 @@ def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Struct
     ]
 
 
+def _event_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.EventRow, ...], Contract, str]]:
+    """(arm, table of events, contract, the words of the refusal the arm must meet)."""
+    def table(**changed: tuple[str, ...]) -> tuple[mailbox_types.EventRow, ...]:
+        """The table with rows changed: a field's name = (its new name, its sources), () drops it."""
+        rows = [(changed.get(name, (name, *sources)), doc) for name, sources, doc in mailbox_types.EVENTS]
+        return tuple((row[0], tuple(row[1:]), doc) for row, doc in rows if row)
+
+    link = next(e for e in contract.event_types if e.name == "LINK")
+    late = dataclasses.replace(contract, event_types=(*contract.event_types, dataclasses.replace(link, name="LATE")))
+    no_tick = dataclasses.replace(contract, event_types=tuple(e for e in contract.event_types if e.name != "TICK"))
+    return [
+        ("an event dropped", table(link_up=()), contract, "the event source LINK is in no type"),
+        ("a field of an event's record dropped", table(gptp_domain=()), contract,
+         "the event source GM.W3.DOMAIN is in no type"),
+        ("half of a joined field dropped", table(gm_id=("gm_id", "GM.W2.ID_HI")), contract,
+         "the event source GM.W1.ID_LO is in no type"),
+        ("the low word of a joined field first", table(gm_id=("gm_id", "GM.W1.ID_LO", "GM.W2.ID_HI")), contract,
+         "the high word comes first"),
+        ("an event the contract does not have", table(link_up=("link_up", "LINK_UP")), contract,
+         "mbx_evt_sys_t carries LINK_UP"),
+        ("an event the mailbox makes itself", table(link_up=("link_up", "TICK")), contract,
+         "mbx_evt_sys_t carries TICK"),
+        ("two fields of one name", table(gm_change_p=("link_up", "GM")), contract, "has link_up as the name of two"),
+        ("two fields of one source", table(gm_change_p=("gm_change_p", "LINK")), contract,
+         "has LINK as the source of two"),
+        ("a new event in the contract", mailbox_types.EVENTS, late, "the event source LATE is in no type"),
+        ("an own event gone from the contract", mailbox_types.EVENTS, no_tick, "the contract has no event TICK"),
+    ]
+
+
 def _type_selftest(contract: Contract) -> int:
-    """The table of types refuses each planted defect by its words. Returns the arms that did not bite."""
+    """The tables of types and events refuse each planted defect by its words. Returns the arms that did not bite."""
     failures = 0
-    for arm, types, variant, words in _type_arms(contract):
+    arms = ([(arm, types, mailbox_types.EVENTS, *rest) for arm, types, *rest in _type_arms(contract)]
+            + [(arm, mailbox_types.TYPES, events, *rest) for arm, events, *rest in _event_arms(contract)])
+    for arm, types, events, variant, words in arms:
         try:
-            mailbox_types.check(variant, types)
+            mailbox_types.check(variant, types, events)
             said = "accepted"
         except ContractError as exc:
             said = str(exc)
@@ -370,6 +407,9 @@ def _type_output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str
         ("SV package type with a group of flags as plain bits",
          _plant(base, pkg, "    mbx_restore_t restore;", "    logic [5:0] restore;"),
          "mbx_face_t differs from the contract in restore"),
+        ("SV package type the contract does not have",
+         _plant(base, pkg, "  } mbx_gsi_q_t;", "  } mbx_gsi_q_t;\n\n  typedef struct packed {\n    logic late;\n"
+                "  } mbx_late_t;"), "the type mbx_late_t is not in the contract"),
         ("SV package type written twice, the first one wrong",
          _plant(base, pkg, "  //! the one-bit fields of F_NVM,", "  typedef struct packed {\n    logic [1:0] backed;\n"
                 "  } mbx_nvm_t;\n\n  //! the one-bit fields of F_NVM,"), "the type mbx_nvm_t is written twice"),
@@ -559,6 +599,7 @@ def _contract_arms() -> list[tuple[str, str, str]]:
          "request: [CTR_REQ, CTR_STATUS]}"),
         ("face commit readable", "    - name: F_COMMIT\n      offset: 0x018\n      access: wo",
          "    - name: F_COMMIT\n      offset: 0x018\n      access: rw"),
+        ("face ready level of two bits", "{name: READY, lsb: 0, width: 1,", "{name: READY, lsb: 0, width: 2,"),
         ("face source register not a setting", "    - name: F_PT_OFFSET\n      offset: 0x0\n      access: rw",
          "    - name: F_PT_OFFSET\n      offset: 0x0\n      access: ro"),
         ("counter changes with no holdoff", "  holdoff_ms: 1000", "  holdoff_ms: 0"),
@@ -719,7 +760,7 @@ def selftest() -> int:
             planted.write_text(text.replace(old, new), encoding="utf-8")
             try:
                 variant = load(planted)
-                emit_sv_top(variant)   # before the types' check, which would refuse some of these too
+                emit_sv_top(variant)   # its own wiring check first: the types' check would refuse some of these too
                 generate(variant)
                 print(f"[FAIL] contract arm {arm}: accepted")
                 failures += 1

@@ -97,8 +97,8 @@ module tb_mbx_top
   input  wire                        ms_tick_p_i,    //! one-cycle pulse per millisecond
   input  wire  [MBX_N_IF_C-1:0]      link_up_i,      //! link level per interface
   input  wire  [MBX_N_IF_C-1:0]      gm_change_p_i,  //! grandmaster change pulse per interface
-  input  wire  [MBX_N_IF_C*64-1:0]   gm_id_i,        //! gptp_grandmaster_id per interface
-  input  wire  [MBX_N_IF_C*8-1:0]    gptp_domain_i,  //! gptp_domain_number per interface
+  input  wire  [MBX_N_IF_C-1:0][63:0] gm_id_i,  //! gptp_grandmaster_id per interface
+  input  wire  [MBX_N_IF_C-1:0][7:0] gptp_domain_i,  //! gptp_domain_number per interface
 
   input  wire                        rx_valid_i,     //! ingress byte offered
   output logic                       rx_ready_o,     //! ingress byte taken
@@ -113,103 +113,103 @@ module tb_mbx_top
   output logic [MBX_IF_W_C-1:0]      tx_if_o,        //! egress interface
   output logic [MBX_CH_W_C-1:0]      tx_ch_o,        //! egress channel
 
-  // the publication block's outputs, KL_mbx's own (lane F-INT)
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0]          pub_da_gate_o,     //! DA_GATE.OPEN
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0]          pub_licence_o,     //! LICENCE.ACTIVE
-  output logic [MBX_N_IF_C*MBX_IDLE_SLOPE_BPS_WIDTH_C-1:0]   pub_idle_slope_bps_o, //! IDLE_SLOPE.BPS
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_VID_WIDTH_C-1:0]    pub_dom_vid_o,     //! SR_DOMAIN.VID
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] pub_dom_prio_o,  //! SR_DOMAIN.PRIORITY
-  output logic [MBX_N_IF_C*MBX_SR_DOMAIN_ADOPTED_WIDTH_C-1:0]  pub_dom_adopted_o, //! SR_DOMAIN.ADOPTED
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C-1:0]          pub_talker_decl_o, //! TALKER_DECL.DECLARED
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*64-1:0]       pub_src_sid_o,     //! SRC_SID_HI:SRC_SID_LO per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0]            pub_bound_o,       //! BINDING.BOUND per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0]            pub_sid_valid_o,   //! BINDING.SID_VALID per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C-1:0]            pub_started_o,     //! BINDING.STARTED per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*64-1:0]         pub_sid_o,         //! SID_HI:SID_LO per sink
+  // the publication block, field by field (g_pins)
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0] pub_da_gate_o,  //! DA_GATE.OPEN
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0] pub_licence_o,  //! LICENCE.ACTIVE
+  output logic [MBX_N_IF_C-1:0][MBX_IDLE_SLOPE_BPS_WIDTH_C-1:0] pub_idle_slope_bps_o,  //! IDLE_SLOPE.BPS
+  output logic [MBX_N_IF_C-1:0][MBX_SR_DOMAIN_VID_WIDTH_C-1:0] pub_dom_vid_o,  //! SR_DOMAIN.VID
+  output logic [MBX_N_IF_C-1:0][MBX_SR_DOMAIN_PRIORITY_WIDTH_C-1:0] pub_dom_prio_o,  //! SR_DOMAIN.PRIORITY
+  output logic [MBX_N_IF_C-1:0][MBX_SR_DOMAIN_ADOPTED_WIDTH_C-1:0] pub_dom_adopted_o,  //! SR_DOMAIN.ADOPTED
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0] pub_talker_decl_o,  //! TALKER_DECL.DECLARED
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0][63:0] pub_src_sid_o,  //! SRC_SID_HI:SRC_SID_LO per source
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0] pub_bound_o,  //! BINDING.BOUND per sink
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0] pub_sid_valid_o,  //! BINDING.SID_VALID per sink
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0] pub_started_o,  //! BINDING.STARTED per sink
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0][63:0] pub_sid_o,  //! SID_HI:SID_LO per sink
 
-  // the face block's ports, KL_mbx's own (contract 2.3): the bench answers the
+  // the face block (contract 2.3), field by field (g_pins): the bench answers the
   // windows and acknowledges the commits as the datapath of the split would
   // the face block: the settings, held from a commit until its acknowledgement
-  output logic [MBX_N_IF_C-1:0] fw_send_o,   //! a commit waits for its acknowledgement: every fw_*_o holds
+  output logic [MBX_N_IF_C-1:0] fw_send_o,   //! a commit waits for its acknowledgement: every fw_*_o below holds
   input  wire  [MBX_N_IF_C-1:0] fw_ack_p_i,   //! one-cycle pulse per interface: the datapath took the commit
-  output logic [MBX_N_IF_C*MBX_F_CTRL_READY_WIDTH_C-1:0] fw_ctrl_ready_o,   //! F_CTRL.READY per interface
-  output logic [MBX_N_IF_C*MBX_F_ENTITY_CUR_CONFIG_WIDTH_C-1:0] fw_entity_cur_config_o,   //! F_ENTITY.CUR_CONFIG per interface
-  output logic [MBX_N_IF_C*MBX_F_ENTITY_IDENTIFY_WIDTH_C-1:0] fw_entity_identify_o,   //! F_ENTITY.IDENTIFY per interface
-  output logic [MBX_N_IF_C*MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C-1:0] fw_clock_source_index_o,   //! F_CLOCK.SOURCE_INDEX per interface
-  output logic [MBX_N_IF_C*MBX_F_AECP_LOCK_HELD_WIDTH_C-1:0] fw_aecp_lock_held_o,   //! F_AECP.LOCK_HELD per interface
-  output logic [MBX_N_IF_C*MBX_F_AECP_DYN_DIRTY_WIDTH_C-1:0] fw_aecp_dyn_dirty_o,   //! F_AECP.DYN_DIRTY per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_BUSY_WIDTH_C-1:0] fw_restore_busy_o,   //! F_RESTORE.BUSY per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_DONE_WIDTH_C-1:0] fw_restore_done_o,   //! F_RESTORE.DONE per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_FAIL_WIDTH_C-1:0] fw_restore_fail_o,   //! F_RESTORE.FAIL per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_BLANK_WIDTH_C-1:0] fw_restore_blank_o,   //! F_RESTORE.BLANK per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_CLOSED_WIDTH_C-1:0] fw_restore_closed_o,   //! F_RESTORE.CLOSED per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_RB_WIDTH_C-1:0] fw_restore_rb_o,   //! F_RESTORE.RB per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_RS_CAUSE_WIDTH_C-1:0] fw_restore_rs_cause_o,   //! F_RESTORE.RS_CAUSE per interface
-  output logic [MBX_N_IF_C*MBX_F_RESTORE_CAUSE_WIDTH_C-1:0] fw_restore_cause_o,   //! F_RESTORE.CAUSE per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_BACKED_WIDTH_C-1:0] fw_nvm_backed_o,   //! F_NVM.BACKED per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_ALARM_WIDTH_C-1:0] fw_nvm_alarm_o,   //! F_NVM.ALARM per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_DIRTY_WIDTH_C-1:0] fw_nvm_dirty_o,   //! F_NVM.DIRTY per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_STALE_WIDTH_C-1:0] fw_nvm_stale_o,   //! F_NVM.STALE per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_PEND_WIDTH_C-1:0] fw_nvm_pend_o,   //! F_NVM.PEND per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_IMG_VALID_WIDTH_C-1:0] fw_nvm_img_valid_o,   //! F_NVM.IMG_VALID per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_OWED_WIDTH_C-1:0] fw_nvm_owed_o,   //! F_NVM.OWED per interface
-  output logic [MBX_N_IF_C*MBX_F_NVM_VERDICT_WIDTH_C-1:0] fw_nvm_verdict_o,   //! F_NVM.VERDICT per interface
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*32-1:0] fw_pt_offset_ns_o,   //! F_PT_OFFSET.NS per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_pt_offset_v_o,   //! F_SRC_VALID.PT_OFFSET per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*64-1:0] fw_fmt_out_o,   //! F_FMT_OUT_HI.FMT:F_FMT_OUT_LO.FMT per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SOURCES_C*1-1:0] fw_fmt_out_v_o,   //! F_SRC_VALID.FMT_OUT per source
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*64-1:0] fw_fmt_in_o,   //! F_FMT_IN_HI.FMT:F_FMT_IN_LO.FMT per sink
-  output logic [MBX_N_IF_C*MBX_N_PUB_SINKS_C*1-1:0] fw_fmt_in_v_o,   //! F_SNK_VALID.FMT_IN per sink
+  output logic [MBX_N_IF_C-1:0][MBX_F_CTRL_READY_WIDTH_C-1:0] fw_ctrl_ready_o,  //! F_CTRL.READY per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_ENTITY_CUR_CONFIG_WIDTH_C-1:0] fw_entity_cur_config_o,  //! F_ENTITY.CUR_CONFIG per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_ENTITY_IDENTIFY_WIDTH_C-1:0] fw_entity_identify_o,  //! F_ENTITY.IDENTIFY per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C-1:0] fw_clock_source_index_o,  //! F_CLOCK.SOURCE_INDEX per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_AECP_LOCK_HELD_WIDTH_C-1:0] fw_aecp_lock_held_o,  //! F_AECP.LOCK_HELD per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_AECP_DYN_DIRTY_WIDTH_C-1:0] fw_aecp_dyn_dirty_o,  //! F_AECP.DYN_DIRTY per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_BUSY_WIDTH_C-1:0] fw_restore_busy_o,  //! F_RESTORE.BUSY per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_DONE_WIDTH_C-1:0] fw_restore_done_o,  //! F_RESTORE.DONE per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_FAIL_WIDTH_C-1:0] fw_restore_fail_o,  //! F_RESTORE.FAIL per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_BLANK_WIDTH_C-1:0] fw_restore_blank_o,  //! F_RESTORE.BLANK per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_CLOSED_WIDTH_C-1:0] fw_restore_closed_o,  //! F_RESTORE.CLOSED per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_RB_WIDTH_C-1:0] fw_restore_rb_o,  //! F_RESTORE.RB per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_RS_CAUSE_WIDTH_C-1:0] fw_restore_rs_cause_o,  //! F_RESTORE.RS_CAUSE per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_RESTORE_CAUSE_WIDTH_C-1:0] fw_restore_cause_o,  //! F_RESTORE.CAUSE per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_BACKED_WIDTH_C-1:0] fw_nvm_backed_o,  //! F_NVM.BACKED per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_ALARM_WIDTH_C-1:0] fw_nvm_alarm_o,  //! F_NVM.ALARM per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_DIRTY_WIDTH_C-1:0] fw_nvm_dirty_o,  //! F_NVM.DIRTY per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_STALE_WIDTH_C-1:0] fw_nvm_stale_o,  //! F_NVM.STALE per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_PEND_WIDTH_C-1:0] fw_nvm_pend_o,  //! F_NVM.PEND per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_IMG_VALID_WIDTH_C-1:0] fw_nvm_img_valid_o,  //! F_NVM.IMG_VALID per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_OWED_WIDTH_C-1:0] fw_nvm_owed_o,  //! F_NVM.OWED per interface
+  output logic [MBX_N_IF_C-1:0][MBX_F_NVM_VERDICT_WIDTH_C-1:0] fw_nvm_verdict_o,  //! F_NVM.VERDICT per interface
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0][31:0] fw_pt_offset_ns_o,  //! F_PT_OFFSET.NS per source
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0] fw_pt_offset_v_o,  //! F_SRC_VALID.PT_OFFSET per source
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0][63:0] fw_fmt_out_o,  //! F_FMT_OUT_HI.FMT:F_FMT_OUT_LO.FMT per source
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SOURCES_C-1:0] fw_fmt_out_v_o,  //! F_SRC_VALID.FMT_OUT per source
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0][63:0] fw_fmt_in_o,  //! F_FMT_IN_HI.FMT:F_FMT_IN_LO.FMT per sink
+  output logic [MBX_N_IF_C-1:0][MBX_N_PUB_SINKS_C-1:0] fw_fmt_in_v_o,  //! F_SNK_VALID.FMT_IN per sink
   // the CTR window: the request holds from its GO until its answer or 64 cycles
   output logic [MBX_N_IF_C-1:0] ctr_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] ctr_type_o,   //! CTR_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] ctr_index_o,   //! CTR_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*6-1:0] ctr_word_o,   //! CTR_WORD.WORD per interface
+  output logic [MBX_N_IF_C-1:0][MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_tag_o,  //! the open request's tag
+  output logic [MBX_N_IF_C-1:0][15:0] ctr_type_o,  //! CTR_REQ.TYPE per interface
+  output logic [MBX_N_IF_C-1:0][15:0] ctr_index_o,  //! CTR_REQ.INDEX per interface
+  output logic [MBX_N_IF_C-1:0][5:0] ctr_word_o,  //! CTR_WORD.WORD per interface
   input  wire  [MBX_N_IF_C-1:0] ctr_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*32-1:0] ctr_ans_data_i,   //! the answer, valid with ctr_ans_p_i
+  input  wire  [MBX_N_IF_C-1:0][MBX_CTR_STATUS_TAG_WIDTH_C-1:0] ctr_ans_tag_i,  //! the tag of the request it answers
+  input  wire  [MBX_N_IF_C-1:0][31:0] ctr_ans_data_i,  //! the answer, valid with ctr_ans_p_i
   // the AMAP window: the request holds from its GO until its answer or 64 cycles
   output logic [MBX_N_IF_C-1:0] amap_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] amap_type_o,   //! AMAP_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] amap_index_o,   //! AMAP_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*16-1:0] amap_map_index_o,   //! AMAP_PAGE.MAP_INDEX per interface
-  output logic [MBX_N_IF_C*2-1:0] amap_sel_o,   //! AMAP_PAGE.SEL per interface
-  output logic [MBX_N_IF_C*8-1:0] amap_rec_o,   //! AMAP_PAGE.REC per interface
+  output logic [MBX_N_IF_C-1:0][MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_tag_o,  //! the open request's tag
+  output logic [MBX_N_IF_C-1:0][15:0] amap_type_o,  //! AMAP_REQ.TYPE per interface
+  output logic [MBX_N_IF_C-1:0][15:0] amap_index_o,  //! AMAP_REQ.INDEX per interface
+  output logic [MBX_N_IF_C-1:0][15:0] amap_map_index_o,  //! AMAP_PAGE.MAP_INDEX per interface
+  output logic [MBX_N_IF_C-1:0][1:0] amap_sel_o,  //! AMAP_PAGE.SEL per interface
+  output logic [MBX_N_IF_C-1:0][7:0] amap_rec_o,  //! AMAP_PAGE.REC per interface
   input  wire  [MBX_N_IF_C-1:0] amap_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] amap_ans_data_i,   //! the answer, valid with amap_ans_p_i
+  input  wire  [MBX_N_IF_C-1:0][MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] amap_ans_tag_i,  //! the tag of the request it answers
+  input  wire  [MBX_N_IF_C-1:0][63:0] amap_ans_data_i,  //! the answer, valid with amap_ans_p_i
   // the EDIT window: the request holds from its GO until its answer or 64 cycles
   output logic [MBX_N_IF_C-1:0] edit_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] edit_type_o,   //! EDIT_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] edit_index_o,   //! EDIT_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*3-1:0] edit_phase_o,   //! EDIT_BEAT.PHASE per interface
-  output logic [MBX_N_IF_C*1-1:0] edit_remove_o,   //! EDIT_BEAT.REMOVE per interface
-  output logic [MBX_N_IF_C*8-1:0] edit_rec_o,   //! EDIT_BEAT.REC per interface
-  output logic [MBX_N_IF_C*16-1:0] edit_count_o,   //! EDIT_BEAT.COUNT per interface
-  output logic [MBX_N_IF_C*64-1:0] edit_record_o,   //! EDIT_RECORD_HI.RECORD:EDIT_RECORD_LO.RECORD per interface
-  output logic [MBX_N_IF_C*64-1:0] edit_value_o,   //! EDIT_VALUE_HI.VALUE:EDIT_VALUE_LO.VALUE per interface
+  output logic [MBX_N_IF_C-1:0][MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_tag_o,  //! the open request's tag
+  output logic [MBX_N_IF_C-1:0][15:0] edit_type_o,  //! EDIT_REQ.TYPE per interface
+  output logic [MBX_N_IF_C-1:0][15:0] edit_index_o,  //! EDIT_REQ.INDEX per interface
+  output logic [MBX_N_IF_C-1:0][2:0] edit_phase_o,  //! EDIT_BEAT.PHASE per interface
+  output logic [MBX_N_IF_C-1:0] edit_remove_o,  //! EDIT_BEAT.REMOVE per interface
+  output logic [MBX_N_IF_C-1:0][7:0] edit_rec_o,  //! EDIT_BEAT.REC per interface
+  output logic [MBX_N_IF_C-1:0][15:0] edit_count_o,  //! EDIT_BEAT.COUNT per interface
+  output logic [MBX_N_IF_C-1:0][63:0] edit_record_o,  //! EDIT_RECORD_HI.RECORD:EDIT_RECORD_LO.RECORD per interface
+  output logic [MBX_N_IF_C-1:0][63:0] edit_value_o,  //! EDIT_VALUE_HI.VALUE:EDIT_VALUE_LO.VALUE per interface
   input  wire  [MBX_N_IF_C-1:0] edit_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] edit_ans_data_i,   //! the answer, valid with edit_ans_p_i
+  input  wire  [MBX_N_IF_C-1:0][MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] edit_ans_tag_i,  //! the tag of the request it answers
+  input  wire  [MBX_N_IF_C-1:0][63:0] edit_ans_data_i,  //! the answer, valid with edit_ans_p_i
   // the GSI window: the request holds from its GO until its answer or 64 cycles
   output logic [MBX_N_IF_C-1:0] gsi_req_o,   //! a request is open: its fields and tag hold
-  output logic [MBX_N_IF_C*MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_tag_o,   //! the open request's tag
-  output logic [MBX_N_IF_C*16-1:0] gsi_type_o,   //! GSI_REQ.TYPE per interface
-  output logic [MBX_N_IF_C*16-1:0] gsi_index_o,   //! GSI_REQ.INDEX per interface
-  output logic [MBX_N_IF_C*2-1:0] gsi_kind_o,   //! GSI_SEL.KIND per interface
-  output logic [MBX_N_IF_C*4-1:0] gsi_sel_o,   //! GSI_SEL.SEL per interface
-  output logic [MBX_N_IF_C*8-1:0] gsi_ord_o,   //! GSI_SEL.ORD per interface
-  output logic [MBX_N_IF_C*64-1:0] gsi_prop_o,   //! GSI_PROP_HI.FMT:GSI_PROP_LO.FMT per interface
+  output logic [MBX_N_IF_C-1:0][MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_tag_o,  //! the open request's tag
+  output logic [MBX_N_IF_C-1:0][15:0] gsi_type_o,  //! GSI_REQ.TYPE per interface
+  output logic [MBX_N_IF_C-1:0][15:0] gsi_index_o,  //! GSI_REQ.INDEX per interface
+  output logic [MBX_N_IF_C-1:0][1:0] gsi_kind_o,  //! GSI_SEL.KIND per interface
+  output logic [MBX_N_IF_C-1:0][3:0] gsi_sel_o,  //! GSI_SEL.SEL per interface
+  output logic [MBX_N_IF_C-1:0][7:0] gsi_ord_o,  //! GSI_SEL.ORD per interface
+  output logic [MBX_N_IF_C-1:0][63:0] gsi_prop_o,  //! GSI_PROP_HI.FMT:GSI_PROP_LO.FMT per interface
   input  wire  [MBX_N_IF_C-1:0] gsi_ans_p_i,   //! one-cycle pulse: the answer, with its data and tag
-  input  wire  [MBX_N_IF_C*MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_ans_tag_i,   //! the tag of the request it answers
-  input  wire  [MBX_N_IF_C*64-1:0] gsi_ans_data_i,   //! the answer, valid with gsi_ans_p_i
+  input  wire  [MBX_N_IF_C-1:0][MBX_GSI_STATUS_TAG_WIDTH_C-1:0] gsi_ans_tag_i,  //! the tag of the request it answers
+  input  wire  [MBX_N_IF_C-1:0][63:0] gsi_ans_data_i,  //! the answer, valid with gsi_ans_p_i
   // the face block's events, one-cycle pulses per interface with their qualifiers
   input  wire  [MBX_N_IF_C-1:0] ctr_chg_p_i,   //! a served descriptor's counters moved
-  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_type_i,   //! its descriptor_type, valid with ctr_chg_p_i
-  input  wire  [MBX_N_IF_C*16-1:0] ctr_chg_index_i,   //! its descriptor_index, valid with ctr_chg_p_i
+  input  wire  [MBX_N_IF_C-1:0][15:0] ctr_chg_type_i,  //! its descriptor_type, valid with ctr_chg_p_i
+  input  wire  [MBX_N_IF_C-1:0][15:0] ctr_chg_index_i,  //! its descriptor_index, valid with ctr_chg_p_i
   input  wire  [MBX_N_IF_C-1:0] avb_chg_p_i,   //! a served GET_AVB_INFO word changed
   input  wire  [MBX_N_IF_C-1:0] asp_chg_p_i,   //! the served AS_PATH sequence changed
   input  wire  [MBX_N_IF_C-1:0] amap_wr_p_i,   //! an edit's commit beat changed the live map
@@ -229,6 +229,120 @@ module tb_mbx_top
   output logic [1:0]                 probe_rx_hold_o   //! bit 0 a channel holds a frame (#917), bit 1 one holds
                                                        //! a frame while its bucket holds a token
 );
+
+  // KL_mbx's struct ports (contract 2.2 to 2.4), one struct an interface: the pins above give the harness each field
+  // on its own, and the mailbox of either form below takes the structs whole
+  mbx_pub_t          [MBX_N_IF_C-1:0] pub_w;       //! the publication block
+  mbx_face_t         [MBX_N_IF_C-1:0] face_w;      //! the settings
+  mbx_ctr_sys_req_t  [MBX_N_IF_C-1:0] ctr_req_w;   //! the CTR window: the open request
+  mbx_ctr_sys_ans_t  [MBX_N_IF_C-1:0] ctr_ans_w;   //! ...and its answer
+  mbx_amap_sys_req_t [MBX_N_IF_C-1:0] amap_req_w;  //! the AMAP window: the open request
+  mbx_amap_sys_ans_t [MBX_N_IF_C-1:0] amap_ans_w;  //! ...and its answer
+  mbx_edit_sys_req_t [MBX_N_IF_C-1:0] edit_req_w;  //! the EDIT window: the open request
+  mbx_edit_sys_ans_t [MBX_N_IF_C-1:0] edit_ans_w;  //! ...and its answer
+  mbx_gsi_sys_req_t  [MBX_N_IF_C-1:0] gsi_req_w;   //! the GSI window: the open request
+  mbx_gsi_sys_ans_t  [MBX_N_IF_C-1:0] gsi_ans_w;   //! ...and its answer
+  mbx_evt_sys_t      [MBX_N_IF_C-1:0] evt_w;       //! the events
+
+  for (genvar i = 0; i < int'(MBX_N_IF_C); i++) begin : g_pins
+    assign pub_da_gate_o[i]           = pub_w[i].da_gate;
+    assign pub_licence_o[i]           = pub_w[i].licence;
+    assign pub_idle_slope_bps_o[i]    = pub_w[i].idle_slope_bps;
+    assign pub_dom_vid_o[i]           = pub_w[i].dom_vid;
+    assign pub_dom_prio_o[i]          = pub_w[i].dom_prio;
+    assign pub_dom_adopted_o[i]       = pub_w[i].dom_adopted;
+    assign pub_talker_decl_o[i]       = pub_w[i].talker_decl;
+    assign pub_src_sid_o[i]           = pub_w[i].src_sid;
+    assign pub_bound_o[i]             = pub_w[i].bound;
+    assign pub_sid_valid_o[i]         = pub_w[i].sid_valid;
+    assign pub_started_o[i]           = pub_w[i].started;
+    assign pub_sid_o[i]               = pub_w[i].sid;
+
+    assign fw_entity_cur_config_o[i]  = face_w[i].cur_config;
+    assign fw_entity_identify_o[i]    = face_w[i].identify;
+    assign fw_clock_source_index_o[i] = face_w[i].clk_src_index;
+    assign fw_aecp_lock_held_o[i]     = face_w[i].lock_held;
+    assign fw_aecp_dyn_dirty_o[i]     = face_w[i].dyn_dirty;
+    assign fw_restore_busy_o[i]       = face_w[i].restore.busy;
+    assign fw_restore_done_o[i]       = face_w[i].restore.done;
+    assign fw_restore_fail_o[i]       = face_w[i].restore.fail;
+    assign fw_restore_blank_o[i]      = face_w[i].restore.blank;
+    assign fw_restore_closed_o[i]     = face_w[i].restore.closed;
+    assign fw_restore_rb_o[i]         = face_w[i].restore.rb;
+    assign fw_restore_rs_cause_o[i]   = face_w[i].rs_cause;
+    assign fw_restore_cause_o[i]      = face_w[i].restore_cause;
+    assign fw_nvm_backed_o[i]         = face_w[i].nvm.backed;
+    assign fw_nvm_alarm_o[i]          = face_w[i].nvm.alarm;
+    assign fw_nvm_dirty_o[i]          = face_w[i].nvm.dirty;
+    assign fw_nvm_stale_o[i]          = face_w[i].nvm.stale;
+    assign fw_nvm_pend_o[i]           = face_w[i].nvm.pend;
+    assign fw_nvm_img_valid_o[i]      = face_w[i].nvm.img_valid;
+    assign fw_nvm_owed_o[i]           = face_w[i].nvm.owed;
+    assign fw_nvm_verdict_o[i]        = face_w[i].nvm_verdict;
+    assign fw_pt_offset_ns_o[i]       = face_w[i].pt_offset_ns;
+    assign fw_pt_offset_v_o[i]        = face_w[i].pt_offset_v;
+    assign fw_fmt_out_o[i]            = face_w[i].fmt_out;
+    assign fw_fmt_out_v_o[i]          = face_w[i].fmt_out_v;
+    assign fw_fmt_in_o[i]             = face_w[i].fmt_in;
+    assign fw_fmt_in_v_o[i]           = face_w[i].fmt_in_v;
+
+    assign ctr_req_o[i]               = ctr_req_w[i].req;
+    assign ctr_tag_o[i]               = ctr_req_w[i].tag;
+    assign ctr_type_o[i]              = ctr_req_w[i].q.desc_type;
+    assign ctr_index_o[i]             = ctr_req_w[i].q.desc_index;
+    assign ctr_word_o[i]              = ctr_req_w[i].q.word;
+    assign ctr_ans_w[i].ans_p         = ctr_ans_p_i[i];
+    assign ctr_ans_w[i].tag           = ctr_ans_tag_i[i];
+    assign ctr_ans_w[i].data          = ctr_ans_data_i[i];
+
+    assign amap_req_o[i]              = amap_req_w[i].req;
+    assign amap_tag_o[i]              = amap_req_w[i].tag;
+    assign amap_type_o[i]             = amap_req_w[i].q.desc_type;
+    assign amap_index_o[i]            = amap_req_w[i].q.desc_index;
+    assign amap_map_index_o[i]        = amap_req_w[i].q.map_index;
+    assign amap_sel_o[i]              = amap_req_w[i].q.sel;
+    assign amap_rec_o[i]              = amap_req_w[i].q.rec;
+    assign amap_ans_w[i].ans_p        = amap_ans_p_i[i];
+    assign amap_ans_w[i].tag          = amap_ans_tag_i[i];
+    assign amap_ans_w[i].data         = amap_ans_data_i[i];
+
+    assign edit_req_o[i]              = edit_req_w[i].req;
+    assign edit_tag_o[i]              = edit_req_w[i].tag;
+    assign edit_type_o[i]             = edit_req_w[i].q.desc_type;
+    assign edit_index_o[i]            = edit_req_w[i].q.desc_index;
+    assign edit_phase_o[i]            = edit_req_w[i].q.phase;
+    assign edit_remove_o[i]           = edit_req_w[i].q.remove;
+    assign edit_rec_o[i]              = edit_req_w[i].q.rec;
+    assign edit_count_o[i]            = edit_req_w[i].q.count;
+    assign edit_record_o[i]           = edit_req_w[i].q.record;
+    assign edit_value_o[i]            = edit_req_w[i].q.value;
+    assign edit_ans_w[i].ans_p        = edit_ans_p_i[i];
+    assign edit_ans_w[i].tag          = edit_ans_tag_i[i];
+    assign edit_ans_w[i].data         = edit_ans_data_i[i];
+
+    assign gsi_req_o[i]               = gsi_req_w[i].req;
+    assign gsi_tag_o[i]               = gsi_req_w[i].tag;
+    assign gsi_type_o[i]              = gsi_req_w[i].q.desc_type;
+    assign gsi_index_o[i]             = gsi_req_w[i].q.desc_index;
+    assign gsi_kind_o[i]              = gsi_req_w[i].q.kind;
+    assign gsi_sel_o[i]               = gsi_req_w[i].q.sel;
+    assign gsi_ord_o[i]               = gsi_req_w[i].q.ord;
+    assign gsi_prop_o[i]              = gsi_req_w[i].q.prop;
+    assign gsi_ans_w[i].ans_p         = gsi_ans_p_i[i];
+    assign gsi_ans_w[i].tag           = gsi_ans_tag_i[i];
+    assign gsi_ans_w[i].data          = gsi_ans_data_i[i];
+
+    assign evt_w[i].ctr_chg_p         = ctr_chg_p_i[i];
+    assign evt_w[i].ctr_chg_type      = ctr_chg_type_i[i];
+    assign evt_w[i].ctr_chg_index     = ctr_chg_index_i[i];
+    assign evt_w[i].avb_chg_p         = avb_chg_p_i[i];
+    assign evt_w[i].asp_chg_p         = asp_chg_p_i[i];
+    assign evt_w[i].amap_wr_p         = amap_wr_p_i[i];
+    assign evt_w[i].link_up           = link_up_i[i];
+    assign evt_w[i].gm_change_p       = gm_change_p_i[i];
+    assign evt_w[i].gm_id             = gm_id_i[i];
+    assign evt_w[i].gptp_domain       = gptp_domain_i[i];
+  end : g_pins
 
   if (WRAP_P == 0) begin : g_bare
     logic                    host_req_w;
@@ -369,10 +483,6 @@ module tb_mbx_top
       .host_rdata_o  (host_rdata_w),
       .irq_o         (irq_o),
       .ms_tick_p_i   (ms_tick_p_i),
-      .link_up_i     (link_up_i),
-      .gm_change_p_i (gm_change_p_i),
-      .gm_id_i       (gm_id_i),
-      .gptp_domain_i (gptp_domain_i),
       .rx_valid_i    (rx_valid_i),
       .rx_ready_o    (rx_ready_o),
       .rx_data_i     (rx_data_i),
@@ -384,96 +494,20 @@ module tb_mbx_top
       .tx_last_o     (tx_last_o),
       .tx_if_o       (tx_if_o),
       .tx_ch_o       (tx_ch_o),
-      .pub_da_gate_o     (pub_da_gate_o),
-      .pub_licence_o     (pub_licence_o),
-      .pub_idle_slope_bps_o (pub_idle_slope_bps_o),
-      .pub_dom_vid_o     (pub_dom_vid_o),
-      .pub_dom_prio_o    (pub_dom_prio_o),
-      .pub_dom_adopted_o (pub_dom_adopted_o),
-      .pub_talker_decl_o (pub_talker_decl_o),
-      .pub_src_sid_o     (pub_src_sid_o),
-      .pub_bound_o       (pub_bound_o),
-      .pub_sid_valid_o   (pub_sid_valid_o),
-      .pub_started_o     (pub_started_o),
-      .pub_sid_o         (pub_sid_o),
-      .fw_send_o                (fw_send_o),
-      .fw_ack_p_i               (fw_ack_p_i),
-      .fw_ctrl_ready_o          (fw_ctrl_ready_o),
-      .fw_entity_cur_config_o   (fw_entity_cur_config_o),
-      .fw_entity_identify_o     (fw_entity_identify_o),
-      .fw_clock_source_index_o  (fw_clock_source_index_o),
-      .fw_aecp_lock_held_o      (fw_aecp_lock_held_o),
-      .fw_aecp_dyn_dirty_o      (fw_aecp_dyn_dirty_o),
-      .fw_restore_busy_o        (fw_restore_busy_o),
-      .fw_restore_done_o        (fw_restore_done_o),
-      .fw_restore_fail_o        (fw_restore_fail_o),
-      .fw_restore_blank_o       (fw_restore_blank_o),
-      .fw_restore_closed_o      (fw_restore_closed_o),
-      .fw_restore_rb_o          (fw_restore_rb_o),
-      .fw_restore_rs_cause_o    (fw_restore_rs_cause_o),
-      .fw_restore_cause_o       (fw_restore_cause_o),
-      .fw_nvm_backed_o          (fw_nvm_backed_o),
-      .fw_nvm_alarm_o           (fw_nvm_alarm_o),
-      .fw_nvm_dirty_o           (fw_nvm_dirty_o),
-      .fw_nvm_stale_o           (fw_nvm_stale_o),
-      .fw_nvm_pend_o            (fw_nvm_pend_o),
-      .fw_nvm_img_valid_o       (fw_nvm_img_valid_o),
-      .fw_nvm_owed_o            (fw_nvm_owed_o),
-      .fw_nvm_verdict_o         (fw_nvm_verdict_o),
-      .fw_pt_offset_ns_o        (fw_pt_offset_ns_o),
-      .fw_pt_offset_v_o         (fw_pt_offset_v_o),
-      .fw_fmt_out_o             (fw_fmt_out_o),
-      .fw_fmt_out_v_o           (fw_fmt_out_v_o),
-      .fw_fmt_in_o              (fw_fmt_in_o),
-      .fw_fmt_in_v_o            (fw_fmt_in_v_o),
-      .ctr_req_o                (ctr_req_o),
-      .ctr_tag_o                (ctr_tag_o),
-      .ctr_type_o               (ctr_type_o),
-      .ctr_index_o              (ctr_index_o),
-      .ctr_word_o               (ctr_word_o),
-      .ctr_ans_p_i              (ctr_ans_p_i),
-      .ctr_ans_tag_i            (ctr_ans_tag_i),
-      .ctr_ans_data_i           (ctr_ans_data_i),
-      .amap_req_o               (amap_req_o),
-      .amap_tag_o               (amap_tag_o),
-      .amap_type_o              (amap_type_o),
-      .amap_index_o             (amap_index_o),
-      .amap_map_index_o         (amap_map_index_o),
-      .amap_sel_o               (amap_sel_o),
-      .amap_rec_o               (amap_rec_o),
-      .amap_ans_p_i             (amap_ans_p_i),
-      .amap_ans_tag_i           (amap_ans_tag_i),
-      .amap_ans_data_i          (amap_ans_data_i),
-      .edit_req_o               (edit_req_o),
-      .edit_tag_o               (edit_tag_o),
-      .edit_type_o              (edit_type_o),
-      .edit_index_o             (edit_index_o),
-      .edit_phase_o             (edit_phase_o),
-      .edit_remove_o            (edit_remove_o),
-      .edit_rec_o               (edit_rec_o),
-      .edit_count_o             (edit_count_o),
-      .edit_record_o            (edit_record_o),
-      .edit_value_o             (edit_value_o),
-      .edit_ans_p_i             (edit_ans_p_i),
-      .edit_ans_tag_i           (edit_ans_tag_i),
-      .edit_ans_data_i          (edit_ans_data_i),
-      .gsi_req_o                (gsi_req_o),
-      .gsi_tag_o                (gsi_tag_o),
-      .gsi_type_o               (gsi_type_o),
-      .gsi_index_o              (gsi_index_o),
-      .gsi_kind_o               (gsi_kind_o),
-      .gsi_sel_o                (gsi_sel_o),
-      .gsi_ord_o                (gsi_ord_o),
-      .gsi_prop_o               (gsi_prop_o),
-      .gsi_ans_p_i              (gsi_ans_p_i),
-      .gsi_ans_tag_i            (gsi_ans_tag_i),
-      .gsi_ans_data_i           (gsi_ans_data_i),
-      .ctr_chg_p_i              (ctr_chg_p_i),
-      .ctr_chg_type_i           (ctr_chg_type_i),
-      .ctr_chg_index_i          (ctr_chg_index_i),
-      .avb_chg_p_i              (avb_chg_p_i),
-      .asp_chg_p_i              (asp_chg_p_i),
-      .amap_wr_p_i              (amap_wr_p_i)
+      .pub_o         (pub_w),
+      .fw_send_o     (fw_send_o),
+      .fw_ack_p_i    (fw_ack_p_i),
+      .fw_ctrl_ready_o(fw_ctrl_ready_o),
+      .face_o        (face_w),
+      .ctr_req_o     (ctr_req_w),
+      .ctr_ans_i     (ctr_ans_w),
+      .amap_req_o    (amap_req_w),
+      .amap_ans_i    (amap_ans_w),
+      .edit_req_o    (edit_req_w),
+      .edit_ans_i    (edit_ans_w),
+      .gsi_req_o     (gsi_req_w),
+      .gsi_ans_i     (gsi_ans_w),
+      .evt_i         (evt_w)
     );
   end : g_bare
   else begin : g_wrap
@@ -509,24 +543,11 @@ module tb_mbx_top
       .dma_rdata_i(32'h0), .dma_rresp_i(2'b00), .dma_rlast_i(1'b0),
       .ms_tick_p_i, .irq_o(), .reload_p_o(), .phy_mdc_o(), .phy_mdio_o(), .phy_mdio_oe_o(), .phy_mdio_i(1'b0),
       .phy_rst_o(), .phy_int_i(1'b0),
-      .link_up_i, .gm_change_p_i, .gm_id_i, .gptp_domain_i, .rx_valid_i, .rx_ready_o, .rx_data_i, .rx_last_i,
+      .rx_valid_i, .rx_ready_o, .rx_data_i, .rx_last_i,
       .rx_if_i, .tx_valid_o, .tx_ready_i, .tx_data_o, .tx_last_o, .tx_if_o, .tx_ch_o,
-      .pub_da_gate_o, .pub_licence_o, .pub_idle_slope_bps_o, .pub_dom_vid_o, .pub_dom_prio_o, .pub_dom_adopted_o,
-      .pub_talker_decl_o, .pub_src_sid_o, .pub_bound_o, .pub_sid_valid_o, .pub_started_o, .pub_sid_o,
-      .fw_send_o, .fw_ack_p_i, .fw_ctrl_ready_o, .fw_entity_cur_config_o, .fw_entity_identify_o,
-      .fw_clock_source_index_o, .fw_aecp_lock_held_o, .fw_aecp_dyn_dirty_o, .fw_restore_busy_o,
-      .fw_restore_done_o, .fw_restore_fail_o, .fw_restore_blank_o, .fw_restore_closed_o, .fw_restore_rb_o,
-      .fw_restore_rs_cause_o, .fw_restore_cause_o, .fw_nvm_backed_o, .fw_nvm_alarm_o, .fw_nvm_dirty_o,
-      .fw_nvm_stale_o, .fw_nvm_pend_o, .fw_nvm_img_valid_o, .fw_nvm_owed_o, .fw_nvm_verdict_o, .fw_pt_offset_ns_o,
-      .fw_pt_offset_v_o, .fw_fmt_out_o, .fw_fmt_out_v_o, .fw_fmt_in_o, .fw_fmt_in_v_o,
-      .ctr_req_o, .ctr_tag_o, .ctr_type_o, .ctr_index_o, .ctr_word_o, .ctr_ans_p_i, .ctr_ans_tag_i, .ctr_ans_data_i,
-      .amap_req_o, .amap_tag_o, .amap_type_o, .amap_index_o, .amap_map_index_o, .amap_sel_o, .amap_rec_o,
-      .amap_ans_p_i, .amap_ans_tag_i, .amap_ans_data_i,
-      .edit_req_o, .edit_tag_o, .edit_type_o, .edit_index_o, .edit_phase_o, .edit_remove_o, .edit_rec_o,
-      .edit_count_o, .edit_record_o, .edit_value_o, .edit_ans_p_i, .edit_ans_tag_i, .edit_ans_data_i,
-      .gsi_req_o, .gsi_tag_o, .gsi_type_o, .gsi_index_o, .gsi_kind_o, .gsi_sel_o, .gsi_ord_o, .gsi_prop_o,
-      .gsi_ans_p_i, .gsi_ans_tag_i, .gsi_ans_data_i,
-      .ctr_chg_p_i, .ctr_chg_type_i, .ctr_chg_index_i, .avb_chg_p_i, .asp_chg_p_i, .amap_wr_p_i
+      .pub_o(pub_w), .fw_send_o, .fw_ack_p_i, .fw_ctrl_ready_o, .face_o(face_w),
+      .ctr_req_o(ctr_req_w), .ctr_ans_i(ctr_ans_w), .amap_req_o(amap_req_w), .amap_ans_i(amap_ans_w),
+      .edit_req_o(edit_req_w), .edit_ans_i(edit_ans_w), .gsi_req_o(gsi_req_w), .gsi_ans_i(gsi_ans_w), .evt_i(evt_w)
     );
     /* verilator lint_on PINCONNECTEMPTY */
 

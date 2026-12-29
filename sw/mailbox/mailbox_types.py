@@ -13,10 +13,15 @@ added to the YAML cannot be forgotten on its way to the datapath.
 
 The one-bit fields of a register in ``FLAGS`` form a type of their own, in the
 register's bit order. A flag added to the contract needs no change here.
+
+``side_types`` adds the types of the mailbox's side of the clock crossing: a
+request and an answer for each window, and the events. Their fields come from
+the contract's windows and from ``EVENTS``.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 
@@ -49,6 +54,17 @@ class StructType:
     name: str
     valid: str
     members: tuple[Member, ...]
+
+
+@dataclass(frozen=True)
+class SideMember:
+    """One field of a type of the mailbox's side: its name, its width as the package writes it and as a number (a type
+    of its own: that type's name and 0), and what it says."""
+
+    name: str
+    width: str
+    bits: int
+    doc: str
 
 
 def _members(*rows: tuple[str, ...]) -> tuple[Member, ...]:
@@ -87,6 +103,28 @@ TYPES = (
         ("sel", "GSI_SEL.SEL"), ("ord", "GSI_SEL.ORD"), ("prop", "GSI_PROP_HI.FMT", "GSI_PROP_LO.FMT"))),
 )
 
+#: The events the datapath reports, highest bits first: a field's name, the fields of the event's record that give its
+#: width, high word first, and what it says. An event's name alone makes a field of one bit.
+EVENTS = (
+    ("ctr_chg_p", ("COUNTERS_CHANGED",), "pulse: a served descriptor's counters moved"),
+    ("ctr_chg_type", ("COUNTERS_CHANGED.W1.TYPE",), "its descriptor_type, valid with ctr_chg_p; ffff: all descriptors"),
+    ("ctr_chg_index", ("COUNTERS_CHANGED.W1.INDEX",), "its descriptor_index, valid with ctr_chg_p"),
+    ("avb_chg_p", ("AVB_INFO_CHANGED",), "pulse: a served GET_AVB_INFO word changed"),
+    ("asp_chg_p", ("AS_PATH_CHANGED",), "pulse: the served AS_PATH sequence changed"),
+    ("amap_wr_p", ("AMAP_LIVE_WRITE",), "pulse: an edit's commit beat changed the live map"),
+    ("link_up", ("LINK",), "a level, always valid: the link is up"),
+    ("gm_change_p", ("GM",), "pulse: the grandmaster changed"),
+    ("gm_id", ("GM.W2.ID_HI", "GM.W1.ID_LO"), "gptp_grandmaster_id, held from a cycle before gm_change_p"),
+    ("gptp_domain", ("GM.W3.DOMAIN",), "gptp_domain_number, held from a cycle before gm_change_p"),
+)
+#: Events the mailbox makes itself.
+OWN_EVENTS = {"TIMER", "TICK"}
+#: Fields of a datapath event's record that the mailbox fills itself, by the field's name.
+OWN_EVENT_FIELDS = {"COUNT": "how often the event came since its last record", "NOW_MS": "the mailbox's time",
+                    "ALL": "ctr_chg_type is ffff", "UP": "link_up itself"}
+
+EventRow = tuple[str, tuple[str, ...], str]
+
 
 def _fields(contract: Contract) -> dict[str, tuple[Register, Field, str]]:
     """Every field the types must carry: its register, itself, and the constant that counts its entries, if any."""
@@ -104,6 +142,67 @@ def _flags(contract: Contract, type_name: str) -> list[Field]:
     return sorted((f for f in reg.fields if f.width == 1), key=lambda f: -f.lsb)
 
 
+def _event_member(contract: Contract, name: str, source: tuple[str, ...], doc: str) -> SideMember:
+    """One field of the events' type, its width from the event's record."""
+    if "." not in source[0]:
+        return SideMember(name, "", 1, doc)
+    widths = {f"{e.name}.W{w.index}.{f.name}": f.width for e in contract.event_types for w in e.words for f in w.fields}
+    bits = sum(widths[s] for s in source)
+    # two words joined have their number of bits, a single field the constant that names it
+    text = str(bits - 1) if len(source) == 2 else f"MBX_EV_{source[0].replace('.', '_')}_WIDTH_C-1"
+    return SideMember(name, f"[{text}:0]", bits, doc)
+
+
+def side_types(contract: Contract) -> list[tuple[str, str, tuple[SideMember, ...]]]:
+    """The types of the mailbox's side, in its clock, clk_i: each one's name, when it is valid, and its fields."""
+    regs, out = {r.name: r for r in contract.face_registers}, []
+    for w in contract.face_windows:
+        low, tag = w.name.lower(), next(f.width for f in regs[w.status].fields if f.name == "TAG")
+        tag_range = f"[MBX_{w.status}_TAG_WIDTH_C-1:0]"
+        bits = 32 * len(w.data)
+        out.append((f"mbx_{low}_sys_req_t", f"the {w.name} window's request, in the mailbox's clock and reset: "
+                    "tag and q are valid and hold while req is high", (
+                        SideMember("req", "", 1, "a request is open, until its answer or its timeout"),
+                        SideMember("tag", tag_range, tag, "the request's tag"),
+                        SideMember("q", f"mbx_{low}_q_t", 0, "the question"))))
+        out.append((f"mbx_{low}_sys_ans_t", f"the {w.name} window's answer, in the mailbox's clock and reset: "
+                    "tag and data are valid with ans_p", (
+                        SideMember("ans_p", "", 1, "pulse: the answer"),
+                        SideMember("tag", tag_range, tag, "the tag of the request it answers"),
+                        SideMember("data", f"[{bits - 1}:0]", bits, "the answer"))))
+    out.append(("mbx_evt_sys_t", "the datapath's events, in the mailbox's clock and reset: each field says when it is "
+                "valid", tuple(_event_member(contract, *row) for row in EVENTS)))
+    return out
+
+
+def _check_joined(member: str, source: tuple[str, ...]) -> None:
+    """Of two words joined in one member, the first is the high one: the contract's names say which is which."""
+    if len(source) == 2 and not ("_HI" in source[0] and "_LO" in source[1]):
+        raise ContractError(f"{member} joins {source[0]} and {source[1]}: the high word comes first, the low one next")
+
+
+def _check_events(contract: Contract, events: tuple[EventRow, ...]) -> None:
+    """The events' type has each event of the datapath once, and each field of its record that the mailbox does not
+    fill itself."""
+    for name, row, _ in events:
+        _check_joined(f"mbx_evt_sys_t.{name}", row)
+    names = [name for name, *_ in events]
+    sources = [source for _, row, _ in events for source in row]
+    for what, listed in (("the name", names), ("the source", sources)):
+        for entry in sorted({e for e in listed if listed.count(e) > 1}):
+            raise ContractError(f"mbx_evt_sys_t has {entry} as {what} of two members")
+    known = {e.name for e in contract.event_types}
+    records = {f"{e.name}.W{w.index}.{f.name}" for e in contract.event_types if e.name not in OWN_EVENTS
+               for w in e.words for f in w.fields if f.name not in OWN_EVENT_FIELDS}
+    wanted = (known - OWN_EVENTS) | records
+    lost, extra = sorted(wanted - set(sources)), sorted(set(sources) - wanted)
+    if lost or extra or not OWN_EVENTS <= known:
+        raise ContractError("; ".join(
+            [f"the event source {s} is in no type: add it to mailbox_types.EVENTS" for s in lost]
+            + [f"mbx_evt_sys_t carries {s}, which no event of the datapath has" for s in extra]
+            + [f"the contract has no event {s}" for s in sorted(OWN_EVENTS - known)]))
+
+
 def _check_table(types: tuple[StructType, ...]) -> None:
     """Each member has a name of its own in its type, and one source, or two if they are register fields."""
     for struct in types:
@@ -114,12 +213,14 @@ def _check_table(types: tuple[StructType, ...]) -> None:
             if len(member.source) != 1 and (len(member.source) != 2 or member.source[0] in FLAGS):
                 raise ContractError(f"{struct.name}.{member.name} has {len(member.source)} sources: a group of flags "
                                     "has one, any other member one or two")
+            _check_joined(f"{struct.name}.{member.name}", member.source)
 
 
-def check(contract: Contract, types: tuple[StructType, ...] = TYPES) -> None:
+def check(contract: Contract, types: tuple[StructType, ...] = TYPES, events: tuple[EventRow, ...] = EVENTS) -> None:
     """Every contract field is in exactly one type, or named in NOT_CARRIED, and each member is one the types can
     hold."""
     _check_table(types)
+    _check_events(contract, events)
     fields = _fields(contract)
     carried: list[str] = []
     for struct in types:
@@ -175,7 +276,45 @@ def emit(contract: Contract) -> list[str]:
         out += [f"  //! {struct.valid}", "  typedef struct packed {"]
         out += [_member_lines(contract, m) for m in struct.members]
         out += [f"  }} {struct.name};", ""]
+    for name, valid, members in side_types(contract):
+        out += [f"  //! {valid}", "  typedef struct packed {"]
+        out += [f"    {f'logic {m.width}'.rstrip() if m.bits else m.width} {m.name};   //! {m.doc}" for m in members]
+        out += [f"  }} {name};", ""]
     return out
+
+
+def _stored(reg: Register, fld: Field, word: str, width: str) -> str:
+    """One field out of the register's stored word, at the field's width."""
+    return f"{width}'(mbx_field_f(32'({word}), MBX_{reg.name}_{fld.name}_LSB_C, MBX_{reg.name}_{fld.name}_WIDTH_C))"
+
+
+def assignments(contract: Contract, type_name: str, target: str) -> list[str]:
+    """KL_mbx's assignments of every field of ``target``, one value of the type, from the registers that store them:
+    ``<block>_<register>_r[i]``, and ``[i][e]`` for the entry e of a source or a sink."""
+    struct = next(t for t in TYPES if t.name == type_name)
+    fields, single, each = _fields(contract), [], {"MBX_N_PUB_SOURCES_C": [], "MBX_N_PUB_SINKS_C": []}
+    pub = {r.name for r in contract.pub_registers + contract.pub_source_registers + contract.pub_sink_registers}
+
+    def word(reg: Register, entry: str) -> str:
+        """The register's stored word."""
+        return f"{'pub' if reg.name in pub else 'face'}_{reg.name.lower()}_r[i]{entry}"
+
+    for m in struct.members:
+        if m.source[0] in FLAGS:
+            reg = next(r for r in contract.face_registers if r.name == FLAGS[m.source[0]])
+            single += [f"{target}.{m.name}.{f.name.lower()} = {_stored(reg, f, word(reg, ''), '1')};"
+                       for f in _flags(contract, m.source[0])]
+            continue
+        reg, fld, entries = fields[m.source[0]]
+        left, entry = (f"{target}.{m.name}[e]", "[e]") if entries else (f"{target}.{m.name}", "")
+        if len(m.source) == 2:
+            value = f"{{{', '.join(word(fields[s][0], entry) for s in m.source)}}}"
+        else:
+            value = _stored(reg, fld, word(reg, entry), f"MBX_{reg.name}_{fld.name}_WIDTH_C")
+        (each[entries] if entries else single).append(f"{left} = {value};")
+    loops = [[f"for (int e = 0; e < int'({count}); e++) begin", *(f"  {line}" for line in lines), "end"]
+             for count, lines in each.items() if lines]
+    return single + [line for loop in loops for line in loop]
 
 
 #: The form of one field: its kind, ``logic`` or the name of a flag type, and the number of entries of each of
@@ -204,7 +343,21 @@ def _wanted(contract: Contract, member: Member) -> Shape:
 def layout(contract: Contract) -> dict[str, list[tuple[str, Shape]]]:
     """Every type's fields and their forms, from the contract alone."""
     out = {name: [(f.name.lower(), ("logic", ())) for f in _flags(contract, name)] for name in FLAGS}
-    return out | {struct.name: [(m.name, _wanted(contract, m)) for m in struct.members] for struct in TYPES}
+    out |= {struct.name: [(m.name, _wanted(contract, m)) for m in struct.members] for struct in TYPES}
+    # a side member of one bit has no range, one that is a type of its own names it
+    return out | {name: [(m.name, ("logic", (m.bits,) if m.bits > 1 else ()) if m.bits else (m.width, ()))
+                         for m in members] for name, _, members in side_types(contract)}
+
+
+def widths(contract: Contract) -> dict[str, list[tuple[str, int]]]:
+    """Every type's fields with their numbers of bits, highest bits first: a Verilog parent sees a struct port as one
+    vector, and cuts it by this list."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for name, members in layout(contract).items():
+        # a field of a type of its own has that type's bits: the types it needs stand before it
+        out[name] = [(field, math.prod(shape[1]) if shape[0] == "logic" else sum(bits for _, bits in out[shape[0]]))
+                     for field, shape in members]
+    return out
 
 
 def _shape(kind: str, dims: str, constants: dict[str, int]) -> Shape:

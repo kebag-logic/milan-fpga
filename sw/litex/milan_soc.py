@@ -3270,39 +3270,14 @@ _CTRL_CDC_DP = {
     "d_asp_chg_p_i": "o_ctl_asp_chg_p", "d_amap_wr_p_i": "o_ctl_amap_wr_p", "d_link_up_i": "o_ctl_link_up",
     "d_gm_change_p_i": "o_ctl_gm_change_p", "d_gm_id_i": "o_ctl_gm_id", "d_gptp_domain_i": "o_ctl_gptp_domain",
 }
-#: KL_mbx_cdc's mailbox side, port by port: the KL_mbx face port it binds
+#: KL_mbx_cdc's mailbox side, port by port: the KL_mbx port it binds. Each is one struct of KL_mbx_pkg, the same on
+#: both modules, so the builder passes it whole and names no field.
 _CTRL_CDC_MBX = {
-    "m_fw_send_i": "fw_send_o", "m_fw_ack_p_o": "fw_ack_p_i", "m_fw_cur_config_i": "fw_entity_cur_config_o",
-    "m_fw_identify_i": "fw_entity_identify_o", "m_fw_clk_src_index_i": "fw_clock_source_index_o",
-    "m_fw_lock_held_i": "fw_aecp_lock_held_o", "m_fw_dyn_dirty_i": "fw_aecp_dyn_dirty_o",
-    "m_fw_pt_offset_ns_i": "fw_pt_offset_ns_o", "m_fw_pt_offset_v_i": "fw_pt_offset_v_o",
-    "m_fw_fmt_out_i": "fw_fmt_out_o", "m_fw_fmt_out_v_i": "fw_fmt_out_v_o", "m_fw_fmt_in_i": "fw_fmt_in_o",
-    "m_fw_fmt_in_v_i": "fw_fmt_in_v_o", "m_fw_rs_cause_i": "fw_restore_rs_cause_o",
-    "m_fw_restore_cause_i": "fw_restore_cause_o", "m_fw_nvm_verdict_i": "fw_nvm_verdict_o",
-    "m_ctr_req_i": "ctr_req_o", "m_ctr_tag_i": "ctr_tag_o", "m_ctr_type_i": "ctr_type_o",
-    "m_ctr_index_i": "ctr_index_o", "m_ctr_word_i": "ctr_word_o", "m_ctr_ans_p_o": "ctr_ans_p_i",
-    "m_ctr_ans_tag_o": "ctr_ans_tag_i", "m_ctr_ans_data_o": "ctr_ans_data_i",
-    "m_amap_req_i": "amap_req_o", "m_amap_tag_i": "amap_tag_o", "m_amap_type_i": "amap_type_o",
-    "m_amap_index_i": "amap_index_o", "m_amap_map_index_i": "amap_map_index_o", "m_amap_sel_i": "amap_sel_o",
-    "m_amap_rec_i": "amap_rec_o", "m_amap_ans_p_o": "amap_ans_p_i", "m_amap_ans_tag_o": "amap_ans_tag_i",
-    "m_amap_ans_data_o": "amap_ans_data_i",
-    "m_edit_req_i": "edit_req_o", "m_edit_tag_i": "edit_tag_o", "m_edit_type_i": "edit_type_o",
-    "m_edit_index_i": "edit_index_o", "m_edit_phase_i": "edit_phase_o", "m_edit_remove_i": "edit_remove_o",
-    "m_edit_rec_i": "edit_rec_o", "m_edit_count_i": "edit_count_o", "m_edit_record_i": "edit_record_o",
-    "m_edit_value_i": "edit_value_o", "m_edit_ans_p_o": "edit_ans_p_i", "m_edit_ans_tag_o": "edit_ans_tag_i",
-    "m_edit_ans_data_o": "edit_ans_data_i",
-    "m_gsi_req_i": "gsi_req_o", "m_gsi_tag_i": "gsi_tag_o", "m_gsi_type_i": "gsi_type_o",
-    "m_gsi_index_i": "gsi_index_o", "m_gsi_kind_i": "gsi_kind_o", "m_gsi_sel_i": "gsi_sel_o",
-    "m_gsi_ord_i": "gsi_ord_o", "m_gsi_prop_i": "gsi_prop_o", "m_gsi_ans_p_o": "gsi_ans_p_i",
-    "m_gsi_ans_tag_o": "gsi_ans_tag_i", "m_gsi_ans_data_o": "gsi_ans_data_i",
-    "m_ctr_chg_p_o": "ctr_chg_p_i", "m_ctr_chg_type_o": "ctr_chg_type_i", "m_ctr_chg_index_o": "ctr_chg_index_i",
-    "m_avb_chg_p_o": "avb_chg_p_i", "m_asp_chg_p_o": "asp_chg_p_i", "m_amap_wr_p_o": "amap_wr_p_i",
+    "m_pub_i": "pub_o", "m_fw_send_i": "fw_send_o", "m_fw_ack_p_o": "fw_ack_p_i", "m_face_i": "face_o",
+    "m_ctr_req_i": "ctr_req_o", "m_ctr_ans_o": "ctr_ans_i", "m_amap_req_i": "amap_req_o",
+    "m_amap_ans_o": "amap_ans_i", "m_edit_req_i": "edit_req_o", "m_edit_ans_o": "edit_ans_i",
+    "m_gsi_req_i": "gsi_req_o", "m_gsi_ans_o": "gsi_ans_i", "m_evt_o": "evt_i",
 }
-#: ...and the face status bits it packs: F_RESTORE's and F_NVM's, low bit first
-_CTRL_CDC_RESTORE = ("fw_restore_busy_o", "fw_restore_done_o", "fw_restore_fail_o", "fw_restore_blank_o",
-                     "fw_restore_closed_o", "fw_restore_rb_o")
-_CTRL_CDC_NVM = ("fw_nvm_backed_o", "fw_nvm_alarm_o", "fw_nvm_dirty_o", "fw_nvm_stale_o", "fw_nvm_pend_o",
-                 "fw_nvm_img_valid_o", "fw_nvm_owed_o")
 
 
 def soc_ident(cpu_human: str, xlen: int, cpu_count: int, software_profile: str, split: bool) -> str:
@@ -3433,30 +3408,24 @@ def add_ctrl_mailbox_dma(soc: SoCCore, addr_w: int, loc: int) -> CtrlMailboxDma:
     return soc.ctrl_mbx_dma
 
 
+def ctrl_mailbox_struct_bits(contract: object) -> dict[str, int]:
+    """The width of a port of each struct type, one struct an interface."""
+    import mailbox_types
+    return {name: contract.interfaces * sum(bits for _, bits in fields)
+            for name, fields in mailbox_types.widths(contract).items()}
+
+
 def ctrl_mailbox_face_ports(contract: object) -> dict:
-    """KL_mbx's face-block ports (contract 2.3): every output a named Signal of its
-    generated width, left unread, and every input from the datapath held idle.
-    The names and widths are the generator's own (sw/mailbox/mailbox_face.py)."""
-    import mailbox_face
-    regs = {r.name: r for r in contract.face_registers}
+    """KL_mbx's ports toward the datapath (contract 2.2 to 2.4), one struct an interface on each: every output a named
+    Signal of its generated width, left unread, and every input from the datapath held idle.
+    The widths are the generator's own (sw/mailbox/mailbox_types.py)."""
+    bits = ctrl_mailbox_struct_bits(contract)
     n_if = contract.interfaces
-    out = {"o_fw_send_o": Signal(n_if), "i_fw_ack_p_i": 0}
-    for port, _reg, _fld, bits in mailbox_face.setting_ports(contract):
-        out[f"o_{port}"] = Signal(n_if * bits)
-    for table, count in ((mailbox_face.FACE_SOURCE_PORTS, contract.pub_sources),
-                         (mailbox_face.FACE_SINK_PORTS, contract.pub_sinks)):
-        for port, (_parts, bits) in table.items():
-            out[f"o_{port}"] = Signal(n_if * count * bits)
-    for w in contract.face_windows:
-        lw = w.name.lower()
-        tag = next(f.width for f in regs[w.status].fields if f.name == "TAG")
-        out[f"o_{lw}_req_o"] = Signal(n_if)
-        out[f"o_{lw}_tag_o"] = Signal(n_if * tag)
-        for port, _parts, bits in mailbox_face.request_ports(w, regs):
-            out[f"o_{port}"] = Signal(n_if * bits)
-        out.update({f"i_{lw}_ans_p_i": 0, f"i_{lw}_ans_tag_i": 0, f"i_{lw}_ans_data_i": 0})
-    out.update({"i_ctr_chg_p_i": 0, "i_ctr_chg_type_i": 0, "i_ctr_chg_index_i": 0, "i_avb_chg_p_i": 0,
-                "i_asp_chg_p_i": 0, "i_amap_wr_p_i": 0})
+    out = {"o_pub_o": Signal(bits["mbx_pub_t"], name="mbx_pub"), "o_fw_send_o": Signal(n_if), "i_fw_ack_p_i": 0,
+           "o_fw_ctrl_ready_o": Signal(n_if), "o_face_o": Signal(bits["mbx_face_t"], name="mbx_face"), "i_evt_i": 0}
+    for low in (w.name.lower() for w in contract.face_windows):
+        out[f"o_{low}_req_o"] = Signal(bits[f"mbx_{low}_sys_req_t"], name=f"mbx_{low}_req")
+        out[f"i_{low}_ans_i"] = 0
     return out
 
 
@@ -3555,32 +3524,14 @@ class CtrlMailbox(LiteXModule):
         # the widths KL_mbx_pkg derives (MBX_ADDR_W_C, MBX_IF_W_C, MBX_CH_W_C)
         if_w = max(1, (contract.interfaces - 1).bit_length())
         ch_w = max(1, (len(contract.channels) - 1).bit_length())
-        # the publication block's port widths: per interface, each field's
-        # width, a bit per source or sink, and 64 bits per source's and per
-        # sink's stream_id
         n_if = contract.interfaces
-        pub_w = {(r.name, f.name): f.width for r in contract.pub_registers for f in r.fields}
         irq = Signal()
-        pub = dict(
-            o_pub_da_gate_o=Signal(n_if * contract.pub_sources, name="mbx_pub_da_gate"),
-            o_pub_licence_o=Signal(n_if * contract.pub_sources, name="mbx_pub_licence"),
-            o_pub_idle_slope_bps_o=Signal(n_if * pub_w[("IDLE_SLOPE", "BPS")], name="mbx_pub_idle_slope"),
-            o_pub_dom_vid_o=Signal(n_if * pub_w[("SR_DOMAIN", "VID")], name="mbx_pub_dom_vid"),
-            o_pub_dom_prio_o=Signal(n_if * pub_w[("SR_DOMAIN", "PRIORITY")], name="mbx_pub_dom_prio"),
-            o_pub_dom_adopted_o=Signal(n_if * pub_w[("SR_DOMAIN", "ADOPTED")], name="mbx_pub_dom_adopted"),
-            o_pub_talker_decl_o=Signal(n_if * contract.pub_sources, name="mbx_pub_talker_decl"),
-            o_pub_src_sid_o=Signal(n_if * contract.pub_sources * 64, name="mbx_pub_src_sid"),
-            o_pub_bound_o=Signal(n_if * contract.pub_sinks, name="mbx_pub_bound"),
-            o_pub_sid_valid_o=Signal(n_if * contract.pub_sinks, name="mbx_pub_sid_valid"),
-            o_pub_started_o=Signal(n_if * contract.pub_sinks, name="mbx_pub_started"),
-            o_pub_sid_o=Signal(n_if * contract.pub_sinks * 64, name="mbx_pub_sid"))
         face = ctrl_mailbox_face_ports(contract)
-        side = dict(i_link_up_i=0, i_gm_change_p_i=0, i_gm_id_i=0, i_gptp_domain_i=0,
-                    i_rx_valid_i=0, o_rx_ready_o=Signal(), i_rx_data_i=0, i_rx_last_i=0, i_rx_if_i=0,
+        side = dict(i_rx_valid_i=0, o_rx_ready_o=Signal(), i_rx_data_i=0, i_rx_last_i=0, i_rx_if_i=0,
                     o_tx_valid_o=Signal(), i_tx_ready_i=1, o_tx_data_o=Signal(8), o_tx_last_o=Signal(),
                     o_tx_if_o=Signal(if_w), o_tx_ch_o=Signal(ch_w))
         if dp is not None:
-            self._split(contract, dp, pub, face, side)
+            self._split(contract, dp, face, side)
         csr_irq = Signal()
         if dp is not None:
             # the CSR block's interrupt, a level: milan_csr drives it from a combinational OR of
@@ -3602,11 +3553,11 @@ class CtrlMailbox(LiteXModule):
             i_ms_tick_p_i=ms_tick, o_irq_o=irq, o_reload_p_o=Signal(),
             o_phy_mdc_o=Signal(n_if), o_phy_mdio_o=Signal(n_if), o_phy_mdio_oe_o=Signal(n_if), i_phy_mdio_i=0,
             o_phy_rst_o=Signal(n_if), i_phy_int_i=0,
-            **side, **pub, **face)
+            **side, **face)
         self.comb += self.ev.mbx.trigger.eq(irq)
 
-    def _split(self, contract: object, dp: object, pub: dict, face: dict, side: dict) -> None:
-        """Bind KL_mbx's datapath side to the split datapath's ctl ports, in place in pub, face and side."""
+    def _split(self, contract: object, dp: object, face: dict, side: dict) -> None:
+        """Bind KL_mbx's datapath side to the split datapath's ctl ports, in place in face and side."""
         if contract.interfaces != 1:
             raise ValueError(f"the split placement connects one datapath interface; the contract has "
                              f"{contract.interfaces}")
@@ -3627,38 +3578,21 @@ class CtrlMailbox(LiteXModule):
                     i_rx_last_i=rx.sys.last, o_tx_valid_o=tx.sys.valid, i_tx_ready_i=tx.sys.ready,
                     o_tx_data_o=tx.sys.data, o_tx_last_o=tx.sys.last)
         # the rest through KL_mbx_cdc: the mailbox's outputs in, its inputs out
-        link, gm_p, gm_id, gm_dom = Signal(), Signal(), Signal(64), Signal(8)
-        side.update(i_link_up_i=link, i_gm_change_p_i=gm_p, i_gm_id_i=gm_id, i_gptp_domain_i=gm_dom)
-        regs = {r.name: r for r in contract.face_registers}
-        widths = {"fw_ack_p_i": 1, "ctr_chg_p_i": 1, "ctr_chg_type_i": 16, "ctr_chg_index_i": 16,
-                  "avb_chg_p_i": 1, "asp_chg_p_i": 1, "amap_wr_p_i": 1}
-        for w in contract.face_windows:
-            lw = w.name.lower()
-            widths |= {f"{lw}_ans_p_i": 1, f"{lw}_ans_data_i": 32 * len(w.data),
-                       f"{lw}_ans_tag_i": next(f.width for f in regs[w.status].fields if f.name == "TAG")}
-        for port, width in widths.items():
-            if f"i_{port}" not in face:
-                raise ValueError(f"KL_mbx has no face input {port} for the split's crossing")
-            face[f"i_{port}"] = Signal(width, name=f"mbx_{port}")
+        bits = ctrl_mailbox_struct_bits(contract)
+        widths = {"fw_ack_p_i": 1, "evt_i": bits["mbx_evt_sys_t"]}
+        widths |= {f"{low}_ans_i": bits[f"mbx_{low}_sys_ans_t"] for low in (w.name.lower()
+                                                                           for w in contract.face_windows)}
+        face.update({f"i_{port}": Signal(width, name=f"mbx_{port}") for port, width in widths.items()})
         mbx = {}
         for cdc_port, mbx_port in _CTRL_CDC_MBX.items():
             key = ("i_" if mbx_port.endswith("_i") else "o_") + mbx_port
             if key not in face:
-                raise ValueError(f"KL_mbx has no face port {mbx_port} for the split's crossing")
+                raise ValueError(f"KL_mbx has no port {mbx_port} for the split's crossing")
             mbx[("o_" if cdc_port.endswith("_o") else "i_") + cdc_port] = face[key]
-        mbx["i_m_fw_restore_i"] = Cat(*(face[f"o_{f}"] for f in _CTRL_CDC_RESTORE))
-        mbx["i_m_fw_nvm_i"] = Cat(*(face[f"o_{f}"] for f in _CTRL_CDC_NVM))
         dps = {("o_" if p.endswith("_o") else "i_") + p: ctl[c] for p, c in _CTRL_CDC_DP.items()}
         self.specials += Instance("KL_mbx_cdc",
             i_sys_clk_i=ClockSignal("sys"), i_sys_rst_n=~ResetSignal("sys"),
             i_dp_clk_i=ClockSignal(milan_cd), i_dp_rst_n=~ResetSignal(milan_cd),
-            i_m_pub_da_gate_i=pub["o_pub_da_gate_o"], i_m_pub_licence_i=pub["o_pub_licence_o"],
-            i_m_pub_talker_decl_i=pub["o_pub_talker_decl_o"], i_m_pub_src_sid_i=pub["o_pub_src_sid_o"],
-            i_m_pub_idle_slope_bps_i=pub["o_pub_idle_slope_bps_o"], i_m_pub_dom_vid_i=pub["o_pub_dom_vid_o"],
-            i_m_pub_dom_prio_i=pub["o_pub_dom_prio_o"], i_m_pub_dom_adopted_i=pub["o_pub_dom_adopted_o"],
-            i_m_pub_bound_i=pub["o_pub_bound_o"], i_m_pub_sid_valid_i=pub["o_pub_sid_valid_o"],
-            i_m_pub_started_i=pub["o_pub_started_o"], i_m_pub_sid_i=pub["o_pub_sid_o"],
-            o_m_link_up_o=link, o_m_gm_change_p_o=gm_p, o_m_gm_id_o=gm_id, o_m_gptp_domain_o=gm_dom,
             **mbx, **dps)
 
 

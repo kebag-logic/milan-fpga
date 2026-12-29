@@ -1542,6 +1542,76 @@ package KL_mbx_pkg;
     logic [63:0] prop;   //! GSI_PROP_HI.FMT, GSI_PROP_LO.FMT: format
   } mbx_gsi_q_t;
 
+  //! the CTR window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or its timeout
+    logic [MBX_CTR_STATUS_TAG_WIDTH_C-1:0] tag;   //! the request's tag
+    mbx_ctr_q_t q;   //! the question
+  } mbx_ctr_sys_req_t;
+
+  //! the CTR window's answer, in the mailbox's clock and reset: tag and data are valid with ans_p
+  typedef struct packed {
+    logic ans_p;   //! pulse: the answer
+    logic [MBX_CTR_STATUS_TAG_WIDTH_C-1:0] tag;   //! the tag of the request it answers
+    logic [31:0] data;   //! the answer
+  } mbx_ctr_sys_ans_t;
+
+  //! the AMAP window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or its timeout
+    logic [MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] tag;   //! the request's tag
+    mbx_amap_q_t q;   //! the question
+  } mbx_amap_sys_req_t;
+
+  //! the AMAP window's answer, in the mailbox's clock and reset: tag and data are valid with ans_p
+  typedef struct packed {
+    logic ans_p;   //! pulse: the answer
+    logic [MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] tag;   //! the tag of the request it answers
+    logic [63:0] data;   //! the answer
+  } mbx_amap_sys_ans_t;
+
+  //! the EDIT window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or its timeout
+    logic [MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] tag;   //! the request's tag
+    mbx_edit_q_t q;   //! the question
+  } mbx_edit_sys_req_t;
+
+  //! the EDIT window's answer, in the mailbox's clock and reset: tag and data are valid with ans_p
+  typedef struct packed {
+    logic ans_p;   //! pulse: the answer
+    logic [MBX_EDIT_STATUS_TAG_WIDTH_C-1:0] tag;   //! the tag of the request it answers
+    logic [63:0] data;   //! the answer
+  } mbx_edit_sys_ans_t;
+
+  //! the GSI window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or its timeout
+    logic [MBX_GSI_STATUS_TAG_WIDTH_C-1:0] tag;   //! the request's tag
+    mbx_gsi_q_t q;   //! the question
+  } mbx_gsi_sys_req_t;
+
+  //! the GSI window's answer, in the mailbox's clock and reset: tag and data are valid with ans_p
+  typedef struct packed {
+    logic ans_p;   //! pulse: the answer
+    logic [MBX_GSI_STATUS_TAG_WIDTH_C-1:0] tag;   //! the tag of the request it answers
+    logic [63:0] data;   //! the answer
+  } mbx_gsi_sys_ans_t;
+
+  //! the datapath's events, in the mailbox's clock and reset: each field says when it is valid
+  typedef struct packed {
+    logic ctr_chg_p;   //! pulse: a served descriptor's counters moved
+    logic [MBX_EV_COUNTERS_CHANGED_W1_TYPE_WIDTH_C-1:0] ctr_chg_type;   //! its descriptor_type, valid with ctr_chg_p; ffff: all descriptors
+    logic [MBX_EV_COUNTERS_CHANGED_W1_INDEX_WIDTH_C-1:0] ctr_chg_index;   //! its descriptor_index, valid with ctr_chg_p
+    logic avb_chg_p;   //! pulse: a served GET_AVB_INFO word changed
+    logic asp_chg_p;   //! pulse: the served AS_PATH sequence changed
+    logic amap_wr_p;   //! pulse: an edit's commit beat changed the live map
+    logic link_up;   //! a level, always valid: the link is up
+    logic gm_change_p;   //! pulse: the grandmaster changed
+    logic [63:0] gm_id;   //! gptp_grandmaster_id, held from a cycle before gm_change_p
+    logic [MBX_EV_GM_W3_DOMAIN_WIDTH_C-1:0] gptp_domain;   //! gptp_domain_number, held from a cycle before gm_change_p
+  } mbx_evt_sys_t;
+
   //! `value` placed into the field [lsb +: width] of a 32-bit word
   function automatic logic [31:0] mbx_place_f(input logic [31:0] value, input int unsigned lsb,
                                               input int unsigned width);
