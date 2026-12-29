@@ -26,6 +26,8 @@ the census table:
                      placements, a positive control of the tracked sources in
                      both, and census_plants.split_arms(): the split table,
                      each judged on that control's netlists (census_split.py)
+  the paired arms    one wrong carrier in the port table and in the split
+                     table alike, so neither table contradicts the other
 
 THE MUTATION CHECK (#665, comment 6100024293). Each arm names the rule of
 census_rules.RULES whose removal must let it through (the positive control
@@ -114,7 +116,23 @@ def arms(src: pc.Sources) -> list[Arm]:
     out += [Arm(f"port census: {a.what}", src, pc.CENSUS, a.word, a.rule, ports=a.ports, excluded=a.excluded,
                 plant=a.plant, rides=True)
             for a in port_arms(census_ports.PORTS, census_ports.REMOVED_WITH_WRAPPER, census_ports.Port)]
-    return out
+    return out + paired_arms(src)
+
+
+def paired_arms(src: pc.Sources) -> list[Arm]:
+    """One wrong carrier written into the port table and the split table alike, so the two agree with each other:
+    each table's own rule must refuse it."""
+    wrong = ("evt_i.gm_id",)
+    ports, split = census_ports.PORTS, census_split.SPLIT_PORTS
+    both = {"ports": {**ports, "M": {**ports["M"], "link_up_i": census_ports.Port(wrong, "", "planted")}},
+            "split": pc.SplitPlan({**split, "M": {**split["M"],
+                                                  "o_ctl_link_up": census_split.Face(wrong, "", ("link_up_i",))}})}
+    return [Arm(f"both censuses: one wrong M carrier in both tables, as the {name} reads it", src, pc.CENSUS, word,
+                rule, rides=True, **both)
+            for name, word, rule in (
+                ("port census", ("M port link_up_i is 1 bits", "its carrier evt_i.gm_id holds 64"), "port-width"),
+                ("split census", "split M port o_ctl_link_up is 1 bits; its carrier evt_i.gm_id holds 64",
+                 "split-width"))]
 
 
 def pick(at: tuple[Any, ...]) -> tuple[Shape, ...]:
