@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The self-test's mutants of ACMP's timer expiry in its poll (poll_grade.EXPIRY, #1230) and of what a log lacks to
-hold a cost (poll_grade.MISSING, log_proof.py), each replacing one of their rules with a plausible defect;
+hold a cost (poll_grade.MISSING, log_proof.py, spans.hpp), each replacing one of their rules with a plausible defect;
 selftest_mutants.MUTANTS takes them."""
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import grade
 import log_proof
 import poll_grade
 import scenario
+import selftest_proof
 import shape_costs
 
 
@@ -39,6 +40,17 @@ def _lines_kept(words: str) -> Callable[[], list]:
     """lines_lost(), without the refusals that say those words."""
     return lambda: [patch.object(log_proof, 'lines_lost', lambda group, text, f=log_proof.lines_lost: [
         line for line in f(group, text) if words not in line])]
+
+
+def _header(text: str, defect: str) -> Callable[[], list]:
+    """spans.hpp with that text, there once, replaced."""
+    def planted(f: Callable[[], str] = selftest_proof.spans_header) -> str:
+        """The planted header."""
+        header = f()
+        if header.count(text) != 1:
+            raise RuntimeError(f'{text!r} is {header.count(text)} times in spans.hpp')
+        return header.replace(text, defect)
+    return lambda: [patch.object(selftest_proof, 'spans_header', planted)]
 
 
 MUTANTS: dict[str, Callable[[], list]] = {
@@ -74,7 +86,7 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'polls: a group with no pass whose polls returned is taken (earlier rule)': lambda: [patch.object(
         poll_grade, 'unheld', lambda results: [])],
     'log: one that lost a line is taken (earlier rule)': _lines_kept('before its summary'),
-    'log: one whose testbench lost a traced call is taken (earlier rule)': _lines_kept('did not return where'),
+    'log: one whose testbench lost a traced call is taken (earlier rule)': _lines_kept('not seen to return'),
     'log: one that states no number of lines gets a verdict (earlier rule)': _lines_kept('for comparison only'),
     'log: a short span line is passed over (earlier rule)': lambda: [patch.object(
         grade, 'parse', lambda text, sys_hz, cpu_hz, f=grade.parse: f(
@@ -83,6 +95,13 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'log: the last idle passes are cut ones whatever the testbench (earlier rule)': lambda: [patch.object(
         grade, 'parse', lambda text, sys_hz, cpu_hz, f=grade.parse: f(
             text.replace('SUMMARY lines=', 'SUMMARY held='), sys_hz, cpu_hz))],
+    'span: ends behind the instruction before its entry (earlier rule)': _header(
+        '        for (std::size_t s = 0; s < n; ++s) {\n',
+        '        static std::uint32_t before = 0, at = 0;\n        before = at;\n        at = pc;\n'
+        '        ra = before + 4u;\n        for (std::size_t s = 0; s < n; ++s) {\n'),
+    'span: one entered again before its return is not lost (earlier rule)': _header('lost_ += call.active;', ''),
+    'span: one still open at the end is not lost': _header('return lost_ + static_cast<std::uint64_t>(open);',
+                                                           'return lost_ + 0 * static_cast<std::uint64_t>(open);'),
     'record: one shorter than a frame is a send (earlier rule)': _record_taken('its length is'),
     'record: one of another kind is a send (earlier rule)': _record_taken('its kind is'),
     'record: one with a reserved bit set is a send (earlier rule)': _record_taken('its reserved bits'),

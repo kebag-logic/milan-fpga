@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The self-test's checks of what a log must hold before a cost is read off it (log_proof.py; #1230)."""
+"""The self-test's checks of what a log must hold before a cost is read off it (log_proof.py, spans.hpp; #1230)."""
 from __future__ import annotations
 
+import shutil
+import subprocess
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +16,7 @@ import run
 import scenario
 
 Check = tuple[str, bool, str]
+HERE = Path(__file__).resolve().parent
 
 
 def printed(lines: list[str], lost: int = 0) -> str:
@@ -58,7 +61,7 @@ def line_checks(h: ModuleType) -> list[Check]:
              'whole one taken', whole == [] and all(any(said in r for r in found) for found in [*short, more]),
              str((whole, more, short))),
             ('a log whose testbench lost a traced call is refused',
-             open_ == ['g: 1 traced calls did not return where they were made, so their cost has no line'], str(open_)),
+             open_ == ['g: 1 traced calls were not seen to return, so their cost has no line'], str(open_)),
             ('a log that states no number of lines is refused, for comparison only',
              bare == ['g: its log states no number of lines, so it is for comparison only'], str(bare)),
             ('a group with no pass whose polls returned is refused',
@@ -94,6 +97,29 @@ def record_checks(h: ModuleType) -> list[Check]:
     taken = [said(14), said(most)]
     return [('a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by '
              'its fault', all(why in line for why, line in got.items()) and taken == ['', ''], str((got, taken)))]
+
+
+def spans_header() -> str:
+    """spans.hpp, as span_checks compiles it."""
+    return (HERE / 'spans.hpp').read_text()
+
+
+def span_checks() -> list[Check]:
+    """spans.hpp's calls of A (0x200) and B (0x20c) off commits, each a pc and ra (spans_test.cpp). A's last jump, at
+    0x208, enters B behind it, as ACMP's handler of an ADP frame enters ADP's; then a loop calls B itself."""
+    tail = ['100 0', '200 104', '204 104', '208 104', '20c 104', '210 104', '104 104']
+    direct = ['108 104', '20c 10c', '210 10c', '10c 10c']
+    unreturned = ['20c 104', '20c 104', '200 104']
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / 'spans.hpp').write_text(spans_header())
+        source, toy = shutil.copy(HERE / 'spans_test.cpp', tmp), Path(tmp) / 'toy'
+        subprocess.run(['c++', '-std=c++17', '-Wall', '-Wextra', '-Werror', '-o', str(toy), source], check=True)
+        said = [subprocess.run([toy], input='\n'.join(commits), text=True, capture_output=True, check=True).stdout
+                for commits in ([*tail, *direct, *tail], unreturned)]
+    return [("a handler another one's last jump enters ends at the return address of the call, with that one, and a "
+             'called one at its own', said[0] == 'A1-6 B4-6 B8-10 A12-17 B15-17 lost 0\n', said[0]),
+            ('a traced call entered again before its return and one still open are lost', said[1] == 'lost 3\n',
+             said[1])]
 
 
 def proof_checks(h: ModuleType) -> list[Check]:

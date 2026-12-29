@@ -174,7 +174,8 @@ def inputs(out: Path, spec: dict) -> list[Path]:
     return [Path(spec['elf']), *sorted((out / 'runtime').glob('*.a')), *sorted(gateware.glob('*.init')),
             *[Path(spec['flash_map']) / name for name in s2build.FLASH_MAP_FILES],
             out / 'budget_config.hpp', out / 'sim_main.cpp', BUDGET / 'sim_main.cpp',
-            BUDGET / 'shared_steps.hpp', *s2build.observers.observe_files(BUDGET, spec), s2build.SIBLING / 'flash.hpp',
+            BUDGET / 'shared_steps.hpp', BUDGET / 'spans.hpp', *s2build.observers.observe_files(BUDGET, spec),
+            s2build.SIBLING / 'flash.hpp',
             HERE / 'hooks_soc.py', HERE / 'hooks_build.py', *[Path(s) for s in spec['sources']]]
 
 

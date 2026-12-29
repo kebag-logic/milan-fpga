@@ -34,7 +34,7 @@ def lines_lost(group: str, text: str) -> list[str]:
     held, printed, lost = sum(1 for line in before.splitlines() if line), int(counts[1]), int(counts[2])
     return [f'{group}: its log holds {held:,} lines before its summary, the testbench printed {printed:,}'
             ] * (held != printed) + \
-        [f'{group}: {lost:,} traced calls did not return where they were made, so their cost has no line'] * (lost > 0)
+        [f'{group}: {lost:,} traced calls were not seen to return, so their cost has no line'] * (lost > 0)
 
 
 def traced(kind: str, fields: list[str]) -> tuple[str, ...]:

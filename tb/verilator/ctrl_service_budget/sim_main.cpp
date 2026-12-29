@@ -21,6 +21,7 @@
 #include "verilator_harness.hpp"
 #include "flash.hpp"
 #include "shared_steps.hpp"
+#include "spans.hpp"
 #include <algorithm>
 #include <array>
 #include <cstdarg>
@@ -175,10 +176,9 @@ public:
     void report() const {
         flush_idle();
         flush_reads();
-        // lines= the lines printed before this one, spans_lost= the traced calls that did not return where they were
-        // made, which have no SPAN line (log_proof.py).
-        const auto lost = spans_lost_ + std::count_if(spans_.begin(), spans_.end(), [](const auto& s) { return s.active; });
-        std::string text = "SUMMARY lines=" + std::to_string(lines_) + " spans_lost=" + std::to_string(lost);
+        // lines= the lines printed before this one, spans_lost= the traced calls not seen to
+        // return, which have no SPAN line (log_proof.py).
+        std::string text = "SUMMARY lines=" + std::to_string(lines_) + " spans_lost=" + std::to_string(spans_.lost());
         text += " sys=" + std::to_string(sys_) + " cpu=" + std::to_string(cpu_) + " passes=" + std::to_string(passes_);
         text += " instr=" + std::to_string(instr_) + " bus_errors=" + std::to_string(bus_errors_) + " traps=" + std::to_string(traps_);
         text += " flash_erase=" + std::to_string(flash_cycles(0)) + " flash_program=" + std::to_string(flash_cycles(1));
@@ -364,10 +364,9 @@ private:
         if (commit_valid(dut)) {
             ++instr_;
             ++pass_.instr;
-            const std::uint32_t prev_pc = last_pc_;
             last_pc_ = commit_pc(dut);
             module_ = module_of(last_pc_);
-            trace_commit(prev_pc);
+            trace_commit(dut);
             if (trace_left_ && (tracing_ || (trace_from && last_pc_ == trace_from) || (trace_after_ && sys_ >= trace_after_))) {
                 tracing_ = true;
                 --trace_left_;
@@ -440,23 +439,14 @@ private:
         }
     }
 
-    // A traced call ends at the first commit of its return address, the instruction after the
-    // call (prev_pc + 4: the commit before an entry is the call that reached it); its SPAN line
-    // names the call's pc, so the grader can hold it to a linking call. CALL lines give each
-    // entry of a called function.
-    void trace_commit(std::uint32_t prev_pc) {
-        for (unsigned s = 0; s < n_spans; ++s) {
-            auto& open = spans_[s];
-            if (open.active && last_pc_ == open.ret) {
-                say("SPAN %llu %llu %llu %08x %s\n", ull(open.sys), ull(open.cpu), ull(cpu_ - open.cpu),
-                    open.ret - 4u, span_name[s]);
-                open.active = false;
-            }
-            if (last_pc_ == span_pc[s]) {
-                spans_lost_ += open.active;
-                open = {true, prev_pc + 4u, sys_, cpu_};
-            }
-        }
+    // The SPAN line of each traced call that returned, with the pc of the call its return address follows, and the CALL
+    // line of each entry of a called function. The CPU writes its registers in the stage it commits in, so ra holds
+    // the return address at an entry's commit, also right behind the jump that wrote it.
+    void trace_commit(const Vsim& dut) {
+        spans_.commit(last_pc_, reg(dut, 1), sys_, cpu_, [this](std::size_t s, const auto& call) {
+            say("SPAN %llu %llu %llu %08x %s\n", ull(call.sys), ull(call.cpu), ull(cpu_ - call.cpu),
+                call.ret - 4u, span_name[s]);
+        });
         for (unsigned c = 0; c < n_calls; ++c)
             if (last_pc_ == call_pc[c]) {
                 ++calls_[c];
@@ -795,8 +785,7 @@ private:
     unsigned creating_ = 0;
     std::vector<Pending> pending_;
     std::map<std::uint32_t, std::string> owners_;
-    struct OpenSpan { bool active; std::uint32_t ret; std::uint64_t sys, cpu; };
-    std::array<OpenSpan, n_spans> spans_{};
+    Spans<n_spans> spans_{span_pc};
     std::array<std::uint64_t, n_calls> calls_{};       // the entries of each CALL line's function
     std::array<std::uint64_t, n_calls> calls_mark_{};  // and their count when the running wait began
     unsigned module_ = n_modules;
@@ -838,7 +827,6 @@ private:
     Pass pass_;
     mutable std::uint64_t idle_count_ = 0, idle_max_ = 0, idle_min_ = ~0ULL;
     mutable std::uint64_t lines_ = 0;
-    std::uint64_t spans_lost_ = 0;
     std::uint64_t quiet_run_ = 0;
     std::vector<std::uint8_t> code_seen_;
     std::uint64_t code_words_ = 0;

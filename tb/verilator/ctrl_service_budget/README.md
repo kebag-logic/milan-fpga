@@ -202,7 +202,7 @@ ACMP's item is its owed frame's send alone (#908). THE KEPT COMMAND's redelivery
   A group with no pass whose polls returned is refused.
   A call sent a frame only where the TX ring decodes one, so a head write that sends nothing makes no owed frame and no second frame of a build.
   A record `KL_mbx_tx.sv` does not send, by its length, kind, interface, reserved bits or head, refuses its log ([`log_proof.py`](log_proof.py)).
-- **A log holds every line the testbench printed.** `SUMMARY` states their number (`lines=`) and that of the traced calls that did not return where they were made (`spans_lost=`), which have no line. A run refuses a log that holds another number of lines, and one with a lost call. A log without the counts is refused too: `run.py --regrade` still gives its figures, for comparison only.
+- **A log holds every line the testbench printed.** `SUMMARY` states their number (`lines=`) and that of the traced calls not seen to return (`spans_lost=`), which have no line. A run refuses a log that holds another number of lines, and one with a lost call. A log without the counts is refused too: `run.py --regrade` still gives its figures, for comparison only.
 - Only `backlog-owed` stages owed ACMP frames, and so the redelivery and the declines; the `answering-every-port` arm has no such group. At 32x32/2if the item stays the whole poll, as measured there, with no declined-offer term.
 So is each SRP record's own apply, `apply_receive` outside the polls, the work its retained retry repeats, at that retry's stated cost (`poll_grade.RECORD`; #665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), item 3): an SRP record dearer than it prints `STATED` as `an SRP record's apply of`.
 The testbench traces a pass's first and last firmware poll and every item ([`poll_items.py`](poll_items.py)); a test fixture's own poll comes after the firmware's and is not the polls'.
@@ -542,6 +542,9 @@ Instruction fetches are counted at the CPU's fetch bus, by region.
 The testbench also prints, passively, a SPAN line for every call of the saved-state store's boot and service step (entry to the commit of its return address) and a CALL line for every entry of the state port's owners and of the flash port's calls (`build.SPAN_SYMBOLS`, `build.CALL_SYMBOLS`).
 This grader reads none of them; [`nvm_split_target`](../nvm_split_target/README.md) grades them.
 It prints a SPAN line too for each channel's record and event handler, each module's poll and the centisecond's dispatch, and a CALL line for each event taken and record dispatched: they cut a pass into its parts, so the gate's own legs measure the load gate's stated costs (#665, the [round 26 ruling](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6779973927), items 2 and 3). The graders of the polls, the slices and the rounds read the ones they name.
+A SPAN runs from the commit of its function's entry to the first commit of its return address, which is `ra` at the entry ([`spans.hpp`](spans.hpp)).
+A function that another one's last jump enters has that one's return address: ACMP's handler of an ADP frame hands the frame to ADP's this way.
+So both spans end together, the outer one holds the inner one, and their cycles are not added.
 Without the cache a fetch is one word; with it, one 64-byte line refill, whose wait runs to its last beat.
 With the split CPU's data cache, loads and stores are counted at its IO bus, which carries every uncached access and so every mailbox access; cached accesses and refills never reach it and are not counted.
 The flash window is uncached and not executable, as the product's split CPU has it (`milan_soc.ctrl_uncached_flash`, #665), but in the labelled hybrid-XIP arm, which runs from it.
@@ -602,7 +605,7 @@ Beside a path, a pass, a poll or an item over its cost, a run fails on a log tha
 | Missing or odd in a group's log | The run |
 |---|---|
 | Any line before `SUMMARY`, or one line too many | refuses the log: `SUMMARY`'s `lines=` counts every line the testbench printed |
-| A traced call that did not return where it was made, which has no line | refuses the log: `SUMMARY`'s `spans_lost=` counts it |
+| A traced call not seen to return, which has no line | refuses the log: `SUMMARY`'s `spans_lost=` counts it |
 | `SUMMARY`, or its two counts | refuses the log; `run.py --regrade` prints its figures, for comparison only |
 | `RESULT`, or one that is not a completed run | refuses the log |
 | An unknown kind of line, or a `SPAN` or `CALL` line without all its fields | refuses the log |
@@ -1714,6 +1717,9 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | log: one whose testbench lost a traced call is taken (earlier rule) | a log whose testbench lost a traced call is refused |
 | log: one that states no number of lines gets a verdict (earlier rule) | a log that states no number of lines is refused, for comparison only |
 | log: a short span line is passed over (earlier rule) | a span line without its five fields is refused |
+| span: ends behind the instruction before its entry (earlier rule) | a handler another one's last jump enters ends at the return address of the call, with that one, and a called one at its own |
+| span: one entered again before its return is not lost (earlier rule) | a traced call entered again before its return and one still open are lost |
+| span: one still open at the end is not lost | a traced call entered again before its return and one still open are lost |
 | log: the last idle passes are cut ones whatever the testbench (earlier rule) | the last idle passes of a log with its number of lines are whole ones |
 | record: one shorter than a frame is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
 | record: one of another kind is a send (earlier rule) | a committed TX record the mailbox refuses, an empty one among them, is no send: its log is refused, by its fault |
