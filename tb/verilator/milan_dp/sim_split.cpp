@@ -1190,13 +1190,12 @@ void expect_events(Tb& tb, const std::string& what, const std::vector<Event>& wa
     }
 }
 
-//! A descriptor's counters post once in each holdoff: one holdoff later, with the ring empty.
+//! A descriptor's counters post once in each holdoff: one holdoff later. Only here does the bench's millisecond pass.
 void pass_holdoff(Tb& tb) {
     for (unsigned ms = 0; ms < MBX_CTRCHG_HOLDOFF_MS; ++ms) {
         tb.dut()->ms_tick_p_i = 1;
         tb.sys(2);
     }
-    (void)take_events(tb);
 }
 
 void check_link_events(Tb& tb) {
@@ -1215,7 +1214,7 @@ void check_stream_events(Tb& tb) {
         std::uint32_t index;
     };
     static constexpr Source kSources[] = {
-        {"a counter of STREAM_INPUT 5 posts that descriptor", MBX_CTRCHG_STREAM_INPUT_TYPE, 5},
+        {"a counter of STREAM_INPUT 7 posts that descriptor", MBX_CTRCHG_STREAM_INPUT_TYPE, 7},
         {"a counter of STREAM_OUTPUT 2 posts that descriptor", MBX_CTRCHG_STREAM_OUTPUT_TYPE, 2},
         {"a counter of STREAM_OUTPUT 15 posts that descriptor", MBX_CTRCHG_STREAM_OUTPUT_TYPE, 15},
     };
@@ -1224,10 +1223,13 @@ void check_stream_events(Tb& tb) {
         d->ctr_evt_type_i = s.type;
         d->ctr_evt_index_i = s.index;
         d->ctr_evt_i = 1;
-        tb.sys(20);
+        tb.sys(2);   // one datapath clock: a longer change would be a second one
         d->ctr_evt_i = 0;
         expect_events(tb, s.what, {counters(s.type, s.index)});
     }
+    // a second record of one descriptor would wait in the mailbox for its holdoff, unseen by the steps above
+    pass_holdoff(tb);
+    expect_events(tb, "...and the interface and the three streams post nothing more after a holdoff", {});
 }
 
 void check_gptp_events(Tb& tb) {
@@ -1242,18 +1244,23 @@ void check_gptp_events(Tb& tb) {
     expect_events(tb, "a new path posts AS_PATH_CHANGED with one change", {{MBX_EV_TYPE_AS_PATH_CHANGED, 0, 1, 0, 0}});
     d->gm_id_i = kSecond;
     d->gptp_domain_i = 0x5Au;
-    expect_events(tb, "a new grandmaster in a new domain posts GM with that id and domain, and AVB_INFO_CHANGED",
+    expect_events(tb, "a new grandmaster in a new domain posts GM, AVB_INFO_CHANGED and the interface's counters",
                   {{MBX_EV_TYPE_GM, 0, static_cast<std::uint32_t>(kSecond), static_cast<std::uint32_t>(kSecond >> 32),
                     0x5Au},
-                   {MBX_EV_TYPE_AVB_INFO_CHANGED, 0, 1, 0, 0}});
+                   {MBX_EV_TYPE_AVB_INFO_CHANGED, 0, 1, 0, 0},
+                   counters(MBX_CTRCHG_AVB_INTERFACE_TYPE, 0)});
     d->gm_id_i = 0;
     d->gptp_domain_i = 0;
     d->as_path_head_i = 0;
 }
 
 void check_events(Tb& tb) {
-    pass_holdoff(tb);   // the counts that the checks before this one left waiting post here,
-    pass_holdoff(tb);   // and their descriptors may post again from here
+    // the counts that the checks before this one left waiting post in the first, and their descriptors may post
+    // again after the second
+    for (int i = 0; i < 2; ++i) {
+        pass_holdoff(tb);
+        (void)take_events(tb);
+    }
     check_link_events(tb);
     check_stream_events(tb);
     edit_one(tb, "REMOVE 1 -> 1, for its event", true, 0, 1, 1);
