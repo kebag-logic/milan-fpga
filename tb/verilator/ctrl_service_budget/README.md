@@ -200,7 +200,7 @@ ACMP's item is its owed frame's send alone (#908). THE KEPT COMMAND's redelivery
 - **What a log does not prove passes no cost** (`poll_grade.MISSING`, #1230): a run fails, named, on an expiry with no call of the event handler left in its pass to have noted it, on an expiry outside every pass's polls, and on polls that did not return or were not entered.
   The testbench runs the pass in which the script ends to its end, so no log ends inside a pass.
   A group with no pass whose polls returned is refused.
-  A call sent a frame only where the TX ring decodes one, so a head write that sends nothing makes no owed frame and no second frame of a build.
+  A call sent a frame only where the transmit ring decodes one, so a head write that sends nothing makes no owed frame and no second frame of a build.
   A record `KL_mbx_tx.sv` does not send, by its length, kind, interface, reserved bits or head, refuses its log ([`log_proof.py`](log_proof.py)).
 - **A log holds every line the testbench printed.** `SUMMARY` states their number (`lines=`) and that of the traced calls not seen to return (`spans_lost=`), which have no line. A run refuses a log that holds another number of lines, and one with a lost call. A log without the counts is refused too: `run.py --regrade` still gives its figures, for comparison only.
 - Only `backlog-owed` stages owed ACMP frames, and so the redelivery and the declines; the `answering-every-port` arm has no such group. At 32x32/2if the item stays the whole poll, as measured there, with no declined-offer term.
