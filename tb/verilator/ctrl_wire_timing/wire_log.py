@@ -86,7 +86,13 @@ class Wire:
             same = d[26:34] + d[42:50] + d[52:54] if pair in (UNBIND_RX, GET_RX_STATE) else self.parties
             return 'acmp', pair, same, d[62:64]
         controller = d[0:6] if self.kind & 1 else d[6:12]
-        return 'aecp', self.kind & ~1, controller, d[18:36], d[36:44] if self.kind >= 6 else d[36:38]
+        return 'aecp', self.kind & ~1, controller, d[18:36], self.command
+
+    @property
+    def command(self) -> bytes:
+        """An AECP frame's command: its command_type, the unsolicited bit with it, or an MVU's protocol_id and
+        command_type (IEEE 1722.1-2021 9.2.1; Milan v1.2 5.4.4.1)."""
+        return self.data[36:44] if self.kind >= 6 else self.data[36:38]
 
     @property
     def status(self) -> int:
@@ -268,6 +274,8 @@ class Log:
     ms: list[tuple[int, int]] = field(default_factory=list)
     rx: list[Wire] = field(default_factory=list)
     tx: list[Wire] = field(default_factory=list)
+    #: The frames sent on the interfaces that have no datapath, at the bench's KL_mbx boundary (TXB).
+    bench: list[Wire] = field(default_factory=list)
     bench_rx: int = 0
     bench_tx: int = 0
     streams: dict[int, Stream] = field(default_factory=dict)
@@ -328,8 +336,9 @@ def parse(text: str, sys_hz: int) -> Log:
             log.received.setdefault(w[5], []).append(Wire(int(w[1]), int(w[2]), whole(w[4], w[6]), w[5], int(w[3])))
         elif w[0] == 'TXB':
             log.bench_tx += 1
-            if is_announce(whole(w[4], w[6])):
-                announced[int(w[3])] = bytes.fromhex(w[6])
+            log.bench.append(Wire(int(w[1]), int(w[2]), whole(w[4], w[6]), interface=int(w[3])))
+            if is_announce(log.bench[-1].data):
+                announced[int(w[3])] = log.bench[-1].data
         elif w[0] == 'TXC':
             log.txc.append((int(w[1]), int(w[2])))
         elif w[0] == 'MTX':

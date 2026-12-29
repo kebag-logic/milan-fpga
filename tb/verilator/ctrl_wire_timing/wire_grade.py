@@ -14,7 +14,8 @@ datapath's MAC boundary (RXW), a sent frame at its first and last beat taken
 there (TXW; TXS for a stream's), both at 1 Gb/s. The MAC core's and the PHY's
 own pipeline delays are outside the simulation, a fixed sub-microsecond each
 way. Every figure is interface 0's, the one with a datapath; the bench's
-interfaces (RXB, TXB) are load and presence only.
+interfaces (RXB, TXB) are load and presence, and the length of each frame sent
+(ANSWERS).
 
 THE LINE. The testbench paces both directions; this grader measures it again
 from the stamps, with its own constants (wire_log.Line): a frame's beats span
@@ -51,14 +52,16 @@ command_type, or an MVU's protocol_id and command_type. Every response the
 entity sends answers one command received before it and still open, and each
 of the draws' commands is answered once. A load's command may go unanswered:
 KL_mbx admits what its token buckets admit, so its absence shows nothing.
-Every AVTP control frame sent must be as long as its control_data_length says,
-or padded to 60 octets: a frame cut short is a finding.
+Every AVTP control frame sent, on any interface, must be as long as its
+control_data_length says, or padded to 60 octets, and that length must be the
+standard's for the frame's type (CONTROL_OCTETS, AECP_OCTETS): a frame cut
+short is a finding, also when it says that it is short.
 
 DRAWS. The draws' frames as received, in order, are the stimulus's own, tag
 and bytes (Plan.commands), so no tag can name a command that was never sent.
 The AEM and MVU commands are AECP_ROWS in turn, by name, message_type and
-every byte from the command_type on, and a SUCCESS response is no shorter
-than its row says: this table is the grader's own, so a scenario that sent
+every byte from the command_type on, and a SUCCESS response to one is no
+shorter than its row says: this table is the grader's own, so a scenario that sent
 another command would not be graded as this one.
 
 ACMP (#868 item 1; Milan v1.2 5.5.2.3, Table 5.26: each command transaction
@@ -227,6 +230,19 @@ AECP_ROWS = (
     # Milan's vendor-unique GET_MILAN_INFO (Milan v1.2 5.4.4.1); its answer the version, features and certification
     ('mvu_get_milan_info', 6, '001bc50ac100' '0000' '0000', 26 + 10 + 8 + 2 + 12),
 )
+#: The octets of a control frame the entity sends, its padding apart: the standard's own, held against the frame's
+#: control_data_length, so that a frame cut short cannot pass by saying so. ACMP's, MAAP's and ADP's PDUs have one
+#: length each.
+CONTROL_OCTETS = {
+    'acmp': 14 + 56,   # Milan v1.2 5.5.2.2
+    'maap': 26 + 16,   # IEEE 1722-2016 B.2.1
+    'adp': 26 + 56,    # IEEE 1722.1-2021 6.2.2.6
+}
+#: An AECP frame's least: its controller, sequence_id and command_type (IEEE 1722.1-2021 9.2.1); and a SUCCESS
+#: response's, by its message_type and command, for the commands of AECP_ROWS.
+AECP_LEAST = 26 + 12
+AECP_OCTETS = {(AECP_RESPONSE_OF[kind], bytes.fromhex(body)[:8 if kind >= 6 else 2]): octets
+               for _, kind, body, octets in AECP_ROWS}
 #: The firmware's timer slots (ctrl_app.h): ADP's run of MBX_N_IF slots from 0, then ACMP's, then MAAP's.
 ADP_FIRST_SLOT_IFS = 0
 ACMP_FIRST_SLOT_IFS = 1
@@ -427,11 +443,20 @@ def asked(log: Log, findings: list[str], plan: Plan) -> None:
 
 
 def cut_frames(log: Log, findings: list[str]) -> None:
-    """Every AVTP control frame sent as long as it says, or padded (ANSWERS, in the module's docstring)."""
-    for w in log.tx:
-        if w.protocol != 'srp' and not w.declared <= len(w.data) <= max(w.declared, LEAST_OCTETS):
-            findings.append(f'LOG: the {w.protocol} frame at cycle {w.first} (type {w.kind}) is {len(w.data)} octets '
-                            f'long, its control_data_length gives it {w.declared}')
+    """Every AVTP control frame sent, on every interface, as long as it says, or padded, and as long as the standard
+    has its type (ANSWERS, in the module's docstring)."""
+    for w in (*log.tx, *log.bench):
+        if w.protocol == 'srp':
+            continue
+        name = f'LOG: the {w.protocol} frame on interface {w.interface} at cycle {w.first} (type {w.kind})'
+        if not w.declared <= len(w.data) <= max(w.declared, LEAST_OCTETS):
+            findings.append(f'{name} is {len(w.data)} octets long, its control_data_length gives it {w.declared}')
+        if w.protocol == 'aecp':
+            least = AECP_OCTETS.get((w.kind, w.command), AECP_LEAST) if w.status == SUCCESS else AECP_LEAST
+            if w.declared < least:
+                findings.append(f'{name} holds {w.declared} octets, a whole one {least} or more')
+        elif w.declared != CONTROL_OCTETS.get(w.protocol, w.declared):
+            findings.append(f'{name} holds {w.declared} octets, a whole one {CONTROL_OCTETS[w.protocol]}')
 
 
 def graded_commands(log: Log, tag: str, kinds: tuple[int, ...], draws: int, findings: list[str], words: str,
@@ -537,7 +562,6 @@ def aecp(log: Log, findings: list[str], given: dict[int, list[Wire]], draws: int
                   "first byte in to its final response's last byte out", AECP_RESPONSE_MS)
     per: dict[str, Path_] = {}
     commands = graded_commands(log, AECP_TAG, tuple(AECP_RESPONSE_OF), draws, findings, 'AECP')
-    least = {name: octets for name, _, _, octets in AECP_ROWS}
     interim = 0
     for cmd in commands:
         name = cmd.tag[len(AECP_TAG):].rsplit('-', 1)[0]
@@ -553,9 +577,6 @@ def aecp(log: Log, findings: list[str], given: dict[int, list[Wire]], draws: int
             findings.append(f'AECP: the final response to {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) carries status '
                             f'{final[0].status}, not the {statuses[name]} its scenario states (IEEE 1722.1-2021 '
                             'Table 7-170)')
-        elif final[0].status == SUCCESS and final[0].declared < least[name]:
-            findings.append(f'AECP: the final response to {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) holds '
-                            f'{final[0].declared} octets, a whole one {least[name]} or more')
         total.cycles.append(final[0].last - cmd.first)
         per.setdefault(name, Path_(f'aecp.response.{name}', 'the same, for one command', None)).cycles.append(
             final[0].last - cmd.first)

@@ -180,7 +180,7 @@ The 11 ms reserve, the 511 to 589 ms and 30,011 to 31,989 ms draws and the 400 a
 Each AEM or MVU command must also be the next of the six by the grader's own list of their bytes, and each of the six must have its number of samples.
 
 **Load.** What a burst must hold comes from the stimulus, never from the model's own count: each interface's frames in their order, byte for byte, an echo made from that interface's newest ANNOUNCE, and one skipped for each echo of an interface that has sent none.
-A burst belongs to its own arm, begins 200 us before that arm's deadline, neither earlier nor later, and must be in before the deadline; a draw's begins at most 1 ms before its command.
+A burst belongs to its own arm, begins 200 us before that arm's deadline, or at the arm when that is nearer, neither earlier nor later, and must be in before the deadline; a draw's begins at most 1 ms before its command.
 A burst that holds less, other bytes, or comes outside that window is a finding.
 
 **Answers.** A response answers a command only when it repeats what the standard has it repeat, and each command of a draw takes one final answer:
@@ -190,7 +190,16 @@ A burst that holds less, other bytes, or comes outside that window is a finding.
 
 A response that answers no open command, a second answer, and a draw's command without an answer are findings.
 A load's command may go unanswered: `KL_mbx_rx` admits what its token buckets admit, so no answer is asked of it.
-Every control frame sent must be as long as its control_data_length says, or padded to 60 octets, and a SUCCESS answer must hold every fixed field of its command's response: a cut answer is a finding.
+Every AVTP control frame sent, on interface 1 too, must be as long as its control_data_length says, or padded to 60 octets, and that length must be the standard's for its type, so a frame cut short is a finding, also when it says that it is short:
+
+| Frame sent | Octets, its padding apart | From |
+|---|---:|---|
+| ACMP, every message_type | 70 | Milan v1.2 5.5.2.2 |
+| MAAP, every message_type | 42 | IEEE 1722-2016 B.2.1 |
+| ADP, every message_type | 82 | IEEE 1722.1-2021 6.2.2.6 |
+| AECP, any | 38 or more | IEEE 1722.1-2021 9.2.1, to the end of its command_type |
+| AECP, a SUCCESS response to one of the draws' six commands, for a draw or for a load | that response's fixed fields or more, READ_DESCRIPTOR's of the ENTITY 354 | `wire_grade.AECP_ROWS`, each with its clause |
+
 A BIND_RX_RESPONSE or UNBIND_RX_RESPONSE whose status is not SUCCESS (Table 8-3) is a finding, and so is an AEM or MVU final response whose status is not the one `wire_scenario.AECP_COMMANDS` states for its command, SUCCESS for every one (Table 7-170).
 A bind's PROBE_TX is the first one out after the bind's own BIND_RX_RESPONSE and before the next draw's bind, and it must name the bind's own parties.
 A bind without one is a finding.
@@ -310,7 +319,7 @@ The platform image boots to ready at 27.5 ms at 1x1 and 73.3 ms at 8x8.
 
 At `85033f61d7` the CI step took 876 s on our host, 14.6 min: 62 s to the finished build, then both 1x1 runs at once.
 The step had four hardware threads, two cores, of an AMD EPYC 9554P, while other builds and simulations kept the machine at a load average of 39 to 106.
-A second time it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
+At `26ee40df44`, whose model and stimulus are the same, it took 1,885 s, 31.4 min, with the second hardware thread of both cores given to other simulations: more than the job's 30 minutes.
 The 876 s need the two cores for the step alone, as a job of the local CI slot has them; a GitHub runner's time is not derived from this.
 `85033f61d7` holds the later dev-soft-core `99d120f8b1`; its unloaded run gives the table's 1x1 log again, byte for byte.
 The four runs of the table took 850 to 1,700 s each, side by side.
@@ -497,7 +506,10 @@ The false logs of #879's reviews, and their like, on the run without load:
 | `command-under-another-tag`, `command-of-another-draw` | the second draw's command and its answer made the first's, the tag kept | `draw 1 sends aecp-get_configuration-1, a command of type 0 and bytes 0004...`; `frame 5 received of the draws` ... `of other bytes` |
 | `tag-of-another-command`, `command-without-a-sample` | the tag alone made another command's | `draw 1 sends aecp-get_avb_info-1`; `aecp.response.get_configuration: no samples` |
 | `command-no-scenario-states` | a tag that names no command | `has no status stated` |
-| `answer-cut-short`, `answer-that-says-it-is-short` | the READ_DESCRIPTOR answer ended after 60 of its 354 octets; the same with its control_data_length made to fit | `its control_data_length gives it 354`; `a whole one 354 or more` |
+| `answer-cut-short`, `answer-that-says-it-is-short`, `answer-that-ends-before-its-command` | the READ_DESCRIPTOR answer ended after 60 of its 354 octets; the same, and after 36, with its control_data_length made to fit | `its control_data_length gives it 354`; `a whole one 354 or more`; `a whole one 38 or more` |
+| `bind-answer-that-says-it-is-short`, `unbind-answer-that-says-it-is-short`, `probe-that-says-it-is-short` | every ACMP frame of the type ended after 66 or 64 of its 70 octets, its control_data_length made to fit | `holds 66 octets, a whole one 70`; `holds 64 octets` |
+| `maap-probe-that-says-it-is-short`, `available-that-says-it-is-short` | the same after 38 of MAAP's 42 octets, still padded to 60, and 78 of ADP's 82 | `a whole one 42`; `a whole one 82` |
+| `frame-cut-on-interface-1`, `answer-that-says-it-is-short-on-interface-1` | an ENTITY_AVAILABLE ended after 30 octets, and an ACMP answer after 66 with its control_data_length made to fit, both sent on interface 1 | `on interface 1 ... is 30 octets long`; `holds 66 octets, a whole one 70` |
 | `no-startup-advertisement`, `available-on-no-expiry`, `startup-available-past-its-ceiling` | no ENTITY_AVAILABLE; its timer's arm gone; 200 ms late | `adp.egress: no samples`; `left on no expired timer`; `is not under 200.0 ms` |
 | `egress-lost-between-two`, `mac-frame-without-its-exit`, `last-byte-before-its-exit` | frames gone at the MAC with others after them; a frame at the MAC alone; an exit after the frame's last byte | `left KL_mbx on interface 0 at cycle`; `left the MAC after 6 left KL_mbx`; `before it left KL_mbx at` |
 | `frame-of-another-length`, `stream-with-no-header`, `no-count-of-refused-beats` | a line whose octets are not its count; a stream's first line gone; a count gone from the `SUMMARY` | `carries 70`; `with no STREAM line before it`; `the SUMMARY line has no rx_stalls` |
@@ -533,7 +545,9 @@ After every run's grade, `run.py` grades two plants on that run's own log, and e
 | `egress-past-reserve` | the first timer-driven PROBE moved 12 ms later at the MAC, past the 11 ms reserve | `maap.egress: ... is not under 11.0 ms` |
 | `shifted-clock` | the log graded at 125 MHz | `the clock is shifted` |
 
-No check stands without a control: with any one refusal or finding of the grader, the scenario or `run.py` taken out, at least one control fails.
+We removed 93 selected checks one at a time.
+Each removal made the self-test fail or stop.
+Four refusals of `run.py`'s command line are not among them and have no control: no `--build-dir`, a directory inside the checkout, a campaign without `--out`, and nothing to regrade.
 
 ## Limits
 

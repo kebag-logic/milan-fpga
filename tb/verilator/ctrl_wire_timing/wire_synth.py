@@ -152,20 +152,23 @@ def acquisition(log: Synth, announces: int = 1, probe_draws: tuple[int, ...] = P
         log.send(now * MS + 3000, 'maap', maap_frame(g.MAAP_ANNOUNCE))
 
 
+#: This entity's ENTITY_AVAILABLE, as hex.
+AVAILABLE = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex()
+
+
 def advertising(log: Synth, delays: tuple[int, ...] = (), advertise_ms: int = g.ADP_ADVERTISE_MS,
                 late_cycles: int = 400, twice: bool = False) -> None:
     """ADP on interface 0: the startup delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
     each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2 5.6.3.5)."""
-    available = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex()
     log.arm(5 * MS, 0, ADP_STARTUP)
     expiry = ADP_STARTUP
     for delay in (None, *delays):
         if delay is not None:
             log.arm(expiry * MS + 300, 0, expiry + delay)
             expiry += delay
-        log.send(expiry * MS + late_cycles, 'adp', available)
+        log.send(expiry * MS + late_cycles, 'adp', AVAILABLE)
         if twice and delay is not None:   # the same expiry's ENTITY_AVAILABLE sent a second time, a millisecond on
-            log.send(expiry * MS + late_cycles + MS, 'adp', available)
+            log.send(expiry * MS + late_cycles + MS, 'adp', AVAILABLE)
             twice = False
         log.arm(expiry * MS + late_cycles + 1000, 0, expiry + advertise_ms)
         expiry += advertise_ms
@@ -599,19 +602,30 @@ def begun(lines: list[str], name: str, k: int, cycles: int) -> list[str]:
     return moved(out, lambda ln: is_load(ln, f'load-{name}-{k}'), cycles)
 
 
-def cut_answer(lines: list[str], seq: int, octets: int, declared: bool = False) -> list[str]:
-    """The log with one AECP response ended after `octets`, its control_data_length left, or made to say so
-    (`declared`)."""
+def cut(frame: str, octets: int, declared: bool = False) -> str:
+    """A frame (hex) ended after `octets`, its control_data_length left; or made to say so (`declared`), and then padded
+    to 60 octets."""
+    short = frame[:2 * octets]
+    if declared:
+        short = f'{short[:32]}{octets - 26:04x}{short[36:]}'.ljust(2 * logged.LEAST_OCTETS, '0')
+    return short
+
+
+def cut_sent(lines: list[str], pick: Callable[[str], bool], octets: int, declared: bool = False) -> list[str]:
+    """The log with every frame `pick` selects at the MAC cut (above), its last beat where it then ends."""
     out = []
     for ln in lines:
-        if is_response(seq, 'aecp')(ln):
+        if pick(ln):
             w = ln.split()
-            data = w[4][:2 * octets]
-            if declared:
-                data = f'{data[:32]}{octets - 26:04x}{data[36:]}'
-            ln = f'TXW {w[1]} {int(w[1]) + paced(octets)} {octets} {data}'
+            ln = log_line('TXW', int(w[1]), cut(w[4], octets, declared))
         out.append(ln)
     return out
+
+
+def at_the_bench(frame: str) -> list[str]:
+    """The clean log at two interfaces, with one more frame (hex) sent on interface 1, at the bench's boundary."""
+    at, octets = 300 * MS, len(frame) // 2
+    return inserted(two_interfaces(clean().text()), f'TXB {at} {at + paced(octets)} 1 {octets} - {frame}')
 
 
 def worded(lines: list[str], pick: Callable[[str], bool], at: int, new: str) -> list[str]:

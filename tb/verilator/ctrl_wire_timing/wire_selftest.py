@@ -10,8 +10,8 @@ egress-past-reserve is its egress delay planted past the 11 ms reserve. The
 record controls grade a stand-in run's directory through run.py, with the
 log, the build, the stimulus or the record changed after the run, and the
 regrade controls run run.py --regrade itself on a stand-in build whose model
-writes the clean log. Every check that raises a refusal or a finding has a
-control that fails without it.
+writes the clean log. We removed 93 selected checks one at a time. Each
+removal made the self-test fail or stop.
 
 plants() is the same pair on a real run's log, which run.py grades after
 every run: the first timer-driven PROBE moved one millisecond past the reserve
@@ -37,11 +37,11 @@ import wire_log as logged  # noqa: E402
 import wire_scenario as s  # noqa: E402
 import wire_synth as y  # noqa: E402
 from wire_synth import (  # noqa: E402  the synthetic logs and their edits
-    ADP_DELAYS, ADP_STARTUP, ENTITY, ENTITY_MAC, LOAD_FRAME, LOADED, MS, PLAN, POINT, PROBE_DRAWS, STREAM_BEGIN,
-    STREAM_FRAME, STREAM_STEP, STREAMS, SYS_HZ, UNLOADED, ZERO_DELAY, announced, begun, cancelled, clean, cut_answer,
-    dropped, ended, every, extra_egress, f, inserted, is_response, late_command, late_commit, loaded, moved, nth_maap,
-    paced, patched, received, sent_again, shorted, slot_arm, slowed, stamp, stream_lines, streaming, tagged,
-    two_interfaces, unsent, without, worded)
+    ADP_DELAYS, ADP_STARTUP, AVAILABLE, ENTITY, ENTITY_MAC, LOADED, LOAD_FRAME, MS, PLAN, POINT, PROBE_DRAWS, STREAMS,
+    STREAM_BEGIN, STREAM_FRAME, STREAM_STEP, SYS_HZ, UNLOADED, ZERO_DELAY, announced, at_the_bench, begun, bound,
+    cancelled, clean, cut, cut_sent, dropped, ended, every, extra_egress, f, inserted, is_response, late_command,
+    late_commit, loaded, moved, nth_maap, paced, patched, received, sent_again, shorted, slot_arm, slowed, stamp,
+    stream_lines, streaming, tagged, two_interfaces, unsent, without, worded)
 
 #: The clean log's second PROBE this much later leaves 502 ms to the third: 2 ms over B.3.4.2's lower limit.
 LOW_SHIFT = (PROBE_DRAWS[1] - 502) * MS
@@ -71,6 +71,11 @@ CONTROLS = (
     ('no-mailbox-egress', lambda: without(clean().text(), lambda ln: ln.startswith('MTX')), SYS_HZ, 1, 1,
      'no KL_mbx egress'),
     ('egress-without-commit', lambda: extra_egress(clean().text()), SYS_HZ, 1, 1, 'frames left KL_mbx after'),
+    # a frame cut short on the interface that has no datapath, at the bench's boundary, and one that says so
+    ('frame-cut-on-interface-1', lambda: at_the_bench(cut(AVAILABLE, 30)), SYS_HZ, 2, 1,
+     f'interface 1 at cycle {300 * MS} (type 0) is 30 octets long, its control_data_length gives it 82'),
+    ('answer-that-says-it-is-short-on-interface-1', lambda: at_the_bench(cut(bound(0x4100), 66, True)), SYS_HZ, 2, 1,
+     f'interface 1 at cycle {300 * MS} (type 7) holds 66 octets, a whole one 70'),
     ('bench-frames-counted-as-interface-0', lambda: two_interfaces(clean().text(), interface=0), SYS_HZ, 2, 1,
      'never reached the MAC'),
     # the entity's own stream (#879): sent before its Talker Advertise, or to an address that one does not name; and
@@ -194,10 +199,22 @@ FALSE_LOGS = (
      'aecp.response.get_configuration: no samples, the run must have 1'),
     ('command-no-scenario-states', lambda: [ln.replace('aecp-get_configuration-1', 'aecp-get_nothing-1')
                                             for ln in clean().text()], 'aecp-get_nothing-1 has no status stated'),
-    ('answer-cut-short', lambda: cut_answer(clean().text(), 0x6100, 60),
+    ('answer-cut-short', lambda: cut_sent(clean().text(), is_response(0x6100, 'aecp'), 60),
      '(type 1) is 60 octets long, its control_data_length gives it 354'),
-    ('answer-that-says-it-is-short', lambda: cut_answer(clean().text(), 0x6100, 60, declared=True),
-     'holds 60 octets, a whole one 354 or more'),
+    ('answer-that-says-it-is-short', lambda: cut_sent(clean().text(), is_response(0x6100, 'aecp'), 60, declared=True),
+     '(type 1) holds 60 octets, a whole one 354 or more'),
+    ('answer-that-ends-before-its-command', lambda: cut_sent(clean().text(), is_response(0x6100, 'aecp'), 36, True),
+     '(type 1) holds 36 octets, a whole one 38 or more'),
+    ('bind-answer-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.BIND_RX_RESPONSE), 66, True),
+     '(type 7) holds 66 octets, a whole one 70'),
+    ('unbind-answer-that-says-it-is-short', lambda: cut_sent(
+        clean().text(), every(logged.UNBIND_RX_RESPONSE), 64, True), '(type 9) holds 64 octets, a whole one 70'),
+    ('probe-that-says-it-is-short', lambda: cut_sent(clean().text(), every(g.PROBE_TX), 66, True),
+     '(type 0) holds 66 octets, a whole one 70'),
+    ('maap-probe-that-says-it-is-short', lambda: cut_sent(clean().text(), every(g.MAAP_PROBE, 'maap'), 38, True),
+     '(type 1) holds 38 octets, a whole one 42'),
+    ('available-that-says-it-is-short', lambda: cut_sent(clean().text(), every(logged.ADP_AVAILABLE, 'adp'), 78, True),
+     '(type 0) holds 78 octets, a whole one 82'),
     # an ENTITY_AVAILABLE that never comes, one on no timer, and a startup one past its own ceiling
     ('no-startup-advertisement', lambda: unsent(clean().text(), every(logged.ADP_AVAILABLE, 'adp')),
      'adp.egress: no samples, the run must have 1'),
@@ -302,7 +319,7 @@ CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None, []),
          ('zero-adp-delay', lambda: announced(ZERO_DELAY).text(), 1, 2, UNLOADED, None,
           ['adp.advertise_period: NOT SHOWN without the PHY poll: its margin of 2.0 ms is not over the 2.79 ms one '
            'poll can take']),
-         ('clean-two-interfaces', lambda: two_interfaces(clean().text()), 2, 1, UNLOADED, None, []),
+         ('clean-two-interfaces', lambda: at_the_bench(AVAILABLE), 2, 1, UNLOADED, None, []),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met (LOADED)
          ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED, []))
