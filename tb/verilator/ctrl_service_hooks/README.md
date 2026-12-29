@@ -5,7 +5,7 @@ This harness measures the eight NFR-SCOUT-03 hooks of [FR_NFR.md 3.4.2](../../..
 The hooks are H-ADP, H-DISC, H-ACMP (its commit part), H-AECP, H-NOTIFY, H-COUNTERS, H-MAAP and H-SRP.
 The image is the split platform's ([`ctrl_plat_image.py`](../../../sw/firmware/ctrl/test/ctrl_plat_image.py), lane S3), linked unmodified.
 It runs on the [CPU budget harness](../ctrl_service_budget/README.md)'s split SoC (lane S2), with the platform's CSR window added.
-Each path is measured in target cycles, from its RX_HEAD commit or triggering event to its last TX commit.
+Each path is measured in target cycles, from its RX_HEAD commit or triggering event to the end its probe names ([Grading](#grading)).
 Each is graded against its hook's bound, at the shipping shape and the largest, alone and under the composed load.
 Each hook's ordering obligation is checked on the same logs, apart from the budget.
 Each hook has a planted late service and a planted ordering defect, and each must be caught by its own words, a late plant on the path it delays.
@@ -21,7 +21,7 @@ Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/is
 
 - **[Run and reproduce](#run-and-reproduce)** -- The prerequisites, the points, the clocks, the face arms, the plants and the self-test.
 - **[The SoC and the testbench](#the-soc-and-the-testbench)** -- What is the CPU budget harness's, what this harness adds, and the two face arms.
-- **[The hooks](#the-hooks)** -- Each hook's paths, bound, normative timeout, ordering obligation and plants.
+- **[The hooks](#the-hooks)** -- Each hook's paths, bound, reference interval, ordering obligation and plants.
 - **[Grading](#grading)** -- The bound, the layout swing, the margin, alone and under load, the ordering checks, a superseded probe, and what a run owes.
 - **[Results](#results)** -- Each hook at both points and both arms at the product clock, and the plants.
 - **[Findings](#findings)** -- What the measurement shows, by hook.
@@ -31,38 +31,60 @@ Its contract is the [S5 assignment](https://github.com/kebag-logic/milan-fpga/is
 ## Run and reproduce
 
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
-The tsn-c-stack and lwSRP submodules must be initialised.
+The build needs four submodules, and stops when one is missing:
+
+```sh
+git submodule update --init protocol-processor gptp-processor \
+  third_party/lwSRP third_party/tsn-c-stack
+```
+
 Keep build directories outside the checkout.
-The portable self-test needs Python, PyYAML and a C++ compiler. The docs job runs it on every pull request:
+The portable self-test needs Python, PyYAML, a C++ compiler and the `timeout` command. The docs job runs it on every pull request:
 
 ```sh
 python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test
 ```
 
-Each point builds the runtime, the image, the SoC and the native model, then runs every group of its face arm.
-At the product clock, on the formal arm:
+A run builds the runtime, the image, the SoC and the native model, then runs the groups of its face arm.
+Try one short group first, to see that the build works:
 
 ```sh
 python3 -B tb/verilator/ctrl_service_hooks/run.py --point 1x1 \
-  --build-dir /tmp/hooks-1x1 --record-findings
-python3 -B tb/verilator/ctrl_service_hooks/run.py --point 8x8 \
-  --build-dir /tmp/hooks-8x8 --record-findings
+  --build-dir /tmp/hooks-try --groups hooks-late-disc
 ```
+
+On a computer that did other work too it took 26 minutes, 3 for the build and 23 for the simulation. It ends with 1 path, 0 refusals and 0 findings, and exits 0.
+
+The four runs of [Results](#results) are these, at the product clock. Each needs a build directory of its own, because a second run in the same one replaces the build and the results of the first:
+
+```sh
+python3 -B tb/verilator/ctrl_service_hooks/run.py --point 1x1 --arm idle \
+  --build-dir /tmp/hooks-1x1-idle --record-findings
+python3 -B tb/verilator/ctrl_service_hooks/run.py --point 1x1 --arm answering \
+  --build-dir /tmp/hooks-1x1-answering --record-findings
+python3 -B tb/verilator/ctrl_service_hooks/run.py --point 8x8 --arm idle \
+  --build-dir /tmp/hooks-8x8-idle --record-findings
+python3 -B tb/verilator/ctrl_service_hooks/run.py --point 8x8 --arm answering \
+  --build-dir /tmp/hooks-8x8-answering --record-findings
+```
+
+Each of the four took 7 to 9 hours with `--jobs 3`, on a computer that did other work too. While the groups are simulated the screen shows nothing new; the logs in the results directory grow.
+A run writes its tables to `table.md` and every row to `results.json`, in `<build directory>/results` unless `--out` names another directory.
+When a build step fails, the screen names the step's log.
 
 `1x1` is `endstation_ax7101_1x1_tdm8` with one interface, the shipping shape.
 `8x8` is `endstation_ax7101_8x8` with two, the largest.
-At `8x8`, and only there, the image and the SoC's memory plan name the ledgered point `platform-8x8-two-interfaces`, which plans 59.0 RAMB36 by [the ruling of 2026-10-29](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6505997821) on #665, and 59.5 since the control loop's tiers (#894, [ruling of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6839847820)), owed to lane S14.
+At `8x8`, and only there, the image and the SoC's memory plan name the ledgered point `platform-8x8-two-interfaces`, which plans 65.5 RAMB36 for this image, within the 66.0 that [`ctrl_memory.py`](../../../sw/litex/ctrl_memory.py) allows it. It was 59.0 by [the ruling of 2026-10-29](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6505997821) on #665, and 59.5 by that [of 2026-11-13](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6839847820) on #894.
 
 `--cpu-clock` names the CPU clock: `sys`, the product's 100 MHz, by default, or `milan`, the 50 MHz history clock. The bus stays at 100 MHz.
-`--arm answering` runs the labelled answering-face arm ([The SoC and the testbench](#the-soc-and-the-testbench)), the only arm with H-COUNTERS.
-So the four runs of [Results](#results) are these two commands, each as written and with `--arm answering`.
+`--arm answering` runs the labelled answering-face arm ([The SoC and the testbench](#the-soc-and-the-testbench)), the only arm with H-COUNTERS. Without `--arm` the formal arm runs, `idle`.
 
 Without `--record-findings` a path over its bound fails the run.
 A path within its bound by less than the layout swing fails it too ([Grading](#grading)).
 With it, the late paths of `backlog-owed` are recorded and pass, because that group holds the egress for 60 ms itself ([Findings](#findings)). A late path of any other group still fails the run, as any refusal and any ordering finding does.
 A run also fails when it shows too little ([What a run owes](#what-a-run-owes)).
-`--groups` selects groups and `--jobs` sets how many simulate at one time (8 by default).
-The groups run as one simulation, which forks where their scripts part ([One run for all groups](#one-run-for-all-groups)).
+`--groups` selects groups, their names separated by commas, and `--jobs` sets how many simulate at one time (8 by default).
+The groups run as one simulation, and the `save-bind` groups of 1x1 as a second. Each forks where its scripts part ([One run for all groups](#one-run-for-all-groups)).
 `--reuse-build` reuses a build only if every input recorded in its `build.json` still has its digest: the image, its runtime, the ROM files, the testbench as built, the CPU budget harness's testbench and observers, the SoC Verilog, this harness's SoC and build modules, and the firmware and configuration trees.
 `--regrade` grades the logs already in the results directory, on a reused build.
 When a run ends it writes a `<group>.run.json` beside each log: the digests of the native model, of the script and of the log itself, and the flash part's times.
@@ -120,16 +142,20 @@ Its parser refuses a line it does not know, so this harness takes its own lines 
 
 ## The hooks
 
-| Hook | Its paths | Bound | Normative timeout (margin) | Ordering obligation, checked apart from the budget |
+| Hook | Its paths | Bound | Reference interval, for the margin | Ordering obligation, checked apart from the budget |
 |---|---|---:|---|---|
-| H-ADP | family `adp`: DISCOVER, the timers, GM, link, the event row, ADP records under load | 20 ms | 2 s random window (Milan v1.2 5.6.3.5.2) | An ENTITY_AVAILABLE carries the grandmaster in force when it is built: the first after a grandmaster change carries the new one (Milan v1.2 5.6.3.5.7; IEEE 1722.1-2021 6.2.2.16) |
-| H-DISC | family `disc`: ENTITY_AVAILABLE and ENTITY_DEPARTING from RX_HEAD, TMR_NO_ADP, the bound-talker rows | 20 ms | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | Discovery records are applied in arrival order: a bound talker's DEPARTING then AVAILABLE leaves its sink discovered, so its PROBE_TX_COMMAND follows (Milan v1.2 5.6.4.5.1, 5.6.4.5.3, Table 5.54) |
-| H-ACMP | family `acmp`: every listener and talker command, the timers, the ring and owed rows | 20 ms | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | The commands of one controller are answered in arrival order |
-| H-AECP | family `aecp`: every solicited response, AECP records under load | 20 ms | 240 ms (IEEE 1722.1-2021 9.3.2.6) | Every face value a response promises is committed before the response ([`ARCHITECTURE_HW_SW_SPLIT.md` section 1](../../../docs/ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule); Milan v1.2 5.4.5.2; IEEE 1722.1-2021 7.5.2) |
-| H-NOTIFY | family `notify`: every fan-out at registration capacity, alone and under load | 20 ms | 240 ms, shared with AECP | The successful command's response is committed before any of its notifications (Milan v1.2 5.4.5.2; IEEE 1722.1-2021 7.5.2) |
-| H-COUNTERS | the counter push (answering arm): a change, every served descriptor (ALL) as one path and per descriptor, the held push, under load | 20 ms | counters update within 1 s (Milan v1.2 5.3.7.7, 5.3.8.10) | One descriptor's pushes to one recipient leave at least 1 s apart at the wire (Milan v1.2 5.4.5.2, Table 5.22) |
-| H-MAAP | family `maap`: the PROBEs, ANNOUNCE, DEFEND, MAAP records under load | 20 ms | 500 ms probe interval (IEEE 1722-2016 B.3.4.2, Table B.8) | The talker DA gate is published before the allocation is reported (Milan v1.2 4.3.3.1; `maap_mbx.c`, `range`) |
-| H-SRP | family `srp`: startup, Listener Ready, malformed, Domain, SRP records under load | 20 ms (+ W) | 180 ms JoinTime (IEEE 802.1Q-2018 10.7.11; Milan v1.2 Table 4.3) | The adopted Domain is published (SR_DOMAIN) before the MRPDUs that carry it (`srp_mbx.c`, `change_domain`; contract 2.2) |
+| H-ADP | family `adp`: DISCOVER, the timers, GM, link, the event row, ADP records under load | 20 ms | 2 s, the extent of the random window (Milan v1.2 5.6.3.5.2) | An ENTITY_AVAILABLE carries the grandmaster in force when it is built: the first after a grandmaster change carries the new one (Milan v1.2 5.6.3.5.7; IEEE 1722.1-2021 6.2.2.16) |
+| H-DISC | family `disc`: ENTITY_AVAILABLE and ENTITY_DEPARTING from RX_HEAD, TMR_NO_ADP, the bound-talker rows | 20 ms | 200 ms, borrowed from the ACMP transaction it can start (Milan v1.2 5.5.2.3, Table 5.26) | Discovery records are applied in arrival order: a bound talker's DEPARTING then AVAILABLE leaves its sink discovered, so its PROBE_TX_COMMAND follows (Milan v1.2 5.6.4.5.1, 5.6.4.5.3, Table 5.54) |
+| H-ACMP | family `acmp`: every listener and talker command, the timers, the ring and owed rows | 20 ms | 200 ms, the timeout of a transaction: a deadline (Milan v1.2 5.5.2.3, Table 5.26) | The commands of one controller are answered in arrival order |
+| H-AECP | family `aecp`: every solicited response, AECP records under load | 20 ms | 240 ms, the time to respond: a deadline (IEEE 1722.1-2021 9.3.2.6) | Every face value a response promises is committed before the response ([`ARCHITECTURE_HW_SW_SPLIT.md` section 1](../../../docs/ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule); Milan v1.2 5.4.5.2; IEEE 1722.1-2021 7.5.2) |
+| H-NOTIFY | family `notify`: every fan-out at registration capacity, alone and under load | 20 ms | 240 ms, borrowed from AECP's response | The successful command's response is committed before any of its notifications (Milan v1.2 5.4.5.2; IEEE 1722.1-2021 7.5.2) |
+| H-COUNTERS | the counter push (answering arm): a change, every served descriptor (ALL) as one path and per descriptor, the held push, under load | 20 ms | 1 s, borrowed from the update of the counters (Milan v1.2 5.3.7.7, 5.3.8.10) | One descriptor's pushes to one recipient leave the simulated mailbox at least 1 s apart (Milan v1.2 5.4.5.2, Table 5.22) |
+| H-MAAP | family `maap`: the PROBEs, ANNOUNCE, DEFEND, MAAP records under load | 20 ms | 500 ms, the lower end of the probe interval (IEEE 1722-2016 B.3.4.2, Table B.8) | The talker DA gate is published before the allocation is reported (Milan v1.2 4.3.3.1; `maap_mbx.c`, `range`) |
+| H-SRP | family `srp`: startup, Listener Ready, malformed, Domain, SRP records under load | 20 ms (+ W) | 180 ms, the shortest JoinTime (IEEE 802.1Q-2018 10.7.11; Milan v1.2 Table 4.3) | The adopted Domain is published (SR_DOMAIN) before the MRPDUs that carry it (`srp_mbx.c`, `change_domain`; contract 2.2) |
+
+Two of these intervals are deadlines for a response: ACMP's 200 ms and AECP's 240 ms.
+The others are related times from which [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) derives a budget, and no deadline of these paths.
+What a path must meet here is its bound: the project's own 20 ms, plus W where it has one.
 
 The CPU budget harness's groups carry seven hooks' paths, graded by its own grader, but its fixture and boot-fault groups.
 This harness adds, in [`hooks.py`](hooks.py):
@@ -172,18 +198,27 @@ A late plant spins 120,000 turns in the hook's service path, each a load and a s
 ## Grading
 
 [`run.py`](run.py) grades each group's log with the CPU budget harness's grader ([`grade.py`](../ctrl_service_budget/grade.py)): the starts and ends, the clock conversion, the pass bound, the composed load and its service, as that harness defines them.
+
+A path ends where its probe says: at a TX commit, at a timer command, at the register write that publishes a state, or at the end of a pass.
+For example, ENTITY_DEPARTING ends when the sink's timer is cancelled, and a record under the composed load (`service.`) at the end of the pass that released it.
+A `WIRE` line of a log is the last byte of a frame leaving the simulated mailbox. H-COUNTERS' ordering check reads those lines. Nothing here is measured on a cable.
+
 Then, for each measured path:
 
 - its hook is its family's, but a counter push, whose probe names start `counters.`;
 - its bound is min(T_svc, its family's ceiling), plus its normative wait W; it fits at its bound and not one hundredth of a microsecond past it; a record never released or a command never answered never fits;
 - its amended bound is a column for information, and no verdict, finding or count reads it. It differs from the bound only for `counters.all` at 8x8, as one path or per descriptor: 60 ms, the ceiling for a queued notice;
 - its slack is its bound in CPU cycles less its own CPU cycles. A path within its bound by fewer CPU cycles than the layout swing, 6,490, is a finding, `NARROW`, as a path over it is `LATE`. That swing is one pass's measured spread from data layout alone, 195,050 to 201,540 cycles on the same records, and a fit by less than it fits by chance ([the ruling of 2026-11-04](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6634982529), item 2). This harness takes that figure as given and does not measure a swing of its own;
-- its margin is its family's normative timeout less W and the path, the allowance left for ingress, egress and the network, which this harness does not measure;
+- its margin is arithmetic only: its hook's reference interval less W and the path's time. No verdict reads it, and it can be below zero beside a path that fits. At 8x8 on the answering arm `srp.register_tx.t1.if0` takes 125.66 ms, within its 20 ms + 200 ms, and its margin is 180 - 200 - 125.66 = -145.66 ms. For a response with a deadline (H-ACMP, H-AECP) the margin is what is left for ingress, egress and the network, which this harness does not measure;
 - it is under the composed load when its group is one of the CPU budget harness's backlog rows, a window of one in a save (`backlog-adp@`), or one of this harness's composed rows.
 
 Each hook's figure is its worst path alone and its worst under the composed load.
+The worst path has the longest service: its time, less W where the time contains it.
 
-H-COUNTERS' held push is graded from its eligibility, as the hook row says ("previous notification wire time supplies eligibility"): from 1 s after the first push's last departure at the wire, or from the change if later, to its last recipient's commit.
+- The held push's time starts when its wait has ended, and an owed MRPDU's (`*.mrpdu.*`) at its transmit opportunity. Neither contains W, so nothing is taken off.
+- For `srp.register_tx` and `srp.domain` W is the longest wait allowed, 200 ms, not the wait that happened. So their service alone is not known, and no figure of H-SRP shows it. They are held to their whole bound, 220 ms.
+
+H-COUNTERS' held push is graded from its eligibility, as the hook row says ("previous notification wire time supplies eligibility"): from 1 s after the last `WIRE` line of the first push, or from the change if later, to its last recipient's commit.
 The time it was held after the change is its W, recorded beside it.
 
 H-COUNTERS' ALL push is reported both ways until the question of one path against one per descriptor is decided ([the assignment](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6677495623)).
@@ -201,7 +236,7 @@ The check's window ends at the interface's next ADP record, which could rediscov
 A PROBE_TX_COMMAND inside the window passes the instance.
 A window without one is a finding only when it is longer than 1040 ms: the ENTITY_AVAILABLE's service, the longest delay, then the timer's service, each service at its 20 ms bound.
 A shorter window without one is undecided: the draw may simply have run past the next record.
-At 8x8 the CPU budget harness's `acmp-disc` gives such a case on both arms. On interface 1 the script's next ADP record comes about 561 ms after the ENTITY_AVAILABLE, and the sink probes only after 568 ms on the answering arm and 883 ms on the idle one.
+At 8x8 the CPU budget harness's `acmp-disc` gives such a case on both arms. On interface 1 the script's next ADP record comes about 561 ms after the ENTITY_AVAILABLE, and the sink probes only after 615 ms on the answering arm and 883 ms on the idle one.
 
 ### What a run owes
 
@@ -249,7 +284,7 @@ A refusal of the earlier probe is reported as superseded only where `hooks-disc-
 At the product clock `acmp-disc` measures that probe itself at both points, so no run of [Results](#results) supersedes anything; the rule stays for a run at the history clock.
 
 `run.py --self-test` runs [`hooks_selftest.py`](hooks_selftest.py) and the shared run's test.
-The first pins the bounds, the normative timeouts, the layout swing, the clock labels and the product clock as the default.
+The first pins the bounds, the reference intervals, the layout swing, the clock labels and the product clock as the default.
 It runs each ordering check on a clean synthetic log, which it must apply to and pass, and on a defective one, which it must report by its hook's words; H-DISC's also on a log it must leave undecided.
 It checks every plant's and testbench addition's anchors against the checkout, the held push's eligibility, the findings by hook, a fit under the layout swing, the superseded rule, the aging window and the composed rows' full buckets.
 It runs `run.main` on every plant with no plant applied, its group's other paths over their bounds, and each must print `ESCAPED` and exit 1; with the plant's own finding, each must be caught and exit 0.
@@ -410,7 +445,7 @@ A mutant whose name ends in a bracket saying "earlier" restores a rule, or the c
 
 ## Results
 
-The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz, all at `2fc660e5`. Each had its own build, and its groups shared three simulations ([One run for all groups](#one-run-for-all-groups)).
+The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz, all at `2fc660e5`. Each had its own build. Its groups shared two simulations at 1x1 and one at 8x8 ([One run for all groups](#one-run-for-all-groups)).
 A later change of the control firmware needs its own run.
 Every verdict here is against the 20 ms bound, plus the path's wait where it has one. The two wider bounds of [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) are not applied, and they would change no verdict here: the only services over 20 ms are over 60 ms ([Findings](#findings)).
 No run refused a path, so every path of every hook has a figure. All four runs exit 0 with `--record-findings`.
@@ -423,7 +458,7 @@ Every path over its bound is a `LATE` finding, listed in the run's `table.md`.
 | 8x8 | idle | 118 | 1073 | 0 | 0 | 0 | 7 |
 | 8x8 | answering | 121 | 1124 | 0 | 0 | 0 | 7 |
 
-Each hook's longest service, alone and under the composed load, in ms against 20; a normative wait is taken off, and bold is over the bound.
+Each hook's longest service, alone and under the composed load, in ms against 20, and bold is over the bound. A normative wait is taken off where the path's time contains it ([Grading](#grading)). `srp.register_tx` and `srp.domain` are not in H-SRP's figures, because their service alone is not known.
 
 1x1:
 
@@ -434,7 +469,7 @@ Each hook's longest service, alone and under the composed load, in ms against 20
 | H-ACMP | 2.74 | 3.00 | **64.28** | **63.98** |
 | H-AECP | 5.28 | 5.28 | **61.82** | **61.89** |
 | H-NOTIFY | 3.28 | 3.41 | 4.04 | 4.04 |
-| H-COUNTERS | - | 2.16 | - | 5.24 |
+| H-COUNTERS | - | 6.98 | - | 5.24 |
 | H-MAAP | 2.39 | 2.31 | 4.99 | 4.86 |
 | H-SRP | 9.32 | 9.21 | 10.40 | 10.56 |
 
@@ -474,6 +509,7 @@ H-COUNTERS' paths on the answering arm, in ms against 20:
 | `counters.loaded`, under the composed load | 5.24 | 5.82 |
 
 The firmware waits 1007 ms from the first notice's departure, so the held push is committed about 7 ms after its second is up ([`aecp.h`](../../../sw/firmware/ctrl/aecp/aecp.h), `AECP_COUNTERS_WAIT_MS`).
+Before that it was held for 899 ms after its change, its W, at both points.
 
 **The plants.** All 16, at 1x1 and the product clock: the two of H-COUNTERS at `2fc660e5`, the others at `a3d24fdf`. Each was a build and a run of its own and was caught by its own words, a late plant on the path it delays, exit 0.
 
@@ -490,7 +526,7 @@ The firmware waits 1007 ms from the first notice's departure, so the held push i
 | `notify-late` | `LATE H-NOTIFY: hooks-late-notify.set_name.if0: 34.041 ms against its bound 20 ms` |
 | `notify-order` | `ORDER H-NOTIFY`: `aecp_fanout.set_name.if0`, a notification precedes its response |
 | `counters-late` | `LATE H-COUNTERS: counters.first.if0: 32.048 ms against its bound 20 ms` |
-| `counters-order` | `ORDER H-COUNTERS`: descriptor `0x0005 0` to one recipient on interface 0, pushes 101.254 ms apart at the wire, under 1000 ms |
+| `counters-order` | `ORDER H-COUNTERS`: descriptor `0x0005 0` to one recipient on interface 0, pushes leave the mailbox 101.254 ms apart, under 1000 ms |
 | `maap-late` | `LATE H-MAAP: hooks-late-maap.defend.if0: 32.511 ms against its bound 20 ms` |
 | `maap-order` | `ORDER H-MAAP`: the allocation report follows no DA_GATE publication |
 | `srp-late` | `LATE H-SRP: hooks-late-srp.listener_ready.if0: 32.788 ms against its bound 20 ms` |
@@ -506,7 +542,7 @@ Before the firmware cuts most hooks missed under that load ([History](#history))
   Two more waits time out, both after their group's last path has ended, so no figure depends on them. `hooks-late-disc`, in all four runs, waits 400 ms for the bound sink's timer to be armed; an ENTITY_DEPARTING cancels that timer, and the cancel is the path's end. `aecp-reboot`, which only the answering arm has, ends with a wait for a quiet CPU; the accepted REBOOT before it has stopped the service loop.
 - **No refusal, no ordering finding, and no path within its bound by less than the layout swing.** Every ordering check applied on every arm that can apply it. At 8x8 H-DISC's leaves one instance undecided on each arm ([Grading](#grading)).
 
-What each hook's worst path is, without `backlog-owed`:
+What each hook's worst path is, without `backlog-owed`. A margin is the hook's reference interval less W and the path, arithmetic and no verdict ([Grading](#grading)):
 
 | Hook | Point | Alone | Margin | Under load | Margin |
 |---|---|---|---|---|---|
@@ -520,7 +556,7 @@ What each hook's worst path is, without `backlog-owed`:
 | H-AECP | 8x8 | 5.38, `aecp.held.read_descriptor.if0` | 235 of 240 | 4.89, `backlog.service.aecp.last.if1` | 235 of 240 |
 | H-NOTIFY | 1x1 | 3.41, `aecp_fanout.remove_audio_mappings_output.if0` | 237 of 240 | 4.04, `hooks-load-notify.set_name.if0` | 236 of 240 |
 | H-NOTIFY | 8x8 | 2.95, `aecp_fanout.remove_audio_mappings_output.if1` | 237 of 240 | 3.71, `hooks-load-notify.set_name.if0` | 236 of 240 |
-| H-COUNTERS | 1x1 | 2.16, `counters.all.if0` | 998 of 1000 | 5.24, `counters.loaded.if0` | 995 of 1000 |
+| H-COUNTERS | 1x1 | 6.98 after W 899, `counters.held.if0` | 94 of 1000 | 5.24, `counters.loaded.if0` | 995 of 1000 |
 | H-COUNTERS | 8x8 | 12.52, `counters.all.if0` | 987 of 1000 | 5.82, `counters.loaded.if0` | 994 of 1000 |
 | H-MAAP | 1x1 | 2.39, `save-flight.held.maap.if0` | 498 of 500 | 4.99, `backlog-adp@blank-1.service.maap.last.if0` | 495 of 500 |
 | H-MAAP | 8x8 | 3.59, `save-held.held.maap.if1` | 496 of 500 | 7.13, `backlog-adp@verify-aged2-5.service.maap.last.if0` | 493 of 500 |
@@ -593,7 +629,7 @@ That head had neither the layout swing nor H-DISC's undecided rule. None of thes
 
 ## Limits
 
-- Ends are mailbox commits. Ingress, egress, wire departure and the network are not measured, so the margins are what remains for them, not a wire proof. ACMP's wire round trip and MAAP's egress are lane S8's.
+- Every start and end is inside the simulation ([Grading](#grading)). Ingress, egress, the cable and the network are not measured, so no figure here proves a time on a cable. ACMP's wire round trip and MAAP's egress are lane S8's.
 - The idle arm's face block never answers a window, as on the split SoC without the datapath. So after a bind AECP retries its change notices, first after 1 ms and then at twice the wait each time, up to 8 ms (`AECP_RETRY_MAX_MS`), and the figures after a bind include those retries. On the answering arm the face block answers.
 - The answering arm answers CTR and GSI only, with the values above, at the contract's slowest. It is a test arm, not the datapath; the placement switch (S6) connects the real one.
 - One phase is measured per probe; the CPU budget harness's pass bound covers any phase under the same passes.
