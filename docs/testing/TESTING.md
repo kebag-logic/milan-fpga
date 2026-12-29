@@ -544,9 +544,15 @@ The same run also measured the last eight provisional suites, and all of them no
 
 Fifteen other figures were below their window in that run and now carry it ([the list](CI_WORKFLOWS.md)).
 With all of these figures the thirty workers hold every suite.
-The largest regular worker is 1275 s, 1 s inside the budget: it runs `milan_dp__1` alone, so no further worker lowers it.
-The next is 1267 s, 9 s inside, and each of the other 27 regular workers keeps at least 49 s.
-Twenty-nine workers would fit too, but 9 of their regular workers would keep less than 20 s; at thirty only 2 do.
+
+The largest regular worker was then 1275 s, 1 s inside the budget of 1276 s: it ran `milan_dp__1` alone, so no further worker lowered it.
+The next was 1267 s, 9 s inside, and each of the other 27 regular workers kept at least 49 s.
+Twenty-nine workers would have fitted too, but 9 of their regular workers would have kept less than 20 s; at thirty only 2 did.
+The budgets, factors and margins up to here are those of their time.
+
+#1301 then replaced the largest windows by medians: a hosted figure in `scripts/suite_durations.py` is the median of 9 to 11 windows and names its runs and their date, and every other figure says what it is.
+The budget went from 1276 s (1800 / 1.41) to 1125 s (1800 / 1.6), a chosen planning factor over the medians ([the measurement](CI_WORKFLOWS.md)).
+The largest regular worker is now 1091 s, 34 s inside, the next 1033 s, and all 29 together have 3161 s to spare.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.

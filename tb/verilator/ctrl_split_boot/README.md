@@ -68,7 +68,7 @@ The mailbox's datapath is idle with interface 0's link up.
 The CSR window answers from a register file holding builder gate 35's seeded words, ID and VERSION as the datapath's reset values.
 `TOD_RD_LO/HI` hold the simulated time of the last snapshot.
 After the ready line the testbench types `milan_status`, then `milan_gettime`, waits one millisecond, and types `milan_gettime` again, as the smoke grader does.
-The testbench is the PHY too: an IEEE 802.3 clause 22 peer at address 1, so the boot's probe misses once, 1000BASE-T full duplex negotiated, which launches bit k + 1 on MDC's rising edge k (22.3.4) and fails the run on a frame that is not a read driven then released or a write driven whole (22.2.4.5).
+The testbench is the PHY too ([`split_phy.hpp`](split_phy.hpp), which the [wire timing bench](../ctrl_wire_timing/README.md#the-phy-poll) shares): an IEEE 802.3 clause 22 peer at address 1, so the boot's probe misses once, 1000BASE-T full duplex negotiated, which launches bit k + 1 on MDC's rising edge k (22.3.4) and fails the run on a frame that is not a read driven then released or a write driven whole (22.2.4.5).
 A write at its address sets the register, its restart and reset bits clearing themselves (#840's advertisement); it renegotiates at once, so its link is the script's alone.
 After the commands it holds the link for two polls, latches a loss that has already recovered (BMSR's latched-low link status, 22.2.4.2.13), drops the link until a poll publishes it down and one more, then brings it back, latched, until a poll publishes it up.
 A step of that script that waits past 300 ms says so and moves on, so a run whose firmware never publishes still completes and is graded.
