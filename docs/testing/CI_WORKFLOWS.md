@@ -614,8 +614,8 @@ simulation export reads. No elaboration needs them, so
 hosted run stopped at the build, `No module named
 'pythondata_software_picolibc'`, and a fresh local runner then stopped at the
 export without the third. It is a separate job, within the owner's 30-minute
-budget (#789), so no existing job grows near its timeout. The step took 631 s
-on four hardware threads of a busy shared host, 59 s of them to the finished
+budget (#789), so no existing job grows near its timeout. The step took 876 s
+on four hardware threads of a busy shared host, 62 s of them to the finished
 build; the harness's page names the machine and its load. A GitHub runner's
 time is not derived from this: it adds the job's setup and, on a cold Scala
 cache, the CPU generation. The aggregate `rtl-fast` requires it. The longer intervals, the
