@@ -33,7 +33,8 @@ def fixture(root: Path) -> tuple[Path, Path, list[str]]:
     for suite, lengths in PIECE_SECONDS.items():
         names = inventory(suite)
         for leg in range(len(lengths)):
-            write_leg(workers / ("suite-logs-" + str(owners[f"{suite}__{leg}"])), suite, leg, names)
+            write_leg(workers / ("suite-logs-" + str(owners[f"{suite}__{leg}"])), suite, leg, names,
+                      f"{leg}/{len(lengths)}")
         union(suite, sorted(workers.iterdir()), unions / ("suite-union-" + suite), "a" * 40, "b" * 40)
     return workers, unions, physical
 

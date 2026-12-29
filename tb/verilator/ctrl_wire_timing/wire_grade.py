@@ -121,12 +121,25 @@ more before the first ANNOUNCE (Table B.8), no bench conflicting before it.
 The clause is the standard's; the reserve is this firmware's own.
 
 ADP (#868 item 3; Milan v1.2 Table 5.50: the 5 s advertise timer, then a
-0 to 4 s random delay before ENTITY_AVAILABLE; 5.6.3.5.2: the startup delay
-0 to 2 s). Each ENTITY_AVAILABLE leaves on the expiry of the interface's ADP
-slot (the delay); the arm in the pass that sends it is the advertise timer.
+0 to 4 s random delay before ENTITY_AVAILABLE). THE FIRST DELAY follows the
+link at ADP's start (first_rule): up then, 5.6.3.5.2's 0 to 2 s; up only
+later, as behind a polled PHY, LINK_UP's 0 to 4 s (5.6.3.5.3), and nothing
+armed before it (5.6.3.5.1). The log says which: the word last published by
+the ready line, just before which the firmware starts ADP. The line's last
+byte leaves after that, so a link that rose between the two is graded by the
+startup's rule, the stricter one. The slot's first arm is that delay: its own
+draw is graded, and the first ENTITY_AVAILABLE must leave on it. Each
+ENTITY_AVAILABLE leaves on the expiry of the interface's ADP slot (the delay);
+the arm in the pass that sends it is the advertise timer. No arm may be
+written over before it expires, or a second draw would hide the first one's:
+Table 5.51 ignores a discover and a grandmaster change in DELAY, so only the
+link's fall or a shutdown ends a delay, and in WAITING the two draw a new one.
+None of the four happens here: the link stays up (wire_phy.py), the load's
+discovers name another entity, the gPTP plane is off, and nothing shuts down.
 Graded: every advertise arm 5000 ms, every delay drawn inside its range, each
 AVAILABLE's egress from its delay's millisecond under FR_NFR.md 3.4.1's
-ceiling (400 ms, the startup's 200 ms), the advertise timer armed after every
+ceiling (400 ms, the startup's 200 ms), the first one gone within the range and
+the ceiling from the link's publication, the advertise timer armed after every
 AVAILABLE, and each advertise period at the wire (consecutive AVAILABLEs,
 first byte to first byte) inside 4998 to 9400 ms. That range is this
 project's: Table 5.50 sets the two timers, whose nominal sum is 5 to 9 s, and
@@ -137,14 +150,9 @@ a second ANNOUNCE must sample a period, and a log that runs on past the
 widened bound after its last AVAILABLE has stopped advertising: both
 findings.
 
-WITHOUT THE PHY POLL. The SoC under test has no MDIO pair, so its image never
-polls a PHY, and no figure holds that poll's time (#919). The product's loop
-starts a poll every 125 ms and gives it one frame a call, so a path here meets
-at most one poll's frames: PHY_POLL_FRAMES of them, each inside the firmware's
-stated CTRL_PLAT_PHY_STEP_US. Each graded path's margin is its least distance
-to any of its limits, the lower one of an interval and the startup ceiling
-among them. A row whose margin is not over that poll's time is NOT SHOWN, never
-PASS, and a finding.
+THE PHY POLL (#919, #1268). wire_phy.py's, whose docstring explains it: what
+each poll reads and publishes from boot on, and when. A graded path's "in a
+poll" counts the samples during which an MDIO frame ran.
 
 EGRESS. Each sent frame's mailbox commit to its first and last beat out, per
 protocol.
@@ -156,8 +164,8 @@ Exit codes of main(): 0 a pass, 1 a finding, 2 a refusal.
 """
 from __future__ import annotations
 
+import bisect
 import json
-import re
 import statistics
 import sys
 from collections import Counter
@@ -172,6 +180,7 @@ from wire_log import (  # noqa: E402  the log, read
     ADP_AVAILABLE, AECP_TAG, BIND_RX, BIND_TAG, DRAIN_MS, LEAST_OCTETS, MAAP_ANNOUNCE, MAAP_PROBE, PROBE_TX,
     PROBE_TX_RESPONSE, UNBIND_RX, UNBIND_TAG, Clock, Log, Plan, Refused, Wire, advertised, arms, clock, expiries, parse,
     plan_of, summary_count)
+from wire_phy import phy_poll  # noqa: E402  the PHY's poll, graded
 
 #: Milan v1.2 Table 5.26: every ACMP command transaction's timeout, in ms.
 ACMP_TIMEOUT_MS = 200.0
@@ -184,7 +193,8 @@ MAAP_ANNOUNCE_MS = (30_000.0, 32_000.0)
 MAAP_PROBE_DRAW_MS = (511, 589)
 MAAP_ANNOUNCE_DRAW_MS = (30_011, 31_989)
 MAAP_RESERVE_MS = 11.0
-#: Milan v1.2 Table 5.50: the advertise timer and the delay's range; 5.6.3.5.2: the startup delay's, in ms.
+#: Milan v1.2 Table 5.50: the advertise timer and the delay's range, LINK_UP's too (5.6.3.5.3); 5.6.3.5.2: the startup
+#: delay's, in ms.
 ADP_ADVERTISE_MS = 5000
 ADP_DELAY_MS = (0, 4000)
 ADP_STARTUP_DELAY_MS = (0, 2000)
@@ -202,12 +212,6 @@ ACMP_NO_TK_MS = 10_000
 MAAP_PROBE_RETRANSMITS = 3
 #: How far a stream's mean interval may be from its class A interval: the media clock's trim, in parts per million.
 STREAM_PPM = 200
-#: The product's PHY poll, which this bench's image does not run (WITHOUT THE PHY POLL, above): the most frames one
-#: poll takes (sw/firmware/ctrl/plat/README.md, THE STEP: 5 to resolve, 4 to confirm a changed rate, 9 for the
-#: advertisement), and the firmware's own ceiling on one frame's time, in us (145.95 the longest measured, #919).
-PHY_POLL_FRAMES = 5 + 4 + 9
-PHY_HEADER = Path(__file__).resolve().parents[3] / 'sw/firmware/ctrl/plat/ctrl_plat_phy.h'
-WITHOUT_POLL = 'without the PHY poll'
 #: ACMP and AECP status SUCCESS (IEEE 1722.1-2021 Table 8-3, Table 7-170).
 SUCCESS = 0
 #: The mailbox channels (sw/mailbox/mailbox.yaml), by index, and the protocol each one carries at the wire.
@@ -295,14 +299,6 @@ def carried(log: Log, findings: list[str], plan: Plan, us: float) -> list[dict]:
     return out
 
 
-def phy_poll_ms() -> float:
-    """The most time one PHY poll takes from the loop, in ms, by the firmware's stated time for a frame."""
-    stated = re.search(r'^#define CTRL_PLAT_PHY_STEP_US (\d+)u$', PHY_HEADER.read_text(), re.M)
-    if not stated:
-        raise Refused(f'{PHY_HEADER.name} states no CTRL_PLAT_PHY_STEP_US, so the PHY poll\'s time is not known')
-    return PHY_POLL_FRAMES * int(stated[1]) / 1000
-
-
 @dataclass
 class Path_:
     """One graded path's samples, in bus cycles; strict_ms a clause's own end, published beside a widened bound;
@@ -314,8 +310,20 @@ class Path_:
     strict_ms: float | None = None
     low_ms: float | None = None
     room_ms: float | None = None
+    spans: list[tuple[int, int]] = field(default_factory=list)
 
-    def row(self, us_per_cycle: float, poll_ms: float) -> dict:
+    def add(self, begin: int, end: int) -> None:
+        """One sample, from one cycle to another."""
+        self.cycles.append(end - begin)
+        self.spans.append((begin, end))
+
+    def in_a_poll(self, mdio: list[tuple[int, int, int, int]]) -> int:
+        """How many of the samples an MDIO frame ran in."""
+        lasts = [frame[1] for frame in mdio]
+        at = [(bisect.bisect_right(lasts, begin), end) for begin, end in self.spans]
+        return sum(n < len(mdio) and mdio[n][0] < end for n, end in at)
+
+    def row(self, us_per_cycle: float, mdio: list[tuple[int, int, int, int]]) -> dict:
         """The path's distribution in microseconds and milliseconds, its bound, its margin and its verdict."""
         us = [c * us_per_cycle for c in self.cycles]
         out = dict(path=self.name, clause=self.clause, n=len(us), bound_ms=self.bound_ms)
@@ -330,8 +338,9 @@ class Path_:
                 room += [min(us) / 1000 - self.low_ms] if self.low_ms is not None else []
                 room += [self.room_ms] if self.room_ms is not None else []
                 out['margin_ms'] = round(min(room), 4)
-                out['phy_poll_ms'] = poll_ms
-                out['verdict'] = 'OVER' if min(room) <= 0 else 'PASS' if min(room) > poll_ms else 'NOT SHOWN'
+                out['verdict'] = 'OVER' if min(room) <= 0 else 'PASS'
+                if self.spans:
+                    out['in_a_poll'] = self.in_a_poll(mdio)
             if self.strict_ms is not None:
                 out['strict_margin_ms'] = round(self.strict_ms - max(us) / 1000, 4)
         return out
@@ -513,7 +522,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
             if resp[0].status != SUCCESS:
                 findings.append(f'ACMP: the {name}_RESPONSE to {cmd.tag} (sequence_id {cmd.acmp_seq:#06x}) carries '
                                 f'status {resp[0].status}, not SUCCESS (IEEE 1722.1-2021 Table 8-3)')
-            path.cycles.append(resp[0].last - cmd.first)
+            path.add(cmd.first, resp[0].last)
     for n, cmd in enumerate(binds):
         after = given[id(cmd)][0].last if id(cmd) in given else cmd.last
         until = binds[n + 1].first if n + 1 < len(binds) else None   # its own: before the next draw's bind
@@ -525,7 +534,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
         if own[0].parties != cmd.parties:
             findings.append(f'ACMP: the PROBE_TX (sequence_id {own[0].acmp_seq:#06x}) after {cmd.tag} names other '
                             f'parties ({own[0].parties.hex()}) than the bind ({cmd.parties.hex()})')
-        cause.cycles.append(own[0].last - cmd.first)
+        cause.add(cmd.first, own[0].last)
     slot_arms = arms(log, slot)
     starts = sorted(commit_of[id(p)] for p in probes)
     for p in probes:
@@ -551,7 +560,7 @@ def acmp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
                             f'{drawn} ms, not TMR_NO_TK ({ACMP_NO_TK_MS} ms): it was not handled as a success')
             continue
         handled = [after[0][0]]
-        probe.cycles.append(handled[0] - start)
+        probe.add(start, handled[0])
         egress.cycles.append(p.last - start)
         turn.cycles.append(ans[0].first - p.last)
         ingress.cycles.append(handled[0] - ans[0].last)
@@ -588,7 +597,7 @@ def aecp(log: Log, findings: list[str], given: dict[int, list[Wire]], draws: int
             findings.append(f'AECP: the final response to {cmd.tag} (sequence_id {cmd.aecp_seq:#06x}) carries status '
                             f'{final[0].status}, not the {statuses[name]} its scenario states (IEEE 1722.1-2021 '
                             'Table 7-170)')
-        total.cycles.append(final[0].last - cmd.first)
+        total.add(cmd.first, final[0].last)
         per.setdefault(name, Path_(f'aecp.response.{name}', 'the same, for one command', None)).cycles.append(
             final[0].last - cmd.first)
     if interim:
@@ -621,7 +630,7 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
         if arm is None:
             findings.append(f'MAAP: the frame at cycle {w.first} (type {w.kind}) left on no expired timer')
             continue
-        egress.cycles.append(w.first - arm[2])
+        egress.add(arm[2], w.first)
         drawn[id(w)] = arm[1] - ms.now(arm[0])
     for kind, path, clause, draw in ((MAAP_PROBE, probe, MAAP_PROBE_MS, MAAP_PROBE_DRAW_MS),
                                      (MAAP_ANNOUNCE, announce, MAAP_ANNOUNCE_MS, MAAP_ANNOUNCE_DRAW_MS)):
@@ -643,6 +652,52 @@ def maap(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, in
     return [egress, probe, announce, error]
 
 
+@dataclass(frozen=True)
+class DelayRule:
+    """An ADP delay's range, its egress's ceiling, both in ms, its clause in Milan v1.2 and its name in the output."""
+    delay_ms: tuple[int, int]
+    ceiling_ms: float
+    clause: str
+    name: str
+
+
+#: A start with the link up, a link that rises after the start, and the delay after each advertise timer.
+STARTUP = DelayRule(ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS, '5.6.3.5.2', 'startup')
+LINK_UP = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, '5.6.3.5.3', 'LINK_UP')
+PERIODIC = DelayRule(ADP_DELAY_MS, ADP_CEILING_MS, 'Table 5.50', 'periodic')
+
+
+def first_rule(log: Log) -> DelayRule:
+    """The rule of ADP's first delay, by the link word last published by the ready line (THE FIRST DELAY)."""
+    before = [word for at, word in log.published if at <= log.ready]
+    return STARTUP if before and before[-1] & 1 else LINK_UP
+
+
+def in_range(drawn: int, rule: DelayRule, findings: list[str]) -> None:
+    """One delay as drawn (ms) against its rule's range."""
+    if not rule.delay_ms[0] <= drawn <= rule.delay_ms[1]:
+        findings.append(f'ADP: a delay drawn at {drawn} ms, outside {rule.delay_ms[0]} to {rule.delay_ms[1]} ms '
+                        f'(Milan v1.2 {rule.clause})')
+
+
+def first_delay(log: Log, findings: list[str], slot_arms: list[tuple[int, int]], left: int | None,
+                us: float) -> DelayRule:
+    """The first delay's rule, with the slot's first arm graded by it, whatever arm follows, and the first
+    ENTITY_AVAILABLE, gone at cycle `left`, by its distance from the link's publication (THE FIRST DELAY)."""
+    rule, up = first_rule(log), next((at for at, word in log.published if word & 1), None)
+    if slot_arms:
+        at, deadline = slot_arms[0]
+        in_range(deadline - Clock(log).now(at), rule, findings)
+        if up is not None and at < up:
+            findings.append(f'ADP: a timer armed at cycle {at}, before the link was published up at cycle {up} '
+                            '(Milan v1.2 5.6.3.5.1)')
+    since, limit = 0.0 if up is None or left is None else (left - up) * us / 1000, rule.delay_ms[1] + rule.ceiling_ms
+    if since >= limit:
+        findings.append(f'adp.egress: the first ENTITY_AVAILABLE left {since:.3f} ms after the link was published up, '
+                        f'not under {limit:.0f} ms (Milan v1.2 {rule.clause}, FR_NFR.md 3.4.1)')
+    return rule
+
+
 def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int], us: float,
         announces: int) -> list[Path_]:
     """ADP's advertise period and each ENTITY_AVAILABLE's egress at the wire (see the module's docstring)."""
@@ -659,19 +714,25 @@ def adp(log: Log, findings: list[str], interfaces: int, commit_of: dict[int, int
                    "ENTITY_AVAILABLEs, first byte to first byte: the 5 to 9 s that Milan v1.2 Table 5.50's two timers "
                    "sum to, two milliseconds' phase below and FR_NFR.md 3.4.1's 400 ms ceiling above", high,
                    strict_ms=ADP_PERIOD_STRICT_MS, low_ms=low)
+    first = first_delay(log, findings, slot_arms, frames[0].first if frames else None, us)
+    expired = {at for at, _, _ in fired}
+    for (at, deadline), (again, _) in zip(slot_arms, slot_arms[1:]):
+        if at not in expired:
+            findings.append(f'ADP: the timer armed at cycle {at} for {deadline - ms.now(at)} ms was written again at '
+                            f'cycle {again}, before it expired, with no cause in the log (Milan v1.2 Table 5.51)')
     for n, w in enumerate(frames):
         arm = expired_arm(fired, commit_of[id(w)])
         if arm is None:
             findings.append(f'ADP: the ENTITY_AVAILABLE at cycle {w.first} left on no expired timer')
             continue
-        delay_range, ceiling = (ADP_STARTUP_DELAY_MS, ADP_STARTUP_CEILING_MS) if n == 0 else (ADP_DELAY_MS,
-                                                                                              ADP_CEILING_MS)
-        drawn = arm[1] - ms.now(arm[0])
-        if not delay_range[0] <= drawn <= delay_range[1]:
-            findings.append(f'ADP: a delay drawn at {drawn} ms, outside {delay_range[0]} to {delay_range[1]} ms '
-                            '(Milan v1.2 Table 5.50, 5.6.3.5.2)')
+        ceiling = (PERIODIC if n else first).ceiling_ms
+        if n:
+            in_range(arm[1] - ms.now(arm[0]), PERIODIC, findings)
+        elif arm[0] != slot_arms[0][0]:
+            findings.append(f'ADP: the first ENTITY_AVAILABLE left on the timer armed at cycle {arm[0]}, not on the '
+                            f'first one, armed at cycle {slot_arms[0][0]} (Milan v1.2 {first.clause}, 5.6.3.5.9)')
         delay = w.first - arm[2]
-        egress.cycles.append(delay)
+        egress.add(arm[2], w.first)
         room = ceiling - delay * us / 1000
         egress.room_ms = room if egress.room_ms is None else min(egress.room_ms, room)
         if delay * us / 1000 >= ceiling:
@@ -734,6 +795,7 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     us = clock(log, sys_hz)
     per_ms = sys_hz // 1000
     findings: list[str] = []
+    phy = phy_poll(log, findings, per_ms, plan)
     streamed = refuse_unadvertised(log)
     asked(log, findings, plan)
     cut_frames(log, findings)
@@ -756,20 +818,16 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
     sent = len([w for w in log.tx if w.protocol == 'maap' and w.kind == MAAP_ANNOUNCE])
     if sent < announces:
         findings.append(f'MAAP: {sent} ANNOUNCEs left the MAC, the run asked for {announces}')
-    poll_ms = phy_poll_ms()
-    rows = [p.row(us, poll_ms) for p in paths + egress(log, matched)]
+    rows = [p.row(us, log.mdio) for p in paths + egress(log, matched)]
     have = {r['path']: r['n'] for r in rows}
     findings += [f"{path}: {have.get(path) or 'no'} sample{'s' if have.get(path) != 1 else ''}, the run must have {n}"
                  for path, n in required(draws, announces).items() if have.get(path, 0) < n]
     for r in rows:
         if r.get('bound_ms') is not None and r['n'] and r['max_ms'] >= r['bound_ms']:
             findings.append(f"{r['path']}: {r['max_ms']} ms is not under {r['bound_ms']} ms ({r['clause']})")
-        if r.get('verdict') == 'NOT SHOWN':
-            findings.append(f"{r['path']}: NOT SHOWN {WITHOUT_POLL}: its margin of {r['margin_ms']} ms is not over "
-                            f'the {poll_ms} ms one poll can take')
     result = dict(sys_hz=sys_hz, us_per_cycle=us, ready_ms=round(log.ready * us / 1000, 3), draws=draws,
                   interfaces=interfaces, announces=announces, rx_frames=len(log.rx), tx_frames=len(log.tx),
-                  stream_frames=streamed, phy_poll_ms=poll_ms,
+                  stream_frames=streamed, phy=phy, adp_first=first_rule(log).name,
                   bench_rx_frames=log.bench_rx, bench_tx_frames=log.bench_tx,
                   simulated_ms=log.ms[-1][1], summary=log.summary, load=dict(sorted(load.items())), streams=streams,
                   line={x.name: dict(frames=x.frames, back_to_back=x.close) for x in log.lines}, rows=rows)
@@ -778,8 +836,8 @@ def grade(text: str, sys_hz: int, draws: int, interfaces: int = 1, announces: in
 
 def table(result: dict) -> str:
     """The figures as a Markdown table, in microseconds and milliseconds."""
-    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms | PHY poll ms | '
-           f'Verdict, {WITHOUT_POLL} |',
+    out = ['| Path | N | min us | mean us | max us | min ms | mean ms | max ms | bound ms | margin ms | in a poll | '
+           'Verdict |',
            '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|']
     for r in result['rows']:
         if not r['n']:
@@ -787,7 +845,7 @@ def table(result: dict) -> str:
         out.append(f"| `{r['path']}` | {r['n']} | {r['min_us']:.3f} | {r['mean_us']:.3f} | {r['max_us']:.3f} | "
                    f"{r['min_ms']:.4f} | {r['mean_ms']:.4f} | {r['max_ms']:.4f} | "
                    f"{r['bound_ms'] if r['bound_ms'] is not None else '-'} | {r.get('margin_ms', '-')} | "
-                   f"{r.get('phy_poll_ms', '-')} | {r.get('verdict', '-')} |")
+                   f"{r.get('in_a_poll', '-')} | {r.get('verdict', '-')} |")
     strict = [f"`{r['path']}`: {r['strict_margin_ms']} ms to {r['strict_ms']:.0f} ms"
               for r in result['rows'] if r.get('strict_margin_ms') is not None]
     loads = '; '.join(
@@ -803,9 +861,13 @@ def table(result: dict) -> str:
                         for s in result['streams']) or 'none'
     line = ', '.join(f"{name} {x['frames']} frames, {x['back_to_back']} back to back"
                      for name, x in result['line'].items())
+    phy = result['phy']
+    polled = (f"{phy['polls']} polls, {phy['frames']} MDIO frames, the longest {phy['longest_frame_us']} us, a poll "
+              f"every {' to '.join(map(str, phy['period_ms']))} ms, the link published up at {phy['link_up_ms']} ms")
     return '\n'.join(out) + (f"\n\nFor information, the distance to the two timers' nominal sum: {strict_text}."
-                              f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}. "
-                              f"Simulated {result['simulated_ms']} ms.\n")
+                              f"\n\nLoad: {loads}.\n\nThe entity's streams: {streams}.\n\nThe line at 1 Gb/s: {line}."
+                              f"\n\nThe PHY: {polled}.\n\nThe first ADP delay's rule: "
+                              f"{result['adp_first']}.\n\nSimulated {result['simulated_ms']} ms.\n")
 
 
 def main(argv: list[str]) -> int:
@@ -822,7 +884,7 @@ def main(argv: list[str]) -> int:
     print(table(result), end='')
     for line in findings:
         print('FINDING', line)
-    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws, {WITHOUT_POLL}")
+    print(f"ctrl_wire_timing grade: {len(findings)} finding(s), {result['draws']} draws")
     return 1 if findings else 0
 
 
