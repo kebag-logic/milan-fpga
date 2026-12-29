@@ -925,7 +925,7 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
 | `tb/verilator/ctrl_reboot/run.py` | the night list, `reboot_selftest`, about 52 minutes | every night |
 | `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
-| `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 4 minutes | every night |
+| `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 6 minutes | every night |
 | `tb/verilator/ctrl_service_budget/run.py` | nothing | by hand: its time at 1x1 is not measured (#1315) |
 | `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | one of 4 each night |
 | `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | one of 4 each night |

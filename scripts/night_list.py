@@ -85,7 +85,7 @@ SIMS = (
     Sim('chi_window_selftest', bench('ctrl_chi_window'), ('--build-dir', '{out}', '--self-test'),
         'ctrl_chi_window self-test: PASS', 11),
     Sim('region_decode_selftest', bench('ctrl_region_decode'), ('--build-dir', '{out}', '--self-test'),
-        'ctrl_region_decode self-test: PASS', 4),
+        'ctrl_region_decode self-test: PASS', 6),
     Sim('split_boot_1x1', bench('ctrl_split_boot'), ('--build-dir', '{out}'),
         r'ctrl_split_boot: PASS \(0 finding\(s\)\)', 23),
     Sim('split_boot_selftest', bench('ctrl_split_boot'), ('--build-dir', '{out}', '--self-test'),
