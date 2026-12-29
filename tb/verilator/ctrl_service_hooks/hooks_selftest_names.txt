@@ -115,6 +115,9 @@ MUTANT regrade: a log of another script is taken
 MUTANT regrade: a log of other flash times is taken
 MUTANT regrade: a record is written before its log
 MUTANT regrade: every log is taken
+MUTANT service: W is left in a path that contains it
+MUTANT service: W is taken off a held push too (the earlier rule)
+MUTANT service: W is taken off an owed MRPDU too (the earlier rule)
 MUTANT split: the counter change is no pad
 MUTANT summary: W is left in the service
 MUTANT summary: a fit by the swing itself is narrow
@@ -167,6 +170,7 @@ the face arm chooses the budget harness's variant
 the held push
 the held push's grade
 the hooks map
+the longest service is the worst path
 the plants apply
 the self-test names all it owes
 the testbench additions apply

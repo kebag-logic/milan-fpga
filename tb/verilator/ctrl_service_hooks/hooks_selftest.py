@@ -31,6 +31,7 @@ sys.path.insert(0, str(HERE))
 import run  # noqa: E402
 import groups_selftest  # noqa: E402
 import coverage_selftest  # noqa: E402
+import service_selftest  # noqa: E402
 import grade  # noqa: E402  the CPU budget harness's grader, read only
 import scenario  # noqa: E402
 from scenario import CH, Group, Probe  # noqa: E402
@@ -99,7 +100,7 @@ def row(family: str, ms: float, wait: float = 0.0, probe: str = 'x.if0', **more:
 # ---- the checks ---------------------------------------------------------------------------------
 
 def check_bounds() -> None:
-    """T_svc is 20 ms and every family's bound is min(T_svc, its ceiling); the normative timeouts are pinned."""
+    """T_svc is 20 ms and every family's bound is min(T_svc, its ceiling); the reference intervals are pinned."""
     expect(hooks.T_SVC_MS == 20.0, f'T_svc is {hooks.T_SVC_MS}')
     got = {k: hooks.bound_ms(k) for k in BOUNDS}
     expect(got == BOUNDS, f'bounds {got}')
@@ -117,7 +118,7 @@ def check_srp_instance() -> None:
 
 def check_exact_bound() -> None:
     """A path at its bound fits; a hundredth of a microsecond more is over it; W adds to it; a path never served
-    is over it; the margin is the normative timeout less W and the path."""
+    is over it; the margin is the reference interval less W and the path."""
     expect(run.hook_row(row('aecp', 20.0), 'aecp')['within'], 'the exact bound misses')
     expect(not run.hook_row(row('aecp', 20.00001), 'aecp')['within'], 'past the bound fits')
     r = run.hook_row(row('srp', 210.0, wait=200.0), 'srp')
@@ -667,7 +668,7 @@ CHECKS: dict[str, Callable[[], None]] = {
     'a held push never sent': check_missing_held, 'the worst path and the counts': check_summary,
     'the ALL push both ways': check_counter_rows, 'the amended column grades nothing': check_amended,
     'every link and export takes the flash map': check_flash_map,
-    **groups_selftest.CHECKS, **coverage_selftest.CHECKS,
+    **groups_selftest.CHECKS, **coverage_selftest.CHECKS, **service_selftest.CHECKS,
 }
 
 
@@ -952,7 +953,7 @@ MUTANTS: list[tuple[str, Callable[[], AbstractContextManager], str]] = [
                                                              recorded_build.link_without_map), FLASH_MAP),
     ('build: the SoC exported without the flash map', mutant(hooks_build, 'export',
                                                                recorded_build.export_without_map), FLASH_MAP),
-    *groups_selftest.MUTANTS, *coverage_selftest.MUTANTS,
+    *groups_selftest.MUTANTS, *coverage_selftest.MUTANTS, *service_selftest.MUTANTS,
 ]
 
 

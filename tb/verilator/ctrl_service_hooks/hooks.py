@@ -6,8 +6,8 @@ A hook is a family of the CPU budget harness's measured paths (its probes,
 scenario.Probe.family), plus the counter push, which that harness does not
 run. Each path is graded against its hook's bound, min(T_svc, the family's
 ceiling) plus any normative wait W (FR_NFR.md 3.4.1, the per-family rule of
-the owner's decision of 2026-10-29 on #665), and its margin to the family's
-normative timeout is recorded beside it. Those are the bounds in the tree at
+the owner's decision of 2026-10-29 on #665), and its margin to the hook's
+reference interval is recorded beside it, which grades nothing. Those are the bounds in the tree at
 this base; the amended bounds of the decisions of 2026-11-06 on #665 are a
 column for information and grade nothing.
 
@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / 'tb/verilator/ctrl_service_budget'))
 import answers  # noqa: E402  the CPU budget harness's stated responses, read only
 import frames as f  # noqa: E402  its frames, read only
 import grade  # noqa: E402  its grader, read only
+import mrpdu_grade  # noqa: E402  its owed MRPDUs' rows, read only
 import scenario  # noqa: E402  its stimulus, read only
 from scenario import CH, MS, Group, Point, Probe  # noqa: E402
 
@@ -50,15 +51,20 @@ LAYOUT_SWING_CYCLES = 6490
 #: The sink's TMR_DELAY, a draw of 0 to 1000 ms between discovering its talker and its PROBE_TX_COMMAND (Milan
 #: v1.2 Table 5.29; tsn-c-stack acmp.h, ACMP_TMR_DELAY_MAX_MS).
 TMR_DELAY_MAX_MS = 1000.0
-#: Each family's normative timeout, against which the margin is recorded (FR_NFR.md 3.4.1): ADP's 2 s random
+#: Each family's reference interval, against which the margin is recorded (FR_NFR.md 3.4.1). Two are deadlines of a
+#: response, ACMP's and AECP's; the others are related intervals, and no deadline of the path. ADP's 2 s random
 #: window (Milan v1.2 5.6.3.5.2); a discovery input's ACMP action and ACMP's transaction timeout, 200 ms
 #: (Milan v1.2 5.5.2.3, Table 5.26); AECP's response, 240 ms (IEEE 1722.1-2021 9.3.2.6), which a notification
 #: shares; MAAP's 500 ms probe interval (IEEE 1722-2016 B.3.4.2, Table B.8); MRP's shortest JoinTime, 180 ms
 #: (IEEE 802.1Q-2018 10.7.11; Milan v1.2 Table 4.3).
 NORMATIVE_MS = {'adp': 2000.0, 'disc': 200.0, 'acmp': 200.0, 'aecp': 240.0, 'notify': 240.0, 'maap': 500.0,
                 'srp': 180.0}
-#: A counter push's normative timing: counters update within 1 s (Milan v1.2 5.3.7.7, 5.3.8.10); a push is at
-#: most one per descriptor per second (Milan v1.2 5.4.5.2, Table 5.22), the spacing its ordering check reads.
+#: The paths whose time does not contain their W: the held push's starts where its wait ends, and an owed MRPDU's at
+#: its transmit opportunity (mrpdu_grade.py), where W only widens the bound.
+TIME_WITHOUT_WAIT = ('counters.held', mrpdu_grade.PATH)
+#: A counter push's reference interval, no deadline of the push: counters update within 1 s (Milan v1.2 5.3.7.7,
+#: 5.3.8.10); a push is at most one per descriptor per second (Milan v1.2 5.4.5.2, Table 5.22), the spacing its
+#: ordering check reads.
 COUNTERS_NORMATIVE_MS = 1000.0
 COUNTERS_SPACING_MS = 1000.0
 #: GET_COUNTERS (IEEE 1722.1-2021 7.4.42) and the descriptor types whose counters the datapath serves
@@ -86,7 +92,7 @@ def bound_ms(family: str) -> float:
 
 
 def normative_ms(hook: str, family: str) -> float:
-    """The normative timeout a path's margin is recorded against."""
+    """The reference interval a path's margin is recorded against."""
     return COUNTERS_NORMATIVE_MS if hook == 'H-COUNTERS' else NORMATIVE_MS[family]
 
 

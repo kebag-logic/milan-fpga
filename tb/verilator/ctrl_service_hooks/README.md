@@ -259,6 +259,7 @@ The image's linker must refuse the same command without it.
 [`coverage_selftest.py`](coverage_selftest.py) holds what a run owes ([What a run owes](#what-a-run-owes)), which logs `--regrade` takes, which late paths may be recorded, and that a wait that timed out is named.
 It runs `run.main` on logs that show nothing, on too few logs and on none, and each must exit 1.
 [`groups_selftest.py`](groups_selftest.py) holds that every row of this harness states the response it ends at, that each face arm gets the CPU budget harness's groups made for it, that a group runs with its own flash times, and that a window in a save counts as under the composed load.
+[`service_selftest.py`](service_selftest.py) holds that a hook's worst path is the one with the longest service, with W taken off only where the path's time contains it.
 [`selftest_evidence.py`](selftest_evidence.py) holds that the self-test itself was whole.
 Each of the two suites has a list of the names it must judge: [`hooks_selftest_names.txt`](hooks_selftest_names.txt) and [`shared_steps_test_names.txt`](../ctrl_service_budget/shared_steps_test_names.txt), one name a line, sorted.
 `run.py --self-test` exits 1 and says which name is missing, in no list, judged twice or failed.
@@ -401,6 +402,9 @@ Then it replaces each rule in turn, and a named check must fail:
 | evidence: a name judged twice passes | the self-test names all it owes |
 | evidence: a failed name passes | the self-test names all it owes |
 | evidence: the step asks for the exit alone (the earlier rule) | the docs step takes no self-test that did not complete |
+| service: W is taken off a held push too (the earlier rule) | the longest service is the worst path |
+| service: W is taken off an owed MRPDU too (the earlier rule) | the longest service is the worst path |
+| service: W is left in a path that contains it | the longest service is the worst path |
 
 A mutant whose name ends in a bracket saying "earlier" restores a rule, or the clock, this harness had before its check, so that check is the test that fails on it.
 
