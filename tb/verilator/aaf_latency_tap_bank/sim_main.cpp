@@ -107,6 +107,8 @@ class TapBankHarness {
   void rest_of_rx_measurement();
   void prove_a_dropped_frame_starts_no_measurement();
   void prove_a_dropped_frame_ends_no_other_measurement();
+  void prove_a_dropped_frame_takes_no_earlier_progress();
+  void prove_a_good_frame_takes_no_earlier_progress();
   void prove_disabled_bank_advances_nothing();
 
   VKL_aaf_latency_tap_bank *dut = nullptr;
@@ -355,6 +357,46 @@ void TapBankHarness::prove_a_dropped_frame_ends_no_other_measurement() {
   ck("wrong FCS behind a good frame: its sample is complete", samples_of(RX), samples + 1);
 }
 
+// Several inputs can listen to one stream, so the pulses of an earlier frame go
+// on after its measurement is complete. Here all of them come while a long frame
+// is arriving that turns out bad: no word of the RX chain may change, the minima
+// included.
+void TapBankHarness::prove_a_dropped_frame_takes_no_earlier_progress() {
+  uint32_t before[kWordsPerChain];
+  for (int k = 0; k < kWordsPerChain; k++) before[k] = word(kWordsPerChain + k);
+  dut->now_i = 0x9999;
+  dut->avtp_accept_p_i = 1;
+  mac_rx_beat(false);                       // with the frame's first beat
+  avtp_accept();
+  dpkt_last();
+  render_last();                            // a whole chain, 1 clock a stage
+  for (int beat = 0; beat < 9; beat++) mac_rx_beat(false);
+  mac_rx_beat(true, true);                  // only now is the frame known bad
+  idle(2);
+  int changed = 0;
+  for (int k = 0; k < kWordsPerChain; k++) changed += word(kWordsPerChain + k) != before[k];
+  ck("wrong FCS, earlier pulses inside the frame: RX words changed", changed, 0);
+}
+
+// The same pulses inside a good frame: it is measured by its own ones, which
+// come after its end.
+void TapBankHarness::prove_a_good_frame_takes_no_earlier_progress() {
+  const uint32_t samples = samples_of(RX);
+  const uint32_t shortest = min_of(RX, 0);
+  dut->now_i = 0xAAAA;
+  mac_rx_beat(false);
+  avtp_accept();
+  dpkt_last();
+  render_last();
+  dut->avtp_accept_p_i = 1;
+  mac_rx_beat(true);                        // the last beat, 4 clocks after the first
+  rest_of_rx_measurement();
+  ck("earlier pulses inside a good frame: one sample", samples_of(RX), samples + 1);
+  ck("earlier pulses inside a good frame: its own epoch", epoch_of(RX), 0xAAAAu);
+  ck("earlier pulses inside a good frame: its own first delta", last_of(RX, 0), 7);
+  ck("earlier pulses inside a good frame: the minimum stays", min_of(RX, 0), shortest);
+}
+
 // -- enable gate: with en_i low nothing advances -------------------------
 void TapBankHarness::prove_disabled_bank_advances_nothing() {
   uint32_t frozen_smp = samples_of(TX);
@@ -382,6 +424,8 @@ int TapBankHarness::run() {
   prove_min_last_max_keep_their_documented_halves();
   prove_a_dropped_frame_starts_no_measurement();
   prove_a_dropped_frame_ends_no_other_measurement();
+  prove_a_dropped_frame_takes_no_earlier_progress();
+  prove_a_good_frame_takes_no_earlier_progress();
   prove_disabled_bank_advances_nothing();
 
   printf("\n%d checks: %d PASS, %d FAIL\n", pass + fail, pass, fail);

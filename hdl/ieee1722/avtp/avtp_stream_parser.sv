@@ -45,7 +45,7 @@
                 never sees the PDU. Control subtypes (ADP/AECP/ACMP/MAAP) and
                 non-AVTP frames produce no match. `match_valid`
                 pulses one cycle, on the last beat of a good frame: a frame
-                whose FCS is wrong gives no pulse and no count (#1035).
+                that the MAC marks as bad gives no pulse and no count (#1035).
 
   Company     : Kebag Logic
   Project     : Milan AVTP
@@ -79,7 +79,7 @@ module avtp_stream_parser #(
   input  wire                       s_tvalid_i,
   input  wire                       s_tready_i,
   input  wire                       s_tlast_i,
-  input  wire                       s_tuser_i,       //! with the last beat: the frame is bad (its FCS is wrong)
+  input  wire                       s_tuser_i,       //! with the last beat: the frame is bad (wrong FCS or too short)
 
   //! --- extracted per-frame metadata (one-cycle pulse on match) ---
   output logic                      match_valid_o,   //! matched AVTP stream frame

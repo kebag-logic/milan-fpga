@@ -50,7 +50,7 @@ module KL_maap #(
   input  wire         rx_tvalid_i,
   input  wire         rx_tready_i,
   input  wire         rx_tlast_i,
-  input  wire         rx_tuser_i,       //! with the last beat: the frame is bad (its FCS is wrong)
+  input  wire         rx_tuser_i,       //! with the last beat: the frame is bad (wrong FCS or too short)
 
   //! frames to send, 60 bytes each
   output logic [63:0] m_axis_tdata,

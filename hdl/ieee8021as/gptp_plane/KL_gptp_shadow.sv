@@ -62,7 +62,7 @@ module KL_gptp_shadow #(
     input  wire                       rx_tvalid_i, //! the tap's valid
     input  wire                       rx_tready_i, //! the consumer's ready
     input  wire                       rx_tlast_i,  //! last beat of a frame
-    input  wire                       rx_tuser_i,  //! with the last beat: the frame is bad (its FCS is wrong)
+    input  wire                       rx_tuser_i,  //! with the last beat: the frame is bad (wrong FCS or too short)
 
     //! live PHC value for ingress timestamp capture
     input  wire [63:0] phc_ns_i,
@@ -375,7 +375,9 @@ module KL_gptp_shadow #(
   logic [TS_FIFO_LOG2_P+1:0] occ_w;
   assign ring_occ_w = tsf_wp_r - tsf_rp_r;
   assign occ_w  = {1'b0, ring_occ_w} + {1'b0, unres_r};
-  assign full_w = (occ_w >= (TS_FIFO_LOG2_P+2)'(TSD_C));
+  //! A frame that the FIFO refuses gives its place back in the cycle in which the FIFO says so. The next frame can begin
+  //! in that cycle, and must not be shed because of one that is dropped (#1035).
+  assign full_w = (occ_w >= (TS_FIFO_LOG2_P+2)'(TSD_C)) & ~(ff_bad_w | ff_ovf_w);
 
   always_ff @(posedge clk_i) begin
     if (!rst_n) begin

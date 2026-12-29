@@ -86,6 +86,8 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - These are audio, CRF, MAAP, gPTP and control.
 - No counter of a Stream Input moves for it.
 - No drop counter takes it for a loss either.
+- It costs the next gPTP frame no stamp.
+- It leaves no trace in the latency taps.
 - Frames that are too short are dropped too.
 - `STAT_RX_FIFO_BAD_FRAME` counts every dropped frame.
 - `STAT_RX_FIFO_GOOD_FRAME` leaves them out now.

@@ -90,7 +90,7 @@ module KL_aaf_latency_tap_bank #(
   input  wire        mac_rx_tvalid_i,
   input  wire        mac_rx_tready_i,
   input  wire        mac_rx_tlast_i,
-  input  wire        mac_rx_tuser_i,      //! with the last beat: the frame's FCS is wrong
+  input  wire        mac_rx_tuser_i,      //! with the last beat: the frame is bad (wrong FCS or too short)
   //! RX stage 1 - AVTP monitor parse-complete/accept
   input  wire        avtp_accept_p_i,
   //! RX stage 2 - depacketizer payload stream
@@ -149,7 +149,7 @@ module KL_aaf_latency_tap_bank #(
   //! See the STAGE-PULSE PIPELINE note in the banner: one uniform cycle of
   //! delay on every stage pulse terminates the CAM cone here.
   logic [3:0] ltap_txp_q_r, ltap_rxp_q_r;
-  logic       ltap_rxend_q_r, ltap_rxbad_q_r;   //! a received frame ends; its FCS is wrong
+  logic       ltap_rxend_q_r, ltap_rxbad_q_r;   //! a received frame ends; it is bad
   always_ff @(posedge clk_i) begin : ltap_stage_pipe
     if (!rst_n) begin
       ltap_txp_q_r <= 4'd0;

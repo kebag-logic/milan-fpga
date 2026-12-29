@@ -116,7 +116,7 @@ module KL_pp_shadow #(
     input  wire                         rx_tvalid_i, //! beat valid
     input  wire                         rx_tready_i, //! consumer accepts (gh #65)
     input  wire                         rx_tlast_i,  //! final beat of frame
-    input  wire                         rx_tuser_i,  //! with the last beat: the frame is bad (its FCS is wrong)
+    input  wire                         rx_tuser_i,  //! with the last beat: the frame is bad (wrong FCS or too short)
 
     //! ---- GET_COUNTERS (1722.1-2021 7.4.42, Milan 5.4.2.25) ----
     //! The processor asks for one word at a time and milan_datapath, which has the counters, answers. ctr_wait_i = 1

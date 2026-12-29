@@ -59,7 +59,7 @@ module KL_ctrl_split #(
     input  wire                        rx_tvalid_i,
     input  wire                        rx_tready_i,
     input  wire                        rx_tlast_i,
-    input  wire                        rx_tuser_i,   //! with the last beat: the frame is bad (its FCS is wrong)
+    input  wire                        rx_tuser_i,   //! with the last beat: the frame is bad (wrong FCS or too short)
     //! ---- the control frames' bytes, to the mailbox's ingress
     output logic                       rx_valid_o,   //! a byte is offered
     output logic [7:0]                 rx_data_o,    //! the byte, wire order

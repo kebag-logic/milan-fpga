@@ -23,12 +23,12 @@ This page holds the reasons behind both. What each port and register does stands
 
 ## How it works
 
-1. The parser matches the frame's `stream_id` on its last beat and names every input bound to it. A frame with a wrong FCS matches nothing. One stream may be bound to several inputs (IEEE 1722.1-2021 8.2).
+1. The parser matches the frame's `stream_id` on its last beat and names every input bound to it. A bad frame (wrong FCS or too short) matches nothing. One stream may be bound to several inputs (IEEE 1722.1-2021 8.2).
 2. The monitor queues the PDU and pulses `pdu_enq_p_o`. At most two PDUs wait while a third is judged. A PDU that finds two waiting is not queued, so its frame is dropped.
 3. The monitor reads the input's record, judges the PDU and does the same for the next input. After the last one it pulses `pdu_done_p_o` with the inputs that accepted the PDU.
 4. The depacketizer has stored the frame meanwhile. It reads the frame out once for each of those inputs that is not stopped, from the one stored copy. A stopped input counts the PDU but gets no samples.
 
-The MAC knows only at a frame's last beat whether its FCS is right. It marks that beat with `tuser` when it is not (#1035).
+The MAC knows only at a frame's last beat whether its FCS is right. It marks that beat with `tuser` when the FCS is wrong or the frame is too short (#1035).
 Such a frame is dropped whole: no sample, no lock and no count of an input may come from it, and no drop counter takes it for a loss. `STAT_RX_FIFO_BAD_FRAME` counts it.
 
 The enqueue pulse comes three cycles after the last beat: the parser's input register, its registered match and the monitor's own register take one each.

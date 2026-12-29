@@ -127,6 +127,14 @@ MUTATIONS = [
         "wrong FCS, full stamp ring: the bad ones are no loss",
     ),
     (
+        #: #1035: a refused frame holds its place in the ring one cycle too long
+        "refused_frame_keeps_its_place",
+        BANK,
+        " & ~(ff_bad_w | ff_ovf_w);",
+        ";",
+        "wrong FCS before the last of 36: good ones with a stamp",
+    ),
+    (
         #: The WHOLE predicate, because its two terms are not separately
         #: observable: `gen_r` is 1..max by construction, so dropping the
         #: `!= 0` term alone still refuses generation zero. That term

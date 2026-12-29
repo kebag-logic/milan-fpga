@@ -282,7 +282,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [TDATA_WIDTH/8-1:0] s_axis_mac_rx_tkeep,
   input  wire                     s_axis_mac_rx_tvalid,
   input  wire                     s_axis_mac_rx_tlast,
-  //! with the last beat: the frame is bad, because its FCS is wrong. Every reader drops it whole (#1035)
+  //! with the last beat: the frame is bad (wrong FCS or too short). Every reader drops it whole (#1035)
   input  wire                     s_axis_mac_rx_tuser,
   output wire                     s_axis_mac_rx_tready,
 

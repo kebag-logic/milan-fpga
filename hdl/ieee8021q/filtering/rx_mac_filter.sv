@@ -56,7 +56,7 @@ module rx_mac_filter #(
     input  wire [TDATA_WIDTH/8-1:0] s_tkeep,
     input  wire                     s_tvalid,
     input  wire                     s_tlast,
-    input  wire                     s_tuser,          //! with the last beat: the frame is bad (its FCS is wrong)
+    input  wire                     s_tuser,          //! with the last beat: the frame is bad (wrong FCS or too short)
     output wire                     s_tready,
 
     //! frames that passed, beat for beat as they came

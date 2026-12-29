@@ -75,8 +75,10 @@ module KL_aaf_latency_chain #(
   input  wire [CW_P-1:0]             cyc_i,        //! shared free-running cycle count
   input  wire [31:0]                 now_i,        //! gPTP ns epoch source (ptp_now[31:0])
   input  wire [N_STAGES_P-1:0]       stage_p_i,    //! per-stage valid-edge pulses
-  input  wire                        s0_end_i,     //! a frame ends at stage 0
-  //! with s0_end_i: its FCS is wrong and every receiver drops it (#1035). A measurement that this frame started is
+  //! a frame ends at stage 0. Until the frame that started the measurement has ended, nothing is taken as its progress:
+  //! a later stage that pulses before then follows an earlier frame. Tie to 1 if stage 0 is over in one cycle
+  input  wire                        s0_end_i,
+  //! with s0_end_i: the frame is bad and every receiver drops it (#1035). A measurement that this frame started is
   //! given up without a trace; one that an earlier frame started goes on
   input  wire                        s0_bad_i,
 
@@ -110,6 +112,8 @@ module KL_aaf_latency_chain #(
   wire [CW_P-1:0] diff_w = cyc_i - prevc_r;
   wire [DW_P-1:0] dsat_w = (|diff_w[CW_P-1:DW_P]) ? {DW_P{1'b1}}
                                                   : diff_w[DW_P-1:0];
+  //! the later stages, as far as they can follow the frame that is measured
+  wire [N_STAGES_P-1:0] hop_w = (active_r ? !open_r : s0_end_i) ? stage_p_i : '0;
   //! delta-array index for the awaited stage (stg_r-1 -> 0..NDLT_C-1)
   wire [SIDXW_C-1:0] didx_w = stg_r - 1'b1;
 
@@ -132,11 +136,11 @@ module KL_aaf_latency_chain #(
     run0_v  = 1'b1;
     for (int unsigned k = 1; k < N_STAGES_P; k++) begin
       if ((k >= 32'(stg_r)) && run_v) begin
-        if (stage_p_i[k]) nadv_w = nadv_w + 1'b1;
+        if (hop_w[k]) nadv_w = nadv_w + 1'b1;
         else run_v = 1'b0;
       end
       if (run0_v && (k >= 1)) begin
-        if (stage_p_i[k]) nadv0_w = nadv0_w + 1'b1;
+        if (hop_w[k]) nadv0_w = nadv0_w + 1'b1;
         else run0_v = 1'b0;
       end
     end
@@ -287,7 +291,7 @@ module KL_aaf_latency_taps #(
   input  wire [N_STAGES_P-1:0]       tx_stage_p_i, //! TX chain stage edges
   input  wire [N_STAGES_P-1:0]       rx_stage_p_i, //! RX chain stage edges
   input  wire                        rx_end_i,     //! a received frame ends at RX stage 0
-  input  wire                        rx_bad_i,     //! with rx_end_i: its FCS is wrong, every receiver drops it
+  input  wire                        rx_bad_i,     //! with rx_end_i: the frame is bad, every receiver drops it
 
   output wire [31:0]                 tx_epoch_o,
   output wire [31:0]                 rx_epoch_o,
@@ -315,8 +319,8 @@ module KL_aaf_latency_taps #(
   ) tx_chain (
     .clk_i (clk_i), .rst_n (rst_n), .en_i (en_i), .clr_i (clr_i),
     .cyc_i (cyc_r), .now_i (now_i), .stage_p_i (tx_stage_p_i),
-    // a sent frame is never dropped for its FCS
-    .s0_end_i (1'b0), .s0_bad_i (1'b0),
+    // stage 0 is a captured pair, not a frame: it is over at once and never bad
+    .s0_end_i (1'b1), .s0_bad_i (1'b0),
     .epoch_o (tx_epoch_o), .samples_o (tx_samples_o), .timeouts_o (tx_timeouts_o),
     .last_o (tx_last_o), .min_o (tx_min_o), .max_o (tx_max_o),
     .active_o (tx_active_w), .stage_o (tx_stage_w)

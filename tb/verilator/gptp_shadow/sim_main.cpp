@@ -200,6 +200,7 @@ class GptpShadowHarness {
     check_burst_never_laps_the_stamp_ring();
     check_fifo_drops_do_not_leak_ring_slots();
     check_wrong_fcs_frames_are_no_loss_when_full();
+    check_wrong_fcs_frame_takes_no_place();
     check_shed_path_does_not_leak_across_bursts();
     check_long_frame_shed_stays_atomic();
     check_shed_count_is_ethertype_gated();
@@ -1297,6 +1298,35 @@ class GptpShadowHarness {
     const uint16_t fifo = drops_of_burst(12, 512, 0);
     expect("wrong FCS, full FIFO: the burst alone loses frames", fifo > 0, 1);
     expect("wrong FCS, full FIFO: the bad ones are no loss", drops_of_burst(12, 512, 6), fifo);
+  }
+
+  // ---- 8c: issue #1035 -- a frame with a wrong FCS takes no place from the
+  // good one right behind it. 35 Syncs of 64 octets without a gap leave the ring
+  // one place short of full; then 8 beats of either silence or a Sync with a
+  // wrong FCS, and at once a last good Sync. All 36 good ones keep their stamp.
+  void check_wrong_fcs_frame_takes_no_place() {
+    for (const bool bad_between : {false, true}) {
+      const uint16_t drops = dut->dbg_tap_drop_o;
+      g_pushed.clear();
+      g_ts_capture = true;
+      for (int k = 0; k < 37; k++) {
+        Frame f = ptp(0x0, static_cast<uint16_t>(0x7500 + k), 0, 0x0208, 0);
+        f.b.resize(64);
+        if (k == 35 && !bad_between) {
+          run(8);
+          continue;
+        }
+        wrong_fcs = k == 35;
+        send_wide(f.b);
+      }
+      wrong_fcs = false;
+      run(40000);
+      g_ts_capture = false;
+      const std::string what = bad_between ? "wrong FCS before the last of 36: "
+                                           : "a gap before the last of 36: ";
+      expect((what + "good ones with a stamp").c_str(), g_pushed.size(), 36);
+      expect((what + "none is lost").c_str(), static_cast<uint16_t>(dut->dbg_tap_drop_o - drops), 0);
+    }
   }
 
   // ---- 9: issue #122 -- the guard must not LEAK. A gPTP frame accepted at
