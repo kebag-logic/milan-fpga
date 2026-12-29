@@ -21,7 +21,8 @@
 //   EGRESS  on a millisecond tick once the mailbox has sent no byte since
 //           the previous tick, else at egress_ms
 //   HOLD    the PHY hold rises. The run goes on for hold_window_ms of the
-//           RTL's hold_ms, then ends at the reload
+//           RTL's hold_ms and until F_NVM.OWED is low, then ends at the
+//           reload; it stops at hold_cap_ms of the RTL's limit
 // Every figure is an observed bus-cycle count.
 //
 // The script, one step a line ('#' comments):
@@ -49,7 +50,7 @@
 //   DRAIN <cycle> <durable|deadline|cap>
 //   EGRESS <cycle> <quiet|deadline>
 //   HOLD <cycle>                   the PHY hold rose
-//   RELOAD <cycle>                 the run ends at the reload
+//   RELOAD <cycle> <idle|owed>     the run ends at the reload, F_NVM.OWED low or not
 //   CUT <cycle>                    the run ends at a cut
 //   NOREQ <cycle>                  the reset port did not rise in time
 //   NOANSWER <cycle> <tag>         an answered step's response did not leave in time
@@ -328,8 +329,9 @@ private:
             }
             return;
         }
-        if (tick_ && ++phase_ms_ >= hold_window_ms && reset_step_) {
-            std::printf("RELOAD %llu\n", ull(sys_));
+        const bool owed = (nvm_ >> MBX_F_NVM_OWED_LSB) & 1u;
+        if (tick_ && ++phase_ms_ >= (owed ? hold_cap_ms : hold_window_ms) && reset_step_) {
+            std::printf("RELOAD %llu %s\n", ull(sys_), owed ? "owed" : "idle");
             finish();
         }
     }

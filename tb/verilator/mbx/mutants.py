@@ -65,19 +65,30 @@ class Arm:
 
 
 ARMS = (
-    Arm("rx-msg-type-ignored", "KL_mbx_rx.sv", "if (MBX_TERM_MASK_TBL_C[j][{1'b0, msg_r}]) begin", "if (1'b1) begin",
+    Arm("rx-msg-type-ignored", "KL_mbx_rx.sv",
+        "if (MBX_TERM_MASK_TBL_C[j][{1'b0, msg_type_r}]) begin",
+        "if (1'b1) begin",
         0, "F2 ENTITY_DISCOVER for another entity, and AVAILABLE or DEPARTING"),
-    Arm("rx-eq-own-is-eq-zero", "KL_mbx_rx.sv", "MBX_TEST_EQ_OWN_C:        if (field_ok && eqown_r[j])",
-        "MBX_TEST_EQ_OWN_C:        if (field_ok && eqzero_r[j])", 0, "F2 ENTITY_DISCOVER for this entity passes"),
-    Arm("rx-field-length-unchecked", "KL_mbx_rx.sv", "MBX_TEST_EQ_ZERO_C:       if (field_ok && eqzero_r[j])",
-        "MBX_TEST_EQ_ZERO_C:       if (eqzero_r[j])", 0, "F2 a DISCOVER truncated"),
-    Arm("rx-writes-past-free-space", "KL_mbx_rx.sv", "+ 32'd2 < 32'(free_w))", "+ 32'd2 < 32'(free_w) + 32'd64)",
+    Arm("rx-eq-own-is-eq-zero", "KL_mbx_rx.sv",
+        "MBX_TEST_EQ_OWN_C:        if (field_ok && own_so_far_r[j])",
+        "MBX_TEST_EQ_OWN_C:        if (field_ok && zero_so_far_r[j])",
+        0, "F2 ENTITY_DISCOVER for this entity passes"),
+    Arm("rx-field-length-unchecked", "KL_mbx_rx.sv",
+        "MBX_TEST_EQ_ZERO_C:       if (field_ok && zero_so_far_r[j])",
+        "MBX_TEST_EQ_ZERO_C:       if (zero_so_far_r[j])",
+        0, "F2 a DISCOVER truncated"),
+    Arm("rx-writes-past-free-space", "KL_mbx_rx.sv",
+        "+ 32'd2 < 32'(free_words_w))",
+        "+ 32'd2 < 32'(free_words_w) + 32'd64)",
         0, "D0 every unread record survives"),
     Arm("rx-bucket-never-drains", "KL_mbx_rx.sv",
-        "      if ((commit_w && ch_r == MBX_CH_W_C'(c)) || rel_w[c]) tokens = tokens - 9'd1;\n", "", 0,
-        "T0 only the frame behind the held one counts in RATE_DROP"),
-    Arm("rx-lanes-big-endian", "KL_mbx_rx.sv", "(5'd8 * 5'(lane_r))", "(5'd8 * (5'd3 - 5'(lane_r)))", 0,
-        "F1 frame byte k is ring word"),
+        "      if ((commit_w && channel_r == MBX_CH_W_C'(c)) || commit_held_w[c]) tokens = tokens - 9'd1;\n",
+        "",
+        0, "T0 only the frame behind the held one counts in RATE_DROP"),
+    Arm("rx-lanes-big-endian", "KL_mbx_rx.sv",
+        "(5'd8 * 5'(byte_lane_r))",
+        "(5'd8 * (5'd3 - 5'(byte_lane_r)))",
+        0, "F1 frame byte k is ring word"),
     # lane FC: the classification is per match tuple now, so the subtype term is the tuple's
     # (round 2: read from `subtype`, byte 14 held for the decision at byte 15)
     Arm("rx-subtype-ignored", "KL_mbx_rx.sv",
@@ -146,8 +157,11 @@ ARMS = (
         "R2 a cause that is not enabled leaves the line low"),
     Arm("rx-maap-empty-count-overlaps", "KL_mbx_rx.sv", "overlap  = (field_r[j][15:0] != 16'd0) && (maap_count_i",
         "overlap  = (maap_count_i", 0, "C2 MAAP PROBE/DEFEND/ANNOUNCE overlapping this range pass"),
-    Arm("rx-drop-uncounted", "KL_mbx_rx.sv", "drop_r[c] != 16'hFFFF) drop_r[c] <= drop_r[c] + 16'd1;",
-        "drop_r[c] != 16'hFFFF) drop_r[c] <= drop_r[c];", 0, "D0 a frame the free space cannot hold counts in RX_DROP"),
+    Arm("rx-drop-uncounted", "KL_mbx_rx.sv",
+        "rx_drop_r[c] != 16'hFFFF)\n"
+        "          rx_drop_r[c] <= rx_drop_r[c] + 16'd1;",
+        "rx_drop_r[c] != 16'hFFFF) rx_drop_r[c] <= rx_drop_r[c];",
+        0, "D0 a frame the free space cannot hold counts in RX_DROP"),
     Arm("rx-refill-slow", "KL_mbx_rx.sv", "+ 32'd1 >= MBX_CH_RATE_REFILL_MS_TBL_C[c]);",
         "+ 32'd1 >= 2 * MBX_CH_RATE_REFILL_MS_TBL_C[c]);", 0, "T1 one refill period buys exactly one more frame"),
     Arm("tx-lanes-reversed", "KL_mbx_tx.sv", "assign tx_data_o  = pw_r[8*lane_r +: 8];",
@@ -164,17 +178,21 @@ ARMS = (
         "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i & (",
         "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i | (", 0,
         "R1 IRQ_ENABLE keeps RX[7:0], EVT and ERR only"),
-    Arm("rx-closed-channel-stores", "KL_mbx_rx.sv", "hit_r      <= cls_hit_w && open_i[cls_ch_w];",
-        "hit_r      <= cls_hit_w;", 0, "F0 a closed channel stores nothing"),
+    Arm("rx-closed-channel-stores", "KL_mbx_rx.sv",
+        "to_open_channel_r   <= tuple_hit_w && open_i[tuple_channel_w];",
+        "to_open_channel_r   <= tuple_hit_w;",
+        0, "F0 a closed channel stores nothing"),
     # lane FC: a channel's second EtherType is its second match tuple now (MVRP's)
     Arm("rx-second-ethertype-ignored", "KL_mbx_rx.sv",
-        "for (int j = 0; j < int'(NM_C); j++) begin",
-        "for (int j = 0; j < int'(NM_C); j += int'(MBX_MAX_TUPLES_C)) begin",
+        "for (int j = 0; j < int'(TUPLES_C); j++) begin",
+        "for (int j = 0; j < int'(TUPLES_C); j += int'(MBX_MAX_TUPLES_C)) begin",
         0, "C3 every MSRP and MVRP PDU reaches the SRP ring"),
     # The three host-counter guards (R496-1 F4).
     Arm("rx-tail-unguarded", "KL_mbx_rx.sv",
-        "free_w       = (used_w > ring_words_w || cused_w > ring_words_w) ? 16'd0 : ring_words_w - used_w;",
-        "free_w       = ring_words_w - used_w;", 0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
+        "free_words_w   = (stored_words_w > ring_words_w || unread_words_w > ring_words_w)\n"
+        "                     ? 16'd0 : ring_words_w - stored_words_w;",
+        "free_words_w   = ring_words_w - stored_words_w;",
+        0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
     Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& occ_w <= ring_words_w && rec_words_w <= occ_w;",
         "&& rec_words_w <= occ_w;", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
     Arm("evt-tail-unguarded", "KL_mbx_evt.sv",
@@ -186,7 +204,7 @@ ARMS = (
         "assign host_addr_o  = {wb_adr_i[ADDR_W_P-2:0], 1'b0};", 0, "R0 CAPS.N_CH"),
     Arm("axil-read-uses-write-address", "KL_mbx_axil.sv",
         "assign host_addr_o  = go_wr_w ? aw_addr_r : ar_addr_r;", "assign host_addr_o  = aw_addr_r;", 1,
-        "R0 CAPS.N_CH"),
+        "R0 CAPS."),   # any field: the read returns ID, and one field of the two registers can agree (#1284)
     # The two combinational READYs of the adapter this one replaced: AR
     # yielding to a write offered in the same cycle, and AW waiting for W.
     Arm("axil-arready-follows-awvalid", "KL_mbx_axil.sv", "assign s_arready_o  = !ar_full_r;",
@@ -222,31 +240,39 @@ ARMS = (
     #    TPID for any tuple's EtherType, so a tagged MSRP or MVRP frame, whose
     #    tuples read no subtype, lands in the SRP ring
     Arm("rx-tpid-matches-a-tuple", "KL_mbx_rx.sv",
-        "if (!cls_hit_w && dst_ok && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j])",
-        "if (!cls_hit_w && dst_ok && (ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j]) || ethertype == 16'h8100)", 0,
-        "Q1 tagged, it (srp MSRP): no RX record"),
+        "if (!tuple_hit_w && dst_ok && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j])",
+        "if (!tuple_hit_w && dst_ok && (ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j]) || ethertype == 16'h8100)",
+        0, "Q1 tagged, it (srp MSRP): no RX record"),
     # 2. each channel matches its exact tuple: destination, EtherType, subtype
     Arm("rx-dst-ignored", "KL_mbx_rx.sv",
         "dst_ok = (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_MAC_C\n"
-        "                && dst_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})\n"
-        "               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_if_w && dst_r == own_mac_w);",
-        "dst_ok = MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C;", 0, "Q2 to another destination MAC, it (adp)"),
+        "                && dst_mac_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})\n"
+        "               || (MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w);",
+        "dst_ok = MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C;",
+        0, "Q2 to another destination MAC, it (adp)"),
     Arm("rx-multicast-dst-ignored", "KL_mbx_rx.sv",
-        "                && dst_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})", ")", 0,
-        "Q2 to another destination MAC, it (srp MSRP)"),
+        "                && dst_mac_r == {16'(MBX_TUPLE_DST_HI_TBL_C[j]), MBX_TUPLE_DST_LO_TBL_C[j]})",
+        ")",
+        0, "Q2 to another destination MAC, it (srp MSRP)"),
     Arm("rx-ethertype-ignored", "KL_mbx_rx.sv",
-        "if (!cls_hit_w && dst_ok && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j])",
-        "if (!cls_hit_w && dst_ok", 0, "Q3 under another control EtherType, it (adp)"),
+        "if (!tuple_hit_w && dst_ok && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j])",
+        "if (!tuple_hit_w && dst_ok",
+        0, "Q3 under another control EtherType, it (adp)"),
     # 3. own unicast is the arrival interface's MAC, never any unicast
     Arm("rx-own-any-unicast", "KL_mbx_rx.sv",
-        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_if_w && dst_r == own_mac_w)",
-        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && !dst_r[40])", 0,
-        "Q2 to another destination MAC, it (aecp, command)"),
-    Arm("rx-own-mac-of-interface-0", "KL_mbx_rx.sv", "if (int'(if_r) == i) begin\n        own_mac_w",
-        "if (i == 0) begin\n        own_mac_w", 0,
-        "Q8 another interface's own MAC, or one on an index with no interface, reaches no ring"),
-    Arm("rx-own-mac-low-word-only", "KL_mbx_rx.sv", "&& own_if_w && dst_r == own_mac_w)",
-        "&& own_if_w && dst_r[31:0] == own_mac_w[31:0])", 0, "Q8 a MAC differing from OWN_MAC in MAC[47:32] only"),
+        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w)",
+        "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && !dst_mac_r[40])",
+        0, "Q2 to another destination MAC, it (aecp, command)"),
+    Arm("rx-own-mac-of-interface-0", "KL_mbx_rx.sv",
+        "if (int'(frame_if_r) == i) begin\n"
+        "        own_mac_w",
+        "if (i == 0) begin\n"
+        "        own_mac_w",
+        0, "Q8 another interface's own MAC, or one on an index with no interface, reaches no ring"),
+    Arm("rx-own-mac-low-word-only", "KL_mbx_rx.sv",
+        "&& frame_if_in_range_w && dst_mac_r == own_mac_w)",
+        "&& frame_if_in_range_w && dst_mac_r[31:0] == own_mac_w[31:0])",
+        0, "Q8 a MAC differing from OWN_MAC in MAC[47:32] only"),
     Arm("top-own-mac-halves-swapped", "KL_mbx.sv", "own_mac_w[48*i +: 48] = {own_mac_hi_r[i], own_mac_lo_r[i]};",
         "own_mac_w[48*i +: 48] = {own_mac_lo_r[i][15:0], own_mac_lo_r[i][31:16], own_mac_hi_r[i]};", 0,
         "Q0 a valid frame reaches its channel (acmp, own unicast)"),
@@ -264,32 +290,45 @@ ARMS = (
         "Q5 an AECP command for another target, even with this controller"),
     # 5. FILTER_MISMATCH: an untagged control frame failing its tuple, once;
     #    never a valid, tagged, identity-refused or short one; it sets ERR
-    Arm("rx-mismatch-never-counted", "KL_mbx_rx.sv", "mis_r      <= ctrl_et_w && !cls_hit_w;", "mis_r      <= 1'b0;", 0,
-        "Q2 to another destination MAC, it (adp): FILTER_MISMATCH counts it once"),
-    Arm("rx-mismatch-counts-valid", "KL_mbx_rx.sv", "mis_r      <= ctrl_et_w && !cls_hit_w;",
-        "mis_r      <= ctrl_et_w;",
+    Arm("rx-mismatch-never-counted", "KL_mbx_rx.sv",
+        "unmatched_control_r <= control_ethertype_w && !tuple_hit_w;",
+        "unmatched_control_r <= 1'b0;",
+        0, "Q2 to another destination MAC, it (adp): FILTER_MISMATCH counts it once"),
+    Arm("rx-mismatch-counts-valid", "KL_mbx_rx.sv",
+        "unmatched_control_r <= control_ethertype_w && !tuple_hit_w;",
+        "unmatched_control_r <= control_ethertype_w;",
         0, "Q0 a valid frame never counts in FILTER_MISMATCH (adp)"),
     Arm("rx-mismatch-counts-any-ethertype", "KL_mbx_rx.sv",
         "if (MBX_TUPLE_DST_TBL_C[j] != MBX_DST_NONE_C && ethertype == 16'(MBX_TUPLE_ETHERTYPE_TBL_C[j]))\n"
-        "        ctrl_et_w = 1'b1;", "ctrl_et_w = 1'b1;", 0, "Q1 tagged, it (adp): FILTER_MISMATCH does not count it"),
-    Arm("rx-mismatch-counts-identity-refusals", "KL_mbx_rx.sv", "vd_mis_r  <= mis_r;",
-        "vd_mis_r  <= mis_r || (hit_r && !rule_pass_w);", 0,
-        "Q5 ENTITY_DISCOVER for another entity: FILTER_MISMATCH does not count it"),
+        "        control_ethertype_w = 1'b1;",
+        "control_ethertype_w = 1'b1;",
+        0, "Q1 tagged, it (adp): FILTER_MISMATCH does not count it"),
+    Arm("rx-mismatch-counts-identity-refusals", "KL_mbx_rx.sv",
+        "verdict_mismatch_r  <= unmatched_control_r;",
+        "verdict_mismatch_r  <= unmatched_control_r || (to_open_channel_r && !rule_pass_w);",
+        0, "Q5 ENTITY_DISCOVER for another entity: FILTER_MISMATCH does not count it"),
     Arm("rx-mismatch-counted-twice", "KL_mbx_rx.sv", "mismatch_r <= mismatch_r + 16'd1;",
         "mismatch_r <= mismatch_r + 16'd2;", 0, "Q9 five tuple failures in a row count five"),
-    Arm("rx-mismatch-needs-an-open-channel", "KL_mbx_rx.sv", "mis_r      <= ctrl_et_w && !cls_hit_w;",
-        "mis_r      <= ctrl_et_w && !cls_hit_w && open_i != '0;", 0,
-        "Q9 with every channel closed, an untagged AAF: FILTER_MISMATCH counts it once"),
-    Arm("rx-short-frame-counted", "KL_mbx_rx.sv", "            cls_done_r <= 1'b1;\n            hit_r      <= 1'b0;\n",
-        "            cls_done_r <= 1'b1;\n            hit_r      <= 1'b0;\n            mis_r      <= 1'b1;\n", 0,
-        "Q9 valid, tagged and identity-refused frames, and one that ends before byte 14, leave it"),
-    Arm("rx-mismatch-sets-no-err", "KL_mbx_rx.sv", "assign err_p_o     = drop_w || rate_w || mis_w;",
-        "assign err_p_o     = drop_w || rate_w;", 0, "Q9 a mismatch sets IRQ_STATUS.ERR"),
+    Arm("rx-mismatch-needs-an-open-channel", "KL_mbx_rx.sv",
+        "unmatched_control_r <= control_ethertype_w && !tuple_hit_w;",
+        "unmatched_control_r <= control_ethertype_w && !tuple_hit_w && open_i != '0;",
+        0, "Q9 with every channel closed, an untagged AAF: FILTER_MISMATCH counts it once"),
+    Arm("rx-short-frame-counted", "KL_mbx_rx.sv",
+        "            channel_decided_r <= 1'b1;\n"
+        "            to_open_channel_r <= 1'b0;\n",
+        "            channel_decided_r <= 1'b1;\n"
+        "            to_open_channel_r <= 1'b0;\n"
+        "            unmatched_control_r      <= 1'b1;\n",
+        0, "Q9 valid, tagged and identity-refused frames, and one that ends before byte 14, leave it"),
+    Arm("rx-mismatch-sets-no-err", "KL_mbx_rx.sv",
+        "assign err_p_o           = count_rx_drop_w || count_rate_drop_w || count_mismatch_w;",
+        "assign err_p_o           = count_rx_drop_w || count_rate_drop_w;",
+        0, "Q9 a mismatch sets IRQ_STATUS.ERR"),
     # the token buckets stay, apart from the filter: a refusal takes no token
     Arm("rx-refusal-takes-a-token", "KL_mbx_rx.sv",
-        "if ((commit_w && ch_r == MBX_CH_W_C'(c)) || rel_w[c]) tokens = tokens - 9'd1;",
-        "if (((commit_w || (fin_ready_w && hit_r && !rule_pass_w)) && ch_r == MBX_CH_W_C'(c)) || rel_w[c])"
-        " tokens = tokens - 9'd1;",
+        "if ((commit_w && channel_r == MBX_CH_W_C'(c)) || commit_held_w[c]) tokens = tokens - 9'd1;",
+        "if (((commit_w || (take_verdict_w && to_open_channel_r && !rule_pass_w)) && channel_r == MBX_CH_W_C'(c))"
+        " || commit_held_w[c]) tokens = tokens - 9'd1;",
         0, "Q10 refusals by the filter take no token"),
 )
 
@@ -309,30 +348,35 @@ ARMS += (
     *_both("pkg-maap-defend-tuple-dropped", "KL_mbx_pkg.sv", "MBX_CH_MAAP_M1_DST_C = 32'd2;",
            "MBX_CH_MAAP_M1_DST_C = 32'd0;", "Q11 a DEFEND to this interface's own MAC reaches the MAAP ring"),
     *_both("rx-msg-type-off-by-one", "KL_mbx_rx.sv",
-           "msg       = (cnt_r == 11'(MBX_MSG_TYPE_BYTE_C)) ? rx_data_i[3:0] : 4'd0;", "msg       = subtype[3:0];",
+           "msg                 = (frame_bytes_r == 11'(MBX_MSG_TYPE_BYTE_C)) ? rx_data_i[3:0] : 4'd0;",
+           "msg                 = subtype[3:0];",
            "Q11 a DEFEND to this interface's own MAC reaches the MAAP ring"),
     *_both("rx-classified-before-msg-type", "KL_mbx_rx.sv",
-           "assign cls_at_w = (cnt_r == 11'(MBX_MSG_TYPE_BYTE_C)) || (rx_last_i && cnt_r == 11'(MBX_SUBTYPE_BYTE_C));",
-           "assign cls_at_w = (cnt_r == 11'(MBX_SUBTYPE_BYTE_C));",
+           "assign at_deciding_byte_w = (frame_bytes_r == 11'(MBX_MSG_TYPE_BYTE_C))\n"
+           "                              || (rx_last_i && frame_bytes_r == 11'(MBX_SUBTYPE_BYTE_C));",
+           "assign at_deciding_byte_w = (frame_bytes_r == 11'(MBX_SUBTYPE_BYTE_C));",
            "Q11 a DEFEND to this interface's own MAC reaches the MAAP ring"),
     # a PROBE or ANNOUNCE to it is rejected and counted: the tuple's message
     # types ignored, a frame to the own MAC never counted
     *_both("rx-tuple-msg-type-ignored", "KL_mbx_rx.sv",
            "\n          && MBX_TUPLE_MSG_MASK_TBL_C[j][{1'b0, msg}]) begin", ") begin",
            "Q11 a PROBE to this interface's own MAC: no RX record"),
-    *_both("rx-own-unicast-never-counted", "KL_mbx_rx.sv", "mis_r      <= ctrl_et_w && !cls_hit_w;",
-           "mis_r      <= ctrl_et_w && !cls_hit_w && !(own_if_w && dst_r == own_mac_w);",
+    *_both("rx-own-unicast-never-counted", "KL_mbx_rx.sv",
+           "unmatched_control_r <= control_ethertype_w && !tuple_hit_w;",
+           "unmatched_control_r <= control_ethertype_w && !tuple_hit_w && !(frame_if_in_range_w && dst_mac_r =="
+           " own_mac_w);",
            "Q11 a PROBE to this interface's own MAC: FILTER_MISMATCH counts it once"),
     # a DEFEND to a foreign unicast is rejected: the DEFEND tuple takes any unicast
     *_both("rx-defend-any-unicast", "KL_mbx_rx.sv",
-           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && own_if_w && dst_r == own_mac_w)",
-           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && ((own_if_w && dst_r == own_mac_w)\n"
-           "                   || (MBX_TUPLE_MSG_MASK_TBL_C[j] != 32'hFFFF && !dst_r[40])))",
+           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && frame_if_in_range_w && dst_mac_r == own_mac_w)",
+           "(MBX_TUPLE_DST_TBL_C[j] == MBX_DST_OWN_C && ((frame_if_in_range_w && dst_mac_r == own_mac_w)\n"
+           "                   || (MBX_TUPLE_MSG_MASK_TBL_C[j] != 32'hFFFF && !dst_mac_r[40])))",
            "Q11 a DEFEND to a unicast MAC no interface owns: no RX record"),
     # a frame that ends at byte 14, before its message type, is still decided:
     # without the last-byte decision it never is, and the receive path waits
     *_both("rx-short-frame-never-classified", "KL_mbx_rx.sv",
-           " || (rx_last_i && cnt_r == 11'(MBX_SUBTYPE_BYTE_C));", ";",
+           " || (rx_last_i && frame_bytes_r == 11'(MBX_SUBTYPE_BYTE_C));",
+           ";",
            "Q11 a DEFEND to this interface's own MAC that ends at byte 14, before its message_type"),
 )
 
@@ -347,25 +391,34 @@ ARMS += (
     # dropped from the contract, the identity's halves swapped into the compare
     *_both("pkg-adp-bound-term-dropped", "KL_mbx_pkg.sv", "MBX_CH_ADP_T2_TEST_C = 32'd5;",
            "MBX_CH_ADP_T2_TEST_C = 32'd0;", "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
-    *_both("rx-bound-copy-halves-swapped", "KL_mbx_rx.sv", "RW_C'(2 * int'(cp_k_r) + int'(cp_b_r[2]))",
-           "RW_C'(2 * int'(cp_k_r) + int'(!cp_b_r[2]))",
+    *_both("rx-bound-copy-halves-swapped", "KL_mbx_rx.sv",
+           "EID_ADDR_W_C'(2 * int'(copy_entry_r) + int'(copy_byte_r[2]))",
+           "EID_ADDR_W_C'(2 * int'(copy_entry_r) + int'(!copy_byte_r[2]))",
            "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
     # only those two message types, only the whole identity, only an enabled entry
     *_both("pkg-adp-bound-term-any-type", "KL_mbx_pkg.sv", "MBX_CH_ADP_T2_MSG_MASK_C = 32'h00000003;",
            "MBX_CH_ADP_T2_MSG_MASK_C = 32'h0000FFFF;",
            "Q12 no other message_type of a bound talker passes on its entity_id"),
-    *_both("rx-bound-low-word-only", "KL_mbx_rx.sv", "(cnt_r == 11'(BO_C) || match_r[e])",
-           "(cnt_r == 11'(BO_C + 4) || match_r[e])", "Q12 an entity_id differing from the entry in [63:32] only"),
-    *_both("rx-bound-enable-ignored", "KL_mbx_rx.sv", "live_w[e] = fok_w && en_r[int'(fif_w) * int'(NB_C) + e] && ",
-           "live_w[e] = fok_w && ", "Q12 an entry with BOUND_EN clear, its identity still written"),
+    *_both("rx-bound-low-word-only", "KL_mbx_rx.sv",
+           "(frame_bytes_r == 11'(BOUND_OFFSET_C) || entry_match_r[e])",
+           "(frame_bytes_r == 11'(BOUND_OFFSET_C + 4) || entry_match_r[e])",
+           "Q12 an entity_id differing from the entry in [63:32] only"),
+    *_both("rx-bound-enable-ignored", "KL_mbx_rx.sv",
+           "entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]\n"
+           "                              && ",
+           "entry_live_w[e] = frame_has_table_w && ",
+           "Q12 an entry with BOUND_EN clear, its identity still written"),
     *_both("rx-bound-field-length-unchecked", "KL_mbx_rx.sv",
            "MBX_TEST_EQ_BOUND_C:      if (field_ok && bound_hit_w)", "MBX_TEST_EQ_BOUND_C:      if (bound_hit_w)",
            "Q12 an ENTITY_AVAILABLE of a bound talker that ends inside its entity_id"),
     # every entry takes part, and each is written and read at its own address
-    *_both("rx-bound-first-entry-only", "KL_mbx_rx.sv", "assign bound_hit_w = |(match_r & live_w);",
-           "assign bound_hit_w = match_r[0] && live_w[0];", "Q12 the last entry passes its talker"),
+    *_both("rx-bound-first-entry-only", "KL_mbx_rx.sv",
+           "assign bound_hit_w = |(entry_match_r & entry_live_w);",
+           "assign bound_hit_w = entry_match_r[0] && entry_live_w[0];",
+           "Q12 the last entry passes its talker"),
     *_both("rx-bound-entry-write-lands-in-entry-0", "KL_mbx_rx.sv",
-           "assign rb_wa_w = RW_C'(2 * int'(hk_w) + int'(hhi_w));", "assign rb_wa_w = RW_C'(int'(hhi_w));",
+           "assign eid_write_addr_w = EID_ADDR_W_C'(2 * int'(host_entry_w) + int'(host_reg_is_eid_hi_w));",
+           "assign eid_write_addr_w = EID_ADDR_W_C'(int'(host_reg_is_eid_hi_w));",
            "R1 each bound-talker entry keeps"),
     *_both("top-bound-entry-decoded-as-0", "KL_mbx.sv", "    bnd_entry_w = 5'(entry);", "    bnd_entry_w = '0;",
            "R1 each bound-talker entry keeps"),
@@ -379,86 +432,111 @@ ARMS += (
     # the table read is the arrival interface's: at one interface an index with
     # no interface behind it shows it, at two the other interface's table does
     *_both("rx-bound-table-of-interface-0", "KL_mbx_rx.sv",
-           "assign {fok_w, fif_w} = (int'(if_r) < int'(MBX_N_IF_C)) ? {1'b1, if_r} : '0;",
-           "assign {fok_w, fif_w} = {1'b1, MBX_IF_W_C'(0)};",
+           "assign {frame_has_table_w, table_if_w} = (int'(frame_if_r) < int'(MBX_N_IF_C)) ? {1'b1, frame_if_r} : '0;",
+           "assign {frame_has_table_w, table_if_w} = {1'b1, MBX_IF_W_C'(0)};",
            "Q13 on another interface, or an index with no interface, it reaches no ring"),
-    *_both("rx-bound-enable-of-interface-0", "KL_mbx_rx.sv", "en_r[int'(fif_w) * int'(NB_C) + e]", "en_r[e]",
+    *_both("rx-bound-enable-of-interface-0", "KL_mbx_rx.sv",
+           "bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]",
+           "bound_en_r[e]",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("top-bound-write-ignores-interface", "KL_mbx.sv",
            "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "    bnd_if_w    = '0;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-taps-of-interface-0", "KL_mbx_rx.sv",
-           "eq_w[e]   = rx_data_i == c_tap_w[int'(fif_w) * int'(NB_C) + e];", "eq_w[e]   = rx_data_i == c_tap_w[e];",
+           "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           "entry_byte_equal_w[e]   = rx_data_i == entry_byte_w[e];",
            "Q13 a talker bound on interface i passes on interface i", 2),
-    *_both("rx-bound-copy-into-interface-0", "KL_mbx_rx.sv", "c_sh_w[k] = cp_step_w && int'(cp_k_r) == k;",
-           "c_sh_w[k] = cp_step_w && int'(cp_k_r) % int'(NB_C) == k;",
+    *_both("rx-bound-copy-into-interface-0", "KL_mbx_rx.sv",
+           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) == k;",
+           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) % int'(BOUND_PER_IF_C) == k;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     # round 3: each identity byte against the same byte of every entry, as it
     # arrives: a wrong tap, the copier's bytes in the wrong lanes, a byte left out
-    *_both("rx-bound-byte-index-off-by-one", "KL_mbx_rx.sv", "assign c_tap_w[k] = sr_r[cmp_b_w];",
-           "assign c_tap_w[k] = sr_r[cmp_b_w + 3'd1];",
+    *_both("rx-bound-byte-index-off-by-one", "KL_mbx_rx.sv",
+           "assign entry_byte_w[k] = identity_bytes_r[identity_idx_w];",
+           "assign entry_byte_w[k] = identity_bytes_r[identity_idx_w + 3'd1];",
            "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
-    *_both("rx-bound-copy-lanes-reversed", "KL_mbx_rx.sv", "rb_q_w[8 * int'(cp_b_r[1:0]) +: 8]",
-           "rb_q_w[8 * (3 - int'(cp_b_r[1:0])) +: 8]",
+    *_both("rx-bound-copy-lanes-reversed", "KL_mbx_rx.sv",
+           "eid_word_w[8 * int'(copy_byte_r[1:0]) +: 8]",
+           "eid_word_w[8 * (3 - int'(copy_byte_r[1:0])) +: 8]",
            "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
-    *_both("rx-bound-last-byte-uncompared", "KL_mbx_rx.sv", "(32'(cnt_r) - BO_C < 32'd8)",
-           "(32'(cnt_r) - BO_C < 32'd7)",
+    *_both("rx-bound-last-byte-uncompared", "KL_mbx_rx.sv",
+           "(32'(frame_bytes_r) - BOUND_OFFSET_C < 32'd8)",
+           "(32'(frame_bytes_r) - BOUND_OFFSET_C < 32'd7)",
            "Q15 an entity_id differing from the entry in one identity byte is refused"),
     # the match flag is the frame's own: never armed again, or the last
     # frame's carried into the first byte of the next
-    *_both("rx-bound-flag-never-rearmed", "KL_mbx_rx.sv", "(cnt_r == 11'(BO_C) || match_r[e])", "match_r[e]",
+    *_both("rx-bound-flag-never-rearmed", "KL_mbx_rx.sv",
+           "(frame_bytes_r == 11'(BOUND_OFFSET_C) || entry_match_r[e])",
+           "entry_match_r[e]",
            "Q14 the bound talker's right after it passes"),
     *_both("rx-bound-flag-carried-into-the-next-frame", "KL_mbx_rx.sv",
-           "match_r[e] <= live_w[e] && eq_w[e] && (cnt_r == 11'(BO_C) || match_r[e]);",
-           "match_r[e] <= live_w[e] && (eq_w[e] || (cnt_r == 11'(BO_C) && match_r[e])) "
-           "&& (cnt_r == 11'(BO_C) || match_r[e]);",
+           "entry_match_r[e] <= entry_live_w[e] && entry_byte_equal_w[e]\n"
+           "                                                   && (frame_bytes_r == 11'(BOUND_OFFSET_C) ||"
+           " entry_match_r[e]);",
+           "entry_match_r[e] <= entry_live_w[e] && (entry_byte_equal_w[e] || (frame_bytes_r == 11'(BOUND_OFFSET_C)"
+           " && entry_match_r[e])) && (frame_bytes_r == 11'(BOUND_OFFSET_C) || entry_match_r[e]);",
            "Q14 right after that, one differing from it in the first identity byte only"),
     # an entry takes part from the first identity byte to the verdict only
     # while BOUND_EN is set and no copy of it is owed
-    *_both("rx-bound-liveness-at-the-verdict-only", "KL_mbx_rx.sv", "else match_r[e] <= match_r[e] && live_w[e];",
-           "else match_r[e] <= match_r[e];", "Q18 one stalled while BOUND_EN is cleared and set again"),
-    *_both("rx-bound-live-while-owed", "KL_mbx_rx.sv", " && !owed_r[int'(fif_w) * int'(NB_C) + e];", ";",
+    *_both("rx-bound-liveness-at-the-verdict-only", "KL_mbx_rx.sv",
+           "else entry_match_r[e] <= entry_match_r[e] && entry_live_w[e];",
+           "else entry_match_r[e] <= entry_match_r[e];",
+           "Q18 one stalled while BOUND_EN is cleared and set again"),
+    *_both("rx-bound-live-while-owed", "KL_mbx_rx.sv",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           ";",
            "Q19 one stalled while BOUND_EN is set again alone"),
     # round 4 (R530-2-F1): the verdict reads the table of the interface the frame
     # arrived on, not the one presented with the next frame, at one interface
     # and at two; and the owed copy gates each interface's own entries
     *_both("rx-bound-verdict-of-the-presented-interface", "KL_mbx_rx.sv",
-           "assign {fok_w, fif_w} = (int'(if_r) < int'(MBX_N_IF_C)) ? {1'b1, if_r} : '0;",
-           "assign {fok_w, fif_w} = (int'(rx_if_i) < int'(MBX_N_IF_C)) ? {1'b1, rx_if_i} : '0;",
+           "assign {frame_has_table_w, table_if_w} = (int'(frame_if_r) < int'(MBX_N_IF_C)) ? {1'b1, frame_if_r} : '0;",
+           "assign {frame_has_table_w, table_if_w} = (int'(rx_if_i) < int'(MBX_N_IF_C)) ? {1'b1, rx_if_i} : '0;",
            "Q22 a bound talker's ENTITY_AVAILABLE with the next frame, on another index, right behind it passes alone"),
     *_both("rx-bound-verdict-of-the-presented-interface-if2", "KL_mbx_rx.sv",
-           "assign {fok_w, fif_w} = (int'(if_r) < int'(MBX_N_IF_C)) ? {1'b1, if_r} : '0;",
-           "assign {fok_w, fif_w} = (int'(rx_if_i) < int'(MBX_N_IF_C)) ? {1'b1, rx_if_i} : '0;",
+           "assign {frame_has_table_w, table_if_w} = (int'(frame_if_r) < int'(MBX_N_IF_C)) ? {1'b1, frame_if_r} : '0;",
+           "assign {frame_has_table_w, table_if_w} = (int'(rx_if_i) < int'(MBX_N_IF_C)) ? {1'b1, rx_if_i} : '0;",
            "Q22 a bound talker's ENTITY_AVAILABLE with the next frame, on another index, right behind it passes alone",
            2),
-    *_both("rx-bound-live-reads-interface-0-owed", "KL_mbx_rx.sv", " && !owed_r[int'(fif_w) * int'(NB_C) + e];",
-           " && !owed_r[e];", "Q23 on each interface past the first, one stalled while BOUND_EN is set again alone", 2),
+    *_both("rx-bound-live-reads-interface-0-owed", "KL_mbx_rx.sv",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           " && !copy_owed_r[e];",
+           "Q23 on each interface past the first, one stalled while BOUND_EN is set again alone", 2),
     # the copier: owed by BOUND_EN set and by a word written while it is, giving
     # way to the host's reads, starting over on a rewrite, reaching every entry
     *_both("rx-bound-copy-not-owed-on-enable", "KL_mbx_rx.sv",
-           "(heid_w ? en_r[hk_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])", "(heid_w && en_r[hk_w])",
+           "(host_reg_is_eid_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "(host_reg_is_eid_w && bound_en_r[host_entry_w])",
            "Q12 an ENTITY_AVAILABLE of a bound talker reaches the adp ring"),
     *_both("rx-bound-copy-not-owed-on-rewrite", "KL_mbx_rx.sv",
-           "(heid_w ? en_r[hk_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
-           "(!heid_w && bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])", "Q16 the new talker passes"),
-    *_both("rx-bound-copy-ignores-the-host", "KL_mbx_rx.sv", "assign cp_step_w = cp_busy_r && !bnd_req_i && !hrd_r;",
-           "assign cp_step_w = cp_busy_r;", "Q20 the entry copied meanwhile passes its talker"),
+           "(host_reg_is_eid_w ? bound_en_r[host_entry_w] : bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "(!host_reg_is_eid_w && bnd_wdata_i[MBX_BOUND_EN_EN_LSB_C])",
+           "Q16 the new talker passes"),
+    *_both("rx-bound-copy-ignores-the-host", "KL_mbx_rx.sv",
+           "assign copy_step_w = copy_busy_r && !bnd_req_i && !host_read_r;",
+           "assign copy_step_w = copy_busy_r;",
+           "Q20 the entry copied meanwhile passes its talker"),
     *_both("rx-bound-copy-not-restarted", "KL_mbx_rx.sv",
-           "        if (cp_busy_r && hk_w == cp_k_r) cp_b_r <= '0;\n", "",
+           "        if (copy_busy_r && host_entry_w == copy_entry_r) copy_byte_r <= '0;\n",
+           "",
            "Q21 BOUND_EID_LO rewritten at each of 32 clocks"),
-    *_both("rx-bound-scan-skips-the-last-entry", "KL_mbx_rx.sv", "(32'(cp_k_r) == NE_C - 1)",
-           "(32'(cp_k_r) == NE_C - 2)",
+    *_both("rx-bound-scan-skips-the-last-entry", "KL_mbx_rx.sv",
+           "(32'(copy_entry_r) == BOUND_ENTRIES_C - 1)",
+           "(32'(copy_entry_r) == BOUND_ENTRIES_C - 2)",
            "Q12 the last entry passes its talker"),
     # distributed RAM keeps its contents through a reset: a word not written
     # since reads 0 and is copied as 0
     *_both("rx-bound-unwritten-word-copied-raw", "KL_mbx_rx.sv",
-           "c_d_w = rb_vld_w ? rb_q_w[8 * int'(cp_b_r[1:0]) +: 8] : 8'd0;",
-           "c_d_w = rb_q_w[8 * int'(cp_b_r[1:0]) +: 8];",
+           "copy_data_w = eid_word_written_w ? eid_word_w[8 * int'(copy_byte_r[1:0]) +: 8] : 8'd0;",
+           "copy_data_w = eid_word_w[8 * int'(copy_byte_r[1:0]) +: 8];",
            "Q17 it holds talker 0, whose ENTITY_AVAILABLE passes"),
     *_both("top-bound-unwritten-word-read-raw", "KL_mbx.sv", " && bnd_eid_vld_w;   // BOUND_EID_LO/BOUND_EID_HI",
            ";   // BOUND_EID_LO/BOUND_EID_HI",
            "Q17 after a reset every entry of every interface's table reads 0 again"),
-    *_both("rx-bound-valid-kept-through-reset", "KL_mbx_rx.sv", "      vlo_r     <= '0;\n", "",
+    *_both("rx-bound-valid-kept-through-reset", "KL_mbx_rx.sv",
+           "      eid_lo_written_r <= '0;\n",
+           "",
            "Q17 after a reset every entry of every interface's table reads 0 again"),
 )
 
@@ -632,14 +710,17 @@ ARMS += (
            "G1 GM_LO and GM_HI read one identity"),
     # the copier stepping in the cycle the host's registered read holds the read-back memory
     *_both("rx-bound-copy-ignores-the-host-read", "KL_mbx_rx.sv",
-           "assign cp_step_w = cp_busy_r && !bnd_req_i && !hrd_r;", "assign cp_step_w = cp_busy_r && !bnd_req_i;",
+           "assign copy_step_w = copy_busy_r && !bnd_req_i && !host_read_r;",
+           "assign copy_step_w = copy_busy_r && !bnd_req_i;",
            "Q20 the entry copied meanwhile passes its talker"),
     # the read-back memory read at the request, a cycle before the read multiplexer samples it
     Arm("rx-bound-read-back-at-the-request", "KL_mbx_rx.sv",
-        "assign rb_a_w  = hrd_r ? RW_C'(2 * int'(hrk_r) + int'(hrhi_r))", "assign rb_a_w  = bnd_req_i ? rb_wa_w",
+        "assign eid_read_addr_w  = host_read_r ? EID_ADDR_W_C'(2 * int'(host_read_entry_r) + int'(host_read_was_hi_r))",
+        "assign eid_read_addr_w  = bnd_req_i ? eid_write_addr_w",
         0, "R1 each bound-talker entry keeps BOUND_EID's every bit"),
     # the head published at the commit, a cycle before its last header word reaches the ring
-    *_both("rx-head-published-one-cycle-early", "KL_mbx_rx.sv", "rx_head_words_o[16*c +: 16] = head_pub_r[c];",
+    *_both("rx-head-published-one-cycle-early", "KL_mbx_rx.sv",
+           "rx_head_words_o[16*c +: 16] = head_published_r[c];",
            "rx_head_words_o[16*c +: 16] = head_r[c];",
            "U0 no receive ring word is written under the head the core sees"),
 )
@@ -653,23 +734,25 @@ ARMS += (
 ARMS += (
     # the port's address and word zeroed by the write decision again
     *_both("rx-ring-port-zeroed-by-the-decision", "KL_mbx_rx.sv",
-           "      wr_addr_o <= waddr_w;\n      wr_data_o <= wdata_w;\n",
-           "      wr_addr_o <= wen_w ? waddr_w : '0;\n      wr_data_o <= wen_w ? wdata_w : '0;\n",
+           "      wr_addr_o <= ring_addr_w;\n"
+           "      wr_data_o <= ring_data_w;\n",
+           "      wr_addr_o <= ring_we_w ? ring_addr_w : '0;\n"
+           "      wr_data_o <= ring_we_w ? ring_data_w : '0;\n",
            "W0 every word the ring does not take reaches the write port at its slot, unwritten"),
     # the verdict acting in the cycle it is taken, unregistered: VRD_S skipped
     *_both("rx-verdict-acts-unregistered", "KL_mbx_rx.sv",
-           "  assign act_w       = (st_r == VRD_S);\n"
-           "  assign drop_w      = act_w && vd_drop_r;\n"
-           "  assign rate_w      = act_w && vd_rate_r;\n"
-           "  assign accept_w    = act_w && vd_acc_r;\n"
-           "  assign mis_w       = act_w && vd_mis_r;\n",
-           "  assign act_w       = fin_ready_w;\n"
-           "  assign drop_w      = act_w && hit_r && rule_pass_w && bad_w;\n"
-           "  assign rate_w      = act_w && hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0)"
-           " && held_r[ch_r];\n"
-           "  assign accept_w    = act_w && hit_r && rule_pass_w && !bad_w"
-           " && ((tokens_r[ch_r] != 8'd0) || !held_r[ch_r]);\n"
-           "  assign mis_w       = act_w && mis_r;\n",
+           "  assign verdict_acts_w    = (st_r == VRD_S);\n"
+           "  assign count_rx_drop_w   = verdict_acts_w && verdict_drop_r;\n"
+           "  assign count_rate_drop_w = verdict_acts_w && verdict_rate_drop_r;\n"
+           "  assign store_w           = verdict_acts_w && verdict_store_r;\n"
+           "  assign count_mismatch_w  = verdict_acts_w && verdict_mismatch_r;\n",
+           "  assign verdict_acts_w    = take_verdict_w;\n"
+           "  assign count_rx_drop_w   = verdict_acts_w && to_open_channel_r && rule_pass_w && does_not_fit_w;\n"
+           "  assign count_rate_drop_w = verdict_acts_w && to_open_channel_r && rule_pass_w && !does_not_fit_w &&"
+           " (tokens_r[channel_r] == 8'd0) && held_r[channel_r];\n"
+           "  assign store_w           = verdict_acts_w && to_open_channel_r && rule_pass_w && !does_not_fit_w &&"
+           " ((tokens_r[channel_r] != 8'd0) || !held_r[channel_r]);\n"
+           "  assign count_mismatch_w  = verdict_acts_w && unmatched_control_r;\n",
            "V1 the next frame's first byte is taken 6 clocks after a committed frame's last byte"),
     # two selects set at one offset: a register's select set at another's too,
     # and a publication register's at the face block's first word
@@ -690,46 +773,59 @@ ARMS += (
 ARMS += (
     # the empty bucket's frame dropped, as before #917
     Arm("rx-drop-instead-of-hold", "KL_mbx_rx.sv",
-        "      vd_rate_r <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0) && held_r[ch_r];\n"
-        "      vd_acc_r  <= hit_r && rule_pass_w && !bad_w && ((tokens_r[ch_r] != 8'd0) || !held_r[ch_r]);\n",
-        "      vd_rate_r <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] == 8'd0);\n"
-        "      vd_acc_r  <= hit_r && rule_pass_w && !bad_w && (tokens_r[ch_r] != 8'd0);\n", 0,
-        "B0 fifty AECP commands, each sent at line rate as the one before it is delivered, are all delivered"),
+        "      verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w\n"
+        "                             && (tokens_r[channel_r] == 8'd0) && held_r[channel_r];\n"
+        "      verdict_store_r     <= to_open_channel_r && rule_pass_w && !does_not_fit_w\n"
+        "                             && ((tokens_r[channel_r] != 8'd0) || !held_r[channel_r]);\n",
+        "      verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w && (tokens_r[channel_r]"
+        " == 8'd0);\n"
+        "      verdict_store_r     <= to_open_channel_r && rule_pass_w && !does_not_fit_w && (tokens_r[channel_r]"
+        " != 8'd0);\n",
+        0, "B0 fifty AECP commands, each sent at line rate as the one before it is delivered, are all delivered"),
     # the frame behind a held one dropped uncounted
     Arm("rx-hold-behind-a-held-frame", "KL_mbx_rx.sv",
-        "!bad_w && (tokens_r[ch_r] == 8'd0) && held_r[ch_r];", "!bad_w && 1'b0;", 0,
-        "B1 the third, behind the held second, is dropped and counted in RATE_DROP"),
+        "!does_not_fit_w\n"
+        "                             && (tokens_r[channel_r] == 8'd0) && held_r[channel_r];",
+        "!does_not_fit_w && 1'b0;",
+        0, "B1 the third, behind the held second, is dropped and counted in RATE_DROP"),
     # the held record's commit leaves RX_HEAD where it was: it is never delivered
     Arm("rx-held-record-never-committed", "KL_mbx_rx.sv",
-        "        end else if (rel_w[c]) begin\n          head_r[c] <= wr_head_r[c];\n",
-        "        end else if (rel_w[c]) begin\n          head_r[c] <= head_r[c];\n", 0,
-        "T0 and RX_HEAD then covers the held record"),
+        "        end else if (commit_held_w[c]) begin\n"
+        "          head_r[c] <= write_head_r[c];\n",
+        "        end else if (commit_held_w[c]) begin\n"
+        "          head_r[c] <= head_r[c];\n",
+        0, "T0 and RX_HEAD then covers the held record"),
     # the next frame based at RX_HEAD, not at the write head: its speculative
     # words land on the held record's
     Arm("rx-next-frame-over-the-held-record", "KL_mbx_rx.sv",
-        "assign drain_slot_w = wr_head_r[ch_r] + 16'd2", "assign drain_slot_w = head_r[ch_r] + 16'd2", 0,
-        "B1 the records are the first and the second, byte for byte, in order"),
+        "assign drain_slot_w = write_head_r[channel_r] + 16'd2",
+        "assign drain_slot_w = head_r[channel_r] + 16'd2",
+        0, "B1 the records are the first and the second, byte for byte, in order"),
     # the free space read from RX_HEAD only: a tail inside the held record frees space
     Arm("rx-tail-inside-the-held-record-frees-space", "KL_mbx_rx.sv",
-        "(used_w > ring_words_w || cused_w > ring_words_w)", "(used_w > ring_words_w)", 0,
-        "B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word"),
+        "(stored_words_w > ring_words_w || unread_words_w > ring_words_w)",
+        "(stored_words_w > ring_words_w)",
+        0, "B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word"),
     # the free space from RX_HEAD, not the write head: the frame behind a held one fits
     # where the held record is and writes over the oldest unread record
     *_both("rx-space-from-the-committed-head", "KL_mbx_rx.sv",
-           "    used_w       = wr_head_r[ch_r] - tail_w;", "    used_w       = head_r[ch_r] - tail_w;",
+           "    stored_words_w = write_head_r[channel_r] - tail_w;",
+           "    stored_words_w = head_r[channel_r] - tail_w;",
            "B7 with the ring holding room for one record, the held one takes it: the next frame counts in RX_DROP"),
     # a frame the filter refuses behind a held one counted as a rate drop
     Arm("rx-refused-behind-held-counted", "KL_mbx_rx.sv",
-        "vd_rate_r <= hit_r && rule_pass_w && !bad_w", "vd_rate_r <= hit_r && !bad_w", 0,
-        "B8 a frame the filter refuses behind a held one counts nowhere"),
+        "verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w",
+        "verdict_rate_drop_r <= to_open_channel_r && !does_not_fit_w",
+        0, "B8 a frame the filter refuses behind a held one counts nowhere"),
     # the held record's commit waits for an open channel: one held at a close is never committed
     Arm("rx-release-gated-on-open", "KL_mbx_rx.sv",
-        "      rel_w[c]    = refill_w[c] && held_r[c];", "      rel_w[c]    = refill_w[c] && held_r[c] && open_i[c];",
+        "      commit_held_w[c] = refill_w[c] && held_r[c];",
+        "      commit_held_w[c]    = refill_w[c] && held_r[c] && open_i[c];",
         0, "B9 a frame held when its channel closes is still committed at the next refill"),
     # a refill in the header-write clock not seen: the frame held beside the token it brings
     *_both("rx-refill-in-the-header-clock-missed", "KL_mbx_rx.sv",
-           "assign tok_now_w   = (tokens_r[ch_r] != 8'd0) || refill_w[ch_r];",
-           "assign tok_now_w   = (tokens_r[ch_r] != 8'd0);",
+           "assign token_now_w       = (tokens_r[channel_r] != 8'd0) || refill_w[channel_r];",
+           "assign token_now_w       = (tokens_r[channel_r] != 8'd0);",
            "B5 a refill in the clock of its second commits the frame then"),
 )
 

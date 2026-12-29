@@ -11,6 +11,7 @@ table cannot disagree with the constant it lists.
 
 from __future__ import annotations
 
+import mailbox_types
 from mailbox_model import Channel, Constant, Contract, Field, Register, Word, constants
 
 SOURCE = "sw/mailbox/mailbox.yaml"
@@ -94,12 +95,13 @@ def _header_lines(path: str, comment: str) -> list[str]:
 
 
 def emit_sv_package(contract: Contract) -> str:
-    """KL_mbx_pkg.sv: every constant and every run-time table."""
+    """KL_mbx_pkg.sv: every constant, every run-time table and the control face's types."""
     lines = _header_lines("hdl/milan/mailbox/KL_mbx_pkg.sv", "//") + [
         "//",
         "// Every constant is `MBX_<name>_C`, the C header's `MBX_<name>`. The",
         "// tables at the end list those names by channel id, so the RTL can index",
-        "// a channel at run time without restating a number.",
+        "// a channel at run time without restating a number. The struct types are",
+        "// the control face's groups of fields; mailbox_types.py holds their order.",
         "",
         "`default_nettype none",
         "",
@@ -115,8 +117,8 @@ def emit_sv_package(contract: Contract) -> str:
         body = ", ".join(f"MBX_{m}_C" for m in members)
         lines.append(f"  //! by {index}")
         lines.append(f"  localparam int unsigned MBX_{table}_C [{size}] = '{{{body}}};")
+    lines += [""] + mailbox_types.emit(contract)
     lines += [
-        "",
         "  //! `value` placed into the field [lsb +: width] of a 32-bit word",
         "  function automatic logic [31:0] mbx_place_f(input logic [31:0] value, input int unsigned lsb,",
         "                                              input int unsigned width);",

@@ -275,6 +275,7 @@ OUTSIDE = {
                                   "generators and compile no firmware or stack source",
     "sw/mailbox/gen_mailbox.py": "writes the mailbox contract; it compiles nothing",
     "sw/mailbox/mailbox_emit.py": "writes the mailbox contract's text; it compiles nothing",
+    "sw/mailbox/mailbox_types.py": "writes the mailbox package's struct types; it compiles nothing",
     "sw/mailbox/publication_census.py": "counts the datapath's reads of the mailbox's publication block in the "
                                         "netlists sv2v and Yosys elaborate (#665 F-INT); it compiles no C",
     "sw/mailbox/census_ports.py": "classifies every port of the processor wrapper in the census's netlists, naming "

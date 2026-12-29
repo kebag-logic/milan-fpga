@@ -102,7 +102,8 @@ separate timestamp clock. Crossings use explicit AXI-Lite/stream adapters,
 `cdc_pulse`, `cdc_handshake`, `cdc_pair_fifo`, or `ptp_csr_sync`; generated
 constraints must name the same clocks and false paths. The
 [clock-domain guide](../litex/CLOCK_DOMAINS.md) owns the detailed map. The
-derived crossing census in `docs/diagrams/cdc_census.*` is gated for drift.
+drawing `docs/diagrams/cdc_census.svg` shows the crossings that its generator
+finds in the RTL. No gate compares the two: run the generator after a change.
 
 ## 6. Persistent state
 

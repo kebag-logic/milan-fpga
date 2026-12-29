@@ -33,7 +33,7 @@
 //     starve bound running while the memory owes a beat, or a starved WRITE
 //     ended with done, closing its half record.
 // Each has a negative control (tb/verilator/nvm_backend/mutate.py) that MUST
-// fail; the Makefile runs all seven and reddens if any of them passes.
+// fail; the Makefile runs them all and reddens if any of them passes.
 
 #include "Vnvm.h"
 #include "verilated.h"
@@ -184,6 +184,8 @@ class NvmBackendHarness {
   void test_stale();
   void test_stale_deadlines();
   void test_ownership();
+  void expect_owed(const char *what, int want);
+  void test_owed();
   void test_starved_write();
   void test_starve_slow_answer();
   void test_starve_pause();
@@ -1253,6 +1255,48 @@ void NvmBackendHarness::test_ownership() {
         shape_.c_str());
 }
 
+void NvmBackendHarness::expect_owed(const char *what, int want) {
+  check(dut_->nvm_owed_o == want, "%s: %s -- nvm_owed_o %d, wanted %d",
+        shape_.c_str(), what, static_cast<int>(dut_->nvm_owed_o), want);
+}
+
+// nvm_owed_o, what a REBOOT's PHY hold waits for: up from the ARM to the end
+// of that capture, whatever ends it, because the firmware may write the flash
+// all that time. The alarm and the commit deadline do not end it: a commit
+// that outlives its deadline is still writing.
+void NvmBackendHarness::test_owed() {
+  reset_dut();
+  expect_owed("after a reset", 0);
+  csr_write(4, 1u << 3);   // ARM with no image: refused
+  expect_owed("a refused ARM", 0);
+  boot_load();
+  close_record();
+  expect_owed("committable work and no capture", 0);
+  hb();
+  commit_start();
+  csr_write(4, 1u << 3);
+  const uint32_t id = csr_read(R_CAPID);
+  expect_owed("an ARM", 1);
+  csr_write(4, 1u << 4);
+  expect_owed("its ATTEST", 1);
+  idle_ms(12);             // past both deadlines
+  expect_bits("a commit past its deadline", 0, 1, 1);
+  expect_owed("a commit past its deadline, the writer silent", 1);
+  commit_ack(id + 7u);
+  expect_owed("an acknowledgement of another capture", 1);
+  commit_ack(id);
+  expect_owed("its own acknowledgement", 0);
+
+  csr_write(4, 1u << 3);
+  expect_owed("a second ARM", 1);
+  csr_write(4, 1u << 5);   // RELEASE
+  expect_owed("its RELEASE", 0);
+  csr_write(4, 1u << 3);
+  expect_owed("a third ARM", 1);
+  configure_image();
+  expect_owed("a new image", 0);
+}
+
 // The starved-write bound (T_WSTARVE_MS_P). An initiator that abandons a
 // WRITE mid-record feeds no more bytes, and the memory owes nothing once it
 // has answered the last one: the backend ends the write with err more than
@@ -1540,6 +1584,7 @@ int NvmBackendHarness::run(int argc, char **argv) {
   test_status_word();
   test_stale();
   test_ownership();
+  test_owed();
   test_starved_write();
   test_starve_slow_answer();
   test_starve_pause();

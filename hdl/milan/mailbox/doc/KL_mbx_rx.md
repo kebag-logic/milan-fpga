@@ -30,11 +30,11 @@ This page shows how the module does it.
 It writes only into space that the core has released. A frame that is dropped later leaves words in the ring, but the head does not move, so nobody reads them.
 If one word finds no space, the whole frame is dropped, also when the core frees space before the last byte. `RX_DROP` counts it only if the channel's rules accept it. A frame that they refuse moves no counter, also when it found no space.
 
-**Two heads.** The core sees `rx_head_words_o`. The module writes from `wr_head_r`, which is ahead of it by the held record, if there is one.
+**Two heads.** The core sees `rx_head_words_o`. The module writes from `write_head_r`, which is ahead of it by the held record, if there is one.
 So the next frame lands behind the held one:
 
 ```
-RX_TAIL            rx_head_words_o    wr_head_r          wr_head_r + 2              RX_TAIL + ring size
+RX_TAIL            rx_head_words_o    write_head_r       write_head_r + 2           RX_TAIL + ring size
 |                  |                  |                  |                          |
 | records the core | the held record, | two words, free  | the words of this frame, |
 | may read         | if there is one  | until the header | then free space          |

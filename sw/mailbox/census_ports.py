@@ -193,6 +193,7 @@ PORTS: dict[str, dict[str, Port]] = {
         "nvm_pend_o": Port(("F_NVM.PEND",), "", _FW),
         "nvm_verdict_o": Port(("F_NVM.VERDICT",), "", _FW),
         "nvm_img_valid_o": Port(("F_NVM.IMG_VALID",), "", _FW),
+        "nvm_owed_o": Port(("F_NVM.OWED",), "", _FW),
     },
     "R": {
         "ctr_req_o": Port(("CTR_CMD.GO",), "", "GET_COUNTERS: the request"),

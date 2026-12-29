@@ -27,20 +27,20 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 228 |
+| current | 230 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **264** |
+| **total** | **266** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 34 | 33 | 1 | 0 | 0 | 0 |
+| design | 35 | 34 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 119 | 119 | 0 | 0 | 0 | 0 |
 | overview and guides | 22 | 20 | 2 | 0 | 0 | 12 |
-| reference | 24 | 13 | 11 | 0 | 0 | 18 |
+| reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
 | testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
 
@@ -99,14 +99,14 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (24)
+- [docs/design](#docsdesign) (25)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
 - [docs/fpga](#docsfpga) (2)
 - [docs/guides](#docsguides) (10)
 - [docs/history](#docshistory) (22)
-- [docs/integration](#docsintegration) (7)
+- [docs/integration](#docsintegration) (8)
 - [docs/limitations](#docslimitations) (3)
 - [docs/litex](#docslitex) (2)
 - [docs/overview](#docsoverview) (3)
@@ -171,6 +171,7 @@ Areas follow the directory tree.
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
+| [docs/design/INTERFACES.md](design/INTERFACES.md) | maintainer | Interfaces of the control stack and of the FPGA | `sw/litex`, `hdl/milan/mailbox`, `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/MAAP_FABRIC.md](design/MAAP_FABRIC.md) | maintainer | MAAP in fabric - design + reference contract (task #18) | `hdl/ieee1722/maap`, `hdl/milan`, `tb/verilator/maap`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `hdl/milan/mailbox`, `sw/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
@@ -285,6 +286,7 @@ Areas follow the directory tree.
 | [docs/integration/AXIS_CORES_ON_BAREMETAL_SOC.md](integration/AXIS_CORES_ON_BAREMETAL_SOC.md) | integrator | Fabric AXI-Stream cores on the bare-metal SoC | `tb/verilator/milan_dp` | stale | 1 finding(s): D0-034 | D0 | reference |
 | [docs/integration/BAREMETAL_FIRMWARE.md](integration/BAREMETAL_FIRMWARE.md) | firmware developer | Bare-metal AX7101 firmware profile | `sw/litex`, `scripts`, `sw/builder` | stale | 5 finding(s): D0-011, D0-012, D0-013, D0-061, D0-062 | D0 | reference |
 | [docs/integration/BOARD_PORTING_AX7101.md](integration/BOARD_PORTING_AX7101.md) | integrator | Board porting - Alinx AX7101 (XC7A100T-2FGG484I) | `sw/litex` | stale | 3 finding(s): D0-010, D0-038, D0-039 | D0 | reference |
+| [docs/integration/BOARD_ZYNQ7020.md](integration/BOARD_ZYNQ7020.md) | integrator | Zynq-7020 test board: build, load and judge an image | `sw/litex`, `configs`, `sw/builder` | current | no recorded contradiction | area lane | reference |
 | [docs/integration/BUILDING.md](integration/BUILDING.md) | integrator | Building bitstreams - the AX7101 build flow | `sw/litex`, `scripts`, `sw/builder` | current | no recorded contradiction | D0 | reference |
 | [docs/integration/INTEGRATION_GUIDE.md](integration/INTEGRATION_GUIDE.md) | integrator | Datapath integration contract | `sw/litex`, `tb/verilator/milan_dp`, Milan v1.2, 802.1Q | stale | 3 finding(s): D0-063, D0-064, D0-065 | D0 | reference |
 | [docs/integration/PORTING_GUIDE.md](integration/PORTING_GUIDE.md) | integrator | Porting guide | `syn/yosys` | current | no recorded contradiction | D0 | reference |
@@ -374,7 +376,7 @@ Areas follow the directory tree.
 | [hdl/common/eth_event_counter/README-tests.md](../hdl/common/eth_event_counter/README-tests.md) | verification | `common/eth_event_counter` -- modules & test coverage | `hdl/common/eth_event_counter` | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/ethernet_events.md](../hdl/common/eth_event_counter/doc/ethernet_events.md) | maintainer | Entity: ethernet_events | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/common/eth_event_counter/doc/event_counter.md](../hdl/common/eth_event_counter/doc/event_counter.md) | maintainer | Entity: event_counter | `hdl/common/eth_event_counter` | current | no recorded contradiction | area lane | module READMEs |
-| [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `hdl`, `configs` | current | no recorded contradiction | area lane | module READMEs |
+| [hdl/ieee1722/aaf/README-parameters.md](../hdl/ieee1722/aaf/README-parameters.md) | maintainer | README-parameters - `KL_i2s_playback` | `hdl/ieee1722/aaf`, `configs`, `hdl` | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/README-tests.md](../hdl/ieee1722/aaf/README-tests.md) | verification | `ieee1722/aaf` -- modules & test coverage | `hdl/ieee1722/aaf`, 1722-2016 | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md](../hdl/ieee1722/aaf/doc/KL_aaf_rx_depacketizer/KL_aaf_rx_depacketizer.md) | maintainer | Entity: KL_aaf_rx_depacketizer | `hdl/ieee1722/aaf`, `tb/verilator/aaf_audio_loop`, `tb/verilator/avtp_rxmon`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md](../hdl/ieee1722/aaf/doc/KL_i2s_playback/KL_i2s_playback.md) | maintainer | Entity: KL_i2s_playback | `hdl/ieee1722/aaf`, `tb/verilator/i2spb`, `tb/verilator/mmcm_servo` | current | no recorded contradiction | area lane | module READMEs |

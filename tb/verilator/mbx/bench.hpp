@@ -258,6 +258,7 @@ class Bench {
                      MBX_TB_SETTING(fw_nvm_stale_o, F_NVM, STALE),
                      MBX_TB_SETTING(fw_nvm_pend_o, F_NVM, PEND),
                      MBX_TB_SETTING(fw_nvm_img_valid_o, F_NVM, IMG_VALID),
+                     MBX_TB_SETTING(fw_nvm_owed_o, F_NVM, OWED),
                      MBX_TB_SETTING(fw_nvm_verdict_o, F_NVM, VERDICT)};
 #undef MBX_TB_SETTING
         for (unsigned s = 0; s < MBX_N_PUB_SOURCES; ++s) {

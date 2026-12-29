@@ -104,7 +104,7 @@ a register offset, a field position, a ring size or a filter rule is written.
 
 | Output | What it carries |
 |---|---|
-| [`hdl/milan/mailbox/KL_mbx_pkg.sv`](../../hdl/milan/mailbox/KL_mbx_pkg.sv) | every constant as `MBX_<name>_C`, and the per-channel tables the RTL indexes at run time |
+| [`hdl/milan/mailbox/KL_mbx_pkg.sv`](../../hdl/milan/mailbox/KL_mbx_pkg.sv) | every constant as `MBX_<name>_C`, the per-channel tables the RTL indexes at run time, and the control face's struct types |
 | [`hdl/milan/mailbox/KL_mbx.sv`](../../hdl/milan/mailbox/KL_mbx.sv) | the fabric skeleton: ports, register decode, one ring per direction per channel |
 | [`sw/firmware/ctrl/mbx/mbx_contract.h`](../../sw/firmware/ctrl/mbx/mbx_contract.h) | the same constants as `MBX_<name>` for C |
 | [`docs/reference/MAILBOX_CONTRACT.md`](../reference/MAILBOX_CONTRACT.md) | the reference tables, and a constant table the self-test reads back |
@@ -119,9 +119,9 @@ subtype.
 
 `--check` regenerates every output in memory and fails on any byte of drift.
 `--crosscheck` reads the three constant carriers back by name and fails on a
-field mismatch between them, whatever produced it. `--selftest` plants a
-mismatch into each output (35 arms) and a defect into the YAML (49 arms), and
-requires each to be caught, after a clean positive control. It also builds
+field mismatch between them, whatever produced it. `--selftest` plants
+mismatches into each output and defects into the YAML and the table of struct
+types, and requires each to be caught, after a clean positive control. It also builds
 the two-interface variant the suite uses, which must cross-check clean, and
 requires a four-interface one, whose blocks would overlap the global
 registers, to be refused. `--variant-interfaces N --out DIR` writes such a
@@ -1644,6 +1644,10 @@ them:
   [SAVED_STATE_FASTCONNECT.md](SAVED_STATE_FASTCONNECT.md#91-the-bits) gives
   them, but for the differences its section 9.2 lists, composed from the store's
   status, and `VERDICT` is the store's last verdict.
+- `F_NVM.OWED` (contract 2.5, #1210) is not one of the store's status bits: it
+  says that the store has a write or a retry to come, or that the flash is
+  busy. `KL_mbx_cdc` carries it to `KL_reboot_ctrl`, whose PHY hold waits for
+  it ([REBOOT_RESET.md, section 4](REBOOT_RESET.md#4-a-journal-write-in-progress)).
 - A restore that ends CLOSED publishes its status with `READY` 0: `DONE` 0,
   `FAIL` 1 and `CLOSED` 1. AECP stays held until reset.
 - A STREAM_OUTPUT streams while the SRP owner holds its licence
@@ -1793,6 +1797,16 @@ both placements.
 and the datapath's. It uses only `cdc_handshake` and `cdc_pulse`, and the
 CDC census draws each instance.
 
+Fields that cross together are one struct type of `KL_mbx_pkg`: `mbx_pub_t`
+for the publication block, `mbx_face_t` for the settings, and a question type
+for each window. The generator writes the types. A field's width and comment
+come from the contract. Its name in the type and its place in the transfer
+stand in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py).
+
+To add a field, add it to both files: the generator refuses a field that no
+type carries. A one-bit flag of `F_RESTORE` or `F_NVM` needs the contract
+alone: it takes its place from the register's bit order.
+
 | What | How it crosses |
 |---|---|
 | the publication block | a free-running `cdc_handshake`: each transfer is one coherent snapshot |
@@ -1835,9 +1849,12 @@ fields change.
 - `split_cdc_check.py` (`make split-cdc`) reads `KL_mbx_cdc`'s netlist. Every
   flop, output and primitive input, the primitives' resets among them, must
   read only its own clock's domain, and every clock pin one of the two clocks.
+  Outside the primitives nothing may change between two rising edges: a flop
+  on the falling edge, a latch, or any other cell the check cannot judge is
+  refused.
   Its one allowance is the settings capture: `fw_r` takes `KL_mbx`'s held
   bus only through the multiplexer `u_fw_req`'s destination pulse selects.
-  Twelve plants are each refused by their own words. That `KL_mbx` holds the
+  Every plant is refused by its own words. That `KL_mbx` holds the
   bus until the acknowledgement is its own behaviour, which the split leg's
   `[FACE]` checks hold.
 - The publication census's second population,

@@ -117,8 +117,8 @@ ARMS = (
      "        txp_data_r[8*(3'd7 - txp_idx_r) +: 8] <= tx_data_i;",
      "[TX] ...byte for byte"),
     ("the LINK level held low", CDC,
-     "      ev_hold_r <= {d_link_up_i, ev_pend_r[EV_W_C-2:0] | ev_new_w[EV_W_C-2:0]};",
-     "      ev_hold_r <= {1'b0, ev_pend_r[EV_W_C-2:0] | ev_new_w[EV_W_C-2:0]};",
+     "      ev_hold_r <= '{link_up: d_link_up_i, chg: ev_pend_r.chg | ev_new_w.chg};",
+     "      ev_hold_r <= '{link_up: 1'b0, chg: ev_pend_r.chg | ev_new_w.chg};",
      "[LINK] the datapath's effective link reaches LINK.UP"),
     ("the Talker declaration published as FAILED", DP,
      "      assign pp_cd_srp_tk_decl_state_w[2*s +: 2] = {1'b0, i_ctl_pub_talker_decl[s]};",
@@ -264,6 +264,15 @@ ARMS = (
      "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
      "  wire rbt_csib_w;\n  assign o_icap_csib = rbt_csib_w & ~(amr_tick_r & pp_reboot_req_w & ~o_reboot_phy_hold);",
      "[RBT] ...and CSIB stays high up to there and into the hold"),
+    # F_NVM.OWED, the writer's need of the flash, from the firmware's word to the hold (#1210)
+    ("a hold that never learns of the writer's need", DP,
+     "      .nvm_owed_i      (pp_nvm_owed_w),",
+     "      .nvm_owed_i      (pp_nvm_owed_w & 1'b0),",
+     "[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high"),
+    ("a hold that reads IMG_VALID as the writer's need", DP,
+     "    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w,",
+     "    assign {pp_nvm_img_valid_w, pp_nvm_owed_w, pp_nvm_pend_w,",
+     "[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high"),
 )
 
 

@@ -416,7 +416,8 @@ static void acknowledgement_cases_2() {
       stray(4, ack_word(1));
       snap("stray");
       host_flash_fail(0, 1, 0);
-      on_next("s_release", [] { host_flash_fail(0, 0, 0); });
+      // healed at the verdict: the RELEASE itself waits for an idle flash
+      on_next("w_stat", [] { host_flash_fail(0, 0, 0); });
     });
     idle(6000);
     snap("end");

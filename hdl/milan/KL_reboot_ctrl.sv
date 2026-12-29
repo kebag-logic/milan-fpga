@@ -13,15 +13,17 @@
 //           stays quiet for a whole millisecond; at most T_EGRESS_MS_C +
 //           1 tick, quiet or not.
 //   HOLD    phy_hold_o rises and stays up; T_HOLD_MS_P, at least the media's
-//           worst-case sector erase, and at most 1 tick more.
+//           worst-case sector erase, and longer while the writer still needs
+//           the flash (nvm_owed_i), at most T_HOLD_MAX_MS_P; 1 tick more.
 //   IPROG   eight words on the ICAPE2 X32 port, one per clock, the bits of
-//           every byte reversed; again after every further T_HOLD_MS_P.
+//           every byte reversed; again after every further HOLD.
 // The egress account runs from reset: the port's last beat counts a frame in,
 // a flip of mac_txend_tgl_i counts it out, path_busy_i is the store ahead of
 // the port, and mac_flush_i clears the count. An error in it can only make
 // the wait longer, never shorter. The port is not stopped (#187).
 // THE BOUND, from reboot_req_i to the IPROG word: at most T_DRAIN_MS_P +
-// T_EGRESS_MS_C + T_HOLD_MS_P + 3 ms + 8 clocks.
+// T_EGRESS_MS_C + T_HOLD_MAX_MS_P + 3 ms + 8 clocks, and with T_HOLD_MS_P
+// in its place when nvm_owed_i is low by then.
 // Vendor-neutral: the SoC instantiates ICAPE2 on icap_csib_o / icap_i_o with
 // RDWRB tied to write, and drives the PHY reset from phy_hold_o.
 //
@@ -43,6 +45,10 @@ module KL_reboot_ctrl #(
   //! (SAVED_STATE_FASTCONNECT.md 9.4), plus the margin the writer's own
   //! erase wait carries; far above the PHY's minimum reset pulse
   parameter int unsigned T_HOLD_MS_P  = 3_500,
+  //! the longest that hold waits for nvm_owed_i, in milliseconds: above the
+  //! two saves the writer can still owe a good flash (REBOOT_RESET.md
+  //! section 4). A flash still busy then is at fault, and the reload comes
+  parameter int unsigned T_HOLD_MAX_MS_P = 12_000,
   //! the most octets of line time the MAC can still owe when the egress
   //! wait starts: every buffer from the MAC port to the PHY interface, each
   //! frame those buffers can hold with its preamble, start delimiter,
@@ -72,6 +78,8 @@ module KL_reboot_ctrl #(
   input  wire        nvm_backed_i,   //! a writer answered within its deadline
   input  wire        nvm_dirty_i,    //! committable image work no slot holds
   input  wire        nvm_pend_i,     //! accepted work not yet committable
+  //! the writer still needs the flash: the reload, which reads it, waits
+  input  wire        nvm_owed_i,
 
   //! the datapath's MAC port: a beat is taken
   input  wire        mac_tx_beat_i,
@@ -124,13 +132,13 @@ module KL_reboot_ctrl #(
   localparam int unsigned FLY_W_C        = $clog2(FLY_MAX_C + 1);
 
   //! the millisecond counter covers the longest of the three waits
-  localparam int unsigned T_DH_MS_C  = (T_DRAIN_MS_P > T_HOLD_MS_P) ? T_DRAIN_MS_P : T_HOLD_MS_P;
+  localparam int unsigned T_DH_MS_C  = (T_DRAIN_MS_P > T_HOLD_MAX_MS_P) ? T_DRAIN_MS_P : T_HOLD_MAX_MS_P;
   localparam int unsigned T_MAX_MS_C = (T_DH_MS_C > T_EGRESS_MS_C) ? T_DH_MS_C : T_EGRESS_MS_C;
   localparam int unsigned MS_W_C     = $clog2(T_MAX_MS_C + 1);
 
-  if (T_HOLD_MS_P < 1 || T_DRAIN_MS_P < 1) begin : g_refuse_waits
-    $error("KL_reboot_ctrl: T_DRAIN_MS_P=%0d and T_HOLD_MS_P=%0d must both be at least 1 ms.",
-           T_DRAIN_MS_P, T_HOLD_MS_P);
+  if (T_HOLD_MS_P < 1 || T_DRAIN_MS_P < 1 || T_HOLD_MAX_MS_P < T_HOLD_MS_P) begin : g_refuse_waits
+    $error("KL_reboot_ctrl: T_DRAIN_MS_P=%0d and T_HOLD_MS_P=%0d must both be at least 1 ms, and T_HOLD_MAX_MS_P=%0d at least T_HOLD_MS_P.",
+           T_DRAIN_MS_P, T_HOLD_MS_P, T_HOLD_MAX_MS_P);
   end
   //! one maximum frame on the line is the least any MAC can owe: an
   //! envelope frame (maxEnvelopeFrameSize 2,000 octets) with its preamble,
@@ -188,7 +196,8 @@ module KL_reboot_ctrl #(
   //! a wait expires on the tick past its bound, so it never ends early
   assign drain_exp_w  = ms_tick_i & (ms_r == MS_W_C'(T_DRAIN_MS_P));
   assign egress_exp_w = ms_tick_i & (ms_r == MS_W_C'(T_EGRESS_MS_C));
-  assign hold_exp_w   = ms_tick_i & (ms_r == MS_W_C'(T_HOLD_MS_P));
+  assign hold_exp_w   = ms_tick_i & (((ms_r >= MS_W_C'(T_HOLD_MS_P)) & ~nvm_owed_i)
+                                     | (ms_r == MS_W_C'(T_HOLD_MAX_MS_P)));
 
   always_ff @(posedge clk_i) begin : egress_account
     if (!rst_n) begin

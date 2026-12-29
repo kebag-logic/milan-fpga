@@ -108,6 +108,8 @@ The module goes on serving after a loss. A completed change makes the image dirt
 
 A commit that took too long does not end its capture: the late ACK still counts for dirty. Only a new heartbeat brings backed back.
 
+**Owed** (`nvm_owed_o`) is 1 while a capture is open, also after a loss. A REBOOT's reload reads the flash, so [`KL_reboot_ctrl`](../KL_reboot_ctrl.sv) waits for it to fall. The firmware must therefore send RELEASE only when the flash is idle.
+
 ## The contract's words
 
 | In the ownership contract | On this page | In the code |

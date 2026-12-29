@@ -5,7 +5,7 @@
 Regenerate with `python3 sw/mailbox/gen_mailbox.py --write`.
 
 The design page is [MAILBOX_SPLIT.md](../design/MAILBOX_SPLIT.md).
-This page is contract version 2.4.
+This page is contract version 2.5.
 
 ## Byte order
 
@@ -429,6 +429,7 @@ Interface i's face block starts at `0x6000 + 0x400 * i`. The firmware writes the
 | Bits | Field | Meaning |
 |---|---|---|
 | `[11:8]` | `VERDICT` | the verdict on the last image offered |
+| `[6]` | `OWED` | the store still has a write to do or the flash is busy; a REBOOT's reload waits for it |
 | `[5]` | `IMG_VALID` | the image in the window was validated |
 | `[4]` | `PEND` | accepted work no verified slot holds and DIRTY does not report |
 | `[3]` | `STALE` | a writer loss not made good |
@@ -949,7 +950,7 @@ Every constant below is `MBX_<name>` in C and `MBX_<name>_C` in SystemVerilog.
 | Name | Value |
 |---|---:|
 | `MBX_VERSION_MAJOR` | `0x2` |
-| `MBX_VERSION_MINOR` | `0x4` |
+| `MBX_VERSION_MINOR` | `0x5` |
 | `MBX_MAGIC` | `0x4d42` |
 | `MBX_WINDOW_BYTES` | `0x8000` |
 | `MBX_REGISTER_SPACE_BYTES` | `0x400` |
@@ -1182,6 +1183,8 @@ Every constant below is `MBX_<name>` in C and `MBX_<name>_C` in SystemVerilog.
 | `MBX_F_NVM_PEND_WIDTH` | `0x1` |
 | `MBX_F_NVM_IMG_VALID_LSB` | `0x5` |
 | `MBX_F_NVM_IMG_VALID_WIDTH` | `0x1` |
+| `MBX_F_NVM_OWED_LSB` | `0x6` |
+| `MBX_F_NVM_OWED_WIDTH` | `0x1` |
 | `MBX_F_NVM_VERDICT_LSB` | `0x8` |
 | `MBX_F_NVM_VERDICT_WIDTH` | `0x4` |
 | `MBX_FACE_REG_F_COMMIT` | `0x18` |

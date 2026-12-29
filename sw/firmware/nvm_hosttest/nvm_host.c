@@ -49,10 +49,15 @@
 #define ID_MAGIC         0x4d494c4eu
 #define T_ALIVE_MS       2000u
 #define T_COMMIT_MS      8000u
+#define T_DRAIN_MS       10000u
+#define T_HOLD_MS        3500u
+#define T_HOLD_MAX_MS    12000u
 #define WALK_ARM_NS      MS(5)
 #define WALK_LEN_NS      MS(10)
 #define SPI_BYTE_NS      640u
 #define PAGE_PROGRAM_NS  MS(1)
+/* one status poll of a busy flash: long, so a run spends no time polling */
+#define BUSY_POLL_NS     100000u
 #define CMD_WREN         0x06u
 #define CMD_RDSR         0x05u
 #define CMD_SE           0xd8u
@@ -129,6 +134,20 @@ struct backend {
 	/* modelled disturbance: the next N window loads are refused, as a
 	 * mutating grant after the re-base would refuse them in the fabric */
 	unsigned int refuse_loads;
+	int alarm;             /* the binding manager's: a level until reset */
+};
+
+/* KL_reboot_ctrl after a REBOOT (docs/design/REBOOT_RESET.md section 3), which
+ * comes on the model's clock, inside a commit too: the drain, then the PHY
+ * hold, which waits for an open capture. At its end the FPGA reads its
+ * configuration from the flash, and the run ends there. The egress wait, some
+ * milliseconds, is left out. */
+struct reset_ctrl {
+	enum { RS_OFF, RS_ASKED, RS_DRAIN, RS_HOLD } phase;
+	uint64_t asked;        /* when the option was read */
+	uint64_t since;        /* the phase's start; while RS_ASKED, the REBOOT's time */
+	uint64_t after_ns;     /* the REBOOT, from asked */
+	uint64_t drain_ns;
 };
 
 struct walk {
@@ -240,6 +259,7 @@ static uint32_t shadow[CSR_WORDS];
 static uint32_t pp_ctrl;
 static struct backend be;
 static struct walk walk;
+static struct reset_ctrl reset;
 static struct flash_model fl;
 static void (*idle_hook)(void);
 
@@ -282,7 +302,7 @@ static void strobes(uint32_t v)
 		if (be.ever_backed && now_ns - be.last_hb_ns > be.max_hb_gap_ns)
 			be.max_hb_gap_ns = now_ns - be.last_hb_ns;
 		be.last_hb_ns = now_ns;
-		be.backed = 1;
+		be.backed = !be.alarm;
 		be.ever_backed = 1;
 		be.alive_deadline = now_ns + MS(T_ALIVE_MS);
 		be.hb_count++;
@@ -447,8 +467,41 @@ static int area_all_erased(void)
 	return 1;
 }
 
+static void summary(void);
+
+static void advance_reset(void)
+{
+	uint64_t held;
+
+	if (reset.phase == RS_ASKED && now_ns >= reset.since) {
+		reset.phase = RS_DRAIN;
+		reset.since = now_ns;
+		reset.after_ns = now_ns - reset.asked;
+	}
+	held = now_ns - reset.since;
+	if (reset.phase == RS_DRAIN) {
+		if (be.backed && (be.dirty || be.unres) && held < MS(T_DRAIN_MS))
+			return;
+		reset.drain_ns = held;
+		reset.phase = RS_HOLD;
+		reset.since = now_ns;
+	} else if (reset.phase == RS_HOLD && held >= MS(be.cap_open ? T_HOLD_MAX_MS : T_HOLD_MS)) {
+		printf("HOST reload reboot_ms=%llu drain_ms=%llu hold_ms=%llu flash_busy=%d unsaved=%d\n",
+		       (unsigned long long)(reset.after_ns / 1000000ull),
+		       (unsigned long long)(reset.drain_ns / 1000000ull),
+		       (unsigned long long)(held / 1000000ull),
+		       fl.busy_forever || fl.busy_until > now_ns, be.dirty);
+		summary();
+		exit(0);
+	}
+}
+
 static void advance(void)
 {
+	if (be.alarm && be.ever_backed) {
+		be.backed = 0;
+		be.stale = 1;
+	}
 	if (be.ever_backed && be.alive_deadline && now_ns >= be.alive_deadline) {
 		be.backed = 0;
 		be.stale = 1;
@@ -478,6 +531,7 @@ static void advance(void)
 			be.base_ok = be.words[0] == (uint32_t)image_base_seen();
 		}
 	}
+	advance_reset();
 }
 
 static uint32_t data_readback(void)
@@ -558,8 +612,6 @@ void nvm_host_tick(int cycles)
 	now_ns += (uint64_t)(cycles > 0 ? cycles : 0) * NS_PER_CYCLE + 1000u;
 	settle();
 }
-
-static void summary(void);
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -783,8 +835,11 @@ void nvm_host_spi_rxtx_write(uint32_t v)
 	now_ns += SPI_BYTE_NS;
 	if (fl.cs && fl.len < sizeof(fl.buf))
 		fl.buf[fl.len++] = (uint8_t)v;
-	if (fl.len && fl.buf[0] == CMD_RDSR)
+	if (fl.len && fl.buf[0] == CMD_RDSR) {
 		fl.resp = (fl.busy_forever || now_ns < fl.busy_until) ? 0x01u : 0x00u;
+		if (fl.resp)
+			now_ns += BUSY_POLL_NS;
+	}
 	else
 		fl.resp = 0xffu;
 	fl.rx_pending = 1;
@@ -1071,7 +1126,17 @@ int main(int argc, char **argv)
 			takes = 0;
 		} else if (strcmp(a, "--idle-ms") == 0 && v)
 			run_idle(strtoul(v, NULL, 0));
-		else if (strcmp(a, "--dump-ddr") == 0 && v)
+		else if (strcmp(a, "--alarm") == 0) {
+			be.alarm = 1;
+			takes = 0;
+		} else if (strcmp(a, "--reboot-ms") == 0 && v) {
+			/* the run ends at the reload (advance_reset) */
+			reset.phase = RS_ASKED;
+			reset.asked = now_ns;
+			reset.since = now_ns + MS(strtoul(v, NULL, 0));
+			for (;;)
+				run_idle(1);
+		} else if (strcmp(a, "--dump-ddr") == 0 && v)
 			dump_file(v, nvm_host_ddr + NVM_HOST_IMAGE_OFF, 0x10000u);
 		else if (strcmp(a, "--dump-stage") == 0 && v)
 			dump_file(v, nvm_host_ddr + NVM_HOST_IMAGE_OFF - 0x10000u, 0x10000u);

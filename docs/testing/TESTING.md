@@ -413,7 +413,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #545 servo slew: eight defects and two positive controls | `make -C tb/verilator/mmcm_servo slew-mutants` | the change's validation and reviewers whenever `KL_mmcm_drp_servo.sv`, `sim_main.cpp`, `sim_phc_step.cpp`, `slew_mutants.py` or the suite Makefile changes |
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
 | #665 packet mailbox, the full set of 246 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
-| #665 split placement's control path, forty-seven defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
+| #665 split placement's control path, forty-nine defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
 | #867 SRP transmit path of the split build, thirty defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios, `srptx_capture.py`, `srptx_evidence.py` or `srptx_grade.py`, and an lwSRP pin |
 | #867 the grader of that path, seventy-four changed recordings, with six controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_capture.py`, `srptx_evidence.py`, `srptx_grade.py`, `srptx_plants.py` or the scenarios |
 | #665 the two placements compared, twenty-one changed captures; #948 one stream to several inputs; #923 the split image's audio maps | `make -C tb/verilator/milan_dp twin-plants`; `make -C tb/verilator/milan_dp twin-fanout-plants`; `make -C tb/verilator/milan_dp twin-maps-plants` | Authors and reviewers changing `twin_compare.py`, `twin_mrp.py`, `twin_split.cpp`, `avtp_stream_parser.sv`'s match or the split image's map path |
@@ -424,7 +424,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #1137 the frame gate through a reset, nine defects, planted in the checkout itself | `make -C tb/verilator/milan_dp gatereinit-plants` | Authors and reviewers changing the gate's wiring in `milan_datapath.sv`, the link guard or `sim_link_reset.cpp` |
 | #1106 rank and connections of the four transmit merges, eight defects | `python3 tb/verilator/milan_dp/trunk_rank_mutants.py` | Authors and reviewers changing a transmit merge in `milan_datapath.sv` or its checks in the `gptp` leg |
 | The servo's phase runner at its seam, twenty-eight defects | `make -C tb/verilator/mmcm_servo ps-seam-plants` | Authors and reviewers changing `KL_mmcm_drp_servo.sv` or `sim_ps_seam.cpp` |
-| #854 the tap's drop count, eight defects; #787 the REBOOT's reset, seven defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
+| #854 the tap's drop count, eight defects; #787 the REBOOT's reset, eight defects | `make -C tb/verilator/pp_shadow drops-mutant`; `make -C tb/verilator/pp_shadow reboot-mutant` | Authors and reviewers changing the tap or its count in `KL_pp_shadow.sv`, `KL_reboot_ctrl.sv`, their wiring in `milan_datapath.sv`, or sections `[DR]` and `[RB]` |
 | #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
 | The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
 | #899 the one simulation behind the split hooks harness's groups, seven defects in `shared_steps.hpp` | `tb/verilator/ctrl_service_budget/shared_steps_test.py`; `tb/verilator/ctrl_service_hooks/run.py --self-test` runs it too | Authors and reviewers changing `shared_steps.hpp` or `run_script` in `ctrl_service_budget/sim_main.cpp`. It needs a C++ compiler only and takes under a minute |
@@ -1023,6 +1023,26 @@ reset window and holds the mode across a published link-down (S1, S2).
 `--self-test` plants the defects its `PLANTS` table lists in a copy of
 `milan_gmii_mii.py`, each caught by its named check. `run_litex_sims.sh` runs
 it. The mode itself is deferred (#1058): no shipping or lab image builds it.
+
+Three benches cover the parts of a Zynq-7020 board with KSZ9031 PHYs, in
+Verilator, each with a `--self-test` that plants a defect for every check:
+
+- `test_milan_ksz9031_starter.py`: the PHY's 125 MHz is switched on over the
+  management bus. The design waits until that clock runs. A PHY with other pad
+  skews than the pin constraints count on is refused.
+- `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
+- `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
+  image without a processor. A reset between two scans writes nothing. An old
+  answer never comes under a new index.
+
+[`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
+[the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
+checks the port's reset, the constraint calls and the pin delays.
+
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these four and
+judges their planted defects. The harness must print one verdict for each
+check. The defect must fail exactly the checks named with it. A harness that
+crashes is an error, not a caught defect.
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

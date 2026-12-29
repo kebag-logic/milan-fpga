@@ -1215,10 +1215,11 @@ producer, so it composes the bits from its own status (#1197):
   0 on `nvm_backed` until its next heartbeat; the split has no heartbeat.
 - The third failure abandons the change and raises `nvm_alarm`, a loss level
   until reset: `nvm_backed` 0 and `nvm_stale` 1, also after a later good save.
-  Saving goes on after it, but a REBOOT no longer waits for an open save, as
-  in the all-fabric build, so a change accepted shortly before it can be lost.
-  The word says so: `nvm_dirty` 1 beside `nvm_backed` 0. From that REBOOT on the
-  store takes no step, so no erase it starts can meet the reload
+  Saving goes on after it. A REBOOT's drain no longer waits, as in the
+  all-fabric build, but its PHY hold does: `F_NVM.OWED` keeps the reload back
+  until the store has saved a later change or given it up, for at most
+  12,000 ms (#1210). Until a slot holds that change the word reads `nvm_dirty` 1
+  beside `nvm_backed` 0
   ([REBOOT_RESET.md, section 4](REBOOT_RESET.md#4-a-journal-write-in-progress)).
 - When the record set is refused and the entity model is unproven as well, the
   status names the model: `nvm_pend` reads 0 and `nvm_img_valid` 1 beside
