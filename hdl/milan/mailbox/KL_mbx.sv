@@ -336,7 +336,7 @@ module KL_mbx
   logic [MBX_N_IF_C-1:0] avb_chg_p_w;   //! pulse: a served GET_AVB_INFO word changed
   logic [MBX_N_IF_C-1:0] asp_chg_p_w;   //! pulse: the served AS_PATH sequence changed
   logic [MBX_N_IF_C-1:0] amap_wr_p_w;   //! pulse: an edit's commit beat changed the live map
-  logic [MBX_N_IF_C-1:0] link_up_w;   //! a level, always valid: the link is up
+  logic [MBX_N_IF_C-1:0] link_up_w;   //! a level: the link is up; 0 after reset until the first transfer
   logic [MBX_N_IF_C-1:0] gm_change_p_w;   //! pulse: a new grandmaster or gPTP domain
   logic [MBX_N_IF_C*64-1:0] gm_id_w;   //! gptp_grandmaster_id, held from a cycle before gm_change_p
   logic [MBX_N_IF_C*8-1:0] gptp_domain_w;   //! gptp_domain_number, held from a cycle before gm_change_p
