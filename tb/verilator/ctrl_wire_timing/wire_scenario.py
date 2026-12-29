@@ -79,9 +79,9 @@ import frames as f  # noqa: E402  the CPU budget harness's frame builders, read 
 import scenario as budget  # noqa: E402  its identities, the talker's answer and the composed load, read only
 
 #: Each draw's spacing: the bind waits BIND_WAIT_MS, the unbind UNBIND_WAIT_MS, the AEM command AECP_WAIT_MS. For
-#: seed 0 the k-th draw waits k x PHASE_STEP_CYCLES more before its bind, modulo one millisecond, and its talker's
-#: turnaround (bus cycles from the PROBE_TX's last byte out to its answer's first byte in) is k x
-#: TURNAROUND_STEP_CYCLES, modulo the same, so the draws sample the loop's phase at both inputs.
+#: seed 0 the k-th draw waits k x PHASE_STEP_CYCLES more before its bind, modulo one millisecond, on top of the
+#: waits before it, and its talker's turnaround (bus cycles from the PROBE_TX's last byte out to its answer's first
+#: byte in) is k x TURNAROUND_STEP_CYCLES, modulo the same, so the draws sample the loop's phase at both inputs.
 BIND_WAIT_MS = 60
 UNBIND_WAIT_MS = 20
 AECP_WAIT_MS = 20

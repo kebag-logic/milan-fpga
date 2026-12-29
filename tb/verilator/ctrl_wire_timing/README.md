@@ -14,6 +14,7 @@ It grades, at the shipping 1x1 shape and at 8x8 with two interfaces, without loa
 - the bench itself: the line's rate and gaps, the audio streams the shape sends, and the load the run asked for.
 
 The 1x1 short paths run in CI (item 5); the announce interval and the advertise periods run in a [local campaign](#the-local-campaign).
+The CI run guards and the campaign carries the claim: CI makes 16 draws without load and 8 with it, enough to catch a change that breaks a path or the bench, and the figures that support a bound are the campaign's.
 
 ## Contents
 
@@ -115,7 +116,7 @@ Each draw takes 100 ms, and up to 1 ms more for its phase:
 - 20 ms on, one AEM command, in turn READ_DESCRIPTOR (ENTITY), GET_CONFIGURATION, GET_COUNTERS on AVB_INTERFACE 0, GET_AVB_INFO (0x0027) on AVB_INTERFACE 0, GET_NAME and the MVU GET_MILAN_INFO, the CPU budget harness's AECP rows; each final response must carry SUCCESS, the status `AECP_COMMANDS` states for each.
   GET_AVB_INFO's command is IEEE 1722.1-2021 7.4.40.1's: a descriptor_type, AVB_INTERFACE, and a descriptor_index, 0.
 
-For seed 0 the k-th draw waits k x 7,919 bus cycles more before its bind, modulo one millisecond, and its talker takes k x 6,007 cycles to answer, modulo the same; another seed draws both from its own generator.
+For seed 0 the k-th draw waits k x 7,919 bus cycles more before its bind, modulo one millisecond, on top of all the waits before it, and its talker takes k x 6,007 cycles to answer, modulo the same; another seed draws both from its own generator.
 A run ends 250 ms after both its last draw and its last required ANNOUNCE, the longest response bound it grades, so every command's answer, or its absence, falls inside the log.
 
 **The load** (the ruling on the points and load, its item 3) is the CPU budget harness's composed load (`scenario.composed_load`): every receive channel's admitted burst at once, but the measured path's own, alternating the interfaces as that harness does.
