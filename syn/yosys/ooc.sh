@@ -165,6 +165,9 @@ tops=(
   # must equal the pre-#260 counter exactly, which is what "default off prunes
   # to zero added area" means as a measurement rather than a claim.
   "timestamp_counter|$P/timestamp_counter.sv"
+  # #884: the timestamp unit for a gPTP in firmware, which no product builds yet, so the milan_datapath row does not
+  # hold it. The default is the GMII shape; the one that switches to MII is OOC_CHPARAM=MII_SWITCH_P=1.
+  "KL_gptp_tsu|$R/hdl/ieee8021as/gptp_tsu/KL_gptp_tsu_pkg.sv $R/hdl/ieee8021as/gptp_tsu/KL_gptp_tsu.sv"
   "milan_datapath|$DP_SRCS"
   # The saved-state backing store's BEFORE/AFTER pair
   # (docs/design/SAVED_STATE_FASTCONNECT.md section 8.3). The BEFORE is a
