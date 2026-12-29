@@ -78,8 +78,9 @@ module KL_aaf_latency_chain #(
   //! a frame ends at stage 0. Until the frame that started the measurement has ended, nothing is taken as its progress:
   //! a later stage that pulses before then follows an earlier frame. Tie to 1 if stage 0 is over in one cycle
   input  wire                        s0_end_i,
-  //! with s0_end_i: the frame is bad and every receiver drops it (#1035). A measurement that this frame started is
-  //! given up without a trace; one that an earlier frame started goes on
+  //! with s0_end_i: the frame is bad and every receiver drops it (#1035). A measurement that it started ends without a
+  //! sample or a delta, and without a timeout if this comes before the guard expires. A frame that is still open then
+  //! counts as a timeout, even if it is marked bad later. A measurement that an earlier frame started goes on
   input  wire                        s0_bad_i,
 
   output wire [31:0]                 epoch_o,      //! gPTP ns at last completed frame's stage 0
