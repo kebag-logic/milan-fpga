@@ -381,7 +381,10 @@ CLEAN = (('clean', lambda: clean().text(), 1, 1, UNLOADED, None),
          ('clean-two-interfaces', lambda: at_the_bench(AVAILABLE), 2, 1, UNLOADED, None),
          # an echo found after UNRELATED frames sent since the ANNOUNCE; the deadline past the end queued, not met; a
          # cancelled arm's burst delivered, not met (LOADED)
-         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED))
+         ('clean-loaded', lambda: loaded().text(), 1, 1, PLAN, LOADED),
+         # a startup draw of 0 ms: its burst cannot be in, and the run says so
+         ('startup-delay-of-zero-under-load', lambda: loaded(startup=5).text(), 1, 1, PLAN,
+          {**LOADED, 'adp': dict(LOADED['adp'], expiries_met=0, short_arms=1)}))
 
 
 def outcome(lines: list[str], sys_hz: int, interfaces: int, announces: int, plan: g.Plan = UNLOADED,

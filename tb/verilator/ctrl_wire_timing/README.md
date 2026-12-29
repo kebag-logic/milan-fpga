@@ -265,7 +265,10 @@ These are findings:
 - an offer the stimulus does not have, or one of its offers missing: one a draw for each of the two step loads, one an arm for each deadline load;
 - a draw's burst that is not whole and in before its command has ended, or that began more than 1 ms before it;
 - a deadline's burst that is not whole and in before its expiry, when the timer was armed at least the 200 us lead before it;
-- a deadline load that met no expiry.
+- a deadline load that met no expiry, unless every expiry in the log came sooner after its arm than the 200 us lead.
+
+That exception is ADP's startup delay drawn as 0 ms (Milan v1.2 5.6.3.5.2), one draw in 2,001: its burst cannot be in before it, and the next expiry is 5 to 9 s later, past the end of a short run.
+Such a run shows no ADP frame under load, and its `Load:` line says so: `expiries met 0 (1 armed sooner than the lead`.
 
 A deadline past the run's end is queued and never delivered, and a burst whose arm a later write cancelled is delivered and meets no expiry: both are counted as unfired arms.
 Every frame received is a draw's, four a draw, or a delivered load frame, so their sum must be the model's own count, `SUMMARY`'s `rx_frames` and `bench_rx`; another sum is a finding.
@@ -496,6 +499,7 @@ In each of them the first unbind, and no other graded sample, must meet a poll.
 The fifth, `clean-loaded`, is `clean` under a load as the model logs it: a stream from before the first draw; a burst right before each bind and AEM command; one at each of MAAP's five arms and ADP's two, a lead before its deadline, the last ones' past the log's end, and one the same pass cancels before its deadline, as the firmware's final probe expiry arms a probe deadline and cancels it for the announce; each echo skipped before the ANNOUNCE and found after it; then 70 unrelated frames sent, each right behind a stream's.
 It must report its load exactly: of MAAP's 5 offers queued, 4 delivered and 3 expiries met (the cancelled arm's burst is delivered and meets none).
 So a grader that counted a cancelled arm's burst as meeting its expiry fails it.
+The sixth, `startup-delay-of-zero-under-load`, is `clean-loaded` with ADP's startup delay drawn as 0 ms: no finding, no expiry met, and one arm sooner than the lead.
 
 | Control | What it changes | Words |
 |---|---|---|

@@ -203,11 +203,11 @@ AVAILABLE = f.adp(f.ADP_AVAILABLE, ENTITY, ENTITY_MAC, f.Adp(valid_time=10)).hex
 
 
 def advertising(log: Synth, delays: tuple[int, ...] = (), advertise_ms: int = g.ADP_ADVERTISE_MS,
-                late_cycles: int = 400, twice: bool = False) -> None:
+                late_cycles: int = 400, twice: bool = False, startup: int = ADP_STARTUP) -> None:
     """ADP on interface 0: the startup delay, its ENTITY_AVAILABLE and the advertise timer armed after it; then
     each advertise expiry's delay and its ENTITY_AVAILABLE (Milan v1.2 5.6.3.5)."""
-    log.arm(5 * MS, 0, ADP_STARTUP)
-    expiry = ADP_STARTUP
+    log.arm(5 * MS, 0, startup)
+    expiry = startup
     for delay in (None, *delays):
         if delay is not None:
             log.arm(expiry * MS + 300, 0, expiry + delay)
@@ -291,12 +291,13 @@ def draws(log: Synth, changes: Changes = Changes()) -> None:
                  answered(command, octets, aecp_status if k == 0 else 0))
 
 
-def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, **changes: object) -> Synth:
-    """The draws, MAAP's acquisition and ADP's startup advertisement over 1.8 s."""
+def clean(probe_draws: tuple[int, ...] = PROBE_DRAWS, late_arm_ms: int = 0, startup: int = ADP_STARTUP,
+          **changes: object) -> Synth:
+    """The draws, MAAP's acquisition and ADP's startup advertisement, due at `startup` ms, over 1.8 s."""
     log = Synth(1800)
     draws(log, Changes(**changes))
     acquisition(log, probe_draws=probe_draws, late_arm_ms=late_arm_ms)
-    advertising(log)
+    advertising(log, startup=startup)
     return log
 
 
@@ -385,13 +386,14 @@ class Bursts:
     """What a control changes in the loaded log (loaded()): an echo of the cancelled arm's offer, after the ANNOUNCE,
     skipped, as a history the unrelated frames filled leaves it; a frame of the first offer received untagged; a
     fourth frame of its three received under its tag; its last frame never received; the stream's lines; ADP's first
-    burst that many cycles late."""
+    burst that many cycles late; the millisecond ADP's startup delay, armed in the 5th, ends in."""
     skip_after_announce: bool = False
     untagged: bool = False
     over_delivered: bool = False
     in_part: bool = False
     stream: list[str] | None = None
     adp_late: int = 0
+    startup: int = ADP_STARTUP
 
 
 def loaded(**changes: object) -> Synth:
@@ -401,7 +403,7 @@ def loaded(**changes: object) -> Synth:
     probe deadline and cancels it for the announce), its burst delivered whole and meeting no expiry; then, after
     the ANNOUNCE, UNRELATED frames sent, each right behind one of the stream's; and `changes` (Bursts)."""
     c = Bursts(**changes)
-    log = clean()
+    log = clean(startup=c.startup)
     log.send(50 * MS, 'srp', ADVERTISE)
     log.lines += stream_lines() if c.stream is None else c.stream
     for k, at in enumerate((100 * MS, 200 * MS)):
@@ -418,7 +420,7 @@ def loaded(**changes: object) -> Synth:
         for k, (at, deadline) in enumerate(sorted(made)):
             late = c.adp_late if name == 'adp' and k == 0 else 0
             after = at > 1640 * MS and not c.skip_after_announce   # the ANNOUNCE has left, so an echo of it is found
-            offer(log, at, deadline * MS - s.LOAD_LEAD_CYCLES + late, Queued(
+            offer(log, at, max(at, deadline * MS - s.LOAD_LEAD_CYCLES) + late, Queued(
                 name, k, slot, after, () if deadline < 1800 else tuple(range(4))))
     if c.untagged:
         log.lines = [ln.replace('load-acmp-0', '-', 1) if ln.startswith(f'RXW {100 * MS - 5000} ') else ln
