@@ -71,7 +71,7 @@ module KL_mbx_cdc
   // ---- the datapath side (dp), milan_datapath's ctl ports ------------------
   output mbx_pub_t              d_pub_o,       //! the publication block's last snapshot to land
   output mbx_face_t             d_face_o,      //! the settings of the last commit the datapath took
-  //! the four windows: a request, held until its answer, and the answer
+  //! the four windows: a request, held until its answer or a newer request, and the answer
   output mbx_ctr_dp_req_t       d_ctr_req_o,
   input  wire mbx_ctr_dp_ans_t  d_ctr_ans_i,
   output mbx_amap_dp_req_t      d_amap_req_o,

@@ -123,6 +123,7 @@ DP_EVENTS = {
     "ctr_chg_p": ("ctr_chg_valid", "a served descriptor's counters moved: one descriptor a cycle while any waits"),
     "ctr_chg_type": ("ctr_chg_type", "its descriptor_type, valid with ctr_chg_valid"),
     "ctr_chg_index": ("ctr_chg_index", "its descriptor_index, valid with ctr_chg_valid"),
+    "link_up": ("link_up", "a level, always valid: the link as the rest of the device sees it"),
     "gm_id": ("gm_id", "a level, always valid: the gptp_grandmaster_id of this moment"),
     "gptp_domain": ("gptp_domain", "a level, always valid: the gptp_domain_number of this moment"),
 }
@@ -183,7 +184,7 @@ def _window_types(contract: Contract, window: Window) -> list[SideType]:
              SideMember("data", answer, bits, "the answer"))),
         (f"mbx_{low}_dp_req_t", f"the {window.name} window's request, in the datapath's clock and reset: "
          "q is valid from the clock before req rises, and holds while req is high", (
-             SideMember("req", "", 1, "a request is open, until its answer"),
+             SideMember("req", "", 1, "a request is open, until its answer or a newer request"),
              SideMember("q", question, 0, "the question"))),
         (f"mbx_{low}_dp_ans_t", f"the {window.name} window's answer, in the datapath's clock and reset: "
          "data is valid while the request is open and waiting is low", (

@@ -1558,7 +1558,7 @@ package KL_mbx_pkg;
 
   //! the CTR window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
   typedef struct packed {
-    logic req;   //! a request is open, until its answer
+    logic req;   //! a request is open, until its answer or a newer request
     mbx_ctr_q_t q;   //! the question
   } mbx_ctr_dp_req_t;
 
@@ -1584,7 +1584,7 @@ package KL_mbx_pkg;
 
   //! the AMAP window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
   typedef struct packed {
-    logic req;   //! a request is open, until its answer
+    logic req;   //! a request is open, until its answer or a newer request
     mbx_amap_q_t q;   //! the question
   } mbx_amap_dp_req_t;
 
@@ -1610,7 +1610,7 @@ package KL_mbx_pkg;
 
   //! the EDIT window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
   typedef struct packed {
-    logic req;   //! a request is open, until its answer
+    logic req;   //! a request is open, until its answer or a newer request
     mbx_edit_q_t q;   //! the question
   } mbx_edit_dp_req_t;
 
@@ -1636,7 +1636,7 @@ package KL_mbx_pkg;
 
   //! the GSI window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
   typedef struct packed {
-    logic req;   //! a request is open, until its answer
+    logic req;   //! a request is open, until its answer or a newer request
     mbx_gsi_q_t q;   //! the question
   } mbx_gsi_dp_req_t;
 
@@ -1668,7 +1668,7 @@ package KL_mbx_pkg;
     logic avb_chg_p;   //! pulse: a served GET_AVB_INFO word changed
     logic asp_chg_p;   //! pulse: the served AS_PATH sequence changed
     logic amap_wr_p;   //! pulse: an edit's commit beat changed the live map
-    logic link_up;   //! a level: the link is up; 0 after reset until the first transfer
+    logic link_up;   //! a level, always valid: the link as the rest of the device sees it
     logic gm_change_p;   //! pulse: a new grandmaster or gPTP domain
     logic [63:0] gm_id;   //! a level, always valid: the gptp_grandmaster_id of this moment
     logic [MBX_EV_GM_W3_DOMAIN_WIDTH_C-1:0] gptp_domain;   //! a level, always valid: the gptp_domain_number of this moment
