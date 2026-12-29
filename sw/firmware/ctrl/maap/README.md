@@ -46,9 +46,9 @@ Draws reserve the service allowance at both strict interval endpoints:
 With at most 10 ms jitter at each commitment, intervals remain strictly inside
 B.3.4.2's 500/600 ms and B.3.4.1's 30/32 s endpoints.
 The split simulation measures the wire egress error ([wire timing](../../../../tb/verilator/ctrl_wire_timing/README.md), #868).
-From each timer's millisecond to the frame's first byte at the MAC, it is 0.10 to 1.87 ms over 36 timer-driven PROBEs and ANNOUNCEs.
+From each timer's millisecond to the frame's first byte at the MAC, it is 0.10 to 1.92 ms over 36 timer-driven PROBEs and ANNOUNCEs.
 That holds without and with the composed load, at 1x1 and at 8x8 with two interfaces, and in the local campaign's four runs to the second ANNOUNCE.
-Each probe and announce interval at the wire is within 1.66 ms of its draw, inside the 11 ms reserve.
+Each probe and announce interval at the wire is within 1.74 ms of its draw, inside the 11 ms reserve.
 
 Sixteen static frame slots retain ordered output across backpressure.
 Each call attempts at most two sends; overflow is counted as unserved work.
@@ -125,6 +125,8 @@ passes each interface's gate and range base to `srp_mbx_gate` (#895).
 The composition binds its ACMP instance through `maap_mbx_bind_acmp`.
 Without that owner, every declaration gate stays closed.
 Each configured source publishes only on its own interface.
+The bind keeps each interface's sources as a mask,
+so the gate costs a poll the same with no source declared and with every one.
 Allocation reports follow their interface's gate write.
 The two-interface tests retain this ordering check.
 Queries also run after every service pass, including idle ticks.
