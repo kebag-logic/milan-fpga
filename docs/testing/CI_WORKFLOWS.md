@@ -877,8 +877,13 @@ Every selected leg writes source-bound case receipts. Each of nine union jobs
 waits for the native worker matrix, independently enumerates its suite's
 current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
-inventory. The union checks verdicts and checked-output digests, then assembles
-the original physical suite log. The final `verilator-suites` aggregate requires
+inventory. When a leg has passed and its log is closed, the sweep writes the
+log's SHA-256 and length into the leg's receipt (#1322). The union takes
+exactly one receipt for each scheduled leg. It checks
+verdicts, checked-output digests and each leg's log against its receipt, so a
+cut, repeated or exchanged log is refused even when it still has a tally. It
+reads each log once, for the comparison, the tally and the joined log. Then it
+assembles the original physical suite log. The final `verilator-suites` aggregate requires
 all thirty workers and all nine unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -74,18 +75,39 @@ def run(piece: str, destination: Path) -> int:
     return subprocess.run(command, cwd=ROOT, env=environment, check=False).returncode
 
 
+def seal(piece: str, destination: Path, log: Path) -> None:
+    """Bind the leg's receipt to its whole log, which the sweep has just closed."""
+    from ci_case_receipts import seal_log
+    piece_identity(piece)
+    seal_log(destination / (piece + ".json"), log)
+
+
 def union(suite: str, roots: list[Path], output: Path, head: str, tree: str) -> dict:
     """Bind executed observations and original log tallies to the fresh inventory."""
-    from ci_case_receipts import canonical, read_receipts, verify
+    from ci_case_receipts import canonical, log_identity, read_receipts, verify
     from suite_tally import is_nocount, log_reports_failure, scan
     names = inventory(suite)
     paths = sorted(path for root in roots for path in root.glob(f"cases/{suite}__*.json"))
-    observations = verify(names, read_receipts(paths), suite, head, tree)
-    expected = {f"{suite}__{leg}" for leg in range(len(PIECE_SECONDS[suite]))}
+    receipts = read_receipts(paths)
+    observations = verify(names, receipts, suite, head, tree)
+    # one receipt for each leg of the schedule and no other, or a log could be missing from the legs counted here
+    total = len(PIECE_SECONDS[suite])
+    if sorted(str(value["shard"]) for value in receipts) != sorted(f"{leg}/{total}" for leg in range(total)):
+        raise ValueError(f"the receipts are not one for each of the {total} scheduled legs")
+    expected = {f"{suite}__{leg}" for leg in range(total)}
     logs = [path for root in roots for path in root.glob(f"{suite}__*.log")]
     if len(logs) != len(expected) or {path.stem for path in logs} != expected:
         raise ValueError("missing or duplicated executed leg log")
-    texts = {path.stem: path.read_text() for path in sorted(logs, key=lambda path: path.name)}
+    # each log must be the one its leg wrote (#1322): a cut one still has a tally, and its checks would be missed
+    written = {f"{suite}__{value['shard'].partition('/')[0]}": value.get("log") for value in receipts}
+    texts = {}
+    for path in sorted(logs, key=lambda path: path.name):
+        if written[path.stem] is None:
+            raise ValueError(f"the receipt of {path.stem} names no log")
+        data = path.read_bytes()   # read once: the bytes compared are the bytes counted and joined
+        if log_identity(data) != written[path.stem]:
+            raise ValueError(f"the log of {path.stem} is not the one its receipt names")
+        texts[path.stem] = io.StringIO(data.decode(), newline=None).read()
     # each leg by itself (#1301): joined, the other legs' tallies would stand in for a leg that printed none
     for leg, text in texts.items():
         checks, failures, matched, unparsed, skipped = scan(text)
@@ -94,7 +116,7 @@ def union(suite: str, roots: list[Path], output: Path, head: str, tree: str) -> 
             raise ValueError(f"the log of {leg} fails the unchanged tally reader")
     result = {"suite": suite, "head": head, "tree": tree, "inventory": names,
               "legs": [{"shard": value["shard"], "cases": [row["case"] for row in value["results"]]}
-                       for value in read_receipts(paths)],
+                       for value in receipts],
               "union": "pass", "verdicts_sha256": hashlib.sha256(canonical(observations)).hexdigest()}
     output.mkdir(parents=True, exist_ok=True)
     (output / (suite + ".log")).write_text("\n".join(texts.values()))
@@ -110,6 +132,10 @@ def main() -> int:
     execute = sub.add_parser("run")
     execute.add_argument("piece")
     execute.add_argument("--receipts", required=True, type=Path)
+    close = sub.add_parser("seal")
+    close.add_argument("piece")
+    close.add_argument("--receipts", required=True, type=Path)
+    close.add_argument("--log", required=True, type=Path)
     check = sub.add_parser("union")
     check.add_argument("suite", choices=PIECE_SECONDS)
     check.add_argument("--output", required=True, type=Path)
@@ -120,6 +146,9 @@ def main() -> int:
     try:
         if args.operation == "run":
             return run(args.piece, args.receipts)
+        if args.operation == "seal":
+            seal(args.piece, args.receipts, args.log)
+            return 0
         result = union(args.suite, args.roots, args.output, args.head, args.tree)
         print(f"{args.suite}: {len(result['inventory'])} cases exactly once; original tally passed")
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
