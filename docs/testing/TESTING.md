@@ -1036,11 +1036,18 @@ Verilator, each with a `--self-test` that plants a defect for every check:
   image without a processor. A reset between two scans writes nothing. An old
   answer never comes under a new index.
 
+[`test_milan_phy_port.py`](../../sw/litex/test_milan_phy_port.py) (#1292)
+sends frames into the receive pins of the product's `MilanMAC`, once for each
+receiver: GMII, MII, the switched GMII/MII in both modes, and RGMII. It sends
+good frames, frames with one wrong bit, short frames and fragments, with the
+shortest gap. It checks the error mark, the FCS count, the statistics pulses
+and the good neighbours, and wants a fixed number of frames of each kind.
+
 [`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
 [the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
 checks the port's reset, the constraint calls and the pin delays.
 
-[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these four and
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these five and
 judges their planted defects. The harness must print one verdict for each
 check. The defect must fail exactly the checks named with it. A harness that
 crashes is an error, not a caught defect.

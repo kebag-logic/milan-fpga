@@ -131,6 +131,7 @@ try:
     from liteeth.phy.mii import LiteEthPHYMIITX, LiteEthPHYMIIRX
     import milan_soc
     from milan_gmii_mii import MilanPHYGMIIMIITX, MilanPHYGMIIMIIRX
+    from milan_phy_port import BytePHYPort
     HAVE_LITEX = True
 except ImportError:
     HAVE_LITEX = False
@@ -184,6 +185,11 @@ def pinned_revisions() -> dict:
                 f"{PINS}: no pinned revision for {needed}; the converted "
                 f"chain would not name the sources it came from")
     return pins
+
+
+def source_sha256(name: str) -> str:
+    """The SHA-256 of the file `name` beside milan_soc.py."""
+    return hashlib.sha256(SOC.with_name(name).read_bytes()).hexdigest()
 
 
 if HAVE_LITEX:
@@ -359,10 +365,11 @@ if HAVE_LITEX:
                 pads = Record([("tx_en", 1), ("tx_data", 8), ("tx_er", 1),
                                ("rx_dv", 1), ("rx_data", 8), ("rx_er", 1)])
                 self.submodules.phy = phy = _PhyStages(pads)
+            self.submodules.phy_port = BytePHYPort(phy)
             self.submodules.core = ClockDomainsRenamer(
                 {"sys": "macsys", "eth_tx": "maceth_tx",
                  "eth_rx": "maceth_rx"})(
-                    LiteEthMACCore(phy=phy, dw=DATA_WIDTH,
+                    LiteEthMACCore(phy=self.phy_port, dw=DATA_WIDTH,
                                    with_preamble_crc=True, with_padding=True,
                                    tx_cdc_depth=depths["_MAC_CORE_TX_CDC_DEPTH"]))
 
@@ -504,10 +511,11 @@ def generate(shape: str = "gmii") -> tuple[str, dict]:
         "pins": pinned_revisions(),
         "milan_mac_region_sha256":
             hashlib.sha256(product_region().encode("utf-8")).hexdigest(),
+        "phy_port_source_sha256": source_sha256("milan_phy_port.py"),
         "verilog_sha256": hashlib.sha256(verilog.encode("utf-8")).hexdigest(),
     }
     if shape == "gmii_mii":
-        manifest["phy_source_sha256"] = hashlib.sha256(SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest()
+        manifest["phy_source_sha256"] = source_sha256("milan_gmii_mii.py")
     return verilog, manifest
 
 
@@ -556,8 +564,9 @@ def check(shape: str = "gmii") -> int:
         if value != converted:
             problems.append(f"the product's {name} is {value} and the artifact was converted with {converted}")
 
-    if shape == "gmii_mii" and recorded.get("phy_source_sha256") != hashlib.sha256(
-            SOC.with_name("milan_gmii_mii.py").read_bytes()).hexdigest():
+    if recorded.get("phy_port_source_sha256") != source_sha256("milan_phy_port.py"):
+        problems.append("the port between PHY and MAC changed since conversion")
+    if shape == "gmii_mii" and recorded.get("phy_source_sha256") != source_sha256("milan_gmii_mii.py"):
         problems.append("the GMII/MII PHY stages changed since conversion")
 
     level = "product source, pins and bytes"
