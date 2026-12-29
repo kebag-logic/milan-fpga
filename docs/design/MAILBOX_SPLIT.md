@@ -1816,11 +1816,15 @@ for each window. The generator writes the types. A field's width and comment
 come from the contract. Its name in the type and its place in the transfer
 stand in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py).
 
-To add a field, add it to both files: the generator refuses a field that no
-type carries. A one-bit flag of `F_RESTORE` or `F_NVM` needs the contract
-alone: it takes its place from the register's bit order.
+[Adding a value to the control face](#adding-a-value-to-the-control-face)
+names every place a new value touches.
 
-The generator also refuses a question whose fields are not exactly those of
+The SoC builder joins the two sides by the types: `ctrl_crossing.py` in
+`sw/litex` reads the ports from the modules' headers. Each struct port has
+exactly one partner, of the same type and the other direction. A port with
+none or two stops the build.
+
+The generator refuses a question whose fields are not exactly those of
 its window's `request` list in the contract. `KL_mbx` protects an open
 question by that list, so a field outside it could change while it is asked.
 A register too many in the list is refused as well: its fields would then
@@ -1856,6 +1860,48 @@ window bound or latency of the contract moves. The all-fabric build keeps
 the word combinational, since the processor may raise req in the cycle its
 fields change.
 
+### Adding a value to the control face
+
+Start with the contract, [`mailbox.yaml`](../../sw/mailbox/mailbox.yaml): add
+the field, the register or the event, and raise `minor`. No check reminds you
+of `minor`. Then edit what the table names for your case, and run:
+
+```sh
+python3 sw/mailbox/gen_mailbox.py --write
+```
+
+It writes the types, `KL_mbx.sv`, the firmware's constants and the field list
+of the benches. The ports and the SoC builder follow without an edit.
+
+| You add | Edit | If you forget it |
+|---|---|---|
+| a published value, or a setting | its name and place in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py) | the generator: `is in no type` |
+| | a row in `SPLIT_PORTS` of [`census_split.py`](../../sw/mailbox/census_split.py), class C for a published value, F for a setting | the publication census: `unmapped split port` |
+| | the logic in the split branch of `milan_datapath` that reads it | the census: `reaches no cone end` |
+| a one-bit flag of `F_RESTORE` or `F_NVM` | the row and the logic, as for a setting. Nothing in `TYPES`: a flag's place is its register's bit order | the census, as above |
+| a field of a question | its name and place in the window's type in `TYPES` | the generator: `is in no type` |
+| | for a new register, its name in the window's `request` list of the contract | the generator: `is not in the CTR window's request` |
+| | a row of class R, and the answer logic that reads it | the census, as above |
+| an answer | the answer logic alone. An answer is one word without fields, so a new one is asked for by a new value of the question's `word`, `sel` or `kind` | no check: test it in the `split` leg |
+| an event | its row in `EVENTS` of `mailbox_types.py`; also in `DP_EVENTS`, if its name or its meaning differs on the datapath side | the generator: `is in no type` |
+| | its input at `KL_mbx_evt` | the compiler: `Pin not found` |
+| | its field in `KL_mbx_cdc`, once on each side | the compiler: `Assignment pattern missed`; `make split-cdc`: `an input that nothing reads` |
+| | its line in the split branch of `milan_datapath` | the census: `nothing in the split datapath drives it` |
+| | a row of class E | the census: `unmapped split port` |
+| | the record `KL_mbx_evt` posts, the same in the host model `mbx_model.c`, and the driver `mbx.c` that reads it | no check: test the record in the `mbx` suite |
+
+A published value, a setting and a question cross as one whole struct. The
+crossing needs no edit for a new field in them. Only an event does.
+
+A row of the census has the contract's field as its carrier, and the wrapper
+port it stands for. A value the processor never had stands for none. A value
+that joins the logic of an existing net stands for that net's wrapper port,
+as `sid_valid` does beside `sid`.
+
+No check knows what a value means. Give each new one a check that writes it
+and looks at its effect: in the `mbx` suite for the register, and in the
+`split` leg for the datapath.
+
 ### The proofs
 
 - [`placement_identity.py`](../../sw/mailbox/placement_identity.py)
@@ -1874,7 +1920,8 @@ fields change.
   read only its own clock's domain, and every clock pin one of the two clocks.
   Outside the primitives nothing may change between two rising edges: a flop
   on the falling edge, a latch, or any other cell the check cannot judge is
-  refused.
+  refused. So is a port bit the crossing leaves behind: an input that nothing
+  reads, or an output that nothing drives.
   Its one allowance is the settings capture: `fw_r` takes `KL_mbx`'s held
   bus only through the multiplexer `u_fw_req`'s destination pulse selects.
   Every plant is refused by its own words. That `KL_mbx` holds the
