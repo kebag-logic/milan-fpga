@@ -8,6 +8,10 @@ module c #(parameter int S = 0) (
   logic [3:0] r;
   logic [3:0] e;
   always_ff @(posedge clk) r <= a ^ b;
+  if (1) begin : g_more0
+    logic [3:0] q;
+    always_ff @(posedge clk) q <= a | b;
+  end
   for (genvar k = 0; k < S; k++) begin : g_more
     logic [3:0] q;
     always_ff @(posedge clk) q <= a & b;
@@ -16,6 +20,6 @@ module c #(parameter int S = 0) (
   if (S == 0) begin : g_few
     assign e = b;
   end
-  assign s = r - e;
+  assign s = r - e + g_more0.q;
 endmodule
 `default_nettype wire

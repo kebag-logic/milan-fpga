@@ -47,8 +47,7 @@ source "$FIXED_SCRIPTS/sides.sh"  # commits, record, images and elaboration of o
 source "$FIXED_SCRIPTS/map_shapes.sh"  # the map's column of shapes
 
 # A name in the map, exactly as scripts/proof_name_map.py reads one: identifiers joined by dots, each with
-# optional generate indexes such as g_lane[2]. `rename` refuses an existing name, which closes a clash a
-# `[` hides from the free-name check.
+# optional generate indexes such as g_lane[2].
 MAP_NAME_RE='^[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*(\.[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*)*$'
 # A module sv-elab names for one instance, TYPE$top.path, that Yosys commands read literally: no space,
 # no slash and no wildcard character.
@@ -538,10 +537,12 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 # the design's prototype; the rename runs from the second column to the first. No map, no row: not a move. A
 # shape without the child has none of the names, so its rows are checked and none is written. A row that names
 # other shapes gives no rename here: its child path must be absent, so the column cannot hide a name.
-write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
-  local line fields parent child shapes where number=0
+# base_names.ys asks the base for each parent name in use.
+write_map_script() {  # check every row of the map and write the two scripts' lines; anything else is refused
+  local line fields parent child shapes where number=0 at_parent at_child
   declare -A seen=()
   : > "$WORK/map.ys"
+  : > "$WORK/base_names.ys"
   [ "$MOVE" = 1 ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
@@ -560,14 +561,24 @@ write_map_script() {  # check every row of the map and write the rename lines; a
     [ -z "${seen[$parent]:-}" ] && [ -z "${seen[$child]:-}" ] || fail 2 "$where: a name appears twice in the map"
     seen["$parent"]=1
     seen["$child"]=1
+    # A selection reads `[0]` as a set of characters, so g_a[0].q would select g_a0.q too; `rename` and MEMID do not.
+    at_parent="${parent//\[/\\[}"
+    at_child="${child//\[/\\[}"
     if ! row_is_for "$shapes" "$SHAPE"; then
-      printf 'select -assert-none w:%s c:%s %%u\n' "$child" "$child" >> "$WORK/map.ys"
+      printf 'select -assert-none w:%s c:%s %%u\n' "$at_child" "$at_child" >> "$WORK/map.ys"
       continue
     fi
     printf 'select -assert-none w:%s c:%s %%u\nrename %s %s\nsetparam -set MEMID "\\%s" t:$mem_v2 c:%s %%i\n' \
-      "$parent" "$parent" "$child" "$parent" "$parent" "$parent" >> "$WORK/map.ys"
+      "$at_parent" "$at_parent" "$child" "$parent" "$parent" "$at_parent" >> "$WORK/map.ys"
+    printf 'select -assert-any w:%s c:%s %%u\n' "$at_parent" "$at_parent" >> "$WORK/base_names.ys"
   done < "$MAP"
-  [ "$HAS_CHILD" = 1 ] || : > "$WORK/map.ys"
+  if [ "$HAS_CHILD" = 0 ]; then : > "$WORK/map.ys"; : > "$WORK/base_names.ys"; fi
+}
+
+check_base_names() {  # the first name of every row in use is one the base has: else the row is about nothing
+  yosys_in "$WORK/base" 2 "map names" -p "read_rtlil side.il; cd $TOP; script ../base_names.ys; \
+tee -q -o map_names.stat stat"
+  need_file "$WORK/base/map_names.stat" "map names (base)"
 }
 
 map_side() {  # <side>: the map on a head side; the hide line and the clean-up rebuild the aliases
@@ -702,6 +713,7 @@ prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing,
   side_netlist head
   compare_state
   map_side head
+  check_base_names
   pair_sides proof base/side.il head/mapped.il
   pair_sides reverse head/mapped.il base/side.il
   compare_stubs head

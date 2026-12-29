@@ -68,6 +68,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
 | `map_comment` | 0 | `PROVEN:` | a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven |
 | `map_duplicate` | 2 | `appears twice` | a name twice in the map |
+| `map_memory_index` | 0 | `PROVEN:` | two memories whose names differ by an index's brackets: each row sets the MEMID of its own |
 | `map_missing` | 2 | `map, head` | a map row whose child path does not exist |
 | `map_none` | 1 | `NOT PROVEN:` | the correct move without its map: reported, not required to fail |
 | `map_outside` | 2 | `is not inside u_c` | a map row whose child path is outside the instance |
@@ -136,6 +137,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `shapes_kept` | 2 | `--shape is about a move's map` | --shape on a change that keeps the design, which has no map |
 | `shapes_list` | 0 | `PROVEN:` | a row that names two patterns, the second of them this shape's |
 | `shapes_more` | 0 | `PROVEN:` | a map row for the shapes it names, in one of them: used, so the move is proven |
+| `shapes_no_parent` | 2 | `map names, base` | a row for this shape whose parent name the base lacks, though the child has the other name |
 | `shapes_record` | 2 | `record: the head's record has other include directories` | the driver's fixture of a changed record: the gate-style row, which uses the record's own header, is refused at the record stage |
 | `shapes_unsaid` | 2 | `the row names its shapes, so the run needs --shape` | a map whose rows name shapes, and a run that does not say its own |
 | `shapes_wildcard` | 2 | `a row is two names` | a pattern with another wildcard than * |

@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Fixture cases of scripts/move_proof.sh whose child holds a register that only some shapes build.
 
-The register r is in every shape. The register q stands in a generate loop of S rounds, so the shape with S=0 has
-none. Its row in the map names the shape it is for, and the tool refuses the row when it names the wrong one.
+The register r is in every shape. The register g_more[0].q stands in a generate loop of S rounds, so the shape with
+S=0 has none. Its row in the map names the shape it is for, and the tool refuses the row when it names the wrong one.
+The register g_more0.q, also in every shape, has the name that Yosys finds when it reads the index as a character set.
 """
 
 from __future__ import annotations
@@ -16,10 +17,14 @@ PORTS = """module p #(parameter int S = 0)
         (input wire clk, input wire [3:0] a, input wire [3:0] b, output wire [3:0] y, output wire [3:0] z);
   logic [3:0] s;
 """
-#: The logic that moves. The loop's round gives q an index, g_more[0].q, which Yosys could read as a set of characters.
+#: The logic that moves.
 LOGIC = """  logic [3:0] r;
   logic [3:0] e;
   always_ff @(posedge clk) r <= a ^ b;
+  if (1) begin : g_more0
+    logic [3:0] q;
+    always_ff @(posedge clk) q <= a | b;
+  end
   for (genvar k = 0; k < S; k++) begin : g_more
     logic [3:0] q;
     always_ff @(posedge clk) q <= a & b;
@@ -28,7 +33,7 @@ LOGIC = """  logic [3:0] r;
   if (S == 0) begin : g_few
     assign e = b;
   end
-  assign s = r + e;
+  assign s = r + e + g_more0.q;
 """
 REST = """  box u_box(.clk(clk), .i(s), .o(z));
   assign y = s;
@@ -48,13 +53,16 @@ MUTANT = HEAD["c.sv"].replace("r + e", "r - e")
 FEW, MORE = "--shape shape-few", "--param S=1 --shape shape-more"
 
 
-#: The moved register that only the shape with S=1 has.
-Q_ROW = "g_more[0].q  u_c.g_more[0].q"
+#: The moved register that only the shape with S=1 has, and the one with nearly its name, which both shapes have.
+INDEX_ROW, PLAIN_ROW = "g_more[0].q  u_c.g_more[0].q", "g_more0.q  u_c.g_more0.q"
 
 
-def shape_map(column: str) -> str:
-    """The map of the move, with this third column in q's row."""
-    return f"# q is there only in the shape with a round of the loop\nr  u_c.r\n{Q_ROW}  {column}\n"
+def shape_map(column: str, index_first: bool = True) -> str:
+    """The map of the move, with this third column in the row of the loop's register, before or after the other's."""
+    rows = [f"{INDEX_ROW}  {column}", PLAIN_ROW]
+    if not index_first:
+        rows.reverse()
+    return "\n".join(["# the loop's register is there only in the shape with a round of it", "r  u_c.r", *rows, ""])
 
 
 RIGHT = "only:*-more"
@@ -74,10 +82,14 @@ for name, purpose, expect, column, args in (
         ("shapes_wildcard", "a pattern with another wildcard than *", (2, "a row is two names"),
          "only:shape-[m]ore", MORE)):
     CASES.append(Case(name, purpose, BASE, HEAD, expect, shape_map(column), args=args))
+CASES.append(Case("shapes_no_parent", "a row for this shape whose parent name the base lacks, though the child has the "
+                  "other name", BASE, HEAD, (2, "map names, base"), shape_map(RIGHT) + "nobody  u_c.e  only:*-more\n",
+                  args=MORE))
 
 #: The table and the maps of the driver's arms.
 DRIVER_FILES = {
     "table.shapes": "# the shape without the register, then the one with it\nshape-few - 600\nshape-more - 600 S=1\n",
+    "map.index_last": shape_map(RIGHT, index_first=False),
     "map.unused": shape_map("only:*-more,shape-mroe"),
     "map.swapped": shape_map("only:shape-few"),
 }
@@ -86,3 +98,34 @@ CASES.append(Case("shapes_driver", "the driver's fixture of the two shapes, with
 CASES.append(Case("shapes_kept", "--shape on a change that keeps the design, which has no map",
                   BASE, {**BASE, "p.sv": BASE["p.sv"].replace("a ^ b", "b ^ a")},
                   (2, "--shape is about a move's map"), args=FEW))
+
+# ---- the same two names on memories: the map sets each one's MEMID ----------------------------------
+
+MEMORY_PORTS = """  input  wire       clk,
+  input  wire       we,
+  input  wire [1:0] wa,
+  input  wire [3:0] wd,
+  input  wire [1:0] ra,
+  output logic [3:0] y,
+  output logic [3:0] z
+);
+"""
+#: Two memories with different write data, one of them in a loop's only round.
+MEMORY_LOGIC = """  for (genvar k = 0; k < 1; k++) begin : g_row
+    logic [3:0] mem [0:3];
+    always_ff @(posedge clk) if (we) mem[wa] <= wd;
+    always_ff @(posedge clk) y <= mem[ra];
+  end
+  if (1) begin : g_row0
+    logic [3:0] mem [0:3];
+    always_ff @(posedge clk) if (we) mem[wa] <= ~wd;
+    always_ff @(posedge clk) z <= mem[ra];
+  end
+endmodule
+"""
+MEMORY_CALL = "  c u_c(.clk(clk), .we(we), .wa(wa), .wd(wd), .ra(ra), .y(y), .z(z));\nendmodule\n"
+CASES.append(Case("map_memory_index", "two memories whose names differ by an index's brackets: each row sets the "
+                  "MEMID of its own", {"p.sv": "module p(\n" + MEMORY_PORTS + MEMORY_LOGIC},
+                  {"p.sv": "module p(\n" + MEMORY_PORTS + MEMORY_CALL,
+                   "c.sv": child("module c(\n" + MEMORY_PORTS + MEMORY_LOGIC)},
+                  (0, "PROVEN:"), "g_row0.mem  u_c.g_row0.mem\ng_row[0].mem  u_c.g_row[0].mem\n"))
