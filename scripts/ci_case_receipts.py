@@ -157,9 +157,8 @@ class Receipt:
                 stream.write(canonical(self.data) + b"\n")
 
 
-def log_identity(log: Path) -> dict[str, object]:
+def log_identity(data: bytes) -> dict[str, object]:
     """The digest and the length of a leg's whole log, over its bytes (#1322)."""
-    data = log.read_bytes()
     return {"sha256": hashlib.sha256(data).hexdigest(), "octets": len(data)}
 
 
@@ -169,7 +168,7 @@ def seal_log(path: Path, log: Path) -> None:
     value = json.loads(path.read_text())
     if set(value) != FIELDS:
         raise ValueError(f"{path.name}: its fields are not those of a receipt without a log")
-    value["log"] = log_identity(log)
+    value["log"] = log_identity(log.read_bytes())
     sealed = path.with_name(path.name + ".sealing")
     sealed.write_bytes(canonical(value) + b"\n")
     sealed.replace(path)

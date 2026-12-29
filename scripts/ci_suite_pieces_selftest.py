@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest import mock
 
 from ci_case_receipts import canonical, partition, seal_log
 from ci_suite_pieces import PIECE_SECONDS, expand_suites, inventory, piece_identity, union
@@ -19,21 +20,20 @@ from ci_gate_workflows import generate, load_template
 from ci_suite_workflows import PREFLIGHT_ARTIFACT, PREFLIGHT_JOB, inventory_dependencies
 
 
-def write_leg(root: Path, suite: str, leg: int, names: list[str]) -> Path:
+def write_leg(root: Path, suite: str, leg: int, names: list[str], shard: str | None) -> Path:
     """A fixture carries actual output files, so the production digest reader runs."""
     piece = f"{suite}__{leg}"
-    total = len(PIECE_SECONDS[suite])
     path = root / "cases" / (piece + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.with_suffix(".logs").mkdir()
     output = "1 checks: 1 PASS, 0 FAIL\n"
     results = []
-    for name in partition(names, f"{leg}/{total}"):
+    for name in partition(names, shard):
         results.append({"case": name, "outcome": "pass", "returncode": 0,
                         "output_sha256": hashlib.sha256(output.encode()).hexdigest()})
         path.with_suffix(".logs").joinpath(hashlib.sha256(name.encode()).hexdigest() + ".log").write_text(output)
     value = {"schema": 1, "suite": suite, "head": "a" * 40, "tree": "b" * 40,
-             "inventory": names, "shard": f"{leg}/{total}", "results": results}
+             "inventory": names, "shard": shard, "results": results}
     path.write_bytes(canonical(value))
     # as a real leg's: more than one tally, and no two legs' logs alike
     log = root / (piece + ".log")
@@ -46,12 +46,16 @@ def log_controls(suite: str, roots: list[Path], paths: list[Path], refused: Call
     """With every receipt whole, a log that is not the one its leg wrote is refused, though each still has a tally."""
     logs = [root / f"{suite}__{leg}.log" for leg, root in enumerate(roots)]
     whole = [log.read_bytes() for log in logs]
-    named = f"the log of {suite}__0 is not the one"
-    lines = whole[0].splitlines(keepends=True)
-    for label, data in (("log cut after its first tally", b"".join(lines[:2])),
-                        ("log with a part repeated", whole[0] + lines[-1]), ("log of another leg", whole[1])):
-        logs[0].write_bytes(data)
-        refused(label, roots, named)
+    for leg, other in ((0, 1), (len(logs) - 1, 0)):   # the last leg too: a check of the first alone is seen
+        lines = whole[leg].splitlines(keepends=True)
+        for label, data in (("log cut after its first tally", b"".join(lines[:2])),
+                            ("log with a part repeated", whole[leg] + lines[-1]), ("log of another leg", whole[other]),
+                            ("log with other figures in its last line",
+                             b"".join(lines[:-1]) + lines[-1].replace(b"1", b"9"))):
+            logs[leg].write_bytes(data)
+            refused(f"{label}, leg {leg}", roots, f"the log of {suite}__{leg} is not the one")
+        logs[leg].write_bytes(whole[leg])
+    logs[0].write_bytes(whole[1])
     logs[1].write_bytes(whole[0])
     refused("logs of two legs exchanged", roots, " is not the one")
     for log, data in zip(logs, whole):
@@ -70,11 +74,49 @@ def log_controls(suite: str, roots: list[Path], paths: list[Path], refused: Call
         raise AssertionError("sealed a receipt twice")
 
 
+def read_once(suite: str, roots: list[Path], output: Path) -> None:
+    """A log that changes after it has been read does not change what is counted: the joined log is still whole."""
+    log = roots[0] / f"{suite}__0.log"
+    whole, read = log.read_bytes(), Path.read_bytes
+
+    def then_cut(path: Path) -> bytes:
+        """The file's bytes; the log keeps only its first line after its first read."""
+        data = read(path)
+        if path == log:
+            log.write_bytes(data.splitlines(keepends=True)[0])
+        return data
+
+    with mock.patch.object(Path, "read_bytes", then_cut):
+        union(suite, roots, output, "a" * 40, "b" * 40)
+    assert log.read_bytes() != whole, "the control did not cut the log"
+    log.write_bytes(whole)
+    assert (output / (suite + ".log")).read_bytes().startswith(whole), "the joined log is not the one compared"
+    print(suite + ": a log cut after it was read is joined whole")
+
+
+def schedule_controls(suite: str, root: Path, names: list[str], refused: Callable[..., None]) -> None:
+    """Every case proven once and every scheduled log whole, by receipts that are not the schedule's legs."""
+    total = len(PIECE_SECONDS[suite])
+    words = f"the receipts are not one for each of the {total} scheduled legs"
+    if len(names) > total:   # as many legs as cases cannot be divided once more: partition() refuses it
+        more = [root / f"more-{leg}" for leg in range(total + 1)]
+        for leg, directory in enumerate(more):
+            write_leg(directory, suite, leg, names, f"{leg}/{total + 1}")
+        (more[-1] / f"{suite}__{total}.log").unlink()
+        refused("one more receipt than legs, without its log", more, words)
+    whole = [root / f"undivided-{leg}" for leg in range(total)]
+    for leg, directory in enumerate(whole):
+        path = write_leg(directory, suite, leg, names, None)
+        if leg:
+            path.unlink()
+    refused("one undivided receipt beside the legs' logs", whole, words)
+
+
 def suite_controls(suite: str, root: Path) -> None:
     """All omissions must fail against this tree's own driver-derived cases."""
     names = inventory(suite)
     roots = [root / f"worker-{leg}" for leg in range(len(PIECE_SECONDS[suite]))]
-    paths = [write_leg(directory, suite, leg, names) for leg, directory in enumerate(roots)]
+    paths = [write_leg(directory, suite, leg, names, f"{leg}/{len(roots)}") for leg, directory in enumerate(roots)]
     union(suite, roots, root / "positive", "a" * 40, "b" * 40)
     originals = [path.read_bytes() for path in paths]
     dropped = names[-1]
@@ -105,6 +147,8 @@ def suite_controls(suite: str, root: Path) -> None:
         refused("changed " + field, roots)
     paths[0].write_bytes(originals[0])
     log_controls(suite, roots, paths, refused)
+    read_once(suite, roots, root / "once")
+    schedule_controls(suite, root, names, refused)
     log = roots[0] / (f"{suite}__0.log")
     unsealed = {key: field for key, field in value.items() if key != "log"}
     for label, text in (("masked failing log", "1 checks: 0 PASS, 1 FAIL\n"), ("empty log of one leg", ""),

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -89,18 +90,24 @@ def union(suite: str, roots: list[Path], output: Path, head: str, tree: str) -> 
     paths = sorted(path for root in roots for path in root.glob(f"cases/{suite}__*.json"))
     receipts = read_receipts(paths)
     observations = verify(names, receipts, suite, head, tree)
-    expected = {f"{suite}__{leg}" for leg in range(len(PIECE_SECONDS[suite]))}
+    # one receipt for each leg of the schedule and no other, or a log could be missing from the legs counted here
+    total = len(PIECE_SECONDS[suite])
+    if sorted(str(value["shard"]) for value in receipts) != sorted(f"{leg}/{total}" for leg in range(total)):
+        raise ValueError(f"the receipts are not one for each of the {total} scheduled legs")
+    expected = {f"{suite}__{leg}" for leg in range(total)}
     logs = [path for root in roots for path in root.glob(f"{suite}__*.log")]
     if len(logs) != len(expected) or {path.stem for path in logs} != expected:
         raise ValueError("missing or duplicated executed leg log")
     # each log must be the one its leg wrote (#1322): a cut one still has a tally, and its checks would be missed
     written = {f"{suite}__{value['shard'].partition('/')[0]}": value.get("log") for value in receipts}
-    for path in logs:
+    texts = {}
+    for path in sorted(logs, key=lambda path: path.name):
         if written[path.stem] is None:
             raise ValueError(f"the receipt of {path.stem} names no log")
-        if log_identity(path) != written[path.stem]:
+        data = path.read_bytes()   # read once: the bytes compared are the bytes counted and joined
+        if log_identity(data) != written[path.stem]:
             raise ValueError(f"the log of {path.stem} is not the one its receipt names")
-    texts = {path.stem: path.read_text() for path in sorted(logs, key=lambda path: path.name)}
+        texts[path.stem] = io.StringIO(data.decode(), newline=None).read()
     # each leg by itself (#1301): joined, the other legs' tallies would stand in for a leg that printed none
     for leg, text in texts.items():
         checks, failures, matched, unparsed, skipped = scan(text)
