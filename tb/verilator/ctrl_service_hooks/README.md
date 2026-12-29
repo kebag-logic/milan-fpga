@@ -406,19 +406,18 @@ A mutant whose name ends in a bracket saying "earlier" restores a rule, or the c
 
 ## Results
 
-The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz. Each had its own build, and its groups shared two simulations at 1x1 and one at 8x8 ([One run for all groups](#one-run-for-all-groups)).
-The two at 1x1 were simulated at `0e4944d4` and their logs graded at `87b6a355`; the two at 8x8 were simulated and graded at `87b6a355`. Between the two commits no firmware, SoC, script or grading rule changed but one label: a window in a save counts as under the composed load.
-The rules of [What a run owes](#what-a-run-owes) are newer. The four logs were graded again with them: every row and every finding is the same, and nothing is refused. These logs are older than the record that `--regrade` asks for, so the model each was made with was taken from its `results.json` and its script compared with the group's.
+The four runs are at the product clock, the CPU at 100 MHz on `sys` and the bus at 100 MHz, all at `2fc660e5`. Each had its own build, and its groups shared three simulations ([One run for all groups](#one-run-for-all-groups)).
+A later change of the control firmware needs its own run.
 Every verdict here is against the 20 ms bound, plus the path's wait where it has one. The two wider bounds of [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) are not applied, and they would change no verdict here: the only services over 20 ms are over 60 ms ([Findings](#findings)).
-No run refused a path, so every path of every hook has a figure. The two idle runs exit 0 with `--record-findings`. The two answering runs exit 1, by H-COUNTERS' ordering findings alone ([Findings](#findings)).
+No run refused a path, so every path of every hook has a figure. All four runs exit 0 with `--record-findings`.
 Every path over its bound is a `LATE` finding, listed in the run's `table.md`.
 
 | Point | Arm | Groups | Paths | Refusals | Ordering findings | `NARROW` | `LATE` |
 |---|---|---:|---:|---:|---:|---:|---:|
 | 1x1 | idle | 132 | 1007 | 0 | 0 | 0 | 7 |
-| 1x1 | answering | 135 | 1036 | 0 | 16 | 0 | 7 |
+| 1x1 | answering | 135 | 1036 | 0 | 0 | 0 | 7 |
 | 8x8 | idle | 118 | 1073 | 0 | 0 | 0 | 7 |
-| 8x8 | answering | 121 | 1124 | 0 | 32 | 0 | 7 |
+| 8x8 | answering | 121 | 1124 | 0 | 0 | 0 | 7 |
 
 Each hook's longest service, alone and under the composed load, in ms against 20; a normative wait is taken off, and bold is over the bound.
 
@@ -426,27 +425,27 @@ Each hook's longest service, alone and under the composed load, in ms against 20
 
 | Hook | Alone, idle | Alone, answering | Under load, idle | Under load, answering |
 |---|---:|---:|---:|---:|
-| H-ADP | 1.67 | 1.63 | 4.88 | 4.77 |
-| H-DISC | 0.26 | 0.27 | 4.29 | 4.12 |
-| H-ACMP | 3.46 | 2.37 | **64.32** | **63.98** |
-| H-AECP | 5.15 | 5.15 | **61.87** | **61.94** |
-| H-NOTIFY | 3.12 | 3.42 | 3.07 | 3.07 |
-| H-COUNTERS | - | 2.21 | - | 4.39 |
-| H-MAAP | 2.33 | 2.30 | 4.92 | 4.81 |
-| H-SRP | 9.40 | 9.29 | 10.45 | 10.61 |
+| H-ADP | 1.56 | 1.56 | 4.95 | 4.82 |
+| H-DISC | 0.25 | 0.27 | 4.28 | 4.23 |
+| H-ACMP | 2.74 | 3.00 | **64.28** | **63.98** |
+| H-AECP | 5.28 | 5.28 | **61.82** | **61.89** |
+| H-NOTIFY | 3.28 | 3.41 | 4.04 | 4.04 |
+| H-COUNTERS | - | 2.16 | - | 5.24 |
+| H-MAAP | 2.39 | 2.31 | 4.99 | 4.86 |
+| H-SRP | 9.32 | 9.21 | 10.40 | 10.56 |
 
 8x8:
 
 | Hook | Alone, idle | Alone, answering | Under load, idle | Under load, answering |
 |---|---:|---:|---:|---:|
-| H-ADP | 3.24 | 3.20 | 7.31 | 6.24 |
-| H-DISC | 0.36 | 0.42 | 6.10 | 5.63 |
-| H-ACMP | 4.81 | 5.00 | **66.64** | **66.31** |
-| H-AECP | 5.23 | 5.23 | **62.08** | **62.16** |
-| H-NOTIFY | 2.85 | 2.96 | 3.82 | 3.82 |
-| H-COUNTERS | - | 12.63 | - | 5.92 |
-| H-MAAP | 3.20 | 3.16 | 6.22 | 6.22 |
-| H-SRP | 11.79 | 11.79 | 13.75 | 14.03 |
+| H-ADP | 3.05 | 3.27 | 7.30 | 7.12 |
+| H-DISC | 0.45 | 0.42 | 6.10 | 5.93 |
+| H-ACMP | 5.70 | 5.05 | **66.37** | **66.05** |
+| H-AECP | 5.38 | 5.38 | **62.35** | **62.39** |
+| H-NOTIFY | 2.83 | 2.95 | 3.71 | 3.71 |
+| H-COUNTERS | - | 12.52 | - | 5.82 |
+| H-MAAP | 3.59 | 3.34 | 7.13 | 6.21 |
+| H-SRP | 11.70 | 11.70 | 13.51 | 13.11 |
 
 The paths over their bound of each hook's paths, and its ordering check: the instances it applied to, those it left undecided in brackets, and its findings.
 
@@ -457,23 +456,22 @@ The paths over their bound of each hook's paths, and its ordering check: the ins
 | H-ACMP | 6 of 181 | 6 of 183 | 6 of 192 | 6 of 194 | 6813 (0), 0 / 6824 (0), 0 | 6057 (0), 0 / 6068 (0), 0 |
 | H-AECP | 1 of 192 | 1 of 198 | 1 of 205 | 1 of 215 | 7 (0), 0 / 7 (0), 0 | 14 (0), 0 / 14 (0), 0 |
 | H-NOTIFY | 0 of 13 | 0 of 19 | 0 of 21 | 0 of 31 | 13 (0), 0 / 19 (0), 0 | 21 (0), 0 / 31 (0), 0 |
-| H-COUNTERS | - | 0 of 9 | - | 0 of 23 | not applied / 16 (0), 16 | not applied / 32 (0), 32 |
-| H-MAAP | 0 of 165 | 0 of 167 | 0 of 169 | 0 of 171 | 245 (0), 0 / 250 (0), 0 | 230 (0), 0 / 235 (0), 0 |
+| H-COUNTERS | - | 0 of 9 | - | 0 of 23 | not applied / 16 (0), 0 | not applied / 32 (0), 0 |
+| H-MAAP | 0 of 165 | 0 of 167 | 0 of 169 | 0 of 171 | 249 (0), 0 / 254 (0), 0 | 230 (0), 0 / 235 (0), 0 |
 | H-SRP | 0 of 200 | 0 of 202 | 0 of 211 | 0 of 213 | 1 (0), 0 / 1 (0), 0 | 2 (0), 0 / 2 (0), 0 |
 
 H-COUNTERS' paths on the answering arm, in ms against 20:
 
 | Path | 1x1 | 8x8 |
 |---|---:|---:|
-| `counters.first`, a change of STREAM_INPUT 0 | 0.70 | 1.14 |
-| `counters.all`, ALL, as one path | 2.21 | 12.63 |
-| `counters.held`, the held push, from its eligibility | -0.02 | -0.23 |
-| `counters.loaded`, under the composed load | 4.39 | 5.92 |
+| `counters.first`, a change of STREAM_INPUT 0 | 0.69 | 1.15 |
+| `counters.all`, ALL, as one path | 2.16 | 12.52 |
+| `counters.held`, the held push, from its eligibility | 6.98 | 7.08 |
+| `counters.loaded`, under the composed load | 5.24 | 5.82 |
 
-`counters.held` is below zero at 1x1 and 8x8: its last notice is committed before the second is up. That is the fault H-COUNTERS' ordering check reports ([#1234](https://github.com/kebag-logic/milan-fpga/issues/1234)).
+The firmware waits 1007 ms from the first notice's departure, so the held push is committed about 7 ms after its second is up ([`aecp.h`](../../../sw/firmware/ctrl/aecp/aecp.h), `AECP_COUNTERS_WAIT_MS`).
 
-**The plants.** All 16, at 1x1 and the product clock, at `a3d24fdf`, on the four runs' firmware. Each was a build and a run of its own and was caught by its own words, a late plant on the path it delays, exit 0.
-`counters-order` is a weak control until [#1234](https://github.com/kebag-logic/milan-fpga/issues/1234) is repaired: the unplanted firmware gives an `ORDER H-COUNTERS` finding too, of pushes less than a millisecond short of the second. The planted pushes are 101 ms apart, which only the plant explains.
+**The plants.** All 16, at 1x1 and the product clock: the two of H-COUNTERS at `2fc660e5`, the others at `a3d24fdf`. Each was a build and a run of its own and was caught by its own words, a late plant on the path it delays, exit 0.
 
 | Plant | Its first finding |
 |---|---|
@@ -487,8 +485,8 @@ H-COUNTERS' paths on the answering arm, in ms against 20:
 | `aecp-order` | `ORDER H-AECP`: `aecp.lock_entity.if0`'s response precedes any face commit since its receive commit |
 | `notify-late` | `LATE H-NOTIFY: hooks-late-notify.set_name.if0: 34.041 ms against its bound 20 ms` |
 | `notify-order` | `ORDER H-NOTIFY`: `aecp_fanout.set_name.if0`, a notification precedes its response |
-| `counters-late` | `LATE H-COUNTERS: counters.first.if0: 32.050 ms against its bound 20 ms` |
-| `counters-order` | `ORDER H-COUNTERS`: descriptor `0x0005 0` to one recipient on interface 0, pushes 101.373 ms apart at the wire, under 1000 ms |
+| `counters-late` | `LATE H-COUNTERS: counters.first.if0: 32.048 ms against its bound 20 ms` |
+| `counters-order` | `ORDER H-COUNTERS`: descriptor `0x0005 0` to one recipient on interface 0, pushes 101.254 ms apart at the wire, under 1000 ms |
 | `maap-late` | `LATE H-MAAP: hooks-late-maap.defend.if0: 32.511 ms against its bound 20 ms` |
 | `maap-order` | `ORDER H-MAAP`: the allocation report follows no DA_GATE publication |
 | `srp-late` | `LATE H-SRP: hooks-late-srp.listener_ready.if0: 32.788 ms against its bound 20 ms` |
@@ -499,31 +497,31 @@ H-COUNTERS' paths on the answering arm, in ms against 20:
 At the product clock every hook is within its 20 ms bound at both points and on both arms, alone and under the composed load, with one exception that the test itself makes.
 Before the firmware cuts most hooks missed under that load ([History](#history)).
 
-- **The one exception, `backlog-owed`.** Seven of its rows are over 20 ms in each run, 62 to 67 ms: six of H-ACMP's and one of H-AECP's. The group fills the ACMP transmit ring and holds the egress for 60 ms while the load arrives, so no row that waits for the egress can be faster. The time behind the hold is 2 to 7 ms. [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) counts the wait for a full ring in the budget, so these rows stay `LATE`; every command is still answered inside its 200 ms (ACMP) and 240 ms (AECP).
-- **H-COUNTERS sends too early.** On the answering arm one descriptor's two pushes to one recipient leave 999.983 ms apart at 1x1 and 999.774 ms at 8x8, and Milan v1.2 5.4.5.2 (Table 5.22) allows one a second. `aecp.c` counts the second from the whole millisecond in which the first push left. Each recipient's pair is an `ORDER` finding, so both answering runs exit 1. The repair is [#1234](https://github.com/kebag-logic/milan-fpga/issues/1234).
-- **Waits that timed out.** At 8x8 on the idle arm eleven SRP groups went on after 10 to 13 waits for a quiet CPU had timed out in each: `srp-bound` and the ten `srp-register` groups. On the answering arm none of them did. So their paths met a CPU that was still busy: `srp.register_burst.t2.r0.if0` takes 6.75 ms on the idle arm and 1.80 ms on the answering one. Every path of these groups is within its bound.
-- **No refusal, no path within its bound by less than the layout swing,** and no other ordering finding. Every ordering check applied on every arm that can apply it. At 8x8 H-DISC's leaves one instance undecided on each arm ([Grading](#grading)).
+- **The one exception, `backlog-owed`.** Seven of its rows are over 20 ms in each run, 62 to 66 ms: six of H-ACMP's and one of H-AECP's. The group fills the ACMP transmit ring and holds the egress for 60 ms while the load arrives, so no row that waits for the egress can be faster. The time behind the hold is 2 to 6 ms. [FR_NFR.md 3.4.1](../../../docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing) counts the wait for a full ring in the budget, so these rows stay `LATE`; every command is still answered inside its 200 ms (ACMP) and 240 ms (AECP).
+- **Waits that timed out.** At 8x8 on the idle arm eleven SRP groups went on after 10 to 14 waits for a quiet CPU had timed out in each: `srp-bound` and the ten `srp-register` groups. On the answering arm none of them did. So their paths met a CPU that was still busy: `srp.register_burst.t2.r0.if0` takes 7.13 ms on the idle arm and 1.91 ms on the answering one. Every path of these groups is within its bound.
+  Two more waits time out, both after their group's last path has ended, so no figure depends on them. `hooks-late-disc`, in all four runs, waits 400 ms for the bound sink's timer to be armed; an ENTITY_DEPARTING cancels that timer, and the cancel is the path's end. `aecp-reboot`, which only the answering arm has, ends with a wait for a quiet CPU; the accepted REBOOT before it has stopped the service loop.
+- **No refusal, no ordering finding, and no path within its bound by less than the layout swing.** Every ordering check applied on every arm that can apply it. At 8x8 H-DISC's leaves one instance undecided on each arm ([Grading](#grading)).
 
 What each hook's worst path is, without `backlog-owed`:
 
 | Hook | Point | Alone | Margin | Under load | Margin |
 |---|---|---|---|---|---|
-| H-ADP | 1x1 | 1.67, `save-flight.held.adp.if0` | 1998 of 2000 | 4.88, `backlog-adp@blank-1.service.adp.last.if0` | 1995 of 2000 |
-| H-ADP | 8x8 | 3.24, `save-starved.held.adp.if1` | 1997 of 2000 | 7.31, `backlog-adp@blank-aged2-5.service.adp.last.if0` | 1993 of 2000 |
-| H-DISC | 1x1 | 0.27, `acmp.tmr_no_adp.if0` | 200 of 200 | 4.29, `backlog-adp@blank-1.adp_available.if0` | 196 of 200 |
-| H-DISC | 8x8 | 0.42, `acmp.tmr_no_adp.if1` | 200 of 200 | 6.10, `backlog-adp@blank-aged2-5.adp_available.if0` | 194 of 200 |
-| H-ACMP | 1x1 | 3.46, `acmp.register_burst.t2.if0` | 197 of 200 | 4.89, `backlog-adp@blank-1.service.acmp.last.if0` | 195 of 200 |
-| H-ACMP | 8x8 | 5.00, `acmp.register_burst.t1.if0` | 195 of 200 | 7.52, `backlog-adp@verify-aged2-5.service.acmp.last.if0` | 192 of 200 |
-| H-AECP | 1x1 | 5.15, `aecp.held.read_descriptor.if0` | 235 of 240 | 3.85, `backlog-adp@program-7.service.aecp.last.if0` | 236 of 240 |
-| H-AECP | 8x8 | 5.23, `aecp.held.read_descriptor.if0` | 235 of 240 | 4.91, `backlog.service.aecp.last.if1` | 235 of 240 |
-| H-NOTIFY | 1x1 | 3.42, `aecp_fanout.add_audio_mappings_output.if0` | 237 of 240 | 3.07, `hooks-load-notify.set_name.if0` | 237 of 240 |
-| H-NOTIFY | 8x8 | 2.96, `aecp_fanout.remove_audio_mappings_output.if1` | 237 of 240 | 3.82, `hooks-load-notify.set_name.if0` | 236 of 240 |
-| H-COUNTERS | 1x1 | 2.21, `counters.all.if0` | 998 of 1000 | 4.39, `counters.loaded.if0` | 996 of 1000 |
-| H-COUNTERS | 8x8 | 12.63, `counters.all.if0` | 987 of 1000 | 5.92, `counters.loaded.if0` | 994 of 1000 |
-| H-MAAP | 1x1 | 2.33, `save-flight.held.maap.if0` | 498 of 500 | 4.92, `backlog-adp@blank-1.service.maap.last.if0` | 495 of 500 |
-| H-MAAP | 8x8 | 3.20, `save-starved.held.maap.if1` | 497 of 500 | 6.22, `backlog.service.maap.last.if0` | 494 of 500 |
-| H-SRP | 1x1 | 9.40, `save-starved.held.srp.if0` | 171 of 180 | 10.61, `backlog-adp@program-7.service.srp.last.if0` | 169 of 180 |
-| H-SRP | 8x8 | 11.79, `save-starved.held.srp.if1` | 168 of 180 | 14.03, `hooks-load-counters.service.srp.last.if1` | 166 of 180 |
+| H-ADP | 1x1 | 1.56, `save-flight.held.adp.if0` | 1998 of 2000 | 4.95, `backlog-adp@blank-1.service.adp.last.if0` | 1995 of 2000 |
+| H-ADP | 8x8 | 3.27, `save-starved.held.adp.if1` | 1997 of 2000 | 7.30, `backlog-adp@blank-aged2-7.service.adp.last.if0` | 1993 of 2000 |
+| H-DISC | 1x1 | 0.27, `acmp.tmr_no_adp.if0` | 200 of 200 | 4.28, `backlog-adp@blank-aged2-7.adp_available.if0` | 196 of 200 |
+| H-DISC | 8x8 | 0.45, `hooks-disc-aging.tmr_no_adp.if1` | 200 of 200 | 6.10, `backlog-adp@blank-aged2-7.adp_available.if0` | 194 of 200 |
+| H-ACMP | 1x1 | 3.00, `save-held.held.acmp.if0` | 197 of 200 | 4.96, `backlog-adp@blank-1.service.acmp.last.if0` | 195 of 200 |
+| H-ACMP | 8x8 | 5.70, `acmp.register_burst.t1.if0` | 194 of 200 | 7.43, `backlog-adp@verify-aged2-6.service.acmp.last.if0` | 193 of 200 |
+| H-AECP | 1x1 | 5.28, `aecp.held.read_descriptor.if0` | 235 of 240 | 4.22, `hooks-load-notify.service.aecp.last.if0` | 236 of 240 |
+| H-AECP | 8x8 | 5.38, `aecp.held.read_descriptor.if0` | 235 of 240 | 4.89, `backlog.service.aecp.last.if1` | 235 of 240 |
+| H-NOTIFY | 1x1 | 3.41, `aecp_fanout.remove_audio_mappings_output.if0` | 237 of 240 | 4.04, `hooks-load-notify.set_name.if0` | 236 of 240 |
+| H-NOTIFY | 8x8 | 2.95, `aecp_fanout.remove_audio_mappings_output.if1` | 237 of 240 | 3.71, `hooks-load-notify.set_name.if0` | 236 of 240 |
+| H-COUNTERS | 1x1 | 2.16, `counters.all.if0` | 998 of 1000 | 5.24, `counters.loaded.if0` | 995 of 1000 |
+| H-COUNTERS | 8x8 | 12.52, `counters.all.if0` | 987 of 1000 | 5.82, `counters.loaded.if0` | 994 of 1000 |
+| H-MAAP | 1x1 | 2.39, `save-flight.held.maap.if0` | 498 of 500 | 4.99, `backlog-adp@blank-1.service.maap.last.if0` | 495 of 500 |
+| H-MAAP | 8x8 | 3.59, `save-held.held.maap.if1` | 496 of 500 | 7.13, `backlog-adp@verify-aged2-5.service.maap.last.if0` | 493 of 500 |
+| H-SRP | 1x1 | 9.32, `save-starved.held.srp.if0` | 171 of 180 | 10.56, `backlog-adp@program-aged2-4.service.srp.last.if0` | 169 of 180 |
+| H-SRP | 8x8 | 11.70, `save-starved.held.srp.if1` | 168 of 180 | 13.51, `backlog-adp@program-aged2-3.service.srp.last.if1` | 166 of 180 |
 
 ## History
 
