@@ -23,13 +23,20 @@
 #
 # Adding a new unjustified tie therefore breaks the build; keeping one costs
 # exactly one allowlist line naming the reason and its record. Exit codes:
-#   0 = clean · 1 = unjustified never-overridden tie(s) · 2 = inputs missing.
+#   0 = clean · 1 = unjustified never-overridden tie(s) · 2 = inputs missing,
+#   a port or a wiring line in a form that is not read, or a plant not found.
 #
 #   scripts/check_tied_inputs.sh            # report + gate
 #   SOC=<file> scripts/check_tied_inputs.sh # gate an alternative wiring file
 #                                           # (used to prove the gate bites)
 #
-# Wired into syn/yosys/run.sh as a trailing FATAL gate.
+# Wired into syn/yosys/run.sh as a trailing FATAL gate. It reads text only, in
+# a second or two, so it can also run alone before anything is synthesised.
+#
+# A STRUCT INPUT carries many values, and one dead field hides behind the live
+# ones. scripts/check_struct_inputs.py, called from here, reads its wiring in
+# LiteX. syn/yosys/check_struct_fields.py reads the fields where the RTL makes
+# them; that needs Yosys, so run.sh calls it beside this script.
 #
 # STRICT MODE (Rule 13). Two extractions below are allowed to come back empty
 # and say so with `|| true`, because "this pattern matched nothing" is a
@@ -77,7 +84,8 @@ require_inputs() {
   [ -r "$SOC" ] || { echo "check_tied_inputs: missing $SOC"; exit 2; }
 }
 
-#! input ports of the RTL wrapper (flat ANSI header, `input wire ...`)
+#! input ports of the RTL wrapper (flat ANSI header, `input wire ...`), plain or of a
+#  struct type of a package (`input wire name_t port`, `package::name_t`)
 #
 #  PARSE FROM THE FRONT, NEVER FROM THE BACK. This used to strip everything up
 #  to the LAST `wire|logic` on the line, which is the whole line when a
@@ -86,7 +94,8 @@ require_inputs() {
 #  out of the inventory, and turned their (correctly wired) dict entries into
 #  reported STALE drift. A port's declaration is a prefix, so it is peeled off
 #  a prefix at a time: comments first, then `input`, then the type keyword,
-#  then signedness, then the width.
+#  then signedness, then a package's struct type, then the width. A type is known by
+#  its `_t`; any other word before the name leaves the port unread, and the count refuses it.
 #
 #  A DROPPED PORT IS A GATE FAILURE, not a quiet zero. The bug above was
 #  invisible precisely because a line that parsed to nothing simply vanished,
@@ -96,7 +105,7 @@ read_rtl_inputs() {
   local hdr n_lines n_names
   hdr="$(sed -n '/^module milan_datapath/,/^);/p' "$RTL" | sed -E 's://.*$::')"
   rtl_inputs="$(grep -E '^\s*input\s' <<< "$hdr" \
-    | sed -E 's/^\s*input\s+//; s/^(wire|logic|reg)\s+//; s/^(signed|unsigned)\s+//; s/^\[[^]]*\]\s*//; s/[,)].*$//; s/\s+$//; s/^\s+//' \
+    | sed -E 's/^\s*input\s+//; s/^(wire|logic|reg)\s+//; s/^(signed|unsigned)\s+//; s/^([A-Za-z_][A-Za-z0-9_]*::)?[A-Za-z_][A-Za-z0-9_]*_t\s+//; s/^\[[^]]*\]\s*//; s/[,)].*$//; s/\s+$//; s/^\s+//' \
     | grep -E '^[A-Za-z_][A-Za-z0-9_]*$')" || true
   n_lines="$(grep -cE '^\s*input\s' <<< "$hdr")" || n_lines=0
   n_names=0; [ -z "$rtl_inputs" ] || n_names="$(grep -c . <<< "$rtl_inputs")"
@@ -209,6 +218,15 @@ report_stale_allowlist() {
   done <<< "$ALLOWLIST"
 }
 
+#! the struct inputs: a tie of the whole port, or of one field of it, that the lines above
+#  cannot show. Exit 2 is a wiring line it cannot read, or a planted tie it did not find.
+check_struct_ties() {
+  local rc=0
+  python3 "$R/scripts/check_struct_inputs.py" --soc "$SOC" || rc=$?
+  if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+  n_dead=$((n_dead+rc))
+}
+
 #! the verdict line, and the gate's exit status
 summarise() {
   echo "--------------------------------------------------------------"
@@ -217,6 +235,7 @@ summarise() {
     echo "TIED-INPUT GATE: FAIL — $n_dead unjustified never-overridden tie(s), $n_stale stale entr(y/ies)."
     echo "  Either drive the port from a real wiring site, or add a justified-tie"
     echo "  line (kw|reason|where the reason is recorded) to ALLOWLIST in $0."
+    echo "  A struct input, or a field of one, has no such line: drive it."
     exit 1
   fi
   echo "TIED-INPUT GATE: PASS ($n_ok justified tie(s), no unjustified ones)"
@@ -231,6 +250,7 @@ main() {
   n_tied=0; n_dead=0; n_ok=0; n_stale=0
   report_ties
   report_stale_allowlist
+  check_struct_ties
   summarise
 }
 
