@@ -304,7 +304,7 @@ The four runs of the table took 603 to 770 s each, side by side.
 The campaign grades what one CI-sized run cannot reach: the IEEE 1722-2016 B.3.4.1 announce interval (30 to 32 s), and the Milan v1.2 Table 5.50 advertise periods inside it.
 It is four units at the shipping 1x1 shape, each its own process on the same build, each with its own draw seed, each to its second ANNOUNCE.
 There is no time compression: every unit runs cycle by cycle for about 34.7 s of simulated time.
-Each unit is 342 draws, enough to keep the stimulus running past the latest second ANNOUNCE the firmware can draw, then the 250 ms tail.
+A unit is 342 draws without load and 324 with it, whose draws begin later, once the stream is on the wire: enough to keep the stimulus running past the latest second ANNOUNCE the firmware can draw, then the 250 ms tail.
 
 | Unit | Seed | Load |
 |---|---:|---|
@@ -320,44 +320,50 @@ python3 -B tb/verilator/ctrl_wire_timing/run.py --campaign --build-dir /tmp/wire
 ```
 
 Each unit grades every path above, and adds one announce interval and the advertise periods inside it.
-At `b6f1664c3f` the four units ran side by side on one build, each one single-threaded process on a busy shared host, in 5.1 to 5.4 h each, 1.8 to 1.9 ms of simulated time a second.
-The datapath and the mailbox crossing changed a little after it (#1273, #1277, #1285); the runs under [Results](#results) hold those changes, the campaign does not:
+At `3eea6f9530` the four units ran side by side on one build, each one single-threaded process on a busy shared host, in 3.1 to 3.2 h each, about 3 ms of simulated time a second:
 
 | Path (N: min / mean / max ms) | bound ms | unit 0, seed 1, none | unit 1, seed 2, none | unit 2, seed 3, composed | unit 3, seed 4, composed | smallest margin ms | verdict |
 |---|---:|---|---|---|---|---:|---|
-| `acmp.bind_rx` | 200.0 | 342: 0.116 / 0.292 / 1.059 | 342: 0.117 / 0.308 / 1.066 | 342: 1.788 / 2.021 / 2.735 | 342: 1.798 / 2.024 / 2.808 | 197.19 | PASS |
-| `acmp.bind_to_probe_tx` | - | 342: 0.147 / 0.322 / 1.090 | 342: 0.148 / 0.339 / 1.096 | 342: 1.819 / 2.052 / 2.765 | 342: 1.829 / 2.054 / 2.838 | - | - |
-| `acmp.probe_tx` | 200.0 | 342: 0.097 / 0.769 / 1.963 | 342: 0.097 / 0.829 / 1.881 | 342: 0.095 / 1.060 / 1.694 | 342: 0.095 / 1.097 / 1.720 | 198.04 | PASS |
-| `acmp.probe_tx.entity` | - | 342: 0.048 / 0.294 / 1.192 | 342: 0.056 / 0.306 / 1.225 | 342: 0.048 / 0.562 / 1.222 | 342: 0.047 / 0.604 / 1.196 | - | - |
-| `aecp.response` | 240.0 | 342: 0.079 / 0.376 / 1.155 | 342: 0.082 / 0.362 / 1.113 | 342: 0.114 / 0.703 / 1.666 | 342: 0.108 / 0.739 / 1.743 | 238.26 | PASS |
-| `aecp.response.get_avb_info` | - | 57: 0.128 / 0.406 / 1.031 | 57: 0.131 / 0.323 / 0.918 | 57: 0.160 / 0.717 / 1.565 | 57: 0.172 / 0.759 / 1.743 | - | - |
-| `maap.egress` | 11.0 | 5: 0.116 / 0.289 / 0.656 | 5: 0.100 / 0.257 / 0.465 | 5: 0.214 / 0.728 / 0.998 | 5: 0.872 / 0.916 / 1.000 | 10.00 | PASS |
-| `maap.probe_interval` | 600.0 | 3: 523.547 / 535.149 / 554.406 | 3: 523.780 / 535.163 / 554.365 | 3: 524.330 / 535.408 / 553.845 | 3: 523.895 / 535.380 / 554.128 | 23.55 | PASS |
-| `maap.interval_error` | 11.0 | 4: 0.106 / 0.368 / 0.505 | 4: 0.051 / 0.323 / 0.655 | 4: 0.048 / 0.329 / 0.784 | 4: 0.015 / 0.091 / 0.128 | 10.22 | PASS |
-| `maap.announce_interval` | 32000.0 | 1: 30555.894 / 30555.894 / 30555.894 | 1: 30555.949 / 30555.949 / 30555.949 | 1: 30555.216 / 30555.216 / 30555.216 | 1: 30555.985 / 30555.985 / 30555.985 | 555.22 | PASS |
-| `adp.egress` | 400.0 | 5: 0.073 / 0.222 / 0.528 | 5: 0.129 / 0.360 / 0.773 | 5: 0.320 / 0.586 / 0.827 | 5: 0.264 / 0.759 / 1.244 | 199.21 | PASS |
-| `adp.advertise_period` | 9400.0 | 4: 6957.456 / 7753.278 / 8978.665 | 4: 6957.363 / 7753.277 / 8978.678 | 4: 6956.702 / 7753.185 / 8978.836 | 4: 6957.451 / 7753.449 / 8979.661 | 420.34 | PASS |
-| `egress.acmp.first` | - | 1026: 1.82 / 1.82 / 1.83 us | 1026: 1.82 / 1.82 / 1.83 us | 5130: 1.82 / 1.83 / 3.08 us | 5130: 1.82 / 1.83 / 3.17 us | - | - |
-| `egress.maap.first` | - | 6: 1.60 / 1.60 / 1.61 us | 6: 1.60 / 1.60 / 1.61 us | 1653: 1.60 / 1.61 / 2.73 us | 1652: 1.60 / 1.61 / 2.69 us | - | - |
+| `acmp.bind_rx` | 200.0 | 342: 0.116 / 0.308 / 1.063 | 342: 0.116 / 0.313 / 1.073 | 324: 1.809 / 2.065 / 2.853 | 324: 1.820 / 2.074 / 2.825 | 197.15 | PASS |
+| `acmp.bind_to_probe_tx` | - | 342: 0.147 / 0.338 / 1.095 | 342: 0.148 / 0.344 / 1.103 | 324: 1.839 / 2.095 / 2.884 | 324: 1.851 / 2.104 / 2.856 | - | - |
+| `acmp.probe_tx` | 200.0 | 342: 0.097 / 0.786 / 1.973 | 342: 0.097 / 0.824 / 1.894 | 324: 0.095 / 1.091 / 1.922 | 324: 0.095 / 1.112 / 1.688 | 198.03 | PASS |
+| `acmp.probe_tx.entity` | - | 342: 0.046 / 0.312 / 1.210 | 342: 0.045 / 0.300 / 1.238 | 324: 0.048 / 0.600 / 1.182 | 324: 0.047 / 0.625 / 1.233 | - | - |
+| `aecp.response` | 240.0 | 342: 0.083 / 0.369 / 1.149 | 342: 0.085 / 0.381 / 1.133 | 324: 0.144 / 0.706 / 1.717 | 324: 0.143 / 0.739 / 1.713 | 238.28 | PASS |
+| `aecp.response.get_avb_info` | - | 57: 0.130 / 0.406 / 1.032 | 57: 0.127 / 0.375 / 0.990 | 54: 0.170 / 0.699 / 1.588 | 54: 0.170 / 0.913 / 1.592 | - | - |
+| `maap.egress` | 11.0 | 5: 0.188 / 0.220 / 0.252 | 5: 0.100 / 0.301 / 1.007 | 5: 0.827 / 0.890 / 0.967 | 5: 0.191 / 0.762 / 0.967 | 9.99 | PASS |
+| `maap.probe_interval` | 600.0 | 3: 523.989 / 535.144 / 553.950 | 3: 523.121 / 535.125 / 554.908 | 3: 524.110 / 535.398 / 553.971 | 3: 524.110 / 535.398 / 553.971 | 23.12 | PASS |
+| `maap.interval_error` | 11.0 | 4: 0.011 / 0.153 / 0.505 | 4: 0.029 / 0.618 / 0.908 | 4: 0.029 / 0.098 / 0.140 | 4: 0.029 / 0.257 / 0.776 | 10.09 | PASS |
+| `maap.announce_interval` | 32000.0 | 1: 30556.044 / 30556.044 / 30556.044 | 1: 30555.971 / 30555.971 / 30555.971 | 1: 30555.860 / 30555.860 / 30555.860 | 1: 30555.224 / 30555.224 / 30555.224 | 555.22 | PASS |
+| `adp.egress` | 400.0 | 5: 0.073 / 0.251 / 0.606 | 5: 0.119 / 0.376 / 0.717 | 5: 0.335 / 0.586 / 0.934 | 5: 0.238 / 0.597 / 0.850 | 199.19 | PASS |
+| `adp.advertise_period` | 9400.0 | 4: 6957.533 / 7753.303 / 8978.527 | 4: 6957.452 / 7753.301 / 8978.537 | 4: 6956.524 / 7753.167 / 8979.599 | 4: 6956.427 / 7753.247 / 8979.046 | 420.40 | PASS |
+| `egress.acmp.first` | - | 1026: 1.82 / 1.82 / 1.83 us | 1026: 1.82 / 1.82 / 1.83 us | 4860: 1.82 / 1.84 / 3.90 us | 4860: 1.82 / 1.84 / 3.91 us | - | - |
+| `egress.maap.first` | - | 6: 1.60 / 1.60 / 1.61 us | 6: 1.60 / 1.61 / 1.61 us | 1642: 1.60 / 1.62 / 3.68 us | 1642: 1.60 / 1.62 / 3.50 us | - | - |
 
-The load columns are the grader's three counts, as in [Results](#results): queued, as offers (those a timer's arm queued) / frames / echoes skipped; delivered inside the run, as offers whole (in part) / frames; and the expiries met:
+The line and the load, as in [Results](#results):
 
-| Run | findings | censored | simulated ms | ready ms | queued | delivered | expiries met |
-|---|---:|---|---:|---:|---|---|---|
-| unit 0, seed 1, none | 0 | none | 34681 | 27.459 | none | none | - |
-| unit 1, seed 2, none | 0 | none | 34685 | 27.459 | none | none | - |
-| unit 2, seed 3, composed | 0 | none | 34683 | 27.459 | acmp 342 (0) / 21434 / 112, adp 10 (10) / 376 / 14, aecp 342 (0) / 20073 / 105, maap 6 (6) / 240 / 0 | acmp 342 (0) / 21434, adp 9 (0) / 337, aecp 342 (0) / 20073, maap 5 (0) / 200 | adp 9, maap 4 |
-| unit 3, seed 4, composed | 0 | none | 34669 | 27.459 | the same as unit 2 | the same as unit 2 | adp 9, maap 4 |
+| Run | streams on the line | frames | octets | mean / longest interval us | beat, bus cycles | received (back to back) | sent (back to back) |
+|---|---:|---:|---|---|---|---|---|
+| unit 0, seed 1, none | none | - | - | - | 6.4 | 1368 (0) | 1456 (0) |
+| unit 1, seed 2, none | none | - | - | - | 6.4 | 1368 (0) | 1456 (0) |
+| unit 2, seed 3, composed | 1 | 262530 | 234 | 125.000 / 128.02 | 6.4 | 41361 (40051) | 274627 (358) |
+| unit 3, seed 4, composed | 1 | 262436 | 234 | 125.000 / 128.02 | 6.4 | 41361 (40051) | 274533 (371) |
 
-Every unit passes with no finding and nothing censored, and both plants are caught on each log:
+| Run | findings | simulated ms | ready ms | queued | delivered | expiries met |
+|---|---:|---:|---:|---|---|---|
+| unit 0, seed 1, none | 0 | 34681 | 27.459 | none | none | - |
+| unit 1, seed 2, none | 0 | 34685 | 27.459 | none | none | - |
+| unit 2, seed 3, composed | 0 | 34449 | 27.459 | acmp 324 (0) / 20412 / 0, adp 10 (10) / 376 / 14, aecp 324 (0) / 19116 / 0, maap 6 (6) / 240 / 0 | acmp 324 (0) / 20412, adp 9 (0) / 337, aecp 324 (0) / 19116, maap 5 (0) / 200 | adp 9, maap 4 |
+| unit 3, seed 4, composed | 0 | 34437 | 27.459 | the same as unit 2 | the same as unit 2 | adp 9, maap 4 |
+
+Every unit passes with no finding, and both plants are caught on each log:
 
 - Each announce interval is 30,555.2 to 30,556.0 ms, strictly inside B.3.4.1's 30 to 32 s, 555.2 ms or more above its floor.
-- Every probe and announce interval is within 0.79 ms of its draw, and MAAP's egress is at most 1.00 ms on all 20 timer-driven frames: both inside the 11 ms reserve.
-- Each advertise period is 6,956.7 to 8,979.7 ms, inside Table 5.50's 5 to 9 s. The longest is 20.3 ms inside the strict 9,000 ms and 420.3 ms inside the graded 9,400 ms, and each ENTITY_AVAILABLE leaves within 1.3 ms of its delay.
-- Over the 1,368 draws the slowest ACMP transaction is a bind at 2.8 ms, and the slowest AEM response takes 1.8 ms; every bind has its own PROBE_TX, and every ACMP frame the entity sends and every AEM and MVU response carries SUCCESS.
-- No echo was skipped after its first ANNOUNCE, which would be a finding: the 231 skipped in each loaded unit were all queued before it. The entity answers MAAP's echoes with DEFENDs on the MAAP channel, 1,647 and 1,646, which is why each echo keeps its own match rather than a window of that channel.
+- Every probe and announce interval is within 0.91 ms of its draw, and MAAP's egress is at most 1.01 ms on all 20 timer-driven frames: both inside the 11 ms reserve.
+- Each advertise period is 6,956.4 to 8,979.6 ms, inside Table 5.50's 5 to 9 s. The longest is 20.4 ms inside the strict 9,000 ms and 420.4 ms inside the graded 9,400 ms, and each ENTITY_AVAILABLE leaves within 0.94 ms of its delay.
+- Over the 1,332 draws the slowest ACMP transaction is a bind at 2.9 ms, and the slowest AEM response takes 1.7 ms; every bind has its own PROBE_TX, and every ACMP frame the entity sends and every AEM and MVU response carries SUCCESS.
+- No echo was skipped after its first ANNOUNCE, which would be a finding: the 14 skipped in each loaded unit were all queued before it. The entity answers MAAP's echoes with DEFENDs on the MAAP channel, 1,636 in each loaded unit, which is why each echo keeps its own match rather than a window of that channel.
 - Of a loaded unit's 6 MAAP and 10 ADP deadline bursts, 5 and 9 are delivered and 4 and 9 meet an expiry: the probe deadline the final probe expiry's pass arms and cancels is delivered and meets none, and the next announce deadline and the last advertise timer fall past the log.
-- The delivered load frames and four a draw are the frames the model received: 42,044 and 1,368 are 43,412 in each loaded unit, and 1,368 in each unloaded one.
+- The delivered load frames and four a draw are the frames the model received: 40,065 and 1,296 are 41,361 in each loaded unit, and 1,368 in each unloaded one.
 
 ## Controls and self-test
 
