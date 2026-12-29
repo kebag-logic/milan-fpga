@@ -9,9 +9,6 @@ mark, and `crc_errors` never counts. `BytePHYPort` sets `last_be` in front of
 the checker, for every receiver: GMII, MII, the switched GMII/MII and RGMII.
 What else the core asks a PHY for goes through unchanged (OPTIONS).
 
-The MII receivers can end a frame on an octet that they made up from one
-nibble (#1298). The checker then judges that octet too.
-
 Tested by test_milan_phy_port.py, from the receive pins to the core's output.
 """
 
