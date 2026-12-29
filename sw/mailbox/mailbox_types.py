@@ -9,7 +9,8 @@ field once, and its width and comment come from ``mailbox.yaml``.
 ``TYPES`` holds what the contract does not say: a field's name in the type, and
 the order of the fields in a transfer, first field in the highest bits.
 Everything else is read from the contract. ``check`` refuses a contract field that no type carries, so a field
-added to the YAML cannot be forgotten on its way to the datapath.
+added to the YAML cannot be forgotten on its way to the datapath. It also refuses a question that carries a field
+its window does not hold while the request is open.
 
 The one-bit fields of a register in ``FLAGS`` form a type of their own, in the
 register's bit order. A flag added to the contract needs no change here.
@@ -17,11 +18,14 @@ register's bit order. A flag added to the contract needs no change here.
 ``side_types`` adds the types that differ between the two sides of the clock
 crossing: a request and an answer for each window, and the events. ``_sys_t``
 is the mailbox's side, ``_dp_t`` the datapath's. Their fields come from the
-contract's windows, from ``EVENTS`` and from ``DP_EVENTS``.
+contract's windows, from ``EVENTS`` and from ``DP_EVENTS``. ``_side_forms`` says
+apart from it what those types must be, and ``check`` compares the two before
+anything is written.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from dataclasses import dataclass
@@ -66,6 +70,11 @@ class SideMember:
     width: str
     bits: int
     doc: str
+
+
+#: The form of one field: its kind, ``logic`` or the name of another type, and the number of entries of each of
+#: its ranges, outer range first. No ranges: one bit, or one value of that type. None: a form this reader does not know.
+Shape = tuple[str, tuple[int, ...]] | None
 
 
 def _members(*rows: tuple[str, ...]) -> tuple[Member, ...]:
@@ -137,6 +146,13 @@ EventRow = tuple[str, tuple[str, ...], str]
 #: A type of one side: its name, what its value is and when it is valid, and its fields.
 SideType = tuple[str, str, tuple[SideMember, ...]]
 
+#: The window protocol: the types of each window ``w``, ``mbx_<w>_<key>``, and what each member carries, highest bits
+#: first. ``side_types`` does not read this table: it is what the types it makes are compared with.
+WINDOW_PROTOCOL = {"sys_req_t": (("req", "bit"), ("tag", "tag"), ("q", "question")),
+                   "sys_ans_t": (("ans_p", "bit"), ("tag", "tag"), ("data", "answer")),
+                   "dp_req_t": (("req", "bit"), ("q", "question")),
+                   "dp_ans_t": (("waiting", "bit"), ("data", "answer"))}
+
 
 def _fields(contract: Contract) -> dict[str, tuple[Register, Field, str]]:
     """Every field the types must carry: its register, itself, and the constant that counts its entries, if any."""
@@ -193,28 +209,78 @@ def _window_types(contract: Contract, window: Window) -> list[SideType]:
     ]
 
 
-def side_types(contract: Contract) -> list[SideType]:
+def side_types(contract: Contract, events: tuple[EventRow, ...] = EVENTS) -> list[SideType]:
     """The types that differ between the crossing's two sides: each one's name, when it is valid, and its fields."""
     out = [each for window in contract.face_windows for each in _window_types(contract, window)]
-    for side, clock, rows in (("sys", "mailbox", EVENTS), ("dp", "datapath", _dp_events())):
+    for side, clock, rows in (("sys", "mailbox", events), ("dp", "datapath", _dp_events(events))):
         valid = f"the datapath's events, in the {clock}'s clock and reset: each field says when it is valid"
         out.append((f"mbx_evt_{side}_t", valid, tuple(_event_member(contract, *row) for row in rows)))
     return out
 
 
-def _dp_events() -> tuple[EventRow, ...]:
+def _dp_events(events: tuple[EventRow, ...]) -> tuple[EventRow, ...]:
     """The events as the datapath's side names them."""
     unknown = sorted(set(DP_EVENTS) - {name for name, *_ in EVENTS})
     if unknown:
         raise ContractError(f"mailbox_types.DP_EVENTS names {unknown[0]}, which EVENTS does not have")
-    renamed = [(DP_EVENTS.get(name, (name, doc)), source) for name, source, doc in EVENTS]
+    renamed = [(DP_EVENTS.get(name, (name, doc)), source) for name, source, doc in events]
     return tuple((name, source, doc) for (name, doc), source in renamed)
 
 
+def _logic(bits: int) -> Shape:
+    """The form of a plain field: one bit has no range."""
+    return "logic", (bits,) if bits > 1 else ()
+
+
+def _side_forms(contract: Contract, events: tuple[EventRow, ...] = EVENTS) -> dict[str, list[tuple[str, Shape]]]:
+    """What the types of the two sides must be, by the window protocol and the records of the events. It shares
+    no calculation with ``side_types``, so an error there cannot give its own expected answer."""
+    tags = {r.name: f.width for r in contract.face_registers for f in r.fields if f.name == "TAG"}
+    out: dict[str, list[tuple[str, Shape]]] = {}
+    for w in contract.face_windows:
+        carried = {"bit": _logic(1), "tag": _logic(tags[w.status]), "question": (f"mbx_{w.name.lower()}_q_t", ()),
+                   "answer": _logic(sum(32 for _ in w.data))}
+        for key, members in WINDOW_PROTOCOL.items():
+            out[f"mbx_{w.name.lower()}_{key}"] = [(name, carried[what]) for name, what in members]
+    record = {(e.name, f"W{w.index}", f.name): f.width for e in contract.event_types for w in e.words for f in w.fields}
+    forms = [(name, _logic(sum(record[tuple(s.split("."))] for s in row) if "." in row[0] else 1))
+             for name, row, _ in events]
+    # the datapath's side has the same fields in the same places, some under a name of their own
+    own = {name: renamed for name, (renamed, _) in DP_EVENTS.items()}
+    return out | {"mbx_evt_sys_t": forms, "mbx_evt_dp_t": [(own.get(name, name), form) for name, form in forms]}
+
+
+def _spelled(member: tuple[str, Shape] | None) -> str:
+    """One member of a type for a message: its name, then its bits or the type it has."""
+    if member is None:
+        return "nothing"
+    name, (kind, ranges) = member
+    return f"{name} of {ranges[0] if ranges else 1} bits" if kind == "logic" else f"{name} of type {kind}"
+
+
+def _check_sides(contract: Contract, events: tuple[EventRow, ...], sides: list[SideType]) -> None:
+    """The types of the two sides have the members, the order and the widths of the window protocol."""
+    want, names = _side_forms(contract, events), [name for name, *_ in sides]
+    if names != list(want):
+        raise ContractError(f"the types of the two sides are {', '.join(names)}: the protocol has "
+                            f"{', '.join(want)}")
+    for name, _, members in sides:
+        got = [(m.name, _logic(m.bits) if m.bits else (m.width, ())) for m in members]
+        if got != want[name]:
+            have, need = next(pair for pair in itertools.zip_longest(got, want[name]) if pair[0] != pair[1])
+            raise ContractError(f"{name} has {_spelled(have)} where the protocol has {_spelled(need)}")
+
+
 def _check_joined(member: str, source: tuple[str, ...]) -> None:
-    """Of two words joined in one member, the first is the high one: the contract's names say which is which."""
-    if len(source) == 2 and not ("_HI" in source[0] and "_LO" in source[1]):
-        raise ContractError(f"{member} joins {source[0]} and {source[1]}: the high word comes first, the low one next")
+    """Two words joined in one member are the two halves of one pair, the high one first: the contract names them
+    ``..._HI`` and ``..._LO``, and the halves of an event's field stand in two words of its record."""
+    if len(source) != 2:
+        return
+    high, low = (re.sub(r"\.W\d+\.", ".", s) for s in source)
+    partner, halves = re.subn(r"_HI(?=\.|$)", "_LO", high)
+    if halves != 1 or low != partner:
+        raise ContractError(f"{member} joins {source[0]} and {source[1]}: the high word comes first, "
+                            "then the low word of the same pair")
 
 
 def _check_events(contract: Contract, events: tuple[EventRow, ...]) -> None:
@@ -252,11 +318,58 @@ def _check_table(types: tuple[StructType, ...]) -> None:
             _check_joined(f"{struct.name}.{member.name}", member.source)
 
 
-def check(contract: Contract, types: tuple[StructType, ...] = TYPES, events: tuple[EventRow, ...] = EVENTS) -> None:
-    """Every contract field is in exactly one type, or named in NOT_CARRIED, and each member is one the types can
-    hold."""
+def _sources(contract: Contract, member: Member) -> tuple[str, ...]:
+    """The contract fields one member carries, a group of flags as its flags."""
+    if member.source[0] not in FLAGS:
+        return member.source
+    return tuple(f"{FLAGS[member.source[0]]}.{f.name}" for f in _flags(contract, member.source[0]))
+
+
+def _homes(contract: Contract) -> dict[str, tuple[str, set[str]]]:
+    """Each type, the block, commit or window its fields belong to, and those fields."""
+    windows = {f"mbx_{w.name.lower()}_q_t": w for w in contract.face_windows}
+    published = {r.name for r in contract.pub_registers + contract.pub_source_registers + contract.pub_sink_registers}
+    asked = {n for w in contract.face_windows for n in w.request}
+    fields = [(s, s.partition(".")[0]) for s in _fields(contract) if s not in NOT_CARRIED]
+    out = {"mbx_pub_t": ("the publication block", {s for s, reg in fields if reg in published}),
+           "mbx_face_t": ("the settings of a commit", {s for s, reg in fields if reg not in published | asked})}
+    return out | {name: (f"the {w.name} window's request", {s for s, reg in fields if reg in w.request})
+                  for name, w in windows.items()}
+
+
+def _check_homes(contract: Contract, types: tuple[StructType, ...]) -> None:
+    """Each type carries the fields of its own block, commit or window, and no other: KL_mbx refuses a write to a
+    question's registers by the window's request list, so a field outside that list could move while it is asked."""
+    homes = _homes(contract)
+    if [t.name for t in types] != list(homes):
+        raise ContractError(f"the types are {', '.join(t.name for t in types)}: the contract needs {', '.join(homes)}")
+    for struct in types:
+        what, held = homes[struct.name]
+        for source in (s for m in struct.members for s in _sources(contract, m)):
+            if source not in held:
+                raise ContractError(f"{struct.name} carries {source}, which is not in {what}")
+
+
+def _check_question_names(contract: Contract, types: tuple[StructType, ...]) -> None:
+    """A question's member has the name of the contract field it carries, so two fields of one width cannot change
+    places: ``desc_`` may stand before it, and two joined words have the name of their pair."""
+    questions = {f"mbx_{w.name.lower()}_q_t": f"{w.name}_" for w in contract.face_windows}
+    for struct in (t for t in types if t.name in questions):
+        for member in struct.members:
+            reg, _, fld = member.source[0].partition(".")
+            named = fld if len(member.source) == 1 else reg.removeprefix(questions[struct.name]).removesuffix("_HI")
+            if member.name.removeprefix("desc_") != named.lower():
+                raise ContractError(f"{struct.name}.{member.name} carries {', '.join(member.source)}: a question's "
+                                    f"member is named after its field, {named.lower()}")
+
+
+def check(contract: Contract, types: tuple[StructType, ...] = TYPES, events: tuple[EventRow, ...] = EVENTS,
+          sides: list[SideType] | None = None) -> None:
+    """Every contract field is in exactly one type, or named in NOT_CARRIED, in the type of the block that holds it;
+    each member is one the types can hold; and the types of the two sides are those of the window protocol."""
     _check_table(types)
     _check_events(contract, events)
+    _check_sides(contract, events, side_types(contract, events) if sides is None else sides)
     fields = _fields(contract)
     carried: list[str] = []
     for struct in types:
@@ -267,7 +380,7 @@ def check(contract: Contract, types: tuple[StructType, ...] = TYPES, events: tup
                 if [f.lsb for f in flags] != list(range(len(flags)))[::-1]:
                     raise ContractError(f"{reg}: its one-bit fields are not its lowest bits in a row, so "
                                         f"{member.source[0]} would not read as the register does")
-                carried += [f"{reg}.{f.name}" for f in flags]
+                carried += _sources(contract, member)
                 continue
             unknown = [s for s in member.source if s not in fields]
             if unknown:
@@ -280,6 +393,8 @@ def check(contract: Contract, types: tuple[StructType, ...] = TYPES, events: tup
     if twice or lost:
         raise ContractError("; ".join([f"{s} is in two places of the types" for s in twice]
                                       + [f"{s} is in no type: add it to mailbox_types.TYPES" for s in lost]))
+    _check_homes(contract, types)
+    _check_question_names(contract, types)
 
 
 def _member_lines(contract: Contract, member: Member) -> str:
@@ -353,10 +468,6 @@ def assignments(contract: Contract, type_name: str, target: str) -> list[str]:
     return single + [line for loop in loops for line in loop]
 
 
-#: The form of one field: its kind, ``logic`` or the name of a flag type, and the number of entries of each of
-#: its ranges, outer range first. No ranges: one bit, or one group of flags. None: a form this reader does not know.
-Shape = tuple[str, tuple[int, ...]] | None
-
 #: What a reader of the package sees: a type's body, one field of it, and one range of a field:
 #: from a number, or from one below a constant, down to 0. Any other form is refused, not understood.
 STRUCT = re.compile(r"^  typedef struct packed \{\n(.*?)^  \} (\w+);$", re.M | re.S)
@@ -380,9 +491,7 @@ def layout(contract: Contract) -> dict[str, list[tuple[str, Shape]]]:
     """Every type's fields and their forms, from the contract alone."""
     out = {name: [(f.name.lower(), ("logic", ())) for f in _flags(contract, name)] for name in FLAGS}
     out |= {struct.name: [(m.name, _wanted(contract, m)) for m in struct.members] for struct in TYPES}
-    # a side member of one bit has no range, one that is a type of its own names it
-    return out | {name: [(m.name, ("logic", (m.bits,) if m.bits > 1 else ()) if m.bits else (m.width, ()))
-                         for m in members] for name, _, members in side_types(contract)}
+    return out | _side_forms(contract)
 
 
 def widths(contract: Contract) -> dict[str, list[tuple[str, int]]]:

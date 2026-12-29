@@ -4,7 +4,7 @@
 **Level:** developer and reviewer. You should know the [mailbox split](MAILBOX_SPLIT.md) and the [datapath's face](DATAPATH_FACE.md).
 
 This page is the agreed design of the interfaces between the FPGA, the mailbox, the firmware and the protocol stack.
-Section 6 lists the steps that lead there. Step F1 comes with this page; the other steps are planned.
+Section 6 lists the steps that lead there. Steps F1 to F3 are done; the other steps are planned.
 
 `F:` is this repository, `S:` is [tsn-c-stack](../../third_party/tsn-c-stack), and `F:.../` is `F:sw/firmware/ctrl/`.
 A line number is the line at commit `e84867d6b2` for `F:`, and at `79ed6ba` for `S:`, which is newer than this repository's pin until step S0. Later commits move the lines.
@@ -142,10 +142,10 @@ One `tsn_stack` with `init`, `input`, `timer`, `poll`, holding the composition, 
 | `milan_csr` | 302 | about 125 ports of protocols that leave the fabric | deletion at the switch-over |
 | `milan_datapath` | 226; since F3 165 | 80 control face, 41 memory ports of the hardware processor | 3.4 |
 | `KL_pp_shadow` | over 200 | the hardware protocol processor | deletion; do not touch |
-| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | over 200, 158, over 100; since F2 125, 89 and 36; since F3 `KL_mbx_cdc` 28 | each carries the control face again; the middle one twice, once in each clock | 3.3; two of them are generated |
+| `KL_chi_top`, `KL_mbx_cdc`, `KL_mbx` | before F2 over 200, 158 and over 100; now 125, 28 and 36 | each carried the control face again, the middle one twice, once in each clock | 3.3; two of them are generated |
 | `KL_chi_core` | 108 | host window | not in this plan |
 
-A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: the control face is written out, signal by signal, on five module faces and in the SoC builder. It is 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
+A count of 231 for the datapath includes five `input` lines of functions (`F:hdl/milan/milan_datapath.sv:2700`, `:2796`, `:3077`, `:3144`, `:3151`). The module has 226 ports. One cause is worth curing: before F2 the control face was written out, signal by signal, on five module faces and in the SoC builder. It was 80 ports at the datapath, 72 and 82 on the two sides of the crossing, which the two byte streams pass by, and over 100 each at `KL_mbx` and `KL_chi_top`. F2 made it 11 struct ports on the mailbox side, and F3 the same on the datapath side. The media modules are not wide: the largest has 36 ports (`KL_chan_map_capture`).
 
 ### 3.2 What the three tools accept
 
@@ -197,7 +197,7 @@ The fields of an event type are **not** valid together. The generator writes the
 
 - counter change, type and index: on the datapath side valid with a `valid` bit, one descriptor a cycle (`KL_mbx_cdc.sv:213`); on the mailbox side with a pulse (`:431-433`). Type `ffff` with index 0 means all descriptors (`:401-403`);
 - AVB, path and map-write: three independent pulses of one cycle, which may coincide (`:357`, `:434`);
-- link: a level, always valid (`:221`);
+- link: a level, always valid (`:221`). On the mailbox side it reads 0 after a reset until the first transfer, also while the datapath's link is up;
 - grandmaster identity and domain: on the datapath side the current values, taken when a transfer starts (`:370-375`); on the mailbox side held one cycle before the pulse (`:435-446`).
 
 Changes of one source inside one transfer post once (`:358-361`). That and every crossing primitive stay as they are.

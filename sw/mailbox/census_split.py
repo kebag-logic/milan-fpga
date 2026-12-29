@@ -444,7 +444,7 @@ def _table_findings(table: dict[str, dict[str, Face]], ports: dict, contract: An
                         "publication block"}.get(cls, "a field of contract 2.3's face block")
                 out.append(f"split {cls} port {port}: its carrier {', '.join(bad) or '(none)'} is not {what}")
                 continue
-            if cls == "M" or port not in ports:
+            if port not in ports or any(pool.get(c) is None for c in row.carrier):
                 continue
             per_entry = any(c in contract.per_entry for c in row.carrier)
             want = sum(pool[c] for c in row.carrier) * (contract.entries if per_entry else 1)
@@ -781,7 +781,7 @@ class Contract:
     pub: dict[str, int]
     events: dict[str, int]
     event_types: frozenset[str]
-    mbx_ports: frozenset[str]
+    mbx_ports: dict[str, int | None]
     per_entry: frozenset[str]
     entries: int
 

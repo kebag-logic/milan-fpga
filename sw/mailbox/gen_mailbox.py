@@ -341,6 +341,87 @@ def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Struct
     ]
 
 
+def _question_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.StructType, ...], Contract, str]]:
+    """A question and its window's request list that disagree, and halves of two pairs in one member, in the form of
+    `_type_arms`. Every field is in exactly one type in each of them."""
+    def without(register: str) -> Contract:
+        """The contract with the register declared, but gone from its window's request list."""
+        return dataclasses.replace(contract, face_windows=tuple(
+            dataclasses.replace(w, request=tuple(n for n in w.request if n != register))
+            for w in contract.face_windows))
+
+    def table(**changed: tuple[str, ...]) -> tuple[mailbox_types.StructType, ...]:
+        """The table with sources of the edit question or of the settings changed: a member's name = its sources."""
+        return tuple(dataclasses.replace(t, members=tuple(
+            dataclasses.replace(m, source=changed.get(m.name, m.source)) for m in t.members))
+                     if t.name in ("mbx_edit_q_t", "mbx_face_t") else t for t in mailbox_types.TYPES)
+
+    whole = mailbox_types.TYPES
+    rec, val = "EDIT_RECORD_{}.RECORD", "EDIT_VALUE_{}.VALUE"
+    return [
+        *((f"{name} gone from its window's request list", whole, without(name),
+           f"mbx_edit_q_t carries {name}.{name.split('_')[1]}, which is not in the EDIT window's request")
+          for name in ("EDIT_RECORD_HI", "EDIT_RECORD_LO", "EDIT_VALUE_HI", "EDIT_VALUE_LO")),
+        ("the high words of two pairs exchanged",
+         table(record=(val.format("HI"), rec.format("LO")), value=(rec.format("HI"), val.format("LO"))), contract,
+         "mbx_edit_q_t.record joins EDIT_VALUE_HI.VALUE and EDIT_RECORD_LO.RECORD"),
+        ("two whole pairs exchanged",
+         table(record=(val.format("HI"), val.format("LO")), value=(rec.format("HI"), rec.format("LO"))), contract,
+         "a question's member is named after its field, value"),
+        ("two fields of one width exchanged", table(desc_type=("EDIT_REQ.INDEX",), desc_index=("EDIT_REQ.TYPE",)),
+         contract, "a question's member is named after its field, index"),
+        ("a question's field exchanged with a setting",
+         table(desc_index=("F_ENTITY.CUR_CONFIG",), cur_config=("EDIT_REQ.INDEX",)), contract,
+         "mbx_face_t carries EDIT_REQ.INDEX, which is not in the settings of a commit"),
+        ("a window's question gone", tuple(t for t in whole if t.name != "mbx_edit_q_t"),
+         dataclasses.replace(contract, face_registers=tuple(
+             r for r in contract.face_registers if r.name not in contract.face_windows[2].request)),
+         "the contract needs"),
+    ]
+
+
+def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideType], str]]:
+    """(arm, the types of the two sides with an error, before anything is written, the words of the refusal)."""
+    base = mailbox_types.side_types(contract)
+
+    def types(type_name: str, edit) -> list[mailbox_types.SideType]:
+        """The types with one type's members changed by ``edit``."""
+        assert type_name in [name for name, *_ in base], type_name
+        return [(name, valid, tuple(edit(members)) if name == type_name else members) for name, valid, members in base]
+
+    def member(which: str, **changed: object):
+        """An edit that changes one member."""
+        return lambda members: [dataclasses.replace(m, **changed) if m.name == which else m for m in members]
+
+    return [
+        ("a request without its tag", types("mbx_ctr_sys_req_t", lambda ms: [m for m in ms if m.name != "tag"]),
+         "mbx_ctr_sys_req_t has q of type mbx_ctr_q_t where the protocol has tag of 4 bits"),
+        ("an answer without its data", types("mbx_gsi_sys_ans_t", lambda ms: ms[:2]),
+         "mbx_gsi_sys_ans_t has nothing where the protocol has data of 64 bits"),
+        ("an answer of half its bits", types("mbx_edit_sys_ans_t", member("data", width="[31:0]", bits=32)),
+         "mbx_edit_sys_ans_t has data of 32 bits where the protocol has data of 64 bits"),
+        ("an answer of one word, half as wide", types("mbx_ctr_sys_ans_t", member("data", width="[15:0]", bits=16)),
+         "mbx_ctr_sys_ans_t has data of 16 bits where the protocol has data of 32 bits"),
+        ("a tag narrower than the status register's", types("mbx_amap_sys_ans_t", member("tag", bits=3)),
+         "mbx_amap_sys_ans_t has tag of 3 bits where the protocol has tag of 4 bits"),
+        ("another window's question", types("mbx_amap_sys_req_t", member("q", width="mbx_ctr_q_t")),
+         "mbx_amap_sys_req_t has q of type mbx_ctr_q_t where the protocol has q of type mbx_amap_q_t"),
+        ("the tag before the request", types("mbx_edit_sys_req_t", lambda ms: [ms[1], ms[0], ms[2]]),
+         "mbx_edit_sys_req_t has tag of 4 bits where the protocol has req of 1 bits"),
+        ("a member the protocol does not have", types("mbx_edit_sys_req_t", lambda ms: [*ms, ms[0]]),
+         "mbx_edit_sys_req_t has req of 1 bits where the protocol has nothing"),
+        ("an event's field of another width", types("mbx_evt_sys_t", member("gm_id", bits=32)),
+         "mbx_evt_sys_t has gm_id of 32 bits where the protocol has gm_id of 64 bits"),
+        ("the datapath's answer without its waiting bit", types("mbx_edit_dp_ans_t", lambda ms: ms[1:]),
+         "mbx_edit_dp_ans_t has data of 64 bits where the protocol has waiting of 1 bits"),
+        ("the datapath's request with another name", types("mbx_ctr_dp_req_t", member("req", name="ans_p")),
+         "mbx_ctr_dp_req_t has ans_p of 1 bits where the protocol has req of 1 bits"),
+        ("the datapath's event of another width", types("mbx_evt_dp_t", member("gptp_domain", bits=16)),
+         "mbx_evt_dp_t has gptp_domain of 16 bits where the protocol has gptp_domain of 8 bits"),
+        ("a window without its answer", [row for row in base if row[0] != "mbx_gsi_sys_ans_t"], "the protocol has"),
+    ]
+
+
 def _event_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.EventRow, ...], Contract, str]]:
     """(arm, table of events, contract, the words of the refusal the arm must meet)."""
     def table(**changed: tuple[str, ...]) -> tuple[mailbox_types.EventRow, ...]:
@@ -374,11 +455,14 @@ def _event_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Event
 def _type_selftest(contract: Contract) -> int:
     """The tables of types and events refuse each planted defect by its words. Returns the arms that did not bite."""
     failures = 0
-    arms = ([(arm, types, mailbox_types.EVENTS, *rest) for arm, types, *rest in _type_arms(contract)]
-            + [(arm, mailbox_types.TYPES, events, *rest) for arm, events, *rest in _event_arms(contract)])
-    for arm, types, events, variant, words in arms:
+    tables, rows = mailbox_types.TYPES, mailbox_types.EVENTS
+    arms = ([(arm, (variant, types), words) for arm, types, variant, words
+             in _type_arms(contract) + _question_arms(contract)]
+            + [(arm, (variant, tables, events), words) for arm, events, variant, words in _event_arms(contract)]
+            + [(arm, (contract, tables, rows, sides), words) for arm, sides, words in _side_arms(contract)])
+    for arm, case, words in arms:
         try:
-            mailbox_types.check(variant, types, events)
+            mailbox_types.check(*case)
             said = "accepted"
         except ContractError as exc:
             said = str(exc)

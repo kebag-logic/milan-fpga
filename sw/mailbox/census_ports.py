@@ -28,7 +28,13 @@ A row's carrier must be defined: an F or R carrier by the face block, an E
 carrier by an event type, an M carrier by KL_mbx's port list, which has a
 struct port's fields and not the port whole. An F, R or E carrier is as wide
 as its port, per source or per sink where the row says so, in every shape,
-for no more streams than the contract's sources and sinks.
+for no more streams than the contract's sources and sinks. So is an M carrier
+that is a field of a struct port. A plain M carrier is a port of the frame
+path, whose width the switch changes on the way, so only its name is checked.
+
+WHAT A NAME DOES NOT SAY. An M carrier is judged by KL_mbx's declarations, not
+by its body: a field that KL_mbx declares and never reads or drives is still a
+carrier here. The mailbox's bench (tb/verilator/mbx) checks what each does.
 
 A G OUTPUT REACHES NOTHING THAT STAYS. Its cone is followed with
 publication_census.flow() and step(), every cell and named net, and ends
@@ -321,23 +327,23 @@ PORT_DECL = re.compile(r"^\s*(input|output)\s+(?:(?:wire|logic)\b\s*)?(mbx_\w+_t
 
 @dataclass(frozen=True)
 class Carriers:
-    """What a row may name: each face field's width, each event's and event field's width, KL_mbx's ports
-    (a struct port as its PORT.FIELD names)."""
+    """What a row may name, and its width: each face field, each event and event field, and KL_mbx's ports, a struct
+    port as its PORT.FIELD names and a plain port without a width."""
 
     fields: dict[str, int]
     events: dict[str, int]
-    mbx_ports: frozenset[str]
+    mbx_ports: dict[str, int | None]
     sources: int
     sinks: int
 
 
-def mbx_port_names(text: str, structs: dict[str, list[tuple[str, int]]]) -> frozenset[str]:
-    """Every port the module declares: a plain port by its name, a struct port by PORT.FIELD, never whole, so a row
-    names the one value it carries."""
-    names: set[str] = set()
+def mbx_port_widths(text: str, structs: dict[str, list[tuple[str, int]]]) -> dict[str, int | None]:
+    """Every port the module declares: a plain port by its name, without a width, and a struct port by PORT.FIELD
+    with the field's width, never whole, so a row names the one value it carries."""
+    out: dict[str, int | None] = {}
     for _way, kind, port in PORT_DECL.findall(text.split(");", 1)[0]):
-        names |= {f"{port}.{field}" for field, _ in structs[kind]} if kind else {port}
-    return frozenset(names)
+        out |= {f"{port}.{field}": bits for field, bits in structs[kind]} if kind else {port: None}
+    return out
 
 
 @functools.lru_cache(maxsize=1)
@@ -348,7 +354,7 @@ def carriers() -> Carriers:
               for r in c.face_registers + c.face_source_registers + c.face_sink_registers for f in r.fields}
     events = {e.name: 1 for e in c.event_types}
     events |= {f"{e.name}.W{w.index}.{f.name}": f.width for e in c.event_types for w in e.words for f in w.fields}
-    return Carriers(fields, events, mbx_port_names(KL_MBX.read_text(encoding="utf-8"), mailbox_types.widths(c)),
+    return Carriers(fields, events, mbx_port_widths(KL_MBX.read_text(encoding="utf-8"), mailbox_types.widths(c)),
                     c.pub_sources, c.pub_sinks)
 
 
@@ -454,7 +460,7 @@ def survey_ports(fl: Any, pc: ModuleType, table: dict[str, dict[str, Port]] | No
             if (bad or not row.carrier) and live("port-contract"):
                 out.append(f"{cls} port {port}: its carrier {', '.join(bad) or '(none)'} is not {what}")
                 continue
-            if cls == "M" or bad:
+            if bad or any(pool[c] is None for c in row.carrier):
                 continue
             n = {"source": n_out, "sink": n_in}.get(row.per, 1)
             limit = {"source": known.sources, "sink": known.sinks}.get(row.per, 1)
