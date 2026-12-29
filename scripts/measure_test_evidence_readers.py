@@ -317,6 +317,8 @@ DUT_READER_DISPOSITIONS = {
         "and requires its named failure",
     "tb/verilator/rx_filter/binding_mutant.py":
         "mutation campaign; it ties a real named binding low and requires failure",
+    "tb/verilator/i2spb/mutants.py":
+        "mutation campaign; it plants twelve defects in the playback's delay and requires each named failure",
     "tb/verilator/tcam/mutants.py":
         "mutation campaign; it injects three RTL defects and requires failure",
     "tb/verilator/tkdiag/mcr_mutants.py":

@@ -205,7 +205,7 @@ ARMS = (
         "assign host_addr_o  = {wb_adr_i[ADDR_W_P-2:0], 1'b0};", 0, "R0 CAPS.N_CH"),
     Arm("axil-read-uses-write-address", "KL_mbx_axil.sv",
         "assign host_addr_o  = go_wr_w ? aw_addr_r : ar_addr_r;", "assign host_addr_o  = aw_addr_r;", 1,
-        "R0 CAPS.N_CH"),
+        "R0 CAPS."),   # any field: the read returns ID, and one field of the two registers can agree (#1284)
     # The two combinational READYs of the adapter this one replaced: AR
     # yielding to a write offered in the same cycle, and AW waiting for W.
     Arm("axil-arready-follows-awvalid", "KL_mbx_axil.sv", "assign s_arready_o  = !ar_full_r;",
