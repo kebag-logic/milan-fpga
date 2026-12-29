@@ -507,6 +507,8 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/^  refuse_vendor_strings "\$GATE"$/d' pragma_synthesis 1
   tool_mutant "without the map's name check a row with a second command reaches Yosys" move_proof.sh \
     '/=~ \$MAP_NAME_RE && /d' map_command 2 "map, head: ERROR"
+  tool_mutant "without the absence line a name whose row names the wrong shape is left unpaired" move_proof.sh \
+    '/^      printf .select -assert-none w:%s c:%s %%u.n/d' shapes_hidden 1
   tool_mutant "without the port compare a top input the head drops and ties inside is PROVEN" move_proof.sh \
     '/^  compare_stubs head$/d' top_port_dropped 0
   tool_mutant "without the comparison under canonical names a renumbered instance is flattened, and its table refused" \
@@ -629,6 +631,8 @@ table_arms() {  # the driver's own rules on its tables
   driver_arm "parameters come from the table only" 2 "comes from the shape table"
   run_driver shapes table.proven --timeout 9
   driver_arm "timeouts come from the table only" 2 "comes from the shape table"
+  run_driver shapes table.proven --shape shape-one
+  driver_arm "the shape's name comes from the table only" 2 "comes from the shape table"
   TMPDIR="$SCRATCH/nonexistent" run_driver shapes table.proven
   driver_arm "a failure of the driver itself is a tool failure, never a row's status" 3 "TOOL FAILURE: line"
   run_driver same_comment '' --table "$FIXTURES/shapes/table.record"
@@ -659,10 +663,23 @@ block_arms() {  # a table of which one row has no child, named by the caller, th
   driver_arm "the statement for every row at once is refused" 2 "name the rows without the child with --no-child-in" "== row 1"
 }
 
+shape_arms() {  # a map with a row for one of the table's two shapes, then rows that name none or the wrong one
+  local dir="$FIXTURES/shapes_driver"
+  run_driver shapes_driver table.shapes
+  driver_arm "one map serves both shapes, a row of it for one of them" 0 "ALL ROWS PROVEN: 2 of 2"
+  run_driver shapes_driver table.shapes --map "$dir/map.unused"
+  driver_arm "a map row that names a shape the table lacks refuses the run" 2 "is named shape-mroe" "== row 1"
+  run_driver shapes_driver table.shapes --no-child-in shape-more
+  driver_arm "a map row only for shapes without the child refuses the run" 2 "is named *-more" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.swapped"
+  driver_arm "a map row that names the other shape stops the run" 2 "map, head" "ALL ROWS PROVEN"
+}
+
 driver_arms() {
   echo "== the driver and its tables"
   table_arms
   block_arms
+  shape_arms
   # Every case runs every row: these two differ only in a later row, and a one-row run proves them.
   run_driver cfg_only8 table.proven
   driver_arm "cfg_only8 through its table: NOT PROVEN in the eight row" 1 "== row 2, shape-eight" "ALL ROWS PROVEN"

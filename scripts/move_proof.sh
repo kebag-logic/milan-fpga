@@ -8,8 +8,8 @@
 # scripts/move_proof_shapes.sh runs it once for every row of the shape table.
 #
 #   scripts/move_proof.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME --map FILE
-#       [--mutant FILE] [--expect-child yes|no]] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS]
-#       [--work DIRECTORY] [--gate PATH]
+#       [--mutant FILE] [--expect-child yes|no] [--shape NAME]] [--header DIRECTORY] [--param NAME=VALUE]...
+#       [--timeout SECONDS] [--work DIRECTORY] [--gate PATH]
 #
 #   --base, --head  two clean git checkouts; the head's repository holds the base's commit
 #   --child, --instance, --map
@@ -21,6 +21,8 @@
 #   --expect-child  no: the caller states that this shape's generate condition leaves the child out. The row then
 #                   proves that the top kept its circuit without it. The tool never decides this: a child that is
 #                   missing from a row, or present in one stated to have none, is refused (default yes)
+#   --shape         the shape's row name in scripts/move_proof.shapes. A map whose rows name shapes needs it: a row
+#                   for this shape is used, and the child name of any other row must not exist here
 #   --header        the shape's directory under configs/generated, put in the record's one header slot;
 #                   the images are then that configuration's own
 #   --param         a top parameter of the shape
@@ -41,6 +43,8 @@ FIXED_SCRIPTS="$HERE/move_proof"
 source "$FIXED_SCRIPTS/tool_pins.sh"  # stage_tools
 # shellcheck source=move_proof/sides.sh
 source "$FIXED_SCRIPTS/sides.sh"  # commits, record, images and elaboration of one side
+# shellcheck source=move_proof/map_shapes.sh
+source "$FIXED_SCRIPTS/map_shapes.sh"  # the map's column of shapes
 
 # A name in the map, exactly as scripts/proof_name_map.py reads one: identifiers joined by dots, each with
 # optional generate indexes such as g_lane[2]. `rename` refuses an existing name, which closes a clash a
@@ -89,7 +93,7 @@ usage() {  # the head of this file, its comment
 }
 
 parse_args() {
-  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER="" EXPECT_CHILD=""
+  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER="" EXPECT_CHILD="" SHAPE=""
   TIMEOUT=6600 WORK_PARENT="${TMPDIR:-/tmp}" GATE="syn/yosys/run.sh"
   PARAMS=()
   case "${1:-}" in --help|-h) usage ;; esac
@@ -104,6 +108,7 @@ parse_args() {
       --map) MAP="$2" ;;
       --mutant) MUTANT="$2" ;;
       --expect-child) EXPECT_CHILD="$2" ;;
+      --shape) SHAPE="$2" ;;
       --header) HEADER="$2" ;;
       --param) PARAMS+=("$2") ;;
       --timeout) TIMEOUT="$2" ;;
@@ -160,6 +165,7 @@ check_mode() {
   else
     [ -z "$MUTANT" ] || fail 2 "--mutant is the control of a move: it needs --child, --instance and --map"
     [ -z "$EXPECT_CHILD" ] || fail 2 "--expect-child is about a move: it needs --child, --instance and --map"
+    [ -z "$SHAPE" ] || fail 2 "--shape is about a move's map: it needs --child, --instance and --map"
     MOVE=0 CHANGES=M HAS_CHILD=0
   fi
 }
@@ -530,9 +536,10 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 
 # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>", the reverse of
 # the design's prototype; the rename runs from the second column to the first. No map, no row: not a move. A
-# shape without the child has none of the names, so its rows are checked and none is written.
+# shape without the child has none of the names, so its rows are checked and none is written. A row that names
+# other shapes gives no rename here: its child path must be absent, so the column cannot hide a name.
 write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
-  local line fields parent child where number=0
+  local line fields parent child shapes where number=0
   declare -A seen=()
   : > "$WORK/map.ys"
   [ "$MOVE" = 1 ] || return 0
@@ -541,15 +548,22 @@ write_map_script() {  # check every row of the map and write the rename lines; a
     where="map: $MAP:$number"
     read -r -a fields <<< "${line%%#*}"  # a comment runs from # to the end of its row, as proof_name_map.py reads it
     [ "${#fields[@]}" -gt 0 ] || continue
-    [ "${#fields[@]}" = 2 ] || fail 2 "$where: a row is two names, parent then child path"
+    [ "${#fields[@]}" = 2 ] || [[ ${#fields[@]} = 3 && ${fields[2]} =~ $MAP_SHAPES_RE ]] \
+      || fail 2 "$where: a row is two names, parent then child path, and at most only:SHAPES"
     [[ ${fields[0]} =~ $MAP_NAME_RE && ${fields[1]} =~ $MAP_NAME_RE ]] || fail 2 "$where: not a name: $line"
     parent="${fields[0]}"
     child="${fields[1]}"
+    shapes="${fields[2]:-}"
+    [ -z "$shapes" ] || [ -n "$SHAPE" ] || fail 2 "$where: the row names its shapes, so the run needs --shape"
     [[ $child == "$INSTANCE."* ]] || fail 2 "$where: $child is not inside $INSTANCE"
     [[ $parent != "$INSTANCE."* ]] || fail 2 "$where: the parent name $parent is inside $INSTANCE"
     [ -z "${seen[$parent]:-}" ] && [ -z "${seen[$child]:-}" ] || fail 2 "$where: a name appears twice in the map"
     seen["$parent"]=1
     seen["$child"]=1
+    if ! row_is_for "$shapes" "$SHAPE"; then
+      printf 'select -assert-none w:%s c:%s %%u\n' "$child" "$child" >> "$WORK/map.ys"
+      continue
+    fi
     printf 'select -assert-none w:%s c:%s %%u\nrename %s %s\nsetparam -set MEMID "\\%s" t:$mem_v2 c:%s %%i\n' \
       "$parent" "$parent" "$child" "$parent" "$parent" "$parent" >> "$WORK/map.ys"
   done < "$MAP"

@@ -22,7 +22,7 @@ The method replaces the one of #1122, and the text layer and the comment proof o
   - [A child inside a generate block](#a-child-inside-a-generate-block) -- The path that names it, and the rows the caller must name because their shape builds no child.
   - [The netlist checks](#the-netlist-checks) -- The cells the solver would skip or misread, and the lines that refuse them.
   - [Both directions](#both-directions) -- Why every proof runs twice, with the sides swapped.
-  - [The name map](#the-name-map) -- The file that pairs each moved register with its old name, and how a row is checked.
+  - [The name map](#the-name-map) -- The file that pairs each moved register with its old name, and how a row is checked and names its shapes.
   - [The shape table](#the-shape-table) -- The 12 configurations a verdict covers, and the rule that all of them must pass.
   - [The control](#the-control) -- The faulty copy of the child that the solver must refuse.
   - [The text rule](#the-text-rule) -- The four strings that refuse a change because Vivado may read them otherwise.
@@ -182,6 +182,19 @@ The tool checks each row before it becomes a Yosys line: two names of a fixed ch
 So a row such as `u_c.r;delete` is refused.
 A free-name assertion and `rename` follow; for a memory, `MEMID` is set to the new name.
 
+Some names exist only in some shapes, as a register in a generate block does.
+The row of such a name has a third column, the shapes it is for:
+
+```text
+g_split.beat_r   u_maps.g_split.beat_r   only:*-split
+```
+
+A shape is a row name of the shape table, `*` stands for any text, and commas separate several.
+In a shape the row is for, the row is used, and a missing name refuses the run.
+In every other shape the child's name must be absent, so a row with the wrong shape refuses the run too.
+`scripts/move_proof_shapes.sh` refuses a pattern that matches no row with the child.
+So one map serves every shape, and no row of it goes unread.
+
 ### The shape table
 
 `scripts/move_proof.shapes` holds one row per shape: a name, the header (`-` for the record's own), the solver's timeout in seconds, and the top parameters.
@@ -211,7 +224,7 @@ The proved head holds the change alone: for a move, the child's new file, the pa
 The map and the mutant are not part of either commit, so they sit outside both, in `../proof`.
 
 1. Move the lines into `hdl/.../<child>.sv` and add its file to the top's row in `syn/yosys/run.sh`, before the parent's. Commit.
-2. Write the map by hand, one row per register and memory the move renamed; [p1.map](../../scripts/proof_fixtures/move_p1/p1.map) is an example. Write a one-line mutant of the child.
+2. Write the map by hand, one row per register and memory the move renamed; [p1.map](../../scripts/proof_fixtures/move_p1/p1.map) is an example. Name the shapes in the row of a name that only some of them build. Write a one-line mutant of the child.
 3. Build the plugin once, from the pinned commit (it fetches the source); a build takes a few minutes:
 
 ```sh
@@ -225,6 +238,8 @@ nice -n 10 scripts/move_proof.sh --base ../base --head . --top milan_datapath \
   --child KL_ctr_change_arb --instance u_ctr_arb --map ../proof/p1.map --mutant ../proof/p1_mutant.sv \
   --work ../proof-runs
 ```
+
+   When the map names shapes, add `--shape` with the row's name, here `--shape gate-fabric`.
 
 5. Run the verdict, every row of the shape table, in about three hours:
 
@@ -276,6 +291,7 @@ scripts/move_proof_selftest.sh
 | How internal names are labelled, and what is never renamed | `scripts/move_proof/canonical_names.py`; `canonical_arms` in the self-test holds each rule | next run |
 | Which rows hold the child, and the path's grammar | `check_expect_child`, `check_new_instances` and `INSTANCE_RE` in `scripts/move_proof.sh`; `check_childless` in `scripts/move_proof_shapes.sh` | next run |
 | The map grammar, the lint codes | `MAP_NAME_RE` and `LINT_CODES_RE` in `scripts/move_proof.sh` | next run |
+| The map's column of shapes | `scripts/move_proof/map_shapes.sh`, and `_SHAPES` in `scripts/proof_name_map.py`; `check_map_shapes` in `scripts/move_proof_shapes.sh` | next run |
 | A fixture case | `scripts/proof_fixtures/move_cases_*.py`, then `make_move_fixtures.py`, as [the fixture table](../../scripts/proof_fixtures/move/README.md) says | next self-test |
 | This page's commands | the `sh` blocks above; `scripts/move_proof_selftest.sh --docs` runs each as written | next docs run |
 
@@ -306,20 +322,20 @@ The inputs are the committed files on each side's input list, the only ones sv-e
 
 ### The self-test
 
-`scripts/move_proof_selftest.sh` runs 300 arms in about 13 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
+`scripts/move_proof_selftest.sh` runs 316 arms in about 13 minutes, in a scratch directory under `$TMPDIR`; point that at a disk when `/tmp` is memory.
 `--heavy` adds 6 arms of the P1 move, undone in this checkout for the base and as it stands for the head, about 25 minutes more.
 `--docs` runs only the `sh` blocks of this page, as written, on P1: it builds the plugin, runs every row and the self-test, about three hours.
 
 | Arms | What they show |
 |---|---|
 | 1 regeneration arm | The committed fixtures are byte for byte, type for type and mode for mode what `make_move_fixtures.py` writes. None holds a symbolic link: the self-test copies the fixture gate into each checkout |
-| 147 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
+| 157 fixtures ([the fixture table](../../scripts/proof_fixtures/move/README.md)) | Every planted difference is refused or not proven, and every correct move and comment change is proven, two of them with an untouched instance the reader numbers in another order. One correct move is refused, for two equal assertions no name tells apart. The reviewers' cases are imported byte for byte |
 | 1 claim arm | The verdict prints the claim line this page quotes |
 | 8 planted-netlist arms | Each assertion line of `checks.ys` and `preconditions.ys` refuses its planted netlist, and passes it once removed; every assertion line has one |
 | 36 canonical-name arms | One netlist of the reader's against a renumbered copy. Alone, it is the same. With two internal wires exchanged or merged, two instances' connections exchanged, a constant, a ROM word, a parameter, an attribute, a declared name, the bits of a port or two memories' sizes changed as well, it differs. Double quotes in declared names change none of this. Two cells nothing tells apart are tied; an unknown line, a string that does not end, a tab, two spaces before a word, an internal name on a port, a parameter or an attribute, and a name with the script's own prefix are errors. With the tie rule, the memory rule, the rule on quoted names, or the one-for-one rule and its check removed, each counterexample gets through. The check alone stops one name for all, a use left as it was, and an item left out |
 | 21 planted tool faults | No plugin, another sv-elab or slang, another Yosys, no Yosys or Verilator, a workflow with two pins, a killed solver or verdict, a Yosys that does nothing and reports success in each stage that only asserts, a `grep` that fails on either list of instances or on the lookup of one, a lint log that cannot be read, a state report that is cut, a timeout, a solver that ignores TERM, a failed control run, a fresh work directory |
-| 44 tool mutants | Each netlist check, solver option, identity rule, the state count, pairing rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
-| 27 driver arms | Table rules, a table with a row without the child named, not named, wrongly named, every row named, a row the table lacks and two rows in one word, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
+| 45 tool mutants | Each netlist check, solver option, identity rule, the state count, pairing rule, record rule, lint rule, input rule, text rule and map check, removed from a copy of the tool, changes its fixture's answer: most let their counterexample through. Without the memory-contents line, an assertion inside Yosys still refuses one of its two fixtures; without the outside-file rule, sv-elab does not find the file |
+| 32 driver arms | Table rules, one map for two shapes, a map row for a shape the table lacks, for shapes without the child only and for the wrong shape, a table with a row without the child named, not named, wrongly named, every row named, a row the table lacks and two rows in one word, `row12` and `cfg_only8` NOT PROVEN in their 8x8 row through the whole table, a change that keeps the design without a control, and the rows equal to the builder's |
 | 15 comment cases | The reviewers' comment cases, each a change in a file under `tb/` that no row reads, each refused for that reason |
 | 6 heavy P1 arms | P1 proven with its control; a wrong clock, swapped inputs or an empty map not proven; an inverted input of an untouched instance not proven, while its two neighbours, which only renumber, stay black boxes |
 
