@@ -97,6 +97,12 @@ STREAMS_MS = 3000
 #: A deadline-triggered load is offered this many bus cycles (200 us) before the timer's millisecond, so its frames
 #: have arrived and the loop is working through them when the timer expires.
 LOAD_LEAD_CYCLES = 20_000
+#: Bus cycles one byte of a load frame takes into KL_mbx, and each frame's gap and hand-over: interface 0's through the
+#: datapath's crossing, a byte each 50 MHz clock, interface 1's at the mailbox's boundary, a byte each bus cycle. The
+#: split top serves interface 0 first, so interface 1's frames follow. ENTRY_MARGIN_CYCLES is added to the sum.
+ENTRY_CYCLES = {0: (2, 20), 1: (1, 8)}
+ENTRY_MARGIN_CYCLES = 500
+MAAP_OCTETS = 60   # an echo's length: a MAAP frame, padded
 #: The run's tail after its last draw and ANNOUNCE: the longest response bound it grades (AECP's 240 ms, FR_NFR.md
 #: 3.4.1; ACMP's is 200 ms), so every command's answer, or its absence, falls inside the log.
 TAIL_MS = 250
@@ -228,6 +234,19 @@ def load_lines(p: budget.Point, streams: int) -> list[str]:
     return lines
 
 
+def entry_wait(p: budget.Point, own: str, streams: int) -> list[str]:
+    """At two interfaces, the wait between a draw's burst and its command: both interfaces' frames are in before the
+    command follows. With one interface the command is behind the burst on the same line and needs none."""
+    if p.interfaces == 1:
+        return []
+    cycles = ENTRY_MARGIN_CYCLES
+    for item in load_items(p, own, streams):
+        interface, frame = item.split('/')[:2]
+        byte, gap = ENTRY_CYCLES[int(interface)]
+        cycles += byte * (MAAP_OCTETS if frame == 'echo' else len(frame) // 2) + gap
+    return [f'wait cycles {cycles}']
+
+
 def deadline_load_channels(text: str) -> dict[str, set[str]]:
     """Each deadline-triggered load of a script (its onarm lines) with the channels its frames reach."""
     triggered = {line.split()[3] for line in text.splitlines() if line.startswith('onarm ')}
@@ -274,10 +293,10 @@ def script(p: budget.Point, n: int, seed: int = 0, load: bool = False, announces
         unbind = budget.acmp_cmd(p, 'UNBIND_RX', 0, d.unbind_seq)
         name, command = aecp_command(p, d.index, d.aecp_seq)
         lines += [f'wait cycles {d.phase_cycles}', probe_reply(d.turnaround_cycles)]
-        lines += ['load acmp'] if load else []
+        lines += ['load acmp', *entry_wait(p, 'acmp', streams[0])] if load else []
         lines += [f'frame 0 acmp-bind-{d.index} {bind.hex()}', f'wait ms {BIND_WAIT_MS}',
                   f'frame 0 acmp-unbind-{d.index} {unbind.hex()}', f'wait ms {UNBIND_WAIT_MS}']
-        lines += ['load aecp'] if load else []
+        lines += ['load aecp', *entry_wait(p, 'aecp', streams[0])] if load else []
         lines += [f'frame 0 aecp-{name}-{d.index} {command.hex()}', f'wait ms {AECP_WAIT_MS}']
     lines += ['mark draws-end', f'wait sent {announces} {announce_match()}', f'wait ms {TAIL_MS}', 'mark end', 'end']
     return '\n'.join(lines) + '\n'

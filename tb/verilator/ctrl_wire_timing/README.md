@@ -121,6 +121,7 @@ A run ends 250 ms after both its last draw and its last required ANNOUNCE, the l
 
 **The load** (the ruling on the points and load, its item 3) is the CPU budget harness's composed load (`scenario.composed_load`): every receive channel's admitted burst at once, but the measured path's own, alternating the interfaces as that harness does.
 It is offered right before each bind (ACMP's path) and each AEM command (AECP's); an unbind has no burst of its own.
+At two interfaces the command waits until the whole burst is in, about 70 us: the split top serves interface 0's frames first, so interface 1's half of a burst follows them.
 It is also offered 200 us before every deadline the firmware arms on interface 0's MAAP and ADP timer slots, so the burst is in the loop when the timer expires.
 Its SRP records register a Listener for every stream of the shape, so the datapath sends each stream that interface 0 declares beside the control frames, as a product with every stream bound does.
 A stream needs MAAP's address first, so a loaded run's draws start only when every stream is on the wire, about 1.6 s after the boot; its MAAP acquisition runs before them, under its own deadlines' bursts.
