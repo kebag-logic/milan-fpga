@@ -600,6 +600,8 @@ Write `STATS_CTRL[0]` to latch a coherent snapshot, then read the `STATn` words.
 
 A MAC reinit release zeroes the snapshot. All zero means no valid snapshot.
 
+A MAC restart can add one false error (#1299).
+
 Read `STATS_CAP` before believing a zero. 0 there means no event source.
 
 A board build with the LiteEth MAC reports `0x1B8`.
@@ -611,7 +613,7 @@ Lane sources:
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
 | `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too | ✅ |
 | `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0 | ✅ |
-| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment) | ✅ |
+| `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
 | `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
 | `TX_ERROR_UNDERFLOW` | none -- MAC-internal, not exposed | ❌ |
 | `TX_FIFO_OVERFLOW` | none -- MAC-internal, not exposed | ❌ |

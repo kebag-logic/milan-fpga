@@ -6,10 +6,11 @@
 The bench holds the product's own `MilanMAC` once for each receiver that it can
 build (PORTS), on that board's pads. The transmit side is idle. All get the
 same frames, with the shortest gap Ethernet allows. A damaged frame always
-stands between two good ones.
+stands between two good ones. Each check wants a fixed number of frames of its
+kind (INVENTORY), so that a bench which sends nothing fails.
 
   F1  a good frame arrives whole and has no error mark, 64 to 1522 octets long,
-      and nothing arrives that was not sent
+      nothing arrives that was not sent, and no frame is left without its end
   F2  a frame with one wrong bit has the mark on its last beat. The bit is in
       each octet of the FCS, in the payload, in the first and the last octet
   F3  the MAC's FCS error counter rises by one for each frame with a wrong FCS,
@@ -21,8 +22,8 @@ stands between two good ones.
   options  the MAC core gets each option of a PHY through the port. The list of
            them is read from the core's own source
 
---self-test plants a defect for each check and expects exactly the checks that
-it breaks to fail. Exit 0 when every check holds, 1 when one fails.
+--self-test plants defects in the port and in the bench itself, and expects
+exactly the checks that each one breaks to fail. Exit 0 when every check holds, 1 when one fails.
 """
 
 from __future__ import annotations
@@ -92,7 +93,12 @@ HARNESS = r"""
 #include <vector>
 using Bytes = std::vector<unsigned char>;
 
-enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT };
+enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT, KINDS };
+//! How many frames of each kind must have been sent. Written by hand and not counted from the list: an empty or a
+//! shorter list would agree with itself. Who changes `all_frames` changes this line too.
+constexpr unsigned INVENTORY[KINDS] = {117, 89, 7, 7, 3};
+static_assert(INVENTORY[GOOD] && INVENTORY[WRONG_FCS] && INVENTORY[SHORT] && INVENTORY[SHORT_WRONG_FCS] &&
+              INVENTORY[FRAGMENT], "each kind of frame must be sent at least once");
 struct Frame { Bytes wire; Kind kind; };
 struct Received { Bytes data; bool marked; };
 
@@ -159,22 +165,22 @@ struct Port {
   }
 
   bool judge(const std::vector<Frame> &sent) const {
-    bool ok[5] = {true, true, true, true, true};
-    unsigned wrong = 0, marked = 0;
+    unsigned listed[KINDS] = {}, right[KINDS] = {};   // of each kind: the frames sent, and those as they must be
     size_t at = 0;
     for (auto &frame : sent) {
-      wrong += frame.kind != GOOD && frame.kind != SHORT;
-      if (frame.kind == FRAGMENT) continue;
-      marked += frame.kind != GOOD;
+      listed[frame.kind]++;
+      if (frame.kind == FRAGMENT) { right[FRAGMENT]++; continue; }   // nothing arrives, its count shows it
       Bytes data(frame.wire.begin(), frame.wire.end() - 4);
-      bool arrived = at < frames.size() && frames[at].data == data && frames[at].marked == (frame.kind != GOOD);
-      ok[frame.kind == GOOD ? 0 : frame.kind == WRONG_FCS ? 1 : 3] &= arrived;
+      right[frame.kind] += at < frames.size() && frames[at].data == data && frames[at].marked == (frame.kind != GOOD);
       at++;
     }
-    ok[0] &= at == frames.size();
-    ok[2] = count == wrong;
-    ok[4] = bad_fcs == wrong && bad_frame == marked;
-    printf("%s: %zu frames sent, %zu of %zu arrived, %u with a wrong FCS, %u counted\n",
+    auto all = [&](Kind kind) { return listed[kind] == INVENTORY[kind] && right[kind] == listed[kind]; };
+    const unsigned wrong = INVENTORY[WRONG_FCS] + INVENTORY[SHORT_WRONG_FCS] + INVENTORY[FRAGMENT];
+    const unsigned marked = INVENTORY[WRONG_FCS] + INVENTORY[SHORT] + INVENTORY[SHORT_WRONG_FCS];
+    const bool ok[5] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS),
+                        count == wrong && all(FRAGMENT), all(SHORT) && all(SHORT_WRONG_FCS),
+                        bad_fcs == wrong && bad_frame == marked};
+    printf("%s: %zu frames sent, %zu of %zu arrived, %u wrong FCS expected, %u counted\n",
            name, sent.size(), frames.size(), at, wrong, count);
     for (int check = 0; check < 5; check++) printf("%s:F%d %s\n", name, check + 1, ok[check] ? "PASS" : "FAIL");
     return ok[0] && ok[1] && ok[2] && ok[3] && ok[4];
@@ -321,6 +327,25 @@ PLANTS = (
     ("the MAC does not check the length", "    dw = 8\n", "    dw = 8\n    with_padding = False\n", ("F4", "F5")),
     ("the gap of the switched PHY is lost", '"tx_gap_cycles", ', "", ("options",)),
 )
+#: Each fault of the bench: what it is, a part of HARNESS, what stands there instead, the checks that must see it
+BENCH_PLANTS = (
+    ("no frame is sent", "frames = all_frames();", "frames;", ("F1", "F2", "F3", "F4", "F5")),
+    ("one short frame is all that is sent", "frames = all_frames();", "frames = {{sealed(60), SHORT}};",
+     ("F1", "F2", "F3", "F4", "F5")),
+    ("a frame is left without its end", "ok &= p.judge(frames);", "p.open.push_back(0), ok &= p.judge(frames);",
+     ("F1",)),
+    ("one good frame more arrives, with a wrong octet", "ok &= p.judge(frames);",
+     """{
+    std::vector<Frame> more = frames;
+    more.insert(more.begin(), frames[0]);
+    p.frames.insert(p.frames.begin(), p.frames.at(0));
+    p.frames[0].data[0] ^= 1;
+    ok &= p.judge(more);
+  }""", ("F1",)),
+)
+#: What takes the fragments out of HARNESS together with their number, and what the compiler must say to it
+NO_FRAGMENTS = (("for (int length : {2, 3, 4})", "for (int length : std::vector<int>())"), ("7, 7, 3}", "7, 7, 0}"))
+REFUSAL = "each kind of frame must be sent at least once"
 
 
 def planted(path: Path, old: str, new: str) -> ModuleType:
@@ -333,15 +358,34 @@ def planted(path: Path, old: str, new: str) -> ModuleType:
     return module
 
 
+def kind_refused(work: Path) -> bool:
+    """Whether the bench does not even build when one kind of frame and its number in INVENTORY are taken out."""
+    harness = HARNESS
+    for old, new in NO_FRAGMENTS:
+        harness = replaced(harness, old, new)
+    try:
+        with patch.dict(globals(), HARNESS=harness):
+            check(work)
+        refused = False
+    except RuntimeError as error:
+        refused = REFUSAL in str(error)
+    print(f"[{'PASS' if refused else 'FAIL'}] planted: the fragments and their number are taken out: must not build")
+    return refused
+
+
 def self_test(work: Path) -> bool:
     """Plant one defect after the other; each must fail the checks that it breaks, on every port, and no other."""
     ok = True
-    for index, (what, old, new, broken) in enumerate(PLANTS):
+    for index, (what, old, new, broken) in enumerate(PLANTS + BENCH_PLANTS):
         folder = work / str(index)
-        with patch.object(milan_phy_port, "BytePHYPort", planted(folder / "planted.py", old, new).BytePHYPort):
+        if index < len(PLANTS):
+            plant = patch.object(milan_phy_port, "BytePHYPort", planted(folder / "planted.py", old, new).BytePHYPort)
+        else:
+            plant = patch.dict(globals(), HARNESS=replaced(HARNESS, old, new))
+        with plant:
             verdicts = check(folder)
         ok &= caught(what, verdicts, {name for name in verdicts if name.split(":")[-1] in broken})
-    return ok
+    return kind_refused(work / "no_fragments") and ok
 
 
 if __name__ == "__main__":
