@@ -24,6 +24,11 @@ constexpr uint64_t kPeerEpochNs = 20000000000ULL;
 // Sync phases that put the step inside the exchange, or before its request.
 constexpr int64_t kInExchange = 200;
 constexpr int64_t kBeforeRequest = -4000;
+// The Follow_Up that steps us comes this long after its Sync, so that a peer's
+// request can be placed on either side of it.
+constexpr int64_t kAskLead = 8000;
+// A stamp with this value takes the PHC when it is delivered: the launch.
+constexpr uint64_t kAtLaunch = ~0ULL;
 constexpr uint64_t kGmA = 0x00AACCFFFE010203ULL;
 constexpr uint64_t kGmB = 0x00BBDDFFFE040506ULL;
 
@@ -48,6 +53,15 @@ Frame header(unsigned type, uint16_t seq, unsigned body, unsigned flags = 0) {
 struct Scheduled {
   uint64_t cycle;
   Frame frame;
+};
+
+// One request of the peer to us, and what became of our answer to it.
+struct Ask {
+  uint16_t seq;
+  uint64_t arrived = 0;   // its first octet, when t2 is taken
+  uint64_t launched = 0;  // our Pdelay_Resp, when t3 is taken
+  uint64_t t2 = 0;        // the two times as we sent them
+  uint64_t t3 = 0;
 };
 
 struct Stamp {
@@ -78,6 +92,7 @@ class Harness {
     exercise_liveness();
     exercise_unanswered_crossing();
     exercise_answer_after_step();
+    exercise_own_answers();
     return check_.report();
   }
 
@@ -124,6 +139,11 @@ class Harness {
   uint64_t probe_follow_up_ = 0;
   uint64_t probe_stamp_ = 0;
   uint16_t probe_seq_ = 0;
+  std::vector<Ask> asks_;
+  int64_t ask_offset_ = 0;
+  unsigned asks_to_send_ = 0;
+  uint16_t ask_seq_ = 0x4000;
+  uint64_t hold_cycles_ = 0;
 
   bool valid_delay() const {
     return dut_->pub_pdelay_ns_o >= kLinkNs - kTickNs &&
@@ -134,6 +154,19 @@ class Harness {
     auto it = frames_.begin();
     while (it != frames_.end() && it->cycle <= at) ++it;
     frames_.insert(it, Scheduled{at, std::move(frame)});
+  }
+
+  static uint64_t timestamp_of(const std::vector<uint8_t>& frame) {
+    uint64_t s = 0;
+    uint64_t n = 0;
+    for (unsigned i = 48; i < 54; ++i) s = (s << 8) | frame[i];
+    for (unsigned i = 54; i < 58; ++i) n = (n << 8) | frame[i];
+    return s * 1000000000 + n;
+  }
+
+  Ask* ask_of(uint16_t seq) {
+    for (auto& a : asks_) if (a.seq == seq) return &a;
+    return nullptr;
   }
 
   void announce() {
@@ -158,19 +191,27 @@ class Harness {
     receiving_ = std::move(frames_.front().frame);
     frames_.pop_front(); rx_offset_ = 0;
     dut_->rx_ts_i = dut_->phc_ns_o;
+    dut_->rx_step_cnt_i = dut_->phc_step_cnt_o;
     const unsigned type = receiving_.bytes[14] & 15;
     const uint16_t seq = (receiving_.bytes[44] << 8) | receiving_.bytes[45];
     if (monitor_ && probe_request_ && seq == probe_seq_) {
       if (type == 3) probe_response_ = cycle_;
       if (type == 10) probe_follow_up_ = cycle_;
     }
+    if (Ask* a = type == 2 ? ask_of(seq) : nullptr) a->arrived = cycle_;
     if ((receiving_.bytes[14] & 15) == 0) {
       const uint16_t seq = (receiving_.bytes[44] << 8) | receiving_.bytes[45];
       auto fu = header(8, seq, 42);
       fu.timestamp(cycle_ * kTickNs + gm_epoch_ns_ - link_ns_);
       fu.put(3, 2); fu.put(28, 2); fu.put(0x0080C2, 3); fu.put(1, 3);
       fu.put(0, 4); fu.put(0, 2); fu.put(0, 8); fu.put(0, 4); fu.put(0, 4);
-      schedule(std::move(fu), cycle_ + 500);
+      schedule(std::move(fu), cycle_ + (asks_to_send_ ? kAskLead : 500));
+      for (; asks_to_send_; --asks_to_send_) {
+        asks_.push_back({++ask_seq_});
+        auto request = header(2, ask_seq_, 20);
+        request.timestamp(0); request.put(0, 8); request.put(0, 2);
+        schedule(std::move(request), static_cast<uint64_t>(static_cast<int64_t>(cycle_ + kAskLead) + ask_offset_));
+      }
     }
   }
 
@@ -178,6 +219,15 @@ class Harness {
     if (transmitting_.size() < 46) return;
     const unsigned type = transmitting_[14] & 15;
     const uint16_t seq = (transmitting_[44] << 8) | transmitting_[45];
+    if (Ask* a = ask_of(seq)) {
+      if (type == 10) a->t3 = timestamp_of(transmitting_);
+      if (type == 3) {
+        a->t2 = timestamp_of(transmitting_);
+        a->launched = cycle_ + hold_cycles_;
+        stamps_.push_back({a->launched, kAtLaunch, seq, type});
+        return;
+      }
+    }
     if (type == 0 || type == 2 || type == 3) {
       stamps_.push_back({cycle_ + (type == 2 ? stamp_delay_cycles_ : 0), tx_phc_ns_, seq, type});
     }
@@ -203,7 +253,7 @@ class Harness {
   void tick() {
     if (!dut_->txts_valid_i && !stamps_.empty() && stamps_.front().cycle <= cycle_) {
       const auto stamp = stamps_.front(); stamps_.pop_front();
-      dut_->txts_ns_i = stamp.ns; dut_->txts_seq_i = stamp.seq;
+      dut_->txts_ns_i = stamp.ns == kAtLaunch ? dut_->phc_ns_o : stamp.ns; dut_->txts_seq_i = stamp.seq;
       dut_->txts_type_i = stamp.type; dut_->txts_valid_i = 1;
     }
     start_receive();
@@ -413,6 +463,52 @@ class Harness {
     check_.dec("asCapable falls at the fifth unanswered request after an answer behind the step",
                unanswered_at_drop_, 5);
   }
+
+  // Issue #1337: the peer's own Pdelay_Req, answered by us. t2 is our
+  // PHC at its arrival and t3 at our launch. When our PHC steps between the
+  // two, t3 - t2 is wrong by the step, so the answer must stay without its
+  // Follow_Up. Every other answer must be complete and true.
+  void judge_ask(const char* name, const Ask& a) {
+    const bool crossed = a.arrived <= last_step_cycle_ && last_step_cycle_ < a.launched;
+    const int64_t real = static_cast<int64_t>((a.launched - a.arrived) * kTickNs);
+    const int64_t said = static_cast<int64_t>(a.t3 - a.t2);
+    printf("ASK %s step %lld launch %lld crossed=%d follow_up=%d said=%lld real=%lld\n", name,
+           static_cast<long long>(last_step_cycle_ - a.arrived), static_cast<long long>(a.launched - a.arrived),
+           crossed, a.t3 != 0, static_cast<long long>(said), static_cast<long long>(real));
+    check_.that("own answer: the request was answered", a.arrived && a.t2 && a.launched);
+    if (crossed) {
+      ++crossed_;
+      check_.dec("own answer: no Follow_Up across our step", a.t3, 0);
+    } else {
+      ++whole_;
+      check_.that("own answer: complete on one side of our step", a.t3 != 0);
+      check_.that("own answer: its turnaround is true", said >= real - 1000 && said <= real + 1000);
+    }
+  }
+
+  void exercise_own_answers() {
+    requalify("own answers: answered exchanges requalify after silence");
+    struct Case { const char* name; uint64_t hold; int64_t offset; unsigned asks; };
+    const Case cases[] = {
+      {"idle, before the step", 0, -2000, 1},     {"idle, across the step", 0, 200, 1},
+      {"idle, after the step", 0, 1200, 1},       {"held at the MAC, before the step", 600, -2000, 1},
+      {"held at the MAC, across the step", 600, 0, 1}, {"three waiting, across the step", 4000, -600, 3}};
+    int64_t delta = 10000000;
+    for (const auto& c : cases) for (int way = 0; way < 2; ++way) {
+      hold_cycles_ = c.hold; ask_offset_ = c.offset; asks_to_send_ = c.asks; asks_.clear();
+      gm_id_ = gm_id_ == kGmA ? kGmB : kGmA; --priority_;
+      gm_epoch_ns_ += delta; delta = -delta;
+      const uint64_t initial_steps = steps_;
+      announce(); next_announce_ = cycle_ + kHz; next_sync_ = cycle_ + kHz / 20;
+      drive(kHz / 8);
+      check_.dec("own answer: one grandmaster-driven step", steps_ - initial_steps, 1);
+      check_.dec("own answer: every request was sent", asks_.size(), c.asks);
+      for (const auto& a : asks_) judge_ask(c.name, a);
+    }
+    check_.that("own answers: requests on both sides of a step and across it", crossed_ == 6 && whole_ == 10);
+  }
+  unsigned crossed_ = 0;
+  unsigned whole_ = 0;
 };
 }
 

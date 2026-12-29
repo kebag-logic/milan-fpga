@@ -300,6 +300,38 @@ GPTP_GM_CHANGED increments once.
 
 The physical five-step repeat remains issue #621's later acceptance.
 
+### Our answer during PHC steps
+
+Our answer to a Pdelay_Req carries two own times.
+
+`t2` is the arrival of the request.
+
+`t3` is the launch of our Pdelay_Resp.
+
+A PHC step between them falsifies their difference.
+
+The neighbour would then compute a wrong link delay.
+
+So the plane sends no Pdelay_Resp_Follow_Up (#1337).
+
+The neighbour counts one lost response.
+
+It asks again after a second.
+
+The servo's steps count, and those from software.
+
+The engine counts all of them.
+
+The plane keeps that count beside each arrival time.
+
+So a request that waited shows an older count.
+
+Two benches grade this rule.
+
+`gptp_plane` does so in its step regression.
+
+`gptp_txts` does so at the pads.
+
 ## Timestamp boundaries
 
 | Direction | Reference point | Pairing key | Root evidence |

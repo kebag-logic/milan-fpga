@@ -260,6 +260,9 @@ module KL_gptp_shadow #(
 
   //! when the frame came: the PHC now, less the board's receive latency (#358)
   logic [63:0] ts_arr_r;
+  //! The steps of the PHC, counted by the engine modulo 4. The count waits beside each arrival time, so that the engine
+  //! can tell whether the PHC stepped between a request's arrival and our answer's launch (#1337).
+  logic [1:0]  phc_step_cnt_w, ts_step_r;
   logic [63:0] ts_arr_corr_w;
   assign ts_arr_corr_w = phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));
 
@@ -267,11 +270,13 @@ module KL_gptp_shadow #(
     if (!rst_n) begin
       fw_S     <= FW_HEAD0;
       ts_arr_r <= 64'd0;
+      ts_step_r <= 2'd0;
       shed_r   <= 1'b0;
     end else if (beat_w) begin
       unique case (fw_S)
         FW_HEAD0: begin
           ts_arr_r <= ts_arr_corr_w;
+          ts_step_r <= phc_step_cnt_w;
           // a dropped frame of one beat is not counted: its EtherType never comes
           shed_r   <= full_w & ~rx_tlast_i;
           fw_S     <= rx_tlast_i ? FW_HEAD0 : FW_HEAD1;
@@ -355,7 +360,7 @@ module KL_gptp_shadow #(
 
   // ---- the arrival times, one for each frame in the FIFO ----
   localparam int unsigned TSD_C = 1 << TS_FIFO_LOG2_P;
-  logic [63:0] tsf_r [0:TSD_C-1];
+  logic [65:0] tsf_r [0:TSD_C-1];           //! {step count, time}
   //! one bit more than the index, so that the difference of the two is the number of entries
   logic [TS_FIFO_LOG2_P:0] tsf_wp_r, tsf_rp_r;
   logic tsf_pop_w;
@@ -387,7 +392,7 @@ module KL_gptp_shadow #(
       unres_r  <= '0;
     end else begin
       if (ff_good_w) begin
-        tsf_r[tsf_wp_r[TS_FIFO_LOG2_P-1:0]] <= ts_arr_r;
+        tsf_r[tsf_wp_r[TS_FIFO_LOG2_P-1:0]] <= {ts_step_r, ts_arr_r};
         tsf_wp_r                            <= tsf_wp_r + 1'b1;
       end
       //! without the test a pointer that passes the other would look like a full ring for ever
@@ -401,7 +406,8 @@ module KL_gptp_shadow #(
   end
 
   logic [63:0] rx_ts_w;
-  assign rx_ts_w = tsf_r[tsf_rp_r[TS_FIFO_LOG2_P-1:0]];
+  logic [1:0]  rx_step_w;
+  assign {rx_step_w, rx_ts_w} = tsf_r[tsf_rp_r[TS_FIFO_LOG2_P-1:0]];
   assign dbg_rx_ts_o = rx_ts_w;
   assign dbg_tspush_v_o = ff_good_w;
   assign dbg_tspush_o   = ts_arr_r;
@@ -511,6 +517,7 @@ module KL_gptp_shadow #(
       .rx_eof_i           (eng_rx_eof_w),
       .rx_err_i           (1'b0),
       .rx_ts_i            (rx_ts_w),
+      .rx_step_cnt_i      (rx_step_w),
       .tx_valid_o         (eng_tx_valid_w),
       .tx_data_o          (eng_tx_data_w),
       .tx_sof_o           (eng_tx_sof_w),
@@ -528,6 +535,8 @@ module KL_gptp_shadow #(
       .phc_addend_we_o    (adj_we_w),
       .phc_addend_o       (adj_val_w),
       .phc_step_we_o      (phc_step_we_o),
+      .phc_step_eff_i     (phc_load_eff_i | phc_adjust_eff_i),
+      .phc_step_cnt_o     (phc_step_cnt_w),
       .phc_step_o         (phc_step_o),
       .phc_slew_active_o  (phc_slew_active_o),
       .pub_gm_id_o        (pub_gm_raw_w),

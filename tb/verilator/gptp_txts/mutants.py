@@ -203,6 +203,22 @@ MUTATIONS = [
         DELTA_FORCED_NEW,
         "fragment: the observer refused it, by measurement",
     ),
+    (
+        #: #1337: the count that comes with the frame instead of with its time
+        "step_count_not_kept_beside_the_arrival",
+        PLANE / "KL_gptp_shadow.sv",
+        "      .rx_step_cnt_i      (rx_step_w),\n",
+        "      .rx_step_cnt_i      (phc_step_cnt_w),  // MUTATION\n",
+        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: only the servo's steps are counted, not a settime
+        "settime_not_counted_as_a_step",
+        PLANE / "KL_gptp_shadow.sv",
+        "      .phc_step_eff_i     (phc_load_eff_i | phc_adjust_eff_i),\n",
+        "      .phc_step_eff_i     (phc_adjust_eff_i),  // MUTATION\n",
+        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
 ]
 
 

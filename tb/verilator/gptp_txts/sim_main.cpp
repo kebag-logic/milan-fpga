@@ -104,6 +104,12 @@ constexpr int kBiasFrames = 200;
 #define GPTP_TXTS_EGRESS_NS 0u
 #endif
 constexpr int64_t kEgressNs = GPTP_TXTS_EGRESS_NS;
+//! The wrapper's receive latency: the switching plane at MII has one of its own.
+#if defined(GPTP_TXTS_SWITCH) && defined(GPTP_TXTS_MII)
+constexpr int64_t kIngressNs = 1702;
+#else
+constexpr int64_t kIngressNs = 656;
+#endif
 //! The PHC history guard's reload, in fabric cycles: on MII the reconstructed
 //! interval, 3770 ns at 20 ns, and fifteen for the synchronisers; on GMII that
 //! sum is under the 64-cycle floor, which stands (issue #829).
@@ -329,6 +335,8 @@ class TxtsHarness {
   void prove_fragment_aborts();
   void prove_phc_load_inside_the_window();
   void load_phc_inside_a_frame(bool first_symbol, const std::string &arm);
+  void prove_own_answer_across_a_step();
+  bool answer_across_a_step(size_t background_len, uint64_t after_ns, bool forward);
   void prove_recovery_over_the_production_mac();
   void prove_full_run_laws();
 
@@ -1034,6 +1042,95 @@ void TxtsHarness::load_phc_inside_a_frame(bool first_symbol,
              dut->dbg_txts_phcl_o != phc_lost0);
 }
 
+//! The body's originTimestamp or requestReceiptTimestamp, seconds and
+//! nanoseconds, as nanoseconds.
+int64_t body_time(const PadFrame &f) {
+  uint64_t s = 0;
+  uint64_t ns = 0;
+  for (size_t i = 48; i < 54; i++) s = (s << 8) | f.body[i];
+  for (size_t i = 54; i < 58; i++) ns = (ns << 8) | f.body[i];
+  return static_cast<int64_t>(s * 1'000'000'000u + ns);
+}
+
+//! #1337: the peer asks, and a settime moves the PHC `after_ns` after the
+//! request's first beat, by a millisecond. Between that beat (t2) and the
+//! launch of our Pdelay_Resp (t3) the answer must stay without its Follow_Up.
+//! Otherwise it is complete, and its turnaround is what the pads show. Returns
+//! whether the step fell between the two.
+bool TxtsHarness::answer_across_a_step(size_t background_len, uint64_t after_ns,
+                                       bool forward) {
+  constexpr uint64_t kStepNs = 1'000'000;
+  //! the guard of the reconstruction may refuse a time this long after it
+  constexpr uint64_t kGuardNs = 6000;
+  //! both frames of the answer, each behind a whole frame at 100 Mbit/s
+  constexpr uint64_t kAnswerNs = 700'000;
+  bg_continuous_ = background_len;
+  if (background_len != 0) run_ns(20000);
+  const uint16_t seq = peer_seq_++;
+  const size_t mark = pads_.size();
+  Frame req = ptp_frame(0x2, seq, 0x0000, 20, kPeerCid);
+  req.u64v(0);
+  req.u64v(0);
+  req.u32(0);
+  send_peer(req.b);
+  while (rx_pos_ == 0 || dut->dp_clk_i) step();
+  const uint64_t first_beat = now_ - kDpHalfNs;
+  run_ns(after_ns);
+  while (dut->dp_clk_i) step();
+  dut->phc_tod_wr_i = forward ? dut->phc_ns_o + kStepNs : dut->phc_ns_o - kStepNs;
+  dut->phc_load_i = 1;
+  run_ns(2 * kDpHalfNs);
+  dut->phc_load_i = 0;
+  const uint64_t loaded = now_ - kDpHalfNs;
+  run_ns(kAnswerNs);
+  bg_continuous_ = 0;
+  const PadFrame *resp = nullptr;
+  const PadFrame *fu = nullptr;
+  for (size_t i = mark; i < pads_.size(); i++) {
+    if (!pads_[i].gptp || pads_[i].seq != seq) continue;
+    if (pads_[i].type == 0x3) resp = &pads_[i];
+    if (pads_[i].type == 0xA) fu = &pads_[i];
+  }
+  check.that("own answer: the request was answered", resp != nullptr);
+  if (resp == nullptr) return false;
+  const bool crossed = loaded <= resp->ref_ns;
+  if (crossed) {
+    check.that("own answer: no Follow_Up when the PHC stepped between t2 and t3",
+               fu == nullptr);
+  } else if (fu == nullptr) {
+    check.that("own answer: complete when the PHC stepped after its launch",
+               loaded < resp->ref_ns + kGuardNs);
+  } else {
+    const int64_t said = body_time(*fu) - body_time(*resp);
+    const int64_t real = static_cast<int64_t>(resp->ref_ns - first_beat) +
+                         kIngressNs + kEgressNs;
+    check.that("own answer: its turnaround is the one at the pads",
+               std::llabs(said - real) <= 60);
+  }
+  return crossed;
+}
+
+//! The step swept from the request's first beat to well past the launch, both
+//! ways, on an idle line and behind other traffic. The first steps come before
+//! the engine has seen the request, so they prove the count that waits beside
+//! the arrival time.
+void TxtsHarness::prove_own_answer_across_a_step() {
+  unsigned crossed = 0;
+  unsigned whole = 0;
+  bool forward = true;
+  for (const size_t background : {size_t{0}, size_t{1500}}) {
+    for (const uint64_t after : {0u, 100u, 200u, 400u, 800u, 1600u, 3200u,
+                                 6400u, 60000u, 80000u}) {
+      const bool hit = answer_across_a_step(background, after, forward);
+      (hit ? crossed : whole)++;
+      forward = !forward;
+      check.that("own answer: the next one is complete", exchange(0));
+    }
+  }
+  std::printf("own answer: %u steps between t2 and t3, %u after t3\n", crossed, whole);
+  check.that("own answer: steps on both sides of the launch", crossed >= 12 && whole >= 2);
+}
+
 //! B7 and B13 over the PRODUCTION MAC: a recovery episode really destroys
 //! the frames the fence separated, and an abort does not.
 void TxtsHarness::prove_recovery_over_the_production_mac() {
@@ -1208,6 +1305,7 @@ int TxtsHarness::run() {
   prove_pads_are_byte_exact();
   prove_fragment_aborts();
   prove_phc_load_inside_the_window();
+  prove_own_answer_across_a_step();
   prove_recovery_over_the_production_mac();
   prove_full_run_laws();
   return check.report();
