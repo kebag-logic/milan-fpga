@@ -559,16 +559,15 @@ void Harness::edit(uint16_t command,int dest,int stream,int channel,long status)
     ++commands;
 }
 uint64_t Harness::parent_map(int port,int page,int sel,int record) {
-    auto& req=dut->i_ctl_amap_req;
-    put(req,AmapReq::q_desc_type,14); put(req,AmapReq::q_desc_index,port);
-    put(req,AmapReq::q_map_index,page); put(req,AmapReq::q_sel,sel);
-    put(req,AmapReq::q_rec,record); put(req,AmapReq::req,1);
+    put(dut,AmapReq::q_desc_type,14); put(dut,AmapReq::q_desc_index,port);
+    put(dut,AmapReq::q_map_index,page); put(dut,AmapReq::q_sel,sel);
+    put(dut,AmapReq::q_rec,record); put(dut,AmapReq::req,1);
     steps(2);
     int waited=0;
-    while(get(dut->o_ctl_amap_ans,AmapAns::waiting) && waited++<4096) step();
-    check.that("PARENT_MAP_RESPONSE",!get(dut->o_ctl_amap_ans,AmapAns::waiting));
-    uint64_t result=get(dut->o_ctl_amap_ans,AmapAns::data);
-    put(req,AmapReq::req,0); step();
+    while(get(dut,AmapAns::waiting) && waited++<4096) step();
+    check.that("PARENT_MAP_RESPONSE",!get(dut,AmapAns::waiting));
+    uint64_t result=get(dut,AmapAns::data);
+    put(dut,AmapReq::req,0); step();
     return result;
 }
 void Harness::pages(bool firmware) {
@@ -631,12 +630,12 @@ void Harness::clip_at_boot() {
     // Hold the restore open while its input format clips the factory image.
     grade=false; feed_mask=0;
     dut->axis_resetn=0; dut->gtx_resetn=0; steps(32);
-    put(dut->i_ctl_face,Face::restore_done,0); put(dut->i_ctl_face,Face::restore_busy,1);
-    put(dut->i_ctl_pub,Pub::bound,0); put(dut->i_ctl_pub,Pub::started,0); put(dut->i_ctl_pub,Pub::sid_valid,0);
+    put(dut,Face::restore_done,0); put(dut,Face::restore_busy,1);
+    put(dut,Pub::bound,0); put(dut,Pub::started,0); put(dut,Pub::sid_valid,0);
     dut->axis_resetn=1; dut->gtx_resetn=1;
     const uint64_t format=(kCfgListenerFormat & ~(uint64_t(1023)<<22)) | (uint64_t(4)<<22);
-    milan::tb::put<Face::fmt_in,0>(dut->i_ctl_face,format);
-    put(dut->i_ctl_face,Face::fmt_in_v,1);
+    milan::tb::put<Face::fmt_in,0>(dut,format);
+    put(dut,Face::fmt_in_v,1);
     steps(200);
     factory();
     for(auto& source:routes) if(source>=4 && source<8) source=-1;
@@ -697,28 +696,26 @@ void Harness::init_core() {
     aecp_open(&core);
 }
 bool Harness::edit_beat(unsigned phase,unsigned record,uint64_t value) {
-    auto& req=dut->i_ctl_edit_req;
-    put(req,EditReq::q_phase,phase); put(req,EditReq::q_rec,record); put(req,EditReq::q_record,value);
+    put(dut,EditReq::q_phase,phase); put(dut,EditReq::q_rec,record); put(dut,EditReq::q_record,value);
     lo(); hi();
-    put(req,EditReq::req,1);
+    put(dut,EditReq::req,1);
     bool accepted=false;
     bool answered=false;
     for(int n=0;n<4096;++n) {
         lo();
-        bool ready=!get(dut->o_ctl_edit_ans,EditAns::waiting);
-        uint64_t answer=get(dut->o_ctl_edit_ans,EditAns::data);
+        bool ready=!get(dut,EditAns::waiting);
+        uint64_t answer=get(dut,EditAns::data);
         hi();
         if(ready) { accepted=(answer&1)!=0; answered=true; break; }
     }
     check.that("EDIT_FACE_ANSWERED",answered);
-    put(req,EditReq::req,0); lo(); hi();
+    put(dut,EditReq::req,0); lo(); hi();
     return accepted;
 }
 unsigned Harness::commit_records(bool remove,uint16_t type,uint16_t index,
                                  const uint8_t* rows,const uint8_t* pick,size_t count) {
-    auto& req=dut->i_ctl_edit_req;
-    put(req,EditReq::q_remove,remove); put(req,EditReq::q_desc_type,type);
-    put(req,EditReq::q_desc_index,index); put(req,EditReq::q_count,count);
+    put(dut,EditReq::q_remove,remove); put(dut,EditReq::q_desc_type,type);
+    put(dut,EditReq::q_desc_index,index); put(dut,EditReq::q_count,count);
     auto value=[&](size_t n) { uint64_t v=0;const uint8_t* b=rows+8*(pick?pick[n]:n);
         for(int k=0;k<8;++k) v=(v<<8)|b[k];
         return v; };
@@ -736,21 +733,21 @@ unsigned Harness::commit_records(bool remove,uint16_t type,uint16_t index,
 }
 //! The firmware's restore has ended well: F_RESTORE.DONE without BUSY.
 void Harness::restore_is_done() {
-    put(dut->i_ctl_face,Face::restore_busy,0); put(dut->i_ctl_face,Face::restore_done,1);
+    put(dut,Face::restore_busy,0); put(dut,Face::restore_done,1);
 }
 void Harness::boot_the_entity() {
     restore_is_done();
-    put(dut->i_ctl_face,Face::clk_src_index,0);
+    put(dut,Face::clk_src_index,0);
     for(int s=0;s<kStreams;++s) {
         uint64_t sid=0; for(auto b:sid_of(s)) sid=(sid<<8)|b;
-        put(dut->i_ctl_pub,Pub::sid,sid,s);
-        put(dut->i_ctl_pub,Pub::src_sid,(uint64_t(0x02000001)<<32)|unsigned(s),s);
-        put(dut->i_ctl_face,Face::fmt_in,kCfgListenerFormat,s);
+        put(dut,Pub::sid,sid,s);
+        put(dut,Pub::src_sid,(uint64_t(0x02000001)<<32)|unsigned(s),s);
+        put(dut,Face::fmt_in,kCfgListenerFormat,s);
     }
     constexpr uint64_t kEveryStream=(1<<kStreams)-1;
     for(const auto& flags:{Pub::bound,Pub::sid_valid,Pub::started,Pub::da_gate,Pub::licence})
-        put(dut->i_ctl_pub,flags,kEveryStream);
-    put(dut->i_ctl_face,Face::fmt_in_v,kEveryStream);
+        put(dut,flags,kEveryStream);
+    put(dut,Face::fmt_in_v,kEveryStream);
     steps(1000);
     axi_write(0x900,1);
     axi_write(0x108,0); axi_write(0x10c,0);

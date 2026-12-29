@@ -7,6 +7,9 @@ Verilator shows a struct port to C++ as one plain vector. A bench that drives mi
 ``o_ctl_*`` ports therefore needs each field's lowest bit and width. This module writes them as a C++ header from the
 contract, and reads them back against the package. The writer counts upward from bit 0 and the check downward from
 each type's highest bit, so an error in one of the two counts shows.
+
+The ports themselves come from milan_datapath's header. It has one port of each type, so a field also says which port
+it is in, and a bench cannot look for it in another.
 """
 
 from __future__ import annotations
@@ -14,15 +17,17 @@ from __future__ import annotations
 import math
 import re
 
+from pathlib import Path
+
 import mailbox_types
-from mailbox_model import Contract
+from mailbox_model import Contract, ContractError
 
 #: the header's path in the repository
 PATH = "tb/common/mbx_dp_fields.hpp"
 
-#: the types a port of the split datapath has
-TYPES = ("mbx_pub_t", "mbx_face_t", *(f"mbx_{w}_dp_{way}_t" for w in ("ctr", "amap", "edit", "gsi")
-                                      for way in ("req", "ans")), "mbx_evt_dp_t")
+DATAPATH = Path(__file__).resolve().parents[2] / "hdl/milan/milan_datapath.sv"
+#: a struct port of the datapath: its type and its name
+PORT = re.compile(r"^\s*(?:input|output)\s+wire\s+(mbx_\w+_t)\s+([io]_ctl_\w+)", re.M)
 
 HEAD = """// SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
@@ -31,7 +36,8 @@ HEAD = """// SPDX-FileCopyrightText: 2026 Kebag Logic
 //
 // Where each field of the split datapath's struct ports sits in the port's vector, the way
 // Verilator shows it to C++: {lowest bit, bits of one entry, entries}. A field of a type of its own
-// reads OUTER_INNER: q.desc_type is q_desc_type. packed_field.hpp reads and writes a port by them.
+// reads OUTER_INNER: q.desc_type is q_desc_type. Each type knows its port of the datapath and the
+// port's bits. packed_field.hpp reads and writes a field by them.
 #ifndef MBX_DP_FIELDS_HPP
 #define MBX_DP_FIELDS_HPP
 
@@ -46,12 +52,27 @@ TAIL = """
 """
 
 STRUCT = re.compile(r"^struct (\w+) \{\n(.*?)^\};$", re.M | re.S)
-FIELD = re.compile(r"^    static constexpr Field (\w+)\{(\d+), (\d+), (\d+)\};$", re.M)
+FIELD = re.compile(r"^    static constexpr Field<(\w+)> (\w+)\{(\d+), (\d+), (\d+)\};$", re.M)
+BITS = re.compile(r"^    static constexpr int kBits = (\d+);$", re.M)
+AT = re.compile(r"^    static auto& port\(Dut& dut\) \{ return dut\.(\w+); \}$", re.M)
 
 #: one field: its name, its lowest bit, the bits of one entry, and its number of entries
 Place = tuple[str, int, int, int]
 #: every type's fields and their forms, as mailbox_types gives them
 Layout = dict[str, list[tuple[str, mailbox_types.Shape]]]
+
+
+def struct_ports(datapath: str = "") -> dict[str, str]:
+    """The struct port of each type in the datapath's source, or in the text given.
+
+    Two ports of one type are refused: a field of it would be in two places."""
+    found = PORT.findall(datapath or DATAPATH.read_text(encoding="utf-8"))
+    ports: dict[str, str] = {}
+    for kind, port in found:
+        if kind in ports:
+            raise ContractError(f"{ports[kind]} and {port} of the datapath are both {kind}")
+        ports[kind] = port
+    return ports
 
 
 def _single(types: Layout, name: str, prefix: str = "") -> list[tuple[str, int, int]]:
@@ -101,26 +122,33 @@ def emit(contract: Contract) -> str:
     """The C++ header."""
     types = mailbox_types.layout(contract)
     out = [HEAD]
-    for name in TYPES:
-        out.append(f"struct {name} {{")
-        out += [f"    static constexpr Field {field}{{{lsb}, {bits}, {entries}}};"
-                for field, lsb, bits, entries in places(types, name)]
+    for name, port in struct_ports().items():
+        rows = places(types, name)
+        out += [f"struct {name} {{",
+                f"    static constexpr int kBits = {sum(bits * entries for _, _, bits, entries in rows)};",
+                "    template <typename Dut>",
+                f"    static auto& port(Dut& dut) {{ return dut.{port}; }}"]
+        out += [f"    static constexpr Field<{name}> {field}{{{lsb}, {bits}, {entries}}};"
+                for field, lsb, bits, entries in rows]
         out += ["};", ""]
     return "\n".join(out[:-1]) + "\n" + TAIL
 
 
 def findings(header: str, package: str, constants: dict[str, int]) -> list[str]:
-    """Where the header's places differ from those of the package's own types, a package mailbox_types accepts."""
-    types = dict(mailbox_types.read(package, constants))
-    got = {name: [(m[1], int(m[2]), int(m[3]), int(m[4])) for m in FIELD.finditer(body)]
-           for name, body in STRUCT.findall(header)}
-    out = [f"bench header: the type {name} is not a port's" for name in sorted(set(got) - set(TYPES))]
-    for name in TYPES:
+    """Where the header differs from the package's own types, a package mailbox_types accepts, or from the ports."""
+    types, ports = dict(mailbox_types.read(package, constants)), struct_ports()
+    got = dict(STRUCT.findall(header))
+    out = [f"bench header: the type {name} is not a port's" for name in sorted(set(got) - set(ports))]
+    for name, port in ports.items():
         if name not in got:
             out.append(f"bench header: the type {name} is missing")
             continue
-        want = _expected(types, name, _bits(types, (name, ())))
-        differ = sorted({place[0] for place in set(got[name]) ^ set(want)})
-        if differ or len(got[name]) != len(want):
+        bits = _bits(types, (name, ()))
+        if AT.findall(got[name]) != [port] or BITS.findall(got[name]) != [str(bits)]:
+            out.append(f"bench header: {name} is not the {bits} bits of {port}")
+        have = [(m[2], int(m[3]), int(m[4]), int(m[5])) for m in FIELD.finditer(got[name]) if m[1] == name]
+        want = _expected(types, name, bits)
+        differ = sorted({place[0] for place in set(have) ^ set(want)})
+        if differ or len(have) != len(want):
             out.append(f"bench header: {name} differs from the package in {', '.join(differ) or 'a field given twice'}")
     return out

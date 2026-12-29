@@ -525,9 +525,9 @@ def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], 
 
     def row(field: str, lsb: int = 0, half: bool = False, times: int = 1) -> dict[str, str]:
         """The outputs with one field's line changed: moved up, its entries half as wide, or written more than once."""
-        old = re.search(rf"^    static constexpr Field {field}\{{(\d+), (\d+), (\d+)\}};\n", base[hdr], re.M)
-        first, width, entries = map(int, old.groups())
-        new = f"    static constexpr Field {field}{{{first + lsb}, {width // (1 + half)}, {entries}}};\n"
+        old = re.search(rf"^    static constexpr (Field<\w+>) {field}\{{(\d+), (\d+), (\d+)\}};\n", base[hdr], re.M)
+        kind, first, width, entries = old[1], *map(int, old.groups()[1:])
+        new = f"    static constexpr {kind} {field}{{{first + lsb}, {width // (1 + half)}, {entries}}};\n"
         return _plant(base, hdr, old[0], new * times)
 
     return [
@@ -541,6 +541,12 @@ def _bench_header_arms(base: dict[str, str]) -> list[tuple[str, dict[str, str], 
          "bench header: mbx_ctr_dp_req_t differs from the package in a field given twice"),
         ("bench header type missing", _plant(base, hdr, "struct mbx_pub_t {", "struct mbx_pub {"),
          "bench header: the type mbx_pub_t is missing"),
+        ("bench header field of another type", _plant(base, hdr, "Field<mbx_evt_dp_t> gm_id{", "Field<mbx_pub_t> gm_id{"),
+         "bench header: mbx_evt_dp_t differs from the package in gm_id"),
+        ("bench header type at another type's port", _plant(base, hdr, "dut.o_ctl_amap_ans;", "dut.o_ctl_edit_ans;"),
+         "bench header: mbx_amap_dp_ans_t is not the 65 bits of o_ctl_amap_ans"),
+        ("bench header type a bit short", _plant(base, hdr, "kBits = 111;", "kBits = 110;"),
+         "bench header: mbx_gsi_dp_req_t is not the 111 bits of i_ctl_gsi_req"),
     ]
 
 
@@ -557,6 +563,18 @@ def _header_writer_selftest(contract: Contract) -> int:
         mailbox_fields.places = right
     bit = said == ["bench header: mbx_face_t differs from the package in nvm_dirty"]
     print(f"[{'ok' if bit else 'FAIL'}] header writer counts one flag a bit too high: {said or 'accepted'}")
+    return int(not bit)
+
+
+def _port_selftest() -> int:
+    """Two datapath ports of one type are refused. Returns the arms that did not bite."""
+    twice = "  input  wire mbx_pub_t i_ctl_pub,\n  input  wire mbx_pub_t i_ctl_face,\n"
+    try:
+        said = f"accepted as {mailbox_fields.struct_ports(twice)}"
+    except ContractError as exc:
+        said = str(exc)
+    bit = said == "i_ctl_pub and i_ctl_face of the datapath are both mbx_pub_t"
+    print(f"[{'ok' if bit else 'FAIL'}] two datapath ports of one type: {said}")
     return int(not bit)
 
 
@@ -922,7 +940,7 @@ def selftest() -> int:
     failures += bool(clean)
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
-    failures += _type_selftest(contract) + _header_writer_selftest(contract)
+    failures += _type_selftest(contract) + _header_writer_selftest(contract) + _port_selftest()
     for arm, planted, needle in _output_arms(contract) + _type_output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)

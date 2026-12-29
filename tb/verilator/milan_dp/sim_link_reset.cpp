@@ -323,7 +323,7 @@ struct Bench {
         if (eff && !eff_seen_up) { eff_seen_up = true; eff_first_up = cyc; }
         if (!r->milan_datapath__DOT__cfg_sw_link && !sw_down) sw_down = cyc ? cyc : 1;
         if (!r->milan_datapath__DOT__linkg_est_w && !est_down && dut->axis_resetn) est_down = cyc;
-        const bool ctl_up = milan::tb::get(dut->o_ctl_evt, milan::tb::mbx_evt_dp_t::link_up);
+        const bool ctl_up = milan::tb::get(dut, milan::tb::mbx_evt_dp_t::link_up);
         if (ctl_up && (published_at == 0 || cyc < published_at) && !ctl_up_before) ctl_up_before = cyc;
     }
 };

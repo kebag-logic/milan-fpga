@@ -79,7 +79,6 @@ import functools
 import re
 from collections import defaultdict, deque
 from dataclasses import dataclass, replace
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -89,9 +88,6 @@ from census_rules import live
 #: The parameter that selects the split.
 SPLIT_PARAM = "CTRL_SPLIT_P"
 CTL = re.compile(r"^[io]_ctl_")
-DATAPATH = Path(__file__).resolve().parents[2] / "hdl/milan/milan_datapath.sv"
-#: A struct port of the datapath: its type and its name.
-STRUCT_PORT = re.compile(r"^\s*(?:input|output)\s+wire\s+(mbx_\w+_t)\s+([io]_ctl_\w+)", re.M)
 CTRL_SPLIT = "KL_ctrl_split"
 #: The modules the split must not build.
 GONE = (census_ports.WRAPPER, "KL_maap", census_ports.SHIM)
@@ -280,10 +276,11 @@ UNREAD_BOTH = {
 @functools.lru_cache(maxsize=1)
 def _struct_ports() -> dict[str, list[tuple[str, int]]]:
     """The datapath's struct ports, each with the fields of its type and their widths, highest bits first."""
+    import mailbox_fields
     import mailbox_model
     import mailbox_types
     fields = mailbox_types.single_fields(mailbox_model.load())
-    return {port: fields[kind] for kind, port in STRUCT_PORT.findall(DATAPATH.read_text(encoding="utf-8"))}
+    return {port: fields[kind] for kind, port in mailbox_fields.struct_ports().items()}
 
 
 def by_field(net: Any) -> Any:
