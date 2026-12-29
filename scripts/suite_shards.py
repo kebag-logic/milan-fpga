@@ -2,7 +2,7 @@
 r"""Balance the physical serial inventory and the case-partitioned CI inventory.
 
 The serial sweep still discovers every Makefile and excludes only the scheduled
-physical gPTP suite. CI expands eight registered parents into driver-owned case
+physical gPTP suite. CI expands nine registered parents into driver-owned case
 partitions. Only leg counts and measured duration estimates are registered here;
 the case names come from each driver, and executed receipts prove their union.
 
@@ -93,6 +93,7 @@ PIECE_SECONDS = {
     "milan_dp": (637, 1153, 145, 228, 1019, 362, 740, 341),
     "milan_dp_mclk": (1408, 742, 1051, 488),
     "capture_coherence": (1095, 890, 348, 411, 421, 430, 353, 453),
+    "gptp_shadow": (560, 602, 554),  # scaled by CPU seconds (CI_WORKFLOWS.md)
     "maap": (378, 425, 317, 327),
     "milan_dp_render": (620, 90, 812, 240),  # leg 3, #584's ship8: a scaled local run (TESTING.md)
     "pp_shadow": (399, 292, 337, 435),
