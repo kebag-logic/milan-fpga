@@ -8,6 +8,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 ## Contents
 
+- **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
@@ -73,6 +74,18 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Release 0x0002_0055 — fabric gPTP product ownership](#release-0x0002_0055--fabric-gptp-product-ownership)** -- Shipping time owner.
 - **[Release 0x0002_0054 — generated names](#release-0x0002_0054--generated-names)** -- Serves generated names and writable overlays.
 - **[Release 0x0002_0053 — stream setters](#release-0x0002_0053--stream-setters)** -- Adds supported stream setters.
+
+## Unreleased - playback delay, new grandmaster
+
+- #1245: the I2S output holds 16 frames, 333 us.
+- A new grandmaster could double that delay for good.
+- It needed a rare moment, about one in a thousand.
+- The target now counts both sides of the crossing.
+- While the audio clock runs, the delay is now kept.
+- Playback goes on without a gap when it fits.
+- `I2SPB_TRIM` now reads the whole fill, about 16.
+- Not healed: a stop of the audio clock (#1278).
+- It leaves a longer delay until the next new grandmaster.
 
 ## Unreleased - counters notices on the cable
 

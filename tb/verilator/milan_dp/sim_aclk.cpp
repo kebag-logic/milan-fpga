@@ -142,7 +142,11 @@ constexpr long kAafPhysFracDen = 391;
 //! one media tick on the packet grid, in axis cycles (100 MHz / 48 kHz)
 constexpr double kTickCycles = 100e6 / 48000.0;
 //! the shipping listener stream: 8 wire channels, 6 events per PDU
+#ifdef IN0_FMT_TB
+constexpr int kAafChans = static_cast<int>((IN0_FMT_TB >> 22) & 0x3FF);   //! the shape's own input format (AAF: bits 31:22)
+#else
 constexpr int kAafChans = 8;
+#endif
 constexpr int kAafEvents = 6;
 constexpr size_t kAafPayloadBytes = static_cast<size_t>(kAafChans) * kAafEvents * 4;
 constexpr size_t kAafFrameBytes = 14 + 24 + kAafPayloadBytes;
@@ -197,6 +201,7 @@ class MediaGridAlignmentHarness {
     bool render_csr_absent = false;
     bool render_only = false;   //! --render-only: the mutation arm's short leg (the stage)
     bool live_only = false;     //! --live-only: the mutation arm's short leg (the datapath trigger)
+    bool dac_only = false;      //! --dac-only: the DAC's delay (#1245), in a build that has the DAC
 
  private:
     Vmilan_datapath* dut = nullptr;
@@ -307,6 +312,7 @@ class MediaGridAlignmentHarness {
     std::vector<int>    ev_shown;          //! ...times interface 0 was handed it
     std::vector<double> ev_err;            //! ...presented less presentation time, ns
     std::vector<long>   ev_at;             //! ...the order it was handed in
+    std::vector<long>   ev_cycle;          //! ...the cycle it was handed over
     //! per PDU sequence: its first event, or -1 for a refused PDU
     std::vector<long>   seq_ev;
     std::array<long, 4096> id_seq{};       //! wire id -> the latest sequence carrying it
@@ -366,6 +372,7 @@ class MediaGridAlignmentHarness {
         const size_t ev = static_cast<size_t>(seq_ev[static_cast<size_t>(seq)] + k);
         ++ev_shown[ev];
         ev_at[ev] = pres_n;
+        ev_cycle[ev] = axis_cycle;
         ev_err[ev] = ev_pt[ev] - (e_free() + kRenderLeadFrames * ps_phc);
     }
 
@@ -414,6 +421,7 @@ class MediaGridAlignmentHarness {
         dut->axis_clk = 1; dut->gtx_clk = 1; half(); dut->eval();
         axis_cycle++;
         observe_render();
+        if (dac_only) observe_the_dac();
         sniff_probe();
         // minimal DRP responder: DRDY a few cycles after DEN, data 0. With
         // auto_repair off a VERIFY mismatch is informative-only and the servo
@@ -665,6 +673,7 @@ class MediaGridAlignmentHarness {
             ev_shown.push_back(0);
             ev_err.push_back(0.0);
             ev_at.push_back(-1);
+            ev_cycle.push_back(-1);
         }
         tk_ev += kAafEvents;
         inject_aaf(wire_ts(pt), true);
@@ -1725,6 +1734,175 @@ class MediaGridAlignmentHarness {
         return report();
     }
 
+    // =================================================================== //
+    //  [DAC] the I2S output (#1245), at the pins: which event each left     //
+    //  sample is, and how long after the render stage handed it over       //
+    // =================================================================== //
+    struct DacWindow {
+        double low_us = 1e9;
+        double high_us = 0.0;
+        long samples = 0;
+        long held = 0;         //! frames that repeat the last pair, as the serializer does while nothing waits
+        long back = 0;         //! an event at the pins that is earlier than the one before it
+        long skipped = 0;      //! events that never reached the pins
+    };
+    DacWindow dac{};
+    long     dac_last_ev = -1;
+    int      dac_sclk = 0;
+    int      dac_lrck = 1;
+    int      dac_bit = -1;
+    uint32_t dac_word = 0;
+    int      gm_pulse = 0;
+    long     gm_pulses = 0;   //! new grandmasters that the datapath's detector told the playback
+
+    //! Philips I2S: the left half begins with LRCK low, its first bit one SCLK later
+    void observe_the_dac() {
+        const int pulse = dut->rootp->milan_datapath__DOT__gm_recentre_p_r;
+        gm_pulses += pulse && !gm_pulse;
+        gm_pulse = pulse;
+        if (dut->i2s_dac_sclk_o && !dac_sclk) {
+            if (dac_lrck && !dut->i2s_dac_lrck_o) {
+                dac_bit = 0;
+                dac_word = 0;
+            } else if (dac_bit >= 0) {
+                dac_word = (dac_word << 1) | (dut->i2s_dac_sdin_o & 1u);
+                if (++dac_bit == 24) {
+                    dac_bit = -1;
+                    take_the_dac_sample(dac_word);
+                }
+            }
+            dac_lrck = dut->i2s_dac_lrck_o;
+        }
+        dac_sclk = dut->i2s_dac_sclk_o;
+    }
+
+    void take_the_dac_sample(uint32_t word) {
+        const long seq = id_seq[static_cast<size_t>((word >> 12) & 0xFFF)];
+        const long k = static_cast<long>((word >> 8) & 0xF);
+        //! 0 is the silence of a prefill, and also the stream's very first sample
+        if (word == 0 || seq < 0 || k >= kAafEvents) return;
+        const long ev = seq_ev[static_cast<size_t>(seq)] + k;
+        if (dac_last_ev >= 0) {
+            if (ev == dac_last_ev) {
+                dac.held++;
+                return;
+            }
+            if (ev < dac_last_ev) dac.back++;
+            else dac.skipped += ev - dac_last_ev - 1;
+        }
+        dac_last_ev = ev;
+        const double us = static_cast<double>(axis_cycle - ev_cycle[static_cast<size_t>(ev)]) * kPhcNsPerAxis / 1000.0;
+        dac.low_us = std::min(dac.low_us, us);
+        dac.high_us = std::max(dac.high_us, us);
+        dac.samples++;
+    }
+
+    //! 15 ms at the pins
+    DacWindow watch_the_dac(const char* when) {
+        dac = DacWindow{};
+        run_fed(1500000);
+        printf("  %s: %.1f to %.1f us from the render stage to the pins, %ld samples, %ld frames held, %ld gone back, %ld skipped;"
+               " I2SPB_STAT 0x%08x, fill %u pairs\n", when, dac.low_us, dac.high_us, dac.samples, dac.held, dac.back, dac.skipped,
+               axi_read(kI2spbStat), axi_read(kI2spbTrim) & 0xFFFF);
+        return dac;
+    }
+
+    //! a new grandmaster, as the datapath's detector sees it: the one last seen differs from the present one
+    void announce_a_new_grandmaster() {
+        dut->rootp->milan_datapath__DOT__gm_recentre_q_r = kOldGrandmaster;
+        step();
+    }
+
+    //! ... `later` cycles after the playback's fill next falls: pairs then stand on both sides of its clock crossing.
+    //! False when the fill never fell
+    bool announce_it_when_pairs_move(int later) {
+        unsigned fill = dut->rootp->milan_datapath__DOT__i2spb_fill;
+        for (int c = 0; c < 40000; c++) {
+            run_fed(1);
+            const unsigned now = dut->rootp->milan_datapath__DOT__i2spb_fill;
+            if (now < fill) {
+                run_fed(later);
+                announce_a_new_grandmaster();
+                return true;
+            }
+            fill = now;
+        }
+        return false;
+    }
+
+    static constexpr uint16_t kI2spbStat = 0x6D8;
+    static constexpr uint16_t kI2spbTrim = 0x6E0;
+    static constexpr uint64_t kOldGrandmaster = 0x0080E1FFFE112233ULL;
+    static constexpr double kFrameUs = 1000.0 / 48.0;
+    static constexpr double kDacTargetUs = 16 * kFrameUs;   //! SETPOINT_P of the datapath's KL_i2s_playback
+
+    //! the target, plus the serializer's own frame and one frame of phase (docs/design/TIME_SYNC.md)
+    void grade_the_dac_delay(const char* what, const DacWindow& w) {
+        ck(what, w.samples > 700 && w.low_us >= kDacTargetUs - kFrameUs && w.high_us <= kDacTargetUs + 3 * kFrameUs, 1);
+    }
+
+    //! The audio clock stands for 20 frames, while the render stage goes on by itself after the fourth. The pairs that
+    //! wait too many stay until the next new grandmaster (#1278), which must restart the playback.
+    void grade_the_dac_after_a_clock_stop() {
+        aud_hold_steps = 20 * kFrameHalfSteps;
+        run_fed(600000);
+        const DacWindow late = watch_the_dac("after a stop of the audio clock");
+        ck("DAC: a stop of the audio clock leaves pairs waiting", late.low_us > kDacTargetUs + 3 * kFrameUs, 1);
+        dac = DacWindow{};
+        gm_pulses = 0;
+        announce_a_new_grandmaster();
+        run_fed(600000);
+        const DacWindow restart = dac;
+        const DacWindow after = watch_the_dac("after a new grandmaster");
+        ck("DAC: one pulse, and off the target the playback restarts",
+           gm_pulses == 1 && restart.held > 0 && restart.skipped > 0, 1);
+        grade_the_dac_delay("DAC: the delay is the target's 16 frames again", after);
+        ck("DAC: no sample held, gone back or skipped after the restart",
+           static_cast<unsigned long>(after.held + after.back + after.skipped), 0);
+    }
+
+    int run_dac_only() {
+        bring_out_of_reset();
+        bind_listener_zero_over_acmp();
+        printf("\n[DAC] the delay to the I2S pins (#1245)\n");
+        axi_write(0x900, 0x1);                                   // CHMAP_CTRL: the DAC's two channels ...
+        axi_write(0x904, 0x0); axi_write(0x908, 0x8000);         // ... left from channel 0 of the stream
+        axi_write(0x904, 0x1); axi_write(0x908, 0x8001);         // ... right from channel 1
+        start_aaf_feed(kAafPhysFracNum);
+        run_fed(3000000);
+        const uint32_t stat = axi_read(kI2spbStat);
+        const DacWindow before = watch_the_dac("a running stream");
+        grade_the_dac_delay("DAC: the delay of a running stream is the target's 16 frames", before);
+        ck("DAC: no sample of it held, gone back or skipped",
+           static_cast<unsigned long>(before.held + before.back + before.skipped), 0);
+        ck("DAC: no underrun and no overrun in it", axi_read(kI2spbStat) - stat, 0);
+        //! one each 1.5 ms: at eight phases of the frame, then at eight cycles while pairs move
+        dac = DacWindow{};
+        gm_pulses = 0;
+        int moving = 0;
+        for (int i = 0; i < 8; i++) {
+            announce_a_new_grandmaster();
+            run_fed(150000 + i * 260);
+        }
+        for (int i = 0; i < 8; i++) {
+            moving += announce_it_when_pairs_move(4 * i);
+            run_fed(150000);
+        }
+        const DacWindow across = dac;
+        printf("  across sixteen new grandmasters: %ld frames held, %ld gone back, %ld skipped; %ld pulses\n",
+               across.held, across.back, across.skipped, gm_pulses);
+        ck("DAC: the detector gave sixteen pulses, eight of them while pairs moved", gm_pulses == 16 && moving == 8, 1);
+        const DacWindow after = watch_the_dac("after sixteen new grandmasters");
+        grade_the_dac_delay("DAC: the delay after a new grandmaster is the target's 16 frames", after);
+        ck("DAC: no sample held, gone back or skipped at any of them",
+           static_cast<unsigned long>(across.held + across.back + across.skipped), 0);
+        ck("DAC: no sample held, gone back or skipped afterwards",
+           static_cast<unsigned long>(after.held + after.back + after.skipped), 0);
+        grade_the_dac_after_a_clock_stop();
+        aaf_on = false;
+        return report();
+    }
+
     int report() const {
         printf("\n----------------------------------------------------------------------\n");
         printf("media_aclk: %ld checks, %ld failures\n", checks, fails);
@@ -1744,6 +1922,7 @@ int MediaGridAlignmentHarness::run() {
     printf("======================================================================\n");
 
     if (live_only) return run_live_only();
+    if (dac_only) return run_dac_only();
 
     bring_out_of_reset();
     if (render_csr_absent) return prove_render_csr_absent();
@@ -1803,6 +1982,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) == "--render-csr-absent") harness.render_csr_absent = true;
         if (std::string(argv[i]) == "--render-only") harness.render_only = true;
         if (std::string(argv[i]) == "--live-only") harness.live_only = true;
+        if (std::string(argv[i]) == "--dac-only") harness.dac_only = true;
     }
     return harness.run();
 }

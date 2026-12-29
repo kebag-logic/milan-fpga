@@ -273,6 +273,25 @@ ARMS = (
      "    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w,",
      "    assign {pp_nvm_img_valid_w, pp_nvm_owed_w, pp_nvm_pend_w,",
      "[RBT] F_NVM.OWED holds the reload back: two ticks past the hold's milliseconds CSIB is high"),
+    ("a hold's limit fixed at the default", DP,
+     "      .T_HOLD_MAX_MS_P  (REBOOT_HOLD_MAX_MS_P),",
+     "      .T_HOLD_MAX_MS_P  (12_000),",
+     "[RBT] F_NVM.OWED high throughout: CSIB falls once the hold's limit is over, to the clock"),
+    ("a hold one clock late while the flash is owed", DP,
+     "      .phy_hold_o      (o_reboot_phy_hold),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );",
+     "      .phy_hold_o      (rbt_hold_w),\n      .icap_csib_o     (o_icap_csib),\n"
+     "      .icap_i_o        (o_icap_i)\n    );\n  wire rbt_hold_w;\n  logic rbt_hold_r;\n"
+     "  always_ff @(posedge axis_clk) rbt_hold_r <= rbt_hold_w;\n"
+     "  assign o_reboot_phy_hold = rbt_hold_w & (rbt_hold_r | ~pp_nvm_owed_w);",
+     "[RBT] ...and the PHY is held on its tick and up to there"),
+    ("reload words sent twice at the hold's limit", DP,
+     "      .icap_csib_o     (o_icap_csib),\n      .icap_i_o        (o_icap_i)\n    );",
+     "      .icap_csib_o     (rbt_csib_w),\n      .icap_i_o        (o_icap_i)\n    );\n"
+     "  wire rbt_csib_w;\n  logic [15:0] rbt_past_r;\n"
+     "  always_ff @(posedge axis_clk) rbt_past_r <= {rbt_past_r[14:0], rbt_csib_w | ~pp_nvm_owed_w};\n"
+     "  assign o_icap_csib = rbt_csib_w & rbt_past_r[15];",
+     "[RBT] ...and CSIB is low for eight clocks in a row, once, at the limit too"),
 )
 
 
