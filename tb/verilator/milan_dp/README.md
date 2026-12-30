@@ -379,8 +379,8 @@ It preserves real unanswered requests and their failed response/publication asse
 The two controls of the recentre comparison contribute fourteen more.
 The unchanged acquisition deadline expires before the acquired-publication check.
 First-exchange, arrival and delay comparisons remain uncounted without an accepted response.
-Its separate deadline is 6900 seconds, including compilation.
-The four-core `ubuntu-24.04` job permits 145 minutes, including toolchain setup.
+Its separate deadline is 10800 seconds, including compilation.
+The four-core `ubuntu-24.04` job permits 210 minutes, including toolchain setup.
 Per-suite deadlines follow the [workflow policy table](../../../docs/testing/CI_WORKFLOWS.md#exhaustive-validation).
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285) records the current increases.
 The [workflow policy](../../../docs/testing/CI_WORKFLOWS.md) assigns nightly and manual execution.
@@ -456,17 +456,19 @@ The scenario then spanned one more Pdelay interval, 899637137 cycles.
 Its two projections were 5347 and 5484 seconds.
 The hosted record already showed one 5400.003-second timeout of this suite.
 [#803](https://github.com/kebag-logic/milan-fpga/issues/803) therefore raised the deadline to 6900 seconds and the job to 145 minutes.
-The job keeps its 30 minutes for toolchain setup and evidence upload.
 
 Two hosted runs of that scenario are known, both at `9f6eea14`.
-On 2026-12-30 the suite passed in 5597 seconds, 81 percent of the deadline.
+On 2026-12-30 the suite passed in 5597 seconds.
 Its physical simulation took 4465.75 of them.
-On 2026-12-29 the suite was cut at the deadline, after 17.25 simulated seconds.
-So the deadline does not hold on every hosted machine ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)).
+On 2026-12-29 the suite was cut at 6900 seconds, after at least 17.25 of 17.99 simulated seconds.
+Its simulation was therefore up to 1.60 times slower, about 7140 seconds in all.
+At that ratio its whole suite would have taken about 8900 seconds.
+[#1385](https://github.com/kebag-logic/milan-fpga/issues/1385) therefore raised the deadline to 10800 seconds and the job to 210 minutes.
+The job keeps its 30 minutes for toolchain setup and evidence upload.
 
 #1335 changed the phases, and the current scenario spans 884690376 cycles.
-By the cycle ratio, the passing run would take 5523 seconds, 80 percent of the deadline.
-A machine as slow as that of 2026-12-29 would still be cut.
+By the cycle ratio, the two machines would take 5523 and about 8800 seconds.
+That is 51 and 82 percent of the deadline.
 
 The original spans remain explicitly available:
 

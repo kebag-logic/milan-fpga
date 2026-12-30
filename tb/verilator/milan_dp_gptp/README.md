@@ -23,11 +23,11 @@ make -C tb/verilator/milan_dp_gptp extended VERILATOR_JOBS=4
 ```
 
 The first command includes preflight, timeout, verdict, and tally handling.
-The [testing guide](../../../docs/testing/TESTING.md) declares 6900 seconds, including compilation.
-The separate four-core `ubuntu-24.04` workflow job permits 145 minutes.
+The [testing guide](../../../docs/testing/TESTING.md) declares 10800 seconds, including compilation.
+The separate four-core `ubuntu-24.04` workflow job permits 210 minutes.
 The reference machine uses an EPYC 9554P with 128 logical CPUs.
 Measurements restrict each job to four cores under background load.
-A slow hosted machine does not keep that deadline ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)).
+A hosted night was cut at the former 6900 seconds ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)).
 Per-suite deadlines follow the [workflow policy table](../../../docs/testing/CI_WORKFLOWS.md#exhaustive-validation).
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285) records the current increases.
 

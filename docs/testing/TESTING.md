@@ -190,8 +190,8 @@ That overwrites a top-level input the harness set before its first `eval()`.
 Per-suite deadlines follow the [workflow policy table](CI_WORKFLOWS.md#exhaustive-validation).
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285) records the current increases.
 The default sweep excludes `milan_dp_gptp` and `nvm_capture_cpu`.
-The separate physical job permits 6900 seconds, including compilation.
-Its workflow job permits 145 minutes, including toolchain setup.
+The separate physical job permits 10800 seconds, including compilation.
+Its workflow job permits 210 minutes, including toolchain setup.
 Both target a four-core `ubuntu-24.04` hosted worker.
 These are operational deadlines, pending completed hosted physical evidence.
 
