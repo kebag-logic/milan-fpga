@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1462" height="1826" viewBox="0 0 1462 1826" font-family="Helvetica,Arial,sans-serif">
-<rect width="1462" height="1826" fill="#FAFAFA"/>
-<text x="40" y="52" font-size="30" font-weight="bold" fill="#263238">Clock-domain crossings - the census (33 in the RTL, 43 in the SoC sources)</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1462" height="1844" viewBox="0 0 1462 1844" font-family="Helvetica,Arial,sans-serif">
+<rect width="1462" height="1844" fill="#FAFAFA"/>
+<text x="40" y="52" font-size="30" font-weight="bold" fill="#263238">Clock-domain crossings - the census (33 in the RTL, 44 in the SoC sources)</text>
 <text x="40" y="82" font-size="15" fill="#546E7A">GENERATED: every cdc_pulse / cdc_handshake / cdc_pair_fifo / ptp_csr_sync instantiation parsed out of hdl/**/*.sv with the clock nets its own port map connects, plus</text>
 <text x="40" y="104" font-size="15" fill="#546E7A">every call in the product files of sw/litex (not test_*, gen_*) that builds a crossing with a LiteX or Migen part. The docs gate compares this drawing with the sources.</text>
 <text x="60" y="150" font-size="17" font-weight="bold" fill="#78909C">THE FOUR CROSSING PRIMITIVES OF THE RTL</text>
@@ -115,7 +115,7 @@
 <rect x="984" y="732" width="9" height="9" rx="2" fill="#FFF3E0" stroke="#EF6C00" stroke-width="1.4"/>
 <text x="1000" y="742" font-size="11" font-family="monospace" fill="#37474F">ptp_sync: axis_clk -&gt; gtx_clk</text>
 <text x="60" y="794" font-size="17" font-weight="bold" fill="#78909C">BUILT BY THE SOC SOURCES (sw/litex)</text>
-<rect x="60" y="810" width="1342" height="802" rx="9" fill="#ECEFF1" stroke="#455A64" stroke-width="2"/>
+<rect x="60" y="810" width="1342" height="820" rx="9" fill="#ECEFF1" stroke="#455A64" stroke-width="2"/>
 <text x="76" y="832" font-size="11.5" font-family="monospace" fill="#263238">stream</text>
 <text x="256" y="832" font-size="11.5" font-family="monospace" fill="#37474F">descmem_req_cdc</text>
 <text x="530" y="832" font-size="11.5" fill="#546E7A">out of the datapath (milan_soc.py)</text>
@@ -180,74 +180,77 @@
 <text x="256" y="1192" font-size="11.5" font-family="monospace" fill="#37474F">divided[3]</text>
 <text x="530" y="1192" font-size="11.5" fill="#546E7A">to boot (milan_ksz9031_starter.py)</text>
 <text x="76" y="1210" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1210" font-size="11.5" font-family="monospace" fill="#37474F">mode_grant</text>
+<text x="256" y="1210" font-size="11.5" font-family="monospace" fill="#37474F">reported</text>
 <text x="530" y="1210" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
 <text x="76" y="1228" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1228" font-size="11.5" font-family="monospace" fill="#37474F">reinit</text>
+<text x="256" y="1228" font-size="11.5" font-family="monospace" fill="#37474F">mode_grant</text>
 <text x="530" y="1228" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
 <text x="76" y="1246" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1246" font-size="11.5" font-family="monospace" fill="#37474F">mode.guard_request</text>
-<text x="530" y="1246" font-size="11.5" fill="#546E7A">to milan_cd (milan_soc.py)</text>
+<text x="256" y="1246" font-size="11.5" font-family="monospace" fill="#37474F">reinit</text>
+<text x="530" y="1246" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
 <text x="76" y="1264" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1264" font-size="11.5" font-family="monospace" fill="#37474F">link_up_src</text>
+<text x="256" y="1264" font-size="11.5" font-family="monospace" fill="#37474F">mode.guard_request</text>
 <text x="530" y="1264" font-size="11.5" fill="#546E7A">to milan_cd (milan_soc.py)</text>
 <text x="76" y="1282" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1282" font-size="11.5" font-family="monospace" fill="#37474F">link_status.fields.full_duplex</text>
+<text x="256" y="1282" font-size="11.5" font-family="monospace" fill="#37474F">link_up_src</text>
 <text x="530" y="1282" font-size="11.5" fill="#546E7A">to milan_cd (milan_soc.py)</text>
 <text x="76" y="1300" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1300" font-size="11.5" font-family="monospace" fill="#37474F">mii_mode</text>
-<text x="530" y="1300" font-size="11.5" fill="#546E7A">to maceth_tx (milan_soc.py)</text>
+<text x="256" y="1300" font-size="11.5" font-family="monospace" fill="#37474F">link_fields.full_duplex</text>
+<text x="530" y="1300" font-size="11.5" fill="#546E7A">to milan_cd (milan_soc.py)</text>
 <text x="76" y="1318" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1318" font-size="11.5" font-family="monospace" fill="#37474F">reboot_phy_hold</text>
-<text x="530" y="1318" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
+<text x="256" y="1318" font-size="11.5" font-family="monospace" fill="#37474F">mii_mode</text>
+<text x="530" y="1318" font-size="11.5" fill="#546E7A">to maceth_tx (milan_soc.py)</text>
 <text x="76" y="1336" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1336" font-size="11.5" font-family="monospace" fill="#37474F">held</text>
+<text x="256" y="1336" font-size="11.5" font-family="monospace" fill="#37474F">reboot_phy_hold</text>
 <text x="530" y="1336" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
 <text x="76" y="1354" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1354" font-size="11.5" font-family="monospace" fill="#37474F">registers_irq</text>
+<text x="256" y="1354" font-size="11.5" font-family="monospace" fill="#37474F">held</text>
 <text x="530" y="1354" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
 <text x="76" y="1372" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
-<text x="256" y="1372" font-size="11.5" font-family="monospace" fill="#37474F">reboot</text>
-<text x="530" y="1372" font-size="11.5" fill="#546E7A">to dp.milan_cd (milan_soc.py)</text>
-<text x="76" y="1390" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1390" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
-<text x="530" y="1390" font-size="11.5" fill="#546E7A">from eth_reset (milan_gmii_mii.py)</text>
+<text x="256" y="1372" font-size="11.5" font-family="monospace" fill="#37474F">registers_irq</text>
+<text x="530" y="1372" font-size="11.5" fill="#546E7A">to sys (milan_soc.py)</text>
+<text x="76" y="1390" font-size="11.5" font-family="monospace" fill="#263238">MultiReg</text>
+<text x="256" y="1390" font-size="11.5" font-family="monospace" fill="#37474F">reboot</text>
+<text x="530" y="1390" font-size="11.5" fill="#546E7A">to dp.milan_cd (milan_soc.py)</text>
 <text x="76" y="1408" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1408" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="256" y="1408" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
 <text x="530" y="1408" font-size="11.5" fill="#546E7A">from eth_reset (milan_gmii_mii.py)</text>
 <text x="76" y="1426" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1426" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
-<text x="530" y="1426" font-size="11.5" fill="#546E7A">from reset (milan_rgmii.py)</text>
+<text x="256" y="1426" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="530" y="1426" font-size="11.5" fill="#546E7A">from eth_reset (milan_gmii_mii.py)</text>
 <text x="76" y="1444" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1444" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="256" y="1444" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
 <text x="530" y="1444" font-size="11.5" fill="#546E7A">from reset (milan_rgmii.py)</text>
 <text x="76" y="1462" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1462" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
-<text x="530" y="1462" font-size="11.5" fill="#546E7A">from held (milan_rgmii_ksz9031.py)</text>
+<text x="256" y="1462" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="530" y="1462" font-size="11.5" fill="#546E7A">from reset (milan_rgmii.py)</text>
 <text x="76" y="1480" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1480" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="256" y="1480" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_tx</text>
 <text x="530" y="1480" font-size="11.5" fill="#546E7A">from held (milan_rgmii_ksz9031.py)</text>
 <text x="76" y="1498" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1498" font-size="11.5" font-family="monospace" fill="#37474F">cd_audio</text>
-<text x="530" y="1498" font-size="11.5" fill="#546E7A">from ~audio_mmcm_locked (milan_soc.py)</text>
+<text x="256" y="1498" font-size="11.5" font-family="monospace" fill="#37474F">cd_eth_rx</text>
+<text x="530" y="1498" font-size="11.5" fill="#546E7A">from held (milan_rgmii_ksz9031.py)</text>
 <text x="76" y="1516" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1516" font-size="11.5" font-family="monospace" fill="#37474F">cd_audio_tdm</text>
+<text x="256" y="1516" font-size="11.5" font-family="monospace" fill="#37474F">cd_audio</text>
 <text x="530" y="1516" font-size="11.5" fill="#546E7A">from ~audio_mmcm_locked (milan_soc.py)</text>
 <text x="76" y="1534" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1534" font-size="11.5" font-family="monospace" fill="#37474F">cd_macsys</text>
-<text x="530" y="1534" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;sys&#x27;) | reinit | mode_reinit (milan_soc.py)</text>
+<text x="256" y="1534" font-size="11.5" font-family="monospace" fill="#37474F">cd_audio_tdm</text>
+<text x="530" y="1534" font-size="11.5" fill="#546E7A">from ~audio_mmcm_locked (milan_soc.py)</text>
 <text x="76" y="1552" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1552" font-size="11.5" font-family="monospace" fill="#37474F">cd_maceth_tx</text>
-<text x="530" y="1552" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;eth_tx&#x27;) | eth_rst | mode_rst (milan_soc.py)</text>
+<text x="256" y="1552" font-size="11.5" font-family="monospace" fill="#37474F">cd_macsys</text>
+<text x="530" y="1552" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;sys&#x27;) | reinit | mode_reinit (milan_soc.py)</text>
 <text x="76" y="1570" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1570" font-size="11.5" font-family="monospace" fill="#37474F">cd_maceth_rx</text>
-<text x="530" y="1570" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;eth_rx&#x27;) | eth_rst | mode_rst (milan_soc.py)</text>
+<text x="256" y="1570" font-size="11.5" font-family="monospace" fill="#37474F">cd_maceth_tx</text>
+<text x="530" y="1570" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;eth_tx&#x27;) | eth_rst | mode_rst (milan_soc.py)</text>
 <text x="76" y="1588" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
-<text x="256" y="1588" font-size="11.5" font-family="monospace" fill="#37474F">cd_macdp</text>
-<text x="530" y="1588" font-size="11.5" fill="#546E7A">from ResetSignal(milan_cd) | reinit | mode_reinit (milan_soc.py)</text>
-<rect x="60" y="1634" width="1342" height="98" rx="9" fill="#FFEBEE" stroke="#C62828" stroke-width="2"/>
-<text x="76" y="1660" font-size="14.5" font-weight="bold" fill="#B71C1C">What this census can and cannot show</text>
-<text x="76" y="1684" font-size="12" fill="#B71C1C">It shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex (not test_*, gen_*) of a part that scripts/soc_crossings.py reads.</text>
-<text x="76" y="1702" font-size="12" fill="#B71C1C">It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes.</text>
-<text x="76" y="1720" font-size="12" fill="#B71C1C">RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report are for that.</text>
+<text x="256" y="1588" font-size="11.5" font-family="monospace" fill="#37474F">cd_maceth_rx</text>
+<text x="530" y="1588" font-size="11.5" fill="#546E7A">from ResetSignal(&#x27;eth_rx&#x27;) | eth_rst | mode_rst (milan_soc.py)</text>
+<text x="76" y="1606" font-size="11.5" font-family="monospace" fill="#263238">reset</text>
+<text x="256" y="1606" font-size="11.5" font-family="monospace" fill="#37474F">cd_macdp</text>
+<text x="530" y="1606" font-size="11.5" fill="#546E7A">from ResetSignal(milan_cd) | reinit | mode_reinit (milan_soc.py)</text>
+<rect x="60" y="1652" width="1342" height="98" rx="9" fill="#FFEBEE" stroke="#C62828" stroke-width="2"/>
+<text x="76" y="1678" font-size="14.5" font-weight="bold" fill="#B71C1C">What this census can and cannot show</text>
+<text x="76" y="1702" font-size="12" fill="#B71C1C">It shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex (not test_*, gen_*) of a part that scripts/soc_crossings.py reads.</text>
+<text x="76" y="1720" font-size="12" fill="#B71C1C">It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes.</text>
+<text x="76" y="1738" font-size="12" fill="#B71C1C">RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report are for that.</text>
 </svg>

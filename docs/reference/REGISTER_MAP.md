@@ -545,9 +545,13 @@ The split's PHY poll publishes it past the identity check.
 
 After a CSR identity mismatch, nothing writes it.
 
-The word does not follow the link on its own, but for the Zynq-7020 test board.
+The word does not follow the link on its own.
 
-There the fabric reads the PHY itself, about every millisecond (#1379), and the CSR does not exist.
+The Zynq-7020 test board is the exception (#1379).
+
+There the fabric reads the PHY about every millisecond.
+
+That image has no `mac_link_status` CSR.
 
 For the link, read `LINKG_STAT`, the link counters or BMSR.
 
