@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Plants one defect at a time in the rule on uncertain PTP time; each must fail the check that it names.
 
-  mutants.py [--mdir DIR] [--jobs N] [--select NAME ...]
+  mutants.py [--mdir DIR] [--jobs N] [--phases N] [--select NAME ...]
 
 A defect is planted in a copy of its source file, which the suite's own recipe then builds. It is caught only by a
-[FAIL] line of the named check: a build error, a crash or another failed check is no catch.
+[FAIL] line of the named check, at each of the `--phases` places in the servo's window: a build error, a crash or
+another failed check is no catch.
 """
 
 import argparse
@@ -48,6 +49,7 @@ UNLOCKS = "unlocks of the clock domain"
 HOLDS = "the number of holds"
 HOLD_START = "each hold begins at its first uncertain moment"
 HOLD_END = "each hold that ends does so with the 21st quarter of certain time"
+MOVES = "the slips, and their frames"
 WHEN = "the sound slips only when the hold ends, or where the row makes it"
 HEARD = "real samples are heard but for lost PDUs and the slip"
 
@@ -72,6 +74,12 @@ PLANTS = (
           "wire src_u_w = src_tu_i ? !src_old_r : src_q_r;",
           "logic held_r;\n  always_ff @(posedge clk_i) held_r <= rst_n && (held_r || (state_r == HOLD_S));\n"
           "  wire src_u_w = src_tu_i ? !src_old_r && !(held_r && (state_r == FOLLOW_S)) : src_q_r;",
+          "aaf", "two-holds", HOLD_START),
+    Plant("after the first hold one begins only with a quarter", "HOLD_SRC",
+          "wire uncertain_w = src_u_w || own_u_w;",
+          "logic held_r;\n  always_ff @(posedge clk_i)\n"
+          "    held_r <= rst_n && (state_r != FREE_S) && (held_r || (state_r == HOLD_S));\n"
+          "  wire uncertain_w = (src_u_w || own_u_w) && !(held_r && (state_r == FOLLOW_S) && !qtick_i);",
           "aaf", "two-holds", HOLD_START),
     Plant("only the first hold ends a quarter late", "HOLD_SRC",
           "wire uncertain_w = src_u_w || own_u_w;",
@@ -115,6 +123,9 @@ PLANTS = (
     Plant("a place beyond the queue is a jump back over samples that wait", "QUEUE_SRC",
           ": beyond_w ? P_EARLY_S : P_OK_S;\n        if (near_w || (", ": P_OK_S;\n        if (near_w || far_w || (",
           "aaf", "jump-of-10-then-lost", "no sample is older than the one before it"),
+    Plant("a new start believes a timestamp that is seconds away", "QUEUE_SRC",
+          "no_time_r <= !hdr_tv_i || d_late_w || d_far_w;", "no_time_r <= !hdr_tv_i;",
+          "aaf", "jump-of-100-near-by-wrap", MOVES),
     Plant("the depacketizer never says tu", "DEPKT_SRC",
           "tu_r  <= vlan_r ? ff_data[40] : ff_data[8];", "tu_r  <= 1'b0;", "aaf", "tu-first-apart", SLIPS),
     Plant("sequence_num from the next octet, behind a VLAN tag", "DEPKT_SRC",
@@ -155,15 +166,16 @@ def build(plant: Plant, mdir: Path) -> str | None:
     return f"it does not build:\n{(made.stdout + made.stderr)[-2000:]}" if made.returncode else None
 
 
-def survives(plant: Plant, mdir: Path) -> str | None:
-    """Runs the plant's row; the reason if the named check did not fail."""
+def survives(plant: Plant, mdir: Path, phases: int) -> str | None:
+    """Runs the plant's row; the reason if the named check did not fail at each place."""
     why = build(plant, mdir)
     if why:
         return why
-    run = subprocess.run([str(mdir / "Vclock_hold"), "--source", plant.reference, "--row", plant.row],
-                         capture_output=True, text=True, check=False)
-    failed = f"[FAIL] {plant.reference} {plant.row} @0: {plant.check}"
-    return None if run.returncode == 1 and failed in run.stdout else run.stdout + run.stderr
+    run = subprocess.run([str(mdir / "Vclock_hold"), "--source", plant.reference, "--row", plant.row,
+                          "--phases", str(phases)], capture_output=True, text=True, check=False)
+    lines = {line.strip() for line in run.stdout.splitlines()}
+    caught = all(f"[FAIL] {plant.reference} {plant.row} @{n}: {plant.check}" in lines for n in range(phases))
+    return None if run.returncode == 1 and caught else run.stdout + run.stderr
 
 
 def main() -> int:
@@ -171,13 +183,14 @@ def main() -> int:
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--mdir", type=Path, help="keep the builds here")
     options.add_argument("--jobs", type=int, default=4)
+    options.add_argument("--phases", type=int, choices=range(1, 5), default=1)
     options.add_argument("--select", nargs="+", choices=[p.name for p in PLANTS])
     given = options.parse_args()
     plants = [p for p in PLANTS if not given.select or p.name in given.select]
     caught = 0
     with mutant_stage.directory("clock-hold-mutants-") as stage, cf.ThreadPoolExecutor(given.jobs) as pool:
         root = given.mdir or Path(stage)
-        runs = {pool.submit(survives, p, root / f"obj_{PLANTS.index(p)}"): p for p in plants}
+        runs = {pool.submit(survives, p, root / f"obj_{PLANTS.index(p)}", given.phases): p for p in plants}
         for run in cf.as_completed(runs):
             plant, why = runs[run], run.result()
             caught += why is None

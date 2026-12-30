@@ -135,9 +135,9 @@ void better(Bench& b, double t0) {
 }
 //! when something happens to a PDU while the two times are apart
 constexpr double kFaultS = 1.5;
-//! our time is 3 s away from the talker's for 3 s
-void far(Bench& b, double t0) {
-    b.story.ours.run(t0, 3.0 * kSec, 0.0);
+//! our time is 3 s, and `more_frames`, away from the talker's for 3 s
+void far(Bench& b, double t0, double more_frames = 0.0) {
+    b.story.ours.run(t0, (3.0 + more_frames / kFramesPerS) * kSec, 0.0);
     b.story.ours.join(t0 + 3.0 * kSec, b.story.talker, 0.0, kSec);
     our_breaks(b, t0, {0.0, 3.0});
     talker_tu(b, t0, 2.0);
@@ -148,8 +148,8 @@ void far_with(Bench& b, double t0, story::Fault fault) {
 }
 
 //! the same, and at kFaultS the talker's sequence_num jumps, though no PDU is missing
-void far_with_jump(Bench& b, double t0, int by) {
-    far(b, t0);
+void far_with_jump(Bench& b, double t0, int by, double more_frames = 0.0) {
+    far(b, t0, more_frames);
     b.story.jumps[b.pdu_at(t0 + kFaultS * kSec)] = by;
 }
 //! the same, and from kFaultS on `count` PDUs are lost in one piece
@@ -191,9 +191,14 @@ const Row kRows[] = {
          b.story.faults[b.pdu_at(t0 + kFaultS * kSec) + 4] = story::Fault::LOSE;
      }, {3.0, 2, 0, 0.0, 10.0}, 0, Moves{2, 2 * kFramesPerPdu, 2 * kFramesPerPdu, 1}, kFaultS},
     //! A talker that starts again with a far number. Its first PDU would go 85 frames ahead of the reader, so the last
-    //! frame is 84 ahead and stays known until it is 256 behind: 340 frames, in which 57 PDUs come
+    //! frame is 84 ahead and stays known until it is 256 behind: 340 frames, in which 57 PDUs come. The new start is
+    //! 48 frames ahead: 36 nearer, and 36 back at the return
     {"jump-of-100", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, 100); },
-     {3.0, 2, 0, 0.0, 10.0}, 57, std::nullopt, kFaultS, 57},
+     {3.0, 2, 0, 0.0, 10.0}, 57, Moves{2, 2 * 36, 57 * kFramesPerPdu, 0}, kFaultS, 57},
+    //! The same where the queue's frame counter, which wraps, would put the PDU's timestamp inside the queue. The
+    //! timestamp is seconds away, so the new start is the same
+    {"jump-of-100-near-by-wrap", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, 100, 1000.0); },
+     {3.0, 2, 0, 0.0, 10.0}, 57, Moves{2, 2 * 36, 57 * kFramesPerPdu, 0}, kFaultS, 57},
     //! six numbers come twice: their PDUs are dropped, and the sound is six PDUs nearer until the timestamps are used
     {"back-by-6", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, -6); },
      {3.0, 2, 0, 0.0, 10.0}, 6, Moves{2, 2 * 6 * kFramesPerPdu, 6 * kFramesPerPdu, 0}, kFaultS},

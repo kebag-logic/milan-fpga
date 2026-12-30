@@ -1532,7 +1532,7 @@ stateDiagram-v2
 | Our own verdict | `KL_ptp_clock_validity` | 2 to 2.25 s of `tu` after a discontinuity. It also gives the quarter-second tick |
 | The hold | `KL_media_clock_hold` | The states above, counted in quarters of a second: 5 to 5.25 s, and 15 to 15.25 s |
 | The servo's inputs | `milan_datapath` | No valid rate in a hold, and without one the servo corrects no phase; no reference in LOST |
-| The count | `KL_render_queue` | Point 5, for each stream on its own. A dropped repeat counts in `untimed_o`, a PDU beyond the queue in `early_o` |
+| The count | `KL_render_queue` | Point 5, for each stream on its own. A dropped repeat counts in `untimed_o`, which no register shows. A PDU beyond the queue counts in `early_o`, and a controller sees it in `RENDER_STAT[31:16]` |
 | The lock | `milan_datapath` | While a stream is followed, the clock domain is locked if the servo is. Otherwise it is locked if our own time is certain |
 
 **One point changed after the approval.** The approved rule sent every place
@@ -1603,8 +1603,11 @@ tells it from a new start.
   ([#1366](https://github.com/kebag-logic/milan-fpga/issues/1366)).
 - The Stream Input does not count a lost hold in MEDIA_UNLOCKED yet
   ([#1367](https://github.com/kebag-logic/milan-fpga/issues/1367)).
-- By timestamps, a stream can still go back when the talker's time does. A PDU
-  that is lost right after it can then leave old samples to play
+- By timestamps, a stream can still go back, over samples that wait. There are
+  two causes. The talker's time goes back. Or a hold ends, and the timestamps
+  name an earlier place than the count did: our time ended ahead of the
+  talker's, or the talker left out numbers in the hold without losing a PDU. A
+  PDU that is lost right after it can then leave old samples to play
   ([#1369](https://github.com/kebag-logic/milan-fpga/issues/1369)).
 
 **How to change it.** The two times are parameters of `KL_media_clock_hold`,

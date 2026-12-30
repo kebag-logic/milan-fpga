@@ -13,7 +13,7 @@ This bench grades the rule of
 ## Contents
 
 - **[How it works](#how-it-works)** -- the three clocks, the real modules, and how a slip is seen
-- **[What it checks](#what-it-checks)** -- the thirty-two rows, and what must hold in each
+- **[What it checks](#what-it-checks)** -- the thirty-three rows, and what must hold in each
 - **[How to run it](#how-to-run-it)** -- one place, four places, the planted defects, or one row
 - **[How to change it](#how-to-change-it)** -- where a row stands, and what a new point of the rule needs
 - **[What it leaves out](#what-it-leaves-out)** -- the parts that other suites grade
@@ -70,7 +70,8 @@ Each row runs for a followed AAF stream and for a followed CRF stream.
 | `two-lost`, `twenty-lost` | The same, in one piece | 12 and 120 frames silent, no slip |
 | `jump-of-10` | `sequence_num` goes 10 further, and no PDU is missing | One PDU is dropped: 6 frames silent |
 | `jump-of-10-then-lost` | The same, and four PDUs after the jump one is lost | 12 frames silent, and no old sample plays |
-| `jump-of-100` | It goes 100 further | The stream starts again after 57 PDUs |
+| `jump-of-100` | It goes 100 further | 57 PDUs are dropped: 342 frames silent. Then the stream starts again, 36 frames nearer |
+| `jump-of-100-near-by-wrap` | The same, our time 1000 frames further away: by the queue's frame counter, which wraps, the timestamp is near | The same |
 | `back-by-6` | It goes back by 6 | Six PDUs are dropped |
 | `repeated`, `swapped` | A PDU comes twice, or after the next one | It is dropped |
 | `noisy-syncs` | 3 us of noise on each Sync | One hold, to 5 s after our verdict falls |
@@ -130,6 +131,9 @@ make phases     # the same at four places
 make mutants    # each planted defect must fail its named row
 ```
 
+`python3 mutants.py --phases 4` runs each planted defect at the four places, and
+the named check must fail at each of them.
+
 At the shipping clock of 50 MHz a row takes 16 times as long. So only some rows
 run there, by hand:
 
@@ -151,7 +155,8 @@ once, and each row goes on from there in a process of its own.
 A new point of the rule needs a row, and an entry in `mutants.py` that breaks
 the point and names the check that must fail.
 Name what the defect always does. A check that fails at only one of the four
-places is the wrong name: a small change of the bench can make it pass.
+places is the wrong name: a small change of the bench can make it pass. So run a
+new defect with `--phases 4`.
 
 ## What it leaves out
 
