@@ -297,9 +297,10 @@ bound gate runs it (#1121).
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
 The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
---self-test`, is in no workflow: it repeats 1,099 checks for each of 337 planted
-defects. One pass takes 13.7 seconds, so one process needs about 77 minutes, and
-a docs worker has 45. Authors and reviewers of that harness run it by hand.
+--self-test`, is in no workflow. It runs 1,155 checks and then 398 planted
+defects, each against the group of checks its own check is in. That takes about
+480 s of one core of a workstation. Authors and reviewers of that harness run it
+by hand.
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
