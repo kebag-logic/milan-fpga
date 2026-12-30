@@ -25,7 +25,9 @@
 #ifndef MBX_SUITE_HPP
 #define MBX_SUITE_HPP
 
+#include <algorithm>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -162,7 +164,9 @@ class Suite {
     //! takes, sampled in one cycle whichever cycle the identity changes in; the
     //! ring write port carrying a word it does not write (W0); frames back to
     //! back across the registered verdict (V0, V1); and every word of the host
-    //! window read through the AND-OR read multiplexer (S0). Then, over every
+    //! window read through the AND-OR read multiplexer (S0); and registers
+    //! written and read as close together as the bus allows, and across a reset
+    //! (Y1 to Y4, #1321). Then, over every
     //! clock of every check run before, these included: no receive ring word
     //! written under the head the core saw that cycle (U0), and no register
     //! read answered with two of the multiplexer's selects set (S0). sim_main
@@ -176,6 +180,9 @@ class Suite {
         check_verdict_back_to_back();
         restart();
         check_read_mux_onehot();
+        restart();
+        check_register_runs();
+        check_register_reset();
         ck_.dec("U0 no receive ring word is written under the head the core sees", b_.writes_under_head, 0);
         ck_.that("U0 the checks wrote ring words and moved heads", b_.ring_writes > 0 && b_.heads_moved > 0);
         ck_.dec("S0 no register read of any check sets two selects of the read multiplexer", b_.reg_reads_multi, 0);
@@ -211,7 +218,11 @@ class Suite {
         case 17: check_aecp_both_directions(); break;
         case 18: check_own_mac_per_interface(); break;
         case 19: check_filter_mismatch_count(); break;
-        case 20: check_tokens_apart(); break;
+        case 20:
+            check_tokens_apart();
+            restart();
+            check_counters_of_every_channel();
+            break;
         case 21: check_maap_defend(); break;
         case 22: check_adp_bound_talkers(); break;
         case 23: check_publication(); break;
@@ -388,6 +399,8 @@ class Suite {
     void check_ring_port_unwritten();
     void check_verdict_back_to_back();
     void check_read_mux_onehot();
+    void check_register_runs();
+    void check_register_reset();
     void check_tuple_controls();
     void check_tuple_rejections();
     void check_rejected(const std::string& what, const std::vector<std::uint8_t>& f, std::uint32_t counted);
@@ -396,6 +409,7 @@ class Suite {
     void check_own_mac_per_interface();
     void check_filter_mismatch_count();
     void check_tokens_apart();
+    void check_counters_of_every_channel();
     void check_held_not_dropped();
     void check_held_space_and_refusals();
     void check_refill_at_the_header();
@@ -1318,6 +1332,13 @@ void Suite<Bench, Check>::check_link_and_gm_events() {
     }
     ck_.dec("E2 a link that flapped while the ring was full posts once", links, 1);
     ck_.dec("E2 with its level at posting time", last_up, 0);
+    bool levels = true;
+    for (std::uint32_t mask = 1u << MBX_N_IF; mask-- > 0;) {   // down to 0: the link is down behind it, as before it
+        b_.set_link(mask);
+        b_.idle(8);
+        levels = levels && field(rd(MBX_REG_LINK), MBX_LINK_UP_LSB, MBX_LINK_UP_WIDTH) == mask;
+    }
+    ck_.that("E3 LINK reads the level of every interface, each up and down", levels);
 }
 
 template <class Bench, class Check>
@@ -1685,6 +1706,52 @@ void Suite<Bench, Check>::check_tokens_apart() {
     ck_.dec("Q10 the bucket holds the frame past it and refuses the one behind that in RATE_DROP",
             rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 1);
     ck_.dec("Q10 and FILTER_MISMATCH counts the tuple failures only", mismatches(), 2u * burst);
+}
+
+// Every channel's four counters by value (#1321). No two counters of a channel
+// hold the same count, so one read at the address of another of its channel
+// shows. RX_PASS is the same for some channels: exchanged there, it does not.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_counters_of_every_channel() {
+    static const std::uint32_t kBurst[MBX_N_CH] = MBX_CH_RATE_BURST_TBL;
+    const auto tx_err = [](std::uint32_t c) { return 1u + c; };
+    const auto rate_drop = [](std::uint32_t c) { return 10u + c; };
+    const auto rx_drop = [](std::uint32_t c) { return 20u + c; };
+    const auto rx_pass = [&](std::uint32_t c) { return kBurst[c] + 1u; };
+    tx_head_.assign(MBX_N_CH, 0);
+    filter_up();
+    const auto rows = table_rows();
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        const auto row = std::find_if(rows.begin(), rows.end(), [&](const Row& r) { return r.channel == c; });
+        const auto send = [&](std::uint32_t n) {
+            for (std::uint32_t k = 0; k < n; ++k) {
+                b_.send_frame(row->frame, 0);
+                b_.drain_rx();
+            }
+        };
+        wr(ch_reg(c, MBX_CH_REG_RX_TAIL), (rx_tail_[c] + 1u) & 0xFFFFu);   // ahead of RX_HEAD: no free word
+        send(rx_drop(c));
+        wr(ch_reg(c, MBX_CH_REG_RX_TAIL), rx_tail_[c]);
+        for (std::uint32_t k = 0; k < kBurst[c]; ++k) {
+            send(1);
+            release(c, peek(c));
+        }
+        send(1u + rate_drop(c));   // the first is held, and passes at the refill below
+        for (std::uint32_t k = 0; k < tx_err(c); ++k) {
+            send_tx(c, row->frame, tx_w0(row->frame.size(), 0, MBX_RX_KIND), 0);
+            b_.idle(40);
+        }
+    }
+    b_.ms(kRefillMs);
+    for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
+        const std::string of = " of channel " + std::to_string(c);
+        const std::set<std::uint32_t> counts{rx_drop(c), rate_drop(c), tx_err(c), rx_pass(c)};
+        ck_.dec(("N0 different counts" + of).c_str(), static_cast<std::uint32_t>(counts.size()), 4);
+        ck_.dec(("N0 RX_DROP" + of).c_str(), rd(ch_reg(c, MBX_CH_REG_RX_DROP)), rx_drop(c));
+        ck_.dec(("N0 RATE_DROP" + of).c_str(), rd(ch_reg(c, MBX_CH_REG_RATE_DROP)), rate_drop(c));
+        ck_.dec(("N0 TX_ERR" + of).c_str(), rd(ch_reg(c, MBX_CH_REG_TX_ERR)), tx_err(c));
+        ck_.dec(("N0 RX_PASS" + of).c_str(), rd(ch_reg(c, MBX_CH_REG_RX_PASS)), rx_pass(c));
+    }
 }
 
 template <class Bench, class Check>
@@ -2583,9 +2650,10 @@ void Suite<Bench, Check>::check_pub_sid_valid() {
                  rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_HI)) == 0xFEDCBA98u);
 }
 
-// P4: outside its registers the block takes no write and reads 0: the holes
-// of an interface block, the fourth word of a sink entry and the blocks of
-// interface indices this build does not have. A partial strobe is refused.
+// P4: outside its registers the block takes no write and reads 0, also right
+// after ID, which is never 0: the holes of an interface block, the fourth word
+// of a sink entry and the blocks of interface indices this build does not
+// have. A partial strobe is refused.
 // The source entries fill the space below the sink entries, so they hold no
 // hole; their words are registers.
 template <class Bench, class Check>
@@ -2595,6 +2663,7 @@ void Suite<Bench, Check>::check_pub_out_of_window() {
     const std::vector<PubView> views = pub_views();
     const std::uint32_t err_before = rd(MBX_REG_BUS_ERR);
     bool holes_zero = true;
+    bool id_first = true;   // the answer before each hole's was not 0
     for (std::uint32_t i = 0; i < kPubBlocks; ++i) {
         for (std::uint32_t off = 0; off < MBX_PUB_STRIDE; off += 4u) {
             const bool sink = off >= MBX_PUB_SINK_BASE;
@@ -2612,13 +2681,14 @@ void Suite<Bench, Check>::check_pub_out_of_window() {
                                          in == MBX_PUB_REG_TALKER_DECL));
             if (!named) {
                 wr(pub_reg(i, off), 0xFFFFFFFFu);
+                id_first = id_first && rd(MBX_REG_ID) != 0u;
                 holes_zero = holes_zero && rd(pub_reg(i, off)) == 0u;
             }
         }
     }
     ck_.that("P4 every hole of every interface block, and every word of an interface the build does not have, "
              "reads 0 after a write",
-             holes_zero);
+             id_first && holes_zero);
     bool kept = pub_words() == words;
     const std::vector<PubView> after = pub_views();
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
@@ -2785,5 +2855,6 @@ void Suite<Bench, Check>::check_read_mux_onehot() {
 }  // namespace mbx_tb
 
 #include "suite_face.hpp"
+#include "suite_access.hpp"
 
 #endif  // MBX_SUITE_HPP

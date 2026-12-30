@@ -10,8 +10,9 @@ a registered copy of the read's offset, never the bus (#870, a timing cut), so
 the register window answers a read one cycle later than a ring or a write, and
 it is the AND-OR of one-hot selects, one per register, which the generator
 proves one-hot over the contract's address map (``check_read_onehot``) and
-the cross-check finds in the tracked skeleton (``read_mux_findings``). The bound-talker registers
-are the exception: the skeleton decodes them and ``KL_mbx_rx`` holds them, in
+the cross-check finds in the tracked skeleton (``read_mux_findings``). The OR is
+cut into four groups with an answer register each (``READ_GROUPS``, #1321).
+The bound-talker registers are the exception: the skeleton decodes them and ``KL_mbx_rx`` holds them, in
 distributed RAM beside the compare that reads them. The publication block is
 decoded and held here, and leaves as one ``mbx_pub_t`` per interface, for the
 datapath of the split placement. So is the face block (mailbox_face.py): the
@@ -31,6 +32,7 @@ from dataclasses import dataclass
 
 import mailbox_face as face
 import mailbox_types
+from mailbox_bases import by_difference, check_block_base, check_table_base, find_interface, in_table
 from mailbox_emit import GENERATOR, SOURCE
 from mailbox_model import Contract, ContractError, Register
 
@@ -261,34 +263,46 @@ READ = ("rd_off_w", "rd_")
 
 def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The bound-talker register an offset names: its interface, entry and
-    register by the bit fields of the offset, the strides being powers of two.
-    The write side decodes the request's offset; the read side (``READ``) the
-    registered one, its signals under its prefix."""
+    register, the strides being powers of two. The write side decodes the
+    request's offset; the read side (``READ``) the registered one, its signals
+    under its prefix. mailbox_bases.py says why the two find a block differently."""
     named = " || ".join(f"in_entry == {AW}'(MBX_BND_REG_{name}_C)" for name in BOUND_CODE)
     whose = "the registered read offset" if pre else "the offset"
     out = ["  // ---- the bound-talker tables: decoded here, held by KL_mbx_rx -------------------",
            "  // The strides are powers of two, so an offset's interface and entry are",
            "  // its bit fields; a hole between the registers names none."] if not pre else [
-           "  // ---- the bound-talker register the registered read offset names ----------------"]
+           "  // ---- the bound-talker register the registered read offset names ----------------",
+           "  // The base is a multiple of the interface stride too, so no base is subtracted:",
+           "  // each interface is one value of the bits above its block."]
+    if pre:
+        local = "    logic             in_block;"
+        place = [*find_interface(off, "BND", f"{pre}bnd_if_w", AW),
+                 f"    in_entry    = {off} & {AW}'(MBX_BND_ENTRY_STRIDE_C - 1);",
+                 f"    entry       = ({off} & {AW}'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);"]
+        found = ["in_block"]
+    else:
+        local = f"    logic [{AW}-1:0] rel;"
+        place = [f"    rel         = {off} - {AW}'(MBX_BND_BASE_C);",
+                 f"    in_entry    = rel & {AW}'(MBX_BND_ENTRY_STRIDE_C - 1);",
+                 f"    entry       = (rel & {AW}'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);",
+                 "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));"]
+        found = by_difference(off, "BND", AW)
     out += [f"  logic                  {pre}bnd_at_w;      //! {whose} names a bound-talker register",
             f"  logic [MBX_IF_W_C-1:0] {pre}bnd_if_w;      //! its interface",
             f"  logic [4:0]            {pre}bnd_entry_w;   //! its entry (bound_talkers is at most 32)",
             f"  logic [1:0]            {pre}bnd_reg_w;     //! 0 BOUND_EID_LO, 1 BOUND_EID_HI, 2 BOUND_EN",
             f"  always_comb begin : {pre}bound_decode",
-            f"    logic [{AW}-1:0] rel;",
+            local,
             f"    logic [{AW}-1:0] in_entry;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel         = {off} - {AW}'(MBX_BND_BASE_C);",
-            f"    in_entry    = rel & {AW}'(MBX_BND_ENTRY_STRIDE_C - 1);",
-            f"    entry       = (rel & {AW}'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);",
-            f"    {pre}bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));",
+            *place,
             f"    {pre}bnd_entry_w = 5'(entry);",
             f"    {pre}bnd_reg_w   = '0;"]
     for name, code in BOUND_CODE.items():
         if code:
             out.append(f"    if (in_entry == {AW}'(MBX_BND_REG_{name}_C)) {pre}bnd_reg_w = 2'd{code};")
-    out += [f"    {pre}bnd_at_w    = {off} >= {AW}'(MBX_BND_BASE_C)",
-            f"                  && (rel >> $clog2(MBX_BND_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+    out += [f"    {pre}bnd_at_w    = {found[0]}",
+            *(f"                  && {term}" for term in found[1:]),
             f"                  && entry < {AW}'(MBX_N_BOUND_C)",
             f"                  && ({named});",
             f"  end : {pre}bound_decode",
@@ -299,8 +313,8 @@ def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list
 def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The publication register an offset names: its interface, whether it is a
     source entry's or a sink entry's, the entry, and its offset inside the block
-    or the entry, by the bit fields of the offset, the strides being powers of two.
-    The read side (``READ``) decodes the registered read offset under its prefix."""
+    or the entry, the strides being powers of two. The read side (``READ``)
+    decodes the registered read offset under its prefix."""
     reg = f"{pre}pub_reg_w"
     regs = " || ".join(f"{reg} == {AW}'(MBX_PUB_REG_{r.name}_C)" for r in contract.pub_registers)
     srcs = " || ".join(f"{reg} == {AW}'(MBX_PUB_SRC_REG_{r.name}_C)" for r in contract.pub_source_registers)
@@ -313,7 +327,32 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
            "   //! source index bits",
            "  localparam int unsigned PUB_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
            "   //! sink index bits"] if not pre else [
-           "  // ---- the publication register the registered read offset names -----------------"]
+           "  // ---- the publication register the registered read offset names -----------------",
+           "  // The base is a multiple of the interface stride too, and each entry table starts",
+           "  // at a multiple of its size rounded up to a power of two, so no base is subtracted.",
+           "  localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);"
+           "   //! bytes of the source table, rounded up to a power of two",
+           "  localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);"
+           "   //! bytes of the sink table, rounded up to a power of two"]
+    if pre:
+        local = ["    logic             in_block;", f"    logic [{AW}-1:0] in_if;"]
+        place = [*find_interface(off, "PUB", f"{pre}pub_if_w", AW),
+                 f"    in_if      = {off} & {AW}'(MBX_PUB_STRIDE_C - 1);",
+                 f"    src_entry  = (in_if & {AW}'(PUB_SRC_SPAN_C - 1)) >> $clog2(MBX_PUB_SRC_STRIDE_C);",
+                 f"    entry      = (in_if & {AW}'(PUB_SINK_SPAN_C - 1)) >> $clog2(MBX_PUB_SINK_STRIDE_C);"]
+        sink, src = (in_table(f"MBX_PUB_{table}_BASE_C", f"PUB_{table}_SPAN_C", AW) for table in ("SINK", "SRC"))
+        found, in_sinks, in_srcs = ["in_block"], "in_if", "in_if"
+    else:
+        local = [f"    logic [{AW}-1:0] {name};" for name in ("rel", "in_if", "in_srcs", "in_sinks")]
+        place = [f"    rel        = {off} - {AW}'(MBX_PUB_BASE_C);",
+                 f"    in_if      = rel & {AW}'(MBX_PUB_STRIDE_C - 1);",
+                 f"    in_srcs    = in_if - {AW}'(MBX_PUB_SRC_BASE_C);",
+                 f"    in_sinks   = in_if - {AW}'(MBX_PUB_SINK_BASE_C);",
+                 "    src_entry  = in_srcs >> $clog2(MBX_PUB_SRC_STRIDE_C);",
+                 "    entry      = in_sinks >> $clog2(MBX_PUB_SINK_STRIDE_C);",
+                 "    pub_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_PUB_STRIDE_C));"]
+        sink, src = (f"in_if >= {AW}'(MBX_PUB_{table}_BASE_C)" for table in ("SINK", "SRC"))
+        found, in_sinks, in_srcs = by_difference(off, "PUB", AW), "in_sinks", "in_srcs"
     return out + [
             f"  logic                  {pre}pub_at_w;     //! {whose} names a publication register",
             f"  logic                  {pre}pub_src_w;    //! a source entry's register",
@@ -323,27 +362,18 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
             f"  logic [PUB_KW_C-1:0]   {pre}pub_k_w;      //! its sink entry",
             f"  logic [{AW}-1:0]      {reg};    //! its offset inside the interface block or the entry",
             f"  always_comb begin : {pre}pub_decode",
-            f"    logic [{AW}-1:0] rel;",
-            f"    logic [{AW}-1:0] in_if;",
-            f"    logic [{AW}-1:0] in_srcs;",
-            f"    logic [{AW}-1:0] in_sinks;",
+            *local,
             f"    logic [{AW}-1:0] src_entry;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel        = {off} - {AW}'(MBX_PUB_BASE_C);",
-            f"    in_if      = rel & {AW}'(MBX_PUB_STRIDE_C - 1);",
-            f"    in_srcs    = in_if - {AW}'(MBX_PUB_SRC_BASE_C);",
-            f"    in_sinks   = in_if - {AW}'(MBX_PUB_SINK_BASE_C);",
-            "    src_entry  = in_srcs >> $clog2(MBX_PUB_SRC_STRIDE_C);",
-            "    entry      = in_sinks >> $clog2(MBX_PUB_SINK_STRIDE_C);",
-            f"    {pre}pub_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_PUB_STRIDE_C));",
-            f"    {pre}pub_sink_w = in_if >= {AW}'(MBX_PUB_SINK_BASE_C);",
-            f"    {pre}pub_src_w  = !{pre}pub_sink_w && in_if >= {AW}'(MBX_PUB_SRC_BASE_C);",
+            *place,
+            f"    {pre}pub_sink_w = {sink};",
+            f"    {pre}pub_src_w  = !{pre}pub_sink_w && {src};",
             f"    {pre}pub_s_w    = PUB_SW_C'(src_entry);",
             f"    {pre}pub_k_w    = PUB_KW_C'(entry);",
-            f"    {reg}  = {pre}pub_sink_w ? (in_sinks & {AW}'(MBX_PUB_SINK_STRIDE_C - 1))",
-            f"               : {pre}pub_src_w ? (in_srcs & {AW}'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
-            f"    {pre}pub_at_w   = {off} >= {AW}'(MBX_PUB_BASE_C)",
-            f"                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+            f"    {reg}  = {pre}pub_sink_w ? ({in_sinks} & {AW}'(MBX_PUB_SINK_STRIDE_C - 1))",
+            f"               : {pre}pub_src_w ? ({in_srcs} & {AW}'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
+            f"    {pre}pub_at_w   = {found[0]}",
+            *(f"                 && {term}" for term in found[1:]),
             f"                 && ({pre}pub_sink_w ? (entry < {AW}'(MBX_N_PUB_SINKS_C) && ({sinks}))",
             f"                   : {pre}pub_src_w ? (src_entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
             f"                   : ({regs}));",
@@ -461,24 +491,39 @@ def _write_block(contract: Contract) -> list[str]:
     return out
 
 
+#: The groups of the read multiplexer, each with an answer register of its own (#1321). They follow the places the
+#: storage takes on the routed chip, because most of this path's delay is wire: the counters and channel words lie
+#: beside the receive and transmit engines, the single registers of an interface's blocks beside the windows, and
+#: each block's entry tables, thousands of flip-flops, in an area of their own. The bound talkers are a table too, but
+#: KL_mbx_rx reads theirs from distributed RAM, one word at a time, so they go with the single registers.
+READ_GROUPS = (
+    "the global, interface and channel registers",
+    "the bound talkers, and the publication and face registers outside an entry table",
+    "the publication block's entry tables",
+    "the face block's entry tables",
+)
+GLOBAL_GROUP, SINGLE_GROUP, PUB_ENTRY_GROUP, FACE_ENTRY_GROUP = range(len(READ_GROUPS))
+
+
 @dataclass(frozen=True)
 class ReadTerm:
     """One term of the register read multiplexer (#870): the register it reads,
-    its select on the read side's decode, the word it answers, and every byte
+    its select on the read side's decode, the word it answers, every byte
     offset the contract gives that register (one per interface, entry or
-    channel), which is where its select is set."""
+    channel), which is where its select is set, and its place in ``READ_GROUPS``."""
 
     label: str
     select: str
     value: str
     offsets: frozenset[int]
+    group: int = GLOBAL_GROUP
 
 
 def read_terms(contract: Contract) -> list[ReadTerm]:
     """The register read multiplexer's terms, in the order the skeleton numbers
     their selects: from storage or from each field's source, decoded from the
     registered read offset (``READ``), so no path runs from the bus to
-    ``reg_rdata_r``. The bound-talker words are KL_mbx_rx's read-back of the
+    ``rd_group_r``. The bound-talker words are KL_mbx_rx's read-back of the
     read it registered at the same request."""
     off, pre = READ
     terms: list[ReadTerm] = []
@@ -511,10 +556,10 @@ def read_terms(contract: Contract) -> list[ReadTerm]:
                          for r in contract.bnd_registers if r.name in names)
     en = BOUND_CODE["BOUND_EN"]
     terms.append(ReadTerm("BOUND_EN", f"{pre}bnd_at_w && {pre}bnd_reg_w == 2'd{en}",
-                          _place("BOUND_EN", "EN", "bnd_en_w"), bound(("BOUND_EN",))))
+                          _place("BOUND_EN", "EN", "bnd_en_w"), bound(("BOUND_EN",)), SINGLE_GROUP))
     terms.append(ReadTerm("BOUND_EID_LO/BOUND_EID_HI",
                           f"{pre}bnd_at_w && {pre}bnd_reg_w != 2'd{en} && bnd_eid_vld_w", "bnd_eid_w",
-                          bound(("BOUND_EID_LO", "BOUND_EID_HI"))))
+                          bound(("BOUND_EID_LO", "BOUND_EID_HI")), SINGLE_GROUP))
     at, src, sink, reg_w = f"{pre}pub_at_w", f"{pre}pub_src_w", f"{pre}pub_sink_w", f"{pre}pub_reg_w"
     pif, ps, pk = f"{pre}pub_if_w", f"{pre}pub_s_w", f"{pre}pub_k_w"
     ifs = [contract.pub_base + i * contract.pub_stride for i in range(contract.interfaces)]
@@ -524,18 +569,20 @@ def read_terms(contract: Contract) -> list[ReadTerm]:
         return frozenset(b + rel + e * stride for b in ifs for e in range(count))
     for reg in contract.pub_registers:
         terms.append(ReadTerm(reg.name, f"{at} && !{src} && !{sink} && {reg_w} == {AW}'(MBX_PUB_REG_{reg.name}_C)",
-                              f"32'(pub_{reg.name.lower()}_r[{pif}])", pub(reg.offset)))
+                              f"32'(pub_{reg.name.lower()}_r[{pif}])", pub(reg.offset), SINGLE_GROUP))
     for reg in contract.pub_source_registers:
         terms.append(ReadTerm(reg.name, f"{at} && {src} && {reg_w} == {AW}'(MBX_PUB_SRC_REG_{reg.name}_C)",
                               f"32'(pub_{reg.name.lower()}_r[{pif}][{ps}])",
                               pub(contract.pub_source_base + reg.offset, contract.pub_source_stride,
-                                  contract.pub_sources)))
+                                  contract.pub_sources), PUB_ENTRY_GROUP))
     for reg in contract.pub_sink_registers:
         terms.append(ReadTerm(reg.name, f"{at} && {sink} && {reg_w} == {AW}'(MBX_PUB_SINK_REG_{reg.name}_C)",
                               f"32'(pub_{reg.name.lower()}_r[{pif}][{pk}])",
-                              pub(contract.pub_sink_base + reg.offset, contract.pub_sink_stride, contract.pub_sinks)))
-    terms += [ReadTerm(f"the face register {label}", select, value, offsets)
-              for label, select, value, offsets in face.read(contract, pre)]
+                              pub(contract.pub_sink_base + reg.offset, contract.pub_sink_stride, contract.pub_sinks),
+                              PUB_ENTRY_GROUP))
+    terms += [ReadTerm(f"the face register {label}", select, value, offsets,
+                       FACE_ENTRY_GROUP if in_table else SINGLE_GROUP)
+              for label, select, value, offsets, in_table in face.read(contract, pre)]
     for c in range(len(contract.channels)):
         for reg in contract.ch_registers:
             base = f"MBX_CH_BASE_C + {c} * MBX_CH_STRIDE_C + MBX_CH_REG_{reg.name}_C"
@@ -561,35 +608,63 @@ def check_read_onehot(terms: list[ReadTerm]) -> None:
 
 
 #: The read multiplexer's two statement forms in the skeleton: a select, and
-#: one term of the OR (the first opens the assignment, the last closes it).
-READ_SELECT = re.compile(r"^    rd_hit_w\[(\d+)\] = [^?]+;   // .+$")
-READ_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\([^?]+\)\);?$")
+#: one term of a group's OR (the first opens the assignment, the last closes it).
+READ_SELECT = re.compile(r"^    rd_hit_w\[(\d+)\] = ([^?]+);   // (.+)$")
+READ_TERM = re.compile(r"^    (?:rd_group_w\[(\d+)\] = |              \| )"
+                       r"\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\(([^?]+)\)\)(;?)$")
+
+
+#: The word of an entry table's term: its block's storage, indexed by the interface and by the entry.
+ENTRY_WORD = re.compile(r"\b(pub|face)_\w+_r\[\w+\]\[\w+_[sk]_w\]")
+ENTRY_GROUPS = {"pub": PUB_ENTRY_GROUP, "face": FACE_ENTRY_GROUP}
+
+
+def grouped_terms(terms: list[ReadTerm]) -> list[list[int]]:
+    """The numbers of each group's terms, in order. Refused: a register of an entry table outside its table's group,
+    and any other register in a table's group. It would read right, but its path would be long again. So is a group
+    that is not there, whose words would be in no OR and read 0, and a group without a register."""
+    for t in terms:
+        table = ENTRY_WORD.search(t.value)
+        places = {ENTRY_GROUPS[table[1]]} if table else {GLOBAL_GROUP, SINGLE_GROUP}
+        if t.group not in places:
+            raise ContractError(f"{t.label} is in group {t.group} of the register read multiplexer, "
+                                f"where its place is {' or '.join(map(str, sorted(places)))}")
+    groups = [[k for k, t in enumerate(terms) if t.group == g] for g in range(len(READ_GROUPS))]
+    if not all(groups):
+        raise ContractError("a group of the register read multiplexer has no register")
+    return groups
 
 
 def read_mux_findings(contract: Contract, text: str) -> list[str]:
-    """A skeleton's register read multiplexer, as a reader finds it: the AND-OR
-    of the contract's one-hot selects, every select once and in order, then
-    every word under its own select, and nothing else in the block (no if,
-    case or ?:, which would make it a priority chain again)."""
+    """A skeleton's register read multiplexer, as a reader finds it: every
+    one-hot select of the contract once and in order, then the AND-OR of each
+    group, every term's own word once, under its own select and in its own group, and nothing
+    else in the block (no if, case or ?:, which would make it a priority chain
+    again). A word in a wrong group still reads right, because the answer ORs
+    the groups, so only this check can see it."""
     m = re.search(r"\n  always_comb begin : reg_read\n(.*?)\n  end : reg_read\n", text, re.S)
     if m is None:
         return ["skeleton: the register read multiplexer (always_comb reg_read) is missing"]
-    n = len(read_terms(contract))
+    terms = read_terms(contract)
+    n = len(terms)
     lines = m[1].split("\n")
-    selects = [s for s in (READ_SELECT.match(ln) for ln in lines[:n]) if s]
-    words = [t for t in (READ_TERM.match(ln) for ln in lines[n:]) if t]
-    in_order = ([int(s[1]) for s in selects] == list(range(n)) and [int(t[1]) for t in words] == list(range(n))
-                and len(lines) == 2 * n and lines[n].startswith("    reg_rdata_w = ") and lines[-1].endswith(";")
-                and not any(ln.endswith(";") for ln in lines[n:-1]))
-    if not in_order:
+    selects = [s and s.groups() for s in (READ_SELECT.match(ln) for ln in lines[:n])]
+    words = [t and t.groups() for t in (READ_TERM.match(ln) for ln in lines[n:])]
+    # (the group a line opens, its term, the term's word, the mark that closes the group)
+    expected = [(str(g) if k == group[0] else None, str(k), terms[k].value, ";" if k == group[-1] else "")
+                for g, group in enumerate(grouped_terms(terms)) for k in group]
+    every_once = sorted(int(word[1]) for word in words if word) == list(range(n))
+    if (selects != [(str(k), t.select, t.label) for k, t in enumerate(terms)] or words != expected or not every_once):
         return [f"skeleton: the register read multiplexer is not the AND-OR of the contract's {n} one-hot selects "
-                "(#870): each select once in order, then each word under its own select, and no priority construct"]
+                "(#870): each select once in order, then each term's own word once, under its own select and in "
+                "its own group (#1321), and no priority construct"]
     return []
 
 
 def _read_block(contract: Contract) -> list[str]:
     """The register read multiplexer: the AND-OR of one-hot selects (#870, a
-    timing cut), proven one-hot over the contract's address map first."""
+    timing cut), proven one-hot over the contract's address map first, in the
+    groups of ``READ_GROUPS`` (#1321, a timing cut)."""
     terms = read_terms(contract)
     check_read_onehot(terms)
     out = ["  // ---- the register read multiplexer: an AND-OR of one-hot selects ---------------",
@@ -597,17 +672,22 @@ def _read_block(contract: Contract) -> list[str]:
            "  // disjoint, which the generator proves term by term (no offset selects two",
            "  // terms), so at most one select is set and the OR of the selected words is",
            "  // the multiplexer, with no priority chain (#870, a timing cut). It decodes",
-           "  // the registered read offset, so no path runs from the bus to reg_rdata_r;",
+           "  // the registered read offset, so no path runs from the bus to rd_group_r;",
            "  // the bound-talker words are KL_mbx_rx's read-back of the read it",
-           "  // registered at the same request.",
+           "  // registered at the same request. The OR is cut into groups by where their",
+           "  // registers lie on the chip, each group with an answer register of its own",
+           "  // (#1321, a timing cut); a group the offset does not name gives 0:",
+           *(f"  //   {g}: {what}" for g, what in enumerate(READ_GROUPS)),
            f"  localparam int unsigned RD_TERMS_C = {len(terms)};   //! the read multiplexer's terms",
-           "  logic [RD_TERMS_C-1:0] rd_hit_w;      //! term k's select: one-hot, none for a hole",
-           "  logic [31:0]           reg_rdata_w;   //! the register the registered read offset names, 0 when none",
+           f"  localparam int unsigned RD_GROUPS_C = {len(READ_GROUPS)};   //! the groups its OR is cut into",
+           "  logic [RD_TERMS_C-1:0]        rd_hit_w;     //! term k's select: one-hot, none for a hole",
+           "  logic [RD_GROUPS_C-1:0][31:0] rd_group_w;   //! a group's word: its register the read names, else 0",
            "  always_comb begin : reg_read"]
     out += [f"    rd_hit_w[{k}] = {t.select};   // {t.label}" for k, t in enumerate(terms)]
-    for k, t in enumerate(terms):
-        lead = "    reg_rdata_w = " if k == 0 else "                | "
-        out.append(f"{lead}({{32{{rd_hit_w[{k}]}}}} & 32'({t.value})){';' if k == len(terms) - 1 else ''}")
+    for g, group in enumerate(grouped_terms(terms)):
+        for k in group:
+            lead = f"    rd_group_w[{g}] = " if k == group[0] else "                  | "
+            out.append(f"{lead}({{32{{rd_hit_w[{k}]}}}} & 32'({terms[k].value})){';' if k == group[-1] else ''}")
     out += ["  end : reg_read", ""]
     return out
 
@@ -660,22 +740,25 @@ def _mux_block(contract: Contract) -> list[str]:
     ring = " && ".join(f"!{sig}" for sig in ["evt_host_w", *rx_sel])
     out = ["  // ---- the answer: one cycle after the request, two for a register read ------------",
            "  // A register read's offset is registered at its request (rd_off_r) and its",
-           "  // value at the next cycle (reg_rdata_r), so its answer comes a cycle after a",
+           "  // value at the next cycle (rd_group_r), so its answer comes a cycle after a",
            "  // ring read's (#870); a ring read's word is the ring's registered read port.",
-           "  logic        ack_r;", "  logic [31:0] reg_rdata_r;",
+           "  // Every group loads at a register read, a group without the register loads 0,",
+           "  // so the OR of the groups is the register's word (#1321).",
+           "  logic        ack_r;",
+           "  logic [RD_GROUPS_C-1:0][31:0] rd_group_r;   //! each group's word of the last register read",
            "  logic [3:0]  rsel_r;     //! 0 a register, 1 the event ring, 2 + c channel c's receive ring",
            "  logic [MBX_CH_W_C-1:0] txr_ch_r;   //! the transmit ring the merge read last cycle",
            "  logic        reg_rd_w;   //! the request is a read the register multiplexer answers, not a ring's",
            f"  assign reg_rd_w = rd_w && {ring};",
            "  always_ff @(posedge clk_i) begin : answer",
            "    if (!rst_n) begin",
-           "      ack_r       <= 1'b0;", "      reg_rdata_r <= '0;", "      rsel_r      <= '0;",
+           "      ack_r       <= 1'b0;", "      rd_group_r  <= '0;", "      rsel_r      <= '0;",
            "      txr_ch_r    <= '0;", "      rd_q_r      <= 1'b0;", "      rd_off_r    <= '0;",
            "    end else begin",
            "      ack_r       <= (host_req_i && !reg_rd_w) || rd_q_r;",
            "      rd_q_r      <= reg_rd_w;",
            "      if (reg_rd_w) rd_off_r <= off_w;",
-           "      if (rd_q_r) reg_rdata_r <= reg_rdata_w;",
+           "      if (rd_q_r) rd_group_r <= rd_group_w;",
            "      txr_ch_r    <= txr_ch_w;",
            "      rsel_r      <= evt_host_w ? 4'd1"]
     for k, sig in enumerate(rx_sel):
@@ -685,7 +768,8 @@ def _mux_block(contract: Contract) -> list[str]:
             "      4'd1:    host_rdata_o = evt_rdata_w;"]
     for k, ch in enumerate(contract.channels):
         out.append(f"      4'd{2 + k}:    host_rdata_o = {ch.name}_rx_rdata_w;")
-    out += ["      default: host_rdata_o = reg_rdata_r;", "    endcase", "  end : answer_mux", "",
+    answer = " | ".join(f"rd_group_r[{g}]" for g in range(len(READ_GROUPS)))
+    out += [f"      default: host_rdata_o = {answer};", "    endcase", "  end : answer_mux", "",
             "  logic [31:0] txr_data_w;   //! the transmit ring word the merge asked for last cycle",
             "  always_comb begin : tx_return", "    unique case (txr_ch_r)"]
     for ch in contract.channels:
@@ -713,11 +797,16 @@ def _check_wiring(contract: Contract) -> None:
         if stride & (stride - 1):
             raise ContractError(f"the bound-talker {name} {stride:#x} is not a power of two: the skeleton decodes "
                                 "an entry by its offset's bit fields")
+    check_block_base("bound-talker", contract.bnd_base, contract.bnd_stride)
     for name, stride in (("stride", contract.pub_stride), ("source_stride", contract.pub_source_stride),
                          ("sink_stride", contract.pub_sink_stride)):
         if stride & (stride - 1):
             raise ContractError(f"the publication {name} {stride:#x} is not a power of two: the skeleton decodes "
                                 "an interface, a source entry and a sink entry by its offset's bit fields")
+    check_block_base("publication", contract.pub_base, contract.pub_stride)
+    check_table_base("publication source_base", contract.pub_source_base, contract.pub_source_stride,
+                     contract.pub_sources)
+    check_table_base("publication sink_base", contract.pub_sink_base, contract.pub_sink_stride, contract.pub_sinks)
     if any(r.access != "rw" for r in contract.pub_registers + contract.pub_source_registers
            + contract.pub_sink_registers):
         raise ContractError("the skeleton stores the publication block's registers, which are rw only")
