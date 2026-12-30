@@ -101,10 +101,15 @@ LOAD_ONLY_CONTROLS = tuple(f'--load-only at {point}: {what}' for point in FLIP
 #: The runs that hold no row of a point and must say so (reported_controls), each its options and its point.
 UNHELD = (*(('--load-only', point) for point in FLIP), *(('--check', point) for point in REPORTED))
 REPORTED_CONTROLS = tuple(f'{option} --point {point} silent on the rows it does not hold' for option, point in UNHELD)
-#: The controls of now_hold (now_hold_controls), at the same runs: every row within its bound must fail the run, and one
-#: row over its bound must not.
-NOW_HOLD_CONTROLS = tuple(f'{option} --point {point}: {what}' for option, point in UNHELD for what in (
-    'silent when every row it does not hold is within its bound', 'refused with one row still over its bound'))
+#: The controls of now_hold (now_hold_controls), at the same runs with every bound at 2,000 ms: each one's bounds left
+#: at another value and its row without a window. Every row within its bound must fail the run, and one row that is not,
+#: whichever it is, must not.
+NOW_HOLD_CASES = {
+    'silent when every row it does not hold is within its bound': ({}, None),
+    'refused with one row still over its bound': ({'R4L': 0}, None),
+    "refused with a row over its bound that FPGA_DESIGN.md's table does not show": ({'ADP': 0}, None),
+    'refused with a row that has no window under 2,000 ms': ({}, 'last')}
+NOW_HOLD_CONTROLS = tuple(f'{option} --point {point}: {what}' for option, point in UNHELD for what in NOW_HOLD_CASES)
 #: The column it reads: the stated costs at this tree's pin.
 COLUMN = load_grade.STATED_US
 #: The designs the rows are held by: the built design's tier model first, the default; THE DRAIN before the tiers.
@@ -204,17 +209,19 @@ def reported_controls(root: Path) -> list[str]:
 
 def now_hold_controls() -> list[str]:
     """NOW_HOLD_CONTROLS that escape: with every bound of the rows planted at 2,000 ms each run of UNHELD must exit 1
-    naming its point's rows, and with one row's bound left at 0 ms it must not name them."""
+    naming its point's rows, and with one row's bound at 0 ms, or one row without a window, it must not name them."""
     escaped = []
-    bounds_at = rows_tiers.bounds_at
-    for n, (option, point) in enumerate(UNHELD):
-        for tight, name in zip(({}, {'R4L': 0}), NOW_HOLD_CONTROLS[2 * n:]):
+    bounds_at, rows = rows_tiers.bounds_at, rows_tiers.rows
+    for option, point in UNHELD:
+        for what, (tight, windowless) in NOW_HOLD_CASES.items():
             with patch.object(rows_tiers, 'bounds_at', lambda i, tight=tight: {
-                    **dict.fromkeys(bounds_at(i), 2_000), **tight}):
+                    **dict.fromkeys(bounds_at(i), 2_000), **tight}), \
+                    patch.object(rows_tiers, 'rows', lambda *given, none=windowless: {
+                        row: (None if row == none else w, terms) for row, (w, terms) in rows(*given).items()}):
                 rc, lines = said(option, point)
             named = any(line.startswith(f'OVER {point}: every row by every source') for line in lines)
-            if named == bool(tight) or (named and rc != 1):
-                escaped.append(name)
+            if named == bool(tight or windowless) or (named and rc != 1):
+                escaped.append(f'{option} --point {point}: {what}')
     return escaped
 
 

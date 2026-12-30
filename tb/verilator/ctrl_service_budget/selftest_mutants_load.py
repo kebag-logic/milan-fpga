@@ -92,6 +92,12 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'flip: rows said to hold with one of them over its bound': lambda: [patch.object(
         flip_grade, 'now_hold', lambda point, held, f=flip_grade.now_hold: f(
             point, {row: v for row, v in held.items() if not v[2]}))],
+    "flip: rows said to hold by those in FPGA_DESIGN.md's table alone": lambda: [patch.object(
+        flip_grade, 'now_hold', lambda point, held, f=flip_grade.now_hold: f(
+            point, {row: v for row, v in held.items() if row in ('R4', 'first', 'R4L', 'ACMP', 'tx', 'txL')}))],
+    'flip: a row without a window counted within its bound': lambda: [patch.object(
+        flip_grade, 'unheld_rows', lambda root, point, f=flip_grade.unheld_rows: {
+            row: (w, bound, late and w is not None) for row, (w, bound, late) in f(root, point).items()})],
     "layouts: the cheapest group's base": lambda: [patch.object(
         link_layouts, 'dearest', lambda results, f=link_layouts.dearest: min(f([r]) for r in results))],
     "layouts: the first group's base": lambda: [patch.object(
@@ -146,8 +152,18 @@ MUTANTS: dict[str, Callable[[], list]] = {
         '    judged = difference(before, record)\n',
         "    if before is None:\n        return 1 if record['refused'] else 0\n"
         "    judged = difference(before, {**record, 'refused': []})\n"),
+    'layouts: a refused run compared all the same, and still ended with 1': lambda: _with(
+        'main', "    if record['refused'] or before is None:\n        return 1 if record['refused'] else 0\n"
+        '    judged = difference(before, record)\n    print(line(judged))\n    return 1 if red(judged) else 0\n',
+        "    if before is None:\n        return 1 if record['refused'] else 0\n"
+        "    judged = difference(before, {**record, 'refused': []})\n    print(line(judged))\n"
+        "    return 1 if record['refused'] or red(judged) else 0\n"),
     'layouts: a record that does not say what was refused taken': lambda: _with(
         'whole', "if record.get('refused') != []:", "if record.get('refused'):"),
+    'layouts: a record whose refusals are null taken': lambda: _with(
+        'whole', "if record.get('refused') != []:", "if record.get('refused', True):"),
+    'layouts: a record whose plant is null taken': lambda: _with(
+        'baseline', "if record.get('plant') != 'none':", "if record.get('plant', '?') not in ('none', None):"),
     'layouts: a record that does not say what was planted taken': lambda: _with(
         'baseline', "if record.get('plant') != 'none':", "if record.get('plant') not in ('none', None):"),
     'layouts: the ledger not raised': lambda: [patch.object(over_ledger, 'raised', lambda ledger, tiles: dict(ledger))],

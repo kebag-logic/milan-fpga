@@ -1547,6 +1547,8 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | flip: 8x8/1if held to a looser ceiling | the flip check refuses the flip ceilings not 0.80 at 8x8/2if and 0.80 at 8x8/1if |
 | flip: rows that hold and are not held pass in silence | the flip check refuses --load-only --point 8x8/2if: silent when every row it does not hold is within its bound |
 | flip: rows said to hold with one of them over its bound | the flip check refuses --load-only --point 8x8/2if: refused with one row still over its bound |
+| flip: rows said to hold by those in FPGA_DESIGN.md's table alone | the flip check refuses --load-only --point 8x8/2if: refused with a row over its bound that FPGA_DESIGN.md's table does not show |
+| flip: a row without a window counted within its bound | the flip check refuses --load-only --point 8x8/2if: refused with a row that has no window under 2,000 ms |
 | flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld | the flip check refuses --check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms |
 | shapes: the slice and builds keyed on the interface count alone (earlier rule) | a slice at 8x8/1if is held to its shape's length |
 | shapes: a shape not listed taken at the shipping shape's costs | the table of shapes refuses a shape the table does not list |
@@ -1809,8 +1811,11 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | layouts: a build that fails left out | a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record |
 | layouts: a grading that fails left out | a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record |
 | layouts: a refused run judged by the record before it | a refused run's record is compared with nothing |
+| layouts: a refused run compared all the same, and still ended with 1 | a refused run's record is compared with nothing |
 | layouts: a record that does not say what was refused taken | a record that does not say what was refused, or what was planted, is none to compare with |
 | layouts: a record that does not say what was planted taken | a record that does not say what was refused, or what was planted, is none to compare with |
+| layouts: a record whose refusals are null taken | a record that does not say what was refused, or what was planted, is none to compare with |
+| layouts: a record whose plant is null taken | a record that does not say what was refused, or what was planted, is none to compare with |
 | layouts: every layout the same image | each layout has its own space, the first the image's own |
 | layouts: a layout's space held to the product's entry | each layout's image may pass its point's entry by its own space only |
 | layouts: the ledger not raised | each layout's image may pass its point's entry by its own space only |

@@ -48,11 +48,13 @@ def written(firmware: build.Plant | str) -> str:
     return firmware.replacement if isinstance(firmware, build.Plant) else ''
 
 
-def ran(build_dir: Path, now: dict | Exception, before: Path | None = None) -> tuple[int, bool]:
-    """The command's status in a build directory with its images' measurement given, and whether it came to measure."""
+def ran(build_dir: Path, now: dict | Exception, before: Path | None = None,
+        printed: io.StringIO | None = None) -> tuple[int, bool]:
+    """The command's status in a build directory with its images' measurement given, and whether it came to measure;
+    what it prints goes to `printed`."""
     argv = ['--point', '8x8', '--groups', 'acmp-cmd', '--build-dir', str(build_dir)]
     with patch.object(link_layouts, 'measured', side_effect=[now]) as measure, \
-            contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            contextlib.redirect_stdout(printed or io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         try:
             status = link_layouts.main(argv + (['--before', str(before)] if before else []))
         except SystemExit as stop:
@@ -177,6 +179,7 @@ def record_checks() -> list[Check]:
     flat = {cycles: record((cycles,) * len(BEFORE)) for cycles in (10_000, 10_400, 10_500, 11_000)}
     # no dearer than the record before it, so only the refusal can end its run with 1
     lost = dict(flat[10_000], refused=['layout 16: acmp-cmd: the log lost a line'])
+    said = io.StringIO()
     with tempfile.TemporaryDirectory() as scratch:
         old, new, link = (Path(scratch) / name for name in ('old', 'new', 'link'))
         old.mkdir()
@@ -188,24 +191,27 @@ def record_checks() -> list[Check]:
         same = [ran(old, flat[10_400], path) for path in (kept, link / 'layouts.json', Path(scratch) / 'hard.json')]
         whole = json.loads(kept.read_text()) == flat[10_000]
         apart = ran(new, flat[10_400], kept)
-        refused = [ran(new, lost), ran(old, flat[10_500], new / 'layouts.json'), ran(new, lost, kept)]
+        refused = [ran(new, lost), ran(old, flat[10_500], new / 'layouts.json'), ran(new, lost, kept, said)]
         planted = [ran(new, dict(flat[11_000], plant='work'), kept), ran(old, flat[10_500], new / 'layouts.json')]
         early = [ran(new, flat[10_000]), ran(new, RuntimeError()), ((new / 'layouts.json').exists(), True)]
         silent = []
         for what in ('refused', 'plant'):
             mute = Path(scratch) / f'no-{what}.json'
-            mute.write_text(json.dumps({name: value for name, value in flat[10_000].items() if name != what}))
-            silent.append(ran(new, flat[10_000], mute))
+            for says in ({name: value for name, value in flat[10_000].items() if name != what},
+                         {**flat[10_000], what: None}):
+                mute.write_text(json.dumps(says))
+                silent.append(ran(new, flat[10_000], mute))
     return [
         ('a record to compare with that is the one the run writes is refused before a build, by any name, and kept',
          (first, same, whole, apart) == ((0, True), [(2, False)] * 3, True, (1, True)),
          str((first, same, whole, apart))),
         ("a refused run's record is compared with nothing",
-         refused == [(1, True), (2, False), (1, True)], str(refused)),
+         refused == [(1, True), (2, False), (1, True)] and said.getvalue() == f"REFUSED {lost['refused'][0]}\n",
+         str((refused, said.getvalue()))),
         ("a planted change's record may be compared, and is none to compare with",
          planted == [(1, True), (2, False)], str(planted)),
         ('a record that does not say what was refused, or what was planted, is none to compare with',
-         silent == [(2, False)] * 2, str(silent)),
+         silent == [(2, False)] * 4, str(silent)),
         ("a run that ends early leaves no earlier run's record", early == [(0, True), (-1, True), (False, True)],
          str(early)),
     ]
