@@ -416,7 +416,8 @@ BENCH_PLANTS = (
     ok &= p.judge(more);
   }""", ("F1",)),
 )
-#: What takes the fragments of each length out of HARNESS and sets their number to 0. The compiler must refuse the 0
+#: What skips the sweep over 0 to 4 octets in HARNESS and sets the FRAGMENT and EMPTY totals to 0.
+#: The static assertion must fail
 NO_FRAGMENTS = (("for (int length : {0, 1, 2, 3, 4})", "for (int length : std::vector<int>())"),
                 ("7, 7, 6, 2}", "7, 7, 0, 0}"))
 REFUSAL = "each kind of frame must be sent at least once"
@@ -433,7 +434,7 @@ def planted(source: ModuleType, path: Path, old: str, new: str) -> ModuleType:
 
 
 def kind_refused(work: Path) -> bool:
-    """Whether the bench does not even build when a kind of frame is taken out and its number in INVENTORY is 0."""
+    """Whether the static assertion stops the build when the sweep is skipped and two totals in INVENTORY are 0."""
     harness = HARNESS
     for old, new in NO_FRAGMENTS:
         harness = replaced(harness, old, new)
