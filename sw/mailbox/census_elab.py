@@ -59,7 +59,8 @@ text (``MOVED``). Each is read with the datapath, elaborated at the
 parameters its instance binds, and flattened into it after the proc passes,
 then ``insbuf`` runs once more. A cone therefore crosses a moved block bit by
 bit, as it crossed the same text before the move, and a net inside one reads
-``<instance>.<net>``. Moving text out of the datapath thus changes no cone.
+``<instance>.<net>``, with every instance on the way when one holds another.
+Moving text out of the datapath thus changes no cone.
 ``flatten -noscopeinfo`` leaves no ``$scopeinfo`` cell: its attributes would
 carry the scratch directory's path into the netlist, so two runs would
 differ. Leaving a module off the list fails closed: the module's inputs
@@ -122,7 +123,8 @@ import endstation_builder as eb  # noqa: E402
 TOP = "milan_datapath"
 #: The modules a verbatim move took out of milan_datapath (hdl/milan/query/, hdl/milan/map/): elaborated and
 #: flattened with it, never blackboxes. A move PR adds its module here; removing one needs an architect's ruling.
-MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query", "KL_map_query", "KL_map_records")
+MOVED = ("KL_ctr_change_arb", "KL_counter_query", "KL_stream_query", "KL_map_query", "KL_map_records",
+         "KL_chan_maps")
 RUN_SH = REPO / "syn/yosys/run.sh"
 #: The workflow whose census job installs the pinned sv2v and Yosys.
 WORKFLOW = REPO / ".github/workflows/rtl-fast.yml"
@@ -149,10 +151,11 @@ DIRECTIVE = re.compile(r"^`(?:default_nettype\s+(\w+)|resetall)[ \t]*$", re.M)
 #: A tool gets this long before its silence counts as a refusal.
 TOOL_SECONDS = 900
 #: The all-fabric placement's generate scopes in milan_datapath.sv (CTRL_SPLIT_P == 0, #665): Yosys names a cell
-#: or net inside one ``g_af_<block>.<name>``, also after the ``\\`` of a name it made. The census reads each
-#: without the scope, so the wrapper cell is ``pp_shadow``, the shim ``pp_maap_shim`` and the map writer's locals
-#: ``u_map_records.amr_fsm.*``, as the all-fabric build names them; two names that would meet are refused.
-FABRIC_SCOPE = re.compile(r"(^|\\)g_af_[a-z0-9]+\.")
+#: or net inside one ``g_af_<block>.<name>``, also after the ``\\`` of a name it made, and after the instance of a
+#: moved module that has such a scope. The census reads each without the scope, so the wrapper cell is
+#: ``pp_shadow``, the shim ``pp_maap_shim`` and the map writer's locals ``u_chan_maps.u_map_records.amr_fsm.*``,
+#: as the all-fabric build names them; two names that would meet are refused.
+FABRIC_SCOPE = re.compile(r"(^|\\|\.)g_af_[a-z0-9]+\.")
 
 
 def unscoped(name: str) -> str:
