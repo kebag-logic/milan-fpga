@@ -4,10 +4,10 @@
 hdl/common/KL_link_guard.sv  block=guard_fsm  depth=5
 hdl/common/cdc_handshake.sv  unnamed_blocks=4
 hdl/common/cdc_pulse.sv  unnamed_blocks=2
-hdl/common/csr/milan_csr.sv  lines=2333
-hdl/common/csr/milan_csr.sv  module=milan_csr  ports=302
+hdl/common/csr/milan_csr.sv  lines=2360  # the offset to the grandmaster and its time, three words (#1007)
+hdl/common/csr/milan_csr.sv  module=milan_csr  ports=304  # the offset to the grandmaster and its time, three words (#1007)
 hdl/common/csr/milan_csr.sv  block=pp_regs  depth=5
-hdl/common/csr/milan_csr.sv  block=read_mux  lines=162
+hdl/common/csr/milan_csr.sv  block=read_mux  lines=174  # the offset to the grandmaster and its time, three words (#1007)
 hdl/common/csr/milan_csr.sv  block=register_write  lines=350 depth=6
 hdl/common/csr/milan_csr.sv  block=strm_snap_S  lines=110 depth=6
 hdl/common/eth_event_counter/ethernet_events.sv  module=ethernet_events  banner=41
@@ -50,8 +50,8 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # 
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=875 unnamed_blocks=5  # the MAC's mark for a bad frame reaches every receiver, and a refused frame frees its place at once (#1035)
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=70  # the MAC's mark for a wrong FCS reaches every receiver (#1035)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=890 unnamed_blocks=5  # the offset to the grandmaster and its time, three words (#1007)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=71  # the offset to the grandmaster and its time, three words (#1007)
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
 hdl/ieee8021as/ptp_timestamp/ptp_csr_sync.sv  module=ptp_csr_sync  banner=59
@@ -71,7 +71,7 @@ hdl/milan/mailbox/KL_mbx_rx.sv  lines=687  # names that say what a signal holds;
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6179 unnamed_blocks=1  # from 6253: two comment lines say why the claimed words are arrays (#1316). 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=6184 unnamed_blocks=1  # from 6179: the offset to the grandmaster and its time, three words (#1007). 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=166  # the control face as eleven structs of KL_mbx_pkg (#1308); 227 ports before, with the MAC's mark for a wrong FCS (#1035)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181

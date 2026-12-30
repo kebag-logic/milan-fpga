@@ -13,6 +13,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
 - **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
+- **[Unreleased - offset to the grandmaster](#unreleased---offset-to-the-grandmaster)** -- Three words read it.
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
@@ -142,6 +143,17 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The wait is now 1007 ms, from 1001.
 - `egress_bound.py` holds it to the hardware.
 - No board has measured it.
+
+## Unreleased - offset to the grandmaster
+
+- #1007: the gPTP offset can now be read.
+- `GPTP_OFFS` (`0x7F4`) holds the last offset, in ns, signed.
+- `GPTP_OFFS_LO` and `GPTP_OFFS_HI` hold its PHC time.
+- A read of `GPTP_OFFS` keeps that time for both.
+- A time that stands still means no new offset.
+- An offset beyond 2.1 s wraps.
+- The three words are read-only.
+- VERSION stays: it moves with a release.
 
 ## Unreleased - a REBOOT waits for the save
 

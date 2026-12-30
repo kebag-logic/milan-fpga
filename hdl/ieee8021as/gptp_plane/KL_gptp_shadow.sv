@@ -127,7 +127,8 @@ module KL_gptp_shadow #(
     output logic [63:0] pub_parent_id_o,
     output logic [31:0] pub_flags_o,      //! b0 present, b1 gm, b2 asCap, b3 sync
     output logic [31:0] pub_pdelay_ns_o,
-    output logic [31:0] pub_offset_o,
+    output logic [31:0] pub_offset_ns_o,      //! local time minus the grandmaster's, ns, signed; before the correction
+    output logic [63:0] pub_offset_time_ns_o, //! the PHC when pub_offset_ns_o was published; it stands while no Sync is used
     output logic [63:0] pub_annq_o,
     output logic  [3:0] pub_path_count_o, //! pathTrace entries published, 0..8
     output logic [8*64-1:0] pub_path_o,   //! pathTrace entries 0..7, entry k at 64*k
@@ -549,6 +550,20 @@ module KL_gptp_shadow #(
       .dbg_status_o       ()
   );
 
+  //! The engine writes a rate for each Sync and Follow_Up that it uses as a slave, and one when it becomes grandmaster.
+  //! So a commit after a rate, not as grandmaster, brings a new offset (#1007). Other commits repeat the last one.
+  logic rate_written_r;
+  always_ff @(posedge clk_i) begin : offset_time
+    if (!rst_n) begin
+      rate_written_r    <= 1'b0;
+      pub_offset_time_ns_o <= '0;
+    end else begin
+      if (adj_we_w)              rate_written_r <= 1'b1;
+      else if (pub_commit_raw_w) rate_written_r <= 1'b0;
+      if (pub_commit_raw_w && rate_written_r && !pub_flags_raw_w[1]) pub_offset_time_ns_o <= phc_ns_i;
+    end
+  end : offset_time
+
   //! the engine changes its words one after the other and ends with a commit; only then they go out, all together
   always_ff @(posedge clk_i) begin : publication_commit
     if (!rst_n) begin
@@ -556,7 +571,7 @@ module KL_gptp_shadow #(
       pub_parent_id_o <= '0;
       pub_flags_o     <= '0;
       pub_pdelay_ns_o <= '0;
-      pub_offset_o    <= '0;
+      pub_offset_ns_o <= '0;
       pub_annq_o      <= '0;
       pub_path_count_o <= '0;
       pub_path_o       <= '0;
@@ -572,7 +587,7 @@ module KL_gptp_shadow #(
         // where -1 ns would read as 4.29 s, so it is cut at 0.
         pub_pdelay_ns_o <= pub_pdelay_raw_w[31] ? 32'd0
                                                 : pub_pdelay_raw_w;
-        pub_offset_o    <= pub_offset_raw_w;
+        pub_offset_ns_o <= pub_offset_raw_w;
         pub_annq_o      <= pub_annq_raw_w;
         pub_path_count_o <= pub_path_count_next_w;
         pub_path_o       <= pub_path_next_w;

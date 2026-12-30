@@ -882,6 +882,16 @@ Read deltas between observations.
 
 Option-off elaboration reports zeros.
 
+`GPTP_OFFS` (`0x7F4`) publishes the last offset to the grandmaster.
+
+It is signed, in nanoseconds, before the servo corrects it.
+
+`0x7F8` and `0x7FC` hold the PHC time of its publication.
+
+Read `GPTP_OFFS` first: that read keeps the time.
+
+Only a used Sync and Follow_Up pair moves the time.
+
 ## Verification
 
 | Boundary | Command | Main evidence |
