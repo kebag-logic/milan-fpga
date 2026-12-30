@@ -2650,9 +2650,10 @@ void Suite<Bench, Check>::check_pub_sid_valid() {
                  rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_HI)) == 0xFEDCBA98u);
 }
 
-// P4: outside its registers the block takes no write and reads 0: the holes
-// of an interface block, the fourth word of a sink entry and the blocks of
-// interface indices this build does not have. A partial strobe is refused.
+// P4: outside its registers the block takes no write and reads 0, also right
+// after ID, which is never 0: the holes of an interface block, the fourth word
+// of a sink entry and the blocks of interface indices this build does not
+// have. A partial strobe is refused.
 // The source entries fill the space below the sink entries, so they hold no
 // hole; their words are registers.
 template <class Bench, class Check>
@@ -2662,6 +2663,7 @@ void Suite<Bench, Check>::check_pub_out_of_window() {
     const std::vector<PubView> views = pub_views();
     const std::uint32_t err_before = rd(MBX_REG_BUS_ERR);
     bool holes_zero = true;
+    bool id_first = true;   // the answer before each hole's was not 0
     for (std::uint32_t i = 0; i < kPubBlocks; ++i) {
         for (std::uint32_t off = 0; off < MBX_PUB_STRIDE; off += 4u) {
             const bool sink = off >= MBX_PUB_SINK_BASE;
@@ -2679,13 +2681,14 @@ void Suite<Bench, Check>::check_pub_out_of_window() {
                                          in == MBX_PUB_REG_TALKER_DECL));
             if (!named) {
                 wr(pub_reg(i, off), 0xFFFFFFFFu);
+                id_first = id_first && rd(MBX_REG_ID) != 0u;
                 holes_zero = holes_zero && rd(pub_reg(i, off)) == 0u;
             }
         }
     }
     ck_.that("P4 every hole of every interface block, and every word of an interface the build does not have, "
              "reads 0 after a write",
-             holes_zero);
+             id_first && holes_zero);
     bool kept = pub_words() == words;
     const std::vector<PubView> after = pub_views();
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {

@@ -11,8 +11,7 @@
 //   R  the read side's decode, in the cycle after a read's request, which a word
 //      of a ring that the host reads must not reach and every other word must.
 //      Such a word must go to that ring's read port, and to no other's, as that
-//      ring's word; and the answer is what stands there. A word that names
-//      nothing a host reads answers 0, right after an answer of all ones,
+//      ring's word; and the answer is what stands there,
 //   S  the read multiplexer's selects in that cycle: the one the contract gives
 //      this word, and no other,
 //   G  the snapshot behind GM_HI and DOMAIN: the grandmaster changes before each
@@ -44,7 +43,6 @@
 namespace {
 
 constexpr unsigned MAX_PRINTED = 5;   // failures printed per check; all are counted
-constexpr std::uint32_t ALL_ONES = 0xFFFFFFFFu;
 
 struct Tally {
     const char* name;
@@ -319,19 +317,12 @@ int main(int argc, char** argv) {
     }
     for (int ring = 0; ring < READ_RINGS; ++ring)
         for (unsigned word = 0; word < READ_RING_WORDS[ring]; ++word) ring_fill(b.root(), ring, word, mark(ring, word));
-    b.request(OWN_EID_HI, true, ALL_ONES);
-    b.tick();
 
     for (unsigned word = 0; word < WORDS; ++word) {
         const unsigned offset = word * 4u;
         const Named& want = NAMED[word];
-        const bool answers_zero = !want.readable && want.read < 0;
         write_side.attempt(word);
         read_side.attempt(word);
-        if (answers_zero) {
-            const std::uint32_t before = access_alone(b, OWN_EID_HI, false);
-            read_side.expect(before == ALL_ONES, OWN_EID_HI, "the answer ahead of an empty word's", before, ALL_ONES);
-        }
         const std::uint32_t data = mark(0u, word);
         b.request(offset, true, data);
         compare(write_side, offset, write_side_of(b.root()), want);
@@ -363,7 +354,6 @@ int main(int argc, char** argv) {
         }
         selects.expect(selected == (want.readable ? 1u : 0u), offset, "the number of selects", selected, want.readable);
         b.tick();
-        if (answers_zero) read_side.expect(b.answer() == 0u, offset, "the answer of an empty word", b.answer(), 0u);
         b.tick();
     }
 

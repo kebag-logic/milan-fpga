@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The planted defects of the register access (#1321); mutants.py runs them with its own.
 
-Most act on accesses that come close together, the last two on what a read-only register gives.
+Most act on accesses that come close together, the last three on what a read answers.
 
 Each row has the fields of mutants.Arm, in their order.
 """
@@ -54,4 +54,10 @@ ROWS = (
      "                | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
      0, "N0 RATE_DROP of channel 4"),
     ("top-link-reads-down", "KL_mbx.sv", "32'(link_up_w)", "32'('0)", 0, "E3 LINK reads the level of every interface"),
+    # the answer register stays as it was at a hole of the publication block
+    ("top-pub-hole-keeps-the-answer-before", "KL_mbx.sv", "    if (rd_q_r) reg_rdata_r <= reg_rdata_w;",
+     "    if (rd_q_r && (|rd_hit_w || rd_off_w < AW2_C'(MBX_PUB_BASE_C)\n"
+     "                   || rd_off_w >= AW2_C'(MBX_PUB_BASE_C + MBX_N_IF_C * MBX_PUB_STRIDE_C)))\n"
+     "        reg_rdata_r <= reg_rdata_w;",
+     0, "P4 every hole of every interface block"),
 )
