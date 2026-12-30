@@ -18,15 +18,19 @@ register (tb/verilator/mbx/decode_check.py).
 
 from __future__ import annotations
 
+import operator
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from functools import lru_cache
 
 from mailbox_emit import all_constants
 from mailbox_model import Contract, ContractError
 
-#: One side's values of a block at one word, by the name of the signal without the side's prefix.
+#: The value of every signal at one word, or of every constant, by its name.
 Values = dict[str, int]
+#: An expression, and a statement, each made ready to be worked out at a word.
+Expression = Callable[[Values], int]
+Statement = Callable[[Values], None]
 
 #: Each block's decode, by the name of its always_comb, with what it says of a word it names. An entry counts only in
 #: an entry table: elsewhere its index has no meaning, and the two forms may differ there.
@@ -43,17 +47,37 @@ AT = {"bound_decode": "bnd_at_w", "pub_decode": "pub_at_w", "face_decode": "face
 
 TOKEN = re.compile(r"\s*(\d+'[hdb][0-9A-Fa-f_]+|\d+'(?=\()|'0|\d+|\w+'(?=\()|\$?\w+"
                    r"|<<|>>|<=|>=|==|!=|&&|\|\||\+\+|[-+*/&|^~!?:;=<>()\[\]])")
-#: The binary operators, the loosest first, with their Python form.
+#: The binary operators, the loosest first.
 LEVELS = (("||",), ("&&",), ("|",), ("^",), ("&",), ("==", "!="), ("<", "<=", ">", ">="), ("<<", ">>"), ("+", "-"),
           ("*", "/"))
-PYTHON = {"||": "or", "&&": "and", "/": "//"}
+#: What each works out of its two values, but the logical ones (Reader.joined).
+MEANING: dict[str, Callable[[int, int], int]] = {
+    "|": operator.or_, "^": operator.xor, "&": operator.and_, "==": operator.eq, "!=": operator.ne,
+    "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "<<": operator.lshift,
+    ">>": operator.rshift, "+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.floordiv}
+
+
+def _signal(name: str) -> Expression:
+    """The value of a signal. One without a value at a word would be a latch, so it is refused."""
+    def value(values: Values) -> int:
+        """Its value at this word."""
+        if name not in values:
+            raise ContractError(f"{name} has no value")
+        return values[name]
+    return value
+
+
+def _do_all(statements: list[Statement], values: Values) -> None:
+    """Each of these statements, in order."""
+    for statement in statements:
+        statement(values)
 
 
 class Reader:
-    """The text of one decode, turned into Python."""
+    """The text of one decode, made ready to be worked out at every word."""
 
-    def __init__(self, text: str, mask: int) -> None:
-        """Split the text into tokens; ``mask`` keeps an offset's bits."""
+    def __init__(self, text: str, mask: int, known: Values) -> None:
+        """Split the text into tokens; ``mask`` keeps an offset's bits, ``known`` has the constants."""
         text = re.sub(r"//.*", "", text)
         self.tokens, at = [], 0
         while text[at:].strip():
@@ -62,7 +86,7 @@ class Reader:
                 raise ContractError(f"it holds {text[at:].split()[0]!r}, which this check does not read")
             self.tokens.append(found[1])
             at = found.end()
-        self.at, self.mask = 0, mask
+        self.at, self.mask, self.known = 0, mask, known
 
     def peek(self) -> str:
         """The next token, or "" at the end."""
@@ -76,7 +100,7 @@ class Reader:
         self.at += 1
         return token
 
-    def expression(self) -> str:
+    def expression(self) -> Expression:
         """A whole expression, its choices included."""
         test = self.binary(0)
         if self.peek() != "?":
@@ -84,68 +108,108 @@ class Reader:
         self.take("?")
         yes = self.expression()
         self.take(":")
-        return f"({yes} if {test} else {self.expression()})"
+        no = self.expression()
+        return lambda values: yes(values) if test(values) else no(values)
 
-    def binary(self, level: int) -> str:
-        """An expression of the operators from ``level`` on. A difference wraps as an offset does."""
+    def binary(self, level: int) -> Expression:
+        """An expression of the operators from ``level`` on."""
         if level == len(LEVELS):
             return self.unary()
         left = self.binary(level + 1)
         while self.peek() in LEVELS[level]:
-            operator = self.take()
-            left = f"({left} {PYTHON.get(operator, operator)} {self.binary(level + 1)})"
-            if operator == "-":
-                left = f"({left} & {self.mask})"
+            left = self.joined(self.take(), left, self.binary(level + 1))
         return left
 
-    def unary(self) -> str:
+    def joined(self, sign: str, left: Expression, right: Expression) -> Expression:
+        """Two expressions with an operator between them. A difference wraps as an offset does. The right side of a
+        logical one is left out when the left side decides, which most words of the window do at the first test."""
+        if sign == "&&":
+            return lambda values: int(bool(left(values)) and bool(right(values)))
+        if sign == "||":
+            return lambda values: int(bool(left(values)) or bool(right(values)))
+        meaning = MEANING[sign]
+        if sign == "-":
+            return lambda values: (left(values) - right(values)) & self.mask
+        return lambda values: int(meaning(left(values), right(values)))
+
+    def unary(self) -> Expression:
         """A value with what stands before it: a negation, a cast to a width, or nothing."""
         token = self.take()
-        if token == "!":
-            return f"(not {self.unary()})"
-        if token == "~":
-            return f"(~{self.unary()} & {self.mask})"
-        if token == "(" or token == "$clog2" or token.endswith("'"):
-            if token != "(":
-                self.take("(")
-            inner = self.expression()
-            self.take(")")
-            if token == "$clog2":
-                return f"(({inner}) - 1).bit_length()"
-            return inner if token == "(" else f"({inner} & ((1 << {token[:-1]}) - 1))"
+        if token in ("!", "~"):
+            inner = self.unary()
+            return (lambda values: int(not inner(values))) if token == "!" else (
+                lambda values: ~inner(values) & self.mask)
+        if token == "(":
+            return self.closed()
+        if token == "$clog2":
+            self.take("(")
+            inner = self.closed()
+            return lambda values: (inner(values) - 1).bit_length()
+        if token.endswith("'"):
+            self.take("(")
+            inner, width = self.closed(), self.number(token[:-1])
+            return lambda values: inner(values) & ((1 << width(values)) - 1)
+        return self.number(token)
+
+    def closed(self) -> Expression:
+        """The expression up to a closing parenthesis, which is taken."""
+        inner = self.expression()
+        self.take(")")
+        return inner
+
+    def number(self, token: str) -> Expression:
+        """A number, or the value of a name."""
         if "'" in token:
             digits = token.split("'")[1]
-            return "0" if digits == "0" else str(int(digits[1:], {"h": 16, "d": 10, "b": 2}[digits[0]]))
+            value = 0 if digits == "0" else int(digits[1:], {"h": 16, "d": 10, "b": 2}[digits[0]])
+            return lambda _values: value
+        if token.isdecimal() or token in self.known:
+            value = self.known[token] if token in self.known else int(token)
+            return lambda _values: value
         if not re.fullmatch(r"\w+", token):
             raise ContractError(f"it has {token!r} where a value must stand")
-        return token
+        return _signal(token)
 
-    def statements(self, indent: str) -> Iterator[str]:
+    def statements(self) -> list[Statement]:
         """The statements up to the block's ``end`` or the text's."""
+        out = []
         while self.peek() not in ("", "end"):
             if self.peek() == "logic":
                 while self.take() != ";":
                     pass
-            elif self.peek() in ("if", "for"):
-                yield indent + (self.condition() if self.peek() == "if" else self.loop())
-                if self.peek() == "begin":
-                    self.take()
-                    yield from self.statements(indent + " ")
-                    self.take("end")
-                else:
-                    yield indent + " " + self.assignment()
             else:
-                yield indent + self.assignment()
+                out.append(self.statement())
+        return out
 
-    def condition(self) -> str:
-        """An ``if`` and its test."""
+    def statement(self) -> Statement:
+        """One assignment, ``if`` or loop."""
+        if self.peek() == "if":
+            return self.choice()
+        return self.loop() if self.peek() == "for" else self.assignment()
+
+    def inside(self) -> list[Statement]:
+        """What an ``if`` or a loop holds: one statement, or those from ``begin`` to ``end``."""
+        if self.peek() != "begin":
+            return [self.assignment()]
+        self.take("begin")
+        held = self.statements()
+        self.take("end")
+        return held
+
+    def choice(self) -> Statement:
+        """An ``if`` without an ``else``."""
         self.take("if")
         self.take("(")
-        test = self.expression()
-        self.take(")")
-        return f"if {test}:"
+        test = self.closed()
+        held = self.inside()
 
-    def loop(self) -> str:
+        def step(values: Values) -> None:
+            """What it holds, if its test is met."""
+            if test(values):
+                _do_all(held, values)
+        return step
+
+    def loop(self) -> Statement:
         """The loop over the interfaces: from 0, by one, up to a constant."""
         for token in ("for", "(", "int", "unsigned"):
             self.take(token)
@@ -155,26 +219,37 @@ class Reader:
         end = self.expression()
         for token in (";", name, "++", ")"):
             self.take(token)
-        return f"for {name} in range({end}):"
+        held = self.inside()
 
-    def assignment(self) -> str:
+        def step(values: Values) -> None:
+            """What it holds, once for each count."""
+            for count in range(end(values)):
+                values[name] = count
+                _do_all(held, values)
+        return step
+
+    def assignment(self) -> Statement:
         """One assignment."""
         name = self.take()
         self.take("=")
         value = self.expression()
         self.take(";")
-        return f"{name} = {value}"
+
+        def step(values: Values) -> None:
+            """The signal's new value."""
+            values[name] = value(values)
+        return step
 
 
 def constants(contract: Contract, text: str) -> dict[str, int]:
     """The package's constants from the contract, and those that KL_mbx.sv works out for its decodes."""
     values = {f"MBX_{c.name}_C": c.value for c in all_constants(contract)}
     for name, value in re.findall(r"localparam int unsigned (\w+)\s*=\s*([^;]+);", text):
-        reader = Reader(value, (1 << 32) - 1)
-        python = reader.expression()
+        reader = Reader(value, (1 << 32) - 1, values)
+        worked_out = reader.expression()
         if reader.peek():
             raise ContractError(f"its constant {name} goes on after its value")
-        values[name] = int(eval(python, {"__builtins__": {}}, dict(values)))  # noqa: S307 - built above, from tokens
+        values[name] = worked_out({})
     return values
 
 
@@ -190,15 +265,15 @@ def body(text: str, name: str) -> str:
 def table(text: str, known: tuple[tuple[str, int], ...], block: str, side: str) -> tuple[tuple[int, ...] | None, ...]:
     """What one side's decode of one block says of each word of the window: None, or the register it names."""
     values = dict(known)
-    reader = Reader(text, (1 << values["AW2_C"]) - 1)
-    lines = [f"def decode({'rd_off_w' if side else 'off_w'}):", *reader.statements(" "), " return locals()"]
+    reader = Reader(text, (1 << values["AW2_C"]) - 1, values)
+    decode = reader.statements()
     if reader.peek():
         raise ContractError(f"it has {reader.peek()!r} after its last statement")
-    space = {"__builtins__": {"range": range, "locals": locals}, **values}
-    exec("\n".join(lines), space)  # noqa: S102 - built above, from tokens
     out = []
     for offset in range(0, values["MBX_WINDOW_BYTES_C"], 4):
-        signals = {name.removeprefix(side): int(value) for name, value in space["decode"](offset).items()}
+        word = {"rd_off_w" if side else "off_w": offset}
+        _do_all(decode, word)
+        signals = {name.removeprefix(side): value for name, value in word.items()}
         out.append(NAMES[block](signals) if signals[AT[block]] else None)
     return tuple(out)
 
@@ -219,12 +294,12 @@ def findings(contract: Contract, text: str) -> list[str]:
     out = []
     try:
         known = tuple(constants(contract, text).items())
-    except (ContractError, NameError) as exc:
+    except ContractError as exc:
         return [f"skeleton: the decodes' constants cannot be read: {exc}"]
     for block, count in words(contract).items():
         try:
             write, read = (table(body(text, side + block), known, block, side) for side in ("", "rd_"))
-        except (ContractError, NameError, KeyError, UnboundLocalError) as exc:
+        except (ContractError, KeyError) as exc:
             out.append(f"skeleton: the two sides of {block} cannot be compared: {exc}")
             continue
         apart = [at for at, (one, other) in enumerate(zip(write, read)) if one != other]
