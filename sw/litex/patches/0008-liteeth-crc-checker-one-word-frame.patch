@@ -1,0 +1,41 @@
+# A frame can end on the first word that the CRC checker takes. The checker
+# did not look at `last` there, so it stayed in COPY with that word in its
+# FIFO and in its CRC. The next frame then got one octet more in front and a
+# wrong CRC, although it was good (#1297).
+# Such a frame counts as a CRC error when its CRC comparison fails, as every
+# other frame does. One to three octets always fail. Of four octets, only four
+# zeros do not: they are the CRC value of no data. On 8 and 32 bits the frame
+# leaves nothing. On 64 bits its first word can hold data and the CRC value,
+# and then COPY_LAST gives the data out.
+# Frames of two words or more have the same timing as before.
+--- a/liteeth/mac/crc.py
++++ b/liteeth/mac/crc.py
+@@ -425,14 +425,25 @@
+             crc.data.eq(sink.data),
+             crc.be.eq(sink.last_be),
+         ]
++        last_be   = Signal().like(sink.last_be)
++        crc_error = Signal()
+         fsm.act("IDLE",
++            # A frame can end on its first word, then nothing may be left of it for the next frame.
++            # Only for data_width == 64 can that word contain data before the crc value.
++            NextValue(last_be, sink.last_be >> 4),
++            NextValue(crc_error, crc.error),
++            self.error.eq(sink.valid & sink.last & crc.error),
+             If(sink.valid & sink.ready,
+                 crc.ce.eq(1),
+-                NextState("COPY")
++                If(sink.last & (sink.last_be > 0xF),
++                    NextState("COPY_LAST")
++                ).Elif(sink.last,
++                    NextState("RESET")
++                ).Else(
++                    NextState("COPY")
++                )
+             )
+         )
+-        last_be   = Signal().like(sink.last_be)
+-        crc_error = Signal()
+         self.comb += fifo.source.connect(source, omit={"valid", "ready", "last", "last_be"})
+         fsm.act("COPY",
+             fifo.source.ready.eq(fifo_out),
