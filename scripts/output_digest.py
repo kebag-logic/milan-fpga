@@ -419,6 +419,7 @@ def two_at_once(call: Callable[[Path, Path], bool]) -> None:
     first_inside, second_inside, first_done = Event(), Event(), Event()
 
     def held(header: Path, _output: Path) -> tuple[int, str]:
+        """The generator's stand-in: says that its thread is inside, then waits for the other one's turn."""
         mine, other = (first_inside, second_inside) if header == Path("first") else (second_inside, first_done)
         mine.set()
         if not other.wait(timeout=60):
@@ -426,6 +427,7 @@ def two_at_once(call: Callable[[Path, Path], bool]) -> None:
         return 2, ""
 
     def second() -> bool:
+        """The later thread: it begins only when the first is inside."""
         first_inside.wait(timeout=60)
         return call(Path("second"), Path())
 
@@ -445,8 +447,9 @@ def output_arms(arms: Arms) -> None:
         with redirect_stdout(said):
             status = run_kept("planted", lambda _tools, job=call: two_at_once(job) or 0, False)
             print("the line after it")
-        kept = said.getvalue().endswith("the line after it\n") and ("[FAIL] planted" in said.getvalue()) == bool(expected)
-        arms.check(name, status == expected and kept, f"status {status}: {said.getvalue()}")
+        log = said.getvalue()
+        kept = log.endswith("the line after it\n") and ("[FAIL] planted" in log) == bool(expected)
+        arms.check(name, status == expected and kept, f"status {status}: {log}")
 
 
 if __name__ == "__main__":
