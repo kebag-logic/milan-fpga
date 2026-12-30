@@ -68,6 +68,14 @@ def alive(pid: str) -> bool:
     return found is not None and found[1] != 'Z'
 
 
+def ends(pid: str) -> bool:
+    """Whether the process is gone within 20 s: a killed one takes a moment, a forgotten stand-in sleeps for 60 s."""
+    until = time.monotonic() + 20
+    while alive(pid) and time.monotonic() < until:
+        time.sleep(0.01)
+    return not alive(pid)
+
+
 class Case:
     """One case in a scratch directory: a tree, an output directory and the settings of a night."""
 
@@ -154,7 +162,7 @@ def no_child_left(case: Case) -> bool:
     case.once('*/tmp/pid', 2, case.end_now)
     case.run(toy('child'), toy('stubborn'))
     pids = [path.read_text() for path in case.settings.out.glob('*/tmp/pid')]
-    return len(pids) == 2 and not any(alive(pid) for pid in pids)
+    return len(pids) == 2 and all(ends(pid) for pid in pids)
 
 
 def window(case: Case) -> bool:
@@ -251,7 +259,7 @@ def broken_runner(case: Case) -> bool:
         broken.go()
     except ZeroDivisionError:
         pids = [path.read_text() for path in case.settings.out.glob('*/tmp/pid')]
-        return len(pids) == 1 and not alive(pids[0]) and case.run(toy('ok')) == (
+        return len(pids) == 1 and ends(pids[0]) and case.run(toy('ok')) == (
             0, {'child': 'cut off: an earlier night ended without its runner', 'ok': 'green'})
     return False
 
