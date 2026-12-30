@@ -142,46 +142,35 @@ module KL_mbx
   logic                     bnd_en_w;       //! the BOUND_EN of the entry last cycle's read names
 
   // ---- the bound-talker tables: decoded here, held by KL_mbx_rx -------------------
-  // The strides are powers of two and the base is a multiple of the interface
-  // stride, so an offset's entry and register are its bit fields, and each
-  // interface is one value of the bits above; a hole between the registers
-  // names none.
+  // The strides are powers of two, so an offset's interface and entry are
+  // its bit fields; a hole between the registers names none.
   logic                  bnd_at_w;      //! the offset names a bound-talker register
   logic [MBX_IF_W_C-1:0] bnd_if_w;      //! its interface
   logic [4:0]            bnd_entry_w;   //! its entry (bound_talkers is at most 32)
   logic [1:0]            bnd_reg_w;     //! 0 BOUND_EID_LO, 1 BOUND_EID_HI, 2 BOUND_EN
   always_comb begin : bound_decode
-    logic             in_block;
+    logic [AW2_C-1:0] rel;
     logic [AW2_C-1:0] in_entry;
     logic [AW2_C-1:0] entry;
-    in_block = 1'b0;
-    bnd_if_w = '0;
-    for (int unsigned i = 0; i < MBX_N_IF_C; i++) begin
-      if ((off_w >> $clog2(MBX_BND_STRIDE_C)) == AW2_C'(MBX_BND_BASE_C / MBX_BND_STRIDE_C + i)) begin
-        in_block = 1'b1;
-        bnd_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    in_entry    = off_w & AW2_C'(MBX_BND_ENTRY_STRIDE_C - 1);
-    entry       = (off_w & AW2_C'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);
+    rel         = off_w - AW2_C'(MBX_BND_BASE_C);
+    in_entry    = rel & AW2_C'(MBX_BND_ENTRY_STRIDE_C - 1);
+    entry       = (rel & AW2_C'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);
+    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));
     bnd_entry_w = 5'(entry);
     bnd_reg_w   = '0;
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C)) bnd_reg_w = 2'd1;
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) bnd_reg_w = 2'd2;
-    bnd_at_w    = in_block
+    bnd_at_w    = off_w >= AW2_C'(MBX_BND_BASE_C)
+                  && (rel >> $clog2(MBX_BND_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
                   && entry < AW2_C'(MBX_N_BOUND_C)
                   && (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_LO_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C));
   end : bound_decode
 
   // ---- the publication block: decoded and held here, read by the datapath -----------
-  // The strides are powers of two, the base is a multiple of the interface stride
-  // and each entry table starts at a multiple of its size. So an offset's source
-  // entry, sink entry and register are its bit fields, and each interface is one
-  // value of the bits above; a hole between the registers names none.
+  // The strides are powers of two, so an offset's interface, source entry and
+  // sink entry are its bit fields; a hole between the registers names none.
   localparam int unsigned PUB_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;   //! source index bits
   localparam int unsigned PUB_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;   //! sink index bits
-  localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);   //! bytes of the source table, rounded up to a power of two
-  localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);   //! bytes of the sink table, rounded up to a power of two
   logic                  pub_at_w;     //! the offset names a publication register
   logic                  pub_src_w;    //! a source entry's register
   logic                  pub_sink_w;   //! a sink entry's register; neither: an interface register
@@ -190,41 +179,37 @@ module KL_mbx
   logic [PUB_KW_C-1:0]   pub_k_w;      //! its sink entry
   logic [AW2_C-1:0]      pub_reg_w;    //! its offset inside the interface block or the entry
   always_comb begin : pub_decode
-    logic             in_block;
+    logic [AW2_C-1:0] rel;
     logic [AW2_C-1:0] in_if;
+    logic [AW2_C-1:0] in_srcs;
+    logic [AW2_C-1:0] in_sinks;
     logic [AW2_C-1:0] src_entry;
     logic [AW2_C-1:0] entry;
-    in_block = 1'b0;
-    pub_if_w = '0;
-    for (int unsigned i = 0; i < MBX_N_IF_C; i++) begin
-      if ((off_w >> $clog2(MBX_PUB_STRIDE_C)) == AW2_C'(MBX_PUB_BASE_C / MBX_PUB_STRIDE_C + i)) begin
-        in_block = 1'b1;
-        pub_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    in_if      = off_w & AW2_C'(MBX_PUB_STRIDE_C - 1);
-    src_entry  = (in_if & AW2_C'(PUB_SRC_SPAN_C - 1)) >> $clog2(MBX_PUB_SRC_STRIDE_C);
-    entry      = (in_if & AW2_C'(PUB_SINK_SPAN_C - 1)) >> $clog2(MBX_PUB_SINK_STRIDE_C);
-    pub_sink_w = (in_if & ~AW2_C'(PUB_SINK_SPAN_C - 1)) == AW2_C'(MBX_PUB_SINK_BASE_C);
-    pub_src_w  = !pub_sink_w && (in_if & ~AW2_C'(PUB_SRC_SPAN_C - 1)) == AW2_C'(MBX_PUB_SRC_BASE_C);
+    rel        = off_w - AW2_C'(MBX_PUB_BASE_C);
+    in_if      = rel & AW2_C'(MBX_PUB_STRIDE_C - 1);
+    in_srcs    = in_if - AW2_C'(MBX_PUB_SRC_BASE_C);
+    in_sinks   = in_if - AW2_C'(MBX_PUB_SINK_BASE_C);
+    src_entry  = in_srcs >> $clog2(MBX_PUB_SRC_STRIDE_C);
+    entry      = in_sinks >> $clog2(MBX_PUB_SINK_STRIDE_C);
+    pub_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_PUB_STRIDE_C));
+    pub_sink_w = in_if >= AW2_C'(MBX_PUB_SINK_BASE_C);
+    pub_src_w  = !pub_sink_w && in_if >= AW2_C'(MBX_PUB_SRC_BASE_C);
     pub_s_w    = PUB_SW_C'(src_entry);
     pub_k_w    = PUB_KW_C'(entry);
-    pub_reg_w  = pub_sink_w ? (in_if & AW2_C'(MBX_PUB_SINK_STRIDE_C - 1))
-               : pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;
-    pub_at_w   = in_block
+    pub_reg_w  = pub_sink_w ? (in_sinks & AW2_C'(MBX_PUB_SINK_STRIDE_C - 1))
+               : pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;
+    pub_at_w   = off_w >= AW2_C'(MBX_PUB_BASE_C)
+                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
                  && (pub_sink_w ? (entry < AW2_C'(MBX_N_PUB_SINKS_C) && (pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C)))
                    : pub_src_w ? (src_entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C)))
                    : (pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_LICENCE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_IDLE_SLOPE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_SR_DOMAIN_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_TALKER_DECL_C)));
   end : pub_decode
 
   // ---- the face block: decoded and held here, read by the datapath -------------------
-  // Decoded as the publication block is: the entry and the register are bit fields
-  // of the offset, and each interface is one value of the bits above; a hole
-  // between the registers names none.
+  // The strides are powers of two, so an offset's interface and entry are
+  // its bit fields; a hole between the registers names none.
   localparam int unsigned FACE_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;   //! source index bits
   localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;   //! sink index bits
-  localparam int unsigned FACE_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_FACE_SOURCE_STRIDE_C);   //! bytes of the source table, rounded up to a power of two
-  localparam int unsigned FACE_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_FACE_SINK_STRIDE_C);   //! bytes of the sink table, rounded up to a power of two
   logic                  face_at_w;     //! the offset names a face register
   logic [1:0]            face_area_w;   //! 0 the interface's registers, 1 a source entry, 2 a sink entry
   logic [MBX_IF_W_C-1:0] face_if_w;     //! its interface
@@ -232,35 +217,32 @@ module KL_mbx
   logic [FACE_KW_C-1:0]  face_k_w;      //! its sink entry
   logic [AW2_C-1:0]      face_reg_w;    //! its offset inside the interface's registers or the entry
   always_comb begin : face_decode
-    logic             in_block;
+    logic [AW2_C-1:0] rel;
     logic [AW2_C-1:0] in_if;
     logic [AW2_C-1:0] entry;
-    in_block = 1'b0;
-    face_if_w = '0;
-    for (int unsigned i = 0; i < MBX_N_IF_C; i++) begin
-      if ((off_w >> $clog2(MBX_FACE_STRIDE_C)) == AW2_C'(MBX_FACE_BASE_C / MBX_FACE_STRIDE_C + i)) begin
-        in_block = 1'b1;
-        face_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    in_if       = off_w & AW2_C'(MBX_FACE_STRIDE_C - 1);
-    face_area_w = ((in_if & ~AW2_C'(FACE_SINK_SPAN_C - 1)) == AW2_C'(MBX_FACE_SINK_BASE_C)) ? 2'd2
-                : ((in_if & ~AW2_C'(FACE_SRC_SPAN_C - 1)) == AW2_C'(MBX_FACE_SOURCE_BASE_C)) ? 2'd1 : 2'd0;
+    rel         = off_w - AW2_C'(MBX_FACE_BASE_C);
+    in_if       = rel & AW2_C'(MBX_FACE_STRIDE_C - 1);
+    face_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_FACE_STRIDE_C));
+    face_area_w = (in_if >= AW2_C'(MBX_FACE_SINK_BASE_C)) ? 2'd2
+                : (in_if >= AW2_C'(MBX_FACE_SOURCE_BASE_C)) ? 2'd1 : 2'd0;
     entry       = (face_area_w == 2'd2)
-                  ? ((in_if & AW2_C'(FACE_SINK_SPAN_C - 1)) >> $clog2(MBX_FACE_SINK_STRIDE_C))
-                  : ((in_if & AW2_C'(FACE_SRC_SPAN_C - 1)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));
+                  ? ((in_if - AW2_C'(MBX_FACE_SINK_BASE_C)) >> $clog2(MBX_FACE_SINK_STRIDE_C))
+                  : ((in_if - AW2_C'(MBX_FACE_SOURCE_BASE_C)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));
     face_s_w    = FACE_SW_C'(entry);
     face_k_w    = FACE_KW_C'(entry);
-    face_reg_w  = (face_area_w == 2'd2) ? (in_if & AW2_C'(MBX_FACE_SINK_STRIDE_C - 1))
-                : (face_area_w == 2'd1) ? (in_if & AW2_C'(MBX_FACE_SOURCE_STRIDE_C - 1))
+    face_reg_w  = (face_area_w == 2'd2) ? ((in_if - AW2_C'(MBX_FACE_SINK_BASE_C)) & AW2_C'(MBX_FACE_SINK_STRIDE_C - 1))
+                : (face_area_w == 2'd1) ? ((in_if - AW2_C'(MBX_FACE_SOURCE_BASE_C)) & AW2_C'(MBX_FACE_SOURCE_STRIDE_C - 1))
                 : in_if;
-    face_at_w   = in_block
+    face_at_w   = off_w >= AW2_C'(MBX_FACE_BASE_C)
+                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
                   && ((face_area_w == 2'd0 && (face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_DATA_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_HI_C)))
                       || (face_area_w == 2'd1 && entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C)))
                       || (face_area_w == 2'd2 && entry < AW2_C'(MBX_N_PUB_SINKS_C) && (face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
   end : face_decode
 
   // ---- the bound-talker register the registered read offset names ----------------
+  // The base is a multiple of the interface stride too, so no base is subtracted:
+  // each interface is one value of the bits above its block.
   logic                  rd_bnd_at_w;      //! the registered read offset names a bound-talker register
   logic [MBX_IF_W_C-1:0] rd_bnd_if_w;      //! its interface
   logic [4:0]            rd_bnd_entry_w;   //! its entry (bound_talkers is at most 32)
@@ -289,6 +271,10 @@ module KL_mbx
   end : rd_bound_decode
 
   // ---- the publication register the registered read offset names -----------------
+  // The base is a multiple of the interface stride too, and each entry table starts
+  // at a multiple of its size, so no base is subtracted.
+  localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);   //! bytes of the source table, rounded up to a power of two
+  localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);   //! bytes of the sink table, rounded up to a power of two
   logic                  rd_pub_at_w;     //! the registered read offset names a publication register
   logic                  rd_pub_src_w;    //! a source entry's register
   logic                  rd_pub_sink_w;   //! a sink entry's register; neither: an interface register
@@ -325,6 +311,9 @@ module KL_mbx
   end : rd_pub_decode
 
   // ---- the face register the registered read offset names -------------------------
+  // No base is subtracted, as in the publication block's read side.
+  localparam int unsigned FACE_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_FACE_SOURCE_STRIDE_C);   //! bytes of the source table, rounded up to a power of two
+  localparam int unsigned FACE_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_FACE_SINK_STRIDE_C);   //! bytes of the sink table, rounded up to a power of two
   logic                  rd_face_at_w;     //! the registered read offset names a face register
   logic [1:0]            rd_face_area_w;   //! 0 the interface's registers, 1 a source entry, 2 a sink entry
   logic [MBX_IF_W_C-1:0] rd_face_if_w;     //! its interface

@@ -2,12 +2,21 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """mailbox_bases.py - where a block and an entry table may start, and how KL_mbx finds them (#1321).
 
-KL_mbx decodes an offset by its bit fields: the block's interface, the entry
-and the register inside it. That holds only while every base is a multiple of
-the size of what starts there. The skeleton asks these rules before it writes
-a decode; ``selftest`` breaks each of them once. ``find_interface`` and
-``in_table`` write the two tests that every such decode starts with. Neither
-subtracts a base, so neither costs a carry chain.
+KL_mbx decodes an offset twice, in two forms, because the two arrive at
+different times.
+
+The read side decodes a registered offset, by its bit fields alone: the block's
+interface, the entry and the register inside it. ``find_interface`` and
+``in_table`` write the two tests that such a decode starts with. Neither
+subtracts a base, so no carry chain stands before the wide OR of the read
+multiplexer. That holds only while every base is a multiple of the size of
+what starts there: the skeleton asks these rules before it writes a decode,
+and ``selftest`` breaks each of them once.
+
+The write side decodes the bus's own offset, which comes late in the cycle. It
+subtracts the block's base and compares (``by_difference``). Measured on the
+synthesised image, the bit fields put two to three more levels between the bus
+and the write enables, so this side keeps the subtraction (#1321).
 """
 
 from __future__ import annotations
@@ -49,6 +58,12 @@ def find_interface(off: str, block: str, interface: str, width: str) -> list[str
             f"        {interface} = MBX_IF_W_C'(i);",
             "      end",
             "    end"]
+
+
+def by_difference(off: str, block: str, width: str) -> list[str]:
+    """The two terms that say an offset lies in a block's interfaces, ``rel`` being the offset less the block's base."""
+    return [f"{off} >= {width}'(MBX_{block}_BASE_C)",
+            f"(rel >> $clog2(MBX_{block}_STRIDE_C)) < {width}'(MBX_N_IF_C)"]
 
 
 def in_table(base: str, span: str, width: str) -> str:

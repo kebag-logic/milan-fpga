@@ -19,7 +19,7 @@ cdc_handshake (its src_send and src_rcv) or toggle-plus-sync.
 from __future__ import annotations
 
 import mailbox_types
-from mailbox_bases import check_block_base, check_table_base, find_interface, in_table
+from mailbox_bases import by_difference, check_block_base, check_table_base, find_interface, in_table
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, ContractError, Register, Window
 
 AW = "AW2_C"
@@ -88,8 +88,7 @@ def ports(contract: Contract) -> list[str]:
 def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The face register an offset names: interface, region (the interface's
     registers, a source entry or a sink entry), entry and offset inside it,
-    by the offset's bit fields, the strides being powers of two and every base a
-    multiple of the size of what starts there. The read side
+    the strides being powers of two. The read side
     decodes the registered read offset, its signals under ``pre`` (#870, the
     register read's timing cut)."""
     reg, area = f"{pre}face_reg_w", f"{pre}face_area_w"
@@ -98,18 +97,34 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     snks = " || ".join(f"{reg} == {AW}'(MBX_FACE_SNK_REG_{r.name}_C)" for r in contract.face_sink_registers)
     whose = "the registered read offset" if pre else "the offset"
     out = ["  // ---- the face block: decoded and held here, read by the datapath -------------------",
-           "  // Decoded as the publication block is: the entry and the register are bit fields",
-           "  // of the offset, and each interface is one value of the bits above; a hole",
-           "  // between the registers names none.",
+           "  // The strides are powers of two, so an offset's interface and entry are",
+           "  // its bit fields; a hole between the registers names none.",
            "  localparam int unsigned FACE_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;"
            "   //! source index bits",
            "  localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
-           "   //! sink index bits",
+           "   //! sink index bits"] if not pre else [
+           "  // ---- the face register the registered read offset names -------------------------",
+           "  // No base is subtracted, as in the publication block's read side.",
            "  localparam int unsigned FACE_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_FACE_SOURCE_STRIDE_C);"
            "   //! bytes of the source table, rounded up to a power of two",
            "  localparam int unsigned FACE_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_FACE_SINK_STRIDE_C);"
-           "   //! bytes of the sink table, rounded up to a power of two"] if not pre else [
-           "  // ---- the face register the registered read offset names -------------------------"]
+           "   //! bytes of the sink table, rounded up to a power of two"]
+    if pre:
+        local = "    logic             in_block;"
+        place = [*find_interface(off, "FACE", f"{pre}face_if_w", AW),
+                 f"    in_if       = {off} & {AW}'(MBX_FACE_STRIDE_C - 1);"]
+        sink = f"({in_table('MBX_FACE_SINK_BASE_C', 'FACE_SINK_SPAN_C', AW)})"
+        src = f"({in_table('MBX_FACE_SOURCE_BASE_C', 'FACE_SRC_SPAN_C', AW)})"
+        found, in_sinks, in_srcs = ["in_block"], "in_if", "in_if"
+        in_sink_table, in_src_table = (f"(in_if & {AW}'(FACE_{table}_SPAN_C - 1))" for table in ("SINK", "SRC"))
+    else:
+        local = f"    logic [{AW}-1:0] rel;"
+        place = [f"    rel         = {off} - {AW}'(MBX_FACE_BASE_C);",
+                 f"    in_if       = rel & {AW}'(MBX_FACE_STRIDE_C - 1);",
+                 "    face_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_FACE_STRIDE_C));"]
+        sink, src = (f"(in_if >= {AW}'(MBX_FACE_{table}_BASE_C))" for table in ("SINK", "SOURCE"))
+        in_sinks, in_srcs = (f"(in_if - {AW}'(MBX_FACE_{table}_BASE_C))" for table in ("SINK", "SOURCE"))
+        found, in_sink_table, in_src_table = by_difference(off, "FACE", AW), in_sinks, in_srcs
     return out + [
             f"  logic                  {pre}face_at_w;     //! {whose} names a face register",
             f"  logic [1:0]            {area};   //! 0 the interface's registers, 1 a source entry, 2 a sink entry",
@@ -118,22 +133,22 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
             f"  logic [FACE_KW_C-1:0]  {pre}face_k_w;      //! its sink entry",
             f"  logic [{AW}-1:0]      {reg};    //! its offset inside the interface's registers or the entry",
             f"  always_comb begin : {pre}face_decode",
-            "    logic             in_block;",
+            local,
             f"    logic [{AW}-1:0] in_if;",
             f"    logic [{AW}-1:0] entry;",
-            *find_interface(off, "FACE", f"{pre}face_if_w", AW),
-            f"    in_if       = {off} & {AW}'(MBX_FACE_STRIDE_C - 1);",
-            f"    {area} = ({in_table('MBX_FACE_SINK_BASE_C', 'FACE_SINK_SPAN_C', AW)}) ? 2'd2",
-            f"                : ({in_table('MBX_FACE_SOURCE_BASE_C', 'FACE_SRC_SPAN_C', AW)}) ? 2'd1 : 2'd0;",
+            *place,
+            f"    {area} = {sink} ? 2'd2",
+            f"                : {src} ? 2'd1 : 2'd0;",
             f"    entry       = ({area} == 2'd2)",
-            f"                  ? ((in_if & {AW}'(FACE_SINK_SPAN_C - 1)) >> $clog2(MBX_FACE_SINK_STRIDE_C))",
-            f"                  : ((in_if & {AW}'(FACE_SRC_SPAN_C - 1)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
+            f"                  ? ({in_sink_table} >> $clog2(MBX_FACE_SINK_STRIDE_C))",
+            f"                  : ({in_src_table} >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
             f"    {pre}face_s_w    = FACE_SW_C'(entry);",
             f"    {pre}face_k_w    = FACE_KW_C'(entry);",
-            f"    {reg}  = ({area} == 2'd2) ? (in_if & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
-            f"                : ({area} == 2'd1) ? (in_if & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
+            f"    {reg}  = ({area} == 2'd2) ? ({in_sinks} & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
+            f"                : ({area} == 2'd1) ? ({in_srcs} & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
             "                : in_if;",
-            f"    {pre}face_at_w   = in_block",
+            f"    {pre}face_at_w   = {found[0]}",
+            *(f"                  && {term}" for term in found[1:]),
             f"                  && (({area} == 2'd0 && (" + regs + "))",
             f"                      || ({area} == 2'd1 && entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
             f"                      || ({area} == 2'd2 && entry < {AW}'(MBX_N_PUB_SINKS_C) && ({snks})));",
