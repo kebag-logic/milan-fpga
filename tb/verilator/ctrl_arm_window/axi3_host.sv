@@ -19,7 +19,7 @@ module axi3_host (
   output logic [31:0] araddr, awaddr, wdata,
   output logic [11:0] arid, awid, wid,
   output logic [3:0]  arlen, awlen, wstrb,
-  output logic [1:0]  arburst, awburst,
+  output logic [1:0]  arburst, awburst, arsize, awsize,
   output logic        rready, bready,
   input  wire         arready, awready, wready, rvalid, rlast, bvalid,
   input  wire  [31:0] rdata,
@@ -35,6 +35,7 @@ module axi3_host (
     logic [11:0] id;
     logic [3:0]  len;            //! beats less one
     logic [1:0]  burst;
+    logic [1:0]  size;           //! 0, 1, 2: a beat has 1, 2 or 4 bytes
     logic [3:0]  strb;
     logic [31:0] data [16];
     int          beats;          //! answered so far
@@ -60,11 +61,13 @@ module axi3_host (
     arid    = rd_t[rd_sent % ROOM_C].id;
     arlen   = rd_t[rd_sent % ROOM_C].len;
     arburst = rd_t[rd_sent % ROOM_C].burst;
+    arsize  = rd_t[rd_sent % ROOM_C].size;
     awvalid = wr_go_w;
     awaddr  = wr_t[wr_sent % ROOM_C].addr;
     awid    = wr_t[wr_sent % ROOM_C].id;
     awlen   = wr_t[wr_sent % ROOM_C].len;
     awburst = wr_t[wr_sent % ROOM_C].burst;
+    awsize  = wr_t[wr_sent % ROOM_C].size;
     // AXI3 lets the data come before its address; this master sends it from the clock of the address on
     wvalid  = w_at != wr_new && (w_at < wr_sent || wr_go_w);
     wdata   = wr_t[w_at % ROOM_C].data[w_beat];
@@ -124,11 +127,13 @@ module axi3_host (
     end
   end
 
-  //! Ask for a read of `beats` words, at rising addresses unless `burst` says otherwise; `slot` names it.
+  //! Ask for a read of `beats` words, at rising addresses unless `burst` says otherwise; `slot` names it. With `size` 0
+  //! or 1 a beat is a byte or a half word.
   task automatic start_read(input logic [31:0] addr, input int beats, input logic [11:0] id, output int slot,
-                            input logic [1:0] burst = 2'b01);
+                            input logic [1:0] burst = 2'b01, input logic [1:0] size = 2'd2);
     slot = rd_new % ROOM_C;
     rd_t[slot].addr = addr; rd_t[slot].id = id; rd_t[slot].len = 4'(beats - 1); rd_t[slot].burst = burst;
+    rd_t[slot].size = size;
     rd_t[slot].beats = 0; rd_t[slot].sent = 1'b0; rd_t[slot].done = 1'b0; rd_t[slot].from_cyc = cyc;
     rd_new = rd_new + 1;
   endtask
@@ -136,10 +141,10 @@ module axi3_host (
   //! Ask for a write of the first `beats` words of `data`.
   task automatic start_write(input logic [31:0] addr, input logic [31:0] data [16], input int beats,
                              input logic [3:0] strb, input logic [11:0] id, output int slot,
-                             input logic [1:0] burst = 2'b01);
+                             input logic [1:0] burst = 2'b01, input logic [1:0] size = 2'd2);
     slot = wr_new % ROOM_C;
     wr_t[slot].addr = addr; wr_t[slot].id = id; wr_t[slot].len = 4'(beats - 1); wr_t[slot].strb = strb;
-    wr_t[slot].data = data; wr_t[slot].burst = burst;
+    wr_t[slot].data = data; wr_t[slot].burst = burst; wr_t[slot].size = size;
     wr_t[slot].sent = 1'b0; wr_t[slot].done = 1'b0; wr_t[slot].from_cyc = cyc;
     wr_new = wr_new + 1;
   endtask
@@ -167,11 +172,12 @@ module axi3_host (
   endtask
 
   //! One word written, in the same way.
-  task automatic wr(input logic [31:0] addr, input logic [31:0] data, input logic [3:0] strb = 4'hF);
+  task automatic wr(input logic [31:0] addr, input logic [31:0] data, input logic [3:0] strb = 4'hF,
+                    input logic [1:0] size = 2'd2);
     int slot; bit ok; logic [31:0] words [16];
     words[0] = data;
     @(posedge aclk) #1;
-    start_write(addr, words, 1, strb, 12'h000, slot);
+    start_write(addr, words, 1, strb, 12'h000, slot, 2'b01, size);
     finish_write(slot, GIVE_UP_C, ok);
     if (!ok) begin faults = faults + 1; longest = GIVE_UP_C; drop = 1'b1; end
     else if (wr_t[slot].wait_cyc > longest) longest = wr_t[slot].wait_cyc;

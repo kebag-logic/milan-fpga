@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //! The whole fabric of the ARM's image, as it is exported for Vivado, between a model of the chip's processing system
-//! and one of the PHY. README.md has the checks, I1 to I7. They run in the order I2, I1, I7, I3, I4, I6, I5: I2 needs
+//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I5: I2 needs
 //! the first access of all, and I5 stops the clock that a wrong design takes everything from.
 
 `default_nettype none
@@ -72,7 +72,6 @@ module bench;
   localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS
 
   localparam int OFFER_C = 4;                      // clocks from the end of the reset to the first access
-  localparam int LENGTHS_C [5] = '{2, 3, 5, 9, 16};   // each bit of a burst's length alone, then all four
 
   // the stream: eight channels of INT32 at 48 kHz, six samples a frame
   localparam logic [63:0] STREAM_C = 64'h0200_0000_0002_0000;
@@ -137,8 +136,8 @@ module bench;
     `HOST.wr(SCRATCH_C, 32'h5C00_0000 | pass);
     reads(SCRATCH_C, 32'h5C00_0000 | pass, "SCRATCH");
     `HOST.wr(STRM_SEL_C, 0);
-    `HOST.wr(STRM_FMT_LO_C, FORMAT_C[31:0]);
-    reads(STRM_FMT_LO_C, FORMAT_C[31:0], "a stream's format");
+    `HOST.wr(STRM_FMT_LO_C, 32'h5F00_0000 | pass);
+    reads(STRM_FMT_LO_C, 32'h5F00_0000 | pass, "a stream's format");
     `HOST.wr(MBX_C + MBX_REG_OWN_EID_LO, 32'h3B00_0000 | pass);
     reads(MBX_C + MBX_REG_OWN_EID_LO, 32'h3B00_0000 | pass, "a register of the mailbox");
     `HOST.wr(CHI_C + CHI_REG_HOST_ALIVE, 32'hA100_0000 | pass);
@@ -164,19 +163,24 @@ module bench;
     took(to, data, what);
   endtask
 
-  task automatic read_directory(input int first, input int beats, input logic [1:0] kind);
+  task automatic read_directory(input int first, input int beats, input logic [1:0] kind,
+                                input logic [1:0] size = 2'd2);
     int slot; bit ok;
     automatic int addr = CHI_C + CHI_DIR_BASE + 4 * first;
-    automatic string what = $sformatf("in a burst of %0d of kind %0d", beats, kind);
+    automatic string what = $sformatf("in a burst of %0d of kind %0d and size %0d", beats, kind, size);
+    logic [31:0] at, on;
     bursts = bursts + 1;
     @(posedge `HOST.aclk) #1;
-    `HOST.start_read(addr, beats, 12'hD4B - 12'(bursts), slot, kind);
+    `HOST.start_read(addr, beats, 12'hD4B - 12'(bursts), slot, kind, size);
     `HOST.finish_read(slot, beats * SINGLE_C, ok);
     need(ok, {"the read is answered, ", what});
     if (!ok) `HOST.drop = 1'b1;
-    for (int n = 0; n < beats; n++)
-      need(`HOST.rd_t[slot].data[n] === directory((beat_addr(addr, beats, kind, n) - CHI_C - CHI_DIR_BASE) / 4),
-           $sformatf("word %0d of the directory, %s", n, what));
+    for (int n = 0; n < beats; n++) begin
+      at = beat_addr(addr, beats, kind, n, size);
+      on = lanes(at, size);
+      need((`HOST.rd_t[slot].data[n] & on) === (directory((at - CHI_C - CHI_DIR_BASE) / 4) & on),
+           $sformatf("beat %0d of the directory, %s", n, what));
+    end
   endtask
 
   //! Four reads and four writes of the stream memories, asked for at once. The wait of the last one answered counts for
@@ -210,6 +214,25 @@ module bench;
     reads(CHI_C + CHI_REG_BUS_ERR, refused, {"the count of refused writes, ", what});
   endtask
   int eight_longest = 0;
+
+  // The receive monitor writes the streams' memory itself when a frame has ended, and a write of the host then waits.
+  int waited = 0;                                  // clocks in which one did
+  always @(posedge dut.milan_clk)
+    if (dut.milan_datapath.csr.lctx_wr_p_r && !dut.milan_datapath.csr.i_lctx_wr_rdy) waited = waited + 1;
+
+  //! One write beside the end of a frame of the bound stream, `octets` after its last one, and the word read back. It
+  //! never had this value before.
+  task automatic write_beside_the_end(input int octets);
+    automatic logic [31:0] value = 32'h6000_0000 | 32'(octets - BESIDE_FROM_C);
+    `HOST.wr(STRM_FMT_LO_C, FORMAT_C[31:0]);
+    send_frame();
+    #(8 * (FRAME_C + 12 + octets));                 // 12 more on the wire: preamble and checksum
+    `HOST.wr(STRM_FMT_LO_C, value);
+    reads(STRM_FMT_LO_C, value, $sformatf("a word written %0d octets after a frame", octets));
+    wait (phy.left == 0);
+    #1us;
+  endtask
+  localparam int BESIDE_FROM_C = -10, BESIDE_TO_C = 60;   // the monitor is done well before the last one
 
   //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go.
   task automatic port_ready(input int limit, input string what);
@@ -253,6 +276,8 @@ module bench;
     end
     read_directory(3, 4, WRAPPING_C);
     read_directory(13, 8, WRAPPING_C);
+    read_directory(1, 16, RISING_C, 2'd0);
+    read_directory(1, 16, RISING_C, 2'd1);
     write_burst(MAC_LO_C, 2, RISING_C);
     write_burst(MAC_HI_C, 2, WRAPPING_C);
     reads(MAC_HI_C, 32'h0000_1000 * bursts, "the MAC address, high, after the burst");
@@ -301,6 +326,13 @@ module bench;
     frames_count("after the stops");
     $display("  I4: longest wait, eight asked for at once: %0d clocks of %0d", eight_longest, EIGHT_C);
     need(eight_longest <= EIGHT_C, "the last of eight is answered in time");
+    bounded(SINGLE_C, "single accesses");
+
+    check("I8");
+    waited = 0;
+    for (int octets = BESIDE_FROM_C; octets <= BESIDE_TO_C; octets++) write_beside_the_end(octets);
+    $display("  I8: a write waited for the receive monitor in %0d clocks", waited);
+    need(waited != 0, "at least one write waits for the receive monitor");
     bounded(SINGLE_C, "single accesses");
 
     check("I6");

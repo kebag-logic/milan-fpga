@@ -4,7 +4,7 @@
 """The control host interface window on an ARM's bus, simulated (docs/design/ZYNQ_ARM_HOST.md).
 
 Two designs, both from the product's own builder (arm_soc.py), and one bench for each. README.md says what each
-check, W1 to W6 and I1 to I7, asks for and where the bounds of the waits come from.
+check, W1 to W6 and I1 to I8, asks for and where the bounds of the waits come from.
 
   window  the converter and KL_chi_top alone, at 100 MHz and at 75 MHz; the testbench answers for the registers
   image   everything the image for the Zynq-7020 test board has in its fabric, as it is exported for Vivado, with
@@ -12,7 +12,8 @@ check, W1 to W6 and I1 to I7, asks for and where the bounds of the waits come fr
 
 --self-test plants every defect of DEFECTS, or those it is given, and requires that exactly the checks each one names
 fail. --only limits a run to one design. The simulations do not depend on each other: --jobs of them run at once.
-Everything is written under --build-dir.
+Everything is written under --build-dir, but for the end-station builder's files: it writes them to a folder of their
+own in sw/builder/out, which is removed at the end. A run that is killed leaves that folder.
 
 Exit 0 = pass, 1 = a finding, 2 = nothing was judged.
 """
@@ -24,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
@@ -39,7 +41,7 @@ from entity_files import entity_files  # noqa: E402
 from milan_zynq_fabric import SYS_HZ  # noqa: E402
 from test_milan_rgmii_ksz9031 import CELLS  # noqa: E402
 
-CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I6", "I5")}
+CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I8", "I6", "I5")}
 #: The files of each bench, in the order Verilator reads them; a defect of the bench is planted in the run's copy.
 BENCH_FILES = {"window": ("axi3_host.sv", "window_bench.sv"),
                "image": ("axi3_host.sv", "chip_cells.sv", "phy.sv", "image_bench.sv")}
@@ -58,7 +60,8 @@ class Defect(NamedTuple):
     """A planted defect: the design and clock it is planted in, the checks that must fail, and how it is planted.
 
     `edits` are texts of dut.v, each with what replaces it. Without them, arm_soc.py knows the defect by its name.
-    With `bench` they are texts of that file of the bench: a stimulus that is not what its check says it is.
+    With `bench` they are texts of that file of the bench: a stimulus that is not what its check says it is. With `hdl`
+    they are texts of that file of the repository.
     """
 
     design: str
@@ -66,6 +69,7 @@ class Defect(NamedTuple):
     edits: tuple[tuple[str, str], ...] = ()
     mhz: int = 100
     bench: str = ""
+    hdl: str = ""
 
 
 #: Whether the converter serves one of the eight accesses that I4 asks for at once; they have IDs of their own.
@@ -90,6 +94,14 @@ DEFECTS = {
          "s_bid = armwindow_beat_target != 0 ? 12'd0 : armwindow_ax_beat_param_id;"),)),
     "every-read-rising": Defect("window", frozenset({"W3"}), (
         ("armwindow_ax_burst_payload_burst = s_arburst;", "armwindow_ax_burst_payload_burst = 2'd1;"),)),
+    "wrap-never": Defect("window", frozenset({"W3"}), (
+        ("if (((armwindow_ax_beat_payload_addr & armwindow_beat_wrap) == armwindow_beat_wrap)) begin",
+         "if (1'd0) begin"),)),
+    "size-ignored": Defect("window", frozenset({"W3"}), (
+        ("assign armwindow_beat_size = (1'd1 <<< armwindow_source_source_payload_size);",
+         "assign armwindow_beat_size = 12'd4;"),)),
+    "ms-one-clock-long": Defect("window", frozenset({"W6"}), (
+        ("if ((armwindow_ms_cnt == 17'd99999)) begin", "if ((armwindow_ms_cnt == 17'd100000)) begin"),)),
     # W5 makes its interrupt by a partial write, so it fails with W4
     "strobes-lost": Defect("window", frozenset({"W4", "W5"}), (
         ("armwindow_beats_w_payload_strb = s_wstrb;", "armwindow_beats_w_payload_strb = 4'd15;"),)),
@@ -103,13 +115,17 @@ DEFECTS = {
     "read-length-cut": Defect("image", frozenset({"I7"}), (
         (".MAXIGP1ARLEN   (design_armwindow_bus_ar_payload_len)", ".MAXIGP1ARLEN   ()"),)),
     # the converter waits for the end of a write that it takes for a shorter one, and serves nothing any more
-    "write-length-cut": Defect("image", frozenset({"I7", "I3", "I4", "I6", "I5"}), (
+    "write-length-cut": Defect("image", frozenset({"I7", "I3", "I4", "I8", "I6", "I5"}), (
         (".MAXIGP1AWLEN   (design_armwindow_bus_aw_payload_len)", ".MAXIGP1AWLEN   ()"),)),
     "burst-kind-cut": Defect("image", frozenset({"I7"}), (
         (".MAXIGP1ARBURST (design_armwindow_bus_ar_payload_burst)", ".MAXIGP1ARBURST ()"),
         (".MAXIGP1AWBURST (design_armwindow_bus_aw_payload_burst)", ".MAXIGP1AWBURST ()"))),
+    # a half word is taken for a byte; a word is still a word
+    "size-bit-cut": Defect("image", frozenset({"I7"}), (
+        ("// Instance PS7 of PS7 Module.\n", "// Instance PS7 of PS7 Module.\nwire cut;\n"),
+        (".MAXIGP1ARSIZE  (design_size1)", ".MAXIGP1ARSIZE  ({design_size1[1], cut})"))),
     # the window refuses these writes and answers OKAY; the registers keep what they had, which is the same words
-    "waiting-writes-lost": Defect("image", frozenset({"I4"}), (
+    "group-writes-refused": Defect("image", frozenset({"I4"}), (
         ("design_armwindow_beats_w_payload_strb = design_armwindow_bus_w_payload_strb;",
          f"design_armwindow_beats_w_payload_strb = {WAITING_ID} ? 4'd0 : design_armwindow_bus_w_payload_strb;"),)),
     # each access of the group takes 210 clocks: well inside the bound for the last one, which has seven before it
@@ -125,6 +141,29 @@ DEFECTS = {
          "design_armwindow_beats_r_ready = design_armwindow_bus_r_ready & slow_over;"),
         ("if ((design_armwindow_beat_count1 == (design_armwindow_beat_target + 1'd1))) begin",
          "if ((design_armwindow_beat_count1 == (design_armwindow_beat_target + 1'd1)) & slow_over) begin"))),
+    # a read address and a write address that wait together are both held for 300 clocks; no single access is
+    "pair-too-slow": Defect("image", frozenset({"I4"}), (
+        ("// Instance PS7 of PS7 Module.\n",
+         "// Instance PS7 of PS7 Module.\n"
+         "wire asks_r, asks_w;\n"
+         "wire both = asks_r & asks_w;\n"
+         "reg [8:0] held = 9'd0;\n"
+         "wire let_go = ~both | held == 9'd300;\n"
+         "assign design_armwindow_bus_ar_valid = asks_r & let_go;\n"
+         "assign design_armwindow_bus_aw_valid = asks_w & let_go;\n"
+         "always @(posedge sys_clk)\n"
+         "  if (~both | let_go & (design_armwindow_bus_ar_ready | design_armwindow_bus_aw_ready)) held <= 9'd0;\n"
+         "  else if (~let_go) held <= held + 9'd1;\n"),
+        (".MAXIGP1ARREADY (design_armwindow_bus_ar_ready),",
+         ".MAXIGP1ARREADY (design_armwindow_bus_ar_ready & let_go),"),
+        (".MAXIGP1AWREADY (design_armwindow_bus_aw_ready),",
+         ".MAXIGP1AWREADY (design_armwindow_bus_aw_ready & let_go),"),
+        (".MAXIGP1ARVALID (design_armwindow_bus_ar_valid),", ".MAXIGP1ARVALID (asks_r),"),
+        (".MAXIGP1AWVALID (design_armwindow_bus_aw_valid),", ".MAXIGP1AWVALID (asks_w),"))),
+    # the strobe of a write to the stream's memory falls after one clock, whether the monitor has taken it or not
+    "waiting-write-lost": Defect("image", frozenset({"I8"}), (
+        ("if (i_lctx_wr_rdy) lctx_wr_p_r <= 1'b0;", "if (lctx_wr_p_r) lctx_wr_p_r <= 1'b0;"),),
+        hdl="hdl/common/csr/milan_csr.sv"),
     "registers-in-receive-clock": Defect("image", frozenset({"I3", "I4"}), (
         ("assign milan_clk = design_crg_clkout_buf1;", "assign milan_clk = eth_clocks1_rx;"),)),
     "port-not-held": Defect("image", frozenset({"I5"}), (
@@ -139,6 +178,8 @@ DEFECTS = {
         bench="image_bench.sv"),
     "receive-clock-stopped-between-frames": Defect("image", frozenset({"I4"}), (
         ("wait (phy.next == cut);", "wait (phy.left == 0);"),), bench="image_bench.sv"),
+    "no-write-beside-the-end": Defect("image", frozenset({"I8"}), (
+        ("BESIDE_FROM_C = -10,", "BESIDE_FROM_C = 40,"),), bench="image_bench.sv"),
     "125-mhz-not-stopped": Defect("image", frozenset({"I5"}), (
         ("!clk125 && !clk125_stopped &&", "!clk125 &&"),), bench="phy.sv"),
 }
@@ -175,6 +216,22 @@ def step(argv: list[str], log: Path, cwd: Path) -> str:
     return text
 
 
+def edited(source: Path, edits: Iterable[tuple[str, str]]) -> str:
+    """The text of `source` with every edit made."""
+    text = source.read_text(encoding="utf-8")
+    for edit in edits:
+        text = replaced(text, *edit)
+    return text
+
+
+def own_copy(out: Path, source: str, edits: Iterable[tuple[str, str]]) -> None:
+    """An edited copy of a source of the repository, which the run in `out` builds in its place."""
+    original = ROOT / source
+    (out / original.name).write_text(edited(original, edits), encoding="utf-8")
+    sources = out / "sources.f"
+    sources.write_text(edited(sources, ((str(original), original.name),)), encoding="utf-8")
+
+
 def export(out: Path, design: str, mhz: int, plant: str | None, entity: Path) -> None:
     """The design's sources in `out`, with the defect `plant` in them."""
     argv = [sys.executable, str(HERE / "arm_soc.py"), design, "--output-dir", str(out)]
@@ -185,14 +242,13 @@ def export(out: Path, design: str, mhz: int, plant: str | None, entity: Path) ->
     step(argv, out / "export.log", ROOT)
     for name in BENCH_FILES[design]:
         shutil.copy(HERE / name, out)
-    planted = out / (DEFECTS[plant].bench or "dut.v") if plant else None
-    for edit in edits:
-        planted.write_text(replaced(planted.read_text(encoding="utf-8"), *edit), encoding="utf-8")
     if design == "image":
-        guard = ROOT / "hdl/common/KL_link_guard.sv"
-        (out / guard.name).write_text(replaced(guard.read_text(encoding="utf-8"), *SETTLE), encoding="utf-8")
-        sources = out / "sources.f"
-        sources.write_text(replaced(sources.read_text(encoding="utf-8"), str(guard), guard.name), encoding="utf-8")
+        own_copy(out, "hdl/common/KL_link_guard.sv", (SETTLE,))
+    if plant and DEFECTS[plant].hdl:
+        own_copy(out, DEFECTS[plant].hdl, edits)
+    elif plant:
+        planted = out / (DEFECTS[plant].bench or "dut.v")
+        planted.write_text(edited(planted, edits), encoding="utf-8")
     (out / "contract.svh").write_text(contract(mhz), encoding="utf-8")
     (out / "cells.v").write_text(CELLS, encoding="utf-8")
 

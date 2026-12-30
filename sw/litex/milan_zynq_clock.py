@@ -53,6 +53,6 @@ def add_board_clock(host: Any, platform: Any, port: int, source: str) -> tuple[S
         return clk125, 125e6, starter.running
     host.ps = ProcessingSystem()
     fclk0 = Signal()
-    host.specials += Instance("BUFG", i_I=host.ps.fclk0, o_O=fclk0)
+    host.specials += Instance("BUFG", i_I=host.ps.fclk0_pin, o_O=fclk0)
     platform.add_period_constraint(fclk0, 1e9 / 100e6)
     return fclk0, 100e6, Signal(reset=1)

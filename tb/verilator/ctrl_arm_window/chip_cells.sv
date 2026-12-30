@@ -25,15 +25,14 @@ module PS7 (
   logic fclk0 = 1'b0;
   always #5 fclk0 = ~fclk0;
   assign FCLKCLK = {3'b000, fclk0};
-  assign {MAXIGP1ARSIZE, MAXIGP1AWSIZE}   = {2'd2, 2'd2};       // four bytes
   assign {MAXIGP1ARCACHE, MAXIGP1AWCACHE, MAXIGP1ARQOS, MAXIGP1AWQOS, MAXIGP1ARPROT, MAXIGP1AWPROT,
           MAXIGP1ARLOCK, MAXIGP1AWLOCK} = '0;
   axi3_host host (
     .aclk(MAXIGP1ACLK),
     .arvalid(MAXIGP1ARVALID), .arready(MAXIGP1ARREADY), .araddr(MAXIGP1ARADDR), .arid(MAXIGP1ARID),
-    .arlen(MAXIGP1ARLEN), .arburst(MAXIGP1ARBURST),
+    .arlen(MAXIGP1ARLEN), .arburst(MAXIGP1ARBURST), .arsize(MAXIGP1ARSIZE),
     .awvalid(MAXIGP1AWVALID), .awready(MAXIGP1AWREADY), .awaddr(MAXIGP1AWADDR), .awid(MAXIGP1AWID),
-    .awlen(MAXIGP1AWLEN), .awburst(MAXIGP1AWBURST),
+    .awlen(MAXIGP1AWLEN), .awburst(MAXIGP1AWBURST), .awsize(MAXIGP1AWSIZE),
     .wvalid(MAXIGP1WVALID), .wready(MAXIGP1WREADY), .wdata(MAXIGP1WDATA), .wstrb(MAXIGP1WSTRB), .wid(MAXIGP1WID),
     .wlast(MAXIGP1WLAST),
     .rvalid(MAXIGP1RVALID), .rready(MAXIGP1RREADY), .rdata(MAXIGP1RDATA), .rid(MAXIGP1RID), .rlast(MAXIGP1RLAST),

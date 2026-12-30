@@ -17,7 +17,7 @@ module bench;
   wire [31:0] araddr, awaddr, wdata, rdata;
   wire [11:0] arid, awid, wid, rid, bid;
   wire [3:0]  arlen, awlen, wstrb;
-  wire [1:0]  arburst, awburst;
+  wire [1:0]  arburst, awburst, arsize, awsize;
   wire [1:0]  rresp, bresp;
   axi3_host host (.aclk(sys_clk), .*);
 
@@ -45,9 +45,9 @@ module bench;
   dut dut (
     .sys_clk, .sys_rst, .irq,
     .s_arvalid(arvalid), .s_arready(arready), .s_araddr(araddr), .s_arid(arid), .s_arlen(arlen),
-    .s_arburst(arburst), .s_arsize(3'd2), .s_arcache('0), .s_arlock('0), .s_arprot('0), .s_arqos('0),
+    .s_arburst(arburst), .s_arsize({1'b0, arsize}), .s_arcache('0), .s_arlock('0), .s_arprot('0), .s_arqos('0),
     .s_awvalid(awvalid), .s_awready(awready), .s_awaddr(awaddr), .s_awid(awid), .s_awlen(awlen),
-    .s_awburst(awburst), .s_awsize(3'd2), .s_awcache('0), .s_awlock('0), .s_awprot('0), .s_awqos('0),
+    .s_awburst(awburst), .s_awsize({1'b0, awsize}), .s_awcache('0), .s_awlock('0), .s_awprot('0), .s_awqos('0),
     .s_wvalid(wvalid), .s_wready(wready), .s_wdata(wdata), .s_wstrb(wstrb), .s_wid(wid), .s_wlast(wlast),
     .s_rvalid(rvalid), .s_rready(rready), .s_rdata(rdata), .s_rid(rid), .s_rlast(rlast), .s_rresp(rresp),
     .s_bvalid(bvalid), .s_bready(bready), .s_bid(bid), .s_bresp(bresp),
@@ -55,7 +55,9 @@ module bench;
     .m_awvalid, .m_awready(take_w), .m_awaddr, .m_awprot(), .m_wvalid, .m_wready(take_w), .m_wdata, .m_wstrb,
     .m_bvalid, .m_bready, .m_bresp(2'b00));
 
-  //! W2: eight reads and eight writes asked for at once, no ID twice, in the registers in the order of asking.
+  //! W2: eight reads and eight writes asked for at once, no ID twice, in the registers in the order of asking. The
+  //! wait of the last one answered counts for the check.
+  int group_longest = 0;
   task automatic eight_open(input int from);
     int rs [8], ws [8]; bit ok; logic [31:0] data [16];
     seen_r.delete(); seen_w.delete();
@@ -68,8 +70,10 @@ module bench;
     for (int n = 0; n < 8; n++) begin
       host.finish_read(rs[n], EIGHT_C * 2, ok);
       need(ok && host.rd_t[rs[n]].data[0] === (32'hC500_0000 | from + 4 * n), $sformatf("read %0d of eight", n));
+      if (host.rd_t[rs[n]].wait_cyc > group_longest) group_longest = host.rd_t[rs[n]].wait_cyc;
       host.finish_write(ws[n], EIGHT_C * 2, ok);
       need(ok && words[(from + 'h100) / 4 + n] === (32'hA000_0000 | from | n), $sformatf("write %0d of eight", n));
+      if (host.wr_t[ws[n]].wait_cyc > group_longest) group_longest = host.wr_t[ws[n]].wait_cyc;
     end
     need(seen_r.size() == 8 && seen_w.size() == 8, "each access reaches the registers once");
     for (int n = 0; n < 8; n++)
@@ -105,14 +109,41 @@ module bench;
     host.lazy = !host.lazy;
   endtask
 
-  //! W4: every way to write less than a word, to the same register.
+  //! W3 for beats of a byte or a half word: a read from byte `first` on. Every byte in reach reads the low half of its
+  //! own address, and each beat carries those of its place.
+  localparam int NARROW_C = 'h8000;
+  task automatic narrow(input logic [1:0] size, input int beats, input logic [1:0] kind, input int first);
+    int slot; bit ok; logic [31:0] at, want, on;
+    automatic string what = $sformatf("%0d beats of %0d bytes of kind %0d from byte %0d on", beats, 1 << size, kind,
+                                      first);
+    seen_r.delete();
+    @(posedge sys_clk) #1;
+    host.start_read(CSR_C + NARROW_C + first, beats, 12'h3C7, slot, kind, size);
+    host.finish_read(slot, beats * SINGLE_C, ok);
+    need(ok, {"a read is answered, ", what});
+    if (!ok) host.drop = 1'b1;
+    need(seen_r.size() == beats, {"one access a beat, ", what});
+    for (int n = 0; n < beats; n++) begin
+      at = beat_addr(NARROW_C + first, beats, kind, n, size);
+      on = lanes(at, size);
+      want = words[at[15:2]];
+      need(seen_r[n][15:2] == at[15:2], $sformatf("the word of beat %0d, %s", n, what));
+      need((host.rd_t[slot].data[n] & on) === (want & on), $sformatf("beat %0d reads, %s", n, what));
+    end
+    host.lazy = !host.lazy;
+  endtask
+
+  //! W4: every way to write less than a word, to the same register: by the byte enables of a whole word, and as a store
+  //! of a byte or a half word.
   task automatic partial(input int addr, input int errors, input string what);
     logic [31:0] kept, count;
     host.rd(addr, kept);
     host.rd(errors, count);
     for (int strobes = 1; strobes < 15; strobes++) host.wr(addr, ~kept, 4'(strobes));
+    for (int at = 0; at < 4; at++) host.wr(addr + at, ~kept, 4'b0001 << at, 2'd0);
+    for (int at = 0; at < 4; at += 2) host.wr(addr + at, ~kept, 4'b0011 << at, 2'd1);
     reads(addr, kept, {what, " after partial writes"});
-    reads(errors, count + 14, {what, ": the count of refused writes"});
+    reads(errors, count + 14 + 4 + 2, {what, ": the count of refused writes"});
   endtask
 
   task automatic line(input bit level, input string what);
@@ -125,20 +156,25 @@ module bench;
     host.wr(MBX_C + MBX_REG_OWN_EID_LO, 32'h0, 4'h1);
   endtask
 
-  //! Read NOW_MS until it goes on: its new value, and the time at which it was seen.
-  task automatic next_ms(output logic [31:0] count, output realtime at);
+  //! Read NOW_MS until it goes on, and give its new value.
+  task automatic next_ms(output logic [31:0] count);
     logic [31:0] before_it;
     host.rd(MBX_C + MBX_REG_NOW_MS, before_it);
     count = before_it;
     for (int n = 0; n < 40_000 && count == before_it; n++) host.rd(MBX_C + MBX_REG_NOW_MS, count);
-    at = $realtime;
     need(count == before_it + 1, $sformatf("NOW_MS goes on by one, from %0d to %0d", before_it, count));
   endtask
 
+  // the clock in which NOW_MS took each new value
+  int went_on [$];
+  logic [31:0] ms_seen = '0;
+  always @(posedge sys_clk) if (dut.KL_chi_top.u_mbx.now_ms_r !== ms_seen) begin
+    ms_seen = dut.KL_chi_top.u_mbx.now_ms_r;
+    went_on.push_back(host.cyc);
+  end
+
   logic [31:0] was, is, age;
-  realtime     was_at, is_at;
-  localparam int      SPAN_MS_C = 8;
-  localparam realtime LATE_NS_C = 1000.0;      //! how late a change may be seen: a few reads
+  localparam int SPAN_MS_C = 8;
   localparam logic [31:0] ERR_C = 32'h1 << MBX_IRQ_STATUS_ERR_LSB;
   localparam logic [31:0] MBX_LINE_C = 32'h1 << CHI_IRQ_STATUS_MBX_LSB;
 
@@ -156,6 +192,8 @@ module bench;
     host.lazy = 1'b1;
     eight_open('h400);
     host.lazy = 1'b0;
+    $display("  W2: longest wait, eight each way asked for at once: %0d clocks of %0d", group_longest, EIGHT_C);
+    need(group_longest <= EIGHT_C, "the last of them is answered in time");
 
     check("W3");
     for (int beats = 1; beats <= 16; beats++) begin
@@ -164,6 +202,15 @@ module bench;
     end
     for (int beats = 2; beats <= 16; beats *= 2)
       for (int first = 0; first < beats; first++) burst(beats, WRAPPING_C, first);
+    for (int n = 0; n < 32; n++) for (int b = 0; b < 4; b++) words[NARROW_C / 4 + n][8 * b +: 8] = 8'(4 * n + b);
+    for (int size = 0; size < 2; size++) begin
+      for (int first = 0; first < 4; first++) begin
+        foreach (LENGTHS_C[n]) narrow(2'(size), LENGTHS_C[n], RISING_C, first);
+        narrow(2'(size), 3, FIXED_C, first);
+      end
+      for (int beats = 2; beats <= 16; beats *= 2)
+        for (int first = 0; first < beats; first++) narrow(2'(size), beats, WRAPPING_C, first << size);
+    end
     host.lazy = 1'b0;
 
     check("W4");
@@ -197,17 +244,19 @@ module bench;
 
     check("W6");
     reads(CHI_C + CHI_REG_HOST_AGE, 32'hFFFF, "CHI_HOST_AGE before the first sign of life");
-    next_ms(was, was_at);
+    next_ms(was);
+    went_on.delete();                                // from the next change on
     host.wr(CHI_C + CHI_REG_HOST_ALIVE, 32'd1);      // right behind a change, so that both count the same ones
     reads(CHI_C + CHI_REG_HOST_AGE, 0, "CHI_HOST_AGE after the first sign of life");
     #((SPAN_MS_C - 0.5) * 1_000_000);
-    next_ms(is, is_at);
+    next_ms(is);
     host.rd(CHI_C + CHI_REG_HOST_AGE, age);
-    $display("  W6: NOW_MS went on by %0d in %.4f ms, and CHI_HOST_AGE reads %0d",
-             is - was, (is_at - was_at) / 1e6, age);
-    need(is - was == SPAN_MS_C, "NOW_MS counts each millisecond once");
-    need(is_at - was_at >= SPAN_MS_C * 1e6 - LATE_NS_C && is_at - was_at <= SPAN_MS_C * 1e6 + LATE_NS_C,
-         "NOW_MS goes on every millisecond");
+    $display("  W6: NOW_MS went on by %0d, the last %0d in %0d clocks, and CHI_HOST_AGE reads %0d",
+             is - was, went_on.size() - 1, went_on[$] - went_on[0], age);
+    need(is - was == SPAN_MS_C && went_on.size() == SPAN_MS_C, "NOW_MS counts each millisecond once");
+    for (int n = 1; n < went_on.size(); n++)
+      need(went_on[n] - went_on[n - 1] == MHZ_C * 1000, $sformatf("a millisecond has %0d clocks",
+                                                                 went_on[n] - went_on[n - 1]));
     need(age == SPAN_MS_C, "CHI_HOST_AGE counts the same milliseconds");
 
     verdicts();

@@ -26,12 +26,12 @@ _FABRIC_INTERRUPTS = 20
 
 
 class ProcessingSystem(LiteXModule):
-    """The one `PS7` of a design. `fclk0` runs once the ARM's software has set the clock up."""
+    """The one `PS7` of a design. `fclk0_pin`, its clock FCLK0, runs once the ARM's software has set it up."""
 
     def __init__(self) -> None:
-        self.fclk0 = Signal()
+        self.fclk0_pin = Signal()
         fclk = Signal(4)
-        self.comb += self.fclk0.eq(fclk[0])
+        self.comb += self.fclk0_pin.eq(fclk[0])
         self._pins = dict(o_FCLKCLK=fclk)
 
     def add_window(self, bus: axi.AXIInterface, irq: Signal) -> None:

@@ -23,16 +23,27 @@ localparam int SINGLE_C = 200;                          //! one access with noth
 localparam int FIRST_C  = 2 * 514 + SINGLE_C;           //! the first one, while the registers are being filled
 localparam int EIGHT_C  = 8 * SINGLE_C;                 //! the last of eight asked for at once
 
-//! The bus's three kinds of burst, and the word address of beat `n` in one of `beats` words from `addr` on.
+//! The bus's three kinds of burst, and the address of beat `n` in one of `beats` beats from `addr` on. A beat has
+//! 1, 2 or 4 bytes for a `size` of 0, 1 or 2. Only the first beat of a burst may begin between two such places.
 localparam logic [1:0] FIXED_C = 2'b00, RISING_C = 2'b01, WRAPPING_C = 2'b10;
 function automatic logic [31:0] beat_addr(input logic [31:0] addr, input int beats, input logic [1:0] kind,
-                                          input int n);
-  automatic logic [31:0] bytes = 4 * beats;           // unsigned like the address, for the division
+                                          input int n, input logic [1:0] size = 2'd2);
+  automatic logic [31:0] bytes = 32'd1 << size;       // unsigned like the address, for the divisions
+  automatic logic [31:0] whole = bytes * beats;
   case (kind)
     FIXED_C:    return addr;
-    WRAPPING_C: return addr / bytes * bytes + (addr + 4 * n) % bytes;
-    default:    return addr + 4 * n;
+    WRAPPING_C: return addr / whole * whole + (addr + bytes * n) % whole;
+    default:    return n == 0 ? addr : addr / bytes * bytes + bytes * n;
   endcase
+endfunction
+
+localparam int LENGTHS_C [5] = '{2, 3, 5, 9, 16};       //! each bit of a burst's length alone, then all four
+
+//! The bits of the bus that carry a beat of this size at this address.
+function automatic logic [31:0] lanes(input logic [31:0] addr, input logic [1:0] size);
+  automatic logic [31:0] bytes = 32'd1 << size;
+  lanes = '0;
+  for (int b = addr % 4; b < addr % 4 / bytes * bytes + bytes; b++) lanes[8 * b +: 8] = 8'hFF;
 endfunction
 
 function automatic void need(input bit ok, input string what);

@@ -237,3 +237,7 @@ It holds only while FCLK0 runs without a pause.
 First every program must leave it, open accesses must end and the interrupt must be masked.
 After the load the software identifies the window again.
 The design page of the ARM host (#1370) has these rules and their sources.
+
+No register of the window loads the image again.
+`CHI_FEATURES` reports no `RELOAD`, `CHI_RELOAD` is not connected, and the datapath's own request for it is constant 0.
+What its reload command would do on this chip is not known, so do not connect the request before that is measured.
