@@ -1166,6 +1166,7 @@ python3 scripts/proof_selftest.py --require-tools
 
 - **Where:** one step of `verilator-netlist-shard`, before its suites. That job has the pinned Verilator and Yosys on
   its `PATH`. It runs with the full CI, not with the fast one, so a fault shows at the next full run.
+- **PyYAML:** the step installs it, because the self-test of `compare_cells.py` reads the census script, which needs it.
 - **A missing tool is a failure.** Without `--require-tools` an arm whose tool is absent prints `SKIP`, and the
   command still passes.
 - **Its time** is 90 of the seconds that `suite_shards.py` counts for worker 3 before its suites.
