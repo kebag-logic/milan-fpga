@@ -12,8 +12,9 @@ check, W1 to W6 and I1 to I8, asks for and where the bounds of the waits come fr
 
 --self-test plants every defect of DEFECTS, or those it is given, and requires that exactly the checks each one names
 fail. --only limits a run to one design. The simulations do not depend on each other: --jobs of them run at once.
-Everything is written under --build-dir, but for the end-station builder's files: it writes them to a folder of their
-own in sw/builder/out, which is removed at the end. A run that is killed leaves that folder.
+Everything is written under --build-dir, but for two things. The end-station builder writes its files to a folder of
+their own in sw/builder/out, which is removed at the end; a run that is killed leaves it. And the SoC builder refreshes
+two files that every build of this checkout shares, ltn_rom.hex and ucode.hex in configs/generated.
 
 Exit 0 = pass, 1 = a finding, 2 = nothing was judged.
 """
@@ -52,7 +53,7 @@ SETTLE = ("SETTLE_CYC_C = 2097152", "SETTLE_CYC_C = 8192")
 #: The CPUs this process may use, and those one build takes.
 CPUS = len(os.sched_getaffinity(0))
 BUILD_CPUS = 2
-#: The wall time one simulation may take, in seconds. The longest takes well under a minute.
+#: The wall time one simulation may take, in seconds.
 LIMIT_S = 300
 
 
@@ -100,11 +101,24 @@ DEFECTS = {
     "size-ignored": Defect("window", frozenset({"W3"}), (
         ("assign armwindow_beat_size = (1'd1 <<< armwindow_source_source_payload_size);",
          "assign armwindow_beat_size = 12'd4;"),)),
+    # only a read of one beat of less than a word; those of a burst are right
+    "single-narrow-read-wrong": Defect("window", frozenset({"W3"}), (
+        ("s_rdata = armwindow_beats_r_payload_data;",
+         "s_rdata = armwindow_beats_r_payload_data\n"
+         "    ^ {32{armwindow_beat_target == 0 && !armwindow_source_source_payload_size[1]}};"),)),
+    # the last word is right, and that is the one that stays at the address
+    "fixed-write-first-word-wrong": Defect("window", frozenset({"W3"}), (
+        ("armwindow_beats_w_payload_data = s_wdata;",
+         "armwindow_beats_w_payload_data = s_wdata ^ {32{armwindow_beat_target == 3 && armwindow_beat_count1 == 0\n"
+         "    && armwindow_source_source_payload_burst == 0}};"),)),
     "ms-one-clock-long": Defect("window", frozenset({"W6"}), (
         ("if ((armwindow_ms_cnt == 17'd99999)) begin", "if ((armwindow_ms_cnt == 17'd100000)) begin"),)),
     # W5 makes its interrupt by a partial write, so it fails with W4
     "strobes-lost": Defect("window", frozenset({"W4", "W5"}), (
         ("armwindow_beats_w_payload_strb = s_wstrb;", "armwindow_beats_w_payload_strb = 4'd15;"),)),
+    "burst-strobes-lost": Defect("window", frozenset({"W4", "W5"}), (
+        ("armwindow_beats_w_payload_strb = s_wstrb;",
+         "armwindow_beats_w_payload_strb = armwindow_beat_target != 8'd0 ? 4'd15 : s_wstrb;"),)),
     "window-line-cut": Defect("window", frozenset({"W5"}), (
         (".irq_o           (irq)", ".irq_o           ()"),)),
     "image-line-cut": Defect("image", frozenset({"I6"}), (
@@ -120,6 +134,23 @@ DEFECTS = {
     "burst-kind-cut": Defect("image", frozenset({"I7"}), (
         (".MAXIGP1ARBURST (design_armwindow_bus_ar_payload_burst)", ".MAXIGP1ARBURST ()"),
         (".MAXIGP1AWBURST (design_armwindow_bus_aw_payload_burst)", ".MAXIGP1AWBURST ()"))),
+    "fixed-read-rising-at-the-pins": Defect("image", frozenset({"I7"}), (
+        ("// Instance PS7 of PS7 Module.\n",
+         "// Instance PS7 of PS7 Module.\n"
+         "wire [1:0] kind;\n"
+         "assign design_armwindow_bus_ar_payload_burst = kind == 2'd0 ? 2'd1 : kind;\n"),
+        (".MAXIGP1ARBURST (design_armwindow_bus_ar_payload_burst)", ".MAXIGP1ARBURST (kind)"))),
+    "id-bit-cut": Defect("image", frozenset({"I7"}), (
+        (".MAXIGP1RID     (design_armwindow_bus_r_param_id)",
+         ".MAXIGP1RID     (design_armwindow_bus_r_param_id & 12'hDFF)"),)),
+    "strobes-cut-at-the-pins": Defect("image", frozenset({"I7"}), (
+        ("// Instance PS7 of PS7 Module.\n",
+         "// Instance PS7 of PS7 Module.\nassign design_armwindow_bus_w_payload_strb = 4'd15;\n"),
+        (".MAXIGP1WSTRB   (design_armwindow_bus_w_payload_strb)", ".MAXIGP1WSTRB   ()"))),
+    "burst-strobes-lost-in-the-image": Defect("image", frozenset({"I7"}), (
+        ("design_armwindow_beats_w_payload_strb = design_armwindow_bus_w_payload_strb;",
+         "design_armwindow_beats_w_payload_strb = design_armwindow_beat_target != 8'd0 ? 4'd15"
+         " : design_armwindow_bus_w_payload_strb;"),)),
     # a half word is taken for a byte; a word is still a word
     "size-bit-cut": Defect("image", frozenset({"I7"}), (
         ("// Instance PS7 of PS7 Module.\n", "// Instance PS7 of PS7 Module.\nwire cut;\n"),
@@ -164,6 +195,11 @@ DEFECTS = {
     "waiting-write-lost": Defect("image", frozenset({"I8"}), (
         ("if (i_lctx_wr_rdy) lctx_wr_p_r <= 1'b0;", "if (lctx_wr_p_r) lctx_wr_p_r <= 1'b0;"),),
         hdl="hdl/common/csr/milan_csr.sv"),
+    # the receive monitor's own write is dropped when a write of the host waits for it
+    "monitor-write-lost": Defect("image", frozenset({"I8"}), (
+        ("assign ram_we_w    = eng_we_w | ext_wr_ok_w;",
+         "assign ram_we_w    = (eng_we_w & ~lctx_wr_en_i) | ext_wr_ok_w;"),),
+        hdl="hdl/ieee1722/avtp/KL_avtp_rx_monitor_ctx.sv"),
     "registers-in-receive-clock": Defect("image", frozenset({"I3", "I4"}), (
         ("assign milan_clk = design_crg_clkout_buf1;", "assign milan_clk = eth_clocks1_rx;"),)),
     "port-not-held": Defect("image", frozenset({"I5"}), (

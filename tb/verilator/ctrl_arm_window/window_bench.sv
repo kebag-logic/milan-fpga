@@ -23,7 +23,9 @@ module bench;
 
   // ---- the registers' far side: 64 KiB of words, and a list of the beats that reached it ----
   logic [31:0] words [16384];
-  logic [31:0] seen_r [$], seen_w [$];
+  typedef struct packed {logic [31:0] addr; logic [31:0] data; logic [3:0] strb;} write_t;
+  logic [31:0] seen_r [$];
+  write_t      seen_w [$];
   wire         m_arvalid, m_awvalid, m_wvalid, m_rready, m_bready;
   wire  [31:0] m_araddr, m_awaddr, m_wdata;
   wire  [3:0]  m_wstrb;
@@ -37,7 +39,7 @@ module bench;
     if (take_r) begin m_rvalid <= 1'b1; m_rdata <= words[m_araddr[15:2]]; seen_r.push_back(m_araddr); end
     if (take_w) begin
       m_bvalid <= 1'b1;
-      seen_w.push_back(m_awaddr);
+      seen_w.push_back('{m_awaddr, m_wdata, m_wstrb});
       for (int b = 0; b < 4; b++) if (m_wstrb[b]) words[m_awaddr[15:2]][8 * b +: 8] <= m_wdata[8 * b +: 8];
     end
   end
@@ -77,7 +79,7 @@ module bench;
     end
     need(seen_r.size() == 8 && seen_w.size() == 8, "each access reaches the registers once");
     for (int n = 0; n < 8; n++)
-      need(seen_r[n][15:0] == 16'(from + 4 * n) && seen_w[n][15:0] == 16'(from + 'h100 + 4 * n), "in order");
+      need(seen_r[n][15:0] == 16'(from + 4 * n) && seen_w[n].addr[15:0] == 16'(from + 'h100 + 4 * n), "in order");
   endtask
 
   //! W3: one burst each way of `beats` words from word `first` of 16 on, which no other burst uses. Each has an ID
@@ -101,7 +103,10 @@ module bench;
     need(seen_r.size() == beats && seen_w.size() == beats, {"one beat a word, ", what});
     for (int n = 0; n < beats; n++) begin
       at = beat_addr(from, beats, kind, n);
-      need(seen_w[n][15:0] == 16'(at) && seen_r[n][15:0] == 16'(at), $sformatf("the address of beat %0d, %s", n, what));
+      need(seen_w[n].addr[15:0] == 16'(at) && seen_r[n][15:0] == 16'(at),
+           $sformatf("the address of beat %0d, %s", n, what));
+      need(seen_w[n].data === data[n] && seen_w[n].strb === 4'hF,
+           $sformatf("beat %0d as it is written, %h with the bytes %b, %s", n, seen_w[n].data, seen_w[n].strb, what));
       // a fixed burst leaves its last word at the one address
       need(host.rd_t[slot].data[n] === data[kind == FIXED_C ? beats - 1 : n], $sformatf("beat %0d reads, %s", n, what));
     end
@@ -133,17 +138,22 @@ module bench;
     host.lazy = !host.lazy;
   endtask
 
-  //! W4: every way to write less than a word, to the same register: by the byte enables of a whole word, and as a store
-  //! of a byte or a half word.
+  //! W4: every way to write less than a word, to the same register: by the byte enables of a whole word, as a store
+  //! of a byte or a half word, and twice in a burst.
   task automatic partial(input int addr, input int errors, input string what);
-    logic [31:0] kept, count;
+    int slot; bit ok; logic [31:0] kept, count, data [16];
     host.rd(addr, kept);
     host.rd(errors, count);
     for (int strobes = 1; strobes < 15; strobes++) host.wr(addr, ~kept, 4'(strobes));
     for (int at = 0; at < 4; at++) host.wr(addr + at, ~kept, 4'b0001 << at, 2'd0);
     for (int at = 0; at < 4; at += 2) host.wr(addr + at, ~kept, 4'b0011 << at, 2'd1);
+    foreach (data[n]) data[n] = ~kept;
+    @(posedge sys_clk) #1;
+    host.start_write(addr, data, 2, 4'b0011, 12'h4E1, slot, FIXED_C);
+    host.finish_write(slot, 2 * SINGLE_C, ok);
+    need(ok, {what, ": a burst of partial writes is answered"});
     reads(addr, kept, {what, " after partial writes"});
-    reads(errors, count + 14 + 4 + 2, {what, ": the count of refused writes"});
+    reads(errors, count + 14 + 4 + 2 + 2, {what, ": the count of refused writes"});
   endtask
 
   task automatic line(input bit level, input string what);
@@ -205,6 +215,7 @@ module bench;
     for (int n = 0; n < 32; n++) for (int b = 0; b < 4; b++) words[NARROW_C / 4 + n][8 * b +: 8] = 8'(4 * n + b);
     for (int size = 0; size < 2; size++) begin
       for (int first = 0; first < 4; first++) begin
+        narrow(2'(size), 1, RISING_C, first);
         foreach (LENGTHS_C[n]) narrow(2'(size), LENGTHS_C[n], RISING_C, first);
         narrow(2'(size), 3, FIXED_C, first);
       end

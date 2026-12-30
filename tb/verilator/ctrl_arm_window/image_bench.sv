@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //! The whole fabric of the ARM's image, as it is exported for Vivado, between a model of the chip's processing system
-//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I5: I2 needs
-//! the first access of all, and I5 stops the clock that a wrong design takes everything from.
+//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I5: I2
+//! needs the first access of all, and I5 stops the clock that a wrong design takes everything from.
 
 `default_nettype none
 `define HOST dut.PS7.host
@@ -69,6 +69,7 @@ module bench;
   localparam int STRM_SEL_C = CSR_C + 'h800, STRM_SNAP_C = CSR_C + 'h804, STRM_CTRL_C = CSR_C + 'h810;
   localparam int STRM_SID_LO_C = CSR_C + 'h814, STRM_SID_HI_C = CSR_C + 'h818;
   localparam int STRM_FMT_LO_C = CSR_C + 'h824, STRM_FMT_HI_C = CSR_C + 'h828, STRM_PDUS_C = CSR_C + 'h858;
+  localparam int STRM_CNT_C = CSR_C + 'h830;       // nine counters of the stream's events, MEDIA_LOCKED the first
   localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS
 
   localparam int OFFER_C = 4;                      // clocks from the end of the reset to the first access
@@ -118,6 +119,13 @@ module bench;
     count = got[15:0];
   endtask
 
+  //! The stream's count of accepted frames and its nine counters of events, latched together and read. The tenth
+  //! counter, FRAMES_RX, follows only once a second, longer than this run.
+  task automatic counters(output logic [15:0] frames, output logic [31:0] events [9]);
+    frames_counted(frames);
+    foreach (events[n]) `HOST.rd(STRM_CNT_C + 4 * n, events[n]);
+  endtask
+
   //! Six frames must raise the count by six.
   task automatic frames_count(input string what);
     logic [15:0] was, is;
@@ -127,6 +135,10 @@ module bench;
     frames_counted(is);
     need(is - was == 16'd6, $sformatf("%s, %0d of 6 frames are counted", what, is - was));
   endtask
+
+  logic [31:0] refused;                            // CHI_BUS_ERR as it was before
+  logic [15:0] frames_was, frames_is;              // the stream's counters around I8
+  logic [31:0] events_was [9], events_is [9];
 
   //! Write and read every block of the window.
   int pass = 0;
@@ -145,8 +157,12 @@ module bench;
     reads(MOVER_C, 0, "the absent MOVER block");
   endtask
 
-  //! One burst through the processing system's pins, with an ID of its own.
+  //! One burst through the processing system's pins, with an ID of its own. Over the bursts of a check each bit of the
+  //! ID is 0 and 1, both ways.
   int bursts = 0;
+  function automatic logic [11:0] burst_id(input logic [11:0] base);
+    return base + 12'(bursts) ^ {12{bursts[1]}};
+  endfunction
   task automatic write_burst(input int addr, input int beats, input logic [1:0] kind);
     int slot; bit ok; logic [31:0] data [16];
     automatic int to [] = new [beats];
@@ -156,11 +172,21 @@ module bench;
     foreach (to[n]) to[n] = beat_addr(addr, beats, kind, n);
     taken.delete();
     @(posedge `HOST.aclk) #1;
-    `HOST.start_write(addr, data, beats, 4'hF, 12'h2B4 + 12'(bursts), slot, kind);
+    `HOST.start_write(addr, data, beats, 4'hF, burst_id(12'h2B4), slot, kind);
     `HOST.finish_write(slot, beats * SINGLE_C, ok);
     need(ok, {"the write is answered, ", what});
     if (!ok) `HOST.drop = 1'b1;
     took(to, data, what);
+  endtask
+
+  //! Two writes of a half word each, to the same register, in one burst.
+  task automatic partial_burst(input int addr);
+    int slot; bit ok; logic [31:0] data [16];
+    foreach (data[n]) data[n] = '1;
+    @(posedge `HOST.aclk) #1;
+    `HOST.start_write(addr, data, 2, 4'b0011, burst_id(12'h4E1), slot, FIXED_C);
+    `HOST.finish_write(slot, 2 * SINGLE_C, ok);
+    need(ok, "a burst of partial writes is answered");
   endtask
 
   task automatic read_directory(input int first, input int beats, input logic [1:0] kind,
@@ -171,7 +197,7 @@ module bench;
     logic [31:0] at, on;
     bursts = bursts + 1;
     @(posedge `HOST.aclk) #1;
-    `HOST.start_read(addr, beats, 12'hD4B - 12'(bursts), slot, kind, size);
+    `HOST.start_read(addr, beats, burst_id(12'hD4B), slot, kind, size);
     `HOST.finish_read(slot, beats * SINGLE_C, ok);
     need(ok, {"the read is answered, ", what});
     if (!ok) `HOST.drop = 1'b1;
@@ -185,7 +211,6 @@ module bench;
 
   //! Four reads and four writes of the stream memories, asked for at once. The wait of the last one answered counts for
   //! the check. The registers must have taken the four writes by then, and the window must have refused none.
-  logic [31:0] refused;
   task automatic eight_of_the_stream(input string what);
     int rs [4], ws [4], to [4]; bit ok; logic [31:0] data [16], all [16];
     automatic int longest = 0;
@@ -220,8 +245,8 @@ module bench;
   always @(posedge dut.milan_clk)
     if (dut.milan_datapath.csr.lctx_wr_p_r && !dut.milan_datapath.csr.i_lctx_wr_rdy) waited = waited + 1;
 
-  //! One write beside the end of a frame of the bound stream, `octets` after its last one, and the word read back. It
-  //! never had this value before.
+  //! One write beside the end of a frame of the bound stream, asked for `octets` after its last one, and the word read
+  //! back. It never had this value before. The write goes out with the next clock of the bus.
   task automatic write_beside_the_end(input int octets);
     automatic logic [31:0] value = 32'h6000_0000 | 32'(octets - BESIDE_FROM_C);
     `HOST.wr(STRM_FMT_LO_C, FORMAT_C[31:0]);
@@ -271,17 +296,25 @@ module bench;
     check("I7");
     foreach (LENGTHS_C[n]) begin
       read_directory(0, LENGTHS_C[n], RISING_C);
+      read_directory(0, LENGTHS_C[n], FIXED_C);
       write_burst(SCRATCH_C, LENGTHS_C[n], FIXED_C);
       reads(SCRATCH_C, 32'h0000_1000 * bursts | LENGTHS_C[n] - 1, "SCRATCH after the burst");
     end
     read_directory(3, 4, WRAPPING_C);
     read_directory(13, 8, WRAPPING_C);
+    for (int size = 0; size < 2; size++) read_directory(1, 1, RISING_C, 2'(size));
     read_directory(1, 16, RISING_C, 2'd0);
     read_directory(1, 16, RISING_C, 2'd1);
     write_burst(MAC_LO_C, 2, RISING_C);
     write_burst(MAC_HI_C, 2, WRAPPING_C);
     reads(MAC_HI_C, 32'h0000_1000 * bursts, "the MAC address, high, after the burst");
     reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after the burst");
+    `HOST.rd(CHI_C + CHI_REG_BUS_ERR, refused);
+    `HOST.wr(MAC_LO_C + 1, '1, 4'b0010, 2'd0);
+    reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after a store of one byte");
+    partial_burst(MAC_LO_C);
+    reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after two half words in a burst");
+    reads(CHI_C + CHI_REG_BUS_ERR, refused + 1 + 2, "the count of refused writes after them");
 
     check("I3");
     port_ready(2_000_000, "after the start");
@@ -329,10 +362,19 @@ module bench;
     bounded(SINGLE_C, "single accesses");
 
     check("I8");
+    counters(frames_was, events_was);
     waited = 0;
     for (int octets = BESIDE_FROM_C; octets <= BESIDE_TO_C; octets++) write_beside_the_end(octets);
     $display("  I8: a write waited for the receive monitor in %0d clocks", waited);
     need(waited != 0, "at least one write waits for the receive monitor");
+    // the monitor's own writes at the same places
+    counters(frames_is, events_is);
+    need(frames_is - frames_was == 16'(BESIDE_TO_C - BESIDE_FROM_C + 1),
+         $sformatf("%0d frames are counted beside the writes", frames_is - frames_was));
+    need(events_is[0] === 1, $sformatf("MEDIA_LOCKED reads %0d", events_is[0]));
+    foreach (events_is[n])
+      need(events_is[n] === events_was[n], $sformatf("counter %0d of the stream went from %0d to %0d", n, events_was[n],
+                                                      events_is[n]));
     bounded(SINGLE_C, "single accesses");
 
     check("I6");

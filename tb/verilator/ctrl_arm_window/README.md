@@ -17,7 +17,9 @@ The other form of the same window, for the processor in the fabric, has its own 
 ## Run
 
 It needs the product's LiteX tree and Verilator. Keep the build directory outside the checkout.
-Only the end-station builder's files go elsewhere: to a folder of their own in `sw/builder/out`, removed at the end. A run that is killed leaves that folder.
+Two things go elsewhere.
+The end-station builder's files have a folder of their own in `sw/builder/out`, removed at the end. A run that is killed leaves it.
+The SoC builder refreshes two files that every build of the checkout shares, `ltn_rom.hex` and `ucode.hex` in `configs/generated`.
 
 ```sh
 python3 -B tb/verilator/ctrl_arm_window/run.py --build-dir /tmp/arm-window
@@ -27,7 +29,7 @@ python3 -B tb/verilator/ctrl_arm_window/run.py --build-dir /tmp/arm-window --sel
 ```
 
 Exit 0 is a pass, 1 a finding, and 2 means that nothing was judged.
-The run takes about a minute on four CPUs, the self-test about twelve.
+The run takes one to two minutes on four CPUs, the self-test about fifteen.
 [`test_ctrl_arm_window.py`](../../../sw/litex/test_ctrl_arm_window.py) runs the first command in the LiteX aggregate.
 The directory has no Makefile, because the serial sweep takes every Makefile it finds as a suite.
 
@@ -49,8 +51,8 @@ Two waits of the image are shortened, because together they last 0.2 s: those of
 |---|---|
 | W1 | `CHI_HOST` names AXI4-Lite, the Zynq's ARM and the clock in MHz; every option reads 0; the directory is the contract's, the MOVER block absent |
 | W2 | with eight reads and eight writes asked for at once, no 12-bit ID twice, each answer has its own ID and the right data, each access reaches the registers once and in order, and the last is answered in time |
-| W3 | a burst of 1 to 16 words, at rising addresses or at one, and a wrapping burst from each of its words, reaches the registers as single 32-bit beats at the right addresses; the last beat, and no other, is marked; a write is answered once, after its last beat, with its own ID; a read by bytes or half words, of each kind and from any byte, gives the bytes of each beat's place |
-| W4 | a write of less than a word, by its byte enables or as a store of a byte or a half word, changes nothing and is counted; an address that no block covers reads 0 and ignores a write; every answer is OKAY |
+| W3 | a burst of 1 to 16 words, at rising addresses or at one, and a wrapping burst from each of its words, reaches the registers as single 32-bit beats, each at the right address and with the right word; the last beat, and no other, is marked; a write is answered once, after its last beat, with its own ID; a read by bytes or half words, alone or in a burst of each kind and from any byte, gives the bytes of each beat's place |
+| W4 | a write of less than a word, by its byte enables or as a store of a byte or a half word, alone or twice in a burst, changes nothing and is counted; an address that no block covers reads 0 and ignores a write; every answer is OKAY |
 | W5 | the interrupt is high when any pending source is enabled: low with one of the two, high with both, low once it is served, high again at a second cause |
 | W6 | from one change of `NOW_MS` to the next pass exactly as many bus clocks as a millisecond has, seven times in a row; `CHI_HOST_AGE` falls from its maximum to 0 at the first write of `CHI_HOST_ALIVE`, made right behind the first change, and reads 8 behind the last |
 | I1 | the identification reads that a host uses to attach give the right words, from the real registers |
@@ -59,8 +61,8 @@ Two waits of the image are shortened, because together they last 0.2 s: those of
 | I4 | the receive clock stops at many places inside a frame of a bound stream, with accesses to the stream's memory open, eight asked for at once: every one is answered, the reads with the right value; the registers take the four writes whole and in order, and the window refuses none; frames count again afterwards |
 | I5 | with the 125 MHz output stopped, and seen to stand still, every block is read and written, the port is held and the PHY set up again; the registers were not reset |
 | I6 | the interrupt of the datapath's registers reaches the ARM's first interrupt input and falls once it is served, twice |
-| I7 | bursts of 2 to 16 words of each kind, each with an ID of its own, pass the pins of the processing system both ways: every word is the right one, the registers take each written one, and the last beat is marked; reads by bytes and by half words pass too |
-| I8 | a new value written to the stream's memory around the end of a frame, one octet later each time, reads back; at least one of these writes had to wait for the receive monitor, which writes the memory itself then |
+| I7 | bursts pass the pins of the processing system, each with an ID of its own: every word is the right one, the registers take each written one, and the last beat is marked. Reads: 2, 3, 5, 9 and 16 words at rising addresses and at one, 4 and 8 wrapping. Writes: the same five lengths at one address, 2 rising, 2 wrapping. Reads of bytes and of half words pass too, one alone and 16 in a burst; a store of one byte, and two of a half word in a burst, change nothing and are counted |
+| I8 | a new value written to the stream's memory around the end of a frame reads back. The bench asks for the write from 10 octets before the end to 60 after it, 8 ns later each time, and the bus rounds each to its clock; at least one of these writes had to wait for the receive monitor, which writes the memory itself then. The monitor's writes are not lost either: each frame is counted, and no counter of the stream's events moves |
 
 The image's checks run in the order I2, I1, I7, I3, I4, I8, I6, I5.
 In every check each answer is also held against the oldest open access with its ID: an answer to no access, a wrong mark on a last beat and an answer other than OKAY are findings.
@@ -94,7 +96,10 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | every read at rising addresses | W3 |
 | a wrapping burst does not wrap | W3 |
 | four bytes for each beat, whatever its size | W3 |
+| a wrong word for a read of one byte or half word alone | W3 |
+| the first of four words written to one address wrong | W3 |
 | the byte enables not passed on | W4, W5 |
+| the byte enables not passed on inside a burst | W4, W5 |
 | the window's interrupt cut at the window | W5 |
 | the window's interrupt cut at the processing system | I6 |
 | the registers' interrupt cut before the window | I6 |
@@ -102,10 +107,15 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | the length of a write not connected to the processing system, which blocks the port for good | I7, I3, I4, I8, I6, I5 |
 | the kind of a burst not connected to the processing system | I7 |
 | one of the two size bits of a read not connected to the processing system | I7 |
+| a read at one address taken for a rising one at the processing system | I7 |
+| one bit of a read's ID not connected to the processing system | I7 |
+| the byte enables not connected to the processing system | I7 |
+| the byte enables not passed on inside a burst, in the image | I7 |
 | the four writes of the eight accesses refused by the window, and answered | I4 |
 | 210 clocks for each of the eight accesses | I4 |
 | 300 clocks more when a read and a write wait at the port together | I4 |
 | a write to the stream's memory is dropped when it is not taken at once | I8 |
+| the receive monitor's own write is dropped when a write of the ARM waits for it | I8 |
 | the registers clocked by the receive clock | I3, I4 |
 | the port not held without the 125 MHz | I5 |
 | every clock made from the PHY's 125 MHz | I5 |
@@ -116,6 +126,7 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | the 125 MHz goes on when it is told to stop | I5 |
 
 W5 raises the mailbox's own cause by a write of one byte, so it needs the byte enables too.
+One of the registers of W4 is the interrupt enable: a partial write that gets through raises the line in W5.
 
 A record of a run counts only when every check has reported once, in its order, and the bench came to its end.
 The self-test gives that reader five short records, an empty one among them, and requires that it refuses each.
@@ -125,5 +136,6 @@ The self-test gives that reader five short records, an empty one among them, and
 - The models carry function and clock rate, not delay: timing is Vivado's to check.
 - The ARM's port follows the bus rules. It is not a model of the ARM, its caches or its interrupt controller.
 - The PHY behaves. A PHY that refuses, delays or lies is the subject of [`test_milan_ksz9031_starter.py`](../../../sw/litex/test_milan_ksz9031_starter.py).
+- A write that waits is shown for the receive side's memory of the streams. Nothing here touches the talker's.
 - I6 sets the link's speed by force where the registers take it, because nothing in this image reports the PHY's link to them yet. From there on the way is the product's.
 - A second clock rate is shown for the window alone. No image at that rate is built.
