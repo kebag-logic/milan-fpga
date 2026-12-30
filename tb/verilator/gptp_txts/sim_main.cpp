@@ -1465,6 +1465,7 @@ int TxtsHarness::run_old_answer() {
     unsigned results = 0;
     for (size_t i = from; i < results_.size(); i++) results += results_[i].type == 0x3 && results_[i].seq == seq;
     met += results == 2;
+    check.that("old answer: the new one has its Follow_Up when the results do not meet", results == 2 || fu != nullptr);
     if (resp != nullptr && fu != nullptr) {
       const int64_t said = body_time(*fu) - body_time(*resp);
       const int64_t real = static_cast<int64_t>(resp->ref_ns - first_beat) + rx_correction_ns_ +
