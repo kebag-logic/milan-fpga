@@ -53,8 +53,8 @@
 #                        1400 s, stream_query 720 s, gptp_ab 220 s,
 #                        map_query and map_records 360 s,
 #                        reboot_ctrl, input_loopback and input_loopback_dp
-#                        300 s, and chi, ctr_change_arb and counter_query
-#                        240 s (suite_timeout below).
+#                        300 s, and chi, ctr_change_arb, counter_query and
+#                        gptp_tsu 240 s (suite_timeout below).
 #                        See docs/testing/TESTING.md for the physical timer floor.
 #   SUITE_SWEEP_LOCK     lock file path. Defaults to one per repo root, which
 #                        is the obj_* collision domain. Point every worktree at
@@ -300,6 +300,7 @@ suite_timeout() {
     csr_page)          printf '%s\n' "${SUITE_TIMEOUT:-720}" ;;
     ctr_change_arb)    printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     gptp_ab)           printf '%s\n' "${SUITE_TIMEOUT:-220}" ;;
+    gptp_tsu)          printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;
     map_query)         printf '%s\n' "${SUITE_TIMEOUT:-360}" ;;

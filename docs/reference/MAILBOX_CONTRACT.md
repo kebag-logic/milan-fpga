@@ -36,7 +36,7 @@ Byte offsets from the window base.
 | `0x028` | `FILTER_EN` | rw | Bit c opens channel c. Reset 0: every channel is closed and its frames are dropped uncounted until the firmware has written OWN_EID and opened it. |
 | `0x02C` | `MAAP_BASE_LO` | rw | The MAAP range this entity probes or holds, low 32 bits of the first address. |
 | `0x030` | `MAAP_BASE_HI` | rw | The MAAP range, high 16 bits of the first address. |
-| `0x034` | `MAAP_COUNT` | rw | Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. |
+| `0x034` | `MAAP_COUNT` | rw | Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. A frame's verdict uses the range as it was one clock earlier. |
 | `0x038` | `TMR_DEADLINE` | rw | The deadline the next TMR_CMD arm uses, in NOW_MS units. |
 | `0x03C` | `TMR_CMD` | wo | A write arms or cancels one timer slot. An arm replaces whatever the slot held and drops its unposted expiry; a cancel disarms it and drops its unposted expiry. An expiry already in the event ring stays there and carries the tag of the arm it belongs to. Any other OP is refused and counted in BUS_ERR. |
 | `0x060` | `EVT_HEAD` | ro | Words the fabric has written into the event ring, modulo 2^16. |

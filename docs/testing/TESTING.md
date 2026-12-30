@@ -414,7 +414,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #632/#764 media phase: one planted defect per loop term, per hold condition, per detector behaviour, per interface constant, for the window cap, the CRF offset's rounding, its carry past 32 bits and its wiring, the AAF offsets stamped and read back rounded instead of as set, the blend's frame assembly, and the listener's presentation (an interface's out-lead dropped, the queue read untimed, a frame off, the late and the early rule removed), forty, each required to fail its named check, after the clean cases pass | `make -C tb/verilator/media_phase mutants MUTANT_JOBS=4` | the change's own validation, and every reviewer of a change that touches the phase path of `KL_mmcm_drp_servo.sv`, `KL_media_domain_event.sv`, `KL_media_if_latency_pkg.sv`, `KL_crf_tx.sv`'s event grid, `KL_mtt_round.sv`, `KL_aaf_capture_i2s.sv`'s pair output, `KL_render_queue.sv`, or this harness |
 | #545 servo slew: eight defects and two positive controls | `make -C tb/verilator/mmcm_servo slew-mutants` | the change's validation and reviewers whenever `KL_mmcm_drp_servo.sv`, `sim_main.cpp`, `sim_phc_step.cpp`, `slew_mutants.py` or the suite Makefile changes |
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
-| #665 packet mailbox, the full set of 246 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
+| #665 packet mailbox, the full set of 249 defects; the default suite plants 14 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
 | #665 split placement's control path, planted defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
 | #867 SRP transmit path of the split build, thirty defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios, `srptx_capture.py`, `srptx_evidence.py` or `srptx_grade.py`, and an lwSRP pin |
 | #867 the grader of that path, seventy-four changed recordings, with six controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_capture.py`, `srptx_evidence.py`, `srptx_grade.py`, `srptx_plants.py` or the scenarios |
@@ -430,6 +430,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #584 lane width of the TDM render master, five defects | `make -C tb/verilator/tdm_render master-mutants` | Authors and reviewers changing `KL_tdm_render_master.sv` or this bench |
 | The split CPU's harnesses, forty-seven defects planted in the control firmware | `tb/verilator/ctrl_split_boot/run.py --self-test`; `tb/verilator/ctrl_reboot/run.py --self-test`; `tb/verilator/ctrl_service_budget/run.py --mutation`; `tb/verilator/ctrl_service_hooks/run.py --plant` | Authors and reviewers changing the control firmware these harnesses time or boot. They need the RV32 compiler and LiteX; each harness's README has the full command |
 | #899 the one simulation behind the split hooks harness's groups, seven defects in `shared_steps.hpp` | `tb/verilator/ctrl_service_budget/shared_steps_test.py`; `tb/verilator/ctrl_service_hooks/run.py --self-test` runs it too | Authors and reviewers changing `shared_steps.hpp` or `run_script` in `ctrl_service_budget/sim_main.cpp`. It needs a C++ compiler only and takes under a minute. The docs job runs it with the hooks harness's self-test (#1257) |
+| #1315 a change's cost in the polls' base over eight link layouts, two planted changes | `tb/verilator/ctrl_service_budget/link_layouts.py --plant` | Authors and reviewers of a change that alters the split image's bytes. It needs the RV32 compiler and LiteX, and builds and runs eight images; the harness's README has the full command |
 | #665 the saved-state store's cases on the split CPU, four defects planted in the store and its flash port | `tb/verilator/nvm_split_target/run.py --point 1x1 --build-dir <scratch-directory>`, and `--point 8x8` | Authors and reviewers changing `nvm_store.c`, `nvm_flash_litespi.c` or this bench. It needs the RV32 compiler and LiteX; [cases](../../tb/verilator/nvm_split_target/README.md#controls-and-self-test) |
 
 The default sweep still runs both render legs and the leg-side defect arms,
@@ -553,7 +554,11 @@ The budgets, factors and margins up to here are those of their time.
 
 #1301 then replaced the largest windows by medians: a hosted figure in `scripts/suite_durations.py` is the median of 9 to 11 windows and names its runs and their date, and every other figure says what it is.
 The budget went from 1276 s (1800 / 1.41) to 1125 s (1800 / 1.6), a chosen planning factor over the medians ([the measurement](CI_WORKFLOWS.md)).
-The largest regular worker is now 1091 s, 34 s inside, the next 1033 s, and all 29 together have 3161 s to spare.
+The largest regular worker was then 1091 s, 34 s inside, the next 1033 s, and all 29 together had 3161 s to spare.
+
+#884 adds the default suite `gptp_tsu`, which entered at a provisional 240 s, its `suite_timeout` arm, and needed no further worker.
+Its `make -C tb/verilator/gptp_tsu`, run cold on four pinned CPUs without ccache, took 73 s, about 103 s at the hosted factor of 1.41.
+With it the largest regular worker stays at 1091 s, the next is 1038 s, and all 29 together have 2921 s to spare.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
@@ -869,6 +874,7 @@ verdicts and for check counts.
 | [`tb/verilator/gptp_plane`](../../tb/verilator/gptp_plane) | the plane's servo closed over the REAL `timestamp_counter`: an engine rate write becomes a counter addend and a phase write becomes a step |
 | [`tb/verilator/gptp_shadow`](../../tb/verilator/gptp_shadow) | the plane slice: RX tap, TX lane, pairing, publication, and since #360 the ledger's own laws - a record that is not this frame's, the seal that waits for the observer's echo, an aged head that is not retired, and the recovery demand that only a completed episode discharges, and since #1137 the departure fence on a beat taken on the clock its hold rises and on a frame it holds whole (#714). `make` runs the suite then `mutants.py`, which also RECORDS the defects this slice cannot see and where each is carried instead |
 | [`tb/verilator/gptp_tables`](../../tb/verilator/gptp_tables) | **#640 lane M7**: the five plane tables that changed storage form - the two frame FIFOs' lane fields, and the egress ledger, result queue and timer deadlines in distributed RAM - each compared every cycle, inside the real slice, with a reference in its previous form, under a protocol peer and a seeded mix of bursts, stalls, held records and warm resets. A test-only slow-engine phase holds results in their queue, and every transmit lane count 0 to 8 is driven through the plane's decode. A value census prints each column's distinct values; a column with one value must be declared, with its reason, in `one_valued.tsv`, from which `scripts/gen_one_valued_table.py` writes the README's limits table. `make` checks that table, runs the suite, then `mutants.py`, which plants a wrong depth, a wrong read latency and an index alias in each table, plus a result written at the queue's head, odd lane counts decoded short, one undeclared column of each table stuck at one value and four wrong declaration lists, and requires each control's own named check to fail |
+| [`tb/verilator/gptp_tsu`](../../tb/verilator/gptp_tsu) | `KL_gptp_tsu`, the timestamp unit for a gPTP in firmware (#884), which no product builds yet: 6,000 launch reports to it and to the plane's `KL_gptp_txret` give the same time to the nanosecond at GMII and MII, the real observer on a clock of its own keeps it inside the plane's error limits, no reset brings out an old time, and a frame whose report waited behind the observer's echo gets none; 57 planted defects |
 | [`tb/verilator/gptp_txts`](../../tb/verilator/gptp_txts) | **the gPTP egress timestamp closed loop** (#360): the donor engine, the plane, the ledger, the PHC, the launch observer, the link guard and the SHIPPING MAC TRANSMIT CHAIN, converted from `sw/litex/milan_soc.py` by `sw/litex/gen_mac_tx_model.py`. It grades the time the plane returns against an independent oracle that counts octets at the PADS, at the product's 125:50 clock ratio with a swept phase, and measures the retired capture in the same run. It runs again over the MII stages at 25 MHz (#829), and over the AX7101's switching GMII/MII chain at 1 Gb/s and at 100 Mb/s with the plane and observer armed to switch (`run-switch`, #1032). `make` runs the suite on every shape then `mutants.py`, whose switch controls skip the speed switch in the plane and in the observer; a stale converted chain is a red before anything is compiled |
 | [`tb/verilator/i2spb`](../../tb/verilator/i2spb) | `KL_i2s_playback`: channel counts, rails and pins; and since #1245 the delay from the input to the pins at the datapath's target of 16 pairs, after a start, a pause and a new grandmaster, at 0 and +300 ppm; a recentre on the target, off it, and at each clock while the FIFOs fill, with every sample in order; with twelve planted defects |
 | [`tb/verilator/ifg`](../../tb/verilator/ifg) | `tx_ifg_gasket`: two frames fed back to back emerge byte-exact with exactly `GAP_CYCLES` idle cycles between them, built at 0 (no hold), 1 and the shipping 512 (#1115). |
@@ -971,6 +977,21 @@ prints the bytes each image can still grow before a region takes another
 granule, and the tiles left of its entry. Beside the LiteX stack and the RV32
 SDK it needs the packages of `sw/litex/platform_image_pins.txt` and the lwSRP
 and tsn-c-stack checkouts.
+
+Three members run simulations of the split CPU that live under
+`tb/verilator/` (#1230). `test_ctrl_region_decode.py` runs
+[`ctrl_region_decode`](../../tb/verilator/ctrl_region_decode/README.md), the
+CPU's fetch and load decode at the edges of its memory regions.
+`test_ctrl_chi_window.py` runs
+[`ctrl_chi_window`](../../tb/verilator/ctrl_chi_window/README.md), every part
+of the control host interface window. `test_nvm_split_target.py` runs the
+self-test of [`nvm_split_target`](../../tb/verilator/nvm_split_target/README.md),
+its graders and planted defects without the simulation, which takes hours. A
+member passes only when its simulation exits 0 and prints its verdict
+([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). The first two need
+the packages of `sw/litex/platform_image_pins.txt`. To add one, write
+the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
+in `scripts/ci_litex_legs.py`.
 
 `test_soc_timing_cuts.py` (#814) grades the three register boundaries on the
 SoC's `sys` paths that set the route WNS. It builds each path on the real

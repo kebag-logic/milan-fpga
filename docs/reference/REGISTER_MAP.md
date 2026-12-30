@@ -51,6 +51,7 @@ Rationale and version history are in the [design notes](../design/CSR_REGISTER_N
 | [0x7DC - retired AS_PATH compatibility addresses](#0x7dc-----retired-as_path-compatibility-addresses) | Retired AS_PATH addresses and the live PathTrace status. |
 | [0x7E8 - gPTP plane drop diagnostics](#0x7e8-----gptp-plane-drop-diagnostics) | gPTP plane drop counters. |
 | [0x7F0 - applied gPTP timestamp latency corrections](#0x7f0-----applied-gptp-timestamp-latency-corrections) | The timestamp corrections the gPTP plane applies. |
+| [0x7F4 - offset to the grandmaster](#0x7f4-----offset-to-the-grandmaster) | The offset to the grandmaster, and when it was published. |
 | [0x800 - Indexed per-stream window](#0x800-----indexed-per-stream-window) | Indexed window onto one stream's context. |
 | [0x870 - AAF per-stage latency taps (roadmap item-11, KL_aaf_latency_taps)](#0x870-----aaf-per-stage-latency-taps--roadmap-item-11-kl_aaf_latency_taps) | AAF per-stage latency taps. |
 | [0x8B4 - RX stream-parser probe (APRB, avtp_stream_parser + milan_datapath)](#0x8b4-----rx-stream-parser-probe--aprb-avtp_stream_parser--milan_datapath) | The RX stream parser's pre-match view. |
@@ -100,7 +101,7 @@ The AEM descriptor tree has no CSR here. The processor fetches it from main memo
 
 Queue 4 is the highest priority, queue 0 the lowest.
 
-`tb/verilator/csr_page` checks reset values and read tables against the compiled block. 79 of 203 registers have an X digit.
+`tb/verilator/csr_page` checks reset values and read tables against the compiled block. 80 of 206 registers have an X digit.
 
 It checks no write, side effect, name or access type. Descriptions are written by hand and not checked.
 
@@ -206,7 +207,8 @@ The shipping split SoC's map is in [SPLIT_CONTROL_MEMORY.md](../design/SPLIT_CON
 | [0x7D8 - Ethernet guard](#0x7d8-----ethernet-guard) | `0x900007D8` | `0x900007DB` | 4 | The Ethernet guard kill switch. |
 | [0x7DC - retired AS_PATH compatibility addresses](#0x7dc-----retired-as_path-compatibility-addresses) | `0x900007DC` | `0x900007E7` | 12 | Retired AS_PATH addresses and the live PathTrace status. |
 | [0x7E8 - gPTP plane drop diagnostics](#0x7e8-----gptp-plane-drop-diagnostics) | `0x900007E8` | `0x900007EF` | 8 | gPTP plane drop counters. |
-| [0x7F0 - applied gPTP timestamp latency corrections](#0x7f0-----applied-gptp-timestamp-latency-corrections) | `0x900007F0` | `0x900007FF` | 16 | The timestamp corrections the gPTP plane applies. |
+| [0x7F0 - applied gPTP timestamp latency corrections](#0x7f0-----applied-gptp-timestamp-latency-corrections) | `0x900007F0` | `0x900007F3` | 4 | The timestamp corrections the gPTP plane applies. |
+| [0x7F4 - offset to the grandmaster](#0x7f4-----offset-to-the-grandmaster) | `0x900007F4` | `0x900007FF` | 12 | The offset to the grandmaster, and when it was published. |
 | [0x800 - Indexed per-stream window](#0x800-----indexed-per-stream-window) | `0x90000800` | `0x9000086F` | 112 | Indexed window onto one stream's context. |
 | [0x870 - AAF per-stage latency taps (roadmap item-11, KL_aaf_latency_taps)](#0x870-----aaf-per-stage-latency-taps--roadmap-item-11-kl_aaf_latency_taps) | `0x90000870` | `0x900008B3` | 68 | AAF per-stage latency taps. |
 | [0x8B4 - RX stream-parser probe (APRB, avtp_stream_parser + milan_datapath)](#0x8b4-----rx-stream-parser-probe--aprb-avtp_stream_parser--milan_datapath) | `0x900008B4` | `0x900008C7` | 20 | The RX stream parser's pre-match view. |
@@ -3389,6 +3391,72 @@ RTL name: `A_GPTP_LAT`.
 Elaboration constants: a write changes nothing. Option OFF reads 0.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_lat-offset-0x7f0).
+
+## 0x7F4  -  offset to the grandmaster
+
+The offset to the grandmaster, and when it was published.
+
+| Offset | Acronym | Register name | Reset | Section |
+|---|---|---|---|---|
+| `0x7F4` | `GPTP_OFFS` | gPTP offset | `0xXXXXXXXX` | [section](#gptp_offs-register-offset-0x7f4-reset--0xxxxxxxxx) |
+| `0x7F8` | `GPTP_OFFS_LO` | gPTP offset time low | `0x00000000` | [section](#gptp_offs_lo-register-offset-0x7f8-reset--0x00000000) |
+| `0x7FC` | `GPTP_OFFS_HI` | gPTP offset time high | `0x00000000` | [section](#gptp_offs_hi-register-offset-0x7fc-reset--0x00000000) |
+
+Read `GPTP_OFFS` first. That read keeps its time.
+
+No new offset came while the time stands still.
+
+All three words read 0 until the first used Sync.
+
+A time of 0 means that no offset came yet.
+
+Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#0x7f4-----offset-to-the-grandmaster).
+
+### GPTP_OFFS register (offset 0x7F4) [reset = 0xXXXXXXXX]
+
+Local time minus the grandmaster's time at the last Sync.
+
+RTL name: `A_GPTP_OFFS`.
+
+![GPTP_OFFS bit fields](../diagrams/regmap/gptpo/GPTP_OFFS.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `GPTP_OFFS` | R | X | Signed offset in ns, as measured, before the servo corrects it. The low 32 bits: beyond 2.1 s it wraps. |
+
+Reading it keeps its time for the next two words.
+
+Writes change nothing. Option OFF reads 0.
+
+Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs-offset-0x7f4).
+
+### GPTP_OFFS_LO register (offset 0x7F8) [reset = 0x00000000]
+
+When the offset read last was published, lower half.
+
+RTL name: `A_GPTP_OFFS_LO`.
+
+![GPTP_OFFS_LO bit fields](../diagrams/regmap/gptpo/GPTP_OFFS_LO.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `GPTP_OFFS_LO` | R | 0 | PHC time in ns, bits 31:0, kept by the last read of `GPTP_OFFS`. |
+
+Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs_lo-offset-0x7f8).
+
+### GPTP_OFFS_HI register (offset 0x7FC) [reset = 0x00000000]
+
+When the offset read last was published, upper half.
+
+RTL name: `A_GPTP_OFFS_HI`.
+
+![GPTP_OFFS_HI bit fields](../diagrams/regmap/gptpo/GPTP_OFFS_HI.svg)
+
+| Bit | Field | Type | Reset | Description |
+|---|---|---|---|---|
+| 31:0 | `GPTP_OFFS_HI` | R | 0 | PHC time in ns, bits 63:32, kept by the last read of `GPTP_OFFS`. |
+
+Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs_hi-offset-0x7fc).
 
 ## 0x800  -  Indexed per-stream window
 

@@ -43,6 +43,8 @@
 #include "../../common/verilator_harness.hpp"
 #include "../../common/gptp_tx_flags.hpp"
 
+//! A PHC time whose upper half is not 0 (#1007).
+constexpr uint64_t kPhcBeyond32Bits = 5ull << 32;
 constexpr uint64_t OUR_CID = 0x02A1B2FFFEC3D4E5ull;
 constexpr uint64_t PEER_CID = 0x0080E1FFFE112233ull;
 //! This plane's clockQuality, from the build (#843): the Makefile reads the
@@ -193,6 +195,7 @@ class GptpShadowHarness {
     check_second_exchange_raises_capability();
     check_announce_adoption_and_path_trace();
     check_sync_offset_and_closed_loop_lock();
+    check_the_offset_time_names_its_pair();
     check_gm_switch_marks_time_uncertain();
     check_foreign_ethertype_and_runt_are_invisible();
     check_oversize_frame_cannot_skew_the_next_stamp();
@@ -224,6 +227,7 @@ class GptpShadowHarness {
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kFirstTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kLastTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kWaiting);
+    check_the_offset_time_from_reset_to_reset();
 
     milan::tb::GptpTxFlags tx_flags;
     for (const auto& frame : txf) tx_flags.observe(frame);
@@ -319,6 +323,9 @@ class GptpShadowHarness {
   uint32_t last_pub_flags = 0;
   uint32_t last_pub_pdelay = 0;
   uint32_t last_pub_offset = 0;
+  uint64_t last_pub_offset_time = 0;
+  //! the PHC at the edge of the last commit, read here and not from the bank
+  uint64_t commit_phc = 0;
   uint8_t last_pub_path_count = 0;
   uint8_t last_pub_path_gen = 0;
   unsigned pub_commits = 0;
@@ -376,6 +383,55 @@ class GptpShadowHarness {
 
   uint64_t phc() { return dut->phc_ns_o; }
 
+  //! The published bank may change only with its commit. This counts both and keeps the bank for the next edge.
+  void watch_publication(uint64_t phc_at_edge) {
+    if (!dut->rst_n) {
+      // A later warm reset starts a new publication epoch.  Do not compare the
+      // reset value against the pre-reset bank and call that reset transition an
+      // uncommitted runtime publication.
+      pub_watch = false;
+    } else {
+      if (!pub_watch) {
+        pub_watch = true;
+      } else {
+        const bool changed = dut->pub_gm_id_o != last_pub_gm
+                          || dut->pub_parent_id_o != last_pub_parent
+                          || dut->pub_flags_o != last_pub_flags
+                          || dut->pub_pdelay_ns_o != last_pub_pdelay
+                          || dut->pub_offset_o != last_pub_offset
+                          || dut->pub_offset_time_o != last_pub_offset_time
+                          || dut->pub_annq_o != last_pub_annq
+                          || dut->pub_path_count_o != last_pub_path_count
+                          || dut->pub_path_head_o != last_pub_path_head
+                          || dut->pub_path_tail0_o != last_pub_path_tail0
+                          || dut->pub_path_tail1_o != last_pub_path_tail1
+                          || dut->pub_path_tail6_o != last_pub_path_tail6
+                          || dut->pub_path_gen_o != last_pub_path_gen;
+        if (changed) {
+          pub_changes++;
+          if (!dut->pub_commit_o) pub_unguarded_changes++;
+        }
+      }
+      if (dut->pub_commit_o) {
+        pub_commits++;
+        commit_phc = phc_at_edge;
+      }
+      last_pub_gm = dut->pub_gm_id_o;
+      last_pub_parent = dut->pub_parent_id_o;
+      last_pub_flags = dut->pub_flags_o;
+      last_pub_pdelay = dut->pub_pdelay_ns_o;
+      last_pub_offset = dut->pub_offset_o;
+      last_pub_offset_time = dut->pub_offset_time_o;
+      last_pub_annq = dut->pub_annq_o;
+      last_pub_path_count = dut->pub_path_count_o;
+      last_pub_path_head = dut->pub_path_head_o;
+      last_pub_path_tail0 = dut->pub_path_tail0_o;
+      last_pub_path_tail1 = dut->pub_path_tail1_o;
+      last_pub_path_tail6 = dut->pub_path_tail6_o;
+      last_pub_path_gen = dut->pub_path_gen_o;
+    }
+  }
+
   void tick() {
     dut->clk_i = 0; dut->eval();
     //! Sample the engine face immediately before the active edge: the tuple
@@ -409,47 +465,9 @@ class GptpShadowHarness {
         tx_first = false;
       }
     }
+    const uint64_t phc_at_edge = phc();
     dut->clk_i = 1; dut->eval();
-    if (!dut->rst_n) {
-      // A later warm reset starts a new publication epoch.  Do not compare the
-      // reset value against the pre-reset bank and call that reset transition an
-      // uncommitted runtime publication.
-      pub_watch = false;
-    } else {
-      if (!pub_watch) {
-        pub_watch = true;
-      } else {
-        const bool changed = dut->pub_gm_id_o != last_pub_gm
-                          || dut->pub_parent_id_o != last_pub_parent
-                          || dut->pub_flags_o != last_pub_flags
-                          || dut->pub_pdelay_ns_o != last_pub_pdelay
-                          || dut->pub_offset_o != last_pub_offset
-                          || dut->pub_annq_o != last_pub_annq
-                          || dut->pub_path_count_o != last_pub_path_count
-                          || dut->pub_path_head_o != last_pub_path_head
-                          || dut->pub_path_tail0_o != last_pub_path_tail0
-                          || dut->pub_path_tail1_o != last_pub_path_tail1
-                          || dut->pub_path_tail6_o != last_pub_path_tail6
-                          || dut->pub_path_gen_o != last_pub_path_gen;
-        if (changed) {
-          pub_changes++;
-          if (!dut->pub_commit_o) pub_unguarded_changes++;
-        }
-      }
-      if (dut->pub_commit_o) pub_commits++;
-      last_pub_gm = dut->pub_gm_id_o;
-      last_pub_parent = dut->pub_parent_id_o;
-      last_pub_flags = dut->pub_flags_o;
-      last_pub_pdelay = dut->pub_pdelay_ns_o;
-      last_pub_offset = dut->pub_offset_o;
-      last_pub_annq = dut->pub_annq_o;
-      last_pub_path_count = dut->pub_path_count_o;
-      last_pub_path_head = dut->pub_path_head_o;
-      last_pub_path_tail0 = dut->pub_path_tail0_o;
-      last_pub_path_tail1 = dut->pub_path_tail1_o;
-      last_pub_path_tail6 = dut->pub_path_tail6_o;
-      last_pub_path_gen = dut->pub_path_gen_o;
-    }
+    watch_publication(phc_at_edge);
     if (g_ts_capture) {
       if (dut->dbg_tspush_v_o) g_pushed.push_back(dut->dbg_tspush_o);
       if (dut->dbg_tspop_v_o)  g_popped.push_back(dut->dbg_rx_ts_o);
@@ -1161,6 +1179,69 @@ class GptpShadowHarness {
       expect("closed loop locked",
              near(static_cast<int32_t>(dut->pub_offset_o), 0, 300), 1);
     }
+  }
+
+  //! #1007: the offset's time is the PHC at the commit of its own pair. A
+  //! commit without a used pair, and a pair that is not used, leave it.
+  void check_the_offset_time_names_its_pair() {
+    unsigned commits = pub_commits;
+    const uint64_t before = phc();
+    sync_pair(0x2A0, 400 + static_cast<uint64_t>(D_NOM), nullptr);
+    expect("#1007 a used pair makes one commit", pub_commits - commits, 1);
+    expect("#1007 the offset's time is the PHC at that commit", dut->pub_offset_time_o, commit_phc);
+    expect("#1007 the time lies after the pair was sent", dut->pub_offset_time_o > before, 1);
+    const uint64_t time = dut->pub_offset_time_o;
+    const uint32_t offset = dut->pub_offset_o;
+
+    commits = pub_commits;
+    announce(0x2A1, 100, GMID);
+    run_svc(2 * kSyncTicks);
+    expect("#1007 the Announce and the delay exchange made commits", pub_commits > commits, 1);
+    expect("#1007 commits without a pair leave the offset's time", dut->pub_offset_time_o, time);
+    expect("#1007 commits without a pair leave the offset", dut->pub_offset_o, offset);
+
+    Frame other = follow_up(0x2A2, phc());
+    send_wide(other.b);
+    run(4000);
+    expect("#1007 a Follow_Up without its Sync leaves the time", dut->pub_offset_time_o, time);
+  }
+
+  //! One root reset, on a quiet production lane, with a new epoch after it.
+  void warm_reset() {
+    close_epoch();
+    dut->rst_n = 0;
+    for (int i = 0; i < kResetTicks; i++) tick();
+    dut->rst_n = 1;
+    epoch_txf_base = txf.size();
+  }
+
+  //! #1007: after a reset the offset and its time are 0, and only the first
+  //! used pair ends that. The PHC is loaded beyond 2^32 ns, so that the upper
+  //! half of the time has something to show.
+  void check_the_offset_time_from_reset_to_reset() {
+    warm_reset();
+    dut->phc_tod_wr_i = kPhcBeyond32Bits;
+    dut->phc_load_i = 1;
+    tick();
+    dut->phc_load_i = 0;
+    pd_on = true;
+    pd_seen = txf.size();
+    expect("#1007 from a reset: asCapable is earned", wait_flags(FL_ASCAP, FL_ASCAP, 8000000ull), 1);
+    const unsigned commits = pub_commits;
+    announce(0x3B0, 100, GMID);
+    run_svc(2 * kSyncTicks);
+    expect("#1007 from a reset: commits came before the first pair", pub_commits > commits, 1);
+    expect("#1007 from a reset: the offset is 0 before the first pair", dut->pub_offset_o, 0);
+    expect("#1007 from a reset: its time is 0 before the first pair", dut->pub_offset_time_o, 0);
+
+    sync_pair(0x3B1, 700 + static_cast<uint64_t>(D_NOM), nullptr);
+    expect("#1007 beyond 2^32 ns: the time is the PHC at the commit", dut->pub_offset_time_o, commit_phc);
+    expect("#1007 beyond 2^32 ns: the PHC was there", commit_phc > kPhcBeyond32Bits, 1);
+    expect("#1007 beyond 2^32 ns: the pair gave an offset", dut->pub_offset_o != 0, 1);
+
+    warm_reset();
+    expect("#1007 a reset clears the offset", dut->pub_offset_o, 0);
+    expect("#1007 a reset clears the offset's time", dut->pub_offset_time_o, 0);
   }
 
   // A better Announce moves the registered bank on the same edge on which
@@ -2784,6 +2865,7 @@ class GptpShadowHarness {
     MasterTlv before{};
     const bool had = last_master_tlv(txf.size(), &before);
     const uint64_t steps0 = phc_steps;
+    const uint64_t offset_time = dut->pub_offset_time_o;
     const size_t mark = txf.size();
     expect(say("the sync receipt timeout makes the plane master"),
            wait_flags(FL_AMGM, FL_AMGM, 4 * kSyncTicks), 1);
@@ -2791,6 +2873,8 @@ class GptpShadowHarness {
     expect(say("the mastership's PHC rate is this oscillator's, 0"),
            dut->dbg_phc_adj_o, 0);
     expect(say("the mastership retires the slew"), dut->dbg_phc_slew_o, 0);
+    expect(say("the mastership leaves the last offset's time (#1007)"),
+           dut->pub_offset_time_o, offset_time);
     //! with a zero addend the Q8.24 accumulator adds exactly 8 ns a clock,
     //! so the real counter's advance is exact, and any trim left shows
     const uint64_t p0 = phc();

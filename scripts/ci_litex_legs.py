@@ -27,23 +27,34 @@ ROOT = Path(__file__).resolve().parents[1]
 RUNNER = "scripts/run_litex_sims.sh"
 VERDICTS = "verdicts.tsv"
 #: Each member's hosted wall clock, in seconds, run in a LiteX leg on a worker
-#: of its own: the verdict rows of the three leg receipts of run 41583428850,
-#: the first run after the legs split. The legs are derived from these figures
-#: and kept while each fits LEG_BUDGET at LARGEST. Measured inside the old whole
+#: of its own: the figures the legs are derived from. They are each member's
+#: largest verdict row over the hosted runs with the legs apart, 41583428850,
+#: 41678609075 (attempts 1 and 3) and 41705989293 (attempts 1 and 2), but for
+#: the members with a note of their own, most of them local estimates.
+#: They were run 41583428850's own rows until the three control CPU
+#: simulations joined (#1230): cut by those, one leg would hold 909 seconds at
+#: the largest figures, 17 under LEG_BUDGET, so the largest became the ones the
+#: legs are cut by (#737). Measured inside the old whole
 #: aggregate, after a builder leg in the same job, members cost otherwise
 #: (test_ctrl_memory 113 there, 280 alone), so those figures are not used
 #: (#737). A member the inventory holds and this table lacks is refused, so a
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
-    "test_cpu_memory_port_cdc": 70,
+    "test_cpu_memory_port_cdc": 72,
+    #: #1230: measured locally on two CPUs in the LiteX worker's environment (75, 73 and 22 s), the first two with
+    #: their CPU netlist new and the generator compiled before (GENERATORS), x the #998 factor 1.41, stand-ins until
+    #: their first hosted verdict rows
+    "test_ctrl_chi_window": 106,
+    "test_ctrl_region_decode": 103,
+    "test_nvm_split_target": 32,
     #: #1308: measured locally (64 s) x the same factor, a stand-in until its first hosted verdict row
     "test_ctrl_crossing": 90,
-    #: #1171: a stand-in until its first hosted leg's verdict row; measured locally at 116 s with the CPU metadata
-    #: cached, and at 281 s cold on busy CPUs
-    "test_ctrl_ledger": 240,
-    "test_ctrl_memory": 280,
+    #: #1171: its largest verdict row over the eight hosted runs of 2026-12-29 from 52512094384, which holds it, to
+    #: 52568493977
+    "test_ctrl_ledger": 278,
+    "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
-    "test_gptp_tx_timestamp": 461,
+    "test_gptp_tx_timestamp": 477,
     #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
     #: measured locally (15, 2, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows
@@ -54,32 +65,24 @@ SECONDS = {
     "test_milan_phy_port": 16,
     "test_milan_rgmii_ksz9031": 18,
     "test_pp_boot_bus_freeze": 25,
-    "test_pp_mem_bridge": 14,
-    "test_retained_cdc_storage": 331,
-    "test_soc_timing_cuts": 240,
-}
-#: Each member's largest verdict-row seconds over every hosted run with the
-#: legs apart, runs 41583428850, 41678609075 (attempts 1 and 3) and
-#: 41705989293 (attempts 1 and 2). Every
-#: bound and projection uses these; docs/testing/CI_WORKFLOWS.md states the
-#: rule a later hosted measurement follows (#737).
-LARGEST = {
-    "test_cpu_memory_port_cdc": 72,
-    "test_ctrl_crossing": 90,
-    "test_ctrl_ledger": 240,
-    "test_ctrl_memory": 284,
-    "test_gmii_rx_capture": 0,
-    "test_gptp_tx_timestamp": 477,
-    "test_milan_gmii_mii": 5,
-    "test_milan_jtag_bridge": 21,
-    "test_milan_jtag_image": 3,
-    "test_milan_ksz9031_starter": 29,
-    "test_milan_phy_port": 16,
-    "test_milan_rgmii_ksz9031": 18,
-    "test_pp_boot_bus_freeze": 25,
     "test_pp_mem_bridge": 15,
     "test_retained_cdc_storage": 336,
     "test_soc_timing_cuts": 510,
+}
+#: Each member's largest hosted seconds. Every bound and projection uses these;
+#: docs/testing/CI_WORKFLOWS.md states the rule a later hosted measurement
+#: follows (#737): one above its figure in SECONDS goes here, and the legs stay
+#: as they are while each fits LEG_BUDGET.
+LARGEST = {**SECONDS}
+#: The members that generate a CPU, and whether their figure holds the compile of the CPU generator. No setup step
+#: compiles it (scripts/ci_scala_deps.py), so the first of them in a leg does, for the others too: locally on two
+#: CPUs test_ctrl_region_decode took 363 s to its netlist when it compiled, and 73 s in all after another had. So one
+#: whose figure leaves the compile out joins a leg with one whose figure holds it (#1230).
+GENERATORS = {
+    "test_ctrl_ledger": True,
+    "test_ctrl_memory": True,
+    "test_ctrl_chi_window": False,
+    "test_ctrl_region_decode": False,
 }
 LEGS = 3
 #: A LiteX worker's own limit: its job's 45 minutes. The bound is this limit,
@@ -116,9 +119,10 @@ def inventory(root: Path = ROOT) -> list[str]:
 
 def partition(names: list[str], seconds: dict[str, int] | None = None, legs: int = LEGS,
               largest: dict[str, int] | None = None) -> list[list[str]]:
-    """Longest measured member first onto the least-loaded leg; each leg then in inventory order.
+    """The member with the most seconds first, onto the least-loaded leg it may join; each leg then in inventory order.
 
-    The legs come from `seconds`; each must hold at most LEG_BUDGET at `largest`."""
+    The legs come from `seconds`; each must hold at most LEG_BUDGET at `largest`. A member whose figure leaves out
+    the CPU generator's compile may join only a leg that holds the compile already (GENERATORS)."""
     seconds = SECONDS if seconds is None else seconds
     largest = LARGEST if largest is None else largest
     validate_inventory(names)
@@ -129,12 +133,21 @@ def partition(names: list[str], seconds: dict[str, int] | None = None, legs: int
     stale = sorted((set(seconds) | set(largest)) - set(names))
     if stale:
         raise ValueError("measured seconds for a member outside the inventory: " + ", ".join(stale))
+    unsound = [name for name in names if type(seconds[name]) is not int or type(largest[name]) is not int
+               or not 0 <= seconds[name] <= largest[name]]
+    if unsound:
+        raise ValueError("seconds that are not whole, below zero or above the member's largest: " + ", ".join(unsound))
     if legs < 1 or legs > len(names):
         raise ValueError("leg count must be between one and the inventory size")
     loads = [0] * legs
     owner = {}
     for name in sorted(names, key=lambda name: (-seconds[name], names.index(name))):
-        leg = loads.index(min(loads))
+        compiled = {owner[other] for other in owner if GENERATORS.get(other)}
+        open_legs = range(legs) if GENERATORS.get(name, True) else sorted(compiled)
+        if not open_legs:
+            raise ValueError(f"no leg holds the CPU generator's compile when {name} is placed, and its measured "
+                             "seconds leave the compile out; measure it with the compile")
+        leg = min(open_legs, key=loads.__getitem__)
         owner[name] = leg
         loads[leg] += seconds[name]
     held = max(sum(largest[name] for name in names if owner[name] == leg) for leg in range(legs))

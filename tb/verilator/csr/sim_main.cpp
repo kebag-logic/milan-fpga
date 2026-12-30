@@ -1469,12 +1469,15 @@ void MilanCsrHarness::gptp_drop_words_are_zero_with_the_plane_off() {
   dut->i_gptp_tap_drop = 0xFFFF; dut->i_gptp_rx_drop = 0xFFFF;
   dut->i_gptp_ev_drop = 0xFFFF;
   dut->i_gptp_lat_ns = 0x029000DB;      // the AX7101 pair, 656 ns / 219 ns
+  dut->i_gptp_offset_ns = 0xFFFFFFFF; dut->i_gptp_offset_time_ns = ~0ull;
   dut->eval();
   ck("0x7E8 plane-OFF zero", axi_read(0x7E8), 0);
   ck("0x7EC plane-OFF zero", axi_read(0x7EC), 0);
   ck("0x7F0 plane-OFF zero", axi_read(0x7F0), 0);
   axi_write(0x7F0, 0xDEADBEEF);
   ck("0x7F0 write is inert", axi_read(0x7F0), 0);
+  // #1007: the offset to the grandmaster and its time
+  for (uint32_t address : {0x7F4u, 0x7F8u, 0x7FCu}) ck("offset words, plane-OFF zero", axi_read(address), 0);
 }
 
 // Drive the live input independently of the datapath's field packing.
