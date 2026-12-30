@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The tier designs' search grid (#894's ruling of 2026-11-13, item 3): every candidate's rows by every source at a
 point (rows_tiers.py, its tier model and each row's bound, bounds_at), its long-window load (load_grade.py) and whether
-it holds every row within its bound and the load within 0.70. No bound moves; the grid is declared before it runs.
+it holds every row within its bound and the load within its ceiling. No bound moves; the grid is declared before it
+runs.
 
 The grid, at the point's stated costs and tier 2 SRP first (the built order):
   aecp-first, others-first  the others' cap a pass 1, 2 or 4
@@ -32,8 +33,8 @@ import load_grade  # noqa: E402
 import rows_tiers  # noqa: E402
 
 ROOT = rows_tiers.ROOT
-#: The long-window load ceiling the ruling holds a design to at 1x1/1if (#665: the 0.70 long-window ceiling).
-LOAD_CEILING = 0.70
+#: The long-window load ceiling a design is held to at 1x1/1if.
+LOAD_CEILING = load_grade.CEILING['1x1/1if']
 #: The searched orders and each one's caps or quotas, and the order reported beside them.
 CAPS = {'aecp-first': (1, 2, 4), 'others-first': (1, 2, 4)}
 QUOTAS = {'aecp-quota': ((0, 1, 1, 1), (0, 2, 2, 2), (0, 3, 3, 3)),
@@ -89,7 +90,8 @@ def solve(root: Path, point: str, d: rows_tiers.Design, i: rows_tiers.Inputs, lo
     held = rows_tiers.rows(root, point, d, i)
     margin = rows_tiers.least_margin(held, bounds)
     # by every source a command's notice may be the largest legal one under either rule: both loads are held
-    holds = all(w is not None and w <= bounds[r] for r, (w, _) in held.items()) and max(loads) <= LOAD_CEILING
+    holds = all(w is not None and w <= bounds[r] for r, (w, _) in held.items()) and \
+        not load_grade.over(max(loads), LOAD_CEILING)
     return Result(d, held, margin, holds, *loads, even(i, d, bounds['R4L']))
 
 
@@ -136,7 +138,7 @@ def tier1_needs(pool: list[Result], bounds: dict) -> list[str]:
     out = ['| Tier-1 rows held | Least tier-1 bound a candidate needs, ms | At | Its tier-1 rows, ms |',
            '|---|---:|---|---|']
     for name, rows_held in (('all', tier1), ('all but R4L', [r for r in tier1 if r != 'R4L'])):
-        fit = [r for r in pool if max(r.load, r.long_load) <= LOAD_CEILING and
+        fit = [r for r in pool if not load_grade.over(max(r.load, r.long_load), LOAD_CEILING) and
                all(w is not None and w <= bounds[x] for x, (w, _) in r.rows.items() if x not in tier1)]
         if not fit:
             out.append(f'| {name} | none | no candidate holds every other row and the load | |')

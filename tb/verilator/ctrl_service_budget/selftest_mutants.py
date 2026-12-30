@@ -43,6 +43,7 @@ import selftest_mutants_bind
 import selftest_mutants_burst
 import selftest_mutants_catch
 import selftest_mutants_expiry
+import selftest_mutants_load
 import selftest_mutants_mrp
 import shape_costs
 import share
@@ -522,9 +523,9 @@ MUTANTS: dict[str, Patches] = {
     'flip: an over-ceiling row passes': lambda: [patch.object(flip_grade, 'findings', lambda *a, **k: [])],
     'flip: read on the column graded with tsn-c-stack#32': lambda: [patch.object(
         flip_grade, 'COLUMN', load_grade.STATED_US_DONOR)],
-    'flip: 8x8/2if held to a looser ceiling': lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.80})],
+    'flip: 8x8/2if held to a looser ceiling': lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.90})],
     'flip: 8x8/1if held to a looser ceiling': lambda: [patch.object(flip_grade, 'FLIP',
-                                                                    {'8x8/2if': 0.70, '8x8/1if': 0.80})],
+                                                                    {'8x8/2if': 0.80, '8x8/1if': 0.81})],
     "flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld": _flip_check_without_tx_held,
     'shapes: the slice and builds keyed on the interface count alone (earlier rule)': lambda: [patch.object(
         shape_costs, 'of_config', lambda config, n_if, root=shape_costs.ROOT: shape_costs.shape(n_if, root))],
@@ -539,7 +540,7 @@ MUTANTS: dict[str, Patches] = {
     "shapes: an owed MRPDU held to the interface count's build of one (earlier rule)": lambda: [patch.object(
         poll_grade, 'stated_us', lambda interfaces, f=poll_grade.stated_us: f(shape_costs.interfaces(interfaces)))],
     'shapes: the slice cap not held': lambda: [patch.object(shape_costs, 'SLICE_MOST_US', 10_000)],
-    "flip: 8x8/2if's ceiling at 0.71": lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.71})],
+    "flip: 8x8/2if's ceiling at 0.81": lambda: [patch.dict(flip_grade.FLIP, {'8x8/2if': 0.81})],
     'flip: an escape the flip check does not name': lambda: [patch.object(
         flip_grade, 'controls', lambda root, f=flip_grade.controls: [*f(root), 'an unnamed escape'])],
     "shapes: 8x8/1if's polls held at the interface count's (earlier rule)": lambda: [patch.dict(
@@ -547,7 +548,7 @@ MUTANTS: dict[str, Patches] = {
     "load: 8x8/1if's polls at 8x8/2if's, the nearest point's (earlier rule)": lambda: [patch.object(
         load_grade, 'stated', _load_polls_nearest)],
     'load: 8x8/2if held by the merge gate again (earlier rule)': lambda: [patch.object(
-        load_grade, 'CEILING', {'1x1/1if': 0.70, '8x8/2if': 0.70})],
+        load_grade, 'CEILING', {'1x1/1if': 0.80, '8x8/2if': 0.80})],
     'load: 1x1/1if held with tsn-c-stack#32 alone (earlier rule)': lambda: [patch.object(
         load_grade, 'COLUMNS', load_grade.COLUMNS[1:])],
     'rows: the rows by every source not held': lambda: [patch.object(rows_grade, 'findings', lambda *a, **k: [])],
@@ -933,6 +934,7 @@ MUTANTS: dict[str, Patches] = {
     **selftest_mutants_mrp.MUTANTS,
     **selftest_mutants_expiry.MUTANTS,
     **selftest_mutants_catch.MUTANTS,
+    **selftest_mutants_load.MUTANTS,
     'polls: the declined offers held to three a send': lambda: [patch.object(
         poll_grade, 'offered', lambda traced, sends, limits, f=poll_grade.offered: f(traced, sends + 1, limits))],
     "polls: one point's costs at both": lambda: [patch.object(

@@ -215,6 +215,10 @@ CAMPAIGNS = (
              lambda module: firmware((name, [(row.path, row.old, row.new)]) for name, row in module.PLANTS.items())),
     Campaign("ctrl_service_budget/build.py", "tb/verilator/ctrl_service_budget/run.py",
              lambda module: firmware((name, [row[:3]]) for name, row in module.MUTATIONS.items())),
+    Campaign("ctrl_service_budget/link_layouts.py", "tb/verilator/ctrl_service_budget/link_layouts.py",
+             lambda module: firmware((name, [(module.SOURCE.removeprefix("ctrl/"), module.BEFORE,
+                                              module.SPACE.format(module.LINE) + module.BEFORE), *edits])
+                                     for name, (_lines, edits) in module.PLANTS.items())),
     Campaign("ctrl_service_budget/shared_steps_test.py", "tb/verilator/ctrl_service_budget/shared_steps_test.py",
              lambda module: (Plant(name, ((module.HERE / "shared_steps.hpp", *edit),))
                              for name, edit in module.PLANTS.items())),
@@ -300,7 +304,8 @@ UNREAD = {
         "ctrl_service_budget/selftest_held.py",
         "ctrl_service_budget/selftest_mutants.py", "ctrl_service_budget/selftest_mutants_bind.py",
         "ctrl_service_budget/selftest_mutants_burst.py", "ctrl_service_budget/selftest_mutants_catch.py",
-        "ctrl_service_budget/selftest_mutants_expiry.py", "ctrl_service_budget/selftest_mutants_mrp.py",
+        "ctrl_service_budget/selftest_mutants_expiry.py", "ctrl_service_budget/selftest_mutants_load.py",
+        "ctrl_service_budget/selftest_mutants_mrp.py",
         "ctrl_service_budget/shape_costs.py", "ctrl_service_budget/wire_rows.py",
         "ctrl_service_hooks/coverage_selftest.py", "ctrl_service_hooks/groups_selftest.py",
         "ctrl_service_hooks/hooks_build.py", "ctrl_service_hooks/hooks_selftest.py",
