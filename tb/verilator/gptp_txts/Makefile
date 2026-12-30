@@ -79,10 +79,24 @@ CPP  = sim_main.cpp
 
 all: mutants
 
-run: gptp_ucode.hex model
+.PHONY: build-1g
+build-1g: gptp_ucode.hex model
 	$(VERILATOR) $(VFLAGS) $(SRCS) $(CPP) -o Vgptp_txts_sim
+
+run: build-1g
 	./obj_dir/Vgptp_txts_sim
 	./obj_dir/Vgptp_txts_sim 20 --torn-reinit
+
+#: #1337: the PHC steps at every clock of our answer to a peer. The clocks are
+#: dealt to eight parts, which run side by side, as many as VERILATOR_JOBS
+#: allows. Each part writes its own log; one that fails or breaks off fails here.
+SWEEP_PARTS = 0 1 2 3 4 5 6 7
+.PHONY: step-sweep
+step-sweep: build-1g
+	@rm -f obj_dir/step-sweep-*.log; \
+	printf '%s\n' $(SWEEP_PARTS) | xargs -P $(VERILATOR_JOBS) -I{} sh -c \
+	  './obj_dir/Vgptp_txts_sim 20 --step-sweep {} $(words $(SWEEP_PARTS)) > obj_dir/step-sweep-{}.log 2>&1'; r=$$?; \
+	  for i in $(SWEEP_PARTS); do cat obj_dir/step-sweep-$$i.log || r=1; done; exit $$r
 
 #: #1058: --torn-reinit on a switch build is an EXPECTED FAILURE until the live
 #: switch's transmit wiring closes a torn gPTP frame: the next exchange is lost,
@@ -151,7 +165,7 @@ switch-pads: model
 #: It is part of the default target, so the evidence is produced by the
 #: same command the sweep runs.
 .PHONY: mutants
-mutants: run run-mii run-switch
+mutants: run step-sweep run-mii run-switch
 	python3 mutants.py
 
 #: A STALE CONVERTED CHAIN IS A RED. The loop is only causal while this

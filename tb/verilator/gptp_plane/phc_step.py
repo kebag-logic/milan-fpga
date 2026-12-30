@@ -17,10 +17,14 @@ ENGINE = ROOT / "gptp-processor/hdl/top/KL_gptp_engine.sv"
 GENERATOR = ROOT / "gptp-processor/hdl/ucode/gen_gptp_ucode.py"
 
 
-def invoke(argv: list[str], cwd: Path, log: Path) -> int:
+#: The seconds one arm may run. The longest takes about 170 s of processor time.
+ARM_LIMIT_S = 900
+
+
+def invoke(argv: list[str], cwd: Path, log: Path, limit: float | None = None) -> int:
     """Keep the complete command output and return its actual exit status."""
     with log.open("w") as stream:
-        result = subprocess.run(argv, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=False)
+        result = subprocess.run(argv, cwd=cwd, stdout=stream, stderr=subprocess.STDOUT, check=False, timeout=limit)
     return result.returncode
 
 
@@ -69,7 +73,10 @@ def judge(work: Path, name: str, program: str, assertion: str | None, binary: Pa
     if invoke(["python3", str(script), "--clk-hz", "8000000", "-o", "gptp_ucode.hex"],
               directory, directory / "generate.log"):
         raise RuntimeError(f"{name}: generation failed")
-    rc = invoke([str(binary)], directory, directory / "run.log")
+    try:
+        rc = invoke([str(binary)], directory, directory / "run.log", ARM_LIMIT_S)
+    except subprocess.TimeoutExpired as late:
+        raise RuntimeError(f"{name}: the arm did not end within {ARM_LIMIT_S} s") from late
     log = (directory / "run.log").read_text()
     if assertion is None:
         if rc != 0 or "RESULT: PASS" not in log:
