@@ -41,7 +41,8 @@ ARM_COMMANDS = tuple(name for name in COMMANDS if name not in ("kl_boot_clock_co
 BUS_PINS = {"AR": "VALID READY ADDR ID LEN SIZE BURST", "AW": "VALID READY ADDR ID LEN SIZE BURST",
             "W": "VALID READY DATA STRB LAST", "R": "VALID READY DATA ID LAST RESP", "B": "VALID READY ID RESP"}
 #: The pins of the processing system and what the design has on them, as patterns.
-PS7_PINS = (r"\.FCLKCLK +\(\w+\)", r"\.MAXIGP1ACLK +\(sys_clk\)", r"\.IRQF2P +\(\{19'd0, \w*armwindow_irq\}\)",
+PS7_PINS = (r"\.FCLKCLK +\(\w+\)", r"\.FCLKCLKTRIGN +\(4'd0\)", r"\.MAXIGP1ACLK +\(sys_clk\)",
+            r"\.IRQF2P +\(\{19'd0, \w*armwindow_irq\}\)",
             *(rf"\.MAXIGP1{channel}{pin} +\(\w+\)" for channel, pins in BUS_PINS.items() for pin in pins.split()))
 
 
@@ -104,12 +105,14 @@ def self_test(work: Path) -> bool:
     """Plant a defect for each check; each must fail its own check and no other."""
     good = export(work)
     interrupt = re.search(r"\.IRQF2P +\((.*?)\)", good.verilog)
+    trigger = re.search(r"\.FCLKCLKTRIGN +\(4'd0\)", good.verilog)
     plants = (
         ("A1", "the port does not wait for the starter", "verilog", " | (~main_crg_running)", ""),
         ("A2", "no timing check before the bitstream", "tcl", "\nkl_check_timing\n", "\n"),
         ("A3", "the control pin's register left in the fabric", "xdc",
          "set_property IOB TRUE [get_ports eth1_tx_ctl]", ""),
         ("A4", "the interrupt on no input", "verilog", interrupt[1] if interrupt else "", "20'd0"),
+        ("A4", "the clocks' trigger inputs left open", "verilog", trigger[0] if trigger else "", ".FCLKCLKTRIGN ()"),
         ("A4", "the length of a read burst not connected", "verilog", "(main_armwindow_bus_ar_payload_len)", "()"),
         ("A4", "a second processing system", "verilog", "\nPS7 PS7(", "\nPS7 second(\n);\nPS7 PS7("),
         ("A5", "a chip without an ARM", "device", "xc7z", "xc7a"),
