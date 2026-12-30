@@ -3,6 +3,8 @@
 This page designs the Mark II datapath at 32x32.
 It is a proposed design; no RTL implements it yet.
 
+The move of gPTP to firmware (step F6 here) waits for measurements (#884).
+
 Each figure is marked as a measurement or an estimate.
 Measurements name their source; estimates name their basis.
 

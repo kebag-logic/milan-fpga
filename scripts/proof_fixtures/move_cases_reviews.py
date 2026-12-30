@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Fixture cases of scripts/move_proof.sh that reviewers of #1130 wrote, their files kept byte for byte.
+"""Fixture cases of scripts/move_proof.sh that reviewers of #1130 wrote, their files kept byte for byte,
+but for the parameters the shape table has gained since (row12).
 
 The purpose says what each case plants and why its answer in one row is what it is. row12 and cfg_only8 also
 run through a whole table in scripts/move_proof_selftest.sh, where the row that differs is NOT PROVEN.
@@ -14,6 +15,7 @@ CASES: list[Case] = []
 
 # ---- row12 -----------------------------------------------------------------------------------------------
 
+#: Both parents declare every parameter the shape table sets, or its row does not elaborate.
 ROW12_BASE = {
     "box.sv": """`default_nettype none
 module box(input wire clk, input wire [3:0] i, output reg [3:0] o);
@@ -28,6 +30,7 @@ parameter int AUDIO_IF_I2S_PAIR_P = 0,
 parameter int AUDIO_IF_MASTER_P = 0,
 parameter int AUDIO_IF_RENDER_SLOTS_P = 0,
 parameter int AUDIO_IF_SLOTS_P = 0,
+parameter int AUDIO_MMCM_DIV_P = 0,
 parameter int CTRL_SPLIT_P = 0,
 parameter int DPROBES_P = 0,
 parameter int GPTP_EGRESS_LAT_NS_P = 0,
@@ -90,6 +93,7 @@ parameter int AUDIO_IF_I2S_PAIR_P = 0,
 parameter int AUDIO_IF_MASTER_P = 0,
 parameter int AUDIO_IF_RENDER_SLOTS_P = 0,
 parameter int AUDIO_IF_SLOTS_P = 0,
+parameter int AUDIO_MMCM_DIV_P = 0,
 parameter int CTRL_SPLIT_P = 0,
 parameter int DPROBES_P = 0,
 parameter int GPTP_EGRESS_LAT_NS_P = 0,

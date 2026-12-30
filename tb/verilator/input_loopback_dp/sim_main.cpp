@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 // Real AECP, receive acceptance, committed maps and transmitted loopback audio.
+#include "../../common/mbx_dp_fields.hpp"
 #include "../../common/verilator_harness.hpp"
 #include "Vmilan_datapath.h"
 #include "Vmilan_datapath___024root.h"
@@ -21,6 +22,15 @@ extern "C" {
 #include <vector>
 
 namespace {
+// The control ports are structs, one plain vector each in C++: put() and get() reach a field.
+using milan::tb::get;
+using milan::tb::put;
+using Pub = milan::tb::mbx_pub_t;
+using Face = milan::tb::mbx_face_t;
+using AmapReq = milan::tb::mbx_amap_dp_req_t;
+using AmapAns = milan::tb::mbx_amap_dp_ans_t;
+using EditReq = milan::tb::mbx_edit_dp_req_t;
+using EditAns = milan::tb::mbx_edit_dp_ans_t;
 constexpr int kStreams = kCfgStreams;
 constexpr int kChans = 8;
 constexpr int kBusSlots = kCfgBusSlots;
@@ -315,6 +325,7 @@ private:
     }
 
     void bring_out_of_reset();
+    void restore_is_done();
     void boot_the_entity();
     void init_core();
     unsigned commit_records(bool remove,uint16_t type,uint16_t index,const uint8_t* rows,const uint8_t* pick,size_t count);
@@ -548,15 +559,15 @@ void Harness::edit(uint16_t command,int dest,int stream,int channel,long status)
     ++commands;
 }
 uint64_t Harness::parent_map(int port,int page,int sel,int record) {
-    dut->i_ctl_amap_type=14; dut->i_ctl_amap_index=port;
-    dut->i_ctl_amap_map_index=page; dut->i_ctl_amap_sel=sel;
-    dut->i_ctl_amap_rec=record; dut->i_ctl_amap_req=1;
+    put(dut,AmapReq::q_desc_type,14); put(dut,AmapReq::q_desc_index,port);
+    put(dut,AmapReq::q_map_index,page); put(dut,AmapReq::q_sel,sel);
+    put(dut,AmapReq::q_rec,record); put(dut,AmapReq::req,1);
     steps(2);
     int waited=0;
-    while(dut->o_ctl_amap_wait && waited++<4096) step();
-    check.that("PARENT_MAP_RESPONSE",!dut->o_ctl_amap_wait);
-    uint64_t result=dut->o_ctl_amap_data;
-    dut->i_ctl_amap_req=0; step();
+    while(get(dut,AmapAns::waiting) && waited++<4096) step();
+    check.that("PARENT_MAP_RESPONSE",!get(dut,AmapAns::waiting));
+    uint64_t result=get(dut,AmapAns::data);
+    put(dut,AmapReq::req,0); step();
     return result;
 }
 void Harness::pages(bool firmware) {
@@ -619,17 +630,17 @@ void Harness::clip_at_boot() {
     // Hold the restore open while its input format clips the factory image.
     grade=false; feed_mask=0;
     dut->axis_resetn=0; dut->gtx_resetn=0; steps(32);
-    dut->i_ctl_restore=1;
-    dut->i_ctl_pub_bound=0; dut->i_ctl_pub_started=0; dut->i_ctl_pub_sid_valid=0;
+    put(dut,Face::restore_done,0); put(dut,Face::restore_busy,1);
+    put(dut,Pub::bound,0); put(dut,Pub::started,0); put(dut,Pub::sid_valid,0);
     dut->axis_resetn=1; dut->gtx_resetn=1;
     const uint64_t format=(kCfgListenerFormat & ~(uint64_t(1023)<<22)) | (uint64_t(4)<<22);
-    dut->i_ctl_fmt_in[0]=uint32_t(format); dut->i_ctl_fmt_in[1]=uint32_t(format>>32);
-    dut->i_ctl_fmt_in_v=1;
+    milan::tb::put<Face::fmt_in,0>(dut,format);
+    put(dut,Face::fmt_in_v,1);
     steps(200);
     factory();
     for(auto& source:routes) if(source>=4 && source<8) source=-1;
     changed(); publications.clear();
-    dut->i_ctl_restore=2; steps(200);
+    restore_is_done(); steps(200);
     pages(false);
     // Formats can widen after boot; removed mappings must stay absent.
     boot_the_entity(); provision_the_listener_contexts("CLIP");
@@ -685,23 +696,26 @@ void Harness::init_core() {
     aecp_open(&core);
 }
 bool Harness::edit_beat(unsigned phase,unsigned record,uint64_t value) {
-    dut->i_ctl_edit_phase=phase; dut->i_ctl_edit_rec=record; dut->i_ctl_edit_record=value;
+    put(dut,EditReq::q_phase,phase); put(dut,EditReq::q_rec,record); put(dut,EditReq::q_record,value);
     lo(); hi();
-    dut->i_ctl_edit_req=1;
+    put(dut,EditReq::req,1);
     bool accepted=false;
     bool answered=false;
     for(int n=0;n<4096;++n) {
-        lo(); bool ready=!dut->o_ctl_edit_wait; uint64_t answer=dut->o_ctl_edit_data; hi();
+        lo();
+        bool ready=!get(dut,EditAns::waiting);
+        uint64_t answer=get(dut,EditAns::data);
+        hi();
         if(ready) { accepted=(answer&1)!=0; answered=true; break; }
     }
     check.that("EDIT_FACE_ANSWERED",answered);
-    dut->i_ctl_edit_req=0; lo(); hi();
+    put(dut,EditReq::req,0); lo(); hi();
     return accepted;
 }
 unsigned Harness::commit_records(bool remove,uint16_t type,uint16_t index,
                                  const uint8_t* rows,const uint8_t* pick,size_t count) {
-    dut->i_ctl_edit_remove=remove; dut->i_ctl_edit_type=type;
-    dut->i_ctl_edit_index=index; dut->i_ctl_edit_count=count;
+    put(dut,EditReq::q_remove,remove); put(dut,EditReq::q_desc_type,type);
+    put(dut,EditReq::q_desc_index,index); put(dut,EditReq::q_count,count);
     auto value=[&](size_t n) { uint64_t v=0;const uint8_t* b=rows+8*(pick?pick[n]:n);
         for(int k=0;k<8;++k) v=(v<<8)|b[k];
         return v; };
@@ -717,19 +731,23 @@ unsigned Harness::commit_records(bool remove,uint16_t type,uint16_t index,
     edit_beat(2,0,0);
     return 0;
 }
+//! The firmware's restore has ended well: F_RESTORE.DONE without BUSY.
+void Harness::restore_is_done() {
+    put(dut,Face::restore_busy,0); put(dut,Face::restore_done,1);
+}
 void Harness::boot_the_entity() {
-    dut->i_ctl_restore=2;
-    dut->i_ctl_clk_src_index=0;
+    restore_is_done();
+    put(dut,Face::clk_src_index,0);
     for(int s=0;s<kStreams;++s) {
         uint64_t sid=0; for(auto b:sid_of(s)) sid=(sid<<8)|b;
-        dut->i_ctl_pub_sid[2*s]=uint32_t(sid);dut->i_ctl_pub_sid[2*s+1]=uint32_t(sid>>32);
-        dut->i_ctl_pub_src_sid[2*s]=unsigned(s);dut->i_ctl_pub_src_sid[2*s+1]=0x02000001;
-        dut->i_ctl_fmt_in[2*s]=uint32_t(kCfgListenerFormat);
-        dut->i_ctl_fmt_in[2*s+1]=uint32_t(kCfgListenerFormat>>32);
+        put(dut,Pub::sid,sid,s);
+        put(dut,Pub::src_sid,(uint64_t(0x02000001)<<32)|unsigned(s),s);
+        put(dut,Face::fmt_in,kCfgListenerFormat,s);
     }
-    dut->i_ctl_pub_bound=(1<<kStreams)-1; dut->i_ctl_pub_sid_valid=(1<<kStreams)-1;
-    dut->i_ctl_pub_started=(1<<kStreams)-1; dut->i_ctl_fmt_in_v=(1<<kStreams)-1;
-    dut->i_ctl_pub_da_gate=(1<<kStreams)-1; dut->i_ctl_pub_licence=(1<<kStreams)-1;
+    constexpr uint64_t kEveryStream=(1<<kStreams)-1;
+    for(const auto& flags:{Pub::bound,Pub::sid_valid,Pub::started,Pub::da_gate,Pub::licence})
+        put(dut,flags,kEveryStream);
+    put(dut,Face::fmt_in_v,kEveryStream);
     steps(1000);
     axi_write(0x900,1);
     axi_write(0x108,0); axi_write(0x10c,0);

@@ -4,7 +4,8 @@
 F4 implements SRP on the mailbox using the pinned lwSRP submodule.
 The firmware owns interface identity, static storage, admission and output ports.
 lwSRP owns the MRP parser, Applicant, Registrar and timers.
-The default fabric build and shipping image are unchanged.
+The split build, the shipping default, uses it.
+The all-fabric build uses the protocol processor.
 
 ## Contents
 

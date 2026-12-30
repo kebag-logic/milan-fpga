@@ -8,8 +8,8 @@
 # scripts/move_proof_shapes.sh runs it once for every row of the shape table.
 #
 #   scripts/move_proof.sh --base ROOT --head ROOT --top MODULE [--child MODULE --instance NAME --map FILE
-#       [--mutant FILE] [--expect-child yes|no]] [--header DIRECTORY] [--param NAME=VALUE]... [--timeout SECONDS]
-#       [--work DIRECTORY] [--gate PATH]
+#       [--mutant FILE] [--expect-child yes|no] [--shape NAME]] [--header DIRECTORY] [--param NAME=VALUE]...
+#       [--timeout SECONDS] [--work DIRECTORY] [--gate PATH]
 #
 #   --base, --head  two clean git checkouts; the head's repository holds the base's commit
 #   --child, --instance, --map
@@ -21,6 +21,8 @@
 #   --expect-child  no: the caller states that this shape's generate condition leaves the child out. The row then
 #                   proves that the top kept its circuit without it. The tool never decides this: a child that is
 #                   missing from a row, or present in one stated to have none, is refused (default yes)
+#   --shape         the shape's row name in scripts/move_proof.shapes. A map whose rows name shapes needs it: a row
+#                   for this shape is used, and the child name of any other row must not exist here
 #   --header        the shape's directory under configs/generated, put in the record's one header slot;
 #                   the images are then that configuration's own
 #   --param         a top parameter of the shape
@@ -33,6 +35,7 @@
 #   0 proven, 1 not proven (an unproven cell, an inout port or a timeout), 2 refused (not proven either:
 #   the change is outside what the tool can prove, and a human reviews it), 3 tool failure.
 set -Eeuo pipefail
+export LC_ALL=C  # so that [A-Za-z] in the patterns below is ASCII, as scripts/proof_name_map.py reads a name
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TOOL_ROOT="$(dirname "$HERE")"
@@ -41,10 +44,11 @@ FIXED_SCRIPTS="$HERE/move_proof"
 source "$FIXED_SCRIPTS/tool_pins.sh"  # stage_tools
 # shellcheck source=move_proof/sides.sh
 source "$FIXED_SCRIPTS/sides.sh"  # commits, record, images and elaboration of one side
+# shellcheck source=move_proof/map_shapes.sh
+source "$FIXED_SCRIPTS/map_shapes.sh"  # the map's column of shapes
 
 # A name in the map, exactly as scripts/proof_name_map.py reads one: identifiers joined by dots, each with
-# optional generate indexes such as g_lane[2]. `rename` refuses an existing name, which closes a clash a
-# `[` hides from the free-name check.
+# optional generate indexes such as g_lane[2].
 MAP_NAME_RE='^[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*(\.[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])*)*$'
 # A module sv-elab names for one instance, TYPE$top.path, that Yosys commands read literally: no space,
 # no slash and no wildcard character.
@@ -89,7 +93,7 @@ usage() {  # the head of this file, its comment
 }
 
 parse_args() {
-  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER="" EXPECT_CHILD=""
+  BASE_ROOT="" HEAD_ROOT="" TOP="" CHILD="" INSTANCE="" MAP="" MUTANT="" HEADER="" EXPECT_CHILD="" SHAPE=""
   TIMEOUT=6600 WORK_PARENT="${TMPDIR:-/tmp}" GATE="syn/yosys/run.sh"
   PARAMS=()
   case "${1:-}" in --help|-h) usage ;; esac
@@ -104,6 +108,7 @@ parse_args() {
       --map) MAP="$2" ;;
       --mutant) MUTANT="$2" ;;
       --expect-child) EXPECT_CHILD="$2" ;;
+      --shape) SHAPE="$2" ;;
       --header) HEADER="$2" ;;
       --param) PARAMS+=("$2") ;;
       --timeout) TIMEOUT="$2" ;;
@@ -160,6 +165,7 @@ check_mode() {
   else
     [ -z "$MUTANT" ] || fail 2 "--mutant is the control of a move: it needs --child, --instance and --map"
     [ -z "$EXPECT_CHILD" ] || fail 2 "--expect-child is about a move: it needs --child, --instance and --map"
+    [ -z "$SHAPE" ] || fail 2 "--shape is about a move's map: it needs --child, --instance and --map"
     MOVE=0 CHANGES=M HAS_CHILD=0
   fi
 }
@@ -530,35 +536,56 @@ cd $TOP; script ../checks.ys; script ../preconditions.ys; cd ..; write_rtlil sid
 
 # Rows are in scripts/proof_name_map.py's order, "<parent name> <path under the instance>", the reverse of
 # the design's prototype; the rename runs from the second column to the first. No map, no row: not a move. A
-# shape without the child has none of the names, so its rows are checked and none is written.
-write_map_script() {  # check every row of the map and write the rename lines; anything else is refused
-  local line fields parent child where number=0
+# shape without the child has none of the names, so its rows are checked and none is written. A row that names
+# other shapes gives no rename here: other_shapes.ys asserts that its child path is absent, so the column cannot
+# hide a name. base_names.ys asks the base for each parent name in use.
+write_map_script() {  # check every row of the map and write the three scripts' lines; anything else is refused
+  local line fields parent child shapes where number=0 at_parent at_child
   declare -A seen=()
   : > "$WORK/map.ys"
+  : > "$WORK/base_names.ys"
+  : > "$WORK/other_shapes.ys"
   [ "$MOVE" = 1 ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
     where="map: $MAP:$number"
     read -r -a fields <<< "${line%%#*}"  # a comment runs from # to the end of its row, as proof_name_map.py reads it
     [ "${#fields[@]}" -gt 0 ] || continue
-    [ "${#fields[@]}" = 2 ] || fail 2 "$where: a row is two names, parent then child path"
+    [ "${#fields[@]}" = 2 ] || [[ ${#fields[@]} = 3 && ${fields[2]} =~ $MAP_SHAPES_RE ]] \
+      || fail 2 "$where: a row is two names, parent then child path, and at most only:SHAPES"
     [[ ${fields[0]} =~ $MAP_NAME_RE && ${fields[1]} =~ $MAP_NAME_RE ]] || fail 2 "$where: not a name: $line"
     parent="${fields[0]}"
     child="${fields[1]}"
+    shapes="${fields[2]:-}"
+    [ -z "$shapes" ] || [ -n "$SHAPE" ] || fail 2 "$where: the row names its shapes, so the run needs --shape"
     [[ $child == "$INSTANCE."* ]] || fail 2 "$where: $child is not inside $INSTANCE"
     [[ $parent != "$INSTANCE."* ]] || fail 2 "$where: the parent name $parent is inside $INSTANCE"
     [ -z "${seen[$parent]:-}" ] && [ -z "${seen[$child]:-}" ] || fail 2 "$where: a name appears twice in the map"
     seen["$parent"]=1
     seen["$child"]=1
+    # A selection reads `[0]` as a set of characters, so g_a[0].q would select g_a0.q too; `rename` and MEMID do not.
+    at_parent="${parent//\[/\\[}"
+    at_child="${child//\[/\\[}"
+    if ! row_is_for "$shapes" "$SHAPE"; then
+      printf 'select -assert-none w:%s c:%s %%u\n' "$at_child" "$at_child" >> "$WORK/other_shapes.ys"
+      continue
+    fi
     printf 'select -assert-none w:%s c:%s %%u\nrename %s %s\nsetparam -set MEMID "\\%s" t:$mem_v2 c:%s %%i\n' \
-      "$parent" "$parent" "$child" "$parent" "$parent" "$parent" >> "$WORK/map.ys"
+      "$at_parent" "$at_parent" "$child" "$parent" "$parent" "$at_parent" >> "$WORK/map.ys"
+    printf 'select -assert-any w:%s c:%s %%u\n' "$at_parent" "$at_parent" >> "$WORK/base_names.ys"
   done < "$MAP"
-  [ "$HAS_CHILD" = 1 ] || : > "$WORK/map.ys"
+  if [ "$HAS_CHILD" = 0 ]; then : > "$WORK/map.ys"; : > "$WORK/base_names.ys"; : > "$WORK/other_shapes.ys"; fi
+}
+
+assert_names() {  # <side> <stage> <script>: selections that must hold in the side's netlist before the map
+  yosys_in "$WORK/$1" 2 "$2" -p "read_rtlil side.il; cd $TOP; script ../$3; tee -q -o names.stat stat"
+  need_file "$WORK/$1/names.stat" "$2 ($1)"
 }
 
 map_side() {  # <side>: the map on a head side; the hide line and the clean-up rebuild the aliases
   local hide=""
   [ "$HAS_CHILD" = 0 ] || hide="rename -hide w:$INSTANCE.*; "
+  assert_names "$1" "a map row for other shapes, or a wrong --shape" other_shapes.ys
   yosys_in "$WORK/$1" 2 "map" -p "read_rtlil side.il; cd $TOP; script ../map.ys; ${hide}opt_clean; cd ..; \
 write_rtlil mapped.il"
   need_file "$WORK/$1/mapped.il" "map ($1)"
@@ -688,6 +715,7 @@ prove_sides() {  # elaboration, inout ports, identity, netlist, map and pairing,
   side_netlist head
   compare_state
   map_side head
+  assert_names base "map names" base_names.ys
   pair_sides proof base/side.il head/mapped.il
   pair_sides reverse head/mapped.il base/side.il
   compare_stubs head

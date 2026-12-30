@@ -4,7 +4,7 @@ This contract describes the all-fabric control plane.
 The AX7101 builds ship the split since #665.
 
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines the transition and end state.
-It preserves media interfaces, and gPTP interfaces until F6.
+It preserves media interfaces, and gPTP interfaces until gPTP moves.
 
 Use this contract when wiring `milan_datapath`.
 
