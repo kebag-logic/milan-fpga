@@ -33,11 +33,12 @@ sys.path.insert(0, str(HERE.parent / "adp_tx"))
 import mutants as trunk  # noqa: E402  the frame FIFO's pause, as the trunk bench plants it
 RTL = HERE.parents[2] / "hdl"
 DP = RTL / "milan/milan_datapath.sv"
+CMAPS = RTL / "milan/map/KL_chan_maps.sv"
 CDC = RTL / "milan/mailbox/KL_mbx_cdc.sv"
 CDCW = RTL / "milan/mailbox/KL_mbx_cdc_window.sv"
 CTLS = RTL / "milan/KL_ctrl_split.sv"
 CTXF = RTL / "milan/KL_ctl_tx_fifo.sv"
-VAR = {DP: "DP_SRC", CDC: "CDC_SRC", CDCW: "CDCW_SRC", CTLS: "CTLS_SRC", CTXF: "CTXF_SRC"}
+VAR = {DP: "DP_SRC", CMAPS: "CMAPS_SRC", CDC: "CDC_SRC", CDCW: "CDCW_SRC", CTLS: "CTLS_SRC", CTXF: "CTXF_SRC"}
 
 #: (name, the source, its line as tracked, the planted line, the label of the check that must fail); a row
 #: whose line is a tuple plants each of its anchors
@@ -92,13 +93,13 @@ ARMS = (
      "        IDLE_S: if (in_p_w) st_r <= PRE_S;",
      "        IDLE_S: if (in_p_w) st_r <= REQ_S;",
      "[EDIT] phase 4: the next beat's held mapping 0 -> 0 is accepted"),
-    ("the record's word registered a clock late", DP,
+    ("the record's word registered a clock late", CMAPS,
      "    assign amap_edit_out_enc_w = enc_r;",
      "    logic [13:0] enc_q_r;\n"
      "    always_ff @(posedge axis_clk) enc_q_r <= enc_r;\n"
      "    assign amap_edit_out_enc_w = enc_q_r;",
      "[EDIT] phase 4: the next beat's held mapping 0 -> 0 is accepted"),
-    ("the record's word encoded from its stream channel", DP,
+    ("the record's word encoded from its stream channel", CMAPS,
      "      else              enc_r <= amap_edit_out_encode(amap_edit_co_w,",
      "      else              enc_r <= amap_edit_out_encode(amap_edit_sc_w,",
      "[EDIT] the ADD writes cluster 2's word into channel 1"),

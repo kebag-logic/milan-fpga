@@ -20,7 +20,7 @@ def plant_rows() -> list[tuple]:
     sample = ["[FAIL] PARENT_SAMPLE"]
     invalidation = [(pulse, pulse.replace("edit_change_w", "1'b0"))]
     disconnect = [("{(INPUT_LOOPBACK_P != 0){amap_in_store_r,",
-                   "{(INPUT_LOOPBACK_P != 0){(AMAP_IN_KEYS_C*8)'(0),")]
+                   "{(INPUT_LOOPBACK_P != 0){(ADP_DMAP_IN_KEYS_C*8)'(0),")]
     plants = [("control1", 1, None, None, None), ("control8", 8, None, None, None),
               ("missing_edit_invalidation", 8, "dp", invalidation, sample),
               ("missing_edit_invalidation_1x1", 1, "dp", invalidation, sample),

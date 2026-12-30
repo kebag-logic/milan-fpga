@@ -447,8 +447,8 @@ void Harness::observe_audio() {
     }
     // Command intent supplies the map; the writer's commit supplies timing.
     // The queue's map and invalidate inputs are never expected values.
-    if (r->milan_datapath__DOT__amap_edit_live_wr_p &&
-        r->milan_datapath__DOT__amap_edit_in_change_w) {
+    if (r->milan_datapath__DOT__u_chan_maps__DOT__amap_edit_live_wr_p &&
+        r->milan_datapath__DOT__u_chan_maps__DOT__amap_edit_in_change_w) {
         check.that("EDIT_INTENT_PRESENT", pending_key>=0);
         if (pending_key>=0) routes[pending_key]=pending_value;
         pending_change=true;

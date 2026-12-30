@@ -756,7 +756,7 @@ class NxnDatapathHarness {
         #if defined(DYNMAP_DEFAULT_TB) || defined(MAPREC_MP_TB) || defined(MAPREC_DRAIN_TB)
         //! on every clock, so the reads and writes a case makes in between
         //! (each clocks the design itself) cannot hide one
-        if (dut->rootp->milan_datapath__DOT__amr_own_r) maprec_walk_owned = true;
+        if (dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amr_own_r) maprec_walk_owned = true;
         #endif
         if (dut->rootp->milan_datapath__DOT__pp_ctr_evt_valid_w) {
             const unsigned ty = dut->rootp->milan_datapath__DOT__pp_ctr_evt_type_w;
@@ -4917,8 +4917,8 @@ class NxnDatapathHarness {
             (dut->rootp->milan_datapath__DOT__amap_in_store_r >> (8 * k)) & 0xFFu);
     }
     uint32_t dynmap_out_store(uint32_t k) {
-        const uint32_t v = (dut->rootp->milan_datapath__DOT__amap_out_owner_v_r >> k) & 1u;
-        const uint32_t w = dut->rootp->milan_datapath__DOT__amap_out_cluster_w[(16 * k) / 32];
+        const uint32_t v = (dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_owner_v_r >> k) & 1u;
+        const uint32_t w = dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_cluster_w[(16 * k) / 32];
         return (v << 16) | ((w >> ((16 * k) % 32)) & 0xFFFFu);
     }
 
@@ -5023,7 +5023,7 @@ class NxnDatapathHarness {
     //! writer writes the power-on word of every owned key.
     void dynmap_edit_meets_the_sweep(long out_n) {
         constexpr int kHeld = 1000;
-        auto& last = dut->rootp->milan_datapath__DOT__amap_boot_last_r;
+        auto& last = dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_boot_last_r;
         bring_the_datapath_out_of_reset();
         axi_write(A_ADP_EIDHI, 0x020000FF);
         axi_write(A_ADP_EIDLO, 0xFE000001);
@@ -5599,7 +5599,7 @@ class NxnDatapathHarness {
         bool met_the_hold = false;
         bool enabled_early = false;
         const std::vector<uint8_t> r = await_aecp(2000000, [&](int) {
-            if (dut->rootp->milan_datapath__DOT__pp_amap_req_w
+            if (dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__pp_amap_req_w
                 && dut->rootp->milan_datapath__DOT__amr_rs_hold_r)
                 met_the_hold = true;
             if (dut->rootp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__enable_i
@@ -5693,7 +5693,7 @@ class NxnDatapathHarness {
            static_cast<unsigned long>(maprec_edit(0x002D, 0x000E, {{0, 0, 3, 0}})), 0);
         ck("[MAPREC] taint: the second change landed after the latch",
            static_cast<unsigned long>(
-               dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_taint_r), 1);
+               dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_taint_r), 1);
         nm_wslow_lo = nm_wslow_hi = 0;
         nm_watch_addr = 0xFFFFFFFFu;
         const MapSet in_final = {{0, 1, 5, 0}};
@@ -6054,21 +6054,21 @@ class NxnDatapathHarness {
     static constexpr uint32_t kMemWaitMs = 1000;
 
     AmrSt amr_state() {
-        return static_cast<AmrSt>(dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_st_r);
+        return static_cast<AmrSt>(dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_st_r);
     }
-    uint32_t amr_wait_ms() { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_wd_r; }
+    uint32_t amr_wait_ms() { return dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_wd_r; }
     //! the walk presents its edit request (EP0 raises it, EEND drops it),
     //! and the edit server has not yet opened a transaction for it
     bool amr_edit_requested() {
-        return dut->rootp->milan_datapath__DOT__amr_ed_req_r
-               && !dut->rootp->milan_datapath__DOT__amap_edit_txn_active_r;
+        return dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amr_ed_req_r
+               && !dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_edit_txn_active_r;
     }
     //! the change of this clock names record `bit` (amr_set_w)
     bool amr_change_names(unsigned bit) {
-        return (dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_set_w >> bit) & 1u;
+        return (dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_set_w >> bit) & 1u;
     }
     //! the output record's bit in amr_set_w: the records of the inputs come first
-    unsigned amr_out_bit() { return dut->rootp->milan_datapath__DOT__AMR_NI_C; }
+    unsigned amr_out_bit() { return dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__AMR_NI_C; }
     //! the records the writer holds dirty, a bit each as in amr_set_w
     uint32_t amr_dirty() { return dut->rootp->milan_datapath__DOT__amr_dirty_r; }
     //! the alarm as the backend receives it
@@ -6079,13 +6079,13 @@ class NxnDatapathHarness {
     //! (amr_r_r numbers the records as amr_set_w's bits do)
     bool amr_write_done(unsigned bit) {
         return amr_state() == AmrSt::kWwait && dut->rootp->milan_datapath__DOT__mrec_done_w
-               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
+               && dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
     }
     //! the engine gives record `bit` up on this clock: its third failure
     bool amr_given_up(unsigned bit) {
         return amr_state() == AmrSt::kWback
-               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_fails_r == 2
-               && dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
+               && dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_fails_r == 2
+               && dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r == bit;
     }
     //! a clock as a distance from `ref`, or "not observed" for an event that did not come
     static std::string maprec_after(long at, long ref) {
@@ -6227,8 +6227,8 @@ class NxnDatapathHarness {
     //! beat, before a boot that skips the map restore. Each point is read
     //! off the signals it names, not off a state number alone
     void maprec_reset_inside_section(const MaprecCtx& x) {
-        auto stage = [this] { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_stage_r; };
-        auto rec = [this] { return dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r; };
+        auto stage = [this] { return dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_stage_r; };
+        auto rec = [this] { return dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_r_r; };
         maprec_reset_inside_case("a reset set's take-down requested", x,
                                  [&] { return stage() == 0 && amr_edit_requested(); });
         maprec_reset_inside_case("the input record's read, a burst in flight", x, [&] {
@@ -6241,7 +6241,7 @@ class NxnDatapathHarness {
                    && !dut->rootp->milan_datapath__DOT__mrec_gnt_w; });
         maprec_reset_then_no_restore_case(x, [&] {
             return stage() == 0 && amr_state() == AmrSt::kEbw
-                   && dut->rootp->milan_datapath__DOT__amap_edit_txn_active_r; });
+                   && dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_edit_txn_active_r; });
     }
 
     //! one aimed change, in clocks of nm_cycle: when its command was sent,
@@ -6525,7 +6525,7 @@ class NxnDatapathHarness {
                 r->release_at = now;
             }
             if (now == r->expire_at) {
-                r->bytes_on_d = dut->rootp->milan_datapath__DOT__g_af_amr__DOT__u_map_records__DOT__amr_bi_r;
+                r->bytes_on_d = dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__g_af_amr__DOT__u_map_records__DOT__amr_bi_r;
                 r->wait_on_d = amr_wait_ms();
             }
             if (r->rvalid_at < 0 && dut->rootp->milan_datapath__DOT__mrec_rvalid_w) r->rvalid_at = now;
@@ -8432,9 +8432,9 @@ class NxnDatapathHarness {
                         word = 0x80u | (static_cast<uint32_t>(m[0]) << 3) | m[1];
                 }
             #if NSTREAMS_TB == 8
-            const uint32_t gv = vfield(dut->rootp->milan_datapath__DOT__amap_out_owner_v_r, k, 1);
-            const uint32_t go = vfield(dut->rootp->milan_datapath__DOT__amap_out_owner_w, 16 * k, 16);
-            const uint32_t gc = vfield(dut->rootp->milan_datapath__DOT__amap_out_cluster_w, 16 * k, 16);
+            const uint32_t gv = vfield(dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_owner_v_r, k, 1);
+            const uint32_t go = vfield(dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_owner_w, 16 * k, 16);
+            const uint32_t gc = vfield(dut->rootp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_cluster_w, 16 * k, 16);
             if (gv != v || (v && (go != own || gc != word))) off++;
             #else
             (void)v;

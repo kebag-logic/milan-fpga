@@ -521,9 +521,9 @@ class PpShadowHarness {
         std::vector<uint8_t> state;
         pending_append(state, rp->milan_datapath__DOT__g_af_pp__DOT__pp_shadow__DOT__u_pp__DOT__u_aecp__DOT__u_store__DOT__name_r);
         pending_append(state, rp->milan_datapath__DOT__amap_in_store_r);
-        pending_append(state, rp->milan_datapath__DOT__amap_out_owner_v_r);
-        pending_append(state, rp->milan_datapath__DOT__amap_out_owner_r);
-        pending_append(state, rp->milan_datapath__DOT__amap_out_cluster_r);
+        pending_append(state, rp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_owner_v_r);
+        pending_append(state, rp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_owner_r);
+        pending_append(state, rp->milan_datapath__DOT__u_chan_maps__DOT__amap_out_cluster_r);
         pending_append(state, rp->milan_datapath__DOT__cmap_flat_w);
         return state;
     }

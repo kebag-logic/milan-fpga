@@ -94,6 +94,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RENDER_RTL = HERE / "../../../hdl/ieee1722/aaf/KL_tdm_render_master.sv"
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
+CMAPS_RTL = HERE / "../../../hdl/milan/map/KL_chan_maps.sv"
 FIFO_RTL = HERE / "../../../hdl/common/cdc_pair_fifo.sv"
 SHAPE_SVH = (HERE / "../../../configs/generated/endstation_ax7101_1x1_tdm8"
              / "gen/adp_shape_defaults.svh")
@@ -114,12 +115,13 @@ LEGS = {
               HERE / "obj_tdm8rm/Vmilan_dp_tdm8rm"),
 }
 
-#: the four things a mutant may plant into: (path, the Makefile override).
+#: the five things a mutant may plant into: (path, the Makefile override).
 #: `shape` is a whole DIRECTORY the recipe points +incdir at, because a
 #: generated projection table is selected by include path and not by file.
 SOURCES = {
     "render": (RENDER_RTL, "TDMRM_SRC"),
     "datapath": (DP_RTL, "DP_SRC"),
+    "chan_maps": (CMAPS_RTL, "CMAPS_SRC"),
     "fifo": (FIFO_RTL, "PAIRFIFO_SRC"),
     "shape": (SHAPE_SVH, "TDM8R_SHAPE"),
 }
@@ -387,7 +389,7 @@ MUTATIONS = [
     # not suppress the protocol-store write, and this is the mutation that
     # would.
     ("the CSR protocol-store mirror gated on the physical projection",
-     "datapath",
+     "chan_maps",
      [("          && cfg_chmap_wr_en && !cfg_chmap_wr_side\n"
        "          && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)) begin",
        "          && cfg_chmap_wr_en && !cfg_chmap_wr_side\n"
