@@ -391,9 +391,35 @@ every register's offsets from the contract and refuses a window laid over
 another, naming both registers (`check_read_onehot`); its cross-check finds
 the AND-OR in the tracked skeleton (`read_mux_findings`); and the mailbox
 suite reads every word of the window and counts any read two selects answer
-(its check S0). A bus
-adapter holds one request until its answer, which Wishbone B4 and AXI4-Lite
-allow to come any cycle later, so the adapters are unchanged.
+(its check S0).
+
+Two more cuts shorten that path, again with no added cycle (#1321). An
+offset's interface, entry and register are bit fields of the offset, for
+reads and for writes: no block's base is subtracted, so no carry chain
+stands before a select. That holds because every block starts at a multiple
+of its stride and every entry table at a multiple of its size; the generator
+refuses a contract that breaks either rule
+([`mailbox_bases.py`](../../sw/mailbox/mailbox_bases.py)). And the OR is cut
+into four groups, each with an answer register of its own; the answer is the
+OR of the four. A group that the offset does not name loads 0, so nothing has
+to be cleared. Most of this path's delay is wire, so the groups follow the
+places the registers take on the routed chip:
+
+| Group | Registers |
+|---|---|
+| 0 | the global, interface and channel registers |
+| 1 | the bound talkers, and the publication and face registers outside an entry table |
+| 2 | the publication block's entry tables |
+| 3 | the face block's entry tables |
+
+A register in a wrong group would still read right, because the four are
+ORed. So `read_mux_findings` checks the group of every word, too. To move a
+register to another group, change its term in `read_terms`
+([`mailbox_skeleton.py`](../../sw/mailbox/mailbox_skeleton.py)) and generate
+the skeleton again. The four registers cost 96 flip-flops more than one.
+
+A bus adapter holds one request until its answer, which Wishbone B4 and
+AXI4-Lite allow to come any cycle later, so the adapters are unchanged.
 [`KL_mbx_wb`](../../hdl/milan/mailbox/KL_mbx_wb.sv) presents it to the
 on-chip RISC-V over Wishbone; [`KL_mbx_axil`](../../hdl/milan/mailbox/KL_mbx_axil.sv)
 presents the same window to a hard core over AXI4-Lite. Neither adds to the

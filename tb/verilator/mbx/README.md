@@ -516,6 +516,20 @@ On Wishbone Y1 to Y4 have no defect of their own: every access of the suite
 already comes in the clock after the last answer, and the adapter holds no
 write that a reset could leave behind.
 
+The shorter register read (#1321: a decode by bit fields, and an answer
+register for each of four groups) adds two, both through both adapters:
+
+| Arm | Defect | Caught by |
+|---|---|---|
+| `top-read-group-left-out-of-the-answer` (+`-axil`) | the answer ORs three of the four groups | F1, each face entry reads back what was written |
+| `top-read-group-keeps-its-last-word` (+`-axil`) | a group keeps its word while a read names a register of another group | R0, ID |
+
+A word in a wrong group reads right, because the answer ORs the groups. That
+arm is the generator's (`gen_mailbox.py --selftest`, "skeleton read
+multiplexer with a word in another group"). Eight older arms plant into the
+new decode's lines. In the four that leave an interface unchecked, the first
+interface the build does not have now answers as interface 0.
+
 ## The decode on its own
 
 `run-decode` builds `KL_mbx` alone, with no adapter, and puts every word of the
