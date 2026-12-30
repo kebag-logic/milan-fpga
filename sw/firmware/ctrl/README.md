@@ -559,7 +559,7 @@ composition order, the contract fields, the driver's refusals, the
 adapter's bounds and the MMIO platform) by `unit`; each check written for
 branch coverage (P5 to P9, S3, L9, A22 to A24) has a defect of its own; P9's
 free list cut short, followed to its end, is caught by the crash report
-that names P9. The hardware abstraction layer's include rules (#1098) have six
+that names P9. The hardware abstraction layer's include rules (#1098) have seven
 defects of their own, caught by `portable`; they and the soft-core back end's
 memory primitives' defects are [`layer_mutants.py`](test/layer_mutants.py)'s table. Each rule of the full-tuple filter (lane FC) has a defect in
 the model caught by `model` (a tag stripped or taken for an EtherType, a

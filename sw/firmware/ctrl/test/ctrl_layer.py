@@ -19,6 +19,10 @@ a kind of header, then holds the rule of the place the including file sits in:
             headers or its own back end's headers, and nothing above the layer, so no port can call back into a
             protocol core (CHI-P04). The image's entry, ctrl_plat_main.c, is the composition root: it fills the
             boot's environment from the bus map and calls the boot, so it is not read.
+
+What the check cannot read it refuses: an include in any form but the plain one (a macro's, one split over lines,
+one with a comment inside), an included file of the tree with another suffix, and a tree without a file of one of
+the places.
 """
 from __future__ import annotations
 
@@ -39,6 +43,8 @@ BACK_END = "plat/litex_vexii"
 BACK_ENDS = (BACK_END, "host")
 #: The soft-core image's entry, the composition root.
 ENTRY = f"{BACK_END}/ctrl_plat_main.c"
+#: The files read, by suffix.
+READ = frozenset({".c", ".h", ".S"})
 #: The directories not read: the host tests' equipment and the fabric's model they link.
 NOT_READ = ("test", "host")
 #: The compiler header, which the layer's record mover uses as the mailbox driver does.
@@ -76,19 +82,25 @@ WHY = {
     "stack": "a header of a protocol stack, above the layer",
     "shape": "a shape header of the configuration, above the layer",
     "own": "a header of the soft-core back end",
+    "unread": "a form of include, or a file, this check does not read",
     "unknown": "no header of the firmware, its stacks or the builder's shapes",
 }
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
+#: Any include, whatever its form: one INCLUDE does not match is refused.
+ANY_INCLUDE = re.compile(r"#\s*include")
 
 
 def includes(path: Path) -> list[tuple[int, str, str]]:
-    """Each #include of a file: its line, its delimiter ('<' or '"') and the name it gives."""
+    """Each #include of a file: its line, its delimiter ('<' or '"') and the name it gives; an include of
+    another form has no delimiter, and its line for a name."""
     found = []
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         match = INCLUDE.match(line)
         if match:
             found.append((number, match.group(1), match.group(2)))
+        elif ANY_INCLUDE.search(line):
+            found.append((number, "", line.strip()))
     return found
 
 
@@ -131,13 +143,15 @@ class Tree:
     def resolve(self, including: str, delimiter: str, name: str) -> tuple[str, str]:
         """The kind of header one include names, and the tree's file it resolves to ('' for none). A quoted name
         is looked for beside the including file first, as the compiler does, then by its name in the tree."""
+        if not delimiter:
+            return "unread", ""
         if name in STANDARD and delimiter == "<":
             return "standard", ""
         if delimiter == "<":
             return "soc", ""
         rel = beside(including, name)
         if rel is not None and (self.src / rel).is_file():
-            return self.kind_of(rel), rel
+            return (self.kind_of(rel) if Path(rel).suffix in READ else "unread"), rel
         if name in PORT_SUPPLIED:
             return "port", ""
         if name in SHAPES:
@@ -177,13 +191,17 @@ def findings(src: Path, others: tuple[Path, ...]) -> list[str]:
     """Every include of the tree that breaks its rule, one [FAIL] line each, named by its check."""
     tree = Tree(src, others)
     found = []
-    for path in sorted(p for p in src.rglob("*") if p.suffix in (".c", ".h", ".S") and p.is_file()):
+    places = {"above": ABOVE_CHECK, "layer": ABOVE_CHECK, "back end": PORT_CHECK}
+    unseen = dict(places)
+    for path in sorted(p for p in src.rglob("*") if p.suffix in READ and p.is_file()):
         rel = path.relative_to(src).as_posix()
         if rel.split("/", 1)[0] in NOT_READ or rel == ENTRY:
             continue
-        check = PORT_CHECK if place(rel) == "back end" else ABOVE_CHECK
+        check = places[place(rel)]
+        unseen.pop(place(rel), None)
         for number, delimiter, name in includes(path):
             why = judge(tree, rel, delimiter, name)
             if why is not None:
                 found.append(f"  [FAIL] {check}: {rel}:{number} includes {name}: {why}")
+    found += [f"  [FAIL] {check}: the tree holds no file of the place '{where}'" for where, check in unseen.items()]
     return found

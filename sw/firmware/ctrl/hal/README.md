@@ -48,8 +48,9 @@ On the soft core that is [`ctrl_plat_main.c`](../plat/litex_vexii/ctrl_plat_main
   The mailbox's rule is in [the mailbox split](../../../../docs/design/MAILBOX_SPLIT.md#bus-adapters-and-the-hard-core): a weakly ordered core maps the window as device memory, or puts a barrier before each doorbell write.
 - **The gate (CHI-P06).** [`ctrl_layer.py`](../test/ctrl_layer.py) reads every `#include` of the tree outside `test/` and `host/` and refuses:
   - above the layer, an SoC header (any `<...>` include but the C standard's), the SoC's bus map, a back end's header or a port header the back end supplies (`Portable.NoPlatformHeaderAboveTheLayer`);
-  - in a back end, any header above the layer, so a port cannot reach a core (`Portable.NoPortReachesAboveTheLayer`).
-  The `portable` arm runs it and fails on any finding; six planted defects in the control campaign, `layer-*`, show each rule catches its case.
+  - in a back end, any header above the layer, so a port cannot reach a core (`Portable.NoPortReachesAboveTheLayer`);
+  - what it cannot read: an include in any form but the plain one (a macro's, for example), an included file of the tree that is no `.c`, `.h` or `.S`, and a tree without a file above the layer, in it or in a back end.
+  The `portable` arm runs it and fails on any finding; seven planted defects in the control campaign, `layer-*`, show each rule catches its case.
   The entry, the composition root, is not read: it alone includes the bus map and the boot.
 - **The objects (CHI-P07).** The layer moved files and named calls; it changed no instruction. Every RV32 object and image the platform builds is byte-identical to the one before the layer.
 

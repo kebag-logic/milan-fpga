@@ -8,7 +8,7 @@ on its own words (ctrl_mutants.campaign). Two groups:
   rules    the layer's include rules (ctrl_layer.py), which the `portable` arm holds: a platform header above the
            layer (an SoC header, the SoC's bus map, a port header the back end supplies) and a port reaching above
            it (a protocol stack's header, the boot's). The PHY's port header in place of the layer's builds, so
-           only the rule catches that one.
+           only the rule catches that one. An SoC header named by a macro is refused as a form the rules cannot read.
   memory   the soft-core back end's word-wide memcpy, memmove, memset and memcmp (#665,
            plat/litex_vexii/ctrl_mem.c), which the `unit` arm's CtrlMem suite holds.
 """
@@ -41,6 +41,9 @@ def rules(mutant: type) -> tuple:
         m("layer-phy-clock-past-the-layer", "plat/ctrl_plat_phy.c", '#include "ctrl_plat_cpu.h"\n',
           '#include "ctrl_plat_cpu_port.h"\n', "portable", ABOVE,
           "includes ctrl_plat_cpu_port.h: a port header the back end supplies"),
+        m("layer-include-by-a-macro", "plat/ctrl_plat.c", '#include "ctrl_plat.h"\n',
+          '#include "ctrl_plat.h"\n#define SOC_HEADER <generated/soc.h>\n#include SOC_HEADER\n', "portable", ABOVE,
+          "plat/ctrl_plat.c:11 includes #include SOC_HEADER: a form of include"),
         m("layer-port-includes-a-core", "plat/litex_vexii/ctrl_plat_mmio.c", '#include "../../hal/ctrl_plat_io.h"\n',
           '#include "../../hal/ctrl_plat_io.h"\n#include "acmp.h"\n', "portable", PORT,
           "includes acmp.h: a header of a protocol stack, above the layer"),

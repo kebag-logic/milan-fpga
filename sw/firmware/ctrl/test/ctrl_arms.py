@@ -54,6 +54,8 @@ def arm_portable(tree: Tree) -> Outcome:
             if EXTENSION.search(line):
                 found.append(f"  [FAIL] {PORTABLE_CHECK}: {rel}:{number} a compiler extension outside {PLATFORM_CC}")
     layer = ctrl_layer.findings(tree.src, layer_includes(tree))
+    if len(ctrl_layer.findings(tree.src / "no-such-tree", ())) != 3:  # one for each place without a file
+        found.append(f"  [FAIL] {ctrl_layer.ABOVE_CHECK}: an absent tree passes its rules")
     fallback = ("-DCTRL_CC_GNU=0",)
     objs = (compile_c(tree, sources(tree, PORTABLE), "portable", fallback, measured=False) +
             compile_c(tree, sources(tree, HOST), "portable/host", measured=False) +
