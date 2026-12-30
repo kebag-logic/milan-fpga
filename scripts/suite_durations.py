@@ -46,6 +46,7 @@ SUITE_SECONDS = {
     "gptp_plane": 969,  # median of 10 runs, 2026-12-28
     "gptp_shadow": 1239,  # median of 10 runs, 2026-12-28
     "gptp_tables": 511,  # median of 11 runs, 2026-12-28
+    "gptp_tsu": 240,  # provisional: its limit, until hosted runs measure it
     "gptp_txts": 189,  # median of 11 runs, 2026-12-28
     "i2spb": 124,  # local: the signed run of 2026-12-29
     "ifg": 5,  # median of 11 runs, 2026-12-28
@@ -135,4 +136,4 @@ LEG_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset()
+PROVISIONAL_SUITES: frozenset[str] = frozenset({"gptp_tsu"})

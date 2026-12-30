@@ -163,11 +163,13 @@ Only that authenticated SDK is cached; builds remain fresh.
 
 The fast pre-gate follows the scope step in `changes`, on RTL/tooling-relevant changes.
 Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
-It reads the checkout and the changed-file list alone, and takes about a second.
+It reads the checkout and the changed-file list alone, and takes a few seconds.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
 It also runs the runtime builder, `ctrl_image_runtime.py`, with a compiler that only records its arguments, and refuses a compile that does not end with `ctrl_build.RV32_CODE_FLAGS` (#723).
 `held` judges the RV32 compiles of the checkout's C sources in the capture the same way (`ctrl_configs.rv32_compile_reasons`).
+It runs `scripts/check_tied_inputs.sh` and `syn/yosys/check_tap_purity.sh` whole and refuses any status but 0, because they read text and the Yosys sweep reaches them only after its last top.
+The sweep fails on the first and only reports the second, so for tap purity the pre-gate is the stricter of the two.
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
 `firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.
@@ -920,6 +922,7 @@ margin sets each named entry:
 | `input_loopback`, `input_loopback_dp` | 300 s each | hosted windows 11.0 s and 39.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 289.0 s and 260.7 s remain (96.3% and 86.9% of budget) |
 | `reboot_ctrl` | 300 s | hosted window 173.7 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 126.3 s remains (42.1% of budget) |
 | `chi` | 240 s | hosted window 136.9 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 103.1 s remains (43.0% of budget) |
+| `gptp_tsu` | 240 s | provisional (#884): 72.7 s local, cold on four CPUs without ccache, about 103 s at the hosted factor of 1.41 (43% of budget); no hosted run yet |
 | `ctr_change_arb` | 240 s | hosted window 93.5 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 146.5 s remains (61.0% of budget) |
 | `counter_query` | 240 s | hosted window 116.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 123.6 s remains (51.5% of budget) |
 | `stream_query` | 720 s | hosted window 122.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 597.6 s remains (83.0% of budget) |
