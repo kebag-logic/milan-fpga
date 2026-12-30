@@ -1,7 +1,10 @@
-# The two software data packages platform_image.py links the control firmware
-# with, beside litex_pins.txt: the C library and the compiler's helpers. A file
-# of its own, because only CI's LiteX workers link that image, in
-# test_ctrl_ledger.py, and litex_pins.txt is what every CI install takes
-# (#1178, #1171).
+# The data packages the control firmware's image and its simulations need beside
+# litex_pins.txt. platform_image.py links the image with the C library and the
+# compiler's helpers; LiteX's simulation export reads tapcfg's directory, for
+# test_ctrl_region_decode.py and test_ctrl_chi_window.py (#1230). A file of its
+# own, because only CI's LiteX workers, in test_ctrl_ledger.py, and rtl-fast's
+# wire-timing job link that image, and litex_pins.txt is what every CI install
+# takes (#1178, #1171).
 git+https://github.com/litex-hub/pythondata-software-picolibc.git@6a13ccce7c575b32c102dd9dc52178505b81fe39
 git+https://github.com/litex-hub/pythondata-software-compiler_rt.git@6eb76609c9627bf26635e57c63fb22cda7115887
+git+https://github.com/litex-hub/pythondata-misc-tapcfg.git@a12c3f592c99f9c082fdc68c065b81cbd6e6b238

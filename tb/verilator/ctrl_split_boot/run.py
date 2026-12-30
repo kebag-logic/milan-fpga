@@ -10,7 +10,8 @@ Builds, in order, all outside the checkout under --build-dir:
   3. the platform image (ctrl_plat_image.py), first against the fixture map
      (ctrl_plat_csr.csv), then against the boot SoC's own csr.csv, which an export with the
      first image gives (the map does not depend on the image: the two
-     exports' csr.csv rows must be identical, or the run is refused);
+     exports' csr.csv rows must be identical, or the run is refused;
+     every export runs with PYTHONHASHSEED 0, HASH_SEED);
   4. the boot SoC (boot_soc.py) and its native model (sim_main.cpp).
 Then it runs the model, saves its exit status beside its log (sim.status), and grades the log:
   - NATIVE: the model's own verdict, which no observation before it discharges:
@@ -52,6 +53,8 @@ builds; --placement-controls runs them alone, on a finished run in --build-dir:
 split_soc.map_deviations gives nothing on the true flash map and names each
 edit of PLACEMENTS, boot_soc.build refuses an export given the map with a
 register moved, and each of GUARD_PLANTS must let that map through its export.
+Last, an export under another hash seed (SEED_PLANT) must be refused as another
+map.
 
 Exit 0 when NATIVE, BOOT and TRACE pass, every UART duty is within its bounds,
 the grader's firmware checks pass and its one listed difference
@@ -63,12 +66,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -165,6 +170,11 @@ GUARD_PLANTS = {
     'guard-removed': 'boot_soc.refuse_deviation = lambda *_: None',
     'deviations-empty': 'boot_soc.split_soc.map_deviations = lambda *_: []',
 }
+#: The hash seed of every child process. LiteX joins the CPU's ISA string from a set, whose order moves with the
+#: seed, so two exports of one SoC under random seeds can differ in the csr.csv rows that hold it.
+HASH_SEED = '0'
+#: The seed's plant: its name, a seed that orders that set the other way, and the rows that must differ, no other.
+SEED_PLANT = ('hash-seed-unpinned', '1', ('constant,config_cpu_isa,', 'constant,config_cpu_human_name,'))
 #: The first link's map: the platform's fixture, at placeholder addresses.
 PROVISIONAL = FIRMWARE_TEST / 'ctrl_plat_csr.csv'
 #: The file a run saves the native model's exit status in, beside its log, so that a regrade grades it too.
@@ -299,6 +309,13 @@ def rows(csr_csv: Path) -> list[str]:
     return [ln for ln in csr_csv.read_text().splitlines() if not ln.startswith('#')]
 
 
+def one_map(first: Path, second: Path) -> None:
+    """Refuse two exports of one SoC whose csr.csv rows differ: the map an image is linked against must not
+    depend on the image."""
+    if rows(first) != rows(second):
+        raise RuntimeError('the boot SoC\'s csr.csv depends on the image; the map cannot be generated from it')
+
+
 def planted(out: Path, plant: str) -> Path:
     """A copy of the firmware's tree with one plant written into it."""
     path, old, new, _ = PLANTS[plant]
@@ -324,8 +341,7 @@ def build(out: Path, shape: str, n_if: int, plant: str | None = None, glue: str 
     elf = image(out, 'image', (shape, n_if), ImageMaps(csr_csv, flash_map), archives,
                 None if plant is None else planted(out, plant))
     spec = export(out / 'soc', (shape, n_if), elf, flash_map, glue)
-    if rows(out / 'soc/csr.csv') != rows(csr_csv):
-        raise RuntimeError('the boot SoC\'s csr.csv depends on the image; the map cannot be generated from it')
+    one_map(csr_csv, out / 'soc/csr.csv')
     spec['elf'] = str(elf)
     return verilate(out, spec), spec
 
@@ -712,6 +728,31 @@ def soc_plant(out: Path, shape: str, n_if: int) -> bool:
     return refused
 
 
+def only_differ(first: list[str], second: list[str], names: tuple[str, ...]) -> bool:
+    """Whether two exports' rows are the same rows in the same order, but for the values of exactly the named ones."""
+    moved = [(a, b) for a, b in zip(first, second) if a != b]
+    return (len(first) == len(second) and len(moved) == len(names)
+            and all(a.startswith(name) and b.startswith(name) for name, (a, b) in zip(names, moved)))
+
+
+def seed_plant(out: Path, shape: str, n_if: int) -> bool:
+    """The hash seed's plant on a finished run in `out`: its SoC exported again under another seed; True when
+    one_map refuses that export and the ISA string's rows, in their places, are all that differs."""
+    name, seed, isa_rows = SEED_PLANT
+    with mock.patch.dict(os.environ, PYTHONHASHSEED=seed):
+        exported(out / 'seed-export', (shape, n_if), out / 'image/ctrl_app.elf', out / 'split-soc/flash-map')
+    first, second = out / 'soc/csr.csv', out / 'seed-export/csr.csv'
+    differ = sorted(set(rows(first)) ^ set(rows(second)))
+    try:
+        one_map(first, second)
+    except RuntimeError:
+        caught = only_differ(rows(first), rows(second), isa_rows)
+    else:
+        caught = False
+    print(f'PLANT {name}: {"caught" if caught else "ESCAPED"} (the export under seed {seed} differs in {differ})')
+    return caught
+
+
 def edited_map(out: Path, name: str) -> Path:
     """A copy of a finished run's flash map, with one placement control's edit."""
     edited = out / f'map-{name}'
@@ -737,7 +778,8 @@ def export_verdict(out: Path, point: tuple[str, int], name: str, plant: str = 'p
 def placement_controls(out: Path, shape: str, n_if: int) -> int:
     """Each placement control on a finished run in `out`; the number not as required. map_deviations gives nothing
     on the true map and names each edit, and the export refuses the moved register. Each planted defect of that
-    refusal must then let the same map through, which shows the export control can fail."""
+    refusal must then let the same map through, which shows the export control can fail. Last, the hash seed's
+    plant."""
     sys.path.insert(0, str(BUDGET))
     import split_soc
     csr = (out / 'soc/csr.csv').read_text()
@@ -761,7 +803,8 @@ def placement_controls(out: Path, shape: str, n_if: int) -> int:
         wrong += verdict_of != 'TAKEN'
         print(f'PLANT {plant}: {"caught" if verdict_of == "TAKEN" else "ESCAPED"} (PLACEMENT; the export of the moved '
               f'{MOVED} ended {verdict_of})')
-    total = 1 + len(PLACEMENTS) + 1 + len(GUARD_PLANTS)
+    wrong += not seed_plant(out, shape, n_if)
+    total = 1 + len(PLACEMENTS) + 1 + len(GUARD_PLANTS) + 1
     print(f'ctrl_split_boot placement controls: {total - wrong} of {total} as required')
     return wrong
 
@@ -804,6 +847,7 @@ def main() -> int:
                              '--build-dir, then run the placement controls; each must be graded as it requires')
     args = parser.parse_args()
     out = args.build_dir.resolve()
+    os.environ['PYTHONHASHSEED'] = HASH_SEED
     try:
         if args.native_controls:
             return 1 if native_controls(out, args.shape, args.interfaces) else 0
