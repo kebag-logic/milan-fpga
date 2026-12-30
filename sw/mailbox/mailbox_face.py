@@ -19,6 +19,7 @@ cdc_handshake (its src_send and src_rcv) or toggle-plus-sync.
 from __future__ import annotations
 
 import mailbox_types
+from mailbox_bases import check_block_base, check_table_base, find_interface, in_table
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, ContractError, Register, Window
 
 AW = "AW2_C"
@@ -53,6 +54,9 @@ def check(contract: Contract) -> None:
         if stride & (stride - 1):
             raise ContractError(f"the face {label} {stride:#x} is not a power of two: the skeleton decodes an "
                                 "interface and an entry by its offset's bit fields")
+    check_block_base("face", contract.face_base, contract.face_stride)
+    check_table_base("face source_base", contract.face_source_base, contract.face_source_stride, contract.pub_sources)
+    check_table_base("face sink_base", contract.face_sink_base, contract.face_sink_stride, contract.pub_sinks)
     regs = {r.name: r for r in contract.face_registers}
     for w in contract.face_windows:
         if any(r.fields[0].lsb != 0 or r.fields[0].width != 32 or len(r.fields) != 1
@@ -84,7 +88,8 @@ def ports(contract: Contract) -> list[str]:
 def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The face register an offset names: interface, region (the interface's
     registers, a source entry or a sink entry), entry and offset inside it,
-    by the offset's bit fields, the strides being powers of two. The read side
+    by the offset's bit fields, the strides being powers of two and every base a
+    multiple of the size of what starts there. The read side
     decodes the registered read offset, its signals under ``pre`` (#870, the
     register read's timing cut)."""
     reg, area = f"{pre}face_reg_w", f"{pre}face_area_w"
@@ -93,12 +98,17 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     snks = " || ".join(f"{reg} == {AW}'(MBX_FACE_SNK_REG_{r.name}_C)" for r in contract.face_sink_registers)
     whose = "the registered read offset" if pre else "the offset"
     out = ["  // ---- the face block: decoded and held here, read by the datapath -------------------",
-           "  // The strides are powers of two, so an offset's interface and entry are",
-           "  // its bit fields; a hole between the registers names none.",
+           "  // Decoded as the publication block is: the entry and the register are bit fields",
+           "  // of the offset, and each interface is one value of the bits above; a hole",
+           "  // between the registers names none.",
            "  localparam int unsigned FACE_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;"
            "   //! source index bits",
            "  localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
-           "   //! sink index bits"] if not pre else [
+           "   //! sink index bits",
+           "  localparam int unsigned FACE_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_FACE_SOURCE_STRIDE_C);"
+           "   //! bytes of the source table, rounded up to a power of two",
+           "  localparam int unsigned FACE_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_FACE_SINK_STRIDE_C);"
+           "   //! bytes of the sink table, rounded up to a power of two"] if not pre else [
            "  // ---- the face register the registered read offset names -------------------------"]
     return out + [
             f"  logic                  {pre}face_at_w;     //! {whose} names a face register",
@@ -108,26 +118,22 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
             f"  logic [FACE_KW_C-1:0]  {pre}face_k_w;      //! its sink entry",
             f"  logic [{AW}-1:0]      {reg};    //! its offset inside the interface's registers or the entry",
             f"  always_comb begin : {pre}face_decode",
-            f"    logic [{AW}-1:0] rel;",
+            "    logic             in_block;",
             f"    logic [{AW}-1:0] in_if;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel         = {off} - {AW}'(MBX_FACE_BASE_C);",
-            f"    in_if       = rel & {AW}'(MBX_FACE_STRIDE_C - 1);",
-            f"    {pre}face_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_FACE_STRIDE_C));",
-            f"    {area} = (in_if >= {AW}'(MBX_FACE_SINK_BASE_C)) ? 2'd2",
-            f"                : (in_if >= {AW}'(MBX_FACE_SOURCE_BASE_C)) ? 2'd1 : 2'd0;",
+            *find_interface(off, "FACE", f"{pre}face_if_w", AW),
+            f"    in_if       = {off} & {AW}'(MBX_FACE_STRIDE_C - 1);",
+            f"    {area} = ({in_table('MBX_FACE_SINK_BASE_C', 'FACE_SINK_SPAN_C', AW)}) ? 2'd2",
+            f"                : ({in_table('MBX_FACE_SOURCE_BASE_C', 'FACE_SRC_SPAN_C', AW)}) ? 2'd1 : 2'd0;",
             f"    entry       = ({area} == 2'd2)",
-            f"                  ? ((in_if - {AW}'(MBX_FACE_SINK_BASE_C)) >> $clog2(MBX_FACE_SINK_STRIDE_C))",
-            f"                  : ((in_if - {AW}'(MBX_FACE_SOURCE_BASE_C)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
+            f"                  ? ((in_if & {AW}'(FACE_SINK_SPAN_C - 1)) >> $clog2(MBX_FACE_SINK_STRIDE_C))",
+            f"                  : ((in_if & {AW}'(FACE_SRC_SPAN_C - 1)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
             f"    {pre}face_s_w    = FACE_SW_C'(entry);",
             f"    {pre}face_k_w    = FACE_KW_C'(entry);",
-            f"    {reg}  = ({area} == 2'd2) ? ((in_if - {AW}'(MBX_FACE_SINK_BASE_C))"
-            f" & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
-            f"                : ({area} == 2'd1) ? ((in_if - {AW}'(MBX_FACE_SOURCE_BASE_C))"
-            f" & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
+            f"    {reg}  = ({area} == 2'd2) ? (in_if & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
+            f"                : ({area} == 2'd1) ? (in_if & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
             "                : in_if;",
-            f"    {pre}face_at_w   = {off} >= {AW}'(MBX_FACE_BASE_C)",
-            f"                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+            f"    {pre}face_at_w   = in_block",
             f"                  && (({area} == 2'd0 && (" + regs + "))",
             f"                      || ({area} == 2'd1 && entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
             f"                      || ({area} == 2'd2 && entry < {AW}'(MBX_N_PUB_SINKS_C) && ({snks})));",

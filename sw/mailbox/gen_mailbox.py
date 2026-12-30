@@ -55,7 +55,9 @@ must name, and lays a window over another past the contract's own block
 checks (the face block over the publication block, the bound-talker table over
 the channel registers, the channel registers over the global ones), each of
 which the generator's proof that the read multiplexer's selects are one-hot
-must refuse, naming both registers (#870). It drops a field from the table of
+must refuse, naming both registers (#870). It moves each block and each entry
+table off a multiple of its size, which the skeleton's decode by bit fields
+needs (#1321), and requires that refusal by its words. It drops a field from the table of
 struct types (mailbox_types.py), names one twice, names one the contract does
 not have, and adds a flag in a gap of its register, each of which the
 generator must refuse. A clean run of the tracked outputs
@@ -89,6 +91,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import mailbox_bases  # noqa: E402
 import mailbox_fields  # noqa: E402
 import mailbox_fields_selftest  # noqa: E402
 import mailbox_margins  # noqa: E402
@@ -906,6 +909,7 @@ def selftest() -> int:
                 failures += 1
             except ContractError as exc:
                 print(f"[ok] contract arm {arm}: refused ({exc})")
+        failures += mailbox_bases.selftest(contract, emit_sv_top)
         # Windows laid over one another past load(): the read multiplexer's
         # one-hot proof refuses each, naming both registers (#870).
         for arm, field, other in OVERLAP_ARMS:

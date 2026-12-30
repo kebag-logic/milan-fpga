@@ -31,6 +31,7 @@ from dataclasses import dataclass
 
 import mailbox_face as face
 import mailbox_types
+from mailbox_bases import check_block_base, check_table_base, find_interface, in_table
 from mailbox_emit import GENERATOR, SOURCE
 from mailbox_model import Contract, ContractError, Register
 
@@ -261,34 +262,35 @@ READ = ("rd_off_w", "rd_")
 
 def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The bound-talker register an offset names: its interface, entry and
-    register by the bit fields of the offset, the strides being powers of two.
-    The write side decodes the request's offset; the read side (``READ``) the
-    registered one, its signals under its prefix."""
+    register by the bit fields of the offset, the strides being powers of two and
+    the base a multiple of the interface stride. The write side decodes the
+    request's offset; the read side (``READ``) the registered one, its signals
+    under its prefix."""
     named = " || ".join(f"in_entry == {AW}'(MBX_BND_REG_{name}_C)" for name in BOUND_CODE)
     whose = "the registered read offset" if pre else "the offset"
     out = ["  // ---- the bound-talker tables: decoded here, held by KL_mbx_rx -------------------",
-           "  // The strides are powers of two, so an offset's interface and entry are",
-           "  // its bit fields; a hole between the registers names none."] if not pre else [
+           "  // The strides are powers of two and the base is a multiple of the interface",
+           "  // stride, so an offset's entry and register are its bit fields, and each",
+           "  // interface is one value of the bits above; a hole between the registers",
+           "  // names none."] if not pre else [
            "  // ---- the bound-talker register the registered read offset names ----------------"]
     out += [f"  logic                  {pre}bnd_at_w;      //! {whose} names a bound-talker register",
             f"  logic [MBX_IF_W_C-1:0] {pre}bnd_if_w;      //! its interface",
             f"  logic [4:0]            {pre}bnd_entry_w;   //! its entry (bound_talkers is at most 32)",
             f"  logic [1:0]            {pre}bnd_reg_w;     //! 0 BOUND_EID_LO, 1 BOUND_EID_HI, 2 BOUND_EN",
             f"  always_comb begin : {pre}bound_decode",
-            f"    logic [{AW}-1:0] rel;",
+            "    logic             in_block;",
             f"    logic [{AW}-1:0] in_entry;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel         = {off} - {AW}'(MBX_BND_BASE_C);",
-            f"    in_entry    = rel & {AW}'(MBX_BND_ENTRY_STRIDE_C - 1);",
-            f"    entry       = (rel & {AW}'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);",
-            f"    {pre}bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));",
+            *find_interface(off, "BND", f"{pre}bnd_if_w", AW),
+            f"    in_entry    = {off} & {AW}'(MBX_BND_ENTRY_STRIDE_C - 1);",
+            f"    entry       = ({off} & {AW}'(MBX_BND_STRIDE_C - 1)) >> $clog2(MBX_BND_ENTRY_STRIDE_C);",
             f"    {pre}bnd_entry_w = 5'(entry);",
             f"    {pre}bnd_reg_w   = '0;"]
     for name, code in BOUND_CODE.items():
         if code:
             out.append(f"    if (in_entry == {AW}'(MBX_BND_REG_{name}_C)) {pre}bnd_reg_w = 2'd{code};")
-    out += [f"    {pre}bnd_at_w    = {off} >= {AW}'(MBX_BND_BASE_C)",
-            f"                  && (rel >> $clog2(MBX_BND_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+    out += [f"    {pre}bnd_at_w    = in_block",
             f"                  && entry < {AW}'(MBX_N_BOUND_C)",
             f"                  && ({named});",
             f"  end : {pre}bound_decode",
@@ -299,20 +301,27 @@ def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list
 def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The publication register an offset names: its interface, whether it is a
     source entry's or a sink entry's, the entry, and its offset inside the block
-    or the entry, by the bit fields of the offset, the strides being powers of two.
-    The read side (``READ``) decodes the registered read offset under its prefix."""
+    or the entry, by the bit fields of the offset, the strides being powers of two
+    and every base a multiple of the size of what starts there. The read side
+    (``READ``) decodes the registered read offset under its prefix."""
     reg = f"{pre}pub_reg_w"
     regs = " || ".join(f"{reg} == {AW}'(MBX_PUB_REG_{r.name}_C)" for r in contract.pub_registers)
     srcs = " || ".join(f"{reg} == {AW}'(MBX_PUB_SRC_REG_{r.name}_C)" for r in contract.pub_source_registers)
     sinks = " || ".join(f"{reg} == {AW}'(MBX_PUB_SINK_REG_{r.name}_C)" for r in contract.pub_sink_registers)
     whose = "the registered read offset" if pre else "the offset"
     out = ["  // ---- the publication block: decoded and held here, read by the datapath -----------",
-           "  // The strides are powers of two, so an offset's interface, source entry and",
-           "  // sink entry are its bit fields; a hole between the registers names none.",
+           "  // The strides are powers of two, the base is a multiple of the interface stride",
+           "  // and each entry table starts at a multiple of its size. So an offset's source",
+           "  // entry, sink entry and register are its bit fields, and each interface is one",
+           "  // value of the bits above; a hole between the registers names none.",
            "  localparam int unsigned PUB_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;"
            "   //! source index bits",
            "  localparam int unsigned PUB_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
-           "   //! sink index bits"] if not pre else [
+           "   //! sink index bits",
+           "  localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);"
+           "   //! bytes of the source table, rounded up to a power of two",
+           "  localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);"
+           "   //! bytes of the sink table, rounded up to a power of two"] if not pre else [
            "  // ---- the publication register the registered read offset names -----------------"]
     return out + [
             f"  logic                  {pre}pub_at_w;     //! {whose} names a publication register",
@@ -323,27 +332,21 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
             f"  logic [PUB_KW_C-1:0]   {pre}pub_k_w;      //! its sink entry",
             f"  logic [{AW}-1:0]      {reg};    //! its offset inside the interface block or the entry",
             f"  always_comb begin : {pre}pub_decode",
-            f"    logic [{AW}-1:0] rel;",
+            "    logic             in_block;",
             f"    logic [{AW}-1:0] in_if;",
-            f"    logic [{AW}-1:0] in_srcs;",
-            f"    logic [{AW}-1:0] in_sinks;",
             f"    logic [{AW}-1:0] src_entry;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel        = {off} - {AW}'(MBX_PUB_BASE_C);",
-            f"    in_if      = rel & {AW}'(MBX_PUB_STRIDE_C - 1);",
-            f"    in_srcs    = in_if - {AW}'(MBX_PUB_SRC_BASE_C);",
-            f"    in_sinks   = in_if - {AW}'(MBX_PUB_SINK_BASE_C);",
-            "    src_entry  = in_srcs >> $clog2(MBX_PUB_SRC_STRIDE_C);",
-            "    entry      = in_sinks >> $clog2(MBX_PUB_SINK_STRIDE_C);",
-            f"    {pre}pub_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_PUB_STRIDE_C));",
-            f"    {pre}pub_sink_w = in_if >= {AW}'(MBX_PUB_SINK_BASE_C);",
-            f"    {pre}pub_src_w  = !{pre}pub_sink_w && in_if >= {AW}'(MBX_PUB_SRC_BASE_C);",
+            *find_interface(off, "PUB", f"{pre}pub_if_w", AW),
+            f"    in_if      = {off} & {AW}'(MBX_PUB_STRIDE_C - 1);",
+            f"    src_entry  = (in_if & {AW}'(PUB_SRC_SPAN_C - 1)) >> $clog2(MBX_PUB_SRC_STRIDE_C);",
+            f"    entry      = (in_if & {AW}'(PUB_SINK_SPAN_C - 1)) >> $clog2(MBX_PUB_SINK_STRIDE_C);",
+            f"    {pre}pub_sink_w = {in_table('MBX_PUB_SINK_BASE_C', 'PUB_SINK_SPAN_C', AW)};",
+            f"    {pre}pub_src_w  = !{pre}pub_sink_w && {in_table('MBX_PUB_SRC_BASE_C', 'PUB_SRC_SPAN_C', AW)};",
             f"    {pre}pub_s_w    = PUB_SW_C'(src_entry);",
             f"    {pre}pub_k_w    = PUB_KW_C'(entry);",
-            f"    {reg}  = {pre}pub_sink_w ? (in_sinks & {AW}'(MBX_PUB_SINK_STRIDE_C - 1))",
-            f"               : {pre}pub_src_w ? (in_srcs & {AW}'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
-            f"    {pre}pub_at_w   = {off} >= {AW}'(MBX_PUB_BASE_C)",
-            f"                 && (rel >> $clog2(MBX_PUB_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+            f"    {reg}  = {pre}pub_sink_w ? (in_if & {AW}'(MBX_PUB_SINK_STRIDE_C - 1))",
+            f"               : {pre}pub_src_w ? (in_if & {AW}'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
+            f"    {pre}pub_at_w   = in_block",
             f"                 && ({pre}pub_sink_w ? (entry < {AW}'(MBX_N_PUB_SINKS_C) && ({sinks}))",
             f"                   : {pre}pub_src_w ? (src_entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
             f"                   : ({regs}));",
@@ -713,11 +716,16 @@ def _check_wiring(contract: Contract) -> None:
         if stride & (stride - 1):
             raise ContractError(f"the bound-talker {name} {stride:#x} is not a power of two: the skeleton decodes "
                                 "an entry by its offset's bit fields")
+    check_block_base("bound-talker", contract.bnd_base, contract.bnd_stride)
     for name, stride in (("stride", contract.pub_stride), ("source_stride", contract.pub_source_stride),
                          ("sink_stride", contract.pub_sink_stride)):
         if stride & (stride - 1):
             raise ContractError(f"the publication {name} {stride:#x} is not a power of two: the skeleton decodes "
                                 "an interface, a source entry and a sink entry by its offset's bit fields")
+    check_block_base("publication", contract.pub_base, contract.pub_stride)
+    check_table_base("publication source_base", contract.pub_source_base, contract.pub_source_stride,
+                     contract.pub_sources)
+    check_table_base("publication sink_base", contract.pub_sink_base, contract.pub_sink_stride, contract.pub_sinks)
     if any(r.access != "rw" for r in contract.pub_registers + contract.pub_source_registers
            + contract.pub_sink_registers):
         raise ContractError("the skeleton stores the publication block's registers, which are rw only")
