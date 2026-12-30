@@ -74,7 +74,7 @@ class FabricGptpCsrHarness {
   void drop_diagnostics_are_live_and_write_inert();
   void the_offset_and_its_time_are_one_reading();
 
-  //! While set, the engine's offset and its time are equal and one more at every clock.
+  //! While set, the engine's offset and its time are one more at every clock.
   bool offset_counts = false;
 
   const milan::tb::Model<Vmilan_csr> model;
@@ -88,7 +88,7 @@ void FabricGptpCsrHarness::tick() {
   dut->aclk = 0; dut->eval();
   if (offset_counts) {
     dut->i_gptp_offset_ns = dut->i_gptp_offset_ns + 1;
-    dut->i_gptp_offset_time_ns = dut->i_gptp_offset_ns;
+    dut->i_gptp_offset_time_ns = dut->i_gptp_offset_time_ns + 1;
     dut->eval();
   }
 }
@@ -351,7 +351,7 @@ void FabricGptpCsrHarness::the_offset_and_its_time_are_one_reading() {
 
   // A new pair at every clock of the read: the word on the bus and the kept time must be of the same clock.
   dut->i_gptp_offset_ns = 1000;
-  dut->i_gptp_offset_time_ns = 1000;
+  dut->i_gptp_offset_time_ns = (5ull << 32) + 1000;
   offset_counts = true;
   const uint32_t offset = axi_read(0x7F4);
   check("0x7F8 is of the same clock as the offset on the bus", axi_read(0x7F8), offset);
