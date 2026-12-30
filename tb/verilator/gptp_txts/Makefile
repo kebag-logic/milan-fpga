@@ -138,6 +138,7 @@ run-switch-1g: gptp_ucode.hex model
 	  $(SRCS_SWITCH) $(CPP) -o Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim
 	./obj_sw1g/Vgptp_txts_sim 20 --speed-changes
+	./obj_sw1g/Vgptp_txts_sim 20 --old-answer
 	@$(call TORN_XFAIL,./obj_sw1g/Vgptp_txts_sim,obj_sw1g/torn-reinit.log)
 
 run-switch-100: gptp_ucode.hex model
