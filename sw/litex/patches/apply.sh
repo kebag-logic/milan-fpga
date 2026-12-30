@@ -78,8 +78,8 @@ apply_all() {
         fi
         echo "[patches] $file -> $root"
         if ! git -C "$root" apply --check "$HERE/$file" 2>/dev/null; then
-            echo "[patches]   ERROR: does not apply to a pristine $key." >&2
-            echo "[patches]   Re-diff against the new tree and refresh $file" >&2
+            echo "[patches]   ERROR: does not apply to the current $key tree. The patches before it are applied." >&2
+            echo "[patches]   Either somebody changed these lines there, or upstream did: then refresh $file" >&2
             echo "[patches]   (sw/litex/patches/README.md has the procedure)." >&2
             return 1
         fi

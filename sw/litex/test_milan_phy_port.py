@@ -5,22 +5,25 @@
 
 The bench holds the product's own `MilanMAC` once for each receiver that it can
 build (PORTS), on that board's pads. The transmit side is idle. All get the
-same frames, with the shortest gap Ethernet allows. A damaged frame always
-stands between two good ones. Each check wants a fixed number of frames of its
-kind (INVENTORY), so that a bench which sends nothing fails.
+same frames, with the shortest gap Ethernet allows. A frame with one wrong bit
+always stands between two good ones. Each check wants a fixed number of frames
+of its kind (INVENTORY), so that a bench which sends nothing fails.
 
   F1  a good frame arrives whole and has no error mark, 64 to 1522 octets long,
       nothing arrives that was not sent, and no frame is left without its end
   F2  a frame with one wrong bit has the mark on its last beat. The bit is in
       each octet of the FCS, in the payload, in the first and the last octet
-  F3  the MAC's FCS error counter rises by one for each frame with a wrong FCS,
-      a fragment of 1 to 4 octets included: that one never leaves the MAC. With
-      no octet at all behind the start delimiter there is no FCS and no count
+  F3  the MAC's final count of FCS errors is the number of frames with a wrong
+      FCS. A fragment of 1 to 4 octets never leaves the MAC, but counts, with one
+      exception: four octets of 0 are the right FCS of no data. No octet at all
+      behind the start delimiter gives no count. How often each length under 64
+      is sent is fixed (BELOW_64), and so are the two fragments of one octet in
+      a row
   F4  a frame that is too short has the mark, whether its FCS is right or not
   F5  the statistics get one pulse for each counted FCS error and one for each
       marked frame
   F6  that pulse for a wrong FCS comes after the end of its own frame on the
-      wire, and before the first octet of the next one
+      wire, and before the first octet behind the next start delimiter
 
   options  the MAC core gets each option of a PHY through the port. The list of
            them is read from the core's own source
@@ -92,6 +95,7 @@ HARNESS = r"""
 #include "verilated.h"
 #include <cstdio>
 #include <deque>
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -100,9 +104,12 @@ using Bytes = std::vector<unsigned char>;
 enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT, EMPTY, KINDS };
 //! How many frames of each kind must have been sent. Written by hand and not counted from the list: an empty or a
 //! shorter list would agree with itself. Who changes `all_frames` changes this line too.
-constexpr unsigned INVENTORY[KINDS] = {120, 89, 7, 7, 6, 1};
+constexpr unsigned INVENTORY[KINDS] = {121, 89, 7, 7, 6, 2};
 static_assert(INVENTORY[GOOD] && INVENTORY[WRONG_FCS] && INVENTORY[SHORT] && INVENTORY[SHORT_WRONG_FCS] &&
               INVENTORY[FRAGMENT] && INVENTORY[EMPTY], "each kind of frame must be sent at least once");
+//! How often each length under 64 is sent, by hand too.
+const std::map<size_t, unsigned> BELOW_64 = {{0, 1}, {1, 3}, {2, 1}, {3, 1}, {4, 2}, {5, 2},
+                                             {8, 2}, {12, 2}, {14, 2}, {32, 2}, {60, 2}, {63, 2}};
 struct Frame { Bytes wire; Kind kind; };
 struct Received { Bytes data; bool marked; };
 
@@ -153,8 +160,23 @@ static std::vector<Frame> all_frames() {
     fragment(length);
     good(64);
   }
+  frames.push_back({sealed(4), EMPTY}); good(64);     // four octets of 0: the right FCS of no data
   fragment(1); fragment(1); good(64);
   return frames;
+}
+
+//! Whether the lengths under 64 are those of BELOW_64, and one fragment of one octet follows another at once.
+static bool short_ones_sent(const std::vector<Frame> &frames) {
+  std::map<size_t, unsigned> below;
+  unsigned pairs = 0;
+  size_t before = 0;
+  for (auto &frame : frames) {
+    const size_t length = frame.wire.size();
+    if (length < 64) below[length]++;
+    pairs += length == 1 && before == 1;
+    before = length;
+  }
+  return below == BELOW_64 && pairs == 1;
 }
 
 static bool wrong_fcs(const Frame &frame) {
@@ -176,7 +198,7 @@ struct Port {
     if (last) { frames.push_back({open, error != 0}); open.clear(); }
   }
 
-  //! Whether each pulse for a wrong FCS came between the end of its frame and the first octet of the next one.
+  //! Whether each pulse for a wrong FCS came after the end of its frame and before the next frame's first octet.
   bool in_time(const std::vector<Frame> &sent) const {
     const int preamble = 8, gap = 12;
     size_t pulse = 0;
@@ -205,7 +227,8 @@ struct Port {
     const unsigned wrong = INVENTORY[WRONG_FCS] + INVENTORY[SHORT_WRONG_FCS] + INVENTORY[FRAGMENT];
     const unsigned marked = INVENTORY[WRONG_FCS] + INVENTORY[SHORT] + INVENTORY[SHORT_WRONG_FCS];
     const bool ok[6] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS),
-                        count == wrong && all(FRAGMENT) && all(EMPTY), all(SHORT) && all(SHORT_WRONG_FCS),
+                        count == wrong && all(FRAGMENT) && all(EMPTY) && short_ones_sent(sent),
+                        all(SHORT) && all(SHORT_WRONG_FCS),
                         bad_fcs_at.size() == wrong && bad_frame == marked, in_time(sent)};
     printf("%s: %zu frames sent, %zu of %zu arrived, %u wrong FCS expected, %u counted\n",
            name, sent.size(), frames.size(), at, wrong, count);
@@ -379,6 +402,9 @@ BENCH_PLANTS = (
     ("no frame is sent", "frames = all_frames();", "frames;", ("F1", "F2", "F3", "F4", "F5", "F6")),
     ("one short frame is all that is sent", "frames = all_frames();", "frames = {{sealed(60), SHORT}};",
      ("F1", "F2", "F3", "F4", "F5", "F6")),
+    ("no fragment has one octet", "Bytes(length, 0xA5)", "Bytes(length == 1 ? 2 : length, 0xA5)", ("F3",)),
+    ("no fragment of one octet follows another", "fragment(1); fragment(1); good(64);",
+     "fragment(1); good(64); fragment(1);", ("F3",)),
     ("a frame is left without its end", "ok &= p.judge(frames);", "p.open.push_back(0), ok &= p.judge(frames);",
      ("F1",)),
     ("one good frame more arrives, with a wrong octet", "ok &= p.judge(frames);",
@@ -390,9 +416,9 @@ BENCH_PLANTS = (
     ok &= p.judge(more);
   }""", ("F1",)),
 )
-#: What takes the fragments out of HARNESS together with their number, and what the compiler must say to it
+#: What takes the fragments of each length out of HARNESS and sets their number to 0. The compiler must refuse the 0
 NO_FRAGMENTS = (("for (int length : {0, 1, 2, 3, 4})", "for (int length : std::vector<int>())"),
-                ("7, 7, 6, 1}", "7, 7, 0, 0}"))
+                ("7, 7, 6, 2}", "7, 7, 0, 0}"))
 REFUSAL = "each kind of frame must be sent at least once"
 
 
@@ -407,7 +433,7 @@ def planted(source: ModuleType, path: Path, old: str, new: str) -> ModuleType:
 
 
 def kind_refused(work: Path) -> bool:
-    """Whether the bench does not even build when one kind of frame and its number in INVENTORY are taken out."""
+    """Whether the bench does not even build when a kind of frame is taken out and its number in INVENTORY is 0."""
     harness = HARNESS
     for old, new in NO_FRAGMENTS:
         harness = replaced(harness, old, new)
@@ -417,7 +443,7 @@ def kind_refused(work: Path) -> bool:
         refused = False
     except RuntimeError as error:
         refused = REFUSAL in str(error)
-    print(f"[{'PASS' if refused else 'FAIL'}] planted: the fragments and their number are taken out: must not build")
+    print(f"[{'PASS' if refused else 'FAIL'}] planted: no fragment of each length, their number is 0: must not build")
     return refused
 
 

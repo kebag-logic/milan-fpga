@@ -23,8 +23,9 @@
  * milan_datapath counts good frames at its own ports and ignores the two good-frame events from here.
  *
  * Each event crosses to dp_clk_i in a cdc_pulse of its own. Two pulses must be about four clocks of dp_clk_i apart.
- * There is at most one for a frame. The closest two come from two fragments of 1 octet in a row, which are 21 octets
- * apart with preamble and gap: 168 ns at 1 Gb/s.
+ * There is at most one for a frame. The closest FCS errors are two fragments of 1 octet in a row: 21 octets apart on
+ * the wire with preamble and gap, 168 ns at 1 Gb/s. Preamble errors can come closer: a carrier of 1 octet and the gap
+ * are 13 octets, 104 ns. Four clocks at 50 MHz are 80 ns.
  */
 
 `default_nettype none
@@ -79,7 +80,8 @@ module KL_mac_rmon_events #(
   wire rx_bad_w = rx_eof_w &  mac_rx_err_i & HAS_RX_ERR_FLAG_P;
   wire rx_good_w = rx_eof_w & ~rx_bad_w;
 
-  // A count that falls means that the MAC was reset, not that there was an error.
+  // A count that falls means that the MAC was reset, not that there was an error. So the error at which the count wraps
+  // to 0 is lost (#1299).
   logic [31:0] fcs_cnt_r, align_cnt_r;
   logic        fcs_evt_r, align_evt_r;
   always_ff @(posedge mac_clk_i) begin : mac_err_delta

@@ -2,9 +2,11 @@
 # did not look at `last` there, so it stayed in COPY with that word in its
 # FIFO and in its CRC. The next frame then got one octet more in front and a
 # wrong CRC, although it was good (#1297).
-# Such a frame is a CRC error as every other one that is too short. On 8 and
-# 32 bits it leaves nothing. On 64 bits its first word can hold data and the
-# CRC value, and then COPY_LAST gives the data out.
+# Such a frame counts as a CRC error when its CRC comparison fails, as every
+# other frame does. One to three octets always fail. Of four octets, only four
+# zeros do not: they are the CRC value of no data. On 8 and 32 bits the frame
+# leaves nothing. On 64 bits its first word can hold data and the CRC value,
+# and then COPY_LAST gives the data out.
 # Frames of two words or more have the same timing as before.
 --- a/liteeth/mac/crc.py
 +++ b/liteeth/mac/crc.py

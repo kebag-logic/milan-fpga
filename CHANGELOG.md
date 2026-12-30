@@ -121,7 +121,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - It then stood in front of the next frame.
 - So that good frame got a wrong FCS.
 - Now the MAC drops the fragment at its end.
-- It counts as one wrong FCS, as longer fragments do.
+- It counts as one wrong FCS.
 - A LiteEth patch does it: run `sw/litex/patches/apply.sh`.
 
 ## Unreleased - Sync at half the interval

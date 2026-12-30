@@ -25947,9 +25947,10 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
 #  imports. Both are answered against the live install, not against text.
 #
 #  WHAT IT DOES NOT PROVE: that the patches are CORRECT, that upstream still
-#  wants them, or that the built bitstream works. It proves the tree you are
-#  elaborating with is the tree this repository says you should be elaborating
-#  with, which is the property that was silently untrue.
+#  wants them, that nobody changed another line of these files (#1391), or that
+#  the built bitstream works. It proves that the tree you are elaborating
+#  with has this repository's series in it, which is the property that was
+#  silently untrue.
 
 #: The tree keys apply.sh resolves, and how to resolve each from a LiteX
 #: interpreter. Read here rather than restated: `vexiiriscv` is the Scala

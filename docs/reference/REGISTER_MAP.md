@@ -614,7 +614,7 @@ Lane sources:
 |---|---|---|
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
 | `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too | ✅ |
-| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment of 1 to 4 octets, which never leaves the MAC. In an image from before #1292 it always reads 0. In one from before #1297 a fragment of one octet damaged the next frame, and only that one was counted | ✅ |
+| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): a received frame whose FCS comparison fails, also a fragment of 1 to 4 octets, which never leaves the MAC. Four octets of 0 are the right FCS of no data and do not count. The error at which the 32-bit count in the MAC wraps to 0 is lost (#1299). In an image from before #1292 it always reads 0. In one with #1292 but without #1297 a fragment of one octet damaged the next frame, and only that one was counted | ✅ |
 | `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
 | `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
 | `TX_ERROR_UNDERFLOW` | none -- MAC-internal, not exposed | ❌ |
