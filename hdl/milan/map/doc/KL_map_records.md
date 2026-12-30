@@ -5,9 +5,10 @@
 [`KL_map_records`](../KL_map_records.sv) keeps the dynamic audio maps over a power cycle (Milan v1.2 5.3.9.1 and
 5.3.10.1). Each Stream Port with a dynamic map has one record in the non-volatile memory: `0x60 + p` for
 STREAM_PORT_INPUT p, `0x70 + p` for STREAM_PORT_OUTPUT p.
-It is instantiated in `milan_datapath` as `g_af_amr.u_map_records`, in the all-fabric placement only. In the split
-placement the firmware owns the saved maps, and the datapath builds no instance.
-The maps themselves, their edit server, the boot writer and the millisecond tick stay in the datapath.
+It is instantiated in [`KL_chan_maps`](KL_chan_maps.md) as `g_af_amr.u_map_records`, in the all-fabric placement only.
+In the split placement the firmware owns the saved maps, and no instance is built.
+The maps themselves, their edit server and the boot writer are in `KL_chan_maps`. The millisecond tick comes from the
+datapath.
 Its harness is [`tb/verilator/map_records`](../../../../tb/verilator/map_records/README.md).
 
 ## Contents
@@ -61,7 +62,7 @@ written (5), finish (2), or abort (3) after a refusal. The walk drives that face
 rise of the request, or a change of the phase or of the ordinal while it stands, and not each clock of it.
 
 The walk fails when the memory reports an error or ends a read early, when one of the two deadlines below expires, or
-when the server refuses stage 0 or stage 2. Then `amr_rb_r` pulses for one clock, the datapath puts every map back to
+when the server refuses stage 0 or stage 2. Then `amr_rb_r` pulses for one clock, `KL_chan_maps` puts every map back to
 its reset set, and `amr_rs_fail_r` stays up. No partly restored map remains.
 
 **The deadlines.** Two registers count `amr_tick_r`, the millisecond tick:
@@ -79,14 +80,14 @@ The clock is `axis_clk`. `axis_resetn` is asynchronous and active low. It gives 
 
 ## How to modify
 
-The module takes seventeen parameters and gives none a default, so `milan_datapath` names every one.
+The module takes seventeen parameters and gives none a default, so `KL_chan_maps` names every one.
 [README-parameters.md](../README-parameters.md) lists them with their ranges and pairings.
 
 - **Another record format.** Change the byte in `amr_frame_byte`, the judgement in `AS_RRD`, and `AMR_LAYOUT_C`
   together. `scripts/check_nvm_record_space.py` compares that number with the processor's own layout, and the page
   [SAVED_STATE_MATERIALIZATION.md](../../../../docs/design/SAVED_STATE_MATERIALIZATION.md) describes the format.
 - **A larger shape.** The cursors are eight bits and the byte counter eleven. `g_amr_shape_check` stops the build when
-  the output map would not fit them or its record. `milan_datapath` has the same guard outside the placement choice, so
+  the output map would not fit them or its record. `KL_chan_maps` has the same guard outside the placement choice, so
   change both. [README-parameters.md](../README-parameters.md#validation) says what neither checks.
 - **Another deadline.** The three `*_MS_P` parameters, at most 2000 ms. The 500 ms of the window and of the wait
   between attempts are fixed in the machine.

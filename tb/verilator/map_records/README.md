@@ -10,7 +10,7 @@ bits the module does not read.
 
 **What this suite owns.** [`KL_map_records`](../../../hdl/milan/map/KL_map_records.sv) as a module: the records of the
 dynamic audio maps (Milan v1.2 5.3.9.1 and 5.3.10.1), when they are written, and what a power-up makes of them. The
-maps, their edit server and the boot writer stay in the datapath. The path from a controller's command to the memory
+maps, their edit server and the boot writer are in `KL_chan_maps`. The path from a controller's command to the memory
 window and back is `milan_dp`'s, in its `dynmap`, `maprec8` and `maprec4` legs.
 
 ## Contents
@@ -119,5 +119,5 @@ Each change takes effect at the next `make`.
 ## The name map
 
 [`move_proof/p5.map`](move_proof/p5.map) pairs each inner name of the module with its path in the datapath, under
-`g_af_amr.u_map_records`. `scripts/probe_paths.py --map` reads it, and reports a bench or a waiver that names one
+`u_chan_maps.g_af_amr.u_map_records`. `scripts/probe_paths.py --map` reads it, and reports a bench or a waiver that names one
 without that path. This suite does not read it.

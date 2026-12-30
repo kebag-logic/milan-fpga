@@ -21,7 +21,7 @@ Dirty submodules invalidate local evidence.
 | Path | Pin | Purpose | Root integration |
 |---|---|---|---|
 | `external` | `efeb541ae5fe1e078332d8462dca2fc2d9cb8db5` | Historical Ethernet MAC RTL | No active product consumer |
-| `gptp-processor` | `488cca09541604d1f6420e868c34625e8a8ac73f` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
+| `gptp-processor` | `24e1d38788a2b15ad07277654c1c75dc41233292` | Fabric gPTP engine | `KL_gptp_shadow.sv` |
 | `protocol-processor` | `801ef2283ec793e35a2590fc6593c90313a64041` | ADP, ACMP, AECP, and SRP | `KL_pp_shadow.sv` |
 | `third_party/lwSRP` | `e27b34c9231abaa862bdb73f807238b330aa4c51` | Bare-metal MRP, MSRP and MVRP | `sw/firmware/ctrl/srp/srp_mbx.c` |
 | `third_party/tsn-c-stack` | `5a07d9b7d87298f04b15aa28f0304ec88b0aef81` | Portable ADP, ACMP and MAAP cores | `sw/firmware/ctrl` mailbox adapters |
@@ -1337,6 +1337,33 @@ A rate window kept across our step loses one answer.
 
 A new case there steps that clock.
 
+The next move takes the gPTP gitlink to `24e1d387`.
+
+It fast-forwards `488cca09` on the donor's `main`.
+
+| Issue | Merged PR | Parent-visible result |
+|---|---|---|
+| #1337, a clock step between t2 and t3 of our own Pdelay answer | [#128](https://github.com/Mister-M-alt/FPGA-gPTP/pull/128) | The parent marks each arrival time that waits while the PHC steps, and the engine keeps the mark with t2 until our launch is reported. If it stands then, no Pdelay_Resp_Follow_Up is sent. The neighbour counts one lost response. |
+| #1343, a settime between t1 and t4 of our own exchange | [#128](https://github.com/Mister-M-alt/FPGA-gPTP/pull/128) | Such an exchange measures nothing, as after a step of the servo. The last good delay and asCapable stay. |
+
+The engine has two new input ports.
+
+`phc_step_eff_i` says that the PHC steps in this clock.
+
+`rx_ts_stale_i` marks an arrival time from before a step.
+
+`KL_gptp_shadow` drives both.
+
+No top-level port, parameter or register changes.
+
+`gptp_ucode.hex` does not change; the pin has its own ledger row.
+
+The donor's engine suite grades it, with 17 planted defects.
+
+`gptp_txts` plants three defects in the parent's wiring.
+
+One older gap stays open as #1347.
+
 ## Initialize safely
 
 Firmware and root gates use these five submodules.
@@ -1442,10 +1469,10 @@ The parent carries it to the CRF servo (#545).
 
 Window overlap preserves lock until measured correction completes.
 
-- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md)
-- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md)
-- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md)
-- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md)
+- [Manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/MANAGER.md)
+- [Integration guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/INTEGRATION.md)
+- [HDL guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/HDL_DEVELOPER.md)
+- [Test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/TEST_DEVELOPER.md)
 
 Processor PR 156 resolves both former RX-interface contradictions.
 

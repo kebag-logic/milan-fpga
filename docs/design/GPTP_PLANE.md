@@ -30,10 +30,10 @@ This page defines parent integration.
 
 | Reader | Parent guide | Engine guide |
 |---|---|---|
-| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md) |
-| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md) |
-| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/HDL_DEVELOPER.md) |
-| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/TEST_DEVELOPER.md) |
+| Project manager | [Manager](../guides/gptp/MANAGER.md) | [`MANAGER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/MANAGER.md) |
+| System integrator | [Integrator](../guides/gptp/SYSTEM_INTEGRATOR.md) | [`INTEGRATION.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/INTEGRATION.md) |
+| HDL developer | [HDL developer](../guides/gptp/HDL_DEVELOPER.md) | [`HDL_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/HDL_DEVELOPER.md) |
+| Test developer | [Test developer](../guides/gptp/TEST_DEVELOPER.md) | [`TEST_DEVELOPER.md`](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/TEST_DEVELOPER.md) |
 
 Parent guides own integration behavior.
 
@@ -216,7 +216,7 @@ A lasting wrong ratio clears asCapable at the fifth exchange.
 
 A clock that slews faster than that loses it too.
 
-The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
+The [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/INTEGRATION.md#neighbor-rate-ratio) lists what passes unseen or untested.
 
 The donor's engine suite grades this.
 
@@ -299,6 +299,54 @@ Each identity change produces one uncertainty episode.
 GPTP_GM_CHANGED increments once.
 
 The physical five-step repeat remains issue #621's later acceptance.
+
+### Our answer during PHC steps
+
+Our answer to a Pdelay_Req carries two own times.
+
+`t2` is the arrival of the request.
+
+`t3` is the launch of our Pdelay_Resp.
+
+A PHC step between them falsifies their difference.
+
+The neighbour would then compute a wrong link delay.
+
+So the plane sends no Pdelay_Resp_Follow_Up (#1337).
+
+The neighbour counts one lost response.
+
+It asks again after a second.
+
+In 802.1AS-2011 the fifth in a row clears asCapable.
+
+In 802.1AS-2020 the eleventh does.
+
+So one step alone never clears it.
+
+A step above about 1 ms can cost two.
+
+The servo's steps count, and a settime from software.
+
+A stopped PHC or a new increment is not marked.
+
+The plane marks each waiting arrival time at a step.
+
+The engine gets that mark with the time.
+
+It then watches for steps until our launch is reported.
+
+Our own exchange follows the same rule (#1343).
+
+No step can change our link delay or asCapable.
+
+Three benches grade this rule.
+
+`gptp_plane` grades the engine's half.
+
+`gptp_txts` grades the plane's half, at every clock.
+
+`gptp_shadow` lets the servo itself make the step.
 
 ## Timestamp boundaries
 

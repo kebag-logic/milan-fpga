@@ -27,7 +27,7 @@ DUT_READER_DISPOSITIONS = {
         "requires the sweep of the compiled copy to contradict the generated page on the named register, after "
         "clean copies; the page, which comes from the text, is what is tested, and the compiled block is the judge",
     "tb/verilator/milan_dp/gen_short_widths.py":
-        "planted copies (#1316); it takes one bit from one of the two widths in a copy of milan_datapath.sv, once the "
+        "planted copies (#1316); it takes one bit from one of the two widths in a copy of KL_chan_maps.sv, once the "
         "width's text is found exactly once, and the elaboration of the copy must stop at the guard's own message; "
         "no value is read out of the RTL",
     "tb/verilator/adp_tx/mutants.py":
