@@ -50,7 +50,7 @@ hdl/ieee1722/crf/KL_mmcm_drp_servo.sv  block=servo_engine  lines=346 depth=6  # 
 hdl/ieee1722/crf/KL_mtt_round.sv  module=KL_mtt_round  banner=83
 hdl/ieee1722/maap/KL_maap.sv  block=maap_sm  lines=161 depth=6
 hdl/ieee17221/adp/adp_tx_arbiter.sv  unnamed_blocks=1
-hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=890 unnamed_blocks=5  # the offset to the grandmaster and its time, three words (#1007)
+hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  lines=905 unnamed_blocks=5  # #1337: the mark of an arrival time from before a PHC step
 hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv  module=KL_gptp_shadow  ports=71  # the offset to the grandmaster and its time, three words (#1007)
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  lines=713
 hdl/ieee8021as/gptp_plane/KL_gptp_txret.sv  block=seal_state  lines=106
@@ -69,10 +69,11 @@ hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62
 hdl/milan/mailbox/KL_mbx_dma.sv  block=transfer  lines=113 depth=6
 hdl/milan/mailbox/KL_mbx_rx.sv  lines=696  # names that say what a signal holds; the longer ones break 11 lines; the range test has its own register (#1316)
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
+hdl/milan/map/KL_chan_maps.sv  lines=1167  # the stores, the check of an edit and the block that writes them for every writer, moved from hdl/milan/milan_datapath.sv, whose count drops by 894
+hdl/milan/map/KL_chan_maps.sv  block=amap_edit_commit  lines=159 depth=6  # moved from hdl/milan/milan_datapath.sv block amap_edit_commit
+hdl/milan/map/KL_chan_maps.sv  block=amap_edit_validate  lines=181  # moved from hdl/milan/milan_datapath.sv block amap_edit_validate
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6215 unnamed_blocks=1  # from 6179: the offset to the grandmaster and its time, three words (#1007), and how many bits an output map's owner and cluster need, computed from the shape, with the two guards (#1316). 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=5321 unnamed_blocks=1  # 6215 before KL_chan_maps took the channel maps, 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=166  # the control face as eleven structs of KL_mbx_pkg (#1308); 227 ports before, with the MAC's mark for a wrong FCS (#1035)
-hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
-hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181
 hdl/milan/query/KL_counter_query.sv  unnamed_blocks=4  # moved verbatim from hdl/milan/milan_datapath.sv, whose count drops from 5 to 1

@@ -1,0 +1,289 @@
+# P6: the channel maps of milan_datapath moved into u_chan_maps
+# (KL_chan_maps), with u_map_query and u_map_records in it. One row per
+# register, memory and net that the proof of the move pairs: the parent's
+# name, then its path in the head, as scripts/proof_name_map.py reads them.
+# The third column names the shapes of a name that only one placement builds.
+amap_boot_busy_w                               u_chan_maps.amap_boot_busy_w
+amap_boot_drain_r                              u_chan_maps.amap_boot_drain_r
+amap_boot_iaddr_w                              u_chan_maps.amap_boot_iaddr_w
+amap_boot_iword_w                              u_chan_maps.amap_boot_iword_w
+amap_boot_iwr_w                                u_chan_maps.amap_boot_iwr_w
+amap_boot_k_r                                  u_chan_maps.amap_boot_k_r
+amap_boot_last_r                               u_chan_maps.amap_boot_last_r
+amap_boot_oword_w                              u_chan_maps.amap_boot_oword_w
+amap_boot_owr_w                                u_chan_maps.amap_boot_owr_w
+amap_boot_r                                    u_chan_maps.amap_boot_r
+amap_boot_wr_w                                 u_chan_maps.amap_boot_wr_w
+amap_boot_wrap_w                               u_chan_maps.amap_boot_wrap_w
+amap_edit_accept_w                             u_chan_maps.amap_edit_accept_w
+amap_edit_beat_w                               u_chan_maps.amap_edit_beat_w
+amap_edit_cc_w                                 u_chan_maps.amap_edit_cc_w
+amap_edit_changed_r                            u_chan_maps.amap_edit_changed_r
+amap_edit_co_w                                 u_chan_maps.amap_edit_co_w
+amap_edit_commit_ok_w                          u_chan_maps.amap_edit_commit_ok_w
+amap_edit_context_w                            u_chan_maps.amap_edit_context_w
+amap_edit_count_r                              u_chan_maps.amap_edit_count_r
+amap_edit_dynamic_w                            u_chan_maps.amap_edit_dynamic_w
+amap_edit_iclaim_expect_r                      u_chan_maps.amap_edit_iclaim_expect_r
+amap_edit_iclaim_v_r                           u_chan_maps.amap_edit_iclaim_v_r
+amap_edit_iclaim_word_r                        u_chan_maps.amap_edit_iclaim_word_r
+amap_edit_in_change_w                          u_chan_maps.amap_edit_in_change_w
+amap_edit_in_key_v_w                           u_chan_maps.amap_edit_in_key_v_w
+amap_edit_in_key_w                             u_chan_maps.amap_edit_in_key_w
+amap_edit_in_live_w                            u_chan_maps.amap_edit_in_live_w
+amap_edit_in_word_w                            u_chan_maps.amap_edit_in_word_w
+amap_edit_index_r                              u_chan_maps.amap_edit_index_r
+amap_edit_iwr_addr_r                           u_chan_maps.amap_edit_iwr_addr_r
+amap_edit_iwr_p_r                              u_chan_maps.amap_edit_iwr_p_r
+amap_edit_iwr_word_r                           u_chan_maps.amap_edit_iwr_word_r
+amap_edit_live_wr_p                            u_chan_maps.amap_edit_live_wr_p
+amap_edit_oclaim_cluster_r                     u_chan_maps.amap_edit_oclaim_cluster_r
+amap_edit_oclaim_expect_r                      u_chan_maps.amap_edit_oclaim_expect_r
+amap_edit_oclaim_v_r                           u_chan_maps.amap_edit_oclaim_v_r
+amap_edit_oclaim_word_r                        u_chan_maps.amap_edit_oclaim_word_r
+amap_edit_out_change_w                         u_chan_maps.amap_edit_out_change_w
+amap_edit_out_claim_stream_w                   u_chan_maps.amap_edit_out_claim_stream_w
+amap_edit_out_cluster_w                        u_chan_maps.amap_edit_out_cluster_w
+amap_edit_out_enc_w                            u_chan_maps.amap_edit_out_enc_w
+amap_edit_out_key_v_w                          u_chan_maps.amap_edit_out_key_v_w
+amap_edit_out_key_w                            u_chan_maps.amap_edit_out_key_w
+amap_edit_out_live_w                           u_chan_maps.amap_edit_out_live_w
+amap_edit_out_owner_v_w                        u_chan_maps.amap_edit_out_owner_v_w
+amap_edit_out_owner_w                          u_chan_maps.amap_edit_out_owner_w
+amap_edit_out_word_w                           u_chan_maps.amap_edit_out_word_w
+amap_edit_owr_p_r                              u_chan_maps.amap_edit_owr_p_r
+amap_edit_owr_slot_r                           u_chan_maps.amap_edit_owr_slot_r
+amap_edit_owr_word_r                           u_chan_maps.amap_edit_owr_word_r
+amap_edit_remove_r                             u_chan_maps.amap_edit_remove_r
+amap_edit_sc_w                                 u_chan_maps.amap_edit_sc_w
+amap_edit_seen_phase_r                         u_chan_maps.amap_edit_seen_phase_r
+amap_edit_seen_r                               u_chan_maps.amap_edit_seen_r
+amap_edit_seen_rec_r                           u_chan_maps.amap_edit_seen_rec_r
+amap_edit_si_w                                 u_chan_maps.amap_edit_si_w
+amap_edit_txn_active_r                         u_chan_maps.amap_edit_txn_active_r
+amap_edit_type_r                               u_chan_maps.amap_edit_type_r
+amap_edit_validate.ipbase_c                    u_chan_maps.amap_edit_validate.ipbase_c
+amap_edit_validate.ipcls_c                     u_chan_maps.amap_edit_validate.ipcls_c
+amap_edit_validate.istream_ok_c                u_chan_maps.amap_edit_validate.istream_ok_c
+amap_edit_validate.ostream_ok_c                u_chan_maps.amap_edit_validate.ostream_ok_c
+amap_edit_validate.ostreaming_c                u_chan_maps.amap_edit_validate.ostreaming_c
+amap_in_boot_w                                 u_chan_maps.amap_in_boot_w
+amap_in_ch_w                                   u_chan_maps.amap_in_ch_w
+amap_out_boot_w                                u_chan_maps.amap_out_boot_w
+amap_out_cluster_r                             u_chan_maps.amap_out_cluster_r
+amap_out_cluster_w                             u_chan_maps.amap_out_cluster_w
+amap_out_owner_r                               u_chan_maps.amap_out_owner_r
+amap_out_owner_v_r                             u_chan_maps.amap_out_owner_v_r
+amap_out_owner_w                               u_chan_maps.amap_out_owner_w
+amap_sweep_busy_w                              u_chan_maps.amap_sweep_busy_w
+amr_ed_count_r                                 u_chan_maps.amr_ed_count_r
+amr_ed_index_r                                 u_chan_maps.amr_ed_index_r
+amr_ed_phase_r                                 u_chan_maps.amr_ed_phase_r
+amr_ed_rec_r                                   u_chan_maps.amr_ed_rec_r
+amr_ed_record_r                                u_chan_maps.amr_ed_record_r
+amr_ed_remove_r                                u_chan_maps.amr_ed_remove_r
+amr_ed_req_r                                   u_chan_maps.amr_ed_req_r
+amr_ed_type_r                                  u_chan_maps.amr_ed_type_r
+amr_own_r                                      u_chan_maps.amr_own_r
+amr_rb_r                                       u_chan_maps.amr_rb_r
+amr_rs_fail_r                                  u_chan_maps.amr_rs_fail_r
+amr_rs_valid_r                                 u_chan_maps.amr_rs_valid_r
+cfg_cmap_cluster_w                             u_chan_maps.cfg_cmap_cluster_w
+cfg_cmap_entry_w                               u_chan_maps.cfg_cmap_entry_w
+cfg_cmap_port_w                                u_chan_maps.cfg_cmap_port_w
+g_af_amr.u_map_records                         u_chan_maps.g_af_amr.u_map_records                         only:*-fabric
+g_af_amr.u_map_records.amap_edit_index_r       u_chan_maps.g_af_amr.u_map_records.amap_edit_index_r       only:*-fabric
+g_af_amr.u_map_records.amap_edit_live_wr_p     u_chan_maps.g_af_amr.u_map_records.amap_edit_live_wr_p     only:*-fabric
+g_af_amr.u_map_records.amap_edit_txn_active_r  u_chan_maps.g_af_amr.u_map_records.amap_edit_txn_active_r  only:*-fabric
+g_af_amr.u_map_records.amap_edit_type_r        u_chan_maps.g_af_amr.u_map_records.amap_edit_type_r        only:*-fabric
+g_af_amr.u_map_records.amap_in_boot_w          u_chan_maps.g_af_amr.u_map_records.amap_in_boot_w          only:*-fabric
+g_af_amr.u_map_records.amap_in_store_r         u_chan_maps.g_af_amr.u_map_records.amap_in_store_r         only:*-fabric
+g_af_amr.u_map_records.amap_out_boot_w         u_chan_maps.g_af_amr.u_map_records.amap_out_boot_w         only:*-fabric
+g_af_amr.u_map_records.amap_out_cluster_r      u_chan_maps.g_af_amr.u_map_records.amap_out_cluster_r      only:*-fabric
+g_af_amr.u_map_records.amap_out_owner_r        u_chan_maps.g_af_amr.u_map_records.amap_out_owner_r        only:*-fabric
+g_af_amr.u_map_records.amap_out_owner_v_r      u_chan_maps.g_af_amr.u_map_records.amap_out_owner_v_r      only:*-fabric
+g_af_amr.u_map_records.amap_sweep_busy_w       u_chan_maps.g_af_amr.u_map_records.amap_sweep_busy_w       only:*-fabric
+g_af_amr.u_map_records.amr_abort_r             u_chan_maps.g_af_amr.u_map_records.amr_abort_r             only:*-fabric
+g_af_amr.u_map_records.amr_agg_r               u_chan_maps.g_af_amr.u_map_records.amr_agg_r               only:*-fabric
+g_af_amr.u_map_records.amr_agg_x_r             u_chan_maps.g_af_amr.u_map_records.amr_agg_x_r             only:*-fabric
+g_af_amr.u_map_records.amr_alarm_r             u_chan_maps.g_af_amr.u_map_records.amr_alarm_r             only:*-fabric
+g_af_amr.u_map_records.amr_armed_r             u_chan_maps.g_af_amr.u_map_records.amr_armed_r             only:*-fabric
+g_af_amr.u_map_records.amr_bi_r                u_chan_maps.g_af_amr.u_map_records.amr_bi_r                only:*-fabric
+g_af_amr.u_map_records.amr_cnt_w               u_chan_maps.g_af_amr.u_map_records.amr_cnt_w               only:*-fabric
+g_af_amr.u_map_records.amr_crc_nx_w            u_chan_maps.g_af_amr.u_map_records.amr_crc_nx_w            only:*-fabric
+g_af_amr.u_map_records.amr_crc_r               u_chan_maps.g_af_amr.u_map_records.amr_crc_r               only:*-fabric
+g_af_amr.u_map_records.amr_deb_r               u_chan_maps.g_af_amr.u_map_records.amr_deb_r               only:*-fabric
+g_af_amr.u_map_records.amr_dirty_r             u_chan_maps.g_af_amr.u_map_records.amr_dirty_r             only:*-fabric
+g_af_amr.u_map_records.amr_dyn_w               u_chan_maps.g_af_amr.u_map_records.amr_dyn_w               only:*-fabric
+g_af_amr.u_map_records.amr_e_b1_r              u_chan_maps.g_af_amr.u_map_records.amr_e_b1_r              only:*-fabric
+g_af_amr.u_map_records.amr_e_b3_r              u_chan_maps.g_af_amr.u_map_records.amr_e_b3_r              only:*-fabric
+g_af_amr.u_map_records.amr_e_b5_r              u_chan_maps.g_af_amr.u_map_records.amr_e_b5_r              only:*-fabric
+g_af_amr.u_map_records.amr_e_ff_r              u_chan_maps.g_af_amr.u_map_records.amr_e_ff_r              only:*-fabric
+g_af_amr.u_map_records.amr_e_z_r               u_chan_maps.g_af_amr.u_map_records.amr_e_z_r               only:*-fabric
+g_af_amr.u_map_records.amr_ed_count_r          u_chan_maps.g_af_amr.u_map_records.amr_ed_count_r          only:*-fabric
+g_af_amr.u_map_records.amr_ed_index_r          u_chan_maps.g_af_amr.u_map_records.amr_ed_index_r          only:*-fabric
+g_af_amr.u_map_records.amr_ed_phase_r          u_chan_maps.g_af_amr.u_map_records.amr_ed_phase_r          only:*-fabric
+g_af_amr.u_map_records.amr_ed_rec_r            u_chan_maps.g_af_amr.u_map_records.amr_ed_rec_r            only:*-fabric
+g_af_amr.u_map_records.amr_ed_record_r         u_chan_maps.g_af_amr.u_map_records.amr_ed_record_r         only:*-fabric
+g_af_amr.u_map_records.amr_ed_remove_r         u_chan_maps.g_af_amr.u_map_records.amr_ed_remove_r         only:*-fabric
+g_af_amr.u_map_records.amr_ed_req_r            u_chan_maps.g_af_amr.u_map_records.amr_ed_req_r            only:*-fabric
+g_af_amr.u_map_records.amr_ed_type_r           u_chan_maps.g_af_amr.u_map_records.amr_ed_type_r           only:*-fabric
+g_af_amr.u_map_records.amr_ek_r                u_chan_maps.g_af_amr.u_map_records.amr_ek_r                only:*-fabric
+g_af_amr.u_map_records.amr_erec_w              u_chan_maps.g_af_amr.u_map_records.amr_erec_w              only:*-fabric
+g_af_amr.u_map_records.amr_eu_r                u_chan_maps.g_af_amr.u_map_records.amr_eu_r                only:*-fabric
+g_af_amr.u_map_records.amr_expire_w            u_chan_maps.g_af_amr.u_map_records.amr_expire_w            only:*-fabric
+g_af_amr.u_map_records.amr_fails_r             u_chan_maps.g_af_amr.u_map_records.amr_fails_r             only:*-fabric
+g_af_amr.u_map_records.amr_fbyte_w             u_chan_maps.g_af_amr.u_map_records.amr_fbyte_w             only:*-fabric
+g_af_amr.u_map_records.amr_gk_r                u_chan_maps.g_af_amr.u_map_records.amr_gk_r                only:*-fabric
+g_af_amr.u_map_records.amr_go_r                u_chan_maps.g_af_amr.u_map_records.amr_go_r                only:*-fabric
+g_af_amr.u_map_records.amr_hcrc_r              u_chan_maps.g_af_amr.u_map_records.amr_hcrc_r              only:*-fabric
+g_af_amr.u_map_records.amr_hframe_r            u_chan_maps.g_af_amr.u_map_records.amr_hframe_r            only:*-fabric
+g_af_amr.u_map_records.amr_hid_r               u_chan_maps.g_af_amr.u_map_records.amr_hid_r               only:*-fabric
+g_af_amr.u_map_records.amr_idx_r               u_chan_maps.g_af_amr.u_map_records.amr_idx_r               only:*-fabric
+g_af_amr.u_map_records.amr_k_r                 u_chan_maps.g_af_amr.u_map_records.amr_k_r                 only:*-fabric
+g_af_amr.u_map_records.amr_keys_w              u_chan_maps.g_af_amr.u_map_records.amr_keys_w              only:*-fabric
+g_af_amr.u_map_records.amr_li_live_w           u_chan_maps.g_af_amr.u_map_records.amr_li_live_w           only:*-fabric
+g_af_amr.u_map_records.amr_li_r                u_chan_maps.g_af_amr.u_map_records.amr_li_r                only:*-fabric
+g_af_amr.u_map_records.amr_lo_live_w           u_chan_maps.g_af_amr.u_map_records.amr_lo_live_w           only:*-fabric
+g_af_amr.u_map_records.amr_lo_r                u_chan_maps.g_af_amr.u_map_records.amr_lo_r                only:*-fabric
+g_af_amr.u_map_records.amr_malformed_r         u_chan_maps.g_af_amr.u_map_records.amr_malformed_r         only:*-fabric
+g_af_amr.u_map_records.amr_mscnt_r             u_chan_maps.g_af_amr.u_map_records.amr_mscnt_r             only:*-fabric
+g_af_amr.u_map_records.amr_nxt_k_w             u_chan_maps.g_af_amr.u_map_records.amr_nxt_k_w             only:*-fabric
+g_af_amr.u_map_records.amr_nxt_v_w             u_chan_maps.g_af_amr.u_map_records.amr_nxt_v_w             only:*-fabric
+g_af_amr.u_map_records.amr_ok_r                u_chan_maps.g_af_amr.u_map_records.amr_ok_r                only:*-fabric
+g_af_amr.u_map_records.amr_out_w               u_chan_maps.g_af_amr.u_map_records.amr_out_w               only:*-fabric
+g_af_amr.u_map_records.amr_own_r               u_chan_maps.g_af_amr.u_map_records.amr_own_r               only:*-fabric
+g_af_amr.u_map_records.amr_pb_r                u_chan_maps.g_af_amr.u_map_records.amr_pb_r                only:*-fabric
+g_af_amr.u_map_records.amr_pcls_w              u_chan_maps.g_af_amr.u_map_records.amr_pcls_w              only:*-fabric
+g_af_amr.u_map_records.amr_ph5_r               u_chan_maps.g_af_amr.u_map_records.amr_ph5_r               only:*-fabric
+g_af_amr.u_map_records.amr_plen_b_w            u_chan_maps.g_af_amr.u_map_records.amr_plen_b_w            only:*-fabric
+g_af_amr.u_map_records.amr_plen_w              u_chan_maps.g_af_amr.u_map_records.amr_plen_w              only:*-fabric
+g_af_amr.u_map_records.amr_port_w              u_chan_maps.g_af_amr.u_map_records.amr_port_w              only:*-fabric
+g_af_amr.u_map_records.amr_prog_w              u_chan_maps.g_af_amr.u_map_records.amr_prog_w              only:*-fabric
+g_af_amr.u_map_records.amr_r_r                 u_chan_maps.g_af_amr.u_map_records.amr_r_r                 only:*-fabric
+g_af_amr.u_map_records.amr_rb_r                u_chan_maps.g_af_amr.u_map_records.amr_rb_r                only:*-fabric
+g_af_amr.u_map_records.amr_refuse_r            u_chan_maps.g_af_amr.u_map_records.amr_refuse_r            only:*-fabric
+g_af_amr.u_map_records.amr_req_r               u_chan_maps.g_af_amr.u_map_records.amr_req_r               only:*-fabric
+g_af_amr.u_map_records.amr_rid_w               u_chan_maps.g_af_amr.u_map_records.amr_rid_w               only:*-fabric
+g_af_amr.u_map_records.amr_rmask_w             u_chan_maps.g_af_amr.u_map_records.amr_rmask_w             only:*-fabric
+g_af_amr.u_map_records.amr_rready_w            u_chan_maps.g_af_amr.u_map_records.amr_rready_w            only:*-fabric
+g_af_amr.u_map_records.amr_rs_fail_r           u_chan_maps.g_af_amr.u_map_records.amr_rs_fail_r           only:*-fabric
+g_af_amr.u_map_records.amr_rs_hold_r           u_chan_maps.g_af_amr.u_map_records.amr_rs_hold_r           only:*-fabric
+g_af_amr.u_map_records.amr_rs_run_w            u_chan_maps.g_af_amr.u_map_records.amr_rs_run_w            only:*-fabric
+g_af_amr.u_map_records.amr_rs_valid_r          u_chan_maps.g_af_amr.u_map_records.amr_rs_valid_r          only:*-fabric
+g_af_amr.u_map_records.amr_rs_w                u_chan_maps.g_af_amr.u_map_records.amr_rs_w                only:*-fabric
+g_af_amr.u_map_records.amr_scan_r              u_chan_maps.g_af_amr.u_map_records.amr_scan_r              only:*-fabric
+g_af_amr.u_map_records.amr_set_r_w             u_chan_maps.g_af_amr.u_map_records.amr_set_r_w             only:*-fabric
+g_af_amr.u_map_records.amr_set_w               u_chan_maps.g_af_amr.u_map_records.amr_set_w               only:*-fabric
+g_af_amr.u_map_records.amr_src_r               u_chan_maps.g_af_amr.u_map_records.amr_src_r               only:*-fabric
+g_af_amr.u_map_records.amr_srec_w              u_chan_maps.g_af_amr.u_map_records.amr_srec_w              only:*-fabric
+g_af_amr.u_map_records.amr_st_r                u_chan_maps.g_af_amr.u_map_records.amr_st_r                only:*-fabric
+g_af_amr.u_map_records.amr_stage_r             u_chan_maps.g_af_amr.u_map_records.amr_stage_r             only:*-fabric
+g_af_amr.u_map_records.amr_step_r              u_chan_maps.g_af_amr.u_map_records.amr_step_r              only:*-fabric
+g_af_amr.u_map_records.amr_sv_w                u_chan_maps.g_af_amr.u_map_records.amr_sv_w                only:*-fabric
+g_af_amr.u_map_records.amr_taint_r             u_chan_maps.g_af_amr.u_map_records.amr_taint_r             only:*-fabric
+g_af_amr.u_map_records.amr_tick_r              u_chan_maps.g_af_amr.u_map_records.amr_tick_r              only:*-fabric
+g_af_amr.u_map_records.amr_unused_r            u_chan_maps.g_af_amr.u_map_records.amr_unused_r            only:*-fabric
+g_af_amr.u_map_records.amr_waiting_w           u_chan_maps.g_af_amr.u_map_records.amr_waiting_w           only:*-fabric
+g_af_amr.u_map_records.amr_wd_r                u_chan_maps.g_af_amr.u_map_records.amr_wd_r                only:*-fabric
+g_af_amr.u_map_records.amr_we_r                u_chan_maps.g_af_amr.u_map_records.amr_we_r                only:*-fabric
+g_af_amr.u_map_records.amr_wvalid_w            u_chan_maps.g_af_amr.u_map_records.amr_wvalid_w            only:*-fabric
+g_af_amr.u_map_records.axis_clk                u_chan_maps.g_af_amr.u_map_records.axis_clk                only:*-fabric
+g_af_amr.u_map_records.axis_resetn             u_chan_maps.g_af_amr.u_map_records.axis_resetn             only:*-fabric
+g_af_amr.u_map_records.mrec_done_w             u_chan_maps.g_af_amr.u_map_records.mrec_done_w             only:*-fabric
+g_af_amr.u_map_records.mrec_err_w              u_chan_maps.g_af_amr.u_map_records.mrec_err_w              only:*-fabric
+g_af_amr.u_map_records.mrec_gnt_w              u_chan_maps.g_af_amr.u_map_records.mrec_gnt_w              only:*-fabric
+g_af_amr.u_map_records.mrec_rdata_w            u_chan_maps.g_af_amr.u_map_records.mrec_rdata_w            only:*-fabric
+g_af_amr.u_map_records.mrec_rvalid_w           u_chan_maps.g_af_amr.u_map_records.mrec_rvalid_w           only:*-fabric
+g_af_amr.u_map_records.mrec_wready_w           u_chan_maps.g_af_amr.u_map_records.mrec_wready_w           only:*-fabric
+g_af_amr.u_map_records.pp_amap_edit_data_w     u_chan_maps.g_af_amr.u_map_records.pp_amap_edit_data_w     only:*-fabric
+g_af_amr.u_map_records.pp_amap_edit_req_w      u_chan_maps.g_af_amr.u_map_records.pp_amap_edit_req_w      only:*-fabric
+g_af_amr.u_map_records.pp_restore_closed_w     u_chan_maps.g_af_amr.u_map_records.pp_restore_closed_w     only:*-fabric
+g_af_amr.u_map_records.pp_restore_done_w       u_chan_maps.g_af_amr.u_map_records.pp_restore_done_w       only:*-fabric
+g_af_amr.u_map_records.pp_restore_go_w         u_chan_maps.g_af_amr.u_map_records.pp_restore_go_w         only:*-fabric
+g_af_amr.u_map_records.pp_restore_rb_w         u_chan_maps.g_af_amr.u_map_records.pp_restore_rb_w         only:*-fabric
+g_af_amr.u_map_records.pp_rs_cause_w           u_chan_maps.g_af_amr.u_map_records.pp_rs_cause_w           only:*-fabric
+g_sp_amap_enc.enc_r                            u_chan_maps.g_sp_amap_enc.enc_r                            only:*-split
+pp_amap_data_w                                 u_chan_maps.pp_amap_data_w
+pp_amap_desc_index_w                           u_chan_maps.pp_amap_desc_index_w
+pp_amap_desc_type_w                            u_chan_maps.pp_amap_desc_type_w
+pp_amap_edit_count_w                           u_chan_maps.pp_amap_edit_count_w
+pp_amap_edit_data_w                            u_chan_maps.pp_amap_edit_data_w
+pp_amap_edit_desc_index_w                      u_chan_maps.pp_amap_edit_desc_index_w
+pp_amap_edit_desc_type_w                       u_chan_maps.pp_amap_edit_desc_type_w
+pp_amap_edit_phase_w                           u_chan_maps.pp_amap_edit_phase_w
+pp_amap_edit_rec_w                             u_chan_maps.pp_amap_edit_rec_w
+pp_amap_edit_record_w                          u_chan_maps.pp_amap_edit_record_w
+pp_amap_edit_remove_w                          u_chan_maps.pp_amap_edit_remove_w
+pp_amap_edit_req_w                             u_chan_maps.pp_amap_edit_req_w
+pp_amap_edit_wait_w                            u_chan_maps.pp_amap_edit_wait_w
+pp_amap_map_index_w                            u_chan_maps.pp_amap_map_index_w
+pp_amap_rec_w                                  u_chan_maps.pp_amap_rec_w
+pp_amap_req_w                                  u_chan_maps.pp_amap_req_w
+pp_amap_sel_w                                  u_chan_maps.pp_amap_sel_w
+pp_amap_wait_w                                 u_chan_maps.pp_amap_wait_w
+ppo_amap_edit_count_w                          u_chan_maps.ppo_amap_edit_count_w
+ppo_amap_edit_desc_index_w                     u_chan_maps.ppo_amap_edit_desc_index_w
+ppo_amap_edit_desc_type_w                      u_chan_maps.ppo_amap_edit_desc_type_w
+ppo_amap_edit_phase_w                          u_chan_maps.ppo_amap_edit_phase_w
+ppo_amap_edit_rec_w                            u_chan_maps.ppo_amap_edit_rec_w
+ppo_amap_edit_record_w                         u_chan_maps.ppo_amap_edit_record_w
+ppo_amap_edit_remove_w                         u_chan_maps.ppo_amap_edit_remove_w
+ppo_amap_edit_req_w                            u_chan_maps.ppo_amap_edit_req_w
+u_map_query                                    u_chan_maps.u_map_query
+u_map_query.amap_ans_raw_w                     u_chan_maps.u_map_query.amap_ans_raw_w
+u_map_query.amap_cnt_r                         u_chan_maps.u_map_query.amap_cnt_r
+u_map_query.amap_data_r                        u_chan_maps.u_map_query.amap_data_r
+u_map_query.amap_done_r                        u_chan_maps.u_map_query.amap_done_r
+u_map_query.amap_in_ent_q_r                    u_chan_maps.u_map_query.amap_in_ent_q_r
+u_map_query.amap_in_ent_w                      u_chan_maps.u_map_query.amap_in_ent_w
+u_map_query.amap_in_hit_w                      u_chan_maps.u_map_query.amap_in_hit_w
+u_map_query.amap_in_nmaps_w                    u_chan_maps.u_map_query.amap_in_nmaps_w
+u_map_query.amap_in_pbase_w                    u_chan_maps.u_map_query.amap_in_pbase_w
+u_map_query.amap_in_pcls_w                     u_chan_maps.u_map_query.amap_in_pcls_w
+u_map_query.amap_in_rec_w                      u_chan_maps.u_map_query.amap_in_rec_w
+u_map_query.amap_in_store_r                    u_chan_maps.u_map_query.amap_in_store_r
+u_map_query.amap_opage_ok_w                    u_chan_maps.u_map_query.amap_opage_ok_w
+u_map_query.amap_out_cluster_q_r               u_chan_maps.u_map_query.amap_out_cluster_q_r
+u_map_query.amap_out_cluster_r                 u_chan_maps.u_map_query.amap_out_cluster_r
+u_map_query.amap_out_cluster_w                 u_chan_maps.u_map_query.amap_out_cluster_w
+u_map_query.amap_out_fmt.port_cluster_ok_c     u_chan_maps.u_map_query.amap_out_fmt.port_cluster_ok_c
+u_map_query.amap_out_hit_w                     u_chan_maps.u_map_query.amap_out_hit_w
+u_map_query.amap_out_owner_q_r                 u_chan_maps.u_map_query.amap_out_owner_q_r
+u_map_query.amap_out_owner_r                   u_chan_maps.u_map_query.amap_out_owner_r
+u_map_query.amap_out_owner_v_q_r               u_chan_maps.u_map_query.amap_out_owner_v_q_r
+u_map_query.amap_out_owner_v_r                 u_chan_maps.u_map_query.amap_out_owner_v_r
+u_map_query.amap_out_owner_v_w                 u_chan_maps.u_map_query.amap_out_owner_v_w
+u_map_query.amap_out_owner_w                   u_chan_maps.u_map_query.amap_out_owner_w
+u_map_query.amap_out_rec_w                     u_chan_maps.u_map_query.amap_out_rec_w
+u_map_query.amap_page_fmt.offq_c               u_chan_maps.u_map_query.amap_page_fmt.offq_c
+u_map_query.amap_page_ok_w                     u_chan_maps.u_map_query.amap_page_ok_w
+u_map_query.amap_page_slot.g_c                 u_chan_maps.u_map_query.amap_page_slot.g_c
+u_map_query.amap_page_slot.off_c               u_chan_maps.u_map_query.amap_page_slot.off_c
+u_map_query.amap_rec_r2                        u_chan_maps.u_map_query.amap_rec_r2
+u_map_query.amap_seen_r                        u_chan_maps.u_map_query.amap_seen_r
+u_map_query.amap_sel_match_w                   u_chan_maps.u_map_query.amap_sel_match_w
+u_map_query.amap_slot_hit_w                    u_chan_maps.u_map_query.amap_slot_hit_w
+u_map_query.amap_slot_rec_w                    u_chan_maps.u_map_query.amap_slot_rec_w
+u_map_query.amap_spi_w                         u_chan_maps.u_map_query.amap_spi_w
+u_map_query.amap_spo_w                         u_chan_maps.u_map_query.amap_spo_w
+u_map_query.amap_srv_r                         u_chan_maps.u_map_query.amap_srv_r
+u_map_query.amap_stageb_v_r                    u_chan_maps.u_map_query.amap_stageb_v_r
+u_map_query.amap_walk_j_r                      u_chan_maps.u_map_query.amap_walk_j_r
+u_map_query.amap_walk_jq_r                     u_chan_maps.u_map_query.amap_walk_jq_r
+u_map_query.amapq_index_r                      u_chan_maps.u_map_query.amapq_index_r
+u_map_query.amapq_map_r                        u_chan_maps.u_map_query.amapq_map_r
+u_map_query.amapq_rec_r                        u_chan_maps.u_map_query.amapq_rec_r
+u_map_query.amapq_sel_r                        u_chan_maps.u_map_query.amapq_sel_r
+u_map_query.amapq_type_r                       u_chan_maps.u_map_query.amapq_type_r
+u_map_query.amr_rs_hold_r                      u_chan_maps.u_map_query.amr_rs_hold_r
+u_map_query.axis_clk                           u_chan_maps.u_map_query.axis_clk
+u_map_query.axis_resetn                        u_chan_maps.u_map_query.axis_resetn
+u_map_query.pp_amap_data_w                     u_chan_maps.u_map_query.pp_amap_data_w
+u_map_query.pp_amap_desc_index_w               u_chan_maps.u_map_query.pp_amap_desc_index_w
+u_map_query.pp_amap_desc_type_w                u_chan_maps.u_map_query.pp_amap_desc_type_w
+u_map_query.pp_amap_map_index_w                u_chan_maps.u_map_query.pp_amap_map_index_w
+u_map_query.pp_amap_rec_w                      u_chan_maps.u_map_query.pp_amap_rec_w
+u_map_query.pp_amap_req_w                      u_chan_maps.u_map_query.pp_amap_req_w
+u_map_query.pp_amap_sel_w                      u_chan_maps.u_map_query.pp_amap_sel_w
+u_map_query.pp_amap_wait_w                     u_chan_maps.u_map_query.pp_amap_wait_w

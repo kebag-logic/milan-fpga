@@ -990,7 +990,7 @@ The accepting pulses bypass the history register into `pend_i`.
 The backend therefore reports pending on the accepting edge.
 All producers share the backend's clock and reset.
 Map phase 5 cannot stall after phase 1 accepts.
-The parent derives `amap_live_wr_i` from `amap_edit_live_wr_p`.
+The parent derives `amap_live_wr_i` from `amap_edit_live_wr_p` of `KL_chan_maps`.
 The store and pulse share the same change conditions.
 The store retains input-change priority over output changes.
 Unchanged duplicate records produce no pulse.
@@ -1310,7 +1310,7 @@ Record ids are
 | 0x30 to 0x3F | stream format in | KL_aecp_dyn_state, selector 3 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 (E1, before that pin: two accepted format changes; the tracked and composite builds commit record 0x30 erased, and the prototype commits no slot at all, "record 0x30 in slot None") |
 | 0x40 to 0x4F | stream format out | KL_aecp_dyn_state, selector 4 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
 | 0x50 to 0x5F | presentation time offset | KL_aecp_dyn_state, selector 5 | the D3 writer's per-record dirty bit, as for 0x00 | the D3 writer | as for 0x00 |
-| 0x60 to 0x7F | channel maps in and out | milan_datapath and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer, KL_map_records, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
+| 0x60 to 0x7F | channel maps in and out | KL_chan_maps and KL_chan_map_capture | actual phase-5 map write enable (#502), then the map writer's per-record dirty bit on amap_unflushed_i, retired at the record's window write (#637) | the parent's map writer, KL_map_records, through KL_pp_shadow's device-face arbiter (since #637) | the whole contract, pending from the accepted write |
 | 0x80 to 0xFF | user names | KL_aecp_desc_store (SET_NAME) | accepted aecp_name_wr_o pulse (#502), sticky until reset in the parent | the D3 writer since processor pin `ead80360`, not adopted by the parent (lane 3) | reported from acceptance and never durable until reset, as the maps were before #637 (UNRESOLVED 1) |
 
 Acknowledgement identity repairs none of the NONE rows; what this contract

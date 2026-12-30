@@ -137,7 +137,8 @@ SEAM_ABORT = "            amr_abort_r <= amr_expire_w;\n"
 SEAM_BOUND = "(amr_rs_w ? AMR_RS_TMO_MS_P : AMR_MEM_TMO_MS_P)"
 
 # (leg, name, [(the text it replaces, its replacement)], the check it must fail,
-#  or a tuple of checks that must all fail[, "mapr" for a plant in KL_map_records]), as dynmap_mutants.MUTATIONS
+#  or a tuple of checks that must all fail[, "mapr" or "cmaps" for a plant
+#  in KL_map_records or KL_chan_maps]), as dynmap_mutants.MUTATIONS
 SEAM_ROWS = [
     # ---- the seam checks: one stimulus on one clock of the record engine
     ("dynmap", "the walk's edit request survives a reset",
@@ -154,7 +155,8 @@ SEAM_ROWS = [
      "mapr"),
     ("dynmap", "the edit server's open transaction survives a reset",
      [("\n      amap_edit_txn_active_r <= 1'b0;\n", "\n")],
-     "[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store"),
+     "[MAPREC] reset inside the restore, then a boot with no map restore: the CSR writer reaches the input store",
+     "cmaps"),
     ("dynmap", "the done clears a record that a change names on its clock",
      [("            if (!amr_taint_r && !amr_set_r_w)\n", "            if (!amr_taint_r)\n")],
      "[MAPREC] edit at write completion: the window ends on the saved list after every try", "mapr"),

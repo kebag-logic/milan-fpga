@@ -68,6 +68,7 @@ IDENTIFY = "  assign o_identify = 1'b0;"
 STQ = "KL_stream_query"
 MAPQ = "KL_map_query"
 MAPR = "KL_map_records"
+MAPS = "KL_chan_maps"
 FACE_END = "endmodule\n`default_nettype wire\n"
 STREAM_GATE = "           (acmp_talker_active_aaf_w[gs] & lwsrp_stream_gate[gs]));"
 #: The shapes a branch needs: more than one stream, the loopback lane.
@@ -85,7 +86,8 @@ CTRQ_HEAD = "  KL_counter_query #("
 ARB_DIRTY = "      .tkd_dirty_p_w      (tkd_dirty_p_w),"
 ARB_HEAD = "  KL_ctr_change_arb #("
 ARB_TAIL = "      .pp_ctr_evt_index_w (pp_ctr_evt_index_w)\n    );"
-MAPQ_OWNED = "      .amap_out_owner_v_r   (amap_out_owner_v_r),"
+MAPQ_ASK = "      .i_amap_req              (amap_req_w),"
+MAPS_STREAMING = "      .tkd_streaming_w         (tkd_streaming_w),"
 #: The processor wrapper's last line, and an arbiter instance with every input tied off: inside a blackbox it
 #: reaches sv2v's output but holds nothing in the elaborated hierarchy.
 WRAPPER_END = "\nendmodule\n\n`default_nettype wire\n"
@@ -122,11 +124,14 @@ SINK = "  KL_probe_sink u_probe_sink (.a_i(probe_q));\n"
 #: The probe modules, defined after the datapath.
 SINK_MOD = "module KL_probe_sink (input logic [1:0] a_i, input logic [1:0] a_o);\nendmodule\n"
 BUF_MOD = "module KL_probe_buf (input logic [1:0] a, output logic y_o);\n  assign y_o = |a;\nendmodule\n"
-#: The edit feeding a status read into the moved map face, through the owner bits of its capture entries.
-MAPQ_FED = (MAPQ_OWNED, MAPQ_OWNED.replace("(amap_out_owner_v_r)",
-                                           f"(amap_out_owner_v_r ^ {{AMAP_OUT_KEYS_C{{{TALKER_DECLARED}}}}})"))
+#: The edit feeding a status read into the moved map face, through the question it is asked.
+MAPQ_FED = (MAPQ_ASK, MAPQ_ASK.replace("(amap_req_w)",
+                                       f"(amap_req_w ^ {{$bits(mbx_amap_dp_req_t){{{TALKER_DECLARED}}}}})"))
+#: The edit feeding a status read into the channel maps, as a talker that sends.
+MAPS_FED = (MAPS_STREAMING, MAPS_STREAMING.replace("(tkd_streaming_w)",
+                                                   f"(tkd_streaming_w ^ {{ACMP_SRC_C{{{TALKER_DECLARED}}}}})"))
 #: The edit feeding a status read into the moved map writer, through its roll-back input.
-MAPR_ROLL_BACK = "      .pp_restore_rb_w        (pp_restore_rb_w),"
+MAPR_ROLL_BACK = "      .pp_restore_rb_w         (pp_restore_rb_w),"
 MAPR_FED = (MAPR_ROLL_BACK, MAPR_ROLL_BACK.replace("(pp_restore_rb_w)", f"(pp_restore_rb_w ^ {TALKER_DECLARED})"))
 #: The words of a form the front end refuses, and of one the elaborator refuses.
 SV2V = "the front end (sv2v) refused the datapath"
@@ -195,6 +200,38 @@ def on_crf(decl: str, term: str) -> tuple[tuple[str, str], ...]:
 
 #: The width of each routed net that is not two bits: an implicit .name connection takes the net's own.
 WIDTH = {GSI_DATA: 64}
+
+
+#: Where the datapath has each moved module that a plant is written into.
+PATH = {STQ: "u_stream_query", MAPS: "u_chan_maps", MAPQ: "u_chan_maps.u_map_query", MAPR: "u_chan_maps.u_map_records"}
+
+
+def fed_plant(module: str, fed: tuple[str, str], end: str) -> Plant:
+    """A status read fed into a moved module, which has to be followed through it to the wrapper's port end."""
+    return Plant(f"a status read fed into {module}, followed through it to the wrapper", "datapath", (fed,),
+                 reaches(TALKER_DECLARED, end), rule="moved-modules")
+
+
+def inside_plants(module: str, name: str, sig: str, bit: str, *fed: tuple[str, str]) -> list[Plant]:
+    """A read of sig, inside a moved module as bit: printed, and into another module's input. fed brings sig there."""
+    return [
+        Plant(f"inside {name}, a read printed", module,
+              ((FACE_END, f"  always @(posedge axis_clk) if ({bit}) $display(\"probe\");\n" + FACE_END),),
+              reaches(sig, "$print"), rule="no-output-end", also=fed),
+        Plant(f"inside {name}, a read into another module's input", module,
+              ((FACE_END, f"  KL_probe_sink u_probe_sink (.a_i({{2{{{bit}}}}}), .a_o(2'b00));\n{FACE_END}{SINK_MOD}"),),
+              reaches(sig, f"{PATH[module]}.u_probe_sink.a_i"), rule="off-wire", also=fed),
+    ]
+
+
+def output_plants(name: str, sig: str, bit: str, *fed: tuple[str, str]) -> list[Plant]:
+    """A read of sig that comes out of a moved module as bit, put on the wire in two ways."""
+    return [
+        Plant(f"{name} driven to a datapath output", "datapath", (*fed, (IDENTIFY, f"  assign o_identify = {bit};")),
+              reaches(sig, "the datapath output o_identify"), rule="output-is-wire"),
+        Plant(f"{name} into another module's input", "datapath", (*fed, (VLAN_EN, f"    .vlan_en_i  ({bit}),")),
+              reaches(sig, "crf_tx.vlan_en_i"), rule="off-wire"),
+    ]
 
 
 def dot_mod(port: str) -> str:
@@ -509,13 +546,10 @@ PLANTS = (
     # With the rule removed, each moved module is a blackbox again: the first two
     # plants' reads then end at the module's input, not at the wrapper the
     # expected line names, and the last two pass.
-    Plant("a status read fed into KL_counter_query, followed through it to the wrapper", "datapath",
-          ((CTRQ_LINKUP, CTRQ_LINKUP.replace("(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")),),
-          reaches(TALKER_DECLARED, "pp_shadow.ctr_data_i"), rule="moved-modules"),
-    Plant("a status read fed into KL_ctr_change_arb, followed through it to the wrapper", "datapath",
-          ((ARB_DIRTY, ARB_DIRTY.replace("(tkd_dirty_p_w)",
-                                        "(tkd_dirty_p_w ^ {ACMP_SRC_C{" + TALKER_DECLARED + "}})")),),
-          reaches(TALKER_DECLARED, "pp_shadow.ctr_change_i"), rule="moved-modules"),
+    fed_plant("KL_counter_query", (CTRQ_LINKUP, CTRQ_LINKUP.replace(
+        "(ctr_linkup_r)", f"(ctr_linkup_r ^ 32'({TALKER_DECLARED}))")), "pp_shadow.ctr_data_i"),
+    fed_plant("KL_ctr_change_arb", (ARB_DIRTY, ARB_DIRTY.replace(
+        "(tkd_dirty_p_w)", "(tkd_dirty_p_w ^ {ACMP_SRC_C{" + TALKER_DECLARED + "}})")), "pp_shadow.ctr_change_i"),
     Plant("a moved module that nothing instantiates", "datapath", arb_under("`ifdef CENSUS_PLANT_NEVER", "`endif"),
           "census_elab.MOVED lists KL_ctr_change_arb, which nothing the datapath elaborates instantiates",
           rule="moved-modules"),
@@ -524,53 +558,17 @@ PLANTS = (
           "KL_counter_query beside milan_datapath, neither flattened nor a blackbox", rule="moved-modules"),
     # The moved answer face reads the GET_STREAM_INFO inputs: a class-D bit
     # that reaches the wire inside it, or through one of its outputs, is refused.
-    Plant("inside the moved answer face, a class-D input bit printed", STQ,
-          ((FACE_END, "  always @(posedge axis_clk) if (pp_cd_srp_tk_decl_state_w[0]) $display(\"probe\");\n"
-                     + FACE_END),),
-          reaches(GSI_DATA, "$print"), rule="no-output-end"),
-    Plant("inside the moved answer face, class-D input bits into another module's input", STQ,
-          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i(pp_cd_srp_tk_decl_state_w[1:0]), .a_o(2'b00));\n"
-                     + FACE_END + SINK_MOD),),
-          reaches(GSI_DATA, "u_stream_query.u_probe_sink.a_i"), rule="off-wire"),
-    Plant("the answer face's data driven to a datapath output", "datapath",
-          ((IDENTIFY, "  assign o_identify = pp_gsi_data_w[0];"),),
-          reaches(GSI_DATA, "the datapath output o_identify"), rule="output-is-wire"),
-    Plant("the answer face's data into another module's input", "datapath",
-          ((VLAN_EN, "    .vlan_en_i  (pp_gsi_data_w[0]),"),),
-          reaches(GSI_DATA, "crf_tx.vlan_en_i"), rule="off-wire"),
-    # The moved GET_AUDIO_MAP face reads no class-D net, so each plant first
-    # feeds it a status read: refused inside the face, and through its answer.
-    Plant("a status read fed into KL_map_query, followed through it to the wrapper", "datapath", (MAPQ_FED,),
-          reaches(TALKER_DECLARED, "pp_shadow.amap_data_i"), rule="moved-modules"),
-    Plant("inside the moved map face, a status read printed", MAPQ,
-          ((FACE_END, "  always @(posedge axis_clk) if (amap_out_owner_v_r[0]) $display(\"probe\");\n" + FACE_END),),
-          reaches(TALKER_DECLARED, "$print"), rule="no-output-end", also=(MAPQ_FED,)),
-    Plant("inside the moved map face, a status read into another module's input", MAPQ,
-          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i(amap_out_owner_v_r[1:0]), .a_o(2'b00));\n"
-                      + FACE_END + SINK_MOD),),
-          reaches(TALKER_DECLARED, "u_map_query.u_probe_sink.a_i"), rule="off-wire", also=(MAPQ_FED,)),
-    Plant("the map face's data, a status read in it, driven to a datapath output", "datapath",
-          (MAPQ_FED, (IDENTIFY, "  assign o_identify = pp_amap_data_w[0];")),
-          reaches(TALKER_DECLARED, "the datapath output o_identify"), rule="output-is-wire"),
-    Plant("the map face's data, a status read in it, into another module's input", "datapath",
-          (MAPQ_FED, (VLAN_EN, "    .vlan_en_i  (pp_amap_data_w[0]),")),
-          reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
-    # The moved map writer reads no class-D net either, so each plant feeds it the same status read.
-    Plant("a status read fed into KL_map_records, followed through it to the wrapper", "datapath", (MAPR_FED,),
-          reaches(TALKER_DECLARED, "pp_shadow."), rule="moved-modules"),
-    Plant("inside the moved map writer, a status read printed", MAPR,
-          ((FACE_END, "  always @(posedge axis_clk) if (pp_restore_rb_w) $display(\"probe\");\n" + FACE_END),),
-          reaches(TALKER_DECLARED, "$print"), rule="no-output-end", also=(MAPR_FED,)),
-    Plant("inside the moved map writer, a status read into another module's input", MAPR,
-          ((FACE_END, "  KL_probe_sink u_probe_sink (.a_i({2{pp_restore_rb_w}}), .a_o(2'b00));\n"
-                      + FACE_END + SINK_MOD),),
-          reaches(TALKER_DECLARED, "u_map_records.u_probe_sink.a_i"), rule="off-wire", also=(MAPR_FED,)),
-    Plant("the map writer's output, a status read in it, driven to a datapath output", "datapath",
-          (MAPR_FED, (IDENTIFY, "  assign o_identify = amr_rb_r;")),
-          reaches(TALKER_DECLARED, "the datapath output o_identify"), rule="output-is-wire"),
-    Plant("the map writer's output, a status read in it, into another module's input", "datapath",
-          (MAPR_FED, (VLAN_EN, "    .vlan_en_i  (amr_rb_r),")),
-          reaches(TALKER_DECLARED, "crf_tx.vlan_en_i"), rule="off-wire"),
+    *inside_plants(STQ, "the answer face", GSI_DATA, "pp_cd_srp_tk_decl_state_w[0]"),
+    *output_plants("the answer face's data", GSI_DATA, "pp_gsi_data_w[0]"),
+    # The channel maps and the two modules they hold read no class-D net, so each plant first feeds a status read in.
+    fed_plant(MAPQ, MAPQ_FED, "pp_shadow.amap_data_i"),
+    *inside_plants(MAPQ, "the map face", TALKER_DECLARED, "pp_amap_sel_w[0]", MAPQ_FED),
+    *output_plants("the map face's data", TALKER_DECLARED, "amap_ans_w.data[0]", MAPQ_FED),
+    fed_plant(MAPR, MAPR_FED, "pp_shadow."),
+    *inside_plants(MAPR, "the map writer", TALKER_DECLARED, "pp_restore_rb_w", MAPR_FED),
+    *output_plants("the map writer's output", TALKER_DECLARED, "amr_rs_hold_r", MAPR_FED),
+    fed_plant(MAPS, MAPS_FED, "pp_shadow.amap_edit_data_i"),
+    *inside_plants(MAPS, "the channel maps", TALKER_DECLARED, "tkd_streaming_w[0]", MAPS_FED),
     # Only a full census concludes that no elaboration holds a module, so these
     # two are elaborated in every shape and both placements, as --check is.
     Plant("a moved module whose only instance is in a generate branch no shape builds", "datapath",
@@ -679,9 +677,10 @@ SPLIT_PLANTS = (
     Plant("the fabric MAAP engine left in the split", "datapath",
           ((SPLIT_MAAP, "  generate if (MAAP_P != 0) begin : g_maap"),),
           "the split datapath holds KL_maap cell", rule="split-placement", split=True),
-    Plant("the map writer left in the split", "datapath",
+    Plant("the map writer left in the split", MAPS,
           ((SPLIT_AMR, "  generate if (CTRL_SPLIT_P >= 0) begin : g_af_amr"),),
-          ("the map writer's net u_map_records.amr_abort_r, which the all-fabric exclusion names, comes from",
+          ("the map writer's net u_chan_maps.u_map_records.amr_abort_r, which the all-fabric exclusion names, "
+           "comes from",
            "not a constant"),
           rule="split-placement", split=True),
     Plant("a class-D consumer on a G tie-off", "datapath",
@@ -717,8 +716,8 @@ SPLIT_PLANTS = (
           "pp_aecp_clk_src_index_w[0], the net of the wrapper's aecp_clk_src_index_o, is driven by "
           "i_ctl_face.clk_src_index[8], not i_ctl_face.clk_src_index[0]", rule="split-drives", split=True),
     Plant("an answer from another window", "datapath",
-          ((SPLIT_CTR_DATA, "    assign o_ctl_ctr_ans.data         = pp_amap_data_w[31:0];"),),
-          "o_ctl_ctr_ans.data is driven by pp_amap_data_w in the split, not by pp_ctr_data_w", rule="split-drives",
+          ((SPLIT_CTR_DATA, "    assign o_ctl_ctr_ans.data         = pp_gsi_data_w[31:0];"),),
+          "o_ctl_ctr_ans.data is driven by pp_gsi_data_w in the split, not by pp_ctr_data_w", rule="split-drives",
           split=True),
     Plant("a face notification never raised", "datapath", ((SPLIT_AVB_CHG, "    assign o_ctl_evt.avb_chg_p = 1'b0;"),),
           "o_ctl_evt.avb_chg_p is driven by a constant in the split, not by gsi_avb_chg_w", rule="split-drives",
@@ -971,12 +970,13 @@ def port_arms(ports: dict, excluded: tuple[str, ...], row: Any) -> list[PortArm]
         PortArm("the exclusion emptied: the map writer's cones reach the wire",
                 "G port mrec_gnt_o reaches the wire at chan_map_capture", "g-on-wire", excluded=()),
         PortArm("the exclusion naming a net no G cone reaches",
-                "the exclusion names u_map_records.amr_probe_r, which no G cone of this shape reaches",
+                "the exclusion names u_chan_maps.u_map_records.amr_probe_r, which no G cone of this shape reaches",
                 "g-exclusion-stale",
-                excluded=(*excluded, "u_map_records.amr_probe_r")),
+                excluded=(*excluded, "u_chan_maps.u_map_records.amr_probe_r")),
         PortArm("the exclusion naming a net outside the map writer",
-                "the exclusion names pp_amap_edit_req_w, which is not a net of the map writer", "g-exclusion-amr",
-                excluded=(*excluded, "pp_amap_edit_req_w")),
+                "the exclusion names u_chan_maps.pp_amap_edit_req_w, which is not a net of the map writer",
+                "g-exclusion-amr",
+                excluded=(*excluded, "u_chan_maps.pp_amap_edit_req_w")),
         # ---- the netlist: a consumer moved past each terminal ---------------
         PortArm("a G output read by another module's input", f"G port maap_state_o {reach} {PROBE_CELL}.a_i",
                 "g-on-wire", plant=ReadByProbe("pp_maap_int_state_nc_w")),
