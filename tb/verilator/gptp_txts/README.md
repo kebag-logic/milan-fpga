@@ -82,6 +82,13 @@ clock in which the engine takes the arrival time, and once while three requests
 wait. An answer that the step falls into must stay without its Follow_Up; every
 other one must be complete and true. Eight controls plant a wrong mark.
 
+`make step-sweep` puts that step at every clock, from before the request's first
+beat to behind the launch, for one request and for three directly after one
+another. The marks move in single clocks, so a wrong one can be wrong in one
+clock only. Eight parts share the clocks and run side by side, and the first
+wrong case ends its part. Four controls plant such marks. The default target
+runs it once, on the 1 Gbit/s shape.
+
 `make run-switch` builds the AX7101's switching chain (#1032), deferred to
 #1058 and in no shipping image: the plane and
 observer armed to switch, once at GMII and once at MII. Its plane adds the

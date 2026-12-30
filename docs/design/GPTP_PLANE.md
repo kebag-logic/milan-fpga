@@ -318,7 +318,17 @@ The neighbour counts one lost response.
 
 It asks again after a second.
 
+In 802.1AS-2011 the fifth in a row clears asCapable.
+
+In 802.1AS-2020 the eleventh does.
+
+So one step alone never clears it.
+
+A step above about 1 ms can cost two.
+
 The servo's steps count, and a settime from software.
+
+A stopped PHC or a new increment is not marked.
 
 The plane marks each waiting arrival time at a step.
 
@@ -330,11 +340,13 @@ Our own exchange follows the same rule (#1343).
 
 No step can change our link delay or asCapable.
 
-Two benches grade this rule.
+Three benches grade this rule.
 
-`gptp_plane` does so in its step regression.
+`gptp_plane` grades the engine's half.
 
-`gptp_txts` does so at the pads.
+`gptp_txts` grades the plane's half, at every clock.
+
+`gptp_shadow` lets the servo itself make the step.
 
 ## Timestamp boundaries
 
