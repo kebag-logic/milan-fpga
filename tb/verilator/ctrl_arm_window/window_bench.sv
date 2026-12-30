@@ -139,21 +139,17 @@ module bench;
   endtask
 
   //! W4: every way to write less than a word, to the same register: by the byte enables of a whole word, as a store
-  //! of a byte or a half word, and twice in a burst.
+  //! of a byte or a half word, and in a burst.
   task automatic partial(input int addr, input int errors, input string what);
-    int slot; bit ok; logic [31:0] kept, count, data [16];
+    logic [31:0] kept, count;
     host.rd(addr, kept);
     host.rd(errors, count);
     for (int strobes = 1; strobes < 15; strobes++) host.wr(addr, ~kept, 4'(strobes));
     for (int at = 0; at < 4; at++) host.wr(addr + at, ~kept, 4'b0001 << at, 2'd0);
     for (int at = 0; at < 4; at += 2) host.wr(addr + at, ~kept, 4'b0011 << at, 2'd1);
-    foreach (data[n]) data[n] = ~kept;
-    @(posedge sys_clk) #1;
-    host.start_write(addr, data, 2, 4'b0011, 12'h4E1, slot, FIXED_C);
-    host.finish_write(slot, 2 * SINGLE_C, ok);
-    need(ok, {what, ": a burst of partial writes is answered"});
+    partial_bursts(addr, ~kept, 12'h4E1);
     reads(addr, kept, {what, " after partial writes"});
-    reads(errors, count + 14 + 4 + 2 + 2, {what, ": the count of refused writes"});
+    reads(errors, count + 14 + 4 + 2 + PARTIAL_BEATS_C, {what, ": the count of refused writes"});
   endtask
 
   task automatic line(input bit level, input string what);
@@ -161,9 +157,9 @@ module bench;
     need(irq === level, $sformatf("the line is %b %s", irq, what));
   endtask
 
-  //! A partial write to the mailbox sets the mailbox's own interrupt cause, ERR.
+  //! A write of one byte to the mailbox sets the mailbox's own interrupt cause, ERR.
   task automatic cause();
-    host.wr(MBX_C + MBX_REG_OWN_EID_LO, 32'h0, 4'h1);
+    host.wr(MBX_C + MBX_REG_OWN_EID_LO, 32'h0, 4'h1, 2'd0);
   endtask
 
   //! Read NOW_MS until it goes on, and give its new value.

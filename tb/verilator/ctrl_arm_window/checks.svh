@@ -23,28 +23,9 @@ localparam int SINGLE_C = 200;                          //! one access with noth
 localparam int FIRST_C  = 2 * 514 + SINGLE_C;           //! the first one, while the registers are being filled
 localparam int EIGHT_C  = 8 * SINGLE_C;                 //! the last of eight asked for at once
 
-//! The bus's three kinds of burst, and the address of beat `n` in one of `beats` beats from `addr` on. A beat has
-//! 1, 2 or 4 bytes for a `size` of 0, 1 or 2. Only the first beat of a burst may begin between two such places.
-localparam logic [1:0] FIXED_C = 2'b00, RISING_C = 2'b01, WRAPPING_C = 2'b10;
-function automatic logic [31:0] beat_addr(input logic [31:0] addr, input int beats, input logic [1:0] kind,
-                                          input int n, input logic [1:0] size = 2'd2);
-  automatic logic [31:0] bytes = 32'd1 << size;       // unsigned like the address, for the divisions
-  automatic logic [31:0] whole = bytes * beats;
-  case (kind)
-    FIXED_C:    return addr;
-    WRAPPING_C: return addr / whole * whole + (addr + bytes * n) % whole;
-    default:    return n == 0 ? addr : addr / bytes * bytes + bytes * n;
-  endcase
-endfunction
+`include "bus.svh"
 
 localparam int LENGTHS_C [5] = '{2, 3, 5, 9, 16};       //! each bit of a burst's length alone, then all four
-
-//! The bits of the bus that carry a beat of this size at this address.
-function automatic logic [31:0] lanes(input logic [31:0] addr, input logic [1:0] size);
-  automatic logic [31:0] bytes = 32'd1 << size;
-  lanes = '0;
-  for (int b = addr % 4; b < addr % 4 / bytes * bytes + bytes; b++) lanes[8 * b +: 8] = 8'hFF;
-endfunction
 
 function automatic void need(input bit ok, input string what);
   if (ok) return;
@@ -79,6 +60,24 @@ task automatic reads(input int addr, input logic [31:0] want, input string what,
   logic [31:0] got;
   `HOST.rd(addr, got);
   need((got & mask) === (want & mask), $sformatf("%s at %h reads %h, not %h", what, addr, got & mask, want & mask));
+endtask
+
+//! Bursts of two writes of less than a word each, all inside the register at `addr`: bytes and half words, each at one
+//! address, rising and wrapping, and whole words with half of their byte enables at one address.
+localparam int PARTIAL_BEATS_C = 2 * (1 + 2 * 3);
+task automatic partial_bursts(input int addr, input logic [31:0] value, input logic [11:0] id);
+  int slot; bit ok; logic [31:0] data [16];
+  foreach (data[n]) data[n] = value;
+  for (int size = 0; size <= 2; size++)
+    for (int kind = 0; kind < (size == 2 ? 1 : 3); kind++) begin
+      @(posedge `HOST.aclk) #1;
+      // a wrapping burst begins at its second place, so that it does wrap
+      `HOST.start_write(addr + (kind == int'(WRAPPING_C) ? 1 << size : 0), data, 2, size == 2 ? 4'b0011 : 4'hF, id, slot,
+                        2'(kind), 2'(size));
+      `HOST.finish_write(slot, 2 * SINGLE_C, ok);
+      need(ok, $sformatf("a burst of partial writes is answered, kind %0d and size %0d", kind, size));
+      if (!ok) `HOST.drop = 1'b1;
+    end
 endtask
 
 //! The longest wait since the check began, held against its bound.

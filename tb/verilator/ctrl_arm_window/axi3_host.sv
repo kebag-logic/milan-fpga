@@ -26,6 +26,7 @@ module axi3_host (
   input  wire  [11:0] rid, bid,
   input  wire  [1:0]  rresp, bresp
 );
+  `include "bus.svh"
   localparam int ROOM_C = 32;    //! records in each table; they are used in turn
   localparam int OPEN_C = 8;     //! the port's limit of open accesses, each way
   localparam int GIVE_UP_C = 4000;   //! clocks that `rd` and `wr` wait for an answer, far beyond every bound
@@ -36,7 +37,7 @@ module axi3_host (
     logic [3:0]  len;            //! beats less one
     logic [1:0]  burst;
     logic [1:0]  size;           //! 0, 1, 2: a beat has 1, 2 or 4 bytes
-    logic [3:0]  strb;
+    logic [3:0]  strb;           //! byte enables; of these a beat has the ones at its own place
     logic [31:0] data [16];
     int          beats;          //! answered so far
     bit          sent, done;
@@ -55,6 +56,7 @@ module axi3_host (
 
   wire rd_go_w = rd_sent != rd_new && rd_sent - rd_ended < OPEN_C;
   wire wr_go_w = wr_sent != wr_new && wr_sent - wr_ended < OPEN_C;
+  logic [31:0] w_lanes;          // the bits that carry the beat of `wdata`
   always_comb begin
     arvalid = rd_go_w;
     araddr  = rd_t[rd_sent % ROOM_C].addr;
@@ -72,7 +74,9 @@ module axi3_host (
     wvalid  = w_at != wr_new && (w_at < wr_sent || wr_go_w);
     wdata   = wr_t[w_at % ROOM_C].data[w_beat];
     wid     = wr_t[w_at % ROOM_C].id;
-    wstrb   = wr_t[w_at % ROOM_C].strb;
+    w_lanes = lanes(beat_addr(wr_t[w_at % ROOM_C].addr, int'(wr_t[w_at % ROOM_C].len) + 1, wr_t[w_at % ROOM_C].burst,
+                              w_beat, wr_t[w_at % ROOM_C].size), wr_t[w_at % ROOM_C].size);
+    wstrb   = wr_t[w_at % ROOM_C].strb & {w_lanes[24], w_lanes[16], w_lanes[8], w_lanes[0]};
     wlast   = w_beat == int'(wr_t[w_at % ROOM_C].len);
     rready  = !lazy || cyc % 3 == 0;
     bready  = !lazy || cyc % 3 == 1;
@@ -138,7 +142,8 @@ module axi3_host (
     rd_new = rd_new + 1;
   endtask
 
-  //! Ask for a write of the first `beats` words of `data`.
+  //! Ask for a write of the first `beats` words of `data`. With `size` 0 or 1 each beat writes the byte or half word of
+  //! its own place, so `strb` 4'hF writes all of them.
   task automatic start_write(input logic [31:0] addr, input logic [31:0] data [16], input int beats,
                              input logic [3:0] strb, input logic [11:0] id, output int slot,
                              input logic [1:0] burst = 2'b01, input logic [1:0] size = 2'd2);

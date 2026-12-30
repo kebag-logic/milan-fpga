@@ -179,16 +179,6 @@ module bench;
     took(to, data, what);
   endtask
 
-  //! Two writes of a half word each, to the same register, in one burst.
-  task automatic partial_burst(input int addr);
-    int slot; bit ok; logic [31:0] data [16];
-    foreach (data[n]) data[n] = '1;
-    @(posedge `HOST.aclk) #1;
-    `HOST.start_write(addr, data, 2, 4'b0011, burst_id(12'h4E1), slot, FIXED_C);
-    `HOST.finish_write(slot, 2 * SINGLE_C, ok);
-    need(ok, "a burst of partial writes is answered");
-  endtask
-
   task automatic read_directory(input int first, input int beats, input logic [1:0] kind,
                                 input logic [1:0] size = 2'd2);
     int slot; bit ok;
@@ -312,9 +302,9 @@ module bench;
     `HOST.rd(CHI_C + CHI_REG_BUS_ERR, refused);
     `HOST.wr(MAC_LO_C + 1, '1, 4'b0010, 2'd0);
     reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after a store of one byte");
-    partial_burst(MAC_LO_C);
-    reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after two half words in a burst");
-    reads(CHI_C + CHI_REG_BUS_ERR, refused + 1 + 2, "the count of refused writes after them");
+    partial_bursts(MAC_LO_C, '1, burst_id(12'h4E1));
+    reads(MAC_LO_C, 32'h0000_1000 * bursts | 1, "the MAC address, low, after bursts of partial writes");
+    reads(CHI_C + CHI_REG_BUS_ERR, refused + 1 + PARTIAL_BEATS_C, "the count of refused writes after them");
 
     check("I3");
     port_ready(2_000_000, "after the start");

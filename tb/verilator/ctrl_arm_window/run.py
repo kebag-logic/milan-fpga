@@ -73,6 +73,17 @@ class Defect(NamedTuple):
     hdl: str = ""
 
 
+def widened(size: str, kind: int | None = None, image: bool = False) -> tuple[tuple[str, str], ...]:
+    """The edit of dut.v that writes all four bytes at each beat of a burst of this size, and of this kind if given."""
+    own = "design_" if image else ""
+    strobes = f"{own}armwindow_beats_w_payload_strb"
+    port = "design_armwindow_bus_w_payload_strb" if image else "s_wstrb"
+    which = f"{own}armwindow_beat_target != 0 && {own}armwindow_source_source_payload_size {size}"
+    if kind is not None:
+        which += f" && {own}armwindow_source_source_payload_burst == {kind}"
+    return ((f"{strobes} = {port};", f"{strobes} = {which} ? 4'd15 : {port};"),)
+
+
 #: Whether the converter serves one of the eight accesses that I4 asks for at once; they have IDs of their own.
 WAITING_ID = "design_armwindow_ax_beat_param_id >= 12'h7E0 && design_armwindow_ax_beat_param_id <= 12'h813"
 
@@ -119,6 +130,12 @@ DEFECTS = {
     "burst-strobes-lost": Defect("window", frozenset({"W4", "W5"}), (
         ("armwindow_beats_w_payload_strb = s_wstrb;",
          "armwindow_beats_w_payload_strb = armwindow_beat_target != 8'd0 ? 4'd15 : s_wstrb;"),)),
+    # one size or one kind of burst alone: what the bench sends must be what its text says
+    "half-word-burst-widened": Defect("window", frozenset({"W4", "W5"}), widened("== 1")),
+    "byte-burst-widened": Defect("window", frozenset({"W4", "W5"}), widened("== 0")),
+    "narrow-fixed-burst-widened": Defect("window", frozenset({"W4", "W5"}), widened("!= 2", kind=0)),
+    "narrow-rising-burst-widened": Defect("window", frozenset({"W4", "W5"}), widened("!= 2", kind=1)),
+    "narrow-wrapping-burst-widened": Defect("window", frozenset({"W4", "W5"}), widened("!= 2", kind=2)),
     "window-line-cut": Defect("window", frozenset({"W5"}), (
         (".irq_o           (irq)", ".irq_o           ()"),)),
     "image-line-cut": Defect("image", frozenset({"I6"}), (
@@ -151,6 +168,8 @@ DEFECTS = {
         ("design_armwindow_beats_w_payload_strb = design_armwindow_bus_w_payload_strb;",
          "design_armwindow_beats_w_payload_strb = design_armwindow_beat_target != 8'd0 ? 4'd15"
          " : design_armwindow_bus_w_payload_strb;"),)),
+    "half-word-burst-widened-in-the-image": Defect("image", frozenset({"I7"}), widened("== 1", image=True)),
+    "byte-burst-widened-in-the-image": Defect("image", frozenset({"I7"}), widened("== 0", image=True)),
     # a half word is taken for a byte; a word is still a word
     "size-bit-cut": Defect("image", frozenset({"I7"}), (
         ("// Instance PS7 of PS7 Module.\n", "// Instance PS7 of PS7 Module.\nwire cut;\n"),
