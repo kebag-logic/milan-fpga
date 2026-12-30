@@ -245,7 +245,7 @@ The step prints each of these rows with its value and its bound, so two logs sho
 When every row of a point is within its bound and none is held, the step is red (#1376).
 At two interfaces it then changes from `--load-only` to `--check`; at one interface the point leaves `flip_grade.REPORTED`.
 It reads the stated costs and builds nothing.
-It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
+It takes 19 to 25 s of one core, at most 35 s at the hosted factor of 1.41 (#1376's controls made it 13 % longer); the table counts 35 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -3959,7 +3959,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 974 | 1620 | 646 |
+| `docs-gates-0` | 978 | 1620 | 642 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

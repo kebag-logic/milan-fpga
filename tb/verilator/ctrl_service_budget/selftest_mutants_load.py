@@ -92,7 +92,7 @@ MUTANTS: dict[str, Callable[[], list]] = {
     'flip: rows said to hold with one of them over its bound': lambda: [patch.object(
         flip_grade, 'now_hold', lambda point, held, f=flip_grade.now_hold: f(
             point, {row: v for row, v in held.items() if not v[2]}))],
-    "flip: rows said to hold by those in FPGA_DESIGN.md's table alone": lambda: [patch.object(
+    "flip: rows said to hold by those in the design page's table alone": lambda: [patch.object(
         flip_grade, 'now_hold', lambda point, held, f=flip_grade.now_hold: f(
             point, {row: v for row, v in held.items() if row in ('R4', 'first', 'R4L', 'ACMP', 'tx', 'txL')}))],
     'flip: a row without a window counted within its bound': lambda: [patch.object(

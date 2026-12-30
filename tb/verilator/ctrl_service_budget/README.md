@@ -1547,7 +1547,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | flip: 8x8/1if held to a looser ceiling | the flip check refuses the flip ceilings not 0.80 at 8x8/2if and 0.80 at 8x8/1if |
 | flip: rows that hold and are not held pass in silence | the flip check refuses --load-only --point 8x8/2if: silent when every row it does not hold is within its bound |
 | flip: rows said to hold with one of them over its bound | the flip check refuses --load-only --point 8x8/2if: refused with one row still over its bound |
-| flip: rows said to hold by those in FPGA_DESIGN.md's table alone | the flip check refuses --load-only --point 8x8/2if: refused with a row over its bound that FPGA_DESIGN.md's table does not show |
+| flip: rows said to hold by those in the design page's table alone | the flip check refuses --load-only --point 8x8/2if: refused with a row over its bound that the design page's table does not show |
 | flip: a row without a window counted within its bound | the flip check refuses --load-only --point 8x8/2if: refused with a row that has no window under 2,000 ms |
 | flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld | the flip check refuses --check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms |
 | shapes: the slice and builds keyed on the interface count alone (earlier rule) | a slice at 8x8/1if is held to its shape's length |

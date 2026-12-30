@@ -107,7 +107,7 @@ REPORTED_CONTROLS = tuple(f'{option} --point {point} silent on the rows it does 
 NOW_HOLD_CASES = {
     'silent when every row it does not hold is within its bound': ({}, None),
     'refused with one row still over its bound': ({'R4L': 0}, None),
-    "refused with a row over its bound that FPGA_DESIGN.md's table does not show": ({'ADP': 0}, None),
+    "refused with a row over its bound that the design page's table does not show": ({'ADP': 0}, None),
     'refused with a row that has no window under 2,000 ms': ({}, 'last')}
 NOW_HOLD_CONTROLS = tuple(f'{option} --point {point}: {what}' for option, point in UNHELD for what in NOW_HOLD_CASES)
 #: The column it reads: the stated costs at this tree's pin.
