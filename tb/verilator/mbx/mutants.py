@@ -160,7 +160,7 @@ ARMS = (
     Arm("rx-maap-no-range-overlaps", "KL_mbx_rx.sv", "(field_r[j][15:0] != 16'd0) && (maap_count_i != 16'd0)",
         "(field_r[j][15:0] != 16'd0)", 0, "C2 no MAAP frame passes while MAAP_COUNT is 0"),
     Arm("rx-range-hit-stays-to-the-verdict", "KL_mbx_rx.sv", "overlap_r[j] <= rst_n && (MBX_TERM_TEST_TBL_C[j]",
-        "overlap_r[j] <= (overlap_r[j] && (st_r == RECV_S || st_r == FIN_S)) || (MBX_TERM_TEST_TBL_C[j]", 0,
+        "overlap_r[j] <= (overlap_r[j] && frame_bytes_r != 11'd0) || (MBX_TERM_TEST_TBL_C[j]", 0,
         "C2 a MAAP PROBE whose range overlaps only while half received does not pass"),
     Arm("rx-range-test-one-cycle-late", "KL_mbx_rx.sv",
         "      overlap_r[j] <= rst_n && (MBX_TERM_TEST_TBL_C[j] == MBX_TEST_RANGE_OVERLAP_C)\n",
