@@ -49,8 +49,9 @@ it says it dropped, and what it publishes. Each stamp is compared with the PHC a
 The peer reads messages as IEEE 802.1AS-2011 writes them. A time is the timestamp and the `correctionField`, signed, in
 2^-16 ns (11.4.2.4). The delay is equation (11-5) with the measured rate ratio. A message ends where its `messageLength`
 says (11.4.2.2). It goes to the gPTP address, in domain 0, with the `twoStepFlag` where it belongs and less than 10^9
-nanoseconds in a timestamp. One that is not whole in this sense reaches no reader and earns nothing. One table holds each message by port
-identity and sequence number (11.4.2.6). An answer counts only with a Follow_Up of its own, and each counts once.
+nanoseconds in a timestamp. One that is not whole in this sense reaches no reader and earns nothing. One table holds
+each message by port identity and sequence number (11.4.2.6). An answer counts only with a Follow_Up of its own, and
+each counts once.
 
 ## The runs and the figures
 
@@ -93,6 +94,10 @@ identity and sequence number (11.4.2.6). An answer counts only with a Follow_Up 
 - **Messages at the end of a run** are not judged while they may still come: a Pdelay_Resp for 15 ms, a Follow_Up of a
   Sync for 187.5 ms, one of a Pdelay_Resp for 1 s. So an answer 5 ms before the end without a Follow_Up counts neither as
   answered nor as missing.
+- **An answer across a step of the PHC** may have no Follow_Up: the turnaround in it would be wrong by the step (#1337).
+  The judge excuses it only if the PHC stepped between the two times of that answer, one answer for each step. It counts
+  as asked and not as answered. The plane also leaves the Follow_Up out for a step in the 0.5 us after the answer left,
+  before it has the stamp. The judge calls that `missing`: with one request a second it is one step in two million.
 - **`requests.bursts`** counts the bursts of the flood that arrived whole and back to back: without them the run
   would show no flood.
 - **`frames.dropped_others`** counts drops that did not hit a request. Each drop is matched to its frame by the order in
@@ -165,9 +170,11 @@ phases. Run it when a limit or a run changes.
 - **Defects** in the plane's stamps, servo and messages and in what it publishes: each must break the one limit it names.
 - **Two in the peer:** a Sync with a wrong rate must miss the lock, so the peer is no friend of the plane. A peer without
   Sync before the event leaves no lock to come back to, so no recovery counts.
+- **One in the judge:** without its excuse for an answer across a step, today's right plane must fail.
 - **Three in the runs:** a flood that does not come, a silence with Announce and one of Sync only without it must be seen.
 - **What the protocol allows:** a sequence number that wraps, of Sync and of Pdelay_Req, a Sync every 180 ms, an answer
-  after 12 ms, a steady rate, a grandmaster that starts late. With these every limit must hold.
+  after 12 ms, one without a Follow_Up across a step, a steady rate, a grandmaster that starts late. With these every
+  limit must hold.
 
 Then it forges records and folders, and the table must refuse each. Some have a right seal, all names and no measurement.
 
@@ -189,6 +196,8 @@ Then it forges records and folders, and the table must refuse each. Some have a 
   project's own choice, and an implementation that keeps the protocol can be slower.
 - A plane that does not check the number of a Pdelay_Resp. The pattern of `repeats` can miss a receiver that checks only
   the number of the Follow_Up.
+- An answer across a step that has its Follow_Up all the same, so that the neighbour computes a wrong delay. `gptp_txts`
+  judges that for the plane; another implementation needs such a test of its own.
 - Lost messages, a second neighbour on the link, and a link delay above the threshold of 800 ns.
 - 100 Mb/s. Both clocks and the observer run as at 1 Gb/s.
 

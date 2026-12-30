@@ -82,6 +82,8 @@ SYNC_OFF = ('    p.emit("WRST", ra=0, imm=RG_TMR | 1, fmt=FMT_Q)        # sync T
             '    p.emit("WRST", ra=0, imm=RG_TMR | 3, fmt=FMT_Q)        # ann TX off\n')
 SYNC_ON = ('    p.emit("MOVE", rd=RT, ra=0, imm=125)\n    p.emit("WRST", ra=RT, imm=RG_TMR | 1, fmt=FMT_Q)\n'
            '    p.emit("WRST", ra=RT, imm=RG_TMR | 3, fmt=FMT_Q)\n')
+STALE = "((txts_type_i == MT_PDRESP_C) && resp_stale_r)"
+STALE_SINCE = "rxts_stage_stale_r <= rx_ts_stale_i || phc_step_eff_i;"
 #: The program is nearly full: a latency record that no figure reads makes room for a longer one.
 ROOM = (UCODE, '        p.emit("ALU", rd=1, ra=RTS0, rb=REV, cnd=cnd)\n'
         '        p.emit("WRST", ra=1, imm=RG_SCR | n, fmt=FMT_Q)\n', "        pass\n")
@@ -134,6 +136,13 @@ def unchecked(label: str, width: str) -> tuple[str, str, str]:
     return (UCODE, check, check.replace("rb=RU", "rb=RT"))
 
 
+def asked_behind(microseconds: int) -> tuple[str, str, str]:
+    """One more Pdelay_Req of the peer so long after each Follow_Up of its Sync. The servo steps 8 us after one of them:
+    a request right behind it waits in the plane while it does, one 10 us later comes 2 us after the step."""
+    follow_up = "		send(left + 100 * kUs, former_follow_up_);\n"
+    return (SUITE + "station.h", follow_up, f"{follow_up}		ask_delay(left + {100 + microseconds} * kUs);\n")
+
+
 def late_arrival(message: int) -> tuple[tuple[str, str, str], ...]:
     """The arrival stamp of one type of message 16 ns late."""
     return ((SHADOW, "        FW_HEAD1: fw_S <= ", f"        FW_HEAD1: begin if (rx_tdata_i[51:48] == 4'd{message}) "
@@ -182,6 +191,14 @@ PLANTS = (
           ANSWER_FOLLOW_UP, ANSWER_FOLLOW_UP.replace("RA", "0")),)),
     Plant("answer-sequence-odd", figures.SLAVE, "messages.missing", ((UCODE,
           ANSWER_FOLLOW_UP, '    p.emit("ALU", rd=RA, ra=RA, rb=0, cnd=ALU_OR, imm=1)\n' + ANSWER_FOLLOW_UP),)),
+    Plant("answer-untold", figures.SLAVE, "messages.missing", ((ENGINE,
+          STALE, STALE.replace("resp_stale_r", "(resp_stale_r || txts_seq_i == 16'd5)")),)),
+    # ... and one that is missing because of a step up to 20 us before the request came
+    Plant("answer-untold-after-a-step", figures.SLAVE, "messages.missing", (asked_behind(10), (ENGINE,
+          "  logic        rxts_stage_stale_r;\n", "  logic        rxts_stage_stale_r;\n  logic [9:0]  after_r;\n"
+          "  always_ff @(posedge clk_i)\n"
+          "    after_r <= !rst_n ? '0 : phc_step_eff_i ? 10'd1000 : after_r - 10'(|after_r);\n"),
+          (ENGINE, STALE_SINCE, STALE_SINCE.replace("_eff_i;", "_eff_i || (|after_r);")))),
     Plant("answer-to-another", figures.SLAVE, "messages.foreign", ((UCODE,
           "    e_hdr(p, 0x3, RA, 0x7F, 54)\n" + ANSWER_TO,
           "    e_hdr(p, 0x3, RA, 0x7F, 54)\n" + ANSWER_TO.replace("S_RQCID", "S_CID")),)),
@@ -271,7 +288,11 @@ PLANTS = (
     # ---- a recovery of a clock that had no lock before: its peer sends no Sync until then ----
     Plant("recovery-without-a-lock", figures.BETTER, "new.lock", ((SUITE + "station.h",
           "if (!syncs || !bench.link())", "if (!syncs || !bench.link() || t < 6100 * kMs)"),)),
+    # ---- the control on the judge: the plane does leave out the Follow_Up of the answer across that step ----
+    Plant("step-not-excused", figures.SLAVE, "messages.missing", (asked_behind(0), (SUITE + "judge.h",
+          "std::vector<Ps> steps = record.steps;", "std::vector<Ps> steps;"))),
     # ---- what the protocol allows ----
+    Plant("answer-across-a-step", figures.SLAVE, None, (asked_behind(0),)),
     Plant("requests-wrap", figures.SLAVE, None, ((UCODE, REQUEST_NUMBER, REQUEST_NUMBER.replace("0,", "65533,")),)),
     Plant("sync-wraps", figures.MASTER, None, ((UCODE, SYNC_NUMBER, SYNC_NUMBER.replace("0,", "65500,")),)),
     Plant("sync-every-180-ms", figures.MASTER, None, ((UCODE, INTERVAL, INTERVAL.replace("125", "180")),)),

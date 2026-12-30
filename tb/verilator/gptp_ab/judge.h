@@ -251,6 +251,19 @@ public:
 			if ((d.told < 0 ? end : d.told) - d.left > wait)
 				fault(what, type, seq, d.left);
 		};
+		// An answer has no Follow_Up if the PHC stepped between its two times, which would then be wrong by the step: one
+		// lost response for the partner (802.1AS-2011 11.2.15.3). Each step excuses one answer, as a partner has one request
+		// open at a time. An arrival is taken up to a clock early.
+		std::vector<Ps> steps = record.steps;
+		const auto excused = [&steps](const Arrival &request) {
+			const auto step = std::find_if(steps.begin(), steps.end(), [&request](Ps t) {
+				return t >= request.at - kDpPeriod && t <= request.answer->left;
+			});
+			if (request.answer->told >= 0 || step == steps.end())
+				return false;
+			steps.erase(step);
+			return true;
+		};
 		for (const auto &[key, arrival] : record.arrivals) {
 			const auto [type, seq] = key;
 			const bool open = !arrival.dropped && end - arrival.at > kAnswerWait;
@@ -258,10 +271,12 @@ public:
 				fault("unstamped", type, seq, arrival.at);
 			if (type != kPdelayReq)
 				continue;
-			if (arrival.answer)
+			if (!arrival.answer) {
+				if (open)
+					fault("missing", kPdelayResp, seq, arrival.at);
+			} else if (!excused(arrival)) {
 				told("missing", kPdelayRespFollowUp, seq, *arrival.answer, kPdelayWait);
-			else if (open)
-				fault("missing", kPdelayResp, seq, arrival.at);
+			}
 			record.dropped_others += arrival.answer && arrival.dropped;
 		}
 		for (const auto &[seq, sync] : record.syncs)

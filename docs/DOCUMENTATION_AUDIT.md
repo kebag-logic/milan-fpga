@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 236 |
+| current | 237 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **272** |
+| **total** | **273** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 35 | 34 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 124 | 124 | 0 | 0 | 0 | 0 |
+| module READMEs | 125 | 125 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -486,7 +486,7 @@ Areas follow the directory tree.
 | [tb/verilator/ctrl_split_boot/README.md](../tb/verilator/ctrl_split_boot/README.md) | verification | Split boot simulation (#665 S3) | `tb/verilator/ctrl_split_boot`, `tb/verilator/ctrl_service_budget`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_wire_timing/README.md](../tb/verilator/ctrl_wire_timing/README.md) | verification | Wire timing in the split simulation (#665 S8) | `tb/verilator/ctrl_wire_timing`, `tb/verilator/milan_dp`, `sw/firmware/ctrl`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/fw_service_budget/README.md](../tb/verilator/fw_service_budget/README.md) | verification | Firmware service-budget measurement | `tb/verilator/fw_service_budget`, `tb/verilator/nvm_capture_cpu`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
-| [tb/verilator/gptp_ab/README.md](../tb/verilator/gptp_ab/README.md) | verification | gptp_ab -- how well the fabric gPTP plane keeps time | `tb/verilator/gptp_ab`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/gptp_ab/README.md](../tb/verilator/gptp_ab/README.md) | verification | gptp_ab -- how well the fabric gPTP plane keeps time | `tb/verilator/gptp_ab`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_plane/README.md](../tb/verilator/gptp_plane/README.md) | verification | gptp_plane -- the time-sync plane against the real PHC | `tb/verilator/gptp_plane`, `tb/verilator/gptp_shadow`, `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_shadow/README.md](../tb/verilator/gptp_shadow/README.md) | verification | gptp_shadow -- the fabric slice, wide faces, loop closed in fabric | `tb/verilator/gptp_shadow`, `tb/verilator/gptp_plane`, `third_party/verilog-axis` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_tables/README.md](../tb/verilator/gptp_tables/README.md) | verification | gptp_tables -- per-table lockstep of the fabric gPTP plane | `tb/verilator/gptp_tables`, `scripts`, `tb/verilator/gptp_shadow` | current | no recorded contradiction | area lane | module READMEs |
