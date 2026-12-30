@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// KL_map_records: the saved channel maps of milan_datapath, written and
+// KL_map_records: the saved channel maps of KL_chan_maps, written and
 // restored (Milan v1.2 5.3.9.1 and 5.3.10.1). Input port p has the record
 // 0x60 + p, output port p the record 0x70 + p.
 //
@@ -25,7 +25,7 @@
 // counts it too, in both placements.
 // Stores, owned here only: the dirty bits, the latched mappings, the record
 // in hand with its byte count and crc, the walk's stage and marked ports.
-// The maps stay in the datapath, which writes them.
+// The maps are in KL_chan_maps, which writes them.
 //
 // All-fabric placement only: the split placement's firmware owns the saved
 // maps, and no instance is built. That is why the file keeps the restore and
@@ -663,7 +663,7 @@ module KL_map_records #(
           end
         end
 
-        //! ---- one transaction through the datapath's edit server -------
+        //! ---- one transaction through KL_chan_maps' edit server -------
         AS_ECNT: begin
           //! count the source's mappings: phase 0 carries the count
           amr_idx_r <= amr_cnt_w;

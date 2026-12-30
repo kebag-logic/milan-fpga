@@ -5,9 +5,9 @@
 [`KL_map_query`](../KL_map_query.sv) answers the protocol processor's GET_AUDIO_MAP reads (IEEE 1722.1-2021 7.4.44,
 Milan v1.2 5.4.2.26), one 64-bit word per beat: which stream channel feeds which cluster of a STREAM_PORT_INPUT, and
 which cluster feeds which stream channel of a STREAM_PORT_OUTPUT.
-It is instantiated in `milan_datapath` as `u_map_query`, in both control placements.
+It is instantiated in [`KL_chan_maps`](../../map/doc/KL_chan_maps.md) as `u_map_query`, in both control placements.
 It only reads the maps. The edits (ADD and REMOVE_AUDIO_MAPPINGS), the boot writer and the map restore write them,
-and all three stay in the datapath.
+and all three are in `KL_chan_maps`.
 Its harness is [`tb/verilator/map_query`](../../../../tb/verilator/map_query/README.md).
 
 ## Contents
@@ -55,19 +55,19 @@ half written. The walk itself is not repeated when the hold ends. The first requ
 map. The processor asks for the page only after it, so every word that depends on a map is walked after the restore.
 
 The clock is `axis_clk`. `axis_resetn` is asynchronous and active low, and clears every register here: the request
-copy, the walk, the count, the record, the answer and the serve flag. The maps it reads stay in the datapath.
+copy, the walk, the count, the record, the answer and the serve flag. The maps it reads are registers of `KL_chan_maps`.
 
 ## How to modify
 
-The module takes fourteen parameters and gives none a default, so `milan_datapath` names every one:
+The module takes fourteen parameters and gives none a default, so `KL_chan_maps` names every one:
 
 | Parameter | Meaning | Comes from |
 |---|---|---|
-| `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | the stream ports of each direction | `milan_datapath`, from the generated shape header |
-| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | the keys of the input map, one per declared cluster, and of the capture map, eight per stream | `milan_datapath`, from the shape header and `N_STREAMS` |
-| `AMAP_OUT_KEY_W_C` | the width of a capture key | `milan_datapath` |
-| `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | the two descriptor types it answers for | `milan_datapath`; the map edits compare the same two |
-| `ADP_DMAP_IN_PAGE_C` | an input page's length in clusters, 8 at most | the generated shape header |
+| `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | the stream ports of each direction | `KL_chan_maps`, from the generated shape header |
+| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | the keys of the input map, one per declared cluster, and of the capture map, eight per stream | `KL_chan_maps`, from the shape header and `N_STREAMS` |
+| `AMAP_OUT_KEY_W_C` | the width of a capture key | `KL_chan_maps` |
+| `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | the two descriptor types it answers for | `KL_chan_maps`; its map edits compare the same two |
+| `ADP_DMAP_IN_PAGE_C` | an input page's length in clusters, 1 to 11 and at most `AMAP_OUT_KEYS_C` | the generated shape header |
 | `ADP_DMAP_IN_MASK_C`, `ADP_DMAP_OUT_MASK_C` | one bit per port with a dynamic map | the generated shape header |
 | `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | each input port's first key, clusters and pages | the generated shape header |
 | `ADP_DMAP_OUT_PCLS_C` | each output port's clusters | the generated shape header |

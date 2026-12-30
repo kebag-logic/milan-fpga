@@ -5,8 +5,8 @@ Filled from the [parameters template](../../../docs/templates/README-parameters.
 Module(s): `hdl/milan/query/KL_ctr_change_arb.sv`, `hdl/milan/query/KL_counter_query.sv`,
 `hdl/milan/query/KL_stream_query.sv`, `hdl/milan/query/KL_map_query.sv`, and the package
 `hdl/milan/query/KL_query_pkg.sv`
-Instantiated by: `hdl/milan/milan_datapath.sv` (`u_ctr_arb`, `u_ctr_query`, `u_stream_query`, `u_map_query`), in
-both control placements.
+Instantiated by: `hdl/milan/milan_datapath.sv` (`u_ctr_arb`, `u_ctr_query`, `u_stream_query`) and
+`hdl/milan/map/KL_chan_maps.sv` (`u_map_query`), in both control placements.
 
 The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
 [doc/KL_counter_query.md](doc/KL_counter_query.md), [doc/KL_stream_query.md](doc/KL_stream_query.md) and
@@ -14,7 +14,7 @@ The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
 
 ## Contents
 
-- **[Parameters](#parameters)** -- The 37 parameters of the four modules, all set by `milan_datapath`, none with a default.
+- **[Parameters](#parameters)** -- The 37 parameters of the four modules, none with a default.
 - **[Derived localparams that matter](#derived-localparams-that-matter)** -- The arbiter's sources and pointer, the faces' masks, columns and index widths, and the package's descriptor types.
 - **[Cross-parameter / cross-module pairings (STRICT)](#cross-parameter--cross-module-pairings-strict)** -- The rows the processor keeps, the read ports the faces drive, the formats and maps the stream and map faces read, and the descriptor types.
 - **[Validation](#validation)** -- Where each value is checked, and which ones are not.
@@ -40,16 +40,16 @@ The modules' pages are [doc/KL_ctr_change_arb.md](doc/KL_ctr_change_arb.md),
 | `ADP_STRIN_NFMT_C`, `ADP_STROUT_NFMT_C` | `int`, at least 1 | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header | the sizes of the two format arrays |
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C` | `logic [63:0]` arrays, `[0:NFMT-1]` | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header, one declared format per row | the current format a row answers at reset, and its verdict's base |
 | `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` | `logic [63:0]` | none | `milan_datapath:u_stream_query`, the shape header's | (builder policy): the generated shape header | the only format each CRF row accepts |
-| `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | `int`, 1 to 64 | none | `milan_datapath:u_map_query`, its own: `ADP_DMAP_IN_NPORTS_C` and `ADP_DMAP_OUT_NPORTS_C` | (builder policy): the generated shape header | the stream ports of each direction the map face answers for |
-| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | `int`, at least 1 | none | `milan_datapath:u_map_query`, its own: `ADP_DMAP_IN_KEYS_C`, and `N_STREAMS * 8` | (builder policy): the generated shape header, and the stream count | the keys of the input map and of the capture map; an output port's beat walks all of the latter |
-| `AMAP_OUT_KEY_W_C` | `int`, `$clog2(AMAP_OUT_KEYS_C)` | none | `milan_datapath:u_map_query`, its own | (builder policy): derived in `milan_datapath` | the width of a capture key |
-| `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | `logic [15:0]`, `16'h000E` and `16'h000F` | none | `milan_datapath:u_map_query`, its own | (builder policy): IEEE 1722.1-2021 Table 7-1 | the two types the map face answers; the map edits compare the same two |
-| `ADP_DMAP_IN_PAGE_C` | `int`, 1 to 8 | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header | an input page's length in clusters, and the walk of every request but an output port's |
-| `ADP_DMAP_IN_MASK_C`, `ADP_DMAP_OUT_MASK_C` | `logic [63:0]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header | bit n set: port n has a dynamic map; a port whose bit is 0 answers zero |
-| `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | `logic [6:0]` arrays, `[0:AMAP_IN_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per input port | the port's first key of the input map, its clusters and its pages |
-| `ADP_DMAP_OUT_PCLS_C` | `logic [6:0]` array, `[0:AMAP_OUT_PORTS_C-1]` | none | `milan_datapath:u_map_query`, the shape header's | (builder policy): the generated shape header, one entry per output port | the port's clusters |
+| `AMAP_IN_PORTS_C`, `AMAP_OUT_PORTS_C` | `int`, 1 to 64 | none | `KL_chan_maps:u_map_query`, its own: `ADP_DMAP_IN_NPORTS_C` and `ADP_DMAP_OUT_NPORTS_C` | (builder policy): the generated shape header | the stream ports of each direction the map face answers for |
+| `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | `int`, at least 1 | none | `KL_chan_maps:u_map_query`, its own: `ADP_DMAP_IN_KEYS_C`, and `N_STREAMS * 8` | (builder policy): the generated shape header, and the stream count | the keys of the input map and of the capture map; an output port's beat walks all of the latter |
+| `AMAP_OUT_KEY_W_C` | `int`, `$clog2(AMAP_OUT_KEYS_C)` | none | `KL_chan_maps:u_map_query`, its own | (builder policy): derived in `KL_chan_maps` | the width of a capture key |
+| `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | `logic [15:0]`, `16'h000E` and `16'h000F` | none | `KL_chan_maps:u_map_query`, its own | (builder policy): IEEE 1722.1-2021 Table 7-1 | the two types the map face answers; the map edits compare the same two |
+| `ADP_DMAP_IN_PAGE_C` | `int`, 1 to 11, and at most `AMAP_OUT_KEYS_C` | none | `KL_chan_maps:u_map_query`, its parameter of the same name | (builder policy): the generated shape header | an input page's length in clusters, and the walk of every request but an output port's |
+| `ADP_DMAP_IN_MASK_C`, `ADP_DMAP_OUT_MASK_C` | `logic [63:0]` | none | `KL_chan_maps:u_map_query`, its parameter of the same name | (builder policy): the generated shape header | bit n set: port n has a dynamic map; a port whose bit is 0 answers zero |
+| `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | `logic [6:0]` arrays, `[0:AMAP_IN_PORTS_C-1]` | none | `KL_chan_maps:u_map_query`, its parameter of the same name | (builder policy): the generated shape header, one entry per input port | the port's first key of the input map, its clusters and its pages |
+| `ADP_DMAP_OUT_PCLS_C` | `logic [6:0]` array, `[0:AMAP_OUT_PORTS_C-1]` | none | `KL_chan_maps:u_map_query`, its parameter of the same name | (builder policy): the generated shape header, one entry per output port | the port's clusters |
 
-The names are `milan_datapath`'s own. None has a default, so an instance that leaves one out does not elaborate. The counter and stream faces' descriptor types are not parameters: both
+The names are those of `milan_datapath` and `KL_chan_maps`. None has a default, so an instance that leaves one out does not elaborate. The counter and stream faces' descriptor types are not parameters: both
 import them from `KL_query_pkg`, and `milan_datapath` passes the same constants to the arbiter.
 
 ## Derived localparams that matter
@@ -79,12 +79,12 @@ import them from `KL_query_pkg`, and `milan_datapath` passes the same constants 
 | `ACMP_SINKS_C`, `CRF_SNK_IDX_C` (face) | the processor's STREAM_INPUT rows and the builder's CRF index, as for the arbiter (Validation) | without the guards, with 2 listeners, 4 talkers and a CRF input, `ACMP_SINKS_C` is not above `N_STREAMS`, so the CRF input's row answers nothing |
 | `ACMP_SRC_C` (face) | the talker diagnostics' contexts, `KL_talker_diag_ctx`'s `N_CTX_P`, which `milan_datapath` sets from the same `ACMP_SRC_C`; they read at the low four bits of `ctrq_index_o` | the diagnostics clamp an index past their contexts to 0, so an output the face answers but they lack reports output 0's counters |
 | `ADP_STRIN_FMT_C`, `ADP_STROUT_FMT_C`, `ADP_CRF_FMT_C`, `ADP_CRF_OUT_FMT_C` (stream face) | the formats the descriptors advertise, from the same generated header | the verdict accepts a format a controller was never offered, or refuses the one it was |
-| `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which the datapath sizes from the same constant | the scan reads past the store, or never reaches its last keys |
+| `ADP_DMAP_IN_KEYS_C` (stream face) | the width of the render map store it scans, `amap_in_store_r`, which `KL_chan_maps` sizes from the same constant | the scan reads past the store, or never reaches its last keys |
 | `ASP_SLOTS_C` | the path port, `asp_live_path_w`, which is 7 entries wide, and the CSR's path width it is derived from | a gather past the port's entries reads zero, or an entry the port carries is never served |
 | `AMAP_IN_KEYS_C` (map face) | the width of the input map store, `amap_in_store_r`, which the map edits write by the same key | a key past the store reads no mapping, or another key's |
 | `AMAP_OUT_KEYS_C`, `AMAP_OUT_KEY_W_C` (map face) | the owner stores (`amap_out_owner_v_r`, `amap_out_owner_r`, `amap_out_cluster_r`), one entry per capture key, and eight channels per stream | the walk stops before the last streams, or an entry names another stream |
 | `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C`, `ADP_DMAP_OUT_PCLS_C` (map face) | the stream port descriptors, from the same generated header, and the map edits' range check | a controller reads a cluster the port does not have, or cannot remove a mapping it reads |
-| `ADP_DMAP_IN_PAGE_C`, `AMAP_OUT_KEYS_C` (map face) | `AMAP_WALK_W_C`, sized from the capture keys alone: a page may not be longer than them, and a longer one does not elaborate. Eight keys per stream and a page of 8 at most keep it so | without the guard, a longer page's cursor wraps, and the walk of an input port never ends |
+| `ADP_DMAP_IN_PAGE_C`, `AMAP_OUT_KEYS_C` (map face) | `AMAP_WALK_W_C`, sized from the capture keys alone: a page may not be longer than them, and a longer one does not elaborate. Eight keys per stream hold every page up to 8, which is also the limit of the builder's default. A config's own `map_page` may be 9 to 11, and then needs two streams | without the guard, a longer page's cursor wraps, and the walk of an input port never ends |
 
 ## Validation
 

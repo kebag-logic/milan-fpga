@@ -232,6 +232,17 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
 The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
+`CPU load and row gate` (#1350) runs on `docs-gates-0` too.
+It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
+At 1x1 it holds the rows and the largest base of the polls as well.
+At 8x8 10 of the 11 rows by every source are over their bounds at today's costs, at one interface and at two (#872), so they are not held.
+At 8x8 with one interface it still holds the stated MRPDU time to its row, and the largest base of the polls.
+Apart from that a row at 8x8 may get worse by any amount and the step stays green, as long as the load is within 0.80.
+The step prints each of these rows with its value and its bound, so two logs show what moved.
+When the rows hold, the step changes from `--load-only` to `--check`.
+It reads the stated costs and builds nothing.
+It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -290,9 +301,10 @@ bound gate runs it (#1121).
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
 The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
---self-test`, is in no workflow: it repeats 1,099 checks for each of 337 planted
-defects. One pass takes 13.7 seconds, so one process needs about 77 minutes, and
-a docs worker has 45. Authors and reviewers of that harness run it by hand.
+--self-test`, is in no workflow. It runs 1,155 checks and then 398 planted
+defects, each against the group of checks its own check is in. That takes about
+480 s of one core of a workstation. Authors and reviewers of that harness run it
+by hand.
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -3944,7 +3956,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 943 | 1620 | 677 |
+| `docs-gates-0` | 974 | 1620 | 646 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

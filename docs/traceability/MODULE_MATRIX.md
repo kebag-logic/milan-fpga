@@ -21,7 +21,7 @@ test is possible and is reproduced verbatim below.
 
 Legend: ✅ dedicated Verilator TB · ➰ exercised transitively in a broader TB's design · 🔬 in the tsn_fuzz field campaign · 📦 package · 🗄️ archived by a stated decision · ⚪ not compiled by any TB.
 
-**Totals:** 96 modules · 95 with a dedicated TB · 0 exercised-only · 32 field-fuzzed · 0 archived · **0 not in any TB**
+**Totals:** 97 modules · 96 with a dedicated TB · 0 exercised-only · 32 field-fuzzed · 0 archived · **0 not in any TB**
 
 ## Coverage by spec family
 
@@ -32,8 +32,8 @@ xychart-beta
     title "Modules per spec family: dedicated testbenches vs total"
     x-axis ["ieee1722", "ieee17221", "ieee8021q", "ieee8021as", "common", "milan"]
     y-axis "modules" 0 --> 42
-    bar [41, 1, 8, 10, 10, 26]
-    bar [40, 1, 8, 10, 10, 26]
+    bar [41, 1, 8, 10, 10, 27]
+    bar [40, 1, 8, 10, 10, 27]
 ```
 
 The solid bar is the modules carrying a dedicated Verilator testbench; the pale sliver above it is the shortfall against the family total. Exact numbers, including the archived and fuzzed columns the chart cannot show:
@@ -45,7 +45,7 @@ The solid bar is the modules carrying a dedicated Verilator testbench; the pale 
 | IEEE 802.1Q | 8 | 8 | 0 | 0 | 0 | 0 |
 | IEEE 802.1AS | 10 | 10 | 0 | 0 | 0 | 0 |
 | Common / integration | 10 | 10 | 0 | 0 | 0 | 0 |
-| Milan integration | 26 | 26 | 0 | 0 | 0 | 0 |
+| Milan integration | 27 | 27 | 0 | 0 | 0 | 0 |
 
 ## IEEE 1722.1 (ATDECC)
 
@@ -177,6 +177,8 @@ _datapath + top wrappers_
 | ✅ `KL_mbx_rx` | `milan/mailbox/KL_mbx_rx.sv` | `chi` · `mbx` · `milan_dp` | -- |
 | ✅ `KL_mbx_tx` | `milan/mailbox/KL_mbx_tx.sv` | `chi` · `mbx` · `milan_dp` | -- |
 | ✅ `KL_mbx_wb` | `milan/mailbox/KL_mbx_wb.sv` | `chi` · `mbx` | -- |
+| ✅ `KL_chan_maps` | `milan/map/KL_chan_maps.sv` | `capture_coherence` · `milan_dp` · `milan_dp_render` · ➰milan_dp_mclk | -- |
+| 📦 `KL_map_pkg` | `milan/map/KL_map_pkg.sv` | -- | -- |
 | ✅ `KL_map_records` | `milan/map/KL_map_records.sv` | `map_records` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `KL_ctl_tx_fifo` | `milan/KL_ctl_tx_fifo.sv` | `adp_tx` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
 | ✅ `KL_ctrl_split` | `milan/KL_ctrl_split.sv` | `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
