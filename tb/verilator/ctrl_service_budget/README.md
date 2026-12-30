@@ -1793,9 +1793,9 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | layouts: refusals not taken into the record | a refusal at one layout, clean ones after it, ends the run with 1 and its record is none to compare with |
 | layouts: each layout's refusals replace the ones before | a refusal at one layout, clean ones after it, ends the run with 1 and its record is none to compare with |
 | layouts: the record says no planted change | a planted change's run says so in its record, which is none to compare with |
-| layouts: the record says no arm | a run's record names its arm and its point, and one of another arm or point is refused |
-| layouts: the image built without its arm | a run's record names its arm and its point, and one of another arm or point is refused |
-| layouts: the record says 8x8/2if at every point | a run's record names its arm and its point, and one of another arm or point is refused |
+| layouts: the record says no arm | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
+| layouts: the image built without its arm | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
+| layouts: the record says 8x8/2if at every point | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
 | layouts: a failed simulator's group left out | a simulator that fails at one layout ends the run with its error and leaves no record |
 | layouts: an unknown group beside a good one taken | an unknown group beside a good one ends the run before a group runs and leaves no record |
 | layouts: only the first group's results recorded | a run's record holds every layout's dearest group, the second one here, and a clean run may be compared with |

@@ -64,7 +64,7 @@ def ran(build_dir: Path, now: dict | Exception, before: Path | None = None) -> t
 
 class Run(NamedTuple):
     """What a run of the command left: its status, or the error it ended with, its record if it wrote one, and the
-    layouts it built."""
+    layouts it built, -1 for one of another point or arm."""
     end: int | str
     record: dict | None
     built: list[int]
@@ -81,12 +81,10 @@ def measured(where: Path, *options: str, refused: int | None = None, fails: int 
     places, built = {}, []
 
     def built_as(place: Path, shape: str, interfaces: int, **selected: object) -> dict:
-        """A layout's build, told by the firmware it is given, of the point and the arm asked for."""
-        if (shape, interfaces, selected['variant']) != wanted:
-            raise ValueError(f"built {(shape, interfaces, selected['variant'])}, not {wanted}")
+        """A layout's build, told by the firmware it is given; -1 where it is not of the point and the arm asked for."""
         gap = next(g for g in link_layouts.GAPS
                    if link_layouts.layout(g, given.get('--plant', 'none')) == selected['mutation'])
-        built.append(gap)
+        built.append(gap if (shape, interfaces, selected['variant']) == wanted else -1)
         places[place / 'results'] = gap
         return dict(shape=shape, interfaces=interfaces)
 
@@ -135,7 +133,8 @@ def measured_checks() -> list[Check]:
     return [
         ("a run's record holds every layout's dearest group, the second one here, and a clean run may be compared with",
          (ends['clean'], reuse['clean']) == (0, 0) and all(r['base'] == bases for r in records.values())
-         and records['clean']['refused'] == [] and all(r.built == list(link_layouts.GAPS) for r in runs.values()),
+         and records['clean']['refused'] == []
+         and all(runs[name].built == list(link_layouts.GAPS) for name in ('clean', 'lost', 'planted')),
          str((ends, reuse, records))),
         ('a refusal at one layout, clean ones after it, ends the run with 1 and its record is none to compare with',
          (ends['lost'], records['lost']['refused'], reuse['lost'])
@@ -143,9 +142,11 @@ def measured_checks() -> list[Check]:
         ("a planted change's run says so in its record, which is none to compare with",
          (ends['planted'], [records[name]['plant'] for name in ('clean', 'lost', 'planted')], reuse['planted'])
          == (0, ['none', 'none', 'work'], 2), str((ends, records['planted'], reuse))),
-        ("a run's record names its arm and its point, and one of another arm or point is refused",
-         [(ends[name], records[name]['variant'], records[name]['point'], reuse[name]) for name in ('arm', 'point')]
-         == [(0, arm, '8x8', -1), (0, 'none', '8x8-1if', -1)], str((ends, records['arm'], records['point'], reuse))),
+        ("a run's images and its record are of its arm and its point, and a record of another arm or point is refused",
+         [(ends[name], records[name]['variant'], records[name]['point'], reuse[name], runs[name].built)
+          for name in ('arm', 'point')]
+         == [(0, arm, '8x8', -1, list(link_layouts.GAPS)), (0, 'none', '8x8-1if', -1, list(link_layouts.GAPS))],
+         str((runs['arm'], runs['point'], reuse))),
         ('a simulator that fails at one layout ends the run with its error and leaves no record',
          (failed.end, failed.record) == (f'the simulator failed at layout {middle}, flash image -', None), str(failed)),
         ('an unknown group beside a good one ends the run before a group runs and leaves no record',
