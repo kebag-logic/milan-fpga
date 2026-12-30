@@ -1169,6 +1169,9 @@ python3 scripts/proof_selftest.py --require-tools
 - **PyYAML:** the step installs it, because the self-test of `compare_cells.py` reads the census script, which needs it.
 - **A missing tool is a failure.** Without `--require-tools` an arm whose tool is absent prints `SKIP`, and the
   command still passes.
+- **The last line counts too.** The step fails unless the log ends with `proof kit self-tests: PASS`. A self-test that
+  loses the output of the process would otherwise hide its own lines (#1248). The command itself refuses such a
+  self-test by name.
 - **Its time** is 90 of the seconds that `suite_shards.py` counts for worker 3 before its suites.
 - **To change it,** edit the step in `.github/ci-templates/rtl.yml`, then run `scripts/ci_gate_workflows.py` and
   `scripts/generate_ci_evidence_pins.py`.

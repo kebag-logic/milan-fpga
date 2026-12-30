@@ -2350,7 +2350,7 @@ BRANCH_WORKFLOWS = {
     ".github/workflows/docs.yml": "ca935999889477063ce617575a453777306f854a6236f105b9eb6932c941287f",
     ".github/workflows/elaborate.yml": "2a41029ee68989cb229dda6cbe0e96fd3f6255d354f22a8525a643c0679fb112",
     ".github/workflows/rtl-fast.yml": "8cd2e7eb757972e2488f9cc553bfac6993a6da1c347abf4663c3b5b91d8065ee",
-    ".github/workflows/rtl.yml": "e234923a2b6afdf53200bdbc37455f8b22bee301b0a644c05802a98f9e8e541a",
+    ".github/workflows/rtl.yml": "25a8da48cfbffca3f111c047356c599cf2ab2fd6f2803b3f55dc1d5787bb2f09",
 }
 # END BRANCH WORKFLOW PINS
 

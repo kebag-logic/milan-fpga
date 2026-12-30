@@ -294,12 +294,15 @@ jobs:
 
       # The refactoring proofs run by hand; here their checkers prove that they still refuse planted defects with
       # the pinned tools. --require-tools makes a missing tool a failure, not a skipped arm.
-      # compare_cells.py reads the census script, which needs pyyaml.
+      # compare_cells.py reads the census script, which needs pyyaml. The step also asks for the last line: a log
+      # that stops in the middle is not a pass (#1248).
       - name: Prove the refactoring proof kit's checkers
         if: ${{ matrix.shard == 3 }}
         run: |
+          set -euo pipefail
           python3 -m pip install --quiet pyyaml
-          python3 scripts/proof_selftest.py --require-tools
+          python3 scripts/proof_selftest.py --require-tools | tee "$RUNNER_TEMP/proof-kit.txt"
+          tail -n 1 "$RUNNER_TEMP/proof-kit.txt" | grep -Fx "proof kit self-tests: PASS"
 
       - name: Build the pinned tsn-gen field oracle on its suite owner
         if: ${{ matrix.shard == 1 }}

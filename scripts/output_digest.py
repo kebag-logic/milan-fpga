@@ -54,15 +54,18 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 TB_COMMON = HERE.parent / "tb" / "common"
 sys.path.insert(0, str(HERE))
 
-from proof_selftest import Arms  # noqa: E402
+from proof_selftest import Arms, run_kept  # noqa: E402
 
 #: The PORTS section of a Verilated top's header, up to the next section comment.
 PORTS_SECTION = re.compile(r"^\s*// PORTS\n(.*?)^\s*// [A-Z]+\n", re.M | re.S)
@@ -121,21 +124,25 @@ def render(model: str, header_name: str, folded: list[str], hooks: str = "proof_
             f"{folds}    digest.end_sample();\n}}\n\n#endif  // {guard}\n")
 
 
-def generate(header: Path, output: Path) -> int:
-    """Write `output` from the Verilated `header`; 0, or 2 when the top has no output or a port line is unknown."""
+def generated(header: Path, output: Path) -> tuple[int, str]:
+    """Write `output` from the Verilated `header`: 0, or 2 when the top has no output or a port line is unknown, and
+    what to say of it. It prints nothing itself, because the self-test calls it in threads."""
     text = header.read_text()
     try:
         folded = outputs(text)
     except Unknown as error:
-        print(f"REFUSED: {header}: {error}", file=sys.stderr)
-        return 2
+        return 2, f"REFUSED: {header}: {error}"
     if not folded:
-        print(f"REFUSED: {header} declares no output; a digest of nothing is equal for every design",
-              file=sys.stderr)
-        return 2
+        return 2, f"REFUSED: {header} declares no output; a digest of nothing is equal for every design"
     output.write_text(render(model_class(text, header.stem), header.name, folded, hooks_include(output)))
-    print(f"output_digest: {len(folded)} output(s) of {header.stem[1:]} -> {output}")
-    return 0
+    return 0, f"output_digest: {len(folded)} output(s) of {header.stem[1:]} -> {output}"
+
+
+def generate(header: Path, output: Path) -> int:
+    """The command: write `output` and say so, or say on the error output why not; its exit status."""
+    status, message = generated(header, output)
+    print(message, file=sys.stderr if status else sys.stdout)
+    return status
 
 
 def hooks_include(output: Path) -> str:
@@ -274,8 +281,11 @@ def _digest_of(work: Path, design: str, exit_status: int = 0) -> str:
     obj = work / "obj"
     build = subprocess.run(["verilator", "--cc", "dig_top.sv", "--top-module", "dig_top", "-Mdir", str(obj)],
                            cwd=work, capture_output=True, text=True, check=False)
-    if build.returncode != 0 or generate(obj / "Vdig_top.h", obj / "Vdig_top_outputs.hpp") != 0:
+    if build.returncode != 0:
         return "verilate failed: " + build.stderr
+    status, message = generated(obj / "Vdig_top.h", obj / "Vdig_top_outputs.hpp")
+    if status != 0:
+        return message
     build = subprocess.run(["verilator", "--cc", "--exe", "--build", "-j", "4", "dig_top.sv", "main.cpp",
                             "--top-module", "dig_top", "-Mdir", str(obj), "-CFLAGS", f"-I{TB_COMMON} -Wall"],
                            cwd=work, capture_output=True, text=True, check=False)
@@ -333,6 +343,7 @@ def selftest(require_tools: bool = False) -> int:
     """The readers, then builds: equal for a move, different for each planted defect, none for a failed run."""
     arms = Arms("output_digest", require_tools)
     parse_arms(arms)
+    output_arms(arms)
     if not arms.needs("digest builds", "verilator", "make"):
         return arms.report()
     runs = [("parent", DESIGN, 0), ("moved", MOVED, 0), ("failing", DESIGN, 3)]
@@ -380,8 +391,18 @@ def _verilated_refuses(work: Path, source: str) -> bool:
                            cwd=work, capture_output=True, text=True, check=False)
     if build.returncode != 0:
         return False
-    with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-        return generate(work / "obj" / f"V{top}.h", work / "obj" / f"V{top}_outputs.hpp") == 2
+    return refuses(work / "obj" / f"V{top}.h", work / "obj" / f"V{top}_outputs.hpp")
+
+
+def refuses(header: Path, output: Path) -> bool:
+    """True when the generator refuses `header` with exit 2. Safe in a thread: it leaves the process's output alone."""
+    return generated(header, output)[0] == 2
+
+
+def refuses_redirected(header: Path, output: Path) -> bool:
+    """The planted form of `refuses`: it redirects the output of the whole process, from whatever thread it is in."""
+    with redirect_stdout(io.StringIO()):
+        return generated(header, output)[0] == 2
 
 
 def generate_refuses(header_text: str) -> bool:
@@ -389,8 +410,43 @@ def generate_refuses(header_text: str) -> bool:
     with tempfile.TemporaryDirectory(prefix="output_digest_selftest.") as scratch:
         header = Path(scratch) / "Vnone.h"
         header.write_text(header_text)
-        with redirect_stderr(io.StringIO()):
-            return generate(header, Path(scratch) / "out.hpp") == 2
+        return refuses(header, Path(scratch) / "out.hpp")
+
+
+def two_at_once(call: Callable[[Path, Path], bool]) -> None:
+    """Run `call` in two threads that overlap in the one bad order: the first is inside the generator when the second
+    begins, and the second ends last. A stand-in for the generator holds each of them there."""
+    first_inside, second_inside, first_done = Event(), Event(), Event()
+
+    def held(header: Path, _output: Path) -> tuple[int, str]:
+        mine, other = (first_inside, second_inside) if header == Path("first") else (second_inside, first_done)
+        mine.set()
+        if not other.wait(timeout=60):
+            raise TimeoutError(f"the {header} thread waits alone")
+        return 2, ""
+
+    def second() -> bool:
+        first_inside.wait(timeout=60)
+        return call(Path("second"), Path())
+
+    with patch.dict(globals(), generated=held), ThreadPoolExecutor(max_workers=2) as pool:
+        ends = pool.submit(call, Path("first"), Path()), pool.submit(second)
+        ends[0].result()
+        first_done.set()
+        ends[1].result()
+
+
+def output_arms(arms: Arms) -> None:
+    """A self-test that loses the process's output fails; the form in use does not lose it, the planted one does."""
+    for name, call, expected in (("a refusal in two threads at once keeps the output", refuses, 0),
+                                 ("a redirect in two threads at once loses the output, and is refused",
+                                  refuses_redirected, 1)):
+        said = io.StringIO()
+        with redirect_stdout(said):
+            status = run_kept("planted", lambda _tools, job=call: two_at_once(job) or 0, False)
+            print("the line after it")
+        kept = said.getvalue().endswith("the line after it\n") and ("[FAIL] planted" in said.getvalue()) == bool(expected)
+        arms.check(name, status == expected and kept, f"status {status}: {said.getvalue()}")
 
 
 if __name__ == "__main__":

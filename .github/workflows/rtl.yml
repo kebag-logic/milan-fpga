@@ -577,8 +577,10 @@ jobs:
         id: ci_step_18
       - name: Prove the refactoring proof kit's checkers
         run: |
+          set -euo pipefail
           python3 -m pip install --quiet pyyaml
-          python3 scripts/proof_selftest.py --require-tools
+          python3 scripts/proof_selftest.py --require-tools | tee "$RUNNER_TEMP/proof-kit.txt"
+          tail -n 1 "$RUNNER_TEMP/proof-kit.txt" | grep -Fx "proof kit self-tests: PASS"
         id: ci_step_19
       - name: Run this exhaustive suite shard
         run: |
