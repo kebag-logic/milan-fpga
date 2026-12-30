@@ -124,6 +124,6 @@ Each change takes effect at the next `make`.
 
 ## The name map
 
-[`move_proof/p4.map`](move_proof/p4.map) names each variable and net the moved lines declare, then its path in the
-datapath, under `u_chan_maps.u_map_query`. `scripts/probe_paths.py --map` reads it, so a bench or a waiver that still
+[`move_proof/p4.map`](move_proof/p4.map) names each variable and net of the moved lines that the module still has, then its path
+in the datapath, under `u_chan_maps.u_map_query`. `scripts/probe_paths.py --map` reads it, so a bench or a waiver that still
 names an old path is reported against its new one. This suite does not read it.

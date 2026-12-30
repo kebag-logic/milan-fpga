@@ -134,6 +134,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[Check counts, before and after](#check-counts-before-and-after)** -- Per-leg check totals, with every row that was not re-measured after the last edit marked as such rather than projected
 - **[Render phase records from the mutation controls](#render-phase-records-from-the-mutation-controls)** -- The record the render mutation arm prints around each build and run it already makes: the fields, the fixed case labels, and the limits that keep it an observation rather than a result
 - **[Rules this suite is held to](#rules-this-suite-is-held-to)** -- The standing contract: gate on exit codes, never repoint a check to a structural zero without naming it as one, and never leave a check that passes vacuously
+- **[The name map of the channel maps](#the-name-map-of-the-channel-maps)** -- Each inner name's path under `u_chan_maps`, for the proof of the move and the probe-path check
 
 ## First AX7101 1x1 eight-channel run
 
@@ -3644,3 +3645,14 @@ The phase checks wiring; it does not grade media-loop settling.
 Run `python3 gmstep_mutants.py --slew` in `../milan_dp_gm_steps` for the connection controls.
 Tied-low input, missing tail and added addend delay must fail.
 These controls also belong to that suite's `make gmstep-mutants`.
+
+## The name map of the channel maps
+
+[`move_proof/p6.map`](move_proof/p6.map) pairs each register, memory and net that left `milan_datapath` for
+[`KL_chan_maps`](../../../hdl/milan/map/doc/KL_chan_maps.md) with its path under `u_chan_maps`. Its third column names
+the placement of a name that only one of them builds. `scripts/move_proof.sh --map` proved the move with it, and
+`scripts/probe_paths.py --map` reads it and reports a bench or a waiver that still uses an old name. This suite does not
+read it.
+
+To prove the move again, give the two commits, one per side, the map and a planted defect to `scripts/move_proof.sh`, as
+[Move proofs](../../../docs/testing/MOVE_PROOF.md) shows.
