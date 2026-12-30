@@ -3147,7 +3147,7 @@ Each control must fail its named check:
 | the step empties the render stage (the effect of #387's retired re-base on the queue) | datapath | render: every PDU not presented was refused by the stage and counted once | the sweep |
 | the refused PDUs are not counted | render stage | render: every PDU not presented was refused by the stage and counted once | `gmstep-mutants` |
 | `tu` reaches the talkers four cycles late | clock validity | tu: set in the first cycle the bank names GM B | `gmstep-mutants` |
-| the plane's step does not re-arm the holdover | datapath | tu: held at least the 0.25 s holdover after the step | `gmstep-mutants` |
+| the plane's step does not re-arm the holdover | datapath | tu: held at least the 2 s holdover after the step | `gmstep-mutants` |
 | `tu` stops the talker | datapath | licence: the talker never pauses beyond four of its intervals | `gmstep-mutants` |
 | the grandmaster change stops the talker for good (the first detector pulse while the talker's gate is open: the GM A -> GM B event, not the boot pulse) | datapath | licence: the talker never pauses beyond four of its intervals | `gmstep-mutants` |
 | a gap in the presented frames leaves no counted slip | render stage | render: the refused PDUs' frames are one counted slip | `gmstep-mutants` |

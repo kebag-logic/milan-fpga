@@ -322,11 +322,11 @@ def step_tp_release_eligible(context: Context, eligibility: str) -> None:
         assert step.args["release_eligible"] is (eligibility == "eligible")
 
 
-@then("uncertainty is correlated and bounded by half a second plus observation resolution")
+@then("uncertainty is correlated and bounded by 2.25 seconds plus observation resolution")
 def step_tp_release_tu_bound(context: Context) -> None:
     """L3 #396 round 4 measures holdover from the interval's last event."""
     args = context.tp_plan[0].args
-    assert args["tu_holdover_bound_s"] == 0.5
+    assert args["tu_holdover_bound_s"] == 2.25
     assert args["tu_time_origin"] == "last recorded discontinuity before tu clears"
     assert args["tu_event_window"] == "[observed_start - observation_resolution_s, clear)"
     assert args["tu_discontinuity_kinds"] == [

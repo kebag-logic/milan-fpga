@@ -128,10 +128,10 @@ EDITS = [
          "      .match_p_i     ((mclk_mut_r == 9 || mclk_mut_r == 19) ? avtprx_match"
          " : (avtprx_match && avtprx_vec_w[aaf_follow_idx_r])),\n"
          "      .match_idx_i   ((mclk_mut_r == 19) ? avtprx_idx : aaf_follow_idx_r),"),
-    Edit("dp", "  wire ctr_mclk_lock_w = ~clkv_tu_w & (~follow_sel_r | mcsrv_locked_w);",
-         "  wire ctr_mclk_lock_w = ~clkv_tu_w & (~follow_sel_r | (mclk_mut_r == 10)"
-         " | ((mclk_mut_r == 11) ? (aaf_clk_selected_r ? aafm_locked_w : crf_locked_w)"
-         " : mcsrv_locked_w));"),
+    Edit("dp", "  wire ctr_mclk_lock_w = follow_sel_r ? mcsrv_locked_w : ~clkv_tu_w;",
+         "  wire ctr_mclk_lock_w = (follow_sel_r && mclk_mut_r != 10)"
+         " ? ((mclk_mut_r == 11) ? (aaf_clk_selected_r ? aafm_locked_w : crf_locked_w)"
+         " : mcsrv_locked_w) : ~clkv_tu_w;"),
     Edit("meter", "        if (s2_gap_r)                              settle_r <= '0;\n",
          "        if (s2_gap_r) begin settle_r <= '0;"
          " if (mclk_mut_r == 12) locked_o <= 1'b0; end\n"),

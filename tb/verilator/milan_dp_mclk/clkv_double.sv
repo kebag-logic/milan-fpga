@@ -33,7 +33,7 @@
 
 module KL_ptp_clock_validity #(
   parameter int unsigned QTICK_CYC_P  = 25_000_000,
-  parameter int unsigned HOLD_QTICK_P = 2,
+  parameter int unsigned HOLD_QTICK_P = 9,
   parameter bit FABRIC_GPTP_P = 1'b0
 ) (
   input  wire        clk_i,
@@ -45,6 +45,7 @@ module KL_ptp_clock_validity #(
   input  wire        phc_adj_p_i,
   input  wire [63:0] gm_id_i,
   output wire        ts_uncertain_o,
+  output wire        qtick_o,
   output wire        as_capable_o,
   output wire [31:0] stat_o,
   output wire [31:0] tu_ivals_o
@@ -57,6 +58,16 @@ module KL_ptp_clock_validity #(
   always_ff @(posedge clk_i) begin : p_tap
     if (!rst_n) tu_tap_r <= 1'b1;
   end : p_tap
+
+  //! the quarter of a second runs as in the real module: KL_media_clock_hold counts it
+  localparam int unsigned QDIV_W_C = $clog2(QTICK_CYC_P);
+  logic [QDIV_W_C-1:0] qdiv_r;
+  assign qtick_o = qdiv_r == QDIV_W_C'(QTICK_CYC_P - 1);
+
+  always_ff @(posedge clk_i) begin : p_quarter
+    if (!rst_n) qdiv_r <= '0;
+    else        qdiv_r <= qtick_o ? '0 : qdiv_r + 1'b1;
+  end : p_quarter
 
   assign ts_uncertain_o = tu_tap_r;
   assign as_capable_o   = ~tu_tap_r;

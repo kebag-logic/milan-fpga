@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 235 |
+| current | 236 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **271** |
+| **total** | **272** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 35 | 34 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 123 | 123 | 0 | 0 | 0 | 0 |
+| module READMEs | 124 | 124 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 46 |
+| `tb/` | no | 47 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 43 |
+| `tb/verilator/` | yes | 44 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -118,7 +118,7 @@ Areas follow the directory tree.
 - [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (46)
+- [tb](#tb) (47)
 - [tests](#tests) (1)
 
 ### root
@@ -472,6 +472,7 @@ Areas follow the directory tree.
 | [tb/verilator/avtp_parser/README.md](../tb/verilator/avtp_parser/README.md) | verification | avtp_parser - the listener ACCEPT VERDICT, at every shipping shape | `tb/verilator/avtp_parser`, `hdl/ieee1722/avtp`, `tb/verilator/avtp_stream`, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/avtp_stream/README.md](../tb/verilator/avtp_stream/README.md) | verification | avtp_stream - AVTP stream parser verification | `tb/verilator/avtp_stream`, `hdl/ieee1722/avtp` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/cbs/README.md](../tb/verilator/cbs/README.md) | verification | CBS verification harness (IEEE 802.1Qav credit-based shaper) | `tb/verilator/cbs`, `hdl/common`, `hdl/ieee8021q/ts`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/clock_hold/README.md](../tb/verilator/clock_hold/README.md) | verification | clock_hold -- a listener while PTP time is uncertain | `tb/verilator/clock_hold`, `tb/verilator/follow_ring`, `tb/verilator/milan_dp_mclk` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/controller_rate/README.md](../tb/verilator/controller_rate/README.md) | verification | controller_rate - CBS end-to-end shaping/interference regression (bug FIXED; gating) | `tb/verilator/controller_rate`, `tb/verilator/classifier` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/counter_query/README.md](../tb/verilator/counter_query/README.md) | verification | counter_query -- the GET_COUNTERS answer face | `tb/verilator/counter_query`, `hdl/milan/query`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/csr/README.md](../tb/verilator/csr/README.md) | verification | CSR verification harness (`milan_csr` AXI4-Lite control plane) | `tb/verilator/csr`, `hdl/common/csr`, `tb/common` | current | no recorded contradiction | area lane | module READMEs |

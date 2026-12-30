@@ -399,6 +399,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #979 enabled parent loopback, its connection, retention and missing-output plants | `make -C tb/verilator/input_loopback_dp`; `python3 tb/verilator/input_loopback_dp/mutants.py --output <scratch-directory>` | Authors and reviewers changing the `milan_datapath.sv` map writers, `g_input_invalidation`, the talker enable, the queue or capture packed loopback fields, `tb/verilator/input_loopback_dp` or this campaign; [coverage](../../tb/verilator/input_loopback_dp/README.md) |
 | #443 render CSR controls (`render_csr_controls.py`) | `make -C tb/verilator/milan_dp render-csr-controls` | Authors and reviewers changing `render_status_w`, its connections in `milan_datapath.sv`, the `RENDER_STAT` decode or selection in `milan_csr.sv`, the taps in `KL_render_queue.sv`, `sim_aclk.cpp` or this campaign |
 | #1245 the delay to the I2S pins in the datapath | `make -C tb/verilator/milan_dp dac` | Authors and reviewers changing `KL_i2s_playback.sv`, its instance or its feed in `milan_datapath.sv`, or these benches |
+| #1335 uncertain PTP time: twelve planted defects, each on one row | `make -C tb/verilator/clock_hold mutants` | Authors and reviewers changing `KL_media_clock_hold.sv`, the count in `KL_render_queue.sv`, their binding in `milan_datapath.sv` or this bench |
 | #645/#647 settle recentre, sixteen rebuilt controls | `make -C tb/verilator/follow_ring mutants SWEEP_JOBS=4` | Manager merge bank; authors and reviewers changing the media-clock plane, capture ring or this harness |
 | #647 render pull-in, eighteen boot phases and the standing phase after serial/CRF/LAW | `cd tb/verilator/milan_dp_render && make tdm8render-pullin PULLIN_JOBS=6` | Manager merge bank; authors and reviewers changing the settle recentre, render path or this harness |
 | #447/#657 TDM8 render lane, the full mutant/control inventory | `make -C tb/verilator/milan_dp_render tdm8render-mutants` | Manager merge bank; authors and reviewers changing `KL_tdm_render_master.sv`, the render half of `milan_datapath.sv`, the generated TDM8 shape header, `sim_tdm8_render.cpp` or this campaign |
@@ -868,6 +869,7 @@ verdicts and for check counts.
 | [`tb/verilator/ctr_change_arb`](../../tb/verilator/ctr_change_arb) | `KL_ctr_change_arb`, the GET_COUNTERS change arbiter, at five shapes, one with unequal counts, against a reference model on every clock: each kind of source offered once on the next clock, a burst offered in round-robin order, no starvation, absorbed re-pulses, reset; 17 planted mutants, each caught by its own check |
 | [`tb/verilator/datapath`](../../tb/verilator/datapath) | — |
 | [`tb/verilator/eth_tx_reset`](../../tb/verilator/eth_tx_reset) | — |
+| [`tb/verilator/clock_hold`](../../tb/verilator/clock_hold/README.md) | **#1335, a listener while PTP time is uncertain.** The rule of [Uncertain time](../design/MEDIA_CLOCK_FOLLOWING.md#uncertain-time) on the real meter, CRF receiver, servo, presentation queue and our own verdict, bound as `milan_datapath` binds them: nineteen rows for a followed AAF and a followed CRF stream, each with its limits on rate, slips, silence, unlocks and the hold. Twelve planted defects show that the rows can fail |
 | [`tb/verilator/follow_ring`](../../tb/verilator/follow_ring) | **#645 and #647**: the media-clock plane and the two listener rings it paces, the capture crossbar's loopback ring that `SLIP_LB` counts and the presentation stage (#632) on the domain's media event, on the real AAF meter, CRF receiver, servo, NCO and aligner. `milan_datapath`'s own decode, reference-mux, A2-a, settle-arming and settle-recentre glue is copied verbatim by `dp_glue.py`. The axis clock is 6.25 MHz with the aligner's gains scaled to keep its loop in sample units, and nothing is time-compressed. Every leg grades the [settle recentre](../design/MEDIA_CLOCK_FOLLOWING.md#settle-recentre): one per transient, 4.096 s after LOCKED under following; at most the declared transient's slips before it; after it, from the end of the PDU the loopback ring decided on, no loopback slip, the loopback ring centred, and the presentation stage on its law (every event once, in order, at the frame nearest its presentation time, no slip) after it and across it. `make` runs five legs: lane B8's INTERNAL-to-AAF set and its two stream-to-stream switches (each also slips nothing and moves the ring under 0.1 tick before its settle recentre), an INTERNAL serial-clock hold, bench lane B17's binds at INTERNAL (three of its ten cycles as measured, each bind's first PDU arming one settle recentre 2,048 ticks before it fires, no `SLIP_LB` change through B17's late bursts, the ring centred after it, then one bind under CRF following that arms nothing), the fine/paired pulls and the controller at four clock rates, the bind arm included. The explicit `make mutants` runs `mutants.py`: the settle recentre never pulsing, withheld from the loopback ring, firing on the aligner's band instead of 8 LOCKED windows, emptying the presentation stage too, W1 (a switch through servo IDLE), OVERSHOOT (the loopback target one past the depth, planted in a `CMAP_SRC` copy of the capture crossbar), and the bind arm removed, keyed on the bind's rise instead of its first PDU, or ungated under following, each failing a named check; the full list of sixteen, with the check each must fail, is the controls column of the [test plan](../design/MEDIA_CLOCK_FOLLOWING.md#simulation). `make sweep-b8` (16 set phases at no lateness, 0 to 5 us and 0 to 60 us), `sweep.py b8 --jitter-us 2 --tail-us 24 --tail-p 1e-4` (the rare tail) `sweep.py b8 --jitter-us 60` (the ruled 0 to 60 us envelope) and `make sweep-pullin` (16 feed phases at holds of 52 and 56 us) and `make sweep-bind` (all ten B17 cycles at 16 first-PDU phases, without lateness and with 0 to 5 us) are the campaigns: every run graded. Every arrival campaign requires at least one tick on both the empty side (first-event push to pop) and the full side (slot freed to reused), for the ruled 16-entry ring with target 11. |
 | [`tb/verilator/gptp_plane`](../../tb/verilator/gptp_plane) | the plane's servo closed over the REAL `timestamp_counter`: an engine rate write becomes a counter addend and a phase write becomes a step |
 | [`tb/verilator/gptp_shadow`](../../tb/verilator/gptp_shadow) | the plane slice: RX tap, TX lane, pairing, publication, and since #360 the ledger's own laws - a record that is not this frame's, the seal that waits for the observer's echo, an aged head that is not retired, and the recovery demand that only a completed episode discharges, and since #1137 the departure fence on a beat taken on the clock its hold rises and on a frame it holds whole (#714). `make` runs the suite then `mutants.py`, which also RECORDS the defects this slice cannot see and where each is carried instead |
@@ -1487,7 +1489,7 @@ Teardown follows the final snapshot.
 | `MEDIA_UNLOCKED` | Zero growth outside a recorded planted event, explained or not; an increment is excused only between two reads inside its input's planted window, one per event |
 | Wire `mr`, media-clock events, MEDIA_RESET; IEEE 1722-2016 4.4.4.3, Milan Tables 5.4/5.6, Annex B.1.2 | Each toggle and increment has a recorded source change, CRF disruption, or received CRF `mr` toggle; eight-PDU hold per stream; GM change alone fails |
 | Coherent fabric gPTP publication and transition history | No `asCapable` loss; Milan 4.2.6.2.4 |
-| Timestamped discontinuities and wire `tu` intervals | Contain at least one recorded discontinuity in `[observed_start - observation_resolution_s, clear)`: GM identity change, GM time-source change, or other detected gPTP discontinuity; measure from the last recorded discontinuity before `tu` clears; clear within 0.5 seconds plus stated observation resolution; after a GM change, hold at least 0.25 seconds, allowing that resolution; uncorrelated `tu` fails |
+| Timestamped discontinuities and wire `tu` intervals | Contain at least one recorded discontinuity in `[observed_start - observation_resolution_s, clear)`: GM identity change, GM time-source change, or other detected gPTP discontinuity; measure from the last recorded discontinuity before `tu` clears; clear within 2.25 seconds plus stated observation resolution; after a GM change, hold at least 0.25 seconds, allowing that resolution; uncorrelated `tu` fails |
 | `AVTPRX_TSD`, signed nanoseconds | Fresh margin observations for `STREAM_INPUT[0]` only |
 | DUT uptime | Monotonic advance, with no reboot |
 
@@ -1576,7 +1578,7 @@ The single-index timestamp register cannot prove other streams' margins.
 Record wire-capture and correlated event-timestamp resolution in seconds.
 It includes launch-to-capture latency and event-to-capture correlation error.
 Periodic counter-read cadence cannot supply that resolution.
-The bound is 0.5 seconds plus that recorded resolution.
+The bound is 2.25 seconds plus that recorded resolution.
 Missing resolution or discontinuity evidence cannot pass.
 Each `tu` interval contains at least one recorded discontinuity.
 Containment uses `[observed_start - observation_resolution_s, clear)`.
@@ -1603,7 +1605,7 @@ Ordered intervals must be separate and have positive duration.
 `check_release_tu` remains the single-interval diagnostic entry.
 It grades every GM change supplied to that entry.
 Supply the measured observation resolution.
-The history check uses the fixed 0.5-second release bound.
+The history check uses the fixed 2.25-second release bound.
 Supply `gm_changes_s` separately, including an explicit empty history.
 GM identity changes also count as discontinuities automatically.
 Missing GM history produces NOT RUN.
@@ -1613,20 +1615,20 @@ The minimum accepts `h + R >= 0.25 s`.
 Consequently, a PASS guarantees only `d >= 0.25 s - 2R`.
 Require `2R < 0.25 s` so an instant clear fails.
 Thus `resolution_limit_s` is 0.125 seconds, with equality refused.
-The upper check requires `h + R <= 0.5 s + R`.
-Equivalently, require `h <= 0.5 s`, guaranteeing `d <= 0.5 s + R`.
+The upper check requires `h + R <= 2.25 s + R`.
+Equivalently, require `h <= 2.25 s`, guaranteeing `d <= 2.25 s + R`.
 No additional resolution ceiling applies.
 Coarser resolution yields NOT RUN, even with no intervals.
 Each verdict records the measured resolution and applicable limits.
 Single-interval verdicts also record their deadlines and latest possible clears.
 `latest_clear_s` is the observed clear plus R.
-`deadline_s` is the last discontinuity plus `0.5 s + R`.
+`deadline_s` is the last discontinuity plus `2.25 s + R`.
 Its timestamps share the capture's correlated host clock.
 Include only recorded discontinuities of the accepted kinds.
 For example, a GM edge occurs at zero seconds.
 A PHC step follows at 0.2 seconds.
-Clearing at 0.62 seconds passes with 0.001-second resolution.
-Clearing at 0.8 seconds fails under that same resolution.
+Clearing at 2.37 seconds passes with 0.001-second resolution.
+Clearing at 2.55 seconds fails under that same resolution.
 An interval without a recorded discontinuity fails.
 With 0.001-second resolution, consider one event before observed start.
 An event 0.0005 seconds before start counts as contained.
@@ -1649,7 +1651,7 @@ A subsequent PHC step reloads only the upper-bound anchor.
 At 0.001-second resolution, clearing 0.24 seconds after GM fails.
 Clearing at 0.249 seconds meets the minimum with that resolution.
 Non-GM discontinuities remain valid causes without the GM minimum.
-[`KL_ptp_clock_validity.sv`](../../hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv) implements 0.25-0.5 seconds.
+[`KL_ptp_clock_validity.sv`](../../hdl/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv) implements 2-2.25 seconds.
 B.1's recommended five-second media-clock holdover never bounds `tu`.
 
 **The audio-integrity run (`audio.integrity`).**

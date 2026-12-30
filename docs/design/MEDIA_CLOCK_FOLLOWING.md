@@ -53,7 +53,7 @@ builder, model, configuration or processor change; lane M2 made them.
 - **[Baseline](#baseline)** -- What bench lane B6 measured on the shipping image: CRF following works, AAF following is absent, and the two outputs disagree at INTERNAL.
 - **[Clause findings](#clause-findings)** -- The clause reading by question: a source per AAF input, a stopped stream, the `mr` rules, and what the current reading gets wrong.
 - **[Current state](#current-state)** -- The builder, entity model, processor and fabric as they are at dev `d4dd7426`, each fact with its `path:line`.
-- **[Design](#design)** -- The chain, the source order, the AAF clock meter with its rate estimator and loss rule, selection, switching, the settle recentre, holdover, `mr`, A2, the domain counters, phase alignment to a followed CRF stream with its per-interface constants, and the area, with options.
+- **[Design](#design)** -- The chain, the source order, the AAF clock meter with its rate estimator and loss rule, selection, switching, the settle recentre, holdover, uncertain time, `mr`, A2, the domain counters, phase alignment to a followed CRF stream with its per-interface constants, and the area, with options.
 - **[Parent-visible changes](#parent-visible-changes)** -- Every requirement, configuration, builder, model, RTL, register, gate and document change in this repository.
 - **[Protocol-processor changes](#protocol-processor-changes)** -- The cross-repository plan under protocol-processor #141: no processor RTL change, its documentation and tests.
 - **[Test plan](#test-plan)** -- Simulation cases each with a failing mutant, and the bench cases by the B6 method.
@@ -1449,6 +1449,90 @@ The same rules apply to either kind of followed source.
    followed CRF stream raises one at the sink's re-lock (#761), because the
    media clock's source changes from holdover back to the CRF (4.4.4.3).
 
+### Uncertain time
+
+Added for [#1335](https://github.com/kebag-logic/milan-fpga/issues/1335), from
+its approved design. It replaces what the sections above say about a `tu` edge
+and about our own `tu` while a stream is followed.
+
+**Why.** The talker stamps its media clock in its own PTP time. The end
+station measures its audio clock in its own. While the two times differ, for
+example because one of them has a new grandmaster and the other has not,
+following brings their difference into the sound. So the end station stops
+following for that time, and keeps what it has.
+
+**The rule.**
+
+1. **Uncertain** is: the followed stream's `tu` is 1, or our own verdict is 1.
+   Our own verdict is 1 without a grandmaster, and for 2 s after each
+   discontinuity: another grandmaster, or a clock that was set or stepped. A
+   talker's `tu` is the same verdict (IEEE 1722-2016 4.4.4.7, Milan v1.2
+   4.3.5.2).
+2. **Only a change counts.** What was already 1 when the servo locked does not
+   count until it falls, and the fall counts once. So a talker that always
+   sends `tu`, and a build without a grandmaster, can be followed.
+3. **A hold starts only from LOCKED,** at an uncertain moment that counts. It
+   ends 5 s after the last one. Before the lock nothing is held, so a lock
+   takes no longer than without the rule (Milan v1.2 4.4.2.3; the 5 s are
+   those of Annex B.1.2).
+4. **In a hold the trim is frozen and the lock stays.** No rate and no phase
+   is taken from the stream (IEEE 1722-2016 4.4.4.7 NOTE and 10.7 NOTE 2).
+5. **In a hold, and for each PDU with `tu` 1, the presentation counts.** The
+   PDU starts on the frame after the stream's last one, further by the frames
+   of the PDUs that `sequence_num` shows as lost. Its timestamp is used only
+   if the stream has no last frame. A frame outside the queue becomes the
+   queue's normal depth, 1 ms: one slip. A counted PDU is never late or early
+   (Milan v1.2 Annex B.1, "without loss of audio samples").
+
+   A count of lost PDUs longer than the interruption time (10 ms, 80 PDUs) is
+   no loss. That PDU is a repeat or late. It is dropped and does not move the
+   stream.
+6. **Return.** The servo goes on from its held trim with the meter's next
+   valid rate. PDUs go by their timestamps again. That is no slip if both
+   ways give the same frame, and one if they do not.
+7. **A hold of 15 s is a lost reference.** It counts one UNLOCKED of the clock
+   domain. The trim stays frozen and the presentation goes on counting. It
+   ends 5 s after the last uncertain moment, through a new lock.
+8. **Who is grandmaster plays no part.** The end station holds in the same way
+   when it is the grandmaster itself.
+
+```mermaid
+stateDiagram-v2
+    [*] --> FREE
+    FREE --> FOLLOW: the servo locks
+    FOLLOW --> HOLD: an uncertain moment that counts
+    HOLD --> FOLLOW: 5 s after the last one
+    HOLD --> LOST: 15 s in HOLD
+    LOST --> FREE: 5 s after the last one
+    FOLLOW --> FREE: the stream stops, or the servo gives up
+    HOLD --> FREE: the stream stops, or the servo gives up
+```
+
+**The parts.**
+
+| Part | Module | What it does |
+|---|---|---|
+| Our own verdict | `KL_ptp_clock_validity` | 2 to 2.25 s of `tu` after a discontinuity. It also gives the quarter-second tick |
+| The hold | `KL_media_clock_hold` | The states above, counted in quarters of a second: 5 to 5.25 s, and 15 to 15.25 s |
+| The servo's inputs | `milan_datapath` | No valid rate and no phase in a hold; no reference in LOST |
+| The count | `KL_render_queue` | Point 5, for each stream on its own |
+| The lock | `milan_datapath` | While a stream is followed, the clock domain is locked if the servo is. Otherwise it is locked if our own time is certain |
+
+**What it does not do.**
+
+- A stream whose `tu` stays 1 for good after a lock ends in LOST. Its last
+  rate is kept. A new bind follows it again, by point 2.
+- A talker that sets `tu` more often than every 5 s ends in LOST too.
+- If the two times still differ after the hold, the end station follows the
+  timestamps. LATE_TIMESTAMP and EARLY_TIMESTAMP show it.
+- The state and its reason are not in a register yet.
+
+**How to change it.** The two times are parameters of `KL_media_clock_hold`,
+the 2 s one of `KL_ptp_clock_validity`, and the 80 PDUs a constant of
+`KL_render_queue`. The table of cases is
+[`tb/verilator/clock_hold`](../../tb/verilator/clock_hold/README.md); each
+point above has a planted defect there that a named row refuses.
+
 ### `mr`
 
 - **A source change** toggles every output's `mr` once, through the existing
@@ -1527,6 +1611,11 @@ Decision D5 is ruled C1, together with E8
 UNLOCKED counts while the followed source's servo is not LOCKED. The ruling
 reverses the 2026-08-14 rule that the counters follow `tu`, which was written
 before CRF selection existed.
+
+Since #1335 `tu` has no part in the level while a stream is followed: a short
+uncertainty is a hold, and a hold keeps the lock
+([Uncertain time](#uncertain-time)). At INTERNAL the level is `~tu` as before.
+The text below is the decision as it was made.
 
 **The recorded rule.** The domain's LOCKED and UNLOCKED count edges of
 `~clkv_tu_w`, the gPTP clock-validity verdict that the `tu` bit also stamps into

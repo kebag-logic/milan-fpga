@@ -14,6 +14,8 @@ PHASES ?= 1
 RTL_DIR = ../../../hdl
 # traceability-text-input: milan_datapath.sv
 DP_SRC ?= $(RTL_DIR)/milan/milan_datapath.sv
+HOLD_SRC ?= $(RTL_DIR)/ieee1722/crf/KL_media_clock_hold.sv
+QUEUE_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv
 SHAPE  ?= ../../../configs/generated/endstation_ax7101_1x1_tdm8
 CLK_HZ ?= 6250000
 FRAME_DIV ?= 16
@@ -25,9 +27,10 @@ SRCS = $(RTL_DIR)/ieee1722/avtp/avtp_subtype_pkg.sv \
        $(RTL_DIR)/ieee8021as/ptp_timestamp/KL_ptp_clock_validity.sv \
        $(RTL_DIR)/ieee1722/crf/KL_aaf_clock_meter.sv \
        $(RTL_DIR)/ieee1722/crf/KL_crf_rx.sv \
+       $(HOLD_SRC) \
        $(RTL_DIR)/ieee1722/crf/KL_mmcm_drp_servo.sv \
        $(RTL_DIR)/ieee1722/crf/KL_media_domain_event.sv \
-       $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv \
+       $(QUEUE_SRC) \
        clock_hold_wrap.sv
 
 VFLAGS = --cc --exe --build -O3 -j $(VERILATOR_JOBS) --top-module clock_hold_wrap \
@@ -43,7 +46,7 @@ all: run
 build:
 	mkdir -p $(MDIR)
 	python3 ../follow_ring/dp_glue.py $(DP_SRC) $(MDIR)/clock_hold_glue.svh \
-	  "servo reference mux (W2)" "clock domain lock"
+	  "servo reference mux (W2)" "clock domain lock" "hold while PTP time is uncertain"
 	$(VERILATOR) $(VFLAGS) -Mdir $(MDIR) $(SRCS) sim_main.cpp -o Vclock_hold
 
 run: build

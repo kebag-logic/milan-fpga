@@ -82,8 +82,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   parameter int LPF_P = 1,
 
   // --- intervals that a bench shortens; hardware keeps the default -------------
-  //! a quarter of a second in clocks. After a new grandmaster KL_ptp_clock_validity calls the time uncertain
-  //! until two of them have ended, 0.25 to 0.5 s; Milan v1.2 Annex B.1.1 wants at least 0.25 s
+  //! a quarter of a second in clocks. KL_ptp_clock_validity counts in it how long the time stays uncertain after a new
+  //! grandmaster, and KL_media_clock_hold how long the media clock is held
   parameter int CLKV_QTICK_CYC_P = MILAN_CLK_FREQ_HZ / 4,
   //! the interval in which a Stream Output's counters are observed (Milan v1.2 Table 5.4), at most 1 s
   parameter int DIAG_TICK_CYC_P = MILAN_CLK_FREQ_HZ,
@@ -1292,6 +1292,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire [31:0] crf_pducnt_w;
   wire [31:0] crf_fmterr_w, crf_seqerr_w;
   wire        crf_locked_w;
+  wire        crf_tu_w;
   //! these seven are read by GET_COUNTERS only (#529)
   wire [31:0] crf_lockcnt_w, crf_unlockcnt_w, crf_intrcnt_w;
   wire [31:0] crf_mrcnt_w, crf_tucnt_w, crf_latecnt_w, crf_earlycnt_w;
@@ -1305,6 +1306,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   //! The clock meter of the AAF stream that the media clock follows (KL_aaf_clock_meter, #629). Its rate has the unit
   //! of KL_crf_rx's. All 0 on a shape that cannot follow an AAF stream.
   wire        aafm_locked_w;
+  wire        aafm_tu_w;
   wire signed [31:0] aafm_rate_w;
   wire        aafm_rate_valid_w;
   wire        aafm_disrupt_p_w;
@@ -1406,6 +1408,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire        clkv_tu_w /* verilator public_flat_rd */;
   //! asCapable of the port (IEEE 802.1AS-2020 10.2.5.1); 0 in a build without the gPTP engine
   wire        clkv_as_cap_w;
+  wire        clkv_qtick_w;
   wire [31:0] clkv_stat_w, clkv_tucnt_w;
   KL_ptp_clock_validity #(
     .QTICK_CYC_P   (CLKV_QTICK_CYC_P),
@@ -1421,6 +1424,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .fabric_as_cap_i  (gptp_pub_flags_w[2]),
     .fabric_disc_p_i  (gptp_pub_disc_w),
     .ts_uncertain_o (clkv_tu_w),
+    .qtick_o        (clkv_qtick_w),
     .as_capable_o   (clkv_as_cap_w),
     .stat_o         (clkv_stat_w),
     .tu_ivals_o     (clkv_tucnt_w)
@@ -2525,14 +2529,15 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   //! registered level that resets to 0. So the first count equals the second or is one more, as 5.3.6.3 and 5.3.11.2
   //! ask.
   //!   link    eff_link_w, the link as the rest of the device sees it, with software's LINK_CTRL bit
-  //!   locked  the gPTP time is valid and, while a stream's clock is followed, the servo has locked to it (#629). Milan
-  //!           leaves the meaning of locked to the manufacturer.
+  //!   locked  while a stream's clock is followed: the servo has locked to it (#629). It stays locked in a hold
+  //!           (KL_media_clock_hold). Otherwise: the gPTP time is valid. Milan leaves the meaning of locked to the
+  //!           manufacturer.
   //! The count of grandmaster changes takes pp_gm_id_change_p_w: pp_gm_change_p_w would also count a new domain number.
 
   logic        ctr_link_q_r, ctr_mclk_q_r;
   //! The same conditions count and tell the processor to send the counters again (Milan v1.2 Table 5.22).
   wire ctr_avb_link_edge_w = eff_link_w != ctr_link_q_r;
-  wire ctr_mclk_lock_w = ~clkv_tu_w & (~follow_sel_r | mcsrv_locked_w);
+  wire ctr_mclk_lock_w = follow_sel_r ? mcsrv_locked_w : ~clkv_tu_w;
   wire ctr_ckd_lock_edge_w = ctr_mclk_lock_w != ctr_mclk_q_r;
   wire ctr_avb_dirty_w = ctr_avb_link_edge_w || pp_gm_id_change_p_w;
   wire ctr_ckd_dirty_w = ctr_ckd_lock_edge_w;
@@ -4036,7 +4041,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     //! a counter changed, so the processor sends the counters again (Table 5.22)
     .dirty_p_o      (crf_dirty_p_w),
     .ts_p_o         (crf_ts_p_w),
-    .ts_o           (crf_ts_w)
+    .ts_o           (crf_ts_w),
+    .tu_o           (crf_tu_w)
   );
 
   // ---- the clock of an AAF input ----
@@ -4068,6 +4074,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
       .locked_o      (aafm_locked_w),
       .rate_ns_o     (aafm_rate_w),
       .rate_valid_o  (aafm_rate_valid_w),
+      .tu_o          (aafm_tu_w),
       .disrupt_p_o   (aafm_disrupt_p_w),
       .mr_toggle_p_o (aafm_mr_toggle_p_w),
       .max_dev_ns_o  (max_dev_ns_w),
@@ -4079,6 +4086,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     assign aafm_locked_w      = 1'b0;
     assign aafm_rate_w        = 32'sd0;
     assign aafm_rate_valid_w  = 1'b0;
+    assign aafm_tu_w          = 1'b0;
     assign aafm_disrupt_p_w   = 1'b0;
     assign aafm_mr_toggle_p_w = 1'b0;
     assign aafm_stat_w        = 32'd0;
@@ -4143,6 +4151,28 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   //! in docs/design/TIME_SYNC.md, Talker capture handoff).
   assign aaf_tbase_w = dom_live_w ? {ptp_now_w[63:32], cmap_walk_ns_w[31:0]} : ptp_now_w;
 
+  // ---- the hold while PTP time is uncertain ----
+  //! In a hold the servo takes no rate and no phase from the stream, so it keeps its setting and its lock; a hold that is
+  //! too long takes the reference away. The render queue places every PDU by the count then (#1335,
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, Uncertain time).
+  wire mclk_hold_w /* verilator public_flat_rd */;
+  wire mclk_lost_w /* verilator public_flat_rd */;
+  KL_media_clock_hold media_clock_hold (
+    .clk_i        (axis_clk),
+    .rst_n        (axis_resetn),
+    .qtick_i      (clkv_qtick_w),
+    .servo_lock_i (mcsrv_locked_w),
+    .ref_lock_i   (ref_locked_w),
+    .src_tu_i     (aaf_clk_selected_r ? aafm_tu_w : crf_tu_w),
+    .own_tu_i     (clkv_tu_w),
+    .hold_o       (mclk_hold_w),
+    .lost_o       (mclk_lost_w)
+  );
+  wire srv_ref_locked_w = ref_locked_w && !mclk_lost_w;
+  wire srv_rate_valid_w = ref_rate_valid_w && !mclk_hold_w;
+  //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
+  wire srv_ph_en_w      = crf_clk_selected_r && dom_live_w && !mclk_hold_w;
+
   // ---- the servo of the audio clock ----
   //! It follows the reference above while a stream's clock is selected, and rests otherwise. It moves the audio MMCM by
   //! fine steps of its phase, and checks the MMCM's dividers; it rewrites them only if MCSRV_CTRL (0x8FC) [1] is set,
@@ -4161,11 +4191,10 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .ptp_now_i     (ptp_now_w),
     .phc_slew_active_i (gptp_slew_eff_w),
     .sel_i         (follow_sel_r),
-    .ref_locked_i  (ref_locked_w),
+    .ref_locked_i  (srv_ref_locked_w),
     .ref_rate_ns_i    (ref_rate_w),
-    .ref_rate_valid_i (ref_rate_valid_w),
-    //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
-    .ph_en_i         (crf_clk_selected_r && dom_live_w),
+    .ref_rate_valid_i (srv_rate_valid_w),
+    .ph_en_i         (srv_ph_en_w),
     .dom_ev_p_i      (dom_ev_p_w),
     .dom_ns_i        (dom_ns_w[31:0]),
     .ref_ts_p_i      (crf_ts_p_w),
@@ -4755,7 +4784,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .hdr_p_i      (dpkt_hdr_p_w),
     .hdr_ts_ns_i  (dpkt_hdr_ts_w),
     .hdr_tv_i     (dpkt_hdr_tv_w),
-    .hdr_count_i  (dpkt_hdr_tu_w),
+    .hdr_count_i  (dpkt_hdr_tu_w || mclk_hold_w),
     .hdr_seq_i    (dpkt_hdr_seq_w),
     //! a copy of the beats that the render path takes
     .s_tdata_i    ({{(INPUT_LOOPBACK_P != 0){amap_in_store_r,

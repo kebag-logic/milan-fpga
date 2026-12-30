@@ -115,13 +115,17 @@ module clock_hold_wrap #(
   wire               crf_mr_toggle_p_w;
   wire               mcsrv_locked_w;
   wire               clkv_tu_w;
+  wire               clkv_qtick_w;
+  wire               aafm_tu_w;
+  wire               crf_tu_w;
+  wire               dom_live_w;
 
   `include "clock_hold_glue.svh"
 
   assign own_tu_o        = clkv_tu_w;
   assign domain_locked_o = ctr_mclk_lock_w;
-  assign hold_o          = 1'b0;
-  assign lost_o          = 1'b0;
+  assign hold_o          = mclk_hold_w;
+  assign lost_o          = mclk_lost_w;
 
   // Our own verdict. The parameters that the datapath leaves alone are left alone here too
   KL_ptp_clock_validity #(
@@ -131,7 +135,7 @@ module clock_hold_wrap #(
     .clk_i (clk_i), .rst_n (rst_n),
     .fabric_sync_ok_i (own_sync_i), .fabric_as_cap_i (1'b1), .fabric_disc_p_i (own_disc_p_i),
     .phc_load_p_i (1'b0), .phc_adj_p_i (1'b0), .gm_id_i (64'd1),
-    .ts_uncertain_o (clkv_tu_w), .as_capable_o (), .stat_o (), .tu_ivals_o ()
+    .ts_uncertain_o (clkv_tu_w), .qtick_o (clkv_qtick_w), .as_capable_o (), .stat_o (), .tu_ivals_o ()
   );
 
   // The two measurements of the talker's media clock
@@ -146,6 +150,7 @@ module clock_hold_wrap #(
     //! 32-bit samples at 48 kHz, six of each channel in a PDU
     .fsh_i ({8'h02, 4'h5, 2'b00, 10'(N_CH_P), 8'd32, 16'(24 * N_CH_P), 16'd0}),
     .locked_o (aafm_locked_w), .rate_ns_o (aafm_rate_w), .rate_valid_o (aafm_rate_valid_w),
+    .tu_o (aafm_tu_w),
     .disrupt_p_o (), .mr_toggle_p_o (), .max_dev_ns_o (), .status_o ()
   );
   KL_crf_rx #(
@@ -159,7 +164,7 @@ module clock_hold_wrap #(
     .delta_o (), .rate_o (crf_rate_w), .rate_valid_o (crf_rate_valid_w),
     .pdu_count_o (), .fmt_err_o (), .seq_err_o (), .mr_cnt_o (), .tu_cnt_o (), .late_cnt_o (), .early_cnt_o (),
     .locked_o (crf_locked_w), .cnt_locked_o (), .cnt_unlocked_o (), .cnt_intr_o (), .dirty_p_o (),
-    .mr_toggle_p_o (crf_mr_toggle_p_w), .ts_p_o (crf_ts_p_w), .ts_o (crf_ts_w)
+    .mr_toggle_p_o (crf_mr_toggle_p_w), .ts_p_o (crf_ts_p_w), .ts_o (crf_ts_w), .tu_o (crf_tu_w)
   );
 
   // The frames at the audio pins: a strobe every FRAME_DIV_P cycles of the audio clock, brought into clk_i
@@ -189,7 +194,6 @@ module clock_hold_wrap #(
 
   wire        dom_ev_p_w;
   wire [63:0] dom_ns_w;
-  wire        dom_live_w;
   KL_media_domain_event #(
     .MARK_LAT_NS_P (MARK_LAT_NS_C), .TIMEOUT_CYC_P (4 * (CLK_HZ_P / 48_000))
   ) media_domain_event (
@@ -204,9 +208,9 @@ module clock_hold_wrap #(
   ) mmcm_servo (
     .clk_i (clk_i), .rst_n (rst_n), .clk_audio_i (clk_audio_i), .ps_clk_i (ps_clk_i),
     .ptp_now_i (ptp_now_i), .phc_slew_active_i (1'b0),
-    .sel_i (follow_sel_r), .ref_locked_i (ref_locked_w),
-    .ref_rate_ns_i (ref_rate_w), .ref_rate_valid_i (ref_rate_valid_w),
-    .ph_en_i (crf_clk_selected_r && dom_live_w), .dom_ev_p_i (dom_ev_p_w), .dom_ns_i (dom_ns_w[31:0]),
+    .sel_i (follow_sel_r), .ref_locked_i (srv_ref_locked_w),
+    .ref_rate_ns_i (ref_rate_w), .ref_rate_valid_i (srv_rate_valid_w),
+    .ph_en_i (srv_ph_en_w), .dom_ev_p_i (dom_ev_p_w), .dom_ns_i (dom_ns_w[31:0]),
     .ref_ts_p_i (crf_ts_p_w), .ref_ts_ns_i (crf_ts_w[31:0]), .ref_restart_p_i (crf_mr_toggle_p_w),
     .auto_repair_i (1'b0), .ps_invert_i (1'b0),
     .drp_addr_o (drp_addr_o), .drp_en_o (drp_en_o), .drp_we_o (drp_we_o), .drp_di_o (drp_di_o),
@@ -223,7 +227,7 @@ module clock_hold_wrap #(
   ) render_queue (
     .clk_i (clk_i), .rst_n (rst_n),
     .hdr_p_i (hdr_p_i), .hdr_ts_ns_i (hdr_ts_i), .hdr_tv_i (1'b1),
-    .hdr_count_i (hdr_tu_i), .hdr_seq_i (hdr_seq_i),
+    .hdr_count_i (hdr_tu_i || mclk_hold_w), .hdr_seq_i (hdr_seq_i),
     .s_tdata_i (pcm_tdata_i), .s_tvalid_i (pcm_tvalid_i), .s_tlast_i (pcm_tlast_i), .s_tuser_i (4'd0),
     .wire_chans_i (4'(N_CH_P)),
     .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w[31:0]), .flush_i (1'b0),

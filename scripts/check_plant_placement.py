@@ -211,6 +211,9 @@ def bench(name: str) -> str:
 
 
 CAMPAIGNS = (
+    Campaign("clock_hold/mutants.py", bench("clock_hold") + "mutants",
+             lambda module: (Plant(row.name, ((module.SOURCES[row.source], row.old, row.new),))
+                             for row in module.PLANTS)),
     Campaign("ctrl_reboot/run.py", "tb/verilator/ctrl_reboot/run.py",
              lambda module: firmware((name, [(row.path, row.old, row.new)]) for name, row in module.PLANTS.items())),
     Campaign("ctrl_service_budget/build.py", "tb/verilator/ctrl_service_budget/run.py",
