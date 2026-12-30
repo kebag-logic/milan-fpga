@@ -56,6 +56,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
@@ -602,16 +603,24 @@ class Run:
     bench: str
 
 
-def build_and_run(run: Run, out: Path, command: list[str]) -> tuple[int, str]:
-    """One KL_mbx.sv built alone and swept: the bench's exit code and its output (-1 when it does not build)."""
-    out.mkdir(parents=True, exist_ok=True)
+def build_and_run(run: Run, out: Path, command: list[str], runtime: Path | None = None) -> tuple[int, str]:
+    """One KL_mbx.sv built alone and swept: the bench's exit code and its output (-1 when it does not build).
+
+    `runtime` is a finished build. Verilator's own library is the same in every build, so its objects come from there,
+    and make is told with -o that they are not to be made again. The mailbox and the bench are always compiled.
+    """
+    (out / "obj").mkdir(parents=True, exist_ok=True)
+    taken = []
+    for library in sorted(runtime.glob("verilated*.o")) if runtime else []:
+        shutil.copy2(library, out / "obj")
+        taken += ["-MAKEFLAGS", f"-o {library.name}"]
     (out / "KL_mbx_pkg.sv").write_text(emit_sv_package(run.contract), encoding="utf-8")
     (out / "KL_mbx.sv").write_text(run.text, encoding="utf-8")
     (out / "decode_table.hpp").write_text(table(run.contract, run.terms), encoding="utf-8")
     (out / BENCH.name).write_text(run.bench, encoding="utf-8")
     sources = [out / "KL_mbx_pkg.sv", *(RTL / leaf for leaf in LEAVES), out / "KL_mbx.sv", out / BENCH.name]
-    build = subprocess.run([*command, "-CFLAGS", f"-I{out} -I{HERE}", "--Mdir", str(out / "obj"), *map(str, sources),
-                            "-o", "Vdecode"], capture_output=True, text=True, check=False)
+    build = subprocess.run([*command, *taken, "-CFLAGS", f"-I{out} -I{HERE}", "--Mdir", str(out / "obj"),
+                            *map(str, sources), "-o", "Vdecode"], capture_output=True, text=True, check=False)
     if build.returncode:
         return -1, build.stdout + build.stderr
     done = subprocess.run([str(out / "obj" / "Vdecode")], capture_output=True, text=True, check=False)
@@ -740,8 +749,11 @@ def main() -> int:
         runs += [(f"list-defect-{n}", f"planted in the generator, {contract}: {name}",
                   emitted(built[contract].contract, change), ("S",), [])
                  for n, (name, contract, change) in enumerate(LIST_DEFECTS)]
+    out = args.out.resolve()
+    first = build_and_run(runs[0][2], out / runs[0][0], command)
+    runtime = out / runs[0][0] / "obj"
     with ThreadPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(lambda r: build_and_run(r[2], args.out.resolve() / r[0], command), runs))
+        results = [first, *pool.map(lambda r: build_and_run(r[2], out / r[0], command, runtime), runs[1:])]
     failures = 0 if not args.selftest or short_records_refused() else 1
     for (_folder, what, run, checks, faults), (code, output) in zip(runs, results):
         got, failed = judged(code, output, cases(run.contract, len(run.terms)))
