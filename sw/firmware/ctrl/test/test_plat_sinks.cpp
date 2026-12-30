@@ -152,7 +152,7 @@ struct Far {
     bool ack = true;
     std::vector<std::size_t> commits;   // mailbox.size() at each F_COMMIT
     // The datapath's map store, kept when `store` is set (S12): the configuration's reset set from power-on, moved
-    // only by the EDIT window's committed records, as milan_datapath.sv's transaction server keeps it; each beat
+    // only by the EDIT window's committed records, as KL_chan_maps.sv's transaction server keeps it; each beat
     // accepted. SET_STREAM_FORMAT's verdict is then the datapath's from that store (its sfv_verdict_w): bit 0
     // supported, which this model takes as so (the family decode is the datapath's), and bit 1 every channel the
     // store's rows reference for the stream still in the proposal (its channels_per_frame, bits 31:22). Unset, the

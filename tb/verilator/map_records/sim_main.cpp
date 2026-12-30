@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
 // KL_map_records self-checking harness: the saved channel maps of
-// milan_datapath (Milan v1.2 5.3.9.1 and 5.3.10.1), written and restored,
+// KL_chan_maps (Milan v1.2 5.3.9.1 and 5.3.10.1), written and restored,
 // driven at the module's own ports through tb_map_records.sv.
 //
 //   shape.hpp         the leg's ports, clusters and maps

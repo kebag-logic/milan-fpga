@@ -174,6 +174,10 @@ MAPQ_SRC ?= $(RTL_DIR)/milan/query/KL_map_query.sv
 # its channel-map records, overridable so dynmap_mutants.py elaborates a
 # planted copy of them
 MAPR_SRC ?= $(RTL_DIR)/milan/map/KL_map_records.sv
+# the channel maps, overridable so dynmap_mutants.py and the render plants
+# elaborate a planted copy of them, and the package they share with the datapath
+CMAPS_SRC ?= $(RTL_DIR)/milan/map/KL_chan_maps.sv
+MAP_PKG_SRC = $(RTL_DIR)/milan/map/KL_map_pkg.sv
 # #443: selector controls mutate only a disposable CSR source.
 CSR_SRC ?= $(RTL_DIR)/common/csr/milan_csr.sv
 # #602: override only a disposable restart-engine copy for source-change mutants.
@@ -293,11 +297,13 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(MBX_DIR)/KL_mbx_pkg.sv $(C)/ethernet_packet_pkg
        $(RTL_DIR)/common/eth_event_counter/event_counter.sv \
        $(CSR_SRC) \
        $(QUERY_PKG_SRC) \
+       $(MAP_PKG_SRC) \
        $(CTRQ_SRC) \
        $(STQ_SRC) \
        $(MAPQ_SRC) \
        $(CTRARB_SRC) \
        $(MAPR_SRC) \
+       $(CMAPS_SRC) \
        $(DP_SRC)
 CPP  = sim_main.cpp
 
@@ -1570,20 +1576,20 @@ exec-maprec4:
 # listeners beside 4 talkers, and 4 listeners beside 3 talkers
 # (gen_uneven_shapes.py). Then a map record deadline past its counter: the
 # writer's in each placement, the restore's two in the split one. The split
-# placement builds no KL_map_records, so only the datapath's own guard can
+# placement builds no KL_map_records, so only KL_chan_maps's own guard can
 # refuse there. Then two divisions of the audio MMCM (#1192): 43 on a TDM32
 # master, whose bit clock needs a VCO that 44 gives, and 127, which the servo
-# itself refuses: so the datapath hands its value on. Last, two copies of the
-# datapath that store one bit too few of an output map's owner or cluster
+# itself refuses: so the datapath hands its value on. Last, two copies of
+# KL_chan_maps that store one bit too few of an output map's owner or cluster
 # (gen_short_widths.py, #1316). The same flags as the legs, so what refuses
 # here refuses in every build of this suite. A third argument is the copy.
 REFUSED_TDM32_G = -GAUDIO_IF_MASTER_P=1 -GAUDIO_IF_SLOTS_P=32 -GAUDIO_IF_CLK_HZ_P=98304000
 define REFUSED_BUILD
 ! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 \
-  $(if $(3),$(subst $(DP_SRC),$(3),$(SRCS)),$(SRCS)) sim_nxn.cpp \
+  $(if $(3),$(subst $(CMAPS_SRC),$(3),$(SRCS)),$(SRCS)) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
 endef
-MAP_GUARD = milan_datapath: a channel-map set this shape allows would not fit its record
+MAP_GUARD = KL_chan_maps: a channel-map set this shape allows would not fit its record
 build-refusals: stack-pin $(GEN_ALL)
 	mkdir -p obj_refusals
 	python3 gen_uneven_shapes.py
@@ -1596,8 +1602,8 @@ build-refusals: stack-pin $(GEN_ALL)
 	$(call REFUSED_BUILD,map-restore-whole-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_AGG_MS_P=2001)
 	$(call REFUSED_BUILD,audio-division-tdm32,$(REFUSED_TDM32_G) -GAUDIO_MMCM_DIV_P=43)
 	$(call REFUSED_BUILD,audio-division-servo,-GAUDIO_MMCM_DIV_P=127)
-	$(call REFUSED_BUILD,map-owner-width,$(SHAPE_4x4),obj_refusals/short_owner/milan_datapath.sv)
-	$(call REFUSED_BUILD,map-cluster-width,$(SHAPE_4x4),obj_refusals/short_cluster/milan_datapath.sv)
+	$(call REFUSED_BUILD,map-owner-width,$(SHAPE_4x4),obj_refusals/short_owner/KL_chan_maps.sv)
+	$(call REFUSED_BUILD,map-cluster-width,$(SHAPE_4x4),obj_refusals/short_cluster/KL_chan_maps.sv)
 
 exec-refusals:
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
@@ -1605,21 +1611,21 @@ exec-refusals:
 	grep -qF "declares 3 AAF talkers (ADP_STROUT_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-source-rows.log
 	@echo "[PASS] aaf-source-rows: refused at elaboration by its own guard"
 	grep -qF "$(MAP_GUARD)" obj_refusals/map-deadline-fabric.log
-	@echo "[PASS] map-deadline-fabric: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-deadline-fabric: refused at elaboration by KL_chan_maps's guard"
 	grep -qF "$(MAP_GUARD)" obj_refusals/map-deadline-split.log
-	@echo "[PASS] map-deadline-split: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-deadline-split: refused at elaboration by KL_chan_maps's guard"
 	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-wait-split.log
-	@echo "[PASS] map-restore-wait-split: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-restore-wait-split: refused at elaboration by KL_chan_maps's guard"
 	grep -qF "$(MAP_GUARD)" obj_refusals/map-restore-whole-split.log
-	@echo "[PASS] map-restore-whole-split: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-restore-whole-split: refused at elaboration by KL_chan_maps's guard"
 	grep -qF "AUDIO_MMCM_DIV_P=43 cannot be the audio MMCM's division" obj_refusals/audio-division-tdm32.log
 	@echo "[PASS] audio-division-tdm32: refused at elaboration by the datapath's guard"
 	grep -qF "CLKOUT0_DIV_P=127 is outside 2..126" obj_refusals/audio-division-servo.log
 	@echo "[PASS] audio-division-servo: refused at elaboration by the servo's guard"
 	grep -qF "1 bits do not hold every owner of an output map's place" obj_refusals/map-owner-width.log
-	@echo "[PASS] map-owner-width: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-owner-width: refused at elaboration by KL_chan_maps's guard"
 	grep -qF "bits do not hold every cluster of output port 0" obj_refusals/map-cluster-width.log
-	@echo "[PASS] map-cluster-width: refused at elaboration by the datapath's guard"
+	@echo "[PASS] map-cluster-width: refused at elaboration by KL_chan_maps's guard"
 	@echo "== milan_dp elaboration refusals: checks: 10   failures: 0 =="
 
 build-render-mutants: build-aclk

@@ -88,9 +88,9 @@ run: build
 # THE WHOLE DATAPATH, on the shape the AX7101 flashes. Its source list and
 # elaboration flag set are tb/verilator/milan_dp's own (print-srcs,
 # print-dp-vflags), so this leg elaborates the same gateware that suite does;
-# DP_SRC passes through so the mutation arm can elaborate a mutated datapath
-# through this same recipe. The shape values are sw/litex/build.sh
-# cfg_ax7101's, and the milan clock is the shape's 50 MHz.
+# DP_SRC and CMAPS_SRC pass through so the mutation arms can elaborate a mutated
+# datapath, or mutated channel maps, through this same recipe. The shape values
+# are sw/litex/build.sh cfg_ax7101's, and the milan clock is the shape's 50 MHz.
 # --no-print-directory: both lists are the nested make's stdout, and a print-
 # directory flag it inherits (GNU make 4.3 hands a `make -C` recipe
 # MAKEFLAGS=w, which reached the mutation arm's builds on the hosted runner)
@@ -98,8 +98,10 @@ run: build
 DP_DIR   = ../milan_dp
 PP_DIR   = ../../../protocol-processor/hdl
 DP_SRC  ?= $(RTL_DIR)/milan/milan_datapath.sv
+CMAPS_SRC ?= $(RTL_DIR)/milan/map/KL_chan_maps.sv
 DP_MDIR ?= obj_dp
-DP_SRCS  := $(shell $(MAKE) -s --no-print-directory -C $(DP_DIR) print-srcs DP_SRC='$(DP_SRC)')
+DP_SRCS  := $(shell $(MAKE) -s --no-print-directory -C $(DP_DIR) print-srcs DP_SRC='$(DP_SRC)' \
+            CMAPS_SRC='$(CMAPS_SRC)')
 ifneq ($(.SHELLSTATUS),0)
 $(error $(DP_DIR) print-srcs failed; the datapath source list could not be derived)
 endif

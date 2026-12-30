@@ -5272,7 +5272,7 @@ struct Far {
     uint64_t asp_count=~0ull;                           // a count word other than the sequence's length, when set
     std::vector<std::array<uint32_t,3>> asked;          // each GSI kind 2 request: interface, GSI_REQ, GSI_SEL
     std::vector<unsigned> selectors;                                  // each GSI request's selector
-    //! The datapath's map store behind the EDIT window (#923), as milan_datapath.sv's transaction server keeps it:
+    //! The datapath's map store behind the EDIT window (#923), as KL_chan_maps.sv's transaction server keeps it:
     //! each dynamic port's live mappings, a transaction's records claimed as they validate and written as each
     //! commits. mute decides a beat: 0 the store's own verdict, 1 refused, 2 no answer in the window's bound. A
     //! begin, a record's validation or the commit-begin with no answer is held, not taken. A record's commit or the
