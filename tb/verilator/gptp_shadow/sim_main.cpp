@@ -1310,7 +1310,7 @@ class GptpShadowHarness {
   };
 
   //! A Sync and a Follow_Up that make the servo step by `step_ns`, and a peer's request `gap` clocks behind them.
-  //! Returns the clocks from the Follow_Up's end to the step.
+  //! Returns the clocks from the Follow_Up's end to the step; a step that did not come wraps to a huge count.
   uint64_t ask_behind_a_servo_step(uint16_t seq, int64_t step_ns, uint64_t gap, StepRounds &sum) {
     const uint64_t steps = phc_steps;
     Frame sync = ptp(0x0, seq, 0, 0x0208, 10);
@@ -1356,12 +1356,16 @@ class GptpShadowHarness {
       const int64_t step_ns = forward ? kStepNs : -kStepNs;
       StepRounds r;
       const uint64_t delay = ask_behind_a_servo_step(seq++, step_ns, kLongAfter, r);
+      const std::string way = forward ? "#1337 servo step forward: " : "#1337 servo step back: ";
+      const auto say = [&way](const char *what) { return way + what; };
+      //! the rounds below wait by this delay: without a step there is none, and the clocks' difference is no wait
+      const bool stepped = delay <= kLongAfter;
+      expect(say("the first pair steps the PHC in time").c_str(), stepped, 1);
+      if (!stepped) continue;
       for (uint64_t part = 0; part < 4; part++)
         ask_behind_a_servo_step(seq++, step_ns, delay * part / 4, r);
       for (uint64_t gap = delay - std::min(delay, kEdge); gap <= delay + kEdge; gap++)
         ask_behind_a_servo_step(seq++, step_ns, gap, r);
-      const std::string way = forward ? "#1337 servo step forward: " : "#1337 servo step back: ";
-      const auto say = [&way](const char *what) { return way + what; };
       expect(say("each pair makes one step").c_str(), r.one_step, r.rounds);
       expect(say("each request is answered with its own arrival time").c_str(), r.received, r.rounds);
       expect(say("it fell between t2 and t3, and before t2").c_str(), r.across >= 4 && r.before >= 2, 1);
