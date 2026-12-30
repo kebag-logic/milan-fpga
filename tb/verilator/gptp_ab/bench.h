@@ -47,7 +47,7 @@ public:
 	// `what` runs at the first datapath clock at or after `when`, before that clock's edge
 	void at(Ps when, std::function<void()> what) { events_.emplace(when, std::move(what)); }
 
-	// the PHC at an instant within the last datapath clock
+	// the PHC at an instant within the last datapath clock: the instant of an edge itself is still before that edge
 	Real phc(Ps t) const { return Real(dut_.phc_ns_o) + Real(t - last_dp_) / kNs * (1 + rate_ppm() * 1e-6L); }
 	Real rate_ppm() const { return Real(int32_t(dut_.phc_adj_o)) / (Real(1 << 24) * 20) * 1e6L; }
 

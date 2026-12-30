@@ -17,7 +17,7 @@ struct PeerSettings {
 	Ps link_delay = 300 * kNs;
 	uint64_t seed = 1;   // the phases of its messages, and the jitter of each
 	Ps start = 100 * kMs; // the link comes up
-	Ps answer_time = 20 * kUs;  // from a Pdelay_Req to its answer, at least, and up to 9 us more
+	Ps answer_time = 20 * kUs;  // from a Pdelay_Req to its answer: the minimum before jitter, notice, repeats and queueing
 };
 
 class Station

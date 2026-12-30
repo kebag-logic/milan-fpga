@@ -107,25 +107,33 @@ WIRE = {
     "requests.answered": "count", "requests.bursts": "count", "frames.dropped": "count",
     "frames.dropped_others": "count", **{f"messages.{fault}": "count" for fault in FAULTS}}
 STEADY = {
-    "lock": "s", "as_capable": "s", "offset.peak": "ns", "offset.rms": "ns", "offset.mean": "ns",
-    **three("pdelay.error", "ns"), "rate.mean": "ppm", "rate.width": "ppm", "rate.largest_change": "ppm",
-    "clock.steps": "count", "tu.first": "s", "tu.settled": "s", **owed("request"), **WIRE}
+    "lock": "s", "identity": "s", "role": "s", "as_capable": "s", "offset.peak": "ns", "offset.rms": "ns",
+    "offset.mean": "ns", **three("pdelay.error", "ns"), "rate.mean": "ppm", "rate.width": "ppm",
+    "rate.largest_change": "ppm", "clock.steps": "count", "tu.first": "s", "tu.settled": "s", **owed("request"), **WIRE}
 HOLDOVER = (0.25, 0.5, 1.0, 2.0, 5.0)  # seconds after the event
 QUIET = {
     "before.lock": "s", "quiet.announces": "count", "tu.on": "s", "tu.timeout": "s", "grandmaster": "s",
     "grandmaster.timeout": "s", **owed("announce"), **owed("sync"), "identity.changes": "count",
-    **{f"holdover.peak.{after:.2f}s": "ns" for after in HOLDOVER}, "again.identity": "s", "again.lock": "s", **WIRE}
+    **{f"holdover.peak.{after:.2f}s": "ns" for after in HOLDOVER}, "again.identity": "s", "again.role": "s",
+    "again.lock": "s", **WIRE}
 #: the figures of each run, with their units: a record has these and no others
 FIGURES = {
     "slave": STEADY,
     "master": {**STEADY, **owed("announce"), **owed("sync"), **three("sync.to_follow_up", "us"),
                "sync.rate_error": "ppm"},
-    "better": {"before.lock": "s", "new.identity": "s", "tu.on": "s", "tu.length": "s", "new.lock": "s", **WIRE},
+    "better": {"before.lock": "s", "new.identity": "s", "new.role": "s", "tu.on": "s", "tu.length": "s",
+               "new.lock": "s", **WIRE},
     "silent": QUIET, "nosync": QUIET,
-    "linkdown": {"before.lock": "s", "capable.off": "s", "capable.on": "s", "tu.on": "s", "again.lock": "s", **WIRE}}
+    "linkdown": {"before.lock": "s", "capable.off": "s", "capable.on": "s", "tu.on": "s", "again.identity": "s",
+                 "again.role": "s", "again.lock": "s", **WIRE}}
 #: What a run waited for and may not have seen: `none` is the finding there. Every other blank needs a reason.
-AWAITED = {"lock", "before.lock", "new.identity", "new.lock", "again.identity", "again.lock", "tu.on", "tu.length",
-           "tu.timeout", "grandmaster", "grandmaster.timeout", "capable.off", "capable.on"}
+AWAITED = {"lock", "identity", "role", "before.lock", "new.identity", "new.role", "new.lock", "again.identity",
+           "again.role", "again.lock", "tu.on", "tu.length", "grandmaster", "capable.off", "capable.on"}
+#: What a figure cannot be there without: a recovery without a lock before the event, a timeout without its end, what a
+#: grandmaster owes without the role, the length of tu in a change without that change.
+NEEDS = {"new.lock": "before.lock", "again.lock": "before.lock", "tu.timeout": "tu.on",
+         "grandmaster.timeout": "grandmaster", "tu.length": "new.identity",
+         **dict.fromkeys((*owed("announce"), *owed("sync")), "grandmaster")}
 
 
 def blank(figures: dict[str, "Figure"], name: str) -> bool:
@@ -155,6 +163,9 @@ def explained(figures: dict[str, "Figure"], name: str, end: float, quiet: float)
         return float(name.removeprefix("holdover.peak.").removesuffix("s")) > quiet
     if name in ("announce.gap", "sync.gap"):
         return never_led
+    if name in ("tu.timeout", "grandmaster.timeout"):  # its end did not come, or no pair came before it
+        no_pair = all(blank(figures, other) for other in ("before.lock", "tu.timeout", "grandmaster.timeout"))
+        return blank(figures, NEEDS[name]) or no_pair
     if name == "sync.rate_error" or stem == "sync.to_follow_up":
         return blank(figures, "lock") or figures["messages.missing"].value > 0
     if name == "tu.first":  # it never fell
@@ -221,9 +232,9 @@ def read(record: str, arguments: list[str], suite: Path = HERE) -> Run:
                 raise Refused(f"its lock is {figures['lock'].value:g} s and its {name} {figures[name].value:g}")
         elif blank(figures, name) and name not in AWAITED and not explained(figures, name, end, quiet):
             raise Refused(f"it has no {name}, and nothing in it says why")
-    for name in ("new.lock", "again.lock"):
-        if not blank(figures, name) and blank(figures, "before.lock"):
-            raise Refused(f"it has {name} without a lock before the event")
+    for name, needed in NEEDS.items():
+        if needed in figures and blank(figures, needed) and not blank(figures, name):
+            raise Refused(f"it has {name} and no {needed}")
     if "messages.missing" in figures and sum(figures[f"messages.{fault}"].value for fault in FAULTS) != len(faults):
         raise Refused("it does not name as many faults as it counts")
     return Run(figures, tuple(faults))
@@ -300,9 +311,15 @@ def never_long(run: tuple[str, ...], name: str, most: float) -> Limit:
     return Limit(run, f"{name}.gap", 0, most, "ms; Milan v1.2 Table 4.1, also for the first and after the last")
 
 
+def in_its_role(run: tuple[str, ...], when: str, most: float, why: str) -> tuple[Limit, ...]:
+    """The right grandmaster and role in time, and up to the end: a clock that is left alone keeps its lock."""
+    return tuple(Limit(run, when + what, 0, most, f"{why}; then to the end") for what in ("identity", "role"))
+
+
 def partner(run: tuple[str, ...], lock: float, why: str) -> tuple[Limit, ...]:
     """The lock and what it gives, with a partner that is less easy than usual."""
     return (Limit(run, "lock", 0, lock, f"project choice; {why}"),
+            *in_its_role(run, "", lock, "project choice; no later than the lock"),
             Limit(run, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
             Limit(run, "offset.mean", -7.3, 17.3, "calculated from the stamps' errors"),
             Limit(run, "clock.steps", 0, 0, "project choice; a locked clock is steered, not stepped"))
@@ -314,6 +331,7 @@ def silence(run: tuple[str, ...]) -> tuple[Limit, ...]:
     return (Limit(run, "tu.timeout", 0.3375, 0.5625, timeout),
             Limit(run, "grandmaster.timeout", 0.3375, 0.5625, timeout),
             never_long(run, "announce", 1500), never_long(run, "sync", 187.5),
+            *in_its_role(run, "again.", 1.1, "project choice; Announce is back within 1 s and is judged at once"),
             Limit(run, "again.lock", 0, 3.5, "project choice; Announce is back within 1 s, then as `better`"))
 
 
@@ -335,6 +353,7 @@ LIMITS = (
     *partner(SLOW, 9, "today's plane needs up to 7.2 s in eight phases"),
     *partner(REPEATS, 5, "as with the usual partner"),
     Limit(MASTER, "lock", 0, 6, "project choice; the peer's own servo needs its part"),
+    *in_its_role(MASTER, "", 6, "project choice; no later than the lock"),
     Limit(MASTER, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
     Limit(MASTER, "tu.settled", 0, 0, "project choice; the time is certain from 2 s after the lock"),
     *by_time(MASTER, "request", 900, 1500),
@@ -342,14 +361,18 @@ LIMITS = (
     *by_time(MASTER, "sync", 112.5, 187.5),
     Limit(MASTER, "sync.rate_error", 0, 0.1, "ppm; IEEE 802.1AS-2011 B.2.4"),
     Limit(FLOOD, "requests.bursts", 5, 5, "calculated: the flood came, one burst in each 200 ms of the last second"),
+    *in_its_role(FLOOD, "", 5, "project choice; no later than the lock without the flood"),
     Limit(FLOOD, "offset.peak", 0, 100, "project choice; the lock holds in the flood"),
-    Limit(BETTER, "new.identity", 0, 0.1, "project choice; the Announce that brings it is judged at once"),
+    *in_its_role(BETTER, "new.", 0.1, "project choice; the Announce that brings it is judged at once"),
     Limit(BETTER, "tu.on", 0, 0.1, "project choice; the timestamps are uncertain with the new grandmaster"),
     Limit(BETTER, "tu.length", 0.25, 1, "the least is Milan v1.2 Annex B.1.1, the most project choice"),
     Limit(BETTER, "new.lock", 0, 2.5, "project choice; Sync comes eight times a second"),
     Limit(LINK, "capable.off", 0, 0.01, "project choice; asCapable ends with the link, until it is back"),
     Limit(LINK, "capable.on", 0, 5, "project choice; the lock needs it"),
+    Limit(LINK, "tu.on", 0, 0.5625, "calculated: the last pair came before the event; Milan v1.2 Table 4.2"),
+    *in_its_role(LINK, "again.", 5, "project choice; no later than the lock"),
     Limit(LINK, "again.lock", 0, 5, "project choice; as the first lock"),
+    Limit(LINK, "requests.answered", 12, 12, "calculated: one request a second, 6 s before the event and 6 s after it"),
     Limit(SILENT, "quiet.announces", 0, 0, "calculated: Announce stopped too"),
     Limit(NOSYNC, "quiet.announces", 2, 3, "calculated: Announce went on, one a second for 2.5 s"),
     *silence(SILENT),
@@ -463,7 +486,9 @@ def table(out: Path, jobs: int) -> int:
              for line in rows(case, [kept(out, case.command(phase)).figures for phase in range(case.phases)])]
     print("| Figure | Median | Least | Most | Unit |\n|---|---|---|---|---|")
     print("\n".join(lines))
-    print(f"\ngptp_ab table: {len(commands())} runs complete")
+    program, microcode = (made_by[:12] for made_by in seal("").split()[1:3])
+    print(f"\nProgram {program}, microcode {microcode}. README.md, 'What it does not show', belongs to this table.")
+    print(f"gptp_ab table: {len(commands())} runs complete")
     return 0
 
 

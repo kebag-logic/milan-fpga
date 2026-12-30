@@ -38,7 +38,7 @@ module tb_gptp_ab #(
     //! ---- what the bench reads ----
     output wire [63:0] phc_ns_o,
     output wire signed [31:0] phc_adj_o,   //! the rate that drives the PHC now, Q8.24 ns a clock
-    output wire        phc_step_o,         //! pulse: the PHC is stepped
+    output logic       phc_step_o,         //! pulse: the PHC took a step at the last edge, one clock after its command
     output wire [63:0] gm_id_o,
     output wire [31:0] flags_o,            //! b0 present, b1 grandmaster, b2 asCapable, b3 synchronized
     output wire [31:0] pdelay_ns_o,
@@ -88,7 +88,9 @@ module tb_gptp_ab #(
       .pps_o(), .pps_target_ns_o()
   );
   assign phc_adj_o  = adj_ts_w;
-  assign phc_step_o = adjust_ts_w;
+  always_ff @(posedge clk_i) begin : step_taken
+    phc_step_o <= rst_n & adjust_ts_w;
+  end : step_taken
 
   //! the PHY's clocks as the guard sees them: a bit that changes, or stands still without a link
   logic tgl_r;

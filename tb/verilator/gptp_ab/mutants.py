@@ -83,6 +83,9 @@ SYNC_OFF = ('    p.emit("WRST", ra=0, imm=RG_TMR | 1, fmt=FMT_Q)        # sync T
 SYNC_ON = ('    p.emit("MOVE", rd=RT, ra=0, imm=125)\n    p.emit("WRST", ra=RT, imm=RG_TMR | 1, fmt=FMT_Q)\n'
            '    p.emit("WRST", ra=RT, imm=RG_TMR | 3, fmt=FMT_Q)\n')
 STALE = "((txts_type_i == MT_PDRESP_C) && resp_stale_r)"
+GRANDMASTER = "bool(d.flags_o >> 1 & 1)"
+ARRIVES = "		bench.at(in, [this, in, frame = std::move(frame)] {\n"
+LEAVES = "		bench.at(leaves, [this, frame, leaves] { judge.left(frame, leaves, bench.phc(leaves)); });\n"
 STALE_SINCE = "rxts_stage_stale_r <= rx_ts_stale_i || phc_step_eff_i;"
 #: The program is nearly full: a latency record that no figure reads makes room for a longer one.
 ROOM = (UCODE, '        p.emit("ALU", rd=1, ra=RTS0, rb=REV, cnd=cnd)\n'
@@ -141,6 +144,47 @@ def asked_behind(microseconds: int) -> tuple[str, str, str]:
     a request right behind it waits in the plane while it does, one 10 us later comes 2 us after the step."""
     follow_up = "		send(left + 100 * kUs, former_follow_up_);\n"
     return (SUITE + "station.h", follow_up, f"{follow_up}		ask_delay(left + {100 + microseconds} * kUs);\n")
+
+
+def stepped(place: str, message: str, after: bool) -> tuple[tuple[str, str, str], ...]:
+    """The PHC steps at the edge next to an instant of one exchange, before or after it. `place` is the line of
+    station.h that knows the instant, `message` its test. The command comes a clock before that edge, as the plane's
+    does, and the step is 1 ns, so no stamp leaves its limits. The plane tells no answer number 2, whatever the PHC
+    does."""
+    edge = f"({{t}} / kDpPeriod{' + 1' if after else ''}) * kDpPeriod"
+    time = "leaves" if "leaves" in place else "in"
+    return ((ENGINE, STALE, STALE.replace("resp_stale_r", "(resp_stale_r || txts_seq_i == 16'd2)")),
+            (SUITE + "tb_gptp_ab.sv", "    input  wire link_i, ", "    input  wire poke_i,\n    input  wire link_i, "),
+            (SUITE + "tb_gptp_ab.sv", ".t_offset(offset_ts_w), .t_cmd_adjust(adjust_ts_w)",
+             ".t_offset(offset_q), .t_cmd_adjust(adjust_q)"),
+            (SUITE + "tb_gptp_ab.sv", "  timestamp_counter u_phc (", "  wire adjust_q;\n  wire [63:0] offset_q;\n"
+             "  logic poke_r;\n  always_ff @(posedge clk_i) poke_r <= poke_i;\n"
+             "  assign adjust_ts_w = adjust_q | poke_r;\n  assign offset_ts_w = poke_r ? 64'd1 : offset_q;\n"
+             "  timestamp_counter u_phc ("),
+            (SUITE + "bench.h", "		drive_received();\n		const bool beat",
+             "		drive_received();\n		dut_.poke_i = poke == now_ + kDpPeriod;\n		const bool beat"),
+            (SUITE + "bench.h", "	Ps now() const { return now_; }", "	Ps poke = -1;\n	Ps now() const { return now_; }"),
+            (SUITE + "station.h", place, f"		if ({message} && sequence_of(frame) == 2)\n"
+             f"			bench.poke = {edge.format(t=time)};\n{place}"))
+
+
+def leads_from(milliseconds: int, until: int = 1_000_000) -> tuple[tuple[str, str, str], ...]:
+    """A plane that says it is the grandmaster in this time, whatever its clock does."""
+    when = f"(bench_.now() > {milliseconds} * kMs && bench_.now() < {until} * kMs)"
+    return ((SUITE + "plane.h", GRANDMASTER, f"(d.flags_o >> 1 & 1) || {when}"),)
+
+
+def names_from(milliseconds: int, clock: str) -> tuple[tuple[str, str, str], ...]:
+    """A plane that names this grandmaster from that time on."""
+    return ((SUITE + "plane.h", "d.gm_id_o,", f"bench_.now() > {milliseconds} * kMs ? {clock} : d.gm_id_o,"),)
+
+
+def asked_before_the_link_goes() -> tuple[str, str, str]:
+    """One more Pdelay_Req arrives 12.7 us before the link is lost. The plane's answer leaves after 9.3 us and its
+    Follow_Up after 16.7 us, so the link goes between the two."""
+    start = "		sample(kMs);\n	}\n"
+    return (SUITE + "station.h", start, "		if (peer.master)\n			bench.at(6100 * kMs - 14 * kUs, [this] "
+            "{ ask_delay(bench.now()); });\n" + start)
 
 
 def late_arrival(message: int) -> tuple[tuple[str, str, str], ...]:
@@ -250,6 +294,16 @@ PLANTS = (
           (UCODE, SYNC_IS_BACK, SYNC_IS_BACK.splitlines(True)[0]),)),
     Plant("never-follows-again-nosync", figures.NOSYNC, "again.lock", (
           (UCODE, SYNC_IS_BACK, SYNC_IS_BACK.splitlines(True)[0]),)),
+    # ---- a wrong role or a wrong grandmaster beside a clock that is right ----
+    Plant("leads-again", figures.SLAVE, "role", leads_from(7000)),
+    Plant("names-nobody", figures.MASTER, "identity", names_from(5000, "0")),
+    Plant("leads-beside-the-better-one", figures.BETTER, "new.role", leads_from(8000)),
+    Plant("leads-on-after-the-silence", figures.SILENT, "again.role", leads_from(8000)),
+    Plant("leads-for-a-moment-at-the-end", figures.NOSYNC, "again.role", leads_from(12_500, 12_800)),
+    Plant("names-itself-after-the-silence", figures.SILENT, "again.identity", names_from(8000, "0x02A1B2FFFEC3D4E5")),
+    Plant("names-itself-after-the-silence-nosync", figures.NOSYNC, "again.identity",
+          names_from(8000, "0x02A1B2FFFEC3D4E5")),
+    Plant("leads-on-after-the-link", figures.LINK, "again.role", leads_from(7000)),
     # ---- what only a less easy partner shows ----
     Plant("rate-ratio-unused", figures.SLOW, "lock", ((UCODE, RATIO, RATIO.replace("ra=RV", "ra=0")),)),
     Plant("sequence-unchecked", figures.REPEATS, "lock", (
@@ -268,6 +322,8 @@ PLANTS = (
     Plant("tu-short", figures.BETTER, "tu.length", (
           (SUITE + "sim_main.cpp", "s.bench.at(event, [&s] { s.change", "s.bench.at(event + 99 * kMs, [&s] { s.change"),
           (SUITE + "plane.h", "bool(d.tu_o)}", "d.tu_o && bench_.now() < 6350 * kMs}"))),
+    Plant("certain-without-a-link", figures.LINK, "tu.on", ((SUITE + "plane.h", "bool(d.tu_o)}",
+          "d.tu_o && bench_.now() < 6000 * kMs}"),)),
     Plant("link-ignored", figures.LINK, "capable.off", ((SUITE + "tb_gptp_ab.sv",
           ".port_enabled_i(link_i & link_est_w)", ".port_enabled_i(1'b1)"),)),
     Plant("capable-in-between", figures.LINK, "capable.off", ((SUITE + "plane.h", "bool(d.flags_o >> 2 & 1)",
@@ -288,10 +344,20 @@ PLANTS = (
     # ---- a recovery of a clock that had no lock before: its peer sends no Sync until then ----
     Plant("recovery-without-a-lock", figures.BETTER, "new.lock", ((SUITE + "station.h",
           "if (!syncs || !bench.link())", "if (!syncs || !bench.link() || t < 6100 * kMs)"),)),
-    # ---- the control on the judge: the plane does leave out the Follow_Up of the answer across that step ----
+    # ---- the controls on the judge. The plane does leave out the Follow_Up of the answer across that step ----
     Plant("step-not-excused", figures.SLAVE, "messages.missing", (asked_behind(0), (SUITE + "judge.h",
           "std::vector<Ps> steps = record.steps;", "std::vector<Ps> steps;"))),
+    Plant("cancelled-is-answered", figures.LINK, "requests.answered", (asked_before_the_link_goes(),
+          (SUITE + "judge.h", "				d.cancelled = true;", "				d.told = now;"))),
+    # ---- a Follow_Up that is missing beside a step one clock and less outside the two times of its answer ----
+    Plant("step-just-before-the-request", figures.SLAVE, "messages.missing",
+          stepped(ARRIVES, "type_of(frame) == kPdelayReq", False)),
+    Plant("step-just-after-the-answer", figures.SLAVE, "messages.missing",
+          stepped(LEAVES, "type_of(frame) == kPdelayResp", True)),
     # ---- what the protocol allows ----
+    Plant("step-just-after-the-request", figures.SLAVE, None, stepped(ARRIVES, "type_of(frame) == kPdelayReq", True)),
+    Plant("step-just-before-the-answer", figures.SLAVE, None, stepped(LEAVES, "type_of(frame) == kPdelayResp", False)),
+    Plant("link-lost-before-a-follow-up", figures.LINK, None, (asked_before_the_link_goes(),)),
     Plant("answer-across-a-step", figures.SLAVE, None, (asked_behind(0),)),
     Plant("requests-wrap", figures.SLAVE, None, ((UCODE, REQUEST_NUMBER, REQUEST_NUMBER.replace("0,", "65533,")),)),
     Plant("sync-wraps", figures.MASTER, None, ((UCODE, SYNC_NUMBER, SYNC_NUMBER.replace("0,", "65500,")),)),
@@ -334,7 +400,14 @@ BLANKED: tuple[tuple[str, str, Callable[[str], bool]], ...] = (
     ("intervals-blank", "master", lambda name: name.startswith("sync.interval.")),
     ("new-lock-from-none", "better", lambda name: name == "before.lock"),
     ("again-lock-from-none", "silent", lambda name: name == "before.lock"),
+    ("role-alone-blank", "silent", lambda name: name == "grandmaster"),
+    ("gaps-without-the-role", "nosync", lambda name: name in ("grandmaster", "grandmaster.timeout")),
+    ("doubt-alone-blank", "silent", lambda name: name == "tu.on"),
+    ("timeout-alone-blank", "nosync", lambda name: name == "tu.timeout"),
+    ("length-without-the-change", "better", lambda name: name == "new.identity"),
 )
+#: What is a finding and no gap: an event with no pair of Sync and Follow_Up before it has no timeout, and is taken.
+FOUND = ("before.lock", "again.lock", "tu.timeout", "grandmaster.timeout")
 #: What may happen to a good record afterwards.
 DAMAGED: tuple[tuple[str, Callable[[str], str]], ...] = (
     ("file-empty", lambda record: ""),
@@ -457,6 +530,10 @@ def forgeries(report: Callable[[str], None]) -> int:
             path.write_text(made_up(kind, is_blank))
             found.append((name, refusal(functools.partial(figures.kept, out, [kind]))))
             path.unlink()
+        path = figures.receipt(out, ["silent"])
+        path.write_text(made_up("silent", FOUND.__contains__))
+        figures.kept(out, ["silent"])
+        path.unlink()
         with (out / figures.WRITER).open("w") as writer:
             fcntl.flock(writer, fcntl.LOCK_EX)
             found.append(("second-table", refusal(lambda: figures.table(out, 1))))

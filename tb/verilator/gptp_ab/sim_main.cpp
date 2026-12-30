@@ -86,6 +86,15 @@ template <class Is> Ps first(const Record &r, Ps from, Is is)
 			return p.t;
 	return -1;
 }
+// Since when, from `from` on, `is` accepts what is published, without a break up to the run's end; -1 if it does not at
+// the end.
+template <class Is> Ps held(const Record &r, Ps from, Is is)
+{
+	Ps since = -1;
+	for (const Published &p : r.published)
+		since = !is(p) ? -1 : since < 0 ? std::max(p.t, from) : since;
+	return since;
+}
 // what is published at `t`
 Published at(const Record &r, Ps t)
 {
@@ -199,6 +208,14 @@ void lock_figures(const Record &r, Ps start, Ps event, const char *name, Ps sinc
 	figure("before.lock", seconds(before, start), "s");
 	figure(name, before < 0 ? NAN : seconds(lock_time(r.offset, since, to), since), "s");
 }
+// Since when it names the right grandmaster and has the right role, up to the run's end. The offset does not show it: a
+// clock that is left alone stays within 100 ns for seconds.
+void role_figures(const Record &r, const std::string &when, Ps since, uint64_t gm)
+{
+	const bool leads = gm == kPlane.clock;
+	figure(when + "identity", seconds(held(r, since, [&](const Published &p) { return p.gm == gm; }), since), "s");
+	figure(when + "role", seconds(held(r, since, [&](const Published &p) { return p.grandmaster == leads; }), since), "s");
+}
 void steady_figures(const Record &r, Ps from, Ps to)  // an empty span if the run did not lock
 {
 	const Spread offset = between(r.offset, from, to);
@@ -279,6 +296,7 @@ Ps run_steady(Station &s, const Options &o)
 	const Ps lock = lock_time(r.offset, start, end);
 	figure("lock", seconds(lock, start), "s");
 	figure("as_capable", seconds(first(r, start, [](const Published &p) { return p.as_capable; }), start), "s");
+	role_figures(r, "", start, o.peer.master ? kPeer.clock : kPlane.clock);
 	const Ps settled = lock < 0 ? end : lock + kSettled;
 	steady_figures(r, o.flood ? std::max(settled, start + kEvent) : settled, end);
 	figure("clock.steps", lock < 0 ? NAN : double(std::count_if(r.steps.begin(), r.steps.end(),
@@ -301,9 +319,9 @@ Ps run_better(Station &s, const Options &o)
 	s.bench.at(event, [&s] { s.change_grandmaster({kBetter, 50, 1, 1, Clock(2e12L, -30), kResidence}); });
 	s.bench.run_until(end);
 	const Record &r = s.judge.record;
-	const Ps changed = first(r, event, [](const Published &p) { return p.gm == kBetter; });
+	const Ps changed = held(r, event, [](const Published &p) { return p.gm == kBetter; });
 	lock_figures(r, o.peer.start, event, "new.lock", event, end);
-	figure("new.identity", seconds(changed, event), "s");
+	role_figures(r, "new.", event, kBetter);
 	figure("tu.on", seconds(uncertain(r, event), event), "s");
 	// from the change of the identity to the end of the one interval of tu that covers it
 	const bool covered = changed >= 0 && at(r, changed).tu;
@@ -353,8 +371,7 @@ Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 	owed_figures(r, "sync", kSync, alone, back);
 	figure("identity.changes", identity_changes(r, event, back), "count");
 	holdover_figures(r, event, back);
-	const Ps identity = first(r, back, [](const Published &p) { return p.gm == kPeer.clock; });
-	figure("again.identity", seconds(identity, back), "s");
+	role_figures(r, "again.", back, kPeer.clock);
 	return end;
 }
 
@@ -371,6 +388,7 @@ Ps run_linkdown(Station &s, const Options &o)
 	s.bench.run_until(end);
 	const Record &r = s.judge.record;
 	lock_figures(r, o.peer.start, event, "again.lock", up, end);
+	role_figures(r, "again.", up, kPeer.clock);
 	figure("capable.off", seconds(last_capable(r, event, up), event), "s");
 	figure("capable.on", seconds(first(r, up, [](const Published &p) { return p.as_capable; }), up), "s");
 	figure("tu.on", seconds(uncertain(r, event), event), "s");

@@ -58,12 +58,14 @@ struct Departure {
 	Real phc;
 	Real correction = 0;  // of a Sync; it adds to its Follow_Up's (11.4.4.2.1)
 	Ps told = -1;         // when its Follow_Up left; of a Pdelay_Req, when the implementation had its stamp
+	bool cancelled = false;  // the link was lost while that was open: it is owed no more, and it was not seen
 };
 struct Arrival {
 	Ps at;
 	Real phc;
 	bool stamped = false;
 	bool dropped = false;
+	bool cancelled = false;  // the link was lost while its answer or its stamp was open
 	std::optional<Departure> answer = std::nullopt;  // of a Pdelay_Req
 };
 // missing: owed, or a number that was left out; double; foreign: nothing asked for it, or it is a grandmaster's and the
@@ -97,7 +99,7 @@ struct Record {
 	std::vector<Sample> offset;  // the slave's clock less the master's, ns, each millisecond
 	std::vector<Sample> pdelay;  // the published link delay less the true one, ns
 	std::vector<Sample> rate{{0, 0}};  // of the PHC, ppm, at each change
-	std::vector<Ps> steps;       // of the PHC
+	std::vector<Ps> steps;       // of the PHC: the edges at which it takes them
 	std::map<std::pair<unsigned, uint16_t>, Arrival> arrivals;  // the peer's messages, by type and sequence
 	std::map<uint16_t, Departure> requests;  // the implementation's Pdelay_Req
 	std::map<uint16_t, Departure> syncs;
@@ -218,6 +220,7 @@ public:
 			led_until_ = now.t;
 		record.published.push_back(now);
 	}
+	// `stepped`: the PHC took a step at this edge, not that it was told to
 	void clock(Ps now, double rate_ppm, bool stepped)
 	{
 		if (rate_ppm != record.rate.back().v)
@@ -226,18 +229,19 @@ public:
 			record.steps.push_back(now);
 	}
 
-	// The link is lost: what could still come over it, or be told of it, is owed no more. What was late already stays so.
+	// The link is lost: what could still come over it, or be told of it, is owed no more. What was late already stays so,
+	// and nothing counts as done for it.
 	void link_lost(Ps now)
 	{
 		const auto forgive = [now](Departure &d, Ps wait) {
 			if (d.told < 0 && now - d.left <= wait)
-				d.told = now;
+				d.cancelled = true;
 		};
 		for (auto &[key, arrival] : record.arrivals) {
 			if (arrival.answer)
 				forgive(*arrival.answer, kPdelayWait);
 			else if (now - arrival.at <= kAnswerWait)
-				arrival.dropped = true;
+				arrival.cancelled = true;
 		}
 		for (auto &[seq, sync] : record.syncs)
 			forgive(sync, kFollowUpWait);
@@ -248,16 +252,19 @@ public:
 	void close(Ps end)
 	{
 		const auto told = [&](const char *what, unsigned type, uint16_t seq, const Departure &d, Ps wait) {
+			if (d.told < 0 && d.cancelled)
+				return;
 			if ((d.told < 0 ? end : d.told) - d.left > wait)
 				fault(what, type, seq, d.left);
 		};
 		// An answer has no Follow_Up if the PHC stepped between its two times, which would then be wrong by the step: one
-		// lost response for the partner (802.1AS-2011 11.2.15.3). Each step excuses one answer, as a partner has one request
-		// open at a time. An arrival is taken up to a clock early.
+		// lost response for the partner (802.1AS-2011 11.2.15.3). At the instant of the edge that takes the step the PHC is
+		// still the old one (Bench::phc), for the arrival and for the departure. Each step excuses one answer, as a partner
+		// has one request open at a time.
 		std::vector<Ps> steps = record.steps;
 		const auto excused = [&steps](const Arrival &request) {
 			const auto step = std::find_if(steps.begin(), steps.end(), [&request](Ps t) {
-				return t >= request.at - kDpPeriod && t <= request.answer->left;
+				return request.at <= t && t < request.answer->left;
 			});
 			if (request.answer->told >= 0 || step == steps.end())
 				return false;
@@ -266,7 +273,7 @@ public:
 		};
 		for (const auto &[key, arrival] : record.arrivals) {
 			const auto [type, seq] = key;
-			const bool open = !arrival.dropped && end - arrival.at > kAnswerWait;
+			const bool open = !arrival.dropped && !arrival.cancelled && end - arrival.at > kAnswerWait;
 			if (open && !arrival.stamped && type < kFollowUp)
 				fault("unstamped", type, seq, arrival.at);
 			if (type != kPdelayReq)

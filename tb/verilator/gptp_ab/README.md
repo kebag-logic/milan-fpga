@@ -62,17 +62,21 @@ each counts once.
 | Run | What happens | Figures of its own |
 |---|---|---|
 | each | | `turnaround`, `stamp`, `requests`, `frames`, `messages` |
-| `slave` | The peer is the grandmaster | `lock`, `offset`, `pdelay.error`, `rate`, `clock.steps`, `tu`, `request` |
+| `slave` | The peer is the grandmaster | `lock`, `identity`, `role`, `offset`, `pdelay.error`, `rate`, `clock.steps`, `tu`, `request` |
 | `master` | The plane is the grandmaster, the peer's servo follows it | the same, and `announce` and `sync` |
-| `better` | A better grandmaster appears behind a bridge, with another time and rate | `new.identity`, `tu.on`, `tu.length`, `new.lock` |
+| `better` | A better grandmaster appears behind a bridge, with another time and rate | `new.identity`, `new.role`, `tu.on`, `tu.length`, `new.lock` |
 | `silent` | The grandmaster falls silent for `quiet` seconds, 6 in the table | `tu`, `grandmaster`, `announce`, `sync`, `holdover`, `again` |
 | `nosync` | Only its Sync stops, for as long | the same |
-| `linkdown` | The link is down for 1 s | `capable`, `tu.on`, `again.lock` |
+| `linkdown` | The link is down for 1 s | `capable`, `tu.on`, `again` |
 
 - **`lock`** is the time from the link's start until the offset stays within 100 ns, for the last second of the run at
   least. Without that it is `none`. The link comes up 100 ms after the reset, so an implementation that starts more
   slowly has that in its `lock`. **`new.lock`** and **`again.lock`** are the same from the event on, or from the return.
   They are `none` too if there was no lock before the event: that is no recovery.
+- **`identity`** and **`role`** are the times from which the plane names the right grandmaster and has the right role,
+  without a break up to the end of the run. Without that they are `none`. **`new.`** and **`again.`** count from the
+  event or from the return, as with the lock. A lock does not show the role: a clock that is left alone stays within
+  100 ns for seconds, so a plane that never gives the role back would pass.
 - **`offset`** is taken from 2 s after the lock to the end of the run, with the flood from the flood's start at the
   earliest. `clock.steps` counts from the lock.
 - **`pdelay.error`** is the published link delay less the true one. The published word is 0 for a negative delay, so
@@ -88,14 +92,18 @@ each counts once.
 - **`messages`** counts what is wrong with the plane's messages, in every run. A `FAULT` line names each:
   - `missing`: one that is owed, or a number that Sync, Announce or Pdelay_Req left out.
   - `double`: a second one with the same number.
-  - `foreign`: nothing asked for it, or it is a Sync or an Announce while the plane is not the grandmaster.
+  - `foreign`: nothing asked for it, or it is a Sync or an Announce while the plane is not the grandmaster. One that
+    leaves up to 10 ms after the plane gave up the role may have been on its way. The 10 ms are the project's choice.
   - `malformed`: not whole.
-  - `unstamped`: an event message without a valid stamp.
+  - `unstamped`: an event message without a valid stamp. That of a Pdelay_Req of the plane must come within 15 ms. For
+    a message that arrived only an absent stamp counts, not a late one, and none is asked of the run's last 15 ms.
 - **Messages at the end of a run** are not judged while they may still come: a Pdelay_Resp for 15 ms, a Follow_Up of a
   Sync for 187.5 ms, one of a Pdelay_Resp for 1 s. So an answer 5 ms before the end without a Follow_Up counts neither as
-  answered nor as missing.
+  answered nor as missing. The same holds for what is open when the link is lost: it is cancelled. Only a Follow_Up that
+  was seen makes an answer count in `requests.answered`.
 - **An answer across a step of the PHC** may have no Follow_Up: the turnaround in it would be wrong by the step (#1337).
-  The judge excuses it only if the PHC stepped between the two times of that answer, one answer for each step. It counts
+  The judge excuses it only if the PHC stepped between the two times of that answer, one answer for each step. The step
+  is the clock edge at which the PHC changes, one after its command, and both times are read by that same edge. It counts
   as asked and not as answered. The plane also leaves the Follow_Up out for a step in the 0.5 us after the answer left,
   before it has the stamp. The judge calls that `missing`: with one request a second it is one step in two million.
 - **`requests.bursts`** counts the bursts of the flood that arrived whole and back to back: without them the run
@@ -146,8 +154,10 @@ names the run's arguments first, and its end and its number of samples last. `re
 takes a record, for the limits and for the table. It wants one run, each figure of that run once, in its unit and with a
 number. A `none` is taken in two cases only: it is what the run waited for and did not see, such as a lock, or another
 figure of the record says why it cannot be there. The offset, the delay and the rate are there exactly when the clock
-locked 2 s before the end. A `none` in the table is therefore a finding, never a gap. The first line of each case says how
-many of its runs locked, and each figure says in how many it is `none`, beside the median of the others.
+locked 2 s before the end. A figure is not taken either without the one that it is built on: a timeout without the event
+that ends it, the gaps of Sync and Announce without the role, a recovery without a lock before the event. A `none` in the
+table is therefore a finding, never a gap. The first line of each case says how many of its runs locked, and each figure
+says in how many it is `none`, beside the median of the others.
 
 The table stops at a record that is refused, at a file in its folder that is no record of it, and at a second table on
 the same folder. A record gets its name when it is whole on the disk, so a crash costs only the runs that were under way.
@@ -168,13 +178,17 @@ phases. Run it when a limit or a run changes.
 `make mutants` plants the changes of `mutants.py`, each in a copy of the sources.
 
 - **Defects** in the plane's stamps, servo and messages and in what it publishes: each must break the one limit it names.
+- **A wrong role or a wrong grandmaster** beside a clock that is right, in each run: only `identity` and `role` see it.
+- **A step of the PHC** less than one clock before a request arrives or after its answer leaves: a Follow_Up that is
+  left out is missing. With the step on the other side of the same instant it is excused, and every limit must hold.
 - **Two in the peer:** a Sync with a wrong rate must miss the lock, so the peer is no friend of the plane. A peer without
   Sync before the event leaves no lock to come back to, so no recovery counts.
-- **One in the judge:** without its excuse for an answer across a step, today's right plane must fail.
+- **Two in the judge:** without its excuse for an answer across a step, today's right plane must fail. One that counts
+  an answer as done because the link was lost must be seen.
 - **Three in the runs:** a flood that does not come, a silence with Announce and one of Sync only without it must be seen.
 - **What the protocol allows:** a sequence number that wraps, of Sync and of Pdelay_Req, a Sync every 180 ms, an answer
-  after 12 ms, one without a Follow_Up across a step, a steady rate, a grandmaster that starts late. With these every
-  limit must hold.
+  after 12 ms, one without a Follow_Up across a step or before the link is lost, a steady rate, a grandmaster that
+  starts late. With these every limit must hold.
 
 Then it forges records and folders, and the table must refuse each. Some have a right seal, all names and no measurement.
 
