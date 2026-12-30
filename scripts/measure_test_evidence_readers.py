@@ -49,6 +49,9 @@ DUT_READER_DISPOSITIONS = {
         "from the text; M (#1121) reads the mailbox floor, the SRP ring's size and both T_egress "
         "figures from the firmware's headers and holds the waits it measures to them; N (#1252) reads the "
         "firmware's wait between two counters notices and holds the waits it measures behind the mailbox to it",
+    "tb/verilator/ctrl_arm_window/run.py":
+        "shortened copy; it takes KL_link_guard.sv with a shorter settling time into the build, and refuses a source "
+        "without that text; no value is read from it, and the verdicts come from the running simulation",
     "tb/verilator/ctrl_service_budget/egress_bound.py":
         "structural/derived-bound check (#1121); it reads the terms of the gPTP and control bounds that "
         "sim_trunk.cpp grades, the frame FIFO's depth, the packers' frame limit, the mailbox rings, each engine's "

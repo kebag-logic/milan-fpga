@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: 2026 Kebag Logic
+// SPDX-License-Identifier: CERN-OHL-W-2.0
+//! The window alone on the ARM's bus: the converter and KL_chi_top, at the clock run.py asks for. The testbench
+//! answers for the registers, so it sees every beat that leaves the window. README.md has the checks, W1 to W6.
+
+`default_nettype none
+`define HOST host
+
+module bench;
+  `include "contract.svh"
+  `include "checks.svh"
+
+  logic sys_clk = 1'b0, sys_rst = 1'b1;
+  always #(500.0 / MHZ_C) sys_clk = ~sys_clk;
+
+  wire        arvalid, arready, awvalid, awready, wvalid, wready, wlast, rvalid, rready, rlast, bvalid, bready, irq;
+  wire [31:0] araddr, awaddr, wdata, rdata;
+  wire [11:0] arid, awid, wid, rid, bid;
+  wire [3:0]  arlen, awlen, wstrb;
+  wire [1:0]  rresp, bresp;
+  axi3_host host (.aclk(sys_clk), .*);
+
+  // ---- the registers' far side: 64 KiB of words, and a list of the beats that reached it ----
+  logic [31:0] words [16384];
+  logic [31:0] seen_r [$], seen_w [$];
+  wire         m_arvalid, m_awvalid, m_wvalid, m_rready, m_bready;
+  wire  [31:0] m_araddr, m_awaddr, m_wdata;
+  wire  [3:0]  m_wstrb;
+  logic        m_rvalid = 1'b0, m_bvalid = 1'b0;
+  logic [31:0] m_rdata;
+  wire         take_r = m_arvalid && !m_rvalid, take_w = m_awvalid && m_wvalid && !m_bvalid;
+  initial foreach (words[n]) words[n] = 32'hC500_0000 | 4 * n;
+  always @(posedge sys_clk) begin
+    if (m_rready) m_rvalid <= 1'b0;
+    if (m_bready) m_bvalid <= 1'b0;
+    if (take_r) begin m_rvalid <= 1'b1; m_rdata <= words[m_araddr[15:2]]; seen_r.push_back(m_araddr); end
+    if (take_w) begin
+      m_bvalid <= 1'b1;
+      seen_w.push_back(m_awaddr);
+      for (int b = 0; b < 4; b++) if (m_wstrb[b]) words[m_awaddr[15:2]][8 * b +: 8] <= m_wdata[8 * b +: 8];
+    end
+  end
+
+  dut dut (
+    .sys_clk, .sys_rst, .irq,
+    .s_arvalid(arvalid), .s_arready(arready), .s_araddr(araddr), .s_arid(arid), .s_arlen(arlen),
+    .s_arburst(2'd1), .s_arsize(3'd2), .s_arcache('0), .s_arlock('0), .s_arprot('0), .s_arqos('0),
+    .s_awvalid(awvalid), .s_awready(awready), .s_awaddr(awaddr), .s_awid(awid), .s_awlen(awlen),
+    .s_awburst(2'd1), .s_awsize(3'd2), .s_awcache('0), .s_awlock('0), .s_awprot('0), .s_awqos('0),
+    .s_wvalid(wvalid), .s_wready(wready), .s_wdata(wdata), .s_wstrb(wstrb), .s_wid(wid), .s_wlast(wlast),
+    .s_rvalid(rvalid), .s_rready(rready), .s_rdata(rdata), .s_rid(rid), .s_rlast(rlast), .s_rresp(rresp),
+    .s_bvalid(bvalid), .s_bready(bready), .s_bid(bid), .s_bresp(bresp),
+    .m_arvalid, .m_arready(take_r), .m_araddr, .m_arprot(), .m_rvalid, .m_rready, .m_rdata, .m_rresp(2'b00),
+    .m_awvalid, .m_awready(take_w), .m_awaddr, .m_awprot(), .m_wvalid, .m_wready(take_w), .m_wdata, .m_wstrb,
+    .m_bvalid, .m_bready, .m_bresp(2'b00));
+
+  //! W2: eight reads and eight writes asked for at once, no ID twice, in the registers in the order of asking.
+  task automatic eight_open(input int from);
+    int rs [8], ws [8]; bit ok; logic [31:0] data [16];
+    seen_r.delete(); seen_w.delete();
+    @(posedge sys_clk) #1;
+    for (int n = 0; n < 8; n++) begin
+      data[0] = 32'hA000_0000 | from | n;
+      host.start_read(CSR_C + from + 4 * n, 1, 12'hF1E - 12'(273 * n), rs[n]);
+      host.start_write(CSR_C + from + 'h100 + 4 * n, data, 1, 4'hF, 12'h8E1 + 12'(273 * n), ws[n]);
+    end
+    for (int n = 0; n < 8; n++) begin
+      host.finish_read(rs[n], EIGHT_C * 2, ok);
+      need(ok && host.rd_t[rs[n]].data[0] === (32'hC500_0000 | from + 4 * n), $sformatf("read %0d of eight", n));
+      host.finish_write(ws[n], EIGHT_C * 2, ok);
+      need(ok && words[(from + 'h100) / 4 + n] === (32'hA000_0000 | from | n), $sformatf("write %0d of eight", n));
+    end
+    need(seen_r.size() == 8 && seen_w.size() == 8, "each access reaches the registers once");
+    for (int n = 0; n < 8; n++)
+      need(seen_r[n][15:0] == 16'(from + 4 * n) && seen_w[n][15:0] == 16'(from + 'h100 + 4 * n), "in order");
+  endtask
+
+  //! W3: one burst each way of `beats` words.
+  task automatic burst(input int beats);
+    int slot; bit ok; logic [31:0] data [16];
+    automatic int from = 'h1000 + 'h80 * beats;
+    seen_r.delete(); seen_w.delete();
+    foreach (data[n]) data[n] = 32'hB000_0000 | beats << 8 | n;
+    @(posedge sys_clk) #1;
+    host.start_write(CSR_C + from, data, beats, 4'hF, 12'h000, slot);
+    host.finish_write(slot, beats * SINGLE_C, ok);
+    need(ok, $sformatf("a write of %0d words is answered", beats));
+    if (!ok) host.drop = 1'b1;
+    host.start_read(CSR_C + from, beats, 12'h000, slot);
+    host.finish_read(slot, beats * SINGLE_C, ok);
+    need(ok, $sformatf("a read of %0d words is answered", beats));
+    if (!ok) host.drop = 1'b1;
+    need(seen_r.size() == beats && seen_w.size() == beats, "one beat a word");
+    for (int n = 0; n < beats; n++)
+      need(host.rd_t[slot].data[n] === data[n] && seen_r[n][15:0] == 16'(from + 4 * n)
+           && seen_w[n][15:0] == 16'(from + 4 * n), $sformatf("word %0d of %0d", n, beats));
+    need(words[from / 4 + beats] === (32'hC500_0000 | from + 4 * beats), "nothing behind the burst changes");
+  endtask
+
+  //! W4: every way to write less than a word, to the same register.
+  task automatic partial(input int addr, input int errors, input string what);
+    logic [31:0] kept, count;
+    host.rd(addr, kept);
+    host.rd(errors, count);
+    for (int strobes = 1; strobes < 15; strobes++) host.wr(addr, ~kept, 4'(strobes));
+    reads(addr, kept, {what, " after partial writes"});
+    reads(errors, count + 14, {what, ": the count of refused writes"});
+  endtask
+
+  task automatic line(input bit level, input string what);
+    repeat (4) @(posedge sys_clk);
+    need(irq === level, $sformatf("the line is %b %s", irq, what));
+  endtask
+
+  //! A partial write to the mailbox sets the mailbox's own interrupt cause, ERR.
+  task automatic cause();
+    host.wr(MBX_C + MBX_REG_OWN_EID_LO, 32'h0, 4'h1);
+  endtask
+
+  //! Read NOW_MS until it goes on: its new value, and the time at which it was seen.
+  task automatic next_ms(output logic [31:0] count, output realtime at);
+    logic [31:0] before_it;
+    host.rd(MBX_C + MBX_REG_NOW_MS, before_it);
+    count = before_it;
+    for (int n = 0; n < 40_000 && count == before_it; n++) host.rd(MBX_C + MBX_REG_NOW_MS, count);
+    at = $realtime;
+    need(count == before_it + 1, $sformatf("NOW_MS goes on by one, from %0d to %0d", before_it, count));
+  endtask
+
+  logic [31:0] was, is, age;
+  realtime     was_at, is_at;
+  localparam int      SPAN_MS_C = 8;
+  localparam realtime LATE_NS_C = 1000.0;      //! how late a change may be seen: a few reads
+  localparam logic [31:0] ERR_C = 32'h1 << MBX_IRQ_STATUS_ERR_LSB;
+  localparam logic [31:0] MBX_LINE_C = 32'h1 << CHI_IRQ_STATUS_MBX_LSB;
+
+  initial begin
+    repeat (20) @(posedge sys_clk);
+    #1 sys_rst = 1'b0;
+
+    check("W1");
+    identity(0);
+    reads(MBX_C + MBX_REG_ID, MBX_MAGIC << MBX_ID_MAGIC_LSB, "the mailbox's ID", 32'hFFFF_0000);
+    bounded(SINGLE_C, "single accesses");
+
+    check("W2");
+    eight_open('h200);
+    host.lazy = 1'b1;
+    eight_open('h400);
+    host.lazy = 1'b0;
+
+    check("W3");
+    for (int beats = 1; beats <= 16; beats++) begin
+      host.lazy = beats % 2 == 0;
+      burst(beats);
+    end
+    host.lazy = 1'b0;
+
+    check("W4");
+    partial(CSR_C + 'h3000, CHI_C + CHI_REG_BUS_ERR, "a register of the datapath");
+    partial(CHI_C + CHI_REG_IRQ_ENABLE, CHI_C + CHI_REG_BUS_ERR, "a register of the CHI block");
+    partial(MBX_C + MBX_REG_OWN_EID_LO, MBX_C + MBX_REG_BUS_ERR, "a register of the mailbox");
+    foreach (CHI_HOLES_C[n]) begin
+      reads(BASE_C + CHI_HOLES_C[n], 0, "an address without a block");
+      host.wr(BASE_C + CHI_HOLES_C[n], 32'h5A5A_5A5A);
+      reads(BASE_C + CHI_HOLES_C[n], 0, "an address without a block, after a write");
+    end
+
+    check("W5");
+    host.wr(MBX_C + MBX_REG_IRQ_STATUS, '1);
+    line(1'b0, "with nothing to serve");
+    cause();
+    line(1'b0, "with every source off");
+    host.wr(MBX_C + MBX_REG_IRQ_ENABLE, ERR_C);
+    reads(CHI_C + CHI_REG_IRQ_STATUS, MBX_LINE_C, "CHI_IRQ_STATUS");
+    line(1'b0, "with the source off in the CHI block");
+    host.wr(CHI_C + CHI_REG_IRQ_ENABLE, MBX_LINE_C);
+    line(1'b1, "with cause and enable");
+    host.wr(MBX_C + MBX_REG_IRQ_STATUS, ERR_C);
+    line(1'b0, "once it is served");
+    reads(CHI_C + CHI_REG_IRQ_STATUS, 0, "CHI_IRQ_STATUS once it is served");
+    cause();
+    line(1'b1, "at the second cause");
+    host.wr(CHI_C + CHI_REG_IRQ_ENABLE, 0);
+    line(1'b0, "with the enable taken away");
+    host.wr(MBX_C + MBX_REG_IRQ_STATUS, ERR_C);
+
+    check("W6");
+    reads(CHI_C + CHI_REG_HOST_AGE, 32'hFFFF, "CHI_HOST_AGE before the first sign of life");
+    next_ms(was, was_at);
+    host.wr(CHI_C + CHI_REG_HOST_ALIVE, 32'd1);      // right behind a change, so that both count the same ones
+    reads(CHI_C + CHI_REG_HOST_AGE, 0, "CHI_HOST_AGE after the first sign of life");
+    #((SPAN_MS_C - 0.5) * 1_000_000);
+    next_ms(is, is_at);
+    host.rd(CHI_C + CHI_REG_HOST_AGE, age);
+    $display("  W6: NOW_MS went on by %0d in %.4f ms, and CHI_HOST_AGE reads %0d",
+             is - was, (is_at - was_at) / 1e6, age);
+    need(is - was == SPAN_MS_C, "NOW_MS counts each millisecond once");
+    need(is_at - was_at >= SPAN_MS_C * 1e6 - LATE_NS_C && is_at - was_at <= SPAN_MS_C * 1e6 + LATE_NS_C,
+         "NOW_MS goes on every millisecond");
+    need(age == SPAN_MS_C, "CHI_HOST_AGE counts the same milliseconds");
+
+    verdicts();
+  end
+endmodule
+
+`default_nettype wire
