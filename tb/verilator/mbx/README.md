@@ -273,6 +273,9 @@ controls too.
 | `top-partial-strobe-accepted` | partial strobes written | R2, the register is left |
 | `top-irq-ignores-enable` | IRQ_ENABLE ignored | R2, a disabled cause |
 | `rx-maap-empty-count-overlaps` | a requested count of 0 overlaps | C2, MAAP overlap |
+| `rx-maap-no-range-overlaps` | a MAAP_COUNT of 0 is a range | C2, no range |
+| `rx-range-hit-stays-to-the-verdict` | an overlap of a half received range is kept | C2, a range half received |
+| `rx-range-test-one-cycle-late` | the range test's result comes one clock later | C2, a PROBE that ends with its range |
 | `rx-drop-uncounted` | RX_DROP never moves | D0, counts in RX_DROP |
 | `rx-refill-slow` | a token per two refill periods | T1, one refill period |
 | `tx-lanes-reversed` | TX byte lanes reversed | X0, byte for byte |

@@ -155,8 +155,20 @@ ARMS = (
         "assign wr_w      = host_req_i && host_we_i;", 0, "R2 a write with a partial strobe leaves the register"),
     Arm("top-irq-ignores-enable", "KL_mbx.sv", ") & irq_enable_r);", ") & 32'hFFFF_FFFF);", 0,
         "R2 a cause that is not enabled leaves the line low"),
-    Arm("rx-maap-empty-count-overlaps", "KL_mbx_rx.sv", "overlap  = (field_r[j][15:0] != 16'd0) && (maap_count_i",
-        "overlap  = (maap_count_i", 0, "C2 MAAP PROBE/DEFEND/ANNOUNCE overlapping this range pass"),
+    Arm("rx-maap-empty-count-overlaps", "KL_mbx_rx.sv", "&& (field_r[j][15:0] != 16'd0) && (maap_count_i",
+        "&& (maap_count_i", 0, "C2 MAAP PROBE/DEFEND/ANNOUNCE overlapping this range pass"),
+    Arm("rx-maap-no-range-overlaps", "KL_mbx_rx.sv", "(field_r[j][15:0] != 16'd0) && (maap_count_i != 16'd0)",
+        "(field_r[j][15:0] != 16'd0)", 0, "C2 no MAAP frame passes while MAAP_COUNT is 0"),
+    Arm("rx-range-hit-stays-to-the-verdict", "KL_mbx_rx.sv", "overlap_r[j] <= rst_n && (MBX_TERM_TEST_TBL_C[j]",
+        "overlap_r[j] <= (overlap_r[j] && frame_bytes_r != 11'd0) || (MBX_TERM_TEST_TBL_C[j]", 0,
+        "C2 a MAAP PROBE whose range overlaps only while half received does not pass"),
+    Arm("rx-range-test-one-cycle-late", "KL_mbx_rx.sv",
+        "      overlap_r[j] <= rst_n && (MBX_TERM_TEST_TBL_C[j] == MBX_TEST_RANGE_OVERLAP_C)\n",
+        "      begin : late\n        logic [TERMS_C-1:0] late_r;\n        overlap_r[j] <= late_r[j];\n"
+        "        late_r[j] <= field_r[j][15:0] != 16'd0 && req_end >= {1'b0, maap_base_i}\n"
+        "                     && own_end >= {1'b0, field_r[j][63:16]};\n      end\n"
+        "      if (1'b0) overlap_r[j] <= rst_n\n",
+        0, "C2 a MAAP PROBE that ends with its overlapping range passes"),
     Arm("rx-drop-uncounted", "KL_mbx_rx.sv",
         "rx_drop_r[c] != 16'hFFFF)\n"
         "          rx_drop_r[c] <= rx_drop_r[c] + 16'd1;",
