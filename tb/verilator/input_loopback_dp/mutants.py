@@ -10,7 +10,9 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-SOURCES = {"dp": ROOT / "hdl/milan/milan_datapath.sv", "queue": ROOT / "hdl/ieee1722/aaf/KL_render_queue.sv"}
+#: the source of each kind of plant; run.py takes its planted copy as --<kind>-source
+SOURCES = {"dp": ROOT / "hdl/milan/milan_datapath.sv", "maps": ROOT / "hdl/milan/map/KL_chan_maps.sv",
+           "queue": ROOT / "hdl/ieee1722/aaf/KL_render_queue.sv"}
 
 
 def plant_rows() -> list[tuple]:
@@ -22,8 +24,8 @@ def plant_rows() -> list[tuple]:
     disconnect = [("{(INPUT_LOOPBACK_P != 0){amap_in_store_r,",
                    "{(INPUT_LOOPBACK_P != 0){(ADP_DMAP_IN_KEYS_C*8)'(0),")]
     plants = [("control1", 1, None, None, None), ("control8", 8, None, None, None),
-              ("missing_edit_invalidation", 8, "dp", invalidation, sample),
-              ("missing_edit_invalidation_1x1", 1, "dp", invalidation, sample),
+              ("missing_edit_invalidation", 8, "maps", invalidation, sample),
+              ("missing_edit_invalidation_1x1", 1, "maps", invalidation, sample),
               ("disconnected_map", 8, "dp", disconnect, sample),
               ("disconnected_map_1x1", 1, "dp", disconnect, sample),
               ("overwritten_capture_page", 1, "queue", [
@@ -63,7 +65,7 @@ def main() -> None:
                 source = source.replace(old, new)
             target = work / SOURCES[kind].name
             target.write_text(source)
-            cmd += ["--dp-source" if kind == "dp" else "--queue-source", str(target)]
+            cmd += [f"--{kind}-source", str(target)]
         log = out / (name + ".log")
         with log.open("w") as sink:
             result = subprocess.run(cmd, stdout=sink, stderr=subprocess.STDOUT)
