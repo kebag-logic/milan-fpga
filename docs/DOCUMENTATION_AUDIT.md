@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 235 |
+| current | 236 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **271** |
+| **total** | **272** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 35 | 34 | 1 | 0 | 0 | 0 |
+| design | 36 | 35 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 123 | 123 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
@@ -99,7 +99,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (25)
+- [docs/design](#docsdesign) (26)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -189,6 +189,7 @@ Areas follow the directory tree.
 | [docs/design/TALKER_PATH.md](design/TALKER_PATH.md) | maintainer | The talker's stream path: channel map, sample banks and frames | `hdl/ieee1722/aaf`, `tb/verilator/capture_coherence`, `tb/verilator/chmap_capture`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/TIME_SYNC.md](design/TIME_SYNC.md) | maintainer | Time synchronization | `tb/verilator/capture_coherence`, `tb/verilator/milan_dp`, `tb/verilator/ptp`, Milan v1.2, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/TRACE_LOGGING.md](design/TRACE_LOGGING.md) | firmware developer | Fault tracing: bare-metal DRAM ring and workstation bundles | `sw/trace` | current | no recorded contradiction | area lane | design |
+| [docs/design/ZYNQ_ARM_HOST.md](design/ZYNQ_ARM_HOST.md) | maintainer | The Zynq-7020's ARM as control host | `sw/litex`, `hdl/milan/chi` | current | no recorded contradiction | area lane | design |
 
 ### docs/development
 
