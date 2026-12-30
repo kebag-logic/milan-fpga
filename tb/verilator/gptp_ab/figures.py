@@ -189,17 +189,17 @@ def receipt(out: Path, arguments: list[str]) -> Path:
 
 
 def rows(case: Case, outputs: Iterable[str]) -> list[str]:
-    """The table's lines for one case."""
+    """The table's lines for one case. A run that never locked has no figure after the lock: it counts as none there."""
     runs = [parse(text) for text in outputs]
     lines = [f"| **{case.title}** | | | | |"]
-    for name in runs[0]:
-        values = [run[name].value for run in runs if not math.isnan(run[name].value)]
+    for name, figure in max(runs, key=len).items():
+        values = [run[name].value for run in runs if name in run and not math.isnan(run[name].value)]
         missing = f", none in {len(runs) - len(values)}" if len(values) < len(runs) else ""
         if values:
             spread = [f"{v:g}" for v in (statistics.median(values), min(values), max(values))]
         else:
             spread = ["none"] * 3
-        lines.append(f"| {name} | {' | '.join(spread)} | {runs[0][name].unit}{missing} |")
+        lines.append(f"| {name} | {' | '.join(spread)} | {figure.unit}{missing} |")
     return lines
 
 
