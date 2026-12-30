@@ -260,9 +260,9 @@ module KL_gptp_shadow #(
 
   //! when the frame came: the PHC now, less the board's receive latency (#358)
   logic [63:0] ts_arr_r;
-  //! The steps of the PHC, counted by the engine modulo 4. The count waits beside each arrival time, so that the engine
-  //! can tell whether the PHC stepped between a request's arrival and our answer's launch (#1337).
-  logic [1:0]  phc_step_cnt_w, ts_step_r;
+  //! the PHC takes a step at the end of this clock, by the servo or by software
+  logic        phc_step_eff_w;
+  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;
   logic [63:0] ts_arr_corr_w;
   assign ts_arr_corr_w = phc_ns_i - ((MII_SWITCH_P && mii_i) ? 64'(INGRESS_LAT_MII_NS_P) : 64'(INGRESS_LAT_NS_P));
 
@@ -270,13 +270,11 @@ module KL_gptp_shadow #(
     if (!rst_n) begin
       fw_S     <= FW_HEAD0;
       ts_arr_r <= 64'd0;
-      ts_step_r <= 2'd0;
       shed_r   <= 1'b0;
     end else if (beat_w) begin
       unique case (fw_S)
         FW_HEAD0: begin
           ts_arr_r <= ts_arr_corr_w;
-          ts_step_r <= phc_step_cnt_w;
           // a dropped frame of one beat is not counted: its EtherType never comes
           shed_r   <= full_w & ~rx_tlast_i;
           fw_S     <= rx_tlast_i ? FW_HEAD0 : FW_HEAD1;
@@ -360,10 +358,16 @@ module KL_gptp_shadow #(
 
   // ---- the arrival times, one for each frame in the FIFO ----
   localparam int unsigned TSD_C = 1 << TS_FIFO_LOG2_P;
-  logic [65:0] tsf_r [0:TSD_C-1];           //! {step count, time}
+  logic [63:0] tsf_r [0:TSD_C-1];
   //! one bit more than the index, so that the difference of the two is the number of entries
   logic [TS_FIFO_LOG2_P:0] tsf_wp_r, tsf_rp_r;
-  logic tsf_pop_w;
+  logic tsf_pop_w, tsf_take_w;
+  //! without the test a pointer that passes the other would look like a full ring for ever
+  assign tsf_take_w = tsf_pop_w & (tsf_wp_r != tsf_rp_r);
+  //! The engine must know of each arrival time whether the PHC has stepped since (#1337). The times from before the last
+  //! step are always the oldest in the ring, so their number is enough. ts_stale_r says the same of ts_arr_r.
+  logic                    ts_stale_r;
+  logic [TS_FIFO_LOG2_P:0] tsf_stale_r;
 
   //! Is there room for one more time (#122)? A time goes in when the FIFO has the whole frame, some clocks after the
   //! frame began, so frames on their way in count too. They count until the FIFO has settled them: good, bad or
@@ -390,13 +394,17 @@ module KL_gptp_shadow #(
       tsf_wp_r <= '0;
       tsf_rp_r <= '0;
       unres_r  <= '0;
+      {ts_stale_r, tsf_stale_r} <= '0;
     end else begin
+      if (phc_step_eff_w | (beat_w & (fw_S == FW_HEAD0))) ts_stale_r <= phc_step_eff_w;
+      if (phc_step_eff_w | (ff_good_w & ts_stale_r))
+        tsf_stale_r <= ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w) - (TS_FIFO_LOG2_P+1)'(tsf_take_w);
+      else if (tsf_take_w & (|tsf_stale_r)) tsf_stale_r <= tsf_stale_r - 1'b1;
       if (ff_good_w) begin
-        tsf_r[tsf_wp_r[TS_FIFO_LOG2_P-1:0]] <= {ts_step_r, ts_arr_r};
+        tsf_r[tsf_wp_r[TS_FIFO_LOG2_P-1:0]] <= ts_arr_r;
         tsf_wp_r                            <= tsf_wp_r + 1'b1;
       end
-      //! without the test a pointer that passes the other would look like a full ring for ever
-      if (tsf_pop_w & (tsf_wp_r != tsf_rp_r)) tsf_rp_r <= tsf_rp_r + 1'b1;
+      if (tsf_take_w) tsf_rp_r <= tsf_rp_r + 1'b1;
       if (fifo_enter_w & ~fifo_resolve_w) begin
         if (~&unres_r) unres_r <= unres_r + 1'b1;
       end else if (~fifo_enter_w & fifo_resolve_w) begin
@@ -406,8 +414,7 @@ module KL_gptp_shadow #(
   end
 
   logic [63:0] rx_ts_w;
-  logic [1:0]  rx_step_w;
-  assign {rx_step_w, rx_ts_w} = tsf_r[tsf_rp_r[TS_FIFO_LOG2_P-1:0]];
+  assign rx_ts_w = tsf_r[tsf_rp_r[TS_FIFO_LOG2_P-1:0]];
   assign dbg_rx_ts_o = rx_ts_w;
   assign dbg_tspush_v_o = ff_good_w;
   assign dbg_tspush_o   = ts_arr_r;
@@ -517,7 +524,7 @@ module KL_gptp_shadow #(
       .rx_eof_i           (eng_rx_eof_w),
       .rx_err_i           (1'b0),
       .rx_ts_i            (rx_ts_w),
-      .rx_step_cnt_i      (rx_step_w),
+      .rx_ts_stale_i      (|tsf_stale_r),
       .tx_valid_o         (eng_tx_valid_w),
       .tx_data_o          (eng_tx_data_w),
       .tx_sof_o           (eng_tx_sof_w),
@@ -535,8 +542,7 @@ module KL_gptp_shadow #(
       .phc_addend_we_o    (adj_we_w),
       .phc_addend_o       (adj_val_w),
       .phc_step_we_o      (phc_step_we_o),
-      .phc_step_eff_i     (phc_load_eff_i | phc_adjust_eff_i),
-      .phc_step_cnt_o     (phc_step_cnt_w),
+      .phc_step_eff_i     (phc_step_eff_w),
       .phc_step_o         (phc_step_o),
       .phc_slew_active_o  (phc_slew_active_o),
       .pub_gm_id_o        (pub_gm_raw_w),

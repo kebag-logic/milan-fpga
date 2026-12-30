@@ -204,19 +204,27 @@ MUTATIONS = [
         "fragment: the observer refused it, by measurement",
     ),
     (
-        #: #1337: the count that comes with the frame instead of with its time
-        "step_count_not_kept_beside_the_arrival",
+        #: #1337: the engine is not told of a step while the frame waited here
+        "step_while_waiting_not_told",
         PLANE / "KL_gptp_shadow.sv",
-        "      .rx_step_cnt_i      (rx_step_w),\n",
-        "      .rx_step_cnt_i      (phc_step_cnt_w),  // MUTATION\n",
+        "      .rx_ts_stale_i      (|tsf_stale_r),\n",
+        "      .rx_ts_stale_i      (1'b0),  // MUTATION\n",
         "own answer: no Follow_Up when the PHC stepped between t2 and t3",
     ),
     (
-        #: #1337: only the servo's steps are counted, not a settime
-        "settime_not_counted_as_a_step",
+        #: #1337: a step between the frame's first beat and its last one
+        "step_while_arriving_not_told",
         PLANE / "KL_gptp_shadow.sv",
-        "      .phc_step_eff_i     (phc_load_eff_i | phc_adjust_eff_i),\n",
-        "      .phc_step_eff_i     (phc_adjust_eff_i),  // MUTATION\n",
+        "      if (phc_step_eff_w | (ff_good_w & ts_stale_r))\n",
+        "      if (phc_step_eff_w)  // MUTATION\n",
+        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: only the servo's steps count, not a settime
+        "settime_not_taken_as_a_step",
+        PLANE / "KL_gptp_shadow.sv",
+        "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
+        "  assign phc_step_eff_w = phc_adjust_eff_i;  // MUTATION\n",
         "own answer: no Follow_Up when the PHC stepped between t2 and t3",
     ),
 ]

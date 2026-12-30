@@ -1112,8 +1112,8 @@ bool TxtsHarness::answer_across_a_step(size_t background_len, uint64_t after_ns,
 
 //! The step swept from the request's first beat to well past the launch, both
 //! ways, on an idle line and behind other traffic. The first steps come before
-//! the engine has seen the request, so they prove the count that waits beside
-//! the arrival time.
+//! the engine has seen the request, so they prove the mark that the plane keeps
+//! for a waiting arrival time.
 void TxtsHarness::prove_own_answer_across_a_step() {
   unsigned crossed = 0;
   unsigned whole = 0;

@@ -295,7 +295,7 @@ class GptpPlaneHarness {
 
   void send_frame(const std::vector<uint8_t> &bytes, uint64_t rx_ts) {
     dut->rx_ts_i = rx_ts;
-    dut->rx_step_cnt_i = dut->phc_step_cnt_o;
+    dut->rx_ts_stale_i = 0;
     for (size_t i = 0; i < bytes.size(); i++) {
       dut->rx_valid_i = 1;
       dut->rx_data_i = bytes[i];
@@ -409,7 +409,7 @@ class GptpPlaneHarness {
     dut->rst_n = 0;
     dut->rx_valid_i = 0; dut->rx_sof_i = 0; dut->rx_eof_i = 0;
     dut->rx_err_i = 0; dut->rx_data_i = 0; dut->rx_ts_i = 0;
-    dut->rx_step_cnt_i = 0;
+    dut->rx_ts_stale_i = 0;
     dut->tx_ready_i = 1;
     dut->txts_valid_i = 0; dut->txts_ns_i = 0; dut->txts_seq_i = 0;
     dut->txts_type_i = 0;

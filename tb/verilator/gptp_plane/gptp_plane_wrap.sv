@@ -46,7 +46,7 @@ module gptp_plane_wrap #(
     input  wire         rx_eof_i,
     input  wire         rx_err_i,
     input  wire  [63:0] rx_ts_i,
-    input  wire   [1:0] rx_step_cnt_i,  //! phc_step_cnt_o when rx_ts_i was taken (#1337)
+    input  wire         rx_ts_stale_i,  //! the PHC stepped since rx_ts_i was taken (#1337)
 
     //! TX byte face
     output logic        tx_valid_o,
@@ -73,7 +73,6 @@ module gptp_plane_wrap #(
 
     //! the steered clock, observable
     output wire  [63:0] phc_ns_o,
-    output wire   [1:0] phc_step_cnt_o, //! the engine's count of the PHC's steps
 
     //! steering taps for the bench (observer only)
     output logic        tap_adj_we_o,
@@ -136,7 +135,7 @@ module gptp_plane_wrap #(
       .rx_eof_i           (rx_eof_i),
       .rx_err_i           (rx_err_i),
       .rx_ts_i            (rx_ts_i),
-      .rx_step_cnt_i      (rx_step_cnt_i),
+      .rx_ts_stale_i      (rx_ts_stale_i),
       .tx_valid_o         (tx_valid_o),
       .tx_data_o          (tx_data_o),
       .tx_sof_o           (tx_sof_o),
@@ -158,7 +157,6 @@ module gptp_plane_wrap #(
       .phc_step_we_o      (step_we_w),
       .phc_step_o         (step_val_w),
       .phc_step_eff_i     (step_we_w),
-      .phc_step_cnt_o     (phc_step_cnt_o),
       .pub_gm_id_o        (pub_gm_id_o),
       .pub_parent_id_o    (pub_parent_id_o),
       .pub_flags_o        (pub_flags_o),

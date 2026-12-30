@@ -320,11 +320,15 @@ It asks again after a second.
 
 The servo's steps count, and those from software.
 
-The engine counts all of them.
+The plane marks each waiting arrival time at a step.
 
-The plane keeps that count beside each arrival time.
+The engine gets that mark with the time.
 
-So a request that waited shows an older count.
+It then watches for steps until our launch is reported.
+
+Our own exchange follows the same rule (#1343).
+
+No step can change our link delay or asCapable.
 
 Two benches grade this rule.
 

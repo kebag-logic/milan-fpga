@@ -191,7 +191,7 @@ class Harness {
     receiving_ = std::move(frames_.front().frame);
     frames_.pop_front(); rx_offset_ = 0;
     dut_->rx_ts_i = dut_->phc_ns_o;
-    dut_->rx_step_cnt_i = dut_->phc_step_cnt_o;
+    dut_->rx_ts_stale_i = 0;
     const unsigned type = receiving_.bytes[14] & 15;
     const uint16_t seq = (receiving_.bytes[44] << 8) | receiving_.bytes[45];
     if (monitor_ && probe_request_ && seq == probe_seq_) {
