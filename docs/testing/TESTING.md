@@ -205,7 +205,7 @@ See the suite's [measurement and phase rationale](../../tb/verilator/milan_dp/RE
 
 Every physical transition and original timer remains exercised.
 Five missed Pdelay intervals, recovery, and reset require physical seconds.
-The scenario spans 17.693807520 simulated seconds over 884690376 cycles.
+The scenario spans 17.693807440 simulated seconds over 884690372 cycles.
 The [workflow policy](CI_WORKFLOWS.md) records nightly and manual execution.
 Physical regressions are caught nightly, outside the PR aggregate.
 Run the identical suite on demand:

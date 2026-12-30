@@ -338,7 +338,9 @@ The focused compilation limit is at most four jobs.
 Smaller positive `VERILATOR_JOBS` values remain available.
 
 The original fixed-window scenario spans 18.443565400 simulated seconds over 922178270 cycles.
-The opt-in extended target retains those windows, and adds the 2.5 s of settling under the peer.
+The opt-in extended target retains those windows and adds 3.5 s.
+Of these, 2.5 s are the settling under the peer.
+One second is the longer wait for the lost peer, up to its fifth missed answer.
 The default now ends transition windows upon observed public state.
 Polling uses AXI-Lite every simulated millisecond.
 Each reached transition gets another millisecond for packet/publication settling.
@@ -349,7 +351,7 @@ No physical clock, protocol timer, or comparison threshold changes.
 |---|---|
 | Geometry and initial audio | Clock measurement takes about 3.4 ms. Payload warm-up excludes 10 ms. The 20 ms audio window covers 160 PDUs and 960 samples. |
 | First Pdelay | Boot request occurs at 1.2 s. Inspection follows its response and Follow_Up, before the second request. |
-| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP; each audio PDU sent while AECP answers carries `tu`. Original 1.8 s window remains the failure bound. |
+| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP; each audio PDU from the first getter to 1 ms after the last answer carries `tu`, at least seven of them. Original 1.8 s window remains the failure bound. |
 | Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. Every outgoing PDU carries `tu`. |
 | Settling under the peer | The new GM keeps `tu` at 1 for 2 to 2.25 s after its last step of the PHC. Stop when CLKV clears it, within 2.5 s, then compare the public state again. |
 | Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`, under the peer's GM. |
@@ -360,7 +362,7 @@ No physical clock, protocol timer, or comparison threshold changes.
 
 The five missed intervals prevent a 600-second default run.
 Acquisition, recovery, and reset also require real Pdelay exchanges.
-The trimmed scenario requires 17.693807520 simulated seconds over 884690376 cycles.
+The trimmed scenario requires 17.693807440 simulated seconds over 884690372 cycles.
 The closing transmit-flag phase adds three simulated seconds.
 This station takes the grandmaster role 375 ms after the last Sync.
 Its `tu` then clears within 2.25 s, so three seconds hold both.
@@ -467,7 +469,7 @@ At that ratio its whole suite would have taken about 8900 seconds.
 [#1385](https://github.com/kebag-logic/milan-fpga/issues/1385) therefore raised the deadline to 10800 seconds and the job to 210 minutes.
 The job keeps its 30 minutes for toolchain setup and evidence upload.
 
-#1335 changed the phases, and the current scenario spans 884690376 cycles.
+#1335 changed the phases, and the current scenario spans 884690372 cycles.
 By the cycle ratio, the two machines would take 5523 and about 8800 seconds.
 That is 51 and 82 percent of the deadline.
 
@@ -480,8 +482,8 @@ make -C tb/verilator/milan_dp_gptp extended
 ```
 
 Extended mode retains every original fixed-duration audio window.
-The last extended run on record is historical: on 2026-09-11, before #1335, it passed 137 checks.
-Its simulation took 3052.05 seconds.
+The last extended run on record is of 2026-12-30: 157 checks, 0 failures.
+It spanned 21.943645840 simulated seconds over 1097182292 cycles.
 Both modes execute the same assertions and comparison thresholds.
 The new elapsed-interval assertion also checks five unanswered Pdelay intervals.
 Extended mode is excluded from the default sweep.
