@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Vgptp_txts_wrap.h"
@@ -104,6 +105,12 @@ constexpr int kBiasFrames = 200;
 #define GPTP_TXTS_EGRESS_NS 0u
 #endif
 constexpr int64_t kEgressNs = GPTP_TXTS_EGRESS_NS;
+//! The wrapper's receive latency: the switching plane at MII has one of its own.
+#if defined(GPTP_TXTS_SWITCH) && defined(GPTP_TXTS_MII)
+constexpr int64_t kIngressNs = 1702;
+#else
+constexpr int64_t kIngressNs = 656;
+#endif
 //! The PHC history guard's reload, in fabric cycles: on MII the reconstructed
 //! interval, 3770 ns at 20 ns, and fifteen for the synchronisers; on GMII that
 //! sum is under the 64-cycle floor, which stands (issue #829).
@@ -232,6 +239,20 @@ struct Record {
 }  // namespace
 
 //! The closed loop, its clocks, its peer and its oracles.
+//! A step of the PHC: whose way it takes, and in which direction.
+struct PhcStep {
+  bool servo;
+  bool forward;
+};
+
+//! After a step behind the launch, the guard of the reconstruction may refuse
+//! the launch's time this long.
+constexpr uint64_t kReconstructionGuardNs = 6000;
+
+//! When it comes: some time after a request's first beat, in the clock of that
+//! beat, or in the clock in which the engine takes the arrival time.
+enum class Moment { kAfter, kWithArrival, kWithTaking };
+
 class TxtsHarness {
  public:
   explicit TxtsHarness(uint64_t sys_half_quarter_ns)
@@ -239,6 +260,7 @@ class TxtsHarness {
   int run();
   int run_speed_changes();
   int run_torn_reinit();
+  int run_step_sweep(unsigned part, unsigned parts);
 
  private:
   // ---- the model and the tally ------------------------------------------
@@ -263,6 +285,7 @@ class TxtsHarness {
   std::vector<uint8_t> rx_bytes_;
   size_t rx_pos_ = 0;
   uint64_t rx_arrival_ns_ = 0;
+  uint64_t rx_first_beat_at_ = 0;   //! the same instant on the bench's own clock
   uint64_t rx_correction_ns_ = 0;
   std::vector<uint8_t> bg_bytes_;
   size_t bg_pos_ = 0;
@@ -329,6 +352,16 @@ class TxtsHarness {
   void prove_fragment_aborts();
   void prove_phc_load_inside_the_window();
   void load_phc_inside_a_frame(bool first_symbol, const std::string &arm);
+  void prove_own_answer_across_a_step();
+  void start_step(PhcStep how);
+  void end_step();
+  uint64_t step_phc(PhcStep how);
+  bool judge_answer(const std::string &arm, uint16_t seq, size_t mark, uint64_t first_beat,
+                    uint64_t stepped, uint64_t guard_ns = kReconstructionGuardNs);
+  bool requests_with_a_step_at(const std::string &arm, unsigned requests, int clock, PhcStep how);
+  bool answer_across_a_step(const std::string &arm, size_t background_len, Moment when,
+                            uint64_t after_ns, PhcStep how);
+  unsigned three_answers_across_a_step(const std::string &arm, uint64_t after_ns, PhcStep how);
   void prove_recovery_over_the_production_mac();
   void prove_full_run_laws();
 
@@ -410,7 +443,10 @@ void TxtsHarness::run_ns(uint64_t span) {
 //! are completing right now, and the observations that belong to them.
 void TxtsHarness::on_dp_edge() {
   if (dut->rx_stamp_valid_o) rx_correction_ns_ = rx_arrival_ns_ - dut->rx_stamp_o;
-  if (dut->rx_tvalid_i && dut->rx_tready_i && !rx_pos_) rx_arrival_ns_ = dut->phc_ns_o;
+  if (dut->rx_tvalid_i && dut->rx_tready_i && !rx_pos_) {
+    rx_arrival_ns_ = dut->phc_ns_o;
+    rx_first_beat_at_ = now_;
+  }
   if (dut->rx_tvalid_i && dut->rx_tready_i) { rx_pos_ += 8; dbg_rx_beats_++; }
   if (dut->bg_tvalid_i && dut->bg_tready_o) bg_pos_ += 8;
   if (dut->gtx_tvalid_o && dut->gtx_tready_o) dbg_lane_beats_++;
@@ -654,6 +690,8 @@ void TxtsHarness::reset_all() {
   dut->phc_adj_ovr_i = 0;
   dut->phc_load_i = 0;
   dut->phc_tod_wr_i = 0;
+  dut->phc_adjust_i = 0;
+  dut->phc_offset_i = 0;
   dut->obs_bubble_i = 0;
   dut->obs_rst_i = 0;
   run_ns(2000);
@@ -1034,6 +1072,194 @@ void TxtsHarness::load_phc_inside_a_frame(bool first_symbol,
              dut->dbg_txts_phcl_o != phc_lost0);
 }
 
+//! The body's originTimestamp or requestReceiptTimestamp, seconds and
+//! nanoseconds, as nanoseconds. A frame too short to hold it gives a time that
+//! no turnaround can meet.
+int64_t body_time(const PadFrame &f) {
+  if (f.body.size() < 58) return -1'000'000'000'000'000;
+  uint64_t s = 0;
+  uint64_t ns = 0;
+  for (size_t i = 48; i < 54; i++) s = (s << 8) | f.body[i];
+  for (size_t i = 54; i < 58; i++) ns = (ns << 8) | f.body[i];
+  return static_cast<int64_t>(s * 1'000'000'000u + ns);
+}
+
+//! One Pdelay_Req of the peer.
+std::vector<uint8_t> peer_request(uint16_t seq) {
+  Frame req = ptp_frame(0x2, seq, 0x0000, 20, kPeerCid);
+  req.u64v(0);
+  req.u64v(0);
+  req.u32(0);
+  return req.b;
+}
+
+//! The PHC takes one step at the next rising edge, by a millisecond, as software
+//! does it (a settime) or as the servo does it (an adjust). The clock must be
+//! low. Returns the time of that edge.
+uint64_t TxtsHarness::step_phc(PhcStep how) {
+  start_step(how);
+  run_ns(2 * kDpHalfNs);
+  end_step();
+  return now_ - kDpHalfNs;
+}
+
+void TxtsHarness::start_step(PhcStep how) {
+  constexpr uint64_t kStepNs = 1'000'000;
+  const uint64_t offset = how.forward ? kStepNs : uint64_t{0} - kStepNs;
+  if (how.servo) {
+    dut->phc_offset_i = offset;
+    dut->phc_adjust_i = 1;
+  } else {
+    dut->phc_tod_wr_i = dut->phc_ns_o + offset;
+    dut->phc_load_i = 1;
+  }
+}
+
+void TxtsHarness::end_step() {
+  dut->phc_adjust_i = 0;
+  dut->phc_load_i = 0;
+}
+
+//! #1337: the answer to request `seq`, which came at `first_beat` (t2), with the
+//! PHC stepped at `stepped`. A step between t2 and the launch of our Pdelay_Resp
+//! (t3) must leave the answer without its Follow_Up. Otherwise it is complete,
+//! and its turnaround is what the pads show. Returns whether the step fell
+//! between the two.
+bool TxtsHarness::judge_answer(const std::string &arm, uint16_t seq, size_t mark,
+                               uint64_t first_beat, uint64_t stepped, uint64_t guard_ns) {
+  const PadFrame *resp = nullptr;
+  const PadFrame *fu = nullptr;
+  for (size_t i = mark; i < pads_.size(); i++) {
+    if (!pads_[i].gptp || pads_[i].seq != seq) continue;
+    if (pads_[i].type == 0x3) resp = &pads_[i];
+    if (pads_[i].type == 0xA) fu = &pads_[i];
+  }
+  check.that((arm + "the request was answered").c_str(), resp != nullptr);
+  if (resp == nullptr) return false;
+  const bool crossed = stepped >= first_beat && stepped <= resp->ref_ns;
+  if (crossed) {
+    check.that((arm + "no Follow_Up when the PHC stepped between t2 and t3").c_str(),
+               fu == nullptr);
+  } else if (fu == nullptr) {
+    check.that((arm + "complete when the PHC stepped after its launch").c_str(),
+               stepped > resp->ref_ns && stepped < resp->ref_ns + guard_ns);
+  } else {
+    const int64_t said = body_time(*fu) - body_time(*resp);
+    const int64_t real = static_cast<int64_t>(resp->ref_ns - first_beat) +
+                         kIngressNs + kEgressNs;
+    check.that((arm + "its turnaround is the one at the pads").c_str(),
+               std::llabs(said - real) <= 60);
+  }
+  return crossed;
+}
+
+//! One request and one step at `when`: `after_ns` after the request's first
+//! beat, in the very clock of that beat, or in the clock in which the engine
+//! takes the arrival time out of the plane.
+bool TxtsHarness::answer_across_a_step(const std::string &arm, size_t background_len,
+                                       Moment when, uint64_t after_ns, PhcStep how) {
+  //! both frames of the answer, each behind a whole frame at 100 Mbit/s
+  constexpr uint64_t kAnswerNs = 700'000;
+  bg_continuous_ = background_len;
+  if (background_len != 0) run_ns(20000);
+  const uint16_t seq = peer_seq_++;
+  const size_t mark = pads_.size();
+  send_peer(peer_request(seq));
+  if (when == Moment::kWithArrival) {
+    while (!dut->rx_tvalid_i || dut->dp_clk_i) step();
+  } else if (when == Moment::kWithTaking) {
+    while (!dut->dbg_eng_rx_v_o || !dut->dbg_eng_rx_sof_o || dut->dp_clk_i) step();
+  } else {
+    while (rx_pos_ == 0 || dut->dp_clk_i) step();
+    run_ns(after_ns);
+    while (dut->dp_clk_i) step();
+  }
+  const uint64_t stepped = step_phc(how);
+  const uint64_t first_beat = rx_first_beat_at_;
+  if (when == Moment::kWithArrival)
+    check.that((arm + "it is in the clock of the first beat").c_str(), stepped == first_beat);
+  run_ns(kAnswerNs);
+  bg_continuous_ = 0;
+  return judge_answer(arm, seq, mark, first_beat, stepped);
+}
+
+//! Three requests directly after one another, and one step `after_ns` after the
+//! first one's first beat. The engine reads a byte in a clock, so the second and
+//! the third wait in the plane, and the step must reach each time that waits.
+//! Returns how many of the three it reached.
+unsigned TxtsHarness::three_answers_across_a_step(const std::string &arm, uint64_t after_ns,
+                                                  PhcStep how) {
+  constexpr uint64_t kAnswersNs = 400'000;
+  const size_t mark = pads_.size();
+  std::vector<std::pair<uint16_t, uint64_t>> asked;
+  uint64_t stepped = 0;
+  uint64_t until = 0;
+  while (asked.size() < 3 || stepped == 0) {
+    if (asked.size() < 3 && rx_bytes_.empty()) {
+      const uint16_t seq = peer_seq_++;
+      send_peer(peer_request(seq));
+      while (rx_pos_ == 0 || dut->dp_clk_i) step();
+      if (asked.empty()) until = rx_first_beat_at_ + after_ns;
+      asked.emplace_back(seq, rx_first_beat_at_);
+    } else if (stepped == 0 && now_ >= until && !dut->dp_clk_i) {
+      stepped = step_phc(how);
+    } else {
+      step();
+    }
+  }
+  run_ns(kAnswersNs);
+  unsigned reached = 0;
+  for (const auto &[seq, first_beat] : asked)
+    reached += judge_answer(arm, seq, mark, first_beat, stepped) ? 1 : 0;
+  return reached;
+}
+
+//! The step swept from the request's first beat to well past the launch, forward
+//! and back, by software's way and by the servo's, on an idle line and behind
+//! other traffic. The first steps come before the engine has seen the request, so
+//! they prove the mark that the plane keeps for a waiting arrival time.
+void TxtsHarness::prove_own_answer_across_a_step() {
+  const std::string next = "own answer: the next one is complete";
+  for (const bool servo : {false, true}) {
+    const std::string way = servo ? "servo" : "settime";
+    const std::string arm = "own answer, " + way + ": ";
+    unsigned crossed = 0;
+    unsigned whole = 0;
+    bool forward = true;
+    for (const size_t background : {size_t{0}, size_t{1500}}) {
+      for (const uint64_t after : {0u, 100u, 200u, 400u, 800u, 1600u, 3200u,
+                                   6400u, 60000u, 80000u}) {
+        const bool hit = answer_across_a_step(arm, background, Moment::kAfter, after,
+                                              {servo, forward});
+        (hit ? crossed : whole)++;
+        forward = !forward;
+        check.that(next.c_str(), exchange(0));
+      }
+      check.that((arm + "a step with the arrival falls behind t2").c_str(),
+                 answer_across_a_step("step with the arrival, " + way + ": ", background,
+                                      Moment::kWithArrival, 0, {servo, forward}));
+      check.that(next.c_str(), exchange(0));
+      check.that((arm + "a step with the taking falls before t3").c_str(),
+                 answer_across_a_step("step with the taking, " + way + ": ", background,
+                                      Moment::kWithTaking, 0, {servo, forward}));
+      check.that("step with the taking: the next answer is complete", exchange(0));
+    }
+    std::printf("own answer, %s: %u steps between t2 and t3, %u after t3\n", way.c_str(),
+                crossed, whole);
+    check.that((arm + "steps on both sides of the launch").c_str(), crossed >= 12 && whole >= 2);
+
+    unsigned reached = 0;
+    for (const uint64_t after : {600u, 1000u, 2000u, 4000u}) {
+      reached += three_answers_across_a_step("three answers, " + way + ": ", after,
+                                             {servo, forward});
+      forward = !forward;
+      check.that(next.c_str(), exchange(0));
+    }
+    std::printf("three answers, %s: 4 steps reached %u of 12\n", way.c_str(), reached);
+    check.that(("three answers, " + way + ": a step reaches more than one").c_str(), reached >= 8);
+  }
+}
+
 //! B7 and B13 over the PRODUCTION MAC: a recovery episode really destroys
 //! the frames the fence separated, and an abort does not.
 void TxtsHarness::prove_recovery_over_the_production_mac() {
@@ -1167,6 +1393,89 @@ int TxtsHarness::run_speed_changes() {
 //! Without the live switch the merge's watchdog runs through the episode and
 //! nothing discards at the MAC boundary. The switch's transmit wiring is what
 //! #1058 owes, so the switch builds run this as an expected failure.
+//! `requests` requests of the peer directly after one another, and one step at
+//! the edge `clock` clocks behind the edge that takes the first one's first
+//! beat (before it when negative). A plain exchange follows. Returns whether the
+//! step fell into one of the answers.
+bool TxtsHarness::requests_with_a_step_at(const std::string &arm, unsigned requests, int clock,
+                                          PhcStep how) {
+  constexpr uint64_t kClockNs = 2 * kDpHalfNs;
+  //! a request goes out at the falling edge after its call, and is taken at the next rising one
+  constexpr uint64_t kCallToFirstBeatNs = 3 * kDpHalfNs;
+  constexpr uint64_t kLeadNs = 10 * kClockNs;
+  constexpr uint64_t kAnswerNs = 30'000;
+  //! the reconstruction asks for an even PHC up to 23 clocks behind the launch
+  constexpr uint64_t kGuardNs = 30 * kClockNs;
+  while (!dut->dp_clk_i) step();
+  while (dut->dp_clk_i) step();
+  const uint64_t send_at = now_ + kLeadNs;
+  const int64_t behind_ns = clock * static_cast<int64_t>(kClockNs);
+  const uint64_t stepped = send_at + kCallToFirstBeatNs + static_cast<uint64_t>(behind_ns);
+  const size_t mark = pads_.size();
+  std::vector<std::pair<uint16_t, uint64_t>> asked;
+  unsigned sent = 0;
+  const uint64_t until = std::max(stepped, send_at) + requests * kAnswerNs;
+  while (now_ < until) {
+    if (now_ == stepped - kDpHalfNs) start_step(how);
+    if (now_ == stepped + kDpHalfNs) end_step();
+    if (sent < requests && now_ >= send_at && asked.size() == sent && rx_bytes_.empty()) {
+      send_peer(peer_request(peer_seq_));
+      sent++;
+    }
+    step();
+    if (asked.size() < sent && rx_pos_ != 0) asked.emplace_back(peer_seq_++, rx_first_beat_at_);
+  }
+  check.that((arm + "every request was taken").c_str(), asked.size() == requests);
+  if (asked.size() != requests) return false;
+  check.that((arm + "the step fell in its clock").c_str(),
+             static_cast<int64_t>(stepped - asked.front().second) == behind_ns);
+  check.that((arm + "the next answer is complete").c_str(), exchange(0));
+  bool crossed = false;
+  for (const auto &[seq, first_beat] : asked)
+    crossed |= judge_answer(arm, seq, mark, first_beat, stepped, kGuardNs);
+  return crossed;
+}
+
+//! #1337, THE STEP AT EVERY CLOCK, from before the first request's first beat to
+//! behind the last launch, for one request and for three that come directly
+//! after one another, so that times wait in the plane. The marks of the plane and
+//! of the engine move in single clocks: at the first beat, at the last one, when
+//! a time is taken out. A wrong form of one of them is wrong in one clock only.
+//! By turns the step is a settime and the servo's, forward and back. Part `part`
+//! of `parts` takes every `parts`-th clock and goes on until its last steps, over
+//! 32 clocks or more, came behind every launch. The first wrong case ends the run.
+int TxtsHarness::run_step_sweep(unsigned part, unsigned parts) {
+  struct Family {
+    const char *name;
+    unsigned requests;
+  };
+  constexpr int kFrom = -4;
+  constexpr int kBehindClocks = 32;
+  constexpr int kNoEnd = 8000;   //!< far behind any launch: an answer that never comes is a failure
+  prove_bring_up();
+  for (const Family &f : {Family{"every clock, one request: ", 1}, Family{"every clock, three requests: ", 3}}) {
+    unsigned cases = 0;
+    unsigned crossed = 0;
+    int behind = 0;
+    int clock = kFrom + static_cast<int>(part);
+    for (; clock < kNoEnd && behind < kBehindClocks; clock += static_cast<int>(parts)) {
+      const unsigned turn = static_cast<unsigned>(clock - kFrom) / parts + f.requests;
+      const bool hit = requests_with_a_step_at(f.name, f.requests, clock, {(turn & 1) != 0, (turn & 2) != 0});
+      cases++;
+      crossed += hit ? 1 : 0;
+      behind = hit || crossed == 0 ? 0 : behind + static_cast<int>(parts);
+      if (!check.passed()) {
+        std::printf("%sthe first wrong case is the step at clock %d\n", f.name, clock);
+        return check.report();
+      }
+    }
+    std::printf("%s%u steps before clock %d, %u into an answer\n", f.name, cases, clock, crossed);
+    check.that((std::string(f.name) + "steps fell into an answer").c_str(), crossed > cases / 2);
+    check.that((std::string(f.name) + "the last steps came behind every launch").c_str(), behind >= kBehindClocks);
+  }
+  return check.report();
+}
+
 int TxtsHarness::run_torn_reinit() {
   prove_bring_up();
   unsigned torn_cases = 0;
@@ -1208,6 +1517,7 @@ int TxtsHarness::run() {
   prove_pads_are_byte_exact();
   prove_fragment_aborts();
   prove_phc_load_inside_the_window();
+  prove_own_answer_across_a_step();
   prove_recovery_over_the_production_mac();
   prove_full_run_laws();
   return check.report();
@@ -1219,5 +1529,8 @@ int main(int argc, char **argv) {
                                : kSysHalfQuarterNsDefault);
   if (argc > 2 && std::strcmp(argv[2], "--speed-changes") == 0) return harness.run_speed_changes();
   if (argc > 2 && std::strcmp(argv[2], "--torn-reinit") == 0) return harness.run_torn_reinit();
+  if (argc > 4 && std::strcmp(argv[2], "--step-sweep") == 0)
+    return harness.run_step_sweep(static_cast<unsigned>(std::strtoul(argv[3], nullptr, 10)),
+                                  static_cast<unsigned>(std::strtoul(argv[4], nullptr, 10)));
   return harness.run();
 }

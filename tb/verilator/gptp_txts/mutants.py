@@ -153,6 +153,18 @@ SWITCH_MUTATIONS = [
     ),
 ]
 
+#: Three wrong marks of an arrival time (#1337), as an old and a new text. Two campaigns
+#: plant them: the chosen moments of `run`, and the step at every clock.
+ONLY_THE_OLDEST = ("        tsf_stale_r <= ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w)"
+                   " - (TS_FIFO_LOG2_P+1)'(tsf_take_w);\n",
+                   "        tsf_stale_r <= (TS_FIFO_LOG2_P+1)'(|(ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w)\n"
+                   "                       - (TS_FIFO_LOG2_P+1)'(tsf_take_w)));  // MUTATION\n")
+ARRIVAL_LOST = ("      if (phc_step_eff_w | (beat_w & (fw_S == FW_HEAD0))) ts_stale_r <= phc_step_eff_w;\n",
+                "      if (beat_w & (fw_S == FW_HEAD0)) ts_stale_r <= 1'b0;  // MUTATION\n"
+                "      else if (phc_step_eff_w) ts_stale_r <= 1'b1;\n")
+ONE_TOO_MANY = ("(TS_FIFO_LOG2_P+1)'(ff_good_w) - (TS_FIFO_LOG2_P+1)'(tsf_take_w);\n",
+                "(TS_FIFO_LOG2_P+1)'(ff_good_w);  // MUTATION\n")
+
 #: (name, file, old text, new text, the check this must break)
 MUTATIONS = [
     (
@@ -202,6 +214,101 @@ MUTATIONS = [
         DELTA_FORCED_OLD,
         DELTA_FORCED_NEW,
         "fragment: the observer refused it, by measurement",
+    ),
+    (
+        #: #1337: the engine is not told of a step while the frame waited here
+        "step_while_waiting_not_told",
+        PLANE / "KL_gptp_shadow.sv",
+        "      .rx_ts_stale_i      (|tsf_stale_r),\n",
+        "      .rx_ts_stale_i      (1'b0),  // MUTATION\n",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: a step between the frame's first beat and its last one
+        "step_while_arriving_not_told",
+        PLANE / "KL_gptp_shadow.sv",
+        "      if (phc_step_eff_w | (ff_good_w & ts_stale_r))\n",
+        "      if (phc_step_eff_w)  // MUTATION\n",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: only the servo's steps count, not a settime
+        "settime_not_taken_as_a_step",
+        PLANE / "KL_gptp_shadow.sv",
+        "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
+        "  assign phc_step_eff_w = phc_adjust_eff_i;  // MUTATION\n",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337, the issue's own case: only a settime counts, not the servo's steps
+        "servo_step_not_told",
+        PLANE / "KL_gptp_shadow.sv",
+        "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
+        "  assign phc_step_eff_w = phc_load_eff_i;  // MUTATION\n",
+        "own answer, servo: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: several requests wait, and only the oldest one's time is marked
+        "step_marks_only_the_oldest",
+        PLANE / "KL_gptp_shadow.sv",
+        *ONLY_THE_OLDEST,
+        "three answers, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: the time is the PHC's from before the step in that clock
+        "step_with_the_arrival_lost",
+        PLANE / "KL_gptp_shadow.sv",
+        *ARRIVAL_LOST,
+        "step with the arrival, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: the time that leaves in the step's clock is counted among those that
+        #: wait, so the mark falls on the next request
+        "step_with_the_taking_marks_one_too_many",
+        PLANE / "KL_gptp_shadow.sv",
+        *ONE_TOO_MANY,
+        "step with the taking: the next answer is complete",
+    ),
+    (
+        #: #1337: the mark stays when its time has left, so good answers stay without
+        #: their Follow_Up; an answer that is missing must fail as well as a wrong one
+        "mark_never_leaves",
+        PLANE / "KL_gptp_shadow.sv",
+        "      else if (tsf_take_w & (|tsf_stale_r)) tsf_stale_r <= tsf_stale_r - 1'b1;\n",
+        "",
+        "own answer: the next one is complete",
+    ),
+]
+
+
+#: The marks move in single clocks, so each of these is wrong in one clock, or only
+#: while several times wait. The step at every clock must find each of them.
+SWEEP_MUTATIONS = [
+    (
+        "sweep_marks_only_the_oldest",
+        PLANE / "KL_gptp_shadow.sv",
+        *ONLY_THE_OLDEST,
+        "every clock, three requests: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        "sweep_step_with_the_arrival_lost",
+        PLANE / "KL_gptp_shadow.sv",
+        *ARRIVAL_LOST,
+        "every clock, one request: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: the time that goes into the ring in the step's clock is not counted
+        "sweep_step_with_the_entry_lost",
+        PLANE / "KL_gptp_shadow.sv",
+        "tsf_stale_r <= ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w) - ",
+        "tsf_stale_r <= ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w & ts_stale_r) - ",
+        "every clock, one request: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        "sweep_step_with_the_taking_marks_one_too_many",
+        PLANE / "KL_gptp_shadow.sv",
+        *ONE_TOO_MANY,
+        "every clock, one request: the next answer is complete",
     ),
 ]
 
@@ -253,6 +360,7 @@ def main() -> int:
     args = parser.parse_args()
 
     controls = ([("run", *control) for control in MUTATIONS] +
+                [("step-sweep", *control) for control in SWEEP_MUTATIONS] +
                 [("run-mii", *control) for control in MII_MUTATIONS] +
                 [("run-switch-100", *control) for control in SWITCH_MUTATIONS])
     if args.list:
