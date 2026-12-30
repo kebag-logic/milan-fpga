@@ -49,9 +49,9 @@ ROWS = (
     # the generator gives the last channel two counters exchanged: each select is right, its value is the other's
     ("top-two-counters-of-a-channel-exchanged", "KL_mbx.sv",
      "32'(rate_drop_w[16*4 +: 16]), MBX_RATE_DROP_COUNT_LSB_C, MBX_RATE_DROP_COUNT_WIDTH_C)))\n"
-     "                | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(tx_err_w[16*4 +: 16])",
+     "                  | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(tx_err_w[16*4 +: 16])",
      "32'(tx_err_w[16*4 +: 16]), MBX_RATE_DROP_COUNT_LSB_C, MBX_RATE_DROP_COUNT_WIDTH_C)))\n"
-     "                | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
+     "                  | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
      0, "N0 RATE_DROP of channel 4"),
     ("top-link-reads-down", "KL_mbx.sv", "32'(link_up_w)", "32'('0)", 0, "E3 LINK reads the level of every interface"),
 )
