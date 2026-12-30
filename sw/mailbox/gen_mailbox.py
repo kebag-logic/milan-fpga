@@ -266,7 +266,8 @@ def _exchange(texts: dict[str, str], path: str, one: str, other: str) -> dict[st
 
 
 #: One term of the skeleton's AND-OR read multiplexer: its select and its word.
-READ_OR_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{(rd_hit_w\[\d+\])\}\} & (32'\(.*\))\);?$")
+READ_OR_TERM = re.compile(r"^    (?:rd_group_w\[\d+\] = |              \| )"
+                          r"\(\{32\{(rd_hit_w\[\d+\])\}\} & (32'\(.*\))\);?$")
 
 
 def _priority_chain(texts: dict[str, str]) -> dict[str, str]:
@@ -279,10 +280,22 @@ def _priority_chain(texts: dict[str, str]) -> dict[str, str]:
     terms = [m for m in (READ_OR_TERM.match(ln) for ln in lines) if m]
     if not terms:
         raise AssertionError("self-test fixture: the skeleton's read multiplexer has no AND-OR term")
-    chain = ([ln for ln in lines if ln.startswith("    rd_hit_w[")] + ["    reg_rdata_w = '0;"]
-             + [f"    if ({m[1]}) reg_rdata_w = {m[2]};" for m in terms])
+    chain = ([ln for ln in lines if ln.startswith("    rd_hit_w[")] + ["    rd_group_w = '0;"]
+             + [f"    if ({m[1]}) rd_group_w[0] = {m[2]};" for m in terms])
     planted = dict(texts)
     planted[path] = head + "  always_comb begin : reg_read\n" + "\n".join(chain) + "\n  end : reg_read\n" + tail
+    return planted
+
+
+def _word_in_another_group(texts: dict[str, str]) -> dict[str, str]:
+    """A copy of the outputs whose read multiplexer ORs one word of the second
+    group into the first. Every register still reads right, for the answer ORs
+    the groups; only the cut of #1321 is lost."""
+    path = "hdl/milan/mailbox/KL_mbx.sv"
+    head, rest = texts[path].split("\n    rd_group_w[1] = ", 1)
+    opening, moved, tail = rest.split("\n", 2)
+    planted = dict(texts)
+    planted[path] = f"{head.removesuffix(';')}\n{moved};\n    rd_group_w[1] = {opening}\n{tail}"
     return planted
 
 
@@ -659,6 +672,9 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
                                                               "    rd_hit_w[1] = rd_off_w == AW2_C'(MBX_REG_CAPS_C);"
                                                               "   // CAPS\n", ""),
          "is not the AND-OR of the contract's"),
+        # #1321: each word is in its own group's OR
+        ("skeleton read multiplexer with a word in another group", _word_in_another_group(base),
+         "in its own group"),
     ]
 
 

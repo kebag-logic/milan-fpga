@@ -10,8 +10,9 @@ a registered copy of the read's offset, never the bus (#870, a timing cut), so
 the register window answers a read one cycle later than a ring or a write, and
 it is the AND-OR of one-hot selects, one per register, which the generator
 proves one-hot over the contract's address map (``check_read_onehot``) and
-the cross-check finds in the tracked skeleton (``read_mux_findings``). The bound-talker registers
-are the exception: the skeleton decodes them and ``KL_mbx_rx`` holds them, in
+the cross-check finds in the tracked skeleton (``read_mux_findings``). The OR is
+cut into four groups with an answer register each (``READ_GROUPS``, #1321).
+The bound-talker registers are the exception: the skeleton decodes them and ``KL_mbx_rx`` holds them, in
 distributed RAM beside the compare that reads them. The publication block is
 decoded and held here, and leaves as one ``mbx_pub_t`` per interface, for the
 datapath of the split placement. So is the face block (mailbox_face.py): the
@@ -464,24 +465,39 @@ def _write_block(contract: Contract) -> list[str]:
     return out
 
 
+#: The groups of the read multiplexer, each with an answer register of its own (#1321). They follow the places the
+#: storage takes on the routed chip, because most of this path's delay is wire: the counters and channel words lie
+#: beside the receive and transmit engines, the single registers of an interface's blocks beside the windows, and
+#: each block's entry tables, thousands of flip-flops, in an area of their own. The bound talkers are a table too, but
+#: KL_mbx_rx reads theirs from distributed RAM, one word at a time, so they go with the single registers.
+READ_GROUPS = (
+    "the global, interface and channel registers",
+    "the bound talkers, and the publication and face registers outside an entry table",
+    "the publication block's entry tables",
+    "the face block's entry tables",
+)
+GLOBAL_GROUP, SINGLE_GROUP, PUB_ENTRY_GROUP, FACE_ENTRY_GROUP = range(len(READ_GROUPS))
+
+
 @dataclass(frozen=True)
 class ReadTerm:
     """One term of the register read multiplexer (#870): the register it reads,
-    its select on the read side's decode, the word it answers, and every byte
+    its select on the read side's decode, the word it answers, every byte
     offset the contract gives that register (one per interface, entry or
-    channel), which is where its select is set."""
+    channel), which is where its select is set, and its place in ``READ_GROUPS``."""
 
     label: str
     select: str
     value: str
     offsets: frozenset[int]
+    group: int = GLOBAL_GROUP
 
 
 def read_terms(contract: Contract) -> list[ReadTerm]:
     """The register read multiplexer's terms, in the order the skeleton numbers
     their selects: from storage or from each field's source, decoded from the
     registered read offset (``READ``), so no path runs from the bus to
-    ``reg_rdata_r``. The bound-talker words are KL_mbx_rx's read-back of the
+    ``rd_group_r``. The bound-talker words are KL_mbx_rx's read-back of the
     read it registered at the same request."""
     off, pre = READ
     terms: list[ReadTerm] = []
@@ -514,10 +530,10 @@ def read_terms(contract: Contract) -> list[ReadTerm]:
                          for r in contract.bnd_registers if r.name in names)
     en = BOUND_CODE["BOUND_EN"]
     terms.append(ReadTerm("BOUND_EN", f"{pre}bnd_at_w && {pre}bnd_reg_w == 2'd{en}",
-                          _place("BOUND_EN", "EN", "bnd_en_w"), bound(("BOUND_EN",))))
+                          _place("BOUND_EN", "EN", "bnd_en_w"), bound(("BOUND_EN",)), SINGLE_GROUP))
     terms.append(ReadTerm("BOUND_EID_LO/BOUND_EID_HI",
                           f"{pre}bnd_at_w && {pre}bnd_reg_w != 2'd{en} && bnd_eid_vld_w", "bnd_eid_w",
-                          bound(("BOUND_EID_LO", "BOUND_EID_HI"))))
+                          bound(("BOUND_EID_LO", "BOUND_EID_HI")), SINGLE_GROUP))
     at, src, sink, reg_w = f"{pre}pub_at_w", f"{pre}pub_src_w", f"{pre}pub_sink_w", f"{pre}pub_reg_w"
     pif, ps, pk = f"{pre}pub_if_w", f"{pre}pub_s_w", f"{pre}pub_k_w"
     ifs = [contract.pub_base + i * contract.pub_stride for i in range(contract.interfaces)]
@@ -527,18 +543,20 @@ def read_terms(contract: Contract) -> list[ReadTerm]:
         return frozenset(b + rel + e * stride for b in ifs for e in range(count))
     for reg in contract.pub_registers:
         terms.append(ReadTerm(reg.name, f"{at} && !{src} && !{sink} && {reg_w} == {AW}'(MBX_PUB_REG_{reg.name}_C)",
-                              f"32'(pub_{reg.name.lower()}_r[{pif}])", pub(reg.offset)))
+                              f"32'(pub_{reg.name.lower()}_r[{pif}])", pub(reg.offset), SINGLE_GROUP))
     for reg in contract.pub_source_registers:
         terms.append(ReadTerm(reg.name, f"{at} && {src} && {reg_w} == {AW}'(MBX_PUB_SRC_REG_{reg.name}_C)",
                               f"32'(pub_{reg.name.lower()}_r[{pif}][{ps}])",
                               pub(contract.pub_source_base + reg.offset, contract.pub_source_stride,
-                                  contract.pub_sources)))
+                                  contract.pub_sources), PUB_ENTRY_GROUP))
     for reg in contract.pub_sink_registers:
         terms.append(ReadTerm(reg.name, f"{at} && {sink} && {reg_w} == {AW}'(MBX_PUB_SINK_REG_{reg.name}_C)",
                               f"32'(pub_{reg.name.lower()}_r[{pif}][{pk}])",
-                              pub(contract.pub_sink_base + reg.offset, contract.pub_sink_stride, contract.pub_sinks)))
-    terms += [ReadTerm(f"the face register {label}", select, value, offsets)
-              for label, select, value, offsets in face.read(contract, pre)]
+                              pub(contract.pub_sink_base + reg.offset, contract.pub_sink_stride, contract.pub_sinks),
+                              PUB_ENTRY_GROUP))
+    terms += [ReadTerm(f"the face register {label}", select, value, offsets,
+                       FACE_ENTRY_GROUP if in_table else SINGLE_GROUP)
+              for label, select, value, offsets, in_table in face.read(contract, pre)]
     for c in range(len(contract.channels)):
         for reg in contract.ch_registers:
             base = f"MBX_CH_BASE_C + {c} * MBX_CH_STRIDE_C + MBX_CH_REG_{reg.name}_C"
@@ -564,35 +582,49 @@ def check_read_onehot(terms: list[ReadTerm]) -> None:
 
 
 #: The read multiplexer's two statement forms in the skeleton: a select, and
-#: one term of the OR (the first opens the assignment, the last closes it).
+#: one term of a group's OR (the first opens the assignment, the last closes it).
 READ_SELECT = re.compile(r"^    rd_hit_w\[(\d+)\] = [^?]+;   // .+$")
-READ_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\([^?]+\)\);?$")
+READ_TERM = re.compile(r"^    (?:rd_group_w\[(\d+)\] = |              \| )"
+                       r"\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\([^?]+\)\)(;?)$")
+
+
+def grouped_terms(terms: list[ReadTerm]) -> list[list[int]]:
+    """The numbers of each group's terms, in order; a group without a term is refused, for it would have no OR."""
+    groups = [[k for k, t in enumerate(terms) if t.group == g] for g in range(len(READ_GROUPS))]
+    if not all(groups):
+        raise ContractError("a group of the register read multiplexer has no register")
+    return groups
 
 
 def read_mux_findings(contract: Contract, text: str) -> list[str]:
-    """A skeleton's register read multiplexer, as a reader finds it: the AND-OR
-    of the contract's one-hot selects, every select once and in order, then
-    every word under its own select, and nothing else in the block (no if,
-    case or ?:, which would make it a priority chain again)."""
+    """A skeleton's register read multiplexer, as a reader finds it: every
+    one-hot select of the contract once and in order, then the AND-OR of each
+    group, every word under its own select and in its own group, and nothing
+    else in the block (no if, case or ?:, which would make it a priority chain
+    again). A word in a wrong group still reads right, because the answer ORs
+    the groups, so only this check can see it."""
     m = re.search(r"\n  always_comb begin : reg_read\n(.*?)\n  end : reg_read\n", text, re.S)
     if m is None:
         return ["skeleton: the register read multiplexer (always_comb reg_read) is missing"]
-    n = len(read_terms(contract))
+    terms = read_terms(contract)
+    n = len(terms)
     lines = m[1].split("\n")
-    selects = [s for s in (READ_SELECT.match(ln) for ln in lines[:n]) if s]
-    words = [t for t in (READ_TERM.match(ln) for ln in lines[n:]) if t]
-    in_order = ([int(s[1]) for s in selects] == list(range(n)) and [int(t[1]) for t in words] == list(range(n))
-                and len(lines) == 2 * n and lines[n].startswith("    reg_rdata_w = ") and lines[-1].endswith(";")
-                and not any(ln.endswith(";") for ln in lines[n:-1]))
-    if not in_order:
+    selects = [s and s[1] for s in (READ_SELECT.match(ln) for ln in lines[:n])]
+    words = [t and t.groups() for t in (READ_TERM.match(ln) for ln in lines[n:])]
+    # (the group a line opens, its term, the mark that closes the group)
+    expected = [(str(g) if k == group[0] else None, str(k), ";" if k == group[-1] else "")
+                for g, group in enumerate(grouped_terms(terms)) for k in group]
+    if selects != [str(k) for k in range(n)] or words != expected:
         return [f"skeleton: the register read multiplexer is not the AND-OR of the contract's {n} one-hot selects "
-                "(#870): each select once in order, then each word under its own select, and no priority construct"]
+                "(#870): each select once in order, then each word once, under its own select and in its own group "
+                "(#1321), and no priority construct"]
     return []
 
 
 def _read_block(contract: Contract) -> list[str]:
     """The register read multiplexer: the AND-OR of one-hot selects (#870, a
-    timing cut), proven one-hot over the contract's address map first."""
+    timing cut), proven one-hot over the contract's address map first, in the
+    groups of ``READ_GROUPS`` (#1321, a timing cut)."""
     terms = read_terms(contract)
     check_read_onehot(terms)
     out = ["  // ---- the register read multiplexer: an AND-OR of one-hot selects ---------------",
@@ -600,17 +632,22 @@ def _read_block(contract: Contract) -> list[str]:
            "  // disjoint, which the generator proves term by term (no offset selects two",
            "  // terms), so at most one select is set and the OR of the selected words is",
            "  // the multiplexer, with no priority chain (#870, a timing cut). It decodes",
-           "  // the registered read offset, so no path runs from the bus to reg_rdata_r;",
+           "  // the registered read offset, so no path runs from the bus to rd_group_r;",
            "  // the bound-talker words are KL_mbx_rx's read-back of the read it",
-           "  // registered at the same request.",
+           "  // registered at the same request. The OR is cut into groups by where their",
+           "  // registers lie on the chip, each group with an answer register of its own",
+           "  // (#1321, a timing cut); a group the offset does not name gives 0:",
+           *(f"  //   {g}: {what}" for g, what in enumerate(READ_GROUPS)),
            f"  localparam int unsigned RD_TERMS_C = {len(terms)};   //! the read multiplexer's terms",
-           "  logic [RD_TERMS_C-1:0] rd_hit_w;      //! term k's select: one-hot, none for a hole",
-           "  logic [31:0]           reg_rdata_w;   //! the register the registered read offset names, 0 when none",
+           f"  localparam int unsigned RD_GROUPS_C = {len(READ_GROUPS)};   //! the groups its OR is cut into",
+           "  logic [RD_TERMS_C-1:0]        rd_hit_w;     //! term k's select: one-hot, none for a hole",
+           "  logic [RD_GROUPS_C-1:0][31:0] rd_group_w;   //! a group's word: its register the read names, else 0",
            "  always_comb begin : reg_read"]
     out += [f"    rd_hit_w[{k}] = {t.select};   // {t.label}" for k, t in enumerate(terms)]
-    for k, t in enumerate(terms):
-        lead = "    reg_rdata_w = " if k == 0 else "                | "
-        out.append(f"{lead}({{32{{rd_hit_w[{k}]}}}} & 32'({t.value})){';' if k == len(terms) - 1 else ''}")
+    for g, group in enumerate(grouped_terms(terms)):
+        for k in group:
+            lead = f"    rd_group_w[{g}] = " if k == group[0] else "                  | "
+            out.append(f"{lead}({{32{{rd_hit_w[{k}]}}}} & 32'({terms[k].value})){';' if k == group[-1] else ''}")
     out += ["  end : reg_read", ""]
     return out
 
@@ -663,22 +700,25 @@ def _mux_block(contract: Contract) -> list[str]:
     ring = " && ".join(f"!{sig}" for sig in ["evt_host_w", *rx_sel])
     out = ["  // ---- the answer: one cycle after the request, two for a register read ------------",
            "  // A register read's offset is registered at its request (rd_off_r) and its",
-           "  // value at the next cycle (reg_rdata_r), so its answer comes a cycle after a",
+           "  // value at the next cycle (rd_group_r), so its answer comes a cycle after a",
            "  // ring read's (#870); a ring read's word is the ring's registered read port.",
-           "  logic        ack_r;", "  logic [31:0] reg_rdata_r;",
+           "  // Every group loads at a register read, a group without the register loads 0,",
+           "  // so the OR of the groups is the register's word (#1321).",
+           "  logic        ack_r;",
+           "  logic [RD_GROUPS_C-1:0][31:0] rd_group_r;   //! each group's word of the last register read",
            "  logic [3:0]  rsel_r;     //! 0 a register, 1 the event ring, 2 + c channel c's receive ring",
            "  logic [MBX_CH_W_C-1:0] txr_ch_r;   //! the transmit ring the merge read last cycle",
            "  logic        reg_rd_w;   //! the request is a read the register multiplexer answers, not a ring's",
            f"  assign reg_rd_w = rd_w && {ring};",
            "  always_ff @(posedge clk_i) begin : answer",
            "    if (!rst_n) begin",
-           "      ack_r       <= 1'b0;", "      reg_rdata_r <= '0;", "      rsel_r      <= '0;",
+           "      ack_r       <= 1'b0;", "      rd_group_r  <= '0;", "      rsel_r      <= '0;",
            "      txr_ch_r    <= '0;", "      rd_q_r      <= 1'b0;", "      rd_off_r    <= '0;",
            "    end else begin",
            "      ack_r       <= (host_req_i && !reg_rd_w) || rd_q_r;",
            "      rd_q_r      <= reg_rd_w;",
            "      if (reg_rd_w) rd_off_r <= off_w;",
-           "      if (rd_q_r) reg_rdata_r <= reg_rdata_w;",
+           "      if (rd_q_r) rd_group_r <= rd_group_w;",
            "      txr_ch_r    <= txr_ch_w;",
            "      rsel_r      <= evt_host_w ? 4'd1"]
     for k, sig in enumerate(rx_sel):
@@ -688,7 +728,8 @@ def _mux_block(contract: Contract) -> list[str]:
             "      4'd1:    host_rdata_o = evt_rdata_w;"]
     for k, ch in enumerate(contract.channels):
         out.append(f"      4'd{2 + k}:    host_rdata_o = {ch.name}_rx_rdata_w;")
-    out += ["      default: host_rdata_o = reg_rdata_r;", "    endcase", "  end : answer_mux", "",
+    answer = " | ".join(f"rd_group_r[{g}]" for g in range(len(READ_GROUPS)))
+    out += [f"      default: host_rdata_o = {answer};", "    endcase", "  end : answer_mux", "",
             "  logic [31:0] txr_data_w;   //! the transmit ring word the merge asked for last cycle",
             "  always_comb begin : tx_return", "    unique case (txr_ch_r)"]
     for ch in contract.channels:
