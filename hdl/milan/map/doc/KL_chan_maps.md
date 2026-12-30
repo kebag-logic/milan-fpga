@@ -26,17 +26,19 @@ of a crossbar is what the sound follows. A writer has to change both.
 | input: a cluster plays a channel | `amap_in_store_r`, one byte for each cluster | `chan_map_render`, only the clusters that it renders (`ADP_DMAP_IN_RPHYS_C`) |
 | output: a channel takes a cluster | `amap_out_owner_v_r`, `amap_out_owner_r`, `amap_out_cluster_r`: mapped or not, the port, the cluster | `chan_map_capture`, whose word comes back as `cmap_flat_w` |
 
-**Four writers, one at a time.** One block, `amap_edit_commit`, writes the stores for all of them.
+**Four writers, one at a time.** One block, `amap_edit_commit`, writes the stores and fills the two write ports of the
+crossbars, `o_render_wr` and `o_capture_wr`, for all of them.
 
-| Writer | When | How it reaches the crossbar |
-|---|---|---|
-| the power-on walk, `amap_boot_walk` | from the reset until the processor's restore has ended, and one pass more | `o_render_wr`, `o_capture_wr` |
-| the restore of the saved maps, all-fabric only | after the walk, while `amr_rs_hold_r` is high | the same two, through the edit face |
-| a controller's edit, or in the split placement the firmware's replay of its saved maps | when both have ended | the same two |
-| software, register window `0x900` | when no edit is asked for or open, both have ended, and no controller holds the lock | in the datapath, which reads `o_state` for it |
+| Writer | When |
+|---|---|
+| the power-on walk, `amap_boot_walk` | from the reset until the processor's restore has ended, and one pass more |
+| the restore of the saved maps, all-fabric only | after the walk, while `amr_rs_hold_r` is high, through the edit face |
+| a controller's edit, or in the split placement the firmware's replay of its saved maps | when both have ended |
+| software, register window `0x900` | when no edit is asked for or open, both have ended, and no controller holds the lock (`cfg_chmap_take_w`) |
 
-The last row has a gap. The datapath's condition does not know about an edit that is asked for while none is open. In
-that time the crossbar takes software's word and the store refuses it (#1330).
+**Software's write is taken or refused once,** for the store and the crossbar together. A refused write changes neither
+and is not kept for later. Unless the lock refused it, the register block has counted it as committed in `CHMAP_STAT` all
+the same. To know what the crossbar holds, read it back with `CHMAP_SNAP` and `CHMAP_LOOP`.
 
 **One edit.** A command is a transaction of steps on the edit face. A step begins when the request rises, or when its
 phase or the mapping's number changes while the request stands. Bit 0 of the answer is the verdict, in the same clock.
@@ -51,7 +53,7 @@ Trace an ADD_AUDIO_MAPPINGS of two mappings:
 3. Phase 1, commit. The verdict is no when a talker of the claimed streams has begun to send since. If it is yes,
    `amap_edit_out_resv_r` keeps those talkers from starting.
 4. Phase 5, once for each mapping: write it. A place that changes gets its claim in the store, and the crossbar's write
-   follows on the next clock. `o_state.live_wr_p` pulses with the step: an edit changed a map. It stays low while
+   follows on the next clock. `amap_edit_live_wr_p` pulses with the step: an edit changed a map. It stays low while
    `KL_map_records` restores the saved maps. The firmware's replay in the split placement is an edit like any other and
    pulses it, so the pulse alone does not say that a controller made the change or that a save is due.
 5. Phase 2, finish. The verdict says whether any place changed. The talkers may start again.
@@ -106,7 +108,8 @@ them.
   be one that a controller could add, because a restore removes and adds this set through the edit face. In the
   all-fabric placement one refusal rolls every map back. In the split placement the firmware goes port by port, and
   only the refused port falls back.
-- **Another writer.** Write the stores in `amap_edit_commit`, and make it wait for the four others.
+- **Another writer.** Write the store and the crossbar's port together in `amap_edit_commit`, and make it wait for the
+  four others. The ports have no arbiter: two writers in one clock would lose one word.
 
 A change takes effect at the next elaboration; nothing here is configured at run time.
 
@@ -118,7 +121,8 @@ This module decides what every cluster plays and what every talker sends.
 - A hold that never falls keeps every edit waiting until the next reset.
 
 These suites would see it, all through the datapath:
-- `milan_dp`, its `qseam` legs: the answers and the changes on the edit face, clock by clock;
+- `milan_dp`, its `qseam` legs: the answers and the changes on the edit face, clock by clock, and software's write on
+  every clock around an edit;
 - `milan_dp`, its `dynmap`, `maprec8` and `maprec4` legs: the power-on maps, the CSR hold and the saved maps, from the
   controller's command to the memory. `dynmap_mutants.py` and `query_seam_plants.py` plant their defects in this file;
 - `milan_dp`, its `split` leg, with the edits from the mailbox's side;
