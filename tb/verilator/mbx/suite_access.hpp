@@ -6,7 +6,7 @@
 //
 //   Y0  the accesses really are that close: each request's clock at the mailbox
 //   Y1  a read right behind a write to the same register
-//   Y2  writes in a row, to one register and to many
+//   Y2  writes in a row, to one register and to many, these in both orders
 //   Y3  the status read right behind a commit, a refusal and a clear
 //   Y4  a write cut by a reset in each of its clocks
 //
@@ -43,18 +43,24 @@ void Suite<Bench, Check>::check_register_runs() {
         return answers;
     };
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        std::vector<typename Bench::Access> all;
+        std::vector<typename Bench::Access> rising;
+        std::vector<typename Bench::Access> falling;
         for (const FaceWord& w : face_words()) {
             const std::uint32_t reg = face_reg(i, w.off);
             const std::uint32_t value = face_value(i, w.off, 0x72u);
             read_back = run({{true, reg, value}, {false, reg}}).at(1) == (value & w.mask) && read_back;
             later_stays = run({{true, reg, value}, {true, reg, ~value}, {false, reg}}).at(2) == (~value & w.mask) &&
                           later_stays;
-            all.push_back({true, reg, value});
+            rising.push_back({true, reg, value});
+            falling.insert(falling.begin(), {true, reg, ~value});
         }
-        static_cast<void>(run(all));
+        static_cast<void>(run(rising));
         for (const FaceWord& w : face_words()) {
             each_lands = each_lands && rd(face_reg(i, w.off)) == (face_value(i, w.off, 0x72u) & w.mask);
+        }
+        static_cast<void>(run(falling));
+        for (const FaceWord& w : face_words()) {
+            each_lands = each_lands && rd(face_reg(i, w.off)) == (~face_value(i, w.off, 0x72u) & w.mask);
         }
         for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
             const std::uint32_t lo = bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO);

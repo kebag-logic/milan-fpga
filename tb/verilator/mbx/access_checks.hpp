@@ -8,22 +8,29 @@
 // clocks, closer than a bus adapter can, and require that no access sees the one
 // before it half done. Each has a verdict of its own:
 //   L1  a register written and read at the next clock gives the new value
-//   L2  writes at every clock each land, and the later of two to one register stays
+//   L2  writes at every clock each land, in the rising order of the registers and in
+//       the falling one, and the later of two to one register stays
 //   L3  a write that opens, refuses, clears or releases shows in the status read
 //       at the next clock
 //   L4  a write asked for in any clock of a reset, or in the last one before it,
 //       is gone after it, and one in the first clock after it lands
-//   L5  irq_o falls two clocks after the write that clears its cause. The contract
-//       gives no number: the status is cleared at the end of the write's clock, and
-//       irq_o has a register behind the status. One clock more would be a new stage
+//   L5  irq_o rises two clocks after the write that sets its cause or its enable, and
+//       falls two clocks after the one that clears it. The contract gives no number:
+//       the register changes at the end of the write's clock, and irq_o has a register
+//       behind it. One clock more would be a new stage
 //   L6  a MAAP frame that ends with its range is judged by the range as written up
 //       to the clock of its last byte; a write after that byte is too late
-//   L7  a write moves its own register only: written with ones, no word that stores
-//       nothing moves a register, and no stored register moves another
+//   L7  a write moves its own register only, whether the others hold zeros or ones and
+//       whether it writes zeros or ones: no word that stores nothing moves a register,
+//       and no stored register moves another. The registers are read after each group
+//       of writes, not after each write. A write to a stored register does nothing that
+//       a command does. A write with a strobe missing moves nothing and gives no command,
+//       whichever strobes are there. A read of any word moves no stored register
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include "decode_table.hpp"
@@ -39,7 +46,7 @@ public:
         writes_every_clock();
         status_after_write();
         reset_meets_write();
-        interrupt_falls();
+        interrupt_follows();
         range_meets_verdict();
         each_write_moves_its_own();
         bool ok = true;
@@ -76,6 +83,12 @@ private:
         return value;
     }
 
+    // The same clocks for a word of which the value is not asked: a hole, a command, a ring's word.
+    void read_any(unsigned offset) {
+        b_.request(offset, false, 0u);
+        for (int i = 0; i < 3; ++i) b_.tick();
+    }
+
     void expect_value(unsigned offset, std::uint32_t want, const char* what) {
         const std::uint32_t got = read(offset);
         now_->expect(got == want, offset, what, got, want);
@@ -109,6 +122,11 @@ private:
         for (unsigned k = 0; k < STORED_WORDS; ++k) {
             now_->attempt(2u * k);
             expect_stored(k, pattern(k, 0x5A5A5A5Au), "L2 a register written in a run of writes at every clock");
+        }
+        for (unsigned k = STORED_WORDS; k-- > 0;) write(STORED[k].offset, ~pattern(k, 0x5A5A5A5Au));
+        for (unsigned k = 0; k < STORED_WORDS; ++k) {
+            now_->attempt(2u * STORED_WORDS + k);
+            expect_stored(k, ~pattern(k, 0x5A5A5A5Au), "L2 a register written in a run of writes in the falling order");
         }
         for (unsigned k = 0; k < STORED_WORDS; ++k) {
             now_->attempt(2u * k + 1u);
@@ -179,22 +197,32 @@ private:
         }
     }
 
-    void interrupt_falls() {
+    void interrupt_follows() {
         now_ = &tallies_[4];
+        constexpr std::uint32_t PARTIAL = 0x3u;   // strobes that the mailbox refuses, which sets ERR
         b_.reset();
-        write(IRQ_ENABLE, ERR_BIT);
-        write(STORED[0].offset, 0u, 0x3u);
-        for (int i = 0; i < 4; ++i) b_.tick();
-        now_->attempt(0u);
-        now_->expect(b_.irq(), IRQ_STATUS, "L5 irq_o with ERR set and enabled", b_.irq(), 1u);
-        b_.request(IRQ_STATUS, true, ERR_BIT);
+        set_up(IRQ_ENABLE, ERR_BIT);
+        irq_after(0u, true, STORED[0].offset, 0u, PARTIAL, "L5 the clocks from the write that sets the cause");
+        irq_after(1u, false, IRQ_STATUS, ERR_BIT, 0xFu, "L5 the clocks from the write that clears the cause");
+        irq_after(2u, true, STORED[0].offset, 0u, PARTIAL, "L5 the clocks from the write that sets the cause again");
+        irq_after(3u, false, IRQ_ENABLE, 0u, 0xFu, "L5 the clocks from the write that takes the enable away");
+        irq_after(4u, true, IRQ_ENABLE, ERR_BIT, 0xFu, "L5 the clocks from the write that gives the enable");
+    }
+
+    // irq_o has the other level before this write, and `level` two clocks after its request.
+    void irq_after(unsigned number, bool level, unsigned offset, std::uint32_t value, unsigned strobes,
+                   const char* what) {
+        now_->attempt(number);
+        now_->expect(b_.irq() != level, offset, "L5 irq_o before the write", b_.irq(), !level);
+        b_.request(offset, true, value, strobes);
         unsigned clocks = 0;
-        while (b_.irq() && clocks < 10u) {
+        while (b_.irq() != level && clocks < 10u) {
             b_.tick();
             ++clocks;
         }
-        now_->attempt(1u);
-        now_->expect(clocks == 2u, IRQ_STATUS, "L5 the clocks from the clearing write to irq_o low", clocks, 2u);
+        now_->expect(clocks == 2u, offset, what, clocks, 2u);
+        for (int i = 0; i < 4; ++i) b_.tick();
+        now_->expect(b_.irq() == level, offset, "L5 irq_o some clocks later", b_.irq(), level);
     }
 
     // One write of the range at each clock around the frame's last byte: it takes the range away, or gives it.
@@ -222,40 +250,130 @@ private:
         }
     }
 
-    // Ones are written while every other register holds zero, so whatever a write moves beside its own word shows,
-    // in a register of one bit too.
+    // Four rounds: the registers hold zeros or ones, and the writes carry zeros or ones. So a write that sets another
+    // register shows, one that clears it does too, in a register of one bit as well.
     void each_write_moves_its_own() {
         now_ = &tallies_[6];
-        std::vector<bool> stores(WORDS), acts(WORDS);
-        for (const Stored& s : STORED) stores[s.offset / 4u] = true;
-        for (const unsigned offset : ACTING) acts[offset / 4u] = true;
-
-        b_.reset();
-        std::vector<std::uint32_t> before(WORDS);
-        for (unsigned word = 0; word < WORDS; ++word) before[word] = NAMED[word].readable ? read(word * 4u) : 0u;
-        for (unsigned word = 0; word < WORDS; ++word)
-            if (!stores[word] && !acts[word]) write_ones(word, word);
-        for (unsigned word = 0; word < WORDS; ++word)
-            if (NAMED[word].readable)
-                expect_value(word * 4u, before[word], "L7 a register after ones to every word that only reads or is a hole");
-        for (unsigned word = 0; word < WORDS; ++word)
-            if (acts[word]) write_ones(word, word);
-        for (unsigned k = 0; k < STORED_WORDS; ++k) expect_stored(k, 0u, "L7 a stored register after ones to every command");
-
-        // In the rising order a register that an earlier one moved shows, in the falling order one that a later one did.
-        for (const bool rising : {true, false}) {
-            b_.reset();
-            for (unsigned n = 0; n < STORED_WORDS; ++n) {
-                const unsigned k = rising ? n : STORED_WORDS - 1u - n;
-                expect_stored(k, 0u, "L7 a stored register before its own write");
-                write_ones(STORED[k].offset / 4u, rising ? STORED[k].offset / 4u : WORDS + k);
+        unsigned first_case = 0;
+        for (const std::uint32_t held : {0u, 0xFFFFFFFFu}) {
+            for (const std::uint32_t data : {0u, 0xFFFFFFFFu}) {
+                each_write_beside(held, data, first_case);
+                first_case += 2u * WORDS + 5u * STORED_WORDS;
+                stored_writes_give_no_command(held, data, first_case);
+                first_case += WORDS;
+            }
+            for (unsigned strobes = 0; strobes < 0xFu; ++strobes) {
+                refused_writes(held, strobes, first_case);
+                first_case += STORED_WORDS + static_cast<unsigned>(std::size(COMMITS)) + 2u;
             }
         }
     }
 
-    void write_ones(unsigned word, unsigned number_of_the_case) {
+    // Every register that a write does not set, ERR among them, stays as it was. The doorbells are left out: a tail
+    // or a head that moves has its effect on the status by right.
+    void stored_writes_give_no_command(std::uint32_t held, std::uint32_t data, unsigned first) {
+        std::vector<bool> stores(WORDS);
+        for (const Stored& s : STORED) stores[s.offset / 4u] = true;
+        fill(held);
+        write(STORED[0].offset, held, 0x3u);   // refused: it sets ERR
+        std::vector<std::uint32_t> before(WORDS);
+        for (unsigned word = 0; word < WORDS; ++word)
+            if (NAMED[word].readable && !stores[word]) before[word] = read(word * 4u);
+        now_->attempt(first + IRQ_STATUS / 4u);
+        now_->expect((before[IRQ_STATUS / 4u] & ERR_BIT) != 0u, IRQ_STATUS, "L7 ERR before the writes",
+                     before[IRQ_STATUS / 4u], ERR_BIT);
+        for (const Stored& s : STORED)
+            if (!s.doorbell) set_up(s.offset, data);
+        for (unsigned word = 0; word < WORDS; ++word) {
+            if (!NAMED[word].readable || stores[word]) continue;
+            now_->attempt(first + word);
+            expect_value(word * 4u, before[word], "L7 a status after writes to the stored registers");
+        }
+    }
+
+    // Each stored register, each GO and the timer's command are written with these strobes only. A timer armed here
+    // would expire at once: its deadline is now, or lies behind. Its event shows while the registers hold zeros; with
+    // ones EVT_TAIL leaves the event ring no room.
+    void refused_writes(std::uint32_t held, unsigned strobes, unsigned first) {
+        fill(held);
+        unsigned refused = 0;
+        const auto refuse = [&](unsigned offset, std::uint32_t value) {
+            write(offset, value, strobes);
+            ++refused;
+        };
+        for (const Stored& s : STORED) refuse(s.offset, ~held);
+        for (const Commit& c : COMMITS) refuse(c.go, c.go_bit);
+        refuse(TMR_CMD, ARM_TIMER_0);
+        for (unsigned k = 0; k < STORED_WORDS; ++k) {
+            now_->attempt(first++);
+            expect_stored(k, held, "L7 a stored register after a write with a strobe missing");
+        }
+        for (const Commit& c : COMMITS) {
+            now_->attempt(first++);
+            expect_bit(c.status, c.busy_bit, false, "L7 BUSY after a GO with a strobe missing");
+        }
+        now_->attempt(first++);
+        expect_value(EVT_HEAD, 0u, "L7 EVT_HEAD after a timer's command with a strobe missing");
+        now_->attempt(first);
+        expect_value(BUS_ERR, refused, "L7 BUS_ERR after writes with a strobe missing");
+    }
+
+    // One round. Its cases are numbered from `first` on: each word's write, the falling writes of the stored registers,
+    // each word's look, and four looks at each stored register.
+    void each_write_beside(std::uint32_t held, std::uint32_t data, unsigned first) {
+        const unsigned falling = first + WORDS;
+        const unsigned looks = falling + STORED_WORDS;
+        const unsigned stored_looks = looks + WORDS;
+        std::vector<bool> stores(WORDS), acts(WORDS);
+        for (const Stored& s : STORED) stores[s.offset / 4u] = true;
+        for (const unsigned offset : ACTING) acts[offset / 4u] = true;
+
+        fill(held);
+        std::vector<std::uint32_t> before(WORDS);
+        for (unsigned word = 0; word < WORDS; ++word) read_any(word * 4u);
+        for (unsigned word = 0; word < WORDS; ++word) before[word] = NAMED[word].readable ? read(word * 4u) : 0u;
+        for (unsigned k = 0; k < STORED_WORDS; ++k) {
+            now_->attempt(stored_looks + 3u * STORED_WORDS + k);
+            const unsigned offset = STORED[k].offset;
+            now_->expect(before[offset / 4u] == (held & STORED[k].mask), offset,
+                         "L7 a stored register after a read of every word", before[offset / 4u], held & STORED[k].mask);
+        }
+        for (unsigned word = 0; word < WORDS; ++word)
+            if (!stores[word] && !acts[word]) write_one(word, data, first + word);
+        for (unsigned word = 0; word < WORDS; ++word) {
+            if (!NAMED[word].readable) continue;
+            now_->attempt(looks + word);
+            expect_value(word * 4u, before[word], "L7 a register after writes to every hole and read-only word");
+        }
+        for (unsigned word = 0; word < WORDS; ++word)
+            if (acts[word]) write_one(word, data, first + word);
+        for (unsigned k = 0; k < STORED_WORDS; ++k) {
+            now_->attempt(stored_looks + k);
+            expect_stored(k, held, "L7 a stored register after writes to every command");
+        }
+
+        // In the rising order a register that an earlier one moved shows, in the falling order one that a later one
+        // did.
+        for (const bool rising : {true, false}) {
+            fill(held);
+            for (unsigned n = 0; n < STORED_WORDS; ++n) {
+                const unsigned k = rising ? n : STORED_WORDS - 1u - n;
+                now_->attempt(stored_looks + (rising ? 1u : 2u) * STORED_WORDS + k);
+                expect_stored(k, held, "L7 a stored register before its own write");
+                write_one(STORED[k].offset / 4u, data, rising ? first + STORED[k].offset / 4u : falling + k);
+            }
+        }
+    }
+
+    // After a reset every stored register holds this.
+    void fill(std::uint32_t value) {
+        b_.reset();
+        for (const Stored& s : STORED) set_up(s.offset, value);
+    }
+
+    void write_one(unsigned word, std::uint32_t data, unsigned number_of_the_case) {
         now_->attempt(number_of_the_case);
-        write(word * 4u, 0xFFFFFFFFu);
+        write(word * 4u, data);
         now_->expect(b_.answered(), word * 4u, "L7 the answer to a write", b_.answered(), 1u);
         b_.tick();
     }
@@ -296,7 +414,7 @@ private:
                                   Tally{"L2 writes at every clock each land"},
                                   Tally{"L3 a status read right behind its write shows it"},
                                   Tally{"L4 a write in a reset is gone after it"},
-                                  Tally{"L5 irq_o falls when its cause is cleared"},
+                                  Tally{"L5 irq_o follows its cause and its enable"},
                                   Tally{"L6 a MAAP frame is judged by the range in time"},
                                   Tally{"L7 a write moves its own register only"}};
     Tally* now_ = tallies_.data();   // the running check's
