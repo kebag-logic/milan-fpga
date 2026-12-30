@@ -80,7 +80,7 @@ by software's way (a settime) and by the servo's (an adjust). The step comes at
 ten times after the request, in the clock of the request's first beat, in the
 clock in which the engine takes the arrival time, and once while three requests
 wait. An answer that the step falls into must stay without its Follow_Up; every
-other one must be complete and true. Seven controls plant a wrong mark.
+other one must be complete and true. Eight controls plant a wrong mark.
 
 `make run-switch` builds the AX7101's switching chain (#1032), deferred to
 #1058 and in no shipping image: the plane and

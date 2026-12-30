@@ -1064,8 +1064,10 @@ void TxtsHarness::load_phc_inside_a_frame(bool first_symbol,
 }
 
 //! The body's originTimestamp or requestReceiptTimestamp, seconds and
-//! nanoseconds, as nanoseconds.
+//! nanoseconds, as nanoseconds. A frame too short to hold it gives a time that
+//! no turnaround can meet.
 int64_t body_time(const PadFrame &f) {
+  if (f.body.size() < 58) return -1'000'000'000'000'000;
   uint64_t s = 0;
   uint64_t ns = 0;
   for (size_t i = 48; i < 54; i++) s = (s << 8) | f.body[i];
@@ -1159,6 +1161,8 @@ bool TxtsHarness::answer_across_a_step(const std::string &arm, size_t background
   }
   const uint64_t stepped = step_phc(how);
   const uint64_t first_beat = rx_first_beat_at_;
+  if (when == Moment::kWithArrival)
+    check.that((arm + "it is in the clock of the first beat").c_str(), stepped == first_beat);
   run_ns(kAnswerNs);
   bg_continuous_ = 0;
   return judge_answer(arm, seq, mark, first_beat, stepped);

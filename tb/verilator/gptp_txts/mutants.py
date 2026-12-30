@@ -262,6 +262,15 @@ MUTATIONS = [
         "(TS_FIFO_LOG2_P+1)'(ff_good_w);  // MUTATION\n",
         "step with the taking: the next answer is complete",
     ),
+    (
+        #: #1337: the mark stays when its time has left, so good answers stay without
+        #: their Follow_Up; an answer that is missing must fail as well as a wrong one
+        "mark_never_leaves",
+        PLANE / "KL_gptp_shadow.sv",
+        "      else if (tsf_take_w & (|tsf_stale_r)) tsf_stale_r <= tsf_stale_r - 1'b1;\n",
+        "",
+        "own answer: the next one is complete",
+    ),
 ]
 
 
