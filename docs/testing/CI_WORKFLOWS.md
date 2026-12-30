@@ -234,10 +234,14 @@ The step does not trust the exit alone: it empties the evidence file and then as
 
 `CPU load and row gate` (#1350) runs on `docs-gates-0` too.
 It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
-At one interface it holds the rows and the largest base of the polls as well.
-At 8x8 with two interfaces the rows are over their bounds (#872), so only the load is held there.
+At 1x1 it holds the rows and the largest base of the polls as well.
+At 8x8 10 of the 11 rows by every source are over their bounds at today's costs, at one interface and at two (#872), so they are not held.
+At 8x8 with one interface it still holds the stated MRPDU time to its row, and the largest base of the polls.
+Apart from that a row at 8x8 may get worse by any amount and the step stays green, as long as the load is within 0.80.
+The step prints each of these rows with its value and its bound, so two logs show what moved.
+When the rows hold, the step changes from `--load-only` to `--check`.
 It reads the stated costs and builds nothing.
-It takes 11.6 s of one core, 16 s at the hosted factor of 1.41; the table counts 17 s until a hosted run is read.
+It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -3951,7 +3955,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 960 | 1620 | 660 |
+| `docs-gates-0` | 974 | 1620 | 646 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

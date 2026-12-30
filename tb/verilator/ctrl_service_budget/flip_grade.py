@@ -29,7 +29,8 @@ one these rows give (wire_rows.py). The flip at 1x1/1if must pass --check --poin
 load, at most 0.80 (#1315), the 8x8 shape's stated costs with THE TRANSMIT's builds at its own shape
 (load_grade.NEAREST), and to ctrl_loop.h's table of shapes (shape_costs.findings: its slice at most 1,600 us). Its
 measured rows are the CPU budget harness's on its built image (run.py --point 8x8-1if: 0 budget misses, every row
-within its bound and its join intervals in range); its rows by every source are reported, not held, owed to #872.
+within its bound and its join intervals in range); its rows by every source are reported, not held, owed to #872: one
+line for each with its value and its bound (reported_rows), so a log shows a row that moved, and nothing fails on it.
 THE TRANSMIT's figure there is held all the same (tx_held): a withdrawn Talker's hold-off counts CTRL_LOOP_TX_MS
 inside its two longest LeaveAll periods (srp_mbx.c, SRP_REDECLARE_CS; IEEE 802.1Q-2018 35.2.2.8; #956), so the check
 fails when ctrl_loop.h states it under the point's tx row by every source, the row rows_tiers derives at 8x8/1if's own
@@ -40,8 +41,8 @@ The polls' base is held to the largest the held rows allow, at both one-interfac
 usage: python3 -I flip_grade.py [--check] [--load-only] [--point POINT] [--design DESIGN] [--selftest]
   --check     print the 8x8/2if row at the pin and the rows by every source, and exit 1 if a load is over its ceiling
               or a row over its bound (the default)
-  --load-only hold the load alone against its ceiling, at every point FLIP holds or at --point's; the rows are neither
-              printed nor held, so CI holds the load at 8x8/2if while its rows are over their bounds (#872, #1350)
+  --load-only hold the load alone against its ceiling, at every point FLIP holds or at --point's; the rows are printed
+              and not held, so CI holds the load at 8x8/2if while its rows are over their bounds (#872, #1350)
   --point     hold only that point (1x1/1if, 8x8/2if or 8x8/1if): its rows where the model has them, and its load
               where FLIP holds one
   --design    built (the default: the tier model of the built design) or as-built (rows_grade.py)
@@ -88,10 +89,15 @@ TX_UNDER_MS = (60, 69, 76)
 TX_HELD_CONTROLS = tuple(f"8x8/1if's CTRL_LOOP_TX_MS planted at {ms} ms, under its tx row" for ms in TX_UNDER_MS)
 #: The control that --check itself reports tx_held's refusal (check_held_control): main run as the CLI runs it.
 CHECK_HELD_CONTROL = "--check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms"
+#: The control that --check itself holds the load at each held point (check_load_control).
+CHECK_LOAD_CONTROLS = tuple(f'--check --point {point} with a cost raised over the ceiling' for point in FLIP)
 #: The controls of --load-only (load_only_controls), at each held point: a load over its ceiling is refused, and the
 #: rows' findings do not count.
 LOAD_ONLY_CONTROLS = tuple(f'--load-only at {point}: {what}' for point in FLIP
                            for what in ('a load over the ceiling', 'a row over its bound counted'))
+#: The runs that hold no row of a point and must say so (reported_controls), each its options and its point.
+UNHELD = (*(('--load-only', point) for point in FLIP), *(('--check', point) for point in REPORTED))
+REPORTED_CONTROLS = tuple(f'{option} --point {point} silent on the rows it does not hold' for option, point in UNHELD)
 #: The column it reads: the stated costs at this tree's pin.
 COLUMN = load_grade.STATED_US
 #: The designs the rows are held by: the built design's tier model first, the default; THE DRAIN before the tiers.
@@ -133,24 +139,59 @@ def check_held_control(root: Path) -> list[str]:
     return [] if rc and 'OVER 8x8/1if: CTRL_LOOP_TX_MS states 70 ms' in out.getvalue() else [CHECK_HELD_CONTROL]
 
 
+def said(option: str, point: str, **planted: object) -> tuple[int, list[str]]:
+    """main's status and output lines as `OPTION --point POINT` runs it, with these names of this file planted."""
+    out = io.StringIO()
+    with patch.multiple(sys.modules[__name__], **planted) if planted else contextlib.nullcontext(), \
+            patch.object(sys, 'argv', [__file__, option, '--point', point]), contextlib.redirect_stdout(out):
+        rc = main()
+    return rc, out.getvalue().splitlines()
+
+
+def dear(point: str) -> dict:
+    """COLUMN with the ACMP record at 100,000 us in the table this point is charged."""
+    table = load_grade.NEAREST.get(point, point)
+    return {**COLUMN, table: {**COLUMN[table], 'record.acmp': 100_000}}
+
+
+def check_load_controls() -> list[str]:
+    """CHECK_LOAD_CONTROLS that escape: with the ACMP record dear, --check at each held point must exit 1 naming that
+    load. So the refusal is --check's own, and it is one only while main's findings hold the load."""
+    escaped = []
+    for point, name in zip(FLIP, CHECK_LOAD_CONTROLS):
+        rc, lines = said('--check', point, COLUMN=dear(point))
+        if rc != 1 or not any(line.startswith(f'OVER {point}: the load') for line in lines):
+            escaped.append(name)
+    return escaped
+
+
 def load_only_controls() -> list[str]:
-    """LOAD_ONLY_CONTROLS that escape: main as `--load-only --point` runs it at each held point. With the ACMP record
-    planted at 100,000 us in the point's table it must exit 1 naming that load alone, and with a row's finding planted
-    and the table as it is it must exit 0."""
-    escaped, here = [], sys.modules[__name__]
+    """LOAD_ONLY_CONTROLS that escape: with the ACMP record dear, --load-only at each held point must exit 1 naming that
+    load alone, and with a row's finding planted and the table as it is it must exit 0."""
+    escaped = []
     for point in FLIP:
-        table = load_grade.NEAREST.get(point, point)   # the point whose stated costs this one is charged
-        dear = {**COLUMN, table: {**COLUMN[table], 'record.acmp': 100_000}}
-        for what, patches in (('a load over the ceiling', {'COLUMN': dear}),
-                              ('a row over its bound counted', {'row_findings': lambda *_: ['a planted row']})):
-            out = io.StringIO()
-            with patch.multiple(here, **patches), contextlib.redirect_stdout(out), \
-                    patch.object(sys, 'argv', [__file__, '--load-only', '--point', point]):
-                rc = main()
-            over = [line for line in out.getvalue().splitlines() if line.startswith('OVER')]
-            refused = rc == 1 and len(over) == 1 and over[0].startswith(f'OVER {point}: the load')
-            if not (refused if 'COLUMN' in patches else rc == 0 and not over):
-                escaped.append(f'--load-only at {point}: {what}')
+        rc, lines = said('--load-only', point, COLUMN=dear(point))
+        over = [line for line in lines if line.startswith('OVER')]
+        if rc != 1 or len(over) != 1 or not over[0].startswith(f'OVER {point}: the load'):
+            escaped.append(f'--load-only at {point}: a load over the ceiling')
+        rc, lines = said('--load-only', point, row_findings=lambda *_: ['a planted row'])
+        if rc or any(line.startswith('OVER') for line in lines):
+            escaped.append(f'--load-only at {point}: a row over its bound counted')
+    return escaped
+
+
+def reported_controls(root: Path) -> list[str]:
+    """REPORTED_CONTROLS that escape: each run of UNHELD must print how many of the point's rows are over their bounds,
+    as many as the model's findings name, and then every row with its W."""
+    escaped = []
+    for (option, point), name in zip(UNHELD, REPORTED_CONTROLS):
+        held = rows_tiers.rows(root, point, rows_tiers.BUILT)
+        over = len(rows_tiers.findings(root, rows_tiers.BUILT, (point,)))
+        want = [f'REPORTED {point}: {over} of {len(held)} rows'] + [
+            f'REPORTED {point} {row}: ' + ('none' if w is None else f'{w:.2f} ms') for row, (w, _) in held.items()]
+        got = [line for line in said(option, point)[1] if line.startswith('REPORTED')]
+        if len(got) != len(want) or not all(line.startswith(start) for line, start in zip(got, want)):
+            escaped.append(name)
     return escaped
 
 
@@ -168,6 +209,18 @@ def row_report(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) ->
     if design == 'as-built':
         return rows_grade.report(root, points)
     return rows_tiers.report(root, rows_tiers.BUILT, points)
+
+
+def reported_rows(root: Path, point: str) -> list[str]:
+    """The rows by every source of a point whose rows are not held: how many are over their bounds, then each one's W
+    and bound."""
+    i = rows_tiers.point_inputs(root, point)
+    bounds, held = rows_tiers.bounds_at(i), rows_tiers.rows(root, point, rows_tiers.BUILT, i)
+    over = {row for row, (w, _) in held.items() if w is None or w > bounds[row]}
+    return [f'REPORTED {point}: {len(over)} of {len(held)} rows by every source are over their bounds; none is held '
+            'to its bound here, owed to #872'] + [
+        f'REPORTED {point} {row}: {"none under 2,000" if w is None else f"{w:.2f}"} ms, bound {bounds[row]} ms'
+        + (', over' if row in over else '') for row, (w, _) in held.items()]
 
 
 def findings(root: Path, table: dict | None = None, ceiling: dict | None = None) -> list[str]:
@@ -236,7 +289,8 @@ def controls(root: Path) -> list[str]:
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
     return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + \
-        check_held_control(root) + load_only_controls() + row_controls(root) + built_controls(root)
+        check_held_control(root) + check_load_controls() + load_only_controls() + reported_controls(root) + \
+        row_controls(root) + built_controls(root)
 
 
 def built_controls(root: Path) -> list[str]:
@@ -456,7 +510,8 @@ CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised ov
             'a stated cost missing', CEILINGS_CONTROL, COMPUTE_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
-            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL, *LOAD_ONLY_CONTROLS)
+            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL, *CHECK_LOAD_CONTROLS,
+            *LOAD_ONLY_CONTROLS, *REPORTED_CONTROLS)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -518,15 +573,16 @@ def main() -> int:
     load = {p: c for p, c in FLIP.items() if p in points}
     if args.load_only:
         found = findings(ROOT, COLUMN, load)
-        print('\n'.join([*report(ROOT, points), *(f'OVER {line}' for line in found)]))
+        print('\n'.join([*report(ROOT, points), *(line for p in load for line in reported_rows(ROOT, p)),
+                         *(f'OVER {line}' for line in found)]))
         print('RESULT: FAIL' if found else 'RESULT: PASS')
         return int(bool(found))
     if args.check or not args.selftest:
         rows = row_report(ROOT, rowed, args.design) if rowed else []
         print('\n'.join((report(ROOT, points) + [''] if load else []) + rows + [''] + shape_costs.report(ROOT)))
         for point in (p for p in points if p in REPORTED):
-            print(f'REPORTED {point}: its rows by every source are reported, not held, owed to #872; its measured '
-                  'rows are the CPU budget harness\'s on its built image (run.py --point 8x8-1if)')
+            print('\n'.join(reported_rows(ROOT, point)))
+            print(f"{point}'s measured rows are the CPU budget harness's on its built image (run.py --point 8x8-1if)")
             i = rows_tiers.point_inputs(ROOT, point)
             w = rows_tiers.solve('tx', i, rows_tiers.BUILT)[0]
             print(f'HELD {point}: THE TRANSMIT\'s figure CTRL_LOOP_TX_MS {i.tx_stated} ms against its tx row by every '

@@ -1248,6 +1248,7 @@ CARRIER_STEP_LISTS = {
              'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 1x1/1if',
              'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 8x8/1if',
              'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --load-only --point 8x8/2if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --selftest',
          )},
         {"name": "Datapath leg runner tests",
          "run": (

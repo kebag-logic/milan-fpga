@@ -93,6 +93,16 @@ MUTANTS: dict[str, Callable[[], list]] = {
     "layouts: each layout's refusals replace the ones before": lambda: _measured_with(
         "record['refused'] += [", "record['refused'] = ["),
     'layouts: the record says no planted change': lambda: _measured_with('plant=args.plant,', "plant='none',"),
+    'layouts: the record says no arm': lambda: _measured_with(
+        'record = dict(point=args.point, variant=args.variant,', "record = dict(point=args.point, variant='none',"),
+    'layouts: the image built without its arm': lambda: _measured_with(
+        'mutation=layout(gap, args.plant), variant=args.variant)', "mutation=layout(gap, args.plant), variant='none')"),
+    'layouts: the record says 8x8/2if at every point': lambda: _measured_with(
+        'record = dict(point=args.point,', "record = dict(point='8x8',"),
+    "layouts: a failed simulator's group left out": lambda: _measured_with(
+        '[r.result() for r in runs]', '[r.result() for r in runs if not r.exception()]'),
+    'layouts: an unknown group beside a good one taken': lambda: _measured_with(
+        'if len(groups) != len(names):', 'if not groups:'),
     "layouts: only the first group's results recorded": lambda: _measured_with(
         "record['base'][str(gap)] = dearest(results)", "record['base'][str(gap)] = dearest(results[:1])"),
     'layouts: the ledger not raised': lambda: [patch.object(over_ledger, 'raised', lambda ledger, tiles: dict(ledger))],

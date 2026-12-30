@@ -10,6 +10,7 @@ import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 from unittest.mock import patch
 
 import build
@@ -61,19 +62,39 @@ def ran(build_dir: Path, now: dict | Exception, before: Path | None = None) -> t
         return status, measure.called
 
 
-def measured(scratch: Path, name: str, refused: int | None, *options: str) -> tuple[int, dict, list[int]]:
-    """The command's status, its record and the layouts it built, from the real measured() with only the build, the
-    groups read from it, the simulator and the grading replaced. Each layout's first group has AFTER's base less 100 and
-    its second has AFTER's own, so the second is the dearer one; the layout `refused` has both bases and a refusal."""
+class Run(NamedTuple):
+    """What a run of the command left: its status, or the error it ended with, its record if it wrote one, and the
+    layouts it built."""
+    end: int | str
+    record: dict | None
+    built: list[int]
+
+
+def measured(where: Path, *options: str, refused: int | None = None, fails: int | None = None) -> Run:
+    """A run of the command with the real measured() and only the build, the groups read from it, the simulator and the
+    grading replaced. Each layout's first group has AFTER's base less 100 and its second has AFTER's own, so the second
+    is the dearer one; the layout `refused` has both bases and a refusal, and the simulator fails at the layout `fails`.
+    An option given here overrides the run's own."""
+    argv = ['--point', '8x8', '--groups', 'save-bind,acmp-cmd', '--build-dir', str(where), '--jobs', '2', *options]
+    given = dict(zip(argv[::2], argv[1::2]))
+    wanted = (*run.POINTS[given['--point']], given.get('--variant', 'none'))
     places, built = {}, []
 
     def built_as(place: Path, shape: str, interfaces: int, **selected: object) -> dict:
-        """A layout's build, told by the firmware it is given."""
-        gap = next(g for g in link_layouts.GAPS if link_layouts.layout(g, options[1] if options else 'none')
-                   == selected['mutation'])
+        """A layout's build, told by the firmware it is given, of the point and the arm asked for."""
+        if (shape, interfaces, selected['variant']) != wanted:
+            raise ValueError(f"built {(shape, interfaces, selected['variant'])}, not {wanted}")
+        gap = next(g for g in link_layouts.GAPS
+                   if link_layouts.layout(g, given.get('--plant', 'none')) == selected['mutation'])
         built.append(gap)
         places[place / 'results'] = gap
         return dict(shape=shape, interfaces=interfaces)
+
+    def ran_group(_: Path, out: Path, group: SimpleNamespace, flash: str) -> Path:
+        """The simulator's log of one group, or its failure."""
+        if places[out] == fails:
+            raise RuntimeError(f'the simulator failed at layout {fails}, flash image {flash}')
+        return out / f'{group.name}.log'
 
     def graded(groups: list, logs: list[Path], _: dict, out: Path) -> tuple[list, list, list]:
         """The grading: what each group's own log gives in the layout whose results these are."""
@@ -82,40 +103,54 @@ def measured(scratch: Path, name: str, refused: int | None, *options: str) -> tu
                    for group, log in zip(groups, logs) if log == out / f'{group.name}.log']
         return results, ['the log lost a line'] if places[out] == refused else [], []
 
-    where, every = scratch / name, [SimpleNamespace(name=n) for n in ('acmp-cmd', 'adp-idle', 'save-bind')]
-    argv = ['--point', '8x8', '--groups', 'save-bind,acmp-cmd', '--build-dir', str(where), '--jobs', '2', *options]
+    every = [SimpleNamespace(name=n) for n in ('acmp-cmd', 'adp-idle', 'save-bind')]
     with patch.object(build, 'build', built_as), patch.object(run, 'graded', graded), \
             patch.object(scenario, 'point', lambda *_: None), patch.object(run, 'all_groups', lambda *_: every), \
-            patch.object(run, 'run_group', lambda _, out, group, flash: out / f'{group.name}.log'), \
-            contextlib.redirect_stdout(io.StringIO()):
-        status = link_layouts.main(argv)
-    return status, json.loads((where / 'layouts.json').read_text()), built
+            patch.object(run, 'run_group', ran_group), contextlib.redirect_stdout(io.StringIO()):
+        try:
+            end: int | str = link_layouts.main(argv)
+        except (RuntimeError, ValueError) as error:
+            end = str(error)
+    out = where / 'layouts.json'
+    return Run(end, json.loads(out.read_text()) if out.exists() else None, built)
 
 
 def measured_checks() -> list[Check]:
     """The record a run writes (measured()), and whether it can be compared with afterwards."""
-    middle = link_layouts.GAPS[3]
+    middle, arm = link_layouts.GAPS[3], 'answering-ports'
     with tempfile.TemporaryDirectory() as given:
         scratch = Path(given)
-        runs = {'clean': measured(scratch, 'clean', None), 'lost': measured(scratch, 'lost', middle),
-                'planted': measured(scratch, 'planted', None, '--plant', 'work')}
+        runs = {'clean': measured(scratch / 'clean'), 'lost': measured(scratch / 'lost', refused=middle),
+                'planted': measured(scratch / 'planted', '--plant', 'work'),
+                'arm': measured(scratch / 'arm', '--variant', arm),
+                'point': measured(scratch / 'point', '--point', '8x8-1if')}
+        failed = measured(scratch / 'failed', fails=middle)
+        unknown = measured(scratch / 'unknown', '--groups', 'save-bind,no-such-group')
         (scratch / 'next').mkdir()
         same = record(AFTER, groups=['save-bind', 'acmp-cmd'])
         reuse = {name: ran(scratch / 'next', same, scratch / name / 'layouts.json')[0] for name in runs}
     bases = dict(zip(map(str, link_layouts.GAPS), AFTER))
-    statuses = {name: status for name, (status, _, _) in runs.items()}
-    records = {name: found for name, (_, found, _) in runs.items()}
+    ends = {name: r.end for name, r in runs.items()}
+    records = {name: r.record for name, r in runs.items()}
     return [
         ("a run's record holds every layout's dearest group, the second one here, and a clean run may be compared with",
-         (statuses['clean'], reuse['clean']) == (0, 0) and all(r['base'] == bases for r in records.values())
-         and records['clean']['refused'] == [] and all(b == list(link_layouts.GAPS) for _, _, b in runs.values()),
-         str((statuses, reuse, records))),
+         (ends['clean'], reuse['clean']) == (0, 0) and all(r['base'] == bases for r in records.values())
+         and records['clean']['refused'] == [] and all(r.built == list(link_layouts.GAPS) for r in runs.values()),
+         str((ends, reuse, records))),
         ('a refusal at one layout, clean ones after it, ends the run with 1 and its record is none to compare with',
-         (statuses['lost'], records['lost']['refused'], reuse['lost'])
-         == (1, [f'layout {middle}: the log lost a line'], 2), str((statuses, records['lost'], reuse))),
+         (ends['lost'], records['lost']['refused'], reuse['lost'])
+         == (1, [f'layout {middle}: the log lost a line'], 2), str((ends, records['lost'], reuse))),
         ("a planted change's run says so in its record, which is none to compare with",
-         (statuses['planted'], [records[name]['plant'] for name in runs], reuse['planted'])
-         == (0, ['none', 'none', 'work'], 2), str((statuses, records['planted'], reuse))),
+         (ends['planted'], [records[name]['plant'] for name in ('clean', 'lost', 'planted')], reuse['planted'])
+         == (0, ['none', 'none', 'work'], 2), str((ends, records['planted'], reuse))),
+        ("a run's record names its arm and its point, and one of another arm or point is refused",
+         [(ends[name], records[name]['variant'], records[name]['point'], reuse[name]) for name in ('arm', 'point')]
+         == [(0, arm, '8x8', -1), (0, 'none', '8x8-1if', -1)], str((ends, records['arm'], records['point'], reuse))),
+        ('a simulator that fails at one layout ends the run with its error and leaves no record',
+         (failed.end, failed.record) == (f'the simulator failed at layout {middle}, flash image -', None), str(failed)),
+        ('an unknown group beside a good one ends the run before a group runs and leaves no record',
+         (unknown.end, unknown.record, unknown.built)
+         == ('unknown groups in save-bind,no-such-group', None, [link_layouts.GAPS[0]]), str(unknown)),
     ]
 
 
