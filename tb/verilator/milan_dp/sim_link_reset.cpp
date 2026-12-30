@@ -48,7 +48,7 @@
 // ingress correction removes that pair's ingress latency, and a published
 // link-down (its speed field 0) keeps the last link's shape.
 // Probes, read only (linkreset_probes.vlt): eff_link_w, which the gPTP plane's
-// port enable and o_ctl_link_up (the mailbox's LINK level, which the split's
+// port enable and o_ctl_evt.link_up (the mailbox's LINK level, which the split's
 // firmware MAAP, ADP and SRP follow) both are, the split building no KL_maap;
 // cfg_sw_link (LINK_CTRL[0]) and linkg_est_w (the guard's estimate); and for
 // the speed switch the PHC the plane reads (ptp_now_w) and the shadow's
@@ -62,6 +62,7 @@
 
 #include "../../common/verilator_harness.hpp"
 #include "../../common/gptp_launch_observer.hpp"
+#include "../../common/mbx_dp_fields.hpp"
 #include "ctrl_plat_csr.h"
 #include "ctrl_plat_io.h"
 #include "ctrl_plat_policy_gen.h"
@@ -178,7 +179,7 @@ struct Bench {
     std::uint64_t eff_first_up = 0;    // the effective link's first rise
     std::uint64_t sw_down = 0;         // LINK_CTRL[0] seen at 0
     std::uint64_t est_down = 0;        // the guard's estimate seen at 0
-    std::uint64_t ctl_up_before = 0;   // o_ctl_link_up seen up before the publication
+    std::uint64_t ctl_up_before = 0;   // o_ctl_evt.link_up seen up before the publication
     bool eff_seen_up = false;
 
     void edge() {
@@ -322,7 +323,8 @@ struct Bench {
         if (eff && !eff_seen_up) { eff_seen_up = true; eff_first_up = cyc; }
         if (!r->milan_datapath__DOT__cfg_sw_link && !sw_down) sw_down = cyc ? cyc : 1;
         if (!r->milan_datapath__DOT__linkg_est_w && !est_down && dut->axis_resetn) est_down = cyc;
-        if (dut->o_ctl_link_up && (published_at == 0 || cyc < published_at) && !ctl_up_before) ctl_up_before = cyc;
+        const bool ctl_up = milan::tb::get(dut, milan::tb::mbx_evt_dp_t::link_up);
+        if (ctl_up && (published_at == 0 || cyc < published_at) && !ctl_up_before) ctl_up_before = cyc;
     }
 };
 
@@ -857,7 +859,7 @@ int main(int argc, char** argv) {
     check.dec("no frame crosses the MAC boundary before the firmware's publication", before, 0);
     check.that("the effective link (the gPTP port enable, the mailbox LINK) stays down before the publication",
                publish_ms == 0 ? !b.eff_seen_up : (!b.eff_seen_up || b.eff_first_up >= crossed));
-    check.dec("o_ctl_link_up, the mailbox's LINK level, stays down before the publication", b.ctl_up_before, 0);
+    check.dec("o_ctl_evt.link_up, the mailbox's LINK level, stays down before the publication", b.ctl_up_before, 0);
     if (publish_ms != 0) {
         check.that("the effective link rises with the publication", b.eff_seen_up && b.eff_first_up <= crossed + 4u);
         check.that("frames follow the publication within the window (transmit admitted)", after > 0);

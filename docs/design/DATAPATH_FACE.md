@@ -108,7 +108,7 @@ Two waits rest on what the MAC tells this module:
 ## Hardware or firmware
 
 With `CTRL_SPLIT_P` = 0 the protocol processor runs ADP, AECP, ACMP and SRP, and `KL_maap` runs MAAP. There is no older engine to fall back to.
-With `CTRL_SPLIT_P` = 1 none of them is built. The firmware runs all five and speaks to the datapath over the `i_ctl_*` and `o_ctl_*` ports.
+With `CTRL_SPLIT_P` = 1 none of them is built. The firmware runs all five and speaks to the datapath over the `i_ctl_*` and `o_ctl_*` ports: two byte streams for the frames, and eleven structs of [`KL_mbx_pkg`](../../hdl/milan/mailbox/KL_mbx_pkg.sv).
 [MAILBOX_SPLIT.md](MAILBOX_SPLIT.md) explains the mailbox between them.
 
 ## How to modify

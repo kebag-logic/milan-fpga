@@ -27,7 +27,8 @@ Mark II passes selected control frames through filtered packet mailboxes.
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md#packet-mailbox-interface) defines the mailbox boundary.
 
 Framing, timestamps and media remain fabric responsibilities.
-gPTP stays in fabric until F6, then moves to firmware.
+The fabric gPTP plane owns gPTP today.
+A move to the control CPU [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The generic classifier/queue/CBS input remains inactive in today's shipping boundary.
 
@@ -39,7 +40,7 @@ It covers initialization, policy, state snapshots and diagnostics.
 Interrupt status remains available in the CSR block.
 Media progress remains firmware-independent.
 
-gPTP progress does too, until F6.
+gPTP progress does too, while the fabric plane owns gPTP.
 
 Selected firmware control protocols require bounded mailbox service.
 [NFR-SCOUT-03](../reference/FR_NFR.md#341-control-service-budget-and-normative-timing) defines that obligation.

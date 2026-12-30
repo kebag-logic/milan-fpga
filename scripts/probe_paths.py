@@ -541,6 +541,15 @@ def _cli_ghost_arm(arms: Arms, work: Path) -> None:
                f"exit {result.returncode}: {result.stdout}{result.stderr}")
 
 
+def _map_refused(text: str) -> bool:
+    """Whether the map's reader refuses this text."""
+    try:
+        proof_name_map.parse(text)
+    except ValueError:
+        return True
+    return False
+
+
 def _move_arms(arms: Arms, moved: list[Design]) -> None:
     """A move: each old reference is reported with a new name that exists, and only under the parent."""
     bench = BENCH.replace('"seen_*"', '"seen_r"') + 'public_flat_rd -module "leaf" -var "seen_r"\n'
@@ -548,6 +557,13 @@ def _move_arms(arms: Arms, moved: list[Design]) -> None:
     expected = ("read top__DOT__u_a__DOT__seen_r", 'now -module "leaf"')
     arms.check("a moved name is reported with its new name, a configuration line with its new module",
                len(found) == 2 and all(any(word in f for f in found) for word in expected), "\n".join(found))
+    shaped = "seen_r  u_a.seen_r  only:*-split,gate-a\n"
+    arms.check("a row that names its shapes is read like any other, and written back as it was",
+               found != [] and _findings(moved, bench, shaped) == found
+               and proof_name_map.render(proof_name_map.parse(shaped), "x") == f"# x\n{shaped}", "the findings differ")
+    refused = [text for text in ("only:", "only:a,,b", "only:a;b", "split", "only:a  only:b")
+               if not _map_refused(f"seen_r  u_a.seen_r  {text}\n")]
+    arms.check("a third column that does not name shapes is refused", not refused, f"read: {refused}")
     wrong = _findings(moved, BENCH, "seen_r  u_a.seen_q\n")
     arms.check("a move to a name the candidate lacks is reported",
                any("does not exist in the candidate" in f for f in wrong), "\n".join(wrong))

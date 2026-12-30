@@ -10,7 +10,7 @@
 **What this suite owns.** [`KL_counter_query`](../../../hdl/milan/query/KL_counter_query.sv) as a module: the
 registered selector, the answer muxes and the registered answer that serve the processor's GET_COUNTERS reads. The
 counters themselves, and the path through `milan_datapath` to the processor's face and to the split placement's
-`o_ctl_ctr_*` ports, are the datapath benches' (`milan_dp`) and the split census's (`sw/mailbox/census_split.py`).
+`o_ctl_ctr_ans` port, are the datapath benches' (`milan_dp`) and the split census's (`sw/mailbox/census_split.py`).
 
 ## Contents
 

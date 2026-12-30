@@ -13,7 +13,8 @@ All-fabric stays built and gated until the full qualification (NFR-SCOUT-02).
 Then the processor is deleted and no all-fabric build remains.
 
 Audio, framing, timestamps and ingress filtering remain in fabric.
-gPTP stays in fabric until F6, then moves to firmware.
+The fabric gPTP plane owns gPTP today.
+A move to the control CPU [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines these requirements.
 The implementation inventory below describes the all-fabric build.

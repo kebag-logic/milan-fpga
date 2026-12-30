@@ -115,6 +115,7 @@ LOG_FILTER="$SIM_DIR/litex_log.py"
 #: a red run, and docs/testing/TESTING.md section 2 names the rule.
 INVENTORY=(
   test_cpu_memory_port_cdc
+  test_ctrl_crossing
   test_ctrl_ledger
   test_ctrl_memory
   test_gmii_rx_capture
