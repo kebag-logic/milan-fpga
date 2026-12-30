@@ -189,7 +189,7 @@ Areas follow the directory tree.
 | [docs/design/TALKER_PATH.md](design/TALKER_PATH.md) | maintainer | The talker's stream path: channel map, sample banks and frames | `hdl/ieee1722/aaf`, `tb/verilator/capture_coherence`, `tb/verilator/chmap_capture`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/TIME_SYNC.md](design/TIME_SYNC.md) | maintainer | Time synchronization | `tb/verilator/capture_coherence`, `tb/verilator/milan_dp`, `tb/verilator/ptp`, Milan v1.2, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/TRACE_LOGGING.md](design/TRACE_LOGGING.md) | firmware developer | Fault tracing: bare-metal DRAM ring and workstation bundles | `sw/trace` | current | no recorded contradiction | area lane | design |
-| [docs/design/ZYNQ_ARM_HOST.md](design/ZYNQ_ARM_HOST.md) | maintainer | The Zynq-7020's ARM as control host | `sw/litex`, `hdl/milan/chi` | current | no recorded contradiction | area lane | design |
+| [docs/design/ZYNQ_ARM_HOST.md](design/ZYNQ_ARM_HOST.md) | maintainer | The Zynq-7020's ARM as control host | `sw/litex`, `hdl/common/csr`, `hdl/milan/chi` | current | no recorded contradiction | area lane | design |
 
 ### docs/development
 
