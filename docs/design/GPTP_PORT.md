@@ -52,13 +52,15 @@ The responder answers a neighbour's Pdelay_Req in the fabric, because that answe
 
 ## The records and the words
 
-The port is one block of the [host window](../reference/CHI_CONTRACT.md), with rings and byte order as in the [mailbox](../reference/MAILBOX_CONTRACT.md#records). Each network port has one ring in each direction.
+The port is one block of its own in the [host window](../reference/CHI_CONTRACT.md), the same on every host, with rings and byte order as in the [mailbox](../reference/MAILBOX_CONTRACT.md#records). Each network port has one ring in each direction.
+#884 first planned channels of the mailbox. A block of its own lets a host give gPTP to a program of its own with its own interrupt line, and the window's `SW_GPTP` bit says that the block is there.
 An in record is three header words and then ceil(`LEN`/4) words of payload. An out record has one header word. A frame travels Ethernet header first, without FCS or padding. Bits not named are 0.
 Once built, the two tables become a generated contract like the mailbox's.
 
 | Ring | Word | Bits | Field | Meaning |
 |---|---|---|---|---|
 | in | 0 | `[31:28]` | `KIND` | 1: a received frame. 2: the time of a sent frame |
+| in | 0 | `[27:24]` | `GEN` | the low four bits of `LINK`'s `GEN` at the instant of the time. A time or a frame of an earlier link is thrown away: [#1347](https://github.com/kebag-logic/milan-fpga/issues/1347) shows what happens without it |
 | in | 0 | `[23:16]` | `STEP` | `STEPS` of the clock at the instant of the time. Two times with different `STEP` are never subtracted: the stamp unit's fifth rule |
 | in | 0 | `[15]` | `OK` | 0: the time is not certain and must not be used |
 | in | 0 | `[14]` | `MISSED` | at least one record before this one was lost |
@@ -98,7 +100,8 @@ The fabric refuses an out record that is no gPTP frame, is longer than 586 bytes
 | Pdelay_Resp_Follow_Up | responder | 0 | responseOriginTimestamp: the time of its Pdelay_Resp | none |
 | Announce, Signaling | software | 0 | none | none |
 
-Every correctionField is 0: a time has no fraction of a nanosecond.
+The table holds for one network port. There every correctionField is 0: a time has no fraction of a nanosecond.
+With two network ports in one gPTP domain it changes for Follow_Up: the master port passes the grandmaster's time on (IEEE 802.1AS-2011 10.2.11, 11.2.14.2.3), so the software copies preciseOriginTimestamp and fills correctionField and the rate ratio from the received Follow_Up, the link delay and the `TIME` of the two Syncs. The port does not change.
 The fabric reads no field of a received frame. The frame passes whole, so the software reads the correctionField and the rate ratio that a bridge wrote.
 
 Six times decide the quality. A bench reads each from outside and compares it with the clock at the instant that it names:
@@ -124,16 +127,15 @@ In half a second come 4 Sync (58 bytes, 18 words each), 4 Follow_Up (90 bytes, 2
 Left out, because the port works without them:
 
 - **A set to an absolute time.** A step by the difference to `NOW` does it.
-- **A ring for the times of sent frames, and a link record.** The times travel in the in ring, and the stamp unit's third rule covers a change of the link.
+- **A ring for the times of sent frames, and a link record.** The times travel in the in ring, and `GEN` in each record tells a change of the link. The stamp unit's third rule stays, but it no longer hangs on 10 ms alone.
 - **A copy of the responder's exchanges.** Its times are on the wire.
 - **A rate limit, a tick, the station's address.** A full ring drops and counts. The software has time base and address from its host.
 
 | Open | What settles it |
 |---|---|
-| #884 planned channels of the mailbox. This page takes a block of its own, so that a host can give gPTP to a program of its own with its own interrupt line. `SW_GPTP` then says that the block is there | the owner of #884, before the contract is generated |
 | Does software reach the engine's figures? | the comparison of #884 against a modelled peer, with a correctionField and a rate ratio that are not 0 and all six times compared |
 | The 10 ms after which the software closes a sent frame | the stamp unit's page: checked with the way from the ring to the MAC |
-| Half a second, on each host | a long run under full load with `DROPS` at 0 |
+| Half a second is a draft until a host is measured | a long run on each host under full load with `DROPS` at 0 |
 | Two ports: flexPTP runs one port today | a design before the first image with two ports |
 | The responder is a draft outside the tree, without the step rule. The stamp unit is in no product, and its bench has gaps ([#1342](https://github.com/kebag-logic/milan-fpga/issues/1342)) | their own pull requests, before the port is built |
 | Does the software keep its rate when the grandmaster is lost? The port holds `RATE` | a run of the comparison ([#1352](https://github.com/kebag-logic/milan-fpga/issues/1352)) |
