@@ -1709,8 +1709,8 @@ void Suite<Bench, Check>::check_tokens_apart() {
 }
 
 // Every channel's four counters by value (#1321). No two counters of a channel
-// hold the same count, and no two channels the same drops or refusals, so a
-// counter read at another's address shows.
+// hold the same count, so one read at the address of another of its channel
+// shows. RX_PASS is the same for some channels: exchanged there, it does not.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_counters_of_every_channel() {
     static const std::uint32_t kBurst[MBX_N_CH] = MBX_CH_RATE_BURST_TBL;

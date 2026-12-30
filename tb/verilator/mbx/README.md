@@ -531,7 +531,7 @@ number of each named read select.
 | Check | What it expects |
 |---|---|
 | W | with a write on the port: the write decode of the bound-talker, publication and face blocks names the register, interface and entry the contract has there; a word of a transmit ring writes that word of that ring with that data, and every other word none; a read, and a write with any strobe missing, writes no ring |
-| R | the same three blocks' read decode, a clock after the request; a word of the event ring or of a receive ring reads that word of that ring, the answer is what stands there, and it is no register read; every other word reads no ring |
+| R | the same three blocks' read decode, a clock after the request; a word of the event ring or of a receive ring reads that word of that ring, the answer is what stands there, and it is no register read; every other word reads no ring, and no write does, whole or with a strobe missing. A word that names nothing a host reads answers 0, each time right after an answer of all ones |
 | S | the read select with this register's name is set, and no other; at a word that no host may read, none |
 | G | GM_HI and DOMAIN keep the grandmaster that the last read of GM_LO showed: the identity and the domain change before a read and before a write of every word of the window, and only a read of the interface's own GM_LO takes the new ones |
 | L1 | a register read one clock after its write gives the new value |

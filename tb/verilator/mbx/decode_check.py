@@ -11,8 +11,10 @@ bound-talker, publication and face blocks the write side and the read side
 must each name the register, interface and entry that the contract has there.
 A word of a transmit ring must write that word of that ring, and no other
 word any; a word of the event ring or of a receive ring must read that word of
-that ring, and give it to the host. The other registers have no decode of
-their own to look at, so their writes are judged by what they do: see L7 below.
+that ring, and give it to the host. A word that names nothing a host reads
+must answer 0, whatever the read before it answered. The other registers have
+no decode of their own to look at, so their writes are judged by what they do:
+see L7 below.
 At every word that the contract lets a host read, the read multiplexer must
 set that register's select and no other, and none at any other word. The
 grandmaster's snapshot is taken by a read of GM_LO and by no other access. A
@@ -77,7 +79,7 @@ CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8")
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication")
-PLANTS = 45
+PLANTS = 48
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -198,6 +200,13 @@ DEFECTS = (
            r".rd_addr_i (\1 & $clog2(\2)'(\2 / 2 - 1))", 1, ("R",)),
     Defect("a read of one receive ring gives the word of another", "tree",
            r"(4'd5:    host_rdata_o = )maap_rx_rdata_w", r"\1srp_rx_rdata_w", 1, ("R",)),
+    Defect("a word without a register gives the answer before it", "tree",
+           r"if \(rd_q_r\) (reg_rdata_r <= reg_rdata_w;)", r"if (rd_q_r && |rd_hit_w) \1", 1, ("R",)),
+    Defect("one word without a register gives the answer before it", "tree",
+           r"if \(rd_q_r\) (reg_rdata_r <= reg_rdata_w;)", r"if (rd_q_r && rd_off_w != AW2_C'(32'h00FC)) \1", 1,
+           ("R",)),
+    Defect("a whole write anywhere reads a receive ring too", "tree",
+           r"\.rd_en_i   \(srp_rx_host_w\)", ".rd_en_i   (srp_rx_host_w || wr_w)", 1, ("R",)),
     Defect("a transmit ring takes the halves of its data exchanged", "tree",
            r"(\.wr_en_i   \(srp_tx_host_w\),\n.*\n    \.wr_data_i \()host_wdata_i\)",
            r"\1{host_wdata_i[15:0], host_wdata_i[31:16]})", 1, ("W",)),
@@ -471,7 +480,7 @@ def access_table(contract: Contract) -> list[str]:
             f"constexpr unsigned ACTING[] = {{{', '.join(f'{offset:#x}u' for offset in acting_words(contract))}}};",
             *(f"constexpr unsigned {name} = {named[name].offset:#x}u;"
               for name in ("IRQ_STATUS", "IRQ_ENABLE", "TMR_CMD", "EVT_HEAD", "EVT_TAIL", "BUS_ERR", "FILTER_EN",
-                           "MAAP_BASE_LO", "MAAP_BASE_HI", "MAAP_COUNT")),
+                           "OWN_EID_HI", "MAAP_BASE_LO", "MAAP_BASE_HI", "MAAP_COUNT")),
             f"constexpr unsigned MAAP_RX_PASS = {rx_pass:#x}u;",
             f"constexpr unsigned ARM_TIMER_0 = {1 << next(f.lsb for f in timer.fields if f.name == 'OP'):#x}u;",
             f"constexpr unsigned ALL_OPEN = {bits(named['FILTER_EN']):#x}u;",
