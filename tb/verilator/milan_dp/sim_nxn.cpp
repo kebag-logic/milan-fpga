@@ -4918,7 +4918,7 @@ class NxnDatapathHarness {
     }
     uint32_t dynmap_out_store(uint32_t k) {
         const uint32_t v = (dut->rootp->milan_datapath__DOT__amap_out_owner_v_r >> k) & 1u;
-        const uint32_t w = dut->rootp->milan_datapath__DOT__amap_out_cluster_r[(16 * k) / 32];
+        const uint32_t w = dut->rootp->milan_datapath__DOT__amap_out_cluster_w[(16 * k) / 32];
         return (v << 16) | ((w >> ((16 * k) % 32)) & 0xFFFFu);
     }
 
@@ -8433,8 +8433,8 @@ class NxnDatapathHarness {
                 }
             #if NSTREAMS_TB == 8
             const uint32_t gv = vfield(dut->rootp->milan_datapath__DOT__amap_out_owner_v_r, k, 1);
-            const uint32_t go = vfield(dut->rootp->milan_datapath__DOT__amap_out_owner_r, 16 * k, 16);
-            const uint32_t gc = vfield(dut->rootp->milan_datapath__DOT__amap_out_cluster_r, 16 * k, 16);
+            const uint32_t go = vfield(dut->rootp->milan_datapath__DOT__amap_out_owner_w, 16 * k, 16);
+            const uint32_t gc = vfield(dut->rootp->milan_datapath__DOT__amap_out_cluster_w, 16 * k, 16);
             if (gv != v || (v && (go != own || gc != word))) off++;
             #else
             (void)v;

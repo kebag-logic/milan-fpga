@@ -410,16 +410,15 @@ ARMS: tuple[Arm, ...] = (
         "                <= 1'b1;",
         edit("output", RM_MAP, RM_DUP_WRITE, CL_FREE, CL_SAME, CL_MAP, PB_ACCEPT, *LATER_ADD)),
     Arm("an output ADD's claim writes the map before the commit",
-        "                amap_edit_oclaim_cluster_r[\n"
-        "                  amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;",
-        "                amap_edit_oclaim_cluster_r[\n"
-        "                  amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;\n"
+        "                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);",
+        "                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);\n"
         "                amap_out_owner_v_r[amap_edit_out_key_w] <= !amap_edit_remove_r;\n"
-        "                amap_out_cluster_r[amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;",
+        "                amap_out_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]\n"
+        "                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);",
         edit("output", CL_MAP, PB_ACCEPT, *LATER_ADD)),
     Arm("the output commit stores cluster 0 whatever the claim",
         "                                      : amap_edit_oclaim_cluster_r[",
-        "                                      : 16'd0 & amap_edit_oclaim_cluster_r[",
+        "                                      : AMAP_OUT_CLUSTER_W_C'(0) & amap_edit_oclaim_cluster_r[",
         edit("output", PB_MAP)),
     # the input port: its claim is on the cluster
     Arm("the input walk lists no mapping",
