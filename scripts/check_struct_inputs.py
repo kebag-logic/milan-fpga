@@ -44,7 +44,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATAPATH = ROOT / "hdl/milan/milan_datapath.sv"
 SOC = ROOT / "sw/litex/milan_soc.py"
 #: Other files that wire the datapath, for a simulation or a test image.
-OTHERS = (ROOT / "sw/litex/milan_sim.py", ROOT / "sw/litex/milan_jtag_image.py")
+OTHERS = tuple(ROOT / "sw/litex" / name for name in (
+    "milan_sim.py", "milan_zynq_fabric.py", "milan_jtag_image.py", "milan_arm_image.py"))
 
 #: An input of a type that a package declares: `input [wire] [package::]name_t [range] name`.
 _STRUCT_INPUT = re.compile(r"input\s+(?:(?:wire|logic|reg|var)\s+)?((?:\w+::)?\w+_t)\b\s*(?:\[[^\]]*\]\s*)*(\w+)")

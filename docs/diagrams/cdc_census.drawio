@@ -1,6 +1,6 @@
-<mxfile host="app.diagrams.net"><diagram name="cdc-census"><mxGraphModel dx="1600" dy="1000" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1462" pageHeight="1808" math="0" shadow="0"><root><mxCell id="0"/>
+<mxfile host="app.diagrams.net"><diagram name="cdc-census"><mxGraphModel dx="1600" dy="1000" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1462" pageHeight="1826" math="0" shadow="0"><root><mxCell id="0"/>
 <mxCell id="1" parent="0"/>
-<mxCell id="title" value="Clock-domain crossings - the census (33 in the RTL, 42 in the SoC sources). GENERATED from hdl/**/*.sv + sw/litex/*.py." style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;fontSize=20;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="20" width="1500" height="44" as="geometry"/></mxCell>
+<mxCell id="title" value="Clock-domain crossings - the census (33 in the RTL, 43 in the SoC sources). GENERATED from hdl/**/*.sv + sw/litex/*.py." style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;fontSize=20;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="20" width="1500" height="44" as="geometry"/></mxCell>
 <mxCell id="p0" value="cdc_pulse  x15
 single-cycle pulse, toggle + synchroniser" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E8F5E9;strokeColor=#2E7D32;fontSize=12;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1"><mxGeometry x="60" y="160" width="320" height="60" as="geometry"/></mxCell>
 <mxCell id="p1" value="cdc_handshake  x7
@@ -88,6 +88,7 @@ MultiReg  link_status.fields.full_duplex  -  to milan_cd (milan_soc.py)
 MultiReg  mii_mode  -  to maceth_tx (milan_soc.py)
 MultiReg  reboot_phy_hold  -  to sys (milan_soc.py)
 MultiReg  held  -  to sys (milan_soc.py)
+MultiReg  registers_irq  -  to sys (milan_soc.py)
 MultiReg  reboot  -  to dp.milan_cd (milan_soc.py)
 reset  cd_eth_tx  -  from eth_reset (milan_gmii_mii.py)
 reset  cd_eth_rx  -  from eth_reset (milan_gmii_mii.py)
@@ -100,5 +101,5 @@ reset  cd_audio_tdm  -  from ~audio_mmcm_locked (milan_soc.py)
 reset  cd_macsys  -  from ResetSignal(&#x27;sys&#x27;) | reinit | mode_reinit (milan_soc.py)
 reset  cd_maceth_tx  -  from ResetSignal(&#x27;eth_tx&#x27;) | eth_rst | mode_rst (milan_soc.py)
 reset  cd_maceth_rx  -  from ResetSignal(&#x27;eth_rx&#x27;) | eth_rst | mode_rst (milan_soc.py)
-reset  cd_macdp  -  from ResetSignal(milan_cd) | reinit | mode_reinit (milan_soc.py)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECEFF1;strokeColor=#455A64;fontSize=12;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1"><mxGeometry x="60" y="810" width="1342" height="784" as="geometry"/></mxCell>
-<mxCell id="claim" value="What this census can and cannot show: it shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex (not test_*, gen_*) of a part that scripts/soc_crossings.py reads. It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes. RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report are for that." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFEBEE;strokeColor=#C62828;fontSize=12;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1"><mxGeometry x="60" y="1606" width="1342" height="92" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>
+reset  cd_macdp  -  from ResetSignal(milan_cd) | reinit | mode_reinit (milan_soc.py)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ECEFF1;strokeColor=#455A64;fontSize=12;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1"><mxGeometry x="60" y="810" width="1342" height="802" as="geometry"/></mxCell>
+<mxCell id="claim" value="What this census can and cannot show: it shows every use of the four primitives in hdl/**/*.sv, and every call in the product files of sw/litex (not test_*, gen_*) of a part that scripts/soc_crossings.py reads. It CANNOT show a crossing built some other way: inside a LiteX core, such as the FIFOs of LiteEth, or as a bare assignment between two clocked processes. RTL simulation cannot show metastability safety. The constraint files and the synthesis CDC report are for that." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFEBEE;strokeColor=#C62828;fontSize=12;align=left;verticalAlign=top;spacingLeft=8;spacingTop=4;" vertex="1" parent="1"><mxGeometry x="60" y="1624" width="1342" height="92" as="geometry"/></mxCell></root></mxGraphModel></diagram></mxfile>

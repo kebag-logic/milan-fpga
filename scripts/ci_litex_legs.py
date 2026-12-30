@@ -41,6 +41,9 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 72,
+    #: measured locally on two CPUs without a compiler cache (86 s, and 5 s for test_milan_arm_image) x the #998 factor
+    #: 1.41, stand-ins until their first hosted verdict rows
+    "test_ctrl_arm_window": 121,
     #: #1230: measured locally on two CPUs in the LiteX worker's environment (75, 73 and 22 s), the first two with
     #: their CPU netlist new and the generator compiled before (GENERATORS), x the #998 factor 1.41, stand-ins until
     #: their first hosted verdict rows
@@ -55,6 +58,7 @@ SECONDS = {
     "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
+    "test_milan_arm_image": 7,
     #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
     #: measured locally (15, 2, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows

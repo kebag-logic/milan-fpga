@@ -986,7 +986,10 @@ of the control host interface window. `test_nvm_split_target.py` runs the
 self-test of [`nvm_split_target`](../../tb/verilator/nvm_split_target/README.md),
 its graders and planted defects without the simulation, which takes hours. A
 member passes only when its simulation exits 0 and prints its verdict
-([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). The first two need
+([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). `test_ctrl_arm_window.py` runs
+[`ctrl_arm_window`](../../tb/verilator/ctrl_arm_window/README.md) in the same
+way: the same window on an ARM's bus, alone and in the whole image for the
+Zynq-7020 test board. It needs neither the RV32 SDK nor the CPU generator. The first two need
 the packages of `sw/litex/platform_image_pins.txt`. To add one, write
 the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
 in `scripts/ci_litex_legs.py`.
@@ -1075,8 +1078,12 @@ under 64 octets.
 [`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
 [the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It
 checks the port's reset, the constraint calls and the pin delays.
+[`test_milan_arm_image.py`](../../sw/litex/test_milan_arm_image.py) does the
+same for the image whose host is the ARM. It also wants one processing system
+with the clock, the window and the interrupt on it, and no processor in the
+fabric.
 
-[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these five and
+[`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these six and
 judges their planted defects. The harness must print one verdict for each
 check. The defect must fail exactly the checks named with it. A harness that
 crashes is an error, not a caught defect.

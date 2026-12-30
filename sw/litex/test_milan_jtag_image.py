@@ -18,25 +18,19 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
-import contextlib
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import NamedTuple
 
 from bench_verdicts import bench_main, caught, replaced
+from entity_files import entity_files
 from milan_ksz9031_starter import TX_SKEW, TX_SKEW_AT_RESET
 from milan_rgmii_ksz9031 import TX_IO_HZ
 from milan_zynq_clock import SOURCES
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "builder"))
-import endstation_builder as eb  # noqa: E402
-
-#: Any configuration with one stream each way will do; it names another board, which this image does not read.
-CONFIG = HERE.parents[1] / "configs/endstation_ax7101_1x1_tdm8.yaml"
 PORT = 1
 
 #: The Tcl commands of E2, in order. The first is for the clock source "phy" only.
@@ -65,20 +59,9 @@ class Image(NamedTuple):
 
 
 def export(work: Path) -> dict[str, Image]:
-    """Export the image for each clock source, as a user does: {clock source: its files}.
-
-    The image finds the builder's files only in the checkout, by the configuration's name. So each run has a copy with
-    a name of its own there, and removes what the builder wrote.
-    """
-    config = work / f"{CONFIG.stem}_{work.name}.yaml"
-    shutil.copy(CONFIG, config)
-    entity = HERE.parent / "builder/out" / config.stem
-    try:
-        with contextlib.redirect_stdout(None):
-            eb.build(str(config), placement="split")
+    """Export the image for each clock source, as a user does: {clock source: its files}."""
+    with entity_files(work) as entity:
         return {source: read_image(work / source / "gateware") for source in run_exports(work, entity)}
-    finally:
-        shutil.rmtree(entity, ignore_errors=True)
 
 
 def run_exports(work: Path, entity: Path) -> list[str]:
@@ -108,6 +91,12 @@ def port_waits(verilog: str) -> bool:
     return len(resets) == 1 and re.search(r"\| \(~\w*running\)", resets[0]) is not None
 
 
+def pads_packed(xdc: str) -> bool:
+    """Whether exactly the transmit data and control pins are asked to have their registers in the pads."""
+    packed = re.findall(r"^set_property IOB TRUE \[get_ports \{?([\w\[\]*]+)\}?\]$", xdc, re.MULTILINE)
+    return sorted(packed) == [f"eth{PORT}_tx_ctl", f"eth{PORT}_tx_data[*]"]
+
+
 def pin_delays(constraints: str) -> bool:
     """Whether `kl_rgmii_constraints` has the delays that follow from the datasheet, at both edges of each clock."""
     early = (TX_SKEW_AT_RESET - TX_SKEW) * SKEW_STEP
@@ -126,12 +115,11 @@ def check(image: Image, source: str) -> dict[str, bool]:
     """The verdict of each check on one exported image."""
     called = [line.split()[0] for line in image.tcl.splitlines() if line.split()]
     commands = COMMANDS if source == "phy" else COMMANDS[1:]
-    packed = re.findall(r"^set_property IOB TRUE \[get_ports \{?([\w\[\]*]+)\}?\]$", image.xdc, re.MULTILINE)
     return {
         "E1": port_waits(image.verilog),
         "E2": [name for name in called if name in COMMANDS] == list(commands)
               and f"\nkl_rgmii_constraints {PORT}\n" in image.tcl,
-        "E3": sorted(packed) == [f"eth{PORT}_tx_ctl", f"eth{PORT}_tx_data[*]"],
+        "E3": pads_packed(image.xdc),
         "E4": pin_delays(image.constraints),
         "E5": re.search(r" \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\0*$", image.identifier) is not None,
     }
