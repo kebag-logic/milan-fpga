@@ -26,9 +26,22 @@ constexpr unsigned kPdelayResp = 0x3;
 constexpr unsigned kFollowUp = 0x8;
 constexpr unsigned kPdelayRespFollowUp = 0xA;
 constexpr unsigned kAnnounce = 0xB;
+inline const char *name_of(unsigned type)
+{
+	switch (type) {
+	case kSync: return "Sync";
+	case kPdelayReq: return "Pdelay_Req";
+	case kPdelayResp: return "Pdelay_Resp";
+	case kFollowUp: return "Follow_Up";
+	case kPdelayRespFollowUp: return "Pdelay_Resp_Follow_Up";
+	case kAnnounce: return "Announce";
+	default: return "message";
+	}
+}
 // places in a frame, from the destination address
 constexpr size_t kType = 14;
 constexpr size_t kFlags = 20;
+constexpr size_t kCorrection = 22;
 constexpr size_t kSourcePort = 34;
 constexpr size_t kSequence = 44;
 constexpr size_t kBody = 48;
@@ -46,17 +59,31 @@ inline uint64_t get_be(const Bytes &f, size_t at, unsigned n)
 		v = v << 8 | f[at + i];
 	return v;
 }
-inline void put_time(Bytes &f, size_t at, uint64_t ns)
-{
-	put_be(f, at, ns / 1000000000u, 6);
-	put_be(f, at + 6, ns % 1000000000u, 4);
-}
-inline uint64_t get_time(const Bytes &f, size_t at)
-{
-	return get_be(f, at, 6) * 1000000000u + get_be(f, at + 6, 4);
-}
 inline unsigned type_of(const Bytes &f) { return f[kType] & 0xFu; }
 inline uint16_t sequence_of(const Bytes &f) { return uint16_t(get_be(f, kSequence, 2)); }
+
+struct PortIdentity {
+	uint64_t clock;
+	uint16_t port;
+	bool operator==(const PortIdentity &o) const { return clock == o.clock && port == o.port; }
+};
+inline PortIdentity port_at(const Bytes &f, size_t at) { return {get_be(f, at, 8), uint16_t(get_be(f, at + 8, 2))}; }
+
+// correctionField: signed, in ns times 2^16 (IEEE 802.1AS-2011 11.4.2.4)
+inline Real correction_of(const Bytes &f) { return Real(int64_t(get_be(f, kCorrection, 8))) / 65536; }
+// A frame's time is its timestamp, in whole ns, and its correction (11.2.15.2.4, 11.4.4.2.1).
+inline Real time_of(const Bytes &f)
+{
+	return Real(get_be(f, kBody, 6) * 1000000000u + get_be(f, kBody + 6, 4)) + correction_of(f);
+}
+// `time` as a timestamp that is `corrected` ns before it, cut to whole ns, and the rest as the correction
+inline void put_time(Bytes &f, Real time, Real corrected = 0)
+{
+	const uint64_t stamp = uint64_t(std::floor(time - corrected));
+	put_be(f, kBody, stamp / 1000000000u, 6);
+	put_be(f, kBody + 6, stamp % 1000000000u, 4);
+	put_be(f, kCorrection, uint64_t(int64_t(std::floor((time - Real(stamp)) * 65536))), 8);
+}
 
 // A clock: its time at one instant of the bench, and its rate from there on.
 class Clock
@@ -88,13 +115,14 @@ struct Grandmaster {
 	uint16_t steps_removed = 0;
 	uint16_t time_base = 0;  // gmTimeBaseIndicator
 	Clock clock;             // the time that its Sync carries
+	Real residence = 0;      // ns from its own Sync to the peer's; it travels in the correction
 };
 
 // The frames that the peer sends.
 class PeerFrames
 {
 public:
-	explicit PeerFrames(uint64_t clock_id) : id_(clock_id) {}
+	explicit PeerFrames(const PortIdentity &port) : port_(port) {}
 
 	Bytes sync(uint16_t seq) const
 	{
@@ -106,11 +134,11 @@ public:
 	Bytes follow_up(uint16_t seq, const Grandmaster &gm, Real sent, Real local_rate) const
 	{
 		Bytes f = message(kFollowUp, 76, seq, 2, -3);
-		put_time(f, kBody, uint64_t(std::llround(sent)));
+		put_time(f, sent, gm.residence);
 		put_be(f, 58, 0x0003001C, 4);  // organization extension, 28 octets
 		put_be(f, 62, 0x0080C2000001, 6);
 		const Real ratio = gm.clock.rate() / local_rate - 1;
-		put_be(f, 68, uint32_t(int32_t(std::llround(ratio * 0x1p41L))), 4);  // cumulativeScaledRateOffset
+		put_be(f, 68, uint32_t(int32_t(std::floor(ratio * 0x1p41L))), 4);  // cumulativeScaledRateOffset, 11.4.4.3.6
 		put_be(f, 72, gm.time_base, 2);
 		return f;
 	}
@@ -118,6 +146,7 @@ public:
 	{
 		const unsigned path = gm.steps_removed ? 2 : 1;
 		Bytes f = message(kAnnounce, 68 + 8 * path, seq, 5, 0);
+		f[kFlags + 1] = 0x08;  // ptpTimescale, Table 10-6
 		f[61] = gm.priority1;
 		put_be(f, 62, 0xF822436A, 4);  // clockClass 248, clockAccuracy 0x22, variance 0x436A
 		f[66] = 248;                   // priority2
@@ -128,7 +157,7 @@ public:
 		put_be(f, 80, 8 * path, 2);
 		put_be(f, 82, gm.id, 8);
 		if (path == 2)
-			put_be(f, 90, id_, 8);
+			put_be(f, 90, port_.clock, 8);
 		return f;
 	}
 	Bytes pdelay_req(uint16_t seq) const { return message(kPdelayReq, 54, seq, 5, 0); }
@@ -153,8 +182,8 @@ private:
 		f[kType] = uint8_t(0x10 | type);
 		f[15] = 0x02;
 		put_be(f, 16, length, 2);
-		put_be(f, kSourcePort, id_, 8);
-		put_be(f, kSourcePort + 8, 1, 2);
+		put_be(f, kSourcePort, port_.clock, 8);
+		put_be(f, kSourcePort + 8, port_.port, 2);
 		put_be(f, kSequence, seq, 2);
 		f[46] = control;
 		f[47] = uint8_t(log_interval);
@@ -163,11 +192,11 @@ private:
 	Bytes answer(unsigned type, const Bytes &request, Real time) const
 	{
 		Bytes f = message(type, 54, sequence_of(request), 5, 0x7F);
-		put_time(f, kBody, uint64_t(std::llround(time)));
+		put_time(f, time);
 		std::copy_n(request.begin() + kSourcePort, 10, f.begin() + kRequestingPort);
 		return f;
 	}
-	uint64_t id_;
+	PortIdentity port_;
 };
 
 // The peer's servo as a slave: a step above 20 us, else half of the offset and a tenth into the integral, a pair.

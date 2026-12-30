@@ -929,7 +929,7 @@ margin sets each named entry:
 | `map_query` | 360 s | hosted window 142.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 217.7 s remains (60.5% of budget) |
 | `map_records` | 360 s | hosted window 144.8 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 215.2 s remains (59.8% of budget) |
 | `csr_page` | 720 s | hosted window 124.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 595.7 s remains (82.7% of budget) |
-| `gptp_ab` | 220 s | provisional; no hosted window yet |
+| `gptp_ab` | 400 s | provisional (#884): 71 s local, cold, on four CPUs of its own; 100 s at the hosted factor of 1.41 (25% of budget), and 201 s if a worker is also 2.0 times as slow as its median, the most seen above; an overloaded workstation once took 350 s; no hosted run yet |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |

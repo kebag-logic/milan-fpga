@@ -26,6 +26,13 @@ struct WireSettings {
 	unsigned launch_shift = 0; // transmit clocks that each frame of the plane waits before its preamble
 };
 
+// a frame of the peer at the plane, and the PHC when it arrived
+struct Arrival {
+	Bytes frame;
+	Ps at = 0;
+	Real phc = 0;
+};
+
 class Bench
 {
 public:
@@ -61,15 +68,18 @@ public:
 	}
 	bool link() const { return dut_.link_i; }
 
-	// a frame of the peer, whole behind the MAC; the MAC gives at least 60 octets
-	void receive(Bytes frame)
+	// a frame of the peer that arrives at `in`, whole behind the MAC; the MAC gives at least 60 octets
+	void receive(Bytes frame, Ps in)
 	{
 		if (!link())
 			return;
 		if (frame.size() < 60)
 			frame.resize(60, 0);
-		arriving_.push_back(std::move(frame));
+		arriving_.push_back({std::move(frame), in, phc(in)});
 	}
+	// The last frame that the plane has whole. Frames are 672 ns apart and more, so the stamp of a frame comes before the
+	// next one is whole.
+	const Arrival &last_received() const { return last_received_; }
 	// called with each frame of the plane and the instant at which it leaves, before that instant
 	std::function<void(Bytes, Ps)> on_launch;
 	// called at each datapath clock, after its edge
@@ -154,7 +164,7 @@ private:
 		dut_.rx_tlast_i = 0;
 		if (arriving_.empty())
 			return;
-		const Bytes &f = arriving_.front();
+		const Bytes &f = arriving_.front().frame;
 		uint64_t data = 0;
 		unsigned keep = 0;
 		for (unsigned k = 0; k < 8 && received_ + k < f.size(); k++) {
@@ -167,6 +177,7 @@ private:
 		dut_.rx_tvalid_i = 1;
 		dut_.rx_tlast_i = received_ >= f.size();
 		if (dut_.rx_tlast_i) {
+			last_received_ = std::move(arriving_.front());
 			arriving_.pop_front();
 			received_ = 0;
 		}
@@ -201,7 +212,8 @@ private:
 	Ps eth_until_ = 0;
 	bool mac_reset_ = false;
 	std::multimap<Ps, std::function<void()>> events_;
-	std::deque<Bytes> arriving_;   // frames of the peer behind the MAC
+	std::deque<Arrival> arriving_; // frames of the peer behind the MAC
+	Arrival last_received_;
 	size_t received_ = 0;          // octets of the first one already given to the plane
 	Bytes leaving_;                // the frame that the plane is giving out
 	std::deque<int> gmii_;         // octets for the transmit stream, or kIdle

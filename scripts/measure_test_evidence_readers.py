@@ -289,7 +289,8 @@ DUT_READER_DISPOSITIONS = {
     "tb/verilator/gptp_ab/mutants.py":
         "mutation campaign (#884); it plants one defect of the gPTP plane, its microcode or the bench from its own "
         "table into a copy, builds the copy through the suite's own recipe and requires the limit it names to "
-        "break; make mutants checks every limit on the clean sources first and the tracked source is never edited.",
+        "break; then it forges records of a run and requires the table to refuse each. make mutants checks every "
+        "limit on the clean sources first and the tracked source is never edited.",
     "tb/verilator/tdm_render/master_mutants.py":
         "mutation campaign (#584); it plants one KL_tdm_render_master lane-width defect from "
         "its own table into a copy, elaborates the copy through the suite's own recipe "

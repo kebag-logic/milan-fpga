@@ -228,7 +228,8 @@ CAMPAIGNS = (
              lambda module: firmware((name, [row[:3]]) for name, row in module.PLANTS.items())),
     Campaign("follow_ring/mutants.py", bench("follow_ring") + "mutants", follow_ring),
     Campaign("gptp_ab/mutants.py", bench("gptp_ab") + "mutants",
-             lambda module: (Plant(row.name, ((ROOT / row.file, row.old, row.new),)) for row in module.PLANTS)),
+             lambda module: (Plant(row.name, tuple((ROOT / file, old, new) for file, old, new in row.edits))
+                             for row in module.PLANTS)),
     Campaign("input_loopback/mutants.py", "tb/verilator/input_loopback/mutants.py", rows("PLANTS", "QUEUE", 1)),
     Campaign("input_loopback_dp/mutants.py", "tb/verilator/input_loopback_dp/mutants.py", input_loopback_dp),
     Campaign("mbx/mutants.py", bench("mbx") + "mutants",

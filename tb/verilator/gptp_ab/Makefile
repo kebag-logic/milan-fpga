@@ -3,10 +3,10 @@
 #
 # The fabric gPTP plane against modelled peers (#884).
 #   make            build, and one short run against its limits
-#   make check      the same with one short run of each kind
+#   make check      the same with one short run of each kind, and one with the flood
 #   make figures    the whole table; takes hours of CPU time
 #   make list       the runs of the table
-#   make mutants    planted defects that the short runs must catch
+#   make mutants    planted defects that the short runs must catch, and forged records that the table must refuse
 VERILATOR ?= verilator
 VERILATOR_JOBS ?= 0
 JOBS     ?= 2
