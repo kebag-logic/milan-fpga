@@ -7,7 +7,8 @@
 // decode_table.hpp: what each word of the host window must name. This bench
 // puts every word address on the host port and compares
 //   W  the write side's decode, in the cycle of the request,
-//   R  the read side's decode, in the cycle after it,
+//   R  the read side's decode, in the cycle after it, which a word of a ring
+//      that the host reads must not reach and every other word must,
 //   S  the read multiplexer's selects in that cycle: the one the contract gives
 //      this word, and no other.
 // A decode's fields count only where it names a register; outside they are free.
@@ -176,6 +177,7 @@ int main(int argc, char** argv) {
         compare(write_side, offset, write_side_of(b.root()), want);
         b.tick();
         const bool answered = b.root()->KL_mbx__DOT__rd_q_r;
+        read_side.expect(answered != want.ring, offset, "a register read in its second clock", answered, !want.ring);
         if (answered) compare(read_side, offset, read_side_of(b.root()), want);
         for (unsigned k = 0; k < TERMS; ++k) {
             const bool set = answered && ((b.root()->KL_mbx__DOT__rd_hit_w[k / 32u] >> (k % 32u)) & 1u);

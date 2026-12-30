@@ -54,7 +54,8 @@
    [`decode_main.cpp`](decode_main.cpp)). Every word of the window goes on the
    port; the write side and the read side must each name the register,
    interface and entry the contract has there, and the read multiplexer must
-   set that register's select and no other. Then
+   set that register's select and no other. Only a word of a ring that the
+   host reads is no register read. Then
    [`access_checks.hpp`](access_checks.hpp) asks for reads and writes at
    successive clocks, closer than a bus adapter can, on every register the
    contract stores: a read right behind a write, writes at every clock, a
@@ -63,8 +64,10 @@
    at each of thirteen clocks around a frame's last byte. It runs on four
    contracts, because a decode can be right for the tree's and wrong for
    another the generator accepts: the tree's, two interfaces, a half-empty
-   bound-talker table, and a publication block at another base. Its twelve
-   planted defects follow; each must fail the checks it names and no other.
+   bound-talker table, and a publication block at another base. Its fourteen
+   planted defects follow; each must fail the checks it names and no other. A
+   run counts only when each of its nine checks has reported once and has
+   compared something; six short records show that nothing less is taken.
 
 `make census` runs [`publication_census.py`](../../../sw/mailbox/publication_census.py)
 `--check --selftest` (#665, comments 6092086337, 6094461419, 6097292237 and
