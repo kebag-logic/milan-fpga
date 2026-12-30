@@ -12,6 +12,7 @@ Nothing answers ATDECC in this image.
 - **[3. Load](#3-load)** -- The OpenOCD commands, and what to do when nothing loads.
 - **[4. Read a register](#4-read-a-register)** -- One complete read, with every check.
 - **[5. Judge the image](#5-judge-the-image)** -- The identifier and five registers with their good values.
+- **[6. The image for the ARM](#6-the-image-for-the-arm)** -- What it is, how to export it, and what is not done yet.
 
 ## 1. Build
 
@@ -190,3 +191,40 @@ Read it before and after a measurement: with another count, the measurement is v
 
 The gPTP latencies of this port are not calibrated.
 So its times are off by an unknown constant.
+
+## 6. The image for the ARM
+
+[`milan_arm_image.py`](../../sw/litex/milan_arm_image.py) has the same datapath and port.
+Here the chip's ARM reads and writes the registers, not a JTAG host.
+It does so through the [control host interface](../reference/CHI_CONTRACT.md), at `0x90000000` on its general purpose port 1.
+The interface's interrupt is the ARM's interrupt 61, a level, active high.
+There is no processor in the fabric.
+
+**State:** this image is simulated only.
+It has no timing result, and no board has run it.
+
+It takes the entity files of any configuration with one stream each way, like the image above.
+There is no configuration of this board's own yet.
+
+```
+python3 sw/builder/endstation_builder.py configs/CONFIG.yaml --placement split
+cd sw/litex
+python3 milan_arm_image.py --entity-dir ../builder/out/CONFIG --output-dir IMAGE --port 1
+```
+
+This writes the sources and the constraints. `--build` runs Vivado too.
+
+Every clock of the design comes from FCLK0, so the image has no `--clock-source`.
+The ARM's software must do this first:
+
+1. Set FCLK0 to 100 MHz.
+2. Load the whole image.
+3. Switch the level shifters on, both ways.
+4. Release the reset of general purpose port 1.
+5. Wait 1 ms, so that the design's PLL locks.
+
+**Do not read the window before all five are done.**
+A read then gets no answer, and it stops the ARM's bus and the debugger.
+
+After that every access is answered, also while the PHY's clocks stand still.
+The [simulation](../../tb/verilator/ctrl_arm_window/README.md) checks that, with a bound for the longest wait.
