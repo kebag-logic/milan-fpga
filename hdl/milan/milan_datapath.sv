@@ -4392,6 +4392,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire        dpkt_hdr_p_w;
   wire [31:0] dpkt_hdr_ts_w;
   wire        dpkt_hdr_tv_w;
+  wire        dpkt_hdr_tu_w;
+  wire [7:0]  dpkt_hdr_seq_w;
   KL_aaf_rx_depacketizer #(
     .N_STREAMS_P      (N_STREAMS),
     .FIFO_DEPTH_BYTES (DPKT_FIFO_BYTES_C),
@@ -4417,6 +4419,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .hdr_p_o  (dpkt_hdr_p_w),
     .hdr_ts_o (dpkt_hdr_ts_w),
     .hdr_tv_o (dpkt_hdr_tv_w),
+    .hdr_tu_o (dpkt_hdr_tu_w),
+    .hdr_seq_o (dpkt_hdr_seq_w),
     .pdus_o  (pcmrx_pdus),
     .drops_o (pcmrx_drops),
     .pdu_out_p_o (pcmrx_pdu_p_w), .pdu_out_idx_o (pcmrx_pdu_idx_w),
@@ -4751,6 +4755,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .hdr_p_i      (dpkt_hdr_p_w),
     .hdr_ts_ns_i  (dpkt_hdr_ts_w),
     .hdr_tv_i     (dpkt_hdr_tv_w),
+    .hdr_count_i  (dpkt_hdr_tu_w),
+    .hdr_seq_i    (dpkt_hdr_seq_w),
     //! a copy of the beats that the render path takes
     .s_tdata_i    ({{(INPUT_LOOPBACK_P != 0){amap_in_store_r,
                      (input_loop_invalidate_w || !dom_live_w),

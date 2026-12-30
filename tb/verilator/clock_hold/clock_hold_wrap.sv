@@ -223,6 +223,7 @@ module clock_hold_wrap #(
   ) render_queue (
     .clk_i (clk_i), .rst_n (rst_n),
     .hdr_p_i (hdr_p_i), .hdr_ts_ns_i (hdr_ts_i), .hdr_tv_i (1'b1),
+    .hdr_count_i (hdr_tu_i), .hdr_seq_i (hdr_seq_i),
     .s_tdata_i (pcm_tdata_i), .s_tvalid_i (pcm_tvalid_i), .s_tlast_i (pcm_tlast_i), .s_tuser_i (4'd0),
     .wire_chans_i (4'(N_CH_P)),
     .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w[31:0]), .flush_i (1'b0),
