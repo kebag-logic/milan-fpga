@@ -1487,7 +1487,7 @@ following for that time, and keeps what it has.
    | What the count gives | What happens | What it costs |
    |---|---|---|
    | More than 80 lost PDUs, 10 ms: the interruption time | The number is taken for a repeat or a late PDU. The PDU is dropped and does not move the stream | The PDU; for a real repeat, nothing |
-   | A frame beyond the queue | This PDU is dropped and counts as too early. The next one goes after the last frame | The PDU, 6 frames |
+   | A frame beyond the queue | This PDU is dropped and counts as too early. The next one goes after the last frame, if it fits | The PDU, 6 frames |
    | A frame so near that it could be read before its samples are there | The queue has run empty. The stream starts again at the queue's normal depth, 1 ms | One slip |
 
    The last frame is known for 256 frames after its samples have played, 5.3 ms
@@ -1554,32 +1554,40 @@ shows both ways for one minute:
 An eighth of a millisecond is missing each time. That is a click, which a steady
 tone can make audible. Nobody has listened to it yet.
 
-**After a dropped PDU the stream always comes back to its last frame.** The
-dropped PDU leaves its number, but not its frame. So the next PDU follows the
-last frame directly. That frame stands still while the reader goes on, one
-frame each time. So there is room again within 7 frames, about the time of one
-PDU.
+**After a PDU beyond the queue the stream comes back to its last frame.** The
+dropped PDU leaves its number, but not its frame. So the PDU with the next
+number has its place directly after the last frame. It is dropped too if it
+does not fit there: PDUs that come in a burst can be lost one after the other.
+The last frame stands still while the reader goes on, one frame each time. So
+there is room again within 7 frames, about the time of one PDU.
 
 **A talker that starts again** without a new binding begins with any
 `sequence_num`. While the last frame is known, that number can look like a
 repeat or like a loss.
 
-- Like a repeat: its PDUs are dropped until the last frame is forgotten. That
-  takes about 8 ms at most: up to 128 frames that still wait in the queue, and
-  256 after them. Where 2 ms wait it is 57 PDUs, 7.1 ms.
+- Like a repeat: its PDUs are dropped until one of two things happens. Either a
+  number comes that is higher than the last one: after 50, a talker that starts
+  again with 45 loses six PDUs, and its 51 plays. Or the last frame is
+  forgotten. That takes about 8 ms at most: up to 128 frames that still wait in
+  the queue, and 256 after them. Where 2 ms wait it is 57 PDUs, 7.1 ms.
 - Like a loss: it plays, or its first PDU is dropped and the second plays.
 
 A talker that sends its last second again looks the same. The repeats are
-dropped for that time. Then the rest of that second plays, because nothing
+dropped until the last frame is forgotten. Then the rest of that second plays, because nothing
 tells it from a new start.
 
 **What it does not do.**
 
 - A stream whose `tu` stays 1 for good after a lock ends in LOST. Its last
   rate is kept. A new bind follows it again, by point 2.
-- A talker that sets `tu` more often than every 5 s ends in LOST too.
-- A talker that sets `tu` a little less often than that starts a new hold each
-  time. None of them reaches 15 s, so the lock never falls.
+- A talker that sets `tu` again and again can end in LOST too. A hold ends only
+  with 21 quarters in one piece without an uncertain moment. The quarters run
+  freely, so those take 5 to 5.25 s. What decides is how long `tu` is 0, not how
+  far apart its starts are: 250 ms of `tu` every 5.1 s leave 4.85 s, and the
+  lock falls after 15 s.
+- If `tu` is 0 for 5.25 s or more each time, each hold ends before the next one
+  starts. Then none of them reaches 15 s, unless `tu` itself is 1 for so long,
+  and the lock stays.
 - If the two times still differ after the hold, the end station follows the
   timestamps. LATE_TIMESTAMP and EARLY_TIMESTAMP show it.
 - In a hold these two counters still judge the timestamp. So they can rise

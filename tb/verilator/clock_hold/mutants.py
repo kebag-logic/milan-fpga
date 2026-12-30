@@ -46,6 +46,8 @@ DROPPED = "a repeated or late PDU is dropped, and no other"
 HOLD_ENDS = "the hold ends"
 UNLOCKS = "unlocks of the clock domain"
 HOLDS = "the number of holds"
+HOLD_START = "each hold begins at its first uncertain moment"
+HOLD_END = "each hold that ends does so with the 21st quarter of certain time"
 WHEN = "the sound slips only when the hold ends, or where the row makes it"
 HEARD = "real samples are heard but for lost PDUs and the slip"
 
@@ -65,10 +67,22 @@ PLANTS = (
           "the unlock comes with the 61st quarter of the hold"),
     Plant("the hold ends a quarter late", "HOLD_SRC",
           "HOLD_QTICK_P = 21", "HOLD_QTICK_P = 22", "aaf", "alone-talker-tu",
-          "the hold ends with the 21st quarter of certain time"),
+          HOLD_END),
+    Plant("after the first hold only the fall of the talker's tu starts one", "HOLD_SRC",
+          "wire src_u_w = src_tu_i ? !src_old_r : src_q_r;",
+          "logic held_r;\n  always_ff @(posedge clk_i) held_r <= rst_n && (held_r || (state_r == HOLD_S));\n"
+          "  wire src_u_w = src_tu_i ? !src_old_r && !(held_r && (state_r == FOLLOW_S)) : src_q_r;",
+          "aaf", "two-holds", HOLD_START),
+    Plant("only the first hold ends a quarter late", "HOLD_SRC",
+          "wire uncertain_w = src_u_w || own_u_w;",
+          "logic held_r, tail_r;\n  always_ff @(posedge clk_i) begin\n"
+          "    held_r <= rst_n && (held_r || ((state_r == HOLD_S) && (left_r == '0)));\n"
+          "    tail_r <= src_u_w || own_u_w || (tail_r && !qtick_i);\n  end\n"
+          "  wire uncertain_w = src_u_w || own_u_w || (tail_r && !held_r);",
+          "aaf", "two-holds", HOLD_END),
     Plant("only the fall of the talker's tu counts", "HOLD_SRC",
           "src_tu_i ? !src_old_r : src_q_r", "src_tu_i ? 1'b0 : src_q_r", "aaf", "alone-talker-tu",
-          "the hold begins at the first uncertain moment"),
+          HOLD_START),
     Plant("no sample is ever stored", "QUEUE_SRC",
           "we0_w = pw0_w || inval_w;\n    we1_w = pw1_w || inval_w;", "we0_w = inval_w;\n    we1_w = inval_w;",
           "aaf", "better-grandmaster", "the sound runs when the row begins"),
@@ -95,6 +109,9 @@ PLANTS = (
     Plant("after the first counted PDU every PDU is counted, for ever", "QUEUE_SRC",
           "count_r   <= hdr_count_i;", "count_r   <= hdr_count_i || count_r;", "aaf", "ten-frames-ahead",
           "the sound is at the timestamps' place in the end"),
+    Plant("after the first counted PDU every PDU is counted, between two holds too", "QUEUE_SRC",
+          "count_r   <= hdr_count_i;", "count_r   <= hdr_count_i || count_r;", "aaf", "tu-first-returns",
+          "the sound is at the timestamps' place between two holds"),
     Plant("a place beyond the queue is a jump back over samples that wait", "QUEUE_SRC",
           ": beyond_w ? P_EARLY_S : P_OK_S;\n        if (near_w || (", ": P_OK_S;\n        if (near_w || far_w || (",
           "aaf", "jump-of-10-then-lost", "no sample is older than the one before it"),

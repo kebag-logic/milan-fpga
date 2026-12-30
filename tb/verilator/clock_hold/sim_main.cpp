@@ -61,7 +61,6 @@ struct Limits {
     double unlock_at = -1.0;      //! with an unlock: when
     double lock_from = -1.0;      //! with a lock: not before
     double lock_until = -1.0;     //! and not after
-    double own_tu_until = -1.0;
     bool unlock_at_window_end = false;   //! the servo gives up by itself, at the end of the window that t0 lies in
     int holds = 1;                //! with a hold: how many. The first begins at hold_from, the last ends at hold_until
     bool locked_at_end = true;
@@ -77,20 +76,12 @@ struct Moves {
 //! The rule counts in quarters of a second, and they run freely. So the hold can end one quarter later, and where our
 //! own verdict ends first, that one too
 constexpr double kQuarter = 0.25;
-//! The hold and the unlock come some clocks after what causes them: the receiver's, the hold's and the servo's
-constexpr double kLagUs = 3.0;
-constexpr int kHoldQuarters = 21;
-constexpr int kLostQuarters = 61;
 //! A bound stream plays after its first PDU and the 2 ms of its presentation time
 constexpr double kFirstSample = 0.005;
 //! A jump of sequence_num, or a fall of tu, is heard when its place is read: 57 dropped PDUs, 7.1 ms, and the 2 ms that waited, at most
 constexpr double kJumpHeard = 0.010;
 //! The end of a servo window is known to one tick of its clock, 1 ms; the servo then computes for less than another
 constexpr double kWindowSlack = 0.002;
-//! The queue reads two frames ahead of the pins (IF_LEAD_P). By its timestamp a sample goes to the nearest frame, and
-//! the frame starts some clocks before the bench sees it
-constexpr double kLeadFrames = 2.0;
-constexpr double kPlaceSlack = 0.55;
 
 constexpr Limits with_holds(Limits l, int holds) {
     l.holds = holds;
@@ -217,7 +208,7 @@ const Row kRows[] = {
     {"noisy-syncs", &kFollowing, 12.5, [](Bench& b, double t0) {
          our_breaks(b, t0, {0.0});
          b.story.ours.noise(t0, t0 + 5.0 * kSec, 3e3);
-     }, {3.0, 1, 0, 0.0, 7.0, -1.0, -1.0, -1.0, 2.0}},
+     }, {3.0, 1, 0, 0.0, 7.0}},
     {"changes-for-5s", &kFollowing, 17.5, [](Bench& b, double t0) {
          apart(b, t0, 5.0);
          our_breaks(b, t0, {0.0, 2.0, 4.0, 5.0});
@@ -261,7 +252,7 @@ const Row kRows[] = {
     //! or more: over the servo's 2 ppm, and the lock falls at its end. In 60 s, 40 ppm are 115 frames that the queue has
     //! no room for: at most 20 PDUs of 6 frames are dropped.
     {"tu-first-apart", &kTuFirst, 60.0, [](Bench& b, double t0) { apart(b, t0, kNever); },
-     {kNever, 20, 1, -1.0, -1.0, -1.0, 0.0, 8.0, -1.0, true, 1, true, false}},
+     {kNever, 20, 1, -1.0, -1.0, -1.0, 0.0, 8.0, true, 1, true, false}},
     {"alone-talker-tu", &kAlone, 10.5, [](Bench& b, double t0) { talker_tu(b, t0, 0.25); },
      {3.0, 1, 0, 0.0, 5.25}},
     //! our own verdict was 1 at the lock, and a grandmaster comes
@@ -344,8 +335,6 @@ void run_start(const Options& o, const Start& start, bool crf, Shared& shared) {
 }
 
 bool near(double got, double want, double slack) { return got >= want - 0.05 && got <= want + slack; }
-//! at the quarter that the rule names, and not later than the logic needs
-bool at_quarter(int got, int want, double lag_us) { return got == want && lag_us >= 0.0 && lag_us <= kLagUs; }
 
 //! the samples that the queue never got or did not take
 long missing_frames(const Row& row, const Seen& s) {
@@ -366,8 +355,8 @@ void grade_sound(milan::tb::Checker& check, const std::string& name, const Row& 
         that("real samples are heard from then on", s.heard >= (row.run_s - kFirstSample) * kFramesPerS - s.slip_frames);
     }
     that("no sample is older than the one before it", s.back == 0);
-    if (l.by_time)
-        that("the sound is at the timestamps' place in the end", std::fabs(s.ahead_frames - kLeadFrames) <= kPlaceSlack);
+    if (l.by_time) that("the sound is at the timestamps' place in the end", placed_by_time(s.ahead_frames));
+    that("the sound is at the timestamps' place between two holds", s.bad_place == 0);
     //! the frames are our own clock's, which is up to 100 ppm slow
     that("the row lasts its time", s.frames >= (row.run_s * (1.0 - 100e-6) - 0.001) * kFramesPerS);
 }
@@ -405,14 +394,17 @@ void grade_hold(milan::tb::Checker& check, const std::string& name, const Limits
     const double slack = s.own_tu_until_s < 0.0 ? kQuarter : 2 * kQuarter;
     that("the number of holds", s.holds == l.holds);
     that("the hold begins", near(s.hold_from_s, l.hold_from, slack));
-    that("the hold begins at the first uncertain moment", s.hold_lag_us >= 0.0 && s.hold_lag_us <= kLagUs);
-    if (l.locked_at_end) {
-        that("the hold ends", near(s.hold_until_s, l.hold_until, slack));
-        that("the hold ends with the 21st quarter of certain time", at_quarter(s.end_quarters, kHoldQuarters, s.end_lag_us));
-    }
+    that("each hold begins at its first uncertain moment", s.bad_start == 0);
+    that("each hold that ends does so with the 21st quarter of certain time", s.bad_end == 0);
+    if (l.locked_at_end) that("the hold ends", s.last_hold.ended() && near(s.hold_until_s, l.hold_until, slack));
     if (l.unlock_at < 0.0) return;
     that("the unlock comes at its time", near(s.unlock_s, l.unlock_at, kQuarter));
     that("the unlock comes with the 61st quarter of the hold", at_quarter(s.unlock_quarters, kLostQuarters, s.unlock_lag_us));
+}
+
+void print_hold(const char* which, int number, const Hold& h) {
+    std::printf("    hold %d (%s): from %.2f s, %.1f us after the first uncertain moment; its end at quarter %d after %.1f us\n",
+                number, which, h.from_s, h.lag_us, h.end_quarters, h.end_lag_us);
 }
 
 //! `window_left`: seconds from the row's begin to the end of the servo's window
@@ -423,12 +415,18 @@ void grade(milan::tb::Checker& check, const std::string& name, const Row& row, c
     if (!s.done) return;
     std::printf("%-34s heard %7.3f of %7.3f s  off %7.2f ppm  slips %3d (%ld)  silent %5ld  unlocks %d @%6.2f"
                 "  held slip @%6.3f, at the return %d  lock @%6.2f  hold %6.2f..%6.2f  own tu ..%5.2f  gone %d late %u early %u untimed %u"
-                "  ahead %.2f back %d  begins after %.1f us, ends at quarter %d after %.1f us, lost at %d after %.1f us\n",
+                "  ahead %.2f back %d  lost at quarter %d after %.1f us\n",
                 name.c_str(), static_cast<double>(s.heard) / kFramesPerS, static_cast<double>(s.frames) / kFramesPerS,
                 s.off_ppm, s.slips, s.slip_frames, s.silent, s.unlocks, s.unlock_s, s.held_slip_s, s.return_slips, s.lock_s, s.hold_from_s,
-                s.hold_until_s, s.own_tu_until_s, s.gone_pdus, s.late, s.early, s.untimed, s.ahead_frames, s.back, s.hold_lag_us,
-                s.end_quarters, s.end_lag_us, s.unlock_quarters, s.unlock_lag_us);
+                s.hold_until_s, s.own_tu_until_s, s.gone_pdus, s.late, s.early, s.untimed, s.ahead_frames, s.back,
+                s.unlock_quarters, s.unlock_lag_us);
+    if (s.holds) print_hold("last", s.holds, s.last_hold);
+    if (s.bad_start) print_hold("first with a wrong begin", s.bad_start, s.bad_start_hold);
+    if (s.bad_end) print_hold("first with a wrong end", s.bad_end, s.bad_end_hold);
+    if (s.bad_place) std::printf("    before hold %d the sound was %.2f frames ahead\n", s.bad_place, s.bad_place_frames);
+    if (s.bad_verdict_s >= 0.0) std::printf("    our own verdict is wrong at %.3f s\n", s.bad_verdict_s);
     grade_sound(check, name, row, s);
+    that("our own verdict lasts 2 s after each break", s.bad_verdict_s < 0.0);
     that("the audio clock stays with the talker's", std::fabs(s.off_ppm) <= l.off_ppm);
     grade_moves(check, name, row, s);
     that("unlocks of the clock domain", s.unlocks == l.unlocks);
@@ -438,7 +436,6 @@ void grade(milan::tb::Checker& check, const std::string& name, const Row& row, c
     if (l.unlock_at_window_end)
         that("the unlock comes at the end of the servo's window", std::fabs(s.unlock_s - window_left) <= kWindowSlack);
     if (l.lock_until >= 0.0) that("a lock comes in time", s.lock_s >= l.lock_from && s.lock_s <= l.lock_until);
-    if (l.own_tu_until >= 0.0) that("our own verdict falls 2 s after the break", near(s.own_tu_until_s, l.own_tu_until, kQuarter));
 }
 
 //! the names in a list; one that no row has would grade nothing, so it is refused

@@ -208,7 +208,7 @@ The implementation holds `tu` for 2 to 2.25 s.
 | Element | Decided reaction to one step | This tree |
 |---|---|---|
 | `tu` | Rises on the step; clears after 2 to 2.25 s of holdover | Yes: `KL_ptp_clock_validity` takes the plane's step pulse |
-| Render stage (#386, then #632) | Re-centres in "one bounded, counted event" (decision part b) | Met without a re-centre since #632: the presentation stage `KL_render_queue` places a PDU by its own timestamp against the domain's media event, unless PTP time is [uncertain](MEDIA_CLOCK_FOLLOWING.md#uncertain-time) (#1335), which steps with the PHC, and its frame count does not step. The bounded, counted event is the PDUs stamped in one time base and placed in the other: each is refused and counted (`late_o`, `early_o`), and their frames are one counted slip. Neither a step nor a grandmaster identity change empties or re-centres it; the builder census pins its flush to the bind wipe. Until #632 the #386 setpoint stage re-centred once at the next PDU end, counted in its recentre tally |
+| Render stage (#386, then #632) | Re-centres in "one bounded, counted event" (decision part b) | Met without a re-centre since #632: the presentation stage `KL_render_queue` places a PDU by its own timestamp against the domain's media event, which steps with the PHC, and its frame count does not step. Two kinds of PDU go by the count instead (#1335, [Uncertain time](MEDIA_CLOCK_FOLLOWING.md#uncertain-time)): every PDU during a hold, and at any time a PDU that carries `tu` 1. Where the timestamp places, the bounded, counted event is the PDUs stamped in one time base and placed in the other: each is refused and counted (`late_o`, `early_o`), and their frames are one counted slip. Neither a step nor a grandmaster identity change empties or re-centres it; the builder census pins its flush to the bind wipe. Until #632 the #386 setpoint stage re-centred once at the next PDU end, counted in its recentre tally |
 | Media grid aligner's phase reference | "the render elastic stage (#386) and the media grid aligner's phase reference re-centre in one bounded, counted event" (decision part b) | No re-centre: `KL_media_grid_align.sv` has no PHC or step input. Under CRF selection a step reaches it only through the CRF-steered grid. The CRF servo discards the window a local PHC step lands in (#539); the receiver excludes talker-step rate samples (#546). The servo now excludes every local slew-overlapped window (#545 closed). By [owner decision on #387](https://github.com/kebag-logic/milan-fpga/issues/387#issuecomment-5810378282) the aligner gets no re-centre of its own: part b is met by keeping the step out of its reference, #539 isolating it at the servo and #545 and #546 closing the remaining paths. Option B, an explicit counted re-lock, is revisited only if #545 or #546 cannot close its path |
 | Packet NCO | Not named by the decision | No PHC or step input |
 | CRF servo | Keeps its window guard | Yes: `KL_mmcm_drp_servo` discards the window a local PHC step lands in, trim and integrator held, and counts it in `MCSRV_STAT[15:10]` (#539). It still discards a window above 1024 ppm. The receiver invalidates rate history on tu transitions or timestamp jumps (#546). After 256 clean intervals, sampling resumes; lock and integrator hold meanwhile. Local policy-slew overlap also discards and counts each affected window, including its partial tail (#545 closed). Integrator, trim and LOCKED hold; clean windows resume directly |
@@ -221,7 +221,9 @@ The render stage presents each sample on time (#632).
 
 That is ordinary playback, by timestamps.
 
-A listener whose clock is locked holds instead (#1335).
+In a hold, a PDU goes after its predecessor (#1335).
+
+So does a PDU that carries `tu` 1, hold or not.
 
 [Uncertain time](MEDIA_CLOCK_FOLLOWING.md#uncertain-time) has that rule.
 
@@ -229,7 +231,7 @@ A step moves instants and talkers' timestamps together.
 
 So its queued frames keep their places, and nothing re-centres.
 
-A stepping grandmaster change refuses only the PDUs it splits.
+Where timestamps place, a grandmaster step refuses only split PDUs.
 
 The identity change alone refuses none.
 
@@ -244,6 +246,8 @@ So the restart target is per stream since #387.
 The `milan_dp` gmstep leg drives one 1.5 s grandmaster step.
 
 Its servo never locks, because its MMCM model answers zero.
+
+Its peer sends `tu` 0.
 
 So no hold starts, and timestamps place each PDU.
 
@@ -288,7 +292,7 @@ Each fails `render: every PDU not presented was refused by the stage and counted
 
 No fill exists for a step to drift.
 
-Without a hold, each PDU goes by its own timestamp.
+With no hold and `tu` 0, a PDU follows its timestamp.
 
 [#387's correction](https://github.com/kebag-logic/milan-fpga/issues/387#issuecomment-5802264260) covers the retired #386 stage.
 

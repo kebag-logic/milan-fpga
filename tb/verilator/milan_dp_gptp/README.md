@@ -4,7 +4,7 @@ Run `make` here for the physical integration.
 The shared recipe remains in `../milan_dp/Makefile`.
 It builds one eight-channel TDM8 datapath with gPTP enabled.
 It then grades setup, audio-window and missing-response accounting.
-The normal total is 210 checks: 156 physical, 54 accounting.
+The normal total is 211 checks: 157 physical, 54 accounting.
 The original long spans require `make extended` explicitly.
 Extended mode runs the physical harness alone.
 

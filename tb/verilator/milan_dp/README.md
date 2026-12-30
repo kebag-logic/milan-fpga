@@ -337,7 +337,7 @@ The focused compilation limit is at most four jobs.
 Smaller positive `VERILATOR_JOBS` values remain available.
 
 The original fixed-window scenario spans 18.443565400 simulated seconds over 922178270 cycles.
-The opt-in extended target retains those windows.
+The opt-in extended target retains those windows, and adds the 2.5 s of settling under the peer.
 The default now ends transition windows upon observed public state.
 Polling uses AXI-Lite every simulated millisecond.
 Each reached transition gets another millisecond for packet/publication settling.
@@ -348,7 +348,7 @@ No physical clock, protocol timer, or comparison threshold changes.
 |---|---|
 | Geometry and initial audio | Clock measurement takes about 3.4 ms. Payload warm-up excludes 10 ms. The 20 ms audio window covers 160 PDUs and 960 samples. |
 | First Pdelay | Boot request occurs at 1.2 s. Inspection follows its response and Follow_Up, before the second request. |
-| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP. Original 1.8 s window remains the failure bound. |
+| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP; each audio PDU sent while AECP answers carries `tu`. Original 1.8 s window remains the failure bound. |
 | Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. Every outgoing PDU carries `tu`. |
 | Settling under the peer | The new GM keeps `tu` at 1 for 2 to 2.25 s after its last step of the PHC. Stop when CLKV clears it, within 2.5 s, then compare the public state again. |
 | Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`, under the peer's GM. |
@@ -371,7 +371,7 @@ make -C tb/verilator/milan_dp_gptp VERILATOR_JOBS=4
 ```
 
 The wrapper calls the focused recipe and accounting regressions.
-The physical harness contributes 156 checks.
+The physical harness contributes 157 checks.
 Ten of them grade the transmitted flag words against Table 11-4.
 Setup-abort contributes six; two no-TX controls contribute twenty.
 The missing-response control contributes fourteen additional accounting checks.
@@ -479,7 +479,8 @@ make -C tb/verilator/milan_dp_gptp extended
 ```
 
 Extended mode retains every original fixed-duration audio window.
-The 2026-09-11 extended run passed 137 checks in 3052.05 simulation seconds.
+The last extended run on record is historical: on 2026-09-11, before #1335, it passed 137 checks.
+Its simulation took 3052.05 seconds.
 Both modes execute the same assertions and comparison thresholds.
 The new elapsed-interval assertion also checks five unanswered Pdelay intervals.
 Extended mode is excluded from the default sweep.

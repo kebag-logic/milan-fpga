@@ -354,6 +354,8 @@ class Harness {
     std::vector<uint8_t> query(uint16_t command, uint16_t seq);
     void wire_publication();
     enum class Until { Deadline, Selected, SyncLost, PeerLost, StalledPtp, SelfGm, GmCertain };
+    uint64_t reached_at = 0;   //!< when the last window's transition was seen; 0: it was not
+    bool reached(Until until);
     void audio_window(const char* arm, uint64_t n, int tu, Until until = Until::Deadline);
     void settle_under_the_peer();
     void loss_recovery();
@@ -989,6 +991,9 @@ std::vector<uint8_t> Harness::query(uint16_t command, uint16_t seq) {
 
 void Harness::wire_publication() {
     const uint32_t delay = read(0x6E4);
+    const uint64_t tu0 = tu_bad;
+    const uint64_t tu_comparisons0 = tu_comparisons;
+    require_tu = 1;
     const auto avb = query(0x27, 0x7001);
     check.dec("GET_AVB_INFO length", avb.size(), 62);
     check.dec("GET_AVB_INFO status SUCCESS", avb.size() > 16 ? avb[16] >> 3 : 255, 0);
@@ -996,6 +1001,9 @@ void Harness::wire_publication() {
     check.dec("GET_AVB_INFO delay equals CSR bank", be(avb, 50, 4), delay);
     check.that("GET_AVB_INFO asCapable agrees with CSR", avb.size() > 55 && (avb[55] & 1));
     const auto path = query(0x28, 0x7002);
+    require_tu = -1;
+    check.that("each outgoing PDU carries tu while the getters are answered",
+               tu_comparisons > tu_comparisons0 && tu_bad == tu0);
     check.dec("GET_AS_PATH three-identity wire length", path.size(), 66);
     check.dec("GET_AS_PATH status SUCCESS", path.size() > 16 ? path[16] >> 3 : 255, 0);
     check.dec("GET_AS_PATH control data length", be(path, 16, 2) & 0x7FF, 40);
@@ -1003,6 +1011,24 @@ void Harness::wire_publication() {
     check.hex("GET_AS_PATH GM", be(path, 42, 8), kGm);
     check.hex("GET_AS_PATH parent", be(path, 50, 8), kPeer);
     check.hex("GET_AS_PATH ends with thisClock", be(path, 58, 8), kThisClock);
+}
+
+//! Whether public state shows the transition that a window waits for.
+bool Harness::reached(Until until) {
+    const uint32_t stat = until == Until::Deadline ? 0 : read(0x77C);
+    switch (until) {
+        // Selected names the peer as GM: this station's own
+        // grandmaster role also reads sync (FPGA-gPTP #84). tu is
+        // not judged here: it stays set for 2 to 2.25 s more.
+        case Until::Selected: return (stat & 0x10002) == 0x10002 && pd_answers >= 2 && read_identity(0x624) == kGm;
+        case Until::SyncLost: return (stat & 3) == 1;
+        case Until::PeerLost: return (stat & 0x10000) == 0 && pd_requests >= pd_answers + 5;
+        case Until::SelfGm: return read_identity(0x624) == kThisClock;
+        case Until::GmCertain: return (stat & 3) == 2;
+        case Until::StalledPtp: return stalled_ptp_frames > 0;
+        case Until::Deadline: break;
+    }
+    return false;
 }
 
 void Harness::audio_window(const char* arm, uint64_t n, int tu, Until until) {
@@ -1019,35 +1045,20 @@ void Harness::audio_window(const char* arm, uint64_t n, int tu, Until until) {
     const uint64_t sequence_comparisons0 = sequence_comparisons;
     const uint64_t tu_comparisons0 = tu_comparisons;
     require_tu = tu;
-    if (extended_ || until == Until::Deadline) run_cycles(n);
-    else {
-        // Observe only public state, at 1 ms intervals. The deadline remains
-        // the original bound; a missing transition still fails the assertions
-        // below and at the caller. Ten milliseconds exceeds the unchanged
-        // >50 packet / >300 sample requirements. No DUT timer is modified.
-        const uint64_t end = cyc + n;
-        while (cyc < end) {
-            run_cycles(std::min(kHz / 1000, end - cyc));
-            if (cyc - start < kHz / 100) continue;
-            const uint32_t stat = read(0x77C);
-            const bool reached =
-                // Selected names the peer as GM: this station's own
-                // grandmaster role also reads sync (FPGA-gPTP #84). tu is
-                // not judged here: it stays set for 2 to 2.25 s more.
-                (until == Until::Selected && (stat & 0x10002) == 0x10002
-                    && pd_answers >= 2 && read_identity(0x624) == kGm)
-                || (until == Until::SyncLost && (stat & 3) == 1)
-                || (until == Until::PeerLost && (stat & 0x10000) == 0
-                    && pd_requests >= pd_answers + 5)
-                || (until == Until::SelfGm && read_identity(0x624) == kThisClock)
-                || (until == Until::GmCertain && (stat & 3) == 2)
-                || (until == Until::StalledPtp && stalled_ptp_frames > 0);
-            if (reached) {
-                // Drain the in-flight Pdelay pair and publication crossing.
-                run_cycles(kHz / 1000);
-                break;
-            }
-        }
+    reached_at = 0;
+    // Observe only public state, at 1 ms intervals. The deadline remains
+    // the original bound; a missing transition still fails the assertions
+    // below and at the caller. Ten milliseconds exceeds the unchanged
+    // >50 packet / >300 sample requirements. No DUT timer is modified.
+    const uint64_t end = cyc + n;
+    while (cyc < end) {
+        run_cycles(std::min(kHz / 1000, end - cyc));
+        if (cyc - start < kHz / 100 || reached_at || !reached(until)) continue;
+        reached_at = cyc;
+        if (extended_) continue;
+        // Drain the in-flight Pdelay pair and publication crossing.
+        run_cycles(kHz / 1000);
+        break;
     }
     require_tu = -1;
     printf("AUDIO elapsed=%.6f s\n", double(cyc - start) / kHz);
@@ -1088,26 +1099,23 @@ void Harness::loss_recovery() {
     // tu for 2 to 2.25 s (KL_ptp_clock_validity), and a grandmaster's own
     // time is the domain's time (#84): the role reads synchronised.
     audio_window("Sync loss transition", kHz * 45 / 100, -1, Until::SelfGm);
-    const uint64_t self_gm = cyc;
+    const uint64_t self_gm = reached_at;
     check.that("the 375 ms Sync timeout makes this station grandmaster",
-               read_identity(0x624) == kThisClock && self_gm - loss <= kHz * 377 / 1000);
+               self_gm && read_identity(0x624) == kThisClock && self_gm - loss <= kHz * 377 / 1000);
     check.hex("375 ms Sync timeout asserts tu in the synchronised master role",
               read(0x77C) & 3, 3);
     // FPGA-gPTP #90: asCapable falls at the fifth missed response (802.1AS-
     // 2011 Figure 11-8 RESET), so the loss deadline is 450 ms + 5.6 s.
-    if (extended_) {
-        audio_window("peer loss, real fifth missed Pdelay", kHz * 56 / 10, -1, Until::PeerLost);
-    } else {
-        const uint64_t loss_end = loss + kHz * 605 / 100;
-        audio_window("grandmaster change holdover", kHz * 24 / 10, -1, Until::GmCertain);
-        // Both edges are observed by the 1 ms public poll plus its 1 ms drain.
-        check.that("the grandmaster change holds tu for the 2 s holdover",
-                   cyc - self_gm >= kHz * 2 - kHz / 250);
-        check.that("tu clears within 2.25 s of the grandmaster change",
-                   (read(0x77C) & 3) == 2 && cyc - self_gm <= kHz * 9 / 4 + kHz / 250);
-        audio_window("peer loss, real fifth missed Pdelay",
-                     loss_end > cyc ? loss_end - cyc : 0, 0, Until::PeerLost);
-    }
+    const uint64_t loss_end = loss + kHz * 605 / 100;
+    audio_window("grandmaster change holdover", kHz * 24 / 10, -1, Until::GmCertain);
+    const uint64_t certain = reached_at;
+    // Both edges are observed by the 1 ms public poll.
+    check.that("the grandmaster change holds tu for the 2 s holdover",
+               certain && certain - self_gm >= kHz * 2 - kHz / 250);
+    check.that("tu clears within 2.25 s of the grandmaster change",
+               certain && (read(0x77C) & 3) == 2 && certain - self_gm <= kHz * 9 / 4 + kHz / 250);
+    audio_window("peer loss, real fifth missed Pdelay",
+                 loss_end > cyc ? loss_end - cyc : 0, 0, Until::PeerLost);
     publication("lost", false);
     // A request is judged at the next request interval. Five unanswered
     // intervals therefore finish when the sixth unanswered request starts.
@@ -1130,7 +1138,7 @@ void Harness::emit_every_gptp_tx_flag_type() {
     request.ts(0); request.u64(0); request.u16(0);
     queue({cyc + 500, request});
     // The 375 ms receipt timeout and then 2.25 s of holdover end within 3 s.
-    run_cycles(kHz * 3);
+    run_cycles(kHz * (extended_ ? 4 : 3));
     check.hex("tu clears in the reset epoch too", read(0x77C) & 3, 2);
 }
 

@@ -68,11 +68,12 @@ Each row runs for a followed AAF stream and for a followed CRF stream.
 | `better-grandmaster` | Both take a time 1.5 s ahead, we 80 ms later | The same |
 | `one-lost`, `one-in-1000-lost` | PDUs are lost while our time is 3 s away | A lost PDU moves nothing |
 | `two-lost`, `twenty-lost` | The same, in one piece | 12 and 120 frames silent, no slip |
-| `jump-of-10`, `jump-of-10-then-lost` | `sequence_num` goes 10 further, and no PDU is missing | One PDU is dropped, and no old sample plays |
+| `jump-of-10` | `sequence_num` goes 10 further, and no PDU is missing | One PDU is dropped: 6 frames silent |
+| `jump-of-10-then-lost` | The same, and four PDUs after the jump one is lost | 12 frames silent, and no old sample plays |
 | `jump-of-100` | It goes 100 further | The stream starts again after 57 PDUs |
 | `back-by-6` | It goes back by 6 | Six PDUs are dropped |
 | `repeated`, `swapped` | A PDU comes twice, or after the next one | It is dropped |
-| `noisy-syncs` | 3 us of noise on each Sync | Our verdict falls 2 s after the break |
+| `noisy-syncs` | 3 us of noise on each Sync | One hold, to 5 s after our verdict falls |
 | `changes-for-5s` | Four discontinuities in 5 s | A hold of 12 s without an unlock |
 | `ten-frames-ahead` | Our time ends 10 frames ahead of the talker's | One slip of 10 frames, after the hold |
 | `two-holds` | `tu` for 3 s, twice, 9 s apart | Two holds of 8 s without an unlock |
@@ -81,7 +82,7 @@ Each row runs for a followed AAF stream and for a followed CRF stream.
 | `tu-to-the-61st`, `tu-to-the-62nd` | It would end with the 61st, or later | One unlock with the 61st quarter |
 | `tu-first-our-change`, `tu-first-falls` | `tu` is 1 from the first PDU | It counts only when it falls |
 | `tu-first-returns` | It falls, and comes again for good | It counts then: one unlock after 15 s |
-| `tu-first-apart` | The same, and 40 ppm apart for 60 s | The lock ends with the servo's window; sound, with counted slips |
+| `tu-first-apart` | `tu` stays 1 from the first PDU to the end, and the times run 40 ppm apart for 60 s | The lock ends with the servo's window; sound, with counted slips |
 | `alone-talker-tu` | A build without a grandmaster | The talker's `tu` alone holds |
 | `alone-then-grandmaster` | The same build, and a grandmaster comes | The fall of our own verdict holds |
 | `bind`, `bind-tu-falls` | The row begins with the bind | No hold before the lock |
@@ -94,20 +95,25 @@ Every row also counts what is really heard. The sound must run when the row
 begins, and the samples and the silence together must fill the row. A row that
 begins with the bind has a time by which the first sample must come.
 
-Two checks look at each sample. No sample may be older than the one before it.
-And at the end of the row the sound must be at the place that the timestamps
-name, to about half a frame. That check is left out where `tu` stays 1 to the
-end, because those PDUs are counted. `tu-first-apart` has no such place either:
-there the two times never meet again.
+Two checks look at the samples' order and place. No sample may be older than
+the one before it. And at the end of the row, and where a further hold begins,
+the sound must be at the place that the timestamps name, to about half a frame.
+The check at the end is left out where `tu` stays 1 to the end, because those
+PDUs are counted. `tu-first-apart` has no such place either: there the two
+times never meet again.
 
 A slip has its time too. It may come when the hold ends and the timestamps are
 used again, where `sequence_num` jumps, or where a `tu` of 1 ends that was there
 from the first PDU. A slip at any other time fails the row, although the number
 of slips is right.
 
-The hold is timed against the quarters that the device counts. It begins with
-the first uncertain moment, ends with the 21st quarter of certain time, and the
-unlock comes with its 61st quarter.
+Each hold is timed against the quarters that the device counts. It begins with
+the first uncertain moment since the hold before it, ends with the 21st quarter
+of certain time, and the unlock comes with its 61st quarter. The first hold
+that is wrong is kept and printed, so a later right one does not hide it.
+
+Our own verdict is checked at every moment. It is 1 for 2 to 2.25 s after each
+break, and while our time is not synchronised, and 0 else.
 
 What a row expects comes from the bench: from its three clocks, and from the
 numbers that it put into the frames. Only the quarters are the device's own, and

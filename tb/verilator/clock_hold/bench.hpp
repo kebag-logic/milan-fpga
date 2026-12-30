@@ -31,7 +31,35 @@ constexpr int kVerdictCyc = 3;                //! the monitor's word comes this 
 constexpr size_t kPcmOctets = kFramesPerPdu * 2 * 4;   //! two channels of 32 bits
 constexpr int kLocked = 4;                    //! the servo's state LOCKED
 constexpr double kReturnNs = 4e6;             //! a new place is heard after the 128 frames of the queue and one PDU at most
+constexpr double kSettleNs = 2e9;             //! our own time is uncertain for so long after a discontinuity
+constexpr double kQuarterNs = 0.25e9;
 constexpr double kServoWindow = 0.512;        //! s: 512 ticks of 1 ms of our audio clock
+//! The hold and the unlock come some clocks after what causes them: the receiver's, the hold's and the servo's
+constexpr double kLagUs = 3.0;
+constexpr int kHoldQuarters = 21;
+constexpr int kLostQuarters = 61;
+
+//! at the quarter that the rule names, and not later than the logic needs
+inline bool in_lag(double lag_us) { return lag_us >= 0.0 && lag_us <= kLagUs; }
+inline bool at_quarter(int got, int want, double lag_us) { return got == want && in_lag(lag_us); }
+
+//! The queue reads two frames ahead of the pins (IF_LEAD_P). By its timestamp a sample goes to the nearest frame, and
+//! the frame starts some clocks before the bench sees it
+constexpr double kLeadFrames = 2.0;
+constexpr double kPlaceSlack = 0.55;
+inline bool placed_by_time(double ahead_frames) { return std::fabs(ahead_frames - kLeadFrames) <= kPlaceSlack; }
+
+//! One hold against the uncertain moments that the bench made
+struct Hold {
+    double from_s = -1.0;
+    double lag_us = -1.0;         //! from the first uncertain moment since the last hold to this one; -1: there was none
+    int end_quarters = -1;        //! quarter seconds from the last uncertain moment to its end; -1: it has not ended
+    double end_lag_us = -1.0;     //! from the last of these quarters to the end
+
+    bool begins_right() const { return in_lag(lag_us); }
+    bool ended() const { return end_quarters >= 0; }
+    bool ends_right() const { return !ended() || at_quarter(end_quarters, kHoldQuarters, end_lag_us); }
+};
 
 //! What the row grades, from its start on
 struct Seen {
@@ -51,14 +79,19 @@ struct Seen {
     double hold_from_s = -1.0;
     double hold_until_s = -1.0;
     int holds = 0;
-    double hold_lag_us = -1.0;    //! from the first uncertain moment to the hold
+    Hold last_hold;
+    int bad_start = 0;            //! number of the first hold that began at a wrong moment, and that hold; 0: none did
+    Hold bad_start_hold;
+    int bad_end = 0;              //! the same for the first that ended at a wrong one
+    Hold bad_end_hold;
     int unlock_quarters = -1;     //! quarter seconds from the begin of the hold to the unlock
     double unlock_lag_us = -1.0;  //! from the last of these quarters to the unlock
-    int end_quarters = -1;        //! quarter seconds from the last uncertain moment to the end of the hold
-    double end_lag_us = -1.0;     //! from the last of these quarters to the end
     double own_tu_until_s = -1.0; //! our own verdict falls the last time
+    double bad_verdict_s = -1.0;  //! the first moment at which it was not what the bench's story asks for
     int gone_pdus = 0;            //! PDUs that were lost or came too late to be placed
     double ahead_frames = 0.0;    //! the last sample read: its presentation time less our time, in frames
+    int bad_place = 0;            //! number of the first further hold that found the sound at another place, and how far ahead
+    double bad_place_frames = 0.0;
     int back = 0;                 //! times a sample came that is older than the one before it
     unsigned late = 0;
     unsigned early = 0;
@@ -84,6 +117,7 @@ class Bench {
         dut_->own_sync_i = 1;
         run_for(20e-6);
         dut_->rst_n = 1;
+        break_ns_ = now_ns();
         run_for(10e-6);
     }
     //! the talker's first sample is taken now
@@ -139,7 +173,7 @@ class Bench {
         seen.early = dut_->early_o - early0_;
         seen.untimed = dut_->untimed_o - untimed0_;
         seen.locked = dut_->domain_locked_o;
-        seen.ahead_frames = (stamp(sample_ns(last_sample_)) - last_read_ns_) * kFramesPerS * 1e-9;
+        seen.ahead_frames = ahead_frames();
         seen.done = true;
         return seen;
     }
@@ -174,6 +208,9 @@ class Bench {
     int verdict_cyc_ = -1;                     //! cycles until the monitor's word on it
     uint64_t rx_pdu_ = 0;
     size_t breaks_done_ = 0;
+    double break_ns_ = 0.0;                    //! our plane's last discontinuity: its start is one
+    bool synced_ = true;
+    double synced_ns_ = 0.0;
 
     // the observers
     bool grading_ = false;
@@ -191,7 +228,7 @@ class Bench {
     bool src_tu_q_ = false;
     bool own_moved_ = false;                   //! it has changed in the row, so it counts from then on
     bool src_moved_ = false;
-    double uncertain_from_fs_ = -1.0;
+    double uncertain_from_fs_ = -1.0;          //! the first uncertain moment since the last hold
     bool hold_q_ = false;
     double hold_end_ns_ = -INFINITY;
     int hold_quarters_ = 0;
@@ -218,6 +255,8 @@ class Bench {
         return media_ns(n / kFramesPerPdu, kPduNs) + static_cast<double>(n % kFramesPerPdu) * kPduNs / kFramesPerPdu;
     }
     double stamp(double media) const { return std::floor(story.talker.at(media) + kPresentationNs); }
+
+    double ahead_frames() const { return (stamp(sample_ns(last_sample_)) - last_read_ns_) * kFramesPerS * 1e-9; }
 
     double audio_ppm() {
         const double ppm = (static_cast<double>(audio_edges_ - audio_edges_q_) * 0.5e15 / kAudioHz /
@@ -259,9 +298,15 @@ class Bench {
     void drive() {
         const double t = now_ns();
         dut_->ptp_now_i = static_cast<uint64_t>(story.ours.at(t));
-        dut_->own_sync_i = !story.no_sync.holds(t);
+        const bool synced = !story.no_sync.holds(t);
+        if (synced && !synced_) synced_ns_ = t;
+        synced_ = synced;
+        dut_->own_sync_i = synced;
         dut_->own_disc_p_i = breaks_done_ < story.breaks_ns.size() && t >= story.breaks_ns[breaks_done_];
-        if (dut_->own_disc_p_i) ++breaks_done_;
+        if (dut_->own_disc_p_i) {
+            ++breaks_done_;
+            break_ns_ = t;
+        }
         dut_->aaf_p_i = 0;
         dut_->crf_p_i = 0;
         dut_->pdu_p_i = 0;
@@ -383,6 +428,7 @@ class Bench {
             seen.hold_until_s = since_s();
         }
         if (own_tu_q_ && !dut_->own_tu_o) seen.own_tu_until_s = since_s();
+        if (seen.bad_verdict_s < 0.0 && !verdict_right()) seen.bad_verdict_s = since_s();
         own_tu_q_ = dut_->own_tu_o;
         if (domain_q_ && !dut_->domain_locked_o) {
             ++seen.unlocks;
@@ -401,35 +447,56 @@ class Bench {
         }
     }
 
-    //! The hold against what the bench gave: when it begins, and how many quarters it lasts. What was uncertain at the
-    //! row's begin counts from its first change on.
+    //! Our own verdict is 1 without a synchronised plane, and for 2 to 2.25 s after each break; else it is 0
+    bool verdict_right() const {
+        const double t = now_ns();
+        const double settled = break_ns_ + kSettleNs;
+        if (dut_->own_tu_o) return !synced_ || t <= std::max(settled + kQuarterNs, synced_ns_) + kLagUs * 1e3;
+        return synced_ && (t >= settled || t <= break_ns_ + kLagUs * 1e3);
+    }
+
+    //! Each hold against what the bench gave: when it begins, and how many quarters it lasts. What was uncertain at the
+    //! row's begin counts from its first change on. The first wrong hold is kept.
     void observe_hold() {
         const bool own = dut_->own_tu_o;
         const bool moved = own != own_tu_q_ || src_tu_ != src_tu_q_;
         own_moved_ |= own != own_tu_begin_;
         src_moved_ |= src_tu_ != src_tu_begin_;
-        if (moved && uncertain_from_fs_ < 0.0) uncertain_from_fs_ = t_fs_;
+        const bool uncertain = moved || (own_moved_ && own) || (src_moved_ && src_tu_);
         src_tu_q_ = src_tu_;
 
         const bool hold = dut_->hold_o;
+        if (uncertain && !hold_q_ && uncertain_from_fs_ < 0.0) uncertain_from_fs_ = t_fs_;
         if (dut_->qtick_o) {
             quarter_fs_ = t_fs_;
             ++hold_quarters_;
             ++certain_quarters_;
         }
-        if (moved || (own_moved_ && own) || (src_moved_ && src_tu_)) certain_quarters_ = 0;
-        if (hold && !hold_q_) {
-            ++seen.holds;
-            hold_quarters_ = 0;
-            if (seen.holds == 1 && uncertain_from_fs_ >= 0.0)
-                seen.hold_lag_us = (t_fs_ - uncertain_from_fs_) * 1e-9;
-        }
-        if (!hold && hold_q_) {
-            hold_end_ns_ = now_ns();
-            seen.end_quarters = certain_quarters_;
-            seen.end_lag_us = (t_fs_ - quarter_fs_) * 1e-9;
-        }
+        if (uncertain) certain_quarters_ = 0;
+        if (hold && !hold_q_) begin_hold();
+        if (!hold && hold_q_) end_hold();
         hold_q_ = hold;
+    }
+    void begin_hold() {
+        ++seen.holds;
+        hold_quarters_ = 0;
+        seen.last_hold = Hold{since_s(), uncertain_from_fs_ < 0.0 ? -1.0 : (t_fs_ - uncertain_from_fs_) * 1e-9};
+        uncertain_from_fs_ = -1.0;
+        if (seen.holds > 1 && !seen.bad_place && !placed_by_time(ahead_frames())) {
+            seen.bad_place = seen.holds;
+            seen.bad_place_frames = ahead_frames();
+        }
+        if (seen.bad_start || seen.last_hold.begins_right()) return;
+        seen.bad_start = seen.holds;
+        seen.bad_start_hold = seen.last_hold;
+    }
+    void end_hold() {
+        hold_end_ns_ = now_ns();
+        seen.last_hold.end_quarters = certain_quarters_;
+        seen.last_hold.end_lag_us = (t_fs_ - quarter_fs_) * 1e-9;
+        if (seen.bad_end || seen.last_hold.ends_right()) return;
+        seen.bad_end = seen.holds;
+        seen.bad_end_hold = seen.last_hold;
     }
 
     //! each frame is one read of the queue: it finds the next sample, another one, or none
