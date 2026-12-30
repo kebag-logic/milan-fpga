@@ -71,7 +71,7 @@ hdl/milan/mailbox/KL_mbx_rx.sv  lines=687  # names that say what a signal holds;
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=6184 unnamed_blocks=1  # from 6179: the offset to the grandmaster and its time, three words (#1007). 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=6215 unnamed_blocks=1  # from 6179: the offset to the grandmaster and its time, three words (#1007), and how many bits an output map's owner and cluster need, computed from the shape, with the two guards (#1316). 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=166  # the control face as eleven structs of KL_mbx_pkg (#1308); 227 ports before, with the MAC's mark for a wrong FCS (#1035)
 hdl/milan/milan_datapath.sv  block=amap_edit_commit  lines=159 depth=6
 hdl/milan/milan_datapath.sv  block=amap_edit_validate  lines=181

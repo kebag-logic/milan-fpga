@@ -454,7 +454,7 @@ module tb_split_top
   assign p_crf_tk       = (u_dp.SRP_CRF_TK_C != 0);
   assign p_omap_word0   = u_dp.cmap_flat_w[0 +: 13];
   assign p_omap_word1   = u_dp.cmap_flat_w[13 +: 13];
-  assign p_omap_cluster1 = u_dp.amap_out_cluster_r[16 +: 16];
+  assign p_omap_cluster1 = u_dp.amap_out_cluster_w[16 +: 16];
   assign p_streaming    = 16'(u_dp.tkd_streaming_w);
   assign p_opcls0       = 8'(u_dp.ADP_DMAP_OUT_PCLS_C[0]);
   assign p_ocsrc0       = u_dp.ADP_DMAP_OUT_CSRC_C[32'(u_dp.ADP_DMAP_OUT_PCBASE_C[0])];

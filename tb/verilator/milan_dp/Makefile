@@ -1573,17 +1573,21 @@ exec-maprec4:
 # placement builds no KL_map_records, so only the datapath's own guard can
 # refuse there. Then two divisions of the audio MMCM (#1192): 43 on a TDM32
 # master, whose bit clock needs a VCO that 44 gives, and 127, which the servo
-# itself refuses: so the datapath hands its value on. The same flags as the
-# legs, so what refuses here refuses in every build of this suite.
+# itself refuses: so the datapath hands its value on. Last, two copies of the
+# datapath that store one bit too few of an output map's owner or cluster
+# (gen_short_widths.py, #1316). The same flags as the legs, so what refuses
+# here refuses in every build of this suite. A third argument is the copy.
 REFUSED_TDM32_G = -GAUDIO_IF_MASTER_P=1 -GAUDIO_IF_SLOTS_P=32 -GAUDIO_IF_CLK_HZ_P=98304000
 define REFUSED_BUILD
-! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
+! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 \
+  $(if $(3),$(subst $(DP_SRC),$(3),$(SRCS)),$(SRCS)) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
 endef
 MAP_GUARD = milan_datapath: a channel-map set this shape allows would not fit its record
 build-refusals: stack-pin $(GEN_ALL)
 	mkdir -p obj_refusals
 	python3 gen_uneven_shapes.py
+	python3 gen_short_widths.py
 	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals/short_inputs)
 	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
 	$(call REFUSED_BUILD,map-deadline-fabric,$(SHAPE_4x4) -GCTRL_SPLIT_P=0 -GAMR_MEM_TMO_MS_P=2001)
@@ -1592,6 +1596,8 @@ build-refusals: stack-pin $(GEN_ALL)
 	$(call REFUSED_BUILD,map-restore-whole-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_AGG_MS_P=2001)
 	$(call REFUSED_BUILD,audio-division-tdm32,$(REFUSED_TDM32_G) -GAUDIO_MMCM_DIV_P=43)
 	$(call REFUSED_BUILD,audio-division-servo,-GAUDIO_MMCM_DIV_P=127)
+	$(call REFUSED_BUILD,map-owner-width,$(SHAPE_4x4),obj_refusals/short_owner/milan_datapath.sv)
+	$(call REFUSED_BUILD,map-cluster-width,$(SHAPE_4x4),obj_refusals/short_cluster/milan_datapath.sv)
 
 exec-refusals:
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
@@ -1610,7 +1616,11 @@ exec-refusals:
 	@echo "[PASS] audio-division-tdm32: refused at elaboration by the datapath's guard"
 	grep -qF "CLKOUT0_DIV_P=127 is outside 2..126" obj_refusals/audio-division-servo.log
 	@echo "[PASS] audio-division-servo: refused at elaboration by the servo's guard"
-	@echo "== milan_dp elaboration refusals: checks: 8   failures: 0 =="
+	grep -qF "1 bits do not hold every owner of an output map's place" obj_refusals/map-owner-width.log
+	@echo "[PASS] map-owner-width: refused at elaboration by the datapath's guard"
+	grep -qF "bits do not hold every cluster of output port 0" obj_refusals/map-cluster-width.log
+	@echo "[PASS] map-cluster-width: refused at elaboration by the datapath's guard"
+	@echo "== milan_dp elaboration refusals: checks: 10   failures: 0 =="
 
 build-render-mutants: build-aclk
 

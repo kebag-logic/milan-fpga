@@ -764,9 +764,6 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire [N_STREAMS*32-1:0] render_status_w;
 
   wire [N_STREAMS*8*13-1:0] cmap_flat_w;   //! the capture map, for the map edits and the stream face
-  logic [N_STREAMS*8-1:0] amap_out_owner_v_r;
-  logic [N_STREAMS*8*16-1:0] amap_out_owner_r;
-  logic [N_STREAMS*8*16-1:0] amap_out_cluster_r;
 
   //! The capture map takes a TDM frame whole, when the pair of CMAP_TDM_CLOSE_SLOT_C arrives (#617). The front end
   //! gives AIF_PAIRS_C pairs in a frame, and the map keeps up to CMAP_TDM_SLOTS_C / 2 of them. A TDM front end gives
@@ -2630,23 +2627,57 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   localparam int AMAP_OUT_PORTS_C = ADP_DMAP_OUT_NPORTS_C;
   localparam logic [15:0] DESC_STREAM_PORT_OUT_C = 16'h000F;
 
-  //! Which cluster of the port a capture word means, for a word that software writes over the CSR; [16] = found. The
+  //! Each place of the output maps, one for each channel of each stream: mapped or not, the port that owns it, and the
+  //! cluster's number in that port. Only the bits that such a number can have are stored (#1316). An owner is a port, or
+  //! a stream when software or the power-on maps wrote the place. A cluster is one that its port has: an edit with
+  //! another one is refused. In the split build that relies on the window's steady fields (g_sp_amap_enc below, #927).
+  function automatic int amap_out_clusters_max();
+    int m;
+    m = 2;  // one bit at least
+    for (int p = 0; p < AMAP_OUT_PORTS_C; p++)
+      if (32'(ADP_DMAP_OUT_PCLS_C[p]) > m) m = 32'(ADP_DMAP_OUT_PCLS_C[p]);
+    return m;
+  endfunction
+  localparam int AMAP_OUT_OWNERS_C    = (N_STREAMS > AMAP_OUT_PORTS_C) ? N_STREAMS : AMAP_OUT_PORTS_C;
+  localparam int AMAP_OUT_OWNER_W_C   = (AMAP_OUT_OWNERS_C <= 2) ? 1 : $clog2(AMAP_OUT_OWNERS_C);
+  localparam int AMAP_OUT_CLUSTER_W_C = $clog2(amap_out_clusters_max());
+  if ((N_STREAMS > 2**AMAP_OUT_OWNER_W_C) || (AMAP_OUT_PORTS_C > 2**AMAP_OUT_OWNER_W_C)) begin : g_amap_owner_check
+    $error("milan_datapath: %0d bits do not hold every owner of an output map's place", AMAP_OUT_OWNER_W_C);
+  end
+  for (genvar gp = 0; gp < AMAP_OUT_PORTS_C; gp++) begin : g_amap_cluster_check
+    if (32'(ADP_DMAP_OUT_PCLS_C[gp]) > 2**AMAP_OUT_CLUSTER_W_C) begin : g_too_narrow
+      $error("milan_datapath: %0d bits do not hold every cluster of output port %0d", AMAP_OUT_CLUSTER_W_C, gp);
+    end
+  end
+
+  logic [AMAP_OUT_KEYS_C-1:0]                      amap_out_owner_v_r;
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0]   amap_out_owner_r;
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_r;
+  //! the same owners and clusters as the 16-bit numbers of a command, for every reader, benches too
+  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_owner_w;
+  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_cluster_w;
+  for (genvar gk = 0; gk < AMAP_OUT_KEYS_C; gk++) begin : g_amap_out_numbers
+    assign amap_out_owner_w[gk*16 +: 16]   = 16'(amap_out_owner_r[gk*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]);
+    assign amap_out_cluster_w[gk*16 +: 16] = 16'(amap_out_cluster_r[gk*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]);
+  end : g_amap_out_numbers
+
+  //! Which cluster of the port a capture word means, for a word that software writes over the CSR; top bit: found. The
   //! first match in the port's table counts. A source that this build does not have has bit 12 clear, and matches
   //! nothing.
-  function automatic logic [16:0] amap_out_cluster(
+  function automatic logic [AMAP_OUT_CLUSTER_W_C:0] amap_out_cluster(
       input logic [12:0] e, input logic [15:0] port_i);
-    logic [16:0] r;
+    logic [AMAP_OUT_CLUSTER_W_C:0] r;
     begin
-      r = 17'd0;
+      r = '0;
       for (int p = 0; p < AMAP_OUT_PORTS_C; p++) begin
         if (port_i == 16'(p)) begin
           for (int c = 0; c < ADP_DMAP_OUT_NSRC_C; c++) begin
-            if (!r[16]
+            if (!r[AMAP_OUT_CLUSTER_W_C]
                 && (c >= 32'(ADP_DMAP_OUT_PCBASE_C[p]))
                 && (c < (32'(ADP_DMAP_OUT_PCBASE_C[p])
                          + 32'(ADP_DMAP_OUT_PCLS_C[p])))
                 && e[12] && (ADP_DMAP_OUT_CSRC_C[c] == e))
-              r = {1'b1, 16'(c - 32'(ADP_DMAP_OUT_PCBASE_C[p]))};
+              r = {1'b1, AMAP_OUT_CLUSTER_W_C'(c - 32'(ADP_DMAP_OUT_PCBASE_C[p]))};
           end
         end
       end
@@ -2682,8 +2713,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
       .pp_amap_wait_w       (pp_amap_wait_w),
       .amap_in_store_r      (amap_in_store_r),
       .amap_out_owner_v_r   (amap_out_owner_v_r),
-      .amap_out_owner_r     (amap_out_owner_r),
-      .amap_out_cluster_r   (amap_out_cluster_r),
+      .amap_out_owner_r     (amap_out_owner_w),
+      .amap_out_cluster_r   (amap_out_cluster_w),
       .amr_rs_hold_r        (amr_rs_hold_r)
     );
 
@@ -2717,7 +2748,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   //! The words come from ADP_DMAP_OUT_CSRC_C: a bit that is 0 in the whole table needs no register (4 of 13 at 8x8).
   logic [12:0] amap_edit_oclaim_word_r [N_STREAMS*8];
   logic [12:0] amap_edit_oclaim_expect_r [N_STREAMS*8];
-  logic [N_STREAMS*8*16-1:0] amap_edit_oclaim_cluster_r;
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_edit_oclaim_cluster_r;
   wire [N_STREAMS-1:0] amap_edit_out_claim_stream_w;
   for (genvar ar = 0; ar < N_STREAMS; ar++) begin : g_amap_edit_resv
     assign amap_edit_out_claim_stream_w[ar] =
@@ -2908,14 +2939,14 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
         amap_edit_out_key_w = AMAP_OUT_KEY_W_C'(okey_c);
         amap_edit_out_live_w = cmap_flat_w[okey_c*13 +: 13];
         amap_edit_out_owner_v_w = amap_out_owner_v_r[okey_c];
-        amap_edit_out_owner_w = amap_out_owner_r[okey_c*16 +: 16];
-        amap_edit_out_cluster_w = amap_out_cluster_r[okey_c*16 +: 16];
+        amap_edit_out_owner_w = amap_out_owner_w[okey_c*16 +: 16];
+        amap_edit_out_cluster_w = amap_out_cluster_w[okey_c*16 +: 16];
         oclaim_c = amap_edit_oclaim_v_r[okey_c];
         obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c]
                            : cmap_flat_w[okey_c*13 +: 13];
         obase_cluster_c = oclaim_c
-                          ? amap_edit_oclaim_cluster_r[okey_c*16 +: 16]
-                          : amap_out_cluster_r[okey_c*16 +: 16];
+                          ? 16'(amap_edit_oclaim_cluster_r[okey_c*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])
+                          : amap_out_cluster_w[okey_c*16 +: 16];
         oexpect_c = amap_edit_oclaim_expect_r[okey_c];
         if (!pp_amap_edit_remove_w)
           amap_edit_accept_w = !ostreaming_c
@@ -2981,8 +3012,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
           || (!amap_edit_remove_r
               && ((amap_edit_out_owner_w != amap_edit_index_r)
                   || (amap_edit_out_cluster_w
-                      != amap_edit_oclaim_cluster_r[
-                           amap_edit_out_key_w*16 +: 16]))));
+                      != 16'(amap_edit_oclaim_cluster_r[
+                           amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])))));
   //! a change that must be saved; what the restore of the saved maps writes is none
   assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r
       && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w
@@ -2994,8 +3025,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
                                    cfg_chmap_wr_data[7:4],
                                    cfg_chmap_wr_data[3:0]};
   wire [15:0] cfg_cmap_port_w = 16'(32'(cfg_chmap_wr_addr) / 8);
-  wire [16:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
-                                                    cfg_cmap_port_w);
+  wire [AMAP_OUT_CLUSTER_W_C:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
+                                                                     cfg_cmap_port_w);
 
   // ---- the maps at power-on (#658) ----
   //! At power-on, channel c of each stream maps to cluster c of its own port, as far as the stream, the port and the
@@ -3079,18 +3110,18 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   localparam logic [AMAP_OUT_KEYS_C*13-1:0] AMAP_OUT_WORDS_C = amap_out_words();
 
   //! the port and the cluster of each mapped output place; 0 for the others
-  function automatic logic [AMAP_OUT_KEYS_C*16-1:0] amap_out_owner_of(
+  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] amap_out_owner_of(
       input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*16-1:0] r;
+    logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] r;
     for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*16 +: 16] = v_i[k] ? 16'(k / 8) : 16'd0;
+      r[k*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C] = v_i[k] ? AMAP_OUT_OWNER_W_C'(k / 8) : '0;
     return r;
   endfunction
-  function automatic logic [AMAP_OUT_KEYS_C*16-1:0] amap_out_cluster_of(
+  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_of(
       input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*16-1:0] r;
+    logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] r;
     for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*16 +: 16] = v_i[k] ? 16'(k % 8) : 16'd0;
+      r[k*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C] = v_i[k] ? AMAP_OUT_CLUSTER_W_C'(k % 8) : '0;
     return r;
   endfunction
 
@@ -3309,8 +3340,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
                   <= amap_edit_out_word_w;
                 amap_edit_oclaim_word_r[amap_edit_out_key_w]
                   <= amap_edit_remove_r ? 13'd0 : amap_edit_out_word_w;
-                amap_edit_oclaim_cluster_r[
-                  amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;
+                amap_edit_oclaim_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);
               end
             end
           end
@@ -3333,12 +3364,12 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
                 <= amap_edit_oclaim_word_r[amap_edit_out_key_w];
               amap_out_owner_v_r[amap_edit_out_key_w]
                 <= !amap_edit_remove_r;
-              amap_out_owner_r[amap_edit_out_key_w*16 +: 16]
-                <= amap_edit_remove_r ? 16'd0 : amap_edit_index_r;
-              amap_out_cluster_r[amap_edit_out_key_w*16 +: 16]
-                <= amap_edit_remove_r ? 16'd0
+              amap_out_owner_r[amap_edit_out_key_w*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
+                <= amap_edit_remove_r ? '0 : AMAP_OUT_OWNER_W_C'(amap_edit_index_r);
+              amap_out_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+                <= amap_edit_remove_r ? '0
                                       : amap_edit_oclaim_cluster_r[
-                                          amap_edit_out_key_w*16 +: 16];
+                                          amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C];
               amap_edit_changed_r <= 1'b1;
             end
           end
@@ -3351,11 +3382,11 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
           && (32'(cfg_chmap_wr_addr) < AMAP_OUT_KEYS_C)) begin
         amap_out_owner_v_r[
           cfg_chmap_wr_addr[AMAP_OUT_KEY_W_C-1:0]]
-          <= cfg_cmap_cluster_w[16];
-        amap_out_owner_r[32'(cfg_chmap_wr_addr)*16 +: 16]
-          <= 16'(32'(cfg_chmap_wr_addr) / 8);
-        amap_out_cluster_r[32'(cfg_chmap_wr_addr)*16 +: 16]
-          <= cfg_cmap_cluster_w[15:0];
+          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C];
+        amap_out_owner_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
+          <= AMAP_OUT_OWNER_W_C'(32'(cfg_chmap_wr_addr) / 8);
+        amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0];
       end
       if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
           && !amap_boot_busy_w && !aecp_locked
@@ -3446,8 +3477,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
       .pp_rs_cause_w          (pp_rs_cause_w),
       .amap_in_store_r        (amap_in_store_r),
       .amap_out_owner_v_r     (amap_out_owner_v_r),
-      .amap_out_owner_r       (amap_out_owner_r),
-      .amap_out_cluster_r     (amap_out_cluster_r),
+      .amap_out_owner_r       (amap_out_owner_w),
+      .amap_out_cluster_r     (amap_out_cluster_w),
       .amap_in_boot_w         (amap_in_boot_w),
       .amap_out_boot_w        (amap_out_boot_w),
       .amap_sweep_busy_w      (amap_sweep_busy_w),
