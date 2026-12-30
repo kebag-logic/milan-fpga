@@ -83,6 +83,13 @@ the oracle subtracts the one in force. So an egress pair applied from the
 other shape moves the mean by 349 ns, and its control
 (`switch_mii_egress_unapplied`) fails the bias check.
 
+At GMII the switch build also runs `--old-answer` (#1347). Our answer waits
+behind other traffic when the link goes down, and leaves after it is back. The
+peer's next request carries the same sequenceId, so the old answer's result can
+meet the new answer. The new answer's Follow_Up must be true or missing, at
+eight distances between the two. The run prints how often the results met. Its
+control (`barrier_leaves_the_waiting_entries`) lets the old frame keep its time.
+
 ## What it proves, and what it does not
 
 It proves the reconstruction is the launch: every frame inside the published

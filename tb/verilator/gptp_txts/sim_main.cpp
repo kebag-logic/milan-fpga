@@ -245,6 +245,7 @@ class TxtsHarness {
   int run();
   int run_speed_changes();
   int run_torn_reinit();
+  int run_old_answer();
 
  private:
   // ---- the model and the tally ------------------------------------------
@@ -1297,6 +1298,72 @@ int TxtsHarness::run_torn_reinit() {
   return check.report();
 }
 
+//! #1347, AN ANSWER FROM BEFORE A LINK LOSS. Our answer waits behind other
+//! traffic, in the plane, when the link goes down. The recovery of the MAC does
+//! not touch it, so it leaves after the link is back. The peer's first request
+//! then has the same sequenceId, and the old answer's result can meet the new
+//! answer. KL_gptp_txret has marked it at the barrier, so it carries no time:
+//! the new answer's Follow_Up is true or it does not come.
+int TxtsHarness::run_old_answer() {
+  constexpr uint64_t kWaitNs = 1'000'000;
+  //! SWITCH_EGRESS_NS and SWITCH_EGRESS_MII_NS in the Makefile
+  constexpr int64_t kSwitchEgressNs = 219;
+  constexpr int64_t kSwitchEgressMiiNs = 568;
+  prove_bring_up();
+  unsigned met = 0;
+  unsigned speed = 2;
+  for (const uint64_t after : {0u, 500u, 2000u, 5000u, 10000u, 20000u, 40000u, 80000u}) {
+    bg_continuous_ = 1500;
+    run_ns(20000);
+    const uint16_t seq = peer_seq_++;
+    Frame req = ptp_frame(0x2, seq, 0x0000, 20, kPeerCid);
+    req.u64v(0);
+    req.u64v(0);
+    req.u32(0);
+    const size_t mark = pads_.size();
+    send_peer(req.b);
+    uint64_t until = now_ + kWaitNs;
+    while (now_ < until && !(dut->gtx_tvalid_o && lane_sof_ && !dut->gtx_tready_o)) step();
+    check.that("old answer: it waits behind other traffic", now_ < until);
+    speed = 3 - speed;
+    dut->speed_i = speed;
+    until = now_ + kWaitNs;
+    while (now_ < until && dut->mode_link_up_o) step();
+    while (now_ < until && !dut->mode_link_up_o) step();
+    check.that("old answer: the link goes down and comes back", now_ < until);
+    run_ns(after);
+    send_peer(req.b);
+    while (rx_pos_ == 0 || dut->dp_clk_i) step();
+    const uint64_t first_beat = now_ - kDpHalfNs;
+    const size_t from = results_.size();
+    run_ns(kWaitNs);
+    bg_continuous_ = 0;
+    run_ns(200000);
+    const PadFrame *resp = nullptr;
+    const PadFrame *fu = nullptr;
+    unsigned answers = 0;
+    for (size_t i = mark; i < pads_.size(); i++) {
+      if (!pads_[i].gptp || pads_[i].seq != seq) continue;
+      if (pads_[i].type == 0x3) { resp = &pads_[i]; answers++; }
+      if (pads_[i].type == 0xA) fu = &pads_[i];
+    }
+    check.dec("old answer: both leave", answers, 2);
+    unsigned results = 0;
+    for (size_t i = from; i < results_.size(); i++) results += results_[i].type == 0x3 && results_[i].seq == seq;
+    met += results == 2;
+    if (resp != nullptr && fu != nullptr) {
+      const int64_t said = body_time(*fu) - body_time(*resp);
+      const int64_t real = static_cast<int64_t>(resp->ref_ns - first_beat) + rx_correction_ns_ +
+                           (speed == 1 ? kSwitchEgressMiiNs : kSwitchEgressNs);
+      check.that("old answer: the new one's turnaround is its own", std::llabs(said - real) <= 60);
+    }
+    check.that("old answer: the next exchange is complete", exchange(0));
+  }
+  std::printf("old answer: in %u of 8 cases its result met the new one\n", met);
+  check.that("old answer: its result met the new one", met >= 2);
+  return check.report();
+}
+
 int TxtsHarness::run() {
   prove_bring_up();
   prove_launch_reference();
@@ -1317,5 +1384,6 @@ int main(int argc, char **argv) {
                                : kSysHalfQuarterNsDefault);
   if (argc > 2 && std::strcmp(argv[2], "--speed-changes") == 0) return harness.run_speed_changes();
   if (argc > 2 && std::strcmp(argv[2], "--torn-reinit") == 0) return harness.run_torn_reinit();
+  if (argc > 2 && std::strcmp(argv[2], "--old-answer") == 0) return harness.run_old_answer();
   return harness.run();
 }

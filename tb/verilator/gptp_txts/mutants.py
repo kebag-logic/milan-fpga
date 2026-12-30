@@ -153,6 +153,19 @@ SWITCH_MUTATIONS = [
     ),
 ]
 
+#: Run on the switching build at 1 Gb/s, where the speed change takes the link down (#1347).
+LINK_LOSS_MUTATIONS = [
+    (
+        #: a frame that waited across the barrier gets its send time all the same
+        "barrier_leaves_the_waiting_entries",
+        PLANE / "KL_gptp_txret.sv",
+        "      if (barrier_w) begin\n"
+        "        for (int unsigned li = 0; li < TXTS_CAP_N_P; li++) led_live_r[li] <= 1'b0;\n",
+        "      if (barrier_w) begin  // MUTATION: nothing is marked\n",
+        "old answer: the new one's turnaround is its own",
+    ),
+]
+
 #: (name, file, old text, new text, the check this must break)
 MUTATIONS = [
     (
@@ -278,7 +291,8 @@ def main() -> int:
 
     controls = ([("run", *control) for control in MUTATIONS] +
                 [("run-mii", *control) for control in MII_MUTATIONS] +
-                [("run-switch-100", *control) for control in SWITCH_MUTATIONS])
+                [("run-switch-100", *control) for control in SWITCH_MUTATIONS] +
+                [("run-switch-1g", *control) for control in LINK_LOSS_MUTATIONS])
     if args.list:
         for _target, name, path, _old, _new, expect in controls:
             print(f"{name:40s} {path.relative_to(REPO)}  -> {expect}")
