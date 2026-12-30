@@ -91,6 +91,9 @@ class Bench {
         }
         watch_ring_write();
         watch_probes();
+        if (in_run_ && dut_->probe_host_req_o) {
+            run_requests.push_back(cycles_);
+        }
         const bool rx_taken = dut_->rx_valid_i && dut_->rx_ready_o;
         if (rx_taken) {
             if (last_was_end_) {
@@ -250,8 +253,17 @@ class Bench {
     std::vector<std::uint32_t> run(const std::vector<Access>& accesses) {
         reads_ += static_cast<std::uint64_t>(std::count_if(accesses.begin(), accesses.end(), [](auto& a) { return !a.we; }));
         writes_ += static_cast<std::uint64_t>(std::count_if(accesses.begin(), accesses.end(), [](auto& a) { return a.we; }));
-        return host_ == 0 ? wb_run(accesses) : axil_run(accesses);
+        run_requests.clear();
+        in_run_ = true;
+        const auto answers = host_ == 0 ? wb_run(accesses) : axil_run(accesses);
+        in_run_ = false;
+        return answers;
     }
+
+    //! The adapter of this build: 0 Wishbone, 1 AXI4-Lite.
+    unsigned host() const { return host_; }
+
+    std::vector<std::uint64_t> run_requests;   //!< the clock in which each access of the last run() reached the mailbox
 
     //! Hold a write on the bus for `clocks` clocks, whatever the adapter answers, then take every request away.
     void hold_write(std::uint32_t byte_offset, std::uint32_t value, unsigned clocks) {
@@ -817,6 +829,7 @@ class Bench {
     std::array<std::uint32_t, MBX_N_CH> last_head_{};
     bool last_was_end_ = false;          //!< the last byte taken ended its frame
     std::uint64_t last_end_cycle_ = 0;   //!< the clock it was taken in
+    bool in_run_ = false;                //!< run() is at work
     bool acted_ = false;                 //!< a receive verdict acted since send_frame_tick_after_verdict began
 };
 

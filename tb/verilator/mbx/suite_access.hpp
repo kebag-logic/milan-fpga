@@ -4,7 +4,7 @@
 // suite_access.hpp - registers written and read as close together as a bus
 // adapter allows, and writes cut by a reset (#1321).
 //
-//   Y0  the accesses really are that close
+//   Y0  the accesses really are that close: each request's clock at the mailbox
 //   Y1  a read right behind a write to the same register
 //   Y2  writes in a row, to one register and to many
 //   Y3  the status read right behind a commit, a refusal and a clear
@@ -24,36 +24,47 @@ void Suite<Bench, Check>::check_register_runs() {
     bool read_back = true;
     bool later_stays = true;
     bool each_lands = true;
-    std::uint64_t clocks = 0;
-    std::uint64_t writes = 0;
+    bool close = true;
+    // Clocks from one request to the next. A write is answered after one clock, a register read after two.
+    // Wishbone asks again in the clock after the answer. The AXI4-Lite adapter first hands the answer on, and asks
+    // again when its B slot is free. A read's address waits for the last response to be taken, and needs one clock
+    // more to be held.
+    const auto apart = [this](const typename Bench::Access& first, const typename Bench::Access& next) -> std::uint64_t {
+        if (b_.host() == 0) return first.we ? 2u : 3u;
+        if (next.we) return 3u;
+        return first.we ? 4u : 5u;
+    };
+    const auto run = [&](const std::vector<typename Bench::Access>& accesses) {
+        const auto answers = b_.run(accesses);
+        close = close && accesses.size() > 1u && b_.run_requests.size() == accesses.size();
+        for (std::size_t k = 1; close && k < accesses.size(); ++k) {
+            close = b_.run_requests[k] - b_.run_requests[k - 1] == apart(accesses[k - 1], accesses[k]);
+        }
+        return answers;
+    };
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
         std::vector<typename Bench::Access> all;
         for (const FaceWord& w : face_words()) {
             const std::uint32_t reg = face_reg(i, w.off);
             const std::uint32_t value = face_value(i, w.off, 0x72u);
-            read_back = read_back && b_.run({{true, reg, value}, {false, reg}}).at(1) == (value & w.mask);
-            later_stays = later_stays && b_.run({{true, reg, value}, {true, reg, ~value}, {false, reg}}).at(2) ==
-                                             (~value & w.mask);
+            read_back = run({{true, reg, value}, {false, reg}}).at(1) == (value & w.mask) && read_back;
+            later_stays = run({{true, reg, value}, {true, reg, ~value}, {false, reg}}).at(2) == (~value & w.mask) &&
+                          later_stays;
             all.push_back({true, reg, value});
         }
-        const auto begin = b_.cycles();
-        static_cast<void>(b_.run(all));
-        clocks = b_.cycles() - begin;
-        writes = all.size();
+        static_cast<void>(run(all));
         for (const FaceWord& w : face_words()) {
             each_lands = each_lands && rd(face_reg(i, w.off)) == (face_value(i, w.off, 0x72u) & w.mask);
         }
         for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
             const std::uint32_t lo = bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO);
             const std::uint32_t hi = bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI);
-            const auto got = b_.run({{true, lo, 0x5A000000u + e}, {true, hi, 0xA5000000u + e}, {false, lo}, {false, hi}});
+            const auto got = run({{true, lo, 0x5A000000u + e}, {true, hi, 0xA5000000u + e}, {false, lo}, {false, hi}});
             read_back = read_back && got.at(2) == 0x5A000000u + e && got.at(3) == 0xA5000000u + e;
         }
         const std::uint32_t slope = pub_reg(i, MBX_PUB_REG_IDLE_SLOPE);
-        read_back = read_back && b_.run({{true, slope, 0x00123456u + i}, {false, slope}}).at(1) == 0x00123456u + i;
+        read_back = run({{true, slope, 0x00123456u + i}, {false, slope}}).at(1) == 0x00123456u + i && read_back;
     }
-    // Two clocks a write through the Wishbone adapter, three and one more at the start through the AXI4-Lite one.
-    ck_.that("Y0 the run of writes had no pause: at most three clocks each", clocks <= 3u * writes + 1u);
     ck_.that("Y1 a register read right behind its write gives the new value", read_back);
     ck_.that("Y2 of two writes in a row to one register the later one stays", later_stays);
     ck_.that("Y2 a run of writes lands in every register it names", each_lands);
@@ -67,16 +78,17 @@ void Suite<Bench, Check>::check_register_runs() {
         restart();
         const std::uint32_t commit = face_reg(i, MBX_FACE_REG_F_COMMIT);
         const std::uint32_t status = face_reg(i, MBX_FACE_REG_F_STATUS);
-        busy = busy && (b_.run({{true, commit, kGo}, {false, status}}).at(1) >> MBX_F_STATUS_BUSY_LSB & 1u) == 1u;
+        busy = (run({{true, commit, kGo}, {false, status}}).at(1) >> MBX_F_STATUS_BUSY_LSB & 1u) == 1u && busy;
         restart();
-        const auto got = b_.run({{true, commit, kGo}, {true, commit, kGo}, {false, MBX_REG_BUS_ERR},
-                                 {false, MBX_REG_IRQ_STATUS}, {true, MBX_REG_IRQ_STATUS, kErr}, {false, MBX_REG_IRQ_STATUS}});
+        const auto got = run({{true, commit, kGo}, {true, commit, kGo}, {false, MBX_REG_BUS_ERR},
+                              {false, MBX_REG_IRQ_STATUS}, {true, MBX_REG_IRQ_STATUS, kErr}, {false, MBX_REG_IRQ_STATUS}});
         refused = refused && got.at(2) == 1u && (got.at(3) & kErr) != 0u;
         cleared = cleared && (got.at(5) & kErr) == 0u;
     }
     ck_.that("Y3 F_STATUS read right behind a commit says BUSY", busy);
     ck_.that("Y3 a commit right behind a commit is refused, and BUS_ERR and ERR say so in the next accesses", refused);
     ck_.that("Y3 ERR read right behind its clear is clear", cleared);
+    ck_.that("Y0 each of these accesses reached the mailbox as early as this adapter allows, on every interface", close);
 }
 
 //! A write that a reset cuts in any of its clocks leaves nothing behind (#1321).

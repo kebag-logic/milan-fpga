@@ -6,17 +6,24 @@
 // decode_check.py emits one contract's KL_mbx.sv and, from the same contract,
 // decode_table.hpp: what each word of the host window must name. This bench
 // puts every word address on the host port and compares
-//   W  the write side's decode, in the cycle of the request,
-//   R  the read side's decode, in the cycle after it, which a word of a ring
-//      that the host reads must not reach and every other word must,
+//   W  the write side's decode while a whole write stands there; the bench takes
+//      the write away before the edge, so no command is given,
+//   R  the read side's decode, in the cycle after a read's request, which a word
+//      of a ring that the host reads must not reach and every other word must,
 //   S  the read multiplexer's selects in that cycle: the one the contract gives
 //      this word, and no other.
-// A decode's fields count only where it names a register; outside they are free.
-// Then the accesses themselves, one a clock: access_checks.hpp.
+// W and R compare the decodes of the bound-talker, publication and face blocks,
+// and a decode's fields only where it names a register; outside they are free.
+// W also compares the write port of each transmit ring.
+// Then the accesses themselves, one a clock: access_checks.hpp. At every edge of
+// all of it
+//   L8 the answer comes in its own clock: one after the request of a write or of
+//      a ring's read, two after a register's read, and in no other.
 
 #include <cstdint>
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 #include "VKL_mbx.h"
 #include "VKL_mbx___024root.h"
@@ -30,18 +37,28 @@ constexpr unsigned MAX_PRINTED = 5;   // failures printed per check; all are cou
 
 struct Tally {
     const char* name;
+    unsigned cases = 0;
     unsigned checked = 0;
     unsigned failed = 0;
+    std::vector<bool> seen{};   // the cases tried, by number
+
+    // decode_check.py knows from the contract how many different cases each check has, whatever the design answers.
+    void attempt(std::size_t which) {
+        if (which >= seen.size()) seen.resize(which + 1u);
+        cases += seen[which] ? 0u : 1u;
+        seen[which] = true;
+    }
 
     void expect(bool ok, unsigned offset, const char* what, unsigned got, unsigned want) {
         ++checked;
         if (ok) return;
         if (++failed <= MAX_PRINTED)
-            std::printf("  offset 0x%04x: %s is %u, the contract says %u\n", offset, what, got, want);
+            std::printf("  offset 0x%04x: %s is %u, wanted %u\n", offset, what, got, want);
     }
 
     bool report() const {
-        std::printf("[%s] %s: %u comparisons, %u wrong\n", failed ? "FAIL" : "PASS", name, checked, failed);
+        std::printf("[%s] %s: %u cases, %u comparisons, %u wrong\n", failed ? "FAIL" : "PASS", name, cases, checked,
+                    failed);
         return failed == 0;
     }
 };
@@ -135,8 +152,15 @@ public:
 
     // One edge; then the request is gone and the port's fields carry what no access may use.
     void tick() {
+        const bool asked = top_->host_req_i && top_->rst_n;
+        const unsigned word = top_->host_addr_i;
+        const bool register_read = asked && !top_->host_we_i && !NAMED[word].ring;
+        const bool due = top_->rst_n && ((asked && !register_read) || read_waits_);
+        read_waits_ = register_read;
         top_->clk_i = 1;
         top_->eval();
+        answers_.attempt(edges_++);
+        answers_.expect(top_->host_ack_o == due, word * 4u, "the answer after this clock's edge", top_->host_ack_o, due);
         top_->clk_i = 0;
         top_->eval();
         top_->rx_valid_i = 0;
@@ -148,8 +172,13 @@ public:
         top_->eval();
     }
 
+    const Tally& answers() const { return answers_; }
+
 private:
     std::unique_ptr<VKL_mbx> top_;
+    Tally answers_{"L8 every request is answered in its own clock, and nothing else is"};
+    std::size_t edges_ = 0;
+    bool read_waits_ = false;   // a register's read had its first edge
 };
 
 }  // namespace
@@ -173,21 +202,38 @@ int main(int argc, char** argv) {
     for (unsigned word = 0; word < WORDS; ++word) {
         const unsigned offset = word * 4u;
         const Named& want = NAMED[word];
-        b.request(offset, false, 0u);
+        write_side.attempt(word);
+        b.request(offset, true, 0u);
         compare(write_side, offset, write_side_of(b.root()), want);
+        for (int c = 0; c < CHANNELS; ++c) {
+            const RingWrite got = ring_write(b.root(), c);
+            write_side.expect(got.enable == (want.written == c), offset, "a transmit ring's write enable", got.enable,
+                              want.written == c);
+            if (want.written == c) write_side.expect(got.word == want.word, offset, "its word", got.word, want.word);
+        }
+        read_side.attempt(word);
+        b.request(offset, false, 0u);
         b.tick();
         const bool answered = b.root()->KL_mbx__DOT__rd_q_r;
         read_side.expect(answered != want.ring, offset, "a register read in its second clock", answered, !want.ring);
         if (answered) compare(read_side, offset, read_side_of(b.root()), want);
+        unsigned selected = 0;
         for (unsigned k = 0; k < TERMS; ++k) {
             const bool set = answered && ((b.root()->KL_mbx__DOT__rd_hit_w[k / 32u] >> (k % 32u)) & 1u);
+            selected += set ? 1u : 0u;
+            selects.attempt(std::size_t{word} * TERMS + k);
             selects.expect(set == (want.term == static_cast<int>(k)), offset, TERM_NAMES[k], set, !set);
         }
+        selects.expect(selected == (want.readable ? 1u : 0u), offset, "the number of selects", selected, want.readable);
         b.tick();
         b.tick();
     }
 
     AccessChecks<Bench, Tally> access{b};
-    const bool ok = write_side.report() & read_side.report() & selects.report() & access.run();
+    bool ok = write_side.report();
+    ok = read_side.report() && ok;
+    ok = selects.report() && ok;
+    ok = access.run() && ok;
+    ok = b.answers().report() && ok;
     return ok ? 0 : 1;
 }

@@ -230,7 +230,7 @@ CAMPAIGNS = (
     Campaign("input_loopback/mutants.py", "tb/verilator/input_loopback/mutants.py", rows("PLANTS", "QUEUE", 1)),
     Campaign("input_loopback_dp/mutants.py", "tb/verilator/input_loopback_dp/mutants.py", input_loopback_dp),
     Campaign("mbx/mutants.py", bench("mbx") + "mutants",
-             lambda module: (Plant(arm.name, ((module.RTL / arm.path, arm.old, arm.new),)) for arm in module.ARMS)),
+             lambda module: (Plant(arm.name, ((arm.source, arm.old, arm.new),)) for arm in module.ARMS)),
     Campaign("media_phase/phase_mutants.py", bench("media_phase") + "mutants",
              lambda module: (Plant(row[0], in_one(module.SOURCES[row[1]], row[2])) for row in module.MUTANTS)),
     Campaign("milan_dp/bootsa_mutants.py", bench("milan_dp") + "bootsa-mutants", bootsa),
