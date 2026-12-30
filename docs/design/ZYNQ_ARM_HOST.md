@@ -4,6 +4,7 @@
 # The Zynq-7020's ARM as control host
 
 This page fixes how the ARM of the [Zynq-7020 test board](../integration/BOARD_ZYNQ7020.md) reaches the [control host interface](../reference/CHI_CONTRACT.md).
+It holds what the hardware promises. How the host's software is set up for it is written with the board package.
 Nothing of it is built yet.
 Each point has one value and its source, or the test that settles it.
 UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
@@ -17,10 +18,10 @@ UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 | Clocks | One source: FCLK0 at 100 MHz (`fclk`). One PLL makes `sys` 100 MHz for the window, `milan` 50 MHz and the transmit clocks. One `PS7` instance gives clock, bus port and interrupt. `sys` stays at 100 MHz: the audio PLLs hang on it, and their factors fit no other rate. | [`milan_zynq_clock.py`](../../sw/litex/milan_zynq_clock.py), `_CRG` in `milan_soc.py` |
 | The PHY's two clocks | The receive clock serves the receive side only. The separate 125 MHz output clocks nothing, but the PHY starter, which runs on the configuration oscillator, watches it. If it stops, the starter holds the port, and only the port, and sets the PHY up again. It does not see the receive clock stop. Keep both. | [`milan_ksz9031_starter.py`](../../sw/litex/milan_ksz9031_starter.py) |
 | Reset | The end of the load, then the PLL's lock, for window and datapath together. The ARM's fabric reset, FCLKRESETN0, is not used. | `milan_zynq_clock.py`, UG585 26.4.1 |
-| Interrupt | The window's line on IRQF2P[0]: interrupt 61, level, active high. 62 stays free for a second block. Every mask resets to 0: the host enables a source in MBX or CSR and its bit in `CHI_IRQ_ENABLE`. It serves the level, then writes a 32-bit 1 to the UIO device, which arms the line again. | UG585 Table 7-4, [`chi.yaml`](../../sw/chi/chi.yaml) |
-| Linux | A node under the bus whose interrupt parent is the GIC: `compatible = "kebag-logic,milan-chi"`, `interrupts = <0 29 4>`, three `reg` ranges, never the whole window: CSR at `0x90000000`, MBX at `0x90100000`, CHI at `0x90120000`. The kernel needs `CONFIG_UIO`, `CONFIG_UIO_PDRV_GENIRQ` and `uio_pdrv_genirq.of_id=kebag-logic,milan-chi`. A start without fabric keeps the node disabled. | [The window](../reference/CHI_CONTRACT.md#the-window), Linux `drivers/uio/uio_pdrv_genirq.c`. The board package's kernel has no UIO today |
-| PHY reset pin | MIO7, active low, shared with the USB PHY. The ARM's set-up pulses it once, then a GPIO hog holds it high. | [`zynq7020_test_board.py`](../../sw/litex/platforms/zynq7020_test_board.py), the board package's device tree |
-| Start order | The first loader sets the ARM up. U-Boot loads the whole fabric, last: a partial load does not switch the level shifters. Linux never loads it. The loader leaves FCLK0 running at 100 MHz; bit 0 of `fclk-enable` keeps it claimed when Linux stops unused clocks. Nobody changes its parent, dividers or throttle. | UG585 26.2: a system reset clears the fabric. U-Boot `drivers/fpga/zynqpl.c`, Linux `drivers/clk/zynq/clkc.c` |
+| Interrupt | The window's line on IRQF2P[0]: interrupt 61, level, active high. 62 stays free for a second block. Every mask resets to 0: the host enables a source in MBX or CSR and its bit in `CHI_IRQ_ENABLE`. The line stays high until every enabled source is served: the host serves the level first and arms its own interrupt again afterwards. | UG585 Table 7-4, [`chi.yaml`](../../sw/chi/chi.yaml) |
+| Ranges | The host's software maps three ranges, never the whole window: CSR at `0x90000000`, MBX at `0x90100000`, CHI at `0x90120000`. In a start without fabric it touches none of them. | [The window](../reference/CHI_CONTRACT.md#the-window) |
+| PHY reset pin | MIO7, active low, shared with the USB PHY. The ARM's set-up pulses it once. From then on the host's software holds it high. | [`zynq7020_test_board.py`](../../sw/litex/platforms/zynq7020_test_board.py) |
+| Start order | The ARM is set up first. Then the whole fabric is loaded, before the host's software starts: a partial load does not switch the level shifters. FCLK0 runs at 100 MHz when the load ends and from then on. The host's software keeps it running. Nobody changes its parent, dividers or throttle. | UG585 26.2: a system reset clears the fabric |
 | Access and load | Load first, then read: before a whole load has ended, with the level shifters on in both directions, the PLL locked and the port's reset released, one read hangs the ARM's bus and the debugger. No new load while the system runs. Before one, every program leaves the window, open accesses end and the interrupt is masked. After it the host attaches afresh. | UG585 2.4, 26.4.1 |
 | Datapath reset | `RST_EPOCH` at `0x720` counts the datapath's reset releases, modulo 256, within one image. A reset of the port leaves it alone. The host attaches again when it changes and after every load, even if the value repeats. | [`milan_csr.sv`](../../hdl/common/csr/milan_csr.sv) |
 | Cable state | To build: the PHY starter polls link, speed and duplex. That status feeds `MAC_STATUS` and the datapath's link input. The mailbox's link level follows the link that the datapath uses. | Nothing publishes the link today: [`mac_link_status.py`](../../sw/litex/mac_link_status.py) |
@@ -28,7 +29,7 @@ UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 ## The rule and its tests
 
 **Every access is answered after a bounded wait, whatever the PHY does.**
-Neither the ARM's bus nor the crossing from `sys` to `milan` (`_cross_csr_bus`) has a time-out: a waiting access stops Linux and the debugger.
+Neither the ARM's bus nor the crossing from `sys` to `milan` (`_cross_csr_bus`) has a time-out: a waiting access stops the host's software and the debugger.
 So an image for the ARM uses `fclk` only: with `phy`, every clock stops with the PHY's.
 
 The simulation settles:
@@ -41,8 +42,8 @@ The simulation settles:
 The first board test settles:
 
 - A link at 1000 Mb/s: no board has run `fclk`.
-- `ID` read through the port after U-Boot's load and again after Linux has started, with FCLK0's rate checked.
-- Two interrupts in Linux: the second shows that the line was armed again.
+- `ID` read through the port after the fabric's load and again after the host's software has started, with FCLK0's rate checked.
+- Two interrupts at the host: the second shows that the line was armed again.
 - The cable taken out and put back.
 
 The first build's timing report decides whether 100 MHz holds. If not, the audio PLLs first get a 100 MHz reference of their own or new, checked factors.
