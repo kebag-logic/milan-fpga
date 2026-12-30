@@ -58,7 +58,7 @@ SUITE_SECONDS = {
     "mac_rmon": 9,  # median of 11 runs, 2026-12-28
     "map_query": 114,  # median of 11 runs, 2026-12-28
     "map_records": 163,  # median of 11 runs, 2026-12-28
-    "mbx": 238,  # median of 11 runs, 2026-12-28
+    "mbx": 414,  # local: one run on four cores, 2026-12-30, with run-decode (#1321)
     "media_grid_align": 183,  # median of 11 runs, 2026-12-28
     "media_nco": 14,  # median of 11 runs, 2026-12-28
     "media_phase": 1400,  # serial, before its legs: its suite_timeout

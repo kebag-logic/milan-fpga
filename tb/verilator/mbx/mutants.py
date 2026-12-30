@@ -8,8 +8,9 @@ into the copy (a substitution that must occur exactly once), builds the
 suite's harness against the copy with the Makefile's own recipe (read through
 `make print-vflags`, never restated here) through the adapter the arm names,
 runs it, and requires the run to complete with exit 1 and a `[FAIL]` line
-naming the arm's check. A positive control, the unmodified RTL through both
-adapters, runs first. An arm that names two interfaces builds the contract's
+naming the arm's check. A few defects are in the bench instead: they show that
+it notices when it no longer asks what it says. A positive control, the
+unmodified RTL through both adapters, runs first. An arm that names two interfaces builds the contract's
 two-interface variant, which the generator writes into the copy (as `make
 run-if2` does into its build directory), so a defect only another interface
 shows is graded there; that variant has its own positive controls. The tree
@@ -19,6 +20,8 @@ Usage:
     python3 tb/verilator/mbx/mutants.py [--jobs N] [--keep DIR]
     python3 tb/verilator/mbx/mutants.py --quick   # the suite's default arm: one defect per leaf
 
+Every run, a quick one too, first looks for the text of EVERY arm and is refused
+when one is missing: a defect that is not planted proves nothing.
 --quick runs QUICK only and no controls: the default `make` runs it after
 run-wb and run-axil, which are its positive controls.
 
@@ -37,7 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[2] / "scripts"))
+sys.path[:0] = [str(HERE), str(HERE.parents[2] / "scripts")]
+import access_defects  # noqa: E402
 import mutant_stage  # noqa: E402
 RTL = HERE.parents[2] / "hdl" / "milan" / "mailbox"
 GEN = HERE.parents[2] / "sw" / "mailbox" / "gen_mailbox.py"
@@ -62,6 +66,11 @@ class Arm:
     host: int
     needle: str
     ifs: int = 1        # the contract's interface count the arm builds; 2 is the generator's variant
+
+    @property
+    def source(self) -> Path:
+        """The tree's file the defect goes into: a header of this bench, or a source of the RTL."""
+        return (HERE if self.path.endswith(".hpp") else RTL) / self.path
 
 
 ARMS = (
@@ -840,6 +849,9 @@ ARMS += (
            "B5 a refill in the clock of its second commits the frame then"),
 )
 
+#: Registers written and read as close together as an adapter allows, and across a reset (#1321).
+ARMS += tuple(Arm(*row) for row in access_defects.ROWS)
+
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
 #: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.
@@ -866,9 +878,10 @@ def variant(copy: Path, ifs: int) -> None:
         raise ValueError(f"the {ifs}-interface variant was refused: {res.stdout}{res.stderr}")
 
 
-def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[int, str]:
+def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1, bench: Path = HERE) -> tuple[int, str]:
     """Build the suite against rtl_dir through one adapter and run it; a
-    variant's C++ side includes the variant's header, which rtl_dir holds."""
+    variant's C++ side includes the variant's header, which rtl_dir holds.
+    `bench` holds sim_main.cpp and its headers, or a planted copy of them."""
     work.mkdir(parents=True, exist_ok=True)
     argv = recipe()
     if ifs != 1:
@@ -876,8 +889,9 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[i
         if not any(include in w for w in argv):
             raise ValueError(f"the Makefile's recipe names no {include} to replace with the variant's header")
         argv = [w.replace(include, f"-I{rtl_dir}") for w in argv]
-    argv += [f"-GHOST_P={host}", "--Mdir", str(work / "obj"), "-j", "4",
-             *[str(rtl_dir / f) for f in RTL_FILES], *CHI_FILES, "tb_mbx_top.sv", "sim_main.cpp", "-o", "Vmbx"]
+    argv += [f"-GHOST_P={host}", "--Mdir", str(work / "obj"), "-j", "4", "-CFLAGS", f"-I{HERE}",
+             *[str(rtl_dir / f) for f in RTL_FILES], *CHI_FILES, "tb_mbx_top.sv", str(bench / "sim_main.cpp"),
+             "-o", "Vmbx"]
     built = subprocess.run(argv, cwd=HERE, capture_output=True, text=True, check=False)
     if built.returncode != 0:
         return 2, built.stdout + built.stderr
@@ -885,23 +899,47 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[i
     return ran.returncode, ran.stdout + ran.stderr
 
 
-def plant(arm: Arm, root: Path) -> Path:
-    """A copy of the RTL with the arm's defect written into it."""
-    copy = root / arm.name / "rtl"
-    shutil.copytree(RTL, copy)
-    if arm.ifs != 1:
-        variant(copy, arm.ifs)
+def unplaced(root: Path) -> list[str]:
+    """Every arm whose text does not stand in its source exactly once, and every QUICK name without an arm."""
+    found = [f"QUICK names no arm: {name}" for name in sorted(set(QUICK) - {arm.name for arm in ARMS})]
+    for ifs in sorted({arm.ifs for arm in ARMS}):
+        rtl = RTL
+        if ifs != 1:
+            rtl = root / f"placement-if{ifs}"
+            shutil.copytree(RTL, rtl)
+            variant(rtl, ifs)
+        for arm in ARMS:
+            source = arm.source if ifs == 1 else rtl / arm.path
+            if arm.ifs == ifs and (count := source.read_text(encoding="utf-8").count(arm.old)) != 1:
+                found.append(f"{arm.name}: its text stands {count} times in {arm.path}")
+    return found
+
+
+def plant(arm: Arm, root: Path) -> tuple[Path, Path]:
+    """The directories of the RTL and of the bench to build, the arm's defect written into a copy of its own."""
+    copy = root / arm.name / arm.source.parent.name
+    if arm.source.parent == HERE:
+        copy.mkdir(parents=True)
+        for path in (HERE / "sim_main.cpp", *HERE.glob("*.hpp")):
+            shutil.copy(path, copy)
+        built = (RTL, copy)
+    else:
+        shutil.copytree(RTL, copy)
+        if arm.ifs != 1:
+            variant(copy, arm.ifs)
+        built = (copy, HERE)
     target = copy / arm.path
     text = target.read_text(encoding="utf-8")
     if text.count(arm.old) != 1:
         raise ValueError(f"{arm.name}: fixture occurs {text.count(arm.old)} times in {arm.path}")
     target.write_text(text.replace(arm.old, arm.new), encoding="utf-8")
-    return copy
+    return built
 
 
 def run_arm(arm: Arm, root: Path) -> tuple[Arm, bool, str]:
     """One arm's verdict and its first failing line."""
-    rc, log = build_and_run(plant(arm, root), root / arm.name, arm.host, arm.ifs)
+    rtl, bench = plant(arm, root)
+    rc, log = build_and_run(rtl, root / arm.name, arm.host, arm.ifs, bench)
     fails = [ln.strip() for ln in log.splitlines() if "[FAIL]" in ln]
     caught = rc == 1 and any(arm.needle in ln for ln in fails)
     detail = fails[0] if fails else (log.strip().splitlines() or ["no output"])[-1]
@@ -920,6 +958,9 @@ def main(argv: list[str] | None = None) -> int:
         root = args.keep.resolve() if args.keep else Path(tmp)
         bad = 0
         try:
+            if lost := unplaced(root):
+                print("\n".join(f"REFUSED: {line}" for line in lost))
+                return 2
             for ifs in () if args.quick else sorted({1} | {a.ifs for a in arms}):
                 rtl = RTL
                 if ifs != 1:
