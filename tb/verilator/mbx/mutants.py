@@ -840,6 +840,32 @@ ARMS += (
            "B5 a refill in the clock of its second commits the frame then"),
 )
 
+#: ---- writes as close together as the AXI4-Lite adapter allows, and across a reset (#1321) ----
+#: The two clocks after an answer. Only a write that stood on the bus before the answer has its request there: every
+#: other AXI4-Lite access of the suite comes a clock later. On Wishbone every access comes that early, so none here.
+_BEHIND = ("  logic [1:0] behind_r;\n"
+           "  always_ff @(posedge clk_i) behind_r <= {behind_r[0], host_ack_o};\n")
+ARMS += (
+    Arm("axil-write-behind-a-write-lost", "KL_mbx.sv",
+        "  assign wr_w      = host_req_i && host_we_i && (host_be_i == 4'hF);\n",
+        _BEHIND + "  assign wr_w      = host_req_i && host_we_i && (host_be_i == 4'hF) && !(|behind_r);\n",
+        1, "Y2 of two writes in a row to one register the later one stays"),
+    Arm("axil-commit-behind-a-commit-taken", "KL_mbx.sv",
+        "  logic face_refused_w;   //! a write that would move a held value, refused and counted\n"
+        "  always_comb begin : face_refusal\n"
+        "    face_refused_w = 1'b0;\n"
+        "    if (wr_w && fw_busy_r[face_if_w]",
+        _BEHIND + "  logic face_refused_w;   //! a write that would move a held value, refused and counted\n"
+        "  always_comb begin : face_refusal\n"
+        "    face_refused_w = 1'b0;\n"
+        "    if (wr_w && !(|behind_r) && fw_busy_r[face_if_w]",
+        1, "Y3 a commit right behind a commit is refused"),
+    Arm("axil-reset-keeps-a-whole-write", "KL_mbx_axil.sv",
+        "      aw_full_r <= 1'b0;\n      aw_addr_r <= '0;\n"
+        "      w_full_r  <= 1'b0;\n      w_data_r  <= '0;\n      w_strb_r  <= '0;\n",
+        "", 1, "Y4 a write cut by a reset in any of its clocks is gone after it"),
+)
+
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
 #: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.

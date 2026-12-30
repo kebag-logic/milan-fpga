@@ -6,7 +6,13 @@
 1. `run-wb`: the checks of [`suite.hpp`](suite.hpp) on `KL_mbx` behind
    `KL_mbx_wb` (Wishbone, the on-chip RISC-V's bus), then the bound-talker
    table's timing checks, which need a stream that can stall, and last the
-   receive side's and the register read's (#870), over every clock before;
+   receive side's and the register read's (#870), over every clock before.
+   Registers are also written and read as close together as the adapter
+   allows, and across a reset ([`suite_access.hpp`](suite_access.hpp), #1321).
+   From request to request that is two clocks on Wishbone, as for every
+   access of the suite, and three on AXI4-Lite for a write behind a write,
+   one closer than elsewhere. That can hide a write that lands a little late:
+   only `run-decode`, at the mailbox's own port, sees one clock;
 2. `run-axil`: the same checks on `KL_mbx` behind `KL_mbx_axil` (AXI4-Lite,
    a hard core's bus), then the adapter's own handshake checks
    ([`axil_checks.hpp`](axil_checks.hpp));
@@ -487,6 +493,20 @@ held flag as the registered one does. The model's twin of the first is
 | `rx-refused-behind-held-counted` | a frame the filter refuses behind a held one counted in RATE_DROP | B8, counted nowhere |
 | `rx-release-gated-on-open` | the held record's commit waits for an open channel | B9, committed at the next refill |
 | `rx-refill-in-the-header-clock-missed` (+`-axil`) | a refill in the clock of the header writes not seen: the frame held beside the token it brings | B5, committed then (and B6) |
+
+The accesses close together (#1321) add three, on AXI4-Lite. The first two act
+in the two clocks after an answer, where only a write that stood on the bus
+before that answer has its request:
+
+| Arm | Defect | Caught by |
+|---|---|---|
+| `axil-write-behind-a-write-lost` | a write right behind another is answered and not done | Y2, the later of two writes stays |
+| `axil-commit-behind-a-commit-taken` | a commit right behind a commit is not refused | Y3, BUS_ERR and ERR (no other check fails) |
+| `axil-reset-keeps-a-whole-write` | a reset keeps a write whose AW and W are both taken | Y4, the write is gone |
+
+On Wishbone these checks have no defect of their own: every access of the
+suite already comes in the clock after the last answer, and the adapter holds
+no write that a reset could leave behind.
 
 ## Run
 

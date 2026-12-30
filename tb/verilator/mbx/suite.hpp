@@ -162,7 +162,9 @@ class Suite {
     //! takes, sampled in one cycle whichever cycle the identity changes in; the
     //! ring write port carrying a word it does not write (W0); frames back to
     //! back across the registered verdict (V0, V1); and every word of the host
-    //! window read through the AND-OR read multiplexer (S0). Then, over every
+    //! window read through the AND-OR read multiplexer (S0); and registers
+    //! written and read as close together as the bus allows, and across a reset
+    //! (Y1 to Y4, #1321). Then, over every
     //! clock of every check run before, these included: no receive ring word
     //! written under the head the core saw that cycle (U0), and no register
     //! read answered with two of the multiplexer's selects set (S0). sim_main
@@ -176,6 +178,9 @@ class Suite {
         check_verdict_back_to_back();
         restart();
         check_read_mux_onehot();
+        restart();
+        check_register_runs();
+        check_register_reset();
         ck_.dec("U0 no receive ring word is written under the head the core sees", b_.writes_under_head, 0);
         ck_.that("U0 the checks wrote ring words and moved heads", b_.ring_writes > 0 && b_.heads_moved > 0);
         ck_.dec("S0 no register read of any check sets two selects of the read multiplexer", b_.reg_reads_multi, 0);
@@ -388,6 +393,8 @@ class Suite {
     void check_ring_port_unwritten();
     void check_verdict_back_to_back();
     void check_read_mux_onehot();
+    void check_register_runs();
+    void check_register_reset();
     void check_tuple_controls();
     void check_tuple_rejections();
     void check_rejected(const std::string& what, const std::vector<std::uint8_t>& f, std::uint32_t counted);
@@ -2785,5 +2792,6 @@ void Suite<Bench, Check>::check_read_mux_onehot() {
 }  // namespace mbx_tb
 
 #include "suite_face.hpp"
+#include "suite_access.hpp"
 
 #endif  // MBX_SUITE_HPP
