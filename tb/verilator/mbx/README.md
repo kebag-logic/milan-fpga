@@ -115,6 +115,8 @@ its table; the default `make` runs fourteen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
 the face block, one per timing cut of #870, the held frame's of #917 and the
 merge's MRP first of #1109, `--quick`; `QUICK` in `mutants.py` lists them).
+Both first look for the text of every planted defect, and stop with an error
+when one is missing.
 
 The contract is [`sw/mailbox/mailbox.yaml`](../../../sw/mailbox/mailbox.yaml);
 the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).

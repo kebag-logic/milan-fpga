@@ -19,6 +19,8 @@ Usage:
     python3 tb/verilator/mbx/mutants.py [--jobs N] [--keep DIR]
     python3 tb/verilator/mbx/mutants.py --quick   # the suite's default arm: one defect per leaf
 
+Every run, a quick one too, first looks for the text of EVERY arm and is refused
+when one is missing: a defect that is not planted proves nothing.
 --quick runs QUICK only and no controls: the default `make` runs it after
 run-wb and run-axil, which are its positive controls.
 
@@ -911,6 +913,21 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1) -> tuple[i
     return ran.returncode, ran.stdout + ran.stderr
 
 
+def unplaced(root: Path) -> list[str]:
+    """Every arm whose text does not stand in its source exactly once, and every QUICK name without an arm."""
+    found = [f"QUICK names no arm: {name}" for name in sorted(set(QUICK) - {arm.name for arm in ARMS})]
+    for ifs in sorted({arm.ifs for arm in ARMS}):
+        rtl = RTL
+        if ifs != 1:
+            rtl = root / f"placement-if{ifs}"
+            shutil.copytree(RTL, rtl)
+            variant(rtl, ifs)
+        for arm in ARMS:
+            if arm.ifs == ifs and (count := (rtl / arm.path).read_text(encoding="utf-8").count(arm.old)) != 1:
+                found.append(f"{arm.name}: its text stands {count} times in {arm.path}")
+    return found
+
+
 def plant(arm: Arm, root: Path) -> Path:
     """A copy of the RTL with the arm's defect written into it."""
     copy = root / arm.name / "rtl"
@@ -946,6 +963,9 @@ def main(argv: list[str] | None = None) -> int:
         root = args.keep.resolve() if args.keep else Path(tmp)
         bad = 0
         try:
+            if lost := unplaced(root):
+                print("\n".join(f"REFUSED: {line}" for line in lost))
+                return 2
             for ifs in () if args.quick else sorted({1} | {a.ifs for a in arms}):
                 rtl = RTL
                 if ifs != 1:
