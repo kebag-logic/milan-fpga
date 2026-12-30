@@ -37,8 +37,10 @@ crossbars, `o_render_wr` and `o_capture_wr`, for all of them.
 | software, register window `0x900` | when no edit is asked for or open, both have ended, and no controller holds the lock (`cfg_chmap_take_w`) |
 
 **Software's write is taken or refused once,** for the store and the crossbar together. A refused write changes neither
-and is not kept for later. Unless the lock refused it, the register block has counted it as committed in `CHMAP_STAT` all
-the same. To know what the crossbar holds, read it back with `CHMAP_SNAP` and `CHMAP_LOOP`.
+and is not kept for later. The register block passes a write on one clock after it took it. It has counted the write in
+`CHMAP_STAT` as a commit then, if the window was enabled and the entity unlocked at that earlier edge. A lock that arrives
+one clock later, a busy map or a place outside the map can still stop the write. To know what the crossbar holds, read it
+back with `CHMAP_SNAP` and `CHMAP_LOOP`.
 
 **One edit.** A command is a transaction of steps on the edit face. A step begins when the request rises, or when its
 phase or the mapping's number changes while the request stands. Bit 0 of the answer is the verdict, in the same clock.
@@ -122,7 +124,7 @@ This module decides what every cluster plays and what every talker sends.
 
 These suites would see it, all through the datapath:
 - `milan_dp`, its `qseam` legs: the answers and the changes on the edit face, clock by clock, and software's write on
-  every clock around an edit;
+  every clock around an edit that opens, is refused, gives up or commits;
 - `milan_dp`, its `dynmap`, `maprec8` and `maprec4` legs: the power-on maps, the CSR hold and the saved maps, from the
   controller's command to the memory. `dynmap_mutants.py` and `query_seam_plants.py` plant their defects in this file;
 - `milan_dp`, its `split` leg, with the edits from the mailbox's side;

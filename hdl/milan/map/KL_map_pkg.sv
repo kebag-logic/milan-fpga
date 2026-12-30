@@ -16,7 +16,7 @@ package KL_map_pkg;
   typedef struct packed {
     logic       p;     //! one clock
     logic [5:0] addr;  //! the place in the RAM
-    logic [7:0] word;  //! {mapped, 0, stream[2:0], channel[2:0]}
+    logic [7:0] word;  //! {mapped, source, stream[2:0], channel[2:0]}; source 1 is silence
   } map_render_wr_t;
 
   //! one write to the capture crossbar's map RAM
