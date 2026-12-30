@@ -237,9 +237,13 @@ It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
 At 1x1 it holds the rows and the largest base of the polls as well.
 At 8x8 10 of the 11 rows by every source are over their bounds at today's costs, at one interface and at two (#872), so they are not held.
 At 8x8 with one interface it still holds the stated MRPDU time to its row, and the largest base of the polls.
-Apart from that a row at 8x8 may get worse by any amount and the step stays green, as long as the load is within 0.80.
+Apart from that no bound stops a row at 8x8 from getting worse, as long as the load is within 0.80.
+Six of these rows are also in the table of [FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md): R4, first, R4L, ACMP, tx and txL.
+When one of them moves, the step is red until `wire_rows.py --write` has written that table again.
+The other five move with no trace but the log.
 The step prints each of these rows with its value and its bound, so two logs show what moved.
-When the rows hold, the step changes from `--load-only` to `--check`.
+When every row of a point is within its bound and none is held, the step is red (#1376).
+It then changes from `--load-only` to `--check`, and the point leaves `flip_grade.REPORTED`.
 It reads the stated costs and builds nothing.
 It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
 
@@ -301,7 +305,7 @@ bound gate runs it (#1121).
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
 The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
---self-test`, is in no workflow. It runs 1,155 checks and then 398 planted
+--self-test`, is in no workflow. It runs 1,171 checks and then 413 planted
 defects, each against the group of checks its own check is in. That takes about
 480 s of one core of a workstation. Authors and reviewers of that harness run it
 by hand.

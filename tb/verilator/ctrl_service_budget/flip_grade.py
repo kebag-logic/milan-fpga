@@ -30,7 +30,10 @@ load, at most 0.80 (#1315), the 8x8 shape's stated costs with THE TRANSMIT's bui
 (load_grade.NEAREST), and to ctrl_loop.h's table of shapes (shape_costs.findings: its slice at most 1,600 us). Its
 measured rows are the CPU budget harness's on its built image (run.py --point 8x8-1if: 0 budget misses, every row
 within its bound and its join intervals in range); its rows by every source are reported, not held, owed to #872: one
-line for each with its value and its bound (reported_rows), so a log shows a row that moved, and nothing fails on it.
+line for each with its value and its bound (reported_rows), so a log shows a row that moved, and no bound of it fails
+the check. Six of them stand in FPGA_DESIGN.md's table too (wire_rows.py), which fails it until it is written again.
+Where a run holds no row of a point and every one of them is within its bound, that is a finding: the rows hold there,
+so hold them (now_hold, #1376).
 THE TRANSMIT's figure there is held all the same (tx_held): a withdrawn Talker's hold-off counts CTRL_LOOP_TX_MS
 inside its two longest LeaveAll periods (srp_mbx.c, SRP_REDECLARE_CS; IEEE 802.1Q-2018 35.2.2.8; #956), so the check
 fails when ctrl_loop.h states it under the point's tx row by every source, the row rows_tiers derives at 8x8/1if's own
@@ -98,6 +101,10 @@ LOAD_ONLY_CONTROLS = tuple(f'--load-only at {point}: {what}' for point in FLIP
 #: The runs that hold no row of a point and must say so (reported_controls), each its options and its point.
 UNHELD = (*(('--load-only', point) for point in FLIP), *(('--check', point) for point in REPORTED))
 REPORTED_CONTROLS = tuple(f'{option} --point {point} silent on the rows it does not hold' for option, point in UNHELD)
+#: The controls of now_hold (now_hold_controls), at the same runs: every row within its bound must fail the run, and one
+#: row over its bound must not.
+NOW_HOLD_CONTROLS = tuple(f'{option} --point {point}: {what}' for option, point in UNHELD for what in (
+    'silent when every row it does not hold is within its bound', 'refused with one row still over its bound'))
 #: The column it reads: the stated costs at this tree's pin.
 COLUMN = load_grade.STATED_US
 #: The designs the rows are held by: the built design's tier model first, the default; THE DRAIN before the tiers.
@@ -195,6 +202,22 @@ def reported_controls(root: Path) -> list[str]:
     return escaped
 
 
+def now_hold_controls() -> list[str]:
+    """NOW_HOLD_CONTROLS that escape: with every bound of the rows planted at 2,000 ms each run of UNHELD must exit 1
+    naming its point's rows, and with one row's bound left at 0 ms it must not name them."""
+    escaped = []
+    bounds_at = rows_tiers.bounds_at
+    for n, (option, point) in enumerate(UNHELD):
+        for tight, name in zip(({}, {'R4L': 0}), NOW_HOLD_CONTROLS[2 * n:]):
+            with patch.object(rows_tiers, 'bounds_at', lambda i, tight=tight: {
+                    **dict.fromkeys(bounds_at(i), 2_000), **tight}):
+                rc, lines = said(option, point)
+            named = any(line.startswith(f'OVER {point}: every row by every source') for line in lines)
+            if named == bool(tight) or (named and rc != 1):
+                escaped.append(name)
+    return escaped
+
+
 def row_findings(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) -> list[str]:
     """Each row over its bound by every source at each point, by the design's model."""
     if design == 'as-built':
@@ -211,16 +234,29 @@ def row_report(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) ->
     return rows_tiers.report(root, rows_tiers.BUILT, points)
 
 
-def reported_rows(root: Path, point: str) -> list[str]:
-    """The rows by every source of a point whose rows are not held: how many are over their bounds, then each one's W
-    and bound."""
+def unheld_rows(root: Path, point: str) -> dict[str, tuple[float | None, float, bool]]:
+    """The rows by every source of a point whose rows are not held: each one's W, its bound and whether it is over."""
     i = rows_tiers.point_inputs(root, point)
     bounds, held = rows_tiers.bounds_at(i), rows_tiers.rows(root, point, rows_tiers.BUILT, i)
-    over = {row for row, (w, _) in held.items() if w is None or w > bounds[row]}
+    return {row: (w, bounds[row], w is None or w > bounds[row]) for row, (w, _) in held.items()}
+
+
+def now_hold(point: str, held: dict[str, tuple[float | None, float, bool]]) -> list[str]:
+    """The finding that the rows of a point are not held although every one of them is within its bound (#1376)."""
+    if any(over for _, _, over in held.values()):
+        return []
+    return [f'{point}: every row by every source is within its bound here and none is held: hold them (--check, and '
+            'the point out of flip_grade.REPORTED)']
+
+
+def reported_rows(point: str, held: dict[str, tuple[float | None, float, bool]]) -> list[str]:
+    """The rows by every source of a point whose rows are not held: how many are over their bounds, then each one's W
+    and bound."""
+    over = [row for row, (_, _, late) in held.items() if late]
     return [f'REPORTED {point}: {len(over)} of {len(held)} rows by every source are over their bounds; none is held '
             'to its bound here, owed to #872'] + [
-        f'REPORTED {point} {row}: {"none under 2,000" if w is None else f"{w:.2f}"} ms, bound {bounds[row]} ms'
-        + (', over' if row in over else '') for row, (w, _) in held.items()]
+        f'REPORTED {point} {row}: {"none under 2,000" if w is None else f"{w:.2f}"} ms, bound {bound} ms'
+        + (', over' if late else '') for row, (w, bound, late) in held.items()]
 
 
 def findings(root: Path, table: dict | None = None, ceiling: dict | None = None) -> list[str]:
@@ -290,6 +326,7 @@ def controls(root: Path) -> list[str]:
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
     return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + \
         check_held_control(root) + check_load_controls() + load_only_controls() + reported_controls(root) + \
+        now_hold_controls() + \
         row_controls(root) + built_controls(root)
 
 
@@ -511,7 +548,7 @@ CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised ov
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
             *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL, *CHECK_LOAD_CONTROLS,
-            *LOAD_ONLY_CONTROLS, *REPORTED_CONTROLS)
+            *LOAD_ONLY_CONTROLS, *REPORTED_CONTROLS, *NOW_HOLD_CONTROLS)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -571,9 +608,12 @@ def main() -> int:
         print(f'flip check: {total - len(escaped)} of {total} planted controls refused')
         rc |= bool(escaped)
     load = {p: c for p, c in FLIP.items() if p in points}
+    unheld = {p: unheld_rows(ROOT, p) for p in (load if args.load_only else points)
+              if args.load_only or (p in REPORTED and (args.check or not args.selftest))}
+    hold = [line for p, held in unheld.items() for line in now_hold(p, held)]
     if args.load_only:
-        found = findings(ROOT, COLUMN, load)
-        print('\n'.join([*report(ROOT, points), *(line for p in load for line in reported_rows(ROOT, p)),
+        found = findings(ROOT, COLUMN, load) + hold
+        print('\n'.join([*report(ROOT, points), *(line for p in load for line in reported_rows(p, unheld[p])),
                          *(f'OVER {line}' for line in found)]))
         print('RESULT: FAIL' if found else 'RESULT: PASS')
         return int(bool(found))
@@ -581,7 +621,7 @@ def main() -> int:
         rows = row_report(ROOT, rowed, args.design) if rowed else []
         print('\n'.join((report(ROOT, points) + [''] if load else []) + rows + [''] + shape_costs.report(ROOT)))
         for point in (p for p in points if p in REPORTED):
-            print('\n'.join(reported_rows(ROOT, point)))
+            print('\n'.join(reported_rows(point, unheld[point])))
             print(f"{point}'s measured rows are the CPU budget harness's on its built image (run.py --point 8x8-1if)")
             i = rows_tiers.point_inputs(ROOT, point)
             w = rows_tiers.solve('tx', i, rows_tiers.BUILT)[0]
@@ -589,7 +629,7 @@ def main() -> int:
                   f'source {"none" if w is None else f"{w:.2f}"} ms (tx_held; the hold-off counts the figure)')
         found = (findings(ROOT, ceiling=load) if load else []) + row_findings(ROOT, rowed, args.design) + \
             rows_grade.rule_findings(ROOT, rowed) + tx_held(ROOT, points) + shape_costs.findings(ROOT) + \
-            wire_rows.findings(ROOT) + base_bound.findings(ROOT, points)
+            wire_rows.findings(ROOT) + base_bound.findings(ROOT, points) + hold
         print('\n'.join(base_bound.report(ROOT, points)))
         for line in found:
             print('OVER', line)

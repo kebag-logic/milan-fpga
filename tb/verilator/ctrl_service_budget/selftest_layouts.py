@@ -63,39 +63,51 @@ def ran(build_dir: Path, now: dict | Exception, before: Path | None = None) -> t
 
 
 class Run(NamedTuple):
-    """What a run of the command left: its status, or the error it ended with, its record if it wrote one, and the
-    layouts it built, -1 for one of another point or arm."""
+    """What a run of the command left: its status, or the error it ended with, its record if it wrote one, the layouts
+    it built, -1 for one of another point or arm, and the group runs that were given another layout's image or flash."""
     end: int | str
     record: dict | None
     built: list[int]
+    foreign: list[str]
 
 
-def measured(where: Path, *options: str, refused: int | None = None, fails: int | None = None) -> Run:
+def measured(where: Path, *options: str, refused: int | None = None, fails: tuple[str, int] | None = None) -> Run:
     """A run of the command with the real measured() and only the build, the groups read from it, the simulator and the
     grading replaced. Each layout's first group has AFTER's base less 100 and its second has AFTER's own, so the second
-    is the dearer one; the layout `refused` has both bases and a refusal, and the simulator fails at the layout `fails`.
-    An option given here overrides the run's own."""
+    is the dearer one; the layout `refused` has both bases and a refusal, and the step and layout of `fails` fail.
+    A group's run gives its log only on its own layout's image and flash image. An option given here overrides the
+    run's own."""
     argv = ['--point', '8x8', '--groups', 'save-bind,acmp-cmd', '--build-dir', str(where), '--jobs', '2', *options]
     given = dict(zip(argv[::2], argv[1::2]))
     wanted = (*run.POINTS[given['--point']], given.get('--variant', 'none'))
-    places, built = {}, []
+    places, built, foreign = {}, [], []
+
+    def reached(step: str, gap: int) -> None:
+        """One step of the run at one layout, or its failure."""
+        if (step, gap) == fails:
+            raise RuntimeError(f'the {step} failed at layout {gap}')
 
     def built_as(place: Path, shape: str, interfaces: int, **selected: object) -> dict:
         """A layout's build, told by the firmware it is given; -1 where it is not of the point and the arm asked for."""
         gap = next(g for g in link_layouts.GAPS
                    if link_layouts.layout(g, given.get('--plant', 'none')) == selected['mutation'])
         built.append(gap if (shape, interfaces, selected['variant']) == wanted else -1)
+        reached('build', gap)
         places[place / 'results'] = gap
-        return dict(shape=shape, interfaces=interfaces)
+        return dict(shape=shape, interfaces=interfaces, flash_image=f'flash-{gap}')
 
-    def ran_group(_: Path, out: Path, group: SimpleNamespace, flash: str) -> Path:
-        """The simulator's log of one group, or its failure."""
-        if places[out] == fails:
-            raise RuntimeError(f'the simulator failed at layout {fails}, flash image {flash}')
-        return out / f'{group.name}.log'
+    def ran_group(image: Path, out: Path, group: SimpleNamespace, flash: str) -> Path:
+        """The simulator's log of one group, or its failure; another log where the image or the flash is not the one of
+        the layout whose results these are."""
+        reached('simulator', places[out])
+        if (image / 'results', flash) == (out, f'flash-{places[out]}'):
+            return out / f'{group.name}.log'
+        foreign.append(f'layout {places[out]}, {group.name}: {image.name}, {flash}')
+        return out / 'foreign.log'
 
     def graded(groups: list, logs: list[Path], _: dict, out: Path) -> tuple[list, list, list]:
         """The grading: what each group's own log gives in the layout whose results these are."""
+        reached('grading', places[out])
         base = AFTER[link_layouts.GAPS.index(places[out])]
         results = [{'passes': {'polls': {'heaviest': {'base': base - 100 * (group is groups[0])}}}}
                    for group, log in zip(groups, logs) if log == out / f'{group.name}.log']
@@ -110,7 +122,7 @@ def measured(where: Path, *options: str, refused: int | None = None, fails: int 
         except (RuntimeError, ValueError) as error:
             end = str(error)
     out = where / 'layouts.json'
-    return Run(end, json.loads(out.read_text()) if out.exists() else None, built)
+    return Run(end, json.loads(out.read_text()) if out.exists() else None, built, foreign)
 
 
 def measured_checks() -> list[Check]:
@@ -122,7 +134,8 @@ def measured_checks() -> list[Check]:
                 'planted': measured(scratch / 'planted', '--plant', 'work'),
                 'arm': measured(scratch / 'arm', '--variant', arm),
                 'point': measured(scratch / 'point', '--point', '8x8-1if')}
-        failed = measured(scratch / 'failed', fails=middle)
+        failed = {step: measured(scratch / f'failed-{step}', fails=(step, middle))
+                  for step in ('build', 'simulator', 'grading')}
         unknown = measured(scratch / 'unknown', '--groups', 'save-bind,no-such-group')
         (scratch / 'next').mkdir()
         same = record(AFTER, groups=['save-bind', 'acmp-cmd'])
@@ -147,8 +160,11 @@ def measured_checks() -> list[Check]:
           for name in ('arm', 'point')]
          == [(0, arm, '8x8', -1, list(link_layouts.GAPS)), (0, 'none', '8x8-1if', -1, list(link_layouts.GAPS))],
          str((runs['arm'], runs['point'], reuse))),
-        ('a simulator that fails at one layout ends the run with its error and leaves no record',
-         (failed.end, failed.record) == (f'the simulator failed at layout {middle}, flash image -', None), str(failed)),
+        ("each layout's groups run on its own image and its own flash image",
+         not any(r.foreign for r in runs.values()), str({name: r.foreign for name, r in runs.items() if r.foreign})),
+        ('a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record',
+         all((r.end, r.record) == (f'the {step} failed at layout {middle}', None) for step, r in failed.items()),
+         str(failed)),
         ('an unknown group beside a good one ends the run before a group runs and leaves no record',
          (unknown.end, unknown.record, unknown.built)
          == ('unknown groups in save-bind,no-such-group', None, [link_layouts.GAPS[0]]), str(unknown)),
@@ -159,7 +175,8 @@ def record_checks() -> list[Check]:
     """The command's records: the one before the change is never the one it writes, and one of a refused run, or of a
     run that ended early, is no record to compare with."""
     flat = {cycles: record((cycles,) * len(BEFORE)) for cycles in (10_000, 10_400, 10_500, 11_000)}
-    lost = dict(flat[11_000], refused=['layout 16: acmp-cmd: the log lost a line'])
+    # no dearer than the record before it, so only the refusal can end its run with 1
+    lost = dict(flat[10_000], refused=['layout 16: acmp-cmd: the log lost a line'])
     with tempfile.TemporaryDirectory() as scratch:
         old, new, link = (Path(scratch) / name for name in ('old', 'new', 'link'))
         old.mkdir()
@@ -174,6 +191,11 @@ def record_checks() -> list[Check]:
         refused = [ran(new, lost), ran(old, flat[10_500], new / 'layouts.json'), ran(new, lost, kept)]
         planted = [ran(new, dict(flat[11_000], plant='work'), kept), ran(old, flat[10_500], new / 'layouts.json')]
         early = [ran(new, flat[10_000]), ran(new, RuntimeError()), ((new / 'layouts.json').exists(), True)]
+        silent = []
+        for what in ('refused', 'plant'):
+            mute = Path(scratch) / f'no-{what}.json'
+            mute.write_text(json.dumps({name: value for name, value in flat[10_000].items() if name != what}))
+            silent.append(ran(new, flat[10_000], mute))
     return [
         ('a record to compare with that is the one the run writes is refused before a build, by any name, and kept',
          (first, same, whole, apart) == ((0, True), [(2, False)] * 3, True, (1, True)),
@@ -182,6 +204,8 @@ def record_checks() -> list[Check]:
          refused == [(1, True), (2, False), (1, True)], str(refused)),
         ("a planted change's record may be compared, and is none to compare with",
          planted == [(1, True), (2, False)], str(planted)),
+        ('a record that does not say what was refused, or what was planted, is none to compare with',
+         silent == [(2, False)] * 2, str(silent)),
         ("a run that ends early leaves no earlier run's record", early == [(0, True), (-1, True), (False, True)],
          str(early)),
     ]
