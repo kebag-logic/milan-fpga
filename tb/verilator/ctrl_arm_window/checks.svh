@@ -23,6 +23,18 @@ localparam int SINGLE_C = 200;                          //! one access with noth
 localparam int FIRST_C  = 2 * 514 + SINGLE_C;           //! the first one, while the registers are being filled
 localparam int EIGHT_C  = 8 * SINGLE_C;                 //! the last of eight asked for at once
 
+//! The bus's three kinds of burst, and the word address of beat `n` in one of `beats` words from `addr` on.
+localparam logic [1:0] FIXED_C = 2'b00, RISING_C = 2'b01, WRAPPING_C = 2'b10;
+function automatic logic [31:0] beat_addr(input logic [31:0] addr, input int beats, input logic [1:0] kind,
+                                          input int n);
+  automatic logic [31:0] bytes = 4 * beats;           // unsigned like the address, for the division
+  case (kind)
+    FIXED_C:    return addr;
+    WRAPPING_C: return addr / bytes * bytes + (addr + 4 * n) % bytes;
+    default:    return addr + 4 * n;
+  endcase
+endfunction
+
 function automatic void need(input bit ok, input string what);
   if (ok) return;
   held[now] = 1'b0;
@@ -64,9 +76,21 @@ task automatic bounded(input int bound, input string what);
   need(`HOST.longest <= bound, $sformatf("%s waits %0d clocks", what, `HOST.longest));
 endtask
 
+//! Word `n` of the CHI block's directory, four for each block.
+function automatic logic [31:0] directory(input int n);
+  automatic int block = n / (CHI_DIR_STRIDE / 4);
+  case (4 * (n % (CHI_DIR_STRIDE / 4)))
+    CHI_DIR_REG_BLOCK:  return CHI_BLK_IDENT_TBL[block] << CHI_DIR_BLOCK_IDENT_LSB
+                               | CHI_BLK_FEATURE_TBL[block] << CHI_DIR_BLOCK_FEATURE_LSB
+                               | int'(CHI_BLK_IDENT_TBL[block] != CHI_BLK_MOVER_IDENT) << CHI_DIR_BLOCK_PRESENT_LSB;
+    CHI_DIR_REG_OFFSET: return CHI_BLK_OFFSET_TBL[block];
+    CHI_DIR_REG_BYTES:  return CHI_BLK_BYTES_TBL[block];
+    default:            return 0;
+  endcase
+endfunction
+
 //! The CHI block's words about itself, in the ARM's form with `streams` each way.
 task automatic identity(input int streams);
-  logic [31:0] entry;
   reads(CHI_C + CHI_REG_ID, CHI_MAGIC << CHI_ID_MAGIC_LSB | CHI_MAJOR << CHI_ID_MAJOR_LSB | CHI_MINOR, "CHI_ID");
   reads(CHI_C + CHI_REG_HOST, CHI_BUS_AXI4_LITE << CHI_HOST_BUS_LSB | CHI_CPU_ZYNQ_PS << CHI_HOST_CPU_LSB
                               | MHZ_C << CHI_HOST_CTRL_MHZ_LSB, "CHI_HOST");
@@ -74,12 +98,7 @@ task automatic identity(input int streams);
   reads(CHI_C + CHI_REG_SHAPE, streams << CHI_SHAPE_STREAM_IN_LSB | streams << CHI_SHAPE_STREAM_OUT_LSB
                                | 1 << CHI_SHAPE_INTERFACES_LSB, "CHI_SHAPE");
   reads(CHI_C + CHI_REG_DIR_COUNT, CHI_N_BLOCKS, "CHI_DIR_COUNT");
-  for (int n = 0; n < CHI_N_BLOCKS; n++) begin
-    entry = CHI_BLK_IDENT_TBL[n] << CHI_DIR_BLOCK_IDENT_LSB | CHI_BLK_FEATURE_TBL[n] << CHI_DIR_BLOCK_FEATURE_LSB
-            | int'(CHI_BLK_IDENT_TBL[n] != CHI_BLK_MOVER_IDENT) << CHI_DIR_BLOCK_PRESENT_LSB;
-    reads(CHI_C + CHI_DIR_BASE + n * CHI_DIR_STRIDE + CHI_DIR_REG_BLOCK, entry, "a directory entry");
-    reads(CHI_C + CHI_DIR_BASE + n * CHI_DIR_STRIDE + CHI_DIR_REG_OFFSET, CHI_BLK_OFFSET_TBL[n], "a directory entry");
-    reads(CHI_C + CHI_DIR_BASE + n * CHI_DIR_STRIDE + CHI_DIR_REG_BYTES, CHI_BLK_BYTES_TBL[n], "a directory entry");
-  end
+  for (int n = 0; n < CHI_N_BLOCKS * CHI_DIR_STRIDE / 4; n++)
+    reads(CHI_C + CHI_DIR_BASE + 4 * n, directory(n), "a word of the directory");
   reads(MOVER_C, 0, "the absent MOVER block");
 endtask

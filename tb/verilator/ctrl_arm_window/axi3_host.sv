@@ -8,8 +8,8 @@
 //! open record with its ID, and `faults` counts what does not fit: an answer to no open access, RLAST on a beat that
 //! is not the last or missing on the last, and an answer other than OKAY.
 //!
-//! The waits are in clocks of `aclk`, from the clock in which the address is offered to the one in which the last
-//! answer is taken.
+//! The waits are in clocks of `aclk`, from the clock in which the access is asked for to the one in which its last
+//! answer is taken. The time that an address waits behind others at the port counts too.
 
 `default_nettype none
 
@@ -19,6 +19,7 @@ module axi3_host (
   output logic [31:0] araddr, awaddr, wdata,
   output logic [11:0] arid, awid, wid,
   output logic [3:0]  arlen, awlen, wstrb,
+  output logic [1:0]  arburst, awburst,
   output logic        rready, bready,
   input  wire         arready, awready, wready, rvalid, rlast, bvalid,
   input  wire  [31:0] rdata,
@@ -27,11 +28,13 @@ module axi3_host (
 );
   localparam int ROOM_C = 32;    //! records in each table; they are used in turn
   localparam int OPEN_C = 8;     //! the port's limit of open accesses, each way
+  localparam int GIVE_UP_C = 4000;   //! clocks that `rd` and `wr` wait for an answer, far beyond every bound
 
   typedef struct {
     logic [31:0] addr;
     logic [11:0] id;
     logic [3:0]  len;            //! beats less one
+    logic [1:0]  burst;
     logic [3:0]  strb;
     logic [31:0] data [16];
     int          beats;          //! answered so far
@@ -56,10 +59,12 @@ module axi3_host (
     araddr  = rd_t[rd_sent % ROOM_C].addr;
     arid    = rd_t[rd_sent % ROOM_C].id;
     arlen   = rd_t[rd_sent % ROOM_C].len;
+    arburst = rd_t[rd_sent % ROOM_C].burst;
     awvalid = wr_go_w;
     awaddr  = wr_t[wr_sent % ROOM_C].addr;
     awid    = wr_t[wr_sent % ROOM_C].id;
     awlen   = wr_t[wr_sent % ROOM_C].len;
+    awburst = wr_t[wr_sent % ROOM_C].burst;
     // AXI3 lets the data come before its address; this master sends it from the clock of the address on
     wvalid  = w_at != wr_new && (w_at < wr_sent || wr_go_w);
     wdata   = wr_t[w_at % ROOM_C].data[w_beat];
@@ -80,8 +85,6 @@ module axi3_host (
   always @(posedge aclk) begin : bus
     automatic int at;
     cyc <= cyc + 1;
-    if (rd_go_w && rd_t[rd_sent % ROOM_C].from_cyc < 0) rd_t[rd_sent % ROOM_C].from_cyc = cyc;
-    if (wr_go_w && wr_t[wr_sent % ROOM_C].from_cyc < 0) wr_t[wr_sent % ROOM_C].from_cyc = cyc;
     if (arvalid && arready) begin rd_t[rd_sent % ROOM_C].sent = 1'b1; rd_sent <= rd_sent + 1; end
     if (awvalid && awready) begin wr_t[wr_sent % ROOM_C].sent = 1'b1; wr_sent <= wr_sent + 1; end
     if (wvalid && wready) begin
@@ -121,20 +124,23 @@ module axi3_host (
     end
   end
 
-  //! Offer a read of `beats` words; `slot` names it.
-  task automatic start_read(input logic [31:0] addr, input int beats, input logic [11:0] id, output int slot);
+  //! Ask for a read of `beats` words, at rising addresses unless `burst` says otherwise; `slot` names it.
+  task automatic start_read(input logic [31:0] addr, input int beats, input logic [11:0] id, output int slot,
+                            input logic [1:0] burst = 2'b01);
     slot = rd_new % ROOM_C;
-    rd_t[slot].addr = addr; rd_t[slot].id = id; rd_t[slot].len = 4'(beats - 1);
-    rd_t[slot].beats = 0; rd_t[slot].sent = 1'b0; rd_t[slot].done = 1'b0; rd_t[slot].from_cyc = -1;
+    rd_t[slot].addr = addr; rd_t[slot].id = id; rd_t[slot].len = 4'(beats - 1); rd_t[slot].burst = burst;
+    rd_t[slot].beats = 0; rd_t[slot].sent = 1'b0; rd_t[slot].done = 1'b0; rd_t[slot].from_cyc = cyc;
     rd_new = rd_new + 1;
   endtask
 
-  //! Offer a write of the first `beats` words of `data`.
+  //! Ask for a write of the first `beats` words of `data`.
   task automatic start_write(input logic [31:0] addr, input logic [31:0] data [16], input int beats,
-                             input logic [3:0] strb, input logic [11:0] id, output int slot);
+                             input logic [3:0] strb, input logic [11:0] id, output int slot,
+                             input logic [1:0] burst = 2'b01);
     slot = wr_new % ROOM_C;
     wr_t[slot].addr = addr; wr_t[slot].id = id; wr_t[slot].len = 4'(beats - 1); wr_t[slot].strb = strb;
-    wr_t[slot].data = data; wr_t[slot].sent = 1'b0; wr_t[slot].done = 1'b0; wr_t[slot].from_cyc = -1;
+    wr_t[slot].data = data; wr_t[slot].burst = burst;
+    wr_t[slot].sent = 1'b0; wr_t[slot].done = 1'b0; wr_t[slot].from_cyc = cyc;
     wr_new = wr_new + 1;
   endtask
 
@@ -149,14 +155,14 @@ module axi3_host (
     ok = wr_t[slot].done;
   endtask
 
-  //! One word read, with ID 0 and nothing else open. No answer in 20000 clocks is a fault and reads DEAD_DEAD.
+  //! One word read, with ID 0 and nothing else open. No answer in GIVE_UP_C clocks is a fault and reads DEAD_DEAD.
   task automatic rd(input logic [31:0] addr, output logic [31:0] data);
     int slot; bit ok;
     @(posedge aclk) #1;
     start_read(addr, 1, 12'h000, slot);
-    finish_read(slot, 20000, ok);
+    finish_read(slot, GIVE_UP_C, ok);
     data = ok ? rd_t[slot].data[0] : 32'hDEAD_DEAD;
-    if (!ok) begin faults = faults + 1; longest = 20000; drop = 1'b1; end
+    if (!ok) begin faults = faults + 1; longest = GIVE_UP_C; drop = 1'b1; end
     else if (rd_t[slot].wait_cyc > longest) longest = rd_t[slot].wait_cyc;
   endtask
 
@@ -166,8 +172,8 @@ module axi3_host (
     words[0] = data;
     @(posedge aclk) #1;
     start_write(addr, words, 1, strb, 12'h000, slot);
-    finish_write(slot, 20000, ok);
-    if (!ok) begin faults = faults + 1; longest = 20000; drop = 1'b1; end
+    finish_write(slot, GIVE_UP_C, ok);
+    if (!ok) begin faults = faults + 1; longest = GIVE_UP_C; drop = 1'b1; end
     else if (wr_t[slot].wait_cyc > longest) longest = wr_t[slot].wait_cyc;
   endtask
 

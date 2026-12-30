@@ -4,7 +4,7 @@
 """The control host interface window on an ARM's bus, simulated (docs/design/ZYNQ_ARM_HOST.md).
 
 Two designs, both from the product's own builder (arm_soc.py), and one bench for each. README.md says what each
-check, W1 to W6 and I1 to I6, asks for and where the bounds of the waits come from.
+check, W1 to W6 and I1 to I7, asks for and where the bounds of the waits come from.
 
   window  the converter and KL_chi_top alone, at 100 MHz and at 75 MHz; the testbench answers for the registers
   image   everything the image for the Zynq-7020 test board has in its fabric, as it is exported for Vivado, with
@@ -39,7 +39,7 @@ from entity_files import entity_files  # noqa: E402
 from milan_zynq_fabric import SYS_HZ  # noqa: E402
 from test_milan_rgmii_ksz9031 import CELLS  # noqa: E402
 
-CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I3", "I4", "I6", "I5")}
+CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I6", "I5")}
 #: The files of each bench, in the order Verilator reads them; a defect of the bench is planted in the run's copy.
 BENCH_FILES = {"window": ("axi3_host.sv", "window_bench.sv"),
                "image": ("axi3_host.sv", "chip_cells.sv", "phy.sv", "image_bench.sv")}
@@ -68,12 +68,15 @@ class Defect(NamedTuple):
     bench: str = ""
 
 
+#: Whether the converter serves one of the eight accesses that I4 asks for at once; they have IDs of their own.
+WAITING_ID = "design_armwindow_ax_beat_param_id >= 12'h7E0 && design_armwindow_ax_beat_param_id <= 12'h813"
+
 DEFECTS = {
     "rate-fixed": Defect("window", frozenset({"W1"}), mhz=75),
     "soft-core-code": Defect("window", frozenset({"W1"})),
     "ms-fixed": Defect("window", frozenset({"W6"}), mhz=75),
     "ms-one-percent-short": Defect("window", frozenset({"W6"})),
-    "read-id-lost": Defect("window", frozenset({"W2"}), (
+    "read-id-lost": Defect("window", frozenset({"W2", "W3"}), (
         ("s_rid = armwindow_ax_beat_param_id;", "s_rid = 12'd0;"),)),
     # only the port's RLAST is wrong; the converter itself still ends the burst at its last word
     "last-too-early": Defect("window", frozenset({"W3"}), (
@@ -81,6 +84,12 @@ DEFECTS = {
          "s_rlast = (armwindow_beat_count1 + (armwindow_beat_target != 0) == armwindow_beat_target);"),
         ("((s_rvalid & s_rlast) & s_rready)",
          "((s_rvalid & (armwindow_beat_count1 == armwindow_beat_target)) & s_rready)"))),
+    # only for a burst: a design that has single words alone in its test keeps this one
+    "write-burst-id-lost": Defect("window", frozenset({"W3"}), (
+        ("s_bid = armwindow_ax_beat_param_id;",
+         "s_bid = armwindow_beat_target != 0 ? 12'd0 : armwindow_ax_beat_param_id;"),)),
+    "every-read-rising": Defect("window", frozenset({"W3"}), (
+        ("armwindow_ax_burst_payload_burst = s_arburst;", "armwindow_ax_burst_payload_burst = 2'd1;"),)),
     # W5 makes its interrupt by a partial write, so it fails with W4
     "strobes-lost": Defect("window", frozenset({"W4", "W5"}), (
         ("armwindow_beats_w_payload_strb = s_wstrb;", "armwindow_beats_w_payload_strb = 4'd15;"),)),
@@ -91,6 +100,31 @@ DEFECTS = {
     "csr-interrupt-cut": Defect("image", frozenset({"I6"}), (
         ("design_armwindow_registers_irq <= design_milannic_milan_irq_csr_dp;",
          "design_armwindow_registers_irq <= 1'd0;"),)),
+    "read-length-cut": Defect("image", frozenset({"I7"}), (
+        (".MAXIGP1ARLEN   (design_armwindow_bus_ar_payload_len)", ".MAXIGP1ARLEN   ()"),)),
+    # the converter waits for the end of a write that it takes for a shorter one, and serves nothing any more
+    "write-length-cut": Defect("image", frozenset({"I7", "I3", "I4", "I6", "I5"}), (
+        (".MAXIGP1AWLEN   (design_armwindow_bus_aw_payload_len)", ".MAXIGP1AWLEN   ()"),)),
+    "burst-kind-cut": Defect("image", frozenset({"I7"}), (
+        (".MAXIGP1ARBURST (design_armwindow_bus_ar_payload_burst)", ".MAXIGP1ARBURST ()"),
+        (".MAXIGP1AWBURST (design_armwindow_bus_aw_payload_burst)", ".MAXIGP1AWBURST ()"))),
+    # the window refuses these writes and answers OKAY; the registers keep what they had, which is the same words
+    "waiting-writes-lost": Defect("image", frozenset({"I4"}), (
+        ("design_armwindow_beats_w_payload_strb = design_armwindow_bus_w_payload_strb;",
+         f"design_armwindow_beats_w_payload_strb = {WAITING_ID} ? 4'd0 : design_armwindow_bus_w_payload_strb;"),)),
+    # each access of the group takes 210 clocks: well inside the bound for the last one, which has seven before it
+    "group-too-slow": Defect("image", frozenset({"I4"}), (
+        ("assign design_armwindow_ax_beat_param_id = design_armwindow_source_source_param_id;",
+         "assign design_armwindow_ax_beat_param_id = design_armwindow_source_source_param_id;\n"
+         "reg [7:0] slow = 8'd0;\n"
+         f"wire slow_over = !({WAITING_ID}) || slow == 8'd210;\n"
+         "always @(posedge sys_clk) slow <= verilog_armwindow_state == 0 ? 8'd0 : slow + (slow != 8'd210);"),
+        ("design_armwindow_bus_r_valid = design_armwindow_beats_r_valid;",
+         "design_armwindow_bus_r_valid = design_armwindow_beats_r_valid & slow_over;"),
+        ("design_armwindow_beats_r_ready = design_armwindow_bus_r_ready;",
+         "design_armwindow_beats_r_ready = design_armwindow_bus_r_ready & slow_over;"),
+        ("if ((design_armwindow_beat_count1 == (design_armwindow_beat_target + 1'd1))) begin",
+         "if ((design_armwindow_beat_count1 == (design_armwindow_beat_target + 1'd1)) & slow_over) begin"))),
     "registers-in-receive-clock": Defect("image", frozenset({"I3", "I4"}), (
         ("assign milan_clk = design_crg_clkout_buf1;", "assign milan_clk = eth_clocks1_rx;"),)),
     "port-not-held": Defect("image", frozenset({"I5"}), (
@@ -99,6 +133,10 @@ DEFECTS = {
     "clocks-from-phy": Defect("image", frozenset({"I5"})),
     "receive-clock-not-stopped": Defect("image", frozenset({"I3", "I4"}), (
         ("if (rxc_stopped) begin", "if (1'b0) begin"),), bench="phy.sv"),
+    "first-access-late": Defect("image", frozenset({"I2"}), (
+        ("    `HOST.rd(CSR_C + CHI_CSR_ID_OFFSET, epoch);",
+         "    repeat (1200) @(posedge `HOST.aclk);\n    `HOST.rd(CSR_C + CHI_CSR_ID_OFFSET, epoch);"),),
+        bench="image_bench.sv"),
     "receive-clock-stopped-between-frames": Defect("image", frozenset({"I4"}), (
         ("wait (phy.next == cut);", "wait (phy.left == 0);"),), bench="image_bench.sv"),
     "125-mhz-not-stopped": Defect("image", frozenset({"I5"}), (
@@ -231,6 +269,8 @@ def main() -> int:
     else:
         runs = [(f"window-{mhz}", "window", mhz) for mhz in RATES] + [("image", "image", int(SYS_HZ) // 1_000_000)]
     runs = [run for run in runs if args.only in (None, run[1])]
+    if not runs:
+        parser.error(f"none of these defects is planted in the {args.only}")
     controls = args.self_test is None or short_records_refused()
     try:
         with (tempfile.TemporaryDirectory(prefix="arm_window_", dir=build) as scratch,

@@ -4,8 +4,8 @@
 
   window   milan_soc.ArmWindow alone, at --mhz: the converter and KL_chi_top. Its AXI3 slave, the CSR block's far
            side and the interrupt are ports, so the testbench answers for the registers.
-  image    milan_arm_image.MilanARMImage as it is exported for Vivado, all of it. Only waits are shortened, all of
-           them in SHORT: they last 0.2 s in the chip.
+  image    milan_arm_image.MilanARMImage as it is exported for Vivado, all of it, with shorter waits of the PHY's
+           clock starter (SHORT). run.py shortens the link guard's.
 
 The output directory gets the design as `dut.v` and the rest of its sources, in order, in `sources.f`. --plant builds
 a defect of the builder (PLANTS); run.py plants those of the Verilog text itself.
@@ -33,8 +33,8 @@ from milan_ksz9031_starter import KSZ9031Starter  # noqa: E402
 from milan_zynq_ps import ProcessingSystem  # noqa: E402
 from platforms.zynq7020_test_board import Platform  # noqa: E402
 
-#: The PHY starter's waits in the image, in cycles of the configuration oscillator: MDC at 4 MHz, 31 us before a
-#: start, and 64 cycles in which the PHY's clock must toggle.
+#: The PHY starter's waits in the simulated image, in cycles of the configuration oscillator: MDC at 4 MHz, 31 us
+#: before a start, and 64 cycles in which the PHY's clock must toggle.
 SHORT = {"MDC_HALF": 8, "SAMPLE": 7, "WAIT_BITS": 11, "SEEN_BITS": 6}
 
 #: The fields of each bus channel that become ports: those of the ARM's port, and AXI4-Lite's.

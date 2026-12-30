@@ -17,6 +17,7 @@ module bench;
   wire [31:0] araddr, awaddr, wdata, rdata;
   wire [11:0] arid, awid, wid, rid, bid;
   wire [3:0]  arlen, awlen, wstrb;
+  wire [1:0]  arburst, awburst;
   wire [1:0]  rresp, bresp;
   axi3_host host (.aclk(sys_clk), .*);
 
@@ -44,9 +45,9 @@ module bench;
   dut dut (
     .sys_clk, .sys_rst, .irq,
     .s_arvalid(arvalid), .s_arready(arready), .s_araddr(araddr), .s_arid(arid), .s_arlen(arlen),
-    .s_arburst(2'd1), .s_arsize(3'd2), .s_arcache('0), .s_arlock('0), .s_arprot('0), .s_arqos('0),
+    .s_arburst(arburst), .s_arsize(3'd2), .s_arcache('0), .s_arlock('0), .s_arprot('0), .s_arqos('0),
     .s_awvalid(awvalid), .s_awready(awready), .s_awaddr(awaddr), .s_awid(awid), .s_awlen(awlen),
-    .s_awburst(2'd1), .s_awsize(3'd2), .s_awcache('0), .s_awlock('0), .s_awprot('0), .s_awqos('0),
+    .s_awburst(awburst), .s_awsize(3'd2), .s_awcache('0), .s_awlock('0), .s_awprot('0), .s_awqos('0),
     .s_wvalid(wvalid), .s_wready(wready), .s_wdata(wdata), .s_wstrb(wstrb), .s_wid(wid), .s_wlast(wlast),
     .s_rvalid(rvalid), .s_rready(rready), .s_rdata(rdata), .s_rid(rid), .s_rlast(rlast), .s_rresp(rresp),
     .s_bvalid(bvalid), .s_bready(bready), .s_bid(bid), .s_bresp(bresp),
@@ -75,26 +76,33 @@ module bench;
       need(seen_r[n][15:0] == 16'(from + 4 * n) && seen_w[n][15:0] == 16'(from + 'h100 + 4 * n), "in order");
   endtask
 
-  //! W3: one burst each way of `beats` words.
-  task automatic burst(input int beats);
-    int slot; bit ok; logic [31:0] data [16];
-    automatic int from = 'h1000 + 'h80 * beats;
+  //! W3: one burst each way of `beats` words from word `first` of 16 on, which no other burst uses. Each has an ID
+  //! of its own, and none has 0.
+  int bursts = 0;
+  task automatic burst(input int beats, input logic [1:0] kind, input int first);
+    int slot, at; bit ok; logic [31:0] data [16];
+    automatic int from = 'h1000 + 'h40 * bursts + 4 * first;
+    automatic string what = $sformatf("%0d words of kind %0d from word %0d on", beats, kind, first);
     seen_r.delete(); seen_w.delete();
-    foreach (data[n]) data[n] = 32'hB000_0000 | beats << 8 | n;
+    foreach (data[n]) data[n] = 32'hB000_0000 | bursts << 8 | n;
     @(posedge sys_clk) #1;
-    host.start_write(CSR_C + from, data, beats, 4'hF, 12'h000, slot);
+    host.start_write(CSR_C + from, data, beats, 4'hF, 12'(12'h5A3 + 37 * bursts), slot, kind);
     host.finish_write(slot, beats * SINGLE_C, ok);
-    need(ok, $sformatf("a write of %0d words is answered", beats));
-    if (!ok) host.drop = 1'b1;
-    host.start_read(CSR_C + from, beats, 12'h000, slot);
+    need(ok, {"a write is answered, ", what});
+    if (!ok) begin host.drop = 1'b1; @(posedge sys_clk) #1; end
+    host.start_read(CSR_C + from, beats, 12'(12'hA5C - 37 * bursts), slot, kind);
     host.finish_read(slot, beats * SINGLE_C, ok);
-    need(ok, $sformatf("a read of %0d words is answered", beats));
+    need(ok, {"a read is answered, ", what});
     if (!ok) host.drop = 1'b1;
-    need(seen_r.size() == beats && seen_w.size() == beats, "one beat a word");
-    for (int n = 0; n < beats; n++)
-      need(host.rd_t[slot].data[n] === data[n] && seen_r[n][15:0] == 16'(from + 4 * n)
-           && seen_w[n][15:0] == 16'(from + 4 * n), $sformatf("word %0d of %0d", n, beats));
-    need(words[from / 4 + beats] === (32'hC500_0000 | from + 4 * beats), "nothing behind the burst changes");
+    need(seen_r.size() == beats && seen_w.size() == beats, {"one beat a word, ", what});
+    for (int n = 0; n < beats; n++) begin
+      at = beat_addr(from, beats, kind, n);
+      need(seen_w[n][15:0] == 16'(at) && seen_r[n][15:0] == 16'(at), $sformatf("the address of beat %0d, %s", n, what));
+      // a fixed burst leaves its last word at the one address
+      need(host.rd_t[slot].data[n] === data[kind == FIXED_C ? beats - 1 : n], $sformatf("beat %0d reads, %s", n, what));
+    end
+    bursts = bursts + 1;
+    host.lazy = !host.lazy;
   endtask
 
   //! W4: every way to write less than a word, to the same register.
@@ -151,9 +159,11 @@ module bench;
 
     check("W3");
     for (int beats = 1; beats <= 16; beats++) begin
-      host.lazy = beats % 2 == 0;
-      burst(beats);
+      burst(beats, RISING_C, 0);
+      burst(beats, FIXED_C, 16 - beats);
     end
+    for (int beats = 2; beats <= 16; beats *= 2)
+      for (int first = 0; first < beats; first++) burst(beats, WRAPPING_C, first);
     host.lazy = 1'b0;
 
     check("W4");

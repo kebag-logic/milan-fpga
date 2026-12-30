@@ -5,10 +5,13 @@
 
 The ARM reads and writes the fabric through one window, the control host
 interface (docs/reference/CHI_CONTRACT.md), at MILAN_CSR_BASE on its general
-purpose port 1. docs/design/ZYNQ_ARM_HOST.md says how, and why every clock
-comes from FCLK0. There is no processor in the fabric and no other bus.
+purpose port 1. docs/design/ZYNQ_ARM_HOST.md says how, and why FCLK0
+supplies the clocks of the bus, the datapath and the transmit side. The
+receive side has the PHY's receive clock. There is no processor in the fabric
+and no other bus.
 
-The image does nothing before the ARM's software has set FCLK0 up.
+The window does not answer before the ARM's software has set FCLK0 up. The
+PHY's clock starter needs no FCLK0: it runs on the configuration oscillator.
 
 The entity files come from the end-station builder, `--placement split`. The
 image takes those of any configuration with one stream each way.

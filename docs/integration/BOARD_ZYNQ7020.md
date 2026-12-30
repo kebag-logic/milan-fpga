@@ -214,7 +214,10 @@ python3 milan_arm_image.py --entity-dir ../builder/out/CONFIG --output-dir IMAGE
 
 This writes the sources and the constraints. `--build` runs Vivado too.
 
-Every clock of the design comes from FCLK0, so the image has no `--clock-source`.
+FCLK0 supplies the clocks of the bus, the datapath and the transmit side, so the image has no `--clock-source`.
+The PHY's clock starter runs on the configuration oscillator and watches the PHY's 125 MHz output.
+The receive side uses the PHY's receive clock.
+
 The ARM's software must do this first:
 
 1. Set FCLK0 to 100 MHz.
@@ -224,7 +227,13 @@ The ARM's software must do this first:
 5. Wait 1 ms, so that the design's PLL locks.
 
 **Do not read the window before all five are done.**
-A read then gets no answer, and it stops the ARM's bus and the debugger.
+A read then can stay without an answer, and that stops the ARM's bus and the debugger.
 
 After that every access is answered, also while the PHY's clocks stand still.
 The [simulation](../../tb/verilator/ctrl_arm_window/README.md) checks that, with a bound for the longest wait.
+It holds only while FCLK0 runs without a pause.
+
+**Do not load a new image while a program uses the window.**
+First every program must leave it, open accesses must end and the interrupt must be masked.
+After the load the software identifies the window again.
+The design page of the ARM host (#1370) has these rules and their sources.

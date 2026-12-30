@@ -8,7 +8,8 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A1  the RGMII port stays in reset until the clock starter has checked the PHY's pad skews
   A2  Vivado gets each constraint call once, and its own checks at their places, as for the image on the JTAG cable
   A3  the registers of the five transmit data and control pins are asked into their pads
-  A4  there is one processing system: FCLK0 clocks the design, port 1 has the window and the first interrupt is its
+  A4  there is one processing system: FCLK0 clocks the design, port 1 has the window with every pin of the bus that
+      the window looks at, and the first interrupt is its
   A5  a design for a chip with an ARM takes no processor in the fabric, and a design for another chip does
 
 --self-test plants a defect for each check and expects exactly that check to fail.
@@ -36,10 +37,12 @@ HERE = Path(__file__).resolve().parent
 #: The JTAG image's calls on FCLK0, less the one for the bridge between the cable and the registers.
 ARM_COMMANDS = tuple(name for name in COMMANDS if name not in ("kl_boot_clock_constraints",
                                                                "kl_jtag_bridge_constraints"))
+#: The pins of the bus on general purpose port 1, by channel, that the window needs.
+BUS_PINS = {"AR": "VALID READY ADDR ID LEN SIZE BURST", "AW": "VALID READY ADDR ID LEN SIZE BURST",
+            "W": "VALID READY DATA STRB LAST", "R": "VALID READY DATA ID LAST RESP", "B": "VALID READY ID RESP"}
 #: The pins of the processing system and what the design has on them, as patterns.
 PS7_PINS = (r"\.FCLKCLK +\(\w+\)", r"\.MAXIGP1ACLK +\(sys_clk\)", r"\.IRQF2P +\(\{19'd0, \w*armwindow_irq\}\)",
-            r"\.MAXIGP1ARVALID +\(\w+\)", r"\.MAXIGP1AWVALID +\(\w+\)", r"\.MAXIGP1RID +\(\w+\)",
-            r"\.MAXIGP1BID +\(\w+\)")
+            *(rf"\.MAXIGP1{channel}{pin} +\(\w+\)" for channel, pins in BUS_PINS.items() for pin in pins.split()))
 
 
 class Image(NamedTuple):
@@ -107,6 +110,7 @@ def self_test(work: Path) -> bool:
         ("A3", "the control pin's register left in the fabric", "xdc",
          "set_property IOB TRUE [get_ports eth1_tx_ctl]", ""),
         ("A4", "the interrupt on no input", "verilog", interrupt[1] if interrupt else "", "20'd0"),
+        ("A4", "the length of a read burst not connected", "verilog", "(main_armwindow_bus_ar_payload_len)", "()"),
         ("A4", "a second processing system", "verilog", "\nPS7 PS7(", "\nPS7 second(\n);\nPS7 PS7("),
         ("A5", "a chip without an ARM", "device", "xc7z", "xc7a"),
     )

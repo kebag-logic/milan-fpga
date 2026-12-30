@@ -48,34 +48,36 @@ Two waits of the image are shortened, because together they last 0.2 s: those of
 |---|---|
 | W1 | `CHI_HOST` names AXI4-Lite, the Zynq's ARM and the clock in MHz; every option reads 0; the directory is the contract's, the MOVER block absent |
 | W2 | with eight reads and eight writes asked for at once, no 12-bit ID twice, each answer has its own ID and the right data, each access reaches the registers once and in order |
-| W3 | a burst of 1 to 16 words reaches the registers as single 32-bit beats at rising addresses; the last beat, and no other, is marked; a write is answered once, after its last beat |
+| W3 | a burst of 1 to 16 words, at rising addresses or at one, and a wrapping burst from each of its words, reaches the registers as single 32-bit beats at the right addresses; the last beat, and no other, is marked; a write is answered once, after its last beat, with its own ID |
 | W4 | a write of less than a word changes nothing and is counted; an address that no block covers reads 0 and ignores a write; every answer is OKAY |
-| W5 | the interrupt is the OR of status and enable: low with one of them, high with both, low once it is served, high again at a second cause |
+| W5 | the interrupt is high when any pending source is enabled: low with one of the two, high with both, low once it is served, high again at a second cause |
 | W6 | from one change of `NOW_MS` to the eighth after it pass 8 ms, within 1 us; `CHI_HOST_AGE` falls from its maximum to 0 at the first write of `CHI_HOST_ALIVE`, made right behind the first change, and reads 8 behind the last |
-| I1 | a host can attach by the contract's five steps, to the real registers |
-| I2 | the very first access is answered, although the registers are still being filled |
+| I1 | the identification reads that a host uses to attach give the right words, from the real registers |
+| I2 | the very first access, within four clocks of the reset's end and with the registers still being filled, is answered |
 | I3 | with the receive clock stopped, and seen to stand still, every block is read and written, before and after the link guard holds the port; the clock starter leaves the PHY alone |
-| I4 | the receive clock stops at many places inside a frame of a bound stream, while accesses to the stream's memory wait, eight asked for at once: every one is answered with the right value, and frames count again afterwards |
+| I4 | the receive clock stops at many places inside a frame of a bound stream, while accesses to the stream's memory wait, eight asked for at once: every one is answered, the reads with the right value; the registers take the four writes whole and in order, and the window refuses none; frames count again afterwards |
 | I5 | with the 125 MHz output stopped, and seen to stand still, every block is read and written, the port is held and the PHY set up again; the registers were not reset |
 | I6 | the interrupt of the datapath's registers reaches the ARM's first interrupt input and falls once it is served, twice |
+| I7 | bursts of 2 to 16 words of each kind, each with an ID of its own, pass the pins of the processing system both ways: every word is the right one, the registers take each written one, and the last beat is marked |
 
-The image's checks run in the order I2, I1, I3, I4, I6, I5.
+The image's checks run in the order I2, I1, I7, I3, I4, I6, I5.
 In every check each answer is also held against the oldest open access with its ID: an answer to no access, a wrong mark on a last beat and an answer other than OKAY are findings.
 
 ## Bounds
 
 They are in clocks of the bus, 100 MHz. The registers run at half of it.
+A wait begins when the bench asks for the access, so it includes the time behind others at the port.
 
 - **One access alone: 200.** The registers take an access within about 40 of their clocks even when it waits for the receive monitor's memory, and the way there and back takes about 12. That is about 100 bus clocks, doubled.
 - **The first access: 1228.** The registers copy their reset values into a memory for 514 of their clocks and answer nothing before, so 2 x 514 come on top.
-- **The last of eight accesses asked for at once: 1600.** The converter takes one address at a time, so the others wait at the port.
+- **The last of eight accesses asked for at once: 1600.** The converter takes one address at a time, so the last one waits for the seven before it.
 
 A run prints the longest wait beside its bound. The bounds follow from the design and are not moved to fit a run.
 
 ## Planted defects
 
 `DEFECTS` in [`run.py`](run.py) has each defect with the checks that must fail. The self-test requires exactly those.
-The last three are defects of the bench itself: a stimulus that is not what its check says it is.
+The last four are defects of the bench itself: a stimulus that is not what its check says it is.
 
 | Defect | Must fail |
 |---|---|
@@ -83,15 +85,23 @@ The last three are defects of the bench itself: a stimulus that is not what its 
 | the code of the processor in the fabric | W1 |
 | the millisecond divider fixed for 100 MHz, at 75 MHz | W6 |
 | a millisecond that is one percent short | W6 |
-| every read answered with ID 0 | W2 |
+| every read answered with ID 0 | W2, W3 |
 | the last beat marked one early | W3 |
+| the answer to a write of more than one word with ID 0 | W3 |
+| every read at rising addresses | W3 |
 | the byte enables not passed on | W4, W5 |
 | the window's interrupt cut at the window | W5 |
 | the window's interrupt cut at the processing system | I6 |
 | the registers' interrupt cut before the window | I6 |
+| the length of a read not connected to the processing system | I7 |
+| the length of a write not connected to the processing system, which blocks the port for good | I7, I3, I4, I6, I5 |
+| the kind of a burst not connected to the processing system | I7 |
+| the four writes of the eight accesses refused by the window, and answered | I4 |
+| 210 clocks for each of the eight accesses | I4 |
 | the registers clocked by the receive clock | I3, I4 |
 | the port not held without the 125 MHz | I5 |
 | every clock made from the PHY's 125 MHz | I5 |
+| the first access after 1200 clocks | I2 |
 | the receive clock goes on when it is told to stop | I3, I4 |
 | the receive clock stops between two frames | I4 |
 | the 125 MHz goes on when it is told to stop | I5 |
