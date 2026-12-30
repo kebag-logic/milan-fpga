@@ -183,7 +183,7 @@
 #define MBX_MAAP_BASE_HI_ADDR_LSB 0u
 /* MAAP_BASE_HI: first address[47:32] */
 #define MBX_MAAP_BASE_HI_ADDR_WIDTH 16u
-/* Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. */
+/* Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. A frame's verdict uses the range as it was one clock earlier. */
 #define MBX_REG_MAAP_COUNT 0x34u
 /* MAAP_COUNT: address count */
 #define MBX_MAAP_COUNT_COUNT_LSB 0u

@@ -727,6 +727,12 @@ void Suite<Bench, Check>::check_classification_avtp() {
     b_.drain_rx();
     ck_.dec("C2 MAAP PROBE/DEFEND/ANNOUNCE overlapping this range pass; adjacent, empty or other types do not",
             rx_pass(MBX_CH_MAAP), 3);
+    // The range is the last thing in this frame, so its verdict comes as soon after the field as it can (#1316).
+    auto short_probe = mbx_tb::maap(1, base + 6, 4);
+    short_probe.resize(34);
+    b_.send_frame(short_probe, 0);
+    b_.drain_rx();
+    ck_.dec("C2 a MAAP PROBE that ends with its overlapping range passes", rx_pass(MBX_CH_MAAP), 4);
 }
 
 template <class Bench, class Check>
@@ -754,7 +760,7 @@ void Suite<Bench, Check>::check_classification_other() {
     for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
         total += rx_pass(c);
     }
-    ck_.dec("C4 a tagged frame, a foreign EtherType and a frame ending before the subtype pass nowhere", total, 8);
+    ck_.dec("C4 a tagged frame, a foreign EtherType and a frame ending before the subtype pass nowhere", total, 9);
 }
 
 template <class Bench, class Check>
