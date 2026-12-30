@@ -225,6 +225,9 @@ DEFECTS = {
         ("((design_milanmac_eth_rst | (~starter_running)) | design_milanmac_crg_storage)",
          "(design_milanmac_eth_rst | design_milanmac_crg_storage)"),)),
     "clocks-from-phy": Defect("image", frozenset({"I5"})),
+    # the starter finds nothing in order and sets the PHY up at every look
+    "set-up-every-time": Defect("image", frozenset({"I5"}), (
+        ("if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)))) begin", "if (1'b0) begin"),)),
     "receive-clock-not-stopped": Defect("image", frozenset({"I3", "I4"}), (
         ("if (rxc_stopped) begin", "if (1'b0) begin"),), bench="phy.sv"),
     "first-access-late": Defect("image", frozenset({"I2"}), (

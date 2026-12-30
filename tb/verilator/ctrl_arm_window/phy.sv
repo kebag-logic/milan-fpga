@@ -17,7 +17,7 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
   output logic [3:0] rxd
 );
   bit rxc_stopped = 1'b0, clk125_stopped = 1'b0;
-  int starts = 0;                          //! negotiations asked for: one in each start by the starter
+  int starts = 0;                          //! negotiations asked for: one each time the starter sets the PHY up
 
   // ---- management, IEEE 802.3 clause 22: 32 ones, start, operation, two addresses, turnaround, 16 bits ----
   logic [15:0] register [32];
@@ -43,7 +43,10 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
     if (to == 5'd14 && register[13][15:14] == 2'b01) mmd[{register[13][4:0], mmd_register}] = value;
     else if (to == 5'd14) mmd_register = value;
     else register[to] = value;
-    if (to == 5'd0 && value[12] && value[9]) starts = starts + 1;
+    if (to == 5'd0 && value[12] && value[9]) begin
+      starts = starts + 1;
+      register[0][9] = 1'b0;               // the request to negotiate clears itself
+    end
   endfunction
 
   always @(posedge mdc) begin

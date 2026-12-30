@@ -7,27 +7,40 @@ still until bit 1 of MMD register 2.0 is written. Nothing clocked by it can do
 that. This block runs on the configuration oscillator (CFGMCLK, 65 MHz +-50 %),
 which needs neither the PHY nor the processor.
 
-It waits, checks that the PHY answers, moves the transmit clock pad's skew
-(`TX_SKEW`), writes `SETTINGS`, and raises `running` once the clock has been
-seen to toggle for a while. `running` is meant to hold the design's PLL, or at
-least the Ethernet port, in reset while it is 0. When the clock stops, a PHY
-reset for instance, `running` falls and the block starts again from the wait.
+It works in three steps:
+
+  1. LOOK. It checks that the PHY answers, that its pad skews are the wanted
+     ones, and that it holds every setting of `KEPT`.
+  2. SET UP, only when a setting is lost: it moves the transmit clock pad's skew
+     (`TX_SKEW`), writes `SETTINGS`, and so makes the PHY negotiate its link again.
+  3. RUN. `running` rises once the clock has been seen to toggle for a while. It
+     is meant to hold the design's PLL, or at least the Ethernet port, in reset
+     while it is 0.
+
+When the clock stops, `running` falls and the block looks again at once. A PHY
+that kept its settings gets no write and keeps its link (#1328): neither a short
+stop of the clock nor a new load of the FPGA makes it negotiate. A PHY that lost
+one has been in reset, or is still in it. Then the block waits, looks once more
+and sets it up. To read an MMD register it writes the two address registers, 13
+and 14, which changes nothing in the PHY.
+
+One wrong answer is no finding: the block reads that register again at once and
+believes the second answer.
 
 PAD SKEWS. The PHY delays each pin of the port by a setting of its own, and the
 pin constraints (`kl_rgmii_constraints`) hold for one set of them. A load does
-not reset the PHY, so an earlier image can have left others. The block reads
-all four registers first (`PAD_SKEWS`). It changes the transmit clock's field
-only, and reads it back: the register also has bits that are not documented.
-If any field holds another value than it should, or the word read back is
-another one, the block writes no setting and starts again from the wait:
-`running` stays 0. A reset of the PHY then puts its own values back.
+not reset the PHY, so an earlier image can have left others. The block changes
+the transmit clock's field only, and reads it back: the register also has bits
+that are not documented. If any field holds another value than it should, or the
+word read back is another one, the block writes no setting and starts again from
+the wait: `running` stays 0. A reset of the PHY then puts its own values back.
 
 It owns the management bus for good: no other master may drive these pins.
 """
 
 from typing import Any
 
-from migen import Case, Cat, ClockDomain, ClockDomainsRenamer, Constant, If, Mux, Signal
+from migen import Case, Cat, ClockDomain, ClockDomainsRenamer, Constant, If, Mux, Signal, log2_int
 from migen.fhdl.specials import Tristate
 from migen.genlib.cdc import MultiReg
 from migen.genlib.fsm import FSM, NextState, NextValue
@@ -68,6 +81,16 @@ SETTINGS = [
     (9, 0x0200),              # advertise 1000 Mb/s full duplex
     (0, 0x1200),              # negotiate again with these
 ]
+
+#: What a PHY that kept its settings answers: (how to come to the register, the register, the bits looked at, their
+#: value). The transmit clock's skew is the first of them, see `PAD_SKEWS`.
+KEPT = (
+    (_mmd_at(2, 0x00), 14, 0x0002, 0x0002),   # CLK125_NDO on
+    (_mmd_at(7, 0x3C), 14, 0x0006, 0x0000),   # no Energy-Efficient Ethernet at 1000 and 100 Mb/s
+    ([], 4, 0xAFFF, 0x0001),                  # all but the reserved bits
+    ([], 9, 0xFF00, 0x0200),
+    ([], 0, 0x5C00, 0x1000),                  # it negotiates; no loopback, power-down or isolation
+)
 
 
 class _ManagementFrames(LiteXModule):
@@ -129,10 +152,14 @@ class KSZ9031Starter(LiteXModule):
     MDC_HALF = 32
     #: The cycle of MDC's period in which the PHY's bit is taken: the last one before the rising edge.
     SAMPLE = MDC_HALF - 1
-    #: `boot_clk` cycles without an edge of clk125 / 16 that mean the clock stands still: 0.25 to 0.74 us. While it
-    #: runs, an edge comes every 2 to 7 cycles.
+    #: `boot_clk` cycles without an edge of clk125 / 16 that mean the clock stands still, until the block has measured
+    #: how many cycles an edge takes: 0.25 to 0.74 us. While the clock runs, an edge comes every 2 to 7 cycles.
     STILL = 24
-    #: 2^WAIT_BITS cycles pause before each start: 43 to 129 ms.
+    #: The same as a number of edges that do not come, once it is measured: 0.26 us at any rate of the oscillator.
+    STILL_EDGES = 4
+    #: The edges over which the block measures.
+    MEASURED_EDGES = 16
+    #: 2^WAIT_BITS cycles pause before the first look, and after one that found no PHY or a lost setting: 43 to 129 ms.
     WAIT_BITS = 22
     #: 2^SEEN_BITS cycles the clock must toggle before it counts.
     SEEN_BITS = 12
@@ -147,48 +174,68 @@ class KSZ9031Starter(LiteXModule):
         divided = Signal(4)
         level = Signal()
         level_before = Signal()
+        edge = Signal()
         still = Signal(max=self.STILL + 1, reset=self.STILL)
+        still_limit = Signal(max=self.STILL + 1, reset=self.STILL)
         toggles = Signal()
         self.sync.seen += divided.eq(divided + 1)
         self.specials += MultiReg(divided[3], level, "boot")
         self.sync.boot += [
             level_before.eq(level),
-            If(level != level_before, still.eq(0)).Elif(still != self.STILL, still.eq(still + 1)),
+            If(edge, still.eq(0)).Elif(still != self.STILL, still.eq(still + 1)),
         ]
-        self.comb += toggles.eq(still != self.STILL)
+        self.comb += [edge.eq(level != level_before), toggles.eq(still < still_limit)]
 
-        # The sequence: (register, value) to write, or (register, None) to read.
+        # The sequence: (register, value) to write, or (register, None) to read. `answers` has what a read must give.
         skew = Signal(16)
         steps = [(2, None)]
-        for register, _, _ in PAD_SKEWS:
+        answers = {0: (0xFFFF, PHY_ID1)}
+        for register, bits, value in PAD_SKEWS:
             steps += [*_mmd_at(2, register), (14, None)]
-        steps += [(14, skew), (14, None), *SETTINGS]   # still at the last of them, 2.8
-        identify, *pad_skews, skew_after = (n for n, (_, value) in enumerate(steps) if value is None)
-        skew_before = pad_skews[-1]
+            answers[len(steps) - 1] = (bits, value)
+        skew_before = len(steps) - 1
+        settings = []
+        for way, register, bits, value in KEPT:
+            steps += [*way, (register, None)]
+            answers[len(steps) - 1] = (bits, value)
+            settings.append(len(steps) - 1)
+        looked = len(steps) - 1
+        steps += [*_mmd_at(2, PAD_SKEWS[-1][0]), (14, skew), (14, None)]
+        skew_after = len(steps) - 1
+        steps += SETTINGS
         step = Signal(max=len(steps))
         self.frames = frames = _ManagementFrames(pads, phy_address, self.MDC_HALF, self.SAMPLE)
         self.comb += Case(step, {
             n: [frames.register.eq(register), frames.read.eq(1) if value is None else frames.value.eq(value)]
             for n, (register, value) in enumerate(steps)})
-        # A read whose answer is not `expected` starts the sequence again. A PHY that is silent reads as all ones.
+        # A PHY that is silent reads as all ones.
         field = frames.answer[5:10]
         expected = Signal()
-        checks = {
-            n: expected.eq((frames.answer & bits) == value) for n, (_, bits, value) in zip(pad_skews, PAD_SKEWS)}
+        checks = {n: expected.eq((frames.answer & bits) == value) for n, (bits, value) in answers.items()}
         checks[skew_before] = expected.eq(((frames.answer & PAD_SKEWS[-1][1]) == PAD_SKEWS[-1][2])
                                           & ((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)))
         self.comb += Case(step, {
             **checks,
-            identify: expected.eq(frames.answer == PHY_ID1),
             skew_after: expected.eq(frames.answer == skew),
             "default": expected.eq(1),
         })
+        lost_here = Signal()               # this answer shows a setting that the PHY has lost
+        self.comb += Case(step, {
+            skew_before: lost_here.eq(expected & (field != TX_SKEW)),
+            **{n: lost_here.eq(~expected) for n in settings},
+            "default": lost_here.eq(0),
+        })
+        again = Signal()                   # the register is being read for the second time
+        lost = Signal()                    # this look has found a lost setting
+        paused = Signal()                  # the PHY had its pause before this look
         timer = Signal(self.WAIT_BITS)
         seen = Signal(self.SEEN_BITS)
         self.fsm = fsm = ClockDomainsRenamer("boot")(FSM(reset_state="WAIT"))
+        look = [NextValue(step, 0), NextValue(lost, 0), NextState("SEND")]
         fsm.act("WAIT",
             NextValue(timer, timer + 1),
-            If(timer == 2**self.WAIT_BITS - 1, NextValue(step, 0), NextState("SEND")))
+            NextValue(paused, 1),
+            If(timer == 2**self.WAIT_BITS - 1, *look))
         fsm.act("SEND",
             frames.go.eq(1),
             NextState("SENT"))
@@ -196,13 +243,20 @@ class KSZ9031Starter(LiteXModule):
             NextValue(timer, 0),
             NextValue(seen, 0),
             If(~frames.busy,
+                NextValue(again, ~expected & ~again),
                 If(step == skew_before,
                     NextValue(skew, Cat(frames.answer[:5], Constant(TX_SKEW, 5), frames.answer[10:]))),
-                If(~expected,
+                If(~expected & ~again,
+                    NextState("SEND")
+                ).Elif(~expected & ~lost_here,
+                    NextState("WAIT")
+                ).Elif((step == looked) & ~(lost | lost_here),
+                    NextState("CHECK")
+                ).Elif((step == looked) & ~paused,
                     NextState("WAIT")
                 ).Elif(step == len(steps) - 1,
                     NextState("CHECK")
-                ).Else(NextValue(step, step + 1), NextState("SEND"))))
+                ).Else(NextValue(lost, lost | lost_here), NextValue(step, step + 1), NextState("SEND"))))
         fsm.act("CHECK",
             NextValue(timer, timer + 1),
             If(toggles, NextValue(seen, seen + 1)).Else(NextValue(seen, 0)),
@@ -210,6 +264,28 @@ class KSZ9031Starter(LiteXModule):
             ).Elif(timer == 2**self.WAIT_BITS - 1, NextValue(timer, 0), NextState("WAIT")))
         fsm.act("RUN",
             NextValue(timer, 0),
-            If(~toggles, NextState("WAIT")))
+            NextValue(paused, 0),
+            If(~toggles, *look))
         # A flip-flop, because it goes to asynchronous resets.
         self.sync.boot += self.running.eq(fsm.ongoing("RUN") & toggles)
+        self._measure(fsm.ongoing("CHECK"), fsm.ongoing("RUN"), edge, still_limit)
+
+    def _measure(self, measuring: Signal, keep: Signal, edge: Signal, still_limit: Signal) -> None:
+        """Set `still_limit` to the cycles that STILL_EDGES edges take, from the quickest MEASURED_EDGES of the check.
+
+        The quickest, so that a pause of the clock in the middle does not count as its rate. Before the first
+        measurement of a check the limit is STILL, and it is never more.
+        """
+        counting = Signal()                # since an edge
+        edges = Signal(max=self.MEASURED_EDGES)
+        cycles = Signal(10)
+        limit = Signal(len(cycles))
+        self.comb += limit.eq(cycles[log2_int(self.MEASURED_EDGES // self.STILL_EDGES):] + 1)
+        self.sync.boot += [
+            If(cycles != 2**len(cycles) - 1, cycles.eq(cycles + 1)),
+            If(edge,
+                counting.eq(1), edges.eq(edges + 1),
+                If(~counting | (edges == self.MEASURED_EDGES - 1), edges.eq(0), cycles.eq(1)),
+                If(counting & (edges == self.MEASURED_EDGES - 1) & (limit < still_limit), still_limit.eq(limit))),
+            If(~measuring, counting.eq(0), If(~keep, still_limit.eq(self.STILL))),
+        ]

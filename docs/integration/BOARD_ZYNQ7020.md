@@ -62,6 +62,10 @@ Without FCLK0 the registers do not answer.
 
 With both, the image first checks the PHY's pad skews.
 Until they are right the port stays in reset.
+Then it looks whether the PHY still has every other setting it needs.
+If so it writes none, and the PHY keeps its link through a load.
+Only a PHY that has lost one is set up again and negotiates its link anew.
+This is simulated, not yet measured on a board.
 A load does not reset the PHY.
 So an earlier image can leave wrong skews behind.
 A power cycle puts them right.
@@ -185,7 +189,8 @@ The link comes back by itself, and can be lost once more.
 Start a measurement only after 60 s of link without a loss.
 
 **Limit:** the design runs on the PHY's clock.
-A pause of that clock of 0.25 to 0.75 us or more resets the design, and the link negotiates again ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
+A pause of that clock of 0.25 to 0.75 us or more resets the design.
+The link stays, unless the PHY has lost its settings ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
 `RST_EPOCH` (`0x90000720`) counts these resets.
 Read it before and after a measurement: with another count, the measurement is void.
 

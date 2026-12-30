@@ -396,7 +396,7 @@ module bench;
     need(phy.clk125_stopped && clk125_edges == clk125_seen, "every access is over before the 125 MHz comes back");
     wait (!phy.clk125_stopped);
     port_ready(3_000_000, "once the 125 MHz is back");
-    need(phy.starts > starts, "the starter has set the PHY up again");
+    need(phy.starts == starts, "the PHY kept its settings and is not told to negotiate");
     reads(SCRATCH_C, 32'h0125_0125, "SCRATCH after it");
     reads(RST_EPOCH_C, epoch, "RST_EPOCH after it");
     every_block();

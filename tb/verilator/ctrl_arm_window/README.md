@@ -59,7 +59,7 @@ Two waits of the image are shortened, because together they last 0.2 s: those of
 | I2 | the very first access, within four clocks of the reset's end and with the registers still being filled, is answered |
 | I3 | with the receive clock stopped, and seen to stand still, every block is read and written, before and after the link guard holds the port; the clock starter leaves the PHY alone |
 | I4 | the receive clock stops at many places inside a frame of a bound stream, with accesses to the stream's memory open, eight asked for at once: every one is answered, the reads with the right value; the registers take the four writes whole and in order, and the window refuses none; frames count again afterwards |
-| I5 | with the 125 MHz output stopped, and seen to stand still, every block is read and written, the port is held and the PHY set up again; the registers were not reset |
+| I5 | with the 125 MHz output stopped, and seen to stand still, every block is read and written and the port is held; when the clock is back the port runs again, the PHY was not told to negotiate and the registers were not reset |
 | I6 | the interrupt of the datapath's registers reaches the ARM's first interrupt input and falls once it is served, twice |
 | I7 | bursts pass the pins of the processing system, each with an ID of its own: every word is the right one, the registers take each written one, and the last beat is marked. Reads: 2, 3, 5, 9 and 16 words at rising addresses and at one, 4 and 8 wrapping. Writes: the same five lengths at one address, 2 rising, 2 wrapping. Reads of bytes and of half words pass too, one alone and 16 in a burst; a store of one byte alone, and the bursts of W4, change nothing and are counted |
 | I8 | a new value written to the stream's memory around the end of a frame reads back. The bench asks for the write from 10 octets before the end to 60 after it, 8 ns later each time, and the bus rounds each to its clock; at least one of these writes had to wait for the receive monitor, which writes the memory itself then. The monitor's writes are not lost either: each frame is counted, and no counter of the stream's events moves |
@@ -126,6 +126,7 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | the registers clocked by the receive clock | I3, I4 |
 | the port not held without the 125 MHz | I5 |
 | every clock made from the PHY's 125 MHz | I5 |
+| the PHY set up again after a short stop of its clock | I5 |
 | the first access after 1200 clocks | I2 |
 | the receive clock goes on when it is told to stop | I3, I4 |
 | the receive clock stops between two frames | I4 |

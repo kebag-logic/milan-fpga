@@ -10,8 +10,8 @@ and a reset puts every register back, as on the Zynq-7020 test board.
   K1  a PHY held in reset gets no register write, and `running` stays 0
   K2  once it is out of reset the clock comes on, `running` rises, and the PHY
       holds every setting, the last negotiation started after the advertisement
-  K3  when a PHY reset stops the clock, `running` falls within a microsecond;
-      the starter then sets the PHY up again
+  K3  when a PHY reset stops the clock, `running` falls within half a
+      microsecond; the starter then sets the PHY up again
       (K1 to K4 with the oscillator at 32.5, 65.8 and 97.5 MHz, its whole range)
   K4  both sides never drive the management line at once, and each bit of the
       starter stands for 10 ns before and after the rising edge of MDC
@@ -23,6 +23,16 @@ and a reset puts every register back, as on the Zynq-7020 test board.
   K7  so is a PHY that does not answer that read, or does not take the write
   K8  so is a PHY with another skew on any other pin of the port, as an earlier
       image may have left it; the undocumented bits beside them do not matter
+  K9  a PHY that holds every setting gets no write of one and does not negotiate:
+      after a new load, and after a stop of its clock, a short one, one that
+      outlasts the look and one that outlasts several (the first two at the
+      oscillator's three rates); `running` falls at each stop and never before
+  K10 a PHY that has lost any one setting is set up again, all of it; one that
+      lost them while the clock ran is looked at twice before the first write,
+      with the pause between
+  K11 one wrong answer changes nothing: whichever read of a look it is, a PHY
+      that holds every setting gets no write, and one that needs them all gets
+      the right transmit clock skew
 
 The PHY's own bits change right at the rising edge of MDC: the datasheet's
 delay tMD3 starts at 0 ns, so the starter must have taken the bit before it.
@@ -33,7 +43,9 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
+import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from migen import Module, Signal
@@ -44,7 +56,7 @@ from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
 PHY_ADDRESS = 2
-CHECKS = ("K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8")
+CHECKS = tuple(f"K{number}" for number in range(1, 12))
 
 CELLS = """
 module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; assign O = IO; endmodule
@@ -68,12 +80,17 @@ HARNESS = r"""
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <vector>
 static bool verdict(const char *name, bool ok) { printf("%s %s\n", name, ok ? "PASS" : "FAIL"); return ok; }
 
 struct Phy {                                 // management slave, sampled at the rising edge of MDC
   std::map<int, int> reg, mmd;
   bool reset = true, reading = false, for_me = false, advert_new = false, negotiated = false;
   int ones = 0, bit = -1, writes = 0, asked = 0, negotiations = 0;
+  int settings = 0;                          // writes to any other register than the MMD access pair
+  int reads = 0, first_setting = 0;          // answered reads, and how many came before the first setting
+  int misread = -1;                          // the read whose answer arrives with every bit wrong
+  bool stopped = false;                      // the 125 MHz output stands still, whatever its register says
   int skew_at_reset = 0x3def;                // MMD register 2.8 as the board's PHYs have it
   std::map<int, int> left;                   // pad skews that differ from the reset values
   bool mmd_silent = false, skew_stuck = false;
@@ -86,17 +103,26 @@ struct Phy {                                 // management slave, sampled at the
     for (const auto &m : left) mmd[m.first] = m.second;
     ones = 0; bit = -1; drives = false; advert_new = negotiated = false;
   }
-  bool clock_on() { return !reset && (mmd[0x20000] & 2); }
+  void set_up() {                            // as an earlier start has left it
+    power_up(); reset = false; negotiated = true;
+    mmd[0x20000] = 0x000b; mmd[0x7003c] = 0; mmd[0x20008] = 0x3d8f; reg[4] = 1; reg[9] = 0x200;
+  }
+  bool is_set_up() {
+    return mmd[0x20000] == 0x000b && mmd[0x20008] == 0x3d8f && mmd[0x7003c] == 0 && reg[4] == 1 && reg[9] == 0x200
+           && (reg[0] & 0x5c00) == 0x1000 && negotiated && !advert_new;
+  }
+  bool clock_on() { return !reset && !stopped && (mmd[0x20000] & 2); }
   int mmd_at() { return (reg[13] & 31) << 16 | reg[15 + 32]; }
   int read(int r) { return r == 14 && reg[13] >> 14 == 1 ? mmd[mmd_at()] : reg[r]; }
   void write(int r, int v) {
     writes++;
     if (reset) return;
+    if (r != 13 && (r != 14 || reg[13] >> 14 == 1) && !settings++) first_setting = reads;
     if (r == 14 && reg[13] >> 14 == 1) { if (mmd_at() != 0x20008 || !skew_stuck) mmd[mmd_at()] = v; return; }
     if (r == 14) { reg[15 + 32] = v; return; }
     if (r == 4 || r == 9) advert_new = true;
     if (r == 0 && (v & 0x1200) == 0x1200) { negotiated = true; advert_new = false; negotiations++; }
-    reg[r] = v;
+    reg[r] = r == 0 ? v & ~0x200 : v;        // the request to negotiate clears itself
   }
   void rise(bool line) {
     if (bit < 0) { if (line) ones++; else if (ones >= 32) { bit = 1; in = 0; } else ones = 0; return; }
@@ -104,6 +130,7 @@ struct Phy {                                 // management slave, sampled at the
     if (bit == 14) {
       reading = (in >> 10 & 3) == 2; for_me = (in >> 5 & 31) == ADDRESS;
       asked = in & 31; out = read(asked);
+      if (!reset && reading && for_me && reads++ == misread) out = ~out;
     }
     if (bit == 32) {
       if (!reading && for_me && (in >> 28 & 1) == 1) write(in >> 18 & 31, in & 0xffff);
@@ -138,17 +165,72 @@ struct Board {                               // the starter and its PHY, 1 ns pe
 };
 
 // Start a PHY whose MMD register 2.8 is `skew`. True when `running` rose and 2.8 is then `want`; with `want` -1, when
-// `running` stayed 0 for 2 ms, a few attempts, and no register but the MMD access pair changed.
+// `running` stayed 0 for 6 ms, a few attempts, and no register but the MMD access pair changed.
 static bool start(int skew, int want, bool silent = false, bool stuck = false, std::map<int, int> left = {}) {
   Board b; Phy &phy = b.phy; phy.left = left;
   phy.skew_at_reset = skew; phy.mmd_silent = silent; phy.skew_stuck = stuck; phy.power_up(); phy.reset = false;
   const auto reg = phy.reg, mmd = phy.mmd;
   int64_t ns = 0;
-  while (ns < (want < 0 ? 2000000 : 4000000) && !b.t.running) b.step(ns++);
+  while (ns < (want < 0 ? 6000000 : 12000000) && !b.t.running) b.step(ns++);
   if (want >= 0) return b.t.running && phy.mmd[0x20008] == want;
   bool kept = !b.t.running && phy.writes > 3 && phy.mmd == mmd;
   for (const auto &r : reg) kept &= phy.reg[r.first] == r.second;
   return kept;
+}
+
+static int64_t until(Board &b, int64_t ns, bool running, int64_t limit) {      // the time at which it is so, or -1
+  for (const int64_t end = ns + limit; ns < end; ns++) { b.step(ns); if (b.t.running == running) return ns; }
+  return -1;
+}
+static bool stays(Board &b, int64_t &ns, bool running, int64_t span) {
+  bool ok = true;
+  for (const int64_t end = ns + span; ns < end; ns++) { b.step(ns); ok &= b.t.running == running; }
+  return ok;
+}
+
+// K9: a PHY that holds every setting, found by a new load, and again after its clock stood still for each of `stops`.
+static bool kept(int period, std::vector<int64_t> stops) {
+  Board b; b.period = period; b.phy.set_up();
+  int64_t ns = until(b, 0, true, 700 * period);
+  bool ok = ns > 0;
+  for (int64_t stop : stops) {
+    if (!ok) return false;
+    ok &= stays(b, ns, true, 20000);
+    b.phy.stopped = true;
+    ns = until(b, ns, false, 1000);
+    if (ns < 0) return false;
+    ok &= stays(b, ns, false, stop - 1000);
+    b.phy.stopped = false;
+    ns = until(b, ns, true, 700 * period);
+    ok &= ns > 0;
+  }
+  return ok && b.phy.settings == 0 && b.phy.negotiations == 0 && b.phy.is_set_up();
+}
+
+// K10: a PHY set up but for one register, found by a new load, is set up again with one negotiation.
+static bool lost(int mmd, int reg, int value) {
+  Board b; b.phy.set_up();
+  if (mmd) b.phy.mmd[mmd] = value; else b.phy.reg[reg] = value;
+  return until(b, 0, true, 12000000) > 0 && b.phy.negotiations == 1 && b.phy.is_set_up();
+}
+
+// K10: a PHY that a short reset takes every setting from while the clock runs. A look has 10 reads.
+static bool lost_while_running() {
+  Board b; b.phy.set_up();
+  int64_t ns = until(b, 0, true, 12000000);
+  if (ns < 0) return false;
+  b.phy.power_up(); b.phy.reads = 0;
+  ns = until(b, ns, false, 1000);
+  return ns > 0 && until(b, ns, true, 24000000) > 0 && b.phy.first_setting >= 20 && b.phy.is_set_up();
+}
+
+// K11: the answer to read `n` is wrong. A PHY that holds every setting gets no write; a PHY after a reset is set up.
+static bool misread(int n) {
+  Board held, fresh;
+  held.phy.set_up(); fresh.phy.power_up(); fresh.phy.reset = false;
+  held.phy.misread = fresh.phy.misread = n;
+  return until(held, 0, true, 12000000) > 0 && held.phy.settings == 0 && held.phy.reads == 11
+         && until(fresh, 0, true, 12000000) > 0 && fresh.phy.is_set_up();
 }
 
 // K1 to K4 with one rate of the oscillator, added to `held`.
@@ -160,20 +242,18 @@ static void bring_up(int period, bool (&held)[4]) {
   phy.reset = true;
   // The first 300 us in reset, a reset again once running.
   int64_t running_since = -1;
-  const int64_t limit = 700 * period;        // two whole sequences and the waits, in ns
+  const int64_t limit = 1400 * period;       // two whole sequences and the waits, in ns
   for (int64_t ns = 0; ns < limit; ns++) {
     if (ns == 300000) { phy.power_up(); phy.reset = false; }
     if (resets_left && running_since > 0 && ns == running_since + 20000) {
-      const bool set = phy.mmd[0x20000] == 0x000b && phy.mmd[0x20008] == 0x3d8f && phy.mmd[0x7003c] == 0
-                       && phy.reg[4] == 1 && phy.reg[9] == 0x200 && phy.negotiated && !phy.advert_new;
-      k2 = set && phy.negotiations == 1;
+      k2 = phy.is_set_up() && phy.negotiations == 1;
       phy.reset = true; phy.drives = false; stopped = ns; resets_left--;
     }
     if (stopped > 0 && ns == stopped + 50000) { phy.power_up(); phy.reset = false; }
     b.step(ns);
     if (ns < 300000) k1 &= !t.running && phy.writes == 0;
     if (t.running && running_since < 0) running_since = ns;
-    if (stopped > 0 && fell < 0 && !t.running) { fell = ns; k3 = fell - stopped <= 1000; }
+    if (stopped > 0 && fell < 0 && !t.running) { fell = ns; k3 = fell - stopped <= 500; }
     if (fell > 0 && t.running) {
       k3 &= phy.clock_on() && phy.negotiations == 2 && phy.negotiated && phy.reg[4] == 1;
       break;
@@ -200,6 +280,18 @@ int main() {
       k8 &= start(0x3def, -1, false, false, {{reg, (reg == 0x20004 ? 0x0077 : 0x7777) ^ 1 << 4 * field}});
     }
   ok &= verdict("K8", k8);
+  bool k9 = kept(15200, {4500000});
+  for (int period : {30770, 15200, 10256}) k9 &= kept(period, {2000, 118 * period});
+  ok &= verdict("K9", k9);
+  bool k10 = lost_while_running() && lost(0x20000, 0, 0x0009) && lost(0x20008, 0, 0x3def);
+  for (int value : {0x0002, 0x0004}) k10 &= lost(0x7003c, 0, value);
+  for (int value : {0x0021, 0x0041, 0x0081, 0x0101, 0x0000}) k10 &= lost(0, 4, value);
+  for (int value : {0x0300, 0x0000}) k10 &= lost(0, 9, value);
+  for (int value : {0x0140, 0x1940, 0x1540, 0x5140}) k10 &= lost(0, 0, value);
+  ok &= verdict("K10", k10);
+  bool k11 = true;
+  for (int n = 0; n < 10; n++) k11 &= misread(n);
+  ok &= verdict("K11", k11);
   return !ok;
 }
 """
@@ -209,7 +301,7 @@ class QuickStarter(KSZ9031Starter):
     """The starter with short waits."""
 
     WAIT_BITS = 11
-    SEEN_BITS = 6
+    SEEN_BITS = 8
 
 
 class Bench(Module):
@@ -249,39 +341,50 @@ def check(verilog: str, harness: str, work: Path) -> dict[str, bool]:
 def self_test(work: Path) -> bool:
     """Plant at least one defect per check; each must fail exactly the checks named with it.
 
-    K2, K3 and K5 need a start that ends well, and so does the last part of K8. K6 to K8 need an attempt that got as far
-    as the skews. A defect that spoils those has more than one name.
+    K2, K3 and K5 need a start that ends well, and so do K9 to K11 and the last part of K8. K6 to K8 need an attempt
+    that got as far as the skews. K11 also counts the reads of a look, so it sees a register that is not looked at.
+    A defect that spoils those has more than one name.
     """
     good = generate()
     settings = milan_ksz9031_starter.SETTINGS
     skews = milan_ksz9031_starter.PAD_SKEWS
-    plants = (
-        ({"K1", "K2", "K3", "K5", "K6", "K7", "K8"}, "settings written without an answer from the PHY",
-         {"PHY_ID1": 0xFFFF}, "", HARNESS),
-        ({"K2", "K3", "K5", "K6", "K7", "K8"}, "the PHY's bit taken after the rising edge of MDC",
-         {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}, "", HARNESS),
-        ({"K2", "K3"}, "10 and 100 Mb/s still advertised",
-         {"SETTINGS": [pair for pair in settings if pair[0] != 4]}, "", HARNESS),
-        ({"K2", "K5", "K7", "K8"}, "the transmit clock pad left without its shift", {"TX_SKEW": 15}, "", HARNESS),
-        ({"K3"}, "a stopped clock seen late", {"STILL": 40}, "", HARNESS),
-        ({"K4"}, "a PHY that answers one bit early", {}, "",
-         replaced(HARNESS, "drives = !reset && bit >= 15", "drives = !reset && bit >= 14")),
+    kept = milan_ksz9031_starter.KEPT
+    every = set(CHECKS)
+    constants = (                          # (the checks that must fail, the defect, constants of the starter)
+        (every - {"K4"}, "settings written without an answer from the PHY", {"PHY_ID1": 0xFFFF}),
+        (every - {"K1", "K4"}, "the PHY's bit taken after the rising edge of MDC",
+         {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}),
+        ({"K2", "K3", "K10", "K11"}, "10 and 100 Mb/s still advertised",
+         {"SETTINGS": [pair for pair in settings if pair[0] != 4]}),
+        (every - {"K1", "K3", "K4", "K6"}, "the transmit clock pad left without its shift", {"TX_SKEW": 15}),
         ({"K5"}, "one fixed word for every PHY",
-         {"SETTINGS": [(13, 2), (14, 8), (13, 0x4002), (14, 0x3D8F), *settings]}, "", HARNESS),
-        ({"K2", "K3", "K5", "K6", "K8"}, "another skew taken for the one at reset",
-         {"TX_SKEW_AT_RESET": 7}, "", HARNESS),
-        ({"K7"}, "the word read back not compared", {}, "expected = (answer == skew);", HARNESS),
-        *(({"K8"}, f"the pad skews in register 2.{register} not looked at",
-           {"PAD_SKEWS": tuple((r, 0, 0) if r == register else (r, bits, value) for r, bits, value in skews)},
-           "", HARNESS) for register, _, _ in skews),
+         {"SETTINGS": [(13, 2), (14, 8), (13, 0x4002), (14, 0x3D8F), *settings]}),
+        (every - {"K1", "K4", "K7", "K9"}, "another skew taken for the one at reset", {"TX_SKEW_AT_RESET": 7}),
+        ({"K3"}, "a stopped clock seen late", {"STILL": 48, "STILL_EDGES": 8}),
+        *(({"K8"} if register == skews[-1][0] else {"K8", "K11"},
+           f"the pad skews in register 2.{register} not looked at",
+           {"PAD_SKEWS": tuple((r, 0, 0) if r == register else (r, bits, value) for r, bits, value in skews)})
+          for register, _, _ in skews),
+        *(({"K10", "K11"}, f"setting {n} of KEPT not looked at",
+           {"KEPT": tuple((*k[:2], 0, 0) if k is kept[n] else k for k in kept)}) for n in range(len(kept))),
     )
-    ok = True
-    for index, (expected, what, change, bypass, harness) in enumerate(plants):
-        verilog = generate_with(change) if change else good
-        if bypass:
-            verilog = replaced(verilog, bypass, "expected = 1'd1;")
-        ok &= caught(what, check(verilog, harness, work / str(index)), expected)
-    return ok
+    texts = (                              # the same with a text of the Verilog and what replaces it
+        ({"K7"}, "the word read back not compared", "expected = (answer == skew);", "expected = 1'd1;"),
+        ({"K9", "K10", "K11"}, "a PHY set up at every look", "if (((step == 5'd27) & (~(lost | lost_here)))) begin",
+         "if (1'd0) begin"),
+        ({"K10"}, "a transmit clock pad without its shift not set up", "(expected & (answer[9:5] != 4'd12))", "1'd0"),
+        ({"K10"}, "the PHY set up without a pause", "paused_next_value1 = 1'd0;", "paused_next_value1 = 1'd1;"),
+        ({"K11"}, "the first answer believed", "if (((~expected) & (~again))) begin", "if (1'd0) begin"),
+    )
+    harness = (                            # the same with a text of the PHY's model
+        ({"K4"}, "a PHY that answers one bit early", "drives = !reset && bit >= 15", "drives = !reset && bit >= 14"),
+    )
+    runs = [(checks, what, generate_with(change), HARNESS) for checks, what, change in constants]
+    runs += [(checks, what, replaced(good, old, new), HARNESS) for checks, what, old, new in texts]
+    runs += [(checks, what, good, replaced(HARNESS, old, new)) for checks, what, old, new in harness]
+    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
+        verdicts = pool.map(lambda index: check(*runs[index][2:], work / str(index)), range(len(runs)))
+        return all([caught(what, found, checks) for (checks, what, *_), found in zip(runs, verdicts)])
 
 
 def generate_with(change: dict[str, object]) -> str:
