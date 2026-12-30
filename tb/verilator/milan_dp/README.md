@@ -97,7 +97,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_sidmove8` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_8x8`, AAF talkers 0 and 1, talker 1's TCTX unique ID named, the same grid | processor #202 as above on the 8x8 shape: the processor's published ID outranks a named TCTX unique ID on the wire. `make sidmove8` runs it alone |
 | `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, and the window digest a move compares |
 | `obj_qseamgm` | `sim_query_seam.cpp`, `qseam_gptp_peer.hpp` | `endstation_ax7101_1x1_tdm8`, `CTRL_SPLIT_P = 1`, the gPTP plane on at the `gptp` leg's 2 MHz model, a link peer | the same windows across one grandmaster change: GET_AS_PATH, the GET_AVB_INFO and GET_AS_PATH change pulses, the AVB_INTERFACE event's grandmaster term and GPTP_GM_CHANGED |
-| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one; two divisions of the audio MMCM; `gen_short_widths.py`'s two copies of the datapath, each with one bit too few | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`), its guard of the saved maps' numbers (`g_amr_shape_check`), of the MMCM's division, and of the bits that an output map's place stores for its owner and its cluster (`g_amap_owner_check`, `g_amap_cluster_check`): each build is refused, and by its guard's own message. `make run-refusals` |
+| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one; two divisions of the audio MMCM; `gen_short_widths.py`'s two copies of `KL_chan_maps`, each with one bit too few | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`) and its guard of the MMCM's division; those of `KL_chan_maps`: of the saved maps' numbers (`g_amr_shape_check`), and of the bits that an output map's place stores for its owner and its cluster (`g_amap_owner_check`, `g_amap_cluster_check`): each build is refused, and by its guard's own message. `make run-refusals` |
 | `obj_bootsa` | `sim_boot_sa.cpp`, `bootsa_probes.vlt`, `gen_boot_fw.py` | the `obj_gmstep` elaboration, product-default `endstation_ax7101_1x1_tdm8` with fabric gPTP at 2 MHz, its gPTP program generated for the config's station MAC | #839: from reset, through `milan_init()`'s own stage order and the firmware's own `configure_fabric()` and `entity_advertise()`, every frame at the MAC boundary carries the station MAC as its source address, up to and past the first ENTITY_AVAILABLE; see [the section below](#the-839-station-mac-from-reset-obj_bootsa). Its planted controls are `make bootsa-mutants` |
 | `obj_gptp` | `sim_gptp.cpp` | product-default `endstation_ax7101_1x1_tdm8`, fabric gPTP at 2 MHz | selected-peer Pdelay/Announce/Sync publication through CSR and AECP; GM-switch AVB_INTERFACE/CLOCK_DOMAIN counters and dirty notifications; per-descriptor one-second suppression and pending release; AAF+CRF `tu` wire propagation; bounded PathTrace, coherent cutover, and inert legacy writes; FPGA-gPTP #94: asCapable falls at a link loss, when LINK_CTRL[0] withdraws the link and when the link guard loses the receive clock, a link loss inside the Pdelay_Req cease ends it, and the countdown exit is unchanged; #843: every Announce the DUT sends as grandmaster carries clockAccuracy `0x22`, from an image made through the builder's options for this config |
 | `obj_gptplat` | `sim_gptp.cpp` | the `obj_gptp` elaboration with unequal ingress/egress latency corrections, running the `endstation_arty_current` config's image (`gptp_lat_ucode.hex`) | #358: each reconstructed timestamp moves by its own correction; #843: every Announce the DUT sends as grandmaster carries the Arty's clockAccuracy `0xFE` |
@@ -977,8 +977,8 @@ channel c at TDM8 serial slot c. The talker: `tb/verilator/capture_coherence`,
 the `milan_datapath` leg, decodes TDM capture slot c in stream channel c.
 
 **Failing arms.** `make dynmap-mutants` runs `dynmap_mutants.py`. It plants
-each defect in a copy of `milan_datapath.sv`, of `KL_map_records.sv` for the
-map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
+each defect in a copy of `milan_datapath.sv`, of `KL_chan_maps.sv` for the
+maps, of `KL_map_records.sv` for the map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
 arbiter, or of the processor's `hdl/` tree for the volatile set, and builds
 the named leg through its own suite's recipe.
 That recipe keeps the leg's generated inputs (its ROMs, microcode and entity
@@ -1293,7 +1293,7 @@ and the window must hold exactly those bytes, every other record erased.
   reads busy, and neither done nor blank.
 
 **The seam checks.** Eight more cases each put one stimulus on one clock of
-the record engine. A change that moves the engine out of `milan_datapath.sv`
+the record engine. A change that moves the engine to another file
 must give the same outcome on the same clock. The bench reads the engine
 through `dynmap_probes.vlt`: its state, counts and millisecond counter, and
 the events each case aims at, which are the change that names a record and
@@ -1862,7 +1862,7 @@ seen.
 ### Impact and check
 
 `make qseam-plants` runs `query_seam_plants.py`. It plants 80 defects in
-copies of the datapath, each one clock or one field: a window's live match
+copies of the datapath and of the modules under it, each one clock or one field: a window's live match
 removed, a serve stage skipped and every answer zeroed, the word left out of
 the counters match, the judge fixed, the event queue's pending bit and type,
 the link counters, the GET_AVB_INFO capture, and the edit window's verdicts,
@@ -2669,7 +2669,7 @@ make -C tb/verilator/milan_dp srptx-mutants
 `make twin-maps` runs the split half's binary with `--maps`
 ([`twin_split.cpp`](twin_split.cpp), `maps_main`): the platform firmware
 boots on `tb_split_top` as the twin's split half does, and the bench sends it
-AEM commands through the MAC and reads the datapath's render map store,
+AEM commands through the MAC and reads the input maps' store,
 `amap_in_store_r` ([`twin_probes.vlt`](twin_probes.vlt) makes it readable;
 the RTL is unchanged). Each check prints PASS or FAIL with its label and words,
 and the binary exits 1 on any FAIL:

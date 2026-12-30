@@ -6,13 +6,13 @@
 //
 // The processor gives a STREAM_PORT {type, index}, a page (map_index), a selector and, for a mapping, its ordinal in
 // the page. Selector 0 is the port's number of pages, 1 that number and the page's number of mappings, 2 one mapping.
-// milan_datapath keeps the maps. This module walks one, a slot in a clock, counts the mappings and keeps the one asked
+// KL_chan_maps keeps the maps. This module walks one, a slot in a clock, counts the mappings and keeps the one asked
 // for. A port or page that does not exist is empty.
 //
 // Timing: a new request is answered on clock S + 4. S is AMAP_OUT_KEYS_C for a dynamic output port and AMAP_PAGE_C
 // otherwise.
 // pp_amap_wait_w is high until then, and while a restore holds the maps.
-// The ports have the names of milan_datapath's nets. How it works: doc/KL_map_query.md.
+// The ports have the names of KL_chan_maps' nets. How it works: doc/KL_map_query.md.
 module KL_map_query #(
   parameter int          AMAP_IN_PORTS_C,
   parameter int          AMAP_IN_KEYS_C,

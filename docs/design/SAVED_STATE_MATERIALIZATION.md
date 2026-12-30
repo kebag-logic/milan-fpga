@@ -184,7 +184,7 @@ Before pin `d352bbaa` the second term was the dynamic-state store's
 `aecp_dyn_dirty_o`, sticky until reset; it stays exported as a diagnostic.
 Here `aecp_live_wr_w = aecp_name_wr_w | amap_live_wr_i`.
 Accepted name writes pulse `aecp_name_wr_o`.
-The parent's `amap_edit_live_wr_p` reports actual phase-5 map writes.
+The parent's `amap_edit_live_wr_p` (in `KL_chan_maps`) reports actual phase-5 map writes.
 It also drives the shadow's `amap_live_wr_i` input.
 `latch_live_pending` retains the name writes until reset; since #637 the
 map writer's dirty bits hold the map changes instead.
@@ -200,7 +200,7 @@ Where each live value is held, read at the current source:
 | `0x0A`.. | clock source | selector 2 | the same per-record bit |
 | `0x30`.. and `0x40`.. | stream formats in and out | selectors 3 and 4 | the same per-record bit |
 | `0x50`.. | presentation time offset | selector 5 | the same per-record bit |
-| `0x60` to `0x7F` | channel maps in and out (written and restored by the parent since #637, section 18.4) | the PARENT: `hdl/milan/milan_datapath.sv` holds the input store and the output owner and cluster registers, and `hdl/ieee1722/aaf/KL_chan_map_capture.sv` the output map RAM. The processor reaches them only through the GET_AUDIO_MAP read face and the ADD/REMOVE edit face. Their reset value is the power-on identity of #658 (stream channel c on the port's cluster c), clipped to the restored formats until the restore's terminal (`milan_datapath.sv` blocks `amap_boot_clip`, `amap_boot_walk` and `amap_edit_commit`; the crossbar RAMs take the same set from the boot writer) | actual phase-5 write enable `amap_edit_live_wr_p`, held sticky |
+| `0x60` to `0x7F` | channel maps in and out (written and restored by the parent since #637, section 18.4) | the PARENT: `hdl/milan/map/KL_chan_maps.sv` holds the input store and the output owner and cluster registers, and `hdl/ieee1722/aaf/KL_chan_map_capture.sv` the output map RAM. The processor reaches them only through the GET_AUDIO_MAP read face and the ADD/REMOVE edit face. Their reset value is the power-on identity of #658 (stream channel c on the port's cluster c), clipped to the restored formats until the restore's terminal (`KL_chan_maps.sv` blocks `amap_boot_clip`, `amap_boot_walk` and `amap_edit_commit`; the crossbar RAMs take the same set from the boot writer) | actual phase-5 write enable `amap_edit_live_wr_p`, held sticky |
 | `0x80`.. | user names | the writable name table of `KL_aecp_desc_store`, on chip, initialized from the image by the store's walk | accepted `aecp_name_wr_o` pulse, held sticky |
 
 `0x01` (system unique id) and `0x12` to `0x19` (media clock reference) are

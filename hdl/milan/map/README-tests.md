@@ -10,4 +10,6 @@ hand-edit. Part of the Milan integration family; rolled up in
 
 | module | file | test | clauses |
 |---|---|---|---|
+| ✅ `KL_chan_maps` | `KL_chan_maps.sv` | `capture_coherence` · `milan_dp` · `milan_dp_render` · ➰milan_dp_mclk | -- |
+| 📦 `KL_map_pkg` | `KL_map_pkg.sv` | -- | -- |
 | ✅ `KL_map_records` | `KL_map_records.sv` | `map_records` · `milan_dp` · ➰capture_coherence,milan_dp_mclk,milan_dp_render | -- |
