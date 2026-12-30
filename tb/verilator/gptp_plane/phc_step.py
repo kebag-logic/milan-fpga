@@ -4,6 +4,7 @@
 """Run the real-counter step regression and its isolated microcode defects."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -59,8 +60,29 @@ def build(work: Path, engine: Path) -> Path:
     return binary
 
 
+def judge(work: Path, name: str, program: str, assertion: str | None, binary: Path) -> str:
+    """Run one arm in a directory of its own: the lines it prints, or an error when it does not end as it must."""
+    directory = work / name
+    directory.mkdir(exist_ok=True)
+    script = directory / "generate.py"
+    script.write_text(program)
+    if invoke(["python3", str(script), "--clk-hz", "8000000", "-o", "gptp_ucode.hex"],
+              directory, directory / "generate.log"):
+        raise RuntimeError(f"{name}: generation failed")
+    rc = invoke([str(binary)], directory, directory / "run.log")
+    log = (directory / "run.log").read_text()
+    if assertion is None:
+        if rc != 0 or "RESULT: PASS" not in log:
+            raise RuntimeError(f"{name} step regression failed\n{log}")
+        return log if name == "clean" else f"PASS control {name}: every check passes\n"
+    if rc != 1 or f"[FAIL] {assertion}" not in log:
+        raise RuntimeError(f"{name}: required runtime assertion did not reject the defect")
+    return f"PASS planted defect {name}: {assertion}\n"
+
+
 def run(work: Path, generator: Path, mutants: bool) -> None:
-    """One compiled counter/engine model, independently generated ROM per arm."""
+    """One compiled counter/engine model, independently generated ROM per arm. The arms run side by side, as many as
+    VERILATOR_JOBS allows; their lines come in the arms' order."""
     binary = build(work, ENGINE)
     source = generator.read_text()
     unmarked = set()                     # arms that run on an engine without its own mark for the rate window
@@ -116,27 +138,10 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
         altered.parent.mkdir(exist_ok=True)
         altered.write_text(plant(ENGINE.read_text(), "unmarked", None, "        nr3_void_r <= 1'b1;\n", ""))
         binary_unmarked = build(altered.parent, altered)
-    for name, program, assertion in arms:
-        directory = work / name
-        directory.mkdir(exist_ok=True)
-        script = directory / "generate.py"
-        script.write_text(program)
-        if invoke(["python3", str(script), "--clk-hz", "8000000", "-o", "gptp_ucode.hex"],
-                  directory, directory / "generate.log"):
-            raise RuntimeError(f"{name}: generation failed")
-        rc = invoke([str(binary_unmarked if name in unmarked else binary)], directory, directory / "run.log")
-        log = (directory / "run.log").read_text()
-        if assertion is None:
-            if name == "clean":
-                print(log, end="", flush=True)
-            if rc != 0 or "RESULT: PASS" not in log:
-                raise RuntimeError(f"{name} step regression failed")
-            if name != "clean":
-                print(f"PASS control {name}: every check passes", flush=True)
-        elif rc != 1 or f"[FAIL] {assertion}" not in log:
-            raise RuntimeError(f"{name}: required runtime assertion did not reject the defect")
-        else:
-            print(f"PASS planted defect {name}: {assertion}", flush=True)
+    with ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("VERILATOR_JOBS", "2")))) as pool:
+        verdicts = pool.map(lambda arm: judge(work, *arm, binary_unmarked if arm[0] in unmarked else binary), arms)
+        for lines in verdicts:
+            print(lines, end="", flush=True)
     print(f"phc_step campaign: {len(arms)} checks: {len(arms)} PASS, 0 FAIL", flush=True)
 
 
