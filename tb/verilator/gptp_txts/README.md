@@ -75,6 +75,13 @@ each case must end in one episode, and the next exchange must reach the pads.
 On the switch build the same mode is an expected failure owed to #1058: the
 live switch's transmit wiring loses the next exchange, and a pass is refused.
 
+Every run also steps the PHC inside our own answer to a peer's request (#1337),
+by software's way (a settime) and by the servo's (an adjust). The step comes at
+ten times after the request, in the clock of the request's first beat, in the
+clock in which the engine takes the arrival time, and once while three requests
+wait. An answer that the step falls into must stay without its Follow_Up; every
+other one must be complete and true. Eight controls plant a wrong mark.
+
 `make run-switch` builds the AX7101's switching chain (#1032), deferred to
 #1058 and in no shipping image: the plane and
 observer armed to switch, once at GMII and once at MII. Its plane adds the

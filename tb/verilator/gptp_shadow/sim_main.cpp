@@ -228,6 +228,7 @@ class GptpShadowHarness {
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kLastTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kWaiting);
     check_the_offset_time_from_reset_to_reset();
+    check_own_answer_across_the_servos_step();
 
     milan::tb::GptpTxFlags tx_flags;
     for (const auto& frame : txf) tx_flags.observe(frame);
@@ -275,6 +276,10 @@ class GptpShadowHarness {
   std::vector<uint64_t> tx_sof_phc;        // phc at each frame's beat0
   //! every adjtime the counter took, the whole run (the #107 phases' step law)
   uint64_t phc_steps = 0;
+  //! the clock whose edge last moved the PHC by more than its tick, read off the PHC itself (#1337)
+  uint64_t phc_jump_cyc = 0;
+  //! the clock each frame of `launch_ns` launched at
+  std::vector<uint64_t> launch_cyc;
   //! the clocks the published master bit rose and fell at, the whole run
   std::vector<uint64_t> gm_rise_cyc;
   std::vector<uint64_t> gm_fall_cyc;
@@ -474,7 +479,10 @@ class GptpShadowHarness {
     }
     //! the observer's own records and the framer's independent launch
     //! reference, both in wire order
-    if (dut->dbg_launch_v_o) launch_ns.push_back(dut->dbg_launch_phc_o);
+    if (dut->dbg_launch_v_o) {
+      launch_ns.push_back(dut->dbg_launch_phc_o);
+      launch_cyc.push_back(cyc);
+    }
     if (dut->dbg_rec_v_o && !dut->dbg_rec_kind_o)
       records.push_back({static_cast<uint16_t>(dut->dbg_rec_seq_o),
                          static_cast<uint8_t>(dut->dbg_rec_type_o),
@@ -485,6 +493,7 @@ class GptpShadowHarness {
       rec_delayed.push_back(
           static_cast<uint8_t>(dut->dbg_dut_rec_delayed_o));
     if (dut->dbg_phc_step_v_o) phc_steps++;
+    if (!near(static_cast<int64_t>(phc() - phc_at_edge), kPhcTickNs, kPhcTickNs)) phc_jump_cyc = cyc;
     //! every published role change, to the clock (the #106 phases' instants)
     const bool gm_now_published = (dut->pub_flags_o & FL_AMGM) != 0;
     if (gm_now_published != gm_published) {
@@ -833,6 +842,7 @@ class GptpShadowHarness {
     stamps.clear();
     records.clear();
     launch_ns.clear();
+    launch_cyc.clear();
     rec_delayed.clear();
   }
 
@@ -1242,6 +1252,126 @@ class GptpShadowHarness {
     warm_reset();
     expect("#1007 a reset clears the offset", dut->pub_offset_o, 0);
     expect("#1007 a reset clears the offset's time", dut->pub_offset_time_o, 0);
+  }
+
+  static constexpr int64_t kPhcTickNs = 8;
+  static constexpr int64_t kStampSlack = 2 * kPhcTickNs;
+
+  //! One answer of ours to a peer's Pdelay_Req, as the wire and the bench's own clocks show it.
+  struct OwnAnswer {
+    uint64_t arrived_cyc = 0;   //!< the clock of the request's first beat
+    uint64_t launched_cyc = 0;  //!< the clock the Pdelay_Resp launched at
+    bool answered = false;
+    bool followed = false;
+    bool t2_right = false;      //!< the PHC at the request's first beat
+    bool t3_right = false;      //!< the PHC at the response's launch
+    bool whole() const { return answered && followed && t2_right && t3_right; }
+  };
+
+  //! Send one peer request and collect its answer.
+  OwnAnswer ask(uint16_t seq) {
+    constexpr uint64_t kAnswerClocks = 8000;
+    const size_t mark = txf.size();
+    Frame rq = ptp(0x2, seq, 0, 0x0000, 20, PEER_CID);
+    rq.u64(0); rq.u64(0); rq.u32(0);
+    OwnAnswer a;
+    a.arrived_cyc = cyc;
+    const uint64_t t2 = phc();
+    send_wide(rq.b);
+    run(kAnswerClocks);
+    const int resp = find_frame(mark, 0x3, seq);
+    const int follow = find_frame(mark, 0xA, seq);
+    a.followed = follow >= 0;
+    if (resp < 0) return a;
+    a.answered = true;
+    const size_t k = static_cast<size_t>(resp) - epoch_txf_base;
+    if (k >= launch_ns.size()) return a;
+    a.launched_cyc = launch_cyc[k];
+    const std::vector<uint8_t> &r = txf[static_cast<size_t>(resp)];
+    a.t2_right = r.size() >= 58 && near(static_cast<int64_t>(timestamp_field_ns(r, 48) - t2), 0, kStampSlack);
+    if (!a.followed) return a;
+    const std::vector<uint8_t> &f = txf[static_cast<size_t>(follow)];
+    a.t3_right = f.size() >= 58 &&
+                 near(static_cast<int64_t>(timestamp_field_ns(f, 48) - launch_ns[k]), 0, kStampSlack);
+    return a;
+  }
+
+  //! What the rounds of one direction gave.
+  struct StepRounds {
+    int rounds = 0;
+    int one_step = 0;     //!< the pair made one step, and the PHC jumped
+    int received = 0;     //!< a response left, with the PHC at the request's first beat
+    int across = 0;       //!< the PHC jumped between t2 and t3
+    int with_arrival = 0; //!< ... at the edge that took the request's first beat
+    int across_followed = 0;
+    int before = 0;       //!< the PHC jumped before the request came
+    int before_whole = 0;
+    int next_whole = 0;
+  };
+
+  //! A Sync and a Follow_Up that make the servo step by `step_ns`, and a peer's request `gap` clocks behind them.
+  //! Returns the clocks from the Follow_Up's end to the step.
+  uint64_t ask_behind_a_servo_step(uint16_t seq, int64_t step_ns, uint64_t gap, StepRounds &sum) {
+    const uint64_t steps = phc_steps;
+    Frame sync = ptp(0x0, seq, 0, 0x0208, 10);
+    sync.ts(0);
+    const uint64_t at = phc();
+    send_wide(sync.b);
+    run(30);
+    send_wide(follow_up(seq, at + static_cast<uint64_t>(step_ns)).b);
+    const uint64_t told = cyc;
+    run(gap);
+    const OwnAnswer a = ask(seq);
+    sum.rounds++;
+    sum.one_step += phc_steps - steps == 1 && phc_jump_cyc >= told;
+    sum.received += a.answered && a.t2_right;
+    if (phc_jump_cyc < a.arrived_cyc) {
+      sum.before++;
+      sum.before_whole += a.whole();
+    } else if (phc_jump_cyc <= a.launched_cyc) {
+      sum.across++;
+      sum.with_arrival += phc_jump_cyc == a.arrived_cyc;
+      sum.across_followed += a.followed;
+    }
+    const uint64_t delay = phc_jump_cyc - told;
+    sum.next_whole += ask(static_cast<uint16_t>(seq + 0x100)).whole();
+    run_svc(4000);
+    return delay;
+  }
+
+  //! #1337: the engine's own servo steps the PHC while a peer's request waits for its answer. The Follow_Up that
+  //! causes the step enters first and the request behind it, so the step falls before the request, or between its t2
+  //! and its t3. The PHC itself and the bench's launch reference say which. Between them t2 and t3 are of two time
+  //! scales: the response leaves and no Pdelay_Resp_Follow_Up may. The next request has a whole answer.
+  void check_own_answer_across_the_servos_step() {
+    constexpr int64_t kStepNs = 1000000;     // beyond both of the servo's thresholds
+    constexpr uint64_t kLongAfter = 2000;    // the step is done by then
+    constexpr uint64_t kEdge = 4;            // clock by clock on both sides of the arrival
+    pd_on = true;
+    pd_seen = txf.size();
+    expect("#1337 servo step: asCapable is earned", wait_flags(FL_ASCAP, FL_ASCAP, 8000000ull), 1);
+    announce(0x3C0, 100, GMID);
+    uint16_t seq = 0x3D00;
+    for (const bool forward : {true, false}) {
+      const int64_t step_ns = forward ? kStepNs : -kStepNs;
+      StepRounds r;
+      const uint64_t delay = ask_behind_a_servo_step(seq++, step_ns, kLongAfter, r);
+      for (uint64_t part = 0; part < 4; part++)
+        ask_behind_a_servo_step(seq++, step_ns, delay * part / 4, r);
+      for (uint64_t gap = delay - std::min(delay, kEdge); gap <= delay + kEdge; gap++)
+        ask_behind_a_servo_step(seq++, step_ns, gap, r);
+      const std::string way = forward ? "#1337 servo step forward: " : "#1337 servo step back: ";
+      const auto say = [&way](const char *what) { return way + what; };
+      expect(say("each pair makes one step").c_str(), r.one_step, r.rounds);
+      expect(say("each request is answered with its own arrival time").c_str(), r.received, r.rounds);
+      expect(say("it fell between t2 and t3, and before t2").c_str(), r.across >= 4 && r.before >= 2, 1);
+      expect(say("once at the edge that takes the request").c_str(), r.with_arrival, 1);
+      expect(say("every round is one of the two").c_str(), r.across + r.before, r.rounds);
+      expect(say("no Follow_Up when it fell between t2 and t3").c_str(), r.across_followed, 0);
+      expect(say("a whole answer when it fell before t2").c_str(), r.before_whole, r.before);
+      expect(say("the next answer is whole").c_str(), r.next_whole, r.rounds);
+      printf("     %s%d rounds, %d between t2 and t3, %d before t2\n", way.c_str(), r.rounds, r.across, r.before);
+    }
   }
 
   // A better Announce moves the registered bank on the same edge on which
@@ -2053,6 +2183,7 @@ class GptpShadowHarness {
     stamps.clear();
     records.clear();
     launch_ns.clear();
+    launch_cyc.clear();
     rec_delayed.clear();
     cur.clear();
     in_tx = false;

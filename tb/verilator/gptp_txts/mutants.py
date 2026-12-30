@@ -222,7 +222,7 @@ MUTATIONS = [
         PLANE / "KL_gptp_shadow.sv",
         "      .rx_ts_stale_i      (|tsf_stale_r),\n",
         "      .rx_ts_stale_i      (1'b0),  // MUTATION\n",
-        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
     ),
     (
         #: #1337: a step between the frame's first beat and its last one
@@ -230,7 +230,7 @@ MUTATIONS = [
         PLANE / "KL_gptp_shadow.sv",
         "      if (phc_step_eff_w | (ff_good_w & ts_stale_r))\n",
         "      if (phc_step_eff_w)  // MUTATION\n",
-        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
     ),
     (
         #: #1337: only the servo's steps count, not a settime
@@ -238,7 +238,51 @@ MUTATIONS = [
         PLANE / "KL_gptp_shadow.sv",
         "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
         "  assign phc_step_eff_w = phc_adjust_eff_i;  // MUTATION\n",
-        "own answer: no Follow_Up when the PHC stepped between t2 and t3",
+        "own answer, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337, the issue's own case: only a settime counts, not the servo's steps
+        "servo_step_not_told",
+        PLANE / "KL_gptp_shadow.sv",
+        "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
+        "  assign phc_step_eff_w = phc_load_eff_i;  // MUTATION\n",
+        "own answer, servo: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: several requests wait, and only the oldest one's time is marked
+        "step_marks_only_the_oldest",
+        PLANE / "KL_gptp_shadow.sv",
+        "        tsf_stale_r <= ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w) - (TS_FIFO_LOG2_P+1)'(tsf_take_w);\n",
+        "        tsf_stale_r <= (TS_FIFO_LOG2_P+1)'(|(ring_occ_w + (TS_FIFO_LOG2_P+1)'(ff_good_w)\n"
+        "                       - (TS_FIFO_LOG2_P+1)'(tsf_take_w)));  // MUTATION\n",
+        "three answers, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: the time is the PHC's from before the step in that clock
+        "step_with_the_arrival_lost",
+        PLANE / "KL_gptp_shadow.sv",
+        "      if (phc_step_eff_w | (beat_w & (fw_S == FW_HEAD0))) ts_stale_r <= phc_step_eff_w;\n",
+        "      if (beat_w & (fw_S == FW_HEAD0)) ts_stale_r <= 1'b0;  // MUTATION\n"
+        "      else if (phc_step_eff_w) ts_stale_r <= 1'b1;\n",
+        "step with the arrival, settime: no Follow_Up when the PHC stepped between t2 and t3",
+    ),
+    (
+        #: #1337: the time that leaves in the step's clock is counted among those that
+        #: wait, so the mark falls on the next request
+        "step_with_the_taking_marks_one_too_many",
+        PLANE / "KL_gptp_shadow.sv",
+        "(TS_FIFO_LOG2_P+1)'(ff_good_w) - (TS_FIFO_LOG2_P+1)'(tsf_take_w);\n",
+        "(TS_FIFO_LOG2_P+1)'(ff_good_w);  // MUTATION\n",
+        "step with the taking: the next answer is complete",
+    ),
+    (
+        #: #1337: the mark stays when its time has left, so good answers stay without
+        #: their Follow_Up; an answer that is missing must fail as well as a wrong one
+        "mark_never_leaves",
+        PLANE / "KL_gptp_shadow.sv",
+        "      else if (tsf_take_w & (|tsf_stale_r)) tsf_stale_r <= tsf_stale_r - 1'b1;\n",
+        "",
+        "own answer: the next one is complete",
     ),
 ]
 
