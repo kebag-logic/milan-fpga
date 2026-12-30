@@ -704,13 +704,13 @@ Feature: The torture campaign's own coverage is auditable at a desk
   @class:release @clause:REQ-VER-06
   Scenario: uncertainty intervals need a recorded event and the implemented bound
     When the soak release area is planned
-    Then uncertainty is correlated and bounded by half a second plus observation resolution
+    Then uncertainty is correlated and bounded by 2.25 seconds plus observation resolution
 
   @class:release @clause:REQ-VER-06 @negative-control
   Scenario: the last discontinuity anchors a chained uncertainty interval
     When the soak release area is planned
-    Then a chained discontinuity clearing at 0.62 seconds is PASS
-    And a chained discontinuity clearing at 0.8 seconds is FAIL
+    Then a chained discontinuity clearing at 2.37 seconds is PASS
+    And a chained discontinuity clearing at 2.55 seconds is FAIL
     And an uncertainty interval without a discontinuity fails
 
   @class:release @clause:REQ-VER-06 @negative-control

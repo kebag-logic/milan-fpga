@@ -14,7 +14,8 @@
  *   no sync        the gPTP engine is not synchronised to a grandmaster. A build without the engine has nobody who
  *                  could know, so tu is always 1 there and asCapable always 0.
  *   discontinuity  the PHC was set or stepped, or the grandmaster changed. tu is 1 from that clock on, and then for
- *                  HOLD_QTICK_P quarter seconds (Milan v1.2 Annex B.1.1: at least 0.25 s).
+ *                  HOLD_QTICK_P quarter seconds. A new grandmaster's rate and offset need about 2 s to
+ *                  settle, and until then the time is uncertain (IEEE 1722-2016 4.4.4.7).
  *
  * The verdict needs the engine's word. A timestamp is the low 32 bits of a time in ns and repeats after 4.29 s, so
  * nobody can see from the stream alone how far the clock is off (docs/design/PRESENTATION_TIME_WRAP.md). There is no
@@ -26,9 +27,9 @@
 module KL_ptp_clock_validity #(
   //! clocks in a quarter of a second. Benches make it small
   parameter int unsigned QTICK_CYC_P  = 25_000_000,
-  //! quarter seconds of tu after a discontinuity. The quarters run freely, so the first one is cut short: 2 gives
-  //! 0.25 to 0.5 s
-  parameter int unsigned HOLD_QTICK_P = 2,
+  //! quarter seconds of tu after a discontinuity. The quarters run freely, so the first one is cut short: 9 gives
+  //! 2 to 2.25 s
+  parameter int unsigned HOLD_QTICK_P = 9,
   //! 1: this build has the gPTP engine
   parameter bit FABRIC_GPTP_P = 1'b0
 ) (
@@ -47,6 +48,7 @@ module KL_ptp_clock_validity #(
   input  wire [63:0] gm_id_i,         //! clockIdentity of the grandmaster; a change is a discontinuity
 
   output wire        ts_uncertain_o,  //! the talkers' tu bit: 1 without sync, and in the holdover after a discontinuity
+  output wire        qtick_o,         //! one-cycle pulse: a quarter of a second has passed
   output wire        as_capable_o,    //! asCapable for GET_AVB_INFO and its notification
   output wire [31:0] stat_o,          //! register CLKV_STAT
   output wire [31:0] tu_ivals_o       //! register CLKV_TUCNT: TIMESTAMP_UNCERTAIN (Milan v1.2 Table 5.4)
@@ -60,6 +62,7 @@ module KL_ptp_clock_validity #(
   logic                qtick_w;
 
   assign qtick_w = (qdiv_r == QDIV_W_C'(QTICK_MAX_C - 1));
+  assign qtick_o = qtick_w;
 
   always_ff @(posedge clk_i) begin : p_prescale
     if (!rst_n) qdiv_r <= '0;

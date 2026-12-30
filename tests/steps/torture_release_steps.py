@@ -322,11 +322,11 @@ def step_tp_release_eligible(context: Context, eligibility: str) -> None:
         assert step.args["release_eligible"] is (eligibility == "eligible")
 
 
-@then("uncertainty is correlated and bounded by half a second plus observation resolution")
+@then("uncertainty is correlated and bounded by 2.25 seconds plus observation resolution")
 def step_tp_release_tu_bound(context: Context) -> None:
     """L3 #396 round 4 measures holdover from the interval's last event."""
     args = context.tp_plan[0].args
-    assert args["tu_holdover_bound_s"] == 0.5
+    assert args["tu_holdover_bound_s"] == 2.25
     assert args["tu_time_origin"] == "last recorded discontinuity before tu clears"
     assert args["tu_event_window"] == "[observed_start - observation_resolution_s, clear)"
     assert args["tu_discontinuity_kinds"] == [
@@ -371,9 +371,10 @@ def step_tp_release_tu_history(context: Context) -> None:
     assert name == "check_release_tu_history"
     oracle = getattr(tp, name)
     for intervals, gm, expected in (([], [0], "FAIL"), (None, [0], "NOT RUN"),
-                                    ([(0, 0.3)], [0, 0.3], "FAIL"),
-                                    ([(0, 0.3)], [0, 0.35], "FAIL"),
-                                    ([(0, 0.3), (1, 1.3)], [0, 1], "PASS")):
+                                    ([(0, 0.3)], [0], "FAIL"),
+                                    ([(0, 2.1)], [0, 2.1], "FAIL"),
+                                    ([(0, 2.1)], [0, 2.15], "FAIL"),
+                                    ([(0, 2.1), (3, 5.1)], [0, 3], "PASS")):
         verdict, evidence = oracle(intervals, [], gm_changes_s=gm,
                                    observation_resolution_s=0.001, capture_complete=True)
         assert verdict == expected, evidence

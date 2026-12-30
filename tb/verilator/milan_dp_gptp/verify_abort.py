@@ -117,7 +117,7 @@ def verify_no_pdelay(binary: Path) -> int:
          and "AUDIO elapsed=1.800000 s" in output),
         ("acquired publication was reached and retains its health failure",
          "PUBLIC acquired " in output
-         and any("[FAIL]" in line and "asCapable and Sync healthy, uncertainty cleared" in line
+         and any("[FAIL]" in line and "asCapable and Sync healthy, tu held after the grandmaster change" in line
                  for line in output.splitlines())),
     ]
     for label in ("one response cannot assert asCapable",

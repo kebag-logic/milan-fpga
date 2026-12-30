@@ -379,6 +379,7 @@ module follow_ring_wrap #(
   ) render_queue (
     .clk_i (axis_clk), .rst_n (axis_resetn),
     .hdr_p_i (hdr_p_i), .hdr_ts_ns_i (hdr_ts_ns_i), .hdr_tv_i (1'b1),
+    .hdr_count_i (1'b0), .hdr_seq_i (8'd0),
     .s_tdata_i (pcm_tdata_i), .s_tvalid_i (pcm_tvalid_i),
     .s_tlast_i (pcm_tlast_i), .s_tuser_i (4'd0), .wire_chans_i (pcm_chans_i),
     .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w[31:0]),
