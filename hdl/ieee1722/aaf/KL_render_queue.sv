@@ -13,9 +13,9 @@
  *
  * Write: a PDU's timestamp less ev_ns_i, divided by the sample period Ps and rounded, gives the frame of its
  * first audio event. Event k of the PDU goes k frames further.
- * Count: while PTP time is uncertain, a PDU with hdr_count_i goes after the stream's last frame, further by the
- * frames of the PDUs that sequence_num shows as lost. Without a last frame it goes by its timestamp. A place outside
- * the queue becomes R + NORMAL_C. A gap over LOST_MAX_C PDUs is a repeated or a late PDU: dropped, in untimed_o.
+ * Count: a PDU with hdr_count_i goes after the stream's last frame, further by the frames of the PDUs lost before it
+ * (docs/design/MEDIA_CLOCK_FOLLOWING.md, "Uncertain time"). Dropped: a repeated or late PDU, in untimed_o, and one
+ * beyond the queue, in early_o. When the queue has run empty the stream starts anew at R + NORMAL_C.
  *
  * Read: at media event n, interface i reads frame n + K_i (IF_LEAD_P): PAIRS_C beats per stream, zero in empty
  * lanes, then render_tick_p_o[i]. Then frame R = n + the smallest K is consumed, and its rows are cleared.
@@ -191,7 +191,7 @@ module KL_render_queue #(
   if (KMAX_C + 2 >= ROWS_C) begin : g_chk_window
     $error("KL_render_queue: the out-lead %0d leaves no window in %0d rows", KMAX_C, ROWS_C);
   end : g_chk_window
-  if (DMAX_C >= (1 << (FW_C - 1))) begin : g_chk_wrap
+  if (DMAX_C >= (1 << (FW_C - 1)) || FW_C < RW_C + 3) begin : g_chk_wrap
     $error("KL_render_queue: %0d-bit frame numbers do not hold the window's differences at out-lead %0d", FW_C, KMAX_C);
   end : g_chk_wrap
   if (NW_C > 31 || DEARLY_L > 64'h7FFF_FFFF || PW_C + QW_C < NW_C) begin : g_chk_div
@@ -379,11 +379,11 @@ module KL_render_queue #(
   // The count of a PDU with hdr_count_i
   logic            count_r;    //! this PDU goes by the count
   logic [7:0]      hseq_r;     //! its sequence_num
-  logic            no_time_r;  //! its timestamp gives no frame in the queue
+  logic            no_time_r;  //! its timestamp gives no frame
   logic            stale_r;    //! the gap is too long for a loss
   logic            has_last_r; //! the stream has a last frame
   logic [FW_C-1:0] acc_r;      //! lost PDUs, then their frames, then the frame of the count
-  (* ram_style = "distributed" *) logic [7:0] lseq_r [N_STREAMS_P]; //! sequence_num of the PDU that wrote lw_r
+  (* ram_style = "distributed" *) logic [7:0] lseq_r [N_STREAMS_P]; //! sequence_num of the last PDU before lw_r + 1
   //! PDUs in frames, as shifts and adds: a multiply would take a DSP
   function automatic [FW_C-1:0] in_frames(input [FW_C-1:0] pdus);
     in_frames = '0;
@@ -393,13 +393,16 @@ module KL_render_queue #(
   localparam int unsigned SI_W_C = (N_STREAMS_P > 1) ? $clog2(N_STREAMS_P) : 1;
   wire [SI_W_C-1:0] si_w     = SI_W_C'(s_tuser_i);
   wire [7:0]       lost_w    = hseq_r - lseq_r[si_w] - 8'd1;
-  //! the place in the queue; a whole PDU of class A must fit
-  wire [FW_C-1:0]  fit_w     = f0_r - r_r;
-  wire             outside_w = fit_w[FW_C-1] || (fit_w == '0) || (32'(fit_w) > ROWS_C - PDU_FR_C);
+  //! The place, counted from the latest media event. Near: one more event can come before the payload, and an
+  //! interface would then read the first frame before it is written. Far: a whole PDU of class A does not fit.
+  wire [FW_C-1:0]  fit_w    = f0_r - n_r;
+  wire             near_w   = fit_w[FW_C-1] || (32'(fit_w) < KMAX_C + 2);
+  wire             far_w    = !fit_w[FW_C-1] && (32'(fit_w) >= KMIN_C + ROWS_C - PDU_FR_C);
+  wire             beyond_w = (pst_r == P_FIT_S) && has_last_r && !stale_r && far_w;
 
   // State per stream
   logic [FW_C-1:0] lw_r   [N_STREAMS_P];  //! the last frame of the stream's last PDU
-  logic            lwv_r  [N_STREAMS_P];  //! lw_r is valid: a frame after R was written
+  logic            lwv_r  [N_STREAMS_P];  //! lw_r and lseq_r are known
   logic            live_r [N_STREAMS_P];  //! interface 0's last read found a sample
   logic [6:0]      conv_ms_r   [N_STREAMS_P];  //! ms without a gap, at most 100
   logic            converged_r [N_STREAMS_P];
@@ -426,7 +429,7 @@ module KL_render_queue #(
   wire        lw_set_w   = st0_w || st1_w;
 
   always_ff @(posedge clk_i) begin : last_seq
-    if (lw_set_w) lseq_r[si_w] <= hseq_r;
+    if (lw_set_w || beyond_w) lseq_r[si_w] <= hseq_r;
   end : last_seq
 
   // The read side: at each media event every interface reads every stream, then the consumed rows are cleared
@@ -798,8 +801,8 @@ module KL_render_queue #(
         end
       end
       if (pst_r == P_FIT_S) begin
-        pst_r <= (has_last_r && stale_r) ? P_UNTIMED_S : P_OK_S;
-        if (outside_w || (!has_last_r && no_time_r)) f0_r <= r_r + FW_C'(NORMAL_C);
+        pst_r <= (has_last_r && stale_r) ? P_UNTIMED_S : beyond_w ? P_EARLY_S : P_OK_S;
+        if (near_w || (!has_last_r && (far_w || no_time_r))) f0_r <= r_r + FW_C'(NORMAL_C);
       end
       //! a header counts for one PDU
       if (s_ok_w && sof_r) pst_r <= P_NONE_S;
@@ -872,9 +875,8 @@ module KL_render_queue #(
     end else begin
       pop_p_o <= '0;
       for (int unsigned s = 0; s < N_STREAMS_P; s++) begin : per_stream
-        //! nothing is left after R
-        if (lwv_r[s] && (sst_r == S_SCRUB_S && !copy_active_w) && (lead_s_w[s][FW_C-1] || (lead_s_w[s] == '0)))
-          lwv_r[s] <= 1'b0;
+        //! R is more than 2 * ROWS_C past the last frame
+        if (lead_s_w[s][FW_C-1] && !(&lead_s_w[s][FW_C-2:RW_C+1])) lwv_r[s] <= 1'b0;
         if (lw_set_w && (32'(s_tuser_i) == s)) begin
           lw_r[s]  <= fnew_w;
           lwv_r[s] <= 1'b1;
@@ -953,7 +955,7 @@ module KL_render_queue #(
   always_comb begin : taps
     for (int unsigned s = 0; s < N_STREAMS_P; s++) begin
       lead_s_w[s]              = lw_r[s] - r_r;
-      lead_o[s*8 +: 8]         = !lwv_r[s] ? 8'd0
+      lead_o[s*8 +: 8]         = (!lwv_r[s] || lead_s_w[s][FW_C-1]) ? 8'd0
                                : (32'(lead_s_w[s]) > 255) ? 8'd255 : 8'(lead_s_w[s]);
       idle_o[s]                = !live_r[s];
       converged_o[s]           = converged_r[s];

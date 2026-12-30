@@ -4,9 +4,9 @@ Run `make` here for the physical integration.
 The shared recipe remains in `../milan_dp/Makefile`.
 It builds one eight-channel TDM8 datapath with gPTP enabled.
 It then grades setup, audio-window and missing-response accounting.
-The normal total is 177 checks: 137 physical, 40 accounting.
+The normal total is 210 checks: 156 physical, 54 accounting.
 The original long spans require `make extended` explicitly.
-Extended mode runs the physical harness alone, with 137 checks.
+Extended mode runs the physical harness alone.
 
 The [model and phase rationale](../milan_dp/README.md#ax7101-1x1-eight-channel-gptp-physical-rate-run)
 document clocks, independent peer events, assertions, exclusions, and measured timings.
@@ -27,7 +27,7 @@ The [testing guide](../../../docs/testing/TESTING.md) declares 6900 seconds, inc
 The separate four-core `ubuntu-24.04` workflow job permits 145 minutes.
 The reference machine uses an EPYC 9554P with 128 logical CPUs.
 Measurements restrict each job to four cores under background load.
-Completed hosted physical evidence remains required to validate that deadline.
+A slow hosted machine does not keep that deadline ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)).
 Per-suite deadlines follow the [workflow policy table](../../../docs/testing/CI_WORKFLOWS.md#exhaustive-validation).
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285) records the current increases.
 

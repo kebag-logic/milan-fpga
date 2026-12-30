@@ -59,10 +59,15 @@ module KL_ptp_clock_validity #(
     if (!rst_n) tu_tap_r <= 1'b1;
   end : p_tap
 
-  //! the quarter of a second runs as in the real module: KL_media_clock_hold counts it
-  localparam int unsigned QDIV_W_C = $clog2(QTICK_CYC_P);
-  logic [QDIV_W_C-1:0] qdiv_r;
-  assign qtick_o = qdiv_r == QDIV_W_C'(QTICK_CYC_P - 1);
+  //! the quarter of a second runs as in the real module: KL_media_clock_hold counts it. This build makes it 1 ms. The
+  //! harness sets it to a real quarter where a hold must last, and back where its 15 s must fit in a short leg
+  logic [31:0] quarter_cyc_r /* verilator public_flat_rw */;
+  logic [31:0] qdiv_r;
+  assign qtick_o = qdiv_r >= quarter_cyc_r - 32'd1;
+
+  always_ff @(posedge clk_i) begin : p_quarter_length
+    if (!rst_n) quarter_cyc_r <= 32'(QTICK_CYC_P);
+  end : p_quarter_length
 
   always_ff @(posedge clk_i) begin : p_quarter
     if (!rst_n) qdiv_r <= '0;

@@ -90,7 +90,14 @@ struct Story {
     Spans no_sync;                   //! our gPTP plane is not synchronised
     std::vector<double> breaks_ns;   //! our gPTP plane reports a discontinuity
     std::map<uint64_t, Fault> faults;  //! by PDU number of the AAF stream
+    std::map<uint64_t, int> jumps;     //! from this PDU on, sequence_num is so many further
     Spans rare_loss;                 //! one PDU in a thousand is lost
+
+    uint8_t sequence_num(uint64_t pdu) const {
+        uint64_t n = pdu;
+        for (const auto& [from, by] : jumps) if (pdu >= from) n += static_cast<uint64_t>(by);
+        return static_cast<uint8_t>(n);
+    }
 };
 
 }  // namespace story

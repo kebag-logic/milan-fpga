@@ -3,23 +3,34 @@
 
 /*
  * clock_hold_wrap: a listener's media clock and presentation, bound as milan_datapath binds them, for the rule on
- * uncertain PTP time (#1335; docs/design/MEDIA_CLOCK_FOLLOWING.md, "While PTP time is uncertain").
+ * uncertain PTP time (#1335; docs/design/MEDIA_CLOCK_FOLLOWING.md, "Uncertain time").
  *
- * Real RTL: the AAF meter, the CRF receiver, the servo, the media event of the clock domain, the presentation queue
- * and our own verdict on PTP time. The datapath's glue between them comes out of milan_datapath.sv by
- * ../follow_ring/dp_glue.py. Left out: the packet grid and the loopback ring, which ../follow_ring grades.
+ * Real RTL: the depacketizer, the AAF meter, the CRF receiver, the servo, the media event of the clock domain, the
+ * presentation queue and our own verdict on PTP time. ../follow_ring/dp_glue.py takes these pieces out of
+ * milan_datapath.sv, so a fault in one of them shows here:
  *
- * Scaled, as ../follow_ring does it: clk_i is an eighth of the shipping 50 MHz and the audio clock is 768 kHz with
+ *   clock_hold_glue.svh    the choice of the reference, the lock of the clock domain, the hold with its gates
+ *   servo_ref.svh          what the servo gets of the reference
+ *   depkt_out.svh          the depacketizer's outputs
+ *   queue_hdr.svh          the queue's header inputs: the timestamp, tu or the hold, and sequence_num
+ *   queue_pcm.svh          the queue's samples and their stream number
+ *
+ * The other connections are written again; ../milan_dp_mclk, --hold, runs the whole datapath. Left out: the packet
+ * grid and the loopback ring, which ../follow_ring grades.
+ *
+ * Two Stream Inputs, and the bench binds the second: a wrong stream number would put its samples into the first.
+ *
+ * Scaled, as ../follow_ring does it: clk_i is a sixteenth of the shipping 50 MHz and the audio clock is 384 kHz with
  * one phase step per ppm. All times that the rule counts run on real time.
  */
 
 `default_nettype none
 
 module clock_hold_wrap #(
-  parameter int unsigned CLK_HZ_P    = 6_250_000, //! clk_i in Hz
-  parameter int unsigned TICK_CYC_P  = 768,       //! cycles of clk_audio_i in a servo tick of 1 ms
-  parameter int unsigned FRAME_DIV_P = 16,        //! cycles of clk_audio_i in a frame
-  parameter int unsigned N_CH_P      = 2          //! channels of the stream
+  parameter int unsigned CLK_HZ_P    = 3_125_000, //! clk_i in Hz
+  parameter int unsigned TICK_CYC_P  = 384,       //! cycles of clk_audio_i in a servo tick of 1 ms
+  parameter int unsigned FRAME_DIV_P = 8,         //! cycles of clk_audio_i in a frame
+  parameter int unsigned N_CH_P      = 2          //! channels of a stream
 )(
   input  wire         clk_i,
   input  wire         rst_n,
@@ -45,14 +56,12 @@ module clock_hold_wrap #(
   input  wire [63:0]  crf_ts_i,
   input  wire         crf_tu_i,
 
-  //! --- the AAF PDUs as the depacketizer gives them ----------------------------
-  input  wire         hdr_p_i,
-  input  wire [31:0]  hdr_ts_i,
-  input  wire [7:0]   hdr_seq_i,
-  input  wire         hdr_tu_i,
-  input  wire [63:0]  pcm_tdata_i,
-  input  wire         pcm_tvalid_i,
-  input  wire         pcm_tlast_i,
+  //! --- the AAF frames from the MAC, and the monitor's word on each -------------
+  input  wire [63:0]  rx_tdata_i,
+  input  wire [7:0]   rx_tkeep_i,
+  input  wire         rx_tvalid_i,
+  input  wire         rx_tlast_i,
+  input  wire         pdu_p_i,         //! pulse, 3 cycles after the last beat: the bound input gets this PDU
 
   //! --- the MMCM ------------------------------------------------------------------
   output wire [6:0]   drp_addr_o,
@@ -71,6 +80,7 @@ module clock_hold_wrap #(
   output wire [31:0]  servo_status_o,
   output wire         servo_win_p_o,   //! pulse: a window of the servo has ended
   output wire         own_tu_o,        //! our own verdict, also the tu bit of what we send
+  output wire         qtick_o,         //! pulse: a quarter of a second, as the hold counts it
   output wire         domain_locked_o, //! the lock that the clock domain counts
   output wire         hold_o,          //! the trim is held
   output wire         lost_o,          //! the hold was too long
@@ -83,6 +93,9 @@ module clock_hold_wrap #(
   output wire [15:0]  untimed_o,
   output wire [15:0]  slips_o
 );
+
+  localparam int unsigned N_STREAMS = 2;
+  localparam int unsigned BOUND_C   = 1;          //! the Stream Input that the bench binds
 
   // The names that the datapath's glue reads
   localparam int unsigned NSIDX_W_FOLLOW_C = 1;
@@ -123,6 +136,7 @@ module clock_hold_wrap #(
   `include "clock_hold_glue.svh"
 
   assign own_tu_o        = clkv_tu_w;
+  assign qtick_o         = clkv_qtick_w;
   assign domain_locked_o = ctr_mclk_lock_w;
   assign hold_o          = mclk_hold_w;
   assign lost_o          = mclk_lost_w;
@@ -167,6 +181,29 @@ module clock_hold_wrap #(
     .mr_toggle_p_o (crf_mr_toggle_p_w), .ts_p_o (crf_ts_p_w), .ts_o (crf_ts_w), .tu_o (crf_tu_w)
   );
 
+  // The depacketizer. The bench stands for the parser and the monitor
+  localparam int unsigned RENDER_PAY_LEAD_C = 16;
+  wire [63:0] dpkt_pcm_tdata_w;
+  wire        dpkt_pcm_tvalid_w;
+  wire        dpkt_pcm_tlast_w;
+  wire [3:0]  dpkt_pcm_tuser_w;
+  wire        dpkt_pcm_tready_w = 1'b1;
+  wire        dpkt_hdr_p_w;
+  wire [31:0] dpkt_hdr_ts_w;
+  wire        dpkt_hdr_tv_w;
+  wire        dpkt_hdr_tu_w;
+  wire [7:0]  dpkt_hdr_seq_w;
+  KL_aaf_rx_depacketizer #(
+    .N_STREAMS_P (N_STREAMS), .PAY_LEAD_CYC_P (RENDER_PAY_LEAD_C)
+  ) aaf_rx_depkt (
+    .clk_i (clk_i), .rst_n (rst_n),
+    .s_tdata_i (rx_tdata_i), .s_tkeep_i (rx_tkeep_i), .s_tvalid_i (rx_tvalid_i), .s_tready_i (1'b1),
+    .s_tlast_i (rx_tlast_i),
+    .pdu_enq_p_i (pdu_p_i), .pdu_done_p_i (pdu_p_i), .pdu_done_mask_i (N_STREAMS'(1) << BOUND_C),
+    `include "depkt_out.svh"
+    .pdus_o (), .drops_o (), .pdu_out_p_o (), .pdu_out_idx_o (), .drop_p_o (), .drop_mask_o ()
+  );
+
   // The frames at the audio pins: a strobe every FRAME_DIV_P cycles of the audio clock, brought into clk_i
   logic [$clog2(FRAME_DIV_P)-1:0] fdiv_r;
   logic                           frame_tgl_r;
@@ -208,10 +245,8 @@ module clock_hold_wrap #(
   ) mmcm_servo (
     .clk_i (clk_i), .rst_n (rst_n), .clk_audio_i (clk_audio_i), .ps_clk_i (ps_clk_i),
     .ptp_now_i (ptp_now_i), .phc_slew_active_i (1'b0),
-    .sel_i (follow_sel_r), .ref_locked_i (srv_ref_locked_w),
-    .ref_rate_ns_i (ref_rate_w), .ref_rate_valid_i (srv_rate_valid_w),
-    .ph_en_i (srv_ph_en_w), .dom_ev_p_i (dom_ev_p_w), .dom_ns_i (dom_ns_w[31:0]),
-    .ref_ts_p_i (crf_ts_p_w), .ref_ts_ns_i (crf_ts_w[31:0]), .ref_restart_p_i (crf_mr_toggle_p_w),
+    .sel_i (follow_sel_r),
+    `include "servo_ref.svh"
     .auto_repair_i (1'b0), .ps_invert_i (1'b0),
     .drp_addr_o (drp_addr_o), .drp_en_o (drp_en_o), .drp_we_o (drp_we_o), .drp_di_o (drp_di_o),
     .drp_do_i (drp_do_i), .drp_rdy_i (drp_rdy_i), .mmcm_rst_o (mmcm_rst_o), .mmcm_locked_i (mmcm_locked_i),
@@ -220,19 +255,24 @@ module clock_hold_wrap #(
   );
   assign servo_win_p_o = (mmcm_servo.pp_seq_r == 3'd7);
 
+  wire [N_STREAMS*4-1:0] mon_wire_chans_all_w = {N_STREAMS{4'(N_CH_P)}};
+  wire [N_STREAMS-1:0]   rq_pop_p_w;
+  wire                   rq_tvalid_w;
+  wire [3:0]             rq_tuser_w;
+  assign pop_p_o         = rq_pop_p_w[BOUND_C];
+  assign render_tvalid_o = rq_tvalid_w && (rq_tuser_w == 4'(BOUND_C));
   KL_render_queue #(
-    .N_STREAMS_P (1), .N_CH_P (N_CH_P), .FS_HZ_P (48_000), .MAX_HOLD_NS_P (2_126_000),
-    .EV_LAT_NS_P (MARK_LAT_NS_C), .N_IF_P (1), .IF_LEAD_P (32'd2), .PAY_LEAD_CYC_P (16),
+    .N_STREAMS_P (N_STREAMS), .N_CH_P (N_CH_P), .FS_HZ_P (48_000), .MAX_HOLD_NS_P (2_126_000),
+    .EV_LAT_NS_P (MARK_LAT_NS_C), .N_IF_P (1), .IF_LEAD_P (32'd2), .PAY_LEAD_CYC_P (RENDER_PAY_LEAD_C),
     .CLK_FREQ_HZ_P (CLK_HZ_P)
   ) render_queue (
     .clk_i (clk_i), .rst_n (rst_n),
-    .hdr_p_i (hdr_p_i), .hdr_ts_ns_i (hdr_ts_i), .hdr_tv_i (1'b1),
-    .hdr_count_i (hdr_tu_i || mclk_hold_w), .hdr_seq_i (hdr_seq_i),
-    .s_tdata_i (pcm_tdata_i), .s_tvalid_i (pcm_tvalid_i), .s_tlast_i (pcm_tlast_i), .s_tuser_i (4'd0),
-    .wire_chans_i (4'(N_CH_P)),
-    .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w[31:0]), .flush_i (1'b0),
-    .m_tdata_o (render_tdata_o), .m_tvalid_o (render_tvalid_o), .m_tlast_o (), .m_tuser_o (), .m_wire_chans_o (),
-    .render_tick_p_o (), .pop_p_o (pop_p_o), .lead_o (), .idle_o (), .converged_o (),
+    `include "queue_hdr.svh"
+    .s_tdata_i (dpkt_pcm_tdata_w),
+    `include "queue_pcm.svh"
+    .ev_p_i (dom_ev_p_w), .ev_ns_i (dom_ns_w[31:0]), .flush_i ('0),
+    .m_tdata_o (render_tdata_o), .m_tvalid_o (rq_tvalid_w), .m_tlast_o (), .m_tuser_o (rq_tuser_w),
+    .m_wire_chans_o (), .render_tick_p_o (), .pop_p_o (rq_pop_p_w), .lead_o (), .idle_o (), .converged_o (),
     .late_o (late_o), .early_o (early_o), .refused_o (), .untimed_o (untimed_o), .slips_o (slips_o)
   );
 

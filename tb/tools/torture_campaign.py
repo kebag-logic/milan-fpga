@@ -3124,10 +3124,12 @@ def plan_physical(dut: Device = ARTY, peer: Device = PEER) -> list:
 RELEASE_MAX_SOAK_INTERVAL_S = 60
 # Issue #396 round 3: provisional ceiling; ratification uses #397 and #75.
 RELEASE_RESTORE_BOUND_S = 30
-# With relative error +/-R, h + R >= 0.25 can admit d=0 iff 2R >= 0.25.
-RELEASE_TU_RESOLUTION_LIMIT_S = 0.25 / 2
-#: tu clears this long after the last discontinuity at the latest (KL_ptp_clock_validity, HOLD_QTICK_P)
+#: tu clears this long after the last GM change at the earliest, and after the last discontinuity at the latest
+#: (KL_ptp_clock_validity, HOLD_QTICK_P: nine quarter seconds that run freely)
+RELEASE_TU_GM_MINIMUM_S = 2.0
 RELEASE_TU_HOLDOVER_BOUND_S = 2.25
+# With relative error +/-R, 2R must be less than the 0.25 s between the two, or R blurs one into the other.
+RELEASE_TU_RESOLUTION_LIMIT_S = (RELEASE_TU_HOLDOVER_BOUND_S - RELEASE_TU_GM_MINIMUM_S) / 2
 # Issue #396 owner decision 2026-10-26 item 1: one continuous 24-hour window
 # holds the soak and the audio-integrity run that rides inside it.
 RELEASE_SOAK_DURATION_S = 24 * 60 * 60
@@ -3268,16 +3270,16 @@ SOAK_ASSERTS = (
                "resolution comes from wire capture and correlated event timestamps; "
                "it includes launch-to-capture latency and event-to-capture correlation error; "
                "after each GM change, clear + observation_resolution_s must be at least "
-               "GM change + 0.25 s (Annex B.1.1 minimum); missing GM history is NOT RUN; clock validity "
-               "implements 2-2.25 s; B.1's 5 s media-clock holdover is "
+               "GM change + 2 s (this design's own time; Annex B.1.1 names 0.25 s); missing GM history is NOT RUN; "
+               "clock validity implements 2-2.25 s; B.1's 5 s media-clock holdover is "
                "not a tu bound; "
                "periodic healthy samples alone cannot prove this; "
                "first discontinuity must be within observation_resolution_s of the rise; "
                "grade every GM change against the complete tu interval history; "
                "a GM change with no covering interval fails; "
                "true hold d is observed as h within +/- R, where R = observation_resolution_s; "
-               "minimum accepts h + R >= 0.25 s, so d >= 0.25 s - 2 * R; "
-               "require 2 * R < 0.25 s so an instant clear fails; "
+               "minimum accepts h + R >= 2 s, so d >= 2 s - 2 * R; "
+               "require 2 * R < 0.25 s, the distance of the two bounds; "
                "upper bound requires h + R <= 2.25 s + R, equivalently h <= 2.25 s; "
                "resolution_limit_s is 0.125 s; "
                "coarser resolution is NOT RUN"),
@@ -5471,7 +5473,7 @@ def check_release_tu(interval_s: tuple[float, float], discontinuities_s: list[fl
     # This single-interval entry grades every supplied GM change. The history
     # entry below assigns each change to its covering interval first.
     gm_events_s = gm_changes_s
-    minimum_clear_s = max(gm_events_s) + Decimal("0.25") if gm_events_s else None
+    minimum_clear_s = max(gm_events_s) + Decimal(str(RELEASE_TU_GM_MINIMUM_S)) if gm_events_s else None
     detail.update(last_discontinuity_s=float(last_discontinuity_s), deadline_s=float(deadline_s),
                   clear_s=float(clear_s), latest_clear_s=float(latest_clear_s),
                   minimum_clear_s=float(minimum_clear_s) if gm_events_s else None)
@@ -5702,8 +5704,8 @@ def plan_soak(dut: Device = ARTY, peer: Device = PEER,
                 mr_hold_pdus=8, mr_pdu_index="unwrapped per-stream capture index",
                 mr_counter_update_bound_s=MILAN_MAX_OBSERVATION_INTERVAL_S,
                 missing_evidence="NOT RUN",
-                tu_gm_minimum_s=0.25,
-                tu_gm_minimum_check="clear + observation_resolution_s >= GM change + 0.25 s",
+                tu_gm_minimum_s=RELEASE_TU_GM_MINIMUM_S,
+                tu_gm_minimum_check="clear + observation_resolution_s >= GM change + 2 s",
                 tu_holdover_bound_s=RELEASE_TU_HOLDOVER_BOUND_S,
                 tu_time_origin="last recorded discontinuity before tu clears",
                 tu_event_window="[observed_start - observation_resolution_s, clear)",
@@ -7703,14 +7705,15 @@ class _ReleasePlanChecks:
                        "last recorded discontinuity before tu clears", "within 2.25 s plus",
                        "uncorrelated tu fails", "wire capture and correlated event timestamps",
                        "after each GM change, clear + observation_resolution_s must be at least",
-                       "GM change + 0.25 s (Annex B.1.1 minimum); missing GM history is NOT RUN",
+                       "GM change + 2 s (this design's own time; Annex B.1.1 names 0.25 s)",
+                       "missing GM history is NOT RUN",
                        "first discontinuity must be within observation_resolution_s of the rise",
                        "grade every GM change against the complete tu interval history",
                        "a GM change with no covering interval fails",
                        "(including PHC settime/adjtime and fabric discontinuity)",
                        "true hold d is observed as h within +/- R, where R = observation_resolution_s",
-                       "minimum accepts h + R >= 0.25 s, so d >= 0.25 s - 2 * R",
-                       "require 2 * R < 0.25 s so an instant clear fails",
+                       "minimum accepts h + R >= 2 s, so d >= 2 s - 2 * R",
+                       "require 2 * R < 0.25 s, the distance of the two bounds",
                        "upper bound requires h + R <= 2.25 s + R, equivalently h <= 2.25 s",
                        "resolution_limit_s is 0.125 s",
                        "coarser resolution is NOT RUN"):
@@ -7972,14 +7975,14 @@ class _ReleaseSoakChecks:
         self.assertEqual(check_release_mr(**dict(args, pdus=[]))[0], "PASS")
 
     def test_release_tu_gm_minimum(self) -> None:
-        """The latest GM edge requires 0.25 s, allowing recorded resolution."""
+        """The latest GM edge requires 2 s, allowing recorded resolution."""
         for clear_s, gm_s, resolution_s, expected in (
-                (0.24, [0], 0.001, "FAIL"), (0.25, [0], 0, "PASS"),
-                (0.249, [0], 0.001, "PASS"), (0.248, [0], 0.001, "FAIL"),
-                (0.4, [0, 0.2], 0.001, "FAIL"), (0.45, [0, 0.2], 0, "PASS"),
+                (0.3, [0], 0.001, "FAIL"), (2, [0], 0, "PASS"),
+                (1.999, [0], 0.001, "PASS"), (1.998, [0], 0.001, "FAIL"),
+                (2.1, [0, 0.2], 0.001, "FAIL"), (2.2, [0, 0.2], 0, "PASS"),
                 (2.37, [0], 0.001, "PASS"), (2.55, [0], 0.001, "FAIL"),
-                (0.1, [], 0.001, "PASS"), (0.249, [-0.001], 0, "PASS"),
-                (0.24, [-0.002], 0.001, "FAIL")):
+                (0.1, [], 0.001, "PASS"), (1.999, [-0.001], 0, "PASS"),
+                (1.99, [-0.002], 0.001, "FAIL")):
             with self.subTest(clear_s=clear_s, gm_s=gm_s, resolution_s=resolution_s):
                 verdict, evidence = check_release_tu(
                     (0, clear_s), [0, 0.2] if clear_s > 0.2 else [0],
@@ -7987,7 +7990,7 @@ class _ReleaseSoakChecks:
                     observation_resolution_s=resolution_s, capture_complete=True)
                 self.assertEqual(verdict, expected, evidence)
                 self.assertEqual(evidence["observation_resolution_s"], resolution_s)
-        verdict, evidence = check_release_tu((0, 0.25), [], gm_changes_s=[0], holdover_bound_s=2.25,
+        verdict, evidence = check_release_tu((0, 2), [], gm_changes_s=[0], holdover_bound_s=2.25,
                                              observation_resolution_s=0, capture_complete=True)
         self.assertEqual(verdict, "PASS", evidence)
 
@@ -8010,8 +8013,8 @@ class _ReleaseSoakChecks:
         self.assertEqual(args["mr_cause_window"], "toggle timestamp +/- observation_resolution_s")
         self.assertEqual(args["mr_counter_update_bound_s"], 1)
         self.assertEqual(args["mr_pdu_index"], "unwrapped per-stream capture index")
-        self.assertEqual(args["tu_gm_minimum_s"], 0.25)
-        self.assertEqual(args["tu_gm_minimum_check"], "clear + observation_resolution_s >= GM change + 0.25 s")
+        self.assertEqual(args["tu_gm_minimum_s"], 2.0)
+        self.assertEqual(args["tu_gm_minimum_check"], "clear + observation_resolution_s >= GM change + 2 s")
         self.assertEqual(args["missing_evidence"], "NOT RUN")
         self.assertTrue({"mr_pdus", "media_clock_events", "MEDIA_RESET_reads", "gptp_discontinuities", "gm_changes"}
                         <= set(args["continuous_evidence"]))
@@ -8043,15 +8046,16 @@ class _ReleaseSoakChecks:
                     observation_resolution_s=0.001, capture_complete=True)
         for intervals, gm, expected in (
                 (None, [0], "NOT RUN"), ([], [0], "FAIL"), ([], [], "PASS"),
-                ([(0, 0.3)], [0], "PASS"), ([(0, 0.3)], [0, 0.3], "FAIL"),
-                ([(0, 0.3)], [0, 0.35], "FAIL"), ([(0, 0.3)], [-0.002], "FAIL"),
-                ([(0, 0.3)], [-0.001], "PASS"),
-                ([(0, 0.3), (1, 1.3)], [0, 1], "PASS"),
-                ([(0, 0.3), (1, 1.24)], [0, 1], "FAIL"),
-                ([(0, 0.3), (1, 3.3)], [0, 1], "FAIL"),
-                ([(0, 0.3), (1, 1.3)], [0, 1.1], "FAIL"),
-                ([(0, 0.3), (0.2, 0.5)], [0], "NOT RUN"),
-                ([(1, 1.3), (0, 0.3)], [0, 1], "NOT RUN"),
+                ([(0, 2.1)], [0], "PASS"), ([(0, 2.1)], [0, 2.1], "FAIL"),
+                ([(0, 0.3)], [0], "FAIL"),
+                ([(0, 2.1)], [0, 2.15], "FAIL"), ([(0, 2.1)], [-0.002], "FAIL"),
+                ([(0, 2.1)], [-0.001], "PASS"),
+                ([(0, 2.1), (3, 5.1)], [0, 3], "PASS"),
+                ([(0, 2.1), (3, 4.99)], [0, 3], "FAIL"),
+                ([(0, 2.1), (3, 5.3)], [0, 3], "FAIL"),
+                ([(0, 2.1), (3, 5.1)], [0, 3.15], "FAIL"),
+                ([(0, 2.1), (2, 4.1)], [0], "NOT RUN"),
+                ([(3, 5.1), (0, 2.1)], [0, 3], "NOT RUN"),
                 ([(0, 0)], [0], "NOT RUN"), ([(0,)], [0], "NOT RUN"),
                 ([(0, float("nan"))], [0], "NOT RUN")):
             with self.subTest(intervals=intervals, gm=gm):
@@ -8061,16 +8065,16 @@ class _ReleaseSoakChecks:
                              ("gm_changes_s", [float("nan")]), ("capture_complete", False),
                              ("observation_resolution_s", 0.25), ("observation_resolution_s", None)):
             self.assertEqual(check_release_tu_history([], **dict(args, **{field: value}))[0], "NOT RUN")
-        for gm in ([0.3], [0.35], [0, 0.5]):
+        for gm in ([2.1], [2.15], [0, 2.3]):
             self.assertEqual(
-                check_release_tu((0, 0.3), holdover_bound_s=2.25, **dict(args, gm_changes_s=gm))[0], "FAIL")
+                check_release_tu((0, 2.1), holdover_bound_s=2.25, **dict(args, gm_changes_s=gm))[0], "FAIL")
 
     def test_release_deciding_resolution(self) -> None:
         """An uncertainty as large as a decision limit cannot qualify evidence."""
         for resolution, expected in ((0.124999, "PASS"), (0.125, "NOT RUN"),
                                      (0.125001, "NOT RUN"), (0.249, "NOT RUN"), (0.25, "NOT RUN"),
                                      (0.3, "NOT RUN"), (0.5, "NOT RUN"), (60, "NOT RUN")):
-            verdict, detail = check_release_tu((0, 0.3), [0], gm_changes_s=[0],
+            verdict, detail = check_release_tu((0, 2.1), [0], gm_changes_s=[0],
                 holdover_bound_s=2.25, observation_resolution_s=resolution, capture_complete=True)
             self.assertEqual(verdict, expected, detail)
             self.assertEqual(detail.get("resolution_limit_s"), 0.125)
@@ -8089,8 +8093,8 @@ class _ReleaseSoakChecks:
                 (0.125, 0.13, "NOT RUN"), (0.124, 0.124, "FAIL"),
                 (0.124999, 0.124999, "FAIL"), (0.125, 0.125, "NOT RUN"),
                 (0.125001, 0.125001, "NOT RUN"),
-                (0.124999, 0.125001, "PASS"), (0.124999, 0.125000, "FAIL"),
-                (0, 0.25, "PASS"), (0, 0.249999, "FAIL")):
+                (0.124999, 1.875001, "PASS"), (0.124999, 1.875000, "FAIL"),
+                (0, 2, "PASS"), (0, 1.999999, "FAIL")):
             with self.subTest(resolution=resolution, clear=clear):
                 single = check_release_tu((0, clear), [], gm_changes_s=[0],
                     holdover_bound_s=2.25, observation_resolution_s=resolution, capture_complete=True)
@@ -8119,9 +8123,9 @@ class _ReleaseSoakChecks:
         for intervals, events, gm, expected in (
                 ([(0, 0.01)], [0], [-0.0005], "FAIL"),
                 ([(0, 0.01)], [0], [-0.001], "FAIL"),
-                ([(0, 0.3), (0.3005, 0.6)], [], [0, 0.3], "PASS"),
-                ([(0, 0.3), (0.3, 0.6)], [0, 0.3], [0], "NOT RUN"),
-                ([(0, 0.3), (0.300001, 0.6)], [0, 0.3], [0], "PASS")):
+                ([(0, 2.1), (2.1005, 4.2)], [], [0, 2.1], "PASS"),
+                ([(0, 2.1), (2.1, 2.4)], [0, 2.1], [0], "NOT RUN"),
+                ([(0, 2.1), (2.100001, 2.4)], [0, 2.1], [0], "PASS")):
             with self.subTest(intervals=intervals, gm=gm):
                 verdict, detail = check_release_tu_history(intervals, events, gm_changes_s=gm,
                     observation_resolution_s=0.001, capture_complete=True)
@@ -8132,7 +8136,7 @@ class _ReleaseSoakChecks:
 
     def test_release_resolution_evidence(self) -> None:
         """Every refusal path retains the measured resolution and deciding limit."""
-        single = dict(interval_s=(0, 0.3), discontinuities_s=[0], gm_changes_s=[0],
+        single = dict(interval_s=(0, 2.1), discontinuities_s=[0], gm_changes_s=[0],
                       holdover_bound_s=2.25, observation_resolution_s=0.001, capture_complete=True)
         history = dict(intervals_s=[], discontinuities_s=[], gm_changes_s=[],
                        observation_resolution_s=0.001, capture_complete=True)

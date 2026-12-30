@@ -350,11 +350,12 @@ class Harness {
     void start_the_boot_restore_walk();
     void configure();
     void geometry_and_clocks();
-    void publication(const char* arm, bool healthy);
+    void publication(const char* arm, bool healthy, bool uncertain = false);
     std::vector<uint8_t> query(uint16_t command, uint16_t seq);
     void wire_publication();
-    enum class Until { Deadline, Healthy, SyncLost, PeerLost, StalledPtp, SelfGm, GmCertain };
+    enum class Until { Deadline, Selected, SyncLost, PeerLost, StalledPtp, SelfGm, GmCertain };
     void audio_window(const char* arm, uint64_t n, int tu, Until until = Until::Deadline);
+    void settle_under_the_peer();
     void loss_recovery();
     void emit_every_gptp_tx_flag_type();
     int report();
@@ -935,7 +936,7 @@ void Harness::geometry_and_clocks() {
     check.dec("PHC advances 20 ns per modeled cycle before Sync selection", phc1 - phc0, (cyc - c0) * kPeriodNs);
 }
 
-void Harness::publication(const char* arm, bool healthy) {
+void Harness::publication(const char* arm, bool healthy, bool uncertain) {
     const uint32_t gen0 = read(0x7E4);
     const uint64_t gm = read_identity(0x624);
     const uint64_t parent = read_identity(0x730);
@@ -950,7 +951,10 @@ void Harness::publication(const char* arm, bool healthy) {
         check.hex("selected GM matches independent Announce", gm, kGm);
         check.hex("selected parent matches peer identity", parent, kPeer);
         check.hex("PathTrace has GM, parent and thisClock", gen1 & 15, 3);
-        check.hex("asCapable and Sync healthy, uncertainty cleared", stat & 0x10003, 0x10002);
+        if (uncertain)
+            check.hex("asCapable and Sync healthy, tu held after the grandmaster change", stat & 0x10003, 0x10003);
+        else
+            check.hex("asCapable and Sync healthy, uncertainty cleared", stat & 0x10003, 0x10002);
         // Bound: kDelayBoundNs. No PHY allowance.
         if (pd_answers)
             check.that("peer delay equals independent event oracle within 28 ns",
@@ -1027,9 +1031,10 @@ void Harness::audio_window(const char* arm, uint64_t n, int tu, Until until) {
             if (cyc - start < kHz / 100) continue;
             const uint32_t stat = read(0x77C);
             const bool reached =
-                // Healthy names the peer as GM: since FPGA-gPTP #84 this
-                // station's own grandmaster role also reads sync and no tu.
-                (until == Until::Healthy && (stat & 0x10003) == 0x10002
+                // Selected names the peer as GM: this station's own
+                // grandmaster role also reads sync (FPGA-gPTP #84). tu is
+                // not judged here: it stays set for 2 to 2.25 s more.
+                (until == Until::Selected && (stat & 0x10002) == 0x10002
                     && pd_answers >= 2 && read_identity(0x624) == kGm)
                 || (until == Until::SyncLost && (stat & 3) == 1)
                 || (until == Until::PeerLost && (stat & 0x10000) == 0
@@ -1064,15 +1069,24 @@ void Harness::audio_window(const char* arm, uint64_t n, int tu, Until until) {
     else printf("NOT RUN: stable-tu comparison during transition window\n");
 }
 
+// The peer is the grandmaster since 2.25 s; its last step of the PHC restarts
+// the 2 to 2.25 s. loss_recovery() judges the exact time, where one public
+// event starts it: the change to the own role.
+void Harness::settle_under_the_peer() {
+    audio_window("settling under the peer", kHz * 5 / 2, -1, Until::GmCertain);
+    publication("after backpressure", true, false);
+    audio_window("healthy stable", kHz / 50, 0);
+}
+
 void Harness::loss_recovery() {
     peer_on = false; events.clear();
     const uint64_t loss = cyc;
     // FPGA-gPTP #89: the 375 ms Sync receipt timeout ages the grandmaster
     // (802.1AS-2011 10.3.11, Figure 10-13 with Cor1), so this station becomes
     // grandmaster at that timeout, measured from the last Sync it consumed,
-    // at most one Sync interval before the loss. The grandmaster change arms
-    // the Milan v1.2 Annex B.1.1 holdover, and a grandmaster's own time is
-    // the domain's time (#84): tu is set and the role reads synchronised.
+    // at most one Sync interval before the loss. The grandmaster change sets
+    // tu for 2 to 2.25 s (KL_ptp_clock_validity), and a grandmaster's own
+    // time is the domain's time (#84): the role reads synchronised.
     audio_window("Sync loss transition", kHz * 45 / 100, -1, Until::SelfGm);
     const uint64_t self_gm = cyc;
     check.that("the 375 ms Sync timeout makes this station grandmaster",
@@ -1085,12 +1099,12 @@ void Harness::loss_recovery() {
         audio_window("peer loss, real fifth missed Pdelay", kHz * 56 / 10, -1, Until::PeerLost);
     } else {
         const uint64_t loss_end = loss + kHz * 605 / 100;
-        audio_window("grandmaster change holdover", kHz * 6 / 10, -1, Until::GmCertain);
+        audio_window("grandmaster change holdover", kHz * 24 / 10, -1, Until::GmCertain);
         // Both edges are observed by the 1 ms public poll plus its 1 ms drain.
-        check.that("the grandmaster change holds tu for the 0.25 s holdover",
-                   cyc - self_gm >= kHz / 4 - kHz / 250);
-        check.that("tu clears within 0.5 s of the grandmaster change",
-                   (read(0x77C) & 3) == 2 && cyc - self_gm <= kHz / 2 + kHz / 250);
+        check.that("the grandmaster change holds tu for the 2 s holdover",
+                   cyc - self_gm >= kHz * 2 - kHz / 250);
+        check.that("tu clears within 2.25 s of the grandmaster change",
+                   (read(0x77C) & 3) == 2 && cyc - self_gm <= kHz * 9 / 4 + kHz / 250);
         audio_window("peer loss, real fifth missed Pdelay",
                      loss_end > cyc ? loss_end - cyc : 0, 0, Until::PeerLost);
     }
@@ -1100,9 +1114,9 @@ void Harness::loss_recovery() {
     check.that("five unanswered Pdelay intervals elapsed", pd_requests >= pd_answers + 6);
     printf("LOSS elapsed %.6f s, no timer compression\n", double(cyc - loss) / kHz);
     peer_on = true; next_sync = cyc; next_announce = cyc + kHz / 4;
-    audio_window("recovery transition", kHz * 3, -1, Until::Healthy);
-    publication("recovered", true);
-    audio_window("recovered stable", kHz / 50, 0);
+    audio_window("recovery transition", kHz * 3, -1, Until::Selected);
+    publication("recovered", true, true);
+    audio_window("recovered, tu held", kHz / 50, 1);
 }
 
 // Stop peer Announce/Sync, retain its Pdelay answers, and let the ordinary
@@ -1115,7 +1129,9 @@ void Harness::emit_every_gptp_tx_flag_type() {
     Frame request = ptp(2, 0x7A00, 0x0000, 20);
     request.ts(0); request.u64(0); request.u16(0);
     queue({cyc + 500, request});
-    run_cycles(kHz * 4);
+    // The 375 ms receipt timeout and then 2.25 s of holdover end within 3 s.
+    run_cycles(kHz * 3);
+    check.hex("tu clears in the reset epoch too", read(0x77C) & 3, 2);
 }
 
 int Harness::report() {
@@ -1204,7 +1220,7 @@ int Harness::run() {
         }
         if (negative_ || test_control_ == TestControl::ExtraRepeat
                       || test_control_ == TestControl::LargeStep) return report();
-        audio_window("acquisition", kHz * 18 / 10, -1, Until::Healthy);
+        audio_window("acquisition", kHz * 18 / 10, -1, Until::Selected);
         check.that("boot Pdelay occurs at 1.2 s", pd_requests >= 2
             && pd_first - stamp_origin >= 1200000000 && pd_first - stamp_origin < 1200100000);
         if (pd_requests >= 2) check.dec("Pdelay retains one-second cadence", pd_cadence_bad, 0);
@@ -1212,7 +1228,7 @@ int Harness::run() {
         if (pd_answers) check.dec("scheduled peer ingress met its event times", schedule_bad, 0);
         else printf("NOT RUN: scheduled peer ingress met its event times "
                     "(no accepted response in this reset epoch; uncounted)\n");
-        publication("acquired", true);
+        publication("acquired", true, true);
         if (test_control_ == TestControl::NoPdelay) {
             printf("PDELAY event accounting requests=%llu responses=%llu\n",
                    static_cast<unsigned long long>(pd_requests), static_cast<unsigned long long>(pd_answers));
@@ -1220,18 +1236,19 @@ int Harness::run() {
         }
         wire_publication(); completed[3] = true;
         if (!negative_) {
-            audio_window("healthy stable", kHz / 50, 0); completed[4] = true;
             stall_on = true;
             // The next one-second DUT request is the backpressured PTP
-            // witness. Acquisition now finishes before 2.3 s, so allow it
+            // witness. Acquisition finishes before 2.4 s, so allow it
             // to reach that request at 3.2 s without changing the cadence.
-            audio_window("TX backpressure", extended_ ? kHz * 3 / 10 : kHz, 0, Until::StalledPtp);
+            // tu is still held by the grandmaster change at 2.25 s.
+            audio_window("TX backpressure", extended_ ? kHz * 3 / 10 : kHz, 1, Until::StalledPtp);
             stall_on = false;
             check.that("backpressure actually stalled valid beats", stall_beats > 0);
             if (stall_beats) check.dec("TX held data keep last and valid under stalls", stall_bad, 0);
             else printf("NOT RUN: TX held data keep last and valid under stalls (no stalled beats; uncounted)\n");
             check.that("gPTP packets traversed actual backpressure", stalled_ptp_frames > 0);
-            publication("after backpressure", true); completed[5] = true;
+            completed[5] = true;
+            settle_under_the_peer(); completed[4] = true;
             loss_recovery(); completed[6] = true;
             printf("RESET: assert with audio and peer active, flush model in-flight packets\n");
             reset(); configure();
@@ -1240,9 +1257,9 @@ int Harness::run() {
             // stays clear.
             check.hex("reset publishes thisClock as GM", read_identity(0x624), kThisClock);
             check.hex("reset clears complete public parent", read_identity(0x730), 0);
-            audio_window("reset reacquisition", kHz * 3, -1, Until::Healthy);
-            publication("reset recovered", true);
-            audio_window("reset stable", kHz / 50, 0); completed[7] = true;
+            audio_window("reset reacquisition", kHz * 3, -1, Until::Selected);
+            publication("reset recovered", true, true);
+            audio_window("reset recovered, tu held", kHz / 50, 1); completed[7] = true;
             if (pd_answers) check.dec("all scheduled Pdelay ingress events met deadlines", schedule_bad, 0);
             else printf("NOT RUN: all scheduled Pdelay ingress events met deadlines "
                         "(no accepted response in this reset epoch; uncounted)\n");

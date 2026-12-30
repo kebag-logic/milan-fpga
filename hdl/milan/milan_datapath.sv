@@ -4169,9 +4169,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .lost_o       (mclk_lost_w)
   );
   wire srv_ref_locked_w = ref_locked_w && !mclk_lost_w;
+  //! without a valid rate the servo corrects no phase either
   wire srv_rate_valid_w = ref_rate_valid_w && !mclk_hold_w;
-  //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
-  wire srv_ph_en_w      = crf_clk_selected_r && dom_live_w && !mclk_hold_w;
 
   // ---- the servo of the audio clock ----
   //! It follows the reference above while a stream's clock is selected, and rests otherwise. It moves the audio MMCM by
@@ -4194,7 +4193,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .ref_locked_i  (srv_ref_locked_w),
     .ref_rate_ns_i    (ref_rate_w),
     .ref_rate_valid_i (srv_rate_valid_w),
-    .ph_en_i         (srv_ph_en_w),
+    //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
+    .ph_en_i         (crf_clk_selected_r && dom_live_w),
     .dom_ev_p_i      (dom_ev_p_w),
     .dom_ns_i        (dom_ns_w[31:0]),
     .ref_ts_p_i      (crf_ts_p_w),
@@ -4717,7 +4717,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   //!   MAX_HOLD_NS_P         what a listener must be able to hold, 2.126 ms (Milan v1.2 4.4.2.1)
   //!
   //! A sample whose time is past or too far ahead is dropped, and its PDU counts once as late or early. A PDU without a
-  //! timestamp is dropped whole and counts as untimed.
+  //! timestamp is dropped whole and counts as untimed. While PTP time is uncertain the PDUs go by the count instead (the
+  //! page's "Uncertain time").
   localparam int RENDER_PAIRS_C   = (RX_WIRE_CHANS_C + 1) / 2;
   localparam longint RENDER_PIPE_MIN_NS_C = KL_media_if_latency_pkg::out_pipe_ns(
       0, N_STREAMS, RENDER_PAIRS_C, AUDIO_IF_RENDER_SLOTS_P, 64'(MILAN_CLK_FREQ_HZ),

@@ -10,7 +10,7 @@ left in obj_mclk) must pass, and each mutant must make its short leg FAIL by
 its OWN verdict, with the named check among the failures. A crash, an abort or
 a failure of some other check is not a catch.
 
-ONE ELABORATION FOR EIGHTEEN MUTANTS (mutant schemata). Eighteen rebuilds of
+ONE ELABORATION FOR ALL MUTANTS (mutant schemata). A rebuild for each of
 the whole datapath do not fit the suite's 1800 s guard beside the leg itself.
 So every mutation is planted once, into copies of milan_datapath.sv,
 KL_aaf_clock_meter.sv and milan_csr.sv, each guarded by a selector the run
@@ -146,6 +146,12 @@ EDITS = [
     Edit("dp", "      if (pp_aecp_clk_src_index_w == 16'(k)) begin\n",
          "      if (pp_aecp_clk_src_index_w == 16'(k)"
          " && !(mclk_mut_r == 14 && k == AEM_N_CLKSRC_C - 1)) begin\n"),
+    Edit("dp", "    .hdr_count_i  (dpkt_hdr_tu_w || mclk_hold_w),",
+         "    .hdr_count_i  ((dpkt_hdr_tu_w && mclk_mut_r != 23) || (mclk_hold_w && mclk_mut_r != 20)),"),
+    Edit("dp", "  wire srv_rate_valid_w = ref_rate_valid_w && !mclk_hold_w;",
+         "  wire srv_rate_valid_w = ref_rate_valid_w && !(mclk_hold_w && mclk_mut_r != 21);"),
+    Edit("dp", "  wire srv_ref_locked_w = ref_locked_w && !mclk_lost_w;",
+         "  wire srv_ref_locked_w = ref_locked_w && !(mclk_lost_w && mclk_mut_r != 22);"),
 ]
 
 MUTANTS = [
@@ -187,12 +193,20 @@ MUTANTS = [
            "CRF loss: one request at the sink's timeout"),
     Mutant(19, "the meter given the highest match's index (#948: each PDU to one input)", "shared",
            "SHARED: the meter locked on listener 0 while listener 1 shares its stream"),
+    Mutant(20, "the render queue not told of the hold", "hold",
+           "hold: the queue refuses no PDU for its timestamp"),
+    Mutant(21, "the servo given the rate in the hold", "hold",
+           "hold: the servo keeps its trim"),
+    Mutant(22, "the servo not told that the reference is lost", "hold",
+           "lost: the servo holds over"),
+    Mutant(23, "the render queue not told of the talker's tu", "tu",
+           "tu alone: the queue refuses no PDU for its timestamp"),
 ]
 
 
 #: simulated seconds each short leg runs, so the pool starts the long ones
 #: first and the short ones fill in behind them
-MODE_SECONDS = {"loss": 9.0, "crfloss": 6.2, "internal": 4.1, "refmux": 3.2, "aafloss": 0.4,
+MODE_SECONDS = {"loss": 9.0, "crfloss": 6.2, "hold": 4.4, "internal": 4.1, "refmux": 3.2, "aafloss": 0.4,
                 "switch": 0.4, "silent": 0.3, "echo": 0.2, "dwell": 0.2, "tu": 0.1, "shared": 0.03}
 
 

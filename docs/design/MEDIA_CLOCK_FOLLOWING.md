@@ -1480,19 +1480,36 @@ following for that time, and keeps what it has.
 5. **In a hold, and for each PDU with `tu` 1, the presentation counts.** The
    PDU starts on the frame after the stream's last one, further by the frames
    of the PDUs that `sequence_num` shows as lost. Its timestamp is used only
-   if the stream has no last frame. A frame outside the queue becomes the
-   queue's normal depth, 1 ms: one slip. A counted PDU is never late or early
-   (Milan v1.2 Annex B.1, "without loss of audio samples").
+   if the stream has no last frame (Milan v1.2 Annex B.1, "without loss of
+   audio samples"). So a stream only moves forward, and never over samples
+   that still wait. Three places are none:
 
-   A count of lost PDUs longer than the interruption time (10 ms, 80 PDUs) is
-   no loss. That PDU is a repeat or late. It is dropped and does not move the
-   stream.
+   | What the count gives | What happens | What it costs |
+   |---|---|---|
+   | More than 80 lost PDUs, 10 ms: the interruption time | The number is taken for a repeat or a late PDU. The PDU is dropped and does not move the stream | The PDU; for a real repeat, nothing |
+   | A frame beyond the queue | This PDU is dropped and counts as too early. The next one goes after the last frame | The PDU, 6 frames |
+   | A frame so near that it could be read before its samples are there | The queue has run empty. The stream starts again at the queue's normal depth, 1 ms | One slip |
+
+   The last frame is known for 256 frames after its samples have played, 5.3 ms
+   at 48 kHz: two lengths of the queue. So a repeated PDU does not play again
+   when the queue is empty. A new binding forgets the last frame at once.
+
+   So a loss is counted while the last frame is known. That is the time that
+   still waits in the queue and 5.3 ms: about 57 PDUs in one piece where 2 ms
+   wait. After a longer loss the stream starts again.
+
+   A lost PDU counts as 6 frames at 48 kHz, the length of a class A PDU. A
+   talker with PDUs of another length is placed wrong by the difference, for
+   each lost PDU and without a counted slip.
 6. **Return.** The servo goes on from its held trim with the meter's next
    valid rate. PDUs go by their timestamps again. That is no slip if both
-   ways give the same frame, and one if they do not.
-7. **A hold of 15 s is a lost reference.** It counts one UNLOCKED of the clock
-   domain. The trim stays frozen and the presentation goes on counting. It
-   ends 5 s after the last uncertain moment, through a new lock.
+   ways give the same frame, and one if they do not. A stream that started
+   again in the hold stands at 1 ms, and its timestamps mostly ask for 2 ms. So
+   a new start in a hold costs a second slip at the return.
+7. **A hold of 15 s is a lost reference,** also one that would end at that
+   moment. It counts one UNLOCKED of the clock domain. Each hold is timed
+   alone. The trim stays frozen and the presentation goes on counting. It ends
+   5 s after the last uncertain moment, through a new lock.
 8. **Who is grandmaster plays no part.** The end station holds in the same way
    when it is the grandmaster itself.
 
@@ -1514,24 +1531,79 @@ stateDiagram-v2
 |---|---|---|
 | Our own verdict | `KL_ptp_clock_validity` | 2 to 2.25 s of `tu` after a discontinuity. It also gives the quarter-second tick |
 | The hold | `KL_media_clock_hold` | The states above, counted in quarters of a second: 5 to 5.25 s, and 15 to 15.25 s |
-| The servo's inputs | `milan_datapath` | No valid rate and no phase in a hold; no reference in LOST |
-| The count | `KL_render_queue` | Point 5, for each stream on its own |
+| The servo's inputs | `milan_datapath` | No valid rate in a hold, and without one the servo corrects no phase; no reference in LOST |
+| The count | `KL_render_queue` | Point 5, for each stream on its own. A dropped repeat counts in `untimed_o`, a PDU beyond the queue in `early_o` |
 | The lock | `milan_datapath` | While a stream is followed, the clock domain is locked if the servo is. Otherwise it is locked if our own time is certain |
+
+**One point changed after the approval.** The approved rule sent every place
+outside the queue to the normal depth. For a place beyond the queue that was a
+jump back, over samples that still waited. When a PDU was lost after the jump,
+old sound played in its place. Now that one PDU is dropped. It costs 6 frames,
+and nothing old plays.
+
+This costs more often where the two times drift apart and nobody says so. At
+40 ppm, 115 frames in a minute do not fit. The bench's row `tu-first-apart`
+shows both ways for one minute:
+
+| | Approved point | Now |
+|---|---|---|
+| Faults in the sound | 2 | 14 |
+| Size of each | 75 frames, 1.6 ms | 6 frames, 0.125 ms |
+| Together | 150 frames | 84 frames |
+
+An eighth of a millisecond is missing each time. That is a click, which a steady
+tone can make audible. Nobody has listened to it yet.
+
+**After a dropped PDU the stream always comes back to its last frame.** The
+dropped PDU leaves its number, but not its frame. So the next PDU follows the
+last frame directly. That frame stands still while the reader goes on, one
+frame each time. So there is room again within 7 frames, about the time of one
+PDU.
+
+**A talker that starts again** without a new binding begins with any
+`sequence_num`. While the last frame is known, that number can look like a
+repeat or like a loss.
+
+- Like a repeat: its PDUs are dropped until the last frame is forgotten. That
+  takes about 8 ms at most: up to 128 frames that still wait in the queue, and
+  256 after them. Where 2 ms wait it is 57 PDUs, 7.1 ms.
+- Like a loss: it plays, or its first PDU is dropped and the second plays.
+
+A talker that sends its last second again looks the same. The repeats are
+dropped for that time. Then the rest of that second plays, because nothing
+tells it from a new start.
 
 **What it does not do.**
 
 - A stream whose `tu` stays 1 for good after a lock ends in LOST. Its last
   rate is kept. A new bind follows it again, by point 2.
 - A talker that sets `tu` more often than every 5 s ends in LOST too.
+- A talker that sets `tu` a little less often than that starts a new hold each
+  time. None of them reaches 15 s, so the lock never falls.
 - If the two times still differ after the hold, the end station follows the
   timestamps. LATE_TIMESTAMP and EARLY_TIMESTAMP show it.
-- The state and its reason are not in a register yet.
+- In a hold these two counters still judge the timestamp. So they can rise
+  while the sound is right.
+- With INTERNAL as the clock source there is no hold. A stream whose PDUs carry
+  no `tu` then goes by its timestamps, also while our own time is uncertain.
+- A stream that stops for 100 ms, or a new clock source, ends the hold at once.
+  The servo then locks again, by a time that can still be uncertain.
+- Our own talkers send `tu` for 2 to 2.25 s after a discontinuity. Annex B.1.1
+  names 0.25 s, which this project reads as the least time
+  ([the reason](GM_LOSS_RECOVERY.md)).
+- The state and its reason are not in a register yet
+  ([#1366](https://github.com/kebag-logic/milan-fpga/issues/1366)).
+- The Stream Input does not count a lost hold in MEDIA_UNLOCKED yet
+  ([#1367](https://github.com/kebag-logic/milan-fpga/issues/1367)).
+- By timestamps, a stream can still go back when the talker's time does. A PDU
+  that is lost right after it can then leave old samples to play
+  ([#1369](https://github.com/kebag-logic/milan-fpga/issues/1369)).
 
 **How to change it.** The two times are parameters of `KL_media_clock_hold`,
 the 2 s one of `KL_ptp_clock_validity`, and the 80 PDUs a constant of
 `KL_render_queue`. The table of cases is
-[`tb/verilator/clock_hold`](../../tb/verilator/clock_hold/README.md); each
-point above has a planted defect there that a named row refuses.
+[`tb/verilator/clock_hold`](../../tb/verilator/clock_hold/README.md); each of
+the points 1 to 7 has a planted defect there that a named row refuses.
 
 ### `mr`
 
@@ -2224,7 +2296,9 @@ the queue holds 2,656,119 ns (1x1) and 2,650,942 ns (8x8) ahead at arrival,
 so the declared limit is backed. The builder accepts a larger
 `buffer_length_ns`; the queue's depth does not grow with it.
 
-**The rules, per event, and their counters.** Against R, the frame every
+**The rules, per event, and their counters.** They hold for a PDU that goes by
+its timestamp. A PDU that goes by the count follows
+[Uncertain time](#uncertain-time), point 5. Against R, the frame every
 interface has read, each event of a PDU on its own frame, whatever the PDU's
 timestamp:
 

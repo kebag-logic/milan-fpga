@@ -205,8 +205,8 @@ DUT_READER_DISPOSITIONS = {
         "requires the named check to fail, and runs clean controls first",
     "tb/verilator/clock_hold/mutants.py":
         "mutation campaign; it plants one defect of the rule on uncertain PTP time (#1335) into a copy of the "
-        "datapath, the hold or the presentation queue, and requires the named check of one row to fail. It is the "
-        "explicit mutants target, outside the default sweep",
+        "datapath, the hold, the depacketizer or the presentation queue, and requires the named check of one row "
+        "to fail. It is the explicit mutants target, outside the default sweep",
     "tb/verilator/follow_ring/mutants.py":
         "mutation campaign; it plants the #645 ruling's settle-recentre controls (no pulse, "
         "the band in place of 8 LOCKED windows, removed excursion arm, removed recovery "

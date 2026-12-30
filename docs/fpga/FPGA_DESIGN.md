@@ -535,7 +535,7 @@ this table whenever `hdl/` changes shape.
 |---|---|
 | `KL_crf_rx` | Milan CRF Media Clock Input engine (measurement half) -- parses, counts and reports; since #74 its measurements steer the servo chain whenever the CRF source is selected (Section 1.2) |
 | `KL_crf_tx` | Milan CRF Media Clock Output engine (talker half), on the data lane |
-| `KL_media_clock_hold` | keeps a followed audio clock at its rate while the time of the talker or of this end station is uncertain, for 15 s at most (#1335) |
+| `KL_media_clock_hold` | keeps a followed audio clock at its rate and in lock while the time of the talker or of this end station is uncertain. After about 15 s the clock domain loses its lock, but the rate stays until the hold ends (#1335) |
 | `KL_media_grid_align` | makes the sample tick of `KL_media_nco` follow the audio interface's frames while a clock source is decoded; `milan_datapath` sets the keep-off to 256 clocks (#617) |
 | `KL_media_nco` | the steerable media-clock sample grid -- it follows the physical fsync grid through `KL_media_grid_align` at every source (#74; INTERNAL too since #629, A2-a), and free-runs bit-exact only while the aligner is disengaged |
 | `KL_mmcm_drp_servo` | the audio-MMCM recovery ACTUATOR — engaged by the live clock-source resolve since #74; at the INTERNAL power-on state `A_MCSRV_STAT` (`0x8F8`) reads its idle honestly |

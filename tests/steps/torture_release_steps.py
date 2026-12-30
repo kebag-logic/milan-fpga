@@ -371,9 +371,10 @@ def step_tp_release_tu_history(context: Context) -> None:
     assert name == "check_release_tu_history"
     oracle = getattr(tp, name)
     for intervals, gm, expected in (([], [0], "FAIL"), (None, [0], "NOT RUN"),
-                                    ([(0, 0.3)], [0, 0.3], "FAIL"),
-                                    ([(0, 0.3)], [0, 0.35], "FAIL"),
-                                    ([(0, 0.3), (1, 1.3)], [0, 1], "PASS")):
+                                    ([(0, 0.3)], [0], "FAIL"),
+                                    ([(0, 2.1)], [0, 2.1], "FAIL"),
+                                    ([(0, 2.1)], [0, 2.15], "FAIL"),
+                                    ([(0, 2.1), (3, 5.1)], [0, 3], "PASS")):
         verdict, evidence = oracle(intervals, [], gm_changes_s=gm,
                                    observation_resolution_s=0.001, capture_complete=True)
         assert verdict == expected, evidence

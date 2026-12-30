@@ -31,7 +31,7 @@ SUITE_SECONDS = {
     "chi": 107,  # median of 11 runs, 2026-12-28
     "classifier": 6,  # median of 11 runs, 2026-12-28
     "clkvalid": 13,  # median of 11 runs, 2026-12-28
-    "clock_hold": 720,  # provisional: the suite's own time limit
+    "clock_hold": 900,  # provisional: the suite's own time limit
     "cls": 6,  # median of 11 runs, 2026-12-28
     "controller_rate": 7,  # median of 10 runs, 2026-12-28
     "counter_query": 137,  # median of 11 runs, 2026-12-28

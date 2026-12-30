@@ -24,7 +24,8 @@ RTL = HERE / "../../../hdl"
 #: the Makefile variable that names a source file -> that file
 SOURCES = {"DP_SRC": RTL / "milan/milan_datapath.sv",
            "HOLD_SRC": RTL / "ieee1722/crf/KL_media_clock_hold.sv",
-           "QUEUE_SRC": RTL / "ieee1722/aaf/KL_render_queue.sv"}
+           "QUEUE_SRC": RTL / "ieee1722/aaf/KL_render_queue.sv",
+           "DEPKT_SRC": RTL / "ieee1722/aaf/KL_aaf_rx_depacketizer.sv"}
 
 
 class Plant(NamedTuple):
@@ -43,6 +44,10 @@ CLOCK = "the audio clock stays with the talker's"
 SLIPS = "the sound slips at most as often as allowed"
 DROPPED = "a repeated or late PDU is dropped, and no other"
 HOLD_ENDS = "the hold ends"
+UNLOCKS = "unlocks of the clock domain"
+HOLDS = "the number of holds"
+WHEN = "the sound slips only when the hold ends, or where the row makes it"
+HEARD = "real samples are heard but for lost PDUs and the slip"
 
 PLANTS = (
     Plant("the rate goes to the servo in a hold", "DP_SRC",
@@ -51,7 +56,22 @@ PLANTS = (
           "if (uncertain_w)                       left_r", "if (uncertain_w && (state_r != HOLD_S)) left_r",
           "aaf", "changes-for-5s", HOLD_ENDS),
     Plant("a hold without an end", "HOLD_SRC",
-          "else if (age_r == '0) ", "else if (1'b0) ", "crf", "tu-for-20s", "unlocks of the clock domain"),
+          "if (age_r == '0) ", "if (1'b0) ", "crf", "tu-for-20s", UNLOCKS),
+    Plant("a hold that ends with its 61st quarter keeps the lock", "HOLD_SRC",
+          "if (age_r == '0) ", "if ((age_r == '0) && ((left_r != '0) || uncertain_w)) ",
+          "aaf", "tu-to-the-61st", UNLOCKS),
+    Plant("the lock is given up a quarter late", "HOLD_SRC",
+          "LOST_QTICK_P = 61", "LOST_QTICK_P = 62", "crf", "tu-for-20s",
+          "the unlock comes with the 61st quarter of the hold"),
+    Plant("the hold ends a quarter late", "HOLD_SRC",
+          "HOLD_QTICK_P = 21", "HOLD_QTICK_P = 22", "aaf", "alone-talker-tu",
+          "the hold ends with the 21st quarter of certain time"),
+    Plant("only the fall of the talker's tu counts", "HOLD_SRC",
+          "src_tu_i ? !src_old_r : src_q_r", "src_tu_i ? 1'b0 : src_q_r", "aaf", "alone-talker-tu",
+          "the hold begins at the first uncertain moment"),
+    Plant("no sample is ever stored", "QUEUE_SRC",
+          "we0_w = pw0_w || inval_w;\n    we1_w = pw1_w || inval_w;", "we0_w = inval_w;\n    we1_w = inval_w;",
+          "aaf", "better-grandmaster", "the sound runs when the row begins"),
     Plant("a hold before the lock", "DP_SRC",
           ".servo_lock_i (mcsrv_locked_w),", ".servo_lock_i (1'b1),",
           "aaf", "bind-tu-falls", "no hold"),
@@ -59,21 +79,48 @@ PLANTS = (
           "src_old_r <= src_tu_i;", "src_old_r <= 1'b0;", "aaf", "tu-first-our-change", HOLD_ENDS),
     Plant("our own verdict at the lock counts", "HOLD_SRC",
           "own_old_r <= own_tu_i;", "own_old_r <= 1'b0;", "aaf", "alone-talker-tu", HOLD_ENDS),
+    Plant("the talker's tu at the lock never counts again", "HOLD_SRC",
+          "if (!src_tu_i) src_old_r <= 1'b0;", "", "aaf", "tu-first-returns", UNLOCKS),
+    Plant("the fall of our own verdict does not count if it was 1 at the lock", "HOLD_SRC",
+          "own_tu_i ? !own_old_r : own_q_r", "own_tu_i ? !own_old_r : (own_q_r && !own_old_r)",
+          "crf", "alone-then-grandmaster", HOLDS),
+    Plant("the 15 s are counted over all holds since the lock", "HOLD_SRC",
+          "if (state_r != HOLD_S)                 age_r <= LOST_W_C'(LOST_QTICK_P);\n      else if (qtick_i) ",
+          "if (state_r == FREE_S)                 age_r <= LOST_W_C'(LOST_QTICK_P);\n"
+          "      else if (qtick_i && (state_r == HOLD_S)) ", "aaf", "two-holds", UNLOCKS),
     Plant("our own verdict does not count", "HOLD_SRC",
           "wire uncertain_w = src_u_w || own_u_w;", "wire uncertain_w = src_u_w;", "aaf", "own-verdict", CLOCK),
     Plant("every PDU goes by its timestamp", "QUEUE_SRC",
-          "count_r   <= hdr_count_i;", "count_r   <= 1'b0;", "aaf", "better-grandmaster", SLIPS),
+          "count_r   <= hdr_count_i;", "count_r   <= 1'b0;", "aaf", "better-grandmaster", HEARD),
+    Plant("after the first counted PDU every PDU is counted, for ever", "QUEUE_SRC",
+          "count_r   <= hdr_count_i;", "count_r   <= hdr_count_i || count_r;", "aaf", "ten-frames-ahead",
+          "the sound is at the timestamps' place in the end"),
+    Plant("a place beyond the queue is a jump back over samples that wait", "QUEUE_SRC",
+          ": beyond_w ? P_EARLY_S : P_OK_S;\n        if (near_w || (", ": P_OK_S;\n        if (near_w || far_w || (",
+          "aaf", "jump-of-10-then-lost", "no sample is older than the one before it"),
+    Plant("the depacketizer never says tu", "DEPKT_SRC",
+          "tu_r  <= vlan_r ? ff_data[40] : ff_data[8];", "tu_r  <= 1'b0;", "aaf", "tu-first-apart", SLIPS),
+    Plant("sequence_num from the next octet, behind a VLAN tag", "DEPKT_SRC",
+          "seq_r <= vlan_r ? fbyte(ff_data, 3'd4)", "seq_r <= vlan_r ? fbyte(ff_data, 3'd5)",
+          "aaf", "better-grandmaster", DROPPED),
+    Plant("sequence_num from the next octet, without a tag", "DEPKT_SRC",
+          "fbyte(ff_data, 3'd4) : fbyte(ff_data, 3'd0);", "fbyte(ff_data, 3'd4) : fbyte(ff_data, 3'd1);",
+          "crf", "better-grandmaster", DROPPED),
+    Plant("the queue is not told of the talker's tu", "DP_SRC",
+          "(dpkt_hdr_tu_w || mclk_hold_w),", "(mclk_hold_w),", "crf", "tu-first-apart", SLIPS),
+    Plant("the queue is not told of the hold", "DP_SRC",
+          "(dpkt_hdr_tu_w || mclk_hold_w),", "(dpkt_hdr_tu_w),", "aaf", "two-lost", HEARD),
+    Plant("the timestamps place the sound before the hold ends", "DP_SRC",
+          "(dpkt_hdr_tu_w || mclk_hold_w),", "(dpkt_hdr_tu_w),", "aaf", "ten-frames-ahead", WHEN),
+    Plant("the samples go to the first Stream Input", "DP_SRC",
+          ".s_tuser_i    (dpkt_pcm_tuser_w),", ".s_tuser_i    (4'd0),", "aaf", "nothing",
+          "the sound runs when the row begins"),
     Plant("a lost PDU is not counted", "QUEUE_SRC",
           "acc_r <= FW_C'(lost_w);", "acc_r <= '0;", "aaf", "one-in-1000-lost", SLIPS),
     Plant("a repeated PDU counts as 255 lost ones", "QUEUE_SRC",
           "stale_r <= (32'(acc_r) > LOST_MAX_C);", "stale_r <= 1'b0;", "aaf", "repeated", DROPPED),
     Plant("a late PDU counts as 254 lost ones", "QUEUE_SRC",
           "stale_r <= (32'(acc_r) > LOST_MAX_C);", "stale_r <= 1'b0;", "aaf", "swapped", DROPPED),
-    Plant("the count goes on from the highest frame, not from the last PDU", "QUEUE_SRC",
-          "wire        lw_set_w   = st0_w || st1_w;",
-          "wire [FW_C-1:0] lwd_w  = fnew_w - lw_in_w;\n"
-          "  wire        lw_set_w   = (st0_w || st1_w) && (!lwv_in_w || (!lwd_w[FW_C-1] && (lwd_w != '0)));",
-          "aaf", "tu-first-apart", SLIPS),
 )
 
 

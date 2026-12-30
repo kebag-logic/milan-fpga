@@ -16,9 +16,10 @@ RTL_DIR = ../../../hdl
 DP_SRC ?= $(RTL_DIR)/milan/milan_datapath.sv
 HOLD_SRC ?= $(RTL_DIR)/ieee1722/crf/KL_media_clock_hold.sv
 QUEUE_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_render_queue.sv
+DEPKT_SRC ?= $(RTL_DIR)/ieee1722/aaf/KL_aaf_rx_depacketizer.sv
 SHAPE  ?= ../../../configs/generated/endstation_ax7101_1x1_tdm8
-CLK_HZ ?= 6250000
-FRAME_DIV ?= 16
+CLK_HZ ?= 3125000
+FRAME_DIV ?= 8
 AUDIO_TICK_CYC = $(shell expr $(FRAME_DIV) \* 48)
 MDIR   ?= obj_dir
 
@@ -30,7 +31,7 @@ SRCS = $(RTL_DIR)/ieee1722/avtp/avtp_subtype_pkg.sv \
        $(HOLD_SRC) \
        $(RTL_DIR)/ieee1722/crf/KL_mmcm_drp_servo.sv \
        $(RTL_DIR)/ieee1722/crf/KL_media_domain_event.sv \
-       $(QUEUE_SRC) \
+       $(QUEUE_SRC) $(DEPKT_SRC) \
        clock_hold_wrap.sv
 
 VFLAGS = --cc --exe --build -O3 -j $(VERILATOR_JOBS) --top-module clock_hold_wrap \
@@ -40,13 +41,20 @@ VFLAGS = --cc --exe --build -O3 -j $(VERILATOR_JOBS) --top-module clock_hold_wra
          -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-UNUSEDPARAM -Wno-PINCONNECTEMPTY -Wno-EOFNEWLINE \
          -CFLAGS "-std=c++17 -O2 -Wall -Wextra -DCLK_HZ_TB=$(CLK_HZ) -DFRAME_DIV_TB=$(FRAME_DIV)"
 
+# milan_datapath's own text for the wrap's includes: then come the include's name and its pieces
+DP_GLUE = python3 ../follow_ring/dp_glue.py $(DP_SRC) $(MDIR)
+
 .PHONY: all run build phases mutants clean
 all: run
 
 build:
 	mkdir -p $(MDIR)
-	python3 ../follow_ring/dp_glue.py $(DP_SRC) $(MDIR)/clock_hold_glue.svh \
+	$(DP_GLUE)/clock_hold_glue.svh \
 	  "servo reference mux (W2)" "clock domain lock" "hold while PTP time is uncertain"
+	$(DP_GLUE)/servo_ref.svh "servo's reference inputs"
+	$(DP_GLUE)/depkt_out.svh "depacketizer's outputs"
+	$(DP_GLUE)/queue_hdr.svh "render queue's header inputs"
+	$(DP_GLUE)/queue_pcm.svh "render queue's sample inputs"
 	$(VERILATOR) $(VFLAGS) -Mdir $(MDIR) $(SRCS) sim_main.cpp -o Vclock_hold
 
 run: build

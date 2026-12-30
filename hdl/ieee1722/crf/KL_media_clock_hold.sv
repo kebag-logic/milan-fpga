@@ -13,8 +13,9 @@
  *   FREE    the servo is not locked. Nothing is held, so a lock takes as long as without this module.
  *   FOLLOW  locked, and the time is certain
  *   HOLD    from an uncertain moment to HOLD_QTICK_P quarter seconds after the last one. The lock stays.
- *   LOST    HOLD was LOST_QTICK_P quarter seconds long. The servo gets no reference, so the lock falls once. LOST
- *           ends as HOLD does, and the servo locks anew.
+ *   LOST    HOLD was LOST_QTICK_P quarter seconds long, also when it would end with the last of them. The servo gets
+ *           no reference, so the lock falls once: the servo gives it up in the first clock. LOST ends as HOLD does,
+ *           and the servo locks anew.
  *
  * An uncertain moment is a clock in which src_tu_i or own_tu_i is 1, or falls. One that was 1 already when the servo
  * locked does not count until it falls: a talker that always sends tu, and a device without a grandmaster, can be
@@ -87,8 +88,8 @@ module KL_media_clock_hold #(
           own_old_r <= own_tu_i;
         end
         FOLLOW_S: if (uncertain_w)                          state_r <= HOLD_S;
-        HOLD_S:   if ((left_r == '0) && !uncertain_w)       state_r <= FOLLOW_S;
-                  else if (age_r == '0)                     state_r <= LOST_S;
+        HOLD_S:   if (age_r == '0)                          state_r <= LOST_S;
+                  else if ((left_r == '0) && !uncertain_w)  state_r <= FOLLOW_S;
         default:  if ((left_r == '0) && !uncertain_w)       state_r <= FREE_S;
       endcase
       //! the stream has stopped or is another one, or the servo gave up: as without a hold

@@ -348,18 +348,21 @@ No physical clock, protocol timer, or comparison threshold changes.
 |---|---|
 | Geometry and initial audio | Clock measurement takes about 3.4 ms. Payload warm-up excludes 10 ms. The 20 ms audio window covers 160 PDUs and 960 samples. |
 | First Pdelay | Boot request occurs at 1.2 s. Inspection follows its response and Follow_Up, before the second request. |
-| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. The unchanged discontinuity holdover clears `tu` near 2.75 s. Stop on healthy CLKV, then compare GM/parent/delay/path through CSR and AECP. Original 1.8 s window remains the failure bound. |
-| Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`. |
-| Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The earlier acquisition requires approximately 0.43 s before that same request. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. |
+| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP. Original 1.8 s window remains the failure bound. |
+| Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. Every outgoing PDU carries `tu`. |
+| Settling under the peer | The new GM keeps `tu` at 1 for 2 to 2.25 s after its last step of the PHC. Stop when CLKV clears it, within 2.5 s, then compare the public state again. |
+| Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`, under the peer's GM. |
 | Sync loss | Last selected Sync expires after 375 ms. Loss starts after the last Sync, leaving about 300 ms. That expiry makes this station grandmaster. Stop on that public grandmaster state; the original 450 ms failure bound remains. |
-| Peer loss | Five unanswered request intervals must finish. After the successful 3.2 s request, these finish around 9.2 s. Stop only after public loss and the sixth unanswered request. The combined loss deadline is 6.05 s. Audio remains graded, with certain `tu` after the grandmaster change holdover. |
-| Recovery | Two fresh exchanges and selected Announce/Sync are required. Then Announce/Sync and the discontinuity holdover must complete. Stop on healthy public state within the original 3 s bound, then grade 20 ms of certain audio. |
-| Reset | Assert both resets during active traffic. Warm-reset public health can return after one exchange. Continue through two completed exchanges, at 1.2/2.2 s, to grade the reset epoch's one-second cadence. Require healthy public state within 3 s, then grade 20 ms of certain audio. |
+| Peer loss | Five unanswered request intervals must finish. After the successful 4.2 s request, these finish around 10.2 s. Stop only after public loss and the sixth unanswered request. The combined loss deadline is 6.05 s. The change to the own role holds `tu` for 2 to 2.25 s; both edges are timed. Audio remains graded, with certain `tu` after that. |
+| Recovery | Two fresh exchanges and selected Announce/Sync are required. Stop on the selected GM within the original 3 s bound, with `tu` held. Then grade 20 ms of audio that carries `tu`. |
+| Reset | Assert both resets during active traffic. Warm-reset public health can return after one exchange. Continue through two completed exchanges, at 1.2/2.2 s, to grade the reset epoch's one-second cadence. Require the selected GM within 3 s, with `tu` held, then grade 20 ms of audio that carries `tu`. The closing transmit-flag phase ends with `tu` clear. |
 
 The five missed intervals prevent a 600-second default run.
 Acquisition, recovery, and reset also require real Pdelay exchanges.
-The trimmed scenario requires 17.992742740 simulated seconds over 899637137 cycles.
-The closing transmit-flag phase adds four simulated seconds.
+The trimmed scenario requires 17.693807520 simulated seconds over 884690376 cycles.
+The closing transmit-flag phase adds three simulated seconds.
+This station takes the grandmaster role 375 ms after the last Sync.
+Its `tu` then clears within 2.25 s, so three seconds hold both.
 Consequently, the physical leg runs separately from the default sweep:
 
 ```sh
@@ -368,11 +371,12 @@ make -C tb/verilator/milan_dp_gptp VERILATOR_JOBS=4
 ```
 
 The wrapper calls the focused recipe and accounting regressions.
-The physical harness contributes 137 checks.
+The physical harness contributes 156 checks.
 Ten of them grade the transmitted flag words against Table 11-4.
 Setup-abort contributes six; two no-TX controls contribute twenty.
 The missing-response control contributes fourteen additional accounting checks.
 It preserves real unanswered requests and their failed response/publication assertions.
+The two controls of the recentre comparison contribute fourteen more.
 The unchanged acquisition deadline expires before the acquired-publication check.
 First-exchange, arrival and delay comparisons remain uncounted without an accepted response.
 Its separate deadline is 6900 seconds, including compilation.
@@ -448,15 +452,21 @@ The 120-minute job keeps more than 30 minutes of margin on the same projection.
 That margin is smaller than the 50 percent spread between the fastest and slowest hosted runs.
 
 FPGA-gPTP #90 moved the asCapable loss to the fifth lost response.
-The current scenario therefore spans one more Pdelay interval, 899637137 cycles.
-Scaled by the cycle ratio 899637137/849624822, the two projections become 5347 and 5484 seconds.
-Those are 99.0 and 101.6 percent of the former 5400-second deadline.
-The hosted record already shows one 5400.003-second timeout of this suite.
+The scenario then spanned one more Pdelay interval, 899637137 cycles.
+Its two projections were 5347 and 5484 seconds.
+The hosted record already showed one 5400.003-second timeout of this suite.
 [#803](https://github.com/kebag-logic/milan-fpga/issues/803) therefore raised the deadline to 6900 seconds and the job to 145 minutes.
-The two projections are 77.5 and 79.5 percent of the new deadline, at most 80 percent.
 The job keeps its 30 minutes for toolchain setup and evidence upload.
-The 145-minute job keeps 53.6 to 55.9 minutes of margin on the same projections.
-A completed hosted run of the current scenario remains required to confirm the deadline.
+
+Two hosted runs of that scenario are known, both at `9f6eea14`.
+On 2026-12-30 the suite passed in 5597 seconds, 81 percent of the deadline.
+Its physical simulation took 4465.75 of them.
+On 2026-12-29 the suite was cut at the deadline, after 17.25 simulated seconds.
+So the deadline does not hold on every hosted machine ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)).
+
+#1335 changed the phases, and the current scenario spans 884690376 cycles.
+By the cycle ratio, the passing run would take 5523 seconds, 80 percent of the deadline.
+A machine as slow as that of 2026-12-29 would still be cut.
 
 The original spans remain explicitly available:
 

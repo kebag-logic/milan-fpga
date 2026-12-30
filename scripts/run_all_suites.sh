@@ -50,7 +50,7 @@
 #                        Defaults: 1800 s; capture_coherence gets 2400 s,
 #                        milan_dp_mclk 3600 s, milan_dp 4800 s, the
 #                        scheduled milan_dp_gptp 6900 s, media_phase
-#                        1400 s, clock_hold and stream_query 720 s,
+#                        1400 s, clock_hold 900 s, stream_query 720 s,
 #                        map_query and map_records 360 s,
 #                        reboot_ctrl, input_loopback and input_loopback_dp
 #                        300 s, and chi, ctr_change_arb, counter_query and
@@ -290,13 +290,13 @@ acquire_lock() {
 #! 10% over its projected hosted window (at most about 1240 s). Its own
 #! hosted run then passed it in 582 s, and 1400 s is kept for that variance.
 #! #803: FPGA-gPTP #90's fifth lost response lengthens the scheduled
-#! milan_dp_gptp scenario to 899637137 cycles; its README projects the hosted
-#! suite at 5347 to 5484 s, and 6900 s keeps that worst case at 79.5%.
+#! milan_dp_gptp scenario. 6900 s is not enough on every hosted machine: one
+#! night passed in 5597 s, the night before was cut (#1385).
 suite_timeout() {
   case "$1" in
     capture_coherence) printf '%s\n' "${SUITE_TIMEOUT:-2400}" ;;
     chi)               printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
-    clock_hold)        printf '%s\n' "${SUITE_TIMEOUT:-720}" ;;
+    clock_hold)        printf '%s\n' "${SUITE_TIMEOUT:-900}" ;;
     counter_query)     printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     csr_page)          printf '%s\n' "${SUITE_TIMEOUT:-720}" ;;
     ctr_change_arb)    printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
