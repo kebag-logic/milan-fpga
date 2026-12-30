@@ -657,12 +657,11 @@ PUB_BINDING_ENTRY = ("bool mbx_pub_sink_binding(unsigned interface, unsigned sin
                      "bool sid_valid)\n{\n")
 PUB_SINK_REFUSAL = "\tif (interface >= MBX_N_IF || sink >= MBX_N_PUB_SINKS) {"
 ACMP_PUB_MOVED = "if (s->bound != s->published_bound || s->started != s->published_started || moved) {"
-ACMP_FINISH = ("\tpublish(a);\n\trearm(a);\n\tadmit(a);\n\tuint32_t bits = 0u;\n"
+ACMP_FINISH = ("\tpublish(a);\n\trearm(a);\n\tadmit(a);\n\tpersist(a);\n\tuint32_t bits = 0u;\n"
                "\tfor (unsigned k = 0; k < a->cfg.n_sinks; ++k, bits >>= 1) {\n"
                "\t\tif (k % 32u == 0u) {\n\t\t\tbits = a->dirty[k / 32u];\n\t\t}\n"
                "\t\tif ((bits & 1u) == 0u) {\n\t\t\tcontinue;\n\t\t}\n"
                "\t\tstruct acmp_sink *s = &a->sinks[k];\n"
-               "\t\tif (record_moved(s)) {\n\t\t\trecord_of(s, s->saved);\n\t\t\tp_persist(a, k);\n\t\t}\n"
                "\t\tif (s->change_owed == 0u && view_moved(s, &s->reported)) {\n"
                "\t\t\tview_of(s, &s->reported);\n\t\t\tp_changed(a, k);\n\t\t}\n\t}\n")
 #: The walk's marks are cleared last (tsn-c-stack#32), so a publication moved behind the report still sees them.
@@ -672,7 +671,8 @@ ACMP_REBIND = "\t\ts->started = !sw;\n\t\tbind_response(a, interface, k, cmd);\n
 A31S = "AcmpCore.A31TheStartedLevelIsPublishedBeforeItIsPromised"
 B12 = "AcmpMailbox.B12TheStartedLevelIsOneBindingWriteThatKeepsTheStream"
 B13 = "AcmpMailbox.B13AMoveWithNoStreamLeavesSidValidClearOverAStaleStream"
-ACMP_TRANSMIT = "\tpublish(a);\n\tif (a->owed_count == 0u && p_send(a, interface, frame)) {\n\t\treturn SENT;\n\t}"
+ACMP_TRANSMIT = ("\tpublish(a);\n\tpersist(a);\n"
+                 "\tif (a->owed_count == 0u && p_send(a, interface, frame)) {\n\t\treturn SENT;\n\t}")
 ACMP_PUB_STREAM = "uint64_t stream = settled ? s->stream.stream_id : 0u;"
 MAAP_GATE = "\t(void)mbx_pub_da_gate(interface, m->published_gate[interface]);\n"
 MAAP_REPORT = "\tm->allocation(m->allocation_ctx, interface, base, count, valid);"
@@ -771,8 +771,8 @@ MUTANTS += (
     # ACMP: the binding published after the response that promises it, the
     # end-of-entry publication skipped, wrong fields, the port unguarded
     Mutant("pub-acmp-after-the-response", ACMP_C, ACMP_TRANSMIT,
-           "\tif (a->owed_count == 0u && p_send(a, interface, frame)) {\n\t\tpublish(a);\n\t\treturn SENT;\n"
-           "\t}\n\tpublish(a);",
+           "\tpersist(a);\n\tif (a->owed_count == 0u && p_send(a, interface, frame)) {\n\t\tpublish(a);\n"
+           "\t\treturn SENT;\n\t}\n\tpublish(a);",
            "acmp", A31, "A31 the binding is published before the BIND_RX response",
            (("acmp", B10, "B10 BINDING is written before the BIND_RX response's TX_HEAD commit"),)),
     Mutant("pub-acmp-skipped-at-the-end-of-an-entry", ACMP_C, "\tpublish(a);\n\trearm(a);", "\trearm(a);",

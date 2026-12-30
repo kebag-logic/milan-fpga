@@ -257,6 +257,54 @@ TEST_F(MaapHost, HMaapConflictLossAndRetry) {
     EXPECT_EQ(model.maap_count, 0u) << "release closes range filter";
 }
 
+// IEEE 1722-2016 Table B.7 and B.3.3: after a link loss the station probes for the range it held, so its streams keep
+// their destination addresses. The range here is one the core drew after a conflict, not the start's supplied one.
+TEST_F(MaapHost, HMaapALinkLossKeepsTheRange) {
+    maap& core = adapter.ifs[0].core;
+    ASSERT_TRUE(inject(incoming(2, macs[0])));
+    ctrl_loop_service(&loop);
+    acquire();
+    const auto held = core.base;
+    ASSERT_NE(held, kBase) << "the held range is a drawn one";
+    mbx_model_set_link(&model, 0, false);
+    ctrl_loop_service(&loop);
+    ASSERT_FALSE(valid[0]) << "the loss withdraws the allocation";
+    const auto sent = model.tx_sent;
+    mbx_model_set_link(&model, 0, true);
+    ctrl_loop_service(&loop);
+    for (unsigned k = 0; k < 10u && !valid[0]; ++k) expiry();
+    ASSERT_TRUE(valid[0]) << "the range is acquired again";
+    EXPECT_EQ(core.base, held) << "a link loss keeps the held range";
+    const auto* first = mbx_model_tx_frame(&model, sent);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->bytes[15], 1u) << "the first frame after the link returns is a PROBE";
+    EXPECT_EQ(wire_be64(first->bytes + 24) & 0xffffffffffffULL, held) << "the PROBE asks for the held range";
+}
+
+// IEEE 1722-2016 B.3.6.4 and Table B.7: a peer may send from the all-zero source address. Its PROBE for the held range
+// is answered with a DEFEND, and its ANNOUNCE of that range takes it.
+TEST_F(MaapHost, HMaapAPeerWithAnAllZeroSourceIsAPeer) {
+    acquire();
+    const auto from_zero = [](unsigned type) {
+        Frame f = incoming(type);
+        std::fill_n(f.begin() + 6, 6, std::uint8_t{0});
+        return f;
+    };
+    const auto sent = model.tx_sent;
+    ASSERT_TRUE(inject(from_zero(1)));
+    ctrl_loop_service(&loop);
+    ASSERT_GT(model.tx_sent, sent) << "a PROBE from the zero address is answered";
+    const auto* answer = mbx_model_tx_frame(&model, sent);
+    ASSERT_NE(answer, nullptr);
+    EXPECT_EQ(answer->bytes[15], 2u) << "the answer is a DEFEND";
+    EXPECT_EQ(wire_be64(answer->bytes) >> 16, 0u) << "the DEFEND goes to the zero address";
+    EXPECT_TRUE(valid[0]) << "the range is kept against a PROBE";
+    ASSERT_TRUE(inject(from_zero(3)));
+    ctrl_loop_service(&loop);
+    EXPECT_FALSE(valid[0]) << "an ANNOUNCE from the zero address takes the range";
+    EXPECT_NE(adapter.ifs[0].core.base, kBase) << "a new range is probed";
+}
+
 TEST_F(MaapHost, DaGateFreshProbeDeclaresOnlyItsSource) {
     listeners(false);
     acquire();

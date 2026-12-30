@@ -138,7 +138,7 @@ Two are 8x8 with two interfaces; the third, the target platform's 8x8 image with
 | `8x8-one-interface` | the size fixture's, one interface | `nvm_stage` of 14,250 B, `image_allocation` of 8 B | 58.5 |
 | `8x8-two-interfaces` | the size fixture's | `nvm_stage` of 14,250 B, `image_allocation` of 16 B | 62.5 |
 | `platform-8x8-two-interfaces` | the target platform's | `nvm_stage` of 14,250 B, `ctrl_plat` of 22,784 B | 66.0 |
-| `platform-8x8-one-interface` | the target platform's, one interface | `nvm_stage` of 14,250 B, `ctrl_plat` of 19,648 B | 61.5 |
+| `platform-8x8-one-interface` | the target platform's, one interface | `nvm_stage` of 14,250 B, `ctrl_plat` of 19,648 B | 62.0 |
 
 The size fixture's entry is 58.0 RAMB36, half a tile past the 57.5 of rulings 6412739248 and 6425357821 (#665): a TX record's commit judges its own move, which adds 112 to 120 B of `rom` to every image, and with tsn-c-stack `715589c` the fixture's 8x8 image with two interfaces passes the 122,880 B of `rom` that 57.5 holds ([section 5](#5-fit)).
 The platform's entry is 60.0 RAMB36, refused at 60.5, by the owner's [decision of 2026-11-12](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6824896581) for the flip: ROM debt of 4.0 RAMB36 owed to S14 ([section 5](#5-fit)).
@@ -172,6 +172,7 @@ The saved-state store's 100 ms window for its binding records (#1009) adds 72 B 
 With #1009's window composed on #977's images (`dev-soft-core` `71bad8c0` merged), #977's population bound (40 B of `rom` at each platform 8x8 point: `plat_ledger.py` reads 147,136 and 146,744 B at `aad9a682`, the merge without it) and the hot list relearned on them, every image stays within its entry. The platform's 8x8 images are 60.5 and 65.0 (147,176 and 146,784 B of `rom`, one and two interfaces), its 1x1 images 132,032 and 132,720 B within the 56-RAMB36 budget (`plat_ledger.py` at `07c4575e`). The size fixture's one-interface image is 58.5 (137,816 to 138,600 B of `rom` over the arms, 98,944 to 99,008 B of `sram`), its two-interface image 62.5 (137,360 to 138,184 B, 116,544 to 116,608 B of `sram`). The relearn moves no byte of `rom`: the one-interface arms plan the same bytes at `7ae3ac2d` and `07c4575e`, and the two-interface figures are `7ae3ac2d`'s.
 Each stream's SRP values for GET_STREAM_INFO (#1050: a Talker Failed's FailureInformation for each source, and each sink's accumulated latencies and FailureInformation) add 64 B to `ctrl_plat` at 1x1 with one interface, 128 B with two, 320 B at 8x8 with one and 640 B with two: 18,368, 20,160, 19,648 and 22,720 B, over the 18,304, 20,032, 19,328 and 22,080 B that the PHY poll's readout (#1032) leaves. #1032 set the platform's 8x8 entries at 61.5 and 66.0. With the saved-state store reset from a zero literal, AECP's cold reads through one copy of each wire reader and each sink's FailureInformation in its padding, the platform's 8x8 images plan 61.5 and 65.5 (149,368 and 149,168 B of `rom`, 100,608 and 118,464 B of `sram`; `plat_ledger.py`), and no entry moves.
 An ACMP timer expiry served at its pass's poll (#1045: each interface's ACMP mailbox notes the current arm's expiry) adds 64 B to `ctrl_plat` with two interfaces and none with one: 18,368, 20,224, 19,648 and 22,784 B. The platform's 8x8 images plan 61.5 and 65.5 (149,376 and 149,224 B of `rom`, 100,608 and 118,528 B of `sram`; `plat_ledger.py`), its 1x1 images 47 and 48 RAMB36 within the 56-RAMB36 budget, and no entry moves.
+The pin of tsn-c-stack whose ACMP serves at most two due timers in one call, and gives a freed slot to the probe that waited longest ([its issue 61](https://github.com/kebag-logic/tsn-c-stack/issues/61)), adds 232 B of `rom` to each of the platform's images: 149,632 and 149,504 B at 8x8. With one interface the image plans 62.0 RAMB36, 128 B past the 149,504 B that 61.5 holds, and the entry is raised to that by the owner's rule of 2026-11-15. With two it plans 65.5 as before and fills it to the byte, within its entry of 66.0. The 1x1 images are 134,488 and 135,040 B, 47 and 48 RAMB36 within the 56-RAMB36 budget; `sram` and `ctrl_plat` do not move (`plat_ledger.py`).
 #1050's records took the size fixture's two-interface 8x8 image to 63.0 tiles, past its 62.5: 608 B more `sram`, where 192 were left.
 A source record grew from 32 to 40 B and a sink record from 26 to 44 B, and the image holds 18 of each. The sources were there twice, in the adapter and in the table it was initialised from (2 x 144 B), and the sinks once (320 B with their alignment).
 The table is now on the frame of the start-up function that hands it over (#1171), and the image is back at 62.5 tiles:
@@ -183,8 +184,8 @@ The table is now on the frame of the start-up function that hands it over (#1171
 | before #1171 (`db70b184`) | 117,168 | 1,616 | 63.0 | 6,272 | 720 |
 | with the table on the frame | 116,448 | 288 | 62.5 | 6,272 | on the frame |
 
-The platform's images keep the same table in `ctrl_plat` and were never past their entries. The least room among them is at 8x8 with one interface, 61.5 of 61.5 tiles: 40 B of `rom` before the next granule, #1121's firmware included, which is 96 B longer there.
-Each image is refused half a tile past its entry, at 63.0 and 59.0 (the size fixture's), 66.5 and 62.0 (the platform's), as `ctrl_memory_ledger.py`'s boundary cases hold them.
+The platform's images keep the same table in `ctrl_plat` and were never past their entries. Both 8x8 images plan all of their entries' tiles: 1,856 B of `rom` are left before the next granule with one interface and 1,976 B with two.
+Each image is refused half a tile past its entry, at 63.0 and 59.0 (the size fixture's), 66.5 and 62.5 (the platform's), as `ctrl_memory_ledger.py`'s boundary cases hold them.
 
 Each override recognises its image by the image's own symbols.
 `nvm_stage` is the 8x8 shape's staging buffer.
@@ -805,7 +806,7 @@ python3 sw/firmware/ctrl/test/ctrl_plat_image.py --config configs/endstation_ax7
   --output "$OUT" --libc "$RUNTIME/libc.a" --compiler-runtime "$RUNTIME/libcompiler_rt.a"
 ```
 
-It names the platform's own override, under which it plans 65.5 RAMB36 of the 66.0 ledgered; half a tile past the entry is refused under its override too.
+It names the platform's own override, under which it plans the 66.0 RAMB36 ledgered; half a tile past the entry is refused under its override too.
 Without `--ledgered-point`, the script takes the entry whose symbols the image carries, which is the same one; with the fixture's override it is refused.
 Its report (`$OUT/size.json`) holds the plan and the five largest `.bss` objects, with `ctrl_plat` counted by member.
 

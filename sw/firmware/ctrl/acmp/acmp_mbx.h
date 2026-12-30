@@ -107,12 +107,12 @@
 //   events  8 x (6 + 31 + 4)     a record; ADP's costliest action (a TMR_DELAY
 //                                expiry, adp_mbx.h); ACMP's per-event cost
 //                                (the clock, the seed and a re-arm)
-//   ACMP timer work  16 x 24     every sink's due timers, once per pass: at most
-//                                one probe each (a TMR_RETRY or TMR_NO_TK that
-//                                draws 0 ms sends it at once), the clock read
-//                                after it and, for a TMR_NO_TK, its binding
-//                                published without the stream; then TMR_NO_RESP
-//                                lies 200 ms ahead
+//   ACMP timer work  16 x 24     room for every sink's due timers: at most one
+//                                probe each, the clock read after it and, for a
+//                                TMR_NO_TK, its binding published without the
+//                                stream; then TMR_NO_RESP lies 200 ms ahead. A
+//                                pass serves ACMP_EXPIRIES_PER_CALL (2) of each
+//                                interface, the longest overdue first
 //   ADP RX  2 x (36 + 7)         the channel's largest record (128 bytes) and
 //                                the tap's costliest handler: a record goes to
 //                                ADP (4, adp_mbx.h) or to discovery (gPTP 3,
@@ -131,7 +131,8 @@
 // the end of talker_entity_id, byte 42), so a full acmp ring holds 19 and,
 // while no command is kept, its record is taken by pass ACMP_MBX_RX_PASSES
 // (10), counted from the first pass that starts after the fabric posted it;
-// an event by pass 2. While a command is kept the ring is held: its records
+// an event by pass 2. Of d ACMP timers due together on one interface, the last
+// is served (d - 1) / 2 passes after the first, rounded down. While a command is kept the ring is held: its records
 // wait for the room (A3) and are taken by the redelivery after each poll that
 // sends an owed frame, in arrival order (THE KEPT COMMAND). With the pass
 // already running when the input arrived, and under A3, a response is

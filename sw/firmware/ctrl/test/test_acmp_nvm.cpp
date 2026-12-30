@@ -56,9 +56,11 @@ constexpr std::uint64_t kLoopUs = 1000u;       // one store step per millisecond
 constexpr std::uint32_t kJournal = 2u * NVM_SLOT_BYTES;
 
 unsigned persists;
+unsigned sent_at_persist;  // the frames the core had sent when it last called the persist port
 
 void persist_to_store(void*, unsigned sink) {
     persists++;
+    sent_at_persist = static_cast<unsigned>(fk.sent.size());
     nvm_store_changed(NVM_G_BIND, sink);
 }
 
@@ -283,6 +285,19 @@ TEST_F(AcmpStore, N7AD3RollBackKeepsTheBindings) {
     EXPECT_TRUE(nvm_store_status()->terminal == NVM_T_DEFAULTS && a.sinks[0].bound &&
                 a.sinks[0].binding.talker_entity_id == kTkB && a.sinks[0].state == ACMP_PRB_W_AVAIL)
         << "N7 and the saved binding still comes back: the fast connect stands";
+}
+
+// Milan v1.2 5.5.3.5.3 and 5.5.3.5.8: the store hears of a bind or an unbind before its response is offered.
+TEST_F(AcmpStore, N9TheStoreHearsOfABindingBeforeItsResponse) {
+    for (const std::uint8_t msg : {spec::MSG_BIND_RX_COMMAND, spec::MSG_UNBIND_RX_COMMAND}) {
+        fk.sent.clear();
+        persists = 0;
+        sent_at_persist = 0;
+        command(msg, 0, kTkA);
+        ASSERT_EQ(persists, 1u) << "N9 the binding is reported once";
+        ASSERT_FALSE(fk.sent.empty()) << "N9 the command is answered";
+        EXPECT_EQ(sent_at_persist, 0u) << "N9 the store hears of the binding before its response";
+    }
 }
 
 // Milan v1.2 saves a binding before its response: 5.5.3.5.3 a new one, 5.5.3.5.6 one for another talker; 5.5.3.5.8
