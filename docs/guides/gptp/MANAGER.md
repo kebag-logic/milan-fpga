@@ -23,7 +23,7 @@ The [split contract](../../ARCHITECTURE_HW_SW_SPLIT.md) says when that changes.
 - Atomic publication prevents contradictory consumer state.
 - Direct health drives every AVTP uncertainty bit.
 
-Read the [engine manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md).
+Read the [engine manager guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/MANAGER.md).
 
 ## Status
 
@@ -53,7 +53,7 @@ Simulation remains necessary but insufficient.
 
 Transition behavior is in [grandmaster recovery](../../design/GM_LOSS_RECOVERY.md).
 
-Open upstream risks appear in the [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/488cca09541604d1f6420e868c34625e8a8ac73f/docs/MANAGER.md).
+Open upstream risks appear in the [engine guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1d38788a2b15ad07277654c1c75dc41233292/docs/MANAGER.md).
 
 ## Release evidence
 

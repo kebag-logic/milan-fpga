@@ -41,6 +41,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DP_RTL = HERE / "../../../hdl/milan/milan_datapath.sv"
+CMAPS_RTL = HERE / "../../../hdl/milan/map/KL_chan_maps.sv"
 SHAPE_SVH = HERE / "../../../configs/generated/endstation_ax7101_8x8/gen/adp_shape_defaults.svh"
 sys.path.insert(0, str(HERE / "../../../scripts"))
 from suite_tally import log_reports_failure  # noqa: E402
@@ -48,7 +49,8 @@ import mutant_stage  # noqa: E402
 
 #: the source a plant edits, and the recipe variable that selects its copy
 RENDER_RTL = HERE / "../../../hdl/ieee1722/aaf/KL_tdm_render_master.sv"
-SOURCES = {"shape": (SHAPE_SVH, "SHIP8_SHAPE"), "dp": (DP_RTL, "DP_SRC"), "render": (RENDER_RTL, "TDMRM_SRC")}
+SOURCES = {"shape": (SHAPE_SVH, "SHIP8_SHAPE"), "dp": (DP_RTL, "DP_SRC"), "maps": (CMAPS_RTL, "CMAPS_SRC"),
+           "render": (RENDER_RTL, "TDMRM_SRC")}
 RPHYS = "'{7'h42, 7'h00, 7'h00,"
 ADAPTER_FIRST = "            tdmr_data_r  <= chmap_phys_w[CHMAP_RPHYS_TDM_BASE_C*24 +: 24];\n"
 BUS_BINDING = ("        .BUS_SLOTS_P   (AUDIO_IF_SLOTS_P),\n"
@@ -84,7 +86,7 @@ PLANTS = [
      [("  wire tdmr_epoch_evt_w = |(strtbl_bind_fall_w & tdmr_lane_streams_w);",
        "  wire tdmr_epoch_evt_w = |strtbl_bind_fall_w;")],
      ("B1: a bind fall on stream 5, which the lane does not render, opens no epoch",)),
-    ("edit direction: every REMOVE taken as an ADD", "dp",
+    ("edit direction: every REMOVE taken as an ADD", "maps",
      [("assign pp_amap_edit_remove_w = amr_own_r ? amr_ed_remove_r : ppo_amap_edit_remove_w;",
        "assign pp_amap_edit_remove_w = 1'b0;")],
      ("X2 SILENCE: all 32 slots are digital silence in every frame",)),
