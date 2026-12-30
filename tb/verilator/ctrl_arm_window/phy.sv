@@ -17,6 +17,7 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
   output logic [3:0] rxd
 );
   bit rxc_stopped = 1'b0, clk125_stopped = 1'b0;
+  bit link_up = 1'b1, link_lost = 1'b0;    //! the link now, and a loss that register 1 has not told yet
   int starts = 0;                          //! negotiations asked for: one each time the starter sets the PHY up
 
   // ---- management, IEEE 802.3 clause 22: 32 ones, start, operation, two addresses, turnaround, 16 bits ----
@@ -34,7 +35,7 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
   initial begin
     foreach (register[n]) register[n] = '0;
     register[0] = 16'h1140; register[2] = 16'h0022; register[3] = 16'h1622; register[4] = 16'h01E1;
-    register[9] = 16'h0300;
+    register[9] = 16'h0300; register[1] = 16'h7949; register[31] = 16'h0048;
     mmd[{5'd2, 16'h00}] = 16'h0009; mmd[{5'd2, 16'h04}] = 16'h0077; mmd[{5'd2, 16'h05}] = 16'h7777;
     mmd[{5'd2, 16'h06}] = 16'h7777; mmd[{5'd2, 16'h08}] = 16'h3DEF; mmd[{5'd7, 16'h3C}] = 16'h0006;
   end
@@ -49,6 +50,13 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
     end
   endfunction
 
+  //! The link in this mode, bits 6 to 3 of register 31, or none with 0.
+  function automatic void link(input logic [6:3] mode);
+    if (link_up && mode == '0) link_lost = 1'b1;
+    link_up = mode != '0;
+    if (link_up) register[31] = {9'h0, mode, 3'h0};
+  endfunction
+
   always @(posedge mdc) begin
     if (at < 0) begin
       if (mdio === 1'b1) ones = ones + 1;
@@ -61,6 +69,10 @@ module phy #(parameter logic [4:0] ADDRESS_P = 5'd2) (
         for_me = shift[9:5] == ADDRESS_P;
         answer = (shift[4:0] == 5'd14 && register[13][15:14] == 2'b01) ? mmd[{register[13][4:0], mmd_register}]
                                                                       : register[shift[4:0]];
+        if (reading && for_me && shift[4:0] == 5'd1) begin     // negotiation complete, and link up; a loss is told once
+          answer = answer | {10'h0, link_up, 2'h0, link_up && !link_lost, 2'h0};
+          link_lost = 1'b0;
+        end
       end
       drives = reading && for_me && at >= 15 && at < 32;      // a 0 in the turnaround, then the 16 bits
       level = at >= 16 && at < 32 && answer[31 - at];

@@ -180,7 +180,11 @@ Images from before [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292
 
 `CLKV_STAT` needs a gPTP partner that is grandmaster.
 The [register map](../reference/REGISTER_MAP.md) explains each field.
-`MAC_STATUS` shows no link here: no processor writes it.
+`MAC_STATUS` (`0x90000110`) is `0xD` with a link and `0xC` without one ([#1379](https://github.com/kebag-logic/milan-fpga/issues/1379)).
+The clock starter reads the PHY for it about every millisecond.
+A loss that the PHY has noticed, or a PHY that no longer answers, shows there within 2 ms.
+The management clock to the PHY runs at 1.5 MHz at most, below the 2.5 MHz that IEEE 802.3 allows.
+Only 1000 Mb/s full duplex counts as a link: at 100 Mb/s it is `0xA`, link down.
 `IMAGE/csr.csv` has the addresses below `0x90000000`.
 
 **Known fault:** LINK2 can lose its link again in the first seconds after it came up ([#1272](https://github.com/kebag-logic/milan-fpga/issues/1272)).

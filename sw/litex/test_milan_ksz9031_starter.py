@@ -34,6 +34,17 @@ and a reset puts every register back, as on the Zynq-7020 test board.
       that holds every setting gets no write, and one that needs them all gets
       the right transmit clock skew
 
+  K12 `link` rises only for a link at 1000 Mb/s full duplex, within three polls;
+      at 100 Mb/s or half duplex it stays 0, and the mode is right all the same
+  K13 a lost link is reported within a poll, and one that was lost and came back
+      between two polls as well; both polls run at the oscillator's three rates
+  K14 one answer that the PHY cannot give changes nothing, in register 1 or 31;
+      two in a row, or a PHY that no longer answers, take the link down
+  K15 `link` is 0 whenever `running` is, falls with it at a stop of the clock,
+      also during a poll, and a PHY after a reset has none until it says so
+  K16 `speed` and `full_duplex` change only while `link` has been 0 for a poll,
+      and `link` rises a poll after them
+
 The PHY's own bits change right at the rising edge of MDC: the datasheet's
 delay tMD3 starts at 0 ns, so the starter must have taken the bit before it.
 
@@ -56,7 +67,9 @@ from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
 PHY_ADDRESS = 2
-CHECKS = tuple(f"K{number}" for number in range(1, 12))
+#: The pause between two looks at the link in this test: 2^13 cycles, as long as two frames.
+POLL_BITS = 13
+CHECKS = tuple(f"K{number}" for number in range(1, 17))
 
 CELLS = """
 module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; assign O = IO; endmodule
@@ -65,12 +78,13 @@ module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; a
 #: The board's side of the pins: the pull-up and the PHY's driver.
 WRAPPER = """
 module bench (input boot_clk, input clk125, input phy_drives, input phy_bit, output mdc, output line, output oe,
-  output running);
+  output running, output link, output [1:0] speed, output full_duplex);
   wire mdio;
   assign mdio = phy_drives ? phy_bit : oe ? 1'bz : 1'b1;
   assign line = oe ? own : phy_drives ? phy_bit : 1'b1;
   wire own;
-  dut u (.boot_clk, .clk125, .oe, .own, .running, .eth_mdio1_mdc(mdc), .eth_mdio1_mdio(mdio));
+  dut u (.boot_clk, .clk125, .oe, .own, .running, .link, .speed, .full_duplex,
+         .eth_mdio1_mdc(mdc), .eth_mdio1_mdio(mdio));
 endmodule
 """
 
@@ -93,11 +107,18 @@ struct Phy {                                 // management slave, sampled at the
   bool stopped = false;                      // the 125 MHz output stands still, whatever its register says
   int skew_at_reset = 0x3def;                // MMD register 2.8 as the board's PHYs have it
   std::map<int, int> left;                   // pad skews that differ from the reset values
-  bool mmd_silent = false, skew_stuck = false;
+  bool mmd_silent = false, skew_stuck = false, for_nobody = false;       // the last: it answers no read any more
   uint32_t in = 0; uint16_t out = 0;
   bool drives = false, level = true;
+  bool link_up = false, link_lost = false;   // the link now, and a loss that register 1 has not told yet
+  std::vector<int> garbled;                  // the next answers of register `garbled_at`, whatever it holds
+  int garbled_at = -1, polls = 0;            // `polls`: answers of register 1
+  void link(int mode) {                      // register 31's bits 6 to 3 for a link in this mode, or 0 for none
+    link_lost |= link_up && !mode; link_up = mode; if (mode) reg[31] = mode;
+  }
   void power_up() {
-    reg = {{0, 0x1140}, {2, 0x0022}, {3, 0x1622}, {4, 0x01e1}, {9, 0x0300}};
+    reg = {{0, 0x1140}, {1, 0x7949}, {2, 0x0022}, {3, 0x1622}, {4, 0x01e1}, {9, 0x0300}, {31, 0x0040}};
+    link_up = link_lost = false;
     mmd = {{0x20000, 0x0009}, {0x20004, 0x0077}, {0x20005, 0x7777}, {0x20006, 0x7777}, {0x20008, skew_at_reset},
            {0x7003c, 0x0006}};
     for (const auto &m : left) mmd[m.first] = m.second;
@@ -130,6 +151,15 @@ struct Phy {                                 // management slave, sampled at the
     if (bit == 14) {
       reading = (in >> 10 & 3) == 2; for_me = (in >> 5 & 31) == ADDRESS;
       asked = in & 31; out = read(asked);
+      if (!reset && reading && for_me && asked == 1) {
+        polls++;
+        out |= link_up ? 0x20 : 0;           // the negotiation is complete
+        out = (out & ~4) | (link_up && !link_lost ? 4 : 0);
+        link_lost = false;
+      }
+      if (reading && for_me && asked == garbled_at && !garbled.empty()) {
+        out = garbled.front(); garbled.erase(garbled.begin());
+      }
       if (!reset && reading && for_me && reads++ == misread) out = ~out;
     }
     if (bit == 32) {
@@ -138,7 +168,7 @@ struct Phy {                                 // management slave, sampled at the
     }
   }
   void answer() {                            // right after the rising edge, tMD3 = 0
-    drives = !reset && bit >= 15 && reading && for_me && !(mmd_silent && asked == 14);
+    drives = !reset && bit >= 15 && reading && for_me && !(mmd_silent && asked == 14) && !for_nobody;
     level = drives && bit >= 16 ? out >> (31 - bit) & 1 : false;
   }
 };
@@ -233,6 +263,114 @@ static bool misread(int n) {
          && until(fresh, 0, true, 12000000) > 0 && fresh.phy.is_set_up();
 }
 
+// The link as the starter reports it, watched at every step.
+enum { GIGABIT = 0x48, GIGABIT_HALF = 0x40, HUNDRED = 0x28, HUNDRED_HALF = 0x20 };
+struct Watch {
+  Board b; int64_t ns = 0, poll;             // `poll`: the longest time from one look at the link to the next
+  int falls = 0; bool ordered = true, held = true;      // K16, K15
+  int link = 0, mode = 5; int64_t link_fell = 0, mode_changed = 0;
+  explicit Watch(int period) {
+    b.period = period; b.phy.set_up();
+    poll = (int64_t(1) << POLL_BITS) * period / 1000 + 5 * 64 * 64 * int64_t(period) / 1000;
+  }
+  void run(int64_t span, bool until_running = false) {
+    for (const int64_t end = ns + span; ns < end && !(until_running && b.t.running); ns++) {
+      b.step(ns);
+      const int mode_now = b.t.speed << 1 | b.t.full_duplex;
+      held &= b.t.running || !b.t.link;
+      if (mode_now != mode) {
+        ordered &= !link && !b.t.link && ns - link_fell >= poll / 4;
+        mode = mode_now; mode_changed = ns;
+      }
+      if (b.t.link != link) {
+        link = b.t.link;
+        if (link) ordered &= ns - mode_changed >= poll / 4; else { link_fell = ns; falls++; }
+      }
+    }
+  }
+  bool start() { run(700 * b.period, true); return b.t.running && !link; }
+  bool up() { b.phy.link(GIGABIT); run(3 * poll); return link && mode == 5; }
+};
+
+static bool link_modes(int period) {         // K12
+  Watch w(period);
+  bool ok = w.start() && w.up();
+  for (int mode : {HUNDRED, GIGABIT_HALF, HUNDRED_HALF}) {
+    w.b.phy.link(0); w.run(2 * w.poll);
+    w.b.phy.link(mode);
+    const int falls = w.falls;
+    w.run(4 * w.poll);
+    ok &= !w.link && w.falls == falls && w.mode == (mode >= 0x40 ? 4 : 2) + (mode >> 3 & 1);
+    w.b.phy.link(0); w.run(2 * w.poll);
+    ok &= w.up();
+  }
+  return ok;
+}
+
+static bool link_losses(int period) {        // K13
+  Watch w(period);
+  bool ok = w.start() && w.up();
+  w.b.phy.link(0); w.run(w.poll);
+  ok &= !w.link && w.falls == 1 && w.up();
+  w.b.phy.link(0); w.b.phy.link(GIGABIT); w.run(w.poll);     // lost and back before the next look
+  ok &= w.falls == 2;
+  w.run(2 * w.poll);
+  return ok && w.link && w.falls == 2;
+}
+
+static bool link_misreads() {                // K14
+  bool ok = true;
+  for (int at : {1, 31})
+    for (int answer : {0xffff, 0x0000, at == 1 ? 0xf96c : 0x0078}) {
+      Watch once(15200), twice(15200);
+      ok &= once.start() && once.up() && twice.start() && twice.up();
+      once.b.phy.garbled_at = twice.b.phy.garbled_at = at;
+      once.b.phy.garbled = {answer}; twice.b.phy.garbled = {answer, answer};
+      once.run(3 * once.poll); twice.run(3 * twice.poll);
+      ok &= once.link && once.falls == 0 && once.b.phy.garbled.empty();
+      ok &= twice.link && twice.falls == 1 && twice.b.phy.garbled.empty();
+    }
+  Watch silent(15200);
+  ok &= silent.start() && silent.up();
+  silent.b.phy.for_nobody = true; silent.run(silent.poll);
+  return ok && !silent.link && silent.falls == 1;
+}
+
+static bool link_with_running() {            // K15
+  bool ok = true;
+  for (int part = 0; part < 16; part++) {    // the clock stops at sixteen moments of a poll
+    Watch w(15200);
+    ok &= w.start() && w.up();
+    w.run(part * w.poll / 16);
+    w.b.phy.stopped = true; w.run(600);
+    ok &= !w.b.t.running && !w.link;
+    w.b.phy.stopped = false; w.run(700 * w.b.period, true); w.run(3 * w.poll);
+    ok &= w.b.t.running && w.link && w.held && w.b.phy.settings == 0;
+  }
+  Watch w(15200);
+  ok &= w.start() && w.up();
+  w.b.phy.reset = true; w.b.phy.drives = false; w.run(50000);
+  w.b.phy.power_up(); w.b.phy.reset = false;
+  w.run(1400 * w.b.period, true); w.run(3 * w.poll);
+  ok &= w.b.t.running && !w.link && w.falls == 1 && w.b.phy.polls > 0;
+  return ok && w.up() && w.held;
+}
+
+static bool link_order() {                   // K16: from one mode to the next, at eleven moments of a poll
+  bool ok = true;
+  for (int part = 0; part < 11; part++) {
+    Watch w(15200);
+    ok &= w.start() && w.up();
+    for (int mode : {HUNDRED, GIGABIT, GIGABIT_HALF, GIGABIT}) {
+      w.run(4 * w.poll + part * w.poll / 11);
+      w.b.phy.reg[31] = mode;                // register 1 tells no loss: the change shows in register 31 alone
+    }
+    w.run(4 * w.poll);
+    ok &= w.link && w.mode == 5 && w.falls == 2 && w.ordered;
+  }
+  return ok;
+}
+
 // K1 to K4 with one rate of the oscillator, added to `held`.
 static void bring_up(int period, bool (&held)[4]) {
   Board b; b.period = period; Vbench &t = b.t; Phy &phy = b.phy; phy.power_up();
@@ -292,6 +430,13 @@ int main() {
   bool k11 = true;
   for (int n = 0; n < 10; n++) k11 &= misread(n);
   ok &= verdict("K11", k11);
+  bool k12 = true, k13 = true;
+  for (int period : {30770, 15200, 10256}) { k12 &= link_modes(period); k13 &= link_losses(period); }
+  ok &= verdict("K12", k12);
+  ok &= verdict("K13", k13);
+  ok &= verdict("K14", link_misreads());
+  ok &= verdict("K15", link_with_running());
+  ok &= verdict("K16", link_order());
   return !ok;
 }
 """
@@ -302,6 +447,7 @@ class QuickStarter(KSZ9031Starter):
 
     WAIT_BITS = 11
     SEEN_BITS = 8
+    POLL_BITS = POLL_BITS
 
 
 class Bench(Module):
@@ -313,14 +459,18 @@ class Bench(Module):
         self.oe = Signal()
         self.own = Signal()
         self.running = Signal()
+        self.link = Signal()
+        self.speed = Signal(2)
+        self.full_duplex = Signal()
         self.submodules.starter = starter = QuickStarter(
             platform.request("eth_mdio", 1), self.clk125, self.boot_clk, PHY_ADDRESS)
         self.comb += [self.running.eq(starter.running), self.oe.eq(starter.frames.mdio_oe),
-                      self.own.eq(starter.frames.mdio_o)]
+                      self.own.eq(starter.frames.mdio_o), self.link.eq(starter.link),
+                      self.speed.eq(starter.speed), self.full_duplex.eq(starter.full_duplex)]
 
     def ios(self) -> set[Signal]:
         """The plain signals, for the generated module's port list."""
-        return {self.boot_clk, self.clk125, self.oe, self.own, self.running}
+        return {self.boot_clk, self.clk125, self.oe, self.own, self.running, self.link, self.speed, self.full_duplex}
 
 
 def generate() -> str:
@@ -334,7 +484,7 @@ def generate() -> str:
 def check(verilog: str, harness: str, work: Path) -> dict[str, bool]:
     """Run the harness on the starter's Verilog: the verdict of each check."""
     sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS,
-               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS))}
+               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS)).replace("POLL_BITS", str(POLL_BITS))}
     return simulate(work, sources, CHECKS)[0]
 
 
@@ -359,21 +509,33 @@ def self_test(work: Path) -> bool:
         (every - {"K1", "K3", "K4", "K6"}, "the transmit clock pad left without its shift", {"TX_SKEW": 15}),
         ({"K5"}, "one fixed word for every PHY",
          {"SETTINGS": [(13, 2), (14, 8), (13, 0x4002), (14, 0x3D8F), *settings]}),
-        (every - {"K1", "K4", "K7", "K9"}, "another skew taken for the one at reset", {"TX_SKEW_AT_RESET": 7}),
+        ({"K2", "K3", "K5", "K6", "K8", "K10", "K11", "K15"}, "another skew taken for the one at reset",
+         {"TX_SKEW_AT_RESET": 7}),
         ({"K3"}, "a stopped clock seen late", {"STILL": 48, "STILL_EDGES": 8}),
         *(({"K8"} if register == skews[-1][0] else {"K8", "K11"},
            f"the pad skews in register 2.{register} not looked at",
            {"PAD_SKEWS": tuple((r, 0, 0) if r == register else (r, bits, value) for r, bits, value in skews)})
           for register, _, _ in skews),
+        ({"K13"}, "a loss that is over when it is read not reported", {"STATUS_UP": 0x0020}),
+        ({"K14"}, "an answer of register 1 that the PHY cannot give believed", {"STATUS_FIXED": (0, 0)}),
         *(({"K10", "K11"}, f"setting {n} of KEPT not looked at",
            {"KEPT": tuple((*k[:2], 0, 0) if k is kept[n] else k for k in kept)}) for n in range(len(kept))),
     )
     texts = (                              # the same with a text of the Verilog and what replaces it
         ({"K7"}, "the word read back not compared", "expected = (answer == skew);", "expected = 1'd1;"),
-        ({"K9", "K10", "K11"}, "a PHY set up at every look", "if (((step == 5'd27) & (~(lost | lost_here)))) begin",
-         "if (1'd0) begin"),
+        ({"K9", "K10", "K11", "K15"}, "a PHY set up at every look",
+         "if (((step == 5'd27) & (~(lost | lost_here)))) begin", "if (1'd0) begin"),
         ({"K10"}, "a transmit clock pad without its shift not set up", "(expected & (answer[9:5] != 4'd12))", "1'd0"),
         ({"K10"}, "the PHY set up without a pause", "paused_next_value1 = 1'd0;", "paused_next_value1 = 1'd1;"),
+        ({"K12", "K16"}, "a link at 100 Mb/s reported as up", "(speed2 == 2'd2)", "1'd1"),
+        ({"K12", "K16"}, "a link at half duplex reported as up",
+         "(speed2 == 2'd2)) & answer[3]);", "(speed2 == 2'd2)));"),
+        ({"K12", "K13", "K14", "K16"}, "no look at the link once it is up",
+         "if ((timer == 13'h1fff)) begin", "if ((timer == 13'h1fff) && ~link1) begin"),
+        ({"K14"}, "the link down at the first answer that the PHY cannot give", "(~up)) : again)", "(~up)) : 1'd1)"),
+        ({"K14"}, "the last link kept when the PHY answers no more", "(~up)) : again)", "(~up)) : 1'd0)"),
+        ({"K15"}, "the link kept while the clock stands still", "if (((~watching) | stands)) begin", "if (1'd0) begin"),
+        ({"K16"}, "another speed published with the link still up", "if ((~link1)) begin", "if (1'd1) begin"),
         ({"K11"}, "the first answer believed", "if (((~expected) & (~again))) begin", "if (1'd0) begin"),
     )
     harness = (                            # the same with a text of the PHY's model

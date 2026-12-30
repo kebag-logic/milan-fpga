@@ -65,12 +65,16 @@ module bench;
 
   // registers of the datapath (docs/reference/REGISTER_MAP.md)
   localparam int SCRATCH_C = CSR_C + 'h00C, IRQ_STATUS_C = CSR_C + 'h010, IRQ_MASK_C = CSR_C + 'h014;
-  localparam int MAC_LO_C = CSR_C + 'h108, MAC_HI_C = CSR_C + 'h10C, RST_EPOCH_C = CSR_C + 'h720;
+  localparam int MAC_LO_C = CSR_C + 'h108, MAC_HI_C = CSR_C + 'h10C, MAC_STATUS_C = CSR_C + 'h110;
+  localparam int RST_EPOCH_C = CSR_C + 'h720;
   localparam int STRM_SEL_C = CSR_C + 'h800, STRM_SNAP_C = CSR_C + 'h804, STRM_CTRL_C = CSR_C + 'h810;
   localparam int STRM_SID_LO_C = CSR_C + 'h814, STRM_SID_HI_C = CSR_C + 'h818;
   localparam int STRM_FMT_LO_C = CSR_C + 'h824, STRM_FMT_HI_C = CSR_C + 'h828, STRM_PDUS_C = CSR_C + 'h858;
   localparam int STRM_CNT_C = CSR_C + 'h830;       // nine counters of the stream's events, MEDIA_LOCKED the first
-  localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS
+  localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS: another speed
+  // MAC_STATUS: full duplex, two bits of speed, link up; and the PHY's register 31, bits 6 to 3
+  localparam logic [3:0] GIGABIT_C = 4'b1101, NO_LINK_C = 4'b1100, HUNDRED_C = 4'b1010;
+  localparam logic [3:0] PHY_GIGABIT_C = 4'b1001, PHY_HUNDRED_C = 4'b0101;
 
   localparam int OFFER_C = 4;                      // clocks from the end of the reset to the first access
 
@@ -249,10 +253,49 @@ module bench;
   endtask
   localparam int BESIDE_FROM_C = -10, BESIDE_TO_C = 60;   // the monitor is done well before the last one
 
-  //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go.
+  //! MAC_STATUS says `want` within some looks of the starter at the PHY.
+  task automatic link_reads(input logic [3:0] want, input string what);
+    logic [31:0] got = '1;
+    for (int n = 0; n < 30 && got !== 32'(want); n++) begin
+      #10us;
+      `HOST.rd(MAC_STATUS_C, got);
+    end
+    need(got === 32'(want), $sformatf("MAC_STATUS reads %h, not %h, %s", got, want, what));
+  endtask
+
+  //! Take every event of the mailbox: how many tell of the link, and what the last of them says.
+  task automatic link_events(output int count, output bit level);
+    logic [31:0] head, tail, word;
+    count = 0; level = 1'b0;
+    `HOST.rd(MBX_C + MBX_REG_EVT_HEAD, head);
+    `HOST.rd(MBX_C + MBX_REG_EVT_TAIL, tail);
+    for (int n = 0; n < MBX_EVT_WORDS && 16'(tail + n) != 16'(head); n += MBX_EV_WORDS) begin
+      `HOST.rd(MBX_C + MBX_EVT_BASE + 4 * ((tail + n) % MBX_EVT_WORDS), word);
+      if (word[MBX_EVREC_W0_TYPE_LSB +: MBX_EVREC_W0_TYPE_WIDTH] != MBX_EV_TYPE_LINK) continue;
+      `HOST.rd(MBX_C + MBX_EVT_BASE + 4 * ((tail + n + 1) % MBX_EVT_WORDS), word);
+      level = word[MBX_EV_LINK_W1_UP_LSB];
+      count = count + 1;
+    end
+    `HOST.wr(MBX_C + MBX_REG_EVT_TAIL, head);
+  endtask
+
+  //! The PHY loses its link and has one in another mode at once, or none. The ARM reads the same everywhere.
+  task automatic relink(input logic [6:3] mode, input logic [3:0] want, input string what);
+    int count; bit level;
+    link_events(count, level);
+    phy.link('0); phy.link(mode);
+    link_reads(want, what);
+    #5us reads(MBX_C + MBX_REG_LINK, 32'(want[0]), {"the mailbox's LINK, ", what});
+    link_events(count, level);
+    need(count == 1 && level == want[0], $sformatf("%0d link events, the last says %b, %s", count, level, what));
+  endtask
+
+  //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go. Then
+  //! the link must be reported.
   task automatic port_ready(input int limit, input string what);
     for (int n = 0; n < limit && !(running && !held_w && !mac_held_w); n += 100) #100;
     need(running && !held_w && !mac_held_w, $sformatf("the port runs %s", what));
+    link_reads(GIGABIT_C, what);
     #20us;
   endtask
 
@@ -374,13 +417,17 @@ module bench;
     `HOST.wr(CHI_C + CHI_REG_IRQ_ENABLE, 1 << CHI_IRQ_ENABLE_CSR_LSB);
     line(1'b0, "with the enables alone");
     for (int n = 1; n <= 2; n++) begin
-      if (n == 1) force dut.link_speed = 2'd1; else force dut.link_speed = 2'd2;
-      line(1'b1, $sformatf("at change %0d of the link", n));
+      relink(n == 1 ? PHY_HUNDRED_C : PHY_GIGABIT_C, n == 1 ? HUNDRED_C : GIGABIT_C,
+             n == 1 ? "at 100 Mb/s, which this port cannot use" : "at 1000 Mb/s again");
+      line(1'b1, $sformatf("at change %0d of the speed", n));
       reads(CHI_C + CHI_REG_IRQ_STATUS, 1 << CHI_IRQ_STATUS_CSR_LSB, "CHI_IRQ_STATUS");
       `HOST.wr(IRQ_STATUS_C, LINK_CHANGE_C);
       line(1'b0, $sformatf("once change %0d is served", n));
     end
     `HOST.wr(CHI_C + CHI_REG_IRQ_ENABLE, 0);
+    relink('0, NO_LINK_C, "without a cable");
+    phy.link(PHY_GIGABIT_C);
+    link_reads(GIGABIT_C, "with the cable again");
 
     check("I5");
     `HOST.wr(SCRATCH_C, 32'h0125_0125);
@@ -391,6 +438,7 @@ module bench;
     // by a timer of its own: in a design that takes its bus clock from there, the next access waits for this
     fork #205us phy.clk125_stopped = 1'b0; join_none
     #5us need(held_w && !running, "the port is held without the 125 MHz");
+    link_reads(NO_LINK_C, "without the 125 MHz");
     every_block();
     `HOST.wr(SCRATCH_C, 32'h0125_0125);
     need(phy.clk125_stopped && clk125_edges == clk125_seen, "every access is over before the 125 MHz comes back");

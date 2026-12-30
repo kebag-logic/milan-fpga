@@ -1816,13 +1816,16 @@ class MilanMAC(LiteXModule):
     the two parameters by which it states its transmit side  -  pass it as
     `MilanNIC(..., board_ports=mac.dp_ports)`.
 
+    `phy_link` is (link up, speed, full duplex) from a block that reads the PHY itself, in any clock
+    (milan_ksz9031_starter.py). Without it software publishes the link in `link_status`.
+
     NOTE (board-gated): the exact `last_be`↔`tkeep` byte-enable mapping and the
     link/speed status (MDIO) are wired to sensible values for elaboration; they are
     validated on hardware (there is no RGMII PHY to exercise in sim). See
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
                  gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
-                 rgmii=None, **_rgmii):
+                 rgmii=None, phy_link=None, **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -2218,11 +2221,11 @@ class MilanMAC(LiteXModule):
         # speed or duplex output. `LiteEthPHYGMII`/`LiteEthPHYMII` carry the TX/RX
         # datapaths, the CRG, and - only when the board routes mdc/mdio - a
         # `LiteEthPHYMDIO`, which is a SOFTWARE BIT-BANG register pair (mdc / mdio_w
-        # {oe,w} / mdio_r), NOT an autoneg-result register. There is no hardware MDIO
-        # master anywhere in the SoC, so the negotiated state only ever exists where
-        # the MDIO transactions happen: through the `phy` register window at
-        # 0xf000_3800. A fabric MDIO poller would be new
-        # SystemVerilog, i.e. a different lane - see docs/testing/MILAN_V12_AUDIT_2026-08-16.md.
+        # {oe,w} / mdio_r), NOT an autoneg-result register. So the negotiated state
+        # only exists where the MDIO transactions happen: in software, through the `phy`
+        # register window at 0xf000_3800. The one exception is a board whose fabric owns
+        # the PHY's management bus: its block reads the link itself and gives `phy_link`
+        # (#1379, milan_ksz9031_starter.py), and then there is no such register.
         #
         # Before this register the three datapath status inputs were CONSTANTS
         # (`i_link_up = 1`, `i_full_duplex = 1`, `i_mac_speed` = a per-board build-time
@@ -2242,24 +2245,32 @@ class MilanMAC(LiteXModule):
         # A PHY without an MDIO pair has no firmware owner; it keeps reset 1
         # (mac_link_status.py).
         self.fw_link_owner = bool(fw_link_owner) and hasattr(self.phy, "mdio")
-        self.link_status = CSRStorage(fields=[
-            CSRField("link_up", size=1, offset=0,
-                     reset=mac_link_status.link_up_reset(self.fw_link_owner),
-                     description="PHY link is up (MAC_STATUS[0]). Software-published "
-                                 "from the MDIO autoneg result; reset 0 where firmware "
-                                 "owns the PHY (#972), else 1 = the pre-2026-07-26 "
-                                 "hardwired constant."),
-            CSRField("speed", size=2, offset=1,
-                     reset=mac_link_status.speed_reset(phy_model),
-                     description="Negotiated speed (MAC_STATUS[2:1]): 0=10, 1=100, "
-                                 "2=1000 Mb/s. Feeds milan_csr i_speed, hence "
-                                 "o_mac_is_1g (REQ-MAC-03) unless MAC_CTRL[5] "
-                                 "manual-override is set. Reset = the board's PHY "
-                                 "wiring (mii -> 100, gmii -> 1000)."),
-            CSRField("full_duplex", size=1, offset=3, reset=mac_link_status.full_duplex_reset(),
-                     description="Full-duplex indication (MAC_STATUS[3])."),
-        ], description="PHY/MAC link status published by software (MDIO). See "
-                       "MAC_STATUS 0x110 in docs/reference/REGISTER_MAP.md.")
+        if phy_link is None:
+            self.link_status = CSRStorage(fields=[
+                CSRField("link_up", size=1, offset=0,
+                         reset=mac_link_status.link_up_reset(self.fw_link_owner),
+                         description="PHY link is up (MAC_STATUS[0]). Software-published "
+                                     "from the MDIO autoneg result; reset 0 where firmware "
+                                     "owns the PHY (#972), else 1 = the pre-2026-07-26 "
+                                     "hardwired constant."),
+                CSRField("speed", size=2, offset=1,
+                         reset=mac_link_status.speed_reset(phy_model),
+                         description="Negotiated speed (MAC_STATUS[2:1]): 0=10, 1=100, "
+                                     "2=1000 Mb/s. Feeds milan_csr i_speed, hence "
+                                     "o_mac_is_1g (REQ-MAC-03) unless MAC_CTRL[5] "
+                                     "manual-override is set. Reset = the board's PHY "
+                                     "wiring (mii -> 100, gmii -> 1000)."),
+                CSRField("full_duplex", size=1, offset=3, reset=mac_link_status.full_duplex_reset(),
+                         description="Full-duplex indication (MAC_STATUS[3])."),
+            ], description="PHY/MAC link status published by software (MDIO). See "
+                           "MAC_STATUS 0x110 in docs/reference/REGISTER_MAP.md.")
+            link_fields = self.link_status.fields
+        else:
+            # #1379: the owner of the PHY's management bus reports the link itself, so there is no register to publish
+            # it in. Its three outputs, in its own clock, change in an order that lets each cross alone.
+            link_fields = Record([("link_up", 1), ("speed", 2), ("full_duplex", 1)], name="phy_link")
+            for (name, *_), reported, reset in zip(link_fields.layout, phy_link, (0, 2, 1)):
+                self.specials += MultiReg(reported, getattr(link_fields, name), reset=reset)
         # The register lives in `sys`; the datapath samples in `milan_cd`. `speed` is
         # already 2-FF synchronised inside milan_datapath (`mac_speed_cdc`), so it goes
         # across raw - exactly as the constant did. The two single-bit lanes are NOT
@@ -2271,12 +2282,12 @@ class MilanMAC(LiteXModule):
         # with a degenerate name in the generated .v (`wire milanmac;` - verified).
         link_up_cd     = Signal(name="link_up_cd")
         full_duplex_cd = Signal(name="full_duplex_cd")
-        link_up_src    = self.link_status.fields.link_up
+        link_up_src    = link_fields.link_up
         mode_grant = Signal()
         mode_request = Signal()
         if phy_model == "gmii_mii":
             # Request and grant stay asserted across the asynchronous round trip.
-            self.mode = _mac_mode(link_up_src, self.link_status.fields.speed, self.link_status.fields.full_duplex)
+            self.mode = _mac_mode(link_up_src, link_fields.speed, link_fields.full_duplex)
             self.specials += [MultiReg(mode_grant, self.mode.grant), MultiReg(self.reinit, self.mode.busy)]
             self.specials += MultiReg(self.mode.guard_request, mode_request, odomain=milan_cd)
             self.comb += [
@@ -2287,7 +2298,7 @@ class MilanMAC(LiteXModule):
             link_up_src = self.mode.link_up_o
         self.specials += [
             MultiReg(link_up_src,                         link_up_cd,     odomain=milan_cd),
-            MultiReg(self.link_status.fields.full_duplex, full_duplex_cd, odomain=milan_cd),
+            MultiReg(link_fields.full_duplex, full_duplex_cd, odomain=milan_cd),
         ]
 
         # ---- RMON event pulses (STAT window 0x210..0x230 / STATS_CAP 0x204) -------
@@ -2504,7 +2515,7 @@ class MilanMAC(LiteXModule):
             # `i_i_mac_events = 0` until 2026-07-26 - the tie that made a
             # fully-tested counter block dead in silicon). `cap` tells software
             # which of the nine lanes those pulses actually cover.
-            i_i_mac_speed = self.link_status.fields.speed,
+            i_i_mac_speed = link_fields.speed,
             i_i_link_up = link_up_cd, i_i_full_duplex = full_duplex_cd,
             i_i_mac_events = mac_events,
             i_i_mac_events_cap = mac_events_cap,

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Start a KSZ9031RNX whose 125 MHz output is the design's only clock.
+"""Start a KSZ9031RNX whose 125 MHz output is the design's only clock, and report its link.
 
 The Zynq-7020 test board straps that output off, so after every PHY reset it stands
 still until bit 1 of MMD register 2.0 is written. Nothing clocked by it can do
@@ -15,7 +15,7 @@ It works in three steps:
      (`TX_SKEW`), writes `SETTINGS`, and so makes the PHY negotiate its link again.
   3. RUN. `running` rises once the clock has been seen to toggle for a while. It
      is meant to hold the design's PLL, or at least the Ethernet port, in reset
-     while it is 0.
+     while it is 0. The block now reads the link, see LINK.
 
 When the clock stops, `running` falls and the block looks again at once. A PHY
 that kept its settings gets no write and keeps its link (#1328): neither a short
@@ -35,10 +35,23 @@ that are not documented. If any field holds another value than it should, or the
 word read back is another one, the block writes no setting and starts again from
 the wait: `running` stays 0. A reset of the PHY then puts its own values back.
 
+LINK. While `running` is 1 the block reads register 1 every 0.3 to 1 ms and, when
+that says "up", register 31, and publishes `link`, `speed` and `full_duplex`.
+`link` is 1 only for a negotiated link at 1000 Mb/s full duplex, the one mode
+this port has. Register 1 keeps a loss until it is read, so a loss shorter than
+the poll is reported too. `link` falls with `running`, at a reading that says
+"down", and after two readings in a row that these registers cannot give.
+
+The three outputs may cross to another clock through plain synchronizers: a new
+speed appears only while `link` has been 0 for at least one poll, and `link`
+rises one poll later at the earliest.
+
 It owns the management bus for good: no other master may drive these pins.
 """
 
-from typing import Any
+from functools import reduce
+from operator import or_
+from typing import Any, NamedTuple
 
 from migen import Case, Cat, ClockDomain, ClockDomainsRenamer, Constant, If, Mux, Signal, log2_int
 from migen.fhdl.specials import Tristate
@@ -93,6 +106,14 @@ KEPT = (
 )
 
 
+#: Register 1, basic status: bits 15 and 0 are fixed in this PHY, so another pair of values is no answer of it.
+STATUS_FIXED = (0x8001, 0x0001)
+#: Negotiation complete, and link up; the PHY holds a 0 in the second until it is read.
+STATUS_UP = 0x0024
+#: Register 31, PHY control: one of the bits 6, 5 and 4 is the speed, 1000, 100 or 10 Mb/s. Bit 3 is full duplex.
+SPEEDS = {0b100: 2, 0b010: 1, 0b001: 0}
+
+
 class _ManagementFrames(LiteXModule):
     """IEEE 802.3 clause 22 frames in the `boot` domain: `go` for one cycle sends one, `busy` until it is over.
 
@@ -142,10 +163,44 @@ class _ManagementFrames(LiteXModule):
         ]
 
 
-class KSZ9031Starter(LiteXModule):
-    """`running` is 1 while `clk125` toggles.
+class _Sequence(NamedTuple):
+    """What the starter does with the PHY's registers, step by step. The last two steps read the link."""
 
-    `boot_clk` clocks the block; the constants below count its cycles.
+    steps: list[tuple[int, Any]]            # (register, value) to write, or (register, None) to read
+    answers: dict[int, tuple[int, int]]     # what a read must give: (bits, value)
+    skew_before: int                        # reads the transmit clock pad's skew before it is written
+    settings: tuple[int, ...]               # read what the PHY keeps only while it has its power
+    looked: int                             # the last step of a look
+    skew_after: int                         # reads the skew back
+    set_up: int                             # the last step of the set-up
+
+
+def _sequence(skew: Signal) -> _Sequence:
+    """The steps, with `skew` as the word written for the transmit clock pad."""
+    steps = [(2, None)]
+    answers = {0: (0xFFFF, PHY_ID1)}
+    for register, bits, value in PAD_SKEWS:
+        steps += [*_mmd_at(2, register), (14, None)]
+        answers[len(steps) - 1] = (bits, value)
+    skew_before = len(steps) - 1
+    settings = []
+    for way, register, bits, value in KEPT:
+        steps += [*way, (register, None)]
+        answers[len(steps) - 1] = (bits, value)
+        settings.append(len(steps) - 1)
+    looked = len(steps) - 1
+    steps += [*_mmd_at(2, PAD_SKEWS[-1][0]), (14, skew), (14, None)]
+    skew_after = len(steps) - 1
+    steps += SETTINGS
+    set_up = len(steps) - 1
+    steps += [(1, None), (31, None)]
+    return _Sequence(steps, answers, skew_before, tuple(settings), looked, skew_after, set_up)
+
+
+class KSZ9031Starter(LiteXModule):
+    """`running` is 1 while `clk125` toggles; `link`, `speed` (0, 1, 2: 10, 100, 1000 Mb/s) and `full_duplex` with it.
+
+    `boot_clk` clocks the block and its outputs; the constants below count its cycles.
     """
 
     #: `boot_clk` cycles per half period of MDC: 1.5 MHz at the oscillator's fastest, 98 MHz; the PHY takes 10 MHz.
@@ -163,72 +218,32 @@ class KSZ9031Starter(LiteXModule):
     WAIT_BITS = 22
     #: 2^SEEN_BITS cycles the clock must toggle before it counts.
     SEEN_BITS = 12
+    #: 2^POLL_BITS cycles between two looks at the link: 0.34 to 1.0 ms, and up to 0.5 ms more for the frames.
+    POLL_BITS = 15
 
     def __init__(self, pads: Any, clk125: Signal, boot_clk: Signal, phy_address: int) -> None:
         self.running = Signal()
+        self.link = Signal()
+        self.speed = Signal(2, reset=2)
+        self.full_duplex = Signal(reset=1)
         self.cd_boot = ClockDomain(reset_less=True)
         self.cd_seen = ClockDomain(reset_less=True)
         self.comb += [self.cd_boot.clk.eq(boot_clk), self.cd_seen.clk.eq(clk125)]
 
-        # Does the clock toggle? Its sixteenth, sampled by the oscillator.
-        divided = Signal(4)
-        level = Signal()
-        level_before = Signal()
-        edge = Signal()
-        still = Signal(max=self.STILL + 1, reset=self.STILL)
-        still_limit = Signal(max=self.STILL + 1, reset=self.STILL)
-        toggles = Signal()
-        self.sync.seen += divided.eq(divided + 1)
-        self.specials += MultiReg(divided[3], level, "boot")
-        self.sync.boot += [
-            level_before.eq(level),
-            If(edge, still.eq(0)).Elif(still != self.STILL, still.eq(still + 1)),
-        ]
-        self.comb += [edge.eq(level != level_before), toggles.eq(still < still_limit)]
-
-        # The sequence: (register, value) to write, or (register, None) to read. `answers` has what a read must give.
+        toggles, edge, still_limit = self._watch_clock()
         skew = Signal(16)
-        steps = [(2, None)]
-        answers = {0: (0xFFFF, PHY_ID1)}
-        for register, bits, value in PAD_SKEWS:
-            steps += [*_mmd_at(2, register), (14, None)]
-            answers[len(steps) - 1] = (bits, value)
-        skew_before = len(steps) - 1
-        settings = []
-        for way, register, bits, value in KEPT:
-            steps += [*way, (register, None)]
-            answers[len(steps) - 1] = (bits, value)
-            settings.append(len(steps) - 1)
-        looked = len(steps) - 1
-        steps += [*_mmd_at(2, PAD_SKEWS[-1][0]), (14, skew), (14, None)]
-        skew_after = len(steps) - 1
-        steps += SETTINGS
-        step = Signal(max=len(steps))
+        plan = _sequence(skew)
+        read_status, read_mode = len(plan.steps) - 2, len(plan.steps) - 1
+        step = Signal(max=len(plan.steps))
         self.frames = frames = _ManagementFrames(pads, phy_address, self.MDC_HALF, self.SAMPLE)
         self.comb += Case(step, {
             n: [frames.register.eq(register), frames.read.eq(1) if value is None else frames.value.eq(value)]
-            for n, (register, value) in enumerate(steps)})
-        # A PHY that is silent reads as all ones.
-        field = frames.answer[5:10]
-        expected = Signal()
-        checks = {n: expected.eq((frames.answer & bits) == value) for n, (bits, value) in answers.items()}
-        checks[skew_before] = expected.eq(((frames.answer & PAD_SKEWS[-1][1]) == PAD_SKEWS[-1][2])
-                                          & ((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)))
-        self.comb += Case(step, {
-            **checks,
-            skew_after: expected.eq(frames.answer == skew),
-            "default": expected.eq(1),
-        })
-        lost_here = Signal()               # this answer shows a setting that the PHY has lost
-        self.comb += Case(step, {
-            skew_before: lost_here.eq(expected & (field != TX_SKEW)),
-            **{n: lost_here.eq(~expected) for n in settings},
-            "default": lost_here.eq(0),
-        })
+            for n, (register, value) in enumerate(plan.steps)})
+        expected, lost_here = self._judge(step, plan, skew)
         again = Signal()                   # the register is being read for the second time
         lost = Signal()                    # this look has found a lost setting
         paused = Signal()                  # the PHY had its pause before this look
-        timer = Signal(self.WAIT_BITS)
+        timer = Signal(max(self.WAIT_BITS, self.POLL_BITS))
         seen = Signal(self.SEEN_BITS)
         self.fsm = fsm = ClockDomainsRenamer("boot")(FSM(reset_state="WAIT"))
         look = [NextValue(step, 0), NextValue(lost, 0), NextState("SEND")]
@@ -244,31 +259,120 @@ class KSZ9031Starter(LiteXModule):
             NextValue(seen, 0),
             If(~frames.busy,
                 NextValue(again, ~expected & ~again),
-                If(step == skew_before,
+                If(step == plan.skew_before,
                     NextValue(skew, Cat(frames.answer[:5], Constant(TX_SKEW, 5), frames.answer[10:]))),
                 If(~expected & ~again,
                     NextState("SEND")
                 ).Elif(~expected & ~lost_here,
                     NextState("WAIT")
-                ).Elif((step == looked) & ~(lost | lost_here),
+                ).Elif((step == plan.looked) & ~(lost | lost_here),
                     NextState("CHECK")
-                ).Elif((step == looked) & ~paused,
+                ).Elif((step == plan.looked) & ~paused,
                     NextState("WAIT")
-                ).Elif(step == len(steps) - 1,
+                ).Elif(step == plan.set_up,
                     NextState("CHECK")
                 ).Else(NextValue(lost, lost | lost_here), NextValue(step, step + 1), NextState("SEND"))))
         fsm.act("CHECK",
             NextValue(timer, timer + 1),
             If(toggles, NextValue(seen, seen + 1)).Else(NextValue(seen, 0)),
-            If(seen == 2**self.SEEN_BITS - 1, NextState("RUN")
+            If(seen == 2**self.SEEN_BITS - 1, NextValue(timer, 0), NextState("RUN")
             ).Elif(timer == 2**self.WAIT_BITS - 1, NextValue(timer, 0), NextState("WAIT")))
+        # From here on `running` is 1. A stop of the clock during a frame is acted on at once, and the frame ends first.
+        watching = Signal()
+        kept_on = Signal(reset=1)          # the clock has not stood still since the check
+        stands = Signal()
+        self.comb += [watching.eq(fsm.ongoing("RUN") | fsm.ongoing("ASK") | fsm.ongoing("ASKED")),
+                      stands.eq(~(toggles & kept_on))]
+        self.sync.boot += kept_on.eq(~watching | ~stands)
         fsm.act("RUN",
-            NextValue(timer, 0),
+            NextValue(timer, timer + 1),
             NextValue(paused, 0),
-            If(~toggles, *look))
+            NextValue(step, read_status),
+            NextValue(again, 0),
+            If(stands, *look
+            ).Elif(timer == 2**self.POLL_BITS - 1, NextState("ASK")))
+        fsm.act("ASK",
+            frames.go.eq(1),
+            NextState("ASKED"))
+        valid = Signal()                   # the PHY can give this answer
+        up = Signal()                      # register 1 says that there is a link
+        judged = Signal()
+        one_speed = [frames.answer[4:7] == bits for bits in SPEEDS]
+        self.comb += [
+            judged.eq(fsm.ongoing("ASKED") & ~frames.busy & ~stands),
+            If(step == read_status,
+                valid.eq((frames.answer & STATUS_FIXED[0]) == STATUS_FIXED[1]),
+                up.eq((frames.answer & STATUS_UP) == STATUS_UP)
+            ).Else(valid.eq(reduce(or_, one_speed))),
+        ]
+        fsm.act("ASKED",
+            NextValue(timer, 0),
+            If(~frames.busy,
+                NextValue(again, ~valid),
+                If(stands, NextValue(again, 0), *look
+                ).Elif(~valid & ~again, NextState("ASK")
+                ).Elif(valid & up, NextValue(step, read_mode), NextState("ASK")
+                ).Else(NextState("RUN"))))
+        self._publish(judged & valid & (step == read_mode),
+                      judged & Mux(valid, (step == read_status) & ~up, again), frames.answer)
         # A flip-flop, because it goes to asynchronous resets.
-        self.sync.boot += self.running.eq(fsm.ongoing("RUN") & toggles)
-        self._measure(fsm.ongoing("CHECK"), fsm.ongoing("RUN"), edge, still_limit)
+        self.sync.boot += [self.running.eq(watching & ~stands), If(~watching | stands, self.link.eq(0))]
+        self._measure(fsm.ongoing("CHECK"), watching, edge, still_limit)
+
+    def _watch_clock(self) -> tuple[Signal, Signal, Signal]:
+        """Whether the clock toggles, by its sixteenth sampled by the oscillator; an edge of that; the limit for it."""
+        divided = Signal(4)
+        level = Signal()
+        level_before = Signal()
+        edge = Signal()
+        still = Signal(max=self.STILL + 1, reset=self.STILL)
+        still_limit = Signal(max=self.STILL + 1, reset=self.STILL)
+        toggles = Signal()
+        self.sync.seen += divided.eq(divided + 1)
+        self.specials += MultiReg(divided[3], level, "boot")
+        self.sync.boot += [
+            level_before.eq(level),
+            If(edge, still.eq(0)).Elif(still != self.STILL, still.eq(still + 1)),
+        ]
+        self.comb += [edge.eq(level != level_before), toggles.eq(still < still_limit)]
+        return toggles, edge, still_limit
+
+    def _judge(self, step: Signal, plan: _Sequence, skew: Signal) -> tuple[Signal, Signal]:
+        """Whether the answer is the one that `step` expects, and whether it shows a setting that the PHY has lost."""
+        answer = self.frames.answer
+        # A PHY that is silent reads as all ones.
+        field = answer[5:10]
+        expected = Signal()
+        checks = {n: expected.eq((answer & bits) == value) for n, (bits, value) in plan.answers.items()}
+        checks[plan.skew_before] = expected.eq(((answer & PAD_SKEWS[-1][1]) == PAD_SKEWS[-1][2])
+                                               & ((field == TX_SKEW_AT_RESET) | (field == TX_SKEW)))
+        self.comb += Case(step, {
+            **checks,
+            plan.skew_after: expected.eq(answer == skew),
+            "default": expected.eq(1),
+        })
+        lost_here = Signal()               # this answer shows a setting that the PHY has lost
+        self.comb += Case(step, {
+            plan.skew_before: lost_here.eq(expected & (field != TX_SKEW)),
+            **{n: lost_here.eq(~expected) for n in plan.settings},
+            "default": lost_here.eq(0),
+        })
+        return expected, lost_here
+
+    def _publish(self, mode: Any, down: Any, answer: Signal) -> None:
+        """Take over what a poll has found, in the order that the crossing needs.
+
+        `mode` when `answer` is a good one of register 31, `down` when this reading takes the link down.
+        """
+        speed = Signal(2)
+        self.comb += Case(answer[4:7], {bits: speed.eq(value) for bits, value in SPEEDS.items()})
+        same = (speed == self.speed) & (answer[3] == self.full_duplex)
+        self.sync.boot += [
+            If(mode,
+                self.link.eq(same & (speed == 2) & answer[3]),
+                If(~self.link, self.speed.eq(speed), self.full_duplex.eq(answer[3]))),
+            If(down, self.link.eq(0)),
+        ]
 
     def _measure(self, measuring: Signal, keep: Signal, edge: Signal, still_limit: Signal) -> None:
         """Set `still_limit` to the cycles that STILL_EDGES edges take, from the quickest MEASURED_EDGES of the check.

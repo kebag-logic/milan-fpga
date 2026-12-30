@@ -228,6 +228,11 @@ DEFECTS = {
     # the starter finds nothing in order and sets the PHY up at every look
     "set-up-every-time": Defect("image", frozenset({"I5"}), (
         ("if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)))) begin", "if (1'b0) begin"),)),
+    # the link reported as it was before #1379: always up, and at a speed fixed by the build
+    "link-always-up": Defect("image", frozenset({"I5", "I6"}), (
+        (".i_link_up            (design_milanmac_link_up_cd)", ".i_link_up            (1'd1)"),)),
+    "link-speed-fixed": Defect("image", frozenset({"I6"}), (
+        (".i_mac_speed          (design_milanmac_phy_link_speed)", ".i_mac_speed          (2'd2)"),)),
     "receive-clock-not-stopped": Defect("image", frozenset({"I3", "I4"}), (
         ("if (rxc_stopped) begin", "if (1'b0) begin"),), bench="phy.sv"),
     "first-access-late": Defect("image", frozenset({"I2"}), (

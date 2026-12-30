@@ -27,10 +27,15 @@ def add_clocks(host: Any, platform: Platform, port: int, clock_source: str) -> N
 
 
 def add_port(host: Any, platform: Platform, port: int) -> None:
-    """Add the RGMII port, as `host.mac`, held in reset until the starter has set the PHY up."""
+    """Add the RGMII port, as `host.mac`, held in reset until the starter has the PHY as it should be.
+
+    The starter also reports the port's link.
+    """
+    starter = host.crg.starter
     host.mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd="milan", phy_index=port, phy_model="rgmii",
                         rgmii=(host.crg.cd_rgmii_tx.clk, host.crg.cd_rgmii_tx_io.clk,
-                               host.crg.starter.running, RX_TAP[port]))
+                               starter.running, RX_TAP[port]),
+                        phy_link=(starter.link, starter.speed, starter.full_duplex))
     add_rgmii_constraints(platform, host.crg, port)
     add_servo_reset_constraints(platform, host.crg)
 
