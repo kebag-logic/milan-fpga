@@ -75,6 +75,20 @@ each case must end in one episode, and the next exchange must reach the pads.
 On the switch build the same mode is an expected failure owed to #1058: the
 live switch's transmit wiring loses the next exchange, and a pass is refused.
 
+Every run also steps the PHC inside our own answer to a peer's request (#1337),
+by software's way (a settime) and by the servo's (an adjust). The step comes at
+ten times after the request, in the clock of the request's first beat, in the
+clock in which the engine takes the arrival time, and once while three requests
+wait. An answer that the step falls into must stay without its Follow_Up; every
+other one must be complete and true. Eight controls plant a wrong mark.
+
+`make step-sweep` puts that step at every clock, from before the request's first
+beat to behind the launch, for one request and for three directly after one
+another. The marks move in single clocks, so a wrong one can be wrong in one
+clock only. Eight parts share the clocks and run side by side, and the first
+wrong case ends its part. Four controls plant such marks. The default target
+runs it once, on the 1 Gbit/s shape.
+
 `make run-switch` builds the AX7101's switching chain (#1032), deferred to
 #1058 and in no shipping image: the plane and
 observer armed to switch, once at GMII and once at MII. Its plane adds the
@@ -82,6 +96,14 @@ AX7101's egress latency at each shape, 219 ns at GMII and 568 ns at MII, and
 the oracle subtracts the one in force. So an egress pair applied from the
 other shape moves the mean by 349 ns, and its control
 (`switch_mii_egress_unapplied`) fails the bias check.
+
+At GMII the switch build also runs `--old-answer` (#1347). Our answer waits
+behind other traffic when the link goes down, and leaves after it is back. The
+peer's next request carries the same sequenceId, so the old answer's result can
+meet the new answer. The new answer's Follow_Up must be true, at eight distances
+between the two. It may be missing only when the results meet. The run prints how
+often they met. Its control (`barrier_leaves_the_waiting_entries`) lets the old
+frame keep its time.
 
 ## What it proves, and what it does not
 

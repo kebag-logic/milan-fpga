@@ -59,10 +59,10 @@ which drives the render channel map. That module goes with the wrapper: in the
 split, the firmware's AECP owner applies the #637 restore (#637), so map
 persistence keeps one owner. A G cone therefore stops at the nets
 ``REMOVED_WITH_WRAPPER`` names, and at the locals sv2v makes inside the block
-(``u_map_records.amr_fsm.``). Each named net must be reached by a G cone of the
-shape, and each must be a net of the map writer (``u_map_records.amr_``). ACCEPTANCE ITEM
-OF THE PLACEMENT SWITCH: its split elaboration drops this exclusion, and
-the census passes without it.
+(``u_chan_maps.u_map_records.amr_fsm.``). Each named net must be reached by a G
+cone of the shape, and each must be a net of the map writer
+(``u_chan_maps.u_map_records.amr_``). ACCEPTANCE ITEM OF THE PLACEMENT SWITCH:
+its split elaboration drops this exclusion, and the census passes without it.
 
 THE REBOOT EXCLUSION (#665, #787, #871).
 The processor's AECP REBOOT request (reboot_req_o, #787) drives
@@ -123,9 +123,10 @@ G_MEMORY = frozenset({
     "o_nvm_mem_req_valid", "o_nvm_mem_req_addr", "o_nvm_mem_req_beats", "o_nvm_mem_rsp_ready",
     "o_nvm_mem_wr_valid", "o_nvm_mem_wr_addr", "o_nvm_mem_wr_data", "o_nvm_mem_wr_strb",
 })
-#: The map writer and restore's instance in the datapath: a net of it reads
-#: ``u_map_records.<net>`` once the all-fabric scope is dropped.
-MAP_WRITER = "u_map_records."
+#: The map writer and restore's instance, in the channel maps' instance in the
+#: datapath: a net of it reads ``u_chan_maps.u_map_records.<net>`` once the
+#: all-fabric scope is dropped.
+MAP_WRITER = "u_chan_maps.u_map_records."
 #: The map writer's nets a G cone stops at (block amr_fsm, removed with the
 #: wrapper; owed to the placement switch), and the scope of the locals sv2v
 #: makes inside that block.

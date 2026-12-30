@@ -18,6 +18,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
+- **[Unreleased - gPTP pin 24e1d387](#unreleased---gptp-pin-24e1d387)** -- No false turnaround across a step.
 - **[Unreleased - gPTP pin 488cca09](#unreleased---gptp-pin-488cca09)** -- A neighbor's clock step keeps asCapable.
 - **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
@@ -196,6 +197,20 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Milan's one notification per second and descriptor stands.
 - Once in 49.7 days one may wait 4 s.
 - `GET_COUNTERS` always answered with the current counts.
+
+## Unreleased - gPTP pin 24e1d387
+
+- gPTP `24e1d387` brings PR #128, for #1337 and #1343.
+- A step of our clock can fall inside an exchange.
+- In our answer it falsified the turnaround time.
+- The neighbour then computed a wrong link delay.
+- Now such an answer gets no Pdelay_Resp_Follow_Up.
+- The neighbour counts one lost response.
+- In our own exchange a settime falsified our delay.
+- That could drop asCapable for two exchanges.
+- Now such an exchange measures nothing.
+- The last good delay stays.
+- The servo's steps and a settime from software count.
 
 ## Unreleased - gPTP pin 488cca09
 
