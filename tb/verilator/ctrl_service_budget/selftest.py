@@ -50,6 +50,7 @@ from selftest_answers import answer_checks  # noqa: E402
 from selftest_catches import catch_checks  # noqa: E402
 from selftest_maximum import maximum_checks, opening_checks, stimulus_checks  # noqa: E402
 from selftest_notice import notice_checks  # noqa: E402
+from selftest_layouts import layout_checks  # noqa: E402
 from selftest_polls import polls_checks  # noqa: E402
 from selftest_proof import proof_checks, span_checks  # noqa: E402
 from load_grade import ceiling_checks  # noqa: E402
@@ -859,8 +860,8 @@ def built(bdir: Path, *flags: str) -> tuple[str, dict]:
     The image, the XIP relink, the symbols and the native model are placeholder
     files, the SoC export records the selection it is handed, as
     split_soc.build records it in soc.json (a CPU in a domain other than sys
-    at the Milan clock, as a SoC that left it there would), and the ledgered plan patches
-    nothing. The run's selection, the mailbox contract, the input digests and
+    at the Milan clock, as a SoC that left it there would), and the ledger is empty and its
+    plan patches nothing. The run's selection, the mailbox contract, the input digests and
     build.json are run.main's and build.build's own.
     """
     soc = types.ModuleType('split_soc')
@@ -873,6 +874,7 @@ def built(bdir: Path, *flags: str) -> tuple[str, dict]:
         addresses=soc.fixture_addresses(build_dir / soc.FLASH_MAP),
         memory_regions=[[0x01000000, 1, 'rxc' if core.xip else 'r', 'p']])
     soc.ledgered_plan = lambda name: contextlib.nullcontext()
+    soc.milan_soc = types.SimpleNamespace(ctrl_memory=types.SimpleNamespace(LEDGERED={}))
     stubs = dict(
         flash_map=lambda generated, shape: [write(generated / name, b'map') for name in build.FLASH_MAP_FILES]
         and generated,
@@ -940,7 +942,7 @@ GROUPS: tuple[selftest_catches.Group, ...] = (
     lambda: held_load_checks(SYS_HZ, CPU_HZ), lambda: burst_checks(sys.modules[__name__]),
     lambda: notice_checks(synthetic, one, tx_sequence, aem_response, points(json.loads(ORACLE.read_text()))),
     lambda: catch_checks(grade.Refusal, marker_checks), lambda: proof_checks(sys.modules[__name__]),
-    span_checks,
+    span_checks, layout_checks,
 )
 
 

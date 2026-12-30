@@ -178,10 +178,15 @@ The [register map](../reference/REGISTER_MAP.md) explains each field.
 `MAC_STATUS` shows no link here: no processor writes it.
 `IMAGE/csr.csv` has the addresses below `0x90000000`.
 
-**Known fault:** LINK2 can lose its link again in the first seconds after a load ([#1272](https://github.com/kebag-logic/milan-fpga/issues/1272)).
-It did so in 5 of 17 loads on a direct cable, and in 0 of 9 through a network tap.
-The link comes back by itself.
+**Known fault:** LINK2 can lose its link again in the first seconds after it came up ([#1272](https://github.com/kebag-logic/milan-fpga/issues/1272)).
+On a direct cable it did so in 5 of 17 loads, and later in 5 of 10. Through a network tap it was 0 of 9.
+The link comes back by itself, and can be lost once more.
 Start a measurement only after 60 s of link without a loss.
+
+**Limit:** the design runs on the PHY's clock.
+A pause of that clock of 0.25 to 0.75 us or more resets the design, and the link negotiates again ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
+`RST_EPOCH` (`0x90000720`) counts these resets.
+Read it before and after a measurement: with another count, the measurement is void.
 
 The gPTP latencies of this port are not calibrated.
 So its times are off by an unknown constant.

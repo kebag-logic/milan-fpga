@@ -87,17 +87,39 @@ class SymbolicScope(Scope):
         return unknown_vec(width)
 
 
+def loaded_by_read(statements: list[Statement], scope: Scope) -> set[str]:
+    """Flops that the read of `scope`'s address loads directly from an input
+    port. This read returns the loaded value, so their reset value never shows.
+    A flop that only another address loads is not one of them: it still holds
+    its reset value here. A condition the address does not decide counts as met."""
+    found: set[str] = set()
+    for st in statements:
+        if isinstance(st, If):
+            truth = evaluate(st.cond, scope).truth()
+            if truth is not False:
+                found |= loaded_by_read(st.then, scope)
+            if truth is not True:
+                found |= loaded_by_read(st.other, scope)
+        elif isinstance(st, Assign) and st.value[0] == "id" and st.value[1].startswith("i_"):
+            found.add(st.target)
+    return found
+
+
 class ResetScope(SymbolicScope):
     """The state after reset: flops hold their reset clause's value. An input,
     a flop with no reset clause, or a flop the read itself loads from an input,
     stays unknown."""
+
+    def __init__(self, facts: RtlFacts, known: dict[str, Vec]) -> None:
+        super().__init__(facts, known)
+        self.loaded = loaded_by_read(facts.read_loads, SymbolicScope(facts, known))
 
     def lookup(self, name: str) -> Vec | list[Vec]:
         """Known names, then reset clauses, then wires, else unknown."""
         value = self.constant(name)
         if value is not None:
             return value
-        if name in self.f.read_loaded:
+        if name in self.loaded:
             return self.unset(name)
         if name in self.f.resets:
             return evaluate(self.f.resets[name], self).resized(self.f.signals.get(name, WORD_BITS))

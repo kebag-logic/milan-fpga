@@ -594,13 +594,27 @@
       "key": "gptpl",
       "heading": "0x7F0  -  applied gPTP timestamp latency corrections",
       "start": "0x7F0",
-      "end": "0x7FF",
+      "end": "0x7F3",
       "purpose": "The timestamp corrections the gPTP plane applies.",
       "notes": [
         "This is the only live latency-correction publication (#358).",
         "One word, so a reader never pairs two builds' values."
       ],
       "record": "0x7f0-----applied-gptp-timestamp-latency-corrections"
+    },
+    {
+      "key": "gptpo",
+      "heading": "0x7F4  -  offset to the grandmaster",
+      "start": "0x7F4",
+      "end": "0x7FF",
+      "purpose": "The offset to the grandmaster, and when it was published.",
+      "notes": [
+        "Read `GPTP_OFFS` first. That read keeps its time.",
+        "No new offset came while the time stands still.",
+        "All three words read 0 until the first used Sync.",
+        "A time of 0 means that no offset came yet."
+      ],
+      "record": "0x7f4-----offset-to-the-grandmaster"
     },
     {
       "key": "strm",
@@ -3315,6 +3329,45 @@
             "Egress correction in ns, added to every reconstructed launch timestamp."
           ]
         ]
+      }
+    },
+    "GPTP_OFFS": {
+      "name": "gPTP offset",
+      "purpose": "Local time minus the grandmaster's time at the last Sync.",
+      "fields": {
+        "GPTP_OFFS": "Signed offset in ns, as measured, before the servo corrects it. The low 32 bits: beyond 2.1 s it wraps."
+      },
+      "notes": [
+        "Reading it keeps its time for the next two words.",
+        "Writes change nothing. Option OFF reads 0."
+      ],
+      "record": "gptp_offs-offset-0x7f4",
+      "rename": {
+        "GPTP_OFFSET_RD_SNAP": "GPTP_OFFS"
+      }
+    },
+    "GPTP_OFFS_LO": {
+      "name": "gPTP offset time low",
+      "purpose": "When the offset read last was published, lower half.",
+      "fields": {
+        "GPTP_OFFS_LO": "PHC time in ns, bits 31:0, kept by the last read of `GPTP_OFFS`."
+      },
+      "notes": [],
+      "record": "gptp_offs_lo-offset-0x7f8",
+      "rename": {
+        "GPTP_OFFSET_TIME_RD_SNAP": "GPTP_OFFS_LO"
+      }
+    },
+    "GPTP_OFFS_HI": {
+      "name": "gPTP offset time high",
+      "purpose": "When the offset read last was published, upper half.",
+      "fields": {
+        "GPTP_OFFS_HI": "PHC time in ns, bits 63:32, kept by the last read of `GPTP_OFFS`."
+      },
+      "notes": [],
+      "record": "gptp_offs_hi-offset-0x7fc",
+      "rename": {
+        "GPTP_OFFSET_TIME_RD_SNAP": "GPTP_OFFS_HI"
       }
     },
     "STRM_SEL": {

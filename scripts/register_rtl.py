@@ -274,7 +274,7 @@ class RtlFacts:
     signals: dict[str, int]                    # declared signal widths
     version: int
     arrays: set[str]
-    read_loaded: set[str]                      # flops a read loads from an input before returning them
+    read_loads: list[Statement]                # the block in which a read loads flops before it returns them
     usage: dict[str, set[int] | None]          # every read of a storage bit, a disabled build's excluded
     logic_usage: dict[str, set[int] | None]    # the same without the read decodes and the write merges
     text: str
@@ -525,18 +525,6 @@ def _reset_statement(st: Statement, resets: dict[str, Node], arrays: dict[str, N
         raise Refusal(f"{RTL}: a reset clause holds a statement this generator cannot read: {st}")
 
 
-def read_loaded_flops(statements: list[Statement]) -> set[str]:
-    """Flops a block loads directly from an input port. The read that fires
-    the block returns the loaded value, so the reset value never shows."""
-    found: set[str] = set()
-    for st in statements:
-        if isinstance(st, If):
-            found |= read_loaded_flops(st.then) | read_loaded_flops(st.other)
-        elif isinstance(st, Assign) and st.value[0] == "id" and st.value[1].startswith("i_"):
-            found.add(st.target)
-    return found
-
-
 def named_labels(case: Case, block: str) -> list[tuple[str, list[Statement]]]:
     """(label, body) of every item of a decode. A label that is not an `A_*`
     name is a decoded word with no register name, and is refused."""
@@ -759,7 +747,7 @@ def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
     assigns = {m.group(1): parse_expression(" ".join(m.group(2).split()))
                for m in re.finditer(r"\bassign\s+(\w+)\s*=\s*([^;]+);", body)}
     resets, array_resets = reset_clauses(body)
-    loaded = read_loaded_flops(block_statements(text, "ff", "gptp_live_read_snapshot"))
+    read_loads = block_statements(text, "ff", "gptp_live_read_snapshot")
     sites = bus_sites(body)
     unknown = sorted(set(sites) - KNOWN_BUS_SITES - {"declaration"})
     if unknown:
@@ -767,7 +755,7 @@ def load_rtl(root: Path, shape: str, overrides: dict[str, int]) -> RtlFacts:
     return RtlFacts(sym, addresses, {name: sym.value(name) for name in params}, decode_write_arms(text),
                     decode_read_blocks(text), function_statements(text, "csr_default"),
                     function_statements(text, "is_plain_rw"), resets, array_resets, assigns, signals,
-                    sym.value("VERSION"), arrays, loaded, bit_usage(effective, storage, sym),
+                    sym.value("VERSION"), arrays, read_loads, bit_usage(effective, storage, sym),
                     bit_usage(logic_text(effective), storage, sym), text, body, wires)
 
 

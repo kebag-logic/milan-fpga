@@ -146,6 +146,9 @@ module milan_csr #(
   //! the corrections that the gPTP engine applies to its timestamps, in ns (#358): {ingress[31:16], egress[15:0]}.
   //! They come from the board's configuration, and software reads here what is really in force
   input  wire [31:0]             i_gptp_lat_ns,
+  //! the last offset to the grandmaster, ns, signed, and the PHC when it was published (#1007)
+  input  wire [31:0]             i_gptp_offset_ns,
+  input  wire [63:0]             i_gptp_offset_time_ns,
   input  wire [31:0]             i_acmpl_dbg,         //! ACMPL_DBG (0x6E8); no source
   input  wire [31:0]             i_avtprx_tsd,        //! AVTPRX_TSD (0x6EC): last ts_delta that the monitor accepted
   input  wire [31:0]             i_i2spb_dbg,         //! I2SPB_DBG (0x6F0): last left half-frame sent to the DAC
@@ -549,6 +552,10 @@ module milan_csr #(
   localparam [ADDR_WIDTH-1:0] A_GPTP_DROPW = 'h7E8;  //! RO live {tap_drop16, rx_drop16}
   localparam [ADDR_WIDTH-1:0] A_GPTP_DROPE = 'h7EC;  //! RO live {txts_lost16, ev_drop16}
   localparam [ADDR_WIDTH-1:0] A_GPTP_LAT   = 'h7F0;  //! RO live {ingress_ns16, egress_ns16}: the corrections in force (#358)
+  // The offset to the grandmaster (#1007). A read of A_GPTP_OFFS keeps the time that belongs to it for the other two
+  localparam [ADDR_WIDTH-1:0] A_GPTP_OFFS    = 'h7F4;  //! RO: ns, signed
+  localparam [ADDR_WIDTH-1:0] A_GPTP_OFFS_LO = 'h7F8;  //! RO: the PHC when it was published, [31:0]
+  localparam [ADDR_WIDTH-1:0] A_GPTP_OFFS_HI = 'h7FC;  //! RO: [63:32]
 
   // From 0x800 on a word has no copy in the block RAM, so a register needs an arm of its own in read_mux and, behind
   // the stream window, a term in rd_in_window. Without the term it reads 0.
@@ -804,6 +811,8 @@ module milan_csr #(
   logic [63:0] gptp_gm_rd_snap_r, gptp_parent_rd_snap_r;
   logic        gptp_gm_rd_pending_r, gptp_parent_rd_pending_r;
   logic        gptp_gm_rd_first_hi_r, gptp_parent_rd_first_hi_r;
+  logic [31:0] gptp_offset_rd_snap_r;       //! the offset that A_GPTP_OFFS read last
+  logic [63:0] gptp_offset_time_rd_snap_r;  //! and its time
   logic [31:0] lwsrp_vid;                //! LWSRP_VID: [11:0] SR VID
   logic [31:0] lwsrp_dmlo, lwsrp_dmhi;   //! lwSRP stream DMAC {dmhi[15:0], dmlo}
   logic [31:0] lwsrp_tspec;              //! LWSRP_TSPEC: {interval[31:16], max_frame[15:0]}
@@ -935,7 +944,13 @@ module milan_csr #(
       gptp_parent_rd_pending_r  <= 1'b0;
       gptp_gm_rd_first_hi_r     <= 1'b0;
       gptp_parent_rd_first_hi_r <= 1'b0;
+      gptp_offset_rd_snap_r      <= '0;
+      gptp_offset_time_rd_snap_r <= '0;
     end else if (GPTP_PLANE_EN_P && rd_fire) begin
+      if (rd_addr == A_GPTP_OFFS) begin
+        gptp_offset_rd_snap_r      <= i_gptp_offset_ns;
+        gptp_offset_time_rd_snap_r <= i_gptp_offset_time_ns;
+      end
       if ((rd_addr == A_ADP_GMLO) || (rd_addr == A_ADP_GMHI)) begin
         if (!gptp_gm_rd_pending_r ||
             (gptp_gm_rd_first_hi_r == (rd_addr == A_ADP_GMHI))) begin
@@ -1653,6 +1668,18 @@ module milan_csr #(
       end
       A_GPTP_LAT: begin
         if (GPTP_PLANE_EN_P) live_mux = i_gptp_lat_ns;
+        else                 live_mux = 32'd0;
+      end
+      A_GPTP_OFFS: begin
+        if (GPTP_PLANE_EN_P) live_mux = gptp_offset_rd_snap_r;
+        else                 live_mux = 32'd0;
+      end
+      A_GPTP_OFFS_LO: begin
+        if (GPTP_PLANE_EN_P) live_mux = gptp_offset_time_rd_snap_r[31:0];
+        else                 live_mux = 32'd0;
+      end
+      A_GPTP_OFFS_HI: begin
+        if (GPTP_PLANE_EN_P) live_mux = gptp_offset_time_rd_snap_r[63:32];
         else                 live_mux = 32'd0;
       end
       A_GPTP_DROPE: begin
