@@ -61,8 +61,9 @@ which the generator's proof that the read multiplexer's selects are one-hot
 must refuse, naming both registers (#870). It moves each block and each entry
 table off a multiple of its size rounded up to a power of two, which the
 skeleton's read decode by bit fields needs (#1321), and requires that refusal
-by its words. It drops a field from the table of struct types (mailbox_types.py), names one twice, names one the contract does
-not have, and adds a flag in a gap of its register, each of which the
+by its words. It drops a field from the table of struct types
+(mailbox_types.py), names one twice, names one the contract does not have, and
+adds a flag in a gap of its register, each of which the
 generator must refuse. A clean run of the tracked outputs
 is the positive control.
 
