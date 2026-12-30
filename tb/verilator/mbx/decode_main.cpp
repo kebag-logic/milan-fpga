@@ -20,8 +20,8 @@
 // W and R compare the decodes of the bound-talker, publication and face blocks,
 // and a decode's fields only where it names a register; outside they are free.
 // W also compares the write port of each transmit ring, which a read, and a
-// write with a strobe missing, must leave alone. R does the same for a write at
-// the read ports.
+// write with a strobe missing, must leave alone. R does the same for a write,
+// whole or with a strobe missing, at the read ports.
 // Then the accesses themselves, one a clock: access_checks.hpp. At every edge of
 // all of it
 //   L8 the answer comes in its own clock: one after the request of a write or of
@@ -322,16 +322,17 @@ int main(int argc, char** argv) {
         const unsigned offset = word * 4u;
         const Named& want = NAMED[word];
         write_side.attempt(word);
+        read_side.attempt(word);
         const std::uint32_t data = mark(0u, word);
         b.request(offset, true, data);
         compare(write_side, offset, write_side_of(b.root()), want);
         compare_ring_writes(write_side, offset, b.root(), true, data);
+        compare_ring_reads(read_side, offset, b.root(), false);
         for (unsigned strobes = 0; strobes < 0xFu; ++strobes) {
             b.request(offset, true, data, strobes);
             compare_ring_writes(write_side, offset, b.root(), false, data);
+            compare_ring_reads(read_side, offset, b.root(), false);
         }
-        read_side.attempt(word);
-        compare_ring_reads(read_side, offset, b.root(), false);
         b.request(offset, false, data);
         compare_ring_writes(write_side, offset, b.root(), false, data);
         compare_ring_reads(read_side, offset, b.root(), true);

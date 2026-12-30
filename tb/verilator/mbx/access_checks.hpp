@@ -25,7 +25,8 @@
 //       and no stored register moves another. The registers are read after each group
 //       of writes, not after each write. A write to a stored register does nothing that
 //       a command does. A write with a strobe missing moves nothing and gives no command,
-//       whichever strobes are there. A read of any word moves no stored register
+//       whichever strobes are there. A read of any word moves no register and gives no
+//       command, and a word without a register answers 0 right after another answer
 //   P   a stored register read behind a read of any other gives its own word alone:
 //       one holds ones and each other every second bit, for every ordered pair. The
 //       answer is the OR of several registers, and one that keeps an older word would
@@ -89,12 +90,6 @@ private:
         const std::uint32_t value = b_.answer();
         b_.tick();
         return value;
-    }
-
-    // The same clocks for a word of which the value is not asked: a hole, a command, a ring's word.
-    void read_any(unsigned offset) {
-        b_.request(offset, false, 0u);
-        for (int i = 0; i < 3; ++i) b_.tick();
     }
 
     void expect_value(unsigned offset, std::uint32_t want, const char* what) {
@@ -266,7 +261,7 @@ private:
         for (const std::uint32_t held : {0u, 0xFFFFFFFFu}) {
             for (const std::uint32_t data : {0u, 0xFFFFFFFFu}) {
                 each_write_beside(held, data, first_case);
-                first_case += 2u * WORDS + 5u * STORED_WORDS;
+                first_case += 4u * WORDS + 5u * STORED_WORDS;
                 stored_writes_give_no_command(held, data, first_case);
                 first_case += WORDS;
             }
@@ -326,25 +321,54 @@ private:
         expect_value(BUS_ERR, refused, "L7 BUS_ERR after writes with a strobe missing");
     }
 
+    // Reads every word, with `data` on the write port. A word without a register has to answer 0: ID, which is never 0,
+    // is read right before it, so an answer kept from the read before shows.
+    void read_every_word(std::uint32_t data, unsigned first) {
+        for (unsigned word = 0; word < WORDS; ++word) {
+            const bool empty = !NAMED[word].readable && NAMED[word].read < 0;
+            now_->attempt(first + word);
+            if (empty) {
+                const std::uint32_t id = read(ID);
+                now_->expect(id != 0u, ID, "L7 ID, read before a word without a register", id, 1u);
+            }
+            b_.request(word * 4u, false, data);
+            b_.tick();
+            b_.tick();
+            if (empty) now_->expect(b_.answer() == 0u, word * 4u, "L7 a word without a register", b_.answer(), 0u);
+            b_.tick();
+        }
+    }
+
     // One round. Its cases are numbered from `first` on: each word's write, the falling writes of the stored registers,
-    // each word's look, and four looks at each stored register.
+    // each word's look, four looks at each stored register, each word's read, and each word's look after the reads.
     void each_write_beside(std::uint32_t held, std::uint32_t data, unsigned first) {
         const unsigned falling = first + WORDS;
         const unsigned looks = falling + STORED_WORDS;
         const unsigned stored_looks = looks + WORDS;
+        const unsigned reads = stored_looks + 4u * STORED_WORDS;
+        const unsigned looks_after_reads = reads + WORDS;
         std::vector<bool> stores(WORDS), acts(WORDS);
         for (const Stored& s : STORED) stores[s.offset / 4u] = true;
         for (const unsigned offset : ACTING) acts[offset / 4u] = true;
 
         fill(held);
+        write(STORED[0].offset, held, 0x3u);   // refused: it sets ERR
         std::vector<std::uint32_t> before(WORDS);
-        for (unsigned word = 0; word < WORDS; ++word) read_any(word * 4u);
         for (unsigned word = 0; word < WORDS; ++word) before[word] = NAMED[word].readable ? read(word * 4u) : 0u;
+        now_->attempt(looks_after_reads + IRQ_STATUS / 4u);
+        now_->expect((before[IRQ_STATUS / 4u] & ERR_BIT) != 0u, IRQ_STATUS, "L7 ERR before the reads",
+                     before[IRQ_STATUS / 4u], ERR_BIT);
         for (unsigned k = 0; k < STORED_WORDS; ++k) {
             now_->attempt(stored_looks + 3u * STORED_WORDS + k);
             const unsigned offset = STORED[k].offset;
             now_->expect(before[offset / 4u] == (held & STORED[k].mask), offset,
-                         "L7 a stored register after a read of every word", before[offset / 4u], held & STORED[k].mask);
+                         "L7 a stored register before the reads", before[offset / 4u], held & STORED[k].mask);
+        }
+        read_every_word(data, reads);
+        for (unsigned word = 0; word < WORDS; ++word) {
+            if (!NAMED[word].readable) continue;
+            now_->attempt(looks_after_reads + word);
+            expect_value(word * 4u, before[word], "L7 a register after a read of every word");
         }
         for (unsigned word = 0; word < WORDS; ++word)
             if (!stores[word] && !acts[word]) write_one(word, data, first + word);

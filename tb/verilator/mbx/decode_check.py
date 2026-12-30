@@ -16,7 +16,8 @@ their own to look at, so their writes are judged by what they do: see L7 below.
 At every word that the contract lets a host read, the read multiplexer must
 set that register's select and no other, and none at any other word. The
 grandmaster's snapshot is taken by a read of GM_LO and by no other access. A
-read writes nothing.
+read writes nothing and gives no command, and a word without a register
+answers 0, whatever the read before it answered.
 Then access_checks.hpp puts reads and writes on successive clocks and beside
 a reset, on every register the contract stores, and a write of the MAAP range
 at each clock around a frame's end. It writes every word of the window, and no
@@ -80,7 +81,7 @@ CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "Z"
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication", "five-sinks")
-PLANTS = 54
+PLANTS = 60
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -233,6 +234,21 @@ DEFECTS = (
            r".rd_addr_i (\1 & $clog2(\2)'(\2 / 2 - 1))", 1, ("R",)),
     Defect("a read of one receive ring gives the word of another", "tree",
            r"(4'd5:    host_rdata_o = )maap_rx_rdata_w", r"\1srp_rx_rdata_w", 1, ("R",)),
+    Defect("a word without a register gives the answer before it", "tree",
+           r"if \(rd_q_r\) (rd_group_r <= rd_group_w;)", r"if (rd_q_r && |rd_hit_w) \1", 1, ("L7",)),
+    Defect("one word without a register gives the answer before it", "tree",
+           r"if \(rd_q_r\) (rd_group_r <= rd_group_w;)", r"if (rd_q_r && rd_off_w != AW2_C'(32'h00FC)) \1", 1,
+           ("L7",)),
+    Defect("a read of F_COMMIT commits", "tree",
+           r"if \(wr_w (&& !face_refused_w && face_at_w && face_area_w == 2'd0"
+           r" && face_reg_w == AW2_C'\(MBX_FACE_REG_F_COMMIT_C\))", r"if ((wr_w || rd_w) \1", 1, ("L7",)),
+    Defect("a read of TMR_CMD gives the timer's command", "tree",
+           r"(assign tmr_cmd_p_w = )wr_w", r"\1(wr_w || rd_w)", 1, ("L7",)),
+    Defect("a read of a word without a register clears ERR", "tree",
+           r"else if \(wr_w && off_w == (AW2_C'\(MBX_REG_IRQ_STATUS_C\))",
+           r"else if (rd_w && off_w == AW2_C'(32'h7024)) err_r <= 1'b0;\n      \g<0>", 1, ("L7",)),
+    Defect("a whole write anywhere reads a receive ring too", "tree",
+           r"\.rd_en_i   \(srp_rx_host_w\)", ".rd_en_i   (srp_rx_host_w || wr_w)", 1, ("R",)),
     Defect("a transmit ring takes the halves of its data exchanged", "tree",
            r"(\.wr_en_i   \(srp_tx_host_w\),\n.*\n    \.wr_data_i \()host_wdata_i\)",
            r"\1{host_wdata_i[15:0], host_wdata_i[31:16]})", 1, ("W",)),
@@ -505,7 +521,7 @@ def access_table(contract: Contract) -> list[str]:
             *("    {" + ", ".join(f"{v:#x}u" for v in c) + "}," for c in commits), "};",
             f"constexpr unsigned ACTING[] = {{{', '.join(f'{offset:#x}u' for offset in acting_words(contract))}}};",
             *(f"constexpr unsigned {name} = {named[name].offset:#x}u;"
-              for name in ("IRQ_STATUS", "IRQ_ENABLE", "TMR_CMD", "EVT_HEAD", "EVT_TAIL", "BUS_ERR", "FILTER_EN",
+              for name in ("ID", "IRQ_STATUS", "IRQ_ENABLE", "TMR_CMD", "EVT_HEAD", "EVT_TAIL", "BUS_ERR", "FILTER_EN",
                            "MAAP_BASE_LO", "MAAP_BASE_HI", "MAAP_COUNT")),
             f"constexpr unsigned MAAP_RX_PASS = {rx_pass:#x}u;",
             f"constexpr unsigned ARM_TIMER_0 = {1 << next(f.lsb for f in timer.fields if f.name == 'OP'):#x}u;",
@@ -518,6 +534,7 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
     """How many different cases each check has with this contract. L8 has one a clock, so for it this is the least."""
     words, stored, commits = contract.window_bytes // 4, len(stored_words(contract)), len(commits_of(contract))
     readable = len(readable_words(contract))
+    empty = words - readable - len(ring_words(contract))
     count = {"W": words, "R": words, "S": words * terms,
              "G": 2 * words,                       # a read and a write of every word
              "L1": 2 * stored,                     # two patterns
@@ -528,9 +545,10 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
              "L6": 2 * 13,                         # the range given or taken away, in thirteen clocks
              # with zeros or ones held, and zeros or ones written: every word written, the stored ones in two orders;
              # every readable register looked at once, the stored ones four times more, and the others once more after
-             # writes to the stored ones; then, with zeros or ones held, writes with each of the fifteen sets of strobes
+             # writes to the stored ones; every word without a register read, and every register looked at after a
+             # read of every word; then, with zeros or ones held, writes with each of the fifteen sets of strobes
              # that are not all four, looked at in the stored registers, each BUSY, EVT_HEAD and BUS_ERR
-             "L7": 2 * 2 * (words + stored + readable + 4 * stored + (readable - stored))
+             "L7": 2 * 2 * (words + stored + readable + 4 * stored + (readable - stored) + empty + readable)
                    + 2 * 15 * (stored + commits + 2),
              "P": stored * (stored - 1),             # each ordered pair
              "Z": stored}

@@ -500,13 +500,12 @@ held flag as the registered one does. The model's twin of the first is
 | `rx-release-gated-on-open` | the held record's commit waits for an open channel | B9, committed at the next refill |
 | `rx-refill-in-the-header-clock-missed` (+`-axil`) | a refill in the clock of the header writes not seen: the frame held beside the token it brings | B5, committed then (and B6) |
 
-The register access (#1321) adds three on AXI4-Lite and two on Wishbone. The first two act
+The register access (#1321) adds three on AXI4-Lite and three on Wishbone. The first two act
 in the two clocks after an answer, where only a write that stood on the bus
 before that answer has its request. The older checks find the first and the
 third as well (A7 sends writes as close, for the adapter's handshake); the
-second only Y3 finds. The two on Wishbone are in what a read-only register
-gives. Two more are in the bench and show that it notices when
-its accesses are no longer that close:
+second only Y3 finds. The three on Wishbone are in what a read answers.
+Two more are in the bench and show that it notices when its accesses are no longer that close:
 
 | Arm | Defect | Caught by |
 |---|---|---|
@@ -515,6 +514,7 @@ its accesses are no longer that close:
 | `axil-reset-keeps-a-whole-write` | a reset keeps a write whose AW and W are both taken | Y4, the write is gone |
 | `top-two-counters-of-a-channel-exchanged` | RATE_DROP and TX_ERR of the last channel each give the other's count, their selects right | N0, both counters by value (no other check fails) |
 | `top-link-reads-down` | LINK reads 0 | E3, each interface's level (no other check fails) |
+| `top-pub-hole-keeps-the-answer-before` | a hole of the publication block gives the answer of the read before it | P4, the holes read 0 (no other check fails) |
 | `bench-wb-run-pauses` | the bench leaves a clock without a request behind each Wishbone access | Y0, each request's clock (no other check fails) |
 | `bench-axil-run-waits` | the bench holds an AXI4-Lite write back until the response before it | Y0, each request's clock (no other check fails) |
 
@@ -548,7 +548,7 @@ number of each named read select.
 | Check | What it expects |
 |---|---|
 | W | with a write on the port: the write decode of the bound-talker, publication and face blocks names the register, interface and entry the contract has there; a word of a transmit ring writes that word of that ring with that data, and every other word none; a read, and a write with any strobe missing, writes no ring |
-| R | the same three blocks' read decode, a clock after the request; a word of the event ring or of a receive ring reads that word of that ring, the answer is what stands there, and it is no register read; every other word reads no ring |
+| R | the same three blocks' read decode, a clock after the request; a word of the event ring or of a receive ring reads that word of that ring, the answer is what stands there, and it is no register read; every other word reads no ring, and no write does, whole or with a strobe missing |
 | S | the read select with this register's name is set, and no other; at a word that no host may read, none |
 | G | GM_HI and DOMAIN keep the grandmaster that the last read of GM_LO showed: the identity and the domain change before a read and before a write of every word of the window, and only a read of the interface's own GM_LO takes the new ones |
 | L1 | a register read one clock after its write gives the new value |
@@ -557,7 +557,7 @@ number of each named read select.
 | L4 | a write in the last clock before a reset or in any clock of it is gone; one in the clock after it lands |
 | L5 | `irq_o` rises two clocks after the write that sets its cause or its enable, and falls two clocks after the one that clears it; the contract gives no number, this is the circuit's own |
 | L6 | a write of the MAAP range counts up to the clock of a frame's last byte, tried at thirteen clocks around it |
-| L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no stored register |
+| L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no register, a status neither, and gives no command. A word without a register answers 0, each time right after a read of ID, which is never 0 |
 | P | a stored register read behind a read of any other gives its own word alone: one holds ones and each other every second bit, for every ordered pair. The answer is the OR of four registers, and one that keeps an older word shows in it, also one that keeps it only while a word that is not zero is read |
 | Z | a reset of one clock clears the data port, whichever stored register was read last before it, and the port stays 0 until something is asked for again |
 | L8 | at every edge of all the others: a write or a ring's read is answered after one clock, a register's read after two, and nothing else is |
@@ -579,6 +579,7 @@ says that none of them looks.
 | `host_rdata_o`, a stored register | L1, L2, L7, P, Z | R1, P1, F1 |
 | `host_rdata_o`, a ring's word | R | Q0, E0, B0 |
 | `host_rdata_o`, a read-only register | BUS_ERR, BUSY, ERR, EVT, GM_LO, GM_HI and DOMAIN in L3, L4, L7 and G; of the others the select only (S) | ID, CAPS and NOW_MS R0; LINK E3; RX_HEAD and TX_TAIL T0, X1; EVT_HEAD H2; FILTER_MISMATCH Q9; the face block's status and answers F3, F4; the four counters of every channel N0 |
+| `host_rdata_o`, a word without a register | L7 | P4, F7 |
 | `irq_o` | L5, for ERR | R2 for ERR, F1 for a receive ring, E0 for the event ring |
 | `ms_tick_p_i` | - | M0, K0, T0 |
 | `rx_*` | L6, for the MAAP range | F0 to F2, C0 to C4, Q0 to Q23, V0, V1 |
@@ -604,7 +605,7 @@ circuit and that list are wrong together: a register left out, and two
 counters at each other's address. Two are in the bench, which then leaves out
 the last word, or looks at an answer only when one is due: no check fails, and
 the record must have exactly the faults that follow. A run without all five
-contracts and all fifty-four defects does not start.
+contracts and all sixty defects does not start.
 
 Six defects stand in the contract of five sinks, because the other four cannot
 show them. There each publication and face table has sixteen entries: a span that
