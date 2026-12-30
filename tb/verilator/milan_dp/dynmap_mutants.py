@@ -12,7 +12,7 @@ ruling's two cannot reach: the output clip, which only the boot-window arm
 exercises, and the crossbar RAMs, which only the CSR readback grades.
 
 Seven more remove the boot window's guard arms, one each (review R490-1 F1):
-the CSR writer's hold at all four sites, then at each store alone; the
+the CSR writer's hold, then one store alone past it, on each side; the
 CLOSED terminal; the sweep after the terminal; its drain clock; and the edit
 face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
