@@ -22,6 +22,8 @@ constexpr PortIdentity kPlane{0x02A1B2FFFEC3D4E5, 1};  // of the MAC address in 
 constexpr Ps kAnswerWait = 15 * kMs;        // Pdelay_Resp: Milan v1.2 4.2.6.2.6
 constexpr Ps kFollowUpWait = 187500 * kUs;  // Follow_Up of a Sync: a slave waits no longer (Milan v1.2 Table 4.2)
 constexpr Ps kPdelayWait = kSec;            // Pdelay_Resp_Follow_Up: the peer's interval (802.1AS-2011 Figure 11-8)
+// So long after it gave up the role of grandmaster a Sync or an Announce of it may still be on its way: our own choice.
+constexpr Ps kRoleGrace = 10 * kMs;
 
 // least, most, mean and rms of a row of numbers
 struct Spread {
@@ -64,7 +66,8 @@ struct Arrival {
 	bool dropped = false;
 	std::optional<Departure> answer = std::nullopt;  // of a Pdelay_Req
 };
-// missing; double; foreign: nothing asked for it; malformed: not whole; unstamped: it has no valid time
+// missing: owed, or a number that was left out; double; foreign: nothing asked for it, or it is a grandmaster's and the
+// implementation is none; malformed: not whole; unstamped: it has no valid time
 struct Fault {
 	const char *what;
 	unsigned type;
@@ -137,13 +140,11 @@ public:
 		case kPdelayReq:
 			if (!ours || !record.requests.emplace(seq, Departure{left, phc}).second)
 				return fault(ours ? "double" : "foreign", type, seq, left);
-			record.sent[type].push_back(left);
-			return;
+			return originated(type, seq, left);
 		case kAnnounce:  // it announces itself: there is no other clock behind it
-			if (!ours || get_be(f, kGrandmaster, 8) != kPlane.clock)
+			if (!ours || !leads(left) || get_be(f, kGrandmaster, 8) != kPlane.clock)
 				return fault("foreign", type, seq, left);
-			record.sent[type].push_back(left);
-			return;
+			return originated(type, seq, left);
 		case kPdelayResp:
 		case kPdelayRespFollowUp: {
 			const auto r = record.arrivals.find({kPdelayReq, seq});
@@ -163,10 +164,11 @@ public:
 			return;
 		}
 		case kSync:
-			if (!ours || !record.syncs.emplace(seq, Departure{left, phc, correction_of(f)}).second)
-				return fault(ours ? "double" : "foreign", type, seq, left);
-			record.sent[type].push_back(left);
-			return;
+			if (!ours || !leads(left))
+				return fault("foreign", type, seq, left);
+			if (!record.syncs.emplace(seq, Departure{left, phc, correction_of(f)}).second)
+				return fault("double", type, seq, left);
+			return originated(type, seq, left);
 		case kFollowUp: {
 			const auto s = record.syncs.find(seq);
 			if (!tells(ours && s != record.syncs.end() ? &s->second : nullptr, f, left))
@@ -210,8 +212,11 @@ public:
 	}
 	void state(const Published &now)
 	{
-		if (!now.same(record.published.back()))
-			record.published.push_back(now);
+		if (now.same(record.published.back()))
+			return;
+		if (record.published.back().grandmaster)
+			led_until_ = now.t;
+		record.published.push_back(now);
 	}
 	void clock(Ps now, double rate_ppm, bool stepped)
 	{
@@ -221,6 +226,24 @@ public:
 			record.steps.push_back(now);
 	}
 
+	// The link is lost: what could still come over it, or be told of it, is owed no more. What was late already stays so.
+	void link_lost(Ps now)
+	{
+		const auto forgive = [now](Departure &d, Ps wait) {
+			if (d.told < 0 && now - d.left <= wait)
+				d.told = now;
+		};
+		for (auto &[key, arrival] : record.arrivals) {
+			if (arrival.answer)
+				forgive(*arrival.answer, kPdelayWait);
+			else if (now - arrival.at <= kAnswerWait)
+				arrival.dropped = true;
+		}
+		for (auto &[seq, sync] : record.syncs)
+			forgive(sync, kFollowUpWait);
+		for (auto &[seq, request] : record.requests)
+			forgive(request, kAnswerWait);
+	}
 	// The end of the run: what is open for longer than it may be is a fault.
 	void close(Ps end)
 	{
@@ -249,6 +272,21 @@ public:
 
 private:
 	void fault(const char *what, unsigned type, uint16_t seq, Ps t) { record.faults.push_back({what, type, seq, t}); }
+	// Is it the grandmaster, or was it a moment ago? Sync and Announce are a grandmaster's here.
+	bool leads(Ps t) const
+	{
+		return record.published.back().grandmaster || (led_until_ >= 0 && t - led_until_ <= kRoleGrace);
+	}
+	// A message that nothing asked for: its number is one more than that of the last one of its type (11.3.8, 10.4.7),
+	// and the first one may have any.
+	void originated(unsigned type, uint16_t seq, Ps left)
+	{
+		const auto [last, is_first] = last_number_.try_emplace(type, seq);
+		if (const uint16_t due = uint16_t(last->second + 1); !is_first && seq != due)
+			fault("missing", type, due, left);
+		last->second = seq;
+		record.sent[type].push_back(left);
+	}
 	// `f` tells when `event` left: true if it is the first to do so
 	bool tells(Departure *event, const Bytes &f, Ps left)
 	{
@@ -260,4 +298,6 @@ private:
 		record.egress_error.add(double(time_of(f) + event->correction - event->phc));
 		return true;
 	}
+	std::map<unsigned, uint16_t> last_number_;
+	Ps led_until_ = -1;
 };

@@ -10,6 +10,7 @@
 VERILATOR ?= verilator
 VERILATOR_JOBS ?= 0
 JOBS     ?= 2
+PHASES   ?= 1
 RTL_DIR  = ../../../hdl
 GPTP_DIR ?= ../../../gptp-processor
 AXIS_DIR ?= ../../../third_party/verilog-axis/rtl
@@ -54,7 +55,7 @@ short: $(SIM)
 	python3 figures.py check --short
 
 check: $(SIM)
-	python3 figures.py check --jobs $(JOBS)
+	python3 figures.py check --jobs $(JOBS) --phases $(PHASES)
 
 figures: $(SIM)
 	python3 figures.py table --jobs $(JOBS)

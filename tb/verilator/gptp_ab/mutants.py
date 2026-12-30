@@ -13,7 +13,9 @@ refuse.
 
 import argparse
 import fcntl
+import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +59,7 @@ DROP = "if (pev_valid_w && (evq_full_w || ann_reject_w))\n        ev_drop_r <= e
 DEPARTURE = "assign res_ns_w = res_ok_w ? (cap_phc_r - net_ns_w) : 64'd0;"
 STAMPED = "assign res_ok_w = resolve_w &"
 SYNC_NUMBER = '"--sync-seq-seed", type=lambda s: int(s, 0), default=0,'
+REQUEST_NUMBER = '"--seq-seed", type=lambda s: int(s, 0), default=0,'
 INTERVAL = 'p.emit("MOVE", rd=RT, ra=0, imm=125)'
 TIMEOUT = "SYNC_RTO_MS_C = 375 "
 LAUNCHED = "		on_launch(std::move(frame), leaves);"
@@ -70,6 +73,31 @@ ANNOUNCED_CLOCK = ('    p.emit("RDST", rd=RC, imm=RG_SCR | S_CID, fmt=FMT_Q)\n'
                    '    p.emit("BFLD", ra=RC, fmt=FMT_Q)                 # grandmasterIdentity')
 RATIO = '    p.emit("CMP", ra=RV, rb=0, fmt=FMT_Q, imm=0)\n    p.emit("BRS", cnd=BRS_Z, label="uncorr")'
 RATE = "double(bench.rate_ppm()), bench.dut()"
+FOLLOW_UP = "    p.emit(\"RDST\", rd=RA, imm=RG_SCR | S_SSEQFLY, fmt=FMT_Q)\n    e_hdr(p, 0x8, RA, 0xFD, 76)"
+SYNC_IS_BACK = ('    p.emit("WRST", ra=0, imm=RG_TMR | 5, fmt=FMT_Q)          # FU watch off\n'
+                '    p.emit("WRST", ra=0, imm=RG_SCR | S_SRTO, fmt=FMT_Q)     # not aged\n')
+ROLE = '    e_flag_gate(p, FL_AMGM_C, FL_AMGM_C, "gm", "skip")\n'
+REST = '    e_flag_gate(p, FL_ASCAP_C, FL_ASCAP_C, "ac", "skip")\n    e_credit_gate(p, "skip")\n    p.emit("RDST", rd='
+SYNC_OFF = ('    p.emit("WRST", ra=0, imm=RG_TMR | 1, fmt=FMT_Q)        # sync TX off\n'
+            '    p.emit("WRST", ra=0, imm=RG_TMR | 3, fmt=FMT_Q)        # ann TX off\n')
+SYNC_ON = ('    p.emit("MOVE", rd=RT, ra=0, imm=125)\n    p.emit("WRST", ra=RT, imm=RG_TMR | 1, fmt=FMT_Q)\n'
+           '    p.emit("WRST", ra=RT, imm=RG_TMR | 3, fmt=FMT_Q)\n')
+#: The program is nearly full: a latency record that no figure reads makes room for a longer one.
+ROOM = (UCODE, '        p.emit("ALU", rd=1, ra=RTS0, rb=REV, cnd=cnd)\n'
+        '        p.emit("WRST", ra=1, imm=RG_SCR | n, fmt=FMT_Q)\n', "        pass\n")
+
+
+def on_the_wire(change: str) -> tuple[tuple[str, str, str], ...]:
+    """A line of C++ on each frame of the plane, behind the plane's own stamps: the peer and the judge see it so."""
+    return ((SUITE + "bench.h", LAUNCHED, f"		{change}\n{LAUNCHED}"),)
+
+
+def not_after_a_silence(place: str, otherwise: str) -> tuple[tuple[str, str, str], ...]:
+    """A program that ends before `place` once a grandmaster has fallen silent."""
+    aged = ('    p.emit("RDST", rd=RB, imm=RG_SCR | S_SRTO, fmt=FMT_Q)\n'
+            '    p.emit("CMP", ra=RB, rb=0, fmt=FMT_D, imm=0)\n'
+            f'    p.emit("BRS", cnd=BRS_Z, label="fresh")\n    p.emit({otherwise})\n    p.label("fresh")\n')
+    return (ROOM, (UCODE, place, aged + place))
 
 
 def corrected(message: int) -> str:
@@ -173,6 +201,22 @@ PLANTS = (
     Plant("requests-dropped", figures.SLAVE, "frames.dropped", (
           (ENGINE, TAKEN, TAKEN.replace(";", f" && !{THIRD_REQUEST};")),
           (ENGINE, DROPPED, DROPPED.replace("|| ann", f"|| {THIRD_REQUEST} || ann")))),
+    Plant("domain-seven", figures.MASTER, "messages.malformed", on_the_wire(
+          "if (type_of(frame) == kSync || type_of(frame) == kFollowUp) frame[kDomain] = 7;")),
+    Plant("nanoseconds-above-a-second", figures.MASTER, "messages.malformed", on_the_wire(
+          "if (const uint64_t s = get_be(frame, kBody, 6); type_of(frame) == kPdelayResp && s) { "
+          "put_be(frame, kBody, s - 1, 6); put_be(frame, kBody + 6, get_be(frame, kBody + 6, 4) + 1000000000u, 4); }")),
+    Plant("other-address", figures.MASTER, "messages.malformed", on_the_wire("put_be(frame, 0, 0x011B19000000, 6);")),
+    Plant("one-step-flag", figures.MASTER, "messages.malformed", on_the_wire("frame[kFlags] = 0;")),
+    Plant("sync-every-second-number", figures.MASTER, "messages.missing", on_the_wire(
+          "if (type_of(frame) == kSync || type_of(frame) == kFollowUp) "
+          "put_be(frame, kSequence, uint16_t(2 * sequence_of(frame) + 1), 2);")),
+    Plant("master-answers-late", figures.MASTER, "turnaround.most", late_answer(16)),
+    Plant("master-request-late", figures.MASTER, "stamp.request.most", ((TXRET, DEPARTURE, DEPARTURE.replace(
+          "- net_ns_w", "- net_ns_w + (cap_type_r == 4'd2 ? 64'd80 : 64'd0)")),)),
+    Plant("slave-leads-too", figures.SLAVE, "messages.foreign", (
+          (UCODE, ROLE + REST + "RB", REST + "RB"), (UCODE, ROLE + REST + "RA, imm=RG_SCR | S_ASEQ",
+           REST + "RA, imm=RG_SCR | S_ASEQ"), (UCODE, SYNC_OFF, SYNC_ON))),
     # ---- the messages that the plane owes by time ----
     Plant("announce-never", figures.MASTER, "announce.gap", ((UCODE,
           ANNOUNCED, '    p.emit("BR", label="skip")\n' + ANNOUNCED),)),
@@ -181,6 +225,14 @@ PLANTS = (
     Plant("sync-stops", figures.MASTER, "sync.gap", no_more(1, 6400)),
     Plant("requests-stop", figures.SLAVE, "request.gap", no_more(0, 3600)),
     Plant("sync-never-after-silence", figures.SILENT, "sync.gap", no_more(1, 5000)),
+    Plant("follow-up-never-after-silence", figures.SILENT, "messages.missing",
+          not_after_a_silence(FOLLOW_UP, '"END"')),
+    Plant("announce-never-after-silence", figures.SILENT, "announce.gap",
+          not_after_a_silence(ANNOUNCED, '"BR", label="skip"')),
+    Plant("never-follows-again", figures.SILENT, "again.lock", (
+          (UCODE, SYNC_IS_BACK, SYNC_IS_BACK.splitlines(True)[0]),)),
+    Plant("never-follows-again-nosync", figures.NOSYNC, "again.lock", (
+          (UCODE, SYNC_IS_BACK, SYNC_IS_BACK.splitlines(True)[0]),)),
     # ---- what only a less easy partner shows ----
     Plant("rate-ratio-unused", figures.SLOW, "lock", ((UCODE, RATIO, RATIO.replace("ra=RV", "ra=0")),)),
     Plant("sequence-unchecked", figures.REPEATS, "lock", (
@@ -216,7 +268,11 @@ PLANTS = (
           "s.announces = !announces_stop;", "s.announces = true;"),)),
     Plant("nosync-without-announce", figures.NOSYNC, "quiet.announces", ((SUITE + "sim_main.cpp",
           "s.announces = !announces_stop;", "s.announces = false;"),)),
+    # ---- a recovery of a clock that had no lock before: its peer sends no Sync until then ----
+    Plant("recovery-without-a-lock", figures.BETTER, "new.lock", ((SUITE + "station.h",
+          "if (!syncs || !bench.link())", "if (!syncs || !bench.link() || t < 6100 * kMs)"),)),
     # ---- what the protocol allows ----
+    Plant("requests-wrap", figures.SLAVE, None, ((UCODE, REQUEST_NUMBER, REQUEST_NUMBER.replace("0,", "65533,")),)),
     Plant("sync-wraps", figures.MASTER, None, ((UCODE, SYNC_NUMBER, SYNC_NUMBER.replace("0,", "65500,")),)),
     Plant("sync-every-180-ms", figures.MASTER, None, ((UCODE, INTERVAL, INTERVAL.replace("125", "180")),)),
     Plant("answer-after-12-ms", figures.SLAVE, None, late_answer(12)),
@@ -240,8 +296,23 @@ FORGED: tuple[tuple[str, Callable[[str, str], str]], ...] = (
     ("other-unit", lambda own, other: own.replace("offset.rms none ns", "offset.rms none us")),
     ("offset-without-lock", lambda own, other: own.replace("offset.peak none", "offset.peak 3")),
     ("fault-unnamed", lambda own, other: own.replace("messages.missing 0", "messages.missing 1")),
+    ("number-nan", lambda own, other: re.sub(r"(requests.asked) \S+", r"\1 nan", own)),
+    ("number-infinite", lambda own, other: re.sub(r"(requests.asked) \S+", r"\1 inf", own)),
+    ("count-blank", lambda own, other: re.sub(r"(requests.asked) \S+", r"\1 none", own)),
     ("no-end", lambda own, other: own[:own.index("END ")]),
     ("ended-early", lambda own, other: own.replace("END 0.6", "END 0.5")),
+)
+#: Made up from the names alone, by run: what is `none` in it. With no blank at all each is a record that is taken.
+BLANKED: tuple[tuple[str, str, Callable[[str], bool]], ...] = (
+    *((f"all-blank-{run}", run, lambda name: not name.startswith("messages.")) for run in figures.FIGURES),
+    ("rms-alone-blank", "slave", lambda name: name == "offset.rms"),
+    ("pdelay-alone-blank", "slave", lambda name: name == "pdelay.error.mean"),
+    ("turnaround-blank", "master", lambda name: name.startswith("turnaround.")),
+    ("request-stamps-blank", "better", lambda name: name.startswith("stamp.request.")),
+    ("arrival-stamps-blank", "linkdown", lambda name: name.startswith("stamp.arrival.")),
+    ("intervals-blank", "master", lambda name: name.startswith("sync.interval.")),
+    ("new-lock-from-none", "better", lambda name: name == "before.lock"),
+    ("again-lock-from-none", "silent", lambda name: name == "before.lock"),
 )
 #: What may happen to a good record afterwards.
 DAMAGED: tuple[tuple[str, Callable[[str], str]], ...] = (
@@ -332,6 +403,14 @@ def refusal(what: Callable[[], object]) -> str | None:
     return None
 
 
+def made_up(run: str, is_blank: Callable[[str], bool]) -> str:
+    """A record with a right seal, all names and units, and values that nobody measured."""
+    end = figures.end_of(run)
+    lines = (f"FIGURE {name} {'none' if is_blank(name) else int(not name.startswith('messages.'))} {unit}\n"
+             for name, unit in figures.FIGURES[run].items())
+    return figures.seal(f"RUN {run}\n{''.join(lines)}END {end:.6f} {round(end * 1000)}\n")
+
+
 def forgeries(report: Callable[[str], None]) -> int:
     """Each forged record in the place of a good one, and a folder that is not the table's; the number that it takes."""
     run, twin = ["slave", "seconds=-5.5"], ["slave", "seed=2", "seconds=-5.5"]
@@ -350,6 +429,13 @@ def forgeries(report: Callable[[str], None]) -> int:
             found.append((name, None if record == good else refusal(lambda: figures.kept(out, run))))
         found.append(("strange-file", refusal(lambda: figures.table(out, 1))))
         path.unlink()
+        for name, kind, is_blank in BLANKED:
+            path = figures.receipt(out, [kind])
+            path.write_text(made_up(kind, lambda name: False))
+            figures.kept(out, [kind])
+            path.write_text(made_up(kind, is_blank))
+            found.append((name, refusal(functools.partial(figures.kept, out, [kind]))))
+            path.unlink()
         with (out / figures.WRITER).open("w") as writer:
             fcntl.flock(writer, fcntl.LOCK_EX)
             found.append(("second-table", refusal(lambda: figures.table(out, 1))))

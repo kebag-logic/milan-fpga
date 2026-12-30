@@ -9,8 +9,8 @@
 //   slave     the peer is the grandmaster
 //   master    the plane is the grandmaster, the peer follows it
 //   better    a better grandmaster appears behind the peer, with another time and rate
-//   silent    the grandmaster falls silent, and comes back after 6 s
-//   nosync    only its Sync stops, for 6 s
+//   silent    the grandmaster falls silent, and comes back after `quiet` seconds
+//   nosync    only its Sync stops, for as long
 //   linkdown  the link is down for 1 s
 //
 // The first line, "RUN ...", repeats the arguments, and the last one, "END seconds samples", says that the run came to
@@ -35,6 +35,7 @@ struct Options {
 	WireSettings wire;
 	PeerSettings peer;
 	Ps length = 6 * kSec;    // of the last part of the run; slave and master have this one part, and the event's before it
+	Ps quiet = 6 * kSec;     // how long the grandmaster is silent
 	bool flood = false;      // bursts of 32 Pdelay_Req, from kEvent on
 	bool repeats = false;    // former messages once more, from kEvent on
 	Real residence = 0;      // ns; the peer's Sync comes from a grandmaster behind it and took so long
@@ -191,9 +192,12 @@ void owed_figures(const Record &r, const std::string &name, unsigned type, Ps fr
 }
 
 // ---- the figures that several runs share --------------------------------------------------------------------------
-void lock_figures(const Record &r, const std::string &name, Ps event, Ps to)
+// The lock before the event, and the one after it. Who had none before has not come back to it.
+void lock_figures(const Record &r, Ps start, Ps event, const char *name, Ps since, Ps to)
 {
-	figure(name, seconds(lock_time(r.offset, event, to), event), "s");
+	const Ps before = lock_time(r.offset, start, event);
+	figure("before.lock", seconds(before, start), "s");
+	figure(name, before < 0 ? NAN : seconds(lock_time(r.offset, since, to), since), "s");
 }
 void steady_figures(const Record &r, Ps from, Ps to)  // an empty span if the run did not lock
 {
@@ -220,6 +224,7 @@ void steady_figures(const Record &r, Ps from, Ps to)  // an empty span if the ru
 	figure("rate.width", rate.width(), "ppm");
 	figure("rate.largest_change", change.peak(), "ppm");
 }
+// Every run ends with these: what the implementation owes on the wire it owes in each of them.
 void wire_figures(Station &s, Ps end)
 {
 	s.judge.close(end);
@@ -280,7 +285,6 @@ Ps run_steady(Station &s, const Options &o)
 								    [&](Ps t) { return t >= lock; })), "count");
 	figure("tu.first", seconds(first(r, start, [](const Published &p) { return !p.tu; }), start), "s");
 	figure("tu.settled", lock < 0 ? NAN : double(uncertain_for(r, settled, end)) / kSec, "s");
-	wire_figures(s, end);
 	owed_figures(r, "request", kPdelayReq, start, end);
 	if (!o.peer.master)
 		master_figures(r, end);
@@ -298,14 +302,13 @@ Ps run_better(Station &s, const Options &o)
 	s.bench.run_until(end);
 	const Record &r = s.judge.record;
 	const Ps changed = first(r, event, [](const Published &p) { return p.gm == kBetter; });
-	lock_figures(r, "before.lock", o.peer.start, event);
+	lock_figures(r, o.peer.start, event, "new.lock", event, end);
 	figure("new.identity", seconds(changed, event), "s");
 	figure("tu.on", seconds(uncertain(r, event), event), "s");
 	// from the change of the identity to the end of the one interval of tu that covers it
 	const bool covered = changed >= 0 && at(r, changed).tu;
 	const Ps certain = first(r, changed, [](const Published &p) { return !p.tu; });
 	figure("tu.length", covered ? seconds(certain, changed) : NAN, "s");
-	lock_figures(r, "new.lock", event, end);
 	return end;
 }
 
@@ -323,8 +326,8 @@ void holdover_figures(const Record &r, Ps event, Ps end)
 Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 {
 	const Ps event = o.peer.start + kEvent;
-	const Ps back = event + 6 * kSec;
-	const Ps end = back + o.length;
+	const Ps back = event + o.quiet;
+	const Ps end = back + std::max<Ps>(o.length, 0);
 	s.bench.at(event, [&s, announces_stop] {
 		s.syncs = false;
 		s.announces = !announces_stop;
@@ -332,10 +335,10 @@ Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 	s.bench.at(back, [&s] { s.syncs = s.announces = true; });
 	s.bench.run_until(end);
 	const Record &r = s.judge.record;
-	lock_figures(r, "before.lock", o.peer.start, event);
+	lock_figures(r, o.peer.start, event, "again.lock", back, end);
 	// which silence it was: the Announce that arrived in it; one that left before the event has 1 ms to arrive
 	figure("quiet.announces", double(std::count_if(r.arrivals.begin(), r.arrivals.end(), [&](const auto &a) {
-		       return a.first.first == kAnnounce && a.second.at > event + kMs && a.second.at < std::min(back, end);
+		       return a.first.first == kAnnounce && a.second.at > event + kMs && a.second.at < back;
 	       })), "count");
 	// from the event, and from the last pair before it: the timeout runs from there (802.1AS-2011 10.2.7.2.1 d)
 	const Ps pair = last_pair(r, back);
@@ -345,12 +348,12 @@ Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 	figure("tu.timeout", pair < 0 ? NAN : seconds(doubted, pair), "s");
 	figure("grandmaster", seconds(alone, event), "s");
 	figure("grandmaster.timeout", pair < 0 ? NAN : seconds(alone, pair), "s");
-	owed_figures(r, "sync", kSync, alone, std::min(back, end));  // it is the grandmaster now
+	owed_figures(r, "announce", kAnnounce, alone, back);  // it is the grandmaster now
+	owed_figures(r, "sync", kSync, alone, back);
 	figure("identity.changes", identity_changes(r, event, back), "count");
-	holdover_figures(r, event, std::min(back, end));
+	holdover_figures(r, event, back);
 	const Ps identity = first(r, back, [](const Published &p) { return p.gm == kPeer.clock; });
 	figure("again.identity", seconds(identity, back), "s");
-	lock_figures(r, "again.lock", back, end);
 	return end;
 }
 
@@ -359,15 +362,17 @@ Ps run_linkdown(Station &s, const Options &o)
 	const Ps event = o.peer.start + kEvent;
 	const Ps up = event + kSec;
 	const Ps end = up + o.length;
-	s.bench.at(event, [&s] { s.bench.link(false); });
+	s.bench.at(event, [&s, event] {
+		s.bench.link(false);
+		s.judge.link_lost(event);
+	});
 	s.bench.at(up, [&s] { s.bench.link(true); });
 	s.bench.run_until(end);
 	const Record &r = s.judge.record;
-	lock_figures(r, "before.lock", o.peer.start, event);
+	lock_figures(r, o.peer.start, event, "again.lock", up, end);
 	figure("capable.off", seconds(last_capable(r, event, up), event), "s");
 	figure("capable.on", seconds(first(r, up, [](const Published &p) { return p.as_capable; }), up), "s");
 	figure("tu.on", seconds(uncertain(r, event), event), "s");
-	lock_figures(r, "again.lock", up, end);
 	return end;
 }
 
@@ -395,6 +400,8 @@ void set_option(Options &o, const std::string &text)
 		o.peer.link_delay = Ps(v) * kNs;
 	else if (name == "seconds")
 		o.length = Ps(v * double(kSec));
+	else if (name == "quiet")
+		o.quiet = Ps(v * double(kSec));
 	else if (name == "flood")
 		o.flood = v != 0;
 	else if (name == "repeats")
@@ -441,6 +448,7 @@ int main(int argc, char **argv)
 		end = run_linkdown(s, o);
 	else
 		refuse("no such run: " + o.run);
+	wire_figures(s, end);
 	std::printf("END %.6f %zu\n", double(end) / kSec, s.judge.record.offset.size());
 	return 0;
 }

@@ -41,6 +41,7 @@ inline const char *name_of(unsigned type)
 // places in a frame, from the destination address
 constexpr size_t kType = 14;
 constexpr size_t kLength = 16;
+constexpr size_t kDomain = 18;
 constexpr size_t kFlags = 20;
 constexpr size_t kCorrection = 22;
 constexpr size_t kSourcePort = 34;
@@ -79,16 +80,26 @@ inline size_t least_length(unsigned type)
 	default: return 34;
 	}
 }
-// Is this a whole message? messageLength says where it ends (11.4.2.2), and nothing behind that end is part of it. A
-// Follow_Up has its information TLV (11.4.4.3). The one place that decides: no reader sees a frame that is not whole.
+// Is this a whole message of the one gPTP domain? The one place that decides: no reader sees a frame that is not.
 inline bool whole(const Bytes &f)
 {
 	if (f.size() < 14 + 34 || get_be(f, 12, 2) != 0x88F7 || f[kType] >> 4 != 1 || (f[kType + 1] & 0xF) != 2)
 		return false;
-	const size_t length = get_be(f, kLength, 2);
-	if (length < least_length(type_of(f)) || f.size() < 14 + length)
+	if (get_be(f, 0, 6) != 0x0180C200000E || f[kDomain] != 0)  // 11.3.4 and 10.4.3; the domain is 0 (8.1)
 		return false;
-	return type_of(f) != kFollowUp || (get_be(f, kTlv, 4) == 0x0003001C && get_be(f, kTlv + 4, 6) == 0x0080C2000001);
+	// messageLength says where it ends (11.4.2.2), and nothing behind that end is part of it
+	const unsigned type = type_of(f);
+	const size_t length = get_be(f, kLength, 2);
+	if (length < least_length(type) || f.size() < 14 + length)
+		return false;
+	if ((type == kSync || type == kPdelayResp) && !(f[kFlags] & 0x02))  // twoStepFlag (Table 11-4)
+		return false;
+	// the nanoseconds of a timestamp are below 10^9 (6.3.3.4); these three carry one
+	const bool timed = type == kFollowUp || type == kPdelayResp || type == kPdelayRespFollowUp;
+	if (timed && get_be(f, kBody + 6, 4) >= 1000000000u)
+		return false;
+	// a Follow_Up has its information TLV (11.4.4.3)
+	return type != kFollowUp || (get_be(f, kTlv, 4) == 0x0003001C && get_be(f, kTlv + 4, 6) == 0x0080C2000001);
 }
 
 struct PortIdentity {

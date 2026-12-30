@@ -4,6 +4,10 @@
 **Level: Developer.** This bench measures the fabric gPTP plane against a modelled peer: its offset, its lock time, its
 answers, and what it does when the grandmaster or the link goes (#884).
 
+It compares two implementations of gPTP by the clock that each makes with the same partner. Its limits find a gross
+fault. Green limits do not show that an implementation keeps the standard, and no choice between two is made on them
+alone: [what it does not show](#what-it-does-not-show) says what else that needs.
+
 `make` builds it and holds one short run to its limits. Exit 0 means that they held.
 
 ## Contents
@@ -44,26 +48,30 @@ it says it dropped, and what it publishes. Each stamp is compared with the PHC a
 
 The peer reads messages as IEEE 802.1AS-2011 writes them. A time is the timestamp and the `correctionField`, signed, in
 2^-16 ns (11.4.2.4). The delay is equation (11-5) with the measured rate ratio. A message ends where its `messageLength`
-says (11.4.2.2), and one that is not whole reaches no reader and earns nothing. One table holds each message by port
+says (11.4.2.2). It goes to the gPTP address, in domain 0, with the `twoStepFlag` where it belongs and less than 10^9
+nanoseconds in a timestamp. One that is not whole in this sense reaches no reader and earns nothing. One table holds each message by port
 identity and sequence number (11.4.2.6). An answer counts only with a Follow_Up of its own, and each counts once.
 
 ## The runs and the figures
 
 `make list` prints every run of the table. `obj_dir/Vtb_gptp_ab_sim RUN [name=value ...]` makes one; the options are
-`ppm`, `seed`, `delay_ns`, `seconds`, `flood`, `answer_us`, `repeats`, `residence_ns`, `eth_phase_ps` and `launch_shift`.
+`ppm`, `seed`, `delay_ns`, `seconds`, `quiet`, `flood`, `answer_us`, `repeats`, `residence_ns`, `eth_phase_ps` and
+`launch_shift`.
 
 | Run | What happens | Figures of its own |
 |---|---|---|
-| `slave` | The peer is the grandmaster | `lock`, `offset`, `pdelay.error`, `rate`, `clock.steps`, `tu`, `request`, `stamp`, `messages` |
+| each | | `turnaround`, `stamp`, `requests`, `frames`, `messages` |
+| `slave` | The peer is the grandmaster | `lock`, `offset`, `pdelay.error`, `rate`, `clock.steps`, `tu`, `request` |
 | `master` | The plane is the grandmaster, the peer's servo follows it | the same, and `announce` and `sync` |
 | `better` | A better grandmaster appears behind a bridge, with another time and rate | `new.identity`, `tu.on`, `tu.length`, `new.lock` |
-| `silent` | The grandmaster falls silent for 6 s | `tu`, `grandmaster`, `sync`, `holdover`, `again` |
-| `nosync` | Only its Sync stops, for 6 s | the same |
+| `silent` | The grandmaster falls silent for `quiet` seconds, 6 in the table | `tu`, `grandmaster`, `announce`, `sync`, `holdover`, `again` |
+| `nosync` | Only its Sync stops, for as long | the same |
 | `linkdown` | The link is down for 1 s | `capable`, `tu.on`, `again.lock` |
 
 - **`lock`** is the time from the link's start until the offset stays within 100 ns, for the last second of the run at
   least. Without that it is `none`. The link comes up 100 ms after the reset, so an implementation that starts more
-  slowly has that in its `lock`.
+  slowly has that in its `lock`. **`new.lock`** and **`again.lock`** are the same from the event on, or from the return.
+  They are `none` too if there was no lock before the event: that is no recovery.
 - **`offset`** is taken from 2 s after the lock to the end of the run, with the flood from the flood's start at the
   earliest. `clock.steps` counts from the lock.
 - **`pdelay.error`** is the published link delay less the true one. The published word is 0 for a negative delay, so
@@ -76,8 +84,12 @@ identity and sequence number (11.4.2.6). An answer counts only with a Follow_Up 
   the first one, from the link's start or from the new role, and the time from the last one to the end: a plane that
   stops is seen.
 - **`turnaround`** goes from a request's arrival at the plane to the departure of its answer, on the wire.
-- **`messages`** counts messages that are `missing`, `double`, `foreign` (nothing asked for them), `malformed` (not whole)
-  or `unstamped` (an event message without a valid stamp). A `FAULT` line names each.
+- **`messages`** counts what is wrong with the plane's messages, in every run. A `FAULT` line names each:
+  - `missing`: one that is owed, or a number that Sync, Announce or Pdelay_Req left out.
+  - `double`: a second one with the same number.
+  - `foreign`: nothing asked for it, or it is a Sync or an Announce while the plane is not the grandmaster.
+  - `malformed`: not whole.
+  - `unstamped`: an event message without a valid stamp.
 - **Messages at the end of a run** are not judged while they may still come: a Pdelay_Resp for 15 ms, a Follow_Up of a
   Sync for 187.5 ms, one of a Pdelay_Resp for 1 s. So an answer 5 ms before the end without a Follow_Up counts neither as
   answered nor as missing.
@@ -101,8 +113,8 @@ With `flood=1` the peer also sends 32 Pdelay_Req back to back, once in every 200
 
 The peer is an easy partner: it answers after 20 us and never repeats itself. Two options make it less easy:
 
-- **`answer_us=10000`** lets it answer after 10 ms, which IEEE 802.1AS-2011 B.2.3 allows. At 100 ppm a plane that leaves
-  the rate ratio out of equation (11-5) then has a delay that is 500 ns wrong.
+- **`answer_us=10000`** lets it answer after just over 10 ms, inside the 15 ms of Milan v1.2 4.2.6.2.6. At 100 ppm a plane
+  that leaves the rate ratio out of equation (11-5) then has a delay that is 500 ns wrong.
 - **`repeats=1`** sends former messages once more, from 6 s on: the whole former answer before every second answer, the
   former Follow_Up within each answer, and the former Follow_Up before that of every second Sync. The whole answer
   does not come before each one: a Pdelay_Resp with another number ends the exchange (Figure 11-8), so a plane that
@@ -126,8 +138,11 @@ It takes hours of CPU time. A stopped table goes on where it was.
 
 Each run leaves a record. Its first line has the hashes of the program, of the microcode and of the output. The output
 names the run's arguments first, and its end and its number of samples last. `read` in `figures.py` is the one place that
-takes a record, for the limits and for the table. It wants one run, each figure of that run once and in its unit, and an
-offset exactly when the clock locked in time. A `none` in the table is therefore a finding, never a gap.
+takes a record, for the limits and for the table. It wants one run, each figure of that run once, in its unit and with a
+number. A `none` is taken in two cases only: it is what the run waited for and did not see, such as a lock, or another
+figure of the record says why it cannot be there. The offset, the delay and the rate are there exactly when the clock
+locked 2 s before the end. A `none` in the table is therefore a finding, never a gap. The first line of each case says how
+many of its runs locked, and each figure says in how many it is `none`, beside the median of the others.
 
 The table stops at a record that is refused, at a file in its folder that is no record of it, and at a second table on
 the same folder. A record gets its name when it is whole on the disk, so a crash costs only the runs that were under way.
@@ -139,30 +154,41 @@ a number. Messages may be as slow as the protocol allows. The time from a Sync t
 is only reported. `lock` is stricter than the protocol, which allows five exchanges before `asCapable`.
 
 `make` judges the `slave` run. `make check` judges one short run of each kind, one with the flood and one with each of the
-two less easy partners.
+two less easy partners. What an implementation owes on the wire is judged in all nine: its messages, the time of its
+answers and its stamps.
+
+A limit that holds in one phase can break in another: `make check PHASES=8` judges all nine runs in each of the table's
+phases. Run it when a limit or a run changes.
 
 `make mutants` plants the changes of `mutants.py`, each in a copy of the sources.
 
 - **Defects** in the plane's stamps, servo and messages and in what it publishes: each must break the one limit it names.
-- **One in the peer:** a Sync with a wrong rate must miss the lock, so the peer is no friend of the plane.
+- **Two in the peer:** a Sync with a wrong rate must miss the lock, so the peer is no friend of the plane. A peer without
+  Sync before the event leaves no lock to come back to, so no recovery counts.
 - **Three in the runs:** a flood that does not come, a silence with Announce and one of Sync only without it must be seen.
-- **What the protocol allows:** a sequence number that wraps, a Sync every 180 ms, an answer after 12 ms, a steady rate, a
-  grandmaster that starts late. With these every limit must hold.
+- **What the protocol allows:** a sequence number that wraps, of Sync and of Pdelay_Req, a Sync every 180 ms, an answer
+  after 12 ms, a steady rate, a grandmaster that starts late. With these every limit must hold.
 
-Then it forges records and folders, and the table must refuse each.
+Then it forges records and folders, and the table must refuse each. Some have a right seal, all names and no measurement.
 
 ## What it does not show
 
+- That an implementation keeps IEEE 802.1AS and Milan. That needs its own conformance tests, on both sides of a
+  comparison, before one of the two is chosen. #1386 has the list, with each point below that must be closed first.
+- How far the clock is off while `tu` is 0 before the lock. `tu.settled` begins 2 s after the lock. #1387 has the figure
+  that is missing: today's plane is up to 10 us off then.
+- What else the processor has to do. The only load here is the flood of requests. The fabric does not care, but a processor
+  that also serves AECP, ACMP and the rest does, so the bench favours software. This must be closed before a choice.
 - A small error of a departure stamp. A right one is up to 12.6 ns off, by the phase, so one run surely sees an error
-  above 26 ns. The medians of the table show less.
+  above 26 ns, of each stamp that it judges. The medians of the table show less.
 - The delay of a PHY and its asymmetry, the drift of an oscillator, a bridge or grandmaster of another maker.
 - The MAC's own latency. The wire here starts behind the MAC; `gptp_txts` has the stamps over the real one.
 - Most of the plane's Announce. It must be whole, come in time and name the plane as the grandmaster. No figure judges its
   other fields.
-- Whether 5 s and 6 s are the right limits for `lock`. No text sets them: they are the project's own choice, and an
-  implementation that keeps the protocol can be slower.
-- A plane that does not check the number of a Pdelay_Resp, only that of its Follow_Up. The right answer comes next and
-  replaces the wrong one, so its time stays right as long as no message is lost.
+- Whether 5 s, 6 s, and 9 s with the slow partner are the right limits for `lock`. No text sets them: they are the
+  project's own choice, and an implementation that keeps the protocol can be slower.
+- A plane that does not check the number of a Pdelay_Resp. The pattern of `repeats` can miss a receiver that checks only
+  the number of the Follow_Up.
 - Lost messages, a second neighbour on the link, and a link delay above the threshold of 800 ns.
 - 100 Mb/s. Both clocks and the observer run as at 1 Gb/s.
 

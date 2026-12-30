@@ -10,7 +10,9 @@
 //   Published  what it says of itself
 //
 // Another implementation gives the same three. Software has them at its own port: the time of each received and of
-// each sent frame is in a record, with a bit that says if it is valid.
+// each sent frame is in a record, with a bit that says if it is valid. The judge waits 15 ms for the stamp of a frame
+// and calls it `unstamped` then. That is this bench's choice: Milan's 15 ms are for an answer, not for a stamp, so an
+// implementation that reads its record later is not wrong for it, and this number is then to be made longer.
 #pragma once
 
 #include <deque>
