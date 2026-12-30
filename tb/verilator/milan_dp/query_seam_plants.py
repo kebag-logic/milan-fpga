@@ -109,6 +109,9 @@ AVB_HELD = "[AVB] selector 0 reached with req held captures nothing"
 AVB_DOWN = "[AVB] a fresh selector 0 captures the link gone down"
 EDIT_BOOT = "[EDIT] the boot map writer releases the edit window"
 EDIT_NO_WAIT = "[EDIT] once released, the edit window never waits a requested clock"
+#: the store is read through GET_AUDIO_MAP, so an arm that breaks that answer fails these too
+CSR_IN_GUARD = "[CSR] input: with no edit a write changes the crossbar and the store (vacuity guard)"
+CSR_OUT_GUARD = "[CSR] output: with no edit a write changes the crossbar and the store (vacuity guard)"
 
 
 def evt(edge: str, *whats: str) -> tuple[str, ...]:
@@ -208,6 +211,23 @@ def both(*whats: str) -> tuple[str, ...]:
     return edit("output", *whats) + edit("input", *whats)
 
 
+#: the stretches of the edit face that the bench moves software's write across
+AN_OPEN, REFUSED_OPEN, GIVE_UP = "an open", "an open that is refused", "a give-up"
+CSR_ONE_ONLY = "no write reaches only the crossbar or only the store"
+CSR_REFUSED = "a write is refused on the clocks of a request or an open transaction, and on no other"
+
+
+def csr(side: str, what: str, *stretches: str) -> tuple[str, ...]:
+    """One [CSR] check of one side, "input" or "output", on each stretch named."""
+    return tuple(f"[CSR] {side}, {stretch}: {what}" for stretch in stretches)
+
+
+def csr_word_past_an_edit(side: str) -> tuple[str, ...]:
+    """What fails when the crossbar alone takes software's word while an edit is asked for (#1330)."""
+    return csr(side, CSR_ONE_ONLY, AN_OPEN, REFUSED_OPEN, GIVE_UP) + csr(side, CSR_REFUSED, AN_OPEN, REFUSED_OPEN,
+                                                                         GIVE_UP)
+
+
 ARMS: tuple[Arm, ...] = (
     # ---- [CTR] ----
     Arm("the counters window takes a beat without its live match",
@@ -237,16 +257,16 @@ ARMS: tuple[Arm, ...] = (
         "                          && (amr_rs_hold_r || !(amap_srv_r && amap_sel_match_w));",
         "                          && (amr_rs_hold_r || !(amap_done_r && amap_sel_match_w));",
         # the data register loads on the edge after the walk ends, so every beat is the last one's
-        (AMAP_ONCE, AMAP_CARRIES, AMAP_WAITS) + both(MAP_GUARD), source="mapq"),
+        (AMAP_ONCE, AMAP_CARRIES, AMAP_WAITS, CSR_IN_GUARD, CSR_OUT_GUARD) + both(MAP_GUARD), source="mapq"),
     Arm("every audio-map answer reads zero",
         "  assign pp_amap_data_w = amap_data_r;",
         "  assign pp_amap_data_w = 64'd0;",
         # every map then reads back empty
-        (AMAP_GUARD,) + both(MAP_GUARD), source="mapq"),
+        (AMAP_GUARD, CSR_IN_GUARD, CSR_OUT_GUARD) + both(MAP_GUARD), source="mapq"),
     Arm("the output walk ends after one input page (8x8 only: the 1x1's lengths agree)",
         "                    && (32'(amap_walk_jq_r) == AMAP_OUT_KEYS_C - 1))))",
         "                    && (32'(amap_walk_jq_r) == AMAP_PAGE_C - 1))))",
-        (AMAP_ONCE,) + edit("output", MAP_GUARD),
+        (AMAP_ONCE, CSR_OUT_GUARD) + edit("output", MAP_GUARD),
         leg="qseam8", source="mapq"),
     # ---- [GSI] ----
     Arm("the stream-info window takes a beat without its live match",
@@ -378,7 +398,7 @@ ARMS: tuple[Arm, ...] = (
     Arm("the output walk lists no mapping",
         "      amap_out_hit_w = 1'b1;",
         "      amap_out_hit_w = 1'b0;",
-        edit("output", MAP_GUARD), source="mapq"),
+        edit("output", MAP_GUARD) + (CSR_OUT_GUARD,), source="mapq"),
     Arm("an output ADD on a claimed channel ignores the claim",
         "          amap_edit_accept_w = !ostreaming_c\n"
         "                               && (oclaim_c\n"
@@ -426,7 +446,7 @@ ARMS: tuple[Arm, ...] = (
     Arm("the input walk lists no mapping",
         "      amap_in_hit_w = 1'b1;",
         "      amap_in_hit_w = 1'b0;",
-        edit("input", MAP_GUARD), source="mapq"),
+        edit("input", MAP_GUARD) + (CSR_IN_GUARD,), source="mapq"),
     Arm("an input record ignores the claims before it",
         "        iclaim_c = amap_edit_iclaim_v_r[ikey_c];",
         "        iclaim_c = 1'b0;",
@@ -473,6 +493,43 @@ ARMS: tuple[Arm, ...] = (
         "                <= amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8] ^ 8'h01;",
         # the REMOVE stores a non-zero word too, so its duplicate beat still finds a change
         edit("input", PB_MAP, RM_DUP_WRITE), source="cmaps"),
+    # ---- [CSR] ----
+    Arm("software's write is taken while an edit is asked for",
+        "  wire cfg_chmap_take_w = cfg_chmap_wr_en && !pp_amap_edit_req_w && !amap_edit_txn_active_r",
+        "  wire cfg_chmap_take_w = cfg_chmap_wr_en && !amap_edit_txn_active_r",
+        csr("input", CSR_REFUSED, AN_OPEN, REFUSED_OPEN, GIVE_UP)
+        + csr("output", CSR_REFUSED, AN_OPEN, REFUSED_OPEN, GIVE_UP), source="cmaps"),
+    Arm("software's write is taken between the steps of a transaction",
+        "  wire cfg_chmap_take_w = cfg_chmap_wr_en && !pp_amap_edit_req_w && !amap_edit_txn_active_r",
+        "  wire cfg_chmap_take_w = cfg_chmap_wr_en && !pp_amap_edit_req_w",
+        # after a refused open no transaction is open
+        csr("input", CSR_REFUSED, AN_OPEN, GIVE_UP) + csr("output", CSR_REFUSED, AN_OPEN, GIVE_UP), source="cmaps"),
+    Arm("the render crossbar alone takes software's word while an edit is asked for",
+        "      if (cfg_chmap_in_w) begin\n",
+        "      if (cfg_chmap_wr_en && !cfg_chmap_wr_side && pp_amap_edit_req_w && !amap_edit_txn_active_r) begin\n"
+        "        amap_edit_iwr_p_r <= 1'b1;\n"
+        "        amap_edit_iwr_addr_r <= ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][5:0];\n"
+        "        amap_edit_iwr_word_r <= cfg_rmap_entry_w;\n"
+        "      end\n"
+        "      if (cfg_chmap_in_w) begin\n",
+        csr_word_past_an_edit("input"), source="cmaps"),
+    Arm("the capture crossbar alone takes software's word while an edit is asked for",
+        "      if (cfg_chmap_out_w) begin\n",
+        "      if (cfg_chmap_wr_en && cfg_chmap_wr_side && pp_amap_edit_req_w && !amap_edit_txn_active_r) begin\n"
+        "        amap_edit_owr_p_r <= 1'b1;\n"
+        "        amap_edit_owr_slot_r <= cfg_chmap_wr_addr;\n"
+        "        amap_edit_owr_word_r <= cfg_cmap_entry_w;\n"
+        "      end\n"
+        "      if (cfg_chmap_out_w) begin\n",
+        csr_word_past_an_edit("output"), source="cmaps"),
+    Arm("software's word never reaches the render crossbar",
+        "        if (ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][6]) begin\n          amap_edit_iwr_p_r <= 1'b1;",
+        "        if (ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][6]) begin\n          amap_edit_iwr_p_r <= 1'b0;",
+        (CSR_IN_GUARD,), source="cmaps"),
+    Arm("software's word never reaches the capture crossbar",
+        "      if (cfg_chmap_out_w) begin\n        amap_edit_owr_p_r <= 1'b1;",
+        "      if (cfg_chmap_out_w) begin\n        amap_edit_owr_p_r <= 1'b0;",
+        (CSR_OUT_GUARD,), source="cmaps"),
     # ---- [GM], the plane-on leg ----
     Arm("the gPTP port is never enabled",
         "        .port_enabled_i  (eff_link_w),",
