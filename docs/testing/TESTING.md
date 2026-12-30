@@ -975,6 +975,21 @@ granule, and the tiles left of its entry. Beside the LiteX stack and the RV32
 SDK it needs the packages of `sw/litex/platform_image_pins.txt` and the lwSRP
 and tsn-c-stack checkouts.
 
+Three members run simulations of the split CPU that live under
+`tb/verilator/` (#1230). `test_ctrl_region_decode.py` runs
+[`ctrl_region_decode`](../../tb/verilator/ctrl_region_decode/README.md), the
+CPU's fetch and load decode at the edges of its memory regions.
+`test_ctrl_chi_window.py` runs
+[`ctrl_chi_window`](../../tb/verilator/ctrl_chi_window/README.md), every part
+of the control host interface window. `test_nvm_split_target.py` runs the
+self-test of [`nvm_split_target`](../../tb/verilator/nvm_split_target/README.md),
+its graders and planted defects without the simulation, which takes hours. A
+member passes only when its simulation exits 0 and prints its verdict
+([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). The first two need
+the packages of `sw/litex/platform_image_pins.txt`. To add one, write
+the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
+in `scripts/ci_litex_legs.py`.
+
 `test_soc_timing_cuts.py` (#814) grades the three register boundaries on the
 SoC's `sys` paths that set the route WNS. It builds each path on the real
 LiteX, LiteSPI and LiteDRAM code with the shipping call: `MilanSoC.add_spi_flash`

@@ -53,6 +53,7 @@ A refused run leaves `refused.json` alone in their place (`run.refuse`).
 That file holds the refusal's words as `refused` and the refused record, if one was made, as `record`; it has no clocks or results at its top, so it reads as no accepted record.
 
 The directory has no Makefile on purpose: the serial sweep discovers every Makefile, and the suite must then be registered in `scripts/suite_durations.py`.
+The `elaborate` workflow runs its `--self-test`, as [`test_nvm_split_target.py`](../../../sw/litex/test_nvm_split_target.py) in the LiteX aggregate (#1230).
 
 ## The flash port's map
 

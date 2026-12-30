@@ -44,7 +44,9 @@ region list that step leaves, which
 [`test_ctrl_memory.py`](../test_ctrl_memory.py) grades on a stand-in CPU and
 on the split export. The region-decode simulation
 (`tb/verilator/ctrl_region_decode`) runs the generated CPU at each region's
-edges and reads its decode at every address; no workflow runs it:
+edges and reads its decode at every address. The `elaborate` workflow runs it
+through `test_ctrl_region_decode.py`, without its planted decodes, which
+`--self-test` adds:
 
 ```sh
 python3 sw/litex/test_ctrl_memory.py

@@ -9,7 +9,11 @@ the Milan clock. Its firmware memory is milan_soc.add_ctrl_memory, which
 also hands the CPU generator the split regions as aligned power-of-two
 pieces (milan_soc.exact_cpu_decode, ctrl_memory.cpu_regions).
 
-Two things differ from the boot SoCs, both so the test reads the decode alone:
+The flash window is the shipping one, read-only and uncached
+(milan_soc.ctrl_uncached_flash), and build() refuses any other.
+
+Three things differ from the shipping SoC, the first two so the test reads the
+decode alone:
 
   - the plan gives each region banks that fill its whole power-of-two window
     (window_banks): its decode pieces, then the window's rest. So its last
@@ -24,12 +28,17 @@ Two things differ from the boot SoCs, both so the test reads the decode alone:
     host interface window, the one slave milan_soc.add_ctrl_mailbox maps over
     the Milan CSR block and the mailbox), so the CPU generator is handed the
     region list of a split SoC without DDR3, as the Arty's split image is
-    built (#878).
+    built (#878);
+  - the CPU runs at the Milan clock; the shipping CPU, and the CPU budget
+    harness's, run at the bus clock.
 
-MUTANTS are the planted decodes: `single-mask` hands the generator the SoC's
+MUTANTS are the planted defects. `single-mask` hands the generator the SoC's
 regions without the split (split_soc.CpuPatches 'as-built'), the decode of
 #791; `cover` hands it each region's power-of-two cover, the boot harness's
-old workaround, which admits the words past each region's end.
+old workaround, which admits the words past each region's end;
+`device-cached` hands it the control host interface window as a cached region.
+`flash-cached` leaves the flash window cached and executable, which build()
+must refuse.
 
     python3 region_soc.py <build-dir> <shape> <elf> <mutant>
 """
@@ -54,9 +63,11 @@ from litex.soc.interconnect import wishbone  # noqa: E402
 
 milan_soc = split_soc.milan_soc
 ctrl_memory = milan_soc.ctrl_memory
+shipping_split = ctrl_memory.cpu_regions
 capture_soc = split_soc.capture_soc
-#: The planted decodes, each a function of the CpuPatches arm and a patch of the shipping split.
-MUTANTS = ('none', 'single-mask', 'cover')
+#: The planted defects: three decodes, each a function of the CpuPatches arm and a patch of the shipping split,
+#: and the flash window build() must refuse.
+MUTANTS = ('none', 'single-mask', 'cover', 'device-cached', 'flash-cached')
 #: The CPU's own devices LiteX's VexiiRiscv adds as linker regions, which its PMA decodes as well.
 CPU_DEVICES = ('clint', 'plic')
 
@@ -85,10 +96,18 @@ def full_plan(image: ctrl_memory.Image, **_: object) -> ctrl_memory.Plan:
                             budget=(sum(rom) + sum(ram)) / ctrl_memory.TILE_BYTES)
 
 
+def device_cached(regions: list[tuple]) -> list[tuple]:
+    """The shipping split, with the control host interface window marked cached."""
+    window, _ = milan_soc.ctrl_chi_window(milan_soc.ctrl_mailbox_contract())
+    return [(origin, size, mode + 'c' * (origin == window), bus)
+            for origin, size, mode, bus in shipping_split(regions)]
+
+
 def mutated(mutant: str) -> contextlib.AbstractContextManager:
-    """The shipping split, or under `cover` each region's power-of-two cover in its place."""
-    if mutant == 'cover':
-        return patch.object(ctrl_memory, 'cpu_regions', split_soc.power_of_two_cover)
+    """The shipping split, or the planted one in its place."""
+    planted = {'cover': split_soc.power_of_two_cover, 'device-cached': device_cached}
+    if mutant in planted:
+        return patch.object(ctrl_memory, 'cpu_regions', planted[mutant])
     return contextlib.nullcontext()
 
 
@@ -119,12 +138,18 @@ def build(build_dir: Path, shape: str, elf: Path, mutant: str) -> dict:
                     ('ctrl_chi', window_base, window_bytes, dict(cached=False))):
                 setattr(soc, name, ErrSlave())
                 soc.bus.add_slave(name, getattr(soc, name).bus, region=SoCRegion(origin=origin, size=size, **kind))
+            if mutant != 'flash-cached':
+                milan_soc.ctrl_uncached_flash(soc)
             builder = Builder(soc, output_dir=str(build_dir), compile_software=False, compile_gateware=False,
                               csr_csv=str(build_dir / 'csr.csv'))
             sim_config = SimConfig()
             sim_config.add_clocker('sys_clk', freq_hz=sys_hz)
             sim_config.add_clocker('milan_clk', freq_hz=cpu_hz)
             builder.build(run=False, sim_config=sim_config)
+    flash = [mode for origin, _, mode, _ in cpu.soc_regions if origin == soc.bus.regions['spiflash'].origin]
+    if flash != ['r']:
+        raise RuntimeError(f"the test SoC is not the split placement's: its flash window's regions are {flash}, "
+                           "not ['r'] (milan_soc.ctrl_uncached_flash)")
     spec = {
         'sources': [str(Path(s[0]).resolve()) for s in soc.platform.sources],
         'includes': soc.platform.verilog_include_paths,
