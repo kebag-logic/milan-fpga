@@ -62,7 +62,7 @@ The driver clears `BOUND_EN`, writes both words and sets it again (`mbx_filter_s
 The limits, addresses and rules of the channels are not in this file. They come from the contract, [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml), through `KL_mbx_pkg.sv`.
 
 - **A channel, a tuple, a term, a rate:** change the contract and run `python3 sw/mailbox/gen_mailbox.py --write`, then `python3 sw/mailbox/gen_mailbox.py --check --crosscheck`. This file stays as it is.
-- **A new kind of test:** add it to the contract, then an arm in the block `verdict`. The same rule is in the host model, `sw/firmware/ctrl/host/mbx_model.c`; the bench runs its common checks on both.
+- **A new kind of test:** add it to the contract, then an arm in the block `verdict`. A test with a sum, such as the MAAP range test, computes its result one clock ahead in `range_tests`. The same rule is in the host model, `sw/firmware/ctrl/host/mbx_model.c`; the bench runs its common checks on both.
 - **A second field for `eq_bound`:** not possible without a second compare. The generator and the module both refuse it.
 
 - **The byte of the message type:** it must stay in the first four words of the frame. The queue is full after byte 15, and it empties only when the channel is known. With a later byte the module would wait for ever, and no check refuses that.

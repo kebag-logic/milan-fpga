@@ -39,6 +39,7 @@ pp_ctr_rr_r             u_ctr_arb.pp_ctr_rr_r
 pp_ctr_event_pick.pick  u_ctr_arb.pp_ctr_event_pick.pick
 ```
 
+A third column, `only:*-split`, names the shapes of a name that only some of them build; [Move proofs](MOVE_PROOF.md#the-name-map) says how it is checked.
 The probe-path check reads it with `--map`. The move proof (`scripts/move_proof.sh`) reads the same file and checks every row, so the file is reviewed once and used twice.
 
 ### Probes that read internal names

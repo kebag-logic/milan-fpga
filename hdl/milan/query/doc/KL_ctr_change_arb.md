@@ -59,7 +59,7 @@ The module decides when the processor sends an unsolicited GET_COUNTERS response
 These suites would see it:
 - the module harness, `tb/verilator/ctr_change_arb`: five shapes, among them the Arty shape whose two counts differ, a reference model on every clock, and 17 planted defects;
 - `milan_dp`, whose benches read the offer at `milan_datapath`'s level (`pp_ctr_evt_*`, `public_flat_rd`). Its `nxn` and `nxn8` legs check that real STREAM_INPUT, CRF input and STREAM_OUTPUT counter changes reach the arbiter, and that two kinds of write do not. Its `qseam` legs fold the offer into their digest on every clock;
-- the split placement's face census, `sw/mailbox/census_split.py`, which maps the `o_ctl_ctr_chg_*` ports that carry the offer to the controller.
+- the split placement's face census, `sw/mailbox/census_split.py`, which maps the `ctr_chg_*` fields of `o_ctl_evt` that carry the offer to the controller.
 
 The module's lines were moved out of `milan_datapath` verbatim: each removed line is in this file unchanged and in
 order. The `milan_dp` legs pass before and after the move, and the `qseam` digests did not move.

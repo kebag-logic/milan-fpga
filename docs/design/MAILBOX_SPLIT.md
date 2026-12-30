@@ -42,7 +42,7 @@ This page explains them.
 ## Contents
 
 - **[What moves, and what the fabric keeps](#what-moves-and-what-the-fabric-keeps)** -- The protocols the bare-metal core runs, what stays in the fabric, and the picture of rings, events and the one interrupt between them.
-- **[One contract, four outputs](#one-contract-four-outputs)** -- The YAML that is the only place a number is written, the four files generated from it, and the drift, cross-output and planted-defect checks.
+- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks.
 - **[Byte order](#byte-order)** -- Fixed bit positions for every 32-bit word, little-endian lanes for frame bytes, network order inside a frame.
 - **[Rings, records and events](#rings-records-and-events)** -- The record shapes, a head published only after the words it covers, MRP first and then commit order across the other channels, the doorbells and their range rule, the coalescing rule that keeps the event ring from ever dropping the last state of a source, and the interrupt levels.
 - **[The ingress filter](#the-ingress-filter)** -- The full tuple per channel and its identity term with their clauses, tagged frames refused by construction, the own MAC per interface, two-sided AECP, FILTER_MISMATCH, the token bucket, the verdict that acts a clock after it is taken, the MRPDU form the SRP channel hands lwSRP, and the frame the bucket holds for its next refill instead of dropping it.
@@ -66,8 +66,8 @@ SRP runs through lwSRP.
 The fabric keeps framing, timestamps and the media path.
 It also keeps hard-deadline timers and an ingress filter.
 
-It keeps the gPTP plane until #665 lane F6.
-Then firmware owns the protocol and servo.
+It keeps the gPTP plane today, protocol and servo.
+A move to firmware [waits for measurements](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915) (#884).
 
 The two exchange frames through packet mailboxes.
 Those are block-RAM rings with a doorbell per ring.
@@ -96,7 +96,7 @@ lwSRP's port layer, the host model and harness, and ADP as the first slice
 through all of them. The datapath tap that feeds the skeleton comes with the
 protocol lanes that need it (F2 to F5).
 
-## One contract, four outputs
+## One contract, five outputs
 
 [`sw/mailbox/mailbox.yaml`](../../sw/mailbox/mailbox.yaml) is the only place
 a register offset, a field position, a ring size or a filter rule is written.
@@ -108,6 +108,7 @@ a register offset, a field position, a ring size or a filter rule is written.
 | [`hdl/milan/mailbox/KL_mbx.sv`](../../hdl/milan/mailbox/KL_mbx.sv) | the fabric skeleton: ports, register decode, one ring per direction per channel |
 | [`sw/firmware/ctrl/mbx/mbx_contract.h`](../../sw/firmware/ctrl/mbx/mbx_contract.h) | the same constants as `MBX_<name>` for C |
 | [`docs/reference/MAILBOX_CONTRACT.md`](../reference/MAILBOX_CONTRACT.md) | the reference tables, and a constant table the self-test reads back |
+| [`tb/common/mbx_dp_fields.hpp`](../../tb/common/mbx_dp_fields.hpp) | the place of each field in the split datapath's struct ports, for the C++ benches |
 
 The generator refuses a contract that cannot be built: overlapping fields, a
 ring that is not a power of two or overlaps another, two channels that claim
@@ -119,7 +120,8 @@ subtype.
 
 `--check` regenerates every output in memory and fails on any byte of drift.
 `--crosscheck` reads the three constant carriers back by name and fails on a
-field mismatch between them, whatever produced it. `--selftest` plants
+field mismatch between them, whatever produced it. It also compares the
+benches' field places with the package's types. `--selftest` plants
 mismatches into each output and defects into the YAML and the table of struct
 types, and requires each to be caught, after a clean positive control. It also builds
 the two-interface variant the suite uses, which must cross-check clean, and
@@ -167,7 +169,7 @@ in words, and storage the producer writes only past the consumer's tail.
   flushes a ring to TX_HEAD on a malformed one, because a length that cannot
   be trusted leaves no next record to find. TX_TAIL moves only after the last
   byte has left.
-- **Event record:** four words. Its sources are link level changes and grandmaster changes. The gPTP plane publishes the latter until #665 lane F6. Its sources also include fabric timer expiries, tagged by arm. The centisecond tick is the fourth source.
+- **Event record:** four words. Its sources are link level changes and grandmaster changes. The gPTP plane publishes the latter today. Its sources also include fabric timer expiries, tagged by arm. The centisecond tick is the fourth source.
 
 Records leave **MRP first, then in commit order across the other channels**
 (#1109, under #1106's class order; commit order is the ruling on PR #668,
@@ -1042,7 +1044,7 @@ declares (#799, the ruling on its STOP, comment 6460917634).
 Firmware writes each value before the response that promises it
 ([placement contract](../ARCHITECTURE_HW_SW_SPLIT.md#1-ownership-rule)). The
 datapath of the split placement reads the block from `KL_mbx`'s port
-`pub_o`, whose fields `KL_mbx_cdc` carries to its `i_ctl_pub_*` ports. The selection
+`pub_o`, which `KL_mbx_cdc` carries to its port `i_ctl_pub`. The selection
 is static and made at build time by
 [the placement switch](#the-placement-switch), `CTRL_SPLIT_P`. The all-fabric
 build carries no mailbox, so it is unchanged. The `--ctrl-mailbox` SoC builds
@@ -1726,12 +1728,13 @@ at reset, but the restore's hold, which is 0.
 [`census_split.py`](../../sw/mailbox/census_split.py) is the publication
 census's second population (ruling 6715535566 item 2). `--check` elaborates
 each of the six shapes again with `CTRL_SPLIT_P = 1`. Its population is every
-`i_ctl_*` and `o_ctl_*` port of that datapath, 80 in every shape:
+`i_ctl_*` and `o_ctl_*` port of that datapath, a struct port counted field by
+field (`i_ctl_face.identify`), 91 in every shape:
 
-| Class | Ports | Carrier |
+| Class | Ports and fields | Carrier |
 |---|---:|---|
 | C | 12 | a publication field |
-| F | 16 | a face setting or status |
+| F | 27 | a face setting or status, each flag of `F_RESTORE` and `F_NVM` alone |
 | R | 34 | a window's request or answer |
 | E | 6 | a face event |
 | M | 12 | a `KL_mbx` port |
@@ -1766,10 +1769,10 @@ Four rows are read in neither placement. Their wrapper outputs drive nets no
 datapath block reads, and the census proves that in the all-fabric netlist
 too (`UNREAD_BOTH`):
 
-- `F_ENTITY.CUR_CONFIG` (`i_ctl_cur_config`);
-- `F_ENTITY.IDENTIFY` (`i_ctl_identify`);
-- `F_AECP.DYN_DIRTY` (`i_ctl_dyn_dirty`);
-- `EDIT_VALUE` (`i_ctl_edit_value`).
+- `F_ENTITY.CUR_CONFIG` (`i_ctl_face.cur_config`);
+- `F_ENTITY.IDENTIFY` (`i_ctl_face.identify`);
+- `F_AECP.DYN_DIRTY` (`i_ctl_face.dyn_dirty`);
+- `EDIT_VALUE` (`i_ctl_edit_req.q.value`).
 
 So the split loses no consumer. They stay on the datapath face as
 firmware-written state (#665 issuecomment-6716584453, item 2): dropping one is
@@ -1780,10 +1783,10 @@ its ledger row:
 
 | Field | Port | Ledger row: why no datapath block reads it |
 |---|---|---|
-| `F_ENTITY.CUR_CONFIG` | `i_ctl_cur_config` | The entity has one configuration, and no datapath block selects by it; the firmware's AECP owner answers for it. |
-| `F_ENTITY.IDENTIFY` | `i_ctl_identify` | The IDENTIFY indication drives no datapath logic in either placement; it is graded at the bench (S12). |
-| `F_AECP.DYN_DIRTY` | `i_ctl_dyn_dirty` | The saved state's dirty mark is the firmware store's; no datapath block reads it in either placement. |
-| `EDIT_VALUE` | `i_ctl_edit_value` | The map editor's answer does not depend on it in either placement. |
+| `F_ENTITY.CUR_CONFIG` | `i_ctl_face.cur_config` | The entity has one configuration, and no datapath block selects by it; the firmware's AECP owner answers for it. |
+| `F_ENTITY.IDENTIFY` | `i_ctl_face.identify` | The IDENTIFY indication drives no datapath logic in either placement; it is graded at the bench (S12). |
+| `F_AECP.DYN_DIRTY` | `i_ctl_face.dyn_dirty` | The saved state's dirty mark is the firmware store's; no datapath block reads it in either placement. |
+| `EDIT_VALUE` | `i_ctl_edit_req.q.value` | The map editor's answer does not depend on it in either placement. |
 
 Its 14 rules are the `split-*` entries of
 [`census_rules.py`](../../sw/mailbox/census_rules.py).
@@ -1817,20 +1820,28 @@ for each window. The generator writes the types. A field's width and comment
 come from the contract. Its name in the type and its place in the transfer
 stand in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py).
 
-To add a field, add it to both files: the generator refuses a field that no
-type carries. A one-bit flag of `F_RESTORE` or `F_NVM` needs the contract
-alone: it takes its place from the register's bit order.
+[Adding a value to the control face](#adding-a-value-to-the-control-face)
+names every place a new value touches.
 
-The generator also refuses a question whose fields are not exactly those of
+The SoC builder joins the two sides by the types: `ctrl_crossing.py` in
+`sw/litex` reads the ports from the modules' headers. Each struct port has
+exactly one partner, of the same type and the other direction. A port with
+none or two stops the build. A port is found by its type, whatever its name.
+An array where one value is wanted stops the build too. The clocks, the
+handshake of a commit and the two byte streams are joined by name, so each of
+their ports must be plain, of the right direction and width.
+
+The generator refuses a question whose fields are not exactly those of
 its window's `request` list in the contract. `KL_mbx` protects an open
 question by that list, so a field outside it could change while it is asked.
 A register too many in the list is refused as well: its fields would then
 not be protected with the settings.
 The two halves of a pair must be joined in one member, high word first.
 A question's member is named after the field it carries.
-The request and answer types of the mailbox's side have the members and
-widths of `WINDOW_PROTOCOL` in the same file, or nothing is written.
-A range that a constant names is compared after that, by `--crosscheck`.
+Before it writes, the generator compares the request and answer types of both
+sides with `WINDOW_PROTOCOL` in the same file: the members, their numbers of
+bits, and a range of the form `[N:0]`. `--crosscheck` then reads the written
+ranges and refuses any other form.
 
 | What | How it crosses |
 |---|---|
@@ -1859,6 +1870,53 @@ window bound or latency of the contract moves. The all-fabric build keeps
 the word combinational, since the processor may raise req in the cycle its
 fields change.
 
+### Adding a value to the control face
+
+Start with the contract, [`mailbox.yaml`](../../sw/mailbox/mailbox.yaml): add
+the field, the register or the event, and raise `minor`. No check reminds you
+of `minor`. Then edit what the table names for your case, and run:
+
+```sh
+python3 sw/mailbox/gen_mailbox.py --write
+```
+
+It writes the types, `KL_mbx.sv`, the firmware's constants and the field list
+of the benches that drive the datapath. The ports and the SoC builder follow
+without an edit.
+
+| You add | Edit | If you forget it |
+|---|---|---|
+| a published value, or a setting | its name and place in `TYPES` of [`mailbox_types.py`](../../sw/mailbox/mailbox_types.py) | the generator: `is in no type` |
+| | a row in `SPLIT_PORTS` of [`census_split.py`](../../sw/mailbox/census_split.py), class C for a published value, F for a setting | the publication census: `unmapped split port` |
+| | the logic in the split branch of `milan_datapath` that reads it | the census: `reaches no cone end` |
+| a one-bit flag of `F_RESTORE` or `F_NVM` | the row and the logic, as for a setting. Nothing in `TYPES`: a flag's place is its register's bit order | the census, as above |
+| a field of a question | its name and place in the window's type in `TYPES` | the generator: `is in no type` |
+| | for a new register, its name in the window's `request` list of the contract | the generator: `is not in the CTR window's request` |
+| | a row of class R, and the answer logic that reads it | the census, as above |
+| any field above | the register's fields by hand in the `mbx` suite: `suite.hpp` for a published value, else `frames.hpp`, `bench.hpp` and `tb_mbx_top.sv` | `make run-if2` of the suite: `P1` or `F1` fails |
+| | the register's mask in the host model `mbx_model.c` | the same checks, in the run on the host model |
+| an answer | the answer logic alone. An answer is one word without fields, so a new one is asked for by a new value of the question's `word`, `sel` or `kind` | no check: test it in the `split` leg |
+| an event | its row in `EVENTS` of `mailbox_types.py`; also in `DP_EVENTS`, if its name or its meaning differs on the datapath side | the generator: `is in no type` |
+| | its input at `KL_mbx_evt` | the compiler: `Pin not found` |
+| | its field in `KL_mbx_cdc`, once on each side | the compiler: `Assignment pattern missed`; `make split-cdc`: `an input that nothing reads` |
+| | its line in the split branch of `milan_datapath` | the census: `nothing in the split datapath drives it` |
+| | a row of class E | the census: `unmapped split port` |
+| | its input in the suite's `tb_mbx_top.sv` | the compiler: `Assignment pattern missed` |
+| | the record `KL_mbx_evt` posts, the same in the host model, and the driver `mbx.c` that reads it | no check, until the suite's `F8` raises the event: then the model must post it too |
+| | a step in `check_events` of `sim_split.cpp` that raises it in the datapath and lists the records it posts | no check |
+
+A published value, a setting and a question cross as one whole struct. The
+crossing needs no edit for a new field in them. Only an event does.
+
+A row of the census has the contract's field as its carrier, and the wrapper
+port it stands for. A value the processor never had stands for none. A value
+that joins the logic of an existing net stands for that net's wrapper port,
+as `sid_valid` does beside `sid`.
+
+No check knows what a value means. Give each new one a check that writes it
+and looks at its effect: in the `mbx` suite for the register, and in the
+`split` leg for the datapath.
+
 ### The proofs
 
 - [`placement_identity.py`](../../sw/mailbox/placement_identity.py)
@@ -1877,7 +1935,8 @@ fields change.
   read only its own clock's domain, and every clock pin one of the two clocks.
   Outside the primitives nothing may change between two rising edges: a flop
   on the falling edge, a latch, or any other cell the check cannot judge is
-  refused.
+  refused. So is a port bit the crossing leaves behind: an input that nothing
+  reads, or an output that nothing drives.
   Its one allowance is the settings capture: `fw_r` takes `KL_mbx`'s held
   bus only through the multiplexer `u_fw_req`'s destination pulse selects.
   Every plant is refused by its own words. That `KL_mbx` holds the
@@ -1970,15 +2029,15 @@ each fail by their kind:
 
 | Evidence | What it shows |
 |---|---|
-| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the datapath's 80 ctl ports in one class (C 12, F 16, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
-| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 635 at one interface and 642 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 680 at one interface, 687 at two |
+| the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the 91 rows of the datapath's 19 ctl ports in one class (C 12, F 27, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
+| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 639 at one interface and 646 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 684 at one interface, 691 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
 | the bound-talker table's timing, RTL builds only | a frame stalled inside its identity while `BOUND_EN` is cleared and set again, or set again alone, refused, and the next one passing; the host's reads beside a running copy; a word rewritten at each of 32 clocks after `BOUND_EN` is set again (lane F3 round 3; the model's frames arrive whole); since round 4, the arrival interface's table held to the verdict with the next frame, on another index, right behind it, and the owed copy gating each interface's entries (two interfaces in `run-if2`) |
 | the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own field of `pub_o`, each source's stream_id on `src_sid` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
 | the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field in its own place of its struct port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
-| the same suite on the host model, in `make run-if2` | the 550 of the RTL's 642 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
+| the same suite on the host model, in `make run-if2` | the 554 of the RTL's 646 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
 | the co-simulation (`make run-cosim`) | the firmware on the RTL through Wishbone and on the model, one scenario: identical frames at identical NOW_MS, ADP's and, since F3, ACMP's (a BIND_RX through its probe, duplicate and retry, the bound talker's ENTITY_AVAILABLE through both filters and the re-probe it allows, the other commands, and the two frames both filters refuse); the binary relinks whenever the firmware changes |
 | [`sw/firmware/ctrl/test`](../../sw/firmware/ctrl/README.md) | the port layer, the driver, the loop, the ADP core and adapter, the ACMP core, adapter and binding owner, the latency bounds, the ACMP adapter again on the contract's two-interface variant, the entity fields per shipped config, a freestanding RV32I build with no heap symbol, and (given a checkout) lwSRP's own MRP core on the port layer |
 | [`sw/firmware/gtest`](../../sw/firmware/gtest/README.md) | the firmware's host suites on GoogleTest and GoogleMock under a tally listener, and the firmware's line and branch coverage held by a ratchet, run in `rtl-fast`'s `firmware-unit` job |
@@ -1993,8 +2052,10 @@ each fail by their kind:
 ## Default build
 
 `--ctrl-mailbox` in [`milan_soc.py`](../../sw/litex/milan_soc.py) is off by
-default. Off, the SoC adds no source, no instance, no bus region, no CSR bank
-and no interrupt. On, it adds the eight mailbox sources and the control host
+default. Off, the SoC has no mailbox: no instance, no bus region, no CSR bank
+and no interrupt. Both placements compile `KL_mbx_pkg.sv`, because the
+datapath's control ports have its types. On, the SoC adds the other seven
+mailbox sources, the crossing's two, `KL_ctrl_split` and the control host
 interface's four, and puts the CSR window and the mailbox behind one
 [`KL_chi_top`](../../hdl/milan/chi/KL_chi_top.sv) in its Wishbone form
 ([control host interface](#the-soft-core-socs-control-host-interface)), with the
@@ -2015,20 +2076,22 @@ memory: it requires `--ctrl-firmware <elf>`, builds no BIOS ROM or BIOS SRAM,
 and builds `rom` and `sram` block RAM from that image, with the firmware
 owning the reset entry. See
 [Split placement control memory](SPLIT_CONTROL_MEMORY.md). Off, nothing
-changes, and the default export is digest-identical again.
+changes: at that step (October 2026) the default export was digest-identical again.
 
-The proof is a gateware export (no Vivado) of every shipped config, with the
-base and the head `milan_soc.py`, compared after removing the run's
-timestamps, output paths and LiteX's comment-only hierarchy tree, whose order
-varies between runs. All 22 generated files compare equal for both AX7101
-configs at their shipping arguments. This LiteX checkout refuses the three
-Arty configs at their 83.333 MHz system clock, at the base exactly as at the
-head, so they are compared at 100 MHz instead, where all 22 files compare
-equal too.
+When the mailbox came in (October 2026) the proof was a gateware export (no
+Vivado) of every shipped config, with the base and the head `milan_soc.py`,
+compared after removing the run's timestamps, output paths and LiteX's
+comment-only hierarchy tree, whose order varies between runs. All 22 generated
+files compared equal for both AX7101 configs at their shipping arguments. That
+LiteX checkout refused the three Arty configs at their 83.333 MHz system clock,
+at the base exactly as at the head, so they were compared at 100 MHz instead,
+where all 22 files compared equal too.
 
-The placement switch changes the datapath itself, so its proof adds the
-elaborated netlist. `placement_identity.py --dump` writes each shape's
-digest of one tree, and `--compare` requires every digest equal.
+That comparison does not hold for the struct ports (#1308): the datapath's port
+list changed and one more source is compiled. What stays equal is the logic.
+`placement_identity.py --dump` writes each shape's digest of one tree without
+the control ports, and `--compare` requires every digest equal. For #1308 all
+six were.
 
 ### The soft-core SoC's control host interface
 

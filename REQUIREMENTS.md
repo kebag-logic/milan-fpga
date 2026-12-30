@@ -2,9 +2,9 @@
 
 This document is the normative product contract for VERSION `0x0003_0060`, the shipping split image,
 and for the all-fabric build at its major `0x0002` over the same minor.
-The supported product is an Artix-7 end station with RV32I bare-metal firmware,
-a memory-mapped CSR plane at `0x9000_0000`, fabric protocol processing, and a
-1-Gbit/s MAC datapath. Superseded platform briefs and campaign narratives are
+The supported product is an Artix-7 end station with bare-metal firmware on one
+control hart (NFR-SCOUT-01), a memory-mapped CSR plane at `0x9000_0000`, the control
+protocols where its placement puts them, and a 1-Gbit/s MAC datapath. Superseded platform briefs and campaign narratives are
 kept in Git history rather than the tracked product tree (#259).
 
 ## Contents
@@ -34,20 +34,24 @@ kept in Git history rather than the tracked product tree (#259).
 - Requirement approval precedes the switch-over (#664, #665).
   Mark II then runs these functions as firmware only.
 - After the switch-over, no all-fabric build remains (#665).
-- Until F6, the fabric gPTP plane is the sole owner.
+- The fabric gPTP plane is the sole owner today.
   It owns the product PHC, protocol, servo and public state.
-- After F6, firmware owns the gPTP protocol and servo (#665).
+- gPTP moves to flexPTP on the control CPU when measurements show
+  fewer FPGA resources and no loss of quality against the fabric
+  plane ([#884](https://github.com/kebag-logic/milan-fpga/issues/884#issuecomment-8195246915)).
+  NFR-SCOUT-02 says how both are counted.
   The PHC and timestamps stay in fabric, on both ports.
 - `GPTP_PLANE_EN_P=0` is verification-only hardware. It has no product image
   and zero runtime gPTP owners: GM, parent, PathTrace and peer delay are zero;
   sync/asCapable are zero; `tu` is one; retained writes are inert.
 - The fabric MUST retain framing, timestamps and the ingress filter.
   It MUST retain the AVTP/AAF/CRF and physical-media paths.
-- Until F6, the fabric MUST also retain the gPTP plane.
+- Until gPTP moves (#884), the fabric MUST also retain the gPTP plane.
 - Audio deadlines MUST remain independent of firmware service.
-  Until F6, gPTP deadlines MUST also remain independent of it.
-- After F6, each gPTP path states its firmware bound.
-  Its tests check that bound.
+  Until gPTP moves, gPTP deadlines MUST also remain independent of
+  firmware service.
+- The gPTP move MUST state a firmware bound for each gPTP path.
+  Its tests MUST check that bound.
 - Reservation protocol control follows its selected placement.
   Media admission enforcement and any shaping remain in fabric.
   The mailbox ingress filter MUST enforce the acceptance rules below.
@@ -64,7 +68,7 @@ kept in Git history rather than the tracked product tree (#259).
   in the [requirements register](docs/reference/FR_NFR.md#341-control-service-budget-and-normative-timing).
 - Required Milan state must survive power loss.
   The shipping backend is partial; #70 remains a release blocker.
-  F1 supplies the split store without integrating a shipping image.
+  The shipping split image uses F1's store.
   Its [boot contract](sw/firmware/ctrl_nvm/README.md#boot) governs validation and apply.
 
 **Mailbox ingress acceptance (NFR-SCOUT-08).**
@@ -156,8 +160,8 @@ field values. Receivers ignore that deprecated field as required by the later
 
 ## 4. Time synchronization and timestamping
 
-Until F6, the fabric plane owns this section's gPTP duties.
-After F6, firmware owns the gPTP protocol and servo (#665).
+The fabric plane owns this section's gPTP duties today.
+Firmware owns the protocol and servo after a move (#884).
 
 The PHC and timestamps stay in fabric, on both ports.
 
@@ -335,7 +339,7 @@ verified blocks outside the shipping datapath; the station-address rules
   are green with zero policy findings.
 - **REQ-VER-05 (MUST):** A booted shipping board demonstrates firmware startup,
   UART diagnostics, gPTP, persistent state, and audio operation.
-  Until F6, that gPTP is fabric-owned.
+  Until gPTP moves (#884), it is fabric-owned.
 
   The one AX7101 DUT against the Milan-validated reference peer additionally
   demonstrates asCapable, GM transition/recovery, publication/`tu` correlation,

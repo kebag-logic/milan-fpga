@@ -401,7 +401,7 @@ extern "C" {
 // #665's ruling of 2026-11-18, item 2a; 75 for #894's 74.26), at most 80 so the
 // transmit term a withdrawn Talker's hold-off counts stays 8 cs (srp_mbx.c), which
 // also holds AECP's pace at 9 ms (aecp_mbx.h, AECP_PACE_MS; #1121), and
-// both two-interface shapes 8x8/2if's, 62 and 105 ms.
+// both two-interface shapes 8x8/2if's, 62 and 109 ms.
 #ifdef CTRL_SRP_SOURCES
 #define CTRL_LOOP_SOURCES CTRL_SRP_SOURCES
 #define CTRL_LOOP_SINKS CTRL_SRP_SINKS
@@ -449,7 +449,7 @@ extern "C" {
 #define CTRL_LOOP_RETRY_ATTEMPT_US 34u
 #define CTRL_LOOP_ALONE_US 1300u
 #define CTRL_LOOP_QUEUED_MS 62u
-#define CTRL_LOOP_TX_MS 105u
+#define CTRL_LOOP_TX_MS 109u
 #elif CTRL_LOOP_SHAPE(2u, 9u, 9u)      // two interfaces, the 8x8's streams
 #define CTRL_LOOP_SLICE_US 1300u
 #define CTRL_LOOP_BUILD_PASS_US 1995u
@@ -459,7 +459,7 @@ extern "C" {
 #define CTRL_LOOP_RETRY_ATTEMPT_US 34u
 #define CTRL_LOOP_ALONE_US 1300u
 #define CTRL_LOOP_QUEUED_MS 62u
-#define CTRL_LOOP_TX_MS 105u
+#define CTRL_LOOP_TX_MS 109u
 #else
 #error "THE SHAPES: the shape (MBX_N_IF, CTRL_SRP_SOURCES, CTRL_SRP_SINKS) is not one ctrl_loop.h lists"
 #endif
@@ -610,9 +610,9 @@ extern "C" {
 // rows, tx_held), CTRL_LOOP_TX_MS, stated for each shape in THE SHAPES above:
 // 35 ms at 1x1/1if for its 34.20 with GET_AS_PATH's read composed on SRP's
 // Talker declarations (#897; 34 before, its 34.00), 80 ms at 8x8/1if for its
-// 79.49, and 105 ms at 8x8/2if for its 104.69 there (#895's ruling of
-// 2026-11-15 on that figure, item 1). A withdrawn Talker's hold-off counts it
-// (srp_mbx.c, SRP_REDECLARE_CS), so the hold-off follows the row. At
+// 79.49, and 109 ms at 8x8/2if for its 108.18 there (#1315). A withdrawn
+// Talker's hold-off counts it (srp_mbx.c, SRP_REDECLARE_CS), so the hold-off
+// follows the row. At
 // 8x8/2if and at 8x8/1if, whose rows by every source are reported and not held
 // (#894, the owner's decision of 2026-11-12, owed to #872), it is over the bound,
 // and ctrl_loop.c holds 1x1/1if alone to it.

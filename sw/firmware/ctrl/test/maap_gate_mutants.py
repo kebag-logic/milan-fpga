@@ -88,4 +88,7 @@ MUTANTS = (
     Mutant("gate-sources-past-nine-lost", "maap/maap_mbx.c",
            "((UINT32_C(1) << count) - 1u)", "(((UINT32_C(1) << count) - 1u) & 0x1FFu)",
            "maap", "MaapHost.CallbackWorkAndEveryOutputCount", "DA gate opens each of the count sources"),
+    Mutant("gate-sources-past-nine-lost-on-interface-1", "maap/maap_mbx.c",
+           "((UINT32_C(1) << count) - 1u)", "(((UINT32_C(1) << count) - 1u) & (interface != 0u ? 0x1FFu : 0xFFFFu))",
+           "maap_if2", "MaapHost.CallbackWorkAndEveryOutputCount", "DA gate opens each of the count sources"),
 )

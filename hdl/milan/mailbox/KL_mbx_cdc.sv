@@ -69,91 +69,24 @@ module KL_mbx_cdc
   output mbx_evt_sys_t           m_evt_o,       //! what happened in the datapath, posted to KL_mbx
 
   // ---- the datapath side (dp), milan_datapath's ctl ports ------------------
-  //! the publication block's last snapshot to land, to its i_ctl_pub_*
-  output logic [MBX_N_PUB_SOURCES_C-1:0]    d_pub_da_gate_o,
-  output logic [MBX_N_PUB_SOURCES_C-1:0]    d_pub_licence_o,
-  output logic [MBX_N_PUB_SOURCES_C-1:0]    d_pub_talker_decl_o,
-  output logic [MBX_N_PUB_SOURCES_C*64-1:0] d_pub_src_sid_o,
-  output logic [31:0]      d_pub_idle_slope_bps_o,
-  output logic [11:0]      d_pub_dom_vid_o,
-  output logic [2:0]       d_pub_dom_prio_o,
-  output logic             d_pub_dom_adopted_o,
-  output logic [MBX_N_PUB_SINKS_C-1:0]      d_pub_bound_o,
-  output logic [MBX_N_PUB_SINKS_C-1:0]      d_pub_sid_valid_o,
-  output logic [MBX_N_PUB_SINKS_C-1:0]      d_pub_started_o,
-  output logic [MBX_N_PUB_SINKS_C*64-1:0]   d_pub_sid_o,
-  //! the settings of the last commit the datapath took, to its class-F i_ctl_*
-  output logic [15:0]      d_cur_config_o,
-  output logic [7:0]       d_identify_o,
-  output logic [15:0]      d_clk_src_index_o,
-  output logic             d_lock_held_o,
-  output logic             d_dyn_dirty_o,
-  output logic [MBX_N_PUB_SOURCES_C*32-1:0] d_pt_offset_ns_o,
-  output logic [MBX_N_PUB_SOURCES_C-1:0]    d_pt_offset_v_o,
-  output logic [MBX_N_PUB_SOURCES_C*64-1:0] d_fmt_out_o,
-  output logic [MBX_N_PUB_SOURCES_C-1:0]    d_fmt_out_v_o,
-  output logic [MBX_N_PUB_SINKS_C*64-1:0]   d_fmt_in_o,
-  output logic [MBX_N_PUB_SINKS_C-1:0]      d_fmt_in_v_o,
-  output logic [5:0]       d_restore_o,
-  output logic [2:0]       d_rs_cause_o,
-  output logic [1:0]       d_restore_cause_o,
-  output logic [6:0]       d_nvm_o,
-  output logic [3:0]       d_nvm_verdict_o,
-  //! the four windows, to the datapath's answer logic: req and the fields
-  //! held until the answer, and the answer and wait back
-  output logic             d_ctr_req_o,
-  output logic [15:0]      d_ctr_type_o,
-  output logic [15:0]      d_ctr_index_o,
-  output logic [5:0]       d_ctr_word_o,
-  input  wire  [31:0]      d_ctr_data_i,
-  input  wire              d_ctr_wait_i,
-  output logic             d_amap_req_o,
-  output logic [15:0]      d_amap_type_o,
-  output logic [15:0]      d_amap_index_o,
-  output logic [15:0]      d_amap_map_index_o,
-  output logic [1:0]       d_amap_sel_o,
-  output logic [7:0]       d_amap_rec_o,
-  input  wire  [63:0]      d_amap_data_i,
-  input  wire              d_amap_wait_i,
-  output logic             d_edit_req_o,
-  output logic [2:0]       d_edit_phase_o,
-  output logic             d_edit_remove_o,
-  output logic [15:0]      d_edit_type_o,
-  output logic [15:0]      d_edit_index_o,
-  output logic [15:0]      d_edit_count_o,
-  output logic [7:0]       d_edit_rec_o,
-  output logic [63:0]      d_edit_record_o,
-  output logic [63:0]      d_edit_value_o,
-  input  wire  [63:0]      d_edit_data_i,
-  input  wire              d_edit_wait_i,
-  output logic             d_gsi_req_o,
-  output logic [1:0]       d_gsi_kind_o,
-  output logic [15:0]      d_gsi_type_o,
-  output logic [15:0]      d_gsi_index_o,
-  output logic [3:0]       d_gsi_sel_o,
-  output logic [7:0]       d_gsi_ord_o,
-  output logic [63:0]      d_gsi_prop_o,
-  input  wire  [63:0]      d_gsi_data_i,
-  input  wire              d_gsi_wait_i,
-  input  wire              d_ctr_chg_valid_i,   //! one descriptor a cycle while any is pending
-  //! the counter change's descriptor, the three face events, the effective
-  //! link, and the grandmaster's change, identity and domain
-  input  wire  [15:0]      d_ctr_chg_type_i,
-  input  wire  [15:0]      d_ctr_chg_index_i,
-  input  wire              d_avb_chg_p_i,
-  input  wire              d_asp_chg_p_i,
-  input  wire              d_amap_wr_p_i,
-  input  wire              d_link_up_i,
-  input  wire              d_gm_change_p_i,
-  input  wire  [63:0]      d_gm_id_i,
-  input  wire  [7:0]       d_gptp_domain_i
+  output mbx_pub_t              d_pub_o,       //! the publication block's last snapshot to land
+  output mbx_face_t             d_face_o,      //! the settings of the last commit the datapath took
+  //! the four windows: a request, held until its answer or a newer request, and the answer
+  output mbx_ctr_dp_req_t       d_ctr_req_o,
+  input  wire mbx_ctr_dp_ans_t  d_ctr_ans_i,
+  output mbx_amap_dp_req_t      d_amap_req_o,
+  input  wire mbx_amap_dp_ans_t d_amap_ans_i,
+  output mbx_edit_dp_req_t      d_edit_req_o,
+  input  wire mbx_edit_dp_ans_t d_edit_ans_i,
+  output mbx_gsi_dp_req_t       d_gsi_req_o,
+  input  wire mbx_gsi_dp_ans_t  d_gsi_ans_i,
+  input  wire mbx_evt_dp_t      d_evt_i        //! what happened in the datapath
 );
 
   // ======================================================================= //
   //  The publication block: one coherent snapshot per transfer             //
   // ======================================================================= //
-  mbx_pub_t pub_dst_w;
-  logic     pub_send_r, pub_rcv_w;
+  logic pub_send_r, pub_rcv_w;
   //! send, wait for the destination's capture, drop for one cycle, send again
   always_ff @(posedge sys_clk_i) begin : pub_loop
     if (!sys_rst_n) pub_send_r <= 1'b0;
@@ -163,21 +96,8 @@ module KL_mbx_cdc
   localparam int PUB_W_C = $bits(mbx_pub_t);   //! the bits of one snapshot
   cdc_handshake #(.WIDTH(PUB_W_C)) u_pub (
     .src_clk(sys_clk_i), .src_rst_n(sys_rst_n), .src_in(m_pub_i), .src_send(pub_send_r), .src_rcv(pub_rcv_w),
-    // dest_req is unread: the datapath reads dest_out as a level
-    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(pub_dst_w), .dest_req());
-  //! dest_out holds the last snapshot until the next one lands
-  assign d_pub_da_gate_o        = pub_dst_w.da_gate;
-  assign d_pub_licence_o        = pub_dst_w.licence;
-  assign d_pub_talker_decl_o    = pub_dst_w.talker_decl;
-  assign d_pub_src_sid_o        = pub_dst_w.src_sid;
-  assign d_pub_idle_slope_bps_o = pub_dst_w.idle_slope_bps;
-  assign d_pub_dom_vid_o        = pub_dst_w.dom_vid;
-  assign d_pub_dom_prio_o       = pub_dst_w.dom_prio;
-  assign d_pub_dom_adopted_o    = pub_dst_w.dom_adopted;
-  assign d_pub_bound_o          = pub_dst_w.bound;
-  assign d_pub_sid_valid_o      = pub_dst_w.sid_valid;
-  assign d_pub_started_o        = pub_dst_w.started;
-  assign d_pub_sid_o            = pub_dst_w.sid;
+    // dest_out holds the last snapshot until the next one lands; dest_req is unread: the datapath reads a level
+    .dest_clk(dp_clk_i), .dest_rst_n(dp_rst_n), .dest_out(d_pub_o), .dest_req());
 
   // ======================================================================= //
   //  The settings: the held bus, taken on the request                      //
@@ -202,77 +122,38 @@ module KL_mbx_cdc
     if (!dp_rst_n)        fw_r <= '0;
     else if (fw_take_p_w) fw_r <= m_face_i;
   end : fw_take
-  assign d_cur_config_o    = fw_r.cur_config;
-  assign d_identify_o      = fw_r.identify;
-  assign d_clk_src_index_o = fw_r.clk_src_index;
-  assign d_lock_held_o     = fw_r.lock_held;
-  assign d_dyn_dirty_o     = fw_r.dyn_dirty;
-  assign d_pt_offset_ns_o  = fw_r.pt_offset_ns;
-  assign d_pt_offset_v_o   = fw_r.pt_offset_v;
-  assign d_fmt_out_o       = fw_r.fmt_out;
-  assign d_fmt_out_v_o     = fw_r.fmt_out_v;
-  assign d_fmt_in_o        = fw_r.fmt_in;
-  assign d_fmt_in_v_o      = fw_r.fmt_in_v;
-  assign d_restore_o       = fw_r.restore;
-  assign d_rs_cause_o      = fw_r.rs_cause;
-  assign d_restore_cause_o = fw_r.restore_cause;
-  assign d_nvm_o           = fw_r.nvm;
-  assign d_nvm_verdict_o   = fw_r.nvm_verdict;
+  assign d_face_o = fw_r;
 
   // ======================================================================= //
   //  The four windows                                                       //
   // ======================================================================= //
-  //! each window's question as the datapath sees it
-  mbx_ctr_q_t  ctr_rq_w;
-  mbx_amap_q_t amap_rq_w;
-  mbx_edit_q_t edit_rq_w;
-  mbx_gsi_q_t  gsi_rq_w;
-
   KL_mbx_cdc_window #(.TAG_W_P(MBX_CTR_STATUS_TAG_WIDTH_C), .RQ_W_P($bits(mbx_ctr_q_t)), .ANS_W_P(32)) u_ctr (
     .sys_clk_i, .sys_rst_n, .dp_clk_i, .dp_rst_n,
     .m_req_i(m_ctr_req_i.req), .m_tag_i(m_ctr_req_i.tag), .m_rq_i(m_ctr_req_i.q),
     .m_ans_p_o(m_ctr_ans_o.ans_p), .m_ans_tag_o(m_ctr_ans_o.tag), .m_ans_data_o(m_ctr_ans_o.data),
-    .d_req_o(d_ctr_req_o), .d_rq_o(ctr_rq_w), .d_data_i(d_ctr_data_i), .d_wait_i(d_ctr_wait_i));
-  assign d_ctr_type_o  = ctr_rq_w.desc_type;
-  assign d_ctr_index_o = ctr_rq_w.desc_index;
-  assign d_ctr_word_o  = ctr_rq_w.word;
+    .d_req_o(d_ctr_req_o.req), .d_rq_o(d_ctr_req_o.q),
+    .d_data_i(d_ctr_ans_i.data), .d_wait_i(d_ctr_ans_i.waiting));
 
   KL_mbx_cdc_window #(.TAG_W_P(MBX_AMAP_STATUS_TAG_WIDTH_C), .RQ_W_P($bits(mbx_amap_q_t)), .ANS_W_P(64)) u_amap (
     .sys_clk_i, .sys_rst_n, .dp_clk_i, .dp_rst_n,
     .m_req_i(m_amap_req_i.req), .m_tag_i(m_amap_req_i.tag), .m_rq_i(m_amap_req_i.q),
     .m_ans_p_o(m_amap_ans_o.ans_p), .m_ans_tag_o(m_amap_ans_o.tag), .m_ans_data_o(m_amap_ans_o.data),
-    .d_req_o(d_amap_req_o), .d_rq_o(amap_rq_w), .d_data_i(d_amap_data_i), .d_wait_i(d_amap_wait_i));
-  assign d_amap_type_o      = amap_rq_w.desc_type;
-  assign d_amap_index_o     = amap_rq_w.desc_index;
-  assign d_amap_map_index_o = amap_rq_w.map_index;
-  assign d_amap_sel_o       = amap_rq_w.sel;
-  assign d_amap_rec_o       = amap_rq_w.rec;
+    .d_req_o(d_amap_req_o.req), .d_rq_o(d_amap_req_o.q),
+    .d_data_i(d_amap_ans_i.data), .d_wait_i(d_amap_ans_i.waiting));
 
   KL_mbx_cdc_window #(.TAG_W_P(MBX_EDIT_STATUS_TAG_WIDTH_C), .RQ_W_P($bits(mbx_edit_q_t)), .ANS_W_P(64)) u_edit (
     .sys_clk_i, .sys_rst_n, .dp_clk_i, .dp_rst_n,
     .m_req_i(m_edit_req_i.req), .m_tag_i(m_edit_req_i.tag), .m_rq_i(m_edit_req_i.q),
     .m_ans_p_o(m_edit_ans_o.ans_p), .m_ans_tag_o(m_edit_ans_o.tag), .m_ans_data_o(m_edit_ans_o.data),
-    .d_req_o(d_edit_req_o), .d_rq_o(edit_rq_w), .d_data_i(d_edit_data_i), .d_wait_i(d_edit_wait_i));
-  assign d_edit_phase_o  = edit_rq_w.phase;
-  assign d_edit_remove_o = edit_rq_w.remove;
-  assign d_edit_type_o   = edit_rq_w.desc_type;
-  assign d_edit_index_o  = edit_rq_w.desc_index;
-  assign d_edit_count_o  = edit_rq_w.count;
-  assign d_edit_rec_o    = edit_rq_w.rec;
-  assign d_edit_record_o = edit_rq_w.record;
-  assign d_edit_value_o  = edit_rq_w.value;
+    .d_req_o(d_edit_req_o.req), .d_rq_o(d_edit_req_o.q),
+    .d_data_i(d_edit_ans_i.data), .d_wait_i(d_edit_ans_i.waiting));
 
   KL_mbx_cdc_window #(.TAG_W_P(MBX_GSI_STATUS_TAG_WIDTH_C), .RQ_W_P($bits(mbx_gsi_q_t)), .ANS_W_P(64)) u_gsi (
     .sys_clk_i, .sys_rst_n, .dp_clk_i, .dp_rst_n,
     .m_req_i(m_gsi_req_i.req), .m_tag_i(m_gsi_req_i.tag), .m_rq_i(m_gsi_req_i.q),
     .m_ans_p_o(m_gsi_ans_o.ans_p), .m_ans_tag_o(m_gsi_ans_o.tag), .m_ans_data_o(m_gsi_ans_o.data),
-    .d_req_o(d_gsi_req_o), .d_rq_o(gsi_rq_w), .d_data_i(d_gsi_data_i), .d_wait_i(d_gsi_wait_i));
-  assign d_gsi_kind_o  = gsi_rq_w.kind;
-  assign d_gsi_type_o  = gsi_rq_w.desc_type;
-  assign d_gsi_index_o = gsi_rq_w.desc_index;
-  assign d_gsi_sel_o   = gsi_rq_w.sel;
-  assign d_gsi_ord_o   = gsi_rq_w.ord;
-  assign d_gsi_prop_o  = gsi_rq_w.prop;
+    .d_req_o(d_gsi_req_o.req), .d_rq_o(d_gsi_req_o.q),
+    .d_data_i(d_gsi_ans_i.data), .d_wait_i(d_gsi_ans_i.waiting));
 
   // ======================================================================= //
   //  The events: pending bits out of the datapath clock                     //
@@ -303,13 +184,13 @@ module KL_mbx_cdc
   logic [NP_C-1:0]   ctr_bit_w;
   always_comb begin : ctr_bit
     ctr_bit_w = '0;
-    if (d_ctr_chg_valid_i) begin
+    if (d_evt_i.ctr_chg_valid) begin
       ctr_bit_w[MBX_CTRCHG_ALL_BIT_C] = 1'b1;
       for (int unsigned f = 0; f < MBX_CTRCHG_N_SRC_C; f++) begin
-        if ((32'(d_ctr_chg_type_i) == MBX_CTRCHG_TYPE_TBL_C[f])
-            && (32'(d_ctr_chg_index_i) < MBX_CTRCHG_COUNT_TBL_C[f])) begin
+        if ((32'(d_evt_i.ctr_chg_type) == MBX_CTRCHG_TYPE_TBL_C[f])
+            && (32'(d_evt_i.ctr_chg_index) < MBX_CTRCHG_COUNT_TBL_C[f])) begin
           ctr_bit_w[MBX_CTRCHG_ALL_BIT_C] = 1'b0;
-          ctr_bit_w[MBX_CTRCHG_FIRST_TBL_C[f] + 32'(d_ctr_chg_index_i)] = 1'b1;
+          ctr_bit_w[MBX_CTRCHG_FIRST_TBL_C[f] + 32'(d_evt_i.ctr_chg_index)] = 1'b1;
         end
       end
     end
@@ -321,8 +202,8 @@ module KL_mbx_cdc
   logic              ev_send_r, ev_rcv_w, ev_req_w;
   ev_xfer_t          ev_src_w, ev_dst_w;
   assign ev_new_w = '{link_up: 1'b0,
-                      chg: '{gm_change: d_gm_change_p_i, amap_wr: d_amap_wr_p_i, asp_chg: d_asp_chg_p_i,
-                             avb_chg: d_avb_chg_p_i, ctr_chg: ctr_bit_w}};
+                      chg: '{gm_change: d_evt_i.gm_change_p, amap_wr: d_evt_i.amap_wr_p, asp_chg: d_evt_i.asp_chg_p,
+                             avb_chg: d_evt_i.avb_chg_p, ctr_chg: ctr_bit_w}};
   //! The datapath side gathers pending bits; a transfer takes all of them at
   //! its rising edge and new ones gather behind it, so none is lost. Several
   //! events of one source inside one transfer post once: KL_mbx coalesces
@@ -337,9 +218,9 @@ module KL_mbx_cdc
     end else if (!ev_send_r) begin
       //! start a transfer: hand the pending bits over, with the GM's current
       //! identity and the LINK level, each as it is now
-      ev_hold_r <= '{link_up: d_link_up_i, chg: ev_pend_r.chg | ev_new_w.chg};
-      ev_gm_r   <= d_gm_id_i;
-      ev_dom_r  <= d_gptp_domain_i;
+      ev_hold_r <= '{link_up: d_evt_i.link_up, chg: ev_pend_r.chg | ev_new_w.chg};
+      ev_gm_r   <= d_evt_i.gm_id;
+      ev_dom_r  <= d_evt_i.gptp_domain;
       ev_pend_r <= '0;
       ev_send_r <= 1'b1;
     end else begin

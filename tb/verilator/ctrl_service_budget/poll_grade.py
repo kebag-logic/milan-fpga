@@ -54,11 +54,18 @@ A record's own apply, SRP's (apply_receive outside the polls, the record's handl
 retry repeats, so it is held to the same stated cost (#665): an SRP record dearer than its retry's stated cost fails the
 gate as the retry would.
 
-Each cost is the most measured over every group at its point plus 5 %, rounded up to 5 us (100 CPU cycles a
+Each item's cost is the most measured over every group at its point plus 5 %, rounded up to 5 us (100 CPU cycles a
 microsecond on the split CPU), or where no group stages an item the cost of the measured work that holds it (STATED_US):
 a stated cost is an upper bound, and a gate fails when any measured instance exceeds it
 (#665). Each item's arrival bound, from its source's protocol timer or
 contract rate, is the response-time method's (docs/design/SPLIT_CONTROL_MEMORY.md section 13).
+
+The base's figure is a share of the time budget (#1315): the rows by every source charge it to every counted pass, and
+it holds that no pass of the measured groups has a longer base than they assume. A pass that no group has is longer:
+41,400 cycles behind eight BIND_RX back to back at 8x8/1if, against 35,000 stated (#1345). It is no deadline. The most
+it may be is the largest base at which every held row still holds (base_bound.py), so an image over it needs a shorter
+base, or rows with more room. It does not tell what a change costs, since where the linker puts the code moves the base
+by more than most changes do: link_layouts.py compares a change over eight layouts.
 """
 from __future__ import annotations
 
@@ -76,7 +83,9 @@ FIRST, LAST, ITEMS = poll_items.FIRST, poll_items.LAST, poll_items.ITEMS
 #: The stated costs in microseconds at each shape ctrl_loop.h lists (THE SHAPES, shape_costs.Shape: MBX_N_IF,
 #: CTRL_SRP_SOURCES, CTRL_SRP_SINKS; #894's held-egress ruling, item (b)(iii)), at 1x1/1if and 8x8/2if each
 #: the most measured over every group of arm A and the answering-every-port arm at its point plus 5 %, rounded up to
-#: 5 us, and the two-interface shapes both 8x8/2if's. No group stages a retained record or an MRPDU
+#: 5 us, and the two-interface shapes both 8x8/2if's. The base is at most what the held rows allow (base_bound.py),
+#: and at 8x8/2if, whose rows are reported, the highest of eight link layouts, 36,181 cycles, plus 5 % (#1315).
+#: No group stages a retained record or an MRPDU
 #: its ring refused, so those two have no measured line: a retained record's retry is the apply an SRP record's handler
 #: makes, stated at the SRP record's cost (285 and 365 us; 280 at 1x1/1if before AECP's REBOOT, #871), and an owed
 #: MRPDU is a part of a build of one, stated at that pass's cost at the image's shape, CTRL_LOOP_BUILD_ONE_PASS_US as
@@ -128,7 +137,7 @@ FIRST, LAST, ITEMS = poll_items.FIRST, poll_items.LAST, poll_items.ITEMS
 #: stays 140).
 ONE = dict(base=225, withdraw=90, rebuild=290, walk=35, reclaim=25, retained=285, mrpdu=0, acmp=55, aecp=165,
            aecp_long=315, acmp_declined=20)
-TWO = dict(base=345, withdraw=245, rebuild=690, walk=60, reclaim=35, retained=365, mrpdu=0, acmp=70, aecp=275,
+TWO = dict(base=380, withdraw=245, rebuild=690, walk=60, reclaim=35, retained=365, mrpdu=0, acmp=70, aecp=275,
            aecp_long=700, acmp_declined=20)
 #: 8x8/1if's, one interface's 8x8 streams, each the most measured over every group of arm A on its built image, the
 #: answering-every-port arm and the answering-ports arm's aecp-largest-notice on the tree that merges #902 (#894's

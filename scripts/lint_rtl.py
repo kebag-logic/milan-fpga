@@ -71,8 +71,9 @@ module (house style; those files are deleted, the failure mode is not).
 Passing the sources explicitly costs ~2 s per top and is correct.
 Consequences worth knowing:
 
-  * a module is elaborated at its DEFAULT parameters, which is why ALL 20
-    SELRANGE used to be one bug: a 64-bit `s_axis.tdata` select against
+  * a module is elaborated at its DEFAULT parameters, and again for each row
+    of `scripts/lint_placements.py`.  That is why ALL 20 SELRANGE used to be
+    one bug: a 64-bit `s_axis.tdata` select against
     axi_stream_if's own `TDATA_WIDTH_P = 32` default (the then-current ADP
     parser 14, ptp_ts_core 5, KL_avtp_common_parser 1).  CLOSED 2026-07-27 by
     defaulting the interface to 64 - the width every one of its 53
@@ -142,6 +143,7 @@ from lint_rtl_policy import (ELAB_BLOCKERS, EXTRA_WARNINGS, LINT_EXCLUDE,
 #: Which modules cannot be a top, and whether something instantiates them.
 from lint_instance_only import code_only, instance_only, lost_modules, report_unreached
 from lint_instance_only import self_test as instance_only_self_test
+import lint_placements
 
 #: TWO PATH TYPES, and which is which is a contract. An ANCHOR - this file, the
 #: tree root, a walked directory - is a `Path`. Anything that NAMES A SOURCE is
@@ -476,6 +478,14 @@ def lint_one(mod: str, base: list[str]) -> tuple[str, list[Violation], list[str]
     return p.stdout, vios, hard
 
 
+def base_command(verilator: str, decls: dict[str, list[tuple[str, str]]]) -> list[str]:
+    """Verilator, its paths and every source, packages first: a compilation-unit `import` must see them declared."""
+    inc, pkgs, axis = included(decls), packages(decls), axis_lib()
+    return ([verilator, "--sv"] + ["-I" + d for d in include_dirs()] + (["-y", axis] if axis else [])
+            + [p for p in pkgs if Path(p).name not in inc]
+            + [r for r in sorted(decls) if r not in pkgs and Path(r).name not in inc] + submodule_sources())
+
+
 def sweep(verilator: str, jobs: int) -> tuple[
         dict[str, list[tuple[str, str]]], list[Violation], list[str], int, list[tuple[str, str]]]:
     """Lint every module as its own top, in parallel; an `instance_only` module
@@ -487,31 +497,21 @@ def sweep(verilator: str, jobs: int) -> tuple[
     its own and inside every parent, so the same finding arrives many times and
     must be counted once or the ratchet would move with the hierarchy."""
     decls = declarations()
-    incdirs = include_dirs()
-    inc = included(decls)
-    pkgs = packages(decls)
-    # packages first: a compilation-unit `import` must see them declared
-    sources = ([p for p in pkgs if Path(p).name not in inc]
-               + [r for r in sorted(decls)
-                  if r not in pkgs and Path(r).name not in inc]
-               + submodule_sources())
     texts = {rel: _read_text(ROOT / rel) for rel in decls}
     only = instance_only(texts)
     tops = {name: rel for rel, ds in decls.items()
             for kind, name in ds if kind == "module" and name not in only}
-    axis = axis_lib()
-    base = ([verilator, "--sv"] + ["-I" + d for d in incdirs]
-            + (["-y", axis] if axis else []) + sources)
+    base = base_command(verilator, decls)
     vios, hard = {}, []
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
-        futs = {ex.submit(lint_one, m, base): m for m in tops}
+        futs = {ex.submit(lint_one, m, base + params): m for m, params in lint_placements.runs(tops)}
         for f in concurrent.futures.as_completed(futs):
             _, vv, hh = f.result()
             hard += hh
             for v in vv:
                 vios.setdefault(v.key, v)
     lost = lost_modules(base, ROOT, texts, only, tops)
-    return decls, list(vios.values()), sorted(set(hard)), len(tops), lost
+    return decls, list(vios.values()), sorted(set(hard)), len(futs), lost
 
 
 def apply_waivers(vios: list[Violation]) -> tuple[list[Violation], list[Violation], list[Violation]]:
@@ -934,6 +934,8 @@ def main() -> int:
 
     decls, vios, hard, n_lints, lost = sweep(verilator, a.jobs)
     rc |= report_unreached(lost)
+    if a.self_test:
+        rc |= lint_placements.self_test(base_command(verilator, decls), ROOT, lint_one)
     counted, waived, external = apply_waivers(vios)
     for h in hard:
         print("  [ERROR] " + h)

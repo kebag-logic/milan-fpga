@@ -19,14 +19,20 @@
 # verdict of a pull request; --table exists for the self-test. --list-rows prints the rows as the run
 # reads them, one per line, and runs nothing.
 #
+# A row of the map may name the shapes it is for, by the row names of the table (move_proof/map_shapes.sh). Each
+# of its patterns must match a row that has the child, so no row of the map is left unread.
+#
 # Exit status: 0 when every row is proven, else the status of the first row that is not; 2 when the
 # table itself is refused; 3 when the driver itself fails.
 set -Eeuo pipefail
 # Any command of the driver that fails unchecked is a tool failure, never a status a row could have.
 trap 'echo "TOOL FAILURE: line $LINENO of the driver: an unchecked command failed"; exit 3' ERR
+export LC_ALL=C  # so that [A-Za-z] in a pattern is ASCII, as in move_proof.sh
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TABLE="$HERE/move_proof.shapes"
+# shellcheck source=move_proof/map_shapes.sh
+source "$HERE/move_proof/map_shapes.sh"  # the map's column of shapes
 ROW_NAME_RE='^[A-Za-z0-9_.-]+$'
 HEADER_RE='^([A-Za-z0-9_]+|-)$'
 TIMEOUT_RE='^[1-9][0-9]*$'
@@ -39,6 +45,7 @@ refuse() {  # <message>
 parse_args() {  # every option goes on to move_proof.sh except --table, --mutant, --no-child-in and --list-rows
   PASS_ON=()
   MUTANT=""
+  MAP=""
   declare -gA CHILDLESS=()
   LIST_ONLY=0
   while [ "$#" -gt 0 ]; do
@@ -47,9 +54,10 @@ parse_args() {  # every option goes on to move_proof.sh except --table, --mutant
     case "$1" in
       --table) TABLE="$2" ;;
       --mutant) MUTANT="$2" ;;
+      --map) MAP="$2"; PASS_ON+=("$1" "$2") ;;
       --no-child-in) CHILDLESS["$2"]=1 ;;
       --expect-child) refuse "name the rows without the child with --no-child-in" ;;
-      --param|--header|--timeout) refuse "$1 comes from the shape table, not the command line" ;;
+      --param|--header|--timeout|--shape) refuse "$1 comes from the shape table, not the command line" ;;
       *) PASS_ON+=("$1" "$2") ;;
     esac
     shift 2
@@ -68,6 +76,25 @@ check_childless() {
     [ -n "${ROW_NAMES[$row]:-}" ] || refuse "--no-child-in $row: the table has no such row"
   done
   [ "${#CHILDLESS[@]}" -lt "${#ROWS[@]}" ] || refuse "--no-child-in names every row, so no row would prove the child"
+}
+
+# Every shape pattern in the map matches a row that has the child: a row no shape uses would never be checked. What
+# else a row must be is move_proof.sh's to say.
+check_map_shapes() {
+  local line number=0 fields=() pattern row used
+  [ -f "$MAP" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    read -r -a fields <<< "${line%%#*}"
+    [[ ${fields[2]:-} =~ $MAP_SHAPES_RE ]] || continue
+    while IFS= read -r pattern; do
+      used=0
+      for row in "${!ROW_NAMES[@]}"; do
+        [ -n "${CHILDLESS[$row]:-}" ] || ! row_is_for "only:$pattern" "$row" || used=1
+      done
+      [ "$used" = 1 ] || refuse "$MAP:$number: no shape that has the child is named $pattern"
+    done < <(map_patterns "${fields[2]}")
+  done < "$MAP"
 }
 
 # ROWS: every row of the table, each checked; a last line without a newline is a row too. ROW_NAMES: their names.
@@ -97,6 +124,7 @@ run_row() {  # <row number> <name> <header or -> <timeout> [parameters...]
   for param in "$@"; do args+=(--param "$param"); done
   # "-": the record's own header, as the gate builds it; the record is never rewritten.
   if [ "$header" != - ]; then args+=(--header "$header"); fi
+  if [ -n "$MAP" ]; then args+=(--shape "$name"); fi
   if [ -n "${CHILDLESS[$name]:-}" ]; then
     args+=(--expect-child no)
   elif [ -n "$CONTROL" ]; then
@@ -121,6 +149,7 @@ main() {
   parse_args "$@"
   read_table
   check_childless
+  check_map_shapes
   if [ "$LIST_ONLY" = 1 ]; then
     printf '%s\n' "${ROWS[@]}"
     exit 0

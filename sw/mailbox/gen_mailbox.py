@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """gen_mailbox.py - the packet-mailbox contract's generator and its gate.
 
-ONE SOURCE, FOUR OUTPUTS. ``sw/mailbox/mailbox.yaml`` is the contract between
+ONE SOURCE, FIVE OUTPUTS. ``sw/mailbox/mailbox.yaml`` is the contract between
 the fabric and the control-plane firmware (#665 lane F0). This script writes:
 
   hdl/milan/mailbox/KL_mbx_pkg.sv      every constant and run-time table
   hdl/milan/mailbox/KL_mbx.sv          the fabric skeleton
   sw/firmware/ctrl/mbx/mbx_contract.h  the C header
   docs/reference/MAILBOX_CONTRACT.md   the reference page
+  tb/common/mbx_dp_fields.hpp          the places of the struct ports' fields, for the C++ benches
 
 and keeps one table of a hand-written page: the written columns of
 docs/reference/FR_NFR.md 3.4.1's response margins, from each row's channel's
@@ -30,8 +31,9 @@ TWO CHECKS, BECAUSE THEY CATCH DIFFERENT THINGS.
                 register the contract defines, and its register read
                 multiplexer to be the AND-OR of the contract's one-hot
                 selects (#870), and every struct type of the package to hold
-                the contract's fields in their order and width. This is the
-                check that sees a FIELD MISMATCH
+                the contract's fields in their order and width, and the
+                benches' header to place every field where the package
+                does. This is the check that sees a FIELD MISMATCH
                 between outputs, whatever produced it.
 
 ``--selftest`` proves both can fail: it leaves each output stale in a copy of
@@ -87,6 +89,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import mailbox_fields  # noqa: E402
+import mailbox_fields_selftest  # noqa: E402
 import mailbox_margins  # noqa: E402
 import mailbox_types  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
@@ -101,6 +105,7 @@ OUTPUTS: dict[str, Callable[[Contract], str]] = {
     "hdl/milan/mailbox/KL_mbx.sv": emit_sv_top,
     "sw/firmware/ctrl/mbx/mbx_contract.h": emit_c_header,
     "docs/reference/MAILBOX_CONTRACT.md": emit_doc,
+    mailbox_fields.PATH: mailbox_fields.emit,
 }
 
 C_CONST = re.compile(r"^#define MBX_(\w+) (0x[0-9A-F]+|\d+)u$", re.M)
@@ -162,8 +167,10 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
     findings += read_mux_findings(contract, top)
-    findings += mailbox_types.findings(contract, texts["hdl/milan/mailbox/KL_mbx_pkg.sv"], sv_consts)
-    return findings
+    package = texts["hdl/milan/mailbox/KL_mbx_pkg.sv"]
+    # the benches' header is read against the package's types, so these must be right first
+    return findings + (mailbox_types.findings(contract, package, sv_consts)
+                       or mailbox_fields.findings(texts[mailbox_fields.PATH], package, sv_consts))
 
 
 def generate(contract: Contract) -> dict[str, str]:
@@ -415,7 +422,7 @@ Edit = Callable[[Sequence[mailbox_types.SideMember]], Sequence[mailbox_types.Sid
 
 
 def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideType], str]]:
-    """(arm, the mailbox side's types with an error, the words of the refusal)."""
+    """(arm, the types of the two sides with an error, the words of the refusal)."""
     base = mailbox_types.side_types(contract)
 
     def types(type_name: str, edit: Edit) -> list[mailbox_types.SideType]:
@@ -448,6 +455,12 @@ def _side_arms(contract: Contract) -> list[tuple[str, list[mailbox_types.SideTyp
          "mbx_edit_sys_req_t has req of 1 bits where the protocol has nothing"),
         ("an event's field of another width", types("mbx_evt_sys_t", member("gm_id", bits=32)),
          "mbx_evt_sys_t has gm_id of 32 bits where the protocol has gm_id of 64 bits"),
+        ("the datapath's answer without its waiting bit", types("mbx_edit_dp_ans_t", lambda ms: ms[1:]),
+         "mbx_edit_dp_ans_t has data of 64 bits where the protocol has waiting of 1 bits"),
+        ("the datapath's request with another name", types("mbx_ctr_dp_req_t", member("req", name="ans_p")),
+         "mbx_ctr_dp_req_t has ans_p of 1 bits where the protocol has req of 1 bits"),
+        ("the datapath's event of another width", types("mbx_evt_dp_t", member("gptp_domain", bits=16)),
+         "mbx_evt_dp_t has gptp_domain of 16 bits where the protocol has gptp_domain of 8 bits"),
         ("a window without its answer", [row for row in base if row[0] != "mbx_gsi_sys_ans_t"], "the protocol has"),
     ]
 
@@ -470,6 +483,9 @@ def _event_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.Event
          "mbx_evt_sys_t.gm_id carries GM.W2.ID_HI alone"),
         ("the low word of a joined field first", table(gm_id=("gm_id", "GM.W1.ID_LO", "GM.W2.ID_HI")), contract,
          "the high word comes first"),
+        ("an event and its joined field in one row",
+         table(gm_change_p=(), gm_id=("gm_id", "GM", "GM.W2.ID_HI", "GM.W1.ID_LO")), contract,
+         "mbx_evt_sys_t.gm_id has 3 sources"),
         ("an event the contract does not have", table(link_up=("link_up", "LINK_UP")), contract,
          "mbx_evt_sys_t carries LINK_UP"),
         ("an event the mailbox makes itself", table(link_up=("link_up", "TICK")), contract,
@@ -864,6 +880,10 @@ def selftest() -> int:
     failures += _drift_selftest(contract)
     failures += _margin_selftest(contract)
     failures += _type_selftest(contract)
+    outputs = generate(contract)
+    failures += mailbox_fields_selftest.failures(
+        lambda: mailbox_fields.emit(contract),
+        lambda header: crosscheck(contract, outputs | {mailbox_fields.PATH: header}))
     for arm, planted, needle in _output_arms(contract) + _type_output_arms(contract):
         found = crosscheck(contract, planted)
         bit = any(needle in f for f in found)

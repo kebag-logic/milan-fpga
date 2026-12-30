@@ -196,7 +196,9 @@ registers:
   - name: MAAP_COUNT
     offset: 0x034
     access: rw
-    doc: Addresses in the MAAP range. 0 means no range, and no MAAP frame passes.
+    doc: >-
+      Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. A
+      frame's verdict uses the range as it was one clock earlier.
     fields:
       - {name: COUNT, lsb: 0, width: 16, doc: address count}
   - name: TMR_DEADLINE

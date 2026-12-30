@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 232 |
+| current | 235 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **268** |
+| **total** | **271** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 35 | 34 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 120 | 120 | 0 | 0 | 0 | 0 |
+| module READMEs | 123 | 123 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -59,11 +59,11 @@ The README count includes subdirectories.
 
 | Directory | README here | READMEs below |
 |---|---|---:|
-| `hdl/` | no | 17 |
+| `hdl/` | no | 18 |
 | `hdl/common/` | yes | 3 |
 | `hdl/ieee1722/` | no | 4 |
 | `hdl/ieee17221/` | no | 1 |
-| `hdl/ieee8021as/` | no | 2 |
+| `hdl/ieee8021as/` | no | 3 |
 | `hdl/ieee8021q/` | no | 2 |
 | `hdl/milan/` | yes | 5 |
 | `sw/` | yes | 12 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 45 |
+| `tb/` | no | 46 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 42 |
+| `tb/verilator/` | yes | 43 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -114,11 +114,11 @@ Areas follow the directory tree.
 - [docs/templates](#docstemplates) (2)
 - [docs/testing](#docstesting) (14)
 - [docs/traceability](#docstraceability) (3)
-- [hdl](#hdl) (54)
+- [hdl](#hdl) (56)
 - [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (45)
+- [tb](#tb) (46)
 - [tests](#tests) (1)
 
 ### root
@@ -174,7 +174,7 @@ Areas follow the directory tree.
 | [docs/design/INTERFACES.md](design/INTERFACES.md) | maintainer | Interfaces of the control stack and of the FPGA | `sw/litex`, `hdl/milan/mailbox`, `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/MAAP_FABRIC.md](design/MAAP_FABRIC.md) | maintainer | MAAP in fabric - design + reference contract (task #18) | `hdl/ieee1722/maap`, `hdl/milan`, `tb/verilator/maap`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
-| [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `hdl/milan/mailbox`, `sw/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
+| [docs/design/MAILBOX_SPLIT.md](design/MAILBOX_SPLIT.md) | firmware developer | Packet mailbox split: the contract, the HAL and the ADP slice (#665 lane F0) | `sw/firmware/ctrl`, `sw/mailbox`, `hdl/milan/mailbox`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_AREA_PLAN.md](design/MARK_II_AREA_PLAN.md) | maintainer | Mark II area plan | `syn/ooc`, `sw/litex`, `hdl/milan`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/MARK_II_STREAM_ENGINES.md](design/MARK_II_STREAM_ENGINES.md) | maintainer | Mark II stream engines at 32x32 | Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS, 802.1BA | current | no recorded contradiction | area lane | design |
 | [docs/design/MEDIA_CLOCK_FOLLOWING.md](design/MEDIA_CLOCK_FOLLOWING.md) | maintainer | Media-clock following: one selected AAF or CRF source | `hdl/ieee1722/crf`, `hdl/milan`, `sw/builder`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
@@ -355,7 +355,7 @@ Areas follow the directory tree.
 | [docs/testing/REFACTOR_PROOFS.md](testing/REFACTOR_PROOFS.md) | verification | Refactoring proofs | `scripts`, `syn/yosys`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/RUNNING_TESTS.md](testing/RUNNING_TESTS.md) | verification | Running the tests | `scripts`, `sw/litex`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/SIMULATION.md](testing/SIMULATION.md) | verification | Simulation - how the Milan design is simulated and verified | `tb/verilator`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 1722.1-2021, 802.1Q | current | no recorded contradiction | area lane | testing and CI |
-| [docs/testing/TESTING.md](testing/TESTING.md) | verification | Testing & verification - the complete map | `scripts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | area lane | testing and CI |
+| [docs/testing/TESTING.md](testing/TESTING.md) | verification | Testing & verification - the complete map | `scripts`, `sw/litex`, `tb/verilator/milan_dp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 1 finding(s): D0-057 | area lane | testing and CI |
 | [docs/testing/evidence/REBASE-REGRESSION-2026-08-01-55a68a45.md](testing/evidence/REBASE-REGRESSION-2026-08-01-55a68a45.md) | verification | REBASE REGRESSION - targeted gate record against 55a68a45 | `scripts`, `tb/verilator` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/methodology.md](testing/methodology.md) | verification | Testing methodology - levels, oracles, and the rules every lane is bound by | `scripts`, `tb/tools`, `tests` | current | no recorded contradiction | area lane | testing and CI |
 
@@ -394,6 +394,8 @@ Areas follow the directory tree.
 | [hdl/ieee17221/adp/doc/adp_tx_arbiter.md](../hdl/ieee17221/adp/doc/adp_tx_arbiter.md) | maintainer | adp_tx_arbiter | `hdl/ieee17221/adp`, `hdl/milan/doc`, `tb/verilator/adp_tx`, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021as/gptp_plane/README-tests.md](../hdl/ieee8021as/gptp_plane/README-tests.md) | verification | `ieee8021as/gptp_plane` -- modules & test coverage | `hdl/ieee8021as/gptp_plane`, 802.1AS | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee8021as/gptp_plane/doc/TEST_RESULTS.md](../hdl/ieee8021as/gptp_plane/doc/TEST_RESULTS.md) | verification | gPTP/802.1AS field campaign (tsn-gen driven) | `hdl/ieee8021as/gptp_plane`, `gptp-processor`, `tb/verilator/tsn_fuzz`, Milan v1.2, 802.1AS | current | generated page | area lane | module READMEs |
+| [hdl/ieee8021as/gptp_tsu/README-tests.md](../hdl/ieee8021as/gptp_tsu/README-tests.md) | verification | `ieee8021as/gptp_tsu` -- modules & test coverage | `hdl/ieee8021as/gptp_tsu`, 802.1AS | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
+| [hdl/ieee8021as/gptp_tsu/doc/KL_gptp_tsu.md](../hdl/ieee8021as/gptp_tsu/doc/KL_gptp_tsu.md) | maintainer | Entity: KL_gptp_tsu | `hdl/ieee8021as/gptp_tsu`, `syn/yosys`, `tb/verilator/gptp_tsu`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/README-tests.md](../hdl/ieee8021as/ptp_timestamp/README-tests.md) | verification | `ieee8021as/ptp_timestamp` -- modules & test coverage | `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | generated by `docs/traceability/gen_module_matrix.py` | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_core.md](../hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_core.md) | maintainer | Entity: ptp_ts_core | `hdl/ieee8021as/ptp_timestamp`, `tb/verilator/ptp_ts`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md](../hdl/ieee8021as/ptp_timestamp/doc/ptp_ts_top.md) | maintainer | Entity: ptp_ts_top | `hdl/ieee8021as/ptp_timestamp`, `tb/verilator/ptp_ts`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
@@ -475,9 +477,9 @@ Areas follow the directory tree.
 | [tb/verilator/csr/README.md](../tb/verilator/csr/README.md) | verification | CSR verification harness (`milan_csr` AXI4-Lite control plane) | `tb/verilator/csr`, `hdl/common/csr`, `tb/common` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/csr_page/README.md](../tb/verilator/csr_page/README.md) | verification | csr_page -- the register page against the compiled CSR block | `tb/verilator/csr_page`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctr_change_arb/README.md](../tb/verilator/ctr_change_arb/README.md) | verification | ctr_change_arb -- the GET_COUNTERS change arbiter | `tb/verilator/ctr_change_arb`, `hdl/milan/query`, `scripts`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
-| [tb/verilator/ctrl_chi_window/README.md](../tb/verilator/ctrl_chi_window/README.md) | verification | Window simulation (#1097) | `tb/verilator/ctrl_chi_window`, `tb/verilator/ctrl_service_budget`, `tb/verilator/ctrl_split_boot` | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/ctrl_chi_window/README.md](../tb/verilator/ctrl_chi_window/README.md) | verification | Window simulation (#1097) | `tb/verilator/ctrl_chi_window`, `tb/verilator/ctrl_service_budget`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_reboot/README.md](../tb/verilator/ctrl_reboot/README.md) | verification | REBOOT simulation (#871) | `tb/verilator/ctrl_reboot`, `hdl/milan`, `tb/tools`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
-| [tb/verilator/ctrl_region_decode/README.md](../tb/verilator/ctrl_region_decode/README.md) | verification | Region-decode simulation (#791) | `tb/verilator/ctrl_region_decode`, `tb/verilator/ctrl_service_budget`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/ctrl_region_decode/README.md](../tb/verilator/ctrl_region_decode/README.md) | verification | Region-decode simulation (#791) | `tb/verilator/ctrl_region_decode`, `sw/litex`, `tb/verilator/ctrl_service_budget` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_service_budget/README.md](../tb/verilator/ctrl_service_budget/README.md) | verification | Split CPU service budget | `tb/verilator/ctrl_service_budget`, `tb/verilator/nvm_split_target`, `scripts`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_service_hooks/README.md](../tb/verilator/ctrl_service_hooks/README.md) | verification | The F2-F5 timing hooks on the target core (#665 S5) | `tb/verilator/ctrl_service_hooks`, `tb/verilator/ctrl_service_budget`, `sw/firmware/ctrl`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_split_boot/README.md](../tb/verilator/ctrl_split_boot/README.md) | verification | Split boot simulation (#665 S3) | `tb/verilator/ctrl_split_boot`, `tb/verilator/ctrl_service_budget`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
@@ -486,6 +488,7 @@ Areas follow the directory tree.
 | [tb/verilator/gptp_plane/README.md](../tb/verilator/gptp_plane/README.md) | verification | gptp_plane -- the time-sync plane against the real PHC | `tb/verilator/gptp_plane`, `tb/verilator/gptp_shadow`, `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_shadow/README.md](../tb/verilator/gptp_shadow/README.md) | verification | gptp_shadow -- the fabric slice, wide faces, loop closed in fabric | `tb/verilator/gptp_shadow`, `tb/verilator/gptp_plane`, `third_party/verilog-axis` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_tables/README.md](../tb/verilator/gptp_tables/README.md) | verification | gptp_tables -- per-table lockstep of the fabric gPTP plane | `tb/verilator/gptp_tables`, `scripts`, `tb/verilator/gptp_shadow` | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/gptp_tsu/README.md](../tb/verilator/gptp_tsu/README.md) | verification | gptp_tsu -- the timestamp unit for a gPTP in firmware | `tb/verilator/gptp_tsu`, `hdl/ieee8021as/gptp_tsu`, `tb/verilator/gptp_txts` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_txts/README.md](../tb/verilator/gptp_txts/README.md) | verification | `gptp_txts` - the gPTP egress timestamp closed loop | `tb/verilator/gptp_txts`, `sw/litex`, `hdl/common` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/input_loopback/README.md](../tb/verilator/input_loopback/README.md) | verification | Input-mapped loopback wire test | `tb/verilator/input_loopback`, `tb/verilator/input_loopback_dp`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/input_loopback_dp/README.md](../tb/verilator/input_loopback_dp/README.md) | verification | Enabled parent loopback integration | `tb/verilator/input_loopback_dp`, `tb/verilator/input_loopback` | current | no recorded contradiction | area lane | module READMEs |

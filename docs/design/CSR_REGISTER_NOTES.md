@@ -37,6 +37,7 @@ This page is a record: it is not generated, and the concise-prose gate does not 
 - **[0x7DC  -  retired AS_PATH compatibility addresses](#0x7dc-----retired-as_path-compatibility-addresses)** -- Retired AS_PATH addresses and the live PathTrace status.
 - **[0x7E8  -  gPTP plane drop diagnostics](#0x7e8-----gptp-plane-drop-diagnostics)** -- gPTP plane drop counters.
 - **[0x7F0  -  applied gPTP timestamp latency corrections](#0x7f0-----applied-gptp-timestamp-latency-corrections)** -- The timestamp corrections the gPTP plane applies.
+- **[0x7F4  -  offset to the grandmaster](#0x7f4-----offset-to-the-grandmaster)** -- The last offset to the grandmaster and its time.
 - **[0x800  -  Indexed per-stream window](#0x800-----indexed-per-stream-window)** -- Indexed window onto one stream's context.
 - **[0x870  -  AAF per-stage latency taps  (roadmap item-11, KL_aaf_latency_taps)](#0x870-----aaf-per-stage-latency-taps--roadmap-item-11-kl_aaf_latency_taps)** -- AAF per-stage latency taps.
 - **[0x8B4  -  RX stream-parser probe  (APRB, avtp_stream_parser + milan_datapath)](#0x8b4-----rx-stream-parser-probe--aprb-avtp_stream_parser--milan_datapath)** -- The RX stream parser's pre-match view.
@@ -900,6 +901,26 @@ One word, because a reader must never pair one build's ingress with another's eg
 ### GPTP_LAT (offset 0x7F0)
 
 `[31:16]` ingress correction, nanoseconds, SUBTRACTED from every arrival timestamp; `[15:0]` egress correction, nanoseconds, ADDED to every reconstructed launch timestamp. Elaboration constants, so the value is fixed for the bitstream and a write changes nothing. Option OFF reads zero. The shipping AX7101 build reads `0x0290_00DB` = 656 ns and 219 ns, whose sum is the 875 ns of total stamp error an inline tap measured on 2026-09-20; the Arty builds read `0` because no one has measured them on this plane.
+
+## 0x7F4  -  offset to the grandmaster
+
+The offset that the gPTP engine measured last, and the time it was published (#1007). A bench reads it to judge the time sync.
+
+The offset is new after each Sync and Follow_Up that the engine uses as a slave. Nothing else moves its time: not an Announce, not a peer delay, not a change to grandmaster. So a time that stands still means that no new offset came.
+
+All three words read 0 until the first used Sync. A time of 0 means that no offset came yet.
+
+### GPTP_OFFS (offset 0x7F4)
+
+Local time minus the grandmaster's time, in nanoseconds, signed. It is the value before the servo corrects it. The register has the low 32 bits, so an offset beyond 2.1 s wraps. Reading it keeps the offset's time for the next two words. Option OFF reads zero; writes are discarded.
+
+### GPTP_OFFS_LO (offset 0x7F8)
+
+The lower half of the PHC time at which the offset was published. This is a short time after the Follow_Up arrived, and not the Sync's receive time. If the servo stepped the clock, the time is the one after the step.
+
+### GPTP_OFFS_HI (offset 0x7FC)
+
+The upper half. Both halves belong to the last read of `GPTP_OFFS`, however late they are read.
 
 ## 0x800  -  Indexed per-stream window
 

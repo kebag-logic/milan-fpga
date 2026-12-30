@@ -3,8 +3,8 @@
 
 # Fabric gPTP plane
 
-Fabric gPTP owns product time synchronization until F6.
-The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines that transition.
+Fabric gPTP owns product time synchronization today.
+The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) says when that changes.
 
 This page defines parent integration.
 
@@ -917,6 +917,16 @@ Counters wrap naturally.
 Read deltas between observations.
 
 Option-off elaboration reports zeros.
+
+`GPTP_OFFS` (`0x7F4`) publishes the last offset to the grandmaster.
+
+It is signed, in nanoseconds, before the servo corrects it.
+
+`0x7F8` and `0x7FC` hold the PHC time of its publication.
+
+Read `GPTP_OFFS` first: that read keeps the time.
+
+Only a used Sync and Follow_Up pair moves the time.
 
 ## Verification
 

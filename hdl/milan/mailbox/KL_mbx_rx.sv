@@ -377,6 +377,22 @@ module KL_mbx_rx
     max_words_w    = 10'((MBX_CH_MAX_FRAME_BYTES_TBL_C[channel_r] + 3) / 4);
   end : space
 
+  // ---- the range tests, one cycle ahead (#1316) ----
+  // The arithmetic takes only the term's own field, so it need not wait for the channel. The field is complete one cycle
+  // after the last byte, and the verdict comes a cycle later at the earliest: that byte's word must leave the queue first.
+  logic [TERMS_C-1:0] overlap_r;  //! the term's field, an address and a count, overlaps MAAP_BASE and MAAP_COUNT
+  always_ff @(posedge clk_i) begin : range_tests
+    for (int j = 0; j < int'(TERMS_C); j++) begin
+      logic [48:0] own_end;
+      logic [48:0] req_end;
+      own_end = {1'b0, maap_base_i} + 49'(maap_count_i) - 49'd1;
+      req_end = {1'b0, field_r[j][63:16]} + 49'(field_r[j][15:0]) - 49'd1;
+      overlap_r[j] <= rst_n && (MBX_TERM_TEST_TBL_C[j] == MBX_TEST_RANGE_OVERLAP_C)
+                      && (field_r[j][15:0] != 16'd0) && (maap_count_i != 16'd0)
+                      && ({1'b0, field_r[j][63:16]} <= own_end) && ({1'b0, maap_base_i} <= req_end);
+    end
+  end : range_tests
+
   // ---- the terms: does one of the channel's tests pass? ----
   logic rule_pass_w;
   always_comb begin : verdict
@@ -384,21 +400,14 @@ module KL_mbx_rx
     for (int t = 0; t < int'(MBX_MAX_TERMS_C); t++) begin
       logic [TERM_IDX_W_C-1:0] j;
       logic        field_ok;
-      logic        overlap;
-      logic [48:0] own_end;
-      logic [48:0] req_end;
       j        = TERM_IDX_W_C'(int'(channel_r) * int'(MBX_MAX_TERMS_C) + t);
       field_ok = 32'(frame_bytes_r) >= MBX_TERM_OFFSET_TBL_C[j] + MBX_TERM_FIELD_BYTES_C;
-      own_end  = {1'b0, maap_base_i} + 49'(maap_count_i) - 49'd1;
-      req_end  = {1'b0, field_r[j][63:16]} + 49'(field_r[j][15:0]) - 49'd1;
-      overlap  = (field_r[j][15:0] != 16'd0) && (maap_count_i != 16'd0)
-                 && ({1'b0, field_r[j][63:16]} <= own_end) && ({1'b0, maap_base_i} <= req_end);
       if (MBX_TERM_MASK_TBL_C[j][{1'b0, msg_type_r}]) begin
         unique case (MBX_TERM_TEST_TBL_C[j])
           MBX_TEST_ANY_C:           rule_pass_w = 1'b1;
           MBX_TEST_EQ_OWN_C:        if (field_ok && own_so_far_r[j]) rule_pass_w = 1'b1;
           MBX_TEST_EQ_ZERO_C:       if (field_ok && zero_so_far_r[j]) rule_pass_w = 1'b1;
-          MBX_TEST_RANGE_OVERLAP_C: if (field_ok && overlap) rule_pass_w = 1'b1;
+          MBX_TEST_RANGE_OVERLAP_C: if (field_ok && overlap_r[j]) rule_pass_w = 1'b1;
           MBX_TEST_EQ_BOUND_C:      if (field_ok && bound_hit_w) rule_pass_w = 1'b1;
           default: ;
         endcase

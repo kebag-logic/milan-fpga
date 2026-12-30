@@ -5,3 +5,8 @@
 #
 # A new register with a port needs both lines. Everything that is not listed is compared as before, and a line that no
 # longer differs is refused, so the list says what is true today. gen_lockstep.py reads it.
+0x7F4               the offset to the grandmaster (#1007); the copy reads back what was written
+0x7F8               its time, lower half (#1007); the same
+0x7FC               its time, upper half (#1007); the same
+i_gptp_offset_ns    the offset (#1007)
+i_gptp_offset_time_ns  its time (#1007)

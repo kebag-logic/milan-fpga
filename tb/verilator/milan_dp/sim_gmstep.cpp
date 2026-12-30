@@ -473,6 +473,7 @@ class GmStepHarness {
     void change_grandmaster();
     void check_small_grandmaster_steps();
     void check_slew_connection();
+    void check_offset_registers();
     void check_crf_restart();
     void check_coincident_restart();
     size_t mr_toggles_since(size_t first) const;
@@ -1431,6 +1432,34 @@ void GmStepHarness::check_slew_connection() {
     slew_probe_ = false;
 }
 
+//! #1007: the three offset words, read over the bus while the real engine follows a grandmaster. The time is read
+//! only after a newer pair, so it must be the one that the read of the offset kept.
+void GmStepHarness::check_offset_registers() {
+    constexpr uint16_t kOffset = 0x7F4;
+    constexpr uint16_t kTimeLow = 0x7F8;
+    constexpr uint16_t kTimeHigh = 0x7FC;
+    const auto* root = dut_->rootp;
+    slew_offset_ns_ = -90000;
+    run_cycles(kSyncPeriodCyc + 10000);
+    const uint32_t engine_offset = root->milan_datapath__DOT__gptp_pub_offset_w;
+    const uint64_t engine_time = root->milan_datapath__DOT__gptp_pub_offset_time_w;
+    const uint32_t offset = read(kOffset);
+    check_.that("offset words: a clock behind its grandmaster reads -100 to -80 us",
+                static_cast<int32_t>(offset) > -100000 && static_cast<int32_t>(offset) < -80000);
+    check_.dec("offset words: the register is the engine's offset", offset, engine_offset);
+    slew_offset_ns_ = 0;
+    run_cycles(kSyncPeriodCyc);
+    check_.that("offset words: a newer pair moves the plane's time",
+                root->milan_datapath__DOT__gptp_pub_offset_time_w > engine_time);
+    const uint64_t low = read(kTimeLow);
+    const uint64_t kept = static_cast<uint64_t>(read(kTimeHigh)) << 32 | low;
+    check_.dec("offset words: a time read later still belongs to that offset", kept, engine_time);
+    run_cycles(3 * kSyncPeriodCyc);
+    read(kOffset);
+    check_.that("offset words: the next read of the offset keeps a newer time", read(kTimeLow) != low);
+    printf("OFFSET WORDS: %d ns at %llu ns\n", static_cast<int32_t>(offset), static_cast<unsigned long long>(kept));
+}
+
 int GmStepHarness::run() {
     printf("gmstep: 2 MHz fabric, 8 ns PHC, quarter tick %llu cycles\n",
            static_cast<unsigned long long>(kQtickCyc));
@@ -1445,6 +1474,7 @@ int GmStepHarness::run() {
         else printf("gmstep: the #621 small-step phase is left out (--no-small-steps)\n");
         check_crf_restart();
         check_slew_connection();
+        check_offset_registers();
         check_coincident_restart();
     } catch (const std::exception& e) {
         check_.fail(e.what());

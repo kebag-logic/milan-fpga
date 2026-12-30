@@ -112,11 +112,17 @@ LOG_FILTER="$SIM_DIR/litex_log.py"
 
 #: Every supported standalone LiteX simulation, by basename. Growing sw/litex
 #: means growing this list - the UNLISTED reconciliation makes forgetting it
-#: a red run, and docs/testing/TESTING.md section 2 names the rule.
+#: a red run, and docs/testing/TESTING.md section 2 names the rule. A leg runs
+#: its members in this order, and the first that generates a CPU compiles the
+#: generator: one whose seconds hold the compile stands before those whose
+#: seconds leave it out (scripts/ci_litex_legs.py, GENERATORS).
 INVENTORY=(
   test_cpu_memory_port_cdc
+  test_ctrl_crossing
   test_ctrl_ledger
   test_ctrl_memory
+  test_ctrl_chi_window
+  test_ctrl_region_decode
   test_gmii_rx_capture
   test_gptp_tx_timestamp
   test_milan_gmii_mii
@@ -125,6 +131,7 @@ INVENTORY=(
   test_milan_ksz9031_starter
   test_milan_phy_port
   test_milan_rgmii_ksz9031
+  test_nvm_split_target
   test_pp_boot_bus_freeze
   test_pp_mem_bridge
   test_retained_cdc_storage

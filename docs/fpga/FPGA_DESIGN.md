@@ -355,10 +355,10 @@ this table from the tree's own figures, and the flip check refuses any other
 <!-- wire-rows:start -->
 | Requirement | Limit | Bound at the commit | 1 Gb/s | 100 Mb/s | Guaranteed, by every source: 1x1/1if | Reported only | Not proved |
 |---|---|---|---|---|---|---|---|
-| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 30 ms | 159 ms left with a token, 154 ms held | 151 ms left with a token, 146 ms held | 29.51 ms: pass | 8x8/1if 56.20 ms; 8x8/2if 69.22 ms | 1x1/2if |
-| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 20 ms | 209 ms left with a token, 204 ms held | 201 ms left with a token, 196 ms held | 13.51 and 14.83 ms: pass | 8x8/1if 22.77 and 20.01 ms; 8x8/2if 45.24 and 21.13 ms | 1x1/2if |
-| AECP paced edit to response (R4L) | the same 240 ms | 221 ms | 1 + 221 + 10 = 232 ms | 1 + 221 + 18 = 240 ms | 203.59 ms: pass | 8x8/1if 209.68 ms; 8x8/2if 211.12 ms | 1x1/2if |
-| MRPDU of a join timer, split placement | a requested transmit opportunity within JoinTime, at most 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11); its last octet on the line by then is this project's rule | 52 ms | 180 + 52 + 6 = 238 ms | 180 + 52 + 8 = 240 ms | 33.89 and 48.08 ms: pass | 8x8/1if 79.49 and 194.22 ms; 8x8/2if 104.69 and 474.19 ms | 1x1/2if |
+| ACMP command to response | 200 ms (Milan v1.2 5.5.2.3, Table 5.26) | 30 ms | 159 ms left with a token, 154 ms held | 151 ms left with a token, 146 ms held | 29.51 ms: pass | 8x8/1if 56.20 ms; 8x8/2if 72.91 ms | 1x1/2if |
+| AECP command to response, ordinary rows | 240 ms; 250 ms at the controller adds 10 ms (IEEE 1722.1-2021 9.3.2.6) | 20 ms | 209 ms left with a token, 204 ms held | 201 ms left with a token, 196 ms held | 13.51 and 14.83 ms: pass | 8x8/1if 22.77 and 20.01 ms; 8x8/2if 45.84 and 21.20 ms | 1x1/2if |
+| AECP paced edit to response (R4L) | the same 240 ms | 221 ms | 1 + 221 + 10 = 232 ms | 1 + 221 + 18 = 240 ms | 203.59 ms: pass | 8x8/1if 209.68 ms; 8x8/2if 211.20 ms | 1x1/2if |
+| MRPDU of a join timer, split placement | a requested transmit opportunity within JoinTime, at most 240 ms (Milan v1.2 Table 4.3, IEEE 802.1Q-2018 10.7.11); its last octet on the line by then is this project's rule | 52 ms | 180 + 52 + 6 = 238 ms | 180 + 52 + 8 = 240 ms | 33.89 and 48.08 ms: pass | 8x8/1if 79.49 and 194.22 ms; 8x8/2if 108.18 and 509.23 ms | 1x1/2if |
 <!-- wire-rows:end -->
 
 The rates' columns add [FR_NFR.md](../reference/FR_NFR.md) 3.4.1's terms: 1 ms

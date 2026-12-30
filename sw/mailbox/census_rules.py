@@ -77,14 +77,15 @@ RULES = {
     "split-one-class": "a ctl port two classes name fails",
     "split-stale": "a split row naming a port the split datapath does not declare fails",
     "split-contract": "a split row's carrier, and each ruled non-port field, is defined by the contract",
-    "split-width": "a split port is as wide as its carrier, CTRL_ENTRIES_P entries of a per-entry carrier; of the M "
-                   "rows, those whose carrier is a field of a struct port",
+    "split-width": "a split port is as wide as its carrier, one entry for each source or sink of a per-entry one; of "
+                   "the M rows, those whose carrier is a field of a struct port",
     "split-every-field": "every publication field and every face field and event is a split row's carrier or "
                          "ruled a non-port",
     "split-face": "each split row stands for wrapper ports of its class and carrier, and every carried wrapper "
                   "port is stood for or ruled",
     "split-drives": "a wrapper output's net is driven by exactly the ports standing for it, bit for bit where one "
-                    "port drives it, and a ctl output by the net the wrapper input read",
+                    "port drives it, and a ctl output by the net the wrapper input read, or by any net if it "
+                    "stands for no wrapper port",
     "split-tied": "a G output's net and a class-D net the block does not carry are constants in the split, or "
                   "the ruled source",
     "split-frame-block": "KL_ctrl_split carries the wrapper's frame ports and counters net for net, and the M "

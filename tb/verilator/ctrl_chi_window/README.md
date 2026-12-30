@@ -16,6 +16,7 @@ The window is specified by the [control host interface contract](../../../docs/r
 ## Run
 
 Use the [CPU budget harness's prerequisites](../ctrl_service_budget/README.md#run-and-reproduce): the product LiteX tree, the pinned RV32 SDK, Verilator, and the offline CPU generator (`COURSIER_MODE=offline`, `SBT_OPTS=-Dsbt.offline=true`).
+LiteX's simulation export also needs the tapcfg data, which [`platform_image_pins.txt`](../../../sw/litex/platform_image_pins.txt) pins.
 Keep the build directory outside the checkout:
 
 ```sh
@@ -32,6 +33,7 @@ The run links the probe image, exports the test SoC, builds its native model, ru
 The product's glue must pass every check, and each planted defect must fail exactly the checks named for it, in a run that reached its end word.
 Exit 0 is a pass, 1 a finding and 2 a refusal.
 The directory has no Makefile, for the CPU budget harness's reason: the serial sweep discovers every Makefile, and registering a suite is a CI change.
+The `elaborate` workflow runs it without `--self-test`, as [`test_ctrl_chi_window.py`](../../../sw/litex/test_ctrl_chi_window.py) in the LiteX aggregate (#1230).
 
 ## The SoC and the probe
 

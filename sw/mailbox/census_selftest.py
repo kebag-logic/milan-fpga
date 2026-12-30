@@ -58,7 +58,7 @@ import census_rules
 import census_split
 import publication_census as pc
 from census_elab import RECIPE, WORK, CensusError, Shape, shapes, toolchain
-from census_plants import HELD_CONTROLS, PLANTS, apply, port_arms, split_arms
+from census_plants import HELD_CONTROLS, PLANTS, TiedOut, apply, port_arms, split_arms
 from census_rules import RULES
 
 HERE = Path(__file__).resolve().parent
@@ -108,6 +108,7 @@ def arms(src: pc.Sources) -> list[Arm]:
                    split=pc.SplitPlan()))
     out += [Arm(f"split census: {a.what}", src, pc.CENSUS, a.word, a.rule, rides=True, split=pc.SplitPlan(a.ports))
             for a in split_arms(census_split.SPLIT_PORTS, census_split.Face)]
+    out.append(unraised_arm(src))
     key = ("pp_cd_srp_tk_decl_state_w", "crft_class_a_w")
     out.append(Arm("a field the contract lacks", src, {**pc.CENSUS, key: pc.Row("field", "TALKER_DECL.DECLARE", "")},
                    "which the publication block does not define", "unknown-field"))
@@ -120,20 +121,29 @@ def arms(src: pc.Sources) -> list[Arm]:
     return out + paired_arms(src)
 
 
+def unraised_arm(src: pc.Sources) -> Arm:
+    """An event of the split's own: its row stands for no port of the wrapper, and the datapath never drives it."""
+    port, rows = "o_ctl_evt.avb_chg_p", census_split.SPLIT_PORTS
+    table = {**rows, "E": {**rows["E"], port: census_split.Face(("AVB_INFO_CHANGED",))}}
+    return Arm("split census: an event without a counterpart in the wrapper, never raised", src, pc.CENSUS,
+               f"split port {port} stands for no port of the wrapper, and nothing in the split datapath drives it",
+               "split-drives", rides=True, split=pc.SplitPlan(table, TiedOut(port)))
+
+
 def paired_arms(src: pc.Sources) -> list[Arm]:
     """One wrong carrier written into the port table and the split table alike: the two agree with each other, which
     the absent words hold, so each table's own rule must refuse it."""
     wrong = ("evt_i.gm_id",)
     ports, split = census_ports.PORTS, census_split.SPLIT_PORTS
     port_table = {**ports, "M": {**ports["M"], "link_up_i": census_ports.Port(wrong, "", "planted")}}
-    split_table = {**split, "M": {**split["M"], "o_ctl_link_up": census_split.Face(wrong, "", ("link_up_i",))}}
+    split_table = {**split, "M": {**split["M"], "o_ctl_evt.link_up": census_split.Face(wrong, "", ("link_up_i",))}}
     both = {"ports": port_table, "split": pc.SplitPlan(split_table, wrapper=port_table),
             "absent": "stands for link_up_i, whose carrier"}
     return [Arm(f"both censuses: one wrong M carrier in both tables, as the {name} reads it", src, pc.CENSUS, word,
                 rule, rides=True, **both)
             for name, word, rule in (
                 ("port census", ("M port link_up_i is 1 bits", "its carrier evt_i.gm_id holds 64"), "port-width"),
-                ("split census", "split M port o_ctl_link_up is 1 bits; its carrier evt_i.gm_id holds 64",
+                ("split census", "split M port o_ctl_evt.link_up is 1 bits; its carrier evt_i.gm_id holds 64",
                  "split-width"))]
 
 
