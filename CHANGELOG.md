@@ -10,6 +10,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
+- **[Unreleased - a fragment of one octet](#unreleased---a-fragment-of-one-octet)** -- Spares its follower.
 - **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
 - **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
@@ -112,6 +113,15 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - `STAT_RX_FIFO_BAD_FRAME` counts these frames too.
 - The datapath drops them now, see #1035.
 - A MAC restart can still add one error (#1299).
+
+## Unreleased - a fragment of one octet
+
+- #1297: a fragment of one octet stayed in the MAC.
+- It then stood in front of the next frame.
+- So that good frame got a wrong FCS.
+- Now the MAC drops the fragment at its end.
+- It counts as one wrong FCS, as longer fragments do.
+- A LiteEth patch does it: run `sw/litex/patches/apply.sh`.
 
 ## Unreleased - Sync at half the interval
 

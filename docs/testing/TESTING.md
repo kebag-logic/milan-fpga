@@ -1066,9 +1066,10 @@ Verilator, each with a `--self-test` that plants a defect for every check:
 [`test_milan_phy_port.py`](../../sw/litex/test_milan_phy_port.py) (#1292)
 sends frames into the receive pins of the product's `MilanMAC`, once for each
 receiver: GMII, MII, the switched GMII/MII in both modes, and RGMII. It sends
-good frames, frames with one wrong bit, short frames and fragments, with the
-shortest gap. It checks the error mark, the FCS count, the statistics pulses
-and the good neighbours, and wants a fixed number of frames of each kind.
+good frames, frames with one wrong bit, short frames and fragments of 0 to 4
+octets, with the shortest gap. It checks the error mark, the FCS count with the
+moment of each count, the statistics pulses and the good neighbours. It wants a
+fixed number of frames of each kind.
 
 [`test_milan_jtag_image.py`](../../sw/litex/test_milan_jtag_image.py) exports
 [the board's image](../integration/BOARD_ZYNQ7020.md) without Vivado. It

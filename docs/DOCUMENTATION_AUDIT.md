@@ -126,7 +126,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [AGENTS.md](../AGENTS.md) | maintainer | AGENTS.md - AI agent operating contract | `scripts`, `hdl`, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | repository contract |
-| [CHANGELOG.md](../CHANGELOG.md) | maintainer | Milan FPGA product changelog | `tb/verilator/milan_dp`, `tb/verilator/pp_shadow`, `tb/verilator/gptp_txts`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | repository contract |
+| [CHANGELOG.md](../CHANGELOG.md) | maintainer | Milan FPGA product changelog | `tb/verilator/milan_dp`, `tb/verilator/pp_shadow`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | repository contract |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | maintainer | Contributing - house rules that keep this repo shippable | `scripts`, `syn/yosys`, `syn/ooc`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | repository contract |
 | [QUICKSTART.md](../QUICKSTART.md) | all readers | QUICKSTART - clone → green test run in 30 minutes | `sw/litex`, `syn/yosys`, `tb/verilator`, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | overview and guides |
 | [README.md](../README.md) | all readers | milan-fpga: IEEE 1722 / 1722.1 and Milan on FPGA | `sw/litex`, `scripts`, `sw/builder`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 7 finding(s): D0-002, D0-003, D0-004, D0-005, D0-023, D0-046, D0-047 | D0 | overview and guides |

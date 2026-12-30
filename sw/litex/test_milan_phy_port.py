@@ -14,15 +14,18 @@ kind (INVENTORY), so that a bench which sends nothing fails.
   F2  a frame with one wrong bit has the mark on its last beat. The bit is in
       each octet of the FCS, in the payload, in the first and the last octet
   F3  the MAC's FCS error counter rises by one for each frame with a wrong FCS,
-      a fragment of 2 to 4 octets included: that one never leaves the MAC
+      a fragment of 1 to 4 octets included: that one never leaves the MAC. With
+      no octet at all behind the start delimiter there is no FCS and no count
   F4  a frame that is too short has the mark, whether its FCS is right or not
   F5  the statistics get one pulse for each counted FCS error and one for each
       marked frame
+  F6  that pulse for a wrong FCS comes after the end of its own frame on the
+      wire, and before the first octet of the next one
 
   options  the MAC core gets each option of a PHY through the port. The list of
            them is read from the core's own source
 
---self-test plants defects in the port and in the bench itself, and expects
+--self-test plants defects in the port, in LiteEth's FCS checker and in the bench itself, and expects
 exactly the checks that each one breaks to fail. Exit 0 when every check holds, 1 when one fails.
 """
 
@@ -31,6 +34,7 @@ from __future__ import annotations
 import inspect
 import re
 import sys
+from collections.abc import Iterator
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -44,7 +48,7 @@ from litex.soc.interconnect import stream
 from litex_boards.platforms.digilent_arty import Platform as Arty
 
 from liteeth.common import eth_phy_description
-from liteeth.mac import core as mac_core
+from liteeth.mac import core as mac_core, crc as mac_crc
 
 import milan_phy_port
 import milan_soc
@@ -76,7 +80,7 @@ PORTS = {"gmii": ("gmii", "gmii"), "mii": ("mii", "mii"), "switched_gmii": ("gmi
          "switched_mii": ("gmii_mii", "mii"), "rgmii": ("rgmii", "rgmii")}
 #: The board of each `phy_model`
 BOARDS = {"gmii": AX7101, "mii": Arty, "gmii_mii": AX7101, "rgmii": ZynqTestBoard}
-CHECKS = tuple(f"{port}:F{check}" for port in PORTS for check in range(1, 6))
+CHECKS = tuple(f"{port}:F{check}" for port in PORTS for check in range(1, 7))
 RX_TAP = 9
 #: What a port gives, with the widths
 OUTPUTS = {"taken": 1, "last": 1, "data": 64, "last_be": 8, "error": 8, "errors": 32, "bad_fcs": 1, "bad_frame": 1}
@@ -93,12 +97,12 @@ HARNESS = r"""
 #include <vector>
 using Bytes = std::vector<unsigned char>;
 
-enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT, KINDS };
+enum Kind { GOOD, WRONG_FCS, SHORT, SHORT_WRONG_FCS, FRAGMENT, EMPTY, KINDS };
 //! How many frames of each kind must have been sent. Written by hand and not counted from the list: an empty or a
 //! shorter list would agree with itself. Who changes `all_frames` changes this line too.
-constexpr unsigned INVENTORY[KINDS] = {117, 89, 7, 7, 3};
+constexpr unsigned INVENTORY[KINDS] = {120, 89, 7, 7, 6, 1};
 static_assert(INVENTORY[GOOD] && INVENTORY[WRONG_FCS] && INVENTORY[SHORT] && INVENTORY[SHORT_WRONG_FCS] &&
-              INVENTORY[FRAGMENT], "each kind of frame must be sent at least once");
+              INVENTORY[FRAGMENT] && INVENTORY[EMPTY], "each kind of frame must be sent at least once");
 struct Frame { Bytes wire; Kind kind; };
 struct Received { Bytes data; bool marked; };
 
@@ -144,19 +148,27 @@ static std::vector<Frame> all_frames() {
     good(64);
     damaged(length, rng() % (8 * length), SHORT_WRONG_FCS);
   }
-  for (int length : {2, 3, 4}) {                      // the MAC keeps these back: nothing is left without an FCS
-    frames.push_back({Bytes(length, 0xA5), FRAGMENT});
+  auto fragment = [&](int length) { frames.push_back({Bytes(length, 0xA5), length ? FRAGMENT : EMPTY}); };
+  for (int length : {0, 1, 2, 3, 4}) {                // the MAC keeps these back: nothing is left without an FCS
+    fragment(length);
     good(64);
   }
+  fragment(1); fragment(1); good(64);
   return frames;
+}
+
+static bool wrong_fcs(const Frame &frame) {
+  return frame.kind == WRONG_FCS || frame.kind == SHORT_WRONG_FCS || frame.kind == FRAGMENT;
 }
 
 //! What the MAC behind one receiver gave: the frames, its count of FCS errors, and the pulses for the statistics.
 struct Port {
   const char *name;
+  int octet_ns;
+  std::vector<double> bad_fcs_at;                     // in octets of the line
   std::vector<Received> frames;
   Bytes open;
-  unsigned count = 0, bad_fcs = 0, bad_frame = 0;
+  unsigned count = 0, bad_frame = 0;
 
   void beat(bool last, unsigned long long data, unsigned last_be, unsigned error) {
     int octets = last ? __builtin_ctz(last_be | 256) + 1 : 8;
@@ -164,12 +176,27 @@ struct Port {
     if (last) { frames.push_back({open, error != 0}); open.clear(); }
   }
 
+  //! Whether each pulse for a wrong FCS came between the end of its frame and the first octet of the next one.
+  bool in_time(const std::vector<Frame> &sent) const {
+    const int preamble = 8, gap = 12;
+    size_t pulse = 0;
+    double end = -gap;
+    for (auto &frame : sent) {
+      end += gap + preamble + frame.wire.size();
+      if (!wrong_fcs(frame)) continue;
+      if (pulse == bad_fcs_at.size()) return false;
+      const double at = bad_fcs_at[pulse++];
+      if (at <= end || at >= end + gap + preamble) return false;
+    }
+    return pulse && pulse == bad_fcs_at.size();
+  }
+
   bool judge(const std::vector<Frame> &sent) const {
     unsigned listed[KINDS] = {}, right[KINDS] = {};   // of each kind: the frames sent, and those as they must be
     size_t at = 0;
     for (auto &frame : sent) {
       listed[frame.kind]++;
-      if (frame.kind == FRAGMENT) { right[FRAGMENT]++; continue; }   // nothing arrives, its count shows it
+      if (frame.kind == FRAGMENT || frame.kind == EMPTY) { right[frame.kind]++; continue; }   // nothing arrives
       Bytes data(frame.wire.begin(), frame.wire.end() - 4);
       right[frame.kind] += at < frames.size() && frames[at].data == data && frames[at].marked == (frame.kind != GOOD);
       at++;
@@ -177,13 +204,13 @@ struct Port {
     auto all = [&](Kind kind) { return listed[kind] == INVENTORY[kind] && right[kind] == listed[kind]; };
     const unsigned wrong = INVENTORY[WRONG_FCS] + INVENTORY[SHORT_WRONG_FCS] + INVENTORY[FRAGMENT];
     const unsigned marked = INVENTORY[WRONG_FCS] + INVENTORY[SHORT] + INVENTORY[SHORT_WRONG_FCS];
-    const bool ok[5] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS),
-                        count == wrong && all(FRAGMENT), all(SHORT) && all(SHORT_WRONG_FCS),
-                        bad_fcs == wrong && bad_frame == marked};
+    const bool ok[6] = {all(GOOD) && at == frames.size() && open.empty(), all(WRONG_FCS),
+                        count == wrong && all(FRAGMENT) && all(EMPTY), all(SHORT) && all(SHORT_WRONG_FCS),
+                        bad_fcs_at.size() == wrong && bad_frame == marked, in_time(sent)};
     printf("%s: %zu frames sent, %zu of %zu arrived, %u wrong FCS expected, %u counted\n",
            name, sent.size(), frames.size(), at, wrong, count);
-    for (int check = 0; check < 5; check++) printf("%s:F%d %s\n", name, check + 1, ok[check] ? "PASS" : "FAIL");
-    return ok[0] && ok[1] && ok[2] && ok[3] && ok[4];
+    for (int check = 0; check < 6; check++) printf("%s:F%d %s\n", name, check + 1, ok[check] ? "PASS" : "FAIL");
+    return ok[0] && ok[1] && ok[2] && ok[3] && ok[4] && ok[5];
   }
 };
 
@@ -203,7 +230,7 @@ int main() {
   }
   auto at = [&](long slot) { return slot >= 0 && slot < long(line.size()) ? line[slot] : -1; };
 
-  Port port[5] = {{"gmii"}, {"mii"}, {"switched_gmii"}, {"switched_mii"}, {"rgmii"}};
+  Port port[5] = {{"gmii", 8}, {"mii", 80}, {"switched_gmii", 8}, {"switched_mii", 80}, {"rgmii", 8}};
   for (long ns = 0; ns < START_NS + long(line.size() + 100) * 80; ns++) {
     t.reset = ns < 400;
     // GMII: an octet every 8 ns, its clock rises in the middle
@@ -222,7 +249,8 @@ int main() {
     if (!edge) continue;
 #define SAMPLE(I, P)                                                                                 \
     if (t.P##_taken) port[I].beat(t.P##_last, t.P##_data, t.P##_last_be, t.P##_error);               \
-    port[I].count = t.P##_errors; port[I].bad_fcs += t.P##_bad_fcs; port[I].bad_frame += t.P##_bad_frame;
+    port[I].count = t.P##_errors; port[I].bad_frame += t.P##_bad_frame;                              \
+    if (t.P##_bad_fcs) port[I].bad_fcs_at.push_back(double(ns - START_NS) / port[I].octet_ns);
     SAMPLE(0, gmii) SAMPLE(1, mii) SAMPLE(2, switched_gmii) SAMPLE(3, switched_mii) SAMPLE(4, rgmii)
     t.sys_clk = 1;
     t.eval();
@@ -319,39 +347,59 @@ def check(work: Path) -> dict[str, bool]:
 
 #: The line of milan_phy_port that makes the FCS checker compare
 MARKER = "source.last_be.eq(source.last),"
-#: Each defect: what it is, a line of milan_phy_port, what stands there instead, the checks it breaks:
+#: How LiteEth's FCS checker counts a frame that ends on its first octet
+COUNT = """            NextValue(crc_error, crc.error),
+            self.error.eq(sink.valid & sink.last & crc.error),
+"""
+#: The same count, one frame too late
+LATE_COUNT = """            If(sink.valid, NextValue(crc_error, sink.last)),
+            self.error.eq(sink.valid & crc_error),
+"""
+#: How the checker ends such a frame
+END = """.Elif(sink.last,
+                    NextState("RESET")
+                ).Else("""
+#: The defects of each class: what it is, a part of its module, what stands there instead, the checks it breaks:
 #: `F` ones on every port
-PLANTS = (
-    ("the last octet is not marked", MARKER, "", ("F2", "F3", "F5")),
-    ("every frame has the error mark", MARKER, MARKER + " source.error.eq(source.last),", ("F1", "F5")),
-    ("the MAC does not check the length", "    dw = 8\n", "    dw = 8\n    with_padding = False\n", ("F4", "F5")),
-    ("the gap of the switched PHY is lost", '"tx_gap_cycles", ', "", ("options",)),
-)
+PLANTS = {
+    (milan_phy_port, "BytePHYPort"): (
+        ("the last octet is not marked", MARKER, "", ("F2", "F3", "F5", "F6")),
+        ("every frame has the error mark", MARKER, MARKER + " source.error.eq(source.last),", ("F1", "F5")),
+        ("the MAC does not check the length", "    dw = 8\n", "    dw = 8\n    with_padding = False\n", ("F4", "F5")),
+        ("the gap of the switched PHY is lost", '"tx_gap_cycles", ', "", ("options",)),
+    ),
+    (mac_crc, "LiteEthMACCRC32Checker"): (
+        ("a fragment of one octet is left for the next frame", END, ".Else(", ("F1", "F3", "F5", "F6")),
+        ("a fragment of one octet is not counted", COUNT, "", ("F3", "F5", "F6")),
+        ("a fragment of one octet is counted with the next frame", COUNT, LATE_COUNT, ("F6",)),
+    ),
+}
 #: Each fault of the bench: what it is, a part of HARNESS, what stands there instead, the checks that must see it
 BENCH_PLANTS = (
-    ("no frame is sent", "frames = all_frames();", "frames;", ("F1", "F2", "F3", "F4", "F5")),
+    ("no frame is sent", "frames = all_frames();", "frames;", ("F1", "F2", "F3", "F4", "F5", "F6")),
     ("one short frame is all that is sent", "frames = all_frames();", "frames = {{sealed(60), SHORT}};",
-     ("F1", "F2", "F3", "F4", "F5")),
+     ("F1", "F2", "F3", "F4", "F5", "F6")),
     ("a frame is left without its end", "ok &= p.judge(frames);", "p.open.push_back(0), ok &= p.judge(frames);",
      ("F1",)),
     ("one good frame more arrives, with a wrong octet", "ok &= p.judge(frames);",
      """{
     std::vector<Frame> more = frames;
-    more.insert(more.begin(), frames[0]);
-    p.frames.insert(p.frames.begin(), p.frames.at(0));
-    p.frames[0].data[0] ^= 1;
+    more.push_back(frames[0]);
+    p.frames.push_back(p.frames.at(0));
+    p.frames.back().data[0] ^= 1;
     ok &= p.judge(more);
   }""", ("F1",)),
 )
 #: What takes the fragments out of HARNESS together with their number, and what the compiler must say to it
-NO_FRAGMENTS = (("for (int length : {2, 3, 4})", "for (int length : std::vector<int>())"), ("7, 7, 3}", "7, 7, 0}"))
+NO_FRAGMENTS = (("for (int length : {0, 1, 2, 3, 4})", "for (int length : std::vector<int>())"),
+                ("7, 7, 6, 1}", "7, 7, 0, 0}"))
 REFUSAL = "each kind of frame must be sent at least once"
 
 
-def planted(path: Path, old: str, new: str) -> ModuleType:
-    """The module milan_phy_port with `new` in the place of `old`, written to `path`."""
+def planted(source: ModuleType, path: Path, old: str, new: str) -> ModuleType:
+    """The module `source` with `new` in the place of `old`, written to `path`."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(replaced(Path(milan_phy_port.__file__).read_text(encoding="utf-8"), old, new), encoding="utf-8")
+    path.write_text(replaced(Path(source.__file__).read_text(encoding="utf-8"), old, new), encoding="utf-8")
     spec = spec_from_file_location(path.stem, path)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -373,17 +421,22 @@ def kind_refused(work: Path) -> bool:
     return refused
 
 
+def all_plants(work: Path) -> Iterator[tuple[str, Any, tuple[str, ...]]]:
+    """Each defect of PLANTS and BENCH_PLANTS: what it is, the patch that plants it, the checks it breaks."""
+    for (source, name), defects in PLANTS.items():
+        for index, (what, old, new, broken) in enumerate(defects):
+            module = planted(source, work / f"{name}_{index}.py", old, new)
+            yield what, patch.object(source, name, getattr(module, name)), broken
+    for what, old, new, broken in BENCH_PLANTS:
+        yield what, patch.dict(globals(), HARNESS=replaced(HARNESS, old, new)), broken
+
+
 def self_test(work: Path) -> bool:
     """Plant one defect after the other; each must fail the checks that it breaks, on every port, and no other."""
     ok = True
-    for index, (what, old, new, broken) in enumerate(PLANTS + BENCH_PLANTS):
-        folder = work / str(index)
-        if index < len(PLANTS):
-            plant = patch.object(milan_phy_port, "BytePHYPort", planted(folder / "planted.py", old, new).BytePHYPort)
-        else:
-            plant = patch.dict(globals(), HARNESS=replaced(HARNESS, old, new))
+    for index, (what, plant, broken) in enumerate(all_plants(work / "planted")):
         with plant:
-            verdicts = check(folder)
+            verdicts = check(work / str(index))
         ok &= caught(what, verdicts, {name for name in verdicts if name.split(":")[-1] in broken})
     return kind_refused(work / "no_fragments") and ok
 

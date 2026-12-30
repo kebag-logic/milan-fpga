@@ -23,8 +23,8 @@
  * milan_datapath counts good frames at its own ports and ignores the two good-frame events from here.
  *
  * Each event crosses to dp_clk_i in a cdc_pulse of its own. Two pulses must be about four clocks of dp_clk_i apart.
- * There is at most one for a frame. The closest two come from two fragments of 2 octets in a row, which are 22 octets
- * apart with preamble and gap: 176 ns at 1 Gb/s.
+ * There is at most one for a frame. The closest two come from two fragments of 1 octet in a row, which are 21 octets
+ * apart with preamble and gap: 168 ns at 1 Gb/s.
  */
 
 `default_nettype none

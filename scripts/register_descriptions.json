@@ -209,7 +209,7 @@
             ],
             [
               "`RX_ERROR_BAD_FCS`",
-              "LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0",
+              "LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment of 1 to 4 octets, which never leaves the MAC. In an image from before #1292 it always reads 0. In one from before #1297 a fragment of one octet damaged the next frame, and only that one was counted",
               "✅"
             ],
             [
