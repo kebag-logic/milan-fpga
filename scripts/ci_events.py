@@ -2463,6 +2463,13 @@ RTL_STEP_LISTS = {
         {"name": "Install sv2v for the netlist-level suite owner",
          "if": NETLIST_OWNER_IF,
          "run": SV2V_INSTALL},
+        # the refactoring proof kit's checkers, with the pinned tools of this worker (#1384)
+        {"name": "Prove the refactoring proof kit's checkers",
+         "if": NETLIST_OWNER_IF,
+         "run": (
+             'python3 -m pip install --quiet pyyaml',
+             'python3 scripts/proof_selftest.py --require-tools',
+         )},
         {"name": "Build the pinned tsn-gen field oracle on its suite owner",
          "if": TSN_GEN_OWNER_IF,
          "run": ENV_FILE_WRITERS[(RTL_FULL, 'verilator-shards',
