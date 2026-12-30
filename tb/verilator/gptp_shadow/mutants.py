@@ -349,9 +349,49 @@ MUTATIONS = [
         #: pair, the graded ones included, leaves the published offset as it was
         "public_bank_keeps_a_stale_offset",
         BANK,
-        "        pub_offset_o    <= pub_offset_raw_w;\n",
-        "        pub_offset_o    <= pub_offset_o;\n",
+        "        pub_offset_ns_o <= pub_offset_raw_w;\n",
+        "        pub_offset_ns_o <= pub_offset_ns_o;\n",
         "#109 -150 ns: the graded Follow_Up is used: its offset is fresh",
+    ),
+    (
+        #: every commit moves the offset's time, so an old offset looks new (#1007)
+        "every_commit_moves_the_offset_time",
+        BANK,
+        "if (pub_commit_raw_w && rate_written_r && !pub_flags_raw_w[1])",
+        "if (pub_commit_raw_w)",
+        "#1007 commits without a pair leave the offset's time",
+    ),
+    (
+        #: the rate that a new grandmaster writes counts as a used pair (#1007)
+        "mastership_moves_the_offset_time",
+        BANK,
+        "if (pub_commit_raw_w && rate_written_r && !pub_flags_raw_w[1])",
+        "if (pub_commit_raw_w && rate_written_r)",
+        "#107 repeated, no slave rate: the mastership leaves the last offset's time (#1007)",
+    ),
+    (
+        #: a used pair leaves the time of the pair before it (#1007)
+        "offset_time_never_moves",
+        BANK,
+        "if (pub_commit_raw_w && rate_written_r && !pub_flags_raw_w[1]) pub_offset_time_ns_o <= phc_ns_i;",
+        "if (1'b0) pub_offset_time_ns_o <= phc_ns_i;",
+        "#1007 the offset's time is the PHC at that commit",
+    ),
+    (
+        #: only the lower half of the time is kept (#1007)
+        "offset_time_loses_its_upper_half",
+        BANK,
+        "&& !pub_flags_raw_w[1]) pub_offset_time_ns_o <= phc_ns_i;",
+        "&& !pub_flags_raw_w[1]) pub_offset_time_ns_o <= {32'd0, phc_ns_i[31:0]};",
+        "#1007 beyond 2^32 ns: the time is the PHC at the commit",
+    ),
+    (
+        #: the time of an offset from before a reset stands after it (#1007)
+        "offset_time_outlives_a_reset",
+        BANK,
+        "      pub_offset_time_ns_o <= '0;\n",
+        "",
+        "#1007 a reset clears the offset's time",
     ),
     (
         #: this suite's own harness never sends the graded pair after a

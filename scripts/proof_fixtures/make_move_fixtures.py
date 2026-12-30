@@ -21,6 +21,7 @@ import move_cases_circuit  # noqa: E402
 import move_cases_generate  # noqa: E402
 import move_cases_identity  # noqa: E402
 import move_cases_reviews  # noqa: E402
+import move_cases_shapes  # noqa: E402
 import move_cases_sources  # noqa: E402
 from move_fixture_spec import CHILD_FILES, NONE, WIRE, Case  # noqa: E402
 
@@ -39,8 +40,8 @@ its own, because its move changes the gate as a move may. No case holds a symbol
 scripts/move_proof_selftest.sh runs every case.
 
 Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules \
-beside it (move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py, move_cases_sources.py and \
-move_cases_reviews.py); gate.sh is written by \
+beside it (move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py, move_cases_shapes.py, \
+move_cases_sources.py and move_cases_reviews.py); gate.sh is written by \
 hand. To change a case, \
 change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a \
 directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when \
@@ -54,9 +55,9 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 
 
 def all_cases() -> list[Case]:
-    """Every case of the five modules, refused when two share a name."""
+    """Every case of the six modules, refused when two share a name."""
     cases = (move_cases_circuit.CASES + move_cases_generate.CASES + move_cases_identity.CASES
-             + move_cases_sources.CASES + move_cases_reviews.CASES)
+             + move_cases_shapes.CASES + move_cases_sources.CASES + move_cases_reviews.CASES)
     names = [case.name for case in cases]
     repeated = sorted({name for name in names if names.count(name) > 1})
     if repeated:

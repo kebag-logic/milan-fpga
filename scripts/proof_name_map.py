@@ -19,6 +19,12 @@ The file is plain text, one row per moved signal:
 The second column is relative to the same parent module as the first, so
 `pp_ctr_rr_r  u_ctr_arb.pp_ctr_rr_r` reads "the parent's pp_ctr_rr_r is now
 the parent's u_ctr_arb.pp_ctr_rr_r". Columns are separated by white space.
+
+A name that only some shapes build has a third column, `only:*-split`: the row
+names of scripts/move_proof.shapes it is for, separated by commas, in which `*`
+stands for any text. Without the column a row is for every shape.
+scripts/move_proof/map_shapes.sh reads the column for the move proof. The
+probe-path check does not need it: it elaborates several shapes at once.
 """
 
 from __future__ import annotations
@@ -30,14 +36,18 @@ from pathlib import Path
 #: A SystemVerilog simple identifier, with the index of a generate-loop block
 #: (`g_lane[2]`); each dot-separated part of a path is one.
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*(\[\d+\])*")
+#: The column of shapes, exactly as scripts/move_proof/map_shapes.sh reads it.
+_SHAPES = re.compile(r"only:[A-Za-z0-9_.*-]+(,[A-Za-z0-9_.*-]+)*")
 
 
 @dataclass(frozen=True)
 class Row:
-    """One moved signal: its name in the parent and its path in the candidate."""
+    """One moved signal: its name in the parent, its path in the candidate, and the shapes that build it."""
 
     old: str
     new: str
+    #: The third column as written, `only:...`; empty for a name every shape builds.
+    shapes: str = ""
 
 
 def _check_path(text: str, where: str) -> None:
@@ -56,9 +66,11 @@ def parse(text: str, source: str = "<map>") -> list[Row]:
         if not fields:
             continue
         where = f"{source}:{number}"
-        if len(fields) != 2:
-            raise ValueError(f"{where}: expected two columns, found {len(fields)}")
-        old, new = fields
+        if len(fields) not in (2, 3):
+            raise ValueError(f"{where}: expected two columns, and at most only:SHAPES, found {len(fields)}")
+        old, new, shapes = (*fields, "")[:3]
+        if shapes and not _SHAPES.fullmatch(shapes):
+            raise ValueError(f"{where}: {shapes!r} does not name shapes, as only:*-split does")
         _check_path(old, where)
         _check_path(new, where)
         if old in seen:
@@ -67,7 +79,7 @@ def parse(text: str, source: str = "<map>") -> list[Row]:
             raise ValueError(f"{where}: {new} is the destination of two rows")
         seen.add(old)
         targets.add(new)
-        rows.append(Row(old, new))
+        rows.append(Row(old, new, shapes))
     return rows
 
 
@@ -79,7 +91,8 @@ def read(path: Path) -> list[Row]:
 def render(rows: list[Row], header: str) -> str:
     """The text of a map file, rows in name order under a one-line header comment."""
     width = max((len(row.old) for row in rows), default=0)
-    lines = [f"# {header}"] + [f"{row.old.ljust(width)}  {row.new}" for row in sorted(rows, key=lambda r: r.old)]
+    lines = [f"# {header}"] + [f"{row.old.ljust(width)}  {row.new}  {row.shapes}".rstrip()
+                               for row in sorted(rows, key=lambda r: r.old)]
     return "\n".join(lines) + "\n"
 
 

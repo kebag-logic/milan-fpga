@@ -1531,7 +1531,7 @@ CANONICAL_FAST_SCOPE_SCRIPT = (
 #: dropped self-test, another scope, a `|| true` or a lost status would silently
 #: restore the late refusal alone, since firmware-boundary still refuses the
 #: same program and nothing else would turn red.
-FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs and the coverage ratchet"
+FAST_PREGATE_STEP_NAME = "Pre-gate the firmware boundary's programs, the datapath's wiring and the coverage ratchet"
 FAST_PREGATE_STEP_KEYS = ("name", "if", "run")
 FAST_PREGATE_STEP_IF = "${{ steps.scope.outputs.rtl == 'true' }}"
 CANONICAL_FAST_PREGATE_SCRIPT = (

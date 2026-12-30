@@ -17,9 +17,9 @@ public_flat_rw -module "KL_aecp_nvm_writer" -var "closed_r"
 // writer's one-cycle commit places each write against the terminal.
 public_flat_rd -module "milan_datapath" -var "amap_in_store_r"
 public_flat_rd -module "milan_datapath" -var "amap_out_owner_v_r"
-public_flat_rd -module "milan_datapath" -var "amap_out_cluster_r"
+public_flat_rd -module "milan_datapath" -var "amap_out_cluster_w"
 // #637's multi-port legs (maprec8, maprec4) grade every output key's owner.
-public_flat_rd -module "milan_datapath" -var "amap_out_owner_r"
+public_flat_rd -module "milan_datapath" -var "amap_out_owner_w"
 public_flat_rd -module "milan_datapath" -var "cfg_chmap_wr_en"
 // The post-terminal sweep, held open so that an edit meets it.
 public_flat_rw -module "milan_datapath" -var "amap_boot_last_r"

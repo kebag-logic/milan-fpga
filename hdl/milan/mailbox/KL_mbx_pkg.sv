@@ -185,7 +185,7 @@ package KL_mbx_pkg;
   localparam int unsigned MBX_MAAP_BASE_HI_ADDR_LSB_C = 32'd0;
   //! MAAP_BASE_HI: first address[47:32]
   localparam int unsigned MBX_MAAP_BASE_HI_ADDR_WIDTH_C = 32'd16;
-  //! Addresses in the MAAP range. 0 means no range, and no MAAP frame passes.
+  //! Addresses in the MAAP range. 0 means no range, and no MAAP frame passes. A frame's verdict uses the range as it was one clock earlier.
   localparam int unsigned MBX_REG_MAAP_COUNT_C = 32'h00000034;
   //! MAAP_COUNT: address count
   localparam int unsigned MBX_MAAP_COUNT_COUNT_LSB_C = 32'd0;
@@ -1556,6 +1556,18 @@ package KL_mbx_pkg;
     logic [31:0] data;   //! the answer
   } mbx_ctr_sys_ans_t;
 
+  //! the CTR window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or a newer request
+    mbx_ctr_q_t q;   //! the question
+  } mbx_ctr_dp_req_t;
+
+  //! the CTR window's answer, in the datapath's clock and reset: data is valid while the request is open and waiting is low
+  typedef struct packed {
+    logic waiting;   //! the answer is not there yet
+    logic [31:0] data;   //! the answer
+  } mbx_ctr_dp_ans_t;
+
   //! the AMAP window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
   typedef struct packed {
     logic req;   //! a request is open, until its answer or its timeout
@@ -1569,6 +1581,18 @@ package KL_mbx_pkg;
     logic [MBX_AMAP_STATUS_TAG_WIDTH_C-1:0] tag;   //! the tag of the request it answers
     logic [63:0] data;   //! the answer
   } mbx_amap_sys_ans_t;
+
+  //! the AMAP window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or a newer request
+    mbx_amap_q_t q;   //! the question
+  } mbx_amap_dp_req_t;
+
+  //! the AMAP window's answer, in the datapath's clock and reset: data is valid while the request is open and waiting is low
+  typedef struct packed {
+    logic waiting;   //! the answer is not there yet
+    logic [63:0] data;   //! the answer
+  } mbx_amap_dp_ans_t;
 
   //! the EDIT window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
   typedef struct packed {
@@ -1584,6 +1608,18 @@ package KL_mbx_pkg;
     logic [63:0] data;   //! the answer
   } mbx_edit_sys_ans_t;
 
+  //! the EDIT window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or a newer request
+    mbx_edit_q_t q;   //! the question
+  } mbx_edit_dp_req_t;
+
+  //! the EDIT window's answer, in the datapath's clock and reset: data is valid while the request is open and waiting is low
+  typedef struct packed {
+    logic waiting;   //! the answer is not there yet
+    logic [63:0] data;   //! the answer
+  } mbx_edit_dp_ans_t;
+
   //! the GSI window's request, in the mailbox's clock and reset: tag and q are valid and hold while req is high
   typedef struct packed {
     logic req;   //! a request is open, until its answer or its timeout
@@ -1598,6 +1634,18 @@ package KL_mbx_pkg;
     logic [63:0] data;   //! the answer
   } mbx_gsi_sys_ans_t;
 
+  //! the GSI window's request, in the datapath's clock and reset: q is valid from the clock before req rises, and holds while req is high
+  typedef struct packed {
+    logic req;   //! a request is open, until its answer or a newer request
+    mbx_gsi_q_t q;   //! the question
+  } mbx_gsi_dp_req_t;
+
+  //! the GSI window's answer, in the datapath's clock and reset: data is valid while the request is open and waiting is low
+  typedef struct packed {
+    logic waiting;   //! the answer is not there yet
+    logic [63:0] data;   //! the answer
+  } mbx_gsi_dp_ans_t;
+
   //! the datapath's events, in the mailbox's clock and reset: each field says when it is valid
   typedef struct packed {
     logic ctr_chg_p;   //! pulse: a served descriptor's counters moved
@@ -1611,6 +1659,20 @@ package KL_mbx_pkg;
     logic [63:0] gm_id;   //! gptp_grandmaster_id, held from a cycle before gm_change_p
     logic [MBX_EV_GM_W3_DOMAIN_WIDTH_C-1:0] gptp_domain;   //! gptp_domain_number, held from a cycle before gm_change_p
   } mbx_evt_sys_t;
+
+  //! the datapath's events, in the datapath's clock and reset: each field says when it is valid
+  typedef struct packed {
+    logic ctr_chg_valid;   //! a served descriptor's counters moved: one descriptor a cycle while any waits
+    logic [MBX_EV_COUNTERS_CHANGED_W1_TYPE_WIDTH_C-1:0] ctr_chg_type;   //! its descriptor_type, valid with ctr_chg_valid
+    logic [MBX_EV_COUNTERS_CHANGED_W1_INDEX_WIDTH_C-1:0] ctr_chg_index;   //! its descriptor_index, valid with ctr_chg_valid
+    logic avb_chg_p;   //! pulse: a served GET_AVB_INFO word changed
+    logic asp_chg_p;   //! pulse: the served AS_PATH sequence changed
+    logic amap_wr_p;   //! pulse: an edit's commit beat changed the live map
+    logic link_up;   //! a level, always valid: the link as the rest of the device sees it
+    logic gm_change_p;   //! pulse: a new grandmaster or gPTP domain
+    logic [63:0] gm_id;   //! a level, always valid: the gptp_grandmaster_id of this moment
+    logic [MBX_EV_GM_W3_DOMAIN_WIDTH_C-1:0] gptp_domain;   //! a level, always valid: the gptp_domain_number of this moment
+  } mbx_evt_dp_t;
 
   //! `value` placed into the field [lsb +: width] of a 32-bit word
   function automatic logic [31:0] mbx_place_f(input logic [31:0] value, input int unsigned lsb,

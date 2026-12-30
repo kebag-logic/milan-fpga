@@ -76,12 +76,13 @@ It then removes each rule of
 the arms planted against it to be let through. Since
 contract 2.3 it also names every port of the wrapper cell under one class
 ([`census_ports.py`](../../../sw/mailbox/census_ports.py)) and follows each G
-output's cone to its ruled terminals; its 19 plants ride on arms that already
-elaborate the tracked sources. Its second population
+output's cone to its ruled terminals; its plants (`port_arms`) ride on arms
+that already elaborate the tracked sources. Its second population
 ([`census_split.py`](../../../sw/mailbox/census_split.py)) elaborates each shape
-again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port
+again with `CTRL_SPLIT_P = 1` and requires every `i_ctl_*` and `o_ctl_*` port, a struct field by field,
 of that datapath in one class, each consumed as the wrapper port it stands for
-was, with its own 14 rules and 24 arms. It needs
+was, with its own rules (`split-*`) and arms (`SPLIT_PLANTS`, `split_arms`).
+`paired_arms` plants one error in both tables. The census needs
 sv2v and Yosys on `PATH` (or named by `SV2V=` and `YOSYS=`) at the versions
 `rtl-fast.yml` pins, and refuses any other, which is why `make` does not run
 it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
@@ -272,6 +273,9 @@ controls too.
 | `top-partial-strobe-accepted` | partial strobes written | R2, the register is left |
 | `top-irq-ignores-enable` | IRQ_ENABLE ignored | R2, a disabled cause |
 | `rx-maap-empty-count-overlaps` | a requested count of 0 overlaps | C2, MAAP overlap |
+| `rx-maap-no-range-overlaps` | a MAAP_COUNT of 0 is a range | C2, no range |
+| `rx-range-hit-stays-to-the-verdict` | an overlap of a half received range is kept | C2, a range half received |
+| `rx-range-test-one-cycle-late` | the range test's result comes one clock later | C2, a PROBE that ends with its range |
 | `rx-drop-uncounted` | RX_DROP never moves | D0, counts in RX_DROP |
 | `rx-refill-slow` | a token per two refill periods | T1, one refill period |
 | `tx-lanes-reversed` | TX byte lanes reversed | X0, byte for byte |

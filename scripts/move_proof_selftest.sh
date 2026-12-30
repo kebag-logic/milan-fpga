@@ -369,6 +369,10 @@ idle_shim() {  # <pattern of "directory arguments">: a yosys that does nothing t
 idle_yosys() {  # the stages that only assert: status 0 alone would read as a pass
   idle_shim "*'=*/i:* =*/o:* %i'*"
   with_shims "a Yosys that does nothing in the inout stage is a tool failure" 3 "inout ports"
+  idle_shim "*base_names.ys*"
+  with_shims "a Yosys that does nothing for the map's names is a tool failure" 3 "map names"
+  idle_shim "*other_shapes.ys*"
+  with_shims "a Yosys that does nothing for the rows of other shapes is a tool failure" 3 "a map row for other shapes"
   idle_shim "*/proof*unproven.lst*"
   with_shims "a Yosys that does nothing in the verdict is a tool failure" 3 \
     "verdict: proof: the residue could not be read"
@@ -507,6 +511,17 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
     '/^  refuse_vendor_strings "\$GATE"$/d' pragma_synthesis 1
   tool_mutant "without the map's name check a row with a second command reaches Yosys" move_proof.sh \
     '/=~ \$MAP_NAME_RE && /d' map_command 2 "map, head: ERROR"
+  tool_mutant "without the absence line a name whose row names the wrong shape is left unpaired" move_proof.sh \
+    '/^      printf .select -assert-none w:%s c:%s %%u.n/d' shapes_hidden 1
+  tool_mutant "with an index read as a set of characters, a right row finds another register and is refused" \
+    move_proof.sh 's/^    at_child=.*/    at_child="$child"/' shapes_few 2 "a map row for other shapes"
+  tool_mutant "with an index read so in the free-name check, a right row is refused" \
+    move_proof.sh 's/^    at_parent=.*/    at_parent="$parent"/' map_memory_index 2 "map, head"
+  tool_mutant "with an index read so for MEMID alone, two memories get one name, which Yosys refuses" \
+    move_proof.sh 's/^      "\$at_parent" "\$at_parent" "\$child" "\$parent" "\$parent" "\$at_parent"/      "$at_parent" "$at_parent" "$child" "$parent" "$parent" "$parent"/' \
+    map_memory_index 2 "memids_pool"
+  tool_mutant "without the question to the base a row about a name it lacks is PROVEN" move_proof.sh \
+    '/^  assert_names base "map names" base_names.ys$/d' shapes_no_parent 0
   tool_mutant "without the port compare a top input the head drops and ties inside is PROVEN" move_proof.sh \
     '/^  compare_stubs head$/d' top_port_dropped 0
   tool_mutant "without the comparison under canonical names a renumbered instance is flattened, and its table refused" \
@@ -525,7 +540,7 @@ source_mutants() {  # identity, the records, the lint, the text rule and the map
 
 child_mutants() {  # which rows hold the child: the caller's statement, checked both ways
   tool_mutant "with a missing child taken as right the unstated shape is PROVEN" move_proof.sh \
-    's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  \[ "\$HAS_CHILD" = 1 \] || : > .*$/  : > "$WORK\/map.ys"/' \
+    's/^    \[ "\$added" = "\$module" \] ||/    [ -z "$added" ] || &/; s/^  if \[ "\$HAS_CHILD" = 0 \]; then \(: > .*\); fi$/  \1/' \
     block_none_unnamed 0
   tool_mutant "with the stated shape's instances unchecked an added output-less one is PROVEN" \
     move_proof.sh 's/^    same_instances "\$1" \\$/    true \\/' block_none_monitor_stateless 0
@@ -629,6 +644,8 @@ table_arms() {  # the driver's own rules on its tables
   driver_arm "parameters come from the table only" 2 "comes from the shape table"
   run_driver shapes table.proven --timeout 9
   driver_arm "timeouts come from the table only" 2 "comes from the shape table"
+  run_driver shapes table.proven --shape shape-one
+  driver_arm "the shape's name comes from the table only" 2 "comes from the shape table"
   TMPDIR="$SCRATCH/nonexistent" run_driver shapes table.proven
   driver_arm "a failure of the driver itself is a tool failure, never a row's status" 3 "TOOL FAILURE: line"
   run_driver same_comment '' --table "$FIXTURES/shapes/table.record"
@@ -659,10 +676,29 @@ block_arms() {  # a table of which one row has no child, named by the caller, th
   driver_arm "the statement for every row at once is refused" 2 "name the rows without the child with --no-child-in" "== row 1"
 }
 
+shape_arms() {  # a map with a row for one of the table's two shapes, then rows that name none or the wrong one
+  local dir="$FIXTURES/shapes_driver"
+  run_driver shapes_driver table.shapes
+  driver_arm "one map serves both shapes, a row of it for one of them" 0 "ALL ROWS PROVEN: 2 of 2"
+  run_driver shapes_driver table.shapes --map "$dir/map.index_last"
+  driver_arm "and so it does with the row of the indexed name after its neighbour's" 0 "ALL ROWS PROVEN: 2 of 2"
+  run_driver shapes_driver table.shapes --map "$dir/map.unused"
+  driver_arm "a map row that names a shape the table lacks refuses the run" 2 "is named shape-mroe" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.unused_first"
+  driver_arm "and so does one that comes first in its list" 2 "is named shape-mroe" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.cut_short"
+  driver_arm "the start of a shape's name is not its name" 2 "is named shape-mo" "== row 1"
+  run_driver shapes_driver table.shapes --no-child-in shape-more
+  driver_arm "a map row only for shapes without the child refuses the run" 2 "is named *-more" "== row 1"
+  run_driver shapes_driver table.shapes --map "$dir/map.swapped"
+  driver_arm "a map row that names the other shape stops the run" 2 "map, head" "ALL ROWS PROVEN"
+}
+
 driver_arms() {
   echo "== the driver and its tables"
   table_arms
   block_arms
+  shape_arms
   # Every case runs every row: these two differ only in a later row, and a one-row run proves them.
   run_driver cfg_only8 table.proven
   driver_arm "cfg_only8 through its table: NOT PROVEN in the eight row" 1 "== row 2, shape-eight" "ALL ROWS PROVEN"
@@ -707,7 +743,9 @@ p1_base() {  # <destination>: a snapshot of this checkout, and on top of it a co
   sed -i -e "/^  KL_ctr_change_arb #($/,/^    );$/{/^    );$/r $1.lines" -e 'd}' "$parent"
   sed -i "s# \$R/$P1_CHILD##" "$gate"
   rm -f "$1/$P1_CHILD"
-  if grep -q KL_ctr_change_arb "$parent" "$gate" || ! grep -q '^  end : pp_ctr_event_queue$' "$parent"; then return 1; fi
+  # The parent's comments may name the child, so only its instance and the gate's file entry count as left over.
+  if grep -qE '^ *KL_ctr_change_arb( |$)' "$parent" || grep -qF "$P1_CHILD" "$gate"; then return 1; fi
+  if ! grep -q '^  end : pp_ctr_event_queue$' "$parent"; then return 1; fi
   commit_all "$1" "P1 undone"
 }
 

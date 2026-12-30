@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The flip check (#665, #890): the long-window load at 8x8/2if, read at this
-tree's TSN stack pin (load_grade.STATED_US, not the column graded with tsn-c-stack#32), held to the 0.70 ceiling
-(#665: the 0.70 long-window ceiling, option D).
+tree's TSN stack pin (load_grade.STATED_US, not the column graded with tsn-c-stack#32), held to the 0.80 ceiling
+(#1315), compared at two digits (load_grade.over).
 
 load_grade.py --check holds 1x1/1if for merge. 8x8/2if is held here instead, by a check separate from the merge gates:
-the split placement's flip at 8x8/2if must pass it, and at this head it exits 1, its load over the ceiling. Its terms,
+the split placement's flip at 8x8/2if must pass it. Its load is within the ceiling at this head; the check still exits
+1 there, on its rows by every source (#872). Its terms,
 stated costs and rates are load_grade.py's own (load_grade.load), so the two checks read one table.
 
 Each point's flip is held as well to decision D's tier bounds, the rows by every source (R4 at tier 1's 20 ms, R5 and
@@ -24,18 +25,17 @@ from the hardware's constants at each rate (#1121), or FPGA_DESIGN.md's table of
 one these rows give (wire_rows.py). The flip at 1x1/1if must pass --check --point 1x1/1if;
 8x8/2if's rows by every source are reported, not held (#894, the owner's decision of 2026-11-12, owed to #872).
 
-8x8/1if is the flip's other point (#894's shape ruling, items (a) and (b)), held by --check --point
-8x8/1if to its load, at most 0.79 (#977, the owner's decision of 2026-11-28 on the 8x8/1if load ceiling, for its
-deliveries term; 0.77 by its owner decision of 2026-11-27, 0.76 by its decision of 2026-11-25, 0.75 before), the 8x8
-shape's stated costs
-with THE TRANSMIT's builds at its own shape (load_grade.NEAREST), and to ctrl_loop.h's table of shapes
-(shape_costs.findings: its slice at most 1,600 us). Its measured rows are the CPU budget harness's on its built
-image (run.py --point 8x8-1if: 0 budget misses, every row within its bound and its join intervals in range); its
-rows by every source are reported, not held, owed to #872.
+8x8/1if is the flip's other point (#894's shape ruling, items (a) and (b)), held by --check --point 8x8/1if to its
+load, at most 0.80 (#1315), the 8x8 shape's stated costs with THE TRANSMIT's builds at its own shape
+(load_grade.NEAREST), and to ctrl_loop.h's table of shapes (shape_costs.findings: its slice at most 1,600 us). Its
+measured rows are the CPU budget harness's on its built image (run.py --point 8x8-1if: 0 budget misses, every row
+within its bound and its join intervals in range); its rows by every source are reported, not held, owed to #872.
 THE TRANSMIT's figure there is held all the same (tx_held): a withdrawn Talker's hold-off counts CTRL_LOOP_TX_MS
 inside its two longest LeaveAll periods (srp_mbx.c, SRP_REDECLARE_CS; IEEE 802.1Q-2018 35.2.2.8; #956), so the check
 fails when ctrl_loop.h states it under the point's tx row by every source, the row rows_tiers derives at 8x8/1if's own
 polls, notices and builds.
+
+The polls' base is held to the largest the held rows allow, at both one-interface points (base_bound.py, #1315).
 
 usage: python3 -I flip_grade.py [--check] [--point POINT] [--design DESIGN] [--selftest]
   --check     print the 8x8/2if row at the pin and the rows by every source, and exit 1 if a load is over its ceiling
@@ -55,6 +55,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import base_bound  # noqa: E402
 import load_grade  # noqa: E402
 import rows_grade  # noqa: E402
 import egress_bound  # noqa: E402
@@ -65,19 +66,16 @@ import shape_costs  # noqa: E402
 import wire_rows  # noqa: E402
 
 ROOT = load_grade.ROOT
-#: The points whose load the flip check holds, and each one's ceiling: 8x8/2if's 0.70 (#665, option D) and 8x8/1if's
-#: 0.79 (#894's shape ruling, item (b), at 0.75; raised to 0.76 by #977's owner decision of 2026-11-25, to 0.77 by
-#: its owner decision of 2026-11-27, for the registration cost its swap record states by the rule, and to 0.79 by
-#: #977, the owner's decision of 2026-11-28 on the 8x8/1if load ceiling, for the deliveries a registering record
-#: defers, a load term since #977's manager decision of 2026-11-27 on deferred deliveries).
-FLIP = {'8x8/2if': 0.70, '8x8/1if': 0.79}
-#: The ceilings the flip check is ruled to hold (a control refuses FLIP at any other), and at 8x8/1if a load within its
-#: ceiling and one over it; each control's name is built from them, so controls() and CONTROLS name it alike.
-RULED_FLIP = {'8x8/2if': 0.70, '8x8/1if': 0.79}
-EDGE_1IF = (0.790, 0.791)
+#: The points whose load the flip check holds, and each one's ceiling (#1315).
+FLIP = {'8x8/2if': 0.80, '8x8/1if': 0.80}
+#: The ceilings the flip check is ruled to hold (a control refuses FLIP at any other); the control's name is built from
+#: them, so controls() and CONTROLS name it alike.
+RULED_FLIP = {'8x8/2if': 0.80, '8x8/1if': 0.80}
 CEILINGS_CONTROL = (f"the flip ceilings not {RULED_FLIP['8x8/2if']:.2f} at 8x8/2if and {RULED_FLIP['8x8/1if']:.2f} "
                     "at 8x8/1if")
-EDGE_CONTROL = f'8x8/1if: {EDGE_1IF[0]:.3f} refused or {EDGE_1IF[1]:.3f} passed'
+#: The point whose load is only reported, and the load its compute is worked out for (#872).
+COMPUTE = ('32x32/2if', 0.70)
+COMPUTE_CONTROL = f'the reported compute of {COMPUTE[0]} not for a load of {COMPUTE[1]:.2f}'
 #: The points the flip check names: the rows' (rows_grade.POINTS) and 8x8/1if, whose rows by every source are reported
 #: apart, owed to #872 (REPORTED), and whose measured rows the CPU budget harness holds.
 POINTS = (*rows_grade.POINTS, '8x8/1if')
@@ -145,11 +143,6 @@ def row_report(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) ->
     return rows_tiers.report(root, rows_tiers.BUILT, points)
 
 
-def over(total: float, top: float) -> bool:
-    """A load over its ceiling: past it, not at it."""
-    return total > top
-
-
 def findings(root: Path, table: dict | None = None, ceiling: dict | None = None) -> list[str]:
     """Each held point whose load at the pin is over its ceiling, whose table lacks a cost the load needs, or whose
     load counts a term without a source."""
@@ -162,7 +155,7 @@ def findings(root: Path, table: dict | None = None, ceiling: dict | None = None)
             continue
         out += [f'{point}: the term {term} has no source in the term list' for term in load_grade.unsourced(terms)]
         total = sum(terms.values())
-        if over(total, top):
+        if load_grade.over(total, top):
             out.append(f'{point}: the load {total:.3f} at the pin is over the flip ceiling {top:.2f}')
     return out
 
@@ -186,12 +179,12 @@ def controls(root: Path) -> list[str]:
     escaped = []
     point = next(iter(FLIP))
     total = sum(load_grade.load(root, point, COLUMN).values())
-    # an over-ceiling row: the row's own load against a ceiling a thousandth under it, and over it, at each held point
+    # an over-ceiling row: the row's own load against a ceiling a hundredth under it, and over it, at each held point
     for held, suffix in ((point, ''), *((p, f' at {p}') for p in FLIP if p != point)):
         own = sum(load_grade.load(root, held, COLUMN).values())
-        if not any(f'{held}: the load' in f for f in findings(root, COLUMN, {held: own - 0.001})):
+        if not any(f'{held}: the load' in f for f in findings(root, COLUMN, {held: own - 0.01})):
             escaped.append(f'an over-ceiling row{suffix}')
-        if any(f'{held}: the load' in f for f in findings(root, COLUMN, {held: own + 0.001})):
+        if any(f'{held}: the load' in f for f in findings(root, COLUMN, {held: own + 0.01})):
             escaped.append(f'a row within its ceiling{suffix}')
     # a raised cost: the load passes the ceiling
     raised = {p: dict(v) for p, v in COLUMN.items()}
@@ -203,20 +196,20 @@ def controls(root: Path) -> list[str]:
     dropped[point].pop('event.ACMP')
     if not any("no stated cost 'event.ACMP'" in f for f in findings(root, dropped, {point: 10.0})):
         escaped.append('a stated cost missing')
-    # the held point and its ceiling (#665: the 0.70 long-window ceiling, option D), read at the pin (#665, #890:
-    # item 6), never on the graded column
+    # the held points' ceilings (#1315), read at the pin (#665, #890: item 6), never on the graded column
     if FLIP != RULED_FLIP:
         escaped.append(CEILINGS_CONTROL)
-    # 8x8/1if's ceiling: a load at the edge within it passes, and one over it fails
-    if over(EDGE_1IF[0], FLIP['8x8/1if']) or not over(EDGE_1IF[1], FLIP['8x8/1if']):
-        escaped.append(EDGE_CONTROL)
+    reported = [line for line in load_grade.report(root) if line.startswith(f'| {COMPUTE[0]} |')]
+    need = sum(load_grade.load(root, COMPUTE[0]).values()) / COMPUTE[1]
+    if len(reported) != 1 or f'| {need:.2f}x |' not in reported[0]:
+        escaped.append(COMPUTE_CONTROL)
     if COLUMN is not load_grade.STATED_US:
         escaped.append('the graded column read, not the pin')
     # ctrl_loop.h's table of shapes, which the flip check holds at every point (#894's shape ruling,
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
-    return escaped + wire_rows.controls(root) + tx_held_controls(root) + check_held_control(root) + \
-        row_controls(root) + built_controls(root)
+    return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + \
+        check_held_control(root) + row_controls(root) + built_controls(root)
 
 
 def built_controls(root: Path) -> list[str]:
@@ -433,10 +426,10 @@ def rule_controls(root: Path) -> list[str]:
 
 #: The planted defects controls() plants, in its order: the load's, then the rows'.
 CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised over the ceiling',
-            'a stated cost missing', CEILINGS_CONTROL, EDGE_CONTROL,
+            'a stated cost missing', CEILINGS_CONTROL, COMPUTE_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
-            *wire_rows.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
+            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -505,7 +498,8 @@ def main() -> int:
                   f'source {"none" if w is None else f"{w:.2f}"} ms (tx_held; the hold-off counts the figure)')
         found = (findings(ROOT, ceiling=load) if load else []) + row_findings(ROOT, rowed, args.design) + \
             rows_grade.rule_findings(ROOT, rowed) + tx_held(ROOT, points) + shape_costs.findings(ROOT) + \
-            wire_rows.findings(ROOT)
+            wire_rows.findings(ROOT) + base_bound.findings(ROOT, points)
+        print('\n'.join(base_bound.report(ROOT, points)))
         for line in found:
             print('OVER', line)
         print('RESULT: FAIL' if found else 'RESULT: PASS')

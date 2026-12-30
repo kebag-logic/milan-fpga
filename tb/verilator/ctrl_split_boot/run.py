@@ -294,7 +294,7 @@ def verilate(out: Path, spec: dict) -> Path:
         f'constexpr std::uint64_t phy_step_limit_ms = {PHY_STEP_LIMIT_MS}ULL;',
         'constexpr const char* ready_line = "Milan split control firmware: ready\\r\\n";',
         'constexpr const char* stop_prefix = "Milan split: ";', '']))
-    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{SIBLING}'
+    flags = f'-O3 -std=c++17 -Wall -Wextra -I{ROOT}/tb/common -I{out} -I{SIBLING} -I{HERE}'
     run(['verilator', '--cc', '--exe', '-Wno-fatal', '-Werror-USERERROR', '-Wno-BLKANDNBLK', '-Wno-WIDTH',
          '-Wno-COMBDLY', '-Wno-CASEINCOMPLETE', '--top-module', 'sim', '--Mdir', str(native), '-O3',
          '--output-split', '5000', '--output-split-cfuncs', '500', '-CFLAGS', flags,

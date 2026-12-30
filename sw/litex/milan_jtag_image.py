@@ -25,7 +25,8 @@ from litex.soc.interconnect import axi
 from clock_constraints import (add_jtag_bridge_constraints, add_rgmii_constraints, add_servo_reset_constraints,
                                add_timing_check, check_implementation_log)
 from milan_jtag_bridge import JTAGRegisterBridge
-from milan_soc import _CRG, _MAC_DATA_WIDTH, MILAN_CSR_BASE, MILAN_CSR_SIZE, MilanMAC, MilanNIC, add_iob_pack_check
+from milan_soc import (_CRG, _MAC_DATA_WIDTH, MILAN_CSR_BASE, MILAN_CSR_SIZE, MilanMAC, MilanNIC, add_iob_pack_check,
+                       ctrl_split_field)
 from milan_zynq_clock import SOURCES
 from platforms.zynq7020_test_board import RX_TAP, Platform
 
@@ -70,7 +71,7 @@ class MilanJTAGImage(SoCMini):
                               desc_base=UNUSED_MEMORY_BASE, resp_base=UNUSED_MEMORY_BASE, milan_clk_hz=int(MILAN_HZ),
                               gptp_plane=True, entity_gen_dir=entity_dir, ctrl_split=True)
         # Bit by bit: an index caught half way names another source, or none, for one cycle.
-        self.specials += MultiReg(clock_index, self.milan.ctl["i_ctl_clk_src_index"], "milan")
+        self.specials += MultiReg(clock_index, ctrl_split_field(self.milan.ctl, "i_ctl_face", "clk_src_index"), "milan")
 
 
 def main() -> None:

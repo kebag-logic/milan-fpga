@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # Bare-metal MAAP
 
-F2 supplies an opt-in MAAP owner for the control loop.
-The shipping image still uses the fabric owner.
+F2 supplies the MAAP owner of the control loop.
+The split build, the shipping default, uses it.
+The all-fabric build uses the fabric owner.
 IEEE 1722-2016 Annex B defines the protocol.
 The [service contract](../../../../docs/reference/FR_NFR.md#342-control-service-test-hooks)
 defines H-MAAP; host evidence does not establish target or wire timing.
@@ -45,9 +46,9 @@ Draws reserve the service allowance at both strict interval endpoints:
 With at most 10 ms jitter at each commitment, intervals remain strictly inside
 B.3.4.2's 500/600 ms and B.3.4.1's 30/32 s endpoints.
 The split simulation measures the wire egress error ([wire timing](../../../../tb/verilator/ctrl_wire_timing/README.md), #868).
-From each timer's millisecond to the frame's first byte at the MAC, it is 0.10 to 1.87 ms over 36 timer-driven PROBEs and ANNOUNCEs.
+From each timer's millisecond to the frame's first byte at the MAC, it is 0.10 to 1.92 ms over 36 timer-driven PROBEs and ANNOUNCEs.
 That holds without and with the composed load, at 1x1 and at 8x8 with two interfaces, and in the local campaign's four runs to the second ANNOUNCE.
-Each probe and announce interval at the wire is within 1.66 ms of its draw, inside the 11 ms reserve.
+Each probe and announce interval at the wire is within 1.74 ms of its draw, inside the 11 ms reserve.
 
 Sixteen static frame slots retain ordered output across backpressure.
 Each call attempts at most two sends; overflow is counted as unserved work.

@@ -24,7 +24,7 @@
 `default_nettype none
 `include "ethernet_events.svh"
 
-module milan_datapath import ethernet_packet_pkg::*; #(
+module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   parameter int TDATA_WIDTH = 64,
   parameter int MILAN_CLK_FREQ_HZ = 100_000_000, //! frequency of axis_clk
 
@@ -155,9 +155,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! who runs the control protocols (#665). 0: the hardware; the i_ctl_* inputs are not read, the o_ctl_*
   //! outputs are 0. 1: the firmware, over these ports; KL_pp_shadow, KL_maap and the writer of the channel
   //! maps are not built. docs/design/MAILBOX_SPLIT.md
-  parameter int CTRL_SPLIT_P = 0,
-  //! places in the i_ctl_* buses for sources and for sinks, as in sw/mailbox/mailbox.yaml
-  parameter int CTRL_ENTRIES_P = 16
+  parameter int CTRL_SPLIT_P = 0
 )(
   //! --- the entity's descriptors, read from the main memory ---------------------
   //! One burst at a time, its beats in order. The lowest address is in bits [63:56]. Without a memory, tie
@@ -373,8 +371,9 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire        i_mmcm_ps_done,
   // --- the control protocols in firmware, CTRL_SPLIT_P = 1 (#665) ------------------------------
   // Control frames cross between the mailbox's clock and this one in two FIFOs, its other signals in KL_mbx_cdc.
-  // "Contract" is sw/mailbox/mailbox.yaml, explained in docs/design/MAILBOX_SPLIT.md. A bus for sources or sinks
-  // has CTRL_ENTRIES_P places; the first ACMP_SRC_C or ACMP_SINKS_C are used.
+  // The struct types and each field's meaning come from the contract, sw/mailbox/mailbox.yaml, through KL_mbx_pkg.sv;
+  // docs/design/MAILBOX_SPLIT.md explains them. A field for sources or sinks has MBX_N_PUB_SOURCES_C or
+  // MBX_N_PUB_SINKS_C entries; the first ACMP_SRC_C or ACMP_SINKS_C are used.
   //! received control frames, one octet a beat, without the FCS; held until i_ctl_rx_ready
   output wire        o_ctl_rx_valid,
   output wire [7:0]  o_ctl_rx_data,
@@ -385,93 +384,22 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   input  wire [7:0]  i_ctl_tx_data,
   input  wire        i_ctl_tx_last,
   output wire        o_ctl_tx_ready,
-  //! for the mailbox's LINK and GM events; a new grandmaster by IEEE 802.1AS-2011 clause 10
-  output wire        o_ctl_link_up,
-  output wire        o_ctl_gm_change_p,
-  output wire [63:0] o_ctl_gm_id,
-  output wire [7:0]  o_ctl_gptp_domain,
-  //! what the firmware publishes (contract 2.2 and 2.4), always whole
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_da_gate,     //! DA_GATE.OPEN per source
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_licence,     //! LICENCE.ACTIVE per source
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_talker_decl, //! TALKER_DECL.DECLARED per source
-  input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_pub_src_sid,     //! SRC_SID per source
-  input  wire [31:0]                  i_ctl_pub_idle_slope_bps, //! IDLE_SLOPE.BPS
-  input  wire [11:0]                  i_ctl_pub_dom_vid,     //! SR_DOMAIN.VID
-  input  wire [2:0]                   i_ctl_pub_dom_prio,    //! SR_DOMAIN.PRIORITY
-  input  wire                         i_ctl_pub_dom_adopted, //! SR_DOMAIN.ADOPTED
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_bound,       //! BINDING.BOUND per sink
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_sid_valid,   //! BINDING.SID_VALID per sink
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pub_started,     //! BINDING.STARTED per sink
-  input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_pub_sid,         //! SID per sink, read only while SID_VALID
-  //! the settings (contract 2.3), each from the last commit. F_CTRL.READY has no port: nothing here needs it
-  input  wire [15:0]                  i_ctl_cur_config,      //! F_ENTITY.CUR_CONFIG
-  input  wire [7:0]                   i_ctl_identify,        //! F_ENTITY.IDENTIFY
-  input  wire [15:0]                  i_ctl_clk_src_index,   //! F_CLOCK.SOURCE_INDEX
-  input  wire                         i_ctl_lock_held,       //! F_AECP.LOCK_HELD
-  input  wire                         i_ctl_dyn_dirty,       //! F_AECP.DYN_DIRTY
-  input  wire [CTRL_ENTRIES_P*32-1:0] i_ctl_pt_offset_ns,    //! F_PT_OFFSET.NS per source
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_pt_offset_v,     //! F_SRC_VALID.PT_OFFSET per source
-  input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_fmt_out,         //! F_FMT_OUT per source
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_fmt_out_v,       //! F_SRC_VALID.FMT_OUT per source
-  input  wire [CTRL_ENTRIES_P*64-1:0] i_ctl_fmt_in,          //! F_FMT_IN per sink
-  input  wire [CTRL_ENTRIES_P-1:0]    i_ctl_fmt_in_v,        //! F_SNK_VALID.FMT_IN per sink
-  //! F_RESTORE and F_NVM: the state of the saved-state store, for software and for the REBOOT
-  input  wire [5:0]                   i_ctl_restore,         //! {RB, CLOSED, BLANK, FAIL, DONE, BUSY}
-  input  wire [2:0]                   i_ctl_rs_cause,        //! F_RESTORE.RS_CAUSE
-  input  wire [1:0]                   i_ctl_restore_cause,   //! F_RESTORE.CAUSE
-  input  wire [6:0]                   i_ctl_nvm,             //! {OWED, IMG_VALID, PEND, STALE, DIRTY, ALARM, BACKED}
-  input  wire [3:0]                   i_ctl_nvm_verdict,     //! F_NVM.VERDICT
+  input  wire mbx_pub_t          i_ctl_pub,       //! what the firmware publishes, always whole
+  input  wire mbx_face_t         i_ctl_face,      //! the last commit: the settings, the saved-state store's state
   // --- four windows, each a request and its answer (contract, class R) ------------------------
-  // The request and all that belongs to it hold until the answer, which is valid while wait is low.
-  input  wire        i_ctl_ctr_req,                          //! GET_COUNTERS
-  //! the descriptor and which counter; then the answer
-  input  wire [15:0] i_ctl_ctr_type,
-  input  wire [15:0] i_ctl_ctr_index,
-  input  wire [5:0]  i_ctl_ctr_word,
-  output wire [31:0] o_ctl_ctr_data,
-  output wire        o_ctl_ctr_wait,
-  input  wire        i_ctl_amap_req,                         //! GET_AUDIO_MAP
-  //! the descriptor, the map, what is asked and which record; then the answer
-  input  wire [15:0] i_ctl_amap_type,
-  input  wire [15:0] i_ctl_amap_index,
-  input  wire [15:0] i_ctl_amap_map_index,
-  input  wire [1:0]  i_ctl_amap_sel,
-  input  wire [7:0]  i_ctl_amap_rec,
-  output wire [63:0] o_ctl_amap_data,
-  output wire        o_ctl_amap_wait,
-  input  wire        i_ctl_edit_req,                         //! ADD/REMOVE_AUDIO_MAPPINGS, a beat
-  //! the beat's phase, 1 to remove, the descriptor, the number of records, this record and its value. They are
-  //! there one clock before the request, because the record's capture source passes a register (#927); then
-  //! the answer
-  input  wire [2:0]  i_ctl_edit_phase,
-  input  wire        i_ctl_edit_remove,
-  input  wire [15:0] i_ctl_edit_type,
-  input  wire [15:0] i_ctl_edit_index,
-  input  wire [15:0] i_ctl_edit_count,
-  input  wire [7:0]  i_ctl_edit_rec,
-  input  wire [63:0] i_ctl_edit_record,
-  input  wire [63:0] i_ctl_edit_value,
-  output wire [63:0] o_ctl_edit_data,
-  output wire        o_ctl_edit_wait,
-  input  wire        i_ctl_gsi_req,                          //! GET_STREAM_INFO, GET_AVB_INFO, GET_AS_PATH
-  //! what is asked, the descriptor, which part, which entry and the property; then the answer
-  input  wire [1:0]  i_ctl_gsi_kind,
-  input  wire [15:0] i_ctl_gsi_type,
-  input  wire [15:0] i_ctl_gsi_index,
-  input  wire [3:0]  i_ctl_gsi_sel,
-  input  wire [7:0]  i_ctl_gsi_ord,
-  input  wire [63:0] i_ctl_gsi_prop,
-  output wire [63:0] o_ctl_gsi_data,
-  output wire        o_ctl_gsi_wait,
-  // --- events for the firmware (contract, class E) -----------------------------------------------
-  //! a descriptor with a changed counter (Milan v1.2 Table 5.22), one a cycle while any waits; then three
-  //! pulses: AVB information, AS path, audio map
-  output wire        o_ctl_ctr_chg_valid,
-  output wire [15:0] o_ctl_ctr_chg_type,
-  output wire [15:0] o_ctl_ctr_chg_index,
-  output wire        o_ctl_avb_chg_p,
-  output wire        o_ctl_asp_chg_p,
-  output wire        o_ctl_amap_wr_p
+  input  wire mbx_ctr_dp_req_t   i_ctl_ctr_req,   //! GET_COUNTERS: which counter
+  output wire mbx_ctr_dp_ans_t   o_ctl_ctr_ans,   //! its answer
+  input  wire mbx_amap_dp_req_t  i_ctl_amap_req,  //! GET_AUDIO_MAP: which record of which map
+  output wire mbx_amap_dp_ans_t  o_ctl_amap_ans,  //! its answer
+  //! ADD/REMOVE_AUDIO_MAPPINGS, a beat. The record's capture source passes a register, so the question is needed one
+  //! clock before the request (#927)
+  input  wire mbx_edit_dp_req_t  i_ctl_edit_req,
+  output wire mbx_edit_dp_ans_t  o_ctl_edit_ans,  //! its answer
+  input  wire mbx_gsi_dp_req_t   i_ctl_gsi_req,   //! GET_STREAM_INFO, GET_AVB_INFO, GET_AS_PATH: which part
+  output wire mbx_gsi_dp_ans_t   o_ctl_gsi_ans,   //! its answer
+  //! events for the firmware (contract, class E): changed counters (Milan v1.2 Table 5.22), AVB information, AS path,
+  //! audio map, the link, and the grandmaster of IEEE 802.1AS-2011 clause 10
+  output wire mbx_evt_dp_t       o_ctl_evt
 );
 
   // ---- the streams to and from the MAC, and behind the receive filter ----
@@ -836,9 +764,6 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [N_STREAMS*32-1:0] render_status_w;
 
   wire [N_STREAMS*8*13-1:0] cmap_flat_w;   //! the capture map, for the map edits and the stream face
-  logic [N_STREAMS*8-1:0] amap_out_owner_v_r;
-  logic [N_STREAMS*8*16-1:0] amap_out_owner_r;
-  logic [N_STREAMS*8*16-1:0] amap_out_cluster_r;
 
   //! The capture map takes a TDM frame whole, when the pair of CMAP_TDM_CLOSE_SLOT_C arrives (#617). The front end
   //! gives AIF_PAIRS_C pairs in a frame, and the map keeps up to CMAP_TDM_SLOTS_C / 2 of them. A TDM front end gives
@@ -1118,6 +1043,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   wire [63:0] gptp_pub_gm_w, gptp_pub_parent_w, gptp_pub_annq_w;
   wire [31:0] gptp_pub_flags_w, gptp_pub_pdelay_w;
   wire [31:0] gptp_pub_offset_w /* verilator public_flat_rd */;
+  wire [63:0] gptp_pub_offset_time_w /* verilator public_flat_rd */;
   //! path trace entries 0 to 7. Entry 0 is the received head or this clock; the registers show entries 1 to 7
   wire [8*64-1:0] gptp_pub_path_w;
   wire [63:0] gptp_pub_path_head_w = gptp_pub_path_w[63:0];
@@ -1877,6 +1803,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     .i_gptp_ev_drop       (gptp_ev_drop_w),
     .i_gptp_txts_lost     (gptp_txts_lost_w),
     .i_gptp_lat_ns           (gptp_lat_ns_pub_w),
+    .i_gptp_offset_ns     (gptp_pub_offset_w),
+    .i_gptp_offset_time_ns (gptp_pub_offset_time_w),
     .o_adp_gptp_domain    (cfg_adp_gptp_domain),
     .o_adp_current_config (cfg_adp_current_config),
     .o_adp_identify_index (cfg_adp_identify_index),
@@ -2699,23 +2627,57 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam int AMAP_OUT_PORTS_C = ADP_DMAP_OUT_NPORTS_C;
   localparam logic [15:0] DESC_STREAM_PORT_OUT_C = 16'h000F;
 
-  //! Which cluster of the port a capture word means, for a word that software writes over the CSR; [16] = found. The
+  //! Each place of the output maps, one for each channel of each stream: mapped or not, the port that owns it, and the
+  //! cluster's number in that port. Only the bits that such a number can have are stored (#1316). An owner is a port, or
+  //! a stream when software or the power-on maps wrote the place. A cluster is one that its port has: an edit with
+  //! another one is refused. In the split build that relies on the window's steady fields (g_sp_amap_enc below, #927).
+  function automatic int amap_out_clusters_max();
+    int m;
+    m = 2;  // one bit at least
+    for (int p = 0; p < AMAP_OUT_PORTS_C; p++)
+      if (32'(ADP_DMAP_OUT_PCLS_C[p]) > m) m = 32'(ADP_DMAP_OUT_PCLS_C[p]);
+    return m;
+  endfunction
+  localparam int AMAP_OUT_OWNERS_C    = (N_STREAMS > AMAP_OUT_PORTS_C) ? N_STREAMS : AMAP_OUT_PORTS_C;
+  localparam int AMAP_OUT_OWNER_W_C   = (AMAP_OUT_OWNERS_C <= 2) ? 1 : $clog2(AMAP_OUT_OWNERS_C);
+  localparam int AMAP_OUT_CLUSTER_W_C = $clog2(amap_out_clusters_max());
+  if ((N_STREAMS > 2**AMAP_OUT_OWNER_W_C) || (AMAP_OUT_PORTS_C > 2**AMAP_OUT_OWNER_W_C)) begin : g_amap_owner_check
+    $error("milan_datapath: %0d bits do not hold every owner of an output map's place", AMAP_OUT_OWNER_W_C);
+  end
+  for (genvar gp = 0; gp < AMAP_OUT_PORTS_C; gp++) begin : g_amap_cluster_check
+    if (32'(ADP_DMAP_OUT_PCLS_C[gp]) > 2**AMAP_OUT_CLUSTER_W_C) begin : g_too_narrow
+      $error("milan_datapath: %0d bits do not hold every cluster of output port %0d", AMAP_OUT_CLUSTER_W_C, gp);
+    end
+  end
+
+  logic [AMAP_OUT_KEYS_C-1:0]                      amap_out_owner_v_r;
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0]   amap_out_owner_r;
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_r;
+  //! the same owners and clusters as the 16-bit numbers of a command, for every reader, benches too
+  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_owner_w;
+  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_cluster_w;
+  for (genvar gk = 0; gk < AMAP_OUT_KEYS_C; gk++) begin : g_amap_out_numbers
+    assign amap_out_owner_w[gk*16 +: 16]   = 16'(amap_out_owner_r[gk*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]);
+    assign amap_out_cluster_w[gk*16 +: 16] = 16'(amap_out_cluster_r[gk*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]);
+  end : g_amap_out_numbers
+
+  //! Which cluster of the port a capture word means, for a word that software writes over the CSR; top bit: found. The
   //! first match in the port's table counts. A source that this build does not have has bit 12 clear, and matches
   //! nothing.
-  function automatic logic [16:0] amap_out_cluster(
+  function automatic logic [AMAP_OUT_CLUSTER_W_C:0] amap_out_cluster(
       input logic [12:0] e, input logic [15:0] port_i);
-    logic [16:0] r;
+    logic [AMAP_OUT_CLUSTER_W_C:0] r;
     begin
-      r = 17'd0;
+      r = '0;
       for (int p = 0; p < AMAP_OUT_PORTS_C; p++) begin
         if (port_i == 16'(p)) begin
           for (int c = 0; c < ADP_DMAP_OUT_NSRC_C; c++) begin
-            if (!r[16]
+            if (!r[AMAP_OUT_CLUSTER_W_C]
                 && (c >= 32'(ADP_DMAP_OUT_PCBASE_C[p]))
                 && (c < (32'(ADP_DMAP_OUT_PCBASE_C[p])
                          + 32'(ADP_DMAP_OUT_PCLS_C[p])))
                 && e[12] && (ADP_DMAP_OUT_CSRC_C[c] == e))
-              r = {1'b1, 16'(c - 32'(ADP_DMAP_OUT_PCBASE_C[p]))};
+              r = {1'b1, AMAP_OUT_CLUSTER_W_C'(c - 32'(ADP_DMAP_OUT_PCBASE_C[p]))};
           end
         end
       end
@@ -2751,8 +2713,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .pp_amap_wait_w       (pp_amap_wait_w),
       .amap_in_store_r      (amap_in_store_r),
       .amap_out_owner_v_r   (amap_out_owner_v_r),
-      .amap_out_owner_r     (amap_out_owner_r),
-      .amap_out_cluster_r   (amap_out_cluster_r),
+      .amap_out_owner_r     (amap_out_owner_w),
+      .amap_out_cluster_r   (amap_out_cluster_w),
       .amr_rs_hold_r        (amr_rs_hold_r)
     );
 
@@ -2782,9 +2744,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_word_r;
   logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_expect_r;
   logic [N_STREAMS*8-1:0] amap_edit_oclaim_v_r;
-  logic [N_STREAMS*8*13-1:0] amap_edit_oclaim_word_r;
-  logic [N_STREAMS*8*13-1:0] amap_edit_oclaim_expect_r;
-  logic [N_STREAMS*8*16-1:0] amap_edit_oclaim_cluster_r;
+  //! Arrays, not one long vector: as a vector, synthesis made an enable for each word and bit (832 at 8x8, 3,300 LUTs).
+  //! The words come from ADP_DMAP_OUT_CSRC_C: a bit that is 0 in the whole table needs no register (4 of 13 at 8x8).
+  logic [12:0] amap_edit_oclaim_word_r [N_STREAMS*8];
+  logic [12:0] amap_edit_oclaim_expect_r [N_STREAMS*8];
+  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_edit_oclaim_cluster_r;
   wire [N_STREAMS-1:0] amap_edit_out_claim_stream_w;
   for (genvar ar = 0; ar < N_STREAMS; ar++) begin : g_amap_edit_resv
     assign amap_edit_out_claim_stream_w[ar] =
@@ -2975,15 +2939,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         amap_edit_out_key_w = AMAP_OUT_KEY_W_C'(okey_c);
         amap_edit_out_live_w = cmap_flat_w[okey_c*13 +: 13];
         amap_edit_out_owner_v_w = amap_out_owner_v_r[okey_c];
-        amap_edit_out_owner_w = amap_out_owner_r[okey_c*16 +: 16];
-        amap_edit_out_cluster_w = amap_out_cluster_r[okey_c*16 +: 16];
+        amap_edit_out_owner_w = amap_out_owner_w[okey_c*16 +: 16];
+        amap_edit_out_cluster_w = amap_out_cluster_w[okey_c*16 +: 16];
         oclaim_c = amap_edit_oclaim_v_r[okey_c];
-        obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c*13 +: 13]
+        obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c]
                            : cmap_flat_w[okey_c*13 +: 13];
         obase_cluster_c = oclaim_c
-                          ? amap_edit_oclaim_cluster_r[okey_c*16 +: 16]
-                          : amap_out_cluster_r[okey_c*16 +: 16];
-        oexpect_c = amap_edit_oclaim_expect_r[okey_c*13 +: 13];
+                          ? 16'(amap_edit_oclaim_cluster_r[okey_c*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])
+                          : amap_out_cluster_w[okey_c*16 +: 16];
+        oexpect_c = amap_edit_oclaim_expect_r[okey_c];
         if (!pp_amap_edit_remove_w)
           amap_edit_accept_w = !ostreaming_c
                                && (oclaim_c
@@ -3043,13 +3007,13 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   assign amap_edit_out_change_w = amap_edit_out_key_v_w
       && amap_edit_oclaim_v_r[amap_edit_out_key_w]
       && ((amap_edit_out_live_w
-           != amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13])
+           != amap_edit_oclaim_word_r[amap_edit_out_key_w])
           || (amap_edit_out_owner_v_w != !amap_edit_remove_r)
           || (!amap_edit_remove_r
               && ((amap_edit_out_owner_w != amap_edit_index_r)
                   || (amap_edit_out_cluster_w
-                      != amap_edit_oclaim_cluster_r[
-                           amap_edit_out_key_w*16 +: 16]))));
+                      != 16'(amap_edit_oclaim_cluster_r[
+                           amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])))));
   //! a change that must be saved; what the restore of the saved maps writes is none
   assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r
       && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w
@@ -3061,8 +3025,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
                                    cfg_chmap_wr_data[7:4],
                                    cfg_chmap_wr_data[3:0]};
   wire [15:0] cfg_cmap_port_w = 16'(32'(cfg_chmap_wr_addr) / 8);
-  wire [16:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
-                                                    cfg_cmap_port_w);
+  wire [AMAP_OUT_CLUSTER_W_C:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
+                                                                     cfg_cmap_port_w);
 
   // ---- the maps at power-on (#658) ----
   //! At power-on, channel c of each stream maps to cluster c of its own port, as far as the stream, the port and the
@@ -3072,7 +3036,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   //! if a restored format has fewer channels, the mappings of the missing ones go away (Milan v1.2 5.4.2.7). No
   //! controller can be registered yet, so nobody is told, and nothing is saved. A restore that never ends, or never
   //! starts, keeps the maps in this state until the next reset. In the split build the firmware reports that end
-  //! (i_ctl_restore), so it must not wait for the maps first.
+  //! (i_ctl_face.restore), so it must not wait for the maps first.
   //!
   //! amap_boot_walk copies the stores to the crossbars' RAMs, one place a cycle, over and over, and once more after
   //! that end. Meanwhile edits wait and software's map writes do nothing, so stores and RAMs agree before the first
@@ -3146,18 +3110,18 @@ module milan_datapath import ethernet_packet_pkg::*; #(
   localparam logic [AMAP_OUT_KEYS_C*13-1:0] AMAP_OUT_WORDS_C = amap_out_words();
 
   //! the port and the cluster of each mapped output place; 0 for the others
-  function automatic logic [AMAP_OUT_KEYS_C*16-1:0] amap_out_owner_of(
+  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] amap_out_owner_of(
       input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*16-1:0] r;
+    logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] r;
     for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*16 +: 16] = v_i[k] ? 16'(k / 8) : 16'd0;
+      r[k*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C] = v_i[k] ? AMAP_OUT_OWNER_W_C'(k / 8) : '0;
     return r;
   endfunction
-  function automatic logic [AMAP_OUT_KEYS_C*16-1:0] amap_out_cluster_of(
+  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_of(
       input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*16-1:0] r;
+    logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] r;
     for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*16 +: 16] = v_i[k] ? 16'(k % 8) : 16'd0;
+      r[k*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C] = v_i[k] ? AMAP_OUT_CLUSTER_W_C'(k % 8) : '0;
     return r;
   endfunction
 
@@ -3297,8 +3261,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       amap_edit_iclaim_word_r <= '0;
       amap_edit_iclaim_expect_r <= '0;
       amap_edit_oclaim_v_r <= '0;
-      amap_edit_oclaim_word_r <= '0;
-      amap_edit_oclaim_expect_r <= '0;
+      amap_edit_oclaim_word_r <= '{default: '0};
+      amap_edit_oclaim_expect_r <= '{default: '0};
       amap_edit_oclaim_cluster_r <= '0;
       amap_edit_out_resv_r <= '0;
       amap_in_store_r <= AMAP_IN_IMAGE_C;
@@ -3343,8 +3307,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
             amap_edit_iclaim_word_r <= '0;
             amap_edit_iclaim_expect_r <= '0;
             amap_edit_oclaim_v_r <= '0;
-            amap_edit_oclaim_word_r <= '0;
-            amap_edit_oclaim_expect_r <= '0;
+            amap_edit_oclaim_word_r <= '{default: '0};
+            amap_edit_oclaim_expect_r <= '{default: '0};
             amap_edit_oclaim_cluster_r <= '0;
             amap_edit_out_resv_r <= '0;
           end
@@ -3372,12 +3336,12 @@ module milan_datapath import ethernet_packet_pkg::*; #(
               end else if (amap_edit_out_key_v_w
                            && !amap_edit_oclaim_v_r[amap_edit_out_key_w]) begin
                 amap_edit_oclaim_v_r[amap_edit_out_key_w] <= 1'b1;
-                amap_edit_oclaim_expect_r[amap_edit_out_key_w*13 +: 13]
+                amap_edit_oclaim_expect_r[amap_edit_out_key_w]
                   <= amap_edit_out_word_w;
-                amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13]
+                amap_edit_oclaim_word_r[amap_edit_out_key_w]
                   <= amap_edit_remove_r ? 13'd0 : amap_edit_out_word_w;
-                amap_edit_oclaim_cluster_r[
-                  amap_edit_out_key_w*16 +: 16] <= amap_edit_co_w;
+                amap_edit_oclaim_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);
               end
             end
           end
@@ -3397,15 +3361,15 @@ module milan_datapath import ethernet_packet_pkg::*; #(
               amap_edit_owr_p_r <= 1'b1;
               amap_edit_owr_slot_r <= 6'(amap_edit_out_key_w);
               amap_edit_owr_word_r
-                <= amap_edit_oclaim_word_r[amap_edit_out_key_w*13 +: 13];
+                <= amap_edit_oclaim_word_r[amap_edit_out_key_w];
               amap_out_owner_v_r[amap_edit_out_key_w]
                 <= !amap_edit_remove_r;
-              amap_out_owner_r[amap_edit_out_key_w*16 +: 16]
-                <= amap_edit_remove_r ? 16'd0 : amap_edit_index_r;
-              amap_out_cluster_r[amap_edit_out_key_w*16 +: 16]
-                <= amap_edit_remove_r ? 16'd0
+              amap_out_owner_r[amap_edit_out_key_w*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
+                <= amap_edit_remove_r ? '0 : AMAP_OUT_OWNER_W_C'(amap_edit_index_r);
+              amap_out_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+                <= amap_edit_remove_r ? '0
                                       : amap_edit_oclaim_cluster_r[
-                                          amap_edit_out_key_w*16 +: 16];
+                                          amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C];
               amap_edit_changed_r <= 1'b1;
             end
           end
@@ -3418,11 +3382,11 @@ module milan_datapath import ethernet_packet_pkg::*; #(
           && (32'(cfg_chmap_wr_addr) < AMAP_OUT_KEYS_C)) begin
         amap_out_owner_v_r[
           cfg_chmap_wr_addr[AMAP_OUT_KEY_W_C-1:0]]
-          <= cfg_cmap_cluster_w[16];
-        amap_out_owner_r[32'(cfg_chmap_wr_addr)*16 +: 16]
-          <= 16'(32'(cfg_chmap_wr_addr) / 8);
-        amap_out_cluster_r[32'(cfg_chmap_wr_addr)*16 +: 16]
-          <= cfg_cmap_cluster_w[15:0];
+          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C];
+        amap_out_owner_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
+          <= AMAP_OUT_OWNER_W_C'(32'(cfg_chmap_wr_addr) / 8);
+        amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
+          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0];
       end
       if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
           && !amap_boot_busy_w && !aecp_locked
@@ -3513,8 +3477,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .pp_rs_cause_w          (pp_rs_cause_w),
       .amap_in_store_r        (amap_in_store_r),
       .amap_out_owner_v_r     (amap_out_owner_v_r),
-      .amap_out_owner_r       (amap_out_owner_r),
-      .amap_out_cluster_r     (amap_out_cluster_r),
+      .amap_out_owner_r       (amap_out_owner_w),
+      .amap_out_cluster_r     (amap_out_cluster_w),
       .amap_in_boot_w         (amap_in_boot_w),
       .amap_out_boot_w        (amap_out_boot_w),
       .amap_sweep_busy_w      (amap_sweep_busy_w),
@@ -5384,7 +5348,8 @@ module milan_datapath import ethernet_packet_pkg::*; #(
         .pub_parent_id_o (gptp_pub_parent_w),
         .pub_flags_o     (gptp_pub_flags_w),
         .pub_pdelay_ns_o (gptp_pub_pdelay_w),
-        .pub_offset_o    (gptp_pub_offset_w),
+        .pub_offset_ns_o (gptp_pub_offset_w),
+        .pub_offset_time_ns_o(gptp_pub_offset_time_w),
         .pub_annq_o      (gptp_pub_annq_w),
         .pub_path_count_o(gptp_pub_path_count_w),
         .pub_path_o      (gptp_pub_path_w),
@@ -5450,6 +5415,7 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign gptp_pub_flags_w = '0;
     assign gptp_pub_pdelay_w = '0;
     assign gptp_pub_offset_w = '0;
+    assign gptp_pub_offset_time_w = '0;
     assign gptp_pub_path_w = '0;
     assign gptp_pub_path_count_w = '0;
     assign gptp_pub_path_gen_w = '0;
@@ -5976,54 +5942,41 @@ module milan_datapath import ethernet_packet_pkg::*; #(
       .dbg_now_ms_o      ()
     );
   //! the ctl ports' outputs, read by nothing here
-  assign o_ctl_rx_valid      = 1'b0;
-  assign o_ctl_rx_data       = 8'd0;
-  assign o_ctl_rx_last       = 1'b0;
-  assign o_ctl_tx_ready      = 1'b0;
-  assign o_ctl_link_up       = 1'b0;
-  assign o_ctl_gm_change_p   = 1'b0;
-  assign o_ctl_gm_id         = 64'd0;
-  assign o_ctl_gptp_domain   = 8'd0;
-  assign o_ctl_ctr_data      = 32'd0;
-  assign o_ctl_ctr_wait      = 1'b0;
-  assign o_ctl_amap_data     = 64'd0;
-  assign o_ctl_amap_wait     = 1'b0;
-  assign o_ctl_edit_data     = 64'd0;
-  assign o_ctl_edit_wait     = 1'b0;
-  assign o_ctl_gsi_data      = 64'd0;
-  assign o_ctl_gsi_wait      = 1'b0;
-  assign o_ctl_ctr_chg_valid = 1'b0;
-  assign o_ctl_ctr_chg_type  = 16'd0;
-  assign o_ctl_ctr_chg_index = 16'd0;
-  assign o_ctl_avb_chg_p     = 1'b0;
-  assign o_ctl_asp_chg_p     = 1'b0;
-  assign o_ctl_amap_wr_p     = 1'b0;
+  assign o_ctl_rx_valid = 1'b0;
+  assign o_ctl_rx_data  = 8'd0;
+  assign o_ctl_rx_last  = 1'b0;
+  assign o_ctl_tx_ready = 1'b0;
+  assign o_ctl_ctr_ans  = '0;
+  assign o_ctl_amap_ans = '0;
+  assign o_ctl_edit_ans = '0;
+  assign o_ctl_gsi_ans  = '0;
+  assign o_ctl_evt      = '0;
   end else begin : g_sp_ctrl
     //! The split build (#665) has no processor: the firmware gives the same signals through the ctl ports, in the
-    //! groups of sw/mailbox/census_ports.py. Of the CTRL_ENTRIES_P entries of a port the shape uses the first ones.
-    if ((ACMP_SRC_C > CTRL_ENTRIES_P) || (ACMP_SINKS_C > CTRL_ENTRIES_P)) begin : g_entries_check
-      $error("milan_datapath: the split's ctl ports carry %0d entries, and this shape has %0d sources and %0d sinks",
-             CTRL_ENTRIES_P, ACMP_SRC_C, ACMP_SINKS_C);
+    //! groups of sw/mailbox/census_ports.py. Of the entries of a field the shape uses the first ones.
+    if ((ACMP_SRC_C > MBX_N_PUB_SOURCES_C) || (ACMP_SINKS_C > MBX_N_PUB_SINKS_C)) begin : g_entries_check
+      $error("milan_datapath: the mailbox carries %0d sources and %0d sinks, and this shape has %0d and %0d",
+             MBX_N_PUB_SOURCES_C, MBX_N_PUB_SINKS_C, ACMP_SRC_C, ACMP_SINKS_C);
     end
 
     //! C: what the firmware publishes. A sink's stream_id counts only while its valid bit is set, so a half-written one
     //! is never used.
-    assign pp_cd_acmp_declaring_w     = i_ctl_pub_da_gate[ACMP_SRC_C-1:0];
-    assign pp_cd_srp_active_w         = i_ctl_pub_licence[ACMP_SRC_C-1:0];
-    assign pp_cd_srp_sr_admitted_w    = i_ctl_pub_licence[ACMP_SRC_C-1:0];
-    assign pp_cd_src_stream_id_w      = i_ctl_pub_src_sid[ACMP_SRC_C*64-1:0];
-    assign pp_cd_srp_sum_slope_bps_w  = i_ctl_pub_idle_slope_bps;
-    assign pp_cd_srp_class_a_vid_w    = i_ctl_pub_dom_vid;
-    assign pp_cd_srp_class_a_prio_w   = i_ctl_pub_dom_prio;
-    assign pp_cd_srp_domain_adopted_w = i_ctl_pub_dom_adopted;
-    assign pp_cd_acmp_bound_w         = i_ctl_pub_bound[ACMP_SINKS_C-1:0];
-    assign pp_aecp_strm_started_w     = i_ctl_pub_started[ACMP_SINKS_C-1:0];
+    assign pp_cd_acmp_declaring_w     = i_ctl_pub.da_gate[ACMP_SRC_C-1:0];
+    assign pp_cd_srp_active_w         = i_ctl_pub.licence[ACMP_SRC_C-1:0];
+    assign pp_cd_srp_sr_admitted_w    = i_ctl_pub.licence[ACMP_SRC_C-1:0];
+    assign pp_cd_src_stream_id_w      = i_ctl_pub.src_sid[ACMP_SRC_C-1:0];
+    assign pp_cd_srp_sum_slope_bps_w  = i_ctl_pub.idle_slope_bps;
+    assign pp_cd_srp_class_a_vid_w    = i_ctl_pub.dom_vid;
+    assign pp_cd_srp_class_a_prio_w   = i_ctl_pub.dom_prio;
+    assign pp_cd_srp_domain_adopted_w = i_ctl_pub.dom_adopted;
+    assign pp_cd_acmp_bound_w         = i_ctl_pub.bound[ACMP_SINKS_C-1:0];
+    assign pp_aecp_strm_started_w     = i_ctl_pub.started[ACMP_SINKS_C-1:0];
     for (genvar s = 0; s < ACMP_SRC_C; s++) begin : g_tk_decl
-      assign pp_cd_srp_tk_decl_state_w[2*s +: 2] = {1'b0, i_ctl_pub_talker_decl[s]};
+      assign pp_cd_srp_tk_decl_state_w[2*s +: 2] = {1'b0, i_ctl_pub.talker_decl[s]};
     end
     for (genvar k = 0; k < ACMP_SINKS_C; k++) begin : g_sink_sid
       assign pp_cd_acmp_bound_sid_w[64*k +: 64] =
-          i_ctl_pub_sid_valid[k] ? i_ctl_pub_sid[64*k +: 64] : 64'd0;
+          i_ctl_pub.sid_valid[k] ? i_ctl_pub.sid[k] : 64'd0;
     end
     //! what it does not publish; only registers and GET_STREAM_INFO read these, and the firmware answers that by itself
     assign pp_cd_srp_domain_change_w   = 1'b0;
@@ -6042,74 +5995,83 @@ module milan_datapath import ethernet_packet_pkg::*; #(
     assign pp_cd_adp_avail_index_w     = 32'd0;
 
     //! F: the settings
-    assign pp_aecp_cur_config_w    = i_ctl_cur_config;
-    assign pp_aecp_identify_w      = i_ctl_identify;
-    assign pp_aecp_clk_src_index_w = i_ctl_clk_src_index;
-    assign aecp_locked             = i_ctl_lock_held;
-    assign pp_aecp_dyn_dirty_w     = i_ctl_dyn_dirty;
-    assign pp_aecp_pt_offset_w     = i_ctl_pt_offset_ns[ACMP_SRC_C*32-1:0];
-    assign pp_aecp_pt_offset_v_w   = i_ctl_pt_offset_v[ACMP_SRC_C-1:0];
-    assign pp_aecp_fmt_out_w       = i_ctl_fmt_out[ACMP_SRC_C*64-1:0];
-    assign pp_aecp_fmt_out_v_w     = i_ctl_fmt_out_v[ACMP_SRC_C-1:0];
-    assign pp_aecp_fmt_in_w        = i_ctl_fmt_in[ACMP_SINKS_C*64-1:0];
-    assign pp_aecp_fmt_in_v_w      = i_ctl_fmt_in_v[ACMP_SINKS_C-1:0];
-    assign {pp_restore_rb_w, pp_restore_closed_w, pp_restore_blank_w,
-            pp_restore_fail_w, pp_restore_done_w, pp_restore_busy_w} = i_ctl_restore;
-    assign pp_rs_cause_w           = i_ctl_rs_cause;
-    assign pp_restore_cause_w      = i_ctl_restore_cause;
-    assign {pp_nvm_owed_w, pp_nvm_img_valid_w, pp_nvm_pend_w, pp_nvm_stale_w,
-            pp_nvm_dirty_w, pp_nvm_alarm_w, pp_nvm_backed_w} = i_ctl_nvm;
-    assign pp_nvm_verdict_w        = i_ctl_nvm_verdict;
+    assign pp_aecp_cur_config_w    = i_ctl_face.cur_config;
+    assign pp_aecp_identify_w      = i_ctl_face.identify;
+    assign pp_aecp_clk_src_index_w = i_ctl_face.clk_src_index;
+    assign aecp_locked             = i_ctl_face.lock_held;
+    assign pp_aecp_dyn_dirty_w     = i_ctl_face.dyn_dirty;
+    assign pp_aecp_pt_offset_w     = i_ctl_face.pt_offset_ns[ACMP_SRC_C-1:0];
+    assign pp_aecp_pt_offset_v_w   = i_ctl_face.pt_offset_v[ACMP_SRC_C-1:0];
+    assign pp_aecp_fmt_out_w       = i_ctl_face.fmt_out[ACMP_SRC_C-1:0];
+    assign pp_aecp_fmt_out_v_w     = i_ctl_face.fmt_out_v[ACMP_SRC_C-1:0];
+    assign pp_aecp_fmt_in_w        = i_ctl_face.fmt_in[ACMP_SINKS_C-1:0];
+    assign pp_aecp_fmt_in_v_w      = i_ctl_face.fmt_in_v[ACMP_SINKS_C-1:0];
+    assign pp_restore_busy_w       = i_ctl_face.restore.busy;
+    assign pp_restore_done_w       = i_ctl_face.restore.done;
+    assign pp_restore_fail_w       = i_ctl_face.restore.fail;
+    assign pp_restore_blank_w      = i_ctl_face.restore.blank;
+    assign pp_restore_closed_w     = i_ctl_face.restore.closed;
+    assign pp_restore_rb_w         = i_ctl_face.restore.rb;
+    assign pp_rs_cause_w           = i_ctl_face.rs_cause;
+    assign pp_restore_cause_w      = i_ctl_face.restore_cause;
+    assign pp_nvm_backed_w         = i_ctl_face.nvm.backed;
+    assign pp_nvm_alarm_w          = i_ctl_face.nvm.alarm;
+    assign pp_nvm_dirty_w          = i_ctl_face.nvm.dirty;
+    assign pp_nvm_stale_w          = i_ctl_face.nvm.stale;
+    assign pp_nvm_pend_w           = i_ctl_face.nvm.pend;
+    assign pp_nvm_img_valid_w      = i_ctl_face.nvm.img_valid;
+    assign pp_nvm_owed_w           = i_ctl_face.nvm.owed;
+    assign pp_nvm_verdict_w        = i_ctl_face.nvm_verdict;
 
     //! R: the four windows for requests; req and its fields stay until wait is low
-    assign pp_ctr_req_w          = i_ctl_ctr_req;
-    assign pp_ctr_desc_type_w    = i_ctl_ctr_type;
-    assign pp_ctr_desc_index_w   = i_ctl_ctr_index;
-    assign pp_ctr_word_w         = i_ctl_ctr_word;
-    assign o_ctl_ctr_data        = pp_ctr_data_w;
-    assign o_ctl_ctr_wait        = pp_ctr_wait_w;
-    assign pp_amap_req_w         = i_ctl_amap_req;
-    assign pp_amap_desc_type_w   = i_ctl_amap_type;
-    assign pp_amap_desc_index_w  = i_ctl_amap_index;
-    assign pp_amap_map_index_w   = i_ctl_amap_map_index;
-    assign pp_amap_sel_w         = i_ctl_amap_sel;
-    assign pp_amap_rec_w         = i_ctl_amap_rec;
-    assign o_ctl_amap_data       = pp_amap_data_w;
-    assign o_ctl_amap_wait       = pp_amap_wait_w;
-    assign ppo_amap_edit_req_w        = i_ctl_edit_req;
-    assign ppo_amap_edit_phase_w      = i_ctl_edit_phase;
-    assign ppo_amap_edit_remove_w     = i_ctl_edit_remove;
-    assign ppo_amap_edit_desc_type_w  = i_ctl_edit_type;
-    assign ppo_amap_edit_desc_index_w = i_ctl_edit_index;
-    assign ppo_amap_edit_count_w      = i_ctl_edit_count;
-    assign ppo_amap_edit_rec_w        = i_ctl_edit_rec;
-    assign ppo_amap_edit_record_w     = i_ctl_edit_record;
-    assign pp_amap_edit_value_w       = i_ctl_edit_value;
-    assign o_ctl_edit_data       = pp_amap_edit_data_w;
-    assign o_ctl_edit_wait       = pp_amap_edit_wait_w;
-    assign pp_gsi_req_w          = i_ctl_gsi_req;
-    assign pp_gsi_kind_w         = i_ctl_gsi_kind;
-    assign pp_gsi_desc_type_w    = i_ctl_gsi_type;
-    assign pp_gsi_desc_index_w   = i_ctl_gsi_index;
-    assign pp_gsi_sel_w          = i_ctl_gsi_sel;
-    assign pp_gsi_ord_w          = i_ctl_gsi_ord;
-    assign pp_gsi_prop_fmt_w     = i_ctl_gsi_prop;
-    assign o_ctl_gsi_data        = pp_gsi_data_w;
-    assign o_ctl_gsi_wait        = pp_gsi_wait_w;
+    assign pp_ctr_req_w               = i_ctl_ctr_req.req;
+    assign pp_ctr_desc_type_w         = i_ctl_ctr_req.q.desc_type;
+    assign pp_ctr_desc_index_w        = i_ctl_ctr_req.q.desc_index;
+    assign pp_ctr_word_w              = i_ctl_ctr_req.q.word;
+    assign o_ctl_ctr_ans.data         = pp_ctr_data_w;
+    assign o_ctl_ctr_ans.waiting      = pp_ctr_wait_w;
+    assign pp_amap_req_w              = i_ctl_amap_req.req;
+    assign pp_amap_desc_type_w        = i_ctl_amap_req.q.desc_type;
+    assign pp_amap_desc_index_w       = i_ctl_amap_req.q.desc_index;
+    assign pp_amap_map_index_w        = i_ctl_amap_req.q.map_index;
+    assign pp_amap_sel_w              = i_ctl_amap_req.q.sel;
+    assign pp_amap_rec_w              = i_ctl_amap_req.q.rec;
+    assign o_ctl_amap_ans.data        = pp_amap_data_w;
+    assign o_ctl_amap_ans.waiting     = pp_amap_wait_w;
+    assign ppo_amap_edit_req_w        = i_ctl_edit_req.req;
+    assign ppo_amap_edit_phase_w      = i_ctl_edit_req.q.phase;
+    assign ppo_amap_edit_remove_w     = i_ctl_edit_req.q.remove;
+    assign ppo_amap_edit_desc_type_w  = i_ctl_edit_req.q.desc_type;
+    assign ppo_amap_edit_desc_index_w = i_ctl_edit_req.q.desc_index;
+    assign ppo_amap_edit_count_w      = i_ctl_edit_req.q.count;
+    assign ppo_amap_edit_rec_w        = i_ctl_edit_req.q.rec;
+    assign ppo_amap_edit_record_w     = i_ctl_edit_req.q.record;
+    assign pp_amap_edit_value_w       = i_ctl_edit_req.q.value;
+    assign o_ctl_edit_ans.data        = pp_amap_edit_data_w;
+    assign o_ctl_edit_ans.waiting     = pp_amap_edit_wait_w;
+    assign pp_gsi_req_w               = i_ctl_gsi_req.req;
+    assign pp_gsi_kind_w              = i_ctl_gsi_req.q.kind;
+    assign pp_gsi_desc_type_w         = i_ctl_gsi_req.q.desc_type;
+    assign pp_gsi_desc_index_w        = i_ctl_gsi_req.q.desc_index;
+    assign pp_gsi_sel_w               = i_ctl_gsi_req.q.sel;
+    assign pp_gsi_ord_w               = i_ctl_gsi_req.q.ord;
+    assign pp_gsi_prop_fmt_w          = i_ctl_gsi_req.q.prop;
+    assign o_ctl_gsi_ans.data         = pp_gsi_data_w;
+    assign o_ctl_gsi_ans.waiting      = pp_gsi_wait_w;
 
     //! E: the events
-    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;
-    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;
-    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;
-    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;
-    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;
-    assign o_ctl_amap_wr_p     = amap_edit_live_wr_p;
+    assign o_ctl_evt.ctr_chg_valid = pp_ctr_evt_valid_w;
+    assign o_ctl_evt.ctr_chg_type  = pp_ctr_evt_type_w;
+    assign o_ctl_evt.ctr_chg_index = pp_ctr_evt_index_w;
+    assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;
+    assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;
+    assign o_ctl_evt.amap_wr_p     = amap_edit_live_wr_p;
 
     //! M: the frames
-    assign o_ctl_link_up     = eff_link_w;
-    assign o_ctl_gm_change_p = pp_gm_change_p_w;
-    assign o_ctl_gm_id       = cfg_adp_gptp_gm;
-    assign o_ctl_gptp_domain = cfg_adp_gptp_domain;
+    assign o_ctl_evt.link_up     = eff_link_w;
+    assign o_ctl_evt.gm_change_p = pp_gm_change_p_w;
+    assign o_ctl_evt.gm_id       = cfg_adp_gptp_gm;
+    assign o_ctl_evt.gptp_domain = cfg_adp_gptp_domain;
     KL_ctrl_split #(.TDATA_WIDTH_P(TDATA_WIDTH)) ctrl_split (
       .clk_i            (axis_clk),
       .rst_n            (axis_resetn),

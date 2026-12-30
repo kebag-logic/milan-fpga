@@ -97,7 +97,7 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_sidmove8` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_8x8`, AAF talkers 0 and 1, talker 1's TCTX unique ID named, the same grid | processor #202 as above on the 8x8 shape: the processor's published ID outranks a named TCTX unique ID on the wire. `make sidmove8` runs it alone |
 | `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, and the window digest a move compares |
 | `obj_qseamgm` | `sim_query_seam.cpp`, `qseam_gptp_peer.hpp` | `endstation_ax7101_1x1_tdm8`, `CTRL_SPLIT_P = 1`, the gPTP plane on at the `gptp` leg's 2 MHz model, a link peer | the same windows across one grandmaster change: GET_AS_PATH, the GET_AVB_INFO and GET_AS_PATH change pulses, the AVB_INTERFACE event's grandmaster term and GPTP_GM_CHANGED |
-| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`) and its guard of the saved maps' numbers (`g_amr_shape_check`): each build is refused, and by its guard's own message. `make run-refusals` |
+| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one; two divisions of the audio MMCM; `gen_short_widths.py`'s two copies of the datapath, each with one bit too few | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`), its guard of the saved maps' numbers (`g_amr_shape_check`), of the MMCM's division, and of the bits that an output map's place stores for its owner and its cluster (`g_amap_owner_check`, `g_amap_cluster_check`): each build is refused, and by its guard's own message. `make run-refusals` |
 | `obj_bootsa` | `sim_boot_sa.cpp`, `bootsa_probes.vlt`, `gen_boot_fw.py` | the `obj_gmstep` elaboration, product-default `endstation_ax7101_1x1_tdm8` with fabric gPTP at 2 MHz, its gPTP program generated for the config's station MAC | #839: from reset, through `milan_init()`'s own stage order and the firmware's own `configure_fabric()` and `entity_advertise()`, every frame at the MAC boundary carries the station MAC as its source address, up to and past the first ENTITY_AVAILABLE; see [the section below](#the-839-station-mac-from-reset-obj_bootsa). Its planted controls are `make bootsa-mutants` |
 | `obj_gptp` | `sim_gptp.cpp` | product-default `endstation_ax7101_1x1_tdm8`, fabric gPTP at 2 MHz | selected-peer Pdelay/Announce/Sync publication through CSR and AECP; GM-switch AVB_INTERFACE/CLOCK_DOMAIN counters and dirty notifications; per-descriptor one-second suppression and pending release; AAF+CRF `tu` wire propagation; bounded PathTrace, coherent cutover, and inert legacy writes; FPGA-gPTP #94: asCapable falls at a link loss, when LINK_CTRL[0] withdraws the link and when the link guard loses the receive clock, a link loss inside the Pdelay_Req cease ends it, and the countdown exit is unchanged; #843: every Announce the DUT sends as grandmaster carries clockAccuracy `0x22`, from an image made through the builder's options for this config |
 | `obj_gptplat` | `sim_gptp.cpp` | the `obj_gptp` elaboration with unequal ingress/egress latency corrections, running the `endstation_arty_current` config's image (`gptp_lat_ucode.hex`) | #358: each reconstructed timestamp moves by its own correction; #843: every Announce the DUT sends as grandmaster carries the Arty's clockAccuracy `0xFE` |
@@ -1632,7 +1632,9 @@ composes the split SoC's control path on two clocks:
 - a second `KL_ctrl_split`, `u_tap`, from the datapath's own source, on the datapath clock and driven by the bench alone.
 
 The receive filter is pruned (`RXFILT_P = 0`), the straight wire it is when
-promiscuous. The gPTP plane is off, as in the broad legs: no face here reads it.
+promiscuous. The gPTP plane is off, as in the broad legs. The grandmaster, its
+domain and the head of the path are then constant 0, so the top drives those
+three nets of the datapath from the bench, for `[EVT]`.
 The bench's MAC sends each frame as it takes its last beat, so the top flips
 the datapath's frame-end toggle (`i_ethtxend_tgl`) there, and the MAC's
 lower-frame gate (#1118) runs as built. The broad legs elaborate
@@ -1656,6 +1658,7 @@ contract's registers or a datapath net its consumers read:
 | `[CLA]` | at 1 Gb/s and at 100 Mb/s (the MAC's speed input and a MAC that takes beats at that line rate, with each frame's framing), the shape's AAF talker sending through `AAF_CTRL`'s diagnostic bypass (#1115): two maximum control frames are committed after a class A frame leaves; the MAC refuses once it has taken the first one's first beats, so that frame holds `adp_tx_mux` and the second fills the control lane's frame FIFO, which refuses its input, and a class A frame arrives during that refusal. Class A takes the boundary after the control frame in flight, its first beat within two of the MAC's ready clocks after that frame's last, and its wait from arrival is within the refusal left and one maximum control frame's line time. The MAC then refuses from the end of that class A frame until the second control frame is offered at `adp_tx_mux` and another class A frame arrives, and class A takes that contested boundary. The control frames' valid holds from the first beat to the last, a refused beat unchanged, and `A_TXARB_DIAG` reports no stall and no closed frame |
 | `[POL]` | for every talker of the shape, LICENCE bit s alone reaches ACTIVE, admitted and the stream gate every talker's emission reads as bit s alone; the CRF source's licence term reads the gate's top bit; a cleared LICENCE closes them all. The split's generate drives the two nets the processor drives in the all-fabric build, and the gate and every consumer after it are one RTL in both placements (#867) |
 | `[TAP]` | `u_tap` hands out ADP, AECP, ACMP and MAAP on 0x22F0, MSRP at 01-80-C2-00-00-0E and MVRP at 01-80-C2-00-00-21, each whole and counted; it refuses MSRP's and MVRP's EtherType at the other's group address, MSRP's at a unicast address, AAF and subtype 0xFD; a burst past its 4,096-byte FIFO filled to its last word counts each control frame it loses once and no refused frame or one-beat runt, and the count saturates at 255 |
+| `[EVT]` | each kind of event, raised in the datapath and read as its record in the event ring. Each step lists the records it must post, with their interface and their count. A lost, a second or a strange record fails. The link's loss posts LINK and the counters of AVB_INTERFACE 0. A counter of STREAM_INPUT 7, STREAM_OUTPUT 2 or 15 posts that descriptor; the bench drives it at the datapath's own nets, for this build has one stream each way. The mailbox keeps a second record of a descriptor back for its holdoff, so one holdoff passes then, and no record may come. A REMOVE posts AMAP_LIVE_WRITE. A first grandmaster posts AVB_INFO_CHANGED, a new path AS_PATH_CHANGED. A second grandmaster in another domain posts GM with that id and that domain, AVB_INFO_CHANGED and the counters of AVB_INTERFACE 0 |
 | `[RBT]` | last of all, the platform's reboot request, with the PHY hold and ICAPE2's CSIB looked at on every datapath clock. Without a request both stay idle over two millisecond ticks. A request holds the PHY on the second tick the controller can count, and it stays held until a reset. That reset comes off a tick; both pins are idle from its first clock to its last, it restarts the millisecond and it leaves nothing behind. A fresh request then runs to its reload: CSIB falls three milliseconds after the hold rises (`REBOOT_HOLD_MS_P` = 2 in this leg, and the tick that ends the last one), is low for eight clocks in a row, and the PHY stays held up to the next reset. A third runs with `F_NVM.OWED` committed (#1210): CSIB is still high two ticks past the hold's milliseconds, and falls on the next tick once the bit is low. A fourth keeps the bit high: CSIB falls at the hold's limit, to the clock (`REBOOT_HOLD_MAX_MS_P` = 8 in this leg, #1262). In the split only `KL_reboot_ctrl` counts this millisecond |
 
 `make split` runs the binary only once it has linked. The rule builds it
@@ -1702,7 +1705,11 @@ keep `F_NVM.OWED` from the hold: the controller's input tied off, and
 the limit fixed at the default, the hold a clock late, and the reload words
 sent twice. Two hold the `[CLA]` row (#1135): the frame FIFO pausing a clock
 once a refused beat is taken, every octet kept, which no other check of the
-leg fails, and `adp_tx_mux` ranking the control lane above class A.
+leg fails, and `adp_tx_mux` ranking the control lane above class A. Five hold
+the `[EVT]` row (#1308): AVB_INFO and AS_PATH exchanged in the crossing, the
+domain taken from the grandmaster's id, a new path that posts AVB_INFO as
+well, a stream's counter change posted for the stream below it, and one posted
+until the next transfer.
 
 `make split-cdc` runs `split_cdc_check.py`. It elaborates `KL_mbx_cdc` with
 the primitives as blackboxes. Every flop's inputs, every output and every
@@ -1727,8 +1734,8 @@ held by the `[FACE]` checks. It needs the pinned sv2v and Yosys, so it is not
 a default case.
 `rtl-fast`'s `split-cdc` job runs it, in a job of its own.
 
-Not held here: the counter-change and face events, the GM event, and the
-firmware itself. The two-placement simulation below runs the firmware. Of the
+Not held here: the firmware itself. The two-placement simulation below runs it.
+Of the counter changes only AVB_INTERFACE's is read here. Of the
 reboot path, the reload's words are not read: the top brings out CSIB, not the
 word port, so the leg counts their clocks. Nor does it grade the controller's
 account of frames in the MAC (its beat and flush inputs), a drain with a
@@ -1817,7 +1824,7 @@ one, and the leg puts a peer on the link
 every Pdelay_Req until the port is asCapable. Then it announces a grandmaster
 with a better priority1, and that grandmaster's win is the change.
 
-A timeline hook records the served grandmaster (`o_ctl_gm_id`, the split
+A timeline hook records the served grandmaster (`o_ctl_evt.gm_id`, the split
 output beside the windows) and every change output on every clock from reset.
 So the pulses and the event are timed against the grandmaster's move, not
 against each other, and a second move or a stray event anywhere in the run is
@@ -2903,7 +2910,7 @@ arms run from a fresh model at each shape:
   identity check. No frame in 1,600 ms.
 
 Each arm also checks that `LINK_CTRL[0]` and the guard's estimate qualify
-throughout, so only the word holds the link down, and that `o_ctl_link_up`,
+throughout, so only the word holds the link down, and that `o_ctl_evt.link_up`,
 the mailbox's LINK level, stays down before the publication.
 
 `make linkreset` builds both shapes and runs the four arms;

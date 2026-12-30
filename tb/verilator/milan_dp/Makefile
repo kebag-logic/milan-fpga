@@ -240,7 +240,9 @@ GPTP_SRCS = $(GPTP_DIR)/ucpu/gptp_ucpu_pkg.sv $(GPTP_DIR)/ucpu/KL_gptp_ucpu.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_txret.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_shadow.sv
 
-SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
+# KL_mbx_pkg.sv holds the types of the datapath's control ports, so every datapath build reads it.
+MBX_DIR = $(RTL_DIR)/milan/mailbox
+SRCS = $(PP_SRCS) $(GPTP_SRCS) $(MBX_DIR)/KL_mbx_pkg.sv $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
        $(AXIS_DIR)/axis_fifo.v $(AXIS_DIR)/axis_arb_mux.v \
        $(AXIS_DIR)/arbiter.v $(AXIS_DIR)/priority_encoder.v \
        $(P)/timestamp_counter.sv $(P)/ptp_csr_sync.sv \
@@ -1140,12 +1142,13 @@ SPLIT_SHAPE ?= endstation_ax7101_1x1_tdm8
 SPLIT_STREAMS ?= 1
 SPLIT_IF ?= 1
 SPLIT_DP_DIR ?=
-MBX_DIR = $(RTL_DIR)/milan/mailbox
 SPLIT_VARIANT = $(SPLIT_MDIR)/mbx-if$(SPLIT_IF)
 SPLIT_MBX = $(if $(filter 1,$(SPLIT_IF)),$(MBX_DIR),$(SPLIT_VARIANT))
+# the datapath's sources with the variant's package in the place of the shipped one
+SPLIT_DP_SRCS = $(SRCS:$(MBX_DIR)/KL_mbx_pkg.sv=$(SPLIT_MBX)/KL_mbx_pkg.sv)
 CDC_SRC ?= $(MBX_DIR)/KL_mbx_cdc.sv
 CDCW_SRC ?= $(MBX_DIR)/KL_mbx_cdc_window.sv
-SPLIT_SRCS = $(SPLIT_MBX)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
+SPLIT_SRCS = $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
        $(MBX_DIR)/KL_mbx_tx.sv $(MBX_DIR)/KL_mbx_evt.sv $(SPLIT_MBX)/KL_mbx.sv \
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
@@ -1153,7 +1156,7 @@ $(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(T
   -GREBOOT_HOLD_MAX_MS_P=8) \
   $(if $(filter-out 1,$(SPLIT_STREAMS)),-GN_STREAMS_P=$(SPLIT_STREAMS) )--Mdir $(SPLIT_MDIR) \
   -CFLAGS "$(if $(filter-out 1,$(SPLIT_IF)),-I$(abspath $(SPLIT_VARIANT)) )-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
-  $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
+  $(SPLIT_DP_SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
 endef
 
 # the variant's package, top and header, generated together (never into the tree)
@@ -1203,7 +1206,19 @@ $(VERILATOR) $(1) $(6) --Mdir $(4) -GCTRL_SPLIT_P=1 -GRXFILT_P=0 -GN_STREAMS=$(3
   $(SRCS) sim_query_seam.cpp -o $(5)
 endef
 
-build-qseam: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+# The field helpers that bench drives the ports by (tb/common/packed_field.hpp), alone and first: their checks,
+# then the same file with a constant entry the mask has, and two that must not compile: with an entry it has not, and
+# with a port of the model one word short.
+PACKED_CXX = $(CXX) -std=c++17 -Wall -Wextra packed_field_test.cpp
+.PHONY: packed-field
+packed-field:
+	mkdir -p $(QSEAM_MDIR)
+	$(PACKED_CXX) -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=0 -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*no such entry"
+	$(PACKED_CXX) -DPLANT_SHORT=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*another size"
+
+build-qseam: packed-field stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
 
 exec-qseam:
@@ -1558,17 +1573,21 @@ exec-maprec4:
 # placement builds no KL_map_records, so only the datapath's own guard can
 # refuse there. Then two divisions of the audio MMCM (#1192): 43 on a TDM32
 # master, whose bit clock needs a VCO that 44 gives, and 127, which the servo
-# itself refuses: so the datapath hands its value on. The same flags as the
-# legs, so what refuses here refuses in every build of this suite.
+# itself refuses: so the datapath hands its value on. Last, two copies of the
+# datapath that store one bit too few of an output map's owner or cluster
+# (gen_short_widths.py, #1316). The same flags as the legs, so what refuses
+# here refuses in every build of this suite. A third argument is the copy.
 REFUSED_TDM32_G = -GAUDIO_IF_MASTER_P=1 -GAUDIO_IF_SLOTS_P=32 -GAUDIO_IF_CLK_HZ_P=98304000
 define REFUSED_BUILD
-! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 $(SRCS) sim_nxn.cpp \
+! $(VERILATOR) $(2) $(DP_VFLAGS) --Mdir obj_refusals/obj_$(1) -GN_STREAMS=4 \
+  $(if $(3),$(subst $(DP_SRC),$(3),$(SRCS)),$(SRCS)) sim_nxn.cpp \
   -o Vmilan_dp_refused > obj_refusals/$(1).log 2>&1
 endef
 MAP_GUARD = milan_datapath: a channel-map set this shape allows would not fit its record
 build-refusals: stack-pin $(GEN_ALL)
 	mkdir -p obj_refusals
 	python3 gen_uneven_shapes.py
+	python3 gen_short_widths.py
 	$(call REFUSED_BUILD,aaf-sink-rows,+incdir+obj_refusals/short_inputs)
 	$(call REFUSED_BUILD,aaf-source-rows,+incdir+obj_refusals/short_outputs)
 	$(call REFUSED_BUILD,map-deadline-fabric,$(SHAPE_4x4) -GCTRL_SPLIT_P=0 -GAMR_MEM_TMO_MS_P=2001)
@@ -1577,6 +1596,8 @@ build-refusals: stack-pin $(GEN_ALL)
 	$(call REFUSED_BUILD,map-restore-whole-split,$(SHAPE_4x4) -GCTRL_SPLIT_P=1 -GAMR_RS_AGG_MS_P=2001)
 	$(call REFUSED_BUILD,audio-division-tdm32,$(REFUSED_TDM32_G) -GAUDIO_MMCM_DIV_P=43)
 	$(call REFUSED_BUILD,audio-division-servo,-GAUDIO_MMCM_DIV_P=127)
+	$(call REFUSED_BUILD,map-owner-width,$(SHAPE_4x4),obj_refusals/short_owner/milan_datapath.sv)
+	$(call REFUSED_BUILD,map-cluster-width,$(SHAPE_4x4),obj_refusals/short_cluster/milan_datapath.sv)
 
 exec-refusals:
 	grep -qF "declares 3 AAF listeners (ADP_STRIN_NFMT_C) for N_STREAMS=4" obj_refusals/aaf-sink-rows.log
@@ -1595,7 +1616,11 @@ exec-refusals:
 	@echo "[PASS] audio-division-tdm32: refused at elaboration by the datapath's guard"
 	grep -qF "CLKOUT0_DIV_P=127 is outside 2..126" obj_refusals/audio-division-servo.log
 	@echo "[PASS] audio-division-servo: refused at elaboration by the servo's guard"
-	@echo "== milan_dp elaboration refusals: checks: 8   failures: 0 =="
+	grep -qF "1 bits do not hold every owner of an output map's place" obj_refusals/map-owner-width.log
+	@echo "[PASS] map-owner-width: refused at elaboration by the datapath's guard"
+	grep -qF "bits do not hold every cluster of output port 0" obj_refusals/map-cluster-width.log
+	@echo "[PASS] map-cluster-width: refused at elaboration by the datapath's guard"
+	@echo "== milan_dp elaboration refusals: checks: 10   failures: 0 =="
 
 build-render-mutants: build-aclk
 
@@ -1640,7 +1665,7 @@ print-srcs:
 # which the wire-timing harness records so a reused build of it is refused
 # once any of them changes.
 print-split-srcs:
-	@echo $(SRCS) $(SPLIT_SRCS)
+	@echo $(SPLIT_DP_SRCS) $(SPLIT_SRCS)
 
 # ...and the protocol-processor half on its own, for a suite that keeps its
 # own datapath list but must still build the plane inside it.

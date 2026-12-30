@@ -29,7 +29,8 @@ VERDICTS = "verdicts.tsv"
 #: Each member's hosted wall clock, in seconds, run in a LiteX leg on a worker
 #: of its own: the figures the legs are derived from. They are each member's
 #: largest verdict row over the hosted runs with the legs apart, 41583428850,
-#: 41678609075 (attempts 1 and 3) and 41705989293 (attempts 1 and 2).
+#: 41678609075 (attempts 1 and 3) and 41705989293 (attempts 1 and 2), but for
+#: the members with a note of their own, most of them local estimates.
 #: They were run 41583428850's own rows until the three control CPU
 #: simulations joined (#1230): cut by those, one leg would hold 909 seconds at
 #: the largest figures, 17 under LEG_BUDGET, so the largest became the ones the
@@ -40,12 +41,14 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 72,
-    #: #1230: measured locally on two CPUs in the LiteX worker's environment (75, 73 and 22 s), each CPU netlist new
-    #: and the generator compiled before (GENERATORS), x the #998 factor 1.41, stand-ins until their first hosted
-    #: verdict rows
+    #: #1230: measured locally on two CPUs in the LiteX worker's environment (75, 73 and 22 s), the first two with
+    #: their CPU netlist new and the generator compiled before (GENERATORS), x the #998 factor 1.41, stand-ins until
+    #: their first hosted verdict rows
     "test_ctrl_chi_window": 106,
     "test_ctrl_region_decode": 103,
     "test_nvm_split_target": 32,
+    #: #1308: measured locally (64 s) x the same factor, a stand-in until its first hosted verdict row
+    "test_ctrl_crossing": 90,
     #: #1171: its largest verdict row over the eight hosted runs of 2026-12-29 from 52512094384, which holds it, to
     #: 52568493977
     "test_ctrl_ledger": 278,
@@ -116,7 +119,7 @@ def inventory(root: Path = ROOT) -> list[str]:
 
 def partition(names: list[str], seconds: dict[str, int] | None = None, legs: int = LEGS,
               largest: dict[str, int] | None = None) -> list[list[str]]:
-    """Longest measured member first onto the least-loaded leg it may join; each leg then in inventory order.
+    """The member with the most seconds first, onto the least-loaded leg it may join; each leg then in inventory order.
 
     The legs come from `seconds`; each must hold at most LEG_BUDGET at `largest`. A member whose figure leaves out
     the CPU generator's compile may join only a leg that holds the compile already (GENERATORS)."""
@@ -130,6 +133,10 @@ def partition(names: list[str], seconds: dict[str, int] | None = None, legs: int
     stale = sorted((set(seconds) | set(largest)) - set(names))
     if stale:
         raise ValueError("measured seconds for a member outside the inventory: " + ", ".join(stale))
+    unsound = [name for name in names if type(seconds[name]) is not int or type(largest[name]) is not int
+               or not 0 <= seconds[name] <= largest[name]]
+    if unsound:
+        raise ValueError("seconds that are not whole, below zero or above the member's largest: " + ", ".join(unsound))
     if legs < 1 or legs > len(names):
         raise ValueError("leg count must be between one and the inventory size")
     loads = [0] * legs

@@ -89,7 +89,7 @@ jobs:
       # RTL/tooling change, with firmware-boundary's scope. The change is
       # judged first, so that the log names what is wrong with it; then the
       # self-test runs whatever the verdict, and either failure fails it.
-      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+      - name: Pre-gate the firmware boundary's programs, the datapath's wiring and the coverage ratchet
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
@@ -762,15 +762,17 @@ jobs:
   # under its cache keys) and the split top (Verilator), then runs the 1x1 short
   # paths without load and with the composed load at once: sixteen and eight
   # ACMP and AECP draws, one MAAP acquisition's three probe intervals and its first
-  # ANNOUNCE's egress, and ADP's startup advertisement, each run graded and then
+  # ANNOUNCE's egress, and ADP's first advertisement, each run graded and then
   # graded again with its two plants (an egress delay past the 11 ms reserve and
-  # a grader with a shifted clock). A job of its own, within the owner's
-  # 30-minute budget (#789), so it lengthens no existing job.
+  # a grader with a shifted clock). A job of its own, so it lengthens no existing
+  # job. Its limit is 40 minutes (#1268): both runs wait for the first
+  # advertisement, a draw of 0 to 4 s after the link is up, so the job's time
+  # follows the image's draw. The limit is the machine's time, no product bound.
   wire-timing:
     needs: changes
     if: ${{ needs.changes.outputs.rtl == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Fetch RTL dependencies

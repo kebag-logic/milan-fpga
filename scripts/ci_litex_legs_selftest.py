@@ -58,24 +58,30 @@ def partition_controls(names: list[str]) -> None:
     assert len(legs) == LEGS and sorted(name for leg in legs for name in leg) == sorted(names), legs
     assert all(leg == [name for name in names if name in leg] for leg in legs), legs
     assert set(SECONDS) == set(LARGEST) == set(names), sorted((set(SECONDS) | set(LARGEST)) ^ set(names))
-    # The largest figures include the run the legs were derived from, so none is below its partition figure.
-    assert all(LARGEST[name] >= SECONDS[name] for name in names), (SECONDS, LARGEST)
     assert max(sum(LARGEST[name] for name in leg) for leg in legs) <= LEG_BUDGET
     refused(lambda: partition([*names, "test_new_member"]), "an inventory member with no measured seconds",
             "no measured seconds for test_new_member")
     refused(lambda: partition(names, largest={name: LARGEST[name] for name in names[1:]}),
             "a member with no largest seconds", "no measured seconds for " + names[0])
     refused(lambda: partition(names[1:]), "a measured member gone from the inventory", names[0])
+    # A figure below zero would hide as many seconds of its leg's other members; one of zero is a member under a second.
+    assert partition(names, {**SECONDS, names[0]: 0})
+    for label, seconds, largest in (("seconds below zero", -100, -100), ("seconds that are not whole", 1.5, 2),
+                                    ("a largest that is not whole", 1, 1.5), ("a largest below the seconds", 2, 1)):
+        refused(lambda few=seconds, most=largest: partition(names, {**SECONDS, names[0]: few},
+                                                            largest={**LARGEST, names[0]: most}),
+                label, "above the member's largest: " + names[0])
     heavy = {**SECONDS, names[0]: LEG_BUDGET + 1}
     refused(lambda: partition(names, heavy, largest=heavy), "a leg over its measured budget", "add a leg")
     # The legs stay as derived, but a later, larger measurement that overfills one is refused (#737).
     grown = {**LARGEST, names[0]: LEG_BUDGET + 1}
     refused(lambda: partition(names, largest=grown), "a leg over its budget at its largest seconds",
             "at its largest")
-    # A member whose seconds leave out the CPU generator's compile runs where another's hold it (#1230).
+    # A member whose seconds leave out the CPU generator's compile runs where another's hold it, and after that one,
+    # so that the compile falls into the row that holds it (#1230).
     borrowers = [name for name, compiles in GENERATORS.items() if not compiles]
     assert borrowers and set(GENERATORS) <= set(names), GENERATORS
-    assert all(any(GENERATORS.get(name) for name in leg) for leg in legs if set(borrowers) & set(leg)), legs
+    assert all(next((GENERATORS[name] for name in leg if name in GENERATORS), True) for leg in legs), legs
     first = {**SECONDS, borrowers[0]: LEG_BUDGET}
     refused(lambda: partition(names, first, largest=first), "a CPU generated before any leg holds the compile",
             "measure it with the compile")

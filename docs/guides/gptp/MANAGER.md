@@ -5,8 +5,8 @@
 
 Use this page for delivery decisions.
 
-This guide covers the fabric plane until F6.
-The [split contract](../../ARCHITECTURE_HW_SW_SPLIT.md) defines that transition.
+This guide covers the fabric plane, which owns gPTP today.
+The [split contract](../../ARCHITECTURE_HW_SW_SPLIT.md) says when that changes.
 
 ## Contents
 

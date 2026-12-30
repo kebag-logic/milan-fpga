@@ -163,11 +163,13 @@ Only that authenticated SDK is cached; builds remain fresh.
 
 The fast pre-gate follows the scope step in `changes`, on RTL/tooling-relevant changes.
 Every gate job of the workflow but `bdd-conformance` needs `changes`, so the pre-gate's refusal fails the run before any of them starts.
-It reads the checkout and the changed-file list alone, and takes about a second.
+It reads the checkout and the changed-file list alone, and takes a few seconds.
 It refuses a program that names the firmware's tree and that none of the boundary gate's lists names.
 It uses `firmware-boundary`'s scope (`--without verilator`) and the code `ctrl_configs.held` runs on the capture (`ctrl_configs.unlisted_programs`).
 It also runs the runtime builder, `ctrl_image_runtime.py`, with a compiler that only records its arguments, and refuses a compile that does not end with `ctrl_build.RV32_CODE_FLAGS` (#723).
 `held` judges the RV32 compiles of the checkout's C sources in the capture the same way (`ctrl_configs.rv32_compile_reasons`).
+It runs `scripts/check_tied_inputs.sh` and `syn/yosys/check_tap_purity.sh` whole and refuses any status but 0, because they read text and the Yosys sweep reaches them only after its last top.
+The sweep fails on the first and only reports the second, so for tap purity the pre-gate is the stricter of the two.
 When `changes` succeeds, `firmware-boundary` still runs after both capture legs and judges the same lists.
 It warns about a Python module with no `__main__` block that names the firmware's tree and that no list names (`ctrl_configs.unlisted_modules`).
 `firmware-boundary` refuses such a module unless it compiles in the capture, which its text cannot say.
@@ -192,8 +194,8 @@ Scale them using the original job's hosted-to-local ratio.
 Include checkout, installation, cache, and completion overhead.
 Issue #716 records measurements and the hosted acceptance table.
 
-#1008 holds each firmware job and the census to #998's 1276-second budget, 30 minutes on a runner 1.41 times
-as slow, by running them as matrix legs (`scripts/ci_fast_legs.py`, applied by the generator; the templates
+#1008 holds each firmware job and the census to #998's first budget, 1276 seconds, 30 minutes on a runner 1.41
+times as slow (their figures are still largest windows, so #1301's 1125 seconds is the Verilator workers' alone), by running them as matrix legs (`scripts/ci_fast_legs.py`, applied by the generator; the templates
 keep each complete command). Over the 20 successful hosted runs measured, the control campaign step took up to
 2402 s, the AECP campaign 1554 s, the SRP campaigns 1789 s, firmware-unit 1880 s and the census 2657 s.
 - `firmware-control-mutants` runs four legs, `firmware-aecp-mutants` and `firmware-srp-mutants` two each:
@@ -616,11 +618,16 @@ simulation export reads. No elaboration needs them, so
 `sw/litex/litex_pins.txt` leaves them out; without the first two the first
 hosted run stopped at the build, `No module named
 'pythondata_software_picolibc'`, and a fresh local runner then stopped at the
-export without the third. It is a separate job, within the owner's 30-minute
-budget (#789), so no existing job grows near its timeout. The step took 876 s
-on four hardware threads of a busy shared host, 62 s of them to the finished
-build, and 1,885 s, over the job's limit, when other simulations shared its two
-cores; the harness's page names the machine and its load. A GitHub runner's
+export without the third. It is a separate job, so no existing job grows near
+its timeout. Its limit is 40 minutes, not #789's 30 (#1268): both runs wait for
+the entity's first ENTITY_AVAILABLE, due up to 4 s after the link is up (Milan
+v1.2 5.6.3.5.3), so the step's time follows the image's draw. The limit is the
+machine's time and bounds nothing of the product. The step took 966 s
+on four hardware threads of a busy shared host, 66 s of them to the finished
+build, with an early draw; the latest would make it about 1,400 s. Before it
+polled the PHY it took 1,885 s, over the limit of then, 30 minutes, when other
+simulations shared its two cores; the harness's page names the machine and its
+load. A GitHub runner's
 time is not derived from this: it adds the job's setup and, on a cold Scala
 cache, the CPU generation. The aggregate `rtl-fast` requires it. The longer intervals, the
 IEEE 1722-2016 B.3.4.1 announce interval and the Milan v1.2 Table 5.50
@@ -656,18 +663,16 @@ serial command still runs the original 74 suites. CI expands nine long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two), `media_phase` (three) and `gptp_shadow`
-(three). At this head the source drivers enumerate 31, 36, 43, 66, 4, 4, 3, 18
-and 27 units, respectively.
+(three). At this head the source drivers enumerate 31, 36, 43, 67, 4, 4, 3, 18
+and 31 units, respectively.
 A unit can carry several original checks; it is never split by
 resetting a carried history. No test predicate or per-suite timeout changes.
 
 `gptp_shadow` became the ninth with #1086's receipt-timeout phase and its six
 planted defects: in one piece it overran its 1800-second limit in the local full
-run, where it had taken 1109 seconds before. The three legs took 4272 CPU
-seconds, and the suite before the change 2740 (its parts, with the mean of
-eight of its eighteen controls for all of them), so the hosted 1101 seconds
-scale to 1716: 560, 602 and 554 by the legs' shares. The first hosted windows
-replace these figures.
+run, where it had taken 1109 seconds before. With #1035's four planted defects
+the legs took 776, 768 and 763 seconds in the signed local run of 2026-12-29,
+and those are their figures. The first hosted windows replace them.
 
 The sweep's eight preflight self-tests run once per head, in the
 `verilator-preflight` job ("Verilator preflight"), and not on every worker.
@@ -690,24 +695,63 @@ run before it is lowered.
 
 `scripts/suite_shards.py` assigns the longest measured pieces first. It pins
 `tsn_fuzz` to worker 1 and `chmap_capture` to worker 3 for their specialized
-installs. Worker 25 owns only media-clock leg A, whose continuous history is
-indivisible under #737's ruling. Twenty-five workers project at most 1275 seconds
-including a conservative 122-second setup allowance. Leg A projects to 1408
-seconds before setup and 1530 seconds with it, its largest window in #998's
-hosted runs (#799's was 988 seconds); #737's round-one projection was 1910 and
-2032 seconds. Its
-dedicated worker is the explicit round-one exception, and the one worker over
-#998's budget below; the coordinating role
+installs. Worker 29 owns only media-clock leg A, whose continuous history is
+indivisible under #737's ruling. The other 29 workers project at most 1,091 seconds
+including a conservative 122-second setup allowance. Leg A projects to 897
+seconds before setup and 1,019 seconds with it, from its median hosted window;
+#998's figure, its largest window, was 1408 and 1530 seconds, and #737's
+round-one projection 1910 and 2032 seconds. Its
+dedicated worker is the explicit round-one exception, the one worker that
+#998's budget below does not hold; the coordinating role
 measures the actual hosted head before the owner decides any remaining
 acceleration. Regular workers have 45-minute
 limits; leg A retains a 60-minute allowance within its former 120-minute job
 limit. The separate nightly physical-rate job keeps its existing deadline.
 
 **The #998 budget.** The owner's bound is every hosted job within 30 minutes,
-with no runner-speed qualifier. Run 45481508309's slowest worker built the same
-models 1.41 times as slowly as the base run, so every regular worker must
-project at most 1800 / 1.41 seconds, 1276 seconds rounded down
-(`CI_BUDGET_SECONDS`), allowance included. Six pieces exceeded it alone:
+with no runner-speed qualifier. A regular worker's figure is the sum of its
+suites' medians and the 122-second allowance, and it must project at most
+1800 / 1.6 seconds, 1125 seconds (`CI_BUDGET_SECONDS`). The 1.6 is a chosen
+planning factor for a slow runner, not the slowest one seen (below).
+
+Until #1301 the factor was 1.41 and the budget 1276 seconds: run
+45481508309's slowest worker had built the same models 1.41 times as slowly as
+the base run. The figures were the largest windows seen, so a slow runner
+counted twice, and unevenly. Eleven green pull-request runs of 2026-12-28,
+321 worker logs, showed both errors:
+
+- `gptp_plane` had 784 seconds in the table and took 969 in the median and
+  1365 at most; `adp_tx` had 1105 and took 668 in the median.
+- A worker with at least 500 seconds of medians took up to 1.6 times them, not
+  1.41. One leg alone, `capture_coherence__0`, took 2.0 times its median of 466
+  seconds twice (934 and 933). These ratios are of suite time, without the
+  allowance or the job's overhead.
+
+The figures are therefore medians of 9 to 11 windows, each with its number of
+runs and their dates in `scripts/suite_durations.py`; four figures come from a
+local CI run instead, and the serial ones, which no worker uses, say so. The
+slow runner is in the factor alone. The factor does not cover every slowness:
+with every suite at its own largest window at once, the longest regular worker
+takes 1644 seconds, inside the 30 minutes.
+The longest worker each layout would have had on those runs, on the runners as
+they were dealt then:
+
+| Layout | projected | on the 5 older runs | on the 6 newer runs |
+|---|---:|---:|---:|
+| the largest windows, until #1301 | 1275 s | 1829 s | 1724 s |
+| medians of the 5 older runs alone | 1142 s | 1526 s | 1606 s |
+| the table as it is | 1091 s | 1495 s | 1516 s |
+
+The second row's last figure is the honest one, since that layout never saw
+those runs: inside the 1800 seconds, and 118 better than the old layout. The
+third row is judged on its own runs. In 46 of the 1,155 places a run has no
+window for a suite, 33 of them the three `gptp_shadow` legs, whose bench changed
+since; there each layout is charged the suite's median, or its local figure
+where no run has one. The replay counts the allowance, not each
+job's real overhead: 21 seconds in the median, over 122 in 5 of the 321 jobs,
+498 in the worst, which waited for a package mirror.
+
+At 1276 seconds #998 divided the suites as follows. Six pieces exceeded it alone:
 `follow_ring`, `media_phase`, `capture_coherence` leg 0, `milan_dp` legs 0 and
 1, and leg A. `capture_coherence` leg 1 exceeded it with the allowance. #998
 divides all but leg A further with the existing mechanisms:
@@ -732,10 +776,8 @@ piece's local wall over the whole suite's. `milan_dp_mclk` keeps four legs:
 eight would cut leg A's piece by 7 % (669 against 720 seconds locally), still
 over the budget, at the cost of four more pieces that each build both models.
 Leg A's own history is the floor. Splitting it is ruled out (#737). Its
-projection is therefore stated, not hidden: 1530 seconds, 254 over the
-budget, so 36 minutes on a runner 1.41 times as slow as its figure's run. That
-figure's run is itself the slowest of three hosted windows: 857, 1408 and 779
-seconds.
+projection is therefore stated, not hidden: 1,019 seconds at its median. Its
+largest window in #998's runs, 1408 seconds, made it 1530.
 
 rtl-fast's `firmware-boundary` is a hosted job too, under the same budget
 (#1003). Whole, it projected 1765 seconds by the same method: its slowest
@@ -793,13 +835,16 @@ thirty workers and removes the arm; the selector's self-test proves that the
 last worker runs `milan_dp_mclk__0` alone.
 
 The selector refuses a missing or extra duration, duplicate ownership, a
-changed specialized owner, or a regular worker projected above #998's 1276
-seconds. Its existing 60%-of-deadline control applies separately to each
+changed specialized owner, a figure that names no runs and dates or other
+source, or a regular worker projected above the 1125 seconds.
+Its existing 60%-of-deadline control applies separately to each
 worker's own timeout: 1620 seconds for regular workers, 2160 seconds for leg A.
 Controls plant a shorter regular timeout, leg A one second over a 35-minute
-job's 1260-second bound, and a 1277-second ordinary worker under a deliberately
+job's 1260-second bound, and a 1126-second ordinary worker under a deliberately
 wide timeout; each must fail its respective bound. A further control computes
-the budget from 1800 seconds and 1.41 without the constant. The figures for split suites are
+the budget from 1800 seconds and 1.6 without the constant.
+
+The next paragraphs are the figures' history up to #1301. #799's split suites had
 hosted leg windows from #799's pull-request runs, measured with
 `scripts/suite_shards.py --measure`. They replaced the earlier apportionment of
 baseline `7032bca5` windows by local leg durations. Refresh them from the next
@@ -842,8 +887,13 @@ Every selected leg writes source-bound case receipts. Each of nine union jobs
 waits for the native worker matrix, independently enumerates its suite's
 current driver inventory, and requires every case exactly once. Dropping a
 case from every leg and every claimed inventory still fails against that fresh
-inventory. The union checks verdicts and checked-output digests, then assembles
-the original physical suite log. The final `verilator-suites` aggregate requires
+inventory. When a leg has passed and its log is closed, the sweep writes the
+log's SHA-256 and length into the leg's receipt (#1322). The union takes
+exactly one receipt for each scheduled leg. It checks
+verdicts, checked-output digests and each leg's log against its receipt, so a
+cut, repeated or exchanged log is refused even when it still has a tally. It
+reads each log once, for the comparison, the tally and the joined log. Then it
+assembles the original physical suite log. The final `verilator-suites` aggregate requires
 all thirty workers and all nine unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
@@ -875,6 +925,7 @@ margin sets each named entry:
 | `input_loopback`, `input_loopback_dp` | 300 s each | hosted windows 11.0 s and 39.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 289.0 s and 260.7 s remain (96.3% and 86.9% of budget) |
 | `reboot_ctrl` | 300 s | hosted window 173.7 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 126.3 s remains (42.1% of budget) |
 | `chi` | 240 s | hosted window 136.9 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 103.1 s remains (43.0% of budget) |
+| `gptp_tsu` | 240 s | provisional (#884): 72.7 s local, cold on four CPUs without ccache, about 103 s at the hosted factor of 1.41 (43% of budget); no hosted run yet |
 | `ctr_change_arb` | 240 s | hosted window 93.5 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 146.5 s remains (61.0% of budget) |
 | `counter_query` | 240 s | hosted window 116.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 123.6 s remains (51.5% of budget) |
 | `stream_query` | 720 s | hosted window 122.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 597.6 s remains (83.0% of budget) |
@@ -2013,20 +2064,23 @@ Run whole after builder leg 1 on worker 1, the eight simulations took 18 to 25
 minutes hosted and held that job within a minute of its 45-minute limit
 (#737), so the generator refuses a LiteX leg on a builder worker.
 [`scripts/ci_litex_legs.py`](../../scripts/ci_litex_legs.py) reads
-the inventory from the runner's `--list` and assigns each member, longest
-measured hosted time first, to the least-loaded of three legs. It passes each
+the inventory from the runner's `--list` and assigns each member, the longest
+first, to the least-loaded of those of the three legs that it may join
+(`GENERATORS`, below, keeps two members out of some). It passes each
 leg's names to the runner's `--only`, which runs exactly those and still
 reconciles the whole inventory. A member's measured time is its own verdict
-row in a LiteX leg on a worker of its own. The legs are derived from
+row in a LiteX leg on a worker of its own; until it has one, a local estimate,
+named beside its figure, stands in. The legs are derived from
 `SECONDS`, each member's largest time over runs 41583428850, 41678609075
-(attempts 1 and 3) and 41705989293 (attempts 1 and 2), and each must fit at
+(attempts 1 and 3) and 41705989293 (attempts 1 and 2) where they hold it, and each must fit at
 `LARGEST`, which a later, larger hosted time raises. Until the control CPU
 simulations joined (#1230), `SECONDS` held run 41583428850's own times; cut by
 those, one leg would hold 909 seconds at `LARGEST`, 17 under its budget. Inside the old aggregate, after a builder leg in the same job, members
 cost otherwise (`test_ctrl_memory` 113 seconds there, 280 alone). A member
-with no measured time, a measurement for a member the inventory lost, and a
+with no time, a time for a member the inventory lost, a time that is not
+whole, below zero or above its `LARGEST`, and a
 leg above `LEG_BUDGET`, 926 seconds, at `LARGEST` are refused, so a new
-simulation cannot join a leg unmeasured. `LEG_BUDGET`
+simulation cannot join a leg without a figure. `LEG_BUDGET`
 keeps a cold LiteX worker, by the projection in
 [Protected merge bar](#protected-merge-bar), 600 seconds inside its own
 45-minute limit, runner queueing excluded. The leg receipt
@@ -2035,11 +2089,12 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 746
-seconds (`test_soc_timing_cuts`, `test_cpu_memory_port_cdc`,
-`test_nvm_split_target` and nine short ones), 755 (`test_gptp_tx_timestamp`
-and `test_ctrl_ledger`) and 829 (`test_retained_cdc_storage`,
-`test_ctrl_memory`, `test_ctrl_chi_window` and `test_ctrl_region_decode`).
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 795
+seconds (`test_soc_timing_cuts`, `test_ctrl_crossing`,
+`test_cpu_memory_port_cdc`, `test_nvm_split_target` and six short ones), 796
+(`test_gptp_tx_timestamp`, `test_ctrl_ledger` and three short ones) and 829
+(`test_retained_cdc_storage`, `test_ctrl_memory`, `test_ctrl_chi_window` and
+`test_ctrl_region_decode`).
 `test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
 eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
 
@@ -2059,7 +2114,8 @@ leg compiles it for the others there: locally `test_ctrl_region_decode` took
 member had. The figures of `test_ctrl_ledger` and `test_ctrl_memory` hold the
 compile. Those of `test_ctrl_chi_window` and `test_ctrl_region_decode` leave it
 out, so the cut puts each of these two only into a leg that holds one of the
-others (`GENERATORS`), and refuses when none does.
+others (`GENERATORS`), and refuses when none does. The inventory lists the
+other first, so the compile falls into the verdict row whose figure holds it.
 
 The LiteX workers carry none of the three caches the builder workers share: the
 sv2v archive, the pinned pip downloads and the generated CPU metadata. They
@@ -3885,7 +3941,7 @@ Synthesis workers retain their measured 494/25/32/31-second baseline windows,
 plus 60 seconds for download, extraction and execution evidence.
 Each row's own bound is 60% of its job's limit, except the elaborate workers',
 which is their 45-minute limit itself (#737), and the regular Verilator
-workers', which is #998's budget (below). The Verilator rows are the projection at 103 units; a later suite moves
+workers', which is #998's budget (below). The Verilator rows are the projection at 105 units; a later suite moves
 them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
@@ -3905,45 +3961,45 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
-| `verilator-shards 0/30` | 1275 | 1276 | 1 |
-| `verilator-shards 1/30` | 1225 | 1276 | 51 |
-| `verilator-shards 2/30` | 1267 | 1276 | 9 |
-| `verilator-netlist-shard` (3/30) | 1205 | 1276 | 71 |
-| `verilator-shards 4/30` | 1227 | 1276 | 49 |
-| `verilator-shards 5/30` | 1223 | 1276 | 53 |
-| `verilator-shards 6/30` | 1217 | 1276 | 59 |
-| `verilator-shards 7/30` | 1206 | 1276 | 70 |
-| `verilator-shards 8/30` | 1210 | 1276 | 66 |
-| `verilator-shards 9/30` | 1206 | 1276 | 70 |
-| `verilator-shards 10/30` | 1218 | 1276 | 58 |
-| `verilator-shards 11/30` | 1208 | 1276 | 68 |
-| `verilator-shards 12/30` | 1210 | 1276 | 66 |
-| `verilator-shards 13/30` | 1205 | 1276 | 71 |
-| `verilator-shards 14/30` | 1210 | 1276 | 66 |
-| `verilator-shards 15/30` | 1215 | 1276 | 61 |
-| `verilator-shards 16/30` | 1207 | 1276 | 69 |
-| `verilator-shards 17/30` | 1207 | 1276 | 69 |
-| `verilator-shards 18/30` | 1210 | 1276 | 66 |
-| `verilator-shards 19/30` | 1210 | 1276 | 66 |
-| `verilator-shards 20/30` | 1205 | 1276 | 71 |
-| `verilator-shards 21/30` | 1207 | 1276 | 69 |
-| `verilator-shards 22/30` | 1206 | 1276 | 70 |
-| `verilator-shards 23/30` | 1206 | 1276 | 70 |
-| `verilator-shards 24/30` | 1206 | 1276 | 70 |
-| `verilator-shards 25/30` | 1215 | 1276 | 61 |
-| `verilator-shards 26/30` | 1209 | 1276 | 67 |
-| `verilator-shards 27/30` | 1205 | 1276 | 71 |
-| `verilator-shards 28/30` | 1214 | 1276 | 62 |
-| `verilator-shards 29/30` | 1530 | 2160 | 630 |
+| `verilator-shards 0/30` | 1091 | 1125 | 34 |
+| `verilator-shards 1/30` | 1014 | 1125 | 111 |
+| `verilator-shards 2/30` | 1011 | 1125 | 114 |
+| `verilator-netlist-shard` (3/30) | 1010 | 1125 | 115 |
+| `verilator-shards 4/30` | 1010 | 1125 | 115 |
+| `verilator-shards 5/30` | 1010 | 1125 | 115 |
+| `verilator-shards 6/30` | 1012 | 1125 | 113 |
+| `verilator-shards 7/30` | 1012 | 1125 | 113 |
+| `verilator-shards 8/30` | 1014 | 1125 | 111 |
+| `verilator-shards 9/30` | 1012 | 1125 | 113 |
+| `verilator-shards 10/30` | 1012 | 1125 | 113 |
+| `verilator-shards 11/30` | 1012 | 1125 | 113 |
+| `verilator-shards 12/30` | 1009 | 1125 | 116 |
+| `verilator-shards 13/30` | 1010 | 1125 | 115 |
+| `verilator-shards 14/30` | 1033 | 1125 | 92 |
+| `verilator-shards 15/30` | 1024 | 1125 | 101 |
+| `verilator-shards 16/30` | 1019 | 1125 | 106 |
+| `verilator-shards 17/30` | 1019 | 1125 | 106 |
+| `verilator-shards 18/30` | 1010 | 1125 | 115 |
+| `verilator-shards 19/30` | 1010 | 1125 | 115 |
+| `verilator-shards 20/30` | 1011 | 1125 | 114 |
+| `verilator-shards 21/30` | 1011 | 1125 | 114 |
+| `verilator-shards 22/30` | 1009 | 1125 | 116 |
+| `verilator-shards 23/30` | 1009 | 1125 | 116 |
+| `verilator-shards 24/30` | 1009 | 1125 | 116 |
+| `verilator-shards 25/30` | 1013 | 1125 | 112 |
+| `verilator-shards 26/30` | 1009 | 1125 | 116 |
+| `verilator-shards 27/30` | 1028 | 1125 | 97 |
+| `verilator-shards 28/30` | 1011 | 1125 | 114 |
+| `verilator-shards 29/30` | 1019 | 2160 | 1141 |
 
 Verilator figures already include their 122-second overhead allowance.
-A regular worker's bound is #998's 1276-second budget, below 60% of its
+A regular worker's bound is #998's 1125-second budget, below 60% of its
 45-minute limit; leg A's row is its own 60% bound.
-The heaviest regular worker, 0, runs `milan_dp__1` alone at 1275 seconds: 1
-inside the budget and 525 inside 30 minutes, before downstream collection. The
-next is at 1267 seconds, 9 inside, and each of the other 27 keeps at least 49
-seconds.
-The continuous media-clock exception remains explicit at 1530 seconds (#998).
+The heaviest regular worker, 0, runs `gptp_plane` at 1,091 seconds: 34
+inside the budget, before downstream collection. The next is at 1,033 seconds
+and the lightest at 1,009, so the regular workers together have 3,161
+seconds to spare.
+The continuous media-clock exception remains explicit at 1,019 seconds (#998).
 The twenty-seventh worker came for #979's two suites, the twenty-eighth for the
 `stream_query` bench, the twenty-ninth for the `map_records` bench and the
 thirtieth for the `mmcm_servo_autorepair` bench, each at the figure its suite
@@ -3951,7 +4007,7 @@ entered with. With run 52045858738's windows twenty-nine workers would fit too,
 but 9 of their regular workers would keep less than 20 seconds of the budget;
 at thirty only 2 do ([provenance](TESTING.md)).
 With #1008's five docs workers, docs projects at 1302 seconds for its slowest worker, `docs-gates-1`, the
-builder's leg 0, which #1008 does not move. That is 26 seconds over #998's 1276-second per-job budget, and it
+builder's leg 0, which #1008 does not move. That is 26 seconds over the 1276-second per-job budget these jobs keep, and it
 stays open on #1008; the figures below do not meet it. Allowing 60 seconds each for aggregate and collector
 and 30 seconds for the tail gives 1452 seconds for the workflow, about 24.2
 minutes: 348 seconds inside thirty minutes. (Before #1008, `docs-gates-0` at 1395 seconds gave 1545 seconds,

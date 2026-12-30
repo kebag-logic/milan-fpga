@@ -727,6 +727,29 @@ void Suite<Bench, Check>::check_classification_avtp() {
     b_.drain_rx();
     ck_.dec("C2 MAAP PROBE/DEFEND/ANNOUNCE overlapping this range pass; adjacent, empty or other types do not",
             rx_pass(MBX_CH_MAAP), 3);
+    // The range is the last thing in this frame, so its verdict comes as soon after the field as it can (#1316).
+    auto short_probe = mbx_tb::maap(1, base + 6, 4);
+    short_probe.resize(34);
+    b_.send_frame(short_probe, 0);
+    b_.drain_rx();
+    ck_.dec("C2 a MAAP PROBE that ends with its overlapping range passes", rx_pass(MBX_CH_MAAP), 4);
+    // A count of 0 means no range, wherever MAAP_BASE points.
+    wr(MBX_REG_MAAP_COUNT, 0u);
+    b_.send_frame(mbx_tb::maap(1, base - 2, 4), 0);
+    b_.drain_rx();
+    ck_.dec("C2 no MAAP frame passes while MAAP_COUNT is 0", rx_pass(MBX_CH_MAAP), 4);
+    wr(MBX_REG_MAAP_BASE_LO, 0u);
+    wr(MBX_REG_MAAP_BASE_HI, 0u);
+    b_.send_frame(mbx_tb::maap(1, base, 4), 0);
+    b_.drain_rx();
+    ck_.dec("C2 no MAAP frame passes with the range registers at their reset values", rx_pass(MBX_CH_MAAP), 4);
+    // With seven of its eight bytes in, this frame's field reads as the start 0x0091E0000001.
+    wr(MBX_REG_MAAP_BASE_LO, 0xE0000001u);
+    wr(MBX_REG_MAAP_BASE_HI, 0x0091u);
+    wr(MBX_REG_MAAP_COUNT, 8u);
+    b_.send_frame(mbx_tb::maap(1, base + 0x20, 4), 0);
+    b_.drain_rx();
+    ck_.dec("C2 a MAAP PROBE whose range overlaps only while half received does not pass", rx_pass(MBX_CH_MAAP), 4);
 }
 
 template <class Bench, class Check>
@@ -754,7 +777,7 @@ void Suite<Bench, Check>::check_classification_other() {
     for (std::uint32_t c = 0; c < MBX_N_CH; ++c) {
         total += rx_pass(c);
     }
-    ck_.dec("C4 a tagged frame, a foreign EtherType and a frame ending before the subtype pass nowhere", total, 8);
+    ck_.dec("C4 a tagged frame, a foreign EtherType and a frame ending before the subtype pass nowhere", total, 9);
 }
 
 template <class Bench, class Check>
