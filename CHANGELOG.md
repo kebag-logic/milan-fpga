@@ -200,7 +200,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - That could drop asCapable for two exchanges.
 - Now such an exchange measures nothing.
 - The last good delay stays.
-- A settime, an adjtime and the servo all count.
+- The servo's steps and a settime from software count.
 
 ## Unreleased - gPTP pin 488cca09
 

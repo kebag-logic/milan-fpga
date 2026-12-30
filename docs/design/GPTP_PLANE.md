@@ -318,7 +318,7 @@ The neighbour counts one lost response.
 
 It asks again after a second.
 
-The servo's steps count, and those from software.
+The servo's steps count, and a settime from software.
 
 The plane marks each waiting arrival time at a step.
 
