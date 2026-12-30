@@ -64,7 +64,7 @@ After LiteX's finalize the build is refused by name, instead of building a decod
 One is a LiteX whose VexiiRiscv stops calling that step.
 The other leaves the generator a region list other than that step's aligned power-of-two pieces, on the CPU or its classes: a list collected again after naming, say, or kept on the instance.
 The pinned LiteX runs the generator inside that finalize, so the second refusal names the netlist the build may have cached under the pieces' name, for removal.
-At a LiteX or generator re-pin, run the two checks the [re-pin procedure](../../sw/litex/patches/README.md) names, since no workflow runs the region-decode simulation.
+At a LiteX or generator re-pin, run the two checks the [re-pin procedure](../../sw/litex/patches/README.md) names: the hosted run of the region-decode simulation (`test_ctrl_region_decode`, #1230) does not build its planted decodes.
 No generator patch is carried. The all-fabric SoC does not call `add_ctrl_memory`, so its regions, which are powers of two, and its CPU netlist are unchanged.
 
 [`test_ctrl_memory.py`](../../sw/litex/test_ctrl_memory.py) grades the pieces against a search over every aligned split, and the hookup on a stand-in CPU.
@@ -72,8 +72,8 @@ It also requires the split export to hand the generator the pieces.
 The [region-decode simulation](../../tb/verilator/ctrl_region_decode/README.md) runs the generated CPU.
 It fetches and loads at the last word of each region and at each seam between pieces.
 It also fetches and loads one word past each region's end, where the access must fault before the bus.
-It reads the netlist's own fetch and load decode at every 32-bit address against the SoC's regions.
-Each of its two planted decodes, the single mask and the power-of-two cover, fails checks it names.
+It reads the netlist's own fetch, load and cache decode at every 32-bit address against the SoC's regions.
+Each of its three planted decodes, the single mask, the power-of-two cover and a cached device window, fails checks it names.
 
 [`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld) links the firmware into these regions.
 It includes `regions.ld`, which `ctrl_memory.py regions` writes.

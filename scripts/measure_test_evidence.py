@@ -673,6 +673,7 @@ def runner_contract(text: str) -> list[str]:
     counter_query)     printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     csr_page)          printf '%s\\n' "${SUITE_TIMEOUT:-720}" ;;
     ctr_change_arb)    printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
+    gptp_tsu)          printf '%s\\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\\n' "${SUITE_TIMEOUT:-300}" ;;
     map_query)         printf '%s\\n' "${SUITE_TIMEOUT:-360}" ;;

@@ -89,7 +89,7 @@ jobs:
       # RTL/tooling change, with firmware-boundary's scope. The change is
       # judged first, so that the log names what is wrong with it; then the
       # self-test runs whatever the verdict, and either failure fails it.
-      - name: Pre-gate the firmware boundary's programs and the coverage ratchet
+      - name: Pre-gate the firmware boundary's programs, the datapath's wiring and the coverage ratchet
         if: ${{ steps.scope.outputs.rtl == 'true' }}
         run: |
           set -euo pipefail
