@@ -94,12 +94,21 @@ def report(root: Path, points: tuple[str, ...] = POINTS) -> list[str]:
 
 #: The planted statements controls() refuses or passes, in its order.
 CONTROLS = ('a base one step over the largest its held rows allow', 'a base at the largest its held rows allow',
-            "the row that binds not the last queued notice at 1x1/1if and not THE TRANSMIT's at 8x8/1if")
+            "the row that binds not the last queued notice at 1x1/1if and not THE TRANSMIT's at 8x8/1if",
+            'a largest base at which a held row fails, or above which every one still holds')
+
+
+def at_edge(root: Path, point: str, base_us: int) -> bool:
+    """Whether every held row holds at the base and one fails a step above it, by the rows alone."""
+    i = rows_tiers.point_inputs(root, point)
+    held = [all(w is not None and w <= top for w, top in held_rows(root, point, with_base(i, us)).values())
+            for us in (base_us, base_us + STEP_US)]
+    return held == [True, False]
 
 
 def controls(root: Path) -> list[str]:
     """Each planted statement not judged as it must be: one step over a point's largest base refused with the row that
-    binds, the largest itself held."""
+    binds, the largest itself held; and each largest base where the rows themselves put it."""
     tops = {point: largest(root, point) for point in POINTS}
     if None in tops.values():
         return list(CONTROLS)
@@ -109,4 +118,6 @@ def controls(root: Path) -> list[str]:
         escaped.append(CONTROLS[1])
     if {p: t.row for p, t in tops.items()} != {'1x1/1if': 'last', '8x8/1if': 'tx'}:
         escaped.append(CONTROLS[2])
+    if not all(at_edge(root, p, t.base_us) for p, t in tops.items()):
+        escaped.append(CONTROLS[3])
     return escaped

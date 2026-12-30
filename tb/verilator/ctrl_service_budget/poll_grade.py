@@ -61,10 +61,11 @@ a stated cost is an upper bound, and a gate fails when any measured instance exc
 contract rate, is the response-time method's (docs/design/SPLIT_CONTROL_MEMORY.md section 13).
 
 The base's figure is a share of the time budget (#1315): the rows by every source charge it to every counted pass, and
-it holds that no pass of the image has a longer base than they assume. It is no deadline. The most it may be is the
-largest base at which every held row still holds (base_bound.py), so an image over it needs a shorter base, or rows
-with more room. It does not tell what a change costs, since where the linker puts the code moves the base by more than
-most changes do: link_layouts.py compares a change over eight layouts.
+it holds that no pass of the measured groups has a longer base than they assume. A pass that no group has is longer:
+41,400 cycles behind eight BIND_RX back to back at 8x8/1if, against 35,000 stated (#1345). It is no deadline. The most
+it may be is the largest base at which every held row still holds (base_bound.py), so an image over it needs a shorter
+base, or rows with more room. It does not tell what a change costs, since where the linker puts the code moves the base
+by more than most changes do: link_layouts.py compares a change over eight layouts.
 """
 from __future__ import annotations
 

@@ -9,6 +9,10 @@ of space behind ACMP's core in the hot code (GAPS), runs the same groups on each
 polls' base (poll_grade.py). With --before, the record another tree's run wrote, each layout is compared with the same
 one there. The change is red when the eight differences' mean is over DEARER of the mean base before it.
 
+A record names what its run's grading refused, a log that lost a line for one, and a record with a refusal is compared
+with nothing. A probe over its budget is no refusal: its passes were measured. A record also names its planted change,
+and one with a planted change is no record of a tree without the change.
+
 The comparison says what a change costs, never that a limit is met: poll_grade.py holds the image's own layout to the
 stated base. Eight layouts are one cut through all of them, so a ninth can be dearer.
 """
@@ -68,16 +72,24 @@ def dearest(results: list[dict]) -> int:
     return max(g['passes']['polls']['heaviest']['base'] for g in results)
 
 
+def whole(record: dict) -> dict:
+    """The record, where its run measured every layout and its grading refused nothing; else a ValueError."""
+    want = [str(gap) for gap in GAPS]
+    if sorted(record['base'], key=int) != want:
+        raise ValueError(f"a record holds the layouts {', '.join(record['base'])}, not {', '.join(want)}")
+    if record.get('refused') != []:
+        raise ValueError(f"a record's run was refused: {record.get('refused', 'it does not say')}")
+    return record
+
+
 def difference(before: dict, after: dict) -> Difference:
-    """Each layout after a change against the same one before it. Refused where the two records do not measure the same
-    thing: another point, arm or group, or not all the layouts."""
+    """Each layout after a change against the same one before it. Refused where a record is not whole, or the two do not
+    measure the same thing: another point, arm or group."""
     for what in ('point', 'variant', 'groups'):
         if before[what] != after[what]:
             raise ValueError(f'the records differ in their {what}: {before[what]} and {after[what]}')
-    want = [str(gap) for gap in GAPS]
-    for record in (before, after):
-        if sorted(record['base'], key=int) != want:
-            raise ValueError(f"a record holds the layouts {', '.join(record['base'])}, not {', '.join(want)}")
+    want = list(whole(before)['base'])
+    whole(after)
     each = [after['base'][gap] - before['base'][gap] for gap in want]
     return Difference(sum(each) / len(each), min(each), max(each), each[0],
                       DEARER * sum(before['base'].values()) / len(want))
@@ -95,15 +107,28 @@ def line(d: Difference) -> str:
             + ('RED' if red(d) else 'ok'))
 
 
-def measured(args: argparse.Namespace) -> tuple[dict, list[str]]:
-    """The record of the point's eight layouts, and what their grading refuses. The images are built one after another;
+def baseline(before: Path | None, out: Path) -> dict | None:
+    """The record before the change, read and found whole before anything is built or written. Refused where it is the
+    file this run writes, by whatever name, or a planted change's."""
+    if before is None:
+        return None
+    if out.exists() and before.samefile(out):
+        raise ValueError(f'--before {before} is the record this run writes: use another build directory')
+    record = whole(json.loads(before.read_text()))
+    if record.get('plant') != 'none':
+        raise ValueError(f"--before {before} is of the planted change {record.get('plant', 'it does not say')}")
+    return record
+
+
+def measured(args: argparse.Namespace) -> dict:
+    """The record of the point's eight layouts, with what their grading refuses. The images are built one after another;
     each one's groups run while the next is built."""
     import run
     import scenario
     shape, interfaces = run.POINTS[args.point]
     names = args.groups.split(',')
-    record = dict(point=args.point, variant=args.variant, groups=names, base={})
-    refused, started = [], []
+    record = dict(point=args.point, variant=args.variant, groups=names, plant=args.plant, base={}, refused=[])
+    started = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         for gap in GAPS:
             place = args.build_dir.resolve() / f'gap-{gap}'
@@ -117,14 +142,14 @@ def measured(args: argparse.Namespace) -> tuple[dict, list[str]]:
                 pool.submit(run.run_group, place, out, g, spec.get('flash_image') or '-') for g in groups]))
         for gap, spec, groups, out, runs in started:
             results, refusals, _ = run.graded(groups, [r.result() for r in runs], spec, out)
-            refused += [f'layout {gap}: {r}' for r in refusals]
+            record['refused'] += [f'layout {gap}: {r}' for r in refusals]
             if results:
                 record['base'][str(gap)] = dearest(results)
                 print(f"LAYOUT {gap} cache lines: the dearest polls' base {dearest(results):,} CPU cycles", flush=True)
-    return record, refused
+    return record
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """Measure the eight layouts, write their record and judge them against the record before the change."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--point', required=True)
@@ -134,18 +159,24 @@ def main() -> int:
     parser.add_argument('--before', type=Path, help="the record (layouts.json) of the tree without the change")
     parser.add_argument('--plant', choices=tuple(PLANTS), default='none', help='a planted change, a control')
     parser.add_argument('--jobs', type=int, default=8)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     root = builder.ROOT
     if root in (args.build_dir.resolve(), *args.build_dir.resolve().parents):
         parser.error('use an external scratch build directory')
     os.environ.setdefault('PYTHONHASHSEED', '0')
-    record, refused = measured(args)
-    (args.build_dir / 'layouts.json').write_text(json.dumps(record, indent=1) + '\n')
-    for r in refused:
+    out = args.build_dir / 'layouts.json'
+    try:
+        before = baseline(args.before, out)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    out.unlink(missing_ok=True)  # a run that ends early leaves no earlier run's record
+    record = measured(args)
+    out.write_text(json.dumps(record, indent=1) + '\n')
+    for r in record['refused']:
         print('REFUSED', r)
-    if refused or args.before is None:
-        return 1 if refused else 0
-    judged = difference(json.loads(args.before.read_text()), record)
+    if record['refused'] or before is None:
+        return 1 if record['refused'] else 0
+    judged = difference(before, record)
     print(line(judged))
     return 1 if red(judged) else 0
 

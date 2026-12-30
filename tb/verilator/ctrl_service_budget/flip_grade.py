@@ -73,6 +73,9 @@ FLIP = {'8x8/2if': 0.80, '8x8/1if': 0.80}
 RULED_FLIP = {'8x8/2if': 0.80, '8x8/1if': 0.80}
 CEILINGS_CONTROL = (f"the flip ceilings not {RULED_FLIP['8x8/2if']:.2f} at 8x8/2if and {RULED_FLIP['8x8/1if']:.2f} "
                     "at 8x8/1if")
+#: The point whose load is only reported, and the load its compute is worked out for (#872).
+COMPUTE = ('32x32/2if', 0.70)
+COMPUTE_CONTROL = f'the reported compute of {COMPUTE[0]} not for a load of {COMPUTE[1]:.2f}'
 #: The points the flip check names: the rows' (rows_grade.POINTS) and 8x8/1if, whose rows by every source are reported
 #: apart, owed to #872 (REPORTED), and whose measured rows the CPU budget harness holds.
 POINTS = (*rows_grade.POINTS, '8x8/1if')
@@ -196,6 +199,10 @@ def controls(root: Path) -> list[str]:
     # the held points' ceilings (#1315), read at the pin (#665, #890: item 6), never on the graded column
     if FLIP != RULED_FLIP:
         escaped.append(CEILINGS_CONTROL)
+    reported = [line for line in load_grade.report(root) if line.startswith(f'| {COMPUTE[0]} |')]
+    need = sum(load_grade.load(root, COMPUTE[0]).values()) / COMPUTE[1]
+    if len(reported) != 1 or f'| {need:.2f}x |' not in reported[0]:
+        escaped.append(COMPUTE_CONTROL)
     if COLUMN is not load_grade.STATED_US:
         escaped.append('the graded column read, not the pin')
     # ctrl_loop.h's table of shapes, which the flip check holds at every point (#894's shape ruling,
@@ -419,7 +426,7 @@ def rule_controls(root: Path) -> list[str]:
 
 #: The planted defects controls() plants, in its order: the load's, then the rows'.
 CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised over the ceiling',
-            'a stated cost missing', CEILINGS_CONTROL,
+            'a stated cost missing', CEILINGS_CONTROL, COMPUTE_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
             *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
