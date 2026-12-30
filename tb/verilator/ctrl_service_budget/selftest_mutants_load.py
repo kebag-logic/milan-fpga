@@ -6,8 +6,11 @@ defect; selftest_mutants.MUTANTS takes them."""
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
 import json
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from unittest.mock import patch
 
 import base_bound
@@ -33,6 +36,20 @@ def _a_step_off(steps: int) -> list:
 def _refusals_unread(record: dict, f: Callable = link_layouts.whole) -> dict:
     """whole, a refused run's record taken."""
     return f({**record, 'refused': []})
+
+
+def _measured_with(old: str, new: str) -> list:
+    """measured of a copy of link_layouts.py with that one piece of its text replaced."""
+    text = Path(link_layouts.__file__).read_text()
+    if text.count(old) != 1:
+        raise ValueError(f'link_layouts.py has {text.count(old)} times: {old}')
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / 'planted_layouts.py'
+        copy.write_text(text.replace(old, new))
+        spec = importlib.util.spec_from_file_location(copy.stem, copy)
+        planted = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(planted)
+    return [patch.object(link_layouts, 'measured', planted.measured)]
 
 
 MUTANTS: dict[str, Callable[[], list]] = {
@@ -68,5 +85,15 @@ MUTANTS: dict[str, Callable[[], list]] = {
     "layouts: a layout's space held to the product's entry": lambda: [patch.object(
         link_layouts, 'layout', lambda gap, plant='none', f=link_layouts.layout: f(gap, plant) if gap == 0 else
         dataclasses.replace(f(gap, plant), over=0.0))],
+    "layouts: the own layout by the record's order": lambda: [patch.object(
+        link_layouts, 'difference', lambda a, b, f=link_layouts.difference: f(a, b)._replace(
+            own=next(b['base'][gap] - base for gap, base in a['base'].items())))],
+    'layouts: refusals not taken into the record': lambda: _measured_with(
+        "            record['refused'] += [f'layout {gap}: {r}' for r in refusals]\n", ''),
+    "layouts: each layout's refusals replace the ones before": lambda: _measured_with(
+        "record['refused'] += [", "record['refused'] = ["),
+    'layouts: the record says no planted change': lambda: _measured_with('plant=args.plant,', "plant='none',"),
+    "layouts: only the first group's results recorded": lambda: _measured_with(
+        "record['base'][str(gap)] = dearest(results)", "record['base'][str(gap)] = dearest(results[:1])"),
     'layouts: the ledger not raised': lambda: [patch.object(over_ledger, 'raised', lambda ledger, tiles: dict(ledger))],
 }

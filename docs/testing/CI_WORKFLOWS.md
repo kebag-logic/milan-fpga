@@ -232,6 +232,13 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
 The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
+`CPU load and row gate` (#1350) runs on `docs-gates-0` too.
+It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
+At one interface it holds the rows and the largest base of the polls as well.
+At 8x8 with two interfaces the rows are over their bounds (#872), so only the load is held there.
+It reads the stated costs and builds nothing.
+It takes 11.6 s of one core, 16 s at the hosted factor of 1.41; the table counts 17 s until a hosted run is read.
+
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
 Every sharded run checks the live default invocation inventory.
@@ -3943,7 +3950,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 943 | 1620 | 677 |
+| `docs-gates-0` | 960 | 1620 | 660 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |

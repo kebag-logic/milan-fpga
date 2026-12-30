@@ -4,7 +4,7 @@
 tree's TSN stack pin (load_grade.STATED_US, not the column graded with tsn-c-stack#32), held to the 0.80 ceiling
 (#1315), compared at two digits (load_grade.over).
 
-load_grade.py --check holds 1x1/1if for merge. 8x8/2if is held here instead, by a check separate from the merge gates:
+load_grade.py --check holds 1x1/1if for merge. 8x8/2if is held here instead, its load in CI too (--load-only, #1350):
 the split placement's flip at 8x8/2if must pass it. Its load is within the ceiling at this head; the check still exits
 1 there, on its rows by every source (#872). Its terms,
 stated costs and rates are load_grade.py's own (load_grade.load), so the two checks read one table.
@@ -37,9 +37,11 @@ polls, notices and builds.
 
 The polls' base is held to the largest the held rows allow, at both one-interface points (base_bound.py, #1315).
 
-usage: python3 -I flip_grade.py [--check] [--point POINT] [--design DESIGN] [--selftest]
+usage: python3 -I flip_grade.py [--check] [--load-only] [--point POINT] [--design DESIGN] [--selftest]
   --check     print the 8x8/2if row at the pin and the rows by every source, and exit 1 if a load is over its ceiling
               or a row over its bound (the default)
+  --load-only hold the load alone against its ceiling, at every point FLIP holds or at --point's; the rows are neither
+              printed nor held, so CI holds the load at 8x8/2if while its rows are over their bounds (#872, #1350)
   --point     hold only that point (1x1/1if, 8x8/2if or 8x8/1if): its rows where the model has them, and its load
               where FLIP holds one
   --design    built (the default: the tier model of the built design) or as-built (rows_grade.py)
@@ -86,6 +88,10 @@ TX_UNDER_MS = (60, 69, 76)
 TX_HELD_CONTROLS = tuple(f"8x8/1if's CTRL_LOOP_TX_MS planted at {ms} ms, under its tx row" for ms in TX_UNDER_MS)
 #: The control that --check itself reports tx_held's refusal (check_held_control): main run as the CLI runs it.
 CHECK_HELD_CONTROL = "--check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms"
+#: The controls of --load-only (load_only_controls), at each held point: a load over its ceiling is refused, and the
+#: rows' findings do not count.
+LOAD_ONLY_CONTROLS = tuple(f'--load-only at {point}: {what}' for point in FLIP
+                           for what in ('a load over the ceiling', 'a row over its bound counted'))
 #: The column it reads: the stated costs at this tree's pin.
 COLUMN = load_grade.STATED_US
 #: The designs the rows are held by: the built design's tier model first, the default; THE DRAIN before the tiers.
@@ -125,6 +131,27 @@ def check_held_control(root: Path) -> list[str]:
             patch.object(sys, 'argv', [__file__, '--check', '--point', '8x8/1if']), contextlib.redirect_stdout(out):
         rc = main()
     return [] if rc and 'OVER 8x8/1if: CTRL_LOOP_TX_MS states 70 ms' in out.getvalue() else [CHECK_HELD_CONTROL]
+
+
+def load_only_controls() -> list[str]:
+    """LOAD_ONLY_CONTROLS that escape: main as `--load-only --point` runs it at each held point. With the ACMP record
+    planted at 100,000 us in the point's table it must exit 1 naming that load alone, and with a row's finding planted
+    and the table as it is it must exit 0."""
+    escaped, here = [], sys.modules[__name__]
+    for point in FLIP:
+        table = load_grade.NEAREST.get(point, point)   # the point whose stated costs this one is charged
+        dear = {**COLUMN, table: {**COLUMN[table], 'record.acmp': 100_000}}
+        for what, patches in (('a load over the ceiling', {'COLUMN': dear}),
+                              ('a row over its bound counted', {'row_findings': lambda *_: ['a planted row']})):
+            out = io.StringIO()
+            with patch.multiple(here, **patches), contextlib.redirect_stdout(out), \
+                    patch.object(sys, 'argv', [__file__, '--load-only', '--point', point]):
+                rc = main()
+            over = [line for line in out.getvalue().splitlines() if line.startswith('OVER')]
+            refused = rc == 1 and len(over) == 1 and over[0].startswith(f'OVER {point}: the load')
+            if not (refused if 'COLUMN' in patches else rc == 0 and not over):
+                escaped.append(f'--load-only at {point}: {what}')
+    return escaped
 
 
 def row_findings(root: Path, points: tuple[str, ...], design: str = DESIGNS[0]) -> list[str]:
@@ -209,7 +236,7 @@ def controls(root: Path) -> list[str]:
     # item (b): the slice at most 1,600 us, a shape not listed failing the build)
     escaped += [f'the table of shapes: {name}' for name in shape_costs.controls(root)]
     return escaped + wire_rows.controls(root) + base_bound.controls(root) + tx_held_controls(root) + \
-        check_held_control(root) + row_controls(root) + built_controls(root)
+        check_held_control(root) + load_only_controls() + row_controls(root) + built_controls(root)
 
 
 def built_controls(root: Path) -> list[str]:
@@ -429,7 +456,7 @@ CONTROLS = ('an over-ceiling row', 'a row within its ceiling', 'a cost raised ov
             'a stated cost missing', CEILINGS_CONTROL, COMPUTE_CONTROL,
             'the graded column read, not the pin', 'an over-ceiling row at 8x8/1if',
             'a row within its ceiling at 8x8/1if', *(f'the table of shapes: {name}' for name in shape_costs.CONTROLS),
-            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL)
+            *wire_rows.CONTROLS, *base_bound.CONTROLS, *TX_HELD_CONTROLS, CHECK_HELD_CONTROL, *LOAD_ONLY_CONTROLS)
 
 
 def row_control_names(root: Path) -> tuple[str, ...]:
@@ -471,11 +498,14 @@ def main() -> int:
     """Print the 8x8/2if row at the pin and refuse it over its ceiling, or plant each control and refuse an escape."""
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--check', action='store_true')
+    ap.add_argument('--load-only', action='store_true')
     ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--point', choices=POINTS)
     ap.add_argument('--design', choices=DESIGNS, default=DESIGNS[0])
     args = ap.parse_args()
     points = (args.point,) if args.point else POINTS
+    if args.load_only and (args.check or args.selftest or not set(points) & set(FLIP)):
+        ap.error(f"--load-only stands alone, at a point whose load is held here: {', '.join(FLIP)}")
     rowed = tuple(p for p in points if p not in REPORTED)
     rc = 0
     if args.selftest:
@@ -485,8 +515,13 @@ def main() -> int:
         total = len(CONTROLS) + len(row_control_names(ROOT)) + len(built_control_names(ROOT))
         print(f'flip check: {total - len(escaped)} of {total} planted controls refused')
         rc |= bool(escaped)
+    load = {p: c for p, c in FLIP.items() if p in points}
+    if args.load_only:
+        found = findings(ROOT, COLUMN, load)
+        print('\n'.join([*report(ROOT, points), *(f'OVER {line}' for line in found)]))
+        print('RESULT: FAIL' if found else 'RESULT: PASS')
+        return int(bool(found))
     if args.check or not args.selftest:
-        load = {p: c for p, c in FLIP.items() if p in points}
         rows = row_report(ROOT, rowed, args.design) if rowed else []
         print('\n'.join((report(ROOT, points) + [''] if load else []) + rows + [''] + shape_costs.report(ROOT)))
         for point in (p for p in points if p in REPORTED):

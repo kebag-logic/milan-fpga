@@ -9,11 +9,14 @@ import io
 import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import build
 import link_layouts
 import over_ledger
+import run
+import scenario
 
 Check = tuple[str, bool, str]
 BEFORE = (34364, 34885, 34719, 35735, 37089, 35471, 37259, 35210)
@@ -58,6 +61,64 @@ def ran(build_dir: Path, now: dict | Exception, before: Path | None = None) -> t
         return status, measure.called
 
 
+def measured(scratch: Path, name: str, refused: int | None, *options: str) -> tuple[int, dict, list[int]]:
+    """The command's status, its record and the layouts it built, from the real measured() with only the build, the
+    groups read from it, the simulator and the grading replaced. Each layout's first group has AFTER's base less 100 and
+    its second has AFTER's own, so the second is the dearer one; the layout `refused` has both bases and a refusal."""
+    places, built = {}, []
+
+    def built_as(place: Path, shape: str, interfaces: int, **selected: object) -> dict:
+        """A layout's build, told by the firmware it is given."""
+        gap = next(g for g in link_layouts.GAPS if link_layouts.layout(g, options[1] if options else 'none')
+                   == selected['mutation'])
+        built.append(gap)
+        places[place / 'results'] = gap
+        return dict(shape=shape, interfaces=interfaces)
+
+    def graded(groups: list, logs: list[Path], _: dict, out: Path) -> tuple[list, list, list]:
+        """The grading: what each group's own log gives in the layout whose results these are."""
+        base = AFTER[link_layouts.GAPS.index(places[out])]
+        results = [{'passes': {'polls': {'heaviest': {'base': base - 100 * (group is groups[0])}}}}
+                   for group, log in zip(groups, logs) if log == out / f'{group.name}.log']
+        return results, ['the log lost a line'] if places[out] == refused else [], []
+
+    where, every = scratch / name, [SimpleNamespace(name=n) for n in ('acmp-cmd', 'adp-idle', 'save-bind')]
+    argv = ['--point', '8x8', '--groups', 'save-bind,acmp-cmd', '--build-dir', str(where), '--jobs', '2', *options]
+    with patch.object(build, 'build', built_as), patch.object(run, 'graded', graded), \
+            patch.object(scenario, 'point', lambda *_: None), patch.object(run, 'all_groups', lambda *_: every), \
+            patch.object(run, 'run_group', lambda _, out, group, flash: out / f'{group.name}.log'), \
+            contextlib.redirect_stdout(io.StringIO()):
+        status = link_layouts.main(argv)
+    return status, json.loads((where / 'layouts.json').read_text()), built
+
+
+def measured_checks() -> list[Check]:
+    """The record a run writes (measured()), and whether it can be compared with afterwards."""
+    middle = link_layouts.GAPS[3]
+    with tempfile.TemporaryDirectory() as given:
+        scratch = Path(given)
+        runs = {'clean': measured(scratch, 'clean', None), 'lost': measured(scratch, 'lost', middle),
+                'planted': measured(scratch, 'planted', None, '--plant', 'work')}
+        (scratch / 'next').mkdir()
+        same = record(AFTER, groups=['save-bind', 'acmp-cmd'])
+        reuse = {name: ran(scratch / 'next', same, scratch / name / 'layouts.json')[0] for name in runs}
+    bases = dict(zip(map(str, link_layouts.GAPS), AFTER))
+    statuses = {name: status for name, (status, _, _) in runs.items()}
+    records = {name: found for name, (_, found, _) in runs.items()}
+    return [
+        ("a run's record holds every layout's dearest group, the second one here, and a clean run may be compared with",
+         (statuses['clean'], reuse['clean']) == (0, 0) and all(r['base'] == bases for r in records.values())
+         and records['clean']['refused'] == [] and all(b == list(link_layouts.GAPS) for _, _, b in runs.values()),
+         str((statuses, reuse, records))),
+        ('a refusal at one layout, clean ones after it, ends the run with 1 and its record is none to compare with',
+         (statuses['lost'], records['lost']['refused'], reuse['lost'])
+         == (1, [f'layout {middle}: the log lost a line'], 2), str((statuses, records['lost'], reuse))),
+        ("a planted change's run says so in its record, which is none to compare with",
+         (statuses['planted'], [records[name]['plant'] for name in runs], reuse['planted'])
+         == (0, ['none', 'none', 'work'], 2), str((statuses, records['planted'], reuse))),
+    ]
+
+
 def record_checks() -> list[Check]:
     """The command's records: the one before the change is never the one it writes, and one of a refused run, or of a
     run that ended early, is no record to compare with."""
@@ -94,6 +155,10 @@ def layout_checks() -> list[Check]:
     """The differences, the bound's two sides, the records refused and each layout's edits."""
     import ctrl_memory
     d = link_layouts.difference(record(BEFORE), record(AFTER))
+    turned = [record(bases) for bases in (BEFORE, AFTER)]
+    for r in turned:
+        r['base'] = dict(reversed(r['base'].items()))
+    other_order = [link_layouts.difference(*pair) for pair in (turned, (turned[0], record(AFTER)))]
     flat = (10_000,) * len(BEFORE)
     dearer = [link_layouts.difference(record(flat), record(tuple(b + k for b in flat))) for k in (100, 101)]
     lone = link_layouts.difference(record(flat), record((10_800, *flat[1:])))
@@ -115,6 +180,8 @@ def layout_checks() -> list[Check]:
          str(groups)),
         ('the layouts are compared one by one', (round(d.mean), d.lowest, d.highest, d.own) == DIFFERENCES
          and not link_layouts.red(d), str(d)),
+        ("the image's own layout is the one without space, whatever the order of a record's keys",
+         other_order == [d, d], str(other_order)),
         ('a mean difference over 1 % is red, one at it is not',
          [link_layouts.red(x) for x in dearer] == [False, True], str(dearer)),
         ('one layout alone does not make a change red', not link_layouts.red(lone), str(lone)),
@@ -131,4 +198,5 @@ def layout_checks() -> list[Check]:
         ("every edit's anchor is once in its file",
          [path.read_text().count(anchor) for path, anchor in sources.items()] == [1] * len(sources), str(sources)),
         *record_checks(),
+        *measured_checks(),
     ]

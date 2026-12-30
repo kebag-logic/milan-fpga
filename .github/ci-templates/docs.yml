@@ -564,6 +564,19 @@ jobs:
         run: |
           python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
 
+      # CPU load and row gate (#1350): the control CPU's worst-case load at most
+      # 0.80, the held rows within their bounds and the polls' base at most the
+      # largest those rows allow, from the stated costs. At 8x8/2if the load
+      # alone, since the rows there are over their bounds (#872). Reads files
+      # only, submodules' among them, which the generated job has fetched.
+      - name: CPU load and row gate
+        run: |
+          python3 -I tb/verilator/ctrl_service_budget/load_grade.py --check
+          python3 -I tb/verilator/ctrl_service_budget/load_grade.py --selftest
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 1x1/1if
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 8x8/1if
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --load-only --point 8x8/2if
+
       # Datapath leg runner tests (#720): sim_pool.py, which milan_dp's run
       # recipe hands its ordinary legs to, on real processes, and that recipe's
       # leg inventory: a leg the Makefile gains, loses or moves fails by name.

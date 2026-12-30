@@ -482,17 +482,25 @@ jobs:
         run: |
           python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest
         id: gate_55
+      - name: CPU load and row gate
+        run: |
+          python3 -I tb/verilator/ctrl_service_budget/load_grade.py --check
+          python3 -I tb/verilator/ctrl_service_budget/load_grade.py --selftest
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 1x1/1if
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 8x8/1if
+          python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --load-only --point 8x8/2if
+        id: gate_56
       - name: Datapath leg runner tests
         run: |
           timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py
           timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool_backpressure.py
-        id: gate_56
+        id: gate_57
       - name: Control timing hooks harness self-test
         run: |
           : > "$RUNNER_TEMP/hooks-self-test.txt"
           python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test --evidence "$RUNNER_TEMP/hooks-self-test.txt"
           tail -n 1 "$RUNNER_TEMP/hooks-self-test.txt" | grep -Fx "hooks harness self-test: both suites complete"
-        id: gate_57
+        id: gate_58
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -511,7 +519,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_58
+        id: gate_59
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -519,7 +527,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_60
+        id: ci_step_61
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -527,7 +535,7 @@ jobs:
           name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_61
+        id: ci_step_62
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
