@@ -22,9 +22,9 @@
 //
 // THE CONTROL FACE. The product is the split placement: the control CPU's
 // AECP owner drives ADD/REMOVE_AUDIO_MAPPINGS into milan_datapath's edit
-// window (i_ctl_edit_*). This leg elaborates the all-fabric face, where the
+// window (i_ctl_edit_req). This leg elaborates the all-fabric face, where the
 // protocol processor drives the same beats. milan_datapath joins the two at
-// ppo_amap_edit_* (its CTRL_SPLIT_P = 1 arm assigns them from i_ctl_edit_*),
+// ppo_amap_edit_* (its CTRL_SPLIT_P = 1 arm assigns them from i_ctl_edit_req),
 // and from there the transaction server, its validation, the map store, the
 // projection, the crossbar, the render stage, the adapter and the serializer
 // are one path in both placements.

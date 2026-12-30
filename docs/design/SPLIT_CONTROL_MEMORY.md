@@ -3499,6 +3499,8 @@ The estimate carries that quiet load to 5.9 to 11.2 % at 32x32.
 
 ### gPTP's share, an assumption
 
+The move of gPTP to firmware (step F6 here) waits for measurements (#884).
+
 The protocol processor goes at the switch-over and gPTP moves to firmware at lane F6 ([owner, 2026-10-31](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6545457321)); the fabric keeps the timestamps on both ports.
 None of this is measured, because no gPTP firmware is linked here.
 The assumption, from Milan v1.2's intervals (Sync 125 ms, Announce and Pdelay 1 s) and the message set of IEEE 802.1AS-2011 with its Corrigenda 1 and 2:

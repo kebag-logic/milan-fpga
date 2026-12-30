@@ -2,8 +2,8 @@
 # AECP firmware owner
 
 Lane F5 of [#665](https://github.com/kebag-logic/milan-fpga/issues/665) adds
-an opt-in AECP owner beside ADP, ACMP, MAAP and SRP. The default fabric build
-and shipping image continue to use their existing owners. The normative
+the AECP owner beside ADP, ACMP, MAAP and SRP. The split build, the shipping
+default, uses it; the all-fabric build uses the protocol processor. The normative
 references are IEEE 1722.1-2021 7.4, 7.5 and 9.3, Milan v1.2 5.4, and
 [NFR-SCOUT-02/03/08](../../../../docs/reference/FR_NFR.md).
 

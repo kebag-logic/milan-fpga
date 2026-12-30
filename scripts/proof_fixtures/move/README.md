@@ -2,7 +2,7 @@
 
 Each directory is one case: base/ and head/ are two checkouts, map is the name map of a move (a case without one is a change that keeps the design), head/mutant/c.sv is the control when there is one, late/ holds files the self-test puts into both checkouts after their commits, as files git does not track, outside/ holds a repository beside the two checkouts, and expect holds the exit status, a text the output must contain and extra options. gate.sh stands in for syn/yosys/run.sh: the self-test copies it into both checkouts as gate, except into a head that holds a gate of its own, because its move changes the gate as a move may. No case holds a symbolic link. scripts/move_proof_selftest.sh runs every case.
 
-Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
+Every case and this file are written by make_move_fixtures.py, one directory up, from the case modules beside it (move_cases_circuit.py, move_cases_generate.py, move_cases_identity.py, move_cases_shapes.py, move_cases_sources.py and move_cases_reviews.py); gate.sh is written by hand. To change a case, change its module and run `python3 -I scripts/proof_fixtures/make_move_fixtures.py DIRECTORY` into a directory that holds only a copy of gate.sh, then replace this directory with it. The self-test fails when the committed tree is not what the modules write.
 
 Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 
@@ -68,6 +68,7 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `map_command` | 2 | `not a name` | a map row that carries a second command |
 | `map_comment` | 0 | `PROVEN:` | a map row with a trailing comment, as scripts/proof_name_map.py reads one, is proven |
 | `map_duplicate` | 2 | `appears twice` | a name twice in the map |
+| `map_memory_index` | 0 | `PROVEN:` | two memories whose names differ by an index's brackets: each row sets the MEMID of its own |
 | `map_missing` | 2 | `map, head` | a map row whose child path does not exist |
 | `map_none` | 1 | `NOT PROVEN:` | the correct move without its map: reported, not required to fail |
 | `map_outside` | 2 | `is not inside u_c` | a map row whose child path is outside the instance |
@@ -128,7 +129,22 @@ Exit status: 0 proven, 1 not proven, 2 refused, 3 tool failure.
 | `shape_mismatch` | 2 | `lint: base: the shape fails the simulator's lint` | a header and a parameter that no build pairs; the design's own guard, an error in the lint |
 | `shape_real` | 0 | `PROVEN:` | a second header with its own parameter |
 | `shapes` | 0 | `PROVEN:` | the driver's fixture: the shape case with a control and its tables (move_proof_selftest.sh) |
+| `shapes_absent` | 2 | `map, head` | the row names a shape that lacks the register |
+| `shapes_driver` | 0 | `PROVEN:` | the driver's fixture of the two shapes, with a control (move_proof_selftest.sh) |
+| `shapes_empty` | 2 | `a row is two names` | a row that names no shape after only: |
+| `shapes_few` | 0 | `PROVEN:` | the same map in a shape the row does not name, which lacks the register: proven |
+| `shapes_first` | 0 | `PROVEN:` | the same, with this shape's pattern before the other |
+| `shapes_hidden` | 2 | `a map row for other shapes, or a wrong --shape, head` | the row names the wrong shape, and this one has the register: refused, not left unpaired |
+| `shapes_hidden_memory` | 2 | `a map row for other shapes, or a wrong --shape, head` | a row that names the wrong shape for a memory, which this shape has |
+| `shapes_kept` | 2 | `--shape is about a move's map` | --shape on a change that keeps the design, which has no map |
+| `shapes_letter` | 2 | `a row is two names` | a letter outside ASCII, which some locales count among a to z |
+| `shapes_list` | 0 | `PROVEN:` | a row that names two patterns, the second of them this shape's |
+| `shapes_more` | 0 | `PROVEN:` | a map row for the shapes it names, in one of them: used, so the move is proven |
+| `shapes_no_parent` | 2 | `map names, base` | a row for this shape whose parent name the base lacks, though the child has the other name |
+| `shapes_question` | 2 | `a row is two names` | a ? in a pattern, which the shell would match too |
 | `shapes_record` | 2 | `record: the head's record has other include directories` | the driver's fixture of a changed record: the gate-style row, which uses the record's own header, is refused at the record stage |
+| `shapes_unsaid` | 2 | `the row names its shapes, so the run needs --shape` | a map whose rows name shapes, and a run that does not say its own |
+| `shapes_wildcard` | 2 | `a row is two names` | a pattern with another wildcard than * |
 | `sim_behaviour` | 0 | `PROVEN:` | in the child the moved sum is synthesis-only and another circuit drives it in simulation: outside the claim |
 | `sim_commented` | 0 | `PROVEN:` | the moved check kept verbatim inside a new block comment, so it never runs in simulation: it differs only without SYNTHESIS |
 | `sim_context` | 2 | `lint: the head's lint says a net lost its driver or its reader` | the parent keeps a conditional's synthesis line, now unconditional, and the child gets the rest, so with SYNTHESIS the child's output t has no driver: the lint refuses |

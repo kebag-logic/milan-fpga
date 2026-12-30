@@ -240,7 +240,9 @@ GPTP_SRCS = $(GPTP_DIR)/ucpu/gptp_ucpu_pkg.sv $(GPTP_DIR)/ucpu/KL_gptp_ucpu.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_txret.sv \
        $(RTL_DIR)/ieee8021as/gptp_plane/KL_gptp_shadow.sv
 
-SRCS = $(PP_SRCS) $(GPTP_SRCS) $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
+# KL_mbx_pkg.sv holds the types of the datapath's control ports, so every datapath build reads it.
+MBX_DIR = $(RTL_DIR)/milan/mailbox
+SRCS = $(PP_SRCS) $(GPTP_SRCS) $(MBX_DIR)/KL_mbx_pkg.sv $(C)/ethernet_packet_pkg.sv $(C)/axi_stream_if.sv \
        $(AXIS_DIR)/axis_fifo.v $(AXIS_DIR)/axis_arb_mux.v \
        $(AXIS_DIR)/arbiter.v $(AXIS_DIR)/priority_encoder.v \
        $(P)/timestamp_counter.sv $(P)/ptp_csr_sync.sv \
@@ -1140,12 +1142,13 @@ SPLIT_SHAPE ?= endstation_ax7101_1x1_tdm8
 SPLIT_STREAMS ?= 1
 SPLIT_IF ?= 1
 SPLIT_DP_DIR ?=
-MBX_DIR = $(RTL_DIR)/milan/mailbox
 SPLIT_VARIANT = $(SPLIT_MDIR)/mbx-if$(SPLIT_IF)
 SPLIT_MBX = $(if $(filter 1,$(SPLIT_IF)),$(MBX_DIR),$(SPLIT_VARIANT))
+# the datapath's sources with the variant's package in the place of the shipped one
+SPLIT_DP_SRCS = $(SRCS:$(MBX_DIR)/KL_mbx_pkg.sv=$(SPLIT_MBX)/KL_mbx_pkg.sv)
 CDC_SRC ?= $(MBX_DIR)/KL_mbx_cdc.sv
 CDCW_SRC ?= $(MBX_DIR)/KL_mbx_cdc_window.sv
-SPLIT_SRCS = $(SPLIT_MBX)/KL_mbx_pkg.sv $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
+SPLIT_SRCS = $(MBX_DIR)/KL_mbx_ring.sv $(MBX_DIR)/KL_mbx_rx.sv \
        $(MBX_DIR)/KL_mbx_tx.sv $(MBX_DIR)/KL_mbx_evt.sv $(SPLIT_MBX)/KL_mbx.sv \
        $(CDCW_SRC) $(CDC_SRC) $(AXIS_DIR)/axis_async_fifo.v tb_split_top.sv
 define SPLIT_BUILD
@@ -1153,7 +1156,7 @@ $(VERILATOR) +incdir+$(CFG_DIR)/$(SPLIT_SHAPE) $(filter-out -G% --top-module $(T
   -GREBOOT_HOLD_MAX_MS_P=8) \
   $(if $(filter-out 1,$(SPLIT_STREAMS)),-GN_STREAMS_P=$(SPLIT_STREAMS) )--Mdir $(SPLIT_MDIR) \
   -CFLAGS "$(if $(filter-out 1,$(SPLIT_IF)),-I$(abspath $(SPLIT_VARIANT)) )-I$(CURDIR)/../../../sw/firmware/ctrl/mbx -I$(CURDIR)/../mbx -Wall -Wextra" \
-  $(SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
+  $(SPLIT_DP_SRCS) $(SPLIT_SRCS) sim_split.cpp -o Vmilan_dp_split
 endef
 
 # the variant's package, top and header, generated together (never into the tree)
@@ -1203,7 +1206,19 @@ $(VERILATOR) $(1) $(6) --Mdir $(4) -GCTRL_SPLIT_P=1 -GRXFILT_P=0 -GN_STREAMS=$(3
   $(SRCS) sim_query_seam.cpp -o $(5)
 endef
 
-build-qseam: stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
+# The field helpers that bench drives the ports by (tb/common/packed_field.hpp), alone and first: their checks,
+# then the same file with a constant entry the mask has, and two that must not compile: with an entry it has not, and
+# with a port of the model one word short.
+PACKED_CXX = $(CXX) -std=c++17 -Wall -Wextra packed_field_test.cpp
+.PHONY: packed-field
+packed-field:
+	mkdir -p $(QSEAM_MDIR)
+	$(PACKED_CXX) -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=0 -o $(QSEAM_MDIR)/packed_field_test && $(abspath $(QSEAM_MDIR))/packed_field_test
+	$(PACKED_CXX) -DPLANT_ENTRY=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*no such entry"
+	$(PACKED_CXX) -DPLANT_SHORT=1 -fsyntax-only 2>&1 | grep -q "static assertion failed.*another size"
+
+build-qseam: packed-field stack-pin ltn_rom.hex ucode.hex gptp_ucode.hex $(GEN_ALL) $(SHAPE_DV_F)
 	$(call QSEAM_BUILD,$(SHAPE_AX1x1),$(SHAPE_AX1_F),1,$(QSEAM_MDIR),Vmilan_dp_qseam,$(DP_VFLAGS))
 
 exec-qseam:
@@ -1640,7 +1655,7 @@ print-srcs:
 # which the wire-timing harness records so a reused build of it is refused
 # once any of them changes.
 print-split-srcs:
-	@echo $(SRCS) $(SPLIT_SRCS)
+	@echo $(SPLIT_DP_SRCS) $(SPLIT_SRCS)
 
 # ...and the protocol-processor half on its own, for a suite that keeps its
 # own datapath list but must still build the plane inside it.

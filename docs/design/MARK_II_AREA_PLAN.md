@@ -6,6 +6,8 @@ The owner decided that target and its means on 2026-10-31.
 The Mark II sections come first and govern.
 The Mark I sections after them are measurement history.
 
+The move of gPTP to firmware (step F6 here) waits for measurements (#884).
+
 Each figure is marked as a measurement or an estimate.
 This page changes documentation only.
 
@@ -67,13 +69,13 @@ This page changes documentation only.
 | Function | Every suite, campaign and compliance check passes; gPTP qualification passes on software |
 | Gate | The resource gate's baseline is re-recorded by the change that reaches the target |
 | Start | Right after the current release tasks: the merge train and the qualification pre-run |
-| Shipping image until Mark II | Held at its recorded figures by the resource gate (#638); no other LUT bound |
+| All-fabric image until the switch-over | Held at its recorded figures by the resource gate (#638); no other LUT bound |
 
 The [owner kept the 60 percent target](https://github.com/kebag-logic/milan-fpga/issues/234#issuecomment-5967924270) on 2026-10-03.
 This redesign was to meet it.
 
 The [2026-10-31 target](https://github.com/kebag-logic/milan-fpga/issues/640#issuecomment-6545523624) replaces it as the Mark II goal.
-The shipping image measures 52,008 LUTs, 82.03 percent.
+The all-fabric image measured 52,008 LUTs, 82.03 percent, on 2026-10-31.
 
 The [resource policy](AREA_BUDGET.md#the-resource-gate) remains unchanged.
 

@@ -135,6 +135,11 @@ nobody reads, which is how the fourth survived. Expected ties now need a
 justified-tie entry naming the reason *and where the reason is recorded*;
 everything else fails the run.
 
+A struct port hides this defect better than a plain one. Its live fields keep
+every bench green while one field is constant. So the gate reads the fields too:
+[`syn/yosys/check_struct_fields.py`](../../syn/yosys/check_struct_fields.py)
+folds the constants of the modules that make the values.
+
 A port that only appears in its own declaration and the CSR file is decorative.
 Treat a new CSR field as unfinished until a testbench observes its *effect*, not
 its readback.
