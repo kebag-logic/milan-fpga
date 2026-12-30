@@ -33,7 +33,7 @@ asCapable. The engine's own #109 defects are planted by
 `tb/verilator/gptp_plane/link_delay.py`, to the nanosecond. Two more
 plant the departure fence's defects (#1137): its transmit FIFO popped on the
 raw downstream ready, and its frame boundary read before the clock's
-transfer.
+transfer. One grades phase 25 (#1337): the servo's step kept from the engine.
 
 Each control names the check it must break, and the run prints whether that
 check really failed rather than only that something did.
@@ -474,6 +474,15 @@ MUTATIONS = [
         "  assign txo_sof_next_w = txo_sof_r;\n",
         "fence on a first beat: the frame is torn and counted",
     ),
+    (
+        #: #1337: the plane tells the engine of a settime only. A request that
+        #: waits across the servo's own step then gets a t3 of the other scale
+        "servo_step_not_told",
+        BANK,
+        "  assign phc_step_eff_w = phc_load_eff_i | phc_adjust_eff_i;\n",
+        "  assign phc_step_eff_w = phc_load_eff_i;\n",
+        "#1337 servo step forward: no Follow_Up when it fell between t2 and t3",
+    ),
 ]
 
 
@@ -487,7 +496,7 @@ MUTATIONS = [
 NAMED_CHECK_REQUIRED = frozenset({
     "first_master_announce_waits_for_a_beat", "fast_sync_pauses", "sync_interval_below_100_ms_refused",
     "sync_interval_bound_learned_at_the_start", "sync_interval_below_100_ms_refused_at_the_start",
-    "one_publication_names_another_grandmaster", "one_publication_without_ascapable"})
+    "one_publication_names_another_grandmaster", "one_publication_without_ascapable", "servo_step_not_told"})
 
 #: DEFECTS THIS SUITE CANNOT SEE, and why. Every one of them is a real
 #: change to a real line, and every one of them leaves this suite green -
