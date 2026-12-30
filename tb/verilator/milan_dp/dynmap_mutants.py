@@ -12,7 +12,7 @@ ruling's two cannot reach: the output clip, which only the boot-window arm
 exercises, and the crossbar RAMs, which only the CSR readback grades.
 
 Seven more remove the boot window's guard arms, one each (review R490-1 F1):
-the CSR writer's hold at all four sites, then at each store alone; the
+the CSR writer's hold, then one store alone past it, on each side; the
 CLOSED terminal; the sweep after the terminal; its drain clock; and the edit
 face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
@@ -201,22 +201,18 @@ WRITER = "  wire amap_boot_wr_w   = amap_boot_r || amap_boot_last_r;"
 EMPTY = [(IMG_IN, IMG_IN.replace("amap_in_image()", "'0")),
          (IMG_OUT, IMG_OUT.replace("amap_out_image()", "'0"))]
 
-#: the CSR writer's hold at its four sites: the two stores, and the state bit
-#: that both crossbar write muxes of the datapath read (review R490-1 F1).
-#: The muxes are not planted alone: on this shape the boot writer drives both
-#: write legs on every busy clock and each mux gives that leg priority, so
-#: neither mux can change a write here (README, "The boot window's guard arms").
-HOLD = "&& !amap_boot_busy_w && !aecp_locked"
-HOLD_MUXES = "  assign o_state.boot_busy = amap_boot_busy_w;"
-HOLD_OUT_STORE = (f"          {HOLD}\n"
-                  "          && cfg_chmap_wr_en && cfg_chmap_wr_side")
-HOLD_IN_STORE = (f"          {HOLD}\n"
-                 "          && cfg_chmap_wr_en && !cfg_chmap_wr_side")
+#: the CSR writer's hold (review R490-1 F1): one decision for both stores and
+#: both crossbars (#1330)
+HOLD = "      && !amap_boot_busy_w && !aecp_locked;\n"
+#: where software's word goes into the input map and into the output map
+CSR_IN = "      if (cfg_chmap_in_w) begin\n"
+CSR_OUT = "      if (cfg_chmap_out_w) begin\n"
 
 
-def unheld(site: str) -> tuple[str, str]:
-    """The edit that removes the hold's term at one site."""
-    return (site, site.replace(HOLD, "&& !aecp_locked"))
+def past_the_hold(site: str, side: str, store: str) -> tuple[str, str]:
+    """The edit that lets one store alone take software's word while the writer is busy."""
+    return (site, f"      if (cfg_chmap_wr_en && {side}cfg_chmap_wr_side && amap_boot_busy_w)\n"
+                  f"        {store};\n{site}")
 
 
 #: the window's end: its terminal, its sweep and the sweep's drain clock
@@ -274,14 +270,15 @@ MUTATIONS = [
      [(WRITER, "  wire amap_boot_wr_w   = 1'b0;")],
      "[DYNMAP] power-on: render RAM keys 2..9 hold the input map", "cmaps"),
     ("dynmap", "the CSR writer is not held while the boot writer is busy",
-     [(HOLD_MUXES, HOLD_MUXES.replace("amap_boot_busy_w", "1'b0")), unheld(HOLD_OUT_STORE),
-      unheld(HOLD_IN_STORE)],
-     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM", "cmaps"),
+     [(HOLD, "      && !aecp_locked;\n")],
+     "[DYNMAP] CSR hold, input: CSR refused in the window and for one sweep after CLOSED", "cmaps"),
     ("dynmap", "the input store alone takes a CSR write while the writer is busy",
-     [unheld(HOLD_IN_STORE)],
+     [past_the_hold(CSR_IN, "!", "amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8] <= cfg_rmap_entry_w")],
      "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM", "cmaps"),
     ("dynmap", "the output store alone takes a CSR write while the writer is busy",
-     [unheld(HOLD_OUT_STORE)],
+     [past_the_hold(CSR_OUT, "", "amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C"
+                                 " +: AMAP_OUT_CLUSTER_W_C]\n"
+                                 "          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0]")],
      "[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM", "cmaps"),
     ("dynmap", "the boot window ignores the CLOSED terminal",
      [(TERMINAL, "if (amap_boot_r && pp_restore_done_w) begin")],

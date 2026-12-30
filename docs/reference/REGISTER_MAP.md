@@ -4347,7 +4347,7 @@ Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#chmap_word
 
 ### CHMAP_STAT register (offset 0x90C) [reset = 0x00000000]
 
-Committed and refused map-word writes.
+Map-word writes passed on to the maps, and refused.
 
 RTL name: `A_CHMAP_STAT`.
 
@@ -4357,7 +4357,7 @@ RTL name: `A_CHMAP_STAT`.
 |---|---|---|---|---|
 | 31:24 | `RESERVED` | R | 0 | Reserved. |
 | 23:16 | `CHMAP_REFUSED` | R | 0 | CSR writes refused while disarmed or entity-locked (saturates) |
-| 15:0 | `CHMAP_COMMITS` | R | 0 | map commits (currently CSR only, wraps) |
+| 15:0 | `CHMAP_COMMITS` | R | 0 | CSR writes passed on to the maps: enabled and not entity-locked at the register edge (wraps). A lock that arrives one clock later, a busy map or a place outside the map can still stop the write. |
 
 ### CHMAP_SNAP register (offset 0x910) [reset = 0xC5000300]
 
