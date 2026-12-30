@@ -30,6 +30,8 @@
 //       one holds ones and each other every second bit, for every ordered pair. The
 //       answer is the OR of several registers, and one that keeps an older word would
 //       show in it, also one that keeps it only while a word that is not zero is read
+//   Z   a reset of one clock clears the answer, whichever register was read before it: the
+//       data port gives 0 from that clock's edge until something is asked for again
 #pragma once
 
 #include <array>
@@ -54,6 +56,7 @@ public:
         range_meets_verdict();
         each_write_moves_its_own();
         read_behind_read();
+        reset_clears_the_answer();
         bool ok = true;
         for (const Tally& t : tallies_) ok = t.report() && ok;
         return ok;
@@ -389,6 +392,29 @@ private:
         }
     }
 
+    // Each register in turn gives ones as the last answer before the reset, so each group of the answer does.
+    void reset_clears_the_answer() {
+        now_ = &tallies_[8];
+        constexpr int CLOCKS_AFTER = 3;   // as many as an answer needs that is still under way, and one more
+        const auto expect_nothing = [&](unsigned offset) {
+            now_->expect(b_.answer() == 0u, offset, "Z the data port after a reset", b_.answer(), 0u);
+        };
+        b_.reset();
+        for (unsigned k = 0; k < STORED_WORDS; ++k) {
+            now_->attempt(k);
+            set_up(STORED[k].offset, 0xFFFFFFFFu);
+            expect_stored(k, 0xFFFFFFFFu, "Z the last register read before the reset");
+            b_.hold_reset(true);
+            b_.tick();
+            expect_nothing(STORED[k].offset);
+            b_.hold_reset(false);
+            for (int clock = 0; clock < CLOCKS_AFTER; ++clock) {
+                b_.tick();
+                expect_nothing(STORED[k].offset);
+            }
+        }
+    }
+
     // After a reset every stored register holds this.
     void fill(std::uint32_t value) {
         b_.reset();
@@ -434,13 +460,14 @@ private:
     }
 
     Bench& b_;
-    std::array<Tally, 8> tallies_{Tally{"L1 a read right behind a write gives the new value"},
+    std::array<Tally, 9> tallies_{Tally{"L1 a read right behind a write gives the new value"},
                                   Tally{"L2 writes at every clock each land"},
                                   Tally{"L3 a status read right behind its write shows it"},
                                   Tally{"L4 a write in a reset is gone after it"},
                                   Tally{"L5 irq_o follows its cause and its enable"},
                                   Tally{"L6 a MAAP frame is judged by the range in time"},
                                   Tally{"L7 a write moves its own register only"},
-                                  Tally{"P a read gives its own register's word, whichever was read before it"}};
+                                  Tally{"P a read gives its own register's word, whichever was read before it"},
+                                  Tally{"Z a reset clears the answer of the last read"}};
     Tally* now_ = tallies_.data();   // the running check's
 };

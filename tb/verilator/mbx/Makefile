@@ -23,7 +23,7 @@
 #                    rtl-fast's publication-census job, so it is not in `make`
 #   make mutants   - every planted RTL defect, after both positive controls
 #   make run-decode - the emitted register decode against the contract, every
-#                    word of the window, on four contracts, and its planted
+#                    word of the window, on five contracts, and its planted
 #                    defects (decode_check.py, #1321); part of `make`
 #   make run-dma   - the split placement's record mover (KL_mbx_dma) on its
 #                    own bench (dma_main.cpp)
@@ -188,7 +188,7 @@ run-if2: if2-gen | stack-pin
 DMA_RTL    = $(RTL_DIR)/KL_mbx_pkg.sv $(RTL_DIR)/KL_mbx_dma.sv
 DMA_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx_dma,$(VFLAGS)))
 
-# The emitted register decode against the contract, on four contracts, and its
+# The emitted register decode against the contract, on five contracts, and its
 # planted defects (#1321). KL_mbx is its own top here: no adapter, no BENCH_P.
 # The bench reads the decode's own signals, so they stay visible.
 DECODE_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx,$(VFLAGS))) --public-flat-rw

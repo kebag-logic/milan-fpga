@@ -413,7 +413,10 @@ places the registers take on the routed chip:
 | 3 | the face block's entry tables |
 
 A register in a wrong group would still read right, because the four are
-ORed. So `read_mux_findings` checks the group of every word, too. To move a
+ORed. So `read_mux_findings` checks the group of every word, too, and the
+generator refuses an entry table's register outside its table's group, and any
+other register in one. Between groups 0 and 1 it has no rule: a new register
+without a group is in group 0. To move a
 register to another group, change its term in `read_terms`
 ([`mailbox_skeleton.py`](../../sw/mailbox/mailbox_skeleton.py)) and generate
 the skeleton again.

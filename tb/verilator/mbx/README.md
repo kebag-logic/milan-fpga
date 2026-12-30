@@ -57,10 +57,11 @@
    index (#927);
 8. `run-decode`: the register decode and access of the emitted `KL_mbx.sv`
    against the contract (#1321, [`decode_check.py`](decode_check.py),
-   [`decode_main.cpp`](decode_main.cpp)). It runs on four contracts, because
+   [`decode_main.cpp`](decode_main.cpp)). It runs on five contracts, because
    a decode can be right for the tree's and wrong for another the generator
-   accepts: the tree's, two interfaces, a half-empty bound-talker table, and a
-   publication block at another base. [Its checks](#the-decode-on-its-own) and
+   accepts: the tree's, two interfaces, a half-empty bound-talker table, a
+   publication block at another base, and tables of five entries with the other
+   two blocks at another base. [Its checks](#the-decode-on-its-own) and
    their planted defects are below.
 
 `make census` runs [`publication_census.py`](../../../sw/mailbox/publication_census.py)
@@ -558,6 +559,7 @@ number of each named read select.
 | L6 | a write of the MAAP range counts up to the clock of a frame's last byte, tried at thirteen clocks around it |
 | L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no stored register |
 | P | a stored register read behind a read of any other gives its own word alone: one holds ones and each other every second bit, for every ordered pair. The answer is the OR of four registers, and one that keeps an older word shows in it, also one that keeps it only while a word that is not zero is read |
+| Z | a reset of one clock clears the data port, whichever stored register was read last before it, and the port stays 0 until something is asked for again |
 | L8 | at every edge of all the others: a write or a ring's read is answered after one clock, a register's read after two, and nothing else is |
 
 What the checks look at, port by port. `run-decode` looks at the decode; what
@@ -566,7 +568,7 @@ says that none of them looks.
 
 | Port of `KL_mbx` | In `run-decode` | In the suite |
 |---|---|---|
-| `rst_n` | L4 | R0, B3, P5, F10, X3, Y4 |
+| `rst_n` | L4, Z | R0, B3, P5, F10, X3, Y4 |
 | `host_req_i` | L8: an answer for each request, and none without | every check |
 | `host_we_i` | W, R, L7 | every check |
 | `host_addr_i`, a write | W for the three blocks and the transmit rings; L7 for every word | R1, P1, F1 |
@@ -574,7 +576,7 @@ says that none of them looks.
 | `host_wdata_i` | L1, L2, L7 for every stored register; W for the transmit rings | R1, P1, F1, X0 |
 | `host_be_i` | L7 for every stored register, GO and the timer's command; W for the transmit rings; L3 for BUS_ERR | R2, P4, F7 |
 | `host_ack_o` | L8 | every check |
-| `host_rdata_o`, a stored register | L1, L2, L7, P | R1, P1, F1 |
+| `host_rdata_o`, a stored register | L1, L2, L7, P, Z | R1, P1, F1 |
 | `host_rdata_o`, a ring's word | R | Q0, E0, B0 |
 | `host_rdata_o`, a read-only register | BUS_ERR, BUSY, ERR, EVT, GM_LO, GM_HI and DOMAIN in L3, L4, L7 and G; of the others the select only (S) | ID, CAPS and NOW_MS R0; LINK E3; RX_HEAD and TX_TAIL T0, X1; EVT_HEAD H2; FILTER_MISMATCH Q9; the face block's status and answers F3, F4; the four counters of every channel N0 |
 | `irq_o` | L5, for ERR | R2 for ERR, F1 for a receive ring, E0 for the event ring |
@@ -587,7 +589,7 @@ says that none of them looks.
 | `evt_i` | G, for the grandmaster's identity and domain | E0 to E3, G0, G1, F8, F9 |
 
 The suite builds the tree's contract and the one of two interfaces. So with
-eight talkers, and with the moved base, nothing looks at the dashes, and of a
+eight talkers, with the moved base and with five sinks nothing looks at the dashes, and of a
 read-only register whose value the third column has, only the select is judged.
 
 A run counts only when each check has reported once and has compared something
@@ -601,8 +603,15 @@ checks it names. Two are in the generator's list of read selects, so the
 circuit and that list are wrong together: a register left out, and two
 counters at each other's address. Two are in the bench, which then leaves out
 the last word, or looks at an answer only when one is due: no check fails, and
-the record must have exactly the faults that follow. A run without all four
-contracts and all forty-seven defects does not start.
+the record must have exactly the faults that follow. A run without all five
+contracts and all fifty-four defects does not start.
+
+Six defects stand in the contract of five sinks, because the other four cannot
+show them. There each publication and face table has sixteen entries: a span that
+is not rounded up to a power of two is the same number, and no entry lies past
+the last sink. And there the face block and the talkers' tables start at an even
+multiple of their stride, so with two interfaces an interface taken from the
+offset's low bit is the right one.
 
 ## Run
 

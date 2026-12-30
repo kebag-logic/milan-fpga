@@ -6,7 +6,7 @@ The multiplexer is an AND-OR: a select for each register, and the selected
 words ORed in four groups. ``text_arms`` changes that block in a copy of the
 skeleton, and the cross-check must name each change. ``refusals`` gives the
 generator a contract with two registers at one offset, or a list of registers
-with one in a group that does not exist, and it must refuse to write a
+with one in a group that is not its place, and it must refuse to write a
 skeleton at all. ``gen_mailbox.py --selftest`` runs both.
 """
 
@@ -64,8 +64,9 @@ OVERLAP_ARMS = (
 )
 
 
-#: Registers whose word would be in no OR (#1321), so that they would read 0: (the register, the group it is put in).
-GROUP_ARMS = (("NOW_MS", 4), ("SID_LO", -1))
+#: Registers in a wrong group (#1321): (the register, the group it is put in). In group 4 or -1 its word would be in no
+#: OR and read 0. In 0 or 2 it would read right, and its path would be long again.
+GROUP_ARMS = (("NOW_MS", 4), ("SID_LO", -1), ("SID_LO", 0), ("NOW_MS", 2))
 
 
 def _changed(texts: dict[str, str], old: str, new: str) -> dict[str, str]:

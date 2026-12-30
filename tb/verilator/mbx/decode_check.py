@@ -27,12 +27,15 @@ What each word must do is worked out here from the contract alone. The
 generator is asked only which number the read select of that name has.
 
 THE CONTRACTS. A decode can be right for the tree's contract and wrong for
-another one that the generator accepts, so four are built:
+another one that the generator accepts, so five are built:
   tree               the tracked contract; every entry table is full
   two-interfaces     the variant the mailbox suite builds
   eight-talkers      a table that is half empty: its unused entries are holes
   moved-publication  two interfaces and a base whose interface bits do not
                      start at 0
+  five-sinks         two interfaces, five sinks and five talkers: a table that
+                     does not end at a power of two; and a face and a
+                     bound-talker block at an odd multiple of their stride
 
 ``--selftest`` plants one defect at a time in the emitted text and requires
 exactly the checks it names to fail on it. Two defects are in the generator's
@@ -72,12 +75,12 @@ from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, Register, load, wi
 from mailbox_types import side_types  # noqa: E402
 
 #: The bench's checks, in the order it reports them.
-CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "L8")
+CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "Z", "L8")
 #: What the receiver takes on its port bnd_reg_i for each bound-talker register (KL_mbx_rx.sv).
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
-CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication")
-PLANTS = 47
+CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication", "five-sinks")
+PLANTS = 54
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -90,6 +93,8 @@ def contracts() -> dict[str, Contract]:
         "two-interfaces": two,
         "eight-talkers": with_interfaces(dataclasses.replace(tree, bound_talkers=8), 1),
         "moved-publication": with_interfaces(dataclasses.replace(two, pub_base=0x0A00), 2),
+        "five-sinks": with_interfaces(dataclasses.replace(two, pub_sinks=5, bound_talkers=5, face_base=0x6400,
+                                                          bnd_base=0x280, bnd_stride=0x80), 2),
     }
 
 
@@ -127,14 +132,32 @@ DEFECTS = (
     Defect("the read side takes the interface from the offset without its base", "moved-publication",
            r"        rd_pub_if_w = MBX_IF_W_C'\(i\)",
            r"        rd_pub_if_w = MBX_IF_W_C'(rd_off_w >> $clog2(MBX_PUB_STRIDE_C))", 1,
-           ("R", "L1", "L2", "L4", "L7", "P")),
+           ("R", "L1", "L2", "L4", "L7", "P", "Z")),
     Defect("the write side takes the interface from the offset without its base", "moved-publication",
            r"    pub_if_w   = MBX_IF_W_C'\(rel >>", r"    pub_if_w   = MBX_IF_W_C'(off_w >>", 1,
-           ("W", "L1", "L2", "L4", "L7", "P")),
+           ("W", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("a sink table's span is not rounded up to a power of two", "five-sinks",
+           r"1 << \$clog2\((MBX_N_PUB_SINKS_C \* MBX_(?:PUB|FACE)_SINK_STRIDE_C)\)", r"\1", 2,
+           ("R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("the entries past the last sink answer", "five-sinks",
+           r"entry < AW2_C'\(MBX_N_PUB_SINKS_C\) && ", "", 4, ("W", "R", "S", "L7")),
+    Defect("the read side takes the face block's interface from the offset without its base", "five-sinks",
+           r"        rd_face_if_w = MBX_IF_W_C'\(i\)",
+           r"        rd_face_if_w = MBX_IF_W_C'(rd_off_w >> $clog2(MBX_FACE_STRIDE_C))", 1,
+           ("R", "L1", "L2", "L3", "L4", "L7", "P", "Z")),
+    Defect("the write side takes the face block's interface from the offset without its base", "five-sinks",
+           r"    face_if_w   = MBX_IF_W_C'\(rel >>", r"    face_if_w   = MBX_IF_W_C'(off_w >>", 1,
+           ("W", "L1", "L2", "L3", "L4", "L7", "P", "Z")),
+    Defect("the read side takes the talkers' interface from the offset without its base", "five-sinks",
+           r"        rd_bnd_if_w = MBX_IF_W_C'\(i\)",
+           r"        rd_bnd_if_w = MBX_IF_W_C'(rd_off_w >> $clog2(MBX_BND_STRIDE_C))", 1, ("R",)),
+    Defect("the write side takes the talkers' interface from the offset without its base", "five-sinks",
+           r"    bnd_if_w    = MBX_IF_W_C'\(rel >>", r"    bnd_if_w    = MBX_IF_W_C'(off_w >>", 1,
+           ("W",)),
     Defect("the read side alone names a wrong sink entry", "tree",
-           r"(rd_pub_k_w    = PUB_KW_C'\(entry)\)", r"\1 ^ 1)", 1, ("R", "L1", "L2", "L4", "L7", "P")),
+           r"(rd_pub_k_w    = PUB_KW_C'\(entry)\)", r"\1 ^ 1)", 1, ("R", "L1", "L2", "L4", "L7", "P", "Z")),
     Defect("the write side alone names a wrong source entry", "tree",
-           r"( pub_s_w    = PUB_SW_C'\(src_entry)\)", r"\1 ^ 1)", 1, ("W", "L1", "L2", "L4", "L7", "P")),
+           r"( pub_s_w    = PUB_SW_C'\(src_entry)\)", r"\1 ^ 1)", 1, ("W", "L1", "L2", "L4", "L7", "P", "Z")),
     Defect("the write side takes a hole of a bound entry for its first register while a write stands", "tree",
            r"(in_entry == AW2_C'\(MBX_BND_REG_BOUND_EN_C\))\);\n  end : bound_decode",
            r"\1 || (wr_w && in_entry == AW2_C'(12)));\n  end : bound_decode", 1, ("W", "L7")),
@@ -158,7 +181,7 @@ DEFECTS = (
            r"(rd_hit_w\[1\] = rd_off_w == AW2_C'\()MBX_REG_CAPS_C", r"\1MBX_REG_TMR_CMD_C", 1, ("S",)),
     Defect("no read is taken", "tree",
            r"(assign rd_w      = host_req_i && !host_we_i);", r"\1 && 1'b0;", 1,
-           ("R", "S", "G", "L1", "L2", "L3", "L4", "L6", "L7", "P", "L8")),
+           ("R", "S", "G", "L1", "L2", "L3", "L4", "L6", "L7", "P", "Z", "L8")),
     Defect("the event ring answers one word past its end", "tree",
            r"(MBX_EVT_BASE_C \+ 4 \* MBX_EVT_WORDS_C)\)", r"\1 + 4)", 1, ("R", "L8")),
     Defect("a read right behind another access is lost", "tree",
@@ -168,6 +191,8 @@ DEFECTS = (
            r"if \(rd_q_r\) rd_group_r <= rd_group_w;",
            "if (rd_q_r) begin rd_group_r <= rd_group_w;"
            " if (rd_group_w[2] != '0) rd_group_r[0] <= rd_group_r[0]; end", 1, ("P",)),
+    Defect("a reset clears the first group of the answer only", "tree",
+           r"rd_group_r  <= '0;", "rd_group_r[0] <= '0;", 1, ("Z",)),
     Defect("a write right behind another access is lost", "tree",
            r"(assign wr_w      = host_req_i && host_we_i && \(host_be_i == 4'hF\));", r"\1 && !host_ack_o;", 1,
            ("L2", "L3")),
@@ -196,7 +221,7 @@ DEFECTS = (
     Defect("every answer comes a clock late", "tree", r"  assign host_ack_o = ack_r;",
            "  logic ack_late_r;\n  always_ff @(posedge clk_i) ack_late_r <= ack_r;\n"
            "  assign host_ack_o = ack_late_r;", 1,
-           ("L1", "L2", "L3", "L4", "L6", "L7", "P", "L8")),
+           ("L1", "L2", "L3", "L4", "L6", "L7", "P", "Z", "L8")),
     Defect("every answer stands a clock longer", "tree", r"  assign host_ack_o = ack_r;",
            "  logic ack_late_r;\n  always_ff @(posedge clk_i) ack_late_r <= ack_r;\n"
            "  assign host_ack_o = ack_r || ack_late_r;", 1, ("L8",)),
@@ -507,7 +532,8 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
              # that are not all four, looked at in the stored registers, each BUSY, EVT_HEAD and BUS_ERR
              "L7": 2 * 2 * (words + stored + readable + 4 * stored + (readable - stored))
                    + 2 * 15 * (stored + commits + 2),
-             "P": stored * (stored - 1)}             # each ordered pair
+             "P": stored * (stored - 1),             # each ordered pair
+             "Z": stored}
     return {**count, "L8": sum(count.values()) - count["S"]}
 
 

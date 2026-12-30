@@ -614,13 +614,21 @@ READ_TERM = re.compile(r"^    (?:rd_group_w\[(\d+)\] = |              \| )"
                        r"\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\(([^?]+)\)\)(;?)$")
 
 
+#: The word of an entry table's term: its block's storage, indexed by the interface and by the entry.
+ENTRY_WORD = re.compile(r"\b(pub|face)_\w+_r\[\w+\]\[\w+_[sk]_w\]")
+ENTRY_GROUPS = {"pub": PUB_ENTRY_GROUP, "face": FACE_ENTRY_GROUP}
+
+
 def grouped_terms(terms: list[ReadTerm]) -> list[list[int]]:
-    """The numbers of each group's terms, in order. A term in a group that is not there would be in no OR and read 0,
-    and a group without a term would have no OR: both are refused."""
+    """The numbers of each group's terms, in order. Refused: a register of an entry table outside its table's group,
+    and any other register in a table's group. It would read right, but its path would be long again. So is a group
+    that is not there, whose words would be in no OR and read 0, and a group without a register."""
     for t in terms:
-        if t.group not in range(len(READ_GROUPS)):
+        table = ENTRY_WORD.search(t.value)
+        places = {ENTRY_GROUPS[table[1]]} if table else {GLOBAL_GROUP, SINGLE_GROUP}
+        if t.group not in places:
             raise ContractError(f"{t.label} is in group {t.group} of the register read multiplexer, "
-                                f"which has groups 0 to {len(READ_GROUPS) - 1}")
+                                f"where its place is {' or '.join(map(str, sorted(places)))}")
     groups = [[k for k, t in enumerate(terms) if t.group == g] for g in range(len(READ_GROUPS))]
     if not all(groups):
         raise ContractError("a group of the register read multiplexer has no register")
