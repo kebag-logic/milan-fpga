@@ -46,9 +46,13 @@ module tb_gptp_ab #(
     output wire [15:0] tap_drop_o,
     output wire [15:0] rx_drop_o,
     output wire [15:0] ev_drop_o,
-    output wire [15:0] txts_lost_o,
     output wire        arrival_v_o,        //! pulse: a received frame has its stamp
     output wire [63:0] arrival_ns_o,       //! that stamp, a time of the PHC
+    output wire        sent_v_o,           //! pulse: the engine takes the stamp of a frame that left
+    output wire  [3:0] sent_type_o,        //! its messageType and sequenceId
+    output wire [15:0] sent_seq_o,
+    output wire [63:0] sent_ns_o,          //! that stamp, a time of the PHC
+    output wire        sent_ok_o,          //! 0: no time can be given
     output wire        parse_v_o           //! pulse: the parser begins with the next of those frames
 );
   //! 20 ns a clock at 50 MHz, Q8.24
@@ -138,9 +142,16 @@ module tb_gptp_ab #(
       .pub_disc_o(disc_w),
       .dbg_tap_drop_o(tap_drop_o), .dbg_rx_drop_o(rx_drop_o), .dbg_ev_drop_o(ev_drop_o), .dbg_busy_o(),
       .dbg_rx_ts_o(), .dbg_tspush_v_o(arrival_v_o), .dbg_tspush_o(arrival_ns_o), .dbg_tspop_v_o(parse_v_o),
-      .dbg_txts_lost_o(txts_lost_o), .dbg_txts_disc_o(), .dbg_txts_barr_o(), .dbg_txts_stall_o(),
+      .dbg_txts_lost_o(), .dbg_txts_disc_o(), .dbg_txts_barr_o(), .dbg_txts_stall_o(),
       .dbg_txts_phcl_o(), .dbg_txts_dirt_cyc_o(), .dbg_txts_state_o(), .dbg_txts_torn_o()
   );
+
+  //! the stamps of the frames that left, where the engine takes them
+  assign sent_v_o    = u_plane.eng_txts_valid_w & u_plane.eng_txts_ready_w;
+  assign sent_type_o = u_plane.eng_txts_type_w;
+  assign sent_seq_o  = u_plane.eng_txts_seq_w;
+  assign sent_ns_o   = u_plane.eng_txts_ns_w;
+  assign sent_ok_o   = u_plane.eng_txts_ok_w;
 
   KL_ptp_clock_validity #(.QTICK_CYC_P(CLK_HZ_P / 4), .FABRIC_GPTP_P(1'b1)) u_validity (
       .clk_i, .rst_n,

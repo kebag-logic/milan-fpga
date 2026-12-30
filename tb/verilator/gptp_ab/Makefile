@@ -44,7 +44,7 @@ SRCS = tb_gptp_ab.sv \
        $(GPTP_DIR)/hdl/common/KL_gptp_timer.sv \
        $(GPTP_DIR)/hdl/top/KL_gptp_engine.sv
 CPP  = sim_main.cpp
-HDRS = station.h bench.h peer.h
+HDRS = station.h judge.h plane.h bench.h peer.h
 
 .PHONY: all short check figures list mutants print-inputs clean
 

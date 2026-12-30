@@ -40,12 +40,16 @@ inline const char *name_of(unsigned type)
 }
 // places in a frame, from the destination address
 constexpr size_t kType = 14;
+constexpr size_t kLength = 16;
 constexpr size_t kFlags = 20;
 constexpr size_t kCorrection = 22;
 constexpr size_t kSourcePort = 34;
 constexpr size_t kSequence = 44;
 constexpr size_t kBody = 48;
 constexpr size_t kRequestingPort = 58;
+constexpr size_t kTlv = 58;         // of a Follow_Up
+constexpr size_t kGrandmaster = 67;  // of an Announce: grandmasterIdentity
+constexpr size_t kRateOffset = 68;  // in it: cumulativeScaledRateOffset
 
 inline void put_be(Bytes &f, size_t at, uint64_t v, unsigned n)
 {
@@ -61,6 +65,31 @@ inline uint64_t get_be(const Bytes &f, size_t at, unsigned n)
 }
 inline unsigned type_of(const Bytes &f) { return f[kType] & 0xFu; }
 inline uint16_t sequence_of(const Bytes &f) { return uint16_t(get_be(f, kSequence, 2)); }
+
+// The least messageLength of a type (IEEE 802.1AS-2011 11.4.3 to 11.4.7, 10.5.3); of others the header.
+inline size_t least_length(unsigned type)
+{
+	switch (type) {
+	case kSync: return 44;
+	case kPdelayReq:
+	case kPdelayResp:
+	case kPdelayRespFollowUp: return 54;
+	case kFollowUp:
+	case kAnnounce: return 76;
+	default: return 34;
+	}
+}
+// Is this a whole message? messageLength says where it ends (11.4.2.2), and nothing behind that end is part of it. A
+// Follow_Up has its information TLV (11.4.4.3). The one place that decides: no reader sees a frame that is not whole.
+inline bool whole(const Bytes &f)
+{
+	if (f.size() < 14 + 34 || get_be(f, 12, 2) != 0x88F7 || f[kType] >> 4 != 1 || (f[kType + 1] & 0xF) != 2)
+		return false;
+	const size_t length = get_be(f, kLength, 2);
+	if (length < least_length(type_of(f)) || f.size() < 14 + length)
+		return false;
+	return type_of(f) != kFollowUp || (get_be(f, kTlv, 4) == 0x0003001C && get_be(f, kTlv + 4, 6) == 0x0080C2000001);
+}
 
 struct PortIdentity {
 	uint64_t clock;
@@ -135,10 +164,10 @@ public:
 	{
 		Bytes f = message(kFollowUp, 76, seq, 2, -3);
 		put_time(f, sent, gm.residence);
-		put_be(f, 58, 0x0003001C, 4);  // organization extension, 28 octets
-		put_be(f, 62, 0x0080C2000001, 6);
+		put_be(f, kTlv, 0x0003001C, 4);  // organization extension, 28 octets
+		put_be(f, kTlv + 4, 0x0080C2000001, 6);
 		const Real ratio = gm.clock.rate() / local_rate - 1;
-		put_be(f, 68, uint32_t(int32_t(std::floor(ratio * 0x1p41L))), 4);  // cumulativeScaledRateOffset, 11.4.4.3.6
+		put_be(f, kRateOffset, uint32_t(int32_t(std::floor(ratio * 0x1p41L))), 4);  // 11.4.4.3.6
 		put_be(f, 72, gm.time_base, 2);
 		return f;
 	}
@@ -181,7 +210,7 @@ private:
 		put_be(f, 12, 0x88F7, 2);
 		f[kType] = uint8_t(0x10 | type);
 		f[15] = 0x02;
-		put_be(f, 16, length, 2);
+		put_be(f, kLength, length, 2);
 		put_be(f, kSourcePort, port_.clock, 8);
 		put_be(f, kSourcePort + 8, port_.port, 2);
 		put_be(f, kSequence, seq, 2);

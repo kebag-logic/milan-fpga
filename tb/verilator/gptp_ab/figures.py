@@ -14,18 +14,20 @@ One run says little: the phase of the transmit clock against the datapath's move
 runs eight times, the link delays four times, each with another phase, another launch time and another peer. The
 table gives the median, the least and the most.
 
-A run's record is its output behind a seal: the hashes of the program and of the microcode that it loads, and the
-run's arguments. Its last line says where the run ended. A record with another seal, without that line or with a
-figure too few is refused.
+A run's record is its output behind a seal: the hashes of the program, of the microcode that it loads and of the
+output itself. The output names the run's arguments and where it ended. `read` is the one place that takes a record: it
+refuses one that is not whole, in any part.
 
 `table` keeps the records in D and does not repeat a run that has one, so a stopped table goes on where it was. One
-record that is refused stops it. With --build it makes the bench first, for a caller that
-starts scripts and not make (scripts/night_list.py).
+record that is refused stops it, and so does a second table on the same D. With --build it makes the bench first, for a
+caller that starts scripts and not make (scripts/night_list.py).
 """
 
 import argparse
+import fcntl
 import hashlib
 import math
+import os
 import statistics
 import subprocess
 import sys
@@ -54,6 +56,8 @@ class Case:
 CASES = (
     *(Case(f"slave, grandmaster at {ppm:+d} ppm", "slave", (f"ppm={ppm}",)) for ppm in (40, -25, 100, -100)),
     Case("slave, with the flood", "slave", ("ppm=40", "flood=1")),
+    Case("slave at +100 ppm, the peer answers after 10 ms", "slave", ("ppm=100", "answer_us=10000")),
+    Case("slave, the peer repeats former messages", "slave", ("ppm=40", "repeats=1")),
     *(Case(f"grandmaster, slave at {ppm:+d} ppm", "master", (f"ppm={ppm}",)) for ppm in (40, -100)),
     Case("grandmaster, with the flood", "master", ("ppm=40", "flood=1")),
     Case("a better grandmaster appears", "better"),
@@ -76,6 +80,42 @@ class Figure:
 #: a run's end in seconds, less its option `seconds`: the link's start, 6 s to the event, and the event's own part
 ENDS = {"slave": 6.1, "master": 6.1, "better": 6.1, "silent": 12.1, "nosync": 12.1, "linkdown": 7.1}
 SECONDS = 6.0  # that option's default
+START, SETTLE = 0.1, 2.0  # the link's start, and from the lock to the first offset that counts
+
+
+def three(name: str, unit: str) -> dict[str, str]:
+    """The least, mean and most of one row of numbers."""
+    return {f"{name}.{part}": unit for part in ("least", "mean", "most")}
+
+
+def owed(name: str) -> dict[str, str]:
+    """The intervals of a message that is owed by time, and the longest time without one."""
+    return {**three(f"{name}.interval", "ms"), f"{name}.gap": "ms"}
+
+
+#: what `messages.` counts: the implementation owes each of its messages once, whole, and a stamp for each that has one
+FAULTS = ("missing", "double", "foreign", "malformed", "unstamped")
+STEADY = {
+    "lock": "s", "as_capable": "s", "offset.peak": "ns", "offset.rms": "ns", "offset.mean": "ns",
+    **three("pdelay.error", "ns"), "rate.mean": "ppm", "rate.width": "ppm", "rate.largest_change": "ppm",
+    "clock.steps": "count", "tu.first": "s", "tu.settled": "s", **three("turnaround", "us"), **owed("request"),
+    **three("stamp.arrival", "ns"), **three("stamp.ingress", "ns"), **three("stamp.egress", "ns"),
+    **three("stamp.request", "ns"), "stamps.lost": "count", "requests.asked": "count", "requests.answered": "count",
+    "requests.bursts": "count", "frames.dropped": "count", "frames.dropped_others": "count",
+    **{f"messages.{fault}": "count" for fault in FAULTS}}
+QUIET = {
+    "before.lock": "s", "quiet.announces": "count", "tu.on": "s", "tu.timeout": "s", "grandmaster": "s",
+    "grandmaster.timeout": "s", **owed("sync"), "identity.changes": "count", "holdover.peak.0.25s": "ns",
+    "holdover.peak.0.50s": "ns", "holdover.peak.1.00s": "ns", "holdover.peak.2.00s": "ns", "holdover.peak.5.00s": "ns",
+    "again.identity": "s", "again.lock": "s"}
+#: the figures of each run, with their units: a record has these and no others
+FIGURES = {
+    "slave": STEADY,
+    "master": {**STEADY, **owed("announce"), **owed("sync"), **three("sync.to_follow_up", "us"),
+               "sync.rate_error": "ppm"},
+    "better": {"before.lock": "s", "new.identity": "s", "tu.on": "s", "tu.length": "s", "new.lock": "s"},
+    "silent": QUIET, "nosync": QUIET,
+    "linkdown": {"before.lock": "s", "capable.off": "s", "capable.on": "s", "tu.on": "s", "again.lock": "s"}}
 
 
 class Refused(Exception):
@@ -86,42 +126,61 @@ class Refused(Exception):
 class Run:
     """What one record says."""
     figures: dict[str, Figure]
-    faults: tuple[str, ...]  # messages of the plane that are missing, double or foreign
+    faults: tuple[str, ...]  # each message that is at fault, with its fault
 
 
-def seal(arguments: list[str], suite: Path = HERE) -> str:
-    """The first line of a record: what ran."""
-    program, microcode = (hashlib.sha256((suite / name).read_bytes()).hexdigest()
-                          for name in (BINARY.relative_to(HERE), "gptp_ucode.hex"))
-    return f"RUN {program} {microcode} {' '.join(arguments)}"
+def seal(output: str, suite: Path = HERE) -> str:
+    """The record of a run: its output behind the hashes of what made it and of itself."""
+    made_by = (hashlib.sha256((suite / name).read_bytes()).hexdigest()
+               for name in (BINARY.relative_to(HERE), "gptp_ucode.hex"))
+    return f"SEAL {' '.join(made_by)} {hashlib.sha256(output.encode()).hexdigest()}\n{output}"
 
 
 def read(record: str, arguments: list[str], suite: Path = HERE) -> Run:
-    """The figures of a record, if it is complete and of this run, this program and this microcode."""
-    first, *lines = record.splitlines() or [""]
-    if first != seal(arguments, suite):
-        raise Refused("it is of another program, microcode or run")
-    figures = {}
-    for line in lines:
-        if line.startswith("FIGURE "):
-            _, name, value, unit = line.split()
-            figures[name] = Figure(math.nan if value == "none" else float(value), unit)
+    """The figures of a record, if it is whole and of this run, this program and this microcode."""
+    output = record.partition("\n")[2]
+    if record != seal(output, suite):
+        raise Refused("it is of another program or microcode, or it was changed or cut")
     options = dict(argument.split("=") for argument in arguments[1:])
     end = ENDS[arguments[0]] + float(options.get("seconds", SECONDS))
+    lines = output.splitlines()
     # the offset is taken once a millisecond, so there are as many samples
-    if not lines or lines[-1] != f"END {end:.6f} {round(end * 1000)} {len(figures)}":
-        raise Refused(f"it does not end at {end:g} s with all its samples and figures")
-    return Run(figures, tuple(line.removeprefix("FAULT ") for line in lines if line.startswith("FAULT ")))
+    for place, name, expected in ((0, "begin", f"RUN {' '.join(arguments)}"),
+                                  (-1, "end", f"END {end:.6f} {round(end * 1000)}")):
+        if len(lines) < 2 or lines[place] != expected:
+            raise Refused(f"it does not {name} with '{expected}'")
+    figures, faults = {}, []
+    for line in lines[1:-1]:
+        match line.split():
+            case ["FIGURE", name, value, unit] if name not in figures:
+                figures[name] = Figure(math.nan if value == "none" else float(value), unit)
+            case ["FAULT", *fault]:
+                faults.append(" ".join(fault))
+            case _:
+                raise Refused(f"'{line}' has no place in it, or not a second time")
+    if wrong := {name: figure.unit for name, figure in figures.items()}.items() ^ FIGURES[arguments[0]].items():
+        names = ", ".join(sorted({name for name, _ in wrong}))
+        raise Refused(f"these figures are missing, unknown or in another unit: {names}")
+    if "offset.peak" in figures:
+        # no offset is the finding that the clock did not lock in time, and never a gap in the record
+        late = not figures["lock"].value + SETTLE < end - START - 1e-6
+        if math.isnan(figures["offset.peak"].value) != late:
+            raise Refused(f"its lock is {figures['lock'].value:g} s and its offset {figures['offset.peak'].value:g} ns")
+        if sum(figures[f"messages.{fault}"].value for fault in FAULTS) != len(faults):
+            raise Refused("it does not name as many faults as it counts")
+    return Run(figures, tuple(faults))
 
 
 def simulate(arguments: list[str], suite: Path = HERE) -> str:
     """The record of one run, of the bench built in `suite`. A run that breaks raises; its words are the exception's."""
-    first = seal(arguments, suite)  # before the run, so a bench that is built anew meanwhile is seen
+    before = seal("", suite)
     done = subprocess.run([str(suite / BINARY.relative_to(HERE)), *arguments], cwd=suite, capture_output=True,
                           text=True, check=False)
     if done.returncode:
         raise RuntimeError(f"{' '.join(arguments)}: exit {done.returncode}: {done.stderr.strip()}")
-    record = f"{first}\n{done.stdout}"
+    if seal("", suite) != before:
+        raise RuntimeError(f"{' '.join(arguments)}: the bench was built anew during the run")
+    record = seal(done.stdout, suite)
     read(record, arguments, suite)
     return record
 
@@ -141,70 +200,101 @@ class Limit:
         return self.low <= got.value <= self.high
 
 
-#: the one run of the default target: about 0.9 s are left behind the lock and the 2 s that settle it
-SLAVE = ("slave", "seconds=0")
-MASTER = ("master", "seconds=1")
+#: A run that judges the lock goes on for 3 s after the latest one that its limit allows: 2 s that settle it and 1 s, 8
+#: Sync, of offsets that count. `better` has 1 s, in which the new lock must hold. seconds = limit + 3 - 6, limit + 1.
+SLAVE = ("slave", "seconds=2")
+MASTER = ("master", "seconds=3")
 FLOOD = ("slave", "flood=1", "seconds=1")
-BETTER = ("better", "seconds=3")
-LINK = ("linkdown", "seconds=1")
+BETTER = ("better", "seconds=4")
+LINK = ("linkdown", "seconds=6")
+#: The partner that is slow, at the largest rate difference: without the rate ratio of (11-5) the delay is 500 ns wrong.
+SLOW = ("slave", "ppm=100", "answer_us=10000", "seconds=2")
+#: The partner that sends former messages once more, for the last 3 s.
+REPEATS = ("slave", "repeats=1", "seconds=8")   # five exchanges lost in a row end asCapable; then 3 s without it
 #: these two end 1 s after the event; the table lets the grandmaster come back after 6 s
 SILENT = ("silent", "seconds=-5")
 NOSYNC = ("nosync", "seconds=-5")
 
 
 def exchanges(run: tuple[str, ...]) -> tuple[Limit, ...]:
-    """No message of the plane is missing, double or foreign."""
-    return tuple(Limit(run, f"messages.{what}", 0, 0, "IEEE 802.1AS-2011 11.4.2.6: each has its partner, once")
-                 for what in ("missing", "double", "foreign"))
+    """Each message of the implementation has its partner and its stamp, once, and is whole."""
+    return tuple(Limit(run, f"messages.{what}", 0, 0, "IEEE 802.1AS-2011 11.4.2: whole, with its partner, once")
+                 for what in FAULTS)
 
 
-#: Each limit says where it is from: a clause, a calculation, or "ours" where no text sets a number. Ours have room on
-#: each side of what these runs gave.
+def by_time(run: tuple[str, ...], name: str, least: float, most: float) -> tuple[Limit, ...]:
+    """A message that is owed by time: not too often, and never missing for too long, up to the run's end."""
+    return (Limit(run, f"{name}.interval.least", least, most, "ms; Milan v1.2 Table 4.1"),
+            Limit(run, f"{name}.gap", 0, most, "ms; Milan v1.2 Table 4.1, also for the first and after the last"))
+
+
+def partner(run: tuple[str, ...]) -> tuple[Limit, ...]:
+    """The lock and what it gives, with a partner that is less easy than usual."""
+    return (Limit(run, "lock", 0, 5, "project choice; as with the usual partner"),
+            Limit(run, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
+            Limit(run, "offset.mean", -7.3, 17.3, "calculated from the stamps' errors"),
+            Limit(run, "clock.steps", 0, 0, "project choice; a locked clock is steered, not stepped"))
+
+
+#: Each limit says where it is from: a clause, a calculation, or "project choice" where no text sets a number. A project
+#: choice asks for quality, and has room on each side of what these runs gave. Where a text has a number, that number is
+#: the limit, so messages may be as slow as the protocol allows; `sync.to_follow_up`, for which none has one, is only
+#: reported. `lock` is stricter than the protocol: Milan v1.2 4.2.6.2.4 allows five exchanges before asCapable.
 #: Stamps: the plane takes an arrival at the clock before it, 0 to 20 ns early, and rebuilds a departure to 12.6 ns;
 #: the PHC is read in whole ns, up to 1 ns more. The delay has half of the error of an arrival and half of that of a
 #: departure, -16.3 to 6.3 ns. The servo drives (Sync arrival - origin - delay) to 0, and Sync arrives 10 ns early on
 #: average, so the offset's mean is the delay's error and 10 ns.
-#: The stamp of the plane's own Pdelay_Req is worked out from its delay: 1 ns for the delay's halved whole ns, and 1 ns
-#: for the part of a ns in the peer's two times, which the plane does not read.
 LIMITS = (
-    Limit(SLAVE, "lock", 0, 5, "ours; Announce and Pdelay come once a second, and asCapable needs two exchanges"),
-    Limit(SLAVE, "offset.peak", 0, 40, "ours; two clocks of 20 ns"),
+    Limit(SLAVE, "lock", 0, 5, "project choice; Announce and Pdelay come once a second, asCapable needs two exchanges"),
+    Limit(SLAVE, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
     Limit(SLAVE, "offset.mean", -7.3, 17.3, "calculated from the stamps' errors"),
-    Limit(SLAVE, "rate.width", 0, 0.45, "ours, ppm; the media clock follows this rate. 0.31 is the table's most"),
-    Limit(SLAVE, "clock.steps", 0, 0, "ours; a locked clock is steered, not stepped"),
+    Limit(SLAVE, "rate.width", 0, 0.45, "project choice, ppm; the media clock follows this rate"),
+    Limit(SLAVE, "clock.steps", 0, 0, "project choice; a locked clock is steered, not stepped"),
     Limit(SLAVE, "stamp.arrival.least", -21, 0, "calculated: one clock early"),
     Limit(SLAVE, "stamp.arrival.most", -20, 1, "calculated: one clock early"),
     Limit(SLAVE, "stamp.ingress.least", -21, 0, "calculated: one clock early"),
     Limit(SLAVE, "stamp.ingress.most", -20, 1, "calculated: one clock early"),
     Limit(SLAVE, "stamp.egress.least", -13, 13, "calculated: the reconstruction's 12.6 ns"),
     Limit(SLAVE, "stamp.egress.most", -13, 13, "calculated: the reconstruction's 12.6 ns"),
-    Limit(SLAVE, "stamp.request.least", -14.6, 14.6, "calculated: the reconstruction's 12.6 ns, and 2 ns"),
-    Limit(SLAVE, "stamp.request.most", -14.6, 14.6, "calculated: the reconstruction's 12.6 ns, and 2 ns"),
-    Limit(SLAVE, "pdelay.error.mean", -15, 7.3, "the most is calculated from the stamps' errors, the least is ours"),
-    Limit(SLAVE, "turnaround.most", 0, 10_000, "us; IEEE 802.1AS-2011 B.2.3"),
+    Limit(SLAVE, "stamp.request.least", -13, 13, "calculated: the reconstruction's 12.6 ns"),
+    Limit(SLAVE, "stamp.request.most", -13, 13, "calculated: the reconstruction's 12.6 ns"),
+    Limit(SLAVE, "pdelay.error.mean", -15, 7.3, "calculated from the stamps' errors; the least is project choice"),
+    Limit(SLAVE, "turnaround.most", 0, 15_000, "us; Milan v1.2 4.2.6.2.6"),
+    Limit(SLAVE, "tu.settled", 0, 0, "project choice; the time is certain from 2 s after the lock"),
+    Limit(SLAVE, "frames.dropped", 0, 0, "project choice; only the flood may cost requests"),
+    *by_time(SLAVE, "request", 900, 1500),
     *exchanges(SLAVE),
-    Limit(MASTER, "lock", 0, 6, "ours; the peer's own servo needs its part"),
-    Limit(MASTER, "offset.peak", 0, 40, "ours; two clocks of 20 ns"),
+    *partner(SLOW),
+    *partner(REPEATS),
+    Limit(MASTER, "lock", 0, 6, "project choice; the peer's own servo needs its part"),
+    Limit(MASTER, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
     Limit(MASTER, "stamp.egress.least", -13, 13, "calculated: the reconstruction's 12.6 ns"),
     Limit(MASTER, "stamp.egress.most", -13, 13, "calculated: the reconstruction's 12.6 ns"),
-    Limit(MASTER, "sync.interval.least", 124, 126, "ours, ms; Milan v1.2 Table 4.1 allows 112.5"),
-    Limit(MASTER, "sync.interval.most", 124, 126, "ours, ms; Milan v1.2 Table 4.1 allows 187.5"),
-    Limit(MASTER, "sync.to_follow_up.most", 0, 10_000, "ours, us; well before the next Sync"),
+    Limit(MASTER, "tu.settled", 0, 0, "project choice; the time is certain from 2 s after the lock"),
+    Limit(MASTER, "frames.dropped", 0, 0, "project choice; only the flood may cost requests"),
+    *by_time(MASTER, "request", 900, 1500),
+    *by_time(MASTER, "announce", 900, 1500),
+    *by_time(MASTER, "sync", 112.5, 187.5),
     Limit(MASTER, "sync.rate_error", 0, 0.1, "ppm; IEEE 802.1AS-2011 B.2.4"),
     *exchanges(MASTER),
-    Limit(FLOOD, "offset.peak", 0, 100, "ours; the lock holds in the flood"),
-    Limit(FLOOD, "turnaround.most", 0, 10_000, "us; IEEE 802.1AS-2011 B.2.3"),
-    Limit(FLOOD, "frames.dropped_others", 0, 0, "ours; the flood costs requests only"),
+    Limit(FLOOD, "requests.bursts", 5, 5, "calculated: the flood came, one burst in each 200 ms of the last second"),
+    Limit(FLOOD, "offset.peak", 0, 100, "project choice; the lock holds in the flood"),
+    Limit(FLOOD, "turnaround.most", 0, 15_000, "us; Milan v1.2 4.2.6.2.6"),
+    Limit(FLOOD, "frames.dropped_others", 0, 0, "project choice; the flood costs requests only"),
     *exchanges(FLOOD),
-    Limit(BETTER, "new.identity", 0, 0.1, "ours; the Announce that brings it is judged at once"),
-    Limit(BETTER, "tu.on", 0, 0.1, "ours; the timestamps are uncertain with the new grandmaster"),
-    Limit(BETTER, "tu.length", 0.25, 1, "the least is Milan v1.2 Annex B.1.1, the most is ours"),
-    Limit(BETTER, "new.lock", 0, 2.5, "ours; Sync comes eight times a second"),
-    Limit(LINK, "capable.off", 0, 0.01, "ours; asCapable ends with the link, until it is back"),
-    # Milan v1.2 Table 4.2: 337.5 to 562.5 ms from the last Sync, which came up to 125 ms before the event
-    Limit(SILENT, "tu.on", 0.2125, 0.5625, "Milan v1.2 Table 4.2, syncReceiptTimeout"),
-    Limit(SILENT, "grandmaster", 0.2125, 0.5625, "Milan v1.2 Table 4.2, syncReceiptTimeout"),
-    Limit(NOSYNC, "tu.on", 0.2125, 0.5625, "Milan v1.2 Table 4.2, syncReceiptTimeout"),
+    Limit(BETTER, "new.identity", 0, 0.1, "project choice; the Announce that brings it is judged at once"),
+    Limit(BETTER, "tu.on", 0, 0.1, "project choice; the timestamps are uncertain with the new grandmaster"),
+    Limit(BETTER, "tu.length", 0.25, 1, "the least is Milan v1.2 Annex B.1.1, the most project choice"),
+    Limit(BETTER, "new.lock", 0, 2.5, "project choice; Sync comes eight times a second"),
+    Limit(LINK, "capable.off", 0, 0.01, "project choice; asCapable ends with the link, until it is back"),
+    Limit(LINK, "capable.on", 0, 5, "project choice; the lock needs it"),
+    Limit(LINK, "again.lock", 0, 5, "project choice; as the first lock"),
+    Limit(SILENT, "quiet.announces", 0, 0, "calculated: Announce stopped too"),
+    Limit(SILENT, "tu.timeout", 0.3375, 0.5625, "from the last pair of Sync and Follow_Up; Milan v1.2 Table 4.2"),
+    Limit(SILENT, "grandmaster.timeout", 0.3375, 0.5625, "from the last pair; Milan v1.2 Table 4.2"),
+    Limit(SILENT, "sync.gap", 0, 187.5, "ms; Milan v1.2 Table 4.1, from its new role to the end"),
+    Limit(NOSYNC, "quiet.announces", 1, 1, "calculated: Announce went on, one in the last second"),
+    Limit(NOSYNC, "tu.timeout", 0.3375, 0.5625, "from the last pair; Milan v1.2 Table 4.2"),
 )
 
 
@@ -215,7 +305,7 @@ def check(limits: tuple[Limit, ...], jobs: int) -> int:
         records = dict(zip(runs, pool.map(lambda run: read(simulate(list(run)), list(run)), runs)))
     broken = 0
     for limit in limits:
-        got = records[limit.run].figures.get(limit.figure, Figure(math.nan, "missing"))
+        got = records[limit.run].figures[limit.figure]
         held = limit.holds(got)
         broken += not held
         print(f"  [{' ok ' if held else 'FAIL'}] {' '.join(limit.run)}: {limit.figure} {got.value:g} {got.unit}, "
@@ -228,25 +318,34 @@ def check(limits: tuple[Limit, ...], jobs: int) -> int:
 
 
 # ---- table ---------------------------------------------------------------------------------------------------------
+WRITER = "writer"  # the file that one table at a time holds
+
+
 def kept(out: Path, arguments: list[str]) -> Run:
     """The run whose record is in `out`; SystemExit if that file is not its record."""
     path = receipt(out, arguments)
     try:
-        return read(path.read_text(), arguments)
-    except Refused as why:
+        return read(path.read_text(encoding="utf-8"), arguments)
+    except (Refused, ValueError) as why:
         raise SystemExit(f"{path} is refused: {why}") from why
 
 
 def run_all(out: Path, jobs: int) -> None:
     """Every run of every case, each with its record in `out`."""
-    out.mkdir(parents=True, exist_ok=True)
+    strange = {path.name for path in out.iterdir()} - {receipt(out, run).name for run in commands()} - {WRITER}
+    if strange := sorted(name for name in strange if not name.endswith(".part")):
+        raise SystemExit(f"{out} has files that are no record of this table: {', '.join(strange)}")
 
     def one(arguments: list[str]) -> None:
-        """One run, unless its record is there."""
+        """One run, unless its record is there. The name comes last, so a crash leaves no half record under it."""
         path = receipt(out, arguments)
         if not path.exists():
+            record = simulate(arguments)
             part = path.with_suffix(".part")
-            part.write_text(simulate(arguments))
+            with part.open("w", encoding="utf-8") as file:
+                file.write(record)
+                file.flush()
+                os.fsync(file.fileno())
             part.replace(path)
 
     for arguments in commands():  # before hours are spent
@@ -270,8 +369,6 @@ def receipt(out: Path, arguments: list[str]) -> Path:
 
 def rows(case: Case, runs: list[dict[str, Figure]]) -> list[str]:
     """The table's lines for one case. A run that never locked has no figure after the lock: it counts as none there."""
-    if any(run.keys() != runs[0].keys() for run in runs):
-        raise SystemExit(f"the runs of '{case.title}' have different figures")
     lines = [f"| **{case.title}** | | | | |"]
     for name, figure in runs[0].items():
         values = [run[name].value for run in runs if not math.isnan(run[name].value)]
@@ -286,7 +383,13 @@ def rows(case: Case, runs: list[dict[str, Figure]]) -> list[str]:
 
 def table(out: Path, jobs: int) -> int:
     """Run what is missing and print the table."""
-    run_all(out, jobs)
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / WRITER).open("w", encoding="utf-8") as writer:
+        try:
+            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as why:
+            raise SystemExit(f"another table is at work in {out}") from why
+        run_all(out, jobs)
     lines = [line for case in CASES
              for line in rows(case, [kept(out, case.command(phase)).figures for phase in range(case.phases)])]
     print("| Figure | Median | Least | Most | Unit |\n|---|---|---|---|---|")

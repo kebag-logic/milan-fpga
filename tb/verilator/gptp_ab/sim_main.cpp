@@ -13,10 +13,11 @@
 //   nosync    only its Sync stops, for 6 s
 //   linkdown  the link is down for 1 s
 //
-// Each figure is one line, "FIGURE name value unit"; a figure that the run could not take has the value "none".
-// "FAULT what message sequence time" names a message of the plane that is missing, double or foreign. The last line,
-// "END seconds samples figures", says that the run came to its end. Limits are figures.py's matter: the values are not
-// rounded here. Times are in seconds from the event that the run is about.
+// The first line, "RUN ...", repeats the arguments, and the last one, "END seconds samples", says that the run came to
+// its end. Between them each figure is one line, "FIGURE name value unit"; a figure that the run could not take has the
+// value "none". "FAULT what message sequence time" names each message that is missing, double, foreign, malformed or
+// unstamped (judge.h). Limits are figures.py's matter: the values are not rounded here. Times are in seconds from the
+// event that the run is about.
 
 #include <cinttypes>
 #include <cstdio>
@@ -35,16 +36,15 @@ struct Options {
 	PeerSettings peer;
 	Ps length = 6 * kSec;    // of the last part of the run; slave and master have this one part, and the event's before it
 	bool flood = false;      // bursts of 32 Pdelay_Req, from kEvent on
+	bool repeats = false;    // former messages once more, from kEvent on
 	Real residence = 0;      // ns; the peer's Sync comes from a grandmaster behind it and took so long
 };
 constexpr Ps kEvent = 6 * kSec;    // what the run is about happens so long after the link's start
 constexpr Ps kSettled = 2 * kSec;  // the steady part begins so long after the lock
 constexpr double kLockNs = 100;
 
-unsigned g_figures = 0;
 void figure(const std::string &name, double value, const char *unit)
 {
-	g_figures++;
 	if (std::isfinite(value))
 		std::printf("FIGURE %s %.12g %s\n", name.c_str(), value, unit);
 	else
@@ -110,6 +110,52 @@ Ps last_capable(const Record &r, Ps lost, Ps back)
 	return capable ? back : last;
 }
 
+// When the plane had the last whole pair of Sync and Follow_Up before `t`; -1 if it had none.
+Ps last_pair(const Record &r, Ps t)
+{
+	Ps last = -1;
+	for (const auto &[key, told] : r.arrivals) {
+		const auto sync = r.arrivals.find({kSync, key.second});
+		if (key.first == kFollowUp && !told.dropped && told.at < t && sync != r.arrivals.end() && !sync->second.dropped)
+			last = std::max(last, told.at);
+	}
+	return last;
+}
+
+// How often a burst of the flood arrived, whole and back to back.
+unsigned bursts(const Record &r)
+{
+	std::vector<Ps> times;
+	for (const auto &[key, arrival] : r.arrivals)
+		if (key.first == kPdelayReq)
+			times.push_back(arrival.at);
+	std::sort(times.begin(), times.end());
+	unsigned n = 0;
+	for (size_t i = 0; i + kBurst <= times.size(); i++)
+		if (times[i + kBurst - 1] - times[i] <= 25 * kUs) {
+			n++;
+			i += kBurst - 1;
+		}
+	return n;
+}
+
+// The first change to tu after `event`; -1 if it was 1 before, so that the event did not raise it.
+Ps uncertain(const Record &r, Ps event)
+{
+	return at(r, event - 1).tu ? -1 : first(r, event, [](const Published &p) { return p.tu; });
+}
+// How long tu is 1 between `from` and `to`.
+Ps uncertain_for(const Record &r, Ps from, Ps to)
+{
+	Ps sum = 0;
+	for (size_t i = 0; i < r.published.size(); i++) {
+		const Ps until = i + 1 < r.published.size() ? r.published[i + 1].t : to;
+		if (r.published[i].tu)
+			sum += std::max<Ps>(0, std::min(until, to) - std::max(r.published[i].t, from));
+	}
+	return sum;
+}
+
 unsigned identity_changes(const Record &r, Ps from, Ps to)
 {
 	unsigned n = 0;
@@ -120,6 +166,28 @@ unsigned identity_changes(const Record &r, Ps from, Ps to)
 			last = p.gm;
 		}
 	return n;
+}
+
+// A message that the implementation owes by time, from `from` on: its intervals, and the longest time without one. That
+// counts the wait for the first one and the time from the last one to the end, so a sender that stops is seen.
+void owed_figures(const Record &r, const std::string &name, unsigned type, Ps from, Ps to)
+{
+	Spread interval, gap;
+	const auto sent = r.sent.find(type);
+	Ps last = from, before = -1;
+	if (sent != r.sent.end())
+		for (const Ps t : sent->second) {
+			if (from < 0 || t < from || t >= to)
+				continue;
+			if (before >= 0)
+				interval.add(double(t - before) / kMs);
+			gap.add(double(t - last) / kMs);
+			last = before = t;
+		}
+	if (from >= 0)
+		gap.add(double(to - last) / kMs);
+	figure(name + ".interval", interval, "ms");
+	figure(name + ".gap", gap.n ? gap.high : NAN, "ms");
 }
 
 // ---- the figures that several runs share --------------------------------------------------------------------------
@@ -135,52 +203,58 @@ void steady_figures(const Record &r, Ps from, Ps to)  // an empty span if the ru
 	figure("offset.mean", offset.mean(), "ns");
 	figure("pdelay.error", between(r.pdelay, from, to), "ns");
 
-	const Spread rate = between(r.rate, from, to);
-	Spread change;
-	for (size_t i = 1; i < r.rate.size(); i++)
-		if (r.rate[i].t >= from && r.rate[i].t < to)
+	// the rate in force at `from`, and each later one
+	Spread rate, change;
+	for (size_t i = 0; from < to && i < r.rate.size() && r.rate[i].t < to; i++) {
+		if (r.rate[i].t > from) {
+			rate.add(r.rate[i].v);
 			change.add(r.rate[i].v - r.rate[i - 1].v);
+		} else {
+			rate = {};
+			rate.add(r.rate[i].v);
+			change = {};
+			change.add(0);
+		}
+	}
 	figure("rate.mean", rate.mean(), "ppm");
 	figure("rate.width", rate.width(), "ppm");
 	figure("rate.largest_change", change.peak(), "ppm");
 }
 void wire_figures(Station &s, Ps end)
 {
-	s.close(end);
-	const Record &r = s.record;
+	s.judge.close(end);
+	const Record &r = s.judge.record;
 	figure("turnaround", r.turnaround, "us");
 	figure("stamp.arrival", r.arrival_error, "ns");
 	figure("stamp.ingress", r.ingress_error, "ns");
 	figure("stamp.egress", r.egress_error, "ns");
 	figure("stamp.request", r.request_error, "ns");
-	const Vtb_gptp_ab &d = s.bench.dut();
-	figure("stamps.lost", d.txts_lost_o, "count");
-	unsigned answered = 0;
-	for (const auto &q : r.requests)
-		answered += q.second.answer && q.second.answer->followed;
-	figure("requests.asked", double(r.requests.size()), "count");
+	figure("stamps.lost", r.stamps_lost, "count");
+	unsigned asked = 0, answered = 0;
+	for (const auto &[key, arrival] : r.arrivals) {
+		asked += key.first == kPdelayReq;
+		answered += arrival.answer && arrival.answer->told >= 0;
+	}
+	figure("requests.asked", asked, "count");
 	figure("requests.answered", answered, "count");
-	figure("frames.dropped", d.tap_drop_o + d.rx_drop_o + d.ev_drop_o, "count");
+	figure("requests.bursts", bursts(r), "count");
+	figure("frames.dropped", r.drops, "count");
 	figure("frames.dropped_others", r.dropped_others, "count");
-	for (const char *what : {"missing", "double", "foreign"})
+	for (const char *what : {"missing", "double", "foreign", "malformed", "unstamped"})
 		figure(std::string("messages.") + what,
 		       double(std::count_if(r.faults.begin(), r.faults.end(),
 					    [&](const Fault &f) { return !std::strcmp(f.what, what); })), "count");
 	for (const Fault &f : r.faults)
 		std::printf("FAULT %s %s %u %.6f\n", f.what, name_of(f.type), f.sequence, double(f.t) / kSec);
 }
-void master_figures(const Record &r, Ps from)
+void master_figures(const Record &r, Ps end)
 {
-	Spread interval;
-	Ps last = -1;
-	for (const auto &sync : r.syncs) {  // in the order of their numbers
-		if (last >= from)
-			interval.add(double(sync.second.left - last) / kMs);
-		last = sync.second.left;
-	}
-	figure("sync.interval", interval, "ms");
+	const Ps role = first(r, 0, [](const Published &p) { return p.grandmaster && p.as_capable; });
+	owed_figures(r, "announce", kAnnounce, role, end);
+	owed_figures(r, "sync", kSync, role, end);
 	figure("sync.to_follow_up", r.sync_to_follow_up, "us");
-	// what each Follow_Up says of the grandmaster's rate against the plane's own clock, less what the stamps show
+	// what each Follow_Up says of the grandmaster's rate against the plane's own clock, less the ratio that the first and
+	// the last stamps show: the largest of them, without its sign
 	const double rate = double((r.master_clock.rate() / r.local_clock.rate() - 1) * 1e6L);
 	figure("sync.rate_error", std::max(std::fabs(r.sync_rate.low - rate), std::fabs(r.sync_rate.high - rate)), "ppm");
 }
@@ -193,8 +267,10 @@ Ps run_steady(Station &s, const Options &o)
 	s.gm.residence = o.residence;
 	if (o.flood)
 		s.flood(start + kEvent);
+	if (o.repeats)
+		s.bench.at(start + kEvent, [&s] { s.repeats = true; });
 	s.bench.run_until(end);
-	const Record &r = s.record;
+	const Record &r = s.judge.record;
 	const Ps lock = lock_time(r.offset, start, end);
 	figure("lock", seconds(lock, start), "s");
 	figure("as_capable", seconds(first(r, start, [](const Published &p) { return p.as_capable; }), start), "s");
@@ -202,9 +278,12 @@ Ps run_steady(Station &s, const Options &o)
 	steady_figures(r, o.flood ? std::max(settled, start + kEvent) : settled, end);
 	figure("clock.steps", lock < 0 ? NAN : double(std::count_if(r.steps.begin(), r.steps.end(),
 								    [&](Ps t) { return t >= lock; })), "count");
+	figure("tu.first", seconds(first(r, start, [](const Published &p) { return !p.tu; }), start), "s");
+	figure("tu.settled", lock < 0 ? NAN : double(uncertain_for(r, settled, end)) / kSec, "s");
 	wire_figures(s, end);
+	owed_figures(r, "request", kPdelayReq, start, end);
 	if (!o.peer.master)
-		master_figures(r, start + kEvent);
+		master_figures(r, end);
 	return end;
 }
 
@@ -217,11 +296,11 @@ Ps run_better(Station &s, const Options &o)
 	constexpr Real kResidence = 2.5e6L;
 	s.bench.at(event, [&s] { s.change_grandmaster({kBetter, 50, 1, 1, Clock(2e12L, -30), kResidence}); });
 	s.bench.run_until(end);
-	const Record &r = s.record;
+	const Record &r = s.judge.record;
 	const Ps changed = first(r, event, [](const Published &p) { return p.gm == kBetter; });
 	lock_figures(r, "before.lock", o.peer.start, event);
 	figure("new.identity", seconds(changed, event), "s");
-	figure("tu.on", seconds(first(r, event, [](const Published &p) { return p.tu; }), event), "s");
+	figure("tu.on", seconds(uncertain(r, event), event), "s");
 	// from the change of the identity to the end of the one interval of tu that covers it
 	const bool covered = changed >= 0 && at(r, changed).tu;
 	const Ps certain = first(r, changed, [](const Published &p) { return !p.tu; });
@@ -252,13 +331,24 @@ Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 	});
 	s.bench.at(back, [&s] { s.syncs = s.announces = true; });
 	s.bench.run_until(end);
-	const Record &r = s.record;
+	const Record &r = s.judge.record;
 	lock_figures(r, "before.lock", o.peer.start, event);
-	figure("tu.on", seconds(first(r, event, [](const Published &p) { return p.tu; }), event), "s");
-	figure("grandmaster", seconds(first(r, event, [](const Published &p) { return p.grandmaster; }), event), "s");
+	// which silence it was: the Announce that arrived in it; one that left before the event has 1 ms to arrive
+	figure("quiet.announces", double(std::count_if(r.arrivals.begin(), r.arrivals.end(), [&](const auto &a) {
+		       return a.first.first == kAnnounce && a.second.at > event + kMs && a.second.at < std::min(back, end);
+	       })), "count");
+	// from the event, and from the last pair before it: the timeout runs from there (802.1AS-2011 10.2.7.2.1 d)
+	const Ps pair = last_pair(r, back);
+	const Ps doubted = uncertain(r, event);
+	const Ps alone = first(r, event, [](const Published &p) { return p.grandmaster; });
+	figure("tu.on", seconds(doubted, event), "s");
+	figure("tu.timeout", pair < 0 ? NAN : seconds(doubted, pair), "s");
+	figure("grandmaster", seconds(alone, event), "s");
+	figure("grandmaster.timeout", pair < 0 ? NAN : seconds(alone, pair), "s");
+	owed_figures(r, "sync", kSync, alone, std::min(back, end));  // it is the grandmaster now
 	figure("identity.changes", identity_changes(r, event, back), "count");
 	holdover_figures(r, event, std::min(back, end));
-	const Ps identity = first(r, back, [](const Published &p) { return p.gm == Station::kPeer.clock; });
+	const Ps identity = first(r, back, [](const Published &p) { return p.gm == kPeer.clock; });
 	figure("again.identity", seconds(identity, back), "s");
 	lock_figures(r, "again.lock", back, end);
 	return end;
@@ -272,11 +362,11 @@ Ps run_linkdown(Station &s, const Options &o)
 	s.bench.at(event, [&s] { s.bench.link(false); });
 	s.bench.at(up, [&s] { s.bench.link(true); });
 	s.bench.run_until(end);
-	const Record &r = s.record;
+	const Record &r = s.judge.record;
 	lock_figures(r, "before.lock", o.peer.start, event);
 	figure("capable.off", seconds(last_capable(r, event, up), event), "s");
 	figure("capable.on", seconds(first(r, up, [](const Published &p) { return p.as_capable; }), up), "s");
-	figure("tu.on", seconds(first(r, event, [](const Published &p) { return p.tu; }), event), "s");
+	figure("tu.on", seconds(uncertain(r, event), event), "s");
 	lock_figures(r, "again.lock", up, end);
 	return end;
 }
@@ -307,6 +397,10 @@ void set_option(Options &o, const std::string &text)
 		o.length = Ps(v * double(kSec));
 	else if (name == "flood")
 		o.flood = v != 0;
+	else if (name == "repeats")
+		o.repeats = v != 0;
+	else if (name == "answer_us")
+		o.peer.answer_time = Ps(v) * kUs;
 	else if (name == "residence_ns")
 		o.residence = v;
 	else if (name == "eth_phase_ps")
@@ -331,6 +425,10 @@ int main(int argc, char **argv)
 		set_option(o, argv[i]);
 	o.peer.master = o.run != "master";
 
+	std::printf("RUN");
+	for (int i = 1; i < argc; i++)
+		std::printf(" %s", argv[i]);
+	std::printf("\n");
 	Station s(o.wire, o.peer);
 	Ps end = 0;
 	if (o.run == "slave" || o.run == "master")
@@ -343,6 +441,6 @@ int main(int argc, char **argv)
 		end = run_linkdown(s, o);
 	else
 		refuse("no such run: " + o.run);
-	std::printf("END %.6f %zu %u\n", double(end) / kSec, s.record.offset.size(), g_figures);
+	std::printf("END %.6f %zu\n", double(end) / kSec, s.judge.record.offset.size());
 	return 0;
 }

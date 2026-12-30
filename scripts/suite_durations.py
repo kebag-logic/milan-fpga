@@ -43,7 +43,7 @@ SUITE_SECONDS = {
     "eth_tx_reset": 5,  # median of 11 runs, 2026-12-28
     "follow_ring": 1493,  # serial, before its legs: one hosted run
     "fw_service_budget": 2,  # median of 11 runs, 2026-12-28
-    "gptp_ab": 400,  # provisional: its suite_timeout
+    "gptp_ab": 600,  # provisional: its suite_timeout
     "gptp_plane": 969,  # median of 10 runs, 2026-12-28
     "gptp_shadow": 1239,  # median of 10 runs, 2026-12-28
     "gptp_tables": 511,  # median of 11 runs, 2026-12-28

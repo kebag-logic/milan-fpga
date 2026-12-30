@@ -26,13 +26,6 @@ struct WireSettings {
 	unsigned launch_shift = 0; // transmit clocks that each frame of the plane waits before its preamble
 };
 
-// a frame of the peer at the plane, and the PHC when it arrived
-struct Arrival {
-	Bytes frame;
-	Ps at = 0;
-	Real phc = 0;
-};
-
 class Bench
 {
 public:
@@ -68,18 +61,18 @@ public:
 	}
 	bool link() const { return dut_.link_i; }
 
-	// a frame of the peer that arrives at `in`, whole behind the MAC; the MAC gives at least 60 octets
-	void receive(Bytes frame, Ps in)
+	// a frame of the peer that arrives now, whole behind the MAC; the MAC gives at least 60 octets
+	void receive(Bytes frame)
 	{
 		if (!link())
 			return;
 		if (frame.size() < 60)
 			frame.resize(60, 0);
-		arriving_.push_back({std::move(frame), in, phc(in)});
+		arriving_.push_back(std::move(frame));
 	}
 	// The last frame that the plane has whole. Frames are 672 ns apart and more, so the stamp of a frame comes before the
 	// next one is whole.
-	const Arrival &last_received() const { return last_received_; }
+	const Bytes &last_received() const { return last_received_; }
 	// called with each frame of the plane and the instant at which it leaves, before that instant
 	std::function<void(Bytes, Ps)> on_launch;
 	// called at each datapath clock, after its edge
@@ -164,7 +157,7 @@ private:
 		dut_.rx_tlast_i = 0;
 		if (arriving_.empty())
 			return;
-		const Bytes &f = arriving_.front().frame;
+		const Bytes &f = arriving_.front();
 		uint64_t data = 0;
 		unsigned keep = 0;
 		for (unsigned k = 0; k < 8 && received_ + k < f.size(); k++) {
@@ -212,8 +205,8 @@ private:
 	Ps eth_until_ = 0;
 	bool mac_reset_ = false;
 	std::multimap<Ps, std::function<void()>> events_;
-	std::deque<Arrival> arriving_; // frames of the peer behind the MAC
-	Arrival last_received_;
+	std::deque<Bytes> arriving_;   // frames of the peer behind the MAC
+	Bytes last_received_;
 	size_t received_ = 0;          // octets of the first one already given to the plane
 	Bytes leaving_;                // the frame that the plane is giving out
 	std::deque<int> gmii_;         // octets for the transmit stream, or kIdle
