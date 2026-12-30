@@ -18,6 +18,8 @@ and refuses, by name:
   stack outside its public headers (include/); and, in any compile, a firmware
   file whose #include line reads one (a firmware header that only a test
   compiles as C++ is held too).
+- THE LAYER: a file of the firmware that reads, in any compile, past the
+  hardware abstraction layer, by the rules ctrl_layer.py gives (#1098).
 - THE STACK'S SIDE: a compile of a stack source that reads, through the
   source's own #include lines, anything but the stack's files and the C
   implementation's headers (a source or header of the stack's tests/ may read
@@ -134,6 +136,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "gtest"))
 
 import ctrl_capture  # noqa: E402
+import ctrl_layer  # noqa: E402
 import fw_rv32  # noqa: E402
 from ctrl_build import CTRL, NVM_DIR, ROOT, STACK, STACK_INCLUDE, STACK_PARTS, Refusal, stack_pin  # noqa: E402
 from ctrl_capture import Capture, CaptureError, Deps, Invocation  # noqa: E402
@@ -142,6 +145,7 @@ from ctrl_pin import makefile_findings, named_compilers, pin_controls, proof_cen
 from ctrl_plants import BASE, PLANTS, Plant  # noqa: E402
 from ctrl_runs import LEGS, captures, control_capture, leg_builders, owned, stack_gate  # noqa: E402
 from ctrl_runs import standalone, verilator_of  # noqa: E402
+from layer_plants import PLANTS as LAYER_PLANTS  # noqa: E402
 
 #: Where the stack lives in a checkout root.
 STACK_REL = STACK.relative_to(ROOT).as_posix()
@@ -161,6 +165,8 @@ NOT_OURS = "which is neither the stack's nor the C implementation's"
 TARGET = "__riscv"
 #: Copies of the trees a control plants into, at once.
 JOBS = 4
+#: Every control: the stack's boundary's, then the hardware abstraction layer's.
+CONTROLS = (*PLANTS, *LAYER_PLANTS)
 #: The firmware's page, which gives the self-test's population (figures). Its name is joined from stem and
 #: suffix for the reason fw_coverage.README gives.
 README = CTRL / ("README" + ".md")
@@ -325,6 +331,29 @@ def counted(capture: Capture, places: Places) -> dict[str, int]:
     return counts
 
 
+def compiles(capture: Capture) -> list[ctrl_layer.Compile]:
+    """Every source the capture's compiles compiled and what each read, each list once."""
+    found = {}
+    for inv in capture.invocations:
+        impl = implementation(inv)
+        for source in inv.sources:
+            if source.lang in COMPILED and source.deps is not None:
+                made = ctrl_layer.Compile(source.path, source.deps, impl)
+                found.setdefault((source.path, id(source.deps), impl), made)
+    return list(found.values())
+
+
+def layer_findings(capture: Capture, judging: Capture, places: Places, scope: Scope) -> list[str]:
+    """Every finding of the layer's rules (ctrl_layer.py) in the compiles of `judging`, a part of `capture`. The run
+    that judges the Verilator builders alone holds no compile of most files, so the files' own rules are not its."""
+    read: ctrl_layer.Beside = {}
+    for leaf in capture.leaves:
+        for rel, files in once(f"beside {places.roots[-1]}", leaf,
+                               lambda c: ctrl_layer.beside(places, compiles(c))).items():
+            read.setdefault(rel, set()).update(files)
+    return ctrl_layer.findings(places, compiles(judging), None if scope.only else read)
+
+
 def shadows(roots: tuple[Path, ...]) -> list[str]:
     """No file under sw/firmware is named as a source or public header of the stack."""
     found = []
@@ -348,7 +377,7 @@ def judge(capture: Capture, roots: tuple[Path, ...], scope: Scope, target: froze
     places = Places(tuple(r.resolve() for r in roots), targets(judging, roots) | target)
     found = judged(judging, places)
     return [f"{core} [{', '.join(sorted(builders)) or 'a builder'}]" for core, builders in found.items()] + \
-        shadows(roots)
+        shadows(roots) + layer_findings(capture, judging, places, scope)
 
 
 # ---- the planted controls (ctrl_plants) -----------------------------------------------------
@@ -398,8 +427,8 @@ def control(plant: Plant, base: Capture, work: Path, scope: Scope, target: froze
 def controls(work: Path, run: Capture, scope: Scope) -> tuple[int, int]:
     """The base the controls share passing, every plant of the run's scope refused by the finding it names, every
     pass control passing, each other plant named as left out; the misbehaving count and the controls run."""
-    plants = [plant for plant in PLANTS if scope.judges(plant.needs)]
-    for plant in PLANTS:
+    plants = [plant for plant in CONTROLS if scope.judges(plant.needs)]
+    for plant in CONTROLS:
         if not scope.judges(plant.needs):
             print(f"  LEFT OUT: boundary control {plant.name}, judged where its builders' capture is (needs "
                   f"{plant.needs or 'the firmware builders'})")
@@ -420,10 +449,10 @@ def controls(work: Path, run: Capture, scope: Scope) -> tuple[int, int]:
 
 def population(pins: int) -> dict[str, int]:
     """The self-test's own population, counted from its controls, for each figure the page gives."""
-    firmware = [plant for plant in PLANTS if not plant.needs]
+    firmware = [plant for plant in CONTROLS if not plant.needs]
     return dict(zip((what for what, _ in FIGURES),
                     (sum(bool(p.needle) for p in firmware), sum(not p.needle for p in firmware),
-                     sum(plant.needs == "verilator" for plant in PLANTS), pins), strict=True))
+                     sum(plant.needs == "verilator" for plant in CONTROLS), pins), strict=True))
 
 
 def figures(text: str, counts: dict[str, int]) -> list[str]:

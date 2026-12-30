@@ -16,6 +16,7 @@ It is the layer's first back end (CHI-P03), and its image is the one [the platfo
 
 The saved-state media port on this SoC is the store's, `ctrl_nvm/plat/nvm_flash_litespi.c`.
 The bus map (`ctrl_plat_map_gen.h`) and the policy (`ctrl_plat_policy_gen.h`) are generated from the SoC's `csr.csv` and the configuration ([generated inputs](../README.md#generated-inputs)); only the entry reads them.
+`mbx_plat_mmio.c` and the driver (`mbx/mbx.c`) are given the mailbox's address alone, in `ctrl_mbx_port.h`.
 
 ## Memory ordering
 
@@ -25,5 +26,6 @@ Its data cache sends every access to them to its IO bus, one at a time and in pr
 So a ring word written before its doorbell reaches the fabric first, and a status word read after a doorbell is read at the fabric.
 The flash window is uncached for the same reason, as that section explains: the store erases and programs it through a port no cache sees.
 
-A hard core with a weakly ordered memory model keeps the same order only by mapping these windows as device memory, or by putting a barrier before each doorbell write ([the mailbox split](../../../../../docs/design/MAILBOX_SPLIT.md#bus-adapters-and-the-hard-core)).
+This build defines `CTRL_MBX_BASE`, so the driver makes the mailbox's accesses in place and never calls `mbx_hal_write32`.
+A hard core with a weakly ordered memory model that is built the same way must map the windows as device memory; a barrier before each doorbell write helps only where the driver calls the port ([the mailbox split](../../../../../docs/design/MAILBOX_SPLIT.md#bus-adapters-and-the-hard-core)).
 That is its back end's statement, not this one's.

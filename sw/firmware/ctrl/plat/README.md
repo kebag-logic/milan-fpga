@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # plat: the split placement's control firmware on its target (#665 S3)
 
-This directory is the target side of the [control firmware](../README.md): the platform the image composes, the boot sequence, the CSR window, the console and the ports.
-It is above [the hardware abstraction layer](../hal/README.md) (#1098): its C files include no header of the target's.
+This directory is the shared program's side of the platform the [control firmware](../README.md)'s image composes: the boot sequence, the CSR window, the console, the PHY poll and the ports' use.
+It is above [the hardware abstraction layer](../hal/README.md) (#1098): its own C files include no header of the target's directly, and any back end's image runs them.
+Each directory in it is one target's back end.
 Its generator, `ctrl_plat_gen.py`, does read the target: the SoC's `csr.csv`, from which it writes the bus map.
 Its back end on the soft-core SoC is [`litex_vexii/`](litex_vexii/README.md): the image's `main`, the mailbox port on the bus, the CSR and UART accesses, the CPU clock, the image's memory map and reset entry.
 `ctrl_cc.h` is the one file of the firmware outside `test/` that names a compiler extension: `noinline` and `may_alias` behind `CTRL_CC_GNU`, with a portable C11 fallback (#665: the firmware ports to a hard core; the `portable` arm holds it).
@@ -120,12 +121,14 @@ The published word reaches every consumer through the datapath's effective link 
 
 ## Generated inputs
 
-[`ctrl_plat_gen.py`](ctrl_plat_gen.py) writes both headers; they are never hand-written:
+[`ctrl_plat_gen.py`](ctrl_plat_gen.py) writes three headers; they are never hand-written:
 
 - `policy CONFIG` writes `ctrl_plat_policy_gen.h`: the identity and boot words from `boot_policy.fabric_constants()`, the one derivation `milan_soc.py` and builder gate 35 use; and each talker source's stream from the lwSRP table, the CRF output last at the builder's `CRF_SRP_MAXFRAME_B`.
 - `map CSR_CSV` writes `ctrl_plat_map_gen.h`: the `milan_csr` and `ctrl_mbx` regions, the UART's four registers, the REBOOT's `ctrl_reboot_req` and the PHY's three (`milan_mac_phy_mdio_w` and `_r`, `milan_mac_link_status`, all three or none, none written as 0), from the SoC's own `csr.csv`. The map does not depend on the image, so an export with any image gives it. A UART that pops on its `RXTX` read is refused, and so is a `csr.csv` with some but not all of the PHY's rows.
+- `mailbox CSR_CSV` writes `ctrl_mbx_port.h`: `CTRL_MBX_BASE` alone, the map's own value.
 
-`sw/firmware/ctrl/test/ctrl_plat_image.py` links the image with both, through `ctrl_srp_image.py`'s link, audits and bank plan.
+`sw/firmware/ctrl/test/ctrl_plat_image.py` gives `ctrl_mbx_port.h` to the two units that make the mailbox's accesses and no bus address to any other unit; the entry includes the map and the policy.
+It links the image through `ctrl_srp_image.py`'s link, audits and bank plan.
 It also takes the flash map, which puts the saved-state flash port on the split SoC's addresses.
 For a shipping config [`platform_image.py`](../../../litex/platform_image.py)` build` runs all of this and puts the image where the launch reads it (#1178).
 By hand, [`gen_flash_port.py`](../../ctrl_nvm/plat/gen_flash_port.py) writes that map from a split export: `milan_soc.py --ctrl-mailbox --ctrl-firmware` for the shape's config, here `$SOC`.

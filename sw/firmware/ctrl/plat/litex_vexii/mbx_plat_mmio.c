@@ -22,9 +22,10 @@
 // EventManager source and the CPU's interrupt mask).
 //
 // A hard core with a weakly ordered memory model must map the window as
-// device (strongly ordered) memory, or give these functions a barrier before
-// each write, so a record's words reach the window before the doorbell
-// (TX_HEAD, RX_TAIL, EVT_TAIL) that commits or releases them.
+// device (strongly ordered) memory, so a record's words reach the window
+// before the doorbell (TX_HEAD, RX_TAIL, EVT_TAIL) that commits or releases
+// them. A barrier before each write in these functions does it only in a build
+// without CTRL_MBX_BASE: with it the driver does not call them (mbx.c).
 
 #include <stdint.h>
 

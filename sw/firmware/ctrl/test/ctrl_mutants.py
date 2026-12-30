@@ -24,9 +24,9 @@ from pathlib import Path
 import acmp_mutants
 import adp_first_mutants
 import ctrl_arms
+import ctrl_mem_mutants
 import fw_gtest
 import host_ingress_mutants
-import layer_mutants
 import maap_gate_mutants
 import mbx_dma_mutants
 import plat_arms
@@ -575,7 +575,7 @@ MUTANTS += loop_step_mutants.mutants(Mutant)
 MUTANTS += maap_gate_mutants.MUTANTS
 MUTANTS += adp_first_mutants.MUTANTS
 MUTANTS += sink_mutants.mutants(Mutant)
-MUTANTS += layer_mutants.mutants(Mutant)
+MUTANTS += ctrl_mem_mutants.mutants(Mutant)
 
 MUTANTS += (
     Mutant("pin-adp-short-discovery", ADP_C,

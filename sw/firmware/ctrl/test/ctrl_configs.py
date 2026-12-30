@@ -73,7 +73,7 @@ from ctrl_capture import Capture, Expansion, Invocation
 #: The boundary gate's own modules: never a builder.
 GATE = frozenset(HERE / name for name in ("ctrl_boundary.py", "ctrl_capture.py", "ctrl_configs.py", "ctrl_pin.py",
                                           "ctrl_pin_env.py", "ctrl_pin_store.py", "ctrl_pin_lifecycle.py",
-                                          "ctrl_pin_bench.py", "ctrl_plants.py",
+                                          "ctrl_pin_bench.py", "ctrl_plants.py", "ctrl_layer.py", "layer_plants.py",
                                           "ctrl_shim.py", "ctrl_expand.py", "ctrl_runs.py"))
 #: The shipped configs: each a shape the image builders take (ctrl_image.py --shape, ctrl_srp_image.py --config).
 CONFIGS = ROOT / "configs"
@@ -194,8 +194,8 @@ OUTSIDE = {
                                              "campaign plants; it compiles nothing",
     "sw/firmware/ctrl/test/sink_mutants.py": "the receive monitor's formats' planted defects (#946), which the "
                                              "control campaign plants; it compiles nothing",
-    "sw/firmware/ctrl/test/layer_mutants.py": "the hardware abstraction layer's planted defects (#1098), which "
-                                              "the control campaign plants; it compiles nothing",
+    "sw/firmware/ctrl/test/ctrl_mem_mutants.py": "the memory primitives' planted defects (#665), which the control "
+                                                 "campaign plants; it compiles nothing",
     "sw/firmware/ctrl/test/srp_talker_mutants.py": "SRP's Talker declarations' planted defects (#895), which the "
                                                    "SRP campaign (srp_mutants.py) plants; it compiles nothing",
     "sw/firmware/ctrl/test/srp_listener_mutants.py": "SRP's Listener copies' planted defects (#930), which the "

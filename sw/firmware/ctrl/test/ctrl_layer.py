@@ -2,206 +2,316 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """ctrl_layer.py - the hardware abstraction layer's include rules (#1098, CHI-P04 and CHI-P06).
 
-The control firmware reaches its hardware only through the layer (hal/README.md): the headers in hal/, the mailbox
-bus port mbx/mbx_hal.h, and the saved-state media port the store declares (ctrl_nvm/nvm_flash.h). A back end
-implements the ports: plat/litex_vexii/ on the soft-core SoC, and host/, the fabric's C model the host tests run on.
-Everything else in the tree is above the layer.
+The control firmware reaches its hardware only through the layer (hal/README.md). ctrl_boundary.py calls this module
+with what the compiler read in every recorded compile (ctrl_capture.py), so no rule here depends on how a line of
+source is written: a digraph, a macro, a split line, angle brackets and a header the build forces in are all one
+file read by another.
 
-This module reads every #include of the tree outside test/ and host/ (the host tests' equipment) and resolves it to
-a kind of header, then holds the rule of the place the including file sits in:
+THE PLACES. Each file of the control firmware and of the saved-state store, outside their tests, has one:
 
-  above     a standard C header, a header above the layer or of the layer, a header of the pinned stacks, or a
-            shape header the builder writes from the configuration: never an SoC header, the SoC's bus map, a back
-            end's header or a port header the back end supplies (CHI-P06);
-  layer     a standard C header, another header of the layer, the compiler header plat/ctrl_cc.h, or a port header
-            the back end supplies;
-  back end  a port's implementation in plat/litex_vexii/: a standard C header, the layer, the SoC's generated
-            headers or its own back end's headers, and nothing above the layer, so no port can call back into a
-            protocol core (CHI-P04). The image's entry, ctrl_plat_main.c, is the composition root: it fills the
-            boot's environment from the bus map and calls the boot, so it is not read.
+  above     everything not named below: it may read the C standard headers, headers above the layer or of the layer,
+            the protocol stacks' and the shape headers the builder writes from the configuration (CHI-P06);
+  layer     hal/, mbx/mbx_hal.h and the store's nvm_flash.h: standard headers, the layer, and a back end's port header;
+  back end  every directory under plat/, and the store's plat/: standard headers, the layer, the SoC's generated
+            headers and its own directory's, so that no port can call back into a protocol core (CHI-P04).
 
-What the check cannot read it refuses: an include in any form but the plain one (a macro's, one split over lines,
-one with a comment inside), an included file of the tree with another suffix, and a tree without a file of one of
-the places.
+A back end's entry, plat/<back end>/ctrl_plat_main.c, is the composition root: it fills the boot's environment from
+the bus map and calls the boot, so it is not judged. plat/ctrl_cc.h, the compiler header, is every place's.
+
+THE RULES, each finding named "layer:":
+
+  read       what a file's own #include line reads, by the compiler's record of the compile;
+  asked      what a file asks for, by the compiler's own list of it (-M -MG): the record leaves out a header whose
+             guard the compile has met before, which would hide a second, direct include of it;
+  first      what a build's command line has a file read first (-include): nothing but THE FORCED HEADERS;
+  through    what a file above the layer or in it reads through a back end's header: nothing but THE DOORS;
+  compiled   a file of a place no recorded compile reads (THE UNREAD aside): nothing is known of it, so it is refused;
+  assembler  an assembler's own .include or .incbin, which the compiler does not report.
 """
 from __future__ import annotations
 
 import re
+import subprocess
+import tempfile
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-#: The check names a finding carries: the rule above the layer and in it, and the ports' rule.
-ABOVE_CHECK = "Portable.NoPlatformHeaderAboveTheLayer"
-PORT_CHECK = "Portable.NoPortReachesAboveTheLayer"
+if TYPE_CHECKING:
+    from ctrl_boundary import Places
+    from ctrl_capture import Deps
 
-#: The layer: its directory, and the port headers that live beside their users.
-LAYER_DIR = "hal"
-LAYER_FILES = frozenset({"mbx/mbx_hal.h"})
-#: The saved-state media port, which the store declares in its own tree.
-NVM_LAYER = frozenset({"nvm_flash.h"})
-#: The soft-core back end, and every back end's directory.
-BACK_END = "plat/litex_vexii"
-BACK_ENDS = (BACK_END, "host")
-#: The soft-core image's entry, the composition root.
-ENTRY = f"{BACK_END}/ctrl_plat_main.c"
-#: The files read, by suffix.
-READ = frozenset({".c", ".h", ".S"})
-#: The directories not read: the host tests' equipment and the fabric's model they link.
-NOT_READ = ("test", "host")
-#: The compiler header, which the layer's record mover uses as the mailbox driver does.
-COMPILER_HEADER = "plat/ctrl_cc.h"
-
-#: The port headers a back end supplies on the include path, which only the layer includes.
-PORT_SUPPLIED = frozenset({"ctrl_plat_uart_port.h", "ctrl_plat_cpu_port.h"})
-#: The shape headers the builder writes from the configuration, which every target compiles alike, and the saved-
-#: state shape a target generates (ctrl_nvm/nvm_shape.h), which predates the layer and is read where the store's
-#: shape is.
+#: The trees judged, from a checkout root: the control firmware's and the saved-state store's.
+TREES = ("sw/firmware/ctrl", "sw/firmware/ctrl_nvm")
+#: The files judged, by suffix.
+SOURCES = frozenset({".c", ".h", ".S"})
+#: The tests' equipment in both trees, which is not judged: the host's model of the fabric, and the tests.
+EQUIPMENT = ("test", "host")
+#: The layer beside its directory: the port headers that live with their users.
+LAYER = frozenset({"ctrl/mbx/mbx_hal.h", "ctrl_nvm/nvm_flash.h"})
+#: The compiler header.
+COMPILER = "ctrl/plat/ctrl_cc.h"
+#: The mailbox contract, which gen_mailbox.py writes; the two-interface tests and images read a variant of it.
+CONTRACT = "ctrl/mbx/mbx_contract.h"
+#: The file of a back end's directory that is its image's entry.
+ENTRY = "ctrl_plat_main.c"
+#: How the name of a port header ends: the header a back end supplies on the include path for a port of the layer.
+PORT_SUFFIX = "_port.h"
+#: The bus map, which ctrl_plat_gen.py writes from the SoC's csr.csv.
+BUS_MAP = "ctrl_plat_map_gen.h"
+#: The shape headers the builder writes from the configuration.
 SHAPES = frozenset({"adp_entity_gen.h", "aecp_entity_gen.h", "srp_entity_gen.h", "ctrl_plat_policy_gen.h",
                     "nvm_shape_gen.h"})
-#: The SoC's bus map, which ctrl_plat_gen.py writes from the SoC's csr.csv and the image's entry alone reads.
-BUS_MAP = frozenset({"ctrl_plat_map_gen.h"})
-#: The C standard headers the tree includes.
-STANDARD = frozenset({"stdbool.h", "stddef.h", "stdint.h", "stdarg.h", "string.h", "assert.h", "stdio.h"})
-#: The one include from above the layer into a back end, and why it is not a port: THE HOST PLATFORM's shape
-#: figures (#983), constants that ctrl_loop.h takes in place of THE SHAPES only under that platform's own guard,
-#: which no image of this repository defines.
-ALLOWED = frozenset({("loop/ctrl_loop.h", "host/ctrl_loop_host.h")})
+#: The C standard headers the firmware may read.
+STANDARD = frozenset({"assert.h", "stdarg.h", "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "string.h"})
 
-#: What each place may include, by kind of header (resolve()).
-MAY_INCLUDE = {
-    "above": frozenset({"standard", "above", "layer", "stack", "shape"}),
-    "layer": frozenset({"standard", "layer", "port"}),
-    "back end": frozenset({"standard", "layer", "soc", "own"}),
+#: What each place may read, by the kind of the file read (Layer.kind).
+MAY_READ = {
+    "above": frozenset({"standard", "compiler", "above", "layer", "stack", "shape"}),
+    "layer": frozenset({"standard", "compiler", "layer", "port"}),
+    "back end": frozenset({"standard", "compiler", "layer", "soc", "own"}),
 }
 #: The words a refused kind is reported in.
 WHY = {
-    "soc": "an SoC header",
-    "map": "the SoC's bus map, which only the image's entry reads",
-    "back end": "a back end's header",
-    "port": "a port header the back end supplies, which only the layer includes",
     "above": "a header above the layer",
-    "stack": "a header of a protocol stack, above the layer",
+    "back end": "a back end's header",
+    "equipment": "the tests' equipment",
+    "layer": "a header of the layer",
+    "map": "the SoC's bus map, which only an image's entry reads",
+    "port": "a port header a back end supplies, which only the layer reads",
     "shape": "a shape header of the configuration, above the layer",
-    "own": "a header of the soft-core back end",
-    "unread": "a form of include, or a file, this check does not read",
-    "unknown": "no header of the firmware, its stacks or the builder's shapes",
+    "soc": "an SoC header",
+    "stack": "a header of a protocol stack, above the layer",
+    "unknown": "no header of the firmware, its stacks, the C standard's list or the builder's",
 }
 
-INCLUDE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
-#: Any include, whatever its form: one INCLUDE does not match is refused.
-ANY_INCLUDE = re.compile(r"#\s*include")
+#: THE FORCED HEADERS: what a build has a file read before its first line, and why.
+#: By the file: the mailbox window's bus address, for the two units that make its accesses in place, and the host
+#: tests' windows, which stand in for it.
+FORCED = frozenset({(unit, header) for unit in ("ctrl/mbx/mbx.c", "ctrl/plat/litex_vexii/mbx_plat_mmio.c")
+                    for header in ("ctrl_mbx_port.h", "mmio_window.h", "mmio_dma.h")})
+#: For every file: the SRP shape, which the builders give each unit of an image alike (srp_arms.prepared), and the
+#: two-interface variant of the mailbox contract, which a host arm puts before the checkout's own.
+FORCED_ALL = frozenset({"srp_entity_gen.h", "mbx_contract.h"})
+#: THE DOORS: a back end's header that a file above it reads through the layer, and each file it brings along.
+DOORS = frozenset({("ctrl_plat_cpu_port.h", "soc.h")})
+#: The one read from above the layer into the tests' equipment: THE HOST PLATFORM's shape figures (#983), which
+#: ctrl_loop.h takes in place of THE SHAPES under that platform's own guard. No image defines the guard.
+#: And the flash port's of the saved-state shape, for the journal's place and size, outside which it writes nothing.
+ALLOWED = frozenset({("ctrl/loop/ctrl_loop.h", "ctrl/host/ctrl_loop_host.h"),
+                     ("ctrl_nvm/plat/nvm_flash_litespi.c", "ctrl_nvm/nvm_shape.h")})
+#: THE UNREAD: a header no recorded build reads, with what it may ask for beside the C standard headers. The generated
+#: host interface contract, constants alone, is the benches' and the bus map generator's. The store's own shape header
+#: hands on the SoC's; every builder here writes its own from the configuration instead.
+UNREAD = {"ctrl/chi/chi_contract.h": frozenset(), "ctrl_nvm/plat/nvm_shape_gen.h": frozenset({"generated/soc.h"})}
+
+#: The verbs of the rules read and asked in a finding.
+READS, ASKS = " reads ", " asks for "
+#: An assembler's own include, which no compiler reports.
+ASSEMBLER_READS = re.compile(r"\.(?:include|incbin)\b")
 
 
-def includes(path: Path) -> list[tuple[int, str, str]]:
-    """Each #include of a file: its line, its delimiter ('<' or '"') and the name it gives; an include of
-    another form has no delimiter, and its line for a name."""
-    found = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        match = INCLUDE.match(line)
-        if match:
-            found.append((number, match.group(1), match.group(2)))
-        elif ANY_INCLUDE.search(line):
-            found.append((number, "", line.strip()))
-    return found
+@dataclass(frozen=True)
+class Compile:
+    """One compiled source: its path, what the compile read (its dependency list), and what the compiler reads and
+    searches on its own."""
+
+    source: str
+    deps: Deps
+    implementation: tuple[str, ...]
 
 
-def place(rel: str) -> str:
-    """Where a file of the tree sits: 'layer', 'back end' or 'above'."""
-    if rel.startswith(LAYER_DIR + "/") or rel in LAYER_FILES:
-        return "layer"
-    if any(rel.startswith(d + "/") for d in BACK_ENDS):
-        return "back end"
-    return "above"
+@lru_cache(maxsize=None)
+def asked(text: str, assembler: bool) -> tuple[str, ...]:
+    """Every name a file's #include lines ask for, by the compiler: preprocessed alone with an empty directory for its
+    include path, no name is found, and -MG lists each as it is written. What such a pass lacks, a macro its build
+    gives or another header defines, is an error that ends no list; a pass that fails without one is no answer."""
+    words = ["gcc", "-nostdinc", "-I.", "-M", "-MG", "-MT", "file", "-w", "-x",
+             "assembler-with-cpp" if assembler else "c", "-"]
+    with tempfile.TemporaryDirectory(prefix="ctrl-layer-") as empty:
+        made = subprocess.run(words, cwd=empty, input=text, capture_output=True, text=True, check=False)
+    if made.returncode and not made.stdout.startswith("file:"):
+        raise ValueError(f"the compiler does not list what a file asks for: {made.stderr[:200]}")
+    return tuple(word for word in made.stdout.replace("\\\n", " ").split()[1:] if word != "-")
 
 
-def beside(including: str, name: str) -> str | None:
-    """The tree's path a quoted include names beside its including file, with '.' and '..' taken as the compiler
-    takes them, or None where the name leaves the tree."""
-    parts: list[str] = []
-    for part in (Path(including).parent / name).parts:
-        if part == "..":
-            if not parts:
-                return None
-            parts.pop()
-        elif part != ".":
-            parts.append(part)
-    return "/".join(parts)
+@dataclass
+class Layer:
+    """The trees judged, in every checkout root (a control's copy before the checkout)."""
 
+    places: Places
+    files: dict[str, Path] = field(default_factory=dict)
+    known: dict[str, str] = field(default_factory=dict)
+    kinds: dict[tuple[str, str, tuple[str, ...]], str] = field(default_factory=dict)
 
-class Tree:
-    """The firmware tree an include resolves in, with the stacks' and the store's include directories."""
+    def __post_init__(self) -> None:
+        """Every file judged, by its name from sw/firmware; a control's copy stands before the checkout's own."""
+        for root in self.places.roots:
+            for tree in TREES:
+                for path in (root / tree).rglob("*"):
+                    rel = path.relative_to(root / "sw/firmware").as_posix()
+                    if path.suffix in SOURCES and path.is_file():
+                        self.files.setdefault(rel, path)
 
-    def __init__(self, src: Path, others: tuple[Path, ...]) -> None:
-        """`src` the control firmware's tree; `others` the include directories of the stacks and the store."""
-        self.src = src
-        self.others = others
-        self.by_name: dict[str, list[str]] = {}
-        for path in sorted(src.rglob("*.h")):
-            rel = path.relative_to(src).as_posix()
-            if rel.split("/", 1)[0] != "test":
-                self.by_name.setdefault(path.name, []).append(rel)
+    def rel(self, path: str) -> str:
+        """A file's name from sw/firmware, or "" for none of the trees', worked out once."""
+        if path not in self.known:
+            self.known[path] = self.located(path)
+        return self.known[path]
 
-    def resolve(self, including: str, delimiter: str, name: str) -> tuple[str, str]:
-        """The kind of header one include names, and the tree's file it resolves to ('' for none). A quoted name
-        is looked for beside the including file first, as the compiler does, then by its name in the tree."""
-        if not delimiter:
-            return "unread", ""
-        if name in STANDARD and delimiter == "<":
-            return "standard", ""
-        if delimiter == "<":
-            return "soc", ""
-        rel = beside(including, name)
-        if rel is not None and (self.src / rel).is_file():
-            return (self.kind_of(rel) if Path(rel).suffix in READ else "unread"), rel
-        if name in PORT_SUPPLIED:
-            return "port", ""
-        if name in SHAPES:
-            return "shape", ""
-        if name in BUS_MAP:
-            return "map", ""
-        rels = self.by_name.get(name, [])
-        if rels:
-            kinds = {self.kind_of(rel) for rel in rels}
-            return ("layer" if "layer" in kinds else "above" if "above" in kinds else kinds.pop()), rels[0]
-        if any((d / name).is_file() for d in self.others):
-            return ("layer" if name in NVM_LAYER else "stack"), ""
-        return "unknown", ""
+    def located(self, path: str) -> str:
+        """rel, worked out. A builder's copy of a tree outside every root (a two-interface image's) is known by its
+        path's end, and its variant of the mailbox contract by name, wherever the generator wrote it."""
+        root, inside = self.places.located(path)
+        if root is not None:
+            inside = inside.removeprefix("sw/firmware/")
+            return inside if inside in self.files else ""
+        parts = path.split("/")
+        if parts[-1] == Path(CONTRACT).name:
+            return CONTRACT
+        tails = ("/".join((tree.rsplit("/", 1)[1], *parts[at:])) for at in range(1, len(parts)) for tree in TREES)
+        return next((tail for tail in tails if tail in self.files), "")
 
     @staticmethod
-    def kind_of(rel: str) -> str:
-        """The kind of a header of the tree: its place, or 'own' for the soft-core back end's."""
-        if rel.startswith(BACK_END + "/"):
+    def place(rel: str) -> str:
+        """The place of a file of the trees (THE PLACES), or "entry" or "equipment"."""
+        tree, *inside = rel.split("/")
+        if any(part in EQUIPMENT for part in inside[:-1]):
+            return "equipment"
+        if back_end(rel):
+            return "entry" if inside[-1] == ENTRY else "back end"
+        return "layer" if inside[0] == "hal" or rel in LAYER else "above"
+
+    def kind(self, path: str, includer: str, implementation: tuple[str, ...]) -> str:
+        """The kind of a file read, for the file that reads it, worked out once for each back end's directory."""
+        key = (path, back_end(includer), implementation)
+        if key not in self.kinds:
+            self.kinds[key] = self.classify(*key)
+        return self.kinds[key]
+
+    def classify(self, path: str, reader: str, implementation: tuple[str, ...]) -> str:
+        """kind, worked out: a back end's header is "own" to its own directory, `reader`."""
+        name, rel = Path(path).name, self.rel(path)
+        if self.places.kind(path, implementation) == "implementation":
+            return "standard" if name in STANDARD else "unknown"
+        if Path(path).parent.name == "generated":
+            return "soc"
+        if rel == COMPILER:
+            return "compiler"
+        if rel and self.place(rel) in ("above", "layer", "equipment"):
+            return self.place(rel)
+        if rel and back_end(rel) == reader:
             return "own"
-        return place(rel)
+        if name in SHAPES:
+            return "shape"
+        if name == BUS_MAP:
+            return "map"
+        if name.endswith(PORT_SUFFIX):
+            return "port"
+        if rel:
+            return "back end"
+        return "stack" if "/third_party/" in path else "unknown"
+
+    def refused(self, includer: str, path: str, implementation: tuple[str, ...]) -> str:
+        """Why the file `includer` of the trees may not read `path`, or ""."""
+        kind = self.kind(path, includer, implementation)
+        where = self.place(includer)
+        if where not in MAY_READ or kind in MAY_READ[where] or (includer, self.rel(path)) in ALLOWED:
+            return ""
+        return WHY[kind]
 
 
-def judge(tree: Tree, rel: str, delimiter: str, name: str) -> str | None:
-    """Why one include breaks the rule of its file's place, or None."""
-    kind, target = tree.resolve(rel, delimiter, name)
-    where = place(rel)
-    if kind in MAY_INCLUDE[where] or (rel, target) in ALLOWED:
-        return None
-    if where == "layer" and target == COMPILER_HEADER:
-        return None
-    if where == "above" and kind == "own":
-        kind = "back end"
-    return WHY[kind] + (f" ({target})" if target else "")
+def back_end(rel: str) -> str:
+    """The back end's directory a file of the trees lies in, or "": every directory under plat/, and the store's own
+    plat/, whose one back end is the soft core's flash port."""
+    parts = rel.split("/")
+    if parts[:2] == ["ctrl_nvm", "plat"]:
+        return "ctrl_nvm/plat"
+    return "/".join(parts[:3]) if parts[:2] == ["ctrl", "plat"] and len(parts) > 3 else ""
 
 
-def findings(src: Path, others: tuple[Path, ...]) -> list[str]:
-    """Every include of the tree that breaks its rule, one [FAIL] line each, named by its check."""
-    tree = Tree(src, others)
-    found = []
-    places = {"above": ABOVE_CHECK, "layer": ABOVE_CHECK, "back end": PORT_CHECK}
-    unseen = dict(places)
-    for path in sorted(p for p in src.rglob("*") if p.suffix in READ and p.is_file()):
-        rel = path.relative_to(src).as_posix()
-        if rel.split("/", 1)[0] in NOT_READ or rel == ENTRY:
-            continue
-        check = places[place(rel)]
-        unseen.pop(place(rel), None)
-        for number, delimiter, name in includes(path):
-            why = judge(tree, rel, delimiter, name)
-            if why is not None:
-                found.append(f"  [FAIL] {check}: {rel}:{number} includes {name}: {why}")
-    found += [f"  [FAIL] {check}: the tree holds no file of the place '{where}'" for where, check in unseen.items()]
+def chains(made: Compile) -> Iterator[tuple[str, ...]]:
+    """Each file a compile's own #include lines read, at the end of the files that lead to it from the source."""
+    stack = [made.source]
+    for depth, index in made.deps.tree:
+        del stack[depth:]
+        stack.append(made.source if index < 0 else made.deps.files[index])
+        yield tuple(stack)
+
+
+def named(layer: Layer, path: str) -> str:
+    """A file read, as a finding names it: from sw/firmware, an SoC's header with its directory, or by its name."""
+    parts = Path(path).parts
+    return layer.rel(path) or "/".join(parts[-2:] if parts[-2] == "generated" else parts[-1:])
+
+
+def of_compile(layer: Layer, made: Compile) -> Iterator[str]:
+    """The findings of one compile: the rules read, through and first."""
+    own = made.implementation
+    lines = set()
+    for chain in chains(made):
+        lines.add(chain[-1])
+        rels = [layer.rel(path) for path in chain]
+        if rels[-2] and (why := layer.refused(rels[-2], chain[-1], own)):
+            yield f"{rels[-2]}{READS}{named(layer, chain[-1])}: {why}"
+        judged = [at for at, rel in enumerate(rels) if rel and layer.place(rel) in ("above", "layer")]
+        door = judged[-1] + 1 if judged else len(chain)
+        if door < len(chain) - 1 and layer.kind(chain[door], "", own) in ("port", "shape", "back end") and \
+                layer.kind(chain[-1], "", own) in ("soc", "map", "back end", "port", "unknown") and \
+                (Path(chain[door]).name, Path(chain[-1]).name) not in DOORS:
+            yield (f"{rels[door - 1]} reads {named(layer, chain[-1])} through {Path(chain[door]).name}, "
+                   "which is no door of the layer's list")
+    source = layer.rel(made.source)
+    if source and layer.place(source) in MAY_READ:
+        for path in made.deps.files:
+            name = Path(path).name
+            if path not in lines and layer.places.kind(path, own) != "implementation" and \
+                    name not in FORCED_ALL and (source, name) not in FORCED:
+                yield f"{source} is made to read {named(layer, path)} first, by the build's command line"
+
+
+#: What each file of the trees was read beside: every file of a compile that read it, with the compile's own files.
+Beside = dict[str, set[tuple[str, tuple[str, ...]]]]
+
+
+def beside(places: Places, compiles: Iterable[Compile]) -> Beside:
+    """Each file of the trees the compiles read, with every file the same compiles read."""
+    layer, found = Layer(places), {}
+    for made in compiles:
+        read = {(path, made.implementation) for path in made.deps.files}
+        for path in (made.source, *made.deps.files):
+            if rel := layer.rel(path):
+                found.setdefault(rel, set()).update(read)
     return found
+
+
+def of_files(layer: Layer, read: Beside) -> Iterator[str]:
+    """The findings of the files themselves: the rules asked, compiled and assembler."""
+    for rel, path in sorted(layer.files.items()):
+        if layer.place(rel) not in MAY_READ:
+            continue
+        text = path.read_text(encoding="utf-8")
+        names = asked(text, path.suffix == ".S")
+        if rel not in read and not (rel in UNREAD and (STANDARD | UNREAD[rel]).issuperset(names)):
+            yield f"{rel} is read by no recorded compile, so nothing is known of what it includes"
+        if path.suffix == ".S" and ASSEMBLER_READS.search(text):
+            yield f"{rel} has the assembler read a file, which no compiler reports"
+        tails = tuple("/" + "/".join(part for part in Path(name).parts if part not in ("..", ".", "/"))
+                      for name in names)
+        for other, implementation in read.get(rel, ()):
+            if tails and other.endswith(tails) and (why := layer.refused(rel, other, implementation)):
+                yield f"{rel}{ASKS}{named(layer, other)}: {why}"
+
+
+def findings(places: Places, judged: Iterable[Compile], read: Beside | None) -> list[str]:
+    """Every rule of the layer broken in the compiles `judged`, and in the files of the roots, of which `read` says
+    what every recorded compile read (None: a run that holds not all of them, which judges its compiles alone); each
+    once, and what a file asks for only where the record does not hold the read itself."""
+    layer = Layer(places)
+    found = dict.fromkeys(line for made in judged for line in of_compile(layer, made))
+    for line in sorted(set(of_files(layer, read))) if read is not None else ():
+        if line.replace(ASKS, READS) not in found:
+            found[line] = None
+    return [f"layer: {line}" for line in found]

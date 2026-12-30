@@ -11,10 +11,9 @@ import sys
 from pathlib import Path
 from subprocess import CompletedProcess
 
-from ctrl_build import (CTRL, HERE, HOST, NVM_DIR, PORTABLE, PP_ADP_PKG, ROOT, RV32_FLAGS, RV32_LIBC, STACK_INCLUDE,
+from ctrl_build import (CTRL, HERE, HOST, NVM_DIR, PORTABLE, PP_ADP_PKG, ROOT, RV32_FLAGS, RV32_LIBC,
                         TB_COMMON, TB_MBX, Outcome, Refusal, Tree, compile_c, compile_tests, execute, firmware,
                         includes, label, link, run, sources)
-import ctrl_layer
 import fw_rv32
 from ctrl_service_bounds import arm_service_bounds
 
@@ -43,8 +42,8 @@ PORTABLE_CHECK = "Portable.CompilerExtensionsOnlyInThePlatformHeader"
 def arm_portable(tree: Tree) -> Outcome:
     """Portable C11 (#665: the firmware ports to a hard core): no source or header of the tree outside test/ names a
     compiler extension but plat/ctrl_cc.h, and the port layer, the driver and the loop pass their tests built with
-    that header's portable fallback (CTRL_CC_GNU=0). The hardware abstraction layer's include rules hold
-    (ctrl_layer.py, #1098): no platform header above the layer, and no port reaching above it."""
+    that header's portable fallback (CTRL_CC_GNU=0). What each file may include is held by ctrl_boundary.py, over
+    what the compiler read (ctrl_layer.py, #1098)."""
     found = []
     for path in sorted(p for p in tree.src.rglob("*") if p.suffix in (".c", ".h", ".S") and p.is_file()):
         rel = path.relative_to(tree.src).as_posix()
@@ -53,23 +52,13 @@ def arm_portable(tree: Tree) -> Outcome:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if EXTENSION.search(line):
                 found.append(f"  [FAIL] {PORTABLE_CHECK}: {rel}:{number} a compiler extension outside {PLATFORM_CC}")
-    layer = ctrl_layer.findings(tree.src, layer_includes(tree))
-    if len(ctrl_layer.findings(tree.src / "no-such-tree", ())) != 3:  # one for each place without a file
-        found.append(f"  [FAIL] {ctrl_layer.ABOVE_CHECK}: an absent tree passes its rules")
     fallback = ("-DCTRL_CC_GNU=0",)
     objs = (compile_c(tree, sources(tree, PORTABLE), "portable", fallback, measured=False) +
             compile_c(tree, sources(tree, HOST), "portable/host", measured=False) +
             compile_tests(tree, ("test_port_loop.cpp",), "portable/tests"))
     built = execute("portable", link(tree, "test_port_loop_portable", objs))
-    scan = (f"  {PORTABLE_CHECK}: {len(found)} finding(s)\n"
-            f"  {ctrl_layer.ABOVE_CHECK}, {ctrl_layer.PORT_CHECK}: {len(layer)} finding(s)")
-    return Outcome("portable", 1 if found or layer or built.rc else 0, "\n".join([*found, *layer, scan, built.log]))
-
-
-def layer_includes(tree: Tree) -> tuple[Path, ...]:
-    """Where an include of the tree resolves outside it: the stack's public headers, lwSRP's, and the store's."""
-    lwsrp = ROOT / "third_party/lwSRP/src"
-    return tree.stack / STACK_INCLUDE, lwsrp / "include", lwsrp, NVM_DIR
+    scan = f"  {PORTABLE_CHECK}: {len(found)} finding(s)"
+    return Outcome("portable", 1 if found or built.rc else 0, "\n".join([*found, scan, built.log]))
 
 
 #: The ADP binary's tests: the stack's core cases, then the adapter's, the latency bounds and the backlog.
@@ -254,8 +243,8 @@ def arm_unit(tree: Tree) -> Outcome:
     mover = compile_c(tree, sources(tree, ("mbx/mbx.c",)), "mmio-dma", dma)
     # with the notice's fan port over that driver (aecp_mbx.c), on the window's HAL
     aecp = (f"-I{tree.src / 'aecp'}",)
-    mover += compile_c(tree, sources(tree, ("aecp/aecp_mbx.c", "plat/litex_vexii/mbx_plat_mmio.c")), "mmio-dma-aecp",
-                       (*dma, *aecp))
+    mover += compile_c(tree, sources(tree, ("plat/litex_vexii/mbx_plat_mmio.c",)), "mmio-dma-hal", dma)
+    mover += compile_c(tree, sources(tree, ("aecp/aecp_mbx.c",)), "mmio-dma-aecp", aecp)
     moved = execute("unit", link(tree, "test_mbx_dma_driver",
                                  mover + compile_tests(tree, ("test_mbx_dma_driver.cpp",), "mmio-dma/tests", aecp)))
     # The platform's memcpy, memmove, memset and memcmp under names the host's C library does not own.
