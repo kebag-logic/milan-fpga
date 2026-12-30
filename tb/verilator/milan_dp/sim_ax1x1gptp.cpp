@@ -1001,9 +1001,16 @@ void Harness::wire_publication() {
     check.dec("GET_AVB_INFO delay equals CSR bank", be(avb, 50, 4), delay);
     check.that("GET_AVB_INFO asCapable agrees with CSR", avb.size() > 55 && (avb[55] & 1));
     const auto path = query(0x28, 0x7002);
+    // The two answers together take about as long as one PDU interval, 125 us, so none may go out between them.
+    // One more millisecond brings eight.
+    const uint64_t answered = tu_comparisons;
+    run_cycles(kHz / 1000);
     require_tu = -1;
-    check.that("each outgoing PDU carries tu while the getters are answered",
-               tu_comparisons > tu_comparisons0 && tu_bad == tu0);
+    printf("TU outgoing PDUs until the last answer=%llu, and in the millisecond after it=%llu, without tu=%llu\n",
+           static_cast<unsigned long long>(answered - tu_comparisons0),
+           static_cast<unsigned long long>(tu_comparisons - answered), static_cast<unsigned long long>(tu_bad - tu0));
+    check.that("each outgoing PDU carries tu from the first getter to 1 ms after the last answer",
+               tu_comparisons - tu_comparisons0 >= 7 && tu_bad == tu0);
     check.dec("GET_AS_PATH three-identity wire length", path.size(), 66);
     check.dec("GET_AS_PATH status SUCCESS", path.size() > 16 ? path[16] >> 3 : 255, 0);
     check.dec("GET_AS_PATH control data length", be(path, 16, 2) & 0x7FF, 40);
