@@ -86,7 +86,8 @@ SUITE_SECONDS = SERIAL_DURATIONS.copy()
 #: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
 #: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query, map_records
 #: and mmcm_servo_autorepair benches one each (CI_BUDGET_SECONDS, TESTING.md); all 30 carry 122 s.
-WORKER_OVERHEAD_SECONDS = (122,) * 30
+#: Worker 3 has 90 s more for scripts/proof_selftest.py (#1384), which took 55 s on four cores with the pinned tools.
+WORKER_OVERHEAD_SECONDS = (122,) * 3 + (122 + 90,) + (122,) * 26
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()

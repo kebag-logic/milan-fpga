@@ -567,11 +567,14 @@ jobs:
             /usr/local/bin/sv2v
           sv2v --version
         id: ci_step_17
+      - name: Prove the refactoring proof kit's checkers
+        run: python3 scripts/proof_selftest.py --require-tools
+        id: ci_step_18
       - name: Run this exhaustive suite shard
         run: |
           scripts/run_all_suites.sh "$RUNNER_TEMP/suite-logs" \
             --ci-pieces --no-preflight --shard "3/30"
-        id: ci_step_18
+        id: ci_step_19
       - name: Upload this shard's suite logs
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -580,7 +583,7 @@ jobs:
           path: ${{ runner.temp }}/suite-logs
           if-no-files-found: error
           retention-days: 3
-        id: ci_step_19
+        id: ci_step_20
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}
