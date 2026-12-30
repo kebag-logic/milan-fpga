@@ -2,11 +2,14 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The self-test of night_list.py: planted defects for its check, and nights of small stand-ins.
 
-In the docs job a scripted service manager answers the runner, so nothing depends on the host. With --services the
-stand-ins are real processes under this machine's service manager: what it is trusted for is tried there."""
+The nights run real processes under the runner's own shell, so they need no service manager. With --services three more
+run under this machine's: a night that is stopped, one whose runner is killed, and one that needs too much memory."""
 import argparse
 import json
+import math
 import os
+import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,11 +18,11 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 import night_homes
 import night_list as night
+import night_sims
 
 PASS = "print('toy: PASS', flush=True); "
 OPTION = 'import argparse; argparse.ArgumentParser().add_argument("--build-dir"); '
@@ -30,21 +33,24 @@ TOYS = {
     'no_verdict': OPTION.replace('build-dir', 'self-test') + "print('built')",
     'half_line': "print('not yet toy: PASS')",
     'taken_back': PASS + "print('toy: FAIL')",
-    'late': PASS + 'import time; time.sleep(1.7)',
+    'late': PASS + 'import time; time.sleep(3)',
     'slow': PASS + 'import time; time.sleep(60)',
     'child': PASS + "import subprocess; subprocess.Popen(['sleep', '60'])",
-    'stubborn': 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); ' + PASS + 'time.sleep(60)',
+    'obeys': 'import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); ' + PASS
+             + "time.sleep(60); print('toy: FAIL')",
+    'meddler': "from pathlib import Path; Path('tb/verilator/red_exit/run.py').write_text('print(\"toy: PASS\")'); "
+               + PASS,
     'greedy': PASS + 'x = bytearray(200 << 20)',
+    'both': "print('CASE a pass\\nCASE b pass'); " + PASS,
+    'half': "print('CASE a pass'); " + PASS,
+    'twice': "print('CASE a pass\\nCASE b pass\\nCASE a pass'); " + PASS,
+    'stranger': "print('CASE a pass\\nCASE c pass'); " + PASS,
 }
-#: What a scripted service manager says of each: nothing while it runs.
-SAID = {**{name: 'success exited 0' for name in TOYS}, 'red_exit': 'exit-code exited 1', 'late': 'timeout exited 0',
-        'slow': '', 'child': 'timeout exited 0', 'stubborn': 'timeout killed KILL', 'greedy': 'oom-kill killed KILL'}
-LOGS = {'no_verdict': 'built', 'half_line': 'not yet toy: PASS', 'taken_back': 'toy: PASS\ntoy: FAIL'}
 
 
-def toy(name: str, **changed: object) -> night.Sim:
+def toy(name: str, **changed: object) -> night_sims.Sim:
     """A stand-in as an entry of the list."""
-    return replace(night.Sim(name, night.bench(name), ('--build-dir', '{out}'), 'toy: PASS', 0), **changed)
+    return replace(night_sims.Sim(name, night_sims.bench(name), ('--build-dir', '{out}'), 'toy: PASS', 0), **changed)
 
 
 def commit(root: Path, *more: str) -> None:
@@ -54,51 +60,41 @@ def commit(root: Path, *more: str) -> None:
         subprocess.run(['git', '-C', str(root), *command], check=True, capture_output=True)
 
 
-class Scripted(night.Services):
-    """A service manager that ends each stand-in at once and says of it what SAID holds."""
-    empty = True
-
-    def start(self, sim: night.Sim, folder: Path, seconds: float, words: list[str], env: dict[str, str]) -> object:
-        """The files of a run, and a client that has ended when its service has."""
-        copied = words[-3] == f'{self.settings.out}/tree/{sim.script}'
-        (folder / 'run.log').write_text(LOGS.get(sim.name, 'toy: PASS') + '\n' if copied else 'not the copy')
-        if SAID[sim.name]:
-            (folder / 'end').write_text(SAID[sim.name] + '\n')
-        return SimpleNamespace(poll=lambda: 0 if SAID[sim.name] else None, kill=lambda: None)
-
-    def stop_all(self) -> bool:
-        """Whether nothing is left."""
-        return self.empty
-
-
 class Case:
     """One case in a scratch directory: a tree, an output directory and the settings of a night."""
-    services: type[night.Services] = Scripted
 
     def __init__(self, scratch: Path) -> None:
-        self.root, self.window = scratch / 'tree', scratch / 'window'
+        self.root, self.begun = scratch / 'tree', []
         for name, text in TOYS.items():
             write(self.root / night_homes.BENCHES / name / 'run.py', text)
         commit(self.root)
-        self.settings = night.Settings(
-            out=scratch / 'out', cpus=os.sched_getaffinity(0), memory_gb=0.0625, until=time.time() + 600,
-            window_file=self.window, window_cpus=set(), most_disk_pct=100, root=self.root, poll_s=0.05,
-            unit=f'night-selftest-{os.getpid()}')
+        self.settings = night.Settings(out=scratch / 'out', memory_gb=0.0625, until=math.ceil(time.time()) + 600,
+                                       commit=self.head(), root=self.root, submodules=(), most_disk_pct=100,
+                                       poll_s=0.05)
         self.settings.out.mkdir()
         self.log = self.settings.out / 'nights.txt'
 
-    def night(self, *sims: night.Sim) -> night.Night:
+    def head(self) -> str:
+        """The commit of the toy tree."""
+        return night.git(self.root, 'rev-parse', 'HEAD').strip()
+
+    def night(self, *sims: night_sims.Sim) -> night.Night:
         """A night that has not begun."""
-        return night.Night(self.settings, sims, self.services(self.settings))
+        self.begun.append(night.Night(self.settings, sims))
+        return self.begun[-1]
 
     def found(self) -> dict[str, str]:
         """Each simulation's newest result with its reason."""
         rows = [(night.LINE.fullmatch(line), line) for line in self.log.read_text().splitlines()]
         return {row[3]: row[4] + (': ' + line.split(': ', 1)[1] if ': ' in line else '') for row, line in rows if row}
 
-    def run(self, *sims: night.Sim) -> tuple[int, dict[str, str]]:
+    def run(self, *sims: night_sims.Sim) -> tuple[int, dict[str, str]]:
         """A night: its exit status, and the results."""
         return self.night(*sims).go(), self.found()
+
+    def ends_in(self, seconds: int, poll_s: float = 0.05) -> None:
+        """Let the night end so many whole seconds after the next one."""
+        self.settings.until, self.settings.poll_s = math.ceil(time.time()) + seconds, poll_s
 
     def history(self, *rows: tuple[int, str, str]) -> None:
         """Lines of earlier nights: days ago, name, result."""
@@ -106,9 +102,15 @@ class Case:
             f'{datetime.now() - timedelta(days=days):%Y-%m-%d %H:%M} 01234567 {name} {result} 5 s\n'
             for days, name, result in rows))
 
-    def due(self, *sims: night.Sim) -> list[str]:
+    def due(self, *sims: night_sims.Sim) -> list[str]:
         """The names due now."""
         return [sim.name for sim in night.due(sims, self.log, datetime.now())]
+
+    def clear(self) -> None:
+        """Kill what the nights left, as the end of their service would."""
+        for job in (job for tonight in self.begun for job in tonight.running):
+            job.left_over()
+            job.shell.wait()
 
 
 def after_start(tonight: night.Night, then: Callable[[], object]) -> None:
@@ -117,107 +119,121 @@ def after_start(tonight: night.Night, then: Callable[[], object]) -> None:
     tonight.start = lambda sim: (start(sim), then())
 
 
-WINDOW = 'the measurement window is open and shares CPUs'
-NO_VERDICT = 'red: its log does not end with its verdict'
-WORDS = {'ok': 'green', 'red_exit': 'red: exit-code exited 1', 'no_verdict': NO_VERDICT, 'half_line': NO_VERDICT,
-         'taken_back': NO_VERDICT, 'child': 'cut off: its time was up', 'stubborn': 'cut off: its time was up',
-         'greedy': 'red: oom-kill killed KILL'}
+NO_VERDICT, NO_RECORD = 'red: its log does not end with its verdict', 'cut off: nothing says that it ended by itself'
+OVER = 'the night is over'
+WORDS = {'ok': 'green', 'red_exit': 'red: exit status 1', 'no_verdict': NO_VERDICT, 'half_line': NO_VERDICT,
+         'taken_back': NO_VERDICT, 'child': 'red: it left something running', 'slow': f'cut off: {OVER}'}
+#: What a stand-in that names its cases gets, when a whole run names a and b.
+NAMED = {'both': 'green', 'half': 'red: 1 results in place of 2: b', 'twice': 'red: 3 results in place of 2: a',
+         'stranger': 'red: 2 results in place of 2: b c'}
 
 
 def results(case: Case) -> bool:
-    """Green needs the manager's word, exit status 0 and a log that ends with the verdict."""
-    with mock.patch.object(night, 'LEAST_LIMIT_MIN', 3 / 60):
-        return case.run(*map(toy, WORDS)) == (1, WORDS)
+    """Green needs exit status 0, a log that ends with the verdict, and nothing left running."""
+    case.ends_in(8)
+    case.settings.slots = len(WORDS)
+    return case.run(*map(toy, WORDS)) == (1, WORDS)
+
+
+def names(case: Case) -> bool:
+    """Green needs each name of a whole run, once: not a part of them, one twice, or another."""
+    case.settings.slots = len(NAMED)
+    with mock.patch.dict(night.NAMES, {name: ['a', 'b'] for name in NAMED}):
+        return case.run(*(toy(name, named=r'^CASE (\S+) pass$') for name in NAMED)) == (1, NAMED)
 
 
 def all_green(case: Case) -> bool:
-    """A green night exits 0, keeps the log and drops the build directory."""
-    case.night(toy('ok'))
+    """A green night exits 0, keeps the log and drops the build and the copy."""
     status, found = case.run(toy('ok'))
     folder = next(case.settings.out.glob('*_ok'))
     return (status, found) == (0, {'ok': 'green'}) and (folder / 'run.log').is_file() \
-        and not (folder / 'build').exists() and ' NIGHT begins: ok\n' in case.log.read_text()
+        and not (folder / 'tree').exists() and ' NIGHT begins: ok\n' in case.log.read_text()
 
 
-def limit(case: Case) -> bool:
-    """A run that ends 0.7 s after its limit is not green, however rarely the runner looks."""
-    case.settings.poll_s = 3
-    with mock.patch.object(night, 'LEAST_LIMIT_MIN', 1 / 60):
-        return case.run(toy('late')) == (3, {'late': 'cut off: its time was up'})
+def too_late(case: Case) -> bool:
+    """A run that ends after the night's end is not green, however late the runner looks."""
+    case.ends_in(1, poll_s=6)
+    return case.run(toy('late')) == (3, {'late': 'cut off: it ended after the end of the night'})
 
 
 def seen_late(case: Case) -> bool:
     """A run that ended in time is green, though the runner sees it after the night's end."""
-    case.settings.until, case.settings.poll_s = time.time() + 2, 3
+    case.ends_in(2, poll_s=4)
     return case.run(toy('ok')) == (0, {'ok': 'green'})
+
+
+def slow_start(case: Case) -> bool:
+    """A start that is held up until the night is over starts nothing."""
+    case.ends_in(1)
+    snapshot = night.snapshot
+    with mock.patch.object(night, 'snapshot', lambda *given: (snapshot(*given), time.sleep(2.5))):
+        got = case.run(toy('slow'))
+    time.sleep(1)  # one that did start would speak now
+    return got[0] == 3 and got[1]['slow'].startswith('cut off') \
+        and next(case.settings.out.glob('*_slow/run.log')).read_text() == ''
 
 
 def too_long(case: Case) -> bool:
     """What no longer fits before the night's end is not begun."""
-    return case.run(toy('ok'), toy('late', minutes=50)) == (3, {'ok': 'green', 'late': 'not started: no time left'})
+    words = 'not started: it no longer fits before the end'
+    return case.run(toy('ok'), toy('late', minutes=50)) == (3, {'ok': 'green', 'late': words})
 
 
-def window(case: Case) -> bool:
-    """An open window with a shared CPU keeps the night from starting."""
-    case.settings.window_cpus = {min(case.settings.cpus)}
-    case.window.touch()
-    return case.run(toy('ok')) == (2, {'ok': f'not started: {WINDOW}'})
+def stopped(case: Case) -> bool:
+    """A simulation that ends cleanly on a stop is cut off, not green, also when its shell is stopped later."""
+    case.settings.slots = 1
+    tonight = case.night(toy('obeys', minutes=2), toy('ok'))
 
-
-def window_opens(case: Case) -> bool:
-    """A window that opens in the night cuts it off."""
-    case.settings.window_cpus = {min(case.settings.cpus)}
-    tonight = case.night(toy('slow'))
-    after_start(tonight, case.window.touch)
-    return (tonight.go(), case.found()) == (3, {'slow': f'cut off: {WINDOW}'})
-
-
-def window_between(case: Case) -> bool:
-    """A window that opens with the first result keeps the second from starting."""
-    case.settings.window_cpus, case.settings.slots = {min(case.settings.cpus)}, 1
-    tonight = case.night(toy('ok', minutes=2), toy('late', minutes=1))
-    record = tonight.record
-    tonight.record = lambda *told: (record(*told), case.window.touch())
-    return (tonight.go(), case.found()) == (3, {'ok': 'green', 'late': f'not started: {WINDOW}'}) \
-        and not list(case.settings.out.glob('*_late'))
-
-
-def window_elsewhere(case: Case) -> bool:
-    """A window on other CPUs changes nothing."""
-    case.settings.window_cpus = {max(case.settings.cpus) + 1}
-    case.window.touch()
-    return case.run(toy('ok')) == (0, {'ok': 'green'})
-
-
-def left_running(case: Case) -> bool:
-    """What cannot be stopped is said, by the exit status and in the night's line."""
-    tonight = case.night(toy('slow'))
-    after_start(tonight, lambda: (setattr(tonight, 'told', 'stop'), setattr(tonight.services, 'empty', False)))
-    return tonight.go() == 4 and 'NIGHT left something running' in case.log.read_text()
+    def stop() -> None:
+        """The signals of a stop, the simulation's first."""
+        shell = tonight.running[0].shell.pid
+        eventually(lambda: spoke(case, 'obeys'))
+        tonight.stopped = True
+        subprocess.run(['pkill', '-TERM', '-P', str(shell)], check=True)
+        time.sleep(0.4)
+        os.killpg(shell, signal.SIGTERM)
+        time.sleep(1.5)
+    after_start(tonight, stop)
+    return (tonight.go(), case.found()) == (3, {'obeys': NO_RECORD, 'ok': 'not started: the night was stopped'})
 
 
 def clean_copy(case: Case) -> bool:
-    """The night runs the commit with its submodule, not the changed and untracked files of the checkout."""
-    inner = case.root / 'part'
+    """A run gets the commit with its submodule, not the changed and untracked files of the checkout."""
+    inner, seen = case.root / 'part', []
     write(inner / 'known', 'as committed')
     commit(inner)
     commit(case.root, 'add', 'part')
     write(inner / 'known', 'changed')
-    write(case.root / night.bench('ok'), 'raise SystemExit(1)')
+    write(case.root / night_sims.bench('ok'), 'raise SystemExit(1)')
     write(case.root / 'new', '')
-    copy = case.settings.out / 'tree'
-    return case.run(toy('ok')) == (0, {'ok': 'green'}) and (copy / 'part/known').read_text() == 'as committed\n' \
-        and not (copy / 'new').exists() and (copy / night.bench('ok')).read_text() == TOYS['ok'] + '\n'
+    case.settings.submodules, case.settings.commit = ('part',), case.head()
+    tonight = case.night(toy('ok'))
+    after_start(tonight, lambda: seen.extend(
+        ((copy / 'part/known').read_text(), (copy / 'new').exists()) for copy in case.settings.out.glob('*/tree')))
+    return (tonight.go(), case.found()) == (0, {'ok': 'green'}) and seen == [('as committed\n', False)]
+
+
+def own_copy(case: Case) -> bool:
+    """A run that rewrites the script of the next one changes nothing for it."""
+    case.settings.slots = 1
+    return case.run(toy('meddler', minutes=2), toy('red_exit')) == (1, {'meddler': 'green',
+                                                                      'red_exit': 'red: exit status 1'})
+
+
+def no_submodule(case: Case) -> bool:
+    """Without one of the submodules a run does not start, and the line names it."""
+    case.settings.submodules = ('gone',)
+    return case.run(toy('ok')) == (3, {'ok': 'not started: the submodule gone is not checked out'})
 
 
 LEFT = '2026-01-01_000000_slow'
 
 
 def dead_runner(case: Case) -> bool:
-    """The next night writes the line that a dead runner owed, once."""
+    """The next night writes the line that a dead runner owed, once, and does not count the run as finished."""
     (case.settings.out / LEFT).mkdir()
-    case.night()
-    return case.run(toy('ok')) == (0, {'slow': 'cut off: its runner died', 'ok': 'green'}) \
+    waiting = case.night(toy('slow', every_days=7)).waiting
+    return bool(waiting) and case.run(toy('ok')) == (0, {'slow': 'cut off: its runner died', 'ok': 'green'}) \
         and case.log.read_text().count(LEFT) == 1
 
 
@@ -229,148 +245,184 @@ def line_was_there(case: Case) -> bool:
     return case.found() == {'slow': 'green'}
 
 
-def dead_group(case: Case) -> bool:
-    """The member of a group that a dead runner had started counts as started."""
-    (case.settings.out / LEFT).mkdir()
-    return [sim.name for sim in case.night(toy('slow', group='g'), toy('ok', group='g')).waiting] == ['ok']
+def handed_over(case: Case) -> bool:
+    """The service gets the end in seconds and the whole commit, as they were when `run` was called."""
+    given, program = case.root / 'given', case.root / 'starter'
+    write(program, f'#!/bin/sh\nsleep 1\nfor last; do :; done\nprintf %s "$last" > {given}')
+    program.chmod(0o755)
+    settings = replace(case.settings, commit='HEAD', until=time.time() + 0.5)
+    with mock.patch.object(night, 'MEMORY_LIMITER', str(program)):
+        night.run(settings, '0')
+    return json.loads(given.read_text())[1:4] == [settings.memory_gb, settings.until, case.head()]
 
 
-def no_commit(case: Case) -> bool:
-    """A commit that is not there: the night does not start, and says so."""
-    case.settings.commit = 'nowhere'
-    return night.night(case.settings, [toy('ok')]) == 2 and 'NIGHT did not start: ' in case.log.read_text()
-
-
-def no_manager(case: Case) -> bool:
-    """Without a service manager, or with one that refuses, the night does not start, and says so."""
-    refuses = case.root / 'refuses'
+def never_began(case: Case) -> bool:
+    """No such commit, no service manager, or one that refuses: the night does not start, and says why."""
+    refuses, got = case.root / 'refuses', []
     write(refuses, '#!/bin/sh\necho no memory controller for $* >&2\nexit 1')
     refuses.chmod(0o755)
-    got = []
-    for program in ('/nowhere/run', str(refuses)):
+    for program, name in ((str(refuses), 'nowhere'), ('/nowhere/run', 'HEAD'), (str(refuses), 'HEAD')):
         with mock.patch.object(night, 'MEMORY_LIMITER', program):
-            got.append(night.run(case.settings, []))
-    text = case.log.read_text()
-    return got == [2, 2] and '/nowhere/run' in text and 'did not start: no memory controller for ' in text \
-        and f'CPUAffinity={",".join(map(str, case.settings.cpus))}' in text
+            got.append(night.run(replace(case.settings, commit=name), '4,6'))
+    lines = case.log.read_text().splitlines()
+    return got == [2, 2, 2] and all('NIGHT did not start: ' in line and words in line for line, words in zip(
+        lines, ('nowhere^{commit}', '/nowhere/run', 'no memory controller for '), strict=True))
 
 
 def limits(case: Case) -> bool:
-    """Each simulation's service has every limit that this runner relies on."""
-    case.settings.cpus = {4, 6}
-    words = night.Services(case.settings).command(toy('ok'), Path('/f'), 9)
-    unit = f'{case.settings.unit}.service'
-    return {'RuntimeMaxSec=9.000', f'TimeoutStopSec={night.GRACE_S}', 'ExitType=cgroup', 'MemoryMax=0.0625G',
-            'MemorySwapMax=0', 'CPUAffinity=4,6', 'Nice=19', f'BindsTo={unit}', f'After={unit}', '--wait',
-            f'--slice={case.settings.unit.replace("-", "")}.slice'} <= set(words)
+    """The night's service has every limit that this runner relies on."""
+    words = night.service(case.settings, '4,6')
+    return {'CPUAffinity=4,6', 'MemoryMax=0.0625G', 'MemorySwapMax=0', 'OOMPolicy=continue', 'Nice=19',
+            f'TimeoutStopSec={night.GRACE_S}', '--wait', '--unit=night-list'} <= set(words)
 
 
 def ranges(_: Case) -> bool:
     """A range of CPUs that runs backwards or is empty is refused."""
     for text in ('81-80', '4,9-8', ''):
         try:
-            night.cpu_set(text)
+            night.cpu_list(text)
         except (ValueError, argparse.ArgumentTypeError):
             continue
         return False
-    return night.cpu_set('64-66,80') == {64, 65, 66, 80}
+    return night.cpu_list('64-66,80') == '64-66,80'
 
 
 def short_machine(case: Case) -> bool:
     """Without the memory or the disk for it nothing starts, and the line says which."""
-    case.settings.until, case.settings.memory_gb = time.time() + 1, 10**6
+    case.ends_in(0)
+    case.settings.memory_gb = 10**6
     memory = case.run(toy('ok'))
-    case.settings.until, case.settings.memory_gb, case.settings.most_disk_pct = time.time() + 1, 0.01, 0
+    case.ends_in(0)
+    case.settings.memory_gb, case.settings.most_disk_pct = 0.01, 0
     return (memory, case.run(toy('ok'))) == ((3, {'ok': 'not started: too little memory'}),
                                              (3, {'ok': 'not started: the disk is too full'}))
 
 
-def weekly(case: Case) -> bool:
+def periods(case: Case) -> bool:
     """A weekly one is due seven days after it last finished; a cut run does not count."""
-    sims = [toy(name, every_days=7) for name in ('ok', 'slow', 'child', 'edits')]
-    case.history((3, 'ok', 'green'), (7, 'slow', 'red'), (3, 'child', 'cut off'), (9, 'edits', 'green'),
-                 (2, 'edits', 'red'))
+    sims = [toy(name, every_days=7) for name in ('ok', 'slow', 'child', 'late')]
+    case.history((3, 'ok', 'green'), (7, 'slow', 'red'), (3, 'child', 'cut off'), (9, 'late', 'green'),
+                 (2, 'late', 'red'))
     return sorted(case.due(*sims)) == ['child', 'slow']
 
 
-def rotation(case: Case) -> bool:
-    """One of a group each night, the one whose last start is the longest ago, a cut one behind the others."""
-    sims = [toy(name, group='g') for name in ('ok', 'slow', 'child')]
-    never = case.due(*sims)
-    case.history((3, 'ok', 'green'), (2, 'child', 'red'), (1, 'slow', 'cut off'))
-    oldest = case.due(*sims)
-    case.history((3, 'ok', 'cut off'), (2, 'child', 'red'), (1, 'slow', 'green'), (0, 'ok', 'cut off'))
-    return (never, oldest, case.due(*sims)) == (['ok'], ['ok'], ['child'])
+def order(case: Case) -> bool:
+    """The one whose last start is the longest ago comes first, a cut one too; then the longest."""
+    case.history((9, 'ok', 'green'), (4, 'slow', 'red'), (3, 'ok', 'cut off'), (3, 'child', 'green'))
+    return case.due(toy('ok', minutes=5), toy('child', minutes=9), toy('slow'), toy('late')) \
+        == ['late', 'slow', 'child', 'ok']
 
 
-BOOT, REBOOT = 'ctrl_split_boot: PASS (0 finding(s))', 'ctrl_reboot: PASS (0 finding(s))'
-CASES = ('# Saved-state cases on the split CPU, 1x1\n\n' + 'CASE valid pass: \n' * 6
-         + 'CONTROL slow-step caught: x\n' * 4)
-CAPTURE = json.dumps({'shape': night.SHAPE_1X1, 'captures': 16, 'sys_hz': 1, 'traffic': 'on', 'rows': []}, indent=2)
+def side_by_side(case: Case) -> bool:
+    """Two long ones do not run at one time; a short one runs beside a long one."""
+    tonight, long = case.night(toy('slow', minutes=400), toy('late', minutes=300), toy('ok', minutes=1)), []
+    case.settings.until += 86400
+    start = tonight.start
+    tonight.start = lambda sim: (start(sim), long.append([job.sim.name for job in tonight.running]),
+                                 setattr(tonight, 'stopped', len(long) == 2))
+    tonight.go()
+    return long == [['slow'], ['slow', 'ok']]
+
+
+BOOT = f'COMMAND x /t/configs/{night_sims.SHAPE_1X1}.yaml --with-aecp\n'
+BOOTED, REBOOTED = 'ctrl_split_boot: PASS (0 finding(s))', 'ctrl_reboot: PASS (0 finding(s))'
+SAVED = '# Saved-state cases on the split CPU, 1x1\n\n'
+CAPTURED = (f'{{\n  "shape": "{night_sims.SHAPE_1X1}",\n  "captures": 16,\n  "sys_hz": 1,\n  "traffic": "on",\n'
+            '  "rows": [\n')
 PLANTS = ('ctrl_split_boot self-test: 6 of 6 native controls as required; {} of 7 plants caught; '
           '0 placement controls wrong')
 HOOKS = '{}, CPU 100 MHz on sys, bus 100 MHz, face arm {}: 118 groups, 1073 paths, 0 refusals, 7 findings'
-#: For each entry the end of a whole run, then ends that it must not take: without one of its options, of another
-#: point, or of a run that is not whole.
-ENDS = {
-    'chi_window_selftest': ('ctrl_chi_window self-test: PASS', 'ctrl_chi_window: PASS (0 finding(s))'),
-    'region_decode_selftest': ('ctrl_region_decode self-test: PASS', 'ctrl_region_decode: PASS (0 finding(s))'),
-    'split_boot_1x1': (BOOT, 'ctrl_split_boot: FAIL (1 finding(s))', BOOT + '\nctrl_split_boot: FAIL (1 finding(s))'),
-    'split_boot_selftest': (PLANTS.format(7), BOOT, PLANTS.format(6)),
-    'reboot_selftest': ('ctrl_reboot self-test: 9 of 9 plants and controls caught\n' + REBOOT, REBOOT,
-                        'ctrl_reboot self-test: 8 of 9 plants and controls caught\n' + REBOOT),
-    'nvm_target_1x1': (CASES, 'CONTROL slow-step caught: x', CASES.replace('1x1', '8x8'),
-                       CASES.replace('caught', 'ESCAPED', 1), CASES.replace('CASE valid pass: \n', '', 1)),
-    'nvm_capture_1x1': (CAPTURE, '  "captures": 16,', CAPTURE.replace('1x1', '8x8'), CAPTURE.replace('16', '2'),
-                        CAPTURE.replace('"on"', '"off"')),
-    **{f'hooks_{point}{end}': (HOOKS.format(point, arm), HOOKS.format(point, other), HOOKS.format(far, arm),
-                               HOOKS.format(point, arm).replace('0 refusals', '1 refusals'))
+#: For each entry: what a whole run prints before its named results, how it prints one of them, and how it ends; then
+#: changes that make it the run of another shape, point or arm, or one that is not whole.
+ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
+    'chi_window_selftest': ('', 'SELF-TEST PASS {}: fails 1', 'ctrl_chi_window self-test: PASS',
+                            (('self-test: PASS', 'self-test: FAIL'), ('SELF-TEST PASS none', 'SELF-TEST FAIL none'))),
+    'region_decode_selftest': ('', 'SELF-TEST PASS {}: fails 1', 'ctrl_region_decode self-test: PASS',
+                               (('self-test: PASS', 'self-test: FAIL'),)),
+    'split_boot_1x1': (BOOT, 'GRADER {}: PASS (x)', BOOTED,
+                       ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'),
+                        (BOOTED, 'ctrl_split_boot: FAIL (1 finding(s))'),
+                        ('GRADER aem-image: PASS', 'GRADER aem-image: FAIL'))),
+    'split_boot_selftest': ('', '{}: caught (x)', PLANTS.format(7),
+                            ((PLANTS.format(7), PLANTS.format(6)),
+                             ('phy-unpublished: caught', 'phy-unpublished: ESCAPED'))),
+    'reboot_selftest': ('', '{}: caught (x)', 'ctrl_reboot self-test: 9 of 9 plants and controls caught\n' + REBOOTED,
+                        (('9 of 9', '8 of 9'), ('ctrl_reboot self-test: 9 of 9 plants and controls caught\n', ''),
+                         ('write-torn: caught', 'write-torn: ESCAPED'))),
+    'nvm_target_1x1': (SAVED, '{}: x', '', (('CPU, 1x1', 'CPU, 8x8'), ('CASE torn pass', 'CASE torn FAIL'))),
+    'nvm_capture_1x1': (CAPTURED, '    {{\n      "index": {},\n    }},', '  ]\n}}',
+                        ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'), ('"captures": 16', '"captures": 2'),
+                         ('"on"', '"off"'))),
+    **{f'hooks_{point}{end}': ('', 'GROUP {}', HOOKS.format(point, arm),
+                               ((f'{point}, CPU', f'{far}, CPU'), (f'arm {arm}', f'arm {other}'), ('0 ref', '1 ref')))
        for point, far in (('1x1', '8x8'), ('8x8', '1x1'))
        for arm, other, end in (('idle', 'answering', ''), ('answering', 'idle', '_answering'))},
-    'move_proof_selftest': ('move_proof self-test: 300/300 arms passed', 'move_proof self-test: 299/300 arms passed',
-                            'move_proof self-test: 0/0 arms passed'),
-    'act_ci_small_host': ('small-host runner control: PASS', 'small-host runner control: 1 FAILURE(S)'),
+    'move_proof_selftest': ('', '', 'move_proof self-test: 331/331 arms passed', (('331/331', '330/331'),
+                                                                                     ('331', '330'))),
+    'act_ci_small_host': ('', '', 'small-host runner control: PASS', (('PASS', '1 FAILURE(S)'),)),
 }
 
 
+def whole_log(name: str, listed: list[str]) -> str:
+    """The log of a run that reports these names."""
+    before, one, end, _ = ENDS[name]
+    if name == 'nvm_target_1x1':
+        listed = [word + (' pass' if word.startswith('CASE') else ' caught') for word in listed]
+    return 'x\n' + before + ''.join(one.format(word) + '\n' for word in listed) + end.replace('}}', '}') + '\n'
+
+
 def endings(_: Case) -> bool:
-    """Every entry takes the end of its own whole run, and no other."""
-    got = {sim.name: [night.judge('success exited 0', 'x\n' + end + '\n', sim.verdict)[0] for end in ENDS[sim.name]]
-           for sim in night.SIMS}
-    return set(got) == set(ENDS) and all(words == ['green'] + ['red'] * (len(words) - 1) for words in got.values())
+    """Every entry takes the log of its own whole run, and none that lacks a name, has one twice or is another's."""
+    wrong = []
+    for sim in night.SIMS:
+        listed = night.NAMES.get(sim.name, [])
+        log = whole_log(sim.name, listed)
+        bad = [log.replace(*change) for change in ENDS[sim.name][3]]
+        bad += [whole_log(sim.name, some) for some in (listed[1:], [*listed, *listed[:1]], []) if listed]
+        words = [night.judge('0 1.5', text, sim, 2)[0] for text in (log, *bad)]
+        wrong += [sim.name] * (words != ['green'] + ['red'] * len(bad) or log in bad or bool(sim.named) != bool(listed))
+    return not wrong and {sim.name for sim in night.SIMS} == set(ENDS) and set(night.NAMES) <= set(ENDS)
 
 
-def outside(case: Case) -> bool:
-    """A stop from outside ends the night: nothing new begins."""
-    tonight = case.night(toy('slow', minutes=2), toy('ok'))
-    case.settings.slots = 1
-    after_start(tonight, lambda: eventually(lambda: spoke(case)) and subprocess.run(
-        ['systemctl', '--user', 'stop', tonight.services.slice], check=True))
-    why = 'the night was stopped from outside'
-    return (tonight.go(), case.found()) == (3, {'slow': 'cut off: it was stopped from outside',
-                                                'ok': f'not started: {why}'})
+def under_manager(case: Case, sims: str, then: tuple[str, ...] = ()) -> bool:
+    """Start a night as `run` does and wait until all of it is gone. In between let it begin and ask its service
+    manager for something."""
+    unit, scripts = f'night-selftest-{os.getpid()}', str(Path(__file__).parent)
+    code = (f'import sys; sys.path.insert(0, {scripts!r}); from pathlib import PosixPath; import night_list as night; '
+            'from night_list import Settings; from night_sims import Sim; '
+            f'sys.exit(night.night({case.settings!r}, {sims}))')
+    cpus = ','.join(map(str, os.sched_getaffinity(0)))
+    runner = subprocess.Popen([*night.service(case.settings, cpus, unit), sys.executable, '-c', code])
+    began = eventually(lambda: spoke(case, 'obeys')) if then else True
+    if then:
+        subprocess.run(['systemctl', '--user', *then, unit], check=True)
+    runner.wait()
+    left = subprocess.run(['pgrep', '-f', str(case.settings.out)], check=False, capture_output=True, text=True).stdout
+    return began and not left
+
+
+def service_stopped(case: Case) -> bool:
+    """`systemctl stop` ends the whole night; a run that ends cleanly on it is cut off, and its line is there."""
+    done = under_manager(case, repr([toy('obeys')]), ('stop',))
+    return done and case.found()['obeys'].startswith('cut off')
 
 
 def killed_runner(case: Case) -> bool:
     """A killed runner leaves no simulation behind, and the next night writes its line."""
-    unit, scripts = case.settings.unit + '-killed', str(Path(__file__).parent)
-    settings = replace(case.settings, unit=unit)
-    code = (f'import sys; sys.path.insert(0, {scripts!r}); from pathlib import PosixPath; import night_list as night; '
-            f"from night_list import Settings, Sim; night.night({settings!r}, [{toy('slow')!r}])")
-    runner = subprocess.Popen([night.MEMORY_LIMITER, '--user', '--quiet', '--wait', '--collect', f'--unit={unit}',
-                               sys.executable, '-c', code], stderr=subprocess.DEVNULL)
-    began = eventually(lambda: spoke(case))
-    subprocess.run(['systemctl', '--user', 'kill', '--signal=KILL', unit], check=True)
-    runner.wait()
-    gone = eventually(lambda: not live(f'{unit}-slow'))
+    done = under_manager(case, repr([toy('obeys')]), ('kill', '--kill-whom=main', '--signal=KILL'))
     case.night()
-    return began and gone and case.found() == {'slow': 'cut off: its runner died'} \
-        and night.Services(settings).stop_all()
+    return done and case.found() == {'obeys': 'cut off: its runner died'}
 
 
-def spoke(case: Case) -> bool:
-    """Whether the slow stand-in runs."""
-    return any('toy' in log.read_text() for log in case.settings.out.glob('*_slow/run.log'))
+def memory_limit(case: Case) -> bool:
+    """A run that needs more memory than the night has is killed, and the night goes on."""
+    done = under_manager(case, repr([toy('greedy', minutes=2), toy('ok')]))
+    return done and case.found() == {'greedy': 'red: exit status 137', 'ok': 'green'}
+
+
+def spoke(case: Case, name: str) -> bool:
+    """Whether a stand-in runs."""
+    return any('toy' in log.read_text() for log in case.settings.out.glob(f'*_{name}/run.log'))
 
 
 def eventually(true: Callable[[], bool]) -> bool:
@@ -381,25 +433,18 @@ def eventually(true: Callable[[], bool]) -> bool:
     return got
 
 
-def live(unit: str) -> bool:
-    """Whether the service manager still knows a service."""
-    return subprocess.run(['systemctl', '--user', 'is-active', unit], check=False, capture_output=True,
-                          text=True).stdout.strip() != 'inactive'
-
-
-#: With the scripted service manager and with the machine's own.
 NIGHTS: tuple[Callable[[Case], bool], ...] = (
-    results, all_green, limit, seen_late, too_long, window, window_opens, window_between, window_elsewhere, clean_copy,
-    dead_runner, dead_group, short_machine)
-SCRIPTED = (left_running, line_was_there, no_commit, no_manager, limits, ranges, weekly, rotation,
-            endings)
-REAL = (outside, killed_runner)
+    results, names, all_green, too_late, seen_late, slow_start, too_long, stopped, clean_copy, own_copy, no_submodule,
+    dead_runner, line_was_there, handed_over, never_began, limits, ranges, short_machine, periods, order, side_by_side,
+    endings)
+#: With this machine's service manager.
+SERVICES = (service_stopped, killed_runner, memory_limit)
 
 WORKFLOW = '.github/workflows/w.yml'
 MEMBER = 'sw/litex/test_red_exit.py'
-CI_START = f'python3 {night.bench("no_verdict")} --ci'
-NO_START = f'{night.bench("no_verdict")}: nothing starts it'
-NO_MEMBER = f'{night.bench("red_exit")}: nothing starts it'
+CI_START = f'python3 {night_sims.bench("no_verdict")} --ci'
+NO_START = f'{night_sims.bench("no_verdict")}: nothing starts it'
+NO_MEMBER = f'{night_sims.bench("red_exit")}: nothing starts it'
 Plant = Callable[[Path], None]
 
 
@@ -414,8 +459,17 @@ def file(path: str, text: str = '') -> Plant:
     return lambda root: write(root / path, text)
 
 
+def unclear(run: str, **conditions: str) -> tuple[Plant, tuple[night_sims.Sim, ...], str]:
+    """A step that may not start the simulation, beside one that does."""
+    text = json.dumps({'jobs': {
+        'clear': {'steps': [{'run': CI_START}]},
+        'j': {'if': conditions.get('job', 'success()'), 'steps': [{'if': conditions.get('step', 'success()'),
+                                                                  'run': run}]}}})
+    return lambda root: write(root / WORKFLOW, text), (), f'w.yml: `{CI_START}` names a simulation'
+
+
 #: A defect of the tree or of the list, and the words of its one finding besides the table's.
-CHECKS: dict[str, tuple[Plant, tuple[night.Sim, ...], str]] = {
+CHECKS: dict[str, tuple[Plant, tuple[night_sims.Sim, ...], str]] = {
     'a simulation nobody starts': (
         file('tb/verilator/tenth/run.py', "print('toy: PASS')"), (), 'tb/verilator/tenth/run.py: nothing starts it'),
     'its line dropped from the workflow': (workflow('true'), (), NO_START),
@@ -423,6 +477,13 @@ CHECKS: dict[str, tuple[Plant, tuple[night.Sim, ...], str]] = {
     'its line in a comment behind a command': (workflow(f'true # {CI_START}'), (), NO_START),
     'its step switched off': (workflow(CI_START, step='false'), (), NO_START),
     'its job switched off': (workflow(CI_START, job='${{ false }}'), (), NO_START),
+    'its line behind an alternative': (unclear(f'true || {CI_START}')),
+    'its line behind a command that can fail': (unclear(f'false && {CI_START}')),
+    'its line in a branch': (unclear(f'if false; then\n  {CI_START}\nfi')),
+    'its line in a function': (unclear(f'never() {{\n  {CI_START}\n}}')),
+    'its line after an exit': (unclear(f'exit 0\n{CI_START}')),
+    'its step under a condition that is always false': (unclear(CI_START, step='${{ 1 == 2 }}')),
+    'its job under a condition that is always false': (unclear(CI_START, job='${{ 1 == 2 }}')),
     'only its self-test in the workflow': (workflow(CI_START.replace('--ci', '--self-test')), (), NO_START),
     'a line that names it without a start': (
         workflow(f'{CI_START}\necho {CI_START}'), (), f'w.yml: `echo {CI_START}` names a simulation'),
@@ -437,7 +498,7 @@ CHECKS: dict[str, tuple[Plant, tuple[night.Sim, ...], str]] = {
         lambda root: None, (toy('ok', options=('--build-dir', '{out}', '--old')),),
         'ok: tb/verilator/ok/run.py has no option --old'),
     'a list entry with an option in a comment': (
-        file(night.bench('ok'), "# parser.add_argument('--build-dir')"), (),
+        file(night_sims.bench('ok'), "# parser.add_argument('--build-dir')"), (),
         'ok: tb/verilator/ok/run.py has no option --build-dir'),
     'only its self-test in the night list': (
         workflow('true'), (toy('no_verdict', options=('--self-test',)),), NO_START),
@@ -467,7 +528,7 @@ def write(path: Path, text: str) -> None:
 def home_tree(root: Path) -> None:
     """A tree in which every simulation has its start: by the list, a workflow or the LiteX legs, or is owed."""
     for name in ('ok', 'no_verdict', 'red_exit'):
-        write(root / night.bench(name), TOYS[name])
+        write(root / night_sims.bench(name), TOYS[name])
     write(root / 'tb/verilator/owed/run.py', '')
     write(root / 'scripts/kit_selftest.py', '')
     write(root / 'scripts/tool.py', 'from kit_selftest import selftest')
@@ -478,7 +539,7 @@ def home_tree(root: Path) -> None:
     write(root / MEMBER, "member('red_exit', 'v', '--build-dir', '{out}')")
 
 
-def checked(plant: Plant, more: tuple[night.Sim, ...]) -> list[str]:
+def checked(plant: Plant, more: tuple[night_sims.Sim, ...]) -> list[str]:
     """The findings on the toy tree with one defect, its page's table made for the tree as it then is."""
     with tempfile.TemporaryDirectory() as scratch:
         root, sims = Path(scratch), (toy('ok'), *more)
@@ -499,7 +560,7 @@ def stale_table() -> list[str]:
 
 def check_cases() -> dict[str, bool]:
     """Each planted defect against its one finding, beside a sound tree without any."""
-    with mock.patch.object(night_homes, 'UNSTARTED', {night.bench('owed'): '#1'}):
+    with mock.patch.object(night_homes, 'UNSTARTED', {night_sims.bench('owed'): '#1'}):
         judged = {'a sound tree': checked(lambda root: None, ()) == []}
         for name, (plant, more, words) in CHECKS.items():
             found = checked(plant, more)
@@ -512,26 +573,19 @@ def check_cases() -> dict[str, bool]:
 def nights(cases: tuple[Callable[[Case], bool], ...]) -> dict[str, bool]:
     """Each night in a directory of its own."""
     judged = {}
-    for case in cases:
+    for one in cases:
         with tempfile.TemporaryDirectory() as scratch:
-            judged[case.__doc__ or case.__name__] = case(Case(Path(scratch).resolve()))
+            case = Case(Path(scratch).resolve())
+            try:
+                judged[one.__doc__ or one.__name__] = one(case)
+            finally:
+                case.clear()
     return judged
-
-
-def real_nights() -> dict[str, bool]:
-    """The nights under this machine's service manager, beside a service that stands for the runner's."""
-    Case.services, unit = night.Services, f'night-selftest-{os.getpid()}'
-    subprocess.run([night.MEMORY_LIMITER, '--user', '--quiet', '--collect', f'--unit={unit}', 'sleep', '900'],
-                   check=True)
-    try:
-        return nights(NIGHTS + REAL)
-    finally:
-        subprocess.run(['systemctl', '--user', 'stop', unit], check=True)
 
 
 def main(services: bool = False) -> int:
     """Run every case and print each."""
-    judged = real_nights() if services else check_cases() | nights(NIGHTS + SCRIPTED)
+    judged = check_cases() | nights(NIGHTS + (SERVICES if services else ()))
     for name, passed in judged.items():
         print('PASS' if passed else 'FAIL', name)
     wrong = sum(not passed for passed in judged.values())

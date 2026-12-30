@@ -939,10 +939,10 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
 | `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 6 minutes | every night |
 | `tb/verilator/ctrl_service_budget/run.py` | nothing | by hand: its time at 1x1 is not measured (#1230) |
-| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | one of 4 each night |
-| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | one of 4 each night |
-| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8_answering`, about 540 minutes | one of 4 each night |
-| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8`, about 540 minutes | one of 4 each night |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8`, about 540 minutes | every 4 days |
 | `tb/verilator/ctrl_service_hooks/run.py`, its self-test | `docs.yml` | each run of that workflow that selects it |
 | `tb/verilator/ctrl_split_boot/run.py` | the night list, `split_boot_1x1`, about 23 minutes | every night |
 | `tb/verilator/ctrl_split_boot/run.py`, its self-test | the night list, `split_boot_selftest`, about 96 minutes | every 7 days |
@@ -951,36 +951,42 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `tb/verilator/nvm_split_target/run.py` | the night list, `nvm_target_1x1`, about 103 minutes | every night |
 | `tb/verilator/nvm_split_target/run.py`, its self-test | the LiteX legs of `elaborate.yml`, `test_nvm_split_target` | each full run |
 
-`python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. It reads the commands of the workflow steps, without comments and without steps that are switched off. It refuses a simulation or a self-test that nothing starts and that the table does not name as such, and a command that names one without starting it. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
+`python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. In a workflow it takes a command as a start only when the command surely runs. It must be first in its line, or stand after a semicolon or a `cd`. Its step may have no branch, loop, function or early exit. The condition of its step and job, if there is one, must name a context such as `github.` or `needs.`, or be `success()` or `always()`. It refuses a simulation or a self-test that nothing starts and that the table does not name as such, and a command that names one in any other way. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
 
-**The night list.** [`scripts/night_list.py`](../../scripts/night_list.py) holds what is too long for a pull request, and short ones that no workflow has. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
+**The night list.** [`scripts/night_sims.py`](../../scripts/night_sims.py) holds what is too long for a pull request, and short ones that no workflow has. [`scripts/night_list.py`](../../scripts/night_list.py) runs it. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
 
 ```sh
 python3 scripts/night_list.py selftest --services
-python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 24 --until 06:00 \
-  --window-file /tmp/measurement-runs --window-cpus 0-7 --env VERILATOR SV_ELAB_PLUGIN
+python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 48 --until 06:00 --env VERILATOR SV_ELAB_PLUGIN
 ```
 
-The night runs a clean copy of one commit with its submodules, `HEAD` or the one of `--commit`, so an edit in the checkout does not reach it. It needs what its entries need: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md). A simulation gets `PATH`, `HOME` and the variables that `--env` names.
+The night is one service of the user's service manager, `night-list`, and the simulations are its children. So it needs a manager that answers `systemctl --user` and has the memory controller. The first command above tries that on small stand-ins, once for a new machine. The service holds the CPUs, the lowest priority and the memory for all of them together. If they need more memory, the largest process is killed, and that run is red.
 
-The machine needs a service manager for each user, one that answers `systemctl --user`, and that manager needs the memory controller. The first command above tries this on small stand-ins, once for a new machine. The manager starts each simulation as a service and holds it to its CPUs, its memory and its time. The time limit is twice what the simulation takes, at least three hours, and never past `--until`. Two run at one time, at the lowest priority. When the runner ends, killed or not, its simulations end too.
+The commit, `HEAD` or that of `--commit`, and the end of the night are settled once, when `run` is called. Each simulation gets a fresh copy of that commit with its submodules, so neither an edit in the checkout nor another simulation reaches it. It gets `PATH`, `HOME` and the variables that `--env` names. It needs what its script needs: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md).
 
-**The measurement window.** A night that shares no CPU with the window goes on. One that does starts nothing while the window file exists, and stops what runs. The runner looks once a second and before each start. All are asked to end together, and are killed after 10 seconds. The CPUs are free about 11 seconds after the file appears, and later if the runner is then deleting a finished build. So a measurement that shares CPUs with the night makes the file, waits two seconds, and then waits until this prints `inactive`:
+Two run at one time, but never two of five hours or more. The one whose last start is the longest ago comes first. One starts only when it fits before the end of the night by its time in the list, and when the machine has the memory and the disk for it. Nothing starts after the end of the night. What still runs then is asked to stop, and killed after ten seconds. It stays due for the next night.
+
+**To stop a night,** for a measurement for example, stop its service, and go on when the second command prints `inactive`:
 
 ```sh
-systemctl --user is-active nightlist.slice
+systemctl --user stop night-list
+systemctl --user is-active night-list
 ```
 
-Each run adds one line to `nights.txt` in the output directory: date, time, commit, name, result, seconds and folder. A first line names what is due, a last one sums up the night by name. If the runner died, the next night writes `cut off` for each run that it left without a line. The exit status is 0 only when all are green.
+Everything of the night has then ended, the runner too. The night does not look for a measurement by itself. What it cut off stays due.
+
+**To read a night,** start with `nights.txt` in the output directory. Each run adds one line: date, time, commit, name, result, seconds and folder, and the reason if it is not green. A first line names what is due, a last one sums up the night by name. The named folder holds `run.log`, and `end` with the exit status and the time if the simulation ended by itself. If the runner died, there is no last line, and the next night writes `cut off` for each run that was left without one. If the night did not start at all, a line gives the reason. The exit status is 0 only when all are green.
 
 | Result | Meaning |
 |---|---|
-| `green` | It ended by itself in time and exited 0, and its log ends with its own verdict for its own options. |
-| `red` | It ended in any other way. Its log and its build stay. |
-| `cut off` | It was stopped before its end, by its time limit, by the window or with the runner. |
-| `not started` | It was due, but the night was over, never began, or had too little memory or disk. |
+| `green` | It ended by itself in time and exited 0. Its log ends with its own verdict, and has each name that a whole run reports, once. |
+| `red` | It ended by itself in time, in any other way. Its log, its build and its copy stay. |
+| `cut off` | Nothing says that it ended by itself in time: the night was over, or somebody stopped it. |
+| `not started` | It was due, but no longer fitted before the end of the night, or memory, disk or a submodule was missing. |
 
-**To add one,** give it a start: a workflow step, an entry of `SIMS` in the script or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
+The names stand in [`scripts/night_names.json`](../../scripts/night_names.json): the groups of the control timing hooks, the planted defects of a self-test, the cases of a saved-state run. A run of a part of them is therefore not green. Who adds a group or a plant adds its name there, or the next night is red and says which name differs.
+
+**To add one,** give it a start: a workflow step, an entry of `SIMS` in `scripts/night_sims.py` or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
 
 ## 2. LiteX integration checks - `sw/litex/test_*.py`
 

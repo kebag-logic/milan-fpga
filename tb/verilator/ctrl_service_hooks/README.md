@@ -68,7 +68,7 @@ python3 -B tb/verilator/ctrl_service_hooks/run.py --point 8x8 --arm answering \
   --build-dir /tmp/hooks-8x8-answering --record-findings
 ```
 
-Each of the four took 7 to 9 hours with `--jobs 3`, on a computer that did other work too. While the groups are simulated the screen shows nothing new; the logs in the results directory grow.
+Each of the four took 7 to 9 hours with `--jobs 3`, on a computer that did other work too. While the groups are simulated the screen shows nothing new; the logs in the results directory grow. At its end the run prints `GROUP <name>` for each group that has a log; the [night list](../../../docs/testing/TESTING.md#12-long-simulations-and-self-tests-and-what-starts-each) compares these names.
 A run writes its tables to `table.md` and every row to `results.json`, in `<build directory>/results` unless `--out` names another directory.
 When a build step fails, the screen names the step's log.
 

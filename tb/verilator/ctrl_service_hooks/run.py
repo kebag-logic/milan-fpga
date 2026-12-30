@@ -434,6 +434,7 @@ def main() -> int:
         print('REFUSED', line)
     for line in graded['findings']:
         print('FINDING', line)
+    print(*(f'GROUP {log.stem}' for log in logs), sep='\n')
     print(f'{point}, {label}, face arm {spec["arm"]}: {len(groups)} groups, {len(graded["rows"])} paths, '
           f'{len(graded["refusals"])} refusals, {len(graded["findings"])} findings')
     if plant:

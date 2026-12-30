@@ -6,7 +6,9 @@ Two kinds of file need a start that somebody wrote down:
 
 - The run.py of a directory of tb/verilator without a Makefile. With a Makefile, scripts/run_all_suites.sh finds it.
   A start is a workflow, a member of the LiteX legs (sw/litex/ctrl_sim_member.py) or the night list (night_list.py).
-  A command counts in a step that can run; a line that names the script in any other way is a finding.
+  A command counts when it surely runs: first in its line, or after a semicolon or a `cd`, in a step without branches,
+  loops, functions or an early exit. The condition of its step and job may name a context (`github.`, `needs.`) or a
+  status. A line that names the script in any other way is a finding.
   A self-test is no start of the simulation, since it can pass while the simulation does not build; the night list
   marks the one whose self-test runs the simulation too.
 - A self-test in a file of its own, scripts/*selftest*. A start is a workflow, the night list or another script that
@@ -47,7 +49,6 @@ class Listed(Protocol):
     options: tuple[str, ...]
     minutes: float
     every_days: int
-    group: str
     whole: bool
 
 
@@ -77,41 +78,53 @@ def switched_off(part: dict) -> bool:
     return str(part.get('if', '')).replace(' ', '').lower() in ('false', '${{false}}')
 
 
-def commands(text: str) -> list[list[str]]:
-    """The words of each command of a step, comments left out and continued lines joined."""
-    found = []
+def can_change(part: dict) -> bool:
+    """Whether the condition of a job or a step is absent, or names something that differs between two runs."""
+    return 'if' not in part or bool(re.search(r'\b(github|needs|steps|inputs|matrix|vars|env)\.|\b(success|always)\(\)',
+                                              str(part['if'])))
+
+
+def commands(text: str) -> list[tuple[bool, list[str]]]:
+    """The words of each command of a step, comments left out and continued lines joined, and whether it surely runs:
+    first in its line or after a semicolon or a `cd`, in a step without branches, loops, functions or an early exit."""
+    found, plain = [], not re.search(r'^\s*(if|for|while|until|case|function|exit|exec|\w+\s*\(\))(\s|$|\{)', text,
+                                     re.MULTILINE)
     for line in text.replace('\\\n', ' ').splitlines():
         words = shlex.shlex(line, posix=True, punctuation_chars=True)
         words.whitespace_split = True
         command: list[str] = []
+        sure = plain
         try:
             for word in [*words, ';']:
                 if set(word) <= set('();<>|&'):
-                    found.append(command)
+                    found.append((sure, command))
+                    sure = plain and (word == ';' or word == '&&' and sure and command[:1] == ['cd'])
                     command = []
                 elif command or not re.match(r'\w+=', word):
                     command.append(word)
         except ValueError:  # a quotation over several lines
-            found.append(line.split())
+            found.append((False, line.split()))
     return found
 
 
 def workflow_starts(root: Path) -> tuple[set[Start], list[str]]:
-    """The commands of the workflows that start such a script, and the lines that name one in another way."""
-    wanted, found, unread = re.compile(rf'(?:\./)?({BENCHES}/\w+/run\.py|scripts/\w*selftest\w*\.(?:py|sh))'), set(), []
+    """The commands of the workflows that surely start such a script, and the lines that name one in another way."""
+    wanted = re.compile(rf'(?:\./)?({BENCHES}/\w+/run\.py|scripts/\w*selftest\w*\.(?:py|sh))')
+    found, unread = set(), []
     for path in sorted((root / '.github/workflows').glob('*.yml')):
         jobs = [job for job in yaml.safe_load(path.read_text())['jobs'].values() if not switched_off(job)]
-        steps = [step for job in jobs for step in job.get('steps', ()) if 'run' in step and not switched_off(step)]
-        for command in (command for step in steps for command in commands(step['run'])):
+        steps = [(can_change(job) and can_change(step), step) for job in jobs for step in job.get('steps', ())
+                 if 'run' in step and not switched_off(step)]
+        for clear, (sure, command) in ((clear, command) for clear, step in steps for command in commands(step['run'])):
             words = [word for word in command if word not in ('-B', '-u')]
             at = 1 if words and re.fullmatch(r'python3?|bash|sh', words[0]) else 0
             started = wanted.fullmatch(words[at]) if len(words) > at else None
-            if started:
+            if started and clear and sure:
                 found.add(Start(started[1], any(option in words for option in SELF_TESTS), f'`{path.name}`',
                                 'each run of that workflow that selects it'))
             elif wanted.search(' '.join(words)):
-                unread.append(f'{path.name}: `{" ".join(words)}` names a simulation or a self-test and does not start '
-                              'it')
+                unread.append(f'{path.name}: `{" ".join(words)}` names a simulation or a self-test, and it is not '
+                              'clear that it starts it')
     return found, unread
 
 
@@ -141,12 +154,9 @@ def member_starts(root: Path) -> set[Start]:
 
 def night_starts(entries: Iterable[Listed]) -> set[Start]:
     """The entries of the night list."""
-    entries = list(entries)
     found = set()
     for entry in entries:
         often = 'every night' if entry.every_days == 1 else f'every {entry.every_days} days'
-        if entry.group:
-            often = f'one of {sum(other.group == entry.group for other in entries)} each night'
         found.add(Start(entry.script, not entry.whole and any(option in entry.options for option in SELF_TESTS),
                         f'the night list, `{entry.name}`, about {entry.minutes:g} minutes', often))
     return found
