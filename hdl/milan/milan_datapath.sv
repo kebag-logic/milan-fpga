@@ -720,15 +720,10 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire [4:0]  cmap_slot_w;
   wire [23:0] cmap_l_w, cmap_r_w;
 
-  //! A write to the capture map for a changed audio map. It goes before a write of the register window at 0x900. A key
-  //! from N_STREAMS * 8 on is refused.
-  wire        aecp_odmap_wr_p_w;
-  wire [5:0]  aecp_odmap_wr_slot_w;
-  wire [12:0] aecp_odmap_wr_word_w;
+  //! A write to the capture map, from KL_chan_maps for every writer of the maps. A key from N_STREAMS * 8 on is refused.
   wire map_capture_wr_t map_capture_wr_w;
-  //! what KL_chan_maps is doing. The register window cannot write to a crossbar while a transaction is open, nor from
-  //! the reset until the maps have their boot values (#658)
-  wire map_state_t map_state_w;
+  //! one clock: an edit changed a map, whoever asked for it but KL_map_records' restore
+  wire        amap_edit_live_wr_p;
   //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants
   wire        aecp_dmap_dyn_w;
   wire        aecp_odmap_dyn_w;
@@ -819,21 +814,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .clk_i (axis_clk), .rst_n (axis_resetn),
     //! One key for each channel, N_STREAMS * 8 in all. The register's word is {en[15], src[14:12], half[8], idxh[7:4],
     //! idx[3:0]}.
-    .map_wr_en_i   ((aecp_odmap_wr_p_w &&
-                     32'(aecp_odmap_wr_slot_w) < N_STREAMS*8) ||
-                    (!aecp_odmap_wr_p_w && !map_state_w.txn_open
-                     && !map_state_w.boot_busy && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     cfg_chmap_wr_side &&
-                     32'(cfg_chmap_wr_addr) < N_STREAMS*8)),
-    .map_wr_addr_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_slot_w[$clog2(N_STREAMS*8)-1:0]
-                    : cfg_chmap_wr_addr[$clog2(N_STREAMS*8)-1:0]),
-    .map_wr_data_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[8],
-                       cfg_chmap_wr_data[14:12], cfg_chmap_wr_data[7:4],
-                       cfg_chmap_wr_data[3:0]}),
+    .map_wr_en_i   (map_capture_wr_w.p && (32'(map_capture_wr_w.slot) < N_STREAMS*8)),
+    .map_wr_addr_i (map_capture_wr_w.slot[$clog2(N_STREAMS*8)-1:0]),
+    .map_wr_data_i (map_capture_wr_w.word),
     //! read back at 0x910 and 0x914; the request stands until map_rd_valid_o
     .map_rd_en_i   (cfg_chmap_rd_en && cfg_chmap_rd_side),
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(N_STREAMS*8)-1:0]),
@@ -1245,24 +1228,13 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire        mcsrv_ph_settled_w;
   wire        mcsrv_ps_invert_w;  //! MCSRV_CTRL 0x8FC[0] bench sign knob
   wire        mcsrv_auto_repair_w;//! MCSRV_CTRL 0x8FC[1] bench-gated DRP repair enable (default 0)
-  //! The channel maps (docs/CHANNEL_MAP_64.md). Two writers share the render map: a mapping command of a controller
-  //! (aecp_dmap_*) and the registers from 0x900 (cfg_chmap_*).
-  wire        aecp_dmap_wr_p_w;
-  wire [5:0]  aecp_dmap_wr_addr_w;
-  wire [7:0]  aecp_dmap_wr_word_w;
+  //! The channel maps (docs/CHANNEL_MAP_64.md). A write to the render map comes from KL_chan_maps for every writer of the
+  //! maps. The registers from 0x900 (cfg_chmap_*) ask that module for one.
   wire map_render_wr_t map_render_wr_w;
   wire        cfg_chmap_wr_en;
   wire        cfg_chmap_wr_side;
   wire [5:0]  cfg_chmap_wr_addr;
   wire [15:0] cfg_chmap_wr_data;
-  logic [6:0] cfg_chmap_rphys_w;
-  always_comb begin : cfg_chmap_rphys
-    cfg_chmap_rphys_w = 7'd0;
-    for (int k = 0; k < ADP_DMAP_IN_KEYS_C; k++) begin
-      if (cfg_chmap_wr_addr == 6'(k))
-        cfg_chmap_rphys_w = ADP_DMAP_IN_RPHYS_C[k];
-    end
-  end : cfg_chmap_rphys
   //! Reading the maps back (0x910, 0x914). CHMAP_WORD shows what software wrote last, and these show what the map
   //! holds. That tells a slot that is mapped but gets no samples from a slot that is only quiet.
   wire        cfg_chmap_rd_en;
@@ -2459,15 +2431,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     assign pres_crf_c_w     = 1'b0;
     assign pres_crf_rb_ns_w = 32'd0;
   end
-  //! The crossbars' map RAMs, written by KL_chan_maps. The dyn levels say that the entity has dynamic maps.
-  assign aecp_dmap_wr_p_w    = map_render_wr_w.p;
-  assign aecp_dmap_wr_addr_w = map_render_wr_w.addr;
-  assign aecp_dmap_wr_word_w = map_render_wr_w.word;
+  //! the entity has dynamic maps on that side
   assign aecp_dmap_dyn_w     = |ADP_DMAP_IN_MASK_C;
-  assign aecp_odmap_wr_p_w    = map_capture_wr_w.p;
-  assign aecp_odmap_wr_slot_w = map_capture_wr_w.slot;
-  assign aecp_odmap_wr_word_w = map_capture_wr_w.word;
-  assign aecp_odmap_dyn_w     = |ADP_DMAP_OUT_MASK_C;
+  assign aecp_odmap_dyn_w    = |ADP_DMAP_OUT_MASK_C;
 
   //! the one counter that aecp_diag_idx_w and mon_diag_col_w name
   wire [31:0] mon_diag_q_w;
@@ -2634,7 +2600,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
       .i_csr_wr                (map_csr_wr_w),
       .o_render_wr             (map_render_wr_w),
       .o_capture_wr            (map_capture_wr_w),
-      .o_state                 (map_state_w),
+      .amap_edit_live_wr_p     (amap_edit_live_wr_p),
       .aecp_locked             (aecp_locked),
       .cmap_flat_w             (cmap_flat_w),
       .tkd_streaming_w         (tkd_streaming_w),
@@ -3920,25 +3886,11 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .wire_chans_i (rq_wire_chans_w),
     //! after the stage has given its samples, so they are played in the same tick
     .tick_i (rq_render_tick_p_w),
-    //! From the edit server or, while no transaction is open, from software (0x900). A cluster without a place here is
-    //! dropped: its number cut to the address would hit another output. The compares have 32 bits, so they hold for any
-    //! CHMAP_PHYS_C.
-    .map_wr_en_i   ((aecp_dmap_wr_p_w &&
-                     32'(aecp_dmap_wr_addr_w) < CHMAP_PHYS_C) ||
-                    (!aecp_dmap_wr_p_w && !map_state_w.txn_open
-                     && !map_state_w.boot_busy && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     !cfg_chmap_wr_side &&
-                     cfg_chmap_rphys_w[6]
-                     && (32'(cfg_chmap_rphys_w[5:0]) < CHMAP_PHYS_C))),
-    .map_wr_addr_i (aecp_dmap_wr_p_w
-                    ? aecp_dmap_wr_addr_w[$clog2(CHMAP_PHYS_C)-1:0]
-                    : cfg_chmap_rphys_w[$clog2(CHMAP_PHYS_C)-1:0]),
-    //! Software's word has 16 bits (docs/CHANNEL_MAP_64.md): this is mapped, source, stream, channel. The edit server's
-    //! word has that form already.
-    .map_wr_data_i (aecp_dmap_wr_p_w ? aecp_dmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-                       cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]}),
+    //! A place that this crossbar has not is dropped: its number cut to the address would hit another output. The
+    //! compare has 32 bits, so it holds for any CHMAP_PHYS_C.
+    .map_wr_en_i   (map_render_wr_w.p && (32'(map_render_wr_w.addr) < CHMAP_PHYS_C)),
+    .map_wr_addr_i (map_render_wr_w.addr[$clog2(CHMAP_PHYS_C)-1:0]),
+    .map_wr_data_i (map_render_wr_w.word),
     //! for CHMAP_SNAP; rmap_rd_valid_r is its valid bit
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(CHMAP_PHYS_C)-1:0]),
     .map_rd_data_o (rmap_rd_data_w),
@@ -4862,7 +4814,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
       .amap_edit_value_o (amap_edit_req_w.q.value),
       .amap_edit_data_i  (amap_edit_ans_w.data),
       .amap_edit_wait_i  (amap_edit_ans_w.waiting),
-      .amap_live_wr_i    (map_state_w.live_wr_p),
+      .amap_live_wr_i    (amap_edit_live_wr_p),
       //! the saved maps, on the way to the memory (#637)
       .mrec_req_i        (amr_req_r),
       .mrec_gnt_o        (mrec_gnt_w),
@@ -5171,7 +5123,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     assign o_ctl_evt.ctr_chg_index = pp_ctr_evt_index_w;
     assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;
     assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;
-    assign o_ctl_evt.amap_wr_p     = map_state_w.live_wr_p;
+    assign o_ctl_evt.amap_wr_p     = amap_edit_live_wr_p;
 
     //! M: the frames
     assign o_ctl_evt.link_up     = eff_link_w;

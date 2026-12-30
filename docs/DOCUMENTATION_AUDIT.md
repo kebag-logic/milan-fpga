@@ -27,16 +27,16 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 236 |
+| current | 238 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **272** |
+| **total** | **274** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
-| design | 35 | 34 | 1 | 0 | 0 | 0 |
+| design | 37 | 36 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
 | module READMEs | 124 | 124 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
@@ -99,7 +99,7 @@ Areas follow the directory tree.
 - [.github](#github) (1)
 - [avdecc](#avdecc) (1)
 - [docs](#docs) (10)
-- [docs/design](#docsdesign) (25)
+- [docs/design](#docsdesign) (27)
 - [docs/development](#docsdevelopment) (1)
 - [docs/diagrams](#docsdiagrams) (1)
 - [docs/findings](#docsfindings) (23)
@@ -170,6 +170,7 @@ Areas follow the directory tree.
 | [docs/design/GMII_MII_MODE.md](design/GMII_MII_MODE.md) | maintainer | The AX7101's GMII/MII mode switch | `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/GM_LOSS_RECOVERY.md](design/GM_LOSS_RECOVERY.md) | maintainer | Grandmaster loss and recovery | `tb/verilator/milan_dp_gm_steps`, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/GPTP_PLANE.md](design/GPTP_PLANE.md) | maintainer | Fabric gPTP plane | `tb/verilator/gptp_txts`, `tb/verilator/milan_dp`, `sw/litex`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
+| [docs/design/GPTP_PORT.md](design/GPTP_PORT.md) | maintainer | The gPTP port | `hdl/ieee8021as/gptp_tsu`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/INPUT_MAPPED_LOOPBACK.md](design/INPUT_MAPPED_LOOPBACK.md) | maintainer | Input-mapped block-RAM loopback | 1722.1-2021 | current | no recorded contradiction | area lane | design |
 | [docs/design/INTERFACES.md](design/INTERFACES.md) | maintainer | Interfaces of the control stack and of the FPGA | `sw/litex`, `hdl/milan/mailbox`, `sw/firmware/ctrl` | current | no recorded contradiction | area lane | design |
 | [docs/design/LISTENER_PATH.md](design/LISTENER_PATH.md) | maintainer | The listener's stream path: verdict, counters and payload | `hdl/ieee1722/avtp`, `tb/verilator/avtp_rxmon`, `hdl/ieee1722/aaf`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | design |
@@ -189,6 +190,7 @@ Areas follow the directory tree.
 | [docs/design/TALKER_PATH.md](design/TALKER_PATH.md) | maintainer | The talker's stream path: channel map, sample banks and frames | `hdl/ieee1722/aaf`, `tb/verilator/capture_coherence`, `tb/verilator/chmap_capture`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | design |
 | [docs/design/TIME_SYNC.md](design/TIME_SYNC.md) | maintainer | Time synchronization | `tb/verilator/capture_coherence`, `tb/verilator/milan_dp`, `tb/verilator/ptp`, Milan v1.2, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | design |
 | [docs/design/TRACE_LOGGING.md](design/TRACE_LOGGING.md) | firmware developer | Fault tracing: bare-metal DRAM ring and workstation bundles | `sw/trace` | current | no recorded contradiction | area lane | design |
+| [docs/design/ZYNQ_ARM_HOST.md](design/ZYNQ_ARM_HOST.md) | maintainer | The Zynq-7020's ARM as control host | `sw/litex`, `hdl/common/csr`, `hdl/milan/chi` | current | no recorded contradiction | area lane | design |
 
 ### docs/development
 
