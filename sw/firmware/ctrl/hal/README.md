@@ -9,7 +9,7 @@ A back end implements the ports for one target.
 
 ## Contents
 
-- **[The ports](#the-ports)** -- The six ports, their headers and calls, and which back end file implements each.
+- **[The ports](#the-ports)** -- The six ports, the mailbox's in three rows, their headers and calls, and which back end file implements each.
 - **[The boot order](#the-boot-order)** -- Where the common boot order lives, and what a back end's entry supplies to it.
 - **[The rules](#the-rules)** -- No port calls back into a core, each back end states its memory ordering, and the gate that holds the include rules.
 - **[A port header the back end supplies](#a-port-header-the-back-end-supplies)** -- How a port with inline calls stays free of any target's names.
@@ -20,8 +20,8 @@ A back end implements the ports for one target.
 | Port | Header | Calls | Soft-core back end |
 |---|---|---|---|
 | Mailbox bus | [`mbx/mbx_hal.h`](../mbx/mbx_hal.h) | `mbx_hal_read32`, `mbx_hal_write32`, `mbx_hal_wait` | [`mbx_plat_mmio.c`](../plat/litex_vexii/mbx_plat_mmio.c) |
-| Mailbox in place | [`mbx_mmio.h`](mbx_mmio.h) | the bus's two accesses as inline functions on `CTRL_MBX_BASE`, which the driver makes in place | the bus map's `CTRL_MBX_BASE` |
-| Record mover | [`mbx_dma.h`](mbx_dma.h) | the split placement's record mover on `CTRL_MBX_DMA_BASE` | the bus map's `CTRL_MBX_DMA_BASE` |
+| Mailbox bus, in place | [`mbx_mmio.h`](mbx_mmio.h) | the bus's two accesses as inline functions on `CTRL_MBX_BASE`, which the driver makes in place | the bus map's `CTRL_MBX_BASE` |
+| Mailbox bus, record mover | [`mbx_dma.h`](mbx_dma.h) | the split placement's record mover on `CTRL_MBX_DMA_BASE` | the bus map's `CTRL_MBX_DMA_BASE` |
 | CSR and discovery | [`ctrl_plat_io.h`](ctrl_plat_io.h) | `ctrl_plat_io_read32`, `ctrl_plat_io_write32` on an address the boot's environment gives | [`ctrl_plat_mmio.c`](../plat/litex_vexii/ctrl_plat_mmio.c) |
 | Media (saved state) | [`ctrl_nvm/nvm_flash.h`](../../ctrl_nvm/nvm_flash.h) | `struct nvm_flash`: read, program, erase, busy, the clock | `ctrl_nvm/plat/nvm_flash_litespi.c` |
 | Console and log sink | [`ctrl_plat_uart.h`](ctrl_plat_uart.h) | `ctrl_plat_uart_empty`, `_take`, `_full`, `_put` | [`ctrl_plat_uart_port.h`](../plat/litex_vexii/ctrl_plat_uart_port.h) |
@@ -60,7 +60,7 @@ A port whose calls must be inline, so the console's pass costs no call, is decla
 - [`ctrl_plat_uart.h`](ctrl_plat_uart.h) includes `ctrl_plat_uart_port.h`, which defines `struct ctrl_plat_uart` and the four calls;
 - [`ctrl_plat_cpu.h`](ctrl_plat_cpu.h) includes `ctrl_plat_cpu_port.h`, which defines `CTRL_PLAT_CPU_HZ`, and refuses to compile without it.
 
-So no file above the layer names the target, and only the layer includes a `_port` header (the gate's rule).
+So no file above the layer includes a header of the target, and only the layer includes a `_port` header (the gate's rule).
 The saved-state shape (`nvm_shape_gen.h`) and the mailbox's base words (`CTRL_MBX_BASE`, `CTRL_MBX_DMA_BASE`, `CTRL_MBX_WFI`) already followed this pattern.
 
 ## A new back end

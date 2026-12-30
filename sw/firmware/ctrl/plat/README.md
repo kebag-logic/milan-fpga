@@ -2,7 +2,8 @@
 # plat: the split placement's control firmware on its target (#665 S3)
 
 This directory is the target side of the [control firmware](../README.md): the platform the image composes, the boot sequence, the CSR window, the console and the ports.
-It is above [the hardware abstraction layer](../hal/README.md) (#1098) and names no target.
+It is above [the hardware abstraction layer](../hal/README.md) (#1098): its C files include no header of the target's.
+Its generator, `ctrl_plat_gen.py`, does read the target: the SoC's `csr.csv`, from which it writes the bus map.
 Its back end on the soft-core SoC is [`litex_vexii/`](litex_vexii/README.md): the image's `main`, the mailbox port on the bus, the CSR and UART accesses, the CPU clock, the image's memory map and reset entry.
 `ctrl_cc.h` is the one file of the firmware outside `test/` that names a compiler extension: `noinline` and `may_alias` behind `CTRL_CC_GNU`, with a portable C11 fallback (#665: the firmware ports to a hard core; the `portable` arm holds it).
 `milan_baremetal.c` is read and never edited; this platform ports the duties #397's rule allows into the split image.

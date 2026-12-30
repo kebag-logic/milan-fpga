@@ -473,12 +473,11 @@ def xip_image(out: Path, elf: Path, window: int) -> tuple[Path, Path, Path]:
     import fw_rv32
     cc = fw_rv32.compiler()
     src = out / 'xip-source'
-    backend = 'plat/litex_vexii'
-    (src / backend).mkdir(parents=True, exist_ok=True)
-    plat = ROOT / 'sw/firmware/ctrl' / backend
-    (src / backend / 'ctrl_split.ld').write_text(xip_script((plat / 'ctrl_split.ld').read_text(),
-                                                            window + xip_offset(), window + 0x1000000))
-    shutil.copy(plat / 'ctrl_split_start.S', src / backend / 'ctrl_split_start.S')
+    plat, copy = (tree / 'plat/litex_vexii' for tree in (ROOT / 'sw/firmware/ctrl', src))
+    copy.mkdir(parents=True, exist_ok=True)
+    (copy / 'ctrl_split.ld').write_text(xip_script((plat / 'ctrl_split.ld').read_text(), window + xip_offset(),
+                                                   window + 0x1000000))
+    shutil.copy(plat / 'ctrl_split_start.S', copy / 'ctrl_split_start.S')
     objects = sorted(elf.parent.glob('[0-9]*-*.o'), key=lambda p: int(p.name.split('-', 1)[0]))
     linked = out / 'xip'
     linked.mkdir(exist_ok=True)
