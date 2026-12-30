@@ -329,7 +329,7 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
            "   //! sink index bits"] if not pre else [
            "  // ---- the publication register the registered read offset names -----------------",
            "  // The base is a multiple of the interface stride too, and each entry table starts",
-           "  // at a multiple of its size, so no base is subtracted.",
+           "  // at a multiple of its size rounded up to a power of two, so no base is subtracted.",
            "  localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);"
            "   //! bytes of the source table, rounded up to a power of two",
            "  localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);"
@@ -609,13 +609,18 @@ def check_read_onehot(terms: list[ReadTerm]) -> None:
 
 #: The read multiplexer's two statement forms in the skeleton: a select, and
 #: one term of a group's OR (the first opens the assignment, the last closes it).
-READ_SELECT = re.compile(r"^    rd_hit_w\[(\d+)\] = [^?]+;   // .+$")
+READ_SELECT = re.compile(r"^    rd_hit_w\[(\d+)\] = ([^?]+);   // (.+)$")
 READ_TERM = re.compile(r"^    (?:rd_group_w\[(\d+)\] = |              \| )"
-                       r"\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\([^?]+\)\)(;?)$")
+                       r"\(\{32\{rd_hit_w\[(\d+)\]\}\} & 32'\(([^?]+)\)\)(;?)$")
 
 
 def grouped_terms(terms: list[ReadTerm]) -> list[list[int]]:
-    """The numbers of each group's terms, in order; a group without a term is refused, for it would have no OR."""
+    """The numbers of each group's terms, in order. A term in a group that is not there would be in no OR and read 0,
+    and a group without a term would have no OR: both are refused."""
+    for t in terms:
+        if t.group not in range(len(READ_GROUPS)):
+            raise ContractError(f"{t.label} is in group {t.group} of the register read multiplexer, "
+                                f"which has groups 0 to {len(READ_GROUPS) - 1}")
     groups = [[k for k, t in enumerate(terms) if t.group == g] for g in range(len(READ_GROUPS))]
     if not all(groups):
         raise ContractError("a group of the register read multiplexer has no register")
@@ -625,7 +630,7 @@ def grouped_terms(terms: list[ReadTerm]) -> list[list[int]]:
 def read_mux_findings(contract: Contract, text: str) -> list[str]:
     """A skeleton's register read multiplexer, as a reader finds it: every
     one-hot select of the contract once and in order, then the AND-OR of each
-    group, every word under its own select and in its own group, and nothing
+    group, every term's own word once, under its own select and in its own group, and nothing
     else in the block (no if, case or ?:, which would make it a priority chain
     again). A word in a wrong group still reads right, because the answer ORs
     the groups, so only this check can see it."""
@@ -635,15 +640,16 @@ def read_mux_findings(contract: Contract, text: str) -> list[str]:
     terms = read_terms(contract)
     n = len(terms)
     lines = m[1].split("\n")
-    selects = [s and s[1] for s in (READ_SELECT.match(ln) for ln in lines[:n])]
+    selects = [s and s.groups() for s in (READ_SELECT.match(ln) for ln in lines[:n])]
     words = [t and t.groups() for t in (READ_TERM.match(ln) for ln in lines[n:])]
-    # (the group a line opens, its term, the mark that closes the group)
-    expected = [(str(g) if k == group[0] else None, str(k), ";" if k == group[-1] else "")
+    # (the group a line opens, its term, the term's word, the mark that closes the group)
+    expected = [(str(g) if k == group[0] else None, str(k), terms[k].value, ";" if k == group[-1] else "")
                 for g, group in enumerate(grouped_terms(terms)) for k in group]
-    if selects != [str(k) for k in range(n)] or words != expected:
+    every_once = sorted(int(word[1]) for word in words if word) == list(range(n))
+    if (selects != [(str(k), t.select, t.label) for k, t in enumerate(terms)] or words != expected or not every_once):
         return [f"skeleton: the register read multiplexer is not the AND-OR of the contract's {n} one-hot selects "
-                "(#870): each select once in order, then each word once, under its own select and in its own group "
-                "(#1321), and no priority construct"]
+                "(#870): each select once in order, then each term's own word once, under its own select and in "
+                "its own group (#1321), and no priority construct"]
     return []
 
 

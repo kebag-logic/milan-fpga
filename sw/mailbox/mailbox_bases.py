@@ -40,8 +40,8 @@ def check_table_base(table: str, base: int, stride: int, entries: int) -> None:
     bit field of the offset itself, with no subtraction of the base (#1321)."""
     size = stride << (entries - 1).bit_length()
     if base % size:
-        raise ContractError(f"the {table} {base:#x} is not a multiple of the table's size {size:#x}: the skeleton "
-                            "decodes an entry by its offset's bit fields")
+        raise ContractError(f"the {table} {base:#x} is not a multiple of the table's size, rounded "
+                            f"up to {size:#x}: the skeleton decodes an entry by its offset's bit fields")
 
 
 def find_interface(off: str, block: str, interface: str, width: str) -> list[str]:

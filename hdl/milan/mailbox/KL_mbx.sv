@@ -272,7 +272,7 @@ module KL_mbx
 
   // ---- the publication register the registered read offset names -----------------
   // The base is a multiple of the interface stride too, and each entry table starts
-  // at a multiple of its size, so no base is subtracted.
+  // at a multiple of its size rounded up to a power of two, so no base is subtracted.
   localparam int unsigned PUB_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_PUB_SRC_STRIDE_C);   //! bytes of the source table, rounded up to a power of two
   localparam int unsigned PUB_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_PUB_SINK_STRIDE_C);   //! bytes of the sink table, rounded up to a power of two
   logic                  rd_pub_at_w;     //! the registered read offset names a publication register

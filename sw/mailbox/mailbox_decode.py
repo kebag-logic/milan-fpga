@@ -33,7 +33,8 @@ Values = dict[str, int]
 NAMES: dict[str, Callable[[Values], tuple[int, ...]]] = {
     "bound_decode": lambda v: (v["bnd_if_w"], v["bnd_entry_w"], v["bnd_reg_w"]),
     "pub_decode": lambda v: (v["pub_if_w"], v["pub_sink_w"], v["pub_src_w"],
-                             v["pub_k_w"] if v["pub_sink_w"] else v["pub_s_w"] if v["pub_src_w"] else 0, v["pub_reg_w"]),
+                             v["pub_k_w"] if v["pub_sink_w"] else v["pub_s_w"] if v["pub_src_w"] else 0,
+                             v["pub_reg_w"]),
     "face_decode": lambda v: (v["face_if_w"], v["face_area_w"],
                               (0, v["face_s_w"], v["face_k_w"])[v["face_area_w"]], v["face_reg_w"]),
 }

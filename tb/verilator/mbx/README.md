@@ -521,8 +521,8 @@ On Wishbone Y1 to Y4 have no defect of their own: every access of the suite
 already comes in the clock after the last answer, and the adapter holds no
 write that a reset could leave behind.
 
-The shorter register read (#1321: a decode by bit fields, and an answer
-register for each of four groups) adds two, both through both adapters:
+The shorter register read (#1321: reads decode by bit fields, and each of four
+groups has an answer register) adds two, both through both adapters:
 
 | Arm | Defect | Caught by |
 |---|---|---|
@@ -534,8 +534,8 @@ arm is the generator's (`gen_mailbox.py --selftest`, "skeleton read
 multiplexer with a word in another group"). Three older arms plant into the
 read decode's new lines. In the two that leave an interface unchecked, the first
 interface the build does not have answers as interface 0. The suite reads
-registers of different groups in only a few orders; `decode_check.py` reads each
-register behind one of another group.
+registers of different groups in only a few orders; `run-decode` reads each
+stored register behind each other one (its check P).
 
 ## The decode on its own
 
@@ -557,6 +557,7 @@ number of each named read select.
 | L5 | `irq_o` rises two clocks after the write that sets its cause or its enable, and falls two clocks after the one that clears it; the contract gives no number, this is the circuit's own |
 | L6 | a write of the MAAP range counts up to the clock of a frame's last byte, tried at thirteen clocks around it |
 | L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no stored register |
+| P | a stored register read behind a read of any other gives its own word alone: one holds ones and each other every second bit, for every ordered pair. The answer is the OR of four registers, and one that keeps an older word shows in it, also one that keeps it only while a word that is not zero is read |
 | L8 | at every edge of all the others: a write or a ring's read is answered after one clock, a register's read after two, and nothing else is |
 
 What the checks look at, port by port. `run-decode` looks at the decode; what
@@ -573,7 +574,7 @@ says that none of them looks.
 | `host_wdata_i` | L1, L2, L7 for every stored register; W for the transmit rings | R1, P1, F1, X0 |
 | `host_be_i` | L7 for every stored register, GO and the timer's command; W for the transmit rings; L3 for BUS_ERR | R2, P4, F7 |
 | `host_ack_o` | L8 | every check |
-| `host_rdata_o`, a stored register | L1, L2, L7 | R1, P1, F1 |
+| `host_rdata_o`, a stored register | L1, L2, L7, P | R1, P1, F1 |
 | `host_rdata_o`, a ring's word | R | Q0, E0, B0 |
 | `host_rdata_o`, a read-only register | BUS_ERR, BUSY, ERR, EVT, GM_LO, GM_HI and DOMAIN in L3, L4, L7 and G; of the others the select only (S) | ID, CAPS and NOW_MS R0; LINK E3; RX_HEAD and TX_TAIL T0, X1; EVT_HEAD H2; FILTER_MISMATCH Q9; the face block's status and answers F3, F4; the four counters of every channel N0 |
 | `irq_o` | L5, for ERR | R2 for ERR, F1 for a receive ring, E0 for the event ring |
@@ -601,7 +602,7 @@ circuit and that list are wrong together: a register left out, and two
 counters at each other's address. Two are in the bench, which then leaves out
 the last word, or looks at an answer only when one is due: no check fails, and
 the record must have exactly the faults that follow. A run without all four
-contracts and all forty-five defects does not start.
+contracts and all forty-seven defects does not start.
 
 ## Run
 

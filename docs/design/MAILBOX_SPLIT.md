@@ -393,12 +393,12 @@ the AND-OR in the tracked skeleton (`read_mux_findings`); and the mailbox
 suite reads every word of the window and counts any read two selects answer
 (its check S0).
 
-Two more cuts shorten that path, again with no added cycle (#1321). An
-offset's interface, entry and register are bit fields of the offset, for
-reads and for writes: no block's base is subtracted, so no carry chain
+Two more cuts shorten that path, again with no added cycle (#1321). A read
+finds the interface, entry and register of its registered offset in the
+offset's own bit fields: no block's base is subtracted, so no carry chain
 stands before a select. That holds because every block starts at a multiple
-of its stride and every entry table at a multiple of its size; the generator
-refuses a contract that breaks either rule
+of its stride, and every entry table at a multiple of its size rounded up to
+a power of two; the generator refuses a contract that breaks either rule
 ([`mailbox_bases.py`](../../sw/mailbox/mailbox_bases.py)). And the OR is cut
 into four groups, each with an answer register of its own; the answer is the
 OR of the four. A group that the offset does not name loads 0, so nothing has
@@ -416,7 +416,15 @@ A register in a wrong group would still read right, because the four are
 ORed. So `read_mux_findings` checks the group of every word, too. To move a
 register to another group, change its term in `read_terms`
 ([`mailbox_skeleton.py`](../../sw/mailbox/mailbox_skeleton.py)) and generate
-the skeleton again. The four registers cost 96 flip-flops more than one.
+the skeleton again. The three registers more are 96 flip-flops at most.
+
+A write still subtracts the block's base and compares. Its offset comes
+straight from the bus, late in the cycle, and there the bit fields were
+slower: two to three logic levels more, before any placement. So the two
+sides have two forms, and one could name another register than the other. The
+generator works both emitted decodes out at every word of the window and
+refuses a difference
+([`mailbox_decode.py`](../../sw/mailbox/mailbox_decode.py)).
 
 A bus adapter holds one request until its answer, which Wishbone B4 and
 AXI4-Lite allow to come any cycle later, so the adapters are unchanged.

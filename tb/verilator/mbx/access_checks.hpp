@@ -26,6 +26,10 @@
 //       of writes, not after each write. A write to a stored register does nothing that
 //       a command does. A write with a strobe missing moves nothing and gives no command,
 //       whichever strobes are there. A read of any word moves no stored register
+//   P   a stored register read behind a read of any other gives its own word alone:
+//       one holds ones and each other every second bit, for every ordered pair. The
+//       answer is the OR of several registers, and one that keeps an older word would
+//       show in it, also one that keeps it only while a word that is not zero is read
 #pragma once
 
 #include <array>
@@ -49,6 +53,7 @@ public:
         interrupt_follows();
         range_meets_verdict();
         each_write_moves_its_own();
+        read_behind_read();
         bool ok = true;
         for (const Tally& t : tallies_) ok = t.report() && ok;
         return ok;
@@ -365,6 +370,25 @@ private:
         }
     }
 
+    // One register at a time holds ones, and each other one is read right behind a read of it. Bit 0 is clear in the
+    // others, so that a flag of one bit shows, too, when it stays.
+    void read_behind_read() {
+        now_ = &tallies_[7];
+        constexpr std::uint32_t REST = 0xAAAAAAAAu;
+        fill(REST);
+        unsigned number = 0;   // of the case
+        for (unsigned first = 0; first < STORED_WORDS; ++first) {
+            set_up(STORED[first].offset, 0xFFFFFFFFu);
+            for (unsigned second = 0; second < STORED_WORDS; ++second) {
+                if (second == first) continue;
+                now_->attempt(number++);
+                expect_stored(first, 0xFFFFFFFFu, "P the register that holds ones");
+                expect_stored(second, REST, "P a register read behind the one that holds ones");
+            }
+            set_up(STORED[first].offset, REST);
+        }
+    }
+
     // After a reset every stored register holds this.
     void fill(std::uint32_t value) {
         b_.reset();
@@ -410,12 +434,13 @@ private:
     }
 
     Bench& b_;
-    std::array<Tally, 7> tallies_{Tally{"L1 a read right behind a write gives the new value"},
+    std::array<Tally, 8> tallies_{Tally{"L1 a read right behind a write gives the new value"},
                                   Tally{"L2 writes at every clock each land"},
                                   Tally{"L3 a status read right behind its write shows it"},
                                   Tally{"L4 a write in a reset is gone after it"},
                                   Tally{"L5 irq_o follows its cause and its enable"},
                                   Tally{"L6 a MAAP frame is judged by the range in time"},
-                                  Tally{"L7 a write moves its own register only"}};
+                                  Tally{"L7 a write moves its own register only"},
+                                  Tally{"P a read gives its own register's word, whichever was read before it"}};
     Tally* now_ = tallies_.data();   // the running check's
 };

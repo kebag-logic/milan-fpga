@@ -307,7 +307,7 @@ interface_filter_registers:
 # field equals an enabled entry of the table of the interface the frame
 # arrived on (the RX record's IF), never another interface's.
 interface_bound_registers:
-  base: 0x200            # a multiple of stride: KL_mbx decodes by the offset's bit fields (#1321)
+  base: 0x200            # a multiple of stride: KL_mbx decodes a read by the offset's bit fields (#1321)
   stride: 0x100          # bytes per interface: bound_talkers entries
   entry_stride: 0x10     # bytes per entry
   registers:
@@ -342,9 +342,10 @@ interface_bound_registers:
 # only, from entry i of KL_mbx's pub_o. Source s and sink k are the entity's
 # STREAM_OUTPUT s and STREAM_INPUT k. A hole in the block, a sink past `sinks`
 # and an interface the build does not have read 0 and take no write. Each entry
-# table starts at a multiple of its size, for the same decode by bit fields.
+# table starts at a multiple of its size rounded up to a power of two, for the
+# same decode of a read by bit fields.
 interface_publication_registers:
-  base: 0x0800           # a multiple of stride: KL_mbx decodes by the offset's bit fields (#1321)
+  base: 0x0800           # a multiple of stride: KL_mbx decodes a read by the offset's bit fields (#1321)
   stride: 0x200          # bytes per interface: the interface registers, the source entries, then the sink entries
   source_base: 0x080     # the first source entry, inside an interface's block
   source_stride: 0x08    # bytes per source entry
@@ -496,9 +497,10 @@ interface_publication_registers:
 # counted in BUS_ERR. Each GO advances TAG, so a late answer to a request that
 # timed out is never taken for the next one's.
 #
-# Each entry table starts at a multiple of its size, as in the publication block.
+# Each entry table starts at a multiple of its size rounded up to a power of two,
+# as in the publication block.
 interface_face_registers:
-  base: 0x6000           # a multiple of stride: KL_mbx decodes by the offset's bit fields (#1321)
+  base: 0x6000           # a multiple of stride: KL_mbx decodes a read by the offset's bit fields (#1321)
   stride: 0x400          # bytes per interface: the settings, the windows, then the entries
   ack_cycles: 64         # a commit's acknowledgement returns within this many clk_i cycles
   source_base: 0x100

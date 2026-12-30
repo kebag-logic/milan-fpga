@@ -72,12 +72,12 @@ from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, Register, load, wi
 from mailbox_types import side_types  # noqa: E402
 
 #: The bench's checks, in the order it reports them.
-CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8")
+CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "L8")
 #: What the receiver takes on its port bnd_reg_i for each bound-talker register (KL_mbx_rx.sv).
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication")
-PLANTS = 45
+PLANTS = 47
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -162,6 +162,10 @@ DEFECTS = (
     Defect("a read right behind another access is lost", "tree",
            r"(assign rd_w      = host_req_i && !host_we_i);", r"\1 && !host_ack_o;", 1,
            ("L1", "L2", "L3", "L4", "L7", "L8")),
+    Defect("a group of the answer keeps its word while a word of another group is read", "tree",
+           r"if \(rd_q_r\) rd_group_r <= rd_group_w;",
+           "if (rd_q_r) begin rd_group_r <= rd_group_w;"
+           " if (rd_group_w[3] != '0) rd_group_r[2] <= rd_group_r[2]; end", 1, ("P",)),
     Defect("a write right behind another access is lost", "tree",
            r"(assign wr_w      = host_req_i && host_we_i && \(host_be_i == 4'hF\));", r"\1 && !host_ack_o;", 1,
            ("L2", "L3")),
@@ -499,7 +503,8 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
              # writes to the stored ones; then, with zeros or ones held, writes with each of the fifteen sets of strobes
              # that are not all four, looked at in the stored registers, each BUSY, EVT_HEAD and BUS_ERR
              "L7": 2 * 2 * (words + stored + readable + 4 * stored + (readable - stored))
-                   + 2 * 15 * (stored + commits + 2)}
+                   + 2 * 15 * (stored + commits + 2),
+             "P": stored * (stored - 1)}             # each ordered pair
     return {**count, "L8": sum(count.values()) - count["S"]}
 
 
