@@ -43,6 +43,8 @@
 #include "../../common/verilator_harness.hpp"
 #include "../../common/gptp_tx_flags.hpp"
 
+//! A PHC time whose upper half is not 0 (#1007).
+constexpr uint64_t kPhcBeyond32Bits = 5ull << 32;
 constexpr uint64_t OUR_CID = 0x02A1B2FFFEC3D4E5ull;
 constexpr uint64_t PEER_CID = 0x0080E1FFFE112233ull;
 //! This plane's clockQuality, from the build (#843): the Makefile reads the
@@ -225,6 +227,7 @@ class GptpShadowHarness {
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kFirstTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kLastTaken);
     check_fence_on_a_beat_taken_with_the_hold(FenceArm::kWaiting);
+    check_the_offset_time_from_reset_to_reset();
 
     milan::tb::GptpTxFlags tx_flags;
     for (const auto& frame : txf) tx_flags.observe(frame);
@@ -1201,6 +1204,44 @@ class GptpShadowHarness {
     send_wide(other.b);
     run(4000);
     expect("#1007 a Follow_Up without its Sync leaves the time", dut->pub_offset_time_o, time);
+  }
+
+  //! One root reset, on a quiet production lane, with a new epoch after it.
+  void warm_reset() {
+    close_epoch();
+    dut->rst_n = 0;
+    for (int i = 0; i < kResetTicks; i++) tick();
+    dut->rst_n = 1;
+    epoch_txf_base = txf.size();
+  }
+
+  //! #1007: after a reset the offset and its time are 0, and only the first
+  //! used pair ends that. The PHC is loaded beyond 2^32 ns, so that the upper
+  //! half of the time has something to show.
+  void check_the_offset_time_from_reset_to_reset() {
+    warm_reset();
+    dut->phc_tod_wr_i = kPhcBeyond32Bits;
+    dut->phc_load_i = 1;
+    tick();
+    dut->phc_load_i = 0;
+    pd_on = true;
+    pd_seen = txf.size();
+    expect("#1007 from a reset: asCapable is earned", wait_flags(FL_ASCAP, FL_ASCAP, 8000000ull), 1);
+    const unsigned commits = pub_commits;
+    announce(0x3B0, 100, GMID);
+    run_svc(2 * kSyncTicks);
+    expect("#1007 from a reset: commits came before the first pair", pub_commits > commits, 1);
+    expect("#1007 from a reset: the offset is 0 before the first pair", dut->pub_offset_o, 0);
+    expect("#1007 from a reset: its time is 0 before the first pair", dut->pub_offset_time_o, 0);
+
+    sync_pair(0x3B1, 700 + static_cast<uint64_t>(D_NOM), nullptr);
+    expect("#1007 beyond 2^32 ns: the time is the PHC at the commit", dut->pub_offset_time_o, commit_phc);
+    expect("#1007 beyond 2^32 ns: the PHC was there", commit_phc > kPhcBeyond32Bits, 1);
+    expect("#1007 beyond 2^32 ns: the pair gave an offset", dut->pub_offset_o != 0, 1);
+
+    warm_reset();
+    expect("#1007 a reset clears the offset", dut->pub_offset_o, 0);
+    expect("#1007 a reset clears the offset's time", dut->pub_offset_time_o, 0);
   }
 
   // A better Announce moves the registered bank on the same edge on which

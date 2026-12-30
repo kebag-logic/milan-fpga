@@ -3,8 +3,8 @@
 
 # Fabric gPTP plane
 
-Fabric gPTP owns product time synchronization until F6.
-The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) defines that transition.
+Fabric gPTP owns product time synchronization today.
+The [split contract](../ARCHITECTURE_HW_SW_SPLIT.md) says when that changes.
 
 This page defines parent integration.
 

@@ -378,6 +378,22 @@ MUTATIONS = [
         "#1007 the offset's time is the PHC at that commit",
     ),
     (
+        #: only the lower half of the time is kept (#1007)
+        "offset_time_loses_its_upper_half",
+        BANK,
+        "&& !pub_flags_raw_w[1]) pub_offset_time_ns_o <= phc_ns_i;",
+        "&& !pub_flags_raw_w[1]) pub_offset_time_ns_o <= {32'd0, phc_ns_i[31:0]};",
+        "#1007 beyond 2^32 ns: the time is the PHC at the commit",
+    ),
+    (
+        #: the time of an offset from before a reset stands after it (#1007)
+        "offset_time_outlives_a_reset",
+        BANK,
+        "      pub_offset_time_ns_o <= '0;\n",
+        "",
+        "#1007 a reset clears the offset's time",
+    ),
+    (
         #: this suite's own harness never sends the graded pair after a
         #: negative-delay exchange, so no Follow_Up is there to be used
         "graded_follow_up_not_sent",

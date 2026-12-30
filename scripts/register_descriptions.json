@@ -610,7 +610,9 @@
       "purpose": "The offset to the grandmaster, and when it was published.",
       "notes": [
         "Read `GPTP_OFFS` first. That read keeps its time.",
-        "No new offset came while the time stands still."
+        "No new offset came while the time stands still.",
+        "All three words read 0 until the first used Sync.",
+        "A time of 0 means that no offset came yet."
       ],
       "record": "0x7f4-----offset-to-the-grandmaster"
     },

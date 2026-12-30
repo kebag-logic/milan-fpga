@@ -101,7 +101,7 @@ The AEM descriptor tree has no CSR here. The processor fetches it from main memo
 
 Queue 4 is the highest priority, queue 0 the lowest.
 
-`tb/verilator/csr_page` checks reset values and read tables against the compiled block. 82 of 206 registers have an X digit.
+`tb/verilator/csr_page` checks reset values and read tables against the compiled block. 80 of 206 registers have an X digit.
 
 It checks no write, side effect, name or access type. Descriptions are written by hand and not checked.
 
@@ -3399,12 +3399,16 @@ The offset to the grandmaster, and when it was published.
 | Offset | Acronym | Register name | Reset | Section |
 |---|---|---|---|---|
 | `0x7F4` | `GPTP_OFFS` | gPTP offset | `0xXXXXXXXX` | [section](#gptp_offs-register-offset-0x7f4-reset--0xxxxxxxxx) |
-| `0x7F8` | `GPTP_OFFS_LO` | gPTP offset time low | `0xXXXXXXXX` | [section](#gptp_offs_lo-register-offset-0x7f8-reset--0xxxxxxxxx) |
-| `0x7FC` | `GPTP_OFFS_HI` | gPTP offset time high | `0xXXXXXXXX` | [section](#gptp_offs_hi-register-offset-0x7fc-reset--0xxxxxxxxx) |
+| `0x7F8` | `GPTP_OFFS_LO` | gPTP offset time low | `0x00000000` | [section](#gptp_offs_lo-register-offset-0x7f8-reset--0x00000000) |
+| `0x7FC` | `GPTP_OFFS_HI` | gPTP offset time high | `0x00000000` | [section](#gptp_offs_hi-register-offset-0x7fc-reset--0x00000000) |
 
 Read `GPTP_OFFS` first. That read keeps its time.
 
 No new offset came while the time stands still.
+
+All three words read 0 until the first used Sync.
+
+A time of 0 means that no offset came yet.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#0x7f4-----offset-to-the-grandmaster).
 
@@ -3426,7 +3430,7 @@ Writes change nothing. Option OFF reads 0.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs-offset-0x7f4).
 
-### GPTP_OFFS_LO register (offset 0x7F8) [reset = 0xXXXXXXXX]
+### GPTP_OFFS_LO register (offset 0x7F8) [reset = 0x00000000]
 
 When the offset read last was published, lower half.
 
@@ -3436,11 +3440,11 @@ RTL name: `A_GPTP_OFFS_LO`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `GPTP_OFFS_LO` | R | X | PHC time in ns, bits 31:0, kept by the last read of `GPTP_OFFS`. |
+| 31:0 | `GPTP_OFFS_LO` | R | 0 | PHC time in ns, bits 31:0, kept by the last read of `GPTP_OFFS`. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs_lo-offset-0x7f8).
 
-### GPTP_OFFS_HI register (offset 0x7FC) [reset = 0xXXXXXXXX]
+### GPTP_OFFS_HI register (offset 0x7FC) [reset = 0x00000000]
 
 When the offset read last was published, upper half.
 
@@ -3450,7 +3454,7 @@ RTL name: `A_GPTP_OFFS_HI`.
 
 | Bit | Field | Type | Reset | Description |
 |---|---|---|---|---|
-| 31:0 | `GPTP_OFFS_HI` | R | X | PHC time in ns, bits 63:32, kept by the last read of `GPTP_OFFS`. |
+| 31:0 | `GPTP_OFFS_HI` | R | 0 | PHC time in ns, bits 63:32, kept by the last read of `GPTP_OFFS`. |
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#gptp_offs_hi-offset-0x7fc).
 

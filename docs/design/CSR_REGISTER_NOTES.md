@@ -908,6 +908,8 @@ The offset that the gPTP engine measured last, and the time it was published (#1
 
 The offset is new after each Sync and Follow_Up that the engine uses as a slave. Nothing else moves its time: not an Announce, not a peer delay, not a change to grandmaster. So a time that stands still means that no new offset came.
 
+All three words read 0 until the first used Sync. A time of 0 means that no offset came yet.
+
 ### GPTP_OFFS (offset 0x7F4)
 
 Local time minus the grandmaster's time, in nanoseconds, signed. It is the value before the servo corrects it. The register has the low 32 bits, so an offset beyond 2.1 s wraps. Reading it keeps the offset's time for the next two words. Option OFF reads zero; writes are discarded.

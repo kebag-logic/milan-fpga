@@ -183,7 +183,7 @@ PY
 ## Selected-placement measurements
 
 M0s names three measurement populations for the shipping shape.
-The existing default remains `all-fabric`.
+The recipe's own `--placement` default is `all-fabric`.
 Its route and standalone recipes remain unchanged.
 
 | Selection | Required retained control engines | Required absence |

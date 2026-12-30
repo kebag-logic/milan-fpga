@@ -33,7 +33,7 @@ cannot mean a different circuit taken out:
               census reads them (census_elab.unscoped)
   split ports the switch's own ports, ``i_ctl_*`` and ``o_ctl_*``, and the
               buffers that drive an ``o_ctl_*`` bit from a constant; the
-              switch's two parameters, at their defaults 0 and 16
+              switch's parameter, at its default 0
 
 and nothing else. Every source-named cell, net and port, every made cell as
 a multiset of its labelled records, every memory and parameter default is
@@ -41,7 +41,7 @@ compared, with its type, parameters, port directions and connections, and so
 is the port list of each blackbox module a cell is.
 
 IT REFUSES a split port that any remaining cell reads, an ``o_ctl_*`` bit not
-driven from a constant, and a parameter of the switch off its default.
+driven from a constant, and the switch's parameter off its default.
 
     python3 sw/mailbox/placement_identity.py --dump OUT.json [--tree DIR] [--jobs N]
     python3 sw/mailbox/placement_identity.py --compare BASE.json HEAD.json
@@ -68,7 +68,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SPLIT_PORT = re.compile(r"^[io]_ctl_")
-SPLIT_PARAMS = {"CTRL_SPLIT_P": 0, "CTRL_ENTRIES_P": 16}
+SPLIT_PARAMS = {"CTRL_SPLIT_P": 0}
 FABRIC_SCOPE = re.compile(r"(^|\\)g_af_[a-z0-9]+\.")
 TOP = "milan_datapath"
 
@@ -329,11 +329,11 @@ PLANTS = (
     ("a wrapper port connected to another net", "      .srp_over_limit_o        (pp_cd_srp_over_limit_w),",
      "      .srp_over_limit_o        (pp_cd_srp_domain_change_w),", "digest"),
     ("the all-fabric build reads a split port", "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w;",
-     "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w | i_ctl_pub_dom_adopted;",
-     "reads the split port i_ctl_pub_dom_adopted"),
-    ("a split output driven from a net", "  assign o_ctl_link_up       = 1'b0;",
-     "  assign o_ctl_link_up       = eff_link_w;", "come from a net, not a constant"),
-    ("the switch's default flipped", "  parameter int CTRL_SPLIT_P = 0,", "  parameter int CTRL_SPLIT_P = 2,",
+     "  assign lwsrp_over_limit  = pp_cd_srp_over_limit_w | i_ctl_pub.dom_adopted;",
+     "reads the split port i_ctl_pub"),
+    ("a split output driven from a net", "  assign o_ctl_evt      = '0;",
+     "  assign o_ctl_evt      = '{link_up: eff_link_w, default: '0};", "come from a net, not a constant"),
+    ("the switch's default flipped", "  parameter int CTRL_SPLIT_P = 0\n", "  parameter int CTRL_SPLIT_P = 2\n",
      "not at its default 0"),
 )
 

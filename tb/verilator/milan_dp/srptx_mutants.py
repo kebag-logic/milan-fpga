@@ -168,7 +168,7 @@ ARMS = (
      "    uint32_t                    join_pad;\n    struct shlan_timer          join_timer;",
      "wire", 3000, "[BENCH] a Join timer arm outside its participant's state"),
     ("the split's ACTIVE term held open", DP,
-     "    assign pp_cd_srp_active_w         = i_ctl_pub_licence[ACMP_SRC_C-1:0];",
+     "    assign pp_cd_srp_active_w         = i_ctl_pub.licence[ACMP_SRC_C-1:0];",
      "    assign pp_cd_srp_active_w         = '1;",
      "licence", 0, "[LIC] at ms 1 the policer reads active 0x3, admitted 0x0"),
     ("no source's SRC_SID written (#905)", MAAP,

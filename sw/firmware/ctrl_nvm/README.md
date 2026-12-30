@@ -7,10 +7,9 @@ change, with no OS and no heap. Every buffer is a static array sized from the
 entity shape at build time. It is the firmware side of the #70 saved-state
 design ([backing store](../../../docs/design/SAVED_STATE_FASTCONNECT.md),
 [materialization](../../../docs/design/SAVED_STATE_MATERIALIZATION.md)) for
-the Mark II split of #665. No shipping image links it yet: the split
-placement's size fixture does, behind the #665 build switch, whose default is
-the all-fabric build, and the shipping writer in
-[`milan_baremetal`](../milan_baremetal/milan_baremetal.c) is unchanged. On the
+the Mark II split of #665. The split image, the shipping default, links it
+through [`ctrl_plat`](../ctrl/plat/README.md); the all-fabric build keeps the writer in
+[`milan_baremetal`](../milan_baremetal/milan_baremetal.c). In the size fixture on the
 split CPU the store boots and commits through the fixture's own owners, its
 flash port on the split SoC's generated map
 ([`nvm_split_target`](../../../tb/verilator/nvm_split_target/README.md)).
@@ -712,7 +711,8 @@ The three related defects restore `end` or shift `loaded`.
   against models of the command master and `timer0`. Only the clock is each
   shape's own. The split image's port is compiled against the map generated
   from the split SoC's `csr.csv`.
-- A shipping image: only the split placement's size fixture links this store.
+- The shipping split image: it links this store through
+  [`ctrl_plat`](../ctrl/plat/README.md), whose own page says what is tested there.
 - The owners on the host: the state model stands in for the AECP and map
   stores of F5, and the binding group's owner is F3's
   [`acmp_nvm.c`](../ctrl/acmp/acmp_nvm.c), whose arm `acmpnvm` in

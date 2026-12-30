@@ -193,12 +193,12 @@ def doubled(output: str, net: str, register: str) -> str:
 
 
 def late(*outputs: str) -> str:
-    """Split-placement outputs o_ctl_<name>, each registered once more, so each comes a clock late."""
-    regs = "".join(f"    logic [$bits(o_ctl_{o})-1:0] {o}_q_r;\n" for o in outputs)
+    """Fields of the split placement's o_ctl_evt, each registered once more, so each comes a clock late."""
+    regs = "".join(f"    logic [$bits(o_ctl_evt.{o})-1:0] {o}_q_r;\n" for o in outputs)
     nets = {"ctr_chg_valid": "pp_ctr_evt_valid_w", "ctr_chg_type": "pp_ctr_evt_type_w",
             "ctr_chg_index": "pp_ctr_evt_index_w", "avb_chg_p": "gsi_avb_chg_w", "asp_chg_p": "gsi_asp_chg_w"}
     flops = "".join(f"      {o}_q_r <= {nets[o]};\n" for o in outputs)
-    assigns = "\n".join(f"    assign o_ctl_{o} = {o}_q_r;" for o in outputs)
+    assigns = "\n".join(f"    assign o_ctl_evt.{o} = {o}_q_r;" for o in outputs)
     return f"{regs}    always_ff @(posedge axis_clk) begin\n{flops}    end\n{assigns}"
 
 
@@ -539,51 +539,51 @@ ARMS: tuple[Arm, ...] = (
         "  wire pp_gm_id_edge_w  = (pp_gm_id_q_r  != cfg_adp_gptp_gm);",
         (GM_BOOT_UNCOUNTED, GM_BOOT_EVT), leg="qseamgm"),
     Arm("the served grandmaster output stays zero",
-        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm;",
-        "    assign o_ctl_gm_id       = 64'd0;",
+        "    assign o_ctl_evt.gm_id       = cfg_adp_gptp_gm;",
+        "    assign o_ctl_evt.gm_id       = 64'd0;",
         (GM_MOVES,), leg="qseamgm"),
     Arm("the served grandmaster output has a bit flipped",
-        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm;",
-        "    assign o_ctl_gm_id       = cfg_adp_gptp_gm ^ 64'd1;",
+        "    assign o_ctl_evt.gm_id       = cfg_adp_gptp_gm;",
+        "    assign o_ctl_evt.gm_id       = cfg_adp_gptp_gm ^ 64'd1;",
         (GM_BOOT_MOVE, GM_MOVE), leg="qseamgm"),
     Arm("no GET_AVB_INFO change pulse",
-        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
-        "    assign o_ctl_avb_chg_p     = 1'b0;",
+        "    assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;",
+        "    assign o_ctl_evt.avb_chg_p     = 1'b0;",
         (GM_AVB_ONCE, GM_AVB_CLOCK), leg="qseamgm"),
     Arm("the GET_AVB_INFO change pulse lasts two clocks",
-        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;",
-        doubled("o_ctl_avb_chg_p", "gsi_avb_chg_w", "avb_chg_q_r"),
+        "    assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;",
+        doubled("o_ctl_evt.avb_chg_p", "gsi_avb_chg_w", "avb_chg_q_r"),
         (GM_AVB_ONCE,), leg="qseamgm"),
     Arm("no GET_AS_PATH change pulse",
-        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
-        "    assign o_ctl_asp_chg_p     = 1'b0;",
+        "    assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;",
+        "    assign o_ctl_evt.asp_chg_p     = 1'b0;",
         (GM_ASP_ONCE, GM_ASP_CLOCK), leg="qseamgm"),
     Arm("the GET_AS_PATH change pulse lasts two clocks",
-        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
-        doubled("o_ctl_asp_chg_p", "gsi_asp_chg_w", "asp_chg_q_r"),
+        "    assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;",
+        doubled("o_ctl_evt.asp_chg_p", "gsi_asp_chg_w", "asp_chg_q_r"),
         (GM_ASP_ONCE,), leg="qseamgm"),
     Arm("the GET_AS_PATH change pulse comes a clock late",
-        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        "    assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;",
         "    logic asp_chg_q_r;\n"
         "    always_ff @(posedge axis_clk) asp_chg_q_r <= gsi_asp_chg_w;\n"
-        "    assign o_ctl_asp_chg_p     = asp_chg_q_r;",
+        "    assign o_ctl_evt.asp_chg_p     = asp_chg_q_r;",
         (GM_ASP_CLOCK,), leg="qseamgm"),
     Arm("the AVB_INTERFACE event leaves out the grandmaster term",
         "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w || pp_gm_id_change_p_w;",
         "  wire ctr_avb_dirty_w = ctr_avb_link_edge_w;",
         (GM_EVT, GM_EVT_CLOCK), leg="qseamgm"),
     Arm("the counter-change event comes a clock late",
-        "    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;\n"
-        "    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;\n"
-        "    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;",
+        "    assign o_ctl_evt.ctr_chg_valid = pp_ctr_evt_valid_w;\n"
+        "    assign o_ctl_evt.ctr_chg_type  = pp_ctr_evt_type_w;\n"
+        "    assign o_ctl_evt.ctr_chg_index = pp_ctr_evt_index_w;",
         late("ctr_chg_valid", "ctr_chg_type", "ctr_chg_index"),
         (GM_EVT_CLOCK, GM_BOOT_EVT), leg="qseamgm"),
     Arm("both change pulses and the event come a clock late",
-        "    assign o_ctl_ctr_chg_valid = pp_ctr_evt_valid_w;\n"
-        "    assign o_ctl_ctr_chg_type  = pp_ctr_evt_type_w;\n"
-        "    assign o_ctl_ctr_chg_index = pp_ctr_evt_index_w;\n"
-        "    assign o_ctl_avb_chg_p     = gsi_avb_chg_w;\n"
-        "    assign o_ctl_asp_chg_p     = gsi_asp_chg_w;",
+        "    assign o_ctl_evt.ctr_chg_valid = pp_ctr_evt_valid_w;\n"
+        "    assign o_ctl_evt.ctr_chg_type  = pp_ctr_evt_type_w;\n"
+        "    assign o_ctl_evt.ctr_chg_index = pp_ctr_evt_index_w;\n"
+        "    assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;\n"
+        "    assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;",
         late("ctr_chg_valid", "ctr_chg_type", "ctr_chg_index", "avb_chg_p", "asp_chg_p"),
         (GM_AVB_CLOCK, GM_ASP_CLOCK, GM_EVT_CLOCK, GM_BOOT_EVT), leg="qseamgm"),
     Arm("the AVB_INTERFACE event names index 1",
