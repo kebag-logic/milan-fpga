@@ -22,6 +22,9 @@
 #                    planted defects and each rule removed; CI runs it in
 #                    rtl-fast's publication-census job, so it is not in `make`
 #   make mutants   - every planted RTL defect, after both positive controls
+#   make run-decode - the emitted register decode against the contract, every
+#                    word of the window, on four contracts, and its planted
+#                    defects (decode_check.py, #1321); part of `make`
 #   make run-dma   - the split placement's record mover (KL_mbx_dma) on its
 #                    own bench (dma_main.cpp)
 #   make dma-mutants - run-dma, then the mover's planted defects
@@ -89,8 +92,8 @@ CC     ?= cc
 AR     ?= ar
 
 .PHONY: all census run-wb run-axil run-wrap run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
-        run-dma dma-mutants print-dma-vflags
-all: run-wb run-axil run-wrap run-cosim run-if2 mutants-quick dma-mutants
+        run-dma dma-mutants print-dma-vflags run-decode print-decode-vflags
+all: run-decode run-wb run-axil run-wrap run-cosim run-if2 mutants-quick dma-mutants
 
 # The publication census (#665, comments 6092086337, 6094461419, 6097292237
 # and 6100024293): the block must carry every value the split datapath
@@ -185,6 +188,18 @@ run-if2: if2-gen | stack-pin
 DMA_RTL    = $(RTL_DIR)/KL_mbx_pkg.sv $(RTL_DIR)/KL_mbx_dma.sv
 DMA_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx_dma,$(VFLAGS)))
 
+# The emitted register decode against the contract, on four contracts, and its
+# planted defects (#1321). KL_mbx is its own top here: no adapter, no BENCH_P.
+# The bench reads the decode's own signals, so they stay visible.
+DECODE_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx,$(VFLAGS))) --public-flat-rw
+DECODE_JOBS ?= 2
+
+run-decode:
+	python3 -B decode_check.py --out obj_decode --selftest --jobs $(DECODE_JOBS)
+
+print-decode-vflags:
+	@printf '%s\n' $(VERILATOR) $(DECODE_VFLAGS)
+
 run-dma:
 	$(VERILATOR) $(DMA_VFLAGS) --Mdir obj_dma $(DMA_RTL) dma_main.cpp -o Vmbx_dma
 	@echo "======================================================================"
@@ -209,4 +224,4 @@ print-vflags:
 	@printf '%s\n' $(VERILATOR) $(VFLAGS)
 
 clean:
-	rm -rf obj_wb obj_axil obj_wrap_wb obj_wrap_axil obj_cosim obj_fw obj_if2 obj_dma
+	rm -rf obj_wb obj_axil obj_wrap_wb obj_wrap_axil obj_cosim obj_fw obj_if2 obj_dma obj_decode

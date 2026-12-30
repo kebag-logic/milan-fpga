@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # mbx: the packet-mailbox fabric skeleton, through both bus adapters
 
-`make` builds and runs five things, exit 0 = all green:
+`make` builds and runs six things, exit 0 = all green:
 
 1. `run-wb`: the checks of [`suite.hpp`](suite.hpp) on `KL_mbx` behind
    `KL_mbx_wb` (Wishbone, the on-chip RISC-V's bus), then the bound-talker
@@ -42,7 +42,23 @@
    check it names, `cpu-answer-one-cycle` among them: the one-cycle answer
    routing that `KL_mbx`'s two-cycle register read broke; and
    `ring-address-a-step-behind`, the ring address register a word behind its
-   index (#927).
+   index (#927);
+6. `run-decode`: the register decode and access of the emitted `KL_mbx.sv`
+   against the contract (#1321, [`decode_check.py`](decode_check.py),
+   [`decode_main.cpp`](decode_main.cpp)). Every word of the window goes on the
+   port; the write side and the read side must each name the register,
+   interface and entry the contract has there, and the read multiplexer must
+   set that register's select and no other. Then
+   [`access_checks.hpp`](access_checks.hpp) asks for reads and writes at
+   successive clocks, closer than a bus adapter can, on every register the
+   contract stores: a read right behind a write, writes at every clock, a
+   status read right behind the write that changes it, a write in each clock
+   of a reset, the clock at which `irq_o` falls, and a write of the MAAP range
+   at each of thirteen clocks around a frame's last byte. It runs on four
+   contracts, because a decode can be right for the tree's and wrong for
+   another the generator accepts: the tree's, two interfaces, a half-empty
+   bound-talker table, and a publication block at another base. Its twelve
+   planted defects follow; each must fail the checks it names and no other.
 
 `make census` runs [`publication_census.py`](../../../sw/mailbox/publication_census.py)
 `--check --selftest` (#665, comments 6092086337, 6094461419, 6097292237 and
