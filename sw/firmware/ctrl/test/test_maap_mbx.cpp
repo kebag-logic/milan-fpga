@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "fw_gtest.hpp"
@@ -552,7 +553,7 @@ TEST_F(MaapHost, CallbackWorkAndEveryOutputCount) {
     // Counts 1..9 cover every shipped AAF+CRF shape, 16 is the publication block's; audio rate is not a MAAP input.
     for (unsigned at = 0; at < MBX_N_IF * MBX_N_PUB_SOURCES; ++at) {
         const unsigned interface = at / MBX_N_PUB_SOURCES, count = at % MBX_N_PUB_SOURCES + 1;
-        SCOPED_TRACE(testing::Message() << count << " sources on interface " << interface);
+        const std::string shape = " (" + std::to_string(count) + " on interface " + std::to_string(interface) + ")";
         maap_mbx_stop(&adapter); mbx_model_reset(&model); ctrl_loop_init(&loop);
         for (unsigned k = 0; k < MBX_N_IF; ++k) mbx_model_set_link(&model, k, true);
         ASSERT_TRUE(maap_mbx_init(&adapter, macs.data(), count, 2, allocation, this));
@@ -573,14 +574,14 @@ TEST_F(MaapHost, CallbackWorkAndEveryOutputCount) {
             mbx_event ev{}; ev.type = MBX_EV_TYPE_TIMER; ev.timer_slot = i.slot; ev.timer_tag = i.tag;
             auto before = accesses();
             loop.sinks[0].fn(loop.sinks[0].ctx, &ev);
-            EXPECT_LE(accesses() - before, MAAP_MBX_EVENT_MAX) << "callback work bound";
+            EXPECT_LE(accesses() - before, MAAP_MBX_EVENT_MAX) << "callback work bound" << shape;
             if (retry == 2) {
-                EXPECT_EQ(accesses() - before, 47u) << "final probe and ANNOUNCE cost, DA_GATE included";
+                EXPECT_EQ(accesses() - before, 47u) << "final probe and ANNOUNCE cost, DA_GATE included" << shape;
             }
         }
-        EXPECT_TRUE(valid[interface]) << "every output count acquired";
-        EXPECT_EQ(adapter.ifs[interface].core.count, count);
-        EXPECT_EQ(gate(interface), (1u << count) - 1u) << "DA gate opens each of the count sources";
+        EXPECT_TRUE(valid[interface]) << "every output count acquired" << shape;
+        EXPECT_EQ(adapter.ifs[interface].core.count, count) << "the core keeps the count" << shape;
+        EXPECT_EQ(gate(interface), (1u << count) - 1u) << "DA gate opens each of the count sources" << shape;
     }
 }
 
