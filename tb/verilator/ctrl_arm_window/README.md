@@ -29,7 +29,7 @@ python3 -B tb/verilator/ctrl_arm_window/run.py --build-dir /tmp/arm-window --sel
 ```
 
 Exit 0 is a pass, 1 a finding, and 2 means that nothing was judged.
-The run takes one to two minutes on four CPUs, the self-test about fifteen.
+The run takes one to two minutes on four CPUs, the self-test about twenty.
 [`test_ctrl_arm_window.py`](../../../sw/litex/test_ctrl_arm_window.py) runs the first command in the LiteX aggregate.
 The directory has no Makefile, because the serial sweep takes every Makefile it finds as a suite.
 
@@ -92,7 +92,7 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | a millisecond that is one clock too long | W6 |
 | every read answered with ID 0 | W2, W3 |
 | the last beat marked one early | W3 |
-| the answer to a write of more than one word with ID 0 | W3 |
+| the answer to a write of more than one word with ID 0 | W3, W4 |
 | every read at rising addresses | W3 |
 | a wrapping burst does not wrap | W3 |
 | four bytes for each beat, whatever its size | W3 |

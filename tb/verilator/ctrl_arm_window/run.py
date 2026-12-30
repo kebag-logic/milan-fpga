@@ -90,7 +90,7 @@ DEFECTS = {
         ("((s_rvalid & s_rlast) & s_rready)",
          "((s_rvalid & (armwindow_beat_count1 == armwindow_beat_target)) & s_rready)"))),
     # only for a burst: a design that has single words alone in its test keeps this one
-    "write-burst-id-lost": Defect("window", frozenset({"W3"}), (
+    "write-burst-id-lost": Defect("window", frozenset({"W3", "W4"}), (
         ("s_bid = armwindow_ax_beat_param_id;",
          "s_bid = armwindow_beat_target != 0 ? 12'd0 : armwindow_ax_beat_param_id;"),)),
     "every-read-rising": Defect("window", frozenset({"W3"}), (
