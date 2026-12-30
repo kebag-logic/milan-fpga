@@ -293,7 +293,7 @@ python3 scripts/proof_selftest.py --require-tools
 ```
 
 That command runs all eight self-tests and fails on any skipped arm. Without `--require-tools`, an arm whose tool (Verilator, make, git) is absent prints SKIP and is not counted as a pass.
-CI runs one of the eight, that of `hdl_size_ratchet.py`. For the other seven, a pull request that uses the kit runs the command locally, and its review checks the output.
+The full CI runs the same command with the pinned tools, in [one step of its netlist worker](CI_WORKFLOWS.md#the-proof-kits-self-tests). The documentation job (`docs.yml`) runs one of the eight, that of `hdl_size_ratchet.py`. A pull request that changes the kit still runs the command locally, and its review checks the output.
 
 | Tool | Planted defects it must refuse |
 |---|---|
