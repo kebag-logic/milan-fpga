@@ -1,6 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""The planted defects of the accesses that come close together (#1321); mutants.py runs them with its own.
+"""The planted defects of the register access (#1321); mutants.py runs them with its own.
+
+Most act on accesses that come close together, the last two on what a read-only register gives.
 
 Each row has the fields of mutants.Arm, in their order.
 """
@@ -44,4 +46,12 @@ ROWS = (
      "dut_->s_awvalid_i = a && a->we;",
      "dut_->s_awvalid_i = a && a->we && answers.size() == offered;",
      1, "Y0 each of these accesses reached the mailbox as early as this adapter allows"),
+    # the generator gives the last channel two counters exchanged: each select is right, its value is the other's
+    ("top-two-counters-of-a-channel-exchanged", "KL_mbx.sv",
+     "32'(rate_drop_w[16*4 +: 16]), MBX_RATE_DROP_COUNT_LSB_C, MBX_RATE_DROP_COUNT_WIDTH_C)))\n"
+     "                | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(tx_err_w[16*4 +: 16])",
+     "32'(tx_err_w[16*4 +: 16]), MBX_RATE_DROP_COUNT_LSB_C, MBX_RATE_DROP_COUNT_WIDTH_C)))\n"
+     "                | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
+     0, "N0 RATE_DROP of channel 4"),
+    ("top-link-reads-down", "KL_mbx.sv", "32'(link_up_w)", "32'('0)", 0, "E3 LINK reads the level of every interface"),
 )

@@ -10,14 +10,18 @@ every word of the host window on the port, as a write and as a read. In the
 bound-talker, publication and face blocks the write side and the read side
 must each name the register, interface and entry that the contract has there.
 A word of a transmit ring must write that word of that ring, and no other
-word any. The other registers have no decode of their own to look at, so
-their writes are judged by what they do: see L7 below.
+word any; a word of the event ring or of a receive ring must read that word of
+that ring, and give it to the host. The other registers have no decode of
+their own to look at, so their writes are judged by what they do: see L7 below.
 At every word that the contract lets a host read, the read multiplexer must
-set that register's select and no other, and none at any other word.
+set that register's select and no other, and none at any other word. The
+grandmaster's snapshot is taken by a read of GM_LO and by no other access. A
+read writes nothing.
 Then access_checks.hpp puts reads and writes on successive clocks and beside
 a reset, on every register the contract stores, and a write of the MAAP range
 at each clock around a frame's end. It writes every word of the window, and no
-register but the word's own may move. Each answer must come in its own clock.
+register but the word's own may move; a write with a strobe missing moves
+nothing at all. Each answer must come in its own clock.
 
 What each word must do is worked out here from the contract alone. The
 generator is asked only which number the read select of that name has.
@@ -32,9 +36,10 @@ another one that the generator accepts, so four are built:
 
 ``--selftest`` plants one defect at a time in the emitted text and requires
 exactly the checks it names to fail on it. Two defects are in the generator's
-own list of read selects, and one in the bench, which then covers less than
-the contract has and must be refused. The reader of the bench's record also
-gets records that are empty, cut short or at odds with themselves.
+own list of read selects. Two are in the bench, which then covers less than
+the contract has: its record must have exactly the faults that they name. The
+reader of the record also gets some that are empty, cut short or at odds with
+themselves.
 
 Usage (the Makefile's run-decode does both, and gives the build command):
     python3 tb/verilator/mbx/decode_check.py --out obj_decode [--selftest] [--jobs N]
@@ -64,11 +69,15 @@ sys.path.insert(0, str(ROOT / "sw" / "mailbox"))
 import mailbox_skeleton  # noqa: E402
 from mailbox_emit import emit_sv_package  # noqa: E402
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, Register, load, with_interfaces  # noqa: E402
+from mailbox_types import side_types  # noqa: E402
 
 #: The bench's checks, in the order it reports them.
-CHECKS = ("W", "R", "S", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8")
+CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8")
 #: What the receiver takes on its port bnd_reg_i for each bound-talker register (KL_mbx_rx.sv).
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
+#: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
+CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication")
+PLANTS = 45
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -88,7 +97,8 @@ def contracts() -> dict[str, Contract]:
 class Defect:
     """A pattern planted wherever it occurs in one contract's KL_mbx.sv, and the checks that must fail, no other.
 
-    With `bench` the pattern stands in decode_main.cpp. `checks` is None when the whole record must be refused.
+    With `faults` the pattern stands in decode_main.cpp: the bench then covers less. No check fails, and the record
+    has exactly the faults that this function gives for the cases it should have.
     """
 
     name: str
@@ -96,8 +106,19 @@ class Defect:
     pattern: str
     new: str
     count: int
-    checks: tuple[str, ...] | None
-    bench: bool = False
+    checks: tuple[str, ...] = ()
+    faults: Callable[[dict[str, int]], list[str]] | None = None
+
+
+def one_word_missing(wanted: dict[str, int]) -> list[str]:
+    """The faults of a record whose W, R, S and G have left one word out."""
+    lost = {"W": 1, "R": 1, "S": wanted["S"] // wanted["W"], "G": 2}
+    return [f"{name}: {wanted[name] - n} of {wanted[name]} cases" for name, n in lost.items()]
+
+
+def clocks_not_compared(_wanted: dict[str, int]) -> list[str]:
+    """The fault of a record whose L8 has not looked at every clock."""
+    return ["L8: not every clock is compared"]
 
 
 DEFECTS = (
@@ -120,11 +141,14 @@ DEFECTS = (
     Defect("a word of a transmit ring also writes FILTER_EN", "tree",
            r"wr_w && off_w == (AW2_C'\(MBX_REG_FILTER_EN_C\))", r"wr_w && (off_w & ~AW2_C'(32'h5000)) == \1", 1,
            ("L7",)),
+    Defect("a word of a transmit ring also clears FILTER_EN", "tree",
+           r"if \(wr_w && off_w == AW2_C'\(MBX_REG_FILTER_EN_C\)\)",
+           r"if (wr_w && off_w == AW2_C'(32'h5028)) filter_en_r <= '0; else \g<0>", 1, ("L7",)),
     Defect("the write decode of the global registers forgets the window's top bit", "tree",
            r"wr_w && off_w == (AW2_C'\(MBX_REG_)", r"wr_w && {1'b0, off_w[AW2_C-2:0]} == \1", 11, ("L7",)),
     Defect("a write to a register also writes one that stands behind it", "tree",
            r"wr_w && off_w == (AW2_C'\(MBX_REG_OWN_EID_HI_C\))",
-           r"wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_OWN_EID_LO_C))", 1, ("L7",)),
+           r"wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_OWN_EID_LO_C))", 1, ("L2", "L7")),
     Defect("a write to a register also writes one that stands before it", "tree",
            r"wr_w && off_w == (AW2_C'\(MBX_REG_OWN_EID_LO_C\))",
            r"wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_OWN_EID_HI_C))", 1, ("L2", "L7")),
@@ -132,15 +156,20 @@ DEFECTS = (
            r"(rd_hit_w\[1\] = rd_off_w == AW2_C'\()MBX_REG_CAPS_C", r"\1MBX_REG_TMR_CMD_C", 1, ("S",)),
     Defect("no read is taken", "tree",
            r"(assign rd_w      = host_req_i && !host_we_i);", r"\1 && 1'b0;", 1,
-           ("R", "S", "L1", "L2", "L3", "L4", "L6", "L7", "L8")),
+           ("R", "S", "G", "L1", "L2", "L3", "L4", "L6", "L7", "L8")),
     Defect("the event ring answers one word past its end", "tree",
            r"(MBX_EVT_BASE_C \+ 4 \* MBX_EVT_WORDS_C)\)", r"\1 + 4)", 1, ("R", "L8")),
     Defect("a read right behind another access is lost", "tree",
            r"(assign rd_w      = host_req_i && !host_we_i);", r"\1 && !host_ack_o;", 1,
-           ("L1", "L2", "L3", "L4", "L8")),
+           ("L1", "L2", "L3", "L4", "L7", "L8")),
     Defect("a write right behind another access is lost", "tree",
            r"(assign wr_w      = host_req_i && host_we_i && \(host_be_i == 4'hF\));", r"\1 && !host_ack_o;", 1,
            ("L2", "L3")),
+    Defect("a write right behind one to a higher offset is lost", "tree",
+           r"(  assign wr_w      = host_req_i && host_we_i && \(host_be_i == 4'hF\));",
+           "  logic wrote_r;\n  logic [AW2_C-1:0] wrote_off_r;\n"
+           "  always_ff @(posedge clk_i) begin wrote_r <= wr_w; wrote_off_r <= off_w; end\n"
+           r"\1 && !(wrote_r && off_w < wrote_off_r);", 1, ("L2",)),
     Defect("a commit right behind another access is not refused", "two-interfaces",
            r"if \(wr_w && fw_busy_r", "if (wr_w && !host_ack_o && fw_busy_r", 1, ("L3",)),
     Defect("a write in a reset's last clock lands", "tree",
@@ -149,15 +178,66 @@ DEFECTS = (
            r"bus_err_r <= '0;", "bus_err_r <= 16'(refused_w);", 1, ("L4",)),
     Defect("the interrupt stays when its cause is cleared", "tree",
            r"else irq_r <= \|\(", "else irq_r <= irq_r | |(", 1, ("L5",)),
+    Defect("the interrupt rises a clock late", "tree", r"  assign irq_o = irq_r;",
+           "  logic irq_late_r;\n  always_ff @(posedge clk_i) irq_late_r <= irq_r;\n"
+           "  assign irq_o = irq_r && irq_late_r;", 1, ("L5",)),
     Defect("the MAAP range test takes a write past its register, a clock early", "tree",
            r"\.maap_count_i    \(maap_count_r\[15:0\]\)",
            ".maap_count_i    (wr_w && off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)"
            " ? host_wdata_i[15:0] : maap_count_r[15:0])", 1, ("L6",)),
     Defect("a write right behind another access gets no answer", "tree",
            r"\(host_req_i && !reg_rd_w\)", "(host_req_i && !reg_rd_w && !ack_r)", 1, ("L8",)),
+    Defect("every answer comes a clock late", "tree", r"  assign host_ack_o = ack_r;",
+           "  logic ack_late_r;\n  always_ff @(posedge clk_i) ack_late_r <= ack_r;\n"
+           "  assign host_ack_o = ack_late_r;", 1, ("L1", "L2", "L3", "L4", "L6", "L7", "L8")),
+    Defect("every answer stands a clock longer", "tree", r"  assign host_ack_o = ack_r;",
+           "  logic ack_late_r;\n  always_ff @(posedge clk_i) ack_late_r <= ack_r;\n"
+           "  assign host_ack_o = ack_r || ack_late_r;", 1, ("L8",)),
+    Defect("a receive ring is read without its top address bit", "tree",
+           r"\.rd_addr_i \((\$clog2\((MBX_CH_SRP_RX_WORDS_C)\)'\(\(off_w - AW2_C'\(MBX_CH_SRP_RX_BASE_C\)\) >> 2\))\)",
+           r".rd_addr_i (\1 & $clog2(\2)'(\2 / 2 - 1))", 1, ("R",)),
+    Defect("the event ring is read without its top address bit", "tree",
+           r"\.rd_addr_i \((\$clog2\((MBX_EVT_WORDS_C)\)'\(\(off_w - AW2_C'\(MBX_EVT_BASE_C\)\) >> 2\))\)",
+           r".rd_addr_i (\1 & $clog2(\2)'(\2 / 2 - 1))", 1, ("R",)),
+    Defect("a read of one receive ring gives the word of another", "tree",
+           r"(4'd5:    host_rdata_o = )maap_rx_rdata_w", r"\1srp_rx_rdata_w", 1, ("R",)),
+    Defect("a transmit ring takes the halves of its data exchanged", "tree",
+           r"(\.wr_en_i   \(srp_tx_host_w\),\n.*\n    \.wr_data_i \()host_wdata_i\)",
+           r"\1{host_wdata_i[15:0], host_wdata_i[31:16]})", 1, ("W",)),
+    Defect("a transmit ring takes a write with a strobe missing", "tree",
+           r"(assign srp_tx_host_w = )wr_w", r"\1host_req_i && host_we_i", 1, ("W",)),
+    Defect("a read of a transmit ring's word writes it", "tree",
+           r"(assign srp_tx_host_w = )wr_w", r"\1(wr_w || rd_w)", 1, ("W",)),
+    Defect("a read of a transmit ring's word clears FILTER_EN", "tree",
+           r"if \(wr_w && off_w == AW2_C'\(MBX_REG_FILTER_EN_C\)\)",
+           r"if (rd_w && off_w == AW2_C'(32'h5028)) filter_en_r <= '0; else \g<0>", 1, ("L7",)),
+    Defect("a read of NOW_MS takes the grandmaster's snapshot too", "tree",
+           r"if \(rd_q_r && (rd_off_w == AW2_C'\(MBX_IF_BASE_C \+ i \* MBX_IF_STRIDE_C \+ MBX_IF_REG_GM_LO_C\))\)",
+           r"if (rd_q_r && (\1 || rd_off_w == AW2_C'(MBX_REG_NOW_MS_C)))", 1, ("G",)),
+    Defect("the first interface's GM_LO takes the snapshot of every interface", "two-interfaces",
+           r"(if \(rd_q_r && rd_off_w == AW2_C'\(MBX_IF_BASE_C) \+ i \* MBX_IF_STRIDE_C", r"\1", 1, ("G",)),
+    Defect("GM_HI gives the grandmaster of now", "tree",
+           r"32'\(gm_hi_snap_r\[0\]\)", "32'(evt_i[0].gm_id[63:32])", 1, ("G",)),
+    Defect("FILTER_EN takes a write with a strobe missing", "tree",
+           r"wr_w && off_w == (AW2_C'\(MBX_REG_FILTER_EN_C\))", r"host_req_i && host_we_i && off_w == \1", 1, ("L7",)),
+    Defect("a commit takes a write with a strobe missing", "tree",
+           r"if \(wr_w (&& !face_refused_w && face_at_w && face_area_w == 2'd0"
+           r" && face_reg_w == AW2_C'\(MBX_FACE_REG_F_COMMIT_C\))", r"if (host_req_i && host_we_i \1", 1, ("L7",)),
+    Defect("the timer's command takes a write with a strobe missing", "tree",
+           r"(assign tmr_cmd_p_w = )wr_w", r"\1host_req_i && host_we_i", 1, ("L7",)),
+    Defect("a write of IRQ_ENABLE also clears ERR", "tree",
+           r"else if \(wr_w && off_w == (AW2_C'\(MBX_REG_IRQ_STATUS_C\))",
+           r"else if (wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C))", 1, ("L5", "L7")),
+    Defect("a write of MAAP_COUNT also gives a timer's command", "tree",
+           r"(assign tmr_cmd_p_w = wr_w && \()(off_w == AW2_C'\(MBX_REG_TMR_CMD_C\))",
+           r"\1\2 || off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)", 1, ("L7",)),
     Defect("the bench leaves the window's last word out", "tree",
-           r"for \(unsigned word = 0; word < WORDS; \+\+word\)", "for (unsigned word = 0; word + 1 < WORDS; ++word)", 2,
-           None, bench=True),
+           r"for \(unsigned word = 0; word < WORDS; \+\+word\)", "for (unsigned word = 0; word + 1 < WORDS; ++word)", 3,
+           faults=one_word_missing),
+    Defect("the bench looks at an answer only when one is due", "tree",
+           r"answers_\.attempt\(edges_\+\+\);\n        answers_",
+           "if (due || !top_->rst_n) answers_.attempt(edges_++);\n        if (due || !top_->rst_n) answers_", 1,
+           faults=clocks_not_compared),
 )
 
 
@@ -213,10 +293,16 @@ def named_words(contract: Contract) -> dict[int, tuple[str, str, int, int, int]]
     return named
 
 
-def ring_words(contract: Contract) -> set[int]:
-    """The offsets that a host's read takes from a ring's memory: the event ring and the receive rings."""
-    rings = [(contract.evt_base, contract.evt_words), *((c.rx_base, c.rx_words) for c in contract.channels)]
-    return {offset for base, words in rings for offset in range(base, base + 4 * words, 4)}
+def read_rings(contract: Contract) -> list[tuple[str, int, int]]:
+    """The rings whose memory a host's read takes a word from, each with the name of its instance, its base and size."""
+    return [("evt_ring", contract.evt_base, contract.evt_words),
+            *((f"{c.name}_rx", c.rx_base, c.rx_words) for c in contract.channels)]
+
+
+def ring_words(contract: Contract) -> dict[int, tuple[int, int]]:
+    """Offset -> (ring, word) for every word that a host's read takes from a ring's memory."""
+    return {base + 4 * word: (n, word)
+            for n, (_, base, words) in enumerate(read_rings(contract)) for word in range(words)}
 
 
 def written_rings(contract: Contract) -> dict[int, tuple[int, int]]:
@@ -315,54 +401,105 @@ def commits_of(contract: Contract) -> list[tuple[int, int, int, int]]:
 
 
 def ring_ports(contract: Contract) -> list[str]:
-    """What decode_main.cpp reads at the write port of each transmit ring's memory."""
-    def port(channel: str, signal: str) -> str:
-        """The memory's write port as Verilator names it."""
-        return f"root->KL_mbx__DOT__u_{channel}_tx__DOT__wr_{signal}_i"
+    """What decode_main.cpp reads at the write port of each transmit ring's memory and at the read port of the others.
 
-    return [f"constexpr int CHANNELS = {len(contract.channels)};",
-            "struct RingWrite {", "    bool enable;", "    unsigned word;", "};",
-            "template <class Root>", "RingWrite ring_write(const Root* root, int channel) {", "    switch (channel) {",
-            *(f"        case {c}: return {{{port(channel.name, 'en')} != 0, {port(channel.name, 'addr')}}};"
-              for c, channel in enumerate(contract.channels)),
-            "        default: return {};", "    }", "}"]
+    It also fills the memories that the host reads.
+    """
+    def signal(ring: str, name: str) -> str:
+        """A signal inside a ring as Verilator names it."""
+        return f"root->KL_mbx__DOT__u_{ring}__DOT__{name}"
+
+    def cases_of(rings: list[str], line: str) -> list[str]:
+        """The body of a function that has one line for each of these rings."""
+        return ["    switch (ring) {", *(f"        case {n}: {line.format(ring=ring)}" for n, ring in enumerate(rings))]
+
+    written = [f"{c.name}_tx" for c in contract.channels]
+    read = [name for name, *_ in read_rings(contract)]
+    sizes = ", ".join(f"{words}u" for *_, words in read_rings(contract))
+    write_port = ", ".join((signal("{ring}", "wr_en_i") + " != 0", signal("{ring}", "wr_addr_i"),
+                            signal("{ring}", "wr_data_i")))
+    read_port = ", ".join((signal("{ring}", "rd_en_i") + " != 0", signal("{ring}", "rd_addr_i"), "0u"))
+    return [f"constexpr int CHANNELS = {len(written)};", f"constexpr int READ_RINGS = {len(read)};",
+            f"constexpr unsigned READ_RING_WORDS[] = {{{sizes}}};",
+            "struct RingPort {", "    bool enable;", "    unsigned word;", "    std::uint32_t data;   // of a write",
+            "};",
+            "template <class Root>", "RingPort ring_write(const Root* root, int ring) {",
+            *cases_of(written, "return {{" + write_port + "}};"), "        default: return {};", "    }", "}",
+            "template <class Root>", "RingPort ring_read(const Root* root, int ring) {",
+            *cases_of(read, "return {{" + read_port + "}};"), "        default: return {};", "    }", "}",
+            "template <class Root>", "void ring_fill(Root* root, int ring, unsigned word, std::uint32_t value) {",
+            *cases_of(read, signal("{ring}", "mem_r") + "[word] = value; return;"), "        default: return;", "    }",
+            "}"]
+
+
+def grandmaster_table(contract: Contract) -> list[str]:
+    """Where decode_main.cpp finds each interface's identity registers, and the identity on the event port."""
+    members = next(members for name, _, members in side_types(contract) if name == "mbx_evt_sys_t")
+    lsb, bits_of_one = {}, 0
+    for member in reversed(members):     # the last field of a packed struct has the lowest bits
+        lsb[member.name] = bits_of_one
+        bits_of_one += member.bits
+    at = {reg.name: reg.offset for reg in contract.if_registers}
+    rows = []
+    for i in range(contract.interfaces):
+        base = contract.if_base + i * contract.if_stride
+        offsets = [f"{base + at[name]:#x}u" for name in ("GM_LO", "GM_HI", "DOMAIN")]
+        places = [f"{i * bits_of_one + lsb[name]}u" for name in ("gm_id", "gptp_domain")]
+        rows.append("    {" + ", ".join(offsets + places) + "},")
+    domain = next(member.bits for member in members if member.name == "gptp_domain")
+    return ["struct Grandmaster {", "    unsigned gm_lo, gm_hi, domain;        // the offsets of its registers",
+            "    unsigned identity_lsb, domain_lsb;    // its fields' places on the event port", "};",
+            f"constexpr unsigned INTERFACES = {contract.interfaces}u;", f"constexpr unsigned DOMAIN_BITS = {domain}u;",
+            "constexpr Grandmaster GRANDMASTER[INTERFACES] = {", *rows, "};"]
 
 
 def access_table(contract: Contract) -> list[str]:
     """What access_checks.hpp reads: the stored registers, each GO with its BUSY, the interrupt and the MAAP range."""
     named = {r.name: r for r in contract.registers}
-    status = named["IRQ_STATUS"]
+    status, timer = named["IRQ_STATUS"], named["TMR_CMD"]
     commits = commits_of(contract)
     stored = stored_words(contract)
     maap = contract.ch_base + contract.ch_stride * [c.name for c in contract.channels].index("maap")
     rx_pass = maap + next(r.offset for r in contract.ch_registers if r.name == "RX_PASS")
-    return ["struct Stored {", "    unsigned offset, mask;", "};",
+    doorbells = {named["EVT_TAIL"].offset}
+    doorbells |= {contract.ch_base + c * contract.ch_stride + reg.offset for c in range(len(contract.channels))
+                  for reg in contract.ch_registers if reg.name in ("RX_TAIL", "TX_HEAD")}
+    return ["struct Stored {", "    unsigned offset, mask;", "    bool doorbell;   // a ring's tail or head", "};",
             f"constexpr unsigned STORED_WORDS = {len(stored)}u;", "constexpr Stored STORED[STORED_WORDS] = {",
-            *(f"    {{{offset:#x}u, {mask:#x}u}}," for offset, mask in stored.items()), "};",
+            *(f"    {{{offset:#x}u, {mask:#x}u, {str(offset in doorbells).lower()}}},"
+              for offset, mask in stored.items()), "};",
             "struct Commit {", "    unsigned go, go_bit, status, busy_bit;", "};",
             f"constexpr Commit COMMITS[{len(commits)}] = {{",
             *("    {" + ", ".join(f"{v:#x}u" for v in c) + "}," for c in commits), "};",
             f"constexpr unsigned ACTING[] = {{{', '.join(f'{offset:#x}u' for offset in acting_words(contract))}}};",
             *(f"constexpr unsigned {name} = {named[name].offset:#x}u;"
-              for name in ("IRQ_STATUS", "IRQ_ENABLE", "EVT_TAIL", "BUS_ERR", "FILTER_EN", "MAAP_BASE_LO",
-                           "MAAP_BASE_HI", "MAAP_COUNT")),
+              for name in ("IRQ_STATUS", "IRQ_ENABLE", "TMR_CMD", "EVT_HEAD", "EVT_TAIL", "BUS_ERR", "FILTER_EN",
+                           "MAAP_BASE_LO", "MAAP_BASE_HI", "MAAP_COUNT")),
             f"constexpr unsigned MAAP_RX_PASS = {rx_pass:#x}u;",
+            f"constexpr unsigned ARM_TIMER_0 = {1 << next(f.lsb for f in timer.fields if f.name == 'OP'):#x}u;",
             f"constexpr unsigned ALL_OPEN = {bits(named['FILTER_EN']):#x}u;",
             f"constexpr unsigned ERR_BIT = {bits(status, 'ERR'):#x}u;",
             f"constexpr unsigned EVT_BIT = {bits(status, 'EVT'):#x}u;"]
 
 
 def cases(contract: Contract, terms: int) -> dict[str, int]:
-    """How many different cases each check has with this contract. L8 has one an edge, so for it this is the least."""
+    """How many different cases each check has with this contract. L8 has one a clock, so for it this is the least."""
     words, stored, commits = contract.window_bytes // 4, len(stored_words(contract)), len(commits_of(contract))
+    readable = len(readable_words(contract))
     count = {"W": words, "R": words, "S": words * terms,
+             "G": 2 * words,                       # a read and a write of every word
              "L1": 2 * stored,                     # two patterns
-             "L2": 2 * stored,                     # in a run, and twice in a row
+             "L2": 3 * stored,                     # in a rising run, in a falling one, and twice in a row
              "L3": 2 * commits + 4,                # taken and refused; ERR and EVT, each set and cleared
              "L4": 5 * (stored + commits + 1),     # five clocks; the one more is a refused write
-             "L5": 2,                              # up, and down again
+             "L5": 5,                              # up and down by the cause, up again, down and up by the enable
              "L6": 2 * 13,                         # the range given or taken away, in thirteen clocks
-             "L7": words + stored}                 # every word written; the stored ones in two orders
+             # with zeros or ones held, and zeros or ones written: every word written, the stored ones in two orders;
+             # every readable register looked at once, the stored ones four times more, and the others once more after
+             # writes to the stored ones; then, with zeros or ones held, writes with each of the fifteen sets of strobes
+             # that are not all four, looked at in the stored registers, each BUSY, EVT_HEAD and BUS_ERR
+             "L7": 2 * 2 * (words + stored + readable + 4 * stored + (readable - stored))
+                   + 2 * 15 * (stored + commits + 2)}
     return {**count, "L8": sum(count.values()) - count["S"]}
 
 
@@ -378,27 +515,29 @@ def table(contract: Contract, terms: list[str]) -> str:
     named = named_words(contract)
     rings = ring_words(contract)
     written = written_rings(contract)
+    assert not set(rings) & set(written), "a word of two rings"
     rows = []
     for offset in range(0, contract.window_bytes, 4):
         block, area, interface, entry, reg = named.get(offset, ("NONE", "REGISTERS", 0, 0, 0))
+        (ring_read, word_read), (ring_written, word_written) = (of.get(offset, (-1, 0)) for of in (rings, written))
         rows.append(f"    {{{block}, {area}, {interface}, {entry}, {reg}, {select.get(offset, -1)}, "
-                    f"{str(offset in select).lower()}, {str(offset in rings).lower()}, "
-                    f"{', '.join(map(str, written.get(offset, (-1, 0))))}}},")
+                    f"{str(offset in select).lower()}, {ring_read}, {ring_written}, {word_read + word_written}}},")
     names = ",\n".join(f'    "select {k} ({name})"' for k, name in enumerate(terms))
     return "\n".join([
-        "// Generated by decode_check.py from the contract; not tracked.", "#pragma once", "",
+        "// Generated by decode_check.py from the contract; not tracked.", "#pragma once", "", "#include <cstdint>", "",
         "enum Block : unsigned { NONE, BOUND, PUBLICATION, FACE };",
         "enum Area : unsigned { REGISTERS, SOURCE, SINK };",
         "struct Named {", "    unsigned block, area, interface, entry, reg;",
         "    int term;        // the read select, -1 for none",
         "    bool readable;   // the contract has a register here that a host may read",
-        "    bool ring;       // a host's read is a ring's, not a register's",
+        "    int read;        // the ring that a host's read takes a word from: 0 the event ring, 1 + c channel c's"
+        " receive ring, -1 none",
         "    int written;     // the channel whose transmit ring a write of the host goes to, -1 for none",
         "    unsigned word;   // and the word of that ring", "};",
         f"constexpr unsigned WORDS = {len(rows)}u;", f"constexpr unsigned TERMS = {len(terms)}u;",
         "constexpr Named NAMED[WORDS] = {", *rows, "};",
         f"constexpr const char* TERM_NAMES[TERMS] = {{\n{names}}};",
-        *access_table(contract), *ring_ports(contract), ""])
+        *access_table(contract), *ring_ports(contract), *grandmaster_table(contract), ""])
 
 
 @dataclass(frozen=True)
@@ -427,51 +566,76 @@ def build_and_run(run: Run, out: Path, command: list[str]) -> tuple[int, str]:
     return done.returncode, done.stdout + done.stderr
 
 
-def failed_checks(code: int, output: str, wanted: dict[str, int]) -> tuple[str, ...] | None:
-    """The checks that failed, or None unless the record is whole.
+def judged(code: int, output: str, wanted: dict[str, int]) -> tuple[list[str], tuple[str, ...]]:
+    """What is wrong with the record itself, and the checks that failed.
 
-    Whole means: every check reported once, in order; it tried as many cases as `wanted` says, L8 at least as many, and
-    compared something in each; its verdict fits its count of wrong ones, and the exit code fits the verdicts.
+    A record without a fault has every check once, in order. Each tried as many cases as `wanted` says and compared
+    something in each. L8 compared once at each of the clocks that the bench counted apart from it, and these are at
+    least as many as wanted. Each verdict fits its count of wrong ones, and the exit code fits the verdicts.
     """
     lines = re.findall(r"^\[(PASS|FAIL)\] (\w+) .*: (\d+) cases, (\d+) comparisons, (\d+) wrong$", output, re.MULTILINE)
-    if tuple(name for _, name, *_ in lines) != CHECKS:
-        return None
+    clocks = re.findall(r"^clocks: (\d+)$", output, re.MULTILINE)
+    if tuple(name for _, name, *_ in lines) != CHECKS or len(clocks) != 1:
+        return ["not every check and the clocks once, in order"], ()
+    faults = []
     for verdict, name, *numbers in lines:
         tried, compared, wrong = map(int, numbers)
-        covered = tried >= wanted[name] if name == "L8" else tried == wanted[name]
-        if not covered or compared < tried or wrong > compared or (verdict == "FAIL") != (wrong > 0):
-            return None
+        if name != "L8" and tried != wanted[name]:
+            faults.append(f"{name}: {tried} of {wanted[name]} cases")
+        if name == "L8" and not tried == compared == int(clocks[0]):
+            faults.append("L8: not every clock is compared")
+        if name == "L8" and int(clocks[0]) < wanted[name]:
+            faults.append("L8: fewer clocks than the other checks have cases")
+        if compared < tried:
+            faults.append(f"{name}: more cases than comparisons")
+        if wrong > compared or (verdict == "FAIL") != (wrong > 0):
+            faults.append(f"{name}: the verdict does not fit the count")
     failed = tuple(name for verdict, name, *_ in lines if verdict == "FAIL")
-    return failed if code == (1 if failed else 0) else None
+    if code != (1 if failed else 0):
+        faults.append("the exit code does not fit the verdicts")
+    return faults, failed
 
 
 def short_records_refused() -> bool:
-    """Whether failed_checks takes a whole record, and none that is short or says less than it seems to."""
+    """Whether a whole record has no fault, and each that is short or at odds with itself has the one it should."""
     def line(verdict: str, name: str, *numbers: int) -> str:
         """One line of the program's record."""
         return "[{}] {} a check: {} cases, {} comparisons, {} wrong".format(verdict, name, *numbers)
 
     wanted = dict.fromkeys(CHECKS, 7)
-    whole = [line("PASS", name, 7, 9, 0) for name in CHECKS]
+    checks = [line("PASS", name, 7, 9, 0) for name in CHECKS[:-1]]
+    eighth, clocks = line("PASS", "L8", 9, 9, 0), "clocks: 9"
+    whole = [*checks, eighth, clocks]
+    order = "not every check and the clocks once, in order"
     records = {
-        "nothing": (0, []),
-        "the last check missing": (0, whole[:-1]),
-        "a check twice": (0, [whole[0], *whole]),
-        "one case too few": (0, [line("PASS", "W", 6, 9, 0), *whole[1:]]),
-        "one edge too few": (0, [*whole[:-1], line("PASS", "L8", 6, 9, 0)]),
-        "a case without a comparison": (0, [line("PASS", "W", 7, 6, 0), *whole[1:]]),
-        "one comparison for each check": (0, [line("PASS", name, 1, 1, 0) for name in CHECKS]),
-        "a pass with a wrong one": (0, [line("PASS", "W", 7, 9, 1), *whole[1:]]),
-        "a failure with none": (1, [line("FAIL", "W", 7, 9, 0), *whole[1:]]),
-        "no failure, and the exit code of one": (1, whole),
-        "a failure, and the exit code of none": (0, [line("FAIL", "W", 7, 9, 1), *whole[1:]]),
+        "nothing": (0, [], [order]),
+        "the last check missing": (0, [*checks, clocks], [order]),
+        "a check twice": (0, [whole[0], *whole], [order]),
+        "no count of the clocks": (0, whole[:-1], [order]),
+        "one case too few": (0, [line("PASS", "W", 6, 9, 0), *whole[1:]], ["W: 6 of 7 cases"]),
+        "one case too many": (0, [line("PASS", "W", 8, 9, 0), *whole[1:]], ["W: 8 of 7 cases"]),
+        "a clock that L8 skips": (0, [*checks, line("PASS", "L8", 8, 8, 0), clocks],
+                                  ["L8: not every clock is compared"]),
+        "a clock that L8 has without a comparison": (
+            0, [*checks, line("PASS", "L8", 9, 8, 0), clocks],
+            ["L8: not every clock is compared", "L8: more cases than comparisons"]),
+        "too few clocks": (0, [*checks, line("PASS", "L8", 6, 6, 0), "clocks: 6"],
+                           ["L8: fewer clocks than the other checks have cases"]),
+        "a case without a comparison": (0, [line("PASS", "W", 7, 6, 0), *whole[1:]],
+                                        ["W: more cases than comparisons"]),
+        "a pass with a wrong one": (0, [line("PASS", "W", 7, 9, 1), *whole[1:]],
+                                    ["W: the verdict does not fit the count"]),
+        "a failure with none": (1, [line("FAIL", "W", 7, 9, 0), *whole[1:]], ["W: the verdict does not fit the count"]),
+        "no failure, and the exit code of one": (1, whole, ["the exit code does not fit the verdicts"]),
+        "a failure, and the exit code of none": (0, [line("FAIL", "W", 7, 9, 1), *whole[1:]],
+                                                 ["the exit code does not fit the verdicts"]),
     }
-    wrong = [f"taken: {what}" for what, (code, lines) in records.items()
-             if failed_checks(code, "\n".join(lines), wanted) is not None]
-    if failed_checks(0, "\n".join(whole), wanted) != ():
-        wrong.append("refused: a whole record")
-    if failed_checks(1, "\n".join([line("FAIL", "W", 7, 9, 2), *whole[1:]]), wanted) != ("W",):
-        wrong.append("refused: a whole record of a failure")
+    wrong = [f"{what}: {got}" for what, (code, lines, faults) in records.items()
+             if (got := judged(code, "\n".join(lines), wanted)[0]) != faults]
+    if judged(0, "\n".join(whole), wanted) != ([], ()):
+        wrong.append("a whole record refused")
+    if judged(1, "\n".join([line("FAIL", "W", 7, 9, 2), *whole[1:]]), wanted) != ([], ("W",)):
+        wrong.append("a whole record of a failure refused")
     print(f"[{'FAIL' if wrong else 'PASS'}] short records: "
           + ("; ".join(wrong) or f"{len(records)} of {len(records)} refused, two whole ones taken"))
     return not wrong
@@ -493,6 +657,14 @@ def planted(defect: Defect, text: str) -> str:
     return out
 
 
+def complete(built: Iterable[str]) -> None:
+    """Refuse to start without all the contracts, all the planted defects, and one defect at least for each check."""
+    caught = {name for defect in DEFECTS for name in defect.checks}
+    if tuple(built) != CONTRACTS or len(DEFECTS) + len(LIST_DEFECTS) != PLANTS or caught != set(CHECKS):
+        raise SystemExit(f"decode_check: not the contracts {', '.join(CONTRACTS)}, or not {PLANTS} planted defects, "
+                         "or a check without one")
+
+
 def main() -> int:
     """Every contract, then every planted defect if asked."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
@@ -503,31 +675,32 @@ def main() -> int:
     command = subprocess.run(["make", "-s", "--no-print-directory", "-C", str(HERE), "print-decode-vflags"],
                              capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     built = {name: emitted(contract) for name, contract in contracts().items()}
-    # (the build's folder, what is said of it, the build, the checks that must fail)
-    runs: list[tuple[str, str, Run, tuple[str, ...] | None]] = [(name, name, run, ()) for name, run in built.items()]
+    complete(built)
+    # (the build's folder, what is said of it, the build, the checks that must fail, the faults of its record)
+    runs: list[tuple[str, str, Run, tuple[str, ...], list[str]]] = [(name, name, run, (), [])
+                                                                   for name, run in built.items()]
     if args.selftest:
         for n, d in enumerate(DEFECTS):
             good = built[d.contract]
-            change = {"bench": planted(d, good.bench)} if d.bench else {"text": planted(d, good.text)}
+            change = {"bench": planted(d, good.bench)} if d.faults else {"text": planted(d, good.text)}
             runs.append((f"defect-{n}", f"planted in {d.contract}: {d.name}", dataclasses.replace(good, **change),
-                         d.checks))
+                         d.checks, d.faults(cases(good.contract, len(good.terms))) if d.faults else []))
         runs += [(f"list-defect-{n}", f"planted in the generator, {contract}: {name}",
-                  emitted(built[contract].contract, change), ("S",))
+                  emitted(built[contract].contract, change), ("S",), [])
                  for n, (name, contract, change) in enumerate(LIST_DEFECTS)]
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda r: build_and_run(r[2], args.out.resolve() / r[0], command), runs))
     failures = 0 if not args.selftest or short_records_refused() else 1
-    for (_folder, what, run, checks), (code, output) in zip(runs, results):
-        failed = failed_checks(code, output, cases(run.contract, len(run.terms)))
-        # a build that fails has no record either, and proves nothing
-        good = failed == checks and code >= 0
-        said = "no whole record" if failed is None else f"failed: {', '.join(failed) or 'none'}"
-        if checks == ():
-            said = "the decode is the contract's" if good else said
-        elif not good:
-            said += f", wanted {'no whole record' if checks is None else ', '.join(checks)}"
+    for (_folder, what, run, checks, faults), (code, output) in zip(runs, results):
+        got, failed = judged(code, output, cases(run.contract, len(run.terms)))
+        good = code >= 0 and (got, failed) == (faults, checks)     # a build that fails proves nothing
+        said = "; ".join([*got, f"failed: {', '.join(failed) or 'none'}"])
+        if not good:
+            said += f", wanted {'; '.join([*faults, ', '.join(checks) or 'none'])}"
+        elif what in built:
+            said = "the decode is the contract's"
         print(f"[{'PASS' if good else 'FAIL'}] {what}: {said}")
-        if not good or checks == ():
+        if not good or what in built:
             print(output.rstrip())
         failures += not good
     print(f"decode_check: {len(runs)} run(s), {failures} failure(s)")
