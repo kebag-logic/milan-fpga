@@ -104,8 +104,8 @@ FAULTS = ("missing", "double", "foreign", "malformed", "unstamped")
 WIRE = {
     **three("turnaround", "us"), **three("stamp.arrival", "ns"), **three("stamp.ingress", "ns"),
     **three("stamp.egress", "ns"), **three("stamp.request", "ns"), "stamps.lost": "count", "requests.asked": "count",
-    "requests.answered": "count", "requests.bursts": "count", "frames.dropped": "count",
-    "frames.dropped_others": "count", **{f"messages.{fault}": "count" for fault in FAULTS}}
+    "requests.answered": "count", "requests.excused": "count", "requests.bursts": "count",
+    "frames.dropped": "count", "frames.dropped_others": "count", **{f"messages.{fault}": "count" for fault in FAULTS}}
 STEADY = {
     "lock": "s", "identity": "s", "role": "s", "as_capable": "s", "offset.peak": "ns", "offset.rms": "ns",
     "offset.mean": "ns", **three("pdelay.error", "ns"), "rate.mean": "ppm", "rate.width": "ppm",
@@ -257,16 +257,21 @@ def simulate(arguments: list[str], suite: Path = HERE) -> str:
 # ---- check ---------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Limit:
-    """The range that a figure of a run must stay in, both ends included."""
+    """The range that a figure of a run must stay in, both ends included. A + between two figures judges their sum."""
     run: tuple[str, ...]
     figure: str
     low: float
     high: float
     why: str
 
-    def holds(self, got: Figure) -> bool:
+    def judged(self, figures: dict[str, Figure]) -> Figure:
+        """What it judges in a run."""
+        parts = [figures[name] for name in self.figure.split("+")]
+        return Figure(sum(part.value for part in parts), parts[0].unit)
+
+    def holds(self, figures: dict[str, Figure]) -> bool:
         """A figure that the run could not take breaks the limit."""
-        return self.low <= got.value <= self.high
+        return self.low <= self.judged(figures).value <= self.high
 
 
 #: The short runs. `slave` and `master` go on for 3 s after the latest lock that its limit allows: 2 s that settle it
@@ -372,7 +377,7 @@ LIMITS = (
     Limit(LINK, "tu.on", 0, 0.5625, "calculated: the last pair came before the event; Milan v1.2 Table 4.2"),
     *in_its_role(LINK, "again.", 5, "project choice; no later than the lock"),
     Limit(LINK, "again.lock", 0, 5, "project choice; as the first lock"),
-    Limit(LINK, "requests.answered", 12, 12, "calculated: one request a second, 6 s before the event and 6 s after it"),
+    Limit(LINK, "requests.answered+requests.excused", 12, 12, "calculated: one request in each of 12 s with a link"),
     Limit(SILENT, "quiet.announces", 0, 0, "calculated: Announce stopped too"),
     Limit(NOSYNC, "quiet.announces", 2, 3, "calculated: Announce went on, one a second for 2.5 s"),
     *silence(SILENT),
@@ -393,8 +398,9 @@ def check(limits: tuple[Limit, ...], jobs: int, phases: int = 1) -> int:
         records = dict(zip(runs, pool.map(one, runs)))
     broken = 0
     for limit in limits:
-        got = [records[limit.run, phase].figures[limit.figure] for phase in range(phases)]
-        held = all(limit.holds(figure) for figure in got)
+        taken = [records[limit.run, phase].figures for phase in range(phases)]
+        held = all(limit.holds(figures) for figures in taken)
+        got = [limit.judged(figures) for figures in taken]
         broken += not held
         print(f"  [{' ok ' if held else 'FAIL'}] {' '.join(limit.run)}: {limit.figure} "
               f"{', '.join(f'{figure.value:g}' for figure in got)} {got[0].unit}, "

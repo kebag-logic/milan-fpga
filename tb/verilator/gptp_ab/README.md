@@ -71,8 +71,9 @@ each counts once.
 
 - **`lock`** is the time from the link's start until the offset stays within 100 ns, for the last second of the run at
   least. Without that it is `none`. The link comes up 100 ms after the reset, so an implementation that starts more
-  slowly has that in its `lock`. **`new.lock`** and **`again.lock`** are the same from the event on, or from the return.
-  They are `none` too if there was no lock before the event: that is no recovery.
+  slowly has that in its `lock`. It must also answer every request from the link's start on: the first one comes 29 to
+  639 ms after it in the table, and one without an answer is `missing`. **`new.lock`** and **`again.lock`** are the same
+  from the event on, or from the return. They are `none` too if there was no lock before the event: that is no recovery.
 - **`identity`** and **`role`** are the times from which the plane names the right grandmaster and has the right role,
   without a break up to the end of the run. Without that they are `none`. **`new.`** and **`again.`** count from the
   event or from the return, as with the lock. A lock does not show the role: a clock that is left alone stays within
@@ -104,8 +105,9 @@ each counts once.
 - **An answer across a step of the PHC** may have no Follow_Up: the turnaround in it would be wrong by the step (#1337).
   The judge excuses it only if the PHC stepped between the two times of that answer, one answer for each step. The step
   is the clock edge at which the PHC changes, one after its command, and both times are read by that same edge. It counts
-  as asked and not as answered. The plane also leaves the Follow_Up out for a step in the 0.5 us after the answer left,
-  before it has the stamp. The judge calls that `missing`: with one request a second it is one step in two million.
+  as asked and in `requests.excused`, not as answered. A clock that is set to a time counts as one that is stepped. The
+  plane also leaves the Follow_Up out for a step in the 0.5 us after the answer left, before it has the stamp. The judge
+  calls that `missing`: with one request a second it is one step in two million.
 - **`requests.bursts`** counts the bursts of the flood that arrived whole and back to back: without them the run
   would show no flood.
 - **`frames.dropped_others`** counts drops that did not hit a request. Each drop is matched to its frame by the order in

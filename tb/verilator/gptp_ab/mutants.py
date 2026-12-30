@@ -146,20 +146,25 @@ def asked_behind(microseconds: int) -> tuple[str, str, str]:
     return (SUITE + "station.h", follow_up, f"{follow_up}		ask_delay(left + {100 + microseconds} * kUs);\n")
 
 
-def stepped(place: str, message: str, after: bool) -> tuple[tuple[str, str, str], ...]:
+def stepped(place: str, message: str, after: bool, by_load: bool = False) -> tuple[tuple[str, str, str], ...]:
     """The PHC steps at the edge next to an instant of one exchange, before or after it. `place` is the line of
     station.h that knows the instant, `message` its test. The command comes a clock before that edge, as the plane's
-    does, and the step is 1 ns, so no stamp leaves its limits. The plane tells no answer number 2, whatever the PHC
-    does."""
+    does, and the step is 1 ns, so no stamp leaves its limits. `by_load` sets the PHC to a time instead of adding one.
+    The plane tells no answer number 2, whatever the PHC does."""
     edge = f"({{t}} / kDpPeriod{' + 1' if after else ''}) * kDpPeriod"
     time = "leaves" if "leaves" in place else "in"
     return ((ENGINE, STALE, STALE.replace("resp_stale_r", "(resp_stale_r || txts_seq_i == 16'd2)")),
             (SUITE + "tb_gptp_ab.sv", "    input  wire link_i, ", "    input  wire poke_i,\n    input  wire link_i, "),
             (SUITE + "tb_gptp_ab.sv", ".t_offset(offset_ts_w), .t_cmd_adjust(adjust_ts_w)",
              ".t_offset(offset_q), .t_cmd_adjust(adjust_q)"),
+            (SUITE + "tb_gptp_ab.sv", ".t_tod_wr(tod_ts_w), .t_cmd_load(load_ts_w)",
+             ".t_tod_wr(tod_q), .t_cmd_load(load_q)"),
             (SUITE + "tb_gptp_ab.sv", "  timestamp_counter u_phc (", "  wire adjust_q;\n  wire [63:0] offset_q;\n"
              "  logic poke_r;\n  always_ff @(posedge clk_i) poke_r <= poke_i;\n"
-             "  assign adjust_ts_w = adjust_q | poke_r;\n  assign offset_ts_w = poke_r ? 64'd1 : offset_q;\n"
+             f"  assign adjust_ts_w = adjust_q{'' if by_load else ' | poke_r'};\n"
+             "  assign offset_ts_w = poke_r ? 64'd1 : offset_q;\n  wire load_q;\n  wire [63:0] tod_q;\n"
+             f"  assign load_ts_w = load_q{' | poke_r' if by_load else ''};\n"
+             "  assign tod_ts_w = poke_r ? phc_ns_o + 64'd21 : tod_q;\n"
              "  timestamp_counter u_phc ("),
             (SUITE + "bench.h", "		drive_received();\n		const bool beat",
              "		drive_received();\n		dut_.poke_i = poke == now_ + kDpPeriod;\n		const bool beat"),
@@ -347,7 +352,7 @@ PLANTS = (
     # ---- the controls on the judge. The plane does leave out the Follow_Up of the answer across that step ----
     Plant("step-not-excused", figures.SLAVE, "messages.missing", (asked_behind(0), (SUITE + "judge.h",
           "std::vector<Ps> steps = record.steps;", "std::vector<Ps> steps;"))),
-    Plant("cancelled-is-answered", figures.LINK, "requests.answered", (asked_before_the_link_goes(),
+    Plant("cancelled-is-answered", figures.LINK, "requests.answered+requests.excused", (asked_before_the_link_goes(),
           (SUITE + "judge.h", "				d.cancelled = true;", "				d.told = now;"))),
     # ---- a Follow_Up that is missing beside a step one clock and less outside the two times of its answer ----
     Plant("step-just-before-the-request", figures.SLAVE, "messages.missing",
@@ -357,6 +362,12 @@ PLANTS = (
     # ---- what the protocol allows ----
     Plant("step-just-after-the-request", figures.SLAVE, None, stepped(ARRIVES, "type_of(frame) == kPdelayReq", True)),
     Plant("step-just-before-the-answer", figures.SLAVE, None, stepped(LEAVES, "type_of(frame) == kPdelayResp", False)),
+    Plant("set-just-before-the-answer", figures.SLAVE, None,
+          stepped(LEAVES, "type_of(frame) == kPdelayResp", False, by_load=True)),
+    Plant("step-just-before-the-answer-as-grandmaster", figures.MASTER, None,
+          stepped(LEAVES, "type_of(frame) == kPdelayResp", False)),
+    Plant("step-inside-an-answer-with-the-link", figures.LINK, None,
+          stepped(ARRIVES, "type_of(frame) == kPdelayReq", True)),
     Plant("link-lost-before-a-follow-up", figures.LINK, None, (asked_before_the_link_goes(),)),
     Plant("answer-across-a-step", figures.SLAVE, None, (asked_behind(0),)),
     Plant("requests-wrap", figures.SLAVE, None, ((UCODE, REQUEST_NUMBER, REQUEST_NUMBER.replace("0,", "65533,")),)),
@@ -467,12 +478,12 @@ def attempt(tree: Path, defect: Plant, limits: tuple[figures.Limit, ...]) -> tup
         return False, "does not build: " + built.stderr.strip()[-400:]
     run = list(defect.run)
     got = figures.read(figures.simulate(run, suite), run, suite).figures
-    broken = [limit for limit in limits if not limit.holds(got[limit.figure])]
-    words = "; ".join(f"{limit.figure} {got[limit.figure].value:g} {got[limit.figure].unit}, "
+    broken = [limit for limit in limits if not limit.holds(got)]
+    words = "; ".join(f"{limit.figure} {limit.judged(got).value:g} {limit.judged(got).unit}, "
                       f"limits {limit.low:g} to {limit.high:g}" for limit in broken)
     if defect.figure is None:
         return not broken, words or f"allowed, {len(limits)} limits hold"
-    return bool(broken), words or f"{defect.figure} {got[defect.figure].value:g} holds"
+    return bool(broken), words or f"{defect.figure} {limits[0].judged(got).value:g} holds"
 
 
 def campaign(defects: tuple[Plant, ...], jobs: int, report: Callable[[str], None]) -> int:

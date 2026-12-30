@@ -259,6 +259,7 @@ void wire_figures(Station &s, Ps end)
 	}
 	figure("requests.asked", asked, "count");
 	figure("requests.answered", answered, "count");
+	figure("requests.excused", r.excused, "count");
 	figure("requests.bursts", bursts(r), "count");
 	figure("frames.dropped", r.drops, "count");
 	figure("frames.dropped_others", r.dropped_others, "count");

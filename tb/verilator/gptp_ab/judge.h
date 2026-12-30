@@ -106,6 +106,7 @@ struct Record {
 	// when each of its messages left that it owes by time, by type, in that order: a sequenceId may wrap
 	std::map<unsigned, std::vector<Ps>> sent;
 	std::vector<Fault> faults;
+	unsigned excused = 0;        // answers without a Follow_Up, across a step of the PHC
 	unsigned drops = 0;
 	unsigned dropped_others = 0; // drops that hit no request, or one that was answered
 	unsigned stamps_lost = 0;    // stamps that are not valid
@@ -262,13 +263,14 @@ public:
 		// still the old one (Bench::phc), for the arrival and for the departure. Each step excuses one answer, as a partner
 		// has one request open at a time.
 		std::vector<Ps> steps = record.steps;
-		const auto excused = [&steps](const Arrival &request) {
+		const auto excused = [&](const Arrival &request) {
 			const auto step = std::find_if(steps.begin(), steps.end(), [&request](Ps t) {
 				return request.at <= t && t < request.answer->left;
 			});
 			if (request.answer->told >= 0 || step == steps.end())
 				return false;
 			steps.erase(step);
+			record.excused++;
 			return true;
 		};
 		for (const auto &[key, arrival] : record.arrivals) {
