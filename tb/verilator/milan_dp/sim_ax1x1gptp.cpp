@@ -1002,7 +1002,7 @@ void Harness::wire_publication() {
     check.that("GET_AVB_INFO asCapable agrees with CSR", avb.size() > 55 && (avb[55] & 1));
     const auto path = query(0x28, 0x7002);
     // The two answers together take about as long as one PDU interval, 125 us, so none may go out between them.
-    // One more millisecond brings eight.
+    // One more millisecond brings eight, at 8000 PDUs a second. Seven are asked for: it is not in step with the PDUs.
     const uint64_t answered = tu_comparisons;
     run_cycles(kHz / 1000);
     require_tu = -1;

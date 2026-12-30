@@ -13,7 +13,7 @@ This bench grades the rule of
 ## Contents
 
 - **[How it works](#how-it-works)** -- the three clocks, the real modules, and how a slip is seen
-- **[What it checks](#what-it-checks)** -- the thirty-three rows, and what must hold in each
+- **[What it checks](#what-it-checks)** -- the thirty-four rows, and what must hold in each
 - **[How to run it](#how-to-run-it)** -- one place, four places, the planted defects, or one row
 - **[How to change it](#how-to-change-it)** -- where a row stands, and what a new point of the rule needs
 - **[What it leaves out](#what-it-leaves-out)** -- the parts that other suites grade
@@ -71,7 +71,8 @@ Each row runs for a followed AAF stream and for a followed CRF stream.
 | `jump-of-10` | `sequence_num` goes 10 further, and no PDU is missing | One PDU is dropped: 6 frames silent |
 | `jump-of-10-then-lost` | The same, and four PDUs after the jump one is lost | 12 frames silent, and no old sample plays |
 | `jump-of-100` | It goes 100 further | 57 PDUs are dropped: 342 frames silent. Then the stream starts again, 36 frames nearer |
-| `jump-of-100-near-by-wrap` | The same, our time 1000 frames further away: by the queue's frame counter, which wraps, the timestamp is near | The same |
+| `jump-of-100-near-by-wrap` | The same, our time 1000 frames further away: by the queue's frame counter, which wraps, the timestamp is near. It is 3.02 s in the past, which 32 bits read as the future | The same |
+| `jump-of-100-late-by-wrap` | The same place in that counter, one turn of 65536 frames nearer: the timestamp is 1.66 s in the past | The same |
 | `back-by-6` | It goes back by 6 | Six PDUs are dropped |
 | `repeated`, `swapped` | A PDU comes twice, or after the next one | It is dropped |
 | `noisy-syncs` | 3 us of noise on each Sync | One hold, to 5 s after our verdict falls |

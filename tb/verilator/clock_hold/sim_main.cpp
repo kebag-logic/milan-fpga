@@ -196,9 +196,13 @@ const Row kRows[] = {
     {"jump-of-100", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, 100); },
      {3.0, 2, 0, 0.0, 10.0}, 57, Moves{2, 2 * 36, 57 * kFramesPerPdu, 0}, kFaultS, 57},
     //! The same where the queue's frame counter, which wraps, would put the PDU's timestamp inside the queue. The
-    //! timestamp is seconds away, so the new start is the same
+    //! timestamp is seconds away, so the new start is the same. It is 3.02 s in the past, which reads as the future
     {"jump-of-100-near-by-wrap", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, 100, 1000.0); },
      {3.0, 2, 0, 0.0, 10.0}, 57, Moves{2, 2 * 36, 57 * kFramesPerPdu, 0}, kFaultS, 57},
+    //! the same place in the frame counter, one turn of 65536 frames nearer: 1.66 s in the past, which reads as late
+    {"jump-of-100-late-by-wrap", &kFollowing, 11.0, [](Bench& b, double t0) {
+         far_with_jump(b, t0, 100, 1000.0 - 65536.0);
+     }, {3.0, 2, 0, 0.0, 10.0}, 57, Moves{2, 2 * 36, 57 * kFramesPerPdu, 0}, kFaultS, 57},
     //! six numbers come twice: their PDUs are dropped, and the sound is six PDUs nearer until the timestamps are used
     {"back-by-6", &kFollowing, 11.0, [](Bench& b, double t0) { far_with_jump(b, t0, -6); },
      {3.0, 2, 0, 0.0, 10.0}, 6, Moves{2, 2 * 6 * kFramesPerPdu, 6 * kFramesPerPdu, 0}, kFaultS},
