@@ -106,9 +106,9 @@ each counts once.
   the first and the last stamps show.
 - **`quiet.announces`** counts the Announce that arrived while Sync was silent: none in `silent`, one a second in
   `nosync`.
-- **`tu.on`** and **`grandmaster`** count from the event; `tu.on` is `none` if `tu` was 1 before it. **`tu.timeout`**
-  and **`grandmaster.timeout`** count from the last pair of Sync and Follow_Up that the plane had, as the standard's
-  timeout does.
+- **`tu.on`** and **`grandmaster`** count from the event; `tu.on` is `none` if `tu` was 1 before it, and `grandmaster` if
+  the plane did not take the role before the silence ended. **`tu.timeout`** and **`grandmaster.timeout`** count from
+  the last pair of Sync and Follow_Up that the plane had, as the standard's timeout does.
 - **`tu.length`** goes from the change of the identity to the end of the one interval of `tu` that covers it.
 - **`capable.off`** is the last instant without a link at which `asCapable` was 1.
 - **`holdover.peak`** is the largest distance to the lost grandmaster's clock up to that time after the event.

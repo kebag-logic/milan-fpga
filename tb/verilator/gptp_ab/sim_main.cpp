@@ -343,7 +343,8 @@ Ps run_quiet(Station &s, const Options &o, bool announces_stop)
 	// from the event, and from the last pair before it: the timeout runs from there (802.1AS-2011 10.2.7.2.1 d)
 	const Ps pair = last_pair(r, back);
 	const Ps doubted = uncertain(r, event);
-	const Ps alone = first(r, event, [](const Published &p) { return p.grandmaster; });
+	const Ps role = first(r, event, [](const Published &p) { return p.grandmaster; });
+	const Ps alone = role < back ? role : -1;  // a role that it takes after the silence is none in it, and owes nothing
 	figure("tu.on", seconds(doubted, event), "s");
 	figure("tu.timeout", pair < 0 ? NAN : seconds(doubted, pair), "s");
 	figure("grandmaster", seconds(alone, event), "s");
