@@ -416,7 +416,13 @@ A register in a wrong group would still read right, because the four are
 ORed. So `read_mux_findings` checks the group of every word, too. To move a
 register to another group, change its term in `read_terms`
 ([`mailbox_skeleton.py`](../../sw/mailbox/mailbox_skeleton.py)) and generate
-the skeleton again. The three registers more are 96 flip-flops at most.
+the skeleton again.
+
+The routed 8x8 image has 0.030 ns to spare on this path without the two cuts
+and 0.799 ns with them, at the recipe's placer directive. Three placements
+give at least 0.676 ns. The three registers more are 96 flip-flops, and the
+synthesis adds four copies of the registered offset's bits. The image does
+not grow in slices.
 
 A write still subtracts the block's base and compares. Its offset comes
 straight from the bus, late in the cycle, and there the bit fields were
