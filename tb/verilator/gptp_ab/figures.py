@@ -113,7 +113,7 @@ LINK = ("linkdown", "seconds=1")
 LIMITS = (
     Limit(SLAVE, "lock", 0, 5, "Announce and Pdelay come once a second, and asCapable needs two exchanges"),
     Limit(SLAVE, "offset.peak", 0, 40, "two clocks of 20 ns"),
-    Limit(SLAVE, "rate.width", 0, 1, "ppm; the media clock follows this rate"),
+    Limit(SLAVE, "rate.width", 0, 0.45, "ppm; the media clock follows this rate. 0.31 is the table's most"),
     Limit(SLAVE, "clock.steps", 0, 0, "a locked clock is steered, not stepped"),
     Limit(SLAVE, "stamp.ingress.least", -21, 0, "one clock early"),
     Limit(SLAVE, "stamp.ingress.most", -20, 1, "one clock early"),
