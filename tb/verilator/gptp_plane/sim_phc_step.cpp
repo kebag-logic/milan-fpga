@@ -9,6 +9,7 @@
 #include <verilated.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <vector>
 #include <utility>
@@ -16,6 +17,9 @@
 namespace {
 constexpr uint64_t kHz = 8000000;
 constexpr uint64_t kTickNs = 125;
+// A whole run takes about 80 simulated seconds. One that goes on for twice as
+// long hangs: it ends here, and the campaign names its arm.
+constexpr uint64_t kCycleLimit = 160 * kHz;
 constexpr uint64_t kLinkNs = 500;
 constexpr uint64_t kTurnNs = 800000;
 constexpr uint64_t kOurId = 0x02A1B2FFFEC3D4E5ULL;
@@ -93,6 +97,7 @@ class Harness {
     exercise_unanswered_crossing();
     exercise_answer_after_step();
     exercise_own_answers();
+    printf("the run took %llu cycles\n", static_cast<unsigned long long>(cycle_));
     return check_.report();
   }
 
@@ -300,7 +305,10 @@ class Harness {
       if (dut_->pub_commit_o && !valid_delay()) ++bad_delays_;
     }
     capable_prev_ = capable;
-    ++cycle_;
+    if (++cycle_ > kCycleLimit) {
+      printf("[FAIL] the run did not end within %llu cycles\n", static_cast<unsigned long long>(kCycleLimit));
+      std::exit(1);
+    }
   }
 
   void drive(uint64_t cycles) {
