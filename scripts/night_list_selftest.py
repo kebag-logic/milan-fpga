@@ -16,6 +16,7 @@ from pathlib import Path
 
 import night_homes
 import night_list as night
+from process_test_support import identity
 
 #: The stand-ins, each a run.py. The option is there for the check's cases.
 TOYS = {
@@ -63,10 +64,8 @@ def toy_tree(root: Path) -> None:
 
 def alive(pid: str) -> bool:
     """Whether the process still runs: one that ended and waits to be collected does not."""
-    try:
-        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] != 'Z'
-    except OSError:
-        return False
+    found = identity(int(pid))
+    return found is not None and found[1] != 'Z'
 
 
 class Case:

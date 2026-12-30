@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ('green', 'red', 'cut off', 'not started')
 #: A frozen machine's clock goes on, so no limit is shorter than this.
 LEAST_LIMIT_MIN = 180
+#: Of the machine that runs the night: it holds a simulation, and all it starts, to a memory limit.
+MEMORY_LIMITER = 'systemd-run'
 #: From the request to stop until the kill.
 GRACE_S = 10
 LINE = re.compile(rf'(\d{{4}}-\d\d-\d\d) (\d\d:\d\d) \w+ (\w+) ({"|".join(RESULTS)})\b.*')
@@ -108,7 +110,7 @@ SIMS = (
 
 @dataclass
 class Settings:
-    """What one night is given. `scope` is off in the self-test alone: a hosted worker has no user systemd."""
+    """What one night is given. `scope` is off in the self-test alone: a hosted worker cannot set a memory limit."""
     out: Path
     cpus: set[int]
     memory_gb: float
@@ -258,7 +260,7 @@ class Night:
             return f'the tree is changed: {self.changes.splitlines()[0].strip()}'
         if self.settings.scope and subprocess.run([*self.scope('night-list-probe'), 'true'], check=False,
                                                   capture_output=True).returncode:
-            return 'no memory limit can be set (systemd-run --user --scope)'
+            return f'no memory limit can be set ({MEMORY_LIMITER} --user --scope)'
         return self.window()
 
     def window(self) -> str:
@@ -276,7 +278,7 @@ class Night:
 
     def scope(self, unit: str) -> list[str]:
         """The command in front of a simulation that holds it, and all it starts, to the memory limit."""
-        return ['systemd-run', '--user', '--scope', '--quiet', '--collect', f'--unit={unit}', '-p',
+        return [MEMORY_LIMITER, '--user', '--scope', '--quiet', '--collect', f'--unit={unit}', '-p',
                 f'MemoryMax={self.settings.memory_gb}G', '-p', 'MemorySwapMax=0', '-p', 'OOMPolicy=kill']
 
     def start(self, sim: Sim) -> None:
