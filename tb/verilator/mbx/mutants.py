@@ -354,11 +354,11 @@ ARMS = (
 )
 
 
-def _absent_interface(side: str, block: str) -> tuple[str, str]:
-    """A block's decode line of one side ("" the bus, "rd_" the read), and the line with which the first interface
-    the build does not have answers as interface 0."""
-    at, name = f"    {side}{block}_at_w   = ", f"MBX_{block.upper()}"
-    return f"{at}in_block\n", (f"{at}(in_block || ({side}off_w >> $clog2({name}_STRIDE_C))"
+def _absent_interface(block: str) -> tuple[str, str]:
+    """A block's line of the read decode, and the line with which the first interface the build does not have
+    answers as interface 0."""
+    at, name = f"    rd_{block}_at_w   = ", f"MBX_{block.upper()}"
+    return f"{at}in_block\n", (f"{at}(in_block || (rd_off_w >> $clog2({name}_STRIDE_C))"
                                f" == AW2_C'({name}_BASE_C / {name}_STRIDE_C + MBX_N_IF_C))\n")
 
 
@@ -469,7 +469,7 @@ ARMS += (
            "bound_en_r[e]",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("top-bound-write-ignores-interface", "KL_mbx.sv",
-           "        bnd_if_w = MBX_IF_W_C'(i);", "        bnd_if_w = '0;",
+           "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "    bnd_if_w    = '0;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-taps-of-interface-0", "KL_mbx_rx.sv",
            "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
@@ -604,18 +604,19 @@ ARMS += (
     # nothing outside the registers takes a write: a hole aliasing a
     # register, and (two interfaces) an index past the build aliasing one
     *_both("top-pub-hole-aliases-a-register", "KL_mbx.sv",
-           ": pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
-           ": pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : (in_if & AW2_C'(32'hF));",
+           ": pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
+           ": pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : (in_if & AW2_C'(32'hF));",
            "P4 and none of those writes moved a register or an output"),
     # the read side's decode (#870) aliasing the same hole: a read of it answers the register
     *_both("top-pub-read-hole-aliases-a-register", "KL_mbx.sv",
            ": rd_pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
            ": rd_pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : (in_if & AW2_C'(32'hF));",
            "P4 every hole of every interface block"),
-    *_both("top-pub-interface-unchecked", "KL_mbx.sv", *_absent_interface("", "pub"),
+    *_both("top-pub-interface-unchecked", "KL_mbx.sv",
+           " && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)", "",
            "P4 and none of those writes moved a register or an output", 2),
     # the read side's decode (#870) with the same check left out: a read aliases an interface the build has
-    *_both("top-pub-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("rd_", "pub"),
+    *_both("top-pub-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("pub"),
            "P4 every hole of every interface block, and every word of an interface the build does not have", 2),
     *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "end else if (wr_w && pub_at_w) begin",
            "end else if (host_req_i && host_we_i && pub_at_w) begin",
@@ -646,8 +647,7 @@ ARMS += (
            "pub_src_sid_lo_r[pub_if_w][0] <= 32'(",
            "P1 each source's entry reads back the stream_id written to it"),
     *_both("top-pub-src-base-ignored", "KL_mbx.sv",
-           "pub_src_w  = !pub_sink_w && (in_if & ~AW2_C'(PUB_SRC_SPAN_C - 1)) == AW2_C'(MBX_PUB_SRC_BASE_C);",
-           "pub_src_w  = !pub_sink_w;",
+           "pub_src_w  = !pub_sink_w && in_if >= AW2_C'(MBX_PUB_SRC_BASE_C);", "pub_src_w  = !pub_sink_w;",
            "P1 DA_GATE keeps OPEN, LICENCE ACTIVE"),
     *_both("top-pub-src-sid-halves-swapped", "KL_mbx.sv",
            "= {pub_src_sid_hi_r[i][e], pub_src_sid_lo_r[i][e]};", "= {pub_src_sid_lo_r[i][e], pub_src_sid_hi_r[i][e]};",
@@ -684,10 +684,11 @@ ARMS += (
     *_both("top-face-commit-not-held", "KL_mbx.sv", "if (wr_w && fw_busy_r[face_if_w] && (", "if (wr_w && 1'b0 && (",
            "F3 every setting and entry write, and a second commit, is refused while BUSY"),
     # an index past the build aliasing an interface it has (two interfaces)
-    *_both("top-face-interface-unchecked", "KL_mbx.sv", *_absent_interface("", "face"),
+    *_both("top-face-interface-unchecked", "KL_mbx.sv",
+           " && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)", "",
            "F7 and none of those writes, nor one to a status or an answer, moved a register or a port", 2),
     # the read side's decode (#870) with the same check left out
-    *_both("top-face-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("rd_", "face"),
+    *_both("top-face-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("face"),
            "F7 every hole of every face block, and every word of an interface the build lacks, reads 0", 2),
     # a reset that leaves a commit waiting
     *_both("top-face-commit-kept-through-reset", "KL_mbx.sv", "    if (!rst_n) fw_busy_r <= '0;",
@@ -720,13 +721,13 @@ ARMS += (
     # a register read acknowledged in a ring read's cycle, before its value
     Arm("top-register-read-answered-early", "KL_mbx.sv", "ack_r       <= (host_req_i && !reg_rd_w) || rd_q_r;",
         "ack_r       <= host_req_i;", 0, "R0 ID"),
-    # #1321: the answer without one of its groups, and a group that keeps its last word when a read names another
+    # #1321: the answer without one of its groups, and a group that keeps its last word when a face entry is read
     *_both("top-read-group-left-out-of-the-answer", "KL_mbx.sv", " | rd_group_r[3];", ";",
            "F1 each reads back what was written to it, and only that"),
     *_both("top-read-group-keeps-its-last-word", "KL_mbx.sv", "if (rd_q_r) rd_group_r <= rd_group_w;",
-           "for (int g = 0; g < int'(RD_GROUPS_C); g++) if (rd_q_r && rd_group_w[g] != '0)"
-           " rd_group_r[g] <= rd_group_w[g];",
-           "R0 ID"),
+           "if (rd_q_r) begin rd_group_r <= rd_group_w;"
+           " if (rd_group_w[3] != '0) rd_group_r[1] <= rd_group_r[1]; end",
+           "F1 each setting, request and entry register keeps its own fields only"),
     # GM_HI's snapshot taken at the request, a cycle before GM_LO's word
     *_both("top-gm-snapshot-at-the-request", "KL_mbx.sv",
            "if (rd_q_r && rd_off_w == AW2_C'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin",

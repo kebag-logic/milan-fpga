@@ -2476,7 +2476,7 @@ route, is in the
 In the integrated split route the term's storage maps as it does here. In
 the first route its read-back was on the critical path: the host's register
 read ran from LiteX's AXI-Lite-to-Wishbone bridge, through the read-back of
-the arrival interface's table, to `KL_mbx`'s `reg_rdata_r`, at the 100 MHz
+the arrival interface's table, to `KL_mbx`'s answer register, at the 100 MHz
 bus clock. The second round's cuts take the bus and the read-back off that
 path: the read multiplexer decodes the registered offset, and the read-back
 is read at the registered address. What remained under the floor was inside

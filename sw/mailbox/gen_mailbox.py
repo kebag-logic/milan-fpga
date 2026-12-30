@@ -50,8 +50,9 @@ the channel registers, a publication block that runs into a ring, spills its
 interface stride, puts its source entries over its registers or its sink
 entries, or carries a field the skeleton does not wire) and requires each to
 be refused. It turns the skeleton's register read multiplexer back into a
-priority chain, and drops one of its selects, each of which the cross-check
-must name, and lays a window over another past the contract's own block
+priority chain, drops one of its selects, and has its write decode alone name
+another sink (#1321), each of which the cross-check must name, and lays a
+window over another past the contract's own block
 checks (the face block over the publication block, the bound-talker table over
 the channel registers, the channel registers over the global ones), each of
 which the generator's proof that the read multiplexer's selects are one-hot
@@ -92,6 +93,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import mailbox_bases  # noqa: E402
+import mailbox_decode  # noqa: E402
 import mailbox_fields  # noqa: E402
 import mailbox_fields_selftest  # noqa: E402
 import mailbox_margins  # noqa: E402
@@ -169,7 +171,7 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
             findings.append(f"skeleton: register {reg.name} is never decoded")
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
-    findings += read_mux_findings(contract, top)
+    findings += read_mux_findings(contract, top) + mailbox_decode.findings(contract, top)
     package = texts["hdl/milan/mailbox/KL_mbx_pkg.sv"]
     # the benches' header is read against the package's types, so these must be right first
     return findings + (mailbox_types.findings(contract, package, sv_consts)
@@ -675,6 +677,9 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
         # #1321: each word is in its own group's OR
         ("skeleton read multiplexer with a word in another group", _word_in_another_group(base),
          "in its own group"),
+        ("skeleton write decode alone names another sink", _plant(base, top, " pub_k_w    = PUB_KW_C'(entry);",
+                                                                  " pub_k_w    = PUB_KW_C'(entry + 1);"),
+         "pub_decode and rd_pub_decode differ at 48 words"),
     ]
 
 

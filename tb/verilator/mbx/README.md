@@ -522,13 +522,15 @@ register for each of four groups) adds two, both through both adapters:
 | Arm | Defect | Caught by |
 |---|---|---|
 | `top-read-group-left-out-of-the-answer` (+`-axil`) | the answer ORs three of the four groups | F1, each face entry reads back what was written |
-| `top-read-group-keeps-its-last-word` (+`-axil`) | a group keeps its word while a read names a register of another group | R0, ID |
+| `top-read-group-keeps-its-last-word` (+`-axil`) | group 1 keeps its word while a face entry, a word of group 3, is read | F1, each register keeps its own fields only |
 
 A word in a wrong group reads right, because the answer ORs the groups. That
 arm is the generator's (`gen_mailbox.py --selftest`, "skeleton read
-multiplexer with a word in another group"). Eight older arms plant into the
-new decode's lines. In the four that leave an interface unchecked, the first
-interface the build does not have now answers as interface 0.
+multiplexer with a word in another group"). Three older arms plant into the
+read decode's new lines. In the two that leave an interface unchecked, the first
+interface the build does not have answers as interface 0. The suite reads
+registers of different groups in only a few orders; `decode_check.py` reads each
+register behind one of another group.
 
 ## The decode on its own
 
