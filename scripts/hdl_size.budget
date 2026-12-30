@@ -69,7 +69,7 @@ hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62
 hdl/milan/mailbox/KL_mbx_dma.sv  block=transfer  lines=113 depth=6
 hdl/milan/mailbox/KL_mbx_rx.sv  lines=696  # names that say what a signal holds; the longer ones break 11 lines; the range test has its own register (#1316)
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
-hdl/milan/map/KL_chan_maps.sv  lines=1164  # the stores, the check of an edit and the block that writes them for every writer, moved from hdl/milan/milan_datapath.sv, whose count drops by 894
+hdl/milan/map/KL_chan_maps.sv  lines=1167  # the stores, the check of an edit and the block that writes them for every writer, moved from hdl/milan/milan_datapath.sv, whose count drops by 894
 hdl/milan/map/KL_chan_maps.sv  block=amap_edit_commit  lines=159 depth=6  # moved from hdl/milan/milan_datapath.sv block amap_edit_commit
 hdl/milan/map/KL_chan_maps.sv  block=amap_edit_validate  lines=181  # moved from hdl/milan/milan_datapath.sv block amap_edit_validate
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794

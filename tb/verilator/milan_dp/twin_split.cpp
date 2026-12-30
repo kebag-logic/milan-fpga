@@ -557,7 +557,7 @@ int srptx_main(const std::string& name, const char* path, std::uint32_t run_ms) 
 
 //! ---- --maps (#923): the platform firmware's audio maps on the split datapath's render store ----
 
-//! The render map store's byte for input key k (milan_datapath.sv amap_in_store_r: {valid, 0, stream[2:0],
+//! The render map store's byte for input key k (KL_chan_maps.sv amap_in_store_r: {valid, 0, stream[2:0],
 //! channel[2:0]} a key, the input port's key its cluster), whatever width Verilator gives the store.
 template <class T> unsigned store_byte(const T& v, unsigned k) {
     return static_cast<unsigned>((static_cast<std::uint64_t>(v) >> (8u * k)) & 0xFFu);

@@ -198,7 +198,7 @@ module KL_map_query #(
   end : amap_page_slot
 
   //! Stage B, input port. The entry is {enable, source, stream[2:0], channel[2:0]}. Source 0 is a received stream; no
-  //! other source is a mapping (the GET_AUDIO_MAP comment in milan_datapath).
+  //! other source is a mapping (the comment on the stores in KL_chan_maps).
   logic        amap_in_hit_w;
   logic [63:0] amap_in_rec_w;
   always_comb begin : amap_page_fmt

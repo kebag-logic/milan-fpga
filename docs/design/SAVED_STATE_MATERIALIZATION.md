@@ -630,7 +630,7 @@ The accepted D3 glue contract changes `KL_pp_shadow.sv` without adding CSRs:
   a validated one. So saved maps lost to a device error never read as a
   clean first boot, and restored maps never read as "nothing came back".
 
-With stage 3 (#637) the map plane (`milan_datapath.sv` and
+With stage 3 (#637) the map plane (`KL_chan_maps.sv` and
 `KL_chan_map_capture.sv`) keeps the port sets at their reset value when the
 D3 walk rolls back (`restore_rb_o`): the #658 power-on identity, clipped to
 the formats then in force. The processor's roll-back strobe stays inside the
@@ -2209,7 +2209,7 @@ DR2a and DR3a require measured, explicitly scoped product budgets.
 - MODELS, each stated where it is coded: the µCPU is a bus-functional model
   running programs as state-bus operations, with the dispatch hold-off and
   the commit marks after the write; the parent's map plane is C++, keyed as
-  `milan_datapath.sv` keys it (an input mapping by cluster, an output
+  `KL_chan_maps.sv` keys it (an input mapping by cluster, an output
   mapping by stream channel owned by one port); the descriptor memory is an
   in-order FIFO that accepts a request while earlier bursts are owed, as the
   parent's asynchronous CDC FIFO does, and ends a burst at an error beat, as

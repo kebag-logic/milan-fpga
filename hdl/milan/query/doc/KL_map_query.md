@@ -67,7 +67,7 @@ The module takes fourteen parameters and gives none a default, so `KL_chan_maps`
 | `AMAP_IN_KEYS_C`, `AMAP_OUT_KEYS_C` | the keys of the input map, one per declared cluster, and of the capture map, eight per stream | `KL_chan_maps`, from the shape header and `N_STREAMS` |
 | `AMAP_OUT_KEY_W_C` | the width of a capture key | `KL_chan_maps` |
 | `DESC_STREAM_PORT_IN_C`, `DESC_STREAM_PORT_OUT_C` | the two descriptor types it answers for | `KL_chan_maps`; its map edits compare the same two |
-| `ADP_DMAP_IN_PAGE_C` | an input page's length in clusters, 8 at most | the generated shape header |
+| `ADP_DMAP_IN_PAGE_C` | an input page's length in clusters, 1 to 11 and at most `AMAP_OUT_KEYS_C` | the generated shape header |
 | `ADP_DMAP_IN_MASK_C`, `ADP_DMAP_OUT_MASK_C` | one bit per port with a dynamic map | the generated shape header |
 | `ADP_DMAP_IN_PBASE_C`, `ADP_DMAP_IN_PCLS_C`, `ADP_DMAP_IN_PNMAPS_C` | each input port's first key, clusters and pages | the generated shape header |
 | `ADP_DMAP_OUT_PCLS_C` | each output port's clusters | the generated shape header |

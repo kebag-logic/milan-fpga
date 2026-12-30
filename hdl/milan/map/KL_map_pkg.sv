@@ -29,7 +29,7 @@ package KL_map_pkg;
   //! what the maps are doing
   typedef struct packed {
     logic boot_busy;  //! from the reset until both crossbars hold the maps
-    logic txn_open;   //! a controller's transaction is open
-    logic live_wr_p;  //! one clock: a controller changed a map, and the change has to be saved
+    logic txn_open;   //! a transaction on the edit face is open
+    logic live_wr_p;  //! one clock: an edit changed a map, whoever asked for it but KL_map_records' restore
   } map_state_t;
 endpackage : KL_map_pkg

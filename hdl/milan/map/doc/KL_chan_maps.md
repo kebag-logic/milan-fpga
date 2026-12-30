@@ -32,7 +32,7 @@ of a crossbar is what the sound follows. A writer has to change both.
 |---|---|---|
 | the power-on walk, `amap_boot_walk` | from the reset until the processor's restore has ended, and one pass more | `o_render_wr`, `o_capture_wr` |
 | the restore of the saved maps, all-fabric only | after the walk, while `amr_rs_hold_r` is high | the same two, through the edit face |
-| a controller's edit | when both have ended | the same two |
+| a controller's edit, or in the split placement the firmware's replay of its saved maps | when both have ended | the same two |
 | software, register window `0x900` | when no edit is asked for or open, both have ended, and no controller holds the lock | in the datapath, which reads `o_state` for it |
 
 The last row has a gap. The datapath's condition does not know about an edit that is asked for while none is open. In
@@ -51,8 +51,9 @@ Trace an ADD_AUDIO_MAPPINGS of two mappings:
 3. Phase 1, commit. The verdict is no when a talker of the claimed streams has begun to send since. If it is yes,
    `amap_edit_out_resv_r` keeps those talkers from starting.
 4. Phase 5, once for each mapping: write it. A place that changes gets its claim in the store, and the crossbar's write
-   follows on the next clock. `o_state.live_wr_p` pulses with the step: the change has to be saved. It stays low while
-   the restore of the saved maps writes.
+   follows on the next clock. `o_state.live_wr_p` pulses with the step: an edit changed a map. It stays low while
+   `KL_map_records` restores the saved maps. The firmware's replay in the split placement is an edit like any other and
+   pulses it, so the pulse alone does not say that a controller made the change or that a save is due.
 5. Phase 2, finish. The verdict says whether any place changed. The talkers may start again.
 
 After a refusal the asker gives up with phase 3, and nothing was written. A REMOVE takes the same steps. Its mapping
@@ -71,12 +72,13 @@ follow the formats. A restored format with fewer channels takes the mappings of 
 one place in each clock from the stores to the crossbars, over and over, and once more after that end. A restore that
 never ends keeps the maps in this state until the next reset.
 
-**Software's write of an output map** names no cluster, only a capture word. The first cluster of the stream's own port
-with that word becomes the owner's cluster. When the port has none, the place reads back as not mapped, and the
-crossbar takes the word all the same.
+**Software's write of an output map** names no cluster, only a capture word. If the word is enabled, the first cluster
+of the stream's own port with that word becomes the owner's cluster. When the port has none, or the word is not enabled,
+the place reads back as not mapped, and the crossbar takes the word all the same.
 
-**PP_STAT.** The four `pp_stat_*` outputs report both restores as one, the processor's and the one of the maps.
-`done` waits for the second. `blank` says that neither found a valid record and neither failed.
+**PP_STAT.** In the all-fabric placement the four `pp_stat_*` outputs report both restores as one, the processor's and
+the one of the maps. `done` waits for the second. `blank` says that neither found a valid record and neither failed. In
+the split placement they repeat what the firmware reported, and it reports before it replays its saved maps.
 
 **The input loopback** (`INPUT_LOOPBACK_P`) adds clusters that carry a listener's channels back to the talkers.
 `input_loop_invalidate_w` is high in the clock after a change of an input map, whoever made it, and in the reset.
@@ -101,8 +103,9 @@ them.
 - **Another step of an edit.** Add its verdict to the case in `amap_edit_validate` and its effect to the case in
   `amap_edit_commit`. Two askers have to send it: the processor or the firmware, and the walk in `KL_map_records`.
 - **Another power-on map.** Change `amap_in_image`, or `amap_out_image` with `amap_out_words`. Every mapping in it must
-  be one that a controller could add. The restore of the saved maps removes and adds this set through the edit face,
-  and one refusal rolls every map back.
+  be one that a controller could add, because a restore removes and adds this set through the edit face. In the
+  all-fabric placement one refusal rolls every map back. In the split placement the firmware goes port by port, and
+  only the refused port falls back.
 - **Another writer.** Write the stores in `amap_edit_commit`, and make it wait for the four others.
 
 A change takes effect at the next elaboration; nothing here is configured at run time.
@@ -120,8 +123,8 @@ These suites would see it, all through the datapath:
   controller's command to the memory. `dynmap_mutants.py` and `query_seam_plants.py` plant their defects in this file;
 - `milan_dp`, its `split` leg, with the edits from the mailbox's side;
 - `milan_dp`, its `run-refusals`: a store one bit too narrow, and a deadline that does not fit its counter;
-- `tb/verilator/input_loopback_dp`, the only bench that builds the `INPUT_LOOPBACK_P` branch in the datapath. No row of
-  the [move proof](../../../../docs/testing/MOVE_PROOF.md) builds it;
+- `tb/verilator/input_loopback_dp`, the only bench that builds the `INPUT_LOOPBACK_P` branch in the datapath, and only in
+  the split placement. No row of the [move proof](../../../../docs/testing/MOVE_PROOF.md) builds it;
 - `milan_dp_render` and `capture_coherence`: the sound that follows the maps;
 - the publication census, `sw/mailbox/publication_census.py`, which reads this module with the datapath
   (`census_elab.MOVED`). Three planted defects hold that.

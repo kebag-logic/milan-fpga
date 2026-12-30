@@ -14,8 +14,8 @@
  * adds:
  *   receive      picks frames by EtherType out of the MAC's stream and feeds them to the processor byte by byte
  *   send         packs the processor's bytes into words for the MAC
- *   saved state  puts KL_nvm_backend behind the processor's storage port and shares it with the map writer, the block
- *                in milan_datapath that saves the channel maps
+ *   saved state  puts KL_nvm_backend behind the processor's storage port and shares it with the map writer,
+ *                KL_map_records in KL_chan_maps, which saves the channel maps
  *   verdict      reports a restore that read no valid image as failed
  *   side port    one register access at a time
  *
@@ -162,7 +162,7 @@ module KL_pp_shadow #(
     //! one-cycle pulse: an entry of a map in use has changed
     input  wire         amap_live_wr_i,
 
-    //! ---- records of the channel maps, saved by milan_datapath (#637) ----
+    //! ---- records of the channel maps, saved by KL_map_records (#637) ----
     //! The storage port of KL_nvm_backend: the request is held until the grant, then the bytes go one by one, and one
     //! done or err ends the command. mrec_abort_i gives the granted command up. What is left of a READ is taken here.
     //! A WRITE gets no more bytes. Only a wait for another byte times out, after T_WSTARVE_MS_P: an outstanding memory
@@ -1142,7 +1142,7 @@ module KL_pp_shadow #(
 
   // ---- what a finished restore may claim (Milan 5.3.8.2, 5.3.8.3 and 5.3.8.7) ----
   //! done says that the restore ended, not that it was good; CLOSED leaves it low. Only a clean completion of the
-  //! settings starts the restore of the channel maps in milan_datapath; DEFAULTS leaves the reset maps. PP_STAT has
+  //! settings starts the restore of the channel maps in KL_map_records; DEFAULTS leaves the reset maps. PP_STAT has
   //! both results together
   assign restore_done_o  = pp_restore_done_w;
   assign nvm_backed_o    = nvm_backed_w;

@@ -111,7 +111,9 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
   output wire                                                  pp_stat_fail_w,
   output wire                                                  pp_stat_blank_w,
   //! the saved maps, all-fabric build only: these go when KL_map_records goes. In the split build the outputs are 0
-  input  wire                                                  amr_tick_r,
+  input  wire                                                  amr_tick_r,       //! one clock in each millisecond
+  //! go: software has started the processor's restore. rb: the settings went back to their defaults after an error.
+  //! cause: why the restore of the settings failed, 0 when it did not
   input  wire                                                  pp_restore_go_w,
   input  wire                                                  pp_restore_rb_w,
   input  wire [2:0]                                            pp_rs_cause_w,
@@ -190,7 +192,8 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
   assign o_state.txn_open  = amap_edit_txn_active_r;
   assign o_state.live_wr_p = amap_edit_live_wr_p;
 
-  //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants
+  //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants; milan_datapath has the
+  //! same two lines for the crossbars and the registers, so change both
   wire aecp_dmap_dyn_w  = |ADP_DMAP_IN_MASK_C;
   wire aecp_odmap_dyn_w = |ADP_DMAP_OUT_MASK_C;
 
@@ -641,7 +644,7 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
                   || (amap_edit_out_cluster_w
                       != 16'(amap_edit_oclaim_cluster_r[
                            amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])))));
-  //! a change that must be saved; what the restore of the saved maps writes is none
+  //! an edit changed a map. What KL_map_records restores does not count; what the split build's firmware replays does
   assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r
       && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w
       && (amap_edit_in_change_w || amap_edit_out_change_w);
