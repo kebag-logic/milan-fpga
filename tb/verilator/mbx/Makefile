@@ -93,7 +93,7 @@ AR     ?= ar
 
 .PHONY: all census run-wb run-axil run-wrap run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
         run-dma dma-mutants print-dma-vflags run-decode print-decode-vflags
-all: run-decode run-wb run-axil run-wrap run-cosim run-if2 mutants-quick dma-mutants
+all: run-wb run-axil run-wrap run-cosim run-if2 run-decode mutants-quick dma-mutants
 
 # The publication census (#665, comments 6092086337, 6094461419, 6097292237
 # and 6100024293): the block must carry every value the split datapath
