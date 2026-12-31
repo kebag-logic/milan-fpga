@@ -22,7 +22,10 @@ def records(lines: list[str], expected: Counter) -> Counter:
     for line in lines:
         line = line.strip()
         for prefix in expected:
-            if line == prefix or line.startswith(prefix if prefix.endswith(" ") else prefix + " "):
+            exact = prefix.startswith("[CASE]")
+            matches = line == prefix or (not exact and line.startswith(
+                prefix if prefix.endswith(" ") else prefix + " "))
+            if matches:
                 found[prefix] += 1
                 break
     return found
@@ -37,16 +40,19 @@ def missing_records(lines: list[str], expected: Counter) -> list[str]:
 
 def selftest(expected: Counter) -> None:
     """Every required record is removed once; duplicates must also be refused."""
-    complete = [name + " detail" for name, count in expected.items() for _ in range(count)]
+    examples = {name: name if name.startswith("[CASE]") else name + " detail" for name in expected}
+    complete = [examples[name] for name, count in expected.items() for _ in range(count)]
     if not expected or missing_records(complete, expected):
         raise ValueError("the complete control failed")
     for name in expected:
         absent = complete.copy()
-        absent.remove(name + " detail")
+        absent.remove(examples[name])
         if not missing_records(absent, expected):
             raise ValueError(f"missing record escaped: {name}")
-        if not missing_records([*complete, name + " detail"], expected):
+        if not missing_records([*complete, examples[name]], expected):
             raise ValueError(f"repeated record escaped: {name}")
+        if name.startswith("[CASE]") and not missing_records([*absent, name + " renamed"], expected):
+            raise ValueError(f"renamed case escaped: {name}")
     print(f"mailbox execution inventory: {len(expected)} missing and repeated controls refused")
 
 
