@@ -4087,7 +4087,7 @@ Refused PDUs and slips do not raise `STREAM_INTERRUPTED`.
 
 | Bits | Width | Source | Meaning | Reset |
 |---|---|---|---|---|
-| `[7:0]` | 8 | selected `lead_o` byte | Frames queued past the frame every interface has read: the newest frame the stream wrote, less that one; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz) | 0 |
+| `[7:0]` | 8 | selected `lead_o` byte | Frames queued past the frame every interface has read: the last frame of the PDU the stream wrote last, less that one, so it falls when a PDU goes further back than the one before it; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz) | 0 |
 | `[8]` | 1 | selected `idle_o` bit | Interface 0's last read of the stream found no sample: before the stream's first presentation time, after it ends, or in a gap; level, no counter | 1 |
 | `[9]` | 1 | selected `converged_o` bit | The stream has presented a sample on every read for 100 ms running; level, no counter | 0 |
 | `[15:10]` | 6 | constant | Reserved zero | 0 |

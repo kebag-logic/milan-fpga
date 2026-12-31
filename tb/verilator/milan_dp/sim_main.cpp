@@ -1093,7 +1093,7 @@ class MilanDatapathHarness {
            (axi_read(A_CLKV_STAT) >> 3) & 1, 1);
         ck("CLKV: PHC step keeps tu asserted",
            axi_read(A_CLKV_STAT) & 1, 1);
-        for (int c = 0; c < 12000 &&
+        for (int c = 0; c < 10 * 4096 &&   // nine of this build's quarters, CLKV_QTICK_CYC_P
              ((axi_read(A_CLKV_STAT) >> 3) & 1); ++c)
             step();
         ck("CLKV: holdover expires", (axi_read(A_CLKV_STAT) >> 3) & 1, 0);

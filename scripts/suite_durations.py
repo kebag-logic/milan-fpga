@@ -31,6 +31,7 @@ SUITE_SECONDS = {
     "chi": 107,  # median of 11 runs, 2026-12-28
     "classifier": 6,  # median of 11 runs, 2026-12-28
     "clkvalid": 13,  # median of 11 runs, 2026-12-28
+    "clock_hold": 900,  # serial, before its legs: hosted run 52921590148 timed out at 900 s (lower bound)
     "cls": 6,  # median of 11 runs, 2026-12-28
     "controller_rate": 7,  # median of 10 runs, 2026-12-28
     "counter_query": 137,  # median of 11 runs, 2026-12-28
@@ -46,7 +47,7 @@ SUITE_SECONDS = {
     "gptp_plane": 969,  # median of 10 runs, 2026-12-28
     "gptp_shadow": 1239,  # median of 10 runs, 2026-12-28
     "gptp_tables": 511,  # median of 11 runs, 2026-12-28
-    "gptp_tsu": 240,  # provisional: its limit, until hosted runs measure it
+    "gptp_tsu": 93,  # one hosted run: 52848150301, 2026-12-31
     "gptp_txts": 189,  # median of 11 runs, 2026-12-28
     "i2spb": 124,  # local: the signed run of 2026-12-29
     "ifg": 5,  # median of 11 runs, 2026-12-28
@@ -58,7 +59,7 @@ SUITE_SECONDS = {
     "mac_rmon": 9,  # median of 11 runs, 2026-12-28
     "map_query": 114,  # median of 11 runs, 2026-12-28
     "map_records": 163,  # median of 11 runs, 2026-12-28
-    "mbx": 238,  # median of 11 runs, 2026-12-28
+    "mbx": 886,  # local: one run from an empty build on four cores, 2026-12-30, with run-decode (#1321)
     "media_grid_align": 183,  # median of 11 runs, 2026-12-28
     "media_nco": 14,  # median of 11 runs, 2026-12-28
     "media_phase": 1400,  # serial, before its legs: its suite_timeout
@@ -92,6 +93,8 @@ SUITE_SECONDS = {
 
 #: The same for each CI leg of a divided suite, `<suite>__<leg>`.
 LEG_SECONDS = {
+    "clock_hold__0": 300,  # local: 2026-12-31 source run <=148 s, doubled for hosted speed, rounded up
+    "clock_hold__1": 300,  # local: 2026-12-31 source run <=148 s, doubled for hosted speed, rounded up
     "capture_coherence__0": 466,  # median of 11 runs, 2026-12-28
     "capture_coherence__1": 446,  # median of 11 runs, 2026-12-28
     "capture_coherence__2": 292,  # median of 11 runs, 2026-12-28
@@ -136,4 +139,4 @@ LEG_SECONDS = {
 
 #: Suites whose SUITE_SECONDS figure is provisional: the wall clock the driver's suite_timeout gives a new suite,
 #: until the change's own hosted run measures it (step 3 of suite_shards.py's new-suite steps).
-PROVISIONAL_SUITES: frozenset[str] = frozenset({"gptp_tsu"})
+PROVISIONAL_SUITES: frozenset[str] = frozenset()

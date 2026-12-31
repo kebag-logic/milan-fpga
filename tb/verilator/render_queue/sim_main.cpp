@@ -29,7 +29,13 @@
 //   * a consumed frame's row reads silence a lap later; a flush empties the
 //     stream; a gap in a presenting stream and a PDU starting on a frame its
 //     stream already wrote are slips;
-//   * lead_o is the stream's newest frame less the consumed one, idle_o its
+//   * counted (#1335): a PDU with hdr_count_i goes after its stream's last
+//     frame, further by the lost PDUs, and never over samples that wait. A
+//     repeat is dropped as untimed, a place beyond the queue as early; a
+//     place that a read could reach before the payload is there becomes the
+//     normal depth. The last frame is known until a flush, or until the
+//     consumed frame is more than two queue lengths past it (count_phases);
+//   * lead_o is the stream's last frame less the consumed one, idle_o its
 //     last read empty, pop_p_o one pulse per read with a sample, converged_o
 //     after 100 ms of reads with samples.
 //
@@ -118,9 +124,16 @@ struct Pdu {
     long ts_abs = -1;        //!< or this timestamp outright (ns, 64-bit)
     bool tv = true;
     int lead = kPayLead;     //!< cycles from its header to its first beat
-    //! the refusal the phase builds it for, counted against late_o / early_o
-    enum class Refusal { kNone, kLate, kEarly, kBoth } refusal = Refusal::kNone;
+    //! the refusal the phase builds it for, counted against late_o / early_o / untimed_o
+    enum class Refusal { kNone, kLate, kEarly, kBoth, kUntimed } refusal = Refusal::kNone;
+    bool count = false;      //!< placed by the count
+    int seq = 0;             //!< its sequence_num
 };
+
+//! the count's constants, stated here on their own: frames of a class A PDU, the longest loss, the normal depth
+constexpr int kLostMax = 80;
+constexpr long kNormal = 48;
+constexpr long kKnown = 2L * kRows;          // frames that the last frame stays known after it is consumed
 
 //! the model: the law stated on frames, one map entry per (stream, frame)
 struct Model {
@@ -128,7 +141,8 @@ struct Model {
     long r = kKMin;
     std::map<std::pair<int, long>, std::array<int64_t, kCh>> rows;
     std::array<long, kStreams> lw{};
-    std::array<bool, kStreams> lwv{};
+    std::array<bool, kStreams> lwv{};    //!< lw and lseq are known
+    std::array<int, kStreams> lseq{};    //!< sequence_num of the last PDU before lw + 1
     std::array<bool, kStreams> live{};
     std::array<long, kStreams> pops{};
     long late = 0;
@@ -176,8 +190,14 @@ class RenderQueueHarness {
     }
 
     // ------------------------------------------------------------------ //
-    // one clock cycle: inputs set for this edge, then the edge
+    // one clock cycle: inputs set for this edge, then the edge. A media event comes when event_in_ has run out
     void cycle() {
+        dut_->ev_p_i = event_in_ == 0;
+        if (event_in_ == 0) {
+            model_event();
+            dut_->ev_ns_i = static_cast<uint32_t>(e_ns(m_.n));
+        }
+        if (event_in_ >= 0) --event_in_;
         dut_->clk_i = 0;
         dut_->eval();
         dut_->clk_i = 1;
@@ -232,8 +252,8 @@ class RenderQueueHarness {
         uint64_t data;
     };
 
-    void frame(const std::vector<Pdu>& pushes = {}, int flush_stream = -1) {
-        // the event: the model reads every interface, then consumes
+    //! the event: the model reads every interface, then consumes
+    void model_event() {
         if (!expect_.empty()) mismatch("a read the stage never presented");
         expect_.clear();
         m_.n++;
@@ -261,12 +281,13 @@ class RenderQueueHarness {
         m_.r = m_.n + kKMin;
         for (int s = 0; s < kStreams; s++) {
             m_.rows.erase({s, m_.r});
-            if (m_.lwv[s] && m_.lw[s] <= m_.r) m_.lwv[s] = false;
+            if (m_.r - m_.lw[s] > kKnown) m_.lwv[s] = false;
         }
-        dut_->ev_p_i = 1;
-        dut_->ev_ns_i = static_cast<uint32_t>(e_ns(m_.n));
+    }
+
+    void frame(const std::vector<Pdu>& pushes = {}, int flush_stream = -1) {
+        event_in_ = 0;
         cycle();
-        dut_->ev_p_i = 0;
         long c = 1;
         // the push window
         for (const Pdu& p : pushes) {
@@ -284,11 +305,12 @@ class RenderQueueHarness {
         }
         // the taps, against the model, at the frame's end
         for (int s = 0; s < kStreams; s++) {
-            const long lead = m_.lwv[s] ? std::min(255L, m_.lw[s] - m_.r) : 0;
-            if (static_cast<long>((dut_->lead_o >> (8 * s)) & 0xFF) != lead) tap_bad_[phase_]++;
+            if (lead_of(s) != (m_.lwv[s] ? std::clamp(m_.lw[s] - m_.r, 0L, 255L) : 0)) tap_bad_[phase_]++;
             if (((dut_->idle_o >> s) & 1) != (m_.live[s] ? 0u : 1u)) tap_bad_[phase_]++;
         }
     }
+
+    long lead_of(int s) const { return static_cast<long>((dut_->lead_o >> (8 * s)) & 0xFF); }
 
     void flush_model(int s) {
         for (auto it = m_.rows.begin(); it != m_.rows.end();)
@@ -304,11 +326,21 @@ class RenderQueueHarness {
         const bool framed = p.tv && p.lead >= kPayLead;
         if (p.refusal == Pdu::Refusal::kLate || p.refusal == Pdu::Refusal::kBoth) declared_late_++;
         if (p.refusal == Pdu::Refusal::kEarly || p.refusal == Pdu::Refusal::kBoth) declared_early_++;
-        if (p.refusal != Pdu::Refusal::kNone) declared_refused_++;
-        model_push(p, ts, framed);
+        if (p.refusal == Pdu::Refusal::kUntimed) declared_untimed_++;
+        else if (p.refusal != Pdu::Refusal::kNone) declared_refused_++;
+        if (p.count) model_take(p, counted(p, frame_of(ts), m_.n, m_.r));
+        else model_push(p, ts, framed);
+        return drive(p, ts);
+    }
+
+    //! the PDU at the stage's pins: its header now, its beats lead cycles later. Returns the cycles it took.
+    long drive(const Pdu& p, long long ts) {
+        dut_->hdr_count_i = p.count ? 1 : 0;
+        dut_->hdr_seq_i = static_cast<uint8_t>(p.seq);
         dut_->hdr_p_i = 1;
         dut_->hdr_ts_ns_i = static_cast<uint32_t>(ts);
         dut_->hdr_tv_i = p.tv ? 1 : 0;
+        dut_->s_tuser_i = static_cast<uint8_t>(p.stream);
         cycle();
         dut_->hdr_p_i = 0;
         long c = 1;
@@ -335,8 +367,8 @@ class RenderQueueHarness {
         return c;
     }
 
-    void model_push(const Pdu& p, long long ts, bool framed) {
-        if (!framed) { m_.untimed++; return; }
+    //! the frame that a timestamp names
+    long frame_of(long long ts) const {
         // the 32-bit difference, read in the stage's window
         const long long d = static_cast<long long>(static_cast<int32_t>(
                                 static_cast<uint32_t>(ts) - static_cast<uint32_t>(e_ns(m_.n)) +
@@ -344,7 +376,44 @@ class RenderQueueHarness {
         // round(3d / Ps3), half up, on the signed difference
         const long long num = 3LL * d + kPs3 / 2;
         const long long q = num >= 0 ? num / kPs3 : -((-num + kPs3 - 1) / kPs3);
-        const long f0 = m_.n + static_cast<long>(q);
+        return m_.n + static_cast<long>(q);
+    }
+
+    void model_push(const Pdu& p, long long ts, bool framed) {
+        if (!framed) { m_.untimed++; return; }
+        model_store(p, frame_of(ts));
+    }
+
+    //! where a counted PDU goes, with n the latest event and r the consumed frame
+    struct Counted {
+        enum class What { kPlayed, kRepeat, kBeyond } what;
+        long frame = 0;
+    };
+    Counted counted(const Pdu& p, long by_time, long n, long r) const {
+        const auto s = static_cast<size_t>(p.stream);
+        const bool known = m_.lwv[s];
+        const int lost = (p.seq - m_.lseq[s] - 1) & 0xFF;
+        if (known && lost > kLostMax) return {Counted::What::kRepeat};
+        const long f = known ? m_.lw[s] + 1 + static_cast<long>(lost) * kEvents : by_time;
+        // the reads of event n may still be to come, so R may be one frame less than n + K_min
+        const bool beyond = f + kEvents > n - 1 + kKMin + kRows;
+        if (known && beyond) return {Counted::What::kBeyond};
+        // event n + 1 may come before the payload, and reads up to frame n + 1 + K_max
+        const bool near = f <= n + 1 + kKMax;
+        if (near || (!known && (beyond || !p.tv))) return {Counted::What::kPlayed, r + kNormal};
+        return {Counted::What::kPlayed, f};
+    }
+
+    void model_take(const Pdu& p, const Counted& c) {
+        if (c.what == Counted::What::kRepeat) { m_.untimed++; return; }
+        if (c.what == Counted::What::kPlayed) { model_store(p, c.frame); return; }
+        m_.early++;
+        m_.refused++;
+        m_.lseq[static_cast<size_t>(p.stream)] = p.seq;
+    }
+
+    //! the PDU's events on the frames from f0 on, each judged alone
+    void model_store(const Pdu& p, long f0) {
         bool late = false;
         bool early = false;
         const int s = p.stream;
@@ -358,8 +427,9 @@ class RenderQueueHarness {
             if (it == m_.rows.end()) it = m_.rows.emplace(std::make_pair(s, f), Model::empty()).first;
             for (int ch = 0; ch < p.chans && ch < kCh; ch++)
                 it->second[static_cast<size_t>(ch)] = sample_of(s, p.pdu, k, ch);
-            if (!m_.lwv[s] || f > m_.lw[s]) m_.lw[s] = f;
+            m_.lw[s] = f;
             m_.lwv[s] = true;
+            m_.lseq[s] = p.seq;
         }
         m_.late += late;
         m_.early += early;
@@ -417,6 +487,7 @@ class RenderQueueHarness {
 
         refusal_phases();
         stream_phases();
+        count_phases();
     }
 
     //! the late, too-early and untimed rules
@@ -450,11 +521,11 @@ class RenderQueueHarness {
         phase_ = "untimed";         // no tv; and a payload before the frame is known
         {
             Pdu p;
-            p.stream = alt(); p.pdu = ++pdu_id_; p.tv = false;
+            p.stream = alt(); p.pdu = ++pdu_id_; p.tv = false; p.refusal = Pdu::Refusal::kUntimed;
             frame({p});
             run_frames(10);
             Pdu q;
-            q.stream = alt(); q.pdu = ++pdu_id_; q.lead = 4;
+            q.stream = alt(); q.pdu = ++pdu_id_; q.lead = 4; q.refusal = Pdu::Refusal::kUntimed;
             frame({q});
             run_frames(110);
         }
@@ -573,6 +644,204 @@ class RenderQueueHarness {
         conv_after_stop_ = (dut_->converged_o & 1) != 0;
     }
 
+    // ------------------------------------------------------------------ //
+    // counted PDUs (#1335), all on one stream
+    using Refusal = Pdu::Refusal;
+
+    //! a counted PDU in the frame of the next event, without a valid timestamp unless `off` is given
+    static constexpr long kNoTime = 1L << 40;
+    void count_pdu(int seq, Refusal refusal = Refusal::kNone, long off = kNoTime) {
+        Pdu p;
+        p.stream = alt();
+        p.pdu = ++pdu_id_;
+        p.count = true;
+        p.seq = seq & 0xFF;
+        p.refusal = refusal;
+        p.tv = off != kNoTime;
+        p.frame_off = p.tv ? off : 0;
+        frame({p});
+    }
+    //! `pdus` counted PDUs in sequence, one every six frames
+    void count_run(int seq, int pdus, Refusal refusal = Refusal::kNone) {
+        for (int j = 0; j < pdus; j++) {
+            count_pdu(seq + j, refusal);
+            run_frames(kEvents - 1);
+        }
+    }
+    //! a stream of its own: the first PDU `off` frames ahead by its timestamp, the others by the count. Seven frames
+    //! less than the queue is the deepest place
+    void count_start(int seq, int pdus, long off) {
+        frame({}, alt());
+        run_frames(12);
+        count_pdu(seq, Refusal::kNone, off);
+        run_frames(kEvents - 1);
+        count_run(seq + 1, pdus - 1);
+    }
+    static constexpr long kDeepest = kKMin + kRows - kEvents - 1;
+
+    void count_phases() {
+        count_steady();
+        count_repeat();
+        count_beyond();
+        count_restart();
+        count_second_again();
+        count_event_sweep();
+        count_flush();
+        count_and_time();
+    }
+
+    void count_steady() {
+        phase_ = "count";           // 255 to 0; one PDU lost, then two; no slip but the holes
+        count_start(250, 20, 60);
+        count_run(250 + 21, 4);
+        count_run(250 + 27, 4);
+        run_frames(110);
+
+        phase_ = "count-long-loss"; // 30 PDUs lost: the queue runs empty, and the stream comes back to its place
+        count_start(10, 5, 60);
+        run_frames(30 * kEvents);
+        count_run(45, 5);
+        run_frames(110);
+
+        phase_ = "count-lost-80";   // the longest loss, and one more, which is a repeat
+        count_start(10, 5, 60);
+        count_pdu(14 + 81, Refusal::kEarly);
+        count_pdu(14 + 81 + 82, Refusal::kUntimed);
+        run_frames(400);
+    }
+
+    void count_repeat() {
+        phase_ = "count-repeat";    // while its samples wait; after they have played; and late, behind its successor
+        count_start(100, 2, 24);
+        count_pdu(101, Refusal::kUntimed);
+        run_frames(30);
+        count_pdu(101, Refusal::kUntimed);
+        run_frames(55);
+        count_pdu(103);
+        count_pdu(102, Refusal::kUntimed);
+        run_frames(kEvents - 2);
+        count_run(104, 3);
+        run_frames(400);
+    }
+
+    void count_beyond() {
+        phase_ = "count-beyond";    // PDU 20 comes a frame early into a full queue, and 21 is lost: a hole, no old sample
+        count_start(1, 18, kDeepest);
+        count_pdu(19);
+        run_frames(4);
+        count_pdu(20, Refusal::kEarly);
+        run_frames(11);
+        count_run(22, 5);
+        run_frames(400);
+
+        phase_ = "count-beyond-again"; // two and three of them one behind the other: the next goes after the last frame
+        for (int burst : {2, 3}) {
+            count_start(1, 18, kDeepest);
+            for (int j = 0; j < burst; j++) count_pdu(19 + j, j == 0 ? Refusal::kNone : Refusal::kEarly);
+            run_frames(6 * burst);
+            count_run(19 + burst, 5);
+            run_frames(400);
+        }
+    }
+
+    //! a talker starts again with another sequence_num when the consumed frame is `past` frames after its last one
+    void restart(long past, int seq, int dropped, Refusal how) {
+        count_start(200, 5, 60);
+        run_frames(60 - kKMin + past - 1);          // the last frame was 60 - kKMin frames ahead
+        count_run(seq, dropped, how);
+        count_run(seq + dropped, 5);
+        run_frames(400);
+    }
+    void count_restart() {
+        phase_ = "count-restart";
+        restart(kKnown, 100, 1, Refusal::kUntimed);     // it looks like a repeat, and the last frame is just known
+        restart(kKnown + 1, 100, 0, Refusal::kNone);    // just forgotten: played at once
+        restart(100, 100, 27, Refusal::kUntimed);       // dropped until it is forgotten
+        restart(1, 204 + 40, 1, Refusal::kEarly);       // it looks like a loss: one PDU too far, then played
+    }
+
+    void count_second_again() {
+        phase_ = "count-second-again"; // 8000 PDUs again: sequence_num goes back by 64
+        constexpr long kLead = 60 - kKMin;
+        constexpr int kDropped = static_cast<int>((kKnown + kLead - 1) / kEvents) + 1;
+        count_start(100, 5, 60);
+        for (int j = 0; j < kDropped + 20; j++) {
+            count_pdu(105 + j - 8000, j < kDropped ? Refusal::kUntimed : Refusal::kNone, 60 - 48000);
+            run_frames(kEvents - 1);
+        }
+        run_frames(400);
+    }
+
+    //! a counted PDU whose header comes `at` cycles before the next media event. The stage places it before or after
+    //! it has seen that event; the model takes the one that lead_o shows, and the reads check the samples.
+    void straddle(Pdu p, long at) {
+        const long n0 = m_.n;
+        const long r0 = m_.r;
+        const long long ts = ts_of(m_.n, p.frame_off, 0.0);
+        const long by_time = frame_of(ts);
+        event_in_ = at;
+        drive(p, ts);
+        while (event_in_ >= 0) cycle();
+        for (long c = 0; c < kTick; c++) cycle();
+        ++straddled_;
+        for (const Counted& c : {counted(p, by_time, n0, r0), counted(p, by_time, m_.n, r0),
+                                 counted(p, by_time, m_.n, m_.r)}) {
+            if (c.what != Counted::What::kPlayed || c.frame + kEvents - 1 - m_.r != lead_of(p.stream)) continue;
+            model_take(p, c);
+            return;
+        }
+        ++astray_;
+    }
+
+    void count_event_sweep() {
+        phase_ = "count-event";     // the event at each cycle of the header and the first beats, at each small depth
+        for (long depth = 0; depth <= kKMax + 4; depth++) {
+            for (long at = 0; at <= kPayLead + 4; at++) {
+                Pdu p;
+                p.stream = alt();
+                p.count = true;
+                frame({}, alt());   // without a last frame: `depth` by the timestamp
+                run_frames(12);
+                p.pdu = ++pdu_id_;
+                p.seq = 7;
+                p.frame_off = depth;
+                straddle(p, at);
+                // with one: `depth` frames of it are left
+                run_frames(m_.lw[static_cast<size_t>(alt())] - m_.r - depth);
+                p.pdu = ++pdu_id_;
+                p.seq = 8;
+                p.tv = false;
+                straddle(p, at);
+                run_frames(70);
+            }
+        }
+    }
+
+    void count_flush() {
+        phase_ = "count-flush";     // a new binding forgets the last frame, though its samples waited
+        count_start(100, 5, 60);
+        frame({}, alt());
+        run_frames(12);
+        count_run(0, 5);
+        run_frames(400);
+    }
+
+    void count_and_time() {
+        phase_ = "count-and-time";  // from timestamps to the count and back: at the same place, 12 later, 12 earlier
+        for (long back : {0L, 12L, -12L}) {
+            frame({}, alt());
+            run_frames(12);
+            for (int j = 0; j < 30; j++) {
+                Pdu p;
+                p.stream = alt(); p.pdu = ++pdu_id_; p.seq = j; p.frame_off = 60 + (j < 20 ? 0 : back);
+                p.count = j >= 10 && j < 20;
+                frame({p});
+                run_frames(kEvents - 1);
+            }
+            run_frames(110);
+        }
+    }
+
     void finish() {
         run_frames(3);
         for (const auto& [ph, n] : reads_) {
@@ -598,9 +867,12 @@ class RenderQueueHarness {
                       "[refused] PDUs with a late or too-early event counted once each in refused_o (%u, model %ld, "
                       "phases %ld)", dut_->refused_o, m_.refused, declared_refused_);
         check_.that(what, dut_->refused_o == static_cast<unsigned>(m_.refused) && m_.refused == declared_refused_);
-        std::snprintf(what, sizeof what, "[untimed] untimed PDUs counted once each (%u, model %ld)",
-                      dut_->untimed_o, m_.untimed);
-        check_.that(what, dut_->untimed_o == static_cast<unsigned>(m_.untimed) && m_.untimed == 2);
+        std::snprintf(what, sizeof what, "[untimed] untimed PDUs counted once each (%u, model %ld, phases %ld)",
+                      dut_->untimed_o, m_.untimed, declared_untimed_);
+        check_.that(what, dut_->untimed_o == static_cast<unsigned>(m_.untimed) && m_.untimed == declared_untimed_);
+        std::snprintf(what, sizeof what, "[count-event] each PDU is where the count puts it before or after the event "
+                      "(%ld placed, %ld elsewhere)", straddled_, astray_);
+        check_.that(what, straddled_ > 0 && astray_ == 0);
         std::snprintf(what, sizeof what, "[slip] gaps and overlaps counted (%u, model %ld)", dut_->slips_o, m_.slips);
         check_.that(what, dut_->slips_o == static_cast<unsigned>(m_.slips));
         for (int s = 0; s < kStreams; s++) {
@@ -636,6 +908,10 @@ class RenderQueueHarness {
     long declared_late_ = 0;
     long declared_early_ = 0;
     long declared_refused_ = 0;
+    long declared_untimed_ = 0;
+    long event_in_ = -1;                       //!< cycles until the next media event; -1: none is set
+    long straddled_ = 0;
+    long astray_ = 0;
     std::string phase_ = "boot";
     std::vector<Beat> expect_;
     std::map<std::string, long> reads_, bad_, tap_bad_;

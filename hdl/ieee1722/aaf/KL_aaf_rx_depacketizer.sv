@@ -64,10 +64,12 @@ module KL_aaf_rx_depacketizer #(
   input  wire         m_axis_tready,
 
   //! --- the presentation time, before the samples (#632) ---------------------
-  output logic        hdr_p_o,            //! one cycle: the next two are valid, and
+  output logic        hdr_p_o,            //! one cycle: the next four are valid, and
                                           //! m_axis_tuser too
   output logic [31:0] hdr_ts_o,           //! avtp_timestamp
   output logic        hdr_tv_o,           //! tv: the timestamp has a meaning
+  output logic        hdr_tu_o,           //! tu: the talker's PTP time is uncertain
+  output logic [7:0]  hdr_seq_o,          //! sequence_num
 
   //! --- counts ----------------------------------------------------------------
   output logic [15:0] pdus_o,             //! payloads given out; one per input
@@ -415,9 +417,11 @@ module KL_aaf_rx_depacketizer #(
   // ------------------------------------------------------------------ //
   // The presentation time                                                //
   // ------------------------------------------------------------------ //
-  //! The AVTP header starts at octet 14 of the frame, or 18 behind a VLAN tag. tv is in its octet 1, the
-  //! timestamp in its octets 12 to 15 (IEEE 1722-2016 4.4.4), so a tag moves both by half a beat.
-  logic        tv_r;
+  //! The AVTP header starts at octet 14 of the frame, or 18 behind a VLAN tag. tv is in its octet 1,
+  //! sequence_num is octet 2, tu is in octet 3, the timestamp in octets 12 to 15 (IEEE 1722-2016 4.4.4), so a
+  //! tag moves all of them by half a beat.
+  logic        tv_r, tu_r;
+  logic [7:0]  seq_r;
   logic [15:0] ts_hi_r;               //! with a tag: the timestamp's upper half, from the beat before
   //! the VLAN flag in beat 1 itself; vlan_r has it one beat later
   wire vlan_b1_w = (fbyte(ff_data, 3'd4) == 8'h81) && (fbyte(ff_data, 3'd5) == 8'h00);
@@ -426,15 +430,23 @@ module KL_aaf_rx_depacketizer #(
   always_ff @(posedge clk_i) begin : hdr_fields
     if (!rst_n) begin
       tv_r    <= 1'b0;
+      tu_r    <= 1'b0;
+      seq_r   <= '0;
       ts_hi_r <= '0;
     end else if ((rstate_r == R_HDR_S) && pop_w) begin
       if (rbeat_r == 3'd1) tv_r <= !vlan_b1_w && ff_data[56];
       if ((rbeat_r == 3'd2) && vlan_r) tv_r <= ff_data[24];
+      if (rbeat_r == 3'd2) begin
+        seq_r <= vlan_r ? fbyte(ff_data, 3'd4) : fbyte(ff_data, 3'd0);
+        tu_r  <= vlan_r ? ff_data[40] : ff_data[8];
+      end
       if (rbeat_r == 3'd3) ts_hi_r <= {fbyte(ff_data, 3'd6), fbyte(ff_data, 3'd7)};
     end
   end : hdr_fields
-  assign hdr_p_o  = hdr_beat_w;
-  assign hdr_tv_o = tv_r;
+  assign hdr_p_o   = hdr_beat_w;
+  assign hdr_tv_o  = tv_r;
+  assign hdr_tu_o  = tu_r;
+  assign hdr_seq_o = seq_r;
   assign hdr_ts_o = vlan_r ? {ts_hi_r, fbyte(ff_data, 3'd0), fbyte(ff_data, 3'd1)}
                            : {fbyte(ff_data, 3'd2), fbyte(ff_data, 3'd3),
                               fbyte(ff_data, 3'd4), fbyte(ff_data, 3'd5)};
