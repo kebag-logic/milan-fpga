@@ -1241,6 +1241,15 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest',
          )},
+        {"name": "CPU load and row gate",
+         "run": (
+             'python3 -I tb/verilator/ctrl_service_budget/load_grade.py --check',
+             'python3 -I tb/verilator/ctrl_service_budget/load_grade.py --selftest',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 1x1/1if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 8x8/1if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --load-only --point 8x8/2if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --selftest',
+         )},
         {"name": "Datapath leg runner tests",
          "run": (
              'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py',

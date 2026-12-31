@@ -22,6 +22,7 @@ from migen import Instance, Signal
 
 from clock_constraints import add_boot_clock_constraints
 from milan_ksz9031_starter import KSZ9031Starter
+from milan_zynq_ps import ProcessingSystem
 from platforms.zynq7020_test_board import PHY_ADDRESS
 
 SOURCES = ("phy", "fclk")
@@ -30,7 +31,9 @@ OSCILLATOR_PERIOD_NS = 1e9 / 97.5e6
 
 
 def add_board_clock(host: Any, platform: Any, port: int, source: str) -> tuple[Signal, float, Signal]:
-    """Add the starter, as `host.starter`; the clock, its rate in Hz, and 1 while the clock runs."""
+    """Add the starter, as `host.starter`; the clock, its rate in Hz, and 1 while the clock runs.
+
+    With "fclk" the clock comes from the chip's one processing system, `host.ps`."""
     if source not in SOURCES:
         raise ValueError(f"clock source {source!r} is not one of {', '.join(SOURCES)}")
     raw = Signal()
@@ -48,8 +51,8 @@ def add_board_clock(host: Any, platform: Any, port: int, source: str) -> tuple[S
     if source == "phy":
         add_boot_clock_constraints(platform, raw, pad)
         return clk125, 125e6, starter.running
-    fclk = Signal(4)
+    host.ps = ProcessingSystem()
     fclk0 = Signal()
-    host.specials += [Instance("PS7", o_FCLKCLK=fclk), Instance("BUFG", i_I=fclk[0], o_O=fclk0)]
+    host.specials += Instance("BUFG", i_I=host.ps.fclk0_pin, o_O=fclk0)
     platform.add_period_constraint(fclk0, 1e9 / 100e6)
     return fclk0, 100e6, Signal(reset=1)

@@ -4,6 +4,7 @@
 """Run the real-counter step regression and its isolated microcode defects."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import subprocess
@@ -12,6 +13,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+ENGINE = ROOT / "gptp-processor/hdl/top/KL_gptp_engine.sv"
 GENERATOR = ROOT / "gptp-processor/hdl/ucode/gen_gptp_ucode.py"
 
 
@@ -35,15 +37,16 @@ def plant(source: str, name: str, scope: str | None, old: str, new: str) -> str:
     return source[:start] + region.replace(old, new) + source[end:]
 
 
-def run(work: Path, generator: Path, mutants: bool) -> None:
-    """One compiled counter/engine model, independently generated ROM per arm."""
+def build(work: Path, engine: Path) -> Path:
+    """Compile the counter with this engine source; its ROM is read at the start of a run."""
     work.mkdir(parents=True, exist_ok=True)
     donor = ROOT / "gptp-processor/hdl"
     sources = [HERE / "gptp_plane_wrap.sv", ROOT / "hdl/ieee8021as/ptp_timestamp/timestamp_counter.sv"]
     sources.extend(donor / path for path in (
         "ucpu/gptp_ucpu_pkg.sv", "ucpu/KL_gptp_ucpu.sv",
         "wire/KL_gptp_rx_parser.sv", "wire/KL_gptp_tx_slot.sv",
-        "common/KL_gptp_timer.sv", "top/KL_gptp_engine.sv"))
+        "common/KL_gptp_timer.sv"))
+    sources.append(engine)
     binary = work / "obj/phc_step"
     command = [os.environ.get("VERILATOR", "verilator"), "--cc", "--exe", "--build", "-j",
                os.environ.get("VERILATOR_JOBS", "2"), "--top-module", "gptp_plane_wrap",
@@ -54,7 +57,35 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
                *map(str, sources), str(HERE / "sim_phc_step.cpp"), "-o", binary.name]
     if invoke(command, ROOT, work / "build.log"):
         raise RuntimeError("step regression compilation failed; see build.log")
+    return binary
+
+
+def judge(work: Path, name: str, program: str, assertion: str | None, binary: Path) -> str:
+    """Run one arm in a directory of its own: the lines it prints, or an error when it does not end as it must."""
+    directory = work / name
+    directory.mkdir(exist_ok=True)
+    script = directory / "generate.py"
+    script.write_text(program)
+    if invoke(["python3", str(script), "--clk-hz", "8000000", "-o", "gptp_ucode.hex"],
+              directory, directory / "generate.log"):
+        raise RuntimeError(f"{name}: generation failed")
+    rc = invoke([str(binary)], directory, directory / "run.log")
+    log = (directory / "run.log").read_text()
+    if assertion is None:
+        if rc != 0 or "RESULT: PASS" not in log:
+            raise RuntimeError(f"{name} step regression failed\n{log}")
+        return log if name == "clean" else f"PASS control {name}: every check passes\n"
+    if rc != 1 or f"[FAIL] {assertion}" not in log:
+        raise RuntimeError(f"{name}: required runtime assertion did not reject the defect")
+    return f"PASS planted defect {name}: {assertion}\n"
+
+
+def run(work: Path, generator: Path, mutants: bool) -> None:
+    """One compiled counter/engine model, independently generated ROM per arm. The arms run side by side, as many as
+    VERILATOR_JOBS allows; their lines come in the arms' order."""
+    binary = build(work, ENGINE)
     source = generator.read_text()
+    unmarked = set()                     # arms that run on an engine without its own mark for the rate window
     arms = [("clean", source, None)]
     if mutants:
         credit = '    p.emit("WRST", ra=RT, imm=RG_SCR | S_PDGOT, fmt=FMT_Q)\n'
@@ -70,11 +101,12 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
                        '    p.emit("WRST", ra=RT, imm=RG_SCR | S_PDGOT, fmt=FMT_Q)\n'
                        '    p.label("r571_skip")\n')
         arms.append(("nocease-control", plant(source, "nocease-control", "prog_tmr", cease, ""), None))
+        window = '    p.emit("WRST", ra=0, imm=RG_SCR | S_NR3, fmt=FMT_Q)\n'
         defects = (
-            # The engine refuses the wrong ratio of a window kept across the
-            # step (FPGA-gPTP #126), so what is left is one answer lost.
-            ("stale-rate-window", None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_NR3, fmt=FMT_Q)\n',
-             "", behind),
+            # The engine itself also ends the rate window at every step (#1343),
+            # so this defect takes both away. The engine then refuses the wrong
+            # ratio (FPGA-gPTP #126), and what is left is one answer lost.
+            ("stale-rate-window", None, window, "", behind),
             ("crossing-exchange", None, '    p.emit("RDST", rd=RT, imm=RG_SCR | S_PDSTEP, fmt=FMT_Q)\n',
              '    p.emit("MOVE", rd=RT, ra=0, imm=0)\n', "no invalid link-delay publication"),
             ("never-rearm-measurement", None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_PDSTEP, fmt=FMT_Q)\n',
@@ -93,30 +125,23 @@ def run(work: Path, generator: Path, mutants: bool) -> None:
             arms.append((name, plant(source, name, scope, old, new), assertion))
         # The same window with the refusal off as well: its wrong ratio is used.
         used = "stale-rate-window-used"
-        kept = plant(source, used, None, '    p.emit("WRST", ra=0, imm=RG_SCR | S_NR3, fmt=FMT_Q)\n', "")
+        kept = plant(source, used, None, window, "")
         refusal = '    p.emit("END")                                    # a step: lost\n'
         arms.append((used, plant(kept, used, None, refusal, ""), "asCapable never falls after step"))
-    for name, program, assertion in arms:
-        directory = work / name
-        directory.mkdir(exist_ok=True)
-        script = directory / "generate.py"
-        script.write_text(program)
-        if invoke(["python3", str(script), "--clk-hz", "8000000", "-o", "gptp_ucode.hex"],
-                  directory, directory / "generate.log"):
-            raise RuntimeError(f"{name}: generation failed")
-        rc = invoke([str(binary)], directory, directory / "run.log")
-        log = (directory / "run.log").read_text()
-        if assertion is None:
-            if name == "clean":
-                print(log, end="", flush=True)
-            if rc != 0 or "RESULT: PASS" not in log:
-                raise RuntimeError(f"{name} step regression failed")
-            if name != "clean":
-                print(f"PASS control {name}: every check passes", flush=True)
-        elif rc != 1 or f"[FAIL] {assertion}" not in log:
-            raise RuntimeError(f"{name}: required runtime assertion did not reject the defect")
-        else:
-            print(f"PASS planted defect {name}: {assertion}", flush=True)
+        # Two guards end the rate window at a servo step: the microcode's line and
+        # the engine's mark. Each alone holds, so taking one away must pass. The
+        # line is what holds in a parent that ties phc_step_eff_i to 0.
+        arms.append(("mark-alone-control", kept, None))
+        arms.append(("line-alone-control", source, None))
+        unmarked = {"stale-rate-window", used, "line-alone-control"}
+        altered = work / "unmarked/KL_gptp_engine.sv"
+        altered.parent.mkdir(exist_ok=True)
+        altered.write_text(plant(ENGINE.read_text(), "unmarked", None, "        nr3_void_r <= 1'b1;\n", ""))
+        binary_unmarked = build(altered.parent, altered)
+    with ThreadPoolExecutor(max_workers=max(1, int(os.environ.get("VERILATOR_JOBS", "2")))) as pool:
+        verdicts = pool.map(lambda arm: judge(work, *arm, binary_unmarked if arm[0] in unmarked else binary), arms)
+        for lines in verdicts:
+            print(lines, end="", flush=True)
     print(f"phc_step campaign: {len(arms)} checks: {len(arms)} PASS, 0 FAIL", flush=True)
 
 

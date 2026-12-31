@@ -24,7 +24,7 @@
 `default_nettype none
 `include "ethernet_events.svh"
 
-module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
+module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::*; #(
   parameter int TDATA_WIDTH = 64,
   parameter int MILAN_CLK_FREQ_HZ = 100_000_000, //! frequency of axis_clk
 
@@ -720,18 +720,10 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire [4:0]  cmap_slot_w;
   wire [23:0] cmap_l_w, cmap_r_w;
 
-  //! A write to the capture map for a changed audio map. It goes before a write of the register window at 0x900. A key
-  //! from N_STREAMS * 8 on is refused.
-  wire        aecp_odmap_wr_p_w;
-  wire [5:0]  aecp_odmap_wr_slot_w;
-  wire [12:0] aecp_odmap_wr_word_w;
-  logic       amap_edit_owr_p_r;
-  logic [5:0] amap_edit_owr_slot_r;
-  logic [12:0] amap_edit_owr_word_r;
-  logic       amap_edit_txn_active_r;
-  //! 1 from the reset until the maps have their boot values: the register window cannot write then (amap_boot_walk,
-  //! #658)
-  logic       amap_boot_busy_w;
+  //! A write to the capture map, from KL_chan_maps for every writer of the maps. A key from N_STREAMS * 8 on is refused.
+  wire map_capture_wr_t map_capture_wr_w;
+  //! one clock: an edit changed a map, whoever asked for it but KL_map_records' restore
+  wire        amap_edit_live_wr_p;
   //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants
   wire        aecp_dmap_dyn_w;
   wire        aecp_odmap_dyn_w;
@@ -822,21 +814,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .clk_i (axis_clk), .rst_n (axis_resetn),
     //! One key for each channel, N_STREAMS * 8 in all. The register's word is {en[15], src[14:12], half[8], idxh[7:4],
     //! idx[3:0]}.
-    .map_wr_en_i   ((aecp_odmap_wr_p_w &&
-                     32'(aecp_odmap_wr_slot_w) < N_STREAMS*8) ||
-                    (!aecp_odmap_wr_p_w && !amap_edit_txn_active_r
-                     && !amap_boot_busy_w && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     cfg_chmap_wr_side &&
-                     32'(cfg_chmap_wr_addr) < N_STREAMS*8)),
-    .map_wr_addr_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_slot_w[$clog2(N_STREAMS*8)-1:0]
-                    : cfg_chmap_wr_addr[$clog2(N_STREAMS*8)-1:0]),
-    .map_wr_data_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[8],
-                       cfg_chmap_wr_data[14:12], cfg_chmap_wr_data[7:4],
-                       cfg_chmap_wr_data[3:0]}),
+    .map_wr_en_i   (map_capture_wr_w.p && (32'(map_capture_wr_w.slot) < N_STREAMS*8)),
+    .map_wr_addr_i (map_capture_wr_w.slot[$clog2(N_STREAMS*8)-1:0]),
+    .map_wr_data_i (map_capture_wr_w.word),
     //! read back at 0x910 and 0x914; the request stands until map_rd_valid_o
     .map_rd_en_i   (cfg_chmap_rd_en && cfg_chmap_rd_side),
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(N_STREAMS*8)-1:0]),
@@ -1248,26 +1228,13 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire        mcsrv_ph_settled_w;
   wire        mcsrv_ps_invert_w;  //! MCSRV_CTRL 0x8FC[0] bench sign knob
   wire        mcsrv_auto_repair_w;//! MCSRV_CTRL 0x8FC[1] bench-gated DRP repair enable (default 0)
-  //! The channel maps (docs/CHANNEL_MAP_64.md). Two writers share the render map: a mapping command of a controller
-  //! (aecp_dmap_*) and the registers from 0x900 (cfg_chmap_*).
-  wire        aecp_dmap_wr_p_w;
-  wire [5:0]  aecp_dmap_wr_addr_w;
-  wire [7:0]  aecp_dmap_wr_word_w;
-  logic       amap_edit_iwr_p_r;
-  logic [5:0] amap_edit_iwr_addr_r;
-  logic [7:0] amap_edit_iwr_word_r;
+  //! The channel maps (docs/CHANNEL_MAP_64.md). A write to the render map comes from KL_chan_maps for every writer of the
+  //! maps. The registers from 0x900 (cfg_chmap_*) ask that module for one.
+  wire map_render_wr_t map_render_wr_w;
   wire        cfg_chmap_wr_en;
   wire        cfg_chmap_wr_side;
   wire [5:0]  cfg_chmap_wr_addr;
   wire [15:0] cfg_chmap_wr_data;
-  logic [6:0] cfg_chmap_rphys_w;
-  always_comb begin : cfg_chmap_rphys
-    cfg_chmap_rphys_w = 7'd0;
-    for (int k = 0; k < ADP_DMAP_IN_KEYS_C; k++) begin
-      if (cfg_chmap_wr_addr == 6'(k))
-        cfg_chmap_rphys_w = ADP_DMAP_IN_RPHYS_C[k];
-    end
-  end : cfg_chmap_rphys
   //! Reading the maps back (0x910, 0x914). CHMAP_WORD shows what software wrote last, and these show what the map
   //! holds. That tells a slot that is mapped but gets no samples from a slot that is only quiet.
   wire        cfg_chmap_rd_en;
@@ -2301,57 +2268,15 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   wire  [5:0] pp_ctr_word_w;
   wire [31:0] pp_ctr_data_w;
   wire        pp_ctr_wait_w;
-  //! GET_AUDIO_MAP
-  wire        pp_amap_req_w;
-  wire [15:0] pp_amap_desc_type_w;
-  wire [15:0] pp_amap_desc_index_w;
-  wire [15:0] pp_amap_map_index_w;
-  wire  [1:0] pp_amap_sel_w;
-  wire  [7:0] pp_amap_rec_w;
-  logic [63:0] pp_amap_data_w;
-  wire        pp_amap_wait_w;
-  //! ADD_AUDIO_MAPPINGS and REMOVE_AUDIO_MAPPINGS. The processor drives the ppo_ signals, and the server below reads
-  //! the pp_ ones. While the restore of the saved maps has the face (amr_own_r), those come from it, and the processor
-  //! waits. So a saved map passes the same checks as one from a controller (#637).
-  wire        ppo_amap_edit_req_w;
-  wire  [2:0] ppo_amap_edit_phase_w;
-  wire        ppo_amap_edit_remove_w;
-  wire [15:0] ppo_amap_edit_desc_type_w, ppo_amap_edit_desc_index_w;
-  wire [15:0] ppo_amap_edit_count_w;
-  wire  [7:0] ppo_amap_edit_rec_w;
-  wire [63:0] ppo_amap_edit_record_w;
-  wire        pp_amap_edit_req_w;
-  wire  [2:0] pp_amap_edit_phase_w;
-  wire        pp_amap_edit_remove_w;
-  wire [15:0] pp_amap_edit_desc_type_w, pp_amap_edit_desc_index_w;
-  wire [15:0] pp_amap_edit_count_w;
-  wire  [7:0] pp_amap_edit_rec_w;
-  wire [63:0] pp_amap_edit_record_w, pp_amap_edit_value_w;
-  logic [63:0] pp_amap_edit_data_w;
-  wire        pp_amap_edit_wait_w;
-  //! the restore's side, from KL_map_records
-  logic        amr_own_r;
-  //! hold_r: from the reset to the end of the maps' restore. run_w: the part of it after the processor's own restore.
-  //! rb_r: for one cycle, every map goes back to its reset value
+  //! GET_AUDIO_MAP, and ADD_AUDIO_MAPPINGS with REMOVE_AUDIO_MAPPINGS: the questions of the processor or the
+  //! firmware, and the answers of KL_chan_maps
+  wire mbx_amap_dp_req_t amap_req_w;
+  wire mbx_amap_dp_ans_t amap_ans_w;
+  wire mbx_edit_dp_req_t amap_edit_req_w;
+  wire mbx_edit_dp_ans_t amap_edit_ans_w;
+  //! from the reset to the end of the maps' restore; and the part of it after the processor's own restore
   logic        amr_rs_hold_r;
   logic        amr_rs_run_w;
-  logic        amr_rb_r;
-  logic        amr_ed_req_r;
-  logic  [2:0] amr_ed_phase_r;
-  logic        amr_ed_remove_r;
-  logic [15:0] amr_ed_type_r, amr_ed_index_r, amr_ed_count_r;
-  logic  [7:0] amr_ed_rec_r;
-  logic [63:0] amr_ed_record_r;
-  assign pp_amap_edit_req_w    = amr_own_r ? amr_ed_req_r : ppo_amap_edit_req_w;
-  assign pp_amap_edit_phase_w  = amr_own_r ? amr_ed_phase_r : ppo_amap_edit_phase_w;
-  assign pp_amap_edit_remove_w = amr_own_r ? amr_ed_remove_r : ppo_amap_edit_remove_w;
-  assign pp_amap_edit_desc_type_w  = amr_own_r ? amr_ed_type_r
-                                               : ppo_amap_edit_desc_type_w;
-  assign pp_amap_edit_desc_index_w = amr_own_r ? amr_ed_index_r
-                                               : ppo_amap_edit_desc_index_w;
-  assign pp_amap_edit_count_w  = amr_own_r ? amr_ed_count_r : ppo_amap_edit_count_w;
-  assign pp_amap_edit_rec_w    = amr_own_r ? amr_ed_rec_r : ppo_amap_edit_rec_w;
-  assign pp_amap_edit_record_w = amr_own_r ? amr_ed_record_r : ppo_amap_edit_record_w;
   // GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH
   wire        pp_gsi_req_w;
   wire  [1:0] pp_gsi_kind_w;
@@ -2506,16 +2431,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     assign pres_crf_c_w     = 1'b0;
     assign pres_crf_rb_ns_w = 32'd0;
   end
-  //! The crossbars' map RAMs, written by the block amap_edit_commit. The dyn levels say that the entity has dynamic
-  //! maps.
-  assign aecp_dmap_wr_p_w    = amap_edit_iwr_p_r;
-  assign aecp_dmap_wr_addr_w = amap_edit_iwr_addr_r;
-  assign aecp_dmap_wr_word_w = amap_edit_iwr_word_r;
+  //! the entity has dynamic maps on that side
   assign aecp_dmap_dyn_w     = |ADP_DMAP_IN_MASK_C;
-  assign aecp_odmap_wr_p_w    = amap_edit_owr_p_r;
-  assign aecp_odmap_wr_slot_w = amap_edit_owr_slot_r;
-  assign aecp_odmap_wr_word_w = amap_edit_owr_word_r;
-  assign aecp_odmap_dyn_w     = |ADP_DMAP_OUT_MASK_C;
+  assign aecp_odmap_dyn_w    = |ADP_DMAP_OUT_MASK_C;
 
   //! the one counter that aecp_diag_idx_w and mon_diag_col_w name
   wire [31:0] mon_diag_q_w;
@@ -2602,829 +2520,19 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
       .crf_pducnt_w        (crf_pducnt_w)
     );
 
-  // ---- the channel maps, and GET_AUDIO_MAP ----
-  //! A mapping joins one channel of a stream to one cluster of a Stream Port (IEEE 1722.1-2021 7.4.44). The input maps
-  //! are amap_in_store_r. The output maps are the capture crossbar's words (cmap_flat_w) with their owners, amap_out_*.
-  //!
-  //! amap_in_store_r has one byte for each input cluster of the entity, at its port's first cluster (PBASE) plus its
-  //! number in the port: [7] mapped, [6] 0 for a stream, [5:3] the stream, [2:0] its channel. An entry with [6] set
-  //! reads as not mapped. Every cluster has one channel, number 0. The render crossbar's RAM holds a copy, for the
-  //! clusters that it renders (ADP_DMAP_IN_RPHYS_C).
-  //!
-  //! The sizes come from the entity's shape. The processor looks for the port in the entity's descriptors first, so a
-  //! port that is not there never gets this far.
-  localparam int AMAP_IN_PORTS_C = ADP_DMAP_IN_NPORTS_C;
-  localparam int AMAP_IN_KEYS_C  = ADP_DMAP_IN_KEYS_C;
-  localparam int AMAP_IN_KEY_W_C = (AMAP_IN_KEYS_C <= 2)
-                                  ? 1 : $clog2(AMAP_IN_KEYS_C);
-  localparam logic [15:0] DESC_STREAM_PORT_IN_C = 16'h000E;  //! Table 7-1
-
-  logic [AMAP_IN_KEYS_C*8-1:0] amap_in_store_r;
-
-  localparam int AMAP_OUT_KEYS_C = N_STREAMS * 8;
-  localparam int AMAP_OUT_KEY_W_C = (AMAP_OUT_KEYS_C <= 2)
-                                   ? 1 : $clog2(AMAP_OUT_KEYS_C);
-  localparam int AMAP_OUT_PORTS_C = ADP_DMAP_OUT_NPORTS_C;
-  localparam logic [15:0] DESC_STREAM_PORT_OUT_C = 16'h000F;
-
-  //! Each place of the output maps, one for each channel of each stream: mapped or not, the port that owns it, and the
-  //! cluster's number in that port. Only the bits that such a number can have are stored (#1316). An owner is a port, or
-  //! a stream when software or the power-on maps wrote the place. A cluster is one that its port has: an edit with
-  //! another one is refused. In the split build that relies on the window's steady fields (g_sp_amap_enc below, #927).
-  function automatic int amap_out_clusters_max();
-    int m;
-    m = 2;  // one bit at least
-    for (int p = 0; p < AMAP_OUT_PORTS_C; p++)
-      if (32'(ADP_DMAP_OUT_PCLS_C[p]) > m) m = 32'(ADP_DMAP_OUT_PCLS_C[p]);
-    return m;
-  endfunction
-  localparam int AMAP_OUT_OWNERS_C    = (N_STREAMS > AMAP_OUT_PORTS_C) ? N_STREAMS : AMAP_OUT_PORTS_C;
-  localparam int AMAP_OUT_OWNER_W_C   = (AMAP_OUT_OWNERS_C <= 2) ? 1 : $clog2(AMAP_OUT_OWNERS_C);
-  localparam int AMAP_OUT_CLUSTER_W_C = $clog2(amap_out_clusters_max());
-  if ((N_STREAMS > 2**AMAP_OUT_OWNER_W_C) || (AMAP_OUT_PORTS_C > 2**AMAP_OUT_OWNER_W_C)) begin : g_amap_owner_check
-    $error("milan_datapath: %0d bits do not hold every owner of an output map's place", AMAP_OUT_OWNER_W_C);
-  end
-  for (genvar gp = 0; gp < AMAP_OUT_PORTS_C; gp++) begin : g_amap_cluster_check
-    if (32'(ADP_DMAP_OUT_PCLS_C[gp]) > 2**AMAP_OUT_CLUSTER_W_C) begin : g_too_narrow
-      $error("milan_datapath: %0d bits do not hold every cluster of output port %0d", AMAP_OUT_CLUSTER_W_C, gp);
-    end
-  end
-
-  logic [AMAP_OUT_KEYS_C-1:0]                      amap_out_owner_v_r;
-  logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0]   amap_out_owner_r;
-  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_r;
-  //! the same owners and clusters as the 16-bit numbers of a command, for every reader, benches too
-  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_owner_w;
-  wire [AMAP_OUT_KEYS_C*16-1:0] amap_out_cluster_w;
-  for (genvar gk = 0; gk < AMAP_OUT_KEYS_C; gk++) begin : g_amap_out_numbers
-    assign amap_out_owner_w[gk*16 +: 16]   = 16'(amap_out_owner_r[gk*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]);
-    assign amap_out_cluster_w[gk*16 +: 16] = 16'(amap_out_cluster_r[gk*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]);
-  end : g_amap_out_numbers
-
-  //! Which cluster of the port a capture word means, for a word that software writes over the CSR; top bit: found. The
-  //! first match in the port's table counts. A source that this build does not have has bit 12 clear, and matches
-  //! nothing.
-  function automatic logic [AMAP_OUT_CLUSTER_W_C:0] amap_out_cluster(
-      input logic [12:0] e, input logic [15:0] port_i);
-    logic [AMAP_OUT_CLUSTER_W_C:0] r;
-    begin
-      r = '0;
-      for (int p = 0; p < AMAP_OUT_PORTS_C; p++) begin
-        if (port_i == 16'(p)) begin
-          for (int c = 0; c < ADP_DMAP_OUT_NSRC_C; c++) begin
-            if (!r[AMAP_OUT_CLUSTER_W_C]
-                && (c >= 32'(ADP_DMAP_OUT_PCBASE_C[p]))
-                && (c < (32'(ADP_DMAP_OUT_PCBASE_C[p])
-                         + 32'(ADP_DMAP_OUT_PCLS_C[p])))
-                && e[12] && (ADP_DMAP_OUT_CSRC_C[c] == e))
-              r = {1'b1, AMAP_OUT_CLUSTER_W_C'(c - 32'(ADP_DMAP_OUT_PCBASE_C[p]))};
-          end
-        end
-      end
-      amap_out_cluster = r;
-    end
-  endfunction
-
-  KL_map_query #(
-      .AMAP_IN_PORTS_C        (AMAP_IN_PORTS_C),
-      .AMAP_IN_KEYS_C         (AMAP_IN_KEYS_C),
-      .AMAP_OUT_PORTS_C       (AMAP_OUT_PORTS_C),
-      .AMAP_OUT_KEYS_C        (AMAP_OUT_KEYS_C),
-      .AMAP_OUT_KEY_W_C       (AMAP_OUT_KEY_W_C),
-      .DESC_STREAM_PORT_IN_C  (DESC_STREAM_PORT_IN_C),
-      .DESC_STREAM_PORT_OUT_C (DESC_STREAM_PORT_OUT_C),
-      .ADP_DMAP_IN_PAGE_C     (ADP_DMAP_IN_PAGE_C),
-      .ADP_DMAP_IN_MASK_C     (ADP_DMAP_IN_MASK_C),
-      .ADP_DMAP_OUT_MASK_C    (ADP_DMAP_OUT_MASK_C),
-      .ADP_DMAP_IN_PBASE_C    (ADP_DMAP_IN_PBASE_C),
-      .ADP_DMAP_IN_PCLS_C     (ADP_DMAP_IN_PCLS_C),
-      .ADP_DMAP_IN_PNMAPS_C   (ADP_DMAP_IN_PNMAPS_C),
-      .ADP_DMAP_OUT_PCLS_C    (ADP_DMAP_OUT_PCLS_C)
-    ) u_map_query (
-      .axis_clk             (axis_clk),
-      .axis_resetn          (axis_resetn),
-      .pp_amap_req_w        (pp_amap_req_w),
-      .pp_amap_desc_type_w  (pp_amap_desc_type_w),
-      .pp_amap_desc_index_w (pp_amap_desc_index_w),
-      .pp_amap_map_index_w  (pp_amap_map_index_w),
-      .pp_amap_sel_w        (pp_amap_sel_w),
-      .pp_amap_rec_w        (pp_amap_rec_w),
-      .pp_amap_data_w       (pp_amap_data_w),
-      .pp_amap_wait_w       (pp_amap_wait_w),
-      .amap_in_store_r      (amap_in_store_r),
-      .amap_out_owner_v_r   (amap_out_owner_v_r),
-      .amap_out_owner_r     (amap_out_owner_w),
-      .amap_out_cluster_r   (amap_out_cluster_w),
-      .amr_rs_hold_r        (amr_rs_hold_r)
-    );
-
-  // ---- ADD_AUDIO_MAPPINGS and REMOVE_AUDIO_MAPPINGS ----
-  //! One command is one transaction on the edit face, in phases:
-  //!   0  open
-  //!   4  judge one mapping
-  //!   1  all have passed: is none of the command's output streams sending? If so, keep them from starting
-  //!   5  write one mapping
-  //!   2  finish, and answer whether a map changed
-  //!   3  give up
-  //! Nothing is written before every mapping has passed. A mapping that passes leaves a claim, the value that its place
-  //! will have, and the command's later mappings are judged against it: two that want different values in one place are
-  //! refused, and a REMOVE may name a mapping twice.
-  //!
-  //! While a transaction is open, software's map writes over the CSR do nothing, so no map changes between the check
-  //! and the write. The face waits only for the power-on maps and for the restore of the saved ones. When both have
-  //! ended they do not start again, so a command never waits between two writes. If the processor's restore never
-  //! ends, the face waits until the next reset.
-  logic        amap_edit_seen_r;
-  logic  [2:0] amap_edit_seen_phase_r;
-  logic  [7:0] amap_edit_seen_rec_r;
-  logic        amap_edit_remove_r;
-  logic [15:0] amap_edit_type_r, amap_edit_index_r, amap_edit_count_r;
-  logic        amap_edit_changed_r;
-  logic [AMAP_IN_KEYS_C-1:0] amap_edit_iclaim_v_r;
-  logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_word_r;
-  logic [AMAP_IN_KEYS_C*8-1:0] amap_edit_iclaim_expect_r;
-  logic [N_STREAMS*8-1:0] amap_edit_oclaim_v_r;
-  //! Arrays, not one long vector: as a vector, synthesis made an enable for each word and bit (832 at 8x8, 3,300 LUTs).
-  //! The words come from ADP_DMAP_OUT_CSRC_C: a bit that is 0 in the whole table needs no register (4 of 13 at 8x8).
-  logic [12:0] amap_edit_oclaim_word_r [N_STREAMS*8];
-  logic [12:0] amap_edit_oclaim_expect_r [N_STREAMS*8];
-  logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_edit_oclaim_cluster_r;
-  wire [N_STREAMS-1:0] amap_edit_out_claim_stream_w;
-  for (genvar ar = 0; ar < N_STREAMS; ar++) begin : g_amap_edit_resv
-    assign amap_edit_out_claim_stream_w[ar] =
-        |amap_edit_oclaim_v_r[ar*8 +: 8];
-  end
-
-  wire [15:0] amap_edit_si_w = pp_amap_edit_record_w[63:48];
-  wire [15:0] amap_edit_sc_w = pp_amap_edit_record_w[47:32];
-  wire [15:0] amap_edit_co_w = pp_amap_edit_record_w[31:16];
-  wire [15:0] amap_edit_cc_w = pp_amap_edit_record_w[15:0];
-
-  //! The capture word of one cluster of a port; [13] = the port has that cluster. Bit 12 is 0 if this build does not
-  //! have the source: the mapping is stored and reads back all the same.
-  function automatic logic [13:0] amap_edit_out_encode(
-      input logic [15:0] off_i, input logic [15:0] port_i);
-    logic [13:0] r;
-    begin
-      r = 14'd0;
-      for (int p = 0; p < AMAP_OUT_PORTS_C; p++) begin
-        if ((port_i == 16'(p))
-            && (32'(off_i) < 32'(ADP_DMAP_OUT_PCLS_C[p]))) begin
-          for (int c = 0; c < ADP_DMAP_OUT_NSRC_C; c++) begin
-            if (c == (32'(ADP_DMAP_OUT_PCBASE_C[p]) + 32'(off_i)))
-              r = {1'b1, ADP_DMAP_OUT_CSRC_C[c]};
-          end
-        end
-      end
-      amap_edit_out_encode = r;
-    end
-  endfunction
-
-  logic        amap_edit_context_w, amap_edit_dynamic_w;
-  logic        amap_edit_commit_ok_w;
-  logic        amap_edit_accept_w, amap_edit_in_key_v_w, amap_edit_out_key_v_w;
-  logic [AMAP_IN_KEY_W_C-1:0]  amap_edit_in_key_w;
-  logic [AMAP_OUT_KEY_W_C-1:0] amap_edit_out_key_w;
-  logic  [7:0] amap_edit_in_word_w, amap_edit_in_live_w;
-  logic [12:0] amap_edit_out_word_w, amap_edit_out_live_w;
-  logic        amap_edit_out_owner_v_w;
-  logic [15:0] amap_edit_out_owner_w;
-  logic [15:0] amap_edit_out_cluster_w;
-  logic [13:0] amap_edit_out_enc_w;
-
-  //! The word depends on the request alone, and its search is the slowest part of judging a mapping (#927). The
-  //! processor may raise req in the cycle in which the fields change, so there it is combinational. KL_mbx_cdc_window
-  //! has the fields steady one clock before req, so the split build registers the word and loses no cycle.
-  generate if (CTRL_SPLIT_P == 0) begin : g_af_amap_enc
-    assign amap_edit_out_enc_w = amap_edit_out_encode(amap_edit_co_w,
-                                                      pp_amap_edit_desc_index_w);
-  end else begin : g_sp_amap_enc
-    logic [13:0] enc_r;
-    always_ff @(posedge axis_clk or negedge axis_resetn) begin : amap_edit_enc_reg
-      if (!axis_resetn) enc_r <= 14'd0;
-      else              enc_r <= amap_edit_out_encode(amap_edit_co_w,
-                                                      pp_amap_edit_desc_index_w);
-    end : amap_edit_enc_reg
-    assign amap_edit_out_enc_w = enc_r;
-  end endgenerate
-
-  always_comb begin : amap_edit_validate
-    int unsigned ikey_c, okey_c, ipbase_c, ipcls_c;
-    logic [7:0] ibase_c, iexpect_c;
-    logic [12:0] obase_c, oexpect_c;
-    logic [15:0] obase_cluster_c;
-    logic istream_ok_c, ostream_ok_c, ostreaming_c;
-    logic iclaim_c, oclaim_c;
-
-    pp_amap_edit_data_w = 64'd0;
-    amap_edit_dynamic_w = 1'b0;
-    amap_edit_context_w = amap_edit_txn_active_r
-                          && (pp_amap_edit_remove_w == amap_edit_remove_r)
-                          && (pp_amap_edit_desc_type_w == amap_edit_type_r)
-                          && (pp_amap_edit_desc_index_w == amap_edit_index_r)
-                          && (pp_amap_edit_count_w == amap_edit_count_r);
-    amap_edit_commit_ok_w = amap_edit_context_w;
-    if (pp_amap_edit_desc_type_w == DESC_STREAM_PORT_OUT_C) begin
-      amap_edit_commit_ok_w = amap_edit_context_w
-                              && (32'(pp_amap_edit_desc_index_w)
-                                  < AMAP_OUT_PORTS_C);
-      for (int k = 0; k < N_STREAMS*8; k++) begin
-        if (amap_edit_oclaim_v_r[k]
-            && tkd_streaming_w[k/8])
-          amap_edit_commit_ok_w = 1'b0;
-      end
-    end
-    amap_edit_accept_w = 1'b0;
-    amap_edit_in_key_v_w = 1'b0;
-    amap_edit_out_key_v_w = 1'b0;
-    amap_edit_in_key_w = '0;
-    amap_edit_out_key_w = '0;
-    amap_edit_in_word_w = {1'b1, 1'b0, amap_edit_si_w[2:0],
-                           amap_edit_sc_w[2:0]};
-    amap_edit_out_word_w = amap_edit_out_enc_w[12:0];
-    amap_edit_in_live_w = 8'd0;
-    amap_edit_out_live_w = 13'd0;
-    amap_edit_out_owner_v_w = 1'b0;
-    amap_edit_out_owner_w = 16'd0;
-    amap_edit_out_cluster_w = 16'd0;
-    ikey_c = 0;
-    okey_c = 0;
-    ipbase_c = 0;
-    ipcls_c = 0;
-    ibase_c = 8'd0;
-    iexpect_c = 8'd0;
-    obase_c = 13'd0;
-    oexpect_c = 13'd0;
-    obase_cluster_c = 16'd0;
-    istream_ok_c = 1'b0;
-    ostream_ok_c = 1'b0;
-    ostreaming_c = 1'b0;
-    iclaim_c = 1'b0;
-    oclaim_c = 1'b0;
-
-    for (int p = 0; p < AMAP_IN_PORTS_C; p++) begin
-      if (pp_amap_edit_desc_index_w == 16'(p)) begin
-        ipbase_c = 32'(ADP_DMAP_IN_PBASE_C[p]);
-        ipcls_c = 32'(ADP_DMAP_IN_PCLS_C[p]);
-      end
-    end
-    //! A channel must exist in the build (SCH) and in the format that the stream has now (IEEE 1722.1-2021 7.4.45.2,
-    //! #67). Without the second, a mapping could name a channel that an earlier SET_STREAM_FORMAT took away.
-    for (int s = 0; s < ADP_DMAP_IN_NSTRIN_C; s++) begin
-      if ((amap_edit_si_w == 16'(s)) && ADP_DMAP_IN_SAAF_C[s]
-          && (32'(amap_edit_sc_w) < 32'(ADP_DMAP_IN_SCH_C[s]))
-          && ((s >= ACMP_SINKS_C) || !pp_aecp_fmt_in_v_w[s]
-              || (32'(amap_edit_sc_w)
-                  < 32'(pp_aecp_fmt_in_w[64*s + 22 +: 10]))))
-        istream_ok_c = 1'b1;
-    end
-    for (int s = 0; s < AMAP_OUT_PORTS_C; s++) begin
-      if ((amap_edit_si_w == 16'(s))
-          && (32'(amap_edit_sc_w) < 32'(ADP_DMAP_OUT_SCH_C[s]))
-          && ((s >= ACMP_SRC_C) || !pp_aecp_fmt_out_v_w[s]
-              || (32'(amap_edit_sc_w)
-                  < 32'(pp_aecp_fmt_out_w[64*s + 22 +: 10]))))
-        ostream_ok_c = 1'b1;
-    end
-    for (int s = 0; s < N_STREAMS; s++) begin
-      if (amap_edit_si_w == 16'(s))
-        ostreaming_c = tkd_streaming_w[s];
-    end
-
-    if ((pp_amap_edit_desc_type_w == DESC_STREAM_PORT_IN_C)
-        && (32'(pp_amap_edit_desc_index_w) < AMAP_IN_PORTS_C)
-        && (pp_amap_edit_desc_index_w < 16'd64)) begin
-      amap_edit_dynamic_w =
-          ADP_DMAP_IN_MASK_C[pp_amap_edit_desc_index_w[5:0]];
-    end else if ((pp_amap_edit_desc_type_w == DESC_STREAM_PORT_OUT_C)
-                 && (32'(pp_amap_edit_desc_index_w) < AMAP_OUT_PORTS_C)
-                 && (pp_amap_edit_desc_index_w < 16'd64)) begin
-      amap_edit_dynamic_w =
-          ADP_DMAP_OUT_MASK_C[pp_amap_edit_desc_index_w[5:0]];
-    end
-
-    if ((pp_amap_edit_desc_type_w == DESC_STREAM_PORT_IN_C)
-        && amap_edit_dynamic_w && (amap_edit_cc_w == 16'd0)
-        && (32'(amap_edit_co_w) < ipcls_c)
-        && istream_ok_c
-        && (amap_edit_si_w < 16'd8) && (amap_edit_sc_w < 16'd8)) begin
-      ikey_c = ipbase_c + 32'(amap_edit_co_w);
-      if (ikey_c < AMAP_IN_KEYS_C) begin
-        amap_edit_in_key_v_w = 1'b1;
-        amap_edit_in_key_w = AMAP_IN_KEY_W_C'(ikey_c);
-        amap_edit_in_live_w = amap_in_store_r[ikey_c*8 +: 8];
-        iclaim_c = amap_edit_iclaim_v_r[ikey_c];
-        ibase_c = iclaim_c ? amap_edit_iclaim_word_r[ikey_c*8 +: 8]
-                           : amap_in_store_r[ikey_c*8 +: 8];
-        iexpect_c = amap_edit_iclaim_expect_r[ikey_c*8 +: 8];
-        if (!pp_amap_edit_remove_w)
-          amap_edit_accept_w = iclaim_c
-                               ? (ibase_c == amap_edit_in_word_w)
-                               : (!ibase_c[7]
-                                  || (ibase_c == amap_edit_in_word_w));
-        else
-          amap_edit_accept_w = iclaim_c
-                               ? ((ibase_c == 8'd0)
-                                  && (iexpect_c == amap_edit_in_word_w))
-                               : (ibase_c == amap_edit_in_word_w);
-      end
-    end else if ((pp_amap_edit_desc_type_w == DESC_STREAM_PORT_OUT_C)
-                 && amap_edit_dynamic_w && amap_edit_out_enc_w[13]
-                 && (amap_edit_cc_w == 16'd0)
-                 && (32'(amap_edit_si_w) < N_STREAMS)
-                 && (amap_edit_sc_w < 16'd8) && ostream_ok_c) begin
-      okey_c = 32'(amap_edit_si_w) * 8 + 32'(amap_edit_sc_w);
-      if (okey_c < N_STREAMS*8) begin
-        amap_edit_out_key_v_w = 1'b1;
-        amap_edit_out_key_w = AMAP_OUT_KEY_W_C'(okey_c);
-        amap_edit_out_live_w = cmap_flat_w[okey_c*13 +: 13];
-        amap_edit_out_owner_v_w = amap_out_owner_v_r[okey_c];
-        amap_edit_out_owner_w = amap_out_owner_w[okey_c*16 +: 16];
-        amap_edit_out_cluster_w = amap_out_cluster_w[okey_c*16 +: 16];
-        oclaim_c = amap_edit_oclaim_v_r[okey_c];
-        obase_c = oclaim_c ? amap_edit_oclaim_word_r[okey_c]
-                           : cmap_flat_w[okey_c*13 +: 13];
-        obase_cluster_c = oclaim_c
-                          ? 16'(amap_edit_oclaim_cluster_r[okey_c*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])
-                          : amap_out_cluster_w[okey_c*16 +: 16];
-        oexpect_c = amap_edit_oclaim_expect_r[okey_c];
-        if (!pp_amap_edit_remove_w)
-          amap_edit_accept_w = !ostreaming_c
-                               && (oclaim_c
-                               ? ((obase_c == amap_edit_out_word_w)
-                                  && (obase_cluster_c == amap_edit_co_w))
-                               : (!amap_edit_out_owner_v_w
-                                  || (amap_edit_out_owner_v_w
-                                      && (amap_edit_out_owner_w
-                                          == pp_amap_edit_desc_index_w)
-                                      && (amap_edit_out_cluster_w
-                                          == amap_edit_co_w)
-                                      && (obase_c == amap_edit_out_word_w))));
-        else
-          amap_edit_accept_w = !ostreaming_c
-                               && (oclaim_c
-                               ? ((obase_c == 13'd0)
-                                  && (oexpect_c == amap_edit_out_word_w)
-                                  && (obase_cluster_c == amap_edit_co_w))
-                               : (amap_edit_out_owner_v_w
-                                  && (amap_edit_out_owner_w
-                                      == pp_amap_edit_desc_index_w)
-                                  && (amap_edit_out_cluster_w
-                                      == amap_edit_co_w)
-                                  && (obase_c == amap_edit_out_word_w)));
-      end
-    end
-
-    unique case (pp_amap_edit_phase_w)
-      3'd0: pp_amap_edit_data_w[0] = amap_edit_dynamic_w;
-      3'd1: pp_amap_edit_data_w[0] = amap_edit_commit_ok_w;
-      3'd2: pp_amap_edit_data_w[0] = amap_edit_context_w
-                                            && amap_edit_changed_r;
-      3'd3: pp_amap_edit_data_w[0] = 1'b1;
-      3'd4: pp_amap_edit_data_w[0] = amap_edit_context_w
-                                            && (pp_amap_edit_rec_w
-                                                < amap_edit_count_r[7:0])
-                                            && amap_edit_accept_w;
-      3'd5: pp_amap_edit_data_w[0] = amap_edit_context_w;
-      default: pp_amap_edit_data_w = 64'd0;
-    endcase
-  end : amap_edit_validate
-
-  assign pp_amap_edit_wait_w = amap_boot_busy_w;
-
-  //! A new step of the face: req rises, or the phase or the mapping's number changes while it stands.
-  logic amap_edit_beat_w;
-  logic amap_edit_in_change_w, amap_edit_out_change_w;
-  logic amap_edit_live_wr_p;
-  assign amap_edit_beat_w = pp_amap_edit_req_w
-                           && (!amap_edit_seen_r
-                               || (amap_edit_seen_phase_r != pp_amap_edit_phase_w)
-                               || (amap_edit_seen_rec_r != pp_amap_edit_rec_w));
-  assign amap_edit_in_change_w = amap_edit_in_key_v_w
-      && amap_edit_iclaim_v_r[amap_edit_in_key_w]
-      && (amap_edit_in_live_w
-          != amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8]);
-  assign amap_edit_out_change_w = amap_edit_out_key_v_w
-      && amap_edit_oclaim_v_r[amap_edit_out_key_w]
-      && ((amap_edit_out_live_w
-           != amap_edit_oclaim_word_r[amap_edit_out_key_w])
-          || (amap_edit_out_owner_v_w != !amap_edit_remove_r)
-          || (!amap_edit_remove_r
-              && ((amap_edit_out_owner_w != amap_edit_index_r)
-                  || (amap_edit_out_cluster_w
-                      != 16'(amap_edit_oclaim_cluster_r[
-                           amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C])))));
-  //! a change that must be saved; what the restore of the saved maps writes is none
-  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r
-      && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w
-      && (amap_edit_in_change_w || amap_edit_out_change_w);
-
-  wire [12:0] cfg_cmap_entry_w = {cfg_chmap_wr_data[15],
-                                   cfg_chmap_wr_data[8],
-                                   cfg_chmap_wr_data[14:12],
-                                   cfg_chmap_wr_data[7:4],
-                                   cfg_chmap_wr_data[3:0]};
-  wire [15:0] cfg_cmap_port_w = 16'(32'(cfg_chmap_wr_addr) / 8);
-  wire [AMAP_OUT_CLUSTER_W_C:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
-                                                                     cfg_cmap_port_w);
-
-  // ---- the maps at power-on (#658) ----
-  //! At power-on, channel c of each stream maps to cluster c of its own port, as far as the stream, the port and the
-  //! format have both. A controller could have added each of these mappings. They are the stores' reset value.
-  //!
-  //! amap_boot_r is 1 from the reset until the processor's restore has ended. Until then the stores follow the formats:
-  //! if a restored format has fewer channels, the mappings of the missing ones go away (Milan v1.2 5.4.2.7). No
-  //! controller can be registered yet, so nobody is told, and nothing is saved. A restore that never ends, or never
-  //! starts, keeps the maps in this state until the next reset. In the split build the firmware reports that end
-  //! (i_ctl_face.restore), so it must not wait for the maps first.
-  //!
-  //! amap_boot_walk copies the stores to the crossbars' RAMs, one place a cycle, over and over, and once more after
-  //! that end. Meanwhile edits wait and software's map writes do nothing, so stores and RAMs agree before the first
-  //! edit. The restore of the saved maps (KL_map_records) follows and holds both off in the same way.
-
-  //! the channels of a stream's default format; 0 for a stream that is not there
-  function automatic logic [9:0] amap_decl_ch(input logic out_i,
-                                              input int s_i);
-    logic [9:0] r;
-    r = 10'd0;
-    for (int k = 0; k < ADP_STRIN_NFMT_C; k++)
-      if (!out_i && (k == s_i)) r = ADP_STRIN_FMT_C[k][31:22];
-    for (int k = 0; k < ADP_STROUT_NFMT_C; k++)
-      if (out_i && (k == s_i)) r = ADP_STROUT_FMT_C[k][31:22];
-    return r;
-  endfunction
-
-  //! the input maps at power-on
-  function automatic logic [AMAP_IN_KEYS_C*8-1:0] amap_in_image();
-    logic [AMAP_IN_KEYS_C*8-1:0] r;
-    r = '0;
-    for (int p = 0; p < AMAP_IN_PORTS_C; p++)
-      for (int c = 0; c < 8; c++)
-        if (ADP_DMAP_IN_MASK_C[p] && (p < 8) && (p < ADP_DMAP_IN_NSTRIN_C)
-            && ADP_DMAP_IN_SAAF_C[p]
-            && (c < 32'(ADP_DMAP_IN_PCLS_C[p]))
-            && (c < 32'(ADP_DMAP_IN_SCH_C[p]))
-            && (c < 32'(amap_decl_ch(1'b0, p)))
-            && ((32'(ADP_DMAP_IN_PBASE_C[p]) + c) < AMAP_IN_KEYS_C))
-          r[(32'(ADP_DMAP_IN_PBASE_C[p]) + c)*8 +: 8] = {2'b10, 3'(p), 3'(c)};
-    if (INPUT_LOOPBACK_P != 0)
-      for (int p = 0; p < AMAP_IN_PORTS_C; p++)
-        for (int c = 0; c < 8; c++)
-          if ((INPUT_LOOP_FIRST_C + 8*p + c < AMAP_IN_KEYS_C)
-              && (c < 32'(ADP_DMAP_IN_SCH_C[p]))
-              && (c < 32'(amap_decl_ch(1'b0, p))))
-            r[(INPUT_LOOP_FIRST_C + 8*p + c)*8 +: 8] = {2'b10, 3'(p), 3'(c)};
-    return r;
-  endfunction
-
-  //! the output places that are mapped at power-on
-  function automatic logic [AMAP_OUT_KEYS_C-1:0] amap_out_image();
-    logic [AMAP_OUT_KEYS_C-1:0] r;
-    r = '0;
-    for (int p = 0; p < AMAP_OUT_PORTS_C; p++)
-      for (int c = 0; c < 8; c++)
-        if (ADP_DMAP_OUT_MASK_C[p] && (p < N_STREAMS)
-            && (c < 32'(ADP_DMAP_OUT_PCLS_C[p]))
-            && (c < 32'(ADP_DMAP_OUT_SCH_C[p]))
-            && (c < 32'(amap_decl_ch(1'b1, p)))
-            && ((32'(ADP_DMAP_OUT_PCBASE_C[p]) + c) < ADP_DMAP_OUT_NSRC_C))
-          r[p*8 + c] = 1'b1;
-    return r;
-  endfunction
-
-  //! their capture words
-  function automatic logic [AMAP_OUT_KEYS_C*13-1:0] amap_out_words();
-    logic [AMAP_OUT_KEYS_C*13-1:0] r;
-    r = '0;
-    for (int p = 0; p < AMAP_OUT_PORTS_C; p++)
-      for (int c = 0; c < 8; c++)
-        if ((p < N_STREAMS)
-            && ((32'(ADP_DMAP_OUT_PCBASE_C[p]) + c) < ADP_DMAP_OUT_NSRC_C))
-          r[(p*8 + c)*13 +: 13] =
-              ADP_DMAP_OUT_CSRC_C[32'(ADP_DMAP_OUT_PCBASE_C[p]) + c];
-    return r;
-  endfunction
-
-  localparam logic [AMAP_IN_KEYS_C*8-1:0] AMAP_IN_IMAGE_C = amap_in_image();
-  localparam logic [AMAP_OUT_KEYS_C-1:0] AMAP_OUT_IMAGE_C = amap_out_image();
-  localparam logic [AMAP_OUT_KEYS_C*13-1:0] AMAP_OUT_WORDS_C = amap_out_words();
-
-  //! the port and the cluster of each mapped output place; 0 for the others
-  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] amap_out_owner_of(
-      input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*AMAP_OUT_OWNER_W_C-1:0] r;
-    for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C] = v_i[k] ? AMAP_OUT_OWNER_W_C'(k / 8) : '0;
-    return r;
-  endfunction
-  function automatic logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] amap_out_cluster_of(
-      input logic [AMAP_OUT_KEYS_C-1:0] v_i);
-    logic [AMAP_OUT_KEYS_C*AMAP_OUT_CLUSTER_W_C-1:0] r;
-    for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      r[k*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C] = v_i[k] ? AMAP_OUT_CLUSTER_W_C'(k % 8) : '0;
-    return r;
-  endfunction
-
-  //! each stream's channels in the format that it has now
-  logic [9:0] amap_in_ch_w  [AMAP_IN_PORTS_C];
-  logic [9:0] amap_out_ch_w [N_STREAMS];
-  always_comb begin : amap_boot_channels
-    for (int s = 0; s < AMAP_IN_PORTS_C; s++) begin
-      amap_in_ch_w[s] = amap_decl_ch(1'b0, s);
-      if ((s < ACMP_SINKS_C) && pp_aecp_fmt_in_v_w[s])
-        amap_in_ch_w[s] = pp_aecp_fmt_in_w[64*s + 22 +: 10];
-    end
-    for (int s = 0; s < N_STREAMS; s++) begin
-      amap_out_ch_w[s] = amap_decl_ch(1'b1, s);
-      if ((s < ACMP_SRC_C) && pp_aecp_fmt_out_v_w[s])
-        amap_out_ch_w[s] = pp_aecp_fmt_out_w[64*s + 22 +: 10];
-    end
-  end : amap_boot_channels
-
-  //! the power-on maps, less the channels that these formats do not have
-  logic [AMAP_IN_KEYS_C*8-1:0] amap_in_boot_w;
-  logic [AMAP_OUT_KEYS_C-1:0]  amap_out_boot_w;
-  always_comb begin : amap_boot_clip
-    amap_in_boot_w = '0;
-    for (int k = 0; k < AMAP_IN_KEYS_C; k++)
-      for (int s = 0; s < AMAP_IN_PORTS_C; s++)
-        if (AMAP_IN_IMAGE_C[k*8 + 7]
-            && (32'(AMAP_IN_IMAGE_C[k*8 + 3 +: 3]) == s)
-            && (32'(AMAP_IN_IMAGE_C[k*8 +: 3]) < 32'(amap_in_ch_w[s])))
-          amap_in_boot_w[k*8 +: 8] = AMAP_IN_IMAGE_C[k*8 +: 8];
-    amap_out_boot_w = '0;
-    for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      if (AMAP_OUT_IMAGE_C[k] && ((k % 8) < 32'(amap_out_ch_w[k / 8])))
-        amap_out_boot_w[k] = 1'b1;
-  end : amap_boot_clip
-
-  //! The walk over the places: amap_boot_r until the restore's end, amap_boot_last_r for one more pass from 0, and
-  //! amap_boot_drain_r for the cycle in which the last write reaches the RAM.
-  localparam int AMAP_BOOT_KEYS_C = (AMAP_IN_KEYS_C > AMAP_OUT_KEYS_C)
-                                  ? AMAP_IN_KEYS_C : AMAP_OUT_KEYS_C;
-  localparam int AMAP_BOOT_KW_C = (AMAP_BOOT_KEYS_C <= 2)
-                                ? 1 : $clog2(AMAP_BOOT_KEYS_C);
-  logic                      amap_boot_r, amap_boot_last_r, amap_boot_drain_r;
-  logic [AMAP_BOOT_KW_C-1:0] amap_boot_k_r;
-  wire amap_boot_wrap_w = (32'(amap_boot_k_r) == AMAP_BOOT_KEYS_C - 1);
-  wire amap_boot_wr_w   = amap_boot_r || amap_boot_last_r;
-  //! edits wait for the walk, and then for the restore of the saved maps
-  wire amap_sweep_busy_w = amap_boot_wr_w || amap_boot_drain_r;
-  assign amap_boot_busy_w = amap_sweep_busy_w || amr_rs_hold_r;
-
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amap_boot_walk
-    if (!axis_resetn) begin
-      amap_boot_r       <= 1'b1;
-      amap_boot_last_r  <= 1'b0;
-      amap_boot_drain_r <= 1'b0;
-      amap_boot_k_r     <= '0;
-    end else begin
-      amap_boot_drain_r <= amap_boot_last_r && amap_boot_wrap_w;
-      if (amap_boot_r && (pp_restore_done_w || pp_restore_closed_w)) begin
-        amap_boot_r      <= 1'b0;
-        amap_boot_last_r <= 1'b1;
-        amap_boot_k_r    <= '0;
-      end else if (amr_rb_r) begin
-        //! the stores go back to the power-on maps in this cycle (#637), so one more pass takes them to the RAMs
-        amap_boot_k_r    <= '0;
-        amap_boot_last_r <= amr_rb_r;
-      end else if (amap_boot_wr_w) begin
-        amap_boot_k_r <= amap_boot_wrap_w ? '0
-                                          : amap_boot_k_r + AMAP_BOOT_KW_C'(1);
-        if (amap_boot_wrap_w) amap_boot_last_r <= 1'b0;
-      end
-    end
-  end : amap_boot_walk
-
-  //! what the walk writes: an input to its place in the render RAM, if it has one; an output's capture word, 0 if not
-  //! mapped
-  logic        amap_boot_iwr_w, amap_boot_owr_w;
-  logic  [5:0] amap_boot_iaddr_w;
-  logic  [7:0] amap_boot_iword_w;
-  logic [12:0] amap_boot_oword_w;
-  always_comb begin : amap_boot_slot
-    amap_boot_iwr_w = 1'b0;
-    amap_boot_iaddr_w = 6'd0;
-    amap_boot_iword_w = 8'd0;
-    amap_boot_owr_w = 1'b0;
-    amap_boot_oword_w = 13'd0;
-    for (int k = 0; k < AMAP_IN_KEYS_C; k++)
-      if ((32'(amap_boot_k_r) == k) && aecp_dmap_dyn_w
-          && ADP_DMAP_IN_RPHYS_C[k][6]) begin
-        amap_boot_iwr_w = 1'b1;
-        amap_boot_iaddr_w = ADP_DMAP_IN_RPHYS_C[k][5:0];
-        amap_boot_iword_w = amap_in_store_r[k*8 +: 8];
-      end
-    for (int k = 0; k < AMAP_OUT_KEYS_C; k++)
-      if ((32'(amap_boot_k_r) == k) && aecp_odmap_dyn_w) begin
-        amap_boot_owr_w = 1'b1;
-        amap_boot_oword_w = amap_out_owner_v_r[k]
-                          ? AMAP_OUT_WORDS_C[k*13 +: 13] : 13'd0;
-      end
-  end : amap_boot_slot
-
-  if (INPUT_LOOPBACK_P != 0) begin : g_input_invalidation
-    logic invalidate_r;
-    wire edit_change_w = pp_amap_edit_req_w && amap_edit_beat_w
-        && (pp_amap_edit_phase_w == 3'd5)
-        && amap_edit_context_w && amap_edit_in_change_w;
-    wire direct_change_w = !pp_amap_edit_req_w && !amap_edit_txn_active_r
-        && !amap_boot_busy_w && !aecp_locked
-        && cfg_chmap_wr_en && !cfg_chmap_wr_side
-        && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)
-        && (amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8]
-            != {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-                cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]});
-    wire restore_change_w = (amap_boot_r || amr_rb_r)
-        && (amap_in_store_r != amap_in_boot_w);
-    always_ff @(posedge axis_clk or negedge axis_resetn) begin : invalidate_input
-      if (!axis_resetn) invalidate_r <= 1'b1;
-      else invalidate_r <= edit_change_w || direct_change_w || restore_change_w;
-    end : invalidate_input
-    assign input_loop_invalidate_w = invalidate_r;
-  end else begin : g_no_input_invalidation
-    assign input_loop_invalidate_w = 1'b0;
-  end
-
-  always_ff @(posedge axis_clk or negedge axis_resetn) begin : amap_edit_commit
-    if (!axis_resetn) begin
-      amap_edit_seen_r <= 1'b0;
-      amap_edit_seen_phase_r <= 3'd0;
-      amap_edit_seen_rec_r <= 8'd0;
-      amap_edit_txn_active_r <= 1'b0;
-      amap_edit_remove_r <= 1'b0;
-      amap_edit_type_r <= 16'd0;
-      amap_edit_index_r <= 16'd0;
-      amap_edit_count_r <= 16'd0;
-      amap_edit_changed_r <= 1'b0;
-      amap_edit_iclaim_v_r <= '0;
-      amap_edit_iclaim_word_r <= '0;
-      amap_edit_iclaim_expect_r <= '0;
-      amap_edit_oclaim_v_r <= '0;
-      amap_edit_oclaim_word_r <= '{default: '0};
-      amap_edit_oclaim_expect_r <= '{default: '0};
-      amap_edit_oclaim_cluster_r <= '0;
-      amap_edit_out_resv_r <= '0;
-      amap_in_store_r <= AMAP_IN_IMAGE_C;
-      amap_out_owner_v_r <= AMAP_OUT_IMAGE_C;
-      amap_out_owner_r <= amap_out_owner_of(AMAP_OUT_IMAGE_C);
-      amap_out_cluster_r <= amap_out_cluster_of(AMAP_OUT_IMAGE_C);
-      amap_edit_iwr_p_r <= 1'b0;
-      amap_edit_iwr_addr_r <= 6'd0;
-      amap_edit_iwr_word_r <= 8'd0;
-      amap_edit_owr_p_r <= 1'b0;
-      amap_edit_owr_slot_r <= 6'd0;
-      amap_edit_owr_word_r <= 13'd0;
-    end else begin
-      amap_edit_iwr_p_r <= 1'b0;
-      amap_edit_owr_p_r <= 1'b0;
-      //! the walk of the power-on maps; edits wait meanwhile
-      if (amap_boot_wr_w && amap_boot_iwr_w) begin
-        amap_edit_iwr_p_r <= 1'b1;
-        amap_edit_iwr_addr_r <= amap_boot_iaddr_w;
-        amap_edit_iwr_word_r <= amap_boot_iword_w;
-      end
-      if (amap_boot_wr_w && amap_boot_owr_w) begin
-        amap_edit_owr_p_r <= 1'b1;
-        amap_edit_owr_slot_r <= 6'(amap_boot_k_r);
-        amap_edit_owr_word_r <= amap_boot_oword_w;
-      end
-      if (!pp_amap_edit_req_w) begin
-        amap_edit_seen_r <= 1'b0;
-      end else if (amap_edit_beat_w) begin
-        amap_edit_seen_r <= 1'b1;
-        amap_edit_seen_phase_r <= pp_amap_edit_phase_w;
-        amap_edit_seen_rec_r <= pp_amap_edit_rec_w;
-        unique case (pp_amap_edit_phase_w)
-          3'd0: begin
-            amap_edit_txn_active_r <= amap_edit_dynamic_w;
-            amap_edit_remove_r <= pp_amap_edit_remove_w;
-            amap_edit_type_r <= pp_amap_edit_desc_type_w;
-            amap_edit_index_r <= pp_amap_edit_desc_index_w;
-            amap_edit_count_r <= pp_amap_edit_count_w;
-            amap_edit_changed_r <= 1'b0;
-            amap_edit_iclaim_v_r <= '0;
-            amap_edit_iclaim_word_r <= '0;
-            amap_edit_iclaim_expect_r <= '0;
-            amap_edit_oclaim_v_r <= '0;
-            amap_edit_oclaim_word_r <= '{default: '0};
-            amap_edit_oclaim_expect_r <= '{default: '0};
-            amap_edit_oclaim_cluster_r <= '0;
-            amap_edit_out_resv_r <= '0;
-          end
-          3'd1: begin
-            if (amap_edit_commit_ok_w
-                && (amap_edit_type_r == DESC_STREAM_PORT_OUT_C))
-              amap_edit_out_resv_r <= amap_edit_out_claim_stream_w;
-            else
-              amap_edit_out_resv_r <= '0;
-          end
-          3'd2, 3'd3: begin
-            amap_edit_txn_active_r <= 1'b0;
-            amap_edit_out_resv_r <= '0;
-          end
-          3'd4: begin
-            if (amap_edit_context_w && amap_edit_accept_w
-                && (pp_amap_edit_rec_w < amap_edit_count_r[7:0])) begin
-              if (amap_edit_in_key_v_w
-                  && !amap_edit_iclaim_v_r[amap_edit_in_key_w]) begin
-                amap_edit_iclaim_v_r[amap_edit_in_key_w] <= 1'b1;
-                amap_edit_iclaim_expect_r[amap_edit_in_key_w*8 +: 8]
-                  <= amap_edit_in_word_w;
-                amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8]
-                  <= amap_edit_remove_r ? 8'd0 : amap_edit_in_word_w;
-              end else if (amap_edit_out_key_v_w
-                           && !amap_edit_oclaim_v_r[amap_edit_out_key_w]) begin
-                amap_edit_oclaim_v_r[amap_edit_out_key_w] <= 1'b1;
-                amap_edit_oclaim_expect_r[amap_edit_out_key_w]
-                  <= amap_edit_out_word_w;
-                amap_edit_oclaim_word_r[amap_edit_out_key_w]
-                  <= amap_edit_remove_r ? 13'd0 : amap_edit_out_word_w;
-                amap_edit_oclaim_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
-                  <= AMAP_OUT_CLUSTER_W_C'(amap_edit_co_w);
-              end
-            end
-          end
-          3'd5: begin
-            if (amap_edit_context_w && amap_edit_in_change_w) begin
-              amap_in_store_r[amap_edit_in_key_w*8 +: 8]
-                <= amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8];
-              if (ADP_DMAP_IN_RPHYS_C[amap_edit_in_key_w][6]) begin
-                amap_edit_iwr_p_r <= 1'b1;
-                amap_edit_iwr_addr_r
-                  <= ADP_DMAP_IN_RPHYS_C[amap_edit_in_key_w][5:0];
-                amap_edit_iwr_word_r
-                  <= amap_edit_iclaim_word_r[amap_edit_in_key_w*8 +: 8];
-              end
-              amap_edit_changed_r <= 1'b1;
-            end else if (amap_edit_context_w && amap_edit_out_change_w) begin
-              amap_edit_owr_p_r <= 1'b1;
-              amap_edit_owr_slot_r <= 6'(amap_edit_out_key_w);
-              amap_edit_owr_word_r
-                <= amap_edit_oclaim_word_r[amap_edit_out_key_w];
-              amap_out_owner_v_r[amap_edit_out_key_w]
-                <= !amap_edit_remove_r;
-              amap_out_owner_r[amap_edit_out_key_w*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
-                <= amap_edit_remove_r ? '0 : AMAP_OUT_OWNER_W_C'(amap_edit_index_r);
-              amap_out_cluster_r[amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
-                <= amap_edit_remove_r ? '0
-                                      : amap_edit_oclaim_cluster_r[
-                                          amap_edit_out_key_w*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C];
-              amap_edit_changed_r <= 1'b1;
-            end
-          end
-          default: ;
-        endcase
-      end
-      if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
-          && !amap_boot_busy_w && !aecp_locked
-          && cfg_chmap_wr_en && cfg_chmap_wr_side
-          && (32'(cfg_chmap_wr_addr) < AMAP_OUT_KEYS_C)) begin
-        amap_out_owner_v_r[
-          cfg_chmap_wr_addr[AMAP_OUT_KEY_W_C-1:0]]
-          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C];
-        amap_out_owner_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_OWNER_W_C +: AMAP_OUT_OWNER_W_C]
-          <= AMAP_OUT_OWNER_W_C'(32'(cfg_chmap_wr_addr) / 8);
-        amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
-          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0];
-      end
-      if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
-          && !amap_boot_busy_w && !aecp_locked
-          && cfg_chmap_wr_en && !cfg_chmap_wr_side
-          && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)) begin
-        amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8]
-          <= {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-              cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]};
-      end
-      //! the power-on maps; amr_rb_r puts them back when the restore of the saved maps fails (#637)
-      if (amap_boot_r || amr_rb_r) begin
-        amap_in_store_r <= amap_in_boot_w;
-        amap_out_owner_v_r <= amap_out_boot_w;
-        amap_out_owner_r <= amap_out_owner_of(amap_out_boot_w);
-        amap_out_cluster_r <= amap_out_cluster_of(amap_out_boot_w);
-      end
-    end
-  end : amap_edit_commit
-
-  // ---- saved maps (#637) ----
-  localparam int AMR_NI_C = AMAP_IN_PORTS_C;
-  localparam int AMR_NO_C = AMAP_OUT_PORTS_C;
-  localparam int AMR_NR_C = AMR_NI_C + AMR_NO_C;
-  //! KL_map_records has the same check, but the split build does not have KL_map_records.
-  if ((AMAP_OUT_KEYS_C > 127) || (AMR_NO_C > 127) || (ADP_TALKER_SRC_C < N_STREAMS)
-      || (AMR_RS_TMO_MS_P > 2000) || (AMR_RS_AGG_MS_P > 2000)
-      || (AMR_MEM_TMO_MS_P > 2000)) begin : g_amr_shape_check
-    $error("milan_datapath: a channel-map set this shape allows would not fit its record or the map writer's cursors, or a map writer deadline exceeds its 11-bit millisecond count");
-  end
+  //! the saved maps, all-fabric build only: to and from the saved-state memory, through KL_pp_shadow
   logic  [7:0] amr_rid_w;
   logic [15:0] amr_plen_w;
   logic  [7:0] amr_fbyte_w;
-  //! to and from the saved-state memory, through KL_pp_shadow
   logic        amr_req_r, amr_we_r, amr_abort_r;
   logic        amr_wvalid_w, amr_rready_w;
   logic        mrec_gnt_w, mrec_wready_w, mrec_rvalid_w;
   logic        mrec_done_w, mrec_err_w;
   logic  [7:0] mrec_rdata_w;
+  logic [ADP_DMAP_IN_NPORTS_C + ADP_DMAP_OUT_NPORTS_C-1:0] amr_dirty_r;
+  logic        amr_alarm_r;
+  //! the input maps, one byte for each cluster
+  logic [ADP_DMAP_IN_KEYS_C*8-1:0] amap_in_store_r;
 
   //! one tick each millisecond, for its timers
   localparam int AMR_MSW_C = (AMR_MS_CYC_P <= 2) ? 1 : $clog2(AMR_MS_CYC_P);
@@ -3441,125 +2549,104 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     end
   end : amr_ms_tick
 
-  logic [AMR_NR_C-1:0] amr_dirty_r;
-  logic        amr_alarm_r;
-  //! the restore failed and every map went back; it read at least one valid record
-  logic        amr_rs_fail_r, amr_rs_valid_r;
-  //! In the split build the firmware keeps the maps and their saved state, and writes them through the edit face
-  //! (#665), so this engine is not built. The maps still wait for the power-on walk above.
-  generate if (CTRL_SPLIT_P == 0) begin : g_af_amr
-  KL_map_records #(
-      .AMR_NI_C               (AMR_NI_C),
-      .AMR_NO_C               (AMR_NO_C),
-      .AMR_NR_C               (AMR_NR_C),
-      .AMAP_IN_KEYS_C         (AMAP_IN_KEYS_C),
-      .AMAP_OUT_KEYS_C        (AMAP_OUT_KEYS_C),
-      .N_STREAMS              (N_STREAMS),
-      .ADP_TALKER_SRC_C       (ADP_TALKER_SRC_C),
-      .DESC_STREAM_PORT_IN_C  (DESC_STREAM_PORT_IN_C),
-      .DESC_STREAM_PORT_OUT_C (DESC_STREAM_PORT_OUT_C),
-      .ADP_DMAP_IN_MASK_C     (ADP_DMAP_IN_MASK_C),
-      .ADP_DMAP_OUT_MASK_C    (ADP_DMAP_OUT_MASK_C),
-      .ADP_DMAP_IN_PBASE_C    (ADP_DMAP_IN_PBASE_C),
-      .ADP_DMAP_IN_PCLS_C     (ADP_DMAP_IN_PCLS_C),
-      .ADP_DMAP_OUT_PCLS_C    (ADP_DMAP_OUT_PCLS_C),
-      .AMR_RS_TMO_MS_P        (AMR_RS_TMO_MS_P),
-      .AMR_RS_AGG_MS_P        (AMR_RS_AGG_MS_P),
-      .AMR_MEM_TMO_MS_P       (AMR_MEM_TMO_MS_P)
-    ) u_map_records (
-      .axis_clk               (axis_clk),
-      .axis_resetn            (axis_resetn),
-      .amr_tick_r             (amr_tick_r),
-      .pp_restore_go_w        (pp_restore_go_w),
-      .pp_restore_done_w      (pp_restore_done_w),
-      .pp_restore_closed_w    (pp_restore_closed_w),
-      .pp_restore_rb_w        (pp_restore_rb_w),
-      .pp_rs_cause_w          (pp_rs_cause_w),
-      .amap_in_store_r        (amap_in_store_r),
-      .amap_out_owner_v_r     (amap_out_owner_v_r),
-      .amap_out_owner_r       (amap_out_owner_w),
-      .amap_out_cluster_r     (amap_out_cluster_w),
-      .amap_in_boot_w         (amap_in_boot_w),
-      .amap_out_boot_w        (amap_out_boot_w),
-      .amap_sweep_busy_w      (amap_sweep_busy_w),
-      .amap_edit_live_wr_p    (amap_edit_live_wr_p),
-      .amap_edit_type_r       (amap_edit_type_r),
-      .amap_edit_index_r      (amap_edit_index_r),
-      .amap_edit_txn_active_r (amap_edit_txn_active_r),
-      .pp_amap_edit_req_w     (pp_amap_edit_req_w),
-      .pp_amap_edit_data_w    (pp_amap_edit_data_w[0]),
-      .amr_own_r              (amr_own_r),
-      .amr_ed_req_r           (amr_ed_req_r),
-      .amr_ed_phase_r         (amr_ed_phase_r),
-      .amr_ed_remove_r        (amr_ed_remove_r),
-      .amr_ed_type_r          (amr_ed_type_r),
-      .amr_ed_index_r         (amr_ed_index_r),
-      .amr_ed_count_r         (amr_ed_count_r),
-      .amr_ed_rec_r           (amr_ed_rec_r),
-      .amr_ed_record_r        (amr_ed_record_r),
-      .amr_rs_hold_r          (amr_rs_hold_r),
-      .amr_rs_run_w           (amr_rs_run_w),
-      .amr_rb_r               (amr_rb_r),
-      .amr_rs_fail_r          (amr_rs_fail_r),
-      .amr_rs_valid_r         (amr_rs_valid_r),
-      .amr_req_r              (amr_req_r),
-      .amr_we_r               (amr_we_r),
-      .amr_abort_r            (amr_abort_r),
-      .amr_rid_w              (amr_rid_w),
-      .amr_plen_w             (amr_plen_w),
-      .amr_wvalid_w           (amr_wvalid_w),
-      .amr_fbyte_w            (amr_fbyte_w),
-      .amr_rready_w           (amr_rready_w),
-      .mrec_gnt_w             (mrec_gnt_w),
-      .mrec_wready_w          (mrec_wready_w),
-      .mrec_rvalid_w          (mrec_rvalid_w),
-      .mrec_rdata_w           (mrec_rdata_w),
-      .mrec_done_w            (mrec_done_w),
-      .mrec_err_w             (mrec_err_w),
-      .amr_dirty_r            (amr_dirty_r),
-      .amr_alarm_r            (amr_alarm_r)
-    );
-  end else begin : g_sp_amr
-    assign amr_rs_hold_r = 1'b0;
-    assign amr_rs_fail_r = 1'b0;
-    assign amr_rs_valid_r = 1'b0;
-    assign amr_rb_r = 1'b0;
-    assign amr_own_r = 1'b0;
-    assign amr_req_r = 1'b0;
-    assign amr_we_r = 1'b0;
-    assign amr_abort_r = 1'b0;
-    assign amr_ed_req_r = 1'b0;
-    assign amr_ed_phase_r = 3'd0;
-    assign amr_ed_remove_r = 1'b0;
-    assign amr_ed_type_r = 16'd0;
-    assign amr_ed_index_r = 16'd0;
-    assign amr_ed_count_r = 16'd0;
-    assign amr_ed_rec_r = 8'd0;
-    assign amr_ed_record_r = 64'd0;
-    assign amr_dirty_r = '0;
-    assign amr_alarm_r = 1'b0;
-    assign amr_rs_run_w = 1'b0;
-    //! nothing reads these here
-    assign amr_rid_w = 8'd0;
-    assign amr_plen_w = 16'd0;
-    assign amr_wvalid_w = 1'b0;
-    assign amr_fbyte_w = 8'd0;
-    assign amr_rready_w = 1'b0;
-    //! read only so that lint does not report them
-    wire unused_record_face_w;
-    assign unused_record_face_w = ^{amr_rid_w, amr_plen_w, amr_wvalid_w, amr_fbyte_w, amr_rready_w,
-                                    mrec_gnt_w, mrec_wready_w, mrec_rvalid_w, mrec_rdata_w,
-                                    mrec_done_w, mrec_err_w};
-  end endgenerate
+  // ---- the channel maps, and GET_AUDIO_MAP ----
+  //! The maps, their edits, their values at power-on and the saved ones are in KL_chan_maps.
+  wire map_csr_wr_t map_csr_wr_w;
+  assign map_csr_wr_w.en   = cfg_chmap_wr_en;
+  assign map_csr_wr_w.side = cfg_chmap_wr_side;
+  assign map_csr_wr_w.addr = cfg_chmap_wr_addr;
+  assign map_csr_wr_w.data = cfg_chmap_wr_data;
 
-  //! PP_STAT's restore bits cover both restores, the processor's and the one of the maps (#637). done waits for the
-  //! second, so what software reads is final. The register's causes are the processor's alone. blank says that both
-  //! ended, neither failed and neither found a valid record, so a memory error never looks like a first boot.
-  assign pp_stat_busy_w  = pp_restore_busy_w || (pp_restore_done_w && amr_rs_hold_r);
-  assign pp_stat_done_w  = pp_restore_done_w && !amr_rs_hold_r;
-  assign pp_stat_fail_w  = pp_restore_fail_w || amr_rs_fail_r;
-  assign pp_stat_blank_w = pp_restore_blank_w && !amr_rs_hold_r
-                           && !amr_rs_fail_r && !amr_rs_valid_r;
+  KL_chan_maps #(
+      .N_STREAMS             (N_STREAMS),
+      .CTRL_SPLIT_P          (CTRL_SPLIT_P),
+      .INPUT_LOOPBACK_P      (INPUT_LOOPBACK_P),
+      .INPUT_LOOP_FIRST_C    (INPUT_LOOP_FIRST_C),
+      .ACMP_SINKS_C          (ACMP_SINKS_C),
+      .ACMP_SRC_C            (ACMP_SRC_C),
+      .ADP_TALKER_SRC_C      (ADP_TALKER_SRC_C),
+      .AMR_RS_TMO_MS_P       (AMR_RS_TMO_MS_P),
+      .AMR_RS_AGG_MS_P       (AMR_RS_AGG_MS_P),
+      .AMR_MEM_TMO_MS_P      (AMR_MEM_TMO_MS_P),
+      .ADP_DMAP_IN_KEYS_C    (ADP_DMAP_IN_KEYS_C),
+      .ADP_DMAP_IN_PAGE_C    (ADP_DMAP_IN_PAGE_C),
+      .ADP_DMAP_IN_NPORTS_C  (ADP_DMAP_IN_NPORTS_C),
+      .ADP_DMAP_IN_NSTRIN_C  (ADP_DMAP_IN_NSTRIN_C),
+      .ADP_DMAP_OUT_NPORTS_C (ADP_DMAP_OUT_NPORTS_C),
+      .ADP_DMAP_OUT_NSRC_C   (ADP_DMAP_OUT_NSRC_C),
+      .ADP_STRIN_NFMT_C      (ADP_STRIN_NFMT_C),
+      .ADP_STROUT_NFMT_C     (ADP_STROUT_NFMT_C),
+      .ADP_DMAP_IN_MASK_C    (ADP_DMAP_IN_MASK_C),
+      .ADP_DMAP_OUT_MASK_C   (ADP_DMAP_OUT_MASK_C),
+      .ADP_DMAP_IN_PBASE_C   (ADP_DMAP_IN_PBASE_C),
+      .ADP_DMAP_IN_PCLS_C    (ADP_DMAP_IN_PCLS_C),
+      .ADP_DMAP_IN_PNMAPS_C  (ADP_DMAP_IN_PNMAPS_C),
+      .ADP_DMAP_IN_RPHYS_C   (ADP_DMAP_IN_RPHYS_C),
+      .ADP_DMAP_IN_SAAF_C    (ADP_DMAP_IN_SAAF_C),
+      .ADP_DMAP_IN_SCH_C     (ADP_DMAP_IN_SCH_C),
+      .ADP_DMAP_OUT_PCLS_C   (ADP_DMAP_OUT_PCLS_C),
+      .ADP_DMAP_OUT_PCBASE_C (ADP_DMAP_OUT_PCBASE_C),
+      .ADP_DMAP_OUT_SCH_C    (ADP_DMAP_OUT_SCH_C),
+      .ADP_DMAP_OUT_CSRC_C   (ADP_DMAP_OUT_CSRC_C),
+      .ADP_STRIN_FMT_C       (ADP_STRIN_FMT_C),
+      .ADP_STROUT_FMT_C      (ADP_STROUT_FMT_C)
+    ) u_chan_maps (
+      .axis_clk                (axis_clk),
+      .axis_resetn             (axis_resetn),
+      .i_amap_req              (amap_req_w),
+      .o_amap_ans              (amap_ans_w),
+      .i_edit_req              (amap_edit_req_w),
+      .o_edit_ans              (amap_edit_ans_w),
+      .i_csr_wr                (map_csr_wr_w),
+      .o_render_wr             (map_render_wr_w),
+      .o_capture_wr            (map_capture_wr_w),
+      .amap_edit_live_wr_p     (amap_edit_live_wr_p),
+      .aecp_locked             (aecp_locked),
+      .cmap_flat_w             (cmap_flat_w),
+      .tkd_streaming_w         (tkd_streaming_w),
+      .pp_aecp_fmt_in_v_w      (pp_aecp_fmt_in_v_w),
+      .pp_aecp_fmt_in_w        (pp_aecp_fmt_in_w),
+      .pp_aecp_fmt_out_v_w     (pp_aecp_fmt_out_v_w),
+      .pp_aecp_fmt_out_w       (pp_aecp_fmt_out_w),
+      .amap_in_store_r         (amap_in_store_r),
+      .amap_edit_out_resv_r    (amap_edit_out_resv_r),
+      .input_loop_invalidate_w (input_loop_invalidate_w),
+      .pp_restore_busy_w       (pp_restore_busy_w),
+      .pp_restore_done_w       (pp_restore_done_w),
+      .pp_restore_fail_w       (pp_restore_fail_w),
+      .pp_restore_blank_w      (pp_restore_blank_w),
+      .pp_restore_closed_w     (pp_restore_closed_w),
+      .pp_stat_busy_w          (pp_stat_busy_w),
+      .pp_stat_done_w          (pp_stat_done_w),
+      .pp_stat_fail_w          (pp_stat_fail_w),
+      .pp_stat_blank_w         (pp_stat_blank_w),
+      .amr_tick_r              (amr_tick_r),
+      .pp_restore_go_w         (pp_restore_go_w),
+      .pp_restore_rb_w         (pp_restore_rb_w),
+      .pp_rs_cause_w           (pp_rs_cause_w),
+      .amr_rs_hold_r           (amr_rs_hold_r),
+      .amr_rs_run_w            (amr_rs_run_w),
+      .amr_req_r               (amr_req_r),
+      .amr_we_r                (amr_we_r),
+      .amr_abort_r             (amr_abort_r),
+      .amr_rid_w               (amr_rid_w),
+      .amr_plen_w              (amr_plen_w),
+      .amr_wvalid_w            (amr_wvalid_w),
+      .amr_fbyte_w             (amr_fbyte_w),
+      .amr_rready_w            (amr_rready_w),
+      .mrec_gnt_w              (mrec_gnt_w),
+      .mrec_wready_w           (mrec_wready_w),
+      .mrec_rvalid_w           (mrec_rvalid_w),
+      .mrec_rdata_w            (mrec_rdata_w),
+      .mrec_done_w             (mrec_done_w),
+      .mrec_err_w              (mrec_err_w),
+      .amr_dirty_r             (amr_dirty_r),
+      .amr_alarm_r             (amr_alarm_r)
+    );
+  if (CTRL_SPLIT_P != 0) begin : g_sp_unused_records
+    //! read only so that lint does not report them: only KL_pp_shadow uses them, and the split build does not have it
+    wire unused_records_w = ^{amr_rs_hold_r, amr_req_r, amr_we_r, amr_abort_r, amr_rid_w, amr_plen_w, amr_wvalid_w, amr_fbyte_w, amr_rready_w, amr_dirty_r, amr_alarm_r};
+  end
 
   logic [ACMP_SINKS_C-1:0]  pp_aecp_strm_started_w;
   //! the answers to GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH, and the check of SET_STREAM_FORMAT
@@ -4733,7 +3820,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
   end
   KL_render_queue #(
     .INPUT_LOOPBACK_P (INPUT_LOOPBACK_P),
-    .INPUT_KEYS_P (AMAP_IN_KEYS_C),
+    .INPUT_KEYS_P (ADP_DMAP_IN_KEYS_C),
     .INPUT_FIRST_P (INPUT_LOOP_FIRST_C),
     .INPUT_CH_P (INPUT_LOOP_CH_C),
     .N_STREAMS_P    (N_STREAMS),
@@ -4799,25 +3886,11 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     .wire_chans_i (rq_wire_chans_w),
     //! after the stage has given its samples, so they are played in the same tick
     .tick_i (rq_render_tick_p_w),
-    //! From the edit server or, while no transaction is open, from software (0x900). A cluster without a place here is
-    //! dropped: its number cut to the address would hit another output. The compares have 32 bits, so they hold for any
-    //! CHMAP_PHYS_C.
-    .map_wr_en_i   ((aecp_dmap_wr_p_w &&
-                     32'(aecp_dmap_wr_addr_w) < CHMAP_PHYS_C) ||
-                    (!aecp_dmap_wr_p_w && !amap_edit_txn_active_r
-                     && !amap_boot_busy_w && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     !cfg_chmap_wr_side &&
-                     cfg_chmap_rphys_w[6]
-                     && (32'(cfg_chmap_rphys_w[5:0]) < CHMAP_PHYS_C))),
-    .map_wr_addr_i (aecp_dmap_wr_p_w
-                    ? aecp_dmap_wr_addr_w[$clog2(CHMAP_PHYS_C)-1:0]
-                    : cfg_chmap_rphys_w[$clog2(CHMAP_PHYS_C)-1:0]),
-    //! Software's word has 16 bits (docs/CHANNEL_MAP_64.md): this is mapped, source, stream, channel. The edit server's
-    //! word has that form already.
-    .map_wr_data_i (aecp_dmap_wr_p_w ? aecp_dmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-                       cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]}),
+    //! A place that this crossbar has not is dropped: its number cut to the address would hit another output. The
+    //! compare has 32 bits, so it holds for any CHMAP_PHYS_C.
+    .map_wr_en_i   (map_render_wr_w.p && (32'(map_render_wr_w.addr) < CHMAP_PHYS_C)),
+    .map_wr_addr_i (map_render_wr_w.addr[$clog2(CHMAP_PHYS_C)-1:0]),
+    .map_wr_data_i (map_render_wr_w.word),
     //! for CHMAP_SNAP; rmap_rd_valid_r is its valid bit
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(CHMAP_PHYS_C)-1:0]),
     .map_rd_data_o (rmap_rd_data_w),
@@ -5722,25 +4795,25 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
       .ctr_change_desc_type_i (pp_ctr_evt_type_w),
       .ctr_change_desc_index_i(pp_ctr_evt_index_w),
       //! GET_AUDIO_MAP, and the changes of the maps
-      .amap_req_o        (pp_amap_req_w),
-      .amap_desc_type_o  (pp_amap_desc_type_w),
-      .amap_desc_index_o (pp_amap_desc_index_w),
-      .amap_map_index_o  (pp_amap_map_index_w),
-      .amap_sel_o        (pp_amap_sel_w),
-      .amap_rec_o        (pp_amap_rec_w),
-      .amap_data_i       (pp_amap_data_w),
-      .amap_wait_i       (pp_amap_wait_w),
-      .amap_edit_req_o   (ppo_amap_edit_req_w),
-      .amap_edit_phase_o (ppo_amap_edit_phase_w),
-      .amap_edit_remove_o(ppo_amap_edit_remove_w),
-      .amap_edit_desc_type_o(ppo_amap_edit_desc_type_w),
-      .amap_edit_desc_index_o(ppo_amap_edit_desc_index_w),
-      .amap_edit_count_o (ppo_amap_edit_count_w),
-      .amap_edit_rec_o   (ppo_amap_edit_rec_w),
-      .amap_edit_record_o(ppo_amap_edit_record_w),
-      .amap_edit_value_o (pp_amap_edit_value_w),
-      .amap_edit_data_i  (pp_amap_edit_data_w),
-      .amap_edit_wait_i  (pp_amap_edit_wait_w),
+      .amap_req_o        (amap_req_w.req),
+      .amap_desc_type_o  (amap_req_w.q.desc_type),
+      .amap_desc_index_o (amap_req_w.q.desc_index),
+      .amap_map_index_o  (amap_req_w.q.map_index),
+      .amap_sel_o        (amap_req_w.q.sel),
+      .amap_rec_o        (amap_req_w.q.rec),
+      .amap_data_i       (amap_ans_w.data),
+      .amap_wait_i       (amap_ans_w.waiting),
+      .amap_edit_req_o   (amap_edit_req_w.req),
+      .amap_edit_phase_o (amap_edit_req_w.q.phase),
+      .amap_edit_remove_o(amap_edit_req_w.q.remove),
+      .amap_edit_desc_type_o(amap_edit_req_w.q.desc_type),
+      .amap_edit_desc_index_o(amap_edit_req_w.q.desc_index),
+      .amap_edit_count_o (amap_edit_req_w.q.count),
+      .amap_edit_rec_o   (amap_edit_req_w.q.rec),
+      .amap_edit_record_o(amap_edit_req_w.q.record),
+      .amap_edit_value_o (amap_edit_req_w.q.value),
+      .amap_edit_data_i  (amap_edit_ans_w.data),
+      .amap_edit_wait_i  (amap_edit_ans_w.waiting),
       .amap_live_wr_i    (amap_edit_live_wr_p),
       //! the saved maps, on the way to the memory (#637)
       .mrec_req_i        (amr_req_r),
@@ -6030,25 +5103,10 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*; #(
     assign pp_ctr_word_w              = i_ctl_ctr_req.q.word;
     assign o_ctl_ctr_ans.data         = pp_ctr_data_w;
     assign o_ctl_ctr_ans.waiting      = pp_ctr_wait_w;
-    assign pp_amap_req_w              = i_ctl_amap_req.req;
-    assign pp_amap_desc_type_w        = i_ctl_amap_req.q.desc_type;
-    assign pp_amap_desc_index_w       = i_ctl_amap_req.q.desc_index;
-    assign pp_amap_map_index_w        = i_ctl_amap_req.q.map_index;
-    assign pp_amap_sel_w              = i_ctl_amap_req.q.sel;
-    assign pp_amap_rec_w              = i_ctl_amap_req.q.rec;
-    assign o_ctl_amap_ans.data        = pp_amap_data_w;
-    assign o_ctl_amap_ans.waiting     = pp_amap_wait_w;
-    assign ppo_amap_edit_req_w        = i_ctl_edit_req.req;
-    assign ppo_amap_edit_phase_w      = i_ctl_edit_req.q.phase;
-    assign ppo_amap_edit_remove_w     = i_ctl_edit_req.q.remove;
-    assign ppo_amap_edit_desc_type_w  = i_ctl_edit_req.q.desc_type;
-    assign ppo_amap_edit_desc_index_w = i_ctl_edit_req.q.desc_index;
-    assign ppo_amap_edit_count_w      = i_ctl_edit_req.q.count;
-    assign ppo_amap_edit_rec_w        = i_ctl_edit_req.q.rec;
-    assign ppo_amap_edit_record_w     = i_ctl_edit_req.q.record;
-    assign pp_amap_edit_value_w       = i_ctl_edit_req.q.value;
-    assign o_ctl_edit_ans.data        = pp_amap_edit_data_w;
-    assign o_ctl_edit_ans.waiting     = pp_amap_edit_wait_w;
+    assign amap_req_w                 = i_ctl_amap_req;
+    assign o_ctl_amap_ans             = amap_ans_w;
+    assign amap_edit_req_w            = i_ctl_edit_req;
+    assign o_ctl_edit_ans             = amap_edit_ans_w;
     assign pp_gsi_req_w               = i_ctl_gsi_req.req;
     assign pp_gsi_kind_w              = i_ctl_gsi_req.q.kind;
     assign pp_gsi_desc_type_w         = i_ctl_gsi_req.q.desc_type;

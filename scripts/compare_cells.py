@@ -26,9 +26,12 @@ or the top that --top names, fresh, and Yosys writes the design out just before 
                      sides are the same with it;
   touched modules    their cells after mapping, all instances together, may
                      differ by at most 0.1 % of the parent's whole count;
-  tools              both sides must have used the sv2v and the Yosys that
+  tools              both sides must use the sv2v and the Yosys that
                      .github/workflows/rtl-fast.yml pins. run.sh puts
-                     ~/.local/bin first in PATH, so another sv2v is easily used;
+                     ~/.local/bin first in PATH, so another sv2v is easily used.
+                     This tool looks for the pinned ones there and in PATH, and
+                     gives both sides a HOME that holds these two. It refuses
+                     before it starts when one is missing;
   files              the design before mapping must hold every module of the
                      statistics, so a cut file is no evidence.
 
@@ -57,6 +60,8 @@ import io
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -295,8 +300,45 @@ def require_pin(tool: str, used: str | None, pinned: str, source: str) -> None:
         raise NoEvidence(f"{source}: {tool} {used or 'of an unknown version'}, but CI pins {pinned}")
 
 
-def start(checkout: Path, work: Path, top: str) -> subprocess.Popen[bytes]:
-    """run.sh of one checkout, started, with every file it leaves under `work`."""
+def installed(tool: str) -> dict[str, str]:
+    """Every `tool` in ~/.local/bin and in PATH, in that order: its path and the version it says."""
+    found = {}
+    for folder in [str(Path.home() / ".local/bin"), *os.get_exec_path()]:
+        path = Path(folder, tool)
+        if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+            continue
+        try:
+            said = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=60, check=False).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            said = ""
+        version = re.match(rf"{tool} v?(\d\S*)", said, re.I)
+        found[str(path)] = version[1] if version else "of an unknown version"
+    return found
+
+
+def pinned_home(home: Path, pinned: tuple[str, str]) -> list[str]:
+    """Make `home` a HOME in which run.sh finds the pinned sv2v and Yosys first; their own paths.
+
+    The base's run.sh is as old as the base, so the choice is made here and not by an option of run.sh."""
+    chosen = {}
+    for tool, version in zip(("sv2v", "yosys"), pinned):
+        found = installed(tool)
+        right = [path for path, said in found.items() if said == version.lstrip("v")]
+        if not right:
+            there = ", ".join(f"{path} {said}" for path, said in found.items())
+            raise NoEvidence(f"CI pins {tool} {version}, and PATH and ~/.local/bin hold {there or 'none'}")
+        chosen[tool] = right[0]
+    folder = home / ".local/bin"
+    folder.mkdir(parents=True)
+    for tool, path in chosen.items():
+        # A script and not a link: a tool may look for its own files beside the name it was started by.
+        (folder / tool).write_text(f'#!/bin/sh\nexec {shlex.quote(path)} "$@"\n')
+        (folder / tool).chmod(0o755)
+    return list(chosen.values())
+
+
+def start(checkout: Path, work: Path, top: str, home: Path) -> subprocess.Popen[bytes]:
+    """run.sh of one checkout, started with this HOME, with every file it leaves under `work`."""
     work.mkdir(parents=True)
     il = work / "premap.il"
     if re.search(r"[\s;\"']", str(il)):
@@ -305,8 +347,8 @@ def start(checkout: Path, work: Path, top: str) -> subprocess.Popen[bytes]:
         return subprocess.Popen(
             ["bash", str(checkout / "syn/yosys/run.sh"), "--top", top, "--no-structural",
              "--cache", str(work / "cache")],
-            cwd=checkout, env={**os.environ, "YOSYS_SYNTH": SYNTH.format(top=top, il=il)}, stdout=log,
-            stderr=subprocess.STDOUT)
+            cwd=checkout, env={**os.environ, "HOME": str(home), "YOSYS_SYNTH": SYNTH.format(top=top, il=il)},
+            stdout=log, stderr=subprocess.STDOUT)
 
 
 def read_side(work: Path, pinned: tuple[str, str], top: str) -> Side:
@@ -327,7 +369,8 @@ def compare(base: Path, head: Path, moved: list[str], work: Path, top: str = TOP
     """Synthesise both checkouts, print the report and the verdict; exit status 0, 1 or 2."""
     try:
         pinned = pins()
-        runs = {side: start(checkout.resolve(), work / side, top)
+        tools = pinned_home(work.resolve() / "home", pinned)
+        runs = {side: start(checkout.resolve(), work / side, top, work.resolve() / "home")
                 for side, checkout in (("base", base), ("head", head))}
         failed = [side for side, run in runs.items() if run.wait() != 0]
         if failed:
@@ -337,7 +380,7 @@ def compare(base: Path, head: Path, moved: list[str], work: Path, top: str = TOP
     except (NoEvidence, OSError) as error:
         print(f"NO EVIDENCE: {error}", file=sys.stderr)
         return 2
-    for line in report:
+    for line in [f"tools: {', '.join(tools)}", *report]:
         print(line)
     for problem in problems:
         print(f"REFUSED: {problem}")
@@ -525,13 +568,16 @@ def text_box(parameters: str) -> str:
             "module milan_datapath(input a, output y);\n  box u_box (.a(a), .y(y));\nendmodule\n")
 
 
-#: run.sh as this tool uses it, for one Verilog file. STUB_SV2V is the version it says it used.
+#: run.sh as this tool uses it, for one Verilog file. It takes its tools as run.sh does, and says that it used the
+#: sv2v it finds, or the version in STUB_SV2V.
 STUB = """#!/usr/bin/env bash
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 [ "$1 $3 $4" = "--top --no-structural --cache" ]
+export PATH="$HOME/.local/bin:$PATH"
+touch "$here/started"
 mkdir -p "$5/entry"
-echo "   sv2v: sv2v $STUB_SV2V (a stand-in)"
+echo "   sv2v: ${STUB_SV2V:-$(sv2v --version)} (a stand-in)"
 yosys -q -p "read_verilog $here/top.v; $YOSYS_SYNTH -top $2; tee -q -o $5/entry/stat.json stat -top $2 -json"
 [ ! -e "$here/cut" ] || sed -i '/^module .*sum$/,$d' "$5/../premap.il"
 """
@@ -766,10 +812,19 @@ def _pin_arm(arms: Arms) -> None:
                f"exit {status}: {said.getvalue()}")
 
 
+def _fake(folder: Path, tool: str, version: str) -> None:
+    """A `tool` in `folder` that says this version and does nothing else."""
+    folder.mkdir(parents=True)
+    (folder / tool).write_text(f"#!/bin/sh\necho '{tool} {version}'\n")
+    (folder / tool).chmod(0o755)
+
+
 def _whole_tool(base: str, head: str, moved: list[str], sv2v: str, *, top: str = TOP,
                 cut: bool = False) -> subprocess.CompletedProcess[str]:
-    """This tool run on two small checkouts with these sources. `cut` shortens the head's design before mapping."""
+    """This tool run on two small checkouts with these sources, whose run.sh says that it used this sv2v.
+    `cut` shortens the head's design before mapping."""
     with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
+        _fake(Path(scratch, "home/.local/bin"), "sv2v", pins()[0])
         for side, text in (("p", base), ("c", head)):
             stub = Path(scratch, side, "syn/yosys/run.sh")
             stub.parent.mkdir(parents=True)
@@ -780,8 +835,49 @@ def _whole_tool(base: str, head: str, moved: list[str], sv2v: str, *, top: str =
         named = [] if top == TOP else ["--top", top]
         return subprocess.run(
             [sys.executable, __file__, "--base", f"{scratch}/p", "--head", f"{scratch}/c", "--work", f"{scratch}/w",
-             *named, "--moved", *moved], env={**os.environ, "STUB_SV2V": sv2v}, capture_output=True, text=True,
-            check=False)
+             *named, "--moved", *moved],
+            env={**os.environ, "HOME": f"{scratch}/home", "STUB_SV2V": f"sv2v {sv2v}"}, capture_output=True,
+            text=True, check=False)
+
+
+def _started_with(first: str, second: str) -> tuple[int, str, list[bool]]:
+    """`compare` of two equal checkouts, with one sv2v in ~/.local/bin and another further on in PATH: its exit
+    status, what it printed, and whether run.sh was started for each side."""
+    said = io.StringIO()
+    with tempfile.TemporaryDirectory(prefix="compare_cells.") as scratch:
+        home, path, sides = Path(scratch, "home"), Path(scratch, "bin"), (Path(scratch, "p"), Path(scratch, "c"))
+        _fake(home / ".local/bin", "sv2v", first)
+        _fake(path, "sv2v", second)
+        # Of the tools of this host, only what the stand-in needs: another sv2v of the host must not count.
+        for tool in ("bash", "sh", "dirname", "mkdir", "touch", "yosys"):
+            (path / tool).symlink_to(shutil.which(tool))
+        for side in sides:
+            (side / "syn/yosys").mkdir(parents=True)
+            (side / "syn/yosys/run.sh").write_text(STUB)
+            (side / "top.v").write_text(PARENT)
+        with (mock.patch.dict(os.environ, {"HOME": str(home), "PATH": str(path)}), contextlib.redirect_stdout(said),
+              contextlib.redirect_stderr(said)):
+            os.environ.pop("STUB_SV2V", None)
+            status = compare(*sides, [TOP], Path(scratch, "work"))
+        return status, said.getvalue().replace(scratch, ""), [(side / "started").exists() for side in sides]
+
+
+def _tool_arms(arms: Arms, sv2v: str) -> None:
+    """The pinned sv2v is used wherever it stands, and a host without it is refused before the synthesis."""
+    other = sv2v + "0"
+    for what, first, second, wanted, words in (
+            ("another sv2v in ~/.local/bin and the pinned one in PATH", other, sv2v, 0, "tools: /bin/sv2v, "),
+            ("the pinned sv2v in ~/.local/bin and another one in PATH", sv2v, other, 0,
+             "tools: /home/.local/bin/sv2v, "),
+            ("no pinned sv2v", other, other, 2,
+             f"hold /home/.local/bin/sv2v {other.lstrip('v')}, /bin/sv2v {other.lstrip('v')}")):
+        status, said, started = _started_with(first, second)
+        arms.check(f"{what}: exit {wanted}, run.sh {'started' if wanted == 0 else 'not started'}",
+                   status == wanted and words in said and started == [wanted == 0] * 2,
+                   f"exit {status}, started {started}: {said}")
+    with (tempfile.TemporaryDirectory(prefix="compare_cells.") as empty,
+          mock.patch.dict(os.environ, {"HOME": empty, "PATH": empty})):
+        arms.check("a host without any sv2v is no evidence", _refused(pinned_home, Path(empty, "home"), ("v1", "1")))
 
 
 def _top_arms(arms: Arms, sv2v: str) -> None:
@@ -836,6 +932,7 @@ def _run_arms(arms: Arms) -> None:
         arms.check(f"{name}: exit {wanted}", done.returncode == wanted,
                    f"exit {done.returncode}: {done.stdout}{done.stderr}")
     _top_arms(arms, pinned[0])
+    _tool_arms(arms, pinned[0])
 
 
 def selftest(require_tools: bool = False) -> int:

@@ -238,8 +238,9 @@ def _end_to_end_arms(arms, work: Path) -> None:
     # Toggles are filed under the line declaring the signal, line 1 here.
     points = region(counts, "cnt.sv", (1, 5), ALL_TYPES)
     unreached = [p[:3] for p in points if p[4] == 0 and p[1] != "toggle"]
-    arms.check("the recipe's bench names its one never-taken else arm", unreached == [(3, "line", "else")],
-               str(unreached))
+    # Verilator 5.050 files an else arm as `branch`, 5.054 as `line`.
+    arms.check("the recipe's bench names its one never-taken else arm",
+               unreached in ([(3, "line", "else")], [(3, "branch", "else")]), str(unreached))
     arms.check("the bench's toggle counters are graded", any(p[1] == "toggle" and p[4] > 0 for p in points))
     arms.check("a reached line next to a missed arm still fails the region", report(points, "cnt.sv", (1, 5)) == 1)
     name = "a bench that writes coverage and then exits 3 is refused for its exit status, not its file"

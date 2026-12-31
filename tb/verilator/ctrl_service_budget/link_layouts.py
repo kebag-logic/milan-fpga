@@ -91,7 +91,7 @@ def difference(before: dict, after: dict) -> Difference:
     want = list(whole(before)['base'])
     whole(after)
     each = [after['base'][gap] - before['base'][gap] for gap in want]
-    return Difference(sum(each) / len(each), min(each), max(each), each[0],
+    return Difference(sum(each) / len(each), min(each), max(each), each[want.index(str(GAPS[0]))],
                       DEARER * sum(before['base'].values()) / len(want))
 
 

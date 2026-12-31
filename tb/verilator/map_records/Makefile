@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 #
-# KL_map_records module harness: the saved channel maps of milan_datapath,
+# KL_map_records module harness: the saved channel maps of KL_chan_maps,
 # written and restored, at the module's own ports against a reference.
 #   make              - build and run every leg, the refused shapes, then
 #                       every planted mutant
