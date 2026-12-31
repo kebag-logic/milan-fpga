@@ -13,6 +13,10 @@ The series contains:
   This preserves synchronous reset behavior and the existing latency.
   Reset logic cannot precede the input flops through control-set remapping.
   RX-error remains unused; MII has no required RX IOB capture.
+- `0008-liteeth-crc-checker-one-word-frame.patch`: end a received frame that is
+  only one word long. The CRC checker did not see its end, so that word stayed
+  in front of the next frame. A good frame behind a fragment of one octet was
+  damaged (#1297). The fragment itself now counts as one CRC error.
 - `0004-vexiiriscv-baremetal-variant.patch`: add the cacheless, machine-mode
   RV32I Vexii variant and publish an MMU constant only when one exists.
 - `0005-vexiiriscv-cacheless-litex.patch`: connect the cacheless instruction and

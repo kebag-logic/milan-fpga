@@ -315,7 +315,7 @@ UNREAD = {
     ),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
     "it plants an object of the SoC generator, not a text": (
-        "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),
+        "ctrl_arm_window/arm_soc.py", "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),
     "its plants are read through ctrl_service_budget/build.py": (
         "ctrl_service_budget/declaring_outputs.py", "ctrl_service_budget/poll_items.py",
         "ctrl_service_budget/save_window.py", "ctrl_service_budget/talker_notice.py"),

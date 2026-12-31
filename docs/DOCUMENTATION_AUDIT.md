@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 238 |
+| current | 239 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **274** |
+| **total** | **275** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 37 | 36 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 124 | 124 | 0 | 0 | 0 | 0 |
+| module READMEs | 125 | 125 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 46 |
+| `tb/` | no | 47 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 43 |
+| `tb/verilator/` | yes | 44 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -118,7 +118,7 @@ Areas follow the directory tree.
 - [scripts](#scripts) (3)
 - [sw](#sw) (12)
 - [syn](#syn) (2)
-- [tb](#tb) (46)
+- [tb](#tb) (47)
 - [tests](#tests) (1)
 
 ### root
@@ -126,7 +126,7 @@ Areas follow the directory tree.
 | Page | Audience | Purpose | Describes | Status | Evidence | Verified | Lane |
 |---|---|---|---|---|---|---|---|
 | [AGENTS.md](../AGENTS.md) | maintainer | AGENTS.md - AI agent operating contract | `scripts`, `hdl`, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | repository contract |
-| [CHANGELOG.md](../CHANGELOG.md) | maintainer | Milan FPGA product changelog | `tb/verilator/milan_dp`, `tb/verilator/pp_shadow`, `tb/verilator/gptp_txts`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | repository contract |
+| [CHANGELOG.md](../CHANGELOG.md) | maintainer | Milan FPGA product changelog | `tb/verilator/milan_dp`, `tb/verilator/pp_shadow`, `sw/litex`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | repository contract |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | maintainer | Contributing - house rules that keep this repo shippable | `scripts`, `syn/yosys`, `syn/ooc`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | repository contract |
 | [QUICKSTART.md](../QUICKSTART.md) | all readers | QUICKSTART - clone → green test run in 30 minutes | `sw/litex`, `syn/yosys`, `tb/verilator`, 802.1Q, 802.1AS | current | no recorded contradiction | area lane | overview and guides |
 | [README.md](../README.md) | all readers | milan-fpga: IEEE 1722 / 1722.1 and Milan on FPGA | `sw/litex`, `scripts`, `sw/builder`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q, 802.1AS | stale | 7 finding(s): D0-002, D0-003, D0-004, D0-005, D0-023, D0-046, D0-047 | D0 | overview and guides |
@@ -480,6 +480,7 @@ Areas follow the directory tree.
 | [tb/verilator/csr/README.md](../tb/verilator/csr/README.md) | verification | CSR verification harness (`milan_csr` AXI4-Lite control plane) | `tb/verilator/csr`, `hdl/common/csr`, `tb/common` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/csr_page/README.md](../tb/verilator/csr_page/README.md) | verification | csr_page -- the register page against the compiled CSR block | `tb/verilator/csr_page`, `scripts` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctr_change_arb/README.md](../tb/verilator/ctr_change_arb/README.md) | verification | ctr_change_arb -- the GET_COUNTERS change arbiter | `tb/verilator/ctr_change_arb`, `hdl/milan/query`, `scripts`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/ctrl_arm_window/README.md](../tb/verilator/ctrl_arm_window/README.md) | verification | The control host interface window on an ARM's bus | `tb/verilator/ctrl_arm_window`, `sw/litex`, `configs/generated` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_chi_window/README.md](../tb/verilator/ctrl_chi_window/README.md) | verification | Window simulation (#1097) | `tb/verilator/ctrl_chi_window`, `tb/verilator/ctrl_service_budget`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_reboot/README.md](../tb/verilator/ctrl_reboot/README.md) | verification | REBOOT simulation (#871) | `tb/verilator/ctrl_reboot`, `hdl/milan`, `tb/tools`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_region_decode/README.md](../tb/verilator/ctrl_region_decode/README.md) | verification | Region-decode simulation (#791) | `tb/verilator/ctrl_region_decode`, `sw/litex`, `tb/verilator/ctrl_service_budget` | current | no recorded contradiction | area lane | module READMEs |

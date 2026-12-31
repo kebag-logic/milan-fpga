@@ -216,6 +216,9 @@ OUTSIDE = {
     "tb/verilator/chi/Makefile": "the control host interface wrapper's bench (#1096): its model includes the "
                                  "generated contract headers chi_contract.h and mbx_contract.h, constants alone, and "
                                  "compiles none of the firmware's sources",
+    "tb/verilator/ctrl_arm_window/run.py": "the control host interface window's simulation on an ARM's bus: its bench "
+                                           "takes the constants of chi_contract.h and mbx_contract.h, and it compiles "
+                                           "none of the firmware's sources",
     "tb/verilator/ctrl_split_boot/run.py": "the split boot simulation (#665 S3), which no hosted job runs (the "
                                            "CPU budget harness's prerequisites): build.flash_map delegates map images "
                                            "to ctrl_srp_image.py; it delegates every platform compile of the "
