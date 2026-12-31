@@ -25,7 +25,7 @@
 #ifndef MBX_DMA_H
 #define MBX_DMA_H
 
-#include "ctrl_cc.h"
+#include "../plat/ctrl_cc.h"
 #include <stdbool.h>
 #include <stdint.h>
 

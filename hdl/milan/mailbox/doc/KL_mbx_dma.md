@@ -52,7 +52,7 @@ There is no timeout. The DMA port belongs to the CPU's own interconnect, which a
 
 - **A longer burst:** `BEATS_C`, the widths of `chunk_r` and `count_r`, and the line in `chunk_of` belong together.
 - **The ring's address:** `ring_addr_r` moves with `index_r` and must stay a register. `KL_mbx` decodes it for each of its write enables, and that path is tight (#927).
-- **Another operand:** the control registers are in [`KL_chi_core`](../../chi/KL_chi_core.sv) and in the SoC (`CTRL_MBX_DMA_REGISTERS` in `sw/litex/milan_soc.py`). The driver is `sw/firmware/ctrl/plat/mbx_dma.h`.
+- **Another operand:** the control registers are in [`KL_chi_core`](../../chi/KL_chi_core.sv) and in the SoC (`CTRL_MBX_DMA_REGISTERS` in `sw/litex/milan_soc.py`). The driver is `sw/firmware/ctrl/hal/mbx_dma.h`.
 
 ## Impact and check
 

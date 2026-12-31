@@ -200,8 +200,8 @@ def unrecorded(changed: Iterable[str], ratchet: Collection[str], read: Callable[
     header that defines a function, the ratchet does not record, is likely measured but unrecorded; a recorded
     file the change deleted is recorded but measured by nothing. `read` gives a changed file's text, or None when
     the change deleted it. These are warnings, never a verdict: only gcov establishes what the host suites
-    measure (an RV32-only source such as plat/ctrl_plat_main.c is warned about and never measured), and --check
-    stays the gate. Nothing here writes the ratchet."""
+    measure (an RV32-only source such as plat/litex_vexii/ctrl_plat_main.c is warned about and never measured), and
+    --check stays the gate. Nothing here writes the ratchet."""
     found = []
     for rel in sorted(set(changed)):
         if not measured_path(rel) or not rel.endswith((".c", ".h")):

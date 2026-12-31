@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// mmio_window.h - the window plat/mbx_plat_mmio.c is built over on the host
+// mmio_window.h - the window plat/litex_vexii/mbx_plat_mmio.c is built over on the host
 // (#665 lane FT). The unit arm force-includes it into that file and points
 // the platform's own two configuration macros at it: CTRL_MBX_BASE at
 // ctrl_test_window, CTRL_MBX_WFI at ctrl_test_wfi (test_mmio.cpp). It does
