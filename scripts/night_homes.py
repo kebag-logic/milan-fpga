@@ -33,7 +33,6 @@ CI_IMAGE = '[by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI i
 #: What nothing starts, and why. An entry that has a start, or whose file is gone, is refused.
 UNSTARTED = {
     f'{BENCHES}/ctrl_service_budget/run.py': 'by hand: its time at 1x1 is not measured (#1230)',
-    'scripts/proof_selftest.py': 'by hand: two of its eight self-tests fail with the pinned Verilator (#1248)',
     'scripts/ci_differential_selftest.py': CI_IMAGE,
     'scripts/ci_inventory_exact_selftest.py': CI_IMAGE,
     'scripts/ci_inventory_nodes_selftest.py': CI_IMAGE,

@@ -934,7 +934,6 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `scripts/ci_inventory_patterns_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
 | `scripts/ci_tool_inventory_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
 | `scripts/move_proof_selftest.sh` | the night list, `move_proof_selftest`, about 28 minutes | every night |
-| `scripts/proof_selftest.py` | nothing | by hand: two of its eight self-tests fail with the pinned Verilator (#1248) |
 | `tb/verilator/ctrl_arm_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_arm_window` | each full run |
 | `tb/verilator/ctrl_chi_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_chi_window` | each full run |
 | `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
