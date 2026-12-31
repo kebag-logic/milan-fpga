@@ -16,8 +16,7 @@ end with it. Each adds one line to OUT/nights.txt: date, time, commit, name, res
   night_list.py run OUT --cpus 64-71 --memory-gb 48 --until 06:00
   night_list.py check        every simulation and self-test has something that starts it (night_homes.py)
   night_list.py table        the table of docs/testing/TESTING.md that `check` compares
-  night_list.py selftest     planted defects for `check` and for nights of small stand-ins; with --services also a stop
-                             by this machine's service manager
+  night_list.py selftest     CI cases; --service runs cases requiring the service manager
 
 Exit status of `run`: 0 all green, 1 one is red, 3 none is red but one is cut off or not started, 2 the night did not
 start."""
@@ -317,9 +316,10 @@ def run(settings: Settings, cpus: str) -> int:
         head = git(settings.root, 'rev-parse', '--verify', settings.commit + '^{commit}').strip()
         given = json.dumps([str(settings.out), settings.memory_gb, settings.until, head, settings.slots,
                             settings.env, str(settings.root)])
-        # These three files must describe the same commit before the service imports any of them.
+        # The runner and its startup checks must describe the same commit before the service imports them.
         with tempfile.TemporaryDirectory(prefix='runner-', dir=settings.out) as pinned:
-            for name in ('night_list.py', 'night_sims.py', 'night_names.json'):
+            for name in ('night_list.py', 'night_sims.py', 'night_names.json',
+                         'night_list_selftest.py', 'night_homes.py'):
                 Path(pinned, name).write_text(git(settings.root, 'show', f'{head}:scripts/{name}'))
             done = subprocess.run([*service(settings, cpus), sys.executable, '-B', str(Path(pinned, 'night_list.py')),
                                    'night', given], check=False, stderr=subprocess.PIPE, text=True)
@@ -331,6 +331,16 @@ def run(settings: Settings, cpus: str) -> int:
     with (settings.out / 'nights.txt').open('a') as log:
         log.write(f'{datetime.now():%Y-%m-%d %H:%M} unknown NIGHT did not start: {" ".join(why.split())}\n')
     return 2
+
+
+def checked_night(settings: Settings) -> int:
+    """Refuse the night before any simulation starts if its service controls fail."""
+    import night_list_selftest
+    if night_list_selftest.main(service=True):
+        with (settings.out / 'nights.txt').open('a') as log:
+            log.write(f'{datetime.now():%Y-%m-%d %H:%M} unknown NIGHT did not start: service self-test failed\n')
+        return 2
+    return night(settings)
 
 
 def check() -> int:
@@ -355,7 +365,9 @@ def main() -> int:
     plain: dict[str, Callable[[], int]] = {'check': check, 'table': table}
     for name, function in plain.items():
         commands.add_parser(name, help=function.__doc__)
-    commands.add_parser('selftest', help='Run the self-test.').add_argument('--services', action='store_true')
+    tests = commands.add_parser('selftest', help='Run the self-test.').add_mutually_exclusive_group()
+    tests.add_argument('--service', '--services', action='store_true')
+    tests.add_argument('--service-worker', action='store_true', help=argparse.SUPPRESS)
     commands.add_parser('night', help='What `run` starts as a service.').add_argument('given', type=json.loads)
     one = commands.add_parser('run', help='Run one night.')
     one.add_argument('out', type=Path, help='keeps nights.txt and a folder for each run')
@@ -374,7 +386,7 @@ def main() -> int:
         return night_list_selftest.main(**arguments)
     if command == 'night':
         out, *rest, root = arguments['given']
-        return night(Settings(Path(out), *rest, root=Path(root)))
+        return checked_night(Settings(Path(out), *rest, root=Path(root)))
     if not arguments['out'].is_absolute() or arguments['out'].resolve().is_relative_to(ROOT):
         parser.error('OUT is an absolute path outside the checkout')
     cpus = arguments.pop('cpus')

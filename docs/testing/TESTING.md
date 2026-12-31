@@ -959,11 +959,11 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 **The night list.** [`scripts/night_sims.py`](../../scripts/night_sims.py) holds what is too long for a pull request, and short ones that no workflow has. [`scripts/night_list.py`](../../scripts/night_list.py) runs it. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
 
 ```sh
-python3 scripts/night_list.py selftest --services
+python3 scripts/night_list.py selftest --service
 python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 48 --until 06:00 --env VERILATOR SV_ELAB_PLUGIN
 ```
 
-The night is one service of the user's service manager, `night-list`, and the simulations are its children. So it needs a manager that answers `systemctl --user` and has the memory controller. The first command above tries that on small stand-ins, once for a new machine. The service holds the CPUs, the lowest priority and the memory for all of them together. The memory cap is shared. A killed simulation can leave a red row; a killed shell or runner can leave a cut row.
+The night is one service of the user's service manager, `night-list`, and the simulations are its children. So it needs a manager that answers `systemctl --user` and has the memory controller. `selftest` runs the CI cases without a service manager and lists every excluded service case by name and reason; `selftest --service` runs those cases, including stop, killed-runner and memory controls. Before starting any simulation, each night runs the service cases from its resolved commit and refuses to start, with a log line, if any fails or the manager is unavailable. The service holds the CPUs, the lowest priority and the memory for all of them together. The memory cap is shared. A killed simulation can leave a red row; a killed shell or runner can leave a cut row.
 
 The commit, `HEAD` or that of `--commit`, and the end of the night are settled once, when `run` is called. Before the service starts, the runner, list and expected names are copied together from that commit. The working checkout supplies only the worker clones. Each simulation gets a fresh copy of that commit with its submodules, so neither an edit in the checkout nor another simulation reaches it. It gets `PATH`, `HOME` and the variables that `--env` names. It needs what its script needs: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md).
 

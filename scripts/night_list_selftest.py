@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """The self-test of night_list.py: planted defects for its check, and nights of small stand-ins.
 
-The nights run real processes under the runner's own shell, so they need no service manager. With --services three more
-run under this machine's: a night that is stopped, one whose runner is killed, and one that needs too much memory."""
+CI cases run without a service manager. Service cases run in a disposable user service,
+including the stop, killed-runner and memory-limit controls."""
 import argparse
 import json
+import inspect
 import math
 import os
 import re
@@ -69,6 +70,9 @@ class Case:
             write(self.root / night_homes.BENCHES / name / 'run.py', text)
         for name in ('night_list.py', 'night_sims.py', 'night_names.json'):
             write(self.root / 'scripts' / name, Path(__file__).with_name(name).read_text())
+        # Toy nights test handoff, not the preflight recursively.
+        write(self.root / 'scripts/night_list_selftest.py', 'def main(**kwargs): return 0')
+        write(self.root / 'scripts/night_homes.py', '')
         commit(self.root)
         self.settings = night.Settings(out=scratch / 'out', memory_gb=0.0625, until=math.ceil(time.time()) + 600,
                                        commit=self.head(), root=self.root, submodules=(), most_disk_pct=100,
@@ -540,13 +544,58 @@ def eventually(true: Callable[[], bool]) -> bool:
     return got
 
 
-NIGHTS: tuple[Callable[[Case], bool], ...] = (
-    results, names, all_green, too_late, seen_late, slow_start, too_long, stopped, clean_copy, own_copy, no_submodule,
-    dead_runner, line_was_there, handed_over, never_began, limits, ranges, short_machine, periods, order, side_by_side,
-    endings, pinned_handoff, missing_list, detached_writer, unreadable_writer, contradictory_results,
-    expected_boot_verdicts)
-#: With this machine's service manager.
-SERVICES = (service_stopped, killed_runner, memory_limit)
+def preflight(case: Case) -> bool:
+    """A failed service check logs refusal and starts nothing; a good one permits the night."""
+    settings = case.settings
+    given = json.dumps([str(settings.out), settings.memory_gb, settings.until, settings.commit,
+                        settings.slots, settings.env, str(settings.root)])
+    with mock.patch.object(sys, 'argv', ['night_list.py', 'night', given]):
+        with mock.patch(__name__ + '.main', return_value=1) as check, mock.patch.object(night, 'night') as start:
+            refused = night.main() == 2 and not start.called
+            check.assert_called_once_with(service=True)
+        with mock.patch(__name__ + '.main', return_value=0), mock.patch.object(night, 'night', return_value=7) as start:
+            accepted = night.main() == 7 and start.call_count == 1
+        return refused and accepted and 'NIGHT did not start: service self-test failed' in case.log.read_text()
+
+
+CI_CASES = (preflight, slow_start, no_submodule, line_was_there, handed_over, never_began, limits, ranges,
+            short_machine, periods, order, side_by_side, endings, missing_list, unreadable_writer,
+            contradictory_results, expected_boot_verdicts)
+#: These cases need a service cgroup or exercise the manager itself.
+SERVICE_CASES = (results, names, all_green, too_late, seen_late, too_long, stopped, clean_copy,
+                 own_copy, dead_runner, pinned_handoff, detached_writer,
+                 service_stopped, killed_runner, memory_limit)
+
+
+def partition_error(ci: tuple[Callable[[Case], bool], ...] = CI_CASES,
+                    service: tuple[Callable[[Case], bool], ...] = SERVICE_CASES) -> str:
+    """Every one-Case test must be assigned exactly once, including newly added tests."""
+    discovered = {value for value in globals().values() if inspect.isfunction(value)
+                  and list(inspect.signature(value).parameters.values())
+                  and len(inspect.signature(value).parameters) == 1
+                  and next(iter(inspect.signature(value).parameters.values())).annotation is Case}
+    listed = (*ci, *service)
+    if set(listed) != discovered or len(set(listed)) != len(listed):
+        return 'each case must belong to exactly one list'
+    return ''
+
+
+def service_cases() -> int:
+    """A real service boundary is required; lack of one is an explicit refusal."""
+    cpus = ','.join(map(str, os.sched_getaffinity(0)))
+    command = [night.MEMORY_LIMITER, '--user', '--quiet', '--wait', '--pipe', '--collect',
+               f'--unit=night-check-{os.getpid()}', '-p', f'CPUAffinity={cpus}', '-p', 'Nice=19',
+               *([f'--setenv=TMPDIR={os.environ["TMPDIR"]}'] if 'TMPDIR' in os.environ else []),
+               sys.executable, '-B', str(Path(__file__).with_name('night_list.py')), 'selftest', '--service-worker']
+    try:
+        done = subprocess.run(command, check=False)
+    except OSError as error:
+        print(f'night_list service self-test REFUSED: {error}')
+        return 2
+    if done.returncode:
+        print('night_list service self-test REFUSED: service unavailable or a service case failed')
+    return done.returncode
+
 
 WORKFLOW = '.github/workflows/w.yml'
 MEMBER = 'sw/litex/test_red_exit.py'
@@ -691,9 +740,24 @@ def nights(cases: tuple[Callable[[Case], bool], ...]) -> dict[str, bool]:
     return judged
 
 
-def main(services: bool = False) -> int:
-    """Run every case and print each."""
-    judged = check_cases() | nights(NIGHTS + (SERVICES if services else ()))
+def main(service: bool = False, service_worker: bool = False) -> int:
+    """Run the selected partition; neither missing cases nor unavailable services pass."""
+    error = partition_error()
+    if error:
+        print('FAIL', error)
+        return 1
+    if service:
+        return service_cases()
+    if service_worker:
+        judged = nights(SERVICE_CASES)
+    else:
+        for case in SERVICE_CASES:
+            print(f'EXCLUDED {case.__name__}: requires a user service; run selftest --service')
+        judged = check_cases() | nights(CI_CASES)
+        judged['unassigned case refused'] = bool(partition_error(CI_CASES[1:]))
+        judged['double assignment refused'] = bool(partition_error((*CI_CASES, SERVICE_CASES[0])))
+        with mock.patch.object(subprocess, 'run', side_effect=FileNotFoundError('no service manager')):
+            judged['no service manager refused'] = service_cases() != 0
     for name, passed in judged.items():
         print('PASS' if passed else 'FAIL', name)
     wrong = sum(not passed for passed in judged.values())
