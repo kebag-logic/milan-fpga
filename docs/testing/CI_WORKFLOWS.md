@@ -232,6 +232,9 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
 The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
+`Starts of the long simulations and self-tests` (#1230) runs on `docs-gates-0` too: the check that [something starts each](TESTING.md#12-long-simulations-and-self-tests-and-what-starts-each), and the self-test of the night's runner on small stand-ins.
+It takes 35 s on two cores of a workstation, 50 s at the hosted factor of 1.41, and most of it is waiting; the table counts 50 s until a hosted run is read.
+
 `CPU load and row gate` (#1350) runs on `docs-gates-0` too.
 It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
 At 1x1 it holds the rows and the largest base of the polls as well.
@@ -3986,7 +3989,7 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 978 | 1620 | 642 |
+| `docs-gates-0` | 1028 | 1620 | 592 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
