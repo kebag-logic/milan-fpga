@@ -102,15 +102,16 @@ RULES = (
     Plant("layer: the clock's port header brings a second SoC header", "ctrl",
           "plat/litex_vexii/ctrl_plat_cpu_port.h", f"#include {SOC}\n", f"#include {SOC}\n#include <generated/csr.h>\n",
           "ctrl/hal/ctrl_plat_cpu.h reads generated/csr.h through ctrl_plat_cpu_port.h, which is no door",
-          run=compiled('WORK + "/clock.c"'), beside=(*BESIDE, ("clock.c", '#include "ctrl_plat_cpu.h"\n'))),
+          run=compiled('WORK + "/clock.c"'),
+          beside=(*BESIDE, ("clock.c", '#include "ctrl_plat_cpu.h"\nint clock_probe;\n'))),
     Plant("layer: a file no build compiles", "ctrl", "+plat/orphan.h", "", "#define ORPHAN 1\n",
           "ctrl/plat/orphan.h is read by no recorded compile"),
     Plant("layer: a header on the unread list asks for an SoC header", "ctrl", "chi/chi_contract.h",
           "#define CHI_CONTRACT_H\n", f"#define CHI_CONTRACT_H\n#include {SOC}\n",
           "ctrl/chi/chi_contract.h is read by no recorded compile"),
-    Plant("layer: the assembler reads a file", "ctrl", "plat/litex_vexii/ctrl_split_start.S",
-          "\t.global _start\n", '\t.include "nobody.inc"\n\t.global _start\n',
-          "ctrl/plat/litex_vexii/ctrl_split_start.S has the assembler read a file"),
+    Plant("layer: the assembler reads a file", "ctrl", "+plat/extra.S", "", '.include "nobody.inc"\n',
+          "ctrl/plat/extra.S has the assembler read a file", run=compiled("plat/extra.S"),
+          beside=(*BESIDE, ("nobody.inc", ""))),
 )
 
 #: The spellings of an include, each reading the SoC header above the layer; then a port's, in angle brackets.
@@ -149,5 +150,34 @@ BACK_ENDS = (
                               '#include "ctrl_plat_map_gen.h"\nint other_entry;\n'))),
 )
 
+#: Review cases: real compile conditions, assembler preprocessing and exact directory registrations.
+REVIEW = (
+    *(Plant(f"layer: guarded direct include under {macro}", "ctrl", ABOVE, ABOVE_LINE,
+            f'{ABOVE_LINE}#include "ctrl_plat_cpu.h"\n#ifdef {macro}\n#include {SOC}\n#endif\n',
+            f"ctrl/{ABOVE} asks for generated/soc.h: an SoC header",
+            run=compiled(ABOVE, extra=f'"-D{macro}=1", '),
+            beside=(("generated/soc.h", "#ifndef SOC_H\n#define SOC_H\n"
+                     "#define CONFIG_CLOCK_FREQUENCY 100000000\n#endif\n"), *BESIDE[1:]))
+      for macro in ("REAL_PORT", "__riscv")),
+    *(Plant(f"layer: assembler {name}", "ctrl", "+plat/extra.S", "", source,
+            "ctrl/plat/extra.S has the assembler read a file", run=compiled("plat/extra.S"),
+            beside=(*BESIDE, ("nobody.inc", "")))
+      for name, source in (("uppercase include", '.INCLUDE "nobody.inc"\n'),
+                           ("macro include", '#define LOAD .include\nLOAD "nobody.inc"\n'),
+                           ("uppercase incbin", '.INCBIN "nobody.inc"\n'))),
+    Plant("layer: an unrelated vendor below third_party", "ctrl", ABOVE, ABOVE_LINE,
+          ABOVE_LINE + '#include "third_party/xilinx_bsp/xparameters.h"\n',
+          f"ctrl/{ABOVE} reads xparameters.h: no header of", run=compiled(ABOVE),
+          beside=(*BESIDE, ("third_party/xilinx_bsp/xparameters.h", "#define XPAR_CPU_HZ 1\n"))),
+    *(Plant(f"layer: no equipment exemption at {path}", "ctrl", "+" + path, "", source,
+            f"ctrl/{path} reads {header}: {reason}", run=compiled(path), beside=BESIDE)
+      for path, source, header, reason in (
+          ("plat/host/port.c", '#include "acmp.h"\n#include "ctrl_loop.h"\n',
+           "acmp.h", "a header of a protocol"),
+          ("app/host/x.c", '#include "generated/csr.h"\nint x = CSR_UART_BASE;\n',
+           "generated/csr.h", "an SoC header"),
+          ("plat/litex_vexii/test/port.c", '#include "acmp.h"\n', "acmp.h", "a header of a protocol"))),
+)
+
 #: Every control of the layer.
-PLANTS = (*RULES, *FORMS, *BACK_ENDS)
+PLANTS = (*RULES, *FORMS, *BACK_ENDS, *REVIEW)

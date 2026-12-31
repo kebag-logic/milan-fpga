@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # hal: the control firmware's hardware abstraction layer (#1098)
 
+**Level: Developer.** Control firmware ports and back ends.
+
 The [control firmware](../README.md) reaches its hardware only through the ports this page names.
 Everything else in the tree is portable C11 above the layer: the protocol cores' adapters, the loop, the composition and [the platform's boot](../plat/README.md).
 A back end implements the ports for one target.
@@ -38,7 +40,8 @@ The boot order is common, not a port (CHI-P02).
 [`ctrl_plat.c`](../plat/ctrl_plat.c) runs Milan v1.2 5.6.1's nine steps on any back end, as [the platform's page](../plat/README.md#the-boot) lists them.
 A back end's entry is the composition root.
 It fills `struct ctrl_plat_env`: the media port, the CSR window, the console's handle (`struct ctrl_plat_uart`, whatever the back end puts in it), the generated words, the reload and PHY addresses.
-Then it calls `ctrl_plat_generated_image`, which puts the generated entity image into that environment, starts its media port's clock, calls `ctrl_plat_boot`, and calls `ctrl_plat_step` forever.
+Then it calls `ctrl_plat_generated_image`, which puts the generated entity image into that environment and returns.
+The entry starts its media port's clock, calls `ctrl_plat_boot`, and calls `ctrl_plat_step` forever.
 On the soft core that is [`ctrl_plat_main.c`](../plat/litex_vexii/ctrl_plat_main.c), with the image's reset entry and link map beside it.
 
 ## The rules
@@ -58,7 +61,11 @@ On the soft core that is [`ctrl_plat_main.c`](../plat/litex_vexii/ctrl_plat_main
   - an SoC header that reaches a file through a port header, but the one on the written list: `soc.h` through `ctrl_plat_cpu_port.h`;
   - a file no recorded compile reads, but the two on the written list (`chi_contract.h`, and the store's own `nvm_shape_gen.h`, in place of which every builder here writes its own), and an assembler file with its own `.include` or `.incbin`: nothing is known of what it reads.
 
-  A macro a build defines with `-D` is no header, so the gate does not see one.
+  Direct requests come from preprocessing with the recorded compile's flags and defines, including requests satisfied by an existing header guard.
+  Assembler `.include` and `.incbin` are refused without regard to case in that preprocessed input.
+  The gate catches mistakes in recorded configurations; it does not inspect inactive branches, assembly embedded in C strings, or deliberately hidden includes.
+  A macro a build defines with `-D` is no header, so its value is not a hardware dependency the gate grades.
+  Only the named protocol public-header roots and equipment directories are registered; an unrelated vendor header is unknown.
   Every directory under `plat/` is a back end, and so is the store's `plat/`.
   A back end's `ctrl_plat_main.c` is its entry, the composition root, and is not judged: it alone reads the bus map and the boot.
   [`layer_plants.py`](../test/layer_plants.py) plants a defect for each of these and for each spelling of an include that a reader of lines misses; the gate's self-test compiles each and requires its name.
@@ -96,4 +103,6 @@ Two words are its choice:
 - `CTRL_MBX_DMA_BASE` gives the driver the record mover. It fits only where the fabric has the mover and an address the CPU uses is the address the bus sees: the driver hands the mover a plain 32-bit pointer.
 
 It compiles the tree with `plat`, `hal` and its own directory on the include path, in that order, as [`ctrl_build.py`](../test/ctrl_build.py)'s `PLAT_INCLUDE_DIRS` lists for the soft core.
-It changes nothing above the layer, and nothing in the gate: the gate takes the new directory as a back end by its place.
+It changes nothing above the layer.
+The gate takes the new directory as a back end by its place, but its exceptions need explicit registration in `ctrl_layer.py`: `FORCED` for any unit receiving the inline mailbox header, `DOORS` for vendor headers reached through a port header, and scoped system-header permissions if the target needs headers beyond `STANDARD`.
+Each registration needs a passing compile and a planted forbidden read; do not broaden the common permissions for one target.

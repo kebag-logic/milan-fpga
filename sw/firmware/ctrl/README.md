@@ -170,8 +170,8 @@ The run that holds the firmware builders checks this.
 It also runs the stack's own boundary gate, beside the rest.
 `--selftest` first compiles an unplanted copy of the firmware's tree and the stack, laid out as in the checkout, the ways the controls compile it; that base must pass.
 Those ways are the image builder's compile of every image source at both of its shapes, the arms' C compile of every firmware and stack source, and their C++ compile of the stack's tests and of the firmware's headers.
-It then plants 141 defects, each refused by name, and 9 passing controls, where the firmware builders' capture is.
-Of these, 38 defects and 1 passing control are the layer's ([`layer_plants.py`](test/layer_plants.py)).
+It then plants 150 defects, each refused by name, and 9 passing controls, where the firmware builders' capture is.
+Of these, 47 defects and 1 passing control are the layer's ([`layer_plants.py`](test/layer_plants.py)).
 Two of the others are a known builder whose own run compiles nothing and a builder dropped from the known set, each one the coverage gate still runs.
 Three controls copy the M8a programs without their classifications.
 Another removes the reset-entry builder's own capture.

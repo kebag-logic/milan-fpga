@@ -311,10 +311,13 @@ class Expansion:
 class Deps:
     """What one source's compile reads, as its dependency pass listed it (ctrl_shim, THE DEPENDENCY PASS): every
     file but the source itself, resolved, and the tree of those its own #include lines read, each at its depth
-    with its index in `files` (-1 for the source)."""
+    with its index in `files` (-1 for the source). The preprocessed input (-dI) and working directory preserve
+    direct requests and assembler directives under that compile's conditions."""
 
     files: tuple[str, ...]
     tree: tuple[tuple[int, int], ...]
+    preprocessed: str = ""
+    cwd: str = ""
 
     def edges(self, source: str) -> list[tuple[str, str]]:
         """Every (includer, file) the tree holds: each file with the file whose #include line read it there."""
@@ -473,7 +476,7 @@ def deps(text: str) -> Deps:
     tree = tuple((int(depth), int(index)) for depth, index in kept["tree"])
     if any(depth < 1 or not -1 <= index < len(files) for depth, index in tree):
         raise ValueError("a dependency tree names a file its list does not hold")
-    return Deps(files, tree)
+    return Deps(files, tree, kept.get("preprocessed", ""), kept.get("cwd", ""))
 
 
 def invocation(raw: dict, listed: Callable[[str], Deps], expanded: Callable[[str], Expansion],
@@ -503,7 +506,8 @@ def invocation(raw: dict, listed: Callable[[str], Deps], expanded: Callable[[str
     for path, lang, digest, error in raw["sources"]:
         deps = listed(digest) if digest else None
         if deps is not None and header:
-            deps = Deps(deps.files + tuple(f for f in dict.fromkeys(header) if f not in deps.files), deps.tree)
+            deps = Deps(deps.files + tuple(f for f in dict.fromkeys(header) if f not in deps.files), deps.tree,
+                        deps.preprocessed, deps.cwd)
         sources.append(Source(path, lang, deps, error))
     if made is not None and raw.get("output"):
         read = tuple(f for s in sources if s.deps is not None for f in (s.path, *s.deps.files))

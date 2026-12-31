@@ -346,11 +346,9 @@ def compiles(capture: Capture) -> list[ctrl_layer.Compile]:
 def layer_findings(capture: Capture, judging: Capture, places: Places, scope: Scope) -> list[str]:
     """Every finding of the layer's rules (ctrl_layer.py) in the compiles of `judging`, a part of `capture`. The run
     that judges the Verilator builders alone holds no compile of most files, so the files' own rules are not its."""
-    read: ctrl_layer.Beside = {}
+    read: ctrl_layer.Beside = set()
     for leaf in capture.leaves:
-        for rel, files in once(f"beside {places.roots[-1]}", leaf,
-                               lambda c: ctrl_layer.beside(places, compiles(c))).items():
-            read.setdefault(rel, set()).update(files)
+        read.update(once(f"beside {places.roots[-1]}", leaf, lambda c: ctrl_layer.beside(places, compiles(c))))
     return ctrl_layer.findings(places, compiles(judging), None if scope.only else read)
 
 

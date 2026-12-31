@@ -21,8 +21,8 @@ the bus map and calls the boot, so it is not judged. plat/ctrl_cc.h, the compile
 THE RULES, each finding named "layer:":
 
   read       what a file's own #include line reads, by the compiler's record of the compile;
-  asked      what a file asks for, by the compiler's own list of it (-M -MG): the record leaves out a header whose
-             guard the compile has met before, which would hide a second, direct include of it;
+  asked      expanded include requests in the recorded preprocessing (-E -dI), including a header whose guard
+             the compile has met before; the same defines and flags as the compile apply;
   first      what a build's command line has a file read first (-include): nothing but THE FORCED HEADERS;
   through    what a file above the layer or in it reads through a back end's header: nothing but THE DOORS;
   compiled   a file of a place no recorded compile reads (THE UNREAD aside): nothing is known of it, so it is refused;
@@ -48,7 +48,13 @@ TREES = ("sw/firmware/ctrl", "sw/firmware/ctrl_nvm")
 #: The files judged, by suffix.
 SOURCES = frozenset({".c", ".h", ".S"})
 #: The tests' equipment in both trees, which is not judged: the host's model of the fabric, and the tests.
-EQUIPMENT = ("test", "host")
+EQUIPMENT = ("ctrl/test/", "ctrl/host/", "ctrl_nvm/test/", "ctrl_nvm/host/")
+#: Public protocol headers, relative to a checkout root. Other vendor trees are unknown.
+STACK_HEADERS = ("third_party/tsn-c-stack/include/",
+                 "third_party/lwSRP/src/include/shish_lan/")
+#: The legacy SRP allocation and clock interfaces.
+STACK_PORTS = frozenset({"third_party/lwSRP/src/ports/alloc.h",
+                         "third_party/lwSRP/src/ports/timer.h"})
 #: The layer beside its directory: the port headers that live with their users.
 LAYER = frozenset({"ctrl/mbx/mbx_hal.h", "ctrl_nvm/nvm_flash.h"})
 #: The compiler header.
@@ -110,7 +116,7 @@ UNREAD = {"ctrl/chi/chi_contract.h": frozenset(), "ctrl_nvm/plat/nvm_shape_gen.h
 #: The verbs of the rules read and asked in a finding.
 READS, ASKS = " reads ", " asks for "
 #: An assembler's own include, which no compiler reports.
-ASSEMBLER_READS = re.compile(r"\.(?:include|incbin)\b")
+ASSEMBLER_READS = re.compile(r"\.(?:include|incbin)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -178,7 +184,7 @@ class Layer:
     def place(rel: str) -> str:
         """The place of a file of the trees (THE PLACES), or "entry" or "equipment"."""
         tree, *inside = rel.split("/")
-        if any(part in EQUIPMENT for part in inside[:-1]):
+        if rel.startswith(EQUIPMENT):
             return "equipment"
         if back_end(rel):
             return "entry" if inside[-1] == ENTRY else "back end"
@@ -212,7 +218,10 @@ class Layer:
             return "port"
         if rel:
             return "back end"
-        return "stack" if "/third_party/" in path else "unknown"
+        root, inside = self.places.located(path)
+        if root is not None and (inside.startswith(STACK_HEADERS) or inside in STACK_PORTS):
+            return "stack"
+        return "unknown"
 
     def refused(self, includer: str, path: str, implementation: tuple[str, ...]) -> str:
         """Why the file `includer` of the trees may not read `path`, or ""."""
@@ -247,9 +256,41 @@ def named(layer: Layer, path: str) -> str:
     return layer.rel(path) or "/".join(parts[-2:] if parts[-2] == "generated" else parts[-1:])
 
 
+#: The compiler's line markers and expanded include requests (-E -dI).
+MARKER = re.compile(r'^# \d+ "([^"]+)"')
+INCLUDE = re.compile(r'^#include [<"]([^>"]+)[>"]')
+
+
+def requested(layer: Layer, made: Compile) -> Iterator[str]:
+    """Judge direct requests and assembler reads under the recorded compile's flags and macro state.
+
+    -dI prints even a request satisfied by a guard; line markers name its reader. This is a mistake detector,
+    not a defence against deliberately hidden input. Unknown capture formats fail closed.
+    """
+    if not made.deps.preprocessed:
+        yield f"{layer.rel(made.source) or Path(made.source).name} has no recorded preprocessed input"
+        return
+    reader = made.source
+    for line in made.deps.preprocessed.splitlines():
+        if marker := MARKER.match(line):
+            reader = str((Path(made.deps.cwd) / marker[1]).resolve())
+            continue
+        rel = layer.rel(reader)
+        if not rel or layer.place(rel) not in MAY_READ:
+            continue
+        if made.source.endswith(".S") and ASSEMBLER_READS.search(line):
+            yield f"{rel} has the assembler read a file, which no compiler reports"
+        if include := INCLUDE.match(line):
+            tail = "/" + "/".join(part for part in Path(include[1]).parts if part not in ("..", ".", "/"))
+            for other in made.deps.files:
+                if other.endswith(tail) and (why := layer.refused(rel, other, made.implementation)):
+                    yield f"{rel}{ASKS}{named(layer, other)}: {why}"
+
+
 def of_compile(layer: Layer, made: Compile) -> Iterator[str]:
     """The findings of one compile: the rules read, through and first."""
     own = made.implementation
+    yield from requested(layer, made)
     lines = set()
     for chain in chains(made):
         lines.add(chain[-1])
@@ -272,46 +313,32 @@ def of_compile(layer: Layer, made: Compile) -> Iterator[str]:
                 yield f"{source} is made to read {named(layer, path)} first, by the build's command line"
 
 
-#: What each file of the trees was read beside: every file of a compile that read it, with the compile's own files.
-Beside = dict[str, set[tuple[str, tuple[str, ...]]]]
+#: Files of the trees read by at least one recorded compile.
+Beside = set[str]
 
 
 def beside(places: Places, compiles: Iterable[Compile]) -> Beside:
-    """Each file of the trees the compiles read, with every file the same compiles read."""
-    layer, found = Layer(places), {}
-    for made in compiles:
-        read = {(path, made.implementation) for path in made.deps.files}
-        for path in (made.source, *made.deps.files):
-            if rel := layer.rel(path):
-                found.setdefault(rel, set()).update(read)
-    return found
+    """The known files, for the rule that refuses uncompiled source."""
+    layer = Layer(places)
+    return {rel for made in compiles for path in (made.source, *made.deps.files) if (rel := layer.rel(path))}
 
 
 def of_files(layer: Layer, read: Beside) -> Iterator[str]:
-    """The findings of the files themselves: the rules asked, compiled and assembler."""
+    """Refuse uncompiled files, except the named standalone headers with their limited include list."""
     for rel, path in sorted(layer.files.items()):
         if layer.place(rel) not in MAY_READ:
             continue
-        text = path.read_text(encoding="utf-8")
-        names = asked(text, path.suffix == ".S")
-        if rel not in read and not (rel in UNREAD and (STANDARD | UNREAD[rel]).issuperset(names)):
-            yield f"{rel} is read by no recorded compile, so nothing is known of what it includes"
-        if path.suffix == ".S" and ASSEMBLER_READS.search(text):
-            yield f"{rel} has the assembler read a file, which no compiler reports"
-        tails = tuple("/" + "/".join(part for part in Path(name).parts if part not in ("..", ".", "/"))
-                      for name in names)
-        for other, implementation in read.get(rel, ()):
-            if tails and other.endswith(tails) and (why := layer.refused(rel, other, implementation)):
-                yield f"{rel}{ASKS}{named(layer, other)}: {why}"
+        if rel not in read:
+            names = asked(path.read_text(encoding="utf-8"), path.suffix == ".S")
+            if not (rel in UNREAD and (STANDARD | UNREAD[rel]).issuperset(names)):
+                yield f"{rel} is read by no recorded compile, so nothing is known of what it includes"
 
 
 def findings(places: Places, judged: Iterable[Compile], read: Beside | None) -> list[str]:
-    """Every rule of the layer broken in the compiles `judged`, and in the files of the roots, of which `read` says
-    what every recorded compile read (None: a run that holds not all of them, which judges its compiles alone); each
-    once, and what a file asks for only where the record does not hold the read itself."""
+    """Every distinct finding in the judged compiles, and optionally the uncompiled files."""
     layer = Layer(places)
-    found = dict.fromkeys(line for made in judged for line in of_compile(layer, made))
-    for line in sorted(set(of_files(layer, read))) if read is not None else ():
-        if line.replace(ASKS, READS) not in found:
-            found[line] = None
-    return [f"layer: {line}" for line in found]
+    found = {line for made in judged for line in of_compile(layer, made)}
+    if read is not None:
+        found.update(of_files(layer, read))
+    return [f"layer: {line}" for line in sorted(found)
+            if ASKS not in line or line.replace(ASKS, READS) not in found]
