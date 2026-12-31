@@ -691,12 +691,21 @@ def short_records_refused() -> bool:
         "a failure, and the exit code of none": (0, [line("FAIL", "W", 7, 9, 1), *whole[1:]],
                                                  ["the exit code does not fit the verdicts"]),
     }
-    wrong = [f"{what}: {got}" for what, (code, lines, faults) in records.items()
-             if (got := judged(code, "\n".join(lines), wanted)[0]) != faults]
+    wrong = []
+    for what, (code, lines, faults) in records.items():
+        got = judged(code, "\n".join(lines), wanted)[0]
+        if got != faults:
+            wrong.append(f"{what}: {got}")
+        else:
+            print(f"[CASE] decode record: {what}")
     if judged(0, "\n".join(whole), wanted) != ([], ()):
         wrong.append("a whole record refused")
+    else:
+        print("[CASE] decode record: whole passing")
     if judged(1, "\n".join([line("FAIL", "W", 7, 9, 2), *whole[1:]]), wanted) != ([], ("W",)):
         wrong.append("a whole record of a failure refused")
+    else:
+        print("[CASE] decode record: whole failing")
     print(f"[{'FAIL' if wrong else 'PASS'}] short records: "
           + ("; ".join(wrong) or f"{len(records)} of {len(records)} refused, two whole ones taken"))
     return not wrong

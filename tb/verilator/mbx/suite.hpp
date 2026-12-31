@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <set>
 #include <string>
 #include <vector>
@@ -109,7 +110,11 @@ class Suite {
 
     void run() {
         for (unsigned g = 0; g < kGroups; ++g) {
+            const auto checks_before = ck_.checks();
             run_group(g);
+            if (ck_.checks() > checks_before) {
+                std::printf("[CASE] %s\n", kGroupNames[g]);
+            }
         }
         ck_.dec("no bus access went unanswered", b_.bus_timeouts, 0);
     }
