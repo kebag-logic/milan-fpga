@@ -412,7 +412,8 @@ def check(limits: tuple[Limit, ...], jobs: int, phases: int = 1) -> int:
     for (run, phase), record in records.items():
         for fault in record.faults:
             print(f"  {' '.join(run)}, phase {phase + 1}: {fault}")
-    print(f"gptp_ab: {len(limits) - broken} of {len(limits)} limits held in {phases} phase{'s' * (phases > 1)}")
+    # scripts/suite_tally.py counts this line: a check is a limit
+    print(f"gptp_ab: {len(limits)} checks, {broken} failures (each a limit, over {phases} phase{'s' * (phases > 1)})")
     return 1 if broken else 0
 
 
