@@ -157,7 +157,7 @@ def replace_once(text, old, new):
 
 
 def selftest():
-    """Exercise the checker against five temporary Makefile mutations."""
+    """Exercise the checker against eight temporary Makefile mutations."""
     original = Path(__file__).resolve().with_name("Makefile").read_text(encoding="utf-8")
     all_line = "run-all: " + " ".join(OBLIGATIONS)
     extra = replace_once(original, "run-cosim: build-cosim",

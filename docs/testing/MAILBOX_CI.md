@@ -23,8 +23,8 @@ build of that invocation. Each model and bench is compiled separately.
 
 Change the recipes in `tb/verilator/mbx/Makefile`. Include every new firmware
 compile in `firmware-build`, and register new default targets in
-`ci_ownership.py` with their fixture sources. Add a new case or plant to `ci_cases.json` after
-checking its execution record; do not remove an entry to hide missing coverage.
+`ci_ownership.py` with their fixture sources. Add a new case or plant to
+`ci_cases.json` after checking its execution record; do not remove an entry to hide missing coverage.
 Run `ci_run.py --selftest` and the complete default Make target.
 
 ## Impact and check
