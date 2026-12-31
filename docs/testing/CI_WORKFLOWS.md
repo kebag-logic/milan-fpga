@@ -141,7 +141,7 @@ pull-request update and on every push to `dev`. It produces one stable
   Those controls replay the wire comparison's and the differential's own recorded compiles on a planted copy, and drop the wire comparison's compiles from the capture.
   It names the firmware builders and their controls as `firmware-boundary`'s.
   Each recorded compile is judged whole, in the job that ran it; `firmware-boundary` judges its legs' compiles from their captures.
-  Its budget is the job's own 40 minutes.
+  Its budget is the job's own 50 minutes.
   On a hosted runner at `5b4f6fbe`, before the dependency pass, the step took 438 s (job 114344992708) and the job 473 s, a fifth of the 40 minutes.
   A replica of the step took 486 s on four CPUs of a shared host, where `5b4f6fbe`'s took 452 s, on the runner's Ubuntu 24.04 with its GCC 13.3, CPython 3.12.3, static GoogleTest 1.14.0 and clang 18.
   Of that, the bench took 58 s, the differential 143 s and the wire comparison at both references 215 s; the judgement and its controls took the rest.

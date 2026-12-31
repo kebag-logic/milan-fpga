@@ -32,4 +32,4 @@ The ownership self-test plants missing targets, missing compiles, changed
 defines, an incorrect default goal and execution in the build-only target.
 The record self-test removes and repeats each required name.
 No RTL, firmware source or job limit changes. Reverting restores the duplicate
-bench execution described in [the CI policy](CI_WORKFLOWS.md).
+bench execution. The [CI policy](CI_WORKFLOWS.md) lists the job owners.
