@@ -491,7 +491,8 @@ HOST_MEMORY_READS = {
     # #1230: whether one more long simulation fits in the memory
     "scripts/night_list.py": (
         # The night service checks its own children on the build host.
-        "    group = next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))",
+        "    group = next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() "
+        "if line.startswith('0::'))",
         "    root = Path('/sys/fs/cgroup') / group.lstrip('/')",
         "            yield from (Path('/proc') / pid for pid in members.read_text().split())",
         "    rows = Path('/proc/meminfo').read_text().splitlines()",
