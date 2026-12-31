@@ -127,6 +127,7 @@ class Compile:
     source: str
     deps: Deps
     implementation: tuple[str, ...]
+    search: tuple[str, ...] = ()
 
 
 @lru_cache(maxsize=None)
@@ -214,7 +215,7 @@ class Layer:
             return "shape"
         if name == BUS_MAP:
             return "map"
-        if name.endswith(PORT_SUFFIX):
+        if name.endswith(PORT_SUFFIX) and back_end(rel):
             return "port"
         if rel:
             return "back end"
@@ -258,7 +259,7 @@ def named(layer: Layer, path: str) -> str:
 
 #: The compiler's line markers and expanded include requests (-E -dI).
 MARKER = re.compile(r'^# \d+ "([^"]+)"')
-INCLUDE = re.compile(r'^#include [<"]([^>"]+)[>"]')
+INCLUDE = re.compile(r'^#include ([<"])([^>"]+)[>"]')
 
 
 def requested(layer: Layer, made: Compile) -> Iterator[str]:
@@ -281,10 +282,23 @@ def requested(layer: Layer, made: Compile) -> Iterator[str]:
         if made.source.endswith(".S") and ASSEMBLER_READS.search(line):
             yield f"{rel} has the assembler read a file, which no compiler reports"
         if include := INCLUDE.match(line):
-            tail = "/" + "/".join(part for part in Path(include[1]).parts if part not in ("..", ".", "/"))
-            for other in made.deps.files:
-                if other.endswith(tail) and (why := layer.refused(rel, other, made.implementation)):
-                    yield f"{rel}{ASKS}{named(layer, other)}: {why}"
+            other = request_file(made, reader, include[2], include[1] == '"')
+            if other and (why := layer.refused(rel, other, made.implementation)):
+                yield f"{rel}{ASKS}{named(layer, other)}: {why}"
+
+
+def request_file(made: Compile, reader: str, name: str, quoted: bool) -> str:
+    """Use a recorded edge; guarded repeats search beside a quoted reader before the compile's include path."""
+    edges = [path for parent, path in made.deps.edges(made.source)
+             if parent == reader and (path == name or path.endswith("/" + name))]
+    if len(set(edges)) == 1:
+        return edges[0]
+    folders = (str(Path(reader).parent), *made.search) if quoted else made.search
+    for folder in folders:
+        path = str((Path(folder) / name).resolve())
+        if path in made.deps.files:
+            return path
+    return ""
 
 
 def of_compile(layer: Layer, made: Compile) -> Iterator[str]:

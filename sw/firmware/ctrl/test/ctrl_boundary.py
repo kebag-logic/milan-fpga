@@ -338,7 +338,7 @@ def compiles(capture: Capture) -> list[ctrl_layer.Compile]:
         impl = implementation(inv)
         for source in inv.sources:
             if source.lang in COMPILED and source.deps is not None:
-                made = ctrl_layer.Compile(source.path, source.deps, impl)
+                made = ctrl_layer.Compile(source.path, source.deps, impl, inv.expansion.dirs)
                 found.setdefault((source.path, id(source.deps), impl), made)
     return list(found.values())
 

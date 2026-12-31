@@ -152,6 +152,21 @@ BACK_ENDS = (
 
 #: Review cases: real compile conditions, assembler preprocessing and exact directory registrations.
 REVIEW = (
+    Plant("layer: pass: a third back end reads distinct guarded configs through the layer", "ctrl",
+          "+plat/third/io.c", "",
+          '#include "config.h"\n#include "../../hal/driver.h"\nint third_io = THIRD_UART + HAL_UART;\n', "",
+          run=compiled("plat/third/io.c", extra='"-DHAL_CONFIG=1", '), beside=BESIDE,
+          extra=(("+plat/third/config.h", "",
+                  "#ifndef THIRD_CONFIG_H\n#define THIRD_CONFIG_H\n#define THIRD_UART 1\n#endif\n"),
+                 ("+hal/driver.h", "",
+                  "#ifndef HAL_DRIVER_H\n#define HAL_DRIVER_H\n"
+                  "#ifdef HAL_CONFIG\n#include \"config.h\"\n#endif\n#endif\n"),
+                 ("+hal/config.h", "",
+                  "#ifndef HAL_CONFIG_H\n#define HAL_CONFIG_H\n#define HAL_UART 2\n#endif\n"))),
+    Plant("layer: in the layer, a vendor port header is not a door", "ctrl", HAL, HAL_LINE,
+          f'{HAL_LINE}#include "third_party/xilinx_bsp/uart_port.h"\nenum {{ CTRL_UART_BASE = UART_BASE }};\n',
+          f"ctrl/{HAL} reads uart_port.h: no header of", run=compiled(ABOVE),
+          beside=(*BESIDE, ("third_party/xilinx_bsp/uart_port.h", "enum { UART_BASE = 1 };\n"))),
     *(Plant(f"layer: guarded direct include under {macro}", "ctrl", ABOVE, ABOVE_LINE,
             f'{ABOVE_LINE}#include "ctrl_plat_cpu.h"\n#ifdef {macro}\n#include {SOC}\n#endif\n',
             f"ctrl/{ABOVE} asks for generated/soc.h: an SoC header",

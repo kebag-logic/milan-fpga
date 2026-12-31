@@ -62,6 +62,8 @@ On the soft core that is [`ctrl_plat_main.c`](../plat/litex_vexii/ctrl_plat_main
   - a file no recorded compile reads, but the two on the written list (`chi_contract.h`, and the store's own `nvm_shape_gen.h`, in place of which every builder here writes its own), and an assembler file with its own `.include` or `.incbin`: nothing is known of what it reads.
 
   Direct requests come from preprocessing with the recorded compile's flags and defines, including requests satisfied by an existing header guard.
+  A recorded include edge identifies the header; a guarded repeat searches beside a quoted reader before the compile's include path.
+  A port header must belong to a back end; its name ending in `_port.h` alone grants no permission.
   Assembler `.include` and `.incbin` are refused without regard to case in that preprocessed input.
   The gate catches mistakes in recorded configurations; it does not inspect inactive branches, assembly embedded in C strings, or deliberately hidden includes.
   A macro a build defines with `-D` is no header, so its value is not a hardware dependency the gate grades.
