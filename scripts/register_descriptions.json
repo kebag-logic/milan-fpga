@@ -797,7 +797,7 @@
               "`[7:0]`",
               "8",
               "selected `lead_o` byte",
-              "Frames queued past the frame every interface has read: the newest frame the stream wrote, less that one; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz)",
+              "Frames queued past the frame every interface has read: the last frame of the PDU the stream wrote last, less that one, so it falls when a PDU goes further back than the one before it; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz)",
               "0"
             ],
             [

@@ -95,7 +95,8 @@ module KL_crf_rx #(
   //! toggle theirs (IEEE 1722-2016 10.4.3)
   output logic        mr_toggle_p_o,
   output logic        ts_p_o,         //! one-cycle pulse: a timing point for the servo (IEEE 1722-2016 10.8)
-  output logic [63:0] ts_o            //! its timestamp, valid with ts_p_o
+  output logic [63:0] ts_o,           //! its timestamp, valid with ts_p_o
+  output wire         tu_o            //! tu of the last accepted PDU
 );
 
   //! the profile of Milan v1.2 7.3.2
@@ -149,6 +150,7 @@ module KL_crf_rx #(
   logic [31:0] ts_new_r;     //! the new timestamp, in the same cycle as hist_old_r
   logic [63:0] prev_ts_ns_r;  //! all 64 bits, so that a step of 2^32 ns shows too
   logic        prev_tu_r;
+  assign tu_o = prev_tu_r;
   logic        rate_seeded_r;  //! the two before hold a PDU since the last bind or silence
   logic        rate_valid_r;
   logic        rate_pend_r;  //! the ring was full: the rate follows in the next cycle

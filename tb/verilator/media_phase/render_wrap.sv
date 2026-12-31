@@ -134,6 +134,7 @@ module render_wrap #(
   ) u_q (
     .clk_i (clk_i), .rst_n (rst_n),
     .hdr_p_i (hdr_p_i), .hdr_ts_ns_i (hdr_ts_ns_i), .hdr_tv_i (hdr_tv_i),
+    .hdr_count_i (1'b0), .hdr_seq_i (8'd0),
     .s_tdata_i (s_tdata_i), .s_tvalid_i (s_tvalid_i), .s_tlast_i (s_tlast_i),
     .s_tuser_i (s_tuser_i), .wire_chans_i ({N_STREAMS_C{4'd8}}),
     .ev_p_i (ev_p_w), .ev_ns_i (ev_ns_w[31:0]), .flush_i ('0),

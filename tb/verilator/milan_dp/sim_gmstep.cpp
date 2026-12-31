@@ -147,6 +147,8 @@ constexpr uint64_t kAnnouncePeriodCyc = kClkHz;
 //! holdover re-armed by the step
 constexpr uint64_t kGmSyncDelayCyc = 160000;
 constexpr uint64_t kQtickCyc = CLKV_QTICK_CYC_TB;
+//! KL_ptp_clock_validity's HOLD_QTICK_P: tu stays 1 for eight whole quarters and a part of the ninth
+constexpr uint64_t kHoldQuarters = 9;
 //! #632 presentation law under test: a class-A PDU of six events, every one
 //! presented once, in order, all of a PDU's within this many cycles of its
 //! send (the 96-frame offset is 4000 cycles here; a wire sequence number
@@ -1048,7 +1050,7 @@ void GmStepHarness::change_grandmaster() {
     while (!trace_.identity_cyc && cyc_ < announced + kGmSyncDelayCyc / 2) tick();
     const auto sout_mid = counters(0x7314, 0x0006);
     const uint64_t mid_cyc = cyc_;
-    const uint64_t end = announced + kGmSyncDelayCyc + 5 * kQtickCyc;
+    const uint64_t end = announced + kGmSyncDelayCyc + (2 * kHoldQuarters + 5) * kQtickCyc;
     if (cyc_ < end) run_cycles(end - cyc_);
     grade_the_event(sout0, sout_mid, mid_cyc, sin0, render0, sent0, talker0);
 }
@@ -1153,8 +1155,8 @@ void GmStepHarness::grade_uncertainty(size_t talker0) {
     const uint64_t held = trace_.tu_fall_cyc - trace_.step_cyc;
     printf("TU: held %llu cycles after the step (quarter tick %llu)\n",
            static_cast<unsigned long long>(held), static_cast<unsigned long long>(kQtickCyc));
-    check_.that("tu: held at least the 0.25 s holdover after the step", held >= kQtickCyc);
-    check_.that("tu: cleared within the holdover's bound", held <= 3 * kQtickCyc);
+    check_.that("tu: held at least the 2 s holdover after the step", held >= (kHoldQuarters - 1) * kQtickCyc);
+    check_.that("tu: cleared within the holdover's bound", held <= (kHoldQuarters + 1) * kQtickCyc);
     check_.dec("tu: clear at the end of the window", dut_->rootp->milan_datapath__DOT__clkv_tu_w, 0);
     size_t wrong = 0;
     size_t graded_hold = 0;

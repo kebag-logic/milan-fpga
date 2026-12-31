@@ -195,7 +195,7 @@ CONTROLS = [
     Control("the plane's step does not re-arm the holdover", "datapath",
             "                   ? gptp_step_we_w : cfg_ptp_cmd_adjust),",
             "                   ? 1'b0 : cfg_ptp_cmd_adjust),",
-            "tu: held at least the 0.25 s holdover after the step", False),
+            "tu: held at least the 2 s holdover after the step", False),
     Control("tu stops the talker", "datapath", TALKER_GATE,
             "  assign aaf_stream_en_w = aaf_stream_en_raw_w & ~amap_edit_out_resv_r"
             " & ~clkv_tu_w;",

@@ -737,6 +737,7 @@ _MILAN_DATAPATH_SOURCES = [
     # #629: the AAF clock meter beside KL_crf_rx (elaborated when the shape
     # offers an AAF CLOCK_SOURCE)
     "hdl/ieee1722/crf/KL_aaf_clock_meter.sv",
+    "hdl/ieee1722/crf/KL_media_clock_hold.sv",
     "hdl/ieee1722/crf/KL_mmcm_drp_servo.sv", "hdl/ieee1722/crf/KL_media_nco.sv",
     "hdl/ieee1722/crf/KL_media_grid_align.sv", "hdl/ieee1722/maap/KL_maap.sv",
     # #632: the clock domain's media event (frame instant) beside the aligner,

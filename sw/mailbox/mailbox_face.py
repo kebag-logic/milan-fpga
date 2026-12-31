@@ -19,6 +19,7 @@ cdc_handshake (its src_send and src_rcv) or toggle-plus-sync.
 from __future__ import annotations
 
 import mailbox_types
+from mailbox_bases import by_difference, check_block_base, check_table_base, find_interface, in_table
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, ContractError, Register, Window
 
 AW = "AW2_C"
@@ -53,6 +54,9 @@ def check(contract: Contract) -> None:
         if stride & (stride - 1):
             raise ContractError(f"the face {label} {stride:#x} is not a power of two: the skeleton decodes an "
                                 "interface and an entry by its offset's bit fields")
+    check_block_base("face", contract.face_base, contract.face_stride)
+    check_table_base("face source_base", contract.face_source_base, contract.face_source_stride, contract.pub_sources)
+    check_table_base("face sink_base", contract.face_sink_base, contract.face_sink_stride, contract.pub_sinks)
     regs = {r.name: r for r in contract.face_registers}
     for w in contract.face_windows:
         if any(r.fields[0].lsb != 0 or r.fields[0].width != 32 or len(r.fields) != 1
@@ -84,7 +88,7 @@ def ports(contract: Contract) -> list[str]:
 def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     """The face register an offset names: interface, region (the interface's
     registers, a source entry or a sink entry), entry and offset inside it,
-    by the offset's bit fields, the strides being powers of two. The read side
+    the strides being powers of two. The read side
     decodes the registered read offset, its signals under ``pre`` (#870, the
     register read's timing cut)."""
     reg, area = f"{pre}face_reg_w", f"{pre}face_area_w"
@@ -99,7 +103,28 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
            "   //! source index bits",
            "  localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
            "   //! sink index bits"] if not pre else [
-           "  // ---- the face register the registered read offset names -------------------------"]
+           "  // ---- the face register the registered read offset names -------------------------",
+           "  // No base is subtracted, as in the publication block's read side.",
+           "  localparam int unsigned FACE_SRC_SPAN_C = 1 << $clog2(MBX_N_PUB_SOURCES_C * MBX_FACE_SOURCE_STRIDE_C);"
+           "   //! bytes of the source table, rounded up to a power of two",
+           "  localparam int unsigned FACE_SINK_SPAN_C = 1 << $clog2(MBX_N_PUB_SINKS_C * MBX_FACE_SINK_STRIDE_C);"
+           "   //! bytes of the sink table, rounded up to a power of two"]
+    if pre:
+        local = "    logic             in_block;"
+        place = [*find_interface(off, "FACE", f"{pre}face_if_w", AW),
+                 f"    in_if       = {off} & {AW}'(MBX_FACE_STRIDE_C - 1);"]
+        sink = f"({in_table('MBX_FACE_SINK_BASE_C', 'FACE_SINK_SPAN_C', AW)})"
+        src = f"({in_table('MBX_FACE_SOURCE_BASE_C', 'FACE_SRC_SPAN_C', AW)})"
+        found, in_sinks, in_srcs = ["in_block"], "in_if", "in_if"
+        in_sink_table, in_src_table = (f"(in_if & {AW}'(FACE_{table}_SPAN_C - 1))" for table in ("SINK", "SRC"))
+    else:
+        local = f"    logic [{AW}-1:0] rel;"
+        place = [f"    rel         = {off} - {AW}'(MBX_FACE_BASE_C);",
+                 f"    in_if       = rel & {AW}'(MBX_FACE_STRIDE_C - 1);",
+                 "    face_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_FACE_STRIDE_C));"]
+        sink, src = (f"(in_if >= {AW}'(MBX_FACE_{table}_BASE_C))" for table in ("SINK", "SOURCE"))
+        in_sinks, in_srcs = (f"(in_if - {AW}'(MBX_FACE_{table}_BASE_C))" for table in ("SINK", "SOURCE"))
+        found, in_sink_table, in_src_table = by_difference(off, "FACE", AW), in_sinks, in_srcs
     return out + [
             f"  logic                  {pre}face_at_w;     //! {whose} names a face register",
             f"  logic [1:0]            {area};   //! 0 the interface's registers, 1 a source entry, 2 a sink entry",
@@ -108,26 +133,22 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
             f"  logic [FACE_KW_C-1:0]  {pre}face_k_w;      //! its sink entry",
             f"  logic [{AW}-1:0]      {reg};    //! its offset inside the interface's registers or the entry",
             f"  always_comb begin : {pre}face_decode",
-            f"    logic [{AW}-1:0] rel;",
+            local,
             f"    logic [{AW}-1:0] in_if;",
             f"    logic [{AW}-1:0] entry;",
-            f"    rel         = {off} - {AW}'(MBX_FACE_BASE_C);",
-            f"    in_if       = rel & {AW}'(MBX_FACE_STRIDE_C - 1);",
-            f"    {pre}face_if_w   = MBX_IF_W_C'(rel >> $clog2(MBX_FACE_STRIDE_C));",
-            f"    {area} = (in_if >= {AW}'(MBX_FACE_SINK_BASE_C)) ? 2'd2",
-            f"                : (in_if >= {AW}'(MBX_FACE_SOURCE_BASE_C)) ? 2'd1 : 2'd0;",
+            *place,
+            f"    {area} = {sink} ? 2'd2",
+            f"                : {src} ? 2'd1 : 2'd0;",
             f"    entry       = ({area} == 2'd2)",
-            f"                  ? ((in_if - {AW}'(MBX_FACE_SINK_BASE_C)) >> $clog2(MBX_FACE_SINK_STRIDE_C))",
-            f"                  : ((in_if - {AW}'(MBX_FACE_SOURCE_BASE_C)) >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
+            f"                  ? ({in_sink_table} >> $clog2(MBX_FACE_SINK_STRIDE_C))",
+            f"                  : ({in_src_table} >> $clog2(MBX_FACE_SOURCE_STRIDE_C));",
             f"    {pre}face_s_w    = FACE_SW_C'(entry);",
             f"    {pre}face_k_w    = FACE_KW_C'(entry);",
-            f"    {reg}  = ({area} == 2'd2) ? ((in_if - {AW}'(MBX_FACE_SINK_BASE_C))"
-            f" & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
-            f"                : ({area} == 2'd1) ? ((in_if - {AW}'(MBX_FACE_SOURCE_BASE_C))"
-            f" & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
+            f"    {reg}  = ({area} == 2'd2) ? ({in_sinks} & {AW}'(MBX_FACE_SINK_STRIDE_C - 1))",
+            f"                : ({area} == 2'd1) ? ({in_srcs} & {AW}'(MBX_FACE_SOURCE_STRIDE_C - 1))",
             "                : in_if;",
-            f"    {pre}face_at_w   = {off} >= {AW}'(MBX_FACE_BASE_C)",
-            f"                  && (rel >> $clog2(MBX_FACE_STRIDE_C)) < {AW}'(MBX_N_IF_C)",
+            f"    {pre}face_at_w   = {found[0]}",
+            *(f"                  && {term}" for term in found[1:]),
             f"                  && (({area} == 2'd0 && (" + regs + "))",
             f"                      || ({area} == 2'd1 && entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
             f"                      || ({area} == 2'd2 && entry < {AW}'(MBX_N_PUB_SINKS_C) && ({snks})));",
@@ -291,11 +312,11 @@ def _outputs(contract: Contract) -> list[str]:
     return out + ["    end", "  end : face_out", ""]
 
 
-def read(contract: Contract, pre: str = "") -> list[tuple[str, str, str, frozenset[int]]]:
+def read(contract: Contract, pre: str = "") -> list[tuple[str, str, str, frozenset[int], bool]]:
     """The face block's read-back terms: the stored settings and requests, each status, each
     answer, each as (register, select on the decode whose signals carry ``pre``, the word it
-    answers, every byte offset the contract gives the register, one per interface and entry),
-    for the skeleton's AND-OR read multiplexer (#870)."""
+    answers, every byte offset the contract gives the register, one per interface and entry,
+    and whether it lies in an entry table), for the skeleton's AND-OR read multiplexer (#870)."""
     regs = {r.name: r for r in contract.face_registers}
     ifs = [contract.face_base + i * contract.face_stride for i in range(contract.interfaces)]
 
@@ -310,29 +331,29 @@ def read(contract: Contract, pre: str = "") -> list[tuple[str, str, str, frozens
     out = []
     fi = f"{pre}face_if_w"
     for r in settings(contract):
-        out.append((r.name, _hit(0, r.name, pre=pre), f"32'(face_{r.name.lower()}_r[{fi}])", at(r.name)))
+        out.append((r.name, _hit(0, r.name, pre=pre), f"32'(face_{r.name.lower()}_r[{fi}])", at(r.name), False))
     out.append((FACE_STATUS, _hit(0, FACE_STATUS, pre=pre),
                 f"mbx_place_f(32'(fw_busy_r[{fi}]), MBX_{FACE_STATUS}_BUSY_LSB_C, MBX_{FACE_STATUS}_BUSY_WIDTH_C)",
-                at(FACE_STATUS)))
+                at(FACE_STATUS), False))
     for w in contract.face_windows:
         lw = w.name.lower()
         for n in w.request:
-            out.append((n, _hit(0, n, pre=pre), f"32'(face_{n.lower()}_r[{fi}])", at(n)))
+            out.append((n, _hit(0, n, pre=pre), f"32'(face_{n.lower()}_r[{fi}])", at(n), False))
         st = w.status
         status = " | ".join(f"mbx_place_f(32'({src}), MBX_{st}_{fld}_LSB_C, MBX_{st}_{fld}_WIDTH_C)"
                             for fld, src in (("BUSY", f"{lw}_busy_r[{fi}]"), ("DONE", f"{lw}_done_r[{fi}]"),
                                              ("TIMEOUT", f"{lw}_tmo_r[{fi}]"), ("TAG", f"{lw}_tag_r[{fi}]")))
-        out.append((st, _hit(0, st, pre=pre), status, at(st)))
+        out.append((st, _hit(0, st, pre=pre), status, at(st), False))
         for k, n in enumerate(w.data):
-            out.append((n, _hit(0, n, pre=pre), f"{lw}_data_r[{fi}][32*{k} +: 32]", at(n)))
+            out.append((n, _hit(0, n, pre=pre), f"{lw}_data_r[{fi}][32*{k} +: 32]", at(n), False))
     for r in contract.face_source_registers:
         out.append((r.name, _hit(1, r.name, 'SRC_REG', pre),
                     f"32'(face_{r.name.lower()}_r[{fi}][{pre}face_s_w])",
-                    entries(r, contract.face_source_base, contract.face_source_stride, contract.pub_sources)))
+                    entries(r, contract.face_source_base, contract.face_source_stride, contract.pub_sources), True))
     for r in contract.face_sink_registers:
         out.append((r.name, _hit(2, r.name, 'SNK_REG', pre),
                     f"32'(face_{r.name.lower()}_r[{fi}][{pre}face_k_w])",
-                    entries(r, contract.face_sink_base, contract.face_sink_stride, contract.pub_sinks)))
+                    entries(r, contract.face_sink_base, contract.face_sink_stride, contract.pub_sinks), True))
     return out
 
 

@@ -50,14 +50,20 @@ the channel registers, a publication block that runs into a ring, spills its
 interface stride, puts its source entries over its registers or its sink
 entries, or carries a field the skeleton does not wire) and requires each to
 be refused. It turns the skeleton's register read multiplexer back into a
-priority chain, and drops one of its selects, each of which the cross-check
-must name, and lays a window over another past the contract's own block
+priority chain, drops one of its selects, gives one register's select another's
+word, puts a word in another group, and has the skeleton's write decode alone
+name another sink (#1321), each of which the cross-check must name; it puts a
+register in a group that does not exist, which the generator must refuse; and it lays a
+window over another past the contract's own block
 checks (the face block over the publication block, the bound-talker table over
 the channel registers, the channel registers over the global ones), each of
 which the generator's proof that the read multiplexer's selects are one-hot
-must refuse, naming both registers (#870). It drops a field from the table of
-struct types (mailbox_types.py), names one twice, names one the contract does
-not have, and adds a flag in a gap of its register, each of which the
+must refuse, naming both registers (#870). It moves each block and each entry
+table off a multiple of its size rounded up to a power of two, which the
+skeleton's read decode by bit fields needs (#1321), and requires that refusal
+by its words. It drops a field from the table of struct types
+(mailbox_types.py), names one twice, names one the contract does not have, and
+adds a flag in a gap of its register, each of which the
 generator must refuse. A clean run of the tracked outputs
 is the positive control.
 
@@ -89,9 +95,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import mailbox_bases  # noqa: E402
+import mailbox_decode  # noqa: E402
 import mailbox_fields  # noqa: E402
 import mailbox_fields_selftest  # noqa: E402
 import mailbox_margins  # noqa: E402
+import mailbox_read_selftest  # noqa: E402
 import mailbox_types  # noqa: E402
 from mailbox_emit import all_constants, emit_c_header, emit_doc, emit_sv_package, _tables  # noqa: E402
 from mailbox_model import CONTRACT, Contract, ContractError, load, with_interfaces  # noqa: E402
@@ -166,7 +175,7 @@ def crosscheck(contract: Contract, texts: dict[str, str]) -> list[str]:
             findings.append(f"skeleton: register {reg.name} is never decoded")
     findings += [f"skeleton: decodes {n}, which the contract does not define"
                  for n in sorted(named - {r.name for r in every})]
-    findings += read_mux_findings(contract, top)
+    findings += read_mux_findings(contract, top) + mailbox_decode.findings(contract, top)
     package = texts["hdl/milan/mailbox/KL_mbx_pkg.sv"]
     # the benches' header is read against the package's types, so these must be right first
     return findings + (mailbox_types.findings(contract, package, sv_consts)
@@ -260,37 +269,6 @@ def _exchange(texts: dict[str, str], path: str, one: str, other: str) -> dict[st
     """A copy of the outputs with two words exchanged, each of which must occur once."""
     planted = _plant(_plant(texts, path, one, "@"), path, other, one)
     return _plant(planted, path, "@", other)
-
-
-#: One term of the skeleton's AND-OR read multiplexer: its select and its word.
-READ_OR_TERM = re.compile(r"^    (?:reg_rdata_w = |            \| )\(\{32\{(rd_hit_w\[\d+\])\}\} & (32'\(.*\))\);?$")
-
-
-def _priority_chain(texts: dict[str, str]) -> dict[str, str]:
-    """A copy of the outputs whose register read multiplexer is a priority
-    chain over the same selects again, the form #870's AND-OR replaced."""
-    path = "hdl/milan/mailbox/KL_mbx.sv"
-    head, rest = texts[path].split("  always_comb begin : reg_read\n", 1)
-    body, tail = rest.split("\n  end : reg_read\n", 1)
-    lines = body.split("\n")
-    terms = [m for m in (READ_OR_TERM.match(ln) for ln in lines) if m]
-    if not terms:
-        raise AssertionError("self-test fixture: the skeleton's read multiplexer has no AND-OR term")
-    chain = ([ln for ln in lines if ln.startswith("    rd_hit_w[")] + ["    reg_rdata_w = '0;"]
-             + [f"    if ({m[1]}) reg_rdata_w = {m[2]};" for m in terms])
-    planted = dict(texts)
-    planted[path] = head + "  always_comb begin : reg_read\n" + "\n".join(chain) + "\n  end : reg_read\n" + tail
-    return planted
-
-
-#: Windows laid over one another past load()'s own block checks, each of which
-#: the read multiplexer's one-hot proof must refuse (#870): (arm, the contract's
-#: field, the field whose value it takes).
-OVERLAP_ARMS = (
-    ("face block laid over the publication block", "face_base", "pub_base"),
-    ("bound-talker table laid over the channel registers", "bnd_base", "ch_base"),
-    ("channel registers laid over the global registers", "ch_base", "if_base"),
-)
 
 
 def _type_arms(contract: Contract) -> list[tuple[str, tuple[mailbox_types.StructType, ...], Contract, str]]:
@@ -649,13 +627,10 @@ def _output_arms(contract: Contract) -> list[tuple[str, dict[str, str], str]]:
                                           "MBX_PUB_SRC_BASE_C = 32'h00000040"), "MBX_PUB_SRC_BASE"),
         ("skeleton source register dropped", _plant_all(base, top, "MBX_PUB_SRC_REG_SRC_SID_HI_C",
                                                         "MBX_PUB_SRC_REG_SRC_SID_LO_C"), "SRC_SID_HI"),
-        # #870: the register read multiplexer is the AND-OR of its one-hot selects
-        ("skeleton read multiplexer a priority chain again", _priority_chain(base),
-         "is not the AND-OR of the contract's"),
-        ("skeleton read multiplexer missing a select", _plant(base, top,
-                                                              "    rd_hit_w[1] = rd_off_w == AW2_C'(MBX_REG_CAPS_C);"
-                                                              "   // CAPS\n", ""),
-         "is not the AND-OR of the contract's"),
+        *mailbox_read_selftest.text_arms(base),
+        ("skeleton write decode alone names another sink", _plant(base, top, " pub_k_w    = PUB_KW_C'(entry);",
+                                                                  " pub_k_w    = PUB_KW_C'(entry + 1);"),
+         "pub_decode and rd_pub_decode differ at 48 words"),
     ]
 
 
@@ -906,17 +881,8 @@ def selftest() -> int:
                 failures += 1
             except ContractError as exc:
                 print(f"[ok] contract arm {arm}: refused ({exc})")
-        # Windows laid over one another past load(): the read multiplexer's
-        # one-hot proof refuses each, naming both registers (#870).
-        for arm, field, other in OVERLAP_ARMS:
-            try:
-                generate(dataclasses.replace(contract, **{field: getattr(contract, other)}))
-                print(f"[FAIL] overlap arm {arm}: accepted")
-                failures += 1
-            except ContractError as exc:
-                bit = "both select offset" in str(exc)
-                print(f"[{'ok' if bit else 'FAIL'}] overlap arm {arm}: refused ({exc})")
-                failures += not bit
+        failures += mailbox_bases.selftest(contract, emit_sv_top)
+        failures += mailbox_read_selftest.refusals(contract, generate)
         # The two-interface variant the suite builds cross-checks clean; one
         # whose interface blocks run into the global registers is refused.
         found = write_variant(contract, 2, Path(tmp) / "if2")
