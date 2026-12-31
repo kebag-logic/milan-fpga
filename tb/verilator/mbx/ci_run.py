@@ -77,6 +77,7 @@ def run(expected: Counter) -> int:
 
 
 def main() -> int:
+    """Try both checkers on planted faults, then run the bench unless only --selftest was asked for."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()

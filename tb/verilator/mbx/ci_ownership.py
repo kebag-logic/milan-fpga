@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """Check firmware compilation and simulation ownership in the adjacent Makefile."""
 
+from __future__ import annotations
+
 import argparse
 import re
 import shlex
@@ -38,10 +40,10 @@ FIXTURE_SOURCES = (
 
 
 class CheckError(Exception):
-    pass
+    """Make could not list the recipes."""
 
 
-def dry_run(directory, targets):
+def dry_run(directory: Path, targets: list[str]) -> str:
     """Return make's dry-run stdout, without running any recipe."""
     command = ["make", "--no-print-directory", "-Bn", *targets]
     result = subprocess.run(
@@ -54,7 +56,7 @@ def dry_run(directory, targets):
     return result.stdout
 
 
-def commands(output):
+def commands(output: str) -> list[str]:
     """Join make's backslash continuations, retaining command text verbatim."""
     result = []
     pending = []
@@ -71,14 +73,15 @@ def commands(output):
     return result
 
 
-def words(command):
+def words(command: str) -> list[str]:
+    """The words of a command, also when its quotes are not closed."""
     try:
         return shlex.split(command.replace("\\\n", " "))
     except ValueError:
         return command.replace("\\\n", " ").split()
 
 
-def firmware_source(word):
+def firmware_source(word: str) -> bool:
     """Recognize source arguments, not include paths or header references."""
     word = word.rstrip(";,")
     if word.startswith("-") or not word.lower().endswith(SOURCE_SUFFIXES):
@@ -86,7 +89,7 @@ def firmware_source(word):
     return "sw/firmware/" in word or "third_party/tsn-c-stack/" in word
 
 
-def firmware_compiles(output):
+def firmware_compiles(output: str) -> list[str]:
     """Return complete compile command lines in their original order."""
     result = []
     for command in commands(output):
@@ -98,7 +101,7 @@ def firmware_compiles(output):
     return result
 
 
-def simulation_command(command):
+def simulation_command(command: str) -> bool:
     """Find executed simulators, excluding compiler output names and tests in flags."""
     for segment in re.split(r"&&|\|\||[;|]", command):
         parts = words(segment)
@@ -120,7 +123,7 @@ def simulation_command(command):
     return False
 
 
-def check(directory):
+def check(directory: Path) -> list[str]:
     """Return coverage violations for one Makefile directory."""
     all_output = dry_run(directory, ["run-all"])
     build_output = dry_run(directory, ["firmware-build"])
@@ -138,7 +141,7 @@ def check(directory):
     return errors
 
 
-def fixture(root, makefile):
+def fixture(root: Path, makefile: str) -> Path:
     """Make a small source mirror so make can dry-run without building."""
     directory = root / "a" / "b" / "c"
     directory.mkdir(parents=True)
@@ -150,13 +153,14 @@ def fixture(root, makefile):
     return directory
 
 
-def replace_once(text, old, new):
+def replace_once(text: str, old: str, new: str) -> str:
+    """The text with its one `old` replaced; a planted defect that finds no place is an error."""
     if text.count(old) != 1:
         raise AssertionError(f"selftest mutation anchor is not unique: {old}")
     return text.replace(old, new, 1)
 
 
-def selftest():
+def selftest() -> int:
     """Exercise the checker against eight temporary Makefile mutations."""
     original = Path(__file__).resolve().with_name("Makefile").read_text(encoding="utf-8")
     all_line = "run-all: " + " ".join(OBLIGATIONS)
@@ -197,7 +201,8 @@ def selftest():
     return 0
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
+    """Check the Makefile of this folder, or the checker itself with --selftest."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args(argv)
