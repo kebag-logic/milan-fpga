@@ -495,6 +495,7 @@ def killed_runner(case: Case) -> bool:
 
 def memory_limit(case: Case) -> bool:
     """A run that needs more memory than the night has is killed, and the night goes on."""
+    case.settings.slots = 1  # The clean successor must not share the deliberate memory exhaustion.
     done = under_manager(case, repr([toy('greedy', minutes=2), toy('ok')]))
     return done and case.found() == {'greedy': 'red: exit status 137', 'ok': 'green'}
 
