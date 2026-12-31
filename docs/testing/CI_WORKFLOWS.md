@@ -129,18 +129,20 @@ pull-request update and on every push to `dev`. It produces one stable
   `ci_events.py` pins the matrix to one leg per entry of `ctrl_runs.LEGS` under `fail-fast: true`, the judge's need of the legs, and each job's 30 minutes.
 - the same TSN stack boundary over the compiles only the builders that need
   Verilator make, `firmware-verilator` (#697), when RTL or its tooling
-  changes: the mailbox bench at its default target, the MAAP differential
+  changes: the mailbox bench at its `firmware-build` target, the MAAP differential
   with its self-test, and the AECP wire comparison at each processor
   reference it pins (`--every`: one interface at the processor's gitlink,
   two at the merged #69 revision, each tree taken from the processor
   submodule's own objects).
+  The mailbox target compiles without executing its checks; the RTL worker owns
+  the whole bench under the [mailbox ownership checks](MAILBOX_CI.md).
   Each runs by its own commands (`ctrl_configs.BUILDERS`) under the gate's own capture, with the pinned Verilator from the cache `verilator-lint` shares.
   The step is `ctrl_boundary.py --require-rv32 --selftest --only verilator`: the same judgement over that capture, with the controls that need it and the pin controls.
   Those controls replay the wire comparison's and the differential's own recorded compiles on a planted copy, and drop the wire comparison's compiles from the capture.
   It names the firmware builders and their controls as `firmware-boundary`'s.
   Each recorded compile is judged whole, in the job that ran it; `firmware-boundary` judges its legs' compiles from their captures.
-  Its budget is the job's own 40 minutes.
-  On a hosted runner at `5b4f6fbe`, before the dependency pass, the step took 438 s (job 114344992708) and the job 473 s, a fifth of the 40 minutes.
+  Its budget is the job's own 50 minutes.
+  On a hosted runner at `5b4f6fbe`, before the dependency pass, the step took 438 s (job 114344992708) and the job 473 s, a fifth of the 40 minutes it had then.
   A replica of the step took 486 s on four CPUs of a shared host, where `5b4f6fbe`'s took 452 s, on the runner's Ubuntu 24.04 with its GCC 13.3, CPython 3.12.3, static GoogleTest 1.14.0 and clang 18.
   Of that, the bench took 58 s, the differential 143 s and the wire comparison at both references 215 s; the judgement and its controls took the rest.
 
