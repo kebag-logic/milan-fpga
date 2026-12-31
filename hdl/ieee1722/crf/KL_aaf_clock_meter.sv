@@ -80,6 +80,7 @@ module KL_aaf_clock_meter
   //! mean over 4.096 s. Valid only with rate_valid_o: it holds the last value
   output logic signed [31:0]      rate_ns_o,
   output wire                     rate_valid_o, //! the history is 4.096 s long
+  output wire                     tu_o,         //! tu of the last consumed PDU
   //! one-cycle pulse: the 100 ms timeout cleared the lock
   output logic                    disrupt_p_o,
   //! one-cycle pulse: the received mr changed
@@ -280,6 +281,7 @@ module KL_aaf_clock_meter
                                                : (g3_c1_w[SNAP_LOG2_C-1:0] == '0);
 
   assign rate_valid_o = rate_valid_r && en_w;
+  assign tu_o         = prev_tu_r;
   assign max_dev_ns_o = max_dev_r;
   assign status_o     = {restart_cnt_r, 4'(follow_idx_i), 1'b0, en_w,
                          rate_valid_o, locked_o};

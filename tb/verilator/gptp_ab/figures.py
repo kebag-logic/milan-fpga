@@ -86,6 +86,7 @@ class Figure:
 ENDS = {"slave": 6.1, "master": 6.1, "better": 6.1, "silent": 6.1, "nosync": 6.1, "linkdown": 7.1}
 SECONDS = QUIET_FOR = 6.0  # the defaults of these options
 START, SETTLE = 0.1, 2.0  # the link's start, and from the lock to the first offset that counts
+CERTAIN = 2.25  # from the lock to the first instant at which tu counts
 
 
 def three(name: str, unit: str) -> dict[str, str]:
@@ -170,7 +171,9 @@ def explained(figures: dict[str, "Figure"], name: str, end: float, quiet: float)
         return blank(figures, "lock") or figures["messages.missing"].value > 0
     if name == "tu.first":  # it never fell
         return figures["tu.settled"].value != 0
-    return name in ("as_capable", "clock.steps", "tu.settled") and blank(figures, "lock")
+    if name == "tu.settled":  # or the lock came too late for it
+        return blank(figures, "lock") or figures["lock"].value + CERTAIN >= end - START - 1e-6
+    return name in ("as_capable", "clock.steps") and blank(figures, "lock")
 
 
 class Refused(Exception):
@@ -353,14 +356,14 @@ LIMITS = (
     *partner(SLAVE, 5, "Announce and Pdelay come once a second, asCapable needs two exchanges"),
     Limit(SLAVE, "rate.width", 0, 0.45, "project choice, ppm; the media clock follows this rate"),
     Limit(SLAVE, "pdelay.error.mean", -15, 7.3, "calculated from the stamps' errors; the least is project choice"),
-    Limit(SLAVE, "tu.settled", 0, 0, "project choice; the time is certain from 2 s after the lock"),
+    Limit(SLAVE, "tu.settled", 0, 0, "calculated: tu lasts at most 2.25 s after the last step"),
     *by_time(SLAVE, "request", 900, 1500),
     *partner(SLOW, 9, "today's plane needs up to 7.2 s in eight phases"),
     *partner(REPEATS, 5, "as with the usual partner"),
     Limit(MASTER, "lock", 0, 6, "project choice; the peer's own servo needs its part"),
     *in_its_role(MASTER, "", 6, "project choice; no later than the lock"),
     Limit(MASTER, "offset.peak", 0, 40, "project choice; two clocks of 20 ns"),
-    Limit(MASTER, "tu.settled", 0, 0, "project choice; the time is certain from 2 s after the lock"),
+    Limit(MASTER, "tu.settled", 0, 0, "calculated: tu lasts at most 2.25 s after the last step"),
     *by_time(MASTER, "request", 900, 1500),
     *by_time(MASTER, "announce", 900, 1500),
     *by_time(MASTER, "sync", 112.5, 187.5),
@@ -370,7 +373,8 @@ LIMITS = (
     Limit(FLOOD, "offset.peak", 0, 100, "project choice; the lock holds in the flood"),
     *in_its_role(BETTER, "new.", 0.1, "project choice; the Announce that brings it is judged at once"),
     Limit(BETTER, "tu.on", 0, 0.1, "project choice; the timestamps are uncertain with the new grandmaster"),
-    Limit(BETTER, "tu.length", 0.25, 1, "the least is Milan v1.2 Annex B.1.1, the most project choice"),
+    Limit(BETTER, "tu.length", 0.25, 2.75, "the least is Milan v1.2 Annex B.1.1; the most calculated: 2.25 s after the "
+          "last step, and that within 0.5 s, a project choice"),
     Limit(BETTER, "new.lock", 0, 2.5, "project choice; Sync comes eight times a second"),
     Limit(LINK, "capable.off", 0, 0.01, "project choice; asCapable ends with the link, until it is back"),
     Limit(LINK, "capable.on", 0, 5, "project choice; the lock needs it"),

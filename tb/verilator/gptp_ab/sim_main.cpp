@@ -42,6 +42,9 @@ struct Options {
 };
 constexpr Ps kEvent = 6 * kSec;    // what the run is about happens so long after the link's start
 constexpr Ps kSettled = 2 * kSec;  // the steady part begins so long after the lock
+// tu may be 1 for so long after the last step, and that one may come with the lock: 9 quarters of a second in
+// KL_ptp_clock_validity.sv, the first one cut short
+constexpr Ps kCertain = 2250 * kMs;
 constexpr double kLockNs = 100;
 
 void figure(const std::string &name, double value, const char *unit)
@@ -303,7 +306,8 @@ Ps run_steady(Station &s, const Options &o)
 	figure("clock.steps", lock < 0 ? NAN : double(std::count_if(r.steps.begin(), r.steps.end(),
 								    [&](Ps t) { return t >= lock; })), "count");
 	figure("tu.first", seconds(first(r, start, [](const Published &p) { return !p.tu; }), start), "s");
-	figure("tu.settled", lock < 0 ? NAN : double(uncertain_for(r, settled, end)) / kSec, "s");
+	const Ps certain = lock < 0 ? end : lock + kCertain;
+	figure("tu.settled", certain < end ? double(uncertain_for(r, certain, end)) / kSec : NAN, "s");
 	owed_figures(r, "request", kPdelayReq, start, end);
 	if (!o.peer.master)
 		master_figures(r, end);

@@ -300,9 +300,11 @@ CI's documentation job runs both checks (#1350): `load_grade.py --check`, its se
 At 8x8/2if it runs `flip_grade.py --load-only`, which holds the load there and not the rows, and it runs the flip check's self-test.
 At both 8x8 shapes 10 of the 11 rows by every source are over their bounds at today's costs, so none is held to its bound there (#872).
 At 8x8/1if `--check` still holds the stated MRPDU time to its row and the polls' base to the largest that time allows.
-Apart from that a row at 8x8 may get worse by any amount and CI stays green, as long as the load is within 0.80.
+Apart from that no bound stops a row at 8x8 from getting worse, as long as the load is within 0.80.
+Six of these rows, R4, first, R4L, ACMP, tx and txL, are also in the table of [FPGA_DESIGN.md](../../../docs/fpga/FPGA_DESIGN.md), which both `--check` runs hold to the tree: when one of them moves, CI is red until `wire_rows.py --write` has written the table again.
+The other five move with no trace but the log.
 Both runs print each of those rows with its value and its bound, so two logs show what moved.
-When the rows hold, the step changes from `--load-only` to `--check` at 8x8/2if, and 8x8/1if leaves `flip_grade.REPORTED`.
+When every row of a point is within its bound and none is held, the run says so and fails (`now_hold`, #1376): the step then changes from `--load-only` to `--check` at 8x8/2if, and 8x8/1if leaves `flip_grade.REPORTED`.
 
 The flip check holds each point's flip as well to decision D's tier bounds, which bind the flip and not the merge (#665): the rows by every source at 1x1/1if and at 8x8/2if, since #894 those of the built design, THE TIERS ([`rows_tiers.py`](rows_tiers.py), `rows_tiers.BUILT`, below); `--design as-built` reads [`rows_grade.py`](rows_grade.py)'s rows of the loop before the tiers instead, kept for comparison, which the next paragraphs describe.
 Each of R4 (the AECP channel's last record of its burst beside the composed burst, every notice queued), R5 (SRP's last record of its burst, a link change on every interface) and R6 (SRP's last record of the composed burst, every notice queued) is the smallest window W in which the record's own work and every source's arrival bound, each at its stated cost, fit: the records at their contract rates, the TICK's consumers, the timer slots and the grandmaster event at their protocol timers, every ordinary pass's base and the polls' items by their own sources, THE RETRY's rounds, THE TRANSMIT's builds and THE STEP's aged steps.
@@ -1543,6 +1545,10 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | flip: read on the column graded with tsn-c-stack#32 | the flip check refuses the graded column read, not the pin |
 | flip: 8x8/2if held to a looser ceiling | the flip check refuses the flip ceilings not 0.80 at 8x8/2if and 0.80 at 8x8/1if |
 | flip: 8x8/1if held to a looser ceiling | the flip check refuses the flip ceilings not 0.80 at 8x8/2if and 0.80 at 8x8/1if |
+| flip: rows that hold and are not held pass in silence | the flip check refuses --load-only --point 8x8/2if: silent when every row it does not hold is within its bound |
+| flip: rows said to hold with one of them over its bound | the flip check refuses --load-only --point 8x8/2if: refused with one row still over its bound |
+| flip: rows said to hold by those in the design page's table alone | the flip check refuses --load-only --point 8x8/2if: refused with a row over its bound that the design page's table does not show |
+| flip: a row without a window counted within its bound | the flip check refuses --load-only --point 8x8/2if: refused with a row that has no window under 2,000 ms |
 | flip: --check does not call tx_held, so 8x8/1if's THE TRANSMIT figure goes unheld | the flip check refuses --check --point 8x8/1if with 8x8/1if's CTRL_LOOP_TX_MS planted at 70 ms |
 | shapes: the slice and builds keyed on the interface count alone (earlier rule) | a slice at 8x8/1if is held to its shape's length |
 | shapes: a shape not listed taken at the shipping shape's costs | the table of shapes refuses a shape the table does not list |
@@ -1796,9 +1802,20 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | layouts: the record says no arm | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
 | layouts: the image built without its arm | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
 | layouts: the record says 8x8/2if at every point | a run's images and its record are of its arm and its point, and a record of another arm or point is refused |
-| layouts: a failed simulator's group left out | a simulator that fails at one layout ends the run with its error and leaves no record |
+| layouts: a failed simulator's group left out | a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record |
 | layouts: an unknown group beside a good one taken | an unknown group beside a good one ends the run before a group runs and leaves no record |
 | layouts: only the first group's results recorded | a run's record holds every layout's dearest group, the second one here, and a clean run may be compared with |
+| layouts: every layout's groups run on the first one's image | each layout's groups run on its own image and its own flash image |
+| layouts: each layout's groups run on its neighbour's image | each layout's groups run on its own image and its own flash image |
+| layouts: every layout given the first one's flash image | each layout's groups run on its own image and its own flash image |
+| layouts: a build that fails left out | a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record |
+| layouts: a grading that fails left out | a build, a simulator or a grading that fails at one layout ends the run with its error and leaves no record |
+| layouts: a refused run judged by the record before it | a refused run's record is compared with nothing |
+| layouts: a refused run compared all the same, and still ended with 1 | a refused run's record is compared with nothing |
+| layouts: a record that does not say what was refused taken | a record that does not say what was refused, or what was planted, is none to compare with |
+| layouts: a record that does not say what was planted taken | a record that does not say what was refused, or what was planted, is none to compare with |
+| layouts: a record whose refusals are null taken | a record that does not say what was refused, or what was planted, is none to compare with |
+| layouts: a record whose plant is null taken | a record that does not say what was refused, or what was planted, is none to compare with |
 | layouts: every layout the same image | each layout has its own space, the first the image's own |
 | layouts: a layout's space held to the product's entry | each layout's image may pass its point's entry by its own space only |
 | layouts: the ledger not raised | each layout's image may pass its point's entry by its own space only |

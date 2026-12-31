@@ -82,8 +82,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   parameter int LPF_P = 1,
 
   // --- intervals that a bench shortens; hardware keeps the default -------------
-  //! a quarter of a second in clocks. After a new grandmaster KL_ptp_clock_validity calls the time uncertain
-  //! until two of them have ended, 0.25 to 0.5 s; Milan v1.2 Annex B.1.1 wants at least 0.25 s
+  //! a quarter of a second in clocks. KL_ptp_clock_validity counts in it how long the time stays uncertain after a new
+  //! grandmaster, and KL_media_clock_hold how long the media clock is held
   parameter int CLKV_QTICK_CYC_P = MILAN_CLK_FREQ_HZ / 4,
   //! the interval in which a Stream Output's counters are observed (Milan v1.2 Table 5.4), at most 1 s
   parameter int DIAG_TICK_CYC_P = MILAN_CLK_FREQ_HZ,
@@ -720,15 +720,10 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire [4:0]  cmap_slot_w;
   wire [23:0] cmap_l_w, cmap_r_w;
 
-  //! A write to the capture map for a changed audio map. It goes before a write of the register window at 0x900. A key
-  //! from N_STREAMS * 8 on is refused.
-  wire        aecp_odmap_wr_p_w;
-  wire [5:0]  aecp_odmap_wr_slot_w;
-  wire [12:0] aecp_odmap_wr_word_w;
+  //! A write to the capture map, from KL_chan_maps for every writer of the maps. A key from N_STREAMS * 8 on is refused.
   wire map_capture_wr_t map_capture_wr_w;
-  //! what KL_chan_maps is doing. The register window cannot write to a crossbar while a transaction is open, nor from
-  //! the reset until the maps have their boot values (#658)
-  wire map_state_t map_state_w;
+  //! one clock: an edit changed a map, whoever asked for it but KL_map_records' restore
+  wire        amap_edit_live_wr_p;
   //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants
   wire        aecp_dmap_dyn_w;
   wire        aecp_odmap_dyn_w;
@@ -819,21 +814,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .clk_i (axis_clk), .rst_n (axis_resetn),
     //! One key for each channel, N_STREAMS * 8 in all. The register's word is {en[15], src[14:12], half[8], idxh[7:4],
     //! idx[3:0]}.
-    .map_wr_en_i   ((aecp_odmap_wr_p_w &&
-                     32'(aecp_odmap_wr_slot_w) < N_STREAMS*8) ||
-                    (!aecp_odmap_wr_p_w && !map_state_w.txn_open
-                     && !map_state_w.boot_busy && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     cfg_chmap_wr_side &&
-                     32'(cfg_chmap_wr_addr) < N_STREAMS*8)),
-    .map_wr_addr_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_slot_w[$clog2(N_STREAMS*8)-1:0]
-                    : cfg_chmap_wr_addr[$clog2(N_STREAMS*8)-1:0]),
-    .map_wr_data_i (aecp_odmap_wr_p_w
-                    ? aecp_odmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[8],
-                       cfg_chmap_wr_data[14:12], cfg_chmap_wr_data[7:4],
-                       cfg_chmap_wr_data[3:0]}),
+    .map_wr_en_i   (map_capture_wr_w.p && (32'(map_capture_wr_w.slot) < N_STREAMS*8)),
+    .map_wr_addr_i (map_capture_wr_w.slot[$clog2(N_STREAMS*8)-1:0]),
+    .map_wr_data_i (map_capture_wr_w.word),
     //! read back at 0x910 and 0x914; the request stands until map_rd_valid_o
     .map_rd_en_i   (cfg_chmap_rd_en && cfg_chmap_rd_side),
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(N_STREAMS*8)-1:0]),
@@ -1245,24 +1228,13 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire        mcsrv_ph_settled_w;
   wire        mcsrv_ps_invert_w;  //! MCSRV_CTRL 0x8FC[0] bench sign knob
   wire        mcsrv_auto_repair_w;//! MCSRV_CTRL 0x8FC[1] bench-gated DRP repair enable (default 0)
-  //! The channel maps (docs/CHANNEL_MAP_64.md). Two writers share the render map: a mapping command of a controller
-  //! (aecp_dmap_*) and the registers from 0x900 (cfg_chmap_*).
-  wire        aecp_dmap_wr_p_w;
-  wire [5:0]  aecp_dmap_wr_addr_w;
-  wire [7:0]  aecp_dmap_wr_word_w;
+  //! The channel maps (docs/CHANNEL_MAP_64.md). A write to the render map comes from KL_chan_maps for every writer of the
+  //! maps. The registers from 0x900 (cfg_chmap_*) ask that module for one.
   wire map_render_wr_t map_render_wr_w;
   wire        cfg_chmap_wr_en;
   wire        cfg_chmap_wr_side;
   wire [5:0]  cfg_chmap_wr_addr;
   wire [15:0] cfg_chmap_wr_data;
-  logic [6:0] cfg_chmap_rphys_w;
-  always_comb begin : cfg_chmap_rphys
-    cfg_chmap_rphys_w = 7'd0;
-    for (int k = 0; k < ADP_DMAP_IN_KEYS_C; k++) begin
-      if (cfg_chmap_wr_addr == 6'(k))
-        cfg_chmap_rphys_w = ADP_DMAP_IN_RPHYS_C[k];
-    end
-  end : cfg_chmap_rphys
   //! Reading the maps back (0x910, 0x914). CHMAP_WORD shows what software wrote last, and these show what the map
   //! holds. That tells a slot that is mapped but gets no samples from a slot that is only quiet.
   wire        cfg_chmap_rd_en;
@@ -1287,6 +1259,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire [31:0] crf_pducnt_w;
   wire [31:0] crf_fmterr_w, crf_seqerr_w;
   wire        crf_locked_w;
+  wire        crf_tu_w;
   //! these seven are read by GET_COUNTERS only (#529)
   wire [31:0] crf_lockcnt_w, crf_unlockcnt_w, crf_intrcnt_w;
   wire [31:0] crf_mrcnt_w, crf_tucnt_w, crf_latecnt_w, crf_earlycnt_w;
@@ -1300,6 +1273,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   //! The clock meter of the AAF stream that the media clock follows (KL_aaf_clock_meter, #629). Its rate has the unit
   //! of KL_crf_rx's. All 0 on a shape that cannot follow an AAF stream.
   wire        aafm_locked_w;
+  wire        aafm_tu_w;
   wire signed [31:0] aafm_rate_w;
   wire        aafm_rate_valid_w;
   wire        aafm_disrupt_p_w;
@@ -1401,6 +1375,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire        clkv_tu_w /* verilator public_flat_rd */;
   //! asCapable of the port (IEEE 802.1AS-2020 10.2.5.1); 0 in a build without the gPTP engine
   wire        clkv_as_cap_w;
+  wire        clkv_qtick_w;
   wire [31:0] clkv_stat_w, clkv_tucnt_w;
   KL_ptp_clock_validity #(
     .QTICK_CYC_P   (CLKV_QTICK_CYC_P),
@@ -1416,6 +1391,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .fabric_as_cap_i  (gptp_pub_flags_w[2]),
     .fabric_disc_p_i  (gptp_pub_disc_w),
     .ts_uncertain_o (clkv_tu_w),
+    .qtick_o        (clkv_qtick_w),
     .as_capable_o   (clkv_as_cap_w),
     .stat_o         (clkv_stat_w),
     .tu_ivals_o     (clkv_tucnt_w)
@@ -2459,15 +2435,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     assign pres_crf_c_w     = 1'b0;
     assign pres_crf_rb_ns_w = 32'd0;
   end
-  //! The crossbars' map RAMs, written by KL_chan_maps. The dyn levels say that the entity has dynamic maps.
-  assign aecp_dmap_wr_p_w    = map_render_wr_w.p;
-  assign aecp_dmap_wr_addr_w = map_render_wr_w.addr;
-  assign aecp_dmap_wr_word_w = map_render_wr_w.word;
+  //! the entity has dynamic maps on that side
   assign aecp_dmap_dyn_w     = |ADP_DMAP_IN_MASK_C;
-  assign aecp_odmap_wr_p_w    = map_capture_wr_w.p;
-  assign aecp_odmap_wr_slot_w = map_capture_wr_w.slot;
-  assign aecp_odmap_wr_word_w = map_capture_wr_w.word;
-  assign aecp_odmap_dyn_w     = |ADP_DMAP_OUT_MASK_C;
+  assign aecp_odmap_dyn_w    = |ADP_DMAP_OUT_MASK_C;
 
   //! the one counter that aecp_diag_idx_w and mon_diag_col_w name
   wire [31:0] mon_diag_q_w;
@@ -2477,14 +2447,15 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   //! registered level that resets to 0. So the first count equals the second or is one more, as 5.3.6.3 and 5.3.11.2
   //! ask.
   //!   link    eff_link_w, the link as the rest of the device sees it, with software's LINK_CTRL bit
-  //!   locked  the gPTP time is valid and, while a stream's clock is followed, the servo has locked to it (#629). Milan
-  //!           leaves the meaning of locked to the manufacturer.
+  //!   locked  while a stream's clock is followed: the servo has locked to it (#629). It stays locked in a hold
+  //!           (KL_media_clock_hold). Otherwise: the gPTP time is valid. Milan leaves the meaning of locked to the
+  //!           manufacturer.
   //! The count of grandmaster changes takes pp_gm_id_change_p_w: pp_gm_change_p_w would also count a new domain number.
 
   logic        ctr_link_q_r, ctr_mclk_q_r;
   //! The same conditions count and tell the processor to send the counters again (Milan v1.2 Table 5.22).
   wire ctr_avb_link_edge_w = eff_link_w != ctr_link_q_r;
-  wire ctr_mclk_lock_w = ~clkv_tu_w & (~follow_sel_r | mcsrv_locked_w);
+  wire ctr_mclk_lock_w = follow_sel_r ? mcsrv_locked_w : ~clkv_tu_w;
   wire ctr_ckd_lock_edge_w = ctr_mclk_lock_w != ctr_mclk_q_r;
   wire ctr_avb_dirty_w = ctr_avb_link_edge_w || pp_gm_id_change_p_w;
   wire ctr_ckd_dirty_w = ctr_ckd_lock_edge_w;
@@ -2634,7 +2605,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
       .i_csr_wr                (map_csr_wr_w),
       .o_render_wr             (map_render_wr_w),
       .o_capture_wr            (map_capture_wr_w),
-      .o_state                 (map_state_w),
+      .amap_edit_live_wr_p     (amap_edit_live_wr_p),
       .aecp_locked             (aecp_locked),
       .cmap_flat_w             (cmap_flat_w),
       .tkd_streaming_w         (tkd_streaming_w),
@@ -3157,7 +3128,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     //! a counter changed, so the processor sends the counters again (Table 5.22)
     .dirty_p_o      (crf_dirty_p_w),
     .ts_p_o         (crf_ts_p_w),
-    .ts_o           (crf_ts_w)
+    .ts_o           (crf_ts_w),
+    .tu_o           (crf_tu_w)
   );
 
   // ---- the clock of an AAF input ----
@@ -3189,6 +3161,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
       .locked_o      (aafm_locked_w),
       .rate_ns_o     (aafm_rate_w),
       .rate_valid_o  (aafm_rate_valid_w),
+      .tu_o          (aafm_tu_w),
       .disrupt_p_o   (aafm_disrupt_p_w),
       .mr_toggle_p_o (aafm_mr_toggle_p_w),
       .max_dev_ns_o  (max_dev_ns_w),
@@ -3200,6 +3173,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     assign aafm_locked_w      = 1'b0;
     assign aafm_rate_w        = 32'sd0;
     assign aafm_rate_valid_w  = 1'b0;
+    assign aafm_tu_w          = 1'b0;
     assign aafm_disrupt_p_w   = 1'b0;
     assign aafm_mr_toggle_p_w = 1'b0;
     assign aafm_stat_w        = 32'd0;
@@ -3264,6 +3238,27 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   //! in docs/design/TIME_SYNC.md, Talker capture handoff).
   assign aaf_tbase_w = dom_live_w ? {ptp_now_w[63:32], cmap_walk_ns_w[31:0]} : ptp_now_w;
 
+  // ---- the hold while PTP time is uncertain ----
+  //! In a hold the servo takes no rate and no phase from the stream, so it keeps its setting and its lock; a hold that is
+  //! too long takes the reference away. The render queue places every PDU by the count then (#1335,
+  //! docs/design/MEDIA_CLOCK_FOLLOWING.md, Uncertain time).
+  wire mclk_hold_w /* verilator public_flat_rd */;
+  wire mclk_lost_w /* verilator public_flat_rd */;
+  KL_media_clock_hold media_clock_hold (
+    .clk_i        (axis_clk),
+    .rst_n        (axis_resetn),
+    .qtick_i      (clkv_qtick_w),
+    .servo_lock_i (mcsrv_locked_w),
+    .ref_lock_i   (ref_locked_w),
+    .src_tu_i     (aaf_clk_selected_r ? aafm_tu_w : crf_tu_w),
+    .own_tu_i     (clkv_tu_w),
+    .hold_o       (mclk_hold_w),
+    .lost_o       (mclk_lost_w)
+  );
+  wire srv_ref_locked_w = ref_locked_w && !mclk_lost_w;
+  //! without a valid rate the servo corrects no phase either
+  wire srv_rate_valid_w = ref_rate_valid_w && !mclk_hold_w;
+
   // ---- the servo of the audio clock ----
   //! It follows the reference above while a stream's clock is selected, and rests otherwise. It moves the audio MMCM by
   //! fine steps of its phase, and checks the MMCM's dividers; it rewrites them only if MCSRV_CTRL (0x8FC) [1] is set,
@@ -3282,9 +3277,9 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .ptp_now_i     (ptp_now_w),
     .phc_slew_active_i (gptp_slew_eff_w),
     .sel_i         (follow_sel_r),
-    .ref_locked_i  (ref_locked_w),
+    .ref_locked_i  (srv_ref_locked_w),
     .ref_rate_ns_i    (ref_rate_w),
-    .ref_rate_valid_i (ref_rate_valid_w),
+    .ref_rate_valid_i (srv_rate_valid_w),
     //! the phase is corrected only for a CRF stream (#632); an AAF source corrects the rate alone
     .ph_en_i         (crf_clk_selected_r && dom_live_w),
     .dom_ev_p_i      (dom_ev_p_w),
@@ -3513,6 +3508,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   wire        dpkt_hdr_p_w;
   wire [31:0] dpkt_hdr_ts_w;
   wire        dpkt_hdr_tv_w;
+  wire        dpkt_hdr_tu_w;
+  wire [7:0]  dpkt_hdr_seq_w;
   KL_aaf_rx_depacketizer #(
     .N_STREAMS_P      (N_STREAMS),
     .FIFO_DEPTH_BYTES (DPKT_FIFO_BYTES_C),
@@ -3538,6 +3535,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .hdr_p_o  (dpkt_hdr_p_w),
     .hdr_ts_o (dpkt_hdr_ts_w),
     .hdr_tv_o (dpkt_hdr_tv_w),
+    .hdr_tu_o (dpkt_hdr_tu_w),
+    .hdr_seq_o (dpkt_hdr_seq_w),
     .pdus_o  (pcmrx_pdus),
     .drops_o (pcmrx_drops),
     .pdu_out_p_o (pcmrx_pdu_p_w), .pdu_out_idx_o (pcmrx_pdu_idx_w),
@@ -3805,7 +3804,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
   //!   MAX_HOLD_NS_P         what a listener must be able to hold, 2.126 ms (Milan v1.2 4.4.2.1)
   //!
   //! A sample whose time is past or too far ahead is dropped, and its PDU counts once as late or early. A PDU without a
-  //! timestamp is dropped whole and counts as untimed.
+  //! timestamp is dropped whole and counts as untimed. While PTP time is uncertain the PDUs go by the count instead (the
+  //! page's "Uncertain time").
   localparam int RENDER_PAIRS_C   = (RX_WIRE_CHANS_C + 1) / 2;
   localparam longint RENDER_PIPE_MIN_NS_C = KL_media_if_latency_pkg::out_pipe_ns(
       0, N_STREAMS, RENDER_PAIRS_C, AUDIO_IF_RENDER_SLOTS_P, 64'(MILAN_CLK_FREQ_HZ),
@@ -3872,6 +3872,8 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .hdr_p_i      (dpkt_hdr_p_w),
     .hdr_ts_ns_i  (dpkt_hdr_ts_w),
     .hdr_tv_i     (dpkt_hdr_tv_w),
+    .hdr_count_i  (dpkt_hdr_tu_w || mclk_hold_w),
+    .hdr_seq_i    (dpkt_hdr_seq_w),
     //! a copy of the beats that the render path takes
     .s_tdata_i    ({{(INPUT_LOOPBACK_P != 0){amap_in_store_r,
                      (input_loop_invalidate_w || !dom_live_w),
@@ -3920,25 +3922,11 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     .wire_chans_i (rq_wire_chans_w),
     //! after the stage has given its samples, so they are played in the same tick
     .tick_i (rq_render_tick_p_w),
-    //! From the edit server or, while no transaction is open, from software (0x900). A cluster without a place here is
-    //! dropped: its number cut to the address would hit another output. The compares have 32 bits, so they hold for any
-    //! CHMAP_PHYS_C.
-    .map_wr_en_i   ((aecp_dmap_wr_p_w &&
-                     32'(aecp_dmap_wr_addr_w) < CHMAP_PHYS_C) ||
-                    (!aecp_dmap_wr_p_w && !map_state_w.txn_open
-                     && !map_state_w.boot_busy && !aecp_locked
-                     && cfg_chmap_wr_en &&
-                     !cfg_chmap_wr_side &&
-                     cfg_chmap_rphys_w[6]
-                     && (32'(cfg_chmap_rphys_w[5:0]) < CHMAP_PHYS_C))),
-    .map_wr_addr_i (aecp_dmap_wr_p_w
-                    ? aecp_dmap_wr_addr_w[$clog2(CHMAP_PHYS_C)-1:0]
-                    : cfg_chmap_rphys_w[$clog2(CHMAP_PHYS_C)-1:0]),
-    //! Software's word has 16 bits (docs/CHANNEL_MAP_64.md): this is mapped, source, stream, channel. The edit server's
-    //! word has that form already.
-    .map_wr_data_i (aecp_dmap_wr_p_w ? aecp_dmap_wr_word_w
-                    : {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-                       cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]}),
+    //! A place that this crossbar has not is dropped: its number cut to the address would hit another output. The
+    //! compare has 32 bits, so it holds for any CHMAP_PHYS_C.
+    .map_wr_en_i   (map_render_wr_w.p && (32'(map_render_wr_w.addr) < CHMAP_PHYS_C)),
+    .map_wr_addr_i (map_render_wr_w.addr[$clog2(CHMAP_PHYS_C)-1:0]),
+    .map_wr_data_i (map_render_wr_w.word),
     //! for CHMAP_SNAP; rmap_rd_valid_r is its valid bit
     .map_rd_addr_i (cfg_chmap_rd_addr[$clog2(CHMAP_PHYS_C)-1:0]),
     .map_rd_data_o (rmap_rd_data_w),
@@ -4862,7 +4850,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
       .amap_edit_value_o (amap_edit_req_w.q.value),
       .amap_edit_data_i  (amap_edit_ans_w.data),
       .amap_edit_wait_i  (amap_edit_ans_w.waiting),
-      .amap_live_wr_i    (map_state_w.live_wr_p),
+      .amap_live_wr_i    (amap_edit_live_wr_p),
       //! the saved maps, on the way to the memory (#637)
       .mrec_req_i        (amr_req_r),
       .mrec_gnt_o        (mrec_gnt_w),
@@ -5171,7 +5159,7 @@ module milan_datapath import ethernet_packet_pkg::*, KL_mbx_pkg::*, KL_map_pkg::
     assign o_ctl_evt.ctr_chg_index = pp_ctr_evt_index_w;
     assign o_ctl_evt.avb_chg_p     = gsi_avb_chg_w;
     assign o_ctl_evt.asp_chg_p     = gsi_asp_chg_w;
-    assign o_ctl_evt.amap_wr_p     = map_state_w.live_wr_p;
+    assign o_ctl_evt.amap_wr_p     = amap_edit_live_wr_p;
 
     //! M: the frames
     assign o_ctl_evt.link_up     = eff_link_w;

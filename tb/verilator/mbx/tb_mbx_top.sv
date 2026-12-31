@@ -226,8 +226,9 @@ module tb_mbx_top
   output logic [1:0]                 probe_rx_vrd_o,   //! bit 0 the receive verdict is taken, bit 1 it acts
   output logic [2:0]                 probe_rd_sel_o,   //! a register read is answered (bit 0), with one select
                                                        //! of the read multiplexer set (bit 1), or two (bit 2)
-  output logic [1:0]                 probe_rx_hold_o   //! bit 0 a channel holds a frame (#917), bit 1 one holds
+  output logic [1:0]                 probe_rx_hold_o,  //! bit 0 a channel holds a frame (#917), bit 1 one holds
                                                        //! a frame while its bucket holds a token
+  output logic                       probe_host_req_o  //! a request stands on the mailbox's host port
 );
 
   // KL_mbx's struct ports (contract 2.2 to 2.4), one struct an interface: the pins above give the harness each field
@@ -432,6 +433,7 @@ module tb_mbx_top
       // the read multiplexer's selects in the cycle it is sampled (rd_q_r)
       assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
                                  u_mbx.rd_q_r};
+      assign probe_host_req_o = host_req_w;
       // the held records (#917): a channel holds one only while its bucket is empty
       always_comb begin : hold_probe
         probe_rx_hold_o = '0;
@@ -455,6 +457,7 @@ module tb_mbx_top
       assign probe_rx_vrd_o   = '0;
       assign probe_rd_sel_o   = '0;
       assign probe_rx_hold_o  = '0;
+      assign probe_host_req_o = 1'b0;
       logic unused_noise_w;
       assign unused_noise_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
     end : g_soc
@@ -552,6 +555,7 @@ module tb_mbx_top
     assign probe_rx_vrd_o   = {u_chi.u_mbx.u_rx.verdict_acts_w, u_chi.u_mbx.u_rx.take_verdict_w};
     assign probe_rd_sel_o   = {u_chi.u_mbx.rd_q_r && !$onehot0(u_chi.u_mbx.rd_hit_w),
                                u_chi.u_mbx.rd_q_r && |u_chi.u_mbx.rd_hit_w, u_chi.u_mbx.rd_q_r};
+    assign probe_host_req_o = u_chi.u_mbx.host_req_i;
     always_comb begin : hold_probe
       probe_rx_hold_o = '0;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin

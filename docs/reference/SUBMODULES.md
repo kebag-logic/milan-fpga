@@ -363,7 +363,7 @@ Its test wrapper `gptp_shadow_wrap` adds `pub_path_head_o`.
 
 The physical gPTP leg spans one more Pdelay interval.
 
-It runs 17.992742740 simulated seconds.
+It ran 17.992742740 simulated seconds then.
 
 Its nightly suite deadline rises to 6900 seconds.
 

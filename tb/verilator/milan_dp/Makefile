@@ -146,7 +146,8 @@ DP_VFLAGS = $(GPTP_OFF_VFLAGS)
 # reopen without letting that selected Sync expire. Keep both overrides local
 # to obj_gptp; option OFF retains the broad-suite 4096-cycle shortcut.
 GPTP_MS_CYC = 100
-GPTP_QTICK_CYC = 131072
+# The uncertain time after a step is nine of these quarters (KL_ptp_clock_validity), here 262,152 cycles.
+GPTP_QTICK_CYC = 29128
 GPTP_ON_VFLAGS = $(filter-out -GCLKV_QTICK_CYC_P=4096,$(VFLAGS)) \
                  -GCLKV_QTICK_CYC_P=$(GPTP_QTICK_CYC) \
                  -GPP_TIM_DIV_US_P=1 -GPP_TIM_DIV_MS_P=$(GPTP_MS_CYC) \
@@ -280,6 +281,7 @@ SRCS = $(PP_SRCS) $(GPTP_SRCS) $(MBX_DIR)/KL_mbx_pkg.sv $(C)/ethernet_packet_pkg
 	$(CRFRX_SRC) \
 	$(RTL_DIR)/ieee1722/crf/KL_aaf_clock_meter.sv \
 	$(RTL_DIR)/ieee1722/crf/KL_crf_tx.sv \
+	$(RTL_DIR)/ieee1722/crf/KL_media_clock_hold.sv \
 	$(RTL_DIR)/ieee1722/crf/KL_mmcm_drp_servo.sv \
 	$(RTL_DIR)/ieee1722/crf/KL_media_nco.sv \
 	$(RTL_DIR)/ieee1722/crf/KL_media_grid_align.sv \

@@ -211,6 +211,9 @@ def bench(name: str) -> str:
 
 
 CAMPAIGNS = (
+    Campaign("clock_hold/mutants.py", bench("clock_hold") + "mutants",
+             lambda module: (Plant(row.name, ((module.SOURCES[row.source], row.old, row.new),))
+                             for row in module.PLANTS)),
     Campaign("ctrl_reboot/run.py", "tb/verilator/ctrl_reboot/run.py",
              lambda module: firmware((name, [(row.path, row.old, row.new)]) for name, row in module.PLANTS.items())),
     Campaign("ctrl_service_budget/build.py", "tb/verilator/ctrl_service_budget/run.py",
@@ -233,7 +236,7 @@ CAMPAIGNS = (
     Campaign("input_loopback/mutants.py", "tb/verilator/input_loopback/mutants.py", rows("PLANTS", "QUEUE", 1)),
     Campaign("input_loopback_dp/mutants.py", "tb/verilator/input_loopback_dp/mutants.py", input_loopback_dp),
     Campaign("mbx/mutants.py", bench("mbx") + "mutants",
-             lambda module: (Plant(arm.name, ((module.RTL / arm.path, arm.old, arm.new),)) for arm in module.ARMS)),
+             lambda module: (Plant(arm.name, ((arm.source, arm.old, arm.new),)) for arm in module.ARMS)),
     Campaign("media_phase/phase_mutants.py", bench("media_phase") + "mutants",
              lambda module: (Plant(row[0], in_one(module.SOURCES[row[1]], row[2])) for row in module.MUTANTS)),
     Campaign("milan_dp/bootsa_mutants.py", bench("milan_dp") + "bootsa-mutants", bootsa),
@@ -290,8 +293,8 @@ RUN_BY_SUITE = frozenset((
     "csr_page/plants.py", "ctr_change_arb/mutants.py", "fw_service_budget/build.py", "fw_service_budget/run.py",
     "gptp_plane/link_delay.py", "gptp_plane/phc_step.py", "gptp_shadow/mutants.py",
     "gptp_shadow/test_mutant_lifecycle.py", "gptp_tables/mutants.py", "gptp_tsu/mutants.py", "gptp_txts/mutants.py",
-    "i2spb/mutants.py", "maap/mutants.py", "map_query/mutants.py", "map_records/mutants.py", "mbx/dma_mutants.py",
-    "milan_dp/render_mutants.py",
+    "i2spb/mutants.py", "maap/mutants.py", "map_query/mutants.py", "map_records/mutants.py", "mbx/decode_check.py",
+    "mbx/dma_mutants.py", "milan_dp/render_mutants.py",
     "milan_dp/split_cdc_check.py", "milan_dp_mclk/mclk_mutants.py", "mmcm_servo_autorepair/division_plants.py",
     "nvm_backend/mutate.py", "nvm_cosim/mutate.py", "nvm_cosim/run_cases.py", "ptp_ts/sva_campaign.py",
     "reboot_ctrl/mutants.py", "render_queue/mutants.py", "rx_filter/binding_mutant.py", "stream_query/mutants.py",
@@ -318,7 +321,7 @@ UNREAD = {
     ),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
     "it plants an object of the SoC generator, not a text": (
-        "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),
+        "ctrl_arm_window/arm_soc.py", "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),
     "its plants are read through ctrl_service_budget/build.py": (
         "ctrl_service_budget/declaring_outputs.py", "ctrl_service_budget/poll_items.py",
         "ctrl_service_budget/save_window.py", "ctrl_service_budget/talker_notice.py"),

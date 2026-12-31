@@ -26,6 +26,10 @@
 //   [EDIT]  ADD/REMOVE_AUDIO_MAPPINGS: a duplicate REMOVE, conflicting claims in
 //           one command on each port kind, a phase-5 beat held for 16 clocks,
 //           and the map read back after each command
+//   [CSR]   software's write to a map (register window 0x900) on every clock around
+//           an edit's open, an open that is refused, a give-up and an ADD that commits
+//           another place: the crossbar's RAM and the store take it both or refuse it
+//           both, and the ADD's own word is not lost (#1330)
 //   [GM]    the plane-on leg's only section: the boot acquisition, which is
 //           not counted, then one grandmaster change, won by a peer on the
 //           link (qseam_gptp_peer.hpp): GET_AS_PATH walked entry by entry and
@@ -33,7 +37,7 @@
 //           event timed against the served grandmaster's move
 //
 // The last line before the tally is a digest of every window output and every
-// event output on every clock. Two builds that answer alike print the same
+// event output on every clock, and of every register word read. Two builds that answer alike print the same
 // digest; a move compares the parent's against its own. The "--" lines before
 // it list each window's settled answers, so a digest that moved can be traced.
 //
@@ -177,6 +181,22 @@ class Tb {
         return false;
     }
 
+    //! One AXI4-Lite register read; all ones if no answer came.
+    std::uint32_t axi_read(std::uint16_t addr) {
+        d_->s_axi_araddr = addr;
+        d_->s_axi_arvalid = 1;
+        for (int n = 0; n < kBound; ++n) {
+            settle();
+            const bool taken = d_->s_axi_arvalid && d_->s_axi_arready;
+            const bool answered = d_->s_axi_rvalid && d_->s_axi_rready;
+            const std::uint32_t value = d_->s_axi_rdata;
+            edge();
+            if (taken) d_->s_axi_arvalid = 0;
+            if (answered) return value;
+        }
+        return ~std::uint32_t{0};
+    }
+
     //! Returns ok, so a case whose later checks need this one can stop on it.
     bool check(const char* label, bool ok) {
         count(label);
@@ -229,6 +249,8 @@ class Tb {
         // The served grandmaster is graded on the plane-on leg only; the other legs' digests
         // stay what they were, so a move can still compare them with its parent's.
         if (kGptpPlane) fold(get(d_, Evt::gm_id));
+        // a word read from a register: [CSR] sees the crossbars' RAMs through nothing else
+        if (d_->s_axi_rvalid) fold(d_->s_axi_rdata);
     }
 
     Dut* d_;
@@ -576,11 +598,12 @@ void check_avb_snapshot(Tb& tb) {
 
 // ---- the map edit -------------------------------------------------------------------------
 
-//! One ADD or REMOVE_AUDIO_MAPPINGS command on port 0 of a STREAM_PORT_INPUT or _OUTPUT.
+//! One ADD or REMOVE_AUDIO_MAPPINGS command on a STREAM_PORT_INPUT or _OUTPUT, port 0 if not said.
 struct Edit {
     std::uint16_t type;
     bool remove;
     std::uint16_t count;
+    std::uint16_t index = 0;
 };
 
 //! A mapping as the record and the map carry it: {stream_index 0, stream_channel, cluster_offset,
@@ -606,7 +629,7 @@ class EditDesk {
     EditBeat beat(const Edit& e, unsigned phase, unsigned rec, std::uint64_t word, int hold = 1) {
         Dut* d = tb_.dut();
         put(d, EditReq::q_desc_type, e.type);
-        put(d, EditReq::q_desc_index, 0);
+        put(d, EditReq::q_desc_index, e.index);
         put(d, EditReq::q_remove, e.remove);
         put(d, EditReq::q_count, e.count);
         put(d, EditReq::q_phase, phase);
@@ -621,6 +644,7 @@ class EditDesk {
             waited_ += get(d, EditAns::waiting);
             if (get(d, Evt::amap_wr_p) && b.first_write < 0) b.first_write = c;
             b.writes += get(d, Evt::amap_wr_p);
+            if (c == 0) first_asked_ = tb_.cycles();
             tb_.edge();
         }
         put(d, EditReq::req, 0);
@@ -631,10 +655,13 @@ class EditDesk {
         return beat(e, phase, rec, word).verdict;
     }
     int waited() const { return waited_; }
+    //! the first clock of the last beat's request
+    std::uint64_t first_asked() const { return first_asked_; }
 
  private:
     Tb& tb_;
     int waited_ = 0;
+    std::uint64_t first_asked_ = 0;
 };
 
 void wait_edit_ready(Tb& tb) {
@@ -774,6 +801,289 @@ void check_map_edits(Tb& tb) {
                 static_cast<std::uint64_t>(desk.waited()), 0);
 }
 
+// ---- software's write against an edit (#1330) ----------------------------------------------
+
+//! The register window of the maps: CHMAP_CTRL opens it, CHMAP_SEL names a place (bit 8: an
+//! output), CHMAP_WORD writes the map there, and CHMAP_SNAP with CHMAP_LOOP read a crossbar's RAM.
+constexpr std::uint16_t kChmapCtrl = 0x900;
+constexpr std::uint16_t kChmapSel = 0x904;
+constexpr std::uint16_t kChmapWord = 0x908;
+constexpr std::uint16_t kChmapSnap = 0x910;
+constexpr std::uint16_t kChmapLoop = 0x914;
+
+//! One register write that begins on a chosen clock while the bench drives something else.
+class TimedWrite : public qseam::ClockHook<Dut> {
+ public:
+    void arm(std::uint64_t at, std::uint16_t addr, std::uint32_t value) {
+        at_ = at;
+        addr_ = addr;
+        value_ = value;
+        armed_ = true;
+    }
+    void drive(Dut* d, std::uint64_t cyc) override {
+        if (taken_) {
+            d->s_axi_awvalid = 0;
+            d->s_axi_wvalid = 0;
+            taken_ = false;
+        } else if (armed_ && cyc == at_) {
+            d->s_axi_awaddr = addr_;
+            d->s_axi_awvalid = 1;
+            d->s_axi_wdata = value_;
+            d->s_axi_wstrb = 0xF;
+            d->s_axi_wvalid = 1;
+        }
+    }
+    //! this slave takes the address and the data in one clock
+    void sample(const Dut* d, std::uint64_t cyc) override {
+        if (!armed_ || cyc < at_ || !d->s_axi_awready || !d->s_axi_wready) return;
+        taken_ = true;
+        armed_ = false;
+        taken_at_ = cyc;
+    }
+    bool armed() const { return armed_; }
+    //! the clock on which the maps see the write: the register block passes it on one clock after it took it
+    std::uint64_t at_the_maps() const { return taken_at_ + 1; }
+
+ private:
+    std::uint64_t at_ = 0;
+    std::uint16_t addr_ = 0;
+    std::uint32_t value_ = 0;
+    bool armed_ = false;
+    bool taken_ = false;
+    std::uint64_t taken_at_ = 0;
+};
+
+//! What one place holds: the crossbar's word, and the port's whole map from the store.
+struct Held {
+    std::uint32_t crossbar;
+    std::vector<std::uint64_t> store;
+    bool operator==(const Held& o) const { return crossbar == o.crossbar && store == o.store; }
+};
+
+//! A word for CHMAP_WORD, and what it must put into the crossbar and the store. All three are written by
+//! hand below: a value that is read from the circuit would be wrong together with it.
+struct MapWord {
+    std::uint32_t csr;
+    Held held;
+};
+
+//! One place of a map as software reaches it, with two words to write there in turn.
+struct MapPlace {
+    const char* side;
+    std::uint16_t port;   //!< the kind of port whose GET_AUDIO_MAP reads the store
+    std::uint32_t write;  //!< CHMAP_SEL for the write
+    std::uint32_t read;   //!< CHMAP_SEL for the crossbar's RAM
+    MapWord home;         //!< the word it has before each timed write
+    MapWord other;        //!< the word of the timed write
+    bool with_an_add;     //!< the side has a second place with a crossbar word, for an ADD to commit
+};
+
+//! The mapping that the ADD commits: stream channel 5 on cluster 5, a power-on mapping of the same port.
+const std::uint64_t kAdded = record(5, 5);
+//! Its place in the crossbar's RAM, and the word there as written by hand. An input's cluster c is
+//! rendered at place c + 2. An output's word is half 1 of pair 2: of the TDM bus, source 2, on the 1x1,
+//! and of the loopback, source 5 and not enabled, on the 8x8.
+std::uint32_t added_select(const MapPlace& place) { return place.port == kStreamPortIn ? 7 : 0x105; }
+std::uint32_t added_word(const MapPlace& place) {
+    if (place.port == kStreamPortIn) return 0x85;
+    return QSEAM_N_STREAMS == 1 ? 0x1A02 : 0x0502;
+}
+
+std::uint32_t crossbar_word(Tb& tb, std::uint32_t select) {
+    tb.axi_write(kChmapSel, select);
+    tb.axi_write(kChmapSnap, 1);
+    for (int n = 0; n < kBound && (tb.axi_read(kChmapSnap) & 1u); ++n) {
+    }
+    return tb.axi_read(kChmapLoop) & 0x1FFFu;
+}
+
+Held held_at(Tb& tb, const MapPlace& place) { return {crossbar_word(tb, place.read), read_map(tb, place.port)}; }
+
+//! A port's power-on map, stream channel c on cluster c for `size` clusters, with one mapping replaced.
+std::vector<std::uint64_t> power_on_but(std::uint16_t size, std::size_t place, std::uint64_t mapping) {
+    std::vector<std::uint64_t> map;
+    for (std::uint16_t c = 0; c < size; ++c) map.push_back(record(c, c));
+    map.at(place) = mapping;
+    return map;
+}
+
+//! One step of a stretch: its phase, and the clocks that its request stands. A clock without a request
+//! is before each step and after it.
+struct Step {
+    unsigned phase;
+    int stands;
+};
+
+//! A stretch of the edit face that software's write is moved across, and the clocks on which a write
+//! must be refused, which are those with a request or an open transaction. They count from the
+//! stretch's first request, clock 0.
+struct Stretch {
+    const char* name;
+    std::uint16_t index;
+    std::vector<Step> steps;
+    std::vector<int> refused;
+};
+
+//! No shape has a port of this number, so an open that names it is refused.
+constexpr std::uint16_t kNoPort = 7777;
+const Stretch kStretches[] = {
+    // the request stands on clocks 0 to 5, the give-up's on clock 8, and the transaction is open between them
+    {"an open", 0, {{0, 6}, {3, 1}}, {0, 1, 2, 3, 4, 5, 6, 7, 8}},
+    // the same two requests, with no transaction open between them
+    {"an open that is refused", kNoPort, {{0, 6}, {3, 1}}, {0, 1, 2, 3, 4, 5, 8}},
+    // the open's request on clock 0, the give-up's on clocks 3 to 8, and the transaction between them
+    {"a give-up", 0, {{0, 1}, {3, 6}}, {0, 1, 2, 3, 4, 5, 6, 7, 8}},
+};
+//! Open, check, "can commit", commit and close, on clocks 0, 3, 6, 9 and 12. The commit's clock is the one
+//! on which a second writer would cost a word: the crossbar's write port has no arbiter.
+const Stretch kAdd = {"an ADD that commits",
+                      0,
+                      {{0, 1}, {4, 1}, {1, 1}, {5, 1}, {2, 1}},
+                      {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}};
+
+//! What the edit face saw of one stretch.
+struct Played {
+    std::uint64_t first_request;
+    int writes;  //!< live-write pulses: one if the command changed the map
+};
+
+//! The stretch as a command with the one mapping kAdded, an ADD or a REMOVE. Every one leaves nothing open.
+Played play(EditDesk& desk, std::uint16_t port, const Stretch& s, bool remove = false) {
+    const Edit edit{port, remove, 1, s.index};
+    Played played{0, 0};
+    for (std::size_t n = 0; n < s.steps.size(); ++n) {
+        played.writes += desk.beat(edit, s.steps[n].phase, 0, kAdded, s.steps[n].stands).writes;
+        if (n == 0) played.first_request = desk.first_asked();
+    }
+    return played;
+}
+
+//! The mapping of the ADD is in the crossbar, by the word written by hand, and in the store.
+bool has_added(Tb& tb, const MapPlace& place, const Held& got) {
+    return crossbar_word(tb, added_select(place)) == added_word(place)
+           && std::find(got.store.begin(), got.store.end(), kAdded) != got.store.end();
+}
+
+//! What became of software's writes, one on each clock from before the stretch to after it.
+struct Tally {
+    int taken = 0;
+    std::vector<int> refused;  //!< the clocks of the writes that changed neither, from the first request on
+    int split = 0;             //!< the crossbar has one word and the store the other
+    int added = 0;             //!< the ADD's own word is in the crossbar and in the store
+};
+
+//! The writes of one sweep. The first come before the stretch and the last after it, so some are taken.
+constexpr int kSpan = 30;
+
+Tally sweep_writes(EditDesk& desk, Tb& tb, TimedWrite& csr, const MapPlace& place, const Stretch& s) {
+    constexpr int kLead = 8;
+    const bool adds = &s == &kAdd;
+    Tally tally;
+    for (int at = 0; at < kSpan; ++at) {
+        tb.axi_write(kChmapSel, place.write);
+        tb.axi_write(kChmapWord, place.home.csr);
+        tb.run(4);
+        // the ADD must find its place free, or it has nothing to write
+        const bool freed = adds && play(desk, place.port, s, true).writes == 1;
+        csr.arm(tb.cycles() + static_cast<std::uint64_t>(at), kChmapWord, place.other.csr);
+        tb.run(kLead);
+        const Played played = play(desk, place.port, s);
+        // a write that is never accepted leaves an old clock, which no list has
+        for (int n = 0; n < kBound && csr.armed(); ++n) tb.edge();
+        tb.run(4);
+        const Held got = held_at(tb, place);
+        const int clock = static_cast<int>(csr.at_the_maps()) - static_cast<int>(played.first_request);
+        if (freed && played.writes == 1 && has_added(tb, place, got)) ++tally.added;
+        if (got == place.other.held) {
+            ++tally.taken;
+        } else if (got == place.home.held) {
+            tally.refused.push_back(clock);
+        } else {
+            ++tally.split;
+            std::printf("-- [CSR] %s, %s, the write on clock %d: crossbar 0x%x, store %s\n", place.side, s.name, clock,
+                        got.crossbar, got.store == place.home.held.store ? "as before" : "changed");
+        }
+    }
+    std::printf("-- [CSR] %s, %s: %d writes taken by both, %d by one only, refused by both on clock", place.side,
+                s.name, tally.taken, tally.split);
+    for (const int clock : tally.refused) std::printf(" %d", clock);
+    std::printf("\n");
+    return tally;
+}
+
+//! With no edit each word reaches both places. Then a write is moved across every stretch, a clock at a time.
+void check_place(EditDesk& desk, Tb& tb, TimedWrite& csr, const MapPlace& place) {
+    char label[160];
+    const auto at = [&](const char* what, const char* name) {
+        std::snprintf(label, sizeof label, "[CSR] %s%s%s: %s", place.side, *name ? ", " : "", name, what);
+        return label;
+    };
+    const auto lands = [&](const MapWord& word) {
+        tb.axi_write(kChmapSel, place.write);
+        tb.axi_write(kChmapWord, word.csr);
+        tb.run(4);
+        const Held got = held_at(tb, place);
+        if (got == word.held) return true;
+        std::printf("-- [CSR] %s, word 0x%04x: crossbar 0x%x, not 0x%x, or another map\n", place.side, word.csr,
+                    got.crossbar, word.held.crossbar);
+        print_map("  got ", got.store);
+        print_map("  want", word.held.store);
+        return false;
+    };
+    const bool other_lands = lands(place.other);
+    const bool home_lands = lands(place.home);
+    if (!tb.check(at("with no edit the crossbar and the store hold each word as written by hand", ""),
+                  other_lands && home_lands))
+        return;
+    const auto across = [&](const Stretch& s) {
+        const Tally t = sweep_writes(desk, tb, csr, place, s);
+        tb.check_eq(at("no write reaches only the crossbar or only the store", s.name),
+                    static_cast<std::uint64_t>(t.split), 0);
+        tb.check(at("a write is refused on the clocks of a request or an open transaction, and on no other", s.name),
+                 t.refused == s.refused);
+        return t;
+    };
+    for (const Stretch& s : kStretches) across(s);
+    if (place.with_an_add) {
+        const int added = across(kAdd).added;
+        tb.check_eq(at("the ADD's own word is in the crossbar and in the store after every write", kAdd.name),
+                    static_cast<std::uint64_t>(added), kSpan);
+    }
+    tb.axi_write(kChmapSel, place.write);
+    tb.axi_write(kChmapWord, place.home.csr);
+}
+
+//! Input cluster 0, which both shapes render at the crossbar's place 2, on channel 0 or 3 of stream 0.
+//! The 1x1 has eight input clusters in the port. The 8x8 has one, and renders no other port's, so no ADD
+//! can write the crossbar beside software there.
+MapPlace input_place() {
+    constexpr std::uint16_t kClusters = (QSEAM_N_STREAMS == 1) ? 8 : 1;
+    return {"input", kStreamPortIn, 0, 2,
+            {0x8000, {0x80, power_on_but(kClusters, 0, record(0, 0))}},
+            {0x8003, {0x83, power_on_but(kClusters, 0, record(3, 0))}},
+            kClusters > 5};
+}
+
+//! Stream channel 1 of output 0. The crossbar's word is {enable, half, source[2:0], index[7:0]}. On the
+//! 1x1 it is on its own cluster 1 or on cluster 0, the two halves of the TDM bus's pair 0 (source 2). On
+//! the 8x8 it is on cluster 0, the pilot tone (source 4), or its word is not enabled: that is silence, and
+//! the store then has no mapping for the channel.
+MapPlace output_place() {
+    const std::vector<std::uint64_t> other = power_on_but(8, 1, record(1, 0));
+    std::vector<std::uint64_t> home = power_on_but(8, 1, record(1, 1));
+    if (QSEAM_N_STREAMS != 1) home.erase(home.begin() + 1);
+    if (QSEAM_N_STREAMS == 1)
+        return {"output", kStreamPortOut, 0x101, 0x101, {0xA100, {0x1A00, home}}, {0xA000, {0x1200, other}}, true};
+    return {"output", kStreamPortOut, 0x101, 0x101, {0x5000, {0x0500, home}}, {0xC000, {0x1400, other}}, true};
+}
+
+void check_software_writes(Tb& tb, TimedWrite& csr) {
+    EditDesk desk(tb);
+    tb.axi_write(kChmapCtrl, 1);
+    check_place(desk, tb, csr, input_place());
+    check_place(desk, tb, csr, output_place());
+    tb.axi_write(kChmapCtrl, 0);
+}
 
 // ---- the grandmaster change (the plane-on leg) ---------------------------------------------
 
@@ -1007,8 +1317,9 @@ void check_gm_change(Tb& tb, Peer& peer, const Timeline& timeline) {
     grade_timeline(tb, timeline, announced);
 }
 
-//! Every section but [GM], in order: the windows, the events, the snapshot and the edits.
-void check_all_windows(Tb& tb) {
+//! Every section but [GM], in order: the windows, the events, the snapshot, the edits and
+//! software's writes against them.
+void check_all_windows(Tb& tb, TimedWrite& csr) {
     wait_edit_ready(tb);
     check_window<CtrFace>(tb, "held gather", CtrFace::candidates());
     check_window<CtrFace>(tb, "held word walk", CtrFace::word_walk());
@@ -1017,6 +1328,7 @@ void check_all_windows(Tb& tb) {
     check_events(tb);
     check_avb_snapshot(tb);
     check_map_edits(tb);
+    check_software_writes(tb, csr);
 }
 
 }  // namespace
@@ -1029,14 +1341,16 @@ int main(int argc, char** argv) {
     Tb tb(dut.get(), list_checks);
     Peer peer;
     Timeline timeline;
+    TimedWrite csr_write;
     if (kGptpPlane) {
         tb.attach(&peer);
         tb.attach(&timeline);
         tb.reset();
         check_gm_change(tb, peer, timeline);
     } else {
+        tb.attach(&csr_write);
         tb.reset();
-        check_all_windows(tb);
+        check_all_windows(tb, csr_write);
     }
     std::printf("ran %llu datapath clocks\n", static_cast<unsigned long long>(tb.cycles()));
     dut->final();

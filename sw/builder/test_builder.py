@@ -21110,23 +21110,24 @@ def _assert_every_listener_dynamic():
             f"AEM_DMAP_PHYS_C {m.group(1)} != milan_datapath CHMAP_PHYS_C "
             f"{phys_c}: the AEM refusal and the render-map write gate "
             "would disagree about which cluster keys are reachable")
-        # Both physical write arms remain full-width gated. The CSR arm must
-        # also require a generated projection instead of comparing the model
-        # key directly with the physical depth.
-        assert re.search(r"32'\(aecp_dmap_wr_addr_w\)\s*<\s*CHMAP_PHYS_C", dp), \
-            "milan_datapath: AEM arm of the render-map write is not gated"
-        assert "cfg_chmap_rphys_w[6]" in dp, \
-            "milan_datapath: CSR-debug arm ignores generated RPHYS validity"
-        assert re.search(
-            r"32'\(cfg_chmap_rphys_w\[5:0\]\)\s*<\s*CHMAP_PHYS_C", dp), \
-            "milan_datapath: projected CSR render key is not depth-gated"
-        assert "ADP_DMAP_IN_RPHYS_C[k]" in dp, \
-            "milan_datapath: generated input projection table is not consumed"
+        # The render map has one write, which KL_chan_maps makes for every
+        # writer. It is full-width gated here. In that module the walk, an
+        # edit and software's write must each ask the generated projection
+        # for a place instead of using the model key as one.
+        assert re.search(r"32'\(map_render_wr_w\.addr\)\s*<\s*CHMAP_PHYS_C", dp), \
+            "milan_datapath: the render-map write is not depth-gated"
+        maps = CHAN_MAPS_SV.read_text()
+        for writer, key in (("the power-on walk", "k"), ("an edit", "amap_edit_in_key_w"),
+                            ("software's write", "cfg_chmap_in_key_w")):
+            assert f"ADP_DMAP_IN_RPHYS_C[{key}][6]" in maps, \
+                f"KL_chan_maps: {writer} ignores generated RPHYS validity"
+            assert f"ADP_DMAP_IN_RPHYS_C[{key}][5:0]" in maps, \
+                f"KL_chan_maps: {writer} does not take its place from the generated projection"
         print(f"  [gate 17c] AEM_DMAP_PHYS_C {m.group(1)} == milan_datapath "
               f"CHMAP_PHYS_C {phys_c} = lanes {lanes}, mirrored by "
-              "endstation_builder and aem_assemble; RPHYS validity and "
-              "full-width physical-depth gates protect both render-map "
-              "write arms")
+              "endstation_builder and aem_assemble; RPHYS validity gates "
+              "every writer of the render map, and the full-width "
+              "physical depth gates its one write")
     finally:
         p.unlink()
 
@@ -21422,6 +21423,7 @@ MILAN_CSR_SV = ROOT / "hdl/common/csr/milan_csr.sv"
 #: subset milan_csr.sv still `include-s, and the gates below say per assertion
 #: which comparand each one lost.
 DATAPATH_SV = ROOT / "hdl/milan/milan_datapath.sv"
+CHAN_MAPS_SV = ROOT / "hdl/milan/map/KL_chan_maps.sv"
 PACKETIZER_SV = ROOT / "hdl/ieee1722/aaf/KL_aaf_packetizer.sv"
 ETH_PKG_SV = ROOT / "hdl/common/ethernet_packet_pkg.sv"
 MILAN_SOC_PY = ROOT / "sw/litex/milan_soc.py"
@@ -25947,9 +25949,10 @@ def test_build_sh_refuses_a_preservation_it_cannot_complete() -> None:
 #  imports. Both are answered against the live install, not against text.
 #
 #  WHAT IT DOES NOT PROVE: that the patches are CORRECT, that upstream still
-#  wants them, or that the built bitstream works. It proves the tree you are
-#  elaborating with is the tree this repository says you should be elaborating
-#  with, which is the property that was silently untrue.
+#  wants them, that nobody changed another line of these files (#1391), or that
+#  the built bitstream works. It proves that the tree you are elaborating
+#  with has this repository's series in it, which is the property that was
+#  silently untrue.
 
 #: The tree keys apply.sh resolves, and how to resolve each from a LiteX
 #: interpreter. Read here rather than restated: `vexiiriscv` is the Scala

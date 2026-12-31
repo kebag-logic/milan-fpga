@@ -237,11 +237,15 @@ It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
 At 1x1 it holds the rows and the largest base of the polls as well.
 At 8x8 10 of the 11 rows by every source are over their bounds at today's costs, at one interface and at two (#872), so they are not held.
 At 8x8 with one interface it still holds the stated MRPDU time to its row, and the largest base of the polls.
-Apart from that a row at 8x8 may get worse by any amount and the step stays green, as long as the load is within 0.80.
+Apart from that no bound stops a row at 8x8 from getting worse, as long as the load is within 0.80.
+Six of these rows are also in the table of [FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md): R4, first, R4L, ACMP, tx and txL.
+When one of them moves, the step is red until `wire_rows.py --write` has written that table again.
+The other five move with no trace but the log.
 The step prints each of these rows with its value and its bound, so two logs show what moved.
-When the rows hold, the step changes from `--load-only` to `--check`.
+When every row of a point is within its bound and none is held, the step is red (#1376).
+At two interfaces it then changes from `--load-only` to `--check`; at one interface the point leaves `flip_grade.REPORTED`.
 It reads the stated costs and builds nothing.
-It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
+It takes 19 to 25 s of one core, at most 35 s at the hosted factor of 1.41 (#1376's controls made it 13 % longer); the table counts 35 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -301,10 +305,10 @@ bound gate runs it (#1121).
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
 The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
---self-test`, is in no workflow. It runs 1,155 checks and then 398 planted
+--self-test`, is in no workflow. It runs 1,177 checks and then 418 planted
 defects, each against the group of checks its own check is in. That takes about
-480 s of one core of a workstation. Authors and reviewers of that harness run it
-by hand.
+10 minutes of one core of a workstation, 15 on a busy one. Authors and reviewers
+of that harness run it by hand.
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -903,7 +907,7 @@ verdicts, checked-output digests and each leg's log against its receipt, so a
 cut, repeated or exchanged log is refused even when it still has a tally. It
 reads each log once, for the comparison, the tally and the joined log. Then it
 assembles the original physical suite log. The final `verilator-suites` aggregate requires
-all thirty workers and all nine unions. It rechecks raw case evidence against
+all thirty workers and all ten unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -934,7 +938,7 @@ margin sets each named entry:
 | `input_loopback`, `input_loopback_dp` | 300 s each | hosted windows 11.0 s and 39.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 289.0 s and 260.7 s remain (96.3% and 86.9% of budget) |
 | `reboot_ctrl` | 300 s | hosted window 173.7 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 126.3 s remains (42.1% of budget) |
 | `chi` | 240 s | hosted window 136.9 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 103.1 s remains (43.0% of budget) |
-| `gptp_tsu` | 240 s | provisional (#884): 72.7 s local, cold on four CPUs without ccache, about 103 s at the hosted factor of 1.41 (43% of budget); no hosted run yet |
+| `gptp_tsu` | 240 s | hosted run 52848150301 measured 93 s (39% of budget); duration table uses that measurement |
 | `ctr_change_arb` | 240 s | hosted window 93.5 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 146.5 s remains (61.0% of budget) |
 | `counter_query` | 240 s | hosted window 116.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 123.6 s remains (51.5% of budget) |
 | `stream_query` | 720 s | hosted window 122.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 597.6 s remains (83.0% of budget) |
@@ -942,11 +946,12 @@ margin sets each named entry:
 | `map_records` | 360 s | hosted window 144.8 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 215.2 s remains (59.8% of budget) |
 | `csr_page` | 720 s | hosted window 124.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 595.7 s remains (82.7% of budget) |
 | `gptp_ab` | 600 s | provisional (#884): 103 s local, cold, on four CPUs of its own; 145 s at the hosted factor of 1.41 (24% of budget), and 290 s if a worker is also 2.0 times as slow as its median, the most seen above; an overloaded workstation once took 350 s for a run that took 71 s then, so about 508 s now; no hosted run yet |
+| `clock_hold` | 900 s per source | CI divides all rows into AAF and CRF pieces; their sealed receipts must form the complete 1392-check union. The former undivided run timed out at 900 s in hosted run 52921590148. |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
 | `milan_dp` | 4800 s | hosted PASS 3509.562 s; 1290.438 s remains (26.9%) |
-| `milan_dp_gptp` (scheduled) | 6900 s | the physical-rate decision below; [#803](https://github.com/kebag-logic/milan-fpga/issues/803) projects 5347 to 5484 s hosted, at most 79.5% |
+| `milan_dp_gptp` (scheduled) | 10800 s | the physical-rate decision below; hosted 5597 s on 2026-12-30, 52%; the slower machine of 2026-12-29 would take about 8900 s, 82% ([#1385](https://github.com/kebag-logic/milan-fpga/issues/1385)) |
 | `media_phase` | 1400 s | #781: hosted TIMEOUT 900.0 s on three shard 10/16 jobs (run 40098975073 attempts 1 and 2, run 40103838859), its thirteen loop cases still running; locally, serial on four CPUs at the hosted three case jobs, its whole default target (the pins, the blend, the offsets, eleven detector cases and thirteen loop cases, its five builds included) ran in 787.5 s and 769.3 s; the other suites' hosted-to-local ratios in the same jobs, at most 1.575, project the hosted window to at most about 1240 s, and 1400 s leaves more than #673's 10% over that; this change's own hosted run then measured it: job 120983200812, worker 4/17 of pull-request run 40131149135 at `8a4fa2f9`, ran its suite step from 20:50:36Z to 21:01:31Z, 655 s for all four of its suites, and `media_phase` passed in 582 s of that (`scripts/suite_shards.py --measure` on the job log); 818 s remains (58.4%); the budget stays 1400 s, not provisional, since the three earlier windows above ran past 900 s; the planted-defect campaign is the explicit `mutants` target |
 
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285)
@@ -1065,13 +1070,13 @@ PR and push events exclude this job from execution.
 Physical regressions therefore report nightly, outside the required PR aggregate.
 The thirty default workers retain every other suite.
 
-The physical suite has a 6900-second build-and-run deadline.
-Its separate four-core `ubuntu-24.04` job permits 145 minutes total.
+The physical suite has a 10800-second build-and-run deadline.
+Its separate four-core `ubuntu-24.04` job permits 210 minutes total.
 The remaining 30 minutes allow toolchain installation and evidence upload.
-[#803](https://github.com/kebag-logic/milan-fpga/issues/803) raised them from 5400 seconds and 120 minutes.
-The suite README projects the current scenario's hosted suite at 5347 to 5484 seconds.
-6900 seconds keeps that worst case at 79.5 percent.
-These deadlines await successful hosted measurement; they promise no completion time.
+[#1385](https://github.com/kebag-logic/milan-fpga/issues/1385) raised them from 6900 seconds and 145 minutes.
+At `9f6eea14` the hosted suite passed in 5597 seconds.
+The night before, on a slower machine, the same commit was cut at 6900 seconds.
+There the whole suite would have taken about 8900 seconds.
 The earlier 2400-second hosted timeout established no upper slowdown bound.
 Reference-platform timings and the decision appear in the [suite README](../../tb/verilator/milan_dp/README.md#ax7101-1x1-eight-channel-gptp-physical-rate-run).
 
@@ -2099,12 +2104,12 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 795
-seconds (`test_soc_timing_cuts`, `test_ctrl_crossing`,
-`test_cpu_memory_port_cdc`, `test_nvm_split_target` and six short ones), 796
-(`test_gptp_tx_timestamp`, `test_ctrl_ledger` and three short ones) and 829
-(`test_retained_cdc_storage`, `test_ctrl_memory`, `test_ctrl_chi_window` and
-`test_ctrl_region_decode`).
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 851
+seconds (`test_soc_timing_cuts`, `test_ctrl_arm_window`, `test_ctrl_crossing`,
+`test_cpu_memory_port_cdc` and three short ones), 849
+(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_nvm_split_target` and four
+short ones) and 848 (`test_retained_cdc_storage`, `test_ctrl_memory`,
+`test_ctrl_chi_window`, `test_ctrl_region_decode` and three short ones).
 `test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
 eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
 
@@ -2116,6 +2121,11 @@ simulation's own `run.py` and requires its verdict line beside its exit status.
 They enter at 106, 103 and 32 seconds until their first hosted verdict
 rows: their local times, 75, 73 and 22 seconds on two CPUs in a Python
 environment made as the worker makes it, times #998's 1.41.
+
+`test_ctrl_arm_window` runs a fourth simulation the same way: the control host
+interface window on an ARM's bus. It generates no CPU and builds no firmware.
+It and `test_milan_arm_image` enter at 121 and 7 seconds: their local times, 86
+and 5 seconds on two CPUs without a compiler cache, times the same factor.
 
 Four members generate a CPU, and no setup step compiles the generator
 ([`ci_scala_deps.py`](../../scripts/ci_scala_deps.py)). The first of them in a
@@ -2167,7 +2177,7 @@ Each leg reuses the interpreter its worker just installed and patched; locally t
 interpreter that imports `migen` + `litex` and otherwise declares its skips
 (exit 90), see [TESTING.md section 2](TESTING.md#2-litex-integration-checks---swlitextest_py).
 
-Three members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
+Four members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
 one stimulus through the CONVERTED MAC transmit chain and through the migen
 objects it was converted from, and requires the two pad traces to agree; the
 converted half is a Verilator build and the source half needs the pinned
@@ -2179,8 +2189,8 @@ that has drifted in any of the three files that name it. On a host without
 Verilator the member declares a skip (`RESULT: SKIP`, counted skipped, never
 failed) and the aggregate reports INCOMPLETE rather than a green that would
 claim a comparison nobody ran.
-`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230) build their models
-with it, and fail without it.
+`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230) and
+`test_ctrl_arm_window` build their models with it, and fail without it.
 
 The RV32 SDK this job installs serves four members. `test_ctrl_chi_window` and
 `test_ctrl_region_decode` build their probes with it, and fail without it.
@@ -3878,8 +3888,8 @@ row over the runs with the legs apart, 41583428850, 41678609075 attempts 1
 and 3 and 41705989293 attempts 1 and 2, where `test_soc_timing_cuts` took 240,
 369, 510, 409 and 472 seconds, `test_gptp_tx_timestamp` 461, 246, 462, 459 and
 477, and `test_ctrl_memory` 280, 224, 284, 240 and 277. At `LARGEST` the legs
-hold 746, 755 and 829 seconds, so the LiteX workers project cold at 1920, 1929
-and 2003 seconds, and at 1489, 1498 and 1572 with Verilator restored. Before
+hold 851, 849 and 848 seconds, so the LiteX workers project cold at 2025, 2023
+and 2022 seconds, and at 1594, 1592 and 1591 with Verilator restored. Before
 `test_ctrl_ledger` joined them (#1171) their measured spans were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
 and 1178 in run 41678609075 attempt 1, 906, 930 and 1194 in its attempt 3,
 1414, 1148 and 1233 in run 41705989293 attempt 1, and 907, 909 and 948 in its
@@ -3889,7 +3899,7 @@ Each elaborate worker is compared with its own 45-minute limit, 2700 seconds,
 not with the workflow's 30 minutes, which #737 acceptance 1 keeps open. The
 table below states each margin. `LEG_BUDGET` is 2700 less 600 seconds of
 stated headroom for hosted variance, the setup, the cold Verilator build and
-the self-test: 926 seconds, against the 829 the fullest leg holds at
+the self-test: 926 seconds, against the 851 the fullest leg holds at
 `LARGEST`. `scripts/ci_litex_legs.py` derives it from those named constants,
 and `ci_gate_workflows_selftest.py`, through the LiteX leg controls, requires
 each LiteX worker's generated limit to equal the 2700 seconds it starts from.
@@ -3956,16 +3966,16 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 974 | 1620 | 646 |
+| `docs-gates-0` | 978 | 1620 | 642 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
 | `docs-gates-4` | 879 | 1620 | 741 |
 | `elaborate-gates-0` | 1869 | 2700 | 831 |
 | `elaborate-gates-1` | 1858 | 2700 | 842 |
-| `elaborate-gates-2 (cold)` | 1920 | 2700 | 780 |
-| `elaborate-gates-3 (cold)` | 1929 | 2700 | 771 |
-| `elaborate-gates-4 (cold)` | 2003 | 2700 | 697 |
+| `elaborate-gates-2 (cold)` | 2025 | 2700 | 675 |
+| `elaborate-gates-3 (cold)` | 2023 | 2700 | 677 |
+| `elaborate-gates-4 (cold)` | 2022 | 2700 | 678 |
 | `yosys-tool (cold)` | 720 | 1044 | 324 |
 | `yosys-shards 0/4` | 554 | 1044 | 490 |
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
@@ -4030,12 +4040,13 @@ Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
-with Verilator restored, and LiteX worker 4 at 2003 at a cold Verilator key;
-their largest measured job times were 1535 and, with worker 4's members of then,
-1233 seconds. With the 323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
-and at 2326, about 38.8 minutes, cold: 392 and 526 seconds above thirty
+with Verilator restored, and LiteX worker 2 at 2025 at a cold Verilator key;
+their largest measured job times were 1535 and, with worker 2's members of then,
+1414 seconds. With the 323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
+and at 2348, about 39.1 minutes, cold: 392 and 548 seconds above thirty
 minutes. (Before #1171, LiteX worker 4 at 1968 gave 2291 cold; before #1230,
-worker 3 at 2035 gave 2358.) Before run 41705989293 raised the setup and the allowance, the
+worker 3 at 2035 gave 2358; before the ARM's window joined, worker 4 at 2003
+gave 2326.) Before run 41705989293 raised the setup and the allowance, the
 allowance was 278 seconds and the figures 1893 and 1991; before attempt 3 of
 run 41678609075 raised the aggregate's figure, they were 218 and 1833. These and
 attempt 1's 1603 seconds are restated without the same 120-second interval: they

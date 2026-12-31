@@ -14,10 +14,10 @@
 //   the saved maps       after it, all-fabric build only: KL_map_records, through the edit face. If its restore fails,
 //                        the power-on maps come back
 //   a controller's edit  waits for the two above, then checks a whole command before it writes any of it
-//   software's write     the register window 0x900. The stores refuse it while one of the others is at work, and while
-//                        a controller holds the entity's lock
-// The first three write the crossbar's RAM from here (o_render_wr, o_capture_wr). Software's write goes to the RAM from
-// milan_datapath, whose condition differs from this one in one term (#1330).
+//   software's write     the register window 0x900. Refused while one of the others is at work, and while a controller
+//                        holds the entity's lock (cfg_chmap_take_w)
+// All four reach the crossbars' RAMs through o_render_wr and o_capture_wr. A word of the last two is in the RAM one
+// clock after it is in the store.
 //
 // Clock and reset: axis_clk; axis_resetn, asynchronous, active low. The reset gives the stores the power-on maps:
 // channel c of each stream on cluster c of its own port, as far as the stream's default format and the port have both.
@@ -80,8 +80,8 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
   //! one write to the map RAM of the render crossbar, and of the capture crossbar
   output wire map_render_wr_t                                  o_render_wr,
   output wire map_capture_wr_t                                 o_capture_wr,
-  //! what the datapath has to know before it lets software write to a crossbar
-  output wire map_state_t                                      o_state,
+  //! one clock: an edit changed a map, whoever asked for it but KL_map_records' restore
+  output wire                                                  amap_edit_live_wr_p,
   //! a controller holds the entity's lock: software's writes do nothing
   input  wire                                                  aecp_locked,
   //! the capture crossbar's words, which are the output maps
@@ -187,10 +187,6 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
   //! 1 from the reset until the maps have their boot values: the register window cannot write then (amap_boot_walk,
   //! #658)
   logic amap_boot_busy_w;
-  logic amap_edit_live_wr_p;
-  assign o_state.boot_busy = amap_boot_busy_w;
-  assign o_state.txn_open  = amap_edit_txn_active_r;
-  assign o_state.live_wr_p = amap_edit_live_wr_p;
 
   //! 1: AECP can change the maps of that side, inputs or outputs, in this build. Constants; milan_datapath has the
   //! same two lines for the crossbars and the registers, so change both
@@ -649,11 +645,19 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
       && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w
       && (amap_edit_in_change_w || amap_edit_out_change_w);
 
-  wire [12:0] cfg_cmap_entry_w = {cfg_chmap_wr_data[15],
-                                   cfg_chmap_wr_data[8],
-                                   cfg_chmap_wr_data[14:12],
-                                   cfg_chmap_wr_data[7:4],
-                                   cfg_chmap_wr_data[3:0]};
+  //! Software's write is taken or refused here, for the store and the crossbar together (#1330). When it is taken, the
+  //! walk is over and no request stands, so nothing else fills amap_edit_iwr_* or amap_edit_owr_* in that clock.
+  wire cfg_chmap_take_w = cfg_chmap_wr_en && !pp_amap_edit_req_w && !amap_edit_txn_active_r
+      && !amap_boot_busy_w && !aecp_locked;
+  wire cfg_chmap_in_w  = cfg_chmap_take_w && !cfg_chmap_wr_side && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C);
+  wire cfg_chmap_out_w = cfg_chmap_take_w && cfg_chmap_wr_side && (32'(cfg_chmap_wr_addr) < AMAP_OUT_KEYS_C);
+  wire [AMAP_IN_KEY_W_C-1:0] cfg_chmap_in_key_w = AMAP_IN_KEY_W_C'(cfg_chmap_wr_addr);
+  //! Its word has 16 bits (docs/CHANNEL_MAP_64.md). An input's place keeps {mapped, source, stream, channel} of them,
+  //! an output's {enable, half, source, index}.
+  wire  [7:0] cfg_rmap_entry_w = {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
+                                  cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]};
+  wire [12:0] cfg_cmap_entry_w = {cfg_chmap_wr_data[15], cfg_chmap_wr_data[8],
+                                  cfg_chmap_wr_data[14:12], cfg_chmap_wr_data[7:4], cfg_chmap_wr_data[3:0]};
   wire [15:0] cfg_cmap_port_w = 16'(32'(cfg_chmap_wr_addr) / 8);
   wire [AMAP_OUT_CLUSTER_W_C:0] cfg_cmap_cluster_w = amap_out_cluster(cfg_cmap_entry_w,
                                                                      cfg_cmap_port_w);
@@ -858,13 +862,8 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
     wire edit_change_w = pp_amap_edit_req_w && amap_edit_beat_w
         && (pp_amap_edit_phase_w == 3'd5)
         && amap_edit_context_w && amap_edit_in_change_w;
-    wire direct_change_w = !pp_amap_edit_req_w && !amap_edit_txn_active_r
-        && !amap_boot_busy_w && !aecp_locked
-        && cfg_chmap_wr_en && !cfg_chmap_wr_side
-        && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)
-        && (amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8]
-            != {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-                cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]});
+    wire direct_change_w = cfg_chmap_in_w
+        && (amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8] != cfg_rmap_entry_w);
     wire restore_change_w = (amap_boot_r || amr_rb_r)
         && (amap_in_store_r != amap_in_boot_w);
     always_ff @(posedge axis_clk or negedge axis_resetn) begin : invalidate_input
@@ -1006,10 +1005,10 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
           default: ;
         endcase
       end
-      if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
-          && !amap_boot_busy_w && !aecp_locked
-          && cfg_chmap_wr_en && cfg_chmap_wr_side
-          && (32'(cfg_chmap_wr_addr) < AMAP_OUT_KEYS_C)) begin
+      if (cfg_chmap_out_w) begin
+        amap_edit_owr_p_r <= 1'b1;
+        amap_edit_owr_slot_r <= cfg_chmap_wr_addr;
+        amap_edit_owr_word_r <= cfg_cmap_entry_w;
         amap_out_owner_v_r[
           cfg_chmap_wr_addr[AMAP_OUT_KEY_W_C-1:0]]
           <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C];
@@ -1018,13 +1017,13 @@ module KL_chan_maps import KL_mbx_pkg::*, KL_map_pkg::*; #(
         amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C +: AMAP_OUT_CLUSTER_W_C]
           <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0];
       end
-      if (!pp_amap_edit_req_w && !amap_edit_txn_active_r
-          && !amap_boot_busy_w && !aecp_locked
-          && cfg_chmap_wr_en && !cfg_chmap_wr_side
-          && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)) begin
-        amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8]
-          <= {cfg_chmap_wr_data[15], cfg_chmap_wr_data[12],
-              cfg_chmap_wr_data[6:4], cfg_chmap_wr_data[2:0]};
+      if (cfg_chmap_in_w) begin
+        amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8] <= cfg_rmap_entry_w;
+        if (ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][6]) begin
+          amap_edit_iwr_p_r <= 1'b1;
+          amap_edit_iwr_addr_r <= ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][5:0];
+          amap_edit_iwr_word_r <= cfg_rmap_entry_w;
+        end
       end
       //! the power-on maps; amr_rb_r puts them back when the restore of the saved maps fails (#637)
       if (amap_boot_r || amr_rb_r) begin

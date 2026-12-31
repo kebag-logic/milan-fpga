@@ -58,9 +58,10 @@ module loopback_wrap #(
     .ts_uncertain_o(tu_w), .fsh_o(fsh_w)
   );
   wire [63:0] pcm_w;
-  wire pcm_valid_w, pcm_last_w, hdr_w, hdr_tv_w;
+  wire pcm_valid_w, pcm_last_w, hdr_w, hdr_tv_w, hdr_tu_w;
   wire [3:0] pcm_stream_w;
   wire [31:0] hdr_ts_w;
+  wire [7:0] hdr_seq_w;
   //! each flat monitor's accept lands in the frame's flight and is its PDU's one verdict: it queues the PDU and
   //! completes it at once, the accepting monitors its done mask (#948's verdict protocol)
   KL_aaf_rx_depacketizer #(.N_STREAMS_P(N_STREAMS_P), .PAY_LEAD_CYC_P(16)) depacketizer (
@@ -69,7 +70,7 @@ module loopback_wrap #(
     .pdu_enq_p_i(|accept_w), .pdu_done_p_i(|accept_w), .pdu_done_mask_i(accept_w),
     .m_axis_tdata(pcm_w), .m_axis_tvalid(pcm_valid_w), .m_axis_tlast(pcm_last_w),
     .m_axis_tuser(pcm_stream_w), .m_axis_tready(1'b1),
-    .hdr_p_o(hdr_w), .hdr_ts_o(hdr_ts_w), .hdr_tv_o(hdr_tv_w), .pdus_o(pdus_o)
+    .hdr_p_o(hdr_w), .hdr_ts_o(hdr_ts_w), .hdr_tv_o(hdr_tv_w), .hdr_tu_o(hdr_tu_w), .hdr_seq_o(hdr_seq_w), .pdus_o(pdus_o)
   );
   wire capture_w, read_w;
   wire [5:0] addr_w;
@@ -80,7 +81,7 @@ module loopback_wrap #(
     .IF_LEAD_P(32'(LEAD_P)), .CLK_FREQ_HZ_P(49_152_000),
     .INPUT_LOOPBACK_P(1), .INPUT_KEYS_P(64),
     .INPUT_FIRST_P(INPUT_FIRST_P), .INPUT_CH_P(INPUT_CH_P)) queue (
-    .clk_i(clk), .rst_n(rst_n), .hdr_p_i(hdr_w), .hdr_ts_ns_i(hdr_ts_w), .hdr_tv_i(hdr_tv_w),
+    .clk_i(clk), .rst_n(rst_n), .hdr_p_i(hdr_w), .hdr_ts_ns_i(hdr_ts_w), .hdr_tv_i(hdr_tv_w), .hdr_count_i(hdr_tu_w), .hdr_seq_i(hdr_seq_w),
     .s_tdata_i({map_i, invalidate_i, capture_w, read_w, addr_w, walk_ns_w, pcm_w}), .s_tvalid_i(pcm_valid_w), .s_tlast_i(pcm_last_w), .s_tuser_i(pcm_stream_w),
     .wire_chans_i({N_STREAMS_P{4'd8}}), .ev_p_i(ev_i), .ev_ns_i(frame_ns_i), .flush_i(flush_i),
     .m_tdata_o({sample_w, unused_render_w})

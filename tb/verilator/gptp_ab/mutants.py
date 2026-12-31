@@ -317,7 +317,7 @@ PLANTS = (
     Plant("sync-follow-up-unchecked", figures.REPEATS, "lock", (unchecked("srcck", "W"),)),
     # ---- what the plane publishes ----
     Plant("tu-without-end", figures.SLAVE, "tu.settled", uncertain_until(7000)),
-    Plant("tu-ends-late", figures.SLAVE, "tu.settled", uncertain_until(5500)),
+    Plant("tu-ends-late", figures.SLAVE, "tu.settled", uncertain_until(6000)),
     Plant("tu-before-the-event", figures.BETTER, "tu.on", uncertain_until(6500)),
     Plant("capable-once", figures.LINK, "capable.on", (
           (SUITE + "tb_gptp_ab.sv", "  wire disc_w;\n", "  wire disc_w;\n  logic up_r = 0, lost_r = 0;\n"

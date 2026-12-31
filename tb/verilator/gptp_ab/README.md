@@ -84,7 +84,7 @@ each counts once.
   for those the offset is the evidence.
 - **`rate`** is the correction that drives the PHC: the one in force where the steady part begins, and each later one.
 - **`tu.first`** is when `tu` falls for the first time after the link's start. **`tu.settled`** is how long it is 1 from
-  2 s after the lock to the end.
+  2.25 s after the lock to the end: so long may the plane keep it after a step of its clock (#1335).
 - **`request`**, **`announce`** and **`sync`** are the messages that the plane owes by time. `interval` goes from one
   departure to the next, so the sequence number may wrap. `gap` is the longest time without one. It counts the wait for
   the first one, from the link's start or from the new role, and the time from the last one to the end: a plane that
@@ -198,7 +198,7 @@ Then it forges records and folders, and the table must refuse each. Some have a 
 
 - That an implementation keeps IEEE 802.1AS and Milan. That needs its own conformance tests, on both sides of a
   comparison, before one of the two is chosen. #1386 has the list, with each point below that must be closed first.
-- How far the clock is off while `tu` is 0 before the lock. `tu.settled` begins 2 s after the lock. #1387 has the figure
+- How far the clock is off while `tu` is 0 before the lock. `tu.settled` begins 2.25 s after the lock. #1387 has the figure
   that is missing: today's plane is up to 10 us off then.
 - What else the processor has to do. The only load here is the flood of requests. The fabric does not care, but a processor
   that also serves AECP, ACMP and the rest does, so the bench favours software. This must be closed before a choice.

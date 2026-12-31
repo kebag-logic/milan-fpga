@@ -391,9 +391,52 @@ every register's offsets from the contract and refuses a window laid over
 another, naming both registers (`check_read_onehot`); its cross-check finds
 the AND-OR in the tracked skeleton (`read_mux_findings`); and the mailbox
 suite reads every word of the window and counts any read two selects answer
-(its check S0). A bus
-adapter holds one request until its answer, which Wishbone B4 and AXI4-Lite
-allow to come any cycle later, so the adapters are unchanged.
+(its check S0).
+
+Two more cuts shorten that path, again with no added cycle (#1321). A read
+finds the interface, entry and register of its registered offset in the
+offset's own bit fields: no block's base is subtracted, so no carry chain
+stands before a select. That holds because every block starts at a multiple
+of its stride, and every entry table at a multiple of its size rounded up to
+a power of two; the generator refuses a contract that breaks either rule
+([`mailbox_bases.py`](../../sw/mailbox/mailbox_bases.py)). And the OR is cut
+into four groups, each with an answer register of its own; the answer is the
+OR of the four. A group that the offset does not name loads 0, so nothing has
+to be cleared. Most of this path's delay is wire, so the groups follow the
+places the registers take on the routed chip:
+
+| Group | Registers |
+|---|---|
+| 0 | the global, interface and channel registers |
+| 1 | the bound talkers, and the publication and face registers outside an entry table |
+| 2 | the publication block's entry tables |
+| 3 | the face block's entry tables |
+
+A register in a wrong group would still read right, because the four are
+ORed. So `read_mux_findings` checks the group of every word, too, and the
+generator refuses an entry table's register outside its table's group, and any
+other register in one. Between groups 0 and 1 it has no rule: a new register
+without a group is in group 0. To move a
+register to another group, change its term in `read_terms`
+([`mailbox_skeleton.py`](../../sw/mailbox/mailbox_skeleton.py)) and generate
+the skeleton again.
+
+The routed 8x8 image has 0.030 ns to spare on this path without the two cuts
+and 0.799 ns with them, at the recipe's placer directive. Three placements
+give at least 0.676 ns. The three registers more are 96 flip-flops, and the
+synthesis adds four copies of the registered offset's bits. The image does
+not grow in slices.
+
+A write still subtracts the block's base and compares. Its offset comes
+straight from the bus, late in the cycle, and there the bit fields were
+slower: two to three logic levels more, before any placement. So the two
+sides have two forms, and one could name another register than the other. The
+generator works both emitted decodes out at every word of the window and
+refuses a difference
+([`mailbox_decode.py`](../../sw/mailbox/mailbox_decode.py)).
+
+A bus adapter holds one request until its answer, which Wishbone B4 and
+AXI4-Lite allow to come any cycle later, so the adapters are unchanged.
 [`KL_mbx_wb`](../../hdl/milan/mailbox/KL_mbx_wb.sv) presents it to the
 on-chip RISC-V over Wishbone; [`KL_mbx_axil`](../../hdl/milan/mailbox/KL_mbx_axil.sv)
 presents the same window to a hard core over AXI4-Lite. Neither adds to the
@@ -2033,14 +2076,14 @@ each fail by their kind:
 | Evidence | What it shows |
 |---|---|
 | the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the 91 rows of the datapath's 19 ctl ports in one class (C 12, F 27, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
-| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 639 at one interface and 646 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 684 at one interface, 691 at two |
+| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 674 at one interface and 681 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, the four counters of every channel by value, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 719 at one interface, 726 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
 | the bound-talker table's timing, RTL builds only | a frame stalled inside its identity while `BOUND_EN` is cleared and set again, or set again alone, refused, and the next one passing; the host's reads beside a running copy; a word rewritten at each of 32 clocks after `BOUND_EN` is set again (lane F3 round 3; the model's frames arrive whole); since round 4, the arrival interface's table held to the verdict with the next frame, on another index, right behind it, and the owed copy gating each interface's entries (two interfaces in `run-if2`) |
 | the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own field of `pub_o`, each source's stream_id on `src_sid` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
 | the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field in its own place of its struct port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
-| the same suite on the host model, in `make run-if2` | the 554 of the RTL's 646 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
+| the same suite on the host model, in `make run-if2` | the 580 of the RTL's 681 two-interface checks that need no stalled stream or back-to-back frames, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
 | the co-simulation (`make run-cosim`) | the firmware on the RTL through Wishbone and on the model, one scenario: identical frames at identical NOW_MS, ADP's and, since F3, ACMP's (a BIND_RX through its probe, duplicate and retry, the bound talker's ENTITY_AVAILABLE through both filters and the re-probe it allows, the other commands, and the two frames both filters refuse); the binary relinks whenever the firmware changes |
 | [`sw/firmware/ctrl/test`](../../sw/firmware/ctrl/README.md) | the port layer, the driver, the loop, the ADP core and adapter, the ACMP core, adapter and binding owner, the latency bounds, the ACMP adapter again on the contract's two-interface variant, the entity fields per shipped config, a freestanding RV32I build with no heap symbol, and (given a checkout) lwSRP's own MRP core on the port layer |
 | [`sw/firmware/gtest`](../../sw/firmware/gtest/README.md) | the firmware's host suites on GoogleTest and GoogleMock under a tally listener, and the firmware's line and branch coverage held by a ratchet, run in `rtl-fast`'s `firmware-unit` job |
@@ -2450,7 +2493,7 @@ route, is in the
 In the integrated split route the term's storage maps as it does here. In
 the first route its read-back was on the critical path: the host's register
 read ran from LiteX's AXI-Lite-to-Wishbone bridge, through the read-back of
-the arrival interface's table, to `KL_mbx`'s `reg_rdata_r`, at the 100 MHz
+the arrival interface's table, to `KL_mbx`'s answer register, at the 100 MHz
 bus clock. The second round's cuts take the bus and the read-back off that
 path: the read multiplexer decodes the registered offset, and the read-back
 is read at the registered address. What remained under the floor was inside

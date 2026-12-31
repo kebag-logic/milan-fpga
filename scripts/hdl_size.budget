@@ -27,7 +27,7 @@ hdl/ieee1722/aaf/KL_lat_history_ring.sv  block=emitter  depth=5
 hdl/ieee1722/aaf/KL_pair_blend.sv  module=KL_pair_blend  banner=58
 hdl/ieee1722/aaf/KL_pair_zero_fill.sv  module=KL_pair_zero_fill  banner=85
 hdl/ieee1722/aaf/KL_pcm_lpf.sv  module=KL_pcm_lpf  banner=44
-hdl/ieee1722/aaf/KL_render_queue.sv  lines=902
+hdl/ieee1722/aaf/KL_render_queue.sv  lines=968  # a PDU is placed by the count while PTP time is uncertain (#1335)
 hdl/ieee1722/aaf/KL_render_queue.sv  block=schedule  depth=6
 hdl/ieee1722/aaf/KL_tdm_capture.sv  module=KL_tdm_capture  banner=74
 hdl/ieee1722/aaf/KL_tdm_capture_master.sv  unnamed_blocks=1
@@ -69,11 +69,11 @@ hdl/milan/mailbox/KL_mbx_dma.sv  module=KL_mbx_dma  ports=62
 hdl/milan/mailbox/KL_mbx_dma.sv  block=transfer  lines=113 depth=6
 hdl/milan/mailbox/KL_mbx_rx.sv  lines=696  # names that say what a signal holds; the longer ones break 11 lines; the range test has its own register (#1316)
 hdl/milan/mailbox/KL_mbx_rx.sv  block=frame_fsm  lines=105
-hdl/milan/map/KL_chan_maps.sv  lines=1167  # the stores, the check of an edit and the block that writes them for every writer, moved from hdl/milan/milan_datapath.sv, whose count drops by 894
+hdl/milan/map/KL_chan_maps.sv  lines=1166  # the stores, the check of an edit and the block that writes them for every writer, moved from hdl/milan/milan_datapath.sv, whose count drops by 894
 hdl/milan/map/KL_chan_maps.sv  block=amap_edit_commit  lines=159 depth=6  # moved from hdl/milan/milan_datapath.sv block amap_edit_commit
 hdl/milan/map/KL_chan_maps.sv  block=amap_edit_validate  lines=181  # moved from hdl/milan/milan_datapath.sv block amap_edit_validate
 hdl/milan/map/KL_map_records.sv  lines=917  # one machine and the registers only it writes, moved from hdl/milan/milan_datapath.sv, whose count drops by 794
 hdl/milan/map/KL_map_records.sv  block=amr_fsm  lines=474 depth=9  # moved from hdl/milan/milan_datapath.sv block amr_fsm
-hdl/milan/milan_datapath.sv  lines=5321 unnamed_blocks=1  # 6215 before KL_chan_maps took the channel maps, 9905 before KL_map_records took the writer and the restore of the saved maps
+hdl/milan/milan_datapath.sv  lines=5309 unnamed_blocks=1  # from 5273: the wires and the instance of the hold while PTP time is uncertain (#1335). 6215 before KL_chan_maps took the channel maps, 9905 before KL_map_records took the writer and the restore of the saved maps
 hdl/milan/milan_datapath.sv  module=milan_datapath  ports=166  # the control face as eleven structs of KL_mbx_pkg (#1308); 227 ports before, with the MAC's mark for a wrong FCS (#1035)
 hdl/milan/query/KL_counter_query.sv  unnamed_blocks=4  # moved verbatim from hdl/milan/milan_datapath.sv, whose count drops from 5 to 1

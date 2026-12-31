@@ -614,7 +614,7 @@ Lane sources:
 |---|---|---|
 | `TX_FIFO_GOOD_FRAME` | datapath MAC-TX AXIS accepted `tlast` | ✅ |
 | `RX_FIFO_GOOD_FRAME` | datapath MAC-RX AXIS accepted `tlast` without the MAC's error mark. Before #1035 marked frames counted too | ✅ |
-| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0 | ✅ |
+| `RX_ERROR_BAD_FCS` | LiteEth `crc_errors` (CRC32 checker): a received frame whose FCS comparison fails, also a fragment of 1 to 4 octets, which never leaves the MAC. Four octets of 0 are the right FCS of no data and do not count. The error at which the 32-bit count in the MAC wraps to 0 is lost (#1299). In an image from before #1292 it always reads 0. In one with #1292 but without #1297 a fragment of one octet damaged the next frame, and only that one was counted | ✅ |
 | `RX_ERROR_BAD_FRAME` | LiteEth `preamble_errors` (preamble/alignment). On an MII receiver it also rises once for each good frame (#1298) | ✅ |
 | `RX_FIFO_BAD_FRAME` | frames delivered with LiteEth's `error` flag set -- FCS failure **or** undersize runt. In an image from before #1292 only the runts | ✅ |
 | `TX_ERROR_UNDERFLOW` | none -- MAC-internal, not exposed | ❌ |
@@ -4087,7 +4087,7 @@ Refused PDUs and slips do not raise `STREAM_INTERRUPTED`.
 
 | Bits | Width | Source | Meaning | Reset |
 |---|---|---|---|---|
-| `[7:0]` | 8 | selected `lead_o` byte | Frames queued past the frame every interface has read: the newest frame the stream wrote, less that one; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz) | 0 |
+| `[7:0]` | 8 | selected `lead_o` byte | Frames queued past the frame every interface has read: the last frame of the PDU the stream wrote last, less that one, so it falls when a PDU goes further back than the one before it; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz) | 0 |
 | `[8]` | 1 | selected `idle_o` bit | Interface 0's last read of the stream found no sample: before the stream's first presentation time, after it ends, or in a gap; level, no counter | 1 |
 | `[9]` | 1 | selected `converged_o` bit | The stream has presented a sample on every read for 100 ms running; level, no counter | 0 |
 | `[15:10]` | 6 | constant | Reserved zero | 0 |
@@ -4347,7 +4347,7 @@ Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#chmap_word
 
 ### CHMAP_STAT register (offset 0x90C) [reset = 0x00000000]
 
-Committed and refused map-word writes.
+Map-word writes passed on to the maps, and refused.
 
 RTL name: `A_CHMAP_STAT`.
 
@@ -4357,7 +4357,7 @@ RTL name: `A_CHMAP_STAT`.
 |---|---|---|---|---|
 | 31:24 | `RESERVED` | R | 0 | Reserved. |
 | 23:16 | `CHMAP_REFUSED` | R | 0 | CSR writes refused while disarmed or entity-locked (saturates) |
-| 15:0 | `CHMAP_COMMITS` | R | 0 | map commits (currently CSR only, wraps) |
+| 15:0 | `CHMAP_COMMITS` | R | 0 | CSR writes passed on to the maps: enabled and not entity-locked at the register edge (wraps). A lock that arrives one clock later, a busy map or a place outside the map can still stop the write. |
 
 ### CHMAP_SNAP register (offset 0x910) [reset = 0xC5000300]
 
