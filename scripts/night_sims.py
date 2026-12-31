@@ -55,7 +55,7 @@ SIMS = (
         'ctrl_region_decode self-test: PASS', 6, named='^SELF-TEST PASS (.+?): '),
     Sim('split_boot_1x1', bench('ctrl_split_boot'), ('--build-dir', '{out}'),
         rf'COMMAND .*/{SHAPE_1X1}\.yaml .*\n[\s\S]*\nctrl_split_boot: PASS \(0 finding\(s\)\)', 23,
-        named=r'^GRADER (\S+): (?:PASS|FAIL .*(?:not evidence|by design))'),
+        named=r'^GRADER (\S+): PASS\b'),
     Sim('split_boot_selftest', bench('ctrl_split_boot'), ('--build-dir', '{out}', '--self-test'),
         r'ctrl_split_boot self-test: (\d+) of \1 native controls as required; (\d+) of \2 plants caught; '
         r'0 placement controls wrong', 96, every_days=7,
@@ -86,8 +86,7 @@ def result_error(sim: Sim, log: str, names: list[str]) -> str:
     if prefix:
         for line in log.splitlines():
             if re.match(prefix, line) and (not re.match(sim.named, line)
-                                         or re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', line)
-                                         and sim.name != 'split_boot_1x1'):
+                                         or re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', line)):
                 return 'a result has an unexpected verdict'
     totals = []
     if sim.name == 'reboot_selftest':

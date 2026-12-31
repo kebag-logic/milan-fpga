@@ -322,7 +322,10 @@ def contradictory_results(_: Case) -> bool:
     target = whole_log('nvm_target_1x1', night.NAMES['nvm_target_1x1'])
     reboot = whole_log('reboot_selftest', night.NAMES['reboot_selftest'])
     hooks = whole_log('hooks_1x1', night.NAMES['hooks_1x1'])
-    logs = [('nvm_target_1x1', target + 'CASE valid FAIL: second result\n'),
+    boot = whole_log('split_boot_1x1', night.NAMES['split_boot_1x1'])
+    logs = [('split_boot_1x1', boot.replace('GRADER aem-image: PASS (x)',
+                                           'GRADER aem-image: FAIL not evidence by design')),
+            ('nvm_target_1x1', target + 'CASE valid FAIL: second result\n'),
             ('nvm_target_1x1', target + 'CONTROL stranger ESCAPED: second result\n'),
             ('nvm_target_1x1', target + 'CASE stranger pass: unexpected\n'),
             ('nvm_target_1x1', target + 'CASE valid pass: repeated\n'),
