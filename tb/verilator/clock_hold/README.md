@@ -17,6 +17,7 @@ This bench grades the rule of
 - **[How to run it](#how-to-run-it)** -- one place, four places, the planted defects, or one row
 - **[How to change it](#how-to-change-it)** -- where a row stands, and what a new point of the rule needs
 - **[What it leaves out](#what-it-leaves-out)** -- the parts that other suites grade
+- **[CI source pieces](#ci-source-pieces)** -- separate AAF and CRF runs and their required complete union
 
 ## How it works
 
