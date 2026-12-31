@@ -25,6 +25,7 @@ import argparse
 import importlib
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -75,6 +76,20 @@ class Arms:
         return 0 if self.failed == 0 else 1
 
 
+def run_kept(name: str, selftest: Callable[[bool], int], require_tools: bool) -> int:
+    """One self-test's exit status, and 1 when it leaves the process's output redirected.
+
+    Every line after such a self-test would be lost, its own failures too, with an exit status that says nothing of
+    it (#1248). The output is put back first, so that the log goes on."""
+    output = sys.stdout
+    status = selftest(require_tools)
+    if sys.stdout is output:
+        return status
+    sys.stdout = output
+    print(f"  [FAIL] {name} left the output redirected: lines of this log are missing")
+    return max(status, 1)
+
+
 def main() -> int:
     """Run every kit self-test; the worst exit status."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -83,7 +98,7 @@ def main() -> int:
     worst = 0
     for name in SELFTESTS:
         print(f"== {name}")
-        worst = max(worst, importlib.import_module(name).selftest(args.require_tools))
+        worst = max(worst, run_kept(name, importlib.import_module(name).selftest, args.require_tools))
     print("proof kit self-tests: " + ("PASS" if worst == 0 else "FAIL"))
     return worst
 

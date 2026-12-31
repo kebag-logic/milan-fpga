@@ -234,6 +234,9 @@ Both took 93 s together on a loaded workstation (66 s and 27 s); the table below
 It takes about 57 s on two cores of a workstation, 81 s at the hosted factor of 1.41; the table counts 85 s until a hosted run is read.
 The step does not trust the exit alone: it empties the evidence file and then asks for its last line, which the self-test writes only when both of its suites judged exactly the names in their lists.
 
+`Starts of the long simulations and self-tests` (#1230) runs on `docs-gates-0` too: the check that [something starts each](TESTING.md#12-long-simulations-and-self-tests-and-what-starts-each), and the self-test of the night's runner on small stand-ins.
+It takes 35 s on two cores of a workstation, 50 s at the hosted factor of 1.41, and most of it is waiting; the table counts 50 s until a hosted run is read.
+
 `CPU load and row gate` (#1350) runs on `docs-gates-0` too.
 It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
 At 1x1 it holds the rows and the largest base of the polls as well.
@@ -673,8 +676,8 @@ The workflow keeps the public aggregate names `verilator-suites` and
 relevant PR must run them successfully, while a docs-only PR emits them as
 explicit successful skipped results.
 
-Verilator schedules 105 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
-serial command still runs the original 74 suites. CI expands nine long suites
+Verilator schedules 106 units on thirty workers: twenty-nine matrix legs and `verilator-netlist-shard`. The ordinary
+serial command still runs the original 75 suites. CI expands nine long suites
 into driver-derived case partitions: `milan_dp` (eight legs), `milan_dp_mclk`
 (four), `capture_coherence` (eight), `maap` (four), `milan_dp_render` (four),
 `pp_shadow` (four), `follow_ring` (two), `media_phase` (three) and `gptp_shadow`
@@ -1157,6 +1160,27 @@ Schema 2 entries require that identity in both cache tiers.
 Old-schema evidence runs live; no old PASS is upgraded.
 Real-gate controls vary each image while retaining other key inputs.
 Failed generators and empty/missing images retain their existing refusals.
+
+### The proof kit's self-tests
+
+The [refactoring proofs](REFACTOR_PROOFS.md) themselves run by hand, for the pull request that needs them. What CI
+proves is that their checkers still refuse a planted defect with the pinned tools (#1384):
+
+```sh
+python3 scripts/proof_selftest.py --require-tools
+```
+
+- **Where:** one step of `verilator-netlist-shard`, before its suites. That job has the pinned Verilator and Yosys on
+  its `PATH`. It runs with the full CI, not with the fast one, so a fault shows at the next full run.
+- **PyYAML:** the step installs it, because the self-test of `compare_cells.py` reads the census script, which needs it.
+- **A missing tool is a failure.** Without `--require-tools` an arm whose tool is absent prints `SKIP`, and the
+  command still passes.
+- **The last line counts too.** The step fails unless the log ends with `proof kit self-tests: PASS`. A self-test that
+  loses the output of the process would otherwise hide its own lines (#1248). The command itself refuses such a
+  self-test by name.
+- **Its time** is 90 of the seconds that `suite_shards.py` counts for worker 3 before its suites.
+- **To change it,** edit the step in `.github/ci-templates/rtl.yml`, then run `scripts/ci_gate_workflows.py` and
+  `scripts/generate_ci_evidence_pins.py`.
 
 ## Nightly and manual dispatch
 
@@ -3962,12 +3986,12 @@ Synthesis workers retain their measured 494/25/32/31-second baseline windows,
 plus 60 seconds for download, extraction and execution evidence.
 Each row's own bound is 60% of its job's limit, except the elaborate workers',
 which is their 45-minute limit itself (#737), and the regular Verilator
-workers', which is #998's budget (below). The Verilator rows are the projection at 105 units; a later suite moves
+workers', which is #998's budget (below). The Verilator rows are the projection at 106 units; a later suite moves
 them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 978 | 1620 | 642 |
+| `docs-gates-0` | 1028 | 1620 | 592 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
@@ -3983,42 +4007,43 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 | `yosys-shards 2/4` | 92 | 1044 | 952 |
 | `yosys-shards 3/4` | 91 | 1044 | 953 |
 | `verilator-shards 0/30` | 1091 | 1125 | 34 |
-| `verilator-shards 1/30` | 1014 | 1125 | 111 |
-| `verilator-shards 2/30` | 1011 | 1125 | 114 |
-| `verilator-netlist-shard` (3/30) | 1010 | 1125 | 115 |
-| `verilator-shards 4/30` | 1010 | 1125 | 115 |
-| `verilator-shards 5/30` | 1010 | 1125 | 115 |
-| `verilator-shards 6/30` | 1012 | 1125 | 113 |
-| `verilator-shards 7/30` | 1012 | 1125 | 113 |
-| `verilator-shards 8/30` | 1014 | 1125 | 111 |
-| `verilator-shards 9/30` | 1012 | 1125 | 113 |
-| `verilator-shards 10/30` | 1012 | 1125 | 113 |
-| `verilator-shards 11/30` | 1012 | 1125 | 113 |
-| `verilator-shards 12/30` | 1009 | 1125 | 116 |
-| `verilator-shards 13/30` | 1010 | 1125 | 115 |
-| `verilator-shards 14/30` | 1033 | 1125 | 92 |
-| `verilator-shards 15/30` | 1024 | 1125 | 101 |
-| `verilator-shards 16/30` | 1019 | 1125 | 106 |
-| `verilator-shards 17/30` | 1019 | 1125 | 106 |
-| `verilator-shards 18/30` | 1010 | 1125 | 115 |
-| `verilator-shards 19/30` | 1010 | 1125 | 115 |
-| `verilator-shards 20/30` | 1011 | 1125 | 114 |
-| `verilator-shards 21/30` | 1011 | 1125 | 114 |
-| `verilator-shards 22/30` | 1009 | 1125 | 116 |
-| `verilator-shards 23/30` | 1009 | 1125 | 116 |
-| `verilator-shards 24/30` | 1009 | 1125 | 116 |
-| `verilator-shards 25/30` | 1013 | 1125 | 112 |
-| `verilator-shards 26/30` | 1009 | 1125 | 116 |
-| `verilator-shards 27/30` | 1028 | 1125 | 97 |
-| `verilator-shards 28/30` | 1011 | 1125 | 114 |
+| `verilator-shards 1/30` | 1035 | 1125 | 90 |
+| `verilator-shards 2/30` | 1024 | 1125 | 101 |
+| `verilator-netlist-shard` (3/30) | 1024 | 1125 | 101 |
+| `verilator-shards 4/30` | 1024 | 1125 | 101 |
+| `verilator-shards 5/30` | 1023 | 1125 | 102 |
+| `verilator-shards 6/30` | 1023 | 1125 | 102 |
+| `verilator-shards 7/30` | 1022 | 1125 | 103 |
+| `verilator-shards 8/30` | 1023 | 1125 | 102 |
+| `verilator-shards 9/30` | 1022 | 1125 | 103 |
+| `verilator-shards 10/30` | 1024 | 1125 | 101 |
+| `verilator-shards 11/30` | 1026 | 1125 | 99 |
+| `verilator-shards 12/30` | 1022 | 1125 | 103 |
+| `verilator-shards 13/30` | 1024 | 1125 | 101 |
+| `verilator-shards 14/30` | 1038 | 1125 | 87 |
+| `verilator-shards 15/30` | 1028 | 1125 | 97 |
+| `verilator-shards 16/30` | 1025 | 1125 | 100 |
+| `verilator-shards 17/30` | 1025 | 1125 | 100 |
+| `verilator-shards 18/30` | 1026 | 1125 | 99 |
+| `verilator-shards 19/30` | 1022 | 1125 | 103 |
+| `verilator-shards 20/30` | 1026 | 1125 | 99 |
+| `verilator-shards 21/30` | 1023 | 1125 | 102 |
+| `verilator-shards 22/30` | 1025 | 1125 | 100 |
+| `verilator-shards 23/30` | 1022 | 1125 | 103 |
+| `verilator-shards 24/30` | 1025 | 1125 | 100 |
+| `verilator-shards 25/30` | 1022 | 1125 | 103 |
+| `verilator-shards 26/30` | 1022 | 1125 | 103 |
+| `verilator-shards 27/30` | 1033 | 1125 | 92 |
+| `verilator-shards 28/30` | 1025 | 1125 | 100 |
 | `verilator-shards 29/30` | 1019 | 2160 | 1141 |
 
-Verilator figures already include their 122-second overhead allowance.
+Verilator figures already include their 122-second overhead allowance. Worker 3 has 90 seconds more, for the
+[proof kit's self-tests](#the-proof-kits-self-tests).
 A regular worker's bound is #998's 1125-second budget, below 60% of its
 45-minute limit; leg A's row is its own 60% bound.
 The heaviest regular worker, 0, runs `gptp_plane` at 1,091 seconds: 34
-inside the budget, before downstream collection. The next is at 1,033 seconds
-and the lightest at 1,009, so the regular workers together have 3,161
+inside the budget, before downstream collection. The next is at 1,038 seconds
+and the lightest at 1,022, so the regular workers together have 2,831
 seconds to spare.
 The continuous media-clock exception remains explicit at 1,019 seconds (#998).
 The twenty-seventh worker came for #979's two suites, the twenty-eighth for the

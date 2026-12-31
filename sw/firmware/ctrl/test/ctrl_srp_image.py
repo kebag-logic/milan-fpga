@@ -116,16 +116,16 @@ def object_audit(cc: str, objects: list[Path], isa: str) -> list[str]:
 
 def link(cc: str, src: Path, out: Path, objects: list[Path], libraries: list[Path],
          layout: str) -> tuple[Path, Path]:
-    """Link the image flat (ctrl_image.ld) or split behind its reset entry (plat/ctrl_split.ld), for its layout's
-    ISA (layout_isa)."""
+    """Link the image flat (ctrl_image.ld) or split behind its reset entry (plat/litex_vexii/ctrl_split.ld), for its
+    layout's ISA (layout_isa)."""
     elf=out/"ctrl_app.elf"; mapfile=out/"ctrl_app.map"
     isa=layout_isa(layout)
     script,ldflags=HERE/"ctrl_image.ld",[]
     if layout == "split":
         start=out/"ctrl_split_start.o"
-        checked([cc,f"-march={isa}","-mabi=ilp32","-c",str(src/"plat/ctrl_split_start.S"),"-o",str(start)])
+        checked([cc,f"-march={isa}","-mabi=ilp32","-c",str(src/"plat/litex_vexii/ctrl_split_start.S"),"-o",str(start)])
         (out/"regions.ld").write_text(ctrl_memory.regions_ld())
-        script,ldflags=src/"plat/ctrl_split.ld",[f"-L{out}",str(start)]
+        script,ldflags=src/"plat/litex_vexii/ctrl_split.ld",[f"-L{out}",str(start)]
     checked([cc,f"-march={isa}","-mabi=ilp32","-nostdlib","-static","-no-pie",
              "-Wl,--gc-sections,--build-id=none",f"-Wl,-Map,{mapfile}",
              "-T",str(script),*ldflags,*map(str,objects),
@@ -138,7 +138,7 @@ def hot_list(src: Path, mapfile: Path, layout: str) -> None:
     a tree from before the list has neither file's part and is not checked."""
     if layout != "split":
         return
-    script=(src/"plat/ctrl_split.ld").read_text(); order=src/"plat/ctrl_split_hot.txt"
+    script=(src/"plat/litex_vexii/ctrl_split.ld").read_text(); order=src/"plat/litex_vexii/ctrl_split_hot.txt"
     if not order.is_file() and ctrl_hot.START not in script:
         return
     found=ctrl_hot.findings(script,order.read_text() if order.is_file() else "",mapfile.read_text())
@@ -213,10 +213,11 @@ def main() -> int:
         nvm=args.nvm_source.resolve()
         inc += [f"-I{out}",f"-I{nvm}",*fw_rv32.includes(cc)]
         sources=[source(variant if name.startswith("mbx/") else tree.src,tree.stack,name) for name in PORTABLE]
-        sources += [tree.src/"plat/mbx_plat_mmio.c",HERE/("ctrl_aecp_image.c" if args.with_aecp else "ctrl_image.c")]
+        sources += [tree.src/"plat/litex_vexii/mbx_plat_mmio.c",
+                    HERE/("ctrl_aecp_image.c" if args.with_aecp else "ctrl_image.c")]
         # The platform's word-wide memory primitives, linked ahead of the runtime archive's byte loops (#665);
         # a tree from before them links the archive's.
-        memory=tree.src/"plat/ctrl_mem.c"
+        memory=tree.src/"plat/litex_vexii/ctrl_mem.c"
         sources += [memory] if memory.is_file() else []
         if args.with_aecp:
             if args.without_srp:

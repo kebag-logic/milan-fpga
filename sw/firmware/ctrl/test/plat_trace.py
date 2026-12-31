@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from ctrl_build import C_FLAGS, CTRL, ROOT, Outcome, Refusal
+from ctrl_build import C_FLAGS, CTRL, PLAT_INCLUDE_DIRS, ROOT, Outcome, Refusal
 
 FIRMWARE = ROOT / "sw/firmware/milan_baremetal/milan_baremetal.c"
 SHIPPING = "endstation_ax7101_1x1_tdm8"
@@ -94,8 +94,9 @@ def platform_writes(src: Path, config: Path, work: Path) -> list[tuple[int, int]
         raise Refusal(f"ctrl_plat_gen.py {config.name}: {gen.stderr.strip()}")
     (work / "host.c").write_text(HOST_C, encoding="utf-8")
     binary = work / "platform"
-    built = subprocess.run(["gcc", *C_FLAGS, f"-I{src / 'plat'}", f"-I{work}", str(src / "plat/ctrl_plat_csr.c"),
-                            str(work / "host.c"), "-o", str(binary)], capture_output=True, text=True)
+    built = subprocess.run(["gcc", *C_FLAGS, *(f"-I{src / d}" for d in PLAT_INCLUDE_DIRS), f"-I{work}",
+                            str(src / "plat/ctrl_plat_csr.c"), str(work / "host.c"), "-o", str(binary)],
+                           capture_output=True, text=True)
     if built.returncode:
         raise Refusal(f"the platform's host build failed:\n{built.stderr[-3000:]}")
     ran = subprocess.run([str(binary)], capture_output=True, text=True)
@@ -105,11 +106,12 @@ def platform_writes(src: Path, config: Path, work: Path) -> list[tuple[int, int]
 
 
 def planted(src: Path, work: Path, old: str, new: str) -> Path:
-    """A copy of the platform tree with one substitution in ctrl_plat_csr.c."""
+    """A copy of the platform tree and the layer's headers with one substitution in ctrl_plat_csr.c."""
     copy = work / "plat-src"
     if copy.exists():
         shutil.rmtree(copy)
-    shutil.copytree(src / "plat", copy / "plat", ignore=shutil.ignore_patterns("__pycache__"))
+    for part in ("plat", "hal"):
+        shutil.copytree(src / part, copy / part, ignore=shutil.ignore_patterns("__pycache__"))
     target = copy / "plat/ctrl_plat_csr.c"
     text = target.read_text(encoding="utf-8")
     if text.count(old) != 1:

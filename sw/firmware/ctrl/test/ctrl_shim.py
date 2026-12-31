@@ -49,9 +49,9 @@ recorder runs the real compiler once more, in the invocation's directory and
 environment (LC_ALL=C, so its messages are read in English), with the
 invocation's own arguments: its output and dependency options dropped as the
 expansion drops them, every other input left out (one source per pass), and
--M -MF <file> -MT dependencies -H -fpch-preprocess added (and
+-E -dI -MD -MF <file> -MT dependencies -H -fpch-preprocess added (and
 -Qunused-arguments for a driver the expansion found to be Clang, as it adds).
-The compiler writes the rule of every file the compile reads (-M: the source,
+The compiler writes the rule of every file the compile reads (-MD: the source,
 what the command line reads first, what the source includes, the system
 headers too) and, on its standard error, the tree of the files the source's
 own #include lines read, each at its depth (-H; GCC and Clang print neither a
@@ -61,7 +61,10 @@ does, rather than the header's text; the rule then leaves out what the header
 read, which the record of the compile that made it holds (ctrl_capture's
 reader adds it). Every name is resolved from the directory
 while the files are there. The list (the source aside) and the tree, as
-indexes into it, are kept under <capture>/text/ by their SHA-256. A pass
+indexes into it, are kept with the preprocessed input and working directory
+under <capture>/text/ by their SHA-256. The -dI input records direct include
+requests even when an existing header guard prevents a second read, and
+exposes assembler directives after macro expansion. A pass
 gives none, and the record says why, when the compiler fails (but on #error
 or #warning directives alone, after which it still lists every file it read),
 writes no rule, names first a file that is not the source, names a file that
@@ -588,7 +591,7 @@ static void dependencies(const char *capture, const char *real, char **args, int
                          int self, int clang, const char *cwd, char hex[65], char error[400])
 {
     static int passes;
-    char *depfile = NULL;
+    char *depfile = NULL, *preprocessed = NULL;
     hex[0] = error[0] = '\0';
     if (!strcmp(args[at[self]], "-")) {
         snprintf(error, 400, "it compiles its standard input, which a dependency pass cannot read again");
@@ -596,7 +599,9 @@ static void dependencies(const char *capture, const char *real, char **args, int
     }
     if (asprintf(&depfile, "%s/deps/%ld.%d.d", capture, (long)getpid(), passes++) < 0)
         fail("out of memory", NULL);
-    char **argv = calloc((size_t)nargs + 10, sizeof *argv);
+    if (asprintf(&preprocessed, "%s.i", depfile) < 0)
+        fail("out of memory", NULL);
+    char **argv = calloc((size_t)nargs + 14, sizeof *argv);
     if (argv == NULL)
         fail("out of memory", NULL);
     int n = 0, input = 0;
@@ -619,7 +624,8 @@ static void dependencies(const char *capture, const char *real, char **args, int
         }
         argv[n++] = arg;
     }
-    const char *tail[] = {"-M", "-MF", depfile, "-MT", "dependencies", "-H", "-fpch-preprocess"};
+    const char *tail[] = {"-E", "-dI", "-MD", "-MF", depfile, "-MT", "dependencies", "-H",
+                          "-fpch-preprocess"};
     for (size_t i = 0; i < sizeof tail / sizeof tail[0]; i++)
         argv[n++] = (char *)tail[i];
     if (clang)
@@ -632,8 +638,12 @@ static void dependencies(const char *capture, const char *real, char **args, int
         int null = open("/dev/null", O_RDWR);
         if (null >= 0) {
             dup2(null, 0);
-            dup2(null, 1);
         }
+        /* GCC discards an -o file on #error; stdout retains the diagnostic control's input. */
+        int fd = open(preprocessed, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        if (fd < 0 || dup2(fd, 1) < 0)
+            _exit(127);
+        close(fd);
         dup2(pipefd[1], 2);
         close(pipefd[0]);
         close(pipefd[1]);
@@ -656,6 +666,10 @@ static void dependencies(const char *capture, const char *real, char **args, int
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
         ;
     free(argv);
+    size_t input_len = 0;
+    char *input_text = slurp(preprocessed, &input_len);
+    unlink(preprocessed);
+    free(preprocessed);
     /* the compiler's verdict: a failure on #error or #warning directives alone still lists every file it read */
     int said = 0, stops = 0;
     char first[300] = "";
@@ -684,6 +698,7 @@ static void dependencies(const char *capture, const char *real, char **args, int
         unlink(depfile);
         free(depfile);
         free(err.data);
+        free(input_text);
         return;
     }
     size_t len = 0;
@@ -745,7 +760,11 @@ static void dependencies(const char *capture, const char *real, char **args, int
         }
         text(&kept, "], \"tree\": [");
         text(&kept, tree.data);
-        text(&kept, "]}");
+        text(&kept, "], \"preprocessed\": ");
+        quoted(&kept, input_text != NULL ? input_text : "");
+        text(&kept, ", \"cwd\": ");
+        quoted(&kept, cwd);
+        text(&kept, "}");
         keep(capture, kept.data, kept.len, hex);
         free(kept.data);
     }
@@ -757,6 +776,7 @@ static void dependencies(const char *capture, const char *real, char **args, int
     free(rule);
     free(source);
     free(err.data);
+    free(input_text);
 }
 
 int main(int argc, char **argv)

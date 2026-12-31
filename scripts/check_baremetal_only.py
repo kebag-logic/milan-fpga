@@ -55,7 +55,8 @@ R. retired target RUNTIME/service surface: the former helper services and
    masks under #376's recorded host-tooling decision, and so does the
    runner's one build-host cgroup-mount root (#532). #744's build-host memory
    reads (the runner's mount table and fixtures, the census budget step in its
-   generator, generated workflow and self-test) are declared as whole lines in
+   generator, generated workflow and self-test) and the night runner's (#1230)
+   are declared as whole lines in
    ``HOST_MEMORY_READS``, each masked only inside its exact line and file.
 P. retired PRODUCT PATH: a tracked first-party path itself cannot retain an
    OS tree, target service, host-audio plane or retired target-driver-tree
@@ -293,6 +294,11 @@ ACT_SLOT_TERM_CONTEXTS = (
 ACT_SLOT_TERM_MASK = re.compile("|".join(
     f"(?<=^{re.escape(before)}){re.escape(literal)}(?={re.escape(after)}$)"
     for before, literal, after in ACT_SLOT_TERM_CONTEXTS))
+# #1230: the night runner holds each long simulation to a memory limit through
+# the BUILD HOST's service manager, as the act runner does with its slots
+# (#532). It names that executable in one line, and only that whole line is
+# masked.
+NIGHT_RUNNER_TERM_MASK = re.compile(r"(?<=^MEMORY_LIMITER = ')systemd-run(?='$)")
 # #737 round 2: exact public host package identities in the two image locks.
 # Quoted values are literal and file-pinned; product prose stays unmasked.
 CI_IMAGE_LOCK_LITERALS = (
@@ -402,6 +408,7 @@ TERM_MASKS = {
     "scripts/ci_rv32_sdk.py": re.compile(
         SDK_IDENTITY_MASK + r'|\("Linux", "x86_64"\)'),
     "scripts/ci_rv32_sdk_selftest.py": re.compile(SDK_IDENTITY_MASK),
+    "scripts/night_list.py": NIGHT_RUNNER_TERM_MASK,
     # #517's host-tool decision: only the suite runner's workstation
     # subreaper contract, platform check and refusal, in their code homes.
     # Mask the token, never a whole line: appended policy text stays visible.
@@ -480,6 +487,15 @@ HOST_MEMORY_READS = {
         '    "cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate,"',
         '        ("low 0\\nmax 0\\noom 0\\noom_kill 0\\n", "proc /proc proc rw 0 0\\n",',
         '         "no cgroup2 hierarchy at the cgroup root", "0 cgroup2 mount(s) at /sys/fs/cgroup"),',
+    ),
+    # #1230: whether one more long simulation fits in the memory
+    "scripts/night_list.py": (
+        # The night service checks its own children on the build host.
+        "    group = next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() "
+        "if line.startswith('0::'))",
+        "    root = Path('/sys/fs/cgroup') / group.lstrip('/')",
+        "            yield from (Path('/proc') / pid for pid in members.read_text().split())",
+        "    rows = Path('/proc/meminfo').read_text().splitlines()",
     ),
     "scripts/ci_runtime_workflows.py": (
         'kib="$(awk \'$1 == "MemTotal:" && $3 == "kB" { print $2 }\' /proc/meminfo)"',
@@ -1159,6 +1175,29 @@ def _arms_cancellation_process_masks(arm):
             lambda r, p=_plant: p(r, name="scripts/other.py"), True, "[R]")
         arm(label + "-product-file",
             lambda r, p=_plant: p(r, name=PRODUCT_DOCS[0]), True, "[R]")
+
+
+def _arms_night_runner_mask(arm):
+    """#1230's memory limiter is masked only as its whole line in the night runner."""
+    runner, line = "scripts/night_list.py", "MEMORY_LIMITER = 'systemd-run'"
+
+    def plant(root: pathlib.Path, text: str, name: str) -> None:
+        """Write one line of text at `name` in the scratch tree."""
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n")
+
+    arm("night-runner-exact-line", lambda r: plant(r, line, runner), False)
+    for label, text, name in (
+            ("other-name", "OTHER = 'systemd-run'", runner),
+            ("glued", "MEMORY_LIMITER = 'systemd-runner'", runner),
+            ("prefixed", "# " + line, runner),
+            ("trailing", line + "  # note", runner),
+            ("indented", "    " + line, runner),
+            ("wrong-file", line, "scripts/other.py"),
+            ("act-runner", line, "scripts/act_ci.py"),
+            ("product-file", line, PRODUCT_DOCS[0])):
+        arm(f"night-runner-{label}", lambda r, t=text, n=name: plant(r, t, n), True, "[T]")
 
 
 def _arms_act_slot_masks(arm):
@@ -1858,7 +1897,7 @@ def selftest() -> tuple[list[str], int]:
     bench = _Bench()
     for group in (_arms_control_and_terms, _arms_target_runtime, _arms_cancellation_process_masks,
                   _arms_retired_surfaces, _arms_host_tooling_masks,
-                  _arms_act_slot_masks, _arms_host_memory_reads, _arms_sim_pool_host_masks,
+                  _arms_act_slot_masks, _arms_night_runner_mask, _arms_host_memory_reads, _arms_sim_pool_host_masks,
                   _arms_product_and_paths, _arms_build_configuration,
                   _arms_image_mask_and_options, _arms_parsed_configs):
         group(bench.arm)

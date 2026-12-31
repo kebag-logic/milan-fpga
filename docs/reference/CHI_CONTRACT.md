@@ -20,7 +20,7 @@ aligned to its size; the bus rules below say what an address no block covers doe
 |---|---|---|---|---|---|---|
 | `0x000000` | `0x10000` | `CSR` | 1 | always | milan_csr, the gateware's control and status registers: `ID` (`MILN`) at `0x000`, `VERSION` at `0x004` | [`REGISTER_MAP.md`](../../docs/reference/REGISTER_MAP.md) |
 | `0x100000` | `0x8000` | `MBX` | 2 | always | the packet mailbox with its publication and face blocks | [`MAILBOX_CONTRACT.md`](../../docs/reference/MAILBOX_CONTRACT.md) |
-| `0x110000` | `0x1000` | `MOVER` | 3 | when `CHI_FEATURES.MOVER` is 1 | the record mover's registers (KL_mbx_dma), when the image carries the mover | [`mbx_dma.h`](../../sw/firmware/ctrl/plat/mbx_dma.h) |
+| `0x110000` | `0x1000` | `MOVER` | 3 | when `CHI_FEATURES.MOVER` is 1 | the record mover's registers (KL_mbx_dma), when the image carries the mover | [`mbx_dma.h`](../../sw/firmware/ctrl/hal/mbx_dma.h) |
 | `0x120000` | `0x1000` | `CHI` | 4 | always | this block: identity, host kind, features, shape, image identity, directory, interrupt summary | [`CHI_CONTRACT.md`](../../docs/reference/CHI_CONTRACT.md) |
 
 Memory ranges inside the `MBX` block, from the mailbox contract (its rings). They are
