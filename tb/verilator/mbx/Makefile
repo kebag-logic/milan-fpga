@@ -101,7 +101,8 @@ AR     ?= ar
 firmware-build: check-firmware-build build-cosim build-if2
 
 .PHONY: check-firmware-build
-check-firmware-build:
+# Preserve the pin refusal before the ownership checker inspects a build.
+check-firmware-build: | stack-pin
 	python3 -B ci_ownership.py
 
 all:
