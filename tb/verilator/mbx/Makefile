@@ -34,6 +34,8 @@
 # The RTL list is the mailbox's own, package first. RTL_DIR is overridable so
 # mutants.py builds a planted COPY with this same recipe (print-vflags).
 
+.DEFAULT_GOAL := all
+
 VERILATOR ?= verilator
 VBUILD_JOBS ?= 0
 # Elaborations the census's self-test runs at once.
@@ -93,6 +95,11 @@ AR     ?= ar
 
 .PHONY: all census run-wb run-axil run-wrap run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
         run-dma dma-mutants print-dma-vflags run-decode print-decode-vflags
+.PHONY: firmware-build build-cosim build-if2
+
+# The boundary gate records compiles; simulation verdicts belong to the RTL worker.
+firmware-build: build-cosim build-if2
+
 all: run-wb run-axil run-wrap run-cosim run-if2 run-decode mutants-quick dma-mutants
 
 # The publication census (#665, comments 6092086337, 6094461419, 6097292237
@@ -146,12 +153,14 @@ obj_fw/libctrlfw.a: $(FW_SRC) $(FW_HDR) | stack-pin
 # Verilator's own build relinks Vmbx_cosim only when one of its objects
 # changed, and the firmware library is not one of them: the binary goes
 # whenever the library is newer, so a firmware-only change is never run stale.
-run-cosim: obj_fw/libctrlfw.a | stack-pin
+build-cosim: obj_fw/libctrlfw.a | stack-pin
 	if [ -e obj_cosim/Vmbx_cosim ] && [ obj_cosim/Vmbx_cosim -ot obj_fw/libctrlfw.a ]; then \
 	  rm -f obj_cosim/Vmbx_cosim; fi
 	$(VERILATOR) $(VFLAGS) -GHOST_P=0 --Mdir obj_cosim $(RTL) cosim_main.cpp \
 	  -CFLAGS "-Wall -Wextra $(FW_INC)" -LDFLAGS "$(abspath obj_fw/libctrlfw.a)" -o Vmbx_cosim
 	@echo "======================================================================"
+
+run-cosim: build-cosim
 	./obj_cosim/Vmbx_cosim
 
 # The per-interface own MAC on two real interfaces (lane FC): the contract
@@ -170,7 +179,7 @@ CXX ?= c++
 if2-gen:
 	python3 -B $(ROOT)/sw/mailbox/gen_mailbox.py --variant-interfaces 2 --out $(IF2_GEN)
 
-run-if2: if2-gen | stack-pin
+build-if2: if2-gen | stack-pin
 	$(VERILATOR) $(IF2_VFLAGS) -GHOST_P=0 --Mdir $(IF2)/obj_wb $(IF2_RTL) sim_main.cpp -o Vmbx_wb
 	$(VERILATOR) $(IF2_VFLAGS) -GHOST_P=1 --Mdir $(IF2)/obj_axil $(IF2_RTL) sim_main.cpp -o Vmbx_axil
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I$(IF2_GEN) $(FW_INC) \
@@ -178,6 +187,8 @@ run-if2: if2-gen | stack-pin
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -I$(IF2_GEN) -I. -I$(FW_DIR)/test $(FW_INC) \
 	  model_main.cpp $(IF2)/mbx_model.o -o $(IF2)/Vmbx_model
 	@echo "======================================================================"
+
+run-if2: build-if2
 	./$(IF2)/obj_wb/Vmbx_wb 0
 	./$(IF2)/obj_axil/Vmbx_axil 1
 	./$(IF2)/Vmbx_model

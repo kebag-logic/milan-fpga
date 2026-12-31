@@ -109,7 +109,7 @@ class Builder:
 #: binary); the gate runs the stack's gate and the image builders itself on
 #: every run (ctrl_runs.owned); the last four need Verilator, and the hosted firmware-verilator job runs them
 #: through the gate's own capture (--only verilator). Each runs every configuration its own list holds: the
-#: bench's default target, the differential with its self-test, the wire comparison at every reference it pins
+#: bench's firmware-build target (compiles only), the differential with its self-test, the wire comparison at every reference it pins
 #: (--every), the loopback harness's build at both shapes; the differential and the comparison keep what they
 #: build in the run's directory, where a control replays it. Issue #998; REQ-VER-01 and REQ-VER-04.
 BUILDERS = (
@@ -133,7 +133,7 @@ BUILDERS = (
     Builder("sw/firmware/ctrl/test/ctrl_plat_image.py", ()),
     Builder("sw/firmware/ctrl/test/ctrl_image_selftest.py", ()),
     Builder("tb/verilator/mbx/Makefile",
-            (("make", "-C", "tb/verilator/mbx", "VERILATOR={verilator}", "VBUILD_JOBS=4"),), "verilator"),
+            (("make", "-C", "tb/verilator/mbx", "firmware-build", "VERILATOR={verilator}", "VBUILD_JOBS=4"),), "verilator"),
     Builder("sw/firmware/ctrl/test/maap_differential.py",
             (("{python}", "sw/firmware/ctrl/test/maap_differential.py", "--self-test", "--keep",
               "{work}/maap-differential"),), "verilator"),
@@ -151,7 +151,6 @@ NEEDS = {"verilator": "Verilator"}
 #: it runs): left out where that one is, and otherwise held as any builder found by text is.
 PART_OF = {
     "sw/litex/ctrl_memory_probe.py": "sw/litex/test_ctrl_memory.py",
-    "tb/verilator/mbx/mutants.py": "tb/verilator/mbx/Makefile",
     # the AECP arms, which the control gate builds; its own command, a developer's, builds a selection of them
     "sw/firmware/ctrl/test/aecp_arms.py": "sw/firmware/ctrl/test/test_ctrl_firmware.py",
     # the split platform's arms (#665), which the control gate builds
@@ -402,6 +401,8 @@ OUTSIDE = {
 #: each with what it compiles there. The builds compile every source of the checkout these compile, against the
 #: checkout's own trees.
 SUITES = {
+    "tb/verilator/mbx/mutants.py": "planted RTL copies and the mailbox harness; firmware sources are built "
+                                     "by firmware-build, while the RTL worker owns these simulation checks",
     "sw/firmware/ctrl/test/ctrl_mutants.py": "the control campaign (test_ctrl_firmware.py --self-test): copies of "
                                              "the firmware's tree and the stack's src/ and include/ with a defect "
                                              "planted, and the checkout's tests and the stack's tests against them",

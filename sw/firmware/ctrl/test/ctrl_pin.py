@@ -225,8 +225,8 @@ if "--Mdir" in args and "-o" in args:
     exe.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
     exe.chmod(0o755)
 '''
-#: The planted Makefile control: the mailbox bench's run-if2 without the pin check as its prerequisite.
-UNPINNED = (ROOT / "tb/verilator/mbx/Makefile", "run-if2: if2-gen | stack-pin\n", "run-if2: if2-gen\n", "run-if2")
+#: The planted Makefile control: the mailbox bench's build-if2 without the pin check as its prerequisite.
+UNPINNED = (ROOT / "tb/verilator/mbx/Makefile", "build-if2: if2-gen | stack-pin\n", "build-if2: if2-gen\n", "build-if2")
 #: The counter entry points share the prerequisite, including the RTL-only counter target.
 COUNTER_TARGETS = ("counters", "counters-f5", "counters-mutants")
 #: How long one bench target may run against the poisoned clone before it is a failure.
