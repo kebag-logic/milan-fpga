@@ -3208,6 +3208,9 @@ _CTRL_CHI_SOURCES = [
 ]
 #: LiteX's CPU name -> the contract's CHI_HOST.CPU value name (sw/chi/chi.yaml, enum CPU)
 _CTRL_CHI_CPU = {"vexiiriscv": "VEXIIRISCV"}
+#: The window and its mailbox for an ARM: the AXI4-Lite adapter in place of the Wishbone one, and no record mover.
+_CTRL_ARM_SOURCES = ([f for f in _CTRL_MAILBOX_SOURCES if not f.endswith(("KL_mbx_wb.sv", "KL_mbx_dma.sv"))]
+                     + ["hdl/milan/mailbox/KL_mbx_axil.sv"] + _CTRL_CHI_SOURCES)
 
 # ---- #665: the split placement's datapath face ---------------------------------------------------
 # With --ctrl-mailbox the datapath is built with CTRL_SPLIT_P = 1 (no protocol
@@ -3425,6 +3428,43 @@ def _idle_axil_slave() -> dict:
     return ports
 
 
+def _axil_slave_ports(bus: axi.AXILiteInterface) -> dict:
+    """KL_chi_top's AXI4-Lite slave on `bus`."""
+    ports = {}
+    for channel, signals in (("aw", ("addr",)), ("w", ("data", "strb")), ("ar", ("addr",))):
+        ch = getattr(bus, channel)
+        ports.update({f"i_s_{channel}valid_i": ch.valid, f"o_s_{channel}ready_o": ch.ready})
+        ports.update({f"i_s_{channel}{name}_i": getattr(ch, name) for name in signals})
+    for channel, signals in (("b", ("resp",)), ("r", ("data", "resp"))):
+        ch = getattr(bus, channel)
+        ports.update({f"o_s_{channel}valid_o": ch.valid, f"i_s_{channel}ready_i": ch.ready})
+        ports.update({f"o_s_{channel}{name}_o": getattr(ch, name) for name in signals})
+    return ports
+
+
+def _idle_frames(contract: object) -> dict:
+    """KL_chi_top's control frame streams where no datapath is: no frame comes, each one sent is taken."""
+    if_w = max(1, (contract.interfaces - 1).bit_length())
+    ch_w = max(1, (len(contract.channels) - 1).bit_length())
+    return dict(i_rx_valid_i=0, o_rx_ready_o=Signal(), i_rx_data_i=0, i_rx_last_i=0, i_rx_if_i=0,
+                o_tx_valid_o=Signal(), i_tx_ready_i=1, o_tx_data_o=Signal(8), o_tx_last_o=Signal(),
+                o_tx_if_o=Signal(if_w), o_tx_ch_o=Signal(ch_w))
+
+
+def _idle_wishbone_slave() -> dict:
+    """KL_chi_top's Wishbone slave, which its AXI4-Lite form does not build: inputs 0, outputs unread."""
+    ports = {f"i_wb_{n}_i": 0 for n in ("cyc", "stb", "we", "adr", "dat", "sel")}
+    ports.update(o_wb_ack_o=Signal(), o_wb_dat_o=Signal(32), o_wb_err_o=Signal())
+    return ports
+
+
+def _idle_mover() -> dict:
+    """KL_chi_top's record mover where the window has none (DMA_P 0): its operands 0, its memory side unanswered."""
+    return dict(i_mover_cfg_i=0, i_mover_mem_i=0, i_mover_cmd_i=0, i_mover_start_p_i=0, o_mover_busy_o=Signal(),
+                o_mover_err_o=Signal(),
+                **_axi4_ports("dma_", axi.AXIInterface(data_width=32, address_width=32, id_width=4)))
+
+
 def _idle_csr_master() -> dict:
     """KL_chi_top's CSR master where the SoC has no datapath: never ready, never answering. The window
     still decodes the CSR block, so an access to it waits until the bus's timeout answers it with an error,
@@ -3557,6 +3597,57 @@ class CtrlMailbox(LiteXModule):
             **crossed)
 
 
+class ArmWindow(LiteXModule):
+    """The control host interface window on an ARM's bus (docs/design/ZYNQ_ARM_HOST.md).
+
+    `bus` is an AXI3 slave for the ARM's general purpose port. LiteX's AXI2AXILite takes one burst of it at a
+    time, sends its beats one by one, 32 bits each, and answers with the burst's own ID. The window is its only
+    slave, with no decoder between them: KL_chi_top reads the low address bits and answers every access, OKAY,
+    whatever the address. `irq` is the window's interrupt, a level, active high.
+
+    There is no record mover and no bank of registers of the SoC's own, because an ARM moves the records
+    itself and has an interrupt controller. The datapath side is the soft core's (CtrlMailbox._split).
+
+    The millisecond, the CSR block's interrupt and the idle datapath side repeat lines of CtrlMailbox. A shared
+    method would rename the soft core's signals: migen names a signal after the methods that lead to it.
+    """
+
+    #: The bits of a transaction ID on a Zynq-7000's general purpose master port.
+    ID_BITS = 12
+
+    _split = CtrlMailbox._split
+
+    def __init__(self, sys_clk_freq: int, contract: object, csr: CtrlChiCsr, dp: object = None) -> None:
+        """`csr` is the CSR block's far side and `dp` the split datapath; without one that side is idle."""
+        self.bus = axi.AXIInterface(data_width=32, address_width=32, id_width=self.ID_BITS, version="axi3")
+        beats = axi.AXILiteInterface(data_width=32, address_width=32)
+        self.converter = axi.AXI2AXILite(self.bus, beats)
+        # NOW_MS's one-cycle pulse per millisecond of sys, the window's clock
+        ms_div = int(sys_clk_freq) // 1000
+        ms_cnt = Signal(max=ms_div)
+        self.ms_tick = Signal()
+        self.sync += If(ms_cnt == ms_div - 1, ms_cnt.eq(0), self.ms_tick.eq(1)).Else(
+            ms_cnt.eq(ms_cnt + 1), self.ms_tick.eq(0))
+        face, side, csr_irq = ctrl_mailbox_face_ports(contract), _idle_frames(contract), Signal()
+        if dp is not None:
+            self._split(contract, dp, face, side)
+            # a level out of combinational logic: registered in its own clock, then synchronised (#1097)
+            registers_irq = Signal()
+            datapath_sync = getattr(self.sync, dp.milan_cd)
+            datapath_sync += registers_irq.eq(dp.irq_csr)
+            self.specials += MultiReg(registers_irq, csr_irq)
+        self.irq = Signal()
+        n_if = contract.interfaces
+        self.specials += Instance("KL_chi_top",
+            **{f"p_{name}": value for name, value in arm_chi_form(sys_clk_freq, contract, dp).items()},
+            i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
+            **_idle_wishbone_slave(), **_axil_slave_ports(beats), **csr.master_ports(), **_idle_mover(),
+            i_csr_irq_i=csr_irq, i_ms_tick_p_i=self.ms_tick, o_irq_o=self.irq, o_reload_p_o=Signal(),
+            o_phy_mdc_o=Signal(n_if), o_phy_mdio_o=Signal(n_if), o_phy_mdio_oe_o=Signal(n_if), i_phy_mdio_i=0,
+            o_phy_rst_o=Signal(n_if), i_phy_int_i=0,
+            **side, **face)
+
+
 class CtrlReboot(LiteXModule):
     """The split placement's AECP REBOOT reset port (#871): one bit the firmware sets once its
     REBOOT's frames have left (sw/firmware/ctrl/plat/ctrl_plat.h).
@@ -3615,16 +3706,35 @@ def ctrl_chi_form(soc: SoCCore, contract: object, dp: object = None) -> dict:
     Wishbone, the CPU the SoC builds, its bus clock in whole MHz, the record mover with its operands in
     the SoC's own bank (MOVER_P 0, #1103), no PHY pins and no reload request (#1104), the mailbox's
     interfaces and the datapath's streams (none without one)."""
-    chi = _chi_contract()
-    enum = {kind: {v.name: v.value for v in values} for kind, values in chi.enums.items()}
     cpu = getattr(soc.cpu, "name", None)
     if cpu not in _CTRL_CHI_CPU:
         raise ValueError(f"the control host interface names no CPU code for {cpu!r}; it names "
                          f"{sorted(_CTRL_CHI_CPU)}")
+    return _chi_form("WISHBONE", _CTRL_CHI_CPU[cpu], soc.sys_clk_freq, contract, dp, mover=True)
+
+
+def arm_chi_form(sys_clk_freq: int, contract: object, dp: object = None) -> dict:
+    """KL_chi_top's parameters for the ARM of a Zynq-7000 (docs/design/ZYNQ_ARM_HOST.md): AXI4-Lite, its bus
+    clock in whole MHz, and every option 0, the record mover too."""
+    return _chi_form("AXI4_LITE", "ZYNQ_PS", sys_clk_freq, contract, dp, mover=False)
+
+
+def _chi_form(bus: str, cpu: str, sys_clk_freq: int, contract: object, dp: object, mover: bool) -> dict:
+    """KL_chi_top's parameters, `bus` and `cpu` by the contract's names."""
+    enum = {kind: {v.name: v.value for v in values} for kind, values in _chi_contract().enums.items()}
     streams = dp.num_streams if dp is not None else 0
-    return dict(BUS_P=enum["BUS"]["WISHBONE"], CPU_P=enum["CPU"][_CTRL_CHI_CPU[cpu]],
-                CTRL_MHZ_P=int(soc.sys_clk_freq) // 1_000_000, DMA_P=1, MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
+    return dict(BUS_P=enum["BUS"][bus], CPU_P=enum["CPU"][cpu],
+                CTRL_MHZ_P=int(sys_clk_freq) // 1_000_000, DMA_P=int(mover), MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
                 STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces)
+
+
+def refuse_fabric_cpu(platform: object | None, cpu: str) -> None:
+    """Refuse a processor in the fabric of a chip that has an ARM: there the ARM is the control host.
+
+    A probe of the options alone (sw/builder/test_soc_options.py) has no platform, so no chip to judge."""
+    if platform is not None and platform.device.lower().startswith("xc7z"):
+        raise ValueError(f"{platform.device} has an ARM, which is its control host (docs/design/ZYNQ_ARM_HOST.md): "
+                         f"no {cpu} in the fabric")
 
 
 def map_ctrl_chi(soc: SoCCore, bus: object, contract: object) -> None:
@@ -3968,6 +4078,7 @@ class MilanSoC(SoCCore):
         #      processor descriptor/response bridges need the core's dedicated
         #      fabric-memory attachment whenever the Milan endpoint is present;
         #      it is a structural part of those two protocol faces.
+        refuse_fabric_cpu(platform, cpu)
         if cpu == "vexiiriscv":
             from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
             _vex_parser = argparse.ArgumentParser()

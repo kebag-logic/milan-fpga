@@ -118,7 +118,7 @@ A verbatim move can change the parent's exact cell count, for two reasons. Yosys
   The inputs of a reduction are compared as a set in which each input counts as often as it stands there. The inputs of every other cell keep their order. Ports, widths, attributes with `init`, parameters, memories and constants must be equal as they are written.
   Only wires, cells and connections mean the same in any order. A module with another kind of statement, such as a `process`, is no evidence, exit 2.
 - **Touched modules**, those that `--moved` names, may differ by at most 0.1 % of the parent's whole count after mapping, all instances together.
-- **The tools** must be the sv2v and the Yosys that `rtl-fast.yml` pins, on both sides. `run.sh` puts `~/.local/bin` first in `PATH`, so another version is easily used.
+- **The tools** must be the sv2v and the Yosys that `rtl-fast.yml` pins, on both sides. `run.sh` puts `~/.local/bin` first in `PATH`, so another version is easily used. `compare_cells.py` therefore looks for the two pinned versions in `~/.local/bin` and in `PATH`, and gives both sides a `HOME` in which they come first. Its report begins with their paths. When one is missing it says which versions it found, and stops with exit 2 before the synthesis.
 - **The files** must be whole. The design before mapping must hold every module of the statistics; one that does not is no evidence, exit 2.
 
 It also prints what it does not judge: the whole count, the change against the touched modules' own cells, the flip-flops, and each untouched module that was mapped to another count. Whether the design fits is decided by the FPGA build, not here.

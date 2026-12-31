@@ -237,11 +237,15 @@ It holds the control CPU's worst-case load to 0.80 at the three shipped shapes.
 At 1x1 it holds the rows and the largest base of the polls as well.
 At 8x8 10 of the 11 rows by every source are over their bounds at today's costs, at one interface and at two (#872), so they are not held.
 At 8x8 with one interface it still holds the stated MRPDU time to its row, and the largest base of the polls.
-Apart from that a row at 8x8 may get worse by any amount and the step stays green, as long as the load is within 0.80.
+Apart from that no bound stops a row at 8x8 from getting worse, as long as the load is within 0.80.
+Six of these rows are also in the table of [FPGA_DESIGN.md](../fpga/FPGA_DESIGN.md): R4, first, R4L, ACMP, tx and txL.
+When one of them moves, the step is red until `wire_rows.py --write` has written that table again.
+The other five move with no trace but the log.
 The step prints each of these rows with its value and its bound, so two logs show what moved.
-When the rows hold, the step changes from `--load-only` to `--check`.
+When every row of a point is within its bound and none is held, the step is red (#1376).
+At two interfaces it then changes from `--load-only` to `--check`; at one interface the point leaves `flip_grade.REPORTED`.
 It reads the stated costs and builds nothing.
-It takes 17 to 22 s of one core, at most 31 s at the hosted factor of 1.41; the table counts 31 s until a hosted run is read.
+It takes 19 to 25 s of one core, at most 35 s at the hosted factor of 1.41 (#1376's controls made it 13 % longer); the table counts 35 s until a hosted run is read.
 
 The control driver's `--shard INDEX/4` selects complete phases.
 Its default invocation remains complete and ordered.
@@ -301,10 +305,10 @@ bound gate runs it (#1121).
 build steps and the shared run of the control timing hooks harness without a
 build of the firmware or of the model. The docs job runs it (#1257).
 The CPU budget harness's own self-test, `tb/verilator/ctrl_service_budget/run.py
---self-test`, is in no workflow. It runs 1,155 checks and then 398 planted
+--self-test`, is in no workflow. It runs 1,177 checks and then 418 planted
 defects, each against the group of checks its own check is in. That takes about
-480 s of one core of a workstation. Authors and reviewers of that harness run it
-by hand.
+10 minutes of one core of a workstation, 15 on a busy one. Authors and reviewers
+of that harness run it by hand.
 `sw/chi/gen_chi.py --check --crosscheck` compares
 [CHI_CONTRACT.md](../reference/CHI_CONTRACT.md) with the page it generates
 from `sw/chi/chi.yaml` and reads its constant table back (#1095).
@@ -2098,12 +2102,12 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 795
-seconds (`test_soc_timing_cuts`, `test_ctrl_crossing`,
-`test_cpu_memory_port_cdc`, `test_nvm_split_target` and six short ones), 796
-(`test_gptp_tx_timestamp`, `test_ctrl_ledger` and three short ones) and 829
-(`test_retained_cdc_storage`, `test_ctrl_memory`, `test_ctrl_chi_window` and
-`test_ctrl_region_decode`).
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 851
+seconds (`test_soc_timing_cuts`, `test_ctrl_arm_window`, `test_ctrl_crossing`,
+`test_cpu_memory_port_cdc` and three short ones), 849
+(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_nvm_split_target` and four
+short ones) and 848 (`test_retained_cdc_storage`, `test_ctrl_memory`,
+`test_ctrl_chi_window`, `test_ctrl_region_decode` and three short ones).
 `test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
 eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
 
@@ -2115,6 +2119,11 @@ simulation's own `run.py` and requires its verdict line beside its exit status.
 They enter at 106, 103 and 32 seconds until their first hosted verdict
 rows: their local times, 75, 73 and 22 seconds on two CPUs in a Python
 environment made as the worker makes it, times #998's 1.41.
+
+`test_ctrl_arm_window` runs a fourth simulation the same way: the control host
+interface window on an ARM's bus. It generates no CPU and builds no firmware.
+It and `test_milan_arm_image` enter at 121 and 7 seconds: their local times, 86
+and 5 seconds on two CPUs without a compiler cache, times the same factor.
 
 Four members generate a CPU, and no setup step compiles the generator
 ([`ci_scala_deps.py`](../../scripts/ci_scala_deps.py)). The first of them in a
@@ -2166,7 +2175,7 @@ Each leg reuses the interpreter its worker just installed and patched; locally t
 interpreter that imports `migen` + `litex` and otherwise declares its skips
 (exit 90), see [TESTING.md section 2](TESTING.md#2-litex-integration-checks---swlitextest_py).
 
-Three members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
+Four members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
 one stimulus through the CONVERTED MAC transmit chain and through the migen
 objects it was converted from, and requires the two pad traces to agree; the
 converted half is a Verilator build and the source half needs the pinned
@@ -2178,8 +2187,8 @@ that has drifted in any of the three files that name it. On a host without
 Verilator the member declares a skip (`RESULT: SKIP`, counted skipped, never
 failed) and the aggregate reports INCOMPLETE rather than a green that would
 claim a comparison nobody ran.
-`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230) build their models
-with it, and fail without it.
+`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230) and
+`test_ctrl_arm_window` build their models with it, and fail without it.
 
 The RV32 SDK this job installs serves four members. `test_ctrl_chi_window` and
 `test_ctrl_region_decode` build their probes with it, and fail without it.
@@ -3877,8 +3886,8 @@ row over the runs with the legs apart, 41583428850, 41678609075 attempts 1
 and 3 and 41705989293 attempts 1 and 2, where `test_soc_timing_cuts` took 240,
 369, 510, 409 and 472 seconds, `test_gptp_tx_timestamp` 461, 246, 462, 459 and
 477, and `test_ctrl_memory` 280, 224, 284, 240 and 277. At `LARGEST` the legs
-hold 746, 755 and 829 seconds, so the LiteX workers project cold at 1920, 1929
-and 2003 seconds, and at 1489, 1498 and 1572 with Verilator restored. Before
+hold 851, 849 and 848 seconds, so the LiteX workers project cold at 2025, 2023
+and 2022 seconds, and at 1594, 1592 and 1591 with Verilator restored. Before
 `test_ctrl_ledger` joined them (#1171) their measured spans were 585, 616 and 1226 seconds in run 41583428850, 706, 1021
 and 1178 in run 41678609075 attempt 1, 906, 930 and 1194 in its attempt 3,
 1414, 1148 and 1233 in run 41705989293 attempt 1, and 907, 909 and 948 in its
@@ -3888,7 +3897,7 @@ Each elaborate worker is compared with its own 45-minute limit, 2700 seconds,
 not with the workflow's 30 minutes, which #737 acceptance 1 keeps open. The
 table below states each margin. `LEG_BUDGET` is 2700 less 600 seconds of
 stated headroom for hosted variance, the setup, the cold Verilator build and
-the self-test: 926 seconds, against the 829 the fullest leg holds at
+the self-test: 926 seconds, against the 851 the fullest leg holds at
 `LARGEST`. `scripts/ci_litex_legs.py` derives it from those named constants,
 and `ci_gate_workflows_selftest.py`, through the LiteX leg controls, requires
 each LiteX worker's generated limit to equal the 2700 seconds it starts from.
@@ -3955,16 +3964,16 @@ them, and `scripts/suite_shards.py --selftest` judges the present one.
 
 | Worker | Projected seconds | Own bound | Margin, seconds |
 |---|---:|---:|---:|
-| `docs-gates-0` | 974 | 1620 | 646 |
+| `docs-gates-0` | 978 | 1620 | 642 |
 | `docs-gates-1` | 1302 | 1620 | 318 |
 | `docs-gates-2` | 981 | 1620 | 639 |
 | `docs-gates-3` | 1237 | 1620 | 383 |
 | `docs-gates-4` | 879 | 1620 | 741 |
 | `elaborate-gates-0` | 1869 | 2700 | 831 |
 | `elaborate-gates-1` | 1858 | 2700 | 842 |
-| `elaborate-gates-2 (cold)` | 1920 | 2700 | 780 |
-| `elaborate-gates-3 (cold)` | 1929 | 2700 | 771 |
-| `elaborate-gates-4 (cold)` | 2003 | 2700 | 697 |
+| `elaborate-gates-2 (cold)` | 2025 | 2700 | 675 |
+| `elaborate-gates-3 (cold)` | 2023 | 2700 | 677 |
+| `elaborate-gates-4 (cold)` | 2022 | 2700 | 678 |
 | `yosys-tool (cold)` | 720 | 1044 | 324 |
 | `yosys-shards 0/4` | 554 | 1044 | 490 |
 | `yosys-shards 1/4` | 85 | 1044 | 959 |
@@ -4029,12 +4038,13 @@ Elaboration's workflow figure is a measurement against #737 acceptance 1, not a
 bound: no gate refuses it, and acceptance 1 stays open on #737. Its workers are
 bound by their own 45-minute limit, as the table above states. By the
 component-maxima rule its slowest worker is builder worker zero at 1869 seconds
-with Verilator restored, and LiteX worker 4 at 2003 at a cold Verilator key;
-their largest measured job times were 1535 and, with worker 4's members of then,
-1233 seconds. With the 323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
-and at 2326, about 38.8 minutes, cold: 392 and 526 seconds above thirty
+with Verilator restored, and LiteX worker 2 at 2025 at a cold Verilator key;
+their largest measured job times were 1535 and, with worker 2's members of then,
+1414 seconds. With the 323-second allowance the workflow projects at 2192 seconds, about 36.5 minutes,
+and at 2348, about 39.1 minutes, cold: 392 and 548 seconds above thirty
 minutes. (Before #1171, LiteX worker 4 at 1968 gave 2291 cold; before #1230,
-worker 3 at 2035 gave 2358.) Before run 41705989293 raised the setup and the allowance, the
+worker 3 at 2035 gave 2358; before the ARM's window joined, worker 4 at 2003
+gave 2326.) Before run 41705989293 raised the setup and the allowance, the
 allowance was 278 seconds and the figures 1893 and 1991; before attempt 3 of
 run 41678609075 raised the aggregate's figure, they were 218 and 1833. These and
 attempt 1's 1603 seconds are restated without the same 120-second interval: they

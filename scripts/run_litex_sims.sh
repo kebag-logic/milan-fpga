@@ -118,6 +118,7 @@ LOG_FILTER="$SIM_DIR/litex_log.py"
 #: seconds leave it out (scripts/ci_litex_legs.py, GENERATORS).
 INVENTORY=(
   test_cpu_memory_port_cdc
+  test_ctrl_arm_window
   test_ctrl_crossing
   test_ctrl_ledger
   test_ctrl_memory
@@ -125,6 +126,7 @@ INVENTORY=(
   test_ctrl_region_decode
   test_gmii_rx_capture
   test_gptp_tx_timestamp
+  test_milan_arm_image
   test_milan_gmii_mii
   test_milan_jtag_bridge
   test_milan_jtag_image

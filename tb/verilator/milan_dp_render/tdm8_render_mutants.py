@@ -390,11 +390,8 @@ MUTATIONS = [
     # would.
     ("the CSR protocol-store mirror gated on the physical projection",
      "chan_maps",
-     [("          && cfg_chmap_wr_en && !cfg_chmap_wr_side\n"
-       "          && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)) begin",
-       "          && cfg_chmap_wr_en && !cfg_chmap_wr_side\n"
-       "          && ADP_DMAP_IN_RPHYS_C[cfg_chmap_wr_addr[AMAP_IN_KEY_W_C-1:0]][6]\n"
-       "          && (32'(cfg_chmap_wr_addr) < AMAP_IN_KEYS_C)) begin")],
+     [("      if (cfg_chmap_in_w) begin\n",
+       "      if (cfg_chmap_in_w && ADP_DMAP_IN_RPHYS_C[cfg_chmap_in_key_w][6]) begin\n")],
      "multi", None,
      "M6 NONPHYSICAL: ...and the SAME write is still mirrored into the AECP "
      "protocol store, read back through GET_AUDIO_MAP"),
