@@ -31,12 +31,13 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from night_sims import NAMES, SIMS, SUBMODULES, Sim
+from night_sims import NAMES, SIMS, SUBMODULES, Sim, result_error
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ('green', 'red', 'cut off', 'not started')
@@ -81,13 +82,25 @@ class Job:
     folder: Path
     started: float = field(default_factory=time.monotonic)
 
-    def left_over(self) -> bool:
-        """Kill what the ended simulation left running, and say whether there was any."""
-        try:
-            os.killpg(self.shell.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            return False
-        return True
+    def left_over(self) -> str:
+        """Why the log cannot yet be final, or an empty string."""
+        target = (self.folder / 'run.log').stat()
+        for process in Path('/proc').glob('[0-9]*'):
+            try:
+                if process.stat().st_uid != os.getuid():
+                    continue
+                for fd in (process / 'fd').iterdir():
+                    try:
+                        opened = fd.stat()
+                        if (opened.st_dev, opened.st_ino) == (target.st_dev, target.st_ino):
+                            return 'still writing after its end'
+                    except FileNotFoundError:
+                        pass  # The descriptor closed while we looked.
+            except FileNotFoundError:
+                pass  # The process ended while we looked.
+            except PermissionError:
+                return 'cannot inspect a process of this user'
+        return ''
 
 
 def cpu_list(text: str) -> str:
@@ -162,7 +175,8 @@ def judge(end: str, log: str, sim: Sim, until: float) -> tuple[str, str]:
     if sorted(found) != sorted(wanted):
         other = sorted({name for name in (*found, *wanted) if found.count(name) != wanted.count(name)})
         return 'red', f'{len(found)} results in place of {len(wanted)}: {" ".join(other[:5])}'
-    return 'green', ''
+    error = result_error(sim, log, wanted)
+    return ('red', error) if error else ('green', '')
 
 
 class Night:
@@ -233,8 +247,8 @@ class Night:
             end, log = (path.read_text(errors='replace') if path.is_file() else ''
                         for path in (job.folder / 'end', job.folder / 'run.log'))
             result, why = judge(end, log, job.sim, self.settings.until)
-            if result == 'green' and left_over:
-                result, why = 'red', 'it left something running'
+            if left_over:
+                result, why = 'cut off', left_over
             for part in ('build', 'tree') if result == 'green' else ():
                 shutil.rmtree(job.folder / part, ignore_errors=True)
             self.line(job, result, why)
@@ -292,9 +306,14 @@ def run(settings: Settings, cpus: str) -> int:
     settings.out.mkdir(parents=True, exist_ok=True)
     try:
         head = git(settings.root, 'rev-parse', '--verify', settings.commit + '^{commit}').strip()
-        given = json.dumps([str(settings.out), settings.memory_gb, settings.until, head, settings.slots, settings.env])
-        done = subprocess.run([*service(settings, cpus), sys.executable, '-B', __file__, 'night', given], check=False,
-                              stderr=subprocess.PIPE, text=True)
+        given = json.dumps([str(settings.out), settings.memory_gb, settings.until, head, settings.slots,
+                            settings.env, str(settings.root)])
+        # These three files must describe the same commit before the service imports any of them.
+        with tempfile.TemporaryDirectory(prefix='runner-', dir=settings.out) as pinned:
+            for name in ('night_list.py', 'night_sims.py', 'night_names.json'):
+                Path(pinned, name).write_text(git(settings.root, 'show', f'{head}:scripts/{name}'))
+            done = subprocess.run([*service(settings, cpus), sys.executable, '-B', str(Path(pinned, 'night_list.py')),
+                                   'night', given], check=False, stderr=subprocess.PIPE, text=True)
         why = done.stderr
     except (OSError, subprocess.CalledProcessError) as error:
         why = f'{error} {getattr(error, "stderr", "")}'
@@ -345,8 +364,8 @@ def main() -> int:
         import night_list_selftest
         return night_list_selftest.main(**arguments)
     if command == 'night':
-        out, *rest = arguments['given']
-        return night(Settings(Path(out), *rest))
+        out, *rest, root = arguments['given']
+        return night(Settings(Path(out), *rest, root=Path(root)))
     if not arguments['out'].is_absolute() or arguments['out'].resolve().is_relative_to(ROOT):
         parser.error('OUT is an absolute path outside the checkout')
     cpus = arguments.pop('cpus')

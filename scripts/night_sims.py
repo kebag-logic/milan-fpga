@@ -6,6 +6,7 @@ A row holds the exact command. Another selection of a script's cases or another 
 end of the log, which only a finished, passing run of that command prints. `named` finds each result that has a name.
 A whole run must report every name that night_names.json holds for the row, each once."""
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,3 +73,34 @@ SIMS = (
     Sim('move_proof_selftest', 'scripts/move_proof_selftest.sh', (), 'move_proof self-test: 331/331 arms passed', 28),
     Sim('act_ci_small_host', 'scripts/act_ci_small_host_selftest.py', (), 'small-host runner control: PASS', 3),
 )
+
+
+def result_error(sim: Sim, log: str, names: list[str]) -> str:
+    """Check every result, including failures which the passing-name pattern cannot match."""
+    prefixes = {
+        'chi_window_selftest': r'SELF-TEST ', 'region_decode_selftest': r'SELF-TEST ',
+        'split_boot_1x1': r'GRADER ', 'split_boot_selftest': r'(?:NATIVE-CONTROL|PLACEMENT|PLANT) ',
+        'reboot_selftest': r'(?:PLANT|CONTROL) ', 'nvm_target_1x1': r'(?:CASE|CONTROL) ',
+    }
+    prefix = r'GROUP ' if sim.name.startswith('hooks_') else prefixes.get(sim.name)
+    if prefix:
+        for line in log.splitlines():
+            if re.match(prefix, line) and (not re.match(sim.named, line)
+                                         or re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', line)
+                                         and sim.name != 'split_boot_1x1'):
+                return 'a result has an unexpected verdict'
+    totals = []
+    if sim.name == 'reboot_selftest':
+        totals = [(r'ctrl_reboot self-test: (\d+) of (\d+) plants and controls caught', [len(names)] * 2)]
+    elif sim.name.startswith('hooks_'):
+        totals = [(r': (\d+) groups,', [len(names)])]
+    elif sim.name == 'split_boot_selftest':
+        native = sum(name.startswith('NATIVE-CONTROL ') for name in names)
+        plants = sum(name.startswith('PLANT ') for name in names)
+        totals = [(r'(\d+) of (\d+) native controls as required; (\d+) of (\d+) plants caught',
+                   [native, native, plants, plants])]
+    for pattern, expected in totals:
+        found = re.findall(pattern, log)
+        if len(found) != 1 or list(map(int, (found[0],) if isinstance(found[0], str) else found[0])) != expected:
+            return 'the total disagrees with the named results'
+    return ''

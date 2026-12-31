@@ -64,9 +64,11 @@ class Case:
     """One case in a scratch directory: a tree, an output directory and the settings of a night."""
 
     def __init__(self, scratch: Path) -> None:
-        self.root, self.begun = scratch / 'tree', []
+        self.root, self.begun, self.jobs = scratch / 'tree', [], []
         for name, text in TOYS.items():
             write(self.root / night_homes.BENCHES / name / 'run.py', text)
+        for name in ('night_list.py', 'night_sims.py', 'night_names.json'):
+            write(self.root / 'scripts' / name, Path(__file__).with_name(name).read_text())
         commit(self.root)
         self.settings = night.Settings(out=scratch / 'out', memory_gb=0.0625, until=math.ceil(time.time()) + 600,
                                        commit=self.head(), root=self.root, submodules=(), most_disk_pct=100,
@@ -81,7 +83,10 @@ class Case:
     def night(self, *sims: night_sims.Sim) -> night.Night:
         """A night that has not begun."""
         self.begun.append(night.Night(self.settings, sims))
-        return self.begun[-1]
+        tonight = self.begun[-1]
+        start = tonight.start
+        tonight.start = lambda sim: (start(sim), self.jobs.extend(tonight.running))
+        return tonight
 
     def found(self) -> dict[str, str]:
         """Each simulation's newest result with its reason."""
@@ -108,8 +113,11 @@ class Case:
 
     def clear(self) -> None:
         """Kill what the nights left, as the end of their service would."""
-        for job in (job for tonight in self.begun for job in tonight.running):
-            job.left_over()
+        for job in self.jobs:
+            try:
+                os.killpg(job.shell.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             job.shell.wait()
 
 
@@ -122,7 +130,7 @@ def after_start(tonight: night.Night, then: Callable[[], object]) -> None:
 NO_VERDICT, NO_RECORD = 'red: its log does not end with its verdict', 'cut off: nothing says that it ended by itself'
 OVER = 'the night is over'
 WORDS = {'ok': 'green', 'red_exit': 'red: exit status 1', 'no_verdict': NO_VERDICT, 'half_line': NO_VERDICT,
-         'taken_back': NO_VERDICT, 'child': 'red: it left something running', 'slow': f'cut off: {OVER}'}
+         'taken_back': NO_VERDICT, 'child': 'cut off: still writing after its end', 'slow': f'cut off: {OVER}'}
 #: What a stand-in that names its cases gets, when a whole run names a and b.
 NAMED = {'both': 'green', 'half': 'red: 1 results in place of 2: b', 'twice': 'red: 3 results in place of 2: a',
          'stranger': 'red: 2 results in place of 2: b c'}
@@ -256,6 +264,62 @@ def handed_over(case: Case) -> bool:
     return json.loads(given.read_text())[1:4] == [settings.memory_gb, settings.until, case.head()]
 
 
+def pinned_handoff(case: Case) -> bool:
+    """An edit at service handoff cannot replace the failing row of the resolved commit."""
+    table = case.root / 'scripts/night_sims.py'
+    with table.open('a') as out:
+        out.write(f'\nSIMS = {tuple(map(toy, ("ok", "red_exit")))!r}\nSUBMODULES = ()\n')
+    commit(case.root)
+    case.settings.commit = case.head()
+
+    def handoff(*_args: object) -> list[str]:
+        table.write_text(table.read_text().replace('tb/verilator/red_exit/run.py', 'tb/verilator/ok/run.py'))
+        return []
+
+    with mock.patch.object(night, 'service', handoff):
+        status = night.run(case.settings, '0')
+    return status == 1 and case.found() == {'ok': 'green', 'red_exit': 'red: exit status 1'}
+
+
+def missing_list(case: Case) -> bool:
+    """A pinned commit without its list cannot start a service."""
+    (case.root / 'scripts/night_names.json').unlink()
+    commit(case.root)
+    with mock.patch.object(night, 'service') as service:
+        status = night.run(replace(case.settings, commit=case.head()), '0')
+    return status == 2 and not service.called
+
+
+def detached_writer(case: Case) -> bool:
+    """A detached child keeping the log open makes the row cut off and still due."""
+    child = "import time; time.sleep(2.5); print('toy: FAIL', flush=True); raise SystemExit(1)"
+    write(case.root / night_sims.bench('ok'),
+          f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}], start_new_session=True); "
+          + PASS)
+    write(case.root / night_sims.bench('late'), "import time; time.sleep(2); " + PASS)
+    commit(case.root)
+    case.settings.commit, case.settings.slots = case.head(), 1
+    status, found = case.run(toy('ok', minutes=1), toy('late'))
+    return status == 3 and found == {'ok': 'cut off: still writing after its end', 'late': 'green'} \
+        and case.due(toy('ok')) == ['ok'] \
+        and 'toy: FAIL' in next(case.settings.out.glob('*_ok/run.log')).read_text()
+
+
+def contradictory_results(_: Case) -> bool:
+    """The review's failed extra results and contradictory totals are all refused."""
+    sims = {sim.name: sim for sim in night.SIMS}
+    target = whole_log('nvm_target_1x1', night.NAMES['nvm_target_1x1'])
+    reboot = whole_log('reboot_selftest', night.NAMES['reboot_selftest'])
+    hooks = whole_log('hooks_1x1', night.NAMES['hooks_1x1'])
+    logs = [('nvm_target_1x1', target + 'CASE valid FAIL: second result\n'),
+            ('nvm_target_1x1', target + 'CONTROL stranger ESCAPED: second result\n'),
+            ('nvm_target_1x1', target + 'CASE stranger pass: unexpected\n'),
+            ('nvm_target_1x1', target + 'CASE valid pass: repeated\n'),
+            ('reboot_selftest', reboot.replace('15 of 15', '0 of 0')),
+            ('hooks_1x1', hooks.replace('132 groups', '1 groups'))]
+    return all(night.judge('0 1.5', log, sims[name], 2)[0] == 'red' for name, log in logs)
+
+
 def never_began(case: Case) -> bool:
     """No such commit, no service manager, or one that refuses: the night does not start, and says why."""
     refuses, got = case.root / 'refuses', []
@@ -329,7 +393,7 @@ BOOTED, REBOOTED = 'ctrl_split_boot: PASS (0 finding(s))', 'ctrl_reboot: PASS (0
 SAVED = '# Saved-state cases on the split CPU, 1x1\n\n'
 CAPTURED = (f'{{\n  "shape": "{night_sims.SHAPE_1X1}",\n  "captures": 16,\n  "sys_hz": 1,\n  "traffic": "on",\n'
             '  "rows": [\n')
-PLANTS = ('ctrl_split_boot self-test: 6 of 6 native controls as required; {} of 7 plants caught; '
+PLANTS = ('ctrl_split_boot self-test: 6 of 6 native controls as required; {} of 10 plants caught; '
           '0 placement controls wrong')
 HOOKS = '{}, CPU 100 MHz on sys, bus 100 MHz, face arm {}: 118 groups, 1073 paths, 0 refusals, 7 findings'
 #: For each entry: what a whole run prints before its named results, how it prints one of them, and how it ends; then
@@ -343,11 +407,11 @@ ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
                        ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'),
                         (BOOTED, 'ctrl_split_boot: FAIL (1 finding(s))'),
                         ('GRADER aem-image: PASS', 'GRADER aem-image: FAIL'))),
-    'split_boot_selftest': ('', '{}: caught (x)', PLANTS.format(7),
-                            ((PLANTS.format(7), PLANTS.format(6)),
+    'split_boot_selftest': ('', '{}: caught (x)', PLANTS.format(10),
+                            ((PLANTS.format(10), PLANTS.format(9)),
                              ('phy-unpublished: caught', 'phy-unpublished: ESCAPED'))),
-    'reboot_selftest': ('', '{}: caught (x)', 'ctrl_reboot self-test: 9 of 9 plants and controls caught\n' + REBOOTED,
-                        (('9 of 9', '8 of 9'), ('ctrl_reboot self-test: 9 of 9 plants and controls caught\n', ''),
+    'reboot_selftest': ('', '{}: caught (x)', 'ctrl_reboot self-test: 15 of 15 plants and controls caught\n' + REBOOTED,
+                        (('15 of 15', '14 of 15'), ('ctrl_reboot self-test: 15 of 15 plants and controls caught\n', ''),
                          ('write-torn: caught', 'write-torn: ESCAPED'))),
     'nvm_target_1x1': (SAVED, '{}: x', '', (('CPU, 1x1', 'CPU, 8x8'), ('CASE torn pass', 'CASE torn FAIL'))),
     'nvm_capture_1x1': (CAPTURED, '    {{\n      "index": {},\n    }},', '  ]\n}}',
@@ -368,6 +432,11 @@ def whole_log(name: str, listed: list[str]) -> str:
     before, one, end, _ = ENDS[name]
     if name == 'nvm_target_1x1':
         listed = [word + (' pass' if word.startswith('CASE') else ' caught') for word in listed]
+    if name == 'split_boot_selftest':
+        listed = [word + (': caught' if word.startswith('PLANT ') else ': as required') for word in listed]
+        one = '{} (x)'
+    if name.startswith('hooks_'):
+        end = end.replace('118 groups', f'{len(night.NAMES[name])} groups')
     return 'x\n' + before + ''.join(one.format(word) + '\n' for word in listed) + end.replace('}}', '}') + '\n'
 
 
@@ -436,7 +505,7 @@ def eventually(true: Callable[[], bool]) -> bool:
 NIGHTS: tuple[Callable[[Case], bool], ...] = (
     results, names, all_green, too_late, seen_late, slow_start, too_long, stopped, clean_copy, own_copy, no_submodule,
     dead_runner, line_was_there, handed_over, never_began, limits, ranges, short_machine, periods, order, side_by_side,
-    endings)
+    endings, pinned_handoff, missing_list, detached_writer, contradictory_results)
 #: With this machine's service manager.
 SERVICES = (service_stopped, killed_runner, memory_limit)
 
