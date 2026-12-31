@@ -203,11 +203,12 @@ PLANTS = (
     Plant("the reset-entry builder's own capture is missing", "ctrl", "", "", "",
           "the capture holds no invocation of sw/litex/test_ctrl_memory.py from a run of its own",
           alter="drop run sw/litex/test_ctrl_memory.py"),
-    Plant("the reset entry includes a private stack header in the fifth capture", "ctrl", "plat/ctrl_split_start.S",
+    Plant("the reset entry includes a private stack header in the fifth capture", "ctrl",
+          "plat/litex_vexii/ctrl_split_start.S",
           '\t.section .text.start, "ax"\n',
-          f'#define TSN_PORT_STRING_H\n#include "{FROM_CTRL}"\n#undef TSN_PORT_STRING_H\n'
+          f'#define TSN_PORT_STRING_H\n#include "../{FROM_CTRL}"\n#undef TSN_PORT_STRING_H\n'
           '\t.section .text.start, "ax"\n',
-          f"firmware: sw/firmware/ctrl/plat/ctrl_split_start.S reads {STRING_NAMED}",
+          f"firmware: sw/firmware/ctrl/plat/litex_vexii/ctrl_split_start.S reads {STRING_NAMED}",
           replay="ctrl_split_start.S"),
     # The stack's side: its sources and headers, as the arms and the image compile them.
     Plant("stack source includes the mailbox HAL", "stack", "src/adp.c", "#include <assert.h>\n",
@@ -596,7 +597,7 @@ PLANTS = (
 BASE = Plant("pass: the copies as they are, the base the controls share", "ctrl", "", "", "",
              "", run=PY + ARMS + TESTS + IMAGE +
              'from pathlib import Path\nimport ctrl_build\n'
-             'arms(*ctrl_build.PORTABLE, "plat/mbx_plat_mmio.c")\n'
+             'arms(*ctrl_build.PORTABLE, "plat/litex_vexii/mbx_plat_mmio.c")\n'
              'arms("aecp/aecp.c", extra=("-I" + CTRL + "/aecp",))\n'
              'tests(*(f"{STACK}/tests/test_{n}.cpp" for n in ("adp", "acmp", "maap", "maap_debug", "adp_reentry")))\n'
              'tests(probe(*sorted(p.name for d in ("acmp", "adp", "maap", "mbx", "port", "loop", "app") '

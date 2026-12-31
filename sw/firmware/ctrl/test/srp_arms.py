@@ -210,7 +210,7 @@ def arm_srp_rv32(tree: Tree, lwsrp: Path, interfaces: int,
     inc += ["-DLWSRP_MILAN=1",f"-I{lw / 'include'}",f"-I{lw}",*fw_rv32.includes(cc)]
     sources = [source(variant if p.startswith("mbx/") else tree.src, tree.stack, p) for p in SRP_SOURCES]
     sources += [lw / p for p in LWSRP_SOURCES]
-    sources += [tree.src / "plat/mbx_plat_mmio.c"]
+    sources += [tree.src / "plat/litex_vexii/mbx_plat_mmio.c"]
     objects = []
     for src in sources:
         obj = out / f"{src.parent.name}_{src.stem}.o"

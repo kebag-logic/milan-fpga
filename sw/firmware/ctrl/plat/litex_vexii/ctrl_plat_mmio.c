@@ -8,7 +8,7 @@
 // the bus sees exactly the accesses the platform makes, in program order. A
 // hard core with a weakly ordered memory model must map both as device memory.
 
-#include "ctrl_plat_io.h"
+#include "../../hal/ctrl_plat_io.h"
 
 uint32_t ctrl_plat_io_read32(uintptr_t address)
 {

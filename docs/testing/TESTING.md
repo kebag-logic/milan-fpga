@@ -923,6 +923,77 @@ The standing rule is that every round grows this table. 2026-08-13 is the one
 round that shrank it, by deliberate deletion of the RTL underneath — recorded
 above rather than smoothed over.
 
+### 1.2 Long simulations and self-tests, and what starts each
+
+Some simulations run the CPU that executes the control firmware, not one RTL module. Each has a `run.py` and no `Makefile`, so [`scripts/run_all_suites.sh`](../../scripts/run_all_suites.sh) does not start it. Some of our tools have a self-test in a file of its own, and that needs a start too. Some take minutes, some hours. This table says what starts them:
+
+| Script | Started by | How often |
+|---|---|---|
+| `scripts/act_ci_small_host_selftest.py` | the night list, `act_ci_small_host`, about 3 minutes | every night |
+| `scripts/ci_differential_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_exact_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_nodes_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_patterns_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_tool_inventory_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/move_proof_selftest.sh` | the night list, `move_proof_selftest`, about 28 minutes | every night |
+| `tb/verilator/ctrl_arm_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_arm_window` | each full run |
+| `tb/verilator/ctrl_chi_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_chi_window` | each full run |
+| `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
+| `tb/verilator/ctrl_reboot/run.py` | the night list, `reboot_selftest`, about 52 minutes | every night |
+| `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
+| `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 6 minutes | every night |
+| `tb/verilator/ctrl_service_budget/run.py` | nothing | by hand: its time at 1x1 is not measured (#1230) |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py`, its self-test | `docs.yml` | each run of that workflow that selects it |
+| `tb/verilator/ctrl_split_boot/run.py` | the night list, `split_boot_1x1`, about 23 minutes | every night |
+| `tb/verilator/ctrl_split_boot/run.py`, its self-test | the night list, `split_boot_selftest`, about 96 minutes | every 7 days |
+| `tb/verilator/ctrl_wire_timing/run.py` | `rtl-fast.yml` | each run of that workflow that selects it |
+| `tb/verilator/nvm_capture_cpu/run.py` | the night list, `nvm_capture_1x1`, about 55 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py` | the night list, `nvm_target_1x1`, about 103 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py`, its self-test | the LiteX legs of `elaborate.yml`, `test_nvm_split_target` | each full run |
+
+`python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. In a workflow it recognises starts in the command forms described here; it does not prove execution for every shell expression or workflow condition. It must be first in its line, or stand after a semicolon or a `cd`. Its step may have no branch, loop, function or early exit. The condition of its step and job, if there is one, must name a context such as `github.` or `needs.`, or be `success()` or `always()`. It refuses a simulation or a self-test that nothing starts and that the table does not name as such, and a command that names one in any other way. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
+
+**The night list.** [`scripts/night_sims.py`](../../scripts/night_sims.py) holds what is too long for a pull request, and short ones that no workflow has. [`scripts/night_list.py`](../../scripts/night_list.py) runs it. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
+
+```sh
+python3 scripts/night_list.py selftest --service
+python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 48 --until 06:00 --env VERILATOR SV_ELAB_PLUGIN
+```
+
+The night is one service of the user's service manager, `night-list`, and the simulations are its children. So it needs a manager that answers `systemctl --user` and has the memory controller. `selftest` runs the CI cases without a service manager and lists every excluded service case by name and reason; `selftest --service` runs those cases, including stop, killed-runner and memory controls. Before starting any simulation, each night runs the service cases from its resolved commit and refuses to start, with a log line, if any fails or the manager is unavailable. The service holds the CPUs, the lowest priority and the memory for all of them together. The memory cap is shared. A killed simulation can leave a red row; a killed shell or runner can leave a cut row.
+
+The commit, `HEAD` or that of `--commit`, and the end of the night are settled once, when `run` is called. Before the service starts, the runner, list and expected names are copied together from that commit. The working checkout supplies only the worker clones. Each simulation gets a fresh copy of that commit with its submodules, so neither an edit in the checkout nor another simulation reaches it. It gets `PATH`, `HOME` and the variables that `--env` names. It needs what its script needs: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md).
+
+Two run at one time, but never two of five hours or more. The date of the last result orders the runs, then the longest first within that date. A half-day allowance lets a daily run start a little earlier the next night. One starts only when it fits before the end of the night by its time in the list, and when the machine has the memory and the disk for it. Nothing starts after the end of the night. When the runner observes the end, what still runs is asked to stop and killed after ten seconds; a slow copy can delay that observation. It stays due for the next night.
+
+**To stop a night,** for a measurement for example, stop its service, and go on when the second command prints `inactive`:
+
+```sh
+systemctl --user stop night-list
+systemctl --user is-active night-list
+```
+
+Everything of the night has then ended, the runner too. The night does not look for a measurement by itself. What it cut off stays due.
+
+**To read a night,** start with `nights.txt` in the output directory. Each run adds one line: date, time, commit, name, result, seconds and folder, and the reason if it is not green. A first line names what is due, a last one sums up the night by name. A run that never starts may have no folder. The named folder holds `run.log`, and `end` with the exit status and the time if the simulation ended by itself. If the runner died, there is no last line, and the next night writes `cut off` for each run that was left without one. If the night did not start at all, a line gives the reason. The exit status is 0 only when all are green.
+
+| Result | Meaning |
+|---|---|
+| `green` | It ended by itself in time and exited 0. Its log ends with its own verdict, and has each name that a whole run reports, once. |
+| `red` | It ended by itself in time, in any other way. Its log, its build and its copy stay. |
+| `cut off` | Nothing says that it ended by itself in time: the night was over, or somebody stopped it. |
+| `not started` | It was due, but no longer fitted before the end of the night, or memory, disk or a submodule was missing. |
+
+The names stand in [`scripts/night_names.json`](../../scripts/night_names.json): the groups of the control timing hooks, the planted defects of a self-test, the cases of a saved-state run. Every result line must have its expected name and verdict exactly once, and totals must agree with those names. The four boot graders that fail by design or for lack of evidence have their exact FAIL verdict and reason beside their names; each must occur once, unchanged. A PASS in its place, a missing result or any other FAIL makes the run red. A run of a part of them is therefore not green. Who adds a group or a plant adds its name there, or the next night is red and says which name differs.
+
+If another process of the night’s service, including its subgroups, still holds a run’s log open after its command ends, the row says `cut off: still writing after its end` and stays due. An unreadable descriptor directory also prevents green; a process that vanished is harmless. A child that moves itself into another unit is not seen.
+
+**To add one,** give it a start: a workflow step, an entry of `SIMS` in `scripts/night_sims.py` or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
+
 ## 2. LiteX integration checks - `sw/litex/test_*.py`
 
 Self-checking behavioral checks cover the protocol processor's two main-memory
@@ -1109,7 +1180,7 @@ planted defect for every rule in `ctrl_memory.RULES` refused by that rule
 (the 56.0 RAMB36 budget accepted and 56.5 refused), the real
 `milan_soc.CtrlMemory` in simulation at the largest image's banks across the
 whole decoded window, and a probe linked by
-[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld), whose rom words
+[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld), whose rom words
 must equal its `objcopy -O binary` image and whose load segments, emptied or cut
 short, are refused by rule. Its SoC arm runs
 `milan_soc.py`'s own `main()` on the shipping 1x1 config's argv without
