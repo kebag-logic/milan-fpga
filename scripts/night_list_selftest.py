@@ -273,6 +273,7 @@ def pinned_handoff(case: Case) -> bool:
     case.settings.commit = case.head()
 
     def handoff(*_args: object) -> list[str]:
+        """Change only the mutable list at the service boundary."""
         table.write_text(table.read_text().replace('tb/verilator/red_exit/run.py', 'tb/verilator/ok/run.py'))
         return []
 
