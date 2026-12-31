@@ -986,7 +986,7 @@ Everything of the night has then ended, the runner too. The night does not look 
 
 The names stand in [`scripts/night_names.json`](../../scripts/night_names.json): the groups of the control timing hooks, the planted defects of a self-test, the cases of a saved-state run. Every result line must have its expected name and verdict exactly once, and totals must agree with those names. A run of a part of them is therefore not green. Who adds a group or a plant adds its name there, or the next night is red and says which name differs.
 
-If another process of the user still holds a run’s log open after its command ends, the row says `cut off: still writing after its end` and stays due.
+If another process of the night’s service, including its subgroups, still holds a run’s log open after its command ends, the row says `cut off: still writing after its end` and stays due. An unreadable descriptor directory also prevents green; a process that vanished is harmless. A child that moves itself into another unit is not seen.
 
 **To add one,** give it a start: a workflow step, an entry of `SIMS` in `scripts/night_sims.py` or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
 

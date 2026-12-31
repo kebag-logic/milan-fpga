@@ -305,6 +305,16 @@ def detached_writer(case: Case) -> bool:
         and 'toy: FAIL' in next(case.settings.out.glob('*_ok/run.log')).read_text()
 
 
+def unreadable_writer(case: Case) -> bool:
+    """An unreadable process of this service prevents green and stays due."""
+    process = mock.MagicMock()
+    (process / 'fd').iterdir.side_effect = PermissionError('unreadable')
+    with mock.patch.object(night, 'service_processes', return_value=[process]):
+        status, found = case.run(toy('ok'))
+    return status == 3 and found == {'ok': 'cut off: cannot inspect a process of this service'} \
+        and case.due(toy('ok')) == ['ok']
+
+
 def contradictory_results(_: Case) -> bool:
     """The review's failed extra results and contradictory totals are all refused."""
     sims = {sim.name: sim for sim in night.SIMS}
@@ -505,7 +515,7 @@ def eventually(true: Callable[[], bool]) -> bool:
 NIGHTS: tuple[Callable[[Case], bool], ...] = (
     results, names, all_green, too_late, seen_late, slow_start, too_long, stopped, clean_copy, own_copy, no_submodule,
     dead_runner, line_was_there, handed_over, never_began, limits, ranges, short_machine, periods, order, side_by_side,
-    endings, pinned_handoff, missing_list, detached_writer, contradictory_results)
+    endings, pinned_handoff, missing_list, detached_writer, unreadable_writer, contradictory_results)
 #: With this machine's service manager.
 SERVICES = (service_stopped, killed_runner, memory_limit)
 

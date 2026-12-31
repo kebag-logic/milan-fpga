@@ -85,10 +85,8 @@ class Job:
     def left_over(self) -> str:
         """Why the log cannot yet be final, or an empty string."""
         target = (self.folder / 'run.log').stat()
-        for process in Path('/proc').glob('[0-9]*'):
+        for process in service_processes():
             try:
-                if process.stat().st_uid != os.getuid():
-                    continue
                 for fd in (process / 'fd').iterdir():
                     try:
                         opened = fd.stat()
@@ -99,8 +97,19 @@ class Job:
             except FileNotFoundError:
                 pass  # The process ended while we looked.
             except PermissionError:
-                return 'cannot inspect a process of this user'
+                return 'cannot inspect a process of this service'
         return ''
+
+
+def service_processes() -> Iterable[Path]:
+    """The unit's processes, including children which changed process group or subgroup."""
+    group = next(line[3:] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
+    root = Path('/sys/fs/cgroup') / group.lstrip('/')
+    for members in (root / 'cgroup.procs', *root.glob('**/cgroup.procs')):
+        try:
+            yield from (Path('/proc') / pid for pid in members.read_text().split())
+        except FileNotFoundError:
+            pass  # A subgroup can disappear when its last child ends.
 
 
 def cpu_list(text: str) -> str:
