@@ -27,11 +27,11 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 240 |
+| current | 241 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **276** |
+| **total** | **277** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -42,7 +42,7 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
-| testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
+| testing and CI | 17 | 16 | 1 | 0 | 0 | 0 |
 
 ## Status rules
 
@@ -112,7 +112,7 @@ Areas follow the directory tree.
 - [docs/overview](#docsoverview) (3)
 - [docs/reference](#docsreference) (12)
 - [docs/templates](#docstemplates) (2)
-- [docs/testing](#docstesting) (14)
+- [docs/testing](#docstesting) (15)
 - [docs/traceability](#docstraceability) (3)
 - [hdl](#hdl) (57)
 - [scripts](#scripts) (3)
@@ -351,6 +351,7 @@ Areas follow the directory tree.
 | [docs/testing/CI_IMAGE.md](testing/CI_IMAGE.md) | verification | CI tools image | `ci/image`, `scripts`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_SIGNATURE.md](testing/CI_SIGNATURE.md) | verification | CI execution signatures | `scripts` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/litex`, `sw/builder`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/MAILBOX_CI.md](testing/MAILBOX_CI.md) | verification | Mailbox CI ownership | `tb/verilator/mbx` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |

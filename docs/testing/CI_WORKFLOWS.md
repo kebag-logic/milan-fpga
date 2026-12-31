@@ -129,11 +129,13 @@ pull-request update and on every push to `dev`. It produces one stable
   `ci_events.py` pins the matrix to one leg per entry of `ctrl_runs.LEGS` under `fail-fast: true`, the judge's need of the legs, and each job's 30 minutes.
 - the same TSN stack boundary over the compiles only the builders that need
   Verilator make, `firmware-verilator` (#697), when RTL or its tooling
-  changes: the mailbox bench at its default target, the MAAP differential
+  changes: the mailbox bench at its `firmware-build` target, the MAAP differential
   with its self-test, and the AECP wire comparison at each processor
   reference it pins (`--every`: one interface at the processor's gitlink,
   two at the merged #69 revision, each tree taken from the processor
   submodule's own objects).
+  The mailbox target compiles without executing its checks; the RTL worker owns
+  the whole bench under the [mailbox ownership checks](MAILBOX_CI.md).
   Each runs by its own commands (`ctrl_configs.BUILDERS`) under the gate's own capture, with the pinned Verilator from the cache `verilator-lint` shares.
   The step is `ctrl_boundary.py --require-rv32 --selftest --only verilator`: the same judgement over that capture, with the controls that need it and the pin controls.
   Those controls replay the wire comparison's and the differential's own recorded compiles on a planted copy, and drop the wire comparison's compiles from the capture.
