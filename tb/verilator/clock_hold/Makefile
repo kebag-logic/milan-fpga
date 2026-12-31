@@ -68,3 +68,15 @@ mutants:
 
 clean:
 	rm -rf obj_dir obj_dir_*
+
+# CI keeps all rows, partitioned only by reference source.
+CI_SOURCES = aaf crf
+ci-list:
+	@printf '%s\n' $(CI_SOURCES)
+ci-receipts:
+	@$(foreach source,$(CI_SOURCES),printf '%s\ttally\n' '$(source)';)
+ci-prepare:
+build-aaf build-crf: build
+exec-aaf exec-crf:
+	$(abspath $(MDIR))/Vclock_hold --source $(@:exec-%=%) --phases $(PHASES) --jobs $(JOBS)
+.PHONY: ci-list ci-receipts ci-prepare build-aaf build-crf exec-aaf exec-crf

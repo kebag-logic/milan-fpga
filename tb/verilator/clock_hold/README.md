@@ -164,3 +164,20 @@ new defect with `--phases 4`.
 The packet grid and the loopback ring are graded by
 [`follow_ring`](../follow_ring), and the connections in the datapath by
 [`milan_dp_mclk`](../milan_dp_mclk/README.md).
+
+## CI source pieces
+
+With `--ci-pieces`, the suite runs as two pieces: AAF and CRF. Each invokes the
+same executable with `--source`, without selecting rows or changing assertions.
+The ordinary `make` still runs both sources. `ci-list` owns the two-source
+inventory; the case receipts and union job require both sources exactly once,
+with each complete log bound to its receipt. A missing piece makes the union red.
+The one-phase union retains all 1392 checks.
+
+Timing on four simulation workers with Verilator 5.050: AAF 147.52 s including
+build, CRF 140.56 s with the same build cached (allow another 5.29 s for build).
+Hosted run 52848150301 measured the three `gptp_shadow` pieces at 877, 1489,
+and 1270 s; their signed local figures in `suite_durations.py` are 776, 768,
+and 763 s. The largest hosted/local ratio is 1.94. Rounding that to 2 gives
+under 300 s per source, below 540 s (60% of the unchanged 900 s guard).
+These are projections; each piece's first hosted measurement supersedes them.

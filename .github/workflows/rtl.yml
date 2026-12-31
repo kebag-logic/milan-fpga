@@ -753,6 +753,7 @@ jobs:
     needs:
       - full-ci-gate
       - verilator-shards
+      - union-clock_hold
       - union-capture_coherence
       - union-follow_ring
       - union-gptp_shadow
@@ -1229,6 +1230,83 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: job-evidence-rtl-yosys-tool-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
+  union-clock_hold:
+    name: Union clock_hold
+    needs:
+      - full-ci-gate
+      - verilator-shards
+      - verilator-netlist-shard
+    if: ${{ always() && needs.full-ci-gate.outputs.run_full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Fetch inventory dependencies
+        run: |
+          git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
+        id: ci_step_2
+      - name: Download executed case evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: suite-logs-*
+          path: ${{ runner.temp }}/piece-logs
+        id: ci_step_3
+      - name: Require successful owners and every case exactly once
+        env:
+          CASE_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ['CASE_NEEDS'])
+          assert all(row['result'] == 'success' for row in needs.values()), needs
+          PY
+          python3 scripts/ci_suite_pieces.py union clock_hold   --head "$GITHUB_SHA" --tree "$(git rev-parse 'HEAD^{tree}')"   --output "$RUNNER_TEMP/union" "$RUNNER_TEMP"/piece-logs/suite-logs-*
+        id: ci_step_4
+      - name: Upload verified suite union
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-union-clock_hold
+          path: ${{ runner.temp }}/union
+          if-no-files-found: error
+          retention-days: 3
+        id: ci_step_5
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl.yml --job union-clock_hold --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-rtl-union-clock_hold-${{ strategy.job-index }}-${{ github.sha }}
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
@@ -1940,6 +2018,7 @@ jobs:
       - yosys-shards
       - yosys-portability
       - yosys-tool
+      - union-clock_hold
       - union-capture_coherence
       - union-follow_ring
       - union-gptp_shadow
@@ -2024,6 +2103,7 @@ jobs:
       - yosys-shards
       - yosys-portability
       - yosys-tool
+      - union-clock_hold
       - union-capture_coherence
       - union-follow_ring
       - union-gptp_shadow

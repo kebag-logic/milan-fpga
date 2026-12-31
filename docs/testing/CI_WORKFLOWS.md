@@ -907,7 +907,7 @@ verdicts, checked-output digests and each leg's log against its receipt, so a
 cut, repeated or exchanged log is refused even when it still has a tally. It
 reads each log once, for the comparison, the tally and the joined log. Then it
 assembles the original physical suite log. The final `verilator-suites` aggregate requires
-all thirty workers and all nine unions. It rechecks raw case evidence against
+all thirty workers and all ten unions. It rechecks raw case evidence against
 the union artifact, proves every original log's ownership and exact head, then
 runs the unchanged tally. Missing, duplicated, extra, failed, cancelled or
 skipped workers cannot release the protected context.
@@ -938,14 +938,14 @@ margin sets each named entry:
 | `input_loopback`, `input_loopback_dp` | 300 s each | hosted windows 11.0 s and 39.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 289.0 s and 260.7 s remain (96.3% and 86.9% of budget) |
 | `reboot_ctrl` | 300 s | hosted window 173.7 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 126.3 s remains (42.1% of budget) |
 | `chi` | 240 s | hosted window 136.9 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 103.1 s remains (43.0% of budget) |
-| `gptp_tsu` | 240 s | provisional (#884): 72.7 s local, cold on four CPUs without ccache, about 103 s at the hosted factor of 1.41 (43% of budget); no hosted run yet |
+| `gptp_tsu` | 240 s | hosted run 52848150301 measured 93 s (39% of budget); duration table uses that measurement |
 | `ctr_change_arb` | 240 s | hosted window 93.5 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 146.5 s remains (61.0% of budget) |
 | `counter_query` | 240 s | hosted window 116.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 123.6 s remains (51.5% of budget) |
 | `stream_query` | 720 s | hosted window 122.4 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 597.6 s remains (83.0% of budget) |
 | `map_query` | 360 s | hosted window 142.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 217.7 s remains (60.5% of budget) |
 | `map_records` | 360 s | hosted window 144.8 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 215.2 s remains (59.8% of budget) |
 | `csr_page` | 720 s | hosted window 124.3 s ([run 52045858738](https://github.com/kebag-logic/milan-fpga/actions/runs/52045858738)); 595.7 s remains (82.7% of budget) |
-| `clock_hold` | 900 s | provisional (#1335): 26 and 33 CPU minutes in two local runs on a fully loaded host, about 555 and 696 s on four threads at the hosted factor of 1.41 (62 and 77% of budget); no hosted run yet |
+| `clock_hold` | 900 s per source | CI divides all rows into AAF and CRF pieces; their sealed receipts must form the complete 1392-check union. The former undivided run timed out at 900 s in hosted run 52921590148. |
 | `mmcm_servo` | 1800 s | hosted window 1159.1 s; 640.9 s remains (35.6% of budget) |
 | `capture_coherence` | 2400 s | hosted PASS 1642.280 s; 757.720 s remains (31.6%) |
 | `milan_dp_mclk` | 3600 s | hosted TIMEOUT 1800.008 s; completion maximum remains unknown |
