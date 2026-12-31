@@ -49,9 +49,9 @@
 #   SUITE_TIMEOUT        explicit wall clock override for every selected suite.
 #                        Defaults: 1800 s; capture_coherence gets 2400 s,
 #                        milan_dp_mclk 3600 s, milan_dp 4800 s, the
-#                        scheduled milan_dp_gptp 6900 s, media_phase
-#                        1400 s, stream_query 720 s, map_query and
-#                        map_records 360 s,
+#                        scheduled milan_dp_gptp 10800 s, media_phase
+#                        1400 s, clock_hold 900 s, stream_query 720 s,
+#                        map_query and map_records 360 s,
 #                        reboot_ctrl, input_loopback and input_loopback_dp
 #                        300 s, and chi, ctr_change_arb, counter_query and
 #                        gptp_tsu 240 s (suite_timeout below).
@@ -289,13 +289,13 @@ acquire_lock() {
 #! #781: media_phase timed out at 900 s on hosted. 1400 s leaves more than
 #! 10% over its projected hosted window (at most about 1240 s). Its own
 #! hosted run then passed it in 582 s, and 1400 s is kept for that variance.
-#! #803: FPGA-gPTP #90's fifth lost response lengthens the scheduled
-#! milan_dp_gptp scenario to 899637137 cycles; its README projects the hosted
-#! suite at 5347 to 5484 s, and 6900 s keeps that worst case at 79.5%.
+#! #1385: of two hosted nights of milan_dp_gptp one passed in 5597 s and one
+#! was cut at 6900 s; its whole suite would have taken about 8900 s.
 suite_timeout() {
   case "$1" in
     capture_coherence) printf '%s\n' "${SUITE_TIMEOUT:-2400}" ;;
     chi)               printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
+    clock_hold)        printf '%s\n' "${SUITE_TIMEOUT:-900}" ;;
     counter_query)     printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     csr_page)          printf '%s\n' "${SUITE_TIMEOUT:-720}" ;;
     ctr_change_arb)    printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
@@ -305,7 +305,7 @@ suite_timeout() {
     map_query)         printf '%s\n' "${SUITE_TIMEOUT:-360}" ;;
     map_records)       printf '%s\n' "${SUITE_TIMEOUT:-360}" ;;
     milan_dp)          printf '%s\n' "${SUITE_TIMEOUT:-4800}" ;;
-    milan_dp_gptp)     printf '%s\n' "${SUITE_TIMEOUT:-6900}" ;;
+    milan_dp_gptp)     printf '%s\n' "${SUITE_TIMEOUT:-10800}" ;;
     milan_dp_mclk)     printf '%s\n' "${SUITE_TIMEOUT:-3600}" ;;
     media_phase)       printf '%s\n' "${SUITE_TIMEOUT:-1400}" ;;
     reboot_ctrl)       printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;

@@ -22,6 +22,7 @@ def main() -> None:
     p.add_argument("--shape", type=int, choices=(1, 8), required=True)
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--dp-source", type=Path)
+    p.add_argument("--maps-source", type=Path)
     p.add_argument("--queue-source", type=Path)
     p.add_argument("--build-only", action="store_true")
     a = p.parse_args()
@@ -66,6 +67,8 @@ def main() -> None:
                target, "VERILATOR_JOBS=" + os.environ.get("VERILATOR_JOBS", "4")]
         if a.dp_source:
             cmd.append("DP_SRC=" + str(a.dp_source.resolve()))
+        if a.maps_source:
+            cmd.append("CMAPS_SRC=" + str(a.maps_source.resolve()))
         if a.queue_source:
             cmd.append("RQ_SRC=" + str(a.queue_source.resolve()))
         return shlex.split(subprocess.check_output(cmd, text=True))

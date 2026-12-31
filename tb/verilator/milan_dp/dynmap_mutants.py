@@ -12,7 +12,7 @@ ruling's two cannot reach: the output clip, which only the boot-window arm
 exercises, and the crossbar RAMs, which only the CSR readback grades.
 
 Seven more remove the boot window's guard arms, one each (review R490-1 F1):
-the CSR writer's hold at all four sites, then at each store alone; the
+the CSR writer's hold, then one store alone past it, on each side; the
 CLOSED terminal; the sweep after the terminal; its drain clock; and the edit
 face's wait. Each is caught by the staged arm that places its stimulus on
 the clock the guard owns.
@@ -143,6 +143,9 @@ MAPQ_RTL = HERE / "../../../hdl/milan/query/KL_map_query.sv"
 #: the channel-map record writer and restore, moved out the same way, planted
 #: through the suite's MAPR_SRC
 MAPR_RTL = HERE / "../../../hdl/milan/map/KL_map_records.sv"
+#: the channel maps and their one writer at a time, moved out the same way,
+#: planted through the suite's CMAPS_SRC
+CMAPS_RTL = HERE / "../../../hdl/milan/map/KL_chan_maps.sv"
 #: the processor's hdl/ tree, copied whole for a "pp:<file>" arm and handed
 #: to the recipe as PP_DIR; the submodule checkout is never edited
 PP_HDL = HERE / "../../../protocol-processor/hdl"
@@ -150,7 +153,7 @@ PP_HDL = HERE / "../../../protocol-processor/hdl"
 #: the leg's recipe at the planted copy, and the file copied; none is the datapath
 PLANT_SITES = {"shadow": ("SHADOW_SRC", SHADOW_RTL), "backend": ("BACKEND_SRC", BACKEND_RTL),
                "stq": ("STQ_SRC", STQ_RTL), "mapq": ("MAPQ_SRC", MAPQ_RTL),
-               "mapr": ("MAPR_SRC", MAPR_RTL)}
+               "mapr": ("MAPR_SRC", MAPR_RTL), "cmaps": ("CMAPS_SRC", CMAPS_RTL)}
 #: each leg's suite, build target, objdir variable, clean objdir, executable,
 #: the arguments it runs with and the generated inputs its build may not remake,
 #: which prepare() makes first
@@ -198,25 +201,18 @@ WRITER = "  wire amap_boot_wr_w   = amap_boot_r || amap_boot_last_r;"
 EMPTY = [(IMG_IN, IMG_IN.replace("amap_in_image()", "'0")),
          (IMG_OUT, IMG_OUT.replace("amap_out_image()", "'0"))]
 
-#: the CSR writer's hold at its four sites: the two crossbar write muxes and
-#: the two stores (review R490-1 F1). The RAM sites are not planted alone:
-#: on this shape the boot writer drives both write legs on every busy clock
-#: and each mux gives that leg priority, so neither RAM site can change a
-#: write here (README, "The boot window's guard arms").
-HOLD = "&& !amap_boot_busy_w && !aecp_locked"
-HOLD_CAPTURE_RAM = ("(!aecp_odmap_wr_p_w && !amap_edit_txn_active_r\n"
-                    f"                     {HOLD}")
-HOLD_RENDER_RAM = ("(!aecp_dmap_wr_p_w && !amap_edit_txn_active_r\n"
-                   f"                     {HOLD}")
-HOLD_OUT_STORE = (f"          {HOLD}\n"
-                  "          && cfg_chmap_wr_en && cfg_chmap_wr_side")
-HOLD_IN_STORE = (f"          {HOLD}\n"
-                 "          && cfg_chmap_wr_en && !cfg_chmap_wr_side")
+#: the CSR writer's hold (review R490-1 F1): one decision for both stores and
+#: both crossbars (#1330)
+HOLD = "      && !amap_boot_busy_w && !aecp_locked;\n"
+#: where software's word goes into the input map and into the output map
+CSR_IN = "      if (cfg_chmap_in_w) begin\n"
+CSR_OUT = "      if (cfg_chmap_out_w) begin\n"
 
 
-def unheld(site: str) -> tuple[str, str]:
-    """The edit that removes the hold's term at one site."""
-    return (site, site.replace(HOLD, "&& !aecp_locked"))
+def past_the_hold(site: str, side: str, store: str) -> tuple[str, str]:
+    """The edit that lets one store alone take software's word while the writer is busy."""
+    return (site, f"      if (cfg_chmap_wr_en && {side}cfg_chmap_wr_side && amap_boot_busy_w)\n"
+                  f"        {store};\n{site}")
 
 
 #: the window's end: its terminal, its sweep and the sweep's drain clock
@@ -225,7 +221,7 @@ SWEEP = "        amap_boot_last_r <= 1'b1;\n"
 DRAIN = "      amap_boot_drain_r <= amap_boot_last_r && amap_boot_wrap_w;"
 WAIT = "  assign pp_amap_edit_wait_w = amap_boot_busy_w;"
 
-#: #637: PP_STAT's composition of the map restore (milan_datapath)
+#: #637: PP_STAT's composition of the map restore (KL_chan_maps)
 STAT_BUSY = "  assign pp_stat_busy_w  = pp_restore_busy_w || (pp_restore_done_w && amr_rs_hold_r);"
 STAT_DONE = "  assign pp_stat_done_w  = pp_restore_done_w && !amr_rs_hold_r;"
 STAT_FAIL = "  assign pp_stat_fail_w  = pp_restore_fail_w || amr_rs_fail_r;"
@@ -262,42 +258,43 @@ ROUND1_ORDER = [
 #  or a tuple of checks that must all fail[, where: a PLANT_SITES name or "pp:<file>"])
 MUTATIONS = [
     ("dynmap", "an empty reset: the power-on image holds no mapping", EMPTY,
-     "[DYNMAP] power-on SPI 0: number_of_mappings"),
+     "[DYNMAP] power-on SPI 0: number_of_mappings", "cmaps"),
     ("dynmap", "no clip after the restore: the window ignores a restored input format",
      [(ROW_IN, "")],
-     "[DYNMAP] restored SPI 0: number_of_mappings"),
+     "[DYNMAP] restored SPI 0: number_of_mappings", "cmaps"),
     ("dynmap", "no output clip: the window ignores a STREAM_OUTPUT row",
      [(ROW_OUT, "")],
      "[DYNMAP] window, output row staged at 4 ch: capture RAM keys 0..7 hold "
-     "the output map"),
+     "the output map", "cmaps"),
     ("dynmap", "the boot writer never fills the crossbar RAMs",
      [(WRITER, "  wire amap_boot_wr_w   = 1'b0;")],
-     "[DYNMAP] power-on: render RAM keys 2..9 hold the input map"),
+     "[DYNMAP] power-on: render RAM keys 2..9 hold the input map", "cmaps"),
     ("dynmap", "the CSR writer is not held while the boot writer is busy",
-     [unheld(HOLD_CAPTURE_RAM), unheld(HOLD_RENDER_RAM), unheld(HOLD_OUT_STORE),
-      unheld(HOLD_IN_STORE)],
-     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM"),
+     [(HOLD, "      && !aecp_locked;\n")],
+     "[DYNMAP] CSR hold, input: CSR refused in the window and for one sweep after CLOSED", "cmaps"),
     ("dynmap", "the input store alone takes a CSR write while the writer is busy",
-     [unheld(HOLD_IN_STORE)],
-     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM"),
+     [past_the_hold(CSR_IN, "!", "amap_in_store_r[32'(cfg_chmap_wr_addr)*8 +: 8] <= cfg_rmap_entry_w")],
+     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM", "cmaps"),
     ("dynmap", "the output store alone takes a CSR write while the writer is busy",
-     [unheld(HOLD_OUT_STORE)],
-     "[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM"),
+     [past_the_hold(CSR_OUT, "", "amap_out_cluster_r[32'(cfg_chmap_wr_addr)*AMAP_OUT_CLUSTER_W_C"
+                                 " +: AMAP_OUT_CLUSTER_W_C]\n"
+                                 "          <= cfg_cmap_cluster_w[AMAP_OUT_CLUSTER_W_C-1:0]")],
+     "[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM", "cmaps"),
     ("dynmap", "the boot window ignores the CLOSED terminal",
      [(TERMINAL, "if (amap_boot_r && pp_restore_done_w) begin")],
      "[DYNMAP] CSR hold, input: CSR lands in both once the sweep after CLOSED "
-     "has ended"),
+     "has ended", "cmaps"),
     ("dynmap", "no sweep after the restore's terminal",
      [(SWEEP, "        amap_boot_last_r <= 1'b0;\n")],
      "[DYNMAP] CLOSED on the roll-back's clock: render RAM keys 2..9 hold the "
-     "input map"),
+     "input map", "cmaps"),
     ("dynmap", "no drain clock: busy ends while the last boot write is in flight",
      [(DRAIN, "      amap_boot_drain_r <= 1'b0;")],
-     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM"),
+     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM", "cmaps"),
     ("dynmap", "the edit face never waits for the boot writer",
      [(WAIT, "  assign pp_amap_edit_wait_w = 1'b0;")],
      "[DYNMAP] edit meets the sweep: the ADD is answered only after the sweep "
-     "ends"),
+     "ends", "cmaps"),
     ("dynmap", "the map writer never marks a record dirty",
      [("      amr_dirty_r <= amr_dirty_r | amr_set_w;\n",
        "      amr_dirty_r <= amr_dirty_r;\n")],
@@ -321,10 +318,10 @@ MUTATIONS = [
      "[MAPREC] roll-back: SPI 0: number_of_mappings", "mapr"),
     ("dynmap", "the roll-back sweeps the RAMs and leaves the stores",
      [("      if (amap_boot_r || amr_rb_r) begin", "      if (amap_boot_r) begin")],
-     "[MAPREC] roll-back: SPI 0: number_of_mappings"),
+     "[MAPREC] roll-back: SPI 0: number_of_mappings", "cmaps"),
     ("dynmap", "the roll-back puts the stores back and never sweeps the RAMs",
      [("        amap_boot_last_r <= amr_rb_r;", "        amap_boot_last_r <= 1'b0;")],
-     "[MAPREC] roll-back: render RAM keys 2..9 hold the input list"),
+     "[MAPREC] roll-back: render RAM keys 2..9 hold the input list", "cmaps"),
     ("dynmap", "the map restore runs over the D3 walk's roll-back",
      [("(pp_restore_rb_w || (pp_rs_cause_w != 3'd0))", "(pp_rs_cause_w != 3'd0)")],
      "[MAPREC] D3 roll-back: SPI 0: number_of_mappings", "mapr"),
@@ -346,11 +343,11 @@ MUTATIONS = [
        "      .amap_edit_live_wr_p    (amap_edit_live_wr_p\n"
        "                               || (amap_edit_beat_w && (pp_amap_edit_phase_w == 3'd5) && amap_edit_context_w\n"
        "                                   && (amap_edit_type_r == DESC_STREAM_PORT_IN_C))),")],
-     "[MAPREC] unchanged: no record write follows an unchanged edit"),
+     "[MAPREC] unchanged: no record write follows an unchanged edit", "cmaps"),
     ("dynmap", "a restore write counts as a change",
      [("  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w && !amr_own_r",
        "  assign amap_edit_live_wr_p = axis_resetn && amap_edit_beat_w")],
-     "[MAPREC] saved: the restore itself writes no record"),
+     "[MAPREC] saved: the restore itself writes no record", "cmaps"),
     ("dynmap", "a change after the latch does not taint the write",
      [("      if (amr_set_r_w) amr_taint_r <= 1'b1;\n", "")],
      "[MAPREC] taint: the window ends on the final list", "mapr"),
@@ -388,35 +385,35 @@ MUTATIONS = [
      "[MAPREC] failing writes: PP_STAT[4], the alarm, is raised", "shadow"),
     ("listener", "an empty reset, under the listener's end-to-end check", EMPTY,
      "T18 POWER-ON: with no map command since the reset, the lane renders "
-     "injected events"),
+     "injected events", "cmaps"),
     ("talker", "an empty reset, under the talker's end-to-end check", EMPTY,
-     "[V] every requested column was decoded"),
+     "[V] every requested column was decoded", "cmaps"),
     # ---- #637: PP_STAT's composition (D3 3 rule 7, 8.7) ------------------
     ("dynmap", "the map restore's roll-back is not composed into PP_STAT fail",
      [(STAT_FAIL, "  assign pp_stat_fail_w  = pp_restore_fail_w;")],
      ("[MAPREC] roll-back: PP_STAT fail 1",
       "[MAPREC] first-record device error: PP_STAT fail 1",
       "[MAPREC] slow memory: PP_STAT fail 1",
-      "[MAPREC] silent memory: PP_STAT fail 1")),
+      "[MAPREC] silent memory: PP_STAT fail 1"), "cmaps"),
     ("dynmap", "PP_STAT blank ignores a validated map record",
      [(STAT_BLANK_VALID, ";")],
      ("[MAPREC] saved, after the power cycle: PP_STAT blank 0",
-      "[MAPREC] empty, after the power cycle: PP_STAT blank 0")),
+      "[MAPREC] empty, after the power cycle: PP_STAT blank 0"), "cmaps"),
     ("dynmap", "PP_STAT blank ignores the map restore's failure",
      [(STAT_BLANK_FAIL, "\n                           ")],
-     "[MAPREC] first-record device error: PP_STAT blank 0"),
+     "[MAPREC] first-record device error: PP_STAT blank 0", "cmaps"),
     ("dynmap", "PP_STAT busy does not cover the map restore",
      [(STAT_BUSY, "  assign pp_stat_busy_w  = pp_restore_busy_w;")],
      "[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map "
-     "restore holds"),
+     "restore holds", "cmaps"),
     ("dynmap", "PP_STAT done does not wait for the map restore",
      [(STAT_DONE, "  assign pp_stat_done_w  = pp_restore_done_w;")],
      "[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map "
-     "restore holds"),
+     "restore holds", "cmaps"),
     ("dynmap", "PP_STAT blank is published before the map restore ends",
      [(STAT_BLANK_HOLD, "  assign pp_stat_blank_w = pp_restore_blank_w")],
      "[MAPREC] saved: PP_STAT reads busy, not done, not blank, while the map "
-     "restore holds"),
+     "restore holds", "cmaps"),
     ("dynmap", "the map restore takes every record it reads for a validated one",
      [(VALID, "          if (1'b1)\n")],
      "[MAPREC] first boot: PP_STAT blank 1", "mapr"),
@@ -473,7 +470,7 @@ MUTATIONS = [
      "[MAPREC] refused put-back: port 7: number_of_mappings", "mapr"),
     ("maprec8", "the map restore's roll-back is not composed into PP_STAT fail, 8x8",
      [(STAT_FAIL, "  assign pp_stat_fail_w  = pp_restore_fail_w;")],
-     "[MAPREC] refused put-back: PP_STAT fail 1"),
+     "[MAPREC] refused put-back: PP_STAT fail 1", "cmaps"),
     ("maprec8", "an output port refused a key another port holds is never put back",
      [(PB_REFUSED, "")],
      "[MAPREC] conflicting keys across ports: port 7: number_of_mappings", "mapr"),
@@ -772,8 +769,8 @@ def run_mutant(mutation: tuple, work: Path) -> tuple[bool, list[str]]:
     """Plant one mutation, build and run its leg; (caught, the lines to
     print). A fifth element "shadow" plants it in KL_pp_shadow instead of
     the datapath, "backend" in KL_nvm_backend, "stq" in KL_stream_query,
-    "mapq" in KL_map_query, "mapr" in KL_map_records, and "pp:<file>" in that
-    file of a processor copy."""
+    "mapq" in KL_map_query, "mapr" in KL_map_records, "cmaps" in
+    KL_chan_maps, and "pp:<file>" in that file of a processor copy."""
     leg, name, edits, breaks = mutation[:4]
     where = mutation[4] if len(mutation) > 4 else ""
     tag = "".join(c if c.isalnum() else "_" for c in name)[:48]

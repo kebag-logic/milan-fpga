@@ -38,6 +38,7 @@
 #ifndef MBX_BENCH_HPP
 #define MBX_BENCH_HPP
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
@@ -90,6 +91,9 @@ class Bench {
         }
         watch_ring_write();
         watch_probes();
+        if (in_run_ && dut_->probe_host_req_o) {
+            run_requests.push_back(cycles_);
+        }
         const bool rx_taken = dut_->rx_valid_i && dut_->rx_ready_o;
         if (rx_taken) {
             if (last_was_end_) {
@@ -230,6 +234,61 @@ class Bench {
         } else {
             axil_write(byte_offset, value, strobes);
         }
+    }
+
+    //! One access of a run().
+    struct Access {
+        bool we;
+        std::uint32_t byte_offset;
+        std::uint32_t value = 0;
+        std::uint8_t strobes = 0xF;
+    };
+
+    //! What run() gives for an access that got no answer; `bus_timeouts` counts it too.
+    static constexpr std::uint32_t kNoAnswer = 0xBAD0ACCEu;
+
+    //! Accesses as close together as the bus allows; an answer each, 0 for a write. On Wishbone the next one stands in
+    //! the clock after the acknowledge. On AXI4-Lite a write's AW and W stand as soon as the adapter takes them,
+    //! and a read's AR waits for the responses before it, as a master must that wants to read what it wrote.
+    std::vector<std::uint32_t> run(const std::vector<Access>& accesses) {
+        reads_ += static_cast<std::uint64_t>(std::count_if(accesses.begin(), accesses.end(), [](auto& a) { return !a.we; }));
+        writes_ += static_cast<std::uint64_t>(std::count_if(accesses.begin(), accesses.end(), [](auto& a) { return a.we; }));
+        run_requests.clear();
+        in_run_ = true;
+        const auto answers = host_ == 0 ? wb_run(accesses) : axil_run(accesses);
+        in_run_ = false;
+        return answers;
+    }
+
+    //! The adapter of this build: 0 Wishbone, 1 AXI4-Lite.
+    unsigned host() const { return host_; }
+
+    std::vector<std::uint64_t> run_requests;   //!< the clock in which each access of the last run() reached the mailbox
+
+    //! Hold a write on the bus for `clocks` clocks, whatever the adapter answers, then take every request away.
+    void hold_write(std::uint32_t byte_offset, std::uint32_t value, unsigned clocks) {
+        ++writes_;
+        if (host_ == 0) {
+            dut_->wb_cyc_i = 1;
+            dut_->wb_stb_i = 1;
+            dut_->wb_we_i = 1;
+            dut_->wb_adr_i = byte_offset >> 2;
+            dut_->wb_dat_i = value;
+            dut_->wb_sel_i = 0xF;
+        } else {
+            dut_->s_awvalid_i = 1;
+            dut_->s_wvalid_i = 1;
+            dut_->s_awaddr_i = byte_offset;
+            dut_->s_wdata_i = value;
+            dut_->s_wstrb_i = 0xF;
+            dut_->s_bready_i = 1;
+        }
+        idle(clocks);
+        dut_->wb_cyc_i = 0;
+        dut_->wb_stb_i = 0;
+        dut_->s_awvalid_i = 0;
+        dut_->s_wvalid_i = 0;
+        dut_->s_bready_i = 0;
     }
 
     //! What the face block drives into interface `iface`'s datapath, read off
@@ -628,6 +687,77 @@ class Bench {
         return data;
     }
 
+    std::vector<std::uint32_t> wb_run(const std::vector<Access>& accesses) {
+        std::vector<std::uint32_t> answers;
+        for (const Access& a : accesses) {
+            dut_->wb_cyc_i = 1;
+            dut_->wb_stb_i = 1;
+            dut_->wb_we_i = a.we ? 1 : 0;
+            dut_->wb_adr_i = a.byte_offset >> 2;
+            dut_->wb_dat_i = a.value;
+            dut_->wb_sel_i = a.strobes;
+            bool acked = false;
+            for (int i = 0; i < 16 && !acked; ++i) {
+                dut_->clk_i = 0;
+                dut_->eval();
+                acked = dut_->wb_ack_o != 0;
+                if (acked) {
+                    answers.push_back(a.we ? 0u : dut_->wb_dat_o);
+                }
+                step();
+            }
+            if (!acked) {
+                answers.push_back(kNoAnswer);
+                ++bus_timeouts;
+            }
+        }
+        dut_->wb_cyc_i = 0;
+        dut_->wb_stb_i = 0;
+        return answers;
+    }
+
+    std::vector<std::uint32_t> axil_run(const std::vector<Access>& accesses) {
+        std::vector<std::uint32_t> answers;
+        std::size_t offered = 0;             // accesses whose address the adapter has taken
+        bool data_taken = false;             // the W of access `offered` went ahead of its AW
+        dut_->s_bready_i = 1;
+        dut_->s_rready_i = 1;
+        for (int i = 0; i < 16 * static_cast<int>(accesses.size()) && answers.size() < accesses.size(); ++i) {
+            const Access* const a = offered < accesses.size() ? &accesses[offered] : nullptr;
+            dut_->s_awvalid_i = a && a->we;
+            dut_->s_wvalid_i = a && a->we && !data_taken;
+            dut_->s_arvalid_i = a && !a->we && answers.size() == offered;
+            if (a) {
+                dut_->s_awaddr_i = a->byte_offset;
+                dut_->s_wdata_i = a->value;
+                dut_->s_wstrb_i = a->strobes;
+                dut_->s_araddr_i = a->byte_offset;
+            }
+            dut_->clk_i = 0;
+            dut_->eval();
+            const bool aw = dut_->s_awvalid_i && dut_->s_awready_o;
+            const bool w = dut_->s_wvalid_i && dut_->s_wready_o;
+            const bool ar = dut_->s_arvalid_i && dut_->s_arready_o;
+            if (dut_->s_bvalid_o) {
+                answers.push_back(0u);
+            }
+            if (dut_->s_rvalid_o) {
+                answers.push_back(dut_->s_rdata_o);
+            }
+            step();
+            data_taken = (data_taken || w) && !aw;
+            offered += (aw || ar) ? 1u : 0u;
+        }
+        dut_->s_awvalid_i = 0;
+        dut_->s_wvalid_i = 0;
+        dut_->s_arvalid_i = 0;
+        dut_->s_bready_i = 0;
+        dut_->s_rready_i = 0;
+        bus_timeouts += answers.size() == accesses.size() ? 0u : 1u;
+        answers.resize(accesses.size(), kNoAnswer);
+        return answers;
+    }
+
     //! AW and W offered together; each is withdrawn after its own handshake.
     void axil_write(std::uint32_t byte_offset, std::uint32_t value, std::uint8_t strobes) {
         dut_->s_awvalid_i = 1;
@@ -699,6 +829,7 @@ class Bench {
     std::array<std::uint32_t, MBX_N_CH> last_head_{};
     bool last_was_end_ = false;          //!< the last byte taken ended its frame
     std::uint64_t last_end_cycle_ = 0;   //!< the clock it was taken in
+    bool in_run_ = false;                //!< run() is at work
     bool acted_ = false;                 //!< a receive verdict acted since send_frame_tick_after_verdict began
 };
 

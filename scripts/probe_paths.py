@@ -156,7 +156,7 @@ def _fill(scope: Scope, node: dict) -> None:
         if kind == "VAR":
             scope.variables.add(name)
         elif kind == "CELL":
-            scope.cells[name] = child.get("modName", "")
+            scope.cells[name] = child.get("modName") or child.get("modp", "")
         elif kind in ("BEGIN", "GENBLOCK") and name and not child.get("unnamed"):
             block = scope.blocks.setdefault(name, Scope(scope.module))
             _fill(block, child)
@@ -177,14 +177,19 @@ def hierarchy(tree: dict) -> Design:
     Verilator names each parameter specialisation apart
     (`KL_aaf_packetizer__pi0578be38`). They are kept apart, so a path is always
     walked through the module each instance really is; each scope carries the
-    name in the source (`origName`), which is the name a reader uses."""
-    modules = {}
+    name in the source (`origName`), which is the name a reader uses.
+
+    An instance names its module by that name (`modName`, Verilator 5.054) or
+    only by the node's address (`modp`, 5.050)."""
+    modules, named = {}, {}
     for node in (n for n in _children(tree) if n.get("type") == "MODULE"):
         scope = Scope(node.get("origName", node["name"]))
         _fill(scope, node)
-        modules[node["name"]] = scope
+        modules[node["name"]] = named[node["name"]] = scope
+        if "addr" in node:
+            named[node["addr"]] = scope
     for scope in modules.values():
-        _link(scope, modules)
+        _link(scope, named)
     return Design(modules)
 
 
@@ -497,6 +502,28 @@ def _design(work: Path, name: str, source: str) -> list[Design]:
     return [hierarchy(verilator_tree(work / f"{name}.record", work / f"obj_{name}"))]
 
 
+def _link_arms(arms: Arms, work: Path) -> None:
+    """An instance's module is found by its name alone and by its address alone, whatever this Verilator writes."""
+    names, cells, todo = {}, [], [verilator_tree(work / "fixture.record", work / "obj_links")]
+    tree = todo[0]
+    while todo:
+        node = todo.pop()
+        todo.extend(_children(node))
+        if node.get("type") == "MODULE":
+            names[node["addr"]] = node["name"]
+        elif node.get("type") == "CELL":
+            cells.append((node, node["modp"]))
+    for form, link in (("name", lambda address: {"modName": names[address]}),
+                       ("address", lambda address: {"modp": address})):
+        for cell, address in cells:
+            cell.pop("modName", None)
+            cell.pop("modp", None)
+            cell.update(link(address))
+        found = _findings([hierarchy(tree)], BENCH)
+        arms.check(f"every reference resolves when an instance names its module by {form} alone",
+                   bool(cells) and found == [], "\n".join(found))
+
+
 def _findings(designs: list[Design], bench: str, map_text: str = "") -> list[str]:
     """The check of one bench text against a fixture design; its findings."""
     move = Move("top", {row.old: row.new for row in proof_name_map.parse(map_text)})
@@ -584,6 +611,7 @@ def selftest(require_tools: bool = False) -> int:
         for name, (old, new), words in DEFECTS:
             found = _findings(designs, BENCH.replace(old, new, 1))
             arms.check(f"{name} is reported", len(found) == 1 and all(w in found[0] for w in words), "\n".join(found))
+        _link_arms(arms, work)
         moved = _design(work, "moved", MOVED)
         _move_arms(arms, moved)
         _cli_arm(arms, work)

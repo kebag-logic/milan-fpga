@@ -38,6 +38,9 @@ constexpr uint32_t kOwnerFieldsMask = 0x0001FFF6u;
 //! simulation: above this we are in the shipping-divider shape.
 constexpr long kFastShapeQtickMax = 1000;
 
+//! HOLD_QTICK_P's default: the quarters tu stays 1 after a discontinuity. They run freely, so the first is cut short.
+constexpr long kHoldQticks = 9;
+
 //! Arbitrary grandmaster identity written to the retained gm_id_i port.
 constexpr uint64_t kTestGmId = 0x1122334455667788ull;
 
@@ -147,9 +150,9 @@ void ClockValidityHarness::fabric_publication_bank_owns_validity() {
     ck("GM adoption raises tu before the sampling edge",
        dut->ts_uncertain_o, 1);
     tick(2);
-    long cleared = wait_tu(0, qtick * 8);
+    long cleared = wait_tu(0, qtick * (kHoldQticks + 3));
     ck_range("fabric sync clears tu after holdover (cycles)",
-             cleared, qtick, qtick * 4);
+             cleared, qtick * (kHoldQticks - 1) - 2, qtick * kHoldQticks);
     ck("fabric sync is the STAT claim", (dut->stat_o >> 1) & 1, 1);
     ck("fabric asCapable is live", dut->as_capable_o, 1);
     ck("fabric asCapable is STAT[16]", (dut->stat_o >> 16) & 1, 1);
@@ -163,7 +166,8 @@ void ClockValidityHarness::fabric_publication_bank_owns_validity() {
     tick();
     dut->fabric_disc_p_i = 0;
     tick();
-    wait_tu(0, qtick * 8);
+    ck_range("a discontinuity keeps tu for the whole holdover (cycles)", wait_tu(0, qtick * (kHoldQticks + 3)),
+             qtick * (kHoldQticks - 1) - 2, qtick * kHoldQticks);
 
     dut->fabric_sync_ok_i = 0;
     dut->fabric_as_cap_i = 0;
@@ -228,9 +232,15 @@ void ClockValidityHarness::option_off_is_permanently_ownerless(bool full) {
         dut->phc_load_p_i = 0;
         tick();
         ck("PHC step arms holdover", (dut->stat_o >> 3) & 1, 1);
-        tick(qtick * 3);
+        tick(qtick * (kHoldQticks - 1) - 2);
+        ck("the holdover bit holds for eight whole quarters", (dut->stat_o >> 3) & 1, 1);
+        tick(qtick + 2);
         ck("holdover expires while tu remains asserted", dut->ts_uncertain_o, 1);
         ck("expired holdover bit clears", (dut->stat_o >> 3) & 1, 0);
+
+        long pulses = 0;
+        for (long i = 0; i < qtick * 10; i++) { tick(); pulses += dut->qtick_o; }
+        ck("qtick_o: one pulse a quarter, one clock long", pulses, 10);
 
         uint32_t base = dut->tu_ivals_o;
         tick(qtick * 17);

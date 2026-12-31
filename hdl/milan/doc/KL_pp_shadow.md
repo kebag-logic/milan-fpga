@@ -45,7 +45,7 @@ An accepted frame that finds the FIFO full, or that is longer than the FIFO, is 
 [`KL_nvm_backend`](KL_nvm_backend.md) stores the records. It serves one command at a time, and two sides use it:
 
 - the processor, for bindings, settings and names;
-- the map writer in `milan_datapath`, for the channel maps (#637).
+- the map writer, `KL_map_records` in `KL_chan_maps`, for the channel maps (#637).
 
 A side keeps the store until its command has ended and it asks for nothing more. Then the other side can have it.
 
@@ -71,7 +71,7 @@ The firmware loads the image from flash and starts the restore with `PP_CTRL[1]`
 **Why the image counts.** Without a valid image the store gives `0xFF`. The processor finds no record and calls that an empty device, and the status would show no error although a saved binding was lost (Milan 5.3.8.2).
 So the module remembers whether the image was valid in every clock of the restore. An image that becomes valid later does not repair the result.
 
-Only a clean completion of the settings starts the restore of the channel maps in `milan_datapath`. After a return to defaults the maps keep their reset values. `PP_STAT` shows both results together.
+Only a clean completion of the settings starts the restore of the channel maps in `KL_map_records`. After a return to defaults the maps keep their reset values. `PP_STAT` shows both results together.
 
 ## How to modify
 

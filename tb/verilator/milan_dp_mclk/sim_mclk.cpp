@@ -43,10 +43,12 @@
 #include "Vmilan_datapath___024root.h"
 #include "verilated.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -99,6 +101,7 @@ struct Talker {
     double ppm = 0.0;
     int mr = 0;
     int tu = 0;                          //! the AAF common header's tu bit
+    int64_t ts_shift_ns = 0;             //! what its PTP time is off: added to each AAF timestamp
     uint8_t seq = 0;
     uint64_t n = 0;                      //! the next PDU's index
     long double anchor_ns = 0.0L;        //! media time of PDU anchor_n
@@ -170,6 +173,7 @@ class MclkHarness {
     long restart_pulses = 0;             //! mcr_restart_p_w
     long settle_recentres = 0;           //! #645's settle recentre (the LOOP queues')
     long holdover_entries = 0;
+    long sounded = 0;                    //! samples of listener 0 that the render queue gave out
     int last_state = 0;
 
     // ---- stepping -----------------------------------------------------------
@@ -200,6 +204,11 @@ class MclkHarness {
     uint32_t ctr_locked() const { return dut->rootp->milan_datapath__DOT__ctr_mlock_r; }
     uint32_t ctr_unlocked() const { return dut->rootp->milan_datapath__DOT__ctr_munlock_r; }
     void select(uint16_t ix);
+    int trim_raw() const { return static_cast<int16_t>(dut->rootp->milan_datapath__DOT__mcsrv_stat_w >> 16); }
+    bool held() const { return dut->rootp->milan_datapath__DOT__mclk_hold_w != 0; }
+    bool lost() const { return dut->rootp->milan_datapath__DOT__mclk_lost_w != 0; }
+    uint32_t refused() const { return dut->rootp->milan_datapath__DOT__rq_refused_w; }
+    void set_quarter(uint32_t cycles) { dut->rootp->milan_datapath__DOT__ptp_clock_validity__DOT__quarter_cyc_r = cycles; }
     void set_tu(bool tu) { dut->rootp->milan_datapath__DOT__ptp_clock_validity__DOT__tu_tap_r = tu ? 1 : 0; }
 
     // ---- set-up and measurement --------------------------------------------------
@@ -259,6 +268,11 @@ class MclkHarness {
     void row_switch_onto_a_silent_talker();
     void row_switch_past_the_timeout(Talker& to, uint16_t ix, unsigned listener);
     void row_tu_edge(bool full);
+    void row_tu_alone_counts();
+    void queue_counts(const std::string& when);
+    void row_hold_keeps_the_setting();
+    void row_hold_ends_as_lost();
+    void leg_hold();
     void row_internal_dwell();
     void leg_a();
     void leg_b();
@@ -374,7 +388,7 @@ void MclkHarness::send_aaf(Talker& t) {
     const std::array<uint8_t, 8> sid = {0x02, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, t.uid};
     std::memcpy(f.data() + 18, sid.data(), sid.size());
     const uint32_t ts = static_cast<uint32_t>(
-        static_cast<uint64_t>(std::floor(t.media_ns(t.n))) + kPresentNs);
+        static_cast<uint64_t>(std::floor(t.media_ns(t.n))) + kPresentNs + t.ts_shift_ns);
     f[26] = static_cast<uint8_t>(ts >> 24); f[27] = static_cast<uint8_t>(ts >> 16);
     f[28] = static_cast<uint8_t>(ts >> 8);  f[29] = static_cast<uint8_t>(ts);
     f[30] = 0x02;                                         // INT_32BIT
@@ -448,6 +462,7 @@ void MclkHarness::observe() {
     auto* rp = dut->rootp;
     if (rp->milan_datapath__DOT__mcr_restart_p_w) restart_pulses++;
     if (rp->milan_datapath__DOT__settle_recentre_p_r) settle_recentres++;
+    if (rp->milan_datapath__DOT__rq_pop_p_w & 1u) sounded++;
     const int st = static_cast<int>(rp->milan_datapath__DOT__mcsrv_stat_w & 7u);
     if (st == kStHoldover && last_state != kStHoldover) holdover_entries++;
     last_state = st;
@@ -1077,12 +1092,96 @@ void MclkHarness::row_tu_edge(bool full) {
     if (full) {
         ckv("tu: ...so the meter's rate is not valid (AAFM_STAT[1])", (meter_stat() >> 1) & 1u, 0);
         ckv("tu: ...and the meter keeps its lock (AAFM_STAT[0])", meter_stat() & 1u, 1);
+        ck("tu: ...and the followed clock is held", held() && !lost());
     }
     aaf0.tu = 0;
     run_for_ns(5'000'000);
     ckv("tu: the falling edge restarts it again",
         static_cast<uint8_t>(static_cast<uint8_t>(meter_stat() >> 8) - rs0), 2);
     ckv("tu: no restart request at either edge", static_cast<uint64_t>(restart_pulses - rq0), 0);
+}
+
+//! The render queue places each PDU by the count. AAF0's timestamps move 3 ms, more than the queue can hold, and its
+//! sound goes on. `when` names what makes it count.
+void MclkHarness::queue_counts(const std::string& when) {
+    run_for_ns(5'000'000);
+    const uint32_t refused0 = refused();
+    const long sounded0 = sounded;
+    aaf0.ts_shift_ns = 3'000'000;
+    run_for_ns(20'000'000);
+    aaf0.ts_shift_ns = 0;
+    run_for_ns(5'000'000);
+    std::printf("  25 ms with the timestamps 3 ms off for 20: %ld samples, %u PDUs refused\n", sounded - sounded0,
+                refused() - refused0);
+    ckv((when + ": the queue refuses no PDU for its timestamp").c_str(), refused() - refused0, 0);
+    ck((when + ": AAF0 sounds in every sample period (1200 of 25 ms, +/-1)").c_str(),
+       std::labs(sounded - sounded0 - 1200) <= 1);
+}
+
+//! tu on the wire reaches the queue through the depacketizer. The servo has no lock here, so nothing is held and tu
+//! alone makes the queue count.
+void MclkHarness::row_tu_alone_counts() {
+    std::printf("\n[TU-COUNT] AAF0 sends tu, and nothing is held\n");
+    aaf0.tu = 1;
+    queue_counts("tu alone");
+    ck("tu alone: there was no hold", !held());
+    aaf0.tu = 0;
+}
+
+//! In a hold the servo gets neither a rate nor a phase. The followed talker moves by 40 ppm, for two of the sink's
+//! 512 ms windows, and the trim stays bit for bit.
+void MclkHarness::row_hold_keeps_the_setting() {
+    const int trim0 = trim_raw();
+    const uint32_t lk0 = ctr_locked();
+    const uint32_t un0 = ctr_unlocked();
+    const double ppm0 = crfk.ppm;
+    crfk.set_ppm(ppm0 + 40.0);
+    int moved = 0;
+    for (int ms = 0; ms < 1100; ms++) {
+        cycles(kMclkHz / 1000);
+        moved = std::max(moved, std::abs(trim_raw() - trim0));
+    }
+    crfk.set_ppm(ppm0);
+    std::printf("  the talker 40 ppm off for 1.1 s: the trim moved by %d/16 ppm at most\n", moved);
+    ckv("hold: the servo keeps its trim", static_cast<uint64_t>(moved), 0);
+    ckv("hold: the servo stays LOCKED", static_cast<uint64_t>(servo_state()), kStLocked);
+    ckv("C1: LOCKED holds in the hold", ctr_locked() - lk0, 0);
+    ckv("C1: UNLOCKED holds in the hold", ctr_unlocked() - un0, 0);
+}
+
+//! After 61 quarters the reference counts as lost. The quarters are 1 ms here; KL_media_clock_hold's own bench grades
+//! their number.
+void MclkHarness::row_hold_ends_as_lost() {
+    const uint32_t lk0 = ctr_locked();
+    const uint32_t un0 = ctr_unlocked();
+    set_quarter(kMclkHz / 1000);
+    run_for_ns(65'000'000);
+    ck("hold: lost after 61 quarters, and still held", lost() && held());
+    ckv("lost: the servo holds over", static_cast<uint64_t>(servo_state()), kStHoldover);
+    ckv("C1: UNLOCKED moves when the reference is lost", ctr_unlocked() - un0, 1);
+    ckv("C1: LOCKED holds when the reference is lost", ctr_locked() - lk0, 0);
+    set_tu(false);
+    run_for_ns(25'000'000);
+    ck("lost: 21 quarters after tu the hold ends", !held() && !lost());
+    ckv("lost: ...and the servo acquires again", static_cast<uint64_t>(servo_state()), kStAcquire);
+}
+
+//! The hold while our own PTP time is uncertain (#1335), with the CRF input followed: each net of the datapath that
+//! KL_media_clock_hold gates.
+void MclkHarness::leg_hold() {
+    row_select_crf();
+    std::printf("\n[HOLD] our own PTP time becomes uncertain while the CRF input is followed\n");
+    const long rq0 = restart_pulses;
+    ck("hold: none before", !held());
+    set_quarter(kMclkHz / 4);
+    set_tu(true);
+    cycles(8);
+    ck("hold: it begins with our own tu", held() && !lost());
+    queue_counts("hold");
+    row_hold_keeps_the_setting();
+    row_hold_ends_as_lost();
+    ckv("hold: no restart request, from its begin to its end", static_cast<uint64_t>(restart_pulses - rq0), 0);
+    report_counters();
 }
 
 //! Row (iii): an INTERNAL dwell with AAF0 toggling its mr.
@@ -1179,9 +1278,10 @@ int MclkHarness::run(const std::string& mode) {
         select(kSrcAaf0);
         run_for_ns(kSwitchGapNs);
         row_switch_past_the_timeout(aaf1, kSrcAaf1, 1);
-    } else if (mode == "tu") { row_select_aaf0(); row_tu_edge(false); }
+    } else if (mode == "tu") { row_select_aaf0(); row_tu_edge(false); row_tu_alone_counts(); }
     else if (mode == "dwell") row_internal_dwell();
     else if (mode == "shared") row_shared_stream();
+    else if (mode == "hold") leg_hold();
     else check_.fail("unknown mode");
     std::printf("simulated %.3f s\n", now_s());
     return 0;

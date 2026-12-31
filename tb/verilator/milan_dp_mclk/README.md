@@ -13,7 +13,7 @@ restart request and CLOCK_DOMAIN counters.
 
 - **[The elaboration](#the-elaboration)** -- The two-stream shape, the 4 MHz fabric and true-ratio audio clocks, the modelled MMCM fine phase shift and the `tu` test double.
 - **[The legs](#the-legs)** -- The planted talker offsets and which rows legs A, B and C run.
-- **[Mutants](#mutants)** -- The nineteen named defects, planted once as mutant schemata, each with its short leg and the check it must fail.
+- **[Mutants](#mutants)** -- The twenty-three named defects, planted once as mutant schemata, each with its short leg and the check it must fail.
 - **[Running](#running)** -- The default target, the pool width and the single legs.
 - **[Limits](#limits)** -- Where this suite departs from the design's test plan, and why.
 
@@ -37,7 +37,8 @@ for PSDONE and never counts cycles.
 
 `clkv_double.sv` replaces `KL_ptp_clock_validity` in this suite only. The
 ownerless elaboration holds `tu` at 1 structurally, so no C1 counter could
-move. The double makes `tu` a register the harness writes.
+move. The double makes `tu` a register the harness writes, and the length of its
+quarter second another one.
 
 ## The legs
 
@@ -46,7 +47,7 @@ level, CRF at -14 ppm. The plan alone is -10.64 ppm.
 
 | Leg | Rows |
 |---|---|
-| A | AAF input 0 selected from INTERNAL, LOCKED, followed within 0.5 ppm; the CSR words; the echo; one PDU lost in every 0.3 s for 3 s; a 150 ms lock loss and return; the talker's `tu` set, then cleared, each edge one history restart and no request (IEEE 1722-2016 4.4.4.7) |
+| A | AAF input 0 selected from INTERNAL, LOCKED, followed within 0.5 ppm; the CSR words; the echo; one PDU lost in every 0.3 s for 3 s; a 150 ms lock loss and return; the talker's `tu` set, then cleared, each edge one history restart and no request, and the followed clock held (IEEE 1722-2016 4.4.4.7) |
 | C | AAF input 0 LOCKED, then W2 onto the locked CRF input, LOCKED and followed within 0.5 ppm |
 | B | the CRF input selected and LOCKED; its lock loss and return, each one request and one `mr` toggle per output (#761); the switch sweep at 16 phases of the CRF output, never more than one #645 settle recentre per switch; each switch kind over 0.8 s gaps; a switch onto a silent talker; a switch onto a talker silent for 150 ms, past the meter's timeout, where the lock clears at the switch and the timeout raises no second request; an INTERNAL dwell; INTERNAL with the aligner engaged, the grids at one rate and no junction slip |
 
@@ -58,6 +59,23 @@ The short leg `--shared` (#948) binds AAF input 1 to AAF input 0's stream as
 well and silences AAF input 1's talker. Each PDU then reaches both inputs
 (IEEE 1722.1-2021 8.2), and the meter locks on whichever is followed: input 0,
 then input 1. It runs among the controls and mutant 19's leg.
+
+The short leg `--tu` sets and clears the followed talker's `tu`. Then it moves
+AAF input 0's timestamps by 3 ms with `tu` at 1, and the sound goes on: the
+queue is told of the talker's `tu` too (#1335).
+
+The short leg `--hold` (#1335) follows the CRF input and then sets our own `tu`
+([Uncertain time](../../../docs/design/MEDIA_CLOCK_FOLLOWING.md#uncertain-time)).
+It checks each net that `KL_media_clock_hold` gates in the datapath:
+
+- AAF input 0's timestamps move by 3 ms, and its sound goes on. The queue
+  places by the count.
+- The CRF talker moves by 40 ppm for 1.1 s, and the trim stays bit for bit.
+- After 61 quarters the servo loses its reference. `UNLOCKED` counts once.
+- 21 quarters after `tu` the hold ends, and the servo acquires again.
+
+The quarters of the last two points are 1 ms, through `clkv_double.sv`. Their
+number is graded by [`clock_hold`](../clock_hold/README.md).
 
 ## Mutants
 
@@ -89,14 +107,18 @@ pass every short leg.
 | 17 | the selected CRF's lock-gain edge dropped (#761) | `--crfloss` | CRF return: one request at the sink's re-lock |
 | 18 | the selected CRF's lock-loss edge dropped | `--crfloss` | CRF loss: one request at the sink's timeout |
 | 19 | the meter given the parser's one index, the highest match (#948's defect) | `--shared` | SHARED: the meter locked on listener 0 while listener 1 shares its stream |
+| 20 | the render queue not told of the hold (#1335) | `--hold` | hold: the queue refuses no PDU for its timestamp |
+| 21 | the servo given the rate in the hold | `--hold` | hold: the servo keeps its trim |
+| 22 | the servo not told that the reference is lost | `--hold` | lost: the servo holds over |
+| 23 | the render queue not told of the talker's `tu` (#1335) | `--tu` | tu alone: the queue refuses no PDU for its timestamp |
 
 ## Running
 
 `make` builds the leg and runs `mclk_mutants.py`, which builds the schemata
 and runs the three legs, the controls and the mutants `SIM_JOBS` at a time
-(default 4). The suite took 438 s under GNU make 4.3 (31 of 31); leg A,
-about 20 simulated seconds, is its critical path. `make mclk` runs leg A alone; `./obj_mclk/Vmilan_dp_mclk --b`
-and `--c` run the others.
+(default 4). The suite took 438 s under GNU make 4.3, with 31 checks; it has
+41 now. Leg A, about 20 simulated seconds, is its critical path. `make mclk`
+runs leg A alone; `./obj_mclk/Vmilan_dp_mclk --b` and `--c` run the others.
 
 ## Limits
 

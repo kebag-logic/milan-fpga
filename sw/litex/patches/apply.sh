@@ -8,6 +8,8 @@
 #                                            milan_soc.py --gtx-tx-invert)
 #   0007-liteeth-gmii-rx-capture.patch -> liteeth (resetless GMII RX pad capture;
 #                                         sampled reset masks valid/data after it)
+#   0008-liteeth-crc-checker-one-word-frame.patch -> liteeth (a frame that ends on its first
+#                                         word leaves nothing in front of the next one)
 #   0004-vexiiriscv-baremetal-variant.patch -> litex (RV32I, M-mode-only CPU variant)
 #   0006-bios-dispatch-hook.patch -> litex (per-line service and link guard)
 #   0005-vexiiriscv-cacheless-litex.patch -> pythondata-cpu-vexiiriscv (connect the
@@ -35,6 +37,7 @@ REV=""
 SERIES=(
     "liteeth 0002-liteeth-gmii-tx-clk-invert.patch"
     "liteeth 0007-liteeth-gmii-rx-capture.patch"
+    "liteeth 0008-liteeth-crc-checker-one-word-frame.patch"
     "litex   0004-vexiiriscv-baremetal-variant.patch"
     "litex   0006-bios-dispatch-hook.patch"
     "pythondata_cpu_vexiiriscv 0005-vexiiriscv-cacheless-litex.patch"
@@ -75,8 +78,8 @@ apply_all() {
         fi
         echo "[patches] $file -> $root"
         if ! git -C "$root" apply --check "$HERE/$file" 2>/dev/null; then
-            echo "[patches]   ERROR: does not apply to a pristine $key." >&2
-            echo "[patches]   Re-diff against the new tree and refresh $file" >&2
+            echo "[patches]   ERROR: does not apply to the current $key tree. The patches before it are applied." >&2
+            echo "[patches]   Either somebody changed these lines there, or upstream did: then refresh $file" >&2
             echo "[patches]   (sw/litex/patches/README.md has the procedure)." >&2
             return 1
         fi

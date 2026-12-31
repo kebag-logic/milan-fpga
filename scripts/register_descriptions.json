@@ -209,7 +209,7 @@
             ],
             [
               "`RX_ERROR_BAD_FCS`",
-              "LiteEth `crc_errors` (CRC32 checker): each wrong FCS, also of a fragment too short to leave the MAC. In an image from before #1292 it always reads 0",
+              "LiteEth `crc_errors` (CRC32 checker): a received frame whose FCS comparison fails, also a fragment of 1 to 4 octets, which never leaves the MAC. Four octets of 0 are the right FCS of no data and do not count. The error at which the 32-bit count in the MAC wraps to 0 is lost (#1299). In an image from before #1292 it always reads 0. In one with #1292 but without #1297 a fragment of one octet damaged the next frame, and only that one was counted",
               "✅"
             ],
             [
@@ -797,7 +797,7 @@
               "`[7:0]`",
               "8",
               "selected `lead_o` byte",
-              "Frames queued past the frame every interface has read: the newest frame the stream wrote, less that one; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz)",
+              "Frames queued past the frame every interface has read: the last frame of the PDU the stream wrote last, less that one, so it falls when a PDU goes further back than the one before it; 0 with none queued; saturates at 255 (the queue is 128 frames deep at 48 kHz)",
               "0"
             ],
             [
@@ -3896,9 +3896,9 @@
     },
     "CHMAP_STAT": {
       "name": "Channel map status",
-      "purpose": "Committed and refused map-word writes.",
+      "purpose": "Map-word writes passed on to the maps, and refused.",
       "fields": {
-        "CHMAP_COMMITS": "map commits (currently CSR only, wraps)",
+        "CHMAP_COMMITS": "CSR writes passed on to the maps: enabled and not entity-locked at the register edge (wraps). A lock that arrives one clock later, a busy map or a place outside the map can still stop the write",
         "CHMAP_REFUSED": "CSR writes refused while disarmed or entity-locked (saturates)"
       },
       "notes": []

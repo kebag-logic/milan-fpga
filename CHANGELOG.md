@@ -10,6 +10,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 
 - **[Unreleased - wrong FCS](#unreleased---wrong-fcs)** -- Damaged received frames are dropped.
 - **[Unreleased - a wrong FCS is counted](#unreleased---a-wrong-fcs-is-counted)** -- It never was before.
+- **[Unreleased - a fragment of one octet](#unreleased---a-fragment-of-one-octet)** -- Spares its follower.
 - **[Unreleased - Sync at half the interval](#unreleased---sync-at-half-the-interval)** -- Followed, and now checked.
 - **[Unreleased - playback delay, new grandmaster](#unreleased---playback-delay-new-grandmaster)** -- 16 frames.
 - **[Unreleased - counters notices on the cable](#unreleased---counters-notices-on-the-cable)** -- Waits 1007 ms.
@@ -17,6 +18,7 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - **[Unreleased - a REBOOT waits for the save](#unreleased---a-reboot-waits-for-the-save)** -- Then reloads.
 - **[Unreleased - counters notices a full second apart](#unreleased---counters-notices-a-full-second-apart)** -- Full 1000 ms.
 - **[Unreleased - counters notices after 25 days](#unreleased---counters-notices-after-25-days)** -- Sent at once.
+- **[Unreleased - gPTP pin 24e1d387](#unreleased---gptp-pin-24e1d387)** -- No false turnaround across a step.
 - **[Unreleased - gPTP pin 488cca09](#unreleased---gptp-pin-488cca09)** -- A neighbor's clock step keeps asCapable.
 - **[Unreleased - gPTP pin 20a12f58](#unreleased---gptp-pin-20a12f58)** -- Below -150 ns clears asCapable.
 - **[Unreleased - gPTP pin da2c4146](#unreleased---gptp-pin-da2c4146)** -- A cut Announce frees its context.
@@ -113,6 +115,15 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - The datapath drops them now, see #1035.
 - A MAC restart can still add one error (#1299).
 
+## Unreleased - a fragment of one octet
+
+- #1297: a fragment of one octet stayed in the MAC.
+- It then stood in front of the next frame.
+- So that good frame got a wrong FCS.
+- Now the MAC drops the fragment at its end.
+- It counts as one wrong FCS.
+- A LiteEth patch does it: run `sw/litex/patches/apply.sh`.
+
 ## Unreleased - Sync at half the interval
 
 - #1086: Milan v1.3 allows Sync at half the interval.
@@ -186,6 +197,20 @@ The [archived throughput record](docs/history/v1/findings/PERFORMANCE_GOAL.md) p
 - Milan's one notification per second and descriptor stands.
 - Once in 49.7 days one may wait 4 s.
 - `GET_COUNTERS` always answered with the current counts.
+
+## Unreleased - gPTP pin 24e1d387
+
+- gPTP `24e1d387` brings PR #128, for #1337 and #1343.
+- A step of our clock can fall inside an exchange.
+- In our answer it falsified the turnaround time.
+- The neighbour then computed a wrong link delay.
+- Now such an answer gets no Pdelay_Resp_Follow_Up.
+- The neighbour counts one lost response.
+- In our own exchange a settime falsified our delay.
+- That could drop asCapable for two exchanges.
+- Now such an exchange measures nothing.
+- The last good delay stays.
+- The servo's steps and a settime from software count.
 
 ## Unreleased - gPTP pin 488cca09
 

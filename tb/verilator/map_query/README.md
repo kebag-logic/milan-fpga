@@ -9,7 +9,7 @@ warnings are fatal apart from the two waivers in `lint_waivers.vlt`, for signals
 
 **What this suite owns.** [`KL_map_query`](../../../hdl/milan/query/KL_map_query.sv) as a module: the answers to
 GET_AUDIO_MAP (IEEE 1722.1-2021 7.4.44, Milan v1.2 5.4.2.26), the page walk that makes them, and the wait that holds
-them. The map edits (ADD and REMOVE_AUDIO_MAPPINGS), the boot writer and the map restore stay in the datapath, and
+them. The map edits (ADD and REMOVE_AUDIO_MAPPINGS), the boot writer and the map restore are in `KL_chan_maps`, and
 their benches are `milan_dp`'s. The path through the processor to the wire is `milan_dp`'s as well.
 
 ## Contents
@@ -124,6 +124,6 @@ Each change takes effect at the next `make`.
 
 ## The name map
 
-[`move_proof/p4.map`](move_proof/p4.map) names each variable and net the moved lines declare, then its new path under
-`u_map_query`. `scripts/probe_paths.py --map` reads it, so a bench or a waiver that still names an old path is
-reported against its new one. This suite does not read it.
+[`move_proof/p4.map`](move_proof/p4.map) names each variable and net of the moved lines that the module still has, then its path
+in the datapath, under `u_chan_maps.u_map_query`. `scripts/probe_paths.py --map` reads it, so a bench or a waiver that still
+names an old path is reported against its new one. This suite does not read it.

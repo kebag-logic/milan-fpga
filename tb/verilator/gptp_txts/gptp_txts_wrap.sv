@@ -112,6 +112,9 @@ module gptp_txts_wrap #(
     input  wire signed [31:0] phc_adj_ovr_i,
     input  wire        phc_load_i,
     input  wire [63:0] phc_tod_wr_i,
+    //! a step by the servo's way, from the bench: the engine's own steps go in beside it
+    input  wire        phc_adjust_i,
+    input  wire [63:0] phc_offset_i,
 
     //! FAULT INJECTION, observer side only: hold the observer's view of
     //! `phy.sink.valid` low for the cycles this is asserted. It models a
@@ -196,6 +199,8 @@ module gptp_txts_wrap #(
   logic signed [31:0] adj_w, adj_eff_w;
   logic               step_we_w;
   logic        [63:0] step_w;
+  logic               adjust_w;
+  assign adjust_w = step_we_w | phc_adjust_i;
   assign adj_eff_w = phc_adj_ovr_en_i ? phc_adj_ovr_i : adj_w;
 
   timestamp_counter #(
@@ -210,8 +215,8 @@ module gptp_txts_wrap #(
       .adj_i                (adj_eff_w),
       .tod_wr_i             (phc_tod_wr_i),
       .cmd_load_i           (phc_load_i),
-      .offset_i             ($signed(step_w)),
-      .cmd_adjust_i         (step_we_w),
+      .offset_i             ($signed(phc_adjust_i ? phc_offset_i : step_w)),
+      .cmd_adjust_i         (adjust_w),
       .cmd_snapshot_i       (1'b0),
       .timestamp_out        (phc_ns_o),
       .tod_snapshot_o       (),
@@ -286,7 +291,7 @@ module gptp_txts_wrap #(
       .phc_incr_eff_ns_i(phc_incr_i),
       .phc_adj_eff_ns_i (adj_eff_w),
       .phc_load_eff_i   (phc_load_i),
-      .phc_adjust_eff_i (step_we_w),
+      .phc_adjust_eff_i (adjust_w),
       .phc_adj_o        (adj_w),
       .phc_step_we_o    (step_we_w),
       .phc_step_o       (step_w),

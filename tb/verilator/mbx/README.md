@@ -1,16 +1,26 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # mbx: the packet-mailbox fabric skeleton, through both bus adapters
 
-`make` builds and runs five things, exit 0 = all green:
+`make` builds and runs eight things, exit 0 = all green:
 
 1. `run-wb`: the checks of [`suite.hpp`](suite.hpp) on `KL_mbx` behind
    `KL_mbx_wb` (Wishbone, the on-chip RISC-V's bus), then the bound-talker
    table's timing checks, which need a stream that can stall, and last the
-   receive side's and the register read's (#870), over every clock before;
+   receive side's and the register read's (#870), over every clock before.
+   Registers are also written and read as close together as the adapter
+   allows, and across a reset ([`suite_access.hpp`](suite_access.hpp), #1321).
+   From request to request that is two clocks after a write and three after a
+   register read on Wishbone, as for every access of the suite. On AXI4-Lite
+   it is three for a write behind any access, four for a read behind a write
+   and five for a read behind a read; the suite's single accesses there come
+   later. Even two clocks can hide a write that lands a little late: only
+   `run-decode`, at the mailbox's own port, sees one clock;
 2. `run-axil`: the same checks on `KL_mbx` behind `KL_mbx_axil` (AXI4-Lite,
    a hard core's bus), then the adapter's own handshake checks
    ([`axil_checks.hpp`](axil_checks.hpp));
-3. `run-cosim`: the control-plane firmware (ADP and ACMP) run on the RTL
+3. `run-wrap`: the same checks with the mailbox inside the control host
+   interface wrapper (`KL_chi_top`, #1096), through each adapter;
+4. `run-cosim`: the control-plane firmware (ADP and ACMP) run on the RTL
    and on the host model, one scenario, compared frame by frame; the
    firmware library is rebuilt when any firmware source or header changes,
    and the binary relinked whenever the library is newer, so a firmware-only
@@ -19,12 +29,14 @@
    `third_party/tsn-c-stack` (the firmware library, `run-cosim` and
    `run-if2`), so whichever runs alone refuses a checkout off its gitlink or
    differing from it before building it;
-4. `run-if2`: the same checks on the contract elaborated for two AVB
+5. `run-if2`: the same checks on the contract elaborated for two AVB
    interfaces (`gen_mailbox.py --variant-interfaces 2`, written into
    `obj_if2/gen`, never the tree), through both adapters and on the host
    model ([`model_main.cpp`](model_main.cpp)), so the own-MAC and
    bound-talker checks run on two real interfaces;
-5. `dma-mutants`: `run-dma`, the split placement's record mover
+6. `mutants-quick`: fourteen planted RTL defects, each caught by the check it
+   names ([`mutants.py`](mutants.py), see below);
+7. `dma-mutants`: `run-dma`, the split placement's record mover
    ([`KL_mbx_dma`](../../../hdl/milan/mailbox/KL_mbx_dma.sv), #665) on its own
    bench ([`dma_main.cpp`](dma_main.cpp)): its host port answered by a model
    of `KL_mbx`'s as merged (one request, none until its answer; a register
@@ -42,7 +54,15 @@
    check it names, `cpu-answer-one-cycle` among them: the one-cycle answer
    routing that `KL_mbx`'s two-cycle register read broke; and
    `ring-address-a-step-behind`, the ring address register a word behind its
-   index (#927).
+   index (#927);
+8. `run-decode`: the register decode and access of the emitted `KL_mbx.sv`
+   against the contract (#1321, [`decode_check.py`](decode_check.py),
+   [`decode_main.cpp`](decode_main.cpp)). It runs on five contracts, because
+   a decode can be right for the tree's and wrong for another the generator
+   accepts: the tree's, two interfaces, a half-empty bound-talker table, a
+   publication block at another base, and tables of five entries with the other
+   two blocks at another base. [Its checks](#the-decode-on-its-own) and
+   their planted defects are below.
 
 `make census` runs [`publication_census.py`](../../../sw/mailbox/publication_census.py)
 `--check --selftest` (#665, comments 6092086337, 6094461419, 6097292237 and
@@ -88,11 +108,13 @@ sv2v and Yosys on `PATH` (or named by `SV2V=` and `YOSYS=`) at the versions
 it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
 sets how many copies elaborate at once (2).
 
-`make mutants` runs [`mutants.py`](mutants.py), every planted RTL defect in
+`make mutants` runs [`mutants.py`](mutants.py), every planted defect in
 its table; the default `make` runs fourteen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
 the face block, one per timing cut of #870, the held frame's of #917 and the
 merge's MRP first of #1109, `--quick`; `QUICK` in `mutants.py` lists them).
+Both first look for the text of every planted defect, and stop with an error
+when one is missing.
 
 The contract is [`sw/mailbox/mailbox.yaml`](../../../sw/mailbox/mailbox.yaml);
 the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
@@ -102,7 +124,8 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[The top and the bench](#the-top-and-the-bench)** -- One KL_mbx behind the adapter HOST_P selects, driven a clock at a time through real bus handshakes.
 - **[What the checks expect](#what-the-checks-expect)** -- Each check group and the contract sentence it grades; the same checks also grade the host model; the AXI4-Lite build adds the handshake rules.
 - **[The co-simulation](#the-co-simulation)** -- The firmware on the RTL and on the model, one scenario, the same frames at the same millisecond.
-- **[Planted defects](#planted-defects)** -- Every RTL defect of the table in a scratch copy, each caught by the check it names, after two positive controls; fourteen run in the default make.
+- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; fourteen run in the default make, without the controls.
+- **[The decode on its own](#the-decode-on-its-own)** -- Every word of the window against the contract, and accesses at successive clocks, with no adapter in between.
 - **[Run](#run)** -- The make targets.
 
 ## The top and the bench
@@ -174,13 +197,14 @@ filter table. Register offsets and field positions are the generated
 | Q22, Q23 | the table's interface, on the RTL only (lane F3 round 4, R530-2-F1): on each interface, a bound talker's ENTITY_AVAILABLE with another talker's frame on another index right behind it, so the next frame is presented at the verdict, passes alone with the record's IF its own; with two interfaces, Q19 again on every interface past the first, the owed copy gating that interface's entry |
 | Q11 | the MAAP DEFEND (IEEE 1722-2016 B.2.1): a DEFEND to the own MAC delivered whole and uncounted; a PROBE, an ANNOUNCE and every reserved message_type there, and a DEFEND to a foreign unicast, never delivered and counted once each; a DEFEND to the own MAC for a range beside this entity's dropped uncounted; a multicast DEFEND still delivered; a DEFEND cut at byte 14 (no message_type: counted) and at byte 15 (no range: uncounted), then the next DEFEND delivered |
 | D0, D1 | the ring fills to its last whole record; a frame the space cannot hold, or one over the channel's limit, counts in RX_DROP and never touches an unread record |
+| N0 | RX_DROP, RATE_DROP, TX_ERR and RX_PASS of every channel by value (#1321), each count of a channel different from its other three |
 | T0, T1 | the token bucket and its refusal (#917): a burst of its depth passes, the frame past it is held (RX_HEAD covers the burst only) and committed at the next refill, not before, RX_HEAD then covering it, byte for byte and with the NOW_MS of its arrival, and only the frame behind it counts in RATE_DROP; the held frame spends the refill's token, so the next frame is held in its turn; then one frame per refill period, the next held and the one behind it refused, which never reaches the ring |
 | B0 to B4, B7 to B9 | the held frame (#917; #665 ruling item 2), on the AECP channel: fifty READ_DESCRIPTOR commands sent one in flight (#917's workload; a pipelining controller's second command behind a held one is refused), each at line rate as the one before it is delivered, all delivered, in order and byte for byte, none counted anywhere, the burst at once and every later one within one refill period, with no IRQ_STATUS.ERR (B0); three commands back to back on one token: the first delivered at once, the third, behind the held second, dropped and counted in RATE_DROP with ERR, the second delivered at the next refill, the third never (B1); a controller sending a command a millisecond, one in flight, losing none of a hundred (B2, the hardware finding); a reset forgetting the held command, the bucket full again (B3); a tail ahead of RX_HEAD inside the held record leaving no free word, the next frame in RX_DROP, and the held record committed whole once the tail is back in range (B4); the ring filled to room for one more record, which the held one takes: the frame behind it counted in RX_DROP and not RATE_DROP, every unread record and the held one byte for byte (B7); a frame the identity term refuses, one cut inside target_entity_id and one ending before the subtype behind a held one, counted nowhere and setting no ERR, the held record then committed whole (B8); a frame held when FILTER_EN closes its channel committed at the next refill, and nothing more taken or counted (B9) |
 | X0, X1 | TX records leave byte for byte under backpressure, in commit order between ATDECC and MAAP channels; a wrong KIND, non-zero reserved bits in word 1, an unknown interface, a short or long LEN, or a payload past TX_HEAD is refused once and flushes the ring |
 | X2 | MRP first, then commit order across the other channels (#1109): ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave 1, 1, 2; after an SRP frame, AECP, ACMP, ADP leave as committed; SEQ 0xFFFF before 0x0000; equal SEQs by channel index, not from the channel served last; behind a stalled ACMP frame, two SRP records committed after ACMP, AECP and MAAP records leave next, the rest as committed, every frame whole |
 | X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole. A reset while an AECP frame is part sent: nothing leaves after it until a record is committed, no byte of the cut frame leaves again, and an ADP frame part sent then, with ACMP and SRP records committed behind it, leaves as ADP, SRP and ACMP, each whole |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
-| E0 to E2 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting |
+| E0 to E3 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting; the register LINK reads each interface's level (E3, #1321) |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
 | K0 to K2 | no TICK while TICK_CTL.EN is clear; one per period; ticks counted while the ring is full post as one record with the count; clearing EN stops them |
 | G0 | GM_HI and DOMAIN read the snapshot GM_LO took |
@@ -189,6 +213,9 @@ filter table. Register offsets and field positions are the generated
 | V0, V1 | on the RTL only (#870): thirteen frames queued back to back, every verdict among them (committed, RX_DROP for max_frame_bytes, FILTER_MISMATCH, refused by its identity term, held for the next refill, RATE_DROP behind the held one): a verdict for each, the next frame's first byte offered in both cycles of every verdict before it, each counter moved once and each committed record once, the held one at the refill, byte for byte and in order (V0); the next frame's first byte taken 6 clocks after a stored (committed or held) frame's last byte and 4 after any other's, one more than an unregistered verdict (V1) |
 | B5, B6 | on the RTL only (#917): a refill landing in the clock of a stored frame's first header word, of its second, and in the clock after them with the frame held, each committing it then, once, nothing refused (B5); and, over every clock of every check before it, no channel holding a frame while its bucket holds a token, and the checks did hold frames (B6) |
 | S0 | on the RTL only (#870): every word of the host window read, none setting two selects of the read multiplexer, its registers one and its holes none; and, last, over every register read of every check, none set two |
+| Y0 | on the RTL only (#1321): every access of Y1 to Y3 reached the mailbox as early as the adapter allows, on every interface: the clocks between the requests at the mailbox's port are those of `run-wb` above |
+| Y1, Y2, Y3 | on the RTL only (#1321), with the accesses that close: a register read behind its write gives the new value (Y1); of two writes to one register the later stays, and a run of writes lands in every register (Y2); BUSY read behind a commit, a commit behind a commit refused and counted, ERR read behind its clear (Y3) |
+| Y4 | on the RTL only (#1321): a write that a reset cuts in any of its clocks leaves nothing behind |
 | U0 | on the RTL only, last, over every clock of every check before it (#870): no receive ring word is written while the head the core sees that cycle covers it, and the checks did write ring words and move heads |
 | P0 to P5 | the publication block (lane F-INT, #665 comments 6088423771 and 6092086337; the source entries, contract 2.4, #799): every register and every field of `pub_o` 0 after reset; each register keeps its fields only, at its own interface, source and sink; each field drives its own output, each source's `SRC_SID_HI:SRC_SID_LO` on `src_sid`, one source's DA gate, licence or declaration bit or one sink's bound or started bit moving only its own; the stream_id taken (`sid` while `sid_valid`) only while `SID_VALID` is set, `BOUND` apart, in the firmware's write order never half written, and kept through a write that moves `STARTED` alone; a hole of every interface block, an entry's fourth word and the blocks of interface indices the build lacks read 0 and move nothing, uncounted; a partial strobe refused and counted; a reset clears the block |
 | F0 to F10 | the face block (contract 2.3, #665 comments 6409739310 and 6410169666): every register, port, request and commit 0 after reset; each setting, request and entry register keeps its own fields only, per interface and entry; each field on its own field of `face_o` or of a window's port, for its own interface; `F_COMMIT.GO` raises `fw_send_o` and `F_STATUS.BUSY` on its interface only, every setting write and a second commit refused and counted while `BUSY`, the settings held, and only that interface's acknowledgement taking it; each window's `GO` opening its request with the next tag, a request write and a second `GO` refused while it is open, an answer under another tag, another interface's or with none open discarded, the answer under its tag closing it as `DONE`, the wait bound closing it as `TIMEOUT` and a late answer discarded, no window moving another; a hole and an interface the build lacks reading 0; a partial strobe refused; each face event posting its record with `COUNT` and `NOW_MS`, a full ring coalescing each source, the counter change once per descriptor per holdoff epoch, an unknown descriptor as `ALL`; a reset clearing every face register, port, open request, commit and pending event |
@@ -241,11 +268,12 @@ stream about 13 clocks after the first one's last byte.
 `mutants.py` copies the RTL to a scratch directory, writes one defect into
 the copy, builds this suite with the Makefile's own recipe
 (`make print-vflags`) through the adapter the arm names, and requires exit 1
-with a `[FAIL]` naming the arm's check. Both adapters' unmodified builds run
-first as positive controls. An arm can name two interfaces: its copy then
-holds the contract's two-interface package, skeleton and header, which the
-generator writes over it, and that variant's two unmodified builds run as
-controls too.
+with a `[FAIL]` naming the arm's check. An arm can name two interfaces: its copy
+then holds the contract's two-interface package, skeleton and header, which the
+generator writes over it. The unmodified builds run first as positive controls,
+four in the full campaign: both adapters, with one interface and with two. The
+fourteen of the default `make` (`--quick`) run without them, right behind the
+suite itself. Two arms change a header of the bench, not the RTL.
 
 | Arm | Defect | Caught by |
 |---|---|---|
@@ -471,6 +499,120 @@ held flag as the registered one does. The model's twin of the first is
 | `rx-refused-behind-held-counted` | a frame the filter refuses behind a held one counted in RATE_DROP | B8, counted nowhere |
 | `rx-release-gated-on-open` | the held record's commit waits for an open channel | B9, committed at the next refill |
 | `rx-refill-in-the-header-clock-missed` (+`-axil`) | a refill in the clock of the header writes not seen: the frame held beside the token it brings | B5, committed then (and B6) |
+
+The register access (#1321) adds three on AXI4-Lite and three on Wishbone. The first two act
+in the two clocks after an answer, where only a write that stood on the bus
+before that answer has its request. The older checks find the first and the
+third as well (A7 sends writes as close, for the adapter's handshake); the
+second only Y3 finds. The three on Wishbone are in what a read answers.
+Two more are in the bench and show that it notices when its accesses are no longer that close:
+
+| Arm | Defect | Caught by |
+|---|---|---|
+| `axil-write-behind-a-write-lost` | a write right behind another is answered and not done | Y2, the later of two writes stays |
+| `axil-commit-behind-a-commit-taken` | a commit right behind a commit is not refused | Y3, BUS_ERR and ERR (no other check fails) |
+| `axil-reset-keeps-a-whole-write` | a reset keeps a write whose AW and W are both taken | Y4, the write is gone |
+| `top-two-counters-of-a-channel-exchanged` | RATE_DROP and TX_ERR of the last channel each give the other's count, their selects right | N0, both counters by value (no other check fails) |
+| `top-link-reads-down` | LINK reads 0 | E3, each interface's level (no other check fails) |
+| `top-pub-hole-keeps-the-answer-before` | a hole of the publication block gives the answer of the read before it | P4, the holes read 0 (no other check fails) |
+| `bench-wb-run-pauses` | the bench leaves a clock without a request behind each Wishbone access | Y0, each request's clock (no other check fails) |
+| `bench-axil-run-waits` | the bench holds an AXI4-Lite write back until the response before it | Y0, each request's clock (no other check fails) |
+
+On Wishbone Y1 to Y4 have no defect of their own: every access of the suite
+already comes in the clock after the last answer, and the adapter holds no
+write that a reset could leave behind.
+
+The shorter register read (#1321: reads decode by bit fields, and each of four
+groups has an answer register) adds two, both through both adapters:
+
+| Arm | Defect | Caught by |
+|---|---|---|
+| `top-read-group-left-out-of-the-answer` (+`-axil`) | the answer ORs three of the four groups | F1, each face entry reads back what was written |
+| `top-read-group-keeps-its-last-word` (+`-axil`) | group 1 keeps its word while a face entry, a word of group 3, is read | F1, each register keeps its own fields only |
+
+A word in a wrong group reads right, because the answer ORs the groups. That
+arm is the generator's (`gen_mailbox.py --selftest`, "skeleton read
+multiplexer with a word in another group"). Three older arms plant into the
+read decode's new lines. In the two that leave an interface unchecked, the first
+interface the build does not have answers as interface 0. The suite reads
+registers of different groups in only a few orders; `run-decode` reads each
+stored register behind each other one (its check P).
+
+## The decode on its own
+
+`run-decode` builds `KL_mbx` alone, with no adapter, and puts every word of the
+window on its host port. What each word must do comes from the contract, never
+from the generator that wrote the decode. Of the generator it asks only the
+number of each named read select.
+
+| Check | What it expects |
+|---|---|
+| W | with a write on the port: the write decode of the bound-talker, publication and face blocks names the register, interface and entry the contract has there; a word of a transmit ring writes that word of that ring with that data, and every other word none; a read, and a write with any strobe missing, writes no ring |
+| R | the same three blocks' read decode, a clock after the request; a word of the event ring or of a receive ring reads that word of that ring, the answer is what stands there, and it is no register read; every other word reads no ring, and no write does, whole or with a strobe missing |
+| S | the read select with this register's name is set, and no other; at a word that no host may read, none |
+| G | GM_HI and DOMAIN keep the grandmaster that the last read of GM_LO showed: the identity and the domain change before a read and before a write of every word of the window, and only a read of the interface's own GM_LO takes the new ones |
+| L1 | a register read one clock after its write gives the new value |
+| L2 | writes at every clock each land, in the rising order of the registers and in the falling one, and the later of two to one register stays |
+| L3 | BUSY, BUS_ERR, ERR and EVT read one clock after the write that changes them |
+| L4 | a write in the last clock before a reset or in any clock of it is gone; one in the clock after it lands |
+| L5 | `irq_o` rises two clocks after the write that sets its cause or its enable, and falls two clocks after the one that clears it; the contract gives no number, this is the circuit's own |
+| L6 | a write of the MAAP range counts up to the clock of a frame's last byte, tried at thirteen clocks around it |
+| L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no register, a status neither, and gives no command. A word without a register answers 0, each time right after a read of ID, which is never 0 |
+| P | a stored register read behind a read of any other gives its own word alone: one holds ones and each other every second bit, for every ordered pair. The answer is the OR of four registers, and one that keeps an older word shows in it, also one that keeps it only while a word that is not zero is read |
+| Z | a reset of one clock clears the data port, whichever stored register was read last before it, and the port stays 0 until something is asked for again |
+| L8 | at every edge of all the others: a write or a ring's read is answered after one clock, a register's read after two, and nothing else is |
+
+What the checks look at, port by port. `run-decode` looks at the decode; what
+the mailbox does with a frame, a timer or a request is the suite's part. A dash
+says that none of them looks.
+
+| Port of `KL_mbx` | In `run-decode` | In the suite |
+|---|---|---|
+| `rst_n` | L4, Z | R0, B3, P5, F10, X3, Y4 |
+| `host_req_i` | L8: an answer for each request, and none without | every check |
+| `host_we_i` | W, R, L7 | every check |
+| `host_addr_i`, a write | W for the three blocks and the transmit rings; L7 for every word | R1, P1, F1 |
+| `host_addr_i`, a read | R for the three blocks and the rings the host reads; S for each register; G for the snapshot | R0, R1, S0, P4, F7 |
+| `host_wdata_i` | L1, L2, L7 for every stored register; W for the transmit rings | R1, P1, F1, X0 |
+| `host_be_i` | L7 for every stored register, GO and the timer's command; W for the transmit rings; L3 for BUS_ERR | R2, P4, F7 |
+| `host_ack_o` | L8 | every check |
+| `host_rdata_o`, a stored register | L1, L2, L7, P, Z | R1, P1, F1 |
+| `host_rdata_o`, a ring's word | R | Q0, E0, B0 |
+| `host_rdata_o`, a read-only register | BUS_ERR, BUSY, ERR, EVT, GM_LO, GM_HI and DOMAIN in L3, L4, L7 and G; of the others the select only (S) | ID, CAPS and NOW_MS R0; LINK E3; RX_HEAD and TX_TAIL T0, X1; EVT_HEAD H2; FILTER_MISMATCH Q9; the face block's status and answers F3, F4; the four counters of every channel N0 |
+| `host_rdata_o`, a word without a register | L7 | P4, F7 |
+| `irq_o` | L5, for ERR | R2 for ERR, F1 for a receive ring, E0 for the event ring |
+| `ms_tick_p_i` | - | M0, K0, T0 |
+| `rx_*` | L6, for the MAAP range | F0 to F2, C0 to C4, Q0 to Q23, V0, V1 |
+| `tx_*` | - | X0 to X3 |
+| `pub_o` | - | P2, P3, P5 |
+| `face_o`, `fw_send_o`, `fw_ack_p_i`, `fw_ctrl_ready_o` | BUSY after a commit in L3 and L4 | F2, F3, T2 |
+| the four windows' `*_req_o` and `*_ans_i` | BUSY after a GO in L3 and L4 | F2, F4, T0 to T2 |
+| `evt_i` | G, for the grandmaster's identity and domain | E0 to E3, G0, G1, F8, F9 |
+
+The suite builds the tree's contract and the one of two interfaces. So with
+eight talkers, with the moved base and with five sinks nothing looks at the dashes, and of a
+read-only register whose value the third column has, only the select is judged.
+
+A run counts only when each check has reported once and has compared something
+in as many different cases as the contract has. L8 has no such number: the bench
+counts its clocks apart from L8, and L8 must have compared once at each. Fourteen
+short or contradictory records show that nothing less is taken, each for its own
+fault.
+
+The planted defects run on one contract each, and each must fail exactly the
+checks it names. Two are in the generator's list of read selects, so the
+circuit and that list are wrong together: a register left out, and two
+counters at each other's address. Two are in the bench, which then leaves out
+the last word, or looks at an answer only when one is due: no check fails, and
+the record must have exactly the faults that follow. A run without all five
+contracts and all sixty defects does not start.
+
+Six defects stand in the contract of five sinks, because the other four cannot
+show them. There each publication and face table has sixteen entries: a span that
+is not rounded up to a power of two is the same number, and no entry lies past
+the last sink. And there the face block and the talkers' tables start at an even
+multiple of their stride, so with two interfaces an interface taken from the
+offset's low bit is the right one.
 
 ## Run
 

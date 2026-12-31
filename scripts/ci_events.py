@@ -176,7 +176,7 @@ PHYSICAL_GPTP_CONTRACT: YamlMap = {
     'if': "${{ needs.full-ci-gate.outputs.run_full == 'true' && (github.event_name == "
           "'schedule' || github.event_name == 'workflow_dispatch') }}",
     'runs-on': 'ubuntu-24.04',
-    'timeout-minutes': 145,
+    'timeout-minutes': 210,
     'steps': [   {'uses': 'actions/checkout@v4'},
                  {   'name': 'Fetch RTL dependencies',
                      'run': 'set -euo pipefail\n'
@@ -1241,6 +1241,15 @@ CARRIER_STEP_LISTS = {
          "run": (
              'python3 -I tb/verilator/ctrl_service_budget/egress_bound.py --selftest',
          )},
+        {"name": "CPU load and row gate",
+         "run": (
+             'python3 -I tb/verilator/ctrl_service_budget/load_grade.py --check',
+             'python3 -I tb/verilator/ctrl_service_budget/load_grade.py --selftest',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 1x1/1if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --check --point 8x8/1if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --load-only --point 8x8/2if',
+             'python3 -I tb/verilator/ctrl_service_budget/flip_grade.py --selftest',
+         )},
         {"name": "Datapath leg runner tests",
          "run": (
              'timeout -k 60 900 python3 tb/verilator/milan_dp/test_sim_pool.py',
@@ -2164,7 +2173,7 @@ def check_physical_gptp(c: Contract, wf: YamlMap, policy: str) -> None:
     c.item(len(run_steps) == 1 and set(run_steps[0]) == {"name", "run"}
            and normalize_script(run_steps[0].get("run", "")) == normalize_script(expected_run),
            RTL_FULL, "default Verilator shards must use the pinned default inventory command")
-    for token in ("physical-gptp", "--physical-gptp", "6900", "145", "nightly"):
+    for token in ("physical-gptp", "--physical-gptp", "10800", "210", "nightly"):
         c.item(token in policy, POLICY, f"must document physical gPTP policy token `{token}`")
 
 
@@ -7921,7 +7930,7 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#295 docs-check inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
-         "job `docs-check` must carry exactly 59 steps"),
+         "job `docs-check` must carry exactly 60 steps"),
         ("#295 docs-check-no-git inserted BASH_ENV writer breaks the sequence",
          _m_insert_step(DOCS, "docs-check-no-git",
                        {"name": "prep", "run": 'echo "BASH_ENV=$PWD/scripts/ci-bypass.sh" >> "$GITHUB_ENV"'}),
@@ -7935,7 +7944,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "job `elaborate` must carry exactly 23 steps"),
         ("#295 docs-check inserted step of benign content",
          _m_insert_step(DOCS, "docs-check", {"name": "tidy", "run": "true"}),
-         "job `docs-check` must carry exactly 59 steps"),
+         "job `docs-check` must carry exactly 60 steps"),
         ("#295 wire-accountability inserted step of benign content",
          _m_insert_step(DOCS, "wire-accountability", {"name": "tidy", "run": "true"}),
          "job `wire-accountability` must carry exactly 3 steps"),
@@ -7948,10 +7957,10 @@ def _carrier_step_list_arms() -> list[Arm]:
         ("#303 docs-check imported gPTP gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check",
                                  "check_gptp_docs.py --with-submodule")),
-         "job `docs-check` must carry exactly 59 steps, in the recorded order (found 58)"),
+         "job `docs-check` must carry exactly 60 steps, in the recorded order (found 59)"),
         ("#295 docs-check recognised step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_baremetal_only")),
-         "job `docs-check` must carry exactly 59 steps, in the recorded order (found 58)"),
+         "job `docs-check` must carry exactly 60 steps, in the recorded order (found 59)"),
         ("#295 elaborate patch-series step removed",
          (lambda w: _strip_steps(w, ELABORATE, "elaborate", "apply.sh")),
          "job `elaborate` must carry exactly 23 steps, in the recorded order (found 22)"),
@@ -7969,7 +7978,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          "(`Bare-metal scope gate`) must carry no `if`"),
         ("#559 capture measurement gate removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_nvm_capture.py")),
-         "job `docs-check` must carry exactly 59 steps, in the recorded order (found 58)"),
+         "job `docs-check` must carry exactly 60 steps, in the recorded order (found 59)"),
         ("#559 capture measurement gate reordered",
          _m_swap_steps(DOCS, "docs-check", 26, 27),
          "job `docs-check` step 28 must be the step named `Capture measurement census and clock gate`"),
@@ -8009,7 +8018,7 @@ def _carrier_step_list_arms() -> list[Arm]:
          f"(`{EM_DASH_GATE_NAME}`) must carry no `if`"),
         ("#378 em-dash gate step removed",
          (lambda w: _strip_steps(w, DOCS, "docs-check", "check_em_dash.py")),
-         "job `docs-check` must carry exactly 59 steps, in the recorded order (found 58)"),
+         "job `docs-check` must carry exactly 60 steps, in the recorded order (found 59)"),
     ]
 
 
@@ -8553,7 +8562,7 @@ RV32_REQUIRED_STEPS = {
 def _rv32_sdk_arms() -> list[Arm]:
     """#504: missing provenance inputs, adoption guards and provisioning refuse."""
     arms = []
-    for path, jid, count in ((DOCS, "docs-check", 59),
+    for path, jid, count in ((DOCS, "docs-check", 60),
                              (ELABORATE, "elaborate", 23),
                              *((RTL_FAST, job, len(RTL_STEP_LISTS[(RTL_FAST, job)]))
                                for job in FIRMWARE_JOBS),

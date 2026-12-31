@@ -95,9 +95,9 @@ Runner diagnostics contribute no checks to `suite_tally.py`.
 | `obj_tspec8` | `sim_crf_licence.cpp` (`TSPEC_ONLY_TB`) | `endstation_ax7101_8x8`, eight AAF talkers of 8 wire channels and the CRF Media Clock Output, the `obj_crflic` compressed grid | #774: `[TSPEC]` alone on the largest shape. Every source is probed once, MAAP grants nine addresses, and each of the nine sources' Talker Advertise values must carry its own format's Table 4.4 TSpec: 217 for each AAF talker, 29 for the CRF output, MaxIntervalFrames 1. Its planted control is in `make crflic-mutants` |
 | `obj_sidmove` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_1x1_tdm8`, the shipping shape, AAF talker 0 and the CRF Media Clock Output, the `obj_crflic` compressed grid | processor #202: a peer takes the claimed MAAP block while the sources stream; each declaring source moves to a new Stream ID at its grant, and the AVTP stream_id on the wire, the PROBE_TX answer, GET_STREAM_INFO selector 2 and the Talker Advertise name each source's published `src_stream_id_o` before the move and after it. `make sidmove` runs it alone |
 | `obj_sidmove8` | `sim_sid_move.cpp`, `sidmove_probes.vlt` | `endstation_ax7101_8x8`, AAF talkers 0 and 1, talker 1's TCTX unique ID named, the same grid | processor #202 as above on the 8x8 shape: the processor's published ID outranks a named TCTX unique ID on the wire. `make sidmove8` runs it alone |
-| `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, and the window digest a move compares |
+| `obj_qseam`, `obj_qseam8` | `sim_query_seam.cpp` | `endstation_ax7101_1x1_tdm8` and `endstation_ax7101_8x8`, `CTRL_SPLIT_P = 1`, the datapath as the top | the four control windows at their seam, clock by clock: each beat's value and wait with the selector moved on the accepting edge, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and read-back maps on each port kind, software's write to a map around an edit, and the window digest a move compares |
 | `obj_qseamgm` | `sim_query_seam.cpp`, `qseam_gptp_peer.hpp` | `endstation_ax7101_1x1_tdm8`, `CTRL_SPLIT_P = 1`, the gPTP plane on at the `gptp` leg's 2 MHz model, a link peer | the same windows across one grandmaster change: GET_AS_PATH, the GET_AVB_INFO and GET_AS_PATH change pulses, the AVB_INTERFACE event's grandmaster term and GPTP_GM_CHANGED |
-| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one; two divisions of the audio MMCM; `gen_short_widths.py`'s two copies of the datapath, each with one bit too few | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`), its guard of the saved maps' numbers (`g_amr_shape_check`), of the MMCM's division, and of the bits that an output map's place stores for its owner and its cluster (`g_amap_owner_check`, `g_amap_cluster_check`): each build is refused, and by its guard's own message. `make run-refusals` |
+| `obj_refusals` | none: the elaboration must fail | `gen_uneven_shapes.py`'s 3 AAF listeners beside 4 talkers, and its 4 listeners beside 3 talkers, on 4 streams; `endstation_arty_4x4` with a deadline of the saved maps at 2001 ms: the writer's in both placements, the restore's two in the split one; two divisions of the audio MMCM; `gen_short_widths.py`'s two copies of `KL_chan_maps`, each with one bit too few | the two row guards of `milan_datapath` (`gen_guard_aaf_sink_rows`, `gen_guard_aaf_source_rows`) and its guard of the MMCM's division; those of `KL_chan_maps`: of the saved maps' numbers (`g_amr_shape_check`), and of the bits that an output map's place stores for its owner and its cluster (`g_amap_owner_check`, `g_amap_cluster_check`): each build is refused, and by its guard's own message. `make run-refusals` |
 | `obj_bootsa` | `sim_boot_sa.cpp`, `bootsa_probes.vlt`, `gen_boot_fw.py` | the `obj_gmstep` elaboration, product-default `endstation_ax7101_1x1_tdm8` with fabric gPTP at 2 MHz, its gPTP program generated for the config's station MAC | #839: from reset, through `milan_init()`'s own stage order and the firmware's own `configure_fabric()` and `entity_advertise()`, every frame at the MAC boundary carries the station MAC as its source address, up to and past the first ENTITY_AVAILABLE; see [the section below](#the-839-station-mac-from-reset-obj_bootsa). Its planted controls are `make bootsa-mutants` |
 | `obj_gptp` | `sim_gptp.cpp` | product-default `endstation_ax7101_1x1_tdm8`, fabric gPTP at 2 MHz | selected-peer Pdelay/Announce/Sync publication through CSR and AECP; GM-switch AVB_INTERFACE/CLOCK_DOMAIN counters and dirty notifications; per-descriptor one-second suppression and pending release; AAF+CRF `tu` wire propagation; bounded PathTrace, coherent cutover, and inert legacy writes; FPGA-gPTP #94: asCapable falls at a link loss, when LINK_CTRL[0] withdraws the link and when the link guard loses the receive clock, a link loss inside the Pdelay_Req cease ends it, and the countdown exit is unchanged; #843: every Announce the DUT sends as grandmaster carries clockAccuracy `0x22`, from an image made through the builder's options for this config |
 | `obj_gptplat` | `sim_gptp.cpp` | the `obj_gptp` elaboration with unequal ingress/egress latency corrections, running the `endstation_arty_current` config's image (`gptp_lat_ucode.hex`) | #358: each reconstructed timestamp moves by its own correction; #843: every Announce the DUT sends as grandmaster carries the Arty's clockAccuracy `0xFE` |
@@ -119,7 +119,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[The #858 ENTITY available_index (the AIDX section of obj_notify)](#the-858-entity-available_index-the-aidx-section-of-obj_notify)** -- READ_DESCRIPTOR(ENTITY)'s available_index against the last ENTITY_AVAILABLE on the wire, through advertisements, a departure and a re-enable, with its four planted arms
 - **[The #658 power-on audio maps (obj_dynmap)](#the-658-power-on-audio-maps-obj_dynmap)** -- The power-on maps on both ports, Milan 5.4.2.7 on a format change, the boot-window clip, a restored format and the window's guard arms, with the leg's planted controls.
 - **[The split placement's control path (obj_split, #665)](#the-split-placements-control-path-obj_split-665)** -- KL_mbx through KL_mbx_cdc to the CTRL_SPLIT_P = 1 datapath, end to end, with its planted defects and its make -j8 gate from a clean tree
-- **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, a grandmaster change with the gPTP plane on, the window digest a move compares, and eighty planted defects
+- **[The answer windows at their seam (obj_qseam, obj_qseam8, obj_qseamgm)](#the-answer-windows-at-their-seam-obj_qseam-obj_qseam8-obj_qseamgm)** -- The split datapath's control windows driven clock by clock as the all-fabric processor drives them: every beat's value and wait, a link edge's counter-change event, the GET_AVB_INFO snapshot, the map edit's claims, beats and stored maps on each port kind, software's write to a map on every clock around an edit that opens, is refused, gives up or commits, a grandmaster change with the gPTP plane on, the window digest a move compares, and ninety-two planted defects
 - **[The two-placement simulation (obj_twin_\*, #665)](#the-two-placement-simulation-obj_twin_-665)** -- One stimulus on the all-fabric and the split datapath, the split with its own firmware, compared protocol by protocol, with its ledger and owed rows, its per-half grades, twenty-one plants and what it finds
 - **[The split build's SRP transmit path (obj_srptx, #867)](#the-split-builds-srp-transmit-path-obj_srptx-867)** -- lwSRP's MRPDUs from the SRP ring to the MAC in the split build: their form, source address and timer spacing, a held MAC, the #608 stop, the licence at the policer and the stream frames' stream_id, with the egress error per MRP timer, twenty-seven plants, four controls, two off-grid controls and thirteen code mutants
 - **[The split image's audio maps on the render store (obj_twin_maps, #923)](#the-split-images-audio-maps-on-the-render-store-obj_twin_maps-923)** -- The platform firmware's ADD and REMOVE_AUDIO_MAPPINGS on the render map store through the EDIT window, the format verdict that follows them, a saved map restored at the next boot, and the planted defect #923 found
@@ -134,6 +134,7 @@ The separate `milan_dp_gptp` suite reuses this Makefile's physical recipe:
 - **[Check counts, before and after](#check-counts-before-and-after)** -- Per-leg check totals, with every row that was not re-measured after the last edit marked as such rather than projected
 - **[Render phase records from the mutation controls](#render-phase-records-from-the-mutation-controls)** -- The record the render mutation arm prints around each build and run it already makes: the fields, the fixed case labels, and the limits that keep it an observation rather than a result
 - **[Rules this suite is held to](#rules-this-suite-is-held-to)** -- The standing contract: gate on exit codes, never repoint a check to a structural zero without naming it as one, and never leave a check that passes vacuously
+- **[The name map of the channel maps](#the-name-map-of-the-channel-maps)** -- Each inner name's path under `u_chan_maps`, for the proof of the move and the probe-path check
 
 ## First AX7101 1x1 eight-channel run
 
@@ -337,7 +338,9 @@ The focused compilation limit is at most four jobs.
 Smaller positive `VERILATOR_JOBS` values remain available.
 
 The original fixed-window scenario spans 18.443565400 simulated seconds over 922178270 cycles.
-The opt-in extended target retains those windows.
+The opt-in extended target retains those windows and adds 3.5 s.
+Of these, 2.5 s are the settling under the peer.
+One second is the longer wait for the lost peer, up to its fifth missed answer.
 The default now ends transition windows upon observed public state.
 Polling uses AXI-Lite every simulated millisecond.
 Each reached transition gets another millisecond for packet/publication settling.
@@ -348,18 +351,21 @@ No physical clock, protocol timer, or comparison threshold changes.
 |---|---|
 | Geometry and initial audio | Clock measurement takes about 3.4 ms. Payload warm-up excludes 10 ms. The 20 ms audio window covers 160 PDUs and 960 samples. |
 | First Pdelay | Boot request occurs at 1.2 s. Inspection follows its response and Follow_Up, before the second request. |
-| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. The unchanged discontinuity holdover clears `tu` near 2.75 s. Stop on healthy CLKV, then compare GM/parent/delay/path through CSR and AECP. Original 1.8 s window remains the failure bound. |
-| Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`. |
-| Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The earlier acquisition requires approximately 0.43 s before that same request. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. |
+| Acquisition and public getters | Second exchange occurs at 2.2 s. Announce and Sync/Follow_Up select the GM at 2.25 s. Stop on the selected GM, with CLKV synchronised and `tu` still held. Then compare GM/parent/delay/path through CSR and AECP; each audio PDU from the first getter to 1 ms after the last answer carries `tu`, at least seven of them. Original 1.8 s window remains the failure bound. |
+| Backpressure | Wait for the next DUT Pdelay at 3.2 s. Every transmitted frame stalls for 64 cycles. Stop after a stalled PTP frame, then settle its response. The polling bound permits one unchanged Pdelay interval; the cadence tolerance remains unchanged. Every outgoing PDU carries `tu`. |
+| Settling under the peer | The new GM keeps `tu` at 1 for 2 to 2.25 s after its last step of the PHC. Stop when CLKV clears it, within 2.5 s, then compare the public state again. |
+| Healthy audio | Twenty milliseconds compares all eight channels, ordering, and certain `tu`, under the peer's GM. |
 | Sync loss | Last selected Sync expires after 375 ms. Loss starts after the last Sync, leaving about 300 ms. That expiry makes this station grandmaster. Stop on that public grandmaster state; the original 450 ms failure bound remains. |
-| Peer loss | Five unanswered request intervals must finish. After the successful 3.2 s request, these finish around 9.2 s. Stop only after public loss and the sixth unanswered request. The combined loss deadline is 6.05 s. Audio remains graded, with certain `tu` after the grandmaster change holdover. |
-| Recovery | Two fresh exchanges and selected Announce/Sync are required. Then Announce/Sync and the discontinuity holdover must complete. Stop on healthy public state within the original 3 s bound, then grade 20 ms of certain audio. |
-| Reset | Assert both resets during active traffic. Warm-reset public health can return after one exchange. Continue through two completed exchanges, at 1.2/2.2 s, to grade the reset epoch's one-second cadence. Require healthy public state within 3 s, then grade 20 ms of certain audio. |
+| Peer loss | Five unanswered request intervals must finish. After the successful 4.2 s request, these finish around 10.2 s. Stop only after public loss and the sixth unanswered request. The combined loss deadline is 6.05 s. The change to the own role holds `tu` for 2 to 2.25 s; both edges are timed. Audio remains graded, with certain `tu` after that. |
+| Recovery | Two fresh exchanges and selected Announce/Sync are required. Stop on the selected GM within the original 3 s bound, with `tu` held. Then grade 20 ms of audio that carries `tu`. |
+| Reset | Assert both resets during active traffic. Warm-reset public health can return after one exchange. Continue through two completed exchanges, at 1.2/2.2 s, to grade the reset epoch's one-second cadence. Require the selected GM within 3 s, with `tu` held, then grade 20 ms of audio that carries `tu`. The closing transmit-flag phase ends with `tu` clear. |
 
 The five missed intervals prevent a 600-second default run.
 Acquisition, recovery, and reset also require real Pdelay exchanges.
-The trimmed scenario requires 17.992742740 simulated seconds over 899637137 cycles.
-The closing transmit-flag phase adds four simulated seconds.
+The trimmed scenario requires 17.693807440 simulated seconds over 884690372 cycles.
+The closing transmit-flag phase adds three simulated seconds.
+This station takes the grandmaster role 375 ms after the last Sync.
+Its `tu` then clears within 2.25 s, so three seconds hold both.
 Consequently, the physical leg runs separately from the default sweep:
 
 ```sh
@@ -368,15 +374,16 @@ make -C tb/verilator/milan_dp_gptp VERILATOR_JOBS=4
 ```
 
 The wrapper calls the focused recipe and accounting regressions.
-The physical harness contributes 137 checks.
+The physical harness contributes 157 checks.
 Ten of them grade the transmitted flag words against Table 11-4.
 Setup-abort contributes six; two no-TX controls contribute twenty.
 The missing-response control contributes fourteen additional accounting checks.
 It preserves real unanswered requests and their failed response/publication assertions.
+The two controls of the recentre comparison contribute fourteen more.
 The unchanged acquisition deadline expires before the acquired-publication check.
 First-exchange, arrival and delay comparisons remain uncounted without an accepted response.
-Its separate deadline is 6900 seconds, including compilation.
-The four-core `ubuntu-24.04` job permits 145 minutes, including toolchain setup.
+Its separate deadline is 10800 seconds, including compilation.
+The four-core `ubuntu-24.04` job permits 210 minutes, including toolchain setup.
 Per-suite deadlines follow the [workflow policy table](../../../docs/testing/CI_WORKFLOWS.md#exhaustive-validation).
 [The #673 ruling](https://github.com/kebag-logic/milan-fpga/issues/673#issuecomment-6015726285) records the current increases.
 The [workflow policy](../../../docs/testing/CI_WORKFLOWS.md) assigns nightly and manual execution.
@@ -448,15 +455,23 @@ The 120-minute job keeps more than 30 minutes of margin on the same projection.
 That margin is smaller than the 50 percent spread between the fastest and slowest hosted runs.
 
 FPGA-gPTP #90 moved the asCapable loss to the fifth lost response.
-The current scenario therefore spans one more Pdelay interval, 899637137 cycles.
-Scaled by the cycle ratio 899637137/849624822, the two projections become 5347 and 5484 seconds.
-Those are 99.0 and 101.6 percent of the former 5400-second deadline.
-The hosted record already shows one 5400.003-second timeout of this suite.
+The scenario then spanned one more Pdelay interval, 899637137 cycles.
+Its two projections were 5347 and 5484 seconds.
+The hosted record already showed one 5400.003-second timeout of this suite.
 [#803](https://github.com/kebag-logic/milan-fpga/issues/803) therefore raised the deadline to 6900 seconds and the job to 145 minutes.
-The two projections are 77.5 and 79.5 percent of the new deadline, at most 80 percent.
+
+Two hosted runs of that scenario are known, both at `9f6eea14`.
+On 2026-12-30 the suite passed in 5597 seconds.
+Its physical simulation took 4465.75 of them.
+On 2026-12-29 the suite was cut at 6900 seconds, after at least 17.25 of 17.99 simulated seconds.
+Its simulation was therefore up to 1.60 times slower, about 7140 seconds in all.
+At that ratio its whole suite would have taken about 8900 seconds.
+[#1385](https://github.com/kebag-logic/milan-fpga/issues/1385) therefore raised the deadline to 10800 seconds and the job to 210 minutes.
 The job keeps its 30 minutes for toolchain setup and evidence upload.
-The 145-minute job keeps 53.6 to 55.9 minutes of margin on the same projections.
-A completed hosted run of the current scenario remains required to confirm the deadline.
+
+#1335 changed the phases, and the current scenario spans 884690372 cycles.
+By the cycle ratio, the two machines would take 5523 and about 8800 seconds.
+That is 51 and 82 percent of the deadline.
 
 The original spans remain explicitly available:
 
@@ -467,7 +482,8 @@ make -C tb/verilator/milan_dp_gptp extended
 ```
 
 Extended mode retains every original fixed-duration audio window.
-The 2026-09-11 extended run passed 137 checks in 3052.05 simulation seconds.
+The last extended run on record is of 2026-12-30: 157 checks, 0 failures.
+It spanned 21.943645840 simulated seconds over 1097182292 cycles.
 Both modes execute the same assertions and comparison thresholds.
 The new elapsed-interval assertion also checks five unanswered Pdelay intervals.
 Extended mode is excluded from the default sweep.
@@ -977,8 +993,8 @@ channel c at TDM8 serial slot c. The talker: `tb/verilator/capture_coherence`,
 the `milan_datapath` leg, decodes TDM capture slot c in stream channel c.
 
 **Failing arms.** `make dynmap-mutants` runs `dynmap_mutants.py`. It plants
-each defect in a copy of `milan_datapath.sv`, of `KL_map_records.sv` for the
-map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
+each defect in a copy of `milan_datapath.sv`, of `KL_chan_maps.sv` for the
+maps, of `KL_map_records.sv` for the map records' writer and restore, of `KL_pp_shadow.sv` for the device-face
 arbiter, or of the processor's `hdl/` tree for the volatile set, and builds
 the named leg through its own suite's recipe.
 That recipe keeps the leg's generated inputs (its ROMs, microcode and entity
@@ -1075,7 +1091,7 @@ the build fails.
 | 2 | dynmap | no clip after the restore: the window ignores a restored input format | `[DYNMAP] restored SPI 0: number_of_mappings` |
 | 3 | dynmap | no output clip: the window ignores a STREAM_OUTPUT row | `[DYNMAP] window, output row staged at 4 ch: capture RAM keys 0..7 hold the output map` |
 | 4 | dynmap | the boot writer never fills the crossbar RAMs | `[DYNMAP] power-on: render RAM keys 2..9 hold the input map` |
-| 5 | dynmap | the CSR writer is not held while the boot writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
+| 5 | dynmap | the CSR writer is not held while the boot writer is busy | `[DYNMAP] CSR hold, input: CSR refused in the window and for one sweep after CLOSED` |
 | 6 | dynmap | the input store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
 | 7 | dynmap | the output store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM` |
 | 8 | dynmap | the boot window ignores the CLOSED terminal | `[DYNMAP] CSR hold, input: CSR lands in both once the sweep after CLOSED has ended` |
@@ -1197,19 +1213,11 @@ the build fails.
 | 124 | drain (backend copy, `KL_nvm_backend.sv`) | the alarm revokes nvm_backed only on a heartbeat | `[DRAIN] a REBOOT after the give-up: the alarm alone makes the writer not live, before the next heartbeat, and the record stays pending` |
 | 125 | drain (backend copy, `KL_nvm_backend.sv`) | a running commit attests its capture, the firmware's attestation does not | `[DRAIN] a REBOOT during the starved write: the capture attested and the record dirty before the firmware starts the flash write` |
 
-**The hold's two RAM sites are equivalent on this shape.** The CSR writer's
-hold sits at four places: the input store, the output store and the two
-crossbar write muxes. The two store sites are planted alone and caught. The
-two RAM sites are not, because no stimulus on this shape can tell either one
-from its removal. Here the boot writer drives both crossbar write legs on
-every busy clock: all 8 input keys have a physical render key, and all 8
-output keys are dynamic. Each leaf's mux gives that leg priority over the CSR
-writer, so the RAMs drop a CSR write while the writer is busy, whether or not
-the RAM site is there. The RAM sites act only where the cursor leaves a leg
-idle: an input key with no physical render key, or a direction with no
-dynamic map (the Arty shapes' outputs). No leg grades that today. Removing all
-four sites at once is caught (the fifth dynmap row above, review R490-1's
-probe P1).
+**The hold is one decision.** `KL_chan_maps` takes or refuses a CSR write once,
+for the store and the RAM together (#1330). So one arm removes the hold's
+term, and both sides then take the write too early (row 5, review R490-1's
+probe P1). Two more arms let one store alone past it (rows 6 and 7), and the
+store then differs from the RAM.
 
 ### The channel-map records across a planted power cycle (`[MAPREC]`, #637)
 
@@ -1293,7 +1301,7 @@ and the window must hold exactly those bytes, every other record erased.
   reads busy, and neither done nor blank.
 
 **The seam checks.** Eight more cases each put one stimulus on one clock of
-the record engine. A change that moves the engine out of `milan_datapath.sv`
+the record engine. A change that moves the engine to another file
 must give the same outcome on the same clock. The bench reads the engine
 through `dynmap_probes.vlt`: its state, counts and millisecond counter, and
 the events each case aims at, which are the change that names a record and
@@ -1786,6 +1794,7 @@ the gather would prove nothing, so it is not run.
 | `[EVT]` | a link edge each way: one counter-change event naming AVB_INTERFACE 0, one clock after the edge, and LINK_UP or LINK_DOWN moving by one from its value just before the edge |
 | `[AVB]` | the GET_AVB_INFO snapshot: taken on the clock req rises on selector 0, so a later selector 1, or a selector 0 reached with req held, still serves the link that clock saw |
 | `[EDIT]` | ADD and REMOVE_AUDIO_MAPPINGS on port 0 of each kind: a duplicate REMOVE commits once, the same mapping twice in an ADD is one claim, the claimed side to another is refused, a phase-5 beat held for 16 clocks writes once on its first clock, and the map read back after every command |
+| `[CSR]` | software's write to a map, register window `0x900` (#1330): on each clock from before to after an edit's open, an open that is refused, a give-up and an ADD that commits another place, the crossbar's RAM and the store both take it or both refuse it. The clock is the one on which the write reaches the maps, counted from the edit's first request, and the clocks that refuse are compared with a list written by hand. So are the words: what each one must put into the crossbar and into the store. The ADD's own word must be in both after every write. One place of the input map and one of the output map; the 8x8 has no second input place that is rendered, so no ADD there |
 
 The claim is on an output's stream channel and on an input's cluster. Each
 port kind runs the same three commands on a power-on mapping. A REMOVE frees
@@ -1793,7 +1802,7 @@ it, an ADD with conflicting claims on the freed side is dropped, and an ADD
 puts the mapping back. Each map is read back from a fresh walk.
 
 The last line before the tally is a digest of every window output and every
-event output on every clock (FNV-1a). A move compares its digest with the
+event output on every clock, and of every register word read (FNV-1a). A move compares its digest with the
 parent's at the same shape. The `--` lines list each window's settled
 answers, so a digest that moved can be traced to the answer that moved it.
 
@@ -1861,12 +1870,15 @@ seen.
 
 ### Impact and check
 
-`make qseam-plants` runs `query_seam_plants.py`. It plants 80 defects in
-copies of the datapath, each one clock or one field: a window's live match
+`make qseam-plants` runs `query_seam_plants.py`. It plants 86 defects in
+copies of the datapath and of the modules under it, each one clock or one field: a window's live match
 removed, a serve stage skipped and every answer zeroed, the word left out of
 the counters match, the judge fixed, the event queue's pending bit and type,
 the link counters, the GET_AVB_INFO capture, and the edit window's verdicts,
-claims, commit, beat detection and stored maps on each port kind. One arm
+claims, commit, beat detection and stored maps on each port kind. Six plant
+in software's write to a map: taken while an edit is asked for, taken between
+the steps of a transaction, and on each side the word that reaches the
+crossbar alone or the store alone. One arm
 runs on the 8x8 only, where the output walk is longer than an input page.
 Twenty-seven run on the plane-on leg: the port never enabled; the GET_AVB_INFO
 and GET_AS_PATH snapshots never taken, stuck or read live; the path's tail
@@ -2669,7 +2681,7 @@ make -C tb/verilator/milan_dp srptx-mutants
 `make twin-maps` runs the split half's binary with `--maps`
 ([`twin_split.cpp`](twin_split.cpp), `maps_main`): the platform firmware
 boots on `tb_split_top` as the twin's split half does, and the bench sends it
-AEM commands through the MAC and reads the datapath's render map store,
+AEM commands through the MAC and reads the input maps' store,
 `amap_in_store_r` ([`twin_probes.vlt`](twin_probes.vlt) makes it readable;
 the RTL is unchanged). Each check prints PASS or FAIL with its label and words,
 and the binary exits 1 on any FAIL:
@@ -3147,7 +3159,7 @@ Each control must fail its named check:
 | the step empties the render stage (the effect of #387's retired re-base on the queue) | datapath | render: every PDU not presented was refused by the stage and counted once | the sweep |
 | the refused PDUs are not counted | render stage | render: every PDU not presented was refused by the stage and counted once | `gmstep-mutants` |
 | `tu` reaches the talkers four cycles late | clock validity | tu: set in the first cycle the bank names GM B | `gmstep-mutants` |
-| the plane's step does not re-arm the holdover | datapath | tu: held at least the 0.25 s holdover after the step | `gmstep-mutants` |
+| the plane's step does not re-arm the holdover | datapath | tu: held at least the 2 s holdover after the step | `gmstep-mutants` |
 | `tu` stops the talker | datapath | licence: the talker never pauses beyond four of its intervals | `gmstep-mutants` |
 | the grandmaster change stops the talker for good (the first detector pulse while the talker's gate is open: the GM A -> GM B event, not the boot pulse) | datapath | licence: the talker never pauses beyond four of its intervals | `gmstep-mutants` |
 | a gap in the presented frames leaves no counted slip | render stage | render: the refused PDUs' frames are one counted slip | `gmstep-mutants` |
@@ -3644,3 +3656,14 @@ The phase checks wiring; it does not grade media-loop settling.
 Run `python3 gmstep_mutants.py --slew` in `../milan_dp_gm_steps` for the connection controls.
 Tied-low input, missing tail and added addend delay must fail.
 These controls also belong to that suite's `make gmstep-mutants`.
+
+## The name map of the channel maps
+
+[`move_proof/p6.map`](move_proof/p6.map) pairs each register, memory and net that left `milan_datapath` for
+[`KL_chan_maps`](../../../hdl/milan/map/doc/KL_chan_maps.md) with its path under `u_chan_maps`. Its third column names
+the placement of a name that only one of them builds. `scripts/move_proof.sh --map` proved the move with it, and
+`scripts/probe_paths.py --map` reads it and reports a bench or a waiver that still uses an old name. This suite does not
+read it.
+
+To prove the move again, give the two commits, one per side, the map and a planted defect to `scripts/move_proof.sh`, as
+[Move proofs](../../../docs/testing/MOVE_PROOF.md) shows.
