@@ -93,7 +93,7 @@ IMAGE = HERE / "rv32_image"
 SHAPES = ("endstation_ax7101_1x1_tdm8", "endstation_ax7101_8x8")
 #: Every source of the composition, by tree: the ctrl set the platform links
 #: and lane F1's store with its LiteSPI port.
-CTRL_SOURCES = PORTABLE + ("plat/mbx_plat_mmio.c",)
+CTRL_SOURCES = PORTABLE + ("plat/litex_vexii/mbx_plat_mmio.c",)
 NVM_SOURCES = ("nvm_klj2.c", "nvm_store.c", "plat/nvm_flash_litespi.c")
 IMAGE_FLAGS = ("-DNDEBUG", "-ffunction-sections", "-fdata-sections", "-fno-pic", "-fno-pie")
 LINK_FLAGS = ("-march=rv32i", "-mabi=ilp32", "-nostdlib", "-nostartfiles", "-static", "-no-pie",

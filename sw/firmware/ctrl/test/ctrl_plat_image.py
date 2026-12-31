@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Kebag Logic
 # SPDX-License-Identifier: CERN-OHL-W-2.0
-"""Link the split platform's image (#665): plat/ctrl_plat_main.c's main, not a fixture's.
+"""Link the split platform's image (#665): plat/litex_vexii/ctrl_plat_main.c's main, not a fixture's.
 
 The composition is the one ctrl_srp_image.py --with-aecp --layout split links,
 F0-F5 and F1 with the entity-sized lwSRP pool, but its entry is the platform's
@@ -32,15 +32,18 @@ import re
 import sys
 from pathlib import Path
 
-from ctrl_build import CTRL, NVM_DIR, PORTABLE, STACK, Refusal, source
+from ctrl_build import CTRL, NVM_DIR, PLAT_INCLUDE_DIRS, PORTABLE, STACK, Refusal, source
 import ctrl_srp_image as image
 from ctrl_arms import lwsrp_pin
 from srp_arms import LWSRP_SOURCES, prepared
 import fw_rv32
 
 ROOT = CTRL.parents[2]
-PLAT_SOURCES = ("plat/mbx_plat_mmio.c", "plat/ctrl_mem.c", "plat/ctrl_plat_mmio.c", "plat/ctrl_plat_csr.c",
-                "plat/ctrl_plat_console.c", "plat/ctrl_plat_phy.c", "plat/ctrl_plat.c", "plat/ctrl_plat_main.c")
+#: The platform's sources in the image's link order: the soft-core back end's mailbox port, memory primitives and
+#: CSR port, the host-neutral platform (#1098), and the back end's entry.
+PLAT_SOURCES = ("plat/litex_vexii/mbx_plat_mmio.c", "plat/litex_vexii/ctrl_mem.c", "plat/litex_vexii/ctrl_plat_mmio.c",
+                "plat/ctrl_plat_csr.c", "plat/ctrl_plat_console.c", "plat/ctrl_plat_phy.c", "plat/ctrl_plat.c",
+                "plat/litex_vexii/ctrl_plat_main.c")
 #: What the image must hold for the platform's boot to have been linked, not discarded.
 REQUIRED = {"main", "ctrl_plat", "ctrl_plat_boot", "ctrl_plat_step", "ctrl_plat_csr_identity",
             "ctrl_plat_csr_policy", "ctrl_plat_console_poll", "maap_csr_allocation", "ctrl_app_compose",
@@ -51,6 +54,10 @@ REQUIRED = {"main", "ctrl_plat", "ctrl_plat_boot", "ctrl_plat_step", "ctrl_plat_
 #: The fixture's placeholder for the mailbox (ctrl_build.SPLIT_RV32_FLAGS); the map's replaces it. The record
 #: mover's bank stays there: the SoC pins it at that address (milan_soc.add_ctrl_mailbox).
 PLACEHOLDER = re.compile(r"-DCTRL_MBX_BASE=.*")
+#: The record mover's base (ctrl_build.SPLIT_RV32_FLAGS), which only the mailbox's units are given.
+MOVER_BASE = re.compile(r"-DCTRL_MBX_DMA_BASE=.*")
+#: The units that make the mailbox window's accesses (hal/mbx_mmio.h), and the only ones given a bus address.
+MAILBOX_UNITS = frozenset({"mbx.c", "mbx_plat_mmio.c"})
 #: Why a link needs the flash map: the words a run with runtime archives and no map is refused in.
 NO_FLASH_MAP = ("no --flash-map: a split platform image is never linked on the flash port's RV32 stand-ins; "
                 "gen_flash_port.py writes the map from the split SoC's export")
@@ -74,10 +81,11 @@ def refuse_placeholder(flash_map: Path | None, archives: tuple[Path, Path]) -> N
 
 
 def generate(config: Path, csr_csv: Path, out: Path) -> None:
-    """The platform's two headers, through their generator."""
+    """The platform's three headers, through their generator."""
     gen = CTRL / "plat/ctrl_plat_gen.py"
     image.checked([sys.executable, "-B", str(gen), "policy", str(config), "-o", str(out / "ctrl_plat_policy_gen.h")])
     image.checked([sys.executable, "-B", str(gen), "map", str(csr_csv), "-o", str(out / "ctrl_plat_map_gen.h")])
+    image.checked([sys.executable, "-B", str(gen), "mailbox", str(csr_csv), "-o", str(out / "ctrl_mbx_port.h")])
 
 
 #: The members of struct ctrl_plat (plat/ctrl_plat.h), the platform's one static object, each measured apart.
@@ -146,9 +154,11 @@ def compile_all(cc: str, args: argparse.Namespace, out: Path) -> tuple[list[Path
     generate(args.config, args.csr_csv.resolve(), out)
     lw = ROOT / "third_party/lwSRP"
     lwsrp_pin(lw)
-    flags = [f for f in image.layout_flags("split")[1] if not PLACEHOLDER.fullmatch(f)]
-    flags += ["-DLWSRP_MILAN=1", "-include", str(out / "ctrl_plat_map_gen.h")]
-    inc += [f"-I{out}", f"-I{tree.src / 'plat'}", f"-I{lw / 'src/include'}", f"-I{lw / 'src'}",
+    split = image.layout_flags("split")[1]
+    flags = [f for f in split if not PLACEHOLDER.fullmatch(f) and not MOVER_BASE.fullmatch(f)]
+    flags += ["-DLWSRP_MILAN=1"]
+    window = ["-include", str(out / "ctrl_mbx_port.h"), *(f for f in split if MOVER_BASE.fullmatch(f))]
+    inc += [f"-I{out}", *(f"-I{tree.src / d}" for d in PLAT_INCLUDE_DIRS), f"-I{lw / 'src/include'}", f"-I{lw / 'src'}",
             *fw_rv32.includes(cc)]
     extra_inc, aecp_sources = image.aecp_inputs(tree, args.config, out, NVM_DIR, args.flash_map)
     inc += extra_inc
@@ -159,7 +169,8 @@ def compile_all(cc: str, args: argparse.Namespace, out: Path) -> tuple[list[Path
     objects = []
     for index, src in enumerate(sources):
         obj = out / f"{index}-{src.stem}.o"
-        image.checked([cc, *flags, *inc, "-c", str(src), "-o", str(obj)])
+        given = window if src.name in MAILBOX_UNITS else []
+        image.checked([cc, *flags, *given, *inc, "-c", str(src), "-o", str(obj)])
         objects.append(obj)
     findings = image.object_audit(cc, objects, image.layout_isa("split"))
     if findings:
@@ -200,7 +211,7 @@ def main() -> int:
         linked = image.ctrl_memory.read_elf(elf)
         # the point named, else the entry whose symbols the image carries, as the product SoC build plans it
         plan = image.ctrl_memory.plan(linked, ledgered=args.ledgered_point or image.ctrl_memory.own_point(linked))
-        report = {"shape": args.config.stem, "interfaces": args.interfaces, "entry": "plat/ctrl_plat_main.c",
+        report = {"shape": args.config.stem, "interfaces": args.interfaces, "entry": PLAT_SOURCES[-1],
                   "sections": {name: length for name, (_, length) in sections.items()},
                   "largest_bss": largest_bss(symbols, sections, members), "ctrl_plat_members": members,
                   "split": plan.summary(),
