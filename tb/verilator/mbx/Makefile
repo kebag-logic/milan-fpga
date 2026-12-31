@@ -95,10 +95,10 @@ AR     ?= ar
 
 .PHONY: all census run-wb run-axil run-wrap run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
         run-dma dma-mutants print-dma-vflags run-decode print-decode-vflags
-.PHONY: firmware-build build-cosim build-if2
+.PHONY: firmware-build build-cosim build-if2 build-if2-model
 
 # The boundary gate records compiles; simulation verdicts belong to the RTL worker.
-firmware-build: check-firmware-build build-cosim build-if2
+firmware-build: check-firmware-build build-cosim build-if2-model
 
 .PHONY: check-firmware-build
 # Preserve the pin refusal before the ownership checker inspects a build.
@@ -188,9 +188,12 @@ CXX ?= c++
 if2-gen:
 	python3 -B $(ROOT)/sw/mailbox/gen_mailbox.py --variant-interfaces 2 --out $(IF2_GEN)
 
-build-if2: if2-gen | stack-pin
+build-if2: build-if2-model | stack-pin
 	$(VERILATOR) $(IF2_VFLAGS) -GHOST_P=0 --Mdir $(IF2)/obj_wb $(IF2_RTL) sim_main.cpp -o Vmbx_wb
 	$(VERILATOR) $(IF2_VFLAGS) -GHOST_P=1 --Mdir $(IF2)/obj_axil $(IF2_RTL) sim_main.cpp -o Vmbx_axil
+
+# Only this binary in the two-interface target compiles firmware sources.
+build-if2-model: if2-gen | stack-pin
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I$(IF2_GEN) $(FW_INC) \
 	  -c $(FW_DIR)/host/mbx_model.c -o $(IF2)/mbx_model.o
 	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -I$(IF2_GEN) -I. -I$(FW_DIR)/test $(FW_INC) \

@@ -178,8 +178,8 @@ def selftest():
         ("changed-define", original + "\nrun-cosim: FW_INC += -DCHANGED_DEFINE=1\n",
          "firmware compile"),
         ("simulation-build-only",
-         replace_once(original, "firmware-build: check-firmware-build build-cosim build-if2",
-                      "firmware-build: check-firmware-build build-cosim build-if2\n\t./obj_cosim/Vmbx_cosim"),
+         replace_once(original, "firmware-build: check-firmware-build build-cosim build-if2-model",
+                      "firmware-build: check-firmware-build build-cosim build-if2-model\n\t./obj_cosim/Vmbx_cosim"),
          "simulation"),
     ]
     with tempfile.TemporaryDirectory(prefix="mbx-ownership-") as temporary:

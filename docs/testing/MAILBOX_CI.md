@@ -11,7 +11,7 @@ Case records are emitted after the case adds checks; simulation exit status
 still decides whether those checks passed.
 
 The firmware boundary job uses `firmware-build`. It compiles the co-simulation
-and two-interface binaries without executing them. `ci_ownership.py` compares
+and two-interface firmware-model binaries without executing them. `ci_ownership.py` compares
 the full and build-only firmware compiler commands, including flags and
 defines. An omitted firmware compile or a simulation command in the
 build-only plan fails. This job consumes compiler records, not bench results.
