@@ -326,8 +326,8 @@ def contradictory_results(_: Case) -> bool:
             ('nvm_target_1x1', target + 'CONTROL stranger ESCAPED: second result\n'),
             ('nvm_target_1x1', target + 'CASE stranger pass: unexpected\n'),
             ('nvm_target_1x1', target + 'CASE valid pass: repeated\n'),
-            ('reboot_selftest', reboot.replace('15 of 15', '0 of 0')),
-            ('hooks_1x1', hooks.replace('132 groups', '1 groups'))]
+            ('reboot_selftest', reboot.replace(REBOOT_TOTAL, '0 of 0')),
+            ('hooks_1x1', hooks.replace(f"{len(night.NAMES['hooks_1x1'])} groups", '1 groups'))]
     return all(night.judge('0 1.5', log, sims[name], 2)[0] == 'red' for name, log in logs)
 
 
@@ -404,9 +404,14 @@ BOOTED, REBOOTED = 'ctrl_split_boot: PASS (0 finding(s))', 'ctrl_reboot: PASS (0
 SAVED = '# Saved-state cases on the split CPU, 1x1\n\n'
 CAPTURED = (f'{{\n  "shape": "{night_sims.SHAPE_1X1}",\n  "captures": 16,\n  "sys_hz": 1,\n  "traffic": "on",\n'
             '  "rows": [\n')
-PLANTS = ('ctrl_split_boot self-test: 6 of 6 native controls as required; {} of 10 plants caught; '
-          '0 placement controls wrong')
-HOOKS = '{}, CPU 100 MHz on sys, bus 100 MHz, face arm {}: 118 groups, 1073 paths, 0 refusals, 7 findings'
+NATIVE_COUNT = sum(name.startswith('NATIVE-CONTROL ') for name in night.NAMES['split_boot_selftest'])
+PLANT_COUNT = sum(name.startswith('PLANT ') for name in night.NAMES['split_boot_selftest'])
+REBOOT_COUNT = len(night.NAMES['reboot_selftest'])
+PLANTS = (f'ctrl_split_boot self-test: {NATIVE_COUNT} of {NATIVE_COUNT} native controls as required; '
+          f'{{}} of {PLANT_COUNT} plants caught; 0 placement controls wrong')
+REBOOT_TOTAL = f'{REBOOT_COUNT} of {REBOOT_COUNT}'
+REBOOT_END = f'ctrl_reboot self-test: {REBOOT_TOTAL} plants and controls caught\n'
+HOOKS = '{}, CPU 100 MHz on sys, bus 100 MHz, face arm {}: COUNT groups, 1073 paths, 0 refusals, 7 findings'
 #: For each entry: what a whole run prints before its named results, how it prints one of them, and how it ends; then
 #: changes that make it the run of another shape, point or arm, or one that is not whole.
 ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
@@ -418,11 +423,11 @@ ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
                        ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'),
                         (BOOTED, 'ctrl_split_boot: FAIL (1 finding(s))'),
                         ('GRADER aem-image: PASS', 'GRADER aem-image: FAIL'))),
-    'split_boot_selftest': ('', '{}: caught (x)', PLANTS.format(10),
-                            ((PLANTS.format(10), PLANTS.format(9)),
+    'split_boot_selftest': ('', '{}: caught (x)', PLANTS.format(PLANT_COUNT),
+                            ((PLANTS.format(PLANT_COUNT), PLANTS.format(PLANT_COUNT - 1)),
                              ('phy-unpublished: caught', 'phy-unpublished: ESCAPED'))),
-    'reboot_selftest': ('', '{}: caught (x)', 'ctrl_reboot self-test: 15 of 15 plants and controls caught\n' + REBOOTED,
-                        (('15 of 15', '14 of 15'), ('ctrl_reboot self-test: 15 of 15 plants and controls caught\n', ''),
+    'reboot_selftest': ('', '{}: caught (x)', REBOOT_END + REBOOTED,
+                        ((REBOOT_TOTAL, f'{REBOOT_COUNT - 1} of {REBOOT_COUNT}'), (REBOOT_END, ''),
                          ('write-torn: caught', 'write-torn: ESCAPED'))),
     'nvm_target_1x1': (SAVED, '{}: x', '', (('CPU, 1x1', 'CPU, 8x8'), ('CASE torn pass', 'CASE torn FAIL'))),
     'nvm_capture_1x1': (CAPTURED, '    {{\n      "index": {},\n    }},', '  ]\n}}',
@@ -447,7 +452,7 @@ def whole_log(name: str, listed: list[str]) -> str:
         listed = [word + (': caught' if word.startswith('PLANT ') else ': as required') for word in listed]
         one = '{} (x)'
     if name.startswith('hooks_'):
-        end = end.replace('118 groups', f'{len(night.NAMES[name])} groups')
+        end = end.replace('COUNT groups', f'{len(night.NAMES[name])} groups')
     return 'x\n' + before + ''.join(one.format(word) + '\n' for word in listed) + end.replace('}}', '}') + '\n'
 
 
