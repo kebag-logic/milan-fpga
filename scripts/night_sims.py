@@ -4,7 +4,8 @@
 
 A row holds the exact command. Another selection of a script's cases or another shape is another row. `verdict` is the
 end of the log, which only a finished, passing run of that command prints. `named` finds each result that has a name.
-A whole run must report every name that night_names.json holds for the row, each once."""
+A whole run must report every name that night_names.json holds for the row, each once. The boot row also pins each
+name to its expected verdict; its four expected failures include their exact reasons."""
 import json
 import re
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from pathlib import Path
 #: Of the checkout; the copy that a run gets has all of them.
 SUBMODULES = ('external', 'gptp-processor', 'protocol-processor', 'third_party/lwSRP', 'third_party/tsn-c-stack',
               'third_party/verilog-axis')
-NAMES: dict[str, list[str]] = json.loads(Path(__file__).with_name('night_names.json').read_text())
+NAMES: dict[str, list[str] | dict[str, str]] = json.loads(Path(__file__).with_name('night_names.json').read_text())
 SHAPE_1X1 = 'endstation_ax7101_1x1_tdm8'
 
 
@@ -55,7 +56,7 @@ SIMS = (
         'ctrl_region_decode self-test: PASS', 6, named='^SELF-TEST PASS (.+?): '),
     Sim('split_boot_1x1', bench('ctrl_split_boot'), ('--build-dir', '{out}'),
         rf'COMMAND .*/{SHAPE_1X1}\.yaml .*\n[\s\S]*\nctrl_split_boot: PASS \(0 finding\(s\)\)', 23,
-        named=r'^GRADER (\S+): PASS\b'),
+        named=r'^GRADER (\S+): '),
     Sim('split_boot_selftest', bench('ctrl_split_boot'), ('--build-dir', '{out}', '--self-test'),
         r'ctrl_split_boot self-test: (\d+) of \1 native controls as required; (\d+) of \2 plants caught; '
         r'0 placement controls wrong', 96, every_days=7,
@@ -85,8 +86,17 @@ def result_error(sim: Sim, log: str, names: list[str]) -> str:
     prefix = r'GROUP ' if sim.name.startswith('hooks_') else prefixes.get(sim.name)
     if prefix:
         for line in log.splitlines():
-            if re.match(prefix, line) and (not re.match(sim.named, line)
-                                         or re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', line)):
+            if not re.match(prefix, line):
+                continue
+            if sim.name == 'split_boot_1x1':
+                name, separator, verdict = line.removeprefix('GRADER ').partition(': ')
+                expected = NAMES[sim.name].get(name)
+                if separator and expected and (verdict == expected if expected != 'PASS'
+                                               else re.match(r'PASS\b', verdict)
+                                               and not re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', verdict)):
+                    continue
+                return 'a result has an unexpected verdict'
+            if not re.match(sim.named, line) or re.search(r'\b(?:FAIL|ESCAPED|WRONG)\b', line):
                 return 'a result has an unexpected verdict'
     totals = []
     if sim.name == 'reboot_selftest':

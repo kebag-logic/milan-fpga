@@ -180,7 +180,7 @@ def judge(end: str, log: str, sim: Sim, until: float) -> tuple[str, str]:
         return 'red', f'exit status {status}'
     if not re.search(rf'(?:\A|\n)(?:{sim.verdict})\s*\Z', log):
         return 'red', 'its log does not end with its verdict'
-    found, wanted = re.findall(sim.named, log, re.MULTILINE) if sim.named else [], NAMES.get(sim.name, [])
+    found, wanted = re.findall(sim.named, log, re.MULTILINE) if sim.named else [], list(NAMES.get(sim.name, []))
     if sorted(found) != sorted(wanted):
         other = sorted({name for name in (*found, *wanted) if found.count(name) != wanted.count(name)})
         return 'red', f'{len(found)} results in place of {len(wanted)}: {" ".join(other[:5])}'

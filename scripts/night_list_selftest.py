@@ -323,7 +323,7 @@ def contradictory_results(_: Case) -> bool:
     reboot = whole_log('reboot_selftest', night.NAMES['reboot_selftest'])
     hooks = whole_log('hooks_1x1', night.NAMES['hooks_1x1'])
     boot = whole_log('split_boot_1x1', night.NAMES['split_boot_1x1'])
-    logs = [('split_boot_1x1', boot.replace('GRADER aem-image: PASS (x)',
+    logs = [('split_boot_1x1', boot.replace('GRADER aem-image: PASS',
                                            'GRADER aem-image: FAIL not evidence by design')),
             ('nvm_target_1x1', target + 'CASE valid FAIL: second result\n'),
             ('nvm_target_1x1', target + 'CONTROL stranger ESCAPED: second result\n'),
@@ -332,6 +332,21 @@ def contradictory_results(_: Case) -> bool:
             ('reboot_selftest', reboot.replace(REBOOT_TOTAL, '0 of 0')),
             ('hooks_1x1', hooks.replace(f"{len(night.NAMES['hooks_1x1'])} groups", '1 groups'))]
     return all(night.judge('0 1.5', log, sims[name], 2)[0] == 'red' for name, log in logs)
+
+
+def expected_boot_verdicts(_: Case) -> bool:
+    """The four expected failures are required, and their exact reasons belong to their names."""
+    sim = next(sim for sim in night.SIMS if sim.name == 'split_boot_1x1')
+    log = whole_log(sim.name, night.NAMES[sim.name])
+    bad = [log.replace('GRADER aem-image: PASS', 'GRADER aem-image: FAIL unexpected')]
+    for name, verdict in night.NAMES[sim.name].items():
+        if verdict == 'PASS':
+            continue
+        line = f'GRADER {name}: {verdict}'
+        bad.extend((log.replace(line, f'GRADER {name}: PASS'), log.replace(line + '\n', ''),
+                    log.replace(line, line + ' changed'), log.replace(line, line + '\n' + line)))
+    return night.judge('0 1.5', log, sim, 2)[0] == 'green' and all(
+        night.judge('0 1.5', text, sim, 2)[0] == 'red' for text in bad)
 
 
 def never_began(case: Case) -> bool:
@@ -449,6 +464,9 @@ ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
 def whole_log(name: str, listed: list[str]) -> str:
     """The log of a run that reports these names."""
     before, one, end, _ = ENDS[name]
+    if name == 'split_boot_1x1':
+        listed = [word + ': ' + night.NAMES[name][word] for word in listed]
+        one = 'GRADER {}'
     if name == 'nvm_target_1x1':
         listed = [word + (' pass' if word.startswith('CASE') else ' caught') for word in listed]
     if name == 'split_boot_selftest':
@@ -463,7 +481,7 @@ def endings(_: Case) -> bool:
     """Every entry takes the log of its own whole run, and none that lacks a name, has one twice or is another's."""
     wrong = []
     for sim in night.SIMS:
-        listed = night.NAMES.get(sim.name, [])
+        listed = list(night.NAMES.get(sim.name, []))
         log = whole_log(sim.name, listed)
         bad = [log.replace(*change) for change in ENDS[sim.name][3]]
         bad += [whole_log(sim.name, some) for some in (listed[1:], [*listed, *listed[:1]], []) if listed]
@@ -525,7 +543,8 @@ def eventually(true: Callable[[], bool]) -> bool:
 NIGHTS: tuple[Callable[[Case], bool], ...] = (
     results, names, all_green, too_late, seen_late, slow_start, too_long, stopped, clean_copy, own_copy, no_submodule,
     dead_runner, line_was_there, handed_over, never_began, limits, ranges, short_machine, periods, order, side_by_side,
-    endings, pinned_handoff, missing_list, detached_writer, unreadable_writer, contradictory_results)
+    endings, pinned_handoff, missing_list, detached_writer, unreadable_writer, contradictory_results,
+    expected_boot_verdicts)
 #: With this machine's service manager.
 SERVICES = (service_stopped, killed_runner, memory_limit)
 
