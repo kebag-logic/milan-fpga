@@ -290,7 +290,8 @@ MUTATIONS = [
      "input map", "cmaps"),
     ("dynmap", "no drain clock: busy ends while the last boot write is in flight",
      [(DRAIN, "      amap_boot_drain_r <= 1'b0;")],
-     "[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM", "cmaps"),
+     "[DYNMAP] CSR hold, input: CSR refused in the window and for one sweep after "
+     "CLOSED", "cmaps"),
     ("dynmap", "the edit face never waits for the boot writer",
      [(WAIT, "  assign pp_amap_edit_wait_w = 1'b0;")],
      "[DYNMAP] edit meets the sweep: the ADD is answered only after the sweep "

@@ -319,6 +319,8 @@ UNREAD = {
         "ctrl_wire_timing/wire_selftest.py",
         "nvm_capture_cpu/firmware.py", "nvm_capture_cpu/soc.py", "nvm_split_target/target_selftest.py",
     ),
+    "its texts are of the Verilog that it generates, and a text that is not there ends the run": (
+        "ctrl_fetch_port/run.py",),
     "its texts stand inside main, beside the firmware build": ("milan_dp/stream_counter_f5.py",),
     "it plants an object of the SoC generator, not a text": (
         "ctrl_arm_window/arm_soc.py", "ctrl_chi_window/chi_soc.py", "ctrl_region_decode/region_soc.py"),

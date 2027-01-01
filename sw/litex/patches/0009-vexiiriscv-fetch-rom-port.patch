@@ -1,0 +1,137 @@
+--- a/pythondata_cpu_vexiiriscv/verilog/ext/VexiiRiscv/src/main/scala/vexiiriscv/fetch/FetchL1Bridge.scala
++++ b/pythondata_cpu_vexiiriscv/verilog/ext/VexiiRiscv/src/main/scala/vexiiriscv/fetch/FetchL1Bridge.scala
+@@ -2,12 +2,63 @@
+ 
+ import spinal.core._
+ import spinal.lib._
++import spinal.lib.bus.misc.SizeMapping
+ import spinal.lib.bus.tilelink
+ import spinal.lib.bus.tilelink.{DebugId, S2mSupport}
+ import spinal.lib.misc.plugin.FiberPlugin
+ 
++// Read port on a memory that answers every address two cycles later and never waits
++case class FetchRomPort(wordCount : BigInt) extends Bundle with IMasterSlave {
++  val address = UInt(log2Up(wordCount) bits) // Word address, relative to the start of the memory
++  val data    = Bits(32 bits)
++  val error   = Bool()
++
++  override def asMaster() = {
++    out(address)
++    in(data, error)
++  }
++}
++
++object FetchRomPort {
++  // Cycles from a line's command to its first word: the address register, then the memory's two
++  val firstWordCycle = 3
++
++  // Reads each line that the cache asks for, one word per cycle. Only the processor counts:
++  // its reset drops the line and leaves nothing behind in the memory.
++  def apply(bus : FetchL1Bus, mapping : SizeMapping) : FetchRomPort = new Area {
++    import bus.p._
++    require(!withBackPresure, "--fetch-rom-port: the memory cannot wait, so the fetch L1 must have no back-pressure")
++    require(refillCount == 1, s"--fetch-rom-port: one refill at a time, not $refillCount")
++    require(lineSize == 64, s"--fetch-rom-port: a cache line has 64 bytes, not $lineSize")
++    require(dataWidth == 32, s"--fetch-rom-port: a memory word has 32 bits, not $dataWidth")
++
++    val port = master(FetchRomPort(mapping.size / 4))
++    val lastWordCycle = firstWordCycle + bus.beatCount - 1
++    val cycle = RegInit(U(0, log2Up(lastWordCycle + 1) bits)) // 0 : no line in flight
++    val address = Reg(port.address)
++
++    bus.cmd.ready := cycle === 0
++    when(bus.cmd.fire) {
++      cycle := 1
++      address := (bus.cmd.address >> 2).resized
++    } elsewhen(cycle =/= 0) {
++      cycle := (cycle === lastWordCycle) ? U(0) | cycle + 1
++      address := address + 1
++    }
++
++    port.address := address
++    bus.rsp.valid := cycle >= firstWordCycle
++    bus.rsp.id := 0
++    bus.rsp.data := port.data
++    bus.rsp.error := port.error
++  }.setCompositeName(bus, "rom").port
++}
++
+ // Plugin to embed a bridge in VexiiRiscv to convert the FetchL1Bus to Tilelink
+ class FetchL1TileLinkPlugin(node : bus.tilelink.fabric.Node) extends FiberPlugin {
++  // Lines inside this mapping are read through `romPort` instead of Tilelink
++  var romMapping = Option.empty[SizeMapping]
++
+   val logic = during build new Area{
+     val fcp = host[FetchL1Plugin]
+ 
+@@ -16,7 +67,13 @@
+     node.s2m.supported.load(S2mSupport.none())
+ 
+     fcp.logic.bus.setAsDirectionLess()
+-    val down = master(fcp.logic.bus.toTilelink())
++    val (tilelinkBus, romPort) = romMapping match {
++      case None => (fcp.logic.bus, None)
++      case Some(mapping) =>
++        val (others, rom) = fcp.logic.bus.split(cmd => mapping.hit(cmd.address))
++        (others, Some(FetchRomPort(rom, mapping)))
++    }
++    val down = master(tilelinkBus.toTilelink())
+     node.bus.component.rework(node.bus << down)
+   }
+ }
+--- a/pythondata_cpu_vexiiriscv/verilog/ext/VexiiRiscv/src/main/scala/vexiiriscv/soc/litex/Soc.scala
++++ b/pythondata_cpu_vexiiriscv/verilog/ext/VexiiRiscv/src/main/scala/vexiiriscv/soc/litex/Soc.scala
+@@ -35,7 +35,7 @@
+ import vexiiriscv.compat.{EnforceSyncRamPhase, MultiPortWritesSymplifier}
+ import vexiiriscv.execute.ExecuteLanePlugin
+ import vexiiriscv.execute.lsu.LsuL1Plugin
+-import vexiiriscv.fetch.{Fetch, FetchL1Plugin, FetchPipelinePlugin, PcPlugin}
++import vexiiriscv.fetch.{Fetch, FetchL1Plugin, FetchL1TileLinkPlugin, FetchPipelinePlugin, PcPlugin}
+ import vexiiriscv.misc.{PrivilegedPlugin, TrapPlugin}
+ import vexiiriscv.prediction.GSharePlugin
+ import vexiiriscv.riscv.Riscv
+@@ -71,6 +71,7 @@
+ class SocConfig(){
+   var vexiiParam = new ParamSimple()
+   val regions = ArrayBuffer[LitexMemoryRegion]()
++  var fetchRomPort = Option.empty[SizeMapping]
+   var withJtagTap = false
+   var withJtagInstruction = false
+   var withDebugProbePc0 = false
+@@ -133,6 +134,10 @@
+       assert(!(vexiiParam.lsuL1Enable && r.onMemory && !r.isCachable),
+         s"Region $r isn't supported by cached VexiiRiscv, data cache will always cache memory")
+     }
++    opt[Seq[String]]("fetch-rom-port") text("<origin>,<size> of the memory that the fetch L1 reads through its own port") action { (v, c) =>
++      assert(v.length == 2, "--fetch-rom-port needs an origin and a size")
++      fetchRomPort = Some(SizeMapping(BigInt(v(0)), BigInt(v(1))))
++    }
+   }
+ 
+   def withL2 = l2Bytes > 0
+@@ -201,6 +206,17 @@
+       }
+     }
+ 
++    val fetchRomPlugin = fetchRomPort.map { mapping =>
++      assert(vexiiParam.fetchL1Enable, "--fetch-rom-port needs --fetch-l1")
++      assert(cpuCount == 1, s"--fetch-rom-port: the memory has one fetch port, not $cpuCount")
++      assert(!withCpuCd, "--fetch-rom-port: the processor must run on the memory's clock, without --with-cpu-clk")
++      assert(mapping.size > 0 && mapping.size % 64 == 0 && mapping.base % (BigInt(1) << log2Up(mapping.size)) == 0,
++        s"--fetch-rom-port: $mapping is not whole cache lines at an aligned origin")
++      val plugin = vexiis.head.plugins.collectFirst { case p : FetchL1TileLinkPlugin => p }.get
++      plugin.romMapping = Some(mapping)
++      plugin
++    }
++
+     val ioBus = fabric.Node()
+ 
+     val memRegions = regions.filter(e => e.onMemory && e.isCachable)
+@@ -531,6 +547,7 @@
+         )
+       ))
+       if (c.withDma) Axi4SpecRenamer(dma.bus)
++      fetchRomPlugin.foreach(_.logic.romPort.get.toIo().setName("fetch_rom"))
+ 
+       if(withCoherency && withL2){
+         for (bank <- splited.wc.l2.cache.logic.cache.cache.data.banks) {

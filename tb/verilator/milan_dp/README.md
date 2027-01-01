@@ -1096,7 +1096,7 @@ the build fails.
 | 7 | dynmap | the output store alone takes a CSR write while the writer is busy | `[DYNMAP] CSR hold, output: no CSR write splits the store from the RAM` |
 | 8 | dynmap | the boot window ignores the CLOSED terminal | `[DYNMAP] CSR hold, input: CSR lands in both once the sweep after CLOSED has ended` |
 | 9 | dynmap | no sweep after the restore's terminal | `[DYNMAP] CLOSED on the roll-back's clock: render RAM keys 2..9 hold the input map` |
-| 10 | dynmap | no drain clock: busy ends while the last boot write is in flight | `[DYNMAP] CSR hold, input: no CSR write splits the store from the RAM` |
+| 10 | dynmap | no drain clock: busy ends while the last boot write is in flight | `[DYNMAP] CSR hold, input: CSR refused in the window and for one sweep after CLOSED` |
 | 11 | dynmap | the edit face never waits for the boot writer | `[DYNMAP] edit meets the sweep: the ADD is answered only after the sweep ends` |
 | 12 | dynmap | the map writer never marks a record dirty | `[MAPREC] empty: the window holds the codec's records and the pend has fallen` |
 | 13 | dynmap | an empty saved list reads as an erased record (#763) | `[MAPREC] empty, after the power cycle: SPI 0: number_of_mappings` |

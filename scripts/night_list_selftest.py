@@ -441,6 +441,8 @@ ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
                             (('self-test: PASS', 'self-test: FAIL'), ('SELF-TEST PASS none', 'SELF-TEST FAIL none'))),
     'region_decode_selftest': ('', 'SELF-TEST PASS {}: fails 1', 'ctrl_region_decode self-test: PASS',
                                (('self-test: PASS', 'self-test: FAIL'),)),
+    'fetch_port_selftest': ('', '[PASS] {}: x', 'ctrl_fetch_port self-test: PASS',
+                            (('self-test: PASS', 'self-test: FAIL'),)),
     'split_boot_1x1': (BOOT, 'GRADER {}: PASS (x)', BOOTED,
                        ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'),
                         (BOOTED, 'ctrl_split_boot: FAIL (1 finding(s))'),

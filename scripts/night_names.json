@@ -7,6 +7,18 @@
     "log returned-word", "log no-store", "log refill-past-end", "log uncached-past-end", "log no-uncached",
     "netlist narrow-complement", "netlist narrow-signal", "netlist wide-complement", "flash-cached"
   ],
+  "fetch_port_selftest": [
+    "planted: bank-chosen-one-cycle-early", "planted: error-tied-to-0", "planted: fetch-port-at-the-bus-address",
+    "planted: bus-at-the-fetch-port-address", "planted: error-tied-to-0-at-the-processor",
+    "planted: count-not-reset", "planted: address-compare-one-bit-short",
+    "planted: bank-chosen-one-cycle-early-at-the-processor",
+    "planted: bus-at-the-fetch-port-address-at-the-processor",
+    "planted: the-bus-answers-the-rom-line-straight-after-it",
+    "planted: rom-answers-the-sram-line-straight-after-it", "short records",
+    "the generator refuses the port beside two refills at a time",
+    "the generator refuses the port beside a 64-bit memory word",
+    "the generator refuses the port beside a clock of its own"
+  ],
   "split_boot_1x1": {
     "id-miln": "PASS",
     "version-gptp-publication": "PASS",

@@ -265,6 +265,8 @@ class Ledgered:
 #: record's cut and the hot list relearned on it (#665). The platform's image is linked at
 #: every point with the override its point takes, against this ledger, by tb/verilator/ctrl_split_boot/plat_ledger.py,
 #: so a stale ctrl_plat size or a plan past its tiles is refused where it happens.
+#: The entries count rom without the instruction cache's read port: with it a point may plan, on top of its tiles, what
+#: the rounding of rom to whole RAMB36 costs its own image, 0 or 0.5 (#1409).
 LEDGERED: dict[str, Ledgered] = {
     "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
                                   58.5, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
@@ -603,11 +605,14 @@ def check_map(image: Image, rom: Region = ROM, ram: Region = RAM) -> None:
 
 
 def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
-         budget: float = BUDGET_TILES, ledgered: str | None = None) -> Plan:
+         budget: float = BUDGET_TILES, ledgered: str | None = None, fetch_port: bool = False) -> Plan:
     """The banks the image needs, refused when its map is wrong or it exceeds the budget.
 
     `ledgered` names a LEDGERED point; its tiles replace the budget, and any
-    image that is not that point is refused.
+    image that is not that point is refused. `fetch_port` says that the
+    instruction cache reads rom through a port of its own (#1409). One port of
+    a RAMB18 is then at most 18 bits wide, so rom is built from whole RAMB36.
+    A ledgered point may plan what that rounding costs its image on top of its tiles.
     """
     check_map(image, rom, ram)
     if ledgered is not None:
@@ -615,14 +620,20 @@ def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
     rom_end = max((s.lma + s.size for s in image.sections if s.loaded), default=rom.origin)
     ram_end = max((s.vma + s.size for s in image.sections if ram.holds(s.vma, s.vma + s.size)),
                   default=ram.origin)
-    need = Plan(rom_end - rom.origin, ram_end - ram.origin,
-                banks(rom_end - rom.origin), banks(ram_end - ram.origin), budget, ledgered)
-    if need.tiles > budget:
+    rom_need = rom_end - rom.origin
+    rom_banks, allowed = banks(rom_need), budget
+    if fetch_port:
+        whole = banks(-(-rom_need // TILE_BYTES) * TILE_BYTES)
+        if ledgered is not None:
+            allowed += (sum(whole) - sum(rom_banks)) / TILE_BYTES
+        rom_banks = whole
+    need = Plan(rom_need, ram_end - ram.origin, rom_banks, banks(ram_end - ram.origin), budget, ledgered)
+    if need.tiles > allowed:
         held = "" if ledgered is None else f" ledgered for {LEDGERED[ledgered].point}"
         raise Refusal("budget",
                       f"{need.tiles:g} RAMB36 ({rom.name} {need.rom_bytes} bytes in "
                       f"{sum(need.rom_banks)}, {ram.name} {need.ram_bytes} bytes in "
-                      f"{sum(need.ram_banks)}) exceeds the {budget:g}-RAMB36 budget{held}")
+                      f"{sum(need.ram_banks)}) exceeds the {allowed:g}-RAMB36 budget{held}")
     return need
 
 

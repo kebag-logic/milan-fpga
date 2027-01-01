@@ -124,6 +124,7 @@ INVENTORY=(
   test_ctrl_memory
   test_ctrl_chi_window
   test_ctrl_region_decode
+  test_ctrl_fetch_port
   test_gmii_rx_capture
   test_gptp_tx_timestamp
   test_milan_arm_image

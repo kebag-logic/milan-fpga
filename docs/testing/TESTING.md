@@ -939,6 +939,8 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `tb/verilator/ctrl_arm_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_arm_window` | each full run |
 | `tb/verilator/ctrl_chi_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_chi_window` | each full run |
 | `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
+| `tb/verilator/ctrl_fetch_port/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_fetch_port` | each full run |
+| `tb/verilator/ctrl_fetch_port/run.py`, its self-test | the night list, `fetch_port_selftest`, about 2 minutes | every night |
 | `tb/verilator/ctrl_reboot/run.py` | the night list, `reboot_selftest`, about 52 minutes | every night |
 | `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
 | `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 6 minutes | every night |
@@ -1051,20 +1053,24 @@ granule, and the tiles left of its entry. Beside the LiteX stack and the RV32
 SDK it needs the packages of `sw/litex/platform_image_pins.txt` and the lwSRP
 and tsn-c-stack checkouts.
 
-Three members run simulations of the split CPU that live under
-`tb/verilator/` (#1230). `test_ctrl_region_decode.py` runs
+Four members run simulations of the split CPU that live under
+`tb/verilator/` (#1230, #1409). `test_ctrl_region_decode.py` runs
 [`ctrl_region_decode`](../../tb/verilator/ctrl_region_decode/README.md), the
 CPU's fetch and load decode at the edges of its memory regions.
 `test_ctrl_chi_window.py` runs
 [`ctrl_chi_window`](../../tb/verilator/ctrl_chi_window/README.md), every part
 of the control host interface window. `test_nvm_split_target.py` runs the
 self-test of [`nvm_split_target`](../../tb/verilator/nvm_split_target/README.md),
-its graders and planted defects without the simulation, which takes hours. A
+its graders and planted defects without the simulation, which takes hours.
+`test_ctrl_fetch_port.py` runs
+[`ctrl_fetch_port`](../../tb/verilator/ctrl_fetch_port/README.md), the
+instruction cache's own read port on the program memory. A
 member passes only when its simulation exits 0 and prints its verdict
 ([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). `test_ctrl_arm_window.py` runs
 [`ctrl_arm_window`](../../tb/verilator/ctrl_arm_window/README.md) in the same
 way: the same window on an ARM's bus, alone and in the whole image for the
-Zynq-7020 test board. It needs neither the RV32 SDK nor the CPU generator. The first two need
+Zynq-7020 test board. It needs neither the RV32 SDK nor the CPU generator. The first two and
+`test_ctrl_fetch_port.py` need
 the packages of `sw/litex/platform_image_pins.txt`. To add one, write
 the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
 in `scripts/ci_litex_legs.py`.

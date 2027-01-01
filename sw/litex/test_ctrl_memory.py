@@ -46,11 +46,10 @@ block RAM the SoC builds from them. This file grades nine things:
      ctrl_memory_mutant.py rebuilds each mutant and puts it in place.
   8. THE OUT-OF-CONTEXT MAPPER's override and its mutants,
      ctrl_memory_ledger.mapper_arms.
-  9. THE CPU DECODE (#791): ctrl_memory_decode.py's arm, and the region
-     pieces the split export hands the CPU.
+  9. THE CPU DECODE (#791) and the fetch port (#1409): ctrl_memory_decode.py's arm, and the region pieces the split
+     export hands the CPU.
 --build-only compiles and links the reset-entry probe for the boundary capture.
 It requires RV32, runs no suites and plants no defects.
-
 """
 from __future__ import annotations
 
@@ -697,7 +696,8 @@ def soc_case(tmp: Path, label: str, extra: list[str], mutation: list[str] | None
 
 
 def split_export(problems: list[str], result: dict[str, Any], firmware: Path) -> None:
-    """The passing split export: the image's banks and contents, the map, and no BIOS."""
+    """The passing split export: the banks of its eleven granules of rom with the fetch port (#1409) and of its sram,
+    their contents, the map, and no BIOS."""
     check(problems, result["rc"] == 0 and len(result["verilog"]) == 1,
           f"the split build exports (rc {result['rc']}, {result.get('error') or result.get('refusal') or 'no error'})")
     if result["rc"] != 0 or len(result["verilog"]) != 1:
@@ -706,9 +706,9 @@ def split_export(problems: list[str], result: dict[str, Any], firmware: Path) ->
     plan, out = ctrl_memory.plan(linked), result["out"]
     memories = dict(re.findall(r"^reg \[31:0\] (\w+)\[0:(\d+)\];", result["verilog"][0].read_text(), re.M))
     want = {f"{region}_bank{n}": str(size // 4 - 1)
-            for region, banks in (("rom", plan.rom_banks), ("sram", plan.ram_banks)) for n, size in enumerate(banks)}
+            for region, banks in (("rom", (16_384, 8_192)), ("sram", plan.ram_banks)) for n, size in enumerate(banks)}
     check(problems, {k: v for k, v in memories.items() if "_bank" in k} == want,
-          f"the split export's memories are the image's banks ({sorted(want)})")
+          f"the split export's memories are the image's banks, rom's in whole RAMB36 ({want})")
     check(problems, not {"rom", "sram"} & set(memories), "the split export holds no BIOS ROM and no BIOS SRAM")
     inits = sorted(out.glob("gateware/*_rom_bank*.init"), key=lambda p: int(p.stem.rsplit("bank", 1)[1]))
     words = [int(w, 16) for p in inits for w in p.read_text().split()]
@@ -725,13 +725,13 @@ def split_export(problems: list[str], result: dict[str, Any], firmware: Path) ->
           f"the Builder writes the SoC headers once, without the firmware make inputs ({result.get('includes')})")
     check(problems, "libmilan_baremetal" not in told.get("packages", ["?"])
           and not (out / "software/libmilan_baremetal").exists(), "the split build adds no shipping firmware")
-    decode.export_check(problems, result)
+    decode.export_check(problems, result, rom_banks=2)
 
 
 def soc_arms(problems: list[str], tmp: Path, mutation: list[str] | None = None) -> None:
     """The planted controls, the flag pairings and the split export, through milan_soc.main()."""
     tmp.mkdir(parents=True, exist_ok=True)
-    good = elf(tmp, GOOD)
+    good = elf(tmp, GOOD._replace(text=GOOD.text + 5 * GRANULE))
     mbx = ["--ctrl-mailbox", "--ctrl-firmware"]
     for label, extra, rule in (
             ("an allocation over budget", [*mbx, str(elf(tmp, GOOD._replace(bss=215_000)))], "budget"),
@@ -826,13 +826,13 @@ MUTANTS = tuple(Mutant(*row) for row in (
      "checks"),
     ("load-address overlap off", "initial bytes", *_CHECKS, '_overlap("initial bytes", ',
      '0 and _overlap("initial bytes", ', "checks"),
-    ("budget off", "budget", "ctrl_memory", "plan", "if need.tiles > budget:", "if False:", "checks"),
-    ("budget refuses exactly 56", "budget", "ctrl_memory", "plan", "if need.tiles > budget:",
-     "if need.tiles >= budget:", "checks"),
-    ("budget half a tile slack", "budget", "ctrl_memory", "plan", "if need.tiles > budget:",
-     "if need.tiles > budget + 0.5:", "checks"),
-    ("budget 1.5 tiles slack", "budget", "ctrl_memory", "plan", "if need.tiles > budget:",
-     "if need.tiles > budget + 1.5:", "checks"),
+    ("budget off", "budget", "ctrl_memory", "plan", "if need.tiles > allowed:", "if False:", "checks"),
+    ("budget refuses exactly 56", "budget", "ctrl_memory", "plan", "if need.tiles > allowed:",
+     "if need.tiles >= allowed:", "checks"),
+    ("budget half a tile slack", "budget", "ctrl_memory", "plan", "if need.tiles > allowed:",
+     "if need.tiles > allowed + 0.5:", "checks"),
+    ("budget 1.5 tiles slack", "budget", "ctrl_memory", "plan", "if need.tiles > allowed:",
+     "if need.tiles > allowed + 1.5:", "checks"),
     ("an override on any image", "budget", "ctrl_memory", "ledgered_tiles", _LEDGER, "if False:", "checks"),
     ("an override on any image carrying its symbols", "budget", "ctrl_memory", "ledgered_tiles", _LEDGER,
      "if None in carried.values():", "checks"),
