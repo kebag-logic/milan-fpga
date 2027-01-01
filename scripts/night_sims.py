@@ -56,7 +56,7 @@ SIMS = (
         'ctrl_region_decode self-test: PASS', 6, named='^SELF-TEST PASS (.+?): '),
     Sim('fetch_port_selftest', bench('ctrl_fetch_port'), ('--build-dir', '{out}', '--self-test'),
         'ctrl_fetch_port self-test: PASS', 2,
-        named=r'^\[PASS\] (planted: \S+(?=: )|short records(?=: )|the generator .+)'),
+        named=r'^\[PASS\] (planted: \S+(?=: )|short records(?=: )|the generator .+?(?=: |$))'),
     Sim('split_boot_1x1', bench('ctrl_split_boot'), ('--build-dir', '{out}'),
         rf'COMMAND .*/{SHAPE_1X1}\.yaml .*\n[\s\S]*\nctrl_split_boot: PASS \(0 finding\(s\)\)', 23,
         named=r'^GRADER (\S+): '),
