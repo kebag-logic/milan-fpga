@@ -17,7 +17,7 @@ No BIOS ROM or BIOS SRAM is built there.
 - **[4. Boot console and diagnostics](#4-boot-console-and-diagnostics)** -- What the split image loses and keeps without a BIOS, and why it builds no DDR3 and no processor memory bridge.
 - **[5. Fit](#5-fit)** -- Linked spans and block RAM at the four points for the size fixture and the target platform, the platform's added bytes by part, mapped out of context, and the ledger rows, with the largest point over budget owed to lane S14.
 - **[6. Reproduce](#6-reproduce)** -- The link, the plan, the mapping and the test.
-- **[7. The CPU's instruction cache](#7-the-cpus-instruction-cache)** -- The split CPU's fetch L1: its parameters and why, its block RAM and logic against the ledger, the region decode, and the requirement it conflicts with.
+- **[7. The CPU's instruction cache](#7-the-cpus-instruction-cache)** -- The split CPU's fetch L1: its parameters and why, its block RAM and logic against the ledger, the region decode, the requirement it conflicts with, and its own read port on `rom`.
 - **[8. The CPU's multiply and divide](#8-the-cpus-multiply-and-divide)** -- The split CPU's RV32M, the image built and audited for it, its logic out of context, and the requirement amended for it.
 - **[9. The CPU's data cache](#9-the-cpus-data-cache)** -- The split CPU's LSU L1: its size from the composed bursts, why it is coherent, the windows it never caches, where the stack falls in it, its area against the ledger, and the requirement amended for it.
 - **[10. The CPU clock the composed rows need](#10-the-cpu-clock-the-composed-rows-need)** -- The composed rows measured against the CPU clock alone and with its bus, the rows no clock moves, timing out of context, and what is left at the highest clock that closes.
@@ -65,7 +65,7 @@ One is a LiteX whose VexiiRiscv stops calling that step.
 The other leaves the generator a region list other than that step's aligned power-of-two pieces, on the CPU or its classes: a list collected again after naming, say, or kept on the instance.
 The pinned LiteX runs the generator inside that finalize, so the second refusal names the netlist the build may have cached under the pieces' name, for removal.
 At a LiteX or generator re-pin, run the two checks the [re-pin procedure](../../sw/litex/patches/README.md) names: the hosted run of the region-decode simulation (`test_ctrl_region_decode`, #1230) does not build its planted decodes.
-No generator patch is carried. The all-fabric SoC does not call `add_ctrl_memory`, so its regions, which are powers of two, and its CPU netlist are unchanged.
+This needs no generator patch. The all-fabric SoC does not call `add_ctrl_memory`, so its regions, which are powers of two, and its CPU netlist are unchanged.
 
 [`test_ctrl_memory.py`](../../sw/litex/test_ctrl_memory.py) grades the pieces against a search over every aligned split, and the hookup on a stand-in CPU.
 It also requires the split export to hand the generator the pieces.
@@ -880,6 +880,59 @@ It had required "one cacheless RV32I control hart", which this cache contradicte
 It then required one RV32I control hart: in the split placement with a 4 KiB direct-mapped instruction cache (64-byte lines, one refill at a time) and no data cache; in the all-fabric placement cacheless.
 Section 8 records the later amendment for the split hart's multiply and divide.
 Any change to the cache's geometry, or a data cache, needs the owner's decision again.
+
+### The cache's own read port on `rom`
+
+When the cache misses, the CPU waits for a line: 64 bytes, sixteen words.
+Over the bus each word is a request of its own, and the data side uses the same bus.
+So the cache reads `rom` through a port of its own ([#1409](https://github.com/kebag-logic/milan-fpga/issues/1409)).
+A block RAM has two ports and the bus uses one, so the second port was free.
+
+```mermaid
+flowchart LR
+  cache["Instruction cache"] --> split{"Is the line in rom?"}
+  split -- yes --> count["Counter in the CPU:<br/>one address per cycle"]
+  count -- "fetch_rom_address" --> banks["Second port of each rom bank,<br/>then the choice of the bank"]
+  banks -- "fetch_rom_data, fetch_rom_error" --> cache
+  split -- no --> bus["SoC bus"]
+  data["Data cache"] --> bus
+  bus -- "first port of each bank" --> banks
+```
+
+A line takes 18 cycles after the one in which the cache asks for it:
+
+| Cycle | CPU | Program memory |
+|---|---|---|
+| 0 | The cache asks for a line whose address is in `rom` | |
+| 1 | The address of the first word is on the port | |
+| 2 | The next address | The banks have read the first word |
+| 3 | The first word goes into the cache | The bank is chosen; the word and its error are in registers |
+| 18 | The sixteenth word goes into the cache | |
+| 19 | A new line may start | |
+
+**The CPU counts, the memory only answers.**
+The counter is in the CPU's netlist and the CPU's reset clears it.
+So a reset in the middle of a line leaves nothing behind in the memory.
+
+**The memory never waits.**
+The cache must therefore take each word when it comes, and ask for one line at a time.
+The CPU generator refuses any other setting ([patch 0009](../../sw/litex/patches/README.md)).
+It also refuses a CPU with a clock of its own, because the memory runs on the bus clock.
+
+**An address past the last bank gives an error**, as it does on the bus.
+The cache keeps the error with the line, and the CPU takes an instruction access fault.
+
+Fetches from `sram`, and every load and store, use the bus as before.
+The memory map does not change.
+
+For developers:
+
+- `CtrlMemory` adds the port to a read-only region. `connect_fetch_rom_port` connects it and passes `--fetch-rom-port=<origin>,<size>`.
+- The option is one of the CPU's arguments, and LiteX names the netlist from those. So a cached netlist without the port is never used for one with it.
+- The all-fabric CPU does not get the option, and its netlist does not change.
+- One port of a RAMB18 is at most 18 bits wide when both ports read on their own. A 2 KiB bank of `rom` would therefore need a whole RAMB36, half a tile more than [section 2](#2-block-ram-from-the-image) counts. `plan` does not count this. Both 8x8 images of the target platform have such a bank today. The `RAMB18` number of `rom` in the plan that the build prints shows it.
+
+The [fetch port simulation](../../tb/verilator/ctrl_fetch_port/README.md) checks every word, each cycle of a reset, the error and the two ports together.
 
 ## 8. The CPU's multiply and divide
 

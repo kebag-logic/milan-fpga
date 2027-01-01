@@ -57,7 +57,7 @@ Three things differ from the shipping SoC, the first two so that the test reads 
 
 - the plan gives each region banks that fill its whole power-of-two window: its decode pieces, then the window's rest. So the region's last word is memory, and so is the word past its end, which the SoC's bus decodes to the same slave. Only the CPU's own decode can refuse that access. The shipping plan populates only the image's need and answers `err` past it; [`test_ctrl_memory.py`](../../../sw/litex/test_ctrl_memory.py) grades that hole;
 - the devices the firmware drives are absent: the probe uses `rom`, `sram` and the CPU's own CLINT;
-- the CPU runs at the Milan clock, 50 MHz, and the bus at 100 MHz. The shipping CPU runs at the bus clock, and so does the CPU budget harness's, which refuses any other.
+- the CPU runs at the Milan clock, 50 MHz, and the bus at 100 MHz. With a clock of its own it has no fetch port on `rom` ([#1409](../ctrl_fetch_port/README.md)), so its fetches of `rom` stay on the bus. The shipping CPU runs at the bus clock, and so does the CPU budget harness's, which refuses any other.
 
 [`probe.S`](probe.S) runs the table `run.py` writes (`probe_data.S`), one probe at a time, in machine mode.
 Every word probed inside a region is `ret`: `rom`'s are in the image, and the probe stores `sram`'s first.

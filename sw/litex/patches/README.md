@@ -21,6 +21,17 @@ The series contains:
   RV32I Vexii variant and publish an MMU constant only when one exists.
 - `0005-vexiiriscv-cacheless-litex.patch`: connect the cacheless instruction and
   data buses plus the dedicated protocol-memory port to the LiteX bus fabric.
+- `0009-vexiiriscv-fetch-rom-port.patch`: give the instruction cache its own
+  read port on a memory (#1409), with the generator option
+  `--fetch-rom-port=<origin>,<size>`. Lines inside that range are read through
+  the port, one word per cycle; all other lines stay on the bus. The memory
+  cannot wait, so the generator refuses a cache with back-pressure, with more
+  than one refill at a time, or with another line or word size. It also refuses
+  a CPU with a clock of its own, and more than one CPU. Without the option the
+  netlist does not change. `milan_soc.connect_fetch_rom_port` passes the option
+  for the split CPU, and the
+  [fetch port simulation](../../../tb/verilator/ctrl_fetch_port/README.md)
+  tests it. It applies after `0005`, which changes the same `Soc.scala`.
 - `0006-bios-dispatch-hook.patch`: call a weak product hook after every
   console line, before parsing built-in, unknown or empty input.
   Bare-metal firmware overrides it for heartbeat and PHY service.

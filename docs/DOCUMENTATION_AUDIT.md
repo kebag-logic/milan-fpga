@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 244 |
+| current | 245 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **280** |
+| **total** | **281** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 37 | 36 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 129 | 129 | 0 | 0 | 0 | 0 |
+| module READMEs | 130 | 130 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 49 |
+| `tb/` | no | 50 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 46 |
+| `tb/verilator/` | yes | 47 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -118,7 +118,7 @@ Areas follow the directory tree.
 - [scripts](#scripts) (3)
 - [sw](#sw) (14)
 - [syn](#syn) (2)
-- [tb](#tb) (49)
+- [tb](#tb) (50)
 - [tests](#tests) (1)
 
 ### root
@@ -486,6 +486,7 @@ Areas follow the directory tree.
 | [tb/verilator/ctr_change_arb/README.md](../tb/verilator/ctr_change_arb/README.md) | verification | ctr_change_arb -- the GET_COUNTERS change arbiter | `tb/verilator/ctr_change_arb`, `hdl/milan/query`, `scripts`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_arm_window/README.md](../tb/verilator/ctrl_arm_window/README.md) | verification | The control host interface window on an ARM's bus | `tb/verilator/ctrl_arm_window`, `sw/litex`, `configs/generated` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_chi_window/README.md](../tb/verilator/ctrl_chi_window/README.md) | verification | Window simulation (#1097) | `tb/verilator/ctrl_chi_window`, `tb/verilator/ctrl_service_budget`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/ctrl_fetch_port/README.md](../tb/verilator/ctrl_fetch_port/README.md) | verification | Fetch port simulation (#1409) | `tb/verilator/ctrl_fetch_port`, `tb/verilator/ctrl_service_budget`, `sw/litex` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_reboot/README.md](../tb/verilator/ctrl_reboot/README.md) | verification | REBOOT simulation (#871) | `tb/verilator/ctrl_reboot`, `hdl/milan`, `tb/tools`, Milan v1.2, 1722.1-2021 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_region_decode/README.md](../tb/verilator/ctrl_region_decode/README.md) | verification | Region-decode simulation (#791) | `tb/verilator/ctrl_region_decode`, `sw/litex`, `tb/verilator/ctrl_service_budget` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_service_budget/README.md](../tb/verilator/ctrl_service_budget/README.md) | verification | Split CPU service budget | `tb/verilator/ctrl_service_budget`, `tb/verilator/nvm_split_target`, `scripts`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1Q | current | no recorded contradiction | area lane | module READMEs |

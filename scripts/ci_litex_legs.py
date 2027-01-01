@@ -49,6 +49,9 @@ SECONDS = {
     #: their first hosted verdict rows
     "test_ctrl_chi_window": 106,
     "test_ctrl_region_decode": 103,
+    #: #1409: measured locally on two CPUs (42 s), its CPU netlist new and the generator compiled before, x the same
+    #: factor, a stand-in until its first hosted verdict row
+    "test_ctrl_fetch_port": 60,
     "test_nvm_split_target": 32,
     #: #1308: measured locally (64 s) x the same factor, a stand-in until its first hosted verdict row
     "test_ctrl_crossing": 90,
@@ -87,6 +90,7 @@ GENERATORS = {
     "test_ctrl_memory": True,
     "test_ctrl_chi_window": False,
     "test_ctrl_region_decode": False,
+    "test_ctrl_fetch_port": False,
 }
 LEGS = 3
 #: A LiteX worker's own limit: its job's 45 minutes. The bound is this limit,

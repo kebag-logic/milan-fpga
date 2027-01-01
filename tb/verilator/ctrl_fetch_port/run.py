@@ -166,6 +166,12 @@ def probe_tables() -> str:
     return "\n".join(lines) + "\n"
 
 
+def beside(compiler: str, tool: str) -> str:
+    """Another tool of the compiler's toolchain."""
+    path = Path(compiler)
+    return str(path.with_name(path.name.replace("gcc", tool)))
+
+
 def link_probe(out: Path) -> tuple[Path, list[int], dict[str, int]]:
     """The probe's ELF, its words as the toolchain writes them, and its symbols."""
     compiler = fw_rv32.compiler()
@@ -176,10 +182,9 @@ def link_probe(out: Path) -> tuple[Path, list[int], dict[str, int]]:
     step([compiler, "-march=rv32i_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles", "-static", "-Wl,--no-relax",
           f"-Wl,-Ttext=0x{ctrl_memory.ROM.origin:x},-Tbss=0x{ctrl_memory.RAM.origin:x},--build-id=none",
           f"-I{out}", "-o", str(elf), str(HERE / "probe.S")], out / "probe.log", out)
-    tool = lambda name: str(Path(compiler).with_name(Path(compiler).name.replace("gcc", name)))  # noqa: E731
-    step([tool("objcopy"), "-O", "binary", "-j", ".text", str(elf), str(binary)], out / "objcopy.log", out)
+    step([beside(compiler, "objcopy"), "-O", "binary", "-j", ".text", str(elf), str(binary)], out / "objcopy.log", out)
     raw = binary.read_bytes()
-    table = step([tool("nm"), str(elf)], out / "nm.log", out)
+    table = step([beside(compiler, "nm"), str(elf)], out / "nm.log", out)
     symbols = {name: int(value, 16) for value, _, name in (line.split() for line in table.splitlines())}
     if len(raw) != IMAGE_BYTES or symbols["walk"] != WALK or symbols["sram_source"] != SRAM_SOURCE:
         raise RuntimeError(f"the probe is not laid out as run.py says: {len(raw)} bytes, {symbols}")
@@ -341,7 +346,7 @@ def main() -> int:
     except (RuntimeError, ctrl_memory.Refusal, subprocess.TimeoutExpired) as problem:
         print(f"ctrl_fetch_port: nothing judged: {problem}", file=sys.stderr)
         return 2
-    print(f"ctrl_fetch_port: {'PASS' if good else 'FAIL'}")
+    print(f"ctrl_fetch_port{'' if args.self_test is None else ' self-test'}: {'PASS' if good else 'FAIL'}")
     return 0 if good else 1
 
 

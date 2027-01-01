@@ -2130,11 +2130,11 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 851
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 869
 seconds (`test_soc_timing_cuts`, `test_ctrl_arm_window`, `test_ctrl_crossing`,
-`test_cpu_memory_port_cdc` and three short ones), 849
-(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_nvm_split_target` and four
-short ones) and 848 (`test_retained_cdc_storage`, `test_ctrl_memory`,
+`test_cpu_memory_port_cdc`, `test_nvm_split_target` and four short ones), 869
+(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_ctrl_fetch_port` and three
+short ones) and 870 (`test_retained_cdc_storage`, `test_ctrl_memory`,
 `test_ctrl_chi_window`, `test_ctrl_region_decode` and three short ones).
 `test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
 eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
@@ -2153,13 +2153,17 @@ interface window on an ARM's bus. It generates no CPU and builds no firmware.
 It and `test_milan_arm_image` enter at 121 and 7 seconds: their local times, 86
 and 5 seconds on two CPUs without a compiler cache, times the same factor.
 
-Four members generate a CPU, and no setup step compiles the generator
+`test_ctrl_fetch_port` (#1409) runs a fifth one: the instruction cache's own
+read port on the program memory. It enters at 60 seconds: its local time, 42
+seconds on two CPUs, times the same factor.
+
+Five members generate a CPU, and no setup step compiles the generator
 ([`ci_scala_deps.py`](../../scripts/ci_scala_deps.py)). The first of them in a
 leg compiles it for the others there: locally `test_ctrl_region_decode` took
 363 seconds to its netlist when it compiled, and 73 in all after another
 member had. The figures of `test_ctrl_ledger` and `test_ctrl_memory` hold the
-compile. Those of `test_ctrl_chi_window` and `test_ctrl_region_decode` leave it
-out, so the cut puts each of these two only into a leg that holds one of the
+compile. Those of `test_ctrl_chi_window`, `test_ctrl_region_decode` and
+`test_ctrl_fetch_port` leave it out, so the cut puts each of these three only into a leg that holds one of the
 others (`GENERATORS`), and refuses when none does. The inventory lists the
 other first, so the compile falls into the verdict row whose figure holds it.
 
@@ -2180,7 +2184,7 @@ interpreter, which `scripts/ci_builder_legs.py` names for
 `--require-elaboration`. Those gates generate the metadata, and a local cold
 run of `test_every_recipe_elaborates` alone writes it. The only other jobs that
 generate it are the LiteX workers, for `test_ctrl_memory`, `test_ctrl_ledger`,
-`test_ctrl_chi_window` and `test_ctrl_region_decode`, which keep their own cold
+`test_ctrl_chi_window`, `test_ctrl_region_decode` and `test_ctrl_fetch_port`, which keep their own cold
 so that one job alone saves the key.
 [`scripts/ci_gate_workflows.py`](../../scripts/ci_gate_workflows.py) removes
 the four steps from workers 2 to 4, and the metadata cache and its fill step
@@ -2203,7 +2207,7 @@ Each leg reuses the interpreter its worker just installed and patched; locally t
 interpreter that imports `migen` + `litex` and otherwise declares its skips
 (exit 90), see [TESTING.md section 2](TESTING.md#2-litex-integration-checks---swlitextest_py).
 
-Four members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
+Five members need the Verilator. `test_gptp_tx_timestamp` (#360) drives
 one stimulus through the CONVERTED MAC transmit chain and through the migen
 objects it was converted from, and requires the two pad traces to agree; the
 converted half is a Verilator build and the source half needs the pinned
@@ -2215,11 +2219,11 @@ that has drifted in any of the three files that name it. On a host without
 Verilator the member declares a skip (`RESULT: SKIP`, counted skipped, never
 failed) and the aggregate reports INCOMPLETE rather than a green that would
 claim a comparison nobody ran.
-`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230) and
-`test_ctrl_arm_window` build their models with it, and fail without it.
+`test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230),
+`test_ctrl_fetch_port` and `test_ctrl_arm_window` build their models with it, and fail without it.
 
-The RV32 SDK this job installs serves four members. `test_ctrl_chi_window` and
-`test_ctrl_region_decode` build their probes with it, and fail without it.
+The RV32 SDK this job installs serves five members. `test_ctrl_chi_window`,
+`test_ctrl_region_decode` and `test_ctrl_fetch_port` build their probes with it, and fail without it.
 `test_ctrl_memory` (#640 M8a) links a probe through the split placement's
 link script with it, found by `sw/firmware/gtest/fw_rv32.py` at the path the
 SDK step installs; without a compiler that member declares a skip too.
@@ -2241,7 +2245,7 @@ worker, installs
 in a step of its own, and the job's submodule step also initializes
 `third_party/lwSRP` and `third_party/tsn-c-stack`, whose sources it links.
 The same file pins the tapcfg data, whose directory LiteX's simulation export
-reads for `test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230); without
+reads for `test_ctrl_chi_window`, `test_ctrl_region_decode` (#1230) and `test_ctrl_fetch_port`; without
 it that export stops.
 
 `actions/checkout` does not populate submodules. Both this job and the hosted
