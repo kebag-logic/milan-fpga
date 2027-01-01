@@ -34,7 +34,7 @@
    `obj_if2/gen`, never the tree), through both adapters and on the host
    model ([`model_main.cpp`](model_main.cpp)), so the own-MAC and
    bound-talker checks run on two real interfaces;
-6. `mutants-quick`: fourteen planted RTL defects, each caught by the check it
+6. `mutants-quick`: sixteen planted RTL defects, each caught by the check it
    names ([`mutants.py`](mutants.py), see below);
 7. `dma-mutants`: `run-dma`, the split placement's record mover
    ([`KL_mbx_dma`](../../../hdl/milan/mailbox/KL_mbx_dma.sv), #665) on its own
@@ -109,10 +109,11 @@ it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
 sets how many copies elaborate at once (2).
 
 `make mutants` runs [`mutants.py`](mutants.py), every planted defect in
-its table; the default `make` runs fourteen of them (one per leaf, one in
+its table; the default `make` runs sixteen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
-the face block, one per timing cut of #870, the held frame's of #917 and the
-merge's MRP first of #1109, `--quick`; `QUICK` in `mutants.py` lists them).
+the face block, one per timing cut of #870, the held frame's of #917, the
+merge's MRP first of #1109, and the registered choice and occupancy of #1417,
+`--quick`; `QUICK` in `mutants.py` lists them).
 Both first look for the text of every planted defect, and stop with an error
 when one is missing.
 
@@ -124,7 +125,7 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[The top and the bench](#the-top-and-the-bench)** -- One KL_mbx behind the adapter HOST_P selects, driven a clock at a time through real bus handshakes.
 - **[What the checks expect](#what-the-checks-expect)** -- Each check group and the contract sentence it grades; the same checks also grade the host model; the AXI4-Lite build adds the handshake rules.
 - **[The co-simulation](#the-co-simulation)** -- The firmware on the RTL and on the model, one scenario, the same frames at the same millisecond.
-- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; fourteen run in the default make, without the controls.
+- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; sixteen run in the default make, without the controls.
 - **[The decode on its own](#the-decode-on-its-own)** -- Every word of the window against the contract, and accesses at successive clocks, with no adapter in between.
 - **[Run](#run)** -- The make targets.
 
@@ -203,6 +204,8 @@ filter table. Register offsets and field positions are the generated
 | X0, X1 | TX records leave byte for byte under backpressure, in commit order between ATDECC and MAAP channels; a wrong KIND, non-zero reserved bits in word 1, an unknown interface, a short or long LEN, or a payload past TX_HEAD is refused once and flushes the ring |
 | X2 | MRP first, then commit order across the other channels (#1109): ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave 1, 1, 2; after an SRP frame, AECP, ACMP, ADP leave as committed; SEQ 0xFFFF before 0x0000; equal SEQs by channel index, not from the channel served last; behind a stalled ACMP frame, two SRP records committed after ACMP, AECP and MAAP records leave next, the rest as committed, every frame whole |
 | X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole. A reset while an AECP frame is part sent: nothing leaves after it until a record is committed, no byte of the cut frame leaves again, and an ADP frame part sent then, with ACMP and SRP records committed behind it, leaves as ADP, SRP and ACMP, each whole |
+| X4 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): on every channel a record's first byte comes the clocks after `TX_HEAD` that its reads take; a second record committed on the channel in each clock of the first one's scan, reads and check: both leave whole, `TX_ERR` stays 0 |
+| J0 to J9 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8); which deadlines passed, on both sides of 2^31 ms and of 2^16 ms (J9). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
 | E0 to E3 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting; the register LINK reads each interface's level (E3, #1321) |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
@@ -237,7 +240,7 @@ master (AW and W together, BREADY and RREADY high) never exercises:
 The host test runs the same `suite.hpp` on the firmware's mailbox model
 ([`sw/firmware/ctrl/test`](../../../sw/firmware/ctrl/README.md), arm
 `model`), so the model and the RTL answer to one set of expectations; only
-Q18 to Q23 and T0 to T2 are the RTL's alone.
+Q18 to Q23, T0 to T2, J0 to J9 and X4 are the RTL's alone.
 `run-if2` does the same on two interfaces with the RTL and the model built
 against one generated header.
 
@@ -272,7 +275,7 @@ with a `[FAIL]` naming the arm's check. An arm can name two interfaces: its copy
 then holds the contract's two-interface package, skeleton and header, which the
 generator writes over it. The unmodified builds run first as positive controls,
 four in the full campaign: both adapters, with one interface and with two. The
-fourteen of the default `make` (`--quick`) run without them, right behind the
+sixteen of the default `make` (`--quick`) run without them, right behind the
 suite itself. Two arms change a header of the bench, not the RTL.
 
 | Arm | Defect | Caught by |
@@ -330,6 +333,23 @@ suite itself. Two arms change a header of the bench, not the RTL.
 | `rx-tail-unguarded` | no guard on an RX_TAIL out of range | H0, nothing stored |
 | `tx-head-unguarded` | no guard on a TX_HEAD a ring ahead | H1, refused |
 | `evt-tail-unguarded` | no guard on an EVT_TAIL out of range | H2, nothing posted |
+| `evt-record-names-the-interface-of-now` (two interfaces) | the record has the interface that the comparison names in the posting clock, not the registered one | J3, interface 0 goes second |
+| `evt-record-names-the-slot-of-now` | the same with the timer's slot | J3, each slot with its own tag |
+| `evt-link-level-of-now` | the LINK record has the level of the posting clock | J1, each change with the level it had |
+| `evt-count-lost-in-the-choice` | a pulse in the choice clock is not counted | J2, it counts in the record |
+| `evt-count-lost-in-the-post` | a pulse in the posting clock is not counted | J2, it counts in the next record |
+| `evt-room-of-the-tail-before` | the room is used after `EVT_TAIL` moved | J7, no word is written |
+| `evt-room-of-the-head-before` | the room is taken a clock too early, with the head before the last record | J7, four free words give one record |
+| `evt-posts-a-choice-twice` | the choice stands after its post | J0, nothing else is written |
+| `evt-cancelled-timer-posts` | a cancel in the choice clock is not seen | J4, no record |
+| `evt-rearmed-timer-posts-the-new-tag` | a second arm in the choice clock posts at once with its tag | J4, no record before its deadline |
+| `evt-deadline-without-its-top-bit` | the deadline comparison leaves out the deadline's bit 31 | J9, 2^31 ms |
+| `evt-deadline-halves-apart` | the lower halves decide also if the upper halves differ | J9, a deadline in the next 2^16 ms |
+| `evt-deadline-without-its-upper-half` | a deadline in an earlier 2^16 ms passes only by its lower half | J9, 0xFFFF |
+| `evt-tick-posts-after-its-end` | the tick switched off in the choice clock still posts, with the count 0 | J5, nothing |
+| `evt-epoch-end-forgets-the-post` | a post in an epoch's last clock counts in neither epoch | J6, one record in each epoch |
+| `evt-choice-kept-through-reset` | a reset keeps the choice | J8, the first record of a new ring |
+| `tx-occupancy-of-another-channel` | the occupancy of the channel scanned last | X4, the first byte on every channel |
 | `rx-tpid-matches-a-tuple` | a C-tag's TPID taken for any tuple's EtherType | Q1, a tagged MSRP frame reaches no ring |
 | `rx-dst-ignored` | the destination MAC never compared | Q2, ADP to another address |
 | `rx-multicast-dst-ignored` | a fixed destination never compared | Q2, MSRP at MVRP's address |

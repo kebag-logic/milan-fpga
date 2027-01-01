@@ -107,9 +107,6 @@ class Bench {
         }
         dut_->clk_i = 1;
         dut_->eval();
-        if (on_clock) {
-            on_clock();
-        }
         if (rx_taken) {
             rx_q_.pop_front();
         }
@@ -117,6 +114,10 @@ class Bench {
         dut_->gm_change_p_i = 0;
         clear_face_pulses();
         ++cycles_;
+        // last, so that a pulse it sets is there for the next clock
+        if (on_clock) {
+            on_clock();
+        }
     }
 
     //! Clocks with nothing new offered.
@@ -133,6 +134,14 @@ class Bench {
             dut_->ms_tick_p_i = 1;
             step();
             idle(kClocksPerMs - 1);
+        }
+    }
+
+    //! `n` milliseconds, one in each clock.
+    void ms_each_clock(unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            dut_->ms_tick_p_i = 1;
+            step();
         }
     }
 
@@ -159,6 +168,12 @@ class Bench {
     }
 
     void set_link(unsigned mask) { dut_->link_up_i = mask; }
+
+    //! Inputs of the next clock only, for a check that runs the clocks itself.
+    void raise_ms_tick() { dut_->ms_tick_p_i = 1; }
+    void raise_gm_change(unsigned iface) { dut_->gm_change_p_i = 1u << iface; }
+    //! The reset line from the next clock on.
+    void hold_reset(bool held) { dut_->rst_n = held ? 0 : 1; }
 
     //! Queue one frame on the ingress stream; it leaves at the RTL's pace.
     void send_frame(const std::vector<std::uint8_t>& frame, unsigned iface) {
@@ -408,6 +423,12 @@ class Bench {
     //! One clock with a face event pulse on interface iface: 0 a counter change
     //! naming (type, index), 1 AVB_INFO, 2 AS_PATH, 3 a live map write.
     void face_event(unsigned kind, unsigned iface, std::uint32_t type = 0, std::uint32_t index = 0) {
+        raise_face_event(kind, iface, type, index);
+        step();
+    }
+
+    //! The pulse of face_event() in the next clock, without the clock.
+    void raise_face_event(unsigned kind, unsigned iface, std::uint32_t type = 0, std::uint32_t index = 0) {
         switch (kind) {
         case 0:
             put(dut_->ctr_chg_type_i, 16u * iface, 16u, type);
@@ -424,7 +445,6 @@ class Bench {
             put(dut_->amap_wr_p_i, iface, 1u, 1u);
             break;
         }
-        step();
     }
 
     //! What the publication block drives into interface `iface`'s datapath,
@@ -463,7 +483,7 @@ class Bench {
     std::uint64_t writes() const { return writes_; }
 
     std::vector<TxFrame> tx_frames;   //!< every frame the merge sent, in order
-    std::function<void()> on_clock;   //!< called after every rising edge, when set (the timing checks' counters)
+    std::function<void()> on_clock;   //!< called at the end of every clock, when set (the timing checks' counters)
     unsigned bus_timeouts = 0;        //!< accesses the adapter never answered
     unsigned comb_paths = 0;          //!< AXI4-Lite cycles where an output followed an input
     std::uint64_t probed = 0;         //!< AXI4-Lite cycles the structural probe ran on
@@ -488,6 +508,22 @@ class Bench {
     //! cycle it writes nothing, a repeat of the cycle before left out.
     bool port_trace_on = false;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> port_trace;
+
+    //! What KL_mbx_evt and KL_mbx_tx see and do in one clock (#1417).
+    struct TraceClock {
+        bool evt_wr;              //!< an event ring word is written
+        std::uint32_t evt_addr;   //!< its index
+        std::uint32_t evt_data;   //!< the word
+        std::uint32_t evt_head;
+        std::uint32_t evt_tail;
+        bool tick_en;
+        bool tmr_cmd;             //!< TMR_CMD is written
+        std::vector<std::uint32_t> tx_head;   //!< per channel
+        bool tx_valid;            //!< a frame byte is offered
+    };
+    //! While `trace_on`: one entry a clock.
+    bool trace_on = false;
+    std::vector<TraceClock> trace;
 
     //! Clocks per modeled millisecond: enough for the 16-slot timer scan.
     static constexpr unsigned kClocksPerMs = 24;
@@ -586,6 +622,15 @@ class Bench {
         reg_reads += (dut_->probe_rd_sel_o & 1u) != 0 ? 1u : 0u;
         reg_reads_hit += (dut_->probe_rd_sel_o & 2u) != 0 ? 1u : 0u;
         reg_reads_multi += (dut_->probe_rd_sel_o & 4u) != 0 ? 1u : 0u;
+        if (trace_on) {
+            TraceClock now{dut_->probe_evt_wr_o != 0,   dut_->probe_evt_addr_o, dut_->probe_evt_data_o,
+                           dut_->probe_evt_head_o,      dut_->probe_evt_tail_o, dut_->probe_evt_tick_en_o != 0,
+                           dut_->probe_evt_tmr_cmd_o != 0, {},                  dut_->tx_valid_o != 0};
+            for (unsigned c = 0; c < MBX_N_CH; ++c) {
+                now.tx_head.push_back(static_cast<std::uint32_t>(slice(dut_->probe_tx_head_o, 16u * c, 16u)));
+            }
+            trace.push_back(now);
+        }
         if (port_trace_on && dut_->probe_rxw_en_o == 0) {
             const std::pair<std::uint32_t, std::uint32_t> now{dut_->probe_rxw_addr_o, dut_->probe_rxw_data_o};
             if (port_trace.empty() || port_trace.back() != now) {
