@@ -2130,12 +2130,13 @@ the head and tree. The `elaborate` aggregate refuses unless every simulation
 ran exactly once, in its measured leg, and passed: a simulation dropped from
 its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
-`ci_gate_workflows_selftest.py` plants each of them. The legs hold 869
+`ci_gate_workflows_selftest.py` plants each of them. The legs hold 895
 seconds (`test_soc_timing_cuts`, `test_ctrl_arm_window`, `test_ctrl_crossing`,
-`test_cpu_memory_port_cdc`, `test_nvm_split_target` and four short ones), 869
-(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_ctrl_fetch_port` and three
-short ones) and 870 (`test_retained_cdc_storage`, `test_ctrl_memory`,
-`test_ctrl_chi_window`, `test_ctrl_region_decode` and three short ones).
+`test_cpu_memory_port_cdc`, `test_nvm_split_target` and four short ones), 893
+(`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_zynq_image_rx`,
+`test_ctrl_fetch_port` and two short ones) and 897 (`test_retained_cdc_storage`,
+`test_ctrl_memory`, `test_ctrl_chi_window`, `test_ctrl_region_decode` and four
+short ones).
 `test_ctrl_ledger` (#1171) holds 278 seconds, its largest verdict row over the
 eight hosted runs of 29 December 2026 from 52512094384 to 52568493977.
 
@@ -2150,8 +2151,13 @@ environment made as the worker makes it, times #998's 1.41.
 
 `test_ctrl_arm_window` runs a fourth simulation the same way: the control host
 interface window on an ARM's bus. It generates no CPU and builds no firmware.
-It and `test_milan_arm_image` enter at 121 and 7 seconds: their local times, 86
-and 5 seconds on two CPUs without a compiler cache, times the same factor.
+It enters at 121 seconds: its local time, 86 seconds on two CPUs without a
+compiler cache, times the same factor.
+
+`test_zynq_image_rx` (#1421) runs the datapath of the Zynq-7020 image with and
+without the receive filter. It, `test_milan_arm_image`
+and `test_milan_jtag_image` enter at 65, 13 and 9 seconds: their local times,
+46, 8.8 and 5.9 seconds on two CPUs, times the same factor.
 
 `test_ctrl_fetch_port` (#1409) runs a fifth one: the instruction cache's own
 read port on the program memory. It enters at 60 seconds: its local time, 42
@@ -2220,7 +2226,7 @@ Verilator the member declares a skip (`RESULT: SKIP`, counted skipped, never
 failed) and the aggregate reports INCOMPLETE rather than a green that would
 claim a comparison nobody ran.
 `test_ctrl_chi_window` and `test_ctrl_region_decode` (#1230),
-`test_ctrl_fetch_port` and `test_ctrl_arm_window` build their models with it, and fail without it.
+`test_ctrl_fetch_port`, `test_ctrl_arm_window` and `test_zynq_image_rx` build their models with it, and fail without it.
 
 The RV32 SDK this job installs serves five members. `test_ctrl_chi_window`,
 `test_ctrl_region_decode` and `test_ctrl_fetch_port` build their probes with it, and fail without it.

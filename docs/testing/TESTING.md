@@ -956,6 +956,8 @@ Some simulations run the CPU that executes the control firmware, not one RTL mod
 | `tb/verilator/nvm_capture_cpu/run.py` | the night list, `nvm_capture_1x1`, about 55 minutes | every night |
 | `tb/verilator/nvm_split_target/run.py` | the night list, `nvm_target_1x1`, about 103 minutes | every night |
 | `tb/verilator/nvm_split_target/run.py`, its self-test | the LiteX legs of `elaborate.yml`, `test_nvm_split_target` | each full run |
+| `tb/verilator/zynq_image_rx/run.py` | the LiteX legs of `elaborate.yml`, `test_zynq_image_rx` | each full run |
+| `tb/verilator/zynq_image_rx/run.py`, its self-test | the night list, `zynq_image_rx_selftest`, about 2 minutes | every night |
 
 `python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. In a workflow it recognises starts in the command forms described here; it does not prove execution for every shell expression or workflow condition. It must be first in its line, or stand after a semicolon or a `cd`. Its step may have no branch, loop, function or early exit. The condition of its step and job, if there is one, must name a context such as `github.` or `needs.`, or be `success()` or `always()`. It refuses a simulation or a self-test that nothing starts and that the table does not name as such, and a command that names one in any other way. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
 
@@ -1069,7 +1071,10 @@ member passes only when its simulation exits 0 and prints its verdict
 ([`ctrl_sim_member.py`](../../sw/litex/ctrl_sim_member.py)). `test_ctrl_arm_window.py` runs
 [`ctrl_arm_window`](../../tb/verilator/ctrl_arm_window/README.md) in the same
 way: the same window on an ARM's bus, alone and in the whole image for the
-Zynq-7020 test board. It needs neither the RV32 SDK nor the CPU generator. The first two and
+Zynq-7020 test board. It needs neither the RV32 SDK nor the CPU generator.
+`test_zynq_image_rx.py` runs
+[`zynq_image_rx`](../../tb/verilator/zynq_image_rx/README.md), the datapath of
+that image with and without the receive filter. The first two and
 `test_ctrl_fetch_port.py` need
 the packages of `sw/litex/platform_image_pins.txt`. To add one, write
 the same few lines, list it in `scripts/run_litex_sims.sh` and give its seconds
@@ -1165,7 +1170,10 @@ checks the port's reset, the constraint calls and the pin delays.
 [`test_milan_arm_image.py`](../../sw/litex/test_milan_arm_image.py) does the
 same for the image whose host is the ARM. It also wants one processing system
 with the clock, the window and the interrupt on it, and no processor in the
-fabric.
+fabric. It compares the datapath's parameters with the configuration, for the
+standard image and for the test image, and the talker's channels with the
+entity's stream format. A switch that the image cannot honour must stop the
+build by its name.
 
 [`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these six and
 judges their planted defects. The harness must print one verdict for each
