@@ -169,8 +169,8 @@ void Suite<Bench, Check>::check_event_clocks() {
             }
         });
     };
-    expect_records("J2 a second grandmaster in the choice clock is the one in the record, and the only one", two_gms(41),
-                   {{43, {ev_word0(gm, i, 0), 0x44444444u, 0x33333333u, 9}}});
+    expect_records("J2 a second grandmaster in the choice clock is the one in the record, and the only one",
+                   two_gms(41), {{43, {ev_word0(gm, i, 0), 0x44444444u, 0x33333333u, 9}}});
     expect_records("J2 a second grandmaster in the clock after the post has a record of its own", two_gms(43),
                    {{43, {ev_word0(gm, i, 0), 0x22222222u, 0x11111111u, 3}},
                     {49, {ev_word0(gm, i, 1), 0x44444444u, 0x33333333u, 9}}});
@@ -290,8 +290,8 @@ void Suite<Bench, Check>::check_timer_commands() {
             right = right && good;
         }
         const std::string name = rearm ? "J4 a second arm" : "J4 a cancel";
-        ck_.that((name + " up to the choice clock takes the record back, one from the posting clock on leaves it whole, "
-                         "with its old tag").c_str(), right);
+        ck_.that((name + " up to the choice clock takes the record back, one from the posting clock on leaves it "
+                         "whole, with its old tag").c_str(), right);
         ck_.that((name + " was made in every clock from two before the post to two after").c_str(),
                  std::all_of(std::begin(kAroundThePost), std::end(kAroundThePost),
                              [&](int d) { return met.count(d) != 0; }));
@@ -319,8 +319,8 @@ void Suite<Bench, Check>::check_tick_switched_off() {
         const EventRecords tick = {{43, {ev_word0(MBX_EV_TYPE_TICK, 0, 0), 1, 0, MBX_TICK_MS}}};
         right = right && whole && got == (off >= kPosting ? tick : EventRecords{});
     }
-    ck_.that("J5 the tick switched off up to the choice clock posts nothing, from the posting clock on its record stands",
-             right);
+    ck_.that("J5 the tick switched off up to the choice clock posts nothing, from the posting clock on its record "
+             "stands", right);
     ck_.that("J5 it was switched off in every clock from two before the post to two after",
              std::all_of(std::begin(kAroundThePost), std::end(kAroundThePost),
                          [&](int d) { return met.count(d) != 0; }));
@@ -377,7 +377,8 @@ void Suite<Bench, Check>::check_event_room() {
         const EventRecord late = {first_clock(after, tail_is(0)) + 2u, rise.words};
         corrected = corrected && records_of(after, whole) == (bad <= 41 ? EventRecords{late} : EventRecords{}) && whole;
     }
-    ck_.that("J7 an EVT_TAIL out of range up to the posting clock: no word is written; later: the record is whole", right);
+    ck_.that("J7 an EVT_TAIL out of range up to the posting clock: no word is written; later: the record is whole",
+             right);
     ck_.that("J7 back in range, the record that waited is written two clocks later, and only that one", corrected);
     ck_.that("J7 it went out of range in every clock from two before the post to two after",
              std::all_of(std::begin(kAroundThePost), std::end(kAroundThePost),
@@ -418,8 +419,8 @@ void Suite<Bench, Check>::check_event_room() {
         }, 20, MBX_REG_EVT_TAIL, 4);
         const unsigned posting = first_clock(got, tail_is(4)) + 1u;
         ck_.dec("J7 the room comes in the clock that the second tick was placed from", posting, release_clock + 1u);
-        const std::uint32_t now = MBX_TICK_MS + std::min<std::uint32_t>(MBX_TICK_MS, static_cast<std::uint32_t>(
-                                                                                         static_cast<int>(MBX_TICK_MS) - 1 - d));
+        const int late = std::max(0, d + 1);   // milliseconds of the second tick in the posting clock and after it
+        const std::uint32_t now = 2u * MBX_TICK_MS - static_cast<std::uint32_t>(late);
         expect_records("J7 a tick " + std::to_string(d) + " clocks from the post of a waiting one counts once", got,
                        {{posting + 1u, {ev_word0(MBX_EV_TYPE_TICK, 0, 16), d < 0 ? 2u : 1u, 0, now}}});
         const auto rest = release(8);
@@ -478,11 +479,11 @@ void Suite<Bench, Check>::check_passed_deadlines() {
         wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 1, 0xD1));
         b_.idle(MBX_N_TIMERS + 8u);
         const auto e = take_event();
-        right = right && (passed ? e == std::vector<std::uint32_t>{ev_word0(MBX_EV_TYPE_TIMER, 0, 0), timer_word1(1, 0xD1),
-                                                                   deadline, kNow}
-                                 : e.empty());
+        const std::vector<std::uint32_t> record = {ev_word0(MBX_EV_TYPE_TIMER, 0, 0), timer_word1(1, 0xD1), deadline,
+                                                   kNow};
+        right = right && e == (passed ? record : std::vector<std::uint32_t>{});
     }
-    ck_.that("J9 a deadline passed if NOW_MS is less than 2^31 ms behind it, modulo 2^32: twelve deadlines", right);
+    ck_.that("J9 a deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: twelve deadlines", right);
 }
 
 template <class Bench, class Check>
@@ -507,7 +508,8 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
         at_once = at_once && sent && same_bytes(b_.tx_frames[0].bytes, frame) &&
                   first_clock(b_.trace, [](const auto& t) { return t.tx_valid; }) == seen + first_byte;
     }
-    ck_.that("X4 a record's first byte comes as many clocks after TX_HEAD as its reads take, on every channel", at_once);
+    ck_.that("X4 a record's first byte comes as many clocks after TX_HEAD as its reads take, on every channel",
+             at_once);
 
     // two whole records stand in the ring; the second is committed while the first one is scanned, read and checked
     const std::uint32_t ch = MBX_CH_ACMP;
@@ -541,7 +543,8 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
                same_bytes(b_.tx_frames[1].bytes, frame) && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 0 &&
                rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == 2u * record;
     }
-    ck_.that("X4 a second commit on the channel while its record is checked: both frames leave whole, none refused", both);
+    ck_.that("X4 a second commit on the channel while its record is checked: both frames leave whole, none refused",
+             both);
     // the first header word arrives eight clocks after TX_HEAD stands, and the check is in the clock after
     ck_.that("X4 the second commit came in the clocks of both header words",
              met.count(first_byte - 3u) != 0 && met.count(first_byte - 2u) != 0);

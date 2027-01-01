@@ -39,7 +39,7 @@ ROWS = (
      "(now_ms_i[30:0] >= scan_dl_w[30:0]) ^ now_ms_i[31] ^ scan_dl_w[31]", "now_ms_i == scan_dl_w", 0,
      "M2 a deadline already past expires at once"),
     ("evt-deadline-without-its-top-bit", "KL_mbx_evt.sv", " ^ now_ms_i[31] ^ scan_dl_w[31];", " ^ now_ms_i[31];", 0,
-     "J9 a deadline passed if NOW_MS is less than 2^31 ms behind it"),
+     "J9 a deadline passed if it is less than 2^31 ms behind NOW_MS"),
     ("evt-tick-posts-after-its-end", "KL_mbx_evt.sv", " || (src_r == SRC_TICK_S && tick_cnt_r == 16'd0)", "", 0,
      "J5 the tick switched off up to the choice clock posts nothing"),
     ("evt-epoch-end-forgets-the-post", "KL_mbx_evt.sv", "ctr_seen_n_w[i][src_bit_r] = 1'b1;",

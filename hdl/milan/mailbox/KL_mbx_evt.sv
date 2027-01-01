@@ -76,8 +76,8 @@ module KL_mbx_evt
                        && (32'(tmr_op_i) == MBX_TMR_OP_ARM_C || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
   assign tmr_bad_p_o = tmr_cmd_p_i && !cmd_ok_w;
 
-  // The deadline passed if NOW_MS is less than 2^31 ms behind it, modulo 2^32: the sign of the difference. A comparison of
-  // the lower 31 bits gives the borrow into that sign on half the carry chain of the subtraction.
+  // The deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: the sign of the difference. A comparison
+  // of the lower 31 bits gives the borrow into that sign on half the carry chain of the subtraction.
   logic [31:0] scan_dl_w;   //! the deadline of the slot that is looked at
   logic        due_w;       //! that deadline passed
   assign scan_dl_w = dl_r[scan_r];
