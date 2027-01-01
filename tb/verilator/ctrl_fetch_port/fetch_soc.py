@@ -55,7 +55,8 @@ class MemoryAlone(LiteXModule):
     def __init__(self) -> None:
         self.cd_sys = ClockDomain()
         words = [image_word(index) for index in range(MEMORY_BYTES // 4)]
-        self.memory = memory = milan_soc.CtrlMemory(ctrl_memory.ROM, ctrl_memory.banks(MEMORY_BYTES), words)
+        banks = ctrl_memory.banks(MEMORY_BYTES)
+        self.memory = memory = milan_soc.CtrlMemory(ctrl_memory.ROM, banks, words, fetch_port=True)
         bus = memory.bus
         named = {f"bus_{name}": getattr(bus, name) for name in
                  ("cyc", "stb", "we", "sel", "adr", "dat_w", "dat_r", "ack", "err", "cti", "bte")}

@@ -48,8 +48,9 @@ The memory bench computes its image from a formula.
 The CPU bench reads the program as the toolchain's `objcopy` writes it.
 
 The program first runs straight-line code without any data access, so the bench can reset the CPU at each cycle of a line.
-It then walks over every other line of `rom`, and loads words of `rom` from the other end as it goes.
-It jumps past the last bank twice, and last it runs a function from `sram`.
+It then walks over the rest of `rom` line by line, and loads words of `rom` from the other end as it goes.
+It jumps past the last bank twice, and runs a function from `sram`.
+Last it jumps four times from `rom` to `sram` and back, each time while the last words of a line still come.
 
 ## What is checked
 
@@ -60,11 +61,12 @@ Cycle 0 is the cycle in which the cache asks for a line.
 | M1 | Each address gives its own word two cycles later, without error: every word in order across both bank borders, then 20,000 jumps between banks | `bank-chosen-one-cycle-early`, `fetch-port-at-the-bus-address` |
 | M2 | Every address past the last bank gives `error` two cycles later, to the top of the window | `error-tied-to-0` |
 | M3 | The bus reads one word while the fetch port reads another, and both are right | `bus-at-the-fetch-port-address` |
-| C1 | Each of the 430 lines of the walk arrives once, in order, its first word at cycle 3 and its last at cycle 18 | `bank-chosen-one-cycle-early-at-the-processor` |
+| C1 | Each of the 421 lines of the walk arrives once, in order, its first word at cycle 3 and its last at cycle 18 | `bank-chosen-one-cycle-early-at-the-processor` |
 | C2 | A jump past the last bank takes an instruction access fault whose `mtval` and `mepc` are that address, at the first word past the bank and at the last word of `rom` | `error-tied-to-0-at-the-processor` |
-| C3 | A CPU reset at each of the cycles 1 to 18 of a line: no word comes after it, and the program starts right | `count-not-reset` |
+| C3 | A CPU reset at each of the cycles 1 to 18 of a line that comes through the port: no word comes after it, and the program starts right | `count-not-reset` |
 | C4 | A line of `sram` comes over the bus with the words stored there, though `rom` holds another function at the same offset | `address-compare-one-bit-short` |
 | C5 | The data cache reads `rom` over the bus during at least half of the walk's lines; every word it gets is right, and so is the sum the program stores | `bus-at-the-fetch-port-address-at-the-processor` |
+| C6 | Four lines of `sram`, each asked for 3 cycles after the last word of a line of `rom`, and four of `rom` as soon after a line of `sram`. No two lines of the run come closer. Every word is the one stored at its address, and the lines come in the program's order | `rom-answers-the-sram-line-straight-after-it`, `the-bus-answers-the-rom-line-straight-after-it` |
 
 At the CPU a wrong word is also executed, so some defects fail a second check.
 `DEFECTS` in [`run.py`](run.py) gives the exact set for each.
@@ -82,7 +84,11 @@ For C3 it notes the cycle in which each reset really came, and all 18 must be th
 
 - The generator also refuses back-pressure and another line size.
   No option of the generator selects either, so no run here makes those two cases.
-- The CPU's reset generator holds each reset for 64 cycles, longer than a line.
+- C3 resets the CPU in lines that come through the port only.
+  A reset of the CPU alone during a line of `sram`, which comes over the bus, can stop the CPU for good: 32 of the cycles 1 to 160 do, all between 17 and 78.
+  This is an old fault: without the port the same cycles do it.
+  A reset during a line of `rom` did not stop it, over the bus or through the port.
+- The CPU's reset generator holds each reset for 64 cycles, longer than a line through the port, but not longer than one over the bus.
   The pulse that the bench gives is one cycle long.
 - No firmware of the product runs here.
   The [CPU budget harness](../ctrl_service_budget/README.md) measures it.

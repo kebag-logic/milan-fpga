@@ -38,7 +38,7 @@ import ctrl_memory  # noqa: E402
 import fw_rv32  # noqa: E402
 from bench_verdicts import caught, replaced  # noqa: E402
 
-CHECKS = {"memory": ("M1", "M2", "M3"), "cpu": ("C1", "C2", "C3", "C4", "C5")}
+CHECKS = {"memory": ("M1", "M2", "M3"), "cpu": ("C1", "C2", "C3", "C4", "C5", "C6")}
 #: The CPUs one Verilator build takes, and the wall time one step may take in seconds. The first export may compile
 #: the processor's generator.
 BUILD_CPUS = 4
@@ -50,7 +50,15 @@ IMAGE_BYTES = 0x4000 + 0x2000 + 0x1000
 #: probe.S: the line that rom has at the offset of the function in sram, and the lines after it.
 ALIAS_OFFSET = 0x400
 SRAM_SOURCE = ALIAS_OFFSET + LINE_BYTES
-WALK = SRAM_SOURCE + LINE_BYTES
+#: The turns: the jumps from rom to sram, and as many back, each in a line of its own. The word that jumps is the one
+#: at which the processor wants the other side's line while this one still comes, so that it asks as soon as it may.
+TURNS = 4
+TURN_IN_ROM, TURN_IN_SRAM = 5, 8
+SRAM_CODE_BYTES = LINE_BYTES * (1 + TURNS)
+TURNS_SRAM = ctrl_memory.RAM.origin + ALIAS_OFFSET + LINE_BYTES
+TURNS_ROM = SRAM_SOURCE + SRAM_CODE_BYTES
+TURNS_END = TURNS_ROM + TURNS * LINE_BYTES
+WALK = TURNS_END + LINE_BYTES
 SRAM_BYTES = 0x800
 LINE_WORDS = LINE_BYTES // 4
 WALK_LINES = (IMAGE_BYTES - WALK) // LINE_BYTES
@@ -70,28 +78,43 @@ class Defect(NamedTuple):
     edits: tuple[tuple[str, str], ...]
 
 
-#: In the processor bench a wrong word is also executed, or the program never comes back from the jump past the last
-#: bank: what it would have done after that fails as well.
 ROM_LINE = "FetchL1Plugin_logic_bus_split_ret_1_rom"
+SPLIT = "FetchL1Plugin_logic_bus_split"
+
+
+def late_split(kept_side: str) -> tuple[tuple[str, str], ...]:
+    """The choice of the side that answers stays where it is for a line straight after one of `kept_side`."""
+    return ((f"  reg                 {SPLIT}_selRsp;", f"""  reg                 {SPLIT}_selRsp;
+  reg [1:0] since_word = 2'd3;
+  always @(posedge litex_clk) since_word <= FetchL1Plugin_logic_bus_rsp_valid ? 2'd0 : since_word + (since_word != 3);
+"""), (f"{SPLIT}_selRsp <= {SPLIT}_selCmd;",
+       f"{SPLIT}_selRsp <= (since_word != 3 && {kept_side}) ? {SPLIT}_selRsp : {SPLIT}_selCmd;"))
+
+
+#: In the processor bench a wrong word is also executed: what the program would have done after it may fail as well.
 DEFECTS = {
     "bank-chosen-one-cycle-early": Defect("memory", frozenset({"M1"}), "dut.v", (
         ("case (read_bank)", "case (addressed_bank)"),)),
     "error-tied-to-0": Defect("memory", frozenset({"M2"}), "dut.v", (
         ("fetch_error <= (read_bank == 2'd3);", "fetch_error <= 1'd0;"),)),
     "fetch-port-at-the-bus-address": Defect("memory", frozenset({"M1"}), "dut.v", (
-        ("rom_bank0[memory0_adr]", "rom_bank0[sram0_adr]"),)),
+        ("<= rom_bank0[memory0_adr]", "<= rom_bank0[sram0_adr]"),)),
     "bus-at-the-fetch-port-address": Defect("memory", frozenset({"M3"}), "dut.v", (
         ("rom_bank0[sram0_adr]", "rom_bank0[memory0_adr]"),)),
-    "error-tied-to-0-at-the-processor": Defect("cpu", frozenset({"C2", "C4"}), "dut.v", (
+    "error-tied-to-0-at-the-processor": Defect("cpu", frozenset({"C2"}), "dut.v", (
         ("fetch_error <= (ctrlmemory0_read_bank == 2'd3);", "fetch_error <= 1'd0;"),)),
     "count-not-reset": Defect("cpu", frozenset({"C3"}), "netlist.v", (
         (f"{ROM_LINE}_cycle <= 5'h0;", ""),)),
-    "address-compare-one-bit-short": Defect("cpu", frozenset({"C4"}), "netlist.v", (
+    "address-compare-one-bit-short": Defect("cpu", frozenset({"C4", "C6"}), "netlist.v", (
         ("(FetchL1Plugin_logic_bus_cmd_payload_address < 32'h00038000)",
          "(FetchL1Plugin_logic_bus_cmd_payload_address[27:0] < 28'h0038000)"),)),
+    "rom-answers-the-sram-line-straight-after-it": Defect("cpu", frozenset({"C6"}), "netlist.v",
+                                                          late_split(f"{SPLIT}_selRsp")),
+    "the-bus-answers-the-rom-line-straight-after-it": Defect("cpu", frozenset({"C2", "C4", "C6"}), "netlist.v",
+                                                             late_split(f"!{SPLIT}_selRsp")),
     "bank-chosen-one-cycle-early-at-the-processor": Defect("cpu", frozenset({"C1", "C5"}), "dut.v", (
         ("case (ctrlmemory0_read_bank)", "case (ctrlmemory0_addressed_bank)"),)),
-    "bus-at-the-fetch-port-address-at-the-processor": Defect("cpu", frozenset({"C2", "C4", "C5"}), "dut.v", tuple(
+    "bus-at-the-fetch-port-address-at-the-processor": Defect("cpu", frozenset({"C2", "C4", "C5", "C6"}), "dut.v", tuple(
         (f"rom_bank{n}[ctrlmemory0_sram{n}_adr]", f"rom_bank{n}[ctrlmemory0_memory{n}_adr]") for n in range(3))),
 }
 #: The settings that the generator must refuse beside the port: the arguments, and words of the refusal.
@@ -153,15 +176,31 @@ def walk_lines() -> list[str]:
     return out
 
 
+def turn_lines(side: int, jump_index: int, step: str, jump: str) -> list[str]:
+    """One side's lines of the turns, side 0 or 1: fillers that no line of the walk has, a step and the jump."""
+    first = WALK_LINES + side * TURNS
+    own = {jump_index - 1: step, jump_index: jump}
+    return [own.get(index, f".word 0x{filler(line, index):08x}")
+            for line in range(first, first + TURNS) for index in range(LINE_WORDS)]
+
+
+def turn_order() -> list[int]:
+    """The address of each line that the processor asks for in the turns, in order."""
+    return [side + turn * LINE_BYTES for turn in range(TURNS) for side in (TURNS_ROM, TURNS_SRAM)] + [TURNS_END]
+
+
 def probe_tables() -> str:
     """probe_data.inc: what probe.S takes from here."""
     steps, result = entry_steps()
     names = {"ENTRY_RESULT": result, "REPORT_ADDRESS": ctrl_memory.RAM.origin, "ROM_BANKS_END": IMAGE_BYTES,
              "ROM_LAST_WORD": ctrl_memory.ROM.end - 4, "ALIAS_OFFSET": ALIAS_OFFSET,
              "SRAM_FUNCTION": ctrl_memory.RAM.origin + ALIAS_OFFSET, "SRAM_BYTES": SRAM_BYTES,
+             "SRAM_CODE_WORDS": SRAM_CODE_BYTES // 4, "TURNS_SRAM": TURNS_SRAM,
              "ROM_RESULT": ROM_RESULT, "SRAM_RESULT": SRAM_RESULT, "DONE_WORD": DONE_WORD}
     lines = [f"#define {name} 0x{value:x}" for name, value in names.items()]
-    for macro, body in (("ENTRY_STEPS", steps), ("WALK_LINES", walk_lines())):
+    for macro, body in (("ENTRY_STEPS", steps), ("WALK_LINES", walk_lines()),
+                        ("TURNS_ROM_LINES", turn_lines(0, TURN_IN_ROM, f"addi s5, s5, {LINE_BYTES}", "jr s6")),
+                        ("TURNS_SRAM_LINES", turn_lines(1, TURN_IN_SRAM, f"addi s6, s6, {LINE_BYTES}", "jr s5"))):
         lines += [f".macro {macro}", *("\t" + line for line in body), ".endm"]
     return "\n".join(lines) + "\n"
 
@@ -223,12 +262,14 @@ def export_cpu(out: Path) -> None:
     others = [path for path in facts["sources"] if path not in own and Path(path).name != "sim.v"]
     shutil.copy(own[0], out / "netlist.v")
     (out / "sources.f").write_text("\n".join([*others, "netlist.v"]) + "\n", encoding="utf-8")
+    (out / "turns.hex").write_text("".join(f"{line:08x}\n" for line in turn_order()), encoding="utf-8")
     (out / "image.hex").write_text("".join(f"{word:08x}\n" for word in words), encoding="utf-8")
     (out / "expect.svh").write_text(f"`define CPU dut.{facts['netlist']}.vexiis_0_logic_core\n" + header({
         "ROM_BYTES_C": ctrl_memory.ROM.size, "ROM_BANKS_END_C": IMAGE_BYTES,
         "ROM_LAST_WORD_C": ctrl_memory.ROM.end - 4, "WALK_C": WALK, "WALK_LINES_C": WALK_LINES,
-        "SRAM_SOURCE_C": SRAM_SOURCE, "SRAM_RESULT_C": SRAM_RESULT, "REPORT_C": ctrl_memory.RAM.origin,
-        "GOOD_C": symbols["good"], "BAD_C": symbols["bad"],
+        "SRAM_SOURCE_C": SRAM_SOURCE, "SRAM_CODE_C": ctrl_memory.RAM.origin + ALIAS_OFFSET,
+        "TURNS_ROM_C": TURNS_ROM, "TURNS_C": TURNS, "TURN_LINES_C": len(turn_order()), "SRAM_RESULT_C": SRAM_RESULT,
+        "REPORT_C": ctrl_memory.RAM.origin, "GOOD_C": symbols["good"], "BAD_C": symbols["bad"],
         "WALK_SUM_C": sum(map(last_word, range(WALK_LINES))) & 0xFFFF_FFFF}), encoding="utf-8")
 
 

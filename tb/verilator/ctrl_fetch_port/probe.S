@@ -10,9 +10,9 @@
  * program stops at `bad` instead of reaching `good`.
  *
  * Then the program reports four results with stores that the bench reads:
- * the sum of the words it loads from rom while it walks over every line of
- * it, the two faults of a jump past the last bank, and the result of a
- * function that runs from sram.
+ * the sum of the words it loads from rom while it walks over the lines of it,
+ * the two faults of a jump past the last bank, and the result of a function
+ * that runs from sram. Last it jumps between rom and sram, line by line.
  */
 #include "probe_data.inc"
 
@@ -49,7 +49,7 @@ good:
 
 	la	t0, sram_source
 	li	a0, SRAM_FUNCTION
-	li	t2, 16
+	li	t2, SRAM_CODE_WORDS
 1:	lw	t1, 0(t0)
 	sw	t1, 0(a0)
 	addi	t0, t0, 4
@@ -60,9 +60,9 @@ good:
 	jalr	ra, 0(a1)
 	sw	a0, 20(s0)
 
-	li	t1, DONE_WORD
-	sw	t1, 0(s0)
-2:	j	2b
+	la	s5, turns_rom
+	li	s6, TURNS_SRAM
+	jr	s5
 
 	.balign 4
 trap:
@@ -83,6 +83,15 @@ trap:
 sram_source:
 	li	a0, SRAM_RESULT
 	ret
+	.balign 64, 0
+
+/* The turns between rom and sram: each line jumps to the other side while its last words still come. */
+	TURNS_SRAM_LINES	/* copied to sram behind the function */
+turns_rom:
+	TURNS_ROM_LINES
+	li	t1, DONE_WORD
+	sw	t1, 0(s0)
+2:	j	2b
 	.balign 64, 0
 
 /*

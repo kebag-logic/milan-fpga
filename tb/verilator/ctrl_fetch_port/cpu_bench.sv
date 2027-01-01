@@ -10,6 +10,8 @@
 //   C3  a processor reset at any cycle of a line leaves no word behind, and the program starts right after it
 //   C4  a line outside rom comes over the bus, with the words that were stored there
 //   C5  the data side reads rom over the bus while a line arrives, and both are right
+//   C6  a line of sram straight after a line of rom, and a line of rom straight after one of sram: every word comes
+//       from its own side, and the lines come in the program's order
 `include "expect.svh"
 `define FETCH `CPU.FetchL1Plugin_logic_bus
 `define TRACE `CPU.WhiteboxerPlugin_logic
@@ -20,6 +22,7 @@ module bench;
   localparam int FIRST_WORD_C = 3;
   localparam int LINE_WORDS_C = 16;
   localparam int LAST_WORD_C = FIRST_WORD_C + LINE_WORDS_C - 1;
+  localparam int STRAIGHT_AFTER_C = 3;     //! from a line's last word to the next command; none comes sooner
   localparam logic [31:0] RESET_LINE_C = 32'd64;
   localparam int TIMEOUT_C = 200000;       //! of the whole run, in cycles
   localparam int START_TIMEOUT_C = 4000;   //! from a reset to the end of the entry
@@ -39,7 +42,11 @@ module bench;
            .rom_bus_adr(rom_adr), .rom_bus_dat_r(rom_dat_r));
 
   logic [31:0] image [ROM_BANKS_END_C / 4];
-  initial $readmemh("image.hex", image);
+  logic [31:0] turns [TURN_LINES_C];       // the lines of the program's turns between rom and sram, in order
+  initial begin
+    $readmemh("image.hex", image);
+    $readmemh("turns.hex", turns);
+  end
 
   // ---- the line in flight ------------------------------------------------------------------------------------
 
@@ -51,14 +58,24 @@ module bench;
   int          bad_lines = 0, past_lines = 0, sram_lines = 0, bad_past = 0, bad_sram = 0, strays = 0;
   bit          shared_lines [int];         // lines of the walk during which the bus read a word of rom, by address
   int          bad_reads = 0;
+  int          turned = -1;                // lines of the turns asked for, -1 before them
+  int          bad_turns = 0;
+  int          turns_to_sram = 0, turns_to_rom = 0;   // those straight after a line of the other side
+  int          rest = 0;                   // cycles since the last word of the line before
+  int          least_rest = TIMEOUT_C;     // between any two lines from the walk on
   bit          reset_cycles [int];         // the cycles of the entry's second line in which a reset came
 
   function automatic bit in_rom(input logic [31:0] address);
     return address < ROM_BYTES_C;
   endfunction
 
-  function automatic logic [31:0] sram_word(input int index);
-    return image[SRAM_SOURCE_C / 4 + index];
+  // rom holds the code of sram in the same order
+  function automatic logic [31:0] sram_word(input logic [31:0] address);
+    return image[(SRAM_SOURCE_C + address - SRAM_CODE_C) / 4];
+  endfunction
+
+  function automatic logic wrong_word(input logic [31:0] address, input logic [31:0] data);
+    return data !== (in_rom(address) ? image[address / 4] : sram_word(address));
   endfunction
 
   task automatic judge_word();
@@ -68,18 +85,37 @@ module bench;
     automatic string got = $sformatf("word %08x: %08x, error %b, %0d cycles after the command", address, data, error,
                                      age);
     if (in_rom(line) && age != FIRST_WORD_C + words) begin bad_lines++; wrong({"late or early ", got}); end
-    if (!in_rom(line)) begin
-      if (data !== sram_word(words) || error !== 1'b0) begin bad_sram++; wrong({"sram ", got}); end
+    if (turned >= 0) begin
+      if (wrong_word(address, data) || error !== 1'b0) begin bad_turns++; wrong({"turn ", got}); end
+    end else if (!in_rom(line)) begin
+      if (wrong_word(address, data) || error !== 1'b0) begin bad_sram++; wrong({"sram ", got}); end
     end else if (address >= ROM_BANKS_END_C) begin
       if (error !== 1'b1) begin bad_past++; wrong({"past the last bank, ", got}); end
-    end else if (data !== image[address / 4] || error !== 1'b0) begin bad_lines++; wrong({"rom ", got}); end
+    end else if (wrong_word(address, data) || error !== 1'b0) begin bad_lines++; wrong({"rom ", got}); end
   endtask
 
   task automatic end_line();
     in_flight = 0;
+    rest = 0;
+    if (turned >= 0) return;
     if (!in_rom(line)) sram_lines++;
     else if (line >= ROM_BANKS_END_C) past_lines++;
     else if (line >= WALK_C) walked[int'(line)]++;
+  endtask
+
+  // Judge the order of the turns, and count those that come straight after a line of the other side.
+  task automatic follow_turns(input logic [31:0] address);
+    if (address == TURNS_ROM_C) turned = 0;
+    if (turned >= 0) begin
+      if (turned >= TURN_LINES_C || address != turns[turned]) begin
+        bad_turns++;
+        wrong($sformatf("line %08x as number %0d of the turns", address, turned));
+      end
+      if (turned > 0 && in_rom(address) != in_rom(line) && rest == STRAIGHT_AFTER_C)
+        if (in_rom(address)) turns_to_rom++; else turns_to_sram++;
+      turned++;
+    end
+    if (walked.num() > 0 && rest < least_rest) least_rest = rest;
   endtask
 
   always @(posedge clk) begin : follow_lines
@@ -89,6 +125,7 @@ module bench;
       in_flight = 0;
     end else begin
       if (in_flight) age++;
+      else rest++;
       if (`FETCH``_rsp_valid) begin
         if (!in_flight) begin strays++; wrong("a word without a line"); end
         else begin
@@ -99,6 +136,7 @@ module bench;
       end
       if (`FETCH``_cmd_valid && `FETCH``_cmd_ready) begin
         if (in_flight) begin bad_lines++; wrong("a command before the end of the line before"); end
+        follow_turns(`FETCH``_cmd_payload_address);
         in_flight = 1;
         line = `FETCH``_cmd_payload_address;
         age = 0;
@@ -205,9 +243,13 @@ module bench;
     verdict("C4", bad_sram == 0 && sram_lines >= 1 && reported(20, '{SRAM_RESULT_C}));
     verdict("C5", bad_reads == 0 && shared_lines.num() >= WALK_LINES_C / 2
                   && reported(4, '{WALK_SUM_C}));
+    verdict("C6", bad_turns == 0 && turned == TURN_LINES_C && turns_to_sram == TURNS_C && turns_to_rom == TURNS_C
+                  && least_rest == STRAIGHT_AFTER_C);
     $display("  %0d lines of the walk, %0d past the last bank, %0d of sram", lines, past_lines, sram_lines);
     $display("  resets in %0d cycles of a line, %0d right starts", reset_cycles.num(), right_starts);
     $display("  the bus read rom during %0d of these lines", shared_lines.num());
+    $display("  %0d lines of sram and %0d of rom asked for %0d cycles after one of the other side", turns_to_sram,
+             turns_to_rom, STRAIGHT_AFTER_C);
     $display("END");
     $finish;
   endtask
