@@ -12,7 +12,8 @@ It works in three steps:
   1. LOOK. It checks that the PHY answers, that its pad skews are the wanted
      ones, and that it holds every setting of `KEPT`.
   2. SET UP, only when a setting is lost: it moves the transmit clock pad's skew
-     (`TX_SKEW`), writes `SETTINGS`, and rechecks every setting before release.
+     (`TX_SKEW`), writes `SETTINGS`, and looks again: a reset of the PHY in the
+     middle must not leave a part of them.
   3. RUN. `running` rises once the clock has been seen to toggle for a while. It
      is meant to hold the design's PLL, or at least the Ethernet port, in reset
      while it is 0. The block now reads the link, see LINK.
@@ -24,9 +25,10 @@ one has been in reset, or is still in it. Then the block waits, looks once more
 and sets it up. To read an MMD register it writes the two address registers, 13
 and 14, which changes nothing in the PHY.
 
-A read counts only with a driven turnaround, valid fixed bits, and two identical
-consecutive answers. Silence or disagreement starts another attempt after a pause
-and never authorizes a setting write.
+READS. An answer counts only if the PHY drove the turnaround bit, if the bits it
+cannot change are right (`FIXED`) and if the next answer is the same. Anything
+else starts the look again after the pause and never leads to a write: only two
+equal answers show a lost setting.
 
 PAD SKEWS. The PHY delays each pin of the port by a setting of its own, and the
 pin constraints (`kl_rgmii_constraints`) hold for one set of them. A load does
@@ -37,15 +39,19 @@ word read back is another one, the block writes no setting and starts again from
 the wait: `running` stays 0. A reset of the PHY then puts its own values back.
 
 LINK. While `running` is 1 the block reads register 1 every 0.3 to 1 ms and, when
-that says "up", register 31, and publishes `link`, `speed` and `full_duplex`.
-`link` is 1 only for a negotiated link at 1000 Mb/s full duplex, the one mode
-this port has. A latched brief loss may be lost if its read is corrupt or the
-pair disagrees after clearing the latch. `link` falls with `running`, on a qualified
-"down" pair, and after two failed poll attempts separated by the pause.
+that says "up" twice, register 31, and publishes `link`, `speed` and
+`full_duplex`. `link` is 1 only for a negotiated link at 1000 Mb/s full duplex,
+the one mode this port has. It falls with `running`, at the first answer of
+register 1 that says "down", and at the second poll in a row without an answer
+that counts. Register 1 keeps a loss until it is read, so a short one shows in
+the first of its two answers alone. It is missed only if that answer does not
+count.
 
-Speed and duplex require a snapshot handover across a clock boundary. A new
-speed appears only while `link` has been 0 for at least one poll, and `link`
-rises one poll later at the earliest; this ordering alone does not prevent torn bits.
+`speed` and `full_duplex` change only while `link` has been 0 for at least one
+poll, and `link` rises one poll later at the earliest. They are held from one
+poll to the next, and `told` flips in the cycle in which a poll sets them:
+another clock takes both as one word when it sees the flip
+(held_word_crossing.py).
 
 It owns the management bus for good: no other master may drive these pins.
 """
@@ -107,8 +113,9 @@ KEPT = (
 )
 
 
-#: Register 1: the fixed capability and reserved RO bits (datasheet, Basic Status).
-STATUS_FIXED = (0xFFC9, 0x7949)
+#: The bits that a PHY cannot change, by register: (bits, value). Register 2 has its own check, `PHY_ID1`. The low half
+#: of register 9 is reserved as well, but the datasheet gives no value to read there.
+FIXED = {0: (0x003F, 0x0000), 1: (0xFFC9, 0x7949), 4: (0x5200, 0x0000)}
 #: Negotiation complete, and link up; the PHY holds a 0 in the second until it is read.
 STATUS_UP = 0x0024
 #: Register 31, PHY control: one of the bits 6, 5 and 4 is the speed, 1000, 100 or 10 Mb/s. Bit 3 is full duplex.
@@ -119,11 +126,12 @@ class _ManagementFrames(LiteXModule):
     """IEEE 802.3 clause 22 frames in the `boot` domain: `go` for one cycle sends one, `busy` until it is over.
 
     The user drives `register`, `value` and `read`. A read leaves the PHY's 16
-    bits in `answer`; all ones when nobody answers, because the line is pulled
-    up.
+    bits in `answer`, and `driven` says whether it drove the turnaround bit: a
+    line that nobody drives is pulled up.
     """
 
     BITS = 64                              # 32 ones, start, operation, two addresses, turnaround, data
+    TURNAROUND = 17                        # `left` at the turnaround's second bit, which the PHY drives to 0
 
     def __init__(self, pads: Any, phy_address: int, mdc_half: int, sample: int) -> None:
         self.register = register = Signal(5)
@@ -132,7 +140,7 @@ class _ManagementFrames(LiteXModule):
         self.go = Signal()
         self.busy = Signal()
         self.answer = Signal(16)
-        self.acknowledged = Signal()
+        self.driven = Signal()
         self.mdio_oe = Signal()
         self.mdio_o = Signal()
         line = Signal()
@@ -157,12 +165,11 @@ class _ManagementFrames(LiteXModule):
                 phase.eq(phase + 1),
                 If(phase == sample,
                     self.answer.eq(Cat(line_boot, self.answer)),
-                    If(left == 17, self.acknowledged.eq(~line_boot))),
+                    If(left == self.TURNAROUND, self.driven.eq(~line_boot))),
                 If(phase == 2 * mdc_half - 1,
                     phase.eq(0), left.eq(left - 1),
                     frame.eq(frame << 1), drive.eq(drive << 1))
             ).Elif(self.go,
-                self.acknowledged.eq(0),
                 left.eq(self.BITS), frame.eq(Cat(command, Constant(2**32 - 1, 32))),
                 drive.eq(Mux(read, everything ^ (2**18 - 1), everything)))
         ]
@@ -205,6 +212,8 @@ def _sequence(skew: Signal) -> _Sequence:
 class KSZ9031Starter(LiteXModule):
     """`running` is 1 while `clk125` toggles; `link`, `speed` (0, 1, 2: 10, 100, 1000 Mb/s) and `full_duplex` with it.
 
+    `told` flips when a poll sets `speed` and `full_duplex`.
+
     `boot_clk` clocks the block and its outputs; the constants below count its cycles.
     """
 
@@ -231,6 +240,7 @@ class KSZ9031Starter(LiteXModule):
         self.link = Signal()
         self.speed = Signal(2, reset=2)
         self.full_duplex = Signal(reset=1)
+        self.told = Signal()
         self.cd_boot = ClockDomain(reset_less=True)
         self.cd_seen = ClockDomain(reset_less=True)
         self.comb += [self.cd_boot.clk.eq(boot_clk), self.cd_seen.clk.eq(clk125)]
@@ -245,28 +255,19 @@ class KSZ9031Starter(LiteXModule):
             n: [frames.register.eq(register), frames.read.eq(1) if value is None else frames.value.eq(value)]
             for n, (register, value) in enumerate(plan.steps)})
         expected, lost_here = self._judge(step, plan, skew)
-        bad = Signal()                     # a failed poll is retried once after the pause
-        again = Signal()                   # one valid answer is saved for comparison
-        previous = Signal(16)
-        valid = Signal()
-        # Only documented fixed RO bits: writable reserved bits are preserved,
-        # and register 9 low bits are explicitly unspecified on read.
-        fixed = {0: (0x003F, 0), 2: (0xFFFF, PHY_ID1), 4: (0x5200, 0)}
-        fixed_ok = Signal()
-        self.comb += Case(frames.register, {
-            **{reg: fixed_ok.eq((frames.answer & mask) == value) for reg, (mask, value) in fixed.items()},
-            1: fixed_ok.eq((frames.answer & STATUS_FIXED[0]) == STATUS_FIXED[1]),
-            31: fixed_ok.eq(reduce(or_, [frames.answer[4:7] == bits for bits in SPEEDS])),
-            "default": fixed_ok.eq(1),
-        })
-        self.comb += valid.eq(frames.acknowledged & fixed_ok)
-        confirmed = valid & again & (frames.answer == previous)
+        again = Signal()                   # this read asks for the answer a second time
+        first_answer = Signal(16)
+        refused = Signal()                 # the answer does not count
+        self.comb += refused.eq(~frames.driven | ~self._possible()
+                                | (again & (step != read_status) & (frames.answer != first_answer)))
+        missed = Signal()                  # the last poll had an answer that did not count
         lost = Signal()                    # this look has found a lost setting
         paused = Signal()                  # the PHY had its pause before this look
         timer = Signal(max(self.WAIT_BITS, self.POLL_BITS))
         seen = Signal(self.SEEN_BITS)
         self.fsm = fsm = ClockDomainsRenamer("boot")(FSM(reset_state="WAIT"))
-        look = [NextValue(step, 0), NextValue(lost, 0), NextValue(again, 0), NextValue(bad, 0), NextState("SEND")]
+        look = [NextValue(step, 0), NextValue(lost, 0), NextValue(again, 0), NextValue(missed, 0),
+                NextState("SEND")]
         fsm.act("WAIT",
             NextValue(timer, timer + 1),
             NextValue(paused, 1),
@@ -278,12 +279,13 @@ class KSZ9031Starter(LiteXModule):
             NextValue(timer, 0),
             NextValue(seen, 0),
             If(~frames.busy,
-                If(frames.read & (~valid | (again & ~confirmed)),
-                    NextValue(again, 0), NextState("WAIT")
+                NextValue(first_answer, frames.answer),
+                NextValue(again, 0),
+                If(frames.read & refused,
+                    NextState("WAIT")
                 ).Elif(frames.read & ~again,
-                    NextValue(previous, frames.answer), NextValue(again, 1), NextState("SEND")
+                    NextValue(again, 1), NextState("SEND")
                 ).Else(
-                    NextValue(again, 0),
                     If(step == plan.skew_before,
                         NextValue(skew, Cat(frames.answer[:5], Constant(TX_SKEW, 5), frames.answer[10:]))),
                     If(~expected & ~lost_here,
@@ -304,7 +306,7 @@ class KSZ9031Starter(LiteXModule):
         watching = Signal()
         kept_on = Signal(reset=1)          # the clock has not stood still since the check
         stands = Signal()
-        self.comb += [watching.eq(fsm.ongoing("RUN") | fsm.ongoing("ASK") | fsm.ongoing("ASKED") | fsm.ongoing("RETRY")),
+        self.comb += [watching.eq(fsm.ongoing("RUN") | fsm.ongoing("ASK") | fsm.ongoing("ASKED")),
                       stands.eq(~(toggles & kept_on))]
         self.sync.boot += kept_on.eq(~watching | ~stands)
         fsm.act("RUN",
@@ -326,21 +328,17 @@ class KSZ9031Starter(LiteXModule):
         fsm.act("ASKED",
             NextValue(timer, 0),
             If(~frames.busy,
+                NextValue(first_answer, frames.answer),
+                NextValue(again, 0),
+                NextState("RUN"),
                 If(stands, *look
-                ).Elif(~valid | (again & ~confirmed),
-                    NextValue(again, 0), NextValue(bad, 1), NextState("RETRY")
-                ).Elif(~again,
-                    NextValue(previous, frames.answer), NextValue(again, 1), NextState("ASK")
-                ).Elif((step == read_status) & up,
-                    NextValue(again, 0), NextValue(bad, 0), NextValue(step, read_mode), NextState("ASK")
-                ).Else(NextValue(again, 0), NextValue(bad, 0), NextState("RUN"))))
-        fsm.act("RETRY",
-            NextValue(timer, timer + 1),
-            If(stands, *look
-            ).Elif(timer == 2**self.POLL_BITS - 1, NextState("ASK")))
-        self._publish(judged & confirmed & (step == read_mode),
-                      judged & ((bad & (~valid | (again & ~confirmed))) |
-                                (confirmed & (step == read_status) & ~up)), frames.answer)
+                ).Elif(refused, NextValue(missed, 1)
+                ).Elif((step == read_status) & ~up, NextValue(missed, 0)
+                ).Elif(~again, NextValue(again, 1), NextState("ASK")
+                ).Elif(step == read_status, NextValue(step, read_mode), NextState("ASK")
+                ).Else(NextValue(missed, 0))))
+        self._publish(judged & ~refused & again & (step == read_mode),
+                      judged & Mux(refused, missed, (step == read_status) & ~up), frames.answer)
         # A flip-flop, because it goes to asynchronous resets.
         self.sync.boot += [self.running.eq(watching & ~stands), If(~watching | stands, self.link.eq(0))]
         self._measure(fsm.ongoing("CHECK"), watching, edge, still_limit)
@@ -363,10 +361,20 @@ class KSZ9031Starter(LiteXModule):
         self.comb += [edge.eq(level != level_before), toggles.eq(still < still_limit)]
         return toggles, edge, still_limit
 
+    def _possible(self) -> Signal:
+        """Whether the PHY can give this answer: its fixed bits are right, and register 31 names one speed."""
+        answer = self.frames.answer
+        possible = Signal()
+        self.comb += Case(self.frames.register, {
+            **{register: possible.eq((answer & bits) == value) for register, (bits, value) in FIXED.items()},
+            31: possible.eq(reduce(or_, [answer[4:7] == bits for bits in SPEEDS])),
+            "default": possible.eq(1),
+        })
+        return possible
+
     def _judge(self, step: Signal, plan: _Sequence, skew: Signal) -> tuple[Signal, Signal]:
         """Whether the answer is the one that `step` expects, and whether it shows a setting that the PHY has lost."""
         answer = self.frames.answer
-        # A PHY that is silent reads as all ones.
         field = answer[5:10]
         expected = Signal()
         checks = {n: expected.eq((answer & bits) == value) for n, (bits, value) in plan.answers.items()}
@@ -386,7 +394,7 @@ class KSZ9031Starter(LiteXModule):
         return expected, lost_here
 
     def _publish(self, mode: Any, down: Any, answer: Signal) -> None:
-        """Take over what a poll has found, in the order that the crossing needs.
+        """Take over what a poll has found.
 
         `mode` when `answer` is a good one of register 31, `down` when this reading takes the link down.
         """
@@ -395,6 +403,7 @@ class KSZ9031Starter(LiteXModule):
         same = (speed == self.speed) & (answer[3] == self.full_duplex)
         self.sync.boot += [
             If(mode,
+                self.told.eq(~self.told),
                 self.link.eq(same & (speed == 2) & answer[3]),
                 If(~self.link, self.speed.eq(speed), self.full_duplex.eq(answer[3]))),
             If(down, self.link.eq(0)),

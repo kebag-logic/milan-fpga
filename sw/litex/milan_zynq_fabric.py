@@ -10,7 +10,8 @@ from typing import Any
 
 from litex.soc.interconnect import axi
 
-from clock_constraints import add_rgmii_constraints, add_servo_reset_constraints, add_timing_check
+from clock_constraints import (add_held_word_constraints, add_rgmii_constraints, add_servo_reset_constraints,
+                               add_timing_check)
 from milan_soc import _CRG, _MAC_DATA_WIDTH, MilanMAC, MilanNIC, add_iob_pack_check
 from platforms.zynq7020_test_board import RX_TAP, Platform
 
@@ -35,8 +36,9 @@ def add_port(host: Any, platform: Platform, port: int) -> None:
     host.mac = MilanMAC(platform, data_width=_MAC_DATA_WIDTH, milan_cd="milan", phy_index=port, phy_model="rgmii",
                         rgmii=(host.crg.cd_rgmii_tx.clk, host.crg.cd_rgmii_tx_io.clk,
                                starter.running, RX_TAP[port]),
-                        phy_link=(starter.link, starter.speed, starter.full_duplex))
+                        phy_link=(starter.link, starter.speed, starter.full_duplex, starter.told))
     add_rgmii_constraints(platform, host.crg, port)
+    add_held_word_constraints(platform, host.crg.oscillator, len(host.mac.phy_mode.taken))
     add_servo_reset_constraints(platform, host.crg)
 
 

@@ -35,7 +35,7 @@ PORT = 1
 
 #: The Tcl commands of E2, in order. The first is for the clock source "phy" only.
 COMMANDS = ("kl_boot_clock_constraints", "milan_eth_constraints", "kl_rgmii_constraints",
-            "kl_servo_reset_sync_constraints", "kl_jtag_bridge_constraints", "kl_management_pin_constraints",
+            "kl_held_word_constraints", "kl_servo_reset_sync_constraints", "kl_jtag_bridge_constraints", "kl_management_pin_constraints",
             "place_design", "kl_iob_pack_check", "route_design", "kl_check_timing", "write_bitstream")
 
 #: In ns, the KSZ9031RNX datasheet's RGMII timing. A bit lasts half a period of the 125 MHz clock.

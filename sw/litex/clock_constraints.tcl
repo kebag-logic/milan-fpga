@@ -171,6 +171,20 @@ proc kl_check_timing {} {
     puts "TIMING COVERAGE: $counts"
 }
 
+# The registers that take a held word from another clock (held_word_crossing.py). They take it when a flip that left
+# together with it has passed two registers of their clock, so 8 ns is in time for any clock up to 125 MHz, and no bit
+# can be a cycle behind another one. They are found by their own attribute, and a build that has other than `width` of
+# them stops.
+proc kl_held_word_constraints {from_net width} {
+    set cells [get_cells -hierarchical -quiet -filter {kl_held_word == TRUE}]
+    if {[llength $cells] != $width} {
+        error "CONSTRAINTS: expected $width registers of a held word, got [llength $cells]: $cells"
+    }
+    set from [kl_net_clock $from_net]
+    set_max_delay 8.000 -datapath_only -from $from -to [get_pins -of_objects $cells -filter {REF_PIN_NAME == D}]
+    puts "CONSTRAINTS: held word from=$from to=$cells"
+}
+
 # One RGMII port to a KSZ9031RNX at 1000 Mb/s: a bit every 4 ns, from the PHY datasheet's RGMII timing table.
 # These numbers hold for the pad skews that the clock starter checks (PAD_SKEWS in milan_ksz9031_starter.py). The
 # board's data and clock lines are taken as equally long: their real difference is not known to us.
@@ -231,24 +245,8 @@ proc milan_eth_constraints {eth_ports part_nets other_nets} {
     # Restore LiteX's MultiReg exception everywhere except the bounded pairs.
     # Destination classes follow the register clock, including reset-extended
     # aliases. No hierarchy spelling or per-register waiver selects a crossing.
-    # The PHY status snapshots hold their data until the return pulse. Bound
-    # arrival at the first receiving stage instead of hiding that bus by a
-    # generic MultiReg exception. The extra qualified capture follows it.
-    set mode_sources [get_cells -hierarchical -quiet -filter {NAME =~ *phy_link_*_ibuffer_reg*}]
-    set mode_targets {}
-    if {[llength $mode_sources]} {
-        if {[llength $mode_sources] != 8} {error "CONSTRAINTS: expected two four-bit PHY status snapshots"}
-        set mode_q [get_pins -of_objects $mode_sources -filter {REF_PIN_NAME == Q}]
-        set mode_d [all_fanout -flat -endpoints_only -from $mode_q]
-        set mode_targets [get_cells -of_objects $mode_d]
-        if {[llength $mode_targets] != 8} {error "CONSTRAINTS: incomplete PHY status receiving stages"}
-        set_max_delay -datapath_only 8.000 -from $mode_q -to $mode_d
-        set_false_path -hold -from $mode_q -to $mode_d
-        set_bus_skew 8.000 -from $mode_q -to $mode_d
-    }
     set eth_mr {}; set part_mr {}; set other_mr {}
     foreach cell [get_cells -hierarchical -quiet -filter {mr_ff == TRUE}] {
-        if {$cell in $mode_targets} {continue}
         set clocks [get_clocks -of_objects [get_pins -of_objects $cell -filter {IS_CLOCK == 1}]]
         # a transmit-domain register under the GMII/MII PHY sees RXC and TX_CLK, both Ethernet clocks
         set all_eth [expr {[llength $clocks] > 0}]
