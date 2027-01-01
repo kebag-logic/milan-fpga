@@ -38,8 +38,8 @@ ctrl_memory = milan_soc.ctrl_memory
 
 #: The configuration whose clocks and processor arguments the SoC takes.
 SHAPE = "endstation_ax7101_1x1_tdm8"
-#: The image of the memory alone: three banks, of 64, 8 and 2 KiB.
-MEMORY_BYTES = 0x1_0000 + 0x2000 + 0x800
+#: The image of the memory alone: three banks, of 64, 8 and 4 KiB.
+MEMORY_BYTES = 0x1_0000 + 0x2000 + 0x1000
 #: rom's bus, as the processor bench sees it.
 ROM_BUS = (("cyc", 1), ("stb", 1), ("ack", 1), ("err", 1), ("adr", 32), ("dat_r", 32))
 

@@ -603,11 +603,15 @@ def check_map(image: Image, rom: Region = ROM, ram: Region = RAM) -> None:
 
 
 def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
-         budget: float = BUDGET_TILES, ledgered: str | None = None) -> Plan:
+         budget: float = BUDGET_TILES, ledgered: str | None = None, fetch_port: bool = False) -> Plan:
     """The banks the image needs, refused when its map is wrong or it exceeds the budget.
 
     `ledgered` names a LEDGERED point; its tiles replace the budget, and any
-    image that is not that point is refused.
+    image that is not that point is refused. `fetch_port` says that the
+    instruction cache reads rom through a port of its own (#1409). One port of
+    a RAMB18 is then at most 18 bits wide, so rom is built from whole RAMB36.
+    The ledger holds images without the port: a ledgered point may plan what
+    that rounding adds, at most half a tile, on top of its tiles.
     """
     check_map(image, rom, ram)
     if ledgered is not None:
@@ -615,8 +619,14 @@ def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
     rom_end = max((s.lma + s.size for s in image.sections if s.loaded), default=rom.origin)
     ram_end = max((s.vma + s.size for s in image.sections if ram.holds(s.vma, s.vma + s.size)),
                   default=ram.origin)
-    need = Plan(rom_end - rom.origin, ram_end - ram.origin,
-                banks(rom_end - rom.origin), banks(ram_end - ram.origin), budget, ledgered)
+    rom_need = rom_end - rom.origin
+    rom_banks = banks(rom_need)
+    if fetch_port:
+        whole = banks(-(-rom_need // TILE_BYTES) * TILE_BYTES)
+        if ledgered is not None:
+            budget += (sum(whole) - sum(rom_banks)) / TILE_BYTES
+        rom_banks = whole
+    need = Plan(rom_need, ram_end - ram.origin, rom_banks, banks(ram_end - ram.origin), budget, ledgered)
     if need.tiles > budget:
         held = "" if ledgered is None else f" ledgered for {LEDGERED[ledgered].point}"
         raise Refusal("budget",

@@ -45,8 +45,8 @@ BUILD_CPUS = 4
 LIMIT_S = 1500
 
 LINE_BYTES = 64
-#: The probe's image: three banks, of 8, 4 and 2 KiB, every line from WALK_C on walked over.
-IMAGE_BYTES = 0x2000 + 0x1000 + 0x800
+#: The probe's image: three banks, of 16, 8 and 4 KiB, every line from WALK_C on walked over.
+IMAGE_BYTES = 0x4000 + 0x2000 + 0x1000
 #: probe.S: the line that rom has at the offset of the function in sram, and the lines after it.
 ALIAS_OFFSET = 0x400
 SRAM_SOURCE = ALIAS_OFFSET + LINE_BYTES

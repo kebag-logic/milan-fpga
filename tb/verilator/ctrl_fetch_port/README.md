@@ -40,8 +40,8 @@ The night list runs the self-test.
 
 | Design | What it is | Bench |
 |---|---|---|
-| `memory` | `milan_soc.CtrlMemory` alone, with an image of three banks: 64, 8 and 2 KiB | [`memory_bench.sv`](memory_bench.sv) drives the bus and the fetch port |
-| `cpu` | The split CPU with the memory that `milan_soc.add_ctrl_memory` builds, in three banks: 8, 4 and 2 KiB | [`cpu_bench.sv`](cpu_bench.sv) runs the program [`probe.S`](probe.S) and watches the cache's bus |
+| `memory` | `milan_soc.CtrlMemory` alone, with an image of three banks: 64, 8 and 4 KiB | [`memory_bench.sv`](memory_bench.sv) drives the bus and the fetch port |
+| `cpu` | The split CPU with the memory that `milan_soc.add_ctrl_memory` builds, in three banks: 16, 8 and 4 KiB | [`cpu_bench.sv`](cpu_bench.sv) runs the program [`probe.S`](probe.S) and watches the cache's bus |
 
 The words that a check expects never come from the circuit.
 The memory bench computes its image from a formula.
@@ -60,7 +60,7 @@ Cycle 0 is the cycle in which the cache asks for a line.
 | M1 | Each address gives its own word two cycles later, without error: every word in order across both bank borders, then 20,000 jumps between banks | `bank-chosen-one-cycle-early`, `fetch-port-at-the-bus-address` |
 | M2 | Every address past the last bank gives `error` two cycles later, to the top of the window | `error-tied-to-0` |
 | M3 | The bus reads one word while the fetch port reads another, and both are right | `bus-at-the-fetch-port-address` |
-| C1 | Each of the 206 lines of the walk arrives once, in order, its first word at cycle 3 and its last at cycle 18 | `bank-chosen-one-cycle-early-at-the-processor` |
+| C1 | Each of the 430 lines of the walk arrives once, in order, its first word at cycle 3 and its last at cycle 18 | `bank-chosen-one-cycle-early-at-the-processor` |
 | C2 | A jump past the last bank takes an instruction access fault whose `mtval` and `mepc` are that address, at the first word past the bank and at the last word of `rom` | `error-tied-to-0-at-the-processor` |
 | C3 | A CPU reset at each of the cycles 1 to 18 of a line: no word comes after it, and the program starts right | `count-not-reset` |
 | C4 | A line of `sram` comes over the bus with the words stored there, though `rom` holds another function at the same offset | `address-compare-one-bit-short` |

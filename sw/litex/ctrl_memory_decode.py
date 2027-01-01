@@ -17,10 +17,12 @@ does, and its mutants include MUTANTS, whose targets are PROPERTIES. The arm gra
     the name the generator reads today or another), or changed in place after naming. Each is refused with
     the refusal that names the cached netlist for removal. And it refuses a naming step whose pieces are not
     aligned powers of two;
-  - milan_soc.connect_fetch_rom_port, on the same stand-in, hands the generator rom's origin and size and connects the
-    memory's three signals (#1409). The option changes the name that LiteX gives the netlist, so a cached netlist
-    without the port is never taken for one with it. A CPU without an instruction cache or with a clock of its own
-    keeps its fetches on the bus;
+  - milan_soc.connect_fetch_rom_port, where has_fetch_rom_port allows it, hands the generator rom's origin and size
+    and connects the memory's three signals (#1409). The option changes the name that LiteX gives the netlist, so a
+    cached netlist without the port is never taken for one with it. A CPU without an instruction cache or with a
+    clock of its own keeps its fetches on the bus;
+  - with that port `plan` builds and counts rom in whole RAMB36. A ledgered point may plan that half tile past its
+    entry, and no other image may. Without the port nothing is rounded;
   - `export_check`: the split export through milan_soc.main() hands the generator rom and sram as their
     pieces, and every row it hands it is an aligned power of two.
 
@@ -56,6 +58,7 @@ PROPERTIES = {
                          "aligned power-of-two pieces is refused (#791)",
     "fetch port": "the split CPU's instruction cache reads rom through the memory's fetch port, and the netlist's "
                   "name says so (#1409)",
+    "whole RAMB36": "with the fetch port rom is built and counted in whole RAMB36, and only then",
 }
 #: The split CPU's arguments before the fetch port is added, and the option that must follow them.
 CACHED_ARGS, FETCH_OPTION = "--xlen=32 --fetch-l1 --fetch-l1-sets=128", "--fetch-rom-port=0,229376"
@@ -92,10 +95,20 @@ MUTANTS = (
      "VexiiRiscv.vexii_args += f\"", "_ = f\"", "decode"),
     ("fetch port's error left open", "fetch port", "milan_soc", "connect_fetch_rom_port",
      ",\n                          i_fetch_rom_error=rom.fetch_error", "", "decode"),
-    ("fetch port on a CPU with its own clock", "fetch port", "milan_soc", "connect_fetch_rom_port",
-     'hasattr(cpu, "cpu_clk")', "False", "decode"),
-    ("fetch port on a CPU without the cache", "fetch port", "milan_soc", "connect_fetch_rom_port",
-     '"--fetch-l1" not in VexiiRiscv.vexii_args.split()', "False", "decode"),
+    ("fetch port on a CPU with its own clock", "fetch port", "milan_soc", "has_fetch_rom_port",
+     'not hasattr(cpu, "cpu_clk")', "True", "decode"),
+    ("fetch port on a CPU without the cache", "fetch port", "milan_soc", "has_fetch_rom_port",
+     '"--fetch-l1" in VexiiRiscv.vexii_args.split()', "True", "decode"),
+    ("the count without the fetch port's rounding", "whole RAMB36", "ctrl_memory", "plan",
+     "rom_banks = whole", "pass", "decode"),
+    ("rom rounded without the fetch port", "whole RAMB36", "ctrl_memory", "plan", "if fetch_port:", "if True:",
+     "decode"),
+    ("the port's half tile refused at a ledgered entry", "whole RAMB36", "ctrl_memory", "plan",
+     "budget += (sum(whole)", "_ = (sum(whole)", "decode"),
+    ("the port's half tile allowed past 56", "whole RAMB36", "ctrl_memory", "plan",
+     "if ledgered is not None:\n            budget +=", "if True:\n            budget +=", "decode"),
+    ("the SoC build plans rom without the rounding", "whole RAMB36", "milan_soc", "add_ctrl_memory",
+     "fetch_port=fetch_port)", "fetch_port=False)", "soc"),
 )
 #: The finalize shapes a re-pinned LiteX could have that each leave the generator a list other than the pieces.
 SHAPES = ("re-collected after naming", "kept on the instance", "kept on the instance under another name",
@@ -224,11 +237,12 @@ def arms(problems: list[str]) -> None:
     check(problems, vars(other) == {},
           f"exact_cpu_decode leaves a CPU that is not a VexiiRiscv as it is ({vars(other)})")
     fetch_port_arms(problems)
+    rounding_arms(problems)
 
 
 def fetch_port(args: str, own_clock: bool = False) -> tuple[str, dict[str, object], bool]:
-    """What connect_fetch_rom_port adds to a CPU with these arguments: to the arguments, to the instance's ports, and
-    whether LiteX then names the netlist otherwise."""
+    """What the hookup adds to a CPU with these arguments: to the arguments, to the instance's ports, and whether LiteX
+    then names the netlist otherwise."""
     from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
     cpu, rom = standin(), types.SimpleNamespace(fetch_address="address", fetch_data="data", fetch_error="error")
     cpu.cpu_params = {}
@@ -238,7 +252,8 @@ def fetch_port(args: str, own_clock: bool = False) -> tuple[str, dict[str, objec
                         soc_args=types.SimpleNamespace(), reset_address=0):
         VexiiRiscv.generate_netlist_name()
         before = VexiiRiscv.netlist_name
-        milan_soc.connect_fetch_rom_port(cpu, rom)
+        if milan_soc.has_fetch_rom_port(cpu):
+            milan_soc.connect_fetch_rom_port(cpu, rom)
         VexiiRiscv.generate_netlist_name()
         return VexiiRiscv.vexii_args.removeprefix(args).strip(), cpu.cpu_params, VexiiRiscv.netlist_name != before
 
@@ -253,6 +268,34 @@ def fetch_port_arms(problems: list[str]) -> None:
     for what, left in (("without an instruction cache", fetch_port("--xlen=32")),
                        ("with a clock of its own", fetch_port(CACHED_ARGS, own_clock=True))):
         check(problems, left == ("", {}, False), f"a CPU {what} keeps its fetches on the bus ({left})")
+
+
+def planned(rom: int, ram: int, point: str | None = None, fetch_port: bool = False) -> tuple[object, ...]:
+    """What `plan` gives an image of `rom` and `ram` granules, with the symbols of a ledgered point: rom's banks and
+    the tiles, or the rule that refuses it."""
+    size, origin = ctrl_memory.GRANULE_BYTES, ctrl_memory.RAM.origin
+    sections = (ctrl_memory.Section(".text", 0, 0, rom * size, True, False),
+                ctrl_memory.Section(".bss", origin, origin, ram * size, False, True))
+    symbols = {} if point is None else {name: (0, held) for name, held in ctrl_memory.LEDGERED[point].symbols}
+    image = ctrl_memory.Image(0, sections, symbols, ((0, bytes(rom * size)),))
+    try:
+        plan = ctrl_memory.plan(image, ledgered=point, fetch_port=fetch_port)
+    except ctrl_memory.Refusal as exc:
+        return (exc.rule,)
+    return plan.rom_banks, plan.tiles
+
+
+def rounding_arms(problems: list[str]) -> None:
+    """rom in whole RAMB36 with the fetch port, the granules of the target platform's image among the cases."""
+    product, large = "platform-8x8-one-interface", (131_072, 16_384)
+    for what, case, without, with_port in (
+            ("rom of 7 granules", (7, 2), ((8192, 4096, 2048), 4.5), ((16_384,), 5.0)),
+            ("rom of 6 granules", (6, 2), ((8192, 4096), 4.0), ((8192, 4096), 4.0)),
+            ("56.0 RAMB36 with a 2 KiB rom bank", (7, 105), ((8192, 4096, 2048), 56.0), ("budget",)),
+            ("the product image at its entry", (73, 50, product), ((*large, 2048), 61.5), ((*large, 4096), 62.0)),
+            ("the product image half a tile past its entry", (73, 51, product), ("budget",), ("budget",))):
+        got = planned(*case), planned(*case, fetch_port=True)
+        check(problems, got == (without, with_port), f"{what}, planned without and with the fetch port ({got})")
 
 
 def generator_rows() -> list[list[object]]:

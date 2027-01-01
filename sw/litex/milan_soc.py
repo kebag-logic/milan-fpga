@@ -3850,7 +3850,9 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
                                   f"rom at 0x{ctrl_memory.ROM.origin:08x}, sram at 0x{ctrl_memory.RAM.origin:08x}")
     soc.ctrl_image = ctrl_memory.read_elf(firmware)
     # a ledgered image at its own entry, by its symbols; every other image at the 56-RAMB36 budget (#923)
-    soc.ctrl_plan = ctrl_memory.plan(soc.ctrl_image, ledgered=ctrl_memory.own_point(soc.ctrl_image))
+    fetch_port = has_fetch_rom_port(soc.cpu)
+    soc.ctrl_plan = ctrl_memory.plan(soc.ctrl_image, ledgered=ctrl_memory.own_point(soc.ctrl_image),
+                                     fetch_port=fetch_port)
     for region, banks, words, mode in (
             (ctrl_memory.ROM, soc.ctrl_plan.rom_banks, ctrl_memory.rom_words(soc.ctrl_image), "rx"),
             (ctrl_memory.RAM, soc.ctrl_plan.ram_banks, None, "rwx")):
@@ -3860,8 +3862,20 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
     # LiteX's own flag for "rom already holds its contents": the Builder builds no BIOS.
     soc.integrated_rom_initialized = True
     exact_cpu_decode(soc.cpu)
-    connect_fetch_rom_port(soc.cpu, soc.rom)
+    if fetch_port:
+        connect_fetch_rom_port(soc.cpu, soc.rom)
     print(f"[milan] --ctrl-firmware {firmware}: {json.dumps(soc.ctrl_plan.summary())}")
+
+
+def has_fetch_rom_port(cpu: object) -> bool:
+    """Whether the CPU's instruction cache reads `rom` through the memory's fetch port (#1409).
+
+    A CPU without an instruction cache, or with a clock of its own, keeps its
+    fetches on the bus: the generator refuses the port for both.
+    """
+    from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
+    return (isinstance(cpu, VexiiRiscv) and not hasattr(cpu, "cpu_clk")
+            and "--fetch-l1" in VexiiRiscv.vexii_args.split())
 
 
 def connect_fetch_rom_port(cpu: object, rom: CtrlMemory) -> None:
@@ -3869,13 +3883,9 @@ def connect_fetch_rom_port(cpu: object, rom: CtrlMemory) -> None:
 
     The generator's option is one of the CPU's arguments, and LiteX names the
     netlist from those, so a netlist without the port is never taken for one
-    with it. A CPU without an instruction cache, or with a clock of its own,
-    keeps its fetches on the bus: the generator refuses the port for both.
+    with it.
     """
     from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
-    if (not isinstance(cpu, VexiiRiscv) or hasattr(cpu, "cpu_clk")
-            or "--fetch-l1" not in VexiiRiscv.vexii_args.split()):
-        return
     VexiiRiscv.vexii_args += f" --fetch-rom-port={ctrl_memory.ROM.origin},{ctrl_memory.ROM.size}"
     cpu.cpu_params.update(o_fetch_rom_address=rom.fetch_address, i_fetch_rom_data=rom.fetch_data,
                           i_fetch_rom_error=rom.fetch_error)

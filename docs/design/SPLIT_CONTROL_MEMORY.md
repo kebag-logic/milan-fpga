@@ -91,7 +91,7 @@ The granule count's binary digits are the banks, largest first.
 
 Each bank is LiteX's own `wishbone.SRAM` of power-of-two depth.
 It maps to whole block RAMs with no rounding.
-A region therefore wastes less than one granule.
+A region therefore wastes less than one granule, and `rom` less than one RAMB36 when the cache has [its own read port](#the-caches-own-read-port-on-rom).
 Largest first keeps every bank aligned to its own size, so the bank decode is a compare of high address bits.
 An address of the region past the last bank answers `err` at once instead of aliasing a bank.
 
@@ -930,7 +930,7 @@ For developers:
 - `CtrlMemory` adds the port to a read-only region. `connect_fetch_rom_port` connects it and passes `--fetch-rom-port=<origin>,<size>`.
 - The option is one of the CPU's arguments, and LiteX names the netlist from those. So a cached netlist without the port is never used for one with it.
 - The all-fabric CPU does not get the option, and its netlist does not change.
-- One port of a RAMB18 is at most 18 bits wide when both ports read on their own. A 2 KiB bank of `rom` would therefore need a whole RAMB36, half a tile more than [section 2](#2-block-ram-from-the-image) counts. `plan` does not count this. Both 8x8 images of the target platform have such a bank today. The `RAMB18` number of `rom` in the plan that the build prints shows it.
+- One port of a RAMB18 is at most 18 bits wide when both ports read on their own, so with this port `plan` rounds `rom` up to whole RAMB36, at most half a tile more; a ledgered point may plan that on top of its entry in [section 3](#3-named-refusals).
 
 The [fetch port simulation](../../tb/verilator/ctrl_fetch_port/README.md) checks every word, each cycle of a reset, the error and the two ports together.
 
