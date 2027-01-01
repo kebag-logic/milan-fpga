@@ -200,12 +200,13 @@ module bench;
     verdict("C2", bad_past == 0 && past_lines == 2 && access_faults == 2 && other_traps == 0
                   && reported(8, '{1, 1}) && reported(12, '{ROM_BANKS_END_C, ROM_LAST_WORD_C})
                   && reported(16, '{ROM_BANKS_END_C, ROM_LAST_WORD_C}));
-    verdict("C3", strays == 0 && wrong_starts == 0 && right_starts == LAST_WORD_C && reset_cycles.num() == LAST_WORD_C);
+    verdict("C3", strays == 0 && wrong_starts == 0 && right_starts == LAST_WORD_C
+                  && reset_cycles.num() == LAST_WORD_C);
     verdict("C4", bad_sram == 0 && sram_lines >= 1 && reported(20, '{SRAM_RESULT_C}));
     verdict("C5", bad_reads == 0 && shared_lines.num() >= WALK_LINES_C / 2
                   && reported(4, '{WALK_SUM_C}));
-    $display("  %0d lines of the walk, %0d past the last bank, %0d of sram; resets in %0d cycles of a line, %0d right starts",
-             lines, past_lines, sram_lines, reset_cycles.num(), right_starts);
+    $display("  %0d lines of the walk, %0d past the last bank, %0d of sram", lines, past_lines, sram_lines);
+    $display("  resets in %0d cycles of a line, %0d right starts", reset_cycles.num(), right_starts);
     $display("  the bus read rom during %0d of these lines", shared_lines.num());
     $display("END");
     $finish;

@@ -227,8 +227,8 @@ def export_cpu(out: Path) -> None:
     (out / "expect.svh").write_text(f"`define CPU dut.{facts['netlist']}.vexiis_0_logic_core\n" + header({
         "ROM_BYTES_C": ctrl_memory.ROM.size, "ROM_BANKS_END_C": IMAGE_BYTES,
         "ROM_LAST_WORD_C": ctrl_memory.ROM.end - 4, "WALK_C": WALK, "WALK_LINES_C": WALK_LINES,
-        "SRAM_SOURCE_C": SRAM_SOURCE, "SRAM_RESULT_C": SRAM_RESULT, "REPORT_C": ctrl_memory.RAM.origin, "GOOD_C": symbols["good"],
-        "BAD_C": symbols["bad"],
+        "SRAM_SOURCE_C": SRAM_SOURCE, "SRAM_RESULT_C": SRAM_RESULT, "REPORT_C": ctrl_memory.RAM.origin,
+        "GOOD_C": symbols["good"], "BAD_C": symbols["bad"],
         "WALK_SUM_C": sum(map(last_word, range(WALK_LINES))) & 0xFFFF_FFFF}), encoding="utf-8")
 
 
