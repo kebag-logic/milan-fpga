@@ -50,14 +50,38 @@ int main(int argc, char** argv) {
     mbx_tb::Bench bench(model.get(), host);
     mbx_tb::Suite<mbx_tb::Bench> suite(bench, check);
     suite.run();
+    const auto bound_before = check.checks();
     suite.run_bound_timing();
+    if (check.checks() > bound_before) {
+        std::printf("[CASE] BoundTiming\n");
+    }
+    const auto tx_before = check.checks();
     suite.run_tx_timing();
+    if (check.checks() > tx_before) {
+        std::printf("[CASE] TxTiming\n");
+    }
+    const auto face_before = check.checks();
     suite.run_face_timing();
+    if (check.checks() > face_before) {
+        std::printf("[CASE] FaceTiming\n");
+    }
+    const auto hold_before = check.checks();
     suite.run_hold_timing();
+    if (check.checks() > hold_before) {
+        std::printf("[CASE] HoldTiming\n");
+    }
+    const auto read_before = check.checks();
     suite.run_read_timing();
+    if (check.checks() > read_before) {
+        std::printf("[CASE] ReadTiming\n");
+    }
     if (host == 1) {
         mbx_tb::AxilChecks axil(bench, check);
+        const auto axil_before = check.checks();
         axil.run();
+        if (check.checks() > axil_before) {
+            std::printf("[CASE] AxilHandshake\n");
+        }
     }
     return check.report();
 }

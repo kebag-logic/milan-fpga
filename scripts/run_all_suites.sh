@@ -50,7 +50,7 @@
 #                        Defaults: 1800 s; capture_coherence gets 2400 s,
 #                        milan_dp_mclk 3600 s, milan_dp 4800 s, the
 #                        scheduled milan_dp_gptp 10800 s, media_phase
-#                        1400 s, clock_hold 900 s, stream_query 720 s,
+#                        1400 s, clock_hold 900 s, stream_query 720 s, gptp_ab 600 s,
 #                        map_query and map_records 360 s,
 #                        reboot_ctrl, input_loopback and input_loopback_dp
 #                        300 s, and chi, ctr_change_arb, counter_query and
@@ -299,6 +299,7 @@ suite_timeout() {
     counter_query)     printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     csr_page)          printf '%s\n' "${SUITE_TIMEOUT:-720}" ;;
     ctr_change_arb)    printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
+    gptp_ab)           printf '%s\n' "${SUITE_TIMEOUT:-600}" ;;
     gptp_tsu)          printf '%s\n' "${SUITE_TIMEOUT:-240}" ;;
     input_loopback)    printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;
     input_loopback_dp) printf '%s\n' "${SUITE_TIMEOUT:-300}" ;;

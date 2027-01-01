@@ -309,5 +309,8 @@ int main(int argc, char** argv) {
                             : on_rtl[k].bytes.size() > 53 ? static_cast<unsigned>(on_rtl[k].bytes[53]) : 99u);
     }
     check.dec("every Wishbone access was answered", rtl.timeouts(), 0);
+    if (check.checks() > 0) {
+        std::printf("[CASE] FirmwareScenario\n");
+    }
     return check.report();
 }

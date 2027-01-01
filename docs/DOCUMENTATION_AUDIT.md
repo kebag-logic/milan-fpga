@@ -27,22 +27,22 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 242 |
+| current | 244 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **278** |
+| **total** | **280** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 37 | 36 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 128 | 128 | 0 | 0 | 0 | 0 |
+| module READMEs | 129 | 129 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
-| testing and CI | 16 | 15 | 1 | 0 | 0 | 0 |
+| testing and CI | 17 | 16 | 1 | 0 | 0 | 0 |
 
 ## Status rules
 
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 48 |
+| `tb/` | no | 49 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 45 |
+| `tb/verilator/` | yes | 46 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -112,13 +112,13 @@ Areas follow the directory tree.
 - [docs/overview](#docsoverview) (3)
 - [docs/reference](#docsreference) (12)
 - [docs/templates](#docstemplates) (2)
-- [docs/testing](#docstesting) (14)
+- [docs/testing](#docstesting) (15)
 - [docs/traceability](#docstraceability) (3)
 - [hdl](#hdl) (57)
 - [scripts](#scripts) (3)
 - [sw](#sw) (14)
 - [syn](#syn) (2)
-- [tb](#tb) (48)
+- [tb](#tb) (49)
 - [tests](#tests) (1)
 
 ### root
@@ -351,6 +351,7 @@ Areas follow the directory tree.
 | [docs/testing/CI_IMAGE.md](testing/CI_IMAGE.md) | verification | CI tools image | `ci/image`, `scripts`, `tb/verilator/milan_dp` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_SIGNATURE.md](testing/CI_SIGNATURE.md) | verification | CI execution signatures | `scripts` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/CI_WORKFLOWS.md](testing/CI_WORKFLOWS.md) | verification | CI workflow policy | `scripts`, `sw/litex`, `sw/builder`, Milan v1.2, 1722-2016 | current | no recorded contradiction | area lane | testing and CI |
+| [docs/testing/MAILBOX_CI.md](testing/MAILBOX_CI.md) | verification | Mailbox CI ownership | `tb/verilator/mbx` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MILAN_V12_AUDIT_2026-08-16.md](testing/MILAN_V12_AUDIT_2026-08-16.md) | bench/qualification | Milan v1.2 implementation audit, 2026-08-16 | `tb/verilator/milan_dp`, `hdl/milan`, `protocol-processor`, Milan v1.2, 1722.1-2021, 802.1AS | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/MOVE_PROOF.md](testing/MOVE_PROOF.md) | verification | Move proofs | `scripts`, `scripts/move_proof`, `scripts/proof_fixtures` | current | no recorded contradiction | area lane | testing and CI |
 | [docs/testing/PP_SHADOW_BASELINE_RECIPE.md](testing/PP_SHADOW_BASELINE_RECIPE.md) | verification | Protocol processor baseline recipe | `syn/ooc`, `configs/generated`, `sw/builder` | current | no recorded contradiction | area lane | testing and CI |
@@ -492,6 +493,7 @@ Areas follow the directory tree.
 | [tb/verilator/ctrl_split_boot/README.md](../tb/verilator/ctrl_split_boot/README.md) | verification | Split boot simulation (#665 S3) | `tb/verilator/ctrl_split_boot`, `tb/verilator/ctrl_service_budget`, `scripts`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/ctrl_wire_timing/README.md](../tb/verilator/ctrl_wire_timing/README.md) | verification | Wire timing in the split simulation (#665 S8) | `tb/verilator/ctrl_wire_timing`, `tb/verilator/milan_dp`, `sw/firmware/ctrl`, Milan v1.2, 1722.1-2021, 1722-2016 | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/fw_service_budget/README.md](../tb/verilator/fw_service_budget/README.md) | verification | Firmware service-budget measurement | `tb/verilator/fw_service_budget`, `tb/verilator/nvm_capture_cpu`, Milan v1.2 | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/gptp_ab/README.md](../tb/verilator/gptp_ab/README.md) | verification | gptp_ab -- how well the fabric gPTP plane keeps time | `tb/verilator/gptp_ab`, Milan v1.2, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_plane/README.md](../tb/verilator/gptp_plane/README.md) | verification | gptp_plane -- the time-sync plane against the real PHC | `tb/verilator/gptp_plane`, `tb/verilator/gptp_shadow`, `hdl/ieee8021as/ptp_timestamp`, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_shadow/README.md](../tb/verilator/gptp_shadow/README.md) | verification | gptp_shadow -- the fabric slice, wide faces, loop closed in fabric | `tb/verilator/gptp_shadow`, `tb/verilator/gptp_plane`, `third_party/verilog-axis` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/gptp_tables/README.md](../tb/verilator/gptp_tables/README.md) | verification | gptp_tables -- per-table lockstep of the fabric gPTP plane | `tb/verilator/gptp_tables`, `scripts`, `tb/verilator/gptp_shadow` | current | no recorded contradiction | area lane | module READMEs |

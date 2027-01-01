@@ -716,14 +716,46 @@ int main(int argc, char** argv) {
     milan::tb::Checker check{"mbx record mover (KL_mbx_dma)"};
     Bench b(model.get(), check);
     b.reset();
+    const auto shapes_before = check.checks();
     shapes(b, check);
+    if (check.checks() > shapes_before) {
+        std::printf("[CASE] Shapes\n");
+    }
+    const auto largest_before = check.checks();
     largest(b, check);
+    if (check.checks() > largest_before) {
+        std::printf("[CASE] Largest\n");
+    }
+    const auto cpu_waits_before = check.checks();
     cpu_waits(b, check);
+    if (check.checks() > cpu_waits_before) {
+        std::printf("[CASE] CpuWaits\n");
+    }
+    const auto refusals_before = check.checks();
     refusals(b, check);
+    if (check.checks() > refusals_before) {
+        std::printf("[CASE] Refusals\n");
+    }
+    const auto errors_before = check.checks();
     errors(b, check);
+    if (check.checks() > errors_before) {
+        std::printf("[CASE] Errors\n");
+    }
+    const auto reset_during_before = check.checks();
     reset_during(b, check);
+    if (check.checks() > reset_during_before) {
+        std::printf("[CASE] ResetDuring\n");
+    }
+    const auto two_cycle_before = check.checks();
     two_cycle(b, check);
+    if (check.checks() > two_cycle_before) {
+        std::printf("[CASE] TwoCycle\n");
+    }
+    const auto back_to_back_before = check.checks();
     back_to_back(b, check);
+    if (check.checks() > back_to_back_before) {
+        std::printf("[CASE] BackToBack\n");
+    }
     std::printf("bursts %u, cycles %llu\n", b.bursts, static_cast<unsigned long long>(b.cycles));
     return check.report();
 }

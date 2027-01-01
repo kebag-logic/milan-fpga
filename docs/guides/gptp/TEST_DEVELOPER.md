@@ -41,6 +41,7 @@ Read the [engine test guide](https://github.com/Mister-M-alt/FPGA-gPTP/blob/24e1
 | Parent `ptp_ts` | Stand-alone record stamper, absent from the product |
 | Parent `gptp_shadow` | Transport, pairing, publication, ledger laws, takeover rate, first Announce and the public delay clamp |
 | Parent `gptp_plane` | Closed-loop PHC steering; the link delay verdict, planted by `link_delay.py` |
+| Parent `gptp_ab` | Offset, lock time, turnaround and recovery against a modelled peer, as figures with limits (#884) |
 | Parent `gptp_txts` | Egress launch time over the converted product MAC |
 | Parent `clkvalid` | Discontinuity and holdover |
 | Parent `milan_dp` | Product wiring and public consumers |
