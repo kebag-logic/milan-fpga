@@ -888,7 +888,7 @@ Any change to the cache's geometry, or a data cache, needs the owner's decision 
 When the cache misses, the CPU waits for a line: 64 bytes, sixteen words.
 Over the bus each word is a request of its own, and the data side uses the same bus.
 So the cache reads `rom` through a port of its own ([#1409](https://github.com/kebag-logic/milan-fpga/issues/1409)).
-A block RAM has two ports and the bus uses one, so the second port was free.
+A block RAM has two ports: the bus reads through one of them, the cache through the other.
 
 ```mermaid
 flowchart LR
@@ -921,20 +921,32 @@ The cache must therefore take each word when it comes, and ask for one line at a
 The CPU generator refuses any other setting ([patch 0009](../../sw/litex/patches/README.md)).
 It also refuses a CPU with a clock of its own, because the memory runs on the bus clock.
 
-**An address past the last bank gives an error**, as it does on the bus.
+**An address past the last bank gives an error.**
 The cache keeps the error with the line, and the CPU takes an instruction access fault.
+A fetch over the bus gets no such error, though the memory answers one: the bridge between the CPU and the bus waits for a word and does not look at errors.
+There each of the sixteen words waits for the bus's timeout of 1,000,000 cycles and arrives as all ones, and the CPU then takes an illegal instruction trap.
+
+**Each bank stays one memory on the chip.**
+Synthesis builds a memory that is never written once for each read port: the whole 8x8 design then takes 135 block RAM tiles.
+So the cache's port of each bank also has a write that never happens, and the design takes 103 tiles, against 102 without the port.
+
+**The port costs at most half a tile in the plan.**
+One port of a RAMB18 is at most 18 bits wide when both ports read on their own, so a 2 KiB bank needs a whole RAMB36.
+With the port `plan` therefore rounds `rom` up to whole RAMB36; a ledgered image may plan that on top of its entry in [section 3](#3-named-refusals).
+The chip shows one tile more, not half a tile: without the port synthesis builds the 2 KiB bank from LUTs, which `plan` counts as half a tile.
 
 Fetches from `sram`, and every load and store, use the bus as before.
 The memory map does not change.
 
 For developers:
 
-- `CtrlMemory` adds the port to a read-only region. `connect_fetch_rom_port` connects it and passes `--fetch-rom-port=<origin>,<size>`.
+- `CtrlMemory` adds the port to `rom` with `fetch_port=True`, which `add_ctrl_memory` passes for a CPU that has the option. `connect_fetch_rom_port` connects it and passes `--fetch-rom-port=<origin>,<size>`.
 - The option is one of the CPU's arguments, and LiteX names the netlist from those. So a cached netlist without the port is never used for one with it.
 - The all-fabric CPU does not get the option, and its netlist does not change.
-- One port of a RAMB18 is at most 18 bits wide when both ports read on their own, so with this port `plan` rounds `rom` up to whole RAMB36, at most half a tile more; a ledgered image may plan that on top of its entry in [section 3](#3-named-refusals).
+- The write's enable is the register `rom_never_written`. It is always 0, and its attribute `dont_touch` keeps synthesis from seeing that. A constant 0 does not help. [`test_ctrl_memory.py`](../../sw/litex/test_ctrl_memory.py) reads the generated Verilog for it.
+- The whole 8x8 design in synthesis, without and with the port: 41,966 and 41,919 LUT, 51,022 and 51,060 FF, 102 and 103 block RAM tiles.
 
-The [fetch port simulation](../../tb/verilator/ctrl_fetch_port/README.md) checks every word, each cycle of a reset, the error and the two ports together.
+The [fetch port simulation](../../tb/verilator/ctrl_fetch_port/README.md) checks every word, each cycle of a reset, the error, the two ports together, and lines of `rom` and `sram` straight after each other.
 
 ## 8. The CPU's multiply and divide
 
