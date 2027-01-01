@@ -140,6 +140,8 @@ Two are 8x8 with two interfaces; the third, the target platform's 8x8 image with
 | `platform-8x8-two-interfaces` | the target platform's | `nvm_stage` of 14,250 B, `ctrl_plat` of 22,784 B | 66.0 |
 | `platform-8x8-one-interface` | the target platform's, one interface | `nvm_stage` of 14,250 B, `ctrl_plat` of 19,648 B | 61.5 |
 
+These entries count `rom` without [the cache's own read port](#the-caches-own-read-port-on-rom): with it an image may plan, on top of its entry, what rounding its `rom` up to whole RAMB36 costs it, 0 or 0.5.
+
 The size fixture's entry is 58.0 RAMB36, half a tile past the 57.5 of rulings 6412739248 and 6425357821 (#665): a TX record's commit judges its own move, which adds 112 to 120 B of `rom` to every image, and with tsn-c-stack `715589c` the fixture's 8x8 image with two interfaces passes the 122,880 B of `rom` that 57.5 holds ([section 5](#5-fit)).
 The platform's entry is 60.0 RAMB36, refused at 60.5, by the owner's [decision of 2026-11-12](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6824896581) for the flip: ROM debt of 4.0 RAMB36 owed to S14 ([section 5](#5-fit)).
 The size fixture's entry is 58.5 since the merge of the pin move's round 4 head, by the [ruling of 2026-11-12](https://github.com/kebag-logic/milan-fpga/issues/665#issuecomment-6831583372) on round 30's STOP, within the owner's cap: KLJ3's stage takes its `sram` a 56th granule ([section 5](#5-fit)).
@@ -930,7 +932,7 @@ For developers:
 - `CtrlMemory` adds the port to a read-only region. `connect_fetch_rom_port` connects it and passes `--fetch-rom-port=<origin>,<size>`.
 - The option is one of the CPU's arguments, and LiteX names the netlist from those. So a cached netlist without the port is never used for one with it.
 - The all-fabric CPU does not get the option, and its netlist does not change.
-- One port of a RAMB18 is at most 18 bits wide when both ports read on their own, so with this port `plan` rounds `rom` up to whole RAMB36, at most half a tile more; a ledgered point may plan that on top of its entry in [section 3](#3-named-refusals).
+- One port of a RAMB18 is at most 18 bits wide when both ports read on their own, so with this port `plan` rounds `rom` up to whole RAMB36, at most half a tile more; a ledgered image may plan that on top of its entry in [section 3](#3-named-refusals).
 
 The [fetch port simulation](../../tb/verilator/ctrl_fetch_port/README.md) checks every word, each cycle of a reset, the error and the two ports together.
 

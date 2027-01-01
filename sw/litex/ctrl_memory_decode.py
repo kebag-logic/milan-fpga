@@ -21,8 +21,8 @@ does, and its mutants include MUTANTS, whose targets are PROPERTIES. The arm gra
     and connects the memory's three signals (#1409). The option changes the name that LiteX gives the netlist, so a
     cached netlist without the port is never taken for one with it. A CPU without an instruction cache or with a
     clock of its own keeps its fetches on the bus;
-  - with that port `plan` builds and counts rom in whole RAMB36. A ledgered point may plan that half tile past its
-    entry, and no other image may. Without the port nothing is rounded;
+  - with that port `plan` builds and counts rom in whole RAMB36. A ledgered point may plan what the rounding costs
+    its image, 0 or 0.5, past its entry, and no other image may. Without the port nothing is rounded;
   - `export_check`: the split export through milan_soc.main() hands the generator rom and sram as their
     pieces, and every row it hands it is an aligned power of two.
 
@@ -105,6 +105,8 @@ MUTANTS = (
      "decode"),
     ("the port's half tile refused at a ledgered entry", "whole RAMB36", "ctrl_memory", "plan",
      "budget += (sum(whole)", "_ = (sum(whole)", "decode"),
+    ("half a tile allowed to a ledgered image that the rounding costs nothing", "whole RAMB36", "ctrl_memory", "plan",
+     "budget += (sum(whole) - sum(rom_banks)) / TILE_BYTES", "budget += 0.5", "decode"),
     ("the port's half tile allowed past 56", "whole RAMB36", "ctrl_memory", "plan",
      "if ledgered is not None:\n            budget +=", "if True:\n            budget +=", "decode"),
     ("the SoC build plans rom without the rounding", "whole RAMB36", "milan_soc", "add_ctrl_memory",
@@ -293,7 +295,9 @@ def rounding_arms(problems: list[str]) -> None:
             ("rom of 6 granules", (6, 2), ((8192, 4096), 4.0), ((8192, 4096), 4.0)),
             ("56.0 RAMB36 with a 2 KiB rom bank", (7, 105), ((8192, 4096, 2048), 56.0), ("budget",)),
             ("the product image at its entry", (73, 50, product), ((*large, 2048), 61.5), ((*large, 4096), 62.0)),
-            ("the product image half a tile past its entry", (73, 51, product), ("budget",), ("budget",))):
+            ("the product image half a tile past its entry", (73, 51, product), ("budget",), ("budget",)),
+            ("that image without a 2 KiB rom bank", (72, 51, product), (large, 61.5), (large, 61.5)),
+            ("that image half a tile past its entry", (72, 52, product), ("budget",), ("budget",))):
         got = planned(*case), planned(*case, fetch_port=True)
         check(problems, got == (without, with_port), f"{what}, planned without and with the fetch port ({got})")
 

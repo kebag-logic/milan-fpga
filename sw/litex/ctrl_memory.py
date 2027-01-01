@@ -265,6 +265,8 @@ class Ledgered:
 #: record's cut and the hot list relearned on it (#665). The platform's image is linked at
 #: every point with the override its point takes, against this ledger, by tb/verilator/ctrl_split_boot/plat_ledger.py,
 #: so a stale ctrl_plat size or a plan past its tiles is refused where it happens.
+#: The entries count rom without the instruction cache's read port: with it a point may plan, on top of its tiles, what
+#: the rounding of rom to whole RAMB36 costs its own image, 0 or 0.5 (#1409).
 LEDGERED: dict[str, Ledgered] = {
     "8x8-one-interface": Ledgered("8x8, one interface", ((STAGE_SYMBOL, 14_250), ("image_allocation", 8)),
                                   58.5, "lane S14, the hybrid XIP (#665 decision D3: cold code to flash); 57.0 since "
@@ -610,8 +612,7 @@ def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
     image that is not that point is refused. `fetch_port` says that the
     instruction cache reads rom through a port of its own (#1409). One port of
     a RAMB18 is then at most 18 bits wide, so rom is built from whole RAMB36.
-    The ledger holds images without the port: a ledgered point may plan what
-    that rounding adds, at most half a tile, on top of its tiles.
+    A ledgered point may plan what that rounding costs its image on top of its tiles.
     """
     check_map(image, rom, ram)
     if ledgered is not None:
