@@ -150,6 +150,8 @@ class Suite {
     void run_event_timing() {
         restart_link_down();
         check_event_clocks();
+        check_second_pulses();
+        check_another_source_at_the_post();
         check_timer_commands();
         check_tick_switched_off();
         check_epoch_end();
@@ -421,6 +423,8 @@ class Suite {
     void check_bad_host_counters();
     void check_link_and_gm_events();
     void check_event_clocks();
+    void check_second_pulses();
+    void check_another_source_at_the_post();
     void check_timer_commands();
     void check_tick_switched_off();
     void check_epoch_end();
@@ -439,6 +443,7 @@ class Suite {
     auto traced(unsigned clocks, Inputs inputs, int write_at = -1, std::uint32_t off = 0, std::uint32_t value = 0);
     template <class Trace>
     void expect_records(const std::string& what, const Trace& trace, const std::vector<EventRecord>& want);
+    auto avb_change_at(unsigned at, unsigned iface);
     auto tick_at(unsigned at);
     void restart_link_down();
     void check_timers();

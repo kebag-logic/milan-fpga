@@ -115,20 +115,23 @@ void Suite<Bench, Check>::expect_records(const std::string& what, const Trace& t
     }
 }
 
+//! An AVB_INFO change on interface `iface` in clock `at`.
+template <class Bench, class Check>
+auto Suite<Bench, Check>::avb_change_at(unsigned at, unsigned iface) {
+    return [this, at, iface](unsigned c) {
+        if (c == at) {
+            b_.raise_face_event(1, iface);
+        }
+    };
+}
+
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_event_clocks() {
     const std::uint32_t i = MBX_N_IF - 1u;
     const std::uint32_t avb = MBX_EV_TYPE_AVB_INFO_CHANGED;
     const std::uint32_t link = MBX_EV_TYPE_LINK;
-    const auto pulse = [&](unsigned at, unsigned iface) {
-        return [this, at, iface](unsigned c) {
-            if (c == at) {
-                b_.raise_face_event(1, iface);
-            }
-        };
-    };
     expect_records("J0 an AVB_INFO change in clock 40 is written in clocks 43 to 46, and nothing else",
-                   traced(100, pulse(40, i)), {{43, {ev_word0(avb, i, 0), 1, 0, 0}}});
+                   traced(100, avb_change_at(40, i)), {{43, {ev_word0(avb, i, 0), 1, 0, 0}}});
     restart_link_down();
     expect_records("J0 a link rise in clock 40 is written in clocks 42 to 45, and nothing else",
                    traced(100, [&](unsigned c) { b_.set_link(c >= 40 ? 1u << i : 0u); }),
@@ -139,7 +142,11 @@ void Suite<Bench, Check>::check_event_clocks() {
                    "apart",
                    traced(100, [&](unsigned c) { b_.set_link(c == 40 ? 1u << i : 0u); }),
                    {{42, {ev_word0(link, i, 0), 1, 0, 0}}, {48, {ev_word0(link, i, 1), 0, 0, 0}}});
+}
 
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_second_pulses() {
+    const std::uint32_t i = MBX_N_IF - 1u;
     const std::uint32_t types[3] = {MBX_EV_TYPE_AVB_INFO_CHANGED, MBX_EV_TYPE_AS_PATH_CHANGED,
                                     MBX_EV_TYPE_AMAP_LIVE_WRITE};
     for (unsigned kind = 1; kind <= 3; ++kind) {
@@ -180,11 +187,17 @@ void Suite<Bench, Check>::check_event_clocks() {
     expect_records("J2 a second grandmaster in the posting clock is in both records", two_gms(42),
                    {{43, {ev_word0(gm, i, 0), 0x44444444u, 0x33333333u, 9}},
                     {49, {ev_word0(gm, i, 1), 0x44444444u, 0x33333333u, 9}}});
+}
 
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_another_source_at_the_post() {
+    const std::uint32_t i = MBX_N_IF - 1u;
+    const std::uint32_t avb = MBX_EV_TYPE_AVB_INFO_CHANGED;
+    const std::uint32_t link = MBX_EV_TYPE_LINK;
     const auto avb_and_link = [&](unsigned link_at) {
         restart_link_down();
         return traced(100, [&](unsigned c) {
-            pulse(40, i)(c);
+            avb_change_at(40, i)(c);
             b_.set_link(c >= link_at ? 1u << i : 0u);
         });
     };
@@ -197,8 +210,8 @@ void Suite<Bench, Check>::check_event_clocks() {
     expect_records("J3 a change on interface 0 that is seen in the posting clock of interface 1 goes second",
                    traced(100,
                           [&](unsigned c) {
-                              pulse(40, 1)(c);
-                              pulse(41, 0)(c);
+                              avb_change_at(40, 1)(c);
+                              avb_change_at(41, 0)(c);
                           }),
                    {{43, {ev_word0(avb, 1, 0), 1, 0, 0}}, {49, {ev_word0(avb, 0, 1), 1, 0, 0}}});
 #endif
@@ -577,8 +590,8 @@ void Suite<Bench, Check>::check_event_wraps() {
         bool whole = false;
         right = right && records_of(trace, whole) == want && whole;
     }
-    ck_.that("J11 more than 2^16 records, always into a ring just full: SEQ and EVT_HEAD go on from 0 after their wrap, "
-             "and no record is written without room", right);
+    ck_.that("J11 more than 2^16 records, always into a ring just full: SEQ and EVT_HEAD go on from 0 after their "
+             "wrap, and no record is written without room", right);
     ck_.dec("J11 EVT_HEAD has counted their words modulo 2^16", rd(MBX_REG_EVT_HEAD) & 0xFFFFu,
             (seq * MBX_EV_WORDS) & 0xFFFFu);
 }
@@ -759,7 +772,8 @@ void Suite<Bench, Check>::check_tx_committed_words() {
         wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), words[ch]);
         whole = whole && b_.wait_tx(frames.size()) && b_.tx_frames.size() == frames.size();
         for (std::size_t n = 0; whole && n < frames.size(); ++n) {
-            whole = frames[n].size() == 4u * (kRecord - MBX_TX_HDR_WORDS) && same_bytes(b_.tx_frames[n].bytes, frames[n]);
+            whole = frames[n].size() == 4u * (kRecord - MBX_TX_HDR_WORDS) &&
+                    same_bytes(b_.tx_frames[n].bytes, frames[n]);
         }
         b_.idle(8);
         whole = whole && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 0 && rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == words[ch];
