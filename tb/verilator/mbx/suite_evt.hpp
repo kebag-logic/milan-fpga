@@ -10,7 +10,7 @@
 //   J3  another source, interface or slot that comes up in the posting clock
 //   J4  a timer cancelled or armed again in each clock around the choice and the post
 //   J5  the tick switched off there
-//   J6  the holdoff epoch that ends there
+//   J6  the holdoff epoch that ends there, and a descriptor that changes again there
 //   J7  EVT_TAIL written there, out of the ring's range and in it
 //   J8  a reset there
 //   J9  which deadlines passed
@@ -354,6 +354,36 @@ void Suite<Bench, Check>::check_epoch_end() {
                            " clocks from the post: one record of the descriptor in each epoch",
                        trace, {first, second});
     }
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_counter_changes_at_the_post() {
+    // descriptor 3 changes in clock 40 and posts in clock 42; the epoch ends in clock 99 + MBX_CTRCHG_HOLDOFF_MS
+    const std::uint32_t i = MBX_N_IF - 1u;
+    constexpr unsigned kPosting = 42;
+    const auto record = [&](unsigned clock, std::uint32_t seq, std::uint32_t index, std::uint32_t now) {
+        return EventRecord{clock, {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, seq),
+                                   (MBX_CTRCHG_STREAM_INPUT_TYPE << MBX_EV_COUNTERS_CHANGED_W1_TYPE_LSB) |
+                                       (index << MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB), 0, now}};
+    };
+    const auto then = [&](unsigned at, std::uint32_t index) {
+        restart_link_down();
+        return traced(200 + MBX_CTRCHG_HOLDOFF_MS, [&](unsigned c) {
+            if (c >= 100 && c < 100 + MBX_CTRCHG_HOLDOFF_MS) {
+                b_.raise_ms_tick();
+            }
+            if (c == 40 || c == at) {
+                b_.raise_face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, c == 40 ? 3u : index);
+            }
+        });
+    };
+    const EventRecord next_epoch = record(102 + MBX_CTRCHG_HOLDOFF_MS, 1, 3, MBX_CTRCHG_HOLDOFF_MS);
+    expect_records("J6 the same descriptor again in the clock before its post: in this record, and none follows",
+                   then(kPosting - 1u, 3), {record(43, 0, 3, 0)});
+    expect_records("J6 the same descriptor again in its posting clock: one more record, in the next epoch",
+                   then(kPosting, 3), {record(43, 0, 3, 0), next_epoch});
+    expect_records("J6 the same descriptor again in the clock after its post: one more record, in the next epoch",
+                   then(kPosting + 1u, 3), {record(43, 0, 3, 0), next_epoch});
 }
 
 template <class Bench, class Check>

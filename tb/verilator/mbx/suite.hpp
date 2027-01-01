@@ -153,6 +153,7 @@ class Suite {
         check_timer_commands();
         check_tick_switched_off();
         check_epoch_end();
+        check_counter_changes_at_the_post();
         check_event_room();
         check_event_reset();
         check_passed_deadlines();
@@ -420,6 +421,7 @@ class Suite {
     void check_timer_commands();
     void check_tick_switched_off();
     void check_epoch_end();
+    void check_counter_changes_at_the_post();
     void check_event_room();
     void check_event_reset();
     void check_passed_deadlines();
