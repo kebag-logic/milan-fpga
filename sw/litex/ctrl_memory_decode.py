@@ -17,6 +17,10 @@ does, and its mutants include MUTANTS, whose targets are PROPERTIES. The arm gra
     the name the generator reads today or another), or changed in place after naming. Each is refused with
     the refusal that names the cached netlist for removal. And it refuses a naming step whose pieces are not
     aligned powers of two;
+  - milan_soc.connect_fetch_rom_port, on the same stand-in, hands the generator rom's origin and size and connects the
+    memory's three signals (#1409). The option changes the name that LiteX gives the netlist, so a cached netlist
+    without the port is never taken for one with it. A CPU without an instruction cache or with a clock of its own
+    keeps its fetches on the bus;
   - `export_check`: the split export through milan_soc.main() hands the generator rom and sram as their
     pieces, and every row it hands it is an aligned power of two.
 
@@ -50,7 +54,11 @@ PROPERTIES = {
     "decode guard": "a split CPU whose finalize never names its netlist is refused (#791)",
     "region list guard": "a split CPU whose generator may read a region list other than the naming step's "
                          "aligned power-of-two pieces is refused (#791)",
+    "fetch port": "the split CPU's instruction cache reads rom through the memory's fetch port, and the netlist's "
+                  "name says so (#1409)",
 }
+#: The split CPU's arguments before the fetch port is added, and the option that must follow them.
+CACHED_ARGS, FETCH_OPTION = "--xlen=32 --fetch-l1 --fetch-l1-sets=128", "--fetch-rom-port=0,229376"
 _HANDED = ("VexiiRiscv.memory_regions = ctrl_memory.cpu_regions(VexiiRiscv.memory_regions)\n"
            "        named.append(list(VexiiRiscv.memory_regions))\n        VexiiRiscv.generate_netlist_name()")
 #: test_ctrl_memory.Mutant rows: name, target, owner, attribute, old, new, arm.
@@ -80,6 +88,14 @@ MUTANTS = (
      "*((owner.__name__, owner) for owner in type(cpu).__mro__), ", "", "decode"),
     ("the named list not copied", "region list guard", "milan_soc", "exact_cpu_decode",
      "named.append(list(VexiiRiscv.memory_regions))", "named.append(VexiiRiscv.memory_regions)", "decode"),
+    ("fetch port not among the arguments", "fetch port", "milan_soc", "connect_fetch_rom_port",
+     "VexiiRiscv.vexii_args += f\"", "_ = f\"", "decode"),
+    ("fetch port's error left open", "fetch port", "milan_soc", "connect_fetch_rom_port",
+     ",\n                          i_fetch_rom_error=rom.fetch_error", "", "decode"),
+    ("fetch port on a CPU with its own clock", "fetch port", "milan_soc", "connect_fetch_rom_port",
+     'hasattr(cpu, "cpu_clk")', "False", "decode"),
+    ("fetch port on a CPU without the cache", "fetch port", "milan_soc", "connect_fetch_rom_port",
+     '"--fetch-l1" not in VexiiRiscv.vexii_args.split()', "False", "decode"),
 )
 #: The finalize shapes a re-pinned LiteX could have that each leave the generator a list other than the pieces.
 SHAPES = ("re-collected after naming", "kept on the instance", "kept on the instance under another name",
@@ -207,6 +223,36 @@ def arms(problems: list[str]) -> None:
     milan_soc.exact_cpu_decode(other)
     check(problems, vars(other) == {},
           f"exact_cpu_decode leaves a CPU that is not a VexiiRiscv as it is ({vars(other)})")
+    fetch_port_arms(problems)
+
+
+def fetch_port(args: str, own_clock: bool = False) -> tuple[str, dict[str, object], bool]:
+    """What connect_fetch_rom_port adds to a CPU with these arguments: to the arguments, to the instance's ports, and
+    whether LiteX then names the netlist otherwise."""
+    from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
+    cpu, rom = standin(), types.SimpleNamespace(fetch_address="address", fetch_data="data", fetch_error="error")
+    cpu.cpu_params = {}
+    if own_clock:
+        cpu.cpu_clk = "clock"
+    with patch.multiple(VexiiRiscv, vexii_args=args, memory_regions=[], netlist_name=None, create=True,
+                        soc_args=types.SimpleNamespace(), reset_address=0):
+        VexiiRiscv.generate_netlist_name()
+        before = VexiiRiscv.netlist_name
+        milan_soc.connect_fetch_rom_port(cpu, rom)
+        VexiiRiscv.generate_netlist_name()
+        return VexiiRiscv.vexii_args.removeprefix(args).strip(), cpu.cpu_params, VexiiRiscv.netlist_name != before
+
+
+def fetch_port_arms(problems: list[str]) -> None:
+    """The hookup of the instruction cache's read port on rom (#1409)."""
+    got = fetch_port(CACHED_ARGS)
+    wired = {"o_fetch_rom_address": "address", "i_fetch_rom_data": "data", "i_fetch_rom_error": "error"}
+    check(problems, got == (FETCH_OPTION, wired, True),
+          f"the split CPU's generator is handed rom's fetch port, the instance its three signals, and the netlist "
+          f"another name ({got})")
+    for what, left in (("without an instruction cache", fetch_port("--xlen=32")),
+                       ("with a clock of its own", fetch_port(CACHED_ARGS, own_clock=True))):
+        check(problems, left == ("", {}, False), f"a CPU {what} keeps its fetches on the bus ({left})")
 
 
 def generator_rows() -> list[list[object]]:

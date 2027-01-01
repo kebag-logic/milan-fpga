@@ -38,6 +38,7 @@ import argparse
 from decimal import Decimal, InvalidOperation
 import binascii
 import runpy
+from collections.abc import Callable
 from pathlib import Path
 
 from boot_policy import fabric_constants
@@ -48,7 +49,7 @@ import mac_link_status
 from qspi_owner_transition import aem_image_binding, bitstream_binding
 
 from migen import (ClockDomain, ClockDomainsRenamer, ClockSignal, ResetSignal,
-                   Instance, Signal, Mux, If, Cat, C, Array, FSM, NextValue,
+                   Instance, Signal, Mux, If, Case, Cat, C, Array, FSM, NextValue,
                    NextState, Memory, Module, Record, ResetInserter, READ_FIRST)
 from migen.genlib import fifo as migen_fifo
 from migen.genlib.cdc import MultiReg
@@ -3791,6 +3792,11 @@ class CtrlMemory(LiteXModule):
     RAMs with no rounding and the region wastes less than one granule. An
     address of the region past the last bank answers err at once instead of
     aliasing a bank.
+
+    A read-only region has a second read port on every bank, for the split
+    CPU's instruction cache (#1409). It takes one word address per cycle and
+    never waits: the word of an address is on `fetch_data` two cycles later,
+    with `fetch_error` when the address is past the last bank.
     """
 
     def __init__(self, region: ctrl_memory.Region, banks: tuple[int, ...],
@@ -3812,6 +3818,28 @@ class CtrlMemory(LiteXModule):
         self.sync += hole.err.eq(hole.cyc & hole.stb & ~hole.err)
         slaves.append((lambda a: a[:low] >= first, hole))
         self.decoder = wishbone.Decoder(self.bus, slaves)
+        if words is not None:
+            self._add_fetch_port(low, [select for select, _ in slaves[:-1]])
+
+    def _add_fetch_port(self, address_bits: int, bank_selects: list[Callable[[Signal], object]]) -> None:
+        """Give each bank a second read port, and choose among their words one cycle after the banks read."""
+        past_last_bank = len(bank_selects)
+        self.fetch_address = Signal(address_bits)
+        self.fetch_data = Signal(32, reset_less=True)
+        self.fetch_error = Signal(reset_less=True)
+        addressed_bank = Signal(max=past_last_bank + 1)
+        read_bank = Signal.like(addressed_bank, reset_less=True)     # the bank of the words on the ports now
+        self.comb += addressed_bank.eq(past_last_bank)
+        bank_words = {}
+        for n, select in enumerate(bank_selects):
+            memory = getattr(self, f"bank{n}").mem
+            port = memory.get_port(mode=READ_FIRST)
+            self.specials += port
+            self.comb += [port.adr.eq(self.fetch_address[:len(port.adr)]),
+                          If(select(self.fetch_address), addressed_bank.eq(n))]
+            bank_words[n] = self.fetch_data.eq(port.dat_r)
+        self.sync += [read_bank.eq(addressed_bank), Case(read_bank, bank_words),
+                      self.fetch_error.eq(read_bank == past_last_bank)]
 
 
 def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
@@ -3832,7 +3860,25 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
     # LiteX's own flag for "rom already holds its contents": the Builder builds no BIOS.
     soc.integrated_rom_initialized = True
     exact_cpu_decode(soc.cpu)
+    connect_fetch_rom_port(soc.cpu, soc.rom)
     print(f"[milan] --ctrl-firmware {firmware}: {json.dumps(soc.ctrl_plan.summary())}")
+
+
+def connect_fetch_rom_port(cpu: object, rom: CtrlMemory) -> None:
+    """Let the split CPU's instruction cache read its lines of `rom` through the memory's fetch port (#1409).
+
+    The generator's option is one of the CPU's arguments, and LiteX names the
+    netlist from those, so a netlist without the port is never taken for one
+    with it. A CPU without an instruction cache, or with a clock of its own,
+    keeps its fetches on the bus: the generator refuses the port for both.
+    """
+    from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
+    if (not isinstance(cpu, VexiiRiscv) or hasattr(cpu, "cpu_clk")
+            or "--fetch-l1" not in VexiiRiscv.vexii_args.split()):
+        return
+    VexiiRiscv.vexii_args += f" --fetch-rom-port={ctrl_memory.ROM.origin},{ctrl_memory.ROM.size}"
+    cpu.cpu_params.update(o_fetch_rom_address=rom.fetch_address, i_fetch_rom_data=rom.fetch_data,
+                          i_fetch_rom_error=rom.fetch_error)
 
 
 def exact_cpu_decode(cpu: object) -> None:
