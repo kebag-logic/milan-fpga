@@ -303,21 +303,22 @@ static bool lost(int mmd, int reg, int value) {
   return until(b, 0, true, 12000000) > 0 && b.phy.negotiations == 1 && b.phy.is_set_up();
 }
 
-// K10: a PHY that a short reset takes every setting from while the clock runs. A look has 10 pairs of reads.
+enum { PLACES = 10, READS = 2 * PLACES };    // what a look reads, each place twice
+
+// K10: a PHY that a short reset takes every setting from while the clock runs.
 static bool lost_while_running() {
   Board b; b.phy.set_up();
   int64_t ns = until(b, 0, true, 12000000);
   if (ns < 0) return false;
   b.phy.power_up(); b.phy.reads = 0;
   ns = until(b, ns, false, 1000);
-  return ns > 0 && until(b, ns, true, 24000000) > 0 && b.phy.first_setting >= 20 && b.phy.is_set_up();
+  return ns > 0 && until(b, ns, true, 24000000) > 0 && b.phy.first_setting >= 2 * READS && b.phy.is_set_up();
 }
 
 // The ten places of a look, each read twice: those of a setting that can be lost, with its value after a reset.
 struct Place { int first_read, mmd, reg, value; };
 static const Place SETTINGS[] = {
   {8, 0x20008, 0, 0x3def}, {10, 0x20000, 0, 0x0009}, {12, 0x7003c, 0, 0x0006}, {14, 0, 4, 0x01e1}, {16, 0, 9, 0x0300}};
-enum { PLACES = 10, READS = 2 * PLACES };
 
 // K11, K17: a PHY set up but for `gone`, with these wrong answers, is running. Whether it was left alone.
 static bool reached(Phy &phy) { return phy.is_set_up() && phy.wrong.rbegin()->first < phy.reads; }
@@ -425,7 +426,7 @@ static bool link_losses(int period) {        // K13
   bool ok = w.start() && w.up();
   w.b.phy.link(0); w.run(w.poll);
   ok &= !w.link && w.falls == 1 && w.up();
-  for (int first : {0, 1}) {                 // lost and back before the next look, without and with a wrong second answer
+  for (int first : {0, 1}) {                 // lost and back before the next look; then a wrong second answer
     w.b.phy.link(0); w.b.phy.link(GIGABIT);
     if (first) { w.b.phy.garbled_at = 1; w.b.phy.garbled = {Phy::RIGHT, 0xffff}; }
     w.run(w.poll);
@@ -458,13 +459,13 @@ static bool link_misreads() {                // K14
     w.run(3 * w.poll);
     ok &= w.link && w.falls == 0 && w.b.phy.garbled.empty();
   }
-  ok &= each(16, [](int bit) {               // no cable, and two answers that say "up" with one fixed bit wrong
+  ok &= each(16, [](int bit) {               // no cable, and every answer says "up" with one fixed bit wrong
     if (0x0036 >> bit & 1) return true;
     Watch w(15200);
     bool held = w.start() && w.up();
-    w.b.phy.link(0); w.b.phy.garbled_at = 1; w.b.phy.garbled = {0x796d ^ 1 << bit, 0x796d ^ 1 << bit};
-    w.run(2 * w.poll);
-    return held && !w.link && w.falls == 1 && w.b.phy.garbled.empty();
+    w.b.phy.link(0); w.b.phy.garbled_at = 1; w.b.phy.garbled = std::vector<int>(40, 0x796d ^ 1 << bit);
+    w.run(3 * w.poll);
+    return held && !w.link && w.falls == 1 && w.b.phy.garbled.size() < 40 && !w.b.phy.garbled.empty();
   });
   Watch silent(15200);
   ok &= silent.start() && silent.up();
@@ -507,11 +508,12 @@ static bool link_order() {                   // K16: from one mode to the next, 
   return ok;
 }
 
-// K19: at each of 16 moments of a poll the cable is pulled, without and with a wrong first answer, or the PHY falls silent.
+// K19: at each of 16 moments of a poll the cable is pulled, without and with a wrong first answer, or the PHY falls
+// silent.
 static bool link_in_time(int n) {
   Watch w(30770);                            // the slowest oscillator
-  // The loss comes right after the second "up": the rest of that frame, two of register 31, the pause, the wrong answer,
-  // the pause, the answer that counts.
+  // The loss comes right after the second "up": the rest of that frame, two of register 31, the pause, the wrong
+  // answer, the pause, the answer that counts.
   const int64_t bound = (2 * PAUSE + 5 * FRAME) * int64_t(w.b.period) / 1000;
   bool ok = w.start() && w.up();
   w.run(n / 3 * w.poll / 16);
@@ -703,9 +705,9 @@ def check_part(name: str, verilog: str, harness: str, work: Path) -> dict[str, b
 def self_test(work: Path) -> bool:
     """Plant at least one defect per check; each must fail exactly the checks named with it.
 
-    K2, K3 and K5 need a start that ends well, and so do K9 to K11 and the last part of K8. K6 to K8 need an attempt
-    that got as far as the skews. K11 also counts the reads of a look, so it sees a register that is not looked at.
-    A defect that spoils those has more than one name.
+    All but K1, K4, K6 and K7 need a start that ends well, and K6 to K8 an attempt that got as far as the skews. K18
+    also counts the frames of a start, and K11 and K17 need every setting to be looked at. A defect that spoils
+    those has more than one name.
     """
     good = generate()
     settings = milan_ksz9031_starter.SETTINGS
@@ -713,44 +715,47 @@ def self_test(work: Path) -> bool:
     kept = milan_ksz9031_starter.KEPT
     fixed = milan_ksz9031_starter.FIXED
     every = set(CHECKS)
+    start_up = set(PARTS["start_up"].checks)
+    ends_well = every - {"K1", "K4", "K6", "K7"}
     constants = (                          # (the checks that must fail, the defect, constants of the starter)
-        (every - {"K1", "K4"}, "the PHY's bit taken after the rising edge of MDC",
+        (start_up - {"K1", "K4"}, "the PHY's bit taken after the rising edge of MDC",
          {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}),
-        ({"K2", "K3", "K10", "K11"}, "10 and 100 Mb/s still advertised",
+        ({"K2", "K3", "K5", "K8", "K10", "K11", "K15", "K18"}, "10 and 100 Mb/s still advertised",
          {"SETTINGS": [pair for pair in settings if pair[0] != 4]}),
         (every - {"K1", "K3", "K4", "K6"}, "the transmit clock pad left without its shift", {"TX_SKEW": 15}),
-        ({"K5"}, "one fixed word for every PHY",
+        ({"K5", "K18"}, "one fixed word for every PHY",
          {"SETTINGS": [(13, 2), (14, 8), (13, 0x4002), (14, 0x3D8F), *settings]}),
-        ({"K2", "K3", "K5", "K6", "K8", "K10", "K11", "K15"}, "another skew taken for the one at reset",
+        ({"K2", "K3", "K5", "K6", "K8", "K10", "K11", "K15", "K17", "K18"}, "another skew taken for the one at reset",
          {"TX_SKEW_AT_RESET": 7}),
         ({"K3"}, "a stopped clock seen late", {"STILL": 48, "STILL_EDGES": 8}),
-        *(({"K8"} if register == skews[-1][0] else {"K8", "K11"},
-           f"the pad skews in register 2.{register} not looked at",
+        *(({"K8"}, f"the pad skews in register 2.{register} not looked at",
            {"PAD_SKEWS": tuple((r, 0, 0) if r == register else (r, bits, value) for r, bits, value in skews)})
           for register, _, _ in skews),
         ({"K13"}, "a loss that is over when it is read not reported", {"STATUS_UP": 0x0020}),
         ({"K14"}, "an answer of register 1 that the PHY cannot give believed", {"FIXED": {**fixed, 1: (0, 0)}}),
         ({"K14"}, "bit 14 of register 1 not looked at", {"FIXED": {**fixed, 1: (0xBFC9, 0x3949)}}),
-        *(({"K10", "K11"}, f"setting {n} of KEPT not looked at",
+        *(({"K10"} if kept[n][1] == 0 else {"K10", "K11", "K17"}, f"setting {n} of KEPT not looked at",
            {"KEPT": tuple((*k[:2], 0, 0) if k is kept[n] else k for k in kept)}) for n in range(len(kept))),
     )
     texts = (                              # the same with a text of the Verilog and what replaces it
         ({"K7"}, "the word read back not compared", "expected = (answer == skew);", "expected = 1'd1;"),
-        ({"K9", "K10", "K11", "K15"}, "a PHY set up at every look",
+        (ends_well, "a PHY set up at every look",
          "if (((step == 5'd27) & (~(lost | lost_here)))) begin", "if (1'd0) begin"),
-        ({"K10"}, "a transmit clock pad without its shift not set up", "(expected & (answer[9:5] != 4'd12))", "1'd0"),
+        ({"K10", "K11", "K17", "K18"}, "a transmit clock pad without its shift not set up",
+         "(expected & (answer[9:5] != 4'd12))", "1'd0"),
         ({"K10"}, "the PHY set up without a pause", "paused_next_value1 = 1'd0;", "paused_next_value1 = 1'd1;"),
         ({"K12", "K16"}, "a link at 100 Mb/s reported as up", "(speed2 == 2'd2)", "1'd1"),
         ({"K12", "K16"}, "a link at half duplex reported as up",
          "(speed2 == 2'd2)) & answer[3]);", "(speed2 == 2'd2)));"),
-        ({"K12", "K13", "K14", "K16"}, "no look at the link once it is up",
+        ({"K12", "K13", "K14", "K16", "K19"}, "no look at the link once it is up",
          "if ((timer == 11'h7ff)) begin\n                    next_state = 3'd5;",
          "if ((timer == 11'h7ff) && ~link1) begin\n                    next_state = 3'd5;"),
-        ({"K14"}, "the link down at the first answer that the PHY cannot give", "(refused ? missed :", "(refused ? 1'd1 :"),
-        ({"K14"}, "the last link kept when the PHY answers no more", "(refused ? missed :", "(refused ? 1'd0 :"),
+        ({"K13", "K14"}, "the link down at the first answer that the PHY cannot give",
+         "(refused ? missed :", "(refused ? 1'd1 :"),
+        ({"K14", "K19"}, "the last link kept when the PHY answers no more", "(refused ? missed :", "(refused ? 1'd0 :"),
         ({"K15"}, "the link kept while the clock stands still", "if (((~watching) | stands)) begin", "if (1'd0) begin"),
         ({"K16"}, "another speed published with the link still up", "if ((~link1)) begin", "if (1'd1) begin"),
-        ({"K11", "K17"}, "an answer not compared with the one before", "(answer != first_answer)", "1'd0"),
+        ({"K11", "K17"}, "an answer not compared with the one before", "(answer != before_1)", "1'd0"),
         ({"K17"}, "an answer without the turnaround bit taken", "((~driven) | ", "(1'd0 | "),
         ({"K13"}, "a short loss taken for an answer that does not count", "(again & (step != 6'd44))", "again"),
         ({"K18"}, "no look after the set-up", "if (((step == 5'd27) & (~(lost | lost_here)))) begin",

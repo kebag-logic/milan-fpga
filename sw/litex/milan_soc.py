@@ -1820,7 +1820,8 @@ class MilanMAC(LiteXModule):
     `MilanNIC(..., board_ports=mac.dp_ports)`.
 
     `phy_link` is (link up, speed, full duplex, told) from a block that reads the PHY itself, in any clock
-    (milan_ksz9031_starter.py); `told` flips when speed and duplex are set (held_word_crossing.py). Without it software publishes the link in `link_status`.
+    (milan_ksz9031_starter.py); `told` flips when speed and duplex are set (held_word_crossing.py).
+    Without it software publishes the link in `link_status`.
 
     NOTE (board-gated): the exact `last_be`↔`tkeep` byte-enable mapping and the
     link/speed status (MDIO) are wired to sensible values for elaboration; they are

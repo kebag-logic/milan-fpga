@@ -42,7 +42,8 @@ from entity_files import entity_files  # noqa: E402
 from milan_zynq_fabric import SYS_HZ  # noqa: E402
 from test_milan_rgmii_ksz9031 import CELLS  # noqa: E402
 
-CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I8", "I6", "I9", "I5")}
+CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"),
+          "image": ("I2", "I1", "I7", "I3", "I4", "I8", "I6", "I9", "I5")}
 #: The files of each bench, in the order Verilator reads them; a defect of the bench is planted in the run's copy.
 BENCH_FILES = {"window": ("axi3_host.sv", "window_bench.sv"),
                "image": ("axi3_host.sv", "chip_cells.sv", "phy.sv", "image_bench.sv")}

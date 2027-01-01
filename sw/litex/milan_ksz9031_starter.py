@@ -217,7 +217,7 @@ class KSZ9031Starter(LiteXModule):
     `boot_clk` clocks the block and its outputs; the constants below count its cycles.
     """
 
-    #: `boot_clk` cycles per half period of MDC: 1.5234375 MHz at the oscillator's fastest, 97.5 MHz; the PHY takes 10 MHz.
+    #: `boot_clk` cycles per half period of MDC: 1.5234375 MHz at the oscillator's 97.5 MHz; the PHY takes 10 MHz.
     MDC_HALF = 32
     #: The cycle of MDC's period in which the PHY's bit is taken: the last one before the rising edge.
     SAMPLE = MDC_HALF - 1
@@ -256,10 +256,7 @@ class KSZ9031Starter(LiteXModule):
             for n, (register, value) in enumerate(plan.steps)})
         expected, lost_here = self._judge(step, plan, skew)
         again = Signal()                   # this read asks for the answer a second time
-        first_answer = Signal(16)
-        refused = Signal()                 # the answer does not count
-        self.comb += refused.eq(~frames.driven | ~self._possible()
-                                | (again & (step != read_status) & (frames.answer != first_answer)))
+        refused = self._refused(again & (step != read_status))
         missed = Signal()                  # the last poll had an answer that did not count
         lost = Signal()                    # this look has found a lost setting
         paused = Signal()                  # the PHY had its pause before this look
@@ -279,7 +276,6 @@ class KSZ9031Starter(LiteXModule):
             NextValue(timer, 0),
             NextValue(seen, 0),
             If(~frames.busy,
-                NextValue(first_answer, frames.answer),
                 NextValue(again, 0),
                 If(frames.read & refused,
                     NextState("WAIT")
@@ -319,16 +315,11 @@ class KSZ9031Starter(LiteXModule):
         fsm.act("ASK",
             frames.go.eq(1),
             NextState("ASKED"))
-        up = Signal()
-        judged = Signal()
-        self.comb += [
-            judged.eq(fsm.ongoing("ASKED") & ~frames.busy & ~stands),
-            up.eq((frames.answer & STATUS_UP) == STATUS_UP),
-        ]
+        judged = fsm.ongoing("ASKED") & ~frames.busy & ~stands
+        up = (frames.answer & STATUS_UP) == STATUS_UP
         fsm.act("ASKED",
             NextValue(timer, 0),
             If(~frames.busy,
-                NextValue(first_answer, frames.answer),
                 NextValue(again, 0),
                 NextState("RUN"),
                 If(stands, *look
@@ -361,16 +352,23 @@ class KSZ9031Starter(LiteXModule):
         self.comb += [edge.eq(level != level_before), toggles.eq(still < still_limit)]
         return toggles, edge, still_limit
 
-    def _possible(self) -> Signal:
-        """Whether the PHY can give this answer: its fixed bits are right, and register 31 names one speed."""
+    def _refused(self, compared: Any) -> Signal:
+        """Whether the answer does not count, see READS; register 31 must name one speed.
+
+        `compared` is 1 when the read before it was of the same register and must have had the same answer.
+        """
         answer = self.frames.answer
+        before = Signal(16)
         possible = Signal()
+        refused = Signal()
+        self.sync.boot += If(self.frames.go, before.eq(answer))
         self.comb += Case(self.frames.register, {
             **{register: possible.eq((answer & bits) == value) for register, (bits, value) in FIXED.items()},
             31: possible.eq(reduce(or_, [answer[4:7] == bits for bits in SPEEDS])),
             "default": possible.eq(1),
         })
-        return possible
+        self.comb += refused.eq(~self.frames.driven | ~possible | (compared & (answer != before)))
+        return refused
 
     def _judge(self, step: Signal, plan: _Sequence, skew: Signal) -> tuple[Signal, Signal]:
         """Whether the answer is the one that `step` expects, and whether it shows a setting that the PHY has lost."""
