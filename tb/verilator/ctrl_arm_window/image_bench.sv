@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //! The whole fabric of the ARM's image, as it is exported for Vivado, between a model of the chip's processing system
-//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I5: I2
-//! needs the first access of all, and I5 stops the clock that a wrong design takes everything from.
+//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I9, I5:
+//! I2 needs the first access of all, and I5 stops the clock that a wrong design takes everything from.
 
 `default_nettype none
 `define HOST dut.PS7.host
@@ -290,6 +290,38 @@ module bench;
     need(count == 1 && level == want[0], $sformatf("%0d link events, the last says %b, %s", count, level, what));
   endtask
 
+  // MAC_STATUS as its register would read it, at each of its clocks. Between two calls of `watch_mode` the speed and
+  // duplex may be the ones before or the ones after, nothing else, and they change once, with the link down.
+  wire        registers_clk = dut.milan_datapath.csr.aclk;
+  wire  [3:0] status_w = {dut.milan_datapath.csr.i_full_duplex, dut.milan_datapath.csr.i_speed,
+                          dut.milan_datapath.csr.i_link_up};
+  logic [3:0] status_before = '0;
+  logic [2:0] mode_from = '0, mode_to = '0;
+  bit         mode_watched = 1'b0;
+  int         mode_changes = 0, mode_clocks = 0, modes_wrong = 0;
+  always @(posedge registers_clk) begin
+    if (mode_watched) begin
+      mode_clocks = mode_clocks + 1;
+      if (status_w[3:1] != status_before[3:1]) mode_changes = mode_changes + 1;
+      if ((status_w[3:1] !== mode_from && status_w[3:1] !== mode_to) || (status_w[3:1] != status_before[3:1] && status_w[0]))
+        modes_wrong = modes_wrong + 1;
+    end
+    status_before = status_w;
+  end
+
+  //! The PHY's link goes to another mode: bits 6 to 3 of its register 31, and the MAC_STATUS that follows.
+  task automatic change_mode(input logic [6:3] mode, input logic [3:0] want);
+    string what = $sformatf("from mode %b to %b", status_w[3:1], want[3:1]);
+    if (!held[now]) return;                        // one finding is enough: a dead bus would take minutes
+    mode_from = status_w[3:1]; mode_to = want[3:1];
+    mode_changes = 0; mode_clocks = 0; modes_wrong = 0; mode_watched = 1'b1;
+    phy.link('0); phy.link(mode);
+    link_reads(want, what);
+    mode_watched = 1'b0;
+    need(modes_wrong == 0, $sformatf("MAC_STATUS has a mode that the PHY never had in %0d clocks, %s", modes_wrong, what));
+    need(mode_changes == 1 && mode_clocks > 500, $sformatf("%0d changes in %0d clocks, %s", mode_changes, mode_clocks, what));
+  endtask
+
   //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go. Then
   //! the link must be reported.
   task automatic port_ready(input int limit, input string what);
@@ -428,6 +460,18 @@ module bench;
     relink('0, NO_LINK_C, "without a cable");
     phy.link(PHY_GIGABIT_C);
     link_reads(GIGABIT_C, "with the cable again");
+
+    check("I9");
+    for (int n = 0; n < 4; n++) begin              // other bits change each time, one alone and several at once
+      change_mode(4'b0010, 4'b0000);               // 10 Mb/s half duplex
+      change_mode(4'b0101, 4'b1010);               // 100 full
+      change_mode(4'b1000, 4'b0100);               // 1000 half
+      change_mode(4'b0100, 4'b0010);               // 100 half
+      change_mode(PHY_GIGABIT_C, GIGABIT_C);
+      change_mode(4'b0011, 4'b1000);               // 10 full
+      change_mode(PHY_GIGABIT_C, GIGABIT_C);
+      #137ns;                                      // another phase of the clocks
+    end
 
     check("I5");
     `HOST.wr(SCRATCH_C, 32'h0125_0125);

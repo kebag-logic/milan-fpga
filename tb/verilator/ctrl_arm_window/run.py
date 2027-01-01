@@ -4,7 +4,7 @@
 """The control host interface window on an ARM's bus, simulated (docs/design/ZYNQ_ARM_HOST.md).
 
 Two designs, both from the product's own builder (arm_soc.py), and one bench for each. README.md says what each
-check, W1 to W6 and I1 to I8, asks for and where the bounds of the waits come from.
+check, W1 to W6 and I1 to I9, asks for and where the bounds of the waits come from.
 
   window  the converter and KL_chi_top alone, at 100 MHz and at 75 MHz; the testbench answers for the registers
   image   everything the image for the Zynq-7020 test board has in its fabric, as it is exported for Vivado, with
@@ -42,7 +42,7 @@ from entity_files import entity_files  # noqa: E402
 from milan_zynq_fabric import SYS_HZ  # noqa: E402
 from test_milan_rgmii_ksz9031 import CELLS  # noqa: E402
 
-CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I8", "I6", "I5")}
+CHECKS = {"window": ("W1", "W2", "W3", "W4", "W5", "W6"), "image": ("I2", "I1", "I7", "I3", "I4", "I8", "I6", "I9", "I5")}
 #: The files of each bench, in the order Verilator reads them; a defect of the bench is planted in the run's copy.
 BENCH_FILES = {"window": ("axi3_host.sv", "window_bench.sv"),
                "image": ("axi3_host.sv", "chip_cells.sv", "phy.sv", "image_bench.sv")}
@@ -50,6 +50,13 @@ BENCH_FILES = {"window": ("axi3_host.sv", "window_bench.sv"),
 RATES = (100, 75)
 #: The link guard waits 42 ms until the PHY's clocks have settled; here 0.16 ms.
 SETTLE = ("SETTLE_CYC_C = 2097152", "SETTLE_CYC_C = 8192")
+#: The upper bit of the link's speed reaches the datapath's clock up to 10 ns after the other bits of its word: no two
+#: wires are equally long. The simulation has no delays of its own.
+LATE_BIT = (("<= {design_crg_full_duplex, design_crg_speed0};",
+             "<= {design_crg_full_duplex, speed_late, design_crg_speed0[0]};"),
+            ("// Instance PS7 of PS7 Module.\n",
+             "// Instance PS7 of PS7 Module.\n"
+             "reg speed_late = 1'b1;\nalways @(posedge sys_clk) speed_late <= design_crg_speed0[1];\n"))
 #: The CPUs this process may use, and those one build takes.
 CPUS = len(os.sched_getaffinity(0))
 BUILD_CPUS = 2
@@ -146,7 +153,7 @@ DEFECTS = {
     "read-length-cut": Defect("image", frozenset({"I7"}), (
         (".MAXIGP1ARLEN   (design_armwindow_bus_ar_payload_len)", ".MAXIGP1ARLEN   ()"),)),
     # the converter waits for the end of a write that it takes for a shorter one, and serves nothing any more
-    "write-length-cut": Defect("image", frozenset({"I7", "I3", "I4", "I8", "I6", "I5"}), (
+    "write-length-cut": Defect("image", frozenset({"I7", "I3", "I4", "I8", "I6", "I9", "I5"}), (
         (".MAXIGP1AWLEN   (design_armwindow_bus_aw_payload_len)", ".MAXIGP1AWLEN   ()"),)),
     "burst-kind-cut": Defect("image", frozenset({"I7"}), (
         (".MAXIGP1ARBURST (design_armwindow_bus_ar_payload_burst)", ".MAXIGP1ARBURST ()"),
@@ -229,10 +236,16 @@ DEFECTS = {
     "set-up-every-time": Defect("image", frozenset({"I5"}), (
         ("if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)))) begin", "if (1'b0) begin"),)),
     # the link reported as it was before #1379: always up, and at a speed fixed by the build
-    "link-always-up": Defect("image", frozenset({"I5", "I6"}), (
+    "link-always-up": Defect("image", frozenset({"I5", "I6", "I9"}), (
         (".i_link_up            (design_milanmac_link_up_cd)", ".i_link_up            (1'd1)"),)),
-    "link-speed-fixed": Defect("image", frozenset({"I6"}), (
+    "link-speed-fixed": Defect("image", frozenset({"I6", "I9"}), (
         (".i_mac_speed          (design_milanmac_phy_link_speed)", ".i_mac_speed          (2'd2)"),)),
+    # speed and duplex taken at every clock, not at the flip that says that all of their bits are there
+    "mode-taken-at-once": Defect("image", frozenset({"I9"}), (
+        ("if ((design_milanmac_told_here != design_milanmac_told_before)) begin", "if (1'b1) begin"),)),
+    "duplex-before-speed": Defect("image", frozenset({"I9"}), (
+        ("design_milanmac_full_duplex_cd <= design_milanmac_full_duplex_meta;",
+         "design_milanmac_full_duplex_cd <= design_milanmac_phy_link_full_duplex;"),)),
     "receive-clock-not-stopped": Defect("image", frozenset({"I3", "I4"}), (
         ("if (rxc_stopped) begin", "if (1'b0) begin"),), bench="phy.sv"),
     "first-access-late": Defect("image", frozenset({"I2"}), (
@@ -307,6 +320,7 @@ def export(out: Path, design: str, mhz: int, plant: str | None, entity: Path) ->
         shutil.copy(HERE / name, out)
     if design == "image":
         own_copy(out, "hdl/common/KL_link_guard.sv", (SETTLE,))
+        (out / "dut.v").write_text(edited(out / "dut.v", LATE_BIT), encoding="utf-8")
     if plant and DEFECTS[plant].hdl:
         own_copy(out, DEFECTS[plant].hdl, edits)
     elif plant:

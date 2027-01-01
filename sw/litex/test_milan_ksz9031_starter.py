@@ -68,6 +68,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 from migen import Module, Signal
 
@@ -77,11 +78,8 @@ from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
 PHY_ADDRESS = 2
-#: The pause between two looks at the link in this test: 2^13 cycles, as long as two frames.
-POLL_BITS = 13
 #: The processes that share the cases of one check.
 SIDE_BY_SIDE = 8
-CHECKS = tuple(f"K{number}" for number in range(1, 20))
 
 CELLS = """
 module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; assign O = IO; endmodule
@@ -379,7 +377,7 @@ struct Watch {
   int link = 0, mode = 5, told = 0; int64_t link_fell = 0, mode_changed = 0, flipped = -1000000;
   explicit Watch(int period) {
     b.period = period; b.phy.set_up();
-    poll = (int64_t(1) << POLL_BITS) * period / 1000 + 5 * 64 * 64 * int64_t(period) / 1000;
+    poll = (PAUSE + 5 * FRAME) * int64_t(period) / 1000;
   }
   void run(int64_t span, bool until_running = false) {
     for (const int64_t end = ns + span; ns < end && !(until_running && b.t.running); ns++) {
@@ -509,14 +507,14 @@ static bool link_order() {                   // K16: from one mode to the next, 
   return ok;
 }
 
-// K19: at each of 32 moments of a poll the cable is pulled, without and with a wrong first answer, or the PHY falls silent.
+// K19: at each of 16 moments of a poll the cable is pulled, without and with a wrong first answer, or the PHY falls silent.
 static bool link_in_time(int n) {
   Watch w(30770);                            // the slowest oscillator
   // The loss comes right after the second "up": the rest of that frame, two of register 31, the pause, the wrong answer,
-  // the pause, the answer that counts. A frame is 64 periods of MDC and the two cycles between frames.
-  const int64_t bound = (2 * (int64_t(1) << POLL_BITS) + 5 * (64 * 64 + 2)) * w.b.period / 1000;
+  // the pause, the answer that counts.
+  const int64_t bound = (2 * PAUSE + 5 * FRAME) * int64_t(w.b.period) / 1000;
   bool ok = w.start() && w.up();
-  w.run(n / 3 * w.poll / 32);
+  w.run(n / 3 * w.poll / 16);
   if (n % 3 == 2) w.b.phy.for_nobody = true; else w.b.phy.link(0);
   if (n % 3 == 1) { w.b.phy.garbled_at = 1; w.b.phy.garbled = {0xffff}; }
   const int64_t after = w.down_after(2 * bound);
@@ -577,19 +575,16 @@ static bool one_lost(int n) {                // K10
 }
 
 int main() {
-  bool held[4] = {true, true, true, true};
-  for (int period : PERIODS) bring_up(period, held);
-  bool ok = verdict("K1", held[0]);
-  ok &= verdict("K2", held[1]);
-  ok &= verdict("K3", held[2]);
-  ok &= verdict("K4", held[3]);
-  const std::vector<std::pair<const char *, std::function<bool()>>> others = {
+  using Checks = std::vector<std::pair<const char *, std::function<bool()>>>;
+  const Checks start_up = {
     {"K5", [] { return start(0x01ef, 0x018f) && start(0xfdef, 0xfd8f) && start(0x3d8f, 0x3d8f); }},
     {"K6", [] { return start(0x3cef, -1) && start(0x3dcf, -1); }},
     {"K7", [] { return start(0x3def, -1, true) && start(0x3def, -1, false, true); }},
     {"K8", other_skews},
     {"K9", clock_stops},
     {"K10", [] { return lost_while_running() && each(15, one_lost); }},
+  };
+  const Checks reads_and_link = {
     {"K11", one_wrong_answer},
     {"K12", [] { return each(3, [](int n) { return link_modes(PERIODS[n]); }); }},
     {"K13", [] { return each(3, [](int n) { return link_losses(PERIODS[n]); }); }},
@@ -598,14 +593,22 @@ int main() {
     {"K16", link_order},
     {"K17", two_answers},
     {"K18", [] { return undisturbed() && each(2 * FRAMES, reset_on_the_way); }},
-    {"K19", [] { return each(3 * 32, link_in_time); }},
+    {"K19", [] { return each(3 * 16, link_in_time); }},
   };
+  const Checks &checks = START_UP ? start_up : reads_and_link;
+  bool ok = true;
+  if (START_UP) {
+    bool held[4] = {true, true, true, true};
+    for (int period : PERIODS) bring_up(period, held);
+    const char *names[4] = {"K1", "K2", "K3", "K4"};
+    for (int n = 0; n < 4; n++) ok &= verdict(names[n], held[n]);
+  }
   std::vector<pid_t> judges;                 // one process for each check
-  for (const auto &check : others) { judges.push_back(fork()); if (!judges.back()) _exit(!check.second()); }
-  for (size_t n = 0; n < others.size(); n++) {
+  for (const auto &check : checks) { judges.push_back(fork()); if (!judges.back()) _exit(!check.second()); }
+  for (size_t n = 0; n < checks.size(); n++) {
     int status;
     if (waitpid(judges[n], &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) > 1) exit(2);
-    ok &= verdict(others[n].first, WEXITSTATUS(status) == 0);
+    ok &= verdict(checks[n].first, WEXITSTATUS(status) == 0);
   }
   return !ok;
 }
@@ -617,13 +620,34 @@ class QuickStarter(KSZ9031Starter):
 
     WAIT_BITS = 11
     SEEN_BITS = 8
-    POLL_BITS = POLL_BITS
+    POLL_BITS = 13
+
+
+class FastStarter(QuickStarter):
+    """The same with four times the management clock, 6 MHz at most, and a fourth of the pause between two polls."""
+
+    MDC_HALF = 8
+    SAMPLE = 7
+    POLL_BITS = 11
+
+
+class Part(NamedTuple):
+    """A part of the checks, and the starter that it runs."""
+
+    starter: type[QuickStarter]
+    checks: tuple[str, ...]
+
+
+#: K11 to K19 have hundreds of cases, so they take the fast starter; its frames and pauses keep their proportions.
+PARTS = {"start_up": Part(QuickStarter, tuple(f"K{number}" for number in range(1, 11))),
+         "reads_and_link": Part(FastStarter, tuple(f"K{number}" for number in range(11, 20)))}
+CHECKS = tuple(name for part in PARTS.values() for name in part.checks)
 
 
 class Bench(Module):
-    """The quick starter on the board's LINK2 management pins."""
+    """A starter on the board's LINK2 management pins."""
 
-    def __init__(self, platform: Platform) -> None:
+    def __init__(self, platform: Platform, kind: type[QuickStarter]) -> None:
         self.boot_clk = Signal()
         self.clk125 = Signal()
         self.oe = Signal()
@@ -633,7 +657,7 @@ class Bench(Module):
         self.speed = Signal(2)
         self.full_duplex = Signal()
         self.told = Signal()
-        self.submodules.starter = starter = QuickStarter(
+        self.submodules.starter = starter = kind(
             platform.request("eth_mdio", 1), self.clk125, self.boot_clk, PHY_ADDRESS)
         self.comb += [self.running.eq(starter.running), self.oe.eq(starter.frames.mdio_oe),
                       self.own.eq(starter.frames.mdio_o), self.link.eq(starter.link),
@@ -646,20 +670,34 @@ class Bench(Module):
                 self.told}
 
 
-def generate() -> str:
-    """The starter's Verilog for the board's platform."""
+def generate() -> dict[str, str]:
+    """The starter's Verilog for the board's platform, for each part of the checks."""
+    return {name: generate_one(part.starter) for name, part in PARTS.items()}
+
+
+def generate_one(kind: type[QuickStarter]) -> str:
+    """The Verilog of one starter."""
     platform = Platform()
-    bench = Bench(platform)
+    bench = Bench(platform, kind)
     pads = platform.constraint_manager.get_io_signals()
     return str(platform.get_verilog(bench, ios=bench.ios() | pads, name="dut"))
 
 
-def check(verilog: str, harness: str, work: Path) -> dict[str, bool]:
-    """Run the harness on the starter's Verilog: the verdict of each check."""
-    sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS,
-               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS)).replace("POLL_BITS", str(POLL_BITS))
-               .replace("SIDE_BY_SIDE", str(SIDE_BY_SIDE))}
-    return simulate(work, sources, CHECKS)[0]
+def check(verilog: dict[str, str], harness: str, work: Path) -> dict[str, bool]:
+    """Run the harness on the starter's Verilog, its parts side by side: the verdict of each check."""
+    with ThreadPoolExecutor(len(PARTS)) as pool:
+        found = pool.map(lambda name: check_part(name, verilog[name], harness, work / name), PARTS)
+        return {name: held for verdicts in found for name, held in verdicts.items()}
+
+
+def check_part(name: str, verilog: str, harness: str, work: Path) -> dict[str, bool]:
+    """Run one part of the harness."""
+    starter, checks = PARTS[name]
+    numbers = {"ADDRESS": PHY_ADDRESS, "SIDE_BY_SIDE": SIDE_BY_SIDE, "START_UP": int(name == "start_up"),
+               "PAUSE": 2**starter.POLL_BITS, "FRAME": 2 * starter.MDC_HALF * 64 + 2}
+    defines = "".join(f"#define {key} {value}\n" for key, value in numbers.items())
+    sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS, "main.cpp": defines + harness}
+    return simulate(work, sources, checks)[0]
 
 
 def self_test(work: Path) -> bool:
@@ -673,9 +711,9 @@ def self_test(work: Path) -> bool:
     settings = milan_ksz9031_starter.SETTINGS
     skews = milan_ksz9031_starter.PAD_SKEWS
     kept = milan_ksz9031_starter.KEPT
+    fixed = milan_ksz9031_starter.FIXED
     every = set(CHECKS)
     constants = (                          # (the checks that must fail, the defect, constants of the starter)
-        (every - {"K4"}, "settings written without an answer from the PHY", {"PHY_ID1": 0xFFFF}),
         (every - {"K1", "K4"}, "the PHY's bit taken after the rising edge of MDC",
          {"SAMPLE": KSZ9031Starter.MDC_HALF + 2}),
         ({"K2", "K3", "K10", "K11"}, "10 and 100 Mb/s still advertised",
@@ -691,7 +729,8 @@ def self_test(work: Path) -> bool:
            {"PAD_SKEWS": tuple((r, 0, 0) if r == register else (r, bits, value) for r, bits, value in skews)})
           for register, _, _ in skews),
         ({"K13"}, "a loss that is over when it is read not reported", {"STATUS_UP": 0x0020}),
-        ({"K14"}, "an answer of register 1 that the PHY cannot give believed", {"STATUS_FIXED": (0, 0)}),
+        ({"K14"}, "an answer of register 1 that the PHY cannot give believed", {"FIXED": {**fixed, 1: (0, 0)}}),
+        ({"K14"}, "bit 14 of register 1 not looked at", {"FIXED": {**fixed, 1: (0xBFC9, 0x3949)}}),
         *(({"K10", "K11"}, f"setting {n} of KEPT not looked at",
            {"KEPT": tuple((*k[:2], 0, 0) if k is kept[n] else k for k in kept)}) for n in range(len(kept))),
     )
@@ -705,25 +744,38 @@ def self_test(work: Path) -> bool:
         ({"K12", "K16"}, "a link at half duplex reported as up",
          "(speed2 == 2'd2)) & answer[3]);", "(speed2 == 2'd2)));"),
         ({"K12", "K13", "K14", "K16"}, "no look at the link once it is up",
-         "if ((timer == 13'h1fff)) begin", "if ((timer == 13'h1fff) && ~link1) begin"),
-        ({"K14"}, "the link down at the first answer that the PHY cannot give", "(~up)) : again)", "(~up)) : 1'd1)"),
-        ({"K14"}, "the last link kept when the PHY answers no more", "(~up)) : again)", "(~up)) : 1'd0)"),
+         "if ((timer == 11'h7ff)) begin\n                    next_state = 3'd5;",
+         "if ((timer == 11'h7ff) && ~link1) begin\n                    next_state = 3'd5;"),
+        ({"K14"}, "the link down at the first answer that the PHY cannot give", "(refused ? missed :", "(refused ? 1'd1 :"),
+        ({"K14"}, "the last link kept when the PHY answers no more", "(refused ? missed :", "(refused ? 1'd0 :"),
         ({"K15"}, "the link kept while the clock stands still", "if (((~watching) | stands)) begin", "if (1'd0) begin"),
         ({"K16"}, "another speed published with the link still up", "if ((~link1)) begin", "if (1'd1) begin"),
-        ({"K11"}, "the first answer believed", "if (((~expected) & (~again))) begin", "if (1'd0) begin"),
+        ({"K11", "K17"}, "an answer not compared with the one before", "(answer != first_answer)", "1'd0"),
+        ({"K17"}, "an answer without the turnaround bit taken", "((~driven) | ", "(1'd0 | "),
+        ({"K13"}, "a short loss taken for an answer that does not count", "(again & (step != 6'd44))", "again"),
+        ({"K18"}, "no look after the set-up", "if (((step == 5'd27) & (~(lost | lost_here)))) begin",
+         "if ((((step == 5'd27) & (~(lost | lost_here))) | (step == 6'd43))) begin"),
+        ({"K16"}, "another speed set without a flip", "told1 <= (~told1);", "told1 <= told1;"),
     )
     harness = (                            # the same with a text of the PHY's model
         ({"K4"}, "a PHY that answers one bit early", "drives = !reset && bit >= 15", "drives = !reset && bit >= 14"),
     )
     runs = [(checks, what, generate_with(change), HARNESS) for checks, what, change in constants]
-    runs += [(checks, what, replaced(good, old, new), HARNESS) for checks, what, old, new in texts]
+    runs += [(checks, what, planted(good, old, new), HARNESS) for checks, what, old, new in texts]
+    silent = planted(generate_with({"PHY_ID1": 0xFFFF}), "((~driven) | ", "(1'd0 | ")
+    runs.append((every - {"K4"}, "settings written without an answer from the PHY", silent, HARNESS))
     runs += [(checks, what, good, replaced(HARNESS, old, new)) for checks, what, old, new in harness]
-    with ThreadPoolExecutor(len(os.sched_getaffinity(0))) as pool:
+    with ThreadPoolExecutor(max(1, len(os.sched_getaffinity(0)) // 4)) as pool:
         verdicts = pool.map(lambda index: check(*runs[index][2:], work / str(index)), range(len(runs)))
         return all([caught(what, found, checks) for (checks, what, *_), found in zip(runs, verdicts)])
 
 
-def generate_with(change: dict[str, object]) -> str:
+def planted(verilog: dict[str, str], old: str, new: str) -> dict[str, str]:
+    """The Verilog of each part with every `old` as `new`."""
+    return {name: replaced(text, old, new) for name, text in verilog.items()}
+
+
+def generate_with(change: dict[str, object]) -> dict[str, str]:
     """The starter's Verilog with other constants, which are put back afterwards."""
     owners = {name: KSZ9031Starter if hasattr(KSZ9031Starter, name) else milan_ksz9031_starter for name in change}
     before = {name: getattr(owners[name], name) for name in change}
