@@ -483,7 +483,25 @@ void Suite<Bench, Check>::check_passed_deadlines() {
                                                    kNow};
         right = right && e == (passed ? record : std::vector<std::uint32_t>{});
     }
-    ck_.that("J9 a deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: twelve deadlines", right);
+    // and on both sides of a carry between the halves of NOW_MS
+    constexpr std::uint32_t kAbove = 0x10005;
+    const std::pair<std::uint32_t, bool> around_the_halves[] = {
+        {kAbove, true},          {kAbove + 1u, false},        {0xFFFF, true}, {0x20000, false},
+        {kAbove + kHalf, false}, {kAbove + kHalf + 1u, true}, {0x5, true}};
+    restart_link_down();
+    b_.ms_each_clock(kAbove);
+    std::uint32_t seq = 0;
+    for (const auto& [deadline, passed] : around_the_halves) {
+        wr(MBX_REG_TMR_DEADLINE, deadline);
+        wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 1, 0xD1));
+        b_.idle(MBX_N_TIMERS + 8u);
+        const auto e = take_event();
+        const std::vector<std::uint32_t> record = {ev_word0(MBX_EV_TYPE_TIMER, 0, seq), timer_word1(1, 0xD1), deadline,
+                                                   kAbove};
+        right = right && e == (passed ? record : std::vector<std::uint32_t>{});
+        seq += passed;
+    }
+    ck_.that("J9 a deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: nineteen deadlines", right);
 }
 
 template <class Bench, class Check>

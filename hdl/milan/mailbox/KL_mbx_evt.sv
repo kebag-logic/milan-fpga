@@ -84,11 +84,17 @@ module KL_mbx_evt
   end : command
 
   // The deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: the sign of the difference. A comparison
-  // of the lower 31 bits gives the borrow into that sign on half the carry chain of the subtraction.
+  // of the lower 31 bits gives the borrow into that sign; its two halves side by side keep the carry chains short.
   logic [31:0] scan_dl_w;   //! the deadline of the slot that is looked at
+  logic        above_w;     //! NOW_MS[30:16] is above the deadline's
+  logic        equal_w;     //! NOW_MS[30:16] equals the deadline's
+  logic        reached_w;   //! NOW_MS[15:0] is at or above the deadline's
   logic        due_w;       //! that deadline passed
   assign scan_dl_w = dl_r[scan_r];
-  assign due_w     = (now_ms_i[30:0] >= scan_dl_w[30:0]) ^ now_ms_i[31] ^ scan_dl_w[31];
+  assign above_w   = now_ms_i[30:16] > scan_dl_w[30:16];
+  assign equal_w   = now_ms_i[30:16] == scan_dl_w[30:16];
+  assign reached_w = now_ms_i[15:0] >= scan_dl_w[15:0];
+  assign due_w     = (above_w || (equal_w && reached_w)) ^ now_ms_i[31] ^ scan_dl_w[31];
 
   // ---- which source posts next: the first in this list that has something ----
   typedef enum logic [2:0] {SRC_LINK_S, SRC_GM_S, SRC_TIMER_S, SRC_TICK_S, SRC_AMAP_S, SRC_AVB_S, SRC_ASP_S,
@@ -186,11 +192,9 @@ module KL_mbx_evt
   end : choose
 
   logic [15:0] used_w;   //! words posted and not released (a bad EVT_TAIL makes it exceed the ring)
-  logic [15:0] free_w;   //! words free for records: 0 while EVT_TAIL is out of range
-  always_comb begin : room
-    used_w = head_r - evt_tail_words_i;
-    free_w = (used_w > 16'(MBX_EVT_WORDS_C)) ? 16'd0 : 16'(MBX_EVT_WORDS_C) - used_w;
-  end : room
+  logic        room_w;   //! the ring has room for one more record: never while EVT_TAIL is out of range
+  assign used_w = head_r - evt_tail_words_i;
+  assign room_w = used_w <= 16'(MBX_EVT_WORDS_C - MBX_EV_WORDS_C);
 
   // ---- the choice in registers, and the post one cycle after it ----
   logic                  chosen_r;     //! the last cycle chose a source, with room for its record
@@ -213,7 +217,7 @@ module KL_mbx_evt
       src_bit_r  <= '0;
       tail_r     <= '0;
     end else begin
-      chosen_r   <= any_w && free_w >= 16'(MBX_EV_WORDS_C) && !busy_r && !start_w;
+      chosen_r   <= any_w && room_w && !busy_r && !start_w;
       src_r      <= src_w;
       src_if_r   <= src_if_w;
       src_slot_r <= src_slot_w;

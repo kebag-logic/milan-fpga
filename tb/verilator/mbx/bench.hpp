@@ -137,6 +137,14 @@ class Bench {
         }
     }
 
+    //! `n` milliseconds, one in each clock.
+    void ms_each_clock(unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            dut_->ms_tick_p_i = 1;
+            step();
+        }
+    }
+
     //! A grandmaster change pulse on interface `iface`.
     void gm_change(unsigned iface, std::uint64_t gm, std::uint8_t domain) {
         set_gm(iface, gm, domain);
