@@ -54,6 +54,8 @@ and a reset puts every register back, as on the Zynq-7020 test board.
       every setting held at the moment `running` rises
   K19 `link` falls within two pauses and five frames of a loss or of the PHY's
       last answer, whatever the moment, also if the first answer does not count
+  K20 docs/integration/BOARD_ZYNQ7020.md gives that time for the product's own pause
+      and frame, which no simulation here runs, at the oscillator's slowest
 
 The PHY's own bits change right at the rising edge of MDC: the datasheet's
 delay tMD3 starts at 0 ns, so the starter must have taken the bit before it.
@@ -64,11 +66,13 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
+from unittest.mock import patch
 
 from migen import Module, Signal
 
@@ -78,6 +82,10 @@ from milan_ksz9031_starter import KSZ9031Starter
 from platforms.zynq7020_test_board import Platform
 
 PHY_ADDRESS = 2
+#: The page that tells the user how soon a lost link shows.
+BOARD_PAGE = Path(__file__).resolve().parents[2] / "docs/integration/BOARD_ZYNQ7020.md"
+#: The slowest clock of the starter, in MHz.
+SLOWEST = 32.5
 #: The processes that share the cases of one check.
 SIDE_BY_SIDE = 8
 
@@ -633,6 +641,21 @@ class FastStarter(QuickStarter):
     POLL_BITS = 11
 
 
+def frame_cycles(starter: type[KSZ9031Starter]) -> int:
+    """The clock cycles of one management frame: 64 bits, and one cycle at each end."""
+    return 2 * starter.MDC_HALF * 64 + 2
+
+
+def page_tells_the_time(page: str) -> bool:
+    """Whether the board's page has K19's bound with the product's pause and frame, and the time that they make."""
+    bits, frame = KSZ9031Starter.POLL_BITS, frame_cycles(KSZ9031Starter)
+    time = (2 * 2**bits + 5 * frame) / SLOWEST / 1000
+    return all(page.count(text) == 1 for text in (
+        f"shows within {math.ceil(time * 10) / 10} ms while",
+        f"two pauses of 2^{bits} cycles and five frames of {frame}, at {SLOWEST} MHz",
+        f"(2 * {2**bits} + 5 * {frame}) / {SLOWEST} MHz = {time:.3f} ms."))
+
+
 class Part(NamedTuple):
     """A part of the checks, and the starter that it runs."""
 
@@ -696,7 +719,7 @@ def check_part(name: str, verilog: str, harness: str, work: Path) -> dict[str, b
     """Run one part of the harness."""
     starter, checks = PARTS[name]
     numbers = {"ADDRESS": PHY_ADDRESS, "SIDE_BY_SIDE": SIDE_BY_SIDE, "START_UP": int(name == "start_up"),
-               "PAUSE": 2**starter.POLL_BITS, "FRAME": 2 * starter.MDC_HALF * 64 + 2}
+               "PAUSE": 2**starter.POLL_BITS, "FRAME": frame_cycles(starter)}
     defines = "".join(f"#define {key} {value}\n" for key, value in numbers.items())
     sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS, "main.cpp": defines + harness}
     return simulate(work, sources, checks)[0]
@@ -772,7 +795,19 @@ def self_test(work: Path) -> bool:
     runs += [(checks, what, good, replaced(HARNESS, old, new)) for checks, what, old, new in harness]
     with ThreadPoolExecutor(max(1, len(os.sched_getaffinity(0)) // 4)) as pool:
         verdicts = pool.map(lambda index: check(*runs[index][2:], work / str(index)), range(len(runs)))
-        return all([caught(what, found, checks) for (checks, what, *_), found in zip(runs, verdicts)])
+        simulated = [caught(what, found, checks) for (checks, what, *_), found in zip(runs, verdicts)]
+    return all(simulated + page_self_test())
+
+
+def page_self_test() -> list[bool]:
+    """Another pause, another frame or another figure on the page: K20 must fail."""
+    page = BOARD_PAGE.read_text(encoding="utf-8")
+    results = [caught("another figure on the page", {"K20": page_tells_the_time(replaced(page, "2.647", "2.467"))},
+                      {"K20"})]
+    for name in ("POLL_BITS", "MDC_HALF"):
+        with patch.object(KSZ9031Starter, name, getattr(KSZ9031Starter, name) + 1):
+            results.append(caught(f"{name} one more in the product", {"K20": page_tells_the_time(page)}, {"K20"}))
+    return results
 
 
 def planted(verilog: dict[str, str], old: str, new: str) -> dict[str, str]:
@@ -796,4 +831,5 @@ def generate_with(change: dict[str, object]) -> dict[str, str]:
 
 
 if __name__ == "__main__":
-    sys.exit(bench_main(lambda work: check(generate(), HARNESS, work), self_test))
+    sys.exit(bench_main(lambda work: check(generate(), HARNESS, work)
+                        | {"K20": page_tells_the_time(BOARD_PAGE.read_text(encoding="utf-8"))}, self_test))
