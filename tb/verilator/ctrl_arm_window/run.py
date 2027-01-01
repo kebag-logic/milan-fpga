@@ -233,7 +233,7 @@ DEFECTS = {
         ("((design_milanmac_eth_rst | (~starter_running)) | design_milanmac_crg_storage)",
          "(design_milanmac_eth_rst | design_milanmac_crg_storage)"),)),
     "clocks-from-phy": Defect("image", frozenset({"I5"})),
-    # the starter takes a look that found everything in order only after a set-up, so each stop of the clock leads to one
+    # a look that finds everything in order counts only after a set-up, so each stop of the clock leads to one
     "set-up-every-time": Defect("image", frozenset({"I5"}), (
         ("// Instance PS7 of PS7 Module.\n",
          "// Instance PS7 of PS7 Module.\n"
