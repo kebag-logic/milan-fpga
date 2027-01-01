@@ -32,6 +32,8 @@ DATAPATH_DOMAIN = "milan_cd"
 #: What the helper builds, as source text: the domains in `if to_datapath:`, and those after it.
 INTO_DATAPATH = [("'sys'", DATAPATH_DOMAIN)]
 OUT_OF_DATAPATH = [(DATAPATH_DOMAIN, "'sys'")]
+#: The product's own part for a held word. Its calls are drawn, not the synchronizer inside it.
+HELD_WORD = "HeldWordCrossing"
 #: Parts of LiteX and Migen that cross a domain and that no source uses yet.
 UNKNOWN_PARTS = ("AsyncFIFO", "AsyncFIFOBuffered", "BusSynchronizer", "ElasticBuffer",
                  "PulseSynchronizer")
@@ -114,6 +116,12 @@ def level(call: Call) -> SocCrossing:
                        f"to {call.argument(2, 'odomain', 'sys')}")
 
 
+def held_word(call: Call) -> SocCrossing:
+    """A word that is held still and taken whole, when its flip has passed a synchronizer."""
+    return SocCrossing("held word", call.argument(0, "word"),
+                       f"to {call.argument(2, 'odomain')}, taken at a flip of {call.argument(1, 'told')}")
+
+
 def reset(call: Call) -> SocCrossing:
     """A reset that is released in step with the clock of its own domain."""
     return SocCrossing("reset", call.argument(0, "cd"), f"from {call.argument(1, 'async_reset')}")
@@ -126,6 +134,7 @@ READERS = {
     "AXILiteClockDomainCrossing": bus,
     "AXIClockDomainCrossing": bus,
     "MultiReg": level,
+    HELD_WORD: held_word,
     "AsyncResetSynchronizer": reset,
 }
 #: Every name that must appear in its plain form.
@@ -143,6 +152,10 @@ def calls(node: ast.AST, relative: str, scope: tuple[str, ...] = ()) -> Iterator
 
 def crossing(call: Call) -> SocCrossing | None:
     """The crossing this call builds, or None for any other call."""
+    # The synchronizer inside a held word has no row: its arguments are the part's own names, so the row would tell
+    # neither the flip nor the domain. The held word's row tells both; test_milan_arm_image.py (A6) checks it.
+    if call.part == "MultiReg" and HELD_WORD in call.scope:
+        return None
     if call.part in READERS:
         return READERS[call.part](call)
     if call.part == STREAM_PART and STREAM_HELPER in call.scope:

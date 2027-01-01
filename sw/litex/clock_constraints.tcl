@@ -171,6 +171,20 @@ proc kl_check_timing {} {
     puts "TIMING COVERAGE: $counts"
 }
 
+# The registers that take a held word from another clock (held_word_crossing.py). They take it when a flip that left
+# together with it has passed two registers of their clock, so 8 ns is in time for any clock up to 125 MHz, and no bit
+# can be a cycle behind another one. They are found by their own attribute, and a build that has other than `width` of
+# them stops.
+proc kl_held_word_constraints {from_net width} {
+    set cells [get_cells -hierarchical -quiet -filter {kl_held_word == TRUE}]
+    if {[llength $cells] != $width} {
+        error "CONSTRAINTS: expected $width registers of a held word, got [llength $cells]: $cells"
+    }
+    set from [kl_net_clock $from_net]
+    set_max_delay 8.000 -datapath_only -from $from -to [get_pins -of_objects $cells -filter {REF_PIN_NAME == D}]
+    puts "CONSTRAINTS: held word from=$from to=$cells"
+}
+
 # One RGMII port to a KSZ9031RNX at 1000 Mb/s: a bit every 4 ns, from the PHY datasheet's RGMII timing table.
 # These numbers hold for the pad skews that the clock starter checks (PAD_SKEWS in milan_ksz9031_starter.py). The
 # board's data and clock lines are taken as equally long: their real difference is not known to us.

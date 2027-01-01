@@ -62,6 +62,10 @@ Without FCLK0 the registers do not answer.
 
 With both, the image first checks the PHY's pad skews.
 Until they are right the port stays in reset.
+Then it looks whether the PHY still has every other setting it needs.
+If so it writes none, and the PHY keeps its link through a load.
+Only a PHY that has lost one is set up again and negotiates its link anew.
+This is simulated, not yet measured on a board.
 A load does not reset the PHY.
 So an earlier image can leave wrong skews behind.
 A power cycle puts them right.
@@ -176,7 +180,24 @@ Images from before [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292
 
 `CLKV_STAT` needs a gPTP partner that is grandmaster.
 The [register map](../reference/REGISTER_MAP.md) explains each field.
-`MAC_STATUS` shows no link here: no processor writes it.
+Bit 0 of `MAC_STATUS` (`0x90000110`) is the link ([#1379](https://github.com/kebag-logic/milan-fpga/issues/1379)).
+Read that bit alone: without a link the speed and the duplex stay as they were last.
+So a link reads `0xD`, a cable pulled after it `0xC`, and one pulled after 100 Mb/s `0xA`.
+Only 1000 Mb/s full duplex counts as a link: at 100 Mb/s full duplex it is `0xA` as well, link down.
+The clock starter reads the PHY for it about every millisecond.
+
+An answer of the PHY counts only if it drove the turnaround bit, the bits that it cannot change are right, and two answers in a row agree.
+Register 1, the link, has two exceptions: its first "down" that passes the other two conditions takes the link down at once, and its two "up" answers may differ in their other bits.
+An answer that does not count is asked for again after the pause of a poll; the second in a row takes the link down.
+A loss that lasts, or a PHY that no longer answers, shows within 2.7 ms while the design's clock runs.
+The longest case is a loss right after a poll has read "up", followed by one answer that does not count.
+It takes two pauses of 2^15 cycles and five frames of 4098, at 32.5 MHz, the oscillator's slowest: (2 * 32768 + 5 * 4098) / 32.5 MHz = 2.647 ms.
+The way into the design's clock adds less than 1 us.
+
+A loss that is over before the next poll shows as well, because the PHY keeps it until register 1 is read.
+It stays unreported only if the first answer after it, which clears it in the PHY, does not count.
+
+The management clock to the PHY runs at 1.5234375 MHz at most, the oscillator's 97.5 MHz divided by 64. IEEE 802.3 allows 2.5 MHz.
 `IMAGE/csr.csv` has the addresses below `0x90000000`.
 
 **Known fault:** LINK2 can lose its link again in the first seconds after it came up ([#1272](https://github.com/kebag-logic/milan-fpga/issues/1272)).
@@ -184,8 +205,10 @@ On a direct cable it did so in 5 of 17 loads, and later in 5 of 10. Through a ne
 The link comes back by itself, and can be lost once more.
 Start a measurement only after 60 s of link without a loss.
 
-**Limit:** the design runs on the PHY's clock.
-A pause of that clock of 0.25 to 0.75 us or more resets the design, and the link negotiates again ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
+**Limit:** this image runs on the PHY's clock.
+A pause of that clock of 0.25 to 0.75 us or more resets the whole design.
+The [ARM's image](../design/ZYNQ_ARM_HOST.md) runs on FCLK0: there such a pause holds the port alone.
+The link stays, unless the PHY has lost its settings ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
 `RST_EPOCH` (`0x90000720`) counts these resets.
 Read it before and after a measurement: with another count, the measurement is void.
 

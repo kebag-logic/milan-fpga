@@ -1140,8 +1140,11 @@ Three benches cover the parts of a Zynq-7020 board with KSZ9031 PHYs, in
 Verilator, each with a `--self-test` that plants a defect for every check:
 
 - `test_milan_ksz9031_starter.py`: the PHY's 125 MHz is switched on over the
-  management bus. The design waits until that clock runs. A PHY with other pad
-  skews than the pin constraints count on is refused.
+  management bus. The design waits until that clock runs. A PHY that kept its
+  settings gets no write and keeps its link (#1328). A PHY with other pad
+  skews than the pin constraints count on is refused. Wrong answers, and a
+  reset at every step of the set-up, never end in a wrong setting. The link's
+  loss is reported in the time that the board's page gives (#1379).
 - `test_milan_rgmii_ksz9031.py`: the RGMII port at its pins, both directions.
 - `test_milan_jtag_bridge.py`: register reads and writes over JTAG, for an
   image without a processor. A reset between two scans writes nothing. An old

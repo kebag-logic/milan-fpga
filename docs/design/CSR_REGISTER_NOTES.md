@@ -196,7 +196,7 @@ station MAC `[47:32]` in `[15:0]` - wire byte 4 in `[7:0]`, byte 5 in `[15:8]`. 
 
 The three bits mirror the LiteX `milan_mac_link_status` CSR, synchronised into the datapath clock (`sw/litex/milan_soc.py`, the `link_status` CSRStorage). Its reset value is link up, 1000 Mb/s on GMII (100 on MII) and full duplex, so this word reads `0x0000000D` on the AX7101 all-fabric image until firmware writes the CSR. Where firmware owns the PHY, the split placement with an MDIO pair, the link bit resets to 0 (#972), so the split image reads `0x0000000C` until its PHY poll publishes the link.
 
-Firmware writes that CSR from MDIO on every boot path that reached `nvm_boot()`. After a CSR identity mismatch nothing writes it, and the reset value stays. The word does not follow the link on its own. For the link, read `LINKG_STAT` (0x774), the AVB_INTERFACE LINK_UP and LINK_DOWN counters, or the PHY's BMSR over MDIO.
+Firmware writes that CSR from MDIO on every boot path that reached `nvm_boot()`. After a CSR identity mismatch nothing writes it, and the reset value stays. The word does not follow the link on its own, but for the Zynq-7020 test board: there the fabric reads the PHY itself, about every millisecond (#1379), and the CSR does not exist. For the link, read `LINKG_STAT` (0x774), the AVB_INTERFACE LINK_UP and LINK_DOWN counters, or the PHY's BMSR over MDIO.
 
 ## 0x200  -  Statistics (RMON)  (REQ-MAC-04)
 

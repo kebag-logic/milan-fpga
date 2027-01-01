@@ -32,7 +32,8 @@ class ProcessingSystem(LiteXModule):
         self.fclk0_pin = Signal()
         fclk = Signal(4)
         self.comb += self.fclk0_pin.eq(fclk[0])
-        self._pins = dict(o_FCLKCLK=fclk)
+        # The chip's manual (UG585, 2.7.1) wants the clocks' trigger inputs, which it does not support, at ground.
+        self._pins = dict(o_FCLKCLK=fclk, i_FCLKCLKTRIGN=Constant(0, len(fclk)))
 
     def add_window(self, bus: axi.AXIInterface, irq: Signal) -> None:
         """Connect the window: `bus`, an AXI3 slave in `sys`, to general purpose port 1, and `irq` to IRQF2P[0].

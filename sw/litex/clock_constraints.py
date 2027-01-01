@@ -91,6 +91,13 @@ def add_boot_clock_constraints(platform: Any, boot_net: Any, clock_pad: Any) -> 
         "kl_boot_clock_constraints {boot} {pad}", boot=boot_net, pad=clock_pad)
 
 
+def add_held_word_constraints(platform: Any, source_clock: Any, width: int) -> None:
+    """Bound the `width` bits of a held word (held_word_crossing.py) that `source_clock` sets."""
+    _source_hooks(platform)
+    platform.toolchain.pre_optimize_commands.add(
+        f"kl_held_word_constraints {{source}} {width}", source=source_clock)
+
+
 def add_jtag_bridge_constraints(platform: Any, bridge_clock: Any) -> None:
     """The scan clocks of the JTAG register bridge, and a bound on each of its crossings."""
     _source_hooks(platform)

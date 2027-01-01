@@ -547,6 +547,12 @@ After a CSR identity mismatch, nothing writes it.
 
 The word does not follow the link on its own.
 
+The Zynq-7020 test board is the exception (#1379).
+
+There the fabric reads the PHY about every millisecond.
+
+That image has no `mac_link_status` CSR.
+
 For the link, read `LINKG_STAT`, the link counters or BMSR.
 
 Rationale and history: [design notes](../design/CSR_REGISTER_NOTES.md#mac_status-offset-0x110).

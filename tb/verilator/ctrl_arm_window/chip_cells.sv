@@ -8,6 +8,7 @@
 //! The processing system: FCLK0 at 100 MHz, always running, and the bus master of the bench on port 1.
 module PS7 (
   output wire  [3:0]  FCLKCLK,
+  input  wire  [3:0]  FCLKCLKTRIGN,
   input  wire  [19:0] IRQF2P,
   input  wire         MAXIGP1ACLK,
   output wire         MAXIGP1ARVALID, MAXIGP1AWVALID, MAXIGP1WVALID, MAXIGP1WLAST, MAXIGP1RREADY, MAXIGP1BREADY,
