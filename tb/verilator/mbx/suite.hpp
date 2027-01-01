@@ -159,6 +159,7 @@ class Suite {
         check_event_reset();
         check_passed_deadlines();
         check_tx_record_clocks();
+        check_tx_committed_words();
         ck_.dec("no bus access went unanswered in the event timing checks", b_.bus_timeouts, 0);
     }
 
@@ -428,6 +429,8 @@ class Suite {
     void check_event_reset();
     void check_passed_deadlines();
     void check_tx_record_clocks();
+    void check_tx_committed_words();
+    void put_record(std::uint32_t ch, std::uint32_t at, const std::vector<std::uint8_t>& frame, std::uint32_t seq);
     //! Clocks from the posting clock that a command or a write must have been made in.
     static constexpr int kAroundThePost[] = {-2, -1, 0, 1, 2};
     template <class Inputs>

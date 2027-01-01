@@ -16,6 +16,7 @@
 //   J9  which deadlines passed
 //   J10 the order of the records, if several sources wait or come up together
 //   X4  a transmit record: the clock of its first byte, on every channel, and a second commit while it is checked
+//   X5  a transmit record that is not wholly committed, and a ring that is full to its last word
 //
 // The clocks are counted from the cause at the mailbox's own pins. A pulse in clock c is a count in clock c + 1. The
 // source is chosen there, posts in c + 2, and its four words are written in c + 3 to c + 6. A link level has no flag:
@@ -618,6 +619,22 @@ void Suite<Bench, Check>::check_passed_deadlines() {
     ck_.that("J9 a deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: nineteen deadlines", right);
 }
 
+//! Writes a record into the ring of `ch` from word `at` on. TX_HEAD stays.
+template <class Bench, class Check>
+void Suite<Bench, Check>::put_record(std::uint32_t ch, std::uint32_t at, const std::vector<std::uint8_t>& frame,
+                                     std::uint32_t seq) {
+    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
+    wr(base[ch] + 4u * at, tx_w0(frame.size(), 0, MBX_TX_KIND));
+    wr(base[ch] + 4u * (at + 1u), seq << MBX_TXREC_W1_SEQ_LSB);
+    for (std::uint32_t k = 0; 4u * k < frame.size(); ++k) {
+        std::uint32_t word = 0;
+        for (std::uint32_t j = 0; j < 4 && 4u * k + j < frame.size(); ++j) {
+            word |= static_cast<std::uint32_t>(frame[4u * k + j]) << (8u * j);
+        }
+        wr(base[ch] + 4u * (at + MBX_TX_HDR_WORDS + k), word);
+    }
+}
+
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_tx_record_clocks() {
     // TX_HEAD stands in clock h: one clock to see it, one for each channel and one for the last comparison, one to pick
@@ -646,21 +663,12 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
     // two whole records stand in the ring; the second is committed while the first one is scanned, read and checked
     const std::uint32_t ch = MBX_CH_ACMP;
     const std::uint32_t record = MBX_TX_HDR_WORDS + static_cast<std::uint32_t>((frame.size() + 3u) / 4u);
-    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
     std::set<unsigned> met;
     bool both = true;
     for (unsigned apart = 0; apart <= 14; ++apart) {
         restart_link_down();
         for (std::uint32_t n = 0; n < 2; ++n) {
-            wr(base[ch] + 4u * n * record, tx_w0(frame.size(), 0, MBX_TX_KIND));
-            wr(base[ch] + 4u * (n * record + 1u), n << MBX_TXREC_W1_SEQ_LSB);
-            for (std::uint32_t k = 0; k < record - MBX_TX_HDR_WORDS; ++k) {
-                std::uint32_t word = 0;
-                for (std::uint32_t j = 0; j < 4 && 4u * k + j < frame.size(); ++j) {
-                    word |= static_cast<std::uint32_t>(frame[4u * k + j]) << (8u * j);
-                }
-                wr(base[ch] + 4u * (n * record + MBX_TX_HDR_WORDS + k), word);
-            }
+            put_record(ch, n * record, frame, n);
         }
         b_.trace.clear();
         b_.trace_on = true;
@@ -680,6 +688,47 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
     // the first header word arrives eight clocks after TX_HEAD stands, and the check is in the clock after
     ck_.that("X4 the second commit came in the clocks of both header words",
              met.count(first_byte - 3u) != 0 && met.count(first_byte - 2u) != 0);
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_tx_committed_words() {
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_TX_WORDS_TBL;
+    const std::vector<std::uint8_t> frame = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0x5A));
+    const std::uint32_t record = MBX_TX_HDR_WORDS + static_cast<std::uint32_t>((frame.size() + 3u) / 4u);
+    bool refused = true;
+    for (std::uint32_t ch = 0; ch < MBX_N_CH; ++ch) {
+        for (std::uint32_t missing = 1; missing <= 2; ++missing) {
+            restart_link_down();
+            put_record(ch, 0, frame, 0);   // all its words are there, TX_HEAD does not cover them
+            wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), record - missing);
+            b_.wait_tx(1, 400);
+            refused = refused && b_.tx_frames.empty() && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 1 &&
+                      rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == record - missing;
+        }
+    }
+    ck_.that("X5 a record of one or two words more than were committed is refused once, and no byte leaves, on every "
+             "channel", refused);
+
+    constexpr std::uint32_t kRecord = 8;   // divides every ring
+    bool whole = true;
+    for (std::uint32_t ch = 0; ch < MBX_N_CH; ++ch) {
+        restart_link_down();
+        std::vector<std::vector<std::uint8_t>> frames;
+        for (std::uint32_t at = 0; at < words[ch]; at += kRecord) {
+            const auto n = static_cast<std::uint8_t>(frames.size());
+            frames.push_back(mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(9, n)));
+            put_record(ch, at, frames.back(), n);
+        }
+        wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), words[ch]);
+        whole = whole && b_.wait_tx(frames.size()) && b_.tx_frames.size() == frames.size();
+        for (std::size_t n = 0; whole && n < frames.size(); ++n) {
+            whole = frames[n].size() == 4u * (kRecord - MBX_TX_HDR_WORDS) && same_bytes(b_.tx_frames[n].bytes, frames[n]);
+        }
+        b_.idle(8);
+        whole = whole && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 0 && rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == words[ch];
+    }
+    ck_.that("X5 a ring filled to its last word and committed at once: every frame leaves whole, in order, on every "
+             "channel", whole);
 }
 
 }  // namespace mbx_tb

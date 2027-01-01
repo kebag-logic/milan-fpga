@@ -66,4 +66,8 @@ ROWS = (
      "for (int b = 0; b < int'(NP_C); b++) begin", 0, "J10 all that waited for room posts in the order"),
     ("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r] - ",
      "tx_head_words_i[16*scan_c_r +: 16] - tail_r[scan_c_r] - ", 0, "X4 a record's first byte comes"),
+    ("tx-header-counted-as-frame-words", "KL_mbx_tx.sv", "- tail_r[ch_r] - 16'(MBX_TX_HDR_WORDS_C);",
+     "- tail_r[ch_r];", 0, "X5 a record of one or two words more than were committed"),
+    ("tx-full-ring-refused", "KL_mbx_tx.sv", "&& behind_r <= ring_words_w", "&& behind_r < ring_words_w", 0,
+     "X5 a ring filled to its last word"),
 )
