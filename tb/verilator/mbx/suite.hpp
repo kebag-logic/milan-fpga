@@ -26,10 +26,12 @@
 #define MBX_SUITE_HPP
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../common/verilator_harness.hpp"
@@ -41,6 +43,8 @@ namespace mbx_tb {
 inline constexpr std::uint64_t kOwnEid = 0x0011223344556677ull;
 inline constexpr std::uint64_t kForeignEid = 0x7766554433221100ull;
 inline constexpr std::uint32_t kAdp = MBX_CH_ADP;
+
+struct EventRecord;   // suite_evt.hpp
 
 //! One RX record as the core reads it.
 struct Record {
@@ -139,6 +143,20 @@ class Suite {
         check_srp_behind_a_part_sent_frame();
         check_reset_during_a_part_sent_frame();
         ck_.dec("no bus access went unanswered in the merge timing checks", b_.bus_timeouts, 0);
+    }
+
+    //! Between the choice of an event and its record, and around the check of a transmit record (#1417), clock by
+    //! clock (suite_evt.hpp). sim_main runs it; the model, which has no clocks, never does.
+    void run_event_timing() {
+        restart_link_down();
+        check_event_clocks();
+        check_timer_commands();
+        check_tick_switched_off();
+        check_epoch_end();
+        check_event_room();
+        check_event_reset();
+        check_tx_record_clocks();
+        ck_.dec("no bus access went unanswered in the event timing checks", b_.bus_timeouts, 0);
     }
 
     //! The face block's timing (contract 2.3): its wait bounds to the cycle and
@@ -397,6 +415,21 @@ class Suite {
     void check_tx_refusals();
     void check_bad_host_counters();
     void check_link_and_gm_events();
+    void check_event_clocks();
+    void check_timer_commands();
+    void check_tick_switched_off();
+    void check_epoch_end();
+    void check_event_room();
+    void check_event_reset();
+    void check_tx_record_clocks();
+    //! Clocks from the posting clock that a command or a write must have been made in.
+    static constexpr int kAroundThePost[] = {-2, -1, 0, 1, 2};
+    template <class Inputs>
+    auto traced(unsigned clocks, Inputs inputs, int write_at = -1, std::uint32_t off = 0, std::uint32_t value = 0);
+    template <class Trace>
+    void expect_records(const std::string& what, const Trace& trace, const std::vector<EventRecord>& want);
+    auto tick_at(unsigned at);
+    void restart_link_down();
     void check_timers();
     void check_tick();
     void check_gm_snapshot();
@@ -2861,5 +2894,6 @@ void Suite<Bench, Check>::check_read_mux_onehot() {
 
 #include "suite_face.hpp"
 #include "suite_access.hpp"
+#include "suite_evt.hpp"
 
 #endif  // MBX_SUITE_HPP

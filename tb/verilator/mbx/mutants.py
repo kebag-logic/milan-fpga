@@ -187,10 +187,10 @@ ARMS = (
         "+ 32'd1 >= 2 * MBX_CH_RATE_REFILL_MS_TBL_C[c]);", 0, "T1 one refill period buys exactly one more frame"),
     Arm("tx-lanes-reversed", "KL_mbx_tx.sv", "assign tx_data_o  = pw_r[8*lane_r +: 8];",
         "assign tx_data_o  = pw_r[8*(2'd3 - lane_r) +: 8];", 0, "X0 the first frame leaves byte for byte"),
-    Arm("evt-link-never-posts", "KL_mbx_evt.sv", "if (!any_w && link_up_i[i] != posted_up_r[i]) begin",
-        "if (1'b0) begin", 0, "E0 a link rise posts a LINK event"),
+    Arm("evt-link-never-posts", "KL_mbx_evt.sv", "link_has_w[i] = link_up_i[i] != posted_up_r[i];",
+        "link_has_w[i] = 1'b0;", 0, "E0 a link rise posts a LINK event"),
     Arm("evt-gm-domain-dropped", "KL_mbx_evt.sv",
-        "w3_w = 32'(gptp_domain_i[8*src_if_w +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;", "w3_w = '0;", 0,
+        "w3_w = 32'(gptp_domain_i[8*src_if_r +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;", "w3_w = '0;", 0,
         "E1 GM DOMAIN"),
     Arm("evt-expires-late", "KL_mbx_evt.sv", "$signed(now_ms_i - dl_r[scan_r]) >= 0",
         "$signed(now_ms_i - dl_r[scan_r]) > 0",
@@ -214,8 +214,8 @@ ARMS = (
         "                     ? 16'd0 : ring_words_w - stored_words_w;",
         "free_words_w   = ring_words_w - stored_words_w;",
         0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
-    Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& occ_w <= ring_words_w && rec_words_w <= occ_w;",
-        "&& rec_words_w <= occ_w;", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
+    Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& occ_r <= ring_words_w && rec_words_w <= occ_r;",
+        "&& rec_words_w <= occ_r;", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
     Arm("evt-tail-unguarded", "KL_mbx_evt.sv",
         "free_w = (used_w > 16'(MBX_EVT_WORDS_C)) ? 16'd0 : 16'(MBX_EVT_WORDS_C) - used_w;",
         "free_w = 16'(MBX_EVT_WORDS_C) - used_w;", 0, "H2 an EVT_TAIL ahead of EVT_HEAD posts nothing"),
@@ -854,17 +854,53 @@ ARMS += (
            "B5 a refill in the clock of its second commits the frame then"),
 )
 
+#: The event's choice one cycle before its record, and the transmit occupancy one cycle before its check (#1417).
+ARMS += (
+    Arm("evt-record-names-the-interface-of-now", "KL_mbx_evt.sv", "(32'(src_if_r) << MBX_EVREC_W0_IF_LSB_C)",
+        "(32'(src_if_w) << MBX_EVREC_W0_IF_LSB_C)", 0,
+        "J3 a change on interface 0 that is seen in the posting clock of interface 1 goes second", 2),
+    Arm("evt-record-names-the-slot-of-now", "KL_mbx_evt.sv", "(32'(src_slot_r) << MBX_EV_TIMER_W1_SLOT_LSB_C)",
+        "(32'(src_slot_w) << MBX_EV_TIMER_W1_SLOT_LSB_C)", 0,
+        "J3 a slot that expires in the posting clock of another goes second"),
+    Arm("evt-link-level-of-now", "KL_mbx_evt.sv", "32'(!posted_up_r[src_if_r])", "32'(link_up_i[src_if_r])", 0,
+        "J1 a link that is up for clock 40 only posts both changes"),
+    Arm("evt-count-lost-in-the-choice", "KL_mbx_evt.sv", "else if (avb_chg_p_i[i] && avb_cnt_r[i] != 16'hFFFF)",
+        "else if (avb_chg_p_i[i] && avb_cnt_r[i] != 16'hFFFF && (chosen_r || src_w != SRC_AVB_S))", 0,
+        "J2 a second pulse in the choice clock counts in the record"),
+    Arm("evt-count-lost-in-the-post", "KL_mbx_evt.sv", "avb_cnt_r[i] <= 16'(avb_chg_p_i[i]);", "avb_cnt_r[i] <= '0;", 0,
+        "J2 a second pulse in the posting clock counts in the next record"),
+    Arm("evt-room-of-the-tail-before", "KL_mbx_evt.sv", "chosen_r && !gone_w && tail_r == evt_tail_words_i;",
+        "chosen_r && !gone_w;", 0, "J7 an EVT_TAIL out of range up to the posting clock"),
+    Arm("evt-room-of-the-head-before", "KL_mbx_evt.sv", "&& !busy_r && !start_w;",
+        "&& (!busy_r || k_r == 2'd3) && !start_w;", 0, "J7 four free words: one record two clocks later"),
+    Arm("evt-posts-a-choice-twice", "KL_mbx_evt.sv", "&& !busy_r && !start_w;", "&& !busy_r;", 0,
+        "J0 an AVB_INFO change in clock 40"),
+    Arm("evt-cancelled-timer-posts", "KL_mbx_evt.sv", "(src_r == SRC_TIMER_S && !pend_r[src_slot_r]) || ", "", 0,
+        "J4 a cancel up to the choice clock takes the record back"),
+    Arm("evt-rearmed-timer-posts-the-new-tag", "KL_mbx_evt.sv", "!pend_r[src_slot_r]",
+        "!pend_r[src_slot_r] && !armed_r[src_slot_r]", 0, "J4 a second arm up to the choice clock takes the record back"),
+    Arm("evt-tick-posts-after-its-end", "KL_mbx_evt.sv", " || (src_r == SRC_TICK_S && tick_cnt_r == 16'd0)", "", 0,
+        "J5 the tick switched off up to the choice clock posts nothing"),
+    Arm("evt-epoch-end-forgets-the-post", "KL_mbx_evt.sv", "ctr_seen_n_w[i][src_bit_r] = 1'b1;",
+        "ctr_seen_n_w[i][src_bit_r] = !ctr_roll_w;", 0, "J6 an epoch that ends 0 clocks from the post"),
+    Arm("evt-choice-kept-through-reset", "KL_mbx_evt.sv", "      chosen_r   <= 1'b0;\n", "", 0,
+        "J8 the next record is the first of a new ring, with its own count"),
+    Arm("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "occ_r <= tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r];",
+        "occ_r <= tx_head_words_i[16*scan_c_r +: 16] - tail_r[scan_c_r];", 0, "X4 a record's first byte comes"),
+)
+
 #: Registers written and read as close together as an adapter allows, and across a reset (#1321).
 ARMS += tuple(Arm(*row) for row in access_defects.ROWS)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
-#: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.
+#: the held record's (#917), the merge's MRP first (#1109), and the
+#: registered choice and occupancy (#1417): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
-         "tx-commit-order-only")
+         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel")
 
 
 def recipe() -> list[str]:
