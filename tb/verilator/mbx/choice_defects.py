@@ -53,6 +53,8 @@ ROWS = (
      "ctr_chg_index_i[16*i +: 16]);\n      if (start_w && src_r == SRC_CTR_S && src_if_r == MBX_IF_W_C'(i)) "
      "ctr_pend_n_w[i][src_bit_r] = 1'b0;\n    end\n  end : ctr_next", 0,
      "J6 the same descriptor again in its posting clock"),
+    ("evt-clears-the-descriptor-of-now", "KL_mbx_evt.sv", "ctr_pend_n_w[i][src_bit_r] = 1'b0;",
+     "ctr_pend_n_w[i][src_bit_w] = 1'b0;", 0, "J6 another descriptor -1 clocks from the post"),
     ("evt-choice-kept-through-reset", "KL_mbx_evt.sv", "      chosen_r   <= 1'b0;\n", "", 0,
      "J8 the next record is the first of a new ring, with its own count"),
     ("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r] - ",

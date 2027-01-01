@@ -10,7 +10,7 @@
 //   J3  another source, interface or slot that comes up in the posting clock
 //   J4  a timer cancelled or armed again in each clock around the choice and the post
 //   J5  the tick switched off there
-//   J6  the holdoff epoch that ends there, and a descriptor that changes again there
+//   J6  the holdoff epoch that ends there, and the same or another descriptor that changes there
 //   J7  EVT_TAIL written there, out of the ring's range and in it
 //   J8  a reset there
 //   J9  which deadlines passed
@@ -384,6 +384,11 @@ void Suite<Bench, Check>::check_counter_changes_at_the_post() {
                    then(kPosting, 3), {record(43, 0, 3, 0), next_epoch});
     expect_records("J6 the same descriptor again in the clock after its post: one more record, in the next epoch",
                    then(kPosting + 1u, 3), {record(43, 0, 3, 0), next_epoch});
+    for (unsigned at = kPosting - 1u; at <= kPosting + 1u; ++at) {
+        expect_records("J6 another descriptor " + std::to_string(static_cast<int>(at) - static_cast<int>(kPosting)) +
+                           " clocks from the post: one record each, six clocks apart, and none in the next epoch",
+                       then(at, 2), {record(43, 0, 3, 0), record(49, 1, 2, 0)});
+    }
 }
 
 template <class Bench, class Check>
