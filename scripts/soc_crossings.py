@@ -152,6 +152,8 @@ def calls(node: ast.AST, relative: str, scope: tuple[str, ...] = ()) -> Iterator
 
 def crossing(call: Call) -> SocCrossing | None:
     """The crossing this call builds, or None for any other call."""
+    # The synchronizer inside a held word has no row: its arguments are the part's own names, so the row would tell
+    # neither the flip nor the domain. The held word's row tells both; test_milan_arm_image.py (A6) checks it.
     if call.part == "MultiReg" and HELD_WORD in call.scope:
         return None
     if call.part in READERS:

@@ -11,6 +11,8 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A4  there is one processing system: FCLK0 clocks the design, port 1 has the window with every pin of the bus that
       the window looks at, and the first interrupt is its
   A5  a design for a chip with an ARM takes no processor in the fabric, and a design for another chip does
+  A6  the flip of the link's mode passes two registers of the clock that takes the mode, and the mode's three
+      registers are enabled only behind them (held_word_crossing.py); no simulation shows a register too few
 
 --self-test plants a defect for each check and expects exactly that check to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -73,6 +75,25 @@ def one_processing_system(verilog: str) -> bool:
     return len(cells) == 1 and all(len(re.findall(pin, cells[0])) == 1 for pin in PS7_PINS)
 
 
+def flip_synchronized(verilog: str) -> bool:
+    """Whether the one held word is taken only at a flip that has passed two registers of the taking clock."""
+    words = re.findall(r'^\(\*[^\n]*kl_held_word = "true"[^\n]*\*\)\nreg +\[2:0\] (\w+) = ', verilog, re.MULTILINE)
+    if len(words) != 1 or verilog.count(f" {words[0]} <= ") != 1:
+        return False
+    blocks = re.findall(r"^always @\(posedge \w+\) begin\n(.*?)^end$", verilog, re.MULTILINE | re.DOTALL)
+    taking = next(block for block in blocks if f" {words[0]} <= " in block)
+    enable = re.search(rf"^    if \(\((\w+) != (\w+)\)\) begin\n        {words[0]} <= [^;]+;\n    end$",
+                       taking, re.MULTILINE)
+    if not enable:
+        return False
+    here, before = enable.groups()
+    wires = dict(re.findall(r"^assign (\w+) = (\w+);$", verilog, re.MULTILINE))
+    registers = dict(re.findall(r"^    (\w+) <= (\w+);$", taking, re.MULTILINE))
+    first = registers.get(wires.get(here, here))
+    flip = registers.get(first)
+    return registers.get(before) == here and flip is not None and f" {flip} <= " not in taking
+
+
 class ProcessorSetUp(Exception):
     """The builder has come to the processor's own options, so it did not refuse it."""
 
@@ -98,6 +119,7 @@ def check(image: Image) -> dict[str, bool]:
         "A3": pads_packed(image.xdc),
         "A4": one_processing_system(image.verilog),
         "A5": fabric_cpu_refused(image.device) and not fabric_cpu_refused("xc7a100tfgg484-2"),
+        "A6": flip_synchronized(image.verilog),
     }
 
 
@@ -106,6 +128,8 @@ def self_test(work: Path) -> bool:
     good = export(work)
     interrupt = re.search(r"\.IRQF2P +\((.*?)\)", good.verilog)
     trigger = re.search(r"\.FCLKCLKTRIGN +\(4'd0\)", good.verilog)
+    told = re.search(r"^assign \w+told_here = (\w+);$", good.verilog, re.MULTILINE)
+    stage = re.search(rf"^    {told[1]} <= (\w+);$", good.verilog, re.MULTILINE) if told else None
     plants = (
         ("A1", "the port does not wait for the starter", "verilog", " | (~main_crg_running)", ""),
         ("A2", "no timing check before the bitstream", "tcl", "\nkl_check_timing\n", "\n"),
@@ -116,6 +140,9 @@ def self_test(work: Path) -> bool:
         ("A4", "the length of a read burst not connected", "verilog", "(main_armwindow_bus_ar_payload_len)", "()"),
         ("A4", "a second processing system", "verilog", "\nPS7 PS7(", "\nPS7 second(\n);\nPS7 PS7("),
         ("A5", "a chip without an ARM", "device", "xc7z", "xc7a"),
+        ("A6", "the flip taken from the synchronizer's first register", "verilog",
+         told[0] if told else "", told[0].replace(told[1], stage[1]) if told and stage else ""),
+        ("A6", "the mode taken without a flip", "verilog", "told_here != main_milanmac_told_before", "1'd1"),
     )
     results = [caught(what, check(good._replace(**{part: replaced(getattr(good, part), old, new)})), {name})
                for name, what, part, old, new in plants]
