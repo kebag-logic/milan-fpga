@@ -15,6 +15,8 @@
 #   0005-vexiiriscv-cacheless-litex.patch -> pythondata-cpu-vexiiriscv (connect the
 #                                            cacheless iBus/dBus and dedicated
 #                                            protocol-memory attachment)
+#   0009-vexiiriscv-fetch-rom-port.patch -> pythondata-cpu-vexiiriscv (the instruction
+#                                            cache's own read port on the program memory)
 #
 # Each tree is discovered from the active Python environment (no hardcoded paths), so this
 # works against a venv, a system install, or a git checkout. Idempotent: re-running is a
@@ -41,6 +43,7 @@ SERIES=(
     "litex   0004-vexiiriscv-baremetal-variant.patch"
     "litex   0006-bios-dispatch-hook.patch"
     "pythondata_cpu_vexiiriscv 0005-vexiiriscv-cacheless-litex.patch"
+    "pythondata_cpu_vexiiriscv 0009-vexiiriscv-fetch-rom-port.patch"
 )
 
 tree_root() {  # $1 = tree key -> the directory the patch paths are relative to
