@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //
-// test_plat_mmio.cpp - plat/ctrl_plat_mmio.c, ctrl_plat_io.h on the target's
+// test_plat_mmio.cpp - plat/litex_vexii/ctrl_plat_mmio.c, ctrl_plat_io.h on the target's
 // bus, built over a host array (#665):
 //
 //   I1  a read is one 32-bit load of the word at the address

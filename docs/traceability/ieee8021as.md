@@ -40,7 +40,7 @@ Simulation never becomes physical evidence.
 | AS-4 | 8.4.3 | Per-unit latency calibration | Issue #64 | No complete procedure | Missing |
 | AS-5 | 11.3 | Timestamp event messages only | Engine parser and timestamp paths | Donor; `gptp_shadow` | Covered |
 | AS-6 | 10.2–10.3 | Best-master selection | Imported engine | Donor; `tsn_fuzz` | Partial |
-| AS-7 | 11.1–11.2 | Sync and Follow_Up operation | Imported engine and PHC | Donor; `gptp_plane` | Covered |
+| AS-7 | 11.1–11.2 | Sync and Follow_Up operation | Imported engine and PHC | Donor; `gptp_plane`; `gptp_ab` | Covered |
 | AS-8 | 11.2.19 (2020); 11.2.15.3 and 11.5.3 (2011) for the lost responses | Peer delay and `asCapable`; below -150 ns is a bad exchange, a neighbor's clock step a lost response (project bounds, FPGA-gPTP #120, #126); a step of our own clock inside an exchange is a lost response too (#1337, #1343) | Imported engine | Donor; `tsn_fuzz`; `gptp_plane`; `gptp_shadow`; `milan_dp` | Covered |
 | AS-9 | 8.1, 10.6 | Domain zero and profile intervals | Generated microcode | Donor; `tsn_fuzz` | Covered |
 | AS-10 | 11.4 (11.4.1, 11.4.2.3, Table 11-4) | Milan-selected message formats; exact Ethernet TX flags; ignored RX flags | Imported engine | `tsn_fuzz`; `gptp_plane`; `gptp_shadow`; `milan_dp` | Covered |

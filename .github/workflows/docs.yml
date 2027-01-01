@@ -502,6 +502,11 @@ jobs:
           python3 -B tb/verilator/ctrl_service_hooks/run.py --self-test --evidence "$RUNNER_TEMP/hooks-self-test.txt"
           tail -n 1 "$RUNNER_TEMP/hooks-self-test.txt" | grep -Fx "hooks harness self-test: both suites complete"
         id: gate_58
+      - name: Starts of the long simulations and self-tests
+        run: |
+          python3 scripts/night_list.py check
+          python3 scripts/night_list.py selftest
+        id: gate_59
       - name: CI scheduling and evidence controls
         run: |
           python3 scripts/ci_gate_workflows.py --check
@@ -520,7 +525,7 @@ jobs:
           python3 scripts/ci_workflow_plan_selftest.py
           python3 scripts/ci_manifest_selftest.py
           python3 scripts/mutant_stage.py --selftest
-        id: gate_59
+        id: gate_60
       - name: Record executed gate outcomes
         if: ${{ always() }}
         env:
@@ -528,7 +533,7 @@ jobs:
           CI_GATE_SCOPE: ${{ steps.scope.outputs.rtl }}
         run: |
           python3 scripts/ci_gate_receipts.py record --workflow docs --leg 0 --output "$RUNNER_TEMP/gate-results/receipt.json"
-        id: ci_step_61
+        id: ci_step_62
       - name: Upload executed gate outcomes
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -536,7 +541,7 @@ jobs:
           name: gate-docs-0-${{ github.sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/gate-results/receipt.json
           if-no-files-found: error
-        id: ci_step_62
+        id: ci_step_63
       - name: Record actual job execution
         id: ci_record
         if: ${{ always() }}

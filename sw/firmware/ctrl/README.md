@@ -46,7 +46,8 @@ is an integration obligation, not a target-time result established here.
 | [`acmp/`](acmp) | the ACMP mailbox adapter with the latency bounds and the ADP channel's tap, and the binding owner on lane F1's store |
 | [`aecp/`](aecp) | the AECP core, image and saved-state adapters, mailbox completion tracking, the platform face on contract 2.3's face block (`aecp_face.c`) and opt-in application bridge |
 | [`app/`](app) | the static composition a platform starts: compose, then open, then `ctrl_app_attach_srp` for SRP |
-| [`plat/`](plat) | `mbx_hal.h` on a memory-mapped window (`CTRL_MBX_BASE`, from the platform's generated bus map: the control host interface window's base plus the mailbox block's offset in [`chi_contract.h`](chi/chi_contract.h)), its two accesses as inline functions ([`mbx_mmio.h`](plat/mbx_mmio.h)), the split placement's record mover ([`mbx_dma.h`](plat/mbx_dma.h), `CTRL_MBX_DMA_BASE`), the core's word-wide `memcpy`, `memmove`, `memset` and `memcmp` ([`ctrl_mem.c`](plat/ctrl_mem.c)), the split image's link map and reset entry, and [its target platform](plat/README.md): `main`, the boot sequence, the CSR window, the console and the ports (#665 S3) |
+| [`hal/`](hal) | [the hardware abstraction layer](hal/README.md) (#1098): the ports a back end implements, and the rules [`ctrl_boundary.py`](test/ctrl_boundary.py) holds: the CSR access pair, the mailbox's in-place accesses ([`mbx_mmio.h`](hal/mbx_mmio.h), `CTRL_MBX_BASE`: the control host interface window's base plus the mailbox block's offset in [`chi_contract.h`](chi/chi_contract.h)) and record mover ([`mbx_dma.h`](hal/mbx_dma.h), `CTRL_MBX_DMA_BASE`), the console's sink and the CPU clock |
+| [`plat/`](plat) | [the target platform](plat/README.md) above the layer: the boot sequence, the CSR window, the console and the ports (#665 S3); and [`litex_vexii/`](plat/litex_vexii/README.md), the soft-core SoC's back end: `main`, `mbx_hal.h` on the memory-mapped window, the core's word-wide `memcpy`, `memmove`, `memset` and `memcmp` ([`ctrl_mem.c`](plat/litex_vexii/ctrl_mem.c)), and the split image's link map and reset entry |
 | [`host/`](host) | the mailbox model and `mbx_hal.h` on it |
 | [`test/`](test) | the host tests and their driver |
 
@@ -107,6 +108,8 @@ What a compile reads first through its command line (`-include`, `-imacros`) is 
 A stack file outside `include/` read so refuses the gate, and so does a file of the checkout outside the stack read so into a compile of a stack source.
 The SRP builds force-include their generated shape header, and the two-interface builds their generated mailbox contract, into every unit they compile, the stack's sources among them.
 Those generated files lie outside the checkout, and what they read must be no file of the checkout outside the stack.
+The gate also holds [the hardware abstraction layer's rules](hal/README.md#the-rules) in the same compiles ([`ctrl_layer.py`](test/ctrl_layer.py), #1098): what a file above the layer, in it or in a back end may read.
+For those it asks the compiler one thing more: the names each file's `#include` lines ask for (`-M -MG`, with no include path), since `-H` prints no second read of a header whose guard is set.
 Test equipment, and a builder's own files, are held by the `#include` lines of the firmware and stack files they read, not by their own.
 This repository's tests use the stack's test fakes (`tests/acmp_fake.hpp`), so a rename among them in the stack breaks those tests.
 A mode reaches only the compiles a builder gives it: a defect under a mode is found in every compile given that mode, and in no other.
@@ -167,8 +170,9 @@ The run that holds the firmware builders checks this.
 It also runs the stack's own boundary gate, beside the rest.
 `--selftest` first compiles an unplanted copy of the firmware's tree and the stack, laid out as in the checkout, the ways the controls compile it; that base must pass.
 Those ways are the image builder's compile of every image source at both of its shapes, the arms' C compile of every firmware and stack source, and their C++ compile of the stack's tests and of the firmware's headers.
-It then plants 103 defects, each refused by name, and 8 passing controls, where the firmware builders' capture is.
-Two of them are a known builder whose own run compiles nothing and a builder dropped from the known set, each one the coverage gate still runs.
+It then plants 151 defects, each refused by name, and 10 passing controls, where the firmware builders' capture is.
+Of these, 48 defects and 2 passing controls are the layer's ([`layer_plants.py`](test/layer_plants.py)).
+Two of the others are a known builder whose own run compiles nothing and a builder dropped from the known set, each one the coverage gate still runs.
 Three controls copy the M8a programs without their classifications.
 Another removes the reset-entry builder's own capture.
 A private stack include is planted in the reset entry.
@@ -252,7 +256,7 @@ The datapath counter targets also require it before their recipes.
 The AECP arms, campaign and wire comparison run it too when run alone (`--stack`, the submodule by default).
 In a Makefile builder, every target whose recipe builds against the stack has the pin check as a prerequisite, so no target run alone reaches it unpinned.
 [`ctrl_pin.py`](test/ctrl_pin.py) reads those targets from make's own dry run and refuses one without it.
-204 pin controls follow the boundary controls.
+209 pin controls follow the boundary controls.
 A clean clone passes the check.
 An edited source, test, script, CMake file or the stack's `LICENSE` is refused, and so are an edit hidden by `assume-unchanged`, an added header, a symbolic link standing in for a source, a script made executable and another revision.
 An edited source is refused by its name when the pinned `src/` tree or the pinned commit is replaced by one holding the edit, and beside a graft file.
@@ -492,7 +496,7 @@ port from the hand-rolled checks and the coverage ratchet are described in
 | `rv32` | the portable set | a freestanding RV32I build whose only open symbols are C-library string, format and assertion functions and libgcc helpers |
 | `lwsrp` | `lwsrp_port.cpp` | the pinned submodule, or `--lwsrp DIR`: lwSRP's own MRP core on the port layer, through the SRP channel, timed by the fabric's ticks; DIR must be lwSRP at the pinned revision with `src/` unmodified |
 | `srpcmp` | [`srp_wire_compare.py`](test/srp_wire_compare.py) | the comparator the placement switch compares the two placements' SRP frames with (#665, the ruling of comment 6088423771): its own self-test, its five named controls and its 18 named planted wire and comparison defects each present and caught; a report missing any of them fails the arm |
-| `hot` | [`ctrl_hot.py`](test/ctrl_hot.py) | the split link script's hot list ([`plat/ctrl_split.ld`](plat/ctrl_split.ld)) is the order [`plat/ctrl_split_hot.txt`](plat/ctrl_split_hot.txt) records with its traces, entry for entry; its self-test passes its control and refuses each of its eight named planted defects by its own rule, among them a stale name, a name absent from the image or only discarded, and a reordered, dropped or unrecorded entry. [`ctrl_srp_image.py`](test/ctrl_srp_image.py) applies both rules to every split image it links, the link map naming each entry's section (#665) |
+| `hot` | [`ctrl_hot.py`](test/ctrl_hot.py) | the split link script's hot list ([`plat/litex_vexii/ctrl_split.ld`](plat/litex_vexii/ctrl_split.ld)) is the order [`plat/litex_vexii/ctrl_split_hot.txt`](plat/litex_vexii/ctrl_split_hot.txt) records with its traces, entry for entry; its self-test passes its control and refuses each of its eight named planted defects by its own rule, among them a stale name, a name absent from the image or only discarded, and a reordered, dropped or unrecorded entry. [`ctrl_srp_image.py`](test/ctrl_srp_image.py) applies both rules to every split image it links, the link map naming each entry's section (#665) |
 | `plat`, `platboot`, `platrv32`, `plattrace` | `test_plat.cpp`, `test_plat_mmio.cpp`, `test_plat_boot.cpp`, [`plat_trace.py`](test/plat_trace.py) | the split platform ([plat](plat/README.md#tests-and-evidence)): its CSR window, console and MMIO on host buses; its boot in step order and each refused stage, at one and two interfaces on the models, and at 8x8, whose saves take longest; the whole platform built for RV32I; and its CSR initialisation against `milan_baremetal.c`'s for every shipped config, with three planted controls |
 
 The [SRP evidence](srp/README.md#evidence) adds declaration, lifecycle, latency,
@@ -558,7 +562,8 @@ composition order, the contract fields, the driver's refusals, the
 adapter's bounds and the MMIO platform) by `unit`; each check written for
 branch coverage (P5 to P9, S3, L9, A22 to A24) has a defect of its own; P9's
 free list cut short, followed to its end, is caught by the crash report
-that names P9. Each rule of the full-tuple filter (lane FC) has a defect in
+that names P9. The soft-core back end's memory primitives' defects are
+[`ctrl_mem_mutants.py`](test/ctrl_mem_mutants.py)'s table. Each rule of the full-tuple filter (lane FC) has a defect in
 the model caught by `model` (a tag stripped or taken for an EtherType, a
 destination, EtherType or subtype ignored, any unicast or interface 0's MAC
 taken for own, the AECP response term dropped, FILTER_MISMATCH never, wrongly
@@ -667,8 +672,8 @@ The split placement's booted image is the [target platform](plat/README.md)'s,
 linked by `ctrl_plat_image.py` with the same link, audits and bank plan.
 `ctrl_srp_image.py --layout split` links the same composition into the split
 placement's block RAM instead, behind its reset entry
-([`plat/ctrl_split.ld`](plat/ctrl_split.ld),
-[`plat/ctrl_split_start.S`](plat/ctrl_split_start.S)), and adds the bank plan
+([`plat/litex_vexii/ctrl_split.ld`](plat/litex_vexii/ctrl_split.ld),
+[`plat/litex_vexii/ctrl_split_start.S`](plat/litex_vexii/ctrl_split_start.S)), and adds the bank plan
 the SoC would build for it to its report; see
 [Split placement control memory](../../../docs/design/SPLIT_CONTROL_MEMORY.md).
 The split layout is built for the split hart's RV32IM (#665, owner decision of
@@ -683,7 +688,7 @@ payload with the record mover (#665, owner decision 2026-10-29; a transmit
 frame off a word keeps the word loop), and every other build keeps the word
 loop the host suites run.
 Both layouts link the platform's word-wide `memcpy`, `memmove`, `memset` and
-`memcmp` ([`plat/ctrl_mem.c`](plat/ctrl_mem.c), #665) ahead of the runtime
+`memcmp` ([`plat/litex_vexii/ctrl_mem.c`](plat/litex_vexii/ctrl_mem.c), #665) ahead of the runtime
 archive, whose byte loops are then not linked. Aligned copies and fills move
 eight words a turn and the rest by its bits, a step each (four words, two,
 one, a halfword, a byte). The builder refuses an object

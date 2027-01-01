@@ -147,7 +147,7 @@ is generated (Section 0.1).
 
 | Layer | Needs |
 |---|---|
-| Verilator harnesses | `verilator >= 5.050`, a C++17 compiler, and `git submodule update --init third_party/verilog-axis protocol-processor gptp-processor`. Suites that elaborate Forencich cores read `third_party/verilog-axis`; `pp_shadow` and `milan_dp` elaborate the processor through `milan_datapath`; `gptp_plane`, `gptp_shadow`, `gptp_tables` and `tsn_fuzz` elaborate the gPTP processor, and both `milan_datapath` suites parse its sources even with the fabric gPTP plane off. No vendor tools are required |
+| Verilator harnesses | `verilator >= 5.050`, a C++17 compiler, and `git submodule update --init third_party/verilog-axis protocol-processor gptp-processor`. Suites that elaborate Forencich cores read `third_party/verilog-axis`; `pp_shadow` and `milan_dp` elaborate the processor through `milan_datapath`; `gptp_ab`, `gptp_plane`, `gptp_shadow`, `gptp_tables` and `tsn_fuzz` elaborate the gPTP processor, and both `milan_datapath` suites parse its sources even with the fabric gPTP plane off. No vendor tools are required |
 | Yosys portability | `yosys` + [`sv2v`](https://github.com/zachjs/sv2v) on `PATH` + the same three submodules |
 | LiteX / SoC elaboration | a LiteX Python environment ([Section 7 of ../litex/LITEX_SOC.md](../litex/LITEX_SOC.md#7-reproducibility---versions)) |
 | Legacy utests/itests | Vivado (xsim); [`tb/avtp_packet_gen_sv`](../../tb/avtp_packet_gen_sv) needs Modelsim/Questa |
@@ -397,6 +397,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #502 live-write pending, late-mark control | `make -C tb/verilator/pp_shadow pending-mutant` | Authors and reviewers changing `KL_pp_shadow.sv`, the map-edit owner in `KL_chan_maps.sv` or its wiring in `milan_datapath.sv`, the processor name-write export, or `tb/verilator/pp_shadow/{sim_main.cpp,pending_probes.vlt,pending_mutant.py,Makefile}` |
 | #979 mapped input loopback | `make -C tb/verilator/input_loopback`; `python3 tb/verilator/input_loopback/mutants.py --output <scratch-directory>` | Authors and reviewers changing the optional mapped copy, synchronous bucket 6, or invalidation; [coverage](../../tb/verilator/input_loopback/README.md) |
 | #979 enabled parent loopback, its connection, retention and missing-output plants | `make -C tb/verilator/input_loopback_dp`; `python3 tb/verilator/input_loopback_dp/mutants.py --output <scratch-directory>` | Authors and reviewers changing the map writers or `g_input_invalidation` in `KL_chan_maps.sv`, the talker enable, the queue or capture packed loopback fields, `tb/verilator/input_loopback_dp` or this campaign; [coverage](../../tb/verilator/input_loopback_dp/README.md) |
+| #884 the fabric gPTP plane against a modelled peer: 80 defects, two of them in the peer, two in the judge and three in the runs, 13 changes that the protocol allows, and 43 forged records and folders | `make -C tb/verilator/gptp_ab mutants` | Authors and reviewers changing the plane, its microcode, `timestamp_counter.sv`, the launch observer or this bench |
 | #443 render CSR controls (`render_csr_controls.py`) | `make -C tb/verilator/milan_dp render-csr-controls` | Authors and reviewers changing `render_status_w`, its connections in `milan_datapath.sv`, the `RENDER_STAT` decode or selection in `milan_csr.sv`, the taps in `KL_render_queue.sv`, `sim_aclk.cpp` or this campaign |
 | #1245 the delay to the I2S pins in the datapath | `make -C tb/verilator/milan_dp dac` | Authors and reviewers changing `KL_i2s_playback.sv`, its instance or its feed in `milan_datapath.sv`, or these benches |
 | #1335 uncertain PTP time: thirty-four planted defects, each on one row | `make -C tb/verilator/clock_hold mutants` | Authors and reviewers changing `KL_media_clock_hold.sv`, the count in `KL_render_queue.sv`, the header fields of `KL_aaf_rx_depacketizer.sv`, their binding in `milan_datapath.sv` or this bench |
@@ -651,7 +652,7 @@ Explicit mutation campaigns above retain their separate targets and full invento
 **The processor submodules serve more suites than name them.**
 `milan_datapath` instantiates `KL_pp_shadow` unconditionally, so `pp_shadow`
 and `milan_dp` resolve `protocol-processor/hdl`. Both of them also resolve
-`gptp-processor/hdl`, as do `gptp_plane`, `gptp_shadow`, `gptp_tables` and
+`gptp-processor/hdl`, as do `gptp_ab`, `gptp_plane`, `gptp_shadow`, `gptp_tables` and
 `tsn_fuzz`: `milan_dp` keeps one source list for all of its legs, and `pp_shadow` takes
 that same list from `make -C ../milan_dp print-srcs`, so a suite can need a
 submodule its own Makefile never names. Grepping the Makefiles is therefore
@@ -871,6 +872,7 @@ verdicts and for check counts.
 | [`tb/verilator/eth_tx_reset`](../../tb/verilator/eth_tx_reset) | — |
 | [`tb/verilator/clock_hold`](../../tb/verilator/clock_hold/README.md) | **#1335, a listener while PTP time is uncertain.** The rule of [Uncertain time](../design/MEDIA_CLOCK_FOLLOWING.md#uncertain-time) on the real depacketizer, meter, CRF receiver, servo, presentation queue and our own verdict, with the reference, the lock, the hold and the ports between depacketizer and queue as `milan_datapath` has them: thirty-four rows for a followed AAF and a followed CRF stream, each with its limits on rate, slips and their moment, silence, the samples heard, their order, the place at the end, unlocks and the hold. Twenty-eight planted defects show that the rows can fail |
 | [`tb/verilator/follow_ring`](../../tb/verilator/follow_ring) | **#645 and #647**: the media-clock plane and the two listener rings it paces, the capture crossbar's loopback ring that `SLIP_LB` counts and the presentation stage (#632) on the domain's media event, on the real AAF meter, CRF receiver, servo, NCO and aligner. `milan_datapath`'s own decode, reference-mux, A2-a, settle-arming and settle-recentre glue is copied verbatim by `dp_glue.py`. The axis clock is 6.25 MHz with the aligner's gains scaled to keep its loop in sample units, and nothing is time-compressed. Every leg grades the [settle recentre](../design/MEDIA_CLOCK_FOLLOWING.md#settle-recentre): one per transient, 4.096 s after LOCKED under following; at most the declared transient's slips before it; after it, from the end of the PDU the loopback ring decided on, no loopback slip, the loopback ring centred, and the presentation stage on its law (every event once, in order, at the frame nearest its presentation time, no slip) after it and across it. `make` runs five legs: lane B8's INTERNAL-to-AAF set and its two stream-to-stream switches (each also slips nothing and moves the ring under 0.1 tick before its settle recentre), an INTERNAL serial-clock hold, bench lane B17's binds at INTERNAL (three of its ten cycles as measured, each bind's first PDU arming one settle recentre 2,048 ticks before it fires, no `SLIP_LB` change through B17's late bursts, the ring centred after it, then one bind under CRF following that arms nothing), the fine/paired pulls and the controller at four clock rates, the bind arm included. The explicit `make mutants` runs `mutants.py`: the settle recentre never pulsing, withheld from the loopback ring, firing on the aligner's band instead of 8 LOCKED windows, emptying the presentation stage too, W1 (a switch through servo IDLE), OVERSHOOT (the loopback target one past the depth, planted in a `CMAP_SRC` copy of the capture crossbar), and the bind arm removed, keyed on the bind's rise instead of its first PDU, or ungated under following, each failing a named check; the full list of sixteen, with the check each must fail, is the controls column of the [test plan](../design/MEDIA_CLOCK_FOLLOWING.md#simulation). `make sweep-b8` (16 set phases at no lateness, 0 to 5 us and 0 to 60 us), `sweep.py b8 --jitter-us 2 --tail-us 24 --tail-p 1e-4` (the rare tail) `sweep.py b8 --jitter-us 60` (the ruled 0 to 60 us envelope) and `make sweep-pullin` (16 feed phases at holds of 52 and 56 us) and `make sweep-bind` (all ten B17 cycles at 16 first-PDU phases, without lateness and with 0 to 5 us) are the campaigns: every run graded. Every arrival campaign requires at least one tick on both the empty side (first-event push to pop) and the full side (slot freed to reused), for the ruled 16-entry ring with target 11. |
+| [`tb/verilator/gptp_ab`](../../tb/verilator/gptp_ab) | **#884**: how well the fabric gPTP plane keeps time against a modelled peer, as slave and as grandmaster: offset, lock time, turnaround, the stamps' errors, a flood of requests, a change or loss of the grandmaster and a lost link. `make` holds one short run to its limits, `make figures` prints the whole table |
 | [`tb/verilator/gptp_plane`](../../tb/verilator/gptp_plane) | the plane's servo closed over the REAL `timestamp_counter`: an engine rate write becomes a counter addend and a phase write becomes a step |
 | [`tb/verilator/gptp_shadow`](../../tb/verilator/gptp_shadow) | the plane slice: RX tap, TX lane, pairing, publication, and since #360 the ledger's own laws - a record that is not this frame's, the seal that waits for the observer's echo, an aged head that is not retired, and the recovery demand that only a completed episode discharges, and since #1137 the departure fence on a beat taken on the clock its hold rises and on a frame it holds whole (#714). `make` runs the suite then `mutants.py`, which also RECORDS the defects this slice cannot see and where each is carried instead |
 | [`tb/verilator/gptp_tables`](../../tb/verilator/gptp_tables) | **#640 lane M7**: the five plane tables that changed storage form - the two frame FIFOs' lane fields, and the egress ledger, result queue and timer deadlines in distributed RAM - each compared every cycle, inside the real slice, with a reference in its previous form, under a protocol peer and a seeded mix of bursts, stalls, held records and warm resets. A test-only slow-engine phase holds results in their queue, and every transmit lane count 0 to 8 is driven through the plane's decode. A value census prints each column's distinct values; a column with one value must be declared, with its reason, in `one_valued.tsv`, from which `scripts/gen_one_valued_table.py` writes the README's limits table. `make` checks that table, runs the suite, then `mutants.py`, which plants a wrong depth, a wrong read latency and an index alias in each table, plus a result written at the queue's head, odd lane counts decoded short, one undeclared column of each table stuck at one value and four wrong declaration lists, and requires each control's own named check to fail |
@@ -920,6 +922,77 @@ verdicts and for check counts.
 The standing rule is that every round grows this table. 2026-08-13 is the one
 round that shrank it, by deliberate deletion of the RTL underneath — recorded
 above rather than smoothed over.
+
+### 1.2 Long simulations and self-tests, and what starts each
+
+Some simulations run the CPU that executes the control firmware, not one RTL module. Each has a `run.py` and no `Makefile`, so [`scripts/run_all_suites.sh`](../../scripts/run_all_suites.sh) does not start it. Some of our tools have a self-test in a file of its own, and that needs a start too. Some take minutes, some hours. This table says what starts them:
+
+| Script | Started by | How often |
+|---|---|---|
+| `scripts/act_ci_small_host_selftest.py` | the night list, `act_ci_small_host`, about 3 minutes | every night |
+| `scripts/ci_differential_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_exact_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_nodes_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_inventory_patterns_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/ci_tool_inventory_selftest.py` | nothing | [by hand](CI_IMAGE.md): it needs the pinned shell parser of the CI image |
+| `scripts/move_proof_selftest.sh` | the night list, `move_proof_selftest`, about 28 minutes | every night |
+| `tb/verilator/ctrl_arm_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_arm_window` | each full run |
+| `tb/verilator/ctrl_chi_window/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_chi_window` | each full run |
+| `tb/verilator/ctrl_chi_window/run.py`, its self-test | the night list, `chi_window_selftest`, about 11 minutes | every night |
+| `tb/verilator/ctrl_reboot/run.py` | the night list, `reboot_selftest`, about 52 minutes | every night |
+| `tb/verilator/ctrl_region_decode/run.py` | the LiteX legs of `elaborate.yml`, `test_ctrl_region_decode` | each full run |
+| `tb/verilator/ctrl_region_decode/run.py`, its self-test | the night list, `region_decode_selftest`, about 6 minutes | every night |
+| `tb/verilator/ctrl_service_budget/run.py` | nothing | by hand: its time at 1x1 is not measured (#1230) |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_1x1`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8_answering`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py` | the night list, `hooks_8x8`, about 540 minutes | every 4 days |
+| `tb/verilator/ctrl_service_hooks/run.py`, its self-test | `docs.yml` | each run of that workflow that selects it |
+| `tb/verilator/ctrl_split_boot/run.py` | the night list, `split_boot_1x1`, about 23 minutes | every night |
+| `tb/verilator/ctrl_split_boot/run.py`, its self-test | the night list, `split_boot_selftest`, about 96 minutes | every 7 days |
+| `tb/verilator/ctrl_wire_timing/run.py` | `rtl-fast.yml` | each run of that workflow that selects it |
+| `tb/verilator/nvm_capture_cpu/run.py` | the night list, `nvm_capture_1x1`, about 55 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py` | the night list, `nvm_target_1x1`, about 103 minutes | every night |
+| `tb/verilator/nvm_split_target/run.py`, its self-test | the LiteX legs of `elaborate.yml`, `test_nvm_split_target` | each full run |
+
+`python3 scripts/night_list.py check` keeps the table true, and the docs job runs it. In a workflow it recognises starts in the command forms described here; it does not prove execution for every shell expression or workflow condition. It must be first in its line, or stand after a semicolon or a `cd`. Its step may have no branch, loop, function or early exit. The condition of its step and job, if there is one, must name a context such as `github.` or `needs.`, or be `success()` or `always()`. It refuses a simulation or a self-test that nothing starts and that the table does not name as such, and a command that names one in any other way. For a simulation, a self-test alone does not count: it can pass while the simulation does not build. The self-test of `ctrl_reboot` counts, because it runs the simulation too. A self-test in a file of its own also counts as started when another script imports it. The table leaves those out, and those a workflow starts.
+
+**The night list.** [`scripts/night_sims.py`](../../scripts/night_sims.py) holds what is too long for a pull request, and short ones that no workflow has. [`scripts/night_list.py`](../../scripts/night_list.py) runs it. No workflow starts it: a machine of our own does, by hand or by its own timer. GitHub starts a schedule only from the default branch, so a nightly workflow would never test `dev-soft-core`.
+
+```sh
+python3 scripts/night_list.py selftest --service
+python3 scripts/night_list.py run /tmp/nights --cpus 8-15 --memory-gb 48 --until 06:00 --env VERILATOR SV_ELAB_PLUGIN
+```
+
+The night is one service of the user's service manager, `night-list`, and the simulations are its children. So it needs a manager that answers `systemctl --user` and has the memory controller. `selftest` runs the CI cases without a service manager and lists every excluded service case by name and reason; `selftest --service` runs those cases, including stop, killed-runner and memory controls. Before starting any simulation, each night runs the service cases from its resolved commit and refuses to start, with a log line, if any fails or the manager is unavailable. The service holds the CPUs, the lowest priority and the memory for all of them together. The memory cap is shared. A killed simulation can leave a red row; a killed shell or runner can leave a cut row.
+
+The commit, `HEAD` or that of `--commit`, and the end of the night are settled once, when `run` is called. Before the service starts, the runner, list and expected names are copied together from that commit. The working checkout supplies only the worker clones. Each simulation gets a fresh copy of that commit with its submodules, so neither an edit in the checkout nor another simulation reaches it. It gets `PATH`, `HOME` and the variables that `--env` names. It needs what its script needs: the LiteX tree, the RV32 SDK, Verilator, Yosys, the CPU generator with its files already fetched, and the plugin of the [move proof](MOVE_PROOF.md).
+
+Two run at one time, but never two of five hours or more. The date of the last result orders the runs, then the longest first within that date. A half-day allowance lets a daily run start a little earlier the next night. One starts only when it fits before the end of the night by its time in the list, and when the machine has the memory and the disk for it. Nothing starts after the end of the night. When the runner observes the end, what still runs is asked to stop and killed after ten seconds; a slow copy can delay that observation. It stays due for the next night.
+
+**To stop a night,** for a measurement for example, stop its service, and go on when the second command prints `inactive`:
+
+```sh
+systemctl --user stop night-list
+systemctl --user is-active night-list
+```
+
+Everything of the night has then ended, the runner too. The night does not look for a measurement by itself. What it cut off stays due.
+
+**To read a night,** start with `nights.txt` in the output directory. Each run adds one line: date, time, commit, name, result, seconds and folder, and the reason if it is not green. A first line names what is due, a last one sums up the night by name. A run that never starts may have no folder. The named folder holds `run.log`, and `end` with the exit status and the time if the simulation ended by itself. If the runner died, there is no last line, and the next night writes `cut off` for each run that was left without one. If the night did not start at all, a line gives the reason. The exit status is 0 only when all are green.
+
+| Result | Meaning |
+|---|---|
+| `green` | It ended by itself in time and exited 0. Its log ends with its own verdict, and has each name that a whole run reports, once. |
+| `red` | It ended by itself in time, in any other way. Its log, its build and its copy stay. |
+| `cut off` | Nothing says that it ended by itself in time: the night was over, or somebody stopped it. |
+| `not started` | It was due, but no longer fitted before the end of the night, or memory, disk or a submodule was missing. |
+
+The names stand in [`scripts/night_names.json`](../../scripts/night_names.json): the groups of the control timing hooks, the planted defects of a self-test, the cases of a saved-state run. Every result line must have its expected name and verdict exactly once, and totals must agree with those names. The four boot graders that fail by design or for lack of evidence have their exact FAIL verdict and reason beside their names; each must occur once, unchanged. A PASS in its place, a missing result or any other FAIL makes the run red. A run of a part of them is therefore not green. Who adds a group or a plant adds its name there, or the next night is red and says which name differs.
+
+If another process of the night’s service, including its subgroups, still holds a run’s log open after its command ends, the row says `cut off: still writing after its end` and stays due. An unreadable descriptor directory also prevents green; a process that vanished is harmless. A child that moves itself into another unit is not seen.
+
+**To add one,** give it a start: a workflow step, an entry of `SIMS` in `scripts/night_sims.py` or, for a simulation, a member of the LiteX legs ([section 2](#2-litex-integration-checks---swlitextest_py)). Then replace the table with what `python3 scripts/night_list.py table` prints.
 
 ## 2. LiteX integration checks - `sw/litex/test_*.py`
 
@@ -1108,7 +1181,7 @@ planted defect for every rule in `ctrl_memory.RULES` refused by that rule
 (the 56.0 RAMB36 budget accepted and 56.5 refused), the real
 `milan_soc.CtrlMemory` in simulation at the largest image's banks across the
 whole decoded window, and a probe linked by
-[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/ctrl_split.ld), whose rom words
+[`ctrl_split.ld`](../../sw/firmware/ctrl/plat/litex_vexii/ctrl_split.ld), whose rom words
 must equal its `objcopy -O binary` image and whose load segments, emptied or cut
 short, are refused by rule. Its SoC arm runs
 `milan_soc.py`'s own `main()` on the shipping 1x1 config's argv without
