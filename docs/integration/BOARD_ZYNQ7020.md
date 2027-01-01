@@ -187,6 +187,7 @@ Only 1000 Mb/s full duplex counts as a link: at 100 Mb/s full duplex it is `0xA`
 The clock starter reads the PHY for it about every millisecond.
 
 An answer of the PHY counts only if it drove the turnaround bit, the bits that it cannot change are right, and two answers in a row agree.
+The one exception is register 1, the link: its first "down" that passes the other two conditions takes the link down at once.
 One that does not count is asked for again after the pause of a poll; the second in a row takes the link down.
 A loss that lasts, or a PHY that no longer answers, shows within 2.7 ms while the design's clock runs.
 The longest case is a loss right after a poll has read "up", followed by one answer that does not count.

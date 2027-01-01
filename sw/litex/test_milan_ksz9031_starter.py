@@ -351,7 +351,7 @@ static bool two_answers() {                  // K17
   });
   return ok & each(2, [](int fresh) {
     Board b; b.phy.set_up(); b.phy.never_turns = true;
-    if (fresh) { b.phy.power_up(); b.phy.stopped = false; }
+    if (fresh) b.phy.power_up();
     return until(b, 0, true, 6000000) < 0 && b.phy.settings == 0 && b.phy.reads > 2;
   });
 }
