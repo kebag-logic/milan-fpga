@@ -5083,12 +5083,8 @@ def build_desc_image(entity_gen_dir: str | None) -> tuple[bytes, str, str]:
     return blob, report, overlay
 
 
-def main() -> None:
-    """The gateware generator: resolve the build shape from the command line,
-    elaborate the SoC, and - before Vivado is asked for anything - build the
-    descriptor image and bind every flash artifact it will be shipped with.
-    """
-    ap = argparse.ArgumentParser(description="Milan RISC-V fabric-control SoC")
+def add_processor_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the processor, the board and the clocks."""
     ap.add_argument("--xlen", default=32, type=int, choices=[32, 64],
                     help="CPU register width, honoured by BOTH --cpu choices "
                          "(the bare-metal product profile requires RV32 without an MMU)")
@@ -5126,6 +5122,10 @@ def main() -> None:
                          "tb/verilator/nvm_capture_cpu/recipe.py (bare-metal build contract), "
                          "including --no-milan. Omitted or zero uses --sys-clk-freq, "
                          "which must then equal that same clock")
+
+
+def add_stream_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the streams and the gPTP plane."""
     ap.add_argument("--num-streams", default=1, type=int,
                     help="NxN dataplane width (docs/fpga/FPGA_DESIGN.md section 2): AAF stream "
                          "contexts per shared engine (milan_datapath N_STREAMS). The "
@@ -5178,6 +5178,10 @@ def main() -> None:
                                   "without this flag the board builds GMII at 1000 Mb/s")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
+
+
+def add_prune_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the parts that a build can leave out, and the entity."""
     ap.add_argument("--no-render-lpf", action="store_true",
                     help="AREA LEVER (banked, docs/design/AREA_BUDGET.md): prune "
                          "KL_pcm_lpf, the 2nd-order Butterworth on the DAC render tap. "
@@ -5247,6 +5251,10 @@ def main() -> None:
     # SUBSTITUTED it for the legacy 1722.1/SRP plane, which is deleted, so
     # milan_datapath instantiates KL_pp_shadow unconditionally and every build
     # gets the processor. A flag that can only be "on" is not a flag.
+
+
+def add_option_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the parts that a build can add."""
     ap.add_argument("--ctrl-mailbox", action="store_true",
                     help="#665 lane F0: add the packet mailbox of the control-plane "
                          "firmware (sw/mailbox/mailbox.yaml: KL_mbx behind KL_mbx_wb at "
@@ -5291,6 +5299,10 @@ def main() -> None:
                          "no constraint, pin free. Building it does not start "
                          "it: software must arm PTP_PPS_TGT_{LO,HI} at a "
                          "second boundary and set PTP_PPS_CTRL[0].")
+
+
+def add_audio_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the audio interface."""
     ap.add_argument("--audio-interface", default="i2s_philips",
                     choices=("i2s_philips", "tdm8", "tdm16", "tdm32"),
                     help="item-4 audio-interface family: capture front-end generate "
@@ -5369,6 +5381,10 @@ def main() -> None:
                          "any width the capture front-end selected by --audio-interface "
                          "cannot feed, so raising it requires raising the framer (roadmap "
                          "item 5). Default 2 = today's stereo framer, byte-identical.")
+
+
+def add_platform_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the memories, the bus and the board's pins."""
     ap.add_argument("--main-ram-size", default=0x8000, type=lambda x: int(x, 0),
                     help="integrated main RAM size (bytes)")
     ap.add_argument("--no-milan", action="store_true",
@@ -5411,6 +5427,10 @@ def main() -> None:
                          "RX-clock inversion, not IDELAY, to centre sampling; see milan_rgmii.py).")
     ap.add_argument("--uart-baudrate", default=115200, type=int,
                     help="console UART baud (default 115200; the AX7101 factory demo uses 9600)")
+
+
+def add_vivado_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of Vivado and the load."""
     ap.add_argument("--build", action="store_true", help="run vendor P&R (needs Artix-7 in Vivado)")
     ap.add_argument("--load",  action="store_true", help="program the board over JTAG (openFPGALoader -c ft232)")
     ap.add_argument("--vivado-max-threads", type=int, default=min(os.cpu_count() or 1, 32),
@@ -5445,7 +5465,63 @@ def main() -> None:
                          "sets AND the forced phys_opt both leave sys_rst at fo~3969. The real fix "
                          "is a multicycle/false-path on the reset, not this flag; the clock itself "
                          "is set via --sys-clk-freq.")
+
+
+def argument_parser() -> argparse.ArgumentParser:
+    """The switches of a build. The end-station builder writes a configuration in them (soc_params.json)."""
+    ap = argparse.ArgumentParser(description="Milan RISC-V fabric-control SoC")
+    add_processor_switches(ap)
+    add_stream_switches(ap)
+    add_prune_switches(ap)
+    add_option_switches(ap)
+    add_audio_switches(ap)
+    add_platform_switches(ap)
+    add_vivado_switches(ap)
     builder_args(ap)
+    return ap
+
+
+#: The TDM slots of each --audio-interface.
+AUDIO_IF_SLOTS = {"i2s_philips": 0, "tdm8": 8, "tdm16": 16, "tdm32": 32}
+
+
+def datapath_options(args: argparse.Namespace) -> dict[str, Any]:
+    """What the switches say about the datapath, as MilanNIC takes it: its streams, its audio and its blocks."""
+    return dict(
+        num_streams=args.num_streams,
+        gptp_plane=args.fabric_gptp,
+        gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
+        gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+        loopback_lane=args.loopback_lane,
+        input_loopback_lane=args.input_loopback_lane,
+        render_lpf=not args.no_render_lpf,
+        optional_blocks={
+            "media_clock_servo": not args.no_media_clock_servo,
+            "latency_taps":      not args.no_latency_taps,
+            "maap":              not args.no_maap,
+            "i2s_playback":      not args.no_i2s_playback,
+            "rx_mac_filter":     not args.no_rx_mac_filter,
+            "datapath_probes":   not args.no_datapath_probes,
+        },
+        audio_if_slots=AUDIO_IF_SLOTS[args.audio_interface],
+        talker_wire_chans=int(args.talker_wire_chans),
+        audio_if_master=bool(args.audio_interface_master),
+        audio_if_render=int(args.audio_interface_render),
+        audio_fs_hz=int(args.audio_fs_hz),
+        audio_word_bits=int(args.audio_word_bits),
+        pps=bool(args.pps))
+
+
+#: Vivado's two directives for a small design, as the toolchain's build() takes them.
+AREA_DIRECTIVES = {"vivado_synth_directive": "AreaOptimized_high", "vivado_opt_directive": "ExploreArea"}
+
+
+def main() -> None:
+    """The gateware generator: resolve the build shape from the command line,
+    elaborate the SoC, and - before Vivado is asked for anything - build the
+    descriptor image and bind every flash artifact it will be shipped with.
+    """
+    ap = argument_parser()
     args = ap.parse_args()
 
     try:
@@ -5592,37 +5668,13 @@ def main() -> None:
                    gtx_tx_invert=args.gtx_tx_invert,
                    main_ram_size=args.main_ram_size,
                    milan_clk_freq=args.milan_clk_freq, l2_bytes=args.l2_bytes,
-                   num_streams=args.num_streams,
-                   gptp_plane=args.fabric_gptp,
-                   gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
-                   gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+                   **datapath_options(args),
                    gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
                    gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
                    experimental_mii_live_switch=args.experimental_mii_live_switch,
-                   loopback_lane=args.loopback_lane,
-                   input_loopback_lane=args.input_loopback_lane,
-                   render_lpf=not args.no_render_lpf,
-                   # tier-1 optional blocks: a key is emitted only when the
-                   # flag is set, and False is the ONLY value that prunes.
-                   optional_blocks={
-                       "media_clock_servo": not args.no_media_clock_servo,
-                       "latency_taps":      not args.no_latency_taps,
-                       "maap":              not args.no_maap,
-                       "i2s_playback":      not args.no_i2s_playback,
-                       "rx_mac_filter":     not args.no_rx_mac_filter,
-                       "datapath_probes":   not args.no_datapath_probes,
-                   },
                    entity_gen_dir=args.entity_gen_dir,
                    ctrl_mailbox=args.ctrl_mailbox,
                    ctrl_firmware=args.ctrl_firmware,
-                   audio_if_slots={"i2s_philips": 0, "tdm8": 8, "tdm16": 16,
-                                   "tdm32": 32}[args.audio_interface],
-                   talker_wire_chans=int(args.talker_wire_chans),
-                   audio_if_master=bool(args.audio_interface_master),
-                   audio_if_render=int(args.audio_interface_render),
-                   audio_fs_hz=int(args.audio_fs_hz),
-                   audio_word_bits=int(args.audio_word_bits),
-                   pps=bool(args.pps),
                    eth_phy_index=(1 if args.eth_port == "e2" else 0),
                    with_fpu=args.with_fpu, extra_scala_args=args.scala_args,
                    software_profile=args.software_profile,
@@ -5680,8 +5732,7 @@ def main() -> None:
     if args.route_directive:
         build_kwargs["vivado_route_directive"] = args.route_directive
     if args.area_flow:
-        build_kwargs.setdefault("vivado_synth_directive", "AreaOptimized_high")
-        build_kwargs.setdefault("vivado_opt_directive", "ExploreArea")
+        build_kwargs = {**AREA_DIRECTIVES, **build_kwargs}
         # second, merge-focused opt pass right before placement (the flow's own
         # opt_design already ran): folds equivalent CE/reset drivers so FFs pack
         # denser into slices (control_sets.rpt suggestion)

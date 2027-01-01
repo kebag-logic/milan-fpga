@@ -22805,6 +22805,13 @@ def _def_of(scope, name):
                   and n.name == name], f"def {name}()")
 
 
+def _switch_defs(tree):
+    """The functions by which argument_parser() declares its switches."""
+    called = [n.func.id for n in ast.walk(_def_of(tree, "argument_parser"))
+              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)]
+    return [_def_of(tree, name) for name in called if re.fullmatch(r"add_\w+_switches", name)]
+
+
 def _sole_call(scope, callee, where):
     """The keywords of the SINGLE `callee(...)` call inside `scope`."""
     call = _sole([n for n in ast.walk(scope)
@@ -22817,8 +22824,8 @@ def _sole_call(scope, callee, where):
 
 
 def _assert_no_flags_are_live_levers(main_def):
-    """Every ordinary `--no-*` main() declares is an off-by-default
-    store_true main() also reads - so no prune flag is a decorative no-op."""
+    """Every ordinary `--no-*` switch of `main_def`, which is _switch_defs(), datapath_options() and main()
+    together, is an off-by-default store_true that they also read - so no prune flag is a decorative no-op."""
     # Every ordinary --no-* flag main() DECLARES must be one main() also READS,
     # and it must stay an off-by-default store_true. `--no-fabric-gptp` is the
     # deliberate exception: it is the negative member of a mutually-exclusive
@@ -22874,27 +22881,27 @@ def _optional_block_cli_consumption(soc):
     the block as consumed while the build warns once and ships it unpruned.
     """
     tree = _soc_tree(soc)
-    mains = [n for n in tree.body
-             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
-             and n.name == "main"]
-    assert len(mains) == 1, \
-        f"milan_soc.py: expected one main(), found {len(mains)}"
-    calls = [n for n in ast.walk(mains[0])
+    main_def = _def_of(tree, "main")
+    options_def = _def_of(tree, "datapath_options")
+    calls = [n for n in ast.walk(main_def)
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
              and n.func.id == "MilanSoC"]
     assert len(calls) == 1, \
         f"milan_soc.py main(): expected one MilanSoC call, found {len(calls)}"
-    assert not any(kw.arg is None for kw in calls[0].keywords), \
-        "milan_soc.py main(): the MilanSoC call splats `**` - every prune " \
-        "handoff has to be readable in the source"
-    kwargs = {kw.arg: kw.value for kw in calls[0].keywords}
+    splats = [ast.unparse(kw.value) for kw in calls[0].keywords if kw.arg is None]
+    assert splats == ["datapath_options(args)"], (
+        f"milan_soc.py main(): the MilanSoC call splats {splats}, and may splat "
+        "datapath_options(args) alone - every prune handoff has to be readable "
+        "in the source")
+    kwargs = {**{kw.arg: kw.value for kw in calls[0].keywords if kw.arg},
+              **_sole_call(options_def, "dict", "datapath_options()")}
     block_dict = kwargs.get("optional_blocks")
     assert isinstance(block_dict, ast.Dict), \
-        "milan_soc.py main(): MilanSoC has no literal optional_blocks dict"
+        "milan_soc.py datapath_options(): no literal optional_blocks dict"
     entries = {}
     for key, value in zip(block_dict.keys, block_dict.values):
         assert isinstance(key, ast.Constant) and isinstance(key.value, str), \
-            "milan_soc.py main(): optional_blocks keys must be string literals"
+            "milan_soc.py datapath_options(): optional_blocks keys must be string literals"
         entries[key.value] = value
     # the receiving end of every handoff below. `optional_blocks` itself is a
     # keyword like any other: renamed away, `**kwargs` eats the whole dict.
@@ -22927,7 +22934,9 @@ def _optional_block_cli_consumption(soc):
                 f"a dedicated `{name}=` keyword; the missing key defaults "
                 "to PRESENT and the prune flag becomes a silent no-op")
 
-    _assert_no_flags_are_live_levers(mains[0])
+    _assert_no_flags_are_live_levers(ast.Module(
+        body=[*_switch_defs(tree), options_def, main_def],
+        type_ignores=[]))
     return routes
 
 
@@ -23398,7 +23407,7 @@ def _assert_swallowed_keyword_control(soc):
                          "", soc, flags=re.M)
         assert n == 1, f"{name}: found {n} optional_blocks rows, want 1"
         site = anchor.search(bad)
-        assert site, "milan_soc.py main(): no `optional_blocks={` to anchor to"
+        assert site, "milan_soc.py datapath_options(): no `optional_blocks={` to anchor to"
         bad = (bad[:site.start()] + f"{site.group(1)}{name}=not args.{dest},\n"
                + bad[site.start():])
         try:
@@ -24339,8 +24348,8 @@ def test_clock_plan_reaches_the_instance() -> None:
 #: the parsed flag to the Instance is a place a value can be dropped silently,
 #: because LiteX does not diagnose a parameter the module does not have.
 CLOCK_PLAN_MUTATIONS = (
-    ("the CLI handoff is dropped in main()",
-     [("                   audio_fs_hz=int(args.audio_fs_hz),", "", 1)],
+    ("the CLI handoff is dropped in datapath_options()",
+     [("        audio_fs_hz=int(args.audio_fs_hz),", "", 1)],
      "clock plan 96 kHz"),
     ("the constructor keyword is dropped on the way to MilanNIC",
      [("                                  audio_word_bits=int(audio_word_bits),",
