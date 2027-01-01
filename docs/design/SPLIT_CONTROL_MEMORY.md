@@ -924,7 +924,7 @@ It also refuses a CPU with a clock of its own, because the memory runs on the bu
 **An address past the last bank gives an error.**
 The cache keeps the error with the line, and the CPU takes an instruction access fault.
 A fetch over the bus gets no such error, though the memory answers one: the bridge between the CPU and the bus waits for a word and does not look at errors.
-There each of the sixteen words waits for the bus's timeout of 1,000,000 cycles and arrives as all ones, and the CPU then takes an illegal instruction trap.
+There each of the sixteen words waits for the bus's timeout of 1,000,000 cycles and arrives as all ones, and the CPU then takes an illegal instruction trap ([#1336](https://github.com/kebag-logic/milan-fpga/issues/1336)).
 
 **Each bank stays one memory on the chip.**
 Synthesis builds a memory that is never written once for each read port: the whole 8x8 design then takes 135 block RAM tiles.

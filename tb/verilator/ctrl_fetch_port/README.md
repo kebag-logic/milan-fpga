@@ -86,10 +86,12 @@ For C3 it notes the cycle in which each reset really came, and all 18 must be th
   No option of the generator selects either, so no run here makes those two cases.
 - C3 resets the CPU in lines that come through the port only.
   A reset of the CPU alone during a line of `sram`, which comes over the bus, can stop the CPU for good: 32 of the cycles 1 to 160 do, all between 17 and 78.
-  This is an old fault: without the port the same cycles do it.
+  This is an old fault ([#1415](https://github.com/kebag-logic/milan-fpga/issues/1415)): without the port the same cycles do it.
   A reset during a line of `rom` did not stop it, over the bus or through the port.
 - The CPU's reset generator holds each reset for 64 cycles, longer than a line through the port, but not longer than one over the bus.
   The pulse that the bench gives is one cycle long.
 - No firmware of the product runs here.
   The [CPU budget harness](../ctrl_service_budget/README.md) measures it.
+- A fetch past the last bank that goes over the bus gets no error and waits for the bus's timeout ([#1336](https://github.com/kebag-logic/milan-fpga/issues/1336)).
+  With the port no fetch of `rom` goes there, so no run here makes that case.
 - The netlist without the option is not compared here with the one of the generator before the patch.
