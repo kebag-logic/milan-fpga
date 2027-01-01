@@ -133,8 +133,11 @@ def main() -> None:
             with mock.patch.multiple(KSZ9031Starter, **SHORT):
                 design = milan_arm_image.MilanARMImage(platform, str(Path(args.entity_dir).resolve()), port=1)
             pins = set()
-            # what image_bench.sv looks at, by names that no change of the builder moves
+            # what image_bench.sv and run.py look at, by names that no change of the builder moves
             design.crg.starter.running.name_override = "starter_running"
+            design.crg.starter.speed.name_override = "starter_speed"
+            design.crg.starter.full_duplex.name_override = "starter_full_duplex"
+            design.mac.phy_mode.taken.name_override = "phy_mode"
             design.mac.reinit.name_override = "mac_held"
         os.chdir(out)        # the builder writes the memories' contents beside the design
         verilog = platform.get_verilog(design, ios=pins | platform.constraint_manager.get_io_signals(), name="dut")

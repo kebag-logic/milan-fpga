@@ -53,11 +53,11 @@ RATES = (100, 75)
 SETTLE = ("SETTLE_CYC_C = 2097152", "SETTLE_CYC_C = 8192")
 #: The upper bit of the link's speed reaches the datapath's clock up to 10 ns after the other bits of its word: no two
 #: wires are equally long. The simulation has no delays of its own.
-LATE_BIT = (("<= {design_crg_full_duplex, design_crg_speed0};",
-             "<= {design_crg_full_duplex, speed_late, design_crg_speed0[0]};"),
+LATE_BIT = (("phy_mode <= {starter_full_duplex, starter_speed};",
+             "phy_mode <= {starter_full_duplex, speed_late, starter_speed[0]};"),
             ("// Instance PS7 of PS7 Module.\n",
              "// Instance PS7 of PS7 Module.\n"
-             "reg speed_late = 1'b1;\nalways @(posedge sys_clk) speed_late <= design_crg_speed0[1];\n"))
+             "reg speed_late = 1'b1;\nalways @(posedge sys_clk) speed_late <= starter_speed[1];\n"))
 #: The CPUs this process may use, and those one build takes.
 CPUS = len(os.sched_getaffinity(0))
 BUILD_CPUS = 2
@@ -233,9 +233,14 @@ DEFECTS = {
         ("((design_milanmac_eth_rst | (~starter_running)) | design_milanmac_crg_storage)",
          "(design_milanmac_eth_rst | design_milanmac_crg_storage)"),)),
     "clocks-from-phy": Defect("image", frozenset({"I5"})),
-    # the starter finds nothing in order and sets the PHY up at every look
+    # the starter takes a look that found everything in order only after a set-up, so each stop of the clock leads to one
     "set-up-every-time": Defect("image", frozenset({"I5"}), (
-        ("if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)))) begin", "if (1'b0) begin"),)),
+        ("// Instance PS7 of PS7 Module.\n",
+         "// Instance PS7 of PS7 Module.\n"
+         "reg set_up = 1'b0;\n"
+         "always @(posedge boot_clk) set_up <= (set_up | design_crg_step == 6'd43) & ~starter_running;\n"),
+        ("if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)))) begin",
+         "if (((design_crg_step == 5'd27) & (~(design_crg_lost | design_crg_lost_here)) & set_up)) begin"))),
     # the link reported as it was before #1379: always up, and at a speed fixed by the build
     "link-always-up": Defect("image", frozenset({"I5", "I6", "I9"}), (
         (".i_link_up            (design_milanmac_link_up_cd)", ".i_link_up            (1'd1)"),)),

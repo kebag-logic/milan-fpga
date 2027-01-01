@@ -472,6 +472,8 @@ module bench;
       change_mode(PHY_GIGABIT_C, GIGABIT_C);
       #137ns;                                      // another phase of the clocks
     end
+    phy.link(PHY_GIGABIT_C);                       // also after a finding in another mode
+    link_reads(GIGABIT_C, "after the modes");
 
     check("I5");
     `HOST.wr(SCRATCH_C, 32'h0125_0125);
