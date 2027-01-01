@@ -3793,14 +3793,14 @@ class CtrlMemory(LiteXModule):
     address of the region past the last bank answers err at once instead of
     aliasing a bank.
 
-    A read-only region has a second read port on every bank, for the split
-    CPU's instruction cache (#1409). It takes one word address per cycle and
+    With `fetch_port` a read-only region has a second read port on every bank,
+    for the split CPU's instruction cache (#1409). It takes one word address per cycle and
     never waits: the word of an address is on `fetch_data` two cycles later,
     with `fetch_error` when the address is past the last bank.
     """
 
     def __init__(self, region: ctrl_memory.Region, banks: tuple[int, ...],
-                 words: list[int] | None) -> None:
+                 words: list[int] | None, fetch_port: bool = False) -> None:
         """`words` initialises a read-only region; None builds a writable one."""
         from litex.soc.interconnect import wishbone
         self.bus = wishbone.Interface(data_width=32, address_width=32, addressing="word")
@@ -3818,12 +3818,17 @@ class CtrlMemory(LiteXModule):
         self.sync += hole.err.eq(hole.cyc & hole.stb & ~hole.err)
         slaves.append((lambda a: a[:low] >= first, hole))
         self.decoder = wishbone.Decoder(self.bus, slaves)
-        if words is not None:
-            self._add_fetch_port(low, [select for select, _ in slaves[:-1]])
+        if fetch_port:
+            self._add_fetch_port(region.name, low, [select for select, _ in slaves[:-1]])
 
-    def _add_fetch_port(self, address_bits: int, bank_selects: list[Callable[[Signal], object]]) -> None:
+    def _add_fetch_port(self, region: str, address_bits: int,
+                        bank_selects: list[Callable[[Signal], object]]) -> None:
         """Give each bank a second read port, and choose among their words one cycle after the banks read."""
         past_last_bank = len(bank_selects)
+        # Synthesis builds a memory that no port writes once for each read port. A write that never happens keeps it
+        # one memory, as long as synthesis cannot see that it never happens: so its enable is a register that is kept.
+        never_written = Signal(reset_less=True, name_override=f"{region}_never_written", attr={"keep"})
+        self.sync += never_written.eq(0)
         self.fetch_address = Signal(address_bits)
         self.fetch_data = Signal(32, reset_less=True)
         self.fetch_error = Signal(reset_less=True)
@@ -3833,9 +3838,10 @@ class CtrlMemory(LiteXModule):
         bank_words = {}
         for n, select in enumerate(bank_selects):
             memory = getattr(self, f"bank{n}").mem
-            port = memory.get_port(mode=READ_FIRST)
+            port = memory.get_port(write_capable=True, mode=READ_FIRST)
             self.specials += port
             self.comb += [port.adr.eq(self.fetch_address[:len(port.adr)]),
+                          port.we.eq(never_written), port.dat_w.eq(0),
                           If(select(self.fetch_address), addressed_bank.eq(n))]
             bank_words[n] = self.fetch_data.eq(port.dat_r)
         self.sync += [read_bank.eq(addressed_bank), Case(read_bank, bank_words),
@@ -3853,10 +3859,10 @@ def add_ctrl_memory(soc: SoCCore, firmware: Path) -> None:
     fetch_port = has_fetch_rom_port(soc.cpu)
     soc.ctrl_plan = ctrl_memory.plan(soc.ctrl_image, ledgered=ctrl_memory.own_point(soc.ctrl_image),
                                      fetch_port=fetch_port)
-    for region, banks, words, mode in (
-            (ctrl_memory.ROM, soc.ctrl_plan.rom_banks, ctrl_memory.rom_words(soc.ctrl_image), "rx"),
-            (ctrl_memory.RAM, soc.ctrl_plan.ram_banks, None, "rwx")):
-        soc.add_module(name=region.name, module=CtrlMemory(region, banks, words))
+    for region, banks, words, mode, port in (
+            (ctrl_memory.ROM, soc.ctrl_plan.rom_banks, ctrl_memory.rom_words(soc.ctrl_image), "rx", fetch_port),
+            (ctrl_memory.RAM, soc.ctrl_plan.ram_banks, None, "rwx", False)):
+        soc.add_module(name=region.name, module=CtrlMemory(region, banks, words, port))
         soc.bus.add_slave(region.name, getattr(soc, region.name).bus,
                           region=SoCRegion(origin=region.origin, size=region.size, mode=mode))
     # LiteX's own flag for "rom already holds its contents": the Builder builds no BIOS.

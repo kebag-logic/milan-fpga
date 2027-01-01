@@ -621,19 +621,19 @@ def plan(image: Image, rom: Region = ROM, ram: Region = RAM,
     ram_end = max((s.vma + s.size for s in image.sections if ram.holds(s.vma, s.vma + s.size)),
                   default=ram.origin)
     rom_need = rom_end - rom.origin
-    rom_banks = banks(rom_need)
+    rom_banks, allowed = banks(rom_need), budget
     if fetch_port:
         whole = banks(-(-rom_need // TILE_BYTES) * TILE_BYTES)
         if ledgered is not None:
-            budget += (sum(whole) - sum(rom_banks)) / TILE_BYTES
+            allowed += (sum(whole) - sum(rom_banks)) / TILE_BYTES
         rom_banks = whole
     need = Plan(rom_need, ram_end - ram.origin, rom_banks, banks(ram_end - ram.origin), budget, ledgered)
-    if need.tiles > budget:
+    if need.tiles > allowed:
         held = "" if ledgered is None else f" ledgered for {LEDGERED[ledgered].point}"
         raise Refusal("budget",
                       f"{need.tiles:g} RAMB36 ({rom.name} {need.rom_bytes} bytes in "
                       f"{sum(need.rom_banks)}, {ram.name} {need.ram_bytes} bytes in "
-                      f"{sum(need.ram_banks)}) exceeds the {budget:g}-RAMB36 budget{held}")
+                      f"{sum(need.ram_banks)}) exceeds the {allowed:g}-RAMB36 budget{held}")
     return need
 
 

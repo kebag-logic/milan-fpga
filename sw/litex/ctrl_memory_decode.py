@@ -20,7 +20,9 @@ does, and its mutants include MUTANTS, whose targets are PROPERTIES. The arm gra
   - milan_soc.connect_fetch_rom_port, where has_fetch_rom_port allows it, hands the generator rom's origin and size
     and connects the memory's three signals (#1409). The option changes the name that LiteX gives the netlist, so a
     cached netlist without the port is never taken for one with it. A CPU without an instruction cache or with a
-    clock of its own keeps its fetches on the bus;
+    clock of its own keeps its fetches on the bus, and rom has no second port;
+  - with that port every bank of rom has one write that never happens, in the Verilog that the board's toolchain
+    reads: without it synthesis builds the bank once for each of its two read ports;
   - with that port `plan` builds and counts rom in whole RAMB36. A ledgered point may plan what the rounding costs
     its image, 0 or 0.5, past its entry, and no other image may. Without the port nothing is rounded;
   - `export_check`: the split export through milan_soc.main() hands the generator rom and sram as their
@@ -31,9 +33,12 @@ Every call looks `ctrl_memory` and `milan_soc` up when it runs, so a mutant rebi
 
 from __future__ import annotations
 
+import re
 import types
 from typing import Any
 from unittest.mock import patch
+
+from migen import ClockDomain
 
 import ctrl_memory
 import milan_soc
@@ -58,6 +63,7 @@ PROPERTIES = {
                          "aligned power-of-two pieces is refused (#791)",
     "fetch port": "the split CPU's instruction cache reads rom through the memory's fetch port, and the netlist's "
                   "name says so (#1409)",
+    "one memory": "with the fetch port every rom bank has one write, enabled by a kept register that stays 0",
     "whole RAMB36": "with the fetch port rom is built and counted in whole RAMB36, and only then",
 }
 #: The split CPU's arguments before the fetch port is added, and the option that must follow them.
@@ -99,16 +105,25 @@ MUTANTS = (
      'not hasattr(cpu, "cpu_clk")', "True", "decode"),
     ("fetch port on a CPU without the cache", "fetch port", "milan_soc", "has_fetch_rom_port",
      '"--fetch-l1" in VexiiRiscv.vexii_args.split()', "True", "decode"),
+    ("the fetch port built for every CPU", "fetch port", "milan_soc", "CtrlMemory",
+     "if fetch_port:", "if words is not None:", "decode"),
+    ("a rom bank whose fetch port has no write", "one memory", "milan_soc", "CtrlMemory",
+     "bank_words[n] = self.fetch_data.eq(port.dat_r)",
+     "bank_words[n] = self.fetch_data.eq(port.dat_r); port.we = port.we if n else None", "decode"),
+    ("the enable of the rom banks' write a constant", "one memory", "milan_soc", "CtrlMemory",
+     "port.we.eq(never_written)", "port.we.eq(0)", "decode"),
+    ("the enable of the rom banks' write not kept", "one memory", "milan_soc", "CtrlMemory",
+     ', attr={"keep"}', "", "decode"),
     ("the count without the fetch port's rounding", "whole RAMB36", "ctrl_memory", "plan",
      "rom_banks = whole", "pass", "decode"),
     ("rom rounded without the fetch port", "whole RAMB36", "ctrl_memory", "plan", "if fetch_port:", "if True:",
      "decode"),
     ("the port's half tile refused at a ledgered entry", "whole RAMB36", "ctrl_memory", "plan",
-     "budget += (sum(whole)", "_ = (sum(whole)", "decode"),
+     "allowed += (sum(whole)", "_ = (sum(whole)", "decode"),
     ("half a tile allowed to a ledgered image that the rounding costs nothing", "whole RAMB36", "ctrl_memory", "plan",
-     "budget += (sum(whole) - sum(rom_banks)) / TILE_BYTES", "budget += 0.5", "decode"),
+     "allowed += (sum(whole) - sum(rom_banks)) / TILE_BYTES", "allowed += 0.5", "decode"),
     ("the port's half tile allowed past 56", "whole RAMB36", "ctrl_memory", "plan",
-     "if ledgered is not None:\n            budget +=", "if True:\n            budget +=", "decode"),
+     "if ledgered is not None:\n            allowed +=", "if True:\n            allowed +=", "decode"),
     ("the SoC build plans rom without the rounding", "whole RAMB36", "milan_soc", "add_ctrl_memory",
      "fetch_port=fetch_port)", "fetch_port=False)", "soc"),
 )
@@ -239,6 +254,7 @@ def arms(problems: list[str]) -> None:
     check(problems, vars(other) == {},
           f"exact_cpu_decode leaves a CPU that is not a VexiiRiscv as it is ({vars(other)})")
     fetch_port_arms(problems)
+    one_memory_arms(problems)
     rounding_arms(problems)
 
 
@@ -270,11 +286,51 @@ def fetch_port_arms(problems: list[str]) -> None:
     for what, left in (("without an instruction cache", fetch_port("--xlen=32")),
                        ("with a clock of its own", fetch_port(CACHED_ARGS, own_clock=True))):
         check(problems, left == ("", {}, False), f"a CPU {what} keeps its fetches on the bus ({left})")
+    memories = [milan_soc.CtrlMemory(ctrl_memory.ROM, (4096,), [0], port) for port in (False, True)]
+    ports = [(len(memory.bank0.mem.ports), hasattr(memory, "fetch_address")) for memory in memories]
+    check(problems, ports == [(1, False), (2, True)],
+          f"rom has the port only for a CPU that reads through it ({ports})")
+
+
+def write_findings(verilog: str, bank_count: int) -> list[str]:
+    """What keeps a bank of rom from being one memory with two read ports for synthesis: each must have exactly one
+    write, of 0, and its enable must be a register that synthesis keeps and that nothing sets."""
+    found = []
+    if not re.search(r'\(\* dont_touch = "true" \*\)\s*reg\s+rom_never_written = 1\'d0;', verilog):
+        found.append("no kept register")
+    values = re.findall(r"\brom_never_written\s*<?=\s*([^;]+);", verilog)
+    if values != ["1'd0", "1'd0"]:     # its start value and its next value
+        found.append(f"the register's values are {values}")
+    banks = re.findall(r"^reg \[31:0\] (rom_bank\d+)\[", verilog, re.M)
+    if len(banks) != bank_count:
+        found.append(f"{len(banks)} banks, not {bank_count}")
+    for bank in banks:
+        writes = re.findall(rf"(?:if \((\w+)\)\s*)?\b{bank}\[\w+\]\s*<=\s*(\w+);", verilog)
+        sources = [re.findall(rf"^assign {name} = (.+);", verilog, re.M) for write in writes for name in write]
+        if sources != [["rom_never_written"], ["1'd0"]]:
+            found.append(f"{bank} is written {len(writes)} times, enable and data from {sources}")
+    return found
+
+
+def rom_verilog(banks: tuple[int, ...]) -> str:
+    """rom alone with its fetch port, as the board's toolchain is given it."""
+    from litex.build.xilinx.vivado import XilinxVivadoToolchain
+    from litex.gen.fhdl import verilog
+    memory = milan_soc.CtrlMemory(ctrl_memory.ROM, banks, [0] * (sum(banks) // 4), fetch_port=True)
+    memory.cd_sys = ClockDomain()
+    pins = {memory.cd_sys.clk, memory.cd_sys.rst, memory.fetch_address, memory.fetch_data, memory.fetch_error}
+    return verilog.convert(memory, ios=pins, attr_translate=XilinxVivadoToolchain.attr_translate).main_source
+
+
+def one_memory_arms(problems: list[str]) -> None:
+    """Three banks of rom, the last one a single RAMB36."""
+    found = write_findings(rom_verilog((16_384, 8_192, 4_096)), 3)
+    check(problems, not found, f"each of three rom banks has one write, which a kept register holds off ({found})")
 
 
 def planned(rom: int, ram: int, point: str | None = None, fetch_port: bool = False) -> tuple[object, ...]:
-    """What `plan` gives an image of `rom` and `ram` granules, with the symbols of a ledgered point: rom's banks and
-    the tiles, or the rule that refuses it."""
+    """What `plan` gives an image of `rom` and `ram` granules, with the symbols of a ledgered point: rom's banks, the
+    tiles and the point's entry, or the rule that refuses it."""
     size, origin = ctrl_memory.GRANULE_BYTES, ctrl_memory.RAM.origin
     sections = (ctrl_memory.Section(".text", 0, 0, rom * size, True, False),
                 ctrl_memory.Section(".bss", origin, origin, ram * size, False, True))
@@ -284,19 +340,20 @@ def planned(rom: int, ram: int, point: str | None = None, fetch_port: bool = Fal
         plan = ctrl_memory.plan(image, ledgered=point, fetch_port=fetch_port)
     except ctrl_memory.Refusal as exc:
         return (exc.rule,)
-    return plan.rom_banks, plan.tiles
+    return plan.rom_banks, plan.tiles, plan.summary().get("ledgered_tiles")
 
 
 def rounding_arms(problems: list[str]) -> None:
     """rom in whole RAMB36 with the fetch port, the granules of the target platform's image among the cases."""
     product, large = "platform-8x8-one-interface", (131_072, 16_384)
     for what, case, without, with_port in (
-            ("rom of 7 granules", (7, 2), ((8192, 4096, 2048), 4.5), ((16_384,), 5.0)),
-            ("rom of 6 granules", (6, 2), ((8192, 4096), 4.0), ((8192, 4096), 4.0)),
-            ("56.0 RAMB36 with a 2 KiB rom bank", (7, 105), ((8192, 4096, 2048), 56.0), ("budget",)),
-            ("the product image at its entry", (73, 50, product), ((*large, 2048), 61.5), ((*large, 4096), 62.0)),
+            ("rom of 7 granules", (7, 2), ((8192, 4096, 2048), 4.5, None), ((16_384,), 5.0, None)),
+            ("rom of 6 granules", (6, 2), ((8192, 4096), 4.0, None), ((8192, 4096), 4.0, None)),
+            ("56.0 RAMB36 with a 2 KiB rom bank", (7, 105), ((8192, 4096, 2048), 56.0, None), ("budget",)),
+            ("the product image at its entry", (73, 50, product),
+             ((*large, 2048), 61.5, 61.5), ((*large, 4096), 62.0, 61.5)),
             ("the product image half a tile past its entry", (73, 51, product), ("budget",), ("budget",)),
-            ("that image without a 2 KiB rom bank", (72, 51, product), (large, 61.5), (large, 61.5)),
+            ("that image without a 2 KiB rom bank", (72, 51, product), (large, 61.5, 61.5), (large, 61.5, 61.5)),
             ("that image half a tile past its entry", (72, 52, product), ("budget",), ("budget",))):
         got = planned(*case), planned(*case, fetch_port=True)
         check(problems, got == (without, with_port), f"{what}, planned without and with the fetch port ({got})")
@@ -308,8 +365,12 @@ def generator_rows() -> list[list[object]]:
     return [list(r) for r in getattr(VexiiRiscv, "memory_regions", [])]
 
 
-def export_check(problems: list[str], result: dict[str, Any]) -> None:
-    """The split export hands the generator rom and sram as their pieces, and only aligned powers of two."""
+def export_check(problems: list[str], result: dict[str, Any], rom_banks: int) -> None:
+    """The split export hands the generator rom and sram as their pieces, and only aligned powers of two. Each of its
+    rom banks is one memory."""
+    found = write_findings(result["verilog"][0].read_text(), rom_banks)
+    check(problems, not found, f"each of the split export's {rom_banks} rom banks has one write, which a kept register "
+                               f"holds off ({found})")
     rows = [tuple(r) for r in result.get("cpu_regions", [])]
     want = {r.name: [(o, s, mode, "p") for o, s in ctrl_memory.decode_pieces(r.origin, r.size)]
             for r, mode in ((ctrl_memory.ROM, "rxc"), (ctrl_memory.RAM, "rwxc"))}
