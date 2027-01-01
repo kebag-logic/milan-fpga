@@ -13,6 +13,13 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A5  a design for a chip with an ARM takes no processor in the fabric, and a design for another chip does
   A6  the flip of the link's mode passes two registers of the clock that takes the mode, and the mode's three
       registers are enabled only behind them (held_word_crossing.py); no simulation shows a register too few
+  A7  the standard image's datapath has every parameter of the configuration, and no measuring tool
+  A8  the test image's datapath is the same with the three measuring tools
+  A9  both images send as many channels as the entity's Stream Output says
+  A10 neither image has the receive filter or the other board's gPTP latency corrections
+  A11 Vivado is asked for a small design, and not to join equal drivers
+  A12 the build and Vivado's log say which of the two images it is, and which corrections it leaves out
+  A13 a switch that the image cannot honour stops the build, by its name
 
 --self-test plants a defect for each check and expects exactly that check to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -20,18 +27,23 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
 from unittest.mock import patch
 
 import milan_soc
+import milan_zynq_config
 from bench_verdicts import bench_main, caught, replaced
-from entity_files import entity_files
+from entity_files import CONFIG, eb, entity_files
 from litex.soc.cores.cpu.vexiiriscv import VexiiRiscv
+from milan_zynq_fabric import UNUSED_MEMORY_BASE
 from platforms.zynq7020_test_board import Platform
 from test_milan_jtag_image import COMMANDS, PORT, pads_packed, port_waits
 
@@ -48,25 +60,136 @@ PS7_PINS = (r"\.FCLKCLK +\(\w+\)", r"\.FCLKCLKTRIGN +\(4'd0\)", r"\.MAXIGP1ACLK 
             *(rf"\.MAXIGP1{channel}{pin} +\(\w+\)" for channel, pins in BUS_PINS.items() for pin in pins.split()))
 
 
+#: The parameters of the measuring tools, in an image without them and in one with them; None is not stated.
+TOOLS = {"LTAP_P": (0, None), "DPROBES_P": (0, None), "LOOPBACK_P": (None, 1)}
+#: What the images decide for themselves: no receive filter, and memory that the split shape does not read.
+OWN = {"RXFILT_P": 0, "PP_DESC_BASE_P": UNUSED_MEMORY_BASE, "PP_RESP_BASE_P": UNUSED_MEMORY_BASE}
+#: The gPTP latency corrections, which are another board's.
+CORRECTIONS = ("GPTP_INGRESS_LAT_NS_P", "GPTP_EGRESS_LAT_NS_P")
+#: Vivado's two directives for a small design.
+AREA_COMMANDS = ("synth_design -directive AreaOptimized_high ", "opt_design -directive ExploreArea\n")
+#: Changes to the configuration's switches, as (taken out, put in), and what the refusal must name.
+REFUSALS = (
+    ((), ("--pps",), "--pps"),
+    ((), ("--no-media-clock-servo",), "--no-media-clock-servo"),
+    ((), ("--no-maap",), "--no-maap"),
+    ((), ("--experimental-mii-live-switch",), "--experimental-mii-live-switch"),
+    (("--fabric-gptp",), (), "--fabric-gptp"),
+    (("--ctrl-mailbox",), (), "--ctrl-mailbox"),
+    (("--milan-clk-freq", "50e6"), ("--milan-clk-freq", "100e6"), "--milan-clk-freq"),
+    (("--audio-interface", "tdm8"), ("--audio-interface", "tdm32"), "--audio-interface"),
+    (("--audio-interface-master",), (), "--audio-interface-master"),
+)
+
+
 class Image(NamedTuple):
     """What the checks read: the exported files, and the device a processor in the fabric is asked for."""
 
     verilog: str
     tcl: str
     xdc: str
+    log: str
+    test_verilog: str       # the last three are the test image's
+    test_tcl: str
+    test_log: str
+    channels: int           # of the entity's Stream Output
+    switches: list[str]     # the configuration's, as the builder writes them
     device: str
 
 
-def export(work: Path) -> Image:
-    """The image's files, exported as a user does."""
-    with entity_files(work) as entity:
-        done = subprocess.run([sys.executable, "milan_arm_image.py", "--entity-dir", str(entity), "--output-dir",
-                               str(work / "arm"), "--port", str(PORT)],
-                              cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+def export_one(work: Path, entity: Path, kind: str) -> list[str]:
+    """The files of the standard or the test image, and what its export printed."""
+    switch = ["--test-image"] if kind == "test" else []
+    done = subprocess.run([sys.executable, "milan_arm_image.py", "--entity-dir", str(entity), "--output-dir",
+                           str(work / kind), "--port", str(PORT), *switch],
+                          cwd=HERE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if done.returncode:
-        raise RuntimeError(f"the export failed:\n{done.stdout}")
-    return Image(*((work / f"arm/gateware/milan_arm.{kind}").read_text(encoding="utf-8")
-                   for kind in ("v", "tcl", "xdc")), Platform().device)
+        raise RuntimeError(f"the export of the {kind} image failed:\n{done.stdout}")
+    files = [(work / f"{kind}/gateware/milan_arm.{suffix}").read_text(encoding="utf-8")
+             for suffix in ("v", "tcl", "xdc")]
+    return [*files, done.stdout]
+
+
+def output_channels(entity: Path) -> int:
+    """The channels of the entity's AAF Stream Output, from the format it advertises (IEEE 1722-2016 I.2.4.1)."""
+    overlay = json.loads((entity / "aem_overlay.json").read_text(encoding="utf-8"))
+    formats = [stream["formats"][0] for stream in overlay["stream_outputs"] if stream.get("kind", "aaf") == "aaf"]
+    return int(str(formats[0]), 16) >> 22 & 0x3FF
+
+
+def export(work: Path) -> Image:
+    """Both images' files, exported as a user does."""
+    with entity_files(work) as entity, ThreadPoolExecutor() as pool:
+        standard, test = pool.map(lambda kind: export_one(work, entity, kind), ("standard", "test"))
+        switches = json.loads((entity / "soc_params.json").read_text(encoding="utf-8"))["argv"]
+        channels = output_channels(entity)
+    return Image(*standard, test[0], test[1], test[3], channels, switches, Platform().device)
+
+
+def datapath_parameters(verilog: str) -> dict[str, int]:
+    """The numbers among the parameters that the top level gives the datapath."""
+    instance = re.findall(r"^milan_datapath #\((.*?)^\) ", verilog, re.MULTILINE | re.DOTALL)
+    base = {"d": 10, "h": 16}
+    return {name: int(digits, base[radix]) for name, radix, digits in
+            re.findall(r"\.(\w+) +\(\d+'([dh])([0-9a-f]+)\)", instance[0])} if len(instance) == 1 else {}
+
+
+def wanted_parameters(test_image: bool) -> dict[str, int]:
+    """What the configuration says by the builder's own account, with what the image decides in its place."""
+    stated = eb.datapath_params(eb.load_config(str(CONFIG)))
+    tools = {name: values[test_image] for name, values in TOOLS.items()}
+    wanted = {**stated, **OWN, **tools, **dict.fromkeys(CORRECTIONS)}
+    return {name: value for name, value in wanted.items() if value is not None}
+
+
+def parameters_right(verilog: str, test_image: bool) -> bool:
+    """Whether the datapath has the wanted parameters, less those that A9 and A10 judge."""
+    others = {"TALKER_WIRE_CHANS_P", "RXFILT_P", *CORRECTIONS}
+    found, wanted = datapath_parameters(verilog), wanted_parameters(test_image)
+    return ({name: value for name, value in found.items() if name not in others}
+            == {name: value for name, value in wanted.items() if name not in others})
+
+
+def small_design_asked(tcl: str) -> bool:
+    """Whether the build has the two area directives, once each, and no other optimization before placement."""
+    return all(tcl.count(f"\n{command}") == 1 for command in AREA_COMMANDS) and tcl.count("\nopt_design ") == 1
+
+
+def nothing_foreign(verilog: str) -> bool:
+    """Whether the datapath has no receive filter and no correction of another board."""
+    found = datapath_parameters(verilog)
+    return found.get("RXFILT_P") == 0 and not set(found) & set(CORRECTIONS)
+
+
+def kind_told(log: str, tcl: str, switches: list[str], test_image: bool) -> bool:
+    """Whether the export and Vivado's script both say which image it is, and the export what it leaves out."""
+    line = "IMAGE: test, " if test_image else "IMAGE: standard, "
+    dropped = [f"{name} {switches[switches.index(name) + 1]}" for name in
+               ("--gptp-ingress-lat-ns", "--gptp-egress-lat-ns")]
+    return (len(re.findall(f"^{line}", log, re.MULTILINE)) == 1
+            and len(re.findall(f'^puts "{line}', tcl, re.MULTILINE)) == 1
+            and f"not in this image: {', '.join(dropped)}; " in log)
+
+
+def refused(work: Path, switches: list[str], change: tuple) -> bool:
+    """Whether the configuration with one switch changed stops the build, and the message names that switch."""
+    out, put_in, name = change
+    at = switches.index(out[0]) if out else len(switches)
+    (work / "soc_params.json").write_text(
+        json.dumps({"argv": [*switches[:at], *put_in, *switches[at + len(out):]]}), encoding="utf-8")
+    try:
+        milan_zynq_config.image_options(str(work), test_image=False)
+    except SystemExit as refusal:
+        return name in str(refusal)
+    return False
+
+
+def refusals_right(switches: list[str]) -> bool:
+    """Whether the configuration is taken as it is, and with each change of REFUSALS refused."""
+    with tempfile.TemporaryDirectory(prefix="switches_") as name:
+        work = Path(name)
+        unchanged = ((), (), "")
+        return not refused(work, switches, unchanged) and all(refused(work, switches, row) for row in REFUSALS)
 
 
 def one_processing_system(verilog: str) -> bool:
@@ -120,7 +243,37 @@ def check(image: Image) -> dict[str, bool]:
         "A4": one_processing_system(image.verilog),
         "A5": fabric_cpu_refused(image.device) and not fabric_cpu_refused("xc7a100tfgg484-2"),
         "A6": flip_synchronized(image.verilog),
+        "A7": parameters_right(image.verilog, False),
+        "A8": parameters_right(image.test_verilog, True),
+        "A9": all(datapath_parameters(verilog).get("TALKER_WIRE_CHANS_P") == image.channels
+                  for verilog in (image.verilog, image.test_verilog)),
+        "A10": nothing_foreign(image.verilog) and nothing_foreign(image.test_verilog),
+        "A11": all(small_design_asked(tcl) for tcl in (image.tcl, image.test_tcl)),
+        "A12": kind_told(image.log, image.tcl, image.switches, False)
+               and kind_told(image.test_log, image.test_tcl, image.switches, True),
+        "A13": refusals_right(image.switches),
     }
+
+
+def parameter_plants(good: Image) -> list[tuple]:
+    """Defects of the datapath's parameters, as rows of self_test."""
+    def row(name: str, what: str, part: str, parameter: str, planted: str) -> tuple:
+        """The parameter's value as `planted`."""
+        found = re.search(rf"\.{parameter} +\((\d+'[dh][0-9a-f]+)\)", getattr(good, part))
+        old, new = (found[0], found[0].replace(found[1], planted)) if found else ("", "")
+        return name, what, part, old, new
+
+    return [
+        row("A7", "the latency taps in the standard image", "verilog", "LTAP_P", "1'd1"),
+        row("A7", "the datapath probes in the standard image", "verilog", "DPROBES_P", "1'd1"),
+        row("A7", "the I2S player that the configuration leaves out", "verilog", "I2SPB_P", "1'd1"),
+        row("A7", "another audio front end than the configuration's", "verilog", "AUDIO_IF_SLOTS_P", "1'd0"),
+        row("A8", "the test image without the loopback lane", "test_verilog", "LOOPBACK_P", "1'd0"),
+        row("A9", "a talker of two channels", "verilog", "TALKER_WIRE_CHANS_P", "2'd2"),
+        row("A10", "the receive filter built", "verilog", "RXFILT_P", "1'd1"),
+        ("A10", "another board's latency correction", "test_verilog", "\t.GPTP_PLANE_EN_P ",
+         "\t.GPTP_INGRESS_LAT_NS_P (10'd656),\n\t.GPTP_PLANE_EN_P "),
+    ]
 
 
 def self_test(work: Path) -> bool:
@@ -143,11 +296,22 @@ def self_test(work: Path) -> bool:
         ("A6", "the flip taken from the synchronizer's first register", "verilog",
          told[0] if told else "", told[0].replace(told[1], stage[1]) if told and stage else ""),
         ("A6", "the mode taken without a flip", "verilog", "told_here != main_milanmac_told_before", "1'd1"),
+        *parameter_plants(good),
+        ("A11", "Vivado's default synthesis", "tcl", "synth_design -directive AreaOptimized_high",
+         "synth_design -directive default"),
+        ("A11", "equal drivers joined in the test image", "test_tcl", "\nplace_design ",
+         "\nopt_design -merge_equivalent_drivers\nplace_design "),
+        ("A12", "a test image that says it is the standard one", "test_log", "IMAGE: test, ", "IMAGE: standard, "),
+        ("A12", "Vivado's log does not say which image it is", "tcl", 'puts "IMAGE: standard, ', '# "'),
+        ("A12", "a correction left out in silence", "log", "--gptp-egress-lat-ns", ""),
     )
     results = [caught(what, check(good._replace(**{part: replaced(getattr(good, part), old, new)})), {name})
                for name, what, part, old, new in plants]
     with patch.object(milan_soc, "refuse_fabric_cpu"):
         results.append(caught("the builder does not ask for the chip", check(good), {"A5"}))
+    for rule in ("refuse", "refuse_audio"):
+        with patch.object(milan_zynq_config, rule):
+            results.append(caught(f"the image takes every switch: no {rule}", check(good), {"A13"}))
     return all(results)
 
 

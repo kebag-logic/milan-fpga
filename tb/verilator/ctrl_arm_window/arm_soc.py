@@ -120,6 +120,7 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--mhz", type=int, default=100, help="the window's clock (window only)")
     parser.add_argument("--entity-dir", help="the end-station builder's output for one configuration (image only)")
+    parser.add_argument("--test-image", action="store_true", help="with the measuring tools (image only)")
     parser.add_argument("--plant", choices=sorted(PLANTS))
     args = parser.parse_args()
     out = args.output_dir.resolve()
@@ -131,7 +132,8 @@ def main() -> None:
             pins = design.pins
         else:
             with mock.patch.multiple(KSZ9031Starter, **SHORT):
-                design = milan_arm_image.MilanARMImage(platform, str(Path(args.entity_dir).resolve()), port=1)
+                design = milan_arm_image.MilanARMImage(platform, str(Path(args.entity_dir).resolve()), port=1,
+                                                      test_image=args.test_image)
             pins = set()
             # what image_bench.sv and run.py look at, by names that no change of the builder moves
             design.crg.starter.running.name_override = "starter_running"
