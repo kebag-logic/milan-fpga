@@ -155,6 +155,7 @@ class Suite {
         check_epoch_end();
         check_counter_changes_at_the_post();
         check_event_room();
+        check_event_order();
         check_event_reset();
         check_passed_deadlines();
         check_tx_record_clocks();
@@ -423,6 +424,7 @@ class Suite {
     void check_epoch_end();
     void check_counter_changes_at_the_post();
     void check_event_room();
+    void check_event_order();
     void check_event_reset();
     void check_passed_deadlines();
     void check_tx_record_clocks();

@@ -171,7 +171,7 @@ class Bench {
 
     //! Inputs of the next clock only, for a check that runs the clocks itself.
     void raise_ms_tick() { dut_->ms_tick_p_i = 1; }
-    void raise_gm_change(unsigned iface) { dut_->gm_change_p_i = 1u << iface; }
+    void raise_gm_change(unsigned iface) { dut_->gm_change_p_i |= 1u << iface; }
     //! The reset line from the next clock on.
     void hold_reset(bool held) { dut_->rst_n = held ? 0 : 1; }
 

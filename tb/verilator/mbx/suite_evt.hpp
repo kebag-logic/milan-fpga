@@ -14,6 +14,7 @@
 //   J7  EVT_TAIL written there, out of the ring's range and in it
 //   J8  a reset there
 //   J9  which deadlines passed
+//   J10 the order of the records, if several sources wait or come up together
 //   X4  a transmit record: the clock of its first byte, on every channel, and a second commit while it is checked
 //
 // The clocks are counted from the cause at the mailbox's own pins. A pulse in clock c is a count in clock c + 1. The
@@ -464,6 +465,84 @@ void Suite<Bench, Check>::check_event_room() {
                        d < 0 ? EventRecords{}
                              : EventRecords{{freed + 2u, {ev_word0(MBX_EV_TYPE_TICK, 0, 17), 1, 0, 2u * MBX_TICK_MS}}});
     }
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_event_order() {
+    const auto counters = [](std::uint32_t index) {
+        return (MBX_CTRCHG_STREAM_INPUT_TYPE << MBX_EV_COUNTERS_CHANGED_W1_TYPE_LSB) |
+               (index << MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB);
+    };
+    // the ring is full, and every source gets something to post, the last of the order first
+    const std::uint32_t i = MBX_N_IF - 1u;
+    restart_link_down();
+    fill_event_ring_with_expiries();
+    b_.face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, 3);
+    b_.face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, 2);
+    for (const unsigned kind : {2u, 1u, 3u}) {   // AS_PATH, AVB_INFO, the audio map
+        b_.face_event(kind, i);
+    }
+    wr(MBX_REG_TICK_CTL, 1u << MBX_TICK_CTL_EN_LSB);
+    b_.ms(MBX_TICK_MS);
+    wr(MBX_REG_TMR_DEADLINE, MBX_TICK_MS);
+    wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 9, 0xB9));
+    b_.idle(MBX_N_TIMERS + 2u);   // slot 9 is marked before slot 5 is armed
+    wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 5, 0xB5));
+    b_.idle(MBX_N_TIMERS + 2u);
+    b_.gm_change(i, 0x1111111122222222ull, 3);
+    b_.set_link(1u << i);
+    b_.idle(4);
+    const auto trace = traced(100, [](unsigned) {}, 10, MBX_REG_EVT_TAIL, MBX_EVT_WORDS);
+    const unsigned freed = first_clock(trace, [](const auto& t) { return t.evt_tail == MBX_EVT_WORDS; });
+    const std::array<std::uint32_t, 4> waiting[] = {
+        {ev_word0(MBX_EV_TYPE_LINK, i, 16), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_GM, i, 17), 0x22222222u, 0x11111111u, 3},
+        {ev_word0(MBX_EV_TYPE_TIMER, 0, 18), timer_word1(5, 0xB5), MBX_TICK_MS, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_TIMER, 0, 19), timer_word1(9, 0xB9), MBX_TICK_MS, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_TICK, 0, 20), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AMAP_LIVE_WRITE, i, 21), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AVB_INFO_CHANGED, i, 22), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AS_PATH_CHANGED, i, 23), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, 24), counters(2), 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, 25), counters(3), 0, MBX_TICK_MS}};
+    EventRecords in_order;
+    for (const auto& words : waiting) {
+        in_order.push_back({freed + 2u + 6u * static_cast<unsigned>(in_order.size()), words});
+    }
+    expect_records("J10 all that waited for room posts in the order of the sources, the lower slot and the lower "
+                   "descriptor first", trace, in_order);
+#if MBX_N_IF > 1
+    const auto both = [&](const std::string& what, unsigned first, const std::array<std::uint32_t, 4>& zero,
+                          const std::array<std::uint32_t, 4>& one, auto change) {
+        restart_link_down();
+        expect_records("J10 a change on both interfaces in one clock posts interface 0 first: " + what,
+                       traced(100, [&](unsigned c) {
+                           if (c == 40) {
+                               change(0u);
+                               change(1u);
+                           }
+                       }), {{first, zero}, {first + 6u, one}});
+    };
+    std::uint32_t links = 0;
+    both("link", 42, {ev_word0(MBX_EV_TYPE_LINK, 0, 0), 1, 0, 0}, {ev_word0(MBX_EV_TYPE_LINK, 1, 1), 1, 0, 0},
+         [&](unsigned iface) { b_.set_link(links |= 1u << iface); });
+    both("grandmaster", 43, {ev_word0(MBX_EV_TYPE_GM, 0, 0), 0x0000A0A0u, 0, 3},
+         {ev_word0(MBX_EV_TYPE_GM, 1, 1), 0x0000A0A1u, 0, 4}, [&](unsigned iface) {
+             b_.set_gm(iface, 0xA0A0u + iface, static_cast<std::uint8_t>(3u + iface));
+             b_.raise_gm_change(iface);
+         });
+    both("counters", 43, {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, 0, 0), counters(3), 0, 0},
+         {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, 1, 1), counters(2), 0, 0},
+         [&](unsigned iface) { b_.raise_face_event(0, iface, MBX_CTRCHG_STREAM_INPUT_TYPE, 3u - iface); });
+    const std::pair<std::uint32_t, const char*> counted[] = {{MBX_EV_TYPE_AVB_INFO_CHANGED, "AVB_INFO"},
+                                                             {MBX_EV_TYPE_AS_PATH_CHANGED, "AS_PATH"},
+                                                             {MBX_EV_TYPE_AMAP_LIVE_WRITE, "audio map"}};
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        const auto& [type, name] = counted[kind - 1u];
+        both(name, 43, {ev_word0(type, 0, 0), 1, 0, 0}, {ev_word0(type, 1, 1), 1, 0, 0},
+             [&](unsigned iface) { b_.raise_face_event(kind, iface); });
+    }
+#endif
 }
 
 template <class Bench, class Check>

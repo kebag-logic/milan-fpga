@@ -17,7 +17,7 @@
 
 ## The sources
 
-When several sources have something to post, the first in this table goes first. Inside a row, the lowest interface or slot goes first.
+When several sources have something to post, the first in this table goes first. Inside a row, the lowest interface or slot goes first; of one interface's descriptors, the one whose pending bit is the lowest.
 
 | Source | Posted when | The record says |
 |---|---|---|

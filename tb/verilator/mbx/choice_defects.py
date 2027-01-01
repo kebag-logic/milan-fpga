@@ -57,6 +57,13 @@ ROWS = (
      "ctr_pend_n_w[i][src_bit_w] = 1'b0;", 0, "J6 another descriptor -1 clocks from the post"),
     ("evt-choice-kept-through-reset", "KL_mbx_evt.sv", "      chosen_r   <= 1'b0;\n", "", 0,
      "J8 the next record is the first of a new ring, with its own count"),
+    ("evt-highest-interface-first", "KL_mbx_evt.sv", "for (int i = int'(MBX_N_IF_C) - 1; i >= 0; i--) begin",
+     "for (int i = 0; i < int'(MBX_N_IF_C); i++) begin", 0,
+     "J10 a change on both interfaces in one clock posts interface 0 first", 2),
+    ("evt-highest-slot-first", "KL_mbx_evt.sv", "for (int s = int'(NT_C) - 1; s >= 0; s--) begin",
+     "for (int s = 0; s < int'(NT_C); s++) begin", 0, "J10 all that waited for room posts in the order"),
+    ("evt-highest-descriptor-first", "KL_mbx_evt.sv", "for (int b = int'(NP_C) - 1; b >= 0; b--) begin",
+     "for (int b = 0; b < int'(NP_C); b++) begin", 0, "J10 all that waited for room posts in the order"),
     ("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r] - ",
      "tx_head_words_i[16*scan_c_r +: 16] - tail_r[scan_c_r] - ", 0, "X4 a record's first byte comes"),
 )
