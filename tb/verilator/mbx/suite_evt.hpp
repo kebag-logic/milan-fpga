@@ -15,6 +15,7 @@
 //   J8  a reset there
 //   J9  which deadlines passed
 //   J10 the order of the records, if several sources wait or come up together
+//   J11 SEQ, EVT_HEAD and the room in the ring over their wraps
 //   X4  a transmit record: the clock of its first byte, on every channel, and a second commit while it is checked
 //   X5  a transmit record that is not wholly committed, and a ring that is full to its last word
 //
@@ -544,6 +545,42 @@ void Suite<Bench, Check>::check_event_order() {
              [&](unsigned iface) { b_.raise_face_event(kind, iface); });
     }
 #endif
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_event_wraps() {
+    const std::uint32_t i = MBX_N_IF - 1u;
+    constexpr std::uint32_t kReleased = MBX_EVT_WORDS / MBX_EV_WORDS / 2u;   // records: half a ring
+    // a bus write takes the same clocks each time, so a first one tells when the room comes
+    restart_link_down();
+    const unsigned freed = first_clock(traced(40, [](unsigned) {}, 0, MBX_REG_EVT_TAIL, 4),
+                                       [](const auto& t) { return t.evt_tail == 4; });
+    // The ring is full and one change waits. Each release of half a ring gets that one and seven more, back to back,
+    // and a last change that finds the ring full again and waits for the next release.
+    restart_link_down();
+    fill_event_ring_with_expiries();
+    b_.face_event(1, i);
+    std::uint32_t seq = MBX_EVT_WORDS / MBX_EV_WORDS;
+    std::uint32_t tail = 0;
+    bool right = true;
+    while (seq < 0x10000u + 2u * kReleased) {
+        tail = (tail + kReleased * MBX_EV_WORDS) & 0xFFFFu;
+        const auto trace = traced(freed + 6u * kReleased + 8u, [&](unsigned c) {
+            if (c > freed && c <= freed + 6u * kReleased && (c - freed) % 6u == 5u) {
+                b_.raise_face_event(1, i);
+            }
+        }, 0, MBX_REG_EVT_TAIL, tail);
+        EventRecords want;
+        for (std::uint32_t k = 0; k < kReleased; ++k, ++seq) {
+            want.push_back({freed + 2u + 6u * k, {ev_word0(MBX_EV_TYPE_AVB_INFO_CHANGED, i, seq & 0xFFFFu), 1, 0, 0}});
+        }
+        bool whole = false;
+        right = right && records_of(trace, whole) == want && whole;
+    }
+    ck_.that("J11 more than 2^16 records, always into a ring just full: SEQ and EVT_HEAD go on from 0 after their wrap, "
+             "and no record is written without room", right);
+    ck_.dec("J11 EVT_HEAD has counted their words modulo 2^16", rd(MBX_REG_EVT_HEAD) & 0xFFFFu,
+            (seq * MBX_EV_WORDS) & 0xFFFFu);
 }
 
 template <class Bench, class Check>
