@@ -1363,7 +1363,9 @@ void Suite<Bench, Check>::check_link_and_gm_events() {
     b_.idle(30);
     std::uint32_t links = 0;
     std::uint32_t last_up = 9;
-    for (std::vector<std::uint32_t> x = take_event(); !x.empty(); x = take_event()) {
+    std::uint32_t taken = 0;   // a ring that never empties fails the checks behind the loop
+    for (std::vector<std::uint32_t> x = take_event(); !x.empty() && taken < 2u * MBX_EVT_WORDS; x = take_event()) {
+        ++taken;
         if (ev_type(x) == MBX_EV_TYPE_LINK) {
             ++links;
             last_up = field(x[1], MBX_EV_LINK_W1_UP_LSB, 1);
@@ -1441,7 +1443,9 @@ void Suite<Bench, Check>::check_tick() {
     b_.ms(5u * MBX_TICK_MS);
     std::uint32_t ticks = 0;
     std::uint32_t records = 0;
-    for (std::vector<std::uint32_t> x = take_event(); !x.empty(); x = take_event()) {
+    std::uint32_t taken = 0;   // a ring that never empties fails the checks behind the loop
+    for (std::vector<std::uint32_t> x = take_event(); !x.empty() && taken < 2u * MBX_EVT_WORDS; x = take_event()) {
+        ++taken;
         if (ev_type(x) == MBX_EV_TYPE_TICK) {
             ticks += field(x[1], MBX_EV_TICK_W1_COUNT_LSB, 16);
             ++records;
