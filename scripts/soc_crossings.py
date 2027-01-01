@@ -33,7 +33,7 @@ DATAPATH_DOMAIN = "milan_cd"
 INTO_DATAPATH = [("'sys'", DATAPATH_DOMAIN)]
 OUT_OF_DATAPATH = [(DATAPATH_DOMAIN, "'sys'")]
 #: Parts of LiteX and Migen that cross a domain and that no source uses yet.
-UNKNOWN_PARTS = ("AsyncFIFO", "AsyncFIFOBuffered", "BusSynchronizer", "ElasticBuffer",
+UNKNOWN_PARTS = ("AsyncFIFO", "AsyncFIFOBuffered", "ElasticBuffer",
                  "PulseSynchronizer")
 
 
@@ -114,6 +114,12 @@ def level(call: Call) -> SocCrossing:
                        f"to {call.argument(2, 'odomain', 'sys')}")
 
 
+def snapshot(call: Call) -> SocCrossing:
+    """A held word captured after a synchronized request, acknowledged back."""
+    return SocCrossing("BusSynchronizer", f"{call.argument(0, 'width')}-bit snapshot",
+                       f"{call.argument(1, 'idomain')} to {call.argument(2, 'odomain')}; qualified capture")
+
+
 def reset(call: Call) -> SocCrossing:
     """A reset that is released in step with the clock of its own domain."""
     return SocCrossing("reset", call.argument(0, "cd"), f"from {call.argument(1, 'async_reset')}")
@@ -126,6 +132,7 @@ READERS = {
     "AXILiteClockDomainCrossing": bus,
     "AXIClockDomainCrossing": bus,
     "MultiReg": level,
+    "BusSynchronizer": snapshot,
     "AsyncResetSynchronizer": reset,
 }
 #: Every name that must appear in its plain form.

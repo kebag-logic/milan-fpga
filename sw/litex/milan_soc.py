@@ -1827,7 +1827,7 @@ class MilanMAC(LiteXModule):
     docs/integration/FULLY_FPGA_RISCV_MIGRATION.md §A.7 and the protocol/test matrix."""
     def __init__(self, platform, data_width=64, phy_index=0, milan_cd="sys",
                  gtx_tx_invert=False, phy_model="gmii", fw_link_owner=False, mii_latency_ns=(0, 0),
-                 rgmii=None, phy_link=None, **_rgmii):
+                 rgmii=None, phy_link=None, phy_link_cd="boot", **_rgmii):
         from liteeth.phy.gmii import LiteEthPHYGMII
         from liteeth.mac.core import LiteEthMACCore
         from liteeth.common import eth_phy_description
@@ -2268,11 +2268,12 @@ class MilanMAC(LiteXModule):
                            "MAC_STATUS 0x110 in docs/reference/REGISTER_MAP.md.")
             link_fields = self.link_status.fields
         else:
-            # #1379: the owner of the PHY's management bus reports the link itself, so there is no register to publish
-            # it in. Its three outputs, in its own clock, change in an order that lets each cross alone.
+            # Transfer a held snapshot on the synchronizer's qualified pulse. Independent
+            # bit synchronizers would let a speed transition appear as a third mode.
             link_fields = Record([("link_up", 1), ("speed", 2), ("full_duplex", 1)], name="phy_link")
-            for (name, *_), reported, reset in zip(link_fields.layout, phy_link, (0, 2, 1)):
-                self.specials += MultiReg(reported, getattr(link_fields, name), reset=reset)
+            self.phy_link_sys = BusSynchronizer(4, phy_link_cd, "sys")
+            self.comb += [self.phy_link_sys.i.eq(Cat(*phy_link) ^ 12),
+                          link_fields.raw_bits().eq(self.phy_link_sys.o ^ 12)]
         # The register lives in `sys`; the datapath samples in `milan_cd`. `speed` is
         # already 2-FF synchronised inside milan_datapath (`mac_speed_cdc`), so it goes
         # across raw - exactly as the constant did. The two single-bit lanes are NOT
@@ -2298,10 +2299,28 @@ class MilanMAC(LiteXModule):
                 self.mode_reinit.eq(self.mode.mode_reinit),
             ]
             link_up_src = self.mode.link_up_o
-        self.specials += [
-            MultiReg(link_up_src,                         link_up_cd,     odomain=milan_cd),
-            MultiReg(link_fields.full_duplex, full_duplex_cd, odomain=milan_cd),
-        ]
+        speed_cd = link_fields.speed
+        if phy_link is None:
+            self.specials += [
+                MultiReg(link_up_src, link_up_cd, odomain=milan_cd),
+                MultiReg(link_fields.full_duplex, full_duplex_cd, odomain=milan_cd),
+            ]
+        else:
+            self.phy_link_dp = BusSynchronizer(4, "sys", milan_cd)
+            speed_cd = Signal(2)
+            snapshot_cd = Signal(4)
+            status_meta = Signal(2, reset=2)
+            status_aligned = Signal(2, reset=2)
+            # milan_datapath retains its two local speed stages. Delay the
+            # other fields by the same two clocks so the CSR sees one snapshot.
+            status_sync = getattr(self.sync, milan_cd)
+            status_sync += [status_meta.eq(Cat(snapshot_cd[0], snapshot_cd[3])),
+                            status_aligned.eq(status_meta)]
+            self.comb += [
+                self.phy_link_dp.i.eq(Cat(link_up_src, link_fields.speed, link_fields.full_duplex) ^ 12),
+                snapshot_cd.eq(self.phy_link_dp.o ^ 12), speed_cd.eq(snapshot_cd[1:3]),
+                link_up_cd.eq(status_aligned[0]), full_duplex_cd.eq(status_aligned[1]),
+            ]
 
         # ---- RMON event pulses (STAT window 0x210..0x230 / STATS_CAP 0x204) -------
         # THE FIX for "RMON reads zero on both boards" (root-caused 2026-07-22,
@@ -2517,7 +2536,7 @@ class MilanMAC(LiteXModule):
             # `i_i_mac_events = 0` until 2026-07-26 - the tie that made a
             # fully-tested counter block dead in silicon). `cap` tells software
             # which of the nine lanes those pulses actually cover.
-            i_i_mac_speed = link_fields.speed,
+            i_i_mac_speed = speed_cd,
             i_i_link_up = link_up_cd, i_i_full_duplex = full_duplex_cd,
             i_i_mac_events = mac_events,
             i_i_mac_events_cap = mac_events_cap,

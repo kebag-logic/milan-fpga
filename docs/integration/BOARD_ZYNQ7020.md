@@ -180,10 +180,16 @@ Images from before [#1292](https://github.com/kebag-logic/milan-fpga/issues/1292
 
 `CLKV_STAT` needs a gPTP partner that is grandmaster.
 The [register map](../reference/REGISTER_MAP.md) explains each field.
-`MAC_STATUS` (`0x90000110`) is `0xD` with a link and `0xC` without one ([#1379](https://github.com/kebag-logic/milan-fpga/issues/1379)).
+`MAC_STATUS` (`0x90000110`) bit 0 is the link indication; `0xD` means 1000 Mb/s full duplex with a link ([#1379](https://github.com/kebag-logic/milan-fpga/issues/1379)).
 The clock starter reads the PHY for it about every millisecond.
-A loss that the PHY has noticed, or a PHY that no longer answers, shows there within 2 ms.
-The management clock to the PHY runs at 1.5 MHz at most, below the 2.5 MHz that IEEE 802.3 allows.
+A sustained loss, or a PHY that no longer answers, clears bit 0 within 3 ms while the design clocks run.
+Each accepted answer has a driven turnaround, documented fixed bits, and two identical consecutive reads.
+A failed pair is retried after the poll pause; two failed polls clear the link.
+At the slowest oscillator rate, two pauses and five frames take at most
+`(2 * 32768 + 5 * 4098) / 32.5 MHz = 2.647 ms`, plus the clock-domain handovers.
+A brief loss is reported only when it survives qualification: a cleared latch followed by an inconsistent or corrupt
+answer can lose that evidence. Speed and duplex remain at their last reported values when link is down.
+The management clock to the PHY runs at 1.5234375 MHz at most, below the 2.5 MHz that IEEE 802.3 allows.
 Only 1000 Mb/s full duplex counts as a link: at 100 Mb/s it is `0xA`, link down.
 `IMAGE/csr.csv` has the addresses below `0x90000000`.
 
@@ -193,7 +199,8 @@ The link comes back by itself, and can be lost once more.
 Start a measurement only after 60 s of link without a loss.
 
 **Limit:** the design runs on the PHY's clock.
-A pause of that clock of 0.25 to 0.75 us or more resets the design.
+In a PHY-clocked image, a pause of that clock of 0.25 to 0.75 us or more resets the design.
+An ARM image uses FCLK0 for the control window; a lost PHY clock does not stop that window.
 The link stays, unless the PHY has lost its settings ([#1328](https://github.com/kebag-logic/milan-fpga/issues/1328)).
 `RST_EPOCH` (`0x90000720`) counts these resets.
 Read it before and after a measurement: with another count, the measurement is void.

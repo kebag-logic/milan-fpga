@@ -5,7 +5,7 @@
 
 This page fixes how the ARM of the [Zynq-7020 test board](../integration/BOARD_ZYNQ7020.md) reaches the [control host interface](../reference/CHI_CONTRACT.md).
 It holds what the hardware promises. How the host's software is set up for it is written with the board package.
-Nothing of it is built yet.
+The image exports and is checked in host simulation; hardware access remains a separate validation step.
 Each point has one value and its source, or the test that settles it.
 UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 
@@ -24,7 +24,7 @@ UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 | Start order | The ARM is set up first. Then the whole fabric is loaded, before the host's software starts: a partial load does not switch the level shifters. FCLK0 runs at 100 MHz when the load ends and from then on. The host's software keeps it running. Nobody changes its parent, dividers or throttle. | UG585 26.2: a system reset clears the fabric |
 | Access and load | Load first, then read: before a whole load has ended, with the level shifters on in both directions, the PLL locked and the port's reset released, one read hangs the ARM's bus and the debugger. No new load while the system runs. Before one, every program leaves the window, open accesses end and the interrupt is masked. After it the host attaches afresh. | UG585 2.4, 26.4.1 |
 | Datapath reset | `RST_EPOCH` at `0x720` counts the datapath's reset releases, modulo 256, within one image. A reset of the port leaves it alone. The host attaches again when it changes and after every load, even if the value repeats. | [`milan_csr.sv`](../../hdl/common/csr/milan_csr.sv) |
-| Cable state | To build: the PHY starter polls link, speed and duplex. That status feeds `MAC_STATUS` and the datapath's link input. The mailbox's link level follows the link that the datapath uses. | Nothing publishes the link today: [`mac_link_status.py`](../../sw/litex/mac_link_status.py) |
+| Cable state | The PHY starter polls link, speed and duplex. That status feeds `MAC_STATUS` and the datapath's link input. The mailbox's link level follows the link that the datapath uses. | [`milan_ksz9031_starter.py`](../../sw/litex/milan_ksz9031_starter.py) publishes the qualified status through stable snapshots |
 
 ## The rule and its tests
 

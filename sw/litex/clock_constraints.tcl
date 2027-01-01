@@ -231,8 +231,24 @@ proc milan_eth_constraints {eth_ports part_nets other_nets} {
     # Restore LiteX's MultiReg exception everywhere except the bounded pairs.
     # Destination classes follow the register clock, including reset-extended
     # aliases. No hierarchy spelling or per-register waiver selects a crossing.
+    # The PHY status snapshots hold their data until the return pulse. Bound
+    # arrival at the first receiving stage instead of hiding that bus by a
+    # generic MultiReg exception. The extra qualified capture follows it.
+    set mode_sources [get_cells -hierarchical -quiet -filter {NAME =~ *phy_link_*_ibuffer_reg*}]
+    set mode_targets {}
+    if {[llength $mode_sources]} {
+        if {[llength $mode_sources] != 8} {error "CONSTRAINTS: expected two four-bit PHY status snapshots"}
+        set mode_q [get_pins -of_objects $mode_sources -filter {REF_PIN_NAME == Q}]
+        set mode_d [all_fanout -flat -endpoints_only -from $mode_q]
+        set mode_targets [get_cells -of_objects $mode_d]
+        if {[llength $mode_targets] != 8} {error "CONSTRAINTS: incomplete PHY status receiving stages"}
+        set_max_delay -datapath_only 8.000 -from $mode_q -to $mode_d
+        set_false_path -hold -from $mode_q -to $mode_d
+        set_bus_skew 8.000 -from $mode_q -to $mode_d
+    }
     set eth_mr {}; set part_mr {}; set other_mr {}
     foreach cell [get_cells -hierarchical -quiet -filter {mr_ff == TRUE}] {
+        if {$cell in $mode_targets} {continue}
         set clocks [get_clocks -of_objects [get_pins -of_objects $cell -filter {IS_CLOCK == 1}]]
         # a transmit-domain register under the GMII/MII PHY sees RXC and TX_CLK, both Ethernet clocks
         set all_eth [expr {[llength $clocks] > 0}]
