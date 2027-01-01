@@ -61,7 +61,8 @@ module KL_mbx_tx
   logic [MBX_CH_W_C-1:0]  best_ch_r;   //! the candidate's channel
   logic [15:0]            best_seq_r;  //! the candidate's SEQ
   logic [31:0]            w0_r;        //! header word 0 of the record
-  logic [15:0]            occ_r;       //! words committed and not yet sent on the channel, when w0_r was read
+  logic [15:0]            behind_r;    //! words committed behind the record's header, when w0_r was read; with no whole
+                                       //! header it wraps to more than any ring has
   logic [15:0]            left_r;      //! bytes still to send
   logic [8:0]             widx_r;      //! payload word being sent
   logic [31:0]            pw_r;        //! that payload word
@@ -106,7 +107,7 @@ module KL_mbx_tx
                    && (((w0_r >> MBX_TXREC_W0_IF_LSB_C) & ((32'd1 << MBX_TXREC_W0_IF_WIDTH_C) - 32'd1))
                        < MBX_N_IF_C)
                    && len_w >= 16'd14 && 32'(len_w) <= MBX_CH_MAX_FRAME_BYTES_TBL_C[ch_r]
-                   && occ_r <= ring_words_w && rec_words_w <= occ_r;
+                   && behind_r <= ring_words_w - 16'(MBX_TX_HDR_WORDS_C) && 18'(len_w) <= {behind_r, 2'b00};
   end : record_check
 
   // ---- the ring's read port: each word arrives one cycle later, in the next state ----
@@ -161,7 +162,7 @@ module KL_mbx_tx
       best_ch_r  <= '0;
       best_seq_r <= '0;
       w0_r      <= '0;
-      occ_r     <= '0;
+      behind_r  <= '0;
       left_r    <= '0;
       widx_r    <= '0;
       pw_r      <= '0;
@@ -197,9 +198,9 @@ module KL_mbx_tx
           st_r <= IDLE_S;
         end
         W0_S: begin
-          w0_r  <= rd_data_i;
-          occ_r <= tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r];
-          st_r  <= W1_S;
+          w0_r     <= rd_data_i;
+          behind_r <= tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r] - 16'(MBX_TX_HDR_WORDS_C);
+          st_r     <= W1_S;
         end
         W1_S: begin
           if (w0_ok_w && (rd_data_i >> MBX_TXREC_W1_RSVD_LSB_C) == 32'd0) begin

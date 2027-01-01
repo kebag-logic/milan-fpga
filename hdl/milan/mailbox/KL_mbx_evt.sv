@@ -71,10 +71,17 @@ module KL_mbx_evt
   logic [31:0]     dl_r  [NT_C];   //! the arm's deadline, in NOW_MS
   logic [SW_C-1:0] scan_r;         //! the slot whose deadline is looked at in this cycle
 
-  logic cmd_ok_w;
-  assign cmd_ok_w    = tmr_cmd_p_i && (32'(tmr_slot_i) < NT_C)
-                       && (32'(tmr_op_i) == MBX_TMR_OP_ARM_C || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
-  assign tmr_bad_p_o = tmr_cmd_p_i && !cmd_ok_w;
+  logic            cmd_arms_w;   //! the operation on the command's port is an arm
+  logic [NT_C-1:0] cmd_slot_w;   //! the slot that the command arms or cancels in this cycle
+  always_comb begin : command
+    cmd_arms_w = 32'(tmr_op_i) == MBX_TMR_OP_ARM_C;
+    for (int s = 0; s < int'(NT_C); s++) begin
+      cmd_slot_w[s] = tmr_cmd_p_i && 32'(tmr_slot_i) == 32'(s)
+                      && (cmd_arms_w || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
+    end
+    tmr_bad_p_o = tmr_cmd_p_i && !(32'(tmr_slot_i) < NT_C
+                                   && (cmd_arms_w || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C));
+  end : command
 
   // The deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: the sign of the difference. A comparison
   // of the lower 31 bits gives the borrow into that sign on half the carry chain of the subtraction.
@@ -308,12 +315,14 @@ module KL_mbx_evt
       end
       if (start_w && src_r == SRC_TIMER_S) pend_r[src_slot_r] <= 1'b0;
       // last, so a command wins for the slot's next state; a record made on this edge still posts, with its old tag
-      if (cmd_ok_w) begin
-        armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);
-        pend_r[SW_C'(tmr_slot_i)]  <= 1'b0;
-        if (32'(tmr_op_i) == MBX_TMR_OP_ARM_C) begin
-          tag_r[SW_C'(tmr_slot_i)] <= tmr_tag_i;
-          dl_r[SW_C'(tmr_slot_i)]  <= tmr_deadline_ms_i;
+      for (int s = 0; s < int'(NT_C); s++) begin
+        if (cmd_slot_w[s]) begin
+          armed_r[s] <= cmd_arms_w;
+          pend_r[s]  <= 1'b0;
+          if (cmd_arms_w) begin
+            tag_r[s] <= tmr_tag_i;
+            dl_r[s]  <= tmr_deadline_ms_i;
+          end
         end
       end
     end

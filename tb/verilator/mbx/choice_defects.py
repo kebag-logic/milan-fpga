@@ -46,6 +46,6 @@ ROWS = (
      "ctr_seen_n_w[i][src_bit_r] = !ctr_roll_w;", 0, "J6 an epoch that ends 0 clocks from the post"),
     ("evt-choice-kept-through-reset", "KL_mbx_evt.sv", "      chosen_r   <= 1'b0;\n", "", 0,
      "J8 the next record is the first of a new ring, with its own count"),
-    ("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "occ_r <= tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r];",
-     "occ_r <= tx_head_words_i[16*scan_c_r +: 16] - tail_r[scan_c_r];", 0, "X4 a record's first byte comes"),
+    ("tx-occupancy-of-another-channel", "KL_mbx_tx.sv", "tx_head_words_i[16*ch_r +: 16] - tail_r[ch_r] - ",
+     "tx_head_words_i[16*scan_c_r +: 16] - tail_r[scan_c_r] - ", 0, "X4 a record's first byte comes"),
 )
