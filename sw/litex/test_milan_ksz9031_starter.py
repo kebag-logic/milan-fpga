@@ -30,20 +30,30 @@ and a reset puts every register back, as on the Zynq-7020 test board.
   K10 a PHY that has lost any one setting is set up again, all of it; one that
       lost them while the clock ran is looked at twice before the first write,
       with the pause between
-  K11 one wrong answer changes nothing: whichever read of a look it is, a PHY
-      that holds every setting gets no write, and one that needs them all gets
-      the right transmit clock skew
-
+  K11 one answer that is wrong or has no turnaround bit changes nothing, whichever
+      of the twenty reads of a look it is and whether it shows a lost setting or
+      hides one: a PHY that holds every setting gets no write, one that has lost
+      a setting is set up
   K12 `link` rises only for a link at 1000 Mb/s full duplex, within three polls;
       at 100 Mb/s or half duplex it stays 0, and the mode is right all the same
-  K13 a sustained lost link is reported within a poll; a brief loss can be
-      unobservable if the latch is cleared before a consistent pair; both polls run at the oscillator's three rates
+  K13 a lost link is reported within a poll, also when it is back before the next
+      look; that one is missed only if the first answer after it does not count
+      (K12 and K13 at the oscillator's three rates)
   K14 one answer that the PHY cannot give changes nothing, in register 1 or 31;
-      two in a row, or a PHY that no longer answers, take the link down
+      two in a row, or a PHY that no longer answers, take the link down. Without
+      a cable no answer with a wrong fixed bit keeps the link up
   K15 `link` is 0 whenever `running` is, falls with it at a stop of the clock,
       also during a poll, and a PHY after a reset has none until it says so
   K16 `speed` and `full_duplex` change only while `link` has been 0 for a poll,
-      and `link` rises a poll after them
+      and `link` rises a poll after them; each time `told` flips in the same step,
+      and never twice within a poll
+  K17 two answers in a row decide: equal ones that show a lost setting have the
+      PHY set up, different ones do not, and a PHY that never drives the
+      turnaround bit gets no write and no `running`
+  K18 a PHY reset before any frame of a look and a set-up, or inside it, ends with
+      every setting held at the moment `running` rises
+  K19 `link` falls within two pauses and five frames of a loss or of the PHY's
+      last answer, whatever the moment, also if the first answer does not count
 
 The PHY's own bits change right at the rising edge of MDC: the datasheet's
 delay tMD3 starts at 0 ns, so the starter must have taken the bit before it.
@@ -69,7 +79,9 @@ from platforms.zynq7020_test_board import Platform
 PHY_ADDRESS = 2
 #: The pause between two looks at the link in this test: 2^13 cycles, as long as two frames.
 POLL_BITS = 13
-CHECKS = tuple(f"K{number}" for number in range(1, 17))
+#: The processes that share the cases of one check.
+SIDE_BY_SIDE = 8
+CHECKS = tuple(f"K{number}" for number in range(1, 20))
 
 CELLS = """
 module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; assign O = IO; endmodule
@@ -78,12 +90,12 @@ module IOBUF (input I, output O, inout IO, input T); assign IO = T ? 1'bz : I; a
 #: The board's side of the pins: the pull-up and the PHY's driver.
 WRAPPER = """
 module bench (input boot_clk, input clk125, input phy_drives, input phy_bit, output mdc, output line, output oe,
-  output running, output link, output [1:0] speed, output full_duplex);
+  output running, output link, output [1:0] speed, output full_duplex, output told);
   wire mdio;
   assign mdio = phy_drives ? phy_bit : oe ? 1'bz : 1'b1;
   assign line = oe ? own : phy_drives ? phy_bit : 1'b1;
   wire own;
-  dut u (.boot_clk, .clk125, .oe, .own, .running, .link, .speed, .full_duplex,
+  dut u (.boot_clk, .clk125, .oe, .own, .running, .link, .speed, .full_duplex, .told,
          .eth_mdio1_mdc(mdc), .eth_mdio1_mdio(mdio));
 endmodule
 """
@@ -93,9 +105,35 @@ HARNESS = r"""
 #include "verilated.h"
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <functional>
 #include <map>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 static bool verdict(const char *name, bool ok) { printf("%s %s\n", name, ok ? "PASS" : "FAIL"); return ok; }
+
+static const int PERIODS[] = {30770, 15200, 10256};      // of the oscillator in ps: slowest, nominal, fastest
+
+// Whether every one of `cases` holds, in processes side by side. A process that ends in another way judged nothing.
+static bool each(int cases, const std::function<bool(int)> &holds) {
+  for (int first = 0; first < SIDE_BY_SIDE; first++)
+    if (fork() == 0) {
+      bool ok = true;
+      for (int n = first; n < cases; n += SIDE_BY_SIDE) ok &= holds(n);
+      _exit(!ok);
+    }
+  bool ok = cases > 0;
+  for (int n = 0, status; n < SIDE_BY_SIDE; n++) {
+    if (wait(&status) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) > 1) exit(2);
+    ok &= WEXITSTATUS(status) == 0;
+  }
+  return ok;
+}
+
+// One answer of the PHY that is not right: every bit wrong, the word a PHY has after a reset or when it is set up, or
+// the right word without the turnaround bit driven.
+enum Wrong { FLIPPED, LOST, KEPT, UNDRIVEN };
 
 struct Phy {                                 // management slave, sampled at the rising edge of MDC
   std::map<int, int> reg, mmd;
@@ -103,14 +141,19 @@ struct Phy {                                 // management slave, sampled at the
   int ones = 0, bit = -1, writes = 0, asked = 0, negotiations = 0;
   int settings = 0;                          // writes to any other register than the MMD access pair
   int reads = 0, first_setting = 0;          // answered reads, and how many came before the first setting
-  int misread = -1;                          // the read whose answer arrives with every bit wrong
+  std::map<int, Wrong> wrong;                // the reads, by number, whose answer is not right
+  int reset_frame = -1, reset_bit = 0, frames = 0;      // a reset of 10 us at this bit of this frame, 0 before it
+  int released = 0;                          // resets that are over
+  bool undriven = false;                     // this answer leaves the turnaround bit alone
   bool stopped = false;                      // the 125 MHz output stands still, whatever its register says
   int skew_at_reset = 0x3def;                // MMD register 2.8 as the board's PHYs have it
   std::map<int, int> left;                   // pad skews that differ from the reset values
+  bool never_turns = false;                  // it never drives the turnaround bit
   bool mmd_silent = false, skew_stuck = false, for_nobody = false;       // the last: it answers no read any more
   uint32_t in = 0; uint16_t out = 0;
   bool drives = false, level = true;
   bool link_up = false, link_lost = false;   // the link now, and a loss that register 1 has not told yet
+  enum { RIGHT = -1 };
   std::vector<int> garbled;                  // the next answers of register `garbled_at`, whatever it holds
   int garbled_at = -1, polls = 0;            // `polls`: answers of register 1
   void link(int mode) {                      // register 31's bits 6 to 3 for a link in this mode, or 0 for none
@@ -134,6 +177,13 @@ struct Phy {                                 // management slave, sampled at the
   }
   bool clock_on() { return !reset && !stopped && (mmd[0x20000] & 2); }
   int mmd_at() { return (reg[13] & 31) << 16 | reg[15 + 32]; }
+  int told(Wrong how, int r) {               // the word that is not right, for register `r`
+    if (how == FLIPPED) return ~out & 0xffff;
+    Phy other;
+    if (how == LOST) other.power_up(); else if (how == KEPT) other.set_up(); else return out;
+    other.reg[13] = reg[13]; other.reg[15 + 32] = reg[15 + 32];
+    return other.read(r);
+  }
   int read(int r) { return r == 14 && reg[13] >> 14 == 1 ? mmd[mmd_at()] : reg[r]; }
   void write(int r, int v) {
     writes++;
@@ -146,7 +196,7 @@ struct Phy {                                 // management slave, sampled at the
     reg[r] = r == 0 ? v & ~0x200 : v;        // the request to negotiate clears itself
   }
   void rise(bool line) {
-    if (bit < 0) { if (line) ones++; else if (ones >= 32) { bit = 1; in = 0; } else ones = 0; return; }
+    if (bit < 0) { if (line) ones++; else if (ones >= 32) { bit = 1; in = 0; frames++; } else ones = 0; return; }
     in = in << 1 | line; bit++;
     if (bit == 14) {
       reading = (in >> 10 & 3) == 2; for_me = (in >> 5 & 31) == ADDRESS;
@@ -158,9 +208,13 @@ struct Phy {                                 // management slave, sampled at the
         link_lost = false;
       }
       if (reading && for_me && asked == garbled_at && !garbled.empty()) {
-        out = garbled.front(); garbled.erase(garbled.begin());
+        if (garbled.front() != RIGHT) out = garbled.front();
+        garbled.erase(garbled.begin());
       }
-      if (!reset && reading && for_me && reads++ == misread) out = ~out;
+      undriven = false;
+      if (!reset && reading && for_me && wrong.count(reads++)) {
+        out = told(wrong[reads - 1], asked); undriven = wrong[reads - 1] == UNDRIVEN;
+      }
     }
     if (bit == 32) {
       if (!reading && for_me && (in >> 28 & 1) == 1) write(in >> 18 & 31, in & 0xffff);
@@ -168,7 +222,8 @@ struct Phy {                                 // management slave, sampled at the
     }
   }
   void answer() {                            // right after the rising edge, tMD3 = 0
-    drives = !reset && bit >= 15 && reading && for_me && !(mmd_silent && asked == 14) && !for_nobody;
+    drives = !reset && bit >= (undriven || never_turns ? 16 : 15) && reading && for_me
+             && !(mmd_silent && asked == 14) && !for_nobody;
     level = drives && bit >= 16 ? out >> (31 - bit) & 1 : false;
   }
 };
@@ -178,7 +233,13 @@ struct Board {                               // the starter and its PHY, 1 ns pe
   bool line_kept = true;                     // K4
   int64_t line_change = -1000, mdc_rise = -1000;
   int mdc = 0, line = 1, inputs_before = -1;
+  int64_t reset_ends = -1;
   void step(int64_t ns) {
+    if (phy.reset_frame >= 0 && phy.frames == phy.reset_frame + (phy.reset_bit > 0)
+        && (phy.reset_bit ? phy.bit == phy.reset_bit : phy.bit < 0)) {
+      phy.reset_frame = -1; phy.power_up(); phy.reset = true; reset_ends = ns + 10000;
+    }
+    if (ns == reset_ends) { phy.reset = false; phy.released++; }
     const int inputs = (ns * 1000 % period < period / 2) | (phy.clock_on() && ns % 8 < 4) << 1 | phy.drives << 2
                        | phy.level << 3;
     if (inputs == inputs_before) return;     // nothing can change
@@ -254,13 +315,60 @@ static bool lost_while_running() {
   return ns > 0 && until(b, ns, true, 24000000) > 0 && b.phy.first_setting >= 20 && b.phy.is_set_up();
 }
 
-// K11: the answer to read `n` is wrong. A PHY that holds every setting gets no write; a PHY after a reset is set up.
-static bool misread(int n) {
-  Board held, fresh;
-  held.phy.set_up(); fresh.phy.power_up(); fresh.phy.reset = false;
-  held.phy.misread = fresh.phy.misread = n;
-  return until(held, 0, true, 12000000) > 0 && held.phy.settings == 0 && held.phy.reads >= 21 && held.phy.reads <= 42
-         && until(fresh, 0, true, 12000000) > 0 && fresh.phy.is_set_up();
+// The ten places of a look, each read twice: those of a setting that can be lost, with its value after a reset.
+struct Place { int first_read, mmd, reg, value; };
+static const Place SETTINGS[] = {
+  {8, 0x20008, 0, 0x3def}, {10, 0x20000, 0, 0x0009}, {12, 0x7003c, 0, 0x0006}, {14, 0, 4, 0x01e1}, {16, 0, 9, 0x0300}};
+enum { PLACES = 10, READS = 2 * PLACES };
+
+// K11, K17: a PHY set up but for `gone`, with these wrong answers, is running. Whether it was left alone.
+static bool reached(Phy &phy) { return phy.is_set_up() && phy.wrong.rbegin()->first < phy.reads; }
+static bool left_alone(std::map<int, Wrong> wrong) {
+  Board b; b.phy.set_up(); b.phy.wrong = wrong;
+  return until(b, 0, true, 12000000) > 0 && reached(b.phy) && b.phy.settings == 0 && b.phy.negotiations == 0;
+}
+static bool set_up_once(std::map<int, Wrong> wrong, const Place *gone) {
+  Board b; b.phy.set_up(); b.phy.wrong = wrong;
+  if (gone) (gone->mmd ? b.phy.mmd[gone->mmd] : b.phy.reg[gone->reg]) = gone->value;
+  return until(b, 0, true, 24000000) > 0 && reached(b.phy) && b.phy.negotiations == 1;
+}
+
+static bool one_wrong_answer() {             // K11
+  bool ok = each(3 * READS, [](int n) { return left_alone({{n / 3, (Wrong[]){FLIPPED, LOST, UNDRIVEN}[n % 3]}}); });
+  return ok & each(6 * 5, [](int n) {
+    const Place &gone = SETTINGS[n / 6];
+    return set_up_once({{gone.first_read + n % 2, (Wrong[]){FLIPPED, KEPT, UNDRIVEN}[n / 2 % 3]}}, &gone);
+  });
+}
+
+static bool two_answers() {                  // K17
+  bool ok = each(5, [](int n) {
+    const int first = SETTINGS[n].first_read;
+    return set_up_once({{first, LOST}, {first + 1, LOST}}, nullptr);
+  });
+  ok &= each(2 * PLACES, [](int n) {
+    const int first = n & ~1;
+    return left_alone({{first + n % 2, LOST}, {first + 1 - n % 2, FLIPPED}});
+  });
+  return ok & each(2, [](int fresh) {
+    Board b; b.phy.set_up(); b.phy.never_turns = true;
+    if (fresh) { b.phy.power_up(); b.phy.stopped = false; }
+    return until(b, 0, true, 6000000) < 0 && b.phy.settings == 0 && b.phy.reads > 2;
+  });
+}
+
+// K18: a PHY that needs its settings is reset at one moment of the look, the set-up and the look after it, 93 frames in
+// all, before a frame for an even `n` and inside one for an odd `n`, at another bit each time.
+enum { FRAMES = 93 };
+static bool reset_on_the_way(int n) {
+  Board b; b.phy.power_up(); b.phy.reset = false;
+  b.phy.reset_frame = n / 2; b.phy.reset_bit = n % 2 ? 1 + n / 2 * 7 % 31 : 0;
+  const int64_t ns = until(b, 0, true, 48000000);
+  return ns > 0 && b.phy.released == 1 && b.phy.is_set_up() && b.phy.clock_on();
+}
+static bool undisturbed() {
+  Board b; b.phy.power_up(); b.phy.reset = false;
+  return until(b, 0, true, 12000000) > 0 && b.phy.frames == FRAMES;
 }
 
 // The link as the starter reports it, watched at every step.
@@ -268,7 +376,7 @@ enum { GIGABIT = 0x48, GIGABIT_HALF = 0x40, HUNDRED = 0x28, HUNDRED_HALF = 0x20 
 struct Watch {
   Board b; int64_t ns = 0, poll;             // `poll`: the longest time from one look at the link to the next
   int falls = 0; bool ordered = true, held = true;      // K16, K15
-  int link = 0, mode = 5; int64_t link_fell = 0, mode_changed = 0;
+  int link = 0, mode = 5, told = 0; int64_t link_fell = 0, mode_changed = 0, flipped = -1000000;
   explicit Watch(int period) {
     b.period = period; b.phy.set_up();
     poll = (int64_t(1) << POLL_BITS) * period / 1000 + 5 * 64 * 64 * int64_t(period) / 1000;
@@ -278,8 +386,10 @@ struct Watch {
       b.step(ns);
       const int mode_now = b.t.speed << 1 | b.t.full_duplex;
       held &= b.t.running || !b.t.link;
+      const bool flips = b.t.told != told;
+      if (flips) { ordered &= ns - flipped >= poll / 4; flipped = ns; told = b.t.told; }
       if (mode_now != mode) {
-        ordered &= !link && !b.t.link && ns - link_fell >= poll / 4;
+        ordered &= flips && !link && !b.t.link && ns - link_fell >= poll / 4;
         mode = mode_now; mode_changed = ns;
       }
       if (b.t.link != link) {
@@ -289,6 +399,11 @@ struct Watch {
     }
   }
   bool start() { run(700 * b.period, true); return b.t.running && !link; }
+  // The time from now until the link is down, or -1 when it stays up.
+  int64_t down_after(int64_t limit) {
+    for (const int64_t start = ns; ns - start < limit;) { run(1); if (!link) return ns - start; }
+    return -1;
+  }
   bool up() { b.phy.link(GIGABIT); run(3 * poll); return link && mode == 5; }
 };
 
@@ -312,13 +427,18 @@ static bool link_losses(int period) {        // K13
   bool ok = w.start() && w.up();
   w.b.phy.link(0); w.run(w.poll);
   ok &= !w.link && w.falls == 1 && w.up();
-  w.b.phy.link(0); w.b.phy.link(GIGABIT); w.run(w.poll);     // lost and back before the next look
-  // A latch cleared by the first of a disagreeing pair is not qualified evidence.
-  // The sustained loss above must be reported; this brief loss may be unobservable.
-  const int brief_falls = w.falls;
-  ok &= brief_falls >= 1 && brief_falls <= 2;
-  w.run(2 * w.poll);
-  return ok && w.link && w.falls == brief_falls;
+  for (int first : {0, 1}) {                 // lost and back before the next look, without and with a wrong second answer
+    w.b.phy.link(0); w.b.phy.link(GIGABIT);
+    if (first) { w.b.phy.garbled_at = 1; w.b.phy.garbled = {Phy::RIGHT, 0xffff}; }
+    w.run(w.poll);
+    ok &= w.falls == 2 + first;
+    w.run(2 * w.poll);
+    ok &= w.link && w.falls == 2 + first;
+  }
+  // The one loss that nobody sees: the PHY told it in an answer that does not count.
+  w.b.phy.link(0); w.b.phy.link(GIGABIT); w.b.phy.garbled = {0xffff};
+  w.run(3 * w.poll);
+  return ok && w.link && w.falls == 3 && !w.b.phy.link_lost;
 }
 
 static bool link_misreads() {                // K14
@@ -333,6 +453,21 @@ static bool link_misreads() {                // K14
       ok &= once.link && once.falls == 0 && once.b.phy.garbled.empty();
       ok &= twice.link && twice.falls == 1 && twice.b.phy.garbled.empty();
     }
+  for (int mode : {HUNDRED, HUNDRED_HALF}) {  // one wrong answer that the PHY could give
+    Watch w(15200);
+    ok &= w.start() && w.up();
+    w.b.phy.garbled_at = 31; w.b.phy.garbled = {mode};
+    w.run(3 * w.poll);
+    ok &= w.link && w.falls == 0 && w.b.phy.garbled.empty();
+  }
+  ok &= each(16, [](int bit) {               // no cable, and two answers that say "up" with one fixed bit wrong
+    if (0x0036 >> bit & 1) return true;
+    Watch w(15200);
+    bool held = w.start() && w.up();
+    w.b.phy.link(0); w.b.phy.garbled_at = 1; w.b.phy.garbled = {0x796d ^ 1 << bit, 0x796d ^ 1 << bit};
+    w.run(2 * w.poll);
+    return held && !w.link && w.falls == 1 && w.b.phy.garbled.empty();
+  });
   Watch silent(15200);
   ok &= silent.start() && silent.up();
   silent.b.phy.for_nobody = true; silent.run(silent.poll);
@@ -374,6 +509,20 @@ static bool link_order() {                   // K16: from one mode to the next, 
   return ok;
 }
 
+// K19: at each of 32 moments of a poll the cable is pulled, without and with a wrong first answer, or the PHY falls silent.
+static bool link_in_time(int n) {
+  Watch w(30770);                            // the slowest oscillator
+  // The loss comes right after the second "up": the rest of that frame, two of register 31, the pause, the wrong answer,
+  // the pause, the answer that counts. A frame is 64 periods of MDC and the two cycles between frames.
+  const int64_t bound = (2 * (int64_t(1) << POLL_BITS) + 5 * (64 * 64 + 2)) * w.b.period / 1000;
+  bool ok = w.start() && w.up();
+  w.run(n / 3 * w.poll / 32);
+  if (n % 3 == 2) w.b.phy.for_nobody = true; else w.b.phy.link(0);
+  if (n % 3 == 1) { w.b.phy.garbled_at = 1; w.b.phy.garbled = {0xffff}; }
+  const int64_t after = w.down_after(2 * bound);
+  return ok && after > 0 && after <= bound;
+}
+
 // K1 to K4 with one rate of the oscillator, added to `held`.
 static void bring_up(int period, bool (&held)[4]) {
   Board b; b.period = period; Vbench &t = b.t; Phy &phy = b.phy; phy.power_up();
@@ -404,42 +553,60 @@ static void bring_up(int period, bool (&held)[4]) {
   held[0] &= k1; held[1] &= k2; held[2] &= k3; held[3] &= b.line_kept;
 }
 
+static bool other_skews() {                  // K8
+  bool ok = start(0x3de0, -1) && start(0x3d80, -1) && start(0x3def, 0x3d8f, false, false, {{0x20004, 0xab77}});
+  for (int field = 0; field < 4; field++)    // one step of 0.06 ns on one pin
+    for (int reg : {0x20004, 0x20005, 0x20006}) {
+      if (reg == 0x20004 && field > 1) continue;
+      ok &= start(0x3def, -1, false, false, {{reg, (reg == 0x20004 ? 0x0077 : 0x7777) ^ 1 << 4 * field}});
+    }
+  return ok;
+}
+
+static bool clock_stops() {                  // K9
+  bool ok = kept(15200, {4500000});
+  for (int period : PERIODS) ok &= kept(period, {2000, 118 * period});
+  return ok;
+}
+
+static bool one_lost(int n) {                // K10
+  const int registers[15][3] = {{0x20000, 0, 0x0009}, {0x20008, 0, 0x3def}, {0x7003c, 0, 0x0002}, {0x7003c, 0, 0x0004},
+    {0, 4, 0x0021}, {0, 4, 0x0041}, {0, 4, 0x0081}, {0, 4, 0x0101}, {0, 4, 0x0000}, {0, 9, 0x0300}, {0, 9, 0x0000},
+    {0, 0, 0x0140}, {0, 0, 0x1940}, {0, 0, 0x1540}, {0, 0, 0x5140}};
+  return lost(registers[n][0], registers[n][1], registers[n][2]);
+}
+
 int main() {
   bool held[4] = {true, true, true, true};
-  for (int period : {30770, 15200, 10256}) bring_up(period, held);
+  for (int period : PERIODS) bring_up(period, held);
   bool ok = verdict("K1", held[0]);
   ok &= verdict("K2", held[1]);
   ok &= verdict("K3", held[2]);
   ok &= verdict("K4", held[3]);
-  ok &= verdict("K5", start(0x01ef, 0x018f) && start(0xfdef, 0xfd8f) && start(0x3d8f, 0x3d8f));
-  ok &= verdict("K6", start(0x3cef, -1) && start(0x3dcf, -1));
-  ok &= verdict("K7", start(0x3def, -1, true) && start(0x3def, -1, false, true));
-  bool k8 = start(0x3de0, -1) && start(0x3d80, -1) && start(0x3def, 0x3d8f, false, false, {{0x20004, 0xab77}});
-  for (int field = 0; field < 4; field++)    // one step of 0.06 ns on one pin
-    for (int reg : {0x20004, 0x20005, 0x20006}) {
-      if (reg == 0x20004 && field > 1) continue;
-      k8 &= start(0x3def, -1, false, false, {{reg, (reg == 0x20004 ? 0x0077 : 0x7777) ^ 1 << 4 * field}});
-    }
-  ok &= verdict("K8", k8);
-  bool k9 = kept(15200, {4500000});
-  for (int period : {30770, 15200, 10256}) k9 &= kept(period, {2000, 118 * period});
-  ok &= verdict("K9", k9);
-  bool k10 = lost_while_running() && lost(0x20000, 0, 0x0009) && lost(0x20008, 0, 0x3def);
-  for (int value : {0x0002, 0x0004}) k10 &= lost(0x7003c, 0, value);
-  for (int value : {0x0021, 0x0041, 0x0081, 0x0101, 0x0000}) k10 &= lost(0, 4, value);
-  for (int value : {0x0300, 0x0000}) k10 &= lost(0, 9, value);
-  for (int value : {0x0140, 0x1940, 0x1540, 0x5140}) k10 &= lost(0, 0, value);
-  ok &= verdict("K10", k10);
-  bool k11 = true;
-  for (int n = 0; n < 20; n++) k11 &= misread(n);
-  ok &= verdict("K11", k11);
-  bool k12 = true, k13 = true;
-  for (int period : {30770, 15200, 10256}) { k12 &= link_modes(period); k13 &= link_losses(period); }
-  ok &= verdict("K12", k12);
-  ok &= verdict("K13", k13);
-  ok &= verdict("K14", link_misreads());
-  ok &= verdict("K15", link_with_running());
-  ok &= verdict("K16", link_order());
+  const std::vector<std::pair<const char *, std::function<bool()>>> others = {
+    {"K5", [] { return start(0x01ef, 0x018f) && start(0xfdef, 0xfd8f) && start(0x3d8f, 0x3d8f); }},
+    {"K6", [] { return start(0x3cef, -1) && start(0x3dcf, -1); }},
+    {"K7", [] { return start(0x3def, -1, true) && start(0x3def, -1, false, true); }},
+    {"K8", other_skews},
+    {"K9", clock_stops},
+    {"K10", [] { return lost_while_running() && each(15, one_lost); }},
+    {"K11", one_wrong_answer},
+    {"K12", [] { return each(3, [](int n) { return link_modes(PERIODS[n]); }); }},
+    {"K13", [] { return each(3, [](int n) { return link_losses(PERIODS[n]); }); }},
+    {"K14", link_misreads},
+    {"K15", link_with_running},
+    {"K16", link_order},
+    {"K17", two_answers},
+    {"K18", [] { return undisturbed() && each(2 * FRAMES, reset_on_the_way); }},
+    {"K19", [] { return each(3 * 32, link_in_time); }},
+  };
+  std::vector<pid_t> judges;                 // one process for each check
+  for (const auto &check : others) { judges.push_back(fork()); if (!judges.back()) _exit(!check.second()); }
+  for (size_t n = 0; n < others.size(); n++) {
+    int status;
+    if (waitpid(judges[n], &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) > 1) exit(2);
+    ok &= verdict(others[n].first, WEXITSTATUS(status) == 0);
+  }
   return !ok;
 }
 """
@@ -465,15 +632,18 @@ class Bench(Module):
         self.link = Signal()
         self.speed = Signal(2)
         self.full_duplex = Signal()
+        self.told = Signal()
         self.submodules.starter = starter = QuickStarter(
             platform.request("eth_mdio", 1), self.clk125, self.boot_clk, PHY_ADDRESS)
         self.comb += [self.running.eq(starter.running), self.oe.eq(starter.frames.mdio_oe),
                       self.own.eq(starter.frames.mdio_o), self.link.eq(starter.link),
-                      self.speed.eq(starter.speed), self.full_duplex.eq(starter.full_duplex)]
+                      self.speed.eq(starter.speed), self.full_duplex.eq(starter.full_duplex),
+                      self.told.eq(starter.told)]
 
     def ios(self) -> set[Signal]:
         """The plain signals, for the generated module's port list."""
-        return {self.boot_clk, self.clk125, self.oe, self.own, self.running, self.link, self.speed, self.full_duplex}
+        return {self.boot_clk, self.clk125, self.oe, self.own, self.running, self.link, self.speed, self.full_duplex,
+                self.told}
 
 
 def generate() -> str:
@@ -487,7 +657,8 @@ def generate() -> str:
 def check(verilog: str, harness: str, work: Path) -> dict[str, bool]:
     """Run the harness on the starter's Verilog: the verdict of each check."""
     sources = {"bench.v": WRAPPER, "dut.v": verilog, "cells.v": CELLS,
-               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS)).replace("POLL_BITS", str(POLL_BITS))}
+               "main.cpp": harness.replace("ADDRESS", str(PHY_ADDRESS)).replace("POLL_BITS", str(POLL_BITS))
+               .replace("SIDE_BY_SIDE", str(SIDE_BY_SIDE))}
     return simulate(work, sources, CHECKS)[0]
 
 
