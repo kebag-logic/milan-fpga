@@ -758,7 +758,7 @@ def self_test(work: Path) -> bool:
         ({"K16"}, "another speed set without a flip", "told1 <= (~told1);", "told1 <= told1;"),
     )
     harness = (                            # the same with a text of the PHY's model
-        ({"K4"}, "a PHY that answers one bit early", "drives = !reset && bit >= 15", "drives = !reset && bit >= 14"),
+        ({"K4"}, "a PHY that answers one bit early", "? 16 : 15)", "? 16 : 14)"),
     )
     runs = [(checks, what, generate_with(change), HARNESS) for checks, what, change in constants]
     runs += [(checks, what, planted(good, old, new), HARNESS) for checks, what, old, new in texts]
@@ -771,8 +771,10 @@ def self_test(work: Path) -> bool:
 
 
 def planted(verilog: dict[str, str], old: str, new: str) -> dict[str, str]:
-    """The Verilog of each part with every `old` as `new`."""
-    return {name: replaced(text, old, new) for name, text in verilog.items()}
+    """The Verilog of the parts that have `old`, with `new` there; the waits are not the same in both."""
+    if not any(old in text for text in verilog.values()):
+        raise RuntimeError(f"nothing to plant: {old!r}")
+    return {name: text.replace(old, new) for name, text in verilog.items()}
 
 
 def generate_with(change: dict[str, object]) -> dict[str, str]:

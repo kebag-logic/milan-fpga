@@ -197,6 +197,45 @@ puts {scoped exception and wrong-name controls PASS}
     print(result.stdout.strip())
 
 
+def test_held_word() -> None:
+    """The bits of a held word are bounded, and a build with other than the expected registers of one stops."""
+    script = (HELD_WORD_STUB + "\nsource {" + str(ROOT / "sw/litex/clock_constraints.tcl") + "}\n" + r'''
+kl_held_word_constraints oscillator 3
+require {$emitted eq {{8.000 -datapath_only -from boot -to {a/D b/D c/D}}}} "wrong bound: $emitted"
+foreach found {{} {a b} {a b c d}} {
+    set marked $found
+    set emitted {}
+    require {[catch {kl_held_word_constraints oscillator 3} message]} "[llength $found] registers accepted"
+    require {[string match "*expected 3 registers of a held word, got [llength $found]*" $message]} "wrong refusal"
+    require {![llength $emitted]} "a bound after a refusal"
+}
+set marked {a b c}
+require {[catch {kl_held_word_constraints renamed 3}]} "a net without a clock accepted"
+puts {held word controls PASS}
+''')
+    result = subprocess.run(["tclsh"], input=script, text=True, capture_output=True, timeout=30, check=False)
+    assert result.returncode == 0 and not result.stderr, result.stdout + result.stderr
+    assert "controls PASS" in result.stdout, result.stdout
+    print(result.stdout.strip())
+
+
+HELD_WORD_STUB = r'''
+set emitted {}
+set marked {a b c}
+proc get_nets {name} {return $name}
+proc get_clocks {option net} {return [expr {$net eq "oscillator" ? "boot" : ""}]}
+proc get_cells {args} {return [expr {"kl_held_word == TRUE" in $args ? $::marked : ""}]}
+proc get_pins {args} {
+    if {"REF_PIN_NAME == D" ni $args} {error "other pins than D"}
+    return [lmap cell [lindex $args 1] {string cat $cell /D}]
+}
+proc set_max_delay {args} {lappend ::emitted $args}
+proc require {condition message} {
+    if {![uplevel 1 [list expr $condition]]} {error [uplevel 1 [list subst $message]]}
+}
+'''
+
+
 SERVO_STUB = r'''
 set emitted {}
 set stages {sv/psrst_sync_r_reg[0] sv/psrst_sync_r_reg[1]}
@@ -478,6 +517,7 @@ if __name__ == "__main__":
     test_crg_audio_rate()
     test_generated_constraints()
     test_scoped_exceptions()
+    test_held_word()
     test_servo_reset_sync()
     test_routed_timing()
     test_coverage_gate()

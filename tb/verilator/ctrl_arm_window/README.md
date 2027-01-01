@@ -63,6 +63,7 @@ Two waits of the image are shortened, because together they last 0.2 s: those of
 | I6 | the PHY's link goes to 100 Mb/s and back to 1000: `MAC_STATUS` follows, with the link down at 100, the mailbox's `LINK` reads the same and has one event for each change; the registers' interrupt for another speed reaches the ARM's first interrupt input and falls once it is served, both times; without a cable the link is down too |
 | I7 | bursts pass the pins of the processing system, each with an ID of its own: every word is the right one, the registers take each written one, and the last beat is marked. Reads: 2, 3, 5, 9 and 16 words at rising addresses and at one, 4 and 8 wrapping. Writes: the same five lengths at one address, 2 rising, 2 wrapping. Reads of bytes and of half words pass too, one alone and 16 in a burst; a store of one byte alone, and the bursts of W4, change nothing and are counted |
 | I8 | a new value written to the stream's memory around the end of a frame reads back. The bench asks for the write from 10 octets before the end to 60 after it, 8 ns later each time, and the bus rounds each to its clock; at least one of these writes had to wait for the receive monitor, which writes the memory itself then. The monitor's writes are not lost either: each frame is counted, and no counter of the stream's events moves |
+| I9 | while the PHY's link goes through six modes, four times, `MAC_STATUS` shows at every clock of the registers the mode before or the one after, changes once, and has the link down then. The upper bit of the speed reaches that clock up to 10 ns after the others |
 
 The image's checks run in the order I2, I1, I7, I3, I4, I8, I6, I5.
 In every check each answer is also held against the oldest open access with its ID: an answer to no access, a wrong mark on a last beat and an answer other than OKAY are findings.
@@ -109,7 +110,7 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | the window's interrupt cut at the processing system | I6 |
 | the registers' interrupt cut before the window | I6 |
 | the length of a read not connected to the processing system | I7 |
-| the length of a write not connected to the processing system, which blocks the port for good | I7, I3, I4, I8, I6, I5 |
+| the length of a write not connected to the processing system, which blocks the port for good | I7, I3, I4, I8, I6, I9, I5 |
 | the kind of a burst not connected to the processing system | I7 |
 | one of the two size bits of a read not connected to the processing system | I7 |
 | a read at one address taken for a rising one at the processing system | I7 |
@@ -127,8 +128,10 @@ The last five are defects of the bench itself: a stimulus that is not what its c
 | the port not held without the 125 MHz | I5 |
 | every clock made from the PHY's 125 MHz | I5 |
 | the PHY set up again after a short stop of its clock | I5 |
-| the link always reported up | I5, I6 |
-| the link's speed always reported as 1000 Mb/s | I6 |
+| the link always reported up | I5, I6, I9 |
+| the link's speed always reported as 1000 Mb/s | I6, I9 |
+| speed and duplex taken at every clock, not when all their bits are there | I9 |
+| the duplex a clock ahead of the speed | I9 |
 | the first access after 1200 clocks | I2 |
 | the receive clock goes on when it is told to stop | I3, I4 |
 | the receive clock stops between two frames | I4 |

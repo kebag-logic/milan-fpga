@@ -484,6 +484,7 @@ PLANTS = (
           "AsyncResetSynchronizer(self.cd_eth_tx, reset),", ""),
     Plant("a stream call with a bracket before its direction", SOC, '"ctl_rx_cdc", [("data", 8)]',
           '"other_cdc", [("data", len(held))]'),
+    Plant("a held word into another domain", SOC, "told, milan_cd, reset=0b110)", "told, 'sys', reset=0b110)"),
     Plant("a stream whose direction is a variable", SOC, "milan_cd, to_datapath=False)\n        tx =",
           "milan_cd, to_datapath=way)\n        tx =", refused="the direction of _axis_dp_cdc"),
     Plant("a part without a reader", SOC, IRQ, "self.irq_cdc = BusSynchronizer(1, dp.milan_cd, 'sys')",
