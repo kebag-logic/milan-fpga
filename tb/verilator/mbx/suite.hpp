@@ -155,6 +155,7 @@ class Suite {
         check_epoch_end();
         check_event_room();
         check_event_reset();
+        check_passed_deadlines();
         check_tx_record_clocks();
         ck_.dec("no bus access went unanswered in the event timing checks", b_.bus_timeouts, 0);
     }
@@ -421,6 +422,7 @@ class Suite {
     void check_epoch_end();
     void check_event_room();
     void check_event_reset();
+    void check_passed_deadlines();
     void check_tx_record_clocks();
     //! Clocks from the posting clock that a command or a write must have been made in.
     static constexpr int kAroundThePost[] = {-2, -1, 0, 1, 2};

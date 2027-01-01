@@ -205,7 +205,7 @@ filter table. Register offsets and field positions are the generated
 | X2 | MRP first, then commit order across the other channels (#1109): ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave 1, 1, 2; after an SRP frame, AECP, ACMP, ADP leave as committed; SEQ 0xFFFF before 0x0000; equal SEQs by channel index, not from the channel served last; behind a stalled ACMP frame, two SRP records committed after ACMP, AECP and MAAP records leave next, the rest as committed, every frame whole |
 | X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole. A reset while an AECP frame is part sent: nothing leaves after it until a record is committed, no byte of the cut frame leaves again, and an ADP frame part sent then, with ACMP and SRP records committed behind it, leaves as ADP, SRP and ACMP, each whole |
 | X4 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): on every channel a record's first byte comes the clocks after `TX_HEAD` that its reads take; a second record committed on the channel in each clock of the first one's scan, reads and check: both leave whole, `TX_ERR` stays 0 |
-| J0 to J8 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
+| J0 to J9 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8); which deadlines passed, on both sides of 2^31 ms (J9). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
 | E0 to E3 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting; the register LINK reads each interface's level (E3, #1321) |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
@@ -240,7 +240,7 @@ master (AW and W together, BREADY and RREADY high) never exercises:
 The host test runs the same `suite.hpp` on the firmware's mailbox model
 ([`sw/firmware/ctrl/test`](../../../sw/firmware/ctrl/README.md), arm
 `model`), so the model and the RTL answer to one set of expectations; only
-Q18 to Q23, T0 to T2, J0 to J8 and X4 are the RTL's alone.
+Q18 to Q23, T0 to T2, J0 to J9 and X4 are the RTL's alone.
 `run-if2` does the same on two interfaces with the RTL and the model built
 against one generated header.
 
@@ -343,6 +343,7 @@ suite itself. Two arms change a header of the bench, not the RTL.
 | `evt-posts-a-choice-twice` | the choice stands after its post | J0, nothing else is written |
 | `evt-cancelled-timer-posts` | a cancel in the choice clock is not seen | J4, no record |
 | `evt-rearmed-timer-posts-the-new-tag` | a second arm in the choice clock posts at once with its tag | J4, no record before its deadline |
+| `evt-deadline-without-its-top-bit` | the deadline comparison leaves out the deadline's bit 31 | J9, 2^31 ms |
 | `evt-tick-posts-after-its-end` | the tick switched off in the choice clock still posts, with the count 0 | J5, nothing |
 | `evt-epoch-end-forgets-the-post` | a post in an epoch's last clock counts in neither epoch | J6, one record in each epoch |
 | `evt-choice-kept-through-reset` | a reset keeps the choice | J8, the first record of a new ring |

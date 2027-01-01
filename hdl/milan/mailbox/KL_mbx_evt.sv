@@ -76,6 +76,13 @@ module KL_mbx_evt
                        && (32'(tmr_op_i) == MBX_TMR_OP_ARM_C || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
   assign tmr_bad_p_o = tmr_cmd_p_i && !cmd_ok_w;
 
+  // The deadline passed if NOW_MS is less than 2^31 ms behind it, modulo 2^32: the sign of the difference. A comparison of
+  // the lower 31 bits gives the borrow into that sign on half the carry chain of the subtraction.
+  logic [31:0] scan_dl_w;   //! the deadline of the slot that is looked at
+  logic        due_w;       //! that deadline passed
+  assign scan_dl_w = dl_r[scan_r];
+  assign due_w     = (now_ms_i[30:0] >= scan_dl_w[30:0]) ^ now_ms_i[31] ^ scan_dl_w[31];
+
   // ---- which source posts next: the first in this list that has something ----
   typedef enum logic [2:0] {SRC_LINK_S, SRC_GM_S, SRC_TIMER_S, SRC_TICK_S, SRC_AMAP_S, SRC_AVB_S, SRC_ASP_S,
                             SRC_CTR_S} src_t;
@@ -295,7 +302,7 @@ module KL_mbx_evt
       end
     end else begin
       scan_r <= (32'(scan_r) == NT_C - 1) ? '0 : scan_r + SW_C'(1);
-      if (armed_r[scan_r] && $signed(now_ms_i - dl_r[scan_r]) >= 0) begin
+      if (armed_r[scan_r] && due_w) begin
         armed_r[scan_r] <= 1'b0;
         pend_r[scan_r]  <= 1'b1;
       end

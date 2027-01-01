@@ -13,6 +13,7 @@
 //   J6  the holdoff epoch that ends there
 //   J7  EVT_TAIL written there, out of the ring's range and in it
 //   J8  a reset there
+//   J9  which deadlines passed
 //   X4  a transmit record: the clock of its first byte, on every channel, and a second commit while it is checked
 //
 // The clocks are counted from the cause at the mailbox's own pins. A pulse in clock c is a count in clock c + 1. The
@@ -459,6 +460,29 @@ void Suite<Bench, Check>::check_event_reset() {
         ck_.that(("J8 the next record is the first of a new ring, with its own count" + at).c_str(),
                  whole && after == EventRecords{{83 - 60, {ev_word0(type, i, 0), 1, 0, 0}}});
     }
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_passed_deadlines() {
+    constexpr std::uint32_t kNow = 5;
+    constexpr std::uint32_t kHalf = 0x80000000u;
+    const std::pair<std::uint32_t, bool> deadlines[] = {
+        {kNow, true},          {kNow + 1u, false},          {kNow - 1u, true},          {0, true},
+        {0xFFFFFFFFu, true},   {kHalf - 1u, false},         {kHalf, false},             {kNow + kHalf - 1u, false},
+        {kNow + kHalf, false}, {kNow + kHalf + 1u, true},   {0xFFFFFFFFu - kNow, true}, {kNow + 0x100u, false}};
+    bool right = true;
+    for (const auto& [deadline, passed] : deadlines) {
+        restart_link_down();
+        b_.ms(kNow);
+        wr(MBX_REG_TMR_DEADLINE, deadline);
+        wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 1, 0xD1));
+        b_.idle(MBX_N_TIMERS + 8u);
+        const auto e = take_event();
+        right = right && (passed ? e == std::vector<std::uint32_t>{ev_word0(MBX_EV_TYPE_TIMER, 0, 0), timer_word1(1, 0xD1),
+                                                                   deadline, kNow}
+                                 : e.empty());
+    }
+    ck_.that("J9 a deadline passed if NOW_MS is less than 2^31 ms behind it, modulo 2^32: twelve deadlines", right);
 }
 
 template <class Bench, class Check>
