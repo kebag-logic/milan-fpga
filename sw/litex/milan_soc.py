@@ -98,6 +98,7 @@ from typing import Any, NamedTuple
 # the firmware host test use, so the three cannot read the overlay apart.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import ctrl_crossing
+from reset_line import add_reset_line_check
 from nvm_shape import binding_base, firmware_constants, layout_version
 from nvm_klj3 import split_constants
 from nvm_contract import Donor as NvmDonor, Shape as NvmShape
@@ -339,7 +340,11 @@ class _CRG(LiteXModule):
         # PTP_INCR, the /48000 media-tick Bresenhams, CBS slopes, QTICK)
         # kept assuming the request: a silent 1 %-class detune of timestamps
         # and pacing. margin=0 = exact division or a loud elaboration error.
-        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0)
+        # reset_buf: the system reset goes to every register of this clock. Over ordinary wiring that net alone was the
+        # slowest path of every image (#1435), so a global buffer behind its last flip-flop puts it on a global line.
+        # It adds no flip-flop: the reset begins and ends in the same cycle, and its path is still timed.
+        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0, reset_buf="bufg")
+        add_reset_line_check(platform, self.cd_sys)
         self.eth_bounded_clocks = [pll.clkouts[pll.nclkouts - 1].clk]
         self.eth_async_clocks = []
         platform.add_false_path_constraints(self.cd_sys.clk, pll.clkin)
@@ -5709,6 +5714,8 @@ def main() -> None:
         # 20 ns, so the reset stops being a timing constraint DETERMINISTICALLY (not placer
         # luck)  -  the same pattern LiteX already uses for the CBS slope path above. (The sys
         # clock is raised separately via --sys-clk-freq.)
+        # Since #1435 the reset is on a global line (_CRG), and no longer needs the second cycle. The exception stays
+        # until the builds that use this flag have been measured without it.
         soc.platform.add_platform_command("set_multicycle_path 2 -setup -through [get_nets sys_rst]")
         soc.platform.add_platform_command("set_multicycle_path 1 -hold  -through [get_nets sys_rst]")
     builder = Builder(soc, **builder_argdict(args))
