@@ -434,7 +434,7 @@ def self_test(work: Path) -> bool:
                for name, what, part, old, new in plants]
     with patch.object(milan_soc, "refuse_fabric_cpu"):
         results.append(caught("the builder does not ask for the chip", check(good), {"A5"}))
-    for rule, fails in (("refuse", {"A13"}), ("refuse_audio", {"A13", "A15"}), ("refuse_tdm_switches", {"A13"}),
+    for rule, fails in (("refuse", {"A13", "A16"}), ("refuse_audio", {"A13", "A15"}), ("refuse_tdm_switches", {"A13"}),
                         ("refuse_master_without_tdm", {"A13"}), ("refuse_entity", {"A15"})):
         with patch.object(milan_zynq_config, rule):
             results.append(caught(f"a configuration taken in silence: no {rule}", check(good), fails))
