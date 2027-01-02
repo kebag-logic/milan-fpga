@@ -21,6 +21,7 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A12 the build and Vivado's log say which of the two images it is, and which corrections it leaves out
   A13 a switch that the image cannot honour stops the build, by its name
   A14 the audio clock runs the TDM bus in both images
+  A15 of the configurations in configs/, the image takes and refuses those that COMMITTED says; a new one needs a row
 
 --self-test plants a defect for each check and expects exactly that check to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -87,6 +88,21 @@ REFUSALS = (
     (TDM_BUS, ("--audio-fs-hz", "96000"), "--audio-fs-hz 96000 needs"),
     (TDM_BUS, ("--audio-word-bits", "16"), "--audio-word-bits 16 needs"),
 )
+#: The configurations in configs/, each with what its refusal names; None is taken. configs/host has no gateware.
+COMMITTED = {
+    "endstation_arty_4x4": milan_zynq_config.SHAPE,
+    "endstation_arty_8ch": milan_zynq_config.SHAPE,
+    "endstation_arty_current": milan_zynq_config.SHAPE,
+    "endstation_ax7101_1x1_tdm8": None,
+    "endstation_ax7101_8x8": "--audio-interface tdm32 at 48000 Hz",
+}
+
+
+class Configuration(NamedTuple):
+    """What the image reads of a configuration."""
+
+    switches: list[str]     # as the builder writes them
+    shape: str              # the entity's
 
 
 class Image(NamedTuple):
@@ -100,8 +116,13 @@ class Image(NamedTuple):
     test_tcl: str
     test_log: str
     channels: int           # of the entity's Stream Output
-    switches: list[str]     # the configuration's, as the builder writes them
     device: str
+    committed: dict[str, Configuration]     # those in configs/, by name
+
+    @property
+    def switches(self) -> list[str]:
+        """Those of the exported configuration."""
+        return self.committed[CONFIG.stem].switches
 
 
 def export_one(work: Path, entity: Path, kind: str) -> list[str]:
@@ -124,13 +145,22 @@ def output_channels(entity: Path) -> int:
     return int(str(formats[0]), 16) >> 22 & 0x3FF
 
 
+def committed_configurations() -> dict[str, Configuration]:
+    """Every configuration in configs/, in the split placement. Nothing is written to the checkout."""
+    found = {}
+    for path in sorted(CONFIG.parent.glob("*.yaml")):
+        config = eb.with_placement(eb.load_config(str(path)), "split")
+        found[path.stem] = Configuration(eb.emit_soc_argv(config),
+                                         eb.emit_adp_shape_svh(config, eb.emit_aem_overlay(config)))
+    return found
+
+
 def export(work: Path) -> Image:
     """Both images' files, exported as a user does."""
     with entity_files(work) as entity, ThreadPoolExecutor() as pool:
         standard, test = pool.map(lambda kind: export_one(work, entity, kind), ("standard", "test"))
-        switches = json.loads((entity / "soc_params.json").read_text(encoding="utf-8"))["argv"]
         channels = output_channels(entity)
-    return Image(*standard, test[0], test[1], test[3], channels, switches, Platform().device)
+    return Image(*standard, test[0], test[1], test[3], channels, Platform().device, committed_configurations())
 
 
 def datapath_parameters(verilog: str) -> dict[str, int]:
@@ -178,27 +208,43 @@ def kind_told(log: str, tcl: str, switches: list[str], test_image: bool) -> bool
             and f"not in this image: {', '.join(dropped)}; " in log)
 
 
-def refused(work: Path, switches: list[str], change: tuple) -> bool:
-    """Whether the configuration with one switch changed stops the build, and the message names that switch."""
-    out, put_in, name = change
+def refusal(config: Configuration) -> str | None:
+    """What the image says when it refuses this configuration; None when it takes it."""
+    with tempfile.TemporaryDirectory(prefix="config_") as name:
+        work = Path(name)
+        (work / "soc_params.json").write_text(json.dumps({"argv": config.switches}), encoding="utf-8")
+        (work / milan_zynq_config.RTL_SHAPE.name).write_text(config.shape, encoding="utf-8")
+        try:
+            milan_zynq_config.image_options(name, test_image=False)
+        except (SystemExit, ValueError) as stop:
+            return str(stop)
+    return None
+
+
+def judged(config: Configuration, named: str | None) -> bool:
+    """Whether the image takes the configuration, or refuses it and names `named`."""
+    said = refusal(config)
+    return said is None if named is None else said is not None and named in said
+
+
+def changed(config: Configuration, out: tuple, put_in: tuple) -> Configuration:
+    """The configuration with the switches `out` replaced by `put_in`."""
+    switches = config.switches
     at = switches.index(out[0]) if out else len(switches)
     if tuple(switches[at:at + len(out)]) != out:
         raise RuntimeError(f"the configuration does not have {' '.join(out)}")
-    (work / "soc_params.json").write_text(
-        json.dumps({"argv": [*switches[:at], *put_in, *switches[at + len(out):]]}), encoding="utf-8")
-    try:
-        milan_zynq_config.image_options(str(work), test_image=False)
-    except (SystemExit, ValueError) as refusal:
-        return name in str(refusal)
-    return False
+    return config._replace(switches=[*switches[:at], *put_in, *switches[at + len(out):]])
 
 
-def refusals_right(switches: list[str]) -> bool:
+def refusals_right(config: Configuration) -> bool:
     """Whether the configuration is taken as it is, and with each change of REFUSALS refused."""
-    with tempfile.TemporaryDirectory(prefix="switches_") as name:
-        work = Path(name)
-        unchanged = ((), (), "")
-        return not refused(work, switches, unchanged) and all(refused(work, switches, row) for row in REFUSALS)
+    return judged(config, None) and all(judged(changed(config, out, put_in), named) for out, put_in, named in REFUSALS)
+
+
+def committed_right(committed: dict[str, Configuration]) -> bool:
+    """Whether each configuration in configs/ has the result that COMMITTED says."""
+    return committed.keys() == COMMITTED.keys() and all(
+        judged(config, COMMITTED[name]) for name, config in committed.items())
 
 
 def tdm_clocked(verilog: str) -> bool:
@@ -265,8 +311,9 @@ def check(image: Image) -> dict[str, bool]:
         "A11": all(small_design_asked(tcl) for tcl in (image.tcl, image.test_tcl)),
         "A12": kind_told(image.log, image.tcl, image.switches, False)
                and kind_told(image.test_log, image.test_tcl, image.switches, True),
-        "A13": refusals_right(image.switches),
+        "A13": refusals_right(image.committed[CONFIG.stem]),
         "A14": all(tdm_clocked(verilog) for verilog in (image.verilog, image.test_verilog)),
+        "A15": committed_right(image.committed),
     }
 
 
@@ -329,9 +376,12 @@ def self_test(work: Path) -> bool:
                for name, what, part, old, new in plants]
     with patch.object(milan_soc, "refuse_fabric_cpu"):
         results.append(caught("the builder does not ask for the chip", check(good), {"A5"}))
-    for rule in ("refuse", "refuse_audio", "refuse_tdm_switches", "refuse_master_without_tdm"):
+    for rule, fails in (("refuse", {"A13"}), ("refuse_audio", {"A13", "A15"}), ("refuse_tdm_switches", {"A13"}),
+                        ("refuse_master_without_tdm", {"A13"}), ("refuse_entity", {"A15"})):
         with patch.object(milan_zynq_config, rule):
-            results.append(caught(f"a switch taken in silence: no {rule}", check(good), {"A13"}))
+            results.append(caught(f"a configuration taken in silence: no {rule}", check(good), fails))
+    unseen = good._replace(committed={**good.committed, "endstation_new": good.committed[CONFIG.stem]})
+    results.append(caught("a new configuration without a stated result", check(unseen), {"A15"}))
     return all(results)
 
 

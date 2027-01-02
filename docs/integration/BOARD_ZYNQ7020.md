@@ -21,8 +21,9 @@ You need the LiteX environment, Vivado 2026.1 and OpenOCD.
 Vivado needs its Zynq-7000 devices.
 [Prerequisites](../../README.md#prerequisites--by-what-you-actually-want-to-do) tells how to install the first two.
 
-Copy a configuration with one stream each way.
-[`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml) is one.
+Copy [`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml).
+It has one stream each way, and it is the one configuration in `configs/` that these images take.
+[Section 7](#7-standard-image-and-test-image) says why they refuse the others.
 Set `platform.mac_address` in the copy.
 Each board on one network needs its own address.
 The copy keeps its name, here `CONFIG`.
@@ -229,7 +230,7 @@ There is no processor in the fabric.
 **State:** Vivado builds both images of [section 7](#7-standard-image-and-test-image), and they meet their timing.
 No board has run them.
 
-It takes the entity files of any configuration with one stream each way, like the image above.
+It takes the same configuration as the image above.
 There is no configuration of this board's own yet.
 
 ```
@@ -298,5 +299,16 @@ On the board write 3 to `0x90000870` while no stream runs, then read `0x90000880
 The test image answers `0x0000FFFF`, the standard image 0.
 
 **A refused configuration:** the build stops at a switch that these images cannot honour, and names it.
-Examples are an all-fabric placement, a datapath clock other than 50 MHz, and a TDM bus with more than 8 slots.
+Examples are an all-fabric placement, a datapath clock other than 50 MHz, and a TDM bus that needs a clock of its own.
+For a configuration in `configs/` the RTL includes the entity's shape from `hdl/common/gen/adp_shape_defaults.svh`.
+The build stops when that shape is another configuration's.
+
+| Configuration in `configs/` | Result |
+|---|---|
+| `endstation_ax7101_1x1_tdm8` | builds |
+| `endstation_ax7101_8x8` | refused: its TDM32 bus needs a clock of 98.304 MHz |
+| `endstation_arty_current`, `endstation_arty_4x4`, `endstation_arty_8ch` | refused: the entity has another shape |
+
+A configuration outside `configs/` brings its own shape.
+Vivado has built no other shape than that of `endstation_ax7101_1x1_tdm8`.
 [`milan_zynq_config.py`](../../sw/litex/milan_zynq_config.py) has the rules.

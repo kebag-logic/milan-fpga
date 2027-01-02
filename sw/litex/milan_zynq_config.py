@@ -12,7 +12,7 @@ each switch falls in one of these groups:
              filter, which no image has
   dropped    the gPTP latency corrections: they are measured on the other board's PHY
 
-Any other switch stops the build, by its name.
+Any other switch stops the build, by its name. So does a configuration whose entity is not the one that the RTL has.
 """
 
 import argparse
@@ -20,17 +20,21 @@ import json
 from pathlib import Path
 from typing import Any
 
-from milan_soc import (AUDIO_IF_SLOTS, argument_parser, audio_tdm_clock_hz, datapath_options,
+from milan_soc import (AUDIO_IF_SLOTS, REPO_ROOT, argument_parser, audio_tdm_clock_hz, datapath_options,
                        refuse_master_without_tdm, refuse_tdm_switches)
 
 TAKEN = ("num_streams", "audio_interface", "audio_interface_master", "audio_interface_render", "audio_fs_hz",
          "audio_word_bits", "talker_wire_chans", "input_loopback_lane", "no_i2s_playback", "no_render_lpf")
-OTHER_BOARD = ("board", "gtx_tx_invert", "floorplan", "eth_port", "cpu", "software_profile", "xlen", "full",
-               "with_spiflash", "flashboot", "timing_opt", "l2_bytes", "uart_baudrate", "cpu_count", "ctrl_firmware")
+OTHER_BOARD = ("board", "sys_clk_freq", "gtx_tx_invert", "floorplan", "eth_port", "cpu", "software_profile", "xlen",
+               "full", "with_spiflash", "flashboot", "timing_opt", "l2_bytes", "uart_baudrate", "cpu_count",
+               "ctrl_firmware")
 DECIDED = ("no_latency_taps", "no_datapath_probes", "loopback_lane", "no_rx_mac_filter")
 UNCALIBRATED = ("gptp_ingress_lat_ns", "gptp_egress_lat_ns")
 #: The switches with one value that these images can build.
 REQUIRED = {"milan_clk_freq": 50e6, "fabric_gptp": True, "ctrl_mailbox": True}
+#: The entity's shape: how many streams, maps and names it has. The RTL includes this file.
+SHAPE = "gen/adp_shape_defaults.svh"
+RTL_SHAPE = REPO_ROOT / "hdl/common" / SHAPE
 
 
 def add_test_image_switch(parser: argparse.ArgumentParser) -> None:
@@ -79,6 +83,24 @@ def refuse_audio(args: argparse.Namespace) -> None:
                          f"{args.audio_fs_hz} Hz: that bus needs a clock of {clock} Hz of its own")
 
 
+def shape_statements(header: Path) -> list[str]:
+    """The lines of a shape file, less the comments, which name the configuration."""
+    return [line for line in header.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("//")]
+
+
+def refuse_entity(entity_dir: str) -> None:
+    """Stop the build when the RTL would get the entity shape of another configuration.
+
+    For a configuration outside configs/ the builder's output has the file to include. For one in configs/ it has
+    not, and the RTL includes the one in hdl/.
+    """
+    output = Path(entity_dir)
+    included = output / SHAPE if (output / SHAPE).exists() else RTL_SHAPE
+    if shape_statements(included) != shape_statements(output / included.name):
+        raise SystemExit(f"the Zynq-7020 image cannot honour the entity of {output.name}: {included} is another "
+                         "configuration's. A configuration outside configs/ brings its own")
+
+
 def image_options(entity_dir: str, test_image: bool) -> dict[str, Any]:
     """The datapath's options, as MilanNIC takes them, for the standard or the test image."""
     switches = read_switches(entity_dir)
@@ -89,6 +111,7 @@ def image_options(entity_dir: str, test_image: bool) -> dict[str, Any]:
     dropped = {name: defaults[name] for name in UNCALIBRATED}
     args = argparse.Namespace(**{**defaults, **switches, **decided, **dropped})
     refuse_audio(args)
+    refuse_entity(entity_dir)
     return datapath_options(args)
 
 

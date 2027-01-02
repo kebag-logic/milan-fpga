@@ -14,8 +14,8 @@ The window does not answer before the ARM's software has set FCLK0 up. The
 PHY's clock starter needs no FCLK0: it runs on the configuration oscillator.
 
 The entity files come from the end-station builder, `--placement split`. The
-image takes those of any configuration with one stream each way, and its
-shape and blocks too. The measuring tools are in a test image only, built with
+image takes the configuration's streams, audio and blocks too, and refuses one
+that it cannot honour. The measuring tools are in a test image only, built with
 --test-image (milan_zynq_config.py).
 """
 
