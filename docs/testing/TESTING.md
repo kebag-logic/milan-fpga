@@ -1173,7 +1173,8 @@ with the clock, the window and the interrupt on it, and no processor in the
 fabric. It compares the datapath's parameters with the configuration, for the
 standard image and for the test image, and the talker's channels with the
 entity's stream format. A switch that the image cannot honour must stop the
-build by its name.
+build by its name: it tries every switch of `milan_soc.py`. Each configuration
+in `configs/` must build or be refused as the test says.
 
 [`bench_verdicts.py`](../../sw/litex/bench_verdicts.py) runs these six and
 judges their planted defects. The harness must print one verdict for each
