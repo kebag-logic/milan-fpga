@@ -152,6 +152,22 @@ class AudioClockPlan(NamedTuple):
     audio_div: int
 
 
+def refuse_master_without_tdm(audio_if_master: bool, audio_if_slots: int) -> None:
+    """Stop the build, by name, at a TDM bus master without a TDM bus."""
+    if audio_if_master and not int(audio_if_slots):
+        # REFUSE, do not ignore. A flag that is accepted and does nothing
+        # is a silent configuration defect: the build
+        # succeeds, the argv records the intent, and the gateware is the
+        # one you did not ask for. The stereo I2S front-end is already its
+        # own clock master, so there is no coherent thing to do here.
+        raise ValueError(
+            "--audio-interface-master needs --audio-interface tdm8|tdm16|"
+            "tdm32: the TDM bus role is only meaningful when a TDM "
+            "front-end is elaborated (the I2S capture front-end is "
+            "already an I2S clock master). milan_datapath refuses the "
+            "same combination at elaboration.")
+
+
 def audio_tdm_clock_hz(master: bool, slots: int, word_bits: int, fs_hz: int) -> int | None:
     """The clock that a TDM master needs beside the audio clock, in Hz. None when the audio clock serves it."""
     if not (master and int(slots)):
@@ -4299,18 +4315,7 @@ class MilanSoC(SoCCore):
         # the re-derived two-stage plan (see its comment) - so every existing
         # build's MMCM, and every bench number measured through it, is
         # untouched.
-        if audio_if_master and not int(audio_if_slots):
-            # REFUSE, do not ignore. A flag that is accepted and does nothing
-            # is a silent configuration defect: the build
-            # succeeds, the argv records the intent, and the gateware is the
-            # one you did not ask for. The stereo I2S front-end is already its
-            # own clock master, so there is no coherent thing to do here.
-            raise ValueError(
-                "--audio-interface-master needs --audio-interface tdm8|tdm16|"
-                "tdm32: the TDM bus role is only meaningful when a TDM "
-                "front-end is elaborated (the I2S capture front-end is "
-                "already an I2S clock master). milan_datapath refuses the "
-                "same combination at elaboration.")
+        refuse_master_without_tdm(audio_if_master, audio_if_slots)
         audio_tdm_hz = audio_tdm_clock_hz(audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)
         # HANDOVER 8.3b: a TDM8 master's serial clock is 24.576 MHz - the
         # audio MMCM's own contract rate. Reuse cd_audio directly: no CLKOUT1,
@@ -5516,6 +5521,45 @@ def datapath_options(args: argparse.Namespace) -> dict[str, Any]:
 AREA_DIRECTIVES = {"vivado_synth_directive": "AreaOptimized_high", "vivado_opt_directive": "ExploreArea"}
 
 
+def refuse_tdm_switches(args: argparse.Namespace) -> None:
+    """Stop the build, by name, at a switch that only a TDM bus uses when there is none."""
+    # ---- #447: the RENDER half needs the TDM front-end to exist. Asking for
+    #      a render lane on an I2S build would elaborate a serializer with no
+    #      bus to ride and no pin to drive: a green build and a silent wire.
+    if int(getattr(args, "audio_interface_render", 0)) > 0 \
+       and args.audio_interface not in board_audio_routing.TDM_KINDS:
+        raise SystemExit(
+            "--audio-interface-render %d needs --audio-interface tdmN: the "
+            "render lane serializes TDM slots of the bus the capture "
+            "front-end frames, and --audio-interface %s elaborates the stereo "
+            "I2S front-end instead."
+            % (int(args.audio_interface_render), args.audio_interface))
+
+    # ---- #399: the declared media clock and slot width reach the fabric only
+    #      through the TDM MASTER's bclk arithmetic. On any other build the
+    #      audio clock is the fixed 24.576 MHz contract rate and the I2S
+    #      front-end divides 48 kHz out of it, so an off-default value here
+    #      would be accepted and elaborate nothing - the exact shape of lie
+    #      #399 exists to remove. REFUSE it by name instead.
+    for _flag, _val, _dflt in (("--audio-fs-hz", int(args.audio_fs_hz),
+                                AUDIO_IF_FS_HZ_DEFAULT),
+                               ("--audio-word-bits", int(args.audio_word_bits),
+                                AUDIO_IF_WORD_BITS_DEFAULT)):
+        if _val != _dflt and not (
+                args.audio_interface in board_audio_routing.TDM_KINDS
+                and args.audio_interface_master):
+            raise SystemExit(
+                "%s %d needs --audio-interface tdmN --audio-interface-master: "
+                "only a TDM bus MASTER generates a frame, so only it has a "
+                "rate and a slot width to set. Every other build runs the "
+                "24.576 MHz audio clock by contract (KL_i2s_playback "
+                "/2 /8 /512) at %d Hz in %d-bclk slots, and "
+                "accepting this flag there would record an intent the "
+                "gateware does not carry."
+                % (_flag, _val, AUDIO_IF_FS_HZ_DEFAULT,
+                   AUDIO_IF_WORD_BITS_DEFAULT))
+
+
 def main() -> None:
     """The gateware generator: resolve the build shape from the command line,
     elaborate the SoC, and - before Vivado is asked for anything - build the
@@ -5576,43 +5620,7 @@ def main() -> None:
         args.board, args.audio_interface,
         audio_if_master=getattr(args, "audio_interface_master", False))
 
-    # ---- #447: the RENDER half needs the same front-end to exist. Asking for
-    #      a render lane on an I2S build would elaborate a serializer with no
-    #      bus to ride and no pin to drive, which is the same "green build,
-    #      silent wire" shape the refusal above exists to stop.
-    if int(getattr(args, "audio_interface_render", 0)) > 0 \
-       and args.audio_interface not in board_audio_routing.TDM_KINDS:
-        raise SystemExit(
-            "--audio-interface-render %d needs --audio-interface tdmN: the "
-            "render lane serializes TDM slots of the bus the capture "
-            "front-end frames, and --audio-interface %s elaborates the stereo "
-            "I2S front-end instead."
-            % (int(args.audio_interface_render), args.audio_interface))
-
-    # ---- #399: the declared media clock and slot width reach the fabric only
-    #      through the TDM MASTER's bclk arithmetic. On any other build the
-    #      audio clock is the fixed 24.576 MHz contract rate and the I2S
-    #      front-end divides 48 kHz out of it, so an off-default value here
-    #      would be accepted and elaborate nothing - the exact shape of lie
-    #      #399 exists to remove. REFUSE it by name instead, the same rule as
-    #      the two refusals above.
-    for _flag, _val, _dflt in (("--audio-fs-hz", int(args.audio_fs_hz),
-                                AUDIO_IF_FS_HZ_DEFAULT),
-                               ("--audio-word-bits", int(args.audio_word_bits),
-                                AUDIO_IF_WORD_BITS_DEFAULT)):
-        if _val != _dflt and not (
-                args.audio_interface in board_audio_routing.TDM_KINDS
-                and args.audio_interface_master):
-            raise SystemExit(
-                "%s %d needs --audio-interface tdmN --audio-interface-master: "
-                "only a TDM bus MASTER generates a frame, so only it has a "
-                "rate and a slot width to set. Every other build runs the "
-                "24.576 MHz audio clock by contract (KL_i2s_playback "
-                "/2 /8 /512) at %d Hz in %d-bclk slots, and "
-                "accepting this flag there would record an intent the "
-                "gateware does not carry."
-                % (_flag, _val, AUDIO_IF_FS_HZ_DEFAULT,
-                   AUDIO_IF_WORD_BITS_DEFAULT))
+    refuse_tdm_switches(args)
 
     if args.board == "arty":
         if args.fpga_part is not None:

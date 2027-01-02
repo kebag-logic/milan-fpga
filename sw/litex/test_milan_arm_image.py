@@ -68,6 +68,8 @@ OWN = {"RXFILT_P": 0, "PP_DESC_BASE_P": UNUSED_MEMORY_BASE, "PP_RESP_BASE_P": UN
 CORRECTIONS = ("GPTP_INGRESS_LAT_NS_P", "GPTP_EGRESS_LAT_NS_P")
 #: Vivado's two directives for a small design.
 AREA_COMMANDS = ("synth_design -directive AreaOptimized_high ", "opt_design -directive ExploreArea\n")
+#: The configuration's switches for its TDM bus, in their order.
+TDM_BUS = ("--audio-interface", "tdm8", "--audio-interface-master", "--audio-interface-render", "8")
 #: Changes to the configuration's switches, as (taken out, put in), and what the refusal must name.
 REFUSALS = (
     ((), ("--pps",), "--pps"),
@@ -79,6 +81,10 @@ REFUSALS = (
     (("--milan-clk-freq", "50e6"), ("--milan-clk-freq", "100e6"), "--milan-clk-freq"),
     (("--audio-interface", "tdm8"), ("--audio-interface", "tdm32"), "--audio-interface"),
     (("--audio-interface-master",), (), "--audio-interface-master"),
+    (TDM_BUS, ("--audio-interface-master",), "--audio-interface-master needs"),
+    (TDM_BUS, ("--audio-interface-render", "8"), "--audio-interface-render 8 needs"),
+    (TDM_BUS, ("--audio-fs-hz", "96000"), "--audio-fs-hz 96000 needs"),
+    (TDM_BUS, ("--audio-word-bits", "16"), "--audio-word-bits 16 needs"),
 )
 
 
@@ -175,11 +181,13 @@ def refused(work: Path, switches: list[str], change: tuple) -> bool:
     """Whether the configuration with one switch changed stops the build, and the message names that switch."""
     out, put_in, name = change
     at = switches.index(out[0]) if out else len(switches)
+    if tuple(switches[at:at + len(out)]) != out:
+        raise RuntimeError(f"the configuration does not have {' '.join(out)}")
     (work / "soc_params.json").write_text(
         json.dumps({"argv": [*switches[:at], *put_in, *switches[at + len(out):]]}), encoding="utf-8")
     try:
         milan_zynq_config.image_options(str(work), test_image=False)
-    except SystemExit as refusal:
+    except (SystemExit, ValueError) as refusal:
         return name in str(refusal)
     return False
 
@@ -309,9 +317,9 @@ def self_test(work: Path) -> bool:
                for name, what, part, old, new in plants]
     with patch.object(milan_soc, "refuse_fabric_cpu"):
         results.append(caught("the builder does not ask for the chip", check(good), {"A5"}))
-    for rule in ("refuse", "refuse_audio"):
+    for rule in ("refuse", "refuse_audio", "refuse_tdm_switches", "refuse_master_without_tdm"):
         with patch.object(milan_zynq_config, rule):
-            results.append(caught(f"the image takes every switch: no {rule}", check(good), {"A13"}))
+            results.append(caught(f"a switch taken in silence: no {rule}", check(good), {"A13"}))
     return all(results)
 
 

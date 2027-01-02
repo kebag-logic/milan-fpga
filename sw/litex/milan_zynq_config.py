@@ -20,7 +20,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from milan_soc import argument_parser, audio_tdm_clock_hz, datapath_options
+from milan_soc import (AUDIO_IF_SLOTS, argument_parser, audio_tdm_clock_hz, datapath_options,
+                       refuse_master_without_tdm, refuse_tdm_switches)
 
 TAKEN = ("num_streams", "audio_interface", "audio_interface_master", "audio_interface_render", "audio_fs_hz",
          "audio_word_bits", "talker_wire_chans", "input_loopback_lane", "no_i2s_playback", "no_render_lpf")
@@ -62,17 +63,20 @@ def refuse(switches: dict[str, Any]) -> None:
         raise SystemExit(f"the Zynq-7020 image cannot honour {', '.join(unknown)}")
 
 
-def refuse_audio(options: dict[str, Any]) -> None:
-    """Stop the build at a TDM bus that this board's clocks cannot run."""
-    if not options["audio_if_slots"]:
+def refuse_audio(args: argparse.Namespace) -> None:
+    """Stop the build at a TDM bus that this board's clocks cannot run, and at a switch that needs a TDM bus."""
+    slots = AUDIO_IF_SLOTS[args.audio_interface]
+    refuse_tdm_switches(args)
+    refuse_master_without_tdm(args.audio_interface_master, slots)
+    if not slots:
         return
-    if not options["audio_if_master"]:
+    if not args.audio_interface_master:
         raise SystemExit("the Zynq-7020 image cannot honour --audio-interface without --audio-interface-master: "
                          "no pin brings it a bus clock")
-    clock = audio_tdm_clock_hz(True, options["audio_if_slots"], options["audio_word_bits"], options["audio_fs_hz"])
+    clock = audio_tdm_clock_hz(True, slots, args.audio_word_bits, args.audio_fs_hz)
     if clock is not None:
-        raise SystemExit(f"the Zynq-7020 image cannot honour --audio-interface tdm{options['audio_if_slots']} at "
-                         f"{options['audio_fs_hz']} Hz: that bus needs a clock of {clock} Hz of its own")
+        raise SystemExit(f"the Zynq-7020 image cannot honour --audio-interface {args.audio_interface} at "
+                         f"{args.audio_fs_hz} Hz: that bus needs a clock of {clock} Hz of its own")
 
 
 def image_options(entity_dir: str, test_image: bool) -> dict[str, Any]:
@@ -83,9 +87,9 @@ def image_options(entity_dir: str, test_image: bool) -> dict[str, Any]:
                "no_rx_mac_filter": True}
     defaults = vars(argument_parser().parse_args([]))
     dropped = {name: defaults[name] for name in UNCALIBRATED}
-    options = datapath_options(argparse.Namespace(**{**defaults, **switches, **decided, **dropped}))
-    refuse_audio(options)
-    return options
+    args = argparse.Namespace(**{**defaults, **switches, **decided, **dropped})
+    refuse_audio(args)
+    return datapath_options(args)
 
 
 def image_kind(test_image: bool) -> str:
