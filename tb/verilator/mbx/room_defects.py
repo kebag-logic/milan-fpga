@@ -59,6 +59,9 @@ ROWS = (
     ("rx-last-byte-decides-and-drains-at-once", "KL_mbx_rx.sv", "drain_w      = room_known_r &&",
      "drain_w      = (st_r == RECV_S ? room_known_r : channel_decided_r) &&", 0,
      "I5 a frame of 15 or 16 bytes right behind one for a full channel is stored in its own"),
+    ("rx-tail-range-taken-only-while-bytes-come", "KL_mbx_rx.sv", "    tail_in_range_r <= unread",
+     "    if (st_r == RECV_S) tail_in_range_r <= unread", 0,
+     "I5 such a frame right behind one that found its channel's RX_TAIL out of range is stored"),
     # the register write: what each of its registers holds
     ("top-write-takes-the-word-of-now", "KL_mbx.sv", "filter_en_r <= wr_data_r & (", "filter_en_r <= host_wdata_i & (",
      1, "R1 FILTER_EN keeps OPEN[7:0] only"),

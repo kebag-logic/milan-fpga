@@ -291,10 +291,27 @@ void Suite<Bench, Check>::check_room_decided_by_the_last_byte() {
             }
         }
     }
+    bool in_range = true;
+    for (const std::size_t bytes : kLengths) {
+        restart();
+        filter_up();
+        for (std::uint32_t k = 0; k <= MBX_CH_ADP_RATE_BURST; ++k) {   // the last one is held
+            b_.send_frame(frame_of_channel(kAdp), 0);
+            b_.drain_rx();
+        }
+        wr(ch_reg(kAdp, MBX_CH_REG_RX_TAIL), rx_head(kAdp) + 1u);
+        const auto frame = msrpdu(bytes);
+        b_.send_frame(frame_of_channel(kAdp), 0);
+        b_.send_frame(frame, 0);
+        b_.drain_rx();
+        in_range = rd(ch_reg(kAdp, MBX_CH_REG_RX_DROP)) == 1u && took(MBX_CH_SRP, 1, 0, record_words(frame)) &&
+                   same_bytes(peek(MBX_CH_SRP).bytes, frame) && in_range;
+    }
     ck_.that("I5 a frame of 15 or 16 bytes right behind one for a full channel is stored in its own", stored);
     ck_.that("I5 one for a full channel right behind one for a channel with room counts in RX_DROP", refused);
     ck_.that("I5 and no unread word of the full ring changes", untouched);
     ck_.that("I5 of two such frames the second has the room that the first left", second_right);
+    ck_.that("I5 such a frame right behind one that found its channel's RX_TAIL out of range is stored", in_range);
 }
 
 }  // namespace mbx_tb

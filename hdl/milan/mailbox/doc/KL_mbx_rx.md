@@ -54,7 +54,7 @@ The register is one cycle behind the heads and the tail, so that the subtraction
 |---|---|---|---|
 | The channel, from one frame to the next | The byte that decides it | The first word waits for the room of the new channel, also when that byte is the last of the frame. | I2, I5 |
 | The write head, by the record before | The second header word, at least 15 bytes before the next decision | The room behind that record. | I2, B7 |
-| `RX_TAIL`, by the core | In any cycle | From word 4 on, a word is judged by the last write asked for two cycles before its last byte, or earlier. Words 0 to 3 wait for the channel, so a later write still counts: for word 0 one asked for a cycle before the byte that decides, and one cycle later for each next word. | I3, for the last word of a frame |
+| `RX_TAIL`, by the core | In any cycle | A word is judged by the last write asked for up to the later of two limits: two cycles before its own last byte, and one cycle before the byte that decides the channel, plus one cycle for each word in front of it. | I3, for the last word of a frame |
 | `RX_TAIL`, after a word found no room | Before the last byte | The frame stays dropped. | I1 |
 | `RX_TAIL` past the head: an error of the core | In any cycle | No room, from the same cycle on as any other tail. | H0, B4 |
 | `RX_HEAD`, by the commit of the held record | A refill, in any cycle | The same room: the write head was past that record already. Only an `RX_TAIL` inside the held record, an error of the core, leaves no room before the commit and room after it. | B4, B7, with the tail not past the head |
