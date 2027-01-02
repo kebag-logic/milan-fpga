@@ -90,7 +90,7 @@ module KL_mbx
   // The contract gives each table its place and its limit, the parameters how many
   // of its entries are built: the first ones. The others are holes: they read 0,
   // take no write, and are 0 at pub_o and face_o.
-  localparam int unsigned BOUND_ENTRIES_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;   //! bound-talker entries: one for each sink
+  localparam int unsigned BOUND_PER_IF_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;   //! bound-talker entries: one for each sink
   if (SOURCES_P < 1 || SOURCES_P > MBX_N_PUB_SOURCES_C || SINKS_P < 1 || SINKS_P > MBX_N_PUB_SINKS_C) begin : g_bad_entries
     $error("KL_mbx: %0d sources and %0d sinks are not 1 to %0d and 1 to %0d",
            SOURCES_P, SINKS_P, MBX_N_PUB_SOURCES_C, MBX_N_PUB_SINKS_C);
@@ -175,7 +175,7 @@ module KL_mbx
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) bnd_reg_w = 2'd2;
     bnd_at_w    = off_w >= AW2_C'(MBX_BND_BASE_C)
                   && (rel >> $clog2(MBX_BND_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
-                  && entry < AW2_C'(BOUND_ENTRIES_C)
+                  && entry < AW2_C'(BOUND_PER_IF_C)
                   && (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_LO_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C));
   end : bound_decode
 
@@ -279,7 +279,7 @@ module KL_mbx
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C)) rd_bnd_reg_w = 2'd1;
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) rd_bnd_reg_w = 2'd2;
     rd_bnd_at_w    = in_block
-                  && entry < AW2_C'(BOUND_ENTRIES_C)
+                  && entry < AW2_C'(BOUND_PER_IF_C)
                   && (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_LO_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C));
   end : rd_bound_decode
 
@@ -1530,7 +1530,7 @@ module KL_mbx
   end : interrupt
   assign irq_o = irq_r;
 
-  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_ENTRIES_C)) u_rx (
+  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_PER_IF_C)) u_rx (
     .clk_i           (clk_i),
     .rst_n           (rst_n),
     .ms_tick_p_i     (ms_tick_p_i),

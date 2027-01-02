@@ -56,8 +56,13 @@ namespace mbx_tb {
 //! The bench: drives tb_mbx_top one clock at a time.
 class Bench {
  public:
-    //! `host` is the adapter the top was built with: 0 Wishbone, 1 AXI4-Lite.
-    Bench(Vtb_mbx_top* dut, unsigned host) : dut_(dut), host_(host) {}
+    //! `host` is the adapter the top was built with: 0 Wishbone, 1 AXI4-Lite. `sources` and `sinks` are the
+    //! entries it was built with (SOURCES_P, SINKS_P).
+    Bench(Vtb_mbx_top* dut, unsigned host, unsigned sources = MBX_N_PUB_SOURCES, unsigned sinks = MBX_N_PUB_SINKS)
+        : dut_(dut), host_(host), sources_(sources), sinks_(sinks) {}
+
+    unsigned sources() const { return sources_; }
+    unsigned sinks() const { return sinks_; }
 
     //! Hold reset for a few clocks with every input idle. A reset cuts the
     //! frame on the TX stream: its bytes stay as sent, and the next byte
@@ -866,6 +871,8 @@ class Bench {
 
     Vtb_mbx_top* dut_;
     unsigned host_;
+    const unsigned sources_;
+    const unsigned sinks_;
     std::deque<RxByte> rx_q_;
     bool tx_open_ = false;
     std::uint8_t tx_pattern_ = 0xFF;

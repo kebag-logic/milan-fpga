@@ -83,6 +83,8 @@ static_assert(MBX_PUB_BASE + kPubBlocks * MBX_PUB_STRIDE <= MBX_CH_ADP_RX_BASE,
 //! interface and, where the index is wider, ones with no interface behind them.
 inline constexpr std::uint32_t kIfIndices = 1u << MBX_IF_W;
 
+struct FaceWord;   // suite_face.hpp
+
 //! The checks are graded by `Check`: milan::tb::Checker on the RTL benches,
 //! and on the host model a GoogleTest adapter (sw/firmware/ctrl/test/
 //! model_suite.cpp), which runs each group as a test of its own. A Check
@@ -90,7 +92,9 @@ inline constexpr std::uint32_t kIfIndices = 1u << MBX_IF_W;
 template <class Bench, class Check = milan::tb::Checker>
 class Suite {
  public:
-    Suite(Bench& bench, Check& check) : b_(bench), ck_(check) {}
+    Suite(Bench& bench, Check& check)
+        : b_(bench), ck_(check), sources_(bench.sources()), sinks_(bench.sinks()),
+          bound_(std::min<std::uint32_t>(bench.sinks(), MBX_N_BOUND)) {}
 
     //! The groups run() runs, in its order.
     static constexpr unsigned kGroups = 26;
@@ -121,6 +125,15 @@ class Suite {
             }
         }
         ck_.dec("no bus access went unanswered", b_.bus_timeouts, 0);
+    }
+
+    //! The entries that the contract has and this image has not (#1431). An image with every entry has nothing
+    //! to ask here, and says so by no check at all.
+    void run_missing_entries() {
+        if (sources_ < MBX_N_PUB_SOURCES || sinks_ < MBX_N_PUB_SINKS) {
+            restart();
+            check_missing_entries();
+        }
     }
 
     //! The fabric's own timing around the bound-talker table (lane F3 round 3):
@@ -543,14 +556,21 @@ class Suite {
     std::vector<std::uint32_t> face_regs_now();
     //! The face block's view of every interface.
     std::vector<FaceView> face_views();
+    //! Every face register the firmware writes, of the entries that the image has.
+    std::vector<FaceWord> face_words() const;
+    void check_missing_entries();
+    //! Each register of each entry the image has not, as its offset in the window.
+    std::vector<std::uint32_t> missing_registers() const;
+    //! Each register of each bound-talker entry the image has, as the host reads it.
+    std::vector<std::uint32_t> bound_words();
     //! The view of an interface whose every face port is 0.
     static FaceView face_zero();
     //! Every setting, request and entry register of every interface written with a value of its own.
     void fill_face(std::uint32_t seed);
     //! The view fill_face(seed) leaves on interface i.
-    static FaceView face_expected(std::uint32_t i, std::uint32_t seed);
+    FaceView face_expected(std::uint32_t i, std::uint32_t seed);
     //! The fields of the face register at `off` inside an interface's block.
-    static std::uint32_t face_words_mask(std::uint32_t off);
+    std::uint32_t face_words_mask(std::uint32_t off);
     //! Every publication register of every interface written with a value
     //! of its own (`seed` varies them), as read back from then on.
     void fill_pub(std::uint32_t seed);
@@ -597,6 +617,10 @@ class Suite {
 
     Bench& b_;
     Check& ck_;
+    // the entries that the image has, as the bench was told when it was built
+    const std::uint32_t sources_;
+    const std::uint32_t sinks_;
+    const std::uint32_t bound_;   //!< bound-talker entries: one for each sink
     std::vector<std::uint32_t> rx_tail_ = std::vector<std::uint32_t>(MBX_N_CH, 0);
     std::vector<std::uint32_t> tx_head_ = std::vector<std::uint32_t>(MBX_N_CH, 0);
     std::uint32_t evt_tail_ = 0;
@@ -631,7 +655,7 @@ void Suite<Bench, Check>::check_reset_and_identity() {
     ck_.that("R0 every interface's OWN_MAC reads 0 after reset", mac_zero);
     bool bound_zero = true;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             bound_zero = bound_zero && rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO)) == 0u &&
                          rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI)) == 0u &&
                          rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EN)) == 0u;
@@ -697,8 +721,8 @@ void Suite<Bench, Check>::check_register_masks() {
     // each bound-talker entry in its own registers: entry (i, e)'s write lands
     // there only, BOUND_EID keeps every bit and BOUND_EN keeps EN only
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
-            const std::uint32_t k = i * MBX_N_BOUND + e;
+        for (std::uint32_t e = 0; e < bound_; ++e) {
+            const std::uint32_t k = i * bound_ + e;
             wr(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO), 0xA5A50000u + k);
             wr(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI), 0x5A5A0000u + k);
             wr(bnd_reg(i, e, MBX_BND_REG_BOUND_EN), 0xFFFFFFFEu | (k & 1u));
@@ -706,8 +730,8 @@ void Suite<Bench, Check>::check_register_masks() {
     }
     bool bound = true;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
-            const std::uint32_t k = i * MBX_N_BOUND + e;
+        for (std::uint32_t e = 0; e < bound_; ++e) {
+            const std::uint32_t k = i * bound_ + e;
             bound = bound && rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO)) == 0xA5A50000u + k &&
                     rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI)) == 0x5A5A0000u + k &&
                     rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EN)) == (k & 1u);
@@ -2201,19 +2225,19 @@ void Suite<Bench, Check>::check_adp_bound_talkers() {
     // an entry takes part only while BOUND_EN is set, and every entry does
     set_bound(0, 0, talker, false);
     check_rejected("Q12 an entry with BOUND_EN clear, its identity still written", available, 0);
-    set_bound(0, MBX_N_BOUND - 1u, talker, true);
+    set_bound(0, bound_ - 1u, talker, true);
     ck_.dec("Q12 the last entry passes its talker", offer(available).channel, kAdp);
-    set_bound(0, MBX_N_BOUND - 1u, other, true);
+    set_bound(0, bound_ - 1u, other, true);
     check_rejected("Q12 rewritten, the entry's old talker", available, 0);
     ck_.dec("Q12 rewritten, the entry's new talker passes", offer(mbx_tb::adpdu(0, other)).channel, kAdp);
     std::uint32_t every = 0;
-    for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+    for (std::uint32_t e = 0; e < bound_; ++e) {
         set_bound(0, e, talker + 0x100u * e, true);
     }
-    for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+    for (std::uint32_t e = 0; e < bound_; ++e) {
         every += offer(mbx_tb::adpdu(e & 1u, talker + 0x100u * e)).channel == kAdp ? 1u : 0u;
     }
-    ck_.dec("Q12 with every entry enabled, each entry's talker passes", every, MBX_N_BOUND);
+    ck_.dec("Q12 with every entry enabled, each entry's talker passes", every, bound_);
     ck_.dec("Q12 no frame was refused for size, space or rate",
             rd(ch_reg(kAdp, MBX_CH_REG_RX_DROP)) + rd(ch_reg(kAdp, MBX_CH_REG_RATE_DROP)), 0);
     check_bound_table_per_interface();
@@ -2227,7 +2251,7 @@ template <class Bench, class Check>
 void Suite<Bench, Check>::check_bound_table_per_interface() {
     const std::uint64_t talker = 0x0A0B0C0D0E0F2000ull;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             set_bound(i, e, 0, false);
         }
     }
@@ -2257,7 +2281,7 @@ void Suite<Bench, Check>::check_bound_table_per_interface() {
 template <class Bench, class Check>
 void Suite<Bench, Check>::clear_bound() {
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             set_bound(i, e, 0, false);
         }
     }
@@ -2301,7 +2325,7 @@ template <class Bench, class Check>
 void Suite<Bench, Check>::check_bound_reset() {
     const std::uint64_t talker = 0x0A0B0C0D0E0F1011ull;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             set_bound(i, e, talker + e, true);
         }
     }
@@ -2309,7 +2333,7 @@ void Suite<Bench, Check>::check_bound_reset() {
     filter_up();
     bool zero = true;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             zero = zero && rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO)) == 0u &&
                    rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI)) == 0u && rd(bnd_reg(i, e, MBX_BND_REG_BOUND_EN)) == 0u;
         }
@@ -2492,12 +2516,12 @@ std::vector<std::uint32_t> Suite<Bench, Check>::pub_words() {
                                 MBX_PUB_REG_TALKER_DECL}) {
             out.push_back(rd(pub_reg(i, r)));
         }
-        for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+        for (std::uint32_t s = 0; s < sources_; ++s) {
             for (std::uint32_t r : {MBX_PUB_SRC_REG_SRC_SID_LO, MBX_PUB_SRC_REG_SRC_SID_HI}) {
                 out.push_back(rd(pub_src_reg(i, s, r)));
             }
         }
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             for (std::uint32_t r : {MBX_PUB_SINK_REG_SID_LO, MBX_PUB_SINK_REG_SID_HI, MBX_PUB_SINK_REG_BINDING}) {
                 out.push_back(rd(pub_sink_reg(i, k, r)));
             }
@@ -2524,11 +2548,11 @@ void Suite<Bench, Check>::fill_pub(std::uint32_t seed) {
         wr(pub_reg(i, MBX_PUB_REG_IDLE_SLOPE), 0x01000193u * (t + 5u));
         wr(pub_reg(i, MBX_PUB_REG_SR_DOMAIN), pub_domain(t));
         wr(pub_reg(i, MBX_PUB_REG_TALKER_DECL), 0x0303u * (t + 7u));
-        for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+        for (std::uint32_t s = 0; s < sources_; ++s) {
             wr(pub_src_reg(i, s, MBX_PUB_SRC_REG_SRC_SID_LO), pub_src_lo(t, s));
             wr(pub_src_reg(i, s, MBX_PUB_SRC_REG_SRC_SID_HI), pub_src_hi(t, s));
         }
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_LO), 0xC0DE0000u + 0x100u * t + k);
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_HI), 0x5EED0000u + 0x100u * t + k);
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING), t + k);
@@ -2558,7 +2582,7 @@ void Suite<Bench, Check>::check_pub_masks() {
                  rd(pub_reg(i, MBX_PUB_REG_SR_DOMAIN)) == domain &&
                  rd(pub_reg(i, MBX_PUB_REG_TALKER_DECL)) ==
                      ones(MBX_TALKER_DECL_DECLARED_LSB, MBX_TALKER_DECL_DECLARED_WIDTH);
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING), 0xFFFFFFFFu);
             masked = masked && rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING)) == binding;
         }
@@ -2575,7 +2599,7 @@ void Suite<Bench, Check>::check_pub_masks() {
               rd(pub_reg(i, MBX_PUB_REG_IDLE_SLOPE)) == 0x01000193u * (t + 5u) &&
               rd(pub_reg(i, MBX_PUB_REG_SR_DOMAIN)) == pub_domain(t) &&
               rd(pub_reg(i, MBX_PUB_REG_TALKER_DECL)) == ((0x0303u * (t + 7u)) & 0xFFFFu);
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             own = own && rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_LO)) == 0xC0DE0000u + 0x100u * t + k &&
                   rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_SID_HI)) == 0x5EED0000u + 0x100u * t + k &&
                   rd(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING)) == ((t + k) & binding);
@@ -2586,7 +2610,7 @@ void Suite<Bench, Check>::check_pub_masks() {
     bool src = true;
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
         const std::uint32_t t = 0x21u + 0x10u * i;
-        for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+        for (std::uint32_t s = 0; s < sources_; ++s) {
             src = src && rd(pub_src_reg(i, s, MBX_PUB_SRC_REG_SRC_SID_LO)) == pub_src_lo(t, s) &&
                   rd(pub_src_reg(i, s, MBX_PUB_SRC_REG_SRC_SID_HI)) == pub_src_hi(t, s);
         }
@@ -2606,7 +2630,7 @@ void Suite<Bench, Check>::check_pub_outputs() {
         std::uint32_t bound = 0;
         std::uint32_t started = 0;
         bool sid = true;
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             const std::uint32_t b = t + k;
             bound |= ((b >> MBX_BINDING_BOUND_LSB) & 1u) << k;
             started |= ((b >> MBX_BINDING_STARTED_LSB) & 1u) << k;
@@ -2627,7 +2651,7 @@ void Suite<Bench, Check>::check_pub_outputs() {
     for (std::uint32_t i = 0; i < MBX_N_IF; ++i) {
         const std::uint32_t t = 0x21u + 0x10u * i;
         const PubView v = b_.pub(i);
-        for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+        for (std::uint32_t s = 0; s < sources_; ++s) {
             src = src && v.src_sid.at(s) == ((std::uint64_t{pub_src_hi(t, s)} << 32) | pub_src_lo(t, s));
         }
     }
@@ -2641,7 +2665,7 @@ void Suite<Bench, Check>::check_pub_outputs() {
         for (std::uint32_t r : {MBX_PUB_REG_DA_GATE, MBX_PUB_REG_LICENCE, MBX_PUB_REG_TALKER_DECL}) {
             wr(pub_reg(i, r), 0u);
         }
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING), 0u);
         }
     }
@@ -2661,7 +2685,7 @@ void Suite<Bench, Check>::check_pub_outputs() {
         wr(pub_reg(i, MBX_PUB_REG_DA_GATE), 0u);
         wr(pub_reg(i, MBX_PUB_REG_LICENCE), 0u);
         wr(pub_reg(i, MBX_PUB_REG_TALKER_DECL), 0u);
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING), 1u << MBX_BINDING_BOUND_LSB);
             std::vector<PubView> v = pub_views();
             for (std::uint32_t j = 0; j < MBX_N_IF; ++j) {
@@ -2685,10 +2709,10 @@ void Suite<Bench, Check>::check_pub_outputs() {
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_pub_sid_valid() {
     const std::uint32_t i = MBX_N_IF - 1u;
-    const std::uint32_t k = MBX_N_PUB_SINKS - 1u;
+    const std::uint32_t k = sinks_ - 1u;
     const std::uint32_t bound = 1u << MBX_BINDING_BOUND_LSB;
     const std::uint32_t valid = 1u << MBX_BINDING_SID_VALID_LSB;
-    for (std::uint32_t j = 0; j < MBX_N_PUB_SINKS; ++j) {
+    for (std::uint32_t j = 0; j < sinks_; ++j) {
         wr(pub_sink_reg(i, j, MBX_PUB_SINK_REG_BINDING), 0u);
     }
     wr(pub_sink_reg(i, k, MBX_PUB_SINK_REG_BINDING), bound);
@@ -2701,7 +2725,7 @@ void Suite<Bench, Check>::check_pub_sid_valid() {
     v = b_.pub(i);
     ck_.hex("P3 with SID_VALID set the datapath reads SID_HI:SID_LO", v.sid.at(k), 0x0123456789ABCDEFull);
     bool others = true;
-    for (std::uint32_t j = 0; j + 1u < MBX_N_PUB_SINKS; ++j) {
+    for (std::uint32_t j = 0; j + 1u < sinks_; ++j) {
         others = others && v.sid.at(j) == 0u;
     }
     ck_.that("P3 and no other sink's stream_id moves", others);
@@ -2741,7 +2765,8 @@ void Suite<Bench, Check>::check_pub_sid_valid() {
 // of a sink entry and the blocks of interface indices this build does not
 // have. A partial strobe is refused.
 // The source entries fill the space below the sink entries, so they hold no
-// hole; their words are registers.
+// hole; their words are registers. An entry that only this image has not is
+// check_missing_entries' own.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_pub_out_of_window() {
     fill_pub(0x47u);
@@ -2941,6 +2966,7 @@ void Suite<Bench, Check>::check_read_mux_onehot() {
 }  // namespace mbx_tb
 
 #include "suite_face.hpp"
+#include "suite_entries.hpp"
 #include "suite_access.hpp"
 #include "suite_evt.hpp"
 #include "suite_room.hpp"

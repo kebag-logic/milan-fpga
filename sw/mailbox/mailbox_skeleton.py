@@ -205,7 +205,7 @@ def _core() -> list[str]:
         "  // The contract gives each table its place and its limit, the parameters how many",
         "  // of its entries are built: the first ones. The others are holes: they read 0,",
         "  // take no write, and are 0 at pub_o and face_o.",
-        "  localparam int unsigned BOUND_ENTRIES_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;"
+        "  localparam int unsigned BOUND_PER_IF_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;"
         "   //! bound-talker entries: one for each sink",
         "  if (SOURCES_P < 1 || SOURCES_P > MBX_N_PUB_SOURCES_C || SINKS_P < 1 || SINKS_P > MBX_N_PUB_SINKS_C)"
         " begin : g_bad_entries",
@@ -321,7 +321,7 @@ def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list
             out.append(f"    if (in_entry == {AW}'(MBX_BND_REG_{name}_C)) {pre}bnd_reg_w = 2'd{code};")
     out += [f"    {pre}bnd_at_w    = {found[0]}",
             *(f"                  && {term}" for term in found[1:]),
-            f"                  && entry < {AW}'(BOUND_ENTRIES_C)",
+            f"                  && entry < {AW}'(BOUND_PER_IF_C)",
             f"                  && ({named});",
             f"  end : {pre}bound_decode",
             ""]
@@ -864,7 +864,7 @@ def _leaves(contract: Contract) -> list[str]:
         "  end : interrupt",
         "  assign irq_o = irq_r;",
         "",
-        "  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_ENTRIES_C)) u_rx (",
+        "  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_PER_IF_C)) u_rx (",
         "    .clk_i           (clk_i),", "    .rst_n           (rst_n),",
         "    .ms_tick_p_i     (ms_tick_p_i),", "    .now_ms_i        (now_ms_r),",
         "    .own_eid_i       ({own_eid_hi_r, own_eid_lo_r}),",

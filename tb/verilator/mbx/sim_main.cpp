@@ -18,7 +18,9 @@
 // writes, and the receive side's and the register read's (#870), last, over
 // every clock the checks before them ran. `make run-wrap` builds it with the
 // mailbox inside the control host interface wrapper (#1096), and
-// MBX_TB_WRAPPED=1 says so in the tally's label.
+// MBX_TB_WRAPPED=1 says so in the tally's label. `make run-entries` builds it
+// with fewer source and sink entries (#1431): MBX_TB_SOURCES and MBX_TB_SINKS
+// are the numbers the top got, from the recipe and never from the mailbox.
 
 #include <cstdio>
 
@@ -32,6 +34,12 @@
 #ifndef MBX_TB_WRAPPED
 #define MBX_TB_WRAPPED 0
 #endif
+#ifndef MBX_TB_SOURCES
+#define MBX_TB_SOURCES MBX_N_PUB_SOURCES
+#endif
+#ifndef MBX_TB_SINKS
+#define MBX_TB_SINKS MBX_N_PUB_SINKS
+#endif
 
 int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
@@ -41,15 +49,23 @@ int main(int argc, char** argv) {
     const char* const bus = host == 0 ? (MBX_TB_WRAPPED ? "KL_chi_top, Wishbone" : "Wishbone")
                                       : (MBX_TB_WRAPPED ? "KL_chi_top, AXI4-Lite" : "AXI4-Lite");
     char label[64];
-    if (MBX_N_IF == 1) {
+    if (MBX_TB_SOURCES != MBX_N_PUB_SOURCES || MBX_TB_SINKS != MBX_N_PUB_SINKS) {
+        std::snprintf(label, sizeof label, "mbx (%s host, %u sources, %u sinks)", bus,
+                      static_cast<unsigned>(MBX_TB_SOURCES), static_cast<unsigned>(MBX_TB_SINKS));
+    } else if (MBX_N_IF == 1) {
         std::snprintf(label, sizeof label, "mbx (%s host)", bus);
     } else {
         std::snprintf(label, sizeof label, "mbx (%s host, %u interfaces)", bus, static_cast<unsigned>(MBX_N_IF));
     }
     milan::tb::Checker check{label};
-    mbx_tb::Bench bench(model.get(), host);
+    mbx_tb::Bench bench(model.get(), host, MBX_TB_SOURCES, MBX_TB_SINKS);
     mbx_tb::Suite<mbx_tb::Bench> suite(bench, check);
     suite.run();
+    const auto entries_before = check.checks();
+    suite.run_missing_entries();
+    if (check.checks() > entries_before) {
+        std::printf("[CASE] MissingEntries\n");
+    }
     const auto bound_before = check.checks();
     suite.run_bound_timing();
     if (check.checks() > bound_before) {

@@ -46,8 +46,8 @@ inline std::uint32_t face_ones(std::uint32_t lsb, std::uint32_t width) {
     return (width >= 32u ? 0xFFFFFFFFu : ((1u << width) - 1u)) << lsb;
 }
 
-//! Every setting register, request register and entry register, with its fields.
-inline std::vector<FaceWord> face_words() {
+//! Every setting register, request register and register of the first `sources` and `sinks` entries, with its fields.
+inline std::vector<FaceWord> face_words_of(std::uint32_t sources, std::uint32_t sinks) {
     std::vector<FaceWord> out;
     auto add = [&](std::uint32_t off, std::uint32_t mask) {
         for (FaceWord& w : out) {
@@ -71,7 +71,7 @@ inline std::vector<FaceWord> face_words() {
             }
         }
     }
-    for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+    for (std::uint32_t s = 0; s < sources; ++s) {
         const std::uint32_t e = MBX_FACE_SOURCE_BASE + MBX_FACE_SOURCE_STRIDE * s;
         add(e + MBX_FACE_SRC_REG_F_PT_OFFSET, 0xFFFFFFFFu);
         add(e + MBX_FACE_SRC_REG_F_FMT_OUT_LO, 0xFFFFFFFFu);
@@ -79,7 +79,7 @@ inline std::vector<FaceWord> face_words() {
         add(e + MBX_FACE_SRC_REG_F_SRC_VALID, face_ones(MBX_F_SRC_VALID_PT_OFFSET_LSB, MBX_F_SRC_VALID_PT_OFFSET_WIDTH) |
                                                   face_ones(MBX_F_SRC_VALID_FMT_OUT_LSB, MBX_F_SRC_VALID_FMT_OUT_WIDTH));
     }
-    for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+    for (std::uint32_t k = 0; k < sinks; ++k) {
         const std::uint32_t e = MBX_FACE_SINK_BASE + MBX_FACE_SINK_STRIDE * k;
         add(e + MBX_FACE_SNK_REG_F_FMT_IN_LO, 0xFFFFFFFFu);
         add(e + MBX_FACE_SNK_REG_F_FMT_IN_HI, 0xFFFFFFFFu);
@@ -122,6 +122,11 @@ inline std::uint32_t win_status(std::uint32_t busy, std::uint32_t done, std::uin
 //! The value fill_face writes into word `off` of interface i for seed t.
 inline std::uint32_t face_value(std::uint32_t i, std::uint32_t off, std::uint32_t t) {
     return 0x9E3779B9u * (off + 0x40u * i + t + 1u) ^ (off << 7);
+}
+
+template <class Bench, class Check>
+std::vector<FaceWord> Suite<Bench, Check>::face_words() const {
+    return face_words_of(sources_, sinks_);
 }
 
 template <class Bench, class Check>
@@ -291,7 +296,7 @@ void Suite<Bench, Check>::check_face_outputs() {
                 }
             }
         }
-        for (std::uint32_t s = 0; s < MBX_N_PUB_SOURCES; ++s) {
+        for (std::uint32_t s = 0; s < sources_; ++s) {
             wr(face_src_reg(i, s, MBX_FACE_SRC_REG_F_PT_OFFSET), 0xC0000000u | s);
             wr(face_src_reg(i, s, MBX_FACE_SRC_REG_F_FMT_OUT_HI), 0xF0000000u | s);
             wr(face_src_reg(i, s, MBX_FACE_SRC_REG_F_SRC_VALID), 1u << MBX_F_SRC_VALID_PT_OFFSET_LSB);
@@ -313,7 +318,7 @@ void Suite<Bench, Check>::check_face_outputs() {
             wr(face_src_reg(i, s, MBX_FACE_SRC_REG_F_FMT_OUT_HI), 0u);
             wr(face_src_reg(i, s, MBX_FACE_SRC_REG_F_SRC_VALID), 0u);
         }
-        for (std::uint32_t k = 0; k < MBX_N_PUB_SINKS; ++k) {
+        for (std::uint32_t k = 0; k < sinks_; ++k) {
             wr(face_snk_reg(i, k, MBX_FACE_SNK_REG_F_FMT_IN_LO), 0x0A000000u | k);
             wr(face_snk_reg(i, k, MBX_FACE_SNK_REG_F_SNK_VALID), 1u << MBX_F_SNK_VALID_FMT_IN_LSB);
             const std::vector<FaceView> v = face_views();
@@ -477,7 +482,8 @@ void Suite<Bench, Check>::check_face_window(unsigned w) {
 }
 
 // outside the registers: a hole, an interface the build lacks, a status
-// or an answer take no write; a partial strobe is refused.
+// or an answer take no write; a partial strobe is refused. An entry that only
+// this image has not is check_missing_entries' own.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_face_out_of_window() {
     fill_face(0x47u);
@@ -496,7 +502,7 @@ void Suite<Bench, Check>::check_face_out_of_window() {
                 return true;
             }
         }
-        for (const FaceWord& w : face_words()) {
+        for (const FaceWord& w : face_words_of(MBX_N_PUB_SOURCES, MBX_N_PUB_SINKS)) {
             if (w.off == off) {
                 return true;
             }

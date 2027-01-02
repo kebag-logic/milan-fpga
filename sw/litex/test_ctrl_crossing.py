@@ -9,10 +9,12 @@ for the datapath and compares the nets at the instances with a list of its own.
   J1  each port of KL_mbx_cdc and its partner hang on one net
   J2  no other pair hangs on that net
   J3  the three headers hold no struct port of the mailbox's package beside these, whatever its name
+  J4  the mailbox of each configuration has an entry for each stream that the configuration lists, the clock streams
+      too, and for no other (#1431)
 
 Each run also plants its defects: in copies of the module headers, which the builder must refuse by the port's name,
-and in the builder's joins, which J1 to J3 must catch. A sweep declares each port of the join wrongly in every way that
-the test knows, one at a time, and none may be accepted.
+and in the builder's joins, which J1 to J3 must catch, or J4 alone. A sweep declares each port of the join wrongly in
+every way that the test knows, one at a time, and none may be accepted.
 Exit 0 when every check holds and every defect is seen, 1 otherwise.
 """
 
@@ -27,6 +29,9 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
+
+import yaml
 
 from bench_verdicts import caught, replaced
 import milan_soc
@@ -56,16 +61,20 @@ FACE = re.compile(
 
 
 class Joined(Module):
-    """The builder's mailbox and crossing, and an instance with the datapath's control ports alone."""
+    """The builder's mailbox and crossing, and an instance with the datapath's control ports alone.
 
-    def __init__(self) -> None:
+    The mailbox has the entries of the configuration whose generated folder is given."""
+
+    def __init__(self, entity_gen_dir: str | None = None) -> None:
         for name in ("sys", "milan"):
             setattr(self.clock_domains, f"cd_{name}", ClockDomain(name))
         contract = milan_soc.ctrl_mailbox_contract()
         soc = SimpleNamespace(cpu=SimpleNamespace(name="vexiiriscv"), sys_clk_freq=100_000_000)
         ctl = milan_soc.ctrl_split_signals()
+        with mock.patch.object(milan_soc, "add_milan_datapath"):     # MilanNIC without its sources and its instance
+            entries = milan_soc.MilanNIC(None, None, entity_gen_dir=entity_gen_dir).mailbox_entries
         datapath = SimpleNamespace(ctl=ctl, milan_cd="milan", irq_csr=Signal(), num_streams=1,
-                                   mailbox_entries=(2, 2))
+                                   mailbox_entries=entries)
         self.submodules.dma = milan_soc.CtrlMailboxDma((contract.window_bytes // 4 - 1).bit_length())
         self.submodules.mailbox = milan_soc.CtrlMailbox(soc, soc.sys_clk_freq, contract, self.dma, dp=datapath)
         self.specials += Instance("milan_datapath", i_axis_clk=ClockSignal("milan"),
@@ -88,6 +97,33 @@ def struct_ports() -> set[tuple[str, str]]:
             for port in line.findall((milan_soc.CTRL_HDL / header).read_text())}
 
 
+def listed_streams() -> dict[str, tuple[int, int]]:
+    """The sources and sinks of each configuration, counted in the file that a person writes."""
+    found = {}
+    for path in sorted((milan_soc.REPO_ROOT / "configs").glob("endstation_*.yaml")):
+        config = yaml.safe_load(path.read_text(encoding="utf-8"))
+        streams, clocking = config["streams"], config["clocking"]
+        found[path.stem] = (len(streams["talkers"]) + bool(clocking.get("crf_output")),
+                            len(streams["listeners"]) + bool(clocking.get("crf_sink")))
+    return found
+
+
+def built_entries(config: str) -> tuple[int, int]:
+    """The source and sink entries of the mailbox that the builder instantiates for a configuration."""
+    top = Joined(str(milan_soc.REPO_ROOT / "configs/generated" / config))
+    text = verilog.convert(top, top.ios, name="joined").main_source
+    given = dict(re.findall(r"\.MBX_(SOURCES|SINKS)_P\s*\(\s*(?:\d+'d)?(\d+)\s*\)", text))
+    return int(given["SOURCES"]), int(given["SINKS"])
+
+
+def entries_held() -> bool:
+    """Whether every configuration's mailbox has its own entries. A list without two numbers that differ inside one
+    configuration and between two would not show them exchanged or fixed."""
+    listed = listed_streams()
+    telling = any(sources != sinks for sources, sinks in listed.values()) and len(set(listed.values())) > 1
+    return telling and {config: built_entries(config) for config in listed} == listed
+
+
 def check() -> dict[str, bool]:
     """Elaborate the join and compare its nets with JOINS, and JOINS with the ports the headers declare."""
     top = Joined()
@@ -99,7 +135,8 @@ def check() -> dict[str, bool]:
     used = Counter(net for module in at.values() for net in module.values())
     return {"J1 each port and its partner hang on one net": all(a is not None and a == b for a, b in pairs),
             "J2 no other port hangs on that net": all(used[a] == 2 for a, _ in pairs),
-            "J3 no other struct port of the mailbox's package": struct_ports() <= known}
+            "J3 no other struct port of the mailbox's package": struct_ports() <= known,
+            "J4 each configuration's mailbox has the entries of its streams": entries_held()}
 
 
 #: The last port of the datapath's control face, where a plant adds another one before it.
@@ -279,6 +316,20 @@ def planted(work: Path) -> bool:
     milan_soc.ctrl_crossing.split_ports = find
     results.append(caught("a builder that knows a port by its name alone", verdicts,
                           {name for name in verdicts if name.startswith("J3")}))
+    form = milan_soc._chi_form
+    for what, wrong in (("every image with the contract's sixteen entries", lambda given: {
+                             name: value for name, value in given.items() if not name.startswith("MBX_")}
+                             | {"MBX_SOURCES_P": 16, "MBX_SINKS_P": 16}),
+                        ("the sources given as the sinks", lambda given: given
+                             | {"MBX_SOURCES_P": given["MBX_SINKS_P"], "MBX_SINKS_P": given["MBX_SOURCES_P"]})):
+        with mock.patch.object(milan_soc, "_chi_form", lambda *args, wrong=wrong, **more: wrong(form(*args, **more))):
+            verdicts = check()
+        results.append(caught(what, verdicts, {name for name in verdicts if name.startswith("J4")}))
+    counts = milan_soc.entity_stream_counts
+    with mock.patch.object(milan_soc, "entity_stream_counts", lambda _config: counts(None)):
+        verdicts = check()
+    results.append(caught("every image with the entries of the tracked header", verdicts,
+                          {name for name in verdicts if name.startswith("J4")}))
     return all(results)
 
 

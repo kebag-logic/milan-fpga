@@ -131,6 +131,19 @@ def _mailbox_text(contract: Contract) -> str:
     return mailbox_skeleton.emit_sv_top(contract.mailbox)
 
 
+def wrap(items: list[str], indent: str) -> list[str]:
+    """The connections (or parameter overrides), comma-separated, a few to a line."""
+    out, line = [], indent
+    for i, item in enumerate(items):
+        piece = item + ("," if i < len(items) - 1 else "")
+        if len(line) + len(piece) + 1 > 112 and line.strip():
+            out.append(line.rstrip())
+            line = indent
+        line += piece + " "
+    out.append(line.rstrip())
+    return out
+
+
 def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
     """KL_chi_top.sv: KL_chi_core and KL_mbx, every outside port of each forwarded under its own name."""
     core_text = (REPO / CORE).read_text(encoding="utf-8") if core_text is None else core_text
@@ -180,18 +193,6 @@ def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
             mbx_conn.append(f".{p.name}")
     param_conn = [f".{name}({name})" for _, name, _, _ in params]
     mbx_param_conn = [f".{name.removeprefix('MBX_')}({name})" for _, name, _, _ in mbx_params]
-
-    def wrap(items: list[str], indent: str) -> list[str]:
-        """The connections (or parameter overrides), comma-separated, a few to a line."""
-        out, line = [], indent
-        for i, item in enumerate(items):
-            piece = item + ("," if i < len(items) - 1 else "")
-            if len(line) + len(piece) + 1 > 112 and line.strip():
-                out.append(line.rstrip())
-                line = indent
-            line += piece + " "
-        out.append(line.rstrip())
-        return out
 
     return "\n".join([
         "// SPDX-FileCopyrightText: 2026 Kebag Logic",

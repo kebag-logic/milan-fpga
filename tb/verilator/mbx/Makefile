@@ -5,7 +5,8 @@
 # its leaves, #665 lane F0), through BOTH bus adapters.
 #   make           - the RTL checks through KL_mbx_wb, then through KL_mbx_axil,
 #                    then the same checks through the control host interface
-#                    wrapper, once per adapter (run-wrap, #1096),
+#                    wrapper, once per adapter (run-wrap, #1096), and there
+#                    with the entries of three images (run-entries, #1431),
 #                    then the firmware co-simulation over the real RTL, then the
 #                    same checks on a two-interface variant of the contract
 #                    through both adapters and on the host model (run-if2), then
@@ -24,7 +25,7 @@
 #                    rtl-fast's publication-census job, so it is not in `make`
 #   make mutants   - every planted RTL defect, after both positive controls
 #   make run-decode - the emitted register decode against the contract, every
-#                    word of the window, on five contracts, and its planted
+#                    word of the window, on five contracts and four images, and its planted
 #                    defects (decode_check.py, #1321); part of `make`
 #   make run-dma   - the split placement's record mover (KL_mbx_dma) on its
 #                    own bench (dma_main.cpp)
@@ -94,7 +95,7 @@ FW_HDR  = $(wildcard $(FW_DIR)/*/*.h) $(wildcard $(STACK_DIR)/include/*.h) \
 CC     ?= cc
 AR     ?= ar
 
-.PHONY: all census run-wb run-axil run-wrap run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
+.PHONY: all census run-wb run-axil run-wrap run-entries run-cosim run-if2 if2-gen mutants-quick mutants print-vflags stack-pin clean \
         run-dma dma-mutants print-dma-vflags run-decode print-decode-vflags
 .PHONY: firmware-build build-cosim build-if2 build-if2-model
 
@@ -110,7 +111,7 @@ all:
 	python3 -B ci_run.py
 
 .PHONY: run-all
-run-all: run-wb run-axil run-wrap run-cosim run-if2 run-decode mutants-quick dma-mutants
+run-all: run-wb run-axil run-wrap run-entries run-cosim run-if2 run-decode mutants-quick dma-mutants
 
 # The publication census (#665, comments 6092086337, 6094461419, 6097292237
 # and 6100024293): the block must carry every value the split datapath
@@ -148,6 +149,21 @@ run-wrap:
 	@echo "======================================================================"
 	./obj_wrap_wb/Vmbx_wrap_wb 0
 	./obj_wrap_axil/Vmbx_wrap_axil 1
+
+# The mailbox with the entries of three images (#1431), inside the wrapper as an
+# image has it: nine sources and nine sinks, two and two, and one source with
+# two sinks, which also shows the two numbers exchanged. The bench gets them
+# from here. sw/litex/test_ctrl_crossing.py holds each config to its own.
+ENTRIES_VFLAGS = $(VFLAGS) -GWRAP_P=1 -GSOURCES_P=$(1) -GSINKS_P=$(2) \
+  -CFLAGS "-Wall -Wextra -DMBX_TB_WRAPPED=1 -DMBX_TB_SOURCES=$(1) -DMBX_TB_SINKS=$(2)" --Mdir obj_entries_$(1)x$(2)
+run-entries:
+	$(VERILATOR) $(call ENTRIES_VFLAGS,9,9) -GHOST_P=0 -GWRAP_DMA_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
+	$(VERILATOR) $(call ENTRIES_VFLAGS,2,2) -GHOST_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
+	$(VERILATOR) $(call ENTRIES_VFLAGS,1,2) -GHOST_P=0 -GWRAP_DMA_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
+	@echo "======================================================================"
+	./obj_entries_9x9/Vmbx_entries 0
+	./obj_entries_2x2/Vmbx_entries 1
+	./obj_entries_1x2/Vmbx_entries 0
 
 # Phony, so it runs even when the library is current: a stack changed in a file
 # the library does not depend on is refused all the same.
@@ -212,8 +228,8 @@ run-if2: build-if2
 DMA_RTL    = $(RTL_DIR)/KL_mbx_pkg.sv $(RTL_DIR)/KL_mbx_dma.sv
 DMA_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx_dma,$(VFLAGS)))
 
-# The emitted register decode against the contract, on five contracts, and its
-# planted defects (#1321). KL_mbx is its own top here: no adapter, no BENCH_P.
+# The emitted register decode against the contract, on five contracts and four
+# images of them (#1431), and its planted defects (#1321). KL_mbx is its own top here: no adapter, no BENCH_P.
 # The bench reads the decode's own signals, so they stay visible.
 DECODE_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx,$(VFLAGS))) --public-flat-rw
 DECODE_JOBS ?= 2
@@ -248,4 +264,4 @@ print-vflags:
 	@printf '%s\n' $(VERILATOR) $(VFLAGS)
 
 clean:
-	rm -rf obj_wb obj_axil obj_wrap_wb obj_wrap_axil obj_cosim obj_fw obj_if2 obj_dma obj_decode
+	rm -rf obj_wb obj_axil obj_wrap_wb obj_wrap_axil obj_entries_* obj_cosim obj_fw obj_if2 obj_dma obj_decode

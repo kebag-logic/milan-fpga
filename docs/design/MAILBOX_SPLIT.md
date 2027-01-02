@@ -42,7 +42,7 @@ This page explains them.
 ## Contents
 
 - **[What moves, and what the fabric keeps](#what-moves-and-what-the-fabric-keeps)** -- The protocols the bare-metal core runs, what stays in the fabric, and the picture of rings, events and the one interrupt between them.
-- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks.
+- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks; the entries that an image builds.
 - **[Byte order](#byte-order)** -- Fixed bit positions for every 32-bit word, little-endian lanes for frame bytes, network order inside a frame.
 - **[Rings, records and events](#rings-records-and-events)** -- The record shapes, a head published only after the words it covers, MRP first and then commit order across the other channels, the doorbells and their range rule, the coalescing rule that keeps the event ring from ever dropping the last state of a source, and the interrupt levels.
 - **[The ingress filter](#the-ingress-filter)** -- The full tuple per channel and its identity term with their clauses, tagged frames refused by construction, the own MAC per interface, two-sided AECP, FILTER_MISMATCH, the token bucket, the verdict that acts a clock after it is taken, the MRPDU form the SRP channel hands lwSRP, and the frame the bucket holds for its next refill instead of dropping it.
@@ -135,6 +135,29 @@ Versioning: a change that moves or resizes anything raises `major`, and so
 does one that narrows what the filter passes; one that only adds raises
 `minor`. The fabric publishes both in `ID`, and the firmware's `mbx_open()`
 refuses a major it was not built against.
+
+### The entries an image has
+
+The contract has sixteen source entries, sixteen sink entries and sixteen
+bound-talker entries for each interface. An image builds only those that it has
+streams for (#1431). The sixteen stay the limit and fix every address, so the
+contract, its numbers and the firmware are the same for every image.
+
+| What | Where |
+|---|---|
+| The two numbers of an image | `ADP_TALKER_SRC_C` and `ADP_LISTENER_SINK_C` in the shape header that its config generates; the datapath counts its own streams by them |
+| Who reads them for the mailbox | `milan_soc.entity_stream_counts()`, for `MilanNIC` |
+| The parameters | `MBX_SOURCES_P` and `MBX_SINKS_P` of `KL_chi_top`, `SOURCES_P` and `SINKS_P` of `KL_mbx`; a bound-talker entry is built for each sink |
+| The default | the limit: a user that gives no number has all sixteen |
+
+- **A missing entry** reads 0 and takes no write. The access is answered in the
+  same cycle as any other. A write to it is not an error and counts nowhere,
+  also while a commit waits: the contract treats it as the unused words between two registers.
+- **The datapath** sees 0 from a missing entry. It reads none of them, because its own
+  arrays have the same size. The crossing does not change.
+- **The registers with one bit per source** (`DA_GATE`, `LICENCE`,
+  `TALKER_DECL`) and the events keep their sixteen bits.
+- **The host model** follows the same rule after `mbx_model_set_entries()`.
 
 ## Byte order
 
@@ -2542,6 +2565,20 @@ route_design
 report_utilization -hierarchical
 report_timing_summary -delay_type max
 ```
+
+The entries of an image (#1431) were measured on 2027-01-02: `KL_mbx` alone,
+without an adapter, out of context on the same part at 10 ns, synthesized and
+placed, not routed. So these figures compare with each other, not with the tables above:
+
+| Sources / sinks | LUT | FF | Slices | LUTs as memory |
+|---|---:|---:|---:|---:|
+| 16 / 16, before the change | 5,764 | 9,016 | 4,230 | 86 |
+| 9 / 9, the 8x8 image | 5,077 | 6,882 | 3,148 | 58 |
+| 2 / 2, the 1x1 TDM8 image | 4,158 | 4,766 | 2,198 | 30 |
+| 1 / 2, the small 1x1 image | 4,087 | 4,607 | 2,033 | 30 |
+
+The block RAM does not change. The 8x8 image saves 687 LUT and 2,134 FF, and the 1x1 TDM8
+image 1,606 LUT and 4,250 FF.
 
 ## Open items
 
