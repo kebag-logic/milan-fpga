@@ -613,8 +613,8 @@ ARMS += (
     # the read side's decode (#870) with the same check left out: a read aliases an interface the build has
     *_both("top-pub-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("pub"),
            "P4 every hole of every interface block, and every word of an interface the build does not have", 2),
-    *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "end else if (wr_w && pub_at_w) begin",
-           "end else if (host_req_i && host_we_i && pub_at_w) begin",
+    *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "(rst_n && wr_w) ? wr_hit_w : '0;",
+           "(rst_n && (wr_w || (host_req_i && host_we_i && pub_at_w))) ? wr_hit_w : '0;",
            "P4 a write with a partial strobe leaves the register and the output"),
     # a reset clears the whole block
     *_both("top-pub-licence-kept-through-reset", "KL_mbx.sv", "        pub_licence_r[i] <= '0;\n", "",
@@ -638,8 +638,8 @@ ARMS += (
            "P5 a reset clears every publication register and every output"),
     # #799 (contract 2.4): each source's current stream_id, stored at its own
     # entry, decoded only inside the source entries, on its own output, reset
-    *_both("top-pub-src-index-dropped", "KL_mbx.sv", "pub_src_sid_lo_r[pub_if_w][pub_s_w] <= 32'(",
-           "pub_src_sid_lo_r[pub_if_w][0] <= 32'(",
+    *_both("top-pub-src-index-dropped", "KL_mbx.sv", "pub_src_sid_lo_r[wr_pub_if_r][wr_pub_s_r] <= 32'(",
+           "pub_src_sid_lo_r[wr_pub_if_r][0] <= 32'(",
            "P1 each source's entry reads back the stream_id written to it"),
     *_both("top-pub-src-base-ignored", "KL_mbx.sv",
            "pub_src_w  = !pub_sink_w && in_if >= AW2_C'(MBX_PUB_SRC_BASE_C);", "pub_src_w  = !pub_sink_w;",
@@ -856,13 +856,14 @@ ARMS += tuple(Arm(*row) for row in room_defects.ROWS)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
-#: the held record's (#917), the merge's MRP first (#1109), and the
-#: registered choice and occupancy (#1417): the arms the suite's default target runs.
+#: the held record's (#917), the merge's MRP first (#1109), the
+#: registered choice and occupancy (#1417), and the room's (#1424): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
-         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel")
+         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel",
+         "rx-drains-before-the-room-is-known")
 
 
 def recipe() -> list[str]:

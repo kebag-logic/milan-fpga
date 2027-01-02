@@ -36,8 +36,9 @@ def write_terms(contract: Contract) -> list[WriteTerm]:
              for r in contract.registers if r.access != "ro"]
     for kind, registers, count, owner in (("CH", contract.ch_registers, len(contract.channels), "channel"),
                                           ("IFF", contract.iff_registers, contract.interfaces, "interface")):
+        base = f"MBX_{kind}_BASE_C + {{}} * MBX_{kind}_STRIDE_C"
         terms += [WriteTerm(f"{kind}_REG", r.name, f" of {owner} {n}",
-                            f"off_w == {AW}'(MBX_{kind}_BASE_C + {n} * MBX_{kind}_STRIDE_C + MBX_{kind}_REG_{r.name}_C)")
+                            f"off_w == {AW}'({base.format(n)} + MBX_{kind}_REG_{r.name}_C)")
                   for r in registers if r.access != "ro" for n in range(count)]
     for kind, registers, area in (("PUB_REG", contract.pub_registers, "!pub_src_w && !pub_sink_w"),
                                   ("PUB_SRC_REG", contract.pub_source_registers, "pub_src_w"),

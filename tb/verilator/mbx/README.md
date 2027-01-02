@@ -34,7 +34,7 @@
    `obj_if2/gen`, never the tree), through both adapters and on the host
    model ([`model_main.cpp`](model_main.cpp)), so the own-MAC and
    bound-talker checks run on two real interfaces;
-6. `mutants-quick`: sixteen planted RTL defects, each caught by the check it
+6. `mutants-quick`: seventeen planted RTL defects, each caught by the check it
    names ([`mutants.py`](mutants.py), see below);
 7. `dma-mutants`: `run-dma`, the split placement's record mover
    ([`KL_mbx_dma`](../../../hdl/milan/mailbox/KL_mbx_dma.sv), #665) on its own
@@ -109,11 +109,11 @@ it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
 sets how many copies elaborate at once (2).
 
 `make mutants` runs [`mutants.py`](mutants.py), every planted defect in
-its table; the default `make` runs sixteen of them (one per leaf, one in
+its table; the default `make` runs seventeen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
 the face block, one per timing cut of #870, the held frame's of #917, the
-merge's MRP first of #1109, and the registered choice and occupancy of #1417,
-`--quick`; `QUICK` in `mutants.py` lists them).
+merge's MRP first of #1109, the registered choice and occupancy of #1417, and
+the registered room of #1424, `--quick`; `QUICK` in `mutants.py` lists them).
 Both first look for the text of every planted defect, and stop with an error
 when one is missing.
 
@@ -125,7 +125,7 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[The top and the bench](#the-top-and-the-bench)** -- One KL_mbx behind the adapter HOST_P selects, driven a clock at a time through real bus handshakes.
 - **[What the checks expect](#what-the-checks-expect)** -- Each check group and the contract sentence it grades; the same checks also grade the host model; the AXI4-Lite build adds the handshake rules.
 - **[The co-simulation](#the-co-simulation)** -- The firmware on the RTL and on the model, one scenario, the same frames at the same millisecond.
-- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; sixteen run in the default make, without the controls.
+- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; seventeen run in the default make, without the controls.
 - **[The decode on its own](#the-decode-on-its-own)** -- Every word of the window against the contract, and accesses at successive clocks, with no adapter in between.
 - **[Run](#run)** -- The make targets.
 
@@ -207,6 +207,7 @@ filter table. Register offsets and field positions are the generated
 | X4 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): on every channel a record's first byte comes the clocks after `TX_HEAD` that its reads take; a second record committed on the channel in each clock of the first one's scan, reads and check: both leave whole, `TX_ERR` stays 0 |
 | X5 | on the RTL only (#1417), on every channel: a record of one and of two words more than `TX_HEAD` covers is refused, counted once, and no byte leaves; a ring filled to its last word and committed with one write leaves whole and in order |
 | J0 to J11 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending and the same or another descriptor changing (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8); which deadlines passed, on both sides of 2^31 ms and of 2^16 ms (J9); the order of all sources that waited for room, of two slots and of two descriptors, and with two interfaces that of a change on both in one clock, for each source (J10); more than 2^16 records over the wraps of SEQ and of `EVT_HEAD`, each into a ring just released, with one change more that waits (J11). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
+| I0 to I4 | on the RTL only (#1424, [`suite_room.hpp`](suite_room.hpp)): on every channel, a record is stored with exactly its room, one word more or a whole ring, and counts in RX_DROP with one word too few or 0 to 3 words, and no unread word changes (I0); the room ending before each word of a frame, released before that word comes (stored) or right after it (dropped once), and a frame that a reset cuts there (I1); frames back to back for a full channel and an empty one, in both orders, two for one channel with room for one or for both, and frames beside a channel whose `RX_TAIL` is inside its held record (I2); `RX_TAIL` written in each clock around the last byte: two clocks before it counts, later does not (I3); a frame takes a clock for each byte and two more (I4) |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
 | E0 to E3 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting; the register LINK reads each interface's level (E3, #1321) |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
@@ -276,7 +277,7 @@ with a `[FAIL]` naming the arm's check. An arm can name two interfaces: its copy
 then holds the contract's two-interface package, skeleton and header, which the
 generator writes over it. The unmodified builds run first as positive controls,
 four in the full campaign: both adapters, with one interface and with two. The
-sixteen of the default `make` (`--quick`) run without them, right behind the
+seventeen of the default `make` (`--quick`) run without them, right behind the
 suite itself. Two arms change a header of the bench, not the RTL.
 
 | Arm | Defect | Caught by |
@@ -552,6 +553,28 @@ On Wishbone Y1 to Y4 have no defect of their own: every access of the suite
 already comes in the clock after the last answer, and the adapter holds no
 write that a reset could leave behind.
 
+The room in a receive ring is held one cycle ahead, and a register is written one cycle after its request (#1424,
+[`room_defects.py`](room_defects.py)). The fifteen below run through Wishbone but for the one of the written word;
+`run-decode` has ten more for the registers of the write:
+
+| Arm | Defect | Caught by |
+|---|---|---|
+| `rx-room-a-word-too-large` | one word more than the room is stored | I0, one word too few is dropped |
+| `rx-room-a-word-too-small` | the last word of the room is not used | I0, exactly its room is stored |
+| `rx-room-of-one-word-is-a-whole-ring` | the room wraps with no free word | I0, 0 to 3 words |
+| `rx-room-of-no-word-is-a-whole-ring` | the room wraps with one free word | I0, 0 to 3 words |
+| `rx-room-of-a-whole-ring-is-none` | an empty ring has no room | I0, a whole ring |
+| `rx-room-without-the-header` | the two header words are not taken off | I0, one word too few is dropped |
+| `rx-room-of-the-first-ring` | every ring has the adp ring's size | I0, on channel 2 |
+| `rx-drains-before-the-room-is-known` | the first word is judged by the room of the channel before | I2, a frame behind one for a full channel |
+| `rx-room-kept-while-a-frame-comes-in` | the room stands from the decision on | I1, released before the word |
+| `rx-tail-range-kept-while-a-frame-comes-in` | the test of the tail is that of the channel before | I2, a frame behind one for a channel with a wrong tail |
+| `rx-tail-two-cycles-late` | `RX_TAIL` has one register more | I3, two clocks before the last byte |
+| `rx-overflow-forgotten` | a word that fits takes the overflow back | I1, released after the word |
+| `rx-room-a-cycle-later-still` | the room waits a cycle more | I4, the clocks of a frame |
+| `top-write-takes-the-word-of-now` | FILTER_EN takes the word that is on the bus a clock after the request | R1, FILTER_EN |
+| `top-partial-strobe-counted-with-a-refused-commit` | a partial strobe is not counted | R2, BUS_ERR |
+
 The shorter register read (#1321: reads decode by bit fields, and each of four
 groups has an answer register) adds two, both through both adapters:
 
@@ -583,10 +606,10 @@ number of each named read select.
 | G | GM_HI and DOMAIN keep the grandmaster that the last read of GM_LO showed: the identity and the domain change before a read and before a write of every word of the window, and only a read of the interface's own GM_LO takes the new ones |
 | L1 | a register read one clock after its write gives the new value |
 | L2 | writes at every clock each land, in the rising order of the registers and in the falling one, and the later of two to one register stays |
-| L3 | BUSY, BUS_ERR, ERR and EVT read one clock after the write that changes them |
+| L3 | BUSY, BUS_ERR, ERR and EVT read one clock after the write that changes them; a refused GO and, a clock later, a write with a strobe missing count twice in BUS_ERR |
 | L4 | a write in the last clock before a reset or in any clock of it is gone; one in the clock after it lands |
-| L5 | `irq_o` rises two clocks after the write that sets its cause or its enable, and falls two clocks after the one that clears it; the contract gives no number, this is the circuit's own |
-| L6 | a write of the MAAP range counts up to the clock of a frame's last byte, tried at thirteen clocks around it |
+| L5 | `irq_o` rises three clocks after the write that sets its cause or its enable, and falls three clocks after the one that clears it; the contract gives no number, this is the circuit's own |
+| L6 | a write of the MAAP range counts up to the clock before a frame's last byte, tried at thirteen clocks around that byte |
 | L7 | a write moves its own register only: every word of the window is written with zeros and with ones, while the stored registers hold zeros and while they hold ones, and no other register may change. The stored registers are written in both orders, the other words once in each of these four rounds; the registers are read after each group of writes, not after each write. A write of a stored register gives no command and clears no status. A write with any of the fifteen incomplete sets of strobes moves no stored register, commits nothing, opens no request and arms no timer. A read of any word moves no register, a status neither, and gives no command. A word without a register answers 0, each time right after a read of ID, which is never 0 |
 | P | a stored register read behind a read of any other gives its own word alone: one holds ones and each other every second bit, for every ordered pair. The answer is the OR of four registers, and one that keeps an older word shows in it, also one that keeps it only while a word that is not zero is read |
 | Z | a reset of one clock clears the data port, whichever stored register was read last before it, and the port stays 0 until something is asked for again |
@@ -635,7 +658,7 @@ circuit and that list are wrong together: a register left out, and two
 counters at each other's address. Two are in the bench, which then leaves out
 the last word, or looks at an answer only when one is due: no check fails, and
 the record must have exactly the faults that follow. A run without all five
-contracts and all sixty defects does not start.
+contracts and all seventy defects does not start.
 
 Six defects stand in the contract of five sinks, because the other four cannot
 show them. There each publication and face table has sixteen entries: a span that

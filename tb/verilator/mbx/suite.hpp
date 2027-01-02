@@ -172,6 +172,7 @@ class Suite {
         check_room_edges();
         check_room_within_a_frame();
         check_room_of_the_channel();
+        check_tail_range_of_the_channel();
         check_tail_at_the_last_word();
         check_frame_clocks();
         ck_.dec("no bus access went unanswered in the room checks", b_.bus_timeouts, 0);
@@ -460,6 +461,7 @@ class Suite {
     void check_room_edges();
     void check_room_within_a_frame();
     void check_room_of_the_channel();
+    void check_tail_range_of_the_channel();
     void check_tail_at_the_last_word();
     void check_frame_clocks();
     void leave_room(std::uint32_t ch, std::uint32_t room);

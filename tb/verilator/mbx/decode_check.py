@@ -219,20 +219,20 @@ DEFECTS = (
     Defect("a commit right behind another access is not refused", "two-interfaces",
            r"(  logic face_refused_w;.*\n.*\n.*\n    if \()(fw_busy_r)",
            r"  logic behind_r;\n  always_ff @(posedge clk_i) behind_r <= host_ack_o;\n\1!behind_r && \2", 1, ("L3",)),
-    Defect("a write is not done in the clock after its request", "tree",
-           r"own_eid_lo_r <= wr_data_r", "own_eid_lo_r <= host_wdata_i", 1, ("L2",)),
+    Defect("a register takes the word that is on the bus in the clock after the request", "tree",
+           r"own_eid_lo_r <= wr_data_r", "own_eid_lo_r <= host_wdata_i", 1, ("L1", "L2", "L4", "L7", "P", "Z")),
     Defect("a publication register is written at the interface of the clock after the request", "two-interfaces",
-           r"(pub_idle_slope_r)\[wr_pub_if_r\]", r"\1[pub_if_w]", 1, ("L2",)),
+           r"(pub_idle_slope_r)\[wr_pub_if_r\]", r"\1[pub_if_w]", 1, ("L7", "P", "Z")),
     Defect("a source's publication is written at the entry of the clock after the request", "tree",
-           r"(pub_src_sid_lo_r\[wr_pub_if_r\])\[wr_pub_s_r\]", r"\1[pub_s_w]", 1, ("L2",)),
+           r"(pub_src_sid_lo_r\[wr_pub_if_r\])\[wr_pub_s_r\]", r"\1[pub_s_w]", 1, ("L2", "L7", "P", "Z")),
     Defect("a sink's publication is written at the entry of the clock after the request", "tree",
-           r"(pub_sid_lo_r\[wr_pub_if_r\])\[wr_pub_k_r\]", r"\1[pub_k_w]", 1, ("L2",)),
+           r"(pub_sid_lo_r\[wr_pub_if_r\])\[wr_pub_k_r\]", r"\1[pub_k_w]", 1, ("L2", "L7", "P", "Z")),
     Defect("a face register is written at the interface of the clock after the request", "two-interfaces",
-           r"(face_f_clock_r)\[wr_face_if_r\]", r"\1[face_if_w]", 1, ("L2",)),
+           r"(face_f_clock_r)\[wr_face_if_r\]", r"\1[face_if_w]", 1, ("L7", "P", "Z")),
     Defect("a source's setting is written at the entry of the clock after the request", "tree",
-           r"(face_f_pt_offset_r\[wr_face_if_r\])\[wr_face_s_r\]", r"\1[face_s_w]", 1, ("L2",)),
+           r"(face_f_pt_offset_r\[wr_face_if_r\])\[wr_face_s_r\]", r"\1[face_s_w]", 1, ("L2", "L7", "P", "Z")),
     Defect("a sink's setting is written at the entry of the clock after the request", "tree",
-           r"(face_f_fmt_in_lo_r\[wr_face_if_r\])\[wr_face_k_r\]", r"\1[face_k_w]", 1, ("L2",)),
+           r"(face_f_fmt_in_lo_r\[wr_face_if_r\])\[wr_face_k_r\]", r"\1[face_k_w]", 1, ("L7", "P", "Z")),
     Defect("a partial strobe right behind a refused commit does not count", "tree",
            r"if \(\(wr_refused_r ", "if ((refused_w ", 1, ("L3",)),
     Defect("the held write outlives a reset", "tree",
@@ -571,7 +571,7 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
              "G": 2 * words,                       # a read and a write of every word
              "L1": 2 * stored,                     # two patterns
              "L2": 3 * stored,                     # in a rising run, in a falling one, and twice in a row
-             "L3": 3 * commits + 4,                # taken, refused, and with a strobe missing; ERR and EVT, set and cleared
+             "L3": 3 * commits + 4,                # taken, refused, behind a refused one; ERR and EVT, set and cleared
              "L4": 5 * (stored + commits + 1),     # five clocks; the one more is a refused write
              "L5": 5,                              # up and down by the cause, up again, down and up by the enable
              "L6": 2 * 13,                         # the range given or taken away, in thirteen clocks

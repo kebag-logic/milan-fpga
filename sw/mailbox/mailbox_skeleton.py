@@ -466,7 +466,8 @@ def _write_block(contract: Contract) -> list[str]:
         out.append(f"      if (wr_hit_r[{number['REG', r.name]}]) {r.name.lower()}_r <= wr_data_r & ({_mask(r)});")
     out.append("      for (int c = 0; c < int'(MBX_N_CH_C); c++) begin")
     for r in ch_rw:
-        out.append(f"        if (wr_hit_r[{number['CH_REG', r.name]} + c]) {r.name.lower()}_r[c] <= 16'(wr_data_r & ({_mask(r)}));")
+        out.append(f"        if (wr_hit_r[{number['CH_REG', r.name]} + c])"
+                   f" {r.name.lower()}_r[c] <= 16'(wr_data_r & ({_mask(r)}));")
     out += ["      end",
             "      // a refusal or a drop sets ERR; a write of 1 clears it; a set wins",
             "      if (rx_err_p_w || tx_err_p_w || tmr_bad_p_w || wr_refused_r || face_refused_w) err_r <= 1'b1;"]
@@ -924,7 +925,8 @@ def emit_sv_top(contract: Contract) -> str:
     lines = (_banner() + _ports() + _pub_ports() + face.ports(contract) + _core() + _bound_decode(contract)
              + _pub_decode(contract) + face.decode(contract) + _bound_decode(contract, *READ)
              + _pub_decode(contract, *READ) + face.decode(contract, *READ) + face.events(contract)
-             + mailbox_write.block(contract) + face.block(contract, mailbox_write.numbers(contract)) + _storage(contract)
+             + mailbox_write.block(contract) + face.block(contract, mailbox_write.numbers(contract))
+             + _storage(contract)
              + _write_block(contract) + _pub_block(contract) + _read_block(contract) + _ring_block(contract)
              + _mux_block(contract) + _leaves(contract))
     return "\n".join(lines)

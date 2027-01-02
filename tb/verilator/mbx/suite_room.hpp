@@ -173,6 +173,30 @@ void Suite<Bench, Check>::check_room_of_the_channel() {
     ck_.that("I2 of two frames back to back the second has the room that the first left", second);
 }
 
+// RX_TAIL of the aecp channel lies inside its held record, which leaves no room there. Frames back to back for it and
+// for the adp channel, each judged by its own channel's tail.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_tail_range_of_the_channel() {
+    const auto frame = frame_of_channel(kAdp);
+    restart();
+    filter_up();
+    for (std::uint32_t k = 0; k <= MBX_CH_AECP_RATE_BURST; ++k) {
+        b_.send_frame(aecp_read(static_cast<std::uint16_t>(k)), 0);
+        b_.drain_rx();
+    }
+    const std::uint32_t passed = rx_pass(MBX_CH_AECP);
+    wr(ch_reg(MBX_CH_AECP, MBX_CH_REG_RX_TAIL), rx_head(MBX_CH_AECP) + 1u);
+    for (const auto& f : {frame, aecp_read(0x100), frame}) {
+        b_.send_frame(f, 0);
+    }
+    b_.drain_rx();
+    ck_.dec("I2 the last aecp command is held", passed, MBX_CH_AECP_RATE_BURST);
+    ck_.that("I2 a frame right behind one for a channel whose RX_TAIL is out of range is stored",
+             took(kAdp, 2, 0, record_words(frame)));
+    ck_.dec("I2 a frame for that channel right behind a stored one counts in RX_DROP",
+            rd(ch_reg(MBX_CH_AECP, MBX_CH_REG_RX_DROP)), 1);
+}
+
 // The room is one word short until RX_TAIL is written. A word is judged two clocks after the request of the last write
 // that counts for it, and for the last word that is the clock of the last byte.
 template <class Bench, class Check>
